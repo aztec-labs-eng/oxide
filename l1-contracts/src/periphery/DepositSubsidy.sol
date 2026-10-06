@@ -2,10 +2,8 @@
 // Copyright 2025 Aztec Labs.
 pragma solidity >=0.8.27;
 
-import {Ownable} from "@oz/access/Ownable.sol";
 import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
-import {IERC20Metadata} from "@oz/token/ERC20/extensions/IERC20Metadata.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@oz/utils/math/Math.sol";
 import {ISIPA} from "./interfaces/ISIPA.sol";
@@ -16,11 +14,10 @@ import {IForwardingTable} from "./interfaces/IForwardingTable.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {USDC, USDT} from "./ThreePoolLib.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
-import {EthUsdMinOutLib} from "./EthUsdMinOutLib.sol";
+import {RelayerSubsidyMeter} from "./RelayerSubsidyMeter.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
-contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
+contract DepositSubsidy is RelayerSubsidyMeter, ReentrancyGuardTransient {
   using SafeERC20 for IERC20;
 
   // solhint-disable oxide/no-comments
@@ -55,19 +52,11 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
   // solhint-enable oxide/no-comments
 
   address public immutable PORTAL;
-  IERC20 public immutable TOKEN;
-  uint8 public immutable TOKEN_DECIMALS;
   uint256 public immutable ROLLUP_VERSION;
 
   IOperationExecutor public immutable EXECUTOR;
 
   SIPAFactory public immutable SIPA_FACTORY;
-
-  AggregatorV3Interface public immutable PRICE_FEED;
-
-  uint256 internal constant MAX_PRICE_AGE = EthUsdMinOutLib.MAX_PRICE_AGE;
-
-  uint8 public constant FEED_DECIMALS = 8;
 
   uint256 public constant SWEEP_GAS_DEPOSIT_CEILING = 290_000;
   uint256 public constant SWEEP_GAS_REGISTRATION_CEILING = 810_000;
@@ -85,7 +74,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
   // The executor's entry, the executor's calldata outside the sweep call, the call to the subsidy, the subsidy's
   // pricing and payment after frameGas, and the executor's payout to the relayer. DepositSubsidy.executorPath.t.sol
   // calibrates it against relayer transactions to a relayer that already holds TOKEN.
-  uint256 public constant EXECUTOR_PATH_GAS = 32_500;
+  uint256 public constant EXECUTOR_PATH_GAS = 32_560;
   // The executor's payout to a relayer that holds no TOKEN writes a new balance (20,000 gas) instead of changing one
   // (2,900 gas). EXECUTOR_PATH_GAS does not include this difference.
   uint256 public constant FRESH_BALANCE_GAS = 17_100;
@@ -110,22 +99,19 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     IOperationExecutor _executor,
     AggregatorV3Interface _priceFeed,
     SIPAFactory _sipaFactory
-  ) Ownable(_owner) {
-    require(address(_priceFeed).code.length > 0, Errors.DepositSubsidy__FeedWithoutCode());
-    // solhint-disable oxide/no-comments
-    // The subsidy expects a Chainlink ETH/USD feed, which has 8 decimals.
-    // solhint-enable oxide/no-comments
-    uint8 feedDecimals = _priceFeed.decimals();
-    require(feedDecimals == FEED_DECIMALS, Errors.DepositSubsidy__UnexpectedFeedDecimals(feedDecimals));
-
+  ) RelayerSubsidyMeter(_owner, IOxidePortal(_portal).UNDERLYING(), _priceFeed) {
     PORTAL = _portal;
     EXECUTOR = _executor;
     SIPA_FACTORY = _sipaFactory;
-    IERC20 token = IOxidePortal(_portal).UNDERLYING();
-    TOKEN = token;
-    TOKEN_DECIMALS = IERC20Metadata(address(token)).decimals();
     ROLLUP_VERSION = IOxidePortal(_portal).ROLLUP_VERSION();
-    PRICE_FEED = _priceFeed;
+  }
+
+  function _requireFeedWithCode(AggregatorV3Interface _priceFeed) internal view override {
+    require(address(_priceFeed).code.length > 0, Errors.DepositSubsidy__FeedWithoutCode());
+  }
+
+  function _requireFeedDecimals(uint8 _decimals) internal pure override {
+    require(_decimals == FEED_DECIMALS, Errors.DepositSubsidy__UnexpectedFeedDecimals(_decimals));
   }
 
   function setDepositConfig(uint128 _targetRelayerProfit, uint128 _maxSubsidyPerOperation, uint128 _minCreditedAmount)
@@ -173,14 +159,11 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     if (msg.sender != address(EXECUTOR) || _relayer != address(EXECUTOR)) {
       return meter;
     }
-    IOperationExecutor.ExecutionContext memory context = EXECUTOR.executionContext();
-    if (!context.direct || address(context.payoutToken) != address(TOKEN)) {
-      return meter;
-    }
-    meter.relayerTransaction = true;
-    meter.executorStartedEmpty = context.startedEmpty;
-    meter.executorHeadGas = context.headGas;
-    meter.calldataGas = _calldataGas();
+    RelayerContext memory context = _relayerContext(EXECUTOR);
+    meter.relayerTransaction = context.relayerTransaction;
+    meter.executorStartedEmpty = context.executorStartedEmpty;
+    meter.executorHeadGas = context.executorHeadGas;
+    meter.calldataGas = context.calldataGas;
   }
 
   function _sweepForSubsidy(
@@ -255,7 +238,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     // solhint-disable-next-line oxide/no-comments
     // A relayer transaction is paid its whole gas, so add the gas outside this call.
     uint256 gross = _meter.frameGas + TX_INTRINSIC_GAS + _meter.calldataGas + _meter.executorHeadGas + EXECUTOR_PATH_GAS;
-    if (TOKEN.balanceOf(tx.origin) == 0) {
+    if (_relayerHoldsNoToken()) {
       // solhint-disable-next-line oxide/no-comments
       // The payout writes a new balance for a relayer with no TOKEN, outside the sweep, so the ceiling grows too.
       gross += FRESH_BALANCE_GAS;
@@ -314,24 +297,6 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     return 0;
   }
 
-  // solhint-disable-next-line oxide/no-comments
-  // EIP-2028 gas of msg.data: 16 per non-zero byte, 4 per zero byte; counts 32 bytes per step.
-  function _calldataGas() internal pure returns (uint256) {
-    uint256 size = msg.data.length;
-    uint256 nonZero;
-    assembly ("memory-safe") {
-      let lowBits := 0x0101010101010101010101010101010101010101010101010101010101010101
-      for { let offset := 0 } lt(offset, size) { offset := add(offset, 32) } {
-        let word := calldataload(offset)
-        word := or(word, shr(4, word))
-        word := or(word, shr(2, word))
-        word := or(word, shr(1, word))
-        nonZero := add(nonZero, shr(248, mul(and(word, lowBits), lowBits)))
-      }
-    }
-    return nonZero * 16 + (size - nonZero) * 4;
-  }
-
   function quoteSubsidy(uint256 _fee, uint256 _reimbursableGas) public view returns (uint256) {
     if (_reimbursableGas == 0) {
       return 0;
@@ -346,7 +311,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
       return 0;
     }
 
-    uint256 gasPrice = Math.min(tx.gasprice, block.basefee + OxideConstants.MAX_PRIORITY_FEE_WEI);
+    uint256 gasPrice = _cappedGasPrice();
 
     uint256 gasCost = Math.mulDiv(_reimbursableGas * gasPrice, _tokenPerEth, 1e18);
 
@@ -362,17 +327,5 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
 
     uint256 subsidy = Math.min(targetPayout - _fee, cfg.maxSubsidyPerOperation);
     return Math.min(subsidy, TOKEN.balanceOf(address(this)));
-  }
-
-  function _tokenWeiPerEth() internal view returns (uint256) {
-    (, int256 usdPerEth,, uint256 updatedAt,) = PRICE_FEED.latestRoundData();
-    if (usdPerEth < 0 || updatedAt > block.timestamp || block.timestamp - updatedAt > MAX_PRICE_AGE) {
-      return 0;
-    }
-    return Math.mulDiv(uint256(usdPerEth), 10 ** TOKEN_DECIMALS, 10 ** FEED_DECIMALS);
-  }
-
-  function defund() external onlyOwner {
-    TOKEN.safeTransfer(owner(), TOKEN.balanceOf(address(this)));
   }
 }
