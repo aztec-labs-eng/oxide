@@ -21,6 +21,12 @@ Resources are named `oxide-tee-<environment>-<fleet ID>`, shortened with a
 hash suffix where an AWS limit requires. The three state keys are
 `tee/<environment>/<fleet ID>/<root>/terraform.tfstate`.
 
+The deployment coordinator calls the infrastructure workflow's `provision`
+stage once for platform, services, registrar keys, and the host pool, then calls
+`verify-publish` separately. Provisioning reads existing services state before
+the count-zero apply, so a retry after services were created does not stop a
+running registrar. The direct commands below show the initial rollout order.
+
 Local commands use the same inputs:
 
 ```sh

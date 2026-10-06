@@ -54,15 +54,11 @@ on:
         required: false
         type: string
       stage:
-        description: First-run stage, verified publication, or independent update
+        description: Provision a fleet, verify and publish it, or update an existing fleet
         required: true
         type: choice
         options:
-          - platform
-          - services-bootstrap
-          - seed-registrar
-          - services-start
-          - releases
+          - provision
           - verify-publish
           - update
 
@@ -80,7 +76,7 @@ jobs:
       ref: ${{ steps.receipt.outputs.ref }}
     runs-on: ubuntu-24.04
     environment: ${{ inputs.environment }}
-    timeout-minutes: 120
+    timeout-minutes: ${{ inputs.stage == 'provision' && 240 || 120 }}
     defaults:
       run:
         shell: bash
@@ -100,11 +96,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-
-      - uses: foundry-rs/foundry-toolchain@v1
-        with:
-          version: v1.7.1
-        if: inputs.stage == 'seed-registrar'
 
       - name: Select the AWS region of the environment
         run: |
@@ -146,41 +137,65 @@ jobs:
           terraform_wrapper: false
 
       - name: Apply TEE platform
-        if: inputs.stage == 'platform'
+        if: inputs.stage == 'provision'
         run: bash deployer/bash/tee/apply_tee.sh platform "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra"
 
+      - name: Check whether TEE services need bootstrap
+        id: services_state
+        if: inputs.stage == 'provision'
+        run: |
+          bootstrap_required=$(bash deployer/bash/tee/check_tee_services_bootstrap.sh \
+            "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra")
+          echo "bootstrap_required=$bootstrap_required" >> "$GITHUB_OUTPUT"
+
       - name: Create TEE services and registrar secret
-        if: inputs.stage == 'services-bootstrap'
+        if: inputs.stage == 'provision' && steps.services_state.outputs.bootstrap_required == 'true'
         run: bash deployer/bash/tee/apply_tee.sh services "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra" all 0
 
-      - name: Read TEE services outputs
-        if: inputs.stage == 'seed-registrar' || inputs.stage == 'releases'
-        run: bash deployer/bash/tee/apply_tee.sh services "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra" outputs
+      - name: Check whether the registrar L1 key needs generation
+        id: registrar_l1_key
+        if: inputs.stage == 'provision'
+        run: |
+          secret_arn=$(jq -er '.secret_arns.value["registrar/l1-private-key"]' "$RUNNER_TEMP/tee-infra/services-outputs.json")
+          error_file="$RUNNER_TEMP/registrar-l1-key-check.err"
+          if aws secretsmanager get-secret-value --secret-id "$secret_arn" --query VersionId --output text >/dev/null 2>"$error_file"; then
+            echo 'missing=false' >> "$GITHUB_OUTPUT"
+          elif grep -q 'ResourceNotFoundException' "$error_file"; then
+            echo 'missing=true' >> "$GITHUB_OUTPUT"
+          else
+            cat "$error_file" >&2
+            exit 1
+          fi
+
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.7.1
+        if: inputs.stage == 'provision' && steps.registrar_l1_key.outputs.missing == 'true'
 
       - name: Seed registrar funded keys
-        if: inputs.stage == 'seed-registrar'
+        if: inputs.stage == 'provision'
         run: bash deployer/bash/tee/seed_registrar_funded_keys.sh "$RUNNER_TEMP/tee-infra/services-outputs.json"
 
       - name: Start TEE registrar
-        if: inputs.stage == 'services-start'
+        if: inputs.stage == 'provision'
         run: bash deployer/bash/tee/apply_tee.sh services "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra" all 1
 
       - name: Apply TEE host pool
-        if: inputs.stage == 'releases'
+        if: inputs.stage == 'provision'
         run: bash deployer/bash/tee/apply_tee.sh releases "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra"
 
       - name: Verify and publish first fleet deployment
         if: inputs.stage == 'verify-publish'
         run: bash deployer/bash/tee/publish_verified_fleet.sh "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra"
 
-      - name: Export verified fleet receipt
-        id: receipt
-        if: inputs.stage == 'verify-publish'
-        run: bash deployer/bash/shared/write_ref_output.sh "$RUNNER_TEMP/tee-infra/fleet-ref.json" ref
-
       - name: Apply selected component update and publish
         if: inputs.stage == 'update'
         run: bash deployer/bash/tee/update_tee_fleet.sh "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra"
+
+      - name: Export verified fleet receipt
+        id: receipt
+        if: inputs.stage == 'verify-publish' || inputs.stage == 'update'
+        run: bash deployer/bash/shared/write_ref_output.sh "$RUNNER_TEMP/tee-infra/fleet-ref.json" ref
 
       - uses: actions/upload-artifact@v4
         if: always()

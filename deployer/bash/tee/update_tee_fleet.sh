@@ -15,6 +15,8 @@ services_changed=$(jq -r '.bridge or .host or .services' "$changes")
   echo 'No component selection changed' >&2; exit 1;
 }
 if [[ $host_changed == true ]]; then
+  # releases checks that the existing registrar is running; this is a fresh output directory.
+  bash "$root/deployer/bash/tee/apply_tee.sh" services "$fleet_id" "$output_dir" outputs
   bash "$root/deployer/bash/tee/apply_tee.sh" releases "$fleet_id" "$output_dir"
 fi
 bash "$root/deployer/bash/tee/apply_tee.sh" services "$fleet_id" "$output_dir" all 1
