@@ -41,8 +41,7 @@ fn main(
     // `sha256_to_field` of the payload the executor runs. Public for the same reason.
     user_payload_hash: pub Field,
     message_hash: pub Field,
-    // Position of the message in the Inbox insertion order (zero-based, across all senders). OxidePortal records it
-    // at deposit time and checks it against this public input.
+    // Leaf index that the Inbox returned for the message. OxidePortal checks it against its deposit record.
     message_leaf_index: pub Field,
     // ===== Private inputs =====
     // Can be private as we trust OxidePortal to not create a message for a different L2 token.
@@ -67,10 +66,8 @@ fn main(
 
     // 1.2 Prove the rollup has never absorbed the message and hence that the message is unprocessed.
     //
-    // The rollup consumes messages in the Inbox insertion order, so the message at `message_leaf_index` is in the
-    // L1-to-L2 message tree only if the tree holds more than `message_leaf_index` leaves. `next_available_leaf_index`
-    // is the number of messages that the chain up to the provided block header consumed. We use ">=" and not ">"
-    // because `next_available_leaf_index` is the next unused leaf index.
+    // We use ">=" and not ">" as next_available_leaf_index corresponds to the next smallest unused leaf index in
+    // the tree of the provided block header.
     assert(
         message_leaf_index as u128 >= frozen_tip.state.l1_to_l2_message_tree.next_available_leaf_index as u128,
         "attempting to spend a processed message via the unprocessed deposit refund",

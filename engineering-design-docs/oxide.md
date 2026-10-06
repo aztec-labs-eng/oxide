@@ -50,7 +50,7 @@ Since the public section is not compromised, the derivation from TX object to TX
 
 The pieces of L2 state that we consider safe are:
 
-- The L1L2Msg tree: only writable from L1
+- The L1L2Msg tree: only writable from L1. A message has the leaf index that the Inbox returns when the message is sent.
 - The public data tree: only writable from public functions
 - The archive tree, including the tx effects stored in the block header leaves
 - The nullifier tree, partially. Anybody can write any value they want, but the rules of the tree are enforced by the committee, so no duplicate nullifiers can appear in tx effects.
@@ -236,9 +236,9 @@ $$
 
 The `recipientCommitment` and `amount` are then passed as arguments to the deposit function of Oxide's L1 portal contract. The contract checks `amount` is above the FPC funding cut and within initial limits, transfers `amount` to itself, sends the flat cut to the [FPC Funder](./fpc_funding.md), and deposits the remainder (`amount - FPC_FUNDING_CUT`) to Aztec using the standard flow (calling `Inbox` contract). The L2-credited amount is therefore the net amount, and it is what the deposit message and `Deposit` event carry and what `deposit` returns.
 
-The Inbox gives each message a compact index: the number of messages that all senders inserted before it. The index is also the leaf index of the message in the L1→L2 message tree. The portal records each deposit as `$depositMessageIndex[messageHash] = index + 1`, and the `Deposit` event carries the message hash and the index. The [Unprocessed Deposit Refund](#1-unprocessed-deposit-refund) reads this record. The record adds approximately 20k gas to each deposit.
+The portal records each deposit message as `$depositMessageIndex[messageHash] = index + 1`, where `index` is the leaf index that the Inbox returns. The [Unprocessed Deposit Refund](#1-unprocessed-deposit-refund) reads this record.
 
-The next L2 block can insert the message into the L1→L2 message tree. There is no checkpoint lag. The message is available at a block when the `nextAvailableLeafIndex` of the L1→L2 message tree of that block is more than the message index. When the user wants to spend the deposit, the user gives the TEE:
+Then the network makes the message available in the network state and then when the user wants to spend the deposit the user provides to the TEE:
 
 - An anchor block hash where the deposit message is present
 - The `sharedSecretSalt`, the `recipient`, and the `amount`
@@ -432,9 +432,9 @@ The message has no L2 record, and the normal or the frozen deposit (see next sec
 
 This refund flow must ensure that the message exists, that it was never absorbed, and that the L2 recipient — the only party who can prove ownership — has authorized this refund. Three checks combine to do that:
 
-1. **Deposit record.** The portal requires `$depositMessageIndex[messageHash] == messageLeafIndex + 1`. `deposit()` is the only function that writes this record, so the check proves that this portal sent the message through its own `deposit` at that Inbox index. The check is in Solidity because the message is, by definition, not in the frozen archive. The refund does not delete the record: the spent-nullifier set prevents a second refund.
+1. **Deposit record.** The portal requires `$depositMessageIndex[messageHash] == messageLeafIndex + 1`. Only `deposit()` writes this record. Thus the message is a deposit that this portal sent at index `messageLeafIndex`. The portal checks this on L1, because the message is not in the frozen archive.
 
-2. **Non-absorption.** The circuit and the TEE verify that provided block header is the right-most block header in the frozen archive and then assert that the message's leaf index sits at or beyond the `next_available_leaf_index` of that header's L1→L2 message tree. Blocks insert messages in the Inbox order, so `next_available_leaf_index` is the number of messages that the frozen chain consumed:
+2. **Non-absorption.** The circuit and the TEE verify that provided block header is the right-most block header in the frozen archive and then assert that the message's leaf index sits at or beyond the `next_available_leaf_index` of that header's L1→L2 message tree:
 
    ```
    messageLeafIndex >= blockHeader.l1ToL2MessageTree.nextAvailableLeafIndex
@@ -471,9 +471,9 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
       ┌───────────────┐         ╔═════════════════════╗
       │ depositRecord │         ║  frozenArchiveRoot  ║
       └───────┬───────┘         ╚══════════╤══════════╝
-              │ $depositMessageIndex       │ archive sibling path
-              │ [messageHash°] ==          ▼
-              │ messageLeafIndex° + 1 blockHeader
+              │ record[messageHash°]       │ archive sibling path
+              │ == messageLeafIndex° + 1   ▼
+              │                       blockHeader
               │                            │
               │                            ▼
               │                     l1ToL2MessageTree
@@ -491,7 +491,7 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
               ║
               ║  H(contentHash, recipientCommitment,
               ║    l1Portal°, chainId°, l2Token,
-              ║    rollupVersion°)
+              ║    rollupVersion°, messageLeafIndex°)
               ▼
       recipientCommitment
               ║
@@ -584,7 +584,7 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
                   ║
                   ║  H(contentHash, recipientCommitment,
                   ║    l1Portal°, chainId°, l2Token,
-                  ║    rollupVersion°)
+                  ║    rollupVersion°, messageLeafIndex)
                   ▼
           recipientCommitment
                   ║
@@ -712,5 +712,3 @@ The two parallel chains (left: the note is in the note hash tree; right: its nul
 ### Reading the frozen chain
 
 Every recovery flow above reads the L2 chain, and a live node answers those reads. After the freeze the rollup stops, and nobody will keep an archival node of a dead rollup running for as long as users have funds to recover. The snapshot service takes that role: a user captures the chain into a directory on their own machine, from an archival node and an L1 RPC, while an archival node still exists. The user can then serve that directory for all recovery routes.
-
-The capture keeps the whole Inbox message log up to the L1 head that it reads. A message does not record the block that consumes it, so the capture keeps all messages. When the snapshot service builds its world state, each block inserts its own range of messages: the messages between the `nextAvailableLeafIndex` of the parent block and the `nextAvailableLeafIndex` of the block. A capture from an Aztec release before v6 cannot be served, and a new capture is necessary.
