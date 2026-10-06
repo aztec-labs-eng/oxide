@@ -20,8 +20,8 @@ import { TEEMetadata } from './types.js';
 const DA_TAG_INDEX = 0;
 const DA_PAYLOAD_OFFSET = 1;
 
-// TEEMetadata: pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, anchorBlockHash — see types.ts.
-const METADATA_SERIALIZED_LEN = 5;
+// TEEMetadata: pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, anchorBlockHash, registrationLeafIndex — see types.ts.
+const METADATA_SERIALIZED_LEN = 6;
 
 async function computeSiloedDaTag(contractAddress: AztecAddress, daTag: bigint): Promise<Fr> {
   return (await SiloedTag.computeFromTagAndApp(new Tag(new Fr(daTag)), contractAddress)).value;
@@ -107,14 +107,21 @@ export async function extractMetadata(effect: TxEffect, l2Token: AztecAddress): 
       `Metadata DA log emits ${log.emittedLength} fields, need at least ${DA_PAYLOAD_OFFSET + METADATA_SERIALIZED_LEN}`,
     );
   }
-  const [pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, anchorBlockHash] = log.fields.slice(
+  const [pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, anchorBlockHash, registrationLeafIndex] = log.fields.slice(
     DA_PAYLOAD_OFFSET,
     DA_PAYLOAD_OFFSET + METADATA_SERIALIZED_LEN,
   );
   for (const half of [pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo]) {
     assertCanonicalKeyHalf(half);
   }
-  return new TEEMetadata(pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, new BlockHash(anchorBlockHash));
+  return new TEEMetadata(
+    pubKeyXHi,
+    pubKeyXLo,
+    pubKeyYHi,
+    pubKeyYLo,
+    new BlockHash(anchorBlockHash),
+    registrationLeafIndex,
+  );
 }
 
 /**

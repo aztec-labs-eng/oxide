@@ -4,8 +4,8 @@ import { AztecNode } from '@aztec/stdlib/interfaces/client';
 import { FrozenEvent, OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { buildProverClaim } from '@oxide/oxide-client/atlatl/prover_claim.js';
 import { computeSiloedWithdrawalTag, extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
+import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
-import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import type { WatchContractEventReturnType } from 'viem';
 
@@ -26,7 +26,7 @@ export interface ProverClaimAdaptorDeps {
   node: AztecNode;
   portal: OxidePortalContract;
   rollup: RollupContract;
-  signer: TeeSigner;
+  signer: RegisteredTeeSigner;
 }
 
 /** Discovery-only adaptor for the early-submit policy: finds prover-claimable messages; no signer needed. */

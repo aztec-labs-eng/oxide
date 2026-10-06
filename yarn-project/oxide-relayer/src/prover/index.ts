@@ -1,4 +1,4 @@
-import type { TeeSigner } from '@oxide/oxide-lib/types.js';
+import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 
 import type { RunConfig } from '../cli/config.js';
 import type { ResolvedManifestDeployment } from '../config/deployment_env_manifest.js';
@@ -14,7 +14,7 @@ export interface EpochProofsDeps {
   l1SubmissionBatcher: L1SubmissionBatcher;
   priceOracle: ChainlinkPriceOracle;
   /** Finalizes prover claims in place of the enclave fleet the manifest publishes. */
-  teeSigner?: TeeSigner;
+  teeSigner?: RegisteredTeeSigner;
 }
 
 /**

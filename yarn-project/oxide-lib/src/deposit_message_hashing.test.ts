@@ -51,6 +51,7 @@ describe('deposit_message_hashing TS ↔ Noir parity', () => {
       l1Portal: FIXTURE_L1_PORTAL,
       l1ChainId: FIXTURE_CHAIN_ID,
       l2Token: FIXTURE_L2_TOKEN,
+      teeRegistry: EthAddress.ZERO,
       rollupVersion: FIXTURE_ROLLUP_VERSION,
     };
     const messageHash = await computeDepositMessageHash(portal, {

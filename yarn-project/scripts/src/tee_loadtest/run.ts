@@ -114,6 +114,7 @@ async function main() {
       ['l1ChainId', m.l1ChainId, portalDomain.l1ChainId.toString()],
       ['l2Portal', m.l2Portal?.toLowerCase(), portalDomain.l2Token.toString().toLowerCase()],
       ['rollupVersion', m.rollupVersion, portalDomain.rollupVersion.toString()],
+      ['teeRegistry', m.teeRegistry?.toLowerCase(), portalDomain.teeRegistry.toString().toLowerCase()],
     ].filter(([, a, b]) => a !== b);
     if (mismatches.length > 0) {
       throw new Error(

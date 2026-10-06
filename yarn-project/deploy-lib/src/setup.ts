@@ -12,10 +12,10 @@ import { TestERC20Abi } from '@oxide/l1-contracts';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import type { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { registerOxideToken } from '@oxide/oxide-client/token.js';
+import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type { OxideTokenImmutables } from '@oxide/oxide-lib/token_immutables.js';
-import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import * as accountStore from './account_store.js';
 import * as env from './env.js';
@@ -32,7 +32,7 @@ export interface ScriptContext {
   l1Client: ExtendedViemWalletClient;
   /** The alias accounts, passkey test accounts (see {@link loadAliasAccount}). */
   accounts: Record<string, AccountManager>;
-  teeSigner: TeeSigner;
+  teeSigner: RegisteredTeeSigner;
   /** OxidePortal handle (set when `portal: true`). */
   portal: OxidePortalContract;
   /** Oxide-token L2 contract registered with the wallet (set when `l2Token: true`). */
@@ -107,7 +107,7 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
     console.log(`L1 portal: ${portalAddr}`);
   }
 
-  let teeSigner: TeeSigner | undefined;
+  let teeSigner: RegisteredTeeSigner | undefined;
   if (opts.tee) {
     teeSigner = await loadTeeSigner(portal!);
     console.log(`TEE signer: eth=${teeSigner.ethAddress.toString()}`);

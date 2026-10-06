@@ -52,15 +52,7 @@ describe('Regular withdrawal', () => {
     );
     const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, RELAYER_TIP, PROVER_TIP);
     const effect = await rollupSetup.context.aztecNode.getTxEffect(initiation.receipt.txHash);
-    const messageHash = computeWithdrawMessageHash(
-      {
-        l2Token: portal.contract.address,
-        l1Portal: portal.portal.address,
-        rollupVersion: await portal.portal.getRollupVersion(),
-        l1ChainId: portal.portal.getChainId(),
-      },
-      initiation.tokenOperation.withdrawals[0],
-    );
+    const messageHash = computeWithdrawMessageHash(portal.portalDomain, initiation.tokenOperation.withdrawals[0]);
     expect(effect?.data.l2ToL1Msgs.map(message => message.toString())).toContain(messageHash.toString());
     await rollupSetup.waitForReceiptProven(initiation.receipt);
     receipt = initiation.receipt;

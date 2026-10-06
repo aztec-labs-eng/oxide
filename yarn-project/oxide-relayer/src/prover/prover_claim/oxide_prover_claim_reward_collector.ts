@@ -3,8 +3,8 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger } from '@aztec/foundation/log';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
+import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
-import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import type { L1SubmissionBatcher } from '../../l1_submission_batcher.js';
 import { ChainlinkPriceOracle } from '../../price_oracle/chainlink_price_oracle.js';
@@ -31,7 +31,7 @@ export interface OxideProverClaimRewardCollectorConfig {
   nodeUrl: string;
   nodeApiKey?: string;
   /** TEE signer used to co-sign the withdrawal finalization embedded in each claim. */
-  signer: TeeSigner;
+  signer: RegisteredTeeSigner;
   priceOracle: ChainlinkPriceOracle;
   /** Minimum batch profit in the oracle's common quote currency: a batch below it is not worth a tx. */
   minBatchProfit?: bigint;

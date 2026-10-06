@@ -28,7 +28,7 @@ import {
   encodePlainRelayerPayload,
   encodePlainWithdrawalPayload,
 } from '@oxide/oxide-lib/plain_withdrawal.js';
-import type { PortalDomain, TeeSigner } from '@oxide/oxide-lib/types.js';
+import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import type { GetContractReturnType } from 'viem';
@@ -36,6 +36,7 @@ import type { GetContractReturnType } from 'viem';
 import { buildInboxSiblingPath } from '../rollup/inbox.js';
 import { findPasskeyTestAccount } from '../rollup/passkey_accounts.js';
 import type { RollupSetup } from '../rollup/rollup_setup.js';
+import { LocalEnclave } from '../tee/local_enclave.js';
 import { type TeeAttestationChain, registerTeeSigner } from '../tee/register_tee_signer.js';
 import type { DeployedPortalL1Contracts } from './portal_factory.js';
 
@@ -102,7 +103,7 @@ export class Portal {
     public readonly contract: OxideTokenContract,
     public readonly portalDomain: PortalDomain,
     /** TEE signer paired with the portal, already registered on L1 and consumed on L2. */
-    public readonly signer: TeeSigner,
+    public readonly signer: LocalEnclave,
     /** Aztec address that deployed the L2 contract and consumed the TEE registration. */
     public readonly deployer: AztecAddress,
     /** Cert chain + PCR0 the portal attests against; lets {@link registerPeerSigner} add more peers. */
@@ -292,7 +293,7 @@ export class Portal {
   async completeWithdrawPublished(
     burnTxHash: TxHash,
     withdrawalIndex: number,
-    opts: { signer?: TeeSigner; archiveRoot?: Fr } = {},
+    opts: { signer?: LocalEnclave; archiveRoot?: Fr } = {},
   ): Promise<void> {
     this.assertProverNodeForOutbox('completeWithdrawPublished');
     const signer = opts.signer ?? this.signer;
@@ -317,9 +318,9 @@ export class Portal {
     return payloads;
   }
 
-  async registerPeerSigner(): Promise<LocalTeeSigner> {
+  async registerPeerSigner(): Promise<LocalEnclave> {
     const peer = LocalTeeSigner.random(this.portalDomain);
-    await registerTeeSigner({
+    const registrationLeafIndex = await registerTeeSigner({
       portal: this.portal,
       teeRegistry: this.teeRegistry,
       l2Token: this.contract,
@@ -328,7 +329,7 @@ export class Portal {
       attestation: this.attestation,
       signer: peer,
     });
-    return peer;
+    return new LocalEnclave(peer, registrationLeafIndex);
   }
 
   /**
@@ -499,7 +500,7 @@ export class Portal {
   }
 
   /** L1SubmitContext shape oxide-client `l1Ops.*` expects. Defaults to the portal's own signer. */
-  l1Context(signer: TeeSigner = this.signer): l1Ops.L1SubmitContext {
+  l1Context(signer: LocalEnclave = this.signer): l1Ops.L1SubmitContext {
     return {
       portal: this.portal,
       chain: this.rollupSetup.context.aztecNode,

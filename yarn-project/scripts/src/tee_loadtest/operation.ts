@@ -62,7 +62,7 @@ function spendValidationData(history: SpendHistory, note: SpendableNote): SpendV
     },
     signature: note.signature,
     anchorBlockHashMembershipWitness: history.anchorBlockHashMembershipWitness,
-    signerApprovalWitness: history.signerApprovalWitness,
+    signerRegistrationWitness: history.signerRegistrationWitness,
   };
 }
 
@@ -269,7 +269,7 @@ export function buildWithdrawalFinalization(history: SpendHistory, variant: Vari
     signature: emitted.signature,
     messageHash: emitted.messageHash,
     anchorBlockHashMembershipWitness: history.frozenMetadataAnchorWitness,
-    signerApprovalWitness: history.signerApprovalWitness,
+    signerRegistrationWitness: history.signerRegistrationWitness,
   };
 }
 

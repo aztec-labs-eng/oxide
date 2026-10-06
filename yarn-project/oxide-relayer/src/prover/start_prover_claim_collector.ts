@@ -1,6 +1,6 @@
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
-import type { TeeSigner } from '@oxide/oxide-lib/types.js';
+import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 
 import type { RunConfig } from '../cli/config.js';
 import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
@@ -24,7 +24,7 @@ export async function startProverClaimCollector(
   l1TxUtils: RelayerL1TxUtils,
   l1SubmissionBatcher: L1SubmissionBatcher,
   priceOracle: ChainlinkPriceOracle,
-  teeSigner?: TeeSigner,
+  teeSigner?: RegisteredTeeSigner,
 ): Promise<OxideProverClaimRewardCollector> {
   const enclaveUrl = publicConfig.enclaveUrl;
   if (!teeSigner && !enclaveUrl) {

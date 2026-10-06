@@ -6,13 +6,7 @@ import {
   encodeBlockBlobData,
   encodeTxBlobData,
 } from '@aztec/blob-lib/encoding';
-import {
-  ARCHIVE_HEIGHT,
-  DomainSeparator,
-  L1_TO_L2_MSG_TREE_HEIGHT,
-  NULLIFIER_TREE_HEIGHT,
-  PUBLIC_DATA_TREE_HEIGHT,
-} from '@aztec/constants';
+import { ARCHIVE_HEIGHT, DomainSeparator, L1_TO_L2_MSG_TREE_HEIGHT, NULLIFIER_TREE_HEIGHT } from '@aztec/constants';
 import { BlockNumber, SlotNumber } from '@aztec/foundation/branded-types';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import type { MembershipWitness } from '@aztec/foundation/trees';
@@ -22,15 +16,12 @@ import {
   NullifierLeaf,
   NullifierLeafPreimage,
   NullifierMembershipWitness,
-  PublicDataTreeLeaf,
-  PublicDataTreeLeafPreimage,
-  PublicDataWitness,
 } from '@aztec/stdlib/trees';
 import { BlockHeader, GlobalVariables, PartialStateReference, StateReference, TxEffect } from '@aztec/stdlib/tx';
 
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { computeDepositMessageHash } from '@oxide/oxide-lib/deposit_message_hashing.js';
-import { computeSignerApprovalLeafSlot } from '@oxide/oxide-lib/hash.js';
+import { computeSignerRegistrationMessageHash } from '@oxide/oxide-lib/hash.js';
 import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import { SparseTree } from '@oxide/oxide-lib/testing/sparse_tree.js';
 import type {
@@ -42,7 +33,12 @@ import type {
 } from '@oxide/oxide-lib/types.js';
 
 import { type SyntheticOwner, makeSyntheticOwner } from './accounts.js';
-import { CreationTee, type FabricatedWithdrawal, buildCreationTx } from './creation_tx.js';
+import {
+  CREATION_TEE_REGISTRATION_LEAF_INDEX,
+  CreationTee,
+  type FabricatedWithdrawal,
+  buildCreationTx,
+} from './creation_tx.js';
 
 /** A spendable note plus the position of its creation tx inside the fabricated anchor block. */
 export interface SpendableNote {
@@ -78,7 +74,7 @@ export interface SpendHistory extends FrozenTip {
   anchorBlockHeader: BlockHeader;
   sharedHints: TxEffectsHints;
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-  signerApprovalWitness: PublicDataWitness;
+  signerRegistrationWitness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>;
   notes: SpendableNote[];
   /** Withdrawals the creation tx emitted, ready for `signWithdrawalFinalization`. */
   createdWithdrawals: FabricatedWithdrawal[];
@@ -262,22 +258,27 @@ export async function buildSpendHistory(args: {
     DomainSeparator.MERKLE_HASH,
   );
 
-  const approvalSlot = await computeSignerApprovalLeafSlot(portalDomain.l2Token, creationTee.publicKey);
-  const approvalPreimage = new PublicDataTreeLeafPreimage(new PublicDataTreeLeaf(approvalSlot, new Fr(1)), Fr.ZERO, 0n);
-  const approvalLeafHash = await poseidon2Hash(approvalPreimage.toHashInputs());
-  const publicDataTree = await SparseTree.build(
-    PUBLIC_DATA_TREE_HEIGHT,
-    [approvalLeafHash],
-    DomainSeparator.PUBLIC_DATA_MERKLE,
+  const registrationMessageHash = computeSignerRegistrationMessageHash(
+    portalDomain,
+    creationTee.publicKey,
+    new Fr(CREATION_TEE_REGISTRATION_LEAF_INDEX),
   );
-  const signerApprovalWitness = new PublicDataWitness(0n, approvalPreimage, publicDataTree.siblingPathObject(0));
+  const l1ToL2Tree = await SparseTree.build(
+    L1_TO_L2_MSG_TREE_HEIGHT,
+    [registrationMessageHash],
+    DomainSeparator.MERKLE_HASH,
+  );
+  const signerRegistrationWitness = l1ToL2Tree.membershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>(
+    Number(CREATION_TEE_REGISTRATION_LEAF_INDEX),
+  );
+  const emptyState = StateReference.empty();
   const nullifiers = await buildAbsentNullifierTree();
 
   const blockBlobData: BlockBlobData = {
     txs: txs.map(tx => tx.toTxBlobData()),
     blockEndMarker: { timestamp: 0n, blockNumber: BlockNumber(ANCHOR_BLOCK_NUMBER), numTxs: txs.length },
     blockEndStateField: {
-      l1ToL2MessageNextAvailableLeafIndex: 0,
+      l1ToL2MessageNextAvailableLeafIndex: 1,
       noteHashNextAvailableLeafIndex: 0,
       nullifierNextAvailableLeafIndex: 0,
       publicDataNextAvailableLeafIndex: 0,
@@ -286,8 +287,8 @@ export async function buildSpendHistory(args: {
     lastArchiveRoot: archive.root,
     noteHashRoot: Fr.ZERO,
     nullifierRoot: nullifiers.root,
-    publicDataRoot: publicDataTree.root,
-    l1ToL2MessageRoot: Fr.ZERO,
+    publicDataRoot: emptyState.partial.publicDataTree.root,
+    l1ToL2MessageRoot: l1ToL2Tree.root,
   };
   const blockBlobFields = encodeBlockBlobData(blockBlobData);
 
@@ -295,15 +296,14 @@ export async function buildSpendHistory(args: {
   await sponge.absorb(blockBlobFields);
   const spongeBlobHash = await sponge.squeeze();
 
-  const emptyState = StateReference.empty();
   const anchorBlockHeader = BlockHeader.empty({
     lastArchive: new AppendOnlyTreeSnapshot(archive.root, 2),
     state: new StateReference(
-      emptyState.l1ToL2MessageTree,
+      new AppendOnlyTreeSnapshot(l1ToL2Tree.root, 1),
       new PartialStateReference(
         emptyState.partial.noteHashTree,
         new AppendOnlyTreeSnapshot(nullifiers.root, 1),
-        new AppendOnlyTreeSnapshot(publicDataTree.root, 1),
+        emptyState.partial.publicDataTree,
       ),
     ),
     spongeBlobHash,
@@ -331,7 +331,7 @@ export async function buildSpendHistory(args: {
     anchorBlockHeader,
     sharedHints,
     anchorBlockHashMembershipWitness: archive.membershipWitness(0),
-    signerApprovalWitness,
+    signerRegistrationWitness,
     notes,
     createdWithdrawals,
     frozenArchiveRoot: frozen.root,

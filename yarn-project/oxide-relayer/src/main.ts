@@ -4,9 +4,9 @@ import { createLogger } from '@aztec/foundation/log';
 
 import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
+import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 import { initTelemetry } from '@oxide/telemetry';
 import { OFAC_SDN_LIST_URL, OfacSdnList } from '@oxide/watcher-lib/sanctions';
 
@@ -37,7 +37,7 @@ import { relayerVersion } from './version.js';
  */
 export interface RunRelayerOptions {
   shutdownSignal?: AbortSignal;
-  teeSigner?: TeeSigner;
+  teeSigner?: RegisteredTeeSigner;
 }
 
 /** Bounded final telemetry flush on shutdown, so a hung exporter cannot block exit. */

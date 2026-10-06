@@ -1,25 +1,35 @@
 import { type ExtendedViemWalletClient, type ViemClient, isExtendedClient } from '@aztec/ethereum/types';
 import type { Buffer32 } from '@aztec/foundation/buffer';
+import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { type Hex, getContract } from 'viem';
+import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
 import { TeeRegistryAbi } from './artifacts.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
 
 export class TeeRegistryContract {
   public readonly address: EthAddress;
+  private readonly registry: GetContractReturnType<typeof TeeRegistryAbi, ViemClient>;
 
   constructor(
     public readonly client: ViemClient,
     address: Hex | EthAddress,
   ) {
     this.address = address instanceof EthAddress ? address : EthAddress.fromString(address);
+    this.registry = getContract({ address: this.address.toString(), abi: TeeRegistryAbi, client });
   }
 
   isTeeRegistered(tee: EthAddress): Promise<boolean> {
-    const { read } = getContract({ address: this.address.toString(), abi: TeeRegistryAbi, client: this.client });
-    return read.isTeeRegistered([tee.toString()]);
+    return this.registry.read.isTeeRegistered([tee.toString()]);
+  }
+
+  async getRegistrationMessage(tee: EthAddress): Promise<{ messageKey: Fr; leafIndex: bigint }> {
+    const [messageKey, leafIndex] = await this.registry.read.$registrationMessages([tee.toString()]);
+    if (BigInt(messageKey) === 0n) {
+      throw new Error(`TEE ${tee} is not registered on TeeRegistry ${this.address}`);
+    }
+    return { messageKey: Fr.fromHexString(messageKey), leafIndex };
   }
 
   /** The certs and the attestation must already be staged in the registry's `CertManager` and `NitroValidator`. */

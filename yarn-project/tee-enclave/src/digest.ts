@@ -22,6 +22,7 @@ type OperationDigestInput = {
   anchorBlockHash: BlockHash;
   tokenAddress: AztecAddress;
   l1Portal: EthAddress;
+  teeRegistry: EthAddress;
   requiredNullifiers: Fr[];
   siloedNoteHashes: Fr[];
   withdrawalMessageHashes: Fr[];
@@ -49,6 +50,7 @@ async function buildOperationDigest(
     input.anchorBlockHash,
     input.tokenAddress,
     input.l1Portal,
+    input.teeRegistry,
     input.signedCommitment,
     input.requiredNullifiers,
     input.siloedNoteHashes,
@@ -75,6 +77,11 @@ export function buildWithdrawalOperationDigest(
 
 export function buildWithdrawalFinalDigest(input: {
   /**
+   * `TeeRegistry` that the enclave proved the signer's registration against.
+   * L1 uses the portal's `TEE_REGISTRY` here, so a digest that names another registry fails.
+   */
+  teeRegistry: EthAddress;
+  /**
    * Archive root that contains the first-phase operation anchor block hash.
    * L1 derives this from `Rollup.archiveAt(checkpointNumber)`.
    */
@@ -89,6 +96,7 @@ export function buildWithdrawalFinalDigest(input: {
 }): Buffer32 {
   const preimage = Buffer.concat([
     Buffer.of(TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED),
+    input.teeRegistry.toBuffer(),
     input.archiveRoot.toBuffer(),
     input.withdrawalId.toBuffer(),
     input.messageHash.toBuffer(),
@@ -102,7 +110,8 @@ export function buildWithdrawalFinalDigest(input: {
 // The public-input arrays below are baked-in three places that must agree byte-for-byte: this
 // builder, the `OxidePortal.withdraw{FrozenNotes,FrozenDeposit}` Solidity code that rebuilds
 // publicInputs at finalization, and the Noir circuit's `pub` parameter ordering. The digest is
-// `sha256(domain_byte || publicInputs)` — same domain byte the L1 portal prepends.
+// `sha256(domain_byte || publicInputs)` — same domain byte the L1 portal prepends. The
+// frozen-notes digest also hashes the `TeeRegistry` right after the domain byte.
 // ---------------------------------------------------------------------------
 
 export function buildFrozenNotesRefundFinalDigest(input: {
@@ -135,6 +144,7 @@ export function buildFrozenNotesRefundFinalDigest(input: {
   ];
   const preimage = Buffer.concat([
     Buffer.of(TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND),
+    input.portalDomain.teeRegistry.toBuffer(),
     ...publicInputs.map(pi => pi.toBuffer()),
   ]);
   return { publicInputs, finalDigest: new Buffer32(sha256(preimage)) };

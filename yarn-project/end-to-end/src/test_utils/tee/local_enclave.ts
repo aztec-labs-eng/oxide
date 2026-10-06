@@ -1,0 +1,68 @@
+import type { EthAddress } from '@aztec/foundation/eth-address';
+
+import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
+import type {
+  FrozenDepositRefundFinalizationInput,
+  FrozenDepositRefundFinalizationOutput,
+  FrozenNotesRefundFinalizationInput,
+  FrozenNotesRefundFinalizationOutput,
+  P256PublicKey,
+  SecpPublicKey,
+  SignTokenOperationOutput,
+  TokenOperation,
+  UnprocessedDepositRefundFinalizationInput,
+  UnprocessedDepositRefundFinalizationOutput,
+  WithdrawalFinalizationInput,
+  WithdrawalFinalizationOutput,
+} from '@oxide/oxide-lib/types.js';
+import type { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
+
+/** An in-process enclave registered on a `TeeRegistry`: the test counterpart of `PinnedEnclave`. */
+export class LocalEnclave implements RegisteredTeeSigner {
+  constructor(
+    readonly signer: LocalTeeSigner,
+    readonly registrationLeafIndex: bigint,
+  ) {}
+
+  get publicKey(): SecpPublicKey {
+    return this.signer.publicKey;
+  }
+
+  get ethAddress(): EthAddress {
+    return this.signer.ethAddress;
+  }
+
+  get encryptionPublicKey(): P256PublicKey {
+    return this.signer.encryptionPublicKey;
+  }
+
+  get teeRegistry(): EthAddress {
+    return this.signer.teeRegistry;
+  }
+
+  signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput> {
+    return this.signer.signTokenOperation(operation);
+  }
+
+  signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput> {
+    return this.signer.signWithdrawalFinalization(input);
+  }
+
+  signFrozenNotesRefundFinalization(
+    input: FrozenNotesRefundFinalizationInput,
+  ): Promise<FrozenNotesRefundFinalizationOutput> {
+    return this.signer.signFrozenNotesRefundFinalization(input);
+  }
+
+  signFrozenDepositRefundFinalization(
+    input: FrozenDepositRefundFinalizationInput,
+  ): Promise<FrozenDepositRefundFinalizationOutput> {
+    return this.signer.signFrozenDepositRefundFinalization(input);
+  }
+
+  signUnprocessedDepositRefundFinalization(
+    input: UnprocessedDepositRefundFinalizationInput,
+  ): Promise<UnprocessedDepositRefundFinalizationOutput> {
+    return this.signer.signUnprocessedDepositRefundFinalization(input);
+  }
+}

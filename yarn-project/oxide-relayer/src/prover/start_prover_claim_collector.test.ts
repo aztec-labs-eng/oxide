@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { TeeSigner } from '@oxide/oxide-lib/types.js';
+import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
@@ -10,9 +10,9 @@ import type { L1SubmissionBatcher } from '../l1_submission_batcher.js';
 import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
 import type { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
 
-const connect = jest.fn(() => Promise.resolve({} as TeeSigner));
+const connect = jest.fn(() => Promise.resolve({} as RegisteredTeeSigner));
 jest.unstable_mockModule('@oxide/oxide-client/fleet_signer.js', () => ({ FleetSigner: { connect } }));
-const create = jest.fn((_args: { signer: TeeSigner }) => Promise.resolve({ start: () => Promise.resolve() }));
+const create = jest.fn((_args: { signer: RegisteredTeeSigner }) => Promise.resolve({ start: () => Promise.resolve() }));
 jest.unstable_mockModule('./prover_claim/oxide_prover_claim_reward_collector.js', () => ({
   OxideProverClaimRewardCollector: { create },
 }));
@@ -38,7 +38,7 @@ describe('startProverClaimCollector', () => {
   });
 
   it('finalizes claims with an injected signer and needs no enclave', async () => {
-    const signer = {} as TeeSigner;
+    const signer = {} as RegisteredTeeSigner;
 
     await startProverClaimCollector(config, publicConfig(''), l1TxUtils, batcher, priceOracle, signer);
 

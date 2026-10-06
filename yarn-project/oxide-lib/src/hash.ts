@@ -1,18 +1,18 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
+import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { DomainSeparator } from '@aztec/constants';
 import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
-import {
-  computeL2ToL1MessageHash,
-  computePublicDataTreeLeafSlot,
-  deriveStorageSlotInMap,
-  siloNoteHash,
-  siloNullifier,
-} from '@aztec/stdlib/hash';
+import { computeL2ToL1MessageHash, deriveStorageSlotInMap, siloNoteHash, siloNullifier } from '@aztec/stdlib/hash';
 import { computeAppNullifierHidingKey } from '@aztec/stdlib/keys';
+import { L1Actor, L1ToL2Message, L2Actor } from '@aztec/stdlib/messaging';
 
-import { getWithdrawContentHash } from './content_hash.js';
-import { APPROVED_SIGNERS_STORAGE_SLOT, BALANCES_STORAGE_SLOT } from './oxide_constants.gen.js';
+import { getRegisterSignerContentHash, getWithdrawContentHash } from './content_hash.js';
+import {
+  APPROVED_SIGNERS_STORAGE_SLOT,
+  BALANCES_STORAGE_SLOT,
+  PORTAL_CONSTANT_SECRET_HASH,
+  TEE_REGISTRY_L2_RECIPIENT,
+} from './oxide_constants.gen.js';
 import { type OutboxWithdrawal, type PortalDomain, type SecpPublicKey, splitSecpCoord } from './types.js';
 
 export function computeWithdrawMessageHash(portalDomain: PortalDomain, withdrawal: OutboxWithdrawal): Fr {
@@ -65,6 +65,16 @@ export async function computeSignerApprovalStorageSlot(publicKey: SecpPublicKey)
   return await deriveStorageSlotInMap(new Fr(APPROVED_SIGNERS_STORAGE_SLOT), signerKey);
 }
 
-export async function computeSignerApprovalLeafSlot(tokenAddress: AztecAddress, publicKey: SecpPublicKey) {
-  return await computePublicDataTreeLeafSlot(tokenAddress, await computeSignerApprovalStorageSlot(publicKey));
+export function computeSignerRegistrationMessageHash(
+  portalDomain: Pick<PortalDomain, 'teeRegistry' | 'l1ChainId' | 'rollupVersion'>,
+  publicKey: SecpPublicKey,
+  leafIndex: Fr,
+): Fr {
+  return new L1ToL2Message(
+    new L1Actor(portalDomain.teeRegistry, Number(portalDomain.l1ChainId)),
+    new L2Actor(AztecAddress.fromBigIntUnsafe(TEE_REGISTRY_L2_RECIPIENT), Number(portalDomain.rollupVersion)),
+    getRegisterSignerContentHash(publicKey),
+    new Fr(PORTAL_CONSTANT_SECRET_HASH),
+    leafIndex,
+  ).hash();
 }

@@ -64,6 +64,22 @@ describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
     await expect(openRequest(enclave, sealed.wirePayload, swapped)).rejects.toThrow();
   });
 
+  it('fails to open when the disclosed domain names another L2 token than the sealed one', async () => {
+    const enclave = await generateEncryptionKeypair();
+    const domain = await randomPortalDomain();
+    const sealed = await sealRequest(enclave.publicKey, Buffer.from('payload'), domain);
+    const swapped = { ...domain, l2Token: await AztecAddress.random() };
+    await expect(openRequest(enclave, sealed.wirePayload, swapped)).rejects.toThrow();
+  });
+
+  it('fails to open when the disclosed domain names another TeeRegistry than the sealed one', async () => {
+    const enclave = await generateEncryptionKeypair();
+    const domain = await randomPortalDomain();
+    const sealed = await sealRequest(enclave.publicKey, Buffer.from('payload'), domain);
+    const swapped = { ...domain, teeRegistry: EthAddress.random() };
+    await expect(openRequest(enclave, sealed.wirePayload, swapped)).rejects.toThrow();
+  });
+
   it('fails to open when the disclosed domain names another chain or rollup version than the sealed one', async () => {
     const enclave = await generateEncryptionKeypair();
     const domain = await randomPortalDomain();
@@ -100,6 +116,7 @@ describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
     return {
       l1Portal: EthAddress.random(),
       l2Token: await AztecAddress.random(),
+      teeRegistry: EthAddress.random(),
       l1ChainId: 31337n,
       rollupVersion: 1n,
     };

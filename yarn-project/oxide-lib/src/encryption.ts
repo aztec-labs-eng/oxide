@@ -87,7 +87,7 @@ export async function generateEncryptionKeypair(): Promise<EnclaveEncryptionKeyp
 
 /**
  * Build the additional authenticated data (AAD) for a sealed request. With a disclosed domain, the AAD
- * commits to all four of its values, so decryption fails unless the opener sees the same plaintext domain.
+ * commits to all of its values, so decryption fails unless the opener sees the same plaintext domain.
  * Without one, it is a fixed marker, so decryption fails if a domain is injected.
  */
 function aadFor(domain?: PortalDomain): Uint8Array {
@@ -97,12 +97,15 @@ function aadFor(domain?: PortalDomain): Uint8Array {
   return Buffer.concat([REQUEST_AAD_WITH_DOMAIN_PREFIX, domainBytes(domain)]);
 }
 
-/** Canonical domain encoding: l1Portal (20 bytes) ‖ l2Token (32) ‖ l1ChainId (8) ‖ rollupVersion (8), big-endian. */
+/**
+ * Canonical domain encoding: l1Portal (20 bytes) ‖ l2Token (32) ‖ teeRegistry (20) ‖ l1ChainId (8) ‖
+ * rollupVersion (8), big-endian.
+ */
 function domainBytes(domain: PortalDomain): Buffer {
   const tail = Buffer.alloc(16);
   tail.writeBigUInt64BE(domain.l1ChainId, 0);
   tail.writeBigUInt64BE(domain.rollupVersion, 8);
-  return Buffer.concat([domain.l1Portal.toBuffer(), domain.l2Token.toBuffer(), tail]);
+  return Buffer.concat([domain.l1Portal.toBuffer(), domain.l2Token.toBuffer(), domain.teeRegistry.toBuffer(), tail]);
 }
 
 /** Output of `sealRequest`. Caller frames `wirePayload` and sends it; on response, calls `openResponse`. */

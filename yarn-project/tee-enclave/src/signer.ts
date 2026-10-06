@@ -9,7 +9,7 @@ import { BlockHash } from '@aztec/stdlib/block';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
 import { computeL2ToL1MessageHash, computeNoteHashNonce, computeUniqueNoteHash } from '@aztec/stdlib/hash';
 import { type PublicKeys, computeAddress, derivePublicKeyFromSecretKey, hashPublicKey } from '@aztec/stdlib/keys';
-import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
+import type { NullifierMembershipWitness } from '@aztec/stdlib/trees';
 import type { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
 import type { AccountInstancePreimage } from '@oxide/oxide-lib/account_address.js';
@@ -25,13 +25,16 @@ import {
   computeDepositMessageHash,
   computeSiloedDepositMessageNullifier,
 } from '@oxide/oxide-lib/deposit_message_hashing.js';
-import { computeNoteNullifier, computeSignerApprovalLeafSlot, computeSiloedNoteHash } from '@oxide/oxide-lib/hash.js';
+import {
+  computeNoteNullifier,
+  computeSignerRegistrationMessageHash,
+  computeSiloedNoteHash,
+} from '@oxide/oxide-lib/hash.js';
 import {
   assertIsFrozenTip,
   verifyArchiveMembership,
   verifyL1ToL2MessageMembership,
   verifyNullifierNonMembership,
-  verifyPublicDataMembership,
 } from '@oxide/oxide-lib/membership.js';
 import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import {
@@ -139,12 +142,16 @@ export class LocalTeeSigner implements TeeSigner {
     return this.portalLink.l2Token;
   }
 
-  static random(link: { l1Portal: EthAddress; l2Token: AztecAddress }): LocalTeeSigner {
+  get teeRegistry(): EthAddress {
+    return this.portalLink.teeRegistry;
+  }
+
+  static random(link: { l1Portal: EthAddress; l2Token: AztecAddress; teeRegistry: EthAddress }): LocalTeeSigner {
     return new LocalTeeSigner(Buffer32.random(), PortalLink.from(link), SignatureBudget.create());
   }
 
   /** Returns a new `LocalTeeSigner` with the same key material bound to a different portal link. */
-  withPortalLink(link: { l1Portal: EthAddress; l2Token: AztecAddress }): LocalTeeSigner {
+  withPortalLink(link: { l1Portal: EthAddress; l2Token: AztecAddress; teeRegistry: EthAddress }): LocalTeeSigner {
     return new LocalTeeSigner(this.privateKey, PortalLink.from(link), this.budget);
   }
 
@@ -211,30 +218,24 @@ export class LocalTeeSigner implements TeeSigner {
   }
 
   /**
-   * Verifies the TEE signer that produced `metadata.pubKey{X,Y}` is registered in the token's `approved_signers` map.
+   * Verifies the TEE signer that produced `metadata.pubKey{X,Y}` is registered on the link's `TeeRegistry`: its
+   * registration message is in the L1->L2 tree of `header`.
    */
-  private async validateSignerApproval(
+  private async validateSignerRegistration(
     metadata: TEEMetadata,
-    witness: PublicDataWitness,
-    publicDataTreeRoot: Constrained<Fr>,
+    witness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>,
+    header: Constrained<BlockHeader>,
   ): Promise<void> {
-    const expectedLeafSlot = await computeSignerApprovalLeafSlot(this.tokenAddress, metadata.publicKey());
-
-    const { leaf } = witness.leafPreimage;
-    if (!leaf.slot.equals(expectedLeafSlot)) {
-      throw new Error(
-        `Signer approval witness slot mismatch: expected ${expectedLeafSlot}, got ${leaf.slot}` +
-          ` (signer pubkey x=${metadata.pubKeyXHi}|${metadata.pubKeyXLo}, y=${metadata.pubKeyYHi}|${metadata.pubKeyYLo})`,
-      );
-    }
-    if (!leaf.value.equals(new Fr(1n))) {
-      throw new Error(
-        `Signer pubkey x=${metadata.pubKeyXHi}|${metadata.pubKeyXLo}, y=${metadata.pubKeyYHi}|${metadata.pubKeyYLo}` +
-          ` is not approved (approved_signers value=${leaf.value})`,
-      );
-    }
-
-    await verifyPublicDataMembership(witness, publicDataTreeRoot);
+    const messageHash = computeSignerRegistrationMessageHash(
+      resolvePortalDomain(this.portalLink, header),
+      metadata.publicKey(),
+      metadata.registrationLeafIndex,
+    );
+    await verifyL1ToL2MessageMembership(
+      messageHash,
+      witness,
+      derive(header, h => h.state.l1ToL2MessageTree.root),
+    );
   }
 
   private async validateSiloedVsUniqueNoteHash(siloedNoteHash: Fr, creationEffects: TxEffect): Promise<Fr> {
@@ -426,11 +427,7 @@ export class LocalTeeSigner implements TeeSigner {
       this.validateWithdrawalMessageHashesInL2ToL1Msgs(creationWithdrawalMessageHashes, creationEffects);
 
       const creationMetadata = await extractMetadata(creationEffects, this.tokenAddress);
-      await this.validateSignerApproval(
-        creationMetadata,
-        spend.signerApprovalWitness,
-        derive(anchorBlockHeader, h => h.state.partial.publicDataTree.root),
-      );
+      await this.validateSignerRegistration(creationMetadata, spend.signerRegistrationWitness, anchorBlockHeader);
       await this.validateSpendAnchorBlockHash(
         creationMetadata.anchorBlockHash,
         anchorBlockHeader,
@@ -441,6 +438,7 @@ export class LocalTeeSigner implements TeeSigner {
         anchorBlockHash: creationMetadata.anchorBlockHash,
         tokenAddress: this.tokenAddress,
         l1Portal: this.portalLink.l1Portal,
+        teeRegistry: this.portalLink.teeRegistry,
         siloedNoteHash,
         requiredNullifiers: creationRequiredNullifiers,
         siloedNoteHashes: creationTeeNotes,
@@ -582,6 +580,7 @@ export class LocalTeeSigner implements TeeSigner {
       anchorBlockHash,
       tokenAddress: this.tokenAddress,
       l1Portal: this.portalLink.l1Portal,
+      teeRegistry: this.portalLink.teeRegistry,
       requiredNullifiers,
       siloedNoteHashes,
       withdrawalMessageHashes,
@@ -646,11 +645,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     const creationMetadata = await extractMetadata(creationEffects, this.tokenAddress);
 
-    await this.validateSignerApproval(
-      creationMetadata,
-      input.signerApprovalWitness,
-      derive(txBlockHeader, h => h.state.partial.publicDataTree.root),
-    );
+    await this.validateSignerRegistration(creationMetadata, input.signerRegistrationWitness, txBlockHeader);
 
     await verifyArchiveMembership(
       creationMetadata.anchorBlockHash,
@@ -663,6 +658,7 @@ export class LocalTeeSigner implements TeeSigner {
       anchorBlockHash: creationMetadata.anchorBlockHash,
       tokenAddress: this.tokenAddress,
       l1Portal: this.portalLink.l1Portal,
+      teeRegistry: this.portalLink.teeRegistry,
       requiredNullifiers: creationRequiredNullifiers,
       siloedNoteHashes: creationTeeNotes,
       withdrawalMessageHashes: creationWithdrawalMessageHashes,
@@ -679,6 +675,7 @@ export class LocalTeeSigner implements TeeSigner {
     );
 
     const finalDigest = buildWithdrawalFinalDigest({
+      teeRegistry: this.portalLink.teeRegistry,
       archiveRoot: input.archiveRoot,
       withdrawalId,
       messageHash,

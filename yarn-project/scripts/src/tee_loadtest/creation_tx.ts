@@ -29,6 +29,8 @@ import { k1SignatureToK1NoteSignature } from '@oxide/tee-enclave/signer.js';
 
 import type { SyntheticOwner } from './accounts.js';
 
+export const CREATION_TEE_REGISTRATION_LEAF_INDEX = 0n;
+
 /** The secp256k1 identity playing "the TEE that signed the creation operation" in fabricated history. */
 export class CreationTee {
   readonly publicKey: SecpPublicKey;
@@ -134,7 +136,13 @@ export async function buildCreationTx(args: {
 
   const x = splitSecpCoord(creationTee.publicKey.x);
   const y = splitSecpCoord(creationTee.publicKey.y);
-  const privateLogs = [await daLog(TEE_METADATA_DA_TAG, [x.hi, x.lo, y.hi, y.lo, metadataAnchorHash], l2Portal)];
+  const privateLogs = [
+    await daLog(
+      TEE_METADATA_DA_TAG,
+      [x.hi, x.lo, y.hi, y.lo, metadataAnchorHash, new Fr(CREATION_TEE_REGISTRATION_LEAF_INDEX)],
+      l2Portal,
+    ),
+  ];
   for (let i = 0; i < siloedNoteHashes.length; i += DA_PAYLOAD_FIELDS_PER_LOG) {
     privateLogs.push(await daLog(TEE_NOTES_DA_TAG, siloedNoteHashes.slice(i, i + DA_PAYLOAD_FIELDS_PER_LOG), l2Portal));
   }
@@ -159,6 +167,7 @@ export async function buildCreationTx(args: {
     anchorBlockHash: new BlockHash(metadataAnchorHash),
     tokenAddress: l2Portal,
     l1Portal: portal.l1Portal,
+    teeRegistry: portal.teeRegistry,
     requiredNullifiers: [],
     siloedNoteHashes,
     withdrawalMessageHashes,

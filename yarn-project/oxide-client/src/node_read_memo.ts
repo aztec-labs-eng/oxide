@@ -13,7 +13,12 @@ import type {
  */
 export type AnchoredNodeReads = Pick<
   AztecNode,
-  'getTxEffect' | 'getBlock' | 'getBlocks' | 'getBlockData' | 'getBlockHashMembershipWitness' | 'getPublicDataWitness'
+  | 'getTxEffect'
+  | 'getBlock'
+  | 'getBlocks'
+  | 'getBlockData'
+  | 'getBlockHashMembershipWitness'
+  | 'getL1ToL2MessageMembershipWitness'
 >;
 
 const includeKey = (o?: BlocksIncludeOptions): string =>
@@ -52,9 +57,9 @@ export function memoizeNodeReads(node: AnchoredNodeReads): AnchoredNodeReads {
       once(`getBlockHashMembershipWitness:${inspectBlockParameter(referenceBlock)}:${blockHash}`, () =>
         node.getBlockHashMembershipWitness(referenceBlock, blockHash),
       ),
-    getPublicDataWitness: (referenceBlock, leafSlot) =>
-      once(`getPublicDataWitness:${inspectBlockParameter(referenceBlock)}:${leafSlot}`, () =>
-        node.getPublicDataWitness(referenceBlock, leafSlot),
+    getL1ToL2MessageMembershipWitness: (referenceBlock, messageHash) =>
+      once(`getL1ToL2MessageMembershipWitness:${inspectBlockParameter(referenceBlock)}:${messageHash}`, () =>
+        node.getL1ToL2MessageMembershipWitness(referenceBlock, messageHash),
       ),
   };
 }

@@ -67,6 +67,7 @@ const portalDomain: PortalDomain = {
   l1Portal: EthAddress.fromField(new Fr(0x1101)),
   l1ChainId: 7n,
   l2Token: AztecAddress.fromFieldUnsafe(new Fr(1)),
+  teeRegistry: EthAddress.fromField(new Fr(0x7e9)),
   rollupVersion: 9n,
 };
 const portalLink = PortalLink.from(portalDomain);
@@ -192,6 +193,7 @@ describe('LocalTeeSigner token operations', () => {
       anchorBlockHash,
       tokenAddress: portalDomain.l2Token,
       l1Portal: portalDomain.l1Portal,
+      teeRegistry: portalDomain.teeRegistry,
       requiredNullifiers: output.requiredNullifiers,
       siloedNoteHashes: output.teeNotes,
       withdrawalMessageHashes: output.withdrawalMessageHashes,
@@ -203,6 +205,7 @@ describe('LocalTeeSigner token operations', () => {
       anchorBlockHash,
       tokenAddress: portalDomain.l2Token,
       l1Portal: portalDomain.l1Portal,
+      teeRegistry: portalDomain.teeRegistry,
       requiredNullifiers: output.requiredNullifiers,
       siloedNoteHashes: output.teeNotes,
       withdrawalMessageHashes: output.withdrawalMessageHashes,
@@ -227,6 +230,7 @@ describe('LocalTeeSigner token operations', () => {
       anchorBlockHash,
       tokenAddress: portalDomain.l2Token,
       l1Portal: portalDomain.l1Portal,
+      teeRegistry: portalDomain.teeRegistry,
       requiredNullifiers: output.requiredNullifiers,
       siloedNoteHashes: output.teeNotes,
       withdrawalMessageHashes: [otherPortalHash],
@@ -840,9 +844,7 @@ describe('LocalTeeSigner signature budget', () => {
   it('shares the budget with clones made via withPortalLink', async () => {
     const budget = new SignatureBudget(10);
     const signer = new LocalTeeSigner(Buffer32.random(), portalLink, budget);
-    const clone = signer.withPortalLink(
-      PortalLink.from({ l1Portal: EthAddress.fromField(new Fr(2)), l2Token: portalDomain.l2Token }),
-    );
+    const clone = signer.withPortalLink(PortalLink.from({ ...portalLink, l1Portal: EthAddress.fromField(new Fr(2)) }));
     await clone.signTokenOperation(zeroSumOperation(1));
     expect(budget.remaining()).toBe(9);
   });

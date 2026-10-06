@@ -7,7 +7,6 @@ import {
   MAX_NOTE_HASHES_PER_TX,
   MAX_NULLIFIERS_PER_TX,
   NULLIFIER_TREE_HEIGHT,
-  PUBLIC_DATA_TREE_HEIGHT,
 } from '@aztec/constants';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { padArrayEnd } from '@aztec/foundation/collection';
@@ -21,12 +20,7 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { type BlockHash, EthAddress } from '@aztec/stdlib/block';
 import { CompleteAddress } from '@aztec/stdlib/contract';
 import { PublicKeys } from '@aztec/stdlib/keys';
-import {
-  NullifierLeafPreimage,
-  NullifierMembershipWitness,
-  PublicDataTreeLeafPreimage,
-  PublicDataWitness,
-} from '@aztec/stdlib/trees';
+import { NullifierLeafPreimage, NullifierMembershipWitness } from '@aztec/stdlib/trees';
 import { BlockHeader } from '@aztec/stdlib/tx';
 
 import { z } from 'zod';
@@ -143,14 +137,6 @@ const siblingPathSchema = <N extends number>(height: N, field: string) =>
     )
     .transform(buf => SiblingPath.fromBuffer(buf) as SiblingPath<N>);
 
-export const publicDataWitnessSchema = z
-  .object({
-    index: schemas.BigInt,
-    leafPreimage: PublicDataTreeLeafPreimage.schema,
-    siblingPath: siblingPathSchema(PUBLIC_DATA_TREE_HEIGHT, 'publicDataWitness.siblingPath'),
-  })
-  .transform(({ index, leafPreimage, siblingPath }) => new PublicDataWitness(index, leafPreimage, siblingPath));
-
 export const nullifierMembershipWitnessSchema = z
   .object({
     index: schemas.BigInt,
@@ -162,6 +148,8 @@ export const nullifierMembershipWitnessSchema = z
   );
 
 export const archiveMembershipWitnessSchema = membershipWitnessSchema(ARCHIVE_HEIGHT, 'archiveMembershipWitness');
+
+const signerRegistrationWitnessSchema = membershipWitnessSchema(L1_TO_L2_MSG_TREE_HEIGHT, 'signerRegistrationWitness');
 
 // CompleteAddress.schema returns ZodType<never, ...> because its `fromString` is async and
 // the inferred output type collapses to `never`. Wrap async parse explicitly so the schema
@@ -354,12 +342,8 @@ export interface SpendValidationData {
   hints: TxEffectsAtAnchorHints;
   signature: K1NoteSignature;
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-  /**
-   * Public-data inclusion proof that the TEE signer's secp256k1 pubkey is in `approved_signers`
-   * (value == 1) at the operation's anchor block. Authenticates the signer against the L1->L2
-   * registration message that wrote the entry on L2.
-   */
-  signerApprovalWitness: PublicDataWitness;
+  /** Proof that the `TeeRegistry` registration message of the note's signer is in the anchor block's L1->L2 tree. */
+  signerRegistrationWitness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>;
 }
 
 export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
@@ -370,7 +354,7 @@ export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
     hints: TxEffectsAtAnchorHintsSchema,
     signature: K1NoteSignatureSchema,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
-    signerApprovalWitness: publicDataWitnessSchema,
+    signerRegistrationWitness: signerRegistrationWitnessSchema,
   }),
 );
 
@@ -425,25 +409,39 @@ export class PortalLink {
   private constructor(
     public readonly l1Portal: EthAddress,
     public readonly l2Token: AztecAddress,
+    public readonly teeRegistry: EthAddress,
   ) {}
 
-  static from({ l1Portal, l2Token }: { l1Portal: EthAddress; l2Token: AztecAddress }): PortalLink {
-    return new PortalLink(l1Portal, l2Token);
+  static from({
+    l1Portal,
+    l2Token,
+    teeRegistry,
+  }: {
+    l1Portal: EthAddress;
+    l2Token: AztecAddress;
+    teeRegistry: EthAddress;
+  }): PortalLink {
+    return new PortalLink(l1Portal, l2Token, teeRegistry);
   }
 
   static readonly schema: ZodFor<PortalLink> = z
     .object({
       l1Portal: EthAddress.schema,
       l2Token: aztecAddressSchema('portalLink.l2Token'),
+      teeRegistry: EthAddress.schema,
     })
     .transform(o => PortalLink.from(o));
 
   toBuffer(): Buffer {
-    return Buffer.concat([this.l1Portal.toBuffer(), this.l2Token.toBuffer()]);
+    return Buffer.concat([this.l1Portal.toBuffer(), this.l2Token.toBuffer(), this.teeRegistry.toBuffer()]);
   }
 
   equals(other: PortalLink): boolean {
-    return this.l1Portal.equals(other.l1Portal) && this.l2Token.equals(other.l2Token);
+    return (
+      this.l1Portal.equals(other.l1Portal) &&
+      this.l2Token.equals(other.l2Token) &&
+      this.teeRegistry.equals(other.teeRegistry)
+    );
   }
 }
 
@@ -454,6 +452,7 @@ export class PortalLink {
 export interface PortalDomain {
   l1Portal: EthAddress;
   l2Token: AztecAddress;
+  teeRegistry: EthAddress;
   l1ChainId: bigint;
   rollupVersion: bigint;
 }
@@ -462,6 +461,7 @@ export const PortalDomainSchema = zodFor<PortalDomain>()(
   z.object({
     l1Portal: EthAddress.schema,
     l2Token: aztecAddressSchema('portalDomain.l2Token'),
+    teeRegistry: EthAddress.schema,
     l1ChainId: schemas.BigInt,
     rollupVersion: schemas.BigInt,
   }),
@@ -518,12 +518,10 @@ export interface WithdrawalFinalizationInput {
   // Path to check that the tx.anchorBlockHash in metadata is a member of archive root
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   /**
-   * Public-data inclusion proof that the TEE signer's secp256k1 pubkey is approved at the burn
-   * tx's block. Verified against `hints.txBlockHeader.state.partial.publicDataTree.root`, which is
-   * already authenticated by `verifyAndDecodeArchivedTxEffects` (txBlockHeader's hash is
-   * proven to be a leaf of `archiveRoot`).
+   * Proof that the `TeeRegistry` registration message of the burn tx's signer is in the L1->L2 tree of
+   * `hints.txBlockHeader`, which `verifyAndDecodeArchivedTxEffects` authenticates against `archiveRoot`.
    */
-  signerApprovalWitness: PublicDataWitness;
+  signerRegistrationWitness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>;
 }
 
 export const WithdrawalFinalizationInputSchema = zodFor<WithdrawalFinalizationInput>()(
@@ -533,7 +531,7 @@ export const WithdrawalFinalizationInputSchema = zodFor<WithdrawalFinalizationIn
     signature: K1NoteSignatureSchema,
     messageHash: schemas.Fr,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
-    signerApprovalWitness: publicDataWitnessSchema,
+    signerRegistrationWitness: signerRegistrationWitnessSchema,
   }),
 );
 
@@ -734,6 +732,7 @@ export class TeeSignedData {
     public readonly anchorBlockHash: BlockHash,
     public readonly tokenAddress: AztecAddress,
     public readonly l1Portal: EthAddress,
+    public readonly teeRegistry: EthAddress,
     public readonly signedCommitment: Fr,
     public readonly requiredNullifiers: Fr[],
     public readonly committedSiloedNoteHashes: Fr[],
@@ -746,6 +745,7 @@ export class TeeSignedData {
       this.anchorBlockHash.toFr(),
       this.tokenAddress.toField(),
       this.l1Portal.toField(),
+      this.teeRegistry.toField(),
       this.signedCommitment,
       ...boundedVecFields(this.requiredNullifiers, MAX_NULLIFIERS_PER_TX),
       ...boundedVecFields(this.committedSiloedNoteHashes, MAX_NOTE_HASHES_PER_TX),
@@ -792,12 +792,14 @@ export class TEEMetadata {
     public readonly pubKeyYHi: Fr,
     public readonly pubKeyYLo: Fr,
     public readonly anchorBlockHash: BlockHash,
+    /** Leaf index of the signer's `TeeRegistry` registration. */
+    public readonly registrationLeafIndex: Fr,
   ) {}
 
-  static fromPublicKey(publicKey: SecpPublicKey, anchorBlockHash: BlockHash): TEEMetadata {
+  static fromPublicKey(publicKey: SecpPublicKey, anchorBlockHash: BlockHash, registrationLeafIndex: Fr): TEEMetadata {
     const x = splitSecpCoord(publicKey.x);
     const y = splitSecpCoord(publicKey.y);
-    return new TEEMetadata(x.hi, x.lo, y.hi, y.lo, anchorBlockHash);
+    return new TEEMetadata(x.hi, x.lo, y.hi, y.lo, anchorBlockHash, registrationLeafIndex);
   }
 
   /** Reassemble the enclave's k1 pubkey from the four `(hi, lo)` field halves. Inverse of
@@ -810,7 +812,14 @@ export class TEEMetadata {
   }
 
   toFields(): Fr[] {
-    return [this.pubKeyXHi, this.pubKeyXLo, this.pubKeyYHi, this.pubKeyYLo, this.anchorBlockHash.toFr()];
+    return [
+      this.pubKeyXHi,
+      this.pubKeyXLo,
+      this.pubKeyYHi,
+      this.pubKeyYLo,
+      this.anchorBlockHash.toFr(),
+      this.registrationLeafIndex,
+    ];
   }
 }
 

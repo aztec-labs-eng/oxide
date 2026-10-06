@@ -14,6 +14,7 @@ describe('encrypted request envelope', () => {
     const domain: PortalDomain = {
       l1Portal: EthAddress.random(),
       l2Token: await AztecAddress.random(),
+      teeRegistry: EthAddress.random(),
       l1ChainId: 31337n,
       rollupVersion: 2n,
     };
@@ -82,6 +83,7 @@ describe('sealEncryptedRequest domain disclosure', () => {
     const domain = {
       l1Portal: EthAddress.random(),
       l2Token: await AztecAddress.random(),
+      teeRegistry: EthAddress.random(),
       l1ChainId: 31337n,
       rollupVersion: 1n,
     };

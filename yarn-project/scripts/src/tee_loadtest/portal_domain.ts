@@ -14,6 +14,7 @@ export const LOCAL_DEV_PORTAL_ENV = {
   L1_CHAIN_ID: '31337',
   L2_TOKEN_ADDRESS: '0x0000000000000000000000000000000000000000000000000000000000001234',
   ROLLUP_VERSION: '1',
+  TEE_REGISTRY_ADDRESS: '0x3333333333333333333333333333333333333333',
 } as const;
 
 /**
@@ -22,18 +23,19 @@ export const LOCAL_DEV_PORTAL_ENV = {
  */
 export async function hydratePortalEnvFromAws(deploymentEnv: DeploymentEnv, version: string): Promise<void> {
   const st = VersionState.forDeploymentEnv(deploymentEnv, version);
-  const [chainId, aztecDeployment, portal, l2Token, enclaveUrl] = await Promise.all([
+  const [chainId, aztecDeployment, portal, l2Token, teeRegistry, enclaveUrl] = await Promise.all([
     st.chainId(),
     st.getAztecDeployment(),
     st.getPortal(),
     st.getL2Token(),
+    st.getTeeRegistry(),
     st.getEnclaveUrl(),
   ]);
   // Use the resolved version baked into the enclave, not the optional deployment drift pin.
   const rollupVersion = aztecDeployment?.rollupVersion;
-  if (!portal || !l2Token || !rollupVersion) {
+  if (!portal || !l2Token || !teeRegistry || !rollupVersion) {
     throw new Error(
-      `version ${deploymentEnv}/${version} is missing portal/l2-token/aztec-deployment.rollupVersion in SSM — not fully deployed?`,
+      `version ${deploymentEnv}/${version} is missing portal/l2-token/tee-registry/aztec-deployment.rollupVersion in SSM — not fully deployed?`,
     );
   }
   const setIfUnset = (name: string, value: string) => {
@@ -42,6 +44,7 @@ export async function hydratePortalEnvFromAws(deploymentEnv: DeploymentEnv, vers
   setIfUnset('PORTAL_ADDRESS', portal);
   setIfUnset('L1_CHAIN_ID', chainId);
   setIfUnset('L2_TOKEN_ADDRESS', l2Token);
+  setIfUnset('TEE_REGISTRY_ADDRESS', teeRegistry);
   setIfUnset('ROLLUP_VERSION', rollupVersion);
   if (enclaveUrl) {
     setIfUnset('TEE_ENCLAVE_HTTP_URL', enclaveUrl);
@@ -49,15 +52,14 @@ export async function hydratePortalEnvFromAws(deploymentEnv: DeploymentEnv, vers
 }
 
 export function portalDomainFromEnv(): { portalDomain: PortalDomain; usedDefaults: boolean } {
-  const usedDefaults = ['PORTAL_ADDRESS', 'L1_CHAIN_ID', 'L2_TOKEN_ADDRESS', 'ROLLUP_VERSION'].some(
-    name => !process.env[name],
-  );
+  const usedDefaults = Object.keys(LOCAL_DEV_PORTAL_ENV).some(name => !process.env[name]);
   const get = (name: keyof typeof LOCAL_DEV_PORTAL_ENV) => process.env[name] || LOCAL_DEV_PORTAL_ENV[name];
   return {
     portalDomain: {
       l1Portal: EthAddress.fromString(get('PORTAL_ADDRESS')),
       l1ChainId: BigInt(get('L1_CHAIN_ID')),
       l2Token: AztecAddress.fromStringUnsafe(get('L2_TOKEN_ADDRESS')),
+      teeRegistry: EthAddress.fromString(get('TEE_REGISTRY_ADDRESS')),
       rollupVersion: BigInt(get('ROLLUP_VERSION')),
     },
     usedDefaults,

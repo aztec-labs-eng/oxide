@@ -25,7 +25,7 @@ import {
 import { publishOxideToken } from '@oxide/oxide-client/token.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
-import type { PortalDomain, TeeSigner } from '@oxide/oxide-lib/types.js';
+import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
@@ -33,6 +33,7 @@ import { type GetContractReturnType, type Hex, getContract } from 'viem';
 import type { RollupSetup } from '../rollup/rollup_setup.js';
 import { deployTestCertManager } from '../tee/deploy_test_cert_manager.js';
 import { LOCAL_DEV_PCR0, generateTestCertChain } from '../tee/gen_test_attestation.js';
+import { LocalEnclave } from '../tee/local_enclave.js';
 import { type TeeAttestationChain, registerTeeSigner } from '../tee/register_tee_signer.js';
 import { Portal } from './portal.js';
 
@@ -245,7 +246,7 @@ export class PortalFactory {
      * TEE signature is recognised across portals — letting tests isolate proof-verifier rejection
      * from `UnregisteredTEE` rejection in cross-portal replay scenarios.
      */
-    signer?: TeeSigner;
+    signer?: LocalEnclave;
     /**
      * Pricing to write onto the withdrawal subsidy. Omitted, the withdrawal subsidy is deployed but left
      * unconfigured and unfunded, so it quotes no subsidy and a batch has to live off its tips.
@@ -290,9 +291,10 @@ export class PortalFactory {
       l1Portal: EthAddress.ZERO,
       l1ChainId: BigInt(l1Client.chain.id),
       l2Token: AztecAddress.ZERO,
+      teeRegistry: EthAddress.ZERO,
       rollupVersion: BigInt(rollupVersion),
     };
-    const draftSigner = existingSigner ?? LocalTeeSigner.random(draftPortalDomain);
+    const draftSigner = existingSigner?.signer ?? LocalTeeSigner.random(draftPortalDomain);
 
     logger.info('Generating the Nitro cert chain the portal (and its peer signers) attest against');
     // Use L1 chain time, not wall clock. The rollup setup warps L1 forward (advanceToNextEpoch on
@@ -395,20 +397,22 @@ export class PortalFactory {
       l1Portal: portal.address,
       l1ChainId: BigInt(l1Client.chain.id),
       l2Token: contract.address,
+      teeRegistry: teeRegistry.address,
       rollupVersion: BigInt(rollupVersion),
     };
-    const signer = draftSigner instanceof LocalTeeSigner ? draftSigner.withPortalLink(portalDomain) : draftSigner;
+    const linkedSigner = draftSigner.withPortalLink(portalDomain);
 
-    await registerTeeSigner({
+    const registrationLeafIndex = await registerTeeSigner({
       portal,
       teeRegistry,
       l2Token: contract,
       rollupSetup: this.rollupSetup,
       deployer,
       attestation,
-      signer,
+      signer: linkedSigner,
       logger,
     });
+    const signer = new LocalEnclave(linkedSigner, registrationLeafIndex);
 
     await this.rollupSetup.startProverForPortal(portal);
 

@@ -27,7 +27,7 @@ import type {
 import { PermanentError } from './errors.js';
 import { type AnchoredNodeReads, memoizeNodeReads } from './node_read_memo.js';
 import { produceTxEffectsAtAnchorHints } from './produce_tx_effects_hints.js';
-import { fetchSignerApprovalWitness } from './signer_approval.js';
+import { fetchSignerRegistrationWitness } from './signer_registration.js';
 
 /**
  * Mirror of `NoteStage` from `aztec-nr/aztec/src/note/note_metadata.nr`. A nullification
@@ -197,6 +197,7 @@ export interface PortalAssertions {
 export async function buildTokenOperation(
   chain: AnchoredNodeReads,
   tokenAddress: AztecAddress,
+  teeRegistry: EthAddress,
   anchorBlockHeader: BlockHeader,
   collected: CollectedAccountingEffects,
   spendMetadata: SpendMetadata[],
@@ -236,11 +237,11 @@ export async function buildTokenOperation(
         );
       }
 
-      const signerApprovalWitness = await fetchSignerApprovalWitness(
+      const signerRegistrationWitness = await fetchSignerRegistrationWitness(
         chain,
-        tokenAddress,
-        creationMetadata.publicKey(),
-        anchorBlockHash,
+        teeRegistry,
+        creationMetadata,
+        anchorBlockHeader,
       );
 
       return {
@@ -254,7 +255,7 @@ export async function buildTokenOperation(
         hints,
         signature: nullified.signature,
         anchorBlockHashMembershipWitness,
-        signerApprovalWitness,
+        signerRegistrationWitness,
       };
     }),
   );
