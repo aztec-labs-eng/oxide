@@ -9,5 +9,12 @@ locals {
         "eu-west-2b",
       ]
     }
+    alvaro = {
+      vpc_cidr = "10.83.0.0/16"
+      availability_zones = [
+        "eu-west-2a",
+        "eu-west-2b",
+      ]
+    }
   }
 }

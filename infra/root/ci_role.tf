@@ -36,7 +36,7 @@ data "aws_iam_policy_document" "ci_assume_role" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:ref"
-      values   = ["refs/heads/main"]
+      values   = try(local.env.ciAllowedRefs, ["refs/heads/main"])
     }
   }
 }
@@ -50,7 +50,8 @@ resource "aws_iam_role" "ci" {
 
 # The coordinated deployment creates IAM, network, compute, storage, and DNS
 # resources. Its trust policy limits this broad deployment permission to the
-# reviewed repository, main branch, and matching GitHub environment.
+# reviewed repository, the profile's ciAllowedRefs (main when unset), and the
+# matching GitHub environment.
 resource "aws_iam_role_policy_attachment" "ci_deployment" {
   role       = aws_iam_role.ci.name
   policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"

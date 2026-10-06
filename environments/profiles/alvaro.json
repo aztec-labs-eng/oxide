@@ -1,0 +1,21 @@
+{
+  "accountId": "537528034684",
+  "region": "eu-west-2",
+  "profile": "zkmoney-dev",
+  "rootStateBucket": "oxidepoc-tfstate-alvaro",
+  "rootStateKey": "oxide/root/terraform.tfstate",
+  "hostedZoneId": "Z01715522FIDASW0IGSKG",
+  "domain": "alvaro.dev.zk.money",
+  "ssmRoot": "/oxide",
+  "catalogPrefix": "oxide-poc/alvaro/",
+  "chain": {
+    "chainId": 11155111,
+    "genesisHash": "0x25a5cc106eea7138acab33231d7160d69cb777ee0c2c553fcddf5138993e6dd9",
+    "registryAddress": "0xA0BFb1B494FB49041e5c6e8c2C1BE09cD171c6Ba",
+    "registryCodeHash": "0xa6f9db74a1a5cfba93197f11187a697b9ee16f09b1fd9599092e4879e1310439"
+  },
+  "ciAllowedRefs": [
+    "refs/heads/main",
+    "refs/heads/arv/deploy-units-redesign"
+  ]
+}
