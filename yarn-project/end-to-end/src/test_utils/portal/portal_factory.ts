@@ -208,8 +208,8 @@ export class PortalFactory {
    *   1. Deploys L1 portal contracts (TestERC20, real Refund HonkVerifier, OxidePortal).
    *   2. Publishes the L2 `OxideTokenContract` bound to the freshly-deployed portal.
    *   3. Calls `portal.initialize` with the L2 portal address.
-   *   4. Constructs a fresh TEE signer, registers it on L1 (`portal.registerTee`), waits for the L1 -> L2
-   *      message to be indexed, and consumes it on L2 (`consume_signer_registration`).
+   *   4. Constructs a fresh TEE signer, registers it on the L1 portal and `TeeRegistry`, and waits for the
+   *      registration message to be in the L1 -> L2 tree.
    *   5. Mints `mintAmount` underlying ERC20 to the L1 deployer and approves the portal.
    *
    * After this returns the test can call `portal.deposit(...)` straight away. The returned `Portal` is
@@ -405,9 +405,7 @@ export class PortalFactory {
     const registrationLeafIndex = await registerTeeSigner({
       portal,
       teeRegistry,
-      l2Token: contract,
       rollupSetup: this.rollupSetup,
-      deployer,
       attestation,
       signer: linkedSigner,
       logger,

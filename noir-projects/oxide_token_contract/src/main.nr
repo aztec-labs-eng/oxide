@@ -50,17 +50,16 @@ pub contract OxideToken {
         protocol::{
             address::{AztecAddress, EthAddress},
             constants::CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS,
-            hash::poseidon2_hash,
             traits::Serialize,
         },
-        state_vars::{Map, Owned, PrivateSet, PublicMutable},
+        state_vars::{Owned, PrivateSet},
     };
     use contract_instance_registry::ContractInstanceRegistry;
     use oxide_lib::constants::{
-        PORTAL_CONSTANT_SECRET, TEE_METADATA_DA_TAG, TEE_NOTES_DA_TAG, TEE_REQUIRED_NULLIFIERS_DA_TAG,
-        TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG, TOKEN_UPDATE_DELAY,
+        TEE_METADATA_DA_TAG, TEE_NOTES_DA_TAG, TEE_REQUIRED_NULLIFIERS_DA_TAG, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG,
+        TOKEN_UPDATE_DELAY,
     };
-    use oxide_token_lib::content_hash::{get_register_signer_content_hash, get_withdraw_content_hash};
+    use oxide_token_lib::content_hash::get_withdraw_content_hash;
 
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;
     global RECURSIVE_TRANSFER_CALL_MAX_NOTES: u32 = 8;
@@ -104,7 +103,6 @@ pub contract OxideToken {
     #[storage]
     struct Storage<Context> {
         balances: Owned<PrivateSet<AssertedNote, Context>, Context>,
-        approved_signers: Map<Field, PublicMutable<bool, Context>, Context>,
     }
 
     /// Stores this token's immutables in a capsule.
@@ -251,31 +249,6 @@ pub contract OxideToken {
             recipient,
             MessageDelivery::onchain_unconstrained(),
         );
-    }
-
-    // Finish TEE/signer registration by consuming the corresponding message emitted by the portal and storing the TEE
-    // id in public storage.
-    #[external("private")]
-    fn consume_signer_registration(
-        pub_key_x_hi: Field,
-        pub_key_x_lo: Field,
-        pub_key_y_hi: Field,
-        pub_key_y_lo: Field,
-        message_leaf_index: Field,
-    ) {
-        let portal = get_immutables(self.address).portal;
-
-        let content_hash = get_register_signer_content_hash(pub_key_x_hi, pub_key_x_lo, pub_key_y_hi, pub_key_y_lo);
-
-        self.context.consume_l1_to_l2_message(content_hash, [PORTAL_CONSTANT_SECRET], portal, message_leaf_index);
-
-        self.enqueue_self._approve_signer(poseidon2_hash([pub_key_x_hi, pub_key_x_lo, pub_key_y_hi, pub_key_y_lo]));
-    }
-
-    #[external("public")]
-    #[only_self]
-    fn _approve_signer(signer_key: Field) {
-        self.storage.approved_signers.at(signer_key).write(true);
     }
 
     #[external("private")]

@@ -323,9 +323,7 @@ export class Portal {
     const registrationLeafIndex = await registerTeeSigner({
       portal: this.portal,
       teeRegistry: this.teeRegistry,
-      l2Token: this.contract,
       rollupSetup: this.rollupSetup,
-      deployer: this.deployer,
       attestation: this.attestation,
       signer: peer,
     });

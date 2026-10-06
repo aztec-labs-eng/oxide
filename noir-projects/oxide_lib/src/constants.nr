@@ -56,7 +56,6 @@ pub global DEPOSIT_EFFECT_TYPE: u8 = 4;
 
 // Storage slots in `oxide_token_contract::Storage`; must match the `#[storage]` macro layout.
 pub global BALANCES_STORAGE_SLOT: Field = 1;
-pub global APPROVED_SIGNERS_STORAGE_SLOT: Field = 2;
 
 // The class-update delay that `lock_update_delay` sets, in seconds: 10 years.
 pub global TOKEN_UPDATE_DELAY: u64 = 315_360_000;

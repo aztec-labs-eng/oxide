@@ -1,19 +1,18 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { DomainSeparator } from '@aztec/constants';
-import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
-import { computeL2ToL1MessageHash, deriveStorageSlotInMap, siloNoteHash, siloNullifier } from '@aztec/stdlib/hash';
+import { poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
+import { computeL2ToL1MessageHash, siloNoteHash, siloNullifier } from '@aztec/stdlib/hash';
 import { computeAppNullifierHidingKey } from '@aztec/stdlib/keys';
 import { L1Actor, L1ToL2Message, L2Actor } from '@aztec/stdlib/messaging';
 
 import { getRegisterSignerContentHash, getWithdrawContentHash } from './content_hash.js';
 import {
-  APPROVED_SIGNERS_STORAGE_SLOT,
   BALANCES_STORAGE_SLOT,
   PORTAL_CONSTANT_SECRET_HASH,
   TEE_REGISTRY_L2_RECIPIENT,
 } from './oxide_constants.gen.js';
-import { type OutboxWithdrawal, type PortalDomain, type SecpPublicKey, splitSecpCoord } from './types.js';
+import type { OutboxWithdrawal, PortalDomain, SecpPublicKey } from './types.js';
 
 export function computeWithdrawMessageHash(portalDomain: PortalDomain, withdrawal: OutboxWithdrawal): Fr {
   return computeL2ToL1MessageHash({
@@ -55,14 +54,6 @@ export async function computeNoteNullifier(
     DomainSeparator.NOTE_NULLIFIER,
   );
   return await siloNullifier(contractAddress, innerNullifier);
-}
-
-/** The `approved_signers` map slot for `publicKey`, keyed by `poseidon2_hash([x_hi, x_lo, y_hi, y_lo])`. */
-export async function computeSignerApprovalStorageSlot(publicKey: SecpPublicKey): Promise<Fr> {
-  const x = splitSecpCoord(publicKey.x);
-  const y = splitSecpCoord(publicKey.y);
-  const signerKey = await poseidon2Hash([x.hi, x.lo, y.hi, y.lo]);
-  return await deriveStorageSlotInMap(new Fr(APPROVED_SIGNERS_STORAGE_SLOT), signerKey);
 }
 
 export function computeSignerRegistrationMessageHash(

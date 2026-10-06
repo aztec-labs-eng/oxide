@@ -1,41 +1,30 @@
-import { EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
 import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
-import { TxStatus } from '@aztec/aztec.js/tx';
-import type { AccountManager } from '@aztec/aztec.js/wallet';
 
 import { TeeRegistryContract } from '@oxide/l1-contracts';
-import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 import { fetchUnverifiedAttestation } from '@oxide/oxide-client/enclave_transport.js';
 import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_tbs.js';
 import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
 import { getPcr0, getPcr0Hash } from '@oxide/oxide-lib/attestation/pcr0.js';
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
-import { computeSignerApprovalStorageSlot } from '@oxide/oxide-lib/hash.js';
-import { splitSecpCoord } from '@oxide/oxide-lib/types.js';
 
-import { readDevL2AccountAddress, readDevL2AccountSecret } from './deployment_env.js';
-import { ensureAccountFunded } from './fee_juice.js';
 import type { L1Lock } from './l1_lock.js';
 import { expectL1Success } from './l1_tx.js';
-import { type ScriptContext, setupContext } from './setup.js';
+import { setupContext } from './setup.js';
 import type { VersionState } from './state.js';
 
 /**
- * Register one fleet enclave: fetch its boot attestation, stage + verify it on L1, `registerTee`,
- * then consume the resulting L1→L2 message into the L2 token's `approved_signers` map. This is the
- * permissionless per-instance half of registration — the owner-only half (PCR0 approval, renounce)
+ * Register one fleet enclave: fetch its boot attestation, stage + verify it on L1, and `registerTee` on the
+ * portal and on the `TeeRegistry`. This is the permissionless per-instance half of registration — the owner-only half (PCR0 approval, renounce)
  * runs once in the deploy's approve-pcr0 phase before any instance comes up.
  *
  * Caller: the per-version registrar Lambda (one call per launch lifecycle event), which hydrates
  * process.env for the version first.
  *
- * Idempotent/resumable at every stage: an enclave already bound on L1 skips to the L2 consume; a
- * signer already approved on L2 skips that too. Safe to re-invoke after a timeout.
+ * Idempotent/resumable at every stage: an enclave already registered skips that registration. Safe to re-invoke
+ * after a timeout.
  *
- * Returns only after the `TeeRegistry` registration message is in the L1→L2 tree, and after the consume is in a
- * checkpointed L2 block or `approved_signers` already reads 1 at the `checkpointed` tag. A proposed block whose slot
- * never checkpoints on L1 is pruned with its txs, so neither the default `proposed` wait nor a `latest` read is enough.
+ * Returns only after a checkpointed L2 block holds the `TeeRegistry` registration message. A proposed block whose
+ * slot never checkpoints on L1 is pruned, so the default `proposed` wait is not enough.
  */
 
 export interface RegisterInstanceOpts {
@@ -57,13 +46,8 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
       `register_instance: no tee-registry in SSM for '${version}'. Run the deploy's converge phase first.`,
     );
   }
-  const ctx = await setupContext({
-    l1: true,
-    portal: true,
-    l2Token: true,
-    teeRegistry: EthAddress.fromString(teeRegistryAddress),
-  });
-  const { node, portal, l2Token, l1Client } = ctx;
+  const ctx = await setupContext({ l1: true, portal: true });
+  const { node, portal, l1Client } = ctx;
 
   console.log(`Fetching boot attestation from ${url}...`);
   const { attestation, userData } = await fetchUnverifiedAttestation(url);
@@ -96,24 +80,15 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
   }
 
   const existingBinding = await portal.getTeeBinding(ethAddress);
-  let messageKey: Fr;
-  let leafIndex: bigint;
 
   if (!existingBinding.pcr0Hash.isZero()) {
     console.log(`Enclave ${ethAddress} already bound on L1; resuming.`);
     if (!publicKeyX.equals(existingBinding.keys.pubKeyX) || !publicKeyY.equals(existingBinding.keys.pubKeyY)) {
       throw new Error(
         `On-chain binding for ${ethAddress} has different signing keys than the live enclave attestation — ` +
-          'the address collided with a stale binding, which should be impossible. Refusing to consume it.',
+          'the address collided with a stale binding, which should be impossible.',
       );
     }
-    const prior = await portal.getTeeAddedEventOnChain(ethAddress);
-    if (!prior) {
-      throw new Error(`Enclave ${ethAddress} is registered on L1 but no TEEAdded log was found in the scan lookback.`);
-    }
-    messageKey = prior.messageKey;
-    leafIndex = prior.leafIndex;
-    console.log(`  recovered leafIndex=${leafIndex} messageKey=${messageKey.toString()}`);
   } else {
     await opts.l1Lock.acquire(l1Client.account.address);
     try {
@@ -166,11 +141,7 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
       }
 
       console.log('Calling portal.registerTee on L1...');
-      const {
-        txHash,
-        receipt,
-        event: teeAddedEvent,
-      } = await expectL1Success(
+      const { txHash, receipt } = await expectL1Success(
         'registerTee',
         portal.registerTee(attestationTbs, signature, publicKeyX, publicKeyY, encPubKeyX, encPubKeyY, {
           waitForReceipt: true,
@@ -199,12 +170,6 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
           `registerTee reverted but re-simulation succeeded — possible race / state drift. tx: ${txHash}`,
         );
       }
-      if (!teeAddedEvent) {
-        throw new Error('Could not locate TEEAdded event in the L1 receipt.');
-      }
-      messageKey = teeAddedEvent.messageKey;
-      leafIndex = teeAddedEvent.leafIndex;
-      console.log(`  TEE added: leafIndex=${leafIndex} messageKey=${messageKey.toString()}`);
     } finally {
       await opts.l1Lock.release();
     }
@@ -236,47 +201,5 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
     chainTip: 'checkpointed',
   });
 
-  const x = splitSecpCoord(publicKeyX);
-  const y = splitSecpCoord(publicKeyY);
-  const slot = await computeSignerApprovalStorageSlot({ x: publicKeyX, y: publicKeyY });
-  const approved = await node.getPublicStorageAt('checkpointed', l2Token.address, slot);
-  if (approved.equals(new Fr(1))) {
-    console.log('Signer already approved on L2 at a checkpointed block; skipping L1->L2 wait + consume.');
-  } else {
-    console.log('Waiting for L1->L2 message to become consumable...');
-    await waitForL1ToL2MessageReady(node, messageKey, { timeoutSeconds: 10 * 60 });
-    const sender = await getOperatorAccount(version, ctx, state);
-    console.log(
-      'Calling consume_signer_registration on L2 (real proof, ~10s, then up to two slots for the checkpoint)...',
-    );
-    const { receipt } = await l2Token.methods
-      .consume_signer_registration(x.hi, x.lo, y.hi, y.lo, new Fr(leafIndex))
-      .send({ from: sender.address, wait: { waitForStatus: TxStatus.CHECKPOINTED, timeout: 10 * 60 } });
-    console.log(`  consume tx: ${receipt.txHash.toString()} (${receipt.status})`);
-  }
-
   return { ethAddress: ethAddress.toString() };
-}
-
-/** Rebuild the version's operator account from its SSM pin. Never touches `.accounts/` (the Lambda
- *  filesystem is read-only outside /tmp), so it works identically on a dev box and in the Lambda. */
-async function getOperatorAccount(version: string, ctx: ScriptContext, state: VersionState): Promise<AccountManager> {
-  const [address, secretPair] = await Promise.all([
-    readDevL2AccountAddress(state.deploymentEnv, version, 'operator'),
-    readDevL2AccountSecret(state.deploymentEnv, version, 'operator'),
-  ]);
-  if (!address || !secretPair) {
-    throw new Error(
-      `register_instance: no operator-${version} account in SSM. The deploy provisions it before any ` +
-        'instance registration runs.',
-    );
-  }
-  const secret = Fr.fromHexString(secretPair.secret);
-  const account = await ctx.wallet.createSchnorrAccount(
-    secret,
-    Fr.fromHexString(secretPair.salt),
-    deriveSchnorrSigningKey(secret),
-  );
-  await ensureAccountFunded(`operator-${version}`, account, ctx, state.claimStore('operator'));
-  return account;
 }

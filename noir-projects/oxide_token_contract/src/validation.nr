@@ -8,18 +8,21 @@ use super::{
 };
 use aztec::{
     context::UtilityContext,
+    hash::compute_l1_to_l2_message_hash,
     note::note_interface::NoteHash,
+    oracle::get_l1_to_l2_membership_witness::get_l1_to_l2_membership_witness,
     protocol::{
         address::{AztecAddress, EthAddress},
         blob_data::TxEffect,
         constants::{MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX},
         hash::{compute_note_hash_nonce, compute_siloed_note_hash, compute_unique_note_hash, poseidon2_hash},
-        traits::{Deserialize, Serialize},
+        merkle_tree::root::root_from_sibling_path,
+        traits::{Deserialize, FromField, Serialize},
     },
-    state_vars::{Map, PublicMutable, StateVariable},
 };
 
-use oxide_lib::constants::{APPROVED_SIGNERS_STORAGE_SLOT, TEE_SIG_DOMAIN_NOTE};
+use oxide_lib::constants::{PORTAL_CONSTANT_SECRET_HASH, TEE_REGISTRY_L2_RECIPIENT, TEE_SIG_DOMAIN_NOTE};
+use oxide_token_lib::content_hash::get_register_signer_content_hash;
 
 #[derive(Deserialize, Eq, Serialize)]
 struct TeeSignedData {
@@ -162,17 +165,30 @@ fn validate_withdrawal_message_hashes_in_l2_to_l1_msgs<let N: u32>(
     valid
 }
 
-unconstrained fn validate_signer_registration(metadata: TEEMetadata) -> bool {
-    let util_ctx = UtilityContext::new();
-    let approved_signers: Map<Field, PublicMutable<bool, UtilityContext>, UtilityContext> =
-        Map::new(util_ctx, APPROVED_SIGNERS_STORAGE_SLOT);
-    let signer_key = poseidon2_hash([
-        metadata.pub_key_x_hi,
-        metadata.pub_key_x_lo,
-        metadata.pub_key_y_hi,
-        metadata.pub_key_y_lo,
-    ]);
-    approved_signers.at(signer_key).read()
+// Returns whether the `tee_registry` registered the note's signer. The registration message must be in the L1->L2 tree of
+// the anchor block, at the leaf index that the note's metadata gives.
+unconstrained fn validate_signer_registration(metadata: TEEMetadata, tee_registry: EthAddress) -> bool {
+    let context = UtilityContext::new();
+    let message_hash = compute_l1_to_l2_message_hash(
+        tee_registry,
+        context.chain_id(),
+        AztecAddress::from_field(TEE_REGISTRY_L2_RECIPIENT),
+        context.version(),
+        get_register_signer_content_hash(
+            metadata.pub_key_x_hi,
+            metadata.pub_key_x_lo,
+            metadata.pub_key_y_hi,
+            metadata.pub_key_y_lo,
+        ),
+        PORTAL_CONSTANT_SECRET_HASH,
+        metadata.registration_leaf_index,
+    );
+    // TODO: use an oracle that returns `Option` when Aztec has one. This oracle throws when the message is missing, so
+    // note sync fails instead of skipping the note. The signature does not cover the leaf index, so any sender can cause
+    // this for their recipient.
+    let (_, sibling_path) = get_l1_to_l2_membership_witness(message_hash, Option::none());
+    root_from_sibling_path(message_hash, metadata.registration_leaf_index, sibling_path)
+        == context.block_header().state.l1_to_l2_message_tree.root
 }
 
 // Returns the TEE-signed anchor block hash if valid. The anchor's chain presence is NOT checked here; the caller
@@ -217,7 +233,7 @@ pub unconstrained fn validate_note(
                 & validate_required_nullifiers(da_components.required_nullifiers, effect)
                 & validate_siloed_note_hash_in_tee_notes(siloed_note_hash, da_components.tee_notes)
                 & validate_withdrawal_message_hashes_in_l2_to_l1_msgs(da_components.withdrawal_message_hashes, effect)
-                & validate_signer_registration(da_components.metadata);
+                & validate_signer_registration(da_components.metadata, tee_registry);
 
             if valid_conditions {
                 // Now validate the signature. We do this last because the signature verification can panic if the public key is
