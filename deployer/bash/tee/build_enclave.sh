@@ -3,7 +3,11 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../../.."
-output_dir=${1:?usage: build_enclave.sh OUTPUT_DIR}
+[[ $# -eq 1 || ( $# -eq 2 && $2 == --cache ) ]] || {
+  echo 'usage: build_enclave.sh OUTPUT_DIR [--cache]' >&2
+  exit 2
+}
+output_dir=$1
 mkdir -p "$output_dir"
 
 fail() { echo "enclave build: $*" >&2; exit 1; }
@@ -66,7 +70,16 @@ jq -n -S \
   > "$output_dir/context.json"
 
 image_tag="oxide-enclave-release:build-$$"
-docker buildx build --platform linux/amd64 --output type=docker,rewrite-timestamp=true --no-cache --pull \
+# Import cache only for the first build. The second build remains independent
+# and exports its freshly built layers for the next release run.
+# shellcheck source=deployer/bash/shared/image_build_cache.sh
+source deployer/bash/shared/image_build_cache.sh
+image_build_cache_args enclave
+cache_args=(--no-cache "${IMAGE_BUILD_CACHE_TO_ARGS[@]}")
+if [[ ${2:-} == --cache && ${#IMAGE_BUILD_CACHE_FROM_ARGS[@]} -gt 0 ]]; then
+  cache_args=("${IMAGE_BUILD_CACHE_FROM_ARGS[@]}")
+fi
+docker buildx build --platform linux/amd64 --output type=docker,rewrite-timestamp=true "${cache_args[@]}" --pull \
   --progress plain --file enclave/Dockerfile \
   --iidfile "$output_dir/image.id" --tag "$image_tag" \
   --build-arg SOURCE_DATE_EPOCH=0 \

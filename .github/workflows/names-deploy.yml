@@ -123,6 +123,15 @@ jobs:
           ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_MAX_SPEND_WEI=NAME_MAX_SPEND_WEI ETHERPLAN_OWNER=NAME_OWNER
           ETH_RPC_URL=L1_RPC_URL ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL
           AZTEC_NODE_API_KEY
+      - name: Load image cache repository
+        if: ${{ inputs.stage == 'operator-provision' }}
+        run: node deployer/dist/cli.js load_aws_params --github-env IMAGE_BUILD_CACHE_REPOSITORY
+      - uses: aws-actions/amazon-ecr-login@v2
+        if: ${{ inputs.stage == 'operator-provision' }}
+      - uses: docker/setup-buildx-action@v3
+        if: ${{ inputs.stage == 'operator-provision' }}
+        with:
+          driver-opts: image=moby/buildkit:v0.32.2
       - name: Write unit references
         run: |
           set -euo pipefail

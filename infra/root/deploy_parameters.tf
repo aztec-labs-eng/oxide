@@ -6,6 +6,7 @@ locals {
     RESOLVER_STATE_BUCKET        = aws_s3_bucket.this["resolver"].id
     TEE_STATE_BUCKET             = aws_s3_bucket.this["tee"].id
     RELEASES_KMS_KEY_ARN         = aws_kms_key.releases.arn
+    IMAGE_BUILD_CACHE_REPOSITORY = aws_ecr_repository.build_cache.repository_url
     TEE_REGISTRAR_ECR_REPOSITORY = aws_ecr_repository.tee_service["registrar"].repository_url
     TEE_ROUTER_ECR_REPOSITORY    = aws_ecr_repository.tee_service["router"].repository_url
     ALERTS_TOPIC_ARN             = aws_sns_topic.alerts.arn

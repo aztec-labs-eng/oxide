@@ -52,6 +52,19 @@ function imageRevision(tag: string): string {
   ]).stdout.trim();
 }
 
+function buildCacheArgs(service: Service): string[] {
+  const repository = process.env.IMAGE_BUILD_CACHE_REPOSITORY;
+  if (!repository) return [];
+  ecrRepository(repository, deployEnvironment().region);
+  const ref = `${repository}:tee-${service}`;
+  return [
+    '--cache-from',
+    `type=registry,ref=${ref}`,
+    '--cache-to',
+    `type=registry,ref=${ref},mode=max,oci-mediatypes=true,image-manifest=true,ignore-error=true`,
+  ];
+}
+
 export function buildTeeServiceImage(args: string[]): void {
   const [serviceArg, receiptFile, ...extra] = args;
   requireValue(
@@ -76,6 +89,7 @@ export function buildTeeServiceImage(args: string[]): void {
         '--load',
         '--provenance=false',
         '--sbom=false',
+        ...buildCacheArgs(service),
         '--file',
         `yarn-project/tee-${service}/Dockerfile`,
         '--iidfile',

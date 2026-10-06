@@ -112,7 +112,12 @@ jobs:
         run: >-
           node deployer/dist/cli.js load_aws_params --github-env
           RELEASE_BUCKET RELAYER_STATE_BUCKET RELAYER_ALARM_TOPIC_ARN=ALERTS_TOPIC_ARN RELEASES_KMS_KEY_ARN
+          IMAGE_BUILD_CACHE_REPOSITORY
           RELAYER_ALLOW_UNPROFITABLE RELAYER_DEPLOYMENT_ENV_MANIFEST_URL
+      - uses: aws-actions/amazon-ecr-login@v2
+      - uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=moby/buildkit:v0.32.2
       - name: Install Aztec 5.2.0 toolchain
         run: bash deployer/bash/shared/install_aztec.sh
       - name: Set up L1 dependencies
