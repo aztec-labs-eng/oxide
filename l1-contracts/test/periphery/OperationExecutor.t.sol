@@ -47,13 +47,13 @@ contract OperationExecutorTest is Test {
     return _executeCall(minPayout, 0, 0);
   }
 
-  function _executeCall(uint256 minPayout, uint256 gasUnits, uint256 tokenWeiPerEth) internal returns (uint256) {
+  function _executeCall(uint256 minPayout, uint256 gasToCover, uint256 tokenWeiPerEth) internal returns (uint256) {
     return executor.execute(
       address(operation),
       abi.encodeCall(MockOperation.run, ()),
       IERC20(address(token)),
       minPayout,
-      gasUnits,
+      gasToCover,
       tokenWeiPerEth
     );
   }
@@ -153,7 +153,7 @@ contract OperationExecutorTest is Test {
     _executeCall(REWARD + 1, REWARD / 10, 1e18);
   }
 
-  function test_executeWithoutGasUnitsChecksOnlyMinPayout() public {
+  function test_executeWithoutGasToCoverChecksOnlyMinPayout() public {
     vm.txGasPrice(1 ether);
 
     vm.prank(RELAYER);

@@ -15,10 +15,10 @@ contract OperationExecutor is ReentrancyGuardTransient {
     bytes calldata _data,
     IERC20 _payoutToken,
     uint256 _minPayout,
-    uint256 _gasUnits,
+    uint256 _gasToCover,
     uint256 _tokenWeiPerEth
   ) external nonReentrant returns (uint256 payout) {
-    uint256 gasFloor = Math.mulDiv(_gasUnits * tx.gasprice, _tokenWeiPerEth, 1e18, Math.Rounding.Ceil);
+    uint256 gasFloor = Math.mulDiv(_gasToCover * tx.gasprice, _tokenWeiPerEth, 1e18, Math.Rounding.Ceil);
     payout = _execute(_target, _data, _payoutToken, Math.max(_minPayout, gasFloor));
   }
 

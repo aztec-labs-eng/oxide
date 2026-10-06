@@ -87,7 +87,7 @@ describe('simulateL1Operation', () => {
       logs: [],
       blockNumber: 100n,
       baseFeePerGas: BASE_FEE,
-      gasUnits: 90_768n,
+      gasToCover: 90_768n,
     });
 
     const [request] = simulateBlocks.mock.calls[0] as [Record<string, any>];
@@ -156,7 +156,7 @@ describe('quoteL1Operation', () => {
     const [request] = simulateBlocks.mock.calls[0] as [Record<string, any>];
     expect(request.blocks[0].calls[0].args[3]).toBe(9n);
     expect(readContract).toHaveBeenCalledWith(expect.objectContaining({ address: args.ethUsdFeed }));
-    // 120,768 gas units at 1.6 gwei and 3,000 USD/ETH; the 3.1 gwei fee ceiling does not price it.
+    // 120,768 gas to cover at 1.6 gwei and 3,000 USD/ETH; the 3.1 gwei fee ceiling does not price it.
     expect(quote).toEqual({
       maxFeePerGas: 3_100_000_000n,
       maxPriorityFeePerGas: PRIORITY_FEE,

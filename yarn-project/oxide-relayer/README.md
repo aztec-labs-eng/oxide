@@ -116,8 +116,8 @@ The relayer pays for gas in ETH and gets paid in DAI, a USD-pegged 18-decimal to
 The gas limit is estimated using `eth_estimateGas`.
 The gas limit is more than the gas the transaction pays for: it includes gas that is refunded at the end of the transaction, and gas that a call must hold but does not use (EIP-150).
 In prod transactions, the gas limit is 7% to 26% more than the gas used, by operation type.
-The relayer therefore simulates the transaction with `eth_simulateV1`, and sends the simulated gas used as the gas units of the payout floor, with the ETH/USD price of the Chainlink feed.
-The `OperationExecutor` prices those gas units at the gas price that the transaction pays: the base fee of the block that includes it, plus the tip. Thus the floor is break-even at the real inclusion price, whether the base fee rises or falls before inclusion.
+The relayer therefore simulates the transaction with `eth_simulateV1`, and sends the simulated gas used as the gas that the payout floor covers, with the ETH/USD price of the Chainlink feed.
+The `OperationExecutor` prices that gas at the gas price that the transaction pays: the base fee of the block that includes it, plus the tip. Thus the floor is break-even at the real inclusion price, whether the base fee rises or falls before inclusion.
 The relayer sends an operation only when its simulated payout covers the floor at the quote price: the base fee of the latest block plus the tip.
 The transaction costs more than the floor only if it uses more gas at inclusion than in the simulation, and it can never cost more than `gasLimit * maxFeePerGas`.
 
