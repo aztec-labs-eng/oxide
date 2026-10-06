@@ -160,7 +160,7 @@ jobs:
         if: ${{ inputs.stage == 'operator-provision' }}
         run: bash deployer/bash/shared/install_aztec.sh
       - name: Set up L1 dependencies
-        if: ${{ inputs.stage == 'accounts' || inputs.stage == 'name-core' }}
+        if: ${{ inputs.stage != 'operator-bootstrap' }}
         uses: ./.github/actions/setup-l1-dependencies
       - name: Build name contracts
         if: ${{ inputs.stage == 'accounts' || inputs.stage == 'name-core' }}
