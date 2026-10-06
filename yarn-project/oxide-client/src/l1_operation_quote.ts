@@ -9,15 +9,16 @@ import type { Address, FeeValuesEIP1559, Hex, PublicClient, StateOverride } from
 import { readUsdPerEth, weiToUSD } from './eth_usd_price_feed.js';
 
 /**
- * Gas to add to an executor gas estimate or the gas used in a simulation of `execute`. The sent `minPayout` can have
- * more non-zero bytes than the simulated value, which adds at most 32 * (16 - 4) = 384 gas to the calldata.
+ * Gas to add to an executor gas estimate or the gas used in a simulation of `execute` without a gas floor, when the
+ * sent call changes only `minPayout`. The sent `minPayout` can have more non-zero bytes than the simulated value, which
+ * adds at most 32 * (16 - 4) = 384 gas to the calldata.
  */
 export const EXECUTOR_MIN_PAYOUT_CALLDATA_GAS = 384n;
 
 /**
- * Gas to add to the gas used of an `executeWithGasFloor` simulation before it becomes the floor's gas units or the gas
- * limit. The simulation carries zero gas units and token price, and the sent transaction carries nonzero ones: up to 64
- * more non-zero bytes at 12 gas more each, 64 * 12 = 768.
+ * Gas to add to the gas used of an `execute` simulation without a gas floor before it becomes the floor's gas units or
+ * the gas limit. The simulation carries zero gas units and token price, and the sent transaction carries nonzero ones:
+ * up to 64 more non-zero bytes at 12 gas more each, 64 * 12 = 768.
  */
 export const EXECUTOR_GAS_FLOOR_CALLDATA_GAS = 768n;
 
@@ -45,7 +46,7 @@ export interface L1OperationQuoteBlock {
 }
 
 /**
- * The minimum payout that `OperationExecutor.executeWithGasFloor` enforces: `gasUnits` at `gasPrice`, in payout-token
+ * The gas floor that `OperationExecutor.execute` enforces: `gasUnits` at `gasPrice`, in payout-token
  * units at `tokenWeiPerEth` (payout-token units per ETH). Rounds up, as the executor does.
  */
 export function gasFloorPayout(gasUnits: bigint, gasPrice: bigint, tokenWeiPerEth: bigint): bigint {
@@ -100,7 +101,7 @@ export interface SimulateL1OperationArgs {
 }
 
 /**
- * Simulates `OperationExecutor.executeWithGasFloor` with no gas floor, with `eth_simulateV1` on top of the quote block,
+ * Simulates `OperationExecutor.execute` with no gas floor, with `eth_simulateV1` on top of the quote block,
  * at the base fee of that block and with the given fees. Returns the call result and the gas units of the floor: the
  * gas used, with calldata gas padding.
  */
@@ -122,7 +123,7 @@ export async function simulateL1Operation(
           {
             to: executor,
             abi: OperationExecutorAbi,
-            functionName: 'executeWithGasFloor',
+            functionName: 'execute',
             args: [operation.target, operation.calldata, operation.payoutToken, minPayout, 0n, 0n],
             from: sender,
             ...feeValues,

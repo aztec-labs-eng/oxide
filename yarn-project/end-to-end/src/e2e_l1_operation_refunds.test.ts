@@ -245,7 +245,7 @@ describe.each([
                 to: executor.toString(),
                 abi: OperationExecutorAbi,
                 functionName: 'execute',
-                args: [operation.target.toString(), item.calldata, operation.payoutToken.toString(), 0n],
+                args: [operation.target.toString(), item.calldata, operation.payoutToken.toString(), 0n, 0n, 0n],
                 from: relayerAddress,
                 gasPrice: GAS_PRICE_WEI,
               },

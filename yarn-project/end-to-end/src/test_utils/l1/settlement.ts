@@ -82,8 +82,8 @@ export async function readSettlement(
   const { baseFeePerGas } = await l1Client.getBlock({ blockNumber: receipt.blockNumber });
 
   const { functionName, args } = decodeFunctionData({ abi: OperationExecutorAbi, data: tx.input });
-  if (functionName !== 'executeWithGasFloor') {
-    throw new Error(`settlement ${hash} calls ${functionName}, not executeWithGasFloor`);
+  if (functionName !== 'execute') {
+    throw new Error(`settlement ${hash} calls ${functionName}, not execute`);
   }
   const [, , , minPayout, gasUnits, tokenWeiPerEth] = args;
   const gasFloor = gasFloorPayout(gasUnits, receipt.effectiveGasPrice, tokenWeiPerEth);

@@ -134,7 +134,7 @@ const identityOracle = {
   weiToUSD: (wei: bigint) => Promise.resolve(wei),
 } as unknown as ChainlinkPriceOracle;
 
-/** The sent `executeWithGasFloor` arguments past the operation: the minimum payout, the gas units and the price. */
+/** The sent `execute` arguments past the operation: the minimum payout, the gas units and the price. */
 function sentFloor(data: Hex) {
   const { args } = decodeFunctionData({ abi: OperationExecutorAbi, data });
   const [, , , minPayout, gasUnits, tokenWeiPerEth] = args as readonly [string, Hex, string, bigint, bigint, bigint];
@@ -371,7 +371,7 @@ describe('L1OperationSubmitter', () => {
             calls: [
               expect.objectContaining({
                 to: EXECUTOR.toString(),
-                functionName: 'executeWithGasFloor',
+                functionName: 'execute',
                 from: SENDER.toString(),
               }),
             ],

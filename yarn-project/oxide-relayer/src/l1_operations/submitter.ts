@@ -604,7 +604,7 @@ function encodeExecute(
 ): Hex {
   return encodeFunctionData({
     abi: OperationExecutorAbi,
-    functionName: 'executeWithGasFloor',
+    functionName: 'execute',
     args: [
       operation.target,
       operation.calldata,

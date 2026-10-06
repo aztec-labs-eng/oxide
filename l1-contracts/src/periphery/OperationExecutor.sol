@@ -10,15 +10,7 @@ import {Errors} from "@periphery/Errors.sol";
 contract OperationExecutor is ReentrancyGuardTransient {
   using SafeERC20 for IERC20;
 
-  function execute(address _target, bytes calldata _data, IERC20 _payoutToken, uint256 _minPayout)
-    external
-    nonReentrant
-    returns (uint256 payout)
-  {
-    payout = _execute(_target, _data, _payoutToken, _minPayout);
-  }
-
-  function executeWithGasFloor(
+  function execute(
     address _target,
     bytes calldata _data,
     IERC20 _payoutToken,
