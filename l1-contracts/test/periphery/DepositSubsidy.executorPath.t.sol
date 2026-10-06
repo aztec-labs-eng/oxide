@@ -125,7 +125,7 @@ abstract contract DepositSubsidyExecutorPathFixture is SweepGasFixture {
   }
 
   function _executeCd(bytes memory _inner, IERC20 _payoutToken) internal view returns (bytes memory) {
-    return abi.encodeCall(OperationExecutor.executeWithGasFloor, (address(sm), _inner, _payoutToken, 0, 0, 0));
+    return abi.encodeCall(OperationExecutor.execute, (address(sm), _inner, _payoutToken, 0, 0, 0));
   }
 
   function _resweepCd(address _relayer, bytes memory _proofs) internal view returns (bytes memory) {
@@ -259,16 +259,6 @@ contract DepositSubsidyExecutorPathTest is DepositSubsidyExecutorPathFixture {
     _assertPricedAtTheTransactionGas(txGas, priced);
   }
 
-  function test_GivenAResweepSentThroughExecute_ThenItIsPricedAtOrBelowItsTransactionGas() external {
-    bytes memory outer = abi.encodeCall(
-      OperationExecutor.execute,
-      (address(sm), _resweepCd(address(operationExecutor), ""), IERC20(address(underlying)), 0)
-    );
-    (uint256 txGas, uint256 priced) = _sendFrom(payer, address(resweepSipa), outer);
-    console2.log("resweep through execute: tx gas", txGas, "priced", priced);
-    assertLe(priced, txGas, "the subsidy priced more gas than an execute transaction used: a self-sweep farms it");
-  }
-
   function test_GivenAContractRelayer_ThenTheSubsidyPaysNothing() external {
     bytes memory outer = _executeCd(_resweepCd(address(operationExecutor), ""), IERC20(address(underlying)));
     _assertPaysNothing(
@@ -295,9 +285,8 @@ contract DepositSubsidyExecutorPathTest is DepositSubsidyExecutorPathFixture {
   function test_GivenATargetThatCallsTheSubsidyItself_ThenTheSubsidyPaysNothing() external {
     SubsidyCallingTarget target = new SubsidyCallingTarget();
     bytes memory sweep = abi.encodeCall(SubsidyCallingTarget.sweep, (sm, _resweepCd(address(operationExecutor), "")));
-    bytes memory outer = abi.encodeCall(
-      OperationExecutor.executeWithGasFloor, (address(target), sweep, IERC20(address(underlying)), 0, 0, 0)
-    );
+    bytes memory outer =
+      abi.encodeCall(OperationExecutor.execute, (address(target), sweep, IERC20(address(underlying)), 0, 0, 0));
     _assertPaysNothing(address(operationExecutor), outer, payer);
   }
 

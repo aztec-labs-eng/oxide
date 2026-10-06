@@ -41,7 +41,7 @@ Every relayer suite runs at the production profit floor. `allowUnprofitable` is 
   - With `FLOOR_CLEARING_ETH_USD` (`l1/gas.ts`): `e2e_deposit_l1_operation_relayer`, `e2e_registration_relayer_submission`, `e2e_update_metadata_sipa/*` and `e2e_fpc_funding`. The suite keeps the production fees and sets the ETH/USD feed to this price before the relayer quotes. At this price every production payout clears the floor by a wide margin. In these suites, only the relayer and the Oxide subsidies read the feed, so the sequencer and the prover see no change. `SwapEscrow` and `FPCFunderDAI` also read the feed for their swap min-out, so a suite that runs them keeps a real price.
   - With a large tip or reward at the 2,000 USD/ETH stub price: `e2e_withdrawal_l1_operation_relayer/*`, `e2e_swap_on_withdraw` and `e2e_l1_operation_relayer_submission`.
 
-`l1/settlement.ts` reads a settlement: its fees, the payout, the subsidy's share and the floor that the executor enforced, which is the relayer's gas units at the settlement's gas price. `expectSettlementPaysItsGas` checks that the payout covers both the floor and the gas.
+`l1/settlement.ts` reads a settlement: its fees, the payout, the subsidy's share and the floor that the executor enforced, which is the relayer's gas to cover at the settlement's gas price. `expectSettlementPaysItsGas` checks that the payout covers both the floor and the gas.
 
 In `e2e_relayer_floor`, each row sets a base fee and an ETH/USD price with the knobs of `l1/gas.ts`, and states what the relayer does: it settles the withdrawal, defers it, or defers it and then settles it when the condition comes back down.
 

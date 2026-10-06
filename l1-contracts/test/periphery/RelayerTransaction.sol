@@ -24,8 +24,7 @@ library RelayerTransaction {
     IERC20 token = IERC20(address(_subsidy.TOKEN()));
     address executor = address(_subsidy.EXECUTOR());
     uint256 potBefore = token.balanceOf(address(_subsidy));
-    bytes memory outer =
-      abi.encodeCall(OperationExecutor.executeWithGasFloor, (address(_subsidy), _inner, token, 0, 0, 0));
+    bytes memory outer = abi.encodeCall(OperationExecutor.execute, (address(_subsidy), _inner, token, 0, 0, 0));
     VM.prank(_from, _from);
     (bool ok, bytes memory ret) = executor.call{gas: _gas}(outer);
     if (!ok) {

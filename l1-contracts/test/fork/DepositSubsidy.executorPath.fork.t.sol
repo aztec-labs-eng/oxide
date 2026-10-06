@@ -74,8 +74,7 @@ contract DepositSubsidyExecutorPathForkTest is DaiRelayForkFixture {
   }
 
   function _relayFrom(address _sipa, bytes memory _inner) internal returns (uint256 txGas, uint256 priced) {
-    bytes memory outer =
-      abi.encodeCall(OperationExecutor.executeWithGasFloor, (address(sm), _inner, DAI_TOKEN, 0, 0, 0));
+    bytes memory outer = abi.encodeCall(OperationExecutor.execute, (address(sm), _inner, DAI_TOKEN, 0, 0, 0));
     _coolAll(_sipa);
     VmCooling(address(vm)).cool(payer);
     vm.prank(payer, payer);
