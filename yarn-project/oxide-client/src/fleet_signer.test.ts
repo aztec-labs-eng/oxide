@@ -116,33 +116,43 @@ const REGISTRATION_LEAF_INDEX = 7n;
 const TEE_REGISTRY = EthAddress.fromString('0x2222222222222222222222222222222222222222');
 
 let attestation: AttestationData;
-let binding: TEEBinding;
 let fleet: FakeFleet;
 
 /** Serves the one enclave this suite's portal stub knows about. */
 const healthyFleet = (kind: Kind): Reply => (kind === 'attestation' ? { result: attestation } : {});
 
-function stubPortal(overrides: Partial<TEEBinding> = {}, pcr0Approved = true): OxidePortalContract {
-  let registrationLookups = 0n;
+const addressOf = ({ userData }: AttestationData) =>
+  ethAddressFromSecpPublicKey({ x: userData.publicKeyX, y: userData.publicKeyY });
+
+const bindingOf = ({ userData }: AttestationData): TEEBinding => ({
+  pcr0Hash: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
+  keys: {
+    pubKeyX: userData.publicKeyX,
+    pubKeyY: userData.publicKeyY,
+    encPubKeyX: userData.encPubKeyX,
+    encPubKeyY: userData.encPubKeyY,
+  },
+});
+
+/** `enclaves` are registered on the portal and the registry, at leaf indices from `REGISTRATION_LEAF_INDEX` on. */
+function stubPortal(
+  overrides: Partial<TEEBinding> = {},
+  pcr0Approved = true,
+  enclaves = [attestation],
+): OxidePortalContract {
+  const indexOf = (tee: EthAddress) => enclaves.findIndex(enclave => addressOf(enclave).equals(tee));
   return {
-    getTeeBinding: () => Promise.resolve({ ...binding, ...overrides }),
+    getTeeBinding: (tee: EthAddress) => Promise.resolve({ ...bindingOf(enclaves[indexOf(tee)]), ...overrides }),
     isPcr0Approved: () => Promise.resolve(pcr0Approved),
     address: EthAddress.fromString('0x1111111111111111111111111111111111111111'),
-    // Serves `$registrationMessages` only for the attested enclave on the domain's registry.
+    // Serves `$registrationMessages` only for the attested enclaves on the domain's registry.
     client: {
       readContract: ({ address, functionName, args }: { address: string; functionName: string; args: [string] }) => {
-        const enclave = ethAddressFromSecpPublicKey({
-          x: attestation.userData.publicKeyX,
-          y: attestation.userData.publicKeyY,
-        });
+        const index = indexOf(EthAddress.fromString(args[0]));
         const registered =
-          EthAddress.fromString(address).equals(TEE_REGISTRY) &&
-          functionName === '$registrationMessages' &&
-          EthAddress.fromString(args[0]).equals(enclave);
+          EthAddress.fromString(address).equals(TEE_REGISTRY) && functionName === '$registrationMessages' && index >= 0;
         return Promise.resolve(
-          registered
-            ? [`0x${'0a'.repeat(32)}`, REGISTRATION_LEAF_INDEX + registrationLookups++]
-            : [`0x${'00'.repeat(32)}`, 0n],
+          registered ? [`0x${'0a'.repeat(32)}`, REGISTRATION_LEAF_INDEX + BigInt(index)] : [`0x${'00'.repeat(32)}`, 0n],
         );
       },
     },
@@ -167,15 +177,6 @@ beforeAll(async () => {
       publicKeyY: Buffer32.fromString(`0x${'22'.repeat(32)}`),
       encPubKeyX: encryption.publicKey.x,
       encPubKeyY: encryption.publicKey.y,
-    },
-  };
-  binding = {
-    pcr0Hash: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
-    keys: {
-      pubKeyX: attestation.userData.publicKeyX,
-      pubKeyY: attestation.userData.publicKeyY,
-      encPubKeyX: attestation.userData.encPubKeyX,
-      encPubKeyY: attestation.userData.encPubKeyY,
     },
   };
   fleet = await new FakeFleet(encryption).start();
@@ -210,7 +211,7 @@ describe('FleetSigner.connect', () => {
   });
 
   it('refuses an enclave whose attested keys differ from the registered ones', async () => {
-    const keys = { ...binding.keys, encPubKeyX: Buffer32.fromString(`0x${'99'.repeat(32)}`) };
+    const keys = { ...bindingOf(attestation).keys, encPubKeyX: Buffer32.fromString(`0x${'99'.repeat(32)}`) };
     await expect(connect(stubPortal({ keys }))).rejects.toThrow(/does not match/);
   });
 });
@@ -276,12 +277,24 @@ describe('FleetSigner retry policy', () => {
 
   it('names the enclave that signed even after a concurrent call re-pins', async () => {
     // The first call waits on the second's whole re-pin, so it gets more than the suite's operation timeout.
-    const patientSigner = await connect(stubPortal(), { ...TIMEOUTS, operationMs: 30_000 });
+    // Same encryption key, so the fake fleet can open its requests.
+    const otherAttestation = {
+      attestation: Buffer.alloc(0),
+      userData: {
+        ...attestation.userData,
+        publicKeyX: Buffer32.fromString(`0x${'33'.repeat(32)}`),
+        publicKeyY: Buffer32.fromString(`0x${'44'.repeat(32)}`),
+      },
+    };
+    const patientSigner = await connect(stubPortal({}, true, [attestation, otherAttestation]), {
+      ...TIMEOUTS,
+      operationMs: 30_000,
+    });
     const firstArrived = promiseWithResolvers<void>();
     const releaseFirst = promiseWithResolvers<void>();
     fleet.respond = async (kind, n) => {
       if (kind === 'attestation') {
-        return { result: attestation };
+        return { result: otherAttestation };
       }
       if (n === 0) {
         firstArrived.resolve();
@@ -295,11 +308,12 @@ describe('FleetSigner retry policy', () => {
     try {
       await firstArrived.promise;
       await expect(patientSigner.signTokenOperation(OPERATION)).rejects.toThrow(EnclaveRejected);
-      expect(patientSigner.enclave.registrationLeafIndex).toBe(REGISTRATION_LEAF_INDEX + 1n);
+      expect(patientSigner.ethAddress).toEqual(addressOf(otherAttestation));
     } finally {
       releaseFirst.resolve();
     }
     const output = await first;
+    expect(output.publicKey).toEqual({ x: attestation.userData.publicKeyX, y: attestation.userData.publicKeyY });
     expect(output.registrationLeafIndex).toBe(REGISTRATION_LEAF_INDEX);
   });
 });
