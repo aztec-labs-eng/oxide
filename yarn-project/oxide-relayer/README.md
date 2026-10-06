@@ -113,20 +113,17 @@ The relayer pays for gas in ETH and gets paid in DAI, a USD-pegged 18-decimal to
 
 ### L1 Operations
 
+The payout model and its formulas are in [the relayer design doc](../../engineering-design-docs/relayer.md#payout-and-profit).
+
 The gas limit is estimated using `eth_estimateGas`.
 The gas limit is more than the gas the transaction pays for: it includes gas that is refunded at the end of the transaction, and gas that a call must hold but does not use (EIP-150).
 In prod transactions, the gas limit is 7% to 26% more than the gas used, by operation type.
-The relayer therefore simulates the transaction with `eth_simulateV1`, and sends the simulated gas used as the gas that the payout floor covers, with the ETH/USD price of the Chainlink feed.
-The `OperationExecutor` prices that gas at the gas price that the transaction pays: the base fee of the block that includes it, plus the tip. Thus the floor is break-even at the real inclusion price, whether the base fee rises or falls before inclusion.
-The relayer sends an operation only when its simulated payout covers the floor at the quote price: the base fee of the latest block plus the tip.
-The transaction costs more than the floor only if it uses more gas at inclusion than in the simulation, and it can never cost more than `gasLimit * maxFeePerGas`.
+Thus the payout floor uses the gas that an `eth_simulateV1` run uses, not the gas limit.
+The transaction can never cost more than `gasLimit * maxFeePerGas`.
 
-A subsidized payout follows the gas price, so it stays above the floor when the base fee rises. A fixed payout, such as a user tip alone, does not: when the base fee rises before inclusion, the payout can fall below the floor and the transaction reverts. Protect drops it on mainnet, and the relayer quotes the operation again.
+A subsidized payout follows the gas price, so it stays above the floor when the base fee rises. A fixed payout, such as a user tip alone, does not: when the base fee rises before inclusion, the payout can fall below the floor and the transaction reverts. Protect drops it on mainnet, and the relayer quotes the operation again. On Sepolia, the revert costs gas.
 
 `maxFeePerGas` is the latest base fee plus a headroom of 100%, plus the tip. The headroom keeps the transaction valid while the base fee rises before inclusion. One block can increase the base fee by at most 12.5%, so the headroom lasts about six rising blocks. The transaction pays the base fee of its block plus the tip, up to `maxFeePerGas`. The executor prices the floor at that price, so the headroom does not change the floor. It does make `maxFeePerGas` reach `--l1-max-fee-per-gas-gwei` when the base fee is about half the cap.
-
-We use the `OperationExecutor` contract, which guarantees that the tx reverts if the payout is below the floor.
-On mainnet this is then used along with Flashbots Protect, which the relayer submits through, and which drops reverting transactions to guarantee that a relayer doesn't turn a loss.
 
 We don't have the guarantee of knowing the payout ahead of time, because the operation may have already been executed by another relayer, in which case we receive no tip from it.
 

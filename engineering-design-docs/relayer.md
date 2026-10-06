@@ -39,11 +39,8 @@ Hence we do not need to worry about relaying liveness, and a relayer can treat e
 
 Given this competition, and given that relaying is permissionless, the relayer needs to protect itself against reverts.
 This is achieved by:
-- relaying the operations via an `OperationExecutor` contract that, at the end of execution, checks that the amount of `payoutToken` received is enough to cover the gas cost (a price feed between `payoutToken` and `ETH` is needed for the conversion),
-- simulating the operation with the transaction fee settings and using its payout as the minimum payout during gas estimation, so an execution path that skips failed inner calls cannot produce a lower gas estimate,
-- sending the payout floor as the gas that the simulation uses after refunds, with the token price, so that the `OperationExecutor` prices it at the gas price that the transaction pays. The floor is break-even at the real inclusion price, whether the base fee rises or falls before inclusion, and the transaction costs more than the floor only if it uses more gas at inclusion than in the simulation,
-- sending only an operation whose simulated payout covers the floor at the quote price: the base fee of the latest block plus the tip. A payout that follows the gas price, such as a subsidy, stays above the floor while the base fee rises. A fixed payout can fall below it, and the transaction then reverts,
-- capping the priority fee at the most that the Oxide subsidies pay for (`MAX_PRIORITY_FEE_WEI`, 0.1 gwei), so a subsidized operation does not leave the relayer paying for the rest of its tip,
+- relaying the operations via an `OperationExecutor` contract that reverts when the payout does not cover the gas cost (see [Payout and profit](#payout-and-profit))
+- capping the priority fee at the most that the Oxide subsidies pay for (`MAX_PRIORITY_FEE_WEI`, 0.1 gwei), so a subsidized operation does not leave the relayer paying for the rest of its tip
 - on mainnet, submitting the transaction through Flashbots Protect to avoid including reverting transactions and to keep it out of the public mempool.
 
 On Sepolia, the relayer submits through its configured read RPC to the public mempool. An included transaction that reverts consumes gas. Local transaction expiry does not cancel a public-mempool transaction or release its nonce.
@@ -72,6 +69,45 @@ Then we screen the contract address that emitted each event, the `from` and `to`
 These addresses are screened against the OFAC SDN list, and then against Predicate when configured.
 
 On a match, the relayer drops the operation.
+
+
+## Payout and profit
+
+All amounts are in `payoutToken`, converted from ETH with the Chainlink ETH/USD price.
+
+The `OperationExecutor` sends the full payout of an operation to the relayer. It reverts when:
+- `payout < max(minPayout, gasToCover × tx.gasprice)`
+
+The relayer uses the two minimums for two different checks.
+
+### Gas floor: the payout covers the gas
+
+- `baseFee` = the base fee of the latest block when the relayer quotes.
+- `tip = min(eth_maxPriorityFeePerGas, MAX_PRIORITY_FEE_WEI)`.
+- `gasToCover` = the gas that the simulation uses after refunds, plus calldata padding.
+- `tx.gasprice` = the base fee at inclusion plus the tip, but not more than `maxFeePerGas`.
+- `maxFeePerGas = 2 × baseFee + tip`. This headroom keeps the transaction valid while the base fee rises. Nothing is priced at it.
+
+The executor prices the floor at inclusion. Thus the floor is break-even at the real gas price, whether the base fee rises or falls before inclusion. A fixed minimum cannot do this check, because the relayer does not know the gas price at inclusion when it signs. The transaction costs more than the floor only if it uses more gas at inclusion than in the simulation.
+
+The relayer sends an operation only when:
+- `payout ≥ gasToCover × (baseFee + tip)`
+
+### `minPayout`: the gas estimate is for the quoted path
+
+The relayer simulates the operation with the transaction fee settings, and uses its payout as `minPayout` during gas estimation. Thus an execution path that skips failed inner calls cannot produce a lower gas estimate. The sent transaction uses `minPayout = 0`, so only the gas floor applies.
+
+The gas floor cannot do this check. The floor reverts only below break-even, so a cheaper path that still covers the gas passes it.
+
+### Where the profit comes from
+
+- `profit = payout − gasUsed × tx.gasprice`
+
+The floor is the break-even point of the relayer. It decides which operations the relayer sends, not what the relayer gets. The payer sets the payout:
+- for an operation that the wallet prices, the wallet gets the floor from the relayer quote pricing and adds a margin.
+- for a subsidized operation, the payout is the fee or tip of the user, plus the subsidy.
+
+The relayer does not add a margin to the floor. Relaying is permissionless, so a relayer with a higher floor loses the operation to a relayer at break-even. A subsidy pays for gas at the gas price of the transaction, so a floor above the gas cost also stops subsidized operations.
 
 ## Deployment compatibility
 
