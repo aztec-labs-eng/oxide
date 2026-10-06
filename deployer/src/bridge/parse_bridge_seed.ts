@@ -31,6 +31,12 @@ export type BridgeSeed = {
     daiPortal: PinnedContract;
     fpcFunder: PinnedContract;
   };
+  // Omitted in existing seeds: the bridge then deploys its own CertManager and NitroValidator. When set, the Portal
+  // uses these already-deployed ones instead; the NitroValidator must point at the pinned CertManager.
+  teeAttestation?: {
+    certManager: PinnedContract;
+    nitroValidator: PinnedContract;
+  };
 };
 
 type PinnedContract = { address: string; codeHash: string };
@@ -66,6 +72,7 @@ const seedFields: readonly string[] = [
   'withdrawalPriceFeedAddress',
   'withdrawalPriceFeedCodeHash',
   'withdrawalExecutor',
+  'teeAttestation',
 ] satisfies (keyof BridgeSeed)[];
 
 function pinnedContract(value: unknown, name: string): PinnedContract {
@@ -99,6 +106,18 @@ function skyExecutor(value: unknown): NonNullable<BridgeSeed['withdrawalExecutor
   };
 }
 
+function teeAttestation(value: unknown): NonNullable<BridgeSeed['teeAttestation']> {
+  const pins = record(value, 'teeAttestation');
+  requireValue(
+    Object.keys(pins).length === 2 && 'certManager' in pins && 'nitroValidator' in pins,
+    'teeAttestation must contain certManager and nitroValidator',
+  );
+  return {
+    certManager: pinnedContract(pins.certManager, 'teeAttestation.certManager'),
+    nitroValidator: pinnedContract(pins.nitroValidator, 'teeAttestation.nitroValidator'),
+  };
+}
+
 // The environment's token: what users hold, deposit and are paid in, and the token the relayer takes its payout in.
 // A plain bridge's token is its Portal's underlying. A Sky bridge holds sUSDS shares but its users and its executor
 // deal in the pinned DAI, so the entry's `token` and the relayer's payout token are DAI.
@@ -115,6 +134,7 @@ export function parseSeed(value: unknown): BridgeSeed {
   requireValue(typeof seed.withdrawalSubsidyEnabled === 'boolean', 'invalid or missing withdrawalSubsidyEnabled');
   const enabled = seed.withdrawalSubsidyEnabled as boolean;
   const withdrawalExecutor = seed.withdrawalExecutor === undefined ? undefined : skyExecutor(seed.withdrawalExecutor);
+  const tee = seed.teeAttestation === undefined ? undefined : teeAttestation(seed.teeAttestation);
   const hasFeed = seed.withdrawalPriceFeedAddress !== null && seed.withdrawalPriceFeedCodeHash !== null;
   requireValue(
     (seed.withdrawalPriceFeedAddress === null) === (seed.withdrawalPriceFeedCodeHash === null) && (!enabled || hasFeed),
@@ -146,6 +166,7 @@ export function parseSeed(value: unknown): BridgeSeed {
       ? stringField(seed.withdrawalPriceFeedCodeHash, 'withdrawalPriceFeedCodeHash', bytes32)
       : null,
     ...(withdrawalExecutor === undefined ? {} : { withdrawalExecutor }),
+    ...(tee === undefined ? {} : { teeAttestation: tee }),
   };
 }
 

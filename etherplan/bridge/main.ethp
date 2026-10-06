@@ -16,6 +16,7 @@ resource "external" "underlying" {
 }
 
 resource "contract" "certManager" {
+  enabled = !var.teeAttestationPinned
   artifact = "../../dist/l1_contracts/artifacts/CertManager.sol/CertManager.json"
   source = "src/core/lib/CertManager.sol"
   name = "CertManager"
@@ -24,6 +25,7 @@ resource "contract" "certManager" {
 }
 
 resource "contract" "nitroValidator" {
+  enabled = !var.teeAttestationPinned
   artifact = "../../dist/l1_contracts/artifacts/NitroValidator.sol/NitroValidator.json"
   source = "src/core/lib/NitroValidator.sol"
   name = "NitroValidator"
@@ -35,6 +37,27 @@ resource "contract" "nitroValidator" {
 resource "check" "nitroValidatorState" {
   target = contracts.nitroValidator
   certManager = contracts.certManager.address
+}
+
+# A seed can pin an already-deployed CertManager and NitroValidator; the Portal then uses them instead of its own.
+resource "external" "teeCertManager" {
+  enabled = var.teeAttestationPinned
+  address = var.teeCertManagerAddress
+  code_hash = var.teeCertManagerCodeHash
+}
+
+resource "external" "teeNitroValidator" {
+  enabled = var.teeAttestationPinned
+  address = var.teeNitroValidatorAddress
+  code_hash = var.teeNitroValidatorCodeHash
+  abi = [
+    { type = "function", name = "certManager", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+  ]
+}
+
+resource "check" "teeNitroValidatorState" {
+  target = externals.teeNitroValidator
+  certManager = externals.teeCertManager.address
 }
 
 # Portal
@@ -75,8 +98,8 @@ resource "contract" "oxidePortal" {
   args = [
     var.owner,
     [var.executorKind == "sky" ? externals.skyFpcFunder.address : contracts.fpcFunder.address, var.fpcFundingCut],
-    contracts.certManager.address,
-    contracts.nitroValidator.address,
+    var.teeAttestationPinned ? externals.teeCertManager.address : contracts.certManager.address,
+    var.teeAttestationPinned ? externals.teeNitroValidator.address : contracts.nitroValidator.address,
     externals.underlying.address,
     externals.registry.address,
     var.rollupVersion,
@@ -86,8 +109,8 @@ resource "contract" "oxidePortal" {
   ]
   after = [
     var.executorKind == "sky" ? externals.skyFpcFunder : contracts.fpcFunder,
-    contracts.certManager,
-    contracts.nitroValidator,
+    var.teeAttestationPinned ? externals.teeCertManager : contracts.certManager,
+    var.teeAttestationPinned ? externals.teeNitroValidator : contracts.nitroValidator,
     contracts.frozenNotesVerifier,
     contracts.frozenDepositVerifier,
     contracts.unprocessedDepositVerifier,
@@ -103,8 +126,8 @@ resource "check" "oxidePortalState" {
   INBOX = var.inbox
   OUTBOX = var.outbox
   ROLLUP_VERSION = var.rollupVersion
-  TEE_CERT_MANAGER = contracts.certManager.address
-  TEE_NITRO_VALIDATOR = contracts.nitroValidator.address
+  TEE_CERT_MANAGER = var.teeAttestationPinned ? externals.teeCertManager.address : contracts.certManager.address
+  TEE_NITRO_VALIDATOR = var.teeAttestationPinned ? externals.teeNitroValidator.address : contracts.nitroValidator.address
   FROZEN_NOTES_REFUND_VERIFIER = contracts.frozenNotesVerifier.address
   FROZEN_DEPOSIT_REFUND_VERIFIER = contracts.frozenDepositVerifier.address
   UNPROCESSED_DEPOSIT_REFUND_VERIFIER = contracts.unprocessedDepositVerifier.address

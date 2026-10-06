@@ -95,6 +95,15 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
         ['withdrawalPriceFeedCodeHash', seed.withdrawalPriceFeedCodeHash],
       );
     }
+    if (seed.teeAttestation) {
+      fields.push(
+        ['teeAttestationPinned', true],
+        ['teeCertManagerAddress', seed.teeAttestation.certManager.address],
+        ['teeCertManagerCodeHash', seed.teeAttestation.certManager.codeHash],
+        ['teeNitroValidatorAddress', seed.teeAttestation.nitroValidator.address],
+        ['teeNitroValidatorCodeHash', seed.teeAttestation.nitroValidator.codeHash],
+      );
+    }
     if (seed.withdrawalExecutor?.kind === 'sky') {
       for (const [name, pin] of Object.entries(seed.withdrawalExecutor)) {
         if (name === 'kind' || typeof pin === 'string') continue;

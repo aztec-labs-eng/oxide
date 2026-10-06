@@ -104,3 +104,25 @@ variable "subsidyPerProverClaim" {
   type = string
   default = "0"
 }
+
+# Already-deployed TEE attestation contracts the Portal uses instead of deploying its own.
+variable "teeAttestationPinned" {
+  type = bool
+  default = false
+}
+variable "teeCertManagerAddress" {
+  type = address
+  default = null
+}
+variable "teeCertManagerCodeHash" {
+  type = bytes32
+  default = null
+}
+variable "teeNitroValidatorAddress" {
+  type = address
+  default = null
+}
+variable "teeNitroValidatorCodeHash" {
+  type = bytes32
+  default = null
+}

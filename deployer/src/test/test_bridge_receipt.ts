@@ -339,4 +339,17 @@ test('a bridge plan for a deployed bridge may redeploy only periphery contracts'
   const otherPortal = check(reuse, `0x${'9'.repeat(40)}`);
   assert.notEqual(otherPortal.status, 0);
   assert.match(otherPortal.stderr, /another Portal/);
+
+  // A seed that pins an existing CertManager and NitroValidator keeps those pins fixed instead.
+  const pinned = fixed
+    .filter(id => id !== 'contract:certManager' && id !== 'contract:nitroValidator')
+    .concat('external:teeCertManager', 'external:teeNitroValidator');
+  const pinnedKept = check(pinned.map(id => resource(id)));
+  assert.equal(pinnedKept.status, 0, pinnedKept.stderr);
+  const pinnedMissing = check(pinned.filter(id => id !== 'external:teeNitroValidator').map(id => resource(id)));
+  assert.notEqual(pinnedMissing.status, 0);
+  assert.match(pinnedMissing.stderr, /bridge plan has no external:teeNitroValidator/);
+  const pinnedAndDeployed = check([...pinned, 'contract:certManager'].map(id => resource(id)));
+  assert.notEqual(pinnedAndDeployed.status, 0);
+  assert.match(pinnedAndDeployed.stderr, /unknown bridge resource contract:certManager/);
 });
