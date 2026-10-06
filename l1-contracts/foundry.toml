@@ -27,7 +27,7 @@ remappings = [
   "@oz/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/openzeppelin-contracts/contracts/",
   # OZ 5.6.1 (released, audited)
   "@openzeppelin/contracts/=node_modules/@openzeppelin/contracts/",
-  # Canonical ERC-4337 EntryPoint v0.8 + BasePaymaster.
+  # Canonical ERC-4337 EntryPoint v0.8.
   "@account-abstraction/contracts/=node_modules/@account-abstraction/contracts/",
   # UniversalRouter command bytes + interface, and the v4 action/sentinel constants and pool types the
   # FPCFunder route encoding uses (v4-periphery sources import @uniswap/v4-core internally).

@@ -136,8 +136,6 @@ const TARGETS = {
   OxideAccountFactory: { root: FOUNDRY_OUT, rel: 'OxideAccountFactory.sol/OxideAccountFactory.json' },
   // Canonical ERC-4337 EntryPoint v0.8 (test-only) — deployed in e2e to drive UserOps end-to-end.
   EntryPoint: { root: FOUNDRY_OUT, rel: 'EntryPoint.sol/EntryPoint.json' },
-  // Test-only paymaster — sponsors a zero-balance account's UserOp (signature-gated) in e2e.
-  OxidePaymaster: { root: FOUNDRY_OUT, rel: 'OxidePaymaster.sol/OxidePaymaster.json' },
   // The deploy flow uses the pinned resolver verifier (the one the deployed SIPAResolver accepts proofs from — see
   // noir-projects/resolver_circuit/repin.sh), not the build-local src/generated/ResolverVerifier.sol.
   ResolverVerifier: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/HonkVerifier.json' },

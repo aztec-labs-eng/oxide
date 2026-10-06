@@ -182,7 +182,6 @@ export function addManifestResource(
         ...('mode' in spec.contracts ? { environmentGeneration: spec.contracts.generation } : {}),
         sipaResolver: context.contracts.sipaResolver.address,
         entryPoint: context.contracts.entryPoint.address,
-        paymaster: context.contracts.paymaster?.address ?? ZERO_ADDRESS,
         zkTranscriptLib: context.contracts.zkTranscriptLib?.address ?? ZERO_ADDRESS,
         ensDomain: spec.manifest.ensDomain,
         ensNode: spec.manifest.ensDomain ? namehash(spec.manifest.ensDomain) : '',

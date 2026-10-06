@@ -64,8 +64,6 @@ export {
 export {
   EntryPointAbi,
   EntryPointBytecode,
-  OxidePaymasterAbi,
-  OxidePaymasterBytecode,
   MockPortalAbi,
   MockPortalBytecode,
   MockVerifierAbi,
@@ -110,7 +108,6 @@ export {
 export {
   deployContract,
   deployEntryPoint,
-  deployOxidePaymaster,
   deployMockPortal,
   deployMockLegacyDepositPool,
   deployOxideAccountFactory,
@@ -223,14 +220,6 @@ export {
   type WriteOptions,
   maybeWaitForReceipt,
 } from './write_receipt.js';
-// Paymaster: signature-gated sponsorship.
-export {
-  encodeOxidePaymasterData,
-  fundPaymaster,
-  getPaymasterDeposit,
-  getPaymasterHash,
-  packPaymasterAndData,
-} from './paymaster.js';
 export {
   encodeDeployAndSweepForSubsidy,
   encodeSweep,

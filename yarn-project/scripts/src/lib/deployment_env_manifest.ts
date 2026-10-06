@@ -25,7 +25,6 @@ export interface SharedConfig {
   chainId: string;
   nameRegistry: string;
   accountMetadataRegistry: string;
-  paymaster: string;
   accountFactory: string;
   resolverProofVerifier: string;
   entryPoint: string;

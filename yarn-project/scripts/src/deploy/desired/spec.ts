@@ -63,7 +63,6 @@ const EnvironmentContractsSchema = z.strictObject({
   entryPoint: ExternalContractSchema,
   sipaFactory: ExternalContractSchema,
   sipaResolver: ExternalContractSchema,
-  paymaster: ExternalContractSchema.optional(),
   zkTranscriptLib: ExternalContractSchema.optional(),
 });
 

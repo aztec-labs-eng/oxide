@@ -9,7 +9,6 @@ export function shared(): SharedConfig {
     chainId: '11155111',
     nameRegistry: addr(0x101),
     accountMetadataRegistry: addr(0x102),
-    paymaster: addr(0x103),
     accountFactory: addr(0x104),
     resolverProofVerifier: addr(0x105),
     entryPoint: addr(0x107),
