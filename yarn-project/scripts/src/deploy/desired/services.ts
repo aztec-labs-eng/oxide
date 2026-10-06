@@ -150,24 +150,8 @@ export async function addAccountService(
     OXIDE_HOST_LOG_STREAM: runtimeEnvironmentName(spec),
   };
   const secrets: Record<string, SecretRef> = {
-    OXIDE_ACCOUNT_L1_RPC_URL: spec.l1.rpc,
     OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY: spec.services.domainOwner.key,
   };
-  if (spec.services.account.sponsor === 'pimlico') {
-    secrets.OXIDE_ACCOUNT_PIMLICO_API_KEY = spec.services.account.apiKey;
-    if (spec.services.account.policyId) {
-      values.OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID = spec.services.account.policyId;
-    }
-  } else {
-    if (!context.contracts.paymaster) {
-      throw new Error('Local account sponsorship requires a paymaster.');
-    }
-    await context.signer(spec.services.account.bundler);
-    await context.signer(spec.services.account.paymasterSigner);
-    values.OXIDE_ACCOUNT_PAYMASTER = context.contracts.paymaster.address;
-    secrets.OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY = spec.services.account.paymasterSigner.key;
-    secrets.OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY = spec.services.account.bundler.key;
-  }
   return addService(resources, context, {
     id: 'environment/services/accounts',
     service: 'oxide-account-service',

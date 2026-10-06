@@ -398,7 +398,7 @@ module "ecr" {
       description = "HTTP-to-VSOCK proxy bundle image."
     }
     (local.ecr_account_service_repo) = {
-      description = "account-service image: bundler + paymaster + domain signer."
+      description = "account-service image: domain signer."
     }
     (local.ecr_l1_observer_repo) = {
       description = "L1 observer Lambda image: portal escrow metrics."
@@ -530,9 +530,7 @@ module "etherscan_api_key" {
 # ---------- Off-chain service signer keys + accounts ----------
 #
 # The per-deployment-env service deploy reads these and writes them into /etc/default/<svc>.
-# account-service: domain-owner-key (signs NameClaim authorizations), optional
-# Pimlico credentials (switch paymaster + bundler to Pimlico), and the self-mode
-# paymaster-signer-key / bundler-key fallback.
+# account-service: domain-owner-key (signs NameClaim authorizations).
 # resolver-service: resolver-record-owner-key (L1 EOA owning the resolver record),
 # resolver-circuit-key (the circuit resolverPrivateKey whose pubkey is registered).
 # The resolver's L2 publishing account is not seeded here — the resolver cutover generates it
@@ -559,42 +557,6 @@ module "aztec_node_api_key" {
   kms_key_arn = module.app_kms.arn
 
   allowed_reader_arns = [local.deploy_role_arn, module.l1_observer.execution_role_arn]
-}
-
-module "pimlico_api_key" {
-  source      = "../modules/secrets"
-  name        = "${local.secrets_prefix}/pimlico-api-key"
-  description = "Optional Pimlico API key. When populated, account-service uses Pimlico for both verifying-paymaster sponsorship and bundling. Populated out-of-band via `aws secretsmanager put-secret-value`."
-  kms_key_arn = module.app_kms.arn
-
-  allowed_reader_arns = [local.deploy_role_arn]
-}
-
-module "pimlico_sponsorship_policy_id" {
-  source      = "../modules/secrets"
-  name        = "${local.secrets_prefix}/pimlico-sponsorship-policy-id"
-  description = "Optional Pimlico sponsorship policy id. Used only when pimlico-api-key is populated. Populated out-of-band via `aws secretsmanager put-secret-value`."
-  kms_key_arn = module.app_kms.arn
-
-  allowed_reader_arns = [local.deploy_role_arn]
-}
-
-module "paymaster_signer_key" {
-  source      = "../modules/secrets"
-  name        = "${local.secrets_prefix}/paymaster-signer-key"
-  description = "account-service paymaster signer EOA private key. 32-byte hex. Signs verifying-paymaster sponsorships. Populated out-of-band via `aws secretsmanager put-secret-value`."
-  kms_key_arn = module.app_kms.arn
-
-  allowed_reader_arns = [local.deploy_role_arn]
-}
-
-module "bundler_key" {
-  source      = "../modules/secrets"
-  name        = "${local.secrets_prefix}/bundler-key"
-  description = "account-service bundler EOA private key. 32-byte hex. Broadcasts bootstrap + bundle txs and receives the gas refund. Populated out-of-band via `aws secretsmanager put-secret-value`."
-  kms_key_arn = module.app_kms.arn
-
-  allowed_reader_arns = [local.deploy_role_arn]
 }
 
 module "resolver_record_owner_key" {
@@ -1479,7 +1441,7 @@ module "shared_config" {
 data "aws_iam_policy_document" "service_runtime" {
   statement {
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [module.l1_rpc_url.arn, module.aztec_node_api_key.arn, module.domain_owner_key.arn, module.pimlico_api_key.arn, module.paymaster_signer_key.arn, module.bundler_key.arn, module.resolver_circuit_key.arn, aws_secretsmanager_secret.resolver_db_url.arn, aws_secretsmanager_secret.resolver_redis_url.arn]
+    resources = [module.l1_rpc_url.arn, module.aztec_node_api_key.arn, module.domain_owner_key.arn, module.resolver_circuit_key.arn, aws_secretsmanager_secret.resolver_db_url.arn, aws_secretsmanager_secret.resolver_redis_url.arn]
   }
   statement {
     actions   = ["ssm:GetParameter"]

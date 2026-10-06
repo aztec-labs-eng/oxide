@@ -1,7 +1,7 @@
 import { type Address, type Hex, type PublicClient, type WalletClient, concatHex, pad, toHex } from 'viem';
 
-import { EntryPointAbi, OxidePaymasterAbi } from './artifacts.js';
-import type { PackedUserOperation } from './entrypoint.js';
+import { OxidePaymasterAbi } from './artifacts.js';
+import { type PackedUserOperation, getEntryPointDeposit } from './entrypoint.js';
 
 /// Packs a v0.8 `paymasterAndData`: paymaster(20) ++ verificationGasLimit(16) ++ postOpGasLimit(16) ++ data.
 export function packPaymasterAndData(
@@ -58,15 +58,10 @@ export async function fundPaymaster(
 }
 
 /// The paymaster's EntryPoint deposit balance.
-export async function getPaymasterDeposit(
+export function getPaymasterDeposit(
   publicClient: PublicClient,
   entryPoint: Address,
   paymaster: Address,
 ): Promise<bigint> {
-  return (await publicClient.readContract({
-    address: entryPoint,
-    abi: EntryPointAbi,
-    functionName: 'balanceOf',
-    args: [paymaster],
-  } as any)) as bigint;
+  return getEntryPointDeposit(publicClient, entryPoint, paymaster);
 }

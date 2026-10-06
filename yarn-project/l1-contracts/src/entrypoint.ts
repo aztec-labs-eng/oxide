@@ -125,6 +125,39 @@ export async function getUserOpHash(
   } as any)) as Hex;
 }
 
+/// The EntryPoint deposit of `account`: the balance the EntryPoint draws an op's prefund from.
+export async function getEntryPointDeposit(
+  publicClient: PublicClient,
+  entryPoint: Address,
+  account: Address,
+): Promise<bigint> {
+  return (await publicClient.readContract({
+    address: entryPoint,
+    abi: EntryPointAbi,
+    functionName: 'balanceOf',
+    args: [account],
+  } as any)) as bigint;
+}
+
+/// Adds `value` to the EntryPoint deposit of `account`, so its ops can pay their prefund without a paymaster.
+export async function depositToEntryPoint(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  entryPoint: Address,
+  account: Address,
+  value: bigint,
+  options: WriteOptions = {},
+): Promise<ContractWriteResult> {
+  const txHash = (await walletClient.writeContract({
+    address: entryPoint,
+    abi: EntryPointAbi,
+    functionName: 'depositTo',
+    args: [account],
+    value,
+  } as any)) as Hex;
+  return maybeWaitForReceipt(publicClient, txHash, options);
+}
+
 /// Submits user operations through the EntryPoint, paying any prefund from the accounts' balances and
 /// refunding gas to `beneficiary`. This is the relayer/bundler step.
 export async function handleOps(

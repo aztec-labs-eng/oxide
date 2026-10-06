@@ -3,10 +3,10 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
+import * as env from '@oxide/deploy-lib/env.js';
 import { getPasskeyTestAccountData } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import {
-  dummyR1Signature,
   encodeExecuteBatch,
   encodeR1UserOpSignature,
   encodeUpdateL2Address,
@@ -17,13 +17,14 @@ import {
 } from '@oxide/l1-contracts';
 
 import 'dotenv/config';
-import { type Address, type Hex, createPublicClient, getAddress, http } from 'viem';
+import { type Hex, createPublicClient, createWalletClient, getAddress, http } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 
 import { deriveBootstrapKey, deriveR1Key } from '../lib/account_keys.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { liveDeployment } from '../lib/live_deployment.js';
 import { retryUntilConsistent } from '../lib/poll_consistency.js';
-import { getJson, requireRollupVersion, sponsorSignAndBundle } from '../lib/user_op.js';
+import { fundSignAndBundle, requireRollupVersion } from '../lib/user_op.js';
 import { webAuthnSign } from '../lib/webauthn.js';
 import { ensureAccountDeployedSponsored } from './sponsored_fpc.js';
 
@@ -34,7 +35,7 @@ import { ensureAccountDeployedSponsored } from './sponsored_fpc.js';
  *   2. deploy the account contract at that address on the rollup `AZTEC_NODE_URL` serves, bridging it
  *      fee juice to pay for its own deploy (skipped when already initialized),
  *   3. call the AccountMetadataRegistry's `updateL2Address(user, address, rollupVersion)` from the account's L1 smart
- *      account as a sponsored, r1/WebAuthn-signed UserOp.
+ *      account as an r1/WebAuthn-signed UserOp. `L1_PRIVATE_KEY` funds the op's gas and bundles it.
  *
  * Requires a prior `ops:register-name` (the smart account and metadata record must exist). Idempotent:
  * exits before the L2 deploy and L1 update when the metadata record already matches.
@@ -69,11 +70,16 @@ export async function run(): Promise<void> {
   const [chainId, l1RpcUrl] = await Promise.all([state.chainId(), state.l1RpcUrl()]);
   const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
+  const bundler = createWalletClient({
+    account: privateKeyToAccount(env.l1PrivateKey()),
+    chain,
+    transport: http(l1RpcUrl),
+  });
 
   const live = await liveDeployment(deploymentEnv, publicClient, parseStringFlag(process.argv, 'label'));
   const nameRegistry = getAddress(live.nameRegistry);
   const factory = getAddress(live.accountFactory);
-  const base = live.accountServiceUrl.replace(/\/$/, '');
+  const entryPoint = getAddress(live.entryPoint);
 
   // 2. Locate the L1 smart account (same derivation as register-name) and its metadata record.
   const bootstrap = deriveBootstrapKey(stored.secret);
@@ -106,21 +112,18 @@ export async function run(): Promise<void> {
   }
   await ensureAccountDeployedSponsored(alias, l2Account, ctx.wallet, ctx.node);
 
-  // 4. account.execute(updateL2Address) as a sponsored, r1-signed UserOp.
+  // 4. account.execute(updateL2Address) as an r1-signed UserOp.
   log(
     `updating AccountMetadataRegistry: l2 ${user.l2Address} -> ${l2Address}, rollupVersion ${user.rollupVersion} -> ${rollupVersion}...`,
   );
-  const info = (await getJson(`${base}/bundler/info`)) as { entryPoint: Address };
-  const entryPoint = getAddress(info.entryPoint);
-  const txHash = await sponsorSignAndBundle(
-    base,
+  const txHash = await fundSignAndBundle(
+    bundler,
     publicClient,
     entryPoint,
     account,
     encodeExecuteBatch([
       { target: registry, value: 0n, data: encodeUpdateL2Address(account, l2Address, rollupVersion) },
     ]),
-    dummyR1Signature(0n),
     hash => encodeR1UserOpSignature(0n, webAuthnSign(r1Scalar, hash)),
   );
   await retryUntilConsistent(async () => {

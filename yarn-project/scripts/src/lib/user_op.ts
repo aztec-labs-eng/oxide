@@ -1,76 +1,78 @@
 import {
+  EntryPointAbi,
   type PackedUserOperation,
   buildUserOp,
-  bytes32Schema,
+  depositToEntryPoint,
   getAccountNonce,
+  getEntryPointDeposit,
   getUserOpHash,
-  packedUserOperationSchema,
-  userOpToJson,
+  handleOps,
 } from '@oxide/l1-contracts';
 
-import type { Address, Hex, PublicClient } from 'viem';
-import { z } from 'zod';
-
-// The op fields a sponsorship fixes; the account signs over all of them (Pimlico mode re-prices the gas ones).
-const sponsorshipSchema = packedUserOperationSchema.pick({
-  accountGasLimits: true,
-  preVerificationGas: true,
-  gasFees: true,
-  paymasterAndData: true,
-});
-const bundleSchema = z.object({ userOpHash: bytes32Schema });
-const receiptSchema = z.object({ receipt: z.object({ txHash: bytes32Schema, success: z.boolean() }).nullable() });
-
-const RECEIPT_POLL_MS = 2_000;
-const RECEIPT_TIMEOUT_MS = 180_000;
+import {
+  type Account,
+  type Address,
+  type Chain,
+  type Hex,
+  type PublicClient,
+  type Transport,
+  type WalletClient,
+  hexToBigInt,
+  parseEventLogs,
+  slice,
+} from 'viem';
 
 /**
- * Runs `callData` as a sponsored UserOp from `account`, deploying it first when `initCode` is given.
- * `dummySignature` must match the shape of what `signUserOp` will produce — sponsorship estimates gas by
- * simulating with it. Returns the L1 tx hash the op landed in.
+ * Runs `callData` as a UserOp from `account`, deploying it first when `initCode` is given. The op pays its own gas
+ * from the account's EntryPoint deposit: `bundler` tops that deposit up to the op's required prefund, submits the op
+ * through `handleOps`, and takes the gas refund. Returns the L1 tx hash the op landed in.
  */
-export async function sponsorSignAndBundle(
-  base: string,
+export async function fundSignAndBundle(
+  bundler: WalletClient<Transport, Chain, Account>,
   publicClient: PublicClient,
   entryPoint: Address,
   account: Address,
   callData: Hex,
-  dummySignature: Hex,
   signUserOp: (userOpHash: Hex) => Hex | Promise<Hex>,
   initCode?: Hex,
 ): Promise<Hex> {
   const nonce = await getAccountNonce(publicClient, entryPoint, account);
-  const userOp = buildUserOp({ sender: account, nonce, callData, initCode, signature: dummySignature });
+  const fees = await publicClient.estimateFeesPerGas();
+  // Twice the estimated fee cap keeps the op valid while the base fee moves; the EntryPoint refunds the unused prefund
+  // to the account's deposit.
+  const userOp = buildUserOp({
+    sender: account,
+    nonce,
+    callData,
+    initCode,
+    gas: { maxFeePerGas: fees.maxFeePerGas * 2n, maxPriorityFeePerGas: fees.maxPriorityFeePerGas },
+  });
 
-  const sponsorship = sponsorshipSchema.parse(
-    await postJson(`${base}/paymaster/sponsor`, { userOp: userOpToJson(userOp) }),
-  );
-  const sponsoredOp: PackedUserOperation = { ...userOp, ...sponsorship };
-  sponsoredOp.signature = await signUserOp(await getUserOpHash(publicClient, entryPoint, sponsoredOp));
-
-  const { userOpHash } = bundleSchema.parse(
-    await postJson(`${base}/bundler/bundle`, { userOp: userOpToJson(sponsoredOp) }),
-  );
-  const receipt = await waitForUserOpReceipt(base, userOpHash);
-  if (!receipt.success) {
-    throw new Error(`userOp ${userOpHash} reverted (tx ${receipt.txHash}).`);
+  const shortfall = requiredPrefund(userOp) - (await getEntryPointDeposit(publicClient, entryPoint, account));
+  if (shortfall > 0n) {
+    await depositToEntryPoint(bundler, publicClient, entryPoint, account, shortfall, { waitForReceipt: true });
   }
-  // The bundler reports the op mined from its own node's view, so we check again.
-  await publicClient.waitForTransactionReceipt({ hash: receipt.txHash, timeout: RECEIPT_TIMEOUT_MS });
-  return receipt.txHash;
+
+  const userOpHash = await getUserOpHash(publicClient, entryPoint, userOp);
+  userOp.signature = await signUserOp(userOpHash);
+  const { txHash, receipt } = await handleOps(bundler, publicClient, entryPoint, [userOp], bundler.account.address, {
+    waitForReceipt: true,
+  });
+  // The EntryPoint swallows execution reverts, so the tx status alone cannot tell; the op's outcome is in its event.
+  const events = parseEventLogs({ abi: EntryPointAbi, eventName: 'UserOperationEvent', logs: receipt!.logs });
+  const event = events.find(e => e.args.userOpHash.toLowerCase() === userOpHash.toLowerCase());
+  if (!event?.args.success) {
+    throw new Error(`userOp ${userOpHash} reverted (tx ${txHash}).`);
+  }
+  return txHash;
 }
 
-/** Polls the bundler until the op lands. */
-async function waitForUserOpReceipt(base: string, userOpHash: Hex): Promise<{ txHash: Hex; success: boolean }> {
-  const deadline = Date.now() + RECEIPT_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    const { receipt } = receiptSchema.parse(await postJson(`${base}/bundler/receipt`, { userOpHash }));
-    if (receipt) {
-      return receipt;
-    }
-    await new Promise(resolve => setTimeout(resolve, RECEIPT_POLL_MS));
-  }
-  throw new Error(`userOp ${userOpHash} not included within ${RECEIPT_TIMEOUT_MS / 1000}s.`);
+/** EntryPoint v0.8 `_getRequiredPrefund` for an op without a paymaster. */
+function requiredPrefund(op: PackedUserOperation): bigint {
+  const verificationGasLimit = hexToBigInt(slice(op.accountGasLimits, 0, 16));
+  const callGasLimit = hexToBigInt(slice(op.accountGasLimits, 16, 32));
+  const maxFeePerGas = hexToBigInt(slice(op.gasFees, 16, 32));
+  return (verificationGasLimit + callGasLimit + op.preVerificationGas) * maxFeePerGas;
 }
 
 export function requireRollupVersion(): bigint {
@@ -79,24 +81,4 @@ export function requireRollupVersion(): bigint {
     throw new Error('ROLLUP_VERSION is not set (add it to scripts/.env) — it binds the record to the rollup.');
   }
   return BigInt(v);
-}
-
-export async function getJson(url: string): Promise<unknown> {
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new Error(`GET ${url} → ${res.status}: ${await res.text()}`);
-  }
-  return res.json();
-}
-
-export async function postJson(url: string, body: unknown): Promise<unknown> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    throw new Error(`POST ${url} → ${res.status}: ${await res.text()}`);
-  }
-  return res.json();
 }

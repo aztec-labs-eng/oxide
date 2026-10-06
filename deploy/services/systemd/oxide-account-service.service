@@ -1,5 +1,5 @@
 [Unit]
-Description=Oxide account service (bundler + paymaster + domain signer)
+Description=Oxide account service (domain signer)
 After=network-online.target docker.service
 Wants=network-online.target
 Requires=docker.service
