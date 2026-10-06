@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {UniswapV2Library} from "@uniswap/universal-router/contracts/modules/uniswap/v2/UniswapV2Library.sol";
 import {EscrowBase} from "@periphery/EscrowBase.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {SwapEscrow} from "@periphery/swap_on_withdraw_feature/SwapEscrow.sol";
@@ -417,16 +418,13 @@ contract SwapEscrowTest is SwapEscrowTestBase {
     _assertNothingSticks(escrow);
   }
 
-  function test_DaiForGasIsLeftToTheRouteWhenThePairHasNoLiquidity() external {
+  function test_DaiForGasRevertsWhenThePairHasNoLiquidity() external {
     MockUniswapV2Pair emptyPair = new MockUniswapV2Pair(address(dai), weth);
     factory = _deployFactory(weth, emptyPair);
 
-    address escrow = _fundAndDeploy(_gasArgs(3, GAS_DAI), AMOUNT);
-
-    assertEq(emptyPair.callCount(), 0);
-    assertEq(alice.balance, 0);
-    assertEq(dai.balanceOf(alice), SWAPPED);
-    _assertNothingSticks(escrow);
+    _assertExecuteRevertsAndKeepsFunds(
+      _gasArgs(3, GAS_DAI), AMOUNT, abi.encodeWithSelector(UniswapV2Library.InvalidReserves.selector)
+    );
   }
 
   function test_DaiForGasWorksWhenWethIsToken0() external {
