@@ -152,7 +152,7 @@ jobs:
           esac
           [[ -z $l2_ref ]] || node deployer/dist/cli.js select_l2 --github-env "$NAMES_RELEASE_BUCKET" "$l2_ref"
       - name: Restore Aztec toolchain
-        if: ${{ inputs.stage == 'operator-bootstrap' }}
+        if: ${{ inputs.stage != 'operator-provision' }}
         uses: ./.github/actions/setup-aztec-toolchain
         with:
           install-node: "false"
