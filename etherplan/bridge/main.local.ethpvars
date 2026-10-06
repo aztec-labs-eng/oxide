@@ -29,5 +29,5 @@ globalLimit = "1000000000000"
 plainWithdrawalExecutorFee = "100000000000000000"
 fpcBeneficiary = "0x000000000000000000000000000000000000000000000000000000000000d00d"
 # deployer/src/test/test_withdrawal_executor_pins.ts computes these pins from the values above, with 18 decimals.
-withdrawalExecutorCodeHash = "0x5726419541f0f559a6db0ee9431518cf2e5187922e2f101a3b7c5954751a9d59"
-withdrawalSubsidyCodeHash = "0xef41816ed10b5727b697aaa9e1c78abce2329e5f8b918d0a79a59f9d62031252"
+withdrawalExecutorCodeHash = "0xee5176576c9caf7b38f4359a2e5cea10a21b60e716299899f4ed1f531a6a1428"
+withdrawalSubsidyCodeHash = "0x9ca60d551af9ae3c6e4af8faa799ca6aa634f8762512687a3b629bb85a226b14"

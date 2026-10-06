@@ -2,22 +2,19 @@
 // Copyright 2025 Aztec Labs.
 pragma solidity >=0.8.27;
 
-import {Ownable} from "@oz/access/Ownable.sol";
 import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 import {Address} from "@oz/utils/Address.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
-import {IERC20Metadata} from "@oz/token/ERC20/extensions/IERC20Metadata.sol";
 import {Math} from "@oz/utils/math/Math.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {IOperationExecutor} from "./interfaces/IOperationExecutor.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
-import {EthUsdMinOutLib} from "./EthUsdMinOutLib.sol";
+import {RelayerSubsidyMeter} from "./RelayerSubsidyMeter.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
-contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
+contract PlainWithdrawalSubsidy is RelayerSubsidyMeter, ReentrancyGuardTransient {
   using SafeERC20 for IERC20;
 
   struct FlowPricing {
@@ -43,13 +40,6 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
   address public immutable PORTAL;
   address public immutable EXECUTOR;
   bytes32 public immutable OPERATION_EXECUTOR_CODEHASH;
-  IERC20 public immutable TOKEN;
-  uint8 public immutable TOKEN_DECIMALS;
-
-  AggregatorV3Interface public immutable PRICE_FEED;
-  uint256 internal constant MAX_PRICE_AGE = EthUsdMinOutLib.MAX_PRICE_AGE;
-
-  uint8 public constant FEED_DECIMALS = 8;
 
   uint256 public constant WITHDRAWAL_GAS_CEILING = 290_000;
   uint256 public constant FROZEN_NOTES_REFUND_GAS_CEILING = 2_800_000;
@@ -72,20 +62,19 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
     address _executor,
     bytes32 _operationExecutorCodeHash,
     AggregatorV3Interface _priceFeed
-  ) Ownable(_owner) {
-    require(address(_priceFeed).code.length > 0, Errors.PlainWithdrawalSubsidy__FeedWithoutCode());
-    // solhint-disable oxide/no-comments
-    // The subsidy expects a Chainlink ETH/USD feed, which has 8 decimals.
-    // solhint-enable oxide/no-comments
-    uint8 feedDecimals = _priceFeed.decimals();
-    require(feedDecimals == FEED_DECIMALS, Errors.PlainWithdrawalSubsidy__UnexpectedFeedDecimals(feedDecimals));
+  ) RelayerSubsidyMeter(_owner, _token, _priceFeed) {
     require(_executor != address(0), Errors.PlainWithdrawalSubsidy__ZeroExecutor());
     PORTAL = _portal;
     EXECUTOR = _executor;
     OPERATION_EXECUTOR_CODEHASH = _operationExecutorCodeHash;
-    TOKEN = _token;
-    TOKEN_DECIMALS = IERC20Metadata(address(_token)).decimals();
-    PRICE_FEED = _priceFeed;
+  }
+
+  function _requireFeedWithCode(AggregatorV3Interface _priceFeed) internal view override {
+    require(address(_priceFeed).code.length > 0, Errors.PlainWithdrawalSubsidy__FeedWithoutCode());
+  }
+
+  function _requireFeedDecimals(uint8 _decimals) internal pure override {
+    require(_decimals == FEED_DECIMALS, Errors.PlainWithdrawalSubsidy__UnexpectedFeedDecimals(_decimals));
   }
 
   function setFlowPricing(IExecutor.Flow _flow, FlowPricing calldata _pricing) external onlyOwner {
@@ -183,21 +172,21 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
 
   function _openMeter(uint256 _startGas) internal view returns (Meter memory meter) {
     meter.startGas = _startGas;
-    IOperationExecutor.ExecutionContext memory context = IOperationExecutor(msg.sender).executionContext();
-    if (!context.direct || address(context.payoutToken) != address(TOKEN)) {
+    RelayerContext memory context = _relayerContext(IOperationExecutor(msg.sender));
+    if (!context.relayerTransaction) {
       return meter;
     }
     meter.relayerTransaction = true;
-    meter.executorStartedEmpty = context.startedEmpty;
-    meter.executorHeadGas = context.headGas;
-    meter.calldataGas = _calldataGas();
+    meter.executorStartedEmpty = context.executorStartedEmpty;
+    meter.executorHeadGas = context.executorHeadGas;
+    meter.calldataGas = context.calldataGas;
     meter.exitExecutorStartedEmpty = TOKEN.balanceOf(EXECUTOR) == 0;
   }
 
   function _pricedGas(IExecutor.Flow _flow, Meter memory _meter) internal view returns (uint256) {
     uint256 ceiling = exitGasCeiling(_flow);
     uint256 gross = _meter.frameGas + TX_INTRINSIC_GAS + _meter.calldataGas + _meter.executorHeadGas + EXIT_PATH_GAS;
-    if (TOKEN.balanceOf(tx.origin) == 0) {
+    if (_relayerHoldsNoToken()) {
       gross += FRESH_BALANCE_GAS;
       ceiling += FRESH_BALANCE_GAS;
     }
@@ -205,41 +194,5 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
       + (_meter.exitExecutorStartedEmpty ? RESTORED_ZERO_SLOT_REFUND : RESTORED_SLOT_REFUND);
     refund = Math.min(refund, gross / 5);
     return Math.min(gross - refund, ceiling);
-  }
-
-  // solhint-disable-next-line oxide/no-comments
-  // We are willing to subsidize priority tip only up to a cap.
-  function _cappedGasPrice() internal view returns (uint256) {
-    return Math.min(tx.gasprice, block.basefee + OxideConstants.MAX_PRIORITY_FEE_WEI);
-  }
-
-  // solhint-disable-next-line oxide/no-comments
-  // EIP-2028 gas of msg.data: 16 per non-zero byte, 4 per zero byte; counts 32 bytes per step.
-  function _calldataGas() internal pure returns (uint256) {
-    uint256 size = msg.data.length;
-    uint256 nonZero;
-    assembly ("memory-safe") {
-      let lowBits := 0x0101010101010101010101010101010101010101010101010101010101010101
-      for { let offset := 0 } lt(offset, size) { offset := add(offset, 32) } {
-        let word := calldataload(offset)
-        word := or(word, shr(4, word))
-        word := or(word, shr(2, word))
-        word := or(word, shr(1, word))
-        nonZero := add(nonZero, shr(248, mul(and(word, lowBits), lowBits)))
-      }
-    }
-    return nonZero * 16 + (size - nonZero) * 4;
-  }
-
-  function _tokenWeiPerEth() internal view returns (uint256) {
-    (, int256 usdPerEth,, uint256 updatedAt,) = PRICE_FEED.latestRoundData();
-    if (usdPerEth < 0 || updatedAt > block.timestamp || block.timestamp - updatedAt > MAX_PRICE_AGE) {
-      return 0;
-    }
-    return Math.mulDiv(uint256(usdPerEth), 10 ** TOKEN_DECIMALS, 10 ** FEED_DECIMALS);
-  }
-
-  function defund() external onlyOwner {
-    TOKEN.safeTransfer(owner(), TOKEN.balanceOf(address(this)));
   }
 }
