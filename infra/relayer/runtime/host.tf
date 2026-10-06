@@ -17,6 +17,7 @@ resource "aws_ssm_parameter" "release" {
     receipts           = var.receipts
     manifest_url       = var.deployment_env_manifest_url
     portal_address     = var.portal_address
+    payout_token       = var.payout_token
     submission_enabled = var.submission_enabled
     allow_unprofitable = var.allow_unprofitable
   })

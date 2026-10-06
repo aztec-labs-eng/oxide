@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { type BridgeReceipt, readBridge } from '../bridge/bridge_receipt.js';
+import { environmentToken, parseSeed } from '../bridge/parse_bridge_seed.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import {
   address,
@@ -412,6 +413,10 @@ export function prepareRelayer(args: string[]): void {
   const store = s3Store(bucket, environment);
   const { bridge, requires } = resolveReceipts(store, refs);
   requireRelayerAnchor(readRelayerCurrent(store, relayerId), requires);
+  // The relayer accepts L1 operations that pay out in this token and is paid in it. For a Sky bridge that is
+  // DAI, not the Portal's sUSDS: the Sky executor pays tips in DAI, and the OperationExecutor only forwards the
+  // payout token it is told about.
+  const payoutToken = environmentToken(parseSeed(store.fetch(bridge.seed))).toLowerCase();
   // Lets dev relayers execute operations whose fixed payout is below Sepolia gas cost.
   const unprofitable = process.env.RELAYER_ALLOW_UNPROFITABLE || 'false';
   requireValue(unprofitable === 'true' || unprofitable === 'false', 'RELAYER_ALLOW_UNPROFITABLE must be true or false');
@@ -431,6 +436,7 @@ export function prepareRelayer(args: string[]): void {
     aztec_node_url_parameter: aztecNodeUrlParameter(environment, bridge.rollupVersion),
     catalog_kms_key_arn: field(process.env.RELEASES_KMS_KEY_ARN, 'RELEASES_KMS_KEY_ARN'),
     portal_address: bridge.portal.toLowerCase(),
+    payout_token: payoutToken,
     receipts: refs,
     allow_unprofitable: unprofitable === 'true',
     ...(alarmTopic ? { alarm_topic_arn: alarmTopic } : {}),
@@ -895,8 +901,9 @@ export async function publishVerifiedRelayer(args: string[]): Promise<void> {
     runtime.submission_enabled === true &&
       runtime.image_uri === image.image &&
       sameReceipts(parseReceipts(runtime.receipts, config.environment), config.receipts) &&
-      runtime.deployment_env_manifest_url === (config.deployment_env_manifest_url ?? ''),
-    'relayer runtime differs from deployed image, receipts, manifest URL, or mode',
+      runtime.deployment_env_manifest_url === (config.deployment_env_manifest_url ?? '') &&
+      String(runtime.payout_token).toLowerCase() === config.payout_token,
+    'relayer runtime differs from deployed image, receipts, manifest URL, payout token, or mode',
   );
   publishRelayerReceipt(
     ctx,

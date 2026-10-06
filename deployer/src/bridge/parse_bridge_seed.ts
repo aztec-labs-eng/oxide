@@ -99,6 +99,13 @@ function skyExecutor(value: unknown): NonNullable<BridgeSeed['withdrawalExecutor
   };
 }
 
+// The environment's token: what users hold, deposit and are paid in, and the token the relayer takes its payout in.
+// A plain bridge's token is its Portal's underlying. A Sky bridge holds sUSDS shares but its users and its executor
+// deal in the pinned DAI, so the entry's `token` and the relayer's payout token are DAI.
+export function environmentToken(seed: BridgeSeed): string {
+  return seed.withdrawalExecutor?.dai.address ?? seed.underlyingAddress;
+}
+
 export function parseSeed(value: unknown): BridgeSeed {
   const seed = record(value, 'bridge seed');
   const unknown = Object.keys(seed).filter(key => !seedFields.includes(key));

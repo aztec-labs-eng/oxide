@@ -9,7 +9,7 @@ import { type Address, createPublicClient, http, parseAbi } from 'viem';
 
 import { type BridgeReceipt, type DeploymentProof, bridgeUnit, readBridge } from '../bridge/bridge_receipt.js';
 import { verifyCheckpointedL2Token } from '../bridge/check_checkpointed_l2_token.js';
-import { type BridgeSeed, parseSeed } from '../bridge/parse_bridge_seed.js';
+import { type BridgeSeed, environmentToken, parseSeed } from '../bridge/parse_bridge_seed.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
 import {
@@ -74,6 +74,7 @@ export type BridgeEntry = {
   updatedAt: string;
   chainId: string;
   token: string;
+  underlying: string;
   portal: string;
   portalOwner: string;
   l2Token: string;
@@ -290,7 +291,9 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     deployedAtBlock: bridge.portalDeployment.blockNumber,
     updatedAt: meta.updatedAt,
     chainId: String(bridge.l1ChainId),
-    token: seed.underlyingAddress,
+    // The environment's token (DAI for a Sky bridge); `underlying` names the Portal's own asset.
+    token: environmentToken(seed),
+    underlying: seed.underlyingAddress,
     portal: bridge.portal,
     portalOwner: live.portalOwner,
     l2Token: bridge.token,

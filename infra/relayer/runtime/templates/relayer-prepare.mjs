@@ -105,6 +105,8 @@ export function prepare({
   const secrets = bootstrap.secret_arns;
   const submissionEnabled = release.submission_enabled;
   if (typeof submissionEnabled !== 'boolean') throw new Error('Invalid submission setting');
+  const payoutToken = release.payout_token;
+  if (typeof payoutToken !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(payoutToken)) throw new Error('Invalid payout token');
   const lines = [
     envLine('AWS_REGION', region),
     envLine('OXIDE_BRIDGE_RECEIPT', '/receipts/bridge.json'),
@@ -115,6 +117,9 @@ export function prepare({
     envLine('OXIDE_RELAYER_MODES', submissionEnabled ? 'l1-operations,fpc-funding' : 'l1-operations'),
     envLine('DISABLE_EXECUTION', submissionEnabled ? 'false' : 'true'),
     envLine('OXIDE_RELAYER_STATE_PATH', '/data/oxide-relayer-{portal}.sqlite3'),
+    // Without this the relayer defaults to the Portal's underlying, which for a Sky bridge is sUSDS while tips
+    // arrive in DAI; the payout would never be counted or forwarded.
+    envLine('OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS', payoutToken),
   ];
   if (manifestUrl != null) lines.push(envLine('OXIDE_DEPLOYMENT_ENV_MANIFEST_URL', manifestUrl));
   if (release.allow_unprofitable) lines.push(envLine('OXIDE_RELAYER_ALLOW_UNPROFITABLE', 'true'));
