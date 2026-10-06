@@ -203,6 +203,11 @@ jobs:
           corepack yarn deploy compose_deployment "$MODE" "$DEPLOYMENT_ID" "$DEPLOYMENT_TYPE" "$RUNNER_TEMP/compose/out" \
             "$RELEASE_BUCKET" "${refs[@]}" "${smoke[@]}"
       # A full entry needs a funded end-to-end smoke when a unit on the deposit path moved since the last one.
+      - name: Restore Aztec toolchain for the smoke
+        if: inputs.mode == 'plan' && inputs.deployment_type == 'oxide-full'
+        uses: ./.github/actions/setup-aztec-toolchain
+        with:
+          install-node: "false"
       - name: Set up name contract ABIs for the smoke
         if: inputs.mode == 'plan' && inputs.deployment_type == 'oxide-full'
         uses: ./.github/actions/setup-l1-dependencies
