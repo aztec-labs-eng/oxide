@@ -32,8 +32,8 @@ export async function run(): Promise<void> {
 
   const st = VersionState.forDeploymentEnv(deploymentEnv, version);
   const entry = byLabel((await readPublishedManifest(deploymentEnv)).doc, version);
-  const [l1RpcUrl, chainId, nodeUrl, nodeApiKey, rollupVersion, deployerKey, token, nitroValidator] = await Promise.all(
-    [
+  const [l1RpcUrl, chainId, nodeUrl, nodeApiKey, rollupVersion, deployerKey, token, nitroValidator, teeRegistry] =
+    await Promise.all([
       st.l1RpcUrl(),
       st.chainId(),
       st.aztecNodeUrl(),
@@ -42,8 +42,8 @@ export async function run(): Promise<void> {
       st.deployerKey(),
       st.token(),
       st.optionalL1('nitro-validator'),
-    ],
-  );
+      st.getTeeRegistry(),
+    ]);
 
   const lines: [string, string | undefined][] = [
     ['ETHEREUM_HOST', l1RpcUrl],
@@ -54,6 +54,7 @@ export async function run(): Promise<void> {
     ['L1_PRIVATE_KEY', deployerKey],
     ['TOKEN_ADDRESS', token],
     ['NITRO_VALIDATOR_ADDRESS', nitroValidator],
+    ['TEE_REGISTRY_ADDRESS', teeRegistry],
     ['PORTAL_ADDRESS', entry.portal],
     ['L2_TOKEN_ADDRESS', entry.l2Token],
     ['L2_BROADCASTER_ADDRESS', entry.l2Broadcaster],

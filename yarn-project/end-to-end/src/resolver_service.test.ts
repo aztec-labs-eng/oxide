@@ -20,13 +20,14 @@ import {
   predictSIPA,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
-import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
+import { publishOxideToken } from '@oxide/oxide-client/token.js';
 import {
   type BroadcastL1Operation,
   extractL1Operations,
   l1OperationEventSelector,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { ResolverService, loadConfig } from '@oxide/resolver-service';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -163,13 +164,18 @@ describe('resolver service e2e', () => {
       }));
 
     // The resolver emits the private SIPA event from the portal's L2 token in the sweep broadcast transaction.
-    const { contract: l2Token } = await OxideTokenContract.deploy(
+    const l2Token = await publishOxideToken(
       ctx.wallet,
-      EthAddress.fromString(portalAddress),
-      'Oxide Test                     ',
-      'OXT                            ',
-      18,
-    ).send({ from: ctx.accounts[0] });
+      {
+        portal: EthAddress.fromString(portalAddress),
+        teeRegistry: EthAddress.ZERO,
+        name: 'Oxide Test',
+        symbol: 'OXT',
+        decimals: 18,
+        maxNoteAmount: TX_AMOUNT_CAP,
+      },
+      ctx.accounts[0],
+    );
     const setL2PortalHash = await deployerWallet.writeContract({
       account: deployer,
       chain: foundry,

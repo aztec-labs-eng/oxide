@@ -130,12 +130,11 @@ Enclave approval happens on-chain. Each registration verifies a Nitro attestatio
 
 ### L2
 
-The `OxideToken` contract performs some operations on construction:
+The `OxideToken` address commits to the hash of its immutables: the L1 portal, the TEE registry, the name, the symbol, the decimals, and the max note amount. The wallet stores the values in a capsule, and each token call and each note sync checks them against the hash in the token's instance. Public code cannot read the capsule, so only private and utility code can use the immutables.
 
-- It receives the L1 portal address as a constructor parameter
-- Its upgradeability delay is set to ~infinity. A compromised kernel could forge `msg.sender` on public calls and upgrade other contracts without their consent. By setting the upgradeability delay to ~infinity, we prevent that.
+The deploy publishes the token and sets its class-update delay to ~infinity in the same tx. Without the lock, a compromised kernel could forge `msg.sender` and upgrade the token. Anyone can call `lock_update_delay`, so a token published without the lock can be locked later.
 
-The contract maintains an `approved_signers` map in the public data tree. Entries are only ever written via the public `consume_signer_registration` function, which consumes a specific L1→L2 message minted by the L1 portal at TEE registration time. The contract only ever writes `true`; entries are never cleared.
+The `approved_signers` map is in public storage. Only `consume_signer_registration` writes it, when it consumes the L1→L2 message that the portal sends at TEE registration. The consume runs in private because it reads the immutables, and it enqueues the public write. Entries are only set to `true` and are never cleared.
 
 ### Enclave
 

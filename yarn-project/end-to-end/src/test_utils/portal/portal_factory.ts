@@ -22,8 +22,9 @@ import {
   deployUnprocessedDepositRefundVerifier,
   deployWithdrawalSubsidy,
 } from '@oxide/l1-contracts';
-import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
+import { publishOxideToken } from '@oxide/oxide-client/token.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
+import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type { PortalDomain, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
@@ -204,7 +205,7 @@ export class PortalFactory {
   /**
    * Deploys a fresh, fully-initialised portal against the shared environment:
    *   1. Deploys L1 portal contracts (TestERC20, real Refund HonkVerifier, OxidePortal).
-   *   2. Deploys the L2 `OxideTokenContract` bound to the freshly-deployed portal.
+   *   2. Publishes the L2 `OxideTokenContract` bound to the freshly-deployed portal.
    *   3. Calls `portal.initialize` with the L2 portal address.
    *   4. Constructs a fresh TEE signer, registers it on L1 (`portal.registerTee`), waits for the L1 -> L2
    *      message to be indexed, and consumes it on L2 (`consume_signer_registration`).
@@ -374,11 +375,17 @@ export class PortalFactory {
       await configureProverSubsidy(l1Client, proverSubsidyAddress, token, subsidyPricing, subsidyBudget, logger);
     }
 
-    logger.info('Deploying L2 OxideTokenContract bound to the L1 portal');
-    const { contract } = await OxideTokenContract.deploy(context.wallet, portal.address, 'OxideToken', 'ATK', 18).send({
-      from: deployer,
-    });
-    logger.info(`OxideTokenContract deployed at ${contract.address}`);
+    logger.info('Publishing the L2 OxideTokenContract bound to the L1 portal');
+    const immutables = {
+      portal: portal.address,
+      teeRegistry: teeRegistry.address,
+      name: 'OxideToken',
+      symbol: 'ATK',
+      decimals: 18,
+      maxNoteAmount: TX_AMOUNT_CAP,
+    };
+    const contract = await publishOxideToken(context.wallet, immutables, deployer);
+    logger.info(`OxideTokenContract published at ${contract.address}`);
 
     logger.info('Initializing portal with the L2 portal address');
     await portal.initialize(contract.address.toField(), { waitForReceipt: true });

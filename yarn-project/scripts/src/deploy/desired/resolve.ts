@@ -106,6 +106,7 @@ export async function resolveLabel(
     registry,
     rollupVersion: config.rollupVersion,
     portal: predicted.addresses.portal.toLowerCase(),
+    teeRegistry: teeRegistry.address.toLowerCase(),
     name,
     symbol,
     decimals,

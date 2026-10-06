@@ -1,3 +1,4 @@
+import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 import { TxStatus } from '@aztec/aztec.js/tx';
@@ -50,7 +51,18 @@ export interface RegisteredInstance {
 
 export async function registerTeeInstance(url: string, opts: RegisterInstanceOpts): Promise<RegisteredInstance> {
   const { version, state } = opts;
-  const ctx = await setupContext({ l1: true, portal: true, l2Token: true });
+  const teeRegistryAddress = await state.getTeeRegistry();
+  if (!teeRegistryAddress) {
+    throw new Error(
+      `register_instance: no tee-registry in SSM for '${version}'. Run the deploy's converge phase first.`,
+    );
+  }
+  const ctx = await setupContext({
+    l1: true,
+    portal: true,
+    l2Token: true,
+    teeRegistry: EthAddress.fromString(teeRegistryAddress),
+  });
   const { node, portal, l2Token, l1Client } = ctx;
 
   console.log(`Fetching boot attestation from ${url}...`);
@@ -60,12 +72,6 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
   console.log(`  enclave: eth=${ethAddress} secp256k1X=${publicKeyX.toString()}`);
   const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(attestation);
 
-  const teeRegistryAddress = await state.getTeeRegistry();
-  if (!teeRegistryAddress) {
-    throw new Error(
-      `register_instance: no tee-registry in SSM for '${version}'. Run the deploy's converge phase first.`,
-    );
-  }
   const teeRegistry = new TeeRegistryContract(l1Client, teeRegistryAddress as `0x${string}`);
 
   // The fleet runs one EIF, so the live attestation's PCR0 must equal the locally-measured one the

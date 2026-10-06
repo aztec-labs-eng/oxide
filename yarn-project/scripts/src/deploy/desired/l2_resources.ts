@@ -195,7 +195,7 @@ export async function addL2Resources(
     const inputs: Json =
       kind === 'portal'
         ? { portal: l2.inputs.portal, token: l2.token.instance.address }
-        : { instance: { ...l2[kind].instance }, ...(kind === 'token' ? { constructor: { ...l2.inputs } } : {}) };
+        : { instance: { ...l2[kind].instance }, ...(kind === 'token' ? { immutables: { ...l2.inputs } } : {}) };
     resources.add({
       declaration: {
         id: ids[kind],
@@ -222,19 +222,19 @@ export async function addL2Resources(
             : context.spec.l1.deployer.address;
         const state =
           kind === 'token'
-            ? { published: live.tokenPublished, initialized: live.tokenInitialized }
+            ? { published: live.tokenPublished, locked: live.tokenLocked }
             : kind === 'portal'
               ? live.portalInitialized
               : live.broadcasterPublished;
         return {
           state,
-          ...(kind === 'token' ? { recoveryStates: [{ published: true, initialized: false }] } : {}),
+          ...(kind === 'token' ? { recoveryStates: [{ published: true, locked: false }] } : {}),
           ...(kind === 'portal' && !live.portalInitialized && owner !== context.spec.l1.deployer.address
             ? { blocked: `The portal owner ${owner} differs from the configured signer.` }
             : {}),
           complete:
             kind === 'token'
-              ? live.tokenInitialized
+              ? live.tokenLocked
               : kind === 'portal'
                 ? live.portalInitialized
                 : live.broadcasterPublished,

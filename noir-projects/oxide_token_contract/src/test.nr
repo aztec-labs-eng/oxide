@@ -1,15 +1,32 @@
-use crate::OxideToken;
+use crate::{immutables::OxideTokenImmutables, OxideToken};
 use aztec::{
+    context::PublicContext,
     messages::logs::event::MAX_EVENT_SERIALIZED_LEN,
-    protocol::{address::{AztecAddress, EthAddress}, traits::{FromField, Serialize}},
-    test::helpers::{authwit::add_private_authwit_from_call, test_environment::{CallPrivateOptions, TestEnvironment}},
+    protocol::{
+        address::{AztecAddress, EthAddress},
+        constants::{CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS, DEFAULT_UPDATE_DELAY, UPDATED_CLASS_IDS_SLOT},
+        contract_class_id::ContractClassId,
+        traits::{FromField, Serialize},
+    },
+    state_vars::{DelayedPublicMutable, Map, StateVariable},
+    test::helpers::{
+        authwit::add_private_authwit_from_call,
+        test_environment::{CallPrivateOptions, DeployOptions, TestEnvironment},
+    },
 };
-use oxide_lib::constants::TX_AMOUNT_CAP;
+use compressed_string::FieldCompressedString;
+use oxide_lib::constants::{APPROVED_SIGNERS_STORAGE_SLOT, BALANCES_STORAGE_SLOT, TOKEN_UPDATE_DELAY, TX_AMOUNT_CAP};
 
 global TRANSFER_META_LEN: u32 = OxideToken::TRANSFER_META_LEN;
 global WITHDRAW_META_LEN: u32 = OxideToken::WITHDRAW_META_LEN;
 
 global OVER_CAP: u128 = TX_AMOUNT_CAP + 1;
+
+#[test]
+fn storage_layout_matches_shared_slots() {
+    assert_eq(OxideToken::storage_layout().balances.slot, BALANCES_STORAGE_SLOT);
+    assert_eq(OxideToken::storage_layout().approved_signers.slot, APPROVED_SIGNERS_STORAGE_SLOT);
+}
 
 // Meta must exactly fill the free capacity of the event's private log: any less wastes padding, any more would not
 // compile (aztec-nr statically rejects oversized private events). Guards the base-field count baked into the
@@ -48,22 +65,33 @@ fn withdraw_event_serialized_format() {
     assert_eq(event.serialize(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 }
 
+unconstrained fn default_immutables() -> OxideTokenImmutables {
+    OxideTokenImmutables {
+        portal: EthAddress::zero(),
+        tee_registry: EthAddress::zero(),
+        name: FieldCompressedString::from_string("OxideToken                     "),
+        symbol: FieldCompressedString::from_string("ATKN                           "),
+        decimals: 18,
+        max_note_amount: TX_AMOUNT_CAP,
+    }
+}
+
+/// Deploys a token and stores its immutables like a wallet.
+unconstrained fn deploy_token(env: &mut TestEnvironment) -> AztecAddress {
+    let immutables = default_immutables();
+    // No keys, like a real token.
+    let token = env
+        .deploy_opts(DeployOptions::new().with_immutables_hash(immutables.hash()).with_secret(0), "OxideToken")
+        .without_initializer();
+    env.execute_utility(OxideToken::at(token).store_immutables(immutables));
+    token
+}
+
 unconstrained fn setup() -> (TestEnvironment, AztecAddress, AztecAddress, AztecAddress) {
     let mut env = TestEnvironment::new();
-    let deployer = env.create_light_account();
     let alice = env.create_light_account();
     let bob = env.create_light_account();
-
-    // The portal address is irrelevant: the cap assert fires before `withdraw` reads it and `transfer` never touches it.
-    let token = env.deploy("OxideToken").with_public_initializer(
-        deployer,
-        OxideToken::interface().constructor(
-            EthAddress::zero(),
-            "OxideToken                     ",
-            "ATKN                           ",
-            18,
-        ),
-    );
+    let token = deploy_token(&mut env);
 
     (env, token, alice, bob)
 }
@@ -71,30 +99,35 @@ unconstrained fn setup() -> (TestEnvironment, AztecAddress, AztecAddress, AztecA
 // Like `setup`, but `alice` is a real account contract so her account can validate authwits.
 unconstrained fn setup_with_authwit_account() -> (TestEnvironment, AztecAddress, AztecAddress, AztecAddress) {
     let mut env = TestEnvironment::new();
-    let deployer = env.create_light_account();
     let alice = env.create_contract_account();
     let bob = env.create_light_account();
-
-    let token = env.deploy("OxideToken").with_public_initializer(
-        deployer,
-        OxideToken::interface().constructor(
-            EthAddress::zero(),
-            "OxideToken                     ",
-            "ATKN                           ",
-            18,
-        ),
-    );
+    let token = deploy_token(&mut env);
 
     (env, token, alice, bob)
 }
 
-#[test(should_fail_with = "amount exceeds per-tx cap")]
+type UpdatedClassId = DelayedPublicMutable<ContractClassId, DEFAULT_UPDATE_DELAY, PublicContext>;
+
+#[test]
+unconstrained fn lock_update_delay_sets_the_update_delay() {
+    let (env, token, alice, _bob) = setup();
+    env.call_private(alice, OxideToken::at(token).lock_update_delay());
+
+    let delay = env.public_context_at(CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS, |context| {
+        let updated_class_ids: Map<AztecAddress, UpdatedClassId, PublicContext> =
+            Map::new(context, UPDATED_CLASS_IDS_SLOT as Field);
+        updated_class_ids.at(token).get_current_delay()
+    });
+    assert_eq(delay, TOKEN_UPDATE_DELAY);
+}
+
+#[test(should_fail_with = "amount exceeds max note amount")]
 unconstrained fn transfer_over_cap_is_rejected() {
     let (env, token, alice, bob) = setup();
     let _ = env.call_private(alice, OxideToken::at(token).transfer(alice, bob, OVER_CAP, [0; TRANSFER_META_LEN], 0));
 }
 
-#[test(should_fail_with = "amount exceeds cap")]
+#[test(should_fail_with = "amount exceeds max note amount")]
 unconstrained fn withdraw_over_cap_is_rejected() {
     let (env, token, alice, _bob) = setup();
     let _ = env.call_private(
@@ -233,19 +266,10 @@ unconstrained fn single_inserted_note() -> (u128, Field, Field) {
 #[test]
 unconstrained fn built_in_note_route_bypass_is_rejected() {
     let mut env = TestEnvironment::new();
-    let deployer = env.create_light_account();
     let alice = env.create_light_account();
     // A full account contract, so bob's keys are available to compute the note nullifier during sync.
     let bob = env.create_contract_account();
-    let token = env.deploy("OxideToken").with_public_initializer(
-        deployer,
-        OxideToken::interface().constructor(
-            EthAddress::zero(),
-            "OxideToken                     ",
-            "ATKN                           ",
-            18,
-        ),
-    );
+    let token = deploy_token(&mut env);
 
     // Note randomness is drawn from this seed capsule.
     env.utility_context_at(token, |context| {
