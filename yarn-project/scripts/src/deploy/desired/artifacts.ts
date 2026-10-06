@@ -123,7 +123,7 @@ function bundleDigest(): string {
 export async function addArtifactResources(
   resources: Resources,
   context: DesiredContext,
-  labels: Map<string, ResolvedLabel>,
+  labels: Map<string, Pick<ResolvedLabel, 'config'>>,
 ) {
   const bootstrap = await readBootstrap(context);
   const need = (key: string) => {
@@ -380,7 +380,10 @@ export async function addArtifactResources(
         delta: { inputHash: enclaveHash, artifact },
       };
     },
-    apply: () => stage('enclave', enclaveHash),
+    apply: async () => {
+      await stage('enclave', enclaveHash);
+      enclaveArtifactRead = undefined;
+    },
   });
   for (const [version, label] of labels) {
     const images = {
@@ -400,5 +403,5 @@ export async function addArtifactResources(
       }),
     });
   }
-  return { bootstrap, bootstrapId, shared, versions, close: () => s3.destroy() };
+  return { bootstrap, bootstrapId, shared, versions, enclave: readEnclave, close: () => s3.destroy() };
 }

@@ -73,6 +73,7 @@ const TARGETS = {
   // staging entry points on the validator. AWS root constants are byte-for-byte preserved.
   CertManager: { root: FOUNDRY_OUT, rel: 'CertManager.sol/CertManager.json' },
   NitroValidator: { root: FOUNDRY_OUT, rel: 'NitroValidator.sol/NitroValidator.json' },
+  TeeRegistry: { root: FOUNDRY_OUT, rel: 'TeeRegistry.sol/TeeRegistry.json' },
   // Periphery: name registry + stealth-deposit resolver. bb emits the resolver verifier as a
   // `HonkVerifier` contract (linked against its own `ZKTranscriptLib`); MockPortal comes from
   // the registry test fixtures.
