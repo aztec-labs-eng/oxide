@@ -8,17 +8,11 @@ import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/I
 import {DAI, USDC, USDT} from "@periphery/ThreePoolLib.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
-import {IUniswapV2Pair} from "@periphery/interfaces/IUniswapV2Pair.sol";
+import {IUniswapV2Pair} from "@uniswap/v2-core/contracts/interfaces/IUniswapV2Pair.sol";
 import {SwapEscrow} from "@periphery/swap_on_withdraw_feature/SwapEscrow.sol";
 import {SwapEscrowFactory} from "@periphery/swap_on_withdraw_feature/SwapEscrowFactory.sol";
 
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
-
-interface IUniswapV2PairTokens {
-  function token0() external view returns (address);
-
-  function token1() external view returns (address);
-}
 
 contract SwapEscrowRoutesForkTest is MainnetForkFixture {
   address internal constant UNIVERSAL_ROUTER = 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af;
@@ -62,8 +56,8 @@ contract SwapEscrowRoutesForkTest is MainnetForkFixture {
   }
 
   function test_GivenThePinnedPair_ThenItIsTheDaiWethPairWithDaiAsToken0() external view {
-    assertEq(IUniswapV2PairTokens(address(DAI_WETH_PAIR)).token0(), address(DAI));
-    assertEq(IUniswapV2PairTokens(address(DAI_WETH_PAIR)).token1(), WETH);
+    assertEq(DAI_WETH_PAIR.token0(), address(DAI));
+    assertEq(DAI_WETH_PAIR.token1(), WETH);
   }
 
   function test_GivenUsdcRoute_WhenDeployed_ThenNearParityUsdcToRecipient() external {

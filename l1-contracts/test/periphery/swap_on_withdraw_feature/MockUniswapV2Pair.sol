@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {IUniswapV2Pair} from "@periphery/interfaces/IUniswapV2Pair.sol";
 
-contract MockUniswapV2Pair is IUniswapV2Pair {
+contract MockUniswapV2Pair {
   address public immutable token0;
   address public immutable token1;
 

@@ -5,12 +5,13 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 import {Commands} from "@uniswap/universal-router/contracts/libraries/Commands.sol";
+import {UniswapV2Library} from "@uniswap/universal-router/contracts/modules/uniswap/v2/UniswapV2Library.sol";
+import {IUniswapV2Pair} from "@uniswap/v2-core/contracts/interfaces/IUniswapV2Pair.sol";
 import {IWETH9} from "@uniswap/v4-periphery/src/interfaces/external/IWETH9.sol";
 import {ActionConstants} from "@uniswap/v4-periphery/src/libraries/ActionConstants.sol";
 import {UniversalRouterLib} from "@periphery/fpc_funder/UniversalRouterLib.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
-import {IUniswapV2Pair} from "@periphery/interfaces/IUniswapV2Pair.sol";
 import {EthUsdMinOutLib} from "@periphery/EthUsdMinOutLib.sol";
 import {EscrowBase} from "@periphery/EscrowBase.sol";
 import {ThreePoolLib, POOL3_USDC_IDX, POOL3_USDT_IDX} from "@periphery/ThreePoolLib.sol";
@@ -40,9 +41,6 @@ contract SwapEscrow is EscrowBase {
   uint8 public constant ROUTE_DAI = 3;
 
   uint24 internal constant USDC_WETH_POOL_FEE = 500;
-
-  uint256 internal constant V2_PER_MILLE = 1000;
-  uint256 internal constant V2_FEE_PER_MILLE = 3;
 
   uint256 public constant BPS_DENOMINATOR = ThreePoolLib.BPS_DENOMINATOR;
   uint256 public constant STABLE_MAX_SLIPPAGE_BPS = 100;
@@ -164,8 +162,7 @@ contract SwapEscrow is EscrowBase {
     // solhint-enable oxide/no-comments
     (uint256 reserve0, uint256 reserve1,) = DAI_WETH_PAIR.getReserves();
     (uint256 daiReserve, uint256 wethReserve) = DAI_IS_TOKEN0 ? (reserve0, reserve1) : (reserve1, reserve0);
-    uint256 amountInAfterFee = _amountIn * (V2_PER_MILLE - V2_FEE_PER_MILLE);
-    ethOut = (amountInAfterFee * wethReserve) / (daiReserve * V2_PER_MILLE + amountInAfterFee);
+    ethOut = UniswapV2Library.getAmountOut(_amountIn, daiReserve, wethReserve);
     if (ethOut == 0) {
       return 0;
     }

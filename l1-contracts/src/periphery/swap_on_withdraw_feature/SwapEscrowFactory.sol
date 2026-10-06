@@ -6,7 +6,7 @@ import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/I
 import {EscrowFactoryBase} from "@periphery/EscrowFactoryBase.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
-import {IUniswapV2Pair} from "@periphery/interfaces/IUniswapV2Pair.sol";
+import {IUniswapV2Pair} from "@uniswap/v2-core/contracts/interfaces/IUniswapV2Pair.sol";
 import {SwapEscrow} from "./SwapEscrow.sol";
 
 contract SwapEscrowFactory is EscrowFactoryBase {
