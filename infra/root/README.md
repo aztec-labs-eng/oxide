@@ -218,8 +218,9 @@ explicit `--kind`.
    bucket, unique root state key (for example,
    `oxide/root/<env>/terraform.tfstate`), hosted zone ID, domain, `ssmRoot`
    (for example `/oxide`), `catalogPrefix` (for example `oxide-poc/<env>/`), and chain.
-   An optional `ciAllowedRefs` lists the Git refs the CI role trusts; it
-   defaults to `["refs/heads/main"]`. A test environment can add a branch.
+   An optional `ciAllowedRefs` lists the Git refs the CI role trusts and the
+   refs TEE releases and PCR0 approvals may run from; it defaults to
+   `["refs/heads/main"]`. A test environment can add a branch.
 2. Add the environment's `/16` VPC CIDR and two AZs to `network_config.tf`.
 3. Create the root state bucket by hand, as was done for `dev`.
 4. Run `infra/root/scripts/root_terraform.sh <env> init`, `plan`, and `apply`
