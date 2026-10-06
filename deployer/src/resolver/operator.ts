@@ -1,6 +1,15 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { type Address, type Hex, createPublicClient, createWalletClient, http, parseAbi } from 'viem';
+import {
+  BaseError,
+  ContractFunctionRevertedError,
+  type Address,
+  type Hex,
+  createPublicClient,
+  createWalletClient,
+  http,
+  parseAbi,
+} from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { type BridgeReceipt, bridgeUnit } from '../bridge/bridge_receipt.js';
@@ -188,6 +197,7 @@ export function prepareOperator(args: string[]): void {
 const metadataAbi = parseAbi([
   'struct K1Point { uint256 x; uint256 y; }',
   'struct ResolverOperator { K1Point publicKey; bytes32 l2Address; string url; address oxidePortal; }',
+  'error AccountMetadataRegistry__ResolverOperatorNotFound(address resolverOperator)',
   'function getResolverOperator(address resolverOperator) view returns (ResolverOperator)',
   'function setResolverOperator(ResolverOperator entry)',
 ]);
@@ -198,6 +208,17 @@ const emptyEntry: OperatorEntry = {
   url: '',
   oxidePortal: `0x${'0'.repeat(40)}`,
 };
+
+function isMissingOperator(error: unknown, operator: Address): boolean {
+  const revert = error instanceof BaseError ? error.walk(cause => cause instanceof ContractFunctionRevertedError) : null;
+  const missingOperator = revert instanceof ContractFunctionRevertedError ? revert.data?.args?.[0] : undefined;
+  return (
+    revert instanceof ContractFunctionRevertedError &&
+    revert.data?.errorName === 'AccountMetadataRegistry__ResolverOperatorNotFound' &&
+    typeof missingOperator === 'string' &&
+    missingOperator.toLowerCase() === operator.toLowerCase()
+  );
+}
 
 function sameEntry(a: OperatorEntry, b: OperatorEntry): boolean {
   return (
@@ -252,12 +273,18 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
   const metadata = resolved.accounts.contracts.accountMetadataRegistry.toLowerCase() as Address;
   const operator = stringField(selection.operator, 'operator', address).toLowerCase() as Address;
   const read = async (): Promise<OperatorEntry> => {
-    const live = await client.readContract({
-      address: metadata,
-      abi: metadataAbi,
-      functionName: 'getResolverOperator',
-      args: [operator],
-    });
+    let live;
+    try {
+      live = await client.readContract({
+        address: metadata,
+        abi: metadataAbi,
+        functionName: 'getResolverOperator',
+        args: [operator],
+      });
+    } catch (error) {
+      if (current === undefined && isMissingOperator(error, operator)) return emptyEntry;
+      throw error;
+    }
     return {
       publicKey: { x: live.publicKey.x.toString(), y: live.publicKey.y.toString() },
       l2Address: live.l2Address.toLowerCase(),
