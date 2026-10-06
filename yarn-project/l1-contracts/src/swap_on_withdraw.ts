@@ -99,6 +99,45 @@ export function encodeSwapEscrowDeploy(args: SwapEscrowArgs): Hex {
   return encodeFunctionData({ abi: SwapEscrowFactoryAbi, functionName: 'deployAndExecute', args: [args] });
 }
 
+/**
+ * Mirror of `SwapEscrow.Args` of a factory from before `daiForGas`, such as the factory under the `swapEscrowFactory`
+ * manifest key. An escrow from such a factory commits to this layout. To run its swap or to recover its funds, encode
+ * this layout and call that factory.
+ */
+export interface LegacySwapEscrowArgs {
+  route: SwapRoute;
+  recipient: Address;
+  recoveryCommitment: Hex;
+  relayerTip: bigint;
+  nonce: Hex;
+}
+
+/** The functions of a swap escrow factory that takes {@link LegacySwapEscrowArgs}. */
+export const LegacySwapEscrowFactoryAbi = parseAbi([
+  'struct Args { uint8 route; address recipient; bytes32 recoveryCommitment; uint256 relayerTip; bytes32 nonce; }',
+  'function deployAndExecute(Args _args) returns (address escrow)',
+  'function deploy(Args _args) returns (address escrow)',
+  'function predictEscrowAddress(Args _args) view returns (address)',
+]);
+
+/** Must match `abi.encode(_args)` in a legacy `SwapEscrowFactory` exactly: it is the CREATE2 commitment. */
+export function encodeLegacySwapEscrowArgs(args: LegacySwapEscrowArgs): Hex {
+  assertRecoveryCommitment(args.recoveryCommitment);
+  return encodeAbiParameters(getAbiItem({ abi: LegacySwapEscrowFactoryAbi, name: 'predictEscrowAddress' }).inputs, [
+    args,
+  ]);
+}
+
+export function predictLegacySwapEscrowAddressLocally(factory: Address, args: LegacySwapEscrowArgs): Address {
+  return predictEscrowAddressLocally(factory, encodeLegacySwapEscrowArgs(args));
+}
+
+/** `deployAndExecute(args)` calldata for a legacy factory. */
+export function encodeLegacySwapEscrowDeploy(args: LegacySwapEscrowArgs): Hex {
+  assertRecoveryCommitment(args.recoveryCommitment);
+  return encodeFunctionData({ abi: LegacySwapEscrowFactoryAbi, functionName: 'deployAndExecute', args: [args] });
+}
+
 export async function deploySwapEscrowFactory(
   walletClient: WalletClient,
   publicClient: PublicClient,
