@@ -222,10 +222,10 @@ export class L1OperationSubmitter {
   }
 
   /**
-   * Returns the gas limit and the payout floor. The executor prices the floor's gas units, the gas used after refunds,
-   * at the gas price the tx pays. The relayer decides at the price the tx pays if the base fee holds: the base fee of
-   * the quote block plus the tip. Both calls require the quoted `payout`, so an inner failure cannot produce a cheaper
-   * run.
+   * Returns the gas limit and the payout floor. The executor prices the floor's gas to cover, the gas used after
+   * refunds, at the gas price the tx pays. The relayer decides at the price the tx pays if the base fee holds: the base
+   * fee of the quote block plus the tip. Both calls require the quoted `payout`, so an inner failure cannot produce a
+   * cheaper run.
    */
   async #price(
     quote: SimulateL1OperationArgs,
@@ -250,12 +250,12 @@ export class L1OperationSubmitter {
     if (gasSimulation.status === 'failure') {
       throw new Error(`gas simulation failed: ${errMessage(gasSimulation.error)}`);
     }
-    const { gasUnits } = gasSimulation;
+    const { gasToCover } = gasSimulation;
     const tokenWeiPerEth = await this.deps.priceOracle.weiToUSD(WEI_PER_ETH);
     const quotePrice = l1OperationQuotePrice(quoteBlock, quote.feeValues);
     return {
       gasLimit,
-      floor: { gasUnits, tokenWeiPerEth, minPayout: gasFloorPayout(gasUnits, quotePrice, tokenWeiPerEth) },
+      floor: { gasToCover, tokenWeiPerEth, minPayout: gasFloorPayout(gasToCover, quotePrice, tokenWeiPerEth) },
     };
   }
 
@@ -585,22 +585,22 @@ export class L1OperationSubmitter {
 }
 
 /**
- * The payout floor of a submission. The executor prices `gasUnits` at the gas price the tx pays and `tokenWeiPerEth`;
+ * The payout floor of a submission. The executor prices `gasToCover` at the gas price the tx pays and `tokenWeiPerEth`;
  * `minPayout` is that floor at the quote price, which the relayer decides on.
  */
 interface GasFloor {
-  gasUnits: bigint;
+  gasToCover: bigint;
   tokenWeiPerEth: bigint;
   minPayout: bigint;
 }
 
-/** A quote's floor: no gas units, so the executor checks only the `minPayout` argument. */
-const NO_GAS_FLOOR = { gasUnits: 0n, tokenWeiPerEth: 0n } as const;
+/** A quote's floor: no gas to cover, so the executor checks only the `minPayout` argument. */
+const NO_GAS_FLOOR = { gasToCover: 0n, tokenWeiPerEth: 0n } as const;
 
 function encodeExecute(
   operation: SimulateL1OperationArgs['operation'],
   minPayout: bigint,
-  floor: Pick<GasFloor, 'gasUnits' | 'tokenWeiPerEth'>,
+  floor: Pick<GasFloor, 'gasToCover' | 'tokenWeiPerEth'>,
 ): Hex {
   return encodeFunctionData({
     abi: OperationExecutorAbi,
@@ -610,7 +610,7 @@ function encodeExecute(
       operation.calldata,
       operation.payoutToken,
       minPayout,
-      floor.gasUnits,
+      floor.gasToCover,
       floor.tokenWeiPerEth,
     ],
   });

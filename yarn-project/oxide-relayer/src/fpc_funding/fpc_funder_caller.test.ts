@@ -107,12 +107,12 @@ describe('FpcFunderCaller', () => {
     expect(request.to).toBe(EXECUTOR.toString());
     const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data });
     expect(decoded.functionName).toBe('execute');
-    const [target, innerData, payoutToken, minPayout, gasUnits, tokenWeiPerEth] = decoded.args;
+    const [target, innerData, payoutToken, minPayout, gasToCover, tokenWeiPerEth] = decoded.args;
     expect(EthAddress.fromString(target).equals(FUNDER)).toBe(true);
     expect(decodeFunctionData({ abi: IFPCFunderAbi, data: innerData }).functionName).toBe('swapAndDepositAsFeeJuice');
     expect(EthAddress.fromString(payoutToken).equals(TOKEN)).toBe(true);
     expect(minPayout).toBe(100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS);
-    expect([gasUnits, tokenWeiPerEth]).toEqual([0n, 0n]);
+    expect([gasToCover, tokenWeiPerEth]).toEqual([0n, 0n]);
     expect(request.gas).toBe(100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS);
   });
 

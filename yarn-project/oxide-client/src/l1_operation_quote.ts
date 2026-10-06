@@ -16,8 +16,8 @@ import { readUsdPerEth, weiToUSD } from './eth_usd_price_feed.js';
 export const EXECUTOR_MIN_PAYOUT_CALLDATA_GAS = 384n;
 
 /**
- * Gas to add to the gas used of an `execute` simulation without a gas floor before it becomes the floor's gas units or
- * the gas limit. The simulation carries zero gas units and token price, and the sent transaction carries nonzero ones:
+ * Gas to add to the gas used of an `execute` simulation without a gas floor before it becomes the gas to cover or the
+ * gas limit. The simulation carries zero gas to cover and token price, and the sent transaction carries nonzero ones:
  * up to 64 more non-zero bytes at 12 gas more each, 64 * 12 = 768.
  */
 export const EXECUTOR_GAS_FLOOR_CALLDATA_GAS = 768n;
@@ -46,11 +46,11 @@ export interface L1OperationQuoteBlock {
 }
 
 /**
- * The gas floor that `OperationExecutor.execute` enforces: `gasUnits` at `gasPrice`, in payout-token
+ * The gas floor that `OperationExecutor.execute` enforces: `gasToCover` at `gasPrice`, in payout-token
  * units at `tokenWeiPerEth` (payout-token units per ETH). Rounds up, as the executor does.
  */
-export function gasFloorPayout(gasUnits: bigint, gasPrice: bigint, tokenWeiPerEth: bigint): bigint {
-  return (gasUnits * gasPrice * tokenWeiPerEth + WEI_PER_ETH - 1n) / WEI_PER_ETH;
+export function gasFloorPayout(gasToCover: bigint, gasPrice: bigint, tokenWeiPerEth: bigint): bigint {
+  return (gasToCover * gasPrice * tokenWeiPerEth + WEI_PER_ETH - 1n) / WEI_PER_ETH;
 }
 
 /**
@@ -102,7 +102,7 @@ export interface SimulateL1OperationArgs {
 
 /**
  * Simulates `OperationExecutor.execute` with no gas floor, with `eth_simulateV1` on top of the quote block,
- * at the base fee of that block and with the given fees. Returns the call result and the gas units of the floor: the
+ * at the base fee of that block and with the given fees. Returns the call result and the gas to cover of the floor: the
  * gas used, with calldata gas padding.
  */
 export async function simulateL1Operation(
@@ -143,7 +143,7 @@ export async function simulateL1Operation(
     ...call,
     blockNumber: quoteBlock.number,
     baseFeePerGas,
-    gasUnits: call.gasUsed + EXECUTOR_GAS_FLOOR_CALLDATA_GAS,
+    gasToCover: call.gasUsed + EXECUTOR_GAS_FLOOR_CALLDATA_GAS,
   };
 }
 
@@ -179,7 +179,7 @@ export async function quoteL1Operation(
     baseFeePerGas: result.baseFeePerGas,
     usdPerEth,
     minPayout: gasFloorPayout(
-      result.gasUnits,
+      result.gasToCover,
       l1OperationQuotePrice(quoteBlock, feeValues),
       weiToUSD(WEI_PER_ETH, usdPerEth),
     ),

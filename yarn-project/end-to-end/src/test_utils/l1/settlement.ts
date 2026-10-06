@@ -40,8 +40,8 @@ export interface Settlement {
   /** What the subsidy paid into the executor. It is 0 when no subsidy paid. */
   subsidyPaid: bigint;
   /**
-   * The floor that the executor enforced: the relayer's gas units priced at the gas price that the settlement paid, or
-   * the relayer's minimum payout if that is higher.
+   * The floor that the executor enforced: the relayer's gas to cover, priced at the gas price that the settlement paid,
+   * or the relayer's minimum payout if that is higher.
    */
   minPayout: bigint;
 }
@@ -85,8 +85,8 @@ export async function readSettlement(
   if (functionName !== 'execute') {
     throw new Error(`settlement ${hash} calls ${functionName}, not execute`);
   }
-  const [, , , minPayout, gasUnits, tokenWeiPerEth] = args;
-  const gasFloor = gasFloorPayout(gasUnits, receipt.effectiveGasPrice, tokenWeiPerEth);
+  const [, , , minPayout, gasToCover, tokenWeiPerEth] = args;
+  const gasFloor = gasFloorPayout(gasToCover, receipt.effectiveGasPrice, tokenWeiPerEth);
 
   const transfers = parseEventLogs({ abi: TestERC20Abi, eventName: 'Transfer', logs: receipt.logs }).filter(
     log => log.address.toLowerCase() === token.toLowerCase(),
@@ -116,10 +116,10 @@ export function gasCostOf({ receipt }: Settlement, ethUsdAnswer: bigint): bigint
 }
 
 /**
- * Expects `relayer` to have sent `settlement` with a floor that covers its real gas, and to have been paid at least that
- * floor. The executor enforces the gas units that the relayer sends, at the gas price that the settlement paid, so a
- * floor below the gas would let a payout that changes at execution leave the relayer at a loss. `ethUsdAnswer` is the
- * feed answer that the settlement was priced at.
+ * Expects `relayer` to have sent `settlement` with a floor that covers its real gas, and to have been paid at least
+ * that floor. The executor enforces the gas to cover that the relayer sends, at the gas price that the settlement paid,
+ * so a floor below the gas would let a payout that changes at execution leave the relayer at a loss. `ethUsdAnswer` is
+ * the feed answer that the settlement was priced at.
  */
 export function expectSettlementPaysItsGas(settlement: Settlement, relayer: EthAddress, ethUsdAnswer: bigint): void {
   expect(settlement.receipt.status).toBe('success');
