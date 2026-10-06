@@ -1,0 +1,5 @@
+# A mainnet transaction with a low priority fee can take several minutes to get a receipt. Apply stops at the
+# receipt timeout and leaves the sent deployments unverified, and a new plan then stops on them.
+command "apply" {
+  receipt-timeout-ms = 900000
+}
