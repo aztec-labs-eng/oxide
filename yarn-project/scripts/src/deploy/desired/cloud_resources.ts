@@ -23,7 +23,7 @@ import {
   terraformState,
 } from './terraform.js';
 
-export function rootOwnership(addresses: string[], core: readonly string[], foreign: string[]): string | undefined {
+function rootOwnership(addresses: string[], core: readonly string[], foreign: string[]): string | undefined {
   if (foreign.length) {
     return `Resources exist outside this Terraform state: ${foreign.join(', ')}. Import them before applying.`;
   }

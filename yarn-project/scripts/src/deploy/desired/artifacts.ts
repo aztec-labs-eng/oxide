@@ -29,7 +29,7 @@ const EnclaveArtifact = z.strictObject({
 export type EnclaveArtifact = z.infer<typeof EnclaveArtifact>;
 export type ArtifactKind = 'enclave' | 'bundle' | 'proxy' | 'router' | 'registrar' | 'relayer' | 'resolver' | 'account';
 
-export function sourceHash(kind: ArtifactKind, values: Record<string, string> = {}): string {
+function sourceHash(kind: ArtifactKind, values: Record<string, string> = {}): string {
   return execFileSync(process.execPath, [path.join(REPO_ROOT, 'deploy/artifact-inputs.mjs'), kind, '-'], {
     env: { ...process.env, ...values },
     encoding: 'utf8',

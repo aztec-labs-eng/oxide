@@ -89,7 +89,7 @@ export async function getJson(url: string): Promise<unknown> {
   return res.json();
 }
 
-export async function postJson(url: string, body: unknown): Promise<unknown> {
+async function postJson(url: string, body: unknown): Promise<unknown> {
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },

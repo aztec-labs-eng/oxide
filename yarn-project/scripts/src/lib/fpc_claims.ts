@@ -69,7 +69,7 @@ export async function claimFPCDeposits(
   console.log(`FPC ${beneficiary.toString()} fee juice balance: ${balance}`);
 }
 
-export async function waitForFPCDepositToBeClaimableAndClaim(
+async function waitForFPCDepositToBeClaimableAndClaim(
   node: AztecNode,
   wallet: EmbeddedWallet,
   from: AztecAddress,

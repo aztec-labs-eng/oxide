@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { type Declaration, type Observation, type PlannedNode, orderResources } from './plan.js';
 
 /** Reads at the same time; the Sepolia RPC providers return HTTP 429 above a small burst. */
-export const OBSERVE_CONCURRENCY = 8;
+const OBSERVE_CONCURRENCY = 8;
 
 export interface Resource {
   declaration: Declaration;

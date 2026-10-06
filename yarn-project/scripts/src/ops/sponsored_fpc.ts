@@ -24,7 +24,7 @@ export function getSponsoredFPCInstance(): Promise<ContractInstanceWithAddress> 
 }
 
 /** Register the canonical SponsoredFPC with the wallet and return the payment method to pay txs with. */
-export async function sponsoredFeePaymentMethod(
+async function sponsoredFeePaymentMethod(
   node: AztecNode,
   wallet: EmbeddedWallet,
 ): Promise<SponsoredFeePaymentMethod> {

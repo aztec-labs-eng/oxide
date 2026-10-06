@@ -102,7 +102,7 @@ export interface TupleInputs {
 }
 
 /** `IExecutor.Flow` as the ABI orders it; the withdrawal subsidy prices each flow separately. */
-export const EXECUTOR_FLOW = ['Withdrawal', 'FrozenNotesRefund', 'FrozenDepositRefund', 'UnprocessedDepositRefund'];
+const EXECUTOR_FLOW = ['Withdrawal', 'FrozenNotesRefund', 'FrozenDepositRefund', 'UnprocessedDepositRefund'];
 
 /** The pricing each flow is configured with: the withdrawal flow, then the three refund flows. */
 export function flowPricing(p: WithdrawalPricing): Array<[number, { startPriceWei: bigint; maxSubsidy: bigint }]> {
@@ -142,7 +142,7 @@ export type TupleAddresses = Record<TupleNode, Address>;
  * Nodes whose identity is the deployment env's: equal code and inputs give one contract shared by every version. The
  * funder is shared state, not stateless: its balances, bounty timer and funding limit carry across the versions.
  */
-export const ENV_SCOPED: ReadonlySet<TupleNode> = new Set<TupleNode>([
+const ENV_SCOPED: ReadonlySet<TupleNode> = new Set<TupleNode>([
   'frozenNotesRelationsLib',
   'frozenDepositRelationsLib',
   'unprocessedDepositRelationsLib',
@@ -167,7 +167,7 @@ function verifierInitcode(bytecode: Hex, references: unknown, lib: Address, abi:
 }
 
 /** The creation code of one node, given the predicted addresses of the nodes before it. */
-export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleAddresses>): Hex {
+function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleAddresses>): Hex {
   const need = (n: TupleNode): Address => {
     const address = a[n];
     if (!address) {

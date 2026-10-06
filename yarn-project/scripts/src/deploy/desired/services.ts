@@ -11,7 +11,7 @@ import type { ResolvedLabel } from './resolve.js';
 import type { Resources } from './resources.js';
 import { type SecretRef, resolverDbSchema, runtimeEnvironmentName } from './spec.js';
 
-export async function hostCommand(context: DesiredContext, instance: string, commands: string[]): Promise<string> {
+async function hostCommand(context: DesiredContext, instance: string, commands: string[]): Promise<string> {
   const pending = `SSM ${instance} ${Date.now()}`;
   context.pendingOperations.add(pending);
   const sent = await context.aws.ssm.send(

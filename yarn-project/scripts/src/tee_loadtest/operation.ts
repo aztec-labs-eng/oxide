@@ -104,7 +104,7 @@ function buildOutputs(total: bigint, variant: Variant): { createdNotes: NoteData
 }
 
 /** Spends one fabricated note per index; the variant decides how many notes/withdrawals absorb the value. */
-export function buildSpendOperation(history: SpendHistory, variant: Variant): TokenOperation {
+function buildSpendOperation(history: SpendHistory, variant: Variant): TokenOperation {
   const spent = pickDistinct(variant.indexes, history.notes.length).map(i => history.notes[i]);
   const total = spent.reduce((acc, s) => acc + s.amount.toBigInt(), 0n);
   return {
@@ -116,7 +116,7 @@ export function buildSpendOperation(history: SpendHistory, variant: Variant): To
 }
 
 /** Spends one fabricated deposit per index; the variant decides how many notes/withdrawals absorb the value. */
-export function buildDepositOperation(history: DepositHistory, variant: Variant): TokenOperation {
+function buildDepositOperation(history: DepositHistory, variant: Variant): TokenOperation {
   const deposits = pickDistinct(variant.indexes, history.deposits.length).map(i => history.deposits[i]);
   const total = deposits.reduce((acc, d) => acc + d.amount, 0n);
   return {
@@ -128,7 +128,7 @@ export function buildDepositOperation(history: DepositHistory, variant: Variant)
 }
 
 /** Empty operation (balance 0 == 0): measures transport + HPKE + dispatch overhead. */
-export function buildNoopOperation(anchorBlockHeader: BlockHeader = BlockHeader.empty()): TokenOperation {
+function buildNoopOperation(anchorBlockHeader: BlockHeader = BlockHeader.empty()): TokenOperation {
   return { anchorBlockHeader, spentNotes: [], createdNotes: [], deposits: [], withdrawals: [] };
 }
 
@@ -145,7 +145,7 @@ async function passkeyBinding(owner: SyntheticOwner, authMessage: Fr) {
  * Notes stranded by a freeze: spent against the frozen archive tip, each proven unspent there, with one WebAuthn
  * assertion by their owner's passkey over the payout.
  */
-export async function buildFrozenNotesRefund(
+async function buildFrozenNotesRefund(
   history: SpendHistory,
   variant: Variant,
 ): Promise<FrozenNotesRefundFinalizationInput> {
@@ -178,7 +178,7 @@ export async function buildFrozenNotesRefund(
 }
 
 /** A deposit absorbed into L2 state but never spent, recovered against the frozen archive tip. */
-export async function buildFrozenDepositRefund(
+async function buildFrozenDepositRefund(
   history: DepositHistory,
   variant: Variant,
 ): Promise<FrozenDepositRefundFinalizationInput> {
@@ -218,7 +218,7 @@ export async function buildFrozenDepositRefund(
 }
 
 /** A deposit the rollup never absorbed, proven unprocessed by a leaf index past the message tree's frontier. */
-export async function buildUnprocessedDepositRefund(
+async function buildUnprocessedDepositRefund(
   history: DepositHistory,
   variant: Variant,
 ): Promise<UnprocessedDepositRefundFinalizationInput> {
@@ -258,7 +258,7 @@ export async function buildUnprocessedDepositRefund(
 }
 
 /** One withdrawal the fabricated creation tx emitted, finalized against the archive holding that block. */
-export function buildWithdrawalFinalization(history: SpendHistory, variant: Variant): WithdrawalFinalizationInput {
+function buildWithdrawalFinalization(history: SpendHistory, variant: Variant): WithdrawalFinalizationInput {
   if (history.createdWithdrawals.length === 0) {
     throw new Error('history emitted no withdrawals — regenerate with --creation-withdrawals > 0');
   }

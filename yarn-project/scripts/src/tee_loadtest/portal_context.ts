@@ -10,7 +10,7 @@ import type { PortalContext } from '@oxide/oxide-lib/types.js';
  * binds this context (deposit hashes, note siloing, approval slots), so it must match the target exactly. Missing
  * vars fall back to these fixed local-dev values, which no deployed enclave accepts.
  */
-export const LOCAL_DEV_PORTAL_ENV = {
+const LOCAL_DEV_PORTAL_ENV = {
   PORTAL_ADDRESS: '0x1111111111111111111111111111111111111111',
   L1_CHAIN_ID: '31337',
   L2_TOKEN_ADDRESS: '0x0000000000000000000000000000000000000000000000000000000000001234',

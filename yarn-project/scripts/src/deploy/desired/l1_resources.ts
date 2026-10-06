@@ -21,7 +21,7 @@ import type { Json, Observation } from './plan.js';
 import type { Resources } from './resources.js';
 import type { ExistingTupleContractSchema } from './spec.js';
 
-export const L1_DEPENDENCIES: Record<TupleNode, TupleNode[]> = {
+const L1_DEPENDENCIES: Record<TupleNode, TupleNode[]> = {
   frozenNotesRelationsLib: [],
   frozenDepositRelationsLib: [],
   unprocessedDepositRelationsLib: [],

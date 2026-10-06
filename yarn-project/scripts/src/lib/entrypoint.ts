@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
  * symlinked into another directory). That would silently skip `main()` and exit 0. Fall back to a
  * realpath compare so both sides resolve to the same file and the entry point is still detected.
  */
-export function isMainModule(metaUrl: string): boolean {
+function isMainModule(metaUrl: string): boolean {
   const entry = process.argv[1];
   if (entry === undefined) {
     return false;
