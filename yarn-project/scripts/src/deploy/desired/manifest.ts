@@ -164,6 +164,7 @@ export function addManifestResource(
           ? { relayerAddress: label.config.relayer.signer.address }
           : {}),
         ...(label.config.swapEscrowFactory ? { swapEscrowFactory: label.config.swapEscrowFactory } : {}),
+        ...(label.config.swapEscrowFactoryV2 ? { swapEscrowFactoryV2: label.config.swapEscrowFactoryV2 } : {}),
         enclaveUrl,
         pcr0: artifacts.enclave.pcr0,
         chainId: spec.l1.chainId,
