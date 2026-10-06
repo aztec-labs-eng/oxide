@@ -8,6 +8,7 @@ import {
   encodeAbiParameters,
   encodeFunctionData,
   getAbiItem,
+  parseAbi,
 } from 'viem';
 
 import { SwapEscrowFactoryAbi, SwapEscrowFactoryBytecode } from './artifacts.js';
@@ -19,6 +20,15 @@ export { SwapEscrowAbi, SwapEscrowBytecode, SwapEscrowFactoryAbi, SwapEscrowFact
 export { MockUniversalRouterAbi, MockUniversalRouterBytecode } from './artifacts.js';
 export { MockCurve3PoolAbi, MockCurve3PoolBytecode } from './artifacts.js';
 export { MockUniswapV2PairAbi, MockUniswapV2PairBytecode, MockWETH9Abi, MockWETH9Bytecode } from './artifacts.js';
+
+/**
+ * Events of the swap escrow factory and escrows deployed before `EscrowBase` renamed them to `EscrowExecuted` and
+ * `EscrowRecovered`. Read these for escrows from those factories, since the generated ABIs no longer decode them.
+ */
+export const LegacySwapEscrowEventsAbi = parseAbi([
+  'event SwapEscrowExecuted(address indexed escrow, address tipRecipient)',
+  'event SwapEscrowRecovered(address indexed token, address indexed target, uint256 amount)',
+]);
 
 /** The hardcoded `SwapEscrow` routes: what the withdrawn DAI converts into on L1. */
 export enum SwapRoute {
