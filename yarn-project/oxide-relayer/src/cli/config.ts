@@ -24,12 +24,6 @@ export interface L1OperationsSubmissionConfig {
   retryBackoffMs: number;
   /** Time from when an operation is recorded until a deferral drops it, whatever the defer cause. */
   maxPendingAgeMs: number;
-  /**
-   * Percentage by which the tx fee ceiling allows the latest base fee to increase. More headroom keeps a tx valid
-   * through a larger base-fee increase. The executor prices the payout floor at the gas price the tx pays, so the
-   * headroom does not raise the floor, but it does raise the fee ceiling that the max fee per gas cap checks.
-   */
-  maxFeeHeadroomPercent?: number;
 }
 
 /**
@@ -146,7 +140,6 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   fpcFundingPollIntervalMs?: number;
   l1OperationsRetryBackoffMs?: number;
   l1OperationsMaxPendingAgeSeconds?: number;
-  l1OperationsMaxFeeHeadroomPercent?: number;
   l1OperationsPayoutTokens?: string;
   allowUnprofitable?: boolean;
   predicateApiKey?: string;

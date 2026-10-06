@@ -37,7 +37,7 @@ function fakeClient(call: Record<string, unknown>, priorityFee = PRIORITY_FEE) {
 }
 
 describe('estimateL1OperationFeeValues', () => {
-  it('adds the default headroom to the latest base fee, then the tip', async () => {
+  it('adds the headroom to the latest base fee, then the tip', async () => {
     const { client, getBlock } = fakeClient({});
     const feeValues = await estimateL1OperationFeeValues(client);
     expect(getBlock).toHaveBeenCalledWith({ blockTag: 'latest' });
@@ -46,14 +46,9 @@ describe('estimateL1OperationFeeValues', () => {
 
   it('prices a given quote block without reading the latest block', async () => {
     const { client, getBlock } = fakeClient({});
-    const feeValues = await estimateL1OperationFeeValues(client, 50, { number: 99n, baseFeePerGas: 1_000_000_000n });
+    const feeValues = await estimateL1OperationFeeValues(client, { number: 99n, baseFeePerGas: 1_000_000_000n });
     expect(getBlock).not.toHaveBeenCalled();
-    expect(feeValues.maxFeePerGas).toBe(1_600_000_000n);
-  });
-
-  it('adds a configured headroom', async () => {
-    const feeValues = await estimateL1OperationFeeValues(fakeClient({}).client, 50);
-    expect(feeValues.maxFeePerGas).toBe(2_350_000_000n);
+    expect(feeValues.maxFeePerGas).toBe(2_100_000_000n);
   });
 
   it('signs a tip below the cap as it is', async () => {
