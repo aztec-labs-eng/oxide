@@ -90,6 +90,9 @@ ensure_backend_initialized() {
   fi
 }
 
+# TODO: resume an interrupted apply instead of planning afresh. After a reorg or a crash mid-apply, a new plan
+# reports the already-sent CREATE2 deployments as unverified and blocks; Etherplan expects the interrupted saved
+# plan (plans/<planHash>.json in the backend) to be applied again so it can check its journal against the chain.
 run_plan() {
   : "${ETHERPLAN_DEPLOYERS:?ETHERPLAN_DEPLOYERS is required for plan}"
   : "${ETHERPLAN_MAX_SPEND_WEI:?ETHERPLAN_MAX_SPEND_WEI is required for plan}"
