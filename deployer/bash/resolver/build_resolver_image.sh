@@ -17,7 +17,11 @@ metadata_file=$(mktemp)
 trap 'rm -f -- "$image_id_file" "$metadata_file"' EXIT
 
 cd "$root"
+# shellcheck source=deployer/bash/shared/image_build_cache.sh
+source deployer/bash/shared/image_build_cache.sh
+image_build_cache_args resolver
 docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
+  "${IMAGE_BUILD_CACHE_FROM_ARGS[@]}" "${IMAGE_BUILD_CACHE_TO_ARGS[@]}" \
   --load --file yarn-project/resolver-service/Dockerfile \
   --build-arg "SOURCE_COMMIT=$source_commit" \
   --iidfile "$image_id_file" --metadata-file "$metadata_file" --tag "$tag" .

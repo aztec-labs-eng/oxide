@@ -30,7 +30,7 @@ wait_for_builds() {
 }
 
 # Build the host artifacts; service images have their own release path.
-corepack yarn deploy build_enclave "$enclave_dir/first" &
+corepack yarn deploy build_enclave "$enclave_dir/first" --cache &
 first_enclave_pid=$!
 
 (

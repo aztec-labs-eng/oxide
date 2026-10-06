@@ -216,7 +216,14 @@ jobs:
 
   fleet_platform:
     name: Provision TEE fleet platform
-    if: ${{ !cancelled() && !failure() }}
+    # An already-approved PCR0 skips pcr0_approval; that skip must not suppress the fleet chain.
+    if: >-
+      ${{ !cancelled() &&
+          needs.bridge.result == 'success' &&
+          needs.host_release.result == 'success' &&
+          needs.registrar_image.result == 'success' &&
+          needs.router_image.result == 'success' &&
+          (needs.host_release.outputs.pcr0_approved == 'true' || needs.pcr0_approval.result == 'success') }}
     needs: [bridge, host_release, registrar_image, router_image, pcr0_approval]
     uses: ./.github/workflows/tee-infra.yml
     with:
@@ -230,6 +237,7 @@ jobs:
 
   fleet_services_bootstrap:
     name: Create TEE services and registrar secret
+    if: ${{ !cancelled() && needs.fleet_platform.result == 'success' }}
     needs: [fleet_platform, bridge, host_release, registrar_image, router_image]
     uses: ./.github/workflows/tee-infra.yml
     with:
@@ -243,6 +251,7 @@ jobs:
 
   fleet_seed_registrar:
     name: Seed registrar funded keys
+    if: ${{ !cancelled() && needs.fleet_services_bootstrap.result == 'success' }}
     needs: [fleet_services_bootstrap, bridge, host_release, registrar_image, router_image]
     uses: ./.github/workflows/tee-infra.yml
     with:
@@ -256,6 +265,7 @@ jobs:
 
   fleet_services_start:
     name: Start TEE services
+    if: ${{ !cancelled() && needs.fleet_seed_registrar.result == 'success' }}
     needs: [fleet_seed_registrar, bridge, host_release, registrar_image, router_image]
     uses: ./.github/workflows/tee-infra.yml
     with:
@@ -269,6 +279,7 @@ jobs:
 
   fleet_releases:
     name: Provision TEE host pool
+    if: ${{ !cancelled() && needs.fleet_services_start.result == 'success' }}
     needs: [fleet_services_start, bridge, host_release, registrar_image, router_image]
     uses: ./.github/workflows/tee-infra.yml
     with:
@@ -282,6 +293,7 @@ jobs:
 
   fleet_verify:
     name: Verify and publish TEE fleet
+    if: ${{ !cancelled() && needs.fleet_releases.result == 'success' }}
     needs: [fleet_releases, bridge, host_release, registrar_image, router_image]
     uses: ./.github/workflows/tee-infra.yml
     with:
@@ -340,7 +352,11 @@ jobs:
 
   relayer_deploy:
     name: Deploy relayer and verify discovery
-    if: inputs.deployment_type != 'oxide-bridge'
+    if: >-
+      ${{ !cancelled() && inputs.deployment_type != 'oxide-bridge' &&
+          needs.bridge.result == 'success' &&
+          needs.channel.result == 'success' &&
+          needs.fleet_verify.result == 'success' }}
     needs: [bridge, channel, fleet_verify]
     uses: ./.github/workflows/relayer-deploy.yml
     with:
@@ -355,7 +371,7 @@ jobs:
 
   relayer_activate:
     name: Enable relayer submission
-    if: inputs.deployment_type != 'oxide-bridge'
+    if: ${{ !cancelled() && inputs.deployment_type != 'oxide-bridge' && needs.relayer_deploy.result == 'success' }}
     needs: relayer_deploy
     uses: ./.github/workflows/relayer-activate.yml
     with:
