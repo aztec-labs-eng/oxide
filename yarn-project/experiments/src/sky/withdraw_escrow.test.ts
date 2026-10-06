@@ -1,15 +1,15 @@
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 
-import { SkyRoute, encodeSkyEscrowDeploy, predictSkyEscrowAddressLocally } from '@oxide/l1-contracts';
+import { fakeBroadcaster } from '@oxide/oxide-client/withdraw_escrows/test_helpers.js';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { type SkyEscrowWithdrawalArgs, buildSkyEscrowWithdrawal } from './sky.js';
-import { fakeBroadcaster } from './test_helpers.js';
+import { SkyRoute, encodeSkyEscrowDeploy, predictSkyEscrowAddressLocally } from './sky_savings.js';
+import { type SkyEscrowWithdrawalArgs, buildSkyEscrowWithdrawal } from './withdraw_escrow.js';
 
 async function skyArgs(): Promise<SkyEscrowWithdrawalArgs> {
   return {
@@ -17,7 +17,7 @@ async function skyArgs(): Promise<SkyEscrowWithdrawalArgs> {
     skyEscrowFactory: EthAddress.random(),
     dai: EthAddress.random(),
     from: await AztecAddress.random(),
-    plainWithdrawalExecutor: EthAddress.random(),
+    withdrawalExecutor: EthAddress.random(),
     amount: 1_000n,
     withdrawalRelayerTip: 10n,
     proverTip: 0n,
@@ -57,7 +57,7 @@ describe('buildSkyEscrowWithdrawal', () => {
     if (operation.kind !== 'withdraw') {
       throw new Error('expected a withdraw operation');
     }
-    expect(operation.executor.equals(args.plainWithdrawalExecutor)).toBe(true);
+    expect(operation.executor.equals(args.withdrawalExecutor)).toBe(true);
     const payload = decodePlainWithdrawalPayload(operation.userPayload);
     expect(payload.recipient.equals(escrow)).toBe(true);
     expect(payload.relayerTip).toBe(args.withdrawalRelayerTip);

@@ -1,16 +1,26 @@
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
-import { type SkyEscrowArgs, type SkyRoute, encodeSkyEscrowArgs, encodeSkyEscrowDeploy } from '@oxide/l1-contracts';
+import {
+  type EscrowWithdrawal,
+  type EscrowWithdrawalArgs,
+  buildEscrowWithdrawal,
+} from '@oxide/oxide-client/withdraw_escrows/escrow_withdrawal.js';
 
 import type { Hex } from 'viem';
 
-import { type EscrowWithdrawal, type EscrowWithdrawalArgs, buildEscrowWithdrawal } from './escrow_withdrawal.js';
+import { type SkyEscrowArgs, type SkyRoute, encodeSkyEscrowArgs, encodeSkyEscrowDeploy } from './sky_savings.js';
 
-export interface SkyEscrowWithdrawalArgs extends EscrowWithdrawalArgs {
+export interface SkyEscrowWithdrawalArgs extends Omit<EscrowWithdrawalArgs, 'plainWithdrawalExecutor'> {
   skyEscrowFactory: EthAddress;
   route: SkyRoute;
   /** The secret hash of the deposit the escrow makes into the destination portal. */
   recipientCommitment: Hex;
+  /**
+   * The source portal's executor, which must deliver DAI to the escrow: the plain withdrawal executor for a stake
+   * from the DAI portal, and the `SkyWithdrawalExecutor` for an unstake from the sUSDS portal, which redeems the
+   * shares to DAI. The escrow's run waits for DAI, so an executor that forwards shares leaves it waiting.
+   */
+  withdrawalExecutor: EthAddress;
 }
 
 export type SkyEscrowWithdrawal = EscrowWithdrawal<SkyEscrowArgs>;
@@ -32,6 +42,6 @@ export function buildSkyEscrowWithdrawal(args: SkyEscrowWithdrawalArgs): SkyEscr
         deployCalldata: encodeSkyEscrowDeploy(escrowArgs),
       };
     },
-    { args, factory: args.skyEscrowFactory },
+    { args: { ...args, plainWithdrawalExecutor: args.withdrawalExecutor }, factory: args.skyEscrowFactory },
   );
 }

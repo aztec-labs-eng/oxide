@@ -1,13 +1,13 @@
-// TS surface of the experimental Sky savings escrow: everything the clients and tests need lives in this one purgeable
-// file (plus the gen_abis entries and the one-line index export).
+// TS surface of the experimental Sky savings escrow for the clients and the tests. Its ABIs come from the
+// `@oxide/l1-contracts` generator targets, the experiment's hook in that package.
+import { SkyEscrowFactoryAbi } from '@oxide/l1-contracts/abis/SkyEscrowFactory.js';
+import { assertRecoveryCommitment, predictEscrowAddressLocally } from '@oxide/l1-contracts/escrow.js';
+
 import { type Address, type Hex, type PublicClient, encodeAbiParameters, encodeFunctionData } from 'viem';
 
-import { SkyEscrowFactoryAbi } from './abis/SkyEscrowFactory.js';
-import { assertRecoveryCommitment, predictEscrowAddressLocally } from './escrow.js';
-
-export { SkyEscrowAbi } from './abis/SkyEscrow.js';
-export { SkyEscrowFactoryAbi } from './abis/SkyEscrowFactory.js';
-export { SkyWithdrawalExecutorAbi } from './abis/SkyWithdrawalExecutor.js';
+export { SkyEscrowAbi } from '@oxide/l1-contracts/abis/SkyEscrow.js';
+export { SkyEscrowFactoryAbi } from '@oxide/l1-contracts/abis/SkyEscrowFactory.js';
+export { SkyWithdrawalExecutorAbi } from '@oxide/l1-contracts/abis/SkyWithdrawalExecutor.js';
 
 /** `SkyEscrow`'s routes: which portal the escrow deposits into. */
 export enum SkyRoute {
