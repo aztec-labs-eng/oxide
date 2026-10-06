@@ -402,7 +402,8 @@ export function prepareRelayer(args: string[]): void {
     configFile && out && bridgeFile && channelFile && fleetFile && extra.length === 0,
     'usage: relayer_prepare CONFIG_JSON OUT_DIR BRIDGE_REF CHANNEL_REF FLEET_REF',
   );
-  const environment = deployEnvironment().name;
+  const target = deployEnvironment();
+  const environment = target.name;
   const relayerId = field(process.env.RELAYER_ID, 'RELAYER_ID');
   const bucket = field(process.env.RELEASE_BUCKET, 'RELEASE_BUCKET');
   const readRef = (file: string) => parseJson(readFileSync(file), file);
@@ -417,10 +418,13 @@ export function prepareRelayer(args: string[]): void {
   // DAI, not the Portal's sUSDS: the Sky executor pays tips in DAI, and the OperationExecutor only forwards the
   // payout token it is told about.
   const payoutToken = environmentToken(parseSeed(store.fetch(bridge.seed))).toLowerCase();
-  // Lets dev relayers execute operations whose fixed payout is below Sepolia gas cost.
+  // Lets test relayers execute operations whose fixed payout is below Sepolia gas cost.
   const unprofitable = process.env.RELAYER_ALLOW_UNPROFITABLE || 'false';
   requireValue(unprofitable === 'true' || unprofitable === 'false', 'RELAYER_ALLOW_UNPROFITABLE must be true or false');
-  requireValue(unprofitable === 'false' || environment === 'dev', 'RELAYER_ALLOW_UNPROFITABLE is only allowed in dev');
+  requireValue(
+    unprofitable === 'false' || target.allowUnprofitableRelayer,
+    `RELAYER_ALLOW_UNPROFITABLE needs allowUnprofitableRelayer in the ${environment} profile`,
+  );
   const alarmTopic = process.env.RELAYER_ALARM_TOPIC_ARN;
   const manifest = process.env.RELAYER_DEPLOYMENT_ENV_MANIFEST_URL;
   const file = path.resolve(configFile);
