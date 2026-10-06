@@ -388,25 +388,6 @@ describe('createCliProgram', () => {
     );
   });
 
-  it('defaults the L1 operations max fee headroom and accepts CLI/env overrides', async () => {
-    const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
-    expect(defaults.l1OperationsSubmission?.maxFeeHeadroomPercent).toBe(100);
-
-    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--l1-operations-max-fee-headroom-percent', '12.5'], {});
-    expect(fromFlag.l1OperationsSubmission?.maxFeeHeadroomPercent).toBe(12.5);
-
-    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], {
-      OXIDE_RELAYER_L1_OPERATIONS_MAX_FEE_HEADROOM_PERCENT: '0',
-    });
-    expect(fromEnv.l1OperationsSubmission?.maxFeeHeadroomPercent).toBe(0);
-  });
-
-  it.each(['-1', 'fast', '6.255'])('rejects L1 operations max fee headroom %s', async value => {
-    await expect(
-      parseRunConfig([...REQUIRED_ARGS, '--l1-operations-max-fee-headroom-percent', value], {}),
-    ).rejects.toThrow(/non-negative percentage/);
-  });
-
   it('leaves the L1 operation payout tokens unset by default and parses a CLI/env list', async () => {
     const dai = EthAddress.random();
     const sUsds = EthAddress.random();

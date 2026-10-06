@@ -26,12 +26,12 @@ export const EXECUTOR_GAS_FLOOR_CALLDATA_GAS = 768n;
 export const WEI_PER_ETH = 10n ** 18n;
 
 /**
- * Default percentage by which the transaction's fee ceiling allows the latest base fee to increase before inclusion.
- * One block can raise the base fee by at most 12.5%, so 100% covers about six rising blocks. The transaction pays the
- * base fee of its block plus its tip, not the ceiling, and the executor prices the payout floor at that price, so the
- * headroom does not raise the floor.
+ * Percentage by which the transaction's fee ceiling allows the latest base fee to increase before inclusion. One block
+ * can raise the base fee by at most 12.5%, so 100% covers about six rising blocks. The transaction pays the base fee
+ * of its block plus its tip, up to the ceiling. The executor prices the payout floor at that price, so the headroom does
+ * not raise the floor.
  */
-export const DEFAULT_MAX_FEE_HEADROOM_PERCENT = 100;
+export const MAX_FEE_HEADROOM_PERCENT = 100n;
 
 /**
  * The ETH balance a simulation gives its sender. It covers any gas charge, and it stays far below `maxUint256` so ETH
@@ -63,13 +63,12 @@ export function l1OperationQuotePrice(quoteBlock: L1OperationQuoteBlock, feeValu
 
 /**
  * The fees the relayer signs an L1 operation with. `maxFeePerGas` is the base fee of `quoteBlock` (the latest block
- * when omitted) increased by `headroomPercent`, plus the tip. The headroom applies only to the base fee, because the
+ * when omitted) increased by `MAX_FEE_HEADROOM_PERCENT`, plus the tip. The headroom applies only to the base fee, because the
  * tip does not change before inclusion. The tip is the `eth_maxPriorityFeePerGas` estimate, capped at
  * `MAX_PRIORITY_FEE_WEI`, the tip that subsidy pays for.
  */
 export async function estimateL1OperationFeeValues(
   client: Pick<PublicClient, 'getBlock' | 'estimateMaxPriorityFeePerGas'>,
-  headroomPercent: number = DEFAULT_MAX_FEE_HEADROOM_PERCENT,
   quoteBlock?: L1OperationQuoteBlock,
 ): Promise<FeeValuesEIP1559> {
   const [block, estimatedPriorityFeePerGas] = await Promise.all([
@@ -77,8 +76,7 @@ export async function estimateL1OperationFeeValues(
     client.estimateMaxPriorityFeePerGas(),
   ]);
   const maxPriorityFeePerGas = minBigint(estimatedPriorityFeePerGas, MAX_PRIORITY_FEE_WEI);
-  const headroomBps = BigInt(Math.round(headroomPercent * 100));
-  const maxBaseFeePerGas = ((block.baseFeePerGas ?? 0n) * (10_000n + headroomBps)) / 10_000n;
+  const maxBaseFeePerGas = ((block.baseFeePerGas ?? 0n) * (100n + MAX_FEE_HEADROOM_PERCENT)) / 100n;
   return { maxFeePerGas: maxBaseFeePerGas + maxPriorityFeePerGas, maxPriorityFeePerGas };
 }
 
@@ -160,13 +158,12 @@ export async function quoteL1Operation(
   args: Omit<SimulateL1OperationArgs, 'feeValues' | 'minPayout' | 'quoteBlock'> & {
     payout: bigint;
     ethUsdFeed: Address;
-    headroomPercent?: number;
   },
 ) {
-  const { payout, ethUsdFeed, headroomPercent, ...simulation } = args;
+  const { payout, ethUsdFeed, ...simulation } = args;
   const quoteBlock = await client.getBlock({ blockTag: 'latest' });
   const [feeValues, usdPerEth] = await Promise.all([
-    estimateL1OperationFeeValues(client, headroomPercent, quoteBlock),
+    estimateL1OperationFeeValues(client, quoteBlock),
     readUsdPerEth(client, EthAddress.fromString(ethUsdFeed)),
   ]);
   const result = await simulateL1Operation(client, { ...simulation, feeValues, minPayout: payout, quoteBlock });

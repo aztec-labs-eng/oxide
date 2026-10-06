@@ -189,11 +189,7 @@ export class L1OperationSubmitter {
 
     // One block prices the whole quote: the fee values, both simulations and the gas estimate.
     const quoteBlock = await this.deps.client.getBlock({ blockTag: 'latest' });
-    const feeValues = await estimateL1OperationFeeValues(
-      this.deps.client,
-      this.deps.config.maxFeeHeadroomPercent,
-      quoteBlock,
-    );
+    const feeValues = await estimateL1OperationFeeValues(this.deps.client, quoteBlock);
     // The relayer does not send above the cap, so it does not simulate either. A revert at this fee must not charge
     // an attempt.
     if (isAboveMaxFeePerGas(this.deps.l1TxQueue, feeValues.maxFeePerGas)) {

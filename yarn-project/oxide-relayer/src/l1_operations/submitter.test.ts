@@ -327,7 +327,6 @@ describe('L1OperationSubmitter', () => {
         return Promise.resolve({ status: 'success' as const, result: tip + subsidyPerGasPrice * price });
       });
       const { submitter, estimateGas, sendTransaction } = buildSubmitter(store, {
-        config: { maxFeeHeadroomPercent: 100 },
         feeValues,
         quote,
       });
@@ -642,27 +641,26 @@ describe('L1OperationSubmitter', () => {
           stateOverride: Array<{ address: string; balance: bigint }>;
         },
       ];
-      // The ceiling the transaction carries is the base fee of 16 plus the default 100% headroom, plus the tip of 2.
+      // The ceiling the transaction carries is the base fee of 16 plus the 100% headroom, plus the tip of 2.
       expect(request).toMatchObject({ account: SENDER.toString(), maxFeePerGas: 34n, maxPriorityFeePerGas: 2n });
       // The balance override is what lets each priced call run without being capped by what the sender holds.
       expect(request.stateOverride).toEqual([{ address: SENDER.toString(), balance: SIMULATED_SENDER_BALANCE }]);
     });
   });
 
-  it('puts the configured max fee headroom on the fee ceiling only, not on the floor', async () => {
+  it('puts the max fee headroom on the fee ceiling only, not on the floor', async () => {
     await withStore(async store => {
-      // Break-even at the quote price of 8, below the ceiling of 11: the base fee of 6 plus a 50% headroom, plus the
+      // Break-even at the quote price of 8, below the ceiling of 14: the base fee of 6 plus the 100% headroom, plus the
       // tip of 2.
       const payout = GAS_TO_COVER * 8n;
       const { submitter, sendTransaction } = buildSubmitter(store, {
-        config: { maxFeeHeadroomPercent: 50 },
         feeValues: { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n },
         quote: () => Promise.resolve({ status: 'success' as const, result: payout }),
       });
 
       await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, deferred: 0 });
       const [request] = sendTransaction.mock.calls[0];
-      expect(request).toMatchObject({ maxFeePerGas: 11n, maxPriorityFeePerGas: 2n });
+      expect(request).toMatchObject({ maxFeePerGas: 14n, maxPriorityFeePerGas: 2n });
       expect(sentFloor(request.data as Hex)).toEqual({
         minPayout: 0n,
         gasToCover: GAS_TO_COVER,
@@ -674,7 +672,6 @@ describe('L1OperationSubmitter', () => {
   it('defers a payout below the break-even at the quote price', async () => {
     await withStore(async store => {
       const { submitter, sendTransaction } = buildSubmitter(store, {
-        config: { maxFeeHeadroomPercent: 50 },
         feeValues: { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n },
         quote: () => Promise.resolve({ status: 'success' as const, result: GAS_TO_COVER * 8n - 1n }),
       });
@@ -687,11 +684,10 @@ describe('L1OperationSubmitter', () => {
   it('defers without simulating when the fee ceiling after headroom is above the max fee per gas', async () => {
     await withStore(async store => {
       const l1OperationOutcome = jest.fn();
-      // A 50% headroom on the base fee of 6, plus the tip of 2, puts the ceiling at 11; a cap of 10 is below it.
+      // The 100% headroom on the base fee of 6, plus the tip of 2, puts the ceiling at 14; a cap of 13 is below it.
       const { submitter, sendTransaction, simulateBlocks } = buildSubmitter(store, {
-        config: { maxFeeHeadroomPercent: 50 },
         feeValues: { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n },
-        maxFeePerGasCap: 10n,
+        maxFeePerGasCap: 13n,
         telemetry: { l1OperationOutcome } as unknown as RelayerTelemetry,
       });
 
@@ -709,14 +705,13 @@ describe('L1OperationSubmitter', () => {
   it('submits when the fee ceiling equals the max fee per gas', async () => {
     await withStore(async store => {
       const { submitter, sendTransaction } = buildSubmitter(store, {
-        config: { maxFeeHeadroomPercent: 50 },
         feeValues: { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n },
-        maxFeePerGasCap: 11n,
+        maxFeePerGasCap: 14n,
         quote: () => Promise.resolve({ status: 'success' as const, result: GAS_TO_COVER * 8n }),
       });
 
       await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, deferred: 0 });
-      expect(sendTransaction.mock.calls[0][0]).toMatchObject({ maxFeePerGas: 11n, maxPriorityFeePerGas: 2n });
+      expect(sendTransaction.mock.calls[0][0]).toMatchObject({ maxFeePerGas: 14n, maxPriorityFeePerGas: 2n });
     });
   });
 
