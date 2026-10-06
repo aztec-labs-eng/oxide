@@ -70,7 +70,7 @@ contract DepositSubsidyFarmSafetyTest is SweepGasFixture {
     uint256 budgetBefore = underlying.balanceOf(address(fm));
     uint256 relayerBefore = underlying.balanceOf(relayer);
     bytes memory outer = abi.encodeCall(
-      OperationExecutor.executeWithGasFloor,
+      OperationExecutor.execute,
       (address(fm), _sweepCalldata(address(sipa), intent, ""), IERC20(address(underlying)), 0, 0, 0)
     );
 
