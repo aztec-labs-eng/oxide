@@ -213,11 +213,12 @@ export class L1OperationSubmitter {
     }
 
     const { gasLimit, floor } = await this.#price(quote, payout, quoteBlock);
-    if (payout < floor.minPayout) {
-      return { kind: 'unprofitable', payout, minPayout: floor.minPayout };
+    if (payout < floor.atQuotePrice) {
+      return { kind: 'unprofitable', payout, minPayout: floor.atQuotePrice };
     }
 
-    // The executor prices the floor at the gas price the tx pays, so the sent minimum is the gas floor alone.
+    // The executor prices the gas to cover at the gas price the tx pays, so the sent `minPayout` is 0. The floor at the
+    // quote price only decides whether to send.
     return { kind: 'send', data: encodeExecute(quote.operation, 0n, floor), payout, gasLimit, feeValues };
   }
 
@@ -244,7 +245,7 @@ export class L1OperationSubmitter {
     // The sent gas floor has more non-zero bytes than the quoted one.
     const gasLimit = estimatedGas + EXECUTOR_GAS_FLOOR_CALLDATA_GAS;
     if (this.deps.allowUnprofitable) {
-      return { gasLimit, floor: { ...NO_GAS_FLOOR, minPayout: 0n } };
+      return { gasLimit, floor: { ...NO_GAS_FLOOR, atQuotePrice: 0n } };
     }
     const gasSimulation = await simulateL1Operation(this.deps.client, { ...quote, minPayout: payout });
     if (gasSimulation.status === 'failure') {
@@ -255,7 +256,7 @@ export class L1OperationSubmitter {
     const quotePrice = l1OperationQuotePrice(quoteBlock, quote.feeValues);
     return {
       gasLimit,
-      floor: { gasToCover, tokenWeiPerEth, minPayout: gasFloorPayout(gasToCover, quotePrice, tokenWeiPerEth) },
+      floor: { gasToCover, tokenWeiPerEth, atQuotePrice: gasFloorPayout(gasToCover, quotePrice, tokenWeiPerEth) },
     };
   }
 
@@ -585,16 +586,16 @@ export class L1OperationSubmitter {
 }
 
 /**
- * The payout floor of a submission. The executor prices `gasToCover` at the gas price the tx pays and `tokenWeiPerEth`;
- * `minPayout` is that floor at the quote price, which the relayer decides on.
+ * The payout floor of a submission. The executor prices `gasToCover` at the gas price the tx pays and `tokenWeiPerEth`.
+ * `atQuotePrice` is that floor at the quote price. The relayer decides on it and does not send it.
  */
 interface GasFloor {
   gasToCover: bigint;
   tokenWeiPerEth: bigint;
-  minPayout: bigint;
+  atQuotePrice: bigint;
 }
 
-/** A quote's floor: no gas to cover, so the executor checks only the `minPayout` argument. */
+/** No gas to cover, so the executor checks only the `minPayout` argument. */
 const NO_GAS_FLOOR = { gasToCover: 0n, tokenWeiPerEth: 0n } as const;
 
 function encodeExecute(
