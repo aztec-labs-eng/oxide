@@ -1,12 +1,4 @@
-import {
-  type Address,
-  type Hex,
-  type LocalAccount,
-  type PublicClient,
-  type TypedDataDefinition,
-  type WalletClient,
-  encodeFunctionData,
-} from 'viem';
+import type { Address, Hex, LocalAccount, PublicClient, TypedDataDefinition, WalletClient } from 'viem';
 
 import { NameRegistryAbi } from './artifacts.js';
 
@@ -178,12 +170,4 @@ export function changeName(
   domainAuth: DomainAuthArg,
 ): Promise<void> {
   return write(walletClient, publicClient, nameRegistry, 'changeName', [owner, newNameHash, domainAuth]);
-}
-
-export function encodeChangeName(owner: Address, newNameHash: Hex, domainAuth: DomainAuthArg): Hex {
-  return encodeFunctionData({
-    abi: NameRegistryAbi as any,
-    functionName: 'changeName',
-    args: [owner, newNameHash, domainAuth],
-  });
 }

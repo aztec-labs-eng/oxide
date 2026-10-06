@@ -143,7 +143,6 @@ export {
   buildNameClaimTypedData,
   changeName,
   claimName,
-  encodeChangeName,
   readAccountMetadataRegistry,
   readDomainOwner,
   readResolver,
@@ -158,10 +157,7 @@ export {
 } from './name_registry.js';
 export type { DomainAuthArg, NameClaimTypedData, NameClaimTypedDataArgs } from './name_registry.js';
 export {
-  encodeSetUserRecord,
   encodeUpdateL2Address,
-  encodeUpdatePublicKey,
-  encodeUpdateUserResolverOperator,
   getUserRecord,
   hasUserRecord,
   readResolverOperator,
@@ -174,7 +170,6 @@ export {
   SipaIntent,
   encodeDeploySIPA,
   predictSIPA,
-  readBlessedIntent,
   readSIPAImplementation,
 } from './sipa_factory.js';
 export type { SipaDeployArgs } from './sipa_factory.js';
@@ -275,7 +270,6 @@ export {
   decodeRegistrationIntentData,
   encodeRegistrationProofs,
   encodeLegacyRegistrationProofs,
-  decodeRegistrationProofs,
 } from './intent.js';
 export type { R1InstallArg, RegistrationIntent, RegistrationProofs, SignedTermsArg } from './intent.js';
 export {

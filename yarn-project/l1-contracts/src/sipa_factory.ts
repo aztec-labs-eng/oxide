@@ -48,22 +48,6 @@ export async function readSIPAImplementation(
   } as any)) as Address;
 }
 
-/** The family `implementation` is blessed as, or {@link SipaIntent.None} when it is not blessed at all. Blessing is
- *  add-only, so this stays true for every portal's implementations once recorded. */
-export async function readBlessedIntent(
-  publicClient: PublicClient,
-  sipaFactory: Address,
-  implementation: Address,
-): Promise<SipaIntent> {
-  const intent = (await publicClient.readContract({
-    address: sipaFactory,
-    abi: SIPAFactoryAbi,
-    functionName: 'intentOf',
-    args: [implementation],
-  } as any)) as number;
-  return intent as SipaIntent;
-}
-
 export async function predictSIPA(
   publicClient: PublicClient,
   sipaFactory: Address,

@@ -17,37 +17,13 @@ export type ResolverOperatorArg = {
   oxidePortal: Address;
 };
 
-// Calldata builders for the user-or-controller-gated record functions. A user calls them from their 4337 account, so
-// these are meant to be wrapped in an account `execute` / UserOp.
-export function encodeSetUserRecord(user: Address, record: UserRecordArg): Hex {
-  return encodeFunctionData({
-    abi: AccountMetadataRegistryAbi as any,
-    functionName: 'setUserRecord',
-    args: [user, record],
-  });
-}
-
+// Calldata builder for a user-or-controller-gated record function. A user calls it from their 4337 account, so it is
+// meant to be wrapped in an account `execute` / UserOp.
 export function encodeUpdateL2Address(user: Address, l2Address: Hex, rollupVersion: bigint): Hex {
   return encodeFunctionData({
     abi: AccountMetadataRegistryAbi as any,
     functionName: 'updateL2Address',
     args: [user, l2Address, rollupVersion],
-  });
-}
-
-export function encodeUpdatePublicKey(user: Address, publicKey: K1PointArg): Hex {
-  return encodeFunctionData({
-    abi: AccountMetadataRegistryAbi as any,
-    functionName: 'updatePublicKey',
-    args: [user, publicKey],
-  });
-}
-
-export function encodeUpdateUserResolverOperator(user: Address, resolverOperator: Address): Hex {
-  return encodeFunctionData({
-    abi: AccountMetadataRegistryAbi as any,
-    functionName: 'updateUserResolverOperator',
-    args: [user, resolverOperator],
   });
 }
 

@@ -1,13 +1,10 @@
 import { L1OperationCondition, encodeL1OperationCalldata } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { describe, expect, it } from '@jest/globals';
-import { type Hex, keccak256, toHex, zeroHash } from 'viem';
+import { type Hex, decodeAbiParameters, keccak256, toHex, zeroHash } from 'viem';
 
 import {
   type MetadataUpdateIntent,
-  decodeMetadataUpdateIntentData,
-  decodeMetadataUpdateProofs,
-  decodeUserRecordMetadata,
   encodeMetadataUpdateIntentData,
   encodeMetadataUpdateProofs,
   encodeUserRecordMetadata,
@@ -78,15 +75,8 @@ describe('metadata update', () => {
     );
   });
   it('encodes the current destination record independently of the envelope', () => {
-    expect(decodeUserRecordMetadata(INTENT.metadata)).toEqual(RECORD);
     expect(userRecordStateHash()).toBe(zeroHash);
     expect(userRecordStateHash(RECORD)).toBe(keccak256(INTENT.metadata));
-    expect(decodeMetadataUpdateIntentData(encodeMetadataUpdateIntentData(INTENT))).toEqual(INTENT);
-  });
-
-  it.each(['0xab', '0x1234567890'] as Hex[])('transports an incompatible schema without decoding it: %s', metadata => {
-    const intent = { ...INTENT, metadata };
-    expect(decodeMetadataUpdateIntentData(encodeMetadataUpdateIntentData(intent))).toEqual(intent);
   });
 
   it('binds every intent field in the consent', () => {
@@ -119,7 +109,7 @@ describe('metadata update', () => {
     const signature = `0x${'ab'.repeat(length)}` as Hex;
     const { operation, proofs } = metadataUpdateOperation(signature);
     expect(encodeL1OperationCalldata(operation.calldata).tier.method).toBe('broadcast_l1_operation_2k');
-    expect(decodeMetadataUpdateProofs(proofs)).toBe(signature);
+    expect(decodeAbiParameters([{ type: 'bytes' }], proofs)[0]).toBe(signature);
   });
 
   it('binds the account signing challenge to the account and chain', () => {

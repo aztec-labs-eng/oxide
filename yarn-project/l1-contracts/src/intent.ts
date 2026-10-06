@@ -194,11 +194,3 @@ export function encodeLegacyRegistrationProofs(proofs: Omit<RegistrationProofs, 
     [proofs.consentSig, proofs.domainAuth, proofs.signedTerms ?? EMPTY_SIGNED_TERMS, proofs.r1Install],
   );
 }
-
-export function decodeRegistrationProofs(proofs: Hex): RegistrationProofs {
-  const [consentSig, bootstrap, domainAuth, signedTerms, r1Install] = decodeAbiParameters(
-    REGISTRATION_PROOFS_ABI,
-    proofs,
-  );
-  return { consentSig, bootstrap, domainAuth, signedTerms, r1Install } as RegistrationProofs;
-}

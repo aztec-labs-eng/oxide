@@ -12,7 +12,6 @@ import {
   type RegistrationIntent,
   type RegistrationProofs,
   decodeRegistrationIntentData,
-  decodeRegistrationProofs,
   decodeRegistrationRecord,
   encodeDepositIntentData,
   encodeLegacyRegistrationProofs,
@@ -118,11 +117,6 @@ describe('intent codec', () => {
       ...INTENT,
       beneficiary: other,
     });
-  });
-
-  test('registration proofs round-trip', () => {
-    const proofs = encodeRegistrationProofs(PROOFS);
-    expect(decodeRegistrationProofs(proofs)).toEqual(PROOFS);
   });
 
   // Registration is the largest intent, and its worst case is operator-signed terms — the terms signature is present

@@ -3,7 +3,6 @@ import {
   type Hex,
   type PublicClient,
   concatHex,
-  decodeAbiParameters,
   encodeAbiParameters,
   keccak256,
   toHex,
@@ -64,17 +63,9 @@ export function encodeMetadataUpdateIntentData(intent: MetadataUpdateIntent): He
   return encodeAbiParameters(UPDATE_ABI, [intent]);
 }
 
-export function decodeMetadataUpdateIntentData(data: Hex): MetadataUpdateIntent {
-  return decodeAbiParameters(UPDATE_ABI, data)[0];
-}
-
 /** Encode only the current UserRecord schema. A future controller supplies its own codec. */
 export function encodeUserRecordMetadata(record: UserRecordArg): Hex {
   return encodeAbiParameters(RECORD_ABI, [record]);
-}
-
-export function decodeUserRecordMetadata(metadata: Hex): UserRecordArg {
-  return decodeAbiParameters(RECORD_ABI, metadata)[0];
 }
 
 /** The current schema's expected-state commitment. An absent record uses zero. */
@@ -84,10 +75,6 @@ export function userRecordStateHash(record?: UserRecordArg): Hex {
 
 export function encodeMetadataUpdateProofs(accountSignature: Hex): Hex {
   return encodeAbiParameters([{ type: 'bytes' }], [accountSignature]);
-}
-
-export function decodeMetadataUpdateProofs(proofs: Hex): Hex {
-  return decodeAbiParameters([{ type: 'bytes' }], proofs)[0];
 }
 
 /** Digest passed to ERC-1271. The complete intent binds the destination registry and routing. */
