@@ -152,6 +152,7 @@ describe('upsertDeployment', () => {
       'depositGateway',
       'l2SipaBroadcaster',
       'depositSubsidyManager',
+      'paymaster',
     ] as const) {
       const stored = { ...v1, [retired]: addr(0x106) } as Deployment;
       const after = upsertDeployment(manifest(stored), deployment('v1', 0x1000), LATER);
