@@ -145,7 +145,6 @@ export async function addAccountService(
     OXIDE_ACCOUNT_HTTP_PORT: '8082',
     OXIDE_ACCOUNT_CHAIN_ID: spec.l1.chainId,
     OXIDE_ACCOUNT_NAME_REGISTRY: context.contracts.nameRegistry.address,
-    OXIDE_ACCOUNT_FACTORY: context.contracts.accountFactory.address,
     OXIDE_HOST_LOG_GROUP: `/oxide/${spec.environment}/account-service`,
     OXIDE_HOST_LOG_STREAM: runtimeEnvironmentName(spec),
   };
@@ -156,12 +155,7 @@ export async function addAccountService(
     id: 'environment/services/accounts',
     service: 'oxide-account-service',
     phase: 'converge',
-    dependencies: [
-      cloud.id,
-      artifacts.shared.account.id,
-      'environment/contracts/nameRegistry',
-      'environment/contracts/accountFactory',
-    ],
+    dependencies: [cloud.id, artifacts.shared.account.id, 'environment/contracts/nameRegistry'],
     instance: async () => (await cloud.read()).ids['aws_instance.services'],
     image: artifacts.shared.account.read,
     values,

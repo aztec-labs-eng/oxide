@@ -125,7 +125,7 @@ test('the account service ships its container logs to the account log group, one
   expect(values.OXIDE_HOST_LOG_STREAM).toBe(runtimeEnvironmentName(spec));
   // The account service signs name claims only: it carries the domain owner key and no bundler or paymaster config.
   expect(Object.keys(secrets)).toEqual(['OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY']);
-  expect(Object.keys(values).filter(k => /PIMLICO|PAYMASTER|BUNDLER/.test(k))).toEqual([]);
+  expect(Object.keys(values).filter(k => /PIMLICO|PAYMASTER|BUNDLER|FACTORY/.test(k))).toEqual([]);
 });
 
 test('a relayer with a signer submits and gets its key', async () => {
