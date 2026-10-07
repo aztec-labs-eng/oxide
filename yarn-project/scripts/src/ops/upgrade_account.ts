@@ -1,4 +1,4 @@
-import { createEthereumChain } from '@aztec/ethereum/chain';
+import { createEthereumChain } from '@aztec-labs/ethereum/chain';
 
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';

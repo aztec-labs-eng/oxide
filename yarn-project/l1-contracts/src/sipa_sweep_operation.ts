@@ -1,5 +1,5 @@
-import { MULTI_CALL_3_ADDRESS } from '@aztec/ethereum/contracts';
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { MULTI_CALL_3_ADDRESS } from '@aztec-labs/ethereum/contracts';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import type { BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 

@@ -1,8 +1,8 @@
-import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { TxHash } from '@aztec/stdlib/tx';
+import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec-labs/foundation/branded-types';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { FrozenEvent } from '@oxide/l1-contracts/oxide_portal.js';
 import { computeSiloedWithdrawalTag } from '@oxide/oxide-client/published_withdrawal.js';

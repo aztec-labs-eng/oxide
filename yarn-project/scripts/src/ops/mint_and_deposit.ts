@@ -1,5 +1,5 @@
-import { createEthereumChain } from '@aztec/ethereum/chain';
-import { createExtendedL1Client } from '@aztec/ethereum/client';
+import { createEthereumChain } from '@aztec-labs/ethereum/chain';
+import { createExtendedL1Client } from '@aztec-labs/ethereum/client';
 
 import * as env from '@oxide/deploy-lib/env.js';
 import { withResilientReads } from '@oxide/deploy-lib/resilient_node.js';

@@ -1,7 +1,7 @@
 // CCIP http service that is exposed by the ResolverService
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { createLogger } from '@aztec/foundation/log';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { createLogger } from '@aztec-labs/foundation/log';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
 import { SipaIntent, encodeDepositIntentData, predictSIPA, readSIPAImplementation } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';

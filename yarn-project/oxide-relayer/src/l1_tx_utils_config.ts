@@ -1,4 +1,4 @@
-import type { L1TxUtilsConfig } from '@aztec/ethereum/l1-tx-utils';
+import type { L1TxUtilsConfig } from '@aztec-labs/ethereum/l1-tx-utils';
 
 /**
  * On mainnet submission is through a revert-protecting private relay, so a tx that stops being profitable is not
@@ -14,7 +14,7 @@ import type { L1TxUtilsConfig } from '@aztec/ethereum/l1-tx-utils';
  * No cancellation in v1. Protect lets you cancel txs for free but it still takes a few blocks to complete
  * so the throughput gain is minimal to none.
  *
- * `stallTimeMs` cannot trigger a speed-up while `maxSpeedUpAttempts` is 0, but it is not dead config: `getGasPrice`
+ * `stallTimeMs` cannot trigger a speed-up while `maxSpeedUpAttempts` is 0, but it is not dead config: `getFeesPerGas`
  * uses it to size the base-fee growth it builds into `maxFeePerGas`. `resolveSubmission` keeps it equal to
  * the expiry window for that reason.
  */

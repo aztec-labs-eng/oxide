@@ -1,5 +1,5 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { getFeeJuiceBalance } from '@aztec-labs/aztec.js/utils';
 
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import { Metrics, initTelemetry } from '@oxide/telemetry';

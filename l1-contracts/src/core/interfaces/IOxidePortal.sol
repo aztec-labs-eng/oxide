@@ -56,7 +56,6 @@ interface IOxidePortal {
     bytes32 siloedNullifier;
     bytes32 messageHash;
     uint256 messageLeafIndex;
-    bytes32[] inboxSiblingPath;
     bytes proof;
     bytes teeSignature;
   }

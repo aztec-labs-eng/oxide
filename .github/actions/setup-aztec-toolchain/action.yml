@@ -20,9 +20,9 @@ inputs:
     default: "true"
   aztec-version:
     # Must equal AZTEC_TOOLCHAIN_VERSION in aztec-toolchain.sh (the bootstrap scripts enforce it with
-    # `aztec --version`) and match yarn-project/*/package.json (@aztec/* deps) and noir-projects/*/Nargo.toml tags.
+    # `aztec --version`) and match yarn-project/*/package.json (@aztec-labs/* deps) and noir-projects/*/Nargo.toml tags.
     description: Aztec toolchain version to install when install-aztec is true.
-    default: 5.3.0-nightly.20260926
+    default: 6.0.0-nightly.20261007
 
 runs:
   using: composite

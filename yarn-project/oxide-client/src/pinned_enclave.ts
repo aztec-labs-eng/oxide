@@ -1,5 +1,5 @@
-import { EthAddress } from '@aztec/stdlib/block';
-import type { BlockHeader } from '@aztec/stdlib/tx';
+import { EthAddress } from '@aztec-labs/stdlib/block';
+import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
@@ -13,6 +13,7 @@ import {
 } from '@oxide/oxide-lib/codec.js';
 import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
 import type {
+  EnclaveIdentity,
   FrozenDepositRefundFinalizationInput,
   FrozenDepositRefundFinalizationOutput,
   FrozenNotesRefundFinalizationInput,
@@ -53,7 +54,7 @@ export interface SealedCall<M extends RpcMethod> {
  * flows that have already done that check themselves. The one local check is a fail-fast on request
  * headers that name another chain than the portal's.
  */
-export class PinnedEnclave implements RegisteredTeeSigner {
+export class PinnedEnclave implements RegisteredTeeSigner, EnclaveIdentity {
   // TODO(benesjan): make yarn-project/oxide-client/src/fleet_signer.ts::verifyAndPin a static function
   // on this class and make this constructor private and de-claudify the class docs.
   constructor(

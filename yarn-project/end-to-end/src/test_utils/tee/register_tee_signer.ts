@@ -1,11 +1,11 @@
-import type { Logger } from '@aztec/foundation/log';
+import type { Logger } from '@aztec-labs/foundation/log';
 
 import type { OxidePortalContract, TeeRegistryContract } from '@oxide/l1-contracts';
 import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_tbs.js';
 import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 import { computeAttestationUserData } from '@oxide/oxide-lib/attestation/user_data.js';
-import type { TeeSigner } from '@oxide/oxide-lib/types.js';
+import type { EnclaveIdentity } from '@oxide/oxide-lib/types.js';
 
 import type { RollupSetup } from '../rollup/rollup_setup.js';
 import { type TestCertChain, signCoseAttestation } from './gen_test_attestation.js';
@@ -26,7 +26,7 @@ export async function registerTeeSigner(params: {
   teeRegistry: TeeRegistryContract;
   rollupSetup: RollupSetup;
   attestation: TeeAttestationChain;
-  signer: Pick<TeeSigner, 'publicKey' | 'encryptionPublicKey' | 'ethAddress'>;
+  signer: EnclaveIdentity;
   logger?: Logger;
 }): Promise<bigint> {
   const { portal, teeRegistry, rollupSetup, attestation, signer, logger } = params;

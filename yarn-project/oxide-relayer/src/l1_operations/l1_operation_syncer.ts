@@ -1,10 +1,10 @@
-import type { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { type EventCursor, getPublicEvents } from '@aztec/aztec.js/events';
-import type { AztecNode } from '@aztec/aztec.js/node';
-import { BlockNumber } from '@aztec/foundation/branded-types';
-import { type Logger, createLogger } from '@aztec/foundation/log';
-import type { FunctionSelector } from '@aztec/stdlib/abi';
-import type { TxHash } from '@aztec/stdlib/tx';
+import type { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { type EventCursor, getPublicEvents } from '@aztec-labs/aztec.js/events';
+import type { AztecNode } from '@aztec-labs/aztec.js/node';
+import { BlockNumber } from '@aztec-labs/foundation/branded-types';
+import { type Logger, createLogger } from '@aztec-labs/foundation/log';
+import type { FunctionSelector } from '@aztec-labs/stdlib/abi';
+import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import {

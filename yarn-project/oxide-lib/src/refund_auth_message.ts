@@ -6,10 +6,10 @@
  * This module mirrors the `compute_*_refund_auth_message` functions of the three refund circuits in
  * `noir-projects`.
  */
-import { padArrayEnd } from '@aztec/foundation/collection';
-import { poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import type { EthAddress } from '@aztec/foundation/eth-address';
+import { padArrayEnd } from '@aztec-labs/foundation/collection';
+import { poseidon2HashWithSeparator } from '@aztec-labs/foundation/crypto/poseidon';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import {
   DOM_SEP__FROZEN_DEPOSIT_AUTH,

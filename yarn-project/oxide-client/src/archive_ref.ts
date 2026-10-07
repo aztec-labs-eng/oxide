@@ -1,30 +1,29 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import { BlockNumber, type CheckpointNumber } from '@aztec/foundation/branded-types';
-import { L2Block } from '@aztec/stdlib/block';
-import type { BlockResponse } from '@aztec/stdlib/interfaces/client';
-import type { BlockHeader, TxHash } from '@aztec/stdlib/tx';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import type { BlockNumber, CheckpointNumber } from '@aztec-labs/foundation/branded-types';
+import { L2Block } from '@aztec-labs/stdlib/block';
+import type { BlockResponse } from '@aztec-labs/stdlib/interfaces/client';
+import type { BlockHeader, TxHash } from '@aztec-labs/stdlib/tx';
 
 import type { ChainDataSource } from './chain_data_source.js';
 
 /**
  * Minimum archive info every TEE-signed L1 finalization / refund proof needs.
+ *
+ * Get the block-hash membership witnesses against `root` with `getBlockHashMembershipWitnessAtArchive({ archive:
+ * root }, ...)`. The root is the archive after the checkpoint's last block, so that block is a member of it and no
+ * later block has to exist.
  */
 export interface ArchiveRef {
+  /** Archive root after the checkpoint's last L2 block. */
   root: Fr;
   checkpointNumber: CheckpointNumber;
   /** Header of the checkpoint's last L2 block; the operation anchor for the refund proof. */
   checkpointEndBlockHeader: BlockHeader;
-  /**
-   * Number of the block whose `lastArchive.root` equals `root`, used as the witness reference to
-   * get the block-hash membership witness. The block need not exist.
-   */
-  witnessReferenceBlockNumber: BlockNumber;
 }
 
 /**
  * Build an `ArchiveRef` from a known archive root. Looks up the checkpoint-end block header
- * (whose archive IS `archiveRoot`) and derives the checkpoint number and witness-reference block
- * number.
+ * (whose archive IS `archiveRoot`) and derives the checkpoint number.
  *
  * Throws if the checkpoint-end block isn't on the chain yet.
  */
@@ -40,7 +39,6 @@ export async function resolveArchive(chain: ChainDataSource, archiveRoot: Fr): P
     root: archiveRoot,
     checkpointNumber: checkpointEnd.checkpointNumber,
     checkpointEndBlockHeader: checkpointEnd.header,
-    witnessReferenceBlockNumber: BlockNumber(checkpointEnd.header.globalVariables.blockNumber + 1),
   };
 }
 

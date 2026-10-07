@@ -7,7 +7,6 @@ import {Outbox} from "@aztec/core/messagebridge/Outbox.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
-import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
 
 import {
   HonkVerifier as FrozenNotesHonkVerifier,
@@ -99,8 +98,6 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
   uint256 internal constant SUMCHECK_UNIVARIATES_OFFSET = 8 * 0x20 + 8 * 0x40;
   uint256 internal constant BATCHED_RELATION_PARTIAL_LENGTH = 8;
 
-  uint256 internal constant INBOX_SUBTREE_SIZE = 1 << Constants.L1_TO_L2_MSG_SUBTREE_HEIGHT;
-
   uint256 internal constant CHEAPEST_WITHDRAWAL_EPOCH = 2;
 
   address internal constant RELAYER = address(0x9E14);
@@ -180,6 +177,10 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     givenTeeIsRegistered("tee")
   {
     unprocessedDepositRefundVerifier.setAcceptAll(true);
+    for (uint256 seed = 1; seed <= 4; seed++) {
+      (bytes32 messageHash, uint256 messageLeafIndex) = _unprocessedDepositMessage(seed);
+      _recordDeposit(messageHash, messageLeafIndex);
+    }
     _freezeAsOwner();
     _unprocessedDepositRefundChainCost(1, 10 ether);
     _unprocessedDepositRefundChainCost(2, 10 ether);
@@ -344,9 +345,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     _syncPayloadHash(p);
 
     bytes32 siloedNullifier = keccak256(abi.encode("unprocessedNullifier", _seed));
-    bytes32 messageHash = keccak256(abi.encode("unprocessedMessage", _seed));
-    uint256 messageLeafIndex = 5000 + _seed;
-    bytes32[] memory inboxSiblingPath = _primeInbox(messageHash, messageLeafIndex);
+    (bytes32 messageHash, uint256 messageLeafIndex) = _unprocessedDepositMessage(_seed);
 
     (bytes memory proof,) = _fixtureProof("unprocessed_deposit_refund");
     underlying.mint(address(portal), p.amount);
@@ -361,7 +360,6 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
           siloedNullifier: siloedNullifier,
           messageHash: messageHash,
           messageLeafIndex: messageLeafIndex,
-          inboxSiblingPath: inboxSiblingPath,
           proof: proof,
           teeSignature: _signTee(
             teePk, _unprocessedDepositRefundFinalDigest(p, messageHash, messageLeafIndex, siloedNullifier)
@@ -371,19 +369,13 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     return _chainCostOfPortalCall(callData, recipient);
   }
 
-  function _primeInbox(bytes32 _messageHash, uint256 _messageLeafIndex) internal returns (bytes32[] memory path) {
-    uint256 checkpointNumber = (_messageLeafIndex / INBOX_SUBTREE_SIZE) + Constants.INITIAL_CHECKPOINT_NUMBER;
-    uint256 subtreeIndex = _messageLeafIndex % INBOX_SUBTREE_SIZE;
-    path = _pathOfLength(Constants.L1_TO_L2_MSG_SUBTREE_HEIGHT);
-
-    bytes32 node = _messageHash;
-    for (uint256 i = 0; i < path.length; i++) {
-      node = ((subtreeIndex >> i) & 1) == 1
-        ? Hash.sha256ToField(bytes.concat(path[i], node))
-        : Hash.sha256ToField(bytes.concat(node, path[i]));
-    }
-    inbox.setRoot(checkpointNumber, node);
-    inbox.setInProgress(uint64(checkpointNumber + 1));
+  function _unprocessedDepositMessage(uint256 _seed)
+    internal
+    pure
+    returns (bytes32 messageHash, uint256 messageLeafIndex)
+  {
+    messageHash = keccak256(abi.encode("unprocessedMessage", _seed));
+    messageLeafIndex = 5000 + _seed;
   }
 
   function _chainCostOfPortalCall(bytes memory _callData, address _recipient) internal returns (uint256) {

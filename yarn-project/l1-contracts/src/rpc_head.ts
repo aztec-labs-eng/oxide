@@ -1,4 +1,4 @@
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 
 /** Poll `eth_blockNumber` on `client` (bypassing viem's per-client cache) until it reports a
  *  head ≥ `target`. Bounded by `timeoutMs` so a wedged RPC surfaces as a clear error rather

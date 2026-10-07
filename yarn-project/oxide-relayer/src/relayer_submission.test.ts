@@ -181,7 +181,7 @@ describe('relayer L1 priority fee', () => {
     });
     const l1TxUtils = createRelayerL1TxUtils(submission.client, submission.txUtilsConfig);
 
-    const { maxPriorityFeePerGas } = await l1TxUtils.getGasPrice();
+    const { maxPriorityFeePerGas } = await l1TxUtils.getFeesPerGas();
 
     expect(maxPriorityFeePerGas).toBe(HIGH_TIP);
   });

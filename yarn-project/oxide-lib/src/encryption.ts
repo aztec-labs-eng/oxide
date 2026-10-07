@@ -5,7 +5,7 @@
 // One round-trip per HPKE context: per-request ephemeral sender keys give per-request forward
 // secrecy. The response key is fresh too (it depends on the per-request encapsulation), so
 // using a fixed-zero nonce for the single response is safe.
-import { Buffer32 } from '@aztec/foundation/buffer';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import {
   Aes128Gcm,

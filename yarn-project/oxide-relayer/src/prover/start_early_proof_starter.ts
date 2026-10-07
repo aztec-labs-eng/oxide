@@ -1,4 +1,4 @@
-import type { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
+import type { L1TxUtils } from '@aztec-labs/ethereum/l1-tx-utils';
 
 import type { RunConfig } from '../cli/config.js';
 import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';

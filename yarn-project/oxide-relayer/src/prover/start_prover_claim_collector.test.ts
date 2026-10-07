@@ -1,4 +1,4 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 

@@ -10,11 +10,11 @@
 // The live node only builds the chain. Once the setup is proven, the suite captures a snapshot of it through the
 // production path — the node's JSON-RPC plus the L1 Inbox and Outbox — and serves it over HTTP; every chain read
 // the refund flows below perform (note discovery, archive resolution, witnesses) is answered by that snapshot.
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { EthAddress } from '@aztec/aztec.js/addresses';
-import { GrumpkinScalar } from '@aztec/aztec.js/fields';
-import type { AztecNode } from '@aztec/aztec.js/node';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import type { AztecNode } from '@aztec-labs/aztec.js/node';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
 import { StubPasskeySigner } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';

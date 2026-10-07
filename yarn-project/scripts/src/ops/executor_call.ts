@@ -1,4 +1,4 @@
-import { EthAddress } from '@aztec/aztec.js/addresses';
+import { EthAddress } from '@aztec-labs/aztec.js/addresses';
 
 import { parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { type PlainExecutorCall, buildPlainExecutorCall } from '@oxide/oxide-lib/plain_withdrawal.js';

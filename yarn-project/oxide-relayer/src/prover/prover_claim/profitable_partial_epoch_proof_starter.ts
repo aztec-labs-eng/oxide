@@ -1,7 +1,7 @@
-import { ViemClient } from '@aztec/ethereum/types';
-import { BlockNumber } from '@aztec/foundation/branded-types';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { createProverNodeAdminClient } from '@aztec/stdlib/interfaces/server';
+import { ViemClient } from '@aztec-labs/ethereum/types';
+import { BlockNumber } from '@aztec-labs/foundation/branded-types';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { createProverNodeAdminClient } from '@aztec-labs/stdlib/interfaces/server';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';

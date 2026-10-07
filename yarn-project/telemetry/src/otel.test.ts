@@ -1,4 +1,4 @@
-import { createLogger } from '@aztec/foundation/log';
+import { createLogger } from '@aztec-labs/foundation/log';
 
 import { describe, expect, it } from '@jest/globals';
 import { Resource } from '@opentelemetry/resources';

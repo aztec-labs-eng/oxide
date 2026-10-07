@@ -24,7 +24,7 @@
 //
 // Observability: one request metric and one /rpc completion log per request (see router_telemetry.ts).
 // Every response carries x-request-id for log correlation; metrics use route and outcome, not the ID.
-import { createLogger } from '@aztec/foundation/log';
+import { createLogger } from '@aztec-labs/foundation/log';
 
 import { type IncomingMessage, type ServerResponse, request as httpRequest } from 'node:http';
 import { pipeline } from 'node:stream/promises';

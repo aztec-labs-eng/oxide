@@ -1,6 +1,6 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
-import type { AztecAsyncMap } from '@aztec/kv-store';
-import { TxHash } from '@aztec/stdlib/tx';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import type { AztecAsyncMap } from '@aztec-labs/kv-store';
+import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 

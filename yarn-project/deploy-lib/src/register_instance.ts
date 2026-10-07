@@ -1,4 +1,4 @@
-import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
+import { waitForL1ToL2MessageReady } from '@aztec-labs/aztec.js/messaging';
 
 import { TeeRegistryContract } from '@oxide/l1-contracts';
 import { fetchUnverifiedAttestation } from '@oxide/oxide-client/enclave_transport.js';

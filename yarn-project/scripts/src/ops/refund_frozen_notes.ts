@@ -1,4 +1,4 @@
-import { EthAddress } from '@aztec/aztec.js/addresses';
+import { EthAddress } from '@aztec-labs/aztec.js/addresses';
 
 import { load as loadAccount } from '@oxide/deploy-lib/account_store.js';
 import { getPasskeyTestAccountData } from '@oxide/deploy-lib/passkey_test_account/index.js';

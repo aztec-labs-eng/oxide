@@ -5,9 +5,9 @@
  * Flashbots Protect exists to accept transactions while reads are routed through a different RPC. This is done to
  * avoid rate limitting.
  */
-import { createExtendedL1Client, makeL1HttpTransport } from '@aztec/ethereum/client';
-import type { L1TxUtilsConfig } from '@aztec/ethereum/l1-tx-utils';
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
+import { createExtendedL1Client, makeL1HttpTransport } from '@aztec-labs/ethereum/client';
+import type { L1TxUtilsConfig } from '@aztec-labs/ethereum/l1-tx-utils';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 
 import type { Chain, FallbackTransport, HDAccount, HttpTransport, LocalAccount, PrivateKeyAccount } from 'viem';
 import { createWalletClient, publicActions } from 'viem';
