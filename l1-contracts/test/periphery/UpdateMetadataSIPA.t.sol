@@ -304,6 +304,7 @@ contract UpdateMetadataSIPAPasskeyGasTest is UpdateMetadataSIPAGasFixture {
 contract UpdateMetadataSIPAClearedFieldsTest is UpdateMetadataSIPAGasFixture {
   uint128 internal constant TARGET_RELAYER_PROFIT = 0.1e18;
   uint128 internal constant MAX_SUBSIDY_PER_OPERATION = 12e18;
+  uint256 internal constant CLEARABLE_FIELDS = 2;
 
   address internal payer = makeAddr("payer");
   bytes internal relay;
@@ -337,15 +338,13 @@ contract UpdateMetadataSIPAClearedFieldsTest is UpdateMetadataSIPAGasFixture {
     );
   }
 
-  function test_GivenAnUpdateThatClearsTheL2AddressAndResolverOperator_ThenItIsPricedAtMostTheirRefundsAboveItsGas()
-    external
-  {
+  function test_GivenAnUpdateThatClearsEveryClearableField_ThenItIsPricedAtMostTheirRefundsAboveItsGas() external {
     (uint256 txGas, uint256 pricedGas) = _relay();
     console2.log("clearing update: tx gas", txGas, "priced", pricedGas);
     assertLe(
       pricedGas,
-      txGas + 2 * manager.CLEARED_SLOT_REFUND(),
-      "the subsidy priced more than the two cleared-field refunds above the transaction gas"
+      txGas + CLEARABLE_FIELDS * manager.CLEARED_SLOT_REFUND(),
+      "the subsidy priced more than the cleared-field refunds above the transaction gas"
     );
   }
 
