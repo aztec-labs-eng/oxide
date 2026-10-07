@@ -1,5 +1,5 @@
-import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
+import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
 import { WithdrawInitiation } from '@oxide/oxide-client/l1_operations.js';
 

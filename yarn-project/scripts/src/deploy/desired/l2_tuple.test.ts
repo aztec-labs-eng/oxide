@@ -1,15 +1,18 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { BatchCall } from '@aztec/aztec.js/contracts';
-import type { Wallet } from '@aztec/aztec.js/wallet';
-import { UPDATES_VALUE_SIZE } from '@aztec/constants';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { type ContractInstanceWithAddress, getContractInstanceFromInstantiationParams } from '@aztec/stdlib/contract';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { BatchCall } from '@aztec-labs/aztec.js/contracts';
+import type { Wallet } from '@aztec-labs/aztec.js/wallet';
+import { UPDATES_VALUE_SIZE } from '@aztec-labs/constants';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import {
+  type ContractInstanceWithAddress,
+  getContractInstanceFromInstantiationParams,
+} from '@aztec-labs/stdlib/contract';
 import {
   DelayedPublicMutableValues,
   DelayedPublicMutableValuesWithHash,
   ScheduledDelayChange,
   ScheduledValueChange,
-} from '@aztec/stdlib/delayed-public-mutable';
+} from '@aztec-labs/stdlib/delayed-public-mutable';
 
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';

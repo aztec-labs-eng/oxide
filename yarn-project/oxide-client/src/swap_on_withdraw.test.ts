@@ -1,6 +1,6 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import type { ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
-import { Fr } from '@aztec/aztec.js/fields';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import type { ContractFunctionInteraction } from '@aztec-labs/aztec.js/contracts';
+import { Fr } from '@aztec-labs/aztec.js/fields';
 
 import { SwapRoute, encodeSwapEscrowDeploy, predictSwapEscrowAddressLocally } from '@oxide/l1-contracts';
 import { L1OperationCondition, L1_OPERATION_BROADCAST_TIERS } from '@oxide/oxide-lib/l1_operation_calldata.js';

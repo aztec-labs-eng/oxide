@@ -1,17 +1,17 @@
-import type { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import type { AuthWitness } from '@aztec/aztec.js/authorization';
+import type { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import type { AuthWitness } from '@aztec-labs/aztec.js/authorization';
 import {
   BatchCall,
   type Contract,
   type ContractFunctionInteraction,
   type WaitOpts,
   toSimulateOptions,
-} from '@aztec/aztec.js/contracts';
-import type { FeePaymentMethod } from '@aztec/aztec.js/fee';
-import { Fr } from '@aztec/aztec.js/fields';
-import type { Wallet } from '@aztec/aztec.js/wallet';
-import type { ContractArtifact } from '@aztec/stdlib/abi';
-import { Capsule, type SimulationStats, type TxReceipt } from '@aztec/stdlib/tx';
+} from '@aztec-labs/aztec.js/contracts';
+import type { FeePaymentMethod } from '@aztec-labs/aztec.js/fee';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import type { Wallet } from '@aztec-labs/aztec.js/wallet';
+import type { ContractArtifact } from '@aztec-labs/stdlib/abi';
+import { Capsule, type SimulationStats, type TxReceipt } from '@aztec-labs/stdlib/tx';
 
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { assertPlainWithdrawalTip, decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';

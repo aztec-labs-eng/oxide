@@ -1,8 +1,8 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { BlockHeader, GlobalVariables } from '@aztec/stdlib/tx';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { BlockHeader, GlobalVariables } from '@aztec-labs/stdlib/tx';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import {

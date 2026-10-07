@@ -1,6 +1,6 @@
-import type { EthAddress } from '@aztec/aztec.js/addresses';
-import { type Logger, createLogger } from '@aztec/foundation/log';
-import { DateProvider } from '@aztec/foundation/timer';
+import type { EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { type Logger, createLogger } from '@aztec-labs/foundation/log';
+import { DateProvider } from '@aztec-labs/foundation/timer';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -139,7 +139,7 @@ export class L1OperationSubmitter {
     let simulation: Simulation | undefined;
     let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
     try {
-      const price = await this.deps.l1TxUtils.getGasPrice({ stallTimeMs: 0 });
+      const price = await this.deps.l1TxUtils.getFeesPerGas({ stallTimeMs: 0 });
       gasPrice = {
         maxFeePerGas: (price.maxFeePerGas * (10_000n + this.maxFeeHeadroomBps)) / 10_000n,
         maxPriorityFeePerGas: price.maxPriorityFeePerGas,
@@ -462,7 +462,7 @@ export class L1OperationSubmitter {
   private async simulateExecution(
     operation: PendingL1Operation,
     calldata: Hex,
-    gasPrice: GasPrice,
+    gasPrice: FeesPerGas,
     minPayout = 0n,
   ): Promise<Simulation> {
     const sender = this.deps.l1TxUtils.getSenderAddress().toString();
@@ -588,7 +588,7 @@ export class L1OperationSubmitter {
 type Simulation =
   | { status: 'success'; payout: bigint; logs: Log[]; gasUsed: bigint }
   | { status: 'failure'; error: unknown };
-type GasPrice = { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
+type FeesPerGas = { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
 
 function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);

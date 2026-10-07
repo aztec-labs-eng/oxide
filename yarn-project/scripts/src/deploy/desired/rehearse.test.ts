@@ -1,4 +1,4 @@
-import { RegistryAbi } from '@aztec/l1-artifacts';
+import { RegistryAbi } from '@aztec-foundation/l1-artifacts';
 
 import {
   DepositSubsidyAbi,

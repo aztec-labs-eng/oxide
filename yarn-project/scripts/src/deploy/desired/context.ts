@@ -1,5 +1,5 @@
-import { createEthereumChain } from '@aztec/ethereum/chain';
-import { getPublicClient, makeL1HttpTransport } from '@aztec/ethereum/client';
+import { createEthereumChain } from '@aztec-labs/ethereum/chain';
+import { getPublicClient, makeL1HttpTransport } from '@aztec-labs/ethereum/client';
 
 import { type CredentialProvider, cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
 

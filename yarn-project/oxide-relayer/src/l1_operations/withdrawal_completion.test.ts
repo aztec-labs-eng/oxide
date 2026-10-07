@@ -1,6 +1,6 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { TxHash } from '@aztec/stdlib/tx';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import type { buildWithdrawalPortalCalldata as buildCalldata } from '@oxide/oxide-client/atlatl/process_withdrawal_request.js';

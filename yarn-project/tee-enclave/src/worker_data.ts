@@ -1,4 +1,4 @@
-import { Buffer32 } from '@aztec/foundation/buffer';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import { computeAttestationUserData } from '@oxide/oxide-lib/attestation/user_data.js';

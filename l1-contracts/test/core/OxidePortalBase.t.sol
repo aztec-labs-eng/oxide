@@ -280,6 +280,12 @@ abstract contract OxidePortalBase is Test {
     portal.initialize(L2_PORTAL);
   }
 
+  function _recordDeposit(bytes32 _messageHash, uint256 _messageLeafIndex) internal {
+    inbox.primeNext(_messageHash, _messageLeafIndex);
+    vm.prank(USER);
+    portal.deposit(bytes32(uint256(0xD3905)), 10 ether);
+  }
+
   function _freezeAsOwner() internal {
     vm.prank(OWNER);
     portal.freeze();
@@ -524,7 +530,6 @@ abstract contract OxidePortalBase is Test {
     bytes32 _siloedNullifier,
     bytes32 _unprocessedMsgHash,
     uint256 _messageLeafIndex,
-    bytes32[] memory _inboxSiblingPath,
     bytes memory _proof,
     bytes memory _signature
   ) internal {
@@ -537,7 +542,6 @@ abstract contract OxidePortalBase is Test {
         siloedNullifier: _siloedNullifier,
         messageHash: _unprocessedMsgHash,
         messageLeafIndex: _messageLeafIndex,
-        inboxSiblingPath: _inboxSiblingPath,
         proof: _proof,
         teeSignature: _signature
       })

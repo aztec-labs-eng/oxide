@@ -1,6 +1,6 @@
-import { type ArchiverDataStores, createArchiverDataStores } from '@aztec/archiver';
-import { type AztecLMDBStoreV2, openStoreAt } from '@aztec/kv-store/lmdb-v2';
-import type { BlockHash } from '@aztec/stdlib/block';
+import { type ArchiverDataStores, createArchiverDataStores } from '@aztec-labs/archiver';
+import { type AztecLMDBStoreV2, openStoreAt } from '@aztec-labs/kv-store/lmdb-v2';
+import type { BlockHash } from '@aztec-labs/stdlib/block';
 
 import { mkdir } from 'fs/promises';
 import { join } from 'path';

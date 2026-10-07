@@ -2,10 +2,10 @@
  * `FleetSigner` against a scripted fake fleet: what it verifies before pinning, and which failures
  * resend the same sealed bytes, which re-pin, and which stop.
  */
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { promiseWithResolvers } from '@aztec/foundation/promise';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { promiseWithResolvers } from '@aztec-labs/foundation/promise';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
 import type { OxidePortalContract, TEEBinding } from '@oxide/l1-contracts/oxide_portal.js';
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';

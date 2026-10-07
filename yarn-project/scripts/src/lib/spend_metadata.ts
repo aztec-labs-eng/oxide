@@ -1,4 +1,4 @@
-import type { TxHash } from '@aztec/stdlib/tx';
+import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { load as loadAccount } from '@oxide/deploy-lib/account_store.js';
 import {

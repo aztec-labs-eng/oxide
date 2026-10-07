@@ -1,14 +1,19 @@
-import { BlockNumber, type CheckpointNumber, IndexWithinCheckpoint } from '@aztec/foundation/branded-types';
-import type { Fr } from '@aztec/foundation/curves/bn254';
-import { type BlockData, type BlockParameter, L2Block } from '@aztec/stdlib/block';
-import type { CheckpointData } from '@aztec/stdlib/checkpoint';
+import {
+  BlockNumber,
+  type CheckpointNumber,
+  IndexWithinCheckpoint,
+  TreeLeafIndex,
+} from '@aztec-labs/foundation/branded-types';
+import type { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { type BlockData, type BlockParameter, L2Block } from '@aztec-labs/stdlib/block';
+import type { CheckpointData } from '@aztec-labs/stdlib/checkpoint';
 import {
   AppendOnlyTreeSnapshot,
   MerkleTreeId,
   type NullifierMembershipWitness,
   type PublicDataWitness,
-} from '@aztec/stdlib/trees';
-import { NativeWorldStateService } from '@aztec/world-state';
+} from '@aztec-labs/stdlib/trees';
+import { NativeWorldStateService } from '@aztec-labs/world-state';
 
 import type { CaptureSources, SnapshotSourceNode } from '../capture.js';
 import { toGenesisData } from '../snapshot_meta.js';
@@ -72,7 +77,7 @@ class TestSourceNode implements SnapshotSourceNode {
       const header = this.genesisWorldState.getInitialHeader();
       return {
         header,
-        archive: new AppendOnlyTreeSnapshot(this.fixture.meta.genesisArchiveRoot, 1),
+        archive: new AppendOnlyTreeSnapshot(this.fixture.meta.genesisArchiveRoot, TreeLeafIndex(1)),
         blockHash: await header.hash(),
         checkpointNumber: 0 as CheckpointNumber,
         indexWithinCheckpoint: IndexWithinCheckpoint(0),
@@ -134,6 +139,7 @@ class TestSourceNode implements SnapshotSourceNode {
         feeAssetPriceModifier: published.checkpoint.feeAssetPriceModifier,
         l1: published.l1,
         attestations: published.attestations,
+        verbatimAttestations: published.verbatimAttestations,
       });
     }
     return Promise.resolve(checkpoints);

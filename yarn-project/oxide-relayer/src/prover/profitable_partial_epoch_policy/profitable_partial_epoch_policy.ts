@@ -1,7 +1,7 @@
-import { RollupContract } from '@aztec/ethereum/contracts/rollup';
-import { ViemClient } from '@aztec/ethereum/types';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { RollupContract } from '@aztec-labs/ethereum/contracts/rollup';
+import { ViemClient } from '@aztec-labs/ethereum/types';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 

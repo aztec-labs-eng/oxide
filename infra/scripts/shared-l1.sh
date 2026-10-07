@@ -68,7 +68,7 @@ export AWS_PAGER=""
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
-# Build everything the deploy needs, in dependency order: shared-l1 deps provide bb (@aztec/bb.js),
+# Build everything the deploy needs, in dependency order: shared-l1 deps provide bb (@aztec-foundation/bb.js),
 # noir-projects writes the resolver_circuit vk, then shared-l1's generate turns that vk into
 # ResolverVerifier.sol before the aztec-forge build. Mirrors the root bootstrap's build order; a bare
 # l1-contracts build alone fails at generate when the noir vk has not been produced yet.
@@ -157,7 +157,7 @@ RPC_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/l1-rpc-url"
 ETHERSCAN_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/etherscan-api-key"
 
 # Contract source ids (path:Name) for explorer verification.
-TOKEN_CONTRACT="node_modules/@aztec/l1-artifacts/l1-contracts/src/mock/TestERC20.sol:TestERC20"
+TOKEN_CONTRACT="node_modules/@aztec-foundation/l1-artifacts/l1-contracts/src/mock/TestERC20.sol:TestERC20"
 CERT_CONTRACT="src/core/lib/CertManager.sol:CertManager"
 VALIDATOR_CONTRACT="src/core/lib/NitroValidator.sol:NitroValidator"
 

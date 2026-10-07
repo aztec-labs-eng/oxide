@@ -1,8 +1,8 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import type { FunctionAbi } from '@aztec/stdlib/abi';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { computeContractAddressFromInstance, computeInitializationHash } from '@aztec/stdlib/contract';
-import { PublicKeys } from '@aztec/stdlib/keys';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import type { FunctionAbi } from '@aztec-labs/stdlib/abi';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { computeContractAddressFromInstance, computeInitializationHash } from '@aztec-labs/stdlib/contract';
+import { PublicKeys } from '@aztec-labs/stdlib/keys';
 
 /** The ClaimFPC class, password hash and salt that fix the FPC beneficiary's address. */
 export interface ClaimFpcInputs {

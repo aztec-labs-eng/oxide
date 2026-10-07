@@ -1,8 +1,8 @@
-import type { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import type { Fr } from '@aztec/aztec.js/fields';
-import { MAX_L2_TO_L1_MSGS_PER_TX } from '@aztec/constants';
-import type { BlockHash } from '@aztec/stdlib/block';
-import type { TxEffect, TxHash } from '@aztec/stdlib/tx';
+import type { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import type { Fr } from '@aztec-labs/aztec.js/fields';
+import { MAX_L2_TO_L1_MSGS_PER_TX } from '@aztec-labs/constants';
+import type { BlockHash } from '@aztec-labs/stdlib/block';
+import type { TxEffect, TxHash } from '@aztec-labs/stdlib/tx';
 
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';

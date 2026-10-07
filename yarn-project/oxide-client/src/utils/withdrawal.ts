@@ -1,9 +1,9 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import type { Fr } from '@aztec/aztec.js/fields';
-import type { EthAddress } from '@aztec/foundation/eth-address';
-import type { BlockHash } from '@aztec/stdlib/block';
-import { computeL2ToL1MembershipWitnessFromMessagesInEpoch } from '@aztec/stdlib/messaging';
-import type { TxHash, TxReceipt } from '@aztec/stdlib/tx';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import type { Fr } from '@aztec-labs/aztec.js/fields';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
+import type { BlockHash } from '@aztec-labs/stdlib/block';
+import { computeL2ToL1MembershipWitnessFromMessagesInEpoch } from '@aztec-labs/stdlib/messaging';
+import type { TxHash, TxReceipt } from '@aztec-labs/stdlib/tx';
 
 import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
 import type {
@@ -220,8 +220,8 @@ export async function signWithdrawFinalization(
     messageHash: Fr;
   },
 ): Promise<WithdrawalFinalizationOutput> {
-  const anchorBlockHashMembershipWitness = await chain.getBlockHashMembershipWitness(
-    args.archive.witnessReferenceBlockNumber,
+  const anchorBlockHashMembershipWitness = await chain.getBlockHashMembershipWitnessAtArchive(
+    { archive: args.archive.root },
     args.anchorBlockHash,
   );
   if (!anchorBlockHashMembershipWitness) {

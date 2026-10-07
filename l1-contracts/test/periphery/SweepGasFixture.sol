@@ -15,8 +15,7 @@ abstract contract SweepGasFixture is RegistrationTestBase {
   uint256 internal constant HARNESS_TO_CHAIN = 99_827;
 
   function _setupInbox() internal override {
-    Inbox realInbox =
-      new Inbox(address(rollup), IERC20(address(underlying)), ROLLUP_VERSION, Constants.L1_TO_L2_MSG_SUBTREE_HEIGHT, 2);
+    Inbox realInbox = new Inbox(address(rollup), IERC20(address(underlying)), ROLLUP_VERSION, 512);
     wiredInbox = IInbox(address(realInbox));
   }
 

@@ -1,7 +1,7 @@
-import { type ExtendedViemWalletClient, type ViemClient, isExtendedClient } from '@aztec/ethereum/types';
-import type { Buffer32 } from '@aztec/foundation/buffer';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { type ExtendedViemWalletClient, type ViemClient, isExtendedClient } from '@aztec-labs/ethereum/types';
+import type { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
