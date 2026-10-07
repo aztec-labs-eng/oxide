@@ -62,8 +62,8 @@ export async function startWithdrawalRelayer(
   pinned?: { portal: Portal; broadcaster: BroadcasterContract },
 ): Promise<WithdrawalRelayer> {
   const relayerPrivateKey = getL1PrivateKey(9);
-  // The relayer rebuilds the payloads itself, so it settles only withdrawals through the executor it knows: the
-  // executor of each deployment.
+  // The relayer rebuilds the payloads itself, so it settles only withdrawals through the executor it knows. Each
+  // deployment's withdrawal subsidy pays only withdrawals that its own executor relays.
   const deploymentOf = (deploymentPortal: Portal, deploymentBroadcaster: BroadcasterContract, label: string) =>
     relayerDeploymentFor(deploymentPortal, rollupSetup, {
       label,

@@ -9,12 +9,14 @@ export async function deployWithdrawalSubsidy(
   owner: EthAddress,
   portal: EthAddress,
   executor: EthAddress,
+  operationExecutor: EthAddress,
   priceFeed: EthAddress,
 ): Promise<EthAddress> {
   const { address } = await deployL1Contract(client, WithdrawalSubsidyAbi, WithdrawalSubsidyBytecode, [
     owner.toString(),
     portal.toString(),
     executor.toString(),
+    operationExecutor.toString(),
     priceFeed.toString(),
   ]);
   return address;
