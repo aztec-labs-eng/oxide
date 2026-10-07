@@ -13,7 +13,13 @@ import type {
  */
 export type AnchoredNodeReads = Pick<
   AztecNode,
-  'getTxEffect' | 'getBlock' | 'getBlocks' | 'getBlockData' | 'getBlockHashMembershipWitness' | 'getPublicDataWitness'
+  | 'getTxEffect'
+  | 'getBlock'
+  | 'getBlocks'
+  | 'getBlockData'
+  | 'getBlockHashMembershipWitness'
+  | 'getBlockHashMembershipWitnessAtArchive'
+  | 'getPublicDataWitness'
 >;
 
 const includeKey = (o?: BlocksIncludeOptions): string =>
@@ -51,6 +57,12 @@ export function memoizeNodeReads(node: AnchoredNodeReads): AnchoredNodeReads {
     getBlockHashMembershipWitness: (referenceBlock, blockHash) =>
       once(`getBlockHashMembershipWitness:${inspectBlockParameter(referenceBlock)}:${blockHash}`, () =>
         node.getBlockHashMembershipWitness(referenceBlock, blockHash),
+      ),
+    // Keyed by the exact root, so a witness is never reused for another archive. A cached witness does not make its
+    // root canonical: the caller still selects a root that its verifier accepts.
+    getBlockHashMembershipWitnessAtArchive: ({ archive }, blockHash) =>
+      once(`getBlockHashMembershipWitnessAtArchive:${archive}:${blockHash}`, () =>
+        node.getBlockHashMembershipWitnessAtArchive({ archive }, blockHash),
       ),
     getPublicDataWitness: (referenceBlock, leafSlot) =>
       once(`getPublicDataWitness:${inspectBlockParameter(referenceBlock)}:${leafSlot}`, () =>

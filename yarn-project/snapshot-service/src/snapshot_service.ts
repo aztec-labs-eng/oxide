@@ -23,6 +23,7 @@ export type SnapshotService = Pick<
   | 'getTxReceipt'
   | 'getPrivateLogsByTags'
   | 'getBlockHashMembershipWitness'
+  | 'getBlockHashMembershipWitnessAtArchive'
   | 'getPublicDataWitness'
   | 'getL2ToL1Messages'
   | 'getL2ToL1MembershipWitness'

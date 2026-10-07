@@ -220,8 +220,8 @@ export async function signWithdrawFinalization(
     messageHash: Fr;
   },
 ): Promise<WithdrawalFinalizationOutput> {
-  const anchorBlockHashMembershipWitness = await chain.getBlockHashMembershipWitness(
-    args.archive.witnessReferenceBlockNumber,
+  const anchorBlockHashMembershipWitness = await chain.getBlockHashMembershipWitnessAtArchive(
+    { archive: args.archive.root },
     args.anchorBlockHash,
   );
   if (!anchorBlockHashMembershipWitness) {

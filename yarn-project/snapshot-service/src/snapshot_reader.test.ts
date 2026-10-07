@@ -1,6 +1,8 @@
 import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec-labs/foundation/branded-types';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { BlockHash, type L2BlockSource } from '@aztec-labs/stdlib/block';
 import { LogCursor, SiloedTag } from '@aztec-labs/stdlib/logs';
+import type { L1ToL2MessageSource } from '@aztec-labs/stdlib/messaging';
 import { MerkleTreeId } from '@aztec-labs/stdlib/trees';
 import { type MinedTxReceipt, TxHash, TxStatus } from '@aztec-labs/stdlib/tx';
 
@@ -16,6 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 
 import { AZTEC_VERSION } from './snapshot_meta.js';
 import { SnapshotReader } from './snapshot_reader.js';
+import { SnapshotWorldStateQueries } from './snapshot_world_state_queries.js';
 import { type TestSnapshot, makeTestSnapshot } from './test/test_snapshot.js';
 
 const CHECKPOINT_COUNT = 3;
@@ -78,6 +81,19 @@ describe('SnapshotReader', () => {
       expect((await snapshot.getBlock(block.number))!.hash).toEqual(hash);
       expect((await snapshot.getBlockData({ hash }))!.header.toBuffer()).toEqual(block.header.toBuffer());
       expect((await snapshot.getBlockData({ archive: block.archive.root }))!.blockHash).toEqual(hash);
+    });
+
+    it('reads an anchor by its hash, and rejects an anchor at another height', async () => {
+      const block = fixture.blocks[1];
+      const hash = await block.hash();
+      expect((await snapshot.getBlockData({ number: block.number, hash }))!.blockHash).toEqual(hash);
+      expect((await snapshot.getBlock({ number: block.number, hash }, { includeTransactions: true }))!.hash).toEqual(
+        hash,
+      );
+      await expect(
+        snapshot.getBlockData({ number: BlockNumber(1), hash: await fixture.blocks[2].hash() }),
+      ).rejects.toThrow('not the requested block');
+      expect(await snapshot.getBlockData({ number: block.number, hash: BlockHash.random() })).toBeUndefined();
     });
 
     it('serves the genesis block', async () => {
@@ -224,7 +240,6 @@ describe('SnapshotReader', () => {
     it('rejects a reference block the snapshot does not hold', async () => {
       const referenceBlock = await fixture.blocks[1].hash();
       await expect(snapshot.getPrivateLogsByTags({ tags: [tagOf(0)], referenceBlock })).resolves.toHaveLength(1);
-      const { BlockHash } = await import('@aztec-labs/stdlib/block');
       await expect(
         snapshot.getPrivateLogsByTags({ tags: [tagOf(0)], referenceBlock: BlockHash.random() }),
       ).rejects.toThrow();
@@ -245,16 +260,110 @@ describe('SnapshotReader', () => {
       );
     });
 
-    it('anchors an archive witness on the block after the pinned tip', async () => {
-      // The refund flows resolve an archive to `checkpointEndBlock + 1`, which is past the frozen tip and has no
-      // block of its own; the witness is against the archive as of the tip.
-      const tip = fixture.blocks[CHECKPOINT_COUNT - 1];
+    it('rejects an anchor-header witness at the block after the pinned tip, as the node does', async () => {
+      // A node needs the reference block itself, because the witness is against that block's `lastArchive`.
       const target = fixture.blocks[1];
-      const witness = (await snapshot.getBlockHashMembershipWitness(
-        BlockNumber(CHECKPOINT_COUNT + 1),
-        await target.hash(),
-      ))!;
-      await verifyArchiveMembership(await target.hash(), witness, markConstrained(tip.archive.root, 'test'));
+      await expect(
+        snapshot.getBlockHashMembershipWitness(BlockNumber(CHECKPOINT_COUNT + 1), await target.hash()),
+      ).rejects.toThrow('above the snapshot');
+    });
+
+    it('rejects an anchor-header witness at a reference block that the snapshot does not hold', async () => {
+      await expect(
+        snapshot.getBlockHashMembershipWitness(BlockHash.random(), await fixture.blocks[0].hash()),
+      ).rejects.toThrow('is not in the snapshot');
+    });
+    describe('at an exact archive root', () => {
+      it('proves a block hash against the archive of the pinned tip, with no block after it', async () => {
+        // The frozen chain stops at its tip, so the witness has to come from the tip's own archive.
+        const tip = fixture.blocks[CHECKPOINT_COUNT - 1];
+        expect(await snapshot.getBlockData(BlockNumber(CHECKPOINT_COUNT + 1))).toBeUndefined();
+        for (const target of [fixture.blocks[0], fixture.blocks[1], tip]) {
+          const witness = (await snapshot.getBlockHashMembershipWitnessAtArchive(
+            { archive: tip.archive.root },
+            await target.hash(),
+          ))!;
+          expect(witness.leafIndex).toBe(BigInt(target.number));
+          await verifyArchiveMembership(await target.hash(), witness, markConstrained(tip.archive.root, 'test'));
+        }
+      });
+
+      it('proves a block hash against the archive of an earlier checkpoint', async () => {
+        const checkpointEnd = fixture.blocks[1];
+        const target = fixture.blocks[0];
+        const witness = (await snapshot.getBlockHashMembershipWitnessAtArchive(
+          { archive: checkpointEnd.archive.root },
+          await target.hash(),
+        ))!;
+        await verifyArchiveMembership(
+          await target.hash(),
+          witness,
+          markConstrained(checkpointEnd.archive.root, 'test'),
+        );
+      });
+
+      it('returns undefined for a block hash that is not in the archive', async () => {
+        const checkpointEnd = fixture.blocks[1];
+        const later = fixture.blocks[2];
+        expect(
+          await snapshot.getBlockHashMembershipWitnessAtArchive(
+            { archive: checkpointEnd.archive.root },
+            await later.hash(),
+          ),
+        ).toBeUndefined();
+        expect(
+          await snapshot.getBlockHashMembershipWitnessAtArchive(
+            { archive: checkpointEnd.archive.root },
+            BlockHash.random(),
+          ),
+        ).toBeUndefined();
+      });
+
+      it('rejects an archive root that the snapshot does not know', async () => {
+        await expect(
+          snapshot.getBlockHashMembershipWitnessAtArchive({ archive: Fr.random() }, await fixture.blocks[0].hash()),
+        ).rejects.toThrow('is not in the snapshot');
+      });
+
+      it('rejects a root that the world state at the resolved block does not hold', async () => {
+        // A block store whose archive index points a root at a block with another archive. The root check comes
+        // before the leaf lookup, so the target is not reported as absent.
+        const block = await snapshot.getBlockData(fixture.blocks[1].number);
+        const queries = new SnapshotWorldStateQueries({
+          worldState: snapshot.getWorldState(),
+          blockSource: { getBlockData: () => Promise.resolve(block) } as unknown as L2BlockSource,
+          l1ToL2MessageSource: {} as L1ToL2MessageSource,
+          pinnedBlockNumber: fixture.meta.pinnedBlockNumber,
+        });
+        await expect(
+          queries.getBlockHashMembershipWitnessAtArchive({ archive: Fr.random() }, BlockHash.random()),
+        ).rejects.toThrow('is not available');
+      });
+
+      it('serves the genesis archive', async () => {
+        const witness = (await snapshot.getBlockHashMembershipWitnessAtArchive(
+          { archive: fixture.meta.genesisArchiveRoot },
+          fixture.meta.genesisBlockHash,
+        ))!;
+        expect(witness.leafIndex).toBe(0n);
+        await verifyArchiveMembership(
+          fixture.meta.genesisBlockHash,
+          witness,
+          markConstrained(fixture.meta.genesisArchiveRoot, 'test'),
+        );
+      });
+
+      it('uses only the archive when an in-process caller passes another selector as well', async () => {
+        const checkpointEnd = fixture.blocks[1];
+        const target = fixture.blocks[1];
+        const reference = { archive: checkpointEnd.archive.root, number: BlockNumber(CHECKPOINT_COUNT) };
+        const witness = (await snapshot.getBlockHashMembershipWitnessAtArchive(reference, await target.hash()))!;
+        await verifyArchiveMembership(
+          await target.hash(),
+          witness,
+          markConstrained(checkpointEnd.archive.root, 'test'),
+        );
+      });
     });
 
     it('has no archive witness at the genesis block', async () => {

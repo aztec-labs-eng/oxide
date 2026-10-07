@@ -80,6 +80,18 @@ describe('startSnapshotServer', () => {
     ).rejects.toThrow('above the snapshot');
   });
 
+  it('serves an archive witness at the archive of the pinned tip, and accepts only an archive selector', async () => {
+    const tip = fixture.blocks[fixture.blocks.length - 1];
+    const target = fixture.blocks[0];
+    const witness = await client.getBlockHashMembershipWitnessAtArchive(
+      { archive: tip.archive.root },
+      await target.hash(),
+    );
+    expect(witness!.leafIndex).toBe(BigInt(target.number));
+    const withNumber = { archive: tip.archive.root, number: tip.number } as unknown as { archive: Fr };
+    await expect(client.getBlockHashMembershipWitnessAtArchive(withNumber, await target.hash())).rejects.toThrow();
+  });
+
   it('answers a method outside the snapshot subset with a method-not-found error', async () => {
     const response = await fetch(`${server.url}`, {
       method: 'POST',
@@ -188,6 +200,11 @@ async function makeWireCases(fixture: TestSnapshot): Promise<WireCase[]> {
       method: 'getBlockHashMembershipWitness',
       name: 'archive membership witness',
       args: [block.number, await earlier.hash()],
+    },
+    {
+      method: 'getBlockHashMembershipWitnessAtArchive',
+      name: 'archive membership witness at an exact archive root',
+      args: [{ archive: fixture.blocks[fixture.blocks.length - 1].archive.root }, await earlier.hash()],
     },
     { method: 'getPublicDataWitness', name: 'public data witness', args: [block.number, slot] },
     {

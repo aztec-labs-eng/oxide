@@ -176,8 +176,8 @@ export async function buildFrozenNotesRefundProof(
     }),
   );
 
-  const frozenTipMembershipWitness = await args.chain.getBlockHashMembershipWitness(
-    args.archive.witnessReferenceBlockNumber,
+  const frozenTipMembershipWitness = await args.chain.getBlockHashMembershipWitnessAtArchive(
+    { archive: args.archive.root },
     frozenTipHash,
   );
   if (!frozenTipMembershipWitness) {
