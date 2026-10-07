@@ -4,12 +4,7 @@ import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { InboxContract } from '@aztec/ethereum/contracts';
 import { retryUntil } from '@aztec/foundation/retry';
 
-import {
-  OperationExecutorAbi,
-  OxidePortalAbi,
-  UnprocessedDepositRefundVerifierAbi,
-  deployOperationExecutor,
-} from '@oxide/l1-contracts';
+import { OperationExecutorAbi, OxidePortalAbi, UnprocessedDepositRefundVerifierAbi } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import {
   buildRefundFrozenDepositPortalCalldata,
@@ -17,12 +12,9 @@ import {
   buildRefundUnprocessedDepositPortalCalldata,
 } from '@oxide/oxide-client/atlatl/index.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
+import { refundBroadcastOperation } from '@oxide/oxide-client/exit_operation.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
-import {
-  type BroadcastL1Operation,
-  L1OperationCondition,
-  computeL1OperationId,
-} from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
@@ -149,8 +141,8 @@ describe.each([
 
     const carolRefundRecipient = await rollupSetup.refundRecipient(carol);
     const daveRefundRecipient = await rollupSetup.refundRecipient(dave);
-    const executor = await deployOperationExecutor(l1Client);
-    // The OperationExecutor collects the tip and the subsidy, then pays the relayer that ran the operation.
+    // The deployment's OperationExecutor collects the tip and the subsidy, then pays the relayer that ran the operation.
+    const executor = portal.operationExecutorAddress;
     const executorCallFor = (recipient: EthAddress) =>
       plainExecutorCall(portal, recipient, {
         relayerTip: refundTip,
@@ -230,12 +222,13 @@ describe.each([
     logger.info('Relayer started');
 
     for (const item of requests) {
-      const operation: BroadcastL1Operation = {
-        target: portal.portal.address,
-        payoutToken: EthAddress.fromString(portal.token.address),
-        calldata: Buffer.from(item.calldata.slice(2), 'hex'),
-        condition: L1OperationCondition.immediate(),
-      };
+      const operation = refundBroadcastOperation(
+        {
+          withdrawalSubsidy: portal.withdrawalSubsidyAddress,
+          payoutToken: EthAddress.fromString(portal.token.address),
+        },
+        item.calldata,
+      );
       const operationId = computeL1OperationId(operation);
       const [quotedBlock] = await l1Client.simulateBlocks({
         blocks: [

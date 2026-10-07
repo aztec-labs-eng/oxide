@@ -19,11 +19,11 @@ import {
   SwapRoute,
   deploySwapEscrowFactory,
   encodeSwapEscrowDeploy,
-  encodeWithdrawalBroadcast,
   predictSwapEscrowAddress,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1OperationPair } from '@oxide/oxide-client/broadcaster.js';
+import { withdrawalBroadcastOperation } from '@oxide/oxide-client/exit_operation.js';
 import {
   type SwapOnWithdrawArgs,
   assertSwapEscrowDeployable,
@@ -254,12 +254,10 @@ describe('e2e_swap_on_withdraw', () => {
           calldata: deployCalldata,
           condition: swapCondition,
         };
-        const withdrawalOperation = {
-          target: portal.portal.address,
+        const withdrawalOperation = withdrawalBroadcastOperation({
+          withdrawalSubsidy: portal.withdrawalSubsidyAddress,
           payoutToken: dai,
-          calldata: Buffer.from(encodeWithdrawalBroadcast().slice(2), 'hex'),
-          condition: L1OperationCondition.messageInOutbox(),
-        };
+        });
         const { receipt } = await portal
           .prebuiltOps(swap.operation)
           .submit(alice, [broadcastL1OperationPair(broadcaster, [withdrawalOperation, swapOperation])]);

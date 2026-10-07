@@ -40,7 +40,6 @@ import {
   encodeDepositIntentData,
   encodeMetadataUpdateProofs,
   encodeUserRecordMetadata,
-  encodeWithdrawalBroadcast,
   getSipaSweeps,
   getUserRecord,
   hasUserRecord,
@@ -66,6 +65,7 @@ import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { NameNotificationTestContract } from '@oxide/noir-contracts.js/NameNotificationTest';
 import { buildRefundFrozenNotesPortalCalldata } from '@oxide/oxide-client/atlatl/index.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
+import { refundBroadcastOperation, withdrawalBroadcastOperation } from '@oxide/oxide-client/exit_operation.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import { type SipaEvent, notifySipaRecipient } from '@oxide/oxide-client/sipa_events.js';
 import {
@@ -551,13 +551,12 @@ export class MetadataMigrationHarness {
     if (!sourceBroadcaster) {
       throw new Error('Only a source on the destination rollup can withdraw to the SIPA');
     }
-    // The relayer rebuilds the withdrawal from the burn, so the broadcast gives only the portal and `withdraw`.
-    const operation: BroadcastL1Operation = {
-      target: source.portal.address,
+    // The relayer rebuilds the withdrawal from the burn, so the broadcast gives only the source's withdrawal subsidy and
+    // `withdraw`.
+    const operation = withdrawalBroadcastOperation({
+      withdrawalSubsidy: source.withdrawalSubsidyAddress,
       payoutToken: EthAddress.fromString(source.token.address),
-      calldata: Buffer.from(encodeWithdrawalBroadcast().slice(2), 'hex'),
-      condition: L1OperationCondition.messageInOutbox(),
-    };
+    });
     const { receipt } = await source
       .withdrawOps(recipient, EthAddress.fromString(sipa), userFundsAmount, SOURCE_TIP)
       .submit(recipient, [broadcastL1Operation(sourceBroadcaster, operation), ...calls]);
@@ -597,12 +596,10 @@ export class MetadataMigrationHarness {
         resolveSpendMetadata: source.resolveSpendMetadata,
       },
     );
-    return {
-      target: source.portal.address,
-      payoutToken: EthAddress.fromString(source.token.address),
-      calldata: Buffer.from(calldata.slice(2), 'hex'),
-      condition: L1OperationCondition.immediate(),
-    };
+    return refundBroadcastOperation(
+      { withdrawalSubsidy: source.withdrawalSubsidyAddress, payoutToken: EthAddress.fromString(source.token.address) },
+      calldata,
+    );
   }
 
   /** Two notifications to the recipient: one with a wrong salt, one with a wrong intent hash. */

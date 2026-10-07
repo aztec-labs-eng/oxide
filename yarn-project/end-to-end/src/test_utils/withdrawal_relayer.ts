@@ -4,10 +4,11 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import type { TxReceipt } from '@aztec/stdlib/tx';
 
-import { WithdrawalSubsidyAbi, encodeWithdrawalBroadcast } from '@oxide/l1-contracts';
+import { WithdrawalSubsidyAbi } from '@oxide/l1-contracts';
 import type { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
-import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { withdrawalBroadcastOperation } from '@oxide/oxide-client/exit_operation.js';
+import { computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type PendingL1Operation, type SqliteStateStore } from '@oxide/oxide-relayer';
 
@@ -169,8 +170,8 @@ export async function depositAndStoreFor(
 
 /**
  * The first account, or `withdrawal.from`, burns `amount` to `l1Recipient` and broadcasts the withdrawal as one L2 tx.
- * The broadcast carries no withdrawal fields: it pins the Portal and the `withdraw` selector, and the relayer rebuilds
- * the call in full once the burn's message is consumable.
+ * The broadcast carries no withdrawal fields: it names the withdrawal subsidy, which forwards to the Portal, and the
+ * `withdraw` selector, and the relayer rebuilds the call in full once the burn's message is consumable.
  */
 export async function withdrawWithBroadcast(
   rollupSetup: RollupSetup,
@@ -179,13 +180,11 @@ export async function withdrawWithBroadcast(
   withdrawal: { from?: AztecAddress; l1Recipient: EthAddress; amount: bigint; processorTip: bigint; proverTip: bigint },
 ): Promise<{ operationId: Hex; broadcastCalldata: Buffer; receipt: TxReceipt }> {
   const alice = withdrawal.from ?? rollupSetup.context.accounts[0];
-  const broadcastCalldata = Buffer.from(encodeWithdrawalBroadcast().slice(2), 'hex');
-  const operation = {
-    target: portal.portal.address,
+  const operation = withdrawalBroadcastOperation({
+    withdrawalSubsidy: portal.withdrawalSubsidyAddress,
     payoutToken: EthAddress.fromString(portal.token.address),
-    calldata: broadcastCalldata,
-    condition: L1OperationCondition.messageInOutbox(),
-  };
+  });
+  const broadcastCalldata = operation.calldata;
   const { receipt } = await portal
     .withdrawOps(alice, withdrawal.l1Recipient, withdrawal.amount, withdrawal.processorTip, withdrawal.proverTip)
     .submit(alice, [broadcastL1Operation(broadcaster, operation)]);
