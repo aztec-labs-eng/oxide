@@ -178,6 +178,8 @@ export const ManagedLabelSchema = z.strictObject({
     .optional(),
   swapEscrowFactory: NonzeroAddress.optional(),
   swapEscrowFactoryV2: NonzeroAddress.optional(),
+  cctpBridgeEscrowFactory: NonzeroAddress.optional(),
+  acrossBridgeEscrowFactory: NonzeroAddress.optional(),
   testFunding: z
     .strictObject({ epoch: z.number().int().min(0), depositAmount: Uint, withdrawalAmount: Uint })
     .optional(),

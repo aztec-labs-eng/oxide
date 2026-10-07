@@ -165,6 +165,12 @@ export function addManifestResource(
           : {}),
         ...(label.config.swapEscrowFactory ? { swapEscrowFactory: label.config.swapEscrowFactory } : {}),
         ...(label.config.swapEscrowFactoryV2 ? { swapEscrowFactoryV2: label.config.swapEscrowFactoryV2 } : {}),
+        ...(label.config.cctpBridgeEscrowFactory
+          ? { cctpBridgeEscrowFactory: label.config.cctpBridgeEscrowFactory }
+          : {}),
+        ...(label.config.acrossBridgeEscrowFactory
+          ? { acrossBridgeEscrowFactory: label.config.acrossBridgeEscrowFactory }
+          : {}),
         enclaveUrl,
         pcr0: artifacts.enclave.pcr0,
         chainId: spec.l1.chainId,

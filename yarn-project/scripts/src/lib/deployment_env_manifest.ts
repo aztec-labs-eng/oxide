@@ -81,6 +81,8 @@ export type Deployment = SharedConfig & {
   relayerAddress?: string;
   swapEscrowFactory?: string;
   swapEscrowFactoryV2?: string;
+  cctpBridgeEscrowFactory?: string;
+  acrossBridgeEscrowFactory?: string;
   registrationController?: string;
 };
 
@@ -94,8 +96,8 @@ export function emptyManifest(): DeploymentEnvManifest {
 }
 
 /** The fields a republish of a known portal may change. The writer owns `deployedAt` and `updatedAt`; every other
- *  field of the stored entry is frozen. `swapEscrowFactoryV2` is a standalone contract that no other contract of the
- *  entry binds: the wallet records the factory on each withdrawal it opens, so a moved factory serves new withdrawals
+ *  field of the stored entry is frozen. `swapEscrowFactoryV2`, `cctpBridgeEscrowFactory` and
+ *  `acrossBridgeEscrowFactory` are standalone contracts that no other contract of the entry binds: the wallet records the factory on each withdrawal it opens, so a moved factory serves new withdrawals
  *  and leaves the open ones on the factory they were opened with. The wallet computes the escrow address from the
  *  factory's `Args` layout, so a factory may move only to a factory with the same layout. A new layout needs a new
  *  key: `swapEscrowFactory` names the factory before `daiForGas` and is frozen, because older wallets still read it. */
@@ -108,6 +110,8 @@ const MUTABLE_FIELDS: ReadonlySet<string> = new Set([
   'relayerAddress',
   'firstProverProofSubmitter',
   'swapEscrowFactoryV2',
+  'cctpBridgeEscrowFactory',
+  'acrossBridgeEscrowFactory',
 ]);
 
 /** The fields the env provisions after the first publish: a stored zero address or empty string may take a real

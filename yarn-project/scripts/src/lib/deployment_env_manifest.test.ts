@@ -104,6 +104,24 @@ describe('upsertDeployment', () => {
     expect(after.deployments[1]).toEqual(v2);
   });
 
+  it('allows a republish to move stored bridge escrow factories', () => {
+    const stored = deployment('v1', 0x1000, {
+      cctpBridgeEscrowFactory: addr(0x30),
+      acrossBridgeEscrowFactory: addr(0x31),
+    });
+    const republish = deployment('v1', 0x1000, {
+      cctpBridgeEscrowFactory: addr(0x32),
+      acrossBridgeEscrowFactory: addr(0x33),
+    });
+    const after = upsertDeployment(manifest(stored), republish, LATER);
+    expect(after.deployments[0]).toEqual({
+      ...stored,
+      cctpBridgeEscrowFactory: addr(0x32),
+      acrossBridgeEscrowFactory: addr(0x33),
+      updatedAt: LATER,
+    });
+  });
+
   it('refuses a republish that moves a stored swapEscrowFactory, which older wallets read', () => {
     const stored = deployment('v1', 0x1000, { swapEscrowFactory: addr(0x30) });
     const republish = deployment('v1', 0x1000, { swapEscrowFactory: addr(0x32) });
