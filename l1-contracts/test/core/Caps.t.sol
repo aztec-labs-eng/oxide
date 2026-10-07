@@ -5,7 +5,7 @@ import {Caps} from "@core/Caps.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
 contract CapsHarness is Caps {
-  constructor(uint256 _txAmountCap, uint256 _rate, uint256 _globalLimit) Caps(_txAmountCap, _rate, _globalLimit) {}
+  constructor(uint128 _txAmountCap, uint256 _rate, uint256 _globalLimit) Caps(_txAmountCap, _rate, _globalLimit) {}
 
   function markUsage(uint256 _amount) external {
     _markUsage(_amount);
@@ -16,7 +16,7 @@ contract CapsTest is Test {
   CapsHarness internal caps;
   CapsHarness internal prodCaps;
 
-  uint256 internal constant TX_AMOUNT_CAP = 2583 ether;
+  uint128 internal constant TX_AMOUNT_CAP = 2583 ether;
   uint256 internal constant RATE = 1 ether;
   uint256 internal constant GLOBAL_LIMIT = 10_000 ether;
 
@@ -53,6 +53,22 @@ contract CapsTest is Test {
   function test_markUsage_revertsWhenOverTxLimit() public {
     vm.expectRevert(Errors.Caps__TxLimitSurpassed.selector);
     caps.markUsage(TX_AMOUNT_CAP + 1);
+  }
+
+  function test_markUsage_enforcesEachInstancesOwnTxLimit() public {
+    CapsHarness small = new CapsHarness(100 ether, RATE, GLOBAL_LIMIT);
+    CapsHarness large = new CapsHarness(200 ether, RATE, GLOBAL_LIMIT);
+
+    small.markUsage(100 ether);
+    large.markUsage(200 ether);
+    large.markUsage(150 ether);
+
+    vm.expectRevert(Errors.Caps__TxLimitSurpassed.selector);
+    small.markUsage(150 ether);
+    vm.expectRevert(Errors.Caps__TxLimitSurpassed.selector);
+    small.markUsage(100 ether + 1);
+    vm.expectRevert(Errors.Caps__TxLimitSurpassed.selector);
+    large.markUsage(200 ether + 1);
   }
 
   function test_markUsage_revertsWhenOverGlobalLimit() public {

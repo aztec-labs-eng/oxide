@@ -5,14 +5,14 @@ import {Math} from "@oz/utils/math/Math.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
 abstract contract Caps {
-  uint256 public immutable TX_AMOUNT_CAP;
+  uint128 public immutable TX_AMOUNT_CAP;
   uint256 public immutable RATE;
   uint256 public immutable GLOBAL_LIMIT;
 
   uint256 public $lastUpdatedTime;
   uint256 public $cachedAvailable;
 
-  constructor(uint256 _txAmountCap, uint256 _rate, uint256 _globalLimit) {
+  constructor(uint128 _txAmountCap, uint256 _rate, uint256 _globalLimit) {
     TX_AMOUNT_CAP = _txAmountCap;
     RATE = _rate;
     GLOBAL_LIMIT = _globalLimit;

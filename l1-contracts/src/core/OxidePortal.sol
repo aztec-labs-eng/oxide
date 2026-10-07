@@ -99,7 +99,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     IRegistry _registry,
     uint256 _rollupVersion,
     RefundVerifiers memory _verifiers,
-    uint256 _txAmountCap,
+    uint128 _txAmountCap,
     uint256 _rate,
     uint256 _globalLimit
   ) Caps(_txAmountCap, _rate, _globalLimit) Ownable(_owner) {

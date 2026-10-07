@@ -76,7 +76,7 @@ abstract contract OxidePortalBase is Test {
   uint256 internal constant DEFAULT_CHECKPOINT_NUMBER = 11;
   bytes32 internal constant DEFAULT_ARCHIVE_ROOT = bytes32(uint256(0xA11CE));
 
-  uint256 internal constant TX_AMOUNT_CAP = 2583 ether;
+  uint128 internal constant TX_AMOUNT_CAP = 2583 ether;
   uint256 internal constant RATE = 1 ether;
   uint256 internal constant GLOBAL_LIMIT = 500_000 ether;
 

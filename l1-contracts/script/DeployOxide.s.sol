@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {SafeCast} from "@oz/utils/math/SafeCast.sol";
 import {OxideScript} from "./OxideScript.sol";
 import {console} from "forge-std/console.sol";
 
@@ -66,7 +67,7 @@ contract DeployOxide is OxideScript {
     uint256 rollupVersion;
     address nameRegistry;
     address sipaFactory;
-    uint256 txAmountCap;
+    uint128 txAmountCap;
     uint256 rate;
     uint256 globalLimit;
     AggregatorV3Interface priceFeed;
@@ -83,7 +84,7 @@ contract DeployOxide is OxideScript {
     i.rollupVersion = _envUint("OXIDE_ROLLUP_VERSION");
     i.nameRegistry = _envAddress("OXIDE_NAME_REGISTRY");
     i.sipaFactory = _envAddress("OXIDE_SIPA_FACTORY");
-    i.txAmountCap = _envOr("OXIDE_TX_AMOUNT_CAP", DEFAULT_TX_AMOUNT_CAP);
+    i.txAmountCap = SafeCast.toUint128(_envOr("OXIDE_TX_AMOUNT_CAP", DEFAULT_TX_AMOUNT_CAP));
     i.rate = _envOr("OXIDE_RATE", uint256(50_000e18) / 86_400);
     i.globalLimit = _envOr("OXIDE_GLOBAL_LIMIT", uint256(50_000e18));
     i.priceFeed = AggregatorV3Interface(_envAddress("OXIDE_PRICE_FEED"));
