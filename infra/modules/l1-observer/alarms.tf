@@ -1,13 +1,14 @@
 # ---------- L1 observer alarms ----------
 
 # These alarms read only metrics the observer already publishes. The observer runs every 5 minutes and records each
-# gauge once per run. The balances are sums over every contract of one kind in the manifest, which is one contract
-# per kind while an environment runs one portal.
+# gauge once per run. Balance gauges are grouped by the token that each contract uses. The configured token symbol
+# keeps existing threshold alarms on the environment payout token when the manifest includes other portal tokens.
 #
 # The frozen and balance alarms ignore missing data: a late run leaves a window empty, and that must not clear a
 # state that holds until someone acts. The stopped alarm reports a lasting gap.
 locals {
   observer_where         = "WHERE \"service.name\" = 'oxide-l1-observer' AND \"deployment.environment.name\" = '${var.deployment_env_name}'"
+  observer_token_where   = var.token_symbol == "" ? local.observer_where : "${local.observer_where} AND \"oxide.l1_observer.token_symbol\" = '${var.token_symbol}'"
   observer_dims_base     = "\"deployment.environment.name\", \"service.name\", \"service.version\""
   observer_dims_token    = "\"deployment.environment.name\", \"oxide.l1_observer.token_symbol\", \"service.name\""
   observer_dims_label    = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"service.name\""
@@ -16,10 +17,10 @@ locals {
 
   observer_alarm_mi = {
     portal_frozen      = "SELECT MAX(\"oxide.l1_observer.portal.frozen\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_base}) ${local.observer_where}"
-    deposit_subsidy    = "SELECT MIN(\"oxide.l1_observer.deposit_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${local.observer_where}"
-    withdrawal_subsidy = "SELECT MIN(\"oxide.l1_observer.withdrawal_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${local.observer_where}"
-    escrow_balance     = "SELECT MAX(\"oxide.l1_observer.portal_escrow_balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${local.observer_where}"
-    fpc_funder_bounty  = "SELECT MIN(\"oxide.l1_observer.fpc_funder.bounty\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${local.observer_where}"
+    deposit_subsidy    = "SELECT MIN(\"oxide.l1_observer.deposit_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${local.observer_token_where}"
+    withdrawal_subsidy = "SELECT MIN(\"oxide.l1_observer.withdrawal_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${local.observer_token_where}"
+    escrow_balance     = "SELECT MAX(\"oxide.l1_observer.portal_escrow_balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${local.observer_token_where}"
+    fpc_funder_bounty  = "SELECT MIN(\"oxide.l1_observer.fpc_funder.bounty\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${local.observer_token_where}"
     proven_tip_overdue = "SELECT MAX(\"oxide.l1_observer.l2.proven_tip_overdue\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     check_failed       = "SELECT SUM(\"oxide.l1_observer.check.failed\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_check}) ${local.observer_where}"
     unclaimed          = "SELECT MAX(\"oxide.l1_observer.withdrawal.unclaimed\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
