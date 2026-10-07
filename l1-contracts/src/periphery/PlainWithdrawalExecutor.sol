@@ -7,6 +7,7 @@ import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {FeeChargingExecutorBase} from "@periphery/FeeChargingExecutorBase.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
+import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
@@ -24,7 +25,9 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
     address _subsidyOwner,
     AggregatorV3Interface _priceFeed
   ) FeeChargingExecutorBase(_portal, _fee, _feeBeneficiary) {
-    SUBSIDY = new PlainWithdrawalSubsidy(_subsidyOwner, ASSET, address(this), _priceFeed);
+    SUBSIDY = new PlainWithdrawalSubsidy(
+      _subsidyOwner, ASSET, _portal, address(this), _fee, keccak256(type(OperationExecutor).runtimeCode), _priceFeed
+    );
   }
 
   // solhint-disable-next-line oxide/no-comments

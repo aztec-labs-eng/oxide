@@ -8,6 +8,7 @@ import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
+import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 
@@ -104,21 +105,23 @@ contract PlainWithdrawalExecutorTest is Test {
     );
   }
 
-  function testPaysTheWithdrawalSubsidyToTheTipRecipient() external {
+  function testPaysNoWithdrawalSubsidyOutsideARelayThroughTheSubsidy() external {
     vm.prank(OWNER);
     subsidy.setFlowPricing(WITHDRAWAL, PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 100 ether}));
     asset.mint(address(subsidy), 100 ether);
     asset.mint(address(executor), 10 ether);
     vm.fee(10 gwei);
     vm.txGasPrice(10 gwei);
-    uint256 quoted = subsidy.quoteSubsidy(WITHDRAWAL);
-    assertGt(quoted, 0, "the subsidy must quote a payout");
+    assertGt(subsidy.quoteSubsidy(WITHDRAWAL, 100_000), 0, "the subsidy is configured");
 
     vm.prank(PORTAL);
     executor.execute(WITHDRAWAL, 10 ether, abi.encode(RECIPIENT, 1 ether), abi.encodePacked(TIP_RECIPIENT));
 
     assertEq(asset.balanceOf(RECIPIENT), 9 ether);
-    assertEq(asset.balanceOf(TIP_RECIPIENT), 1 ether + quoted);
+    assertEq(
+      asset.balanceOf(TIP_RECIPIENT), 1 ether, "only the subsidy's meter pays, so the tip recipient gets the tip"
+    );
+    assertEq(asset.balanceOf(address(subsidy)), 100 ether);
   }
 
   function testPaysTheFeeBeforeTheTipAndTheRecipient() external {
@@ -131,6 +134,11 @@ contract PlainWithdrawalExecutorTest is Test {
     assertEq(asset.balanceOf(RECIPIENT), 6 ether);
   }
 
+  function testBindsTheSubsidyToTheFee() external {
+    PlainWithdrawalExecutor charging = new PlainWithdrawalExecutor(PORTAL, 1 ether, BENEFICIARY, OWNER, priceFeed);
+    assertEq(charging.SUBSIDY().EXECUTOR_FEE(), 1 ether);
+  }
+
   function testRejectsATipAboveTheAmountAfterTheFee() external {
     PlainWithdrawalExecutor charging = new PlainWithdrawalExecutor(PORTAL, 1 ether, BENEFICIARY, OWNER, priceFeed);
     asset.mint(address(charging), 10 ether);
@@ -141,6 +149,9 @@ contract PlainWithdrawalExecutorTest is Test {
 
   function testCreatesAWithdrawalSubsidyBoundToItself() external view {
     assertEq(subsidy.EXECUTOR(), address(executor));
+    assertEq(subsidy.PORTAL(), PORTAL);
+    assertEq(subsidy.EXECUTOR_FEE(), 0);
+    assertEq(subsidy.OPERATION_EXECUTOR_CODEHASH(), keccak256(type(OperationExecutor).runtimeCode));
     assertEq(address(subsidy.TOKEN()), address(asset));
     assertEq(address(subsidy.PRICE_FEED()), address(priceFeed));
     assertEq(subsidy.owner(), OWNER);
