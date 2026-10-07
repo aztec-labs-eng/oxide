@@ -17,7 +17,7 @@ project="$relayer_root/infra/relayer/runtime"
 relayer_tf_outputs runtime > "$relayer_out/runtime-previous.json"
 existing=$(jq 'length' "$relayer_out/runtime-previous.json")
 if [[ $existing -gt 0 ]]; then
-  relayer_check_outputs runtime "$relayer_out/runtime-previous.json"
+  relayer_check_outputs runtime "$relayer_out/runtime-previous.json" previous
 fi
 plan="$relayer_out/runtime.tfplan"
 if [[ $phase != apply-plan ]]; then

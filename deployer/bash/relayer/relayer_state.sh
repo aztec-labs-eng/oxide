@@ -10,7 +10,7 @@ case "$3" in
       relayer_tf_init "$kind"
       relayer_tf_outputs "$kind" > "$relayer_out/$kind-previous.json"
       if [[ $(jq 'length' "$relayer_out/$kind-previous.json") -gt 0 ]]; then
-        relayer_check_outputs "$kind" "$relayer_out/$kind-previous.json"
+        relayer_check_outputs "$kind" "$relayer_out/$kind-previous.json" previous
       fi
     done
     ;;
