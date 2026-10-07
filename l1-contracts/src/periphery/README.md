@@ -22,13 +22,13 @@ No contract can read the EIP-3529 refund of its transaction. Thus the subsidy su
 
 The subsidy does not subtract a refund of 4,800 gas in two cases. In these cases, `subsidyGas` can be more than `gasUsed`, which [Why no farming holds](../../../engineering-design-docs/relayer.md#why-no-farming-holds) does not allow:
 - The payment that empties the subsidy's balance. This occurs once for each top-up.
-- A metadata update that clears `l2Address` or `resolverOperator`. No other field of the user record can be zero, so one update gets at most 9,600 gas.
+- A metadata update that clears a field of the user record. This occurs for each cleared field.
 
-`UpdateMetadataSIPAClearedFieldsTest` in [UpdateMetadataSIPA.t.sol](../../test/periphery/UpdateMetadataSIPA.t.sol) relays the cheapest known form of this update: it clears both fields of an existing record, with a k1 signature and no name-portal message. A cheaper update makes the 9,600 gas a larger part of `subsidyGas`. The test checks that:
-- `subsidyGas` is at most 9,600 gas more than `gasUsed`.
+`UpdateMetadataSIPAClearedFieldsTest` in [UpdateMetadataSIPA.t.sol](../../test/periphery/UpdateMetadataSIPA.t.sol) relays the cheapest known form of this update: it clears every field that the registry lets it clear, with a k1 signature and no name-portal message. A cheaper update makes these refunds a larger part of `subsidyGas`. The test checks that:
+- `subsidyGas` is at most these refunds more than `gasUsed`.
 - A farmer who relays this update loses money at the worst gas price, with `targetRelayerProfit` 0.1 DAI and `maxSubsidyPerOperation` 12 DAI. At this gas price, `maxSubsidyPerOperation` starts to limit the subsidy. Below it, the farmer's gain increases with the gas price. Above it, the gain decreases.
 
-The margin is small. The test logs it with `-vv`, and fails at `maxSubsidyPerOperation` 13 DAI or at `targetRelayerProfit` 0.117 DAI. Before you increase either value, set the new value in the test.
+The margin is small. The test logs it with `-vv`, and fails at `maxSubsidyPerOperation` 13 DAI or at `targetRelayerProfit` 0.117 DAI. Before you increase either value, set the new value in the test. A new registry or controller (`NameRegistry.updateAccountMetadataRegistry`) can let an update clear more fields. Before you bind one, run this test against it.
 
 ## Subsidy gas ceilings
 
