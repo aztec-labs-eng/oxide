@@ -339,4 +339,52 @@ describe('EpochProfitTracker', () => {
     // The proof records a capture on each of the three portals.
     expect(decision.details?.totalGas).toBe(EPOCH_GAS + 3n * 50_000n);
   });
+
+  it('submits when the rewards of all portals together pay for the proof, but no portal alone does', async () => {
+    const makePortal = (subsidy: bigint): EarlySubmitPortalConfig =>
+      ({
+        context: { l1Portal: EthAddress.random(), token, l2Portal: undefined, proverSubsidy: EthAddress.random() },
+        adaptor: {},
+        quoteProverSubsidy: () => Promise.resolve(subsidy),
+      }) as unknown as EarlySubmitPortalConfig;
+    const claimFor = (p: EarlySubmitPortalConfig, tip: bigint): DiscoveredClaim =>
+      ({
+        portalId: portalId(p.context.l1Portal),
+        checkpointNumber: CheckpointNumber(1),
+        rewardContext: { tip } as any,
+        txRef: {} as any,
+        withdrawalIndex: 0,
+        leafId: 1n,
+      }) as DiscoveredClaim;
+
+    // Each portal quotes its own subsidy. Portal A pays 0.50 + 0.30 and portal B pays 0.40 + 0.20. Each is below
+    // the 1.28 gas cost of the proof, but together they pay 1.40.
+    const a = makePortal(usd(0n, 30n));
+    const b = makePortal(usd(0n, 20n));
+    const claimOnA = claimFor(a, usd(0n, 50n));
+    const claimOnB = claimFor(b, usd(0n, 40n));
+
+    const evaluate = (claims: DiscoveredClaim[]) =>
+      new EpochProfitTracker({
+        discoverer: { discover: () => Promise.resolve(claims) } as any,
+        portal: portalContract,
+        portals: [a, b],
+        priceOracle,
+        getEffectiveGasPriceWei,
+        submitEpochProofGasModel: EPOCH_GAS_MODEL,
+        claimProverTipsGasModel: NO_CLAIM_GAS_MODEL,
+        firstProverCaptureGas: NO_CAPTURE_GAS,
+        minEpochProfit: 0n,
+        minEpochProfitMarginBps: 0n,
+        provingCostPerCheckpoint: 0n,
+      } satisfies EpochProfitTrackerOptions).evaluate(EpochNumber(1), checkpoints(1));
+
+    await expect(evaluate([claimOnA])).resolves.toMatchObject({ submit: false });
+    await expect(evaluate([claimOnB])).resolves.toMatchObject({ submit: false });
+
+    const decision = await evaluate([claimOnA, claimOnB]);
+    expect(decision.submit).toBe(true);
+    expect(decision.details?.totalRewardValue).toBe(usd(1n, 40n));
+    expect(decision.details?.profit).toBe(usd(0n, 12n));
+  });
 });

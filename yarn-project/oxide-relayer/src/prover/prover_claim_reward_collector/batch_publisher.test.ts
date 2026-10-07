@@ -100,6 +100,31 @@ describe('BatchPublisher', () => {
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ to: l1Portal.toString(), gas: GAS, ...FEES }));
   });
 
+  it('simulates and sends each batch on its own portal, with that portal subsidy', async () => {
+    const makePortal = () => {
+      const address = EthAddress.random();
+      const proverSubsidy = EthAddress.random();
+      const simulate = jest.fn((_args: any, _opts: any) => Promise.resolve());
+      const config = {
+        context: { l1Portal: address, proverSubsidy },
+        contract: { address, getContract: () => ({ simulate: { claimProverTips: simulate } }) },
+      } as unknown as ProverClaimPortalConfig;
+      return { address, proverSubsidy, simulate, config };
+    };
+    const a = makePortal();
+    const b = makePortal();
+    const publisher = build({ confirmations: 0n });
+
+    await publisher.publish(a.config, [claim], FEES);
+    await publisher.publish(b.config, [claim], FEES);
+
+    expect(send.mock.calls.map(([request]) => request.to)).toEqual([a.address.toString(), b.address.toString()]);
+    for (const { simulate, proverSubsidy } of [a, b]) {
+      expect(simulate).toHaveBeenCalledTimes(1);
+      expect(simulate.mock.calls[0][0][0]).toBe(proverSubsidy.toString());
+    }
+  });
+
   it('publish resolves at mined; confirmed resolves only once the tx is confirmations blocks deep', async () => {
     const publisher = build();
     const { confirmed } = await publisher.publish(portal, [claim], FEES); // resolves at mined
