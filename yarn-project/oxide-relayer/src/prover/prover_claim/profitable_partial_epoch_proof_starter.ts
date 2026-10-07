@@ -24,8 +24,12 @@ export interface ProfitablePartialEpochProofStarterConfig {
   proverNodeUrl: string;
   /** API key of the prover node's admin API, sent as `x-api-key`. */
   proverNodeApiKey?: string;
-  portalAddress: EthAddress;
-  proverSubsidyAddress: EthAddress;
+  /**
+   * The portals whose claims make a proof profitable. They must all settle on the rollup that the prover node
+   * proves, and the prover node must submit through a submitter that records a first-prover capture on each of them.
+   * The first one tells which checkpoints are already proven.
+   */
+  portals: { portalAddress: EthAddress; proverSubsidyAddress: EthAddress }[];
   l1Client: PublicClient;
   priceOracle: PriceOracle;
   /** Epoch-level early-submit thresholds for the whole partial epoch. */
@@ -50,16 +54,18 @@ export class ProfitablePartialEpochProofStarter {
     // node's `node_*`.
     const proverNode = createProverNodeAdminClient(config.proverNodeUrl, {}, undefined, config.proverNodeApiKey);
 
-    const portals = [
-      await createPortalConfig({
-        portal: new OxidePortalContract(config.l1Client, config.portalAddress),
-        proverSubsidy: config.proverSubsidyAddress,
-      }),
-    ];
+    if (config.portals.length === 0) {
+      throw new Error('Early proof starter needs at least one portal');
+    }
+    const contracts = config.portals.map(entry => new OxidePortalContract(config.l1Client, entry.portalAddress));
+    const portals = await Promise.all(
+      config.portals.map((entry, i) =>
+        createPortalConfig({ portal: contracts[i], proverSubsidy: entry.proverSubsidyAddress }),
+      ),
+    );
 
     const policy = await ProfitablePartialEpochPolicy.create({
-      portalAddress: config.portalAddress,
-      l1Client: config.l1Client,
+      portal: contracts[0],
       portals,
       priceOracle: config.priceOracle,
       earlySubmitPolicy: config.earlySubmitPolicy,

@@ -1,3 +1,5 @@
+import { EthAddress } from '@aztec/foundation/eth-address';
+
 import { InvalidArgumentError } from 'commander';
 
 import type { EarlySubmitPolicy } from './profitable_partial_epoch_policy/types.js';
@@ -6,6 +8,7 @@ import type { EarlySubmitPolicy } from './profitable_partial_epoch_policy/types.
 export const PROVER_ENV_VARS = [
   'OXIDE_RELAYER_PROVER_NODE_URL',
   'OXIDE_RELAYER_PROVER_NODE_API_KEY',
+  'OXIDE_RELAYER_PROVER_PAYOUT_TOKENS',
   'OXIDE_RELAYER_EARLY_PROOF_MIN_PROFIT',
   'OXIDE_RELAYER_EARLY_PROOF_MIN_PROFIT_MARGIN_BPS',
   'OXIDE_RELAYER_EARLY_PROOF_PROVING_COST_PER_CHECKPOINT',
@@ -27,6 +30,13 @@ export const PROVER_RUN_OPTIONS: readonly ProverOptionSpec[] = [
     description: 'ProverNode RPC URL used to request early epoch proofs; required by the epoch-proofs mode',
     env: 'OXIDE_RELAYER_PROVER_NODE_URL',
     url: true,
+  },
+  {
+    flags: '--prover-payout-tokens <addresses>',
+    description:
+      'comma-separated tokens that the prover accepts tips in; the prover collects from every manifest entry of the ' +
+      "pinned rollup whose portal pays in one of them; default: the pinned portal's underlying only",
+    env: 'OXIDE_RELAYER_PROVER_PAYOUT_TOKENS',
   },
   {
     flags: '--early-proof-min-profit <amount>',
@@ -51,6 +61,7 @@ export const PROVER_RUN_OPTIONS: readonly ProverOptionSpec[] = [
 /** Raw Commander options of the epoch-proofs mode. */
 export interface ProverCommanderOptions {
   proverNodeUrl?: string;
+  proverPayoutTokens?: string;
   earlyProofMinProfit?: string;
   earlyProofMinProfitMarginBps?: string;
   earlyProofProvingCostPerCheckpoint?: string;
@@ -61,6 +72,11 @@ export interface ProverRunConfig {
   proverNodeUrl?: string;
   /** API key of the prover node's admin API, sent as `x-api-key`. */
   proverNodeApiKey?: string;
+  /**
+   * The tokens that the prover accepts tips in. When it is set, the prover collects from every manifest entry of the
+   * pinned rollup whose portal pays in one of them. When it is unset, the prover collects from the pinned portal only.
+   */
+  proverPayoutTokens?: EthAddress[];
   /** Early-proof profitability policy (min profit, profit margin, per-checkpoint proving cost). Unset fields
    *  use the defaults in `profitable_partial_epoch_policy/config.ts`. */
   earlyProofPolicy?: Partial<EarlySubmitPolicy>;
@@ -81,6 +97,7 @@ export function toProverRunConfig(opts: ProverCommanderOptions, modes: readonly 
   return {
     proverNodeUrl: opts.proverNodeUrl,
     proverNodeApiKey: process.env.OXIDE_RELAYER_PROVER_NODE_API_KEY?.trim() || undefined,
+    proverPayoutTokens: opts.proverPayoutTokens === undefined ? undefined : parsePayoutTokens(opts.proverPayoutTokens),
     earlyProofPolicy: {
       minEpochProfit: earlyProofMinProfit === undefined ? undefined : BigInt(earlyProofMinProfit),
       minEpochProfitMarginBps:
@@ -89,6 +106,22 @@ export function toProverRunConfig(opts: ProverCommanderOptions, modes: readonly 
         earlyProofProvingCostPerCheckpoint === undefined ? undefined : BigInt(earlyProofProvingCostPerCheckpoint),
     },
   };
+}
+
+function parsePayoutTokens(value: string): EthAddress[] {
+  const entries = value
+    .split(',')
+    .map(entry => entry.trim())
+    .filter(entry => entry.length > 0);
+  if (entries.length === 0) {
+    throw new Error('--prover-payout-tokens must include at least one address.');
+  }
+  return entries.map(entry => {
+    if (!EthAddress.isAddress(entry)) {
+      throw new Error(`--prover-payout-tokens has an invalid address: ${entry}.`);
+    }
+    return EthAddress.fromString(entry);
+  });
 }
 
 /** Validate a non-negative integer and return it as a string (bigint defaults crash Commander help). */

@@ -7,7 +7,7 @@ import { ProverClaim } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
-import { ProverPortalConfig } from '../prover_claim_lib/index.js';
+import { ProverClaimPortalConfig } from '../prover_claim_lib/index.js';
 import { BatchPublisher, BatchPublisherOptions } from './batch_publisher.js';
 
 const POLL_MS = 5;
@@ -26,9 +26,14 @@ const claim: ProverClaim = {
   checkpointNumber: CheckpointNumber(1),
 };
 
+const l1Portal = EthAddress.random();
 const portal = {
-  context: { l1Portal: EthAddress.random(), proverSubsidy: EthAddress.random() },
-} as ProverPortalConfig;
+  context: { l1Portal, proverSubsidy: EthAddress.random() },
+  contract: {
+    address: l1Portal,
+    getContract: () => ({ simulate: { claimProverTips: () => Promise.resolve() } }),
+  },
+} as unknown as ProverClaimPortalConfig;
 
 const FEES = { maxFeePerGas: 2_000_000_000n, maxPriorityFeePerGas: 100_000_000n };
 const GAS = 250_000n;
@@ -46,10 +51,6 @@ describe('BatchPublisher', () => {
   const minedReceipt: MinedReceipt = { blockNumber: 100n, transactionHash: '0xabc', status: 'success' };
 
   const build = (overrides: Partial<BatchPublisherOptions> = {}) => {
-    const portal = {
-      address: EthAddress.random(),
-      getContract: () => ({ simulate: { claimProverTips: () => Promise.resolve() } }),
-    } as any;
     // The queue monitors its own sends, so `settled` is the mined receipt.
     const l1TxQueue = {
       address: EthAddress.random().toString(),
@@ -61,7 +62,6 @@ describe('BatchPublisher', () => {
       getTransactionReceipt: (arg: any) => getTransactionReceipt(arg),
     } as any;
     const publisher = new BatchPublisher({
-      portal,
       client,
       l1TxQueue,
       confirmations: 3n,
@@ -97,7 +97,7 @@ describe('BatchPublisher', () => {
 
     await publisher.publish(portal, [claim], FEES);
 
-    expect(send).toHaveBeenCalledWith(expect.objectContaining({ gas: GAS, ...FEES }));
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ to: l1Portal.toString(), gas: GAS, ...FEES }));
   });
 
   it('publish resolves at mined; confirmed resolves only once the tx is confirmations blocks deep', async () => {

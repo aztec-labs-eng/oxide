@@ -99,9 +99,9 @@ describe('ProfitableClaimBatchSubmitter', () => {
     const portal = {
       context: { l1Portal: L1_PORTAL, token: TOKEN, proverSubsidy: EthAddress.random() },
       adaptor: { buildProverClaimData: (...args: any[]) => buildProverClaimData(...args) },
+      contract: portalContract,
     } as any;
     return new ProfitableClaimBatchSubmitter({
-      portal: portalContract,
       rollup: { getCheckpointNumber: () => Promise.resolve(CheckpointNumber(pendingCheckpoint)) } as any,
       portals: [portal],
       backlog,
