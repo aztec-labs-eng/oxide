@@ -19,7 +19,8 @@ variable "vpc_id" {
 }
 
 variable "l1_rpc_secret_arn" {
-  type = string
+  description = "Secret that holds the L1 RPC URL for this observer. The bootstrap passes oxide/<env>/l1-metrics-rpc-url."
+  type        = string
 }
 
 variable "log_retention_days" {

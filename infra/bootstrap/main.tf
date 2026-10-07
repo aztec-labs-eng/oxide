@@ -503,11 +503,25 @@ moved {
 # than plaintext SSM. A single-node provider (e.g. Alchemy) is required, not a
 # load-balanced endpoint: load-balanced replicas serve a just-staged attestation
 # hash as still-unstaged on the next pre-flight read, reverting the on-chain
-# attestation verify during enclave registration.
+# attestation verify during enclave registration. The relayer, the resolver, the
+# account service, the deploy, and enclave registration read this secret.
 module "l1_rpc_url" {
   source      = "../modules/secrets"
   name        = "${local.secrets_prefix}/l1-rpc-url"
-  description = "L1 JSON-RPC endpoint URL incl. provider API key. Single-node provider (not load-balanced). Populated out-of-band via `aws secretsmanager put-secret-value`."
+  description = "L1 JSON-RPC endpoint URL incl. provider API key. Single-node provider (not load-balanced). Critical readers only. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn = module.app_kms.arn
+
+  allowed_reader_arns = [local.deploy_role_arn]
+}
+
+# The L1 observer and other non-critical readers. A load-balanced endpoint is
+# acceptable: these readers do not stage attestations. Prod uses a provider app
+# other than l1-rpc-url, so metrics traffic stays off that app's rate limit.
+# Dev and staging may store the same URL.
+module "l1_metrics_rpc_url" {
+  source      = "../modules/secrets"
+  name        = "${local.secrets_prefix}/l1-metrics-rpc-url"
+  description = "L1 JSON-RPC endpoint URL for the L1 observer and other non-critical readers. Use a provider app other than l1-rpc-url in prod. Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = module.app_kms.arn
 
   allowed_reader_arns = [local.deploy_role_arn, module.l1_observer.execution_role_arn]
@@ -1028,7 +1042,7 @@ module "l1_observer" {
   kms_key_arn         = module.app_kms.arn
   region              = var.region
   vpc_id              = data.aws_vpc.default.id
-  l1_rpc_secret_arn   = module.l1_rpc_url.arn
+  l1_rpc_secret_arn   = module.l1_metrics_rpc_url.arn
 
   alarm_sns_topic_arn           = aws_sns_topic.resolver_budget.arn
   deposit_subsidy_low_tokens    = var.alert_thresholds.l1_observer_deposit_subsidy_low_tokens

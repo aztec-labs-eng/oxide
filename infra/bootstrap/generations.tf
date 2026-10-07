@@ -22,6 +22,7 @@ module "generation_gateway" {
 
   name                = "resolver-gateway-${var.deployment_env_name}-${each.key}"
   deployment_env_name = "${var.deployment_env_name}-${each.key}"
+  watcher_log_group   = "/oxide/${var.deployment_env_name}/resolver-watcher"
   account_id          = var.account_id
   region              = var.region
   vpc_id              = module.resolver_vpc.vpc_id

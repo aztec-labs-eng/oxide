@@ -55,6 +55,7 @@ ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text 2>/d
 
 KEY_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/portal-deployer-key"
 RPC_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/l1-rpc-url"
+METRICS_RPC_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/l1-metrics-rpc-url"
 ETHERSCAN_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/etherscan-api-key"
 PROVER_NODE_URL_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/prover-node-url"
 DOMAIN_OWNER_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/domain-owner-key"
@@ -119,6 +120,15 @@ if [ -n "$url" ]; then
   echo "  - ${RPC_SECRET}: new version written"
 else
   echo "  - ${RPC_SECRET}: skipped"
+fi
+
+read -rsp "L1 metrics RPC URL for ${METRICS_RPC_SECRET} (observer and other non-critical readers; a different provider app in prod): " metrics_url; echo
+if [ -n "$metrics_url" ]; then
+  [[ "$metrics_url" =~ ^https?:// ]] || die "L1 metrics RPC URL must start with http:// or https://."
+  put_secret "$METRICS_RPC_SECRET" "$metrics_url"
+  echo "  - ${METRICS_RPC_SECRET}: new version written"
+else
+  echo "  - ${METRICS_RPC_SECRET}: skipped"
 fi
 
 # ---------- 3. Etherscan API key ----------
