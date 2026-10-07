@@ -18,19 +18,14 @@ contract OperationExecutor is ReentrancyGuardTransient {
     uint256 _gasToCover,
     uint256 _tokenWeiPerEth
   ) external nonReentrant returns (uint256 payout) {
-    uint256 gasFloor = Math.mulDiv(_gasToCover * tx.gasprice, _tokenWeiPerEth, 1e18, Math.Rounding.Ceil);
-    payout = _execute(_target, _data, _payoutToken, Math.max(_minPayout, gasFloor));
-  }
-
-  function _execute(address _target, bytes calldata _data, IERC20 _payoutToken, uint256 _minPayout)
-    internal
-    returns (uint256 payout)
-  {
     uint256 balanceBefore = _payoutToken.balanceOf(address(this));
     Address.functionCall(_target, _data);
-
     payout = _payoutToken.balanceOf(address(this)) - balanceBefore;
-    require(payout >= _minPayout, Errors.OperationExecutor__InsufficientPayout(payout, _minPayout));
+
+    uint256 gasCostWei = _gasToCover * tx.gasprice;
+    uint256 gasCostInToken = Math.mulDiv(gasCostWei, _tokenWeiPerEth, 1e18, Math.Rounding.Ceil);
+    uint256 requiredPayout = Math.max(_minPayout, gasCostInToken);
+    require(payout >= requiredPayout, Errors.OperationExecutor__InsufficientPayout(payout, requiredPayout));
     _payoutToken.safeTransfer(msg.sender, payout);
   }
 }

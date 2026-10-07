@@ -137,7 +137,7 @@ contract OperationExecutorTest is Test {
     assertEq(payout, REWARD);
   }
 
-  function test_executeRoundsTheGasFloorUp() public {
+  function test_executeRoundsTheGasCostUp() public {
     vm.txGasPrice(10);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.OperationExecutor__InsufficientPayout.selector, REWARD, REWARD + 1));
