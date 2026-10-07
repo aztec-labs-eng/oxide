@@ -14,9 +14,12 @@ import {
 import {
   type CatalogRef,
   catalogPath,
+  fetchCatalogJson,
   fileSha256,
   parseCatalogRef,
   publishCatalogJson,
+  readCatalogPointer,
+  writeCatalogPointer,
 } from '../lib/s3_catalog_store.js';
 import {
   type Dependency,
@@ -103,12 +106,60 @@ export function requireHostBridge(host: HostRelease, bridge: BridgeReceipt, brid
   );
 }
 
+// The release ID hashes what the hosts run, so a build with an ID that is already published reuses that release.
+// `deployments/host/<id>/current.json` names it once it is published.
+function releasePointer(id: string): string {
+  return `deployments/host/${id}/current.json`;
+}
+
+// The published release with this build's ID, after checking that it holds the same enclave, bundles and bridge.
+function publishedRelease(directory: string, bucket: string, environment: string): CatalogRef | undefined {
+  const read = (name: string): unknown => parseJson(readFileSync(path.join(directory, name)), name);
+  const id = readFileSync(path.join(directory, 'enclave-id'), 'utf8').trim();
+  const pointer = readCatalogPointer(bucket, environment, releasePointer(id), `deployments/host/${id}/`);
+  if (!pointer) return undefined;
+  const host = parseHostRelease(fetchCatalogJson(bucket, pointer.ref), environment);
+  requireValue(host.hostReleaseId === id, 'published host release has another ID');
+  const built = parseMeasurements(read('../enclave-release/first/measurements.json'));
+  requireValue(
+    (['PCR0', 'PCR1', 'PCR2'] as const).every(pcr => host.measurements[pcr] === built[pcr]),
+    'published host release measures another enclave',
+  );
+  requireValue(
+    fileSha256(path.join(directory, 'host-runtime.tar.gz')) === host.hostRuntimeBundle.sha256 &&
+      fileSha256(path.join(directory, 'proxy.bundle')) === host.proxyBundle.sha256,
+    'published host release holds other host bundles',
+  );
+  const context = parseBridgeContext(read('../enclave-release/first/context.json'));
+  requireValue(
+    JSON.stringify(context) === JSON.stringify(host.bridgeContext),
+    'published host release was built with another bridge context',
+  );
+  const bridgeRef = parseCatalogRef(read('bridge-ref.json'), environment, 'deployments/bridge/');
+  requireHostBridge(host, readBridge(s3Store(bucket, environment), bridgeRef), bridgeRef);
+  return pointer.ref;
+}
+
+// find_host_release RELEASE_DIR BUCKET: prints the published release with this build's ID, or nothing.
+export function findHostRelease(args: string[]): void {
+  const [directory, bucket, ...extra] = args;
+  requireValue(directory && bucket && extra.length === 0, 'usage: find_host_release RELEASE_DIR BUCKET');
+  requireValue(bucketPattern.test(bucket), 'invalid releases bucket');
+  const ref = publishedRelease(directory, bucket, deployEnvironment().name);
+  if (ref) console.log(JSON.stringify(ref, null, 2));
+}
+
 export function publishHostRelease(args: string[]): void {
   const [directory, bucket, ...extra] = args;
   requireValue(directory && bucket && extra.length === 0, 'usage: publish_host_release RELEASE_DIR BUCKET');
   requireValue(bucketPattern.test(bucket), 'invalid releases bucket');
   const read = (name: string): unknown => parseJson(readFileSync(path.join(directory, name)), name);
   const environment = deployEnvironment().name;
+  const published = publishedRelease(directory, bucket, environment);
+  if (published) {
+    console.log(JSON.stringify(published, null, 2));
+    return;
+  }
   const bridgeRef = parseCatalogRef(read('bridge-ref.json'), environment, 'deployments/bridge/');
   const bridge = readBridge(s3Store(bucket, environment), bridgeRef);
   const eif = parseCatalogRef(read('eif-ref.json'), environment, 'artifacts/host/eif/');
@@ -154,5 +205,6 @@ export function publishHostRelease(args: string[]): void {
     writeFileSync(output, bytes, { flag: 'wx' });
   }
   const ref = publishCatalogJson(bucket, environment, `deployments/host/${host.hostReleaseId}`, host);
+  writeCatalogPointer(bucket, environment, releasePointer(host.hostReleaseId), ref, undefined);
   console.log(JSON.stringify(ref, null, 2));
 }

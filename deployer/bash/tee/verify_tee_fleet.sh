@@ -71,14 +71,22 @@ ready_count=$(printf '%s\n' "$leases" | jq --arg id "$host_id" --argjson now "$n
 
 router_url=$(jq -er '.router_url.value' "$output_dir/services-outputs.json")
 curl --fail --silent --show-error --max-time 20 "$router_url/health" >/dev/null
-probe=$(node "$(dirname "$0")/../../../yarn-project/tee-registrar/dest/probe_public.js" "$router_url/rpc")
-tee_address=$(printf '%s\n' "$probe" | jq -er '.teeAddress | select(test("^0x[0-9a-fA-F]{40}$"))')
-printf '%s\n' "$probe" | jq -e '.sealedResponse == true' >/dev/null
-now_ms=$(node -p 'Date.now()')
-printf '%s\n' "$leases" | jq -e --arg id "$host_id" --arg address "${tee_address,,}" --argjson now "$now_ms" \
-  'any(.Items[]; .Status.S == "READY" and .ReleaseId.S == $id and
-    (.TeeAddress.S | ascii_downcase) == $address and (.LeaseExpiresAt.N | tonumber) > $now)' \
-  >/dev/null || { echo 'Public sealed probe did not reach a READY host' >&2; exit 1; }
+# The router balances across every READY host, and the previous release keeps serving after a rollout, so one
+# probe can land on either release. Probe until the selected release answers.
+reached=
+for _ in $(seq 1 10); do
+  probe=$(node "$(dirname "$0")/../../../yarn-project/tee-registrar/dest/probe_public.js" "$router_url/rpc")
+  tee_address=$(printf '%s\n' "$probe" | jq -er '.teeAddress | select(test("^0x[0-9a-fA-F]{40}$"))')
+  printf '%s\n' "$probe" | jq -e '.sealedResponse == true' >/dev/null
+  now_ms=$(node -p 'Date.now()')
+  if printf '%s\n' "$leases" | jq -e --arg id "$host_id" --arg address "${tee_address,,}" --argjson now "$now_ms" \
+    'any(.Items[]; .Status.S == "READY" and .ReleaseId.S == $id and
+      (.TeeAddress.S | ascii_downcase) == $address and (.LeaseExpiresAt.N | tonumber) > $now)' >/dev/null; then
+    reached=1
+    break
+  fi
+done
+[[ -n $reached ]] || { echo 'Public sealed probe did not reach a READY host of the selected release' >&2; exit 1; }
 
 jq -n --arg id "$host_id" --arg url "$router_url" --arg tee "$tee_address" \
   --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \

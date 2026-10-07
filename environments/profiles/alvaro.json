@@ -17,5 +17,6 @@
   "ciAllowedRefs": [
     "refs/heads/main",
     "refs/heads/arv/deploy-units-redesign"
-  ]
+  ],
+  "allowUnprofitableRelayer": true
 }

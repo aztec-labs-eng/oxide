@@ -54,19 +54,20 @@ source_commit=$(git rev-parse HEAD)
   exit 2
 }
 
-# The enclave ID names one build for one bridge: it changes when the bridge, the source or a host artifact
-# changes. A release belongs to no fleet; every fleet of the bridge can run it under its one approved PCR0.
+# The enclave ID names what the hosts run for one bridge: the enclave PCR0 and the host bundles. It leaves out the
+# source commit and the EIF file hash, which change on every build (the EIF metadata records the build time) while
+# the enclave stays the same, so an unchanged build reuses its published release. A release belongs to no fleet;
+# every fleet of the bridge can run it under its one approved PCR0.
 bridge_id=$(jq -er .id "$bridge_receipt")
 bridge_sha=$(jq -er .sha256 "$output_dir/bridge-ref.json")
-eif_sha=$(sha256sum "$enclave_dir/first/oxide.eif" | cut -d' ' -f1)
+pcr0=$(jq -er '.PCR0 | select(test("^[0-9a-fA-F]{96}$"))' "$enclave_dir/first/measurements.json")
 host_sha=$(sha256sum "$output_dir/host-runtime.tar.gz" | cut -d' ' -f1)
 proxy_sha=$(sha256sum "$output_dir/proxy.bundle" | cut -d' ' -f1)
 
 release_inputs=(
   "$bridge_id"
-  "$source_commit"
   "$bridge_sha"
-  "$eif_sha"
+  "${pcr0,,}"
   "$host_sha"
   "$proxy_sha"
 )

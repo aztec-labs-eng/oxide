@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { type Address, createPublicClient, http, parseAbi } from 'viem';
+import { type Address, createPublicClient, http, keccak256, parseAbi, stringToHex } from 'viem';
 
 import { type BridgeReceipt, type DeploymentProof, bridgeUnit, readBridge } from '../bridge/bridge_receipt.js';
 import { verifyCheckpointedL2Token } from '../bridge/check_checkpointed_l2_token.js';
@@ -669,7 +669,7 @@ export async function verifySmokeEvidence(store: Store, records: Records, eviden
   const sweep = l1Receipt(rpc, relayerHash, channel.executor.address);
   const logs = Array.isArray(sweep.logs) ? sweep.logs.map(value => record(value, 'sweep log')) : [];
   const emitted = (at: string, signature: string) => {
-    const topic = cast(rpc, ['sig-event', signature]).toLowerCase();
+    const topic = keccak256(stringToHex(signature));
     return logs.some(log => equalHex(log.address, at) && Array.isArray(log.topics) && equalHex(log.topics[0], topic));
   };
   requireValue(emitted(portal, 'Deposit(bytes32,uint256,bytes32,uint256)'), 'the sweep emitted no Portal deposit');

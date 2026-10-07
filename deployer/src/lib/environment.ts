@@ -26,6 +26,8 @@ export type DeployEnvironment = {
   ssmRoot: string;
   catalogPrefix: string;
   chain: ChainIdentity;
+  // Relayers may execute operations that pay less than their gas cost. Only test environments set it.
+  allowUnprofitableRelayer: boolean;
 };
 
 // A 2-16 character lowercase DNS label. Terraform and shell carry literal copies, kept in step by test_unit_id.
@@ -98,5 +100,11 @@ export function deployEnvironment(name: unknown = process.env.TARGET_ENVIRONMENT
     ssmRoot: stringField(facts.ssmRoot, `${environment} SSM root`, /^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/),
     catalogPrefix: stringField(facts.catalogPrefix, `${environment} catalog prefix`, /^[A-Za-z0-9/._-]+\/$/),
     chain: environmentChain(environment),
+    allowUnprofitableRelayer: optionalBoolean(facts.allowUnprofitableRelayer, `${environment} allowUnprofitableRelayer`),
   };
+}
+
+function optionalBoolean(value: unknown, what: string): boolean {
+  requireValue(value === undefined || typeof value === 'boolean', `${what} must be true or false`);
+  return value === true;
 }

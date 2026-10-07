@@ -249,6 +249,7 @@ export async function namesSmoke(args: string[]): Promise<void> {
     registrationSipa: contracts.registrationSIPA as Address,
     resolver: contracts.resolver as Address,
     entryPoint: contracts.entryPoint as Address,
+    registrationController: contracts.registrationController as Address,
     accountFactory: accounts.contracts.accountFactory as Address,
     executor: channel.executor.address as Address,
   };
@@ -295,6 +296,10 @@ export async function namesSmoke(args: string[]): Promise<void> {
     sipa: artifactAbi('l1_name_registration', 'RegistrationSIPA'),
     factory: artifactAbi('l1_stealth_deposit', 'SIPAFactory'),
     resolver: artifactAbi('l1_resolver', 'Resolver'),
+    controller: parseAbi([
+      'function R1_INSTALL_VERIFICATION_GAS() view returns (uint256)',
+      'function R1_INSTALL_CALL_GAS_BASE() view returns (uint256)',
+    ]),
     token: parseAbi([
       'function transfer(address,uint256) returns (bool)',
       'function balanceOf(address) view returns (uint256)',
@@ -439,6 +444,9 @@ export async function namesSmoke(args: string[]): Promise<void> {
       ),
     );
     const consentSignature = await bootstrap.sign({ hash: keccak256(concatHex(['0x1901', accountDomain, personal])) });
+    // Empty metadata takes no extra words, so the call gets the base limit.
+    const verificationGas = await read<bigint>(a.registrationController, abis.controller, 'R1_INSTALL_VERIFICATION_GAS');
+    const callGas = await read<bigint>(a.registrationController, abis.controller, 'R1_INSTALL_CALL_GAS_BASE');
     const op = {
       sender: accountAddress,
       nonce: await read<bigint>(a.entryPoint, abis.entry, 'getNonce', [accountAddress, 0n]),
@@ -448,7 +456,8 @@ export async function namesSmoke(args: string[]): Promise<void> {
         functionName: 'addAuthKey',
         args: [{ qx: keys.r1.qx, qy: keys.r1.qy }, '0x'],
       }),
-      accountGasLimits: padHex(toHex((50_000n << 128n) | 85_000n), { size: 32 }),
+      // The controller rebuilds this UserOp with its own limits, so the signed hash must use the same ones.
+      accountGasLimits: padHex(toHex((verificationGas << 128n) | callGas), { size: 32 }),
       preVerificationGas: 0n,
       gasFees: padHex('0x00', { size: 32 }),
       paymasterAndData: '0x' as Hex,
