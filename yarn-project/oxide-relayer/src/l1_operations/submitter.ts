@@ -65,27 +65,9 @@ type Evaluation =
   | { kind: 'blocked'; listed: EthAddress[] }
   | { kind: 'reverted'; error: unknown }
   | { kind: 'above_max_fee_per_gas'; maxFeePerGas: bigint }
-  | { kind: 'unprofitable'; payout: bigint; minPayout: bigint };
-
-/** A step of `#evaluate` failed. The operation keeps `reason` as its last reason. */
-class EvaluationError extends Error {
-  constructor(
-    readonly reason: 'screening_error' | 'completion_error',
-    cause: unknown,
-  ) {
-    super(errMessage(cause), { cause });
-    this.name = 'EvaluationError';
-  }
-}
-
-/** Awaits `promise` and rethrows a rejection as an `EvaluationError` with `reason`. */
-async function failsWith<T>(reason: EvaluationError['reason'], promise: Promise<T>): Promise<T> {
-  try {
-    return await promise;
-  } catch (err) {
-    throw new EvaluationError(reason, err);
-  }
-}
+  | { kind: 'unprofitable'; payout: bigint; minPayout: bigint }
+  /** A read failed. The operation keeps `reason` as its last reason. */
+  | { kind: 'failed'; reason?: 'screening_error' | 'completion_error'; error: unknown };
 
 /** Per-poll outcome counts, mostly for tests and logging. */
 export interface L1OperationRunSummary {
@@ -150,13 +132,7 @@ export class L1OperationSubmitter {
     operation: PendingL1Operation,
     summary: L1OperationRunSummary,
   ): Promise<void> {
-    let evaluation: Evaluation;
-    try {
-      evaluation = await this.#evaluate(operation);
-    } catch (error) {
-      await this.#deferFailure(operation, error, summary);
-      return;
-    }
+    const evaluation = await this.#evaluate(operation).catch((error): Evaluation => ({ kind: 'failed', error }));
     switch (evaluation.kind) {
       case 'send':
         await this.#broadcast(send, operation, evaluation, summary);
@@ -173,15 +149,24 @@ export class L1OperationSubmitter {
       case 'unprofitable':
         await this.#deferUnprofitable(operation, evaluation.payout, evaluation.minPayout, summary);
         break;
+      case 'failed':
+        await this.#deferFailure(operation, evaluation.reason, evaluation.error, summary);
+        break;
     }
   }
 
   /**
    * Decides what to do with the operation now. It reads L1 and the screening lists and changes no state. The checks
-   * run in sequence, and the first check that does not pass decides the result. A read that fails throws.
+   * run in sequence, and the first check that does not pass decides the result. A completion or screening read that
+   * fails returns `failed` with its reason. Another read that fails throws.
    */
   async #evaluate(operation: PendingL1Operation): Promise<Evaluation> {
-    const calldata = await failsWith('completion_error', this.#resolveCalldata(operation));
+    let calldata: Hex;
+    try {
+      calldata = await this.#resolveCalldata(operation);
+    } catch (error) {
+      return { kind: 'failed', reason: 'completion_error', error };
+    }
 
     const feeValues = await estimateL1OperationFeeValues(this.deps.client, this.deps.config.maxFeeHeadroomPercent);
     // The relayer does not send above the cap, so it does not simulate either. A revert at this fee must not charge
@@ -206,7 +191,12 @@ export class L1OperationSubmitter {
     }
     const { result: payout, logs = [], blockNumber } = simulation;
 
-    const listed = await failsWith('screening_error', this.deps.screener.screen(operation, logs));
+    let listed: EthAddress[];
+    try {
+      listed = await this.deps.screener.screen(operation, logs);
+    } catch (error) {
+      return { kind: 'failed', reason: 'screening_error', error };
+    }
     if (listed.length > 0) {
       return { kind: 'blocked', listed };
     }
@@ -256,8 +246,12 @@ export class L1OperationSubmitter {
    * An error, not a revert: no attempt is charged. A screening or completion error keeps its reason on the operation;
    * the screening reason drives an alarm.
    */
-  async #deferFailure(operation: PendingL1Operation, error: unknown, summary: L1OperationRunSummary): Promise<void> {
-    const reason = error instanceof EvaluationError ? error.reason : undefined;
+  async #deferFailure(
+    operation: PendingL1Operation,
+    reason: PendingL1OperationReason | undefined,
+    error: unknown,
+    summary: L1OperationRunSummary,
+  ): Promise<void> {
     const cause = reason ?? 'evaluation_error';
     this.log.warn('L1 operation evaluation failed; deferring', {
       event: 'l1_operation_deferred',
