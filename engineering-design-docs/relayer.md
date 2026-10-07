@@ -123,7 +123,6 @@ payout = _execute(_target, _data, _payoutToken, Math.max(_minPayout, gasFloor));
 
 So with enforcement of `minPayout = payout` we guarantee that we didn't get this artificially low gas estimate in situations where the inner revert would result in the payout not happening. We don't care about inner reverts if we still get the `payout`.
 
-
 #### Why step 5 sets `minPayout = 0`
 
 A subsidy pays for gas at `tx.gasprice`, so the payout at inclusion is not the quoted payout. If the base fee falls, the subsidy falls. Then a send with `minPayout = payout` reverts, although the relayer still breaks even.
