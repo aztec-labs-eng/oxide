@@ -27,6 +27,7 @@ import { deploymentAztecNode } from './aztec_node.js';
 import { bytes32, parseJson, record, requireValue, run, stringField } from './commands.js';
 import { deployEnvironment } from './environment.js';
 import { catalogPath } from './s3_catalog_store.js';
+import { waitForReceipt } from './l1_receipt.js';
 
 const decimal = /^(0|[1-9][0-9]*)$/;
 
@@ -97,7 +98,7 @@ export async function fundL1Key(args: string[]): Promise<void> {
     chain,
     account: funder,
   });
-  const receipt = await client.waitForTransactionReceipt({ hash, timeout: 600_000 });
+  const receipt = await waitForReceipt(client, hash);
   requireValue(receipt.status === 'success', `top-up ${hash} to ${recipient} failed`);
   console.log(JSON.stringify({ recipient, balance: formatEther(balance), funded: formatEther(amount), tx: hash }));
 }

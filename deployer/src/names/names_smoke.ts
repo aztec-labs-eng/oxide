@@ -43,6 +43,7 @@ import { relayerUnit } from '../relayer/relayer.js';
 import { readOperator } from '../resolver/operator.js';
 import { readAccounts } from './accounts.js';
 import { type NameCoreSeed, readNameCore } from './name_core.js';
+import { waitForReceipt } from '../lib/l1_receipt.js';
 
 // The end-to-end smoke flow of a deployment entry. It produces the evidence the composer checks: a registered test
 // name, a CCIP proof through the operator's public gateway, and a funded deposit that the watcher broadcasts on L2
@@ -328,7 +329,7 @@ export async function namesSmoke(args: string[]): Promise<void> {
       account,
       ...(gas ? { gas } : {}),
     });
-    const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 600_000 });
+    const receipt = await waitForReceipt(publicClient, hash);
     requireValue(receipt.status === 'success', `${functionName} failed: ${hash}`);
     return receipt;
   };
