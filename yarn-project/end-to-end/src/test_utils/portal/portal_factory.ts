@@ -16,6 +16,7 @@ import {
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
+  deployOperationExecutor,
   deployPlainWithdrawalExecutor,
   deployPortalFactory,
   deployProverSubsidy,
@@ -170,6 +171,8 @@ export interface DeployedPortalL1Contracts {
   withdrawalSubsidyAddress: EthAddress;
   proverSubsidyAddress: EthAddress;
   plainWithdrawalExecutor: WithdrawalExecutor;
+  /** The executor a relayer sends withdrawals through. */
+  operationExecutorAddress: EthAddress;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
 }
 
@@ -294,7 +297,8 @@ export class PortalFactory {
     priceFeed?: EthAddress;
     /**
      * The OperationExecutor whose relays the portal's DepositSubsidy pays. Defaults to none, so the subsidy pays
-     * nothing and a sweep through it lives off its fee.
+     * nothing and a sweep through it lives off its fee. The portal's relayer sends its withdrawals through it, or
+     * through a new OperationExecutor when it is unset.
      */
     operationExecutor?: EthAddress;
     /**
@@ -384,6 +388,9 @@ export class PortalFactory {
         owner,
         subsidyPriceFeed,
       );
+    const operationExecutorAddress = operationExecutor.isZero()
+      ? await deployOperationExecutor(l1Client)
+      : operationExecutor;
     const proverSubsidyAddress = await deployProverSubsidy(l1Client, owner, portal.address);
 
     if (subsidyPricing) {
@@ -436,6 +443,7 @@ export class PortalFactory {
       withdrawalSubsidyAddress,
       proverSubsidyAddress,
       plainWithdrawalExecutor: { address: plainWithdrawalExecutorAddress, fee: plainWithdrawalExecutorFee.fee },
+      operationExecutorAddress,
       token,
     };
     const portalInstance = new Portal(

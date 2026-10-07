@@ -58,7 +58,7 @@ The gas ladder (`gas_ladder.ts`) states the rule for users: with a sufficient su
 Each kind of operation is a `LadderFlow`: how to prepare one operation, the user's share of the payout, and the bound of its subsidy. `executeAtRung` runs one operation at one rung. Every relayer transaction shows the rule's two sides:
 
 - **Liveness:** the relayer executes the operation, and the payout covers both the floor that the executor enforced and the gas that the relayer transaction used. The payout is the user's share plus the subsidy's share, and the subsidy pays a share unless the rung is below its range.
-- **No overpay:** the subsidy pays no more than its pricing allows. The withdrawal subsidy pays for at most its modeled gas, and the modeled gas is at most the gas used. The deposit subsidy pays at most the gas cost of the relayer transaction plus its profit, which is at most the sweep fee, less the sweep fee.
+- **No overpay:** the subsidy pays no more than its pricing allows. The withdrawal subsidy pays for no more gas than the relayer transaction used. The deposit subsidy pays at most the gas cost of the relayer transaction plus its profit, which is at most the sweep fee, less the sweep fee.
 
 Each ladder also has two cases at one condition:
 
