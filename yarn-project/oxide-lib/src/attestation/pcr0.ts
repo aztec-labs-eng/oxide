@@ -6,7 +6,7 @@ import { parseCoseSign1, parseNitroPayload } from './nitro_attestation/parsers.j
 /**
  * Extracts the 48-byte PCR0 measurement from a raw AWS Nitro COSE_Sign1 attestation document.
  * Convenience wrapper over `parseCoseSign1` + `parseNitroPayload` for callers that only need
- * the enclave image hash (e.g. the registrar checking a live enclave against the deploy-time measurement).
+ * the enclave image hash.
  */
 export function getPcr0(attestation: Buffer): Buffer {
   const { payloadBytes } = parseCoseSign1(attestation);

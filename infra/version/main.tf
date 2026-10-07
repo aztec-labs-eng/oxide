@@ -1,6 +1,6 @@
-# The per-version TEE fleet. The fleet is born at capacity 0; the deploy's approve-pcr0 phase
-# checks that the TeeRegistry trusts the locally measured PCR0 and only then raises the floor,
-# so no enclave boots before its image is reviewed. Runtime capacity stays outside this state (`ignore_changes`).
+# The per-version TEE fleet. The fleet is born at capacity 0; the deploy's approve-pcr0 phase checks that the
+# TeeRegistry trusts the locally measured PCR0 and only then raises the floor, so no enclave boots unless the
+# TeeRegistry accepts its image. Runtime capacity stays outside this state (`ignore_changes`).
 
 locals {
   fleet_name       = "oxide-tee-${var.deployment_env}-${var.version_name}"

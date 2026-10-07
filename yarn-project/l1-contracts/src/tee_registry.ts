@@ -1,4 +1,3 @@
-import { MULTI_CALL_3_ADDRESS } from '@aztec-labs/ethereum/contracts';
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
@@ -50,25 +49,12 @@ export class TeeRegistryContract {
     return this.registry.read.isTeeRegistered([tee.toString()]);
   }
 
-  /**
-   * The tee's registration message and keys, read in one call so that both come from the same block. Throws if the
-   * tee is not registered.
-   */
-  async getRegistration(tee: EthAddress): Promise<{ messageKey: Fr; leafIndex: bigint; keys: TEEKeys }> {
-    const registry = { address: this.address.toString(), abi: TeeRegistryAbi } as const;
-    const [[messageKey, leafIndex], [pubKeyX, pubKeyY, encPubKeyX, encPubKeyY]] = await this.client.multicall({
-      contracts: [
-        { ...registry, functionName: '$registrationMessages', args: [tee.toString()] },
-        { ...registry, functionName: '$teeKeys', args: [tee.toString()] },
-      ],
-      allowFailure: false,
-      multicallAddress: MULTI_CALL_3_ADDRESS,
-    });
-    if (BigInt(messageKey) === 0n) {
-      throw new Error(`TEE ${tee} is not registered on TeeRegistry ${this.address}`);
-    }
+  async getRegistration(tee: EthAddress): Promise<{ leafIndex: bigint; keys: TEEKeys }> {
+    const [{ leafIndex }, [pubKeyX, pubKeyY, encPubKeyX, encPubKeyY]] = await Promise.all([
+      this.getRegistrationMessage(tee),
+      this.registry.read.$teeKeys([tee.toString()]),
+    ]);
     return {
-      messageKey: Fr.fromHexString(messageKey),
       leafIndex,
       keys: {
         pubKeyX: Buffer32.fromString(pubKeyX),
@@ -188,20 +174,16 @@ export class TeeRegistryContract {
     return this.nitroValidator;
   }
 
-  private writeClient() {
-    if (!('writeContract' in this.client) || !this.client.account) {
-      throw new Error('TeeRegistryContract: this method requires a wallet client with an account');
-    }
-    return this.client;
-  }
-
   private async write(
     func: (
       contractWrite: GetContractReturnType<typeof TeeRegistryAbi, WalletClient<Transport, Chain, Account>>['write'],
     ) => Promise<Hex>,
     options: WriteOptions,
   ): Promise<ContractWriteResult> {
-    const client = this.writeClient();
+    if (!('writeContract' in this.client) || !this.client.account) {
+      throw new Error('TeeRegistryContract: this method requires a wallet client with an account');
+    }
+    const client = this.client;
     const { write } = getContract({ address: this.address.toString(), abi: TeeRegistryAbi, client });
     const txHash = await func(write);
     return await maybeWaitForReceipt(client, txHash, options);

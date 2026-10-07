@@ -158,7 +158,7 @@ function stubPortal(keyOverrides: Partial<TEEKeys> = {}, enclaves = [attestation
   };
   return {
     address: EthAddress.fromString('0x1111111111111111111111111111111111111111'),
-    client: { multicall: ({ contracts }: { contracts: ReadArgs[] }) => Promise.all(contracts.map(readContract)) },
+    client: { readContract },
     getPortalDomain: async () => ({
       l1Portal: EthAddress.fromString('0x1111111111111111111111111111111111111111'),
       l1ChainId: 31337n,

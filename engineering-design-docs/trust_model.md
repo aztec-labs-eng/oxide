@@ -13,7 +13,7 @@
 - Fund theft needs both private Aztec and TEE failure.
 - The wallet note validator and the enclave validator must accept exactly the same inputs.
 - Enclave hosts and network proxies are untrusted.
-- Portal deployers are trusted to choose a `TeeRegistry` with the correct PCR0. Neither can change after construction.
+- Portal deployers are trusted to choose a `TeeRegistry` with the correct PCR0. The portal's `TeeRegistry` and the registry's PCR0 cannot change after construction.
 - Anyone can freeze the portal once the registry makes another rollup canonical.
 - The portal effectively has no owner, because the deployment scripts renounce ownership after deployment.
 

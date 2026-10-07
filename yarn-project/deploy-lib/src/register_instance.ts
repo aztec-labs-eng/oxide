@@ -14,7 +14,7 @@ import type { VersionState } from './state.js';
 
 /**
  * Register one fleet enclave: fetch its boot attestation, stage + verify it on L1, and `registerTee` on the
- * `TeeRegistry`. Registration is permissionless. The registry accepts only the PCR0 that it was deployed with.
+ * `TeeRegistry`. Registration is permissionless.
  *
  * Caller: the per-version registrar Lambda (one call per launch lifecycle event), which hydrates
  * process.env for the version first.

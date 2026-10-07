@@ -175,7 +175,7 @@ Registration of a new enclave on L1 is a multi-step process driven by anyone (ty
 
 1. The Nitro CA chain (root → cabundle intermediates → enclave leaf) is verified one cert at a time and cached
 2. The COSE-Sign1 attestation body is hashed and verified against the cached leaf, also cached
-3. A single `TeeRegistry.registerTee` call checks that the staged attestation is recent, that the enclave runs the registry's PCR0, and that the attestation commits to the caller-supplied keys. It then registers the enclave under the L1 eth address derived from its signing key and emits an L1→L2 message announcing the new signer
+3. `TeeRegistry.registerTee` checks that the attestation is recent, comes from the registry's PCR0, and commits to the given keys. It then registers the enclave under the L1 address of its signing key and sends an L1→L2 message that announces the new signer
 
 The enclave's registration is finished only once its message is in the L1→L2 tree of a proven L2 block. Before that happens a signature from that enclave will not be accepted.
 

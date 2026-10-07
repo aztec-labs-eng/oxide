@@ -163,7 +163,7 @@ export class FleetSigner implements RegisteredTeeSigner {
 
 /**
  * Fetch an attestation and pin the enclave it names, having established that the portal's `TeeRegistry`
- * registered exactly these keys. The registry registers only enclaves that run its PCR0.
+ * registered exactly these keys. That is enough, because the registry registers only enclaves that run its PCR0.
  * Throws rather than returning a signer pointed at unverified key material.
  */
 export async function verifyAndPin(
