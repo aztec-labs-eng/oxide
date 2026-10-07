@@ -16,9 +16,9 @@
   },
   "dependencies": {
     "@aztec-foundation/l1-artifacts": "6.0.0-rc.1",
-    "@aztec-labs/ethereum": "6.0.0-nightly.20260929",
-    "@aztec-labs/foundation": "6.0.0-nightly.20260929",
-    "@aztec-labs/stdlib": "6.0.0-nightly.20260929",
+    "@aztec-labs/ethereum": "6.0.0-nightly.20261007",
+    "@aztec-labs/foundation": "6.0.0-nightly.20261007",
+    "@aztec-labs/stdlib": "6.0.0-nightly.20261007",
     "@oxide/oxide-lib": "workspace:^",
     "viem": "npm:@aztec/viem@2.38.3",
     "zod": "^4.0.0"
