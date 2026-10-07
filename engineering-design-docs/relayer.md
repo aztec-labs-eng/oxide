@@ -80,7 +80,7 @@ The `OperationExecutor` sends the full payout of an operation to the relayer. It
 
 The relayer uses the two minimums for two different checks.
 
-### Gas floor: the payout covers the gas
+### Gas cost: the payout covers the gas
 
 - `baseFee` = the base fee of the latest block when the relayer quotes.
 - `tip = min(eth_maxPriorityFeePerGas, MAX_PRIORITY_FEE_WEI)`.
@@ -88,26 +88,26 @@ The relayer uses the two minimums for two different checks.
 - `tx.gasprice` = the base fee at inclusion plus the tip, but not more than `maxFeePerGas`.
 - `maxFeePerGas = 2 × baseFee + tip`. This headroom keeps the transaction valid while the base fee rises. Nothing is priced at it.
 
-The executor prices the floor at inclusion. Thus the floor is break-even at the real gas price, whether the base fee rises or falls before inclusion. A fixed minimum cannot do this check, because the relayer does not know the gas price at inclusion when it signs. The transaction costs more than the floor only if it uses more gas at inclusion than in the simulation.
+The executor prices the gas cost at inclusion. Thus the check is break-even at the real gas price, whether the base fee rises or falls before inclusion. A fixed minimum cannot do this check, because the relayer does not know the gas price at inclusion when it signs. The transaction costs more than the checked gas cost only if it uses more gas at inclusion than in the simulation.
 
 The relayer sends an operation only when:
 - `payout ≥ gasToCover × (baseFee + tip)`
 
 ### `minPayout`: the gas estimate is for the quoted path
 
-The relayer simulates the operation with the transaction fee settings, and uses its payout as `minPayout` during gas estimation. Thus an execution path that skips failed inner calls cannot produce a lower gas estimate. The sent transaction uses `minPayout = 0`, so only the gas floor applies.
+The relayer simulates the operation with the transaction fee settings, and uses its payout as `minPayout` during gas estimation. Thus an execution path that skips failed inner calls cannot produce a lower gas estimate. The sent transaction uses `minPayout = 0`, so only the gas cost applies.
 
-The gas floor cannot do this check. The floor reverts only below break-even, so a cheaper path that still covers the gas passes it.
+The gas cost cannot do this check. It reverts only below break-even, so a cheaper path that still covers the gas passes it.
 
 ### Where the profit comes from
 
 - `profit = payout − gasUsed × tx.gasprice`
 
-The floor is the break-even point of the relayer. It decides which operations the relayer sends, not what the relayer gets. The payer sets the payout:
-- for an operation that the wallet prices, the wallet gets the floor from the relayer quote pricing and adds a margin.
+The gas cost is the break-even point of the relayer. It decides which operations the relayer sends, not what the relayer gets. The payer sets the payout:
+- for an operation that the wallet prices, the wallet gets the gas cost from the relayer quote pricing and adds a margin.
 - for a subsidized operation, the payout is the fee or tip of the user, plus the subsidy.
 
-The relayer does not add a margin to the floor. Relaying is permissionless, so a relayer with a higher floor loses the operation to a relayer at break-even. A subsidy pays for gas at the gas price of the transaction, so a floor above the gas cost also stops subsidized operations.
+The relayer does not add a margin to the gas cost. Relaying is permissionless, so a relayer that adds a margin loses the operation to a relayer at break-even. A subsidy pays for gas at the gas price of the transaction, so a minimum above the gas cost also stops subsidized operations.
 
 ## Deployment compatibility
 

@@ -330,7 +330,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
     async () => {
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
       // The work pays REWARD. After the try/catch, the target pays a tip of REWARD that alone covers the gas. If the
-      // work runs out of gas, the target still returns and the tip still clears the gas floor, so the relayer is paid
+      // work runs out of gas, the target still returns and the tip still covers the gas cost, so the relayer is paid
       // for an operation whose work did not run. Only the quoted payout in the gas estimate prevents it.
       const operation = await deploy(l1Client, MockCatchingOperationAbi, MockCatchingOperationBytecode, [
         token,

@@ -4,8 +4,8 @@ import { type DateProvider, TestDateProvider } from '@aztec/foundation/timer';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import {
-  EXECUTOR_GAS_FLOOR_CALLDATA_GAS,
   SIMULATED_SENDER_BALANCE,
+  UINT256_EXTRA_CALLDATA_GAS,
   WEI_PER_ETH,
 } from '@oxide/oxide-client/l1_operation_quote.js';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -52,8 +52,8 @@ const OPERATION_ID = `0x${'ab'.repeat(32)}` as Hex;
 const PAYOUT = 500_000n;
 /** Gas a successful simulation uses unless the quote sets it; equal to the default gas estimate. */
 const SIMULATED_GAS_USED = 100_000n;
-/** The gas to cover of the sent floor for the default simulation. */
-const GAS_TO_COVER = SIMULATED_GAS_USED + EXECUTOR_GAS_FLOOR_CALLDATA_GAS;
+/** The sent gas to cover for the default simulation: the gas used, plus the calldata gas of two nonzero arguments. */
+const GAS_TO_COVER = SIMULATED_GAS_USED + 2n * UINT256_EXTRA_CALLDATA_GAS;
 const RECIPIENT = EthAddress.random();
 const MAX_PENDING_AGE_MS = 48 * 60 * 60_000;
 const REVERT = () => Promise.resolve({ status: 'failure' as const, error: new Error('execution reverted') });
@@ -135,7 +135,7 @@ const identityOracle = {
 } as unknown as ChainlinkPriceOracle;
 
 /** The sent `execute` arguments past the operation: the minimum payout, the gas to cover and the price. */
-function sentFloor(data: Hex) {
+function sentPayoutArgs(data: Hex) {
   const { args } = decodeFunctionData({ abi: OperationExecutorAbi, data });
   const [, , , minPayout, gasToCover, tokenWeiPerEth] = args as readonly [string, Hex, string, bigint, bigint, bigint];
   return { minPayout, gasToCover, tokenWeiPerEth };
@@ -231,7 +231,7 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
-  it('floors the payout on the simulated gas used, not on the gas limit', async () => {
+  it('prices the gas cost on the simulated gas used, not on the gas limit', async () => {
     await withStore(async store => {
       const feeValues = { maxFeePerGas: 4n, maxPriorityFeePerGas: 1n };
       // Break-even on the gas used after refunds, below the break-even on the 130k gas limit.
@@ -245,8 +245,8 @@ describe('L1OperationSubmitter', () => {
       await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, deferred: 0 });
       const [request] = sendTransaction.mock.calls[0];
       // The tx still carries the estimated gas limit.
-      expect(request.gas).toBe(130_000n + EXECUTOR_GAS_FLOOR_CALLDATA_GAS);
-      expect(sentFloor(request.data as Hex)).toEqual({
+      expect(request.gas).toBe(130_000n + 2n * UINT256_EXTRA_CALLDATA_GAS);
+      expect(sentPayoutArgs(request.data as Hex)).toEqual({
         minPayout: 0n,
         gasToCover: GAS_TO_COVER,
         tokenWeiPerEth: WEI_PER_ETH,
@@ -275,7 +275,7 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
-  it('prices a subsidy-only payout before using it as the estimation floor', async () => {
+  it('prices a subsidy-only payout before using it as the estimation minPayout', async () => {
     await withStore(async store => {
       const feeValues = { maxFeePerGas: 2n, maxPriorityFeePerGas: 1n };
       // The default 100% headroom doubles the base fee of 1, plus the tip of 1.
@@ -289,7 +289,7 @@ describe('L1OperationSubmitter', () => {
       const { submitter, estimateGas, sendTransaction } = buildSubmitter(store, { feeValues, quote });
       estimateGas.mockImplementation(request => {
         const { args } = decodeFunctionData({ abi: OperationExecutorAbi, data: (request as { data: Hex }).data });
-        // A zero floor permits the target to skip the inner call; the subsidy quote must make this floor nonzero.
+        // A zero minPayout permits the target to skip the inner call; the subsidy quote must make it nonzero.
         return Promise.resolve(args[3] === 0n ? 10_000n : 100_000n);
       });
 
@@ -303,7 +303,7 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
-  it('does not inflate the estimation floor when the fee ceiling exceeds the effective price', async () => {
+  it('does not inflate the estimation minPayout when the fee ceiling exceeds the effective price', async () => {
     await withStore(async store => {
       // The latest base fee is 3 and the tip is 1. A 100% headroom puts the ceiling at 3 x 2 + 1 = 7, above the
       // effective 4.
@@ -344,8 +344,9 @@ describe('L1OperationSubmitter', () => {
       expect(estimated.args[3]).toBe(payout);
       const sent = sendTransaction.mock.calls[0];
       expect(sent[0]).toMatchObject({ maxFeePerGas: 7n, maxPriorityFeePerGas: 1n });
-      // The sent floor is an amount of gas, which the executor prices at the gas price the tx pays, not at the ceiling.
-      expect(sentFloor(sent[0].data as Hex)).toEqual({
+      // The sent gas to cover is an amount of gas, which the executor prices at the gas price the tx pays, not at the
+      // ceiling.
+      expect(sentPayoutArgs(sent[0].data as Hex)).toEqual({
         minPayout: 0n,
         gasToCover: GAS_TO_COVER,
         tokenWeiPerEth: WEI_PER_ETH,
@@ -353,7 +354,7 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
-  it('submits a gas floor that breaks even at the quote price', async () => {
+  it('submits a gas cost that breaks even at the quote price', async () => {
     await withStore(async store => {
       const { submitter, sendTransaction, simulateBlocks, estimateGas } = buildSubmitter(store);
       const summary = await submitter.runOnce();
@@ -387,7 +388,8 @@ describe('L1OperationSubmitter', () => {
       const request = sendTransaction.mock.calls[0][0];
       expect(request.to).toBe(EXECUTOR.toString());
       const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex });
-      // The gas used plus the floor's calldata gas, at the identity oracle's price of one token unit per wei.
+      // The gas used plus the calldata gas of two nonzero arguments, at the identity oracle's price of one token unit
+      // per wei.
       expect(decoded.args).toEqual([
         TARGET.toChecksumString(),
         `0x${CALLDATA.toString('hex')}`,
@@ -601,18 +603,18 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
-  it('submits with a zero minPayout when allowUnprofitable drops the floor', async () => {
+  it('submits with a zero minPayout when allowUnprofitable drops the gas cost', async () => {
     await withStore(async store => {
-      // The same break-even that defers the operation above, with the floor dropped.
+      // The same break-even that defers the operation above, with the gas cost dropped.
       const { submitter, sendTransaction } = buildSubmitter(store, {
         feeValues: { maxFeePerGas: 10n ** 13n, maxPriorityFeePerGas: 1n },
         allowUnprofitable: true,
       });
       await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, deferred: 0 });
       expect(sendTransaction).toHaveBeenCalledTimes(1);
-      // The sent transaction carries the same zero floor, so the executor cannot reject it on payout.
+      // The sent transaction carries zero payout arguments, so the executor cannot reject it on payout.
       const { data } = sendTransaction.mock.calls[0][0] as { data: Hex };
-      expect(sentFloor(data)).toEqual({ minPayout: 0n, gasToCover: 0n, tokenWeiPerEth: 0n });
+      expect(sentPayoutArgs(data)).toEqual({ minPayout: 0n, gasToCover: 0n, tokenWeiPerEth: 0n });
     });
   });
 
@@ -648,7 +650,7 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
-  it('puts the max fee headroom on the fee ceiling only, not on the floor', async () => {
+  it('puts the max fee headroom on the fee ceiling only, not on the gas cost', async () => {
     await withStore(async store => {
       // Break-even at the quote price of 8, below the ceiling of 14: the base fee of 6 plus the 100% headroom, plus the
       // tip of 2.
@@ -661,7 +663,7 @@ describe('L1OperationSubmitter', () => {
       await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, deferred: 0 });
       const [request] = sendTransaction.mock.calls[0];
       expect(request).toMatchObject({ maxFeePerGas: 14n, maxPriorityFeePerGas: 2n });
-      expect(sentFloor(request.data as Hex)).toEqual({
+      expect(sentPayoutArgs(request.data as Hex)).toEqual({
         minPayout: 0n,
         gasToCover: GAS_TO_COVER,
         tokenWeiPerEth: WEI_PER_ETH,
@@ -715,7 +717,7 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
-  it('floors at the capped tip when the suggested tip is above the priority fee the subsidies pay for', async () => {
+  it('prices the gas cost at the capped tip when the suggested tip is above the priority fee the subsidies pay for', async () => {
     await withStore(async store => {
       const baseFee = 2n * 10n ** 9n;
       const suggestedTip = 50n * MAX_PRIORITY_FEE_WEI;
@@ -749,7 +751,7 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
-  it('sends the oracle price with the gas floor', async () => {
+  it('sends the oracle price with the gas to cover', async () => {
     await withStore(async store => {
       const usdPerEth = 2_741n;
       const priceOracle = {
@@ -761,7 +763,7 @@ describe('L1OperationSubmitter', () => {
       });
 
       await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, deferred: 0 });
-      expect(sentFloor(sendTransaction.mock.calls[0][0].data as Hex)).toEqual({
+      expect(sentPayoutArgs(sendTransaction.mock.calls[0][0].data as Hex)).toEqual({
         minPayout: 0n,
         gasToCover: GAS_TO_COVER,
         tokenWeiPerEth: usdPerEth * WEI_PER_ETH,
@@ -890,7 +892,7 @@ describe('L1OperationSubmitter', () => {
 
   it('defers a zero-payout quote even below the retry budget (OX-905: no zero-floor bypass)', async () => {
     await withStore(async store => {
-      // A break-even floor above zero, from a nonzero gas price, always applies regardless of caller intent —
+      // A gas cost above zero, from a nonzero gas price, always applies regardless of caller intent —
       // there is no config knob that pins `minPayout` to 0 for this unauthenticated broadcast channel.
       const { submitter, sendTransaction } = buildSubmitter(store, {
         quote: () => Promise.resolve({ status: 'success', result: 0n }),

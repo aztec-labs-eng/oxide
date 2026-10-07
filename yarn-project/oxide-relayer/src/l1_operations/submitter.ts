@@ -4,14 +4,13 @@ import { DateProvider } from '@aztec/foundation/timer';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import {
-  EXECUTOR_GAS_FLOOR_CALLDATA_GAS,
   type L1OperationQuoteBlock,
   SIMULATED_SENDER_BALANCE,
   type SimulateL1OperationArgs,
+  UINT256_EXTRA_CALLDATA_GAS,
   WEI_PER_ETH,
   estimateL1OperationFeeValues,
-  gasFloorPayout,
-  l1OperationQuotePrice,
+  gasCostAtQuotePrice,
   simulateL1Operation,
 } from '@oxide/oxide-client/l1_operation_quote.js';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -69,7 +68,7 @@ type Evaluation =
   | { kind: 'blocked'; listed: EthAddress[] }
   | { kind: 'reverted'; error: unknown }
   | { kind: 'above_max_fee_per_gas'; maxFeePerGas: bigint }
-  | { kind: 'unprofitable'; payout: bigint; minPayout: bigint };
+  | { kind: 'unprofitable'; payout: bigint; gasCost: bigint };
 
 /** A step of `#evaluate` failed. The operation keeps `reason` as its last reason. */
 class EvaluationError extends Error {
@@ -175,7 +174,7 @@ export class L1OperationSubmitter {
         await this.#deferAboveMaxFeePerGas(operation, evaluation.maxFeePerGas, summary);
         break;
       case 'unprofitable':
-        await this.#deferUnprofitable(operation, evaluation.payout, evaluation.minPayout, summary);
+        await this.#deferUnprofitable(operation, evaluation.payout, evaluation.gasCost, summary);
         break;
     }
   }
@@ -218,40 +217,40 @@ export class L1OperationSubmitter {
       return { kind: 'blocked', listed };
     }
 
-    const { gasLimit, floor } = await this.#price(quote, payout, quoteBlock);
-    if (payout < floor.atQuotePrice) {
-      return { kind: 'unprofitable', payout, minPayout: floor.atQuotePrice };
+    const { gasLimit, gasCostArgs, quotedGasCost } = await this.#price(quote, payout, quoteBlock);
+    if (payout < quotedGasCost) {
+      return { kind: 'unprofitable', payout, gasCost: quotedGasCost };
     }
 
-    // The executor prices the gas to cover at the gas price the tx pays, so the sent `minPayout` is 0. The floor at the
-    // quote price only decides whether to send.
-    return { kind: 'send', data: encodeExecute(quote.operation, 0n, floor), payout, gasLimit, feeValues };
+    // The executor prices the gas to cover at the gas price the tx pays, so the sent `minPayout` is 0. The gas cost at
+    // the quote price only decides whether to send.
+    return { kind: 'send', data: encodeExecute(quote.operation, 0n, gasCostArgs), payout, gasLimit, feeValues };
   }
 
   /**
-   * Returns the gas limit and the payout floor. The executor prices the floor's gas to cover, the gas used after
-   * refunds, at the gas price the tx pays. The relayer decides at the price the tx pays if the base fee holds: the base
-   * fee of the quote block plus the tip. Both calls require the quoted `payout`, so an inner failure cannot produce a
-   * cheaper run.
+   * Returns the gas limit, the `execute` arguments of the gas cost, and the gas cost at the quote price. The executor
+   * prices `gasToCover`, the gas used after refunds, at the gas price the tx pays. The relayer decides at the price the
+   * tx pays if the base fee holds: the base fee of the quote block plus the tip. Both calls require the quoted
+   * `payout`, so an inner failure cannot produce a cheaper run.
    */
   async #price(
     quote: SimulateL1OperationArgs,
     payout: bigint,
     quoteBlock: L1OperationQuoteBlock,
-  ): Promise<{ gasLimit: bigint; floor: GasFloor }> {
+  ): Promise<{ gasLimit: bigint; gasCostArgs: GasCostArgs; quotedGasCost: bigint }> {
     const estimatedGas = await this.deps.client.estimateGas({
       blockNumber: quoteBlock.number,
       account: quote.sender,
       to: quote.executor,
-      data: encodeExecute(quote.operation, payout, NO_GAS_FLOOR),
+      data: encodeExecute(quote.operation, payout, NO_GAS_COST),
       maxFeePerGas: quote.feeValues.maxFeePerGas,
       maxPriorityFeePerGas: quote.feeValues.maxPriorityFeePerGas,
       stateOverride: [{ address: quote.sender, balance: SIMULATED_SENDER_BALANCE }],
     });
-    // The sent gas floor has more non-zero bytes than the quoted one.
-    const gasLimit = estimatedGas + EXECUTOR_GAS_FLOOR_CALLDATA_GAS;
+    // The sent `gasToCover` and `tokenWeiPerEth` are nonzero.
+    const gasLimit = estimatedGas + 2n * UINT256_EXTRA_CALLDATA_GAS;
     if (this.deps.allowUnprofitable) {
-      return { gasLimit, floor: { ...NO_GAS_FLOOR, atQuotePrice: 0n } };
+      return { gasLimit, gasCostArgs: NO_GAS_COST, quotedGasCost: 0n };
     }
     const gasSimulation = await simulateL1Operation(this.deps.client, { ...quote, minPayout: payout });
     if (gasSimulation.status === 'failure') {
@@ -259,10 +258,10 @@ export class L1OperationSubmitter {
     }
     const { gasToCover } = gasSimulation;
     const tokenWeiPerEth = await this.deps.priceOracle.weiToUSD(WEI_PER_ETH);
-    const quotePrice = l1OperationQuotePrice(quoteBlock, quote.feeValues);
     return {
       gasLimit,
-      floor: { gasToCover, tokenWeiPerEth, atQuotePrice: gasFloorPayout(gasToCover, quotePrice, tokenWeiPerEth) },
+      gasCostArgs: { gasToCover, tokenWeiPerEth },
+      quotedGasCost: gasCostAtQuotePrice(gasToCover, quoteBlock, quote.feeValues, tokenWeiPerEth),
     };
   }
 
@@ -303,15 +302,15 @@ export class L1OperationSubmitter {
   async #deferUnprofitable(
     operation: PendingL1Operation,
     payout: bigint,
-    minPayout: bigint,
+    gasCost: bigint,
     summary: L1OperationRunSummary,
   ): Promise<void> {
     const changed = await this.#defer(operation, 'unprofitable', summary, { cause: 'unprofitable' });
-    this.#logDeferral(changed, 'L1 operation deferred by minimum payout', {
+    this.#logDeferral(changed, 'L1 operation deferred: payout below gas cost', {
       event: 'l1_operation_deferred',
       cause: 'unprofitable',
       payout: payout.toString(),
-      minPayout: minPayout.toString(),
+      gasCost: gasCost.toString(),
       ...operationLogFields(operation),
     });
   }
@@ -587,23 +586,19 @@ export class L1OperationSubmitter {
   }
 }
 
-/**
- * The payout floor of a submission. The executor prices `gasToCover` at the gas price the tx pays and `tokenWeiPerEth`.
- * `atQuotePrice` is that floor at the quote price. The relayer decides on it and does not send it.
- */
-interface GasFloor {
+/** The `execute` arguments of the gas cost. The executor prices `gasToCover` at the gas price the tx pays. */
+interface GasCostArgs {
   gasToCover: bigint;
   tokenWeiPerEth: bigint;
-  atQuotePrice: bigint;
 }
 
 /** No gas to cover, so the executor checks only the `minPayout` argument. */
-const NO_GAS_FLOOR = { gasToCover: 0n, tokenWeiPerEth: 0n } as const;
+const NO_GAS_COST: GasCostArgs = { gasToCover: 0n, tokenWeiPerEth: 0n };
 
 function encodeExecute(
   operation: SimulateL1OperationArgs['operation'],
   minPayout: bigint,
-  floor: Pick<GasFloor, 'gasToCover' | 'tokenWeiPerEth'>,
+  gasCostArgs: GasCostArgs,
 ): Hex {
   return encodeFunctionData({
     abi: OperationExecutorAbi,
@@ -613,8 +608,8 @@ function encodeExecute(
       operation.calldata,
       operation.payoutToken,
       minPayout,
-      floor.gasToCover,
-      floor.tokenWeiPerEth,
+      gasCostArgs.gasToCover,
+      gasCostArgs.tokenWeiPerEth,
     ],
   });
 }

@@ -11,7 +11,7 @@ import {
   INTRINSIC_TX_GAS,
   expectSettlementPaysItsGas,
   findSettlementHashes,
-  floorAtLeast,
+  gasCostInDAI,
   readSettlement,
 } from './test_utils/l1/settlement.js';
 import type { Portal } from './test_utils/portal/portal.js';
@@ -85,8 +85,8 @@ const SCENARIOS: Scenario[] = [
 
 /**
  * The relayer's profit floor. It is the same code for every L1 operation: the relayer settles an operation only when
- * the payout covers its gas at the gas price it quotes, and the executor enforces that floor at the gas price that the
- * settlement pays. It defers a short operation without charging an attempt, and
+ * the payout covers its gas at the gas price it quotes, and the executor enforces that gas cost at the gas price that
+ * the settlement pays. It defers a short operation without charging an attempt, and
  * it settles the operation once the base fee or the ETH price comes back down. The rows run on withdrawals from a
  * portal with no subsidy, so the processor tip is the whole payout.
  *
@@ -167,8 +167,8 @@ describe('e2e_relayer_floor', () => {
         expect(await balances()).toEqual(before);
         deferredAtBaseFee = (await l1Client.getBlock({ blockTag: 'latest' })).baseFeePerGas!;
         if (scenario.expect === 'deferred') {
-          // Every transaction uses at least the intrinsic gas, so the condition alone puts the floor above the tip.
-          expect(floorAtLeast(INTRINSIC_TX_GAS, deferredAtBaseFee, feedAnswer(scenario.ethUsd))).toBeGreaterThan(
+          // Every transaction uses at least the intrinsic gas, so the condition alone puts the gas cost above the tip.
+          expect(gasCostInDAI(INTRINSIC_TX_GAS, deferredAtBaseFee, feedAnswer(scenario.ethUsd))).toBeGreaterThan(
             scenario.processorTip,
           );
           return;
@@ -195,17 +195,17 @@ describe('e2e_relayer_floor', () => {
       logger.info(
         `${scenario.name}: settled at base fee ${settlement.baseFeePerGas} wei, priority fee ` +
           `${settlement.tx.maxPriorityFeePerGas} wei, ceiling ${settlement.tx.maxFeePerGas} wei, gas used ` +
-          `${settlement.receipt.gasUsed}; payout ${settlement.payout}, minPayout ${settlement.minPayout}`,
+          `${settlement.receipt.gasUsed}; payout ${settlement.payout}, requiredPayout ${settlement.requiredPayout}`,
       );
-      // The relayer's floor covers its gas, and the relayer settles only when the payout covers that floor.
+      // The required payout covers the gas, and the payout covers the required payout.
       expectSettlementPaysItsGas(settlement, relayer.relayer, feedAnswer(settledEthUsd));
       expect(settlement.payout).toBe(scenario.processorTip);
       expect(settlement.subsidyPaid).toBe(0n);
       if (deferredAtBaseFee !== undefined) {
-        // The settlement is the same operation, so its gas at the deferred condition is a lower bound of the floor
-        // that the relayer deferred at.
+        // The settlement is the same operation, so its gas at the deferred base fee, without the tip, is a lower bound
+        // of the gas cost that the relayer deferred at.
         expect(
-          floorAtLeast(settlement.receipt.gasUsed, deferredAtBaseFee, feedAnswer(scenario.ethUsd)),
+          gasCostInDAI(settlement.receipt.gasUsed, deferredAtBaseFee, feedAnswer(scenario.ethUsd)),
         ).toBeGreaterThan(scenario.processorTip);
       }
 
