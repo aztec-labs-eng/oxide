@@ -13,13 +13,13 @@ import {
 } from '@oxide/oxide-lib/codec.js';
 import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
 import type {
+  EnclaveIdentity,
   FrozenDepositRefundFinalizationInput,
   FrozenDepositRefundFinalizationOutput,
   FrozenNotesRefundFinalizationInput,
   FrozenNotesRefundFinalizationOutput,
   PortalDomain,
   SecpPublicKey,
-  SignTokenOperationOutput,
   TokenOperation,
   UnprocessedDepositRefundFinalizationInput,
   UnprocessedDepositRefundFinalizationOutput,
@@ -29,7 +29,7 @@ import type {
 
 import { type Timeouts, postFrame } from './enclave_transport.js';
 import { EnclaveRejected, EnclaveUnavailable, PermanentError } from './errors.js';
-import type { RegisteredTeeSigner } from './types.js';
+import type { RegisteredSignTokenOperationOutput, RegisteredTeeSigner } from './types.js';
 
 /**
  * A request sealed to one enclave. `send` may be called repeatedly: the enclave is deterministic and
@@ -38,6 +38,7 @@ import type { RegisteredTeeSigner } from './types.js';
  * re-encrypting a hundred-plus megabytes.
  */
 export interface SealedCall<M extends RpcMethod> {
+  readonly enclave: PinnedEnclave;
   send(): Promise<RpcResult<M>>;
 }
 
@@ -53,7 +54,7 @@ export interface SealedCall<M extends RpcMethod> {
  * flows that have already done that check themselves. The one local check is a fail-fast on request
  * headers that name another chain than the portal's.
  */
-export class PinnedEnclave implements RegisteredTeeSigner {
+export class PinnedEnclave implements RegisteredTeeSigner, EnclaveIdentity {
   // TODO(benesjan): make yarn-project/oxide-client/src/fleet_signer.ts::verifyAndPin a static function
   // on this class and make this constructor private and de-claudify the class docs.
   constructor(
@@ -83,8 +84,9 @@ export class PinnedEnclave implements RegisteredTeeSigner {
     });
   }
 
-  signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput> {
-    return this.call('signTokenOperation', operation);
+  async signTokenOperation(operation: TokenOperation): Promise<RegisteredSignTokenOperationOutput> {
+    const output = await this.call('signTokenOperation', operation);
+    return { ...output, publicKey: this.publicKey, registrationLeafIndex: this.registrationLeafIndex };
   }
 
   signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput> {
@@ -125,6 +127,7 @@ export class PinnedEnclave implements RegisteredTeeSigner {
     );
     const address = this.ethAddress.toString();
     return {
+      enclave: this,
       send: async () => {
         const replyJson = await postFrame(this.url, body, this.timeouts.operationMs, address);
         return await this.unseal(method, openResponse, replyJson);

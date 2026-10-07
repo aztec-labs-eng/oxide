@@ -767,11 +767,14 @@ export function splitSecpCoord(coord: Buffer32): { hi: Fr; lo: Fr } {
   buf.copy(loBuf, 16, 16, 32);
   return { hi: Fr.fromBuffer(hiBuf), lo: Fr.fromBuffer(loBuf) };
 }
-export interface TeeSigner {
+/** The keys of one enclave. */
+export interface EnclaveIdentity {
   readonly publicKey: SecpPublicKey;
   readonly ethAddress: EthAddress;
   readonly encryptionPublicKey: P256PublicKey;
+}
 
+export interface TeeSigner {
   signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput>;
   signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput>;
   signFrozenNotesRefundFinalization(

@@ -1,6 +1,5 @@
 import { OxidePortalContract } from '@oxide/l1-contracts';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
-import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 
 /**
  * Resolve the enclave HTTP endpoint from env. The env var is required — there is no in-process or
@@ -20,6 +19,6 @@ export function enclaveUrlFromEnv(): string {
  * the portal's registered binding. Throws if the enclave isn't registered yet: the fleet's registrar
  * registers each enclave after it boots.
  */
-export async function loadTeeSigner(portal: OxidePortalContract): Promise<RegisteredTeeSigner> {
+export async function loadTeeSigner(portal: OxidePortalContract): Promise<FleetSigner> {
   return await FleetSigner.connect(enclaveUrlFromEnv(), portal);
 }

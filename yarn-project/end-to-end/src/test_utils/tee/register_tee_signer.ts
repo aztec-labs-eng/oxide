@@ -8,7 +8,7 @@ import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_t
 import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 import { computeAttestationUserData } from '@oxide/oxide-lib/attestation/user_data.js';
-import { type TeeSigner, splitSecpCoord } from '@oxide/oxide-lib/types.js';
+import { type EnclaveIdentity, splitSecpCoord } from '@oxide/oxide-lib/types.js';
 
 import type { RollupSetup } from '../rollup/rollup_setup.js';
 import { type TestCertChain, signCoseAttestation } from './gen_test_attestation.js';
@@ -32,7 +32,7 @@ export async function registerTeeSigner(params: {
   /** Aztec address that consumes the L2 registration message. */
   deployer: AztecAddress;
   attestation: TeeAttestationChain;
-  signer: Pick<TeeSigner, 'publicKey' | 'encryptionPublicKey' | 'ethAddress'>;
+  signer: EnclaveIdentity;
   logger?: Logger;
 }): Promise<bigint> {
   const { portal, teeRegistry, l2Token, rollupSetup, deployer, attestation, signer, logger } = params;
