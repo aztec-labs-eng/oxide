@@ -2,7 +2,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 
 import { IFPCFunderAbi, OperationExecutorAbi } from '@oxide/l1-contracts';
-import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS, SIMULATED_SENDER_BALANCE } from '@oxide/oxide-client/l1_operation_quote.js';
+import { SIMULATED_SENDER_BALANCE, UINT256_EXTRA_CALLDATA_GAS } from '@oxide/oxide-client/l1_operation_quote.js';
 
 import { describe, expect, it, jest } from '@jest/globals';
 import { type Hex, type PublicClient, decodeFunctionData } from 'viem';
@@ -111,9 +111,9 @@ describe('FpcFunderCaller', () => {
     expect(EthAddress.fromString(target).equals(FUNDER)).toBe(true);
     expect(decodeFunctionData({ abi: IFPCFunderAbi, data: innerData }).functionName).toBe('swapAndDepositAsFeeJuice');
     expect(EthAddress.fromString(payoutToken).equals(TOKEN)).toBe(true);
-    expect(minPayout).toBe(100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS);
+    expect(minPayout).toBe(100_000n + UINT256_EXTRA_CALLDATA_GAS);
     expect([gasToCover, tokenWeiPerEth]).toEqual([0n, 0n]);
-    expect(request.gas).toBe(100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS);
+    expect(request.gas).toBe(100_000n + UINT256_EXTRA_CALLDATA_GAS);
   });
 
   it('estimates gas against a zero floor', async () => {
@@ -137,7 +137,7 @@ describe('FpcFunderCaller', () => {
     expect(estimateGas).toHaveBeenCalledWith(expect.objectContaining(override));
   });
 
-  it('defers when the bounty is below the gas floor', async () => {
+  it('defers when the bounty is below the gas cost', async () => {
     // A 50k-unit bounty is below the ~100k break-even of the 100k-gas tx.
     const { caller, sendTransaction } = buildCaller({
       quote: () => Promise.resolve({ result: 50_000n }),

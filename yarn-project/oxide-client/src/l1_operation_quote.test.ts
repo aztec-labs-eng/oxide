@@ -51,6 +51,13 @@ describe('estimateL1OperationFeeValues', () => {
     expect(feeValues.maxFeePerGas).toBe(2_100_000_000n);
   });
 
+  it('throws on a block without a base fee', async () => {
+    const { client } = fakeClient({});
+    await expect(estimateL1OperationFeeValues(client, { number: 99n, baseFeePerGas: null })).rejects.toThrow(
+      'L1 block 99 has no base fee',
+    );
+  });
+
   it('signs a tip below the cap as it is', async () => {
     const feeValues = await estimateL1OperationFeeValues(fakeClient({}, MAX_PRIORITY_FEE_WEI - 1n).client);
     expect(feeValues.maxPriorityFeePerGas).toBe(MAX_PRIORITY_FEE_WEI - 1n);
@@ -64,7 +71,7 @@ describe('estimateL1OperationFeeValues', () => {
 });
 
 describe('simulateL1Operation', () => {
-  it('simulates the executor call with no gas floor at the latest base fee, with the sender funded and the extra state', async () => {
+  it('simulates the executor call with no gas cost at the latest base fee, with the sender funded and the extra state', async () => {
     const { client, simulateBlocks } = fakeClient({ status: 'success', result: 7n, gasUsed: 90_000n, logs: [] });
     const extra = [{ address: ESCROW, balance: 1n }];
     const result = await simulateL1Operation(client, {

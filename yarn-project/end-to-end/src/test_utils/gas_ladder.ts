@@ -247,7 +247,7 @@ export async function expectLadderSettlement(
   getLogger().info(
     `${flow.name}: settled at base fee ${settlement.baseFeePerGas} wei and priority fee ` +
       `${settlement.tx.maxPriorityFeePerGas} wei, gas used ${settlement.receipt.gasUsed}; payout ${settlement.payout} ` +
-      `(share ${flow.share}, subsidy ${settlement.subsidyPaid}), minPayout ${settlement.minPayout}`,
+      `(share ${flow.share}, subsidy ${settlement.subsidyPaid}), requiredPayout ${settlement.requiredPayout}`,
   );
 
   expectSettlementPaysItsGas(settlement, relayer.relayer, ethUsdAnswer);
@@ -289,11 +289,11 @@ function expectBaseFeeMoved(settlement: Settlement, step: Exclude<L1BaseFeeStep,
 }
 
 /**
- * Expects a settlement that only the subsidy made profitable: the user's `share` (a fee or a tip) is below the floor
- * the relayer sent, so the relayer settled only because the payout it quoted counted the subsidy.
+ * Expects a settlement that only the subsidy made profitable: the user's `share` (a fee or a tip) is below the required
+ * payout, so the relayer settled only because the payout it quoted counted the subsidy.
  */
 export function expectSettledOnTheSubsidy(settlement: Settlement, share: bigint): void {
-  expect(share).toBeLessThan(settlement.minPayout);
+  expect(share).toBeLessThan(settlement.requiredPayout);
   expect(settlement.payout).toBe(share + settlement.subsidyPaid);
-  expect(settlement.payout).toBeGreaterThanOrEqual(settlement.minPayout);
+  expect(settlement.payout).toBeGreaterThanOrEqual(settlement.requiredPayout);
 }
