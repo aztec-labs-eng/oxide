@@ -88,9 +88,9 @@ The relayer:
 
 1. Watches the small `L1Operation` public logs of the L2 Broadcaster through the _pending_ L2 head,
 2. fetches `(target, payoutToken, l1Calldata)` from the broadcasting transaction, which the node only holds until the transaction finalizes,
-3. screens, simulates the call with `eth_simulateV1`, screens the addresses its logs expose, and executes it through the `OperationExecutor` with a payout floor at which it breaks even.
+3. screens, simulates the call with `eth_simulateV1`, screens the addresses its logs expose, and executes it through the `OperationExecutor`, which requires a payout that covers the gas cost.
 
-The `OperationExecutor` transfers the whole resulting `payoutToken` balance to the relayer and reverts when the payout is below the floor. Mainnet uses Protect to avoid including reverting transactions. Sepolia uses the public mempool, where an included revert consumes gas.
+The `OperationExecutor` transfers the whole resulting `payoutToken` balance to the relayer and reverts when the payout is below the gas cost. Mainnet uses Protect to avoid including reverting transactions. Sepolia uses the public mempool, where an included revert consumes gas.
 
 The caller of `broadcast` chooses the `payoutToken` of each operation. Thus the relayer accepts only operations whose `payoutToken` is in its list of payout tokens, and does not store other operations. `--l1-operations-payout-tokens` (`OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS`) sets the list, as comma-separated addresses. When it is not set, a deployment accepts only the `token` of its manifest entry.
 
@@ -118,12 +118,8 @@ The payout model and its formulas are in [the relayer design doc](../../engineer
 The gas limit is estimated using `eth_estimateGas`.
 The gas limit is more than the gas the transaction pays for: it includes gas that is refunded at the end of the transaction, and gas that a call must hold but does not use (EIP-150).
 In prod transactions, the gas limit is 7% to 26% more than the gas used, by operation type.
-Thus the payout floor uses the gas that an `eth_simulateV1` run uses, not the gas limit.
+Thus the gas cost uses the gas that an `eth_simulateV1` run uses, not the gas limit.
 The transaction can never cost more than `gasLimit * maxFeePerGas`.
-
-A subsidized payout follows the gas price, so it stays above the floor when the base fee rises. A fixed payout, such as a user tip alone, does not: when the base fee rises before inclusion, the payout can fall below the floor and the transaction reverts. Protect drops it on mainnet, and the relayer quotes the operation again. On Sepolia, the revert costs gas.
-
-`maxFeePerGas` is the latest base fee plus a headroom of 100%, plus the tip. The headroom keeps the transaction valid while the base fee rises before inclusion. One block can increase the base fee by at most 12.5%, so the headroom lasts about six rising blocks. The transaction pays the base fee of its block plus the tip, up to `maxFeePerGas`. The executor prices the floor at that price, so the headroom does not change the floor. It does make `maxFeePerGas` reach `--l1-max-fee-per-gas-gwei` when the base fee is about half the cap.
 
 We don't have the guarantee of knowing the payout ahead of time, because the operation may have already been executed by another relayer, in which case we receive no tip from it.
 
