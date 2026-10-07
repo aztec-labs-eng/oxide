@@ -1,6 +1,6 @@
-import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
-import type { EthAddress } from '@aztec/foundation/eth-address';
+import { deployL1Contract } from '@aztec-labs/ethereum/deploy-l1-contract';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { MockV3AggregatorAbi, MockV3AggregatorBytecode } from '@oxide/l1-contracts';
 import { priceFeedForChainId } from '@oxide/oxide-relayer/price_oracle/chainlink_price_oracle.js';

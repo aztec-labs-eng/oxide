@@ -1,15 +1,15 @@
-import { SchnorrAccountContract } from '@aztec/accounts/schnorr';
-import { NO_FROM } from '@aztec/aztec.js/account';
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { FeeJuicePaymentMethodWithClaim } from '@aztec/aztec.js/fee';
-import { Fr } from '@aztec/aztec.js/fields';
-import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
-import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
-import { createEthereumChain } from '@aztec/ethereum/chain';
-import { createExtendedL1Client } from '@aztec/ethereum/client';
-import { getContractInstanceFromInstantiationParams } from '@aztec/stdlib/contract';
-import { computeSiloedPrivateInitializationNullifier } from '@aztec/stdlib/hash';
-import { deriveKeys } from '@aztec/stdlib/keys';
+import { SchnorrAccountContract } from '@aztec-labs/accounts/schnorr';
+import { NO_FROM } from '@aztec-labs/aztec.js/account';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { FeeJuicePaymentMethodWithClaim } from '@aztec-labs/aztec.js/fee';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { waitForL1ToL2MessageReady } from '@aztec-labs/aztec.js/messaging';
+import { getFeeJuiceBalance } from '@aztec-labs/aztec.js/utils';
+import { createEthereumChain } from '@aztec-labs/ethereum/chain';
+import { createExtendedL1Client } from '@aztec-labs/ethereum/client';
+import { getContractInstanceFromInstantiationParams } from '@aztec-labs/stdlib/contract';
+import { computeSiloedPrivateInitializationNullifier } from '@aztec-labs/stdlib/hash';
+import { deriveKeys } from '@aztec-labs/stdlib/keys';
 
 import { PasskeyTestEmbeddedWallet } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import { OxidePortalAbi } from '@oxide/l1-contracts';

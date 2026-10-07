@@ -118,6 +118,7 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
     DepositSIPA fresh = _depositSIPA(_depositIntent("fresh"));
     underlying.mint(address(fresh), DEPOSIT);
     bytes memory cd = _cd(address(fresh), _depositIntent("fresh"), "");
+    _openNextInboxBucket();
     _coolAll(address(fresh));
     _submit(cd);
     uint256 typicalCost = _lastCallChainCost(cd);
@@ -192,6 +193,7 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
     address sipa = _predictDepositSIPA(intent);
     underlying.mint(sipa, DEPOSIT);
     bytes memory cd = _deployCd(intent);
+    _openNextInboxBucket();
     _coolAll(sipa);
     _submit(cd);
     require(sipa.code.length > 0, "the deploy path must have deployed the SIPA");
@@ -300,6 +302,7 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
 
     require(_ownerOf(kTypical).code.length == 0, "the typical owner must not be deployed yet");
     bytes memory cd = _cd(address(regTypicalSipa), rdTypical, _proofsFor(kTypical, rdTypical, keccak256("gas.typical")));
+    _openNextInboxBucket();
     _coolAll(address(regTypicalSipa));
     _submit(cd);
     uint256 typicalCost = _lastCallChainCost(cd);
@@ -407,6 +410,11 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
       vm.prank(relayer);
       s.sweep(address(underlying), relayer, _depositIntent("inboxWarm"), "");
     }
+  }
+
+  function _openNextInboxBucket() internal {
+    vm.warp(block.timestamp + 12);
+    vm.roll(block.number + 1);
   }
 
   function _coolAll(address _sipa) internal {

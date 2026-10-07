@@ -49,6 +49,17 @@ contract OxidePortalDepositTest is OxidePortalBase {
     assertEq(contentHash, expectedContentHash);
     assertEq(secretHash, recipientCommitment);
     assertEq(portal.getCurrentAvailable(), GLOBAL_LIMIT - amount);
+    assertEq(portal.$depositMessageIndex(primedKey), primedIndex + 1);
+  }
+
+  function test_GivenInboxIndexIsZero_WhenDepositIsCalled() external givenPortalIsInitialized {
+    bytes32 primedKey = bytes32(uint256(0x5678));
+    inbox.primeNext(primedKey, 0);
+
+    vm.prank(USER);
+    portal.deposit(bytes32(uint256(0xDEADBEEF)), 10 ether);
+
+    assertEq(portal.$depositMessageIndex(primedKey), 1);
   }
 
   function test_GivenPortalIsFrozen_WhenDepositIsCalled() external givenPortalIsInitialized givenPortalIsFrozen {

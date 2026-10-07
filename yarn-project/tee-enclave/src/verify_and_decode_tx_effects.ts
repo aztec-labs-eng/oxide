@@ -1,8 +1,8 @@
-import { SpongeBlob } from '@aztec/blob-lib';
-import { type BlockBlobData, decodeBlockBlobData } from '@aztec/blob-lib/encoding';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { FieldReader } from '@aztec/foundation/serialize';
-import { type BlockHeader, TxEffect } from '@aztec/stdlib/tx';
+import { SpongeBlob } from '@aztec-labs/blob-lib';
+import { type BlockBlobData, decodeBlockBlobData } from '@aztec-labs/blob-lib/encoding';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { FieldReader } from '@aztec-labs/foundation/serialize';
+import { type BlockHeader, TxEffect } from '@aztec-labs/stdlib/tx';
 
 import { type Constrained, derive, markConstrained } from '@oxide/oxide-lib/constrained.js';
 import { verifyBlockHeaderInArchive } from '@oxide/oxide-lib/membership.js';
@@ -82,16 +82,11 @@ async function authenticateBlobFieldsAndDecodeTxEffect(
     );
   }
 
-  const { isFirstBlockInCheckpoint, previousBlockEndSpongeBlob } = await reconstructPreviousBlockEndSponge(
-    hints,
-    txBlockHeader,
-    archiveRoot,
-  );
+  const previousBlockEndSpongeBlob = await reconstructPreviousBlockEndSponge(hints, txBlockHeader, archiveRoot);
 
   const blockBlobData = await verifyAndDecodeBlockBlobFields(
     previousBlockEndSpongeBlob,
     hints.checkpointBlobFields.slice(hints.txBlockStartOffset),
-    isFirstBlockInCheckpoint,
     derive(txBlockHeader, h => h.spongeBlobHash),
   );
 
@@ -105,7 +100,6 @@ async function authenticateBlobFieldsAndDecodeTxEffect(
 export async function verifyAndDecodeBlockBlobFields(
   previousBlockEndSpongeBlob: Constrained<SpongeBlob>,
   blockBlobFields: Fr[],
-  isFirstBlockInCheckpoint: boolean,
   expectedSpongeBlobHash: Constrained<Fr>,
 ): Promise<Constrained<BlockBlobData>> {
   const sponge = previousBlockEndSpongeBlob.clone();
@@ -120,7 +114,7 @@ export async function verifyAndDecodeBlockBlobFields(
   const reader = new FieldReader(blockBlobFields);
   let blockBlobData: BlockBlobData;
   try {
-    blockBlobData = decodeBlockBlobData(reader, isFirstBlockInCheckpoint);
+    blockBlobData = decodeBlockBlobData(reader);
   } catch (err) {
     throw new Error(`Failed to decode verified block blob fields: ${err instanceof Error ? err.message : err}`);
   }
@@ -135,7 +129,7 @@ async function reconstructPreviousBlockEndSponge(
   hints: TxEffectsHints,
   txBlockHeader: Constrained<BlockHeader>,
   archiveRoot: Constrained<Fr>,
-): Promise<{ isFirstBlockInCheckpoint: boolean; previousBlockEndSpongeBlob: Constrained<SpongeBlob> }> {
+): Promise<Constrained<SpongeBlob>> {
   const previousBlockHeader = await verifyBlockHeaderInArchive(
     hints.previousBlockHeader,
     hints.previousBlockArchiveMembershipWitness,
@@ -174,11 +168,5 @@ async function reconstructPreviousBlockEndSponge(
     }
   }
 
-  return {
-    isFirstBlockInCheckpoint,
-    previousBlockEndSpongeBlob: markConstrained(
-      sponge,
-      'reconstructed from init; block boundary checked against authenticated predecessor',
-    ),
-  };
+  return markConstrained(sponge, 'reconstructed from init; block boundary checked against authenticated predecessor');
 }

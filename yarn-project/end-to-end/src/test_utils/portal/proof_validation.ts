@@ -1,8 +1,8 @@
 // Helpers for the e2e_proof_validation suites: call a deployed refund HonkVerifier directly
 // (bypassing the OxidePortal) and export proof fixtures for Solidity tests.
-import type { EthAddress } from '@aztec/aztec.js/addresses';
-import type { Fr } from '@aztec/aztec.js/fields';
-import type { Logger } from '@aztec/foundation/log';
+import type { EthAddress } from '@aztec-labs/aztec.js/addresses';
+import type { Fr } from '@aztec-labs/aztec.js/fields';
+import type { Logger } from '@aztec-labs/foundation/log';
 
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

@@ -1,7 +1,7 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { type L1TxRequest, type L1TxState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
-import { TimeoutError } from '@aztec/foundation/error';
-import { type DateProvider, TestDateProvider } from '@aztec/foundation/timer';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { type L1TxRequest, type L1TxState, TxUtilsState } from '@aztec-labs/ethereum/l1-tx-utils';
+import { TimeoutError } from '@aztec-labs/foundation/error';
+import { type DateProvider, TestDateProvider } from '@aztec-labs/foundation/timer';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -76,13 +76,13 @@ const OPERATION: PendingL1Operation = {
   createdAt: new Date(),
 };
 
-interface GasPrice {
+interface FeesPerGas {
   maxFeePerGas: bigint;
   maxPriorityFeePerGas: bigint;
 }
 
 interface FakeL1TxUtilsOpts {
-  gasPrice?: GasPrice;
+  gasPrice?: FeesPerGas;
   maxFeePerGasCap?: bigint;
   /** Terminal outcome each send's `settled` monitor reports; a mined success when omitted. */
   outcome?: 'success' | 'reverted' | 'timeout';
@@ -93,7 +93,7 @@ function fakeL1TxUtils(opts: FakeL1TxUtilsOpts = {}) {
   const gasPrice = opts.gasPrice ?? { maxFeePerGas: 1n, maxPriorityFeePerGas: 1n };
 
   const sendTransactionWithGasPrice = jest.fn(
-    (request: L1TxRequest, gasConfig?: { gasLimit?: bigint }, fee?: GasPrice) => {
+    (request: L1TxRequest, gasConfig?: { gasLimit?: bigint }, fee?: FeesPerGas) => {
       const id = nextId++;
       const txHash = `0x${(id + 1).toString(16).padStart(64, '0')}` as Hex;
       const state: L1TxState = {
@@ -101,7 +101,7 @@ function fakeL1TxUtils(opts: FakeL1TxUtilsOpts = {}) {
         txHashes: [txHash],
         cancelTxHashes: [],
         gasLimit: gasConfig?.gasLimit ?? 100_000n,
-        gasPrice: fee ?? gasPrice,
+        feesPerGas: fee ?? gasPrice,
         txConfigOverrides: {},
         request: { to: request.to, data: request.data, value: request.value },
         status: TxUtilsState.SENT,
@@ -123,7 +123,7 @@ function fakeL1TxUtils(opts: FakeL1TxUtilsOpts = {}) {
 
   const l1TxUtils = {
     sendTransactionWithGasPrice,
-    getGasPrice: jest.fn(() => Promise.resolve(gasPrice)),
+    getFeesPerGas: jest.fn(() => Promise.resolve(gasPrice)),
     getSenderAddress: () => SENDER,
     maxFeePerGasCap: opts.maxFeePerGasCap,
   } as unknown as RelayerL1TxUtils;
@@ -144,7 +144,7 @@ function buildSubmitter(
     listed?: EthAddress[];
     predicate?: { isCompliant: (address: EthAddress) => Promise<boolean> };
     config?: Partial<L1OperationsSubmissionConfig>;
-    gasPrice?: GasPrice;
+    gasPrice?: FeesPerGas;
     maxFeePerGasCap?: bigint;
     outcome?: FakeL1TxUtilsOpts['outcome'];
     allowUnprofitable?: boolean;
@@ -269,7 +269,7 @@ describe('L1OperationSubmitter', () => {
     await withStore(async store => {
       const gasPrice = { maxFeePerGas: 2n, maxPriorityFeePerGas: 1n };
       const quote = jest.fn((request: unknown) => {
-        const args = request as { blocks: Array<{ calls: Array<GasPrice> }> };
+        const args = request as { blocks: Array<{ calls: Array<FeesPerGas> }> };
         // A zero-tip refund earns only the gas-price-dependent withdrawal subsidy. An unpriced quote returns zero.
         const payout = args.blocks[0].calls[0].maxFeePerGas === gasPrice.maxFeePerGas ? PAYOUT : 0n;
         return Promise.resolve({ status: 'success' as const, result: payout });
@@ -302,7 +302,7 @@ describe('L1OperationSubmitter', () => {
         const args = request as {
           blocks: Array<{
             blockOverrides?: { baseFeePerGas: bigint };
-            calls: Array<GasPrice & { gasPrice?: bigint }>;
+            calls: Array<FeesPerGas & { gasPrice?: bigint }>;
           }>;
         };
         const block = args.blocks[0];
@@ -600,7 +600,7 @@ describe('L1OperationSubmitter', () => {
       await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1 });
 
       const [simulation] = simulateBlocks.mock.calls[0] as [
-        { blocks: [{ calls: [GasPrice & { gasPrice?: bigint }] }] },
+        { blocks: [{ calls: [FeesPerGas & { gasPrice?: bigint }] }] },
       ];
       expect(simulation.blocks[0].calls[0]).toMatchObject({ maxFeePerGas: 17n, maxPriorityFeePerGas: 2n });
       expect(simulation.blocks[0].calls[0].gasPrice).toBeUndefined();

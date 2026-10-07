@@ -1,6 +1,6 @@
-import type { GasPrice } from '@aztec/ethereum/l1-tx-utils';
-import { startAnvil } from '@aztec/ethereum/test';
-import { sleep } from '@aztec/foundation/sleep';
+import type { FeesPerGas } from '@aztec-labs/ethereum/l1-tx-utils';
+import { startAnvil } from '@aztec-labs/ethereum/test';
+import { sleep } from '@aztec-labs/foundation/sleep';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from '@jest/globals';
 import * as http from 'node:http';
@@ -34,7 +34,7 @@ const OTHER_L1_ACTION_COUNT = 6;
 const LATER_OPERATION_TARGETS = makeTargets(0x1000, LATER_OPERATION_COUNT);
 const OTHER_L1_ACTION_TARGETS = makeTargets(0x2000, OTHER_L1_ACTION_COUNT);
 const LATE_L1_ACTION_TARGET = makeTargets(0x3000, 1)[0];
-const GAS_PRICE: GasPrice = { maxFeePerGas: 2_000_000_000n, maxPriorityFeePerGas: 100_000_000n };
+const GAS_PRICE: FeesPerGas = { maxFeePerGas: 2_000_000_000n, maxPriorityFeePerGas: 100_000_000n };
 const TX_TIMEOUT_MS = 10_000;
 const BLOCK_RANGE = 2;
 

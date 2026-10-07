@@ -1,5 +1,5 @@
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
-import { EthAddress } from '@aztec/foundation/eth-address';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { AccountMetadataRegistryAbi, NameRegistryAbi, deploySIPAImplementations } from '@oxide/l1-contracts';
 

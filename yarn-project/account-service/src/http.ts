@@ -1,4 +1,4 @@
-import { createLogger } from '@aztec/foundation/log';
+import { createLogger } from '@aztec-labs/foundation/log';
 
 import type { NextFunction, Request, Response, Router } from 'express';
 import { ZodError } from 'zod';

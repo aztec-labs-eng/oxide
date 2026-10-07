@@ -1,5 +1,5 @@
-import { EthAddress } from '@aztec/stdlib/block';
-import type { BlockHeader } from '@aztec/stdlib/tx';
+import { EthAddress } from '@aztec-labs/stdlib/block';
+import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';

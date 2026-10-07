@@ -1,6 +1,6 @@
-import { Logger, createLogger } from '@aztec/foundation/log';
-import { SerialQueue } from '@aztec/foundation/queue';
-import { sleep } from '@aztec/foundation/sleep';
+import { Logger, createLogger } from '@aztec-labs/foundation/log';
+import { SerialQueue } from '@aztec-labs/foundation/queue';
+import { sleep } from '@aztec-labs/foundation/sleep';
 
 import { OxidePortalAbi } from '@oxide/l1-contracts';
 import { OxidePortalContract, ProverClaim, toProverTipClaim } from '@oxide/l1-contracts/oxide_portal.js';
@@ -104,7 +104,7 @@ export class BatchPublisher {
     await contract.simulate.claimProverTips(args, { account });
     const data: Hex = encodeFunctionData({ abi: OxidePortalAbi, functionName: 'claimProverTips', args });
 
-    const price = await this.options.l1TxUtils.getGasPrice();
+    const price = await this.options.l1TxUtils.getFeesPerGas();
     if (isAboveMaxFeePerGas(this.options.l1TxUtils, price.maxFeePerGas)) {
       this.log.info('Prover claim batch deferred by the max fee per gas', {
         maxFeePerGas: price.maxFeePerGas.toString(),

@@ -1,7 +1,7 @@
-import type { EthAddress } from '@aztec/foundation/eth-address';
-import { createLogger } from '@aztec/foundation/log';
-import { RunningPromise } from '@aztec/foundation/running-promise';
-import { TxHash, TxStatus } from '@aztec/stdlib/tx';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { createLogger } from '@aztec-labs/foundation/log';
+import { RunningPromise } from '@aztec-labs/foundation/running-promise';
+import { TxHash, TxStatus } from '@aztec-labs/stdlib/tx';
 
 import { DEFAULT_MAX_REORG_DEPTH } from '@oxide/watcher-lib/cursor';
 import type { TransferEventStore } from '@oxide/watcher-lib/event-store';

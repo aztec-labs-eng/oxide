@@ -1,9 +1,9 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import type { AztecNode } from '@aztec/aztec.js/node';
-import { BlockHash } from '@aztec/stdlib/block';
-import type { Tx } from '@aztec/stdlib/tx';
-import { TxHash } from '@aztec/stdlib/tx';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import type { AztecNode } from '@aztec-labs/aztec.js/node';
+import { BlockHash } from '@aztec-labs/stdlib/block';
+import type { Tx } from '@aztec-labs/stdlib/tx';
+import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import {
   L1OperationCondition,

@@ -4,9 +4,9 @@
 // able to recover their locked L1 ERC20 via `OxidePortal.refundFrozenDeposit`. A depositor
 // whose deposit *was* spent on L2 cannot use this route — the deposit-message nullifier is in
 // the L2 nullifier tree at the freeze archive, so proof generation fails before any L1 call.
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { EthAddress } from '@aztec/aztec.js/addresses';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
 import { jest } from '@jest/globals';
 

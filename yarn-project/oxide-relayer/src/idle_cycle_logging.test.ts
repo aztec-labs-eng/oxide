@@ -1,5 +1,5 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import type { AztecNode } from '@aztec/aztec.js/node';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import type { AztecNode } from '@aztec-labs/aztec.js/node';
 
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import type { SanctionsList } from '@oxide/watcher-lib/sanctions';
@@ -63,7 +63,7 @@ function fakeFunderTxUtils(): RelayerL1TxUtils {
   });
   return {
     getSenderAddress: () => SENDER,
-    getGasPrice: jest.fn(() => Promise.resolve({ maxFeePerGas: 10n, maxPriorityFeePerGas: 1n })),
+    getFeesPerGas: jest.fn(() => Promise.resolve({ maxFeePerGas: 10n, maxPriorityFeePerGas: 1n })),
     estimateGas: jest.fn(() => Promise.resolve(100_000n)),
     sendTransactionWithGasPrice: jest.fn(() => Promise.reject(new Error('the measurement never submits'))),
     client: {
@@ -86,7 +86,7 @@ function emptyNode(): AztecNode {
 function unprofitableOperationTxUtils(): RelayerL1TxUtils {
   return {
     getSenderAddress: () => SENDER,
-    getGasPrice: jest.fn(() => Promise.resolve({ maxFeePerGas: 10n, maxPriorityFeePerGas: 1n })),
+    getFeesPerGas: jest.fn(() => Promise.resolve({ maxFeePerGas: 10n, maxPriorityFeePerGas: 1n })),
     sendTransactionWithGasPrice: jest.fn(() => Promise.reject(new Error('the measurement never submits'))),
     client: {
       getBlock: jest.fn(() => Promise.resolve({ number: 10n, baseFeePerGas: 1n })),

@@ -1,23 +1,28 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import { SpongeBlob } from '@aztec/blob-lib';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { SpongeBlob } from '@aztec-labs/blob-lib';
 import {
   type BlockBlobData,
-  NUM_FIRST_BLOCK_END_BLOB_FIELDS,
+  NUM_BLOCK_END_BLOB_FIELDS,
   encodeBlockBlobData,
   encodeTxBlobData,
-} from '@aztec/blob-lib/encoding';
-import { ARCHIVE_HEIGHT, DomainSeparator, L1_TO_L2_MSG_TREE_HEIGHT, NULLIFIER_TREE_HEIGHT } from '@aztec/constants';
-import { BlockNumber, SlotNumber } from '@aztec/foundation/branded-types';
-import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
-import type { MembershipWitness } from '@aztec/foundation/trees';
-import { EthAddress } from '@aztec/stdlib/block';
+} from '@aztec-labs/blob-lib/encoding';
+import {
+  ARCHIVE_HEIGHT,
+  DomainSeparator,
+  L1_TO_L2_MSG_TREE_HEIGHT,
+  NULLIFIER_TREE_HEIGHT,
+} from '@aztec-labs/constants';
+import { BlockNumber, SlotNumber, TreeLeafIndex } from '@aztec-labs/foundation/branded-types';
+import { poseidon2Hash } from '@aztec-labs/foundation/crypto/poseidon';
+import type { MembershipWitness } from '@aztec-labs/foundation/trees';
+import { EthAddress } from '@aztec-labs/stdlib/block';
 import {
   AppendOnlyTreeSnapshot,
   NullifierLeaf,
   NullifierLeafPreimage,
   NullifierMembershipWitness,
-} from '@aztec/stdlib/trees';
-import { BlockHeader, GlobalVariables, PartialStateReference, StateReference, TxEffect } from '@aztec/stdlib/tx';
+} from '@aztec-labs/stdlib/trees';
+import { BlockHeader, GlobalVariables, PartialStateReference, StateReference, TxEffect } from '@aztec-labs/stdlib/tx';
 
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { computeDepositMessageHash } from '@oxide/oxide-lib/deposit_message_hashing.js';
@@ -232,7 +237,7 @@ export async function buildSpendHistory(args: {
 
   const cap = Math.min(args.targetBlobFields, SpongeBlob.MAX_FIELDS);
   let numFields =
-    txs.reduce((acc, tx) => acc + encodeTxBlobData(tx.toTxBlobData()).length, 0) + NUM_FIRST_BLOCK_END_BLOB_FIELDS;
+    txs.reduce((acc, tx) => acc + encodeTxBlobData(tx.toTxBlobData()).length, 0) + NUM_BLOCK_END_BLOB_FIELDS;
   if (numFields > cap) {
     throw new Error(`creation txs alone need ${numFields} blob fields, over the target/cap ${cap}`);
   }
@@ -278,10 +283,10 @@ export async function buildSpendHistory(args: {
     txs: txs.map(tx => tx.toTxBlobData()),
     blockEndMarker: { timestamp: 0n, blockNumber: BlockNumber(ANCHOR_BLOCK_NUMBER), numTxs: txs.length },
     blockEndStateField: {
-      l1ToL2MessageNextAvailableLeafIndex: 1,
-      noteHashNextAvailableLeafIndex: 0,
-      nullifierNextAvailableLeafIndex: 0,
-      publicDataNextAvailableLeafIndex: 0,
+      l1ToL2MessageNextAvailableLeafIndex: TreeLeafIndex(1),
+      noteHashNextAvailableLeafIndex: TreeLeafIndex(0),
+      nullifierNextAvailableLeafIndex: TreeLeafIndex(0),
+      publicDataNextAvailableLeafIndex: TreeLeafIndex(0),
       totalManaUsed: 0n,
     },
     lastArchiveRoot: archive.root,
@@ -297,12 +302,12 @@ export async function buildSpendHistory(args: {
   const spongeBlobHash = await sponge.squeeze();
 
   const anchorBlockHeader = BlockHeader.empty({
-    lastArchive: new AppendOnlyTreeSnapshot(archive.root, 2),
+    lastArchive: new AppendOnlyTreeSnapshot(archive.root, TreeLeafIndex(2)),
     state: new StateReference(
-      new AppendOnlyTreeSnapshot(l1ToL2Tree.root, 1),
+      new AppendOnlyTreeSnapshot(l1ToL2Tree.root, TreeLeafIndex(1)),
       new PartialStateReference(
         emptyState.partial.noteHashTree,
-        new AppendOnlyTreeSnapshot(nullifiers.root, 1),
+        new AppendOnlyTreeSnapshot(nullifiers.root, TreeLeafIndex(1)),
         emptyState.partial.publicDataTree,
       ),
     ),
@@ -377,12 +382,12 @@ export async function buildDepositHistory(args: {
 
   const emptyState = StateReference.empty();
   const anchorBlockHeader = BlockHeader.empty({
-    lastArchive: new AppendOnlyTreeSnapshot(archive.root, ANCHOR_BLOCK_NUMBER),
+    lastArchive: new AppendOnlyTreeSnapshot(archive.root, TreeLeafIndex(ANCHOR_BLOCK_NUMBER)),
     state: new StateReference(
-      new AppendOnlyTreeSnapshot(tree.root, args.numDeposits),
+      new AppendOnlyTreeSnapshot(tree.root, TreeLeafIndex(args.numDeposits)),
       new PartialStateReference(
         emptyState.partial.noteHashTree,
-        new AppendOnlyTreeSnapshot(nullifiers.root, 1),
+        new AppendOnlyTreeSnapshot(nullifiers.root, TreeLeafIndex(1)),
         emptyState.partial.publicDataTree,
       ),
     ),

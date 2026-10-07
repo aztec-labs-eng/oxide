@@ -1,6 +1,6 @@
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { TxHash } from '@aztec/stdlib/tx';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { describe, expect, it } from '@jest/globals';
 

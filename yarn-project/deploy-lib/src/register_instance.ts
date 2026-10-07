@@ -1,8 +1,8 @@
-import { EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
-import { TxStatus } from '@aztec/aztec.js/tx';
-import type { AccountManager } from '@aztec/aztec.js/wallet';
+import { EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { waitForL1ToL2MessageReady } from '@aztec-labs/aztec.js/messaging';
+import { TxStatus } from '@aztec-labs/aztec.js/tx';
+import type { AccountManager } from '@aztec-labs/aztec.js/wallet';
 
 import { TeeRegistryContract } from '@oxide/l1-contracts';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';

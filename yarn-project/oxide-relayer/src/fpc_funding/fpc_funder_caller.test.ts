@@ -1,5 +1,5 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
-import type { Logger } from '@aztec/foundation/log';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import type { Logger } from '@aztec-labs/foundation/log';
 
 import { IFPCFunderAbi, OperationExecutorAbi } from '@oxide/l1-contracts';
 
@@ -59,7 +59,7 @@ function buildCaller(
   const l1TxUtils = {
     sendTransactionWithGasPrice,
     bumpGasLimit: (gasLimit: bigint) => gasLimit,
-    getGasPrice: jest.fn(() => Promise.resolve({ maxFeePerGas: 1n, maxPriorityFeePerGas: 1n })),
+    getFeesPerGas: jest.fn(() => Promise.resolve({ maxFeePerGas: 1n, maxPriorityFeePerGas: 1n })),
     getSenderAddress: () => SENDER,
     maxFeePerGasCap: overrides.maxFeePerGasCap,
     client: { readContract, simulateContract, estimateGas },

@@ -1,9 +1,9 @@
-import { asyncMap } from '@aztec/foundation/async-map';
-import { EpochNumber } from '@aztec/foundation/branded-types';
-import { Logger, createLogger } from '@aztec/foundation/log';
-import { Checkpoint } from '@aztec/stdlib/checkpoint';
-import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
-import { getL2ToL1MessageLeafId } from '@aztec/stdlib/messaging';
+import { asyncMap } from '@aztec-labs/foundation/async-map';
+import { EpochNumber } from '@aztec-labs/foundation/branded-types';
+import { Logger, createLogger } from '@aztec-labs/foundation/log';
+import { Checkpoint } from '@aztec-labs/stdlib/checkpoint';
+import { computeL2ToL1MessageHash } from '@aztec-labs/stdlib/hash';
+import { getL2ToL1MessageLeafId } from '@aztec-labs/stdlib/messaging';
 
 import { L2ToL1MessageIndexer } from '../l2_to_l1_message_indexer.js';
 import { Binding, ObservedTx, portalId } from '../types.js';

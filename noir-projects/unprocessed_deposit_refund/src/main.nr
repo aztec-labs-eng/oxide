@@ -41,6 +41,7 @@ fn main(
     // `sha256_to_field` of the payload the executor runs. Public for the same reason.
     user_payload_hash: pub Field,
     message_hash: pub Field,
+    // Leaf index that the Inbox returned for the message. OxidePortal checks it against its deposit record.
     message_leaf_index: pub Field,
     // ===== Private inputs =====
     // Can be private as we trust OxidePortal to not create a message for a different L2 token.

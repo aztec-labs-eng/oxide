@@ -1,4 +1,4 @@
-import { Fr } from '@aztec/foundation/curves/bn254';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
 
 import { TeeRegistryAbi, TeeRegistryBytecode } from '@oxide/l1-contracts/artifacts.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';

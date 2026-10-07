@@ -1,7 +1,7 @@
-import { waitForProven } from '@aztec/aztec.js/contracts';
-import { RollupContract } from '@aztec/ethereum/contracts/rollup';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { TxHash } from '@aztec/stdlib/tx';
+import { waitForProven } from '@aztec-labs/aztec.js/contracts';
+import { RollupContract } from '@aztec-labs/ethereum/contracts/rollup';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';

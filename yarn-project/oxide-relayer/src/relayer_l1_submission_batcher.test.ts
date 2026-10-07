@@ -1,5 +1,5 @@
-import { type L1TxState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { type L1TxState, TxUtilsState } from '@aztec-labs/ethereum/l1-tx-utils';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { describe, expect, it, jest } from '@jest/globals';
 import type { Hex, TransactionReceipt } from 'viem';
@@ -33,7 +33,7 @@ function fakeL1TxUtils(hasProtectEndpoint = true, disableSubmission = false) {
       txHashes: [txHash],
       cancelTxHashes: [],
       gasLimit: 100_000n,
-      gasPrice: GAS_PRICE,
+      feesPerGas: GAS_PRICE,
       txConfigOverrides: {},
       request: REQUEST,
       status: TxUtilsState.SENT,

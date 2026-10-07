@@ -1,7 +1,7 @@
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { BlockHeader, GlobalVariables } from '@aztec/stdlib/tx';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { BlockHeader, GlobalVariables } from '@aztec-labs/stdlib/tx';
 
 import { type RpcMethod, type RpcParams, encodeEncryptedRequest, encodeRequest } from '@oxide/oxide-lib/codec.js';
 import { sealRequest } from '@oxide/oxide-lib/encryption.js';

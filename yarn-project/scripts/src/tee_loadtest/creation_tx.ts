@@ -1,13 +1,13 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import { PRIVATE_LOG_SIZE_IN_FIELDS } from '@aztec/constants';
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { padArrayEnd } from '@aztec/foundation/collection';
-import { RevertCode } from '@aztec/stdlib/avm';
-import type { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { BlockHash } from '@aztec/stdlib/block';
-import { computeL2ToL1MessageHash, computeNoteHashNonce, computeUniqueNoteHash } from '@aztec/stdlib/hash';
-import { PrivateLog, SiloedTag, Tag } from '@aztec/stdlib/logs';
-import { TxEffect, TxHash } from '@aztec/stdlib/tx';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { PRIVATE_LOG_SIZE_IN_FIELDS } from '@aztec-labs/constants';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { padArrayEnd } from '@aztec-labs/foundation/collection';
+import { RevertCode } from '@aztec-labs/stdlib/avm';
+import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { BlockHash } from '@aztec-labs/stdlib/block';
+import { computeL2ToL1MessageHash, computeNoteHashNonce, computeUniqueNoteHash } from '@aztec-labs/stdlib/hash';
+import { PrivateLog, SiloedTag, Tag } from '@aztec-labs/stdlib/logs';
+import { TxEffect, TxHash } from '@aztec-labs/stdlib/tx';
 
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import { computeSiloedNoteHash } from '@oxide/oxide-lib/hash.js';

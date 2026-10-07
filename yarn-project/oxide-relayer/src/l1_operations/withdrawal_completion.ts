@@ -1,8 +1,8 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import type { EthAddress } from '@aztec/foundation/eth-address';
-import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
-import { TxHash } from '@aztec/stdlib/tx';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { computeL2ToL1MessageHash } from '@aztec-labs/stdlib/hash';
+import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { resolveBurnCheckpointArchive } from '@oxide/oxide-client/archive_ref.js';
