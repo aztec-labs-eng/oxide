@@ -16,7 +16,7 @@ The executor is a neutral contract with no privileged relationship with the Port
 
 Related notes:
 
-1. The portal is not subsidy aware as any subsidy can be handled by the executor,
+1. The portal is not subsidy aware: a relayer sends an exit to the withdrawal subsidy, which forwards it to the portal and pays the relayer's gas,
 2. the executor should also handle recovery in case the relevant operation reverts. (Full executor design is not a concern of this spec),
 3. the relayer needs no understanding of the executor: profitability comes from simulation, payment safety from an assertion wrapper (see [Relayer compensation](#relayer-compensation)).
 
@@ -100,7 +100,7 @@ Terminology:
 - **Finalization request**: the encoded finalization data that the wallet broadcasts to the relayers as an L1 operation.
 - **Initiation tx**: the L2 transaction that initiated the withdrawal.
 
-The wallet broadcasts a finalization request as a standard L1 operation (see [relayer.md](./relayer.md)) in the same tx as `OxideToken::withdraw`, with the Portal as `target` and the `MessageInOutbox` condition. The request carries `executor`, `amount`, `proverTip`, `randomness`, `withdrawalSignature` (the TEE signature from the initiation), and `userPayload`. The relayer recomputes the withdrawal message hash from this data and drops the request if the initiation tx did not attest and send that message. When the withdrawal message is available on L1, the relayer gets the Outbox membership witness and a TEE finalization signature over that checkpoint's archive, and it calls `OxidePortal.withdraw`.
+The wallet broadcasts a finalization request as a standard L1 operation (see [relayer.md](./relayer.md)) in the same tx as `OxideToken::withdraw`, with the `MessageInOutbox` condition. Its `target` is the withdrawal subsidy that the executor created, which forwards the withdrawal to the Portal and pays the relayer's gas, or the Portal itself. A relayer accepts a target that is the Portal or that names the Portal in `PORTAL()`. The request carries `executor`, `amount`, `proverTip`, `randomness`, `withdrawalSignature` (the TEE signature from the initiation), and `userPayload`. The relayer recomputes the withdrawal message hash from this data and drops the request if the initiation tx did not attest and send that message. When the withdrawal message is available on L1, the relayer gets the Outbox membership witness and a TEE finalization signature over that checkpoint's archive, and it sends the `withdraw` call to the target.
 
 ### Recovery
 
@@ -114,8 +114,9 @@ The wallet then assembles these chunks in the order they were emitted within the
 ### Plain withdrawals
 
 Plain withdrawals are just `withdraw` through a canonical **payout executor**: payload is `(recipient, relayerTip)`.
-The executor pays the [withdrawal fee](./fpc_funding.md#withdrawal-fee), then pays `relayerTip` and its own withdrawal subsidy to the relayer-named recipient, and transfers the remainder to `recipient`.
-Self-relay is `relayerTip = 0` and calling `Portal::withdraw` directly.
+The executor pays the [withdrawal fee](./fpc_funding.md#withdrawal-fee), then pays `relayerTip` to the relayer-named recipient, and transfers the remainder to `recipient`.
+A relayer sends the withdrawal to the withdrawal subsidy that the executor created. The subsidy forwards it to the portal and pays the relayer's gas.
+Self-relay is `relayerTip = 0` and calling `Portal::withdraw` directly, which the withdrawal subsidy does not pay.
 
 ### Reentrancy
 

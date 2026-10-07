@@ -39,7 +39,7 @@ A **host release** (`enc-`) is one enclave build: its image, its host bundle and
 
 ## Features
 
-A bridge always deploys one `PlainWithdrawalExecutor`. It is the default executor of the Portal: withdrawals, the refund flows and the withdrawal fee use it. The Portal does not bind an executor, so other executors can serve the same Portal. A feature deploys those contracts, and other contracts that serve bridges, such as escrow factories. A contract that serves more than one Portal, such as an escrow factory that moves funds from one Portal to another, is a feature.
+A bridge always deploys one `PlainWithdrawalExecutor`. It is the default executor of the Portal: withdrawals, the refund flows and the withdrawal fee use it. Its constructor creates the bridge's withdrawal subsidy, which pays the exits that a contract with the code of the `OperationExecutor` relays. Thus a bridge needs no channel, and the compose step checks that the subsidy trusts the channel's executor. The Portal does not bind an executor, so other executors can serve the same Portal. A feature deploys those contracts, and other contracts that serve bridges, such as escrow factories. A contract that serves more than one Portal, such as an escrow factory that moves funds from one Portal to another, is a feature.
 
 A feature seed names an Etherplan project under `etherplan/features/<project>/`, the L2, the bridges that the contracts bind, and the other variables of the project:
 
