@@ -15,7 +15,7 @@ use aztec::{
     },
 };
 use compressed_string::FieldCompressedString;
-use oxide_lib::constants::{APPROVED_SIGNERS_STORAGE_SLOT, BALANCES_STORAGE_SLOT, TOKEN_UPDATE_DELAY, TX_AMOUNT_CAP};
+use oxide_lib::constants::{BALANCES_STORAGE_SLOT, TOKEN_UPDATE_DELAY, TX_AMOUNT_CAP};
 
 global TRANSFER_META_LEN: u32 = OxideToken::TRANSFER_META_LEN;
 global WITHDRAW_META_LEN: u32 = OxideToken::WITHDRAW_META_LEN;
@@ -25,7 +25,6 @@ global OVER_CAP: u128 = TX_AMOUNT_CAP + 1;
 #[test]
 fn storage_layout_matches_shared_slots() {
     assert_eq(OxideToken::storage_layout().balances.slot, BALANCES_STORAGE_SLOT);
-    assert_eq(OxideToken::storage_layout().approved_signers.slot, APPROVED_SIGNERS_STORAGE_SLOT);
 }
 
 // Meta must exactly fill the free capacity of the event's private log: any less wastes padding, any more would not

@@ -8,18 +8,21 @@ use super::{
 };
 use aztec::{
     context::UtilityContext,
+    hash::compute_l1_to_l2_message_hash,
     note::note_interface::NoteHash,
+    oracle::get_l1_to_l2_membership_witness::get_l1_to_l2_membership_witness,
     protocol::{
         address::{AztecAddress, EthAddress},
         blob_data::TxEffect,
         constants::{MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX},
         hash::{compute_note_hash_nonce, compute_siloed_note_hash, compute_unique_note_hash, poseidon2_hash},
-        traits::{Deserialize, Serialize},
+        merkle_tree::root::root_from_sibling_path,
+        traits::{Deserialize, FromField, Serialize},
     },
-    state_vars::{Map, PublicMutable, StateVariable},
 };
 
-use oxide_lib::constants::{APPROVED_SIGNERS_STORAGE_SLOT, TEE_SIG_DOMAIN_NOTE};
+use oxide_lib::constants::{PORTAL_CONSTANT_SECRET_HASH, TEE_REGISTRY_L2_RECIPIENT, TEE_SIG_DOMAIN_NOTE};
+use oxide_token_lib::content_hash::get_register_signer_content_hash;
 
 #[derive(Deserialize, Eq, Serialize)]
 struct TeeSignedData {
@@ -162,17 +165,31 @@ fn validate_withdrawal_message_hashes_in_l2_to_l1_msgs<let N: u32>(
     valid
 }
 
-unconstrained fn validate_signer_registration(metadata: TEEMetadata) -> bool {
-    let util_ctx = UtilityContext::new();
-    let approved_signers: Map<Field, PublicMutable<bool, UtilityContext>, UtilityContext> =
-        Map::new(util_ctx, APPROVED_SIGNERS_STORAGE_SLOT);
-    let signer_key = poseidon2_hash([
-        metadata.pub_key_x_hi,
-        metadata.pub_key_x_lo,
-        metadata.pub_key_y_hi,
-        metadata.pub_key_y_lo,
-    ]);
-    approved_signers.at(signer_key).read()
+// Returns whether the `tee_registry` registered the note's signer. The registration message must be in the L1->L2 tree of
+// the anchor block, at the leaf index that the note's metadata gives.
+unconstrained fn validate_signer_registration(metadata: TEEMetadata, tee_registry: EthAddress) -> bool {
+    let context = UtilityContext::new();
+    let message_hash = compute_l1_to_l2_message_hash(
+        tee_registry,
+        context.chain_id(),
+        AztecAddress::from_field(TEE_REGISTRY_L2_RECIPIENT),
+        context.version(),
+        get_register_signer_content_hash(
+            metadata.pub_key_x_hi,
+            metadata.pub_key_x_lo,
+            metadata.pub_key_y_hi,
+            metadata.pub_key_y_lo,
+        ),
+        PORTAL_CONSTANT_SECRET_HASH,
+        metadata.registration_leaf_index,
+    );
+    // TODO(OX-1926): do not deploy until this is fixed. This oracle throws when the message is missing, and Noir cannot
+    // catch it, so note sync fails instead of skipping the note. A sender that the recipient registered can publish a
+    // note with a wrong leaf index and stop the recipient's note sync on every retry. A deployed token cannot get the
+    // fix, because its class update delay is 10 years.
+    let (_, sibling_path) = get_l1_to_l2_membership_witness(message_hash, Option::none());
+    root_from_sibling_path(message_hash, metadata.registration_leaf_index, sibling_path)
+        == context.block_header().state.l1_to_l2_message_tree.root
 }
 
 // Returns the TEE-signed anchor block hash if valid. The anchor's chain presence is NOT checked here; the caller
@@ -217,7 +234,7 @@ pub unconstrained fn validate_note(
                 & validate_required_nullifiers(da_components.required_nullifiers, effect)
                 & validate_siloed_note_hash_in_tee_notes(siloed_note_hash, da_components.tee_notes)
                 & validate_withdrawal_message_hashes_in_l2_to_l1_msgs(da_components.withdrawal_message_hashes, effect)
-                & validate_signer_registration(da_components.metadata);
+                & validate_signer_registration(da_components.metadata, tee_registry);
 
             if valid_conditions {
                 // Now validate the signature. We do this last because the signature verification can panic if the public key is
@@ -356,5 +373,56 @@ mod test {
             withdrawal_message_hashes: BoundedVec::from_array([6]),
         };
         assert_eq(poseidon2_hash(signed_data.serialize()), expected_note_digest);
+    }
+}
+
+mod registration_test {
+    use crate::da::TEEMetadata;
+    use super::validate_signer_registration;
+    use aztec::{
+        protocol::{address::{AztecAddress, EthAddress}, traits::FromField},
+        test::helpers::test_environment::TestEnvironment,
+    };
+    use oxide_lib::constants::{PORTAL_CONSTANT_SECRET_HASH, TEE_REGISTRY_L2_RECIPIENT};
+    use oxide_token_lib::content_hash::get_register_signer_content_hash;
+
+    global TEE_REGISTRY: EthAddress = EthAddress::from_field(0x7e6);
+
+    /// Sends the registration message for a signer from `TEE_REGISTRY` and returns the signer's metadata.
+    unconstrained fn register_signer(env: TestEnvironment) -> TEEMetadata {
+        let mut metadata = TEEMetadata {
+            pub_key_x_hi: 1,
+            pub_key_x_lo: 2,
+            pub_key_y_hi: 3,
+            pub_key_y_lo: 4,
+            anchor_block_hash: 0,
+            registration_leaf_index: 0,
+        };
+        metadata.registration_leaf_index = env.send_l1_to_l2_message_from_secret_hash(
+            get_register_signer_content_hash(
+                metadata.pub_key_x_hi,
+                metadata.pub_key_x_lo,
+                metadata.pub_key_y_hi,
+                metadata.pub_key_y_lo,
+            ),
+            PORTAL_CONSTANT_SECRET_HASH,
+            TEE_REGISTRY,
+            AztecAddress::from_field(TEE_REGISTRY_L2_RECIPIENT),
+        );
+        metadata
+    }
+
+    #[test]
+    unconstrained fn accepts_a_signer_that_the_registry_registered() {
+        let env = TestEnvironment::new();
+        let metadata = register_signer(env);
+        env.utility_context(|_| assert(validate_signer_registration(metadata, TEE_REGISTRY)));
+    }
+
+    #[test(should_fail)]
+    unconstrained fn rejects_a_signer_that_another_registry_registered() {
+        let env = TestEnvironment::new();
+        let metadata = register_signer(env);
+        let _ = env.utility_context(|_| validate_signer_registration(metadata, EthAddress::from_field(0xbad)));
     }
 }

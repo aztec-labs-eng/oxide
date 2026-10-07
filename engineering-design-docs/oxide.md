@@ -134,7 +134,7 @@ The `OxideToken` address commits to the hash of its immutables: the L1 portal, t
 
 The deploy publishes the token and sets its class-update delay to ~infinity in the same tx. Without the lock, a compromised kernel could forge `msg.sender` and upgrade the token. Anyone can call `lock_update_delay`, so a token published without the lock can be locked later.
 
-The `approved_signers` map is in public storage. Only `consume_signer_registration` writes it, when it consumes the L1→L2 message that the portal sends at TEE registration. The consume runs in private because it reads the immutables, and it enqueues the public write. Entries are only set to `true` and are never cleared.
+Note sync checks a note's signer the way the enclave does: the signer's `TeeRegistry` registration message must be in the L1→L2 tree at the anchor block, at the leaf index in the note's `TEEMetadata`.
 
 ### Enclave
 
@@ -178,7 +178,7 @@ Registration of a new enclave on L1 is a multi-step process driven by anyone (ty
 3. The COSE-Sign1 attestation body is hashed and verified against the cached leaf, also cached
 4. A single inline `registerTee` call ties everything together: it reparses the attestation, asserts the PCR0 is allow-listed and recent, recomputes the `user_data` preimage from the caller-supplied keys and checks it against the attestation, verifies the secp256k1 pubkey is on-curve so the L2 verification wrapper's preconditions hold, derives the enclave's L1 eth address from the pubkey via keccak (used as the storage key for the binding and as the ECDSA-recover identity for L1 withdrawal signatures), stores the binding, and emits an L1→L2 message announcing the new signer
 
-On L2, anyone can then consume that L1→L2 message into the `approved_signers` map. From that point on, the enclave is a peer signer to all already-registered enclaves. The fleet registrar admits an enclave to traffic only after its consume tx is in a checkpointed L2 block, or after its `approved_signers` entry reads 1 at the `checkpointed` tag. It also waits until a checkpointed block holds the enclave's `TeeRegistry` registration message, because spends of the enclave's notes prove that message. A receipt at `proposed` depth is not enough, because a proposed block whose slot never checkpoints on L1 is pruned with the tx.
+The enclave's registration is finished only once its message is in the L1→L2 tree of a proven L2 block. Before that happens a signature from that enclave will not be accepted.
 
 The enclave spends a note only if a registered enclave signed it. To check this, it finds the signer's registration message in the L1→L2 tree. The note's `TEEMetadata` tells it where that message is. The request tells the enclave which `TeeRegistry` to use, and the requester can lie about it. So the enclave includes the registry in what it signs, and the token and the portal reject a registry that is not their own.
 
