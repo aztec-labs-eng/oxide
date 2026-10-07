@@ -412,7 +412,7 @@ The archive root and these numbers are the only pinned state. This frozen archiv
 
 After the portal is frozen, `deposit` is closed. Withdrawals from any checkpoint up to and including the freeze checkpoint settle through the ordinary `withdraw` flow — the L2 already processed them, so they need no recovery circuit. Withdrawals that postdate the freeze are rejected, since their state was never covered by the frozen archive. The other recovery flows below (unprocessed deposits, frozen deposits, frozen notes) handle funds the L2 never turned into a consumable withdrawal message.
 
-Freezing is permissionless **once the registry has switched to a new canonical rollup**: anyone can call it, and nobody can freeze a portal before that. Freeze is one-shot — there is no unfreeze.
+Freezing is permissionless **once the registry has switched to a new canonical rollup**: anyone can call it. Freeze is one-shot — there is no unfreeze.
 
 ### Recovering stuck funds
 

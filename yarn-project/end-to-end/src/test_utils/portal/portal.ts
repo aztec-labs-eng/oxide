@@ -33,8 +33,8 @@ import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import type { GetContractReturnType } from 'viem';
 
+import { makeRollupNonCanonical } from '../rollup/make_rollup_non_canonical.js';
 import { findPasskeyTestAccount } from '../rollup/passkey_accounts.js';
-import { retireRollup } from '../rollup/retire_rollup.js';
 import type { RollupSetup } from '../rollup/rollup_setup.js';
 import { LocalEnclave } from '../tee/local_enclave.js';
 import { type TeeAttestationChain, registerTeeSigner } from '../tee/register_tee_signer.js';
@@ -345,11 +345,10 @@ export class Portal {
 
   /**
    * Freeze the L1 portal: subsequent deposits/spends revert and an refund withdrawal becomes the
-   * only way out. The portal freezes only once its rollup is no longer canonical, so this first retires the rollup.
-   * Returns the freeze archive root the portal captured.
+   * only way out. Returns the freeze archive root the portal captured.
    */
   async freeze(): Promise<Fr> {
-    await retireRollup(this.rollupSetup);
+    await makeRollupNonCanonical(this.rollupSetup);
     await this.portal.freeze({ waitForReceipt: true });
     return await this.getFrozenArchiveRoot();
   }

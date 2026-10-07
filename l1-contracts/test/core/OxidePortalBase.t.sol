@@ -253,7 +253,7 @@ abstract contract OxidePortalBase is Test {
   }
 
   modifier givenRollupIsNonCanonical() {
-    registry.setCanonicalRollup(IHaveVersion(address(0xBEEF)));
+    _makeRollupNonCanonical();
     _;
   }
 
@@ -280,8 +280,12 @@ abstract contract OxidePortalBase is Test {
   }
 
   function _freezePortal(OxidePortal _portal) internal {
-    registry.setCanonicalRollup(IHaveVersion(address(0xBEEF)));
+    _makeRollupNonCanonical();
     _portal.freeze();
+  }
+
+  function _makeRollupNonCanonical() internal {
+    registry.setCanonicalRollup(IHaveVersion(address(0xBEEF)));
   }
 
   function _registerSigner() internal {

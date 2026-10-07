@@ -284,7 +284,7 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     underlying.mint(address(portal), 1 ether);
     IOxidePortal.ProverTipClaim[] memory claims = new IOxidePortal.ProverTipClaim[](1);
     claims[0] = IOxidePortal.ProverTipClaim({args: args, proof: claim});
-    _freezePortal(portal);
+    _freeze();
     vm.prank(PROVER);
     portal.claimProverTips(proverSubsidy, claims);
     assertEq(underlying.balanceOf(PROVER), 1 ether);
@@ -401,7 +401,7 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
   function testClaimRejectsFreezeDepth() external {
     (IOxidePortal.ProverClaimArgs memory args, ProverClaimLib.ProverClaim memory claim) = _claim(1 ether);
     outbox.setRoot(CLAIM_EPOCH, PROOF_LENGTH, bytes32(uint256(1)));
-    _freezePortal(portal);
+    _freeze();
     claim.proofLength = PROOF_LENGTH + 1;
     IOxidePortal.ProverTipClaim[] memory claims = _lists(args, claim);
     vm.prank(PROVER);

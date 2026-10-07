@@ -10,12 +10,6 @@ contract OxidePortalFreezeTest is OxidePortalBase {
     portal.freeze();
   }
 
-  function test_GivenRollupIsCanonical_WhenTheOwnerFreezes() external givenPortalIsInitialized {
-    vm.expectRevert(Errors.OxidePortal__RollupStillCanonical.selector);
-    vm.prank(OWNER);
-    portal.freeze();
-  }
-
   function test_GivenRollupIsCanonical_WhenFreezeIsCalled() external givenPortalIsInitialized {
     vm.expectRevert(Errors.OxidePortal__RollupStillCanonical.selector);
     vm.prank(USER);

@@ -1,4 +1,3 @@
-import { RegistryAbi } from '@aztec-foundation/l1-artifacts/RegistryAbi';
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { BatchCall, type ContractFunctionInteraction } from '@aztec-labs/aztec.js/contracts';
 import { Fr } from '@aztec-labs/aztec.js/fields';
@@ -86,7 +85,6 @@ import {
   bytesToHex,
   concatHex,
   createPublicClient,
-  createWalletClient,
   encodeAbiParameters,
   getAbiItem,
   getContract,
@@ -111,6 +109,7 @@ import {
   SECONDS_PER_DAY,
   USER_PUBLIC_KEY,
 } from '../resolver/name_resolution.js';
+import { addRollupAsGovernance } from '../rollup/make_rollup_non_canonical.js';
 import { RollupSetup } from '../rollup/rollup_setup.js';
 
 export const AMOUNT = 2000n * 10n ** 18n;
@@ -330,28 +329,12 @@ export class MetadataMigrationHarness {
         ccipRead: false,
       });
       // Production has one Aztec Registry. Governance adds the destination rollup to it, so anyone can freeze a source portal.
-      const { cheatCodes } = sourceSetup.context;
       const aztecRegistry = new RegistryContract(
         publicClient as unknown as ViemClient,
         sourceAztecRegistry(sourceSetup),
       );
-      const governance = await aztecRegistry.getOwner();
-      expect(governance).toEqual((await aztecRegistry.getGovernanceAddresses()).governanceAddress);
-      await cheatCodes.eth.startImpersonating(governance);
-      await cheatCodes.eth.setBalance(governance, 10n ** 18n);
-      await publicClient.waitForTransactionReceipt({
-        hash: await createWalletClient({
-          account: governance.toString(),
-          chain: deployL1ContractsValues.l1Client.chain,
-          transport: http(getL1RpcUrl(sourceSetup)),
-        }).writeContract({
-          address: aztecRegistry.address.toString(),
-          abi: RegistryAbi,
-          functionName: 'addRollup',
-          args: [setup.rollup.address as Address],
-        }),
-      });
-      await cheatCodes.eth.stopImpersonating(governance);
+      expect(await aztecRegistry.getOwner()).toEqual((await aztecRegistry.getGovernanceAddresses()).governanceAddress);
+      await addRollupAsGovernance(sourceSetup, EthAddress.fromString(setup.rollup.address));
       expect((await aztecRegistry.getCanonicalAddress()).toString()).toBe(setup.rollup.address.toLowerCase());
       const broadcaster = (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
       const notification = (await NameNotificationTestContract.deploy(wallet).send({ from: accounts[0] })).contract;
