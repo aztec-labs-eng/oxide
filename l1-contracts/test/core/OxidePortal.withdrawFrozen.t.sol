@@ -11,7 +11,7 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     if (_count > 0) {
       outbox.setRoot(4, _count, bytes32(uint256(0xC0FFEE)));
     }
-    _freezeAsOwner();
+    _freeze();
   }
 
   function test_GivenFreezeEpochWithdrawal_WhenWithdrawIsCalled()

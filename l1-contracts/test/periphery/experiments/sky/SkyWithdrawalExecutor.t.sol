@@ -246,8 +246,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
 
   function test_GivenARefundThroughTheSkyExecutor_WhenRefunded_ThenItConvertsToDai() external {
     _fundSUsdsPortal(10e18);
-    vm.prank(OWNER);
-    sUsdsPortal.freeze();
+    _freezePortal(sUsdsPortal);
     frozenNotesRefundVerifier.setAcceptAll(true);
 
     sUsdsPortal.refundFrozenNotes(
@@ -429,8 +428,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     _configureSkySubsidy(1e18);
     sUsds.setPricePerShare(1.25e18);
     _fundSUsdsPortal(10e18);
-    vm.prank(OWNER);
-    sUsdsPortal.freeze();
+    _freezePortal(sUsdsPortal);
     frozenNotesRefundVerifier.setAcceptAll(true);
     IOxidePortal.RefundFrozenNotesArgs memory args =
       _frozenNotesRefundArgs(sUsdsPortal, address(skyExecutor), 10e18, abi.encode(RECIPIENT, 1e18));
@@ -459,8 +457,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
       _skyWithdrawArgs(10e18, abi.encode(RECIPIENT, 1e18), abi.encode(RELAYER, address(0)));
     rollup.setCheckpoint(DEFAULT_CHECKPOINT_NUMBER + 1, bytes32(uint256(0xA12)), 3);
     rollup.setProvenCheckpointNumber(DEFAULT_CHECKPOINT_NUMBER + 1);
-    vm.prank(OWNER);
-    sUsdsPortal.freeze();
+    _freezePortal(sUsdsPortal);
     assertTrue(sUsdsPortal.$frozen());
     assertGt(sUsdsPortal.$freezeCheckpointNumber(), args.checkpointNumber, "the withdrawal is before the freeze");
     converter.setBroken(true);

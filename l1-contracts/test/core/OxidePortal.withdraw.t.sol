@@ -406,7 +406,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 1;
     _setCheckpoint(2);
-    _freezeAsOwner();
+    _freeze();
 
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
@@ -501,7 +501,7 @@ contract OxidePortalWithdrawFpcCutTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 1;
     _setCheckpoint(2);
-    _freezeAsOwner();
+    _freeze();
 
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);

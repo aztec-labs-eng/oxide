@@ -221,10 +221,8 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     require($initialized, Errors.OxidePortal__Uninitialized());
     require(!$frozen, Errors.OxidePortal__AlreadyFrozen());
 
-    if (msg.sender != owner()) {
-      IHaveVersion canonicalRollup = REGISTRY.getCanonicalRollup();
-      require(address(canonicalRollup) != address(ROLLUP), Errors.OxidePortal__RollupStillCanonical());
-    }
+    IHaveVersion canonicalRollup = REGISTRY.getCanonicalRollup();
+    require(address(canonicalRollup) != address(ROLLUP), Errors.OxidePortal__RollupStillCanonical());
 
     uint256 checkpointNumber = ROLLUP.getProvenCheckpointNumber();
     bytes32 archiveRoot = ROLLUP.archiveAt(checkpointNumber);

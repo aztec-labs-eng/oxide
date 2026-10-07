@@ -248,7 +248,7 @@ abstract contract OxidePortalBase is Test {
   }
 
   modifier givenPortalIsFrozen() {
-    _freezeAsOwner();
+    _freeze();
     _;
   }
 
@@ -275,9 +275,13 @@ abstract contract OxidePortalBase is Test {
     portal.deposit(bytes32(uint256(0xD3905)), 10 ether);
   }
 
-  function _freezeAsOwner() internal {
-    vm.prank(OWNER);
-    portal.freeze();
+  function _freeze() internal {
+    _freezePortal(portal);
+  }
+
+  function _freezePortal(OxidePortal _portal) internal {
+    registry.setCanonicalRollup(IHaveVersion(address(0xBEEF)));
+    _portal.freeze();
   }
 
   function _registerSigner() internal {
