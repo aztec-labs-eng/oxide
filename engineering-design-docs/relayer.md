@@ -78,56 +78,42 @@ All amounts are in `payoutToken`, converted from ETH with the Chainlink ETH/USD 
 The `OperationExecutor` sends the full payout of an operation to the relayer. It reverts when:
 - `payout < max(minPayout, gasToCover × tx.gasprice)`
 
-For context, this is the `OperationExecutor` interface:
-
-```solidity
-interface OperationExecutor {
-  function execute(
-    address _target,
-    bytes calldata _data,
-    IERC20 _payoutToken,
-    uint256 _minPayout,
-    uint256 _gasToCover,
-    uint256 _tokenWeiPerEth
-  ) external returns (uint256 payout);
-}
-```
+This section uses these terms:
+- `baseFee` = the base fee of the latest block when the relayer quotes.
+- `tip = min(eth_maxPriorityFeePerGas, MAX_PRIORITY_FEE_WEI)`.
+- `gasToCover` = the gas that the simulation uses after refunds, plus calldata padding.
+- `tokenWeiPerEth` = the price of 1 ETH in `payoutToken` units.
+- `tx.gasprice` = the base fee at inclusion plus the tip, but not more than `maxFeePerGas`.
+- `maxFeePerGas = 2 × baseFee + tip`. This headroom keeps the transaction valid while the base fee rises. Nothing is priced at it.
+- gas cost = `gasToCover × tx.gasprice`.
 
 ### Evaluation sequence
 
-The relayer is profit motivated. It does these steps to decide whether to broadcast an L1 operation, and to protect itself from a loss:
-
 1. Simulate `OperationExecutor::execute` with `minPayout = 0`, `gasToCover = 0` and `tokenWeiPerEth = 0`. The result is `payout`, the amount that the operation sends to the relayer.
-2. Estimate the gas of `execute` with `minPayout = payout`. The result is the gas limit.
-3. Simulate `execute` again with `minPayout = payout`. The gas that it uses after refunds is `gasToCover`.
+2. Estimate the gas of `execute` with `minPayout = payout`. Add 768 gas for the two nonzero arguments in the sent transaction. The result is the gas limit.
+3. Simulate `execute` again with `minPayout = payout`. Add the same 768 gas to the gas that it uses after refunds. The result is `gasToCover`.
 4. If `payout < gasToCover × (baseFee + tip)`, defer the operation and evaluate it again later.
-5. Send `execute` with `minPayout = 0`, `gasToCover` from step 3, and `tokenWeiPerEth` from an offchain price.
+5. Send `execute` with the gas limit from step 2, `minPayout = 0`, `gasToCover` from step 3, and `tokenWeiPerEth` from the Chainlink ETH/USD price.
 
 #### Why step 1 uses zeroes
 
-Step 1 measures the payout without a revert from the gas floor or from `minPayout`. With zero arguments, the executor has no minimum to enforce:
-
-```solidity
-uint256 gasFloor = Math.mulDiv(_gasToCover * tx.gasprice, _tokenWeiPerEth, 1e18, Math.Rounding.Ceil);
-payout = _execute(_target, _data, _payoutToken, Math.max(_minPayout, gasFloor));
-```
-
-`gasFloor` is `0`, so `Math.max(_minPayout, gasFloor)` is `0`.
+Step 1 measures the payout without a revert from the gas cost or from `minPayout`. With zero arguments, the executor requires a payout of `0`.
 
 #### Why step 2 sets `minPayout = payout`
 
-`eth_estimateGas` returns the lowest gas limit at which the transaction does not revert. The target can catch a failed inner call with `try/catch` and pay the relayer after it. This payout is possible because:
+`eth_estimateGas` returns the lowest gas limit at which the transaction does not revert. This limit can select a cheaper path than the quoted path:
 
-- a call can use only 63/64 of the remaining gas (EIP-150), and the caller keeps the other 1/64.
-- a reverted call returns its unused gas to the caller.
+- The target can run its work in a `try/catch`, and pay the relayer after the catch.
+- A call can use only 63/64 of the remaining gas (EIP-150), and the caller keeps the other 1/64. At a low gas limit, the work runs out of gas and uses all of its gas. The target continues in the catch on the 1/64 that it kept.
+- If the payout on the cheaper path covers the gas, the relayer gets a payout for an operation whose work did not run, and marks the operation as executed.
 
-So with enforcement of `minPayout = payout` we guarantee that we didn't get this artificially low gas estimate in situations where the inner revert would result in the payout not happening. We don't care about inner reverts if we still get the `payout`.
+With `minPayout = payout`, a path that pays less than the quoted payout reverts during the estimate. Thus the gas limit is sufficient for the quoted path. This check does not find a skipped call that does not change the payout.
 
 #### Why step 5 sets `minPayout = 0`
 
 A subsidy pays for gas at `tx.gasprice`, so the payout at inclusion is not the quoted payout. If the base fee falls, the subsidy falls. Then a send with `minPayout = payout` reverts, although the relayer still breaks even.
 
-Thus the send uses `minPayout = 0`, and the gas floor from `gasToCover` makes sure that the payout covers the gas.
+Thus the send uses `minPayout = 0`, and the gas cost from `gasToCover` makes sure that the payout covers the gas.
 
 ### Where the profit comes from
 
