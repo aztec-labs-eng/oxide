@@ -68,7 +68,7 @@ import { writeResolverDbUrl } from './resolver/write_resolver_db_url.js';
 import { seedAwsParams } from './seed_aws_params.js';
 import { buildHostBundle } from './tee/build_tee_host_bundle.js';
 import { buildProxyBundle } from './tee/build_tee_proxy_bundle.js';
-import { publishHostRelease } from './tee/host_release.js';
+import { findHostRelease, publishHostRelease } from './tee/host_release.js';
 import { prepareFleet } from './tee/prepare_fleet.js';
 import { publishFleet } from './tee/publish_fleet.js';
 import { publishHostBundles } from './tee/publish_tee_host_bundles.js';
@@ -133,6 +133,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   fetch_catalog_object: fetchCatalogObject,
   publish_catalog_artifact: publishCatalogArtifact,
   publish_host_release: publishHostRelease,
+  find_host_release: findHostRelease,
   prepare_fleet: prepareFleet,
   publish_fleet: publishFleet,
   publish_tee_service_image: publishTeeServiceImage,

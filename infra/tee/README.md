@@ -12,6 +12,11 @@ records, requires the host release to have been built for the selected
 bridge (any revision of it), and writes temporary Terraform inputs. There is
 no checked-in fleet selection.
 
+A host release ID (`enc-<12 hex>`) hashes the bridge, the enclave PCR0 and the host runtime and
+proxy bundle hashes. It leaves out the source commit and the EIF file hash, which change on every
+build while the enclave stays the same, so a build of an unchanged enclave and bundles reuses the
+published release (`deployments/host/<id>/current.json`) and the fleet keeps its hosts.
+
 The first rollout fixes the fleet's bridge: the fleet record depends on the
 bridge by identity, and a later rollout that names another bridge is refused
 before anything is applied. Several fleets can serve one bridge; they share

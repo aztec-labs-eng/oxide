@@ -84,6 +84,32 @@ test('host publisher combines artifacts once and reuses the same catalog record'
   assert.equal(host.eif.sha256, hash(eif));
   assert.deepEqual(JSON.parse(publish().stdout), ref);
 
+  // A rebuild of the same enclave and bundles from another commit, whose EIF metadata differs, reuses the release.
+  const find = () =>
+    spawnSync(process.execPath, [cli, 'find_host_release', release, 'test-bucket'], { env, encoding: 'utf8' });
+  writeFileSync(path.join(build, 'oxide.eif'), Buffer.from('EIF bytes built later'));
+  writeFileSync(path.join(release, 'eif-ref.json'), JSON.stringify(artifact('eif', 'oxide.eif', Buffer.from('other'))));
+  const found = find();
+  assert.equal(found.status, 0, found.stderr);
+  assert.deepEqual(JSON.parse(found.stdout), ref);
+  assert.deepEqual(JSON.parse(publish().stdout), ref);
+
+  // The same ID with another enclave is refused rather than reused.
+  const measurements = path.join(build, 'measurements.json');
+  const original = readFileSync(measurements, 'utf8');
+  writeFileSync(measurements, JSON.stringify({ ...JSON.parse(original), PCR0: 'D'.repeat(96) }));
+  const collision = find();
+  assert.notEqual(collision.status, 0);
+  assert.match(collision.stderr, /published host release measures another enclave/);
+  writeFileSync(measurements, original);
+
+  // A release ID that is not published yet finds nothing.
+  writeFileSync(path.join(release, 'enclave-id'), 'enc-ba9876543210');
+  const missing = find();
+  assert.equal(missing.status, 0, missing.stderr);
+  assert.equal(missing.stdout.trim(), '');
+  writeFileSync(path.join(release, 'enclave-id'), 'enc-0123456789ab');
+
   writeFileSync(
     path.join(build, 'context.json'),
     JSON.stringify({
@@ -93,5 +119,5 @@ test('host publisher combines artifacts once and reuses the same catalog record'
   );
   const mismatch = publish();
   assert.notEqual(mismatch.status, 0);
-  assert.match(mismatch.stderr, /host Portal differs from bridge receipt/);
+  assert.match(mismatch.stderr, /published host release was built with another bridge context/);
 });
