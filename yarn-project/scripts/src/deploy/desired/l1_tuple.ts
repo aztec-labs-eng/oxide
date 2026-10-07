@@ -79,8 +79,6 @@ export interface TupleInputs {
   owner: Address;
   postDeployOwner?: Address;
   token: Address;
-  certManager: Address;
-  nitroValidator: Address;
   teeRegistry: Address;
   priceFeed: Address;
   registry: Address;
@@ -243,8 +241,6 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
       return deployData(OxidePortalAbi as Abi, OxidePortalBytecode, [
         i.owner,
         { funder: need('fpcFunder'), cut: i.fpcFundingCut },
-        i.certManager,
-        i.nitroValidator,
         i.teeRegistry,
         i.token,
         i.registry,

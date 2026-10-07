@@ -86,7 +86,7 @@ export async function smokeCommand(argv: string[]): Promise<void> {
 
   // ──────────────────────────────────────────────────────────────────────
   // Set up context (registers L2 contract, builds L1 client + portal handle, and connects the TEE
-  // signer — which itself validates the on-chain binding + PCR0 approval), then load the operator.
+  // signer — which itself validates its keys against the portal's `TeeRegistry`), then load the operator.
   // ──────────────────────────────────────────────────────────────────────
   const { node, wallet, teeSigner, l1Client, portal, l2Token } = await setupContext({
     tee: true,

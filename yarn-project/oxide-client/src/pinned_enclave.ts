@@ -49,7 +49,7 @@ export interface SealedCall<M extends RpcMethod> {
  * dead and its calls fail; recovering by moving to another enclave is `FleetSigner`'s job.
  *
  * Nothing here verifies the enclave. Build these through `FleetSigner.connect`, which checks the
- * attestation against the portal's registration binding first; the constructor is public only for
+ * attestation against the portal's `TeeRegistry` first; the constructor is public only for
  * flows that have already done that check themselves. The one local check is a fail-fast on request
  * headers that name another chain than the portal's.
  */

@@ -359,8 +359,6 @@ async function deployDepositL1(
     owner,
     fpcFunder: EthAddress.random(),
     fpcFundingCut: 0n,
-    certManager: EthAddress.fromString(verifier),
-    nitroValidator: EthAddress.fromString(verifier),
     teeRegistry: teeRegistry.address,
     underlying: EthAddress.fromString(token),
     registry: EthAddress.fromString(args.aztec.registry),

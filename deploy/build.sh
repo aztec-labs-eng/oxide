@@ -6,7 +6,7 @@
 # a green build here is real evidence the Action's build will pass.
 #
 # Order is load-bearing:
-#   1. Submodules — OxidePortal imports ICertManager + the nitro-validator primitives,
+#   1. Submodules — TeeRegistry imports ICertManager + the nitro-validator primitives,
 #      and the forge test fixtures import the cert-manager / validator forks,
 #      all resolving from the nitro-validator submodule under l1-contracts/lib.
 #   2. yarn install — the codegen and TS build steps below run from

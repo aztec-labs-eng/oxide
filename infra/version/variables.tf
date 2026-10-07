@@ -31,7 +31,7 @@ variable "instance_type" {
 }
 
 variable "max_size" {
-  description = "Fleet capacity ceiling. The floor stays outside Terraform: the approve-pcr0 phase raises it after the PCR0 approval."
+  description = "Fleet capacity ceiling. The floor stays outside Terraform: the approve-pcr0 phase raises it after the PCR0 review."
   type        = number
   validation {
     condition     = var.max_size >= 1

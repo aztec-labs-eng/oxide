@@ -1,6 +1,6 @@
 use aztec::protocol::{address::{AztecAddress, EthAddress}, hash::sha256_to_field, traits::{FromField, ToField}};
 
-// L1 -> L2 signer-registration message content hash. Must match `OxidePortal.sol::registerTee`
+// L1 -> L2 signer-registration message content hash. Must match `TeeRegistry.sol::registerTee`
 pub fn get_register_signer_content_hash(
     pub_key_x_hi: Field,
     pub_key_x_lo: Field,

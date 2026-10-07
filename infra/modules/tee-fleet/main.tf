@@ -379,8 +379,8 @@ resource "aws_iam_role_policy_attachment" "registrar_vpc_access" {
 }
 
 data "aws_iam_policy_document" "registrar" {
-  # The registrar signs with its dedicated gas-only slot (registration is permissionless once the
-  # PCR0 is allow-listed), so its role must not be able to fetch keys that authorize more: the
+  # The registrar signs with its dedicated gas-only slot (registration on the TeeRegistry is
+  # permissionless), so its role must not be able to fetch keys that authorize more: the
   # deployer key is excluded by the secrets allow-list, the relayer key by an explicit deny.
   # GetParametersByPath is deliberately absent — nothing uses it, and without it the deny below
   # cannot be sidestepped by a recursive path read.

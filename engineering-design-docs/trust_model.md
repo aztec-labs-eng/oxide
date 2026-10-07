@@ -8,14 +8,14 @@
 - L1-to-L2, public-data, and archive trees are trusted.
 - Nullifier uniqueness is trusted; values are not.
 - Nitro hardware and its root certificate are trusted.
-- Allow-listed PCR0 enclaves are trusted to run honestly.
+- Enclaves that run the `TeeRegistry`'s PCR0 are trusted to run honestly.
 - Every registered signer runs the one approved PCR0, so a signature made before the signer registered is as trustworthy as one made after.
 - Fund theft needs both private Aztec and TEE failure.
 - The wallet note validator and the enclave validator must accept exactly the same inputs.
 - Enclave hosts and network proxies are untrusted.
-- Portal owners are trusted during PCR0 bootstrap.
+- Portal deployers are trusted to choose a `TeeRegistry` with the correct PCR0. Neither can change after construction.
 - The portal owner can force a permanent freeze until ownership is renounced.
-- The deployment flow renounces portal ownership after PCR0 approval.
+- The deployment flow renounces portal ownership after initialization.
 
 ## Authorization
 

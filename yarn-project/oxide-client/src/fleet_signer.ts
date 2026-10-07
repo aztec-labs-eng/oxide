@@ -37,7 +37,7 @@ const DEFAULT_MAX_ATTEMPTS = 3;
  * A `TeeSigner` over a fleet of enclaves reached at one URL.
  *
  * Every registered enclave is an equal peer, so this pins one — verified against the portal's
- * registration binding — and seals every request to it. When the fleet reports that pin is gone, it
+ * `TeeRegistry` — and seals every request to it. When the fleet reports that pin is gone, it
  * pins another and retries. A fleet reporting no routable enclave at all fails on the spot instead:
  * capacity comes back only when a replacement host boots and registers, minutes later, so retrying
  * here would burn the budget to reach the same conclusion and hide the condition from the caller's
@@ -62,7 +62,7 @@ export class FleetSigner implements RegisteredTeeSigner {
     this.maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
   }
 
-  /** Fetch an attestation from the fleet, verify it against the portal, and pin that enclave. */
+  /** Fetch an attestation from the fleet, verify it against the portal's `TeeRegistry`, and pin that enclave. */
   static async connect(
     url: string,
     portal: OxidePortalContract,
@@ -184,8 +184,8 @@ export class FleetSigner implements RegisteredTeeSigner {
 }
 
 /**
- * Fetch an attestation and pin the enclave it names, having established that the portal registered
- * exactly these keys: the binding exists, its PCR0 is allow-listed, and all four public keys match.
+ * Fetch an attestation and pin the enclave it names, having established that the portal's `TeeRegistry`
+ * registered exactly these keys. The registry registers only enclaves that run its PCR0.
  * Throws rather than returning a signer pointed at unverified key material.
  */
 export async function verifyAndPin(
@@ -197,24 +197,20 @@ export async function verifyAndPin(
   const { publicKeyX, publicKeyY, encPubKeyX, encPubKeyY } = attestation.userData;
   const ethAddress = ethAddressFromSecpPublicKey({ x: publicKeyX, y: publicKeyY });
 
-  const [portalDomain, binding] = await Promise.all([portal.getPortalDomain(), portal.getTeeBinding(ethAddress)]);
-  if (!binding || binding.pcr0Hash.isZero()) {
-    throw new Error(`TEE ${ethAddress} not registered in portal`);
-  }
-  if (!(await portal.isPcr0Approved(binding.pcr0Hash))) {
-    throw new Error(`TEE ${ethAddress} PCR0 not approved in portal`);
-  }
-  if (
-    !publicKeyX.equals(binding.keys.pubKeyX) ||
-    !publicKeyY.equals(binding.keys.pubKeyY) ||
-    !encPubKeyX.equals(binding.keys.encPubKeyX) ||
-    !encPubKeyY.equals(binding.keys.encPubKeyY)
-  ) {
-    throw new Error(`TEE ${ethAddress} attestation does not match the data registered in the portal`);
-  }
+  const portalDomain = await portal.getPortalDomain();
   const teeRegistry = new TeeRegistryContract(portal.client, portalDomain.teeRegistry);
-  const registration = await teeRegistry.getRegistrationMessage(ethAddress);
-  return new PinnedEnclave(url, attestation, timeouts, portalDomain, registration.leafIndex);
+  const { keys, leafIndex } = await teeRegistry.getRegistration(ethAddress);
+  if (
+    !publicKeyX.equals(keys.pubKeyX) ||
+    !publicKeyY.equals(keys.pubKeyY) ||
+    !encPubKeyX.equals(keys.encPubKeyX) ||
+    !encPubKeyY.equals(keys.encPubKeyY)
+  ) {
+    throw new Error(
+      `TEE ${ethAddress} attestation does not match the keys registered on TeeRegistry ${teeRegistry.address}`,
+    );
+  }
+  return new PinnedEnclave(url, attestation, timeouts, portalDomain, leafIndex);
 }
 
 /**

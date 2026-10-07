@@ -11,7 +11,7 @@ One Terraform root per `(deployment env, version)`. The desired deploy applies i
 - Registrar Lambda with its EventBridge launch-hook rule.
 - The registrar-errors, ALB 5xx, discovery-stale and fee-juice-low alarms.
 
-The group starts at capacity 0. The deploy raises the floor after the PCR0 approval and creates the tee-routable and below-floor alarms, which page on an empty fleet. Capacity is outside this state (`ignore_changes`).
+The group starts at capacity 0. The deploy raises the floor after the PCR0 review and creates the tee-routable and below-floor alarms, which page on an empty fleet. Capacity is outside this state (`ignore_changes`).
 
 ## Inputs
 

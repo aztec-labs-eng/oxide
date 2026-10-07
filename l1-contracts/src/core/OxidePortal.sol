@@ -288,7 +288,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     bytes32 finalDigest =
       sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND, address(TEE_REGISTRY), publicInputs));
     address signer = ECDSA.recover(finalDigest, _args.teeSignature);
-    _assertTeeActive(signer);
+    _assertTeeRegistered(signer);
 
     require(
       FROZEN_NOTES_REFUND_VERIFIER.verify(_args.proof, publicInputs),
@@ -334,7 +334,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
 
     bytes32 finalDigest = sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND, publicInputs));
     address signer = ECDSA.recover(finalDigest, _args.teeSignature);
-    _assertTeeActive(signer);
+    _assertTeeRegistered(signer);
 
     require(
       FROZEN_DEPOSIT_REFUND_VERIFIER.verify(_args.proof, publicInputs),
@@ -417,7 +417,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     bytes32 finalDigest =
       sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND, _publicInputs));
     address signer = ECDSA.recover(finalDigest, _teeSignature);
-    _assertTeeActive(signer);
+    _assertTeeRegistered(signer);
   }
 
   function claimProverTips(IProverSubsidy _proverSubsidy, IOxidePortal.ProverTipClaim[] calldata _claims)
@@ -516,7 +516,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     require(_amount <= OxideConstants.TX_AMOUNT_CAP, Errors.Caps__TxLimitSurpassed());
   }
 
-  function _assertTeeActive(address _tee) internal view {
+  function _assertTeeRegistered(address _tee) internal view {
     require(TEE_REGISTRY.isTeeRegistered(_tee), Errors.OxidePortal__UnregisteredTEE());
   }
 
@@ -561,6 +561,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
       )
     );
     address signer = ECDSA.recover(finalDigest, _teeSignature);
-    _assertTeeActive(signer);
+    _assertTeeRegistered(signer);
   }
 }
