@@ -1,4 +1,4 @@
-import type { L1TxUtils } from '@aztec-labs/ethereum/l1-tx-utils';
+import type { PublicClient } from 'viem';
 
 import type { RunConfig } from '../cli/config.js';
 import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
@@ -12,7 +12,7 @@ import { ProfitablePartialEpochProofStarter } from './prover_claim/profitable_pa
 export async function startEarlyProofStarter(
   config: RunConfig,
   publicConfig: DeploymentEnvManifestPublicConfig,
-  l1TxUtils: L1TxUtils,
+  client: PublicClient,
   priceOracle: ChainlinkPriceOracle,
 ): Promise<ProfitablePartialEpochProofStarter> {
   if (!config.proverNodeUrl) {
@@ -26,7 +26,7 @@ export async function startEarlyProofStarter(
     nodeApiKey: config.aztecNodeApiKey,
     proverNodeUrl: config.proverNodeUrl,
     proverNodeApiKey: config.proverNodeApiKey,
-    l1Client: l1TxUtils.client,
+    l1Client: client,
     portalAddress: publicConfig.portal,
     proverSubsidyAddress: proverSubsidy,
     priceOracle,

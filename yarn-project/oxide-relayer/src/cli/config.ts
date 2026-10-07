@@ -16,7 +16,7 @@ export type SignerBackend = (typeof SIGNER_BACKENDS)[number];
  * enabled.
  *
  * Operations submit through the deployment env manifest's published OperationExecutor for the version. Wherever
- * the chain has a Flashbots Protect endpoint (see `l1_submission_rpc.ts`) submission goes through it, so lost
+ * the chain has a Flashbots Protect endpoint (see `l1/flashbots_protect.ts`) submission goes through it, so lost
  * races and unprofitable executions revert for free.
  */
 export interface L1OperationsSubmissionConfig {
@@ -25,8 +25,8 @@ export interface L1OperationsSubmissionConfig {
   /** Time from when an operation is recorded until a deferral drops it, whatever the defer cause. */
   maxPendingAgeMs: number;
   /**
-   * Percentage by which the tx fee ceiling is above the market fee. minPayout is priced at the ceiling, so more
-   * headroom keeps a tx valid through a larger base-fee increase but defers more operations as unprofitable.
+   * Percentage by which the tx fee ceiling allows the latest base fee to increase. minPayout is priced at the ceiling,
+   * so more headroom keeps a tx valid through a larger base-fee increase but defers more operations as unprofitable.
    */
   maxFeeHeadroomPercent?: number;
 }
@@ -42,10 +42,10 @@ export interface RunConfig extends ProverRunConfig {
   portal: EthAddress;
   /**
    * L1 RPC for every read, and for submission too on a chain with no Flashbots Protect endpoint. Rejected when
-   * it points at Protect: submission picks its own endpoint and takes no configuration (`l1_submission_rpc.ts`).
+   * it points at Protect: submission picks its own endpoint and takes no configuration (`l1/flashbots_protect.ts`).
    */
   readL1RpcUrl: string;
-  /** Protect drop window in blocks of 12s; the local tx expiry derives from it on mainnet and Sepolia. */
+  /** Block window of an L1 tx on every chain: the Protect drop window, and the window the relayer expires a tx on. */
   flashbotsBlockRange: number;
   /** Cap on the `maxFeePerGas` of every relayer tx. Unset means no relayer cap. */
   l1MaxFeePerGasGwei?: number;
@@ -67,6 +67,8 @@ export interface RunConfig extends ProverRunConfig {
   allowUnprofitable: boolean;
   /** Interval between L1 operation poll cycles (broadcast sync, quote, submission). */
   l1OperationsPollIntervalMs?: number;
+  /** Accepted payout tokens for L1 operations. Defaults to the manifest entry's `token` if unset. */
+  l1OperationsPayoutTokens?: EthAddress[];
   /** Present only when the l1-operations mode is enabled. */
   l1OperationsSubmission?: L1OperationsSubmissionConfig;
   /** Interval between FPC funder bounty checks. */
@@ -99,6 +101,7 @@ export function redactRunConfig(config: RunConfig): Record<string, unknown> {
   const redacted = {
     ...config,
     portal: config.portal.toString(),
+    l1OperationsPayoutTokens: config.l1OperationsPayoutTokens?.map(token => token.toString()),
     deploymentEnvManifestUrl: urlOrigin(config.deploymentEnvManifestUrl),
     sdnUrl: config.sdnUrl && urlOrigin(config.sdnUrl),
     readL1RpcUrl: urlOrigin(config.readL1RpcUrl),
@@ -143,6 +146,7 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   l1OperationsRetryBackoffMs?: number;
   l1OperationsMaxPendingAgeSeconds?: number;
   l1OperationsMaxFeeHeadroomPercent?: number;
+  l1OperationsPayoutTokens?: string;
   allowUnprofitable?: boolean;
   predicateApiKey?: string;
   predicateVerificationHash?: string;

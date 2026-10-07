@@ -193,6 +193,9 @@
         }
       },
       "swapEscrowFactory": "0x03b21bba8e75a1bd0354c5ecbec078cf59c85343",
+      "swapEscrowFactoryV2": "0x3b5d8c731364902eafa46be327afb044c10c5952",
+      "cctpBridgeEscrowFactory": "0x9beedf5117bdb9f3cd9d45f56a873ec87ab13b0d",
+      "acrossBridgeEscrowFactory": "0x0aacb86083fb4c17c92c95f9b718f711b63d1987",
       "relayer": {
         "image": {
           "kind": "source"

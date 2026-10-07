@@ -1,19 +1,28 @@
-import { type ExtendedViemWalletClient, type ViemClient, isExtendedClient } from '@aztec-labs/ethereum/types';
 import type { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { type GetContractReturnType, type Hex, getContract } from 'viem';
+import {
+  type Account,
+  type Chain,
+  type GetContractReturnType,
+  type Hex,
+  type PublicActions,
+  type PublicClient,
+  type Transport,
+  type WalletClient,
+  getContract,
+} from 'viem';
 
 import { TeeRegistryAbi } from './artifacts.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
 
 export class TeeRegistryContract {
   public readonly address: EthAddress;
-  private readonly registry: GetContractReturnType<typeof TeeRegistryAbi, ViemClient>;
+  private readonly registry: GetContractReturnType<typeof TeeRegistryAbi, TeeRegistryContract['client']>;
 
   constructor(
-    public readonly client: ViemClient,
+    public readonly client: PublicClient | (WalletClient<Transport, Chain, Account> & PublicActions),
     address: Hex | EthAddress,
   ) {
     this.address = address instanceof EthAddress ? address : EthAddress.fromString(address);
@@ -42,10 +51,11 @@ export class TeeRegistryContract {
     encPubKeyY: Buffer32,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
-    if (!isExtendedClient(this.client)) {
-      throw new Error('TeeRegistryContract: registerTee requires an ExtendedViemWalletClient');
+    if (!('writeContract' in this.client) || !this.client.account) {
+      throw new Error('TeeRegistryContract: registerTee requires a wallet client with an account');
     }
-    const { write } = getContract({ address: this.address.toString(), abi: TeeRegistryAbi, client: this.client });
+    const client = this.client;
+    const { write } = getContract({ address: this.address.toString(), abi: TeeRegistryAbi, client });
     const txHash = await write.registerTee([
       `0x${attestationTbs.toString('hex')}`,
       `0x${signature.toString('hex')}`,
@@ -54,6 +64,6 @@ export class TeeRegistryContract {
       encPubKeyX.toString() as Hex,
       encPubKeyY.toString() as Hex,
     ]);
-    return await maybeWaitForReceipt(this.client as ExtendedViemWalletClient, txHash, options);
+    return await maybeWaitForReceipt(client, txHash, options);
   }
 }

@@ -23,8 +23,9 @@ import { runAsScript } from '../lib/entrypoint.js';
  *
  *   node dest/deploy/seed_deployment_env_keys.js --deployment-env dev
  *
- * `portal-deployer-key`, `l1-rpc-url`, and `etherscan-api-key` are seeded separately (the deployer
- * key is funded out-of-band; the RPC url + explorer key are human-provided via seed-secrets.sh).
+ * `portal-deployer-key`, `l1-rpc-url`, `l1-metrics-rpc-url`, and `etherscan-api-key` are seeded
+ * separately (the deployer key is funded out-of-band; the RPC urls + explorer key are human-provided
+ * via seed-secrets.sh).
  * The relayer's L1 key is version-scoped, not deployment-env-level — created per label with
  * `deploy/deploy seed-label`.
  */

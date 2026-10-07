@@ -1,6 +1,7 @@
 import { RegistryAbi, RollupAbi } from '@aztec-foundation/l1-artifacts';
 
 import { TestERC20Abi, predictSIPA } from '@oxide/l1-contracts';
+import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
 import { type Address, type Hex, keccak256 } from 'viem';
@@ -16,6 +17,18 @@ import { Resources } from './resources.js';
 import { secretField } from './secrets.js';
 import type { ManagedLabel } from './spec.js';
 import { predictTeeRegistry } from './tee_registry.js';
+
+async function adoptedPortalToken(context: DesiredContext, version: string, portal: Address): Promise<Address> {
+  const code = await context.client.getCode({ address: portal });
+  if (!code || code === '0x') {
+    throw new Error(`Label ${version}: the existing portal ${portal} holds no code.`);
+  }
+  return (await context.client.readContract({
+    address: portal,
+    abi: OxidePortalAbi,
+    functionName: 'UNDERLYING',
+  })) as Address;
+}
 
 /** `enclavePcr0` is the measurement of the staged enclave artifact, which fixes the label's `TeeRegistry`. */
 export async function resolveLabel(
@@ -43,10 +56,14 @@ export async function resolveLabel(
   ) {
     throw new Error(`Label ${version}: the Aztec node, registry and desired network disagree.`);
   }
+  const existingPortal = config.existing?.portal?.address as Address | undefined;
+  const token = existingPortal
+    ? await adoptedPortalToken(context, version, existingPortal)
+    : (spec.l1.token.address as Address);
   const [name, symbol, decimals, inbox, outbox, feeAsset, feeAssetPortal] = await Promise.all([
-    client.readContract({ address: spec.l1.token.address as Address, abi: TestERC20Abi, functionName: 'name' }),
-    client.readContract({ address: spec.l1.token.address as Address, abi: TestERC20Abi, functionName: 'symbol' }),
-    client.readContract({ address: spec.l1.token.address as Address, abi: TestERC20Abi, functionName: 'decimals' }),
+    client.readContract({ address: token, abi: TestERC20Abi, functionName: 'name' }),
+    client.readContract({ address: token, abi: TestERC20Abi, functionName: 'symbol' }),
+    client.readContract({ address: token, abi: TestERC20Abi, functionName: 'decimals' }),
     client.readContract({ address: rollup, abi: RollupAbi, functionName: 'getInbox' }),
     client.readContract({ address: rollup, abi: RollupAbi, functionName: 'getOutbox' }),
     client.readContract({ address: rollup, abi: RollupAbi, functionName: 'getFeeAsset' }),
@@ -64,7 +81,7 @@ export async function resolveLabel(
     chainId: spec.l1.chainId,
     owner: config.owner as Address,
     ...(config.postDeployOwner ? { postDeployOwner: config.postDeployOwner as Address } : {}),
-    token: spec.l1.token.address as Address,
+    token,
     certManager: spec.l1.certManager.address as Address,
     nitroValidator: spec.l1.nitroValidator.address as Address,
     teeRegistry: teeRegistry.address,

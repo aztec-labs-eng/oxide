@@ -1,12 +1,15 @@
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 
+import type { PublicClient } from 'viem';
+
 import type { RunConfig } from '../cli/config.js';
 import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
-import type { L1SubmissionBatcher } from '../l1_submission_batcher.js';
+import type { L1TxQueue } from '../l1/l1_tx_queue.js';
 import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
-import type { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
 import { OxideProverClaimRewardCollector } from './prover_claim/oxide_prover_claim_reward_collector.js';
 
 /**
@@ -21,8 +24,8 @@ import { OxideProverClaimRewardCollector } from './prover_claim/oxide_prover_cla
 export async function startProverClaimCollector(
   config: RunConfig,
   publicConfig: DeploymentEnvManifestPublicConfig,
-  l1TxUtils: RelayerL1TxUtils,
-  l1SubmissionBatcher: L1SubmissionBatcher,
+  client: PublicClient,
+  l1TxQueue: Pick<L1TxQueue, 'enqueue' | 'address' | 'maxFeePerGasCap'>,
   priceOracle: ChainlinkPriceOracle,
   teeSigner?: RegisteredTeeSigner,
 ): Promise<OxideProverClaimRewardCollector> {
@@ -33,18 +36,18 @@ export async function startProverClaimCollector(
 
   const proverSubsidy = publicConfig.proverSubsidy;
 
-  const proverId = l1TxUtils.getSenderAddress();
+  const proverId = EthAddress.fromString(l1TxQueue.address);
 
-  const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);
+  const portalContract = new OxidePortalContract(client, publicConfig.portal);
   const signer = teeSigner ?? (await FleetSigner.connect(enclaveUrl, portalContract));
 
   const collector = await OxideProverClaimRewardCollector.create({
     proverId,
     portalAddress: publicConfig.portal,
     proverSubsidyAddress: proverSubsidy,
-    // Share the relayer's queued utils so claim sends take their turn on the one nonce with every other mode.
-    l1TxUtils,
-    l1SubmissionBatcher,
+    client,
+    // Share the relayer's L1 tx queue so claim sends take their turn on the one nonce with every other mode.
+    l1TxQueue,
     nodeUrl: config.aztecNodeUrl,
     nodeApiKey: config.aztecNodeApiKey,
     signer,

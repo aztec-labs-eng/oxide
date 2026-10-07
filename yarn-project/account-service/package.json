@@ -18,6 +18,7 @@
   "dependencies": {
     "@aztec-labs/foundation": "6.0.0-nightly.20261007",
     "@oxide/l1-contracts": "workspace:^",
+    "@oxide/oxide-lib": "workspace:^",
     "express": "^4.21.2",
     "viem": "npm:@aztec/viem@2.38.3",
     "zod": "^4.0.0"

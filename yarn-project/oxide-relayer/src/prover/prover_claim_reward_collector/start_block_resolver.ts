@@ -1,11 +1,12 @@
 import { RollupContract } from '@aztec-labs/ethereum/contracts/rollup';
-import { ViemClient } from '@aztec-labs/ethereum/types';
 import { maxBigint } from '@aztec-labs/foundation/bigint';
 import { CheckpointNumber, SlotNumber } from '@aztec-labs/foundation/branded-types';
 import { Logger, createLogger } from '@aztec-labs/foundation/log';
 
+import type { PublicClient } from 'viem';
+
 export interface ResolveStartBlockOptions {
-  client: ViemClient;
+  client: Pick<PublicClient, 'getBlockNumber' | 'getBlock'>;
   rollup: RollupContract;
   /** Size of the rollup's circular checkpoint-log buffer. */
   roundaboutSize: number;

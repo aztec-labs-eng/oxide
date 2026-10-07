@@ -19,7 +19,7 @@ import {
 } from './l1_tuple.js';
 import type { Json, Observation } from './plan.js';
 import type { Resources } from './resources.js';
-import type { ExistingContractSchema } from './spec.js';
+import type { ExistingTupleContractSchema } from './spec.js';
 
 export const L1_DEPENDENCIES: Record<TupleNode, TupleNode[]> = {
   frozenNotesRelationsLib: [],
@@ -148,7 +148,7 @@ export async function observeContract(
 export function addL1Resources(
   resources: Resources,
   options: {
-    existing?: Partial<Record<TupleNode, z.infer<typeof ExistingContractSchema>>>;
+    existing?: Partial<Record<TupleNode, z.infer<typeof ExistingTupleContractSchema>>>;
     bindingWrites?: string[];
     inputs: TupleInputs;
     predicted: PredictedTuple;
@@ -182,6 +182,7 @@ export function addL1Resources(
     if (p.given.includes(node) && !existing) {
       throw new Error(`Existing ${node} needs a checked runtime code hash.`);
     }
+    const expected = { ...immutables[node], ...existing?.checks };
     resources.add({
       declaration: {
         id: contracts[node],
@@ -198,12 +199,11 @@ export function addL1Resources(
           ...(existing
             ? { codeHash: existing.codeHash }
             : { salt: p.salts[node], initcodeHash: keccak256(p.initcodes[node]) }),
-          immutables: immutables[node],
+          immutables: expected,
           signer: options.signer,
         },
       },
-      observe: () =>
-        observeContract(client, p.addresses[node], immutables[node], existing?.codeHash as Hex | undefined),
+      observe: () => observeContract(client, p.addresses[node], expected, existing?.codeHash as Hex | undefined),
       ...(existing
         ? {}
         : {

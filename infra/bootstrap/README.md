@@ -30,8 +30,8 @@ re-applied, always by hand by an SSO Admin.
   `oxide-resolver-service`, `oxide-relayer` (immutable tags, CMK-encrypted).
 - **Deployment-env manifest static site** — `oxide-deployment-env-manifest-<deployment-env>`,
   private behind CloudFront with OAC; `oxide-deploy` is the writer.
-- **Secret slots** — seeded out-of-band, `oxide-deploy` the only reader:
-  `oxide/<deployment-env>/{portal-deployer-key,l1-rpc-url,etherscan-api-key,aztec-node-api-key}` plus the deployment-env-level
+- **Secret slots** — seeded out-of-band:
+  `oxide/<deployment-env>/{portal-deployer-key,l1-rpc-url,l1-metrics-rpc-url,etherscan-api-key,aztec-node-api-key}` plus the deployment-env-level
   account-service / resolver-service / relayer secrets
   `oxide/<deployment-env>/{domain-owner-key,pimlico-api-key,pimlico-sponsorship-policy-id,paymaster-signer-key,bundler-key}`,
   `oxide/<deployment-env>/{resolver-record-owner-key,resolver-circuit-key,prover-node-url}`.
@@ -180,7 +180,7 @@ without a CI apply path.
 
 ## L1 observer
 
-The bootstrap creates the substrate of the L1 observer: the execution role, the security group, the log group, the state parameter, the dashboard and the `shared/l1-observer/*` handles. `deploy/observer --env <deployment-env>` deploys the function and its schedule from the [`infra/observer`](../observer/README.md) root.
+The bootstrap creates the substrate of the L1 observer: the execution role, the security group, the log group, the state parameter, the dashboard and the `shared/l1-observer/*` handles. The observer reads `oxide/<deployment-env>/l1-metrics-rpc-url`. The relayer, the resolver, the account service, and enclave registration keep `oxide/<deployment-env>/l1-rpc-url`. `deploy/observer --env <deployment-env>` deploys the function and its schedule from the [`infra/observer`](../observer/README.md) root. Seed `l1-metrics-rpc-url` before that deploy.
 
 ## Plan-only CI
 
@@ -208,9 +208,13 @@ clobbered). The manual equivalent of the three human-provided secrets:
 aws secretsmanager put-secret-value --profile $AWS_PROFILE \
   --secret-id oxide/dev/portal-deployer-key --secret-string '0x<32-byte-hex>'
 
-# Single-node L1 RPC URL (must NOT be load-balanced — see main.tf).
+# Single-node L1 RPC URL for critical readers (must NOT be load-balanced — see main.tf).
 aws secretsmanager put-secret-value --profile $AWS_PROFILE \
   --secret-id oxide/dev/l1-rpc-url --secret-string 'https://<provider>/<api-key>'
+
+# L1 RPC URL for the observer and other non-critical readers. In prod, use a provider app other than l1-rpc-url.
+aws secretsmanager put-secret-value --profile $AWS_PROFILE \
+  --secret-id oxide/dev/l1-metrics-rpc-url --secret-string 'https://<provider>/<api-key>'
 
 # Etherscan V2 API key — verifies deployed L1 contract source on the explorer.
 aws secretsmanager put-secret-value --profile $AWS_PROFILE \

@@ -1,13 +1,14 @@
+import { redactedHttp } from '@oxide/oxide-lib/redacted_http.js';
 import { Attributes, Metrics, initTelemetry } from '@oxide/telemetry';
 
 import { S3Client } from '@aws-sdk/client-s3';
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { SSMClient } from '@aws-sdk/client-ssm';
-import { type PublicClient, createPublicClient, formatUnits, http } from 'viem';
+import { type PublicClient, createPublicClient, formatUnits } from 'viem';
 
 import { type NodesByLabel, connectManifestNodes } from './aztec_node.js';
 import { type CheckOutcome, runCheck } from './checks.js';
-import { type DeploymentManifest, readManifest } from './deployment_manifest.js';
+import { type DeploymentManifest, environmentTokenDeployments, readManifest } from './deployment_manifest.js';
 import { type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
 import { type L1Stats, readL1Stats } from './l1_stats.js';
 import { type L2TipAgesByLabel, readL2Tips } from './l2_tips.js';
@@ -28,8 +29,9 @@ const s3 = new S3Client({});
 
 export async function handler(): Promise<void> {
   const config = readConfig(process.env);
-  const [rpcUrl, manifest] = await Promise.all([readL1RpcUrl(config.secretId), readManifest(config.manifestUrl)]);
-  const client = createPublicClient({ transport: http(rpcUrl, { batch: true }) });
+  const [rpcUrl, published] = await Promise.all([readL1RpcUrl(config.secretId), readManifest(config.manifestUrl)]);
+  const client = createPublicClient({ transport: redactedHttp(rpcUrl, { batch: true }) });
+  const manifest = await environmentTokenDeployments(client, published);
   const [stats, events, l2] = await Promise.all([
     readL1Stats(client, manifest),
     updateEventStats({ client, manifest, store: new SsmEventStateStore(config.stateParameter, ssm) }),
@@ -237,6 +239,7 @@ function recordSipaSweepMetrics(meter: Meter, l2: L2Checks): void {
     meter.createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_OPEN).record(sweeps.open, labelAttributes(label));
     meter.createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_UNSWEPT).record(sweeps.unswept, labelAttributes(label));
     meter.createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_DUST).record(sweeps.dust, labelAttributes(label));
+    meter.createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_STRANDED).record(sweeps.stranded, labelAttributes(label));
     meter
       .createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_UNSWEPT_OLDEST_AGE)
       .record(sweeps.oldestUnsweptAgeSeconds, labelAttributes(label));
