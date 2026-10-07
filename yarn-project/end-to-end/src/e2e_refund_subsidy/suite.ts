@@ -383,67 +383,54 @@ export function describeRefundSubsidy(
       };
     };
 
-    // The withdrawal subsidy prices a refund at one fixed gas figure, which is below the gas of every refund, so the
-    // subsidy underpays the refund and each case where it carries the payout is red until the subsidy meters the
-    // refund. `it.failing` passes while a case fails.
     if (withSubsidyCases) {
       // The refund tip is below the relayer's floor, and the subsidy lifts the payout over it. The relayer executes the
       // refund only if it counts the subsidy in the payout it quotes.
-      it.failing(`${SUBSIDY_CASE_RUNG.name}: the relayer counts the subsidy toward its floor`, async () => {
+      it(`${SUBSIDY_CASE_RUNG.name}: the relayer counts the subsidy toward its floor`, async () => {
         const relayerTx = await executeAtRung(rollupSetup, ladderRelayer, refundFlow(shapes[0]), SUBSIDY_CASE_RUNG);
         expectExecutedOnTheSubsidy(relayerTx, refundTip(shapes[0]));
       });
     }
 
     for (const shape of shapes) {
-      for (const rung of GAS_LADDER) {
-        // At 0.02 gwei the refund tip, which pays the refund gas at 0.12 gwei, covers the relayer's gas, so the case
-        // passes on the fixed gas figure.
-        (rung.belowSubsidyRange ? it : it.failing)(
-          `${rung.name}: a profitable relayer executes the ${shape} refund`,
-          async () => {
-            await executeAtRung(rollupSetup, ladderRelayer, refundFlow(shape), rung);
-          },
-        );
-      }
+      it.each(GAS_LADDER)(`$name: a profitable relayer executes the ${shape} refund`, async rung => {
+        await executeAtRung(rollupSetup, ladderRelayer, refundFlow(shape), rung);
+      });
     }
 
     if (withSubsidyCases) {
       // It empties the pot, so it runs after the rungs.
-      it.failing(
-        `${SUBSIDY_CASE_RUNG.name}: the relayer defers on an empty pot and executes once the pot is funded`,
-        async () => {
-          const { l1Client } = rollupSetup.context.deployL1ContractsValues;
-          const relayerTx = await executeAfterRefill(
-            rollupSetup,
-            ladderRelayer,
-            refundFlow(shapes[0]),
-            SUBSIDY_CASE_RUNG,
-            {
-              emptyPot: async () => {
-                await waitForL1(
-                  l1Client,
-                  await l1Client.writeContract({
-                    address: portal.withdrawalSubsidyAddress.toString() as Address,
-                    abi: PlainWithdrawalSubsidyAbi,
-                    functionName: 'defund',
-                  }),
-                );
-              },
-              refillPot: async () => {
-                await waitForL1(
-                  l1Client,
-                  await portal.token.write.mint(
-                    [portal.withdrawalSubsidyAddress.toString(), LADDER_POT],
-                    PINNED_BASE_FEE_TX_FEES,
-                  ),
-                );
-              },
+      it(`${SUBSIDY_CASE_RUNG.name}: the relayer defers on an empty pot and executes once the pot is funded`, async () => {
+        const { l1Client } = rollupSetup.context.deployL1ContractsValues;
+        const relayerTx = await executeAfterRefill(
+          rollupSetup,
+          ladderRelayer,
+          refundFlow(shapes[0]),
+          SUBSIDY_CASE_RUNG,
+          {
+            emptyPot: async () => {
+              await waitForL1(
+                l1Client,
+                await l1Client.writeContract({
+                  address: portal.withdrawalSubsidyAddress.toString() as Address,
+                  abi: PlainWithdrawalSubsidyAbi,
+                  functionName: 'defund',
+                }),
+              );
             },
-          );
-          expectExecutedOnTheSubsidy(relayerTx, refundTip(shapes[0]));
-        },
-      );
+            refillPot: async () => {
+              await waitForL1(
+                l1Client,
+                await portal.token.write.mint(
+                  [portal.withdrawalSubsidyAddress.toString(), LADDER_POT],
+                  PINNED_BASE_FEE_TX_FEES,
+                ),
+              );
+            },
+          },
+        );
+        expectExecutedOnTheSubsidy(relayerTx, refundTip(shapes[0]));
+      });
     }
   });
 }

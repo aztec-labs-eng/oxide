@@ -114,10 +114,16 @@ export async function expectDeferred(relayer: WithdrawalRelayer, operationId: He
 }
 
 /**
- * Expects the withdrawal subsidy of `portal` to have paid for no more gas than `relayerTx` used. The subsidy prices its
- * gas at the gas price of `relayerTx` capped at the base fee plus its priority allowance, less the start price of
- * `flow`. The forge tests of `PlainWithdrawalSubsidy` pin the formula. `ethUsdAnswer` is the feed answer of
- * `relayerTx`.
+ * How much less gas than a relayer transaction used the withdrawal subsidy may pay for: its forge calibration's
+ * tolerance.
+ */
+const EXIT_PRICING_TOLERANCE_GAS = 2_000n;
+
+/**
+ * Expects the withdrawal subsidy of `portal` to have paid for no more gas than `relayerTx` used, and for no less than
+ * that gas less {@link EXIT_PRICING_TOLERANCE_GAS}. The subsidy prices its gas at the gas price of `relayerTx` capped
+ * at the base fee plus its priority allowance, less the start price of `flow`. The forge tests of
+ * `PlainWithdrawalSubsidy` pin the formula. `ethUsdAnswer` is the feed answer of `relayerTx`.
  */
 export async function expectWithdrawalSubsidyWithinGas(
   l1Client: ExtendedViemWalletClient,
@@ -139,9 +145,9 @@ export async function expectWithdrawalSubsidyWithinGas(
       ? effectiveGasPrice
       : relayerTx.baseFeePerGas + MAX_PRIORITY_FEE_WEI;
   const pricedGasPrice = cappedGasPrice > startPrice ? cappedGasPrice - startPrice : 0n;
-  expect(relayerTx.subsidyPaid).toBeLessThanOrEqual(
-    (gasUsed * pricedGasPrice * ethUsdAnswer) / 10n ** BigInt(FEED_DECIMALS),
-  );
+  const priceGas = (gas: bigint) => (gas * pricedGasPrice * ethUsdAnswer) / 10n ** BigInt(FEED_DECIMALS);
+  expect(relayerTx.subsidyPaid).toBeLessThanOrEqual(priceGas(gasUsed));
+  expect(relayerTx.subsidyPaid).toBeGreaterThanOrEqual(priceGas(gasUsed - EXIT_PRICING_TOLERANCE_GAS));
 }
 
 /**
