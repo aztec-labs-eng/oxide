@@ -2071,9 +2071,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@aztec-foundation/bb.js@npm:6.0.0-rc.1":
-  version: 6.0.0-rc.1
-  resolution: "@aztec-foundation/bb.js@npm:6.0.0-rc.1"
+"@aztec-foundation/bb.js@npm:6.0.0-rc.5":
+  version: 6.0.0-rc.5
+  resolution: "@aztec-foundation/bb.js@npm:6.0.0-rc.5"
   dependencies:
     comlink: "npm:^4.4.1"
     commander: "npm:^12.1.0"
@@ -2084,7 +2084,7 @@ __metadata:
     tslib: "npm:^2.4.0"
   bin:
     bb: dest/node/bin/index.js
-  checksum: 10c0/02d9a16e2b2d340be0653c692dcdd2aa602b7cf57b78aea84a0da4565b00f530441e3a62b1c3baab87079dc545fa3177d3146205a14c53f46d251d4f78e42d3d
+  checksum: 10c0/8d6e45235bbd608de34194acee0928259412ef7d83f34ba3c4f888a347551006294346efb047df6572e0a26edbfb91ad4b2306a69643112948c2ff0c58f7875c
   languageName: node
   linkType: hard
 
@@ -2105,19 +2105,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@aztec-foundation/l1-artifacts@npm:6.0.0-rc.1":
-  version: 6.0.0-rc.1
-  resolution: "@aztec-foundation/l1-artifacts@npm:6.0.0-rc.1"
+"@aztec-foundation/l1-artifacts@npm:6.0.0-rc.5":
+  version: 6.0.0-rc.5
+  resolution: "@aztec-foundation/l1-artifacts@npm:6.0.0-rc.5"
   dependencies:
     tslib: "npm:^2.4.0"
-  checksum: 10c0/3d1718c9b78c78b30670fcef812d0ee4a98fa66ae706b81a21124a77b37549f5e6dcced5973de3d4fbdd2f2d4225ae52e8e9d9c9844de7000ba19f48794900a3
-  languageName: node
-  linkType: hard
-
-"@aztec-foundation/noir-acvm_js@npm:6.0.0-rc.1":
-  version: 6.0.0-rc.1
-  resolution: "@aztec-foundation/noir-acvm_js@npm:6.0.0-rc.1"
-  checksum: 10c0/459a440547dcf14264ca57eebabdb2b7aec9a4a7b67c069eaaef3aa6ac6cab00ad539c7b779374300069670cff8b07b4619b2696a1d3d1b9b4a4c54779660547
+  checksum: 10c0/6e4aa0bdfe6c4dc1fd3517694ecb3f07ea9ba917d900e368170b5f471735ff71a00df370b907f29b95d83e38ce9492cc188ec6c1fcb3083644a35a0375399be9
   languageName: node
   linkType: hard
 
@@ -2141,24 +2134,15 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@aztec-foundation/noir-noir_js@npm:6.0.0-rc.1":
-  version: 6.0.0-rc.1
-  resolution: "@aztec-foundation/noir-noir_js@npm:6.0.0-rc.1"
+"@aztec-foundation/noir-noir_js@npm:6.0.0-rc.5":
+  version: 6.0.0-rc.5
+  resolution: "@aztec-foundation/noir-noir_js@npm:6.0.0-rc.5"
   dependencies:
-    "@aztec-foundation/noir-acvm_js": "npm:6.0.0-rc.1"
-    "@aztec-foundation/noir-noirc_abi": "npm:6.0.0-rc.1"
-    "@aztec-foundation/noir-types": "npm:6.0.0-rc.1"
+    "@aztec-foundation/noir-acvm_js": "npm:6.0.0-rc.5"
+    "@aztec-foundation/noir-noirc_abi": "npm:6.0.0-rc.5"
+    "@aztec-foundation/noir-types": "npm:6.0.0-rc.5"
     pako: "npm:^3.0.1"
-  checksum: 10c0/6deb8927954c8c60bd1b929713844167d8617ad406d08384a930a66970d1d914eb9ce797161317464860aef35ee343fc1d7086d9c78112a8dcf4d0b7b4ebf9e4
-  languageName: node
-  linkType: hard
-
-"@aztec-foundation/noir-noirc_abi@npm:6.0.0-rc.1":
-  version: 6.0.0-rc.1
-  resolution: "@aztec-foundation/noir-noirc_abi@npm:6.0.0-rc.1"
-  dependencies:
-    "@aztec-foundation/noir-types": "npm:6.0.0-rc.1"
-  checksum: 10c0/b263218c5a486a285910dd007b200710f7bbcf05b1a79e05e5ae564fdc18e4705358c28e8b32085a3aacaf1bcbe8d0586a55309f384331c8962c355a15d13581
+  checksum: 10c0/c7453128b1b271983a01a4645820e5d3b8fccce19871ff05532574ee3a754c6bccca981b56d2f79f28392956c8c6bf83bc1ab95dd6e8427a91563bef92188160
   languageName: node
   linkType: hard
 
@@ -2168,13 +2152,6 @@ __metadata:
   dependencies:
     "@aztec-foundation/noir-types": "npm:6.0.0-rc.5"
   checksum: 10c0/6eb33bbab65fcaa29f825b6b2078ad8596a5a43b2d92a656fcdd370e03b87041c6da4566775b74f9acc1a3d836e31b9a8958f2b70f1c2cf848b2cdfa4c620b9a
-  languageName: node
-  linkType: hard
-
-"@aztec-foundation/noir-types@npm:6.0.0-rc.1":
-  version: 6.0.0-rc.1
-  resolution: "@aztec-foundation/noir-types@npm:6.0.0-rc.1"
-  checksum: 10c0/36ad490221b09aaa0b85b0b038fcee722eefe5a76eeff72d7cc862e51d953d2c7ddaa6b61c3f509916c6a8823b94de2b54fcfc6ce1356f14ea05a8e1ced11017
   languageName: node
   linkType: hard
 
@@ -6066,9 +6043,9 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/end-to-end@workspace:end-to-end"
   dependencies:
-    "@aztec-foundation/bb.js": "npm:6.0.0-rc.1"
-    "@aztec-foundation/l1-artifacts": "npm:6.0.0-rc.1"
-    "@aztec-foundation/noir-noir_js": "npm:6.0.0-rc.1"
+    "@aztec-foundation/bb.js": "npm:6.0.0-rc.5"
+    "@aztec-foundation/l1-artifacts": "npm:6.0.0-rc.5"
+    "@aztec-foundation/noir-noir_js": "npm:6.0.0-rc.5"
     "@aztec-labs/accounts": "npm:6.0.0-nightly.20261007"
     "@aztec-labs/aztec": "npm:6.0.0-nightly.20261007"
     "@aztec-labs/aztec-node": "npm:6.0.0-nightly.20261007"
@@ -6115,7 +6092,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/l1-contracts@workspace:l1-contracts"
   dependencies:
-    "@aztec-foundation/l1-artifacts": "npm:6.0.0-rc.1"
+    "@aztec-foundation/l1-artifacts": "npm:6.0.0-rc.5"
     "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
     "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
     "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
@@ -6250,8 +6227,8 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/refund-proof@workspace:refund-proof"
   dependencies:
-    "@aztec-foundation/bb.js": "npm:6.0.0-rc.1"
-    "@aztec-foundation/noir-noir_js": "npm:6.0.0-rc.1"
+    "@aztec-foundation/bb.js": "npm:6.0.0-rc.5"
+    "@aztec-foundation/noir-noir_js": "npm:6.0.0-rc.5"
     "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
     "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
     "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
@@ -6353,7 +6330,7 @@ __metadata:
     "@aws-sdk/client-servicediscovery": "npm:^3.1045.0"
     "@aws-sdk/client-ssm": "npm:^3.1045.0"
     "@aws-sdk/client-sts": "npm:^3.1045.0"
-    "@aztec-foundation/l1-artifacts": "npm:6.0.0-rc.1"
+    "@aztec-foundation/l1-artifacts": "npm:6.0.0-rc.5"
     "@aztec-labs/accounts": "npm:6.0.0-nightly.20261007"
     "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
     "@aztec-labs/blob-lib": "npm:6.0.0-nightly.20261007"
@@ -6421,7 +6398,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/tee-enclave@workspace:tee-enclave"
   dependencies:
-    "@aztec-foundation/bb.js": "npm:6.0.0-rc.1"
+    "@aztec-foundation/bb.js": "npm:6.0.0-rc.5"
     "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
     "@aztec-labs/blob-lib": "npm:6.0.0-nightly.20261007"
     "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"

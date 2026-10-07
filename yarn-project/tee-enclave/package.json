@@ -13,7 +13,7 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@aztec-foundation/bb.js": "6.0.0-rc.1",
+    "@aztec-foundation/bb.js": "6.0.0-rc.5",
     "@aztec-labs/aztec.js": "6.0.0-nightly.20261007",
     "@aztec-labs/blob-lib": "6.0.0-nightly.20261007",
     "@aztec-labs/constants": "6.0.0-nightly.20261007",

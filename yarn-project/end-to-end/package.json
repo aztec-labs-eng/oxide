@@ -11,9 +11,9 @@
     "test:bench": "LOG_LEVEL=${LOG_LEVEL:-info} NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --testRegex='./src/.*\\.bench\\.ts$' --testTimeout=10800000 --runInBand --forceExit"
   },
   "dependencies": {
-    "@aztec-foundation/bb.js": "6.0.0-rc.1",
-    "@aztec-foundation/l1-artifacts": "6.0.0-rc.1",
-    "@aztec-foundation/noir-noir_js": "6.0.0-rc.1",
+    "@aztec-foundation/bb.js": "6.0.0-rc.5",
+    "@aztec-foundation/l1-artifacts": "6.0.0-rc.5",
+    "@aztec-foundation/noir-noir_js": "6.0.0-rc.5",
     "@aztec-labs/accounts": "6.0.0-nightly.20261007",
     "@aztec-labs/aztec": "6.0.0-nightly.20261007",
     "@aztec-labs/aztec-node": "6.0.0-nightly.20261007",

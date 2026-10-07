@@ -15,7 +15,7 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@aztec-foundation/l1-artifacts": "6.0.0-rc.1",
+    "@aztec-foundation/l1-artifacts": "6.0.0-rc.5",
     "@aztec-labs/ethereum": "6.0.0-nightly.20261007",
     "@aztec-labs/foundation": "6.0.0-nightly.20261007",
     "@aztec-labs/stdlib": "6.0.0-nightly.20261007",

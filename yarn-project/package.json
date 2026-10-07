@@ -26,8 +26,8 @@
     "typescript-eslint": "^8.32.1"
   },
   "resolutions": {
-    "@aztec-foundation/bb.js": "6.0.0-rc.1",
-    "@aztec-foundation/l1-artifacts": "6.0.0-rc.1",
+    "@aztec-foundation/bb.js": "6.0.0-rc.5",
+    "@aztec-foundation/l1-artifacts": "6.0.0-rc.5",
     "@aztec-labs/accounts": "6.0.0-nightly.20261007",
     "@aztec-labs/archiver": "6.0.0-nightly.20261007",
     "@aztec-labs/aztec": "6.0.0-nightly.20261007",
