@@ -6,6 +6,8 @@ import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
 import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 
 import {
+  MockCatchingOperationAbi,
+  MockCatchingOperationBytecode,
   MockOperationAbi,
   MockOperationBytecode,
   MockPortalAbi,
@@ -30,6 +32,8 @@ const TIMEOUT = 600_000;
 const L1_OPERATIONS_POLL_INTERVAL_MS = 5_000;
 // Clears the gas-priced `minPayout` at the stubbed 2000 USD/ETH feed.
 const REWARD = 100n * 10n ** 18n;
+// About 4M gas of work, so a much lower gas limit lets the work run out of gas while the target still returns.
+const CATCHING_OPERATION_WORK_ROUNDS = 32_000n;
 /** Listed in the SDN fixture the relayer downloads at startup. */
 const SDN_LISTED_ADDRESS: Address = '0x098B716B8Aaf21512996dC57EB0615e2383E2f96';
 
@@ -317,6 +321,39 @@ describe('e2e_l1_operation_relayer_submission', () => {
 
       expect(await readExecuted(operation)).toBe(false);
       expect(await l1Client.getTransactionCount({ address: relayerAddress })).toBe(nonceBefore);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'is paid only when the work that a target runs in a try/catch completes',
+    async () => {
+      const { l1Client } = rollupSetup.context.deployL1ContractsValues;
+      // The work pays REWARD. After the try/catch, the target pays a tip of REWARD that alone covers the gas. If the
+      // work runs out of gas, the target still returns and the tip still covers the gas cost, so the relayer is paid
+      // for an operation whose work did not run. Only the quoted payout in the gas estimate prevents it.
+      const operation = await deploy(l1Client, MockCatchingOperationAbi, MockCatchingOperationBytecode, [
+        token,
+        REWARD,
+        REWARD,
+        CATCHING_OPERATION_WORK_ROUNDS,
+      ]);
+      const tokenContract = getContract({ address: token, abi: TestERC20Abi, client: l1Client });
+      await waitForL1(l1Client, await tokenContract.write.mint([operation, 2n * REWARD]));
+      const relayerBalanceBefore = await tokenContract.read.balanceOf([relayerAddress]);
+      const runCalldata = Buffer.from(
+        encodeFunctionData({ abi: MockCatchingOperationAbi, functionName: 'run' }).slice(2),
+        'hex',
+      );
+      const operationId = await broadcast(operation, runCalldata);
+
+      await relayer.waitForOperation(operationId, row => row.status === 'executed');
+
+      const catchingOperation = getContract({ address: operation, abi: MockCatchingOperationAbi, client: l1Client });
+      expect({
+        relayerPaid: (await tokenContract.read.balanceOf([relayerAddress])) - relayerBalanceBefore,
+        workDone: await catchingOperation.read.workDone(),
+      }).toEqual({ relayerPaid: 2n * REWARD, workDone: true });
     },
     TIMEOUT,
   );

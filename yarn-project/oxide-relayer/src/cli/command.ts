@@ -145,7 +145,6 @@ function toL1OperationsSubmissionConfig(opts: CommanderRunOptions): L1Operations
   return {
     retryBackoffMs: opts.l1OperationsRetryBackoffMs!,
     maxPendingAgeMs: opts.l1OperationsMaxPendingAgeSeconds! * 1000,
-    maxFeeHeadroomPercent: opts.l1OperationsMaxFeeHeadroomPercent!,
   };
 }
 
