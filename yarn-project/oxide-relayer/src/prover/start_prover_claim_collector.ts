@@ -9,7 +9,7 @@ import type { PublicClient } from 'viem';
 import type { RunConfig } from '../cli/config.js';
 import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
 import type { L1TxQueue } from '../l1/l1_tx_queue.js';
-import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
+import type { PriceOracle } from '../price_oracle/price_oracle.js';
 import { OxideProverClaimRewardCollector } from './prover_claim/oxide_prover_claim_reward_collector.js';
 
 /**
@@ -26,7 +26,7 @@ export async function startProverClaimCollector(
   publicConfig: DeploymentEnvManifestPublicConfig,
   client: PublicClient,
   l1TxQueue: Pick<L1TxQueue, 'enqueue' | 'address' | 'maxFeePerGasCap'>,
-  priceOracle: ChainlinkPriceOracle,
+  priceOracle: PriceOracle,
   teeSigner?: TeeSigner,
 ): Promise<OxideProverClaimRewardCollector> {
   const enclaveUrl = publicConfig.enclaveUrl;

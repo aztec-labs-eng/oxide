@@ -9,7 +9,7 @@ import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import type { PublicClient } from 'viem';
 
 import type { L1TxQueue } from '../../l1/l1_tx_queue.js';
-import { ChainlinkPriceOracle } from '../../price_oracle/chainlink_price_oracle.js';
+import type { PriceOracle } from '../../price_oracle/price_oracle.js';
 import { ProverClaimDiscoverer, ProverClaimPortalConfig } from '../prover_claim_lib/index.js';
 import { Binding } from '../types.js';
 import { BatchPublisher } from './batch_publisher.js';
@@ -41,9 +41,8 @@ export interface ProverClaimRewardCollectorCreateOptions {
   l1TxQueue: Pick<L1TxQueue, 'enqueue' | 'address' | 'maxFeePerGasCap'>;
   node: AztecNode;
   portals: ProverClaimPortalConfig[];
-  priceOracle: ChainlinkPriceOracle;
-  /** Minimum batch profit in the oracle's common quote currency.
-   *  Defaults to PROVER_CLAIM__MIN_BATCH_PROFIT. */
+  priceOracle: PriceOracle;
+  /** Minimum batch profit in USD, scaled to 18 decimals. Defaults to PROVER_CLAIM__MIN_BATCH_PROFIT. */
   minBatchProfit?: bigint;
   trackerOptions?: Partial<TrackerOptions>;
   claimBatchSubmitterOptions?: ClaimBatchSubmitterOptions;

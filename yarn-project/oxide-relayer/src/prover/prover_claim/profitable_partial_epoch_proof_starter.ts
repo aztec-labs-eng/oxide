@@ -11,7 +11,7 @@ import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
 import type { PublicClient } from 'viem';
 
-import { ChainlinkPriceOracle } from '../../price_oracle/chainlink_price_oracle.js';
+import type { PriceOracle } from '../../price_oracle/price_oracle.js';
 import { PartialEpochProofStarter } from '../partial_epoch_proof_starter/index.js';
 import { EarlySubmitPolicy, ProfitablePartialEpochPolicy } from '../profitable_partial_epoch_policy/index.js';
 import { ProverClaimDiscoveryAdaptor } from './adaptor.js';
@@ -27,7 +27,7 @@ export interface ProfitablePartialEpochProofStarterConfig {
   portalAddress: EthAddress;
   proverSubsidyAddress: EthAddress;
   l1Client: PublicClient;
-  priceOracle: ChainlinkPriceOracle;
+  priceOracle: PriceOracle;
   /** Epoch-level early-submit thresholds for the whole partial epoch. */
   earlySubmitPolicy?: Partial<EarlySubmitPolicy>;
   submitEpochProofGasModel?: SubmitEpochProofGasModel;

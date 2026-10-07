@@ -133,6 +133,8 @@ There is no on-chain `minPayout` that can make that spend conditional, so the re
 The relayer counts one claim transaction for each portal with claims, and its gas grows with the number of claims. A claim must land while the rollup still holds the checkpoint log that the claim verifies against, so the relayer cannot wait long for cheaper gas, and it prices the claims at the same gas price as the proof submission.
 The margin covers what can change after that decision: L1 gas can get more expensive before the claim transaction is sent, and another prover can advance the proven tip to those checkpoints first, in which case the relayer paid for compute it will never be recorded as first prover for.
 
+The prover tips and the subsidy are paid in the underlying of the pinned portal, and the relayer values them in USD before it compares them with the gas. It reads no market price. A USD token, for example DAI, counts one whole token as one USD. An ERC-4626 vault share whose asset is a USD token, for example sUSDS over USDS, is valued at the assets that the vault converts it to, and each whole asset counts as one USD. The relayer decides which of the two the underlying is at startup: a token that answers `asset()` is a vault share. So a prover that is paid in sUSDS runs with `--portal` set to the sUSDS portal, and `PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS` set to the `firstProverProofSubmitter` of that manifest entry.
+
 The prover claim batch itself is priced the same way as every other batch: tips plus subsidy against `gasLimit * maxFeePerGas`, quoted with one gas price for the whole selection, with the lowest-tip claim dropped until the batch clears the floor.
 
 ## L1 operations across deployments

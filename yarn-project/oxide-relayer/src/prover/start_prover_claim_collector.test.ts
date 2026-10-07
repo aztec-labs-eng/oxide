@@ -8,7 +8,7 @@ import type { PublicClient } from 'viem';
 import type { RunConfig } from '../cli/config.js';
 import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
 import type { L1TxQueue } from '../l1/l1_tx_queue.js';
-import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
+import type { PriceOracle } from '../price_oracle/price_oracle.js';
 
 const connect = jest.fn(() => Promise.resolve({} as TeeSigner));
 jest.unstable_mockModule('@oxide/oxide-client/fleet_signer.js', () => ({ FleetSigner: { connect } }));
@@ -21,7 +21,7 @@ const { startProverClaimCollector } = await import('./start_prover_claim_collect
 const config = { aztecNodeUrl: 'http://node.example' } as unknown as RunConfig;
 const client = {} as PublicClient;
 const l1TxQueue = { address: EthAddress.random().toString() } as L1TxQueue;
-const priceOracle = {} as ChainlinkPriceOracle;
+const priceOracle = {} as PriceOracle;
 
 function publicConfig(enclaveUrl: string): DeploymentEnvManifestPublicConfig {
   return {

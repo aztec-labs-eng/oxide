@@ -5,7 +5,7 @@ import type { PublicClient } from 'viem';
 import type { RunConfig } from '../cli/config.js';
 import type { ResolvedManifestDeployment } from '../config/deployment_env_manifest.js';
 import type { L1TxQueue } from '../l1/l1_tx_queue.js';
-import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
+import type { PriceOracle } from '../price_oracle/price_oracle.js';
 import { startEarlyProofStarter } from './start_early_proof_starter.js';
 import { startProverClaimCollector } from './start_prover_claim_collector.js';
 
@@ -13,7 +13,7 @@ import { startProverClaimCollector } from './start_prover_claim_collector.js';
 export interface EpochProofsDeps {
   client: PublicClient;
   l1TxQueue: Pick<L1TxQueue, 'enqueue' | 'address' | 'maxFeePerGasCap'>;
-  priceOracle: ChainlinkPriceOracle;
+  priceOracle: PriceOracle;
   /** Finalizes prover claims in place of the enclave fleet the manifest publishes. */
   teeSigner?: TeeSigner;
 }

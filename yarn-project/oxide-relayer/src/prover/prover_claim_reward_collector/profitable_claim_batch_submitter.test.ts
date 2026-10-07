@@ -5,6 +5,7 @@ import { TxHash } from '@aztec/stdlib/tx';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
+import type { PriceOracle } from '../../price_oracle/price_oracle.js';
 import { DiscoveredClaim } from '../prover_claim_lib/index.js';
 import { portalId } from '../types.js';
 import {
@@ -18,7 +19,17 @@ import { ProverClaimBacklog, claimId } from './prover_claim_backlog.js';
 const FIXED_GAS = 50n;
 const PER_CLAIM_GAS = 100n;
 
+/** One whole USD at the 18 decimals every price is in. */
+const ONE_USD = 10n ** 18n;
+
+/** An oracle that prices one ETH and one whole 18-decimal token at `usd` each. */
+const oracleAt = (usd: bigint): PriceOracle => ({
+  getEthPrice: () => Promise.resolve(usd),
+  getTokenPrice: () => Promise.resolve({ usdPerToken: usd, decimals: 18 }),
+});
+
 const L1_PORTAL = EthAddress.random();
+const TOKEN = EthAddress.random();
 const PORTAL_ID = portalId(L1_PORTAL);
 const SENDER = EthAddress.random();
 
@@ -86,7 +97,7 @@ describe('ProfitableClaimBatchSubmitter', () => {
       }),
     } as any;
     const portal = {
-      context: { l1Portal: L1_PORTAL, proverSubsidy: EthAddress.random() },
+      context: { l1Portal: L1_PORTAL, token: TOKEN, proverSubsidy: EthAddress.random() },
       adaptor: { buildProverClaimData: (...args: any[]) => buildProverClaimData(...args) },
     } as any;
     return new ProfitableClaimBatchSubmitter({
@@ -94,8 +105,8 @@ describe('ProfitableClaimBatchSubmitter', () => {
       rollup: { getCheckpointNumber: () => Promise.resolve(CheckpointNumber(pendingCheckpoint)) } as any,
       portals: [portal],
       backlog,
-      // Identity oracle, so profit reduces to tips minus gas cost.
-      priceOracle: { weiToUSD: (wei: bigint) => Promise.resolve(wei) } as any,
+      // One USD per ETH and per token, so profit reduces to tips minus gas cost.
+      priceOracle: oracleAt(ONE_USD),
       getFeeValues: () => Promise.resolve({ maxFeePerGas: gasPriceWei, maxPriorityFeePerGas: 0n }),
       publisher: { publish: (...args: any[]) => publish(...args) } as any,
       senderAddress: SENDER,
@@ -140,6 +151,19 @@ describe('ProfitableClaimBatchSubmitter', () => {
     await submitter.pollPortal(PORTAL_ID);
     expect(publish).toHaveBeenCalledTimes(1);
     expect(backlog.getPortalClaims(PORTAL_ID)).toHaveLength(0);
+  });
+
+  it('values the reward in the portal token before it compares it with the gas', async () => {
+    // One claim tipping 200 against 150 gas at 2 wei: at one USD a token it loses 100, at two USD a share it wins 100.
+    seed([discovered(0, 200n)]);
+    gasPriceWei = 2n;
+    const getTokenPrice = jest.fn((_token: EthAddress) => Promise.resolve({ usdPerToken: 2n * ONE_USD, decimals: 18 }));
+
+    await build({ priceOracle: { ...oracleAt(ONE_USD), getTokenPrice } }).pollPortal(PORTAL_ID);
+
+    expect(publish).toHaveBeenCalledTimes(1);
+    // The reward is priced in the token of the portal being polled, not in some default token.
+    expect(getTokenPrice.mock.calls.every(([token]) => token.equals(TOKEN))).toBe(true);
   });
 
   it('keeps the claims backlogged while the max fee per gas is above the cap, and publishes once it falls', async () => {
