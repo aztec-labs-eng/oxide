@@ -380,6 +380,9 @@ export function describeDepositSubsidy(
         subsidyBudget: SUBSIDY_POT,
       });
       token = depositToken(l1Client, l1.token);
+      // A live portal holds other users' funds, so a sweep does not write a new portal balance. The sweep gas ceilings
+      // do not cover that write.
+      await waitForL1(l1Client, await token.write.mint([l1.portal, DEPOSIT_AMOUNT]));
       identity = await deployIdentityL1(l1Client, l1PublicClient, l1, {
         aztecRegistry: deployL1ContractsValues.l1ContractAddresses.registryAddress.toString() as Address,
         terms: REGISTRATION_TERMS,
