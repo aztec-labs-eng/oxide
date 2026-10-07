@@ -1,7 +1,6 @@
 import { EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
-import { defaultL1TxUtilsConfig } from '@aztec-labs/ethereum/l1-tx-utils';
 import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import {
@@ -26,10 +25,10 @@ import {
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { type Address, type Hex, createTestClient, decodeFunctionData, hexToBigInt, http, toHex } from 'viem';
+import { type Address, type Hex, decodeFunctionData, hexToBigInt, toHex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { foundry } from 'viem/chains';
 
+import { setNextL1BaseFee } from './test_utils/l1/gas.js';
 import { getL1PrivateKey, getL1RpcUrl } from './test_utils/l1/l1.js';
 import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/l1/price_feed_stub.js';
 import { Portal, plainExecutorCall } from './test_utils/portal/portal.js';
@@ -43,7 +42,8 @@ const TOTAL_PORTAL_BALANCE = 3n * REFUND_AMOUNT;
 const SUBSIDY_BUDGET = 1_000_000n * 10n ** 18n;
 const MAX_SUBSIDY_PER_REFUND = 100_000n * 10n ** 18n;
 const L1_OPERATIONS_POLL_INTERVAL_MS = 1_000;
-const GAS_PRICE_WEI = 100_000_000n;
+// The relayer's fee ceiling: anvil's minimum suggested tip of 1 gwei on a zero base fee, plus the 6.25% headroom.
+const GAS_PRICE_WEI = 1_062_500_000n;
 // The verifier's errors decode the refusal of a proof that the portal passes on to it.
 const REPLAY_ABI = [...OxidePortalAbi, ...UnprocessedDepositRefundVerifierAbi];
 
@@ -62,11 +62,11 @@ function aliasedByTheModulus(nullifier: Hex): Hex {
 }
 
 describe.each([
-  { funding: 'tip-funded', refundTip: 10n ** 18n, subsidyRequired: false, budget: SUBSIDY_BUDGET, executes: true },
+  { funding: 'tip-funded', refundTip: 10n ** 19n, subsidyRequired: false, budget: SUBSIDY_BUDGET, executes: true },
   // This tip covers the overhead and fee reserve, but cannot fund execution without the subsidy.
   {
     funding: 'subsidy-dependent',
-    refundTip: 10n ** 17n,
+    refundTip: 375n * 10n ** 16n,
     subsidyRequired: true,
     budget: SUBSIDY_BUDGET,
     executes: true,
@@ -81,7 +81,6 @@ describe.each([
   let relayerAddress: Address;
   const refunds = new Map<RefundKind, BroadcastRefund>();
   const logger = getLogger();
-  const previousGasPriceMax = defaultL1TxUtilsConfig.maxGwei;
 
   jest.setTimeout(TIMEOUT);
 
@@ -194,10 +193,9 @@ describe.each([
     relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
     expect(await portal.token.read.balanceOf([relayerAddress])).toBe(0n);
 
-    const anvil = createTestClient({ mode: 'anvil', chain: foundry, transport: http(getL1RpcUrl(rollupSetup)) });
-    await anvil.setNextBlockBaseFeePerGas({ baseFeePerGas: 0n });
-    // Keep local fees within the subsidy's priority-fee cap. Do not bypass the profitability check.
-    defaultL1TxUtilsConfig.maxGwei = 0.1;
+    // The sequencer and the relayer price their tip on recent blocks. Blocks with no transactions clear the setup
+    // transactions from them, so both tip anvil's minimum suggestion and the relayer pays GAS_PRICE_WEI.
+    await setNextL1BaseFee(rollupSetup, 0n, { mine: true });
 
     relayer = await RelayerHarness.start({
       rollupSetup,
@@ -277,11 +275,7 @@ describe.each([
     try {
       await relayer?.stop();
     } finally {
-      try {
-        await rollupSetup?.teardown();
-      } finally {
-        defaultL1TxUtilsConfig.maxGwei = previousGasPriceMax;
-      }
+      await rollupSetup?.teardown();
     }
   });
 

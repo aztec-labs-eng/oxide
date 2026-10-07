@@ -5993,6 +5993,7 @@ __metadata:
     "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
     "@jest/globals": "npm:^30.0.0"
     "@oxide/l1-contracts": "workspace:^"
+    "@oxide/oxide-lib": "workspace:^"
     "@swc/core": "npm:^1.10.12"
     "@swc/jest": "npm:^0.2.36"
     "@types/express": "npm:^4.17.21"
@@ -6083,6 +6084,26 @@ __metadata:
     "@types/node": "npm:^22.15.17"
     jest: "npm:^30.0.0"
     jest-extended: "npm:^6.0.0"
+    typescript: "npm:^5.3.3"
+    viem: "npm:@aztec/viem@2.38.3"
+  languageName: unknown
+  linkType: soft
+
+"@oxide/experiments@workspace:experiments":
+  version: 0.0.0-use.local
+  resolution: "@oxide/experiments@workspace:experiments"
+  dependencies:
+    "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@jest/globals": "npm:^30.0.0"
+    "@oxide/l1-contracts": "workspace:^"
+    "@oxide/oxide-client": "workspace:^"
+    "@oxide/oxide-lib": "workspace:^"
+    "@swc/core": "npm:^1.10.12"
+    "@swc/jest": "npm:^0.2.36"
+    "@types/jest": "npm:^30.0.0"
+    "@types/node": "npm:^22.15.17"
+    jest: "npm:^30.0.0"
     typescript: "npm:^5.3.3"
     viem: "npm:@aztec/viem@2.38.3"
   languageName: unknown

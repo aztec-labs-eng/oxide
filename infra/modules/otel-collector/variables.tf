@@ -82,3 +82,14 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "global_otel_endpoint" {
+  description = "OTLP/HTTP base URL of the global Aztec collector. Null disables global forwarding."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.global_otel_endpoint == null || var.global_otel_endpoint == "https://otel.aztec-labs.com"
+    error_message = "global_otel_endpoint must be https://otel.aztec-labs.com or null."
+  }
+}

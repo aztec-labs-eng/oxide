@@ -7,10 +7,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import {
-  CANONICAL_ENTRY_POINT_V08,
-  EMPTY_SIGNED_TERMS,
   ErrorsAbi,
-  type R1PublicKeyArg,
   R1_INSTALL_CALL_GAS_BASE,
   R1_INSTALL_CALL_GAS_PER_WORD,
   R1_INSTALL_VERIFICATION_GAS,
@@ -18,66 +15,44 @@ import {
   RegistrationControllerAbi,
   SIPAAbi,
   SIPAFactoryAbi,
-  SipaIntent,
-  type UserRecordArg,
-  accountPersonalSignHash,
-  buildR1InstallUserOp,
-  buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
   deployDepositSubsidy,
   deployNamePortal,
   deployOperationExecutor,
   deployOxideAccountFactory,
   deployRegistrationController,
-  encodeRegistrationIntentData,
-  encodeRegistrationProofs,
-  encodeRegistrationRecord,
-  getAccountNonce,
   getAuthKeys,
   getBootstrapOwner,
   getSipaSweeps,
-  getUserOpHash,
   getUserRecord,
-  predictAccountAddressLocally,
-  predictSIPA,
   readAccountMetadataRegistry,
   readNameOf,
   readUserAddress,
-  signDomainAuth,
   updateRegistrationController,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { fetchSipaEvents, notifySipaRecipient } from '@oxide/oxide-client/sipa_events.js';
 import {
-  type BroadcastL1Operation,
   L1OperationCondition,
   computeL1OperationId,
   encodeL1OperationCalldata,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type PendingL1Operation } from '@oxide/oxide-relayer';
 import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import {
-  type Address,
-  type Hex,
-  type PublicClient,
-  bytesToHex,
-  createPublicClient,
-  encodeAbiParameters,
-  getAddress,
-  http,
-  keccak256,
-  toBytes,
-  zeroAddress,
-  zeroHash,
-} from 'viem';
-import { type PrivateKeyAccount, generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+import { type Address, type Hex, type PublicClient, createPublicClient, getAddress, http, zeroAddress } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 
+import {
+  DomainNonces,
+  type RegistrationFixture,
+  prepareRegistrationSipa,
+} from './test_utils/deposit/identity_sweeps.js';
 import { deployDepositPeriphery } from './test_utils/deposit_periphery.js';
 import { deployCanonicalEntryPoint } from './test_utils/l1/entry_point.js';
+import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice } from './test_utils/l1/gas.js';
 import {
   expectContractCode,
   expectNoContractCode,
@@ -89,7 +64,6 @@ import { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
-import { hashToScalar, privateR1KeyToPublicKey } from './utils.js';
 
 const TIMEOUT = 600_000;
 const TOKEN_MINT_AMOUNT = 10n ** 21n;
@@ -105,31 +79,9 @@ const REGISTRATION_FUNDER_CUT = REGISTRATION_FEE - REGISTRATION_SWEEP_FEE;
 const FEE_BENEFICIARY = '0x00000000000000000000000000000000000d8190' as Address;
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_REGISTRATION_RELAYER_PRIVATE_KEY';
 const RESOLVER_URL = 'http://resolver.local.invalid';
-/// The registry only accepts on-curve public keys and this suite never resolves a name, so the record carries the
-/// secp256k1 generator.
-const SECP256K1_G = {
-  x: 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
-  y: 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n,
-};
-const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
 
 /// `SIPA.sweep` plus the periphery's error library, so a reverting simulation names the error it reverted with.
 const SWEEP_ABI = [...SIPAAbi, ...ErrorsAbi] as const;
-
-interface RegistrationFixture {
-  bootstrap: PrivateKeyAccount;
-  /** The bootstrap key's 4337 account: the record's `owner` and the account the sweep deploys. */
-  owner: Address;
-  /** The P-256 key the sweep installs on that account. */
-  r1Key: R1PublicKeyArg;
-  nameHash: Hex;
-  intentData: Hex;
-  intentHash: Hex;
-  proofs: Hex;
-  sipa: Address;
-  sharedSecretSalt: Fr;
-  operation: BroadcastL1Operation;
-}
 
 /** The registration-by-deposit flow end to end over the real relayer. */
 describe('e2e_registration_relayer_submission', () => {
@@ -156,7 +108,7 @@ describe('e2e_registration_relayer_submission', () => {
   let resolverOperator: EthAddress;
   let recoveryCommitment: Fr;
   let rollupVersion: bigint;
-  let nextDomainNonce = 1n;
+  const domainNonces = new DomainNonces();
 
   jest.setTimeout(TIMEOUT);
 
@@ -227,6 +179,8 @@ describe('e2e_registration_relayer_submission', () => {
     );
     operationExecutor = await deployOperationExecutor(l1Client);
 
+    // The relayer's cut of the production registration fee clears its floor at this price.
+    await setEthUsdPrice(rollupSetup, FLOOR_CLEARING_ETH_USD);
     relayer = await RelayerHarness.start({
       rollupSetup,
       tempDirPrefix: 'oxide-registration-e2e-',
@@ -244,7 +198,8 @@ describe('e2e_registration_relayer_submission', () => {
         modes: ['l1-operations'],
         signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
         disableSubmission: false,
-        allowUnprofitable: true,
+        // The production profit policy: the relayer's cut of the registration fee has to cover its gas.
+        allowUnprofitable: false,
         l1OperationsPollIntervalMs: 2_000,
         l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
       },
@@ -256,127 +211,25 @@ describe('e2e_registration_relayer_submission', () => {
     await rollupSetup?.teardown();
   });
 
-  /**
-   * Everything a payer settles before funding: the identity record (owner, name, metadata record), the
-   * authorizations the sweep reveals, and the SIPA address all of it commits to.
-   */
-  const prepareRegistration = async (args: { name: string }): Promise<RegistrationFixture> => {
-    const { l1Client } = rollupSetup.context.deployL1ContractsValues;
-    const bootstrap = privateKeyToAccount(generatePrivateKey());
-    const owner = predictAccountAddressLocally(accountFactory, bootstrap.address);
-    const nameHash = keccak256(toBytes(args.name));
-    const record: UserRecordArg = {
-      l2Address: rollupSetup.context.accounts[1].toString() as Hex,
-      rollupVersion,
-      publicKey: SECP256K1_G,
+  /** A registration of `name` under this suite's controller terms, settled through its deposit subsidy. */
+  const prepareRegistration = (args: { name: string }): Promise<RegistrationFixture> =>
+    prepareRegistrationSipa(publicClient, {
+      chainId: rollupSetup.context.deployL1ContractsValues.l1Client.chain.id,
+      contracts: { nameRegistry, accountMetadataRegistry, sipaFactory, accountFactory },
+      domainOwner,
+      nonce: domainNonces.take(),
+      implementation: registrationImplementation.toString() as Address,
       resolverOperator: resolverOperator.toString() as Address,
-    };
-
-    // The remainder of the deposit bridges to this L2 recipient, exactly as a plain deposit's does.
-    const sharedSecretSalt = Fr.random();
-    const recipientCommitment = bytesToHex(
-      (await computeRecipientCommitment(sharedSecretSalt, rollupSetup.context.accounts[1])).toBuffer(),
-    );
-    const intentData = encodeRegistrationIntentData({
-      owner,
-      nameHash,
-      record,
+      depositSubsidy: depositSubsidy.toString() as Address,
+      operationExecutor: operationExecutor.toString() as Address,
+      token: portal.token.address,
+      recoveryCommitment,
+      rollupVersion,
+      recipient: rollupSetup.context.accounts[1],
+      name: args.name,
       fee: REGISTRATION_FEE,
       beneficiary: FEE_BENEFICIARY,
-      recipientCommitment,
-      // No L2 name relay: this suite asserts the L1 sweep.
-      namePortalRecipient: zeroHash,
     });
-    const intentHash = keccak256(intentData);
-
-    // The address the payer funds, which the consent below names.
-    const sipa = await predictSIPA(
-      publicClient,
-      sipaFactory,
-      registrationImplementation.toString() as Address,
-      intentHash,
-      recoveryCommitment.toString() as Hex,
-      rollupVersion,
-      false,
-    );
-
-    // Consent covers the record slice, bound to this chain, this metadata registry, and the settling address. One
-    // signature authorizes one address. The owner account validates it through ERC-1271, so the bootstrap key signs
-    // the account's ERC-7739 PersonalSign wrapper of the digest.
-    const recordData = encodeRegistrationRecord(owner, nameHash, record);
-    const consentDigest = keccak256(
-      encodeAbiParameters(
-        [{ type: 'bytes' }, { type: 'uint256' }, { type: 'address' }, { type: 'address' }],
-        [recordData, BigInt(l1Client.chain.id), accountMetadataRegistry, sipa],
-      ),
-    );
-    const consentSig = await bootstrap.sign({ hash: accountPersonalSignHash(owner, l1Client.chain.id, consentDigest) });
-
-    const nonce = nextDomainNonce++;
-    const deadline = (await publicClient.getBlock()).timestamp + 3_600n;
-    const domainAuth = await signDomainAuth(domainOwner, {
-      chainId: l1Client.chain.id,
-      nameRegistry,
-      nameHash,
-      userAddress: owner,
-      nonce,
-      deadline,
-    });
-
-    // The r1 install: the controller rebuilds this exact UserOp at sweep time, so the bootstrap key signs its hash.
-    const r1Key = privateR1KeyToPublicKey(hashToScalar(`r1:${args.name}`, P256_N));
-    const installOp = buildR1InstallUserOp(
-      owner,
-      await getAccountNonce(publicClient, CANONICAL_ENTRY_POINT_V08, owner),
-      r1Key,
-      '0x',
-    );
-    const r1Install = {
-      ...r1Key,
-      metadata: '0x' as Hex,
-      signature: await bootstrap.sign({
-        hash: await getUserOpHash(publicClient, CANONICAL_ENTRY_POINT_V08, installOp),
-      }),
-    };
-
-    const proofs = encodeRegistrationProofs({
-      consentSig,
-      bootstrap: bootstrap.address,
-      domainAuth,
-      signedTerms: EMPTY_SIGNED_TERMS,
-      r1Install,
-    });
-
-    const sweep = buildSipaDeployAndSweepOperation({
-      sipa,
-      sipaFactory,
-      intent: SipaIntent.Registration,
-      deployArgs: {
-        implementation: registrationImplementation.toString() as Address,
-        intentHash,
-        recoveryCommitment: recoveryCommitment.toString() as Hex,
-        rollupVersion,
-        resweepable: false,
-      },
-      sweepArgs: { token: portal.token.address, relayer: operationExecutor.toString() as Address, intentData, proofs },
-      depositSubsidy: depositSubsidy.toString() as Address,
-      payoutToken: portal.token.address,
-      condition: L1OperationCondition.immediate(),
-    });
-
-    return {
-      bootstrap,
-      owner,
-      r1Key,
-      nameHash,
-      intentData,
-      intentHash,
-      proofs,
-      sipa,
-      sharedSecretSalt,
-      operation: sweep,
-    };
-  };
 
   const broadcast = async (fixture: RegistrationFixture): Promise<PendingL1Operation> => {
     const { accounts, wallet } = rollupSetup.context;

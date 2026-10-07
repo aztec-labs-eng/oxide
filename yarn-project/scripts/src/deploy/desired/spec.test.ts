@@ -1,7 +1,7 @@
 import { expect, test } from '@jest/globals';
 import * as fs from 'node:fs';
 
-import { DesiredEnvironmentSchema } from './spec.js';
+import { DesiredEnvironmentSchema, ExistingContractSchema, ExistingTupleContractSchema } from './spec.js';
 
 const staging = JSON.parse(fs.readFileSync(new URL('./fixtures/staging.json', import.meta.url), 'utf8')) as {
   labels: Record<string, { mode: string; relayer?: unknown }>;
@@ -42,4 +42,14 @@ test('a relayer needs a signer unless submission is disabled', () => {
   expect(DesiredEnvironmentSchema.safeParse(withRelayer(relayer)).success).toBe(false);
   expect(DesiredEnvironmentSchema.safeParse(withRelayer({ ...relayer, disableSubmission: false })).success).toBe(false);
   expect(DesiredEnvironmentSchema.safeParse(withRelayer({ ...relayer, disableSubmission: true })).success).toBe(true);
+});
+
+test('only an existing tuple node accepts checks', () => {
+  const contract = { address: `0x${'12'.repeat(20)}`, codeHash: `0x${'34'.repeat(32)}` };
+  const checks = { PORTAL: `0x${'56'.repeat(20)}`, DEPOSIT_FEE: '1' };
+  expect(ExistingTupleContractSchema.parse({ ...contract, checks }).checks).toEqual(checks);
+  expect(ExistingTupleContractSchema.safeParse(contract).success).toBe(true);
+  expect(ExistingContractSchema.safeParse(contract).success).toBe(true);
+  // An environment contract does not read checks, so the schema refuses them instead of ignoring them.
+  expect(ExistingContractSchema.safeParse({ ...contract, checks }).success).toBe(false);
 });

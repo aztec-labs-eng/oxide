@@ -308,6 +308,7 @@ jobs:
         suite:
           - account
           - e2e_deposit_l1_operation_relayer
+          - e2e_deposit_subsidy
           - e2e_l1_operation_relayer_submission
           - e2e_l1_operation_refunds
           - e2e_registration_relayer_submission
@@ -331,15 +332,18 @@ jobs:
           - e2e_tipped_withdrawal/refund_prover_claim
           - e2e_tipped_withdrawal/refunds
           - e2e_swap_on_withdraw
+          - e2e_cctp_bridge_on_withdraw
+          - e2e_across_bridge_on_withdraw
           - e2e_withdrawal_l1_operation_relayer/current_deployment
           - e2e_withdrawal_l1_operation_relayer/historical_deployment
-          - e2e_withdrawal_relayer_economics
+          - e2e_relayer_floor
+          - e2e_withdrawal_subsidy
           - e2e_epoch_proofs_relayer
           - e2e_proof_validation/refund_proofs
           - name_resolution
           - resolver_service
           - sipa_recovery
-          - swap_escrow_recovery
+          - escrow_recovery
         include:
           - suite: resolver_service
             valkey: valkey/valkey:7-alpine

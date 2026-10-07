@@ -3,7 +3,11 @@ import { Logger, createLogger } from '@aztec-labs/foundation/log';
 import { Checkpoint } from '@aztec-labs/stdlib/checkpoint';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
-import { computePartialEpochProofProfit } from '@oxide/oxide-client/partial_epoch_proof_profit.js';
+import {
+  type SubmitEpochProofGasModel,
+  computePartialEpochProofProfit,
+  submitEpochProofGas,
+} from '@oxide/oxide-client/partial_epoch_proof_profit.js';
 
 import { ChainlinkPriceOracle } from '../../price_oracle/chainlink_price_oracle.js';
 import { ProverClaimDiscoverer } from '../prover_claim_lib/prover_claim_discoverer.js';
@@ -24,7 +28,7 @@ export interface EpochProfitTrackerOptions {
   priceOracle: ChainlinkPriceOracle;
   /** The per-gas price the proof submission tx is expected to pay. */
   getEffectiveGasPriceWei: () => Promise<bigint>;
-  rollupSubmitEpochProofGas: bigint;
+  submitEpochProofGasModel: SubmitEpochProofGasModel;
   minEpochProfit: bigint;
   minEpochProfitMarginBps: bigint;
   provingCostPerCheckpoint: bigint;
@@ -183,7 +187,7 @@ export class EpochProfitTracker {
       { rewardValue: 0n, claimCount: 0 },
     );
 
-    const gas = this.options.rollupSubmitEpochProofGas;
+    const gas = submitEpochProofGas(BigInt(checkpointCount), this.options.submitEpochProofGasModel);
     const effectiveGasPriceWei = await this.options.getEffectiveGasPriceWei();
     const gasCostValue = await this.options.priceOracle.weiToUSD(gas * effectiveGasPriceWei);
     const { profit, provingCostValue, profitable } = computePartialEpochProofProfit({

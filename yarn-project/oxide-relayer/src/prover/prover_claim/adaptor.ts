@@ -1,4 +1,4 @@
-import { RollupContract } from '@aztec-labs/ethereum/contracts';
+import { RollupContract } from '@aztec-labs/ethereum/contracts/rollup';
 import { AztecNode } from '@aztec-labs/stdlib/interfaces/client';
 
 import { FrozenEvent, OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
