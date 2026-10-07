@@ -18,7 +18,8 @@ interface VmCoolAccount {
 
 abstract contract RelayedWithdrawal is OxidePortalBase {
   uint256 internal constant HARNESS_TO_CHAIN_WITHDRAWAL_RELAY = 17_860;
-  uint256 internal constant WITHDRAWAL_PRICING_TOLERANCE = 500;
+  uint256 internal constant EXIT_PRICING_TOLERANCE = 2000;
+  uint256 internal constant RELAY_PORTAL_FLOAT = 1_000_000 ether;
 
   uint256 internal constant RELAY_GAS_PRICE = 4 gwei;
   uint256 internal constant RELAYED_WITHDRAWAL_EPOCH = 3;
@@ -38,26 +39,26 @@ abstract contract RelayedWithdrawal is OxidePortalBase {
     accounts[0] = address(ethUsdFeed);
   }
 
-  function _relayWithdrawal() internal returns (uint256 chainGas, uint256 priced) {
-    uint256 txGas;
-    (txGas, priced) = _relayWithdrawalAtDepth(RELAYED_WITHDRAWAL_PATH_DEPTH);
-    chainGas = txGas + HARNESS_TO_CHAIN_WITHDRAWAL_RELAY;
-    console2.log("relayed withdrawal: tx gas", txGas, "chain gas", chainGas);
-    console2.log("relayed withdrawal: priced", priced);
+  function _fundRelayAccounts() internal {
+    _fund(address(portal), RELAY_PORTAL_FLOAT);
+    _fund(FPC_FUNDER, 1);
+    if (_relayerHoldsToken()) {
+      _fund(WITHDRAWAL_RELAYER, 1);
+    }
+  }
+
+  function _relayerHoldsToken() internal view virtual returns (bool) {
+    return true;
   }
 
   function _relayWithdrawalAtDepth(uint256 _depth) internal returns (uint256 txGas, uint256 priced) {
     address recipient = makeAddr("relayedWithdrawalRecipient");
-    bytes memory inner = _relayedWithdrawalCall(recipient, _depth);
-    _fund(address(portal), RELAYED_WITHDRAWAL_AMOUNT);
-    _fund(FPC_FUNDER, 1);
-    return _relayExit(inner, recipient);
+    return _relayExit(_relayedWithdrawalCall(recipient, _depth), recipient);
   }
 
   function _relayExit(bytes memory _inner, address _recipient) internal returns (uint256 txGas, uint256 priced) {
     IERC20 token = _payoutToken();
     bytes memory outer = abi.encodeCall(OperationExecutor.execute, (_exitTarget(), _inner, token, 0, 0, 0));
-    _fund(WITHDRAWAL_RELAYER, 1);
 
     uint256 potBefore = token.balanceOf(address(withdrawalSubsidy));
     _coolEveryAccountOfTheRelay(_recipient);
@@ -80,7 +81,7 @@ abstract contract RelayedWithdrawal is OxidePortalBase {
   }
 
   function _exitTarget() internal view virtual returns (address) {
-    return address(portal);
+    return address(withdrawalSubsidy);
   }
 
   function _relayedWithdrawalParams(address _recipient, uint256 _leafIndex, bytes32 _withdrawalId)

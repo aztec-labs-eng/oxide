@@ -201,7 +201,13 @@ abstract contract OxidePortalBase is Test {
     depositSubsidy = new DepositSubsidy(
       OWNER, address(portal), IOperationExecutor(address(operationExecutor)), ethUsdFeed, sipaFactory
     );
-    withdrawalSubsidy = new WithdrawalSubsidy(OWNER, address(portal), address(plainWithdrawalExecutor), ethUsdFeed);
+    withdrawalSubsidy = new WithdrawalSubsidy(
+      OWNER,
+      address(portal),
+      address(plainWithdrawalExecutor),
+      IOperationExecutor(address(operationExecutor)),
+      ethUsdFeed
+    );
     proverSubsidy = new ProverSubsidy(OWNER, address(portal));
 
     underlying.mint(USER, OxideConstants.TX_AMOUNT_CAP * 10);

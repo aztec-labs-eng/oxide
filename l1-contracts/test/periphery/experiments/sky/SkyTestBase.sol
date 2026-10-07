@@ -15,6 +15,7 @@ import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IWithdrawalSubsidy} from "@periphery/interfaces/IWithdrawalSubsidy.sol";
 import {WithdrawalSubsidy} from "@periphery/WithdrawalSubsidy.sol";
+import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {SkyWithdrawalExecutor} from "@periphery/experiments/sky/SkyWithdrawalExecutor.sol";
 import {SkyEscrowFactory} from "@periphery/experiments/sky/SkyEscrowFactory.sol";
 import {SkyRoute} from "@periphery/experiments/sky/SkyTypes.sol";
@@ -175,7 +176,9 @@ abstract contract SkyTestBase is SkyHelpers {
     _initializeAndRegister(sUsdsPortal, SUSDS_L2_PORTAL);
 
     skyExecutor = new SkyWithdrawalExecutor(sUsdsPortal, _skyRoute());
-    skySubsidy = new WithdrawalSubsidy(OWNER, address(portal), address(skyExecutor), ethUsdFeed);
+    skySubsidy = new WithdrawalSubsidy(
+      OWNER, address(portal), address(skyExecutor), IOperationExecutor(address(operationExecutor)), ethUsdFeed
+    );
     escrowFactory = new SkyEscrowFactory(_skyRoute(), portal, sUsdsPortal, skyExecutor);
   }
 

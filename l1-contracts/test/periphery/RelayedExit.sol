@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
+import {Test} from "forge-std/Test.sol";
+import {console2} from "forge-std/console2.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
@@ -87,6 +89,17 @@ contract UnprocessedDepositRefundWorkload is UnprocessedDepositHonkVerifier {
   }
 }
 
+abstract contract PricedExitAssertions is Test {
+  uint256 internal constant PRICED_EXIT_TOLERANCE = 2000;
+
+  function _assertPaysItsGas(string memory _label, uint256 _txGas, uint256 _priced) internal pure {
+    console2.log(_label, "tx gas", _txGas);
+    console2.log(_label, "priced", _priced);
+    assertLe(_priced, _txGas, "the subsidy pays more gas than the relayer's transaction uses: a relayer farms it");
+    assertGe(_priced + PRICED_EXIT_TOLERANCE, _txGas, "the subsidy pays less gas than a relayer spends on this exit");
+  }
+}
+
 abstract contract RelayedExit is RelayedWithdrawal {
   uint256 internal constant SUMCHECK_UNIVARIATES_OFFSET = 8 * 0x20 + 8 * 0x40;
   uint256 internal constant BATCHED_RELATION_PARTIAL_LENGTH = 8;
@@ -114,45 +127,48 @@ abstract contract RelayedExit is RelayedWithdrawal {
       );
     }
     vm.stopPrank();
+    _fundRelayAccounts();
     vm.fee(RELAY_GAS_PRICE);
     vm.txGasPrice(RELAY_GAS_PRICE);
   }
 
-  function _relayFrozenNotesRefund(uint256 _notes) internal returns (uint256 chainGas, uint256 priced) {
+  function _relayFrozenNotesRefund(uint256 _notes) internal returns (uint256 txGas, uint256 priced) {
     frozenNotesRefundVerifier.setAcceptAll(true);
     _freezeAsOwner();
     (bytes memory inner, address recipient) =
       _frozenNotesRefundCall(1, RELAYED_REFUND_AMOUNT, RELAYED_REFUND_TIP, address(operationExecutor), _notes);
-    uint256 txGas;
-    (txGas, priced) = _relayExit(inner, recipient);
-    chainGas = txGas
-      + _verificationGas(address(new FrozenNotesRefundWorkload()), "frozen_notes_refund", FROZEN_NOTES_REFUND_LOG_N);
+    return _relayExit(inner, recipient);
   }
 
-  function _relayFrozenDepositRefund() internal returns (uint256 chainGas, uint256 priced) {
+  function _relayFrozenDepositRefund() internal returns (uint256 txGas, uint256 priced) {
     frozenDepositRefundVerifier.setAcceptAll(true);
     _freezeAsOwner();
     (bytes memory inner, address recipient) =
       _frozenDepositRefundCall(1, RELAYED_REFUND_AMOUNT, RELAYED_REFUND_TIP, address(operationExecutor));
-    uint256 txGas;
-    (txGas, priced) = _relayExit(inner, recipient);
-    chainGas = txGas
-      + _verificationGas(
-        address(new FrozenDepositRefundWorkload()), "frozen_deposit_refund", FROZEN_DEPOSIT_REFUND_LOG_N
-      );
+    return _relayExit(inner, recipient);
   }
 
-  function _relayUnprocessedDepositRefund() internal returns (uint256 chainGas, uint256 priced) {
+  function _relayUnprocessedDepositRefund() internal returns (uint256 txGas, uint256 priced) {
     unprocessedDepositRefundVerifier.setAcceptAll(true);
     _freezeAsOwner();
     (bytes memory inner, address recipient) =
       _unprocessedDepositRefundCall(1, RELAYED_REFUND_AMOUNT, RELAYED_REFUND_TIP, address(operationExecutor));
-    uint256 txGas;
-    (txGas, priced) = _relayExit(inner, recipient);
-    chainGas = txGas
-      + _verificationGas(
-        address(new UnprocessedDepositRefundWorkload()), "unprocessed_deposit_refund", UNPROCESSED_DEPOSIT_REFUND_LOG_N
-      );
+    return _relayExit(inner, recipient);
+  }
+
+  function _frozenNotesVerificationGas() internal returns (uint256) {
+    return _verificationGas(address(new FrozenNotesRefundWorkload()), "frozen_notes_refund", FROZEN_NOTES_REFUND_LOG_N);
+  }
+
+  function _frozenDepositVerificationGas() internal returns (uint256) {
+    return
+      _verificationGas(address(new FrozenDepositRefundWorkload()), "frozen_deposit_refund", FROZEN_DEPOSIT_REFUND_LOG_N);
+  }
+
+  function _unprocessedDepositVerificationGas() internal returns (uint256) {
+    return _verificationGas(
+      address(new UnprocessedDepositRefundWorkload()), "unprocessed_deposit_refund", UNPROCESSED_DEPOSIT_REFUND_LOG_N
+    );
   }
 
   function _refundParams(address _recipient, uint256 _amount, uint256 _tip)
@@ -180,7 +196,6 @@ abstract contract RelayedExit is RelayedWithdrawal {
     }
 
     (bytes memory proof,) = _fixtureProof("frozen_notes_refund");
-    _fund(address(portal), p.amount);
 
     callData = abi.encodeCall(
       IOxidePortal.refundFrozenNotes,
@@ -205,7 +220,6 @@ abstract contract RelayedExit is RelayedWithdrawal {
 
     bytes32 siloedNullifier = keccak256(abi.encode("depositNullifier", _seed));
     (bytes memory proof,) = _fixtureProof("frozen_deposit_refund");
-    _fund(address(portal), p.amount);
 
     callData = abi.encodeCall(
       IOxidePortal.refundFrozenDeposit,
@@ -234,7 +248,6 @@ abstract contract RelayedExit is RelayedWithdrawal {
     bytes32[] memory inboxSiblingPath = _primeInbox(messageHash, messageLeafIndex);
 
     (bytes memory proof,) = _fixtureProof("unprocessed_deposit_refund");
-    _fund(address(portal), p.amount);
 
     callData = abi.encodeCall(
       IOxidePortal.refundUnprocessedDeposit,
