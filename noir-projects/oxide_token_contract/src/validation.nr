@@ -183,9 +183,9 @@ unconstrained fn validate_signer_registration(metadata: TEEMetadata, tee_registr
         PORTAL_CONSTANT_SECRET_HASH,
         metadata.registration_leaf_index,
     );
-    // TODO: use an oracle that returns `Option` when Aztec has one. This oracle throws when the message is missing, so
-    // note sync fails instead of skipping the note. The signature does not cover the leaf index, so any sender can cause
-    // this for their recipient.
+    // TODO(OX-1926): use an oracle that returns `Option` when Aztec has one. This oracle throws when the message is
+    // missing, so note sync fails instead of skipping the note. The signature does not cover the leaf index, so any
+    // sender can cause this for their recipient.
     let (_, sibling_path) = get_l1_to_l2_membership_witness(message_hash, Option::none());
     root_from_sibling_path(message_hash, metadata.registration_leaf_index, sibling_path)
         == context.block_header().state.l1_to_l2_message_tree.root
