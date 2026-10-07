@@ -179,6 +179,24 @@ test('records and references are checked against their kind, environment, path a
   assert.throws(() => readRecord(store, testUnit, wrongKind), /not a relayer record/);
 });
 
+test('a dependency takes its environment from the deployment, not the catalog path', () => {
+  const previous = process.env.TARGET_ENVIRONMENT;
+  // sky-staging's catalog prefix is skyportal/staging/: its second path segment is not the environment name.
+  process.env.TARGET_ENVIRONMENT = 'sky-staging';
+  try {
+    const anchorSha256 = 'a'.repeat(64);
+    const upstream = { kind: 'bridge', id: 'brg-v1', anchorSha256 } as never;
+    const sha256 = 'b'.repeat(64);
+    const ref = { path: `skyportal/staging/deployments/bridge/brg-v1/${sha256}.json`, sha256 };
+    assert.equal(dependency('identity', ref, upstream).ref, ref);
+    const elsewhere = { path: `oxide-poc/dev/deployments/bridge/brg-v1/${sha256}.json`, sha256 };
+    assert.throws(() => dependency('identity', elsewhere, upstream), /not a revision of brg-v1/);
+  } finally {
+    if (previous === undefined) delete process.env.TARGET_ENVIRONMENT;
+    else process.env.TARGET_ENVIRONMENT = previous;
+  }
+});
+
 test('a dependency names a revision of its unit and the identity it had', () => {
   const { store, candidate, bridge } = fixture();
   const record = store.read(bridge.ref.path);

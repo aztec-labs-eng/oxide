@@ -1,4 +1,5 @@
 import { hex64, record, requireValue, stringField } from './commands.js';
+import { deployEnvironment } from './environment.js';
 import {
   type CatalogPointer,
   type CatalogRef,
@@ -162,9 +163,10 @@ export function sameIdentity(a: UnitIdentity | undefined, b: UnitIdentity | unde
   return a !== undefined && b !== undefined && a.kind === b.kind && a.id === b.id && a.anchorSha256 === b.anchorSha256;
 }
 
-// A dependency on `upstream`, built from its revision `ref`.
+// A dependency on `upstream`, built from its revision `ref` in this deployment's environment. The environment comes
+// from the deployment, not the path: a profile's catalog prefix need not contain the environment name.
 export function dependency(pin: Pin, ref: CatalogRef, upstream: UnitIdentity): Dependency {
-  const environment = ref.path.split('/')[1]!;
+  const environment = deployEnvironment().name;
   requireValue(
     ref.path === catalogPath(environment, `${unitDirectory(upstream.kind, upstream.id)}/${ref.sha256}.json`),
     `${ref.path} is not a revision of ${upstream.id}`,

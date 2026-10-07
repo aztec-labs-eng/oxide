@@ -375,8 +375,6 @@ export function writeBridgeCurrent(args: string[]): void {
 const portalResources = [
   'external:registry',
   'external:underlying',
-  'contract:certManager',
-  'contract:nitroValidator',
   'contract:oxidePortal',
   'contract:frozenNotesRelations',
   'contract:frozenNotesVerifier',
@@ -385,6 +383,9 @@ const portalResources = [
   'contract:unprocessedDepositRelations',
   'contract:unprocessedDepositVerifier',
 ];
+// A seed can pin an existing CertManager and NitroValidator in place of the bridge's own.
+const deployedTeeResources = ['contract:certManager', 'contract:nitroValidator'];
+const pinnedTeeResources = ['external:teeCertManager', 'external:teeNitroValidator'];
 const skyResources = [
   'external:skyDai',
   'external:skyUsds',
@@ -422,7 +423,12 @@ export function checkBridgePlan(args: string[]): void {
   );
   // Sky's seed-pinned externals replace the plain funder among this bridge's fixed resources.
   const sky = skyResources.some(id => resources.has(id));
-  const fixedResources = [...portalResources, ...(sky ? skyResources : ['contract:fpcFunder'])];
+  const pinnedTee = pinnedTeeResources.some(id => resources.has(id));
+  const fixedResources = [
+    ...portalResources,
+    ...(pinnedTee ? pinnedTeeResources : deployedTeeResources),
+    ...(sky ? skyResources : ['contract:fpcFunder']),
+  ];
   for (const [id, resource] of resources) {
     if (fixedResources.includes(id)) {
       requireValue(

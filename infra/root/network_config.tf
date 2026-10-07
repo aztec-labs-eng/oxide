@@ -16,5 +16,12 @@ locals {
         "eu-west-2b",
       ]
     }
+    sky-staging = {
+      vpc_cidr = "10.85.0.0/16"
+      availability_zones = [
+        "eu-west-2a",
+        "eu-west-2b",
+      ]
+    }
   }
 }

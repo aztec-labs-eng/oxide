@@ -112,8 +112,17 @@ fpc_funder=$(jq -er '
 withdrawal_subsidy=$(jq -r '.addresses["contract:withdrawalSubsidy"] // ""' "$etherplan_output_file")
 # On mainnet the DAI funder can use this feed without a withdrawal subsidy.
 withdrawal_price_feed=$(jq -r '.addresses["external:withdrawalPriceFeed"] // ""' "$etherplan_output_file")
-cert_manager=$(jq -er '.addresses["contract:certManager"]' "$etherplan_output_file")
-nitro_validator=$(jq -er '.addresses["contract:nitroValidator"]' "$etherplan_output_file")
+# A seed can pin an existing CertManager and NitroValidator; otherwise the bridge deploys its own.
+tee_contract() {
+  jq -er --arg pinned "external:$1" --arg deployed "contract:$2" '
+    if .addresses[$pinned] then
+      if .addresses[$deployed] then error("both pinned and deployed \($deployed) are present")
+      else .addresses[$pinned] end
+    else .addresses[$deployed] end
+  ' "$etherplan_output_file"
+}
+cert_manager=$(tee_contract teeCertManager certManager)
+nitro_validator=$(tee_contract teeNitroValidator nitroValidator)
 frozen_notes_verifier=$(jq -er '.addresses["contract:frozenNotesVerifier"]' "$etherplan_output_file")
 frozen_deposit_verifier=$(jq -er '.addresses["contract:frozenDepositVerifier"]' "$etherplan_output_file")
 unprocessed_deposit_verifier=$(jq -er '.addresses["contract:unprocessedDepositVerifier"]' "$etherplan_output_file")

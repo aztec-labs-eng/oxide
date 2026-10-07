@@ -68,3 +68,35 @@ test('a pinned ETH/USD feed remains available when withdrawal subsidy is disable
     /withdrawal price feed address and code hash must be paired/,
   );
 });
+
+test('a seed can pin an existing CertManager and NitroValidator', () => {
+  const file = path.join(root, 'environments/deployments/seeds/dev/bridges/example.json');
+  const source = JSON.parse(readFileSync(file, 'utf8'));
+  const pin = (digit: string) => ({ address: `0x${digit.repeat(40)}`, codeHash: `0x${digit.repeat(64)}` });
+  const teeAttestation = { certManager: pin('a'), nitroValidator: pin('b') };
+  const original = parseSeedDocument(source);
+  assert.equal(original.deployment.teeAttestation, undefined);
+  const pinned = parseSeedDocument({ ...source, deployment: { ...source.deployment, teeAttestation } });
+  assert.deepEqual(pinned.deployment.teeAttestation, teeAttestation);
+  assert.notEqual(deploymentSeedSha256(pinned), deploymentSeedSha256(original));
+
+  assert.throws(
+    () =>
+      parseSeedDocument({
+        ...source,
+        deployment: { ...source.deployment, teeAttestation: { certManager: pin('a') } },
+      }),
+    /teeAttestation must contain certManager and nitroValidator/,
+  );
+  assert.throws(
+    () =>
+      parseSeedDocument({
+        ...source,
+        deployment: {
+          ...source.deployment,
+          teeAttestation: { ...teeAttestation, nitroValidator: { address: '0x1', codeHash: pin('b').codeHash } },
+        },
+      }),
+    /teeAttestation.nitroValidator.address/,
+  );
+});
