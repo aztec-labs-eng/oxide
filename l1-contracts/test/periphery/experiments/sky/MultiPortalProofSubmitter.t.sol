@@ -11,53 +11,13 @@ import {Ownable} from "@oz/access/Ownable.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {Errors as CoreErrors} from "@core/lib/Errors.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MockRollup} from "@test/fixtures/MockRollup.sol";
-import {MockSubmittingRollup} from "@test/periphery/FirstProverProofSubmitter.pin.t.sol";
-
-contract RevertingPreparePortal {
-  IRollup public immutable ROLLUP;
-
-  uint256 public recordCalls;
-
-  error PrepareFailed();
-
-  constructor(IRollup _rollup) {
-    ROLLUP = _rollup;
-  }
-
-  function prepareFirstProver(uint256, address) external pure {
-    revert PrepareFailed();
-  }
-
-  function recordFirstProver(uint256, uint256, address) external {
-    recordCalls++;
-  }
-}
-
-contract RevertingRecordPortal {
-  IRollup public immutable ROLLUP;
-
-  uint256 public prepareCalls;
-
-  error RecordFailed();
-
-  constructor(IRollup _rollup) {
-    ROLLUP = _rollup;
-  }
-
-  function prepareFirstProver(uint256, address) external {
-    prepareCalls++;
-  }
-
-  function recordFirstProver(uint256, uint256, address) external pure {
-    revert RecordFailed();
-  }
-}
+import {MockSubmittingRollup} from "@test/periphery/FirstProverProofSubmitter.t.sol";
 
 contract MultiPortalProofSubmitterTest is OxidePortalBase {
   address internal constant PROVER = address(0xBEEF);
+  address internal constant OTHER_PROVER = address(0xC0DE);
 
   function _portalFor(MockSubmittingRollup _proofRollup) internal returns (OxidePortal) {
     registry.setRollup(ROLLUP_VERSION, IHaveVersion(address(_proofRollup)));
@@ -109,7 +69,6 @@ contract MultiPortalProofSubmitterTest is OxidePortalBase {
     proofRollup.setCheckpoint(12, bytes32(0), _nextEpoch);
     proofRollup.setTips(12, 0);
     proofRollup.setCurrentEpoch(_nextEpoch);
-    proofRollup.setHasSubmitted(3, 3, PROVER, true);
     return proofRollup;
   }
 
@@ -235,10 +194,9 @@ contract MultiPortalProofSubmitterTest is OxidePortalBase {
     submitter.removePortal(portalA);
   }
 
-  function testPartialProofCapturesFirstProverOnEveryPortal() external {
+  function testPartialProofForwardsAndRollupRecordsProver() external {
     MockSubmittingRollup proofRollup = _buildRollup(3);
     proofRollup.setProvenCheckpointNumber(10);
-    proofRollup.setAdvanceProvenTo(11);
     OxidePortal portalA = _portalFor(proofRollup);
     OxidePortal portalB = _portalFor(proofRollup);
     MultiPortalProofSubmitter submitter = _submitterFor(proofRollup);
@@ -250,85 +208,20 @@ contract MultiPortalProofSubmitterTest is OxidePortalBase {
 
     submitter.submitEpochRootProof(_args());
 
-    assertEq(portalA.$firstProver(11), PROVER);
-    assertEq(portalB.$firstProver(11), PROVER);
     assertEq(proofRollup.getSubmitCount(), 1);
-    assertEq(proofRollup.getLastStart(), 9);
-    assertEq(proofRollup.getLastEnd(), 11);
-    assertEq(proofRollup.getLastProver(), PROVER);
-  }
-
-  function testCompleteProofSkipsOnlyThePortalThatFailedPrepare() external {
-    MockSubmittingRollup proofRollup = _buildRollup(4);
-    proofRollup.setProvenCheckpointNumber(10);
-    proofRollup.setAdvanceProvenTo(11);
-    OxidePortal portalA = _portalFor(proofRollup);
-    RevertingPreparePortal failing = new RevertingPreparePortal(IRollup(address(proofRollup)));
-    MultiPortalProofSubmitter submitter = _submitterFor(proofRollup);
-
-    vm.prank(OWNER);
-    submitter.addPortal(IOxidePortal(address(failing)));
-    vm.prank(OWNER);
-    submitter.addPortal(portalA);
-
-    vm.expectCall(address(failing), abi.encodeCall(RevertingPreparePortal.prepareFirstProver, (11, PROVER)));
-    submitter.submitEpochRootProof(_args());
-
-    assertEq(failing.recordCalls(), 0);
-    assertEq(portalA.$firstProver(11), PROVER);
-    assertEq(proofRollup.getSubmitCount(), 1);
-  }
-
-  function testPartialProofRevertsWhenOnePortalPrepareFails() external {
-    MockSubmittingRollup proofRollup = _buildRollup(3);
-    proofRollup.setProvenCheckpointNumber(10);
-    proofRollup.setAdvanceProvenTo(11);
-    OxidePortal portalA = _portalFor(proofRollup);
-    RevertingPreparePortal failing = new RevertingPreparePortal(IRollup(address(proofRollup)));
-    MultiPortalProofSubmitter submitter = _submitterFor(proofRollup);
-
-    vm.prank(OWNER);
-    submitter.addPortal(portalA);
-    vm.prank(OWNER);
-    submitter.addPortal(IOxidePortal(address(failing)));
-
-    vm.expectRevert(RevertingPreparePortal.PrepareFailed.selector);
-    submitter.submitEpochRootProof(_args());
-    assertEq(proofRollup.getSubmitCount(), 0);
+    assertEq(proofRollup.getProvenCheckpointNumber(), 11);
+    assertEq(proofRollup.getFirstProvenBy(11), PROVER);
   }
 
   function testEmptyPortalListStillSubmits() external {
     MockSubmittingRollup proofRollup = _buildRollup(3);
     proofRollup.setProvenCheckpointNumber(10);
-    proofRollup.setAdvanceProvenTo(11);
     MultiPortalProofSubmitter submitter = _submitterFor(proofRollup);
 
     submitter.submitEpochRootProof(_args());
 
     assertEq(proofRollup.getSubmitCount(), 1);
-    assertEq(proofRollup.getLastEnd(), 11);
-  }
-
-  function testRemovedPortalNoLongerCaptures() external {
-    MockSubmittingRollup proofRollup = _buildRollup(3);
-    proofRollup.setProvenCheckpointNumber(10);
-    proofRollup.setAdvanceProvenTo(11);
-    OxidePortal portalA = _portalFor(proofRollup);
-    OxidePortal portalB = _portalFor(proofRollup);
-    MultiPortalProofSubmitter submitter = _submitterFor(proofRollup);
-
-    vm.prank(OWNER);
-    submitter.addPortal(portalA);
-    vm.prank(OWNER);
-    submitter.addPortal(portalB);
-    vm.prank(OWNER);
-    submitter.removePortal(portalA);
-
-    submitter.submitEpochRootProof(_args());
-
-    assertEq(portalA.$firstProver(11), address(0));
-    assertEq(portalB.$firstProver(11), PROVER);
-    assertEq(proofRollup.getSubmitCount(), 1);
+    assertEq(proofRollup.getFirstProvenBy(11), PROVER);
   }
 
   function testRejectsMismatchedRollupOnMockRollup() external {
@@ -346,68 +239,43 @@ contract MultiPortalProofSubmitterTest is OxidePortalBase {
     submitter.addPortal(portal);
   }
 
-  function test_GivenAPartialProof_WhenOnePortalRecordFails_ThenTheWholeSubmissionReverts() external {
-    MockSubmittingRollup proofRollup = _buildRollup(3);
-    proofRollup.setProvenCheckpointNumber(10);
-    proofRollup.setAdvanceProvenTo(11);
-    OxidePortal portalA = _portalFor(proofRollup);
-    RevertingRecordPortal failing = new RevertingRecordPortal(IRollup(address(proofRollup)));
-    MultiPortalProofSubmitter submitter = _submitterFor(proofRollup);
-
-    vm.prank(OWNER);
-    submitter.addPortal(portalA);
-    vm.prank(OWNER);
-    submitter.addPortal(IOxidePortal(address(failing)));
-
-    vm.expectRevert(RevertingRecordPortal.RecordFailed.selector);
-    submitter.submitEpochRootProof(_args());
-
-    assertEq(proofRollup.getSubmitCount(), 0, "the rollup submission is rolled back");
-    assertEq(proofRollup.getProvenCheckpointNumber(), 10);
-    assertEq(portalA.$firstProver(11), address(0), "the other portal captures nothing");
-  }
-
-  function test_GivenAFrontRunProof_WhenACompleteProofIsSubmittedThroughTheSubmitter_ThenItCapturesNothingAndDoesNotRevert()
+  function test_GivenAFrontRunProof_WhenACompleteProofIsSubmittedThroughTheSubmitter_ThenItForwardsAndKeepsTheFirstProver()
     external
   {
     MockSubmittingRollup proofRollup = _buildRollup(4);
     proofRollup.setProvenCheckpointNumber(10);
-    proofRollup.setAdvanceProvenTo(11);
     OxidePortal portalA = _portalFor(proofRollup);
-    OxidePortal portalB = _portalFor(proofRollup);
     MultiPortalProofSubmitter submitter = _submitterFor(proofRollup);
 
     vm.prank(OWNER);
     submitter.addPortal(portalA);
-    vm.prank(OWNER);
-    submitter.addPortal(portalB);
 
-    proofRollup.submitEpochRootProof(_args());
-    assertEq(proofRollup.getProvenCheckpointNumber(), 11, "the front-run proof lands first");
+    proofRollup.proveRange(9, 11, OTHER_PROVER);
 
     submitter.submitEpochRootProof(_args());
 
-    assertEq(proofRollup.getSubmitCount(), 2, "the submitter still forwards the proof to the rollup");
-    assertEq(portalA.$firstProver(11), address(0), "no first prover is captured");
-    assertEq(portalB.$firstProver(11), address(0), "no first prover is captured");
+    assertEq(proofRollup.getSubmitCount(), 1, "the submitter still forwards the proof to the rollup");
+    assertEq(proofRollup.getFirstProvenBy(11), OTHER_PROVER, "the front-runner stays the first prover");
   }
 
   function test_GivenAFrontRunProof_WhenAPartialProofIsSubmittedThroughTheSubmitter_ThenItReverts() external {
     MockSubmittingRollup proofRollup = _buildRollup(3);
     proofRollup.setProvenCheckpointNumber(10);
-    proofRollup.setAdvanceProvenTo(11);
     OxidePortal portalA = _portalFor(proofRollup);
     MultiPortalProofSubmitter submitter = _submitterFor(proofRollup);
 
     vm.prank(OWNER);
     submitter.addPortal(portalA);
 
-    proofRollup.submitEpochRootProof(_args());
+    proofRollup.proveRange(9, 11, OTHER_PROVER);
 
-    vm.expectRevert(abi.encodeWithSelector(CoreErrors.OxidePortal__CheckpointAlreadyProven.selector, 11, 11));
+    vm.expectRevert(
+      abi.encodeWithSelector(
+        MultiPortalProofSubmitter.MultiPortalProofSubmitter__CheckpointAlreadyProven.selector, 11, 11
+      )
+    );
     submitter.submitEpochRootProof(_args());
 
-    assertEq(proofRollup.getSubmitCount(), 1);
-    assertEq(portalA.$firstProver(11), address(0));
+    assertEq(proofRollup.getSubmitCount(), 0);
   }
 }

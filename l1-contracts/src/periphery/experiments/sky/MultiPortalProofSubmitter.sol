@@ -19,6 +19,7 @@ contract MultiPortalProofSubmitter is Ownable {
   error MultiPortalProofSubmitter__PortalRollupMismatch(address portal, address rollup);
   error MultiPortalProofSubmitter__PortalAlreadyRegistered(address portal);
   error MultiPortalProofSubmitter__PortalNotRegistered(address portal);
+  error MultiPortalProofSubmitter__CheckpointAlreadyProven(uint256 checkpoint, uint256 proven);
 
   constructor(IRollup _rollup, address _owner) Ownable(_owner) {
     ROLLUP = _rollup;
@@ -60,25 +61,11 @@ contract MultiPortalProofSubmitter is Ownable {
   }
 
   function submitEpochRootProof(SubmitEpochRootProofArgs calldata _args) external {
-    address prover = _args.args.proverId;
-    uint256 checkpointNumber = _args.end;
-    uint256 proofLength = _args.end - _args.start + 1;
-
-    bool strict = !isProofComplete(checkpointNumber);
-
-    uint256 length = $portals.length;
-    bool[] memory prepared = new bool[](length);
-    for (uint256 i = 0; i < length; i++) {
-      prepared[i] = _prepareCapture($portals[i], checkpointNumber, prover, strict);
+    if (!isProofComplete(_args.end)) {
+      uint256 proven = ROLLUP.getProvenCheckpointNumber();
+      require(proven < _args.end, MultiPortalProofSubmitter__CheckpointAlreadyProven(_args.end, proven));
     }
-
     ROLLUP.submitEpochRootProof(_args);
-
-    for (uint256 i = 0; i < length; i++) {
-      if (prepared[i]) {
-        _recordCapture($portals[i], checkpointNumber, proofLength, prover, strict);
-      }
-    }
   }
 
   function isProofComplete(uint256 _end) internal view returns (bool) {
@@ -90,34 +77,5 @@ contract MultiPortalProofSubmitter is Ownable {
     }
 
     return IValidatorSelection(address(ROLLUP)).getCurrentEpoch() > endEpoch;
-  }
-
-  function _prepareCapture(IOxidePortal _portal, uint256 _checkpointNumber, address _prover, bool _strict)
-    internal
-    returns (bool)
-  {
-    if (_strict) {
-      _portal.prepareFirstProver(_checkpointNumber, _prover);
-      return true;
-    }
-    try _portal.prepareFirstProver(_checkpointNumber, _prover) {
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  function _recordCapture(
-    IOxidePortal _portal,
-    uint256 _checkpointNumber,
-    uint256 _proofLength,
-    address _prover,
-    bool _strict
-  ) internal {
-    if (_strict) {
-      _portal.recordFirstProver(_checkpointNumber, _proofLength, _prover);
-    } else {
-      try _portal.recordFirstProver(_checkpointNumber, _proofLength, _prover) {} catch {}
-    }
   }
 }
