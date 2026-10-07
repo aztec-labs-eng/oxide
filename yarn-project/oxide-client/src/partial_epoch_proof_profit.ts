@@ -18,8 +18,8 @@ export interface SubmitEpochProofGasModel {
  * per-checkpoint gas is the rollup benchmark's with the mock verifier (661k at 1 checkpoint, 980k at 8, 1.29M at 16,
  * 1.80M at 32), where every sequencer's reward slot is written cold; mainnet sequencers mostly hold a balance, so
  * the chain's slope is 15k lower. A proof that extends an epoch already partly proven costs less, so it is left out.
- * The submitter no longer captures the first prover. It reads the proven tip for a partial proof, about 21k, so the
- * base is about 37k above the cost of a proof through it.
+ * The FirstProverProofSubmitter's proven-tip check costs about 21k, so the base is about 37k above the cost of a
+ * proof through it.
  */
 export const ROLLUP__SUBMIT_EPOCH_PROOF_GAS_MODEL: SubmitEpochProofGasModel = {
   baseGas: 1_500_000n,
