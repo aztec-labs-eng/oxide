@@ -94,6 +94,7 @@ abstract contract OxidePortalBase is Test {
 
   address internal constant FEE_BENEFICIARY = address(0xD819);
   address internal constant TABLE_BENEFICIARY = address(0x7AB1E);
+  address internal constant WITHDRAWAL_FEE_BENEFICIARY = address(0xFEEB);
   uint256 internal constant REGISTRATION_MIN = 9.5 ether;
   uint256 internal constant REGISTRATION_FEE = 5 ether;
   uint256 internal constant REGISTRATION_FUNDER_CUT = REGISTRATION_FEE - REGISTRATION_SWEEP_TIP;
@@ -125,6 +126,7 @@ abstract contract OxidePortalBase is Test {
 
   address internal teeSigner;
   uint256 internal teePk;
+  uint256 internal plainWithdrawalFee;
 
   struct WithdrawParams {
     address recipient;
@@ -202,7 +204,13 @@ abstract contract OxidePortalBase is Test {
     sipaFactory.blessTable(forwardingTable);
     vm.stopPrank();
     ethUsdFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
-    plainWithdrawalExecutor = new PlainWithdrawalExecutor(address(portal), 0, address(0), OWNER, ethUsdFeed);
+    plainWithdrawalExecutor = new PlainWithdrawalExecutor(
+      address(portal),
+      plainWithdrawalFee,
+      plainWithdrawalFee == 0 ? address(0) : WITHDRAWAL_FEE_BENEFICIARY,
+      OWNER,
+      ethUsdFeed
+    );
     operationExecutor = new OperationExecutor();
     depositSubsidy = new DepositSubsidy(
       OWNER, address(portal), IOperationExecutor(address(operationExecutor)), ethUsdFeed, sipaFactory
