@@ -1,12 +1,17 @@
+import { createEthereumChain } from '@aztec/ethereum/chain';
+
+import { type DeploymentEnv, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
+import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
+import * as env from '@oxide/deploy-lib/env.js';
 import {
   EntryPointAbi,
-  type PackedUserOperation,
   buildUserOp,
   depositToEntryPoint,
   getAccountNonce,
   getEntryPointDeposit,
   getUserOpHash,
   handleOps,
+  requiredPrefund,
 } from '@oxide/l1-contracts';
 
 import {
@@ -17,10 +22,37 @@ import {
   type PublicClient,
   type Transport,
   type WalletClient,
-  hexToBigInt,
+  createPublicClient,
+  createWalletClient,
+  http,
   parseEventLogs,
-  slice,
 } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+
+import type { Deployment } from './deployment_env_manifest.js';
+import { liveDeployment } from './live_deployment.js';
+
+/**
+ * The L1 clients a UserOp ops script needs, and the manifest entry it acts on. `bundler` signs with `L1_PRIVATE_KEY`;
+ * `--label` in argv picks the entry instead of the ENS record.
+ */
+export async function connectForUserOps(deploymentEnv: DeploymentEnv): Promise<{
+  publicClient: PublicClient;
+  bundler: WalletClient<Transport, Chain, Account>;
+  live: Deployment;
+}> {
+  const state = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
+  const [chainId, l1RpcUrl] = await Promise.all([state.chainId(), state.l1RpcUrl()]);
+  const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
+  const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
+  const bundler = createWalletClient({
+    account: privateKeyToAccount(env.l1PrivateKey()),
+    chain,
+    transport: http(l1RpcUrl),
+  });
+  const live = await liveDeployment(deploymentEnv, publicClient, parseStringFlag(process.argv, 'label'));
+  return { publicClient, bundler, live };
+}
 
 /**
  * Runs `callData` as a UserOp from `account`, deploying it first when `initCode` is given. The op pays its own gas
@@ -65,14 +97,6 @@ export async function fundSignAndBundle(
     throw new Error(`userOp ${userOpHash} reverted (tx ${txHash}).`);
   }
   return txHash;
-}
-
-/** EntryPoint v0.8 `_getRequiredPrefund` for an op without a paymaster. */
-function requiredPrefund(op: PackedUserOperation): bigint {
-  const verificationGasLimit = hexToBigInt(slice(op.accountGasLimits, 0, 16));
-  const callGasLimit = hexToBigInt(slice(op.accountGasLimits, 16, 32));
-  const maxFeePerGas = hexToBigInt(slice(op.gasFees, 16, 32));
-  return (verificationGasLimit + callGasLimit + op.preVerificationGas) * maxFeePerGas;
 }
 
 export function requireRollupVersion(): bigint {

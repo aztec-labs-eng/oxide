@@ -183,10 +183,8 @@ export {
   type WebAuthnAuthArg,
   predictAccountAddress,
   predictAccountAddressLocally,
-  DUMMY_K1_SIGNATURE,
   deployAccount,
   accountPersonalSignHash,
-  dummyR1Signature,
   encodeAccountInitCode,
   encodeAddAuthKey,
   encodeExecuteBatch,
@@ -197,12 +195,11 @@ export {
   getBootstrapOwner,
   signK1UserOpHash,
 } from './account.js';
-export { addressSchema, bytes32Schema, hexSchema, uintSchema } from './zod.js';
+export { addressSchema, bytes32Schema } from './zod.js';
 // ERC-4337 EntryPoint: UserOp construction + submission.
 export {
   type PackedUserOperation,
   type UserOpGas,
-  type UserOpJson,
   CANONICAL_ENTRY_POINT_V08,
   buildUserOp,
   depositToEntryPoint,
@@ -211,8 +208,8 @@ export {
   getUserOpHash,
   handleOps,
   packU128LimbsToBytes32,
-  packedUserOperationSchema,
-  userOpToJson,
+  requiredPrefund,
+  unpackBytes32ToU128Limbs,
 } from './entrypoint.js';
 export {
   type ContractWriteResult,

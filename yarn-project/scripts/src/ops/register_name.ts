@@ -1,9 +1,5 @@
-import { createEthereumChain } from '@aztec/ethereum/chain';
-
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
-import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
-import * as env from '@oxide/deploy-lib/env.js';
 import {
   encodeAccountInitCode,
   encodeAddAuthKey,
@@ -15,15 +11,13 @@ import {
 } from '@oxide/l1-contracts';
 
 import 'dotenv/config';
-import { createPublicClient, createWalletClient, getAddress, http, zeroAddress } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
+import { getAddress, zeroAddress } from 'viem';
 import { namehash } from 'viem/ens';
 
 import { deriveBootstrapKey, deriveR1Key } from '../lib/account_keys.js';
 import { runAsScript } from '../lib/entrypoint.js';
-import { liveDeployment } from '../lib/live_deployment.js';
 import { retryUntilConsistent } from '../lib/poll_consistency.js';
-import { fundSignAndBundle } from '../lib/user_op.js';
+import { connectForUserOps, fundSignAndBundle } from '../lib/user_op.js';
 
 /**
  * Register `<alias>.<envDomain>` for an existing account:
@@ -52,17 +46,7 @@ export async function run(): Promise<void> {
   }
 
   const stored = accountStore.load(alias);
-  const state = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
-  const [chainId, l1RpcUrl] = await Promise.all([state.chainId(), state.l1RpcUrl()]);
-  const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
-  const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
-  const bundler = createWalletClient({
-    account: privateKeyToAccount(env.l1PrivateKey()),
-    chain,
-    transport: http(l1RpcUrl),
-  });
-
-  const live = await liveDeployment(deploymentEnv, publicClient, parseStringFlag(process.argv, 'label'));
+  const { publicClient, bundler, live } = await connectForUserOps(deploymentEnv);
   const nameRegistry = getAddress(live.nameRegistry);
   const factory = getAddress(live.accountFactory);
   const entryPoint = getAddress(live.entryPoint);

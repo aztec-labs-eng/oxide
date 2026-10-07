@@ -179,22 +179,6 @@ export function signK1UserOpHash(bootstrap: PrivateKeyAccount, userOpHash: Hex):
   return bootstrap.sign({ hash: userOpHash });
 }
 
-/// Gas-estimation stand-in for a bootstrap-key signature
-export const DUMMY_K1_SIGNATURE: Hex =
-  '0xfffffffffffffffffffffffffffffff0000000000000000000000000000000007aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1c';
-
-/// Gas-estimation stand-in for an r1/WebAuthn signature by the key at `keyIndex`
-export function dummyR1Signature(keyIndex: bigint): Hex {
-  return encodeR1UserOpSignature(keyIndex, {
-    r: `0x${'7a'.repeat(32)}`,
-    s: `0x${'7a'.repeat(32)}`,
-    challengeIndex: 23n,
-    typeIndex: 1n,
-    authenticatorData: concatHex([keccak256(toBytes('rpIdHash')), '0x05', '0x00000000']),
-    clientDataJSON: `{"type":"webauthn.get","challenge":"${'A'.repeat(43)}"}`,
-  });
-}
-
 /// Encodes `OxideAccount.execute(mode, executionData)` calldata for a batch of calls. This is the
 /// UserOp `callData` that the EntryPoint invokes on the account; the calls then run as the account.
 export function encodeExecuteBatch(calls: Call[]): Hex {
