@@ -6,7 +6,7 @@
 
 ### Measurement
 
-Forge gives no transaction receipt. Thus the tests calculate the gas of a relayer transaction from `vm.lastCallGas`: the 21,000 base gas, plus the calldata gas, plus the gas of the call, less the refund, up to one fifth of that sum. The tests use this figure as `gasUsed`.
+Forge gives no transaction receipt. Thus [RelayerTransaction.sol](../../test/periphery/RelayerTransaction.sol) calculates `gasUsed` of a relayer transaction from `vm.lastCallGas`, with the base gas, the calldata gas and the refund, as the EVM does.
 
 [DepositSubsidy.executorPath.t.sol](../../test/periphery/DepositSubsidy.executorPath.t.sol) sends each kind of relayer transaction through the real executor, subsidy, SIPA and portal. It checks that `subsidyGas` is at most `gasUsed`, and at most 2,000 gas (`UNDERPAY_TOLERANCE`) below it. This calibrates `EXECUTOR_PATH_GAS` and checks the refund constants. The difference is part of `unpricedGas` in [Why liveness holds](../../../engineering-design-docs/relayer.md#why-liveness-holds). The test logs both figures with `-vv`.
 
@@ -20,9 +20,15 @@ The `e2e_deposit_subsidy` ladder checks each payment against the gas in the rece
 
 No contract can read the EIP-3529 refund of its transaction. Thus the subsidy subtracts a constant for each slot that a sweep clears or restores. The tests in [Measurement](#measurement) compare these constants with the refund that forge counts.
 
-The subsidy does not subtract two refunds of 4,800 gas each. For these sweeps, `subsidyGas` can be more than `gasUsed` (see [Why no farming holds](../../../engineering-design-docs/relayer.md#why-no-farming-holds)):
-- The payment that empties the subsidy's balance.
-- Each field of the user record that a metadata update clears. One update can clear at most three fields: `l2Address`, `publicKey.y` and `resolverOperator`. This is 14,400 gas, or 2.8% of the 513,000 gas that [UpdateMetadataSIPA.t.sol](../../test/periphery/UpdateMetadataSIPA.t.sol) logs for a metadata update.
+The subsidy does not subtract a refund of 4,800 gas in two cases. In these cases, `subsidyGas` can be more than `gasUsed`, which [Why no farming holds](../../../engineering-design-docs/relayer.md#why-no-farming-holds) does not allow:
+- The payment that empties the subsidy's balance. This occurs once for each top-up.
+- A metadata update that clears `l2Address` or `resolverOperator`. No other field of the user record can be zero, so one update gets at most 9,600 gas.
+
+`UpdateMetadataSIPAClearedFieldsTest` in [UpdateMetadataSIPA.t.sol](../../test/periphery/UpdateMetadataSIPA.t.sol) relays the cheapest known form of this update: it clears both fields of an existing record, with a k1 signature and no name-portal message. A cheaper update makes the 9,600 gas a larger part of `subsidyGas`. The test checks that:
+- `subsidyGas` is at most 9,600 gas more than `gasUsed`.
+- A farmer who relays this update loses money at the worst gas price, with `targetRelayerProfit` 0.1 DAI and `maxSubsidyPerOperation` 12 DAI. At this gas price, `maxSubsidyPerOperation` starts to limit the subsidy. Below it, the farmer's gain increases with the gas price. Above it, the gain decreases.
+
+The margin is small. The test logs it with `-vv`, and fails at `maxSubsidyPerOperation` 13 DAI or at `targetRelayerProfit` 0.117 DAI. Before you increase either value, set the new value in the test.
 
 ## Subsidy gas ceilings
 
