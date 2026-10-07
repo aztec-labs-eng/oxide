@@ -11,6 +11,8 @@ import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
+import {OperationExecutor} from "@periphery/OperationExecutor.sol";
+import {IERC20 as IPayoutToken} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
@@ -296,5 +298,81 @@ contract UpdateMetadataSIPAPasskeyGasTest is UpdateMetadataSIPAGasFixture {
 
   function test_passkeySweepFitsMetadataGasCeiling() public {
     _measure();
+  }
+}
+
+contract UpdateMetadataSIPAClearedFieldsTest is UpdateMetadataSIPAGasFixture {
+  uint128 internal constant TARGET_RELAYER_PROFIT = 0.1e18;
+  uint128 internal constant MAX_SUBSIDY_PER_OPERATION = 12e18;
+
+  address internal payer = makeAddr("payer");
+  bytes internal relay;
+
+  function setUp() public override {
+    super.setUp();
+    underlying.mint(payer, 1);
+
+    (UpdateMetadataSIPA first, bytes memory firstData, bytes memory firstProofs) = _fund(_intent(), 10 ether);
+    first.sweep(address(underlying), relayer, firstData, firstProofs);
+
+    MetadataUpdateIntent memory intent = _intent();
+    intent.metadata =
+      abi.encode(_record(AccountMetadataRegistry.K1Point(G_X, G_Y), bytes32(0), address(0), ROLLUP_VERSION));
+    intent.namePortal = address(0);
+    intent.namePortalRecipient = bytes32(0);
+    (sipa, data, proofs) = _fund(intent, 10 ether);
+    relay = abi.encodeCall(
+      OperationExecutor.execute,
+      (
+        address(manager),
+        abi.encodeCall(
+          DepositSubsidy.sweepForSubsidy,
+          (ISIPA(address(sipa)), address(underlying), address(operationExecutor), data, proofs)
+        ),
+        IPayoutToken(address(underlying)),
+        0,
+        0,
+        0
+      )
+    );
+  }
+
+  function test_GivenAnUpdateThatClearsTheL2AddressAndResolverOperator_ThenItIsPricedAtMostTheirRefundsAboveItsGas()
+    external
+  {
+    (uint256 txGas, uint256 pricedGas) = _relay();
+    console2.log("clearing update: tx gas", txGas, "priced", pricedGas);
+    assertLe(
+      pricedGas,
+      txGas + 2 * manager.CLEARED_SLOT_REFUND(),
+      "the subsidy priced more than the two cleared-field refunds above the transaction gas"
+    );
+  }
+
+  function test_GivenASelfRelayedClearingUpdate_ThenTheFarmerLosesAtTheWorstGasPrice() external {
+    (uint256 txGas, uint256 pricedGas) = _relay();
+    vm.prank(OWNER);
+    manager.setDepositConfig(TARGET_RELAYER_PROFIT, MAX_SUBSIDY_PER_OPERATION, 0);
+
+    uint256 tokenWeiPerEth = uint256(PRICED_FEED_ANSWER) * 1e10;
+    uint256 worstGasPrice =
+      ((MAX_SUBSIDY_PER_OPERATION + METADATA_UPDATE_SWEEP_FEE - TARGET_RELAYER_PROFIT) * 1e18)
+      / (pricedGas * tokenWeiPerEth);
+    vm.fee(worstGasPrice);
+    vm.txGasPrice(worstGasPrice);
+    uint256 subsidy = manager.quoteSubsidy(METADATA_UPDATE_SWEEP_FEE, pricedGas);
+    uint256 gasCost = (txGas * worstGasPrice * tokenWeiPerEth) / 1e18;
+
+    console2.log("worst gas price", worstGasPrice, "subsidy", subsidy);
+    console2.log("gas cost", gasCost, "farmer loss", gasCost > subsidy ? gasCost - subsidy : 0);
+    assertLe(subsidy, gasCost, "a farmer who relays their own clearing update earns more than its gas cost");
+  }
+
+  function _relay() internal returns (uint256 txGas, uint256 pricedGas) {
+    vm.prank(payer, payer);
+    (bool ok, bytes memory ret) = address(operationExecutor).call(relay);
+    require(ok, "relay reverted");
+    txGas = RelayerTransaction.lastTxGas(relay);
+    pricedGas = _pricedGas(abi.decode(ret, (uint256)) - METADATA_UPDATE_SWEEP_FEE, METADATA_UPDATE_SWEEP_FEE);
   }
 }
