@@ -93,6 +93,7 @@ contract FirstProverProofSubmitterPinTest is OxidePortalBase {
         frozenDeposit: IVerifier(address(frozenDepositRefundVerifier)),
         unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
       }),
+      TX_AMOUNT_CAP,
       RATE,
       GLOBAL_LIMIT
     );

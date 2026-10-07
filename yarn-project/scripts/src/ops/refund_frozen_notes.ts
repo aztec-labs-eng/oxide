@@ -5,20 +5,20 @@ import { getPasskeyTestAccountData } from '@oxide/deploy-lib/passkey_test_accoun
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
-import { MAX_FROZEN_NOTES_PER_REFUND, TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
 import { parseExecutorCall } from './executor_call.js';
 
 // Pack notes into batches bounded by size with MAX_FROZEN_NOTES_PER_REFUND
-// and by amount with TX_AMOUNT_CAP
-function batchNotes<T extends { amount: { toBigInt(): bigint } }>(notes: T[]): T[][] {
+// and by amount with the portal's transaction amount cap
+function batchNotes<T extends { amount: { toBigInt(): bigint } }>(notes: T[], txAmountCap: bigint): T[][] {
   const batches: T[][] = [];
   let current: T[] = [];
   let sum = 0n;
   for (const note of notes) {
     const amt = note.amount.toBigInt();
-    if (current.length > 0 && (current.length >= MAX_FROZEN_NOTES_PER_REFUND || sum + amt > TX_AMOUNT_CAP)) {
+    if (current.length > 0 && (current.length >= MAX_FROZEN_NOTES_PER_REFUND || sum + amt > txAmountCap)) {
       batches.push(current);
       current = [];
       sum = 0n;
@@ -63,7 +63,8 @@ async function main() {
     throw new Error(`${ownerAlias} has no spendable notes on ${l2Token.address.toString()}`);
   }
 
-  const batches = batchNotes(refundableNotes);
+  const txAmountCap = await portal.getTxAmountCap();
+  const batches = batchNotes(refundableNotes, txAmountCap);
   console.log(
     `Refunding ${refundableNotes.length} note(s) in ${batches.length} batch(es) → L1 ${l1Recipient.toString()}`,
   );

@@ -15,12 +15,13 @@ use aztec::{
     },
 };
 use compressed_string::FieldCompressedString;
-use oxide_lib::constants::{BALANCES_STORAGE_SLOT, TOKEN_UPDATE_DELAY, TX_AMOUNT_CAP};
+use oxide_lib::constants::{BALANCES_STORAGE_SLOT, TOKEN_UPDATE_DELAY};
 
 global TRANSFER_META_LEN: u32 = OxideToken::TRANSFER_META_LEN;
 global WITHDRAW_META_LEN: u32 = OxideToken::WITHDRAW_META_LEN;
 
-global OVER_CAP: u128 = TX_AMOUNT_CAP + 1;
+pub global MAX_NOTE_AMOUNT: u128 = 2_583_000_000_000_000_000_000;
+global OVER_CAP: u128 = MAX_NOTE_AMOUNT + 1;
 
 #[test]
 fn storage_layout_matches_shared_slots() {
@@ -71,7 +72,7 @@ unconstrained fn default_immutables() -> OxideTokenImmutables {
         name: FieldCompressedString::from_string("OxideToken                     "),
         symbol: FieldCompressedString::from_string("ATKN                           "),
         decimals: 18,
-        max_note_amount: TX_AMOUNT_CAP,
+        max_note_amount: MAX_NOTE_AMOUNT,
     }
 }
 

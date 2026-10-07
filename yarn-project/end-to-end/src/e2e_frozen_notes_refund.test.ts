@@ -21,7 +21,6 @@ import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref
 import { buildFrozenNotesRefundProof, getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
-import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
 import type { FrozenNotesRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { captureSnapshot } from '@oxide/snapshot-service/capture.js';
@@ -37,7 +36,7 @@ import { join } from 'path';
 
 import { startAztecNodeRpcServer, stopAztecNodeRpcServer } from './test_utils/aztec_node_rpc.js';
 import { type Portal, plainExecutorCall } from './test_utils/portal/portal.js';
-import { PortalFactory } from './test_utils/portal/portal_factory.js';
+import { PortalFactory, TX_AMOUNT_CAP } from './test_utils/portal/portal_factory.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 // The suite beforeAll deploys three fully-registered portals; under the 4s interval-mined L1 that

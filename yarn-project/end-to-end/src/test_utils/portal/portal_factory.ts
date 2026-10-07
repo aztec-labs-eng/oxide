@@ -24,7 +24,6 @@ import {
 } from '@oxide/l1-contracts';
 import { publishOxideToken } from '@oxide/oxide-client/token.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
-import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
@@ -174,6 +173,9 @@ export interface DeployedPortalL1Contracts {
   /** Receives the portal's FPC funding cut. */
   fpcFunderAddress: EthAddress;
 }
+
+/** Every test portal's transaction amount cap, and its token's `maxNoteAmount`. */
+export const TX_AMOUNT_CAP = 2583n * 10n ** 18n;
 
 /**
  * Produces independent portals on top of a shared `RollupSetup`. Each portal has its own L1 deployments
@@ -340,6 +342,7 @@ export class PortalFactory {
         frozenDeposit: frozenDepositRefundVerifierAddress,
         unprocessedDeposit: unprocessedDepositRefundVerifierAddress,
       },
+      txAmountCap: TX_AMOUNT_CAP,
       rate,
       globalLimit,
     });

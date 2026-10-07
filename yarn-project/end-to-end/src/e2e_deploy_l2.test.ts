@@ -5,6 +5,7 @@ import { applyL2Tuple, predictL2Tuple, readL2Tuple, recordInstance } from '@oxid
 
 import { afterAll, beforeAll, expect, jest, test } from '@jest/globals';
 
+import { TX_AMOUNT_CAP } from './test_utils/portal/portal_factory.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 import { deployLocalTeeRegistry } from './test_utils/tee/deploy_local_tee_registry.js';
 
@@ -34,6 +35,7 @@ test('the production L2 tuple publishes the token and recovers a lost L1 respons
     registry: l1ContractAddresses.registryAddress,
     rollupVersion: BigInt(rollupVersion),
     verifiers: { frozenNotes: owner, frozenDeposit: owner, unprocessedDeposit: owner },
+    txAmountCap: TX_AMOUNT_CAP,
     rate: 0n,
     globalLimit: 10n ** 27n,
   });
@@ -48,6 +50,7 @@ test('the production L2 tuple publishes the token and recovers a lost L1 respons
     name: 'Test',
     symbol: 'TEST',
     decimals: 18,
+    maxNoteAmount: String(TX_AMOUNT_CAP),
   };
   const tuple = await predictL2Tuple(inputs);
   const initialize = portal.initialize.bind(portal);

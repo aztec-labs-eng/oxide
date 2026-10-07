@@ -38,6 +38,7 @@ import {
 
 import { deployCanonicalEntryPoint } from '../l1/entry_point.js';
 import { deploy, waitForL1 } from '../l1/l1.js';
+import { TX_AMOUNT_CAP } from '../portal/portal_factory.js';
 import { deployLocalTeeRegistry } from '../tee/deploy_local_tee_registry.js';
 
 const MAX_UINT256 = (1n << 256n) - 1n;
@@ -169,6 +170,7 @@ export async function deployDepositL1(
       frozenDeposit: EthAddress.fromString(verifier),
       unprocessedDeposit: EthAddress.fromString(verifier),
     },
+    txAmountCap: TX_AMOUNT_CAP,
     rate: 0n,
     globalLimit: MAX_UINT256,
   });

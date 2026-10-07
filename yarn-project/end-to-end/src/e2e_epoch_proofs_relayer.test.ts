@@ -17,7 +17,7 @@ import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 900_000;
 
-// Under the protocol's per-tx amount cap (`OxideConstants.TX_AMOUNT_CAP`, 2583e18).
+// Under the test portal's transaction amount cap (`TX_AMOUNT_CAP` in `portal_factory.ts`).
 const DEPOSIT_AMOUNT = 2_000n * 10n ** 18n;
 const WITHDRAW_AMOUNT = 500n * 10n ** 18n;
 // Clears the proof-submission gas of the epoch prefix at the stubbed feed by about 10x, so proving it is profitable.

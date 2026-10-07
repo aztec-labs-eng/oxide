@@ -91,6 +91,7 @@ export async function resolveLabel(
     sipaFactory: context.contracts.sipaFactory.address as Address,
     fpcBeneficiary: beneficiary as Hex,
     fpcFundingCut: BigInt(config.fpcFundingCut),
+    txAmountCap: BigInt(config.caps.txAmountCap),
     rate: BigInt(config.caps.rate),
     globalLimit: BigInt(config.caps.globalLimit),
     depositConfig: {
@@ -125,6 +126,7 @@ export async function resolveLabel(
     name,
     symbol,
     decimals,
+    maxNoteAmount: config.caps.txAmountCap,
   });
   return {
     version,

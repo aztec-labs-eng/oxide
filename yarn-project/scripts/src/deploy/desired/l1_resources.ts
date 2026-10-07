@@ -100,6 +100,7 @@ export function tupleImmutables(
       ROLLUP_VERSION: String(i.rollupVersion),
       FPC_FUNDER: a.fpcFunder,
       FPC_FUNDING_CUT: String(i.fpcFundingCut),
+      TX_AMOUNT_CAP: String(i.txAmountCap),
       RATE: String(i.rate),
       GLOBAL_LIMIT: String(i.globalLimit),
     },

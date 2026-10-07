@@ -2,7 +2,6 @@
 pragma solidity >=0.8.27;
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors as CoreErrors} from "@core/lib/Errors.sol";
 
@@ -122,7 +121,7 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
   {
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 4;
-    p.amount = OxideConstants.TX_AMOUNT_CAP + 1;
+    p.amount = TX_AMOUNT_CAP + 1;
     _freezeFreezeEpoch(2);
 
     bytes32[] memory path = new bytes32[](0);

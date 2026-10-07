@@ -99,9 +99,10 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     IRegistry _registry,
     uint256 _rollupVersion,
     RefundVerifiers memory _verifiers,
+    uint256 _txAmountCap,
     uint256 _rate,
     uint256 _globalLimit
-  ) Caps(_rate, _globalLimit) Ownable(_owner) {
+  ) Caps(_txAmountCap, _rate, _globalLimit) Ownable(_owner) {
     FPC_FUNDER = _fpcFunding.funder;
     FPC_FUNDING_CUT = _fpcFunding.cut;
     TEE_REGISTRY = _teeRegistry;
@@ -504,8 +505,8 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     return keccak256(abi.encode("OxidePortal.firstProverSlot", _checkpointNumber, _prover));
   }
 
-  function _enforceTxCap(uint256 _amount) internal pure {
-    require(_amount <= OxideConstants.TX_AMOUNT_CAP, Errors.Caps__TxLimitSurpassed());
+  function _enforceTxCap(uint256 _amount) internal view {
+    require(_amount <= TX_AMOUNT_CAP, Errors.Caps__TxLimitSurpassed());
   }
 
   function _assertTeeRegistered(address _tee) internal view {

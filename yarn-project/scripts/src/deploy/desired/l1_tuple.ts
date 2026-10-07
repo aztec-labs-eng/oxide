@@ -88,6 +88,7 @@ export interface TupleInputs {
   sipaFactory: Address;
   fpcBeneficiary: Hex;
   fpcFundingCut: bigint;
+  txAmountCap: bigint;
   rate: bigint;
   globalLimit: bigint;
   depositConfig: {
@@ -250,6 +251,7 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
           frozenDeposit: need('frozenDeposit'),
           unprocessedDeposit: need('unprocessedDeposit'),
         },
+        i.txAmountCap,
         i.rate,
         i.globalLimit,
       ]);
