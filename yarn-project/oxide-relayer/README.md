@@ -102,6 +102,7 @@ See [Relayer](../../engineering-design-docs/relayer.md).
 
 The relayer sets the L1 priority fee to the `eth_maxPriorityFeePerGas` estimate of the read RPC. For L1 operations, the relayer caps this value at `MAX_PRIORITY_FEE_WEI` (0.1 gwei, in `noir-projects/oxide_lib/src/constants.nr`).
 This is done since subsidy pays for gas at no more than the base fee plus this capped priority fee.
+When the market tip is above the cap, the transaction can wait longer for inclusion, because the relayer does not increase its tip. If the transaction is not included in the `--flashbots-block-range` window, the relayer evaluates the operation again on the next poll.
 
 ### Max fee per gas
 

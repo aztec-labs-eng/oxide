@@ -16,7 +16,7 @@ The executor is a neutral contract with no privileged relationship with the Port
 
 Related notes:
 
-1. The portal is not subsidy aware as any subsidy can be handled by the executor,
+1. The portal is not subsidy aware: a relayer sends an exit to the withdrawal subsidy, which forwards it to the portal and pays the relayer's gas,
 2. the executor should also handle recovery in case the relevant operation reverts. (Full executor design is not a concern of this spec),
 3. the relayer needs no understanding of the executor: profitability comes from simulation, payment safety from an assertion wrapper (see [Relayer compensation](#relayer-compensation)).
 
@@ -119,7 +119,7 @@ The exact broadcasting mechanism is TBD.
 
 Plain withdrawals are just `withdraw` through a canonical **payout executor**: payload is `(recipient, relayerTip)`.
 The executor pays `relayerTip` to the relayer-named recipient and transfers the remainder to `recipient`.
-Self-relay is `relayerTip = 0` and calling `Portal::withdraw` directly.
+Self-relay is `relayerTip = 0` and calling `Portal::withdraw` directly, which the withdrawal subsidy does not pay.
 
 ### Reentrancy
 
