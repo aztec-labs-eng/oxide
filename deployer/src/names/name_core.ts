@@ -27,6 +27,7 @@ import {
 } from '../lib/unit_record.js';
 import { accountsUnit, readAccounts, type AccountsReceipt } from './accounts.js';
 import {
+  blessCalls,
   contractAddress,
   ethpvars,
   liveCall,
@@ -41,14 +42,13 @@ import {
 type Json = Record<string, unknown>;
 const decimal = /^(0|[1-9][0-9]*)$/;
 
-// The name-core seed: the fees the contracts take as constructor inputs, and the SIPAFactory salt label.
+// The name-core seed: the fees the contracts take as constructor inputs.
 export type NameCoreSeed = {
   depositFee: string;
   registrationMin: string;
   registrationFee: string;
   registrationDepositFee: string;
   metadataUpdateFee: string;
-  sipaFactoryLabel?: string;
 };
 
 const feeFields = ['depositFee', 'registrationMin', 'registrationFee', 'registrationDepositFee', 'metadataUpdateFee'];
@@ -67,7 +67,7 @@ export function parseNameCoreSeedDocument(value: unknown): NameCoreSeed {
   );
   const d = record(document.deployment, 'name-core seed deployment');
   requireValue(
-    Object.keys(d).every(key => feeFields.includes(key) || key === 'sipaFactoryLabel') &&
+    Object.keys(d).every(key => feeFields.includes(key)) &&
       feeFields.every(key => key in d),
     'name-core seed deployment has missing or unexpected fields',
   );
@@ -77,9 +77,6 @@ export function parseNameCoreSeedDocument(value: unknown): NameCoreSeed {
     registrationFee: positive(d.registrationFee, 'registration fee'),
     registrationDepositFee: stringField(d.registrationDepositFee, 'registration deposit fee', decimal),
     metadataUpdateFee: stringField(d.metadataUpdateFee, 'metadata update fee', decimal),
-    ...(d.sipaFactoryLabel === undefined
-      ? {}
-      : { sipaFactoryLabel: stringField(d.sipaFactoryLabel, 'SIPAFactory label', /^[!-~]{1,64}$/) }),
   };
   requireValue(
     BigInt(seed.registrationFee) >= BigInt(seed.registrationDepositFee),
@@ -127,9 +124,18 @@ export type NameCoreBody = Json & {
   owner: string;
   initialBeneficiary: string;
   portal: string;
+  // The SIPAFactory's Etherplan generation. Raising it deploys a new factory for a new SIPA implementation.
+  sipaFactoryGeneration: number;
   contracts: NameCoreContracts;
   calls: Json;
 };
+
+export function parseGeneration(value: unknown, name: string): number {
+  if (value === undefined) return 0;
+  requireValue(typeof value === 'number' && Number.isSafeInteger(value) && value >= 0, `${name} must be a whole number`);
+  return value;
+}
+
 export type NameCoreReceipt = UnitRecord<NameCoreBody>;
 
 function parseContracts(value: unknown): NameCoreContracts {
@@ -168,6 +174,7 @@ export const nameCoreUnit: UnitSpec<NameCoreBody> = {
       owner: stringField(r.owner, 'name-core owner', address),
       initialBeneficiary: stringField(r.initialBeneficiary, 'initial beneficiary', address),
       portal: stringField(r.portal, 'name-core Portal', address),
+      sipaFactoryGeneration: parseGeneration(r.sipaFactoryGeneration, 'SIPAFactory generation'),
       contracts: parseContracts(r.contracts),
       calls: record(r.calls, 'recorded calls'),
     };
@@ -324,7 +331,7 @@ export async function prepareNameCore(args: string[]): Promise<void> {
       portalAddress: bridge.portal,
       portalCodeHash: bridge.portalDeployment.codeHash,
       rollupVersion: bridge.rollupVersion,
-      ...(fees.seed.sipaFactoryLabel ? { sipaFactoryLabel: fees.seed.sipaFactoryLabel } : {}),
+      sipaFactoryGeneration: current?.record.sipaFactoryGeneration ?? 0,
       depositFee: fees.seed.depositFee,
       registrationMin: fees.seed.registrationMin,
       registrationFee: fees.seed.registrationFee,
@@ -352,6 +359,15 @@ export async function prepareNameCore(args: string[]): Promise<void> {
   );
   // The values the repoint calls left at the last publish; a repoint must start from them.
   writeJson(path.join(directory, 'name-core-calls.json'), current?.record.calls ?? {});
+  // The factory generation and what it blessed for which Portal; a bless slot taken by one of these needs a new
+  // generation.
+  writeJson(path.join(directory, 'name-core-factory.json'), {
+    generation: current?.record.sipaFactoryGeneration ?? 0,
+    portal: current?.record.portal ?? null,
+    blessed: current
+      ? Object.fromEntries(Object.entries(blessCalls).map(([call, name]) => [call, current.record.contracts[name]]))
+      : {},
+  });
   writeJson(path.join(directory, 'name-core-selection.json'), {
     accounts: accountsRef,
     bridge: bridgeRef,
@@ -361,6 +377,7 @@ export async function prepareNameCore(args: string[]): Promise<void> {
     seed: fees.seed,
     seedSha256: fees.sha256,
     resolverPin: resolverPins(),
+    sipaFactoryGeneration: current?.record.sipaFactoryGeneration ?? 0,
     sourceCommit: cleanCommit(),
     previous: current?.ref ?? null,
     observed,
@@ -451,6 +468,18 @@ export async function publishNameCore(args: string[]): Promise<void> {
     calls.setDepositConfig = config.map(value => value.toString());
   }
   const previous = current?.record;
+  // The generation the applied plan used: the one names_plan_inputs raised, or the prepared one.
+  const inputs = path.join(directory, 'name-core-previous.ethpvars.json');
+  const sipaFactoryGeneration = parseGeneration(
+    (existsSync(inputs) ? readJson(inputs, 'name-core plan inputs').sipaFactoryGeneration : undefined) ??
+      selection.sipaFactoryGeneration,
+    'SIPAFactory generation',
+  );
+  requireValue(
+    sipaFactoryGeneration === (previous?.sipaFactoryGeneration ?? 0) ||
+      contracts.sipaFactory.toLowerCase() !== previous?.contracts.sipaFactory.toLowerCase(),
+    'the SIPAFactory generation moved but the factory did not',
+  );
   // A new bridge retires the previous bridge's SIPAs and subsidy. They stay blessed for that Portal.
   const retired = [
     ...((previous?.retired as Json[] | undefined) ?? []),
@@ -485,6 +514,7 @@ export async function publishNameCore(args: string[]): Promise<void> {
     seedSha256: fees.sha256,
     resolverPin: resolverPins(),
     portal,
+    sipaFactoryGeneration,
     contracts,
     calls,
     retired,

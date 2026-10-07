@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { resolve } from '../lib/aws_param_helpers.js';
@@ -201,21 +201,53 @@ function lower(value: unknown): unknown {
   return typeof value === 'string' ? value.toLowerCase() : value;
 }
 
-// names_plan_inputs PROJECT PLAN_JSON RECORDED_CALLS_JSON OUTPUT_VARS: a repoint call conflicts when its getter
-// holds an earlier value instead of the zero value. When that value is the one the current receipt recorded, the
-// call may repoint it, and the next plan expects it. Any other value means state moved outside the deployer.
+// Name-core's bless calls and the contract each one blesses.
+export const blessCalls: Record<string, 'depositSIPA' | 'registrationSIPA' | 'updateMetadataSIPA'> = {
+  'call:blessDepositSIPA': 'depositSIPA',
+  'call:blessRegistrationSIPA': 'registrationSIPA',
+  'call:blessUpdateMetadataSIPA': 'updateMetadataSIPA',
+};
+
+// names_plan_inputs PROJECT PLAN_JSON RECORDED_CALLS_JSON OUTPUT_VARS [FACTORY_JSON]: a repoint call conflicts when
+// its getter holds an earlier value instead of the zero value. When that value is the one the current receipt
+// recorded, the call may repoint it, and the next plan expects it. A bless conflicts when its Portal and intent
+// already point at an implementation; when that is the one the receipt recorded, a new SIPA implementation needs
+// a new SIPAFactory, so the next plan raises sipaFactoryGeneration. Any other value means state moved outside the
+// deployer. Values found by earlier passes over the same release (OUTPUT_VARS.json) are kept.
 export function namesPlanInputs(args: string[]): void {
-  const [project, file, recordedFile, out, ...extra] = args;
+  const [project, file, recordedFile, out, factoryFile, ...extra] = args;
   requireValue(
     project && file && recordedFile && out && extra.length === 0 && (nameProjects as readonly string[]).includes(project),
-    'usage: names_plan_inputs {accounts|name-core} PLAN_JSON RECORDED_CALLS_JSON OUTPUT_VARS',
+    'usage: names_plan_inputs {accounts|name-core} PLAN_JSON RECORDED_CALLS_JSON OUTPUT_VARS [FACTORY_JSON]',
   );
   const calls = repointableCalls[project as NameProject];
   const recorded = readJson(recordedFile, 'recorded call values');
-  const values: Json = {};
+  const factory = factoryFile ? readJson(factoryFile, 'SIPAFactory state') : undefined;
+  const earlier = `${out}.json`;
+  const values: Json = existsSync(earlier) ? readJson(earlier, 'earlier plan inputs') : {};
   for (const resource of planResources(file)) {
-    const variable = calls[String(resource.id)];
-    if (!variable || resource.action !== 'conflict') continue;
+    const blessed = blessCalls[String(resource.id)];
+    if (blessed && factory && resource.action === 'conflict') {
+      const observation = record(resource.observation ?? {}, `${String(resource.id)} observation`);
+      const binding = Array.isArray(observation.bindingChecks)
+        ? record(observation.bindingChecks[0] ?? {}, `${String(resource.id)} binding`)
+        : {};
+      if (binding.observed !== 'other') continue;
+      const implementations = record(factory.blessed ?? {}, 'blessed implementations');
+      requireValue(
+        typeof binding.actual === 'string' &&
+          typeof implementations[String(resource.id)] === 'string' &&
+          binding.actual.toLowerCase() === String(implementations[String(resource.id)]).toLowerCase(),
+        `${String(resource.id)} finds ${blessed}'s slot holding ${JSON.stringify(binding.actual)}, not the ` +
+          `implementation the current receipt recorded; it changed outside the deployer`,
+      );
+      const generation = Number(factory.generation ?? 0) + 1;
+      values.sipaFactoryGeneration = Math.max(Number(values.sipaFactoryGeneration ?? 0), generation);
+      continue;
+    }
+    if (!(String(resource.id) in calls)) continue;
+    const variable = calls[String(resource.id)]!;
+    if (resource.action !== 'conflict') continue;
     const observation = record(resource.observation ?? {}, `${String(resource.id)} observation`);
     const binding = Array.isArray(observation.bindingChecks)
       ? record(observation.bindingChecks[0] ?? {}, `${String(resource.id)} binding`)
@@ -234,5 +266,6 @@ export function namesPlanInputs(args: string[]): void {
     values[variable] = binding.actual;
   }
   writeFileSync(out, ethpvars(values), { mode: 0o600 });
+  writeFileSync(earlier, `${JSON.stringify(values, null, 2)}\n`, { mode: 0o600 });
   console.log(JSON.stringify(values, null, 2));
 }
