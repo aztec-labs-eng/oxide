@@ -19,7 +19,8 @@ import type { RollupSetup } from './rollup/rollup_setup.js';
  * a profitable relayer exists.
  *
  * The rungs cover the relayer profitability doc of 29 September 2026: a mainnet base fee of 1.3 to 2.4 gwei, and its
- * 5 gwei target. A quiet rung below every subsidy's range shows what the user's share alone must cover. `rise` and `fall` move the base fee one EIP-1559 step (12.5%) between the relayer's quote and the
+ * 5 gwei target. A quiet rung below the range of the deposit and withdrawal subsidies shows what the user's share alone
+ * must cover. `rise` and `fall` move the base fee one EIP-1559 step (12.5%) between the relayer's quote and the
  * settlement's block: a rise raises the gas the relayer pays, and a fall lowers the subsidy the settlement earns.
  */
 export interface GasRung {
@@ -27,15 +28,16 @@ export interface GasRung {
   baseFeeWei: bigint;
   step: L1BaseFeeStep;
   /**
-   * The rung is below the range of every subsidy, so no subsidy pays and the user's share alone has to clear the floor.
-   * At 0.02 gwei the withdrawal subsidy prices at most 0.02 + 0.1 gwei, below its 0.13 gwei start price, and the deposit
-   * subsidy's priced gas plus its margin is below the sweep fee.
+   * The rung is below the range of the deposit and withdrawal subsidies, so they pay nothing and the user's share alone
+   * has to clear the floor. At 0.02 gwei the withdrawal subsidy prices at most 0.02 + 0.1 gwei, below its 0.13 gwei
+   * start price, and the deposit subsidy's priced gas plus its margin is below the sweep fee. A flow whose subsidy
+   * starts lower says so with {@link LadderFlow.subsidyPaysAt}.
    */
   belowSubsidyRange?: boolean;
 }
 
 export const GAS_LADDER: GasRung[] = [
-  { name: '0.02 gwei, below every subsidy', baseFeeWei: parseGwei('0.02'), step: 'hold', belowSubsidyRange: true },
+  { name: '0.02 gwei', baseFeeWei: parseGwei('0.02'), step: 'hold', belowSubsidyRange: true },
   { name: '1 gwei', baseFeeWei: parseGwei('1'), step: 'hold' },
   { name: '2 gwei', baseFeeWei: parseGwei('2'), step: 'hold' },
   { name: '5 gwei', baseFeeWei: parseGwei('5'), step: 'hold' },
@@ -114,6 +116,13 @@ export interface LadderFlow {
   prepare(): Promise<PreparedOperation>;
   /** Expects the subsidy to have paid no more in `settlement` than this flow's pricing allows. */
   expectSubsidyBound(settlement: Settlement, ethUsdAnswer: bigint): Promise<void> | void;
+  /** Whether the subsidy pays a share at `rung`. Without it, the subsidy pays at every rung but a quiet one. */
+  subsidyPaysAt?(rung: GasRung): boolean;
+}
+
+/** Whether `flow`'s subsidy pays a share at `rung`. */
+function subsidyPaysAt(flow: LadderFlow, rung: GasRung): boolean {
+  return flow.subsidyPaysAt ? flow.subsidyPaysAt(rung) : !rung.belowSubsidyRange;
 }
 
 /** What a ladder settlement must show beyond its payout. */
@@ -149,7 +158,7 @@ export async function settleAtRung(
   );
   await expectLadderSettlement(relayer, flow, settlement, {
     step: rung.step,
-    subsidy: rung.belowSubsidyRange ? 'none' : 'pays',
+    subsidy: subsidyPaysAt(flow, rung) ? 'pays' : 'none',
   });
   return settlement;
 }
