@@ -51,11 +51,16 @@ relayer_tf_outputs() {
   terraform -chdir="$relayer_root/infra/relayer/$1" output -json
 }
 
+# relayer_check_outputs KIND FILE [previous]: checks Terraform outputs against this relayer. Applied runtime state must
+# serve the configured Portal. Previous runtime state may serve another: a relayer is anchored to its channel, so the
+# same ID moves to a new bridge on its L2, and prepare_relayer has already checked that anchor.
 relayer_check_outputs() {
-  local kind=$1 file=$2
+  local kind=$1 file=$2 state=${3:-applied}
   [[ $(jq -er '.environment.value' "$file") == "$relayer_environment" ]] || { echo "$kind environment mismatch" >&2; return 1; }
   [[ $(jq -er '.relayer_id.value' "$file") == "$relayer_id" ]] || { echo "$kind relayer ID mismatch" >&2; return 1; }
-  if [[ $kind == runtime ]]; then
+  if [[ $kind == runtime && $state == previous ]]; then
+    return 0
+  elif [[ $kind == runtime ]]; then
     [[ $(jq -er '.portal_address.value | ascii_downcase' "$file") == "$relayer_portal" ]] || { echo 'Relayer ID is bound to a different Portal' >&2; return 1; }
   else
     [[ $(jq -er '.aws_region.value' "$file") == "$relayer_region" ]] || { echo 'Foundation region mismatch' >&2; return 1; }

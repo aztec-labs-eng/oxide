@@ -76,11 +76,18 @@ fi
 if [[ $stage == releases ]]; then
   # The services root names the cluster and services; its outputs are written before the releases stage runs.
   [[ -f $output_dir/services-outputs.json ]] || { echo 'services-outputs.json is missing; apply services first' >&2; exit 1; }
-  service_counts=$(aws ecs describe-services \
-    --cluster "$(jq -er '.cluster_name.value' "$output_dir/services-outputs.json")" \
-    --services "$(jq -er '.registrar_service_name.value' "$output_dir/services-outputs.json")" \
-    --query 'services[0].[desiredCount,runningCount]' --output text)
-  read -r desired running <<< "$service_counts"
+  cluster=$(jq -er '.cluster_name.value' "$output_dir/services-outputs.json")
+  registrar=$(jq -er '.registrar_service_name.value' "$output_dir/services-outputs.json")
+  registrar_counts() {
+    aws ecs describe-services --cluster "$cluster" --services "$registrar" \
+      --query 'services[0].[desiredCount,runningCount]' --output text
+  }
+  read -r desired running <<< "$(registrar_counts)"
+  # A fleet's first registrar task starts a minute or two after the services stage asks for it.
+  if [[ $desired == 1 && $running == 0 ]]; then
+    aws ecs wait services-stable --cluster "$cluster" --services "$registrar"
+    read -r desired running <<< "$(registrar_counts)"
+  fi
   if [[ $desired != 1 || ! $running =~ ^[0-9]+$ || $running -lt 1 ]]; then
     echo 'Registrar must be running before creating the host pool' >&2
     exit 1

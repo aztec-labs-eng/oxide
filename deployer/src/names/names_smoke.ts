@@ -43,6 +43,7 @@ import { relayerUnit } from '../relayer/relayer.js';
 import { readOperator } from '../resolver/operator.js';
 import { readAccounts } from './accounts.js';
 import { type NameCoreSeed, readNameCore } from './name_core.js';
+import { waitForReceipt } from '../lib/l1_receipt.js';
 
 // The end-to-end smoke flow of a deployment entry. It produces the evidence the composer checks: a registered test
 // name, a CCIP proof through the operator's public gateway, and a funded deposit that the watcher broadcasts on L2
@@ -328,7 +329,7 @@ export async function namesSmoke(args: string[]): Promise<void> {
       account,
       ...(gas ? { gas } : {}),
     });
-    const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 600_000 });
+    const receipt = await waitForReceipt(publicClient, hash);
     requireValue(receipt.status === 'success', `${functionName} failed: ${hash}`);
     return receipt;
   };
@@ -536,15 +537,20 @@ export async function namesSmoke(args: string[]): Promise<void> {
       functionName: 'resolve',
       args: [toHex(packetToBytes(state.name!)), inner],
     });
+    // Behind a load-balanced RPC, the call can land on a node that hasn't seen the registration yet and revert
+    // without the OffchainLookup, so other reverts are retried until the deadline.
     let revert: Hex | undefined;
-    try {
-      await publicClient.request({ method: 'eth_call', params: [{ to: a.resolver, data: lookup }, 'latest'] });
-    } catch (error) {
-      for (let cause: unknown = error; cause && !revert; cause = (cause as { cause?: unknown }).cause) {
-        const data = (cause as { data?: unknown }).data;
-        if (typeof data === 'string' && data.startsWith('0x556f1830')) revert = data as Hex;
+    for (const deadline = Date.now() + 180_000; !revert; await sleep(4_000)) {
+      try {
+        await publicClient.request({ method: 'eth_call', params: [{ to: a.resolver, data: lookup }, 'latest'] });
+        break;
+      } catch (error) {
+        for (let cause: unknown = error; cause && !revert; cause = (cause as { cause?: unknown }).cause) {
+          const data = (cause as { data?: unknown }).data;
+          if (typeof data === 'string' && data.startsWith('0x556f1830')) revert = data as Hex;
+        }
+        if (!revert && Date.now() > deadline) throw error;
       }
-      if (!revert) throw error;
     }
     requireValue(revert, 'resolve did not request an OffchainLookup');
     const decoded = decodeErrorResult({ abi: abis.resolver, data: revert });

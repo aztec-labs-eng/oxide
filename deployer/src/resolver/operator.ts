@@ -50,6 +50,7 @@ import { type AccountsReceipt, readAccounts } from '../names/accounts.js';
 import { nameOwner, readJson, writeJson } from '../names/common.js';
 import { type NameCoreReceipt, readNameCore, resolverPins } from '../names/name_core.js';
 import { checkOperatorRuntime } from './check_operator_runtime.js';
+import { waitForReceipt } from '../lib/l1_receipt.js';
 
 type Json = Record<string, unknown>;
 
@@ -324,7 +325,7 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
       chain,
       account,
     });
-    const receipt = await client.waitForTransactionReceipt({ hash, timeout: 600_000 });
+    const receipt = await waitForReceipt(client, hash);
     requireValue(receipt.status === 'success', `setResolverOperator failed: ${hash}`);
     txHash = hash;
     requireValue(sameEntry(await read(), target), 'the operator entry did not update');

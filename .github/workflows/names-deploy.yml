@@ -262,6 +262,14 @@ jobs:
         if: ${{ inputs.stage == 'operator' }}
         run: |
           set -euo pipefail
+          # The environment's operations funder deploys and funds the watcher's L2 account, which pays for its
+          # broadcasts, before the check below requires it.
+          (
+            source deployer/bash/shared/load_deploy_env.sh OPERATIONS_FUNDER_PRIVATE_KEY
+            RELEASE_BUCKET=$NAMES_RELEASE_BUCKET node deployer/dist/cli.js fund_l2_account \
+              "$(jq -er '.secret_arns.value["l2-account-secret"]' "$RUNNER_TEMP/names/resolver-foundation.json")" \
+              schnorr 10000000000000000000 100000000000000000000
+          )
           corepack yarn deploy check_resolver_watcher_account \
             "$RUNNER_TEMP/names/resolver-foundation.json" \
             > "$RUNNER_TEMP/names/watcher-account.json"

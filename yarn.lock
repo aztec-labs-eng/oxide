@@ -1444,6 +1444,7 @@ __metadata:
   dependencies:
     "@aztec/aztec.js": "npm:5.2.0"
     "@aztec/constants": "npm:5.2.0"
+    "@aztec/ethereum": "npm:5.2.0"
     "@aztec/foundation": "npm:5.2.0"
     "@aztec/noir-contracts.js": "npm:5.2.0"
     "@aztec/stdlib": "npm:5.2.0"

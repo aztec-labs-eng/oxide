@@ -55,6 +55,9 @@ bash deployer/bash/tee/apply_tee.sh services "$fleet" "$out" all 0
 # Seed this fleet's signing identities after services creates their containers.
 export TEE_FLEET_ID=$fleet
 bash deployer/bash/tee/seed_registrar_funded_keys.sh "$out/services-outputs.json"
+# The workflow then tops up the registrar's L1 key and L2 operator account from the operations funder:
+#   fund_l1_key <registrar/l1-private-key ARN> 200000000000000000 500000000000000000
+#   fund_l2_account <registrar/operator ARN> initializerless 10000000000000000000 100000000000000000000
 bash deployer/bash/tee/apply_tee.sh services "$fleet" "$out" all 1
 bash deployer/bash/tee/apply_tee.sh releases "$fleet" "$out"
 # Build the public sealed probe before the final local gate.

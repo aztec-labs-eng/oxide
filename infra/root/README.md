@@ -49,6 +49,7 @@ repository does not manage the bucket or its access policy.
 | Shared TEE ingress certificate and SSM parameter | A DNS-validated regional ACM certificate for the domain wildcard, published at `/oxide/<environment>/shared/tee/ingress-certificate-arn`. |
 | Deployment SSM parameters | Bucket names, KMS ARN, ECR URLs, and alarm topic ARN at `/oxide/<environment>/deploy/<NAME>`. Terraform updates them during root apply. |
 | Shared deployment secrets and KMS key | Secrets Manager containers at `oxide/<environment>/shared/<name>`; the seeder writes values after root apply. |
+| Operations funder (`operations-funder` secret) | A key holding ETH and the L1 fee asset. The pipeline tops up the keys it creates for a unit from it: a fleet's registrar L1 key and L2 operator account, a relayer's L1 key, and a resolver watcher's L2 account. Fund its address (printed when the seeder creates it) and keep it funded; nothing else needs funding by hand. |
 
 The five Terraform-managed S3 buckets block public access, enforce TLS, use
 bucket-owner object ownership, retain versions, and default to SSE-KMS.

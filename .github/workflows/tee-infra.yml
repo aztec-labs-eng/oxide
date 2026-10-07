@@ -176,6 +176,28 @@ jobs:
         if: inputs.stage == 'provision'
         run: bash deployer/bash/tee/seed_registrar_funded_keys.sh "$RUNNER_TEMP/tee-infra/services-outputs.json"
 
+      - name: Restore Aztec toolchain for the registrar's L2 claim
+        if: inputs.stage == 'provision'
+        uses: ./.github/actions/setup-aztec-toolchain
+        with:
+          install-node: "false"
+
+      # The registrar signs L1 registrations and L2 token calls from keys the seeder just created. The environment's
+      # operations funder tops them up here, so the rollout does not wait for someone to fund them.
+      - name: Fund registrar keys from the operations funder
+        if: inputs.stage == 'provision'
+        run: |
+          set -euo pipefail
+          printf '%s' "$TEE_BRIDGE_REFERENCE" | jq -e '{path, sha256}' > "$RUNNER_TEMP/tee-bridge-ref.json"
+          source deployer/bash/shared/load_deploy_env.sh L1_RPC_URL AZTEC_NODE_API_KEY OPERATIONS_FUNDER_PRIVATE_KEY
+          eval "$(node deployer/dist/cli.js select_l2 "$ENCLAVE_RELEASE_BUCKET" "$RUNNER_TEMP/tee-bridge-ref.json")"
+          export RELEASE_BUCKET=$ENCLAVE_RELEASE_BUCKET
+          outputs="$RUNNER_TEMP/tee-infra/services-outputs.json"
+          node deployer/dist/cli.js fund_l1_key "$(jq -er '.secret_arns.value["registrar/l1-private-key"]' "$outputs")" \
+            200000000000000000 500000000000000000
+          node deployer/dist/cli.js fund_l2_account "$(jq -er '.secret_arns.value["registrar/operator"]' "$outputs")" \
+            initializerless 10000000000000000000 100000000000000000000
+
       - name: Start TEE registrar
         if: inputs.stage == 'provision'
         run: bash deployer/bash/tee/apply_tee.sh services "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra" all 1

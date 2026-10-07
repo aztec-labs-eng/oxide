@@ -165,6 +165,11 @@ jobs:
           corepack yarn deploy seed_aws_params "$TARGET_ENVIRONMENT" \
             --unit "$RELAYER_ID" --kind relayer --secrets-only
           corepack yarn deploy relayer_check_secrets "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
+          # The environment's operations funder tops up the relayer's L1 key, which pays for its submissions.
+          source deployer/bash/shared/load_deploy_env.sh L1_RPC_URL OPERATIONS_FUNDER_PRIVATE_KEY
+          node deployer/dist/cli.js fund_l1_key \
+            "$(jq -er '.secret_arns.value["l1-private-key"]' "$RUNNER_TEMP/relayer/foundation-outputs.json")" \
+            50000000000000000 100000000000000000
       - name: Publish relayer image
         run: corepack yarn deploy relayer_publish_image "$RUNNER_TEMP/relayer"
       - name: Apply relayer runtime
