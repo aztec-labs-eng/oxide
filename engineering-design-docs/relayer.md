@@ -90,8 +90,8 @@ This section uses these terms:
 ### Evaluation sequence
 
 1. Simulate `OperationExecutor::execute` with `minPayout = 0`, `gasToCover = 0` and `tokenWeiPerEth = 0`. The result is `payout`, the amount that the operation sends to the relayer.
-2. Estimate the gas of `execute` with `minPayout = payout`. Add 768 gas for the two nonzero arguments in the sent transaction. The result is the gas limit.
-3. Simulate `execute` again with `minPayout = payout`. Add the same 768 gas to the gas that it uses after refunds. The result is `gasToCover`.
+2. Estimate the gas of `execute` with `minPayout = payout`. Add calldata padding for the two nonzero arguments in the sent transaction. The result is the gas limit.
+3. Simulate `execute` again with `minPayout = payout`. Add the same calldata padding to the gas that it uses after refunds. The result is `gasToCover`.
 4. If `payout < gasToCover × (baseFee + tip)`, defer the operation and evaluate it again later.
 5. Send `execute` with the gas limit from step 2, `minPayout = 0`, `gasToCover` from step 3, and `tokenWeiPerEth` from the Chainlink ETH/USD price.
 
@@ -107,7 +107,7 @@ Step 1 measures the payout without a revert from the gas cost or from `minPayout
 - A call can use only 63/64 of the remaining gas (EIP-150), and the caller keeps the other 1/64. At a low gas limit, the work runs out of gas and uses all of its gas. The target continues in the catch on the 1/64 that it kept.
 - If the payout on the cheaper path covers the gas, the relayer gets a payout for an operation whose work did not run, and marks the operation as executed.
 
-With `minPayout = payout`, a path that pays less than the quoted payout reverts during the estimate. Thus the gas limit is sufficient for the quoted path. This check does not find a skipped call that does not change the payout.
+With `minPayout = payout`, the estimate reverts on any path that pays less than the quoted payout.
 
 #### Why step 5 sets `minPayout = 0`
 
