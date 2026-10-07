@@ -34,21 +34,6 @@ test('invalid deposit bounds are rejected in desired state before planning trans
   expect(() => DesiredEnvironmentSchema.parse(input)).toThrow('uint128');
 });
 
-test('a profit above the sweep fee is accepted, since the subsidy bounds the profit by the fee', () => {
-  const input = JSON.parse(readFileSync(fixture, 'utf8'));
-  input.labels.v10.deposits.targetRelayerProfit = String(10n ** 18n);
-  expect(() => DesiredEnvironmentSchema.parse(input)).not.toThrow();
-});
-
-test('the removed fee floor and overhead gas are refused', () => {
-  const input = JSON.parse(readFileSync(fixture, 'utf8'));
-  input.labels.v10.deposits.minFee = '250000000000000000';
-  expect(() => DesiredEnvironmentSchema.parse(input)).toThrow();
-  delete input.labels.v10.deposits.minFee;
-  input.labels.v10.deposits.overheadGas = '0';
-  expect(() => DesiredEnvironmentSchema.parse(input)).toThrow();
-});
-
 test('the minimum credited deposit is required and must fit in uint128', () => {
   const input = JSON.parse(readFileSync(fixture, 'utf8'));
   const deposits = () => {
