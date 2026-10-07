@@ -109,8 +109,9 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
 
   let teeSigner: RegisteredTeeSigner | undefined;
   if (opts.tee) {
-    teeSigner = await loadTeeSigner(portal!);
-    console.log(`TEE signer: eth=${teeSigner.ethAddress.toString()}`);
+    const fleetSigner = await loadTeeSigner(portal!);
+    console.log(`TEE signer: eth=${fleetSigner.enclave.ethAddress.toString()}`);
+    teeSigner = fleetSigner;
   }
 
   let l2Token: OxideTokenContract | undefined;

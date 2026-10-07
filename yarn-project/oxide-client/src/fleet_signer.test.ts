@@ -197,8 +197,8 @@ describe('FleetSigner.connect', () => {
 
   it('pins the enclave the portal registered these exact keys for', async () => {
     const signer = await connect();
-    expect(signer.encryptionPublicKey.x).toEqual(attestation.userData.encPubKeyX);
-    expect(signer.ethAddress).toEqual(signer.enclave.ethAddress);
+    expect(signer.enclave.encryptionPublicKey.x).toEqual(attestation.userData.encPubKeyX);
+    expect(signer.enclave.ethAddress).toEqual(addressOf(attestation));
     expect(signer.enclave.registrationLeafIndex).toBe(REGISTRATION_LEAF_INDEX);
   });
 
@@ -223,7 +223,7 @@ describe('FleetSigner addressing', () => {
     await expect(signer.signTokenOperation(OPERATION)).rejects.toThrow(EnclaveRejected);
 
     expect(fleet.seen[0]).toMatchObject({ kind: 'attestation', teeHeader: undefined });
-    expect(fleet.seen[1]).toMatchObject({ kind: 'sealed', teeHeader: signer.ethAddress.toString() });
+    expect(fleet.seen[1]).toMatchObject({ kind: 'sealed', teeHeader: signer.enclave.ethAddress.toString() });
   });
 });
 
@@ -308,7 +308,7 @@ describe('FleetSigner retry policy', () => {
     try {
       await firstArrived.promise;
       await expect(patientSigner.signTokenOperation(OPERATION)).rejects.toThrow(EnclaveRejected);
-      expect(patientSigner.ethAddress).toEqual(addressOf(otherAttestation));
+      expect(patientSigner.enclave.ethAddress).toEqual(addressOf(otherAttestation));
     } finally {
       releaseFirst.resolve();
     }

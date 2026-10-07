@@ -44,6 +44,7 @@ import {
 } from '@oxide/oxide-lib/refund_auth_message.js';
 import { type RefundAuthorization, verifyRefundAuthorization } from '@oxide/oxide-lib/refund_authorization.js';
 import {
+  type EnclaveIdentity,
   FrozenDepositRefundFinalizationInput,
   FrozenDepositRefundFinalizationOutput,
   FrozenNotesRefundFinalizationInput,
@@ -114,7 +115,7 @@ function verifyK1NoteSignature(signature: K1NoteSignature, digest: Fr, publicKey
   return verifyEcdsa(rs, digest.toBuffer(), pub);
 }
 
-export class LocalTeeSigner implements TeeSigner {
+export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
   public readonly publicKey: SecpPublicKey;
   private readonly ecdsaSigner: SignerWithBudget;
   constructor(

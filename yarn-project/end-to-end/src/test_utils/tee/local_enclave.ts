@@ -2,6 +2,7 @@ import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import type { RegisteredSignTokenOperationOutput, RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import type {
+  EnclaveIdentity,
   FrozenDepositRefundFinalizationInput,
   FrozenDepositRefundFinalizationOutput,
   FrozenNotesRefundFinalizationInput,
@@ -17,7 +18,7 @@ import type {
 import type { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 /** An in-process enclave registered on a `TeeRegistry`: the test counterpart of `PinnedEnclave`. */
-export class LocalEnclave implements RegisteredTeeSigner {
+export class LocalEnclave implements RegisteredTeeSigner, EnclaveIdentity {
   constructor(
     readonly signer: LocalTeeSigner,
     readonly registrationLeafIndex: bigint,
