@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Measurement-only forge wrapper. run_suite.sh points FORGE_BIN here.
+# Runs the code point's pinned forge (GLAM_FORGE_REAL). For `forge script ... --broadcast` it adds
+# --skip-simulation: pinned forge 1.4.1 simulates on Osaka rules and sets gas limits too low for Amsterdam.
+# Skipping the simulation makes forge take each limit from the node's eth_estimateGas. Gas used does not change.
+set -u
+args=("$@")
+if [ "${1:-}" = script ] && printf '%s\n' "$@" | grep -qx -- --broadcast; then
+  args+=(--skip-simulation)
+fi
+exec "$GLAM_FORGE_REAL" "${args[@]}"

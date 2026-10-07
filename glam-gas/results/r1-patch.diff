@@ -1,0 +1,34 @@
+diff --git a/l1-contracts/src/periphery/RegistrationController.sol b/l1-contracts/src/periphery/RegistrationController.sol
+index 892dc444..e7a054ad 100644
+--- a/l1-contracts/src/periphery/RegistrationController.sol
++++ b/l1-contracts/src/periphery/RegistrationController.sol
+@@ -27,9 +27,9 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
+   );
+ 
+   IEntryPoint public constant ENTRY_POINT = ERC4337Utils.ENTRYPOINT_V08;
+-  uint256 public constant R1_INSTALL_VERIFICATION_GAS = 50_000;
+-  uint256 public constant R1_INSTALL_CALL_GAS_BASE = 85_000;
+-  uint256 public constant R1_INSTALL_CALL_GAS_PER_WORD = 30_000;
++  uint256 public constant R1_INSTALL_VERIFICATION_GAS = 1_000_000;
++  uint256 public constant R1_INSTALL_CALL_GAS_BASE = 2_000_000;
++  uint256 public constant R1_INSTALL_CALL_GAS_PER_WORD = 100_000;
+ 
+   INameRegistry public immutable NAME_REGISTRY;
+   address public immutable override SIPA_FACTORY;
+diff --git a/yarn-project/l1-contracts/src/r1_install.ts b/yarn-project/l1-contracts/src/r1_install.ts
+index 09214444..dd7334e7 100644
+--- a/yarn-project/l1-contracts/src/r1_install.ts
++++ b/yarn-project/l1-contracts/src/r1_install.ts
+@@ -4,9 +4,9 @@ import { type R1PublicKeyArg, encodeAddAuthKey } from './account.js';
+ import { type PackedUserOperation, packU128LimbsToBytes32 } from './entrypoint.js';
+ 
+ // Mirror `RegistrationController.R1_INSTALL_*`.
+-export const R1_INSTALL_VERIFICATION_GAS = 50_000n;
+-export const R1_INSTALL_CALL_GAS_BASE = 85_000n;
+-export const R1_INSTALL_CALL_GAS_PER_WORD = 30_000n;
++export const R1_INSTALL_VERIFICATION_GAS = 1_000_000n;
++export const R1_INSTALL_CALL_GAS_BASE = 2_000_000n;
++export const R1_INSTALL_CALL_GAS_PER_WORD = 100_000n;
+ 
+ // Metadata of 32 bytes or more also writes a length word.
+ export function r1InstallCallGas(metadata: Hex): bigint {

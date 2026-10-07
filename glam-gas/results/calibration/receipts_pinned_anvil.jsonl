@@ -1,0 +1,15 @@
+{"fork_mode":0,"pinned":true,"anvil":"1.4.1-v1.4.1","hardfork":"osaka","label":"deploy_GasProbe","gasUsed":165619}
+{"fork_mode":0,"pinned":true,"anvil":"1.4.1-v1.4.1","hardfork":"osaka","label":"code_bytes_GasProbe","gasUsed":520}
+{"fork_mode":0,"pinned":true,"anvil":"1.4.1-v1.4.1","hardfork":"osaka","label":"blob_0","gasUsed":54398}
+{"fork_mode":0,"pinned":true,"anvil":"1.4.1-v1.4.1","hardfork":"osaka","label":"blob_1024","gasUsed":259293}
+{"fork_mode":0,"pinned":true,"anvil":"1.4.1-v1.4.1","hardfork":"osaka","label":"blob_8192","gasUsed":1693691}
+{"fork_mode":0,"pinned":true,"anvil":"1.4.1-v1.4.1","hardfork":"osaka","label":"noop","gasUsed":21227}
+{"fork_mode":0,"pinned":true,"anvil":"1.4.1-v1.4.1","hardfork":"osaka","label":"grow_0","gasUsed":21890}
+{"fork_mode":0,"pinned":true,"anvil":"1.4.1-v1.4.1","hardfork":"osaka","label":"grow_1","gasUsed":44013}
+{"fork_mode":0,"pinned":true,"anvil":"1.4.1-v1.4.1","hardfork":"osaka","label":"grow_10","gasUsed":244740}
+{"fork_mode":0,"pinned":true,"anvil":"1.4.1-v1.4.1","hardfork":"osaka","label":"grow_50","gasUsed":1136872}
+{"fork_mode":0,"pinned":true,"anvil":"1.4.1-v1.4.1","hardfork":"osaka","label":"seed_50","gasUsed":1136748}
+{"fork_mode":0,"pinned":true,"anvil":"1.4.1-v1.4.1","hardfork":"osaka","label":"reset_0","gasUsed":21860}
+{"fork_mode":0,"pinned":true,"anvil":"1.4.1-v1.4.1","hardfork":"osaka","label":"reset_1","gasUsed":26991}
+{"fork_mode":0,"pinned":true,"anvil":"1.4.1-v1.4.1","hardfork":"osaka","label":"reset_10","gasUsed":75222}
+{"fork_mode":0,"pinned":true,"anvil":"1.4.1-v1.4.1","hardfork":"osaka","label":"reset_50","gasUsed":289582}

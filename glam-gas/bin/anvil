@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Measurement-only anvil shim. Point ANVIL_BIN at this file.
+#
+# Env:
+#   GLAM_FOUNDRY_BIN  directory with the official Foundry binaries (anvil, cast).
+#   GLAM_HARDFORK     hardfork to force, for example osaka or amsterdam. Replaces any --hardfork arg.
+#   GLAM_FORK_MODE    1 (default): run anvil in fork mode against a hidden local base anvil.
+#                     Anvil only loads the gas params of the chosen spec in fork mode
+#                     (foundry crates/anvil/src/config.rs: non-fork setup sets cfg.spec only).
+#                     0: run anvil directly (control runs).
+#   GLAM_RECORD_DIR   if set, start recorder.py against the anvil. It writes <dir>/<GLAM_SUITE>.<pid>.jsonl.
+#                     On exit the shim waits for the recorder to drain before it stops anvil.
+#   GLAM_META         JSON object written as the first line of the record file.
+#   GLAM_GAS_LIMIT    block gas limit (default 200000000). Replaces any --gas-limit arg. Aztec setup() asks for
+#                     45M, but on Amsterdam its 24 KB library deploys need about 37M each and forge adds 30%.
+#                     Sepolia runs at 85M. The block gas limit does not change gas used.
+#   GLAM_PROXY        1 (default): put call_proxy.py in front of anvil. It fixes anvil's wrong 21,000 estimate
+#                     for value transfers to new accounts on Amsterdam, and measures each eth_call that matches
+#                     GLAM_CALL_SELECTORS (comma list of 4-byte selectors) into <dir>/<GLAM_SUITE>.<pid>.calls.jsonl.
+#                     The shim prints the proxy port in its "Listening on" line, so callers connect to the proxy.
+set -u
+: "${GLAM_FOUNDRY_BIN:?}" "${GLAM_HARDFORK:?}"
+FORK_MODE=${GLAM_FORK_MODE:-1}
+ANVIL="$GLAM_FOUNDRY_BIN/anvil"
+export FOUNDRY_DISABLE_NIGHTLY_WARNING=1
+
+args=()
+chain_id=31337
+gas_limit=
+req_port=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --hardfork) shift 2; continue ;;
+    --chain-id) chain_id=$2 ;;
+    --gas-limit) shift 2; continue ;;
+    --port) req_port=$2 ;;
+  esac
+  args+=("$1"); shift
+done
+gas_limit=${GLAM_GAS_LIMIT:-200000000}
+args+=(--hardfork "$GLAM_HARDFORK" --gas-limit "$gas_limit")
+
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+base_log=$(mktemp)
+fork_log=$(mktemp)
+base_args=(--host 127.0.0.1 --port 0 --chain-id "$chain_id" --hardfork "$GLAM_HARDFORK")
+[ -n "$gas_limit" ] && base_args+=(--gas-limit "$gas_limit")
+if [ "$FORK_MODE" = 1 ]; then
+"$ANVIL" "${base_args[@]}" >"$base_log" 2>&1 &
+base_pid=$!
+else
+base_pid=
+echo "Listening on 127.0.0.1:0" >"$base_log"
+fi
+fork_pid=
+rec_pid=
+cleanup() {
+  if [ -n "$rec_pid" ]; then kill -TERM "$rec_pid" 2>/dev/null; wait "$rec_pid" 2>/dev/null; fi
+  [ -n "${proxy_pid:-}" ] && kill "$proxy_pid" 2>/dev/null
+  [ -n "$fork_pid" ] && kill "$fork_pid" 2>/dev/null
+  [ -n "$base_pid" ] && kill "$base_pid" 2>/dev/null
+  rm -f "$base_log" "$fork_log"
+}
+trap cleanup EXIT
+trap 'exit 0' INT TERM
+base_port=
+for _ in $(seq 200); do
+  base_port=$(sed -n 's/.*Listening on [^:]*:\([0-9]*\).*/\1/p' "$base_log" | head -1)
+  [ -n "$base_port" ] && break
+  sleep 0.05
+done
+[ -n "$base_port" ] || { cat "$base_log" >&2; exit 1; }
+# Mainnet and Sepolia already have Multicall3. Aztec setup() deploys it on a fresh chain with the canonical
+# presigned tx, whose fixed 1,000,000 gas limit is too low on Amsterdam (code bytes cost 1,530 each).
+# Predeploy it on the base chain for both rule sets, so setup() finds it as on a real network.
+if [ "$FORK_MODE" = 1 ]; then
+  python3 -I -c 'import json,sys,urllib.request; urllib.request.urlopen(urllib.request.Request(sys.argv[1], json.dumps({"jsonrpc":"2.0","id":1,"method":"anvil_setCode","params":["0xcA11bde05977b3631167028862bE2a173976CA11", open(sys.argv[2]).read().strip()]}).encode(), {"content-type":"application/json"})).read()' "http://127.0.0.1:$base_port" "$HERE/lib/multicall3.code"
+fi
+fork_args=()
+[ "$FORK_MODE" = 1 ] && fork_args=(--fork-url "http://127.0.0.1:$base_port")
+if [ "${GLAM_PROXY:-1}" = 1 ] && [ -n "${GLAM_RECORD_DIR:-}" ]; then
+  proxy_port=$(python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
+  "$ANVIL" "${fork_args[@]}" "${args[@]}" > >(tee "$fork_log" | sed -u "/Listening on/d") 2>&1 &
+else
+  "$ANVIL" "${fork_args[@]}" "${args[@]}" > >(tee "$fork_log") 2>&1 &
+fi
+fork_pid=$!
+if [ -n "${GLAM_RECORD_DIR:-}" ]; then
+  port=
+  [ "$req_port" != 0 ] && port=$req_port
+  for _ in $(seq 400); do
+    [ -n "$port" ] && break
+    port=$(sed -n 's/.*Listening on [^:]*:\([0-9]*\).*/\1/p' "$fork_log" | head -1)
+    [ -n "$port" ] && break
+    sleep 0.05
+  done
+  if [ -n "$port" ]; then
+    mkdir -p "$GLAM_RECORD_DIR"
+    out="$GLAM_RECORD_DIR/${GLAM_SUITE:-suite}.$$.jsonl"
+    meta=${GLAM_META:-"{}"}
+    python3 -I -c 'import json,sys; m=json.loads(sys.argv[1]); m.update(event="meta", anvil_args=sys.argv[2:]); print(json.dumps(m))' "$meta" "${args[@]}" "fork_mode=$FORK_MODE" >"$out"
+    python3 -I "$HERE/recorder.py" "http://127.0.0.1:$port" "$out" &
+    rec_pid=$!
+    if [ -n "${proxy_port:-}" ]; then
+      python3 -I "$HERE/call_proxy.py" "$proxy_port" "http://127.0.0.1:$port" "${out%.jsonl}.calls.jsonl" "${GLAM_CALL_SELECTORS:-}" &
+      proxy_pid=$!
+      for _ in $(seq 200); do
+        python3 -I -c 'import socket,sys; socket.create_connection(("127.0.0.1",int(sys.argv[1])),0.2)' "$proxy_port" 2>/dev/null && break
+        sleep 0.05
+      done
+      echo "Listening on 127.0.0.1:$proxy_port"
+    fi
+  fi
+fi
+wait "$fork_pid"

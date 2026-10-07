@@ -1,0 +1,8 @@
+probe/out/
+probe/cache/
+__pycache__/
+results/raw/
+results/logs/
+results/control-harness-v1/
+results/build-*.log
+results/pipeline.log

@@ -1,0 +1,2 @@
+{"source": "sepolia-pre", "block": "0xb4e9d0", "mode": "bisect", "label": "deploy_GasProbe", "gas": 226176, "error": null}
+{"source": "sepolia-pre", "block": "0xb4e9d0", "mode": "bisect", "label": "blob_0", "gas": 54398, "error": null}

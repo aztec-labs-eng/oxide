@@ -1,0 +1,13 @@
+{"source": "sepolia-pre", "block": "0xb4e9d0", "mode": "bisect", "label": "deploy_GasProbe", "gas": 165619, "error": null}
+{"source": "sepolia-pre", "block": "0xb4e9d0", "mode": "bisect", "label": "blob_0", "gas": 54398, "error": null}
+{"source": "sepolia-pre", "block": "0xb4e9d0", "mode": "bisect", "label": "blob_1024", "gas": 259293, "error": null}
+{"source": "sepolia-pre", "block": "0xb4e9d0", "mode": "bisect", "label": "blob_8192", "gas": 1693691, "error": null}
+{"source": "sepolia-pre", "block": "0xb4e9d0", "mode": "bisect", "label": "noop", "gas": 21227, "error": null}
+{"source": "sepolia-pre", "block": "0xb4e9d0", "mode": "bisect", "label": "grow_0", "gas": 21890, "error": null}
+{"source": "sepolia-pre", "block": "0xb4e9d0", "mode": "bisect", "label": "grow_1", "gas": 44013, "error": null}
+{"source": "sepolia-pre", "block": "0xb4e9d0", "mode": "bisect", "label": "grow_10", "gas": 244740, "error": null}
+{"source": "sepolia-pre", "block": "0xb4e9d0", "mode": "bisect", "label": "grow_50", "gas": 1136872, "error": null}
+{"source": "sepolia-pre", "block": "0xb4e9d0", "mode": "bisect", "label": "reset_0", "gas": 21860, "error": null}
+{"source": "sepolia-pre", "block": "0xb4e9d0", "mode": "bisect", "label": "reset_1", "gas": 26991, "error": null}
+{"source": "sepolia-pre", "block": "0xb4e9d0", "mode": "bisect", "label": "reset_10", "gas": 75222, "error": null}
+{"source": "sepolia-pre", "block": "0xb4e9d0", "mode": "bisect", "label": "reset_50", "gas": 289582, "error": null}
