@@ -5,7 +5,7 @@
 # ships it to the host and runs it over SSM. Idempotent: safe to re-run on a live host.
 #
 # The image is RUN as a container, not extracted and run with the host's node:
-# each service then keeps its image's own glibc + native addons. @aztec/bb.js's
+# each service then keeps its image's own glibc + native addons. @aztec-foundation/bb.js's
 # native module is compiled against the image's (newer) glibc and fails to dlopen
 # against the host's older one, so the resolver watcher only works containerized.
 #

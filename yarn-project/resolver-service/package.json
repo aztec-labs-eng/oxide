@@ -17,14 +17,14 @@
   },
   "dependencies": {
     "@aws-sdk/client-secrets-manager": "^3.1045.0",
-    "@aztec/accounts": "5.3.0-nightly.20260926",
-    "@aztec/aztec.js": "5.3.0-nightly.20260926",
-    "@aztec/constants": "5.3.0-nightly.20260926",
-    "@aztec/foundation": "5.3.0-nightly.20260926",
-    "@aztec/kv-store": "5.3.0-nightly.20260926",
-    "@aztec/noir-contracts.js": "5.3.0-nightly.20260926",
-    "@aztec/stdlib": "5.3.0-nightly.20260926",
-    "@aztec/wallets": "5.3.0-nightly.20260926",
+    "@aztec-labs/accounts": "6.0.0-nightly.20261007",
+    "@aztec-labs/aztec.js": "6.0.0-nightly.20261007",
+    "@aztec-labs/constants": "6.0.0-nightly.20261007",
+    "@aztec-labs/foundation": "6.0.0-nightly.20261007",
+    "@aztec-labs/kv-store": "6.0.0-nightly.20261007",
+    "@aztec-labs/noir-contracts.js": "6.0.0-nightly.20261007",
+    "@aztec-labs/stdlib": "6.0.0-nightly.20261007",
+    "@aztec-labs/wallets": "6.0.0-nightly.20261007",
     "@oxide/l1-contracts": "workspace:^",
     "@oxide/noir-contracts.js": "workspace:^",
     "@oxide/oxide-client": "workspace:^",
@@ -36,7 +36,7 @@
     "ioredis": "^5.6.1",
     "pg": "^8.16.0",
     "secp256k1": "^5.0.1",
-    "viem": "npm:@aztec/viem@2.38.2"
+    "viem": "npm:@aztec/viem@2.38.3"
   },
   "devDependencies": {
     "@jest/globals": "^30.0.0",

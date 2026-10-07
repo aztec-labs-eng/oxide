@@ -1,5 +1,5 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { describe, expect, it } from '@jest/globals';
 
@@ -10,6 +10,7 @@ const PORTAL = '0x0000000000000000000000000000000000000001';
 const OTHER_PORTAL = '0x0000000000000000000000000000000000000010';
 const THIRD_PORTAL = '0x0000000000000000000000000000000000000011';
 const L2_TOKEN = '0x' + '11'.repeat(32);
+const TOKEN = '0x0000000000000000000000000000000000000006';
 const BROADCASTER = '0x' + '22'.repeat(32);
 const OPERATION_EXECUTOR = '0x0000000000000000000000000000000000000004';
 const PLAIN_WITHDRAWAL_EXECUTOR = '0x0000000000000000000000000000000000000009';
@@ -24,6 +25,7 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
     withdrawalProtocol: 'l1-operation',
     portal: PORTAL,
     l2Token: L2_TOKEN,
+    token: TOKEN,
     rollupVersion: '4',
     enclaveUrl: ENCLAVE_URL,
     l2Broadcaster: BROADCASTER,
@@ -61,6 +63,7 @@ describe('resolveDeploymentEnvManifest', () => {
     expect(publicConfig.portal).toBeInstanceOf(EthAddress);
     expect(publicConfig.portal.toString()).toBe(PORTAL);
     expect(publicConfig.l2Token).toBeInstanceOf(AztecAddress);
+    expect(publicConfig.token.toString()).toBe(TOKEN);
     expect(publicConfig.rollupVersion).toBe(4n);
     expect(publicConfig.enclaveUrl).toBe(ENCLAVE_URL);
     expect(publicConfig.broadcaster.toString()).toBe(BROADCASTER);

@@ -248,3 +248,9 @@ variable "state_kms_alias" {
   type        = string
   default     = "alias/oxide-infra-tfstate"
 }
+
+variable "global_otel_endpoint" {
+  description = "OTLP/HTTP base URL of the global Aztec collector. Null disables global metrics forwarding for this env. Requires the operator-created SSM parameter /oxide/<env>/secrets/global-otel-api-key."
+  type        = string
+  default     = null
+}

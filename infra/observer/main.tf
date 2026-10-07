@@ -99,7 +99,7 @@ resource "aws_lambda_function" "observer" {
   environment {
     variables = {
       OXIDE_DEPLOYMENT_ENV_MANIFEST_URL                = data.aws_ssm_parameter.manifest_url.insecure_value
-      OXIDE_L1_OBSERVER_L1_RPC_SECRET_ID               = "oxide/${var.deployment_env}/l1-rpc-url"
+      OXIDE_L1_OBSERVER_L1_RPC_SECRET_ID               = "oxide/${var.deployment_env}/l1-metrics-rpc-url"
       OXIDE_L1_OBSERVER_STATE_PARAMETER                = "/oxide/${var.deployment_env}/runtime/l1-observer/state"
       OXIDE_L1_OBSERVER_VERSION                        = substr(split("@sha256:", var.image)[1], 0, 12)
       OXIDE_L1_OBSERVER_VERSIONS_PARAMETER_PREFIX      = "/oxide/${var.deployment_env}/versions"

@@ -1,23 +1,22 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import type { AztecNode } from '@aztec/aztec.js/node';
-import type { ViemPublicClient } from '@aztec/ethereum/types';
-import type { EthAddress } from '@aztec/foundation/eth-address';
-import { type Logger, createLogger } from '@aztec/foundation/log';
-import { RunningPromise } from '@aztec/foundation/running-promise';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import type { AztecNode } from '@aztec-labs/aztec.js/node';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { type Logger, createLogger } from '@aztec-labs/foundation/log';
+import { RunningPromise } from '@aztec-labs/foundation/running-promise';
 
 import type { SanctionsList } from '@oxide/watcher-lib/sanctions';
 
+import type { PublicClient } from 'viem';
+
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
-import type { L1SubmissionBatcher } from '../l1_submission_batcher.js';
 import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
-import type { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { StateStore } from '../state/types.js';
 import { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';
 import { L1OperationScreener } from './l1_operation_screener.js';
 import { L1OperationSyncer } from './l1_operation_syncer.js';
 import { PredicateScreener, type PredicateScreenerConfig } from './predicate_screener.js';
-import { L1OperationSubmitter } from './submitter.js';
+import { L1OperationSubmitter, type L1OperationSubmitterDeps } from './submitter.js';
 import type { WithdrawalCompletion } from './withdrawal_completion.js';
 
 export const DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS = 10_000;
@@ -27,22 +26,21 @@ export const DEFAULT_LOG_SCAN_WINDOW = 1_000n;
 
 export interface L1OperationRelayerConfig {
   node: AztecNode;
-  publicClient: ViemPublicClient;
+  publicClient: PublicClient;
   store: StateStore;
   broadcaster: AztecAddress;
-  payoutToken: EthAddress;
-  supportedTokens: EthAddress[];
+  payoutTokens: EthAddress[];
+  watchedTokens: EthAddress[];
   logScanWindow?: bigint;
   l1OperationsSubmission: L1OperationsSubmissionConfig;
   allowUnprofitable?: boolean;
   /** OperationExecutor that operations submit through; the env registry's published executor for the version. */
   executor: EthAddress;
-  l1TxUtils: RelayerL1TxUtils;
+  l1TxQueue: L1OperationSubmitterDeps['l1TxQueue'];
   /** The list every address an operation touches is screened against before it is executed. */
   sanctionsList: SanctionsList;
   /** When set, addresses the Predicate policy declines also block the operation. */
   predicate?: PredicateScreenerConfig;
-  l1SubmissionBatcher?: L1SubmissionBatcher;
   withdrawalCompletion: WithdrawalCompletion;
   priceOracle: ChainlinkPriceOracle;
   telemetry?: RelayerTelemetry;
@@ -75,12 +73,12 @@ export class L1OperationRelayer {
       node: config.node,
       store: config.store,
       broadcaster: config.broadcaster,
-      payoutToken: config.payoutToken,
-      supportedTokens: config.supportedTokens,
+      payoutTokens: config.payoutTokens,
+      watchedTokens: config.watchedTokens,
       balanceWatcher: new BalanceWatcher({
         publicClient: config.publicClient,
         store: config.store,
-        tokens: config.supportedTokens,
+        tokens: config.watchedTokens,
         logWindow: config.logScanWindow ?? DEFAULT_LOG_SCAN_WINDOW,
         maxAgeMs: config.l1OperationsSubmission.maxPendingAgeMs,
         telemetry: config.telemetry,
@@ -98,8 +96,8 @@ export class L1OperationRelayer {
 
     const submitter = new L1OperationSubmitter({
       executor: config.executor,
-      l1TxUtils: config.l1TxUtils,
-      l1SubmissionBatcher: config.l1SubmissionBatcher,
+      client: config.publicClient,
+      l1TxQueue: config.l1TxQueue,
       store: config.store,
       priceOracle: config.priceOracle,
       screener: new L1OperationScreener(

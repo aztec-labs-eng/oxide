@@ -1,9 +1,9 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import { L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
-import { MembershipWitness } from '@aztec/foundation/trees';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { EthAddress } from '@aztec/stdlib/block';
-import { BlockHeader } from '@aztec/stdlib/tx';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec-labs/constants';
+import { MembershipWitness } from '@aztec-labs/foundation/trees';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { EthAddress } from '@aztec-labs/stdlib/block';
+import { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import { type RpcMethod, decodeRequest, encodeRequest, parseParams } from '@oxide/oxide-lib/codec.js';
 import { PortalLink, type TokenOperation } from '@oxide/oxide-lib/types.js';

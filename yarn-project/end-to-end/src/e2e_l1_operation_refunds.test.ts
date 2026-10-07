@@ -1,9 +1,7 @@
-import { EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { InboxContract } from '@aztec/ethereum/contracts';
-import { defaultL1TxUtilsConfig } from '@aztec/ethereum/l1-tx-utils';
-import { retryUntil } from '@aztec/foundation/retry';
+import { EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import {
   OperationExecutorAbi,
@@ -27,16 +25,15 @@ import {
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { type Address, type Hex, createTestClient, decodeFunctionData, hexToBigInt, http, toHex } from 'viem';
+import { type Address, type Hex, decodeFunctionData, hexToBigInt, toHex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { foundry } from 'viem/chains';
 
+import { setNextL1BaseFee } from './test_utils/l1/gas.js';
 import { getL1PrivateKey, getL1RpcUrl } from './test_utils/l1/l1.js';
 import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/l1/price_feed_stub.js';
 import { Portal, plainExecutorCall } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
-import { buildInboxSiblingPath } from './test_utils/rollup/inbox.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 300_000;
@@ -45,7 +42,8 @@ const TOTAL_PORTAL_BALANCE = 3n * REFUND_AMOUNT;
 const SUBSIDY_BUDGET = 1_000_000n * 10n ** 18n;
 const MAX_SUBSIDY_PER_REFUND = 100_000n * 10n ** 18n;
 const L1_OPERATIONS_POLL_INTERVAL_MS = 1_000;
-const GAS_PRICE_WEI = 100_000_000n;
+// The relayer's fee ceiling: anvil's minimum suggested tip of 1 gwei on a zero base fee, plus the 6.25% headroom.
+const GAS_PRICE_WEI = 1_062_500_000n;
 // The verifier's errors decode the refusal of a proof that the portal passes on to it.
 const REPLAY_ABI = [...OxidePortalAbi, ...UnprocessedDepositRefundVerifierAbi];
 
@@ -64,11 +62,11 @@ function aliasedByTheModulus(nullifier: Hex): Hex {
 }
 
 describe.each([
-  { funding: 'tip-funded', refundTip: 10n ** 18n, subsidyRequired: false, budget: SUBSIDY_BUDGET, executes: true },
+  { funding: 'tip-funded', refundTip: 10n ** 19n, subsidyRequired: false, budget: SUBSIDY_BUDGET, executes: true },
   // This tip covers the overhead and fee reserve, but cannot fund execution without the subsidy.
   {
     funding: 'subsidy-dependent',
-    refundTip: 10n ** 17n,
+    refundTip: 375n * 10n ** 16n,
     subsidyRequired: true,
     budget: SUBSIDY_BUDGET,
     executes: true,
@@ -83,7 +81,6 @@ describe.each([
   let relayerAddress: Address;
   const refunds = new Map<RefundKind, BroadcastRefund>();
   const logger = getLogger();
-  const previousGasPriceMax = defaultL1TxUtilsConfig.maxGwei;
 
   jest.setTimeout(TIMEOUT);
 
@@ -92,7 +89,7 @@ describe.each([
     logger.info('Rollup setup complete');
     const { accounts, aztecNode, deployL1ContractsValues, wallet } = rollupSetup.context;
     const [alice, bob, carol, dave] = accounts;
-    const { l1Client, l1ContractAddresses } = deployL1ContractsValues;
+    const { l1Client } = deployL1ContractsValues;
     const factory = new PortalFactory(rollupSetup);
 
     portal = await factory.deployPortal({
@@ -116,13 +113,11 @@ describe.each([
     await rollupSetup.waitForReceiptProven(materializeReceipt);
     logger.info('Frozen-note and frozen-deposit state complete');
 
-    logger.info('Creating a deposit that is absorbed by the inbox after the last proven checkpoint');
+    logger.info('Creating a deposit that an L2 block inserts after the last proven checkpoint');
     const unprocessedDepositSecret = Fr.random();
     const unprocessedDeposit = await portal.deposit(dave, REFUND_AMOUNT, unprocessedDepositSecret);
-    const depositCheckpoint = unprocessedDeposit.event!.leafIndex / 1024n + 1n;
-    while ((await portal.getInboxInProgress()) <= depositCheckpoint) {
-      await rollupSetup.advanceL2Block();
-    }
+    await rollupSetup.makeInboxMessageConsumable(unprocessedDeposit.event!.messageKey);
+    expect(await rollupSetup.isL1ToL2MessageProven(unprocessedDeposit.event!.messageKey)).toBe(false);
     logger.info('Unprocessed-deposit state complete');
 
     await portal.freeze();
@@ -188,10 +183,6 @@ describe.each([
           sharedSecretSalt: unprocessedDepositSecret,
           ...daveRefundRecipient,
           messageLeafIndex: unprocessedDeposit.event!.leafIndex,
-          inboxSiblingPath: await buildInboxSiblingPath(
-            new InboxContract(l1Client, l1ContractAddresses.inboxAddress),
-            unprocessedDeposit.event!.leafIndex,
-          ),
         }),
       },
     ];
@@ -202,10 +193,9 @@ describe.each([
     relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
     expect(await portal.token.read.balanceOf([relayerAddress])).toBe(0n);
 
-    const anvil = createTestClient({ mode: 'anvil', chain: foundry, transport: http(getL1RpcUrl(rollupSetup)) });
-    await anvil.setNextBlockBaseFeePerGas({ baseFeePerGas: 0n });
-    // Keep local fees within the subsidy's priority-fee cap. Do not bypass the profitability check.
-    defaultL1TxUtilsConfig.maxGwei = 0.1;
+    // The sequencer and the relayer price their tip on recent blocks. Blocks with no transactions clear the setup
+    // transactions from them, so both tip anvil's minimum suggestion and the relayer pays GAS_PRICE_WEI.
+    await setNextL1BaseFee(rollupSetup, 0n, { mine: true });
 
     relayer = await RelayerHarness.start({
       rollupSetup,
@@ -285,11 +275,7 @@ describe.each([
     try {
       await relayer?.stop();
     } finally {
-      try {
-        await rollupSetup?.teardown();
-      } finally {
-        defaultL1TxUtilsConfig.maxGwei = previousGasPriceMax;
-      }
+      await rollupSetup?.teardown();
     }
   });
 

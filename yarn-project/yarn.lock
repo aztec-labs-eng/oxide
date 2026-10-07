@@ -2017,142 +2017,333 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@aztec/accounts@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/accounts@npm:5.3.0-nightly.20260926"
-  dependencies:
-    "@aztec/aztec.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/entrypoints": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    tslib: "npm:^2.4.0"
-  checksum: 10c0/0bbcdd008ba35660fe004ff000acc1d7bd1350aacfe2986727264e7b357fe5b97b233ba7584a187acfba92be22590d32509967b870d2631dec14a7262c782678
+"@aztec-foundation/bb-avm-sim-darwin-arm64@npm:6.0.0-rc.5":
+  version: 6.0.0-rc.5
+  resolution: "@aztec-foundation/bb-avm-sim-darwin-arm64@npm:6.0.0-rc.5"
+  conditions: os=darwin & cpu=arm64
   languageName: node
   linkType: hard
 
-"@aztec/archiver@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/archiver@npm:5.3.0-nightly.20260926"
+"@aztec-foundation/bb-avm-sim-darwin-x64@npm:6.0.0-rc.5":
+  version: 6.0.0-rc.5
+  resolution: "@aztec-foundation/bb-avm-sim-darwin-x64@npm:6.0.0-rc.5"
+  conditions: os=darwin & cpu=x64
+  languageName: node
+  linkType: hard
+
+"@aztec-foundation/bb-avm-sim-linux-arm64@npm:6.0.0-rc.5":
+  version: 6.0.0-rc.5
+  resolution: "@aztec-foundation/bb-avm-sim-linux-arm64@npm:6.0.0-rc.5"
+  conditions: os=linux & cpu=arm64
+  languageName: node
+  linkType: hard
+
+"@aztec-foundation/bb-avm-sim-linux-x64@npm:6.0.0-rc.5":
+  version: 6.0.0-rc.5
+  resolution: "@aztec-foundation/bb-avm-sim-linux-x64@npm:6.0.0-rc.5"
+  conditions: os=linux & cpu=x64
+  languageName: node
+  linkType: hard
+
+"@aztec-foundation/bb-avm-sim@npm:6.0.0-rc.5":
+  version: 6.0.0-rc.5
+  resolution: "@aztec-foundation/bb-avm-sim@npm:6.0.0-rc.5"
   dependencies:
-    "@aztec/blob-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/blob-lib": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/epoch-cache": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/kv-store": "npm:5.3.0-nightly.20260926"
-    "@aztec/l1-artifacts": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-protocol-circuits-types": "npm:5.3.0-nightly.20260926"
-    "@aztec/protocol-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/standard-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/telemetry-client": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/bb-avm-sim-darwin-arm64": "npm:6.0.0-rc.5"
+    "@aztec-foundation/bb-avm-sim-darwin-x64": "npm:6.0.0-rc.5"
+    "@aztec-foundation/bb-avm-sim-linux-arm64": "npm:6.0.0-rc.5"
+    "@aztec-foundation/bb-avm-sim-linux-x64": "npm:6.0.0-rc.5"
+    "@aztec-foundation/ipc-runtime": "npm:6.0.0-rc.5"
+    msgpackr: "npm:^1.11.2"
+    tslib: "npm:^2.4.0"
+  dependenciesMeta:
+    "@aztec-foundation/bb-avm-sim-darwin-arm64":
+      optional: true
+    "@aztec-foundation/bb-avm-sim-darwin-x64":
+      optional: true
+    "@aztec-foundation/bb-avm-sim-linux-arm64":
+      optional: true
+    "@aztec-foundation/bb-avm-sim-linux-x64":
+      optional: true
+  bin:
+    bb-avm-sim: dest/bin.js
+  checksum: 10c0/ea941553f11551a6b54bbf40c34d5dd6eefc1d97f5ba16831cfdec142bd8de460bee5ac0195888b46b495fc5100fd8a183f30e7c8b83876b366337d503148f4e
+  languageName: node
+  linkType: hard
+
+"@aztec-foundation/bb.js@npm:6.0.0-rc.5":
+  version: 6.0.0-rc.5
+  resolution: "@aztec-foundation/bb.js@npm:6.0.0-rc.5"
+  dependencies:
+    comlink: "npm:^4.4.1"
+    commander: "npm:^12.1.0"
+    idb-keyval: "npm:^6.2.1"
+    msgpackr: "npm:^1.11.2"
+    pako: "npm:^2.1.0"
+    proper-lockfile: "npm:^4.1.2"
+    tslib: "npm:^2.4.0"
+  bin:
+    bb: dest/node/bin/index.js
+  checksum: 10c0/8d6e45235bbd608de34194acee0928259412ef7d83f34ba3c4f888a347551006294346efb047df6572e0a26edbfb91ad4b2306a69643112948c2ff0c58f7875c
+  languageName: node
+  linkType: hard
+
+"@aztec-foundation/cdb@npm:6.0.0-rc.5":
+  version: 6.0.0-rc.5
+  resolution: "@aztec-foundation/cdb@npm:6.0.0-rc.5"
+  dependencies:
+    msgpackr: "npm:^1.11.2"
+    tslib: "npm:^2.4.0"
+  checksum: 10c0/d7030b874f4b962b4658fb937265d2f3a5e39044b5378bbc15239cee9b050fdd6e5f66e55dd4b125a8acb57fe9dea434d71469c598a490503604b59ae33021a1
+  languageName: node
+  linkType: hard
+
+"@aztec-foundation/ipc-runtime@npm:6.0.0-rc.5":
+  version: 6.0.0-rc.5
+  resolution: "@aztec-foundation/ipc-runtime@npm:6.0.0-rc.5"
+  checksum: 10c0/ae15dab782262307a1975566f2397cefee71b952c42fca2c1c3562957b46a12d4aa7927e6662b5ab3e4a7a71e7411912be92af109234afae2baa9a8a8c33b51b
+  languageName: node
+  linkType: hard
+
+"@aztec-foundation/l1-artifacts@npm:6.0.0-rc.5":
+  version: 6.0.0-rc.5
+  resolution: "@aztec-foundation/l1-artifacts@npm:6.0.0-rc.5"
+  dependencies:
+    tslib: "npm:^2.4.0"
+  checksum: 10c0/6e4aa0bdfe6c4dc1fd3517694ecb3f07ea9ba917d900e368170b5f471735ff71a00df370b907f29b95d83e38ce9492cc188ec6c1fcb3083644a35a0375399be9
+  languageName: node
+  linkType: hard
+
+"@aztec-foundation/noir-acvm_js@npm:6.0.0-rc.5":
+  version: 6.0.0-rc.5
+  resolution: "@aztec-foundation/noir-acvm_js@npm:6.0.0-rc.5"
+  checksum: 10c0/afbcd59a1ddc3667244fadae2675654a15562d767b0fddaab4498bbeb989e629237a6116329aa08017243893995e6302673dcc3630ef57078b27c2c59dce8395
+  languageName: node
+  linkType: hard
+
+"@aztec-foundation/noir-noir_codegen@npm:6.0.0-rc.5":
+  version: 6.0.0-rc.5
+  resolution: "@aztec-foundation/noir-noir_codegen@npm:6.0.0-rc.5"
+  dependencies:
+    "@aztec-foundation/noir-types": "npm:6.0.0-rc.5"
+    glob: "npm:^13.0.6"
+    ts-command-line-args: "npm:^2.5.1"
+  bin:
+    noir-codegen: lib/main.js
+  checksum: 10c0/2dd7af0def760e554dcad7f5eac14c1e2de6013e7d0cba541691adcebbfe51f5b9a4512dc8fe22ab57c57a5a090e8cb17fc12ff564433df511b3d39f19c2f0d1
+  languageName: node
+  linkType: hard
+
+"@aztec-foundation/noir-noir_js@npm:6.0.0-rc.5":
+  version: 6.0.0-rc.5
+  resolution: "@aztec-foundation/noir-noir_js@npm:6.0.0-rc.5"
+  dependencies:
+    "@aztec-foundation/noir-acvm_js": "npm:6.0.0-rc.5"
+    "@aztec-foundation/noir-noirc_abi": "npm:6.0.0-rc.5"
+    "@aztec-foundation/noir-types": "npm:6.0.0-rc.5"
+    pako: "npm:^3.0.1"
+  checksum: 10c0/c7453128b1b271983a01a4645820e5d3b8fccce19871ff05532574ee3a754c6bccca981b56d2f79f28392956c8c6bf83bc1ab95dd6e8427a91563bef92188160
+  languageName: node
+  linkType: hard
+
+"@aztec-foundation/noir-noirc_abi@npm:6.0.0-rc.5":
+  version: 6.0.0-rc.5
+  resolution: "@aztec-foundation/noir-noirc_abi@npm:6.0.0-rc.5"
+  dependencies:
+    "@aztec-foundation/noir-types": "npm:6.0.0-rc.5"
+  checksum: 10c0/6eb33bbab65fcaa29f825b6b2078ad8596a5a43b2d92a656fcdd370e03b87041c6da4566775b74f9acc1a3d836e31b9a8958f2b70f1c2cf848b2cdfa4c620b9a
+  languageName: node
+  linkType: hard
+
+"@aztec-foundation/noir-types@npm:6.0.0-rc.5":
+  version: 6.0.0-rc.5
+  resolution: "@aztec-foundation/noir-types@npm:6.0.0-rc.5"
+  checksum: 10c0/7f51462f4eb4ff0c6eefdbf49a7a87af5b3dced9922ebc73a818719f1d46d80284489dc8918156f40cc0d578582e6fa3608d601f592b27b4974dbfa127880728
+  languageName: node
+  linkType: hard
+
+"@aztec-foundation/wsdb-darwin-arm64@npm:6.0.0-rc.5":
+  version: 6.0.0-rc.5
+  resolution: "@aztec-foundation/wsdb-darwin-arm64@npm:6.0.0-rc.5"
+  conditions: os=darwin & cpu=arm64
+  languageName: node
+  linkType: hard
+
+"@aztec-foundation/wsdb-darwin-x64@npm:6.0.0-rc.5":
+  version: 6.0.0-rc.5
+  resolution: "@aztec-foundation/wsdb-darwin-x64@npm:6.0.0-rc.5"
+  conditions: os=darwin & cpu=x64
+  languageName: node
+  linkType: hard
+
+"@aztec-foundation/wsdb-linux-arm64@npm:6.0.0-rc.5":
+  version: 6.0.0-rc.5
+  resolution: "@aztec-foundation/wsdb-linux-arm64@npm:6.0.0-rc.5"
+  conditions: os=linux & cpu=arm64
+  languageName: node
+  linkType: hard
+
+"@aztec-foundation/wsdb-linux-x64@npm:6.0.0-rc.5":
+  version: 6.0.0-rc.5
+  resolution: "@aztec-foundation/wsdb-linux-x64@npm:6.0.0-rc.5"
+  conditions: os=linux & cpu=x64
+  languageName: node
+  linkType: hard
+
+"@aztec-foundation/wsdb@npm:6.0.0-rc.5":
+  version: 6.0.0-rc.5
+  resolution: "@aztec-foundation/wsdb@npm:6.0.0-rc.5"
+  dependencies:
+    "@aztec-foundation/ipc-runtime": "npm:6.0.0-rc.5"
+    "@aztec-foundation/wsdb-darwin-arm64": "npm:6.0.0-rc.5"
+    "@aztec-foundation/wsdb-darwin-x64": "npm:6.0.0-rc.5"
+    "@aztec-foundation/wsdb-linux-arm64": "npm:6.0.0-rc.5"
+    "@aztec-foundation/wsdb-linux-x64": "npm:6.0.0-rc.5"
+    msgpackr: "npm:^1.11.2"
+    tslib: "npm:^2.4.0"
+  dependenciesMeta:
+    "@aztec-foundation/wsdb-darwin-arm64":
+      optional: true
+    "@aztec-foundation/wsdb-darwin-x64":
+      optional: true
+    "@aztec-foundation/wsdb-linux-arm64":
+      optional: true
+    "@aztec-foundation/wsdb-linux-x64":
+      optional: true
+  bin:
+    aztec-wsdb: dest/bin.js
+  checksum: 10c0/f6a78015e6663a294d8d9e6155c695b49078726856f6919b08f3b3ca46d5ff53bc7fa6750831e4f6fb7a09e9966c21d3eb65e09dfa55b6df5698c77adb711b5f
+  languageName: node
+  linkType: hard
+
+"@aztec-labs/accounts@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/accounts@npm:6.0.0-nightly.20261007"
+  dependencies:
+    "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/entrypoints": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    tslib: "npm:^2.4.0"
+  checksum: 10c0/eb814164ee732ee8ea966370aac8a8ae6524c40cce9c35c4c09b6d2a8673a5d8430e3de55b7990c04cb2b7c2751fdf51263bc162664401717deed63cd51d3ecc
+  languageName: node
+  linkType: hard
+
+"@aztec-labs/archiver@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/archiver@npm:6.0.0-nightly.20261007"
+  dependencies:
+    "@aztec-foundation/l1-artifacts": "npm:6.0.0-rc.5"
+    "@aztec-labs/blob-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/blob-lib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/epoch-cache": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/kv-store": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/protocol-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/standard-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/telemetry-client": "npm:6.0.0-nightly.20261007"
     lodash.groupby: "npm:^4.6.0"
     lodash.omit: "npm:^4.5.0"
     tslib: "npm:^2.5.0"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
     zod: "npm:~4.4.3"
-  checksum: 10c0/bdb3d248c3df4268b5624de73f4842c5b38d4520c31733aba502210634877a218a5d125ed9290db7b886f9ce6a68b7dbe86e4773319efc6143b6d3e916b55a8a
+  checksum: 10c0/8466e0f6135f17266129b6f622bc4a39fd0561955215fedfa2fe2b8bed49d9c15e2efbd07ef5fdb0259d5651a5f622306b4d15d7bca237a627bcc41b2ba26949
   languageName: node
   linkType: hard
 
-"@aztec/aztec-node@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/aztec-node@npm:5.3.0-nightly.20260926"
+"@aztec-labs/aztec-node@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/aztec-node@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/archiver": "npm:5.3.0-nightly.20260926"
-    "@aztec/bb-prover": "npm:5.3.0-nightly.20260926"
-    "@aztec/bb.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/blob-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/blob-lib": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/epoch-cache": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/kv-store": "npm:5.3.0-nightly.20260926"
-    "@aztec/l1-artifacts": "npm:5.3.0-nightly.20260926"
-    "@aztec/node-keystore": "npm:5.3.0-nightly.20260926"
-    "@aztec/node-lib": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-protocol-circuits-types": "npm:5.3.0-nightly.20260926"
-    "@aztec/p2p": "npm:5.3.0-nightly.20260926"
-    "@aztec/protocol-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/prover-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/prover-node": "npm:5.3.0-nightly.20260926"
-    "@aztec/sequencer-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/simulator": "npm:5.3.0-nightly.20260926"
-    "@aztec/slasher": "npm:5.3.0-nightly.20260926"
-    "@aztec/standard-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/telemetry-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/validator-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/validator-ha-signer": "npm:5.3.0-nightly.20260926"
-    "@aztec/world-state": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/bb.js": "npm:6.0.0-rc.5"
+    "@aztec-labs/archiver": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/bb-prover": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/blob-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/blob-lib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/epoch-cache": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/kv-store": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/node-keystore": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/node-lib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/p2p": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/protocol-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/prover-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/prover-node": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/sequencer-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/simulator": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/slasher": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/standard-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/telemetry-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/validator-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/validator-ha-signer": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/world-state": "npm:6.0.0-nightly.20261007"
     koa: "npm:^2.16.1"
     koa-router: "npm:^13.1.1"
     tslib: "npm:^2.4.0"
-    viem: "npm:@aztec/viem@2.38.2"
-  checksum: 10c0/4ab4f65a52a6eccb3beb846257f1cf1c6073eeb3c1558a2b8cc98862049c9dfb2330c3514fe38e60db6ddfe6ee785320c141840226d8879573daef236d74cc2d
+    viem: "npm:@aztec/viem@2.38.3"
+  checksum: 10c0/1373386e40e6c2ea0564ce6caa9ae19bc8eb65bd4608a2e83c24db51243ffa4f079e4872855cf3de059414974fbe653612ee658bacc97d40d1ae780211fd172d
   languageName: node
   linkType: hard
 
-"@aztec/aztec.js@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/aztec.js@npm:5.3.0-nightly.20260926"
+"@aztec-labs/aztec.js@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/aztec.js@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/entrypoints": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/l1-artifacts": "npm:5.3.0-nightly.20260926"
-    "@aztec/protocol-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/standard-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/l1-artifacts": "npm:6.0.0-rc.5"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/entrypoints": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/protocol-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/standard-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
     axios: "npm:^1.15.1"
     tslib: "npm:^2.4.0"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
     zod: "npm:~4.4.3"
-  checksum: 10c0/74fe969bbcc2eb4f42da8a5cf2469e158813598959dd6c8ce4b6b9f6d936de543975be31566247822501a4e41349328392d7224e085afe2ad363f62fbc61e7d8
+  checksum: 10c0/0251cfa8802f5cd72a6ef903fdc4243d61ca45a811f092212c858ac9d642923261823d5d66cffb75db0249bd6c9e05f45ea230a0a3acd17183746b1fe2e4c025
   languageName: node
   linkType: hard
 
-"@aztec/aztec@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/aztec@npm:5.3.0-nightly.20260926"
+"@aztec-labs/aztec@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/aztec@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/accounts": "npm:5.3.0-nightly.20260926"
-    "@aztec/archiver": "npm:5.3.0-nightly.20260926"
-    "@aztec/aztec-node": "npm:5.3.0-nightly.20260926"
-    "@aztec/aztec.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/bb-prover": "npm:5.3.0-nightly.20260926"
-    "@aztec/bb.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/blob-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/bot": "npm:5.3.0-nightly.20260926"
-    "@aztec/builder": "npm:5.3.0-nightly.20260926"
-    "@aztec/cli": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/entrypoints": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/kv-store": "npm:5.3.0-nightly.20260926"
-    "@aztec/l1-artifacts": "npm:5.3.0-nightly.20260926"
-    "@aztec/node-lib": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-contracts.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-protocol-circuits-types": "npm:5.3.0-nightly.20260926"
-    "@aztec/p2p": "npm:5.3.0-nightly.20260926"
-    "@aztec/p2p-bootstrap": "npm:5.3.0-nightly.20260926"
-    "@aztec/protocol-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/prover-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/prover-node": "npm:5.3.0-nightly.20260926"
-    "@aztec/pxe": "npm:5.3.0-nightly.20260926"
-    "@aztec/sequencer-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/standard-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/telemetry-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/txe": "npm:5.3.0-nightly.20260926"
-    "@aztec/validator-ha-signer": "npm:5.3.0-nightly.20260926"
-    "@aztec/wallets": "npm:5.3.0-nightly.20260926"
-    "@aztec/world-state": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/bb.js": "npm:6.0.0-rc.5"
+    "@aztec-labs/accounts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/archiver": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/aztec-node": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/blob-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/bot": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/builder": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/cli": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/kv-store": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/node-lib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/noir-contracts.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/noir-protocol-circuits-types": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/p2p": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/protocol-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/prover-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/prover-node": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/pxe": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/sequencer-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/standard-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/telemetry-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/txe": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/validator-ha-signer": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/wallets": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/world-state": "npm:6.0.0-nightly.20261007"
     "@iarna/toml": "npm:^2.2.5"
     "@types/chalk": "npm:^2.2.0"
     abitype: "npm:^0.8.11"
@@ -2160,28 +2351,26 @@ __metadata:
     commander: "npm:^12.1.0"
     koa: "npm:^2.16.1"
     koa-router: "npm:^13.1.1"
-    viem: "npm:@aztec/viem@2.38.2"
-    zod: "npm:~4.4.3"
+    viem: "npm:@aztec/viem@2.38.3"
   bin:
     aztec: scripts/aztec.sh
-  checksum: 10c0/5080fd012529da0203594f7b9253905459ddfefc66e99e37203ba5d361068fb95ede6c01ac7aa083d04eb8480a6b53d4aea4c26f2545653f6c62605fcea1944f
+  checksum: 10c0/f5cfc2979245b3e05b16eb994e5286a35ebcb3e8f00f75c6d16481e50e982cd88f88d3f155ad32603fa92e9d6bf9780dea61ab97e7d964f96a5a68993bb90843
   languageName: node
   linkType: hard
 
-"@aztec/bb-prover@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/bb-prover@npm:5.3.0-nightly.20260926"
+"@aztec-labs/bb-prover@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/bb-prover@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/bb.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-noirc_abi": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-protocol-circuits-types": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-types": "npm:5.3.0-nightly.20260926"
-    "@aztec/simulator": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/telemetry-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/world-state": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/bb.js": "npm:6.0.0-rc.5"
+    "@aztec-foundation/noir-noirc_abi": "npm:6.0.0-rc.5"
+    "@aztec-foundation/noir-types": "npm:6.0.0-rc.5"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/noir-protocol-circuits-types": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/simulator": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/telemetry-client": "npm:6.0.0-nightly.20261007"
     commander: "npm:^12.1.0"
     msgpackr: "npm:^1.11.2"
     pako: "npm:^2.1.0"
@@ -2189,134 +2378,97 @@ __metadata:
     tslib: "npm:^2.4.0"
   bin:
     bb-cli: dest/bb/index.js
-  checksum: 10c0/1a350af3ce472a464e6d1dbf1680c55d2181b4e56bc25aee9b05e698748e41da90819de42e502fdfb36af21234dcdc5d69710b2e02d2ba27ab241eaf7f4c7976
+  checksum: 10c0/dc06278a31d370de52513da1f41755c823c276d9fba599fc5b2b87d32ca0c1edf1edef80935df6eccb9cf35af277885e20036c477d420ae89b3061899b69b4d9
   languageName: node
   linkType: hard
 
-"@aztec/bb.js@npm:5.0.0":
-  version: 5.0.0
-  resolution: "@aztec/bb.js@npm:5.0.0"
+"@aztec-labs/blob-client@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/blob-client@npm:6.0.0-nightly.20261007"
   dependencies:
-    comlink: "npm:^4.4.1"
-    commander: "npm:^12.1.0"
-    idb-keyval: "npm:^6.2.1"
-    msgpackr: "npm:^1.11.2"
-    pako: "npm:^2.1.0"
-    tslib: "npm:^2.4.0"
-  bin:
-    bb: dest/node/bin/index.js
-  checksum: 10c0/faeea7f5b41a54ffeb74155d48fe5235061224af6b6968f668877ea2f8e9176aa0c76056384fc043a524675084a346d3b500d287552d69a703a3172f010a57ea
-  languageName: node
-  linkType: hard
-
-"@aztec/bb.js@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/bb.js@npm:5.3.0-nightly.20260926"
-  dependencies:
-    comlink: "npm:^4.4.1"
-    commander: "npm:^12.1.0"
-    idb-keyval: "npm:^6.2.1"
-    msgpackr: "npm:^1.11.2"
-    pako: "npm:^2.1.0"
-    tslib: "npm:^2.4.0"
-  bin:
-    bb: dest/node/bin/index.js
-  checksum: 10c0/67a8170a8ff94a2001017a9600f31fab6aea87aa66676a012261e559c6eedb06777ab6752ad61d2f2ddf5a4c66abc274f02cb16d651e2d62bbef2a4095fdedd5
-  languageName: node
-  linkType: hard
-
-"@aztec/blob-client@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/blob-client@npm:5.3.0-nightly.20260926"
-  dependencies:
-    "@aztec/blob-lib": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/kv-store": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/telemetry-client": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/blob-lib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/telemetry-client": "npm:6.0.0-nightly.20261007"
     express: "npm:^4.21.2"
     snappy: "npm:7.2.2"
     source-map-support: "npm:^0.5.21"
     tslib: "npm:^2.4.0"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
     zod: "npm:~4.4.3"
   bin:
     blob-client: dest/client/bin/index.js
-  checksum: 10c0/ebdb7059b6058ef5b8e7dba079cc67697f7281014df434581d0834243af973ae8cbb243742169b20b21f67fdf56761379d238022335a8cfe16e74b6e19051f6e
+  checksum: 10c0/c0445a4637c35ad6c9d6c554616e642cf1f33eb7f5a2354378382a6ba7d1fe3357f535b4daf07655d82d64acebb7cd7e8d8b838e98f3a4296807678d879b196d
   languageName: node
   linkType: hard
 
-"@aztec/blob-lib@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/blob-lib@npm:5.3.0-nightly.20260926"
+"@aztec-labs/blob-lib@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/blob-lib@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
     "@crate-crypto/node-eth-kzg": "npm:^0.10.0"
     tslib: "npm:^2.4.0"
-  checksum: 10c0/09d81c4ac8bab6f29573b1764baa89aa1066b04f88b13d956cb3cb243bf123012353b973c11f507ab343820f30ccf1ddf961722fc181b94c9b3944cbf64f9b69
+  checksum: 10c0/16c6ac8ca66349a03a6dcefd17a145c9a64632007012939543e6d2b4f81b52c17eadce339849f1a4c8569c04dcf87351aca907397b8a605e0d181c2b9181a90b
   languageName: node
   linkType: hard
 
-"@aztec/bot@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/bot@npm:5.3.0-nightly.20260926"
+"@aztec-labs/bot@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/bot@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/accounts": "npm:5.3.0-nightly.20260926"
-    "@aztec/aztec.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/entrypoints": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/kv-store": "npm:5.3.0-nightly.20260926"
-    "@aztec/l1-artifacts": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-contracts.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-protocol-circuits-types": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-test-contracts.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/protocol-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/telemetry-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/wallets": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/l1-artifacts": "npm:6.0.0-rc.5"
+    "@aztec-labs/accounts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/kv-store": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/noir-contracts.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/noir-protocol-circuits-types": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/noir-test-contracts.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/protocol-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/telemetry-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/wallets": "npm:6.0.0-nightly.20261007"
     source-map-support: "npm:^0.5.21"
     tslib: "npm:^2.4.0"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
     zod: "npm:~4.4.3"
-  checksum: 10c0/04c2b8c6e726dca37d57882fd6b7e1c7eab99f24238ebb5999aff7c40823917ff1848dcfbf79e8186b62a060917f5aad5a3a99b26a76125ec506acf69f773f60
+  checksum: 10c0/a2f9eb19f1a81dd576dcffc4bf30373a004ffc6e46634d6e7d72d7a191bfc2bd177f6583b84e770e80d2e72442a82ee27dc65f2f5425778d28a95040114b9e1d
   languageName: node
   linkType: hard
 
-"@aztec/builder@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/builder@npm:5.3.0-nightly.20260926"
+"@aztec-labs/builder@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/builder@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
     commander: "npm:^12.1.0"
-  checksum: 10c0/f867496eaf75c78a78d77f40229efd9a7b5220257e2248251191468a2321e5d9c11c360bad7f9a4af4173559b972b41973ccfdb1858c7d6299544b320e0a0e4e
+  checksum: 10c0/fb8981c27c013257a68ec729773aa775b66e474d6b3a84e69e75806d04afc3670ff4c5741ebe9ca4f9ede435124d668c9d44166f811317c5ad3da5f8e09a23df
   languageName: node
   linkType: hard
 
-"@aztec/cli@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/cli@npm:5.3.0-nightly.20260926"
+"@aztec-labs/cli@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/cli@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/accounts": "npm:5.3.0-nightly.20260926"
-    "@aztec/archiver": "npm:5.3.0-nightly.20260926"
-    "@aztec/aztec.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/entrypoints": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/l1-artifacts": "npm:5.3.0-nightly.20260926"
-    "@aztec/node-keystore": "npm:5.3.0-nightly.20260926"
-    "@aztec/node-lib": "npm:5.3.0-nightly.20260926"
-    "@aztec/p2p": "npm:5.3.0-nightly.20260926"
-    "@aztec/protocol-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/sequencer-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/slasher": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/wallets": "npm:5.3.0-nightly.20260926"
-    "@aztec/world-state": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/l1-artifacts": "npm:6.0.0-rc.5"
+    "@aztec-labs/accounts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/archiver": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/node-keystore": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/p2p": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/protocol-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/wallets": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/world-state": "npm:6.0.0-nightly.20261007"
     "@ethersproject/wallet": "npm:^5.8.0"
     "@iarna/toml": "npm:^2.2.5"
     "@libp2p/peer-id-factory": "npm:^3.0.4"
@@ -2327,74 +2479,73 @@ __metadata:
     semver: "npm:^7.5.4"
     source-map-support: "npm:^0.5.21"
     tslib: "npm:^2.4.0"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
   peerDependencies:
-    "@aztec/accounts": 5.3.0-nightly.20260926
-    "@aztec/bb-prover": 5.3.0-nightly.20260926
-    "@aztec/ethereum": 5.3.0-nightly.20260926
-    "@aztec/l1-artifacts": 5.3.0-nightly.20260926
-    "@aztec/noir-contracts.js": 5.3.0-nightly.20260926
-    "@aztec/noir-protocol-circuits-types": 5.3.0-nightly.20260926
-    "@aztec/noir-test-contracts.js": 5.3.0-nightly.20260926
-    "@aztec/protocol-contracts": 5.3.0-nightly.20260926
-    "@aztec/stdlib": 5.3.0-nightly.20260926
-  checksum: 10c0/40025fde270795dfe7c9962c3181db17855511e18750a59016dd3056f753bc514c7f821ca69d6c205915247caf335d5e628522f55d8d25d919e846e85d8625f5
+    "@aztec-foundation/l1-artifacts": 6.0.0-rc.5
+    "@aztec-labs/accounts": 6.0.0-nightly.20261007
+    "@aztec-labs/bb-prover": 6.0.0-nightly.20261007
+    "@aztec-labs/ethereum": 6.0.0-nightly.20261007
+    "@aztec-labs/noir-contracts.js": 6.0.0-nightly.20261007
+    "@aztec-labs/noir-protocol-circuits-types": 6.0.0-nightly.20261007
+    "@aztec-labs/noir-test-contracts.js": 6.0.0-nightly.20261007
+    "@aztec-labs/protocol-contracts": 6.0.0-nightly.20261007
+    "@aztec-labs/stdlib": 6.0.0-nightly.20261007
+  checksum: 10c0/a9cc4343446907bcdfd44bb3e5f09f87a286b98c2acbfc8f44bf10ef10aa89ee342858e6c8ddc39c2c413a61917e4f33247a2675bde1712f04494146016a57ac
   languageName: node
   linkType: hard
 
-"@aztec/constants@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/constants@npm:5.3.0-nightly.20260926"
+"@aztec-labs/constants@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/constants@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
     tslib: "npm:^2.4.0"
-  checksum: 10c0/b06643e15f263d39be83fd15261c3b1dcfa9ecda7386127087ad1356581c7df882f94296a0945a66a92b57c050be80b7c7218e21aec9eda073e75af9214961c4
+  checksum: 10c0/fb023c584e6fd00ee98d6e70dff837611408e08152aad6dff2363c4ace29685cb3b2cd81cfb4d734aaa560624c4be11a03c108a85249a85fb0318862dff81632
   languageName: node
   linkType: hard
 
-"@aztec/end-to-end@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/end-to-end@npm:5.3.0-nightly.20260926"
+"@aztec-labs/end-to-end@npm:6.0.0-nightly.20260924":
+  version: 6.0.0-nightly.20260924
+  resolution: "@aztec-labs/end-to-end@npm:6.0.0-nightly.20260924"
   dependencies:
-    "@aztec/accounts": "npm:5.3.0-nightly.20260926"
-    "@aztec/archiver": "npm:5.3.0-nightly.20260926"
-    "@aztec/aztec": "npm:5.3.0-nightly.20260926"
-    "@aztec/aztec-node": "npm:5.3.0-nightly.20260926"
-    "@aztec/aztec.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/bb-prover": "npm:5.3.0-nightly.20260926"
-    "@aztec/bb.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/blob-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/blob-lib": "npm:5.3.0-nightly.20260926"
-    "@aztec/bot": "npm:5.3.0-nightly.20260926"
-    "@aztec/cli": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/entrypoints": "npm:5.3.0-nightly.20260926"
-    "@aztec/epoch-cache": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/kv-store": "npm:5.3.0-nightly.20260926"
-    "@aztec/l1-artifacts": "npm:5.3.0-nightly.20260926"
-    "@aztec/node-keystore": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-contracts.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-noirc_abi": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-protocol-circuits-types": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-test-contracts.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/p2p": "npm:5.3.0-nightly.20260926"
-    "@aztec/protocol-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/prover-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/prover-node": "npm:5.3.0-nightly.20260926"
-    "@aztec/pxe": "npm:5.3.0-nightly.20260926"
-    "@aztec/sequencer-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/simulator": "npm:5.3.0-nightly.20260926"
-    "@aztec/slasher": "npm:5.3.0-nightly.20260926"
-    "@aztec/standard-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/telemetry-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/validator-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/validator-ha-signer": "npm:5.3.0-nightly.20260926"
-    "@aztec/wallet-sdk": "npm:5.3.0-nightly.20260926"
-    "@aztec/wallets": "npm:5.3.0-nightly.20260926"
-    "@aztec/world-state": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/bb.js": "npm:6.0.0-rc.1"
+    "@aztec-foundation/l1-artifacts": "npm:6.0.0-rc.1"
+    "@aztec-labs/accounts": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/archiver": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/aztec": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/aztec-node": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/bb-prover": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/blob-client": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/blob-lib": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/bot": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/cli": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/entrypoints": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/epoch-cache": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/kv-store": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/node-keystore": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/noir-contracts.js": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/noir-protocol-circuits-types": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/noir-test-contracts.js": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/p2p": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/protocol-contracts": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/prover-client": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/prover-node": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/pxe": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/sequencer-client": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/simulator": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/slasher": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/standard-contracts": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/telemetry-client": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/validator-client": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/validator-ha-signer": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/wallet-sdk": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/wallets": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/world-state": "npm:6.0.0-nightly.20260924"
     "@iarna/toml": "npm:^2.2.5"
     "@jest/globals": "npm:^30.0.0"
     "@noble/curves": "npm:=1.0.0"
@@ -2431,68 +2582,65 @@ __metadata:
     tslib: "npm:^2.4.0"
     typescript: "npm:^5.3.3"
     util: "npm:^0.12.5"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
     zod: "npm:~4.4.3"
-  checksum: 10c0/d56889fa4e0ae501fa280f2a5f82bfdb184f5bb5fb8a1ad3bd0b2649c6f59db3e32cbc2961aef03124803d785cd9d786aa05ad6fa12ec4dc838c8855040ae6fb
+  checksum: 10c0/f68640c46e432ab5f1ece5675c3e572a12db4d9ea3abd60849213daaa5f7f6b2faabc77a76b2051f9e18935f7622618be21b1302e56f5a2310ce9c3d088c60b6
   languageName: node
   linkType: hard
 
-"@aztec/entrypoints@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/entrypoints@npm:5.3.0-nightly.20260926"
+"@aztec-labs/entrypoints@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/entrypoints@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/protocol-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/standard-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/standard-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
     tslib: "npm:^2.4.0"
     zod: "npm:~4.4.3"
-  checksum: 10c0/88a7fb1f331383f2b4ab3a70061289384d169e4e19f56b24bb801f3ccb46826578dead3d61ce09beae68d841a5fa5bf3523de8ea2aa7f2a151730e09f661d910
+  checksum: 10c0/e18756ac869895341b8425782789d4df7b5be3c5f20e9acbadbe1b4c1e4b6f6b560dfc8b8e64dcb7cbf5783d68f87647a4a4622bea7075ce1f9a961df03b5165
   languageName: node
   linkType: hard
 
-"@aztec/epoch-cache@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/epoch-cache@npm:5.3.0-nightly.20260926"
+"@aztec-labs/epoch-cache@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/epoch-cache@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/l1-artifacts": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
     dotenv: "npm:^16.0.3"
     get-port: "npm:^7.1.0"
     jest-mock-extended: "npm:^4.0.0"
     tslib: "npm:^2.4.0"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
     zod: "npm:~4.4.3"
-  checksum: 10c0/3ed840d1a177f2e854617df9498452d2e4c60d086f24360c9d8594735bac7af30286b98752ee61739ebd016341615659d0964d50f23b0ad3a44ea9f432bf7655
+  checksum: 10c0/15d169ace3e34e2d1e3f123bca506e799260e7b6a651d054c5c723ea4e8b0ef9c1d474535245712bfc97a9e9c63161ddb41ed799366a80fe2cdb5ec8963dfa63
   languageName: node
   linkType: hard
 
-"@aztec/ethereum@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/ethereum@npm:5.3.0-nightly.20260926"
+"@aztec-labs/ethereum@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/ethereum@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/blob-lib": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/l1-artifacts": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/l1-artifacts": "npm:6.0.0-rc.5"
+    "@aztec-labs/blob-lib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
     dotenv: "npm:^16.0.3"
     lodash.chunk: "npm:^4.2.0"
     lodash.pickby: "npm:^4.5.0"
     tslib: "npm:^2.4.0"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
     zod: "npm:~4.4.3"
-  checksum: 10c0/49893c56afd8809ce9939431d52712350b2964e0ecff8223df1bd0ae1e98c95fa4725d940841cee126d96a87a94dc962001bd10936eb1b1450f3d5261a617ddb
+  checksum: 10c0/02f55390b155dd3f039ecf9c986cfe05164d343e3d57c29ebc06c05e6c94856cebb408dfa687a3d7baf885cdf255bcc43cfb6db0bb3af336e93916cbac8affda
   languageName: node
   linkType: hard
 
-"@aztec/foundation@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/foundation@npm:5.3.0-nightly.20260926"
+"@aztec-labs/foundation@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/foundation@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/bb.js": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/bb.js": "npm:6.0.0-rc.5"
     "@koa/cors": "npm:^5.0.0"
     "@noble/curves": "npm:=1.7.0"
     "@noble/hashes": "npm:^1.6.1"
@@ -2514,256 +2662,139 @@ __metadata:
     sha3: "npm:^2.1.4"
     undici: "npm:^5.28.5"
     zod: "npm:~4.4.3"
-  checksum: 10c0/6128945db60c2d4acdb11bd9018ec73f15ee4792618580526f0c1573a65e7d725c7ee407f35adfc6a2edfec2d483e548665123352f109c2f5e3d966407a9bace
+  checksum: 10c0/34e8401089188f6e30e3c80fbe8da18e82867536d1f4c9083161a0d16f75d9198c3a8b3ce26bb318f646c92bbe5c4a5e4348d67825e50da55aeaf42cb6301889
   languageName: node
   linkType: hard
 
-"@aztec/key-store@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/key-store@npm:5.3.0-nightly.20260926"
+"@aztec-labs/key-store@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/key-store@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/kv-store": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/kv-store": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
     tslib: "npm:^2.4.0"
-  checksum: 10c0/bf0f1fa06ca8ced04391ed24f89e1c01090e42ebf49d3254eac9d89faf39f3e889749287d91883a3b06657e8abd0aa4403d13eb0214796266187e5c12b52c234
+  checksum: 10c0/23c3e9e13a9fbc422bae2a8182cad91e26c1c72a2b380e8d9190738de3023f330714ad10bc4469ea5907625d584ea8ea8dde1f64e1303c3d75624d3c8f94a0d4
   languageName: node
   linkType: hard
 
-"@aztec/kv-store@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/kv-store@npm:5.3.0-nightly.20260926"
+"@aztec-labs/kv-store@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/kv-store@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/native": "npm:5.3.0-nightly.20260926"
-    "@aztec/sqlite3mc-wasm": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/native": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/sqlite3mc-wasm": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
     idb: "npm:^8.0.0"
     lmdb: "npm:^3.2.0"
     msgpackr: "npm:^1.11.2"
     ohash: "npm:^2.0.11"
     ordered-binary: "npm:^1.5.3"
-  checksum: 10c0/61ec24141f43ba34281f2e49afb5d6929abed66016cf3584061a8bd00fc8a7e1b5b30a364130769f9717dcac5db3779c1c7aaffc2e449f11f197e93bb9a543a4
+  checksum: 10c0/8584d97d5c7de9f68746d501578d87ba03979ed38c469520a7df8c9032bb8055d37b5af327553bdfc6fae1a4a81a1b70647e9c7440851c128b72cbf19d6bb3f6
   languageName: node
   linkType: hard
 
-"@aztec/l1-artifacts@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/l1-artifacts@npm:5.3.0-nightly.20260926"
+"@aztec-labs/native@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/native@npm:6.0.0-nightly.20261007"
   dependencies:
-    tslib: "npm:^2.4.0"
-  checksum: 10c0/e359382c5a51848ac9d282e4eb5ba37bd73ac61567781a3065b9e762a7ce6a7f3eacc2e86a2b8cf01fb7609b6221fcb6ba7cd6b21fa22634206245b8f6df6f0e
-  languageName: node
-  linkType: hard
-
-"@aztec/native@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/native@npm:5.3.0-nightly.20260926"
-  dependencies:
-    "@aztec/bb.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/bb.js": "npm:6.0.0-rc.5"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
     msgpackr: "npm:^1.11.2"
-  checksum: 10c0/39826c2afde125efc8fffc2085ed905d3162761dffffeb15b7430d3a2fbc4e335ba42a5d5ad46373e33f8364668e4903c829b25b1e3c3eeb5e0ca9b70f0198bc
+  checksum: 10c0/e9d64c2ddae3bb806a36965992afbb4097f366a06b487ef5c22233bf3185a5561ed2107c6463e466831549b1f1faf9ecdb274f96da6feb2d4d0af809f95a74d9
   languageName: node
   linkType: hard
 
-"@aztec/node-keystore@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/node-keystore@npm:5.3.0-nightly.20260926"
+"@aztec-labs/node-keystore@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/node-keystore@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
     "@ethersproject/wallet": "npm:^5.7.0"
     tslib: "npm:^2.4.0"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
     zod: "npm:~4.4.3"
-  checksum: 10c0/34a50c90b5cf5f423ad2bf3bd68f582d59437eb514cca7a3ddb6296302d9daa06472223a76a9ed7de18b6e48976da77b0fcb3be53ee4abf2f59d3ab8f30595b9
+  checksum: 10c0/d6c0121f1796dc35806983248fa07c66277ce7a3f84bc298e074d1aa368c532acf661a9148c94e08d2dd8cdc966aa918af6cecb9aee0dfe4717603db35cc9e7b
   languageName: node
   linkType: hard
 
-"@aztec/node-lib@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/node-lib@npm:5.3.0-nightly.20260926"
+"@aztec-labs/node-lib@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/node-lib@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/archiver": "npm:5.3.0-nightly.20260926"
-    "@aztec/bb-prover": "npm:5.3.0-nightly.20260926"
-    "@aztec/blob-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/epoch-cache": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/kv-store": "npm:5.3.0-nightly.20260926"
-    "@aztec/p2p": "npm:5.3.0-nightly.20260926"
-    "@aztec/protocol-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/prover-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/sequencer-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/simulator": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/telemetry-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/validator-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/world-state": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/archiver": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/blob-lib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/kv-store": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/p2p": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/telemetry-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/world-state": "npm:6.0.0-nightly.20261007"
     tslib: "npm:^2.4.0"
-  checksum: 10c0/bc94c40c69f12bcc53355f65ba0453f9896620b94ffe845e9667cd8ba360a69899538386584e941f34b4c0c3986b734bf343c6357b8641a44d0978b09e9f2fe9
+  checksum: 10c0/63812c457c4d5825d4bcd53c369c20bb1b9f709f9c638fee9e00525827fc01b57142b84d648fcd061120ddab99b79b2f61aca8b8575581cb31944181e1fbc89a
   languageName: node
   linkType: hard
 
-"@aztec/noir-acvm_js@npm:5.0.0":
-  version: 5.0.0
-  resolution: "@aztec/noir-acvm_js@npm:5.0.0"
-  checksum: 10c0/c39d67bbf6c1b3e65d59b048d80bfe2aaa0160d78fc5002f5c458fc0b8ad0bfaf1070ec73ef4f67be972efa65b4287fdf0ef517edbfb96c6ef40ce0e1db5d9e2
-  languageName: node
-  linkType: hard
-
-"@aztec/noir-acvm_js@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/noir-acvm_js@npm:5.3.0-nightly.20260926"
-  checksum: 10c0/ba8316c3bfb19bbc020a10c5feea1c78959f03e2650a7043f2f5071189b970b630943223ec0bdad4e3e0f94028a97b0a335b9c77cc9c7437969af150ace3053b
-  languageName: node
-  linkType: hard
-
-"@aztec/noir-contracts.js@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/noir-contracts.js@npm:5.3.0-nightly.20260926"
+"@aztec-labs/noir-contracts.js@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/noir-contracts.js@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/aztec.js": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
     tslib: "npm:^2.4.0"
-  checksum: 10c0/0c5b56c3b63b7ea83c95a7b0fb3000554b311bce244185042062ef83b919db5050310bf3d29f4659c1ba473f96c50ba0685188e5e852b4fc54f75beebf7114d8
+  checksum: 10c0/0454fa387601176705e96d3995deaf409242cc0d3ab1f9f9270d9ec5730b0783e0e3d6c328d4d9b07eb81eea1b8ff0c3ded9e40356c969cb02795dd58dc253be
   languageName: node
   linkType: hard
 
-"@aztec/noir-noir_codegen@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/noir-noir_codegen@npm:5.3.0-nightly.20260926"
+"@aztec-labs/noir-protocol-circuits-types@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/noir-protocol-circuits-types@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/noir-types": "npm:5.3.0-nightly.20260926"
-    glob: "npm:^13.0.6"
-    ts-command-line-args: "npm:^2.5.1"
-  bin:
-    noir-codegen: lib/main.js
-  checksum: 10c0/02267f421da406c1960ca7ae326f4a7591648563bafa69b6345cf47640464ee6a866fd971656c209444a47eb7d6970f50a603ded6e986d3cb2b5b3e50f7ed48c
-  languageName: node
-  linkType: hard
-
-"@aztec/noir-noir_js@npm:5.0.0":
-  version: 5.0.0
-  resolution: "@aztec/noir-noir_js@npm:5.0.0"
-  dependencies:
-    "@aztec/noir-acvm_js": "npm:5.0.0"
-    "@aztec/noir-noirc_abi": "npm:5.0.0"
-    "@aztec/noir-types": "npm:5.0.0"
-    pako: "npm:^2.1.0"
-  checksum: 10c0/4b34963a439e68ad6d45508ba05e61be2cd7cb63f3cd2cd876882716dca4980032778d849a1dfac29f9e15dfcd5994a3c86c1e2bfba0cb77a31e4581006ff98b
-  languageName: node
-  linkType: hard
-
-"@aztec/noir-noir_js@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/noir-noir_js@npm:5.3.0-nightly.20260926"
-  dependencies:
-    "@aztec/noir-acvm_js": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-noirc_abi": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-types": "npm:5.3.0-nightly.20260926"
-    pako: "npm:^2.1.0"
-  checksum: 10c0/38453f74f2ba912bd1113c2f4b80831b288631498bfd747d13ddba4a1a6046be9993734efbfbf2f993874211d8d7ebf2ae1eafbbb4c11b48b7b9bca516c6764f
-  languageName: node
-  linkType: hard
-
-"@aztec/noir-noirc_abi@npm:5.0.0":
-  version: 5.0.0
-  resolution: "@aztec/noir-noirc_abi@npm:5.0.0"
-  dependencies:
-    "@aztec/noir-types": "npm:5.0.0"
-  checksum: 10c0/16124c454d43178778ab553a25350a2e26fa9cc3c031c0e18887472b6ff000a0607069ec40c2791a94e5362b9a7efd847ab0d7f4c9d2ce00af62a7a264616c64
-  languageName: node
-  linkType: hard
-
-"@aztec/noir-noirc_abi@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/noir-noirc_abi@npm:5.3.0-nightly.20260926"
-  dependencies:
-    "@aztec/noir-types": "npm:5.3.0-nightly.20260926"
-  checksum: 10c0/681c840f8e9c90ae4d702741fea6f9334b9b5008b3681cbd7cbd5ad3ad7260537eda6122532b314f3d8ecc568136f4b9b59fffb9e62e48f15b88e8b3d4599da0
-  languageName: node
-  linkType: hard
-
-"@aztec/noir-protocol-circuits-types@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/noir-protocol-circuits-types@npm:5.3.0-nightly.20260926"
-  dependencies:
-    "@aztec/blob-lib": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-acvm_js": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-noir_codegen": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-noirc_abi": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-types": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/noir-acvm_js": "npm:6.0.0-rc.5"
+    "@aztec-foundation/noir-noir_codegen": "npm:6.0.0-rc.5"
+    "@aztec-foundation/noir-noirc_abi": "npm:6.0.0-rc.5"
+    "@aztec-foundation/noir-types": "npm:6.0.0-rc.5"
+    "@aztec-labs/blob-lib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
     change-case: "npm:^5.4.4"
     tslib: "npm:^2.4.0"
-  checksum: 10c0/418541e73cb4bc171ff44da961a3bfd9ea663eb1cc31935c5f6ad649b7b03f97dd94320f36d590c5b19452cc17fa8da3876270944aeea679cc664984a7343073
+  checksum: 10c0/811c54351300aab3f2933e0a53a0ab1f3540be8a5d41d298db9326c10d5c7c73329616e0d5c5fb378fdfa8a724b513bfe8a743ba5784b4692c772835a002c41c
   languageName: node
   linkType: hard
 
-"@aztec/noir-test-contracts.js@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/noir-test-contracts.js@npm:5.3.0-nightly.20260926"
+"@aztec-labs/noir-test-contracts.js@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/noir-test-contracts.js@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/aztec.js": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
     tslib: "npm:^2.4.0"
-  checksum: 10c0/e17bebd6bd0e3b0a3465a00f762d036f233a2d839ef2e8ecf73cd9db8cb6746df5d6aeed327cea1d5fe08aea2f59d9e29dbfb31a2b551bab7b04347e54368465
+  checksum: 10c0/e49c82294de1ffd8e2fceed8c743950a66b9559702893b24ef97c9a700e400ee2c242499c67364b3eee54721215e6f322484612444b5fdb8647c4c0a3b424052
   languageName: node
   linkType: hard
 
-"@aztec/noir-types@npm:5.0.0":
-  version: 5.0.0
-  resolution: "@aztec/noir-types@npm:5.0.0"
-  checksum: 10c0/fb2b1ef89905f9a86a1584b6dba29285b2cc34cb53bb7b2fb014771569f32619771a50df62e376ef7ee07e3e77ee72aff91bc3d9d0f3a539f750bfdf1c7c7000
-  languageName: node
-  linkType: hard
-
-"@aztec/noir-types@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/noir-types@npm:5.3.0-nightly.20260926"
-  checksum: 10c0/9440fe3ab4c6b17e767cb5670bcb4f6a37b46246a9a6e873e2ef1dace47295972f10d104008546f6df0f79f9a3da87225fddaebfc4bffa2c4a3e33dbf5289f9c
-  languageName: node
-  linkType: hard
-
-"@aztec/p2p-bootstrap@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/p2p-bootstrap@npm:5.3.0-nightly.20260926"
+"@aztec-labs/p2p@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/p2p@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/kv-store": "npm:5.3.0-nightly.20260926"
-    "@aztec/p2p": "npm:5.3.0-nightly.20260926"
-    "@aztec/telemetry-client": "npm:5.3.0-nightly.20260926"
-    dotenv: "npm:^16.0.3"
-    koa: "npm:^2.16.1"
-    koa-router: "npm:^13.1.1"
-    tslib: "npm:^2.4.0"
-  checksum: 10c0/d3ee19560a03ee71c649824de83c4efb8a8c47db50c04829fc3e7b2b33d688b39e0f0202b743d623cdf135b5f097473adf17e84f84dd695d5d81dafd34422353
-  languageName: node
-  linkType: hard
-
-"@aztec/p2p@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/p2p@npm:5.3.0-nightly.20260926"
-  dependencies:
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/epoch-cache": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/kv-store": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-contracts.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-protocol-circuits-types": "npm:5.3.0-nightly.20260926"
-    "@aztec/protocol-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/simulator": "npm:5.3.0-nightly.20260926"
-    "@aztec/standard-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/telemetry-client": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/archiver": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/epoch-cache": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/kv-store": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/noir-protocol-circuits-types": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/protocol-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/simulator": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/standard-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/telemetry-client": "npm:6.0.0-nightly.20261007"
     "@chainsafe/libp2p-gossipsub": "npm:13.0.0"
     "@chainsafe/libp2p-noise": "npm:^15.0.0"
     "@chainsafe/libp2p-yamux": "npm:^6.0.2"
@@ -2787,221 +2818,213 @@ __metadata:
     sha3: "npm:^2.1.4"
     snappy: "npm:7.2.2"
     tslib: "npm:^2.4.0"
-  checksum: 10c0/d12f991712fda7f7312632fb75004d61f8084737c5e00b18111856899cddfc51cb5a11232f5c3e432e7ae660b18e5e0e39cde6863f07ff880616e0633755b5bb
+  checksum: 10c0/2e3c9ccda043bda6eb0833dccf950e4826a92de6de53c6486c957d41e6bafd45083457bd590c06d4817a142030d3e232e5114480cd7d3c3a459524356fac1e16
   languageName: node
   linkType: hard
 
-"@aztec/protocol-contracts@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/protocol-contracts@npm:5.3.0-nightly.20260926"
+"@aztec-labs/protocol-contracts@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/protocol-contracts@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
     lodash.chunk: "npm:^4.2.0"
     lodash.omit: "npm:^4.5.0"
     tslib: "npm:^2.4.0"
-  checksum: 10c0/cc056b934b9cf1200f41ba866c64d5fb77ba8823616f052194c8cfa0e2863944132983c285c18db3d46b462e12c216d3848dc78e911ab0a6415e96595dd74601
+  checksum: 10c0/84473bc8d76c6ca2ee1640b492ba54175a65ad71374f15be3a26b477e35fc42b2babebf5633e4678eec7558be7769ff54776d7edd6ed3fd7f1219ab137f2df10
   languageName: node
   linkType: hard
 
-"@aztec/prover-client@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/prover-client@npm:5.3.0-nightly.20260926"
+"@aztec-labs/prover-client@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/prover-client@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/bb-prover": "npm:5.3.0-nightly.20260926"
-    "@aztec/blob-lib": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/kv-store": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-protocol-circuits-types": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-types": "npm:5.3.0-nightly.20260926"
-    "@aztec/protocol-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/simulator": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/telemetry-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/world-state": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/noir-types": "npm:6.0.0-rc.5"
+    "@aztec-labs/bb-prover": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/blob-lib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/kv-store": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/noir-protocol-circuits-types": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/protocol-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/simulator": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/telemetry-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/world-state": "npm:6.0.0-nightly.20261007"
     "@iarna/toml": "npm:^2.2.5"
     commander: "npm:^12.1.0"
     lodash.chunk: "npm:^4.2.0"
     source-map-support: "npm:^0.5.21"
     tslib: "npm:^2.4.0"
     zod: "npm:~4.4.3"
-  checksum: 10c0/19693656dc8453cae7cbf50e24038a84d967d0e179cea922e18e6256eca2f21c6da3abbb3ca0547da976f053b55b6b34163a4007c0fd6e7c0a43885d5c61b335
+  checksum: 10c0/eff366b1e2283873907b8ded009870cf394e7cfb9368e65e2b59a5be7408ea99f6a97b3d9491b1faaadd5cb962bb6f2d43d09c499b31c0c00353d0c444f2976f
   languageName: node
   linkType: hard
 
-"@aztec/prover-node@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/prover-node@npm:5.3.0-nightly.20260926"
+"@aztec-labs/prover-node@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/prover-node@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/archiver": "npm:5.3.0-nightly.20260926"
-    "@aztec/bb-prover": "npm:5.3.0-nightly.20260926"
-    "@aztec/blob-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/blob-lib": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/epoch-cache": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/kv-store": "npm:5.3.0-nightly.20260926"
-    "@aztec/l1-artifacts": "npm:5.3.0-nightly.20260926"
-    "@aztec/native": "npm:5.3.0-nightly.20260926"
-    "@aztec/node-keystore": "npm:5.3.0-nightly.20260926"
-    "@aztec/node-lib": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-protocol-circuits-types": "npm:5.3.0-nightly.20260926"
-    "@aztec/p2p": "npm:5.3.0-nightly.20260926"
-    "@aztec/protocol-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/prover-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/sequencer-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/simulator": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/telemetry-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/world-state": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/l1-artifacts": "npm:6.0.0-rc.5"
+    "@aztec-labs/archiver": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/bb-prover": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/blob-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/blob-lib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/epoch-cache": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/node-keystore": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/node-lib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/noir-protocol-circuits-types": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/protocol-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/prover-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/sequencer-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/simulator": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/telemetry-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/world-state": "npm:6.0.0-nightly.20261007"
     source-map-support: "npm:^0.5.21"
     tslib: "npm:^2.4.0"
-    viem: "npm:@aztec/viem@2.38.2"
-  checksum: 10c0/fda0777917abb6449b8c2ec2e5bdcfbc55d4a44aa29515d3e3fef1c4a19fecda47f8171ae568aaf71673295318843404bcdfcc125142dbdc39795a13494ccb7d
+    viem: "npm:@aztec/viem@2.38.3"
+  checksum: 10c0/7042bbbcea403fe2c4da7d64680b68b6eb74dd95cf0400fc28c3bda5be5a20109d888b54d4fdc454859f35c16e377a3022857161595815e3c8f8562ff9e11657
   languageName: node
   linkType: hard
 
-"@aztec/pxe@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/pxe@npm:5.3.0-nightly.20260926"
+"@aztec-labs/pxe@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/pxe@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/bb-prover": "npm:5.3.0-nightly.20260926"
-    "@aztec/bb.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/builder": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/key-store": "npm:5.3.0-nightly.20260926"
-    "@aztec/kv-store": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-protocol-circuits-types": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-types": "npm:5.3.0-nightly.20260926"
-    "@aztec/protocol-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/simulator": "npm:5.3.0-nightly.20260926"
-    "@aztec/standard-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/bb.js": "npm:6.0.0-rc.5"
+    "@aztec-foundation/noir-acvm_js": "npm:6.0.0-rc.5"
+    "@aztec-foundation/noir-noirc_abi": "npm:6.0.0-rc.5"
+    "@aztec-foundation/noir-types": "npm:6.0.0-rc.5"
+    "@aztec-labs/bb-prover": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/key-store": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/kv-store": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/noir-protocol-circuits-types": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/protocol-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/simulator": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/standard-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
     koa: "npm:^2.16.1"
     koa-router: "npm:^13.1.1"
     lodash.omit: "npm:^4.5.0"
     sha3: "npm:^2.1.4"
     tslib: "npm:^2.4.0"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
   bin:
     pxe: dest/bin/index.js
-  checksum: 10c0/df0f060ae06aa37fcee44c7737976048a38942c435261ca2e975230f53f86bddf43b2d62921f4fc6f1ae9f42b14fca55d8a5830b09318cfae0184dc2b6871118
+  checksum: 10c0/08a1722173d94f222d7792f0340835d18bf589b416139e810dde786713e219f1e8e7113b4dcd3e3febf5ec2af7dd6af33563184917888605d64a74e01ea458ca
   languageName: node
   linkType: hard
 
-"@aztec/sequencer-client@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/sequencer-client@npm:5.3.0-nightly.20260926"
+"@aztec-labs/sequencer-client@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/sequencer-client@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/aztec.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/bb-prover": "npm:5.3.0-nightly.20260926"
-    "@aztec/blob-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/blob-lib": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/epoch-cache": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/l1-artifacts": "npm:5.3.0-nightly.20260926"
-    "@aztec/node-keystore": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-acvm_js": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-contracts.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-protocol-circuits-types": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-types": "npm:5.3.0-nightly.20260926"
-    "@aztec/p2p": "npm:5.3.0-nightly.20260926"
-    "@aztec/protocol-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/prover-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/simulator": "npm:5.3.0-nightly.20260926"
-    "@aztec/slasher": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/telemetry-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/validator-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/validator-ha-signer": "npm:5.3.0-nightly.20260926"
-    "@aztec/world-state": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/l1-artifacts": "npm:6.0.0-rc.5"
+    "@aztec-labs/archiver": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/blob-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/blob-lib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/epoch-cache": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/node-keystore": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/p2p": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/prover-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/simulator": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/slasher": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/telemetry-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/validator-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/validator-ha-signer": "npm:6.0.0-nightly.20261007"
     lodash.chunk: "npm:^4.2.0"
     tslib: "npm:^2.4.0"
-    viem: "npm:@aztec/viem@2.38.2"
-  checksum: 10c0/1561eeb25d81b44402e4649a080affba7e81dad674f4c5dbb440198e6f358a5ea81ffda61204b582682673aa1dd74a54e4a864e1ddc8ed459187ca6499ff83ca
+    viem: "npm:@aztec/viem@2.38.3"
+    zod: "npm:~4.4.3"
+  checksum: 10c0/343851041af4e687efc3522b79aebc542602888bdf2726dc96bef8902c170f1e892addc324dddadde42dc1c34cd641701236cd7f6c3b2ea104afc3ec9df47f6f
   languageName: node
   linkType: hard
 
-"@aztec/simulator@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/simulator@npm:5.3.0-nightly.20260926"
+"@aztec-labs/simulator@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/simulator@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/native": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-acvm_js": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-noirc_abi": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-protocol-circuits-types": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-types": "npm:5.3.0-nightly.20260926"
-    "@aztec/protocol-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/standard-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/telemetry-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/world-state": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/bb-avm-sim": "npm:6.0.0-rc.5"
+    "@aztec-foundation/cdb": "npm:6.0.0-rc.5"
+    "@aztec-foundation/ipc-runtime": "npm:6.0.0-rc.5"
+    "@aztec-foundation/noir-acvm_js": "npm:6.0.0-rc.5"
+    "@aztec-foundation/noir-noirc_abi": "npm:6.0.0-rc.5"
+    "@aztec-foundation/noir-types": "npm:6.0.0-rc.5"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/protocol-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/standard-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/telemetry-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/world-state": "npm:6.0.0-nightly.20261007"
     lodash.clonedeep: "npm:^4.5.0"
     lodash.merge: "npm:^4.6.2"
+    msgpackr: "npm:^1.11.2"
     tslib: "npm:^2.4.0"
-  checksum: 10c0/c597de20d6b8c250df295e4121ac34e1073d6830d18cfd24de5ee2805d51153d712f95f6fd721a94e649388c8f338556a58422abafa95e9ab101280060d78a4c
+  checksum: 10c0/ace6bcdc578cdb6b9015044046056e5b03cf3d6fb7f649fd7854df1007e85ba0e6d608d0e3e6da897dcb1d3a890d544c10da050d0391a6f95acf83455a00b1c7
   languageName: node
   linkType: hard
 
-"@aztec/slasher@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/slasher@npm:5.3.0-nightly.20260926"
+"@aztec-labs/slasher@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/slasher@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/epoch-cache": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/kv-store": "npm:5.3.0-nightly.20260926"
-    "@aztec/l1-artifacts": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/telemetry-client": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/epoch-cache": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/kv-store": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/telemetry-client": "npm:6.0.0-nightly.20261007"
     source-map-support: "npm:^0.5.21"
     tslib: "npm:^2.4.0"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
     zod: "npm:~4.4.3"
-  checksum: 10c0/a9452a957d10aaa43bdba5d19916e10c869f2358f38e528d0ee83558aaa7f13f543797277637cd751d7133a68978567511ef306821c1e7c5dca95a7673c900c5
+  checksum: 10c0/ce0729f9f63f817c864f712a18bd4938f1ef483b3c8eb57559a5923c30f0a521d569fdc573ddddc7cf8e8a24f0df21996a334a74ea93cd62b25d767858e8dd52
   languageName: node
   linkType: hard
 
-"@aztec/sqlite3mc-wasm@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/sqlite3mc-wasm@npm:5.3.0-nightly.20260926"
-  checksum: 10c0/81f35a001107788274afb199a54336292df4f32189fd80fb565e26e41d9f3fe024e26fbd229defcc870033f98d539c882e553b0726694a85d003c117bb6eccfc
+"@aztec-labs/sqlite3mc-wasm@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/sqlite3mc-wasm@npm:6.0.0-nightly.20261007"
+  checksum: 10c0/f61ee23d7e645df667c47ba79730dd6e633fe0f58f5368315768541e071edcecc54b592af5a2210d5fb346a07e0a6c57dc6b4620ad47dc68b35d7e2aab00340b
   languageName: node
   linkType: hard
 
-"@aztec/standard-contracts@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/standard-contracts@npm:5.3.0-nightly.20260926"
+"@aztec-labs/standard-contracts@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/standard-contracts@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
     tslib: "npm:^2.4.0"
-  checksum: 10c0/2de24f28344eb7d66844009169bff0db4c9b77be199555e1d77e23d0096e0582a6f610fcd1d141a16e371564cc8dce1e06ae66ba14fd90737e84ed4f4d10baaa
+  checksum: 10c0/5db1950fc9e7e9547eb9b3c5e95eac81c34fd044184a1e95223831b6ed031983d27e2acf68b7b6f524b3a1b9b26c02a2b602a4e5e510317c9bab570720ca57cc
   languageName: node
   linkType: hard
 
-"@aztec/stdlib@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/stdlib@npm:5.3.0-nightly.20260926"
+"@aztec-labs/stdlib@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/stdlib@npm:6.0.0-nightly.20261007"
   dependencies:
     "@aws-sdk/client-s3": "npm:^3.892.0"
-    "@aztec/bb.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/blob-lib": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/l1-artifacts": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-noirc_abi": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/bb.js": "npm:6.0.0-rc.5"
+    "@aztec-foundation/noir-noirc_abi": "npm:6.0.0-rc.5"
+    "@aztec-labs/blob-lib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
     "@google-cloud/storage": "npm:^7.15.0"
     axios: "npm:^1.15.1"
     json-stringify-deterministic: "npm:1.0.12"
@@ -3012,18 +3035,18 @@ __metadata:
     msgpackr: "npm:^1.11.2"
     pako: "npm:^2.1.0"
     tslib: "npm:^2.4.0"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
     zod: "npm:~4.4.3"
-  checksum: 10c0/fd54a0799e90ad139498586faa77afc9d5aaac68b5ec326172ca34078712f6338b7048576f63d2914c4241991aefae061b72e3ab6dec8e45c6cf147aa701e0bd
+  checksum: 10c0/e3bfcd39f12a6e492b455a41725bd6365932b6bbb719a6b690e7d771a9780a33eef0cfbffb14375e34b161303c2c3ffaa5a14a87ec6fd239f86f47adeadd614c
   languageName: node
   linkType: hard
 
-"@aztec/telemetry-client@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/telemetry-client@npm:5.3.0-nightly.20260926"
+"@aztec-labs/telemetry-client@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/telemetry-client@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
     "@opentelemetry/api": "npm:^1.9.0"
     "@opentelemetry/api-logs": "npm:^0.55.0"
     "@opentelemetry/core": "npm:^1.28.0"
@@ -3039,134 +3062,180 @@ __metadata:
     "@opentelemetry/sdk-trace-node": "npm:^1.28.0"
     "@opentelemetry/semantic-conventions": "npm:^1.28.0"
     prom-client: "npm:^15.1.3"
-    viem: "npm:@aztec/viem@2.38.2"
-  checksum: 10c0/f9dbcb68a2ad5ae726065663a068da7ef607de627147d9967bd4d085aa2b9757110a1b09db622aabba90bfeb9e19e4733567b94c7d2e6a9729ea8d19d94974e1
+    viem: "npm:@aztec/viem@2.38.3"
+  checksum: 10c0/b1a8359097fe641493471bc47f3a42f32369759e50cde3adaf43650a59b0c4334c67f9ed1fe4ff22caa52472feb38512f46300b476bb4161f995ffc6a0835ae7
   languageName: node
   linkType: hard
 
-"@aztec/txe@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/txe@npm:5.3.0-nightly.20260926"
+"@aztec-labs/txe@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/txe@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/accounts": "npm:5.3.0-nightly.20260926"
-    "@aztec/archiver": "npm:5.3.0-nightly.20260926"
-    "@aztec/aztec-node": "npm:5.3.0-nightly.20260926"
-    "@aztec/aztec.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/bb-prover": "npm:5.3.0-nightly.20260926"
-    "@aztec/bb.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/key-store": "npm:5.3.0-nightly.20260926"
-    "@aztec/kv-store": "npm:5.3.0-nightly.20260926"
-    "@aztec/protocol-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/pxe": "npm:5.3.0-nightly.20260926"
-    "@aztec/simulator": "npm:5.3.0-nightly.20260926"
-    "@aztec/standard-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/world-state": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/bb.js": "npm:6.0.0-rc.5"
+    "@aztec-labs/accounts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/archiver": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/aztec-node": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/bb-prover": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/key-store": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/kv-store": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/protocol-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/pxe": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/simulator": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/standard-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/world-state": "npm:6.0.0-nightly.20261007"
     msgpackr: "npm:^1.11.2"
     zod: "npm:~4.4.3"
   bin:
     txe: dest/bin/index.js
-  checksum: 10c0/cd05c558dfbc46b1306be55171bd2d36182ade848f8552d66c515e8eb38f9775d0b613ba25d547c883b886368e035fb6f7c9a70666807242f635e85d4521fa48
+  checksum: 10c0/76a5493a6bbe4c4453ca6968ff103d10dacf1ca09311e829f796c995517bea5a1ed5fd4572268ab2e00fb5a0b4b5d848582d461d2f05a780c1987150fe4f79cc
   languageName: node
   linkType: hard
 
-"@aztec/validator-client@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/validator-client@npm:5.3.0-nightly.20260926"
+"@aztec-labs/validator-client@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/validator-client@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/blob-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/blob-lib": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/epoch-cache": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/node-keystore": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-protocol-circuits-types": "npm:5.3.0-nightly.20260926"
-    "@aztec/p2p": "npm:5.3.0-nightly.20260926"
-    "@aztec/protocol-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/prover-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/simulator": "npm:5.3.0-nightly.20260926"
-    "@aztec/slasher": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/telemetry-client": "npm:5.3.0-nightly.20260926"
-    "@aztec/validator-ha-signer": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/archiver": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/blob-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/blob-lib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/epoch-cache": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/node-keystore": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/p2p": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/prover-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/simulator": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/slasher": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/telemetry-client": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/validator-ha-signer": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/world-state": "npm:6.0.0-nightly.20261007"
     koa: "npm:^2.16.1"
     koa-router: "npm:^13.1.1"
     tslib: "npm:^2.4.0"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
   bin:
     validator-client: dest/bin/index.js
-  checksum: 10c0/10e2c0fbd8547a73f905ae8bdc12ac89851445764cf9469912ce5d6c2a2c0819901731dcc7d6b1b3548bccbea63f378baf57d7c32bbc7214429309c48cdbc633
+  checksum: 10c0/881a9d345d10691806a37f5044b9ac645149a4f0f00c745574b36d4da72b0e6597d3a2eba40930ff92a5432e1b1a06659f124f9b70fd2a1e61bc345d1a5f6656
   languageName: node
   linkType: hard
 
-"@aztec/validator-ha-signer@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/validator-ha-signer@npm:5.3.0-nightly.20260926"
+"@aztec-labs/validator-ha-signer@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/validator-ha-signer@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/kv-store": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/telemetry-client": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/kv-store": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/telemetry-client": "npm:6.0.0-nightly.20261007"
     node-pg-migrate: "npm:^8.0.4"
     pg: "npm:^8.11.3"
     tslib: "npm:^2.4.0"
     zod: "npm:~4.4.3"
-  checksum: 10c0/877b7e3cfb652e2b3437fe0bc572b08ca837308b61b4f28b966f85a1bb7b7d51af1d9f98f92392f1556574dd71369284940a8b34eed7781dc690b08bcd4cba78
+  checksum: 10c0/5f757c575ef95a062ffb340c8e06375902740fabb9bf654fff8f55ea0b19b5181bc2f5619f2ad53cbeb6d16f2e84a156bf2c4eb37ea39d675f18042a39750429
   languageName: node
   linkType: hard
 
-"@aztec/wallet-sdk@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/wallet-sdk@npm:5.3.0-nightly.20260926"
+"@aztec-labs/wallet-sdk@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/wallet-sdk@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/aztec.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/entrypoints": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/pxe": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-  checksum: 10c0/f50a3cb0f083f99974b0a5394b6e280262f30e85819ac070a03321d55bfab666db45e2409ab0480c9bd22a830330c6e9c7f9a15178b0776cc829bbcb409b83a5
+    "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/entrypoints": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/pxe": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+  checksum: 10c0/237d7d3e4df565c69d44b070f4e89ae13a680b5697f01e4e00ad38982fc1d75ebe8e3cbc5e6bc20cb24c55c9df9f55939f8c6ae7efb6712072c0f705b0d05b18
   languageName: node
   linkType: hard
 
-"@aztec/wallets@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/wallets@npm:5.3.0-nightly.20260926"
+"@aztec-labs/wallets@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/wallets@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/accounts": "npm:5.3.0-nightly.20260926"
-    "@aztec/aztec.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/entrypoints": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/kv-store": "npm:5.3.0-nightly.20260926"
-    "@aztec/protocol-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/pxe": "npm:5.3.0-nightly.20260926"
-    "@aztec/standard-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/wallet-sdk": "npm:5.3.0-nightly.20260926"
-  checksum: 10c0/99eb3ebba02b0771a0a1dd42ce19414edab0227c58a2416487e73f2f2f6fe2ba869240a5a5de03a4f639103e3a4a8373f939bee7ac7332537df9bd2087d645c5
+    "@aztec-labs/accounts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/entrypoints": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/kv-store": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/pxe": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/standard-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/wallet-sdk": "npm:6.0.0-nightly.20261007"
+  checksum: 10c0/12e113af5619c3477396421786a8350a4003d74b20deb0289a095dcc835d516a4b2b209b3ebb03468cdf87e36e7161c2bb7ed8172ecfadd6098e269ebb3fe4b5
   languageName: node
   linkType: hard
 
-"@aztec/world-state@npm:5.3.0-nightly.20260926":
-  version: 5.3.0-nightly.20260926
-  resolution: "@aztec/world-state@npm:5.3.0-nightly.20260926"
+"@aztec-labs/world-state@npm:6.0.0-nightly.20261007":
+  version: 6.0.0-nightly.20261007
+  resolution: "@aztec-labs/world-state@npm:6.0.0-nightly.20261007"
   dependencies:
-    "@aztec/bb.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/kv-store": "npm:5.3.0-nightly.20260926"
-    "@aztec/native": "npm:5.3.0-nightly.20260926"
-    "@aztec/protocol-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/telemetry-client": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/wsdb": "npm:6.0.0-rc.5"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/protocol-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/telemetry-client": "npm:6.0.0-nightly.20261007"
     msgpackr: "npm:^1.11.2"
     tslib: "npm:^2.4.0"
     zod: "npm:~4.4.3"
-  checksum: 10c0/2a9e1d77a1ccf2fac740e05dc062aa173f16015aa401ce2ac1c0697b7b69cfe2f8c0aa17cf744392ee11f666dd18ae3ec6d53d7578c16eb2036c534c1a9f5aab
+  checksum: 10c0/68201dbe21394e07411debe0f87614a602aed1695f24896015de535041def8257ca9cc0b6f2777522a7636e25bb9e86f6f0a076bda4c17656a74efdce59442e3
+  languageName: node
+  linkType: hard
+
+"@aztec/bb.js@npm:5.0.0":
+  version: 5.0.0
+  resolution: "@aztec/bb.js@npm:5.0.0"
+  dependencies:
+    comlink: "npm:^4.4.1"
+    commander: "npm:^12.1.0"
+    idb-keyval: "npm:^6.2.1"
+    msgpackr: "npm:^1.11.2"
+    pako: "npm:^2.1.0"
+    tslib: "npm:^2.4.0"
+  bin:
+    bb: dest/node/bin/index.js
+  checksum: 10c0/faeea7f5b41a54ffeb74155d48fe5235061224af6b6968f668877ea2f8e9176aa0c76056384fc043a524675084a346d3b500d287552d69a703a3172f010a57ea
+  languageName: node
+  linkType: hard
+
+"@aztec/noir-acvm_js@npm:5.0.0":
+  version: 5.0.0
+  resolution: "@aztec/noir-acvm_js@npm:5.0.0"
+  checksum: 10c0/c39d67bbf6c1b3e65d59b048d80bfe2aaa0160d78fc5002f5c458fc0b8ad0bfaf1070ec73ef4f67be972efa65b4287fdf0ef517edbfb96c6ef40ce0e1db5d9e2
+  languageName: node
+  linkType: hard
+
+"@aztec/noir-noir_js@npm:5.0.0":
+  version: 5.0.0
+  resolution: "@aztec/noir-noir_js@npm:5.0.0"
+  dependencies:
+    "@aztec/noir-acvm_js": "npm:5.0.0"
+    "@aztec/noir-noirc_abi": "npm:5.0.0"
+    "@aztec/noir-types": "npm:5.0.0"
+    pako: "npm:^2.1.0"
+  checksum: 10c0/4b34963a439e68ad6d45508ba05e61be2cd7cb63f3cd2cd876882716dca4980032778d849a1dfac29f9e15dfcd5994a3c86c1e2bfba0cb77a31e4581006ff98b
+  languageName: node
+  linkType: hard
+
+"@aztec/noir-noirc_abi@npm:5.0.0":
+  version: 5.0.0
+  resolution: "@aztec/noir-noirc_abi@npm:5.0.0"
+  dependencies:
+    "@aztec/noir-types": "npm:5.0.0"
+  checksum: 10c0/16124c454d43178778ab553a25350a2e26fa9cc3c031c0e18887472b6ff000a0607069ec40c2791a94e5362b9a7efd847ab0d7f4c9d2ce00af62a7a264616c64
+  languageName: node
+  linkType: hard
+
+"@aztec/noir-types@npm:5.0.0":
+  version: 5.0.0
+  resolution: "@aztec/noir-types@npm:5.0.0"
+  checksum: 10c0/fb2b1ef89905f9a86a1584b6dba29285b2cc34cb53bb7b2fb014771569f32619771a50df62e376ef7ee07e3e77ee72aff91bc3d9d0f3a539f750bfdf1c7c7000
   languageName: node
   linkType: hard
 
@@ -5921,9 +5990,10 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/account-service@workspace:account-service"
   dependencies:
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
     "@jest/globals": "npm:^30.0.0"
     "@oxide/l1-contracts": "workspace:^"
+    "@oxide/oxide-lib": "workspace:^"
     "@swc/core": "npm:^1.10.12"
     "@swc/jest": "npm:^0.2.36"
     "@types/express": "npm:^4.17.21"
@@ -5932,7 +6002,7 @@ __metadata:
     express: "npm:^4.21.2"
     jest: "npm:^30.0.0"
     typescript: "npm:^5.3.3"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
     zod: "npm:^4.0.0"
   languageName: unknown
   linkType: soft
@@ -5946,12 +6016,12 @@ __metadata:
     "@aws-sdk/client-secrets-manager": "npm:^3.1045.0"
     "@aws-sdk/client-servicediscovery": "npm:^3.1045.0"
     "@aws-sdk/client-ssm": "npm:^3.1045.0"
-    "@aztec/accounts": "npm:5.3.0-nightly.20260926"
-    "@aztec/aztec.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/wallets": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/accounts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/wallets": "npm:6.0.0-nightly.20261007"
     "@jest/globals": "npm:^30.0.0"
     "@noble/curves": "npm:^1.9.0"
     "@oxide/l1-contracts": "workspace:^"
@@ -5966,7 +6036,7 @@ __metadata:
     dotenv: "npm:^17.4.2"
     jest: "npm:^30.0.0"
     typescript: "npm:^5.3.3"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
   languageName: unknown
   linkType: soft
 
@@ -5974,25 +6044,25 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/end-to-end@workspace:end-to-end"
   dependencies:
-    "@aztec/accounts": "npm:5.3.0-nightly.20260926"
-    "@aztec/aztec": "npm:5.3.0-nightly.20260926"
-    "@aztec/aztec-node": "npm:5.3.0-nightly.20260926"
-    "@aztec/aztec.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/bb.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/blob-lib": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/end-to-end": "npm:5.3.0-nightly.20260926"
-    "@aztec/entrypoints": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/l1-artifacts": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-contracts.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-noir_js": "npm:5.3.0-nightly.20260926"
-    "@aztec/protocol-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/pxe": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/wallet-sdk": "npm:5.3.0-nightly.20260926"
-    "@aztec/wallets": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/bb.js": "npm:6.0.0-rc.5"
+    "@aztec-foundation/l1-artifacts": "npm:6.0.0-rc.5"
+    "@aztec-foundation/noir-noir_js": "npm:6.0.0-rc.5"
+    "@aztec-labs/accounts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/aztec": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/aztec-node": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/blob-lib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/end-to-end": "npm:6.0.0-nightly.20260924"
+    "@aztec-labs/entrypoints": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/noir-contracts.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/protocol-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/pxe": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/wallet-sdk": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/wallets": "npm:6.0.0-nightly.20261007"
     "@jest/globals": "npm:^30.0.0"
     "@noble/curves": "npm:^1.9.0"
     "@oxide/deploy-lib": "workspace:^"
@@ -6015,7 +6085,27 @@ __metadata:
     jest: "npm:^30.0.0"
     jest-extended: "npm:^6.0.0"
     typescript: "npm:^5.3.3"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
+  languageName: unknown
+  linkType: soft
+
+"@oxide/experiments@workspace:experiments":
+  version: 0.0.0-use.local
+  resolution: "@oxide/experiments@workspace:experiments"
+  dependencies:
+    "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@jest/globals": "npm:^30.0.0"
+    "@oxide/l1-contracts": "workspace:^"
+    "@oxide/oxide-client": "workspace:^"
+    "@oxide/oxide-lib": "workspace:^"
+    "@swc/core": "npm:^1.10.12"
+    "@swc/jest": "npm:^0.2.36"
+    "@types/jest": "npm:^30.0.0"
+    "@types/node": "npm:^22.15.17"
+    jest: "npm:^30.0.0"
+    typescript: "npm:^5.3.3"
+    viem: "npm:@aztec/viem@2.38.3"
   languageName: unknown
   linkType: soft
 
@@ -6023,10 +6113,10 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/l1-contracts@workspace:l1-contracts"
   dependencies:
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/l1-artifacts": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/l1-artifacts": "npm:6.0.0-rc.5"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
     "@jest/globals": "npm:^30.0.0"
     "@oxide/oxide-lib": "workspace:^"
     "@swc/core": "npm:^1.10.12"
@@ -6035,7 +6125,7 @@ __metadata:
     "@types/node": "npm:^22.15.17"
     jest: "npm:^30.0.0"
     typescript: "npm:^5.3.3"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
     zod: "npm:^4.0.0"
   languageName: unknown
   linkType: soft
@@ -6047,9 +6137,9 @@ __metadata:
     "@aws-sdk/client-s3": "npm:^3.1045.0"
     "@aws-sdk/client-secrets-manager": "npm:^3.1045.0"
     "@aws-sdk/client-ssm": "npm:^3.1124.0"
-    "@aztec/aztec.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
     "@jest/globals": "npm:^30.0.0"
     "@oxide/l1-contracts": "workspace:^"
     "@oxide/oxide-lib": "workspace:^"
@@ -6063,7 +6153,7 @@ __metadata:
     eslint-plugin-no-comments: "npm:^1.0.0"
     jest: "npm:^30.0.0"
     typescript: "npm:^5.3.3"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
   languageName: unknown
   linkType: soft
 
@@ -6071,7 +6161,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/noir-contracts.js@workspace:noir-contracts.js"
   dependencies:
-    "@aztec/aztec.js": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
     "@types/node": "npm:^22.15.17"
     typescript: "npm:^5.3.3"
   languageName: unknown
@@ -6081,13 +6171,13 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/oxide-client@workspace:oxide-client"
   dependencies:
-    "@aztec/accounts": "npm:5.3.0-nightly.20260926"
-    "@aztec/aztec.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/blob-lib": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/accounts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/blob-lib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
     "@jest/globals": "npm:^30.0.0"
     "@oxide/l1-contracts": "workspace:^"
     "@oxide/noir-contracts.js": "workspace:^"
@@ -6095,7 +6185,7 @@ __metadata:
     "@oxide/refund-proof": "workspace:^"
     "@types/node": "npm:^22.15.17"
     typescript: "npm:^5.3.3"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
   languageName: unknown
   linkType: soft
 
@@ -6103,11 +6193,11 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/oxide-lib@workspace:oxide-lib"
   dependencies:
-    "@aztec/aztec.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/blob-lib": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/blob-lib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
     "@hpke/core": "npm:^1.9.0"
     "@jest/globals": "npm:^30.0.0"
     "@swc/core": "npm:^1.10.12"
@@ -6116,7 +6206,7 @@ __metadata:
     "@types/node": "npm:^22.15.17"
     jest: "npm:^30.0.0"
     typescript: "npm:^5.3.3"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
     zod: "npm:^4.0.0"
   languageName: unknown
   linkType: soft
@@ -6125,11 +6215,11 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/oxide-relayer@workspace:oxide-relayer"
   dependencies:
-    "@aztec/aztec.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
     "@jest/globals": "npm:^30.0.0"
     "@oxide/l1-contracts": "workspace:^"
     "@oxide/noir-contracts.js": "workspace:^"
@@ -6147,7 +6237,7 @@ __metadata:
     sqlite: "npm:^5.1.1"
     sqlite3: "npm:^5.1.7"
     typescript: "npm:^5.3.3"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
     zod: "npm:^4.0.0"
   bin:
     oxide-relayer: ./dest/bin/oxide-relayer.js
@@ -6158,12 +6248,12 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/refund-proof@workspace:refund-proof"
   dependencies:
-    "@aztec/aztec.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/bb.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-noir_js": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/bb.js": "npm:6.0.0-rc.5"
+    "@aztec-foundation/noir-noir_js": "npm:6.0.0-rc.5"
+    "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
     "@oxide/oxide-lib": "workspace:^"
     "@types/node": "npm:^22.15.17"
     typescript: "npm:^5.3.3"
@@ -6174,8 +6264,8 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/resolver-lib@workspace:resolver-lib"
   dependencies:
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
     "@jest/globals": "npm:^30.0.0"
     "@oxide/oxide-lib": "workspace:^"
     "@swc/core": "npm:^1.10.12"
@@ -6193,10 +6283,10 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/resolver-proof@workspace:resolver-proof"
   dependencies:
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
     "@aztec/bb.js": "npm:5.0.0"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
     "@aztec/noir-noir_js": "npm:5.0.0"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
     "@jest/globals": "npm:^30.0.0"
     "@oxide/resolver-lib": "workspace:^"
     "@swc/core": "npm:^1.10.12"
@@ -6213,14 +6303,14 @@ __metadata:
   resolution: "@oxide/resolver-service@workspace:resolver-service"
   dependencies:
     "@aws-sdk/client-secrets-manager": "npm:^3.1045.0"
-    "@aztec/accounts": "npm:5.3.0-nightly.20260926"
-    "@aztec/aztec.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/kv-store": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-contracts.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/wallets": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/accounts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/kv-store": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/noir-contracts.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/wallets": "npm:6.0.0-nightly.20261007"
     "@jest/globals": "npm:^30.0.0"
     "@oxide/l1-contracts": "workspace:^"
     "@oxide/noir-contracts.js": "workspace:^"
@@ -6241,7 +6331,7 @@ __metadata:
     pg: "npm:^8.16.0"
     secp256k1: "npm:^5.0.1"
     typescript: "npm:^5.3.3"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
   languageName: unknown
   linkType: soft
 
@@ -6261,17 +6351,17 @@ __metadata:
     "@aws-sdk/client-servicediscovery": "npm:^3.1045.0"
     "@aws-sdk/client-ssm": "npm:^3.1045.0"
     "@aws-sdk/client-sts": "npm:^3.1045.0"
-    "@aztec/accounts": "npm:5.3.0-nightly.20260926"
-    "@aztec/aztec.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/blob-lib": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/l1-artifacts": "npm:5.3.0-nightly.20260926"
-    "@aztec/noir-contracts.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/protocol-contracts": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/wallets": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/l1-artifacts": "npm:6.0.0-rc.5"
+    "@aztec-labs/accounts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/blob-lib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/noir-contracts.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/protocol-contracts": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/wallets": "npm:6.0.0-nightly.20261007"
     "@jest/globals": "npm:^30.0.0"
     "@noble/curves": "npm:^1.9.0"
     "@oxide/deploy-lib": "workspace:^"
@@ -6291,7 +6381,7 @@ __metadata:
     dotenv: "npm:^17.4.2"
     jest: "npm:^30.0.0"
     typescript: "npm:^5.3.3"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
     zod: "npm:^4.0.0"
   languageName: unknown
   linkType: soft
@@ -6300,14 +6390,14 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/snapshot-service@workspace:snapshot-service"
   dependencies:
-    "@aztec/archiver": "npm:5.3.0-nightly.20260926"
-    "@aztec/aztec.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/ethereum": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/kv-store": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
-    "@aztec/world-state": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/archiver": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/kv-store": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/world-state": "npm:6.0.0-nightly.20261007"
     "@jest/globals": "npm:^30.0.0"
     "@oxide/oxide-client": "workspace:^"
     "@oxide/oxide-lib": "workspace:^"
@@ -6318,7 +6408,7 @@ __metadata:
     commander: "npm:^15.0.0"
     jest: "npm:^30.0.0"
     typescript: "npm:^5.3.3"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
     zod: "npm:^4.0.0"
   bin:
     snapshot-service: ./dest/bin/snapshot-service.js
@@ -6329,12 +6419,12 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/tee-enclave@workspace:tee-enclave"
   dependencies:
-    "@aztec/aztec.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/bb.js": "npm:5.3.0-nightly.20260926"
-    "@aztec/blob-lib": "npm:5.3.0-nightly.20260926"
-    "@aztec/constants": "npm:5.3.0-nightly.20260926"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
-    "@aztec/stdlib": "npm:5.3.0-nightly.20260926"
+    "@aztec-foundation/bb.js": "npm:6.0.0-rc.5"
+    "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/blob-lib": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/constants": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
+    "@aztec-labs/stdlib": "npm:6.0.0-nightly.20261007"
     "@jest/globals": "npm:^30.0.0"
     "@oxide/oxide-lib": "workspace:^"
     "@swc/core": "npm:^1.10.12"
@@ -6378,7 +6468,7 @@ __metadata:
     "@aws-sdk/client-dynamodb": "npm:^3.1045.0"
     "@aws-sdk/client-servicediscovery": "npm:^3.1045.0"
     "@aws-sdk/client-ssm": "npm:^3.1045.0"
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
     "@jest/globals": "npm:^30.0.0"
     "@oxide/telemetry": "workspace:^"
     "@swc/core": "npm:^1.10.12"
@@ -6394,7 +6484,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/telemetry@workspace:telemetry"
   dependencies:
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
     "@jest/globals": "npm:^30.0.0"
     "@opentelemetry/api": "npm:^1.9.0"
     "@opentelemetry/exporter-metrics-otlp-http": "npm:0.55.0"
@@ -6414,7 +6504,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/watcher-lib@workspace:watcher-lib"
   dependencies:
-    "@aztec/foundation": "npm:5.3.0-nightly.20260926"
+    "@aztec-labs/foundation": "npm:6.0.0-nightly.20261007"
     "@jest/globals": "npm:^30.0.0"
     "@swc/core": "npm:^1.10.12"
     "@swc/jest": "npm:^0.2.36"
@@ -6425,7 +6515,7 @@ __metadata:
     sqlite: "npm:^5.1.1"
     sqlite3: "npm:^5.1.7"
     typescript: "npm:^5.3.3"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "npm:@aztec/viem@2.38.3"
   languageName: unknown
   linkType: soft
 
@@ -14221,6 +14311,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"pako@npm:^3.0.1":
+  version: 3.0.2
+  resolution: "pako@npm:3.0.2"
+  checksum: 10c0/6de8283193fff07382134f1cdcd387b3bc43f2b4d1a04ed086f98183fe0b4fb7a282cd4b58397593794bba2c9d42fd008285344ba086c1f8fde49cd436587d3d
+  languageName: node
+  linkType: hard
+
 "parent-module@npm:^1.0.0":
   version: 1.0.1
   resolution: "parent-module@npm:1.0.1"
@@ -14756,6 +14853,17 @@ __metadata:
     err-code: "npm:^2.0.2"
     retry: "npm:^0.12.0"
   checksum: 10c0/9c7045a1a2928094b5b9b15336dcd2a7b1c052f674550df63cc3f36cd44028e5080448175b6f6ca32b642de81150f5e7b1a98b728f15cb069f2dd60ac2616b96
+  languageName: node
+  linkType: hard
+
+"proper-lockfile@npm:^4.1.2":
+  version: 4.1.2
+  resolution: "proper-lockfile@npm:4.1.2"
+  dependencies:
+    graceful-fs: "npm:^4.2.4"
+    retry: "npm:^0.12.0"
+    signal-exit: "npm:^3.0.2"
+  checksum: 10c0/2f265dbad15897a43110a02dae55105c04d356ec4ed560723dcb9f0d34bc4fb2f13f79bb930e7561be10278e2314db5aca2527d5d3dcbbdee5e6b331d1571f6d
   languageName: node
   linkType: hard
 
@@ -15425,7 +15533,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"signal-exit@npm:^3.0.3, signal-exit@npm:^3.0.7":
+"signal-exit@npm:^3.0.2, signal-exit@npm:^3.0.3, signal-exit@npm:^3.0.7":
   version: 3.0.7
   resolution: "signal-exit@npm:3.0.7"
   checksum: 10c0/25d272fa73e146048565e08f3309d5b942c1979a6f4a58a8c59d5fa299728e9c2fcd1a759ec870863b1fd38653670240cd420dad2ad9330c71f36608a6a1c912
@@ -16619,9 +16727,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"viem@npm:@aztec/viem@2.38.2":
-  version: 2.38.2
-  resolution: "@aztec/viem@npm:2.38.2"
+"viem@npm:@aztec/viem@2.38.3":
+  version: 2.38.3
+  resolution: "@aztec/viem@npm:2.38.3"
   dependencies:
     "@noble/curves": "npm:1.9.1"
     "@noble/hashes": "npm:1.8.0"
@@ -16636,7 +16744,7 @@ __metadata:
   peerDependenciesMeta:
     typescript:
       optional: true
-  checksum: 10c0/577bda96d258b990e90992766dbbf8b179db2ff1b6d480be3bebb867795d13ca16a01c3448826f09b02e8d04a6bb2c37d18967fd1076a9a3cafec3c33970567c
+  checksum: 10c0/b6606e21f8e147f9f9d158402da978c4f3bb693005fe1eb0364e0d3ce96ddb5e8b70f1a27500c1b7122e096449ad5d2a7f18527d882f487437ebf735aeea755f
   languageName: node
   linkType: hard
 

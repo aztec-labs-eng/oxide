@@ -1,13 +1,12 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
-import { retryUntil } from '@aztec/foundation/retry';
-import { FeeAssetHandlerAbi } from '@aztec/l1-artifacts/FeeAssetHandlerAbi';
-import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
-import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
-import { FeeJuiceContract } from '@aztec/noir-contracts.js/FeeJuice';
-import { ProtocolContractAddress } from '@aztec/protocol-contracts';
+import { FeeAssetHandlerAbi } from '@aztec-foundation/l1-artifacts/FeeAssetHandlerAbi';
+import { TestERC20Abi } from '@aztec-foundation/l1-artifacts/TestERC20Abi';
+import { TestERC20Bytecode } from '@aztec-foundation/l1-artifacts/TestERC20Bytecode';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { FeeJuiceContract } from '@aztec-labs/aztec.js/protocol';
+import { getFeeJuiceBalance } from '@aztec-labs/aztec.js/utils';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
+import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import {
   FPCFunderTestnetAbi,
@@ -24,6 +23,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest 
 import { type Address, type GetContractReturnType, type Hex, getContract } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
+import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice } from './test_utils/l1/gas.js';
 import { deploy, getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1/l1.js';
 import { RelayerHarness, relayerDeploymentAt } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
@@ -70,6 +70,8 @@ describe('e2e_fpc_funding', () => {
     l1Client = rollupSetup.context.deployL1ContractsValues.l1Client;
     // This account receives the fee juice but never sends a transaction in these tests.
     beneficiary = rollupSetup.context.accounts[1];
+    // At this price a bounty that has not ramped, 1 bps of the funded balance, clears the relayer's floor.
+    await setEthUsdPrice(rollupSetup, FLOOR_CLEARING_ETH_USD);
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());
@@ -123,6 +125,7 @@ describe('e2e_fpc_funding', () => {
       tempDirPrefix: 'oxide-relayer-fpc-funding-e2e-',
       relayerPrivateKey,
       deployment: relayerDeploymentAt(DUMMY_PORTAL, rollupSetup, {
+        token: inputToken.address,
         operationExecutor: executor,
         fpcFunder: funder.address,
       }),
@@ -132,8 +135,8 @@ describe('e2e_fpc_funding', () => {
         modes: ['fpc-funding'],
         signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
         disableSubmission: false,
-        // Profit policy is not this test's subject.
-        allowUnprofitable: true,
+        // The production profit policy: the relayer calls the funder once the bounty covers its gas.
+        allowUnprofitable: false,
         fpcFundingPollIntervalMs: 2_000,
       },
     });
@@ -252,7 +255,7 @@ describe('e2e_fpc_funding', () => {
 
   async function claimDeposit(deposit: FundingDeposit): Promise<void> {
     const { wallet, accounts } = rollupSetup.context;
-    const feeJuice = FeeJuiceContract.at(ProtocolContractAddress.FeeJuice, wallet);
+    const feeJuice = FeeJuiceContract.withWallet(wallet);
     await feeJuice.methods
       .claim(beneficiary, deposit.feeAssetAmount, new Fr(PORTAL_CONSTANT_SECRET), new Fr(deposit.index))
       .send({ from: accounts[0] });

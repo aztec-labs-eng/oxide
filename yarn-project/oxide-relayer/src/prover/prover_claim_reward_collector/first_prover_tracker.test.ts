@@ -1,5 +1,5 @@
-import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { CheckpointNumber, EpochNumber } from '@aztec-labs/foundation/branded-types';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 

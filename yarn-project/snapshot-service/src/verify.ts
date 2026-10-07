@@ -1,8 +1,8 @@
-import { BlockNumber } from '@aztec/foundation/branded-types';
-import { type Logger, createLogger } from '@aztec/foundation/log';
-import type { L2Block } from '@aztec/stdlib/block';
-import { MAX_RPC_LEN } from '@aztec/stdlib/interfaces/client';
-import { SiloedTag } from '@aztec/stdlib/logs';
+import { BlockNumber } from '@aztec-labs/foundation/branded-types';
+import { type Logger, createLogger } from '@aztec-labs/foundation/log';
+import type { L2Block } from '@aztec-labs/stdlib/block';
+import { MAX_RPC_LEN } from '@aztec-labs/stdlib/interfaces/client';
+import { SiloedTag } from '@aztec-labs/stdlib/logs';
 
 import { mkdtemp, rm } from 'fs/promises';
 import { dirname, join, resolve } from 'path';

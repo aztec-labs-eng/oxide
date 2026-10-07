@@ -1,5 +1,5 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr, type GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
 
 import {
   computeDepositMessageHash,

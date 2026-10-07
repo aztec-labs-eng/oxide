@@ -1,6 +1,6 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import { poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { poseidon2HashWithSeparator } from '@aztec-labs/foundation/crypto/poseidon';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { describe, expect, it } from '@jest/globals';
 

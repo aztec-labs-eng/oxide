@@ -2,8 +2,8 @@
  * This module is the package's browser-safe entry: it reaches no database, no world state and no node internals, so
  * a web app can bundle it. Every other module in the package is node-only.
  */
-import { createAztecNodeClient } from '@aztec/aztec.js/node';
-import type { AztecNode } from '@aztec/aztec.js/node';
+import { createAztecNodeClient } from '@aztec-labs/aztec.js/node';
+import type { AztecNode } from '@aztec-labs/aztec.js/node';
 
 /**
  * The slice of the node interface the oxide recovery flows rely on. A live node satisfies it trivially; after a
@@ -23,10 +23,11 @@ export type SnapshotService = Pick<
   | 'getTxReceipt'
   | 'getPrivateLogsByTags'
   | 'getBlockHashMembershipWitness'
+  | 'getBlockHashMembershipWitnessAtArchive'
   | 'getPublicDataWitness'
   | 'getL2ToL1Messages'
   | 'getL2ToL1MembershipWitness'
-  | 'getL1ToL2MessageCheckpoint'
+  | 'getL1ToL2MessageIndex'
   | 'getL1ToL2MessageMembershipWitness'
   | 'getNoteHashMembershipWitness'
   | 'getLowNullifierMembershipWitness'

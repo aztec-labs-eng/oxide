@@ -1,10 +1,19 @@
-import { MULTI_CALL_3_ADDRESS } from '@aztec/ethereum/contracts';
-import { type ExtendedViemWalletClient, type ViemClient, isExtendedClient } from '@aztec/ethereum/types';
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { MULTI_CALL_3_ADDRESS } from '@aztec-labs/ethereum/contracts';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { type GetContractReturnType, type Hex, getContract } from 'viem';
+import {
+  type Account,
+  type Chain,
+  type GetContractReturnType,
+  type Hex,
+  type PublicActions,
+  type PublicClient,
+  type Transport,
+  type WalletClient,
+  getContract,
+} from 'viem';
 
 import { CertManagerAbi } from './abis/CertManager.js';
 import { NitroValidatorAbi } from './abis/NitroValidator.js';
@@ -20,12 +29,12 @@ export interface TEEKeys {
 
 export class TeeRegistryContract {
   public readonly address: EthAddress;
-  private readonly registry: GetContractReturnType<typeof TeeRegistryAbi, ViemClient>;
-  private certManager?: GetContractReturnType<typeof CertManagerAbi, ViemClient>;
-  private nitroValidator?: GetContractReturnType<typeof NitroValidatorAbi, ViemClient>;
+  private readonly registry: GetContractReturnType<typeof TeeRegistryAbi, TeeRegistryContract['client']>;
+  private certManager?: GetContractReturnType<typeof CertManagerAbi, TeeRegistryContract['client']>;
+  private nitroValidator?: GetContractReturnType<typeof NitroValidatorAbi, TeeRegistryContract['client']>;
 
   constructor(
-    public readonly client: ViemClient,
+    public readonly client: PublicClient | (WalletClient<Transport, Chain, Account> & PublicActions),
     address: Hex | EthAddress,
   ) {
     this.address = address instanceof EthAddress ? address : EthAddress.fromString(address);
@@ -157,7 +166,9 @@ export class TeeRegistryContract {
     );
   }
 
-  private async certManagerContract(): Promise<GetContractReturnType<typeof CertManagerAbi, ViemClient>> {
+  private async certManagerContract(): Promise<
+    GetContractReturnType<typeof CertManagerAbi, TeeRegistryContract['client']>
+  > {
     this.certManager ??= getContract({
       address: await this.registry.read.TEE_CERT_MANAGER(),
       abi: CertManagerAbi,
@@ -166,7 +177,9 @@ export class TeeRegistryContract {
     return this.certManager;
   }
 
-  private async nitroValidatorContract(): Promise<GetContractReturnType<typeof NitroValidatorAbi, ViemClient>> {
+  private async nitroValidatorContract(): Promise<
+    GetContractReturnType<typeof NitroValidatorAbi, TeeRegistryContract['client']>
+  > {
     this.nitroValidator ??= getContract({
       address: await this.registry.read.TEE_NITRO_VALIDATOR(),
       abi: NitroValidatorAbi,
@@ -175,17 +188,22 @@ export class TeeRegistryContract {
     return this.nitroValidator;
   }
 
+  private writeClient() {
+    if (!('writeContract' in this.client) || !this.client.account) {
+      throw new Error('TeeRegistryContract: this method requires a wallet client with an account');
+    }
+    return this.client;
+  }
+
   private async write(
     func: (
-      contractWrite: GetContractReturnType<typeof TeeRegistryAbi, ExtendedViemWalletClient>['write'],
+      contractWrite: GetContractReturnType<typeof TeeRegistryAbi, WalletClient<Transport, Chain, Account>>['write'],
     ) => Promise<Hex>,
     options: WriteOptions,
   ): Promise<ContractWriteResult> {
-    if (!isExtendedClient(this.client)) {
-      throw new Error('TeeRegistryContract: writes require an ExtendedViemWalletClient');
-    }
-    const { write } = getContract({ address: this.address.toString(), abi: TeeRegistryAbi, client: this.client });
+    const client = this.writeClient();
+    const { write } = getContract({ address: this.address.toString(), abi: TeeRegistryAbi, client });
     const txHash = await func(write);
-    return await maybeWaitForReceipt(this.client, txHash, options);
+    return await maybeWaitForReceipt(client, txHash, options);
   }
 }

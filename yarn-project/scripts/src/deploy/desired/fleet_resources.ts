@@ -1,5 +1,5 @@
-import { createEthereumChain } from '@aztec/ethereum/chain';
-import { createExtendedL1Client } from '@aztec/ethereum/client';
+import { createEthereumChain } from '@aztec-labs/ethereum/chain';
+import { createExtendedL1Client } from '@aztec-labs/ethereum/client';
 
 import { routableInstanceCount } from '@oxide/deploy-lib/cloudmap.js';
 import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';

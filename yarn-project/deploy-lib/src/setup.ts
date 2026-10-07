@@ -1,12 +1,12 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import type { AztecNode, NodeInfo } from '@aztec/aztec.js/node';
-import { waitForNode } from '@aztec/aztec.js/node';
-import type { AccountManager } from '@aztec/aztec.js/wallet';
-import { createEthereumChain } from '@aztec/ethereum/chain';
-import { createExtendedL1Client } from '@aztec/ethereum/client';
-import { MULTI_CALL_3_ADDRESS } from '@aztec/ethereum/contracts';
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import type { AztecNode, NodeInfo } from '@aztec-labs/aztec.js/node';
+import { waitForNode } from '@aztec-labs/aztec.js/node';
+import type { AccountManager } from '@aztec-labs/aztec.js/wallet';
+import { createEthereumChain } from '@aztec-labs/ethereum/chain';
+import { createExtendedL1Client } from '@aztec-labs/ethereum/client';
+import { MULTI_CALL_3_ADDRESS } from '@aztec-labs/ethereum/contracts';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 
 import { TestERC20Abi } from '@oxide/l1-contracts';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
@@ -109,8 +109,9 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
 
   let teeSigner: RegisteredTeeSigner | undefined;
   if (opts.tee) {
-    teeSigner = await loadTeeSigner(portal!);
-    console.log(`TEE signer: eth=${teeSigner.ethAddress.toString()}`);
+    const fleetSigner = await loadTeeSigner(portal!);
+    console.log(`TEE signer: eth=${fleetSigner.enclave.ethAddress.toString()}`);
+    teeSigner = fleetSigner;
   }
 
   let l2Token: OxideTokenContract | undefined;

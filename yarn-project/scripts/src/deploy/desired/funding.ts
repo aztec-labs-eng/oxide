@@ -48,6 +48,11 @@ export async function addTestFunding(
       continue;
     }
     const token = context.spec.l1.token.address as Hex;
+    const pays = label.config.existing?.[recipient]?.checks?.TOKEN ?? label.inputs.token;
+    if (pays.toLowerCase() !== token.toLowerCase()) {
+      console.log(`Test funding skips ${recipient} of ${label.version}: it pays ${pays}, not the environment token.`);
+      continue;
+    }
     const target = label.predicted.addresses[recipient];
     const data = encodeFunctionData({ abi: TestERC20Abi, functionName: 'mint', args: [target, BigInt(amount)] });
     const intent = {

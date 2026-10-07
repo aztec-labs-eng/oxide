@@ -1,5 +1,5 @@
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { keccak256 } from '@aztec/foundation/crypto/keccak';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { keccak256 } from '@aztec-labs/foundation/crypto/keccak';
 
 import { cborArray, cborBytes, cborText, parseCoseSign1 } from './nitro_attestation/parsers.js';
 

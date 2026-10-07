@@ -1,19 +1,26 @@
-import { type ExtendedViemWalletClient, type ViemClient, isExtendedClient } from '@aztec/ethereum/types';
-import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { memoize } from '@aztec/foundation/decorators';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { Signature } from '@aztec/foundation/eth-signature';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
+// TODO(benesjan): Why do we have this package as a whole as opposed to just having auto-generated types? Is it to
+// not depend on auto-gen or is it just slop?
+import { CheckpointNumber, EpochNumber } from '@aztec-labs/foundation/branded-types';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { memoize } from '@aztec-labs/foundation/decorators';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { Signature } from '@aztec-labs/foundation/eth-signature';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 
 import {
+  type Account,
+  type Chain,
   type GetContractReturnType,
   type Hex,
   type Log,
+  type PublicActions,
+  type PublicClient,
   type TransactionReceipt,
+  type Transport,
+  type WalletClient,
   type WatchContractEventReturnType,
   decodeEventLog,
   encodeFunctionData,
@@ -119,10 +126,10 @@ export function encodeExecutorCall(executorCall: ExecutorCall) {
 
 export class OxidePortalContract {
   public readonly address: EthAddress;
-  private readonly portal: GetContractReturnType<typeof OxidePortalAbi, ViemClient>;
+  private readonly portal: GetContractReturnType<typeof OxidePortalAbi, OxidePortalContract['client']>;
 
   constructor(
-    public readonly client: ViemClient,
+    public readonly client: PublicClient | (WalletClient<Transport, Chain, Account> & PublicActions),
     address: Hex | EthAddress,
   ) {
     if (address instanceof EthAddress) {
@@ -132,11 +139,11 @@ export class OxidePortalContract {
     this.portal = getContract({ address, abi: OxidePortalAbi, client });
   }
 
-  getContract(): GetContractReturnType<typeof OxidePortalAbi, ViemClient> {
+  getContract(): GetContractReturnType<typeof OxidePortalAbi, OxidePortalContract['client']> {
     return this.portal;
   }
 
-  getWriteContract(): GetContractReturnType<typeof OxidePortalAbi, ExtendedViemWalletClient> {
+  getWriteContract(): GetContractReturnType<typeof OxidePortalAbi, WalletClient<Transport, Chain, Account>> {
     return getContract({ address: this.address.toString(), abi: OxidePortalAbi, client: this.writeClient() });
   }
 
@@ -322,9 +329,9 @@ export class OxidePortalContract {
     amount: bigint,
     options: WriteOptions = {},
   ): Promise<{ event: DepositEvent | undefined } & ContractWriteResult> {
-    // The inbox insertion cost jumps when the message rolls the in-progress subtree over. viem
-    // sends with its raw pre-send estimate, so state drift between estimate and inclusion runs the
-    // tx out of gas — pad the estimate by half.
+    // The inbox insertion cost jumps when the message opens a new Inbox bucket instead of joining the
+    // open one. viem sends with its raw pre-send estimate, so state drift between estimate and
+    // inclusion runs the tx out of gas — pad the estimate by half.
     const args = [recipientCommitment.toString(), amount] as const;
     const contract = this.getWriteContract();
     const gas = ((await contract.estimateGas.deposit(args, { account: this.writeClient().account })) * 3n) / 2n;
@@ -428,7 +435,6 @@ export class OxidePortalContract {
     siloedNullifier: Fr,
     messageHash: Fr,
     messageLeafIndex: bigint,
-    inboxSiblingPath: Fr[],
     proof: Buffer,
     teeSignature: Signature,
     options: WriteOptions = {},
@@ -442,7 +448,6 @@ export class OxidePortalContract {
             siloedNullifier: siloedNullifier.toString(),
             messageHash: messageHash.toString(),
             messageLeafIndex,
-            inboxSiblingPath: inboxSiblingPath.map(s => s.toString() as Hex),
             proof: `0x${proof.toString('hex')}`,
             teeSignature: teeSignature.toString(),
           },
@@ -503,17 +508,15 @@ export class OxidePortalContract {
 
   // ─── wallet plumbing ───────────────────────────────────────────────────────────────────────
 
-  private writeClient(): ExtendedViemWalletClient {
-    if (!isExtendedClient(this.client)) {
-      throw new Error('OxidePortalContract: this method requires an ExtendedViemWalletClient');
+  private writeClient() {
+    if (!('writeContract' in this.client) || !this.client.account) {
+      throw new Error('OxidePortalContract: this method requires a wallet client with an account');
     }
     return this.client;
   }
 
   private async writeToPortal(
-    func: (
-      contractWrite: GetContractReturnType<typeof OxidePortalAbi, ExtendedViemWalletClient>['write'],
-    ) => Promise<Hex>,
+    func: (contractWrite: ReturnType<OxidePortalContract['getWriteContract']>['write']) => Promise<Hex>,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     const txHash = await func(this.getWriteContract().write);

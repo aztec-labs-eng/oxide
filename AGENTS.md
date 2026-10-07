@@ -56,6 +56,15 @@ Some `@oxide/oxide-client` modules do not use the generated bindings (`@oxide/no
 - Do not import the bindings, or a module that does, into a bindings-free module. Type each contract handle structurally, as a slice of the bindings with only the methods the module calls.
 - Do not delete a bindings-free module or merge it into one that needs the bindings. Update it alongside any contract rename or move that changes a call.
 
+## Experiments
+
+An experiment is a feature that can be removed by deleting its folders. Its Solidity lives in `l1-contracts/src/periphery/experiments/<name>/` with tests in `l1-contracts/test/periphery/experiments/<name>/`, and its TypeScript lives in `yarn-project/experiments/src/<name>/`, one folder per experiment in the `@oxide/experiments` package.
+
+- An experiment touches shared code only through one-line hooks: ABI generator targets and the package index line.
+- An experiment must not change core contracts, the enclave, the Noir circuits, or the generic deploy pipeline.
+- It deploys its own contracts and binds them into an ordinary managed label as `existing` contracts with `checks`. The pipeline builds and runs everything else for that label as it does for any other.
+- A change that an experiment needs in shared code must be general and correct on its own for the existing system. If it only makes sense for the experiment, it belongs in the experiment.
+
 ## Documentation style
 
 Use ASD-STE100 (Simplified Technical English).

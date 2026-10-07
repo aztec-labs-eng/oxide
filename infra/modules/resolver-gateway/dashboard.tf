@@ -9,7 +9,7 @@ locals {
   gateway_where = "WHERE \"service.name\" = 'oxide-resolver-gateway' AND \"deployment.environment.name\" = '${var.deployment_env_name}'"
   watcher_where = "WHERE \"service.name\" = 'oxide-resolver-watcher' AND \"deployment.environment.name\" = '${var.deployment_env_name}'"
 
-  watcher_log_group = "/oxide/${var.deployment_env_name}/resolver-watcher"
+  watcher_log_group = coalesce(var.watcher_log_group, "/oxide/${var.deployment_env_name}/resolver-watcher")
 
   resolver_mi = {
     resolves_by_outcome   = "SELECT SUM(\"oxide.resolver.resolve.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_outcome}) ${local.gateway_where} GROUP BY \"oxide.resolver.outcome\""

@@ -1,5 +1,5 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import type { EthAddress } from '@aztec/foundation/eth-address';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import type { SecpPublicKey, SignTokenOperationOutput, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';

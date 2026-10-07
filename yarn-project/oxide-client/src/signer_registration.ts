@@ -1,7 +1,7 @@
-import { L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
-import type { EthAddress } from '@aztec/foundation/eth-address';
-import { MembershipWitness } from '@aztec/foundation/trees';
-import type { BlockHeader } from '@aztec/stdlib/tx';
+import { L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec-labs/constants';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { MembershipWitness } from '@aztec-labs/foundation/trees';
+import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import { computeSignerRegistrationMessageHash } from '@oxide/oxide-lib/hash.js';
 import type { TEEMetadata } from '@oxide/oxide-lib/types.js';

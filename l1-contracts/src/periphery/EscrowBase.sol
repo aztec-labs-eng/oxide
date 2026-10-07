@@ -89,7 +89,7 @@ abstract contract EscrowBase {
     bytes32 _digest,
     bytes32 _nonce,
     uint256 _deadline
-  ) private {
+  ) internal {
     require(!usedNonces[_nonce], EscrowBase__NonceAlreadyUsed());
     require(block.timestamp <= _deadline, EscrowBase__RecoveryExpired(_deadline));
     require(

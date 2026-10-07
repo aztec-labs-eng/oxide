@@ -503,11 +503,25 @@ moved {
 # than plaintext SSM. A single-node provider (e.g. Alchemy) is required, not a
 # load-balanced endpoint: load-balanced replicas serve a just-staged attestation
 # hash as still-unstaged on the next pre-flight read, reverting the on-chain
-# attestation verify during enclave registration.
+# attestation verify during enclave registration. The relayer, the resolver, the
+# account service, the deploy, and enclave registration read this secret.
 module "l1_rpc_url" {
   source      = "../modules/secrets"
   name        = "${local.secrets_prefix}/l1-rpc-url"
-  description = "L1 JSON-RPC endpoint URL incl. provider API key. Single-node provider (not load-balanced). Populated out-of-band via `aws secretsmanager put-secret-value`."
+  description = "L1 JSON-RPC endpoint URL incl. provider API key. Single-node provider (not load-balanced). Critical readers only. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn = module.app_kms.arn
+
+  allowed_reader_arns = [local.deploy_role_arn]
+}
+
+# The L1 observer and other non-critical readers. A load-balanced endpoint is
+# acceptable: these readers do not stage attestations. Prod uses a provider app
+# other than l1-rpc-url, so metrics traffic stays off that app's rate limit.
+# Dev and staging may store the same URL.
+module "l1_metrics_rpc_url" {
+  source      = "../modules/secrets"
+  name        = "${local.secrets_prefix}/l1-metrics-rpc-url"
+  description = "L1 JSON-RPC endpoint URL for the L1 observer and other non-critical readers. Use a provider app other than l1-rpc-url in prod. Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = module.app_kms.arn
 
   allowed_reader_arns = [local.deploy_role_arn, module.l1_observer.execution_role_arn]
@@ -1055,8 +1069,9 @@ check "resolver_throttle_fits_concurrency" {
 #
 # The env's private OpenTelemetry collector: services export OTLP/HTTP metrics to the endpoint in
 # /oxide/<env>/shared/otel/collector-endpoint, and the collector forwards them to CloudWatch under the
-# Oxide namespace. It holds the account's only metric-write identity; producers are allow-listed by
-# security group (default VPC) or CIDR (peered resolver VPC). See modules/otel-collector.
+# Oxide namespace and, when global_otel_endpoint is set, to the global Aztec collector behind Grafana.
+# It holds the account's only metric-write identity; producers are allow-listed by security group
+# (default VPC) or CIDR (peered resolver VPC). See modules/otel-collector.
 
 module "l1_observer" {
   source              = "../modules/l1-observer"
@@ -1065,7 +1080,7 @@ module "l1_observer" {
   kms_key_arn         = module.app_kms.arn
   region              = var.region
   vpc_id              = data.aws_vpc.default.id
-  l1_rpc_secret_arn   = module.l1_rpc_url.arn
+  l1_rpc_secret_arn   = module.l1_metrics_rpc_url.arn
 
   alarm_sns_topic_arn           = aws_sns_topic.resolver_budget.arn
   deposit_subsidy_low_tokens    = var.alert_thresholds.l1_observer_deposit_subsidy_low_tokens
@@ -1108,6 +1123,9 @@ module "otel_collector" {
 
   alarm_sns_topic_arn       = module.tee_fleet.alarms_topic_arn
   heartbeat_missing_minutes = var.alert_thresholds.collector_missing_minutes
+
+  # Null keeps the env CloudWatch-only. Set only after /oxide/<env>/secrets/global-otel-api-key exists.
+  global_otel_endpoint = var.global_otel_endpoint
 }
 
 # =============================================================================

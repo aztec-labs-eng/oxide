@@ -75,6 +75,10 @@ regexes = [
   '''0x2a871d0798f97d79848a013d4936a73bf4cc922c825d33c1cf7073dff6d409c6''', # anvil #9 — e2e v5 relayer
   '''0x5de4111a61a263f3b1036667d674c8d5fdf8bde79c046129b6f0718288d67e0d''', # e2e fixture domain-owner
 
+  # Aztec nightly release versions. generic-api-key reads `@aztec-labs/node-keystore` as a key name and the
+  # version pin beside it as its value.
+  '''^node-keystore":\s*"\d+\.\d+\.\d+-nightly\.\d{8}"$''',
+
   # Manifest field names listed as string literals (`'l2Token', 'l2Broadcaster'`): generic-api-key reads the
   # first as a key and the second as its value.
   '''(?i)l2Broadcaster''',

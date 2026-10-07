@@ -1,8 +1,8 @@
-import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { getPublicClient } from '@aztec/ethereum/client';
-import { RegistryAbi } from '@aztec/l1-artifacts';
-import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
+import { RegistryAbi } from '@aztec-foundation/l1-artifacts';
+import { type NoirCompiledContract, loadContractArtifact } from '@aztec-labs/aztec.js/abi';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { getPublicClient } from '@aztec-labs/ethereum/client';
+import { getContractClassFromArtifact } from '@aztec-labs/stdlib/contract';
 
 import { TestERC20Abi } from '@oxide/l1-contracts';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
@@ -28,6 +28,10 @@ export function checkedFile(directory: string, file: string, sha256: string): Bu
     throw new Error(`Adoption input ${file} changed.`);
   }
   return bytes;
+}
+
+export function adoptedPortalToken(entry: Deployment, config: AdoptedLabel): Address {
+  return (config.l1.portal?.checks.UNDERLYING ?? entry.token) as Address;
 }
 
 export function adoptedEntry(directory: string, version: string, config: AdoptedLabel): Deployment {
@@ -90,7 +94,7 @@ export async function addAdoptedLabels(resources: Resources, context: DesiredCon
         VERIFIER: entry.resolverProofVerifier,
       },
       portal: {
-        UNDERLYING: entry.token,
+        UNDERLYING: adoptedPortalToken(entry, config),
         ROLLUP: config.rollup,
         ROLLUP_VERSION: entry.rollupVersion,
         FPC_FUNDER: entry.fpcFunder,
@@ -191,7 +195,7 @@ export async function addAdoptedLabels(resources: Resources, context: DesiredCon
               }),
             ),
           );
-          const token = entry.token as Address;
+          const token = adoptedPortalToken(entry, config);
           const [name, symbol, decimals] = await Promise.all([
             context.client.readContract({ address: token, abi: TestERC20Abi, functionName: 'name' }),
             context.client.readContract({ address: token, abi: TestERC20Abi, functionName: 'symbol' }),

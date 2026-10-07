@@ -1,7 +1,8 @@
-import type { ViemClient } from '@aztec/ethereum/types';
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { priceFeedForChainId, readUsdPerEth, weiToUSD } from '@oxide/oxide-client/eth_usd_price_feed.js';
+
+import type { PublicClient } from 'viem';
 
 export { priceFeedForChainId };
 
@@ -16,7 +17,7 @@ export class ChainlinkPriceOracle {
   public readonly feed: EthAddress;
 
   constructor(
-    private readonly client: ViemClient,
+    private readonly client: Pick<PublicClient, 'readContract' | 'getBlock'>,
     options: ChainlinkPriceOracleOptions,
   ) {
     this.feed = priceFeedForChainId(options.chainId);

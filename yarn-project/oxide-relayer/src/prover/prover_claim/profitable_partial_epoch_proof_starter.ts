@@ -1,10 +1,12 @@
-import { ViemClient } from '@aztec/ethereum/types';
-import { BlockNumber } from '@aztec/foundation/branded-types';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { createProverNodeAdminClient } from '@aztec/stdlib/interfaces/server';
+import { BlockNumber } from '@aztec-labs/foundation/branded-types';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { createProverNodeAdminClient } from '@aztec-labs/stdlib/interfaces/server';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
+import type { SubmitEpochProofGasModel } from '@oxide/oxide-client/partial_epoch_proof_profit.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
+
+import type { PublicClient } from 'viem';
 
 import { ChainlinkPriceOracle } from '../../price_oracle/chainlink_price_oracle.js';
 import { PartialEpochProofStarter } from '../partial_epoch_proof_starter/index.js';
@@ -21,11 +23,11 @@ export interface ProfitablePartialEpochProofStarterConfig {
   proverNodeApiKey?: string;
   portalAddress: EthAddress;
   proverSubsidyAddress: EthAddress;
-  l1Client: ViemClient;
+  l1Client: PublicClient;
   priceOracle: ChainlinkPriceOracle;
   /** Epoch-level early-submit thresholds for the whole partial epoch. */
   earlySubmitPolicy?: Partial<EarlySubmitPolicy>;
-  rollupSubmitEpochProofGas?: bigint;
+  submitEpochProofGasModel?: SubmitEpochProofGasModel;
   fromBlock?: BlockNumber;
   pollingIntervalMS?: number;
   onError?: (error: unknown) => void | Promise<void>;
@@ -57,7 +59,7 @@ export class ProfitablePartialEpochProofStarter {
       portals,
       priceOracle: config.priceOracle,
       earlySubmitPolicy: config.earlySubmitPolicy,
-      rollupSubmitEpochProofGas: config.rollupSubmitEpochProofGas,
+      submitEpochProofGasModel: config.submitEpochProofGasModel,
     });
 
     const starter = await PartialEpochProofStarter.create({

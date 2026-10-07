@@ -1,16 +1,16 @@
-import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
-import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT, MAX_L2_TO_L1_MSGS_PER_TX } from '@aztec/constants';
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { sha256 } from '@aztec/foundation/crypto/sha256';
-import type { EthAddress } from '@aztec/foundation/eth-address';
-import { MembershipWitness } from '@aztec/foundation/trees';
-import type { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { BlockHash } from '@aztec/stdlib/block';
-import type { CompleteAddress } from '@aztec/stdlib/contract';
-import { computeL2ToL1MessageHash, computeNoteHashNonce, computeUniqueNoteHash } from '@aztec/stdlib/hash';
-import { type PublicKeys, computeAddress, derivePublicKeyFromSecretKey, hashPublicKey } from '@aztec/stdlib/keys';
-import type { NullifierMembershipWitness } from '@aztec/stdlib/trees';
-import type { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
+import { Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT, MAX_L2_TO_L1_MSGS_PER_TX } from '@aztec-labs/constants';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { MembershipWitness } from '@aztec-labs/foundation/trees';
+import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { BlockHash } from '@aztec-labs/stdlib/block';
+import type { CompleteAddress } from '@aztec-labs/stdlib/contract';
+import { computeL2ToL1MessageHash, computeNoteHashNonce, computeUniqueNoteHash } from '@aztec-labs/stdlib/hash';
+import { type PublicKeys, computeAddress, derivePublicKeyFromSecretKey, hashPublicKey } from '@aztec-labs/stdlib/keys';
+import type { NullifierMembershipWitness } from '@aztec-labs/stdlib/trees';
+import type { BlockHeader, TxEffect } from '@aztec-labs/stdlib/tx';
 
 import type { AccountInstancePreimage } from '@oxide/oxide-lib/account_address.js';
 import { type Constrained, derive, publicInput } from '@oxide/oxide-lib/constrained.js';
@@ -44,6 +44,7 @@ import {
 } from '@oxide/oxide-lib/refund_auth_message.js';
 import { type RefundAuthorization, verifyRefundAuthorization } from '@oxide/oxide-lib/refund_authorization.js';
 import {
+  type EnclaveIdentity,
   FrozenDepositRefundFinalizationInput,
   FrozenDepositRefundFinalizationOutput,
   FrozenNotesRefundFinalizationInput,
@@ -114,7 +115,7 @@ function verifyK1NoteSignature(signature: K1NoteSignature, digest: Fr, publicKey
   return verifyEcdsa(rs, digest.toBuffer(), pub);
 }
 
-export class LocalTeeSigner implements TeeSigner {
+export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
   public readonly publicKey: SecpPublicKey;
   private readonly ecdsaSigner: SignerWithBudget;
   constructor(

@@ -1,12 +1,12 @@
-import { RollupContract } from '@aztec/ethereum/contracts/rollup';
-import { maxBigint, minBigint } from '@aztec/foundation/bigint';
-import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { Logger, createLogger } from '@aztec/foundation/log';
-import { SerialQueue } from '@aztec/foundation/queue';
-import { RunningPromise } from '@aztec/foundation/running-promise';
-import { Checkpoint } from '@aztec/stdlib/checkpoint';
-import { AztecNode } from '@aztec/stdlib/interfaces/server';
+import { RollupContract } from '@aztec-labs/ethereum/contracts/rollup';
+import { maxBigint, minBigint } from '@aztec-labs/foundation/bigint';
+import { CheckpointNumber, EpochNumber } from '@aztec-labs/foundation/branded-types';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { Logger, createLogger } from '@aztec-labs/foundation/log';
+import { SerialQueue } from '@aztec-labs/foundation/queue';
+import { RunningPromise } from '@aztec-labs/foundation/running-promise';
+import { Checkpoint } from '@aztec-labs/stdlib/checkpoint';
+import { AztecNode } from '@aztec-labs/stdlib/interfaces/server';
 
 import { FirstProverRecordedEvent, OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 

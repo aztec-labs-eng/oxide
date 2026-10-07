@@ -35,9 +35,9 @@
 // `TeeRegistry.$teeKeys` storage key is derived from `(pubKeyX || pubKeyY)` via keccak on registration.
 //
 // Requires: `openssl` on PATH.
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { keccak256 } from '@aztec/foundation/crypto/keccak';
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { keccak256 } from '@aztec-labs/foundation/crypto/keccak';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { cborArray, cborBytes, cborText, cborUint } from '@oxide/oxide-lib/attestation/nitro_attestation/parsers.js';
 import { computeAttestationUserData } from '@oxide/oxide-lib/attestation/user_data.js';

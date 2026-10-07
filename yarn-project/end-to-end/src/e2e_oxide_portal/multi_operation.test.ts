@@ -1,4 +1,4 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 
 import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 

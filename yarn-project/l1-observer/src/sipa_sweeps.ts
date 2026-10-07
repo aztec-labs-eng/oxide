@@ -1,15 +1,16 @@
-import { BlockNumber } from '@aztec/foundation/branded-types';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { createLogger } from '@aztec/foundation/log';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { type LogResult, type Tag, queryAllPublicLogsByTags } from '@aztec/stdlib/logs';
-import type { Tx } from '@aztec/stdlib/tx';
+import { BlockNumber } from '@aztec-labs/foundation/branded-types';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { createLogger } from '@aztec-labs/foundation/log';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { type LogResult, type Tag, queryAllPublicLogsByTags } from '@aztec-labs/stdlib/logs';
+import type { Tx } from '@aztec-labs/stdlib/tx';
 
 import { SIPAAbi } from '@oxide/l1-contracts/abis/SIPA.js';
 import { SIPAFactoryAbi } from '@oxide/l1-contracts/abis/SIPAFactory.js';
 import { MAINNET_USDC, MAINNET_USDT, depositTokensFor } from '@oxide/l1-contracts/deposit_tokens.js';
 import { predictSIPA, readSIPAImplementation } from '@oxide/l1-contracts/sipa_factory.js';
 import {
+  MULTICALL3_ADDRESS,
   type SipaDeployCall,
   type SipaSweepTarget,
   decodeSipaSweepOperation,
@@ -23,14 +24,23 @@ import {
   l1OperationLogTag,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import { type Address, type PublicClient, erc20Abi, getAddress, zeroAddress } from 'viem';
+import {
+  type Address,
+  type ContractFunctionParameters,
+  type PublicClient,
+  erc20Abi,
+  getAddress,
+  zeroAddress,
+} from 'viem';
 
 import { type NodesByLabel, type ObserverNode, readBlock } from './aztec_node.js';
 import { type CheckResult, type LabelFailure, labelFailure } from './checks.js';
 import type { DeploymentManifest } from './deployment_manifest.js';
-import type { SipaSweepRow, SipaSweepState, SipaSweepStore } from './sipa_sweep_store.js';
+import type { SipaSweepRow, SipaSweepState, SipaSweepStatus, SipaSweepStore } from './sipa_sweep_store.js';
 
 const log = createLogger('oxide:l1-observer:sipa-sweeps');
+
+const MULTICALL_CHUNK_CALLS = 500;
 
 export interface SipaSweepCheckConfig {
   stuckAfterSeconds: number;
@@ -40,6 +50,7 @@ export interface SipaSweepCheckConfig {
 export interface SipaSweepStats {
   open: number;
   dust: number;
+  stranded: number;
   unswept: number;
   oldestUnsweptAgeSeconds: number;
 }
@@ -78,16 +89,13 @@ interface Broadcast {
   firstSeen: number;
 }
 
-interface Settlement {
-  failures: LabelFailure[];
-  dust: Set<string>;
-  unknown: Set<string>;
-}
+type ReadResult<T> = { status: 'success'; result: T } | { status: 'failure'; error: Error };
 
 interface SettleContext {
   config: SipaSweepCheckConfig;
   nowSeconds: number;
-  settlement: Settlement;
+  stranded: Set<string>;
+  failures: LabelFailure[];
 }
 
 export async function updateSipaSweeps(args: {
@@ -113,16 +121,12 @@ export async function updateSipaSweeps(args: {
   }
   pruneProcessedTxs(state);
   watchEveryDepositToken(state, targets);
-  const settlement = await settleRows({ client: args.client, state, config: args.config, nowSeconds: args.nowSeconds });
-  failures.push(...settlement.failures);
+  failures.push(
+    ...(await settleRows({ client: args.client, state, config: args.config, nowSeconds: args.nowSeconds })),
+  );
   await args.store.save(state);
-  const labels = targets
-    .flatMap(target => target.entries.map(entry => entry.label))
-    .filter(label => !settlement.unknown.has(label));
-  return {
-    value: summarize(state, labels, { config: args.config, nowSeconds: args.nowSeconds, dust: settlement.dust }),
-    failures,
-  };
+  const labels = targets.flatMap(target => target.entries.map(entry => entry.label));
+  return { value: summarize(state, labels, args), failures };
 }
 
 async function extractBroadcastOperations(tx: Tx, broadcaster: AztecAddress): Promise<BroadcastL1Operation[]> {
@@ -239,7 +243,7 @@ async function recordOperation(
     firstSeen: broadcast.firstSeen,
     l2TxHash: broadcast.l2TxHash,
     depositFee: depositFee.toString(),
-    ...(unfunded ? { unfunded } : {}),
+    status: unfunded ? 'unfunded' : 'sweepable',
   });
 }
 
@@ -253,7 +257,7 @@ function watchEveryDepositToken(state: SipaSweepState, targets: BroadcastTarget[
     for (const token of depositTokensFor(entry.chainId, EthAddress.fromString(entry.token))) {
       const address = getAddress(token.toString());
       if (!state.rows.some(existing => existing.sipa === row.sipa && sameAddress(existing.token, address))) {
-        state.rows.push({ ...row, token: address, unfunded: true });
+        state.rows.push({ ...row, token: address, status: 'unfunded' });
       }
     }
   }
@@ -380,37 +384,96 @@ async function settleRows(args: {
   state: SipaSweepState;
   config: SipaSweepCheckConfig;
   nowSeconds: number;
-}): Promise<Settlement> {
-  const { state } = args;
-  const balances = await Promise.allSettled(
-    state.rows.map(row =>
-      args.client.readContract({ address: row.token, abi: erc20Abi, functionName: 'balanceOf', args: [row.sipa] }),
-    ),
+}): Promise<LabelFailure[]> {
+  const { client, state } = args;
+  const balances = await multicallInChunks<bigint>(
+    client,
+    state.rows.map(row => ({ address: row.token, abi: erc20Abi, functionName: 'balanceOf', args: [row.sipa] })),
   );
-  const settlement: Settlement = { failures: [], dust: new Set(), unknown: new Set() };
-  const context: SettleContext = { config: args.config, nowSeconds: args.nowSeconds, settlement };
+  const candidates = state.rows.filter((row, index) => row.status !== 'stranded' && aboveFee(row, balances[index]));
+  const context: SettleContext = {
+    config: args.config,
+    nowSeconds: args.nowSeconds,
+    stranded: await readStranded(client, candidates),
+    failures: [],
+  };
   state.rows = state.rows.filter((row, index) => keepRow(row, balances[index], context));
-  return settlement;
+  return context.failures;
 }
 
-function keepRow(row: SipaSweepRow, balance: PromiseSettledResult<bigint>, context: SettleContext): boolean {
-  if (balance.status === 'rejected') {
-    context.settlement.failures.push(labelFailure(row.label, balance.reason));
-    context.settlement.unknown.add(row.label);
+async function multicallInChunks<T>(
+  client: PublicClient,
+  contracts: ContractFunctionParameters[],
+): Promise<ReadResult<T>[]> {
+  const results: ReadResult<T>[] = [];
+  for (let start = 0; start < contracts.length; start += MULTICALL_CHUNK_CALLS) {
+    const chunk = await client.multicall({
+      contracts: contracts.slice(start, start + MULTICALL_CHUNK_CALLS),
+      allowFailure: true,
+      batchSize: 0,
+      multicallAddress: MULTICALL3_ADDRESS,
+    });
+    results.push(...(chunk as ReadResult<T>[]));
+  }
+  return results;
+}
+
+function aboveFee(row: SipaSweepRow, balance: ReadResult<bigint>): boolean {
+  return balance.status === 'success' && balance.result > depositFeeIn(row);
+}
+
+async function readStranded(client: PublicClient, rows: SipaSweepRow[]): Promise<Set<string>> {
+  const sipas = [...new Set(rows.map(row => row.sipa.toLowerCase()))] as Address[];
+  const reads = await multicallInChunks<boolean>(
+    client,
+    sipas.flatMap(address => [
+      { address, abi: SIPAAbi, functionName: 'swept' },
+      { address, abi: SIPAAbi, functionName: 'resweepable' },
+    ]),
+  );
+  return new Set(
+    sipas.filter((_, index) => {
+      const [swept, resweepable] = [reads[2 * index], reads[2 * index + 1]];
+      return swept.status === 'success' && swept.result && resweepable.status === 'success' && !resweepable.result;
+    }),
+  );
+}
+
+function keepRow(row: SipaSweepRow, balance: ReadResult<bigint>, context: SettleContext): boolean {
+  if (balance.status === 'failure') {
+    context.failures.push(labelFailure(row.label, balance.error));
     return true;
   }
-  if (balance.value === 0n) {
-    return row.unfunded === true && !expired(row, context);
+  if (balance.result === 0n) {
+    return row.status === 'unfunded' && !expired(row, context);
   }
-  if (row.unfunded === true) {
-    delete row.unfunded;
+  if (row.status === 'unfunded') {
     row.firstSeen = context.nowSeconds;
   }
-  if (balance.value <= depositFeeIn(row)) {
-    context.settlement.dust.add(rowKey(row));
-    return !expired(row, context);
+  const status = statusOf(row, balance.result, context);
+  if (status === 'stranded' && row.status !== 'stranded') {
+    log.warn(
+      `sipa ${row.sipa} of ${row.label} holds ${row.token} but is swept and not resweepable; only a recovery can move it`,
+      {
+        event: 'sipa_sweep_stranded',
+        sipa: row.sipa,
+        token: row.token,
+        l2TxHash: row.l2TxHash,
+      },
+    );
   }
-  return true;
+  row.status = status;
+  return status === 'sweepable' || !expired(row, context);
+}
+
+function statusOf(row: SipaSweepRow, balance: bigint, context: SettleContext): SipaSweepStatus {
+  if (balance <= depositFeeIn(row)) {
+    return 'dust';
+  }
+  if (row.status === 'stranded' || context.stranded.has(row.sipa.toLowerCase())) {
+    return 'stranded';
+  }
+  return 'sweepable';
 }
 
 function depositFeeIn(row: SipaSweepRow): bigint {
@@ -427,6 +490,7 @@ function expired(row: SipaSweepRow, context: SettleContext): boolean {
     event: 'sipa_sweep_row_expired',
     sipa: row.sipa,
     token: row.token,
+    status: row.status,
     l2TxHash: row.l2TxHash,
   });
   return true;
@@ -435,17 +499,20 @@ function expired(row: SipaSweepRow, context: SettleContext): boolean {
 function summarize(
   state: SipaSweepState,
   labels: string[],
-  args: { config: SipaSweepCheckConfig; nowSeconds: number; dust: Set<string> },
+  args: { config: SipaSweepCheckConfig; nowSeconds: number },
 ): SipaSweepStatsByLabel {
   const stats: SipaSweepStatsByLabel = new Map();
   for (const label of labels) {
-    const funded = state.rows.filter(row => row.label === label && row.unfunded !== true);
-    const sweepable = funded.filter(row => !args.dust.has(rowKey(row)));
-    const ages = sweepable.map(row => Math.max(args.nowSeconds - row.firstSeen, 0));
+    const funded = state.rows.filter(row => row.label === label && row.status !== 'unfunded');
+    const count = (status: SipaSweepStatus) => funded.filter(row => row.status === status).length;
+    const ages = funded
+      .filter(row => row.status === 'sweepable')
+      .map(row => Math.max(args.nowSeconds - row.firstSeen, 0));
     const unswept = ages.filter(age => age > args.config.stuckAfterSeconds);
     stats.set(label, {
       open: funded.length,
-      dust: funded.length - sweepable.length,
+      dust: count('dust'),
+      stranded: count('stranded'),
       unswept: unswept.length,
       oldestUnsweptAgeSeconds: unswept.reduce((oldest, age) => Math.max(oldest, age), 0),
     });

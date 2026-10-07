@@ -3,6 +3,8 @@ import type { Address } from 'viem';
 
 const STATE_SCHEMA_VERSION = 1;
 
+export type SipaSweepStatus = 'unfunded' | 'sweepable' | 'dust' | 'stranded';
+
 export interface SipaSweepRow {
   label: string;
   sipa: Address;
@@ -10,8 +12,10 @@ export interface SipaSweepRow {
   firstSeen: number;
   l2TxHash: string;
   depositFee?: string;
-  unfunded?: boolean;
+  status: SipaSweepStatus;
 }
+
+type LegacySipaSweepRow = Omit<SipaSweepRow, 'status'> & { status?: SipaSweepStatus; unfunded?: boolean };
 
 export interface SipaSweepState {
   schemaVersion: typeof STATE_SCHEMA_VERSION;
@@ -81,7 +85,12 @@ export function parseSipaSweepState(raw: string, where: string): SipaSweepState 
   ) {
     throw new Error(`${where} is not a version ${STATE_SCHEMA_VERSION} SIPA sweep state`);
   }
-  return state as SipaSweepState;
+  return { ...(state as SipaSweepState), rows: (state.rows as LegacySipaSweepRow[]).map(withStatus) };
+}
+
+function withStatus(row: LegacySipaSweepRow): SipaSweepRow {
+  const { unfunded, ...rest } = row;
+  return { ...rest, status: row.status ?? (unfunded === true ? 'unfunded' : 'sweepable') };
 }
 
 function isRecord(value: unknown): value is Record<string, number> {

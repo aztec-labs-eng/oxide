@@ -1,10 +1,13 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import type { Wallet } from '@aztec/aztec.js/wallet';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import type { ContractArtifact } from '@aztec/stdlib/abi';
-import { type ContractInstanceWithAddress, getContractInstanceFromInstantiationParams } from '@aztec/stdlib/contract';
-import type { AztecNode } from '@aztec/stdlib/interfaces/client';
-import { PublicKeys } from '@aztec/stdlib/keys';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import type { Wallet } from '@aztec-labs/aztec.js/wallet';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import type { ContractArtifact } from '@aztec-labs/stdlib/abi';
+import {
+  type ContractInstanceWithAddress,
+  getContractInstanceFromInstantiationParams,
+} from '@aztec-labs/stdlib/contract';
+import type { AztecNode } from '@aztec-labs/stdlib/interfaces/client';
+import { PublicKeys } from '@aztec-labs/stdlib/keys';
 
 import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';
 import type { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';

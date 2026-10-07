@@ -5,9 +5,9 @@
 // Run with `OXIDE_GENERATE_TEST_DATA=1` to additionally export each proof + its public inputs to
 // `l1-contracts/test/fixtures/<circuit>_proof.json` for Solidity tests to consume:
 //   OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/end-to-end test:e2e e2e_proof_validation
-import { EthAddress } from '@aztec/aztec.js/addresses';
-import type { Fr } from '@aztec/aztec.js/fields';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
+import { EthAddress } from '@aztec-labs/aztec.js/addresses';
+import type { Fr } from '@aztec-labs/aztec.js/fields';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
 import {
   FrozenDepositRefundVerifierAbi,

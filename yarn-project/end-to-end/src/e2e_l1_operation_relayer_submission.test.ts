@@ -1,8 +1,8 @@
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { sleep } from '@aztec/foundation/sleep';
-import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
-import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
+import { TestERC20Abi } from '@aztec-foundation/l1-artifacts/TestERC20Abi';
+import { TestERC20Bytecode } from '@aztec-foundation/l1-artifacts/TestERC20Bytecode';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { sleep } from '@aztec-labs/foundation/sleep';
 
 import {
   MockOperationAbi,
@@ -59,7 +59,6 @@ describe('e2e_l1_operation_relayer_submission', () => {
       l1Client.account.address,
     ]);
     executor = (await deployOperationExecutor(l1Client)).toString() as Address;
-    // The relayer reads its condition token list off the portal's underlying, the same way it does in production.
     portal = await deploy(l1Client, MockPortalAbi, MockPortalBytecode, [token, BigInt(rollupVersion)]);
     relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
 
@@ -68,6 +67,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
       tempDirPrefix: 'oxide-relayer-l1-op-e2e-',
       relayerPrivateKey,
       deployment: relayerDeploymentAt(portal, rollupSetup, {
+        token,
         broadcaster: broadcaster.address.toString(),
         operationExecutor: executor,
       }),

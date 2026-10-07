@@ -1,67 +1,43 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { MULTI_CALL_3_ADDRESS, deployMulticall3 } from '@aztec/ethereum/contracts';
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { retryUntil } from '@aztec/foundation/retry';
-import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
-import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { MULTI_CALL_3_ADDRESS, deployMulticall3 } from '@aztec-labs/ethereum/contracts';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { retryUntil } from '@aztec-labs/foundation/retry';
 
-import {
-  AccountMetadataRegistryAbi,
-  DepositSubsidyAbi,
-  MockVerifierAbi,
-  MockVerifierBytecode,
-  SIPAAbi,
-  SipaIntent,
-  buildSipaDeployAndSweepOperation,
-  deployDepositSubsidy,
-  deployNameRegistryStack,
-  deployOperationExecutor,
-  deployOxidePortal,
-  deploySIPAImplementations,
-  encodeDepositIntentData,
-  predictSIPA,
-} from '@oxide/l1-contracts';
+import { SIPAAbi, SipaIntent, buildSipaDeployAndSweepOperation } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import {
-  type Address,
-  type Hex,
-  type PublicClient,
-  bytesToHex,
-  createPublicClient,
-  createTestClient,
-  getContract,
-  http,
-  keccak256,
-} from 'viem';
+import { type Address, type Hex, type PublicClient, createPublicClient, getContract, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
 import {
-  deploy,
+  type DeployedDepositL1,
+  deployDepositL1,
+  depositToken,
+  findSweepReceipts,
+  prepareSipa as prepareSipaFor,
+} from './test_utils/deposit/deposit_l1.js';
+import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice, setNextL1BaseFee } from './test_utils/l1/gas.js';
+import {
   expectContractCode,
   expectNoContractCode,
   getL1PrivateKey,
   getL1RpcUrl,
   waitForL1,
 } from './test_utils/l1/l1.js';
-import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/l1/price_feed_stub.js';
 import { RelayerHarness, relayerDeploymentAt } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
-import { deployLocalTeeRegistry } from './test_utils/tee/deploy_local_tee_registry.js';
 
 const TIMEOUT = 600_000;
-const MAX_UINT256 = (1n << 256n) - 1n;
 const TOKEN_MINT_AMOUNT = 10n * 10n ** 18n;
 const DEPOSIT_AMOUNT = 10n ** 18n;
 // SUBSIDY_MIN_PROFIT equals the store fee — the largest value the deposit subsidy's farming gate quotes for — so the
@@ -70,35 +46,13 @@ const DEPOSIT_AMOUNT = 10n ** 18n;
 const SUBSIDY_MIN_PROFIT = 25n * 10n ** 16n;
 const SUBSIDY_MAX = 100n * 10n ** 18n;
 /**
- * Basefee the sweep is priced at. Anvil decays the basefee towards zero across this suite's near-empty blocks, and a
- * sweep mined down there draws a gas leg too small to read a subsidy figure back out of. One gwei is the regime the
- * model is written for, and it is low enough that the sender-funded fee still covers the sweep's shortfall over the
- * cheapest-path gas the quote is pinned to.
+ * The base fee the sweep is priced at. Anvil lowers the base fee towards zero across this suite's near-empty blocks,
+ * and a sweep mined there draws a gas leg too small to read a subsidy figure back out of. One gwei is the regime the
+ * subsidy model is written for.
  */
 const SWEEP_BASE_FEE_WEI = 10n ** 9n;
 const SUBSIDY_BUDGET = 100n * 10n ** 18n;
-const TOKEN_DECIMALS = 18n;
-const RESOLVER_URL = 'http://resolver.local.invalid';
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
-// The registry only accepts on-curve public keys. This test never resolves a name, so the operator entry just
-// needs some valid point: the secp256k1 generator.
-const SECP256K1_G = {
-  x: 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
-  y: 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n,
-};
-
-interface DeployedDepositL1 {
-  token: Address;
-  verifier: Address;
-  nameRegistry: Address;
-  accountMetadataRegistry: Address;
-  sipaFactory: Address;
-  depositSIPAImplementation: Address;
-  portal: Address;
-  resolverOperator: Address;
-  depositSubsidy: Address;
-  operationExecutor: Address;
-}
 
 // TODO(benesjan): rename this test - it being relayed as l1 operation is no longer relevant as it's the only flow
 describe('e2e_deposit_l1_operation_relayer', () => {
@@ -144,15 +98,27 @@ describe('e2e_deposit_l1_operation_relayer', () => {
         registry: l1ContractAddresses.registryAddress.toString() as Address,
         rollupVersion,
       },
+      mintAmount: TOKEN_MINT_AMOUNT,
+      subsidy: {
+        approximateMinProfit: SUBSIDY_MIN_PROFIT,
+        max: SUBSIDY_MAX,
+        minFee: SUBSIDY_MIN_PROFIT,
+        minCreditedAmount: 0n,
+        overheadGas: 0n,
+      },
+      subsidyBudget: SUBSIDY_BUDGET,
     });
     token = depositToken(l1Client, l1.token);
     implementation = EthAddress.fromString(l1.depositSIPAImplementation);
 
+    // The production fee clears the relayer's floor at this price, and the subsidy prices its gas leg with it.
+    await setEthUsdPrice(rollupSetup, FLOOR_CLEARING_ETH_USD);
     relayer = await RelayerHarness.start({
       rollupSetup,
       tempDirPrefix: 'oxide-relayer-deposit-l1-op-e2e-',
       relayerPrivateKey,
       deployment: relayerDeploymentAt(l1.portal, rollupSetup, {
+        token: l1.token,
         nameRegistry: l1.nameRegistry,
         accountMetadataRegistry: l1.accountMetadataRegistry,
         sipaFactory: l1.sipaFactory,
@@ -168,9 +134,8 @@ describe('e2e_deposit_l1_operation_relayer', () => {
         modes: ['l1-operations'],
         signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
         disableSubmission: false,
-        // The deposit fee is a few base units against a real settlement cost; the subsidy is what the assertions
-        // below read back, not the relayer's own floor.
-        allowUnprofitable: true,
+        // The production profit policy: the fee and the subsidy have to cover the relayer's own gas.
+        allowUnprofitable: false,
         l1OperationsPollIntervalMs: 2_000,
         l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
       },
@@ -182,50 +147,18 @@ describe('e2e_deposit_l1_operation_relayer', () => {
     await rollupSetup?.teardown();
   });
 
-  /**
-   * Derives the L1 address a SIPA will have from the parameters it will be broadcast with, so a test can fund it
-   * first, the way a real sender does: the resolver only broadcasts a SIPA once it holds a deposit. A received
-   * deposit's intent is the recipient commitment alone, with no proofs; the SIPA address commits to its keccak.
-   */
-  const prepareSipa = async () => {
-    const sharedSecretSalt = Fr.random();
-    const recipientCommitment = await computeRecipientCommitment(sharedSecretSalt, recipient);
-    const intentData = encodeDepositIntentData(bytesToHex(recipientCommitment.toBuffer()));
-    const intentHash = keccak256(intentData);
-    // Resweepable, as every CCIP resolution is.
-    const sipa = await predictSIPA(
-      l1PublicClient,
-      l1.sipaFactory,
-      implementation.toString() as Address,
-      intentHash,
-      recoveryCommitment.toString() as Hex,
-      rollupVersion,
-      true,
-    );
-    return { intentData, intentHash, sipa };
-  };
+  const prepareSipa = () => prepareSipaFor(l1PublicClient, l1, { recipient, recoveryCommitment, rollupVersion });
 
   /** Fund a SIPA the way a sender does, with the basefee pinned back up to the regime the subsidy is priced in. */
   const fundSipa = async (sipa: Address) => {
-    const anvil = createTestClient({ mode: 'anvil', chain: foundry, transport: http(readL1RpcUrl) });
-    await anvil.setNextBlockBaseFeePerGas({ baseFeePerGas: SWEEP_BASE_FEE_WEI });
+    await setNextL1BaseFee(rollupSetup, SWEEP_BASE_FEE_WEI);
     await waitForL1(l1Client, await token.write.transfer([sipa, DEPOSIT_AMOUNT]));
   };
 
-  /** The receipt of the executor transaction that swept `sipa`: the tx behind a token Transfer out of the SIPA. */
-  const findSweepReceipt = async (sipa: Address) => {
+  /** The receipts of the executor transactions that swept `sipa`. */
+  const findSweepReceipt = (sipa: Address) => {
     relayer.assertHealthy();
-    const transfers = await l1Client.getContractEvents({
-      address: l1.token,
-      abi: TestERC20Abi,
-      eventName: 'Transfer',
-      args: { from: sipa },
-      fromBlock: 0n,
-    });
-    const receipts = await Promise.all(
-      transfers.map(log => l1Client.getTransactionReceipt({ hash: log.transactionHash })),
-    );
-    return receipts.filter(receipt => receipt.status === 'success');
+    return findSweepReceipts(l1Client, l1.token, sipa);
   };
 
   it(
@@ -274,24 +207,11 @@ describe('e2e_deposit_l1_operation_relayer', () => {
         abi: SIPAAbi,
         client: l1Client,
       }).read.DEPOSIT_FEE();
-      /** What the transaction's gas is worth in the (USD-pegged) token, at the price the sweep was mined at. */
-      const gasCostOf = (gasUsed: bigint, gasPrice: bigint): bigint =>
-        (gasUsed * gasPrice * FEED_ANSWER * 10n ** TOKEN_DECIMALS) / (10n ** 18n * 10n ** BigInt(FEED_DECIMALS));
-      /**
-       * The invariant the whole model rests on: what the relayer takes home beyond its guaranteed profit can never
-       * exceed what the transaction cost it. The relayer's outlay is `gasUsed * effectiveGasPrice` — the quote
-       * prices gas a notch under that same price, and the executor's own overhead is on top of what the deposit subsidy
-       * metered. `receipt.gasUsed` is net of refunds the quote hands back on top, so this stays the strict form.
-       */
-      const expectNotOverPaid = (subsidy: bigint, gasUsed: bigint, gasPrice: bigint) => {
-        expect(subsidy + depositFee - SUBSIDY_MIN_PROFIT).toBeLessThanOrEqual(gasCostOf(gasUsed, gasPrice));
-      };
-
-      // The payout — the fee plus the subsidy — reached the relayer through the executor.
+      // The payout — the fee plus the subsidy — reached the relayer through the executor. The economics suite
+      // `e2e_deposit_subsidy` bounds the subsidy by the gas the sweep used.
       const s1 = (await token.read.balanceOf([relayerAddress])) - depositFee;
       expect(s1).toBeGreaterThan(0n);
       expect(s1).toBeLessThanOrEqual(SUBSIDY_MAX);
-      expectNotOverPaid(s1, receipt.gasUsed, receipt.effectiveGasPrice);
       expect(await token.read.balanceOf([l1.portal])).toBe(DEPOSIT_AMOUNT - depositFee);
       expect(await token.read.balanceOf([l1.depositSubsidy])).toBe(SUBSIDY_BUDGET - s1);
 
@@ -308,127 +228,3 @@ describe('e2e_deposit_l1_operation_relayer', () => {
     TIMEOUT,
   );
 });
-
-function depositToken(l1Client: ExtendedViemWalletClient, address: Address) {
-  return getContract({ address, abi: TestERC20Abi, client: l1Client });
-}
-
-async function deployDepositL1(
-  l1Client: ExtendedViemWalletClient,
-  args: {
-    l1RpcUrl: string;
-    broadcaster: Fr;
-    /** The suite's ETH/USD feed, so the deposit subsidy's math and the relayer's profit check agree. */
-    priceFeed: EthAddress;
-    aztec: {
-      registry: Address;
-      rollupVersion: bigint;
-    };
-  },
-): Promise<DeployedDepositL1> {
-  if (!l1Client.chain) {
-    throw new Error('L1 client does not expose a chain');
-  }
-  const publicClient = createPublicClient({
-    chain: l1Client.chain,
-    transport: http(args.l1RpcUrl),
-    ccipRead: false,
-  });
-  const token = await deploy(l1Client, TestERC20Abi, TestERC20Bytecode, [
-    'Oxide E2E USD',
-    'oUSD',
-    l1Client.account.address,
-  ]);
-  const tokenContract = getContract({ address: token, abi: TestERC20Abi, client: l1Client });
-  await waitForL1(l1Client, await tokenContract.write.mint([l1Client.account.address, TOKEN_MINT_AMOUNT]));
-
-  const verifier = await deploy(l1Client, MockVerifierAbi, MockVerifierBytecode);
-  // Registration-by-deposit is not exercised, so no RegistrationController is deployed or blessed.
-  const { nameRegistry, accountMetadataRegistry, sipaFactory } = await deployNameRegistryStack(
-    l1Client,
-    publicClient,
-    verifier,
-    l1Client.account.address,
-  );
-  const owner = EthAddress.fromString(l1Client.account.address);
-  const teeRegistry = await deployLocalTeeRegistry(l1Client, {
-    registry: EthAddress.fromString(args.aztec.registry),
-    rollupVersion: args.aztec.rollupVersion,
-  });
-  const portal = await deployOxidePortal(l1Client, {
-    owner,
-    fpcFunder: EthAddress.random(),
-    fpcFundingCut: 0n,
-    teeRegistry: teeRegistry.address,
-    underlying: EthAddress.fromString(token),
-    registry: EthAddress.fromString(args.aztec.registry),
-    rollupVersion: args.aztec.rollupVersion,
-    verifiers: {
-      frozenNotes: EthAddress.fromString(verifier),
-      frozenDeposit: EthAddress.fromString(verifier),
-      unprocessedDeposit: EthAddress.fromString(verifier),
-    },
-    rate: 0n,
-    globalLimit: MAX_UINT256,
-  });
-
-  await portal.initialize(args.broadcaster, { waitForReceipt: true });
-  const portalAddress = portal.address.toString() as Address;
-  // The portal reaches a SIPA as an implementation immutable, so deploying the implementations against it and
-  // blessing them is what puts it in the sweep path.
-  const { depositSIPAImplementation } = await deploySIPAImplementations(l1Client, publicClient, {
-    sipaFactory,
-    portal: portalAddress,
-    nameRegistry,
-  });
-  const depositSubsidy = (
-    await deployDepositSubsidy(
-      l1Client,
-      owner,
-      EthAddress.fromString(portalAddress),
-      args.priceFeed,
-      EthAddress.fromString(sipaFactory),
-    )
-  ).toString() as Address;
-  await waitForL1(
-    l1Client,
-    await l1Client.writeContract({
-      address: depositSubsidy,
-      abi: DepositSubsidyAbi,
-      functionName: 'setDepositConfig',
-      args: [SUBSIDY_MIN_PROFIT, SUBSIDY_MAX, SUBSIDY_MIN_PROFIT, 0n, 0n],
-    }),
-  );
-  await waitForL1(l1Client, await tokenContract.write.mint([depositSubsidy, SUBSIDY_BUDGET]));
-  await waitForL1(
-    l1Client,
-    await l1Client.writeContract({
-      address: accountMetadataRegistry,
-      abi: AccountMetadataRegistryAbi,
-      functionName: 'setResolverOperator',
-      args: [
-        {
-          publicKey: SECP256K1_G,
-          l2Address: `0x${'11'.repeat(32)}`,
-          url: RESOLVER_URL,
-          // The entry's `oxidePortal` names the Portal SIPAs sweep into.
-          oxidePortal: portalAddress,
-        },
-      ],
-    }),
-  );
-  const operationExecutor = (await deployOperationExecutor(l1Client)).toString() as Address;
-
-  return {
-    token,
-    verifier,
-    nameRegistry,
-    accountMetadataRegistry,
-    sipaFactory,
-    depositSIPAImplementation,
-    portal: portalAddress,
-    resolverOperator: l1Client.account.address,
-    depositSubsidy,
-    operationExecutor,
-  };
-}

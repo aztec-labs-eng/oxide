@@ -1,4 +1,4 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 
 import { deployOxidePortal } from '@oxide/l1-contracts';
 import { applyL2Tuple, predictL2Tuple, readL2Tuple, recordInstance } from '@oxide/scripts/deploy/desired/l2_tuple.js';

@@ -1,5 +1,5 @@
-import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
-import { SpongeBlob } from '@aztec/blob-lib';
+import { Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import { SpongeBlob } from '@aztec-labs/blob-lib';
 import {
   ARCHIVE_HEIGHT,
   L1_TO_L2_MSG_TREE_HEIGHT,
@@ -7,21 +7,21 @@ import {
   MAX_NOTE_HASHES_PER_TX,
   MAX_NULLIFIERS_PER_TX,
   NULLIFIER_TREE_HEIGHT,
-} from '@aztec/constants';
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { padArrayEnd } from '@aztec/foundation/collection';
-import { Point as GrumpkinPoint } from '@aztec/foundation/curves/grumpkin';
-import { Signature } from '@aztec/foundation/eth-signature';
-import { type ZodFor, schemas, zodFor } from '@aztec/foundation/schemas';
-import type { Tuple } from '@aztec/foundation/serialize';
-import { isHex } from '@aztec/foundation/string';
-import { MembershipWitness, SiblingPath } from '@aztec/foundation/trees';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { type BlockHash, EthAddress } from '@aztec/stdlib/block';
-import { CompleteAddress } from '@aztec/stdlib/contract';
-import { PublicKeys } from '@aztec/stdlib/keys';
-import { NullifierLeafPreimage, NullifierMembershipWitness } from '@aztec/stdlib/trees';
-import { BlockHeader } from '@aztec/stdlib/tx';
+} from '@aztec-labs/constants';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { padArrayEnd } from '@aztec-labs/foundation/collection';
+import { Point as GrumpkinPoint } from '@aztec-labs/foundation/curves/grumpkin';
+import { Signature } from '@aztec-labs/foundation/eth-signature';
+import { type ZodFor, schemas, zodFor } from '@aztec-labs/foundation/schemas';
+import type { Tuple } from '@aztec-labs/foundation/serialize';
+import { isHex } from '@aztec-labs/foundation/string';
+import { MembershipWitness, SiblingPath } from '@aztec-labs/foundation/trees';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { type BlockHash, EthAddress } from '@aztec-labs/stdlib/block';
+import { CompleteAddress } from '@aztec-labs/stdlib/contract';
+import { PublicKeys } from '@aztec-labs/stdlib/keys';
+import { NullifierLeafPreimage, NullifierMembershipWitness } from '@aztec-labs/stdlib/trees';
+import { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import { z } from 'zod';
 
@@ -54,7 +54,7 @@ const buffer32Schema = z
 // ---------------------------------------------------------------------------
 // Zod schema helpers used to encode the types below for the enclave RPC.
 // Composed with `jsonStringify` (operator) and `jsonParseWithSchema` /
-// `parseAsync` (enclave) from `@aztec/foundation/json-rpc`.
+// `parseAsync` (enclave) from `@aztec-labs/foundation/json-rpc`.
 // ---------------------------------------------------------------------------
 
 // Checks that an array has less than `max` elements or exactly `max` elements if `exact` is provided.
@@ -767,11 +767,14 @@ export function splitSecpCoord(coord: Buffer32): { hi: Fr; lo: Fr } {
   buf.copy(loBuf, 16, 16, 32);
   return { hi: Fr.fromBuffer(hiBuf), lo: Fr.fromBuffer(loBuf) };
 }
-export interface TeeSigner {
+/** The keys of one enclave. */
+export interface EnclaveIdentity {
   readonly publicKey: SecpPublicKey;
   readonly ethAddress: EthAddress;
   readonly encryptionPublicKey: P256PublicKey;
+}
 
+export interface TeeSigner {
   signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput>;
   signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput>;
   signFrozenNotesRefundFinalization(

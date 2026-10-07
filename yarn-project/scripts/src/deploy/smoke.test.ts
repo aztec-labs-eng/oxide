@@ -1,5 +1,5 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import { TxHash } from '@aztec/stdlib/tx';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { describe, expect, it } from '@jest/globals';
 

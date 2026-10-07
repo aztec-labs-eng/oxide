@@ -8,7 +8,7 @@
 # operators mount /data to persist it.
 
 # ---------- Stage 1: builder ----------
-# Debian trixie base (same digest as resolver-service/Dockerfile): @aztec/bb.js's native module needs
+# Debian trixie base (same digest as resolver-service/Dockerfile): @aztec-foundation/bb.js's native module needs
 # a newer libstdc++ than bookworm ships.
 FROM node:24-trixie-slim@sha256:366fdef91728b1b7fa18c84fba63b6e79ed77b7e10cc206878e9705da4d7b169 AS builder
 WORKDIR /repo

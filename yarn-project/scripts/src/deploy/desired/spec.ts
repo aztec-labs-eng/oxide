@@ -1,4 +1,4 @@
-import { Fr } from '@aztec/aztec.js/fields';
+import { Fr } from '@aztec-labs/aztec.js/fields';
 
 import { CANONICAL_ENTRY_POINT_V08 } from '@oxide/l1-contracts';
 
@@ -42,7 +42,16 @@ export type SecretRef = z.infer<typeof SecretRefSchema>;
 export const SignerSchema = z.strictObject({ address: NonzeroAddress, key: SecretRefSchema });
 export const ExternalContractSchema = z.strictObject({ address: NonzeroAddress, codeHash: Field.optional() });
 
+export const ImmutableChecksSchema = z.record(
+  z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
+  z.string().regex(/^(0x[0-9a-fA-F]+|[0-9]+)$/),
+);
+
 export const ExistingContractSchema = ExternalContractSchema.extend({ codeHash: Field });
+
+export const ExistingTupleContractSchema = ExistingContractSchema.extend({
+  checks: ImmutableChecksSchema.optional(),
+});
 
 const EnvironmentContractsSchema = z.strictObject({
   nameRegistry: ExternalContractSchema,
@@ -123,7 +132,7 @@ export const L2AccountSchema = z.strictObject({
 
 export const ManagedLabelSchema = z.strictObject({
   mode: z.literal('managed'),
-  existing: z.partialRecord(z.enum(TUPLE_NODES), ExistingContractSchema).optional(),
+  existing: z.partialRecord(z.enum(TUPLE_NODES), ExistingTupleContractSchema).optional(),
   bindingWrites: z.array(z.string().min(1)).optional(),
   rollupVersion: Uint,
   aztecNodeUrl: HttpUrl,
@@ -168,6 +177,9 @@ export const ManagedLabelSchema = z.strictObject({
     })
     .optional(),
   swapEscrowFactory: NonzeroAddress.optional(),
+  swapEscrowFactoryV2: NonzeroAddress.optional(),
+  cctpBridgeEscrowFactory: NonzeroAddress.optional(),
+  acrossBridgeEscrowFactory: NonzeroAddress.optional(),
   testFunding: z
     .strictObject({ epoch: z.number().int().min(0), depositAmount: Uint, withdrawalAmount: Uint })
     .optional(),
@@ -196,9 +208,7 @@ export const AdoptedLabelSchema = z.strictObject({
   rollup: NonzeroAddress,
   l1: z.record(
     z.string().regex(/^[A-Za-z][A-Za-z0-9]*$/),
-    ExistingContractSchema.extend({
-      checks: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().regex(/^(0x[0-9a-fA-F]+|[0-9]+)$/)),
-    }),
+    ExistingContractSchema.extend({ checks: ImmutableChecksSchema }),
   ),
   l2: z.strictObject({ token: AdoptedL2Schema, broadcaster: AdoptedL2Schema }),
 });

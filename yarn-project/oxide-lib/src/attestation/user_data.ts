@@ -1,11 +1,11 @@
 // TS mirror of `TEERegistrationLib._userDataDigest` in
 // `l1-contracts/src/core/lib/TEERegistrationLib.sol`.
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { keccak256 } from '@aztec/foundation/crypto/keccak';
-import { sha256 } from '@aztec/foundation/crypto/sha256';
-import { zodFor } from '@aztec/foundation/schemas';
-import { isHex } from '@aztec/foundation/string';
-import { EthAddress } from '@aztec/stdlib/block';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { keccak256 } from '@aztec-labs/foundation/crypto/keccak';
+import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
+import { zodFor } from '@aztec-labs/foundation/schemas';
+import { isHex } from '@aztec-labs/foundation/string';
+import { EthAddress } from '@aztec-labs/stdlib/block';
 
 import { z } from 'zod';
 

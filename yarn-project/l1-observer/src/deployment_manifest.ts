@@ -1,4 +1,6 @@
-import { type Address, getAddress, isAddress } from 'viem';
+import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
+
+import { type Address, type PublicClient, getAddress, isAddress } from 'viem';
 
 const MANIFEST_SCHEMA_VERSION = '4';
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
@@ -93,6 +95,23 @@ function assertUniqueEntries(url: string, deployments: Deployment[]): void {
   });
 }
 
+export async function environmentTokenDeployments(
+  client: Pick<PublicClient, 'readContract'>,
+  manifest: DeploymentManifest,
+): Promise<DeploymentManifest> {
+  const token = singleAddress(manifest, 'token');
+  const underlyings = await Promise.all(
+    manifest.deployments.map(deployment =>
+      client.readContract({ address: deployment.portal, abi: OxidePortalAbi, functionName: 'UNDERLYING' }),
+    ),
+  );
+  const deployments = manifest.deployments.filter((_, index) => getAddress(underlyings[index]) === token);
+  if (deployments.length === 0) {
+    throw new Error(`no deployment env manifest entry has a portal that holds the environment token ${token}`);
+  }
+  return { ...manifest, deployments };
+}
+
 export function manifestChainId(manifest: DeploymentManifest): number {
   const value = agreedValue(manifest, 'chainId');
   const chainId = Number(value);
@@ -145,7 +164,7 @@ function parseDeployment(value: unknown, where: string): Deployment {
     sipaFactory: contractField(entry, 'sipaFactory', where),
     accountFactory: contractField(entry, 'accountFactory', where),
     nameRegistry: contractField(entry, 'nameRegistry', where),
-    depositSubsidy: addressField(entry, 'depositSubsidy', where),
+    depositSubsidy: blankAddress(entry.depositSubsidy) ? ZERO_ADDRESS : addressField(entry, 'depositSubsidy', where),
     withdrawalSubsidy: addressField(entry, 'withdrawalSubsidy', where),
     proverSubsidy:
       legacy && entry.proverSubsidy === undefined ? ZERO_ADDRESS : addressField(entry, 'proverSubsidy', where),
@@ -188,6 +207,10 @@ function contractField(entry: Record<string, unknown>, name: string, where: stri
     throw new Error(`${where}.${name} is the zero address`);
   }
   return address;
+}
+
+function blankAddress(value: unknown): boolean {
+  return value === undefined || value === null || value === '';
 }
 
 function addressField(entry: Record<string, unknown>, name: string, where: string): Address {

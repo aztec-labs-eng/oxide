@@ -1,10 +1,10 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
-import { DomainSeparator } from '@aztec/constants';
-import { poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
-import { computeL2ToL1MessageHash, siloNoteHash, siloNullifier } from '@aztec/stdlib/hash';
-import { computeAppNullifierHidingKey } from '@aztec/stdlib/keys';
-import { L1Actor, L1ToL2Message, L2Actor } from '@aztec/stdlib/messaging';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import { DomainSeparator } from '@aztec-labs/constants';
+import { poseidon2HashWithSeparator } from '@aztec-labs/foundation/crypto/poseidon';
+import { computeL2ToL1MessageHash, siloNoteHash, siloNullifier } from '@aztec-labs/stdlib/hash';
+import { computeAppNullifierHidingKey } from '@aztec-labs/stdlib/keys';
+import { L1Actor, L1ToL2Message, L2Actor } from '@aztec-labs/stdlib/messaging';
 
 import { getRegisterSignerContentHash, getWithdrawContentHash } from './content_hash.js';
 import {

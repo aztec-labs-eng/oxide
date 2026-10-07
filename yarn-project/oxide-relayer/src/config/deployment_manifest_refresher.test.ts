@@ -1,5 +1,5 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { createLogger } from '@aztec/foundation/log';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { createLogger } from '@aztec-labs/foundation/log';
 
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
@@ -14,6 +14,7 @@ function entry(id: number, overrides: Record<string, unknown> = {}) {
     withdrawalProtocol: 'l1-operation',
     rollupVersion: '4',
     l2Token: '0x' + '11'.repeat(32),
+    token: '0x' + '06'.repeat(20),
     l2Broadcaster: '0x' + '22'.repeat(32),
     enclaveUrl: 'https://enclave.example/rpc',
     withdrawalSubsidy: '0x' + '01'.repeat(20),

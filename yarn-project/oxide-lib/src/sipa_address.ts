@@ -1,7 +1,7 @@
-import { toBufferBE } from '@aztec/foundation/bigint-buffer';
-import { keccak256 } from '@aztec/foundation/crypto/keccak';
-import type { Fr } from '@aztec/foundation/curves/bn254';
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { toBufferBE } from '@aztec-labs/foundation/bigint-buffer';
+import { keccak256 } from '@aztec-labs/foundation/crypto/keccak';
+import type { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 export interface SipaAddressInputs {
   sipaFactory: EthAddress;
