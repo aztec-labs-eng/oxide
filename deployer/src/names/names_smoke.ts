@@ -537,15 +537,20 @@ export async function namesSmoke(args: string[]): Promise<void> {
       functionName: 'resolve',
       args: [toHex(packetToBytes(state.name!)), inner],
     });
+    // Behind a load-balanced RPC, the call can land on a node that hasn't seen the registration yet and revert
+    // without the OffchainLookup, so other reverts are retried until the deadline.
     let revert: Hex | undefined;
-    try {
-      await publicClient.request({ method: 'eth_call', params: [{ to: a.resolver, data: lookup }, 'latest'] });
-    } catch (error) {
-      for (let cause: unknown = error; cause && !revert; cause = (cause as { cause?: unknown }).cause) {
-        const data = (cause as { data?: unknown }).data;
-        if (typeof data === 'string' && data.startsWith('0x556f1830')) revert = data as Hex;
+    for (const deadline = Date.now() + 180_000; !revert; await sleep(4_000)) {
+      try {
+        await publicClient.request({ method: 'eth_call', params: [{ to: a.resolver, data: lookup }, 'latest'] });
+        break;
+      } catch (error) {
+        for (let cause: unknown = error; cause && !revert; cause = (cause as { cause?: unknown }).cause) {
+          const data = (cause as { data?: unknown }).data;
+          if (typeof data === 'string' && data.startsWith('0x556f1830')) revert = data as Hex;
+        }
+        if (!revert && Date.now() > deadline) throw error;
       }
-      if (!revert) throw error;
     }
     requireValue(revert, 'resolve did not request an OffchainLookup');
     const decoded = decodeErrorResult({ abi: abis.resolver, data: revert });
