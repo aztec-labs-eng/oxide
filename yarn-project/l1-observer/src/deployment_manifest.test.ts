@@ -223,6 +223,26 @@ describe('parseManifest', () => {
     );
   });
 
+  it('treats a missing or empty deposit subsidy as the zero address', () => {
+    const missing = entry({ portal: PORTAL_A });
+    delete missing.depositSubsidy;
+    const manifest = parseManifest(
+      MANIFEST_URL,
+      manifestDocument([
+        missing,
+        entry({ portal: PORTAL_B, label: 'v2', depositSubsidy: '' }),
+        entry({ portal: '0x00000000000000000000000000000000000000cc', label: 'v3' }),
+      ]),
+    );
+
+    expect(manifest.deployments.map(deployment => deployment.depositSubsidy)).toEqual([
+      ZERO_ADDRESS,
+      ZERO_ADDRESS,
+      DEPOSIT_SUBSIDY,
+    ]);
+    expect(distinctAddresses(manifest, 'depositSubsidy')).toEqual([DEPOSIT_SUBSIDY]);
+  });
+
   it('accepts the zero address for a subsidy contract or FPC funder', () => {
     const manifest = parseManifest(
       MANIFEST_URL,
