@@ -299,6 +299,28 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     );
   }
 
+  function test_GivenDigestBindsAnotherTeeRegistry_WhenWithdrawIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-other-registry")
+  {
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes32[] memory path = _dummyPath();
+    underlying.mint(address(portal), p.amount);
+    bytes32 digest = sha256(
+      abi.encodePacked(
+        OxideConstants.TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED,
+        address(0xBEEF),
+        p.archiveRoot,
+        p.withdrawalId,
+        _messageHash(p)
+      )
+    );
+
+    vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
+    _withdraw(p, path, _signTee(teePk, digest));
+  }
+
   function test_GivenCheckpointNumberWasTampered_WhenWithdrawIsCalled()
     external
     givenPortalIsInitialized

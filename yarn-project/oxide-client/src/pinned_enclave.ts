@@ -20,7 +20,6 @@ import type {
   PortalDomain,
   SecpPublicKey,
   SignTokenOperationOutput,
-  TeeSigner,
   TokenOperation,
   UnprocessedDepositRefundFinalizationInput,
   UnprocessedDepositRefundFinalizationOutput,
@@ -30,6 +29,7 @@ import type {
 
 import { type Timeouts, postFrame } from './enclave_transport.js';
 import { EnclaveRejected, EnclaveUnavailable, PermanentError } from './errors.js';
+import type { RegisteredTeeSigner } from './types.js';
 
 /**
  * A request sealed to one enclave. `send` may be called repeatedly: the enclave is deterministic and
@@ -53,7 +53,7 @@ export interface SealedCall<M extends RpcMethod> {
  * flows that have already done that check themselves. The one local check is a fail-fast on request
  * headers that name another chain than the portal's.
  */
-export class PinnedEnclave implements TeeSigner {
+export class PinnedEnclave implements RegisteredTeeSigner {
   // TODO(benesjan): make yarn-project/oxide-client/src/fleet_signer.ts::verifyAndPin a static function
   // on this class and make this constructor private and de-claudify the class docs.
   constructor(
@@ -61,7 +61,12 @@ export class PinnedEnclave implements TeeSigner {
     readonly attestation: AttestationData,
     private readonly timeouts: Timeouts,
     readonly portalDomain: PortalDomain,
+    readonly registrationLeafIndex: bigint,
   ) {}
+
+  get teeRegistry(): EthAddress {
+    return this.portalDomain.teeRegistry;
+  }
 
   get publicKey(): SecpPublicKey {
     return { x: this.attestation.userData.publicKeyX, y: this.attestation.userData.publicKeyY };

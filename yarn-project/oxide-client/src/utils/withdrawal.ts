@@ -18,7 +18,7 @@ import type { ChainDataSource } from '../chain_data_source.js';
 import { PermanentError } from '../errors.js';
 import { produceArchivedTxEffectsHints } from '../produce_tx_effects_hints.js';
 import { fetchPublishedWithdrawals } from '../published_withdrawal.js';
-import { fetchSignerApprovalWitness } from '../signer_approval.js';
+import { fetchSignerRegistrationWitness } from '../signer_registration.js';
 import type { L1SubmitContext } from '../types.js';
 
 /**
@@ -231,18 +231,17 @@ export async function signWithdrawFinalization(
   const hints = await produceArchivedTxEffectsHints(chain, args.txHash, args.archive);
 
   // The burn tx's block (hints.txEffectsHints.txBlockHeader) is already authenticated against
-  // archive.root by verifyAndDecodeArchivedTxEffects, so the TEE uses its public data tree
-  // root directly.
+  // archive.root by verifyAndDecodeArchivedTxEffects, so the TEE uses its L1->L2 tree root directly.
   const burnEffect = await chain.getTxEffect(args.txHash);
   if (!burnEffect) {
     throw new Error(`Burn tx effect not found for hash ${args.txHash}`);
   }
   const creationMetadata = await extractMetadata(burnEffect.data, l2Token);
-  const signerApprovalWitness = await fetchSignerApprovalWitness(
+  const signerRegistrationWitness = await fetchSignerRegistrationWitness(
     chain,
-    l2Token,
-    creationMetadata.publicKey(),
-    await hints.txEffectsHints.txBlockHeader.hash(),
+    signer.teeRegistry,
+    creationMetadata,
+    hints.txEffectsHints.txBlockHeader,
   );
 
   return await signer.signWithdrawalFinalization({
@@ -251,6 +250,6 @@ export async function signWithdrawFinalization(
     signature: args.withdrawalSignature,
     messageHash: args.messageHash,
     anchorBlockHashMembershipWitness,
-    signerApprovalWitness,
+    signerRegistrationWitness,
   });
 }

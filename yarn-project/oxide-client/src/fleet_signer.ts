@@ -1,6 +1,7 @@
 import { EthAddress } from '@aztec-labs/stdlib/block';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
+import { TeeRegistryContract } from '@oxide/l1-contracts/tee_registry.js';
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 import type { RpcMethod, RpcParams, RpcResult } from '@oxide/oxide-lib/codec.js';
@@ -12,7 +13,6 @@ import type {
   FrozenNotesRefundFinalizationOutput,
   SecpPublicKey,
   SignTokenOperationOutput,
-  TeeSigner,
   TokenOperation,
   UnprocessedDepositRefundFinalizationInput,
   UnprocessedDepositRefundFinalizationOutput,
@@ -23,6 +23,7 @@ import type {
 import { DEFAULT_TIMEOUTS, type Timeouts, fetchUnverifiedAttestation } from './enclave_transport.js';
 import { EnclaveUnavailable } from './errors.js';
 import { PinnedEnclave, type SealedCall } from './pinned_enclave.js';
+import type { RegisteredTeeSigner } from './types.js';
 
 export interface FleetSignerOptions {
   timeouts?: Partial<Timeouts>;
@@ -46,7 +47,7 @@ const DEFAULT_MAX_ATTEMPTS = 3;
  * The keys and address therefore track whichever enclave is currently pinned. Callers that need an
  * identity which cannot change should hold {@link FleetSigner.enclave} instead.
  */
-export class FleetSigner implements TeeSigner {
+export class FleetSigner implements RegisteredTeeSigner {
   private pinned: PinnedEnclave;
   private repinning?: Promise<PinnedEnclave>;
   private readonly maxAttempts: number;
@@ -92,6 +93,14 @@ export class FleetSigner implements TeeSigner {
 
   get encryptionPublicKey(): P256PublicKey {
     return this.pinned.encryptionPublicKey;
+  }
+
+  get teeRegistry(): EthAddress {
+    return this.pinned.teeRegistry;
+  }
+
+  get registrationLeafIndex(): bigint {
+    return this.pinned.registrationLeafIndex;
   }
 
   signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput> {
@@ -198,7 +207,9 @@ export async function verifyAndPin(
   ) {
     throw new Error(`TEE ${ethAddress} attestation does not match the data registered in the portal`);
   }
-  return new PinnedEnclave(url, attestation, timeouts, portalDomain);
+  const teeRegistry = new TeeRegistryContract(portal.client, portalDomain.teeRegistry);
+  const registration = await teeRegistry.getRegistrationMessage(ethAddress);
+  return new PinnedEnclave(url, attestation, timeouts, portalDomain, registration.leafIndex);
 }
 
 /**

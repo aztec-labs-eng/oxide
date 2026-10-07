@@ -197,7 +197,7 @@ pub unconstrained fn sync_state_batched(
     if pending_count != 0 {
         // Batched so the node round-trips stay constant per sync instead of per note.
         let effects = get_tx_effects(pending.map(|request: DiscoveredNote| request.tx_hash));
-        let l1_portal = get_immutables(contract_address).portal;
+        let immutables = get_immutables(contract_address);
 
         let passers: EphemeralArray<ValidatedNote> = EphemeralArray::empty();
         for i in 0..pending_count {
@@ -206,7 +206,8 @@ pub unconstrained fn sync_state_batched(
             let maybe_anchor_block_hash = validate_note(
                 note,
                 contract_address,
-                l1_portal,
+                immutables.portal,
+                immutables.tee_registry,
                 request.storage_slot,
                 request.owner,
                 effects.get(i),

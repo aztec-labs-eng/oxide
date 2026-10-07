@@ -83,6 +83,7 @@ describe('EnclaveSession portal link and disclosed-domain handling', () => {
   const LINK = PortalLink.from({
     l1Portal: EthAddress.fromString('0x1111111111111111111111111111111111111111'),
     l2Token: AztecAddress.fromStringUnsafe('0x0000000000000000000000000000000000000000000000000000000000001234'),
+    teeRegistry: EthAddress.fromString('0x3333333333333333333333333333333333333333'),
   });
   const DOMAIN: PortalDomain = { ...LINK, l1ChainId: 31337n, rollupVersion: 1n };
   const OTHER_PORTAL_DOMAIN: PortalDomain = {
@@ -112,12 +113,19 @@ describe('EnclaveSession portal link and disclosed-domain handling', () => {
     expect(inner).toEqual({ ok: false, error: expect.stringContaining('requires a portal link') });
   });
 
-  it('rejects a disclosed domain that does not name the sealed link', async () => {
+  it.each([
+    ['l1Portal', { l1Portal: OTHER_PORTAL_DOMAIN.l1Portal }],
+    [
+      'l2Token',
+      { l2Token: AztecAddress.fromStringUnsafe('0x0000000000000000000000000000000000000000000000000000000000005678') },
+    ],
+    ['teeRegistry', { teeRegistry: EthAddress.fromString('0x4444444444444444444444444444444444444444') }],
+  ] as const)('rejects a disclosed domain whose %s does not match the sealed link', async (_field, change) => {
     const { session, material } = await newSession();
     const { inner } = await dispatch(
       session,
       material,
-      { link: PortalLink.from(OTHER_PORTAL_DOMAIN) },
+      { link: PortalLink.from({ ...DOMAIN, ...change }) },
       { domain: DOMAIN },
       DOMAIN,
     );

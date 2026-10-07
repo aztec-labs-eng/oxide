@@ -8,6 +8,7 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
 import type { OxidePortalContract, TEEBinding } from '@oxide/l1-contracts/oxide_portal.js';
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
+import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 import {
   decodeRequest,
   encodeEncryptedResponse,
@@ -106,6 +107,8 @@ class FakeFleet {
 
 const TIMEOUTS = { attestationMs: 2_000, operationMs: 2_000 };
 const OPERATION = {} as unknown as TokenOperation;
+const REGISTRATION_LEAF_INDEX = 7n;
+const TEE_REGISTRY = EthAddress.fromString('0x2222222222222222222222222222222222222222');
 
 let attestation: AttestationData;
 let attestationReply: string;
@@ -120,10 +123,27 @@ function stubPortal(overrides: Partial<TEEBinding> = {}, pcr0Approved = true): O
     getTeeBinding: () => Promise.resolve({ ...binding, ...overrides }),
     isPcr0Approved: () => Promise.resolve(pcr0Approved),
     address: EthAddress.fromString('0x1111111111111111111111111111111111111111'),
+    // Serves `$registrationMessages` only for the attested enclave on the domain's registry.
+    client: {
+      readContract: ({ address, functionName, args }: { address: string; functionName: string; args: [string] }) => {
+        const enclave = ethAddressFromSecpPublicKey({
+          x: attestation.userData.publicKeyX,
+          y: attestation.userData.publicKeyY,
+        });
+        const registered =
+          EthAddress.fromString(address).equals(TEE_REGISTRY) &&
+          functionName === '$registrationMessages' &&
+          EthAddress.fromString(args[0]).equals(enclave);
+        return Promise.resolve(
+          registered ? [`0x${'0a'.repeat(32)}`, REGISTRATION_LEAF_INDEX] : [`0x${'00'.repeat(32)}`, 0n],
+        );
+      },
+    },
     getPortalDomain: async () => ({
       l1Portal: EthAddress.fromString('0x1111111111111111111111111111111111111111'),
       l1ChainId: 31337n,
       l2Token: await AztecAddress.random(),
+      teeRegistry: TEE_REGISTRY,
       rollupVersion: 1n,
     }),
   } as unknown as OxidePortalContract;
@@ -172,6 +192,7 @@ describe('FleetSigner.connect', () => {
     const signer = await connect();
     expect(signer.encryptionPublicKey.x).toEqual(attestation.userData.encPubKeyX);
     expect(signer.ethAddress).toEqual(signer.enclave.ethAddress);
+    expect(signer.registrationLeafIndex).toBe(REGISTRATION_LEAF_INDEX);
   });
 
   it('refuses an enclave with no registration binding', async () => {

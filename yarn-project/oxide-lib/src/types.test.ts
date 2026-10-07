@@ -7,7 +7,6 @@ import {
   MAX_NOTE_HASHES_PER_TX,
   MAX_NULLIFIERS_PER_TX,
   NULLIFIER_TREE_HEIGHT,
-  PUBLIC_DATA_TREE_HEIGHT,
 } from '@aztec-labs/constants';
 import { poseidon2Hash } from '@aztec-labs/foundation/crypto/poseidon';
 import { Point } from '@aztec-labs/foundation/curves/grumpkin';
@@ -16,7 +15,7 @@ import { jsonStringify } from '@aztec-labs/foundation/json-rpc';
 import { MembershipWitness } from '@aztec-labs/foundation/trees';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { BlockHash } from '@aztec-labs/stdlib/block';
-import { NullifierMembershipWitness, PublicDataWitness } from '@aztec-labs/stdlib/trees';
+import { NullifierMembershipWitness } from '@aztec-labs/stdlib/trees';
 
 import { describe, expect, it } from '@jest/globals';
 
@@ -39,7 +38,6 @@ import {
   WithdrawalFinalizationInputSchema,
   archiveMembershipWitnessSchema,
   nullifierMembershipWitnessSchema,
-  publicDataWitnessSchema,
 } from './types.js';
 
 const LEAF_INDEX_BYTES = 32;
@@ -48,7 +46,6 @@ const ADDRESS_BYTES = AztecAddress.SIZE_IN_BYTES;
 const ADDRESS_HEX_CHARS = 2 + 2 * ADDRESS_BYTES;
 const ARCHIVE_BYTES = LEAF_INDEX_BYTES + ARCHIVE_HEIGHT * Fr.SIZE_IN_BYTES;
 const NULLIFIER_PATH_BYTES = VECTOR_COUNT_BYTES + NULLIFIER_TREE_HEIGHT * Fr.SIZE_IN_BYTES;
-const PUBLIC_DATA_PATH_BYTES = VECTOR_COUNT_BYTES + PUBLIC_DATA_TREE_HEIGHT * Fr.SIZE_IN_BYTES;
 
 // A malicious caller can send arrays long enough that per-element Zod validation blows the error message past V8's max
 // string length. The bounded-array caps reject an over-length array up front, before any element is validated,
@@ -141,10 +138,10 @@ describe('attacker-controlled witness buffers', () => {
   it('rejects a sibling path declaring more entries than the tree height', async () => {
     // 153 bytes on the wire; upstream would allocate 2**32 - 1 entries from these four.
     await expect(
-      WithdrawalFinalizationInputSchema.parseAsync({
-        signerApprovalWitness: { siblingPath: b64(vector(0xffffffff, 0)) },
+      FrozenDepositRefundFinalizationInputSchema.parseAsync({
+        lowNullifierMembershipWitness: { siblingPath: b64(vector(0xffffffff, 0)) },
       }),
-    ).rejects.toThrow(`publicDataWitness.siblingPath must be exactly ${PUBLIC_DATA_PATH_BYTES} bytes`);
+    ).rejects.toThrow(`nullifierMembershipWitness.siblingPath must be exactly ${NULLIFIER_PATH_BYTES} bytes`);
 
     // Right length, lying count.
     await expect(
@@ -157,9 +154,14 @@ describe('attacker-controlled witness buffers', () => {
   it('rejects an undersized sibling path with a schema error', async () => {
     for (const siblingPath of ['', b64(Buffer.alloc(2))]) {
       await expect(
-        WithdrawalFinalizationInputSchema.parseAsync({ signerApprovalWitness: { siblingPath } }),
-      ).rejects.toThrow(`publicDataWitness.siblingPath must be exactly ${PUBLIC_DATA_PATH_BYTES} bytes`);
+        FrozenDepositRefundFinalizationInputSchema.parseAsync({ lowNullifierMembershipWitness: { siblingPath } }),
+      ).rejects.toThrow(`nullifierMembershipWitness.siblingPath must be exactly ${NULLIFIER_PATH_BYTES} bytes`);
     }
+    await expect(
+      WithdrawalFinalizationInputSchema.parseAsync({ signerRegistrationWitness: b64(Buffer.alloc(2)) }),
+    ).rejects.toThrow(
+      `signerRegistrationWitness must be exactly ${LEAF_INDEX_BYTES + L1_TO_L2_MSG_TREE_HEIGHT * Fr.SIZE_IN_BYTES} bytes`,
+    );
   });
 
   it('rejects an over-length base64 witness instead of decoding and truncating it', async () => {
@@ -182,9 +184,6 @@ describe('attacker-controlled witness buffers', () => {
     await expect(
       archiveMembershipWitnessSchema.parseAsync(roundTrip(MembershipWitness.random(ARCHIVE_HEIGHT))),
     ).resolves.toBeInstanceOf(MembershipWitness);
-    await expect(publicDataWitnessSchema.parseAsync(roundTrip(PublicDataWitness.random()))).resolves.toBeInstanceOf(
-      PublicDataWitness,
-    );
     await expect(
       nullifierMembershipWitnessSchema.parseAsync(roundTrip(NullifierMembershipWitness.random())),
     ).resolves.toBeInstanceOf(NullifierMembershipWitness);
@@ -330,6 +329,7 @@ describe('TeeSignedData TS ↔ Noir parity', () => {
       new BlockHash(new Fr(1)),
       AztecAddress.fromFieldUnsafe(new Fr(2)),
       EthAddress.fromField(new Fr(3)),
+      EthAddress.fromField(new Fr(7)),
       new Fr(4),
       [new Fr(5)],
       [new Fr(4)],
@@ -338,7 +338,7 @@ describe('TeeSignedData TS ↔ Noir parity', () => {
     const digest = await poseidon2Hash(data.toFields());
 
     expect(digest.toString()).toMatchInlineSnapshot(
-      `"0x1e395fa0122624352da5aeb095d01ff2247573ac02df9e227eb8e00959a8dafb"`,
+      `"0x005e3bf1161b9788b3cbefb5df256aa5d4846903a4469a819e7274c22933f6a7"`,
     );
 
     updateInlineTestData(

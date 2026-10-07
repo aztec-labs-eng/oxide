@@ -27,6 +27,7 @@ struct TeeSignedData {
     anchor_block_hash: Field,
     token_address: AztecAddress,
     l1_portal: EthAddress,
+    tee_registry: EthAddress,
     signed_commitment: Field,
     required_nullifiers: BoundedVec<Field, MAX_NULLIFIERS_PER_TX>,
     tee_notes: BoundedVec<Field, MAX_NOTE_HASHES_PER_TX>,
@@ -70,6 +71,7 @@ fn validate_signature(
     domain: u8,
     contract_address: AztecAddress,
     l1_portal: EthAddress,
+    tee_registry: EthAddress,
     signed_commitment: Field,
     da_components: DAComponents,
 ) -> bool {
@@ -78,6 +80,7 @@ fn validate_signature(
         anchor_block_hash: da_components.metadata.anchor_block_hash,
         token_address: contract_address,
         l1_portal,
+        tee_registry,
         signed_commitment,
         required_nullifiers: da_components.required_nullifiers,
         tee_notes: da_components.tee_notes,
@@ -178,6 +181,7 @@ pub unconstrained fn validate_note(
     note: AssertedNote,
     contract_address: AztecAddress,
     l1_portal: EthAddress,
+    tee_registry: EthAddress,
     storage_slot: Field,
     owner: AztecAddress,
     maybe_effect: Option<TxEffect>,
@@ -224,6 +228,7 @@ pub unconstrained fn validate_note(
                     TEE_SIG_DOMAIN_NOTE,
                     contract_address,
                     l1_portal,
+                    tee_registry,
                     siloed_note_hash,
                     da_components,
                 ) {
@@ -337,13 +342,14 @@ mod test {
     #[test]
     unconstrained fn ts_parity() {
         // Updated by `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test types`.
-        let expected_note_digest: Field = 0x1e395fa0122624352da5aeb095d01ff2247573ac02df9e227eb8e00959a8dafb;
+        let expected_note_digest: Field = 0x005e3bf1161b9788b3cbefb5df256aa5d4846903a4469a819e7274c22933f6a7;
 
         let signed_data = TeeSignedData {
             domain: TEE_SIG_DOMAIN_NOTE,
             anchor_block_hash: 1,
             token_address: AztecAddress::from_field(2),
             l1_portal: EthAddress::from_field(3),
+            tee_registry: EthAddress::from_field(7),
             signed_commitment: 4,
             required_nullifiers: BoundedVec::from_array([5]),
             tee_notes: BoundedVec::from_array([4]),

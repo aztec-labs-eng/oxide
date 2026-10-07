@@ -10,7 +10,7 @@ export * from './l2_operations.js';
 export * from './enclave_transport.js';
 export * from './fleet_signer.js';
 export * from './pinned_enclave.js';
-export * from './signer_approval.js';
+export * from './signer_registration.js';
 export * from './refund_signature.js';
 export * from './spend_metadata.js';
 export * from './produce_tx_effects_hints.js';

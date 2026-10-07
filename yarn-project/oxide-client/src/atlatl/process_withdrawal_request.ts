@@ -34,15 +34,14 @@ export async function buildWithdrawalPortalCalldata(
 ): Promise<Hex> {
   const inputs = await fromPublished(ctx.chain, args.txHash, args.withdrawalIndex, ctx.l2Token);
   const archive = await resolveArchive(ctx.chain, args.archiveRoot);
-  const messageHash = computeWithdrawMessageHash(
-    {
-      l2Token: ctx.l2Token,
-      l1Portal: ctx.portal.address,
-      rollupVersion: await ctx.portal.getRollupVersion(),
-      l1ChainId: ctx.portal.getChainId(),
-    },
-    inputs,
-  );
+  const portalDomain = {
+    l2Token: ctx.l2Token,
+    l1Portal: ctx.portal.address,
+    teeRegistry: ctx.signer.teeRegistry,
+    rollupVersion: await ctx.portal.getRollupVersion(),
+    l1ChainId: ctx.portal.getChainId(),
+  };
+  const messageHash = computeWithdrawMessageHash(portalDomain, inputs);
   const witness = await computeWithdrawalWitness({
     chain: ctx.chain,
     txHash: inputs.txHash,

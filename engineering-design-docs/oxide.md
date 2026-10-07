@@ -95,14 +95,14 @@ The validity conditions the enclave signatures contain are:
 
 (All of this will be more thoroughly described in sections below.)
 
-The enclave uses `anchorBlockHash` to read data. For example, in order to validate the signature of previous enclaves over the notes being spent, it needs to be able to check that the public keys are in one of the parts of L2 state considered safe, like the public data tree (provided it's written by a public function with no trust on the private side).
+The enclave uses `anchorBlockHash` to read data. For example, in order to validate the signature of previous enclaves over the notes being spent, it needs to be able to check that the public keys are in one of the parts of L2 state considered safe, like the L1→L2 message tree.
 
 As a simple example, consider a token transfer, where you are spending one note A and creating a note B. The enclave you contact will produce a signature that validates that note B is valid if a given `anchorBlockHash` is on the current chain, if the nullifier for note A is emitted in the tx, and the tx binds itself to the new note B only.
 
 The enclave will produce that signature for note B based on some validations on note A:
 
 - A was produced in a TX included in the state of `anchorBlockHash`
-- The requester presented a signature from another approved enclave (checked in the public data tree at `anchorBlockHash`)
+- The requester presented a signature from another registered enclave (its `TeeRegistry` registration message is in the L1→L2 tree at `anchorBlockHash`)
 - The TX that produced it fulfilled all requisites about its own `anchorBlockHash` (via membership proof), `requiredNullifiers`, `teeNotes` and `withdrawalMessageHashes` (by looking at the tx effects)
 
 Note here that there are two `anchorBlockHash` at play. The one that note A was signed over, and the one note B will be signed over. The enclave checks that A's `anchorBlockHash` is an ancestor to B's `anchorBlockHash`, chaining the events.
@@ -140,7 +140,7 @@ The `approved_signers` map is in public storage. Only `consume_signer_registrati
 
 The enclave image does not know which portal it serves. There is one image, and so one PCR0 (basically a code hash), per enclave build. A release that does not change the enclave code keeps the previous image and its PCR0. Each sealed request names the portal link it wants signatures under.
 
-A **portal link** is the pair of an L1 portal address and its L2 token address. It exists because the enclave holds no portal state, so each request must name the deployment it wants signatures for. A **portal domain** is a link plus the L1 chain id and the rollup version, both taken from the verified block header. It exists because signatures must not be valid across chains or rollup versions.
+A **portal link** is an L1 portal address, its L2 token address, and the `TeeRegistry` that both are bound to. It exists because the enclave holds no portal state, so each request must name the deployment it wants signatures for. A **portal domain** is a link plus the L1 chain id and the rollup version, both taken from the verified block header. It exists because signatures must not be valid across chains or rollup versions.
 
 Each signature commits to the portal it was made for. A verifier never takes this binding from the request and rebuilds the digest from state it already trusts. A signature made for a different portal fails to verify.
 
@@ -178,12 +178,14 @@ Registration of a new enclave on L1 is a multi-step process driven by anyone (ty
 3. The COSE-Sign1 attestation body is hashed and verified against the cached leaf, also cached
 4. A single inline `registerTee` call ties everything together: it reparses the attestation, asserts the PCR0 is allow-listed and recent, recomputes the `user_data` preimage from the caller-supplied keys and checks it against the attestation, verifies the secp256k1 pubkey is on-curve so the L2 verification wrapper's preconditions hold, derives the enclave's L1 eth address from the pubkey via keccak (used as the storage key for the binding and as the ECDSA-recover identity for L1 withdrawal signatures), stores the binding, and emits an L1→L2 message announcing the new signer
 
-On L2, anyone can then consume that L1→L2 message into the `approved_signers` map. From that point on, the enclave is a peer signer to all already-registered enclaves. The fleet registrar admits an enclave to traffic only after its consume tx is in a checkpointed L2 block, or after its `approved_signers` entry reads 1 at the `checkpointed` tag. A receipt at `proposed` depth is not enough, because a proposed block whose slot never checkpoints on L1 is pruned with the tx.
+On L2, anyone can then consume that L1→L2 message into the `approved_signers` map. From that point on, the enclave is a peer signer to all already-registered enclaves. The fleet registrar admits an enclave to traffic only after its consume tx is in a checkpointed L2 block, or after its `approved_signers` entry reads 1 at the `checkpointed` tag. It also waits until a checkpointed block holds the enclave's `TeeRegistry` registration message, because spends of the enclave's notes prove that message. A receipt at `proposed` depth is not enough, because a proposed block whose slot never checkpoints on L1 is pruned with the tx.
+
+The enclave spends a note only if a registered enclave signed it. To check this, it finds the signer's registration message in the L1→L2 tree. The note's `TEEMetadata` tells it where that message is. The request tells the enclave which `TeeRegistry` to use, and the requester can lie about it. So the enclave includes the registry in what it signs, and the token and the portal reject a registry that is not their own.
 
 ### TEE signature verification on L1
 
 Every L1-bound TEE signature is an ECDSA signature over a SHA-256 digest.
-The portal rebuilds the digest preimage from its public inputs (always including a 1-byte `domain` tag naming the flow and, where the flow is anchored to L2 state, an `archiveRoot`), recovers the signer's L1 eth address via `ecrecover`, and asserts that address sits in the registered-enclave set populated by `registerTee`.
+The portal rebuilds the digest preimage from its public inputs (always a 1-byte `domain` tag naming the flow, an `archiveRoot` where the flow is anchored to L2 state, and its `TeeRegistry` where the flow checks a signer's registration), recovers the signer's L1 eth address via `ecrecover`, and asserts that address sits in the registered-enclave set populated by `registerTee`.
 The `domain` tag (`WITHDRAWAL_FINALIZED` for normal withdrawal finalisation, distinct values for each refund flow) prevents a signature constructed for one operation from being replayed against another.
 
 ```text
@@ -260,7 +262,7 @@ With the knowledge of what will happen, the user chooses an `anchorBlockHash` an
 - The spender's NHK
 - The note preimage including the signature
 - A membership proof of the spent note's signing block hash → current `anchorBlockHash`
-- A membership proof `noteSignerPublicKey` → `publicDataTreeRoot` → current `anchorBlockHash`
+- A membership proof of the note signer's `TeeRegistry` registration message → `l1ToL2MessageTreeRoot` → current `anchorBlockHash`
 
 With that information, the enclave can validate the spend, by checking:
 
@@ -275,7 +277,7 @@ With that information, the enclave can validate the spend, by checking:
   - Exactly one log prefixed by the known selector for `teeMetadata` carries the signer's public key and the `anchorBlockHash` it signed against
 - The `teeMetadata.anchorBlockHash` of the note being spent is an ancestor of the current `anchorBlockHash`
 - The spend signature is valid
-- The public key of the signer is one of the L1-validated signers (by looking inside the public data tree at the operation's `anchorBlockHash`)
+- The public key of the signer is registered on the request's `TeeRegistry` (its registration message is in the L1→L2 tree at the operation's `anchorBlockHash`)
 
 The check that `withdrawalMessageHashes` entries also appear as L2→L1 messages in the creation tx is important because the outbox tree inherits trust from the rollup circuits; if a circuit bug let someone fake an L2→L1 message, the TEE would still demand we have independently observed every withdrawal it has previously attested.
 
@@ -289,6 +291,7 @@ The enclave then performs the following flow:
   - `anchorBlockHash`
   - `tokenAddress`
   - `l1Portal`
+  - `teeRegistry`
   - `siloedNoteHash`
   - `requiredNullifiers`
   - `teeNotes`
@@ -299,7 +302,7 @@ The TEE returns `signatures`, `requiredNullifiers`, `teeNotes`, `withdrawalMessa
 The user attaches:
 
 - For every created note, a signature by an enclave (embedded in the delivered note)
-- Shared by all created notes: the **DA components** — `requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`, and `teeMetadata = (publicKey, anchorBlockHash)`. These are the per-tx commitments that future enclaves need when validating spends of the notes created here, so they must be available to anyone, hence unencrypted. We call them DA (data-availability) components because they are made publicly available alongside the tx.
+- Shared by all created notes: the **DA components** — `requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`, and `teeMetadata = (publicKey, anchorBlockHash, registrationLeafIndex)`, where `registrationLeafIndex` locates the signer's `TeeRegistry` registration message. These are the per-tx commitments that future enclaves need when validating spends of the notes created here, so they must be available to anyone, hence unencrypted. We call them DA (data-availability) components because they are made publicly available alongside the tx.
 
 The user puts capsules in for the per-note signatures so the contract can include them in the delivered note. The user also creates a multicall that emits the DA components as unencrypted private logs at the end of the tx.
 
@@ -337,6 +340,7 @@ It then produces one standard NOTE-domain signature per change note, and one WIT
 - `anchorBlockHash`
 - `tokenAddress`
 - `l1Portal`
+- `teeRegistry`
 - `messageHash`
 - `requiredNullifiers`
 - `teeNotes`
@@ -354,12 +358,13 @@ After the transaction is included, the user collects data from an L2 node to con
 - The L2-to-L1 message hash of the withdrawal to finalize
 - The signature of the withdrawal
 - For validating that signature, a proof that `signature.anchorBlockHash` is in `archiveRoot`
-- A membership proof for `withdrawalSignerPublicKey` in the public data tree at `archiveRoot`
+- A proof that the `TeeRegistry` registration message of the withdrawal signer is in the L1→L2 tree of the burn tx's block
 
 With that, an enclave can be convinced that the tx was executed faithfully, with the right required nullifiers, binding itself to the right `teeNotes` and `withdrawalMessageHashes`, and that another registered enclave signed the operation, inside a given archive root.
 
 The enclave signs an ECDSA digest over (domain = WITHDRAWAL_FINALIZED), once per withdrawal being finalized:
 
+- The `TeeRegistry` it checked the signer against
 - `archiveRoot`
 - A `withdrawalId` that uniquely names this (operation, withdrawal) pair
 - The L2-to-L1 message hash (which already folds in the per-withdrawal randomness)
@@ -624,7 +629,7 @@ The rollup is frozen so the owner can no longer submit an L2 withdrawal, but the
 This refund flow must ensure that each note was created following the rules an enclave enforces on spend, that none have already been nullified, that their amounts sum to the refund the portal will release, and that the note owner has authorized this refund.
 A Noir circuit and the TEE together perform these four checks (both are anchored to the frozen archive tip):
 
-1. **Valid creation.** The TEE runs the same per-input-note verification it does on transfers and withdrawals: the siloed note hash appears in the tx effects of an ancestor of the frozen tip, the creation tx committed to its `requiredNullifiers`, `teeNotes`, and `withdrawalMessageHashes`, an enclave signed the note against an `anchorBlockHash` ancestor of the frozen tip, and that signer's public key is in the public data tree at that anchor.
+1. **Valid creation.** The TEE runs the same per-input-note verification it does on transfers and withdrawals: the siloed note hash appears in the tx effects of an ancestor of the frozen tip, the creation tx committed to its `requiredNullifiers`, `teeNotes`, and `withdrawalMessageHashes`, an enclave signed the note against an `anchorBlockHash` ancestor of the frozen tip, and that signer's `TeeRegistry` registration message is in the L1→L2 tree at the frozen tip.
    The circuit proves the note's unique hash sits in the frozen tip's note hash tree.
 
 2. **Non-spend.** The circuit and the TEE each derive every note's nullifier and prove it is absent from the frozen tip's nullifier tree.

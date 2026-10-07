@@ -27,8 +27,8 @@ import { hydratePortalEnvFromAws, portalDomainFromEnv } from './portal_domain.js
  * M variants each (the cheap per-request part: which notes/deposits to use plus fresh randomness). Requests are
  * assembled and HPKE-sealed at fire time by `tee-loadtest:run`.
  *
- * Portal context comes from PORTAL_ADDRESS / L1_CHAIN_ID / L2_TOKEN_ADDRESS / ROLLUP_VERSION. Enclaves sign
- * whatever context a request names, so point these at the portal the corpus is meant for.
+ * Portal context comes from PORTAL_ADDRESS / L1_CHAIN_ID / L2_TOKEN_ADDRESS / ROLLUP_VERSION / TEE_REGISTRY_ADDRESS.
+ * Enclaves sign whatever context a request names, so point these at the portal the corpus is meant for.
  */
 async function main() {
   const { values } = parseArgs({
@@ -173,6 +173,7 @@ async function main() {
       l1ChainId: portalDomain.l1ChainId.toString(),
       l2Portal: portalDomain.l2Token.toString(),
       rollupVersion: portalDomain.rollupVersion.toString(),
+      teeRegistry: portalDomain.teeRegistry.toString(),
     },
     params: {
       spends,

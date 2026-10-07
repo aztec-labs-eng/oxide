@@ -376,12 +376,20 @@ abstract contract OxidePortalBase is Test {
     returns (bytes32)
   {
     return sha256(
-      abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED, _archiveRoot, _withdrawalId, _withdrawalHash)
+      abi.encodePacked(
+        OxideConstants.TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED,
+        address(portal.TEE_REGISTRY()),
+        _archiveRoot,
+        _withdrawalId,
+        _withdrawalHash
+      )
     );
   }
 
   function _teeFrozenNotesRefundFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes32) {
-    return sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND, _publicInputs));
+    return sha256(
+      abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND, address(portal.TEE_REGISTRY()), _publicInputs)
+    );
   }
 
   function _frozenDepositRefundFinalDigest(WithdrawParams memory p, bytes32 _siloedNullifier)

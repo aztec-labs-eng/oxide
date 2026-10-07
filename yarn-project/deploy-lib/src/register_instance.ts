@@ -33,9 +33,9 @@ import type { VersionState } from './state.js';
  * Idempotent/resumable at every stage: an enclave already bound on L1 skips to the L2 consume; a
  * signer already approved on L2 skips that too. Safe to re-invoke after a timeout.
  *
- * Returns only after the consume is in a checkpointed L2 block, or after `approved_signers` already reads 1 at
- * the `checkpointed` tag. A proposed block whose slot never checkpoints on L1 is pruned with its txs, so neither
- * the default `proposed` wait nor a `latest` read is enough.
+ * Returns only after the `TeeRegistry` registration message is in the L1→L2 tree, and after the consume is in a
+ * checkpointed L2 block or `approved_signers` already reads 1 at the `checkpointed` tag. A proposed block whose slot
+ * never checkpoints on L1 is pruned with its txs, so neither the default `proposed` wait nor a `latest` read is enough.
  */
 
 export interface RegisterInstanceOpts {
@@ -227,6 +227,14 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
       await opts.l1Lock.release();
     }
   }
+
+  // Spends of this signer's notes prove this message, so the enclave must not sign before it is in the tree.
+  const registration = await teeRegistry.getRegistrationMessage(ethAddress);
+  console.log('Waiting for the TeeRegistry L1->L2 message...');
+  await waitForL1ToL2MessageReady(node, registration.messageKey, {
+    timeoutSeconds: 10 * 60,
+    chainTip: 'checkpointed',
+  });
 
   const x = splitSecpCoord(publicKeyX);
   const y = splitSecpCoord(publicKeyY);

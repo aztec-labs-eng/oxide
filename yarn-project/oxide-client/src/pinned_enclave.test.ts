@@ -26,6 +26,7 @@ const STUB_DOMAIN: PortalDomain = {
   l1Portal: EthAddress.fromString('0x1111111111111111111111111111111111111111'),
   l1ChainId: 31337n,
   l2Token: AztecAddress.fromStringUnsafe('0x0000000000000000000000000000000000000000000000000000000000001234'),
+  teeRegistry: EthAddress.fromString('0x2222222222222222222222222222222222222222'),
   rollupVersion: 1n,
 };
 
@@ -53,7 +54,13 @@ function makeSigner(keypair: EnclaveEncryptionKeypair): PinnedEnclave {
       encPubKeyY: keypair.publicKey.y,
     },
   };
-  return new PinnedEnclave('http://enclave.test/', attestation, TIMEOUTS, STUB_DOMAIN);
+  return new PinnedEnclave(
+    'http://enclave.test/',
+    attestation,
+    TIMEOUTS,
+    STUB_DOMAIN,
+    0n, // registrationLeafIndex
+  );
 }
 
 /** Proxy that opens the client's sealed request and returns an HPKE-sealed inner JSON response. */

@@ -19,7 +19,7 @@ export type AnchoredNodeReads = Pick<
   | 'getBlockData'
   | 'getBlockHashMembershipWitness'
   | 'getBlockHashMembershipWitnessAtArchive'
-  | 'getPublicDataWitness'
+  | 'getL1ToL2MessageMembershipWitness'
 >;
 
 const includeKey = (o?: BlocksIncludeOptions): string =>
@@ -64,9 +64,9 @@ export function memoizeNodeReads(node: AnchoredNodeReads): AnchoredNodeReads {
       once(`getBlockHashMembershipWitnessAtArchive:${archive}:${blockHash}`, () =>
         node.getBlockHashMembershipWitnessAtArchive({ archive }, blockHash),
       ),
-    getPublicDataWitness: (referenceBlock, leafSlot) =>
-      once(`getPublicDataWitness:${inspectBlockParameter(referenceBlock)}:${leafSlot}`, () =>
-        node.getPublicDataWitness(referenceBlock, leafSlot),
+    getL1ToL2MessageMembershipWitness: (referenceBlock, messageHash) =>
+      once(`getL1ToL2MessageMembershipWitness:${inspectBlockParameter(referenceBlock)}:${messageHash}`, () =>
+        node.getL1ToL2MessageMembershipWitness(referenceBlock, messageHash),
       ),
   };
 }

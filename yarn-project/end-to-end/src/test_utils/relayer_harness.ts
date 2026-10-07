@@ -2,7 +2,7 @@ import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { retryUntil } from '@aztec-labs/foundation/retry';
 
-import type { TeeSigner } from '@oxide/oxide-lib/types.js';
+import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import {
   type PendingL1Operation,
   type RunConfig,
@@ -57,7 +57,7 @@ export interface RelayerHarnessStartArgs {
   /** Earlier deployments on the same rollup. The relayer runs a worker for each and settles their withdrawals. */
   historical?: RelayerHarnessDeployment[];
   config: Omit<RunConfig, 'deploymentEnvManifestUrl' | 'portal' | 'aztecNodeUrl' | 'state' | 'sdnUrl'>;
-  teeSigner?: TeeSigner;
+  teeSigner?: RegisteredTeeSigner;
   /**
    * Serve the suite's prover node on an admin server that requires an API key, and point the relayer's
    * `proverNodeUrl` and `proverNodeApiKey` at it.

@@ -22,6 +22,7 @@ export interface TeeAttestationChain {
 
 /**
  * Register a TEE signer on an already-deployed portal and `TeeRegistry` against `attestation`'s shared cert chain.
+ * Returns the `TeeRegistry` registration leaf index.
  */
 export async function registerTeeSigner(params: {
   portal: OxidePortalContract;
@@ -31,9 +32,9 @@ export async function registerTeeSigner(params: {
   /** Aztec address that consumes the L2 registration message. */
   deployer: AztecAddress;
   attestation: TeeAttestationChain;
-  signer: Pick<TeeSigner, 'publicKey' | 'encryptionPublicKey'>;
+  signer: Pick<TeeSigner, 'publicKey' | 'encryptionPublicKey' | 'ethAddress'>;
   logger?: Logger;
-}): Promise<void> {
+}): Promise<bigint> {
   const { portal, teeRegistry, l2Token, rollupSetup, deployer, attestation, signer, logger } = params;
   const { chain, pcr0, timestampMillis } = attestation;
 
@@ -87,8 +88,10 @@ export async function registerTeeSigner(params: {
     { waitForReceipt: true },
   );
 
-  logger?.info('Advancing L2 so the registration message is indexed and consumable');
-  await rollupSetup.makeInboxMessageConsumable(teeAddedEvent.messageKey);
+  const registration = await teeRegistry.getRegistrationMessage(signer.ethAddress);
+
+  logger?.info('Advancing L2 so the registration messages are indexed and consumable');
+  await rollupSetup.makeInboxMessageConsumable(teeAddedEvent.messageKey, registration.messageKey);
 
   logger?.info('Consuming registration message on L2');
   const { hi: xHi, lo: xLo } = splitSecpCoord(signer.publicKey.x);
@@ -96,4 +99,5 @@ export async function registerTeeSigner(params: {
   await l2Token.methods
     .consume_signer_registration(xHi, xLo, yHi, yLo, new Fr(teeAddedEvent.leafIndex))
     .send({ from: deployer });
+  return registration.leafIndex;
 }

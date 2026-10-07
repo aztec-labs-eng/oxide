@@ -234,15 +234,14 @@ async function submitWithdrawal(
 ): Promise<ContractWriteResult> {
   const archiveRoot = args.archiveRoot ?? (await resolveBurnCheckpointArchive(ctx.chain, args.txHash));
   const archive = await resolveArchive(ctx.chain, archiveRoot);
-  const messageHash = computeWithdrawMessageHash(
-    {
-      l2Token: ctx.l2Token,
-      l1Portal: ctx.portal.address,
-      rollupVersion: await ctx.portal.getRollupVersion(),
-      l1ChainId: ctx.portal.getChainId(),
-    },
-    args,
-  );
+  const portalDomain = {
+    l2Token: ctx.l2Token,
+    l1Portal: ctx.portal.address,
+    teeRegistry: ctx.signer.teeRegistry,
+    rollupVersion: await ctx.portal.getRollupVersion(),
+    l1ChainId: ctx.portal.getChainId(),
+  };
+  const messageHash = computeWithdrawMessageHash(portalDomain, args);
   const finalization = await signWithdrawFinalization(ctx, {
     txHash: args.txHash,
     anchorBlockHash: args.anchorBlockHash,

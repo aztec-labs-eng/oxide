@@ -14,9 +14,9 @@ import {
   fetchPublishedWithdrawals,
   plainWithdrawalUserPayload,
 } from '@oxide/oxide-client/published_withdrawal.js';
+import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import { encodePlainRelayerPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
-import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import type { Hex } from 'viem';
 
@@ -37,7 +37,7 @@ export class WithdrawalCompletion {
     private readonly chain: ChainDataSource,
     private readonly portal: OxidePortalContract,
     private readonly l2Token: AztecAddress,
-    private readonly signer: TeeSigner,
+    private readonly signer: RegisteredTeeSigner,
     /** The only executor this relayer finalizes withdrawals for. */
     private readonly plainWithdrawalExecutor: EthAddress,
     /** Contract the executor pays the relayer tip to; it forwards the payout to the submitting relayer. */

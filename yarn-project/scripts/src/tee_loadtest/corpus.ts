@@ -6,7 +6,7 @@ import { MembershipWitness } from '@aztec-labs/foundation/trees';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { EthAddress } from '@aztec-labs/stdlib/block';
 import { CompleteAddress } from '@aztec-labs/stdlib/contract';
-import { NullifierMembershipWitness, PublicDataWitness } from '@aztec-labs/stdlib/trees';
+import { NullifierMembershipWitness } from '@aztec-labs/stdlib/trees';
 import { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import { AccountInstancePreimageSchema } from '@oxide/oxide-lib/account_address.js';
@@ -88,7 +88,7 @@ const SpendHistoryFileSchema = z.object({
   anchorBlockHeader: BlockHeader.schema,
   sharedHints: TxEffectsHintsSchema,
   anchorBlockHashMembershipWitness: MembershipWitness.schemaFor(ARCHIVE_HEIGHT),
-  signerApprovalWitness: PublicDataWitness.schema,
+  signerRegistrationWitness: MembershipWitness.schemaFor(L1_TO_L2_MSG_TREE_HEIGHT),
   notes: z.array(SpendableNoteSchema),
   createdWithdrawals: z.array(FabricatedWithdrawalSchema),
   archivedHints: TxEffectsHintsSchema,

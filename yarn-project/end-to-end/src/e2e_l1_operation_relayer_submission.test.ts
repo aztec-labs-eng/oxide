@@ -1,6 +1,5 @@
 import { TestERC20Abi } from '@aztec-foundation/l1-artifacts/TestERC20Abi';
 import { TestERC20Bytecode } from '@aztec-foundation/l1-artifacts/TestERC20Bytecode';
-import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { sleep } from '@aztec-labs/foundation/sleep';
@@ -14,10 +13,9 @@ import {
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
+import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { PortalLink } from '@oxide/oxide-lib/types.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
-import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { type Address, type Hex, encodeFunctionData, getContract } from 'viem';
@@ -74,9 +72,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
         operationExecutor: executor,
       }),
       // Real TeeSigner is needed only for withdrawals so we just pass in a mock.
-      teeSigner: LocalTeeSigner.random(
-        PortalLink.from({ l1Portal: EthAddress.fromString(portal), l2Token: AztecAddress.ZERO }),
-      ),
+      teeSigner: {} as RegisteredTeeSigner,
       config: {
         readL1RpcUrl: getL1RpcUrl(rollupSetup),
         flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,

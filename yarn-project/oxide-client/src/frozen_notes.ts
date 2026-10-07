@@ -151,6 +151,7 @@ export async function buildFrozenNotesRefundProof(
   const { spentNotes, anchorBlockHeader: frozenTip } = await buildTokenOperation(
     args.chain,
     portalDomain.l2Token,
+    portalDomain.teeRegistry,
     args.archive.checkpointEndBlockHeader,
     { nullifiedNotes: args.notes, createdNotes: [], squashedTransientNotes: [], withdrawals: [], deposits: [] },
     spendMetadata,

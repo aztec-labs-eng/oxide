@@ -241,12 +241,21 @@ export class OxidePortalContract {
     return AztecAddress.fromStringUnsafe(await this.portal.read.$l2Portal());
   }
 
+  async getTeeRegistry(): Promise<EthAddress> {
+    const teeRegistry = await this.portal.read.TEE_REGISTRY();
+    return EthAddress.fromString(teeRegistry);
+  }
+
   async getPortalDomain(): Promise<PortalDomain> {
-    const [l2Portal, rollupVersion] = await Promise.all([this.getL2Portal(), this.getRollupVersion()]);
+    const [l2Portal, teeRegistry, rollupVersion] = await Promise.all([
+      this.getL2Portal(),
+      this.getTeeRegistry(),
+      this.getRollupVersion(),
+    ]);
     if (l2Portal.isZero()) {
       throw new Error(`portal ${this.address} names no L2 portal (not initialized)`);
     }
-    return { l1Portal: this.address, l1ChainId: this.getChainId(), l2Token: l2Portal, rollupVersion };
+    return { l1Portal: this.address, l1ChainId: this.getChainId(), l2Token: l2Portal, teeRegistry, rollupVersion };
   }
 
   async getFreezeCheckpointNumber(): Promise<CheckpointNumber> {
