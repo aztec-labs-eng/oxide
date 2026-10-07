@@ -49,6 +49,7 @@ function units() {
     initialBeneficiary: hex('b', 40),
     seed: fees,
     portal,
+    sipaFactoryGeneration: 0,
     contracts: {
       sipaFactory: hex('0', 39) + '2',
       depositSIPA: hex('0', 39) + '3',
@@ -69,11 +70,12 @@ function units() {
   return { store, accountsCandidate, accountsRef, bridge, channelRef, nameCoreCandidate, nameCoreRef };
 }
 
-test('the name-core seed holds the five fees and an optional SIPAFactory label', () => {
+test('the name-core seed holds the five fees', () => {
   assert.deepEqual(parseNameCoreSeedDocument({ deployment: fees }), fees);
-  assert.equal(
-    parseNameCoreSeedDocument({ deployment: { ...fees, sipaFactoryLabel: 'sipa-factory-2' } }).sipaFactoryLabel,
-    'sipa-factory-2',
+  // The deployer raises the SIPAFactory generation; the seed does not name the factory.
+  assert.throws(
+    () => parseNameCoreSeedDocument({ deployment: { ...fees, sipaFactoryLabel: 'sipa-factory-2' } }),
+    /missing or unexpected/,
   );
   assert.throws(() => parseNameCoreSeedDocument({ deployment: { ...fees, owner } }), /missing or unexpected/);
   assert.throws(() => parseNameCoreSeedDocument({ deployment: fees, policies: {} }), /only deployment/);
@@ -185,7 +187,10 @@ test('a repoint call starts from the value the current receipt recorded, and not
     writeFileSync(recorded, JSON.stringify({ setResolver: resolver, setDepositConfig: ['1', '2', '3', '4', '5'] }));
     namesPlanInputs(['name-core', planFile(directory, [repoint(resolver)]), recorded, out]);
     assert.equal(readFileSync(out, 'utf8'), `previousResolver = "${resolver}"\n`);
+    // Each case below is a separate release, so none starts from the values an earlier pass found.
+    const fresh = () => rmSync(`${out}.json`, { force: true });
 
+    fresh();
     const config = {
       id: 'call:setDepositConfig',
       action: 'conflict',
@@ -194,6 +199,13 @@ test('a repoint call starts from the value the current receipt recorded, and not
     };
     namesPlanInputs(['name-core', planFile(directory, [config]), recorded, out]);
     assert.equal(readFileSync(out, 'utf8'), 'previousDepositConfig = ["1","2","3","4","5"]\n');
+    // A later pass over the same release keeps what the earlier one found.
+    namesPlanInputs(['name-core', planFile(directory, [repoint(resolver)]), recorded, out]);
+    assert.equal(
+      readFileSync(out, 'utf8'),
+      `previousDepositConfig = ["1","2","3","4","5"]\npreviousResolver = "${resolver}"\n`,
+    );
+    fresh();
 
     assert.throws(
       () => namesPlanInputs(['name-core', planFile(directory, [repoint(hex('9', 40))]), recorded, out]),
@@ -204,9 +216,85 @@ test('a repoint call starts from the value the current receipt recorded, and not
       () => namesPlanInputs(['name-core', planFile(directory, [repoint(resolver)]), recorded, out]),
       /no receipt recorded a value/,
     );
-    // Conflicts on other resources are left for the review to report.
+    // Without the factory state, a bless conflict is left for the review to report.
+    fresh();
     namesPlanInputs(['name-core', planFile(directory, [{ ...repoint(resolver), id: 'call:blessDepositSIPA' }]), recorded, out]);
     assert.equal(readFileSync(out, 'utf8'), '\n');
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('a bless slot taken by the recorded implementation raises the SIPAFactory generation, and nothing else does', () => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'names-factory-'));
+  try {
+    const recorded = path.join(directory, 'calls.json');
+    const factory = path.join(directory, 'factory.json');
+    const out = path.join(directory, 'previous.ethpvars');
+    writeFileSync(recorded, '{}');
+    const previousSIPA = hex('0', 39) + '4';
+    writeFileSync(
+      factory,
+      JSON.stringify({ generation: 1, portal, blessed: { 'call:blessRegistrationSIPA': previousSIPA } }),
+    );
+    const bless = (actual: string) => ({
+      id: 'call:blessRegistrationSIPA',
+      action: 'conflict',
+      address: hex('2', 40),
+      observation: { bindingChecks: [{ observed: 'other', actual }] },
+    });
+    const run = (resources: Json[]) => {
+      rmSync(`${out}.json`, { force: true });
+      namesPlanInputs(['name-core', planFile(directory, resources), recorded, out, factory]);
+      return readFileSync(out, 'utf8');
+    };
+
+    // The receipt's own implementation holds the slot: a new implementation needs the next factory generation.
+    assert.equal(run([bless(previousSIPA.toUpperCase().replace('0X', '0x'))]), 'sipaFactoryGeneration = 2\n');
+    // Several taken slots still raise it once.
+    const previousMetadataSIPA = hex('0', 39) + '9';
+    writeFileSync(
+      factory,
+      JSON.stringify({
+        generation: 1,
+        portal,
+        blessed: { 'call:blessRegistrationSIPA': previousSIPA, 'call:blessUpdateMetadataSIPA': previousMetadataSIPA },
+      }),
+    );
+    assert.equal(
+      run([bless(previousSIPA), { ...bless(previousMetadataSIPA), id: 'call:blessUpdateMetadataSIPA' }]),
+      'sipaFactoryGeneration = 2\n',
+    );
+    // An implementation the receipt does not know holds the slot.
+    assert.throws(() => run([bless(hex('9', 40))]), /changed outside the deployer/);
+    // A bless that will simply run, or is already done, raises nothing.
+    assert.equal(run([{ ...bless(previousSIPA), action: 'call' }]), '\n');
+
+    // The pass after the raise plans the new factory, where the bless runs; the raised generation is kept, and the
+    // repoints it causes are found.
+    rmSync(`${out}.json`, { force: true });
+    namesPlanInputs(['name-core', planFile(directory, [bless(previousSIPA)]), recorded, out, factory]);
+    const controller = hex('F', 40).toLowerCase();
+    writeFileSync(recorded, JSON.stringify({ setRegistrationController: controller }));
+    namesPlanInputs([
+      'name-core',
+      planFile(directory, [
+        { ...bless(previousSIPA), action: 'call' },
+        {
+          id: 'call:setRegistrationController',
+          action: 'conflict',
+          address: hex('D', 40),
+          observation: { bindingChecks: [{ observed: 'other', actual: controller }] },
+        },
+      ]),
+      recorded,
+      out,
+      factory,
+    ]);
+    assert.equal(
+      readFileSync(out, 'utf8'),
+      `sipaFactoryGeneration = 2\npreviousRegistrationController = "${controller}"\n`,
+    );
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

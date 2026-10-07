@@ -33,7 +33,8 @@ bridge, the channel ID for L1 operations, the accounts ID for accounts and the
 name-core ID for name-core. `corepack yarn deploy unit_id KIND ID --mixer` prints it.
 Each deployable contract uses `salt = derive`, so a `.ethpvars` file needs one
 mixer instead of contract-specific salts. Name-core's `SIPAFactory` uses
-`derive(var.sipaFactoryLabel)` (see the TODO in its spec). Keep it stable for repeat plans. A
+`derive("sipa-factory")` with `generation = var.sipaFactoryGeneration`; the deployer raises the
+generation when a new SIPA implementation needs a new factory (see the comment in its spec). A
 changed mixer changes predicted addresses and conflicts with saved deployment
 state. The local overlays keep their original mixer strings, so the
 rehearsal's pinned addresses stay put.

@@ -2,10 +2,10 @@
 # constructor inputs change gets a new address, and the NameRegistry calls below repoint the registry to it. The
 # deployer supplies each call's prior value from the current receipt.
 #
-# TODO: a new SIPA implementation for the same bridge (new code, or a SIPA fee change) needs a new SIPAFactory,
-# because bless is write-once per Portal and intent. SIPAFactory's address only depends on the owner, so for now
-# that takes a manual step: change sipaFactoryLabel in the name-core seed and remove contract:sipaFactory from this
-# project's Etherplan state before planning. Etherplan treats a salt-only change as a conflict.
+# A new SIPA implementation for the same bridge (new code, or a SIPA fee change) needs a new SIPAFactory, because
+# bless is write-once per Portal and intent, and SIPAFactory's code and owner do not change. The deployer raises
+# sipaFactoryGeneration when a bless finds its slot taken by the implementation the receipt recorded; the new
+# generation moves the factory, and the contracts that take its address follow.
 
 chain_id = var.chainId
 mixer = var.mixer
@@ -77,7 +77,8 @@ resource "contract" "sipaFactory" {
   artifact = "../../dist/l1_stealth_deposit/artifacts/SIPAFactory.sol/SIPAFactory.json"
   source = "src/periphery/SIPAFactory.sol"
   name = "SIPAFactory"
-  salt = derive(var.sipaFactoryLabel)
+  salt = derive("sipa-factory")
+  generation = var.sipaFactoryGeneration
   args = [var.owner]
 }
 

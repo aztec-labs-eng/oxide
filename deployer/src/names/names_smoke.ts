@@ -605,12 +605,14 @@ export async function namesSmoke(args: string[]): Promise<void> {
   for (let waited = 0; !deposit.relayerTx; waited += pollMs) {
     requireValue(waited < 45 * 60_000, 'the relayer did not sweep the funded SIPA within 45 minutes');
     await findBroadcast();
-    // The relayer's OperationExecutor transaction is the sweep.
-    const logs = await publicClient.getLogs({
-      address: deposit.sipa,
-      event: abis.sweep[0],
-      fromBlock: BigInt(deposit.fundingBlock),
-    });
+    // The relayer's OperationExecutor transaction is the sweep. Behind a load-balanced RPC, `latest` can resolve on
+    // a node one block ahead of the node that serves the query; that answer means "not yet", so poll again.
+    const logs = await publicClient
+      .getLogs({ address: deposit.sipa, event: abis.sweep[0], fromBlock: BigInt(deposit.fundingBlock) })
+      .catch((error: unknown) => {
+        if (error instanceof Error && /beyond current head block/.test(error.message)) return [];
+        throw error;
+      });
     if (logs[0]) {
       const receipt = await publicClient.getTransactionReceipt({ hash: logs[0].transactionHash });
       requireValue(

@@ -19,7 +19,7 @@ when `withdrawalSubsidyEnabled` is false; the DAI FPC funder uses that feed.
 
 Name-core documents contain one `deployment` object with five string values:
 `depositFee`, `registrationMin`, `registrationFee`, `registrationDepositFee`, and
-`metadataUpdateFee`, and optionally `sipaFactoryLabel`. The fees are constructor
+`metadataUpdateFee`. The fees are constructor
 inputs, so changing one deploys a new contract under the same name-core ID and
 repoints the registry to it. The addresses come from elsewhere:
 
@@ -33,10 +33,13 @@ repoints the registry to it. The addresses come from elsewhere:
 
 A new SIPA implementation for the same bridge (new code, or a change to
 `depositFee`, `registrationDepositFee` or `metadataUpdateFee`) needs a new
-SIPAFactory, because blessings are write-once per Portal and intent. Until that
-is automated, change `sipaFactoryLabel` and remove `contract:sipaFactory` from the
-name-core project's Etherplan state before planning (see the TODO in
-`etherplan/name-core/main.ethp`).
+SIPAFactory, because blessings are write-once per Portal and intent. The deployer
+does this on its own: when the first plan finds a bless slot holding the
+implementation the current receipt recorded, it raises the name-core's
+`sipaFactoryGeneration`, which moves the factory. The contracts that take the
+factory's address (DepositSubsidy, RegistrationController, Resolver) redeploy and
+the registry repoints to them. SIPAs created by the old factory, of every intent,
+are no longer recognised.
 
 `local/name-cores/example.json` mirrors the local rehearsal inputs. The dev
 example uses the fees of the live staging v12 deployment on Sepolia.

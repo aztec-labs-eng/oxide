@@ -54,10 +54,10 @@ variable "rollupVersion" {
   type = string
 }
 
-variable "sipaFactoryLabel" {
-  type = string
-  default = "sipa-factory"
-  description = "Changing it moves SIPAFactory; see the TODO in main.ethp."
+variable "sipaFactoryGeneration" {
+  type = number
+  default = 0
+  description = "Raising it deploys a new SIPAFactory; the deployer raises it when a bless slot is taken."
 }
 
 variable "depositFee" {
