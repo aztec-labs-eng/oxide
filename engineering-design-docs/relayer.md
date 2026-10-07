@@ -78,26 +78,42 @@ All amounts are in `payoutToken`, converted from ETH with the Chainlink ETH/USD 
 The `OperationExecutor` sends the full payout of an operation to the relayer. It reverts when:
 - `payout < max(minPayout, gasToCover × tx.gasprice)`
 
-The relayer uses the two minimums for two different checks.
-
-### Gas cost: the payout covers the gas
-
+This section uses these terms:
 - `baseFee` = the base fee of the latest block when the relayer quotes.
 - `tip = min(eth_maxPriorityFeePerGas, MAX_PRIORITY_FEE_WEI)`.
 - `gasToCover` = the gas that the simulation uses after refunds, plus calldata padding.
+- `tokenWeiPerEth` = the price of 1 ETH in `payoutToken` units.
 - `tx.gasprice` = the base fee at inclusion plus the tip, but not more than `maxFeePerGas`.
 - `maxFeePerGas = 2 × baseFee + tip`. This headroom keeps the transaction valid while the base fee rises. Nothing is priced at it.
+- gas cost = `gasToCover × tx.gasprice`.
 
-The executor prices the gas cost at inclusion. Thus the check is break-even at the real gas price, whether the base fee rises or falls before inclusion. A fixed minimum cannot do this check, because the relayer does not know the gas price at inclusion when it signs. The transaction costs more than the checked gas cost only if it uses more gas at inclusion than in the simulation.
+### Evaluation sequence
 
-The relayer sends an operation only when:
-- `payout ≥ gasToCover × (baseFee + tip)`
+1. Simulate `OperationExecutor::execute` with `minPayout = 0`, `gasToCover = 0` and `tokenWeiPerEth = 0`. The result is `payout`, the amount that the operation sends to the relayer.
+2. Estimate the gas of `execute` with `minPayout = payout`. Add calldata padding for the two nonzero arguments in the sent transaction. The result is the gas limit.
+3. Simulate `execute` again with `minPayout = payout`. Add the same calldata padding to the gas that it uses after refunds. The result is `gasToCover`.
+4. If `payout < gasToCover × (baseFee + tip)`, defer the operation and evaluate it again later.
+5. Send `execute` with the gas limit from step 2, `minPayout = 0`, `gasToCover` from step 3, and `tokenWeiPerEth` from the Chainlink ETH/USD price.
 
-### `minPayout`: the gas estimate is for the quoted path
+#### Why step 1 uses zeroes
 
-The relayer simulates the operation with the transaction fee settings, and uses its payout as `minPayout` during gas estimation. Thus an execution path that skips failed inner calls cannot produce a lower gas estimate. The sent transaction uses `minPayout = 0`, so only the gas cost applies.
+Step 1 measures the payout without a revert from the gas cost or from `minPayout`. With zero arguments, the executor requires a payout of `0`.
 
-The gas cost cannot do this check. It reverts only below break-even, so a cheaper path that still covers the gas passes it.
+#### Why step 2 sets `minPayout = payout`
+
+`eth_estimateGas` returns the lowest gas limit at which the transaction does not revert. This limit can select a cheaper path than the quoted path:
+
+- The target can run its work in a `try/catch`, and pay the relayer after the catch.
+- A call can use only 63/64 of the remaining gas (EIP-150), and the caller keeps the other 1/64. At a low gas limit, the work runs out of gas and uses all of its gas. The target continues in the catch on the 1/64 that it kept.
+- If the payout on the cheaper path covers the gas, the relayer gets a payout for an operation whose work did not run, and marks the operation as executed.
+
+With `minPayout = payout`, the estimate reverts on any path that pays less than the quoted payout.
+
+#### Why step 5 sets `minPayout = 0`
+
+A subsidy pays for gas at `tx.gasprice`, so the payout at inclusion is not the quoted payout. If the base fee falls, the subsidy falls. Then a send with `minPayout = payout` reverts, although the relayer still breaks even.
+
+Thus the send uses `minPayout = 0`, and the gas cost from `gasToCover` makes sure that the payout covers the gas.
 
 ### Where the profit comes from
 
