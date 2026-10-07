@@ -4,8 +4,14 @@ import { BatchCall } from '@aztec-labs/aztec.js/contracts';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import type { Wallet } from '@aztec-labs/aztec.js/wallet';
 import { CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS } from '@aztec-labs/constants';
-import { type ContractInstanceWithAddress, getContractInstanceFromInstantiationParams } from '@aztec-labs/stdlib/contract';
-import { DelayedPublicMutableValues, DelayedPublicMutableValuesWithHash } from '@aztec-labs/stdlib/delayed-public-mutable';
+import {
+  type ContractInstanceWithAddress,
+  getContractInstanceFromInstantiationParams,
+} from '@aztec-labs/stdlib/contract';
+import {
+  DelayedPublicMutableValues,
+  DelayedPublicMutableValuesWithHash,
+} from '@aztec-labs/stdlib/delayed-public-mutable';
 import type { AztecNode } from '@aztec-labs/stdlib/interfaces/client';
 
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
