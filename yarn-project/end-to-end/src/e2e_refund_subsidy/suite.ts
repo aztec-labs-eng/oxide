@@ -373,59 +373,54 @@ export function describeRefundSubsidy(
       };
     };
 
-    // The withdrawal subsidy prices a refund at one fixed gas figure, which overpays every refund on the e2e chain, so
-    // each case here is red until the subsidy meters the refund. `it.failing` passes while a case fails.
     if (withSubsidyCases) {
       // The refund tip is below the relayer's floor, and the subsidy lifts the payout over it. The refund settles only if
       // the relayer counts the subsidy in the payout it quotes.
-      it.failing(`${SUBSIDY_CASE_RUNG.name}: the relayer counts the subsidy toward its floor`, async () => {
+      it(`${SUBSIDY_CASE_RUNG.name}: the relayer counts the subsidy toward its floor`, async () => {
         const settlement = await settleAtRung(rollupSetup, ladderRelayer, refundFlow(shapes[0]), SUBSIDY_CASE_RUNG);
         expectSettledOnTheSubsidy(settlement, refundTip(shapes[0]));
       });
     }
 
     for (const shape of shapes) {
-      it.failing.each(GAS_LADDER)(`$name: a profitable relayer settles the ${shape} refund`, async rung => {
+      it.each(GAS_LADDER)(`$name: a profitable relayer settles the ${shape} refund`, async rung => {
         await settleAtRung(rollupSetup, ladderRelayer, refundFlow(shape), rung);
       });
     }
 
     if (withSubsidyCases) {
       // It empties the pot, so it runs after the rungs.
-      it.failing(
-        `${SUBSIDY_CASE_RUNG.name}: the relayer defers on an empty pot and settles once the pot is funded`,
-        async () => {
-          const { l1Client } = rollupSetup.context.deployL1ContractsValues;
-          const settlement = await settleAfterRefill(
-            rollupSetup,
-            ladderRelayer,
-            refundFlow(shapes[0]),
-            SUBSIDY_CASE_RUNG,
-            {
-              emptyPot: async () => {
-                await waitForL1(
-                  l1Client,
-                  await l1Client.writeContract({
-                    address: portal.withdrawalSubsidyAddress.toString() as Address,
-                    abi: WithdrawalSubsidyAbi,
-                    functionName: 'defund',
-                  }),
-                );
-              },
-              refillPot: async () => {
-                await waitForL1(
-                  l1Client,
-                  await portal.token.write.mint(
-                    [portal.withdrawalSubsidyAddress.toString(), LADDER_POT],
-                    PINNED_BASE_FEE_TX_FEES,
-                  ),
-                );
-              },
+      it(`${SUBSIDY_CASE_RUNG.name}: the relayer defers on an empty pot and settles once the pot is funded`, async () => {
+        const { l1Client } = rollupSetup.context.deployL1ContractsValues;
+        const settlement = await settleAfterRefill(
+          rollupSetup,
+          ladderRelayer,
+          refundFlow(shapes[0]),
+          SUBSIDY_CASE_RUNG,
+          {
+            emptyPot: async () => {
+              await waitForL1(
+                l1Client,
+                await l1Client.writeContract({
+                  address: portal.withdrawalSubsidyAddress.toString() as Address,
+                  abi: WithdrawalSubsidyAbi,
+                  functionName: 'defund',
+                }),
+              );
             },
-          );
-          expectSettledOnTheSubsidy(settlement, refundTip(shapes[0]));
-        },
-      );
+            refillPot: async () => {
+              await waitForL1(
+                l1Client,
+                await portal.token.write.mint(
+                  [portal.withdrawalSubsidyAddress.toString(), LADDER_POT],
+                  PINNED_BASE_FEE_TX_FEES,
+                ),
+              );
+            },
+          },
+        );
+        expectSettledOnTheSubsidy(settlement, refundTip(shapes[0]));
+      });
     }
   });
 }

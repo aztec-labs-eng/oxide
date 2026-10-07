@@ -12,6 +12,7 @@ import { type Address, type Hex, getContract, parseEventLogs, parseGwei } from '
 import {
   GAS_LADDER,
   type GasRung,
+  LADDER_ETH_USD,
   type LadderFlow,
   closeGate,
   decideAtRung,
@@ -52,15 +53,17 @@ const FPC_FUNDING_CUT = TOKEN / 10n;
 /** What each deposit sends, so that the portal credits {@link DEPOSIT_AMOUNT} on L2 after the FPC funding cut. */
 const GROSS_DEPOSIT = DEPOSIT_AMOUNT + FPC_FUNDING_CUT;
 
-/**
- * The wallet's withdrawal tip. It pays the gas of a relayed withdrawal below the subsidy's start price: the gas that
- * the subsidy prices x 0.13 gwei.
- */
-const WALLET_TIP = TOKEN / 10n;
 /** The subsidy cases' condition, the 5 gwei rung. There the wallet's tip is far below the relayer's floor. */
 const SUBSIDY_CASE_RUNG: GasRung = { name: '5 gwei', baseFeeWei: parseGwei('5'), step: 'hold' };
 /** The withdrawal subsidy's start price in production. */
 const LADDER_START_PRICE_WEI = parseGwei('0.13');
+/** The gas of a withdrawal that a code-free EOA relays through the OperationExecutor and the withdrawal subsidy. */
+const RELAYED_WITHDRAWAL_GAS = 246_000n;
+/**
+ * The user's withdrawal tip. It pays the gas of a relayed withdrawal below the subsidy's start price, at the ladder's
+ * ETH/USD price, and 20% more, as the refund ladder's tip does.
+ */
+const WALLET_TIP = (RELAYED_WITHDRAWAL_GAS * LADDER_START_PRICE_WEI * LADDER_ETH_USD * 12n) / 10n;
 /** The ladder's subsidy pot and cap: about 100 times what the whole ladder can draw, so neither binds at a rung. */
 const LADDER_POT = 10_000n * TOKEN;
 /** `IExecutor.Flow.Withdrawal`. */
@@ -298,13 +301,9 @@ describe('e2e_withdrawal_subsidy', () => {
       };
     };
 
-    // The withdrawal subsidy pays one fixed gas figure for a withdrawal, 127k gas, the cheapest direct call to the portal.
-    // A relayed withdrawal uses more gas, so each case where the subsidy pays on the wallet's tip is red until the
-    // subsidy meters the withdrawal. `it.failing` passes while a case fails.
-
     // The wallet's tip is below the relayer's floor, and the subsidy lifts the payout over it. The withdrawal settles
     // only if the relayer counts the subsidy in the payout it quotes.
-    it.failing(
+    it(
       `${SUBSIDY_CASE_RUNG.name}: the relayer counts the subsidy toward its floor`,
       async () => {
         const flow = withdrawalFlow('withdrawal with a tip below the floor', WALLET_TIP);
@@ -314,19 +313,17 @@ describe('e2e_withdrawal_subsidy', () => {
       TIMEOUT,
     );
 
-    for (const rung of GAS_LADDER) {
-      (rung.belowSubsidyRange ? it : it.failing)(
-        `${rung.name}: a profitable relayer settles the withdrawal`,
-        async () => {
-          await settleAtRung(rollupSetup, relayer, withdrawalFlow('withdrawal', WALLET_TIP), rung);
-        },
-        TIMEOUT,
-      );
-    }
+    it.each(GAS_LADDER)(
+      '$name: a profitable relayer settles the withdrawal',
+      async rung => {
+        await settleAtRung(rollupSetup, relayer, withdrawalFlow('withdrawal', WALLET_TIP), rung);
+      },
+      TIMEOUT,
+    );
 
     // Messages that share an L2 block share its out-hash subtree, so each one has a longer Outbox path than the only
     // message of an epoch, and its settlement checks more of the path.
-    it.failing(
+    it(
       `${SUBSIDY_CASE_RUNG.name}: a profitable relayer settles each withdrawal of a busy L2 block`,
       async () => {
         const { accounts, aztecNode, aztecNodeService, cheatCodes, deployL1ContractsValues } = rollupSetup.context;
@@ -403,7 +400,7 @@ describe('e2e_withdrawal_subsidy', () => {
     );
 
     // It empties the pot, so it runs after the rungs.
-    it.failing(
+    it(
       `${SUBSIDY_CASE_RUNG.name}: the relayer defers on an empty pot and settles once the pot is funded`,
       async () => {
         const { l1Client } = rollupSetup.context.deployL1ContractsValues;
