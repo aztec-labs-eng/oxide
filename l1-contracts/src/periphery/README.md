@@ -8,11 +8,11 @@
 
 Forge gives no transaction receipt. Thus [RelayerTransaction.sol](../../test/periphery/RelayerTransaction.sol) calculates `gasUsed` of a relayer transaction from `vm.lastCallGas`, with the base gas, the calldata gas and the refund, as the EVM does.
 
-[DepositSubsidy.executorPath.t.sol](../../test/periphery/DepositSubsidy.executorPath.t.sol) sends each kind of relayer transaction through the real executor, subsidy, SIPA and portal. It checks that `subsidyGas` is at most `gasUsed`, and at most 2,000 gas (`UNDERPAY_TOLERANCE`) below it. This calibrates `EXECUTOR_PATH_GAS` and checks the refund constants. The difference is part of `unpricedGas` in [Why liveness holds](../../../engineering-design-docs/relayer.md#why-liveness-holds). The test logs both figures with `-vv`.
+[DepositSubsidy.executorPath.t.sol](../../test/periphery/DepositSubsidy.executorPath.t.sol) sends each kind of relayer transaction through the real executor, subsidy, SIPA and portal. It checks that `subsidyGas` is at most `gasUsed`, and at most 2,000 gas (`UNDERPAY_TOLERANCE`) below it. This calibrates `EXECUTOR_PATH_GAS` and checks the refund constants. The difference is part of `unpricedGas` in [Why liveness holds](../../../engineering-design-docs/relayer.md#why-liveness-holds).
 
 Forge can make the storage of an account cold again, but not the account. Thus each check sends its transaction before any other step of the test touches the accounts of that transaction.
 
-The unit tests read a mock price feed, which uses less gas than the Chainlink feed. [DepositSubsidy.executorPath.fork.t.sol](../../test/fork/DepositSubsidy.executorPath.fork.t.sol) makes the same checks with mainnet DAI and the Chainlink ETH/USD feed. It reads pinned mainnet state from `test/fixtures/fork/`, so it needs no RPC. [repin.sh](../../test/fork/repin.sh) pins new state from `MAINNET_FORK_RPC_URL`.
+The unit tests read a mock price feed, which uses less gas than the Chainlink feed. [DepositSubsidy.executorPath.fork.t.sol](../../test/fork/DepositSubsidy.executorPath.fork.t.sol) makes the same checks with mainnet DAI and the Chainlink ETH/USD feed.
 
 The `e2e_deposit_subsidy` ladder checks each payment against the gas in the receipt of its settlement.
 
@@ -28,7 +28,7 @@ The subsidy does not subtract a refund of 4,800 gas in two cases. In these cases
 - `subsidyGas` is at most these refunds more than `gasUsed`.
 - A farmer who relays this update loses money at the worst gas price, with `targetRelayerProfit` 0.1 DAI and `maxSubsidyPerOperation` 12 DAI. At this gas price, `maxSubsidyPerOperation` starts to limit the subsidy. Below it, the farmer's gain increases with the gas price. Above it, the gain decreases.
 
-The margin is small. The test logs it with `-vv`, and fails at `maxSubsidyPerOperation` 13 DAI or at `targetRelayerProfit` 0.117 DAI. Before you increase either value, set the new value in the test. A new registry or controller (`NameRegistry.updateAccountMetadataRegistry`) can let an update clear more fields. Before you bind one, run this test against it.
+The margin is small. The test fails at `maxSubsidyPerOperation` 13 DAI or at `targetRelayerProfit` 0.117 DAI. Before you increase either value, set the new value in the test. A new registry or controller (`NameRegistry.updateAccountMetadataRegistry`) can let an update clear more fields. Before you bind one, run this test against it.
 
 ## Subsidy gas ceilings
 
