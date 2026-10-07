@@ -24,6 +24,8 @@ contract OperationExecutor is ReentrancyGuardTransient {
 
     uint256 gasCostWei = _gasToCover * tx.gasprice;
     uint256 gasCostInToken = Math.mulDiv(gasCostWei, _tokenWeiPerEth, 1e18, Math.Rounding.Ceil);
+    // solhint-disable-next-line oxide/no-comments
+    // A _minPayout above gasCostInToken sets a minimum profit for the caller.
     uint256 requiredPayout = Math.max(_minPayout, gasCostInToken);
     require(payout >= requiredPayout, Errors.OperationExecutor__InsufficientPayout(payout, requiredPayout));
     _payoutToken.safeTransfer(msg.sender, payout);
