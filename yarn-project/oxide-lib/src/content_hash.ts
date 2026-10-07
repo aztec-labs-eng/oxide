@@ -1,8 +1,8 @@
 // TS mirror of the withdraw content hash in `oxide_token_lib/src/content_hash.nr`.
-import { keccak256 } from '@aztec/foundation/crypto/keccak';
-import { sha256ToField } from '@aztec/foundation/crypto/sha256';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import type { EthAddress } from '@aztec/foundation/eth-address';
+import { keccak256 } from '@aztec-labs/foundation/crypto/keccak';
+import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 const MAX_U128 = (1n << 128n) - 1n;
 

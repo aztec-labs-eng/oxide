@@ -1,9 +1,9 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { sleep } from '@aztec/foundation/sleep';
-import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
-import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
+import { TestERC20Abi } from '@aztec-foundation/l1-artifacts/TestERC20Abi';
+import { TestERC20Bytecode } from '@aztec-foundation/l1-artifacts/TestERC20Bytecode';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { sleep } from '@aztec-labs/foundation/sleep';
 
 import {
   MockOperationAbi,

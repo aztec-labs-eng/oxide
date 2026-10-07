@@ -1,7 +1,7 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { EthAddress } from '@aztec/stdlib/block';
-import { BlockHeader } from '@aztec/stdlib/tx';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { EthAddress } from '@aztec-labs/stdlib/block';
+import { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import { type RpcMethod, decodeRequest, encodeRequest, parseParams } from '@oxide/oxide-lib/codec.js';
 import { PortalLink } from '@oxide/oxide-lib/types.js';

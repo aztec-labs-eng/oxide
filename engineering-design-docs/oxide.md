@@ -50,7 +50,7 @@ Since the public section is not compromised, the derivation from TX object to TX
 
 The pieces of L2 state that we consider safe are:
 
-- The L1L2Msg tree: only writable from L1
+- The L1L2Msg tree: only writable from L1. A message has the leaf index that the Inbox returns when the message is sent.
 - The public data tree: only writable from public functions
 - The archive tree, including the tx effects stored in the block header leaves
 - The nullifier tree, partially. Anybody can write any value they want, but the rules of the tree are enforced by the committee, so no duplicate nullifiers can appear in tx effects.
@@ -235,6 +235,8 @@ $$
 > **Note — `sharedSecretSalt` derivation is out of core scope.** Oxide only requires that `sharedSecretSalt` be a high-entropy salt the depositor and recipient both know; how it is produced is left to the depositing application. zk.money derives it as an ECDH shared secret between the resolver and recipient via a stealth-address scheme — periphery infrastructure layered on top of the portal, not part of the core protocol.
 
 The `recipientCommitment` and `amount` are then passed as arguments to the deposit function of Oxide's L1 portal contract. The contract checks `amount` is above the FPC funding cut and within initial limits, transfers `amount` to itself, sends the flat cut to the [FPC Funder](./fpc_funding.md), and deposits the remainder (`amount - FPC_FUNDING_CUT`) to Aztec using the standard flow (calling `Inbox` contract). The L2-credited amount is therefore the net amount, and it is what the deposit message and `Deposit` event carry and what `deposit` returns.
+
+The portal records each deposit message as `$depositMessageIndex[messageHash] = index + 1`, where `index` is the leaf index that the Inbox returns. The [Unprocessed Deposit Refund](#1-unprocessed-deposit-refund) reads this record.
 
 Then the network makes the message available in the network state and then when the user wants to spend the deposit the user provides to the TEE:
 
@@ -430,7 +432,7 @@ The message has no L2 record, and the normal or the frozen deposit (see next sec
 
 This refund flow must ensure that the message exists, that it was never absorbed, and that the L2 recipient — the only party who can prove ownership — has authorized this refund. Three checks combine to do that:
 
-1. **Inbox membership.** The portal verifies a merkle proof that the message exists in the L1 inbox at the claimed leaf index, against the inbox root for the checkpoint containing that leaf. This is checked directly in Solidity because the message is, by definition, not in the frozen archive.
+1. **Deposit record.** The portal requires `$depositMessageIndex[messageHash] == messageLeafIndex + 1`. Only `deposit()` writes this record. Thus the message is a deposit that this portal sent at index `messageLeafIndex`. The portal checks this on L1, because the message is not in the frozen archive.
 
 2. **Non-absorption.** The circuit and the TEE verify that provided block header is the right-most block header in the frozen archive and then assert that the message's leaf index sits at or beyond the `next_available_leaf_index` of that header's L1→L2 message tree:
 
@@ -451,7 +453,7 @@ This acts as a defense-in-depth secondary check preventing double spend across t
 
 ##### Visualization of derivation up to the "root of trust"
 
-Every piece of input data the circuit, TEE, and portal consume anchors back to one of two roots: the L1 inbox root at the checkpoint containing the message leaf, and `frozenArchiveRoot`:
+Every piece of input data the circuit, TEE, and portal consume anchors back to one of two roots: the portal's deposit record for the message, and `frozenArchiveRoot`:
 
 ```text
    ╔════════════════════════════════════════════════╗
@@ -461,17 +463,17 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
    ║    rollupVersion, messageHash,                 ║
    ║    messageLeafIndex                            ║
    ║                                                ║
-   ║  Checked by the L1 portal only:  inboxRoot     ║
+   ║  Checked by the L1 portal only:  depositRecord ║
    ║                                                ║
    ║  Public output:  siloedNullifier               ║
    ╚════════════════════════════════════════════════╝
 
       ┌───────────────┐         ╔═════════════════════╗
-      │   inboxRoot   │         ║  frozenArchiveRoot  ║
+      │ depositRecord │         ║  frozenArchiveRoot  ║
       └───────┬───────┘         ╚══════════╤══════════╝
-              │ inbox sibling              │ archive sibling path
-              │ path at                    ▼
-              │ messageLeafIndex°     blockHeader
+              │ record[messageHash°]       │ archive sibling path
+              │ == messageLeafIndex° + 1   ▼
+              │                       blockHeader
               │                            │
               │                            ▼
               │                     l1ToL2MessageTree
@@ -489,7 +491,7 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
               ║
               ║  H(contentHash, recipientCommitment,
               ║    l1Portal°, chainId°, l2Token,
-              ║    rollupVersion°)
+              ║    rollupVersion°, messageLeafIndex°)
               ▼
       recipientCommitment
               ║
@@ -517,9 +519,9 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
                  H(messageHash°, executor°, userPayloadHash°)
 ```
 
-> _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations. `inboxRoot` is in a single-line box because it is not a public input: only the L1 portal checks it._
+> _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations. `depositRecord` is in a single-line box because it is not a public input: only the L1 portal checks it._
 
-The two chains descend from different roots. The left chain proves the message exists in the L1 inbox. The L1 portal checks the left chain in Solidity; the circuit and the TEE only take `messageHash` as a public input.
+The two chains descend from different roots. The left chain proves that the portal sent the message at `messageLeafIndex` through `deposit`. The L1 portal checks the left chain in Solidity; the circuit and the TEE only take `messageHash` as a public input.
 The right chain proves non-absorption.
 The key branches tie the L2 `recipient` opened from the message preimage to both the passkey (verifying the WebAuthn assertion, with `executor` and `userPayloadHash` pinned as public inputs) and `NHK` (used to compute the nullifier). In fallback-key mode the passkey branch is replaced: `immutablesHash` is zero, and the Grumpkin-Schnorr signature is verified against the `fbpk_m` that `publicKeys` commits to.
 
@@ -582,7 +584,7 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
                   ║
                   ║  H(contentHash, recipientCommitment,
                   ║    l1Portal°, chainId°, l2Token,
-                  ║    rollupVersion°)
+                  ║    rollupVersion°, messageLeafIndex)
                   ▼
           recipientCommitment
                   ║

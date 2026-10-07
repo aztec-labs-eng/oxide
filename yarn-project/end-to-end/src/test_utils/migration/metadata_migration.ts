@@ -1,16 +1,16 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { BatchCall, type ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
-import { Fr } from '@aztec/aztec.js/fields';
-import { L1_DIRECT_WRITE_ACCOUNT_INDEX } from '@aztec/end-to-end/fixtures/fixtures.js';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { createExtendedL1Client } from '@aztec/ethereum/client';
-import { RegistryContract } from '@aztec/ethereum/contracts';
-import type { ViemClient } from '@aztec/ethereum/types';
-import { SecretValue } from '@aztec/foundation/config';
-import { sha256ToField } from '@aztec/foundation/crypto/sha256';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { retryUntil } from '@aztec/foundation/retry';
-import { RegistryAbi } from '@aztec/l1-artifacts/RegistryAbi';
+import { RegistryAbi } from '@aztec-foundation/l1-artifacts/RegistryAbi';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { BatchCall, type ContractFunctionInteraction } from '@aztec-labs/aztec.js/contracts';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { L1_DIRECT_WRITE_ACCOUNT_INDEX } from '@aztec-labs/end-to-end/fixtures/fixtures.js';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { createExtendedL1Client } from '@aztec-labs/ethereum/client';
+import { RegistryContract } from '@aztec-labs/ethereum/contracts';
+import type { ViemClient } from '@aztec-labs/ethereum/types';
+import { SecretValue } from '@aztec-labs/foundation/config';
+import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import {
   DepositSubsidyAbi,

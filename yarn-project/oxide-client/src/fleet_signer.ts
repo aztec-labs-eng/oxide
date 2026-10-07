@@ -1,4 +1,4 @@
-import { EthAddress } from '@aztec/stdlib/block';
+import { EthAddress } from '@aztec-labs/stdlib/block';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';

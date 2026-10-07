@@ -3,11 +3,11 @@
  *
  * This module mirrors `noir-projects/refund_lib/src/authorization.nr` exactly.
  */
-import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
-import { Point as GrumpkinPoint, type Point } from '@aztec/foundation/curves/grumpkin';
-import { schemas, zodFor } from '@aztec/foundation/schemas';
-import type { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { type PublicKeys, hashPublicKey } from '@aztec/stdlib/keys';
+import { Fr, type GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import { Point as GrumpkinPoint, type Point } from '@aztec-labs/foundation/curves/grumpkin';
+import { schemas, zodFor } from '@aztec-labs/foundation/schemas';
+import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { type PublicKeys, hashPublicKey } from '@aztec-labs/stdlib/keys';
 
 import { z } from 'zod';
 

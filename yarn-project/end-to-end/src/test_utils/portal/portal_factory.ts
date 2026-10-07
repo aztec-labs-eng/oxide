@@ -1,8 +1,8 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import type { Logger } from '@aztec/foundation/log';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { deployL1Contract } from '@aztec-labs/ethereum/deploy-l1-contract';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import type { Logger } from '@aztec-labs/foundation/log';
 
 import {
   OxidePortalContract,

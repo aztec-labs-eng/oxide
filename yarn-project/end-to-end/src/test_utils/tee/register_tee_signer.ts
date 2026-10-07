@@ -1,6 +1,6 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import type { Logger } from '@aztec/foundation/log';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import type { Logger } from '@aztec-labs/foundation/log';
 
 import type { OxidePortalContract, TeeRegistryContract } from '@oxide/l1-contracts';
 import type { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';

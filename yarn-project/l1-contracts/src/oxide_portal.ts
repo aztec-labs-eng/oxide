@@ -1,11 +1,11 @@
-import { type ExtendedViemWalletClient, type ViemClient, isExtendedClient } from '@aztec/ethereum/types';
-import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { memoize } from '@aztec/foundation/decorators';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { Signature } from '@aztec/foundation/eth-signature';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { type ExtendedViemWalletClient, type ViemClient, isExtendedClient } from '@aztec-labs/ethereum/types';
+import { CheckpointNumber, EpochNumber } from '@aztec-labs/foundation/branded-types';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { memoize } from '@aztec-labs/foundation/decorators';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { Signature } from '@aztec-labs/foundation/eth-signature';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 
@@ -542,9 +542,9 @@ export class OxidePortalContract {
     amount: bigint,
     options: WriteOptions = {},
   ): Promise<{ event: DepositEvent | undefined } & ContractWriteResult> {
-    // The inbox insertion cost jumps when the message rolls the in-progress subtree over. viem
-    // sends with its raw pre-send estimate, so state drift between estimate and inclusion runs the
-    // tx out of gas — pad the estimate by half.
+    // The inbox insertion cost jumps when the message opens a new Inbox bucket instead of joining the
+    // open one. viem sends with its raw pre-send estimate, so state drift between estimate and
+    // inclusion runs the tx out of gas — pad the estimate by half.
     const args = [recipientCommitment.toString(), amount] as const;
     const contract = this.getWriteContract();
     const gas = ((await contract.estimateGas.deposit(args, { account: this.writeClient().account })) * 3n) / 2n;
@@ -648,7 +648,6 @@ export class OxidePortalContract {
     siloedNullifier: Fr,
     messageHash: Fr,
     messageLeafIndex: bigint,
-    inboxSiblingPath: Fr[],
     proof: Buffer,
     teeSignature: Signature,
     options: WriteOptions = {},
@@ -662,7 +661,6 @@ export class OxidePortalContract {
             siloedNullifier: siloedNullifier.toString(),
             messageHash: messageHash.toString(),
             messageLeafIndex,
-            inboxSiblingPath: inboxSiblingPath.map(s => s.toString() as Hex),
             proof: `0x${proof.toString('hex')}`,
             teeSignature: teeSignature.toString(),
           },

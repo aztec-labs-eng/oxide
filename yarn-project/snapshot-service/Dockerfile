@@ -18,7 +18,7 @@ ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
     LC_ALL=C.UTF-8 \
     TZ=UTC
 
-# python3 / make / g++ / git: @aztec/native and lmdb build native bindings during install.
+# python3 / make / g++ / git: @aztec-labs/native and lmdb build native bindings during install.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       python3 python3-setuptools make g++ git ca-certificates \
     && rm -rf /var/lib/apt/lists/*

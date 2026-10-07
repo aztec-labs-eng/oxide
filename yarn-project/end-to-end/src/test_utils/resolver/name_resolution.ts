@@ -1,6 +1,6 @@
 // Shared on-chain setup for the name-resolution e2e tests
-import { toBufferBE } from '@aztec/foundation/bigint-buffer';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { toBufferBE } from '@aztec-labs/foundation/bigint-buffer';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
 import {
   type UserRecordArg,

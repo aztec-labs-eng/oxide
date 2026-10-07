@@ -1,13 +1,13 @@
-import { type Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
-import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
-import { jsonStringify } from '@aztec/foundation/json-rpc';
-import { type ZodFor, schemas } from '@aztec/foundation/schemas';
-import { MembershipWitness } from '@aztec/foundation/trees';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { EthAddress } from '@aztec/stdlib/block';
-import { CompleteAddress } from '@aztec/stdlib/contract';
-import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
-import { BlockHeader } from '@aztec/stdlib/tx';
+import { type Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec-labs/constants';
+import { jsonStringify } from '@aztec-labs/foundation/json-rpc';
+import { type ZodFor, schemas } from '@aztec-labs/foundation/schemas';
+import { MembershipWitness } from '@aztec-labs/foundation/trees';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { EthAddress } from '@aztec-labs/stdlib/block';
+import { CompleteAddress } from '@aztec-labs/stdlib/contract';
+import { NullifierMembershipWitness, PublicDataWitness } from '@aztec-labs/stdlib/trees';
+import { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import { AccountInstancePreimageSchema } from '@oxide/oxide-lib/account_address.js';
 import {

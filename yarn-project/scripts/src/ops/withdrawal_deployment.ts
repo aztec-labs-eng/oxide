@@ -1,5 +1,5 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 
 import type { VersionState } from '@oxide/deploy-lib/state.js';
 import { PlainWithdrawalExecutorAbi } from '@oxide/l1-contracts/artifacts.js';

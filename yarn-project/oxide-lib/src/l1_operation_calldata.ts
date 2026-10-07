@@ -1,12 +1,12 @@
-import type { Fr } from '@aztec/aztec.js/fields';
-import { DomainSeparator } from '@aztec/constants';
-import { keccak256 } from '@aztec/foundation/crypto/keccak';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { EventSelector, FunctionSelector } from '@aztec/stdlib/abi';
-import type { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { computeLogTag } from '@aztec/stdlib/hash';
-import { Tag } from '@aztec/stdlib/logs';
-import type { Tx, TxHash } from '@aztec/stdlib/tx';
+import type { Fr } from '@aztec-labs/aztec.js/fields';
+import { DomainSeparator } from '@aztec-labs/constants';
+import { keccak256 } from '@aztec-labs/foundation/crypto/keccak';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { EventSelector, FunctionSelector } from '@aztec-labs/stdlib/abi';
+import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { computeLogTag } from '@aztec-labs/stdlib/hash';
+import { Tag } from '@aztec-labs/stdlib/logs';
+import type { Tx, TxHash } from '@aztec-labs/stdlib/tx';
 
 import { BYTES_PER_FIELD, packBytesToFields, unpackFieldsToBytes } from './field_bytes.js';
 import {

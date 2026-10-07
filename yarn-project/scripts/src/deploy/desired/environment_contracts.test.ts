@@ -1,4 +1,4 @@
-import { startAnvil } from '@aztec/ethereum/test';
+import { startAnvil } from '@aztec-labs/ethereum/test';
 
 import { CANONICAL_ENTRY_POINT_V08, readResolverOperator } from '@oxide/l1-contracts';
 import { NameRegistryAbi, OxideAccountFactoryAbi, SIPAResolverAbi } from '@oxide/l1-contracts/artifacts.js';

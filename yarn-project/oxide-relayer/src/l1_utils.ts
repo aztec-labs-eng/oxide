@@ -1,6 +1,6 @@
-import type { AztecNode } from '@aztec/aztec.js/node';
-import { getPublicClient as createPublicClient } from '@aztec/ethereum/client';
-import type { ViemPublicClient } from '@aztec/ethereum/types';
+import type { AztecNode } from '@aztec-labs/aztec.js/node';
+import { getPublicClient as createPublicClient } from '@aztec-labs/ethereum/client';
+import type { ViemPublicClient } from '@aztec-labs/ethereum/types';
 
 /**
  * Gas to add to an executor gas estimate before it becomes the gas limit of the sent transaction. The estimate runs

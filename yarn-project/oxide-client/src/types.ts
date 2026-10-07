@@ -1,4 +1,4 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';

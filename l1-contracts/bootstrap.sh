@@ -25,11 +25,11 @@ NM="$PWD/node_modules"
 # shellcheck source=../aztec-toolchain.sh
 source "$ROOT/aztec-toolchain.sh"
 
-# build / generate / test all resolve sources from node_modules (@aztec/l1-artifacts, @oz5)
-# and shell out to bb (@aztec/bb.js). When a caller runs one of those directly (e.g. CI's
+# build / generate / test all resolve sources from node_modules (@aztec-foundation/l1-artifacts, @oz5)
+# and shell out to bb (@aztec-foundation/bb.js). When a caller runs one of those directly (e.g. CI's
 # per-toolchain jobs) without `deps` first, install on demand. Idempotent: a no-op once populated.
 ensure_node_modules() {
-  [ -d "$NM/@aztec/l1-artifacts" ] || { echo "==> yarn install (node_modules missing)"; yarn install; }
+  [ -d "$NM/@aztec-foundation/l1-artifacts" ] || { echo "==> yarn install (node_modules missing)"; yarn install; }
 }
 
 deps() {
@@ -38,15 +38,15 @@ deps() {
   echo "==> git submodule update --init --recursive lib/nitro-validator"
   git submodule update --init --recursive lib/nitro-validator
 
-  # @aztec/l1-artifacts (Solidity sources + transitive OZ/forge-std), @openzeppelin/contracts (the
-  # audited WebAuthn the registry uses), and @aztec/bb.js (provides ./node_modules/.bin/bb) are declared
+  # @aztec-foundation/l1-artifacts (Solidity sources + transitive OZ/forge-std), @openzeppelin/contracts (the
+  # audited WebAuthn the registry uses), and @aztec-foundation/bb.js (provides ./node_modules/.bin/bb) are declared
   # in package.json. yarn short-circuits warm runs and re-resolves when package.json / yarn.lock drift. CI sets
   # NODE_MODULES_CACHE_HIT when it restored node_modules from a cache keyed on every manifest and lockfile.
   if [ "${NODE_MODULES_CACHE_HIT:-false}" = "true" ]; then
     echo "==> yarn install skipped (node_modules restored from an exact cache hit)"
     return
   fi
-  echo "==> yarn install (populating node_modules for @aztec/l1-artifacts + bb + @oz5)"
+  echo "==> yarn install (populating node_modules for @aztec-foundation/l1-artifacts + bb + @oz5)"
   yarn install
 }
 

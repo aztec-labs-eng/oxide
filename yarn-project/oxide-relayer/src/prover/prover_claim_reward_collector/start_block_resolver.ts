@@ -1,8 +1,8 @@
-import { RollupContract } from '@aztec/ethereum/contracts/rollup';
-import { ViemClient } from '@aztec/ethereum/types';
-import { maxBigint } from '@aztec/foundation/bigint';
-import { CheckpointNumber, SlotNumber } from '@aztec/foundation/branded-types';
-import { Logger, createLogger } from '@aztec/foundation/log';
+import { RollupContract } from '@aztec-labs/ethereum/contracts/rollup';
+import { ViemClient } from '@aztec-labs/ethereum/types';
+import { maxBigint } from '@aztec-labs/foundation/bigint';
+import { CheckpointNumber, SlotNumber } from '@aztec-labs/foundation/branded-types';
+import { Logger, createLogger } from '@aztec-labs/foundation/log';
 
 export interface ResolveStartBlockOptions {
   client: ViemClient;

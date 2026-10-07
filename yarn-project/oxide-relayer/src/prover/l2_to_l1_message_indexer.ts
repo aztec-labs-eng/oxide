@@ -1,7 +1,7 @@
-import { OUT_HASH_TREE_LEAF_COUNT } from '@aztec/constants';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { SiblingPath, UnbalancedMerkleTreeCalculator, computeUnbalancedShaRoot } from '@aztec/foundation/trees';
-import { Checkpoint } from '@aztec/stdlib/checkpoint';
+import { OUT_HASH_TREE_LEAF_COUNT } from '@aztec-labs/constants';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { SiblingPath, UnbalancedMerkleTreeCalculator, computeUnbalancedShaRoot } from '@aztec-labs/foundation/trees';
+import { Checkpoint } from '@aztec-labs/stdlib/checkpoint';
 
 import { ObservedTx } from './types.js';
 

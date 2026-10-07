@@ -1,6 +1,6 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import type { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
-import type { TxHash } from '@aztec/stdlib/tx';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import type { Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import type {
   ContractWriteResult,
@@ -195,7 +195,6 @@ export async function refundUnprocessedDeposit(
     l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageLeafIndex: bigint;
-    inboxSiblingPath: Fr[];
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
@@ -218,7 +217,6 @@ export async function refundUnprocessedDeposit(
     finalization.siloedNullifier,
     finalization.messageHash,
     args.messageLeafIndex,
-    args.inboxSiblingPath,
     proof,
     finalization.signature,
     options,

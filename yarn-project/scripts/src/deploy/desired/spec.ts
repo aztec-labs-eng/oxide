@@ -1,4 +1,4 @@
-import { Fr } from '@aztec/aztec.js/fields';
+import { Fr } from '@aztec-labs/aztec.js/fields';
 
 import { CANONICAL_ENTRY_POINT_V08 } from '@oxide/l1-contracts';
 
