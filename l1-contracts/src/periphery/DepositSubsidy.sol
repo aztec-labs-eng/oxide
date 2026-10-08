@@ -40,8 +40,6 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     uint256 frameGas;
     // The call deployed the SIPA, so the ceiling includes SWEEP_GAS_DEPLOY_ALLOWANCE.
     bool deployed;
-    // The SIPA held TOKEN before the sweep. This selects the refund of the SIPA's TOKEN balance.
-    bool sipaHeldToken;
     // The call is a relayer transaction: a code-free EOA sent the sweep through EXECUTOR, with the payout in TOKEN.
     // The subsidy pays only a relayer transaction, for all of its gas.
     bool relayerTransaction;
@@ -189,7 +187,6 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     require(address(_sipa.portal()) == PORTAL, Errors.DepositSubsidy__SIPABoundToAnotherPortal(address(_sipa)));
 
     uint256 fee = _sipa.depositFee();
-    _meter.sipaHeldToken = _token == address(TOKEN) || TOKEN.balanceOf(address(_sipa)) > 0;
     uint256 credited = _sweepAndMeasureCredit(_sipa, _token, _relayer, _intentData, _proofs);
     bool eligible =
       credited >= $depositConfig.minCreditedAmount && _meter.relayerTransaction
@@ -251,7 +248,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     // solhint-disable-next-line oxide/no-comments
     // The refunds of the sweep, and of the executor's TOKEN balance, which pays the fee and the subsidy out.
     uint256 refund =
-      _sweepRefund(_token, _meter.sipaHeldToken)
+      _sweepRefund(_token)
       + (_meter.executorStartedEmpty ? RESTORED_ZERO_SLOT_REFUND : RESTORED_SLOT_REFUND);
     // solhint-disable-next-line oxide/no-comments
     // The EVM gives back at most one fifth of the gas that the transaction used.
@@ -259,12 +256,12 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     return Math.min(gross - refund, ceiling);
   }
 
-  function _sweepRefund(address _token, bool _sipaHeldToken) internal view returns (uint256 refund) {
+  function _sweepRefund(address _token) internal view returns (uint256 refund) {
     // solhint-disable oxide/no-comments
     // The SIPA's TOKEN balance: cleared if the SIPA held TOKEN, or zero again if the swap brought TOKEN in.
     // The SIPA's allowance to the portal, which the portal spends in full.
     // solhint-enable oxide/no-comments
-    refund = (_sipaHeldToken ? CLEARED_SLOT_REFUND : RESTORED_ZERO_SLOT_REFUND) + RESTORED_ZERO_SLOT_REFUND;
+    refund = (_token == address(TOKEN) ? CLEARED_SLOT_REFUND : RESTORED_ZERO_SLOT_REFUND) + RESTORED_ZERO_SLOT_REFUND;
     if (_token != address(TOKEN)) {
       // solhint-disable-next-line oxide/no-comments
       // The SIPA's balance of the swapped token is cleared, and the 3pool spends the SIPA's allowance in full.
