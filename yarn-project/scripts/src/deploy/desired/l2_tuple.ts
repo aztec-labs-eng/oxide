@@ -9,8 +9,6 @@ import {
 import type { AztecNode } from '@aztec-labs/stdlib/interfaces/client';
 import { PublicKeys } from '@aztec-labs/stdlib/keys';
 
-import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';
-import type { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { isOxideTokenLocked, publishOxideToken, registerOxideToken } from '@oxide/oxide-client/token.js';
@@ -53,7 +51,10 @@ export interface L2Tuple {
 }
 
 export type L2Node = Pick<AztecNode, 'getContract' | 'getPublicStorageAt'>;
-export type L2Portal = Pick<OxidePortalContract, 'isInitialized' | 'getL2Portal' | 'initialize'>;
+/** The id of the resource that publishes and locks the label's L2 token. */
+export function l2TokenResourceId(version: string): string {
+  return `labels/${version}/l2/token`;
+}
 
 export function broadcasterSalt(inputs: Pick<L2Inputs, 'deploymentEnv'>): Fr {
   return Fr.fromBufferReduce(createHash('sha256').update(`oxide/l2/${inputs.deploymentEnv}/broadcaster`).digest());
@@ -154,17 +155,14 @@ export interface L2TupleStatus {
   tokenPublished: boolean;
   tokenLocked: boolean;
   broadcasterPublished: boolean;
-  portalInitialized: boolean;
 }
 
-export async function readL2Tuple(node: L2Node, portal: L2Portal, tuple: L2Tuple): Promise<L2TupleStatus> {
+export async function readL2Tuple(node: L2Node, tuple: L2Tuple): Promise<L2TupleStatus> {
   const token = AztecAddress.fromStringUnsafe(tuple.token.instance.address);
   const broadcaster = AztecAddress.fromStringUnsafe(tuple.broadcaster.instance.address);
-  const [tokenLive, broadcasterLive, initialized, l2Portal, locked] = await Promise.all([
+  const [tokenLive, broadcasterLive, locked] = await Promise.all([
     node.getContract(token),
     node.getContract(broadcaster),
-    portal.isInitialized(),
-    portal.getL2Portal(),
     isOxideTokenLocked(node, token),
   ]);
   for (const [name, live] of [
@@ -179,26 +177,18 @@ export async function readL2Tuple(node: L2Node, portal: L2Portal, tuple: L2Tuple
       throw new Error(`L2 ${name} instance differs from the saved instantiation inputs.`);
     }
   }
-  if (initialized ? !l2Portal.equals(token) : !l2Portal.isZero()) {
-    throw new Error(`The L1 portal binds a different L2 token: ${l2Portal.toString()}.`);
-  }
-  if (initialized && !tokenLive) {
-    throw new Error('The L1 portal binds an L2 token that is not published.');
-  }
   return {
     tokenPublished: Boolean(tokenLive),
     tokenLocked: Boolean(tokenLive) && locked,
     broadcasterPublished: Boolean(broadcasterLive),
-    portalInitialized: initialized,
   };
 }
 
 export async function applyL2Tuple(
   node: L2Node,
-  portal: L2Portal,
   tuple: L2Tuple,
   sender: { wallet: Wallet; address: AztecAddress },
-  targets: readonly ('token' | 'portal' | 'broadcaster')[] = ['token', 'portal', 'broadcaster'],
+  targets: readonly ('token' | 'broadcaster')[] = ['token', 'broadcaster'],
 ): Promise<L2TupleStatus> {
   const generated = await predictL2Tuple(tuple.inputs);
   for (const name of ['token', 'broadcaster'] as const) {
@@ -214,7 +204,7 @@ export async function applyL2Tuple(
     publicKeys: PublicKeys.fromString(record.publicKeys),
     immutablesHash: Fr.fromHexString(record.immutablesHash),
   });
-  let status = await readL2Tuple(node, portal, tuple);
+  let status = await readL2Tuple(node, tuple);
   if (targets.includes('token') && !status.tokenLocked) {
     const immutables = tokenImmutables(tuple.inputs);
     if (status.tokenPublished) {
@@ -227,24 +217,9 @@ export async function applyL2Tuple(
     } else {
       await publishOxideToken(sender.wallet, immutables, sender.address);
     }
-    status = await readL2Tuple(node, portal, tuple);
+    status = await readL2Tuple(node, tuple);
     if (!status.tokenLocked) {
       throw new Error('The token transaction did not publish and lock the token.');
-    }
-  }
-  if (targets.includes('portal') && !status.portalInitialized) {
-    if (!status.tokenLocked) {
-      throw new Error('The L1 portal binding requires the published and locked L2 token.');
-    }
-    await expectL1Success(
-      'portal.initialize',
-      portal.initialize(AztecAddress.fromStringUnsafe(tuple.token.instance.address).toField(), {
-        waitForReceipt: true,
-      }),
-    );
-    status = await readL2Tuple(node, portal, tuple);
-    if (!status.portalInitialized) {
-      throw new Error('The L1 portal transaction did not complete initialization.');
     }
   }
   if (targets.includes('broadcaster') && !status.broadcasterPublished) {
@@ -255,7 +230,7 @@ export async function applyL2Tuple(
       throw new Error('The broadcaster deploy method differs from the planned address.');
     }
     await deploy.send({ from: sender.address });
-    status = await readL2Tuple(node, portal, tuple);
+    status = await readL2Tuple(node, tuple);
     if (!status.broadcasterPublished) {
       throw new Error('The broadcaster transaction did not publish the instance.');
     }

@@ -465,7 +465,7 @@ describe('e2e_frozen_notes_refund', () => {
       "Alice cannot use portal A's proof + signature to withdraw from portal B",
       async () => {
         // The refund TEE signature binds to the portal via `l2Portal` in the digest's public
-        // inputs. Portal B's portal reconstructs the digest from its own `$l2Portal` (= B's L2
+        // inputs. Portal B's portal reconstructs the digest from its own `L2_PORTAL` (= B's L2
         // contract), so even though A and B share the same TEE keys, A's signature recovers to a
         // junk address against B's digest — and the portal reverts with `UnregisteredTEE()` before
         // reaching the proof check. (The TEE itself never signs without checking the spends, which

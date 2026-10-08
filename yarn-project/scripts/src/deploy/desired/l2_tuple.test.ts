@@ -25,7 +25,6 @@ import { afterEach, describe, expect, jest, test } from '@jest/globals';
 import {
   type L2Inputs,
   type L2Node,
-  type L2Portal,
   type L2Tuple,
   applyL2Tuple,
   broadcasterSalt,
@@ -64,9 +63,8 @@ async function fixture(tuple?: L2Tuple) {
   tuple ??= await predictL2Tuple(inputs);
   const live = new Map<string, ContractInstanceWithAddress>();
   const registryStorage = new Map<string, Fr>();
-  let bound = AztecAddress.ZERO;
-  const sends = { token: 0, lock: 0, portal: 0, broadcaster: 0 };
-  let fail: 'token' | 'portal' | 'broadcaster' | undefined;
+  const sends = { token: 0, lock: 0, broadcaster: 0 };
+  let fail: 'token' | 'broadcaster' | undefined;
   const lock = async (token: AztecAddress) => {
     const { delayedPublicMutableSlot } = await DelayedPublicMutableValuesWithHash.getContractUpdateSlots(token);
     const values = new DelayedPublicMutableValues(
@@ -81,18 +79,6 @@ async function fixture(tuple?: L2Tuple) {
   const node: L2Node = {
     getContract: address => Promise.resolve(live.get(address.toString())),
     getPublicStorageAt: (_block, _address, slot) => Promise.resolve(registryStorage.get(slot.toString()) ?? Fr.ZERO),
-  };
-  const portal: L2Portal = {
-    isInitialized: () => Promise.resolve(!bound.isZero()),
-    getL2Portal: () => Promise.resolve(bound),
-    initialize: field => {
-      bound = AztecAddress.fromFieldUnsafe(field);
-      sends.portal++;
-      if (fail === 'portal') {
-        throw new Error('lost portal response');
-      }
-      return Promise.resolve({ txHash: '0x01', receipt: { status: 'success' } } as never);
-    },
   };
   jest.spyOn(OxideTokenContract, 'deploy').mockImplementation((...args) => {
     const method = originalTokenDeploy(...args);
@@ -152,17 +138,13 @@ async function fixture(tuple?: L2Tuple) {
   return {
     tuple,
     node,
-    portal,
     live,
     sends,
     lock,
-    setBound: (value: AztecAddress) => {
-      bound = value;
-    },
     setFailure: (value: typeof fail) => {
       fail = value;
     },
-    apply: () => applyL2Tuple(node, portal, tuple, sender),
+    apply: () => applyL2Tuple(node, tuple, sender),
   };
 }
 
@@ -212,31 +194,27 @@ describe('L2 identities and recovery', () => {
     await expect(f.apply()).resolves.toEqual({
       tokenPublished: true,
       tokenLocked: true,
-      portalInitialized: true,
       broadcasterPublished: true,
     });
     await f.apply();
-    expect(f.sends).toEqual({ token: 1, lock: 0, portal: 1, broadcaster: 1 });
+    expect(f.sends).toEqual({ token: 1, lock: 0, broadcaster: 1 });
   });
 
-  test.each(['token', 'portal', 'broadcaster'] as const)(
-    'a lost %s response recovers from chain state',
-    async boundary => {
-      const f = await fixture();
-      f.setFailure(boundary);
-      await expect(f.apply()).rejects.toThrow(`lost ${boundary} response`);
-      f.setFailure(undefined);
-      await f.apply();
-      expect(f.sends).toEqual({ token: 1, lock: 0, portal: 1, broadcaster: 1 });
-    },
-  );
+  test.each(['token', 'broadcaster'] as const)('a lost %s response recovers from chain state', async boundary => {
+    const f = await fixture();
+    f.setFailure(boundary);
+    await expect(f.apply()).rejects.toThrow(`lost ${boundary} response`);
+    f.setFailure(undefined);
+    await f.apply();
+    expect(f.sends).toEqual({ token: 1, lock: 0, broadcaster: 1 });
+  });
 
   test('a token that someone else published without the lock is locked, not published', async () => {
     const f = await fixture();
     const instance = await tokenInstance();
     f.live.set(instance.address.toString(), instance);
     await f.apply();
-    expect(f.sends).toEqual({ token: 0, lock: 1, portal: 1, broadcaster: 1 });
+    expect(f.sends).toEqual({ token: 0, lock: 1, broadcaster: 1 });
   });
 
   test('a token that someone else published and locked needs no token transaction', async () => {
@@ -245,21 +223,7 @@ describe('L2 identities and recovery', () => {
     f.live.set(instance.address.toString(), instance);
     await f.lock(instance.address);
     await f.apply();
-    expect(f.sends).toEqual({ token: 0, lock: 0, portal: 1, broadcaster: 1 });
-  });
-
-  test('a conflicting portal binding prevents every transaction', async () => {
-    const f = await fixture();
-    f.setBound(AztecAddress.fromFieldUnsafe(new Fr(55)));
-    await expect(f.apply()).rejects.toThrow('different L2 token');
-    expect(f.sends).toEqual({ token: 0, lock: 0, portal: 0, broadcaster: 0 });
-  });
-
-  test('a portal bound to an unpublished token prevents every transaction', async () => {
-    const f = await fixture();
-    f.setBound(AztecAddress.fromStringUnsafe(f.tuple.token.instance.address));
-    await expect(f.apply()).rejects.toThrow('not published');
-    expect(f.sends).toEqual({ token: 0, lock: 0, portal: 0, broadcaster: 0 });
+    expect(f.sends).toEqual({ token: 0, lock: 0, broadcaster: 1 });
   });
 
   test('a changed planned class is refused before a transaction', async () => {
@@ -267,7 +231,7 @@ describe('L2 identities and recovery', () => {
     tuple.token.instance.originalContractClassId = new Fr(33).toString();
     const f = await fixture(tuple);
     await expect(f.apply()).rejects.toThrow('artifact or instantiation inputs changed');
-    expect(f.sends).toEqual({ token: 0, lock: 0, portal: 0, broadcaster: 0 });
+    expect(f.sends).toEqual({ token: 0, lock: 0, broadcaster: 0 });
   });
 
   test('import rejects a token supplied as a broadcaster', async () => {
@@ -300,11 +264,10 @@ describe('L2 identities and recovery', () => {
     f.live.set(token.address.toString(), token);
     f.live.set(broadcaster.address.toString(), broadcaster);
     await f.lock(token.address);
-    f.setBound(token.address);
     await f.apply();
-    expect(f.sends).toEqual({ token: 0, lock: 0, portal: 0, broadcaster: 0 });
+    expect(f.sends).toEqual({ token: 0, lock: 0, broadcaster: 0 });
     f.live.delete(broadcaster.address.toString());
     await expect(f.apply()).rejects.toThrow('External L2 broadcaster');
-    expect(f.sends).toEqual({ token: 0, lock: 0, portal: 0, broadcaster: 0 });
+    expect(f.sends).toEqual({ token: 0, lock: 0, broadcaster: 0 });
   });
 });

@@ -11,7 +11,6 @@ import {Errors} from "@core/lib/Errors.sol";
 contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
   function test_GivenPortalIsNotFrozen_WhenRefundFrozenNotesIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-forced-not-frozen")
   {
     WithdrawParams memory p = _defaultWithdrawParams();
@@ -25,7 +24,6 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
 
   function test_GivenValidFrozenNotesWithdrawal_WhenRefundFrozenNotesIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-forced")
     givenPortalIsFrozen
   {
@@ -37,7 +35,7 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     assertEq(publicInputs[0], bytes32(block.chainid));
     assertEq(publicInputs[1], bytes32(portal.ROLLUP_VERSION()));
     assertEq(publicInputs[2], bytes32(uint256(uint160(address(portal)))));
-    assertEq(publicInputs[3], portal.$l2Portal());
+    assertEq(publicInputs[3], portal.L2_PORTAL());
     assertEq(publicInputs[4], portal.$freezeArchive());
     assertEq(publicInputs[5], bytes32(p.amount));
     assertEq(publicInputs[6], bytes32(uint256(uint160(p.executor))));
@@ -65,7 +63,6 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
 
   function test_GivenAmountExceedsTxLimit_WhenRefundFrozenNotesIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-forced-over-cap")
     givenPortalIsFrozen
   {
@@ -80,7 +77,6 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
 
   function test_GivenPortalWasFrozenAfterRollupReplacement_WhenRefundFrozenNotesIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-forced-replaced-rollup")
     givenRollupIsNonCanonical
   {
@@ -106,7 +102,6 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
 
   function test_GivenNoNullifiers_WhenRefundFrozenNotesIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-forced-empty")
     givenPortalIsFrozen
   {
@@ -121,7 +116,6 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
 
   function test_GivenTooManyNullifiers_WhenRefundFrozenNotesIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-forced-too-many")
     givenPortalIsFrozen
   {
@@ -138,7 +132,6 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
 
   function test_GivenZeroNullifier_WhenRefundFrozenNotesIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-forced-zero")
     givenPortalIsFrozen
   {
@@ -154,7 +147,6 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
 
   function test_GivenDuplicateNullifier_WhenRefundFrozenNotesIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-forced-duplicate")
     givenPortalIsFrozen
   {
@@ -172,7 +164,6 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
 
   function test_GivenVerifierRejectsProof_WhenRefundFrozenNotesIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-forced-invalid-proof")
     givenPortalIsFrozen
   {
@@ -190,11 +181,7 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     assertFalse(portal.$isRefundNullifierSpent(nullifiers[0]));
   }
 
-  function test_GivenTeeSignatureIsInvalid_WhenRefundFrozenNotesIsCalled()
-    external
-    givenPortalIsInitialized
-    givenPortalIsFrozen
-  {
+  function test_GivenTeeSignatureIsInvalid_WhenRefundFrozenNotesIsCalled() external givenPortalIsFrozen {
     (, uint256 unregisteredPk) = makeAddrAndKey("tee-forced-unregistered");
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
@@ -209,7 +196,6 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
 
   function test_GivenWithdrawalSignature_WhenRefundFrozenNotesIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-forced-wrong-domain")
     givenPortalIsFrozen
   {
@@ -226,7 +212,6 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
 
   function test_GivenDigestBindsAnotherTeeRegistry_WhenRefundFrozenNotesIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-other-registry")
     givenPortalIsFrozen
   {
@@ -244,7 +229,6 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
 
   function test_GivenNullifierIsAlreadySpent_WhenRefundFrozenNotesIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-forced-replay")
     givenPortalIsFrozen
   {

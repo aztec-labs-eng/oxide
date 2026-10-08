@@ -1,10 +1,5 @@
-import { createEthereumChain } from '@aztec-labs/ethereum/chain';
-import { createExtendedL1Client } from '@aztec-labs/ethereum/client';
-
 import { routableInstanceCount } from '@oxide/deploy-lib/cloudmap.js';
-import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';
-import { OxidePortalAbi, TeeRegistryContract } from '@oxide/l1-contracts';
-import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
+import { TeeRegistryContract } from '@oxide/l1-contracts';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 
 import {
@@ -37,33 +32,16 @@ export async function addFleetActions(
   options: {
     artifacts: Awaited<ReturnType<typeof addArtifactResources>>;
     infrastructureId: string;
-    l1PortalId: string;
     dependencies: string[];
   },
 ) {
   const { spec } = context;
   const artifact = (await options.artifacts.versions.get(label.version)!.read()).enclave;
-  const signer = await context.signer(spec.l1.deployer);
-  const key = await context.secret(spec.l1.deployer.key);
-  const client = createExtendedL1Client(
-    [context.rpc.value()],
-    key.value() as Hex,
-    createEthereumChain([context.rpc.value()], Number(spec.l1.chainId)).chainInfo,
-  );
-  const portal = new OxidePortalContract(client, label.predicted.addresses.portal);
   const prefix = `labels/${label.version}/actions`;
   const codeExists = async (address: Hex) => {
     const code = await context.client.getCode({ address });
     return Boolean(code && code !== '0x');
   };
-  const readOwner = async () =>
-    (
-      await context.client.readContract({
-        address: label.predicted.addresses.portal,
-        abi: OxidePortalAbi,
-        functionName: 'owner',
-      })
-    ).toLowerCase();
   const teeRegistry = label.teeRegistry.address;
   const pcrHash = artifact ? hashPcr0(Buffer.from(artifact.pcr0, 'hex')).toString() : undefined;
   const reviewPcr0 = resources.add({
@@ -77,7 +55,7 @@ export async function addFleetActions(
     },
     observe: async () => {
       const deployed = await codeExists(teeRegistry);
-      const registry = new TeeRegistryContract(client, teeRegistry);
+      const registry = new TeeRegistryContract(context.client, teeRegistry);
       const registryPcrHash = deployed ? (await registry.getPcr0Hash()).toString() : null;
       const matches = registryPcrHash !== null && registryPcrHash === pcrHash;
       return {
@@ -95,33 +73,6 @@ export async function addFleetActions(
               : {}),
         delta: { teeRegistry, pcr0: artifact?.pcr0 ?? null },
       };
-    },
-  });
-  const zero = `0x${'0'.repeat(40)}`;
-  const renounce = resources.add({
-    declaration: {
-      id: `${prefix}/renounce-portal`,
-      kind: 'l1-binding',
-      phase: 'approve-pcr0',
-      operation: 'converge',
-      dependencies: [reviewPcr0],
-      inputs: { portal: label.predicted.addresses.portal, owner: zero, signer: signer.identity },
-    },
-    observe: async () => {
-      const owner = (await codeExists(label.predicted.addresses.portal)) ? await readOwner() : null;
-      return {
-        state: owner,
-        complete: owner === zero,
-        recoveryStates: [spec.l1.deployer.address],
-        recoveryAfter: [options.l1PortalId],
-        ...(owner && owner !== zero && owner !== spec.l1.deployer.address
-          ? { blocked: `The portal owner is ${owner}.` }
-          : {}),
-        delta: { irreversiblyRenounce: label.predicted.addresses.portal },
-      };
-    },
-    apply: async () => {
-      await expectL1Success('renounceOwnership', portal.renounceOwnership({ waitForReceipt: true }));
     },
   });
   const registrar = await context.signer(label.config.registrar);
@@ -224,7 +175,7 @@ export async function addFleetActions(
       kind: 'service',
       phase: 'approve-pcr0',
       operation: 'converge',
-      dependencies: [renounce, gas],
+      dependencies: [reviewPcr0, gas],
       inputs: {
         name: names.asg,
         min,
@@ -285,5 +236,5 @@ export async function addFleetActions(
       });
     },
   });
-  return { renounce, capacity };
+  return { capacity };
 }

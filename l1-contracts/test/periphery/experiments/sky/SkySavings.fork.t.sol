@@ -61,10 +61,8 @@ contract SkySavingsForkTest is MainnetForkFixture, SkyHelpers {
     super.setUp();
 
     _registerSigner();
-    daiPortal = _newPortal(address(DAI));
-    _initializePortal(daiPortal, L2_PORTAL);
-    sUsdsPortal = _newPortal(address(SUSDS));
-    _initializePortal(sUsdsPortal, SUSDS_L2_PORTAL);
+    daiPortal = _newPortal(address(DAI), L2_PORTAL);
+    sUsdsPortal = _newPortal(address(SUSDS), SUSDS_L2_PORTAL);
 
     daiExecutor = new PlainWithdrawalExecutor(address(daiPortal));
     skyExecutor = new SkyWithdrawalExecutor(sUsdsPortal, _route());

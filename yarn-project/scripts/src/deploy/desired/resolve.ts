@@ -11,7 +11,7 @@ import type { DesiredContext } from './context.js';
 import { addEnvironmentContracts } from './environment_contracts.js';
 import { addL1Resources, observeContract } from './l1_resources.js';
 import { TUPLE_NODES, type TupleInputs, type TupleNode, applyCreate2Contract, predictTuple } from './l1_tuple.js';
-import { predictL2Tuple } from './l2_tuple.js';
+import { l2TokenResourceId, predictL2Tuple } from './l2_tuple.js';
 import { digest } from './plan.js';
 import { Resources } from './resources.js';
 import { secretField } from './secrets.js';
@@ -144,7 +144,10 @@ export async function resolveLabel(
 
 export type ResolvedLabel = Awaited<ReturnType<typeof resolveLabel>>;
 
-/** Without `enclavePcr0`, the managed labels are left out, because their contracts follow from it. */
+/**
+ * Without `enclavePcr0`, the managed labels are left out, because their contracts follow from it. Each portal depends
+ * on its label's `l2TokenResourceId(version)` resource, so the caller must add that resource for each label.
+ */
 export async function resolveChainResources(
   context: DesiredContext,
   enclavePcr0: string | undefined,
@@ -286,6 +289,7 @@ export async function resolveChainResources(
     });
     const tupleIds = addL1Resources(resources, {
       inputs: label.inputs,
+      l2Token: label.l2.token.instance.address as Hex,
       predicted: label.predicted,
       existing: label.config.existing,
       bindingWrites: label.config.bindingWrites,
@@ -294,7 +298,13 @@ export async function resolveChainResources(
       signer: signer.identity,
       clients: () =>
         Promise.resolve({ publicClient: client, walletClient: signer.wallet, account: signer.account.address }),
-      externalDependencies: tupleDependencies({ external, environmentBindings, rollupId, teeRegistryId }),
+      externalDependencies: tupleDependencies({
+        external,
+        environmentBindings,
+        rollupId,
+        teeRegistryId,
+        l2TokenId: l2TokenResourceId(version),
+      }),
       sipaFactoryId: external.sipaFactory,
       readOnlySipaFactory: 'mode' in spec.contracts && Boolean(spec.contracts.existing?.sipaFactory),
     });
@@ -312,8 +322,9 @@ export function tupleDependencies(args: {
   environmentBindings: string[];
   rollupId: string;
   teeRegistryId: string;
+  l2TokenId: string;
 }): Record<TupleNode, string[]> {
-  const { external, environmentBindings, rollupId, teeRegistryId } = args;
+  const { external, environmentBindings, rollupId, teeRegistryId, l2TokenId } = args;
   const dependencies = Object.fromEntries(TUPLE_NODES.map(node => [node, [] as string[]])) as Record<
     TupleNode,
     string[]
@@ -321,7 +332,7 @@ export function tupleDependencies(args: {
   dependencies.registrationSIPAImplementation = [external.nameRegistry, ...environmentBindings];
   dependencies.updateMetadataSIPAImplementation = [external.nameRegistry, ...environmentBindings];
   dependencies.fpcFunder = [rollupId, external.token, external.priceFeed];
-  dependencies.portal = [rollupId, external.token, teeRegistryId];
+  dependencies.portal = [rollupId, external.token, teeRegistryId, l2TokenId];
   dependencies.depositSubsidy = [external.priceFeed, external.sipaFactory];
   dependencies.withdrawalSubsidy = [external.priceFeed];
   return dependencies;

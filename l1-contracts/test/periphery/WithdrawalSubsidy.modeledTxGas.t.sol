@@ -127,11 +127,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     vm.txGasPrice(4 gwei);
   }
 
-  function test_GivenTheCheapestWithdrawal_ThenTheModelStaysUnderIt()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee")
-  {
+  function test_GivenTheCheapestWithdrawal_ThenTheModelStaysUnderIt() external givenTeeIsRegistered("tee") {
     _freezeAtCheapestWithdrawalEpoch();
     _withdrawChainCostAtDepth(1, 0, 2, 1 ether);
     _withdrawChainCostAtDepth(2, 1, 2, 1 ether);
@@ -140,11 +136,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     _assertModels(IExecutor.Flow.Withdrawal, "withdrawal", measured);
   }
 
-  function test_GivenTheCheapestFrozenNotesRefund_ThenTheModelStaysUnderIt()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee")
-  {
+  function test_GivenTheCheapestFrozenNotesRefund_ThenTheModelStaysUnderIt() external givenTeeIsRegistered("tee") {
     frozenNotesRefundVerifier.setAcceptAll(true);
     _freeze();
     _frozenNotesRefundChainCost(1, 10 ether);
@@ -155,11 +147,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     _assertModels(IExecutor.Flow.FrozenNotesRefund, "frozenNotesRefund", measured);
   }
 
-  function test_GivenTheCheapestFrozenDepositRefund_ThenTheModelStaysUnderIt()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee")
-  {
+  function test_GivenTheCheapestFrozenDepositRefund_ThenTheModelStaysUnderIt() external givenTeeIsRegistered("tee") {
     frozenDepositRefundVerifier.setAcceptAll(true);
     _freeze();
     _frozenDepositRefundChainCost(1, 10 ether);
@@ -172,7 +160,6 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
 
   function test_GivenTheCheapestUnprocessedDepositRefund_ThenTheModelStaysUnderIt()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee")
   {
     unprocessedDepositRefundVerifier.setAcceptAll(true);
@@ -389,8 +376,9 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
   }
 
   function _coolEveryAccountARelayerTouches(address _recipient) internal {
-    address[9] memory touched = [
+    address[10] memory touched = [
       address(portal),
+      address(teeRegistry),
       address(underlying),
       address(wiredOutbox),
       address(wiredInbox),

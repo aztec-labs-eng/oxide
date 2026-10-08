@@ -39,6 +39,7 @@ export { ErrorsAbi } from './abis/Errors.js';
 export { WithdrawalSubsidyAbi, WithdrawalSubsidyBytecode } from './abis/WithdrawalSubsidy.js';
 export { ProverSubsidyAbi, ProverSubsidyBytecode } from './abis/ProverSubsidy.js';
 export { OxidePortalAbi, OxidePortalBytecode } from './abis/OxidePortal.js';
+export { PortalFactoryAbi, PortalFactoryBytecode } from './abis/PortalFactory.js';
 export { MockRollupAbi, MockRollupBytecode } from './abis/MockRollup.js';
 export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertManager.js';
 

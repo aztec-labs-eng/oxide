@@ -14,7 +14,8 @@ describe('tupleDependencies', () => {
   const environmentBindings = ['environment/bindings/registrationController', 'environment/bindings/resolver'];
   const rollupId = 'external/rollup/1';
   const teeRegistryId = 'l1/tee-registry/0x1';
-  const dependencies = tupleDependencies({ external, environmentBindings, rollupId, teeRegistryId });
+  const l2TokenId = 'labels/v1/l2/token';
+  const dependencies = tupleDependencies({ external, environmentBindings, rollupId, teeRegistryId, l2TokenId });
 
   it('orders both NameRegistry implementations after the registry and its bindings', () => {
     expect(dependencies.updateMetadataSIPAImplementation).toEqual([external.nameRegistry, ...environmentBindings]);
@@ -23,5 +24,9 @@ describe('tupleDependencies', () => {
 
   it('orders the portal after its TeeRegistry', () => {
     expect(dependencies.portal).toContain(teeRegistryId);
+  });
+
+  it('orders the portal after the published and locked L2 token', () => {
+    expect(dependencies.portal).toContain(l2TokenId);
   });
 });

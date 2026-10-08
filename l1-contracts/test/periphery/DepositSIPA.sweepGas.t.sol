@@ -24,7 +24,6 @@ contract DepositSIPASweepGasTest is OxidePortalBase {
 
   function setUp() public override {
     super.setUp();
-    _initialize();
 
     sipa = DepositSIPA(
       sipaFactory.deploySIPA(

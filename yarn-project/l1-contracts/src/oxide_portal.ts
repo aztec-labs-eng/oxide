@@ -144,10 +144,6 @@ export class OxidePortalContract {
   // ─── immutables / constants ────────────────────────────────────────────────────────────────
 
   @memoize
-  async getOwner(): Promise<EthAddress> {
-    return EthAddress.fromString(await this.portal.read.owner());
-  }
-  @memoize
   async getUnderlying(): Promise<EthAddress> {
     return EthAddress.fromString(await this.portal.read.UNDERLYING());
   }
@@ -179,6 +175,10 @@ export class OxidePortalContract {
   getTxAmountCap(): Promise<bigint> {
     return this.portal.read.TX_AMOUNT_CAP();
   }
+  @memoize
+  async getL2Portal(): Promise<AztecAddress> {
+    return AztecAddress.fromStringUnsafe(await this.portal.read.L2_PORTAL());
+  }
   getChainId(): bigint {
     if (!this.client.chain) {
       throw new Error('OxidePortalContract: viem client has no `chain` configured');
@@ -188,14 +188,8 @@ export class OxidePortalContract {
 
   // ─── current state ─────────────────────────────────────────────────────────────────────────
 
-  isInitialized(): Promise<boolean> {
-    return this.portal.read.$initialized();
-  }
   isFrozen(): Promise<boolean> {
     return this.portal.read.$frozen();
-  }
-  async getL2Portal(): Promise<AztecAddress> {
-    return AztecAddress.fromStringUnsafe(await this.portal.read.$l2Portal());
   }
 
   async getTeeRegistry(): Promise<EthAddress> {
@@ -209,9 +203,6 @@ export class OxidePortalContract {
       this.getTeeRegistry(),
       this.getRollupVersion(),
     ]);
-    if (l2Portal.isZero()) {
-      throw new Error(`portal ${this.address} names no L2 portal (not initialized)`);
-    }
     return { l1Portal: this.address, l1ChainId: this.getChainId(), l2Token: l2Portal, teeRegistry, rollupVersion };
   }
 
@@ -269,16 +260,8 @@ export class OxidePortalContract {
 
   // ─── writes ────────────────────────────────────────────────────────────────────────────────
 
-  async initialize(l2Portal: Fr, options: WriteOptions = {}): Promise<ContractWriteResult> {
-    return await this.writeToPortal(cw => cw.initialize([l2Portal.toString()]), options);
-  }
-
   async freeze(options: WriteOptions = {}): Promise<ContractWriteResult> {
     return await this.writeToPortal(cw => cw.freeze(), options);
-  }
-
-  async renounceOwnership(options: WriteOptions = {}): Promise<ContractWriteResult> {
-    return await this.writeToPortal(cw => cw.renounceOwnership(), options);
   }
 
   async deposit(

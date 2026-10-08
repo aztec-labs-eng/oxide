@@ -77,8 +77,6 @@ interface IOxidePortal {
     external
     returns (bytes32 key, uint256 index, uint256 creditedAmount);
 
-  function initialize(bytes32 _l2Portal) external;
-
   function UNDERLYING() external view returns (IERC20);
 
   function ROLLUP_VERSION() external view returns (uint256);
