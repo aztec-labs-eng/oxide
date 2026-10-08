@@ -10,7 +10,7 @@ import type { CompleteAddress } from '@aztec-labs/stdlib/contract';
 import { computeL2ToL1MessageHash, computeNoteHashNonce, computeUniqueNoteHash } from '@aztec-labs/stdlib/hash';
 import { type PublicKeys, computeAddress, derivePublicKeyFromSecretKey, hashPublicKey } from '@aztec-labs/stdlib/keys';
 import type { NullifierMembershipWitness } from '@aztec-labs/stdlib/trees';
-import type { BlockHeader, TxEffect } from '@aztec-labs/stdlib/tx';
+import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import type { AccountInstancePreimage } from '@oxide/oxide-lib/account_address.js';
 import { type Constrained, derive, publicInput } from '@oxide/oxide-lib/constrained.js';
@@ -43,6 +43,7 @@ import {
   computeUnprocessedDepositRefundAuthMessage,
 } from '@oxide/oxide-lib/refund_auth_message.js';
 import { type RefundAuthorization, verifyRefundAuthorization } from '@oxide/oxide-lib/refund_authorization.js';
+import type { TeeTxEffect } from '@oxide/oxide-lib/tx_effect_hint.js';
 import {
   type EnclaveIdentity,
   FrozenDepositRefundFinalizationInput,
@@ -239,7 +240,7 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
     );
   }
 
-  private async validateSiloedVsUniqueNoteHash(siloedNoteHash: Fr, creationEffects: TxEffect): Promise<Fr> {
+  private async validateSiloedVsUniqueNoteHash(siloedNoteHash: Fr, creationEffects: TeeTxEffect): Promise<Fr> {
     const firstNullifier = creationEffects.nullifiers[0];
     let foundUniqueNoteHash = undefined;
     for (let i = 0; i < creationEffects.noteHashes.length; i++) {
@@ -260,7 +261,7 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
     return foundUniqueNoteHash;
   }
 
-  private validateRequiredNullifiers(requiredNullifiers: Fr[], creationEffects: TxEffect): void {
+  private validateRequiredNullifiers(requiredNullifiers: Fr[], creationEffects: TeeTxEffect): void {
     for (const requiredNullifier of requiredNullifiers) {
       if (!creationEffects.nullifiers.some(effectedNullifier => effectedNullifier.equals(requiredNullifier))) {
         throw new Error(`Required nullifier ${requiredNullifier} not found in creation effects`);
@@ -277,7 +278,10 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
   /**
    * Validates that withdrawal messages are included in the tx effect of the tx corresponding to the current operation.
    */
-  private validateWithdrawalMessageHashesInL2ToL1Msgs(withdrawalMessageHashes: Fr[], creationEffects: TxEffect): void {
+  private validateWithdrawalMessageHashesInL2ToL1Msgs(
+    withdrawalMessageHashes: Fr[],
+    creationEffects: TeeTxEffect,
+  ): void {
     for (const withdrawalMessageHash of withdrawalMessageHashes) {
       if (!creationEffects.l2ToL1Msgs.some(msg => msg.equals(withdrawalMessageHash))) {
         throw new Error(

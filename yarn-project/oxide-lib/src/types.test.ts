@@ -5,7 +5,9 @@ import {
   MAX_L2_TO_L1_MSGS_PER_TX,
   MAX_NOTE_HASHES_PER_TX,
   MAX_NULLIFIERS_PER_TX,
+  MAX_PRIVATE_LOGS_PER_TX,
   NULLIFIER_TREE_HEIGHT,
+  PRIVATE_LOG_SIZE_IN_FIELDS,
 } from '@aztec-labs/constants';
 import { poseidon2Hash } from '@aztec-labs/foundation/crypto/poseidon';
 import { Point } from '@aztec-labs/foundation/curves/grumpkin';
@@ -28,12 +30,12 @@ import { updateInlineTestData } from './testing/files.js';
 import {
   FrozenDepositRefundFinalizationInputSchema,
   FrozenNotesRefundFinalizationInputSchema,
-  MAX_TX_BLOB_FIELDS,
   MAX_TX_EFFECTS_TREE_DEPTH,
   NoteDataSchema,
   OutboxWithdrawalSchema,
   TeeSignedData,
   TokenOperationSchema,
+  TxEffectHintDataSchema,
   TxEffectsHintsSchema,
   UnprocessedDepositRefundFinalizationInputSchema,
   WithdrawalFinalizationInputSchema,
@@ -90,19 +92,30 @@ describe('attacker-controlled array caps', () => {
     );
   });
 
-  it('bounds the tx effects hints to one maximal tx and the deepest tx effects tree', () => {
-    expect(MAX_TX_BLOB_FIELDS).toBe(8475);
+  it('bounds the tx effects tree path to the deepest tree a checkpoint admits', () => {
     expect(MAX_TX_EFFECTS_TREE_DEPTH).toBe(13);
   });
 
-  it('rejects over-length txBlobFields and siblingPath arrays before validating elements', async () => {
-    const overFields = new Array(MAX_TX_BLOB_FIELDS + 1).fill(null);
-    await expect(TxEffectsHintsSchema.parseAsync({ txBlobFields: overFields })).rejects.toThrow(
-      `txBlobFields has ${MAX_TX_BLOB_FIELDS + 1} entries, exceeds max ${MAX_TX_BLOB_FIELDS}`,
-    );
+  it('rejects over-length tx effect hint arrays before validating elements', async () => {
     const overPath = new Array(MAX_TX_EFFECTS_TREE_DEPTH + 1).fill(null);
     await expect(TxEffectsHintsSchema.parseAsync({ siblingPath: overPath })).rejects.toThrow(
       `siblingPath has ${MAX_TX_EFFECTS_TREE_DEPTH + 1} entries, exceeds max ${MAX_TX_EFFECTS_TREE_DEPTH}`,
+    );
+    const bounds = [
+      ['noteHashes', MAX_NOTE_HASHES_PER_TX],
+      ['nullifiers', MAX_NULLIFIERS_PER_TX],
+      ['l2ToL1Msgs', MAX_L2_TO_L1_MSGS_PER_TX],
+      ['privateLogs', MAX_PRIVATE_LOGS_PER_TX],
+    ] as const;
+    for (const [field, max] of bounds) {
+      const over = new Array(max + 1).fill(null);
+      await expect(TxEffectHintDataSchema.parseAsync({ [field]: over })).rejects.toThrow(
+        `${field} has ${max + 1} entries, exceeds max ${max}`,
+      );
+    }
+    const overLog = new Array(PRIVATE_LOG_SIZE_IN_FIELDS + 1).fill(null);
+    await expect(TxEffectHintDataSchema.parseAsync({ privateLogs: [overLog] })).rejects.toThrow(
+      `privateLog has ${PRIVATE_LOG_SIZE_IN_FIELDS + 1} entries, exceeds max ${PRIVATE_LOG_SIZE_IN_FIELDS}`,
     );
   });
 

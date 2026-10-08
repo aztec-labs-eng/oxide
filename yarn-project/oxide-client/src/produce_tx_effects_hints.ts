@@ -1,6 +1,7 @@
 import type { BlockHash, L2Block } from '@aztec-labs/stdlib/block';
 import { type TxEffect, type TxHash, computeTxEffectMembershipWitness } from '@aztec-labs/stdlib/tx';
 
+import { toTxEffectHintData } from '@oxide/oxide-lib/tx_effect_hint.js';
 import type {
   ArchivedTxEffectsHints,
   TxBlockAnchorRelation,
@@ -88,7 +89,7 @@ async function fetchTxBlock(
 }
 
 /**
- * Rebuilds the block's tx effects tree and returns the tx's blob fields with its membership path. The root is checked
+ * Rebuilds the block's tx effects tree and returns the tx's effects with its membership path. The root is checked
  * against the header here, so a node that serves a body its header does not commit to fails loudly.
  */
 async function produceTxEffectsHints(
@@ -111,7 +112,7 @@ async function produceTxEffectsHints(
     effects,
     txEffectsHints: {
       txBlockHeader: txBlock.header,
-      txBlobFields: effects.toBlobFields(),
+      txEffect: await toTxEffectHintData(effects),
       leafIndex: witness.leafIndex,
       siblingPath: witness.siblingPath.toFields(),
     },
