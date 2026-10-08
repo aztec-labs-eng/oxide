@@ -1,8 +1,25 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
-import { type PublicRelease, publicReleasePrefix, upsertRelease } from '../composer/publish_deployment_manifest.js';
-import type { Entry } from '../composer/compose_deployment.js';
+import { type DeploymentType, type Entry, entryUnit } from '../composer/compose_deployment.js';
+import {
+  type PublicRelease,
+  publicEnvironmentPrefix,
+  publicReleasePrefix,
+  upsertEnvironmentRelease,
+  upsertRelease,
+} from '../composer/publish_deployment_manifest.js';
+import { addBridge, dependsOn, fakeAws, hex } from './fixtures.js';
+
+type Json = Record<string, unknown>;
+
+const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
+const bucket = 'oxidepoc-releases-dev-test';
 
 const entry = (deploymentId: string, updatedAt = 'first') =>
   ({ deploymentId, portal: `portal-${deploymentId}`, updatedAt }) as Entry;
@@ -63,8 +80,136 @@ test('public releases reject malformed or conflicting versions', () => {
 });
 
 test('deployment type and major version select the public release path', () => {
-  assert.equal(publicReleasePrefix('1', 'dev', 'oxide-full'), 'manifest/v1/dev');
+  assert.equal(publicEnvironmentPrefix('1', 'dev'), 'manifest/v1/dev');
+  assert.equal(publicReleasePrefix('1', 'dev', 'oxide-full'), 'manifest/v1/dev/namesystems');
   assert.equal(publicReleasePrefix('2', 'dev', 'oxide-bridge'), 'manifest/v2/dev/bridges');
-  assert.equal(publicReleasePrefix('3', 'dev', 'oxide-relayed'), 'manifest/v3/dev/relayed-bridges');
   assert.throws(() => publicReleasePrefix('v1', 'dev', 'oxide-full'), /major version/);
+  assert.throws(() => publicReleasePrefix('1', 'dev', 'oxide-relayed' as DeploymentType), /unknown deployment type/);
+});
+
+// An entry with a channel, as the composer builds it for a bridge or full deployment.
+const channelEntry = (deploymentId: string, portal: string, updatedAt = 'first') =>
+  ({ deploymentId, portal, withdrawalProtocol: 'l1-operation', updatedAt }) as Entry;
+const listed = (deploymentId: string, portal: string, updatedAt = 'first') =>
+  ({ ...channelEntry(deploymentId, portal, updatedAt), label: deploymentId }) as PublicRelease;
+const empty = { schemaVersion: '4', deployments: [] };
+
+test('the environment list has one entry per Portal, labelled by deployment ID', () => {
+  const first = upsertEnvironmentRelease(empty, channelEntry('dep-v8', '0xAA'));
+  assert.deepEqual(first, {
+    releases: { schemaVersion: '4', deployments: [listed('dep-v8', '0xAA')] },
+    release: listed('dep-v8', '0xAA'),
+  });
+  // The same deployment on its Portal replaces its entry in place, whatever the hex case.
+  const replaced = upsertEnvironmentRelease(first.releases, channelEntry('dep-v8', '0xaa', 'later'));
+  assert.deepEqual(replaced.releases.deployments, [listed('dep-v8', '0xaa', 'later')]);
+  // Another Portal is another entry, sorted by deployment ID.
+  const second = upsertEnvironmentRelease(first.releases, channelEntry('dep-v10', '0xBB'));
+  assert.deepEqual(
+    second.releases.deployments.map(item => item.label),
+    ['dep-v8', 'dep-v10'],
+  );
+});
+
+test('the environment list rejects a Portal under another deployment and a deployment on another Portal', () => {
+  const { releases } = upsertEnvironmentRelease(empty, channelEntry('dep-v8', '0xAA'));
+  assert.throws(() => upsertEnvironmentRelease(releases, channelEntry('dep-v9', '0xaa')), /Portal 0xaa is already listed as dep-v8/);
+  assert.throws(() => upsertEnvironmentRelease(releases, channelEntry('dep-v8', '0xBB')), /dep-v8 is already listed for Portal 0xAA/);
+  assert.throws(() => upsertEnvironmentRelease(empty, entry('dep-v8')), /dep-v8 has no channel/);
+});
+
+test('the environment list must be a v4 envelope with deployment-ID labels and unique Portals', () => {
+  const next = channelEntry('dep-v10', '0xCC');
+  assert.throws(() => upsertEnvironmentRelease([], next), /environment releases must be an object/);
+  assert.throws(() => upsertEnvironmentRelease({ deployments: [] }, next), /unsupported schemaVersion/);
+  assert.throws(() => upsertEnvironmentRelease({ schemaVersion: '4' }, next), /deployments must be an array/);
+  assert.throws(
+    () => upsertEnvironmentRelease({ schemaVersion: '4', deployments: [{ ...listed('dep-v8', '0xAA'), label: 'v1.0.0' }] }, next),
+    /not labelled by its deployment ID/,
+  );
+  assert.throws(
+    () => upsertEnvironmentRelease({ schemaVersion: '4', deployments: [listed('dep-v8', '0xAA'), listed('dep-v9', '0xaa')] }, next),
+    /duplicate Portal 0xaa/,
+  );
+});
+
+// The command against a fake S3: which public files each kind of deployment writes, and which it never touches.
+test('publishing writes the category files for every deployment and the environment list for those with a channel', t => {
+  const fake = mkdtempSync(path.join(os.tmpdir(), 'oxide-manifest-test-'));
+  t.after(() => rmSync(fake, { recursive: true, force: true }));
+  const catalog = fakeAws(fake);
+  const { ref: bridgeRef } = addBridge(catalog, 'brg-v7');
+  const compose = (deploymentId: string, deploymentType: DeploymentType, portal: string, channel: boolean) =>
+    catalog.addRecord(entryUnit, deploymentId, {
+      stage: 'composed',
+      requires: { bridge: dependsOn(catalog, 'exact', bridgeRef) },
+      entry: {
+        deploymentId,
+        bridgeId: 'brg-v7',
+        deploymentType,
+        warnings: [],
+        gitSha: 'a'.repeat(40),
+        deployedAt: 'first',
+        updatedAt: 'first',
+        portal,
+        ...(channel ? { withdrawalProtocol: 'l1-operation' } : {}),
+      },
+    });
+  const publish = (deploymentId: string) =>
+    spawnSync(process.execPath, [cli, 'publish_deployment_manifest', deploymentId, '1', bucket, 'dev'], {
+      encoding: 'utf8',
+      env: { ...process.env, ...catalog.env, TARGET_ENVIRONMENT: 'dev', AWS_REGION: 'eu-west-2' },
+    });
+  const publicKeys = () => catalog.keys().filter(key => key.startsWith('manifest/')).sort();
+  const read = (key: string) => catalog.read(key);
+  const labels = (key: string) => (read(key).deployments as Json[]).map(item => item.label);
+  const bridges = ['manifest/v1/dev/bridges/current.json', 'manifest/v1/dev/bridges/releases.json'];
+  const namesystems = ['manifest/v1/dev/namesystems/current.json', 'manifest/v1/dev/namesystems/releases.json'];
+  const environment = 'manifest/v1/dev/releases.json';
+
+  // A bridge without a channel: the bridges files only.
+  compose('dep-v7', 'oxide-bridge', hex('1', 40), false);
+  let result = publish('dep-v7');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(publicKeys(), bridges);
+  assert.match(result.stdout, /Published: https:\/\/oxide\.dev\.zk\.money\/v1\/dev\/bridges\/releases\.json/);
+  assert.match(result.stdout, /Published: https:\/\/oxide\.dev\.zk\.money\/v1\/dev\/bridges\/current\.json/);
+  assert.equal(read(bridges[0]!).label, 'v1.0.0');
+
+  // A bridge with a channel: the bridges files and the environment list, labelled by deployment ID.
+  compose('dep-v8', 'oxide-bridge', hex('2', 40), true);
+  result = publish('dep-v8');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(publicKeys(), [...bridges, environment]);
+  assert.deepEqual(labels(bridges[1]!), ['v1.0.0', 'v1.0.1']);
+  assert.equal(read(bridges[0]!).label, 'v1.0.1');
+  assert.deepEqual(labels(environment), ['dep-v8']);
+  assert.match(result.stdout, /Published: https:\/\/oxide\.dev\.zk\.money\/v1\/dev\/releases\.json/);
+
+  // A full deployment: the namesystems files and the environment list; nothing at the environment's current.json.
+  compose('dep-v9', 'oxide-full', hex('3', 40), true);
+  result = publish('dep-v9');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(publicKeys(), [...bridges, ...namesystems, environment]);
+  assert.equal(read(namesystems[0]!).label, 'v1.0.0');
+  assert.deepEqual(labels(environment), ['dep-v8', 'dep-v9']);
+  assert.equal((read(environment).deployments as Json[])[1]!.deploymentType, 'oxide-full');
+
+  // Republishing an unchanged entry leaves every file as it is.
+  result = publish('dep-v9');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Unchanged: https:\/\/oxide\.dev\.zk\.money\/v1\/dev\/namesystems\/releases\.json/);
+  assert.match(result.stdout, /Unchanged: https:\/\/oxide\.dev\.zk\.money\/v1\/dev\/releases\.json/);
+  assert.doesNotMatch(result.stdout, /Published/);
+
+  // Another deployment claiming dep-v8's Portal is rejected before any file changes.
+  compose('dep-v10', 'oxide-bridge', hex('2', 40), true);
+  const before = publicKeys().map(key => [key, JSON.stringify(read(key))]);
+  result = publish('dep-v10');
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /already listed as dep-v8/);
+  assert.deepEqual(
+    publicKeys().map(key => [key, JSON.stringify(read(key))]),
+    before,
+  );
 });
