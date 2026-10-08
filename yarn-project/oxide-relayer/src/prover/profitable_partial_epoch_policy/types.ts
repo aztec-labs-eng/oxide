@@ -44,14 +44,14 @@ export interface EarlySubmitPolicy {
 }
 
 /**
- * Aggregate profit of claiming every prover-tipped message across a fed range of checkpoints. Every value is USD
+ * Aggregate profit of claiming the prover-tipped messages across a fed range of checkpoints. Every value is USD
  * scaled to 18 decimals: the price oracle values the gas in ETH and each reward in the token of the portal that
  * pays it.
  */
 export interface ProverProfitEstimate {
   // Net profit: total reward value − total gas cost value − proving cost value.
   profit: bigint;
-  // Prover tips + subsidy across all claims, valued in USD at the price of each portal's token.
+  // Prover tips + subsidy across the counted claims, valued in USD at the price of each portal's token.
   rewardValue: bigint;
   // Cost of the gas of the epoch proof submission and of the claim transactions, valued in USD.
   gasCostValue: bigint;
@@ -59,6 +59,6 @@ export interface ProverProfitEstimate {
   provingCostValue: bigint;
   // Gas units of the epoch proof submission and of the claim transactions.
   gas: bigint;
-  // Number of claimable messages found.
+  // Number of counted claims. A claim whose reward does not pay for its gas at the max fee per gas is not counted.
   claimCount: number;
 }
