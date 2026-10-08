@@ -7,8 +7,9 @@ account (`537528034684`, `eu-west-2`) under `oxide.dev.zk.money`, on Sepolia. Th
 `chain` block (chain ID, genesis hash, and the Aztec Registry and its code hash)
 is the L1 every unit of the environment deploys against; Terraform here does not
 read it. Each bridge seed chooses its L2 by rollup version, and units that work
-together (a bridge, its channel, relayer and resolver operator) must share it. The root reads
-the existing public hosted zone and owns records for the domain and certificate
+together (a bridge, its channel and resolver operator) must share it. A relayer
+selects one L2 from a pinned public entry. The root reads the existing public
+hosted zone and owns records for the domain and certificate
 validation for the shared TEE wildcard.
 It does not create or
 delegate a hosted zone, deploy contracts, publish a manifest document, or
@@ -64,11 +65,12 @@ uses `/manifest` as its S3 origin path. Thus a request for
 `https://oxide.dev.zk.money/v1/dev/releases.json` maps to
 `s3://<releases-bucket>/manifest/v1/dev/releases.json`. The separate manifest
 publisher writes `releases.json` with `schemaVersion: "4"` and a `deployments`
-array. It writes a separate `current.json` there, or under `bridges/` and
-`relayed-bridges/` for those
-deployment types. The path's major version is supplied by `OXIDE_MAJOR_VERSION`
-(default `1`); the publisher assigns each new deployment ID a `vX.Y.Z` label
-from the versions already in that `releases.json`. This root
+array. Bridge entries use `v1/dev/bridges/{releases,current}.json`; full entries
+use `v1/dev/namesystems/{releases,current}.json`. Those category releases have
+`vX.Y.Z` labels. A bridge with a channel or a full entry also appears in the
+environment's `v1/dev/releases.json` under its deployment ID, for relayers.
+Nothing writes `v1/dev/current.json`. The path's major version is supplied by
+`OXIDE_MAJOR_VERSION` (default `1`). This root
 does not create or manage any object under `manifest/`; the publisher can update it
 without a later Terraform run restoring old content. The CloudFront bucket
 policy permits the distribution to read `manifest/*` only, and the KMS key

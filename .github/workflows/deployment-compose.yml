@@ -65,7 +65,7 @@ on:
         description: Deployment type; it decides which receipt references are required
         required: true
         type: choice
-        options: [oxide-bridge, oxide-relayed, oxide-full]
+        options: [oxide-bridge, oxide-full]
       bridge_reference:
         description: Bridge receipt reference JSON
         required: true
@@ -95,7 +95,7 @@ on:
         required: false
         type: string
       smoke_evidence:
-        description: Smoke evidence JSON emitted by the plan job (oxide-full, when a deposit-path unit moved)
+        description: Smoke evidence JSON emitted by the plan job when a full entry needs a fresh smoke
         required: false
         type: string
 
@@ -155,7 +155,7 @@ jobs:
       - name: Build deployment tools
         run: corepack yarn deploy:build
       - name: Load deployment settings
-        run: node deployer/dist/cli.js load_aws_params --github-env RELEASE_BUCKET DEPLOYMENT_MIN_RELAYER_BALANCE_WEI
+        run: node deployer/dist/cli.js load_aws_params --github-env RELEASE_BUCKET
       - name: Set up public sealed RPC probe dependencies
         uses: ./.github/actions/setup-yarn-project-dependencies
       - name: Build public sealed RPC probe

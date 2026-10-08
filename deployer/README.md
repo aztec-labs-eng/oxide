@@ -38,10 +38,14 @@ The former command names `build_l1_contracts`, `build_l2_contracts`, and
 
 `publish_deployment_manifest DEPLOYMENT_ID MAJOR_VERSION BUCKET ENVIRONMENT
 [--bump minor|patch]` publishes the composed entry under the `vX` public path.
+Bridge entries go to `bridges/releases.json` and `bridges/current.json`; full
+entries go to `namesystems/releases.json` and `namesystems/current.json`.
+An entry with a channel also goes to the environment's `releases.json`, labelled
+by its deployment ID for relayers. The environment has no `current.json`.
 The first entry for major version `X` is labelled `vX.0.0`. Each new deployment
 ID gets the next patch version by default; `--bump minor` increments the minor
 version and resets the patch to zero. Republishing an existing deployment ID
-keeps its label. The publisher reads versions from that path's `releases.json`.
+keeps its label. The publisher reads versions from the category's `releases.json`.
 It writes `{ "schemaVersion": "4", "deployments": [...] }` for both new and
 existing release lists.
 
@@ -49,9 +53,11 @@ existing release lists.
 unit shares: a lowercase DNS label of at most 32 characters, using letters,
 digits and internal hyphens. For example, `brg-sky-v3` is valid for any kind.
 The coordinator takes a shared `unit_tag` of 1–15 characters, such as `sky-v3`,
-and defaults to IDs `brg-<tag>`, `chn-<tag>`, `flt-<tag>`, `rly-<tag>`,
-`ns-<tag>` and `dep-<tag>` when no ID override is supplied. The command prints the ID or, with `--mixer`, the unit's
-Etherplan mixer `oxide/<environment>/<ID>` in `TARGET_ENVIRONMENT`.
+and defaults to IDs `brg-<tag>`, `chn-<tag>`, `flt-<tag>`, `acc-<tag>`,
+`nc-<tag>`, `rop-<tag>` and `dep-<tag>` when no ID override is supplied.
+Relayers are deployed separately with their own IDs. The command prints the ID
+or, with `--mixer`, the unit's Etherplan mixer `oxide/<environment>/<ID>` in
+`TARGET_ENVIRONMENT`.
 Bash scripts and workflows call it instead of carrying their own regexes;
 `lib/unit_id.ts` owns the grammar, and `test_unit_id` checks the literal
 copies in Terraform, shell and the registrar against it. Every unit's
@@ -61,7 +67,7 @@ a publish step writes a revision only when the stage, dependencies or facts
 changed and `current.json` still names the revision prepare saw.
 
 Relayer deployment uses TypeScript commands `relayer_prepare`,
-`relayer_current_refs`, `relayer_check_inputs`, `relayer_check_secrets`,
+`relayer_check_inputs`, `relayer_check_secrets`,
 `relayer_publish_image`, `relayer_start`, `relayer_restart`, `relayer_check`,
 `relayer_publish_deployed`, and `relayer_publish_verified` for receipt
 resolution, validation, AWS operations, and receipt publication. Bash scripts `build_relayer_image`,
@@ -255,11 +261,15 @@ per-L2 `L2_AZTEC_NODE_URL` when one is set, else `AZTEC_NODE_URL`. It checks tha
 the node serves that rollup version. A channel serves one L2, which is part of
 its anchor.
 
-`names_smoke` runs the funded end-to-end smoke against one set of accounts,
-name-core, operator and relayer revisions. The composer requires fresh smoke
-evidence for a full entry when its bridge, accounts, name-core or operator moved
-since the last smoke (`compose_deployment ... --smoke EVIDENCE`); a relayer
-revision keeps the last evidence.
+`names_smoke` runs registration and CCIP checks against one set of accounts,
+name-core and operator revisions. It takes an optional verified relayer ref for
+the funded-deposit step; the relayer is not an entry dependency or part of the
+smoke state identity. The composer discovers a serving relayer from the catalog,
+its public releases list and its recorded policy. Without one, smoke records a
+skipped deposit and the full entry carries `funded-deposit-smoke-skipped`.
+Fresh evidence is required when the bridge, accounts, name-core or operator
+moves, or when a relayer begins serving a previously skipped Portal. A passed
+deposit checks that its sweep went through the entry's channel executor.
 
 `build_tee_host_bundle OUTPUT_FILE` packages the fixed host executable and
 four systemd units into a repeatable tar.gz archive.
