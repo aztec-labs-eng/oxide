@@ -293,7 +293,7 @@ describe.each(SOURCES)('migration from $id', source => {
     [user, counterparty]: [AztecAddress, AztecAddress],
   ) {
     const { destination } = deposit;
-    const credited = funded - destination.depositFee - destination.fpcFundingCut;
+    const credited = funded - destination.depositFee;
     const headDeposit = await step(
       scenarioContext,
       'find the head deposit with its exact credited amount',

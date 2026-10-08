@@ -1,6 +1,6 @@
 // Head's destinations: one head portal for each L1 underlying, and the deposit route into it. The migration flow reads
-// only the `Destination` data, so it does not depend on the token or on how the portal was deployed. Today a suite
-// deploys one portal per label. When the portal factory lands, the factory supplies the same list.
+// only the `Destination` data, so it does not depend on the token or on how the portal was deployed. A suite deploys
+// one portal for each label.
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
@@ -38,8 +38,6 @@ export interface Destination {
   depositSubsidy: Address;
   /** The sweep fee that a deposit SIPA keeps for the relayer. */
   depositFee: bigint;
-  /** The cut that the portal sends to the FPC funder on each deposit. */
-  fpcFundingCut: bigint;
 }
 
 /**
@@ -100,7 +98,6 @@ export class HeadDestinations {
         depositSipaImplementation: depositSIPAImplementation,
         depositSubsidy: portal.depositSubsidyAddress.toString() as Address,
         depositFee,
-        fpcFundingCut: await portal.portal.getFpcFundingCut(),
       });
     }
     return new HeadDestinations(head, publicClient, destinations);
