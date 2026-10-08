@@ -12,16 +12,18 @@ tee/v1/bridges/<l1-chain-id>/<lowercase-portal-address>/release.json
 
 ## Destination setup
 
-The [public registry Terraform root](public_registry/) creates a dedicated bucket, CloudFront endpoint, and narrow publishing role **in the existing AWS account**. It is separate from the environment root, so there is one registry even if several deployment environments share or feed it. S3 public access stays blocked; CloudFront can read only `tee/v1/*`. The publisher can write and read back only that prefix. The workflow switches from the source environment's AWS role to this role after staging and verifying private bytes.
+The [public registry Terraform root](../public_registry/) creates a dedicated bucket, CloudFront endpoint, and narrow publishing role **in the existing AWS account**. It is separate from the environment root, so there is one registry even if several deployment environments share or feed it. S3 public access stays blocked; CloudFront can read only `tee/v1/*`. The publisher can write and read back only that prefix. The workflow switches from the source environment's AWS role to this role after staging and verifying private bytes.
 
 Apply this root once in the account selected for the registry. Supply `account_id`, `aws_region`, and the GitHub deployment environments allowed to publish. The account must already have the GitHub Actions OIDC provider used by the existing deployment role. Configure its S3 backend against the existing state bucket before applying; no public registry resources are applied by the publication workflow. Terraform outputs the bucket, region, account ID, publishing role ARN, and CloudFront base URL.
+
+The backend key remains `tee/public-registry/terraform.tfstate` after moving the root to `infra/public_registry`; keep using the existing state bucket and key for an already deployed registry.
 
 For example, with credentials for that account and an existing Terraform state bucket:
 
 ```sh
-terraform -chdir=infra/tee/public_registry init \
+terraform -chdir=infra/public_registry init \
   -backend-config="bucket=<existing-state-bucket>" -backend-config="region=<region>"
-terraform -chdir=infra/tee/public_registry plan \
+terraform -chdir=infra/public_registry plan \
   -var="account_id=<existing-account-id>" -var="aws_region=<region>" \
   -var='source_environments=["sky-staging"]'
 ```
