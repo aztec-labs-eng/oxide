@@ -159,8 +159,6 @@ export async function deployDepositL1(
   });
   const portal = await deployOxidePortal(l1Client, {
     owner,
-    fpcFunder: EthAddress.random(),
-    fpcFundingCut: 0n,
     teeRegistry: teeRegistry.address,
     underlying: EthAddress.fromString(token),
     registry: EthAddress.fromString(args.aztec.registry),

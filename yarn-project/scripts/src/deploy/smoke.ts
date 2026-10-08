@@ -105,8 +105,7 @@ export async function smokeCommand(argv: string[]): Promise<void> {
     );
   }
   const tokenAddr = entry.token as `0x${string}`;
-  // Size the send on top of the portal's FPC funding cut so DEFAULT_AMOUNT lands on L2 whatever the cut is.
-  const amount = DEFAULT_AMOUNT + (await portal.getFpcFundingCut());
+  const amount = DEFAULT_AMOUNT;
 
   // ──────────────────────────────────────────────────────────────────────
   // Check 2: deposit → transfer → balance
@@ -161,7 +160,6 @@ export async function smokeCommand(argv: string[]): Promise<void> {
   if (!depositEvent) {
     throw new Error('Could not locate Deposit event in L1 receipt.');
   }
-  // The event amount is the L2-credited amount: the sent amount minus the portal's FPC funding cut.
   const { leafIndex: messageLeafIndex, messageKey, amount: creditedAmount } = depositEvent;
 
   console.log('  Waiting for L1→L2 message to become consumable...');

@@ -29,10 +29,9 @@ abstract contract SkyHelpers is OxidePortalBase {
 
   uint256 internal withdrawalCount;
 
-  function _newPortal(address _underlying, uint256 _cut) internal returns (OxidePortal) {
+  function _newPortal(address _underlying) internal returns (OxidePortal) {
     return new OxidePortal(
       OWNER,
-      OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: _cut}),
       teeRegistry,
       IERC20(_underlying),
       IRegistry(address(registry)),
@@ -128,8 +127,6 @@ abstract contract SkyHelpers is OxidePortalBase {
 }
 
 abstract contract SkyTestBase is SkyHelpers {
-  uint256 internal constant DAI_PORTAL_CUT = 0.5 ether;
-
   address internal constant RECIPIENT = address(0xBEEF);
   address internal constant RELAYER = address(0xCAFE);
 
@@ -144,7 +141,6 @@ abstract contract SkyTestBase is SkyHelpers {
   SkyEscrowFactory internal escrowFactory;
 
   function setUp() public virtual override {
-    fpcFundingCut = DAI_PORTAL_CUT;
     super.setUp();
 
     dai = underlying;
@@ -158,7 +154,7 @@ abstract contract SkyTestBase is SkyHelpers {
     _registerSigner();
     _initializePortal(portal, L2_PORTAL);
 
-    sUsdsPortal = _newPortal(address(sUsds), 0);
+    sUsdsPortal = _newPortal(address(sUsds));
     _initializePortal(sUsdsPortal, SUSDS_L2_PORTAL);
 
     skyExecutor = new SkyWithdrawalExecutor(sUsdsPortal, _skyRoute());

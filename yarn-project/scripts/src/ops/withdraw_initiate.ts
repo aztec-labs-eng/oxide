@@ -44,7 +44,7 @@ async function main() {
     l2TokenAddress: deployment.l2Token,
   });
   await syncDeposits(ctx, fromAlias);
-  const { accounts, wallet, node, teeSigner, portal, l2Token } = ctx;
+  const { accounts, wallet, node, teeSigner, l2Token } = ctx;
   await assertPlainWithdrawalExecutorBinding(ctx.l1Client, deployment);
   const from = accounts[fromAlias];
   const userPayload = encodePlainWithdrawalPayload({ recipient: l1Recipient, relayerTip: processorTip });
@@ -62,8 +62,6 @@ async function main() {
       { kind: 'withdraw', from: from.address, executor: deployment.executor, userPayload, amount, proverTip },
     ],
     plainWithdrawalExecutor: deployment.executor,
-    fpcFundingCut: await portal.getFpcFundingCut(),
-    portalFrozen: await portal.isFrozen(),
     resolveSpendMetadata: nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),
     resolveDepositSpendMetadata: () => buildSpendMetadataFor(fromAlias, TxHash.zero()),
   });

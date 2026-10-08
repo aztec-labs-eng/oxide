@@ -167,8 +167,6 @@ export async function submit(
     /** Mining-wait options for the final send (timeout, poll interval). */
     wait?: WaitOpts;
     plainWithdrawalExecutor?: EthAddress;
-    fpcFundingCut?: bigint;
-    portalFrozen?: boolean;
   },
 ): Promise<SubmitResult> {
   const {
@@ -182,14 +180,12 @@ export async function submit(
     collectStats,
     wait,
     plainWithdrawalExecutor,
-    fpcFundingCut,
-    portalFrozen = false,
   } = args;
   if (operations.length === 0) {
     throw new Error('submit called with no operations');
   }
   const withdrawOps = operations.filter(isWithdrawOperation);
-  assertPlainWithdrawals(withdrawOps, { plainWithdrawalExecutor, fpcFundingCut, portalFrozen });
+  assertPlainWithdrawals(withdrawOps, { plainWithdrawalExecutor });
   const { wallet, chain } = ctx;
 
   // Per-op authwit nonces are fixed up front: the witness signs the exact call args, so the sim and real
@@ -378,22 +374,17 @@ export type PlainWithdrawalOperation = Pick<
  */
 export function assertPlainWithdrawals(
   withdrawals: PlainWithdrawalOperation[],
-  args: { plainWithdrawalExecutor?: EthAddress; fpcFundingCut?: bigint; portalFrozen?: boolean },
+  args: { plainWithdrawalExecutor?: EthAddress },
 ): void {
-  const { plainWithdrawalExecutor, fpcFundingCut, portalFrozen = false } = args;
+  const { plainWithdrawalExecutor } = args;
   for (const withdrawal of withdrawals) {
     if (!plainWithdrawalExecutor || !withdrawal.executor.equals(plainWithdrawalExecutor)) {
       continue;
-    }
-    if (fpcFundingCut === undefined) {
-      throw new Error('Plain withdrawals require the current Portal funding cut.');
     }
     assertPlainWithdrawalTip(
       withdrawal.amount,
       withdrawal.proverTip,
       decodePlainWithdrawalPayload(withdrawal.userPayload).relayerTip,
-      fpcFundingCut,
-      portalFrozen,
     );
   }
 }

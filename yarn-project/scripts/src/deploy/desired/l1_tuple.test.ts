@@ -18,7 +18,6 @@ const INPUTS: TupleInputs = {
   nameRegistry: A(0x7777),
   sipaFactory: A(0x8888),
   fpcBeneficiary: `0x${'ab'.repeat(32)}`,
-  fpcFundingCut: 10n ** 17n,
   txAmountCap: 2583n * 10n ** 18n,
   rate: (50_000n * 10n ** 18n) / 86_400n,
   globalLimit: 50_000n * 10n ** 18n,

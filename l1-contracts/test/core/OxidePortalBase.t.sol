@@ -82,7 +82,6 @@ abstract contract OxidePortalBase is Test {
 
   address internal constant OWNER = address(0x0FFE);
   address internal constant USER = address(0xA11CE);
-  address internal constant FPC_FUNDER = address(0xF9C);
   address internal constant PROCESSOR = address(0x9120);
 
   address internal constant FEE_BENEFICIARY = address(0xD819);
@@ -90,7 +89,6 @@ abstract contract OxidePortalBase is Test {
   uint256 internal constant REGISTRATION_FEE = 5 ether;
   uint256 internal constant REGISTRATION_FUNDER_CUT = REGISTRATION_FEE - REGISTRATION_SWEEP_FEE;
 
-  uint256 internal fpcFundingCut;
   uint256 internal constant TEST_TEE_PK = 0xA11;
   address internal constant TEST_TEE_SIGNER = 0x563Bd9e11d18b6eA60c2f159F8D3062d30E8039e;
 
@@ -208,7 +206,6 @@ abstract contract OxidePortalBase is Test {
   function _buildPortal(address _underlying) internal returns (OxidePortal) {
     return new OxidePortal(
       OWNER,
-      OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
       teeRegistry,
       IERC20(_underlying),
       IRegistry(address(registry)),

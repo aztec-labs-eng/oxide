@@ -70,7 +70,7 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
 
   function test_GivenADeposit_ThenTheMeasuredCreditIsWhatThePortalCredits() external {
     bytes memory cd = _sweepCd(_fundedSIPA("credit"), _depositIntent("credit"));
-    assertEq(_creditedBy(cd), DEPOSIT - DEPOSIT_FEE - portal.FPC_FUNDING_CUT(), "the portal delta is the credit");
+    assertEq(_creditedBy(cd), DEPOSIT - DEPOSIT_FEE, "the portal delta is the credit");
   }
 
   function _assertPaidAsWithoutAMinimum(bytes memory _cd, uint256 _margin) internal {

@@ -82,7 +82,7 @@ describe('buildCctpBridgeOnWithdraw', () => {
     const args = await bridgeArgs();
 
     expect(() => buildCctpBridgeOnWithdraw({ ...args, relayerTip: ESCROW_FUNDING })).toThrow(
-      `relayerTip (${ESCROW_FUNDING}) must be below the escrow funding of amount - proverTip - fpcFundingCut - withdrawalRelayerTip (${ESCROW_FUNDING})`,
+      `relayerTip (${ESCROW_FUNDING}) must be below the escrow funding of amount - proverTip - withdrawalRelayerTip (${ESCROW_FUNDING})`,
     );
   });
 
@@ -220,7 +220,6 @@ async function bridgeArgs(): Promise<CctpBridgeOnWithdrawArgs> {
     amount: 100n * DAI,
     withdrawalRelayerTip: 1n * DAI,
     proverTip: 1n * DAI,
-    fpcFundingCut: 0n,
     destination: cctpEvmDestination('base'),
     recipient: EthAddress.random(),
     minFinalityThreshold: CctpFinality.Fast,
@@ -239,7 +238,6 @@ function quoteArgs(
     amount: escrowFunding,
     withdrawalRelayerTip: 0n,
     proverTip: 0n,
-    fpcFundingCut: 0n,
     relayerTip,
     minFinalityThreshold: CctpFinality.Fast,
     destination,

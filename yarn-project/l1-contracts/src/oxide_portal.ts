@@ -179,15 +179,6 @@ export class OxidePortalContract {
   getTxAmountCap(): Promise<bigint> {
     return this.portal.read.TX_AMOUNT_CAP();
   }
-  @memoize
-  async getFpcFunder(): Promise<EthAddress> {
-    return EthAddress.fromString(await this.portal.read.FPC_FUNDER());
-  }
-  @memoize
-  getFpcFundingCut(): Promise<bigint> {
-    return this.portal.read.FPC_FUNDING_CUT();
-  }
-
   getChainId(): bigint {
     if (!this.client.chain) {
       throw new Error('OxidePortalContract: viem client has no `chain` configured');

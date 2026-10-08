@@ -51,8 +51,6 @@ contract DeployOxideTest is OxidePortalBase {
     DeployOxide.Deployment memory d = deploy.run();
 
     assertEq(address(OxidePortal(d.portal).UNDERLYING()), address(underlying));
-    assertEq(OxidePortal(d.portal).FPC_FUNDER(), d.fpcFunder);
-    assertEq(OxidePortal(d.portal).FPC_FUNDING_CUT(), 10e16);
     assertEq(IFPCFunder(d.fpcFunder).L2_BENEFICIARY(), bytes32(uint256(0xFBC)));
     assertEq(address(IFPCFunder(d.fpcFunder).FEE_ASSET()), address(feeAsset));
     assertEq(address(IFPCFunder(d.fpcFunder).FEE_JUICE_PORTAL()), address(0xFEEB));

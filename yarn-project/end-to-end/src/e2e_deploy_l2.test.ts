@@ -28,8 +28,6 @@ test('the production L2 tuple publishes the token and recovers a lost L1 respons
   });
   const portal = await deployOxidePortal(l1Client, {
     owner,
-    fpcFunder: owner,
-    fpcFundingCut: 0n,
     teeRegistry: teeRegistry.address,
     underlying: owner,
     registry: l1ContractAddresses.registryAddress,

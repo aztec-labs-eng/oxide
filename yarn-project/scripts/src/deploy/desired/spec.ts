@@ -140,7 +140,6 @@ export const ManagedLabelSchema = z.strictObject({
   owner: NonzeroAddress,
   postDeployOwner: NonzeroAddress.optional(),
   claimFpc: z.strictObject({ classId: AztecField, passwordHash: SecretRefSchema, salt: AztecField }),
-  fpcFundingCut: Uint,
   caps: z.strictObject({ txAmountCap: Uint128, rate: Uint, globalLimit: Uint }),
   deposits: z
     .strictObject({

@@ -241,8 +241,6 @@ export class Portal {
         return { ownerAddressPreimage, masterNullifierHidingKey };
       },
       plainWithdrawalExecutor: this.plainWithdrawalExecutorAddress,
-      fpcFundingCut: await this.portal.getFpcFundingCut(),
-      portalFrozen: !(await this.portal.getFreezeArchive()).equals(Fr.ZERO),
     });
     const payloads = operations
       .filter((operation): operation is Extract<l2Ops.Operation, { kind: 'withdraw' }> => operation.kind === 'withdraw')

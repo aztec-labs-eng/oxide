@@ -25,8 +25,6 @@ export interface EscrowWithdrawalArgs {
   /** DAI the executor pays the relayer that finalizes the withdrawal on L1. */
   withdrawalRelayerTip: bigint;
   proverTip: bigint;
-  /** The portal's `FPC_FUNDING_CUT`, which it takes from the withdrawal before it pays the executor. */
-  fpcFundingCut: bigint;
   /** Signs the escrow's recovery: ERC-1271 if it has code, else an EOA `personal_sign`. */
   recoveryAccount: EthAddress;
   /** DAI the escrow pays the relayer that calls `deployAndExecute`. */
@@ -66,19 +64,18 @@ type EscrowDeployment<TEscrowArgs> = {
 
 export type EscrowFundingArgs = Pick<
   EscrowWithdrawalArgs,
-  'amount' | 'withdrawalRelayerTip' | 'proverTip' | 'fpcFundingCut' | 'relayerTip'
+  'amount' | 'withdrawalRelayerTip' | 'proverTip' | 'relayerTip'
 >;
 
 /** The DAI the withdrawal leaves at the escrow. Throws if `relayerTip` is not below it. */
 export function checkedEscrowFunding(args: EscrowFundingArgs): bigint {
   // The factory only executes above the tip, so a tip at or above the funding would leave the operation deferring.
-  // A frozen portal takes no cut, so the escrow gets at least this.
-  const executorAmount = plainWithdrawalExecutorAmount(args.amount, args.proverTip, args.fpcFundingCut, false);
+  const executorAmount = plainWithdrawalExecutorAmount(args.amount, args.proverTip);
   const funding = executorAmount - args.withdrawalRelayerTip;
   if (args.relayerTip >= funding) {
     throw new Error(
       `relayerTip (${args.relayerTip}) must be below the escrow funding of ` +
-        `amount - proverTip - fpcFundingCut - withdrawalRelayerTip (${funding})`,
+        `amount - proverTip - withdrawalRelayerTip (${funding})`,
     );
   }
   return funding;

@@ -38,7 +38,6 @@ import { waitForL1 } from '../test_utils/l1/l1.js';
 import {
   AMOUNT,
   DOMAIN_OWNER,
-  FPC_CUT,
   MetadataMigrationHarness,
   type MigrationScenario,
   RELAYER_ADDRESS,
@@ -336,7 +335,7 @@ export function describeMetadataMigration(
         expect(deposits).toHaveLength(1);
         const [deposit] = deposits;
         logger.info('Migration settled on L1');
-        const amount = AMOUNT - sourceTip - METADATA_UPDATE_SWEEP_FEE - FPC_CUT;
+        const amount = AMOUNT - sourceTip - METADATA_UPDATE_SWEEP_FEE;
         expect(deposit.args.amount).toBe(amount);
         expect(await getUserRecord(publicClient, destinationRegistry, owner)).toEqual(record);
         if (schema === 'v2') {
@@ -365,7 +364,6 @@ export function describeMetadataMigration(
           relayerBalanceBefore + METADATA_UPDATE_SWEEP_FEE + sourceTip,
         );
         expect(await destination.getPortalBalance()).toBe(amount);
-        expect(await source.token.read.balanceOf([destination.fpcFunderAddress.toString()])).toBe(FPC_CUT);
         const transfers = await source.token.getEvents.Transfer({ to: sipa }, { fromBlock: 0n });
         expect(transfers).toHaveLength(1);
         expect(transfers[0].args.from?.toLowerCase()).toBe(

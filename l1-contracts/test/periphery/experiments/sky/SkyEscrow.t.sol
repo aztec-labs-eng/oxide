@@ -62,7 +62,7 @@ contract SkyEscrowTest is SkyTestBase {
   }
 
   function test_GivenAnExecutorOfAnotherPortal_WhenTheFactoryIsBuilt_ThenReverts() external {
-    SkyWithdrawalExecutor other = new SkyWithdrawalExecutor(_newPortal(address(sUsds), 0), _skyRoute());
+    SkyWithdrawalExecutor other = new SkyWithdrawalExecutor(_newPortal(address(sUsds)), _skyRoute());
     vm.expectRevert(SkyErrors.SkyEscrow__ExecutorPortalMismatch.selector);
     new SkyEscrowFactory(_skyRoute(), portal, sUsdsPortal, other);
   }
@@ -86,9 +86,8 @@ contract SkyEscrowTest is SkyTestBase {
     vm.prank(RELAYER);
     portal.withdraw(_daiWithdrawArgs(amount, abi.encode(escrow, releaseTip), abi.encode(RELAYER, address(0))));
 
-    uint256 escrowed = amount - DAI_PORTAL_CUT - releaseTip;
+    uint256 escrowed = amount - releaseTip;
     assertEq(dai.balanceOf(escrow), escrowed, "the release pays the escrow in dai");
-    assertEq(dai.balanceOf(FPC_FUNDER), DAI_PORTAL_CUT, "the DAI portal takes its withdrawal cut");
     assertEq(escrow.code.length, 0, "the escrow is not deployed yet");
 
     uint256 expectedShares = sUsds.convertToShares(escrowed - ESCROW_TIP);
@@ -106,7 +105,6 @@ contract SkyEscrowTest is SkyTestBase {
     assertEq(dai.balanceOf(escrow), 0, "the run empties the escrow");
     assertEq(sUsds.balanceOf(escrow), 0);
     assertEq(usds.balanceOf(escrow), 0);
-    assertEq(dai.balanceOf(FPC_FUNDER), DAI_PORTAL_CUT, "the sUSDS portal takes no deposit cut");
   }
 
   function test_GivenAnUnstake_WhenTheReleaseAndTheRunLand_ThenTheDaiIsDepositedIntoTheDaiPortal() external {
@@ -125,15 +123,12 @@ contract SkyEscrowTest is SkyTestBase {
 
     uint256 portalBefore = dai.balanceOf(address(portal));
     vm.expectEmit(true, false, false, false, address(portal));
-    emit Deposit(RECIPIENT_COMMITMENT, escrowed - ESCROW_TIP - DAI_PORTAL_CUT, bytes32(0), 0);
+    emit Deposit(RECIPIENT_COMMITMENT, escrowed - ESCROW_TIP, bytes32(0), 0);
     vm.prank(RELAYER);
     escrowFactory.deployAndExecute(args);
 
     assertEq(dai.balanceOf(RELAYER), releaseTip + ESCROW_TIP);
-    assertEq(dai.balanceOf(FPC_FUNDER), DAI_PORTAL_CUT, "the DAI portal takes its deposit cut");
-    assertEq(
-      dai.balanceOf(address(portal)) - portalBefore, escrowed - ESCROW_TIP - DAI_PORTAL_CUT, "the DAI portal escrows"
-    );
+    assertEq(dai.balanceOf(address(portal)) - portalBefore, escrowed - ESCROW_TIP, "the DAI portal escrows");
     assertEq(dai.balanceOf(escrow), 0);
   }
 
@@ -419,7 +414,7 @@ contract SkyEscrowTest is SkyTestBase {
 
     assertEq(sUsds.balanceOf(address(escrow)), 0, "the run redeems the shares");
     assertEq(dai.balanceOf(RELAYER), ESCROW_TIP);
-    assertEq(dai.balanceOf(address(portal)) - portalBefore, 100e18 - ESCROW_TIP - DAI_PORTAL_CUT);
+    assertEq(dai.balanceOf(address(portal)) - portalBefore, 100e18 - ESCROW_TIP);
   }
 
   function test_GivenAFrozenDestination_WhenAStakeRuns_ThenItRevertsAndTheOwnerRecovers() external {
@@ -440,14 +435,6 @@ contract SkyEscrowTest is SkyTestBase {
     SkyEscrow(escrow).recoverERC20(RECOVERY_SALT, escrowOwner, signature, target, address(dai), REQUEST_NONCE, deadline);
 
     assertEq(dai.balanceOf(target), 50e18);
-  }
-
-  function test_GivenAnUnstakeUnderTheDaiPortalCut_WhenRun_ThenReverts() external {
-    SkyEscrow.Args memory args = _args(1);
-    dai.mint(escrowFactory.predictEscrowAddress(args), ESCROW_TIP + DAI_PORTAL_CUT);
-
-    vm.expectRevert(CoreErrors.OxidePortal__AmountNotAboveFpcFundingCut.selector);
-    escrowFactory.deployAndExecute(args);
   }
 
   function test_GivenBothRoutes_ThenTheRunGasIsMeasured() external {
@@ -485,7 +472,7 @@ contract SkyEscrowTest is SkyTestBase {
   }
 
   function test_GivenAnUninitializedDaiPortal_WhenAnUnstakeRuns_ThenItRevertsAndTheOwnerRecovers() external {
-    OxidePortal uninitialized = _newPortal(address(dai), DAI_PORTAL_CUT);
+    OxidePortal uninitialized = _newPortal(address(dai));
     SkyEscrowFactory factory = new SkyEscrowFactory(_skyRoute(), uninitialized, sUsdsPortal, skyExecutor);
     SkyEscrow.Args memory args = _args(1);
     address escrow = factory.predictEscrowAddress(args);
@@ -500,7 +487,7 @@ contract SkyEscrowTest is SkyTestBase {
   }
 
   function test_GivenAFullSUsdsPortalBucket_WhenAStakeRuns_ThenItRevertsUntilTheBucketRefills() external {
-    OxidePortal cappedSUsdsPortal = _cappedPortal(address(sUsds), 0, bytes32(uint256(0xCA95)));
+    OxidePortal cappedSUsdsPortal = _cappedPortal(address(sUsds), bytes32(uint256(0xCA95)));
     SkyWithdrawalExecutor cappedExecutor = new SkyWithdrawalExecutor(cappedSUsdsPortal, _skyRoute());
     SkyEscrowFactory factory = new SkyEscrowFactory(_skyRoute(), portal, cappedSUsdsPortal, cappedExecutor);
     uint256 filled = _mintShares(address(this), 90e18);
@@ -528,12 +515,12 @@ contract SkyEscrowTest is SkyTestBase {
   }
 
   function test_GivenAFullDaiPortalBucket_WhenAnUnstakeRuns_ThenItRevertsUntilTheBucketRefills() external {
-    OxidePortal cappedDaiPortal = _cappedPortal(address(dai), DAI_PORTAL_CUT, bytes32(uint256(0xCADA1)));
+    OxidePortal cappedDaiPortal = _cappedPortal(address(dai), bytes32(uint256(0xCADA1)));
     SkyEscrowFactory factory = new SkyEscrowFactory(_skyRoute(), cappedDaiPortal, sUsdsPortal, skyExecutor);
     dai.mint(address(this), 90e18);
     dai.approve(address(cappedDaiPortal), 90e18);
     cappedDaiPortal.deposit(keccak256("another-user"), 90e18);
-    assertEq(cappedDaiPortal.getCurrentAvailable(), 10.5e18, "the bucket is nearly full");
+    assertEq(cappedDaiPortal.getCurrentAvailable(), 10e18, "the bucket is nearly full");
 
     SkyEscrow.Args memory args = _args(1);
     address escrow = factory.predictEscrowAddress(args);
@@ -550,7 +537,7 @@ contract SkyEscrowTest is SkyTestBase {
     factory.deployAndExecute(args);
 
     assertEq(dai.balanceOf(escrow), 0, "the run succeeds after the bucket refills");
-    assertEq(dai.balanceOf(address(cappedDaiPortal)) - portalBefore, 48e18 - DAI_PORTAL_CUT);
+    assertEq(dai.balanceOf(address(cappedDaiPortal)) - portalBefore, 48e18);
     assertEq(dai.balanceOf(RELAYER), ESCROW_TIP);
   }
 
@@ -562,7 +549,7 @@ contract SkyEscrowTest is SkyTestBase {
     assertEq(sUsds.convertToShares(1), 0, "one wei of dai mints no share");
 
     vm.prank(RELAYER);
-    vm.expectRevert(CoreErrors.OxidePortal__AmountNotAboveFpcFundingCut.selector);
+    vm.expectRevert(CoreErrors.OxidePortal__ZeroAmount.selector);
     escrowFactory.deployAndExecute(args);
     assertEq(dai.balanceOf(escrow), ESCROW_TIP + 1, "the funds stay in the escrow");
     assertEq(dai.balanceOf(RELAYER), 0);
@@ -707,13 +694,12 @@ contract SkyEscrowTest is SkyTestBase {
 
     assertEq(dai.balanceOf(escrow), 0, "the run succeeds once Sky works again");
     assertEq(sUsds.balanceOf(escrow), 0);
-    assertEq(dai.balanceOf(address(portal)) - portalBefore, 50e18 + 1 - ESCROW_TIP - DAI_PORTAL_CUT);
+    assertEq(dai.balanceOf(address(portal)) - portalBefore, 50e18 + 1 - ESCROW_TIP);
   }
 
-  function _cappedPortal(address _underlying, uint256 _cut, bytes32 _l2Portal) internal returns (OxidePortal capped) {
+  function _cappedPortal(address _underlying, bytes32 _l2Portal) internal returns (OxidePortal capped) {
     capped = new OxidePortal(
       OWNER,
-      OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: _cut}),
       teeRegistry,
       IERC20(_underlying),
       IRegistry(address(registry)),

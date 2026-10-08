@@ -107,7 +107,6 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
   }
 
   function setUp() public virtual override {
-    fpcFundingCut = 0.1 ether;
     super.setUp();
     underlying.mint(address(withdrawalSubsidy), 1_000_000 ether);
     vm.startPrank(OWNER);
@@ -390,7 +389,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
   }
 
   function _coolEveryAccountARelayerTouches(address _recipient) internal {
-    address[10] memory touched = [
+    address[9] memory touched = [
       address(portal),
       address(underlying),
       address(wiredOutbox),
@@ -399,7 +398,6 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
       address(plainWithdrawalExecutor),
       address(withdrawalSubsidy),
       RELAYER,
-      FPC_FUNDER,
       _recipient
     ];
     for (uint256 i = 0; i < touched.length; i++) {

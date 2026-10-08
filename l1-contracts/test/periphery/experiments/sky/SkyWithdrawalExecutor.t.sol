@@ -70,7 +70,6 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     assertEq(sUsds.balanceOf(address(skyExecutor)), 0, "no shares are left behind");
     assertEq(usds.balanceOf(address(skyExecutor)), 0, "no usds is stranded");
     assertEq(dai.balanceOf(address(skyExecutor)), 0, "no dai is stranded");
-    assertEq(dai.balanceOf(FPC_FUNDER), 0, "the executor and the sUSDS portal take no cut");
   }
 
   function test_GivenARecordingSubsidy_WhenReleased_ThenTheSubsidyIsClaimedForTheTipRecipient() external {
@@ -226,7 +225,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
   function test_GivenASettlementInShares_WhenANestedOneStarts_ThenReverts() external {
     ReenteringSUsds hooked = new ReenteringSUsds(usds, address(this));
     usds.addMinter(address(hooked));
-    OxidePortal hookedPortal = _newPortal(address(hooked), 0);
+    OxidePortal hookedPortal = _newPortal(address(hooked));
     _initializePortal(hookedPortal, bytes32(uint256(0x4E57)));
     SkyRoute memory route = _skyRoute();
     route.sUsds = ISUsds(address(hooked));
@@ -392,7 +391,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     assertEq(dai.balanceOf(RELAYER), 1e18, "the release tip goes to the tip recipient");
     assertEq(dai.balanceOf(address(subsidy)), 2e18, "the escrow tip goes to the subsidy, which ran the escrow");
     assertEq(dai.balanceOf(escrow), 0, "the escrow is empty");
-    assertEq(dai.balanceOf(address(portal)) - portalBefore, 79e18 - 2e18 - DAI_PORTAL_CUT, "the user's move lands");
+    assertEq(dai.balanceOf(address(portal)) - portalBefore, 79e18 - 2e18, "the user's move lands");
   }
 
   function test_GivenASubsidyThatRunsAStakeEscrow_WhenTheSUsdsPortalReleases_ThenTheDepositIntoTheSamePortalSucceeds()

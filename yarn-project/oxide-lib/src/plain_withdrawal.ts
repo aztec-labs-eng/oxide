@@ -57,31 +57,19 @@ export function decodePlainRelayerPayload(payload: Buffer): PlainRelayerPayload 
   };
 }
 
-export function assertPlainWithdrawalTip(
-  amount: bigint,
-  proverTip: bigint,
-  relayerTip: bigint,
-  fpcFundingCut: bigint,
-  frozen: boolean,
-): void {
+export function assertPlainWithdrawalTip(amount: bigint, proverTip: bigint, relayerTip: bigint): void {
   if (proverTip > amount) {
     throw new Error('Withdrawal prover tip exceeds the withdrawal amount.');
   }
-  const executorAmount = plainWithdrawalExecutorAmount(amount, proverTip, fpcFundingCut, frozen);
+  const executorAmount = plainWithdrawalExecutorAmount(amount, proverTip);
   if (relayerTip > executorAmount) {
     throw new Error(`Plain withdrawal relayer tip ${relayerTip} exceeds executor amount ${executorAmount}.`);
   }
 }
 
-/** The DAI the portal pays the executor: the amount less the prover tip and the FPC funding cut. */
-export function plainWithdrawalExecutorAmount(
-  amount: bigint,
-  proverTip: bigint,
-  fpcFundingCut: bigint,
-  frozen: boolean,
-): bigint {
-  const beforeCut = amount - proverTip;
-  return frozen ? beforeCut : beforeCut - (fpcFundingCut < beforeCut ? fpcFundingCut : beforeCut);
+/** The DAI the portal pays the executor: the amount less the prover tip. */
+export function plainWithdrawalExecutorAmount(amount: bigint, proverTip: bigint): bigint {
+  return amount - proverTip;
 }
 
 function assertPayloadLength(payload: Buffer, label: string): void {
