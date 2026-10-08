@@ -97,12 +97,22 @@ export function computePartialEpochProofProfit(input: PartialEpochProofProfitInp
   return { profit, provingCostValue, profitable };
 }
 
+export interface PortalTokenPrice {
+  /** USD per whole token, scaled to 18 decimals. */
+  usdPerToken: bigint;
+  /** Decimals of the token itself. */
+  decimals: number;
+}
+
+/** One USD per whole token of 18 decimals: a USD-pegged token such as DAI. */
+export const PAR_TOKEN_PRICE: PortalTokenPrice = { usdPerToken: 10n ** 18n, decimals: 18 };
+
 export interface ProverTipQuoteInput extends Partial<PartialEpochProofTerms> {
   /** The per-gas price the proof submission and the claim transaction are expected to pay. */
   gasPriceWei: bigint;
   /** ETH/USD feed answer, scaled by `10**ETH_USD_FEED_DECIMALS`. */
   usdPerEth: bigint;
-  /** The prover subsidy's quote for one claim. */
+  /** The prover subsidy's quote for one claim, in units of the portal token. */
   subsidyForOneClaim: bigint;
   /** Checkpoints the proof covers, the burn's included: its one-based index in the epoch. Sets gas and proving cost. */
   checkpointCount: bigint;
@@ -110,13 +120,18 @@ export interface ProverTipQuoteInput extends Partial<PartialEpochProofTerms> {
   submitEpochProofGasModel?: SubmitEpochProofGasModel;
   /** Default to {@link PORTAL__CLAIM_PROVER_TIPS_GAS_MODEL}. */
   claimProverTipsGasModel?: ClaimProverTipsGasModel;
+  /**
+   * The price that the relayer gives to the portal token. Default to {@link PAR_TOKEN_PRICE}. Give it for a token that
+   * is not worth one USD, for example a vault share such as sUSDS, which the relayer values at the vault rate.
+   */
+  tokenPrice?: PortalTokenPrice;
 }
 
 /**
  * The smallest prover tip that makes the relayer submit an early proof for one withdrawal, when it is the only claim
  * the proof captures. The tip pays for the proof submission and for the claim transaction that collects it. The tip
- * is in the 18-decimal units of the portal's underlying token. The relayer values the
- * underlying at par with USD, so this quote does the same. Terms that are not given default to the relayer defaults.
+ * is in units of the portal's underlying token, valued at `tokenPrice`. Terms that are not given default to the
+ * relayer defaults.
  *
  * Throws when the margin is 100% or more: then no tip meets the rule.
  */
@@ -137,7 +152,12 @@ export function quoteProverTip(input: ProverTipQuoteInput): bigint {
   const marginDenominator = BPS_DENOMINATOR - marginBps;
   const minRewardForMargin = cost > 0n ? (cost * BPS_DENOMINATOR + marginDenominator - 1n) / marginDenominator : 0n;
   const minReward = maxBigInt(cost + minEpochProfit, minRewardForMargin);
-  return maxBigInt(0n, minReward - input.subsidyForOneClaim);
+  // The prover values the tip and the subsidy together and rounds the value down. So the smallest token amount that
+  // is worth `minReward` rounds up.
+  const { usdPerToken, decimals } = input.tokenPrice ?? PAR_TOKEN_PRICE;
+  const tokenScale = 10n ** BigInt(decimals);
+  const minRewardTokens = (minReward * tokenScale + usdPerToken - 1n) / usdPerToken;
+  return maxBigInt(0n, minRewardTokens - input.subsidyForOneClaim);
 }
 
 function maxBigInt(a: bigint, b: bigint): bigint {

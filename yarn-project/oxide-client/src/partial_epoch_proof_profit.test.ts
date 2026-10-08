@@ -5,7 +5,9 @@ import {
   EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT,
   EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT_MARGIN_BPS,
   EARLY_SUBMIT_POLICY__PROVING_COST_PER_CHECKPOINT,
+  PAR_TOKEN_PRICE,
   type PartialEpochProofTerms,
+  type PortalTokenPrice,
   claimProverTipsGas,
   computePartialEpochProofProfit,
   quoteProverTip,
@@ -87,8 +89,10 @@ describe('quoteProverTip', () => {
     const gas =
       submitEpochProofGas(input.checkpointCount, input.submitEpochProofGasModel) +
       claimProverTipsGas(1n, input.claimProverTipsGasModel);
+    // The relayer values the tip and the subsidy together, rounding down.
+    const { usdPerToken, decimals } = input.tokenPrice ?? PAR_TOKEN_PRICE;
     return computePartialEpochProofProfit({
-      rewardValue: tip + input.subsidyForOneClaim,
+      rewardValue: ((tip + input.subsidyForOneClaim) * usdPerToken) / 10n ** BigInt(decimals),
       gasCostValue: weiToUSD(gas * input.gasPriceWei, input.usdPerEth),
       checkpointCount: input.checkpointCount,
       minEpochProfit: input.minEpochProfit ?? EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT,
@@ -134,6 +138,49 @@ describe('quoteProverTip', () => {
     // A 50% margin needs a reward of twice the cost.
     expect(quoteProverTip({ ...base, minEpochProfitMarginBps: 5_000n })).toBe(2n * GAS_COST);
     expect(quoteProverTip({ ...base, minEpochProfitMarginBps: 5_000n, subsidyForOneClaim: GAS_COST })).toBe(GAS_COST);
+  });
+
+  describe('with a token that is not worth one USD', () => {
+    // A vault share worth 1.11 USD, as sUSDS is when the vault converts one share to 1.11 USDS.
+    const SHARE: PortalTokenPrice = { usdPerToken: usd(1n, 11n), decimals: 18 };
+    // A USD token of 6 decimals.
+    const SIX_DECIMALS: PortalTokenPrice = { usdPerToken: usd(1n), decimals: 6 };
+
+    it('quotes the same tip as before for a token at par', () => {
+      expect(quoteProverTip({ ...base, tokenPrice: PAR_TOKEN_PRICE })).toBe(quoteProverTip(base));
+    });
+
+    it('asks for fewer tokens of a token worth more than one USD', () => {
+      // 34.54 USD at 1.11 USD a share is 31.117117... shares, rounded up.
+      expect(quoteProverTip({ ...base, tokenPrice: SHARE })).toBe(31_117_117_117_117_117_118n);
+    });
+
+    it('takes the subsidy off in tokens', () => {
+      // The subsidy is in shares too: 1.00 share of subsidy leaves 30.117117... shares to tip.
+      expect(quoteProverTip({ ...base, tokenPrice: SHARE, subsidyForOneClaim: usd(1n) })).toBe(
+        31_117_117_117_117_117_118n - usd(1n),
+      );
+    });
+
+    it('scales the tip to the decimals of the token', () => {
+      // 34.54 USD in a 6-decimal USD token.
+      expect(quoteProverTip({ ...base, tokenPrice: SIX_DECIMALS })).toBe(34_540_000n);
+    });
+
+    it('gives the smallest tip the relayer rule accepts', () => {
+      const cases = [
+        { ...base, tokenPrice: SHARE },
+        { ...base, tokenPrice: SHARE, subsidyForOneClaim: usd(1n, 1n), minEpochProfitMarginBps: 1_234n },
+        { ...base, tokenPrice: SIX_DECIMALS, minEpochProfit: usd(0n, 1n) },
+        { ...base, tokenPrice: { usdPerToken: usd(0n, 99n) + 7n, decimals: 6 }, subsidyForOneClaim: 3n },
+      ];
+      for (const input of cases) {
+        const tip = quoteProverTip(input);
+        expect(tip).toBeGreaterThan(0n);
+        expect(accepts(tip, input)).toBe(true);
+        expect(accepts(tip - 1n, input)).toBe(false);
+      }
+    });
   });
 
   it('throws when the margin is 100% or more', () => {
