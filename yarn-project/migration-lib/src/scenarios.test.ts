@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { type RecoveryCatalog, ScenarioLedger, requiredScenarios } from './scenarios.js';
+import { type RecoveryCatalog, ScenarioChecklist, requiredScenarios } from './scenarios.js';
 
 const CATALOG: RecoveryCatalog = {
   'inter-rollup': [
@@ -21,26 +21,26 @@ describe('requiredScenarios', () => {
   });
 });
 
-describe('ScenarioLedger', () => {
+describe('ScenarioChecklist', () => {
   const required = requiredScenarios({ kind: 'inter-rollup', portals: ['dai'] }, CATALOG);
 
   it('passes when every required scenario completed', () => {
-    const ledger = new ScenarioLedger(required);
-    ledger.complete('dai-frozen-notes');
-    ledger.complete('dai-frozen-deposit');
-    expect(() => ledger.assertComplete()).not.toThrow();
+    const checklist = new ScenarioChecklist(required);
+    checklist.complete('dai-frozen-notes');
+    checklist.complete('dai-frozen-deposit');
+    expect(() => checklist.assertComplete()).not.toThrow();
   });
 
   it('names the scenarios that did not complete', () => {
-    const ledger = new ScenarioLedger(required);
-    ledger.complete('dai-frozen-notes');
-    expect(() => ledger.assertComplete()).toThrow(/did not complete: dai-frozen-deposit/);
+    const checklist = new ScenarioChecklist(required);
+    checklist.complete('dai-frozen-notes');
+    expect(() => checklist.assertComplete()).toThrow(/did not complete: dai-frozen-deposit/);
   });
 
   it('refuses a scenario that is not required, or one that completes twice', () => {
-    const ledger = new ScenarioLedger(required);
-    expect(() => ledger.complete('dai-teleport')).toThrow(/not a required scenario/);
-    ledger.complete('dai-frozen-notes');
-    expect(() => ledger.complete('dai-frozen-notes')).toThrow(/twice/);
+    const checklist = new ScenarioChecklist(required);
+    expect(() => checklist.complete('dai-teleport')).toThrow(/not a required scenario/);
+    checklist.complete('dai-frozen-notes');
+    expect(() => checklist.complete('dai-frozen-notes')).toThrow(/twice/);
   });
 });

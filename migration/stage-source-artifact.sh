@@ -3,19 +3,19 @@
 # its old-toolchain binaries, its built code and the Barretenberg reference strings. The artifact needs nothing from
 # the machine that runs it except the system directories of PATH.
 #
-# Usage: migration/stage-source-artifact.sh [--head] <built checkout> <new stage directory>
+# Usage: migration/stage-source-artifact.sh [--from-checkout] <built checkout> <new stage directory>
 #
-# `--head` stages the code under test as a source of itself. It allows uncommitted changes, because head is not a
-# release and nothing pins it.
+# `--from-checkout` stages the code under test for the self-migration, in which the current code migrates from itself
+# to a second copy of itself. It allows uncommitted changes, because the checkout is not a release and nothing pins it.
 set -euo pipefail
 
-head=false
-if [ "${1:-}" = "--head" ]; then
-  head=true
+from_checkout=false
+if [ "${1:-}" = "--from-checkout" ]; then
+  from_checkout=true
   shift
 fi
 if [ "$#" -ne 2 ]; then
-  echo "Usage: $0 [--head] <built checkout> <new stage directory>" >&2
+  echo "Usage: $0 [--from-checkout] <built checkout> <new stage directory>" >&2
   exit 2
 fi
 checkout=$(cd "$1" && pwd)
@@ -34,7 +34,7 @@ if [ ! -x "$toolchain/internal-bin/forge" ]; then
 fi
 
 commit=$(git -C "$checkout" rev-parse HEAD)
-if [ "$head" = false ] && [ -n "$(git -C "$checkout" status --porcelain --untracked-files=no)" ]; then
+if [ "$from_checkout" = false ] && [ -n "$(git -C "$checkout" status --porcelain --untracked-files=no)" ]; then
   echo "The checkout at $checkout has uncommitted changes. An artifact must match its commit." >&2
   exit 1
 fi
