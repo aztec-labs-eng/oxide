@@ -1,6 +1,6 @@
 // The scenarios that head requires of every source. The list comes from the source entry alone (its kind and its
 // portals), never from what a runner reports or what a scenario produces, so a scenario that does not run fails the
-// gate instead of shrinking it.
+// migration tests instead of shrinking them.
 import type { MigrationKind, RecoveryKind } from './protocol.js';
 import type { SourceEntry } from './source_list.js';
 

@@ -20,14 +20,15 @@ const pinnedSource = z.strictObject({
   aztecVersion: z.string().regex(/^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$/, 'expected an Aztec release version'),
   /** The protocol version that the source's runner speaks. */
   protocol: z.number().int().positive(),
-  /** The labels of the source's portals, one for each L1 underlying. The gate tests every one. */
+  /** The labels of the source's portals, one for each L1 underlying. The migration tests cover every one. */
   portals: z.array(label).min(1).max(8),
   artifact: z.strictObject({ file: artifactFile, sha256 }),
 });
 
 /**
- * Head as a source of itself. The gate stages head's own runner from the checkout under test, so head's source-side
- * behavior runs on every pull request before head becomes an old release. It has no pin: it is the code under test.
+ * Head as a source of itself. The migration tests stage head's own runner from the checkout under test, so head's
+ * source-side behavior runs on every pull request before head becomes an old release. It has no pin: it is the code
+ * under test.
  */
 const headSource = z.strictObject({
   id: label,
@@ -65,7 +66,7 @@ function issues(error: z.ZodError, prefix: string): string {
     .join('; ');
 }
 
-/** Parses and checks a source list. It throws on the first problem, so a bad list fails the gate. */
+/** Parses and checks a source list. It throws on the first problem, so a bad list fails the migration tests. */
 export function parseSourceList(json: unknown): SourceList {
   const parsed = sourceList.safeParse(json);
   if (!parsed.success) {
