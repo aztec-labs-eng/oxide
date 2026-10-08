@@ -215,15 +215,15 @@ const refundAuthorizationSchema = (field: string) =>
 
 /** Blob fields of one tx with every effect category at its protocol maximum. */
 export const MAX_TX_BLOB_FIELDS =
-  1 +
-  2 +
+  1 + // tx start marker
+  2 + // tx hash and tx fee
   MAX_NOTE_HASHES_PER_TX +
   MAX_NULLIFIERS_PER_TX +
   MAX_L2_TO_L1_MSGS_PER_TX +
-  2 * MAX_TOTAL_PUBLIC_DATA_UPDATE_REQUESTS_PER_TX +
-  MAX_PRIVATE_LOGS_PER_TX * (1 + PRIVATE_LOG_SIZE_IN_FIELDS) +
+  2 * MAX_TOTAL_PUBLIC_DATA_UPDATE_REQUESTS_PER_TX + // 2 because public write is 2 fields [leafSlot, value]
+  MAX_PRIVATE_LOGS_PER_TX * (1 + PRIVATE_LOG_SIZE_IN_FIELDS) + // +1 because private logs include length
   FLAT_PUBLIC_LOGS_PAYLOAD_LENGTH +
-  1 +
+  1 + // contract address of the contract class log
   CONTRACT_CLASS_LOG_SIZE_IN_FIELDS;
 
 /** Deepest leaf of a block's tx effects tree: a whole checkpoint of minimum-size txs, paired greedily. */
