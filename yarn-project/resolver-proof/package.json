@@ -14,8 +14,8 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@aztec-labs/foundation": "6.0.0-nightly.20261007",
-    "@aztec-labs/stdlib": "6.0.0-nightly.20261007",
+    "@aztec-labs/foundation": "6.0.0-nightly.20261008",
+    "@aztec-labs/stdlib": "6.0.0-nightly.20261008",
     "@aztec/bb.js": "5.0.0",
     "@aztec/noir-noir_js": "5.0.0",
     "@oxide/resolver-lib": "workspace:^"

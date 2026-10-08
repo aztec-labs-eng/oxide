@@ -1,5 +1,5 @@
 /**
- * Vendored from `@aztec-labs/aztec-node@6.0.0-nightly.20261007` (`src/modules/block_parameter.ts`, and the anchor
+ * Vendored from `@aztec-labs/aztec-node@6.0.0-nightly.20261008` (`src/modules/block_parameter.ts`, and the anchor
  * handling of `src/modules/unseen_block_hold_off.ts`). The node keeps these helpers outside its exports map, and
  * depending on `@aztec-labs/aztec-node` would pull a p2p stack and a prover into a package that only reads a database.
  * Only the block variant is kept; checkpoint parameters are resolved by the archiver stores. A snapshot never sees a

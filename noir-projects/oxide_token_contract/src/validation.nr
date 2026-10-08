@@ -10,7 +10,7 @@ use aztec::{
     context::UtilityContext,
     hash::compute_l1_to_l2_message_hash,
     note::note_interface::NoteHash,
-    oracle::get_l1_to_l2_membership_witness::get_l1_to_l2_membership_witness,
+    oracle::get_l1_to_l2_membership_witness::try_get_l1_to_l2_membership_witness,
     protocol::{
         address::{AztecAddress, EthAddress},
         blob_data::TxEffect,
@@ -183,13 +183,14 @@ unconstrained fn validate_signer_registration(metadata: TEEMetadata, tee_registr
         PORTAL_CONSTANT_SECRET_HASH,
         metadata.registration_leaf_index,
     );
-    // TODO(OX-1926): do not deploy until this is fixed. This oracle throws when the message is missing, and Noir cannot
-    // catch it, so note sync fails instead of skipping the note. A sender that the recipient registered can publish a
-    // note with a wrong leaf index and stop the recipient's note sync on every retry. A deployed token cannot get the
-    // fix, because its class update delay is 10 years.
-    let (_, sibling_path) = get_l1_to_l2_membership_witness(message_hash, Option::none());
-    root_from_sibling_path(message_hash, metadata.registration_leaf_index, sibling_path)
-        == context.block_header().state.l1_to_l2_message_tree.root
+    // A missing registration message makes only this note invalid, so it must not stop the recipient's note sync.
+    // Nothing consumes a registration message, so there is no nullifier.
+    try_get_l1_to_l2_membership_witness(message_hash, Option::none())
+        .map(|(_, sibling_path)| {
+            root_from_sibling_path(message_hash, metadata.registration_leaf_index, sibling_path)
+                == context.block_header().state.l1_to_l2_message_tree.root
+        })
+        .unwrap_or(false)
 }
 
 // Returns the TEE-signed anchor block hash if valid. The anchor's chain presence is NOT checked here; the caller
@@ -419,10 +420,18 @@ mod registration_test {
         env.utility_context(|_| assert(validate_signer_registration(metadata, TEE_REGISTRY)));
     }
 
-    #[test(should_fail)]
+    #[test]
     unconstrained fn rejects_a_signer_that_another_registry_registered() {
         let env = TestEnvironment::new();
         let metadata = register_signer(env);
-        let _ = env.utility_context(|_| validate_signer_registration(metadata, EthAddress::from_field(0xbad)));
+        env.utility_context(|_| assert(!validate_signer_registration(metadata, EthAddress::from_field(0xbad))));
+    }
+
+    #[test]
+    unconstrained fn rejects_a_signer_with_a_wrong_registration_leaf_index() {
+        let env = TestEnvironment::new();
+        let mut metadata = register_signer(env);
+        metadata.registration_leaf_index += 1;
+        env.utility_context(|_| assert(!validate_signer_registration(metadata, TEE_REGISTRY)));
     }
 }
