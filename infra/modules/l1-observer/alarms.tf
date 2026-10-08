@@ -98,7 +98,7 @@ resource "aws_cloudwatch_metric_alarm" "fpc_funder_stuck" {
 
 resource "aws_cloudwatch_metric_alarm" "portal_frozen" {
   alarm_name        = "oxide-l1-observer-portal-frozen-${var.deployment_env_name}"
-  alarm_description = "A portal in the manifest is frozen. Deposits and withdrawals stop, and users can only take refunds. The deploy renounces portal ownership, so a freeze means the canonical rollup moved. First, read the portal's Frozen event on L1 and check the canonical rollup in the Aztec Registry."
+  alarm_description = "A portal in the manifest is frozen. Deposits and withdrawals stop, and users can only take refunds. A portal freezes only after the canonical rollup moves. First, read the portal's Frozen event on L1 and check the canonical rollup in the Aztec Registry."
 
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = 1

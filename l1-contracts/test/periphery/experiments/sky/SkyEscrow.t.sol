@@ -426,8 +426,7 @@ contract SkyEscrowTest is SkyTestBase {
     SkyEscrow.Args memory args = _args(0);
     address escrow = escrowFactory.predictEscrowAddress(args);
     dai.mint(escrow, 50e18);
-    vm.prank(OWNER);
-    sUsdsPortal.freeze();
+    _freezePortal(sUsdsPortal);
 
     vm.expectRevert(CoreErrors.OxidePortal__FrozenPortal.selector);
     escrowFactory.deployAndExecute(args);
@@ -474,8 +473,7 @@ contract SkyEscrowTest is SkyTestBase {
     SkyEscrow.Args memory args = _args(1);
     address escrow = escrowFactory.predictEscrowAddress(args);
     dai.mint(escrow, 50e18);
-    vm.prank(OWNER);
-    portal.freeze();
+    _freeze();
 
     vm.prank(RELAYER);
     vm.expectRevert(CoreErrors.OxidePortal__FrozenPortal.selector);

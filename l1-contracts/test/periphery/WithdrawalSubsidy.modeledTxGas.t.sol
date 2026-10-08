@@ -147,7 +147,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     givenTeeIsRegistered("tee")
   {
     frozenNotesRefundVerifier.setAcceptAll(true);
-    _freezeAsOwner();
+    _freeze();
     _frozenNotesRefundChainCost(1, 10 ether);
     _frozenNotesRefundChainCost(2, 10 ether);
     uint256 measured =
@@ -162,7 +162,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     givenTeeIsRegistered("tee")
   {
     frozenDepositRefundVerifier.setAcceptAll(true);
-    _freezeAsOwner();
+    _freeze();
     _frozenDepositRefundChainCost(1, 10 ether);
     _frozenDepositRefundChainCost(2, 10 ether);
     uint256 measured =
@@ -181,7 +181,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
       (bytes32 messageHash, uint256 messageLeafIndex) = _unprocessedDepositMessage(seed);
       _recordDeposit(messageHash, messageLeafIndex);
     }
-    _freezeAsOwner();
+    _freeze();
     _unprocessedDepositRefundChainCost(1, 10 ether);
     _unprocessedDepositRefundChainCost(2, 10 ether);
     uint256 measured =
@@ -235,7 +235,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     _setCheckpoint(CHEAPEST_WITHDRAWAL_EPOCH);
     vm.prank(address(rollup));
     wiredOutbox.insert(Epoch.wrap(CHEAPEST_WITHDRAWAL_EPOCH), 1, bytes32(uint256(1)));
-    _freezeAsOwner();
+    _freeze();
   }
 
   function _withdrawChainCostAtDepth(uint256 _seed, uint256 _leafIndex, uint256 _depth, uint256 _amount)
