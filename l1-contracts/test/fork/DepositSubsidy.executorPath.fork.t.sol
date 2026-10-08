@@ -24,6 +24,7 @@ contract DepositSubsidyExecutorPathForkTest is DaiRelayForkFixture {
   bytes32 internal constant USDC_IMPLEMENTATION_SLOT =
     0x7050c9e0f4ca769c69bd3a8ef740bc37934f8e2c036e5a723fd8ee048ed3f8c3;
   uint256 internal constant UNDERPAY_TOLERANCE = 2000;
+  uint256 internal constant FORK_TO_CHAIN_RELAY = 24_604;
 
   DepositSubsidy internal sm;
   address internal payer;
@@ -162,6 +163,54 @@ contract DepositSubsidyExecutorPathForkTest is DaiRelayForkFixture {
       _relayFrom(address(usdtIdleDaiSipa), _resweepCd(usdtIdleDaiSipa, USDT, usdtIdleDaiIntent));
     console2.log("USDT resweep with idle DAI: tx gas", txGas, "priced", priced);
     _assertPricedAtTheTransactionGas(txGas, priced);
+  }
+
+  function test_GivenATypicalResweepRelay_ThenTheDepositCeilingSitsAtOrAboveIt() external {
+    (uint256 txGas,) = _relayFrom(address(resweepSipa), _resweepCd(resweepSipa, DAI, resweepIntent));
+    _assertCeilingSitsAtOrAbove("deposit resweep relay (chain)", txGas, sm.SWEEP_GAS_DEPOSIT_CEILING());
+  }
+
+  function test_GivenATypicalUsdcResweepRelay_ThenTheCeilingWithTheUsdcHopSitsAtOrAboveIt() external {
+    (uint256 txGas,) = _relayFrom(address(usdcResweepSipa), _resweepCd(usdcResweepSipa, USDC, usdcResweepIntent));
+    _assertCeilingSitsAtOrAbove(
+      "USDC resweep relay (chain)", txGas, sm.SWEEP_GAS_DEPOSIT_CEILING() + sm.SWEEP_GAS_SWAP_USDC_HOP()
+    );
+  }
+
+  function test_GivenATypicalUsdtResweepRelay_ThenTheCeilingWithTheUsdtHopSitsAtOrAboveIt() external {
+    (uint256 txGas,) = _relayFrom(address(usdtResweepSipa), _resweepCd(usdtResweepSipa, USDT, usdtResweepIntent));
+    _assertCeilingSitsAtOrAbove(
+      "USDT resweep relay (chain)", txGas, sm.SWEEP_GAS_DEPOSIT_CEILING() + sm.SWEEP_GAS_SWAP_USDT_HOP()
+    );
+  }
+
+  function test_GivenATypicalFirstUsdcSweepRelay_ThenTheCeilingWithTheDeployAllowanceAndTheUsdcHopSitsAtOrAboveIt()
+    external
+  {
+    (uint256 txGas,) = _relayFrom(firstUsdcSipa, _deployCd(USDC, firstUsdcIntent));
+    _assertCeilingSitsAtOrAbove(
+      "first USDC sweep relay (chain)",
+      txGas,
+      sm.SWEEP_GAS_DEPOSIT_CEILING() + sm.SWEEP_GAS_DEPLOY_ALLOWANCE() + sm.SWEEP_GAS_SWAP_USDC_HOP()
+    );
+  }
+
+  function test_GivenATypicalFirstUsdtSweepRelay_ThenTheCeilingWithTheDeployAllowanceAndTheUsdtHopSitsAtOrAboveIt()
+    external
+  {
+    (uint256 txGas,) = _relayFrom(firstUsdtSipa, _deployCd(USDT, firstUsdtIntent));
+    _assertCeilingSitsAtOrAbove(
+      "first USDT sweep relay (chain)",
+      txGas,
+      sm.SWEEP_GAS_DEPOSIT_CEILING() + sm.SWEEP_GAS_DEPLOY_ALLOWANCE() + sm.SWEEP_GAS_SWAP_USDT_HOP()
+    );
+  }
+
+  function _assertCeilingSitsAtOrAbove(string memory _label, uint256 _txGas, uint256 _ceiling) internal pure {
+    uint256 chainCost = _txGas + FORK_TO_CHAIN_RELAY;
+    console2.log(_label, chainCost, "ceiling", _ceiling);
+    assertGe(_ceiling, chainCost, string.concat(_label, ": the ceiling sits under a typical relay, so it is clipped"));
+    assertLe(_ceiling, (chainCost * 110) / 100, string.concat(_label, ": the ceiling has drifted well above the relay"));
   }
 
   function _assertPricedAtTheTransactionGas(uint256 _txGas, uint256 _priced) internal pure {
