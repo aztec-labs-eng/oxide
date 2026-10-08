@@ -227,7 +227,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     ReenteringSUsds hooked = new ReenteringSUsds(usds, address(this));
     usds.addMinter(address(hooked));
     OxidePortal hookedPortal = _newPortal(address(hooked), 0);
-    _initializeAndRegister(hookedPortal, bytes32(uint256(0x4E57)));
+    _initializePortal(hookedPortal, bytes32(uint256(0x4E57)));
     SkyRoute memory route = _skyRoute();
     route.sUsds = ISUsds(address(hooked));
     SkyWithdrawalExecutor hookedExecutor = new SkyWithdrawalExecutor(hookedPortal, route);

@@ -29,8 +29,6 @@ test('the production L2 tuple publishes the token and recovers a lost L1 respons
     owner,
     fpcFunder: owner,
     fpcFundingCut: 0n,
-    certManager: owner,
-    nitroValidator: owner,
     teeRegistry: teeRegistry.address,
     underlying: owner,
     registry: l1ContractAddresses.registryAddress,

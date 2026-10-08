@@ -22,7 +22,6 @@ import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {CertManager} from "@core/lib/CertManager.sol";
 import {NitroValidator} from "@core/lib/NitroValidator.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
-import {INitroValidator} from "@core/lib/TEERegistrationLib.sol";
 
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
@@ -60,8 +59,6 @@ contract DeployOxide is OxideScript {
     address owner;
     address postDeployOwner;
     IERC20 token;
-    ICertManager certManager;
-    INitroValidator nitroValidator;
     ITeeRegistry teeRegistry;
     IRegistry registry;
     uint256 rollupVersion;
@@ -78,8 +75,6 @@ contract DeployOxide is OxideScript {
     i.owner = _envOr("OXIDE_OWNER", address(0xA11CE));
     i.postDeployOwner = _envOr("OXIDE_POST_DEPLOY_OWNER", i.owner);
     i.token = IERC20(_envOr("OXIDE_TOKEN", address(0x70CE)));
-    i.certManager = ICertManager(_envOr("OXIDE_CERT_MANAGER", address(0xCE27)));
-    i.nitroValidator = INitroValidator(_envOr("OXIDE_NITRO_VALIDATOR", address(0x07A1)));
     i.teeRegistry = ITeeRegistry(_envAddress("OXIDE_TEE_REGISTRY"));
     i.registry = IRegistry(_envAddress("OXIDE_REGISTRY"));
     i.rollupVersion = _envUint("OXIDE_ROLLUP_VERSION");
@@ -124,8 +119,6 @@ contract DeployOxide is OxideScript {
       new OxidePortal(
         i.owner,
         OxidePortal.FpcFunding({funder: d.fpcFunder, cut: i.fpcFundingCut}),
-        i.certManager,
-        i.nitroValidator,
         i.teeRegistry,
         i.token,
         i.registry,

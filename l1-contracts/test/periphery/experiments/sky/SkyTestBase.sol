@@ -33,8 +33,6 @@ abstract contract SkyHelpers is OxidePortalBase {
     return new OxidePortal(
       OWNER,
       OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: _cut}),
-      certManager,
-      nitroValidator,
       teeRegistry,
       IERC20(_underlying),
       IRegistry(address(registry)),
@@ -49,23 +47,9 @@ abstract contract SkyHelpers is OxidePortalBase {
     );
   }
 
-  function _initializeAndRegister(OxidePortal _portal, bytes32 _l2Portal) internal {
-    vm.startPrank(OWNER);
+  function _initializePortal(OxidePortal _portal, bytes32 _l2Portal) internal {
+    vm.prank(OWNER);
     _portal.initialize(_l2Portal);
-    _portal.approveTeePcr0(keccak256(TEST_TEE_PCR0));
-    vm.stopPrank();
-
-    bytes32 userData =
-      _registrationUserData(TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y);
-    nitroValidator.setRegistrationPtrs(uint64(block.timestamp * 1000), 0, 48);
-    _portal.registerTee(
-      bytes.concat(TEST_TEE_PCR0, abi.encodePacked(userData)),
-      hex"1234",
-      TEST_TEE_PUBLIC_KEY_X,
-      TEST_TEE_PUBLIC_KEY_Y,
-      TEST_ENC_PUB_KEY_X,
-      TEST_ENC_PUB_KEY_Y
-    );
   }
 
   function _withdrawArgs(
@@ -170,10 +154,11 @@ abstract contract SkyTestBase is SkyHelpers {
     usds.addMinter(address(converter));
     usds.addMinter(address(sUsds));
 
-    _initializeAndRegister(portal, L2_PORTAL);
+    _registerSigner();
+    _initializePortal(portal, L2_PORTAL);
 
     sUsdsPortal = _newPortal(address(sUsds), 0);
-    _initializeAndRegister(sUsdsPortal, SUSDS_L2_PORTAL);
+    _initializePortal(sUsdsPortal, SUSDS_L2_PORTAL);
 
     skyExecutor = new SkyWithdrawalExecutor(sUsdsPortal, _skyRoute());
     skySubsidy = new WithdrawalSubsidy(OWNER, address(portal), address(skyExecutor), ethUsdFeed);

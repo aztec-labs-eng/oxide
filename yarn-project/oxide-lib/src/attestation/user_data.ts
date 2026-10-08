@@ -47,7 +47,7 @@ export function computeAttestationUserData(userData: UserData): Buffer {
 /**
  * Derive an enclave's L1 eth address from its attested secp256k1 pubkey. Mirrors the on-chain
  * derivation `address(uint160(uint256(keccak256(abi.encodePacked(pubKeyX, pubKeyY)))))` in
- * `OxidePortal.sol` — the registration binding's storage key, and the identity the fleet router
+ * `TEERegistrationLib.sol` — the `TeeRegistry`'s key for the enclave, and the identity the fleet router
  * addresses sealed calls by.
  */
 export function ethAddressFromSecpPublicKey(publicKey: SecpPublicKey): EthAddress {

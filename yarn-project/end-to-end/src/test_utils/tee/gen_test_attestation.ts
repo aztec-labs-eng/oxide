@@ -32,7 +32,7 @@
 // on-chain validator (and the TS verifier) bind the exact same 140-byte preimage. Portal-context
 // fields (portal, chainId, l2Portal, rollupVersion) are intentionally absent — they're compiled
 // into the enclave image, so PCR0 already commits to them. The L1 eth address used as the
-// `$teeBindings` storage key is derived from `(pubKeyX || pubKeyY)` via keccak on registration.
+// `TeeRegistry.$teeKeys` storage key is derived from `(pubKeyX || pubKeyY)` via keccak on registration.
 //
 // Requires: `openssl` on PATH.
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
@@ -174,7 +174,7 @@ export interface Summary {
   pcr0: Buffer;
   teePubKeyX: Buffer32;
   teePubKeyY: Buffer32;
-  /** Derived from `(teePubKeyX || teePubKeyY)` via the same keccak shape `OxidePortal.sol::registerTee`
+  /** Derived from `(teePubKeyX || teePubKeyY)` via the same keccak shape `TEERegistrationLib.sol::teeAddress`
    *  uses on L1. Kept in the summary for human-readable test fixtures. */
   teeEthAddress: EthAddress;
   encPubKeyX: Buffer32;
@@ -195,10 +195,10 @@ export interface TestAttestationFixture {
   summary: Summary;
 }
 
-/** PCR0 measurement used by the local-mode TEE. Stable across calls so the on-chain
- *  approved-PCR0 allowlist entry stays valid across enclave restarts. The exact bytes don't
- *  matter — `MockNitroValidator` doesn't care about PCR0 content, only that the operator
- *  pre-allowlists `keccak256(pcr0)`. Picking a fixed dev constant gives us a stable identity. */
+/** PCR0 measurement used by the local-mode TEE. Stable across calls so the `TeeRegistry`'s
+ *  PCR0 stays valid across enclave restarts. The exact bytes don't matter. `MockNitroValidator`
+ *  ignores PCR0 content, and the `TeeRegistry` only needs to be deployed with
+ *  `keccak256(pcr0)`. Picking a fixed dev constant gives us a stable identity. */
 export const LOCAL_DEV_PCR0 = sha384(Buffer.from('oxide-test-pcr0'));
 
 export interface TestCertChain {
@@ -945,7 +945,7 @@ function freshSecpPubKey(): { x: Buffer32; y: Buffer32 } {
   }
 }
 
-/** Derive an L1 eth address from a secp256k1 pubkey. Mirrors `OxidePortal.sol::registerTee`'s
+/** Derive an L1 eth address from a secp256k1 pubkey. Mirrors `TEERegistrationLib.sol::teeAddress`'s
  *  on-chain derivation. */
 function ethAddressFromSecpPubKey(x: Buffer32, y: Buffer32): EthAddress {
   return new EthAddress(ethAddressFromPubXY(x.toBuffer(), y.toBuffer()));

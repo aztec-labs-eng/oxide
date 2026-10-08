@@ -77,26 +77,6 @@ interface IOxidePortal {
     external
     returns (bytes32 key, uint256 index, uint256 creditedAmount);
 
-  function approveTeePcr0(bytes32 _pcr0Hash) external;
-
-  function verifyTeeCACert(bytes calldata _cert, bytes32 _parentCertHash) external returns (bytes32 certHash);
-
-  function verifyTeeClientCert(bytes calldata _cert, bytes32 _parentCertHash) external returns (bytes32 certHash);
-
-  function verifyTeeAttestationHash(bytes calldata _attestationTbs) external returns (bytes32 attestationTbsKeccak);
-
-  function verifyTeeAttestationSig(bytes32 _attestationTbsKeccak, bytes calldata _signature, bytes32 _leafCertHash)
-    external;
-
-  function registerTee(
-    bytes calldata _attestationTbs,
-    bytes calldata _signature,
-    bytes32 _teePubKeyX,
-    bytes32 _teePubKeyY,
-    bytes32 _encPubKeyX,
-    bytes32 _encPubKeyY
-  ) external returns (bytes32 key, uint256 index);
-
   function initialize(bytes32 _l2Portal) external;
 
   function UNDERLYING() external view returns (IERC20);
@@ -126,6 +106,4 @@ interface IOxidePortal {
   function prepareFirstProver(uint256 _checkpointNumber, address _prover) external;
 
   function recordFirstProver(uint256 _checkpointNumber, uint256 _proofLength, address _prover) external;
-
-  function isTeeActive(address _tee) external view returns (bool);
 }

@@ -320,7 +320,6 @@ export class Portal {
   async registerPeerSigner(): Promise<LocalEnclave> {
     const peer = LocalTeeSigner.random(this.portalDomain);
     const registrationLeafIndex = await registerTeeSigner({
-      portal: this.portal,
       teeRegistry: this.teeRegistry,
       rollupSetup: this.rollupSetup,
       attestation: this.attestation,

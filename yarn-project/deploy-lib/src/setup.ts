@@ -91,7 +91,7 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
 
   let l1Client: ExtendedViemWalletClient | undefined;
   // `portal` needs the L1 client; `tee` needs the portal (the signer validates its attestation
-  // against the on-chain binding); `l2Token` needs the portal (its immutables follow from it).
+  // against the portal's `TeeRegistry`); `l2Token` needs the portal (its immutables follow from it).
   // Auto-imply rather than make callers thread four flags.
   if (opts.l1 || opts.portal || opts.tee || opts.l2Token) {
     const ethHost = env.ethereumHost();

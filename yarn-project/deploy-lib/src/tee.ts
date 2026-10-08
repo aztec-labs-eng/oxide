@@ -16,7 +16,7 @@ export function enclaveUrlFromEnv(): string {
 
 /**
  * Connect to the enclave behind `TEE_ENCLAVE_HTTP_URL` and validate its boot attestation against
- * the portal's registered binding. Throws if the enclave isn't registered yet: the fleet's registrar
+ * the portal's `TeeRegistry`. Throws if the enclave isn't registered yet: the fleet's registrar
  * registers each enclave after it boots.
  */
 export async function loadTeeSigner(portal: OxidePortalContract): Promise<FleetSigner> {

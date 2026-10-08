@@ -8,7 +8,7 @@
 #   1. Docker image ID (`docker image inspect --format '{{.Id}}'`) — the cheap
 #      first-line check. Drifts when *any* layer changes, including the order
 #      readdir hands back files inside a tar that ends up COPYed into a layer.
-#   2. PCR0 — the value the L1 allow-list pins, read from measurements.json of
+#   2. PCR0 — the value the TeeRegistry pins, read from measurements.json of
 #      both builds. Skipped if nitro-cli isn't on PATH (i.e., ubuntu-latest
 #      runners). EIF *bytes* are expected to differ across runs: nitro-cli
 #      stamps wall-clock BuildTime into the EIF's unmeasured metadata section,

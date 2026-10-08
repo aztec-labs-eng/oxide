@@ -15,19 +15,15 @@ import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
 import {Caps} from "./Caps.sol";
 import {IOxidePortal} from "./interfaces/IOxidePortal.sol";
-import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {ProverClaimLib} from "./lib/ProverClaimLib.sol";
 import {IProverSubsidy} from "@core/interfaces/IProverSubsidy.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
-import {INitroValidator, TEERegistrationLib} from "./lib/TEERegistrationLib.sol";
 import {ITeeRegistry} from "@core/interfaces/ITeeRegistry.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
 contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   using SafeERC20 for IERC20;
-
-  uint256 public constant TEE_ATTESTATION_MAX_AGE = 1 hours;
 
   IERC20 public immutable UNDERLYING;
 
@@ -40,18 +36,12 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   IVerifier public immutable FROZEN_DEPOSIT_REFUND_VERIFIER;
   IVerifier public immutable UNPROCESSED_DEPOSIT_REFUND_VERIFIER;
 
-  ICertManager public immutable TEE_CERT_MANAGER;
-  INitroValidator public immutable TEE_NITRO_VALIDATOR;
   ITeeRegistry public immutable TEE_REGISTRY;
   uint256 public immutable ROLLUP_VERSION;
 
   address public immutable FPC_FUNDER;
 
   uint256 public immutable FPC_FUNDING_CUT;
-
-  mapping(address tee => TEERegistrationLib.TEEBinding binding) public $teeBindings;
-
-  mapping(bytes32 pcr0Hash => bool approved) public $approvedTeePcr0;
 
   bytes32 public $l2Portal;
 
@@ -104,8 +94,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   constructor(
     address _owner,
     FpcFunding memory _fpcFunding,
-    ICertManager _certManager,
-    INitroValidator _nitroValidator,
     ITeeRegistry _teeRegistry,
     IERC20 _underlying,
     IRegistry _registry,
@@ -116,8 +104,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   ) Caps(_rate, _globalLimit) Ownable(_owner) {
     FPC_FUNDER = _fpcFunding.funder;
     FPC_FUNDING_CUT = _fpcFunding.cut;
-    TEE_CERT_MANAGER = _certManager;
-    TEE_NITRO_VALIDATOR = _nitroValidator;
     TEE_REGISTRY = _teeRegistry;
     UNDERLYING = _underlying;
     REGISTRY = _registry;
@@ -129,69 +115,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     FROZEN_NOTES_REFUND_VERIFIER = _verifiers.frozenNotes;
     FROZEN_DEPOSIT_REFUND_VERIFIER = _verifiers.frozenDeposit;
     UNPROCESSED_DEPOSIT_REFUND_VERIFIER = _verifiers.unprocessedDeposit;
-  }
-
-  function approveTeePcr0(bytes32 _pcr0Hash) external override(IOxidePortal) onlyOwner {
-    TEERegistrationLib.approvePcr0($approvedTeePcr0, _pcr0Hash);
-  }
-
-  function verifyTeeCACert(bytes calldata _cert, bytes32 _parentCertHash)
-    external
-    override(IOxidePortal)
-    returns (bytes32 certHash)
-  {
-    return TEERegistrationLib.verifyCACert(TEE_CERT_MANAGER, _cert, _parentCertHash);
-  }
-
-  function verifyTeeClientCert(bytes calldata _cert, bytes32 _parentCertHash)
-    external
-    override(IOxidePortal)
-    returns (bytes32 certHash)
-  {
-    return TEERegistrationLib.verifyClientCert(TEE_CERT_MANAGER, _cert, _parentCertHash);
-  }
-
-  function verifyTeeAttestationHash(bytes calldata _attestationTbs)
-    external
-    override(IOxidePortal)
-    returns (bytes32 attestationTbsKeccak)
-  {
-    return TEERegistrationLib.verifyAttestationHash(TEE_NITRO_VALIDATOR, _attestationTbs);
-  }
-
-  function verifyTeeAttestationSig(bytes32 _attestationTbsKeccak, bytes calldata _signature, bytes32 _leafCertHash)
-    external
-    override(IOxidePortal)
-  {
-    TEERegistrationLib.verifyAttestationSig(TEE_NITRO_VALIDATOR, _attestationTbsKeccak, _signature, _leafCertHash);
-  }
-
-  function registerTee(
-    bytes calldata _attestationTbs,
-    bytes calldata _signature,
-    bytes32 _teePubKeyX,
-    bytes32 _teePubKeyY,
-    bytes32 _encPubKeyX,
-    bytes32 _encPubKeyY
-  ) external override(IOxidePortal) returns (bytes32 key, uint256 index) {
-    require($initialized, Errors.OxidePortal__Uninitialized());
-    TEERegistrationLib.TEEKeys memory keys = TEERegistrationLib.TEEKeys({
-      pubKeyX: _teePubKeyX, pubKeyY: _teePubKeyY, encPubKeyX: _encPubKeyX, encPubKeyY: _encPubKeyY
-    });
-    (, key, index) = TEERegistrationLib.registerTee(
-      _attestationTbs, _signature, $approvedTeePcr0, $teeBindings, _portalContext(), keys
-    );
-  }
-
-  function _portalContext() internal view returns (TEERegistrationLib.RegistrationContext memory) {
-    return TEERegistrationLib.RegistrationContext({
-      validator: TEE_NITRO_VALIDATOR,
-      inbox: INBOX,
-      l2Recipient: $l2Portal,
-      rollupVersion: ROLLUP_VERSION,
-      constantSecretHash: OxideConstants.PORTAL_CONSTANT_SECRET_HASH,
-      maxAttestationAge: TEE_ATTESTATION_MAX_AGE
-    });
   }
 
   function initialize(bytes32 _l2Portal) external override(IOxidePortal) onlyOwner {
@@ -366,7 +289,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     bytes32 finalDigest =
       sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND, address(TEE_REGISTRY), publicInputs));
     address signer = ECDSA.recover(finalDigest, _args.teeSignature);
-    _assertTeeActive(signer);
+    _assertTeeRegistered(signer);
 
     require(
       FROZEN_NOTES_REFUND_VERIFIER.verify(_args.proof, publicInputs),
@@ -412,7 +335,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
 
     bytes32 finalDigest = sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND, publicInputs));
     address signer = ECDSA.recover(finalDigest, _args.teeSignature);
-    _assertTeeActive(signer);
+    _assertTeeRegistered(signer);
 
     require(
       FROZEN_DEPOSIT_REFUND_VERIFIER.verify(_args.proof, publicInputs),
@@ -486,7 +409,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     bytes32 finalDigest =
       sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND, _publicInputs));
     address signer = ECDSA.recover(finalDigest, _teeSignature);
-    _assertTeeActive(signer);
+    _assertTeeRegistered(signer);
   }
 
   function claimProverTips(IProverSubsidy _proverSubsidy, IOxidePortal.ProverTipClaim[] calldata _claims)
@@ -585,12 +508,8 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     require(_amount <= OxideConstants.TX_AMOUNT_CAP, Errors.Caps__TxLimitSurpassed());
   }
 
-  function isTeeActive(address _tee) external view override(IOxidePortal) returns (bool) {
-    return $teeBindings[_tee].pcr0Hash != bytes32(0);
-  }
-
-  function _assertTeeActive(address _tee) internal view {
-    require($teeBindings[_tee].pcr0Hash != bytes32(0), Errors.OxidePortal__UnregisteredTEE());
+  function _assertTeeRegistered(address _tee) internal view {
+    require(TEE_REGISTRY.isTeeRegistered(_tee), Errors.OxidePortal__UnregisteredTEE());
   }
 
   function _buildWithdrawalMessage(WithdrawContent memory _content)
@@ -634,6 +553,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
       )
     );
     address signer = ECDSA.recover(finalDigest, _teeSignature);
-    _assertTeeActive(signer);
+    _assertTeeRegistered(signer);
   }
 }

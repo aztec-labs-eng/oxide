@@ -716,8 +716,6 @@ contract SkyEscrowTest is SkyTestBase {
     capped = new OxidePortal(
       OWNER,
       OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: _cut}),
-      certManager,
-      nitroValidator,
       teeRegistry,
       IERC20(_underlying),
       IRegistry(address(registry)),
@@ -730,7 +728,7 @@ contract SkyEscrowTest is SkyTestBase {
       RATE,
       CAPPED_GLOBAL_LIMIT
     );
-    _initializeAndRegister(capped, _l2Portal);
+    _initializePortal(capped, _l2Portal);
   }
 
   function _recoverDai(SkyEscrowFactory _factory, SkyEscrow.Args memory _escrowArgs, uint256 _amount) internal {

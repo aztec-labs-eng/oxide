@@ -208,7 +208,7 @@ export class PortalFactory {
    *   1. Deploys L1 portal contracts (TestERC20, real Refund HonkVerifier, OxidePortal).
    *   2. Publishes the L2 `OxideTokenContract` bound to the freshly-deployed portal.
    *   3. Calls `portal.initialize` with the L2 portal address.
-   *   4. Constructs a fresh TEE signer, registers it on the L1 portal and `TeeRegistry`, and waits for the
+   *   4. Constructs a fresh TEE signer, registers it on the `TeeRegistry`, and waits for the
    *      registration message to be in the L1 -> L2 tree.
    *   5. Mints `mintAmount` underlying ERC20 to the L1 deployer and approves the portal.
    *
@@ -331,8 +331,6 @@ export class PortalFactory {
       owner,
       fpcFunder: fpcFunderAddress,
       fpcFundingCut,
-      certManager: certManagerAddress,
-      nitroValidator: nitroValidatorAddress,
       teeRegistry: teeRegistry.address,
       underlying: EthAddress.fromString(token.address),
       registry: registryAddress,
@@ -403,7 +401,6 @@ export class PortalFactory {
     const linkedSigner = draftSigner.withPortalLink(portalDomain);
 
     const registrationLeafIndex = await registerTeeSigner({
-      portal,
       teeRegistry,
       rollupSetup: this.rollupSetup,
       attestation,
