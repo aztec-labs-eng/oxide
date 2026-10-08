@@ -74,7 +74,7 @@ export interface PartialEpochProofTerms {
 export interface PartialEpochProofProfitInput extends PartialEpochProofTerms {
   /** Prover tips plus prover subsidy of the claims the proof captures. */
   rewardValue: bigint;
-  /** Cost of the proof submission gas. */
+  /** Cost of the gas of the proof submission and of the claim transactions. */
   gasCostValue: bigint;
   /** Number of checkpoints the proof covers. */
   checkpointCount: bigint;
@@ -98,7 +98,7 @@ export function computePartialEpochProofProfit(input: PartialEpochProofProfitInp
 }
 
 export interface ProverTipQuoteInput extends Partial<PartialEpochProofTerms> {
-  /** The per-gas price the proof submission is expected to pay. */
+  /** The per-gas price the proof submission and the claim transaction are expected to pay. */
   gasPriceWei: bigint;
   /** ETH/USD feed answer, scaled by `10**ETH_USD_FEED_DECIMALS`. */
   usdPerEth: bigint;

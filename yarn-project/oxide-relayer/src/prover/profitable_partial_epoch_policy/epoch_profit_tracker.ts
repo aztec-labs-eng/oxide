@@ -28,7 +28,7 @@ export interface EpochProfitTrackerOptions {
   portal: OxidePortalContract;
   portals: EarlySubmitPortalConfig[];
   priceOracle: ChainlinkPriceOracle;
-  /** The per-gas price the proof submission tx is expected to pay. */
+  /** The per-gas price the proof submission tx and the claim txs are expected to pay. */
   getEffectiveGasPriceWei: () => Promise<bigint>;
   submitEpochProofGasModel: SubmitEpochProofGasModel;
   claimProverTipsGasModel: ClaimProverTipsGasModel;
