@@ -1,11 +1,7 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
-import {
-  INITIAL_CHECKPOINT_NUMBER,
-  L1_TO_L2_MSG_SUBTREE_HEIGHT,
-  type L1_TO_L2_MSG_TREE_HEIGHT,
-} from '@aztec/constants';
-import type { InboxContract } from '@aztec/ethereum/contracts';
+import type { L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
+import type { InboxContract, MessageSentLog } from '@aztec/ethereum/contracts';
 import type { SiblingPath } from '@aztec/foundation/trees';
 import type { BlockHash } from '@aztec/stdlib/block';
 import { MerkleTreeId } from '@aztec/stdlib/trees';
@@ -34,7 +30,7 @@ export type DepositRefundPortal = DepositPortalContext &
   Pick<OxidePortalContract, 'getFreezeArchive' | 'isRefundNullifierSpent'>;
 
 /** The L1 Inbox read of {@link classifyDepositRefund}. */
-export type DepositInbox = Pick<InboxContract, 'getContract'>;
+export type DepositInbox = Pick<InboxContract, 'getMessageSentEventByHash'>;
 
 /** An L1-to-L2 deposit as its recipient knows it: the portal `Deposit` event, the message preimage and a key. */
 export interface DepositRefundCandidate {
@@ -42,6 +38,8 @@ export interface DepositRefundCandidate {
   messageKey: Fr;
   /** Index of the message in the L1-to-L2 message tree. */
   messageLeafIndex: bigint;
+  /** The L1 block of the `Deposit` event. The Inbox inserted the deposit message in the same transaction. */
+  l1BlockNumber: bigint;
   sharedSecretSalt: Fr;
   /** The credited amount of the `Deposit` event. */
   amount: bigint;
@@ -96,7 +94,7 @@ export async function computePortalDepositMessageHash(
  */
 export async function computeDepositRefundNullifier(
   portal: DepositPortalContext,
-  deposit: DepositRefundCandidate,
+  deposit: Omit<DepositRefundCandidate, 'l1BlockNumber'>,
 ): Promise<{ messageHash: Fr; siloedNullifier: Fr }> {
   const { messageHash, l2Portal } = await computePortalDepositMessageHash(portal, deposit);
   if (!messageHash.equals(deposit.messageKey)) {
@@ -163,22 +161,18 @@ export async function getFrozenDepositMessageSiblingPath(
 
 /**
  * True if the L1 Inbox inserted the deposit message at its leaf index. The portal checks the same before it refunds an
- * unprocessed deposit: Inbox checkpoint `c` has the tree of leaf indices `(c - INITIAL_CHECKPOINT_NUMBER) * 2^h` to
- * `(c - INITIAL_CHECKPOINT_NUMBER + 1) * 2^h - 1`, where `h` is `L1_TO_L2_MSG_SUBTREE_HEIGHT`.
+ * unprocessed deposit. The log read covers only the L1 blocks near the deposit block, because an RPC node can refuse a
+ * log read over a large block range.
  */
 async function isInInbox(
   inbox: DepositInbox,
-  deposit: Pick<DepositRefundCandidate, 'messageKey' | 'messageLeafIndex'>,
+  deposit: Pick<DepositRefundCandidate, 'messageKey' | 'messageLeafIndex' | 'l1BlockNumber'>,
 ): Promise<boolean> {
-  const checkpointNumber =
-    deposit.messageLeafIndex / BigInt(2 ** L1_TO_L2_MSG_SUBTREE_HEIGHT) + BigInt(INITIAL_CHECKPOINT_NUMBER);
-  const logs = await inbox
-    .getContract()
-    .getEvents.MessageSent(
-      { checkpointNumber, hash: deposit.messageKey.toString() as Hex },
-      { fromBlock: 'earliest', toBlock: 'latest', strict: true },
-    );
-  return logs.some(log => log.args.index === deposit.messageLeafIndex);
+  const log: MessageSentLog | undefined = await inbox.getMessageSentEventByHash(
+    deposit.messageKey.toString() as Hex,
+    deposit.l1BlockNumber,
+  );
+  return log?.args.index === deposit.messageLeafIndex;
 }
 
 /**
@@ -208,7 +202,7 @@ export async function classifyDepositRefund(
   if (!isAbsorbedAtFrozenTip(frozenTip, deposit.messageLeafIndex)) {
     if (!(await isInInbox(inbox, deposit))) {
       throw new PermanentError(
-        `The L1 Inbox does not have deposit message ${deposit.messageKey} at leaf index ${deposit.messageLeafIndex}`,
+        `The L1 Inbox does not have deposit message ${deposit.messageKey} at leaf index ${deposit.messageLeafIndex} near L1 block ${deposit.l1BlockNumber}`,
       );
     }
     return { kind: 'unprocessed-deposit', nullifier };

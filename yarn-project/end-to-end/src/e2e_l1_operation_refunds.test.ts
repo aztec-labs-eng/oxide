@@ -5,7 +5,6 @@ import { InboxContract } from '@aztec/ethereum/contracts';
 import { retryUntil } from '@aztec/foundation/retry';
 
 import {
-  type DepositEvent,
   OperationExecutorAbi,
   OxidePortalAbi,
   UnprocessedDepositRefundVerifierAbi,
@@ -26,6 +25,7 @@ import {
   classifyDepositRefund,
 } from '@oxide/oxide-client/deposit_refund_eligibility.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
+import type { DepositResult } from '@oxide/oxide-client/l1_operations.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
@@ -145,22 +145,20 @@ describe.each([
     const depositCandidate = async (
       recipient: AztecAddress,
       sharedSecretSalt: Fr,
-      event: DepositEvent,
+      { event, receipt }: DepositResult,
     ): Promise<DepositRefundCandidate> => ({
-      messageKey: event.messageKey,
-      messageLeafIndex: event.leafIndex,
+      messageKey: event!.messageKey,
+      messageLeafIndex: event!.leafIndex,
+      l1BlockNumber: receipt!.blockNumber,
       sharedSecretSalt,
-      amount: event.amount,
+      amount: event!.amount,
       recipient,
       recipientMasterNullifierHidingKey: (await rollupSetup.refundRecipient(recipient))
         .l2RecipientMasterNullifierHidingKey,
     });
-    deposits.set('note deposit', await depositCandidate(alice, noteDepositSecret, noteDeposit.event!));
-    deposits.set('frozen deposit', await depositCandidate(carol, frozenDepositSecret, frozenDeposit.event!));
-    deposits.set(
-      'unprocessed deposit',
-      await depositCandidate(dave, unprocessedDepositSecret, unprocessedDeposit.event!),
-    );
+    deposits.set('note deposit', await depositCandidate(alice, noteDepositSecret, noteDeposit));
+    deposits.set('frozen deposit', await depositCandidate(carol, frozenDepositSecret, frozenDeposit));
+    deposits.set('unprocessed deposit', await depositCandidate(dave, unprocessedDepositSecret, unprocessedDeposit));
     freezeArchive = await resolveFreezeArchive(portal.portal, aztecNode);
     for (const [name, deposit] of deposits) {
       eligibilityAfterFreeze.set(
