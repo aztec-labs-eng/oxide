@@ -39,6 +39,14 @@ const E18 = 10n ** 18n;
 export const RECOVERIES: RecoveryCatalog = {
   'inter-rollup': [
     { name: 'frozen-notes', recovery: 'frozen-notes', amount: 1_500n * E18, relayerTip: 20n * E18, notes: 1 },
+    // Eleven notes: one more than a frozen-notes proof holds, so the recovery takes two proofs.
+    {
+      name: 'frozen-notes-two-proofs',
+      recovery: 'frozen-notes',
+      amount: 1_100n * E18,
+      relayerTip: 24n * E18,
+      notes: 11,
+    },
     { name: 'frozen-deposit', recovery: 'frozen-deposit', amount: 1_200n * E18, relayerTip: 21n * E18 },
     { name: 'unprocessed-deposit', recovery: 'unprocessed-deposit', amount: 900n * E18, relayerTip: 22n * E18 },
     { name: 'withdrawal', recovery: 'withdrawal', amount: 700n * E18, relayerTip: 23n * E18 },

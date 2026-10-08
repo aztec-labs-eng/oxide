@@ -139,6 +139,8 @@ describe.each(SOURCES)('migration from $id', source => {
       }),
     );
     const runner = sourceProcess;
+    // A scenario that names more notes than one proof holds must still need more than one proof for this source.
+    expect(Math.max(...required.map(s => s.notes ?? 1))).toBeGreaterThan(runner.hello.maxNotesPerRefund);
 
     dest = await step(context, 'start the destination rollup', () =>
       RollupSetup.create({
@@ -335,6 +337,12 @@ describe.each(SOURCES)('migration from $id', source => {
     expect(BigInt(built.amount)).toBe(scenario.amount);
     expect(BigInt(built.relayerTip)).toBe(scenario.relayerTip);
     expect(getAddress(built.tipRecipient)).toBe(getAddress(operationExecutor));
+    // One operation for each proof: the source splits notes that one proof cannot hold.
+    const proofs =
+      scenario.recovery === 'frozen-notes'
+        ? Math.ceil((scenario.notes ?? 1) / sourceProcess!.hello.maxNotesPerRefund)
+        : 1;
+    expect(built.operations).toHaveLength(proofs);
     return built.operations.map(operation => {
       expect(getAddress(operation.target)).toBe(sourcePortal.portal);
       expect(getAddress(operation.payoutToken)).toBe(sourcePortal.underlying);
