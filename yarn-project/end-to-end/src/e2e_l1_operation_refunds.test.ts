@@ -23,6 +23,7 @@ import {
   L1OperationCondition,
   computeL1OperationId,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -44,8 +45,9 @@ const TOTAL_PORTAL_BALANCE = 3n * REFUND_AMOUNT;
 const SUBSIDY_BUDGET = 1_000_000n * 10n ** 18n;
 const MAX_SUBSIDY_PER_REFUND = 100_000n * 10n ** 18n;
 const L1_OPERATIONS_POLL_INTERVAL_MS = 1_000;
-// The relayer's fee ceiling: anvil's minimum suggested tip of 1 gwei on a zero base fee, plus the 6.25% headroom.
-const GAS_PRICE_WEI = 1_062_500_000n;
+// The gas price the relayer quotes and pays: anvil's minimum suggested tip of 1 gwei, capped at the priority fee that
+// the subsidies pay for, on a zero base fee.
+const GAS_PRICE_WEI = MAX_PRIORITY_FEE_WEI;
 // The verifier's errors decode the refusal of a proof that the portal passes on to it.
 const REPLAY_ABI = [...OxidePortalAbi, ...UnprocessedDepositRefundVerifierAbi];
 
@@ -64,11 +66,11 @@ function aliasedByTheModulus(nullifier: Hex): Hex {
 }
 
 describe.each([
-  { funding: 'tip-funded', refundTip: 10n ** 19n, subsidyRequired: false, budget: SUBSIDY_BUDGET, executes: true },
+  { funding: 'tip-funded', refundTip: 10n ** 18n, subsidyRequired: false, budget: SUBSIDY_BUDGET, executes: true },
   // This tip covers the overhead and fee reserve, but cannot fund execution without the subsidy.
   {
     funding: 'subsidy-dependent',
-    refundTip: 375n * 10n ** 16n,
+    refundTip: 10n ** 17n,
     subsidyRequired: true,
     budget: SUBSIDY_BUDGET,
     executes: true,
@@ -202,7 +204,7 @@ describe.each([
     expect(await portal.token.read.balanceOf([relayerAddress])).toBe(0n);
 
     // The sequencer and the relayer price their tip on recent blocks. Blocks with no transactions clear the setup
-    // transactions from them, so both tip anvil's minimum suggestion and the relayer pays GAS_PRICE_WEI.
+    // transactions from them, so both tip anvil's minimum suggestion, and the relayer pays GAS_PRICE_WEI.
     await setNextL1BaseFee(rollupSetup, 0n, { mine: true });
 
     relayer = await RelayerHarness.start({
@@ -243,7 +245,7 @@ describe.each([
                 to: executor.toString(),
                 abi: OperationExecutorAbi,
                 functionName: 'execute',
-                args: [operation.target.toString(), item.calldata, operation.payoutToken.toString(), 0n],
+                args: [operation.target.toString(), item.calldata, operation.payoutToken.toString(), 0n, 0n, 0n],
                 from: relayerAddress,
                 gasPrice: GAS_PRICE_WEI,
               },
