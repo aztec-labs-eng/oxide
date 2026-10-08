@@ -248,8 +248,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     // solhint-disable-next-line oxide/no-comments
     // The refunds of the sweep, and of the executor's TOKEN balance, which pays the fee and the subsidy out.
     uint256 refund =
-      _sweepRefund(_token)
-      + (_meter.executorStartedEmpty ? RESTORED_ZERO_SLOT_REFUND : RESTORED_SLOT_REFUND);
+      _sweepRefund(_token) + (_meter.executorStartedEmpty ? RESTORED_ZERO_SLOT_REFUND : RESTORED_SLOT_REFUND);
     // solhint-disable-next-line oxide/no-comments
     // The EVM gives back at most one fifth of the gas that the transaction used.
     refund = Math.min(refund, gross / 5);
