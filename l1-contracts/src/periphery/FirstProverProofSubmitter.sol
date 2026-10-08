@@ -17,6 +17,10 @@ contract FirstProverProofSubmitter {
   function submitEpochRootProof(SubmitEpochRootProofArgs calldata _args) external {
     if (!isProofComplete(_args.end)) {
       uint256 proven = ROLLUP.getProvenCheckpointNumber();
+      // solhint-disable oxide/no-comments
+      // A late partial proof cannot make its sender the first prover, so it earns no Oxide prover tips. Revert it
+      // before the expensive verification.
+      // solhint-enable oxide/no-comments
       require(proven < _args.end, Errors.FirstProverProofSubmitter__CheckpointAlreadyProven(_args.end, proven));
     }
     ROLLUP.submitEpochRootProof(_args);
