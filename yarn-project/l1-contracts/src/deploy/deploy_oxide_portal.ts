@@ -27,6 +27,7 @@ export interface DeployOxidePortalArgs {
   registry: EthAddress;
   rollupVersion: bigint;
   verifiers: PortalRefundVerifiers;
+  txAmountCap: bigint;
   rate: bigint;
   globalLimit: bigint;
 }
@@ -52,6 +53,7 @@ export async function deployOxidePortal(
       frozenDeposit: args.verifiers.frozenDeposit.toString(),
       unprocessedDeposit: args.verifiers.unprocessedDeposit.toString(),
     },
+    args.txAmountCap,
     args.rate,
     args.globalLimit,
   ]);

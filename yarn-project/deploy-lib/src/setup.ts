@@ -8,13 +8,12 @@ import { createExtendedL1Client } from '@aztec-labs/ethereum/client';
 import { MULTI_CALL_3_ADDRESS } from '@aztec-labs/ethereum/contracts';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 
-import { TestERC20Abi } from '@oxide/l1-contracts';
+import { OxidePortalAbi, TestERC20Abi } from '@oxide/l1-contracts';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import type { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { registerOxideToken } from '@oxide/oxide-client/token.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
-import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type { OxideTokenImmutables } from '@oxide/oxide-lib/token_immutables.js';
 
 import * as accountStore from './account_store.js';
@@ -194,14 +193,15 @@ async function l2TokenImmutablesOf(
 ): Promise<OxideTokenImmutables> {
   const underlying = (await portal.getUnderlying()).toString();
   const erc20 = { address: underlying, abi: TestERC20Abi } as const;
-  const [name, symbol, decimals] = await client.multicall({
+  const [name, symbol, decimals, maxNoteAmount] = await client.multicall({
     contracts: [
       { ...erc20, functionName: 'name' },
       { ...erc20, functionName: 'symbol' },
       { ...erc20, functionName: 'decimals' },
+      { address: portal.address.toString(), abi: OxidePortalAbi, functionName: 'TX_AMOUNT_CAP' },
     ],
     allowFailure: false,
     multicallAddress: MULTI_CALL_3_ADDRESS,
   });
-  return { portal: portal.address, teeRegistry, name, symbol, decimals, maxNoteAmount: TX_AMOUNT_CAP };
+  return { portal: portal.address, teeRegistry, name, symbol, decimals, maxNoteAmount };
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {SafeCast} from "@oz/utils/math/SafeCast.sol";
 import {OxideScript} from "./OxideScript.sol";
 import {console} from "forge-std/console.sol";
 
@@ -34,6 +35,8 @@ import {HonkVerifier as FrozenNotesRefundVerifier} from "@generated/FrozenNotesR
 import {HonkVerifier as FrozenDepositRefundVerifier} from "@generated/FrozenDepositRefundVerifier.sol";
 import {HonkVerifier as UnprocessedDepositRefundVerifier} from "@generated/UnprocessedDepositRefundVerifier.sol";
 
+uint256 constant DEFAULT_TX_AMOUNT_CAP = 2583e18;
+
 contract DeployOxide is OxideScript {
   function deployVersionIndependentContracts()
     external
@@ -64,6 +67,7 @@ contract DeployOxide is OxideScript {
     uint256 rollupVersion;
     address nameRegistry;
     address sipaFactory;
+    uint128 txAmountCap;
     uint256 rate;
     uint256 globalLimit;
     AggregatorV3Interface priceFeed;
@@ -80,6 +84,7 @@ contract DeployOxide is OxideScript {
     i.rollupVersion = _envUint("OXIDE_ROLLUP_VERSION");
     i.nameRegistry = _envAddress("OXIDE_NAME_REGISTRY");
     i.sipaFactory = _envAddress("OXIDE_SIPA_FACTORY");
+    i.txAmountCap = SafeCast.toUint128(_envOr("OXIDE_TX_AMOUNT_CAP", DEFAULT_TX_AMOUNT_CAP));
     i.rate = _envOr("OXIDE_RATE", uint256(50_000e18) / 86_400);
     i.globalLimit = _envOr("OXIDE_GLOBAL_LIMIT", uint256(50_000e18));
     i.priceFeed = AggregatorV3Interface(_envAddress("OXIDE_PRICE_FEED"));
@@ -128,6 +133,7 @@ contract DeployOxide is OxideScript {
           frozenDeposit: IVerifier(d.frozenDeposit),
           unprocessedDeposit: IVerifier(d.unprocessedDeposit)
         }),
+        i.txAmountCap,
         i.rate,
         i.globalLimit
       )

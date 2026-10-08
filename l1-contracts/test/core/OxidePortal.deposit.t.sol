@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 import {OxidePortal} from "@core/OxidePortal.sol";
-import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Caps} from "@core/Caps.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
@@ -17,7 +16,7 @@ contract OxidePortalDepositTest is OxidePortalBase {
   function test_GivenAmountExceedsTxLimit_WhenDepositIsCalled() external givenPortalIsInitialized {
     vm.expectRevert(Errors.Caps__TxLimitSurpassed.selector);
     vm.prank(USER);
-    portal.deposit(bytes32(uint256(1)), OxideConstants.TX_AMOUNT_CAP + 1);
+    portal.deposit(bytes32(uint256(1)), TX_AMOUNT_CAP + 1);
   }
 
   function test_GivenPortalIsInitialized_WhenDepositIsCalled() external givenPortalIsInitialized {

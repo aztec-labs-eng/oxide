@@ -4,7 +4,7 @@ import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { getPublicClient } from '@aztec-labs/ethereum/client';
 import { getContractClassFromArtifact } from '@aztec-labs/stdlib/contract';
 
-import { TestERC20Abi } from '@oxide/l1-contracts';
+import { OxidePortalAbi, TestERC20Abi } from '@oxide/l1-contracts';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
@@ -196,10 +196,15 @@ export async function addAdoptedLabels(resources: Resources, context: DesiredCon
             ),
           );
           const token = adoptedPortalToken(entry, config);
-          const [name, symbol, decimals] = await Promise.all([
+          const [name, symbol, decimals, txAmountCap] = await Promise.all([
             context.client.readContract({ address: token, abi: TestERC20Abi, functionName: 'name' }),
             context.client.readContract({ address: token, abi: TestERC20Abi, functionName: 'symbol' }),
             context.client.readContract({ address: token, abi: TestERC20Abi, functionName: 'decimals' }),
+            context.client.readContract({
+              address: entry.portal as Address,
+              abi: OxidePortalAbi,
+              functionName: 'TX_AMOUNT_CAP',
+            }),
           ]);
           const tuple = await predictL2Tuple(
             {
@@ -213,6 +218,7 @@ export async function addAdoptedLabels(resources: Resources, context: DesiredCon
               name,
               symbol,
               decimals,
+              maxNoteAmount: String(txAmountCap),
             },
             instances,
             artifacts,

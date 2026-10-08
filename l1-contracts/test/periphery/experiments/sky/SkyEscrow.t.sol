@@ -725,6 +725,7 @@ contract SkyEscrowTest is SkyTestBase {
         frozenDeposit: IVerifier(address(frozenDepositRefundVerifier)),
         unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
       }),
+      TX_AMOUNT_CAP,
       RATE,
       CAPPED_GLOBAL_LIMIT
     );

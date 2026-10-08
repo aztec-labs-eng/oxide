@@ -1,11 +1,9 @@
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 
-import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
-
 import { jest } from '@jest/globals';
 
 import { Portal } from '../test_utils/portal/portal.js';
-import { PortalFactory } from '../test_utils/portal/portal_factory.js';
+import { PortalFactory, TX_AMOUNT_CAP } from '../test_utils/portal/portal_factory.js';
 import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 
 // The rollup boot + per-portal deploys exceed the default budget on 2-core CI runners.

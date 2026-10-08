@@ -258,7 +258,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     givenTeeIsRegistered("tee-over-cap")
   {
     WithdrawParams memory p = _defaultWithdrawParams();
-    p.amount = OxideConstants.TX_AMOUNT_CAP + 1;
+    p.amount = TX_AMOUNT_CAP + 1;
     bytes32[] memory path = _dummyPath();
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 

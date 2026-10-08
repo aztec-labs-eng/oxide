@@ -70,7 +70,7 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     givenPortalIsFrozen
   {
     WithdrawParams memory p = _defaultWithdrawParams();
-    p.amount = OxideConstants.TX_AMOUNT_CAP + 1;
+    p.amount = TX_AMOUNT_CAP + 1;
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
     bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
 

@@ -182,6 +182,10 @@ export class OxidePortalContract {
     return this.portal.read.ROLLUP_VERSION();
   }
   @memoize
+  getTxAmountCap(): Promise<bigint> {
+    return this.portal.read.TX_AMOUNT_CAP();
+  }
+  @memoize
   async getFpcFunder(): Promise<EthAddress> {
     return EthAddress.fromString(await this.portal.read.FPC_FUNDER());
   }
