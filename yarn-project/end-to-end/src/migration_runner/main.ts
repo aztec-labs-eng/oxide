@@ -1,5 +1,6 @@
-// The entry of the source runner: the process that runs this release's own code for the migration gate of a later
-// release. It speaks the protocol of `@oxide/migration-lib` on stdin and file descriptor 3, and logs to stderr.
+// The entry of the source runner: the process that runs this release's own code for the inter-rollup migration tests
+// of a later release. It speaks the protocol of `@oxide/migration-lib` on stdin and file descriptor 3, and logs to
+// stderr.
 //
 // The runner reuses the e2e test utilities outside jest, so it first maps `@jest/globals` to a shim and gives upstream
 // `setup()` the global `expect` that it reads.

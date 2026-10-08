@@ -1,6 +1,6 @@
 // Source artifacts: one self-contained archive for each source, with its own Node, its old-toolchain binaries and its
-// built code. The gate fetches an artifact by the digest that the source list pins, checks the digest, and runs the
-// runner inside it with an environment that names only the artifact's own tools.
+// built code. The migration tests fetch an artifact by the digest that the source list pins, check the digest, and run
+// the runner inside it with an environment that names only the artifact's own tools.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';

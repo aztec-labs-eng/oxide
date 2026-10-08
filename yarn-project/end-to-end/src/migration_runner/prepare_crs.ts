@@ -1,5 +1,5 @@
 // Fills `$CRS_PATH` with the Barretenberg reference strings that the refund proofs need. The artifact build runs it
-// once, so a gate run never downloads them.
+// once, so a test run never downloads them.
 import { Barretenberg } from '@aztec/bb.js';
 
 if (!process.env.CRS_PATH) {

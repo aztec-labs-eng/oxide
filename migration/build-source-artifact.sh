@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the source artifact of one commit from a clean checkout, checks it, and packs it. The artifact is what the
-# migration gate of every later release runs for this commit (see migration/README.md).
+# migration tests of every later release run for this commit (see migration/README.md).
 #
 # Usage: migration/build-source-artifact.sh <commit> <output directory>
 #

@@ -1,9 +1,9 @@
 # Migration source artifacts
 
-The cross-version migration gate of a later release runs this release as a source: an old deployment that users migrate from. This directory builds the artifact that the gate runs.
+The inter-rollup migration tests of a later release run this release as a source: an old deployment that users migrate from. This directory builds the artifact that the migration tests run.
 
 - `build-source-artifact.sh <commit> <output directory>` checks out the commit in a clean worktree, builds it with the commit's own Aztec toolchain, stages it, checks it, and packs `oxide-source-<commit>-<platform>.tar.zst` with its sha256.
 - `stage-source-artifact.sh <built checkout> <stage directory>` stages the source runner (`yarn-project/end-to-end/src/migration_runner`) with its own Node, its toolchain's `forge`, the compiled circuits and the Barretenberg reference strings. It then starts the runner with only the artifact's own tools on its environment.
 - `.github/workflows/migration-artifacts.yml` builds and publishes the artifact of each `prod/v*` tag, or of a tag or commit that a manual run names. It never replaces a published artifact.
 
-The runner speaks the versioned protocol of `yarn-project/migration-lib`. The gate pins each source by its commit and by the sha256 of its artifact.
+The runner speaks the versioned protocol of `yarn-project/migration-lib`. The migration tests pin each source by its commit and by the sha256 of its artifact.
