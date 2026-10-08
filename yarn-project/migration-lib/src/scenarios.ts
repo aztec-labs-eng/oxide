@@ -17,8 +17,8 @@ export interface RequiredScenario {
   /** What the user pays the relayer that runs the recovery on L1. */
   relayerTip: bigint;
   /**
-   * The head SIPA that the recovery pays. A deposit SIPA by default. An update-metadata SIPA also rewrites the user's
-   * name record, as every named user does at the cutover.
+   * The destination SIPA that the recovery pays. A deposit SIPA by default. An update-metadata SIPA also rewrites the
+   * user's name record, as every named user does at the cutover.
    */
   sipa?: 'update-metadata';
   /** Run the scenario only for the source's first portal. */
