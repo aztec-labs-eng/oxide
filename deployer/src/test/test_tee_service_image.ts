@@ -23,6 +23,7 @@ import { writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 const args = process.argv.slice(2);
 if (args[0] === 'buildx' && args[1] === 'build') {
+  if (args.includes('--build-arg')) process.exit(3);
   writeFileSync(args[args.indexOf('--iidfile') + 1], process.env.FAKE_IMAGE_ID + '\\n');
   const metadata = { 'containerimage.digest': process.env.FAKE_MANIFEST_DIGEST };
   if (!process.env.FAKE_OMIT_CONFIG_DIGEST) {
@@ -31,7 +32,7 @@ if (args[0] === 'buildx' && args[1] === 'build') {
   writeFileSync(args[args.indexOf('--metadata-file') + 1],
     JSON.stringify(metadata));
 } else if (args[0] === 'image' && args[1] === 'inspect') {
-  console.log(args.at(-1) === '{{.Id}}' ? process.env.FAKE_LOCAL_ID : process.env.FAKE_COMMIT);
+  console.log(process.env.FAKE_LOCAL_ID);
 } else if (args[0] === 'image' && args[1] === 'save') {
   const archive = spawnSync('tar', ['-cf', '-', '-C', process.env.FAKE_SAVE_DIR, 'manifest.json']);
   if (archive.status !== 0) process.exit(archive.status ?? 1);
@@ -41,24 +42,50 @@ if (args[0] === 'buildx' && args[1] === 'build') {
 } else if (!['tag', 'login'].includes(args[0])) process.exit(2);
 `;
 const fakeAws = `#!/usr/bin/env node
-import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 const args = process.argv.slice(2);
-if (args[0] !== 'ecr') process.exit(2);
-if (args[1] === 'describe-repositories') {
-  console.log(JSON.stringify({ repositories: [{ repositoryUri: process.env.FAKE_REPOSITORY,
-    imageTagMutability: 'IMMUTABLE' }] }));
-} else if (args[1] === 'batch-get-image') {
-  const image = existsSync(process.env.FAKE_PUSH_STATE) ? [{
-    imageId: { imageDigest: process.env.FAKE_DIGEST },
-    imageManifest: JSON.stringify({ schemaVersion: 2,
-      config: { digest: process.env.FAKE_REMOTE_CONFIG_DIGEST ?? process.env.FAKE_CONFIG_DIGEST } }),
-  }] : [];
-  console.log(JSON.stringify({ images: image, failures: [] }));
-} else if (args[1] === 'get-login-password') console.log('fake-password');
-else process.exit(2);
+if (args[0] === 'ecr') {
+  if (args[1] === 'describe-repositories') {
+    console.log(JSON.stringify({ repositories: [{ repositoryUri: process.env.FAKE_REPOSITORY,
+      imageTagMutability: 'IMMUTABLE' }] }));
+  } else if (args[1] === 'batch-get-image') {
+    const image = existsSync(process.env.FAKE_PUSH_STATE) ? [{
+      imageId: { imageDigest: process.env.FAKE_DIGEST },
+      imageManifest: JSON.stringify({ schemaVersion: 2,
+        config: { digest: process.env.FAKE_REMOTE_CONFIG_DIGEST ?? process.env.FAKE_CONFIG_DIGEST } }),
+    }] : [];
+    console.log(JSON.stringify({ images: image, failures: [] }));
+  } else if (args[1] === 'get-login-password') console.log('fake-password');
+  else process.exit(2);
+} else if (args[0] === 's3api') {
+  const valued = new Set(['--bucket', '--key', '--region', '--output', '--body', '--content-type',
+    '--checksum-sha256', '--checksum-mode']);
+  const flags = {};
+  const positional = [];
+  for (let i = 2; i < args.length; i++) {
+    if (valued.has(args[i])) flags[args[i]] = args[++i];
+    else if (!args[i].startsWith('--')) positional.push(args[i]);
+  }
+  const objects = JSON.parse(readFileSync(process.env.FAKE_S3_MAP, 'utf8'));
+  const key = flags['--key'];
+  const bytes = objects[key] === undefined ? undefined : Buffer.from(objects[key], 'base64');
+  if (args[1] === 'put-object') {
+    objects[key] = readFileSync(flags['--body']).toString('base64');
+    writeFileSync(process.env.FAKE_S3_MAP, JSON.stringify(objects));
+    console.log('{}');
+  } else if (args[1] === 'head-object') {
+    if (!bytes) process.exit(1);
+    console.log(JSON.stringify({ ChecksumSHA256: createHash('sha256').update(bytes).digest('base64') }));
+  } else if (args[1] === 'get-object') {
+    if (!bytes) process.exit(1);
+    writeFileSync(positional[0], bytes);
+    console.log('{}');
+  } else process.exit(2);
+} else process.exit(2);
 `;
 
-test('builds and publishes a source-labelled service image by immutable digest', t => {
+test('builds a content-addressed service image and keeps commit provenance outside its config', t => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'oxide-tee-image-test-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const bin = path.join(directory, 'bin');
@@ -73,6 +100,8 @@ test('builds and publishes a source-labelled service image by immutable digest',
     JSON.stringify([{ Config: `${configDigest.slice('sha256:'.length)}.json` }]),
   );
   const receiptPath = path.join(directory, 'build.json');
+  const s3Map = path.join(directory, 's3.json');
+  writeFileSync(s3Map, '{}');
   const env = {
     ...process.env,
     PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
@@ -85,6 +114,7 @@ test('builds and publishes a source-labelled service image by immutable digest',
     FAKE_DIGEST: digest,
     FAKE_REPOSITORY: repository,
     FAKE_PUSH_STATE: path.join(directory, 'pushed'),
+    FAKE_S3_MAP: s3Map,
   };
   const invoke = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { env, encoding: 'utf8' });
 
@@ -101,6 +131,26 @@ test('builds and publishes a source-labelled service image by immutable digest',
   const published = JSON.parse(publish.stdout);
   assert.equal(published.sourceCommit, commit);
   assert.equal(published.image, `${repository}@${digest}`);
+
+  const imageReceipt = path.join(directory, 'image.json');
+  writeFileSync(imageReceipt, `${JSON.stringify(published)}\n`);
+  const firstRecord = invoke('publish_service_record', imageReceipt, 'test-bucket');
+  assert.equal(firstRecord.status, 0, firstRecord.stderr);
+  const firstRef = JSON.parse(firstRecord.stdout);
+  const stored = JSON.parse(
+    Buffer.from(JSON.parse(readFileSync(s3Map, 'utf8'))[firstRef.path], 'base64').toString('utf8'),
+  );
+  assert.deepEqual(stored, { environment: 'dev', service: 'registrar', image: `${repository}@${digest}` });
+
+  const nextCommit = 'e'.repeat(40);
+  writeFileSync(imageReceipt, `${JSON.stringify({ ...published, sourceCommit: nextCommit, tag: 'release-two' })}\n`);
+  const repeatedRecord = spawnSync(process.execPath, [cli, 'publish_service_record', imageReceipt, 'test-bucket'], {
+    env: { ...env, FAKE_COMMIT: nextCommit },
+    encoding: 'utf8',
+  });
+  assert.equal(repeatedRecord.status, 0, repeatedRecord.stderr);
+  assert.deepEqual(JSON.parse(repeatedRecord.stdout), firstRef);
+
   assert.equal(
     invoke('publish_tee_service_image', receiptPath, repository, 'release-one').status,
     0,

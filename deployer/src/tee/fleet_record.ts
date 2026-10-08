@@ -23,6 +23,18 @@ import { resolveTeeHostAmi } from './resolve_tee_host_ami.js';
 
 type Json = Record<string, unknown>;
 
+export type ServiceRelease = {
+  environment: string;
+  service: 'registrar' | 'router';
+  image: string;
+};
+
+export function serviceVersion(release: ServiceRelease): string {
+  const match = /@(sha256:[a-f0-9]{64})$/.exec(release.image);
+  requireValue(match, `invalid ${release.service} image digest`);
+  return match[1]!;
+}
+
 export type Selection = {
   environment: string;
   fleetId: string;
@@ -154,7 +166,7 @@ export function validateSelection(
   bridge: BridgeReceipt;
   host: HostRelease;
   previousHost: HostRelease | null;
-  services: Record<'registrar' | 'router', Record<string, unknown>>;
+  services: Record<'registrar' | 'router', ServiceRelease>;
   requires: Requires;
 } {
   const { environment, bridge: bridgeRef, host: hostRef } = selection;
@@ -180,19 +192,18 @@ export function validateSelection(
     );
     requireHostBridge(previousHost, bridge, bridgeRef);
   }
-  const services = {} as Record<'registrar' | 'router', Record<string, unknown>>;
+  const services = {} as Record<'registrar' | 'router', ServiceRelease>;
   for (const name of ['registrar', 'router'] as const) {
     const ref = selection.services[name];
     const image = record(fetchCatalogJson(bucket, ref), `${name} image record`);
+    const digestImage = stringField(image.image, `${name} image`, /@sha256:[a-f0-9]{64}$/);
     requireValue(
       ref.path === catalogPath(environment, `deployments/service/${name}/${ref.sha256}.json`) &&
         image.environment === environment &&
-        image.service === name &&
-        /^[a-f0-9]{40}$/.test(String(image.sourceCommit)) &&
-        /@sha256:[a-f0-9]{64}$/.test(String(image.image)),
+        image.service === name,
       `invalid ${name} image record`,
     );
-    services[name] = image;
+    services[name] = { environment, service: name, image: digestImage };
   }
   return { bridge, host, previousHost, services, requires };
 }

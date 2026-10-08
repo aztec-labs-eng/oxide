@@ -36,8 +36,20 @@ variable "registrar_image" {
     error_message = "registrar_image must be an immutable image digest."
   }
 }
-variable "router_version" { type = string }
-variable "registrar_version" { type = string }
+variable "router_version" {
+  type = string
+  validation {
+    condition     = can(regex("^sha256:[a-f0-9]{64}$", var.router_version))
+    error_message = "router_version must identify the immutable router image digest."
+  }
+}
+variable "registrar_version" {
+  type = string
+  validation {
+    condition     = can(regex("^sha256:[a-f0-9]{64}$", var.registrar_version))
+    error_message = "registrar_version must identify the immutable registrar image digest."
+  }
+}
 variable "public_zone_id" { type = string }
 # Fleet routers answer at <fleet_id>.<domain>; the ingress certificate is the wildcard for it.
 variable "domain" {

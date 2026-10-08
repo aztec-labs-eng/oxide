@@ -7,7 +7,7 @@ import { aztecNodeUrlParameter } from '../lib/l2.js';
 import { bucketPattern } from '../lib/release_schema.js';
 import { type CatalogRef, catalogPrefix, sha256 } from '../lib/s3_catalog_store.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
-import { fleetId, fleetUnit, resolveAmi, selected, validateSelection } from './fleet_record.js';
+import { fleetId, fleetUnit, resolveAmi, selected, serviceVersion, validateSelection } from './fleet_record.js';
 
 function writeJson(file: string, value: unknown): void {
   writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
@@ -69,8 +69,8 @@ export function prepareFleet(args: string[]): void {
       release_artifact_kms_key_arns: [kmsKeyArn()],
       registrar_image: records.services.registrar.image,
       router_image: records.services.router.image,
-      registrar_version: records.services.registrar.sourceCommit,
-      router_version: records.services.router.sourceCommit,
+      registrar_version: serviceVersion(records.services.registrar),
+      router_version: serviceVersion(records.services.router),
       registrar_desired_count: Number(countArg),
       releases,
     };

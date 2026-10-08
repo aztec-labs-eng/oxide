@@ -42,16 +42,6 @@ function imageId(tag: string): string {
   return run('docker', ['image', 'inspect', tag, '--format', '{{.Id}}']).stdout.trim();
 }
 
-function imageRevision(tag: string): string {
-  return run('docker', [
-    'image',
-    'inspect',
-    tag,
-    '--format',
-    '{{index .Config.Labels "org.opencontainers.image.revision"}}',
-  ]).stdout.trim();
-}
-
 function buildCacheArgs(service: Service): string[] {
   const repository = process.env.IMAGE_BUILD_CACHE_REPOSITORY;
   if (!repository) return [];
@@ -74,6 +64,8 @@ export function buildTeeServiceImage(args: string[]): void {
   const service = serviceName(serviceArg);
   requireValue(!existsSync(receiptFile), `build receipt already exists: ${receiptFile}`);
   const sourceCommit = cleanCommit();
+  // The tag and receipt retain provenance, but the commit is deliberately not a Docker build input: identical
+  // runtime bytes from another commit must produce the same image digest.
   const localTag = `oxide-tee-${service}:release-${sourceCommit}`;
   const staging = mkdtempSync(path.join(os.tmpdir(), 'oxide-tee-image-'));
   try {
@@ -96,8 +88,6 @@ export function buildTeeServiceImage(args: string[]): void {
         iidFile,
         '--metadata-file',
         metadataFile,
-        '--build-arg',
-        `SOURCE_COMMIT=${sourceCommit}`,
         '--tag',
         localTag,
         '.',
@@ -125,7 +115,6 @@ export function buildTeeServiceImage(args: string[]): void {
         : configDigest;
     requireValue(builtId === expectedBuildId, 'BuildKit image ID differs from build metadata');
     const localId = stringField(imageId(localTag), 'local image ID', /^sha256:[a-f0-9]{64}$/);
-    requireValue(imageRevision(localTag) === sourceCommit, 'loaded Docker image has wrong source revision');
     mkdirSync(path.dirname(path.resolve(receiptFile)), { recursive: true });
     writeFileSync(
       receiptFile,
@@ -205,7 +194,6 @@ export function publishTeeServiceImage(args: string[]): void {
   requireValue(cleanCommit() === receipt.sourceCommit, 'image build receipt source commit differs from HEAD');
   requireValue(receipt.imageId === receipt.configDigest, 'BuildKit image ID differs from config digest');
   requireValue(imageId(receipt.localTag) === receipt.localId, 'local image ID differs from build receipt');
-  requireValue(imageRevision(receipt.localTag) === receipt.sourceCommit, 'local image has wrong source revision');
 
   const repositoryDescription = record(
     parseJson(
@@ -285,10 +273,11 @@ export function publishServiceRecord(args: string[]): void {
   const tag = stringField(image.tag, 'ECR tag');
   const remote = remoteImage(region, repository.name, tag);
   requireValue(remote && digestImage === `${repository.uri}@${remote.digest}`, 'ECR digest differs from image receipt');
+  // This is the deployable identity. Keep commit provenance in the immutable ECR tag and build receipt so another
+  // commit that produces the same digest also produces the same catalog reference and Terraform inputs.
   const ref = publishCatalogJson(bucket, environment, `deployments/service/${service}`, {
     environment,
     service,
-    sourceCommit,
     image: digestImage,
   });
   console.log(JSON.stringify(ref, null, 2));

@@ -27,7 +27,6 @@ test('first fleet uses exact records and only advances current after readiness',
     catalog.add(`deployments/service/${name}`, {
       environment: 'dev',
       service: name,
-      sourceCommit: 'f'.repeat(40),
       image: `123456789012.dkr.ecr.eu-west-2.amazonaws.com/${name}@sha256:${digest}`,
     });
   const registrar = image('registrar', '1'.repeat(64));
@@ -50,6 +49,8 @@ test('first fleet uses exact records and only advances current after readiness',
   const vars = JSON.parse(readFileSync(path.join(output, 'services-1.tfvars.json'), 'utf8'));
   assert.equal(vars.releases[0].host_release.path, host.path);
   assert.equal(vars.registrar_image.endsWith(`@sha256:${'1'.repeat(64)}`), true);
+  assert.equal(vars.registrar_version, `sha256:${'1'.repeat(64)}`);
+  assert.equal(vars.router_version, `sha256:${'2'.repeat(64)}`);
   assert.equal(vars.expected_account_id, dev.accountId);
 
   env.TEE_ROUTER_REFERENCE = JSON.stringify(registrar);
