@@ -80,6 +80,7 @@ jobs:
       - name: Check inputs and existing identity
         run: |
           source deployer/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL=L1_RPC_URL RELAYER_AZTEC_NODE_API_KEY=AZTEC_NODE_API_KEY
+          export AZTEC_NODE_API_KEY="$RELAYER_AZTEC_NODE_API_KEY"
           corepack yarn deploy relayer_check_inputs "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
       - name: Check signer secret
         run: corepack yarn deploy relayer_check_secrets "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" require-signer
@@ -92,6 +93,7 @@ jobs:
           RELAYER_EXPECTED_OPERATION_ID: ${{ inputs.operation_id }}
         run: |
           source deployer/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL=L1_RPC_URL RELAYER_AZTEC_NODE_API_KEY=AZTEC_NODE_API_KEY
+          export AZTEC_NODE_API_KEY="$RELAYER_AZTEC_NODE_API_KEY"
           corepack yarn deploy relayer_check "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" submission
       - name: Publish verified relayer receipt
         run: |
