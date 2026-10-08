@@ -130,8 +130,8 @@ describe('e2e_unprocessed_deposit_refund', () => {
   it(
     'Alice cannot use unprocessed-deposit-refund with her processed message',
     async () => {
-      // Alice's deposit was absorbed into the proven L2 message tree before freeze, so the circuit's boundary check
-      // rejects her leaf index and the TEE signer refuses to sign.
+      // The frozen tip absorbed Alice's deposit, so the client refuses her leaf index before it asks the enclave. The
+      // enclave signer and the circuit have the same boundary check.
       await expect(
         portal.refundUnprocessedDeposit({
           l1Recipient: ALICE_L1_RECIPIENT,
@@ -140,7 +140,9 @@ describe('e2e_unprocessed_deposit_refund', () => {
           l2Recipient: alice,
           messageLeafIndex: aliceDeposit.messageLeafIndex,
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(
+        `The frozen tip absorbed the deposit message at leaf index ${aliceDeposit.messageLeafIndex}, so it is not an unprocessed deposit`,
+      );
 
       // No funds moved — Alice's L1 recipient is still empty.
       expect(await portal.getPublicTokenBalance(ALICE_L1_RECIPIENT)).toBe(0n);

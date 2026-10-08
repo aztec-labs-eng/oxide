@@ -234,10 +234,8 @@ describe('e2e_frozen_deposit_refund', () => {
   it(
     'a wrong (amount, sharedSecretSalt) tuple recomputes to a different message and is rejected',
     async () => {
-      // The bond between (sharedSecretSalt, l2Recipient, amount, messageLeafIndex) and the message
-      // hash is what gates this route: tampering with any of them recomputes a different
-      // recipient hash + content hash + message hash, which is then NOT in the inbox tree at the
-      // freeze archive. The helper rejects client-side; an attacker can't construct a witness.
+      // The message key commits to (sharedSecretSalt, l2Recipient, amount, messageLeafIndex). A changed field hashes to
+      // a different message, so the client refuses the tuple before it reads a witness or asks the enclave.
       const wrongAmount = BOB_DEPOSIT_AMOUNT + 1n;
       await expect(
         portalA.refundFrozenDeposit({
@@ -248,7 +246,9 @@ describe('e2e_frozen_deposit_refund', () => {
           messageKey: bobDepositOnA.messageKey,
           messageLeafIndex: bobDepositOnA.messageLeafIndex,
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(
+        new RegExp(`^Deposit preimage hashes to 0x[0-9a-f]{64}, expected message key ${bobDepositOnA.messageKey}$`),
+      );
     },
     TIMEOUT,
   );
