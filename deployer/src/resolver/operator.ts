@@ -174,7 +174,7 @@ export function prepareOperator(args: string[]): void {
     alarm_topic_arn: stringField(process.env.RESOLVER_ALARM_TOPIC_ARN, 'RESOLVER_ALARM_TOPIC_ARN'),
     deposit_token_addresses: [seed.underlyingAddress],
     watcher_scan_floor_block: scanFloor,
-    // bootstrap_resolver_db.sh migrates this schema; keep it equal to the runtime root's default.
+    // bootstrap_resolver_db.sh creates this schema; keep it equal to the runtime root's default.
     db_schema: 'resolver',
   });
   writeJson(path.join(directory, 'contracts.json'), {

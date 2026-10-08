@@ -39,7 +39,7 @@ resource "aws_apigatewayv2_authorizer" "origin" {
   authorizer_uri                    = aws_lambda_function.origin_authorizer.invoke_arn
   authorizer_payload_format_version = "2.0"
   enable_simple_responses           = true
-  authorizer_result_ttl_in_seconds  = 0
+  authorizer_result_ttl_in_seconds  = 300
   identity_sources                  = ["$request.header.X-Oxide-Origin"]
 }
 resource "aws_lambda_permission" "origin_authorizer" {

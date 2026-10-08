@@ -53,28 +53,12 @@ psql(master['username'], master['password'], f"GRANT {role} TO {master['username
 psql(master['username'], master['password'], f'CREATE SCHEMA IF NOT EXISTS {schema} AUTHORIZATION {role}')
 psql(master['username'], master['password'], f'ALTER SCHEMA {schema} OWNER TO {role}')
 psql(master['username'], master['password'], f'GRANT CONNECT ON DATABASE {database} TO {role}')
-psql(app['username'], app['password'], f'''
-CREATE TABLE IF NOT EXISTS {schema}.nonces (user_address TEXT NOT NULL, day INTEGER NOT NULL,
-  n INTEGER NOT NULL, PRIMARY KEY (user_address, day));
-CREATE TABLE IF NOT EXISTS {schema}.resolutions (sipa TEXT PRIMARY KEY,
-  recipient_commitment TEXT NOT NULL, shared_secret_salt TEXT NOT NULL,
-  recovery_commitment TEXT NOT NULL, recipient_l2_address TEXT NOT NULL,
-  rollup_version BIGINT NOT NULL, portal TEXT NOT NULL, day INTEGER NOT NULL,
-  nonce INTEGER NOT NULL, sipa_state TEXT NOT NULL CHECK
-  (sipa_state IN ('unfunded', 'funded', 'broadcasted', 'blocked')), broadcast_tx_hash TEXT);
-CREATE INDEX IF NOT EXISTS resolutions_sipa_state_day_idx ON {schema}.resolutions (sipa_state, day);
-CREATE TABLE IF NOT EXISTS {schema}.last_scanned_block (id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
-  block BIGINT NOT NULL, hash TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS {schema}.deposit_tokens (id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
-  tokens TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS {schema}.watcher_heartbeat (id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
-  last_successful_poll_at TIMESTAMPTZ NOT NULL);
-''')
-tables = psql(app['username'], app['password'],
-    f"SELECT count(*) FROM information_schema.tables WHERE table_schema='{schema}' "
-    "AND table_name IN ('nonces','resolutions','last_scanned_block','deposit_tokens','watcher_heartbeat')")
-if tables != '5':
-    raise RuntimeError('resolver schema migration did not produce five tables')
+# The tables are the service's: every mode runs its own migration at startup, as this role, under an advisory
+# lock. Only the schema needs the master, since the role has no CREATE on the database.
+can_create = psql(app['username'], app['password'],
+    f"SELECT has_schema_privilege(current_user, '{schema}', 'CREATE')")
+if can_create != 't':
+    raise RuntimeError(f'resolver role cannot create tables in schema {schema}')
 print('resolver application role and schema verified')
 PY
 python3 - "$scratch/migrate.py" "$master" "$app" "$endpoint" "$database" "$schema" > "$scratch/ssm.json" <<'PY'
