@@ -7,6 +7,7 @@ import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import {
+  METADATA_UPDATE_SWEEP_FEE,
   OxidePortalAbi,
   SIPAAbi,
   type SIPAImplementations,
@@ -160,15 +161,20 @@ export class Destinations {
   }
 
   /** The sweep fee that a SIPA of `intent` keeps for the relayer on `destination`. */
-  sweepFee(intent: SipaIntent, destination: DestinationPortal): Promise<bigint> {
-    if (intent !== SipaIntent.Deposit) {
-      throw new Error(`The destination has no sweep fee for SIPA intent ${intent}`);
+  async sweepFee(intent: SipaIntent, destination: DestinationPortal): Promise<bigint> {
+    switch (intent) {
+      case SipaIntent.Deposit:
+        return await this.publicClient.readContract({
+          address: destination.implementations.depositSIPAImplementation,
+          abi: SIPAAbi,
+          functionName: 'DEPOSIT_FEE',
+        });
+      case SipaIntent.UpdateMetadata:
+        // deploySIPAImplementations deploys the update-metadata SIPA with this fee.
+        return METADATA_UPDATE_SWEEP_FEE;
+      default:
+        throw new Error(`The destination has no sweep fee for SIPA intent ${intent}`);
     }
-    return this.publicClient.readContract({
-      address: destination.implementations.depositSIPAImplementation,
-      abi: SIPAAbi,
-      functionName: 'DEPOSIT_FEE',
-    });
   }
 
   /** The deploy arguments of a SIPA, and the address at which the destination SIPA factory deploys it. */
@@ -190,7 +196,9 @@ export class Destinations {
   /**
    * The deposit that the destination portal made for `deposit`'s recipient commitment. It throws unless there is one.
    */
-  async findDeposit(deposit: DestinationDeposit): Promise<{ amount: bigint; key: Fr; index: bigint }> {
+  async findDeposit(
+    deposit: Pick<DestinationDeposit, 'destination' | 'recipientCommitment' | 'sipa'>,
+  ): Promise<{ amount: bigint; key: Fr; index: bigint }> {
     const events = await getContract({
       address: deposit.destination.portal.portal.address.toString() as Address,
       abi: OxidePortalAbi,

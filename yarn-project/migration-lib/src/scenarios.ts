@@ -16,6 +16,13 @@ export interface RequiredScenario {
   amount: bigint;
   /** What the user pays the relayer that runs the recovery on L1. */
   relayerTip: bigint;
+  /**
+   * The head SIPA that the recovery pays. A deposit SIPA by default. An update-metadata SIPA also rewrites the user's
+   * name record, as every named user does at the cutover.
+   */
+  sipa?: 'update-metadata';
+  /** Run the scenario only for the source's first portal. */
+  firstPortalOnly?: boolean;
 }
 
 /**
@@ -34,6 +41,15 @@ export const RECOVERIES: RecoveryCatalog = {
     { name: 'frozen-notes', recovery: 'frozen-notes', amount: 1_500n * E18, relayerTip: 20n * E18, notes: 1 },
     { name: 'frozen-deposit', recovery: 'frozen-deposit', amount: 1_200n * E18, relayerTip: 21n * E18 },
     { name: 'unprocessed-deposit', recovery: 'unprocessed-deposit', amount: 900n * E18, relayerTip: 22n * E18 },
+    {
+      name: 'frozen-notes-metadata-sipa',
+      recovery: 'frozen-notes',
+      amount: 1_300n * E18,
+      relayerTip: 25n * E18,
+      notes: 1,
+      sipa: 'update-metadata',
+      firstPortalOnly: true,
+    },
   ],
   'intra-rollup': [],
 };
@@ -48,7 +64,9 @@ export function requiredScenarios(
     throw new Error(`The migration tests define no required scenarios for ${source.kind} sources yet`);
   }
   return source.portals.flatMap(portal =>
-    recoveries.map(({ name, ...r }) => ({ id: `${portal}-${name}`, portal, ...r })),
+    recoveries
+      .filter(r => !r.firstPortalOnly || portal === source.portals[0])
+      .map(({ name, ...r }) => ({ id: `${portal}-${name}`, portal, ...r })),
   );
 }
 

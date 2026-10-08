@@ -6,11 +6,12 @@
 // Everything on this side is the destination: this checkout's rollup, portals, production relayer and wallet flows.
 //
 // Run it with `migration/test.sh`.
-import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { BatchCall } from '@aztec-labs/aztec.js/contracts';
+import { Fr } from '@aztec-labs/aztec.js/fields';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { SipaIntent, deployOperationExecutor } from '@oxide/l1-contracts';
+import { SipaIntent, deployOperationExecutor, getUserRecord, readMetadataStateHash } from '@oxide/l1-contracts';
 import { type RequiredScenario, ScenarioChecklist, requiredScenarios } from '@oxide/migration-lib/scenarios.js';
 import { parseSourceList, selectSources } from '@oxide/migration-lib/source_list.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
@@ -26,7 +27,7 @@ import { readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type Address, type Hex, type PublicClient, createPublicClient, getAddress, http } from 'viem';
+import { type Address, type Hex, type PublicClient, createPublicClient, getAddress, http, keccak256 } from 'viem';
 
 import {
   readCanonicalRollup,
@@ -43,6 +44,11 @@ import { type MigrationContext, step } from './test_utils/inter_rollup/migration
 import { SourceProcess } from './test_utils/inter_rollup/source_process.js';
 import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice } from './test_utils/l1/gas.js';
 import { getL1PrivateKey, getL1RpcUrl } from './test_utils/l1/l1.js';
+import {
+  MetadataMigrationHarness,
+  type NameMigration,
+  nameNotificationContentHash,
+} from './test_utils/migration/metadata_migration.js';
 import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
@@ -83,6 +89,12 @@ describe.each(SOURCES)('migration from $id', source => {
   let sourceProcess: SourceProcess | undefined;
   let sourcePortals: Map<string, { portal: Address; underlying: Address }>;
   let destinations: Destinations;
+  /** The source user of each scenario, as the source derived it. */
+  let sourceOwners: Map<string, string>;
+  let sourceRollupVersion: bigint;
+  let sharedRegistry: Address;
+  /** The name layout on the destination, for the scenarios that rewrite a name record. Made on first use. */
+  let names: MetadataMigrationHarness | undefined;
   let operationExecutor: Address;
   let relayer: RelayerHarness | undefined;
 
@@ -122,8 +134,13 @@ describe.each(SOURCES)('migration from $id', source => {
       deployment.portals.map(p => [p.label, { portal: getAddress(p.portal), underlying: getAddress(p.underlying) }]),
     );
     const registry = getAddress(deployment.registry);
+    sharedRegistry = registry;
+    sourceRollupVersion = BigInt(deployment.rollupVersion);
 
-    await step(context, 'seed the source funds', () => runner.call('seed', { scenarios: required.map(seedParams) }));
+    await step(context, 'seed the source funds', async () => {
+      const seeded = await runner.call('seed', { scenarios: required.map(seedParams) });
+      sourceOwners = new Map(seeded.scenarios.map(s => [s.id, s.owner]));
+    });
 
     await step(context, 'refuse a non-owner freeze while the source rollup is canonical', async () => {
       await expect(runner.call('freeze', { portal: source.portals[0] })).rejects.toThrow(/RollupStillCanonical/);
@@ -294,15 +311,16 @@ describe.each(SOURCES)('migration from $id', source => {
     }
   }
 
-  /** Waits for the sweep of `deposit`, claims the credited deposit on head, and spends a settled note from it. */
+  /**
+   * Finds the destination deposit of `deposit` with its exact `credited` amount, claims it, and spends a settled note.
+   */
   async function claimAndSpend(
     scenarioContext: MigrationContext,
     deposit: DestinationDeposit,
-    funded: bigint,
+    credited: bigint,
     [user, counterparty]: [AztecAddress, AztecAddress],
   ) {
     const { destination } = deposit;
-    const credited = funded - (await destinations.sweepFee(SipaIntent.Deposit, destination));
     const destDeposit = await step(
       scenarioContext,
       'find the destination deposit with its exact credited amount',
@@ -326,6 +344,70 @@ describe.each(SOURCES)('migration from $id', source => {
     });
   }
 
+  /**
+   * The destination SIPA that a scenario's recovery pays, with the fee that its sweep keeps. A deposit SIPA sweeps into
+   * the destination portal. An update-metadata SIPA also rewrites the user's name record, as every named user does at
+   * the cutover.
+   */
+  async function prepareDestSipa(
+    scenario: RequiredScenario & { index: number },
+    destination: DestinationPortal,
+    user: AztecAddress,
+  ): Promise<{ deposit: DestinationDeposit; sweepFee: bigint; migration?: NameMigration }> {
+    if (scenario.sipa !== 'update-metadata') {
+      const deposit = await destinations.prepareDeposit(destination, user, { operationExecutor });
+      return { deposit, sweepFee: await destinations.sweepFee(SipaIntent.Deposit, destination) };
+    }
+    names ??= await MetadataMigrationHarness.forDestination(dest, sharedRegistry);
+    const sourceUser = AztecAddress.fromStringUnsafe(sourceOwners.get(scenario.id)!);
+    const migration = await names.prepareNameMigration({
+      schema: 'current',
+      accountIndex: scenario.index,
+      // The user's name record points at the source deployment before the migration.
+      source: {
+        recipient: sourceUser,
+        rollupVersion: sourceRollupVersion,
+        operatorL2Address: sourceUser,
+        portal: sourcePortals.get(scenario.portal)!.portal,
+      },
+      token: destination.underlying,
+      destination: destination.portal,
+      recipient: user,
+      implementations: destination.implementations,
+      executor: EthAddress.fromString(operationExecutor),
+    });
+    const { sharedSecretSalt, recipientCommitment, sipa, metadataOperation } = migration;
+    const deposit = {
+      destination,
+      recipient: user,
+      sharedSecretSalt,
+      recipientCommitment,
+      sipa,
+      sweep: metadataOperation,
+    };
+    return { deposit, sweepFee: await destinations.sweepFee(SipaIntent.UpdateMetadata, destination), migration };
+  }
+
+  /**
+   * Checks that the sweep rewrote the user's name record on the destination, and consumes the NamePortal message on L2.
+   */
+  async function checkNameRecord(migration: NameMigration, user: AztecAddress) {
+    const { owner, nameHash, namePortal, controller, destinationRegistry, record, metadata } = migration;
+    expect(await getUserRecord(publicClient, destinationRegistry, owner)).toEqual(record);
+    expect(await readMetadataStateHash(publicClient, controller, owner)).toBe(keccak256(metadata));
+    const notifications = await names!.nameNotifications(migration);
+    expect(notifications).toHaveLength(1);
+    const [{ args }] = notifications;
+    expect(args.nameHash).toBe(nameHash);
+    expect(args.l2Recipient).toBe(names!.notification.address.toString());
+    expect(args.rollupVersion).toBe(BigInt(dest.context.deployL1ContractsValues.rollupVersion));
+    await dest.makeInboxMessageConsumable(Fr.fromString(args.key!));
+    const contentHash = nameNotificationContentHash(owner, nameHash);
+    await names!.notification.methods
+      .consume(contentHash, EthAddress.fromString(namePortal), args.index!)
+      .send({ from: user });
+  }
+
   it.each(required.map((scenario, index) => ({ ...scenario, index })))(
     '$id: recovers on L1 through the destination relayer, then claims and spends the funds on the destination',
     async scenario => {
@@ -333,8 +415,8 @@ describe.each(SOURCES)('migration from $id', source => {
       const { accounts } = dest.context;
       const users: [AztecAddress, AztecAddress] = [accounts[1 + 2 * scenario.index], accounts[2 + 2 * scenario.index]];
       const destination = destinations.forUnderlying(sourcePortals.get(scenario.portal)!.underlying);
-      const deposit = await step(scenarioContext, 'derive the destination SIPA', () =>
-        destinations.prepareDeposit(destination, users[0], { operationExecutor }),
+      const { deposit, sweepFee, migration } = await step(scenarioContext, 'derive the destination SIPA', () =>
+        prepareDestSipa(scenario, destination, users[0]),
       );
       const refunds = await buildRecovery(scenario, deposit.sipa, scenarioContext);
       // Each proof pays the tip once, to the destination executor.
@@ -348,7 +430,13 @@ describe.each(SOURCES)('migration from $id', source => {
       await step(scenarioContext, 'the destination relayer sweeps the SIPA into the destination portal', () =>
         relay(destination, users[0], [deposit.sweep]),
       );
-      await claimAndSpend(scenarioContext, deposit, scenario.amount - tips, users);
+      const credited = scenario.amount - tips - sweepFee;
+      await claimAndSpend(scenarioContext, deposit, credited, users);
+      if (migration) {
+        await step(scenarioContext, "check that the NamePortal rewrote the user's name record on the destination", () =>
+          checkNameRecord(migration, users[0]),
+        );
+      }
       checklist.complete(scenario.id);
     },
     TIMEOUT,
