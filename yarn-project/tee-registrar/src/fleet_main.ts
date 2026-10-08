@@ -13,10 +13,12 @@ import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { ChangeMessageVisibilityCommand, DeleteMessageCommand, ReceiveMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { RegistryWriter } from '@oxide/tee-router/registry-writer';
 import type { Address, Hex } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 
 import { AwsFleetCloud } from './fleet_aws.js';
 import { FleetCoordinator, type ReviewedRelease } from './fleet_coordinator.js';
 import { FleetStore } from './fleet_store.js';
+import { L1SenderLock } from './l1_lock.js';
 import { PortalAdapter } from './portal.js';
 import { canResumeL1, registerHost } from './registrar.js';
 import { fetchBootAttestation, probeSealedAttestation } from './rpc.js';
@@ -124,8 +126,11 @@ async function main(): Promise<void> {
   const routerViewMs = int('OXIDE_FLEET_ROUTER_VIEW_MS', 25_000, 1_000, 60_000);
   const log = (message: string, fields: Record<string, unknown> = {}) =>
     console.log(JSON.stringify({ at: new Date().toISOString(), message, ...fields }));
+  const owner = randomUUID();
+  const l1Sender = privateKeyToAccount(required('L1_PRIVATE_KEY') as Hex).address;
+  const l1Lock = new L1SenderLock(db, required('OXIDE_FLEET_L1_LOCK_TABLE'), l1Sender, owner, {}, Date.now, log);
   const coordinator = new FleetCoordinator({
-    cloud, store, registry, releases, owner: randomUUID(), proxyPort, leaseMs, drainMs, routerViewMs, log,
+    cloud, store, registry, releases, owner, proxyPort, leaseMs, drainMs, routerViewMs, log,
     host: url => ({
       fetchAttestation: () => fetchBootAttestation(url),
       probeSealed: attestation => probeSealedAttestation(url, attestation),
@@ -149,7 +154,7 @@ async function main(): Promise<void> {
       const portal = new PortalAdapter(
         required('L1_RPC_URL'), required('L1_PRIVATE_KEY') as Hex,
         release.hostRelease.bridgeContext.PORTAL_ADDRESS as Address,
-        config.portalDeploymentBlock, config.portalCodeHash,
+        config.portalDeploymentBlock, config.portalCodeHash, () => l1Lock.assertHeld(),
       );
       const token = await TokenAdapter.create({
         nodeUrl: required('AZTEC_NODE_URL'), tokenAddress: release.hostRelease.bridgeContext.L2_TOKEN_ADDRESS,
@@ -159,7 +164,7 @@ async function main(): Promise<void> {
       try {
         return await registerHost({ instanceId: instance.instanceId, releaseId: release.id,
           hostReleaseSha256: release.hostReleaseSha256, hostRelease: release.hostRelease },
-        { host, portal, token, store: jobs,
+        { host, portal, token, store: jobs, l1Lock,
           verify: attestation => verifyHostAttestation(attestation, release.hostRelease, trustedRoot),
           onPhase: (phase, durationMs) => log('registration phase', {
             instanceId: instance.instanceId, releaseId: release.id, phase, durationMs,

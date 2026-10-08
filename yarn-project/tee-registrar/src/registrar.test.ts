@@ -211,3 +211,42 @@ test('a failed sealed response prevents admission', async () => {
   await assert.rejects(registerHost(input, f.ports), /sealed response failed/);
   assert.equal(f.records.get(`${input.instanceId}/${teeAddress}`)?.phase, 'l2-checkpointed');
 });
+
+test('holds the L1 sender lease around the L1 sends only, with the attestation deadline', async () => {
+  const f = fixture();
+  const events: string[] = [];
+  const stage = f.ports.portal.stageAttestation.bind(f.ports.portal);
+  const consume = f.ports.token.consumeSigner.bind(f.ports.token);
+  f.ports.portal.stageAttestation = async doc => { events.push('stage'); await stage(doc); };
+  f.ports.token.consumeSigner = async (...args) => { events.push('consume'); return await consume(...args); };
+  let deadline: number | undefined;
+  f.ports.l1Lock = {
+    async acquire(deadlineMs) { deadline = deadlineMs; events.push('acquire'); },
+    async release() { events.push('release'); },
+  };
+  assert.equal((await registerHost(input, f.ports)).phase, 'admitted');
+  assert.deepEqual(events, ['acquire', 'stage', 'release', 'consume']);
+  assert.equal(deadline, now - 1000 + 50 * 60_000);
+});
+
+test('releases the L1 sender lease when an L1 send fails, and resumes the journal without a deadline', async () => {
+  const f = fixture();
+  const events: (string | number | undefined)[] = [];
+  f.ports.l1Lock = {
+    async acquire(deadlineMs) { events.push('acquire', deadlineMs); },
+    async release() { events.push('release'); },
+  };
+  f.interruptAfterL1Submission();
+  await assert.rejects(registerHost(input, f.ports), /interrupted/);
+  assert.equal((await registerHost(input, f.ports)).phase, 'admitted');
+  assert.deepEqual(events, ['acquire', now - 1000 + 50 * 60_000, 'release', 'acquire', undefined, 'release']);
+});
+
+test('takes no L1 sender lease when the Portal binding already exists', async () => {
+  const f = fixture();
+  f.setBinding();
+  let acquired = 0;
+  f.ports.l1Lock = { async acquire() { acquired++; }, async release() {} };
+  assert.equal((await registerHost(input, f.ports)).phase, 'admitted');
+  assert.equal(acquired, 0);
+});

@@ -191,6 +191,7 @@ resource "aws_ecs_task_definition" "registrar" {
       { name = "OXIDE_CATALOG_PREFIX", value = var.catalog_prefix },
       { name = "OXIDE_FLEET_CLAIM_TABLE", value = aws_dynamodb_table.claims.name },
       { name = "OXIDE_FLEET_JOB_TABLE", value = aws_dynamodb_table.jobs.name },
+      { name = "OXIDE_FLEET_L1_LOCK_TABLE", value = aws_dynamodb_table.l1_lock.name },
       { name = "OXIDE_FLEET_REGISTRY_TABLE", value = local.platform.identity_registry_table },
       { name = "OXIDE_FLEET_QUEUE_URL", value = aws_sqs_queue.lifecycle.id },
       { name = "OXIDE_FLEET_HOST_PROXY_PORT", value = tostring(local.platform.host_proxy_port) },

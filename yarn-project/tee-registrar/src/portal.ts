@@ -36,6 +36,8 @@ export class PortalAdapter implements PortalPort {
     private readonly address: Address,
     private readonly deploymentBlock: bigint,
     private readonly expectedCodeHash: Hex,
+    // Runs before every broadcast; the fleet passes its L1 sender lease check.
+    private readonly beforeSend: () => Promise<void> = async () => {},
   ) {
     this.public = createPublicClient({ transport: http(rpcUrl) });
     this.account = privateKeyToAccount(privateKey);
@@ -47,6 +49,7 @@ export class PortalAdapter implements PortalPort {
   }
 
   private async send(functionName: string, args: readonly unknown[], onSubmitted?: (hash: Hex) => Promise<void>): Promise<{ hash: Hex; logs: readonly { address: Address; topics: readonly Hex[]; data: Hex }[] }> {
+    await this.beforeSend();
     const hash = await this.wallet.writeContract({ address: this.address, abi: PortalAbi, functionName, args } as never);
     await onSubmitted?.(hash);
     // A later staging call may depend on this write, so wait for inclusion. One receipt is enough, as in
@@ -139,6 +142,7 @@ export class PortalAdapter implements PortalPort {
     const signed = await this.wallet.signTransaction({ ...request, chain: null });
     const hash = keccak256(signed);
     await onPrepared(hash, signed); // Durable before the first broadcast.
+    await this.beforeSend();
     await this.wallet.sendRawTransaction({ serializedTransaction: signed });
     return await this.waitForSubmittedRegistration(hash, teeAddress);
   }
@@ -148,6 +152,7 @@ export class PortalAdapter implements PortalPort {
       if (keccak256(signedTransaction as Hex).toLowerCase() !== hash.toLowerCase()) {
         throw new Error('journaled L1 signed transaction hash mismatch');
       }
+      await this.beforeSend();
       try {
         await this.wallet.sendRawTransaction({ serializedTransaction: signedTransaction as Hex });
       } catch {
