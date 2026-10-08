@@ -5,7 +5,7 @@
     "{\"protocol\":1,\"id\":2,\"method\":\"start\",\"params\":{\"l1RpcUrl\":\"http://127.0.0.1:38545\",\"l1ChainId\":\"31337\",\"portals\":[\"dai\"]}}",
     "{\"protocol\":1,\"id\":3,\"method\":\"seed\",\"params\":{\"scenarios\":[{\"id\":\"dai-frozen-notes\",\"portal\":\"dai\",\"recovery\":\"frozen-notes\",\"amount\":\"1500000000000000000000\",\"notes\":11},{\"id\":\"dai-withdrawal\",\"portal\":\"dai\",\"recovery\":\"withdrawal\",\"amount\":\"700000000000000000000\",\"recipient\":\"0x70997970c51812dc3a010c7d01b50e0d17dc79c8\",\"relayerTip\":\"23000000000000000000\"}]}}",
     "{\"protocol\":1,\"id\":4,\"method\":\"freeze\",\"params\":{\"portal\":\"dai\"}}",
-    "{\"protocol\":1,\"id\":5,\"method\":\"capture\",\"params\":{}}",
+    "{\"protocol\":1,\"id\":5,\"method\":\"capture\",\"params\":{\"readFrom\":\"live-node\"}}",
     "{\"protocol\":1,\"id\":8,\"method\":\"detectWithdrawals\",\"params\":{}}",
     "{\"protocol\":1,\"id\":6,\"method\":\"buildRecovery\",\"params\":{\"id\":\"dai-frozen-notes\",\"recipient\":\"0x5fbdb2315678afecb367f032d93f642f64180aa3\",\"relayerTip\":\"20000000000000000000\",\"tipRecipient\":\"0xe7f1725e7734ce288f8367e1bb143e90bb3f0512\"}}",
     "{\"protocol\":1,\"id\":7,\"method\":\"shutdown\",\"params\":{}}"
@@ -13,7 +13,7 @@
   "responses": [
     {
       "method": "hello",
-      "line": "{\"protocol\":1,\"id\":1,\"ok\":true,\"result\":{\"protocol\":1,\"oxideCommit\":\"99c0755600000000000000000000000000000000\",\"aztecVersion\":\"5.2.0\",\"migrationKinds\":[\"inter-rollup\"],\"recoveryKinds\":[\"frozen-notes\",\"frozen-deposit\",\"unprocessed-deposit\",\"withdrawal\"],\"maxNotesPerRefund\":10}}"
+      "line": "{\"protocol\":1,\"id\":1,\"ok\":true,\"result\":{\"protocol\":1,\"oxideCommit\":\"99c0755600000000000000000000000000000000\",\"aztecVersion\":\"5.2.0\",\"migrationKinds\":[\"inter-rollup\"],\"recoveryKinds\":[\"frozen-notes\",\"frozen-deposit\",\"unprocessed-deposit\",\"withdrawal\"],\"maxNotesPerRefund\":10,\"readPaths\":[\"live-node\",\"snapshot\"]}}"
     },
     {
       "method": "start",
@@ -29,7 +29,7 @@
     },
     {
       "method": "capture",
-      "line": "{\"protocol\":1,\"id\":5,\"ok\":true,\"result\":{\"snapshot\":{\"archiveRoot\":\"0x1f0a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8\",\"checkpointNumber\":\"12\",\"blockNumber\":\"12\"},\"discovered\":[{\"id\":\"dai-frozen-notes\",\"noteCount\":1,\"amount\":\"1500000000000000000000\"}]}}"
+      "line": "{\"protocol\":1,\"id\":5,\"ok\":true,\"result\":{\"frozenChain\":{\"archiveRoot\":\"0x1f0a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8\",\"checkpointNumber\":\"12\"},\"discovered\":[{\"id\":\"dai-frozen-notes\",\"noteCount\":1,\"amount\":\"1500000000000000000000\"}]}}"
     },
     {
       "method": "detectWithdrawals",

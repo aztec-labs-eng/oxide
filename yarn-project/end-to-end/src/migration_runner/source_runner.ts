@@ -23,6 +23,7 @@ import {
   buildRefundUnprocessedDepositPortalCalldata,
   buildWithdrawalPortalCalldata,
 } from '@oxide/oxide-client/atlatl/index.js';
+import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import { computeSiloedWithdrawalTag, extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
 import type { NullificationEffectData } from '@oxide/oxide-client/token_operations_collector.js';
@@ -39,7 +40,7 @@ import { captureSnapshot } from '@oxide/snapshot-service/capture.js';
 import { createCaptureSources } from '@oxide/snapshot-service/capture_sources.js';
 import { SnapshotReader } from '@oxide/snapshot-service/snapshot_reader.js';
 import { type SnapshotServer, startSnapshotServer } from '@oxide/snapshot-service/snapshot_server.js';
-import { type SnapshotService, createSnapshotClient } from '@oxide/snapshot-service/snapshot_service.js';
+import { createSnapshotClient } from '@oxide/snapshot-service/snapshot_service.js';
 import { verifySnapshot } from '@oxide/snapshot-service/verify.js';
 
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -67,7 +68,7 @@ const PUBLISHER_KEY_INDEX = 7;
 /** One owner account for each scenario, after the account that sends the seed transactions. */
 const MAX_SCENARIOS = 12;
 
-/** Blocks read from the snapshot per round of the withdrawal scan. */
+/** Blocks read per round of the withdrawal scan. */
 const SCAN_PAGE = 50;
 
 /** What the deployer mints for each portal. It covers every seeded scenario. */
@@ -119,7 +120,10 @@ export class SourceRunner {
   private snapshotDir?: string;
   private snapshotReader?: SnapshotReader;
   private snapshotServer?: SnapshotServer;
-  private snapshot?: SnapshotService;
+  /** Where every read of the frozen chain goes after `capture`: the source node or the snapshot. */
+  private chain?: ChainDataSource;
+  /** The freeze archive, as `chain` resolves it. */
+  private frozen?: ArchiveRef;
 
   handlers(): RunnerHandlers {
     return {
@@ -127,7 +131,7 @@ export class SourceRunner {
       start: params => this.start(params),
       seed: params => this.seed(params),
       freeze: params => this.freeze(params),
-      capture: () => this.capture(),
+      capture: params => this.capture(params),
       detectWithdrawals: () => this.detectWithdrawals(),
       buildRecovery: params => this.buildRecovery(params),
       shutdown: () => this.shutdown(),
@@ -147,6 +151,7 @@ export class SourceRunner {
       migrationKinds: ['inter-rollup'],
       recoveryKinds: RECOVERY_KINDS,
       maxNotesPerRefund: MAX_FROZEN_NOTES_PER_REFUND,
+      readPaths: ['live-node', 'snapshot'],
     });
   }
 
@@ -311,20 +316,23 @@ export class SourceRunner {
   }
 
   /**
-   * Prepares every later read of the frozen chain the way production reads it after the rollup stops:
+   * Prepares every later read of the frozen chain the way production reads it after the cutover:
    *
    * 1. While the node runs, finds each owner's frozen notes with this release's wallet.
-   * 2. Captures a snapshot from the node's JSON-RPC and the L1, and verifies it.
-   * 3. Checks that the snapshot pins the archive that every frozen portal stores.
-   * 4. Stops the node, and serves the snapshot. From here on, the snapshot answers every chain read.
+   * 2. With `live-node`, keeps the node running, and the node answers every later read. With `snapshot`, captures and
+   *    verifies a snapshot from the node's JSON-RPC and the L1, stops the node, and serves the snapshot.
+   * 3. Checks that the frozen chain holds the archive and the checkpoint that every frozen portal stores.
    */
-  async capture(): Promise<Result<'capture'>> {
+  async capture({ readFrom }: Params<'capture'>): Promise<Result<'capture'>> {
     const rollup = this.requireRollup();
+    if (this.chain) {
+      throw new Error('The frozen chain is already captured');
+    }
     const frozenRoots = new Set<string>();
     for (const portal of this.portals.values()) {
       const root = await portal.portal.getFreezeArchive();
       if (root.isZero()) {
-        throw new Error(`Portal ${portal.portal.address} is not frozen, so there is no frozen chain to capture`);
+        throw new Error(`Portal ${portal.portal.address} is not frozen, so there is no frozen chain to read`);
       }
       frozenRoots.add(root.toString());
     }
@@ -350,6 +358,30 @@ export class SourceRunner {
       discovered.push({ id: scenario.id, noteCount: scenario.notes.length, amount: String(amount) });
     }
 
+    const chain = readFrom === 'live-node' ? rollup.context.aztecNode : await this.serveSnapshot(rollup);
+    const frozen = await resolveArchive(chain, Fr.fromHexString(frozenRoot));
+    for (const portal of this.portals.values()) {
+      const checkpoint = await portal.portal.getFreezeCheckpointNumber();
+      if (BigInt(checkpoint) !== BigInt(frozen.checkpointNumber)) {
+        throw new Error(
+          `The frozen chain (${readFrom}) holds the freeze archive at checkpoint ${frozen.checkpointNumber}, but ` +
+            `portal ${portal.portal.address} froze at checkpoint ${checkpoint}`,
+        );
+      }
+    }
+    this.chain = chain;
+    this.frozen = frozen;
+    return {
+      frozenChain: { archiveRoot: bytes32(frozenRoot), checkpointNumber: String(frozen.checkpointNumber) },
+      discovered,
+    };
+  }
+
+  /**
+   * Captures a snapshot from the node's JSON-RPC and the L1, verifies it, stops the node, and serves the snapshot. The
+   * snapshot must pin the checkpoint at which the portals froze.
+   */
+  private async serveSnapshot(rollup: RollupSetup): Promise<ChainDataSource> {
     this.snapshotDir = await mkdtemp(join(tmpdir(), 'migration-runner-snapshot-'));
     const nodeRpc = await startAztecNodeRpcServer(rollup);
     try {
@@ -367,30 +399,21 @@ export class SourceRunner {
     if (!meta) {
       throw new Error(`The snapshot at ${this.snapshotDir} did not verify`);
     }
-    this.snapshotReader = await SnapshotReader.open({ dataDir: this.snapshotDir, logger });
-    this.snapshotServer = await startSnapshotServer(this.snapshotReader);
-    this.snapshot = createSnapshotClient(this.snapshotServer.url);
-
-    const archive: ArchiveRef = await resolveArchive(this.snapshot, Fr.fromHexString(frozenRoot));
-    if (archive.checkpointNumber !== meta.pinnedCheckpointNumber) {
+    const frozenCheckpoint = await [...this.portals.values()][0].portal.getFreezeCheckpointNumber();
+    if (BigInt(meta.pinnedCheckpointNumber) !== BigInt(frozenCheckpoint)) {
       throw new Error(
         `The snapshot pins checkpoint ${meta.pinnedCheckpointNumber}, but the portals froze at checkpoint ` +
-          `${archive.checkpointNumber}`,
+          `${frozenCheckpoint}`,
       );
     }
-    return {
-      snapshot: {
-        archiveRoot: bytes32(frozenRoot),
-        checkpointNumber: String(meta.pinnedCheckpointNumber),
-        blockNumber: String(meta.pinnedBlockNumber),
-      },
-      discovered,
-    };
+    this.snapshotReader = await SnapshotReader.open({ dataDir: this.snapshotDir, logger });
+    this.snapshotServer = await startSnapshotServer(this.snapshotReader);
+    return createSnapshotClient(this.snapshotServer.url);
   }
 
   /**
-   * Builds the recovery of one scenario with this release's builders and real proofs, reading the chain only from the
-   * snapshot. A refund pays `relayerTip` to `tipRecipient` and the rest to `recipient` through the plain withdrawal
+   * Builds the recovery of one scenario with this release's builders and real proofs, reading the frozen chain as
+   * `capture` set up. A refund pays `relayerTip` to `tipRecipient` and the rest to `recipient` through the plain withdrawal
    * executor. Frozen notes that one proof cannot hold take one refund for each group of notes.
    */
   async buildRecovery({
@@ -400,7 +423,7 @@ export class SourceRunner {
     tipRecipient,
   }: Params<'buildRecovery'>): Promise<Result<'buildRecovery'>> {
     const rollup = this.requireRollup();
-    if (!this.snapshot) {
+    if (!this.chain) {
       throw new Error('Capture the frozen chain before building a recovery');
     }
     const scenario = this.scenarios.get(id);
@@ -416,7 +439,7 @@ export class SourceRunner {
     });
     const ctx = {
       portal: portal.portal,
-      chain: this.snapshot,
+      chain: this.chain,
       signer: portal.signer,
       l2Token: portal.contract.address,
     };
@@ -536,15 +559,15 @@ export class SourceRunner {
   }
 
   /**
-   * Scans every block of the snapshot for the published withdrawals of each source portal, and asks L1 whether each
-   * one is settled. It reads only the snapshot and L1, as a third party would after the source node stops.
+   * Scans every block of the frozen chain for the published withdrawals of each source portal, and asks L1 whether
+   * each one is settled. It reads only the frozen chain and L1, as a third party would after the cutover.
    */
   private async findWithdrawals(): Promise<FoundWithdrawal[]> {
-    if (!this.snapshot) {
+    if (!this.chain || !this.frozen) {
       throw new Error('Capture the frozen chain before scanning it');
     }
-    const snapshot = this.snapshot;
-    const tip = await snapshot.getBlockNumber('proven');
+    const chain = this.chain;
+    const tip = this.frozen.checkpointEndBlockHeader.globalVariables.blockNumber;
     const found: FoundWithdrawal[] = [];
     for (const [label, portal] of this.portals) {
       const tag = await computeSiloedWithdrawalTag(portal.contract.address);
@@ -555,7 +578,7 @@ export class SourceRunner {
         l1ChainId: portal.portal.getChainId(),
       };
       for (let from = 1; from <= tip; from += SCAN_PAGE) {
-        const blocks = await snapshot.getBlocks(BlockNumber(from), Math.min(SCAN_PAGE, tip - from + 1), {
+        const blocks = await chain.getBlocks(BlockNumber(from), Math.min(SCAN_PAGE, tip - from + 1), {
           includeTransactions: true,
         });
         for (const block of blocks.map(blockResponseToL2Block)) {
