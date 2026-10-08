@@ -4,14 +4,14 @@
   "source": "mcp-excalidraw-server",
   "elements": [
     {
-      "id": "lh",
+      "id": "lr",
       "type": "rectangle",
       "x": 30,
       "y": 0,
       "width": 280,
       "height": 64,
       "angle": 0,
-      "backgroundColor": "#d0ebff",
+      "backgroundColor": "#ffe8cc",
       "boundElements": null,
       "fillStyle": "solid",
       "frameId": null,
@@ -25,20 +25,20 @@
       "roundness": {
         "type": 3
       },
-      "seed": 1022441275,
-      "strokeColor": "#1971c2",
+      "seed": 11560351,
+      "strokeColor": "#d9480f",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424757450,
+      "updated": 1791476266766,
       "version": 1,
-      "versionNonce": 2020057493
+      "versionNonce": 1609287363
     },
     {
-      "id": "lh-t",
+      "id": "lr-t",
       "type": "text",
-      "x": 86.953125,
+      "x": 69.9296875,
       "y": 20.75,
-      "width": 166.09375,
+      "width": 200.140625,
       "height": 22.5,
       "angle": 0,
       "autoResize": true,
@@ -56,29 +56,29 @@
       "link": null,
       "locked": false,
       "opacity": 100,
-      "originalText": "Head (jest, Aztec v6)",
+      "originalText": "Source runner (Aztec v5)",
       "roughness": 1,
       "roundness": null,
-      "seed": 1498726176,
+      "seed": 1308489406,
       "strokeColor": "#1e1e1e",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "text": "Head (jest, Aztec v6)",
+      "text": "Source runner (Aztec v5)",
       "textAlign": "center",
-      "updated": 1791424757450,
+      "updated": 1791476266766,
       "version": 1,
-      "versionNonce": 1253013436,
+      "versionNonce": 202395306,
       "verticalAlign": "top"
     },
     {
-      "id": "lr",
+      "id": "ll",
       "type": "rectangle",
       "x": 550,
       "y": 0,
       "width": 280,
       "height": 64,
       "angle": 0,
-      "backgroundColor": "#ffe8cc",
+      "backgroundColor": "#d3f9d8",
       "boundElements": null,
       "fillStyle": "solid",
       "frameId": null,
@@ -92,20 +92,20 @@
       "roundness": {
         "type": 3
       },
-      "seed": 11560351,
-      "strokeColor": "#d9480f",
+      "seed": 390143029,
+      "strokeColor": "#2f9e44",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424757450,
+      "updated": 1791476266766,
       "version": 1,
-      "versionNonce": 1609287363
+      "versionNonce": 929686019
     },
     {
-      "id": "lr-t",
+      "id": "ll-t",
       "type": "text",
-      "x": 589.9296875,
+      "x": 621.4375,
       "y": 20.75,
-      "width": 200.140625,
+      "width": 137.125,
       "height": 22.5,
       "angle": 0,
       "autoResize": true,
@@ -123,29 +123,29 @@
       "link": null,
       "locked": false,
       "opacity": 100,
-      "originalText": "Source runner (Aztec v5)",
+      "originalText": "Shared L1 (anvil)",
       "roughness": 1,
       "roundness": null,
-      "seed": 1308489406,
+      "seed": 184738556,
       "strokeColor": "#1e1e1e",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "text": "Source runner (Aztec v5)",
+      "text": "Shared L1 (anvil)",
       "textAlign": "center",
-      "updated": 1791424757450,
+      "updated": 1791476266766,
       "version": 1,
-      "versionNonce": 202395306,
+      "versionNonce": 82677624,
       "verticalAlign": "top"
     },
     {
-      "id": "ll",
+      "id": "lh",
       "type": "rectangle",
-      "x": 1030,
+      "x": 1070,
       "y": 0,
       "width": 280,
       "height": 64,
       "angle": 0,
-      "backgroundColor": "#d3f9d8",
+      "backgroundColor": "#d0ebff",
       "boundElements": null,
       "fillStyle": "solid",
       "frameId": null,
@@ -159,20 +159,20 @@
       "roundness": {
         "type": 3
       },
-      "seed": 390143029,
-      "strokeColor": "#2f9e44",
+      "seed": 1022441275,
+      "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424757450,
+      "updated": 1791476266766,
       "version": 1,
-      "versionNonce": 929686019
+      "versionNonce": 2020057493
     },
     {
-      "id": "ll-t",
+      "id": "lh-t",
       "type": "text",
-      "x": 1101.4375,
+      "x": 1126.953125,
       "y": 20.75,
-      "width": 137.125,
+      "width": 166.09375,
       "height": 22.5,
       "angle": 0,
       "autoResize": true,
@@ -190,24 +190,24 @@
       "link": null,
       "locked": false,
       "opacity": 100,
-      "originalText": "Shared L1 (anvil)",
+      "originalText": "Head (jest, Aztec v6)",
       "roughness": 1,
       "roundness": null,
-      "seed": 184738556,
+      "seed": 1498726176,
       "strokeColor": "#1e1e1e",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "text": "Shared L1 (anvil)",
+      "text": "Head (jest, Aztec v6)",
       "textAlign": "center",
-      "updated": 1791424757450,
+      "updated": 1791476266766,
       "version": 1,
-      "versionNonce": 82677624,
+      "versionNonce": 1253013436,
       "verticalAlign": "top"
     },
     {
       "id": "s1",
       "type": "arrow",
-      "x": 170,
+      "x": 1210,
       "y": 110,
       "angle": 0,
       "backgroundColor": "transparent",
@@ -230,7 +230,7 @@
           0
         ],
         [
-          520,
+          -1040,
           0
         ]
       ],
@@ -242,7 +242,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424757450,
+      "updated": 1791476266766,
       "version": 1,
       "versionNonce": 1671805349
     },
@@ -251,8 +251,8 @@
       "type": "text",
       "x": 184,
       "y": 70,
-      "width": 240.171875,
-      "height": 37.5,
+      "width": 451.140625,
+      "height": 18.75,
       "angle": 0,
       "autoResize": true,
       "backgroundColor": "transparent",
@@ -269,16 +269,16 @@
       "link": null,
       "locked": false,
       "opacity": 100,
-      "originalText": "1  hello: protocol version, commit,\n    Aztec version, what it can recover",
+      "originalText": "1  hello: protocol version, commit, Aztec version, what it can recover",
       "roughness": 1,
       "roundness": null,
       "seed": 128765460,
       "strokeColor": "#1e1e1e",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "text": "1  hello: protocol version, commit,\n    Aztec version, what it can recover",
+      "text": "1  hello: protocol version, commit, Aztec version, what it can recover",
       "textAlign": "left",
-      "updated": 1791424757450,
+      "updated": 1791476266766,
       "version": 1,
       "versionNonce": 1375673628,
       "verticalAlign": "top"
@@ -286,7 +286,7 @@
     {
       "id": "s2",
       "type": "arrow",
-      "x": 170,
+      "x": 1210,
       "y": 192,
       "angle": 0,
       "backgroundColor": "transparent",
@@ -309,7 +309,7 @@
           0
         ],
         [
-          520,
+          -1040,
           0
         ]
       ],
@@ -321,7 +321,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424757450,
+      "updated": 1791476266766,
       "version": 1,
       "versionNonce": 1674243794
     },
@@ -357,7 +357,7 @@
       "strokeWidth": 2,
       "text": "2  start and seed: the scenarios",
       "textAlign": "left",
-      "updated": 1791424757450,
+      "updated": 1791476266766,
       "version": 1,
       "versionNonce": 1575235629,
       "verticalAlign": "top"
@@ -365,8 +365,8 @@
     {
       "id": "s2b",
       "type": "arrow",
-      "x": 690,
-      "y": 192,
+      "x": 170,
+      "y": 242,
       "angle": 0,
       "backgroundColor": "transparent",
       "boundElements": null,
@@ -388,7 +388,7 @@
           0
         ],
         [
-          480,
+          520,
           0
         ]
       ],
@@ -400,15 +400,15 @@
       "strokeColor": "#d9480f",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424757450,
+      "updated": 1791476266766,
       "version": 1,
       "versionNonce": 1552393662
     },
     {
       "id": "t2b",
       "type": "text",
-      "x": 704,
-      "y": 152,
+      "x": 184,
+      "y": 202,
       "width": 212.6875,
       "height": 37.5,
       "angle": 0,
@@ -436,7 +436,7 @@
       "strokeWidth": 2,
       "text": "deploy the v5 rollup and portals,\nput user funds in each state",
       "textAlign": "left",
-      "updated": 1791424757450,
+      "updated": 1791476266766,
       "version": 1,
       "versionNonce": 703988861,
       "verticalAlign": "top"
@@ -444,8 +444,8 @@
     {
       "id": "s3",
       "type": "arrow",
-      "x": 170,
-      "y": 274,
+      "x": 1210,
+      "y": 324,
       "angle": 0,
       "backgroundColor": "transparent",
       "boundElements": null,
@@ -467,7 +467,7 @@
           0
         ],
         [
-          1000,
+          -520,
           0
         ]
       ],
@@ -479,17 +479,17 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424757450,
+      "updated": 1791476266766,
       "version": 1,
       "versionNonce": 1743162381
     },
     {
       "id": "t3",
       "type": "text",
-      "x": 184,
-      "y": 234,
-      "width": 427.859375,
-      "height": 18.75,
+      "x": 704,
+      "y": 284,
+      "width": 231.59375,
+      "height": 37.5,
       "angle": 0,
       "autoResize": true,
       "backgroundColor": "transparent",
@@ -506,16 +506,16 @@
       "link": null,
       "locked": false,
       "opacity": 100,
-      "originalText": "3  add the v6 rollup to the shared Registry and make it canonical",
+      "originalText": "3  add the v6 rollup to the Registry,\n    make it canonical",
       "roughness": 1,
       "roundness": null,
       "seed": 1890970,
       "strokeColor": "#1e1e1e",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "text": "3  add the v6 rollup to the shared Registry and make it canonical",
+      "text": "3  add the v6 rollup to the Registry,\n    make it canonical",
       "textAlign": "left",
-      "updated": 1791424757450,
+      "updated": 1791476266766,
       "version": 1,
       "versionNonce": 84405874,
       "verticalAlign": "top"
@@ -523,8 +523,8 @@
     {
       "id": "s4",
       "type": "arrow",
-      "x": 170,
-      "y": 356,
+      "x": 1210,
+      "y": 406,
       "angle": 0,
       "backgroundColor": "transparent",
       "boundElements": null,
@@ -546,7 +546,7 @@
           0
         ],
         [
-          520,
+          -1040,
           0
         ]
       ],
@@ -558,7 +558,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424757450,
+      "updated": 1791476266766,
       "version": 1,
       "versionNonce": 1480650378
     },
@@ -566,7 +566,7 @@
       "id": "t4",
       "type": "text",
       "x": 184,
-      "y": 316,
+      "y": 366,
       "width": 58.390625,
       "height": 18.75,
       "angle": 0,
@@ -594,7 +594,7 @@
       "strokeWidth": 2,
       "text": "4  freeze",
       "textAlign": "left",
-      "updated": 1791424757450,
+      "updated": 1791476266766,
       "version": 1,
       "versionNonce": 480524081,
       "verticalAlign": "top"
@@ -602,8 +602,8 @@
     {
       "id": "s4b",
       "type": "arrow",
-      "x": 690,
-      "y": 356,
+      "x": 170,
+      "y": 456,
       "angle": 0,
       "backgroundColor": "transparent",
       "boundElements": null,
@@ -625,7 +625,7 @@
           0
         ],
         [
-          480,
+          520,
           0
         ]
       ],
@@ -637,15 +637,15 @@
       "strokeColor": "#d9480f",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424757450,
+      "updated": 1791476266766,
       "version": 1,
       "versionNonce": 1831924098
     },
     {
       "id": "t4b",
       "type": "text",
-      "x": 704,
-      "y": 316,
+      "x": 184,
+      "y": 416,
       "width": 136.78125,
       "height": 37.5,
       "angle": 0,
@@ -673,7 +673,7 @@
       "strokeWidth": 2,
       "text": "a non-owner freezes\neach v5 portal",
       "textAlign": "left",
-      "updated": 1791424757450,
+      "updated": 1791476266766,
       "version": 1,
       "versionNonce": 604072051,
       "verticalAlign": "top"
@@ -681,8 +681,8 @@
     {
       "id": "s5",
       "type": "arrow",
-      "x": 170,
-      "y": 438,
+      "x": 1210,
+      "y": 538,
       "angle": 0,
       "backgroundColor": "transparent",
       "boundElements": null,
@@ -704,7 +704,7 @@
           0
         ],
         [
-          520,
+          -1040,
           0
         ]
       ],
@@ -716,7 +716,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424757450,
+      "updated": 1791476266766,
       "version": 1,
       "versionNonce": 1135154323
     },
@@ -724,7 +724,7 @@
       "id": "t5",
       "type": "text",
       "x": 184,
-      "y": 398,
+      "y": 498,
       "width": 66.734375,
       "height": 18.75,
       "angle": 0,
@@ -752,7 +752,7 @@
       "strokeWidth": 2,
       "text": "5  capture",
       "textAlign": "left",
-      "updated": 1791424757450,
+      "updated": 1791476266766,
       "version": 1,
       "versionNonce": 1572158760,
       "verticalAlign": "top"
@@ -760,8 +760,8 @@
     {
       "id": "b5",
       "type": "rectangle",
-      "x": 690,
-      "y": 410,
+      "x": 190,
+      "y": 556,
       "width": 300,
       "height": 60,
       "angle": 0,
@@ -783,15 +783,15 @@
       "strokeColor": "#d9480f",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424757450,
+      "updated": 1791476266767,
       "version": 1,
       "versionNonce": 723962804
     },
     {
       "id": "b5-t",
       "type": "text",
-      "x": 734.9140625,
-      "y": 421.25,
+      "x": 234.9140625,
+      "y": 567.25,
       "width": 210.171875,
       "height": 37.5,
       "angle": 0,
@@ -819,7 +819,7 @@
       "strokeWidth": 2,
       "text": "snapshot · verify · find notes\nwith the PXE · stop the v5 node",
       "textAlign": "center",
-      "updated": 1791424757450,
+      "updated": 1791476266767,
       "version": 1,
       "versionNonce": 1767423943,
       "verticalAlign": "top"
@@ -827,8 +827,8 @@
     {
       "id": "s6",
       "type": "arrow",
-      "x": 170,
-      "y": 534,
+      "x": 1210,
+      "y": 674,
       "angle": 0,
       "backgroundColor": "transparent",
       "boundElements": null,
@@ -850,7 +850,7 @@
           0
         ],
         [
-          1000,
+          -520,
           0
         ]
       ],
@@ -862,17 +862,17 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424757450,
+      "updated": 1791476266767,
       "version": 1,
       "versionNonce": 1293040526
     },
     {
       "id": "t6",
       "type": "text",
-      "x": 184,
-      "y": 494,
-      "width": 500.859375,
-      "height": 18.75,
+      "x": 704,
+      "y": 634,
+      "width": 261.890625,
+      "height": 37.5,
       "angle": 0,
       "autoResize": true,
       "backgroundColor": "transparent",
@@ -889,16 +889,16 @@
       "link": null,
       "locked": false,
       "opacity": 100,
-      "originalText": "6  read on L1: Registry bindings, frozen flag, freeze archive = snapshot root",
+      "originalText": "6  read on L1: Registry bindings, frozen\n    flag, freeze archive = snapshot root",
       "roughness": 1,
       "roundness": null,
       "seed": 271578789,
       "strokeColor": "#1e1e1e",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "text": "6  read on L1: Registry bindings, frozen flag, freeze archive = snapshot root",
+      "text": "6  read on L1: Registry bindings, frozen\n    flag, freeze archive = snapshot root",
       "textAlign": "left",
-      "updated": 1791424757450,
+      "updated": 1791476266767,
       "version": 1,
       "versionNonce": 2049859223,
       "verticalAlign": "top"
@@ -906,8 +906,8 @@
     {
       "id": "s7",
       "type": "arrow",
-      "x": 170,
-      "y": 616,
+      "x": 1210,
+      "y": 756,
       "angle": 0,
       "backgroundColor": "transparent",
       "boundElements": null,
@@ -929,7 +929,7 @@
           0
         ],
         [
-          520,
+          -1040,
           0
         ]
       ],
@@ -941,7 +941,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424757450,
+      "updated": 1791476266767,
       "version": 1,
       "versionNonce": 70405497
     },
@@ -949,7 +949,7 @@
       "id": "t7",
       "type": "text",
       "x": 184,
-      "y": 576,
+      "y": 716,
       "width": 306.640625,
       "height": 18.75,
       "angle": 0,
@@ -977,7 +977,7 @@
       "strokeWidth": 2,
       "text": "7  build a recovery to the head SIPA, with a tip",
       "textAlign": "left",
-      "updated": 1791424757450,
+      "updated": 1791476266767,
       "version": 1,
       "versionNonce": 1850583088,
       "verticalAlign": "top"
@@ -985,8 +985,8 @@
     {
       "id": "s7b",
       "type": "arrow",
-      "x": 690,
-      "y": 664,
+      "x": 170,
+      "y": 806,
       "angle": 0,
       "backgroundColor": "transparent",
       "boundElements": null,
@@ -1008,7 +1008,7 @@
           0
         ],
         [
-          -520,
+          1040,
           0
         ]
       ],
@@ -1020,7 +1020,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424757450,
+      "updated": 1791476266767,
       "version": 1,
       "versionNonce": 1483324895
     },
@@ -1028,7 +1028,7 @@
       "id": "t7b",
       "type": "text",
       "x": 370,
-      "y": 670,
+      "y": 812,
       "width": 209.34375,
       "height": 18.75,
       "angle": 0,
@@ -1056,7 +1056,7 @@
       "strokeWidth": 2,
       "text": "calldata with a real refund proof",
       "textAlign": "left",
-      "updated": 1791424757450,
+      "updated": 1791476266767,
       "version": 1,
       "versionNonce": 2083241090,
       "verticalAlign": "top"
@@ -1064,8 +1064,8 @@
     {
       "id": "s8",
       "type": "arrow",
-      "x": 170,
-      "y": 794,
+      "x": 1210,
+      "y": 902,
       "angle": 0,
       "backgroundColor": "transparent",
       "boundElements": null,
@@ -1087,7 +1087,7 @@
           0
         ],
         [
-          1000,
+          -520,
           0
         ]
       ],
@@ -1099,17 +1099,17 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424757450,
+      "updated": 1791476266767,
       "version": 1,
       "versionNonce": 981903124
     },
     {
       "id": "t8",
       "type": "text",
-      "x": 184,
-      "y": 754,
-      "width": 384.5625,
-      "height": 18.75,
+      "x": 704,
+      "y": 862,
+      "width": 199.6875,
+      "height": 37.5,
       "angle": 0,
       "autoResize": true,
       "backgroundColor": "transparent",
@@ -1126,16 +1126,16 @@
       "link": null,
       "locked": false,
       "opacity": 100,
-      "originalText": "8  head's relayer runs the call: the v5 portal pays the SIPA",
+      "originalText": "8  head's relayer runs the call:\n    the v5 portal pays the SIPA",
       "roughness": 1,
       "roundness": null,
       "seed": 87796451,
       "strokeColor": "#1e1e1e",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "text": "8  head's relayer runs the call: the v5 portal pays the SIPA",
+      "text": "8  head's relayer runs the call:\n    the v5 portal pays the SIPA",
       "textAlign": "left",
-      "updated": 1791424757450,
+      "updated": 1791476266767,
       "version": 1,
       "versionNonce": 305381695,
       "verticalAlign": "top"
@@ -1143,8 +1143,8 @@
     {
       "id": "s9",
       "type": "arrow",
-      "x": 170,
-      "y": 876,
+      "x": 1210,
+      "y": 984,
       "angle": 0,
       "backgroundColor": "transparent",
       "boundElements": null,
@@ -1166,7 +1166,7 @@
           0
         ],
         [
-          1000,
+          -520,
           0
         ]
       ],
@@ -1178,17 +1178,17 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424757450,
+      "updated": 1791476266767,
       "version": 1,
       "versionNonce": 473411615
     },
     {
       "id": "t9",
       "type": "text",
-      "x": 184,
-      "y": 836,
-      "width": 481.828125,
-      "height": 18.75,
+      "x": 704,
+      "y": 944,
+      "width": 253.578125,
+      "height": 37.5,
       "angle": 0,
       "autoResize": true,
       "backgroundColor": "transparent",
@@ -1205,22 +1205,22 @@
       "link": null,
       "locked": false,
       "opacity": 100,
-      "originalText": "9  sweep the SIPA into the v6 portal, claim on head, spend a settled note",
+      "originalText": "9  sweep the SIPA into the v6 portal,\n    claim on head, spend a settled note",
       "roughness": 1,
       "roundness": null,
       "seed": 432593068,
       "strokeColor": "#1e1e1e",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "text": "9  sweep the SIPA into the v6 portal, claim on head, spend a settled note",
+      "text": "9  sweep the SIPA into the v6 portal,\n    claim on head, spend a settled note",
       "textAlign": "left",
-      "updated": 1791424757450,
+      "updated": 1791476266767,
       "version": 1,
       "versionNonce": 134395828,
       "verticalAlign": "top"
     },
     {
-      "id": "vh",
+      "id": "vr",
       "type": "line",
       "x": 170,
       "y": 64,
@@ -1246,23 +1246,23 @@
         ],
         [
           0,
-          864
+          972
         ]
       ],
       "roughness": 0,
       "roundness": null,
-      "seed": 272665881,
+      "seed": 1600928323,
       "startArrowhead": null,
       "startBinding": null,
       "strokeColor": "#adb5bd",
       "strokeStyle": "dashed",
       "strokeWidth": 2,
-      "updated": 1791424757450,
+      "updated": 1791476266767,
       "version": 1,
-      "versionNonce": 1554045181
+      "versionNonce": 6736157
     },
     {
-      "id": "vr",
+      "id": "vl",
       "type": "line",
       "x": 690,
       "y": 64,
@@ -1288,25 +1288,25 @@
         ],
         [
           0,
-          864
+          972
         ]
       ],
       "roughness": 0,
       "roundness": null,
-      "seed": 1600928323,
+      "seed": 1558937141,
       "startArrowhead": null,
       "startBinding": null,
       "strokeColor": "#adb5bd",
       "strokeStyle": "dashed",
       "strokeWidth": 2,
-      "updated": 1791424757450,
+      "updated": 1791476266767,
       "version": 1,
-      "versionNonce": 6736157
+      "versionNonce": 853744105
     },
     {
-      "id": "vl",
+      "id": "vh",
       "type": "line",
-      "x": 1170,
+      "x": 1210,
       "y": 64,
       "angle": 0,
       "backgroundColor": "transparent",
@@ -1330,26 +1330,26 @@
         ],
         [
           0,
-          864
+          972
         ]
       ],
       "roughness": 0,
       "roundness": null,
-      "seed": 1558937141,
+      "seed": 272665881,
       "startArrowhead": null,
       "startBinding": null,
       "strokeColor": "#adb5bd",
       "strokeStyle": "dashed",
       "strokeWidth": 2,
-      "updated": 1791424757450,
+      "updated": 1791476266767,
       "version": 1,
-      "versionNonce": 853744105
+      "versionNonce": 1554045181
     },
     {
       "id": "b10",
       "type": "rectangle",
-      "x": 30,
-      "y": 934,
+      "x": 750,
+      "y": 1042,
       "width": 600,
       "height": 68,
       "angle": 0,
@@ -1371,15 +1371,15 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424757450,
+      "updated": 1791476266767,
       "version": 1,
       "versionNonce": 599145944
     },
     {
       "id": "b10-t",
       "type": "text",
-      "x": 158.609375,
-      "y": 949.25,
+      "x": 878.609375,
+      "y": 1057.25,
       "width": 342.78125,
       "height": 37.5,
       "angle": 0,
@@ -1407,7 +1407,7 @@
       "strokeWidth": 2,
       "text": "10  check exact amounts, the empty source portals,\n      and that every required scenario completed",
       "textAlign": "center",
-      "updated": 1791424757450,
+      "updated": 1791476266767,
       "version": 1,
       "versionNonce": 2114789355,
       "verticalAlign": "top"
