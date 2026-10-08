@@ -1,6 +1,6 @@
 name: migration-artifacts
 
-# Builds and publishes the source artifact of a release, so that the migration gate of every later release can run
+# Builds and publishes the source artifact of a release, so that the migration tests of every later release can run
 # this release as a source (see migration/README.md). A prod/v* tag publishes automatically. A manual run publishes
 # any tag or commit, for example a release that is already tagged.
 #
@@ -109,7 +109,7 @@ jobs:
           set -euo pipefail
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release create "$RELEASE_TAG" --title "Migration source artifacts" \
-              --notes "Self-contained source runners for the cross-version migration gate. Never replace an asset."
+              --notes "Self-contained source runners for the inter-rollup migration tests. Never replace an asset."
           fi
           if gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep -qxF "$FILE"; then
             gh release download "$RELEASE_TAG" --pattern "$FILE" --dir published
