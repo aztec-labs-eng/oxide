@@ -1,8 +1,11 @@
-// One source's runner, started from the source's pinned artifact. Head talks to it only through the protocol of
-// `@oxide/migration-lib`, so nothing here knows which Oxide or Aztec version the source runs.
+// One source's runner, started from the source's pinned artifact, or staged from the checkout for the self-migration.
+// The test talks to it only through the protocol of `@oxide/migration-lib`, so nothing here knows which Oxide or Aztec
+// version the source runs.
 import {
+  ARTIFACT_MANIFEST,
   type UnpackedArtifact,
   fetchArtifact,
+  parseArtifactManifest,
   runnerSpawnArgs,
   unpackArtifact,
 } from '@oxide/migration-lib/artifact.js';
@@ -11,8 +14,10 @@ import { RunnerClient } from '@oxide/migration-lib/runner_client.js';
 import type { RequiredScenario } from '@oxide/migration-lib/scenarios.js';
 import { type SourceEntry, isFromCheckout } from '@oxide/migration-lib/source_list.js';
 
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 
 /** How long each call may take. A call that takes longer fails the run, and the runner is killed. */
 const CALL_TIMEOUT_MS: Record<MethodName, number> = {
@@ -33,6 +38,8 @@ export interface SourceProcessOptions {
   cacheDir: string;
   /** The runner log goes to `<logDir>/runner.log`. */
   logDir: string;
+  /** The checkout under test. A source from the checkout stages its runner from here. */
+  repoRoot: string;
 }
 
 export class SourceProcess {
@@ -88,7 +95,17 @@ export class SourceProcess {
 
   private static async artifact(source: SourceEntry, opts: SourceProcessOptions): Promise<UnpackedArtifact> {
     if (isFromCheckout(source)) {
-      throw new Error(`Source ${source.id}: the migration tests cannot run a source from the checkout yet`);
+      // The self-migration stages the current code's runner with the same script that builds release artifacts, so
+      // every pull request runs the path that will publish this release as a source.
+      const root = join(opts.cacheDir, `checkout-artifact-${source.id}`);
+      await rm(root, { recursive: true, force: true });
+      await promisify(execFile)(
+        join(opts.repoRoot, 'migration/stage-source-artifact.sh'),
+        ['--from-checkout', opts.repoRoot, root],
+        { maxBuffer: 64 * 1024 * 1024 },
+      );
+      const manifest = parseArtifactManifest(JSON.parse(await readFile(join(root, ARTIFACT_MANIFEST), 'utf8')));
+      return { root, manifest };
     }
     const archive = await fetchArtifact(source, { baseUrl: opts.artifactBaseUrl, cacheDir: opts.cacheDir });
     return await unpackArtifact(source, archive, { cacheDir: opts.cacheDir });

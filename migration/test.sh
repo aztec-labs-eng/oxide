@@ -27,5 +27,6 @@ echo "Logs of every process: $OXIDE_MIGRATION_LOG_DIR"
 
 cd "$root/yarn-project"
 yarn workspace @oxide/migration-lib run build
+# The head source stages head's own runner from the compiled end-to-end package.
 yarn workspace @oxide/end-to-end run build
 yarn workspace @oxide/end-to-end run test:migration
