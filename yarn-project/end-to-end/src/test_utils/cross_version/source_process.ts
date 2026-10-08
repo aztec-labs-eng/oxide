@@ -88,7 +88,7 @@ export class SourceProcess {
 
   private static async artifact(source: SourceEntry, opts: SourceProcessOptions): Promise<UnpackedArtifact> {
     if (isHeadSource(source)) {
-      throw new Error(`Source ${source.id}: the gate cannot run head as a source yet`);
+      throw new Error(`Source ${source.id}: the migration tests cannot run head as a source yet`);
     }
     const archive = await fetchArtifact(source, { baseUrl: opts.artifactBaseUrl, cacheDir: opts.cacheDir });
     return await unpackArtifact(source, archive, { cacheDir: opts.cacheDir });

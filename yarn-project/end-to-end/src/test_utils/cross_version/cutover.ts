@@ -58,8 +58,9 @@ export function readCanonicalRollup(client: PublicClient, registry: Address): Pr
 }
 
 /**
- * Makes head's rollup canonical in the shared Registry. Production gets here by a governance vote. The per-PR gate
- * takes the shortcut that the requirements allow (C4): it impersonates the Registry owner on anvil and adds the rollup.
+ * Makes head's rollup canonical in the shared Registry. Production gets here by a governance vote. The migration
+ * tests of each pull request take the shortcut that the requirements allow (C4): they impersonate the Registry owner
+ * on anvil and add the rollup.
  */
 export async function switchCanonicalRollup(head: RollupSetup, client: PublicClient, registry: Address): Promise<void> {
   const { cheatCodes, deployL1ContractsValues } = head.context;

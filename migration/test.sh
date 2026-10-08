@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the cross-version migration gate on this checkout: every source in migration/sources.json migrates to head.
+# Runs the inter-rollup migration tests on this checkout: every source in migration/sources.json migrates to head.
 #
 # Usage: migration/test.sh [<source id>[,<source id>...]]
 #

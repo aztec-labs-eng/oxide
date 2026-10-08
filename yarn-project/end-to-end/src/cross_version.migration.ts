@@ -1,4 +1,4 @@
-// The cross-version migration gate. For every source in `migration/sources.json`, it moves user funds from that old
+// The inter-rollup migration tests. For every source in `migration/sources.json`, it moves user funds from that old
 // deployment to head and spends them on head.
 //
 // The source runs as a separate process from its own pinned artifact, with its own Aztec version. Head talks to it only
@@ -51,7 +51,7 @@ const CACHE_DIR = process.env.OXIDE_MIGRATION_CACHE_DIR ?? join(homedir(), '.cac
 const RELAYER_KEY_ENV_VAR = 'OXIDE_E2E_MIGRATION_RELAYER_KEY';
 
 if (SOURCES.length === 0) {
-  throw new Error('The source list names no source, so the migration gate would test nothing');
+  throw new Error('The source list names no source, so the migration tests would test nothing');
 }
 
 /** The seed request of one scenario. */
@@ -64,7 +64,7 @@ function seedParams(s: RequiredScenario) {
     case 'unprocessed-deposit':
       return { ...base, recovery: s.recovery };
     case 'withdrawal':
-      throw new Error(`Scenario ${s.id}: the gate does not run withdrawals yet`);
+      throw new Error(`Scenario ${s.id}: the migration tests do not run withdrawals yet`);
   }
 }
 
