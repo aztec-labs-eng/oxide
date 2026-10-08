@@ -448,7 +448,7 @@ test('a full entry needs a fresh smoke when a deposit-path unit moves', () => {
   assert.equal(smokeRequired(f.store, resolveRecords({ ...f.request, fleet, operator }, f.store)), true);
 });
 
-test('a skipped deposit step keeps asking for a smoke until one passes, and the pass alone publishes a revision', () => {
+test('a skipped deposit is reused until a relayer serves it, then a pass publishes a revision', () => {
   const f = fixture();
   const records = resolveRecords(f.request, f.store);
   const skipped = smokeEvidence(f, 'skipped');
@@ -464,8 +464,10 @@ test('a skipped deposit step keeps asking for a smoke until one passes, and the 
   const first = publishEntry(f.store, planEntry(f.store, records, buildEntry(records, warned, meta), skipped));
   assert.deepEqual(first.record.entry.warnings, [skippedDepositWarning]);
   assert.deepEqual(first.record.smoke, skipped);
-  // No unit moved, but the step has not been exercised: the next composition runs the smoke again.
-  assert.equal(smokeRequired(f.store, records), true);
+  // An unchanged skip is reused until a relayer serves this Portal.
+  assert.equal(smokeRequired(f.store, records), false);
+  assert.equal(smokeRequired(f.store, records, { ref: f.bridgeRef, inSnapshot: false }), true);
+  assert.equal(planEntry(f.store, records, buildEntry(records, warned, later)).changed, false);
   // Another skip changes nothing in the entry, so nothing is published.
   assert.equal(planEntry(f.store, records, buildEntry(records, warned, later), skipped).changed, false);
   // A pass clears the warning and publishes a revision under the same unit refs.

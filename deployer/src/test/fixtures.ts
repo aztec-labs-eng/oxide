@@ -84,6 +84,7 @@ function testCatalog(
       if (sha256(bytes) !== ref.sha256) throw new Error(`catalog SHA256 mismatch: ${ref.path}`);
       return JSON.parse(bytes.toString('utf8'));
     },
+    list: prefix => [...load().keys()].filter(name => name.startsWith(key(prefix))).map(name => name.slice(key('').length)).sort(),
     publish: add,
     pointer: directory => {
       const bytes = load().get(key(`${directory}/current.json`));
@@ -131,7 +132,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 const args = process.argv.slice(2);
 const valued = new Set(['--bucket', '--key', '--region', '--output', '--body', '--content-type', '--checksum-sha256',
-  '--if-match', '--if-none-match', '--checksum-mode', '--prefix', '--query']);
+  '--if-match', '--if-none-match', '--checksum-mode', '--prefix', '--query', '--continuation-token']);
 const flags = {};
 const positional = [];
 for (let i = 2; i < args.length; i++) {
@@ -148,7 +149,10 @@ if (args[0] === 'ssm' && args[1] === 'get-parameter') {
   process.exit(254);
 }
 if (args[0] !== 's3api') process.exit(2);
-if (args[1] === 'get-object') {
+if (args[1] === 'list-objects-v2') {
+  const keys = Object.keys(objects).filter(name => name.startsWith(flags['--prefix'])).sort();
+  console.log(JSON.stringify({ Contents: keys.map(Key => ({ Key })), IsTruncated: false }));
+} else if (args[1] === 'get-object') {
   if (!bytes) { console.error('An error occurred (NoSuchKey)'); process.exit(1); }
   writeFileSync(positional[0], bytes);
   console.log(JSON.stringify({ ETag: etag(bytes) }));

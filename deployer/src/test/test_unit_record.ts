@@ -86,6 +86,17 @@ test('a first revision publishes once, and a rerun that changes only evidence pu
   assert.deepEqual(readCurrent(store, testUnit, 'rly-v1')?.record.stage, 'verified');
 });
 
+test('catalog listing returns environment-relative keys under the requested prefix', () => {
+  const store = memoryStore();
+  const a = store.add('deployments/relayer/rly-a', { value: 1 });
+  store.setCurrent('deployments/relayer/rly-a', a);
+  store.add('deployments/bridge/brg-a', { value: 2 });
+  assert.deepEqual(store.list('deployments/relayer/'), [
+    a.path.slice('oxide-poc/dev/'.length),
+    'deployments/relayer/rly-a/current.json',
+  ].sort());
+});
+
 test('an ID keeps its anchor: its own fixed values and the identity of what it is anchored on', () => {
   const { store, candidate, bridge } = fixture();
   publishRevision(store, testUnit, 'rly-v1', candidate());

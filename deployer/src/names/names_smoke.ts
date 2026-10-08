@@ -58,6 +58,8 @@ type State = {
   name?: string;
   nameHash?: Hex;
   registrationSweepTx?: Hex;
+  registrationSipa?: Address;
+  registeredAccount?: Address;
   ccip?: { url: string; extraData: Hex; response: Hex; expectedResult: Hex; sipa: Address };
   usedSipas?: Address[];
   deposit?: {
@@ -189,14 +191,23 @@ export function reserveSmokeSipa(
   return [...used, sipa];
 }
 
-export type SmokeRefs = { accounts: CatalogRef; nameCore: CatalogRef; operator: CatalogRef; relayer: CatalogRef };
+export type SmokeRefs = { accounts: CatalogRef; nameCore: CatalogRef; operator: CatalogRef };
+export const relayerRefreshMs = 5 * 60_000;
 
-// names_smoke BUCKET ENVIRONMENT ACCOUNTS_REF NAME_CORE_REF OPERATOR_REF RELAYER_REF OUT_DIR
+export function discoveryWaitMs(relayerRef: CatalogRef | undefined, inSnapshot: boolean): number {
+  return relayerRef && !inSnapshot ? relayerRefreshMs : 0;
+}
+
+// names_smoke BUCKET ENVIRONMENT ACCOUNTS_REF NAME_CORE_REF OPERATOR_REF OUT_DIR [--relayer REF [--wait-for-discovery]]
 export async function namesSmoke(args: string[]): Promise<void> {
-  const [bucket, environment, accountsFile, nameCoreFile, operatorFile, relayerFile, out, ...extra] = args;
+  const [bucket, environment, accountsFile, nameCoreFile, operatorFile, out, ...extra] = args;
+  const relayerFile = extra[0] === '--relayer' ? extra[1] : undefined;
+  const waitForDiscovery = extra[2] === '--wait-for-discovery';
   requireValue(
-    bucket && environment && accountsFile && nameCoreFile && operatorFile && relayerFile && out && extra.length === 0,
-    'usage: names_smoke BUCKET ENVIRONMENT ACCOUNTS_REF NAME_CORE_REF OPERATOR_REF RELAYER_REF OUT_DIR',
+    bucket && environment && accountsFile && nameCoreFile && operatorFile && out &&
+      (extra.length === 0 || (relayerFile && (extra.length === 2 || (extra.length === 3 && waitForDiscovery)))),
+    'usage: names_smoke BUCKET ENVIRONMENT ACCOUNTS_REF NAME_CORE_REF OPERATOR_REF OUT_DIR ' +
+      '[--relayer RELAYER_REF [--wait-for-discovery]]',
   );
   mkdirSync(out, { recursive: true, mode: 0o700 });
   const stateFile = path.join(out, 'smoke-state.json');
@@ -211,8 +222,8 @@ export async function namesSmoke(args: string[]): Promise<void> {
     accounts: ref(accountsFile, 'accounts'),
     nameCore: ref(nameCoreFile, 'nameCore'),
     operator: ref(operatorFile, 'operator'),
-    relayer: ref(relayerFile, 'relayer'),
   };
+  const relayerRef = relayerFile ? ref(relayerFile, 'relayer') : undefined;
   if (state.units) {
     requireValue(
       (Object.keys(refs) as (keyof SmokeRefs)[]).every(name => sameRef(state.units![name], refs[name])),
@@ -233,12 +244,11 @@ export async function namesSmoke(args: string[]): Promise<void> {
   const bridge = readRequired(store, bridgeUnit, nameCore.requires, 'bridge');
   const seed = parseSeed(store.fetch(bridge.seed));
   const channel = readRequired(store, channelUnit, operatorRecord.requires, 'channel');
-  const relayer = readRecord(store, relayerUnit, refs.relayer);
-  requireValue(
-    relayer.stage === 'verified' && sameIdentity(relayer.requires.channel, operatorRecord.requires.channel),
-    "relayer is not verified for the operator's channel",
-  );
-  requireValue(sameIdentity(relayer.requires.bridge, bridge), 'relayer serves another bridge than name-core');
+  if (relayerRef) {
+    const relayer = readRecord(store, relayerUnit, relayerRef);
+    requireValue(relayer.stage === 'verified' && relayer.rollupVersion === bridge.rollupVersion,
+      'the serving relayer is not verified on this L2');
+  }
   const contracts = nameCore.contracts;
   const choices = { ...(nameCore.seed as unknown as NameCoreSeed), initialBeneficiary: nameCore.initialBeneficiary };
   const a = {
@@ -521,7 +531,10 @@ export async function namesSmoke(args: string[]): Promise<void> {
         accountAddress.toLowerCase(),
       'test name is owned by another account',
     );
-    Object.assign(state, { name, nameHash, registrationSweepTx: sweep.transactionHash });
+    Object.assign(state, {
+      name, nameHash, registrationSweepTx: sweep.transactionHash,
+      registrationSipa: sipa, registeredAccount: accountAddress,
+    });
     save();
     log('test name registered', { name, account: accountAddress, sweep: sweep.transactionHash });
   }
@@ -574,12 +587,38 @@ export async function namesSmoke(args: string[]): Promise<void> {
     log('CCIP lookup resolved', { sipa });
   }
 
+  const baseEvidence = {
+    ...refs,
+    registration: {
+      name: state.name, nameHash: state.nameHash, sweepTxHash: state.registrationSweepTx,
+      sipa: state.registrationSipa, account: state.registeredAccount,
+    },
+    ccip: {
+      url: state.ccip.url,
+      extraData: state.ccip.extraData,
+      response: state.ccip.response,
+      expectedResult: state.ccip.expectedResult,
+    },
+  };
+  if (!relayerRef) {
+    requireValue(!state.deposit, 'the smoke already funded a SIPA; finish or inspect that deposit before skipping it');
+    const evidence = { ...baseEvidence, fundedDeposit: { status: 'skipped', reason: 'no-serving-relayer' } };
+    write(path.join(out, 'smoke-evidence.json'), evidence);
+    console.log(JSON.stringify(evidence, null, 2));
+    return;
+  }
+
   // Preserve the funding history of smoke-state files written before usedSipas existed.
   if (state.deposit && !state.usedSipas?.some(sipa => sipa.toLowerCase() === state.deposit!.sipa.toLowerCase())) {
     state.usedSipas = [...(state.usedSipas ?? []), state.deposit.sipa];
     save();
   }
   if (!state.deposit) {
+    const waitMs = discoveryWaitMs(relayerRef, !waitForDiscovery);
+    if (waitMs) {
+      log('waiting for relayer discovery before funding the SIPA', { milliseconds: waitMs });
+      await sleep(waitMs);
+    }
     const held = await read<bigint>(a.token, abis.token, 'balanceOf', [state.ccip.sipa]);
     requireValue(held === 0n, `SIPA ${state.ccip.sipa} already holds the smoke token; inspect it before funding`);
     state.usedSipas = reserveSmokeSipa(state, state.ccip.sipa);
@@ -671,15 +710,10 @@ export async function namesSmoke(args: string[]): Promise<void> {
     };
   };
   const evidence = {
-    ...refs,
-    registration: { name: state.name, nameHash: state.nameHash, sweepTxHash: state.registrationSweepTx },
-    ccip: {
-      url: state.ccip.url,
-      extraData: state.ccip.extraData,
-      response: state.ccip.response,
-      expectedResult: state.ccip.expectedResult,
-    },
+    ...baseEvidence,
     fundedDeposit: {
+      status: 'passed',
+      relayer: relayerRef,
       sipa: deposit.sipa,
       token: a.token,
       amount: deposit.amount,

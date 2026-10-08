@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { type Address, createPublicClient, http, keccak256, parseAbi, stringToHex } from 'viem';
+import { namehash } from 'viem/ens';
 
 import { type BridgeReceipt, type DeploymentProof, bridgeUnit, readBridge } from '../bridge/bridge_receipt.js';
 import { verifyCheckpointedL2Token } from '../bridge/check_checkpointed_l2_token.js';
@@ -51,6 +52,7 @@ import { type NameCoreReceipt, nameCoreUnit } from '../names/name_core.js';
 import { type OperatorReceipt, operatorGatewayUrl, operatorUnit } from '../resolver/operator.js';
 import { type FleetReceipt, fleetUnit } from '../tee/fleet_record.js';
 import { type HostRelease, parseHostRelease, requireHostBridge } from '../tee/host_release.js';
+import { type ServingRelayer, servingRelayer } from './serving_relayer.js';
 
 type Json = Record<string, unknown>;
 
@@ -601,14 +603,14 @@ export function smokeWarnings(smoke: Json | undefined): string[] {
 }
 
 // Whether a full entry needs fresh smoke evidence: it has none yet, a deposit-path unit moved since it ran, or its
-// deposit step was skipped and a relayer may serve the Portal by now. A repeat skip changes nothing in the entry,
+// deposit step was skipped and a relayer serves the Portal now. A repeat skip changes nothing in the entry,
 // so it publishes no revision; a pass clears the warning and does.
-export function smokeRequired(store: Store, records: Records): boolean {
+export function smokeRequired(store: Store, records: Records, serving: ServingRelayer | null = null): boolean {
   if (!records.nameCore) return false;
   const current = readCurrent(store, entryUnit, records.request.deploymentId);
   if (!current?.record.smoke) return true;
   const smoke = record(current.record.smoke, 'entry smoke');
-  if (depositStatus(smoke) === 'skipped') return true;
+  if (depositStatus(smoke) === 'skipped' && serving) return true;
   return smokeRoles.some(role => {
     const ref = records.request[role];
     return !ref || !sameRef(smoke[role] as CatalogRef | undefined, ref);
@@ -620,6 +622,7 @@ const metadataAbi = parseAbi([
   'struct ResolverOperator { K1Point publicKey; bytes32 l2Address; string url; address oxidePortal; }',
   'function getResolverOperator(address resolverOperator) view returns (ResolverOperator)',
   'function balanceOf(address account) view returns (uint256)',
+  'function ownerOf(bytes32 nameHash) view returns (address)',
 ]);
 
 function l1Receipt(rpc: string, hash: string, to: string): Json {
@@ -640,6 +643,22 @@ export async function verifySmokeEvidence(records: Records, evidence: Json, rpc:
   for (const role of ['accounts', 'nameCore', 'operator'] as const)
     requireValue(sameRef(evidence[role] as CatalogRef, records.request[role]!), `smoke evidence is for another ${role} revision`);
   const client = createPublicClient({ transport: http(rpc) });
+  const registration = record(evidence.registration, 'smoke registration');
+  const name = stringField(registration.name, 'smoke name');
+  const nameHash = stringField(registration.nameHash, 'smoke name hash', bytes32);
+  requireValue(name.endsWith('.oxide.eth') && namehash(name).toLowerCase() === nameHash.toLowerCase(),
+    'smoke name hash differs from the registered name');
+  l1Receipt(rpc,
+    stringField(registration.sweepTxHash, 'registration sweep transaction', /^0x[a-fA-F0-9]{64}$/),
+    stringField(registration.sipa, 'registration SIPA', address));
+  const owner = await client.readContract({
+    address: accounts.contracts.nameRegistry.toLowerCase() as Address,
+    abi: metadataAbi,
+    functionName: 'ownerOf',
+    args: [nameHash as `0x${string}`],
+  });
+  requireValue(equalHex(owner, stringField(registration.account, 'registered account', address)),
+    'the test name is owned by another account');
   const resolver = nameCore.contracts.resolver;
   const publicUrl = stringField(record(operator.runtime, 'operator runtime').public_url, 'public gateway URL');
   const proof = record(evidence.ccip, 'smoke CCIP proof');
@@ -654,7 +673,10 @@ export async function verifySmokeEvidence(records: Records, evidence: Json, rpc:
       stringField(proof.expectedResult, 'expected CCIP result', /^0x[a-fA-F0-9]+$/).toLowerCase(),
     'on-chain Resolver result differs from the smoke client',
   );
-  if (depositStatus(evidence) === 'skipped') return;
+  if (depositStatus(evidence) === 'skipped') {
+    stringField(record(evidence.fundedDeposit, 'funded-deposit exercise').reason, 'skipped deposit reason');
+    return;
+  }
   const deposit = record(evidence.fundedDeposit, 'funded-deposit exercise');
   const amount = BigInt(stringField(deposit.amount, 'funded deposit amount', /^[1-9][0-9]*$/));
   const sipa = stringField(deposit.sipa, 'test SIPA', address);
@@ -782,17 +804,24 @@ export async function composeDeployment(args: string[]): Promise<void> {
   const gitSha = mode === 'publish' ? cleanCommit() : output('git', ['rev-parse', 'HEAD']);
   const store = s3Store(bucket, environment);
   const records = resolveRecords(request, store);
-  const needsSmoke = smokeRequired(store, records);
+  const serving = await servingRelayer(store, {
+    deploymentId,
+    portal: records.bridge.portal,
+    rollupVersion: records.bridge.rollupVersion,
+    token: environmentToken(records.seed),
+  });
+  const needsSmoke = smokeRequired(store, records, serving);
   const smoke = smokeFile ? record(parseJson(readFileSync(smokeFile), smokeFile), 'smoke evidence') : undefined;
   requireValue(
     mode === 'plan' || !needsSmoke || smoke,
-    'a deposit-path unit moved since the last smoke; run names_smoke and pass its evidence with --smoke',
+    'the entry needs fresh smoke evidence; run names_smoke and pass its evidence with --smoke',
   );
   const live = await liveChecks(records, store, smoke, needsSmoke);
   const now = new Date().toISOString();
   const entry = buildEntry(records, live, { gitSha, deployedAt: now, updatedAt: now });
   const plan = planEntry(store, records, entry, smoke);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
+  writeJson(path.join(directory, 'serving-relayer.json'), serving);
   writeFileSync(path.join(directory, 'smoke-required'), `${needsSmoke && !smoke}\n`, { mode: 0o600 });
   writeJson(path.join(directory, 'request.json'), request);
   const planSha256 = entryPlanSha256(entry);

@@ -279,7 +279,7 @@ jobs:
   compose_plan:
     name: Preview deployment entry
     if: ${{ !cancelled() && needs.bridge.result == 'success' && needs.fleet_verify.result == 'success' && (inputs.deployment_type != 'oxide-full' || needs.operator.result == 'success') }}
-    needs: [bridge, fleet_verify, accounts, name_core, operator]
+    needs: [bridge, fleet_verify, channel, accounts, name_core, operator]
     uses: ./.github/workflows/deployment-compose.yml
     with:
       environment: ${{ inputs.environment }}
@@ -288,6 +288,7 @@ jobs:
       deployment_type: ${{ inputs.deployment_type }}
       bridge_reference: ${{ needs.bridge.outputs.ref }}
       fleet_reference: ${{ needs.fleet_verify.outputs.ref }}
+      channel_reference: ${{ needs.channel.outputs.ref }}
       accounts_reference: ${{ needs.accounts.outputs.ref }}
       name_core_reference: ${{ needs.name_core.outputs.ref }}
       operator_reference: ${{ needs.operator.outputs.ref }}
@@ -314,7 +315,7 @@ jobs:
   compose_publish:
     name: Publish deployment entry
     if: ${{ !cancelled() && inputs.publication != 'plan' && needs.compose_plan.result == 'success' && needs.entry_review.result == 'success' }}
-    needs: [compose_plan, entry_review, bridge, fleet_verify, accounts, name_core, operator]
+    needs: [compose_plan, entry_review, bridge, fleet_verify, channel, accounts, name_core, operator]
     uses: ./.github/workflows/deployment-compose.yml
     with:
       environment: ${{ inputs.environment }}
@@ -323,6 +324,7 @@ jobs:
       deployment_type: ${{ inputs.deployment_type }}
       bridge_reference: ${{ needs.bridge.outputs.ref }}
       fleet_reference: ${{ needs.fleet_verify.outputs.ref }}
+      channel_reference: ${{ needs.channel.outputs.ref }}
       accounts_reference: ${{ needs.accounts.outputs.ref }}
       name_core_reference: ${{ needs.name_core.outputs.ref }}
       operator_reference: ${{ needs.operator.outputs.ref }}

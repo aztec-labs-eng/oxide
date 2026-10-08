@@ -5,6 +5,7 @@ import {
   type CatalogRef,
   catalogPath,
   fetchCatalogJson,
+  listCatalogObjects,
   parseCatalogRef,
   publishCatalogJson,
   readCatalogPointer,
@@ -66,6 +67,8 @@ export type UnitSpec<B> = {
 export type Store = {
   environment: string;
   fetch(ref: CatalogRef): unknown;
+  // Environment-relative object keys below prefix.
+  list(prefix: string): string[];
   // Publishes a JSON object under `directory`, named by its SHA-256.
   publish(directory: string, value: unknown): CatalogRef;
   // The reference `directory/current.json` names, if the pointer exists.
@@ -78,6 +81,7 @@ export function s3Store(bucket: string, environment: string): Store {
   return {
     environment,
     fetch: ref => fetchCatalogJson(bucket, ref),
+    list: prefix => listCatalogObjects(bucket, environment, prefix),
     publish: (directory, value) => publishCatalogJson(bucket, environment, directory, value),
     pointer: directory => readCatalogPointer(bucket, environment, `${directory}/current.json`, `${directory}/`),
     movePointer: (directory, ref, from) =>
