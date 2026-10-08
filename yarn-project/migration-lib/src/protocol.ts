@@ -1,4 +1,5 @@
-// The wire protocol between the migration host (head) and a source runner (the old code of one source deployment).
+// The wire protocol between the migration host (the destination side) and a source runner (the old code of one source
+// deployment).
 //
 // The two sides run different Aztec versions in different processes. Every value that crosses here must be one that
 // crosses in production: L1 state, chain data, calldata and addresses that a manifest publishes. Secrets that

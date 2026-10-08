@@ -30,21 +30,27 @@ describe('parseSourceList', () => {
     ['an unknown kind', { kind: 'sideways' }, /kind/],
     ['no portal', { portals: [] }, /portals/],
     ['a repeated portal', { portals: ['dai', 'dai'] }, /more than once/],
-    ['a protocol that head does not speak', { protocol: 9 }, /protocol 9/],
+    ['a protocol that the destination does not speak', { protocol: 9 }, /protocol 9/],
     ['an unknown field', { notes: 'x' }, /notes/],
     ['an artifact that is not a .tar.zst', { artifact: { ...SOURCE.artifact, file: 'x.zip' } }, /tar.zst/],
   ])('rejects %s', (_, change, message) => {
     expect(() => parseSourceList(list({ ...SOURCE, ...change }))).toThrow(message);
   });
 
-  it('accepts head as a source of itself, with no pin', () => {
-    const head = { id: 'head-inter-rollup', kind: 'inter-rollup', head: true, portals: ['dai'] };
-    expect(parseSourceList(list(SOURCE, head)).sources).toEqual([SOURCE, head]);
+  it('accepts a source from the checkout, with no pin', () => {
+    const self = { id: 'self-migration', kind: 'inter-rollup', fromCheckout: true, portals: ['dai'] };
+    expect(parseSourceList(list(SOURCE, self)).sources).toEqual([SOURCE, self]);
   });
 
-  it('rejects a head source that names a pin', () => {
-    const head = { id: 'head', kind: 'inter-rollup', head: true, portals: ['dai'], oxideCommit: 'a'.repeat(40) };
-    expect(() => parseSourceList(list(head))).toThrow(/malformed/);
+  it('rejects a source from the checkout that names a pin', () => {
+    const self = {
+      id: 'self-migration',
+      kind: 'inter-rollup',
+      fromCheckout: true,
+      portals: ['dai'],
+      oxideCommit: 'a'.repeat(40),
+    };
+    expect(() => parseSourceList(list(self))).toThrow(/malformed/);
   });
 
   it('rejects a repeated source id', () => {

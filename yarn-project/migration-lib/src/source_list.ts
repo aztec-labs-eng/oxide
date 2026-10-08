@@ -26,14 +26,14 @@ const pinnedSource = z.strictObject({
 });
 
 /**
- * Head as a source of itself. The migration tests stage head's own runner from the checkout under test, so head's
- * source-side behavior runs on every pull request before head becomes an old release. It has no pin: it is the code
- * under test.
+ * A source that the migration tests stage from the checkout under test, not from a pinned artifact. The self-migration
+ * uses it: the current code migrates from itself to a second copy of itself. It proves the current code's runner on
+ * every pull request, before this release becomes an old release. It has no pin.
  */
-const headSource = z.strictObject({
+const checkoutSource = z.strictObject({
   id: label,
   kind: z.enum(MIGRATION_KINDS),
-  head: z.literal(true),
+  fromCheckout: z.literal(true),
   portals: z.array(label).min(1).max(8),
 });
 
@@ -48,11 +48,11 @@ const sourceList = z.strictObject({
 });
 
 export type PinnedSource = z.infer<typeof pinnedSource> & { kind: MigrationKind };
-export type HeadSource = z.infer<typeof headSource> & { kind: MigrationKind };
-export type SourceEntry = PinnedSource | HeadSource;
+export type CheckoutSource = z.infer<typeof checkoutSource> & { kind: MigrationKind };
+export type SourceEntry = PinnedSource | CheckoutSource;
 
-export function isHeadSource(source: SourceEntry): source is HeadSource {
-  return 'head' in source;
+export function isFromCheckout(source: SourceEntry): source is CheckoutSource {
+  return 'fromCheckout' in source;
 }
 export interface SourceList {
   schemaVersion: typeof SOURCE_LIST_SCHEMA_VERSION;
@@ -73,8 +73,8 @@ export function parseSourceList(json: unknown): SourceList {
     throw new Error(`The source list is malformed: ${issues(parsed.error, '')}`);
   }
   const sources = parsed.data.sources.map((entry, index): SourceEntry => {
-    // A head entry is marked by `head`. Any other entry must be fully pinned.
-    const schema = 'head' in entry ? headSource : pinnedSource;
+    // A checkout entry is marked by `fromCheckout`. Any other entry must be fully pinned.
+    const schema = 'fromCheckout' in entry ? checkoutSource : pinnedSource;
     const source = schema.safeParse(entry);
     if (!source.success) {
       throw new Error(`The source list is malformed: ${issues(source.error, `sources.${index}`)}`);
@@ -88,10 +88,10 @@ export function parseSourceList(json: unknown): SourceList {
       throw new Error(`The source list names source ${source.id} more than once`);
     }
     seen.add(source.id);
-    if (!isHeadSource(source) && !(SUPPORTED_PROTOCOL_VERSIONS as readonly number[]).includes(source.protocol)) {
+    if (!isFromCheckout(source) && !(SUPPORTED_PROTOCOL_VERSIONS as readonly number[]).includes(source.protocol)) {
       throw new Error(
-        `Source ${source.id} speaks protocol ${source.protocol}, but head speaks only ` +
-          `${SUPPORTED_PROTOCOL_VERSIONS.join(', ')}. Head must keep every listed source's protocol.`,
+        `Source ${source.id} speaks protocol ${source.protocol}, but the destination speaks only ` +
+          `${SUPPORTED_PROTOCOL_VERSIONS.join(', ')}. The destination must keep every listed source's protocol.`,
       );
     }
     if (new Set(source.portals).size !== source.portals.length) {

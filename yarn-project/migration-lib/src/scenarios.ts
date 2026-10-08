@@ -1,10 +1,10 @@
-// The scenarios that head requires of every source. The list comes from the source entry alone (its kind and its
-// portals), never from what a runner reports or what a scenario produces, so a scenario that does not run fails the
-// migration tests instead of shrinking them.
+// The scenarios that the migration tests require of every source. The list comes from the source entry alone (its
+// kind and its portals), never from what a runner reports or what a scenario produces, so a scenario that does not run
+// fails the migration tests instead of shrinking them.
 import type { MigrationKind, RecoveryKind } from './protocol.js';
 import type { SourceEntry } from './source_list.js';
 
-/** One recovery of one portal's funds, from seed to a spend of the recovered funds on head. */
+/** One recovery of one portal's funds, from seed to a spend of the recovered funds on the destination. */
 export interface RequiredScenario {
   /** `<portal>-<name>`, unique in a source. */
   id: string;
@@ -39,7 +39,7 @@ export function requiredScenarios(
 ): RequiredScenario[] {
   const recoveries = catalog[source.kind];
   if (recoveries.length === 0) {
-    throw new Error(`Head defines no required scenarios for ${source.kind} sources yet`);
+    throw new Error(`The migration tests define no required scenarios for ${source.kind} sources yet`);
   }
   return source.portals.flatMap(portal =>
     recoveries.map(({ name, ...r }) => ({ id: `${portal}-${name}`, portal, ...r })),
@@ -50,7 +50,7 @@ export function requiredScenarios(
  * Records which required scenarios completed. `assertComplete` fails unless every required scenario, and no other,
  * completed.
  */
-export class ScenarioLedger {
+export class ScenarioChecklist {
   private readonly completed = new Set<string>();
 
   constructor(private readonly required: readonly RequiredScenario[]) {}
