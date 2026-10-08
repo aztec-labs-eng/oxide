@@ -80,7 +80,7 @@ variable "container_insights" {
 variable "registrar_eth_low_threshold" {
   description = "Registrar ETH balance alarm threshold, in ETH."
   type        = number
-  default     = 1
+  default     = 0.1
 }
 
 variable "geo_blocked_countries" {
