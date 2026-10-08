@@ -58,7 +58,7 @@ function spendValidationData(history: SpendHistory, note: SpendableNote): SpendV
     masterNullifierHidingKey: note.owner.masterNullifierHidingKey,
     hints: {
       anchorRelation: { kind: 'txBlockIsAnchor' },
-      txEffectsHints: { ...history.sharedHints, txIndexInBlock: note.txIndexInBlock },
+      txEffectsHints: history.hintsByTx[note.txIndexInBlock],
     },
     signature: note.signature,
     anchorBlockHashMembershipWitness: history.anchorBlockHashMembershipWitness,
@@ -265,7 +265,7 @@ export function buildWithdrawalFinalization(history: SpendHistory, variant: Vari
   const emitted = history.createdWithdrawals[variant.indexes[0] % history.createdWithdrawals.length];
   return {
     archiveRoot: history.frozenArchiveRoot,
-    hints: { archiveMembershipWitness: history.tipWitness, txEffectsHints: history.archivedHints },
+    hints: { archiveMembershipWitness: history.tipWitness, txEffectsHints: history.hintsByTx[0] },
     signature: emitted.signature,
     messageHash: emitted.messageHash,
     anchorBlockHashMembershipWitness: history.frozenMetadataAnchorWitness,

@@ -1,12 +1,13 @@
 // The oxide-client flows that read a checkpoint or frozen archive, run offline against a snapshot. The snapshot is
 // pinned at its tip, so there is no block after the frozen tip, as on a chain that stopped at the freeze.
 import { BlockNumber } from '@aztec-labs/foundation/branded-types';
+import { TxEffect } from '@aztec-labs/stdlib/tx';
 
 import { resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import { memoizeNodeReads } from '@oxide/oxide-client/node_read_memo.js';
 import { produceArchivedTxEffectsHints } from '@oxide/oxide-client/produce_tx_effects_hints.js';
 import { markConstrained } from '@oxide/oxide-lib/constrained.js';
-import { verifyArchiveMembership } from '@oxide/oxide-lib/membership.js';
+import { verifyArchiveMembership, verifyTxEffectsTreeMembership } from '@oxide/oxide-lib/membership.js';
 
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 
@@ -40,7 +41,6 @@ describe('oxide-client archive reads against a snapshot', () => {
 
   it('builds the archived tx-effects hints of a tx in the frozen tip block', async () => {
     const tip = fixture.blocks[CHECKPOINT_COUNT - 1];
-    const previous = fixture.blocks[CHECKPOINT_COUNT - 2];
     const archive = await resolveArchive(snapshot, tip.archive.root);
     const root = markConstrained(tip.archive.root, 'test');
 
@@ -51,12 +51,15 @@ describe('oxide-client archive reads against a snapshot', () => {
     );
 
     await verifyArchiveMembership(await tip.hash(), hints.archiveMembershipWitness, root);
-    await verifyArchiveMembership(
-      await previous.hash(),
-      hints.txEffectsHints.previousBlockArchiveMembershipWitness,
-      root,
+    expect(hints.txEffectsHints.txBlockHeader).toEqual(tip.header);
+    expect(hints.txEffectsHints.txBlobFields).toEqual(tip.body.txEffects[1].toBlobFields());
+    const leaf = await TxEffect.fromBlobFields(hints.txEffectsHints.txBlobFields).computeTxEffectsTreeLeaf();
+    await verifyTxEffectsTreeMembership(
+      leaf,
+      hints.txEffectsHints.leafIndex,
+      hints.txEffectsHints.siblingPath,
+      markConstrained(tip.header.txEffectsTreeRoot, 'test'),
     );
-    expect(hints.txEffectsHints.txIndexInBlock).toBe(1);
   });
 
   it('builds the archived tx-effects hints of a tx in an earlier checkpoint', async () => {

@@ -18,6 +18,7 @@ function makeHasher(separator: number): Hasher {
 const merkleHash = makeHasher(DomainSeparator.MERKLE_HASH);
 const nullifierMerkleHash = makeHasher(DomainSeparator.NULLIFIER_MERKLE);
 const publicDataMerkleHash = makeHasher(DomainSeparator.PUBLIC_DATA_MERKLE);
+const txEffectsTreeMerkleHash = makeHasher(DomainSeparator.TX_EFFECTS_TREE);
 
 async function computeRootFromSiblingPath(
   leaf: Fr,
@@ -57,6 +58,19 @@ export async function verifyArchiveMembership(
   expectedRoot: Constrained<Fr>,
 ): Promise<void> {
   await verifyMembership(new Fr(blockHash.toBuffer()), witness, expectedRoot, `block hash ${blockHash}`, merkleHash);
+}
+
+/** Verifies `leaf` sits at `leafIndex` under a constrained tx effects tree root. The path depth varies per leaf. */
+export async function verifyTxEffectsTreeMembership(
+  leaf: Fr,
+  leafIndex: bigint,
+  siblingPath: readonly Fr[],
+  expectedRoot: Constrained<Fr>,
+): Promise<void> {
+  const computedRoot = await computeRootFromSiblingPath(leaf, siblingPath, leafIndex, txEffectsTreeMerkleHash);
+  if (!computedRoot.equals(expectedRoot)) {
+    throw new Error(`Membership witness verification failed for tx effects tree leaf ${leaf}`);
+  }
 }
 
 /** Verifies `header`'s hash is a leaf under a constrained archive root; returns the header constrained. */
