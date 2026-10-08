@@ -1,8 +1,9 @@
 name: migration-artifacts
 
 # Builds and publishes the source artifact of a release, so that the migration tests of every later release can run
-# this release as a source (see migration/README.md). A prod/v* tag publishes automatically. A manual run publishes
-# any tag or commit, for example a release that is already tagged.
+# this release as a source (see migration/README.md). A prod/v* tag publishes automatically. A migration-test/* tag
+# publishes the artifact of a commit before it reaches main, for example the head of a pull request. A manual run
+# publishes any tag or commit, for example a release that is already tagged. A manual run needs this workflow on main.
 #
 # Published artifacts are immutable. The publish job never replaces an asset: an asset with the same name and the
 # same digest is a no-op, and one with another digest fails the run. The build job has a read-only token. Only the
@@ -10,7 +11,7 @@ name: migration-artifacts
 
 on:
   push:
-    tags: ["prod/v*"]
+    tags: ["prod/v*", "migration-test/*"]
   workflow_dispatch:
     inputs:
       ref:
