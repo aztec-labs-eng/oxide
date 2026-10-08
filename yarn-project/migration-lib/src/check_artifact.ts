@@ -1,5 +1,5 @@
-// Checks a staged source artifact the way the gate runs it: from its own directory, with only its own tools on the
-// environment. The runner must start, report the commit and toolchain of the manifest, and exit cleanly.
+// Checks a staged source artifact the way the migration tests run it: from its own directory, with only its own tools
+// on the environment. The runner must start, report the commit and toolchain of the manifest, and exit cleanly.
 //
 // Usage: node check_artifact.js <staged artifact directory>
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
