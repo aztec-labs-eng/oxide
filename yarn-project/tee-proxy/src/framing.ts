@@ -3,8 +3,8 @@
 // runtime dependencies and can be scp'd to the operator host as a self-contained tree.
 
 // Sized to admit the largest legal signTokenOperation — 64 spends whose tx effect hints each carry the maximum
-// 1166 fields (~5.7 MB of JSON, ~7.6 MB sealed + base64) — with headroom.
-export const MAX_MESSAGE_SIZE = 10 * 1024 * 1024;
+// 1166 fields (~5.7 MB of JSON, ~7.9 MB sealed + base64) — with headroom.
+export const MAX_MESSAGE_SIZE = 9 * 1024 * 1024;
 
 export function frame(payload: Buffer | string): Buffer {
   const body = typeof payload === 'string' ? Buffer.from(payload, 'utf8') : payload;
