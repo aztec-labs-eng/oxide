@@ -20,7 +20,7 @@ import {
   L1OperationCondition,
   computeL1OperationId,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE, selectPayoutTokens } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
@@ -60,6 +60,12 @@ const RUN_DIR = process.env.OXIDE_MIGRATION_LOG_DIR ?? join(tmpdir(), `oxide-mig
 const ARTIFACT_BASE_URL = process.env.OXIDE_MIGRATION_ARTIFACT_BASE_URL ?? SOURCE_LIST.artifactBaseUrl;
 const CACHE_DIR = process.env.OXIDE_MIGRATION_CACHE_DIR ?? join(homedir(), '.cache', 'oxide-migration');
 const RELAYER_KEY_ENV_VAR = 'OXIDE_E2E_MIGRATION_RELAYER_KEY';
+
+/**
+ * The token that a prod label's manifest entry names, where it is not the portal's underlying. Prod's sUSDS label
+ * names DAI, because its Sky executor redeems sUSDS to DAI.
+ */
+const PROD_MANIFEST_TOKEN_LABEL: Record<string, string> = { susds: 'dai' };
 
 if (SOURCES.length === 0) {
   throw new Error('The source list names no source, so the migration tests would test nothing');
@@ -208,7 +214,20 @@ describe.each(SOURCES)('migration from $id', source => {
       operationExecutor = (await deployOperationExecutor(l1Client)).toString() as Address;
       // The source runner reinstalled the shared ETH/USD feed. At this price every production payout clears the floor.
       await setEthUsdPrice(dest, FLOOR_CLEARING_ETH_USD);
-      // One worker for each destination portal. The portals are entries of one label and share one broadcaster.
+      // A recovery pays out in its portal's underlying. The default payout list is the manifest token alone, so with
+      // prod's manifest token it drops every recovery of a portal like sUSDS. Prod must list every underlying.
+      const payoutTokens = [...sourcePortals.values()].map(p => EthAddress.fromString(p.underlying));
+      for (const [label, { underlying }] of sourcePortals) {
+        const prodToken = sourcePortals.get(PROD_MANIFEST_TOKEN_LABEL[label] ?? label)!.underlying;
+        const defaults = await selectPayoutTokens(publicClient, undefined, { token: EthAddress.fromString(prodToken) });
+        expect({ label, accepted: defaults.some(t => t.equals(EthAddress.fromString(underlying))) }).toEqual({
+          label,
+          accepted: prodToken === underlying,
+        });
+      }
+      // One worker for each destination portal. The portals are entries of one label and share one broadcaster. Each
+      // worker names its underlying as its manifest token: a worker watches only its manifest token's deposit tokens,
+      // so a worker that names DAI would not sweep a sUSDS SIPA.
       const { broadcaster, portals } = destinations.deployment;
       const [pinned, ...others] = portals.map(d =>
         relayerDeploymentFor(d.portal, dest, {
@@ -232,9 +251,9 @@ describe.each(SOURCES)('migration from $id', source => {
           modes: ['l1-operations'],
           signer: { backend: 'env', privateKeyEnvVar: RELAYER_KEY_ENV_VAR },
           disableSubmission: false,
-          // The production profit policy. With no payout-token list, each worker accepts the token of its own
-          // deployment: a recovery must pay out in its destination's underlying.
+          // The production profit policy, and the payout tokens that prod must list: every destination underlying.
           allowUnprofitable: false,
+          l1OperationsPayoutTokens: payoutTokens,
           l1OperationsPollIntervalMs: 1_000,
           l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
         },
