@@ -1,0 +1,89 @@
+// The cutover of an inter-rollup migration, as head sees it on L1: the shared Aztec Registry switches its canonical
+// rollup to head's rollup, and then anyone can freeze a source portal.
+//
+// Head reads source portals only through the getters below. They are the L1 interface that operators and observers
+// read on every Oxide portal version, so a source whose portal drops one fails here by name.
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+
+import { type Address, type Hex, type PublicClient, createWalletClient, getAddress, http, parseAbi } from 'viem';
+
+import { getL1RpcUrl } from '../l1/l1.js';
+import type { RollupSetup } from '../rollup/rollup_setup.js';
+
+/** The Aztec Registry functions that the cutover uses. `getCanonicalRollup` is the same on Aztec v5 and v6. */
+export const REGISTRY_ABI = parseAbi([
+  'function owner() view returns (address)',
+  'function getCanonicalRollup() view returns (address)',
+  'function addRollup(address rollup)',
+]);
+
+/** The portal getters that head reads on a source portal of any version. */
+export const PORTAL_STATE_ABI = parseAbi([
+  'function REGISTRY() view returns (address)',
+  'function ROLLUP() view returns (address)',
+  'function UNDERLYING() view returns (address)',
+  'function owner() view returns (address)',
+  'function $frozen() view returns (bool)',
+  'function $freezeArchive() view returns (bytes32)',
+  'function $freezeCheckpointNumber() view returns (uint256)',
+]);
+
+export interface PortalState {
+  registry: Address;
+  rollup: Address;
+  underlying: Address;
+  owner: Address;
+  frozen: boolean;
+  freezeArchive: Hex;
+  freezeCheckpointNumber: bigint;
+}
+
+export async function readPortalState(client: PublicClient, portal: Address): Promise<PortalState> {
+  const read = <F extends (typeof PORTAL_STATE_ABI)[number]['name']>(functionName: F) =>
+    client.readContract({ address: portal, abi: PORTAL_STATE_ABI, functionName });
+  const [registry, rollup, underlying, owner, frozen, freezeArchive, freezeCheckpointNumber] = await Promise.all([
+    read('REGISTRY'),
+    read('ROLLUP'),
+    read('UNDERLYING'),
+    read('owner'),
+    read('$frozen'),
+    read('$freezeArchive'),
+    read('$freezeCheckpointNumber'),
+  ]);
+  return { registry, rollup, underlying, owner, frozen, freezeArchive, freezeCheckpointNumber };
+}
+
+export function readCanonicalRollup(client: PublicClient, registry: Address): Promise<Address> {
+  return client.readContract({ address: registry, abi: REGISTRY_ABI, functionName: 'getCanonicalRollup' });
+}
+
+/**
+ * Makes head's rollup canonical in the shared Registry. Production gets here by a governance vote. The per-PR gate
+ * takes the shortcut that the requirements allow (C4): it impersonates the Registry owner on anvil and adds the rollup.
+ */
+export async function switchCanonicalRollup(head: RollupSetup, client: PublicClient, registry: Address): Promise<void> {
+  const { cheatCodes, deployL1ContractsValues } = head.context;
+  const owner = await client.readContract({ address: registry, abi: REGISTRY_ABI, functionName: 'owner' });
+  const ownerAddress = EthAddress.fromString(owner);
+  await cheatCodes.eth.startImpersonating(ownerAddress);
+  try {
+    await cheatCodes.eth.setBalance(ownerAddress, 10n ** 18n);
+    const governance = createWalletClient({
+      account: owner,
+      chain: deployL1ContractsValues.l1Client.chain,
+      transport: http(getL1RpcUrl(head)),
+    });
+    const hash = await governance.writeContract({
+      address: registry,
+      abi: REGISTRY_ABI,
+      functionName: 'addRollup',
+      args: [getAddress(head.rollup.address)],
+    });
+    const receipt = await client.waitForTransactionReceipt({ hash });
+    if (receipt.status !== 'success') {
+      throw new Error(`addRollup on Registry ${registry} reverted in ${hash}`);
+    }
+  } finally {
+    await cheatCodes.eth.stopImpersonating(ownerAddress);
+  }
+}

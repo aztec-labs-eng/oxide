@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Runs the cross-version migration gate on this checkout: every source in migration/sources.json migrates to head.
+#
+# Usage: migration/test.sh [<source id>[,<source id>...]]
+#
+# Run ./bootstrap.sh once before, as for any e2e suite. The script fetches each pinned source artifact (or takes it
+# from ~/.cache/oxide-migration), checks its digest, and runs the suite. Logs of every process stay in
+# $OXIDE_MIGRATION_LOG_DIR, by default a new directory under the system temp directory.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+
+# shellcheck source=../aztec-toolchain.sh
+source "$root/aztec-toolchain.sh"
+require_aztec_toolchain aztec-anvil aztec-forge
+# Head's own toolchain, named explicitly, so the shell's `aztec-up use` cannot change which anvil and forge run.
+toolchain="$HOME/.aztec/versions/$AZTEC_TOOLCHAIN_VERSION/internal-bin"
+export ANVIL_BIN="$toolchain/anvil" FORGE_BIN="$toolchain/forge"
+
+if [ -n "${1:-}" ]; then
+  export OXIDE_MIGRATION_SOURCES="$1"
+fi
+export OXIDE_MIGRATION_LOG_DIR="${OXIDE_MIGRATION_LOG_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/oxide-migration-XXXXXX")}"
+echo "Logs of every process: $OXIDE_MIGRATION_LOG_DIR"
+
+cd "$root/yarn-project"
+yarn workspace @oxide/migration-lib run build
+yarn workspace @oxide/end-to-end run build
+yarn workspace @oxide/end-to-end run test:migration
