@@ -35,7 +35,7 @@
       "strokeWidth": 2,
       "text": "Publish: once per release",
       "textAlign": "left",
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 1375673628,
       "verticalAlign": "top"
@@ -66,7 +66,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 1692016283
     },
@@ -102,7 +102,7 @@
       "strokeWidth": 2,
       "text": "Release tag prod/v*\nor a manual run",
       "textAlign": "center",
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 426112658,
       "verticalAlign": "top"
@@ -133,7 +133,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 1727455501
     },
@@ -169,7 +169,7 @@
       "strokeWidth": 2,
       "text": "Clean worktree\nat the commit\n./bootstrap.sh",
       "textAlign": "center",
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 811990306,
       "verticalAlign": "top"
@@ -212,7 +212,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 1903026339
     },
@@ -242,7 +242,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 516365643
     },
@@ -278,7 +278,7 @@
       "strokeWidth": 2,
       "text": "Stage the runner with\nNode, forge, solc, CRS",
       "textAlign": "center",
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 1066260048,
       "verticalAlign": "top"
@@ -321,7 +321,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 1136140677
     },
@@ -351,7 +351,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 781253009
     },
@@ -387,7 +387,7 @@
       "strokeWidth": 2,
       "text": "Start it under env -i\nfrom the packed tree",
       "textAlign": "center",
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 1805191558,
       "verticalAlign": "top"
@@ -430,7 +430,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 413391263
     },
@@ -460,7 +460,7 @@
       "strokeColor": "#6741d9",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 1864850774
     },
@@ -496,7 +496,7 @@
       "strokeWidth": 2,
       "text": "Release asset\nname holds the digest\nnever replaced",
       "textAlign": "center",
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 393612139,
       "verticalAlign": "top"
@@ -539,7 +539,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 1581778918
     },
@@ -575,7 +575,7 @@
       "strokeWidth": 2,
       "text": "Pin: one reviewed change",
       "textAlign": "left",
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 1575235629,
       "verticalAlign": "top"
@@ -606,7 +606,7 @@
       "strokeColor": "#6741d9",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 1716204221
     },
@@ -642,7 +642,7 @@
       "strokeWidth": 2,
       "text": "migration/sources.json entry\nid · kind · commit · Aztec version\nprotocol · portals · file · sha256",
       "textAlign": "center",
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 1242978772,
       "verticalAlign": "top"
@@ -673,7 +673,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 1153889338
     },
@@ -709,7 +709,7 @@
       "strokeWidth": 2,
       "text": "Code review\nmerges the entry",
       "textAlign": "center",
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 1564513189,
       "verticalAlign": "top"
@@ -752,7 +752,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 1314526071
     },
@@ -761,7 +761,7 @@
       "type": "text",
       "x": 0,
       "y": 380,
-      "width": 157.125,
+      "width": 151.09375,
       "height": 22.5,
       "angle": 0,
       "autoResize": true,
@@ -779,16 +779,16 @@
       "link": null,
       "locked": false,
       "opacity": 100,
-      "originalText": "Use: every gate run",
+      "originalText": "Use: every test run",
       "roughness": 1,
       "roundness": null,
       "seed": 1890970,
       "strokeColor": "#6741d9",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "text": "Use: every gate run",
+      "text": "Use: every test run",
       "textAlign": "left",
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 84405874,
       "verticalAlign": "top"
@@ -819,7 +819,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 1409719757
     },
@@ -855,7 +855,7 @@
       "strokeWidth": 2,
       "text": "Fetch the file\n(only network step)",
       "textAlign": "center",
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 692238434,
       "verticalAlign": "top"
@@ -886,7 +886,7 @@
       "strokeColor": "#c92a2a",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 1912738453
     },
@@ -922,7 +922,7 @@
       "strokeWidth": 2,
       "text": "sha256 must equal\nthe pinned value",
       "textAlign": "center",
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 935185242,
       "verticalAlign": "top"
@@ -965,7 +965,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 1555318620
     },
@@ -995,7 +995,7 @@
       "strokeColor": "#c92a2a",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 199062777
     },
@@ -1031,7 +1031,7 @@
       "strokeWidth": 2,
       "text": "Manifest must match:\ncommit · version ·\nprotocol · platform",
       "textAlign": "center",
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 471869982,
       "verticalAlign": "top"
@@ -1074,7 +1074,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 1503835142
     },
@@ -1104,7 +1104,7 @@
       "strokeColor": "#d9480f",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 1432695984
     },
@@ -1140,7 +1140,7 @@
       "strokeWidth": 2,
       "text": "Start the runner with\nonly its own env",
       "textAlign": "center",
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 184005995,
       "verticalAlign": "top"
@@ -1183,12 +1183,12 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 2055459521
     },
     {
-      "id": "gate",
+      "id": "suite",
       "type": "rectangle",
       "x": 1000,
       "y": 420,
@@ -1209,20 +1209,20 @@
       "roundness": {
         "type": 3
       },
-      "seed": 1926466064,
+      "seed": 1256199797,
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
-      "versionNonce": 1969170938
+      "versionNonce": 2054556201
     },
     {
-      "id": "gate-t",
+      "id": "suite-t",
       "type": "text",
-      "x": 1047.0390625,
+      "x": 1040.7890625,
       "y": 451.25,
-      "width": 115.921875,
+      "width": 128.421875,
       "height": 37.5,
       "angle": 0,
       "autoResize": true,
@@ -1240,22 +1240,22 @@
       "link": null,
       "locked": false,
       "opacity": 100,
-      "originalText": "Gate runs every\nrequired scenario",
+      "originalText": "The tests run every\nrequired scenario",
       "roughness": 1,
       "roundness": null,
-      "seed": 509089599,
+      "seed": 1542337252,
       "strokeColor": "#1e1e1e",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "text": "Gate runs every\nrequired scenario",
+      "text": "The tests run every\nrequired scenario",
       "textAlign": "center",
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
-      "versionNonce": 1159944419,
+      "versionNonce": 427793838,
       "verticalAlign": "top"
     },
     {
-      "id": "ugate",
+      "id": "usuite",
       "type": "arrow",
       "x": 960,
       "y": 470,
@@ -1286,15 +1286,15 @@
       ],
       "roughness": 0,
       "roundness": null,
-      "seed": 273750939,
+      "seed": 1759061964,
       "startArrowhead": null,
       "startBinding": null,
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
-      "versionNonce": 583879279
+      "versionNonce": 1945089352
     },
     {
       "id": "pp",
@@ -1342,7 +1342,7 @@
       "strokeColor": "#6741d9",
       "strokeStyle": "dashed",
       "strokeWidth": 2,
-      "updated": 1791429678366,
+      "updated": 1791483667342,
       "version": 1,
       "versionNonce": 1327006441
     },
@@ -1384,7 +1384,7 @@
       "strokeColor": "#6741d9",
       "strokeStyle": "dashed",
       "strokeWidth": 2,
-      "updated": 1791429678366,
+      "updated": 1791483667343,
       "version": 1,
       "versionNonce": 1949342134
     }

@@ -29,7 +29,7 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1736837567
     },
@@ -65,13 +65,13 @@
       "strokeWidth": 2,
       "text": "Head process (jest, Aztec v6)",
       "textAlign": "left",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1614694948,
       "verticalAlign": "top"
     },
     {
-      "id": "gate",
+      "id": "suite",
       "type": "rectangle",
       "x": 720,
       "y": 50,
@@ -92,16 +92,16 @@
       "roundness": {
         "type": 3
       },
-      "seed": 1926466064,
+      "seed": 1256199797,
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
-      "versionNonce": 1969170938
+      "versionNonce": 2054556201
     },
     {
-      "id": "gate-t",
+      "id": "suite-t",
       "type": "text",
       "x": 793.96875,
       "y": 62,
@@ -123,18 +123,18 @@
       "link": null,
       "locked": false,
       "opacity": 100,
-      "originalText": "Gate test: cross_version.migration.ts\none describe block per source, one test per scenario",
+      "originalText": "Test suite: cross_version.migration.ts\none describe block per source, one test per scenario",
       "roughness": 1,
       "roundness": null,
-      "seed": 509089599,
+      "seed": 1542337252,
       "strokeColor": "#1e1e1e",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "text": "Gate test: cross_version.migration.ts\none describe block per source, one test per scenario",
+      "text": "Test suite: cross_version.migration.ts\none describe block per source, one test per scenario",
       "textAlign": "center",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
-      "versionNonce": 1159944419,
+      "versionNonce": 427793838,
       "verticalAlign": "top"
     },
     {
@@ -163,7 +163,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1320691552
     },
@@ -199,7 +199,7 @@
       "strokeWidth": 2,
       "text": "Harness: test_utils/cross_version\nsource_process · cutover · head_destinations · migration_step",
       "textAlign": "center",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 393032893,
       "verticalAlign": "top"
@@ -230,7 +230,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 169210828
     },
@@ -266,7 +266,7 @@
       "strokeWidth": 2,
       "text": "Head rollup\nnode · PXE · wallets",
       "textAlign": "center",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 2102806477,
       "verticalAlign": "top"
@@ -297,7 +297,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1805800933
     },
@@ -333,7 +333,7 @@
       "strokeWidth": 2,
       "text": "Runner client\n@oxide/migration-lib",
       "textAlign": "center",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 389270122,
       "verticalAlign": "top"
@@ -364,7 +364,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1262439432
     },
@@ -400,7 +400,7 @@
       "strokeWidth": 2,
       "text": "Head relayer\nproduction policy",
       "textAlign": "center",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 380049849,
       "verticalAlign": "top"
@@ -431,7 +431,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 572834153
     },
@@ -467,7 +467,7 @@
       "strokeWidth": 2,
       "text": "Artifact check\nsha256 · manifest · env",
       "textAlign": "center",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1048386668,
       "verticalAlign": "top"
@@ -498,7 +498,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1320668576
     },
@@ -534,7 +534,7 @@
       "strokeWidth": 2,
       "text": "Scenario catalog and ledger\nthe required scenarios come from head code",
       "textAlign": "center",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 713758691,
       "verticalAlign": "top"
@@ -565,7 +565,7 @@
       "strokeColor": "#d9480f",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 275237322
     },
@@ -601,7 +601,7 @@
       "strokeWidth": 2,
       "text": "Source runner process (Aztec v5)",
       "textAlign": "left",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1615150065,
       "verticalAlign": "top"
@@ -632,7 +632,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1665517421
     },
@@ -668,7 +668,7 @@
       "strokeWidth": 2,
       "text": "source_runner.ts: the release's own code\nreuses that release's e2e fixtures and clients",
       "textAlign": "center",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 945789954,
       "verticalAlign": "top"
@@ -699,7 +699,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 823395012
     },
@@ -735,7 +735,7 @@
       "strokeWidth": 2,
       "text": "v5 node · PXE\nlive-node read path",
       "textAlign": "center",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 681697807,
       "verticalAlign": "top"
@@ -766,7 +766,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1364673435
     },
@@ -802,7 +802,7 @@
       "strokeWidth": 2,
       "text": "Snapshot service\nsnapshot read path",
       "textAlign": "center",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 742319102,
       "verticalAlign": "top"
@@ -833,7 +833,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 297288378
     },
@@ -869,7 +869,7 @@
       "strokeWidth": 2,
       "text": "Runner server\n@oxide/migration-lib",
       "textAlign": "center",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 144885285,
       "verticalAlign": "top"
@@ -900,7 +900,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1493112658
     },
@@ -936,7 +936,7 @@
       "strokeWidth": 2,
       "text": "Refund prover\nreal proofs",
       "textAlign": "center",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 107623691,
       "verticalAlign": "top"
@@ -967,7 +967,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1709307505
     },
@@ -1003,7 +1003,7 @@
       "strokeWidth": 2,
       "text": "Test TEE signer\nnever leaves the runner",
       "textAlign": "center",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 335453896,
       "verticalAlign": "top"
@@ -1034,7 +1034,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 243910642
     },
@@ -1070,7 +1070,7 @@
       "strokeWidth": 2,
       "text": "Artifact runtime\nNode · forge · solc · CRS",
       "textAlign": "center",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1253735469,
       "verticalAlign": "top"
@@ -1101,7 +1101,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1557703788
     },
@@ -1137,7 +1137,7 @@
       "strokeWidth": 2,
       "text": "Logs on stdout and stderr\nkept per process in the run directory",
       "textAlign": "center",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 685668295,
       "verticalAlign": "top"
@@ -1180,7 +1180,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 3,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1857935782
     },
@@ -1216,7 +1216,7 @@
       "strokeWidth": 2,
       "text": "protocol v1\nJSON lines",
       "textAlign": "left",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1756857174,
       "verticalAlign": "top"
@@ -1247,7 +1247,7 @@
       "strokeColor": "#2f9e44",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1568213709
     },
@@ -1283,7 +1283,7 @@
       "strokeWidth": 2,
       "text": "Shared L1 (anvil)",
       "textAlign": "left",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1310431558,
       "verticalAlign": "top"
@@ -1314,7 +1314,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1459726099
     },
@@ -1350,7 +1350,7 @@
       "strokeWidth": 2,
       "text": "Aztec Registry\nshared by both versions",
       "textAlign": "center",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 574732008,
       "verticalAlign": "top"
@@ -1381,7 +1381,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 102655640
     },
@@ -1417,7 +1417,7 @@
       "strokeWidth": 2,
       "text": "v5 rollup\ncanonical until the switch",
       "textAlign": "center",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 709883011,
       "verticalAlign": "top"
@@ -1448,7 +1448,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 528263582
     },
@@ -1484,7 +1484,7 @@
       "strokeWidth": 2,
       "text": "v5 portals\nDAI · sUSDS",
       "textAlign": "center",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1411470305,
       "verticalAlign": "top"
@@ -1515,7 +1515,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1604725211
     },
@@ -1551,7 +1551,7 @@
       "strokeWidth": 2,
       "text": "Underlying tokens\nDAI · sUSDS",
       "textAlign": "center",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1120355776,
       "verticalAlign": "top"
@@ -1582,7 +1582,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 373931881
     },
@@ -1618,7 +1618,7 @@
       "strokeWidth": 2,
       "text": "v6 rollup\ncanonical after the switch",
       "textAlign": "center",
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1733045360,
       "verticalAlign": "top"
@@ -1649,7 +1649,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684174,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1925500783
     },
@@ -1685,7 +1685,7 @@
       "strokeWidth": 2,
       "text": "v6 portals\nDAI · sUSDS",
       "textAlign": "center",
-      "updated": 1791476684175,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1415340006,
       "verticalAlign": "top"
@@ -1716,7 +1716,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684175,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1062343000
     },
@@ -1752,7 +1752,7 @@
       "strokeWidth": 2,
       "text": "Broadcaster ·\nOperationExecutor",
       "textAlign": "center",
-      "updated": 1791476684175,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 707766723,
       "verticalAlign": "top"
@@ -1783,7 +1783,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684175,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 2130395836
     },
@@ -1819,7 +1819,7 @@
       "strokeWidth": 2,
       "text": "SIPA factory\ndeposit SIPAs",
       "textAlign": "center",
-      "updated": 1791476684175,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1626321399,
       "verticalAlign": "top"
@@ -1862,7 +1862,7 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684175,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 260913735
     },
@@ -1898,7 +1898,7 @@
       "strokeWidth": 2,
       "text": "deploys v6, switches the Registry,\nrelays recoveries, claims, spends",
       "textAlign": "left",
-      "updated": 1791476684175,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1941470435,
       "verticalAlign": "top"
@@ -1941,7 +1941,7 @@
       "strokeColor": "#d9480f",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476684175,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 438887240
     },
@@ -1977,7 +1977,7 @@
       "strokeWidth": 2,
       "text": "deploys v5, seeds funds,\nfreezes as a non-owner",
       "textAlign": "left",
-      "updated": 1791476684175,
+      "updated": 1791483662057,
       "version": 1,
       "versionNonce": 1279216756,
       "verticalAlign": "top"
