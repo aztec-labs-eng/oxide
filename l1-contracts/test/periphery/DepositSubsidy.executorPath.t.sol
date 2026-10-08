@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 import {console2} from "forge-std/console2.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
@@ -38,6 +39,7 @@ contract SubsidyCallingTarget {
 abstract contract DepositSubsidyExecutorPathFixture is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
   uint256 internal constant UNDERPAY_TOLERANCE = 2000;
+  uint256 internal constant RELAYER_CALLDATA_PADDING = 2 * 32 * (16 - 4);
   uint256 internal constant HARNESS_TO_CHAIN_RELAY = 33_453;
 
   DepositSubsidy internal sm;
@@ -238,6 +240,38 @@ contract DepositSubsidyExecutorPathTest is DepositSubsidyExecutorPathFixture {
       _relayFrom(freshPayer, address(resweepSipa), _resweepCd(address(operationExecutor), ""));
     console2.log("resweep to a fresh payer: tx gas", txGas, "priced", priced);
     _assertPricedAtTheTransactionGas(txGas, priced);
+  }
+
+  function test_GivenAPayerThatHoldsTheToken_WhenGasIsAtTheGuaranteedPrice_ThenTheRelayerTransactionSettles() external {
+    _assertSettlesAtTheGuaranteedPrice(payer);
+  }
+
+  function test_GivenAPayerWithNoBalance_WhenGasIsAtTheGuaranteedPrice_ThenTheRelayerTransactionSettles() external {
+    _assertSettlesAtTheGuaranteedPrice(freshPayer);
+  }
+
+  function _assertSettlesAtTheGuaranteedPrice(address _payer) internal {
+    uint256 tokenWeiPerEth = uint256(PRICED_FEED_ANSWER) * 1e10;
+    uint256 profit = Math.min(PRICED_MIN_PROFIT, DEPOSIT_FEE);
+    uint256 gasPrice = (profit * 1e18) / ((UNDERPAY_TOLERANCE + RELAYER_CALLDATA_PADDING) * tokenWeiPerEth);
+    vm.fee(gasPrice);
+    vm.txGasPrice(gasPrice);
+    bytes memory inner = _resweepCd(address(operationExecutor), "");
+
+    uint256 snapshot = vm.snapshotState();
+    (uint256 simulatedGas,) = _relayFrom(_payer, address(resweepSipa), inner);
+    vm.revertToState(snapshot);
+    uint256 gasToCover = simulatedGas + RELAYER_CALLDATA_PADDING;
+
+    _coolAll(address(resweepSipa));
+    VmCooling(address(vm)).cool(_payer);
+    vm.prank(_payer, _payer);
+    uint256 payout =
+      operationExecutor.execute(address(sm), inner, IERC20(address(underlying)), 0, gasToCover, tokenWeiPerEth);
+
+    uint256 gasCost = Math.mulDiv(gasToCover * gasPrice, tokenWeiPerEth, 1e18, Math.Rounding.Ceil);
+    console2.log("guaranteed gas price", gasPrice, "gas to cover", gasToCover);
+    assertGe(payout, gasCost, "the payout does not cover the relayer's gas at the guaranteed gas price");
   }
 
   function test_GivenAClippedFirstSweepToAPayerWithNoBalance_ThenTheFreshBalanceIsPaidOnTopOfTheCeiling() external {
