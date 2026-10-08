@@ -1,0 +1,137 @@
+name: migration-artifacts
+
+# Builds and publishes the source artifact of a release, so that the migration gate of every later release can run
+# this release as a source (see migration/README.md). A prod/v* tag publishes automatically. A manual run publishes
+# any tag or commit, for example a release that is already tagged.
+#
+# Published artifacts are immutable. The publish job never replaces an asset: an asset with the same name and the
+# same digest is a no-op, and one with another digest fails the run. The build job has a read-only token. Only the
+# publish job, which runs no repository code, can write.
+
+on:
+  push:
+    tags: ["prod/v*"]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The tag or full commit hash to build an artifact of.
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migration-artifacts
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: migration-sources
+
+jobs:
+  build:
+    name: build the source artifact
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      file: ${{ steps.pack.outputs.file }}
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read the toolchain of the commit
+        id: toolchain
+        run: |
+          set -euo pipefail
+          version="$(bash -c 'source ./aztec-toolchain.sh && echo "$AZTEC_TOOLCHAIN_VERSION"')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up the commit's toolchain (node + aztec)
+        uses: ./.github/actions/setup-aztec-toolchain
+        with:
+          aztec-version: ${{ steps.toolchain.outputs.version }}
+
+      - name: Build, check and pack the artifact from a clean worktree
+        # No dependency or build cache is restored: the artifact comes from a clean install, and the script checks
+        # the staged runner with only the artifact's own tools on its environment.
+        id: pack
+        env:
+          COMMIT: ${{ steps.toolchain.outputs.commit }}
+        run: |
+          set -euo pipefail
+          ./migration/build-source-artifact.sh "$COMMIT" "$RUNNER_TEMP/artifact"
+          file="$(cd "$RUNNER_TEMP/artifact" && ls oxide-source-*.tar.zst)"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(cut -d' ' -f1 "$RUNNER_TEMP/artifact/$file.sha256")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: source-artifact
+          path: ${{ runner.temp }}/artifact
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish the source artifact
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    environment: migration-artifacts
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: source-artifact
+          path: ${{ runner.temp }}/artifact
+
+      - name: Check the digest
+        working-directory: ${{ runner.temp }}/artifact
+        env:
+          FILE: ${{ needs.build.outputs.file }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          echo "$SHA256  $FILE" | sha256sum --check
+
+      - name: Publish without replacing an existing artifact
+        working-directory: ${{ runner.temp }}/artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FILE: ${{ needs.build.outputs.file }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --title "Migration source artifacts" \
+              --notes "Self-contained source runners for the cross-version migration gate. Never replace an asset."
+          fi
+          if gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep -qxF "$FILE"; then
+            gh release download "$RELEASE_TAG" --pattern "$FILE" --dir published
+            published="$(sha256sum "published/$FILE" | cut -d' ' -f1)"
+            if [ "$published" != "$SHA256" ]; then
+              echo "::error::$FILE is already published with digest $published. Published artifacts are immutable."
+              exit 1
+            fi
+            echo "$FILE is already published with the same digest."
+          else
+            gh release upload "$RELEASE_TAG" "$FILE" "$FILE.sha256"
+          fi
+
+      - name: Write the source list entry
+        env:
+          FILE: ${{ needs.build.outputs.file }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          {
+            echo "### Source artifact"
+            echo "Add the source to migration/sources.json in a reviewed pull request:"
+            echo '```json'
+            echo "\"artifact\": { \"file\": \"$FILE\", \"sha256\": \"$SHA256\" }"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
