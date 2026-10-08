@@ -60,9 +60,12 @@ const contracts = [
   'MockVerifier',
   'MockV3Aggregator',
   'MockOperation',
+  'MockCatchingOperation',
   'MockSwapRouter',
   'MockUniversalRouter',
   'MockCurve3Pool',
+  'MockUniswapV2Pair',
+  'MockWETH9',
   'MockTokenMessengerV2',
   'MockAcrossSpokePool',
 ] as const;

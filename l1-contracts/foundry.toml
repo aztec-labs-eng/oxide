@@ -8,6 +8,9 @@ evm_version = "osaka"
 optimizer = true
 optimizer_runs = 1
 auto_detect_solc = false
+# Append no metadata hash, so CREATE2 addresses depend on compiled code and compiler settings, not on comments,
+# file paths or remappings. Etherscan still verifies with an exact match.
+bytecode_hash = "none"
 remappings = [
   "@core/=src/core/",
   "@periphery/=src/periphery/",
@@ -19,6 +22,7 @@ remappings = [
   "@uniswap/universal-router/=node_modules/@uniswap/universal-router/",
   "@uniswap/v4-core/=node_modules/@uniswap/v4-core/",
   "@uniswap/v4-periphery/=node_modules/@uniswap/v4-periphery/",
+  "@uniswap/v2-core/=node_modules/@uniswap/v2-core/",
   "@account-abstraction/contracts/=node_modules/@account-abstraction/contracts/",
   "@nitro-validator/=.deps/nitro-validator/src/",
   "@solarity/libs/=.deps/solidity-lib/contracts/libs/",

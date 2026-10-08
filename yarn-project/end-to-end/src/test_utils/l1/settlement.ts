@@ -2,7 +2,7 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import { OperationExecutorAbi, TestERC20Abi } from '@oxide/l1-contracts';
-import { DEFAULT_MAX_FEE_HEADROOM_PERCENT } from '@oxide/oxide-client/l1_operation_quote.js';
+import { MAX_FEE_HEADROOM_PERCENT, gasCostInToken } from '@oxide/oxide-client/l1_operation_quote.js';
 
 import { expect } from '@jest/globals';
 import {
@@ -17,7 +17,7 @@ import {
 import { FEED_DECIMALS } from './price_feed_stub.js';
 
 /** The relayer's fee ceiling is the base fee plus this headroom, in basis points, plus the tip. */
-export const MAX_FEE_HEADROOM_BPS = BigInt(Math.round(DEFAULT_MAX_FEE_HEADROOM_PERCENT * 100));
+export const MAX_FEE_HEADROOM_BPS = MAX_FEE_HEADROOM_PERCENT * 100n;
 
 /** The gas of any L1 transaction, before its calldata and execution. */
 export const INTRINSIC_TX_GAS = 21_000n;
@@ -36,8 +36,7 @@ export interface Settlement {
   payout: bigint;
   /** What the subsidy paid into the executor. It is 0 when no subsidy paid. */
   subsidyPaid: bigint;
-  /** The `minPayout` that the relayer sent to the executor: its floor, priced from its quote. */
-  minPayout: bigint;
+  requiredPayout: bigint;
 }
 
 /** The settlements in which `executor` paid `relayer` in `token`, from block `fromBlock` on. */
@@ -76,7 +75,11 @@ export async function readSettlement(
   const { baseFeePerGas } = await l1Client.getBlock({ blockNumber: receipt.blockNumber });
 
   const { functionName, args } = decodeFunctionData({ abi: OperationExecutorAbi, data: tx.input });
-  expect(functionName).toBe('execute');
+  if (functionName !== 'execute') {
+    throw new Error(`settlement ${hash} calls ${functionName}, not execute`);
+  }
+  const [, , , minPayout, gasToCover, tokenWeiPerEth] = args;
+  const gasCost = gasCostInToken(gasToCover, receipt.effectiveGasPrice, tokenWeiPerEth);
 
   const transfers = parseEventLogs({ abi: TestERC20Abi, eventName: 'Transfer', logs: receipt.logs }).filter(
     log => log.address.toLowerCase() === token.toLowerCase(),
@@ -96,7 +99,7 @@ export async function readSettlement(
     baseFeePerGas: baseFeePerGas!,
     payout: sum(executor, relayer),
     subsidyPaid: subsidy ? sum(subsidy, executor) : 0n,
-    minPayout: args[3],
+    requiredPayout: minPayout > gasCost ? minPayout : gasCost,
   };
 }
 
@@ -105,25 +108,15 @@ export function gasCostOf({ receipt }: Settlement, ethUsdAnswer: bigint): bigint
   return (receipt.gasUsed * receipt.effectiveGasPrice * ethUsdAnswer) / 10n ** BigInt(FEED_DECIMALS);
 }
 
-/**
- * Expects `relayer` to have sent `settlement` with a floor that covers its real gas, and to have been paid at least that
- * floor. The executor only enforces the `minPayout` that the relayer sends, so a floor below the gas would let a payout
- * that changes at execution leave the relayer at a loss. `ethUsdAnswer` is the feed answer that the settlement was
- * priced at.
- */
+/** Expects `relayer` to have sent `settlement`, and its required payout to cover the gas that it paid. */
 export function expectSettlementPaysItsGas(settlement: Settlement, relayer: EthAddress, ethUsdAnswer: bigint): void {
   expect(settlement.receipt.status).toBe('success');
   expect(settlement.receipt.from.toLowerCase()).toBe(relayer.toString().toLowerCase());
-  expect(settlement.minPayout).toBeGreaterThanOrEqual(gasCostOf(settlement, ethUsdAnswer));
-  expect(settlement.payout).toBeGreaterThanOrEqual(settlement.minPayout);
+  expect(settlement.requiredPayout).toBeGreaterThanOrEqual(gasCostOf(settlement, ethUsdAnswer));
+  expect(settlement.payout).toBeGreaterThanOrEqual(settlement.requiredPayout);
 }
 
-/**
- * A lower bound of the relayer's floor for an operation that uses `gas`, quoted at `baseFeePerGas` and the feed answer
- * `ethUsdAnswer`. The relayer's fee ceiling is the base fee plus the headroom, plus its priority fee. This bound leaves
- * out the priority fee.
- */
-export function floorAtLeast(gas: bigint, baseFeePerGas: bigint, ethUsdAnswer: bigint): bigint {
-  const ceilingAtLeast = (baseFeePerGas * (10_000n + MAX_FEE_HEADROOM_BPS)) / 10_000n;
-  return (gas * ceilingAtLeast * ethUsdAnswer) / 10n ** BigInt(FEED_DECIMALS);
+/** The cost of `gas` at `baseFeePerGas`, in DAI at the feed answer `ethUsdAnswer`. */
+export function gasCostInDAI(gas: bigint, baseFeePerGas: bigint, ethUsdAnswer: bigint): bigint {
+  return (gas * baseFeePerGas * ethUsdAnswer) / 10n ** BigInt(FEED_DECIMALS);
 }

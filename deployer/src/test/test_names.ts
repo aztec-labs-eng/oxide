@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 import { publishRevision, requireAnchor } from '../lib/unit_record.js';
 import { type AccountsBody, accountsUnit } from '../names/accounts.js';
-import { namesPlanInputs, reviewNamesPlan } from '../names/common.js';
+import { namesPlanInputs, requirePermanentAccountsContracts, reviewNamesPlan } from '../names/common.js';
 import { nameCoreUnit, parseNameCoreSeedDocument } from '../names/name_core.js';
 import { operatorUnit, resolveOperator } from '../resolver/operator.js';
 import { channelUnit } from '../channel/channel_record.js';
@@ -316,5 +316,26 @@ test('a name plan may deploy and call anything, but never with a conflict or dup
     assert.throws(() => reviewNamesPlan(['accounts', planFile(directory, [])]), /usage/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('an accounts plan deploys the NameRegistry and account factory once and never moves them', () => {
+  const planned = (id: string, action: string, previousAddress: string | null) => ({
+    id,
+    action,
+    address: hex('2', 40),
+    observation: { stateComparison: { previousAddress } },
+  });
+  requirePermanentAccountsContracts([
+    planned('contract:nameRegistry', 'deploy', null),
+    planned('contract:accountFactory', 'deploy', null),
+  ]);
+  requirePermanentAccountsContracts([planned('contract:nameRegistry', 'reuse', hex('1', 40))]);
+  requirePermanentAccountsContracts([planned('contract:accountMetadataRegistry', 'deploy', hex('1', 40))]);
+  for (const id of ['contract:nameRegistry', 'contract:accountFactory']) {
+    assert.throws(
+      () => requirePermanentAccountsContracts([planned(id, 'deploy', hex('1', 40))]),
+      new RegExp(`${id} would move from 0x1{40} to 0x2{40}; .* needs a new accounts ID`),
+    );
   }
 });

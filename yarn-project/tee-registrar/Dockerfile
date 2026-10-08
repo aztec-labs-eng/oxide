@@ -9,6 +9,7 @@ COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml y
 COPY yarn-project/account-service/package.json /repo/yarn-project/account-service/package.json
 COPY yarn-project/deploy-lib/package.json /repo/yarn-project/deploy-lib/package.json
 COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
+COPY yarn-project/experiments/package.json /repo/yarn-project/experiments/package.json
 COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
 COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/package.json
 COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json

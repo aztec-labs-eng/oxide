@@ -132,8 +132,27 @@ function planResources(file: string): Json[] {
   return plan.resources.map(value => record(value, 'planned resource'));
 }
 
-// review_names_plan PROJECT PLAN_JSON [ACCOUNT_FACTORY_PINS_JSON]: a plan may deploy, replace and call anything,
-// but never with a conflict or unproven state, and every contract has one address of its own.
+// The accounts contracts that names and accounts live in. A plan may deploy them once; after that a new address
+// would orphan every name and account, so a change to them needs a new accounts ID.
+const permanentAccountsContracts = ['contract:nameRegistry', 'contract:accountFactory'];
+
+// Fails when an accounts plan would replace a permanent contract that an earlier apply deployed.
+export function requirePermanentAccountsContracts(resources: Json[]): void {
+  for (const resource of resources) {
+    if (!permanentAccountsContracts.includes(String(resource.id)) || resource.action === 'reuse') continue;
+    const observation = record(resource.observation ?? {}, 'observation');
+    const comparison = record(observation.stateComparison ?? {}, 'state comparison');
+    requireValue(
+      comparison.previousAddress === undefined || comparison.previousAddress === null,
+      `${String(resource.id)} would move from ${String(comparison.previousAddress)} to ${String(resource.address)}; ` +
+        'the NameRegistry and account factory are fixed for this accounts ID, so changing them needs a new accounts ID',
+    );
+  }
+}
+
+// review_names_plan PROJECT PLAN_JSON [ACCOUNT_FACTORY_PINS_JSON]: a plan may deploy, replace and call anything except
+// the permanent accounts contracts, but never with a conflict or unproven state, and every contract has one address
+// of its own.
 export function reviewNamesPlan(args: string[]): void {
   const [project, file, pinsFile, ...extra] = args;
   requireValue(
@@ -144,6 +163,7 @@ export function reviewNamesPlan(args: string[]): void {
   const plan = readJson(file, 'Etherplan plan');
   if (pinsFile) requirePlanMatchesPins(plan, readJson(pinsFile, 'account factory pins') as AccountFactoryPins);
   const resources = planResources(file);
+  if (project === 'accounts') requirePermanentAccountsContracts(resources);
   const blocked = resources.filter(value => ['conflict', 'unverified'].includes(String(value.action)));
   requireValue(
     blocked.length === 0,

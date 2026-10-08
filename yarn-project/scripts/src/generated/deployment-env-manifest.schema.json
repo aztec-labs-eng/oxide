@@ -18,7 +18,7 @@
       "description": "Every supported deployment, one entry per portal. No two entries share a portal (compared lowercase) or a label.",
       "type": "array",
       "items": {
-        "description": "One supported deployment, keyed by `portal`. `gitSha`, `enclaveUrl`, `pcr0`, `resolverGatewayUrl`, `accountServiceUrl`, `relayerAddress` and `firstProverProofSubmitter` may change on a republish; `namePortal`, `zkTranscriptLib`, `ensDomain` and `ensNode` may take their first real value after a zero or empty one; the writer owns `deployedAt` and `updatedAt`; every other field is frozen once published. `additionalProperties` is true, so a new optional field needs no republish of the other entries.",
+        "description": "One supported deployment, keyed by `portal`. `gitSha`, `enclaveUrl`, `pcr0`, `resolverGatewayUrl`, `accountServiceUrl`, `relayerAddress`, `firstProverProofSubmitter`, `swapEscrowFactoryV2`, `cctpBridgeEscrowFactory` and `acrossBridgeEscrowFactory` may change on a republish; `namePortal`, `zkTranscriptLib`, `ensDomain` and `ensNode` may take their first real value after a zero or empty one; the writer owns `deployedAt` and `updatedAt`; every other field is frozen once published. `additionalProperties` is true, so a new optional field needs no republish of the other entries.",
         "type": "object",
         "additionalProperties": true,
         "required": [
@@ -227,7 +227,22 @@
             "pattern": "^0x[0-9a-fA-F]{64}$"
           },
           "swapEscrowFactory": {
-            "description": "L1 SwapEscrowFactory wallets route swap-on-withdraw through (the withdrawal burns to a counterfactual escrow and broadcasts `deploy` as an L1 operation for this version's OperationExecutor). Optional: absent means the version offers no swap-on-withdraw; when present it is a live, non-zero contract.",
+            "description": "L1 SwapEscrowFactory that older wallets route swap-on-withdraw through (the withdrawal burns to a counterfactual escrow and broadcasts `deployAndExecute` as an L1 operation for this version's OperationExecutor). Its escrows take the `Args` layout before `daiForGas`: `(route, recipient, recoveryCommitment, relayerTip, nonce)`. Frozen once published. Optional: absent means the version offers no swap-on-withdraw with this layout; when present it is a live, non-zero contract.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "swapEscrowFactoryV2": {
+            "description": "L1 SwapEscrowFactory that wallets route swap-on-withdraw through, as for `swapEscrowFactory`. Its escrows take the `Args` layout with `daiForGas`: `(route, recipient, daiForGas, recoveryCommitment, relayerTip, nonce)`. With `daiForGas`, the escrow also swaps up to 50 DAI to ETH for the recipient. A wallet computes the escrow address from the layout, so it must use each factory only with its own layout: a wrong pair sends the withdrawal to an address that no factory can deploy. A republish may move this key only to a factory with the same layout. Optional: absent means the version offers no swap-on-withdraw with this layout; when present it is a live, non-zero contract.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "cctpBridgeEscrowFactory": {
+            "description": "L1 CCTPBridgeEscrowFactory that wallets route bridge-on-withdraw through for USDC over CCTP V2 (the withdrawal burns to a counterfactual escrow and broadcasts `deployAndExecute` as an L1 operation for this version's OperationExecutor). A republish may move this key only to a factory with the same `Args` layout. Optional: absent means the version offers no CCTP bridge-on-withdraw; when present it is a live, non-zero contract.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "acrossBridgeEscrowFactory": {
+            "description": "L1 AcrossBridgeEscrowFactory that wallets route bridge-on-withdraw through for USDT and USDC over Across, as for `cctpBridgeEscrowFactory`. A republish may move this key only to a factory with the same `Args` layout. Optional: absent means the version offers no Across bridge-on-withdraw; when present it is a live, non-zero contract.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
