@@ -29,7 +29,7 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 1805800933
     },
@@ -56,16 +56,16 @@
       "link": null,
       "locked": false,
       "opacity": 100,
-      "originalText": "Runner client\n(head)\n\nstarts the runner\nfrom its artifact\n\na deadline\nfor each call\n\nshutdown must\nexit with code 0",
+      "originalText": "Runner client\n(test process)\n\nstarts the runner\nfrom its artifact\n\na deadline\nfor each call\n\nshutdown must\nexit with code 0",
       "roughness": 1,
       "roundness": null,
       "seed": 1639913872,
       "strokeColor": "#1e1e1e",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "text": "Runner client\n(head)\n\nstarts the runner\nfrom its artifact\n\na deadline\nfor each call\n\nshutdown must\nexit with code 0",
+      "text": "Runner client\n(test process)\n\nstarts the runner\nfrom its artifact\n\na deadline\nfor each call\n\nshutdown must\nexit with code 0",
       "textAlign": "center",
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 389270122,
       "verticalAlign": "top"
@@ -96,7 +96,7 @@
       "strokeColor": "#d9480f",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 297288378
     },
@@ -132,7 +132,7 @@
       "strokeWidth": 2,
       "text": "Runner server\n(source)\n\ncalls the release's\nown code for\neach method\n\nchecks its own\nreplies before\nit sends them",
       "textAlign": "center",
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 144885285,
       "verticalAlign": "top"
@@ -163,7 +163,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 63437276
     },
@@ -199,7 +199,7 @@
       "strokeWidth": 2,
       "text": "hello  ·  version, commit, capabilities",
       "textAlign": "center",
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 615363327,
       "verticalAlign": "top"
@@ -242,7 +242,7 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 44818839
     },
@@ -284,7 +284,7 @@
       "strokeColor": "#d9480f",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 1859678330
     },
@@ -314,7 +314,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 1429787477
     },
@@ -350,7 +350,7 @@
       "strokeWidth": 2,
       "text": "start  ·  deploy rollup and portals",
       "textAlign": "center",
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 1580696,
       "verticalAlign": "top"
@@ -393,7 +393,7 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 1725168302
     },
@@ -435,7 +435,7 @@
       "strokeColor": "#d9480f",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 674490741
     },
@@ -465,7 +465,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 1667105254
     },
@@ -501,7 +501,7 @@
       "strokeWidth": 2,
       "text": "seed  ·  put funds in each state",
       "textAlign": "center",
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 227346737,
       "verticalAlign": "top"
@@ -544,7 +544,7 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 2059490491
     },
@@ -586,7 +586,7 @@
       "strokeColor": "#d9480f",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 1336265990
     },
@@ -616,7 +616,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 2070181999
     },
@@ -652,7 +652,7 @@
       "strokeWidth": 2,
       "text": "freeze  ·  non-owner freeze",
       "textAlign": "center",
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 1487517668,
       "verticalAlign": "top"
@@ -695,7 +695,7 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 944140290
     },
@@ -737,7 +737,7 @@
       "strokeColor": "#d9480f",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 1018185487
     },
@@ -767,7 +767,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 702339478
     },
@@ -803,7 +803,7 @@
       "strokeWidth": 2,
       "text": "capture  ·  notes, frozen archive, read path",
       "textAlign": "center",
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 605815083,
       "verticalAlign": "top"
@@ -846,7 +846,7 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 1101931011
     },
@@ -888,7 +888,7 @@
       "strokeColor": "#d9480f",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 329923510
     },
@@ -918,7 +918,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 1387370145
     },
@@ -954,7 +954,7 @@
       "strokeWidth": 2,
       "text": "detectWithdrawals  ·  in-flight burns",
       "textAlign": "center",
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 1885689524,
       "verticalAlign": "top"
@@ -997,7 +997,7 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 1932099194
     },
@@ -1039,7 +1039,7 @@
       "strokeColor": "#d9480f",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 1673968575
     },
@@ -1069,16 +1069,16 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 225777072
     },
     {
       "id": "m6-t",
       "type": "text",
-      "x": 374.8671875,
+      "x": 347.9375,
       "y": 459.625,
-      "width": 270.265625,
+      "width": 324.125,
       "height": 18.75,
       "angle": 0,
       "autoResize": true,
@@ -1096,16 +1096,16 @@
       "link": null,
       "locked": false,
       "opacity": 100,
-      "originalText": "buildRecovery  ·  calldata to head's SIPA",
+      "originalText": "buildRecovery  ·  calldata to the destination SIPA",
       "roughness": 1,
       "roundness": null,
       "seed": 875883273,
       "strokeColor": "#1e1e1e",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "text": "buildRecovery  ·  calldata to head's SIPA",
+      "text": "buildRecovery  ·  calldata to the destination SIPA",
       "textAlign": "center",
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 1555365485,
       "verticalAlign": "top"
@@ -1148,7 +1148,7 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 616858791
     },
@@ -1190,7 +1190,7 @@
       "strokeColor": "#d9480f",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 1279687506
     },
@@ -1220,7 +1220,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 397321947
     },
@@ -1256,7 +1256,7 @@
       "strokeWidth": 2,
       "text": "shutdown  ·  stop and exit",
       "textAlign": "center",
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 1138002622,
       "verticalAlign": "top"
@@ -1299,7 +1299,7 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438979,
       "version": 1,
       "versionNonce": 894322432
     },
@@ -1341,7 +1341,7 @@
       "strokeColor": "#d9480f",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438980,
       "version": 1,
       "versionNonce": 1451232377
     },
@@ -1377,7 +1377,7 @@
       "strokeWidth": 2,
       "text": "Protocol v1 methods, in call order",
       "textAlign": "left",
-      "updated": 1791476695972,
+      "updated": 1791495438980,
       "version": 1,
       "versionNonce": 1467028462,
       "verticalAlign": "top"
@@ -1408,7 +1408,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438980,
       "version": 1,
       "versionNonce": 1232399244
     },
@@ -1444,7 +1444,7 @@
       "strokeWidth": 2,
       "text": "Framing: one JSON object per line. Requests on stdin. Responses on fd 3. Logs on stdout and stderr.\nBoth sides decode with strict schemas. An unknown version, method or field, a timeout,\nor an unclean exit fails the run.",
       "textAlign": "center",
-      "updated": 1791476695972,
+      "updated": 1791495438980,
       "version": 1,
       "versionNonce": 2102765799,
       "verticalAlign": "top"
@@ -1475,7 +1475,7 @@
       "strokeColor": "#2f9e44",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438980,
       "version": 1,
       "versionNonce": 2007000146
     },
@@ -1511,7 +1511,7 @@
       "strokeWidth": 2,
       "text": "Crosses (values that cross in prod):\nL1 addresses · amounts · calldata · chain roots\ntx hashes · archive roots",
       "textAlign": "center",
-      "updated": 1791476695972,
+      "updated": 1791495438980,
       "version": 1,
       "versionNonce": 361862885,
       "verticalAlign": "top"
@@ -1542,7 +1542,7 @@
       "strokeColor": "#c92a2a",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476695972,
+      "updated": 1791495438980,
       "version": 1,
       "versionNonce": 1948287040
     },
@@ -1569,16 +1569,16 @@
       "link": null,
       "locked": false,
       "opacity": 100,
-      "originalText": "Never crosses:\nenclave signing keys · Aztec objects of either version\nany proof or transaction that head builds for v5",
+      "originalText": "Never crosses:\nenclave signing keys · Aztec objects of either version\nany proof or transaction that the test builds for v5",
       "roughness": 1,
       "roundness": null,
       "seed": 154817591,
       "strokeColor": "#1e1e1e",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "text": "Never crosses:\nenclave signing keys · Aztec objects of either version\nany proof or transaction that head builds for v5",
+      "text": "Never crosses:\nenclave signing keys · Aztec objects of either version\nany proof or transaction that the test builds for v5",
       "textAlign": "center",
-      "updated": 1791476695972,
+      "updated": 1791495438980,
       "version": 1,
       "versionNonce": 768928667,
       "verticalAlign": "top"

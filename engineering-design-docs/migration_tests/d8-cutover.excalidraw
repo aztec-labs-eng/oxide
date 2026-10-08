@@ -35,7 +35,7 @@
       "strokeWidth": 2,
       "text": "Before the switch",
       "textAlign": "left",
-      "updated": 1791476701754,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 1506214211,
       "verticalAlign": "top"
@@ -66,7 +66,7 @@
       "strokeColor": "#2f9e44",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476701754,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 540821056
     },
@@ -102,7 +102,7 @@
       "strokeWidth": 2,
       "text": "Aztec Registry\ncanonical: v5 rollup",
       "textAlign": "center",
-      "updated": 1791476701754,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 530501763,
       "verticalAlign": "top"
@@ -133,7 +133,7 @@
       "strokeColor": "#d9480f",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476701754,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 1582711915
     },
@@ -169,7 +169,7 @@
       "strokeWidth": 2,
       "text": "v5 portal\nREGISTRY = this Registry",
       "textAlign": "center",
-      "updated": 1791476701754,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 1976613232,
       "verticalAlign": "top"
@@ -212,7 +212,7 @@
       "strokeColor": "#2f9e44",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 342759536
     },
@@ -242,7 +242,7 @@
       "strokeColor": "#c92a2a",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 2037812218
     },
@@ -278,7 +278,7 @@
       "strokeWidth": 2,
       "text": "A non-owner calls freeze:\nreverts (rollup still canonical)",
       "textAlign": "center",
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 1754627357,
       "verticalAlign": "top"
@@ -321,7 +321,7 @@
       "strokeColor": "#c92a2a",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 802311027
     },
@@ -363,7 +363,7 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 3,
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 246764215
     },
@@ -372,7 +372,7 @@
       "type": "text",
       "x": 336,
       "y": 96,
-      "width": 135.34375,
+      "width": 144.703125,
       "height": 52.5,
       "angle": 0,
       "autoResize": true,
@@ -390,16 +390,16 @@
       "link": null,
       "locked": false,
       "opacity": 100,
-      "originalText": "head calls addRollup\nas the Registry owner\n(the C4 shortcut)",
+      "originalText": "the test calls addRollup\nas the Registry owner\n(the C4 shortcut)",
       "roughness": 1,
       "roundness": null,
       "seed": 2017719033,
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "text": "head calls addRollup\nas the Registry owner\n(the C4 shortcut)",
+      "text": "the test calls addRollup\nas the Registry owner\n(the C4 shortcut)",
       "textAlign": "left",
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 1397183069,
       "verticalAlign": "top"
@@ -436,7 +436,7 @@
       "strokeWidth": 2,
       "text": "After the switch",
       "textAlign": "left",
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 1999359552,
       "verticalAlign": "top"
@@ -467,7 +467,7 @@
       "strokeColor": "#2f9e44",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 47675715
     },
@@ -503,7 +503,7 @@
       "strokeWidth": 2,
       "text": "Aztec Registry\ncanonical: v6 rollup",
       "textAlign": "center",
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 2006711606,
       "verticalAlign": "top"
@@ -534,7 +534,7 @@
       "strokeColor": "#d9480f",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 1673804584
     },
@@ -570,7 +570,7 @@
       "strokeWidth": 2,
       "text": "v5 portal\nREGISTRY = this Registry",
       "textAlign": "center",
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 637759065,
       "verticalAlign": "top"
@@ -601,7 +601,7 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 759376741
     },
@@ -637,7 +637,7 @@
       "strokeWidth": 2,
       "text": "v6 portal\nREGISTRY = this Registry",
       "textAlign": "center",
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 127487688,
       "verticalAlign": "top"
@@ -680,7 +680,7 @@
       "strokeColor": "#2f9e44",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 712218479
     },
@@ -726,7 +726,7 @@
       "strokeColor": "#2f9e44",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 850074880
     },
@@ -756,7 +756,7 @@
       "strokeColor": "#d9480f",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 1196319375
     },
@@ -792,7 +792,7 @@
       "strokeWidth": 2,
       "text": "A non-owner freezes the v5 portal:\nfrozen = true\nfreezeArchive = the archive root",
       "textAlign": "center",
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 506198786,
       "verticalAlign": "top"
@@ -835,7 +835,7 @@
       "strokeColor": "#d9480f",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 1308133227
     },
@@ -865,7 +865,7 @@
       "strokeColor": "#d9480f",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 1364673435
     },
@@ -901,7 +901,7 @@
       "strokeWidth": 2,
       "text": "The read path: live v5 node or snapshot\narchive at the freeze checkpoint",
       "textAlign": "center",
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 742319102,
       "verticalAlign": "top"
@@ -932,16 +932,16 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 572834153
     },
     {
       "id": "chk-t",
       "type": "text",
-      "x": 873.265625,
+      "x": 864.09375,
       "y": 332,
-      "width": 193.46875,
+      "width": 211.8125,
       "height": 150,
       "angle": 0,
       "autoResize": true,
@@ -959,16 +959,16 @@
       "link": null,
       "locked": false,
       "opacity": 100,
-      "originalText": "Head checks on L1 (C1, C2):\n\nboth portals bind\nthe same Registry\n\nfreezeArchive equals\nthe archive that\nrecovery reads",
+      "originalText": "The test checks on L1 (C1, C2):\n\nboth portals bind\nthe same Registry\n\nfreezeArchive equals\nthe archive that\nrecovery reads",
       "roughness": 1,
       "roundness": null,
       "seed": 2060045988,
       "strokeColor": "#1e1e1e",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "text": "Head checks on L1 (C1, C2):\n\nboth portals bind\nthe same Registry\n\nfreezeArchive equals\nthe archive that\nrecovery reads",
+      "text": "The test checks on L1 (C1, C2):\n\nboth portals bind\nthe same Registry\n\nfreezeArchive equals\nthe archive that\nrecovery reads",
       "textAlign": "center",
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 1048386668,
       "verticalAlign": "top"
@@ -1011,7 +1011,7 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 3895594
     },
@@ -1053,7 +1053,7 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791476701755,
+      "updated": 1791495453883,
       "version": 1,
       "versionNonce": 1181479331
     }
