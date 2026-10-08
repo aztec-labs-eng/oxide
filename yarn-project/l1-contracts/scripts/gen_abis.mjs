@@ -97,6 +97,7 @@ const TARGETS = {
     rel: 'IAccountMetadataController.sol/IAccountMetadataController.json',
   },
   SIPAFactory: { root: FOUNDRY_OUT, rel: 'SIPAFactory.sol/SIPAFactory.json' },
+  ForwardingTable: { root: FOUNDRY_OUT, rel: 'ForwardingTable.sol/ForwardingTable.json' },
   SIPAResolver: { root: FOUNDRY_OUT, rel: 'Resolver.sol/Resolver.json' },
   OperationExecutor: { root: FOUNDRY_OUT, rel: 'OperationExecutor.sol/OperationExecutor.json' },
   // Test-only operation target — pays a fixed reward to its caller; e2e drives the executor with it.

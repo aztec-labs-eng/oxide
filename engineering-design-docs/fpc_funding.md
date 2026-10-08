@@ -10,6 +10,8 @@ The portal does not fund the FPC. It takes no fee from deposits or withdrawals, 
 
 The funder accepts the input token from any sender. The registration controller pays the registration fee to an allowlisted beneficiary, which is the funder of the version (see [l1_user_account_management.md](./l1_user_account_management.md)). Other periphery contracts can pay the funder in the same way.
 
+The `ForwardingTable` names the beneficiary of the deposit and withdrawal fees (see [l1_user_account_management.md](./l1_user_account_management.md)). Today the beneficiary is the funder, and no contract pays these fees yet.
+
 ## The funder contract
 
 The `FPCFunder` contract holds the collected fees and converts them. It has no owner and no configuration after deployment. The rollup binding, the swap route, and the L2 beneficiary are all fixed at construction.
