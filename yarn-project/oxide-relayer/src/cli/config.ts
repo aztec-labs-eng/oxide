@@ -25,11 +25,6 @@ export interface L1OperationsSubmissionConfig {
   retryBackoffMs: number;
   /** Time from when an operation is recorded until a deferral drops it, whatever the defer cause. */
   maxPendingAgeMs: number;
-  /**
-   * Percentage by which the tx fee ceiling allows the latest base fee to increase. minPayout is priced at the ceiling,
-   * so more headroom keeps a tx valid through a larger base-fee increase but defers more operations as unprofitable.
-   */
-  maxFeeHeadroomPercent?: number;
 }
 
 /**
@@ -151,7 +146,6 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   fpcFundingPollIntervalMs?: number;
   l1OperationsRetryBackoffMs?: number;
   l1OperationsMaxPendingAgeSeconds?: number;
-  l1OperationsMaxFeeHeadroomPercent?: number;
   l1OperationsPayoutTokens?: string;
   allowUnprofitable?: boolean;
   predicateApiKey?: string;

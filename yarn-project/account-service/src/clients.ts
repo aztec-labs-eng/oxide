@@ -1,3 +1,5 @@
+import { redactedHttp } from '@oxide/oxide-lib/redacted_http.js';
+
 import {
   type Chain,
   type LocalAccount,
@@ -6,7 +8,6 @@ import {
   createPublicClient,
   createWalletClient,
   defineChain,
-  http,
 } from 'viem';
 
 function makeChain(chainId: number, l1RpcUrl: string): Chain {
@@ -19,9 +20,13 @@ function makeChain(chainId: number, l1RpcUrl: string): Chain {
 }
 
 export function makePublicClient(chainId: number, l1RpcUrl: string): PublicClient {
-  return createPublicClient({ chain: makeChain(chainId, l1RpcUrl), transport: http(l1RpcUrl) });
+  return createPublicClient({ chain: makeChain(chainId, l1RpcUrl), transport: redactedHttp(l1RpcUrl) });
 }
 
 export function makeWalletClient(chainId: number, l1RpcUrl: string, signer: LocalAccount): WalletClient {
-  return createWalletClient({ account: signer, chain: makeChain(chainId, l1RpcUrl), transport: http(l1RpcUrl) });
+  return createWalletClient({
+    account: signer,
+    chain: makeChain(chainId, l1RpcUrl),
+    transport: redactedHttp(l1RpcUrl),
+  });
 }
