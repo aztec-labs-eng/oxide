@@ -12,7 +12,7 @@ Forge gives no transaction receipt. Thus [RelayerTransaction.sol](../../test/per
 
 Forge can make the storage of an account cold again, but not the account. Thus each check sends its transaction before any other step of the test touches the accounts of that transaction.
 
-The unit tests read a mock price feed, which uses less gas than the Chainlink feed. [DepositSubsidy.executorPath.fork.t.sol](../../test/fork/DepositSubsidy.executorPath.fork.t.sol) makes the same checks with mainnet DAI and the Chainlink ETH/USD feed.
+The unit tests read a mock price feed, which uses less gas than the Chainlink feed. [DepositSubsidy.executorPath.fork.t.sol](../../test/fork/DepositSubsidy.executorPath.fork.t.sol) makes the same checks with mainnet DAI and the Chainlink ETH/USD feed. It also relays USDC and USDT sweeps, which swap to DAI through the Curve 3pool.
 
 The `e2e_deposit_subsidy` ladder checks each payment against the gas in the receipt of its settlement.
 

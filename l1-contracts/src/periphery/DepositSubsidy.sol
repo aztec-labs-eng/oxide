@@ -268,7 +268,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     if (_token != address(TOKEN)) {
       // solhint-disable-next-line oxide/no-comments
       // The SIPA's balance of the swapped token is cleared, and the 3pool spends the SIPA's allowance in full.
-      refund += CLEARED_SLOT_REFUND + RESTORED_ZERO_SLOT_REFUND;
+      refund += CLEARED_SLOT_REFUND + RESTORED_ZERO_SLOT_REFUND + RESTORED_ZERO_SLOT_REFUND;
     }
   }
 
