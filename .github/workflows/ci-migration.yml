@@ -1,0 +1,82 @@
+name: ci-migration
+
+# The cross-version migration gate. Every source in migration/sources.json migrates to the code under test: an old
+# deployment runs from its pinned artifact, and head's rollup, portal, relayer and wallet flows receive the funds and
+# spend them.
+#
+# The gate is hermetic after it fetches its pinned inputs: the source artifacts are checked against the digests in the
+# source list, and everything else runs on one local anvil. It fails closed: a missing or mismatched artifact, a
+# malformed runner message, a timeout, a runner that does not exit cleanly, or a required scenario that did not run
+# fails the job. There is no retry.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  # `ci-draft` dispatches this on a draft PR branch (see ci-draft.yml).
+  workflow_dispatch:
+  push:
+    branches: [main, next]
+
+permissions: read-all
+
+concurrency:
+  group: ci-migration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: migration gate
+    if: >-
+      github.event_name != 'pull_request' ||
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Set up toolchain (node + aztec)
+        # Head's toolchain only. Each source artifact brings its own Node and its own old-toolchain binaries.
+        uses: ./.github/actions/setup-aztec-toolchain
+
+      - name: Restore Node modules
+        id: node-modules
+        uses: ./.github/actions/restore-node-modules
+
+      - name: Restore Noir build cache
+        id: noir-build-cache
+        uses: ./.github/actions/restore-noir-build-cache
+
+      - name: Restore forge build cache
+        uses: ./.github/actions/restore-forge-build-cache
+
+      - name: bootstrap (noir + l1 + yarn install + codegen + tsc)
+        env:
+          NODE_MODULES_CACHE_HIT: ${{ steps.node-modules.outputs.cache-hit }}
+          NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
+        run: ./bootstrap.sh
+
+      - name: Restore source artifacts
+        # Artifacts are named by their digest, and the gate checks the digest of every copy it uses, so this cache
+        # only saves the download. A run from an empty cache gives the same result.
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/oxide-migration/*.tar.zst
+          key: migration-sources-${{ hashFiles('migration/sources.json') }}
+
+      - name: Run the migration gate
+        env:
+          LOG_LEVEL: warn
+          OXIDE_MIGRATION_LOG_DIR: ${{ runner.temp }}/migration-logs
+        run: ./migration/test.sh
+
+      - name: Upload the logs of every process
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: migration-logs
+          path: ${{ runner.temp }}/migration-logs
+          if-no-files-found: ignore
+          retention-days: 14
