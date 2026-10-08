@@ -25,7 +25,12 @@ import {
   noteCount,
   requiredScenarios,
 } from '@oxide/migration-lib/scenarios.js';
-import { parseSourceList, selectSources } from '@oxide/migration-lib/source_list.js';
+import {
+  checkAztecVersionBump,
+  checkProdLabelsListed,
+  parseSourceList,
+  selectSources,
+} from '@oxide/migration-lib/source_list.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import {
   type BroadcastL1Operation,
@@ -103,6 +108,30 @@ function seedParams(s: RequiredScenario, recipient: () => Address) {
       return { ...base, recovery: s.recovery, recipient: recipient().toLowerCase(), relayerTip: String(s.relayerTip) };
   }
 }
+
+describe('the source list', () => {
+  it('lists every label that prod supports (L8)', () => {
+    const prod = JSON.parse(readFileSync(join(REPO_ROOT, 'deployments/prod.json'), 'utf8')) as {
+      labels: Record<string, { retired?: boolean }>;
+    };
+    const labels = Object.entries(prod.labels).map(([label, entry]) => ({ label, retired: entry.retired === true }));
+    checkProdLabelsListed(SOURCE_LIST, labels);
+  });
+
+  it("lists the base branch's Aztec major version when this change bumps it (L7)", () => {
+    const toolchain = readFileSync(join(REPO_ROOT, 'aztec-toolchain.sh'), 'utf8');
+    const headVersion = /^AZTEC_TOOLCHAIN_VERSION="([^"]+)"/m.exec(toolchain)?.[1];
+    if (!headVersion) {
+      throw new Error('aztec-toolchain.sh names no AZTEC_TOOLCHAIN_VERSION');
+    }
+    // CI reads the base branch's release at the pull request's base commit. A local run compares head with itself.
+    const baseVersion = process.env.OXIDE_MIGRATION_BASE_AZTEC_VERSION;
+    if (!baseVersion && process.env.CI) {
+      throw new Error('CI must set OXIDE_MIGRATION_BASE_AZTEC_VERSION to the Aztec release of the base branch');
+    }
+    checkAztecVersionBump(SOURCE_LIST, baseVersion ?? headVersion, headVersion);
+  });
+});
 
 describe.each(SOURCES)('migration from $id', source => {
   const required = requiredScenarios(source);
