@@ -1,8 +1,4 @@
-import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-
-import { bytes32, parseJson, record, requireValue, root, run } from '../lib/commands.js';
+import { parseJson, record, requireValue, run } from '../lib/commands.js';
 import {
   type Config,
   type Context,
@@ -13,7 +9,6 @@ import {
   outputs,
   outputValue,
   outputValues,
-  secretValue,
   state,
 } from './common.js';
 import { pinnedRelease, readReleases, selectReleases } from './selection.js';
@@ -30,7 +25,7 @@ function secretArns(ctx: Context): Json {
   return record(outputValue(outputs(ctx, 'foundation'), 'secret_arns'), 'secret ARNs');
 }
 
-function checkSecrets(ctx: Context, requireSigner: boolean): void {
+function checkSecrets(ctx: Context): void {
   const arns = secretArns(ctx);
   for (const name of ['l1-rpc-url']) {
     requiredSecret(ctx.config, field(arns[name], name + ' ARN'), name);
@@ -47,9 +42,7 @@ function checkSecrets(ctx: Context, requireSigner: boolean): void {
     'AZTEC_NODE_URL is not seeded',
   );
   requiredSecret(ctx.config, field(arns['aztec-node-api-key'], 'Aztec key ARN'), 'aztec-node-api-key');
-  if (requireSigner) {
-    requiredSecret(ctx.config, field(arns['l1-private-key'], 'signer ARN'), 'l1-private-key');
-  }
+  requiredSecret(ctx.config, field(arns['l1-private-key'], 'signer ARN'), 'l1-private-key');
 }
 
 function sleep(ms: number): Promise<void> {
@@ -160,19 +153,14 @@ function metric(
 }
 
 export function checkRelayerSecrets(args: string[]): void {
-  const ctx = context(args, 'relayer_check_secrets CONFIG_JSON OUT_DIR [require-signer]', 1);
-  const flags = args.slice(2);
-  requireValue(
-    flags.every(flag => flag === 'require-signer'),
-    'invalid secret flag',
-  );
-  checkSecrets(ctx, flags.includes('require-signer'));
+  const ctx = context(args, 'relayer_check_secrets CONFIG_JSON OUT_DIR');
+  checkSecrets(ctx);
   console.log('Required relayer secrets have current, nonempty values');
 }
 
 export async function startRelayer(args: string[]): Promise<void> {
   const ctx = context(args, 'relayer_start CONFIG_JSON OUT_DIR');
-  checkSecrets(ctx, false);
+  checkSecrets(ctx);
   state(ctx, 'runtime');
   const instance = field(outputValue(outputs(ctx, 'runtime'), 'instance_id'), 'instance ID', instancePattern);
   await waitHost(ctx.config, instance);
@@ -217,20 +205,6 @@ async function requireWorkerStarts(config: Config, group: string, since: string)
   return portals;
 }
 
-export async function restartRelayer(args: string[]): Promise<void> {
-  const ctx = context(args, 'relayer_restart CONFIG_JSON OUT_DIR');
-  state(ctx, 'runtime');
-  const instance = field(outputValue(outputs(ctx, 'runtime'), 'instance_id'), 'instance ID', instancePattern);
-  await waitHost(ctx.config, instance);
-  await ssm(ctx.config, instance, [
-    'set -e',
-    'mountpoint -q /var/lib/oxide-relayer',
-    'systemctl restart oxide-relayer.service',
-    'systemctl is-active --quiet oxide-relayer.service',
-  ]);
-  console.log('Relayer service restarted on ' + instance);
-}
-
 // The fields of a relayer deployment that identify its host and what it must be running.
 export type RelayerHost = {
   aws_region: string;
@@ -249,14 +223,10 @@ export async function requireRelayerRunning(
   config: RelayerHost,
   foundation: Json,
   runtime: Json,
-  mode: 'sync' | 'submission',
 ): Promise<{ instance: string; group: string; age: number; portals: string[] }> {
   const instance = field(runtime.instance_id, 'instance ID', instancePattern);
   const image = field(runtime.image_uri, 'image URI', /^[A-Za-z0-9./_:@-]+$/);
   const group = field(foundation.log_group_name, 'log group');
-  if (mode === 'submission') {
-    requireValue(runtime.submission_enabled === true, 'submission is disabled in runtime state');
-  }
   await waitHost(config, instance);
   const commands = [
     'set -e',
@@ -266,7 +236,6 @@ export async function requireRelayerRunning(
     'grep -qx ' + JSON.stringify('OXIDE_PORTAL=' + config.portal) + ' /run/oxide-relayer/runtime.env',
     'systemctl start oxide-relayer-probe.service',
   ];
-  if (mode === 'submission') commands.push('grep -qx DISABLE_EXECUTION=false /run/oxide-relayer/runtime.env');
   const running = await ssm(config, instance, [...commands,
     'date -d "$(systemctl show -p ActiveEnterTimestamp --value oxide-relayer.service)" +%s%3N']);
   const startedAt = field(running.trim().split('\n').at(-1), 'service start time', /^[0-9]{13}$/);
@@ -297,71 +266,13 @@ export async function requireRelayerRunning(
 }
 
 export async function checkRelayer(args: string[]): Promise<string[]> {
-  const ctx = context(args, 'relayer_check CONFIG_JSON OUT_DIR sync|submission', 1);
-  const mode = args[2];
-  requireValue(mode === 'sync' || mode === 'submission', 'expected sync or submission check');
+  const ctx = context(args, 'relayer_check CONFIG_JSON OUT_DIR');
   state(ctx, 'both');
-  const { group, age, portals } = await requireRelayerRunning(
+  const { age, portals } = await requireRelayerRunning(
     ctx.config,
     outputValues(outputs(ctx, 'foundation')),
     outputValues(outputs(ctx, 'runtime')),
-    mode,
   );
-  const operation = process.env.RELAYER_EXPECTED_OPERATION_ID;
-  if (operation) {
-    field(operation, 'operation ID', bytes32);
-    const rpc = secretValue('l1-rpc-url');
-    requireValue(rpc, 'L1 RPC is required to verify operation receipt');
-    const startMs = field(
-      readFileSync(path.join(ctx.out, 'submission-start-ms'), 'utf8').trim(),
-      'submission start time',
-      /^[0-9]{13}$/,
-    );
-    let verifiedTx: string | undefined;
-    for (let attempt = 0; attempt < 60; attempt++) {
-      const events = aws(ctx.config, [
-        'logs',
-        'filter-log-events',
-        '--log-group-name',
-        group,
-        '--filter-pattern',
-        operation,
-        '--start-time',
-        startMs,
-      ]);
-      const found = Array.isArray(events.events)
-        ? events.events
-            .map(event => record(event, 'log event'))
-            .find(
-              event =>
-                typeof event.message === 'string' &&
-                event.message.includes('l1_operation_executed') &&
-                event.message.toLowerCase().includes(operation.toLowerCase()),
-            )
-        : undefined;
-      const tx =
-        typeof found?.message === 'string'
-          ? /txHash[^0-9a-fA-F]*(0x[0-9a-fA-F]{64})/.exec(found.message)?.[1]
-          : undefined;
-      if (tx) {
-        const call = spawnSync('cast', ['receipt', tx, '--json'], {
-          cwd: root,
-          encoding: 'utf8',
-          env: { ...process.env, ETH_RPC_URL: rpc },
-          maxBuffer: 4 * 1024 * 1024,
-        });
-        requireValue(!call.error && call.status === 0, 'cast receipt failed: ' + String(call.stderr));
-        const receipt = record(parseJson(call.stdout, 'L1 receipt'), 'L1 receipt');
-        if (receipt.status === '0x1' || receipt.status === 1 || receipt.status === 'success') {
-          verifiedTx = tx;
-          break;
-        }
-      }
-      await sleep(10_000);
-    }
-    requireValue(verifiedTx, 'no successful L1 receipt found for operation ' + operation);
-    console.error('Verified operation ' + operation + ' in L1 transaction ' + verifiedTx);
-  }
-  console.error('Relayer ' + ctx.config.relayer_id + ' passed ' + mode + ' readiness checks (cursor age ' + age + 's)');
+  console.error('Relayer ' + ctx.config.relayer_id + ' passed readiness checks (cursor age ' + age + 's)');
   return portals;
 }

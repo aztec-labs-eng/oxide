@@ -1,6 +1,6 @@
 # Oxide relayer image
 
-The `@oxide/oxide-relayer` workspace builds the long-running L1 operation relayer. Its default mode is `l1-operations`. It reads a public list of deployments, pins one of them, and runs one worker for every listed deployment on the pinned deployment's L2 that its policy selects. Each worker discovers that deployment's L2 Broadcaster operations and keeps a SQLite database for its Portal. Submission uses a separate funded L1 signer. `DISABLE_EXECUTION=true` keeps discovery active without screening, simulating, or signing L1 transactions. `DISABLE_SUBMISSION=true` runs fisherman checks and records fake sends as executed.
+The `@oxide/oxide-relayer` workspace builds the long-running L1 operation relayer. Its default mode is `l1-operations`. It reads a public list of deployments, pins one of them, and runs one worker for every listed deployment on the pinned deployment's L2 that its policy selects. Each worker discovers that deployment's L2 Broadcaster operations and keeps a SQLite database for its Portal. Submission uses a separate funded L1 signer. `DISABLE_SUBMISSION=true` runs fisherman checks and records fake sends as executed.
 
 ## Build
 
@@ -43,4 +43,4 @@ Mount durable storage at `/data` for the default `oxide-relayer-{portal}.sqlite3
 
 For a reader coming from upstream oxide: the inputs and flag names are upstream's. The two differences are the startup check of the pinned entry's rollup version against the node, and the policy, that is the exclude list and the token admission rule, which upstream does not have.
 
-Start the relayer with `DISABLE_EXECUTION=true` before clients broadcast operations. Check that its L2 cursor advances and operations enter SQLite, then enable execution and observe one transaction through simulation, screening, L1 execution, and receipt. Back up the SQLite state and monitor discovery lag, deferred operations, signer ETH, and the sanctions-list refresh. The L2 transaction payload is available only for a short window; an operation broadcast before discovery cannot be recovered after its payload is pruned.
+Start the relayer before clients broadcast operations and check that its L2 cursor advances. Observe one transaction through discovery, simulation, screening, L1 execution, and receipt. Back up the SQLite state and monitor discovery lag, deferred operations, signer ETH, and the sanctions-list refresh. The L2 transaction payload is available only for a short window; an operation broadcast before discovery cannot be recovered after its payload is pruned.

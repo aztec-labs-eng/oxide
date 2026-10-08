@@ -38,7 +38,6 @@ describe('createCliProgram', () => {
     expect(config.modes).toEqual(['l1-operations', 'fpc-funding']);
     expect(config.state.sqlitePath).toBe('/data/oxide-relayer-{portal}.sqlite3');
     expect(config.disableSubmission).toBe(false);
-    expect(config.disableExecution).toBe(false);
     expect(config.excludePortals).toEqual([]);
     expect(config.l1OperationsSubmission).toBeDefined();
     expect(config.allowUnprofitable).toBe(false);
@@ -265,18 +264,6 @@ describe('createCliProgram', () => {
     const config = await parseRunConfig([...REQUIRED_ARGS, '--disable-submission'], {});
 
     expect(config.disableSubmission).toBe(true);
-  });
-
-  it('accepts watch-only operation discovery and rejects modes that could send or fake-send', async () => {
-    const config = await parseRunConfig([...REQUIRED_ARGS], { DISABLE_EXECUTION: 'true' });
-    expect(config.disableExecution).toBe(true);
-    expect(config.disableSubmission).toBe(false);
-    await expect(parseRunConfig([...REQUIRED_ARGS, '--disable-execution', '--disable-submission'], {})).rejects.toThrow(
-      /cannot run with --disable-submission/,
-    );
-    await expect(
-      parseRunConfig([...REQUIRED_ARGS, '--disable-execution', '--modes', 'l1-operations,fpc-funding'], {}),
-    ).rejects.toThrow(/supports only l1-operations/);
   });
 
   it('parses the exclude list from the flag or the environment, and redacts it as addresses', async () => {

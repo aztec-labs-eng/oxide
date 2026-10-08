@@ -88,7 +88,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   });
 
   const signer =
-    (config.disableSubmission || config.disableExecution) && !hasSignerKey(config.signer)
+    config.disableSubmission && !hasSignerKey(config.signer)
       ? createEphemeralSigner()
       : await loadSigner(config.signer);
   const l1TxQueue = createL1TxQueue({
@@ -132,7 +132,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         `state=${currentStatePath}`,
         `signer=${signer.backend}:${signer.address}`,
         `submission=${config.disableSubmission ? 'disabled' : 'enabled'}`,
-        `execution=${config.disableExecution ? 'watch-only' : 'enabled'}`,
         `l1MaxFeePerGasGwei=${config.l1MaxFeePerGasGwei ?? '(none)'}`,
         `priceFeed=${priceOracle.feed.toString()}`,
         `sdn=${config.modes.includes('l1-operations') ? rpcHost(config.sdnUrl ?? OFAC_SDN_LIST_URL) : '(none)'}`,
@@ -143,10 +142,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     if (config.disableSubmission) {
       console.log('submission is disabled; relayer will skip L1 transaction sends and treat them as mined.');
     }
-    if (config.disableExecution) {
-      console.log('execution is disabled; relayer will discover and persist operations without submitting them.');
-    }
-
     // The ephemeral key holds no ETH, so its balance tells nothing.
     if (signer.backend !== 'ephemeral') {
       telemetry.observeSignerBalance(() => publicClient.getBalance({ address: signer.address }));
@@ -156,11 +151,9 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       if (!l1OperationsSubmission) {
         throw new Error('l1-operations mode requires the L1 operation submission policy');
       }
-      const sanctionsList = config.disableExecution ? undefined : await OfacSdnList.start(config.sdnUrl);
+      const sanctionsList = await OfacSdnList.start(config.sdnUrl);
       sdn = sanctionsList;
-      if (sanctionsList) {
-        telemetry.observeSdnListAge(() => sanctionsList.lastRefreshedAt);
-      }
+      telemetry.observeSdnListAge(() => sanctionsList.lastRefreshedAt);
       const sum = async (counts: Iterable<Promise<number>>) => (await Promise.all(counts)).reduce((a, b) => a + b, 0);
       telemetry.observeL1OperationBacklog(() =>
         sum([...operationStores].map(async store => (await store.listPendingL1Operations()).length)),
@@ -176,9 +169,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           }),
         ),
       );
-      if (!config.disableExecution) {
-        await assertSimulateV1Supported(publicClient, config.readL1RpcUrl);
-      }
+      await assertSimulateV1Supported(publicClient, config.readL1RpcUrl);
       // Two served entries on one Broadcaster both record and may both submit every operation on it.
       const broadcasters = new Map<string, string[]>();
       const noteServed = (deployment: ResolvedManifestDeployment) => {
@@ -203,7 +194,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           payoutTokens,
           watchedTokens: depositTokensFor(chainId, publicConfig.token),
           l1OperationsSubmission,
-          disableExecution: config.disableExecution,
           allowUnprofitable: config.allowUnprofitable,
           executor: publicConfig.operationExecutor,
           l1TxQueue,

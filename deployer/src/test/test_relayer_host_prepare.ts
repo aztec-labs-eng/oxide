@@ -25,7 +25,6 @@ test('host prepare writes manifest, pin and optional policy without receipt file
     image_uri: `test.amazonaws.com/oxide@sha256:${'a'.repeat(64)}`,
     manifest_url: 'https://oxide.dev.zk.money/v1/dev/releases.json',
     portal: hex('1', 40), payout_tokens: [hex('2', 40)], exclude_portals: [hex('3', 40)],
-    submission_enabled: true,
   };
   const run = (_name: string, args: string[]) => {
     if (args[0] === 'ssm') return Buffer.from(JSON.stringify({ Parameter: { Value: args.includes('/release') ? JSON.stringify(release) : 'https://node.example' } }));
@@ -38,6 +37,10 @@ test('host prepare writes manifest, pin and optional policy without receipt file
   assert.match(env, new RegExp(`OXIDE_PORTAL=${release.portal}`));
   assert.match(env, new RegExp(`OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS=${release.payout_tokens[0]}`));
   assert.match(env, new RegExp(`OXIDE_RELAYER_EXCLUDE_PORTALS=${release.exclude_portals[0]}`));
+  assert.match(env, /OXIDE_RELAYER_MODES=l1-operations,fpc-funding/);
+  assert.match(env, /OXIDE_RELAYER_SIGNER=env/);
+  assert.match(env, /L1_PRIVATE_KEY=secret/);
+  assert.doesNotMatch(env, /DISABLE_EXECUTION/);
   assert.equal(existsSync(path.join(runtimeDir, 'receipts')), false);
   assert.equal(existsSync(path.join(runtimeDir, 'portal-address')), false);
   let metrics: Array<{ MetricName: string; Value: number }> = [];

@@ -15,7 +15,6 @@ host_az_index            = 0
 volume_size_gb           = 100
 root_volume_size_gb      = 40
 allow_unprofitable       = false
-submission_enabled       = false
 alarm_topic_arn          = null
 cursor_age_alarm_seconds = 600
 disk_free_alarm_gb        = 10

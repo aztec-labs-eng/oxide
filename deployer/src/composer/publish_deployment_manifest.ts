@@ -12,7 +12,7 @@ import { type DeploymentType, type Entry, entryUnit, hasChannel } from './compos
 // Every public file is written here, and nothing else writes one. A deployment's category file lists it under a
 // `vX.Y.Z` label for the clients of that category; the environment file lists every deployment that has a channel,
 // under its deployment ID, for relayers. Nothing writes the environment's `current.json`.
-export type PublicRelease = Entry & { label: string };
+export type PublicRelease = Omit<Entry, 'warnings'> & { label: string };
 export type PublicReleases = { schemaVersion: '4'; deployments: PublicRelease[] };
 export type ReleaseBump = 'minor' | 'patch';
 type PublicObject = { value: unknown; etag: string };
@@ -48,6 +48,13 @@ function byDeploymentId(a: PublicRelease, b: PublicRelease): number {
   return a.deploymentId.localeCompare(b.deploymentId, undefined, { numeric: true });
 }
 
+// Warnings describe the catalog entry's checks, not the public deployment configuration. Also remove them from
+// stored releases written by older publishers when a release list is updated.
+function withoutWarnings<T extends object>(value: T): Omit<T, 'warnings'> {
+  const { warnings: _warnings, ...publicValue } = value as T & { warnings?: unknown };
+  return publicValue;
+}
+
 // The environment file lists one entry per Portal, labelled by deployment ID. A deployment ID stays on its Portal,
 // so the same Portal under another label is another deployment claiming it, and the same label on another Portal
 // is a deployment that moved; both are rejected. Republishing a deployment replaces its entry.
@@ -65,7 +72,7 @@ export function upsertEnvironmentRelease(value: unknown, entry: Entry): { releas
     const portal = stringField(stored.portal, `environment releases.deployments[${index}] Portal`).toLowerCase();
     requireValue(!seenPortals.has(portal), `environment releases has duplicate Portal ${portal}`);
     seenPortals.add(portal);
-    return stored;
+    return withoutWarnings(stored);
   });
   const samePortal = releases.find(stored => equalHex(stored.portal, entry.portal));
   requireValue(
@@ -77,7 +84,7 @@ export function upsertEnvironmentRelease(value: unknown, entry: Entry): { releas
     !sameLabel || equalHex(sameLabel.portal, entry.portal),
     `${entry.deploymentId} is already listed for Portal ${sameLabel?.portal}`,
   );
-  const release: PublicRelease = { ...entry, label: entry.deploymentId };
+  const release: PublicRelease = { ...withoutWarnings(entry), label: entry.deploymentId };
   const index = releases.findIndex(stored => stored.deploymentId === entry.deploymentId);
   if (index === -1) releases.push(release);
   else releases[index] = release;
@@ -118,7 +125,7 @@ export function upsertRelease(
     if (!latest || version.minor > latest.minor || (version.minor === latest.minor && version.patch > latest.patch)) {
       latest = version;
     }
-    return { ...stored, label };
+    return { ...withoutWarnings(stored), label };
   });
   const index = releases.findIndex(release => release.deploymentId === entry.deploymentId);
   let label: string;
@@ -126,7 +133,7 @@ export function upsertRelease(
   else if (!latest) label = `v${majorVersion}.0.0`;
   else if (bump === 'minor') label = `v${majorVersion}.${latest.minor + 1n}.0`;
   else label = `v${majorVersion}.${latest.minor}.${latest.patch + 1n}`;
-  const release: PublicRelease = { ...entry, label };
+  const release: PublicRelease = { ...withoutWarnings(entry), label };
   if (index === -1) releases.push(release);
   else releases[index] = release;
   return { releases: { schemaVersion: '4', deployments: releases.sort(byDeploymentId) }, release };

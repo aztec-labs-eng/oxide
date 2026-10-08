@@ -33,14 +33,12 @@ export interface L1OperationRelayerConfig {
   watchedTokens: EthAddress[];
   logScanWindow?: bigint;
   l1OperationsSubmission: L1OperationsSubmissionConfig;
-  /** Sync operations into the durable store, leaving them pending for a later execution-enabled run. */
-  disableExecution?: boolean;
   allowUnprofitable?: boolean;
   /** OperationExecutor that operations submit through; the env registry's published executor for the version. */
-  executor?: EthAddress;
-  l1TxQueue?: L1OperationSubmitterDeps['l1TxQueue'];
+  executor: EthAddress;
+  l1TxQueue: L1OperationSubmitterDeps['l1TxQueue'];
   /** The list every address an operation touches is screened against before it is executed. */
-  sanctionsList?: SanctionsList;
+  sanctionsList: SanctionsList;
   /** When set, addresses the Predicate policy declines also block the operation. */
   predicate?: PredicateScreenerConfig;
   withdrawalCompletion: WithdrawalCompletion;
@@ -58,7 +56,7 @@ export class L1OperationRelayer {
 
   private constructor(
     private readonly syncer: L1OperationSyncer,
-    private readonly submitter: L1OperationSubmitter | undefined,
+    private readonly submitter: L1OperationSubmitter,
     private readonly telemetry: RelayerTelemetry | undefined,
     private readonly log: Logger,
     pollIntervalMs: number,
@@ -96,17 +94,14 @@ export class L1OperationRelayer {
       logger: log.createChild('l1-operation-syncer'),
     });
 
-    if (!config.disableExecution && (!config.executor || !config.l1TxQueue || !config.sanctionsList)) {
-      throw new Error('L1 operation execution requires an executor, transaction queue, and sanctions list');
-    }
-    const submitter = config.disableExecution ? undefined : new L1OperationSubmitter({
-      executor: config.executor!,
+    const submitter = new L1OperationSubmitter({
+      executor: config.executor,
       client: config.publicClient,
-      l1TxQueue: config.l1TxQueue!,
+      l1TxQueue: config.l1TxQueue,
       store: config.store,
       priceOracle: config.priceOracle,
       screener: new L1OperationScreener(
-        config.sanctionsList!,
+        config.sanctionsList,
         config.predicate ? new PredicateScreener(config.predicate) : undefined,
       ),
       config: config.l1OperationsSubmission,
@@ -122,7 +117,7 @@ export class L1OperationRelayer {
 
   public start(): void {
     if (!this.runningPromise.isRunning()) {
-      this.log.info(`Starting L1 operation relayer${this.submitter ? '' : ' (watch-only)'}`);
+      this.log.info(`Starting L1 operation relayer`);
       this.runningPromise.start();
     }
   }
@@ -144,27 +139,25 @@ export class L1OperationRelayer {
     const { discovered, markedPending } = await this.syncer.runOnce();
     this.telemetry?.watcherPolled('l1_operation_broadcaster');
     this.telemetry?.watcherPolled('l1_operation_transfer_discovery');
-    const summary = await this.submitter?.runOnce();
+    const summary = await this.submitter.runOnce();
     const activity =
       discovered > 0 ||
       markedPending > 0 ||
-      (summary !== undefined &&
-        (summary.submitted > 0 ||
-          summary.confirmed > 0 ||
-          summary.deferredChanged > 0 ||
-          summary.dropped > 0 ||
-          summary.blocked > 0));
+      summary.submitted > 0 ||
+      summary.confirmed > 0 ||
+      summary.deferredChanged > 0 ||
+      summary.dropped > 0 ||
+      summary.blocked > 0;
     if (activity) {
       this.log.info('L1 operation poll cycle finished', {
         event: 'l1_operation_poll_cycle',
         discovered,
         markedPending,
-        watchOnly: summary === undefined,
-        submitted: summary?.submitted ?? 0,
-        confirmed: summary?.confirmed ?? 0,
-        deferred: summary?.deferred ?? 0,
-        dropped: summary?.dropped ?? 0,
-        blocked: summary?.blocked ?? 0,
+        submitted: summary.submitted,
+        confirmed: summary.confirmed,
+        deferred: summary.deferred,
+        dropped: summary.dropped,
+        blocked: summary.blocked,
       });
     }
   }

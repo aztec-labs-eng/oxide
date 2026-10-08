@@ -60,8 +60,6 @@ export interface RunConfig extends ProverRunConfig {
    * ephemeral key.
    */
   disableSubmission: boolean;
-  /** Discover and persist L1 operations without screening, simulating, or submitting them. */
-  disableExecution: boolean;
   /** Submit even when unprofitable. */
   allowUnprofitable: boolean;
   /** Interval between L1 operation poll cycles (broadcast sync, quote, submission). */
@@ -75,7 +73,7 @@ export interface RunConfig extends ProverRunConfig {
   predicate?: PredicateScreenerConfig;
 }
 
-/** Local L1 signing configuration. Optional for fisherman or watch-only mode: a random key is then used. */
+/** Local L1 signing configuration. Optional when `disableSubmission` is true: a random key is then used. */
 export interface SignerConfig {
   backend: SignerBackend;
   privateKeyEnvVar: string;
@@ -142,7 +140,6 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   sdnUrl?: string;
   logScanWindow?: number;
   disableSubmission?: boolean;
-  disableExecution?: boolean;
   l1OperationsPollIntervalMs?: number;
   fpcFundingPollIntervalMs?: number;
   l1OperationsRetryBackoffMs?: number;

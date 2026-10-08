@@ -33,7 +33,7 @@ test('deployer selection follows the app policy on the pinned L2', () => {
   assert.throws(() => pinnedRelease(entries, hex('f', 40)), /available: A:/);
 });
 
-test('relayer prepare pins a public deployment and activation recovers the deployed pin', async t => {
+test('relayer prepare accepts a legacy verified receipt as its existing anchor', async t => {
   const work = mkdtempSync(path.join(os.tmpdir(), 'relayer-prepare-'));
   t.after(() => rmSync(work, { recursive: true, force: true }));
   const catalog = fakeAws(work);
@@ -56,13 +56,14 @@ test('relayer prepare pins a public deployment and activation recovers the deplo
   assert.deepEqual(config.policy, { payoutTokens: [tokenA], excludePortals: [b] });
   assert.equal('receipts' in config, false);
   assert.equal('payout_token' in config, false);
+  const deployedSha = 'f'.repeat(64);
   catalog.addRecord(relayerUnit, 'rly-v6', {
-    stage: 'deployed', requires: {}, l1ChainId: chain.chainId, majorVersion: '1',
+    stage: 'verified', requires: {}, l1ChainId: chain.chainId, majorVersion: '1',
     manifestUrl: config.manifest_url, portal: a, rollupVersion: l2.rollupVersion,
     policy: config.policy, image: {}, foundation: {}, runtime: {},
+    deployed: { path: `oxide-poc/dev/deployments/relayer/rly-v6/${deployedSha}.json`, sha256: deployedSha },
+    signerAddress: hex('a', 40), readiness: { submission: true }, servedPortals: [a],
   });
-  await prepareRelayer([configFile, out, 'from-deployed']);
-  assert.equal(JSON.parse(readFileSync(configFile, 'utf8')).portal, a);
   globalThis.fetch = async () => new Response(JSON.stringify(releases(entry('A', a, tokenA, '7'))), { status: 200 });
   await assert.rejects(prepareRelayer([configFile, out, '2', a]), /manifest|rollup/i);
 });

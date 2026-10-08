@@ -20,10 +20,11 @@ proxy bundle hashes. It leaves out the source commit and the EIF file hash, whic
 build while the enclave stays the same, so a build of an unchanged enclave and bundles reuses the
 published release (`deployments/host/<id>/current.json`) and the fleet keeps its hosts.
 
-The services stack still changes on every commit: the registrar's `OXIDE_FLEET_VERSION` and the
-router's `service.version` are the commit, the registrar and router images are rebuilt with new
-digests, and the bootstrap stage stops the registrar and its alarms until services start again.
-That replaces both task definitions without starting new hosts.
+The registrar and router images and their task-definition versions are content-addressed. The
+workflow keeps the source commit in its build receipt and immutable ECR tag, but not in the image
+configuration or deployable service record. A build with identical runtime bytes therefore reuses
+the image digest and leaves the services stack unchanged; changed runtime bytes replace only the
+affected task definition.
 
 The first rollout fixes the fleet's bridge: the fleet record depends on the
 bridge by identity, and a later rollout that names another bridge is refused

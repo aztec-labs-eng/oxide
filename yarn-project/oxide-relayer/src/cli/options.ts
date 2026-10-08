@@ -43,7 +43,6 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_SDN_URL',
   'OXIDE_RELAYER_LOG_SCAN_WINDOW',
   'DISABLE_SUBMISSION',
-  'DISABLE_EXECUTION',
   'OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_FPC_FUNDING_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_RETRY_BACKOFF_MS',
@@ -176,13 +175,6 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'DISABLE_SUBMISSION',
     defaultValue: false,
     parseVal: value => parseBoolean(value, 'DISABLE_SUBMISSION'),
-  },
-  {
-    flags: '--disable-execution [value]',
-    description: 'discover and persist operations without screening, simulating, or submitting them',
-    env: 'DISABLE_EXECUTION',
-    defaultValue: false,
-    parseVal: value => parseBoolean(value, 'DISABLE_EXECUTION'),
   },
   {
     flags: '--l1-operations-poll-interval-ms <ms>',

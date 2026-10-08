@@ -105,10 +105,6 @@ variable "allow_unprofitable" {
   type        = bool
   default     = false
 }
-variable "submission_enabled" {
-  type    = bool
-  default = false
-}
 variable "alarm_topic_arn" {
   type    = string
   default = null

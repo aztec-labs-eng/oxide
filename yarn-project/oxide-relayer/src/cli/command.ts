@@ -64,7 +64,6 @@ function aztecNodeApiKeyFromEnv(): string | undefined {
 
 function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   const disableSubmission = opts.disableSubmission ?? false;
-  const disableExecution = opts.disableExecution ?? false;
   const privateKeyEnvVar = opts.privateKeyEnv!;
   const stateBackend = opts.stateBackend!;
   if (stateBackend !== 'sqlite') {
@@ -72,12 +71,6 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   }
 
   const modes = parseModes(opts.modes!);
-  if (disableExecution && disableSubmission) {
-    throw new Error('--disable-execution cannot run with --disable-submission');
-  }
-  if (disableExecution && modes.some(mode => mode !== 'l1-operations')) {
-    throw new Error('--disable-execution supports only l1-operations mode');
-  }
   // only the first prover can claim tips.
   if (disableSubmission && modes.includes('epoch-proofs')) {
     throw new Error('epoch-proofs mode cannot run with --disable-submission');
@@ -113,7 +106,6 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     sdnUrl: opts.sdnUrl,
     logScanWindow: BigInt(opts.logScanWindow!),
     disableSubmission,
-    disableExecution,
     allowUnprofitable: opts.allowUnprofitable!,
     l1OperationsPollIntervalMs: opts.l1OperationsPollIntervalMs!,
     l1OperationsPayoutTokens:
