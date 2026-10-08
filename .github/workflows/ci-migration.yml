@@ -1,13 +1,13 @@
 name: ci-migration
 
-# The cross-version migration gate. Every source in migration/sources.json migrates to the code under test: an old
+# The inter-rollup migration tests. Every source in migration/sources.json migrates to the code under test: an old
 # deployment runs from its pinned artifact, and head's rollup, portal, relayer and wallet flows receive the funds and
 # spend them.
 #
-# The gate is hermetic after it fetches its pinned inputs: the source artifacts are checked against the digests in the
-# source list, and everything else runs on one local anvil. It fails closed: a missing or mismatched artifact, a
-# malformed runner message, a timeout, a runner that does not exit cleanly, or a required scenario that did not run
-# fails the job. There is no retry.
+# The migration tests are hermetic after they fetch their pinned inputs: the source artifacts are checked against the
+# digests in the source list, and everything else runs on one local anvil. They fail closed: a missing or mismatched
+# artifact, a malformed runner message, a timeout, a runner that does not exit cleanly, or a required scenario that did
+# not run fails the job. There is no retry.
 
 on:
   pull_request:
@@ -24,8 +24,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  gate:
-    name: migration gate
+  inter-rollup-migration:
+    name: inter-rollup migration
     if: >-
       github.event_name != 'pull_request' ||
       !github.event.pull_request.draft ||
@@ -59,14 +59,14 @@ jobs:
         run: ./bootstrap.sh
 
       - name: Restore source artifacts
-        # Artifacts are named by their digest, and the gate checks the digest of every copy it uses, so this cache
-        # only saves the download. A run from an empty cache gives the same result.
+        # Artifacts are named by their digest, and the migration tests check the digest of every copy they use, so
+        # this cache only saves the download. A run from an empty cache gives the same result.
         uses: actions/cache@v5
         with:
           path: ~/.cache/oxide-migration/*.tar.zst
           key: migration-sources-${{ hashFiles('migration/sources.json') }}
 
-      - name: Run the migration gate
+      - name: Run the inter-rollup migration tests
         env:
           LOG_LEVEL: warn
           OXIDE_MIGRATION_LOG_DIR: ${{ runner.temp }}/migration-logs
