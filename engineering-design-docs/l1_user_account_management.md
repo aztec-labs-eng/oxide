@@ -120,9 +120,9 @@ When a new controller uses a different SIPA factory, pending registration and me
 
 ## ForwardingTable
 
-The `ForwardingTable` lists the tokens that a deposit address accepts. A row maps a token to the portal that holds the token, the tip for the relayer that sweeps it, the deposit fee, and the withdrawal fee. The amounts are fixed amounts of the token, not percentages, because one sweep can move many transfers for the same work. The table also names one fee beneficiary for all rows. Until the fee pool exists, the beneficiary is the `FPCFunder`.
+The `ForwardingTable` lists the tokens that a deposit address accepts. A row maps a token to the portal that holds the token, the tip for the relayer that sweeps it, and the deposit fee. The amounts are fixed amounts of the token, not percentages, because one sweep can move many transfers for the same work. The table also names one fee beneficiary for all rows. Until the fee pool exists, the beneficiary is the `FPCFunder`.
 
-A SIPA will commit to a table, not to a portal, so that one address accepts every token in the table. Today no SIPA, executor, or resolver reads the table. A deposit SIPA still reads its portal and its tip from its implementation.
+A SIPA will commit to a table, not to a portal, so that one address accepts every token in the table. Today no SIPA or resolver reads the table. A deposit SIPA still reads its portal and its tip from its implementation.
 
 The table is pinned to one rollup version, because a SIPA commits to a rollup version. A new rollup version needs a new table.
 
@@ -132,9 +132,9 @@ The owner writes the table:
 - `removeRow` removes a row. Funds of a token that has no row stay in the SIPA for the recovery path.
 - `setBeneficiary` changes the beneficiary.
 
-A change of a row or of the beneficiary also applies to funds that wait in a SIPA. The constructor sets a `CHANGE_DELAY`. When the delay is not zero, `setRow` on a listed token and `setBeneficiary` only queue the change. After the delay, anyone can apply the change. The owner can cancel a queued change. A new change replaces the queued change and starts the delay again. The first listing of a token and a removal apply at once. A token that the table listed before is not a new listing: after a removal, its next row also waits for the delay. Without this rule, the owner could remove a row and list it again at once, and the delay would not protect the token.
+Every write applies at once. A change of a row or of the beneficiary also applies to funds that wait in a SIPA.
 
-The portal checks prevent mistakes. They do not prevent a malicious owner, because a contract that is not a portal can return the same values. The owner can send a token's deposits to such a contract, or increase the fees. The delay gives users and operators time to see a queued change.
+The portal checks prevent mistakes. They do not prevent a malicious owner, because a contract that is not a portal can return the same values. The owner can send a token's deposits to such a contract, or increase the fees.
 
 ## Other contracts
 

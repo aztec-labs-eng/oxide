@@ -12,10 +12,8 @@ import {MockPortal} from "@test/mocks/MockPortal.sol";
 
 contract ForwardingTableTest is Test {
   uint256 internal constant ROLLUP_VERSION = 7;
-  uint256 internal constant TIP = 25e16;
-  uint256 internal constant DEPOSIT_FEE = 1e18;
-  uint256 internal constant WITHDRAWAL_FEE = 2e18;
-  uint256 internal constant DELAY = 2 days;
+  uint128 internal constant TIP = 25e16;
+  uint128 internal constant DEPOSIT_FEE = 1e18;
 
   address internal owner = makeAddr("owner");
   address internal funder = makeAddr("funder");
@@ -23,120 +21,113 @@ contract ForwardingTableTest is Test {
   address internal usdc = makeAddr("usdc");
 
   ForwardingTable internal table;
-  ForwardingTable internal delayed;
   IOxidePortal internal daiPortal;
   IOxidePortal internal usdcPortal;
 
   function setUp() public {
-    table = new ForwardingTable(owner, ROLLUP_VERSION, 0, funder);
-    delayed = new ForwardingTable(owner, ROLLUP_VERSION, DELAY, funder);
+    table = new ForwardingTable(owner, ROLLUP_VERSION, funder);
     daiPortal = _portal(dai, ROLLUP_VERSION);
     usdcPortal = _portal(usdc, ROLLUP_VERSION);
   }
 
-  function test_constructorPinsRollupVersionDelayOwnerAndBeneficiary() public view {
-    assertEq(delayed.ROLLUP_VERSION(), ROLLUP_VERSION);
-    assertEq(delayed.CHANGE_DELAY(), DELAY);
-    assertEq(delayed.owner(), owner);
-    assertEq(delayed.$beneficiary(), funder);
+  function test_constructorPinsRollupVersionOwnerAndBeneficiary() public view {
+    assertEq(table.ROLLUP_VERSION(), ROLLUP_VERSION);
+    assertEq(table.owner(), owner);
+    assertEq(table.$beneficiary(), funder);
   }
 
   function test_constructorEmitsBeneficiaryUpdated() public {
     vm.expectEmit();
     emit IForwardingTable.BeneficiaryUpdated(address(0), funder);
-    new ForwardingTable(owner, ROLLUP_VERSION, DELAY, funder);
+    new ForwardingTable(owner, ROLLUP_VERSION, funder);
   }
 
   function test_constructorRejectsZeroBeneficiary() public {
     vm.expectRevert(Errors.ForwardingTable__ZeroBeneficiary.selector);
-    new ForwardingTable(owner, ROLLUP_VERSION, DELAY, address(0));
+    new ForwardingTable(owner, ROLLUP_VERSION, address(0));
   }
 
   function test_constructorRejectsZeroOwner() public {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
-    new ForwardingTable(address(0), ROLLUP_VERSION, DELAY, funder);
+    new ForwardingTable(address(0), ROLLUP_VERSION, funder);
   }
 
   function test_setRowListsAToken() public {
     vm.expectEmit();
-    emit IForwardingTable.RowSet(dai, address(daiPortal), TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
+    emit IForwardingTable.RowSet(dai, address(daiPortal), TIP, DEPOSIT_FEE);
     vm.prank(owner);
-    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
+    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE);
 
-    (IOxidePortal portal, uint256 tip, uint256 depositFee, uint256 withdrawalFee, address beneficiary) =
-      table.rowFor(dai);
+    (IOxidePortal portal, uint128 tip, uint128 depositFee, address beneficiary) = table.rowFor(dai);
     assertEq(address(portal), address(daiPortal));
     assertEq(tip, TIP);
     assertEq(depositFee, DEPOSIT_FEE);
-    assertEq(withdrawalFee, WITHDRAWAL_FEE);
     assertEq(beneficiary, funder);
   }
 
   function test_rowsAreIndependentPerToken() public {
     vm.startPrank(owner);
-    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
-    table.setRow(usdc, usdcPortal, 1, 0, 0);
+    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE);
+    table.setRow(usdc, usdcPortal, 1, 0);
     vm.stopPrank();
 
-    (IOxidePortal portal, uint256 tip,,,) = table.rowFor(dai);
+    (IOxidePortal portal, uint128 tip,,) = table.rowFor(dai);
     assertEq(address(portal), address(daiPortal));
     assertEq(tip, TIP);
-    (portal, tip,,,) = table.rowFor(usdc);
+    (portal, tip,,) = table.rowFor(usdc);
     assertEq(address(portal), address(usdcPortal));
     assertEq(tip, 1);
   }
 
-  function test_setRowUpdatesAListedToken() public {
+  function test_setRowUpdatesAListedTokenAtOnce() public {
     IOxidePortal newPortal = _portal(dai, ROLLUP_VERSION);
     vm.startPrank(owner);
-    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
+    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE);
 
     vm.expectEmit();
-    emit IForwardingTable.RowSet(dai, address(newPortal), 2 * TIP, 0, 0);
-    table.setRow(dai, newPortal, 2 * TIP, 0, 0);
+    emit IForwardingTable.RowSet(dai, address(newPortal), 2 * TIP, 0);
+    table.setRow(dai, newPortal, 2 * TIP, 0);
     vm.stopPrank();
 
-    (IOxidePortal portal, uint256 tip, uint256 depositFee, uint256 withdrawalFee,) = table.rowFor(dai);
+    (IOxidePortal portal, uint128 tip, uint128 depositFee,) = table.rowFor(dai);
     assertEq(address(portal), address(newPortal));
     assertEq(tip, 2 * TIP);
     assertEq(depositFee, 0);
-    assertEq(withdrawalFee, 0);
   }
 
-  function testFuzz_setRowStoresAnyAmounts(uint256 tip, uint256 depositFee, uint256 withdrawalFee) public {
-    tip = bound(tip, 1, type(uint256).max);
+  function testFuzz_setRowStoresAnyAmounts(uint128 _tip, uint128 _depositFee) public {
+    _tip = uint128(bound(_tip, 1, type(uint128).max));
     vm.prank(owner);
-    table.setRow(dai, daiPortal, tip, depositFee, withdrawalFee);
+    table.setRow(dai, daiPortal, _tip, _depositFee);
 
-    (, uint256 storedTip, uint256 storedDepositFee, uint256 storedWithdrawalFee,) = table.rowFor(dai);
-    assertEq(storedTip, tip);
-    assertEq(storedDepositFee, depositFee);
-    assertEq(storedWithdrawalFee, withdrawalFee);
+    (, uint128 tip, uint128 depositFee,) = table.rowFor(dai);
+    assertEq(tip, _tip);
+    assertEq(depositFee, _depositFee);
   }
 
-  function testFuzz_setRowRejectsNonOwner(address caller) public {
-    vm.assume(caller != owner);
-    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, caller));
-    vm.prank(caller);
-    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
+  function testFuzz_setRowRejectsNonOwner(address _caller) public {
+    vm.assume(_caller != owner);
+    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, _caller));
+    vm.prank(_caller);
+    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE);
   }
 
   function test_setRowRejectsZeroPortal() public {
     vm.expectRevert(Errors.ForwardingTable__ZeroPortal.selector);
     vm.prank(owner);
-    table.setRow(dai, IOxidePortal(address(0)), TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
+    table.setRow(dai, IOxidePortal(address(0)), TIP, DEPOSIT_FEE);
   }
 
   function test_setRowRejectsZeroTip() public {
     vm.expectRevert(Errors.ForwardingTable__ZeroTip.selector);
     vm.prank(owner);
-    table.setRow(dai, daiPortal, 0, DEPOSIT_FEE, WITHDRAWAL_FEE);
+    table.setRow(dai, daiPortal, 0, DEPOSIT_FEE);
   }
 
   function test_setRowRejectsAPortalForAnotherToken() public {
     vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__TokenNotPortalUnderlying.selector, dai, usdc));
     vm.prank(owner);
-    table.setRow(dai, usdcPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
+    table.setRow(dai, usdcPortal, TIP, DEPOSIT_FEE);
   }
 
   function test_setRowRejectsAPortalOnAnotherRollupVersion() public {
@@ -145,7 +136,7 @@ contract ForwardingTableTest is Test {
       abi.encodeWithSelector(Errors.ForwardingTable__RollupVersionMismatch.selector, ROLLUP_VERSION - 1, ROLLUP_VERSION)
     );
     vm.prank(owner);
-    table.setRow(dai, stale, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
+    table.setRow(dai, stale, TIP, DEPOSIT_FEE);
   }
 
   function test_rowForRejectsAnUnlistedToken() public {
@@ -155,7 +146,7 @@ contract ForwardingTableTest is Test {
 
   function test_removeRowDelistsAToken() public {
     vm.startPrank(owner);
-    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
+    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE);
 
     vm.expectEmit();
     emit IForwardingTable.RowRemoved(dai);
@@ -166,27 +157,38 @@ contract ForwardingTableTest is Test {
     table.rowFor(dai);
   }
 
+  function test_removedTokenCanBeListedAgain() public {
+    vm.startPrank(owner);
+    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE);
+    table.removeRow(dai);
+    table.setRow(dai, daiPortal, 2 * TIP, 0);
+    vm.stopPrank();
+
+    (, uint128 tip,,) = table.rowFor(dai);
+    assertEq(tip, 2 * TIP);
+  }
+
   function test_removeRowRejectsAnUnlistedToken() public {
     vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__TokenNotListed.selector, dai));
     vm.prank(owner);
     table.removeRow(dai);
   }
 
-  function testFuzz_removeRowRejectsNonOwner(address caller) public {
-    vm.assume(caller != owner);
+  function testFuzz_removeRowRejectsNonOwner(address _caller) public {
+    vm.assume(_caller != owner);
     vm.prank(owner);
-    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
+    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE);
 
-    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, caller));
-    vm.prank(caller);
+    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, _caller));
+    vm.prank(_caller);
     table.removeRow(dai);
   }
 
   function test_setBeneficiaryAppliesToEveryRow() public {
     address pool = makeAddr("pool");
     vm.startPrank(owner);
-    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
-    table.setRow(usdc, usdcPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
+    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE);
+    table.setRow(usdc, usdcPortal, TIP, DEPOSIT_FEE);
 
     vm.expectEmit();
     emit IForwardingTable.BeneficiaryUpdated(funder, pool);
@@ -194,9 +196,9 @@ contract ForwardingTableTest is Test {
     vm.stopPrank();
 
     assertEq(table.$beneficiary(), pool);
-    (,,,, address beneficiary) = table.rowFor(dai);
+    (,,, address beneficiary) = table.rowFor(dai);
     assertEq(beneficiary, pool);
-    (,,,, beneficiary) = table.rowFor(usdc);
+    (,,, beneficiary) = table.rowFor(usdc);
     assertEq(beneficiary, pool);
   }
 
@@ -206,11 +208,11 @@ contract ForwardingTableTest is Test {
     table.setBeneficiary(address(0));
   }
 
-  function testFuzz_setBeneficiaryRejectsNonOwner(address caller) public {
-    vm.assume(caller != owner);
-    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, caller));
-    vm.prank(caller);
-    table.setBeneficiary(caller);
+  function testFuzz_setBeneficiaryRejectsNonOwner(address _caller) public {
+    vm.assume(_caller != owner);
+    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, _caller));
+    vm.prank(_caller);
+    table.setBeneficiary(_caller);
   }
 
   function test_transferOwnershipHandsOverTheWrites() public {
@@ -220,238 +222,15 @@ contract ForwardingTableTest is Test {
 
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, owner));
     vm.prank(owner);
-    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
+    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE);
 
     vm.prank(multisig);
-    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
-    (IOxidePortal portal,,,,) = table.rowFor(dai);
+    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE);
+    (IOxidePortal portal,,,) = table.rowFor(dai);
     assertEq(address(portal), address(daiPortal));
   }
 
-  function test_delayedListingAppliesAtOnce() public {
-    vm.expectEmit();
-    emit IForwardingTable.RowSet(dai, address(daiPortal), TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
-    vm.prank(owner);
-    delayed.setRow(dai, daiPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
-
-    (IOxidePortal portal,,,,) = delayed.rowFor(dai);
-    assertEq(address(portal), address(daiPortal));
-    (, uint256 readyAt) = delayed.pendingRowFor(dai);
-    assertEq(readyAt, 0);
-  }
-
-  function test_delayedUpdateQueuesAndAppliesAfterTheDelay() public {
-    IOxidePortal newPortal = _portal(dai, ROLLUP_VERSION);
-    vm.startPrank(owner);
-    delayed.setRow(dai, daiPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
-
-    vm.expectEmit();
-    emit IForwardingTable.RowChangeQueued(dai, address(newPortal), 2 * TIP, 0, 0, block.timestamp + DELAY);
-    delayed.setRow(dai, newPortal, 2 * TIP, 0, 0);
-    vm.stopPrank();
-
-    (IOxidePortal portal, uint256 tip,,,) = delayed.rowFor(dai);
-    assertEq(address(portal), address(daiPortal), "the current row stays until the change applies");
-    assertEq(tip, TIP);
-    (IForwardingTable.Row memory pending, uint256 readyAt) = delayed.pendingRowFor(dai);
-    assertEq(address(pending.portal), address(newPortal));
-    assertEq(readyAt, block.timestamp + DELAY);
-
-    vm.warp(readyAt - 1);
-    vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__ChangeNotReady.selector, readyAt));
-    delayed.applyRowChange(dai);
-
-    vm.warp(readyAt);
-    vm.expectEmit();
-    emit IForwardingTable.RowSet(dai, address(newPortal), 2 * TIP, 0, 0);
-    vm.prank(makeAddr("anyone"));
-    delayed.applyRowChange(dai);
-
-    (portal, tip,,,) = delayed.rowFor(dai);
-    assertEq(address(portal), address(newPortal));
-    assertEq(tip, 2 * TIP);
-    (, readyAt) = delayed.pendingRowFor(dai);
-    assertEq(readyAt, 0);
-  }
-
-  function test_delayedUpdateReplacesAQueuedChange() public {
-    vm.startPrank(owner);
-    delayed.setRow(dai, daiPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
-    delayed.setRow(dai, daiPortal, 2 * TIP, 0, 0);
-    vm.warp(block.timestamp + 1 days);
-    delayed.setRow(dai, daiPortal, 3 * TIP, 0, 0);
-    vm.stopPrank();
-
-    (IForwardingTable.Row memory pending, uint256 readyAt) = delayed.pendingRowFor(dai);
-    assertEq(pending.tip, 3 * TIP);
-    assertEq(readyAt, block.timestamp + DELAY, "a new change restarts the delay");
-  }
-
-  function test_applyRowChangeRejectsNoPendingChange() public {
-    vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__NoPendingRowChange.selector, dai));
-    delayed.applyRowChange(dai);
-  }
-
-  function test_cancelRowChangeDropsTheQueuedChange() public {
-    vm.startPrank(owner);
-    delayed.setRow(dai, daiPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
-    delayed.setRow(dai, daiPortal, 2 * TIP, 0, 0);
-
-    vm.expectEmit();
-    emit IForwardingTable.RowChangeCancelled(dai);
-    delayed.cancelRowChange(dai);
-    vm.stopPrank();
-
-    vm.warp(block.timestamp + DELAY);
-    vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__NoPendingRowChange.selector, dai));
-    delayed.applyRowChange(dai);
-    (, uint256 tip,,,) = delayed.rowFor(dai);
-    assertEq(tip, TIP);
-  }
-
-  function testFuzz_cancelRowChangeRejectsNonOwner(address caller) public {
-    vm.assume(caller != owner);
-    vm.startPrank(owner);
-    delayed.setRow(dai, daiPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
-    delayed.setRow(dai, daiPortal, 2 * TIP, 0, 0);
-    vm.stopPrank();
-
-    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, caller));
-    vm.prank(caller);
-    delayed.cancelRowChange(dai);
-  }
-
-  function test_cancelRowChangeRejectsNoPendingChange() public {
-    vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__NoPendingRowChange.selector, dai));
-    vm.prank(owner);
-    delayed.cancelRowChange(dai);
-  }
-
-  function test_delayedRemovalAppliesAtOnceAndDropsTheQueuedChange() public {
-    vm.startPrank(owner);
-    delayed.setRow(dai, daiPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
-    delayed.setRow(dai, daiPortal, 2 * TIP, 0, 0);
-    delayed.removeRow(dai);
-    vm.stopPrank();
-
-    vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__TokenNotListed.selector, dai));
-    delayed.rowFor(dai);
-    vm.warp(block.timestamp + DELAY);
-    vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__NoPendingRowChange.selector, dai));
-    delayed.applyRowChange(dai);
-  }
-
-  function test_delayedRelistingAfterRemovalWaitsForTheDelay() public {
-    IOxidePortal newPortal = _portal(dai, ROLLUP_VERSION);
-    vm.startPrank(owner);
-    delayed.setRow(dai, daiPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
-    delayed.removeRow(dai);
-    assertTrue(delayed.$everListed(dai), "a removal does not reset the listing record");
-
-    vm.expectEmit();
-    emit IForwardingTable.RowChangeQueued(dai, address(newPortal), 2 * TIP, 0, 0, block.timestamp + DELAY);
-    delayed.setRow(dai, newPortal, 2 * TIP, 0, 0);
-    vm.stopPrank();
-
-    vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__TokenNotListed.selector, dai));
-    delayed.rowFor(dai);
-
-    vm.warp(block.timestamp + DELAY);
-    delayed.applyRowChange(dai);
-    (IOxidePortal portal, uint256 tip,,,) = delayed.rowFor(dai);
-    assertEq(address(portal), address(newPortal));
-    assertEq(tip, 2 * TIP);
-  }
-
-  function test_relistingAfterRemovalAppliesAtOnceWithoutADelay() public {
-    vm.startPrank(owner);
-    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
-    table.removeRow(dai);
-    table.setRow(dai, daiPortal, 2 * TIP, 0, 0);
-    vm.stopPrank();
-
-    (, uint256 tip,,,) = table.rowFor(dai);
-    assertEq(tip, 2 * TIP);
-  }
-
-  function test_everListedIsFalseBeforeTheFirstListing() public {
-    assertFalse(delayed.$everListed(dai));
-    vm.prank(owner);
-    delayed.setRow(dai, daiPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
-    assertTrue(delayed.$everListed(dai));
-  }
-
-  function test_delayedBeneficiaryChangeQueuesAndAppliesAfterTheDelay() public {
-    address pool = makeAddr("pool");
-    vm.expectEmit();
-    emit IForwardingTable.BeneficiaryChangeQueued(pool, block.timestamp + DELAY);
-    vm.prank(owner);
-    delayed.setBeneficiary(pool);
-
-    assertEq(delayed.$beneficiary(), funder);
-    (address queued, uint256 readyAt) = delayed.pendingBeneficiary();
-    assertEq(queued, pool);
-    assertEq(readyAt, block.timestamp + DELAY);
-
-    vm.warp(readyAt - 1);
-    vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__ChangeNotReady.selector, readyAt));
-    delayed.applyBeneficiaryChange();
-
-    vm.warp(readyAt);
-    vm.expectEmit();
-    emit IForwardingTable.BeneficiaryUpdated(funder, pool);
-    vm.prank(makeAddr("anyone"));
-    delayed.applyBeneficiaryChange();
-
-    assertEq(delayed.$beneficiary(), pool);
-    (, readyAt) = delayed.pendingBeneficiary();
-    assertEq(readyAt, 0);
-  }
-
-  function test_delayedSetBeneficiaryRejectsZero() public {
-    vm.expectRevert(Errors.ForwardingTable__ZeroBeneficiary.selector);
-    vm.prank(owner);
-    delayed.setBeneficiary(address(0));
-  }
-
-  function test_applyBeneficiaryChangeRejectsNoPendingChange() public {
-    vm.expectRevert(Errors.ForwardingTable__NoPendingBeneficiaryChange.selector);
-    delayed.applyBeneficiaryChange();
-  }
-
-  function test_cancelBeneficiaryChangeDropsTheQueuedChange() public {
-    address pool = makeAddr("pool");
-    vm.startPrank(owner);
-    delayed.setBeneficiary(pool);
-
-    vm.expectEmit();
-    emit IForwardingTable.BeneficiaryChangeCancelled(pool);
-    delayed.cancelBeneficiaryChange();
-    vm.stopPrank();
-
-    vm.warp(block.timestamp + DELAY);
-    vm.expectRevert(Errors.ForwardingTable__NoPendingBeneficiaryChange.selector);
-    delayed.applyBeneficiaryChange();
-    assertEq(delayed.$beneficiary(), funder);
-  }
-
-  function testFuzz_cancelBeneficiaryChangeRejectsNonOwner(address caller) public {
-    vm.assume(caller != owner);
-    vm.prank(owner);
-    delayed.setBeneficiary(makeAddr("pool"));
-
-    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, caller));
-    vm.prank(caller);
-    delayed.cancelBeneficiaryChange();
-  }
-
-  function test_cancelBeneficiaryChangeRejectsNoPendingChange() public {
-    vm.expectRevert(Errors.ForwardingTable__NoPendingBeneficiaryChange.selector);
-    vm.prank(owner);
-    delayed.cancelBeneficiaryChange();
-  }
-
-  function _portal(address token, uint256 version) internal returns (IOxidePortal) {
-    return IOxidePortal(address(new MockPortal(IERC20(token), version)));
+  function _portal(address _token, uint256 _version) internal returns (IOxidePortal) {
+    return IOxidePortal(address(new MockPortal(IERC20(_token), _version)));
   }
 }

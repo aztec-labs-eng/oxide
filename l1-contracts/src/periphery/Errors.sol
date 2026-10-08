@@ -40,9 +40,6 @@ library Errors {
   error ForwardingTable__TokenNotListed(address token);
   error ForwardingTable__TokenNotPortalUnderlying(address token, address underlying);
   error ForwardingTable__RollupVersionMismatch(uint256 portalVersion, uint256 tableVersion);
-  error ForwardingTable__NoPendingRowChange(address token);
-  error ForwardingTable__NoPendingBeneficiaryChange();
-  error ForwardingTable__ChangeNotReady(uint256 readyAt);
 
   error Resolver__UnsupportedResolverFunction(bytes4 selector);
   error Resolver__NoImplementationForPortal(address portal);
