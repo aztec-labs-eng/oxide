@@ -23,7 +23,7 @@ const pinnedSource = z.strictObject({
   /** The labels of the source's portals, one for each L1 underlying. The migration tests cover every one. */
   portals: z.array(label).min(1).max(8),
   artifact: z.strictObject({ file: artifactFile, sha256 }),
-  /** The prod labels that this source stands for. Every supported prod label must be one source's (L8). */
+  /** The prod labels that this source stands for. Every supported prod label must be one source's. */
   prodLabels: z.array(label).max(16).optional(),
 });
 
@@ -126,17 +126,16 @@ export function selectSources(list: SourceList, filter: string | undefined): Sou
 }
 
 /**
- * Prod labels that are not listed on purpose: the pre-launch labels on Aztec v5 (an accepted exception, owner
- * 2026-10-07).
+ * Prod labels that are not listed on purpose: the pre-launch labels on Aztec v5.
  */
 export const UNLISTED_PROD_LABELS: readonly string[] = ['v2', 'v3', 'v4'];
 
 /**
- * Fails unless every prod label that is not retired is a listed source's, or one of the accepted exceptions (L8). A
- * label that prod still supports cannot drop out of the migration tests without a reviewed change here.
+ * Fails unless every prod label that is not retired is a listed source's, or one of the accepted exceptions. A label
+ * that prod still supports cannot drop out of the migration tests without a reviewed change here.
  */
 export function checkProdLabelsListed(list: SourceList, prodLabels: { label: string; retired: boolean }[]): void {
-  const listed = new Set(list.sources.flatMap(s => (isHeadSource(s) ? [] : (s.prodLabels ?? []))));
+  const listed = new Set(list.sources.flatMap(s => (isFromCheckout(s) ? [] : (s.prodLabels ?? []))));
   const missing = prodLabels
     .filter(l => !l.retired && !listed.has(l.label) && !UNLISTED_PROD_LABELS.includes(l.label))
     .map(l => l.label);
@@ -157,8 +156,8 @@ export function aztecMajor(version: string): number {
 }
 
 /**
- * Fails when a change moves head to another Aztec major version but lists no source on the base branch's major
- * version (L7). Those deployments become inter-rollup sources at the next upgrade. A nightly or patch bump in the
+ * Fails when a change moves the current code to another Aztec major version but lists no source on the base branch's
+ * major version. Those deployments become inter-rollup sources at the next upgrade. A nightly or patch bump in the
  * same major version is not a new rollup, so it passes.
  */
 export function checkAztecVersionBump(list: SourceList, baseVersion: string, headVersion: string): void {
@@ -166,11 +165,11 @@ export function checkAztecVersionBump(list: SourceList, baseVersion: string, hea
   if (base === aztecMajor(headVersion)) {
     return;
   }
-  const covered = list.sources.some(s => !isHeadSource(s) && aztecMajor(s.aztecVersion) === base);
+  const covered = list.sources.some(s => !isFromCheckout(s) && aztecMajor(s.aztecVersion) === base);
   if (!covered) {
     throw new Error(
-      `This change moves head from Aztec ${baseVersion} to ${headVersion}, but the source list has no source on ` +
-        `Aztec ${base}. List the deployments of the base branch as sources first.`,
+      `This change moves the current code from Aztec ${baseVersion} to ${headVersion}, but the source list has no ` +
+        `source on Aztec ${base}. List the deployments of the base branch as sources first.`,
     );
   }
 }
