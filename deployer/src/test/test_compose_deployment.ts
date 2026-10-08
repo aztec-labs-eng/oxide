@@ -15,7 +15,7 @@ import {
 import { unitDirectory } from '../lib/unit_record.js';
 import { accountsUnit } from '../names/accounts.js';
 import { nameCoreUnit } from '../names/name_core.js';
-import { relayerUnit } from '../relayer/relayer.js';
+import { relayerUnit } from '../relayer/relayer_record.js';
 import { operatorUnit } from '../resolver/operator.js';
 import { fleetUnit } from '../tee/fleet_record.js';
 import { addBridge, addChannel, dependsOn, hex, hostRelease, memoryStore, portal, seed } from './fixtures.js';

@@ -48,7 +48,8 @@ import {
 } from '../lib/unit_record.js';
 import { type AccountsReceipt, accountsUnit } from '../names/accounts.js';
 import { type NameCoreReceipt, nameCoreUnit } from '../names/name_core.js';
-import { type RelayerReceipt, relayerUnit, requireRelayerRunning } from '../relayer/relayer.js';
+import { type RelayerReceipt, relayerUnit } from '../relayer/relayer_record.js';
+import { requireRelayerRunning } from '../relayer/relayer_runtime.js';
 import { type OperatorReceipt, operatorGatewayUrl, operatorUnit } from '../resolver/operator.js';
 import { type FleetReceipt, fleetUnit } from '../tee/fleet_record.js';
 import { type HostRelease, parseHostRelease, requireHostBridge } from '../tee/host_release.js';

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { bridgeUnit } from '../bridge/bridge_receipt.js';
-import { relayerUnit } from '../relayer/relayer.js';
+import { relayerUnit } from '../relayer/relayer_record.js';
 import { fleetUnit } from '../tee/fleet_record.js';
 import { addBridge, addChannel, bridgeCandidate, dependsOn, fakeAws, hex, hostRelease, portal, seed } from './fixtures.js';
 

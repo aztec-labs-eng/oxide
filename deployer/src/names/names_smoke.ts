@@ -39,7 +39,7 @@ import { deploymentAztecNode } from '../lib/aztec_node.js';
 import { address, bytes32, parseJson, record, requireValue, root, stringField } from '../lib/commands.js';
 import { type CatalogRef } from '../lib/s3_catalog_store.js';
 import { parseRevisionRef, readRecord, readRequired, s3Store, sameIdentity, sameRef } from '../lib/unit_record.js';
-import { relayerUnit } from '../relayer/relayer.js';
+import { relayerUnit } from '../relayer/relayer_record.js';
 import { readOperator } from '../resolver/operator.js';
 import { readAccounts } from './accounts.js';
 import { type NameCoreSeed, readNameCore } from './name_core.js';

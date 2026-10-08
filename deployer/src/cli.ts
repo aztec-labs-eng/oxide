@@ -28,18 +28,11 @@ import { selectL2 } from './lib/l2.js';
 import { fetchCatalogObject, publishCatalogArtifact } from './lib/s3_catalog_store.js';
 import { unitIdCommand } from './lib/unit_id.js';
 import { loadAwsParams } from './load_aws_params.js';
-import {
-  checkRelayer,
-  checkRelayerInputs,
-  checkRelayerSecrets,
-  prepareRelayer,
-  publishDeployedRelayer,
-  publishRelayerImage,
-  publishVerifiedRelayer,
-  restartRelayer,
-  startRelayer,
-  writeRelayerCurrentRefs,
-} from './relayer/relayer.js';
+import { checkRelayerInputs, prepareRelayer } from './relayer/prepare_relayer.js';
+import { publishDeployedRelayer, publishVerifiedRelayer } from './relayer/publish_relayer.js';
+import { publishRelayerImage } from './relayer/publish_relayer_image.js';
+import { writeRelayerCurrentRefs } from './relayer/relayer_record.js';
+import { checkRelayer, checkRelayerSecrets, restartRelayer, startRelayer } from './relayer/relayer_runtime.js';
 import { buildL1NameRegistrationContracts } from './resolver/build_l1_name_registration_contracts.js';
 import { buildL1ResolverContracts } from './resolver/build_l1_resolver_contracts.js';
 import { buildL1StealthDepositContracts } from './resolver/build_l1_stealth_deposit_contracts.js';
