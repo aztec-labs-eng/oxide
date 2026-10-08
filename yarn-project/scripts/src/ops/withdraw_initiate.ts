@@ -10,7 +10,11 @@ import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
 import { syncDeposits } from '../lib/sync_deposits.js';
 import { getFundedSponsoredFeePaymentMethod } from './sponsored_fpc.js';
-import { assertPlainWithdrawalExecutorBinding, loadWithdrawalDeployment } from './withdrawal_deployment.js';
+import {
+  assertPlainWithdrawalExecutorBinding,
+  assertPortalTakesNoFundingCut,
+  loadWithdrawalDeployment,
+} from './withdrawal_deployment.js';
 
 async function main() {
   const fromAlias = process.argv[2];
@@ -46,6 +50,7 @@ async function main() {
   await syncDeposits(ctx, fromAlias);
   const { accounts, wallet, node, teeSigner, l2Token } = ctx;
   await assertPlainWithdrawalExecutorBinding(ctx.l1Client, deployment);
+  await assertPortalTakesNoFundingCut(ctx.l1Client, deployment);
   const from = accounts[fromAlias];
   const userPayload = encodePlainWithdrawalPayload({ recipient: l1Recipient, relayerTip: processorTip });
 

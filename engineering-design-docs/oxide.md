@@ -22,7 +22,6 @@
   - [Step 1: L2 withdrawal](#step-1-l2-withdrawal)
   - [Step 2: L1 co-signature](#step-2-l1-co-signature)
   - [L1 portal verification](#l1-portal-verification)
-- [FPC funding](#fpc-funding)
 - [Forced Rollup Migration](#forced-rollup-migration)
   - [Recovering stuck funds](#recovering-stuck-funds)
   - [Reading the frozen chain](#reading-the-frozen-chain)
@@ -73,7 +72,6 @@ We also assume the AWS Nitro hardware platform and root-of-trust certificate beh
 | **Enclave operator** | The EC2 host running an enclave. Untrusted: only sees ciphertext (and message sizes) on requests and a single plaintext "fetch attestation" RPC.                                                                 |
 | **L1 Portal**        | Smart contract on Ethereum (`OxidePortal`) that escrows deposited funds, processes withdrawals, accepts signatures only from enclaves that its `TeeRegistry` registered, and exposes post-freeze recovery paths. |
 | **Reward Pool**      | Smart contract on Ethereum pinned by the L1 Portal as the only caller allowed to drain accrued prover tips from the portal's escrow.                                                                             |
-| **FPC Funder**       | Smart contract on Ethereum (`FPCFunder`) that collects fees from periphery contracts and converts them into fee juice for the L2 FPC ([fpc_funding.md](./fpc_funding.md)).                                       |
 | **Oxide Token**      | L2 token contract. Integrated portal logic for simplicity.                                                                                                                                                       |
 | **Refund circuits**  | Standalone Noir circuits + Honk verifiers on L1 — one per refund flow — that let users recover funds directly from a frozen archive without any L2 cooperation.                                                  |
 
@@ -382,12 +380,6 @@ When processing a withdrawal, the L1 portal performs four checks:
 All must pass. The portal then transfers `amount - proverTip` to the `executor` and calls it with both payloads. The `proverTip` stays in the portal's escrow for the prover whose proof first made the message consumable.
 
 The portal pays no recipient and no relayer fee itself. The executor does both, from the amount it receives, as the user payload tells it to. For the payload layout the plain executor uses, see [withdraw_and_execute.md](./withdraw_and_execute.md).
-
-## FPC funding
-
-The portal takes no fee and does not fund the FPC. The `FPCFunder` periphery contract collects fees from other contracts and converts them into fee juice for the L2 FPC that sponsors user operations.
-
-See [fpc_funding.md](./fpc_funding.md).
 
 ## Forced Rollup Migration
 

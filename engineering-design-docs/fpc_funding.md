@@ -4,8 +4,6 @@ L2 operations in Oxide are sponsored: a Fee Paying Contract (FPC) pays the fee j
 
 Fees collect in the `FPCFunder` contract, which anyone can call to swap the collected balance into the rollup's fee asset and bridge it to the FPC. The caller gets a bounty for the call. On L2, anyone can claim the bridged amount for the FPC.
 
-[Requirements discussed here.](https://app.notion.com/p/Funding-FPC-by-skimming-deposits-and-withdrawals-3b5a1f6b0e35807badaee5bb5fb6c9a9?pvs=21)
-
 ## Sources of funds
 
 The portal does not fund the FPC. It takes no fee from deposits or withdrawals, and it does not know the `FPCFunder`. This keeps one portal design for all tokens, and lets the fee policy change without a new portal.

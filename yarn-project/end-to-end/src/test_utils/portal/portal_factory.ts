@@ -170,8 +170,6 @@ export interface DeployedPortalL1Contracts {
   proverSubsidyAddress: EthAddress;
   plainWithdrawalExecutorAddress: EthAddress;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
-  /** The FPCFunder that the relayer harness names. */
-  fpcFunderAddress: EthAddress;
 }
 
 /** Every test portal's transaction amount cap, and its token's `maxNoteAmount`. */
@@ -324,8 +322,6 @@ export class PortalFactory {
     logger.info(`Deployed TeeRegistry: ${teeRegistry.address}`);
 
     const owner = EthAddress.fromString(l1Client.account.address);
-    // A plain EOA stands in for the FPCFunder contract.
-    const fpcFunderAddress = EthAddress.random();
     const portal = await deployOxidePortal(l1Client, {
       owner,
       teeRegistry: teeRegistry.address,
@@ -429,7 +425,6 @@ export class PortalFactory {
       proverSubsidyAddress,
       plainWithdrawalExecutorAddress,
       token,
-      fpcFunderAddress,
     };
     const portalInstance = new Portal(
       this.rollupSetup,

@@ -359,7 +359,6 @@ export function relayerDeploymentFor(
     withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),
     proverSubsidy: portal.proverSubsidyAddress.toString(),
     plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
-    fpcFunder: portal.fpcFunderAddress.toString(),
     ...overrides,
   });
 }
