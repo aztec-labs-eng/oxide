@@ -1,0 +1,141 @@
+# Cross-version migration tests
+
+The migration gate proves on every pull request that user funds move from each supported old Oxide deployment (a source) to the code under test (head). It runs the source's own released code against head's code on one shared L1, freezes the source the way a real cutover does, recovers every kind of stranded funds, and spends them on head.
+
+## Contents
+
+- [1. Summary](#1-summary)
+- [2. Terms](#2-terms)
+- [3. Components](#3-components)
+- [4. One run, step by step](#4-one-run-step-by-step)
+- [5. How user funds move](#5-how-user-funds-move)
+- [6. The cross-version boundary](#6-the-cross-version-boundary)
+- [7. Cutover checks](#7-cutover-checks)
+- [8. Source artifacts](#8-source-artifacts)
+- [9. Required scenarios](#9-required-scenarios)
+- [10. The CI gate](#10-the-ci-gate)
+- [11. What the next change costs](#11-what-the-next-change-costs)
+- [12. Limits](#12-limits)
+
+## 1. Summary
+
+An Oxide upgrade to a new Aztec rollup version freezes the old Oxide portal. Users then recover their funds from the frozen portal and move them to the new deployment. A bug in either path strands user funds. The gate catches that bug before a cutover.
+
+The gate has three properties:
+- **Old code is real.** Each source runs from a self-contained artifact of its own released commit, pinned by sha256. Head never builds an old-version transaction or proof.
+- **Head code is production code.** Head's rollup, portals, relayer policy and wallet flows run as head runs in prod.
+- **Only production values cross.** The two versions run in separate processes. They exchange only what crosses between versions in prod: L1 addresses, chain data, calldata and amounts.
+
+![The gate at a glance](./migration_tests/d1-overview.png)
+
+## 2. Terms
+
+- **Source:** an old deployment that users migrate from. `migration/sources.json` lists every supported source.
+- **Head:** the code on the branch under test. It plays the destination deployment.
+- **Inter-rollup source:** a source on an older Aztec rollup. Its portal freezes after head's rollup becomes canonical.
+- **Intra-rollup source:** a source on head's own rollup. Its portal stays live.
+- **Source runner:** a process that runs one source's code behind the migration protocol. Every branch carries one.
+- **Scenario:** one user position in one portal, from seed to a spend on head. For example, `dai-frozen-notes`.
+
+## 3. Components
+
+![Components](./migration_tests/d2-components.png)
+
+| Part | Path | Job |
+|---|---|---|
+| Source list | `migration/sources.json` | The supported sources as data: id, kind, commit, Aztec version, protocol version, portals, artifact file and sha256. |
+| Protocol library | `yarn-project/migration-lib` | The versioned protocol, the runner client and server, artifact checks, the source-list schema, and the scenario catalog. It depends only on zod, so every branch carries the same copy. |
+| Source runner | `yarn-project/end-to-end/src/migration_runner` | One release's source-side behavior. It reuses that release's e2e fixtures, clients and snapshot service. |
+| Head harness | `yarn-project/end-to-end/src/test_utils/cross_version` | Starts the runner, switches the Registry, deploys head's destinations, and wraps each step for error messages. |
+| Gate | `yarn-project/end-to-end/src/cross_version.migration.ts`, `migration/test.sh` | For each source, runs every required scenario and checks the end state. |
+| Artifact scripts | `migration/build-source-artifact.sh`, `migration/stage-source-artifact.sh` | Build an artifact from a clean checkout of a commit. |
+| Workflows | `migration-artifacts.yml`, `ci-migration.yml` | Publish artifacts for release tags. Run the gate on pull requests. |
+
+The head process owns anvil and the run. The source runner is a child process with its own Node, Aztec SDK and toolchain binaries. Two Aztec SDK versions cannot share one process, because native socket names collide and classes fail `instanceof` across versions.
+
+## 4. One run, step by step
+
+![One run](./migration_tests/d3-flow.png)
+
+1. Head starts anvil and its own rollup. It starts the source runner from the pinned artifact. `hello` must report the pinned commit, the Aztec version, a protocol version that head speaks, and every recovery that the source must run.
+2. The runner deploys its rollup and portals on the shared L1 and puts user funds in each required state.
+3. A non-owner freeze must fail while the source rollup is canonical. Head then adds its rollup to the shared Registry and makes it canonical.
+4. The runner freezes each source portal from a fresh account.
+5. The runner captures and verifies a snapshot of the frozen chain, finds each user's frozen notes with its own PXE, and stops its node. From then on, recovery reads only the snapshot, as prod does after the source rollup stops.
+6. Head reads the Registry bindings and the freeze state on L1 (section 7).
+7. For each scenario, head derives the user's deposit SIPA. The runner builds the recovery calldata to that SIPA with real refund proofs.
+8. The user broadcasts the calldata as an L1 operation on head. Head's relayer runs it with its production policy.
+9. The user sweeps the SIPA into head's portal, claims on head, and spends a settled note.
+10. Head checks the exact amounts, the empty source portals, and that every required scenario completed.
+
+## 5. How user funds move
+
+![User funds](./migration_tests/d4-user.png)
+
+| Position at the freeze | Recovery | Who acts |
+|---|---|---|
+| Private notes | Frozen-notes refund. More than ten notes need more than one proof. | The user broadcasts. Head's relayer runs it. |
+| Deposit in the frozen state, not claimed | Frozen-deposit refund | Same |
+| Deposit after the frozen state | Unprocessed-deposit refund | Same |
+| Plain withdrawal burned before the freeze, not finalized | A third party settles it to the burn's recipient. The user moves the funds on to head. | Head's relayer, then the user |
+
+Every refund pays the head SIPA the amount minus the relayer tip. The test checks this with the L1 `Transfer` events, not with the runner's report. The SIPA sweep makes one deposit into head's portal, and the test checks the credited amount after `DEPOSIT_FEE` and the FPC funding cut.
+
+## 6. The cross-version boundary
+
+![Protocol](./migration_tests/d5-protocol.png)
+
+- One JSON object per line. Head writes requests to the runner's stdin. The runner writes responses to file descriptor 3, so its logs on stdout and stderr never corrupt the protocol.
+- Both sides decode every message with strict schemas. An unknown version, method or field fails the run. Each side also checks its own outgoing messages, so a bug fails on the side that has it.
+- A golden fixture pins each protocol version. Every branch carries the fixture, and its unit tests decode it, so a change to a published version fails on the branch that makes it.
+- Head keeps every protocol version that a listed source speaks. A new version is a new schema table, not an edit of the old one.
+- Head reads a source portal only through stable public getters: `REGISTRY`, `ROLLUP`, the frozen flag, the freeze archive and token balances. Reading a getter is not building an old-version transaction, so it keeps requirement D1.
+
+## 7. Cutover checks
+
+![Cutover](./migration_tests/d8-cutover.png)
+
+Aztec adds each new rollup version to the same governance Registry. The source portal and head's portal therefore bind the same Registry. A non-owner can freeze the source portal only after head's rollup becomes canonical. The per-PR gate makes head canonical by calling `addRollup` as the Registry owner. The real governance payload runs outside the gate.
+
+Head checks on L1 that both portals bind the shared Registry, that the freeze happened, and that the freeze archive equals the root of the snapshot that recovery reads.
+
+## 8. Source artifacts
+
+![Artifacts](./migration_tests/d6-artifact.png)
+
+A source keeps working after its own branch can no longer build. The artifact therefore holds everything the runner needs: the built tree, `node_modules`, Node, the old toolchain's `forge` and `solc`, and the CRS. The build starts from a clean worktree of the commit and checks the packed runner under `env -i`. A published artifact is never replaced, and its file name holds its digest.
+
+The gate fetches each artifact once. It checks the sha256 against the source list and the manifest against the entry. It then starts the runner with only the artifact's own environment, so a host toolchain cannot leak in.
+
+## 9. Required scenarios
+
+Head code defines the scenarios that each source must run: a table of recoveries for each migration kind, applied to each portal in the source entry. The list never comes from what a runner reports or from what a scenario produces. A ledger records each completed scenario, and the run fails if one is missing, even under a jest `-t` filter.
+
+To add a scenario:
+1. Add a row to the catalog in `migration-lib/src/scenarios.ts`.
+2. Add the source-side support to the runner on head, so that the next release carries it.
+3. Require the new kind only from sources whose runner supports it. An old artifact cannot gain a new kind.
+
+## 10. The CI gate
+
+The gate runs on every pull request, after the first artifact is published. It is a required check with no bypass label and no retry. Draft pull requests run it only with the `ci-draft` label. A failure names the source, the scenario and the step, and CI uploads the log of every process.
+
+A developer runs the gate locally with `migration/test.sh`.
+
+## 11. What the next change costs
+
+- **A v7 source (head on Aztec v7):** run `migration-artifacts.yml` on the v6 release tag, then add one entry to `sources.json`. The v6 runner needs no new code, because head's runner already runs on every pull request as a source of itself.
+- **A head on the portal factory:** replace the per-label deploy in `head_destinations.ts` with a reader of the factory's portals. The scenarios and the protocol do not change.
+
+## 12. Limits
+
+These limits are deliberate.
+
+- L2 transaction proofs and epoch proofs are synthetic. Refund proofs are real and checked by the deployed verifiers.
+- A test key stands in for enclave hardware. The signing code, request format and signing domain are the source's own.
+- The per-PR gate shortcuts the governance vote (section 7).
+- Only the user can finalize a Sky-executor withdrawal, or the second step of an escrow withdrawal, that was in flight at the freeze. The gate does not test those.
+- A balance below the migration fees stays in the source. The gate does not yet test an externally funded refund of it.
+- Intra-rollup sources are not yet covered. Adding one needs a protocol version with an attach mode and a live withdrawal through the source enclave interface.
+- The test sUSDS is a plain ERC20 with no yield, so its amounts are exact without fixing time.
+- Each head relayer worker names its own underlying as its manifest token. A worker watches the Balance conditions only of its manifest token's deposit tokens. A prod sUSDS label whose manifest token is DAI therefore does not sweep a sUSDS SIPA. The v6 sUSDS rollout needs a relayer change or a manifest token of sUSDS. The gate checks the payout-token half of this: with prod's token, the default payout list drops a sUSDS recovery.
