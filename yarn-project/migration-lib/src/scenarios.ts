@@ -33,9 +33,9 @@ export function noteCount(scenario: Pick<RequiredScenario, 'notes'>): number {
 }
 
 /**
- * The read paths of the frozen chain that the gate runs for every source, each in its own run. The live node is the
- * launch path, so it runs every scenario for every portal. The snapshot run checks the second read path with only the
- * first portal.
+ * The read paths of the frozen chain that the migration tests run for every source, each in its own run. The live
+ * node is the launch path, so it runs every scenario for every portal. The snapshot run checks the second read path
+ * with only the first portal.
  */
 export const READ_PATH_RUNS: readonly { readFrom: ReadPath; portals: 'all' | 'first' }[] = [
   { readFrom: 'live-node', portals: 'all' },
