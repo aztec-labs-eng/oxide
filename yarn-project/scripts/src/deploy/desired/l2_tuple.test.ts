@@ -45,6 +45,7 @@ const inputs: L2Inputs = {
   name: 'Test token',
   symbol: 'TEST',
   decimals: 18,
+  maxNoteAmount: String(2583n * 10n ** 18n),
 };
 const wallet = { registerContract: () => Promise.resolve() } as unknown as Wallet;
 const sender = { wallet, address: AztecAddress.fromFieldUnsafe(new Fr(123)) };
@@ -188,7 +189,7 @@ describe('L2 identities and recovery', () => {
     expect(other.broadcaster.instance.address).not.toBe(one.broadcaster.instance.address);
   });
 
-  test.each(['portal', 'teeRegistry', 'name', 'symbol', 'decimals'] as const)(
+  test.each(['portal', 'teeRegistry', 'name', 'symbol', 'decimals', 'maxNoteAmount'] as const)(
     'changing %s changes only the token identity',
     async key => {
       const one = await predictL2Tuple(inputs);
@@ -198,6 +199,7 @@ describe('L2 identities and recovery', () => {
         name: 'different',
         symbol: 'DIFF',
         decimals: 6,
+        maxNoteAmount: '1',
       }[key];
       const two = await predictL2Tuple({ ...inputs, [key]: value });
       expect(two.token.instance.address).not.toBe(one.token.instance.address);

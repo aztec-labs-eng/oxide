@@ -73,6 +73,7 @@ fn assert_committed(contract_address: AztecAddress, immutables: OxideTokenImmuta
 }
 
 mod test {
+    use crate::test::MAX_NOTE_AMOUNT;
     use super::{get_immutables, OXIDE_TOKEN_IMMUTABLES_CAPSULE_SLOT, OxideTokenImmutables, store_immutables};
     use aztec::{
         oracle::capsules,
@@ -80,7 +81,6 @@ mod test {
         test::helpers::test_environment::{DeployOptions, TestEnvironment},
     };
     use compressed_string::FieldCompressedString;
-    use oxide_lib::constants::TX_AMOUNT_CAP;
 
     #[test]
     unconstrained fn get_immutables_returns_the_stored_immutables() {
@@ -126,7 +126,7 @@ mod test {
             name: FieldCompressedString::from_string("OxideToken                     "),
             symbol: FieldCompressedString::from_string("ATKN                           "),
             decimals: 18,
-            max_note_amount: TX_AMOUNT_CAP,
+            max_note_amount: MAX_NOTE_AMOUNT,
         }
     }
 

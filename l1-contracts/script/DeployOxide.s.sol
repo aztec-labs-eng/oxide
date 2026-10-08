@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {SafeCast} from "@oz/utils/math/SafeCast.sol";
 import {OxideScript} from "./OxideScript.sol";
 import {console} from "forge-std/console.sol";
 
@@ -22,7 +23,6 @@ import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {CertManager} from "@core/lib/CertManager.sol";
 import {NitroValidator} from "@core/lib/NitroValidator.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
-import {INitroValidator} from "@core/lib/TEERegistrationLib.sol";
 
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
@@ -34,6 +34,8 @@ import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {HonkVerifier as FrozenNotesRefundVerifier} from "@generated/FrozenNotesRefundVerifier.sol";
 import {HonkVerifier as FrozenDepositRefundVerifier} from "@generated/FrozenDepositRefundVerifier.sol";
 import {HonkVerifier as UnprocessedDepositRefundVerifier} from "@generated/UnprocessedDepositRefundVerifier.sol";
+
+uint256 constant DEFAULT_TX_AMOUNT_CAP = 2583e18;
 
 contract DeployOxide is OxideScript {
   function deployVersionIndependentContracts()
@@ -60,13 +62,12 @@ contract DeployOxide is OxideScript {
     address owner;
     address postDeployOwner;
     IERC20 token;
-    ICertManager certManager;
-    INitroValidator nitroValidator;
     ITeeRegistry teeRegistry;
     IRegistry registry;
     uint256 rollupVersion;
     address nameRegistry;
     address sipaFactory;
+    uint128 txAmountCap;
     uint256 rate;
     uint256 globalLimit;
     AggregatorV3Interface priceFeed;
@@ -78,13 +79,12 @@ contract DeployOxide is OxideScript {
     i.owner = _envOr("OXIDE_OWNER", address(0xA11CE));
     i.postDeployOwner = _envOr("OXIDE_POST_DEPLOY_OWNER", i.owner);
     i.token = IERC20(_envOr("OXIDE_TOKEN", address(0x70CE)));
-    i.certManager = ICertManager(_envOr("OXIDE_CERT_MANAGER", address(0xCE27)));
-    i.nitroValidator = INitroValidator(_envOr("OXIDE_NITRO_VALIDATOR", address(0x07A1)));
     i.teeRegistry = ITeeRegistry(_envAddress("OXIDE_TEE_REGISTRY"));
     i.registry = IRegistry(_envAddress("OXIDE_REGISTRY"));
     i.rollupVersion = _envUint("OXIDE_ROLLUP_VERSION");
     i.nameRegistry = _envAddress("OXIDE_NAME_REGISTRY");
     i.sipaFactory = _envAddress("OXIDE_SIPA_FACTORY");
+    i.txAmountCap = SafeCast.toUint128(_envOr("OXIDE_TX_AMOUNT_CAP", DEFAULT_TX_AMOUNT_CAP));
     i.rate = _envOr("OXIDE_RATE", uint256(50_000e18) / 86_400);
     i.globalLimit = _envOr("OXIDE_GLOBAL_LIMIT", uint256(50_000e18));
     i.priceFeed = AggregatorV3Interface(_envAddress("OXIDE_PRICE_FEED"));
@@ -124,8 +124,6 @@ contract DeployOxide is OxideScript {
       new OxidePortal(
         i.owner,
         OxidePortal.FpcFunding({funder: d.fpcFunder, cut: i.fpcFundingCut}),
-        i.certManager,
-        i.nitroValidator,
         i.teeRegistry,
         i.token,
         i.registry,
@@ -135,6 +133,7 @@ contract DeployOxide is OxideScript {
           frozenDeposit: IVerifier(d.frozenDeposit),
           unprocessedDeposit: IVerifier(d.unprocessedDeposit)
         }),
+        i.txAmountCap,
         i.rate,
         i.globalLimit
       )

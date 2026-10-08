@@ -15,8 +15,6 @@ const INPUTS: TupleInputs = {
   chainId: '11155111',
   owner: A(0xf39f),
   token: A(0x6b9e),
-  certManager: A(0x5a6b),
-  nitroValidator: A(0x3edb),
   teeRegistry: A(0x7e9),
   priceFeed: A(0x694a),
   registry: A(0xa0bf),
@@ -26,6 +24,7 @@ const INPUTS: TupleInputs = {
   sipaFactory: A(0x8888),
   fpcBeneficiary: `0x${'ab'.repeat(32)}`,
   fpcFundingCut: 10n ** 17n,
+  txAmountCap: 2583n * 10n ** 18n,
   rate: (50_000n * 10n ** 18n) / 86_400n,
   globalLimit: 50_000n * 10n ** 18n,
   depositConfig: {

@@ -14,9 +14,11 @@ import {
   computeL2ToL1MembershipWitnessFromMessagesInEpoch,
   updateInboxRollingHash,
 } from '@aztec-labs/stdlib/messaging';
+import { mockCheckpointAndMessages } from '@aztec-labs/stdlib/testing';
 import { MerkleTreeId } from '@aztec-labs/stdlib/trees';
+import { BlockHeader } from '@aztec-labs/stdlib/tx';
 import { NativeWorldStateService, WORLD_STATE_DB_VERSION } from '@aztec-labs/world-state';
-import { mockCheckpoint } from '@aztec-labs/world-state/test';
+import { updateBlockState } from '@aztec-labs/world-state/test';
 
 import { mkdtemp, rm } from 'fs/promises';
 import { tmpdir } from 'os';
@@ -107,7 +109,7 @@ export async function makeTestSnapshot(options: TestSnapshotOptions = {}): Promi
     const fork = await builder.fork(BlockNumber.ZERO);
     for (let number = 1; number <= checkpointCount; number++) {
       const checkpointNumber = CheckpointNumber(number);
-      const built = await mockCheckpoint(checkpointNumber, fork, {
+      const built = await mockCheckpointAndMessages(checkpointNumber, {
         startBlockNumber: BlockNumber(blocks.length + 1),
         numBlocks: blocksPerCheckpoint,
         numTxsPerBlock: txsPerBlock,
@@ -121,8 +123,17 @@ export async function makeTestSnapshot(options: TestSnapshotOptions = {}): Promi
           numL2ToL1Msgs: emptyCheckpoints.has(number) ? 0 : 1,
         },
       });
-      // `mockCheckpoint` fills in the block state after it makes the checkpoint, so the checkpoint's own archive is
-      // still the random one it was built with. On a real chain it is the archive of its last block.
+      // `mockCheckpoint` split in two: the random header gets the root of its real tx effects tree before the state
+      // and archive are filled in, because the hint producer checks that root against the body.
+      for (const [i, block] of built.checkpoint.blocks.entries()) {
+        block.header = BlockHeader.from({
+          ...block.header,
+          txEffectsTreeRoot: await block.body.computeTxEffectsTreeRoot(),
+        });
+        await updateBlockState(block, i === 0 ? built.messages : [], fork);
+      }
+      // The block state is filled in after the checkpoint is made, so the checkpoint's own archive is still the
+      // random one it was built with. On a real chain it is the archive of its last block.
       built.checkpoint.archive = built.checkpoint.blocks[built.checkpoint.blocks.length - 1].archive;
       blocks.push(...built.checkpoint.blocks);
       messages.set(number, built.messages);

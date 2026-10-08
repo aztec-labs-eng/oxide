@@ -76,6 +76,7 @@ abstract contract OxidePortalBase is Test {
   uint256 internal constant DEFAULT_CHECKPOINT_NUMBER = 11;
   bytes32 internal constant DEFAULT_ARCHIVE_ROOT = bytes32(uint256(0xA11CE));
 
+  uint128 internal constant TX_AMOUNT_CAP = 2583 ether;
   uint256 internal constant RATE = 1 ether;
   uint256 internal constant GLOBAL_LIMIT = 500_000 ether;
 
@@ -115,17 +116,6 @@ abstract contract OxidePortalBase is Test {
     IExecutor.Flow indexed flow, bytes32 indexed nullifier, address indexed executor, uint256 executionAmount
   );
   event TipReleased(address indexed to, uint256 amount);
-  event TEEAdded(
-    address indexed tee,
-    bytes32 pubKeyX,
-    bytes32 pubKeyY,
-    bytes32 encPubKeyX,
-    bytes32 encPubKeyY,
-    bytes32 messageKey,
-    uint256 index
-  );
-  event TEEPcr0Approved(bytes32 indexed pcr0Hash);
-  event TEECACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
 
   address internal teeSigner;
   uint256 internal teePk;
@@ -210,7 +200,7 @@ abstract contract OxidePortalBase is Test {
     withdrawalSubsidy = new WithdrawalSubsidy(OWNER, address(portal), address(plainWithdrawalExecutor), ethUsdFeed);
     proverSubsidy = new ProverSubsidy(OWNER, address(portal));
 
-    underlying.mint(USER, OxideConstants.TX_AMOUNT_CAP * 10);
+    underlying.mint(USER, TX_AMOUNT_CAP * 10);
     vm.prank(USER);
     underlying.approve(address(portal), type(uint256).max);
   }
@@ -219,8 +209,6 @@ abstract contract OxidePortalBase is Test {
     return new OxidePortal(
       OWNER,
       OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
-      certManager,
-      nitroValidator,
       teeRegistry,
       IERC20(_underlying),
       IRegistry(address(registry)),
@@ -230,6 +218,7 @@ abstract contract OxidePortalBase is Test {
         frozenDeposit: IVerifier(address(frozenDepositRefundVerifier)),
         unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
       }),
+      TX_AMOUNT_CAP,
       RATE,
       GLOBAL_LIMIT
     );
@@ -259,12 +248,12 @@ abstract contract OxidePortalBase is Test {
   }
 
   modifier givenPortalIsFrozen() {
-    _freezeAsOwner();
+    _freeze();
     _;
   }
 
   modifier givenRollupIsNonCanonical() {
-    registry.setCanonicalRollup(IHaveVersion(address(0xBEEF)));
+    _makeRollupNonCanonical();
     _;
   }
 
@@ -286,9 +275,17 @@ abstract contract OxidePortalBase is Test {
     portal.deposit(bytes32(uint256(0xD3905)), 10 ether);
   }
 
-  function _freezeAsOwner() internal {
-    vm.prank(OWNER);
-    portal.freeze();
+  function _freeze() internal {
+    _freezePortal(portal);
+  }
+
+  function _freezePortal(OxidePortal _portal) internal {
+    _makeRollupNonCanonical();
+    _portal.freeze();
+  }
+
+  function _makeRollupNonCanonical() internal {
+    registry.setCanonicalRollup(IHaveVersion(address(0xBEEF)));
   }
 
   function _registerSigner() internal {
@@ -297,10 +294,8 @@ abstract contract OxidePortalBase is Test {
 
     bytes memory attestationTbs = bytes.concat(TEST_TEE_PCR0, abi.encodePacked(userData));
 
-    vm.prank(OWNER);
-    portal.approveTeePcr0(keccak256(TEST_TEE_PCR0));
     nitroValidator.setRegistrationPtrs(uint64(block.timestamp * 1000), 0, 48);
-    portal.registerTee(
+    teeRegistry.registerTee(
       attestationTbs, hex"1234", TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y
     );
   }

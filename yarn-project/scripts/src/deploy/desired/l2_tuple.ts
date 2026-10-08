@@ -14,7 +14,6 @@ import type { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { isOxideTokenLocked, publishOxideToken, registerOxideToken } from '@oxide/oxide-client/token.js';
-import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { type OxideTokenImmutables, computeTokenImmutablesHash } from '@oxide/oxide-lib/token_immutables.js';
 
 import { createHash } from 'node:crypto';
@@ -31,6 +30,7 @@ export interface L2Inputs {
   name: string;
   symbol: string;
   decimals: number;
+  maxNoteAmount: string;
 }
 
 export interface L2InstanceRecord {
@@ -66,7 +66,7 @@ export function tokenImmutables(inputs: L2Inputs): OxideTokenImmutables {
     name: inputs.name,
     symbol: inputs.symbol,
     decimals: inputs.decimals,
-    maxNoteAmount: TX_AMOUNT_CAP,
+    maxNoteAmount: BigInt(inputs.maxNoteAmount),
   };
 }
 

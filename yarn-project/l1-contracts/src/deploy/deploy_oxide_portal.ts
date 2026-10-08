@@ -16,12 +16,10 @@ export interface PortalRefundVerifiers {
 }
 
 export interface DeployOxidePortalArgs {
-  /** L1 owner — only address allowed to call `initialize`, `approveTeePcr0`, `freeze`. */
+  /** L1 owner — only address allowed to call `initialize`, `freeze`. */
   owner: EthAddress;
   fpcFunder: EthAddress;
   fpcFundingCut: bigint;
-  certManager: EthAddress;
-  nitroValidator: EthAddress;
   teeRegistry: EthAddress;
   /** ERC20 the portal escrows. Fee-on-transfer / rebasing tokens are unsupported. */
   underlying: EthAddress;
@@ -29,6 +27,7 @@ export interface DeployOxidePortalArgs {
   registry: EthAddress;
   rollupVersion: bigint;
   verifiers: PortalRefundVerifiers;
+  txAmountCap: bigint;
   rate: bigint;
   globalLimit: bigint;
 }
@@ -36,7 +35,7 @@ export interface DeployOxidePortalArgs {
 /**
  * Deploys the `OxidePortal` and returns a ready-to-use `OxidePortalContract` wrapper bound to the
  * deployed address. Does **not** call `initialize` — callers do that once the L2 portal address
- * is known. Does **not** register a TEE.
+ * is known.
  */
 export async function deployOxidePortal(
   client: ExtendedViemWalletClient,
@@ -45,8 +44,6 @@ export async function deployOxidePortal(
   const { address } = await deployL1Contract(client, OxidePortalAbi, OxidePortalBytecode, [
     args.owner.toString(),
     { funder: args.fpcFunder.toString(), cut: args.fpcFundingCut },
-    args.certManager.toString(),
-    args.nitroValidator.toString(),
     args.teeRegistry.toString(),
     args.underlying.toString(),
     args.registry.toString(),
@@ -56,6 +53,7 @@ export async function deployOxidePortal(
       frozenDeposit: args.verifiers.frozenDeposit.toString(),
       unprocessedDeposit: args.verifiers.unprocessedDeposit.toString(),
     },
+    args.txAmountCap,
     args.rate,
     args.globalLimit,
   ]);

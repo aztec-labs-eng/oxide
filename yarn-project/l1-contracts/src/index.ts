@@ -53,9 +53,6 @@ export {
 export { OxidePortalEventsAbi } from './events.js';
 export {
   type DepositEvent,
-  type TEEAddedEvent,
-  type TEEBinding,
-  type TEEKeys,
   type ProverClaim,
   type ProverClaimArgs,
   type ExecutorCall,
@@ -63,7 +60,7 @@ export {
   OxidePortalContract,
   encodeWithdrawalBroadcast,
 } from './oxide_portal.js';
-export { TeeRegistryContract } from './tee_registry.js';
+export { type TEEKeys, TeeRegistryContract } from './tee_registry.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export {

@@ -27,7 +27,6 @@ import {
   extractL1Operations,
   l1OperationEventSelector,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { ResolverService, loadConfig } from '@oxide/resolver-service';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -65,6 +64,7 @@ import {
   startAztecNodeRpcServer,
   stopAztecNodeRpcServer,
 } from './test_utils/aztec_node_rpc.js';
+import { TX_AMOUNT_CAP } from './test_utils/portal/portal_factory.js';
 import {
   ADDR_RESOLVER_ABI,
   CIRCUIT_RESOLVER_PRIVATE_KEY,

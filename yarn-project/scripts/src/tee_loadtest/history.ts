@@ -1,14 +1,10 @@
 import { Fr } from '@aztec-labs/aztec.js/fields';
-import { SpongeBlob } from '@aztec-labs/blob-lib';
-import {
-  type BlockBlobData,
-  NUM_BLOCK_END_BLOB_FIELDS,
-  encodeBlockBlobData,
-  encodeTxBlobData,
-} from '@aztec-labs/blob-lib/encoding';
+import { NUM_BLOCK_END_BLOB_FIELDS, encodeTxBlobData } from '@aztec-labs/blob-lib/encoding';
 import {
   ARCHIVE_HEIGHT,
+  BLOBS_PER_CHECKPOINT,
   DomainSeparator,
+  FIELDS_PER_BLOB,
   L1_TO_L2_MSG_TREE_HEIGHT,
   NULLIFIER_TREE_HEIGHT,
 } from '@aztec-labs/constants';
@@ -22,13 +18,22 @@ import {
   NullifierLeafPreimage,
   NullifierMembershipWitness,
 } from '@aztec-labs/stdlib/trees';
-import { BlockHeader, GlobalVariables, PartialStateReference, StateReference, TxEffect } from '@aztec-labs/stdlib/tx';
+import {
+  BlockHeader,
+  GlobalVariables,
+  PartialStateReference,
+  StateReference,
+  TxEffect,
+  computeTxEffectMembershipWitnessFromLeaves,
+  computeTxEffectsTreeData,
+} from '@aztec-labs/stdlib/tx';
 
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { computeDepositMessageHash } from '@oxide/oxide-lib/deposit_message_hashing.js';
 import { computeSignerRegistrationMessageHash } from '@oxide/oxide-lib/hash.js';
 import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import { SparseTree } from '@oxide/oxide-lib/testing/sparse_tree.js';
+import { toTxEffectHintData } from '@oxide/oxide-lib/tx_effect_hint.js';
 import type {
   K1NoteSignature,
   OutboxWithdrawal,
@@ -70,24 +75,18 @@ export interface FrozenTip {
 
 /**
  * A fabricated chain fragment sufficient for `signTokenOperation` spends: the anchor block is also the creation
- * block (first in its checkpoint, so the sponge starts from init), its archive holds the metadata anchor hash and
- * the previous block, and its public data tree approves the creation TEE. All spends of one history share these
- * hints; only `txIndexInBlock` differs per spend.
+ * block, its archive holds the metadata anchor hash and the previous block, and its public data tree approves the
+ * creation TEE. Every creation tx has its own tx effects tree hints, indexed by `txIndexInBlock`.
  */
 export interface SpendHistory extends FrozenTip {
   portalDomain: PortalDomain;
   anchorBlockHeader: BlockHeader;
-  sharedHints: TxEffectsHints;
+  hintsByTx: TxEffectsHints[];
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   signerRegistrationWitness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>;
   notes: SpendableNote[];
-  /** Withdrawals the creation tx emitted, ready for `signWithdrawalFinalization`. */
+  /** Withdrawals the first creation tx emitted, ready for `signWithdrawalFinalization`. */
   createdWithdrawals: FabricatedWithdrawal[];
-  /**
-   * Tx-effects hints proven against `frozenArchiveRoot` instead of the anchor's own `lastArchive`. The two roots
-   * differ at the anchor's leaf, so the previous-block witness differs too and cannot be shared with `sharedHints`.
-   */
-  archivedHints: TxEffectsHints;
   /** Metadata anchor hash's witness in the frozen root — what withdrawal finalization proves it against. */
   frozenMetadataAnchorWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
 }
@@ -176,7 +175,7 @@ export async function buildSpendHistory(args: {
   portalDomain: PortalDomain;
   creationTxs: number;
   notesPerTx: number;
-  /** Total blob fields to aim for (capped at the sponge maximum); padding never goes over. */
+  /** Total blob fields to aim for (capped at the checkpoint maximum); padding never goes over. */
   targetBlobFields: number;
   /** Withdrawals the creation tx emits, so `signWithdrawalFinalization` has something to finalize. */
   withdrawalsInCreationTx?: number;
@@ -235,7 +234,7 @@ export async function buildSpendHistory(args: {
     );
   }
 
-  const cap = Math.min(args.targetBlobFields, SpongeBlob.MAX_FIELDS);
+  const cap = Math.min(args.targetBlobFields, BLOBS_PER_CHECKPOINT * FIELDS_PER_BLOB);
   let numFields =
     txs.reduce((acc, tx) => acc + encodeTxBlobData(tx.toTxBlobData()).length, 0) + NUM_BLOCK_END_BLOB_FIELDS;
   if (numFields > cap) {
@@ -279,27 +278,11 @@ export async function buildSpendHistory(args: {
   const emptyState = StateReference.empty();
   const nullifiers = await buildAbsentNullifierTree();
 
-  const blockBlobData: BlockBlobData = {
-    txs: txs.map(tx => tx.toTxBlobData()),
-    blockEndMarker: { timestamp: 0n, blockNumber: BlockNumber(ANCHOR_BLOCK_NUMBER), numTxs: txs.length },
-    blockEndStateField: {
-      l1ToL2MessageNextAvailableLeafIndex: TreeLeafIndex(1),
-      noteHashNextAvailableLeafIndex: TreeLeafIndex(0),
-      nullifierNextAvailableLeafIndex: TreeLeafIndex(0),
-      publicDataNextAvailableLeafIndex: TreeLeafIndex(0),
-      totalManaUsed: 0n,
-    },
-    lastArchiveRoot: archive.root,
-    noteHashRoot: Fr.ZERO,
-    nullifierRoot: nullifiers.root,
-    publicDataRoot: emptyState.partial.publicDataTree.root,
-    l1ToL2MessageRoot: l1ToL2Tree.root,
-  };
-  const blockBlobFields = encodeBlockBlobData(blockBlobData);
-
-  const sponge = SpongeBlob.init();
-  await sponge.absorb(blockBlobFields);
-  const spongeBlobHash = await sponge.squeeze();
+  // The filler txs give the tree a realistic depth; only the creation txs need a witness.
+  const { leaves } = await computeTxEffectsTreeData(txs);
+  const witnesses = await Promise.all(
+    Array.from({ length: args.creationTxs }, (_, t) => computeTxEffectMembershipWitnessFromLeaves(leaves, t)),
+  );
 
   const anchorBlockHeader = BlockHeader.empty({
     lastArchive: new AppendOnlyTreeSnapshot(archive.root, TreeLeafIndex(2)),
@@ -311,18 +294,18 @@ export async function buildSpendHistory(args: {
         emptyState.partial.publicDataTree,
       ),
     ),
-    spongeBlobHash,
+    txEffectsTreeRoot: witnesses[0].root,
     globalVariables: globalsFrom(portalDomain, ANCHOR_BLOCK_NUMBER),
   });
 
-  const sharedHints: TxEffectsHints = {
-    txBlockHeader: anchorBlockHeader,
-    previousBlockHeader,
-    previousBlockArchiveMembershipWitness: archive.membershipWitness(1),
-    checkpointBlobFields: blockBlobFields,
-    txBlockStartOffset: 0,
-    txIndexInBlock: 0,
-  };
+  const hintsByTx: TxEffectsHints[] = await Promise.all(
+    witnesses.map(async (witness, t) => ({
+      txBlockHeader: anchorBlockHeader,
+      txEffect: await toTxEffectHintData(txs[t]),
+      leafIndex: witness.leafIndex,
+      siblingPath: witness.siblingPath.toFields(),
+    })),
+  );
 
   const anchorBlockHash = new Fr((await anchorBlockHeader.hash()).toBuffer());
   const frozen = await buildFrozenArchive(
@@ -334,7 +317,7 @@ export async function buildSpendHistory(args: {
   return {
     portalDomain,
     anchorBlockHeader,
-    sharedHints,
+    hintsByTx,
     anchorBlockHashMembershipWitness: archive.membershipWitness(0),
     signerRegistrationWitness,
     notes,
@@ -342,7 +325,6 @@ export async function buildSpendHistory(args: {
     frozenArchiveRoot: frozen.root,
     tipWitness: frozen.tipWitness,
     absentNullifierWitness: nullifiers.witness,
-    archivedHints: { ...sharedHints, previousBlockArchiveMembershipWitness: frozen.tree.membershipWitness(1) },
     frozenMetadataAnchorWitness: frozen.tree.membershipWitness(0),
   };
 }

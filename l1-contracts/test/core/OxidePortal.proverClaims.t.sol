@@ -292,8 +292,7 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
   function testClaimAtFreezeBoundarySucceeds() external {
     (IOxidePortal.ProverClaimArgs memory args, ProverClaimLib.ProverClaim memory claim) = _claim(1 ether);
     underlying.mint(address(portal), 1 ether);
-    vm.prank(OWNER);
-    portal.freeze();
+    _freeze();
     vm.prank(PROVER);
     portal.claimProverTips(proverSubsidy, _lists(args, claim));
     assertEq(underlying.balanceOf(PROVER), 1 ether);
@@ -381,8 +380,7 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
 
   function testClaimRejectsFreezeDepth() external {
     (IOxidePortal.ProverClaimArgs memory args, ProverClaimLib.ProverClaim memory claim) = _claim(1 ether);
-    vm.prank(OWNER);
-    portal.freeze();
+    _freeze();
     claim.proofLength = PROOF_LENGTH + 1;
     vm.expectRevert(Errors.OxidePortal__ProofDepthPastFreeze.selector);
     vm.prank(PROVER);

@@ -87,7 +87,7 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     givenPortalIsFrozen
   {
     WithdrawParams memory p = _defaultWithdrawParams();
-    p.amount = OxideConstants.TX_AMOUNT_CAP + 1;
+    p.amount = TX_AMOUNT_CAP + 1;
     bytes memory sig = _signTee(
       teePk,
       _unprocessedDepositRefundFinalDigest(

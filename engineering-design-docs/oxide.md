@@ -55,7 +55,7 @@ The pieces of L2 state that we consider safe are:
 - The archive tree, including the tx effects stored in the block header leaves
 - The nullifier tree, partially. Anybody can write any value they want, but the rules of the tree are enforced by the committee, so no duplicate nullifiers can appear in tx effects.
 
-We also assume the AWS Nitro hardware platform and root-of-trust certificate behave as advertised, and that any one TEE is honest as long as its measured code (PCR0) matches an allow-listed image. The enclave operator (the EC2 host) is untrusted.
+We also assume the AWS Nitro hardware platform and root-of-trust certificate behave as advertised, and that any one TEE is honest as long as its measured code (PCR0) matches the `TeeRegistry`'s PCR0. The enclave operator (the EC2 host) is untrusted.
 
 ## Known limitations
 
@@ -71,7 +71,7 @@ We also assume the AWS Nitro hardware platform and root-of-trust certificate beh
 | **User**             | Holds private notes on L2. Initiates deposits, transfers, and withdrawals.                                                                                                                           |
 | **Enclave**          | An AWS Nitro Enclave TEE that verifies operations and signs assertions. Stateless, processes one request at a time, retains nothing other than its signing keys. Anyone can run one.                 |
 | **Enclave operator** | The EC2 host running an enclave. Untrusted: only sees ciphertext (and message sizes) on requests and a single plaintext "fetch attestation" RPC.                                                     |
-| **L1 Portal**        | Smart contract on Ethereum (`OxidePortal`) that escrows deposited funds, processes withdrawals, allow-lists enclave measurements, registers enclave signers, and exposes post-freeze recovery paths. |
+| **L1 Portal**        | Smart contract on Ethereum (`OxidePortal`) that escrows deposited funds, processes withdrawals, accepts signatures only from enclaves that its `TeeRegistry` registered, and exposes post-freeze recovery paths. |
 | **Reward Pool**      | Smart contract on Ethereum pinned by the L1 Portal as the only caller allowed to drain accrued prover tips from the portal's escrow.                    |
 | **FPC Funder**       | Smart contract on Ethereum (`FPCFunder`) that receives the cut the portal skims from deposits and withdrawals, and converts it into fee juice for the L2 FPC ([fpc_funding.md](./fpc_funding.md)).   |
 | **Oxide Token**      | L2 token contract. Integrated portal logic for simplicity.                                                                                                                                           |
@@ -121,12 +121,12 @@ Since all these validations occur "after the fact", **this token is not composab
 
 The `OxidePortal` contract needs some initialization parameters:
 
-- A `Caps` configuration: global bucket cap and a refill rate. The per-tx amount cap is a fixed protocol constant, not a deploy parameter. It sits above the client-facing deposit limit: the SIPA swaps a USDC or USDT funding into DAI before it deposits, so the cap check sees the DAI amount, so the DAI amount exceeds the sent dollar amount when DAI trades below peg, and the headroom keeps those deposits clearing
+- A `Caps` configuration: a per-tx amount cap, a global bucket cap and a refill rate. The per-tx cap must equal the L2 token's `max_note_amount`, so the portal and the token accept the same amounts. For DAI it sits above the client-facing deposit limit: the SIPA swaps a USDC or USDT funding into DAI before it deposits, so the cap check sees the DAI amount, so the DAI amount exceeds the sent dollar amount when DAI trades below peg, and the headroom keeps those deposits clearing
 - Aztec L2 deployment
 - The `TeeRegistry` that its enclave signatures are checked against. A registry accepts one PCR0, so a new enclave image needs new portals
 - Auto-generated Honk verifiers for the refund circuits, one per refund flow
 
-Enclave approval happens on-chain. Each registration verifies a Nitro attestation end-to-end against the AWS Nitro root CA via the on-chain `NitroValidator` and `CertManager`, and only binds an enclave if its PCR0 has been allow-listed. The owner's role is bootstrap-only: they approve a set of PCR0s during deployment, then **renounce** the ability to approve any further PCR0. Once renounced, the set of acceptable enclave images is final.
+Enclave approval happens on-chain, in the `TeeRegistry`. Each registration verifies a Nitro attestation end-to-end against the AWS Nitro root CA via the on-chain `NitroValidator` and `CertManager`, and registers an enclave only if it runs the registry's PCR0. The PCR0 is a constructor argument, so the set of acceptable enclave images is final.
 
 ### L2
 
@@ -167,16 +167,15 @@ A request may carry its portal domain as plaintext.
 This is done such that the enclave operator can decide whether he wants to serve a given ERC20 token.
 The enclave code asserts that the plaintext domain matches the sealed portal domain.
 
-There is exactly one RPC the enclave answers in plaintext: `getAttestation`, which returns the COSE-Sign1 Nitro attestation containing the two pubkeys and PCR0. A fresh attestation only proves that some PCR0 enclave generated a given set of keys, so the source of truth for whether the portal trusts a given signer is the L1 portal's binding map: only enclaves whose registration succeeded on L1 appear there. Users look up signers there before sealing requests to them.
+There is exactly one RPC the enclave answers in plaintext: `getAttestation`, which returns the COSE-Sign1 Nitro attestation containing the two pubkeys and PCR0. A fresh attestation only proves that some PCR0 enclave generated a given set of keys, so the source of truth for whether the portal trusts a given signer is its `TeeRegistry`: only enclaves whose registration succeeded there count.
 
 ### TEE registration
 
 Registration of a new enclave on L1 is a multi-step process driven by anyone (typically the operator). It happens in stages because verifying a full Nitro attestation on-chain in a single transaction does not fit under the EIP-7883 per-tx gas limit. The conceptual steps are:
 
-1. The owner has previously allow-listed the enclave's PCR0 measurement
-2. The Nitro CA chain (root → cabundle intermediates → enclave leaf) is verified one cert at a time and cached
-3. The COSE-Sign1 attestation body is hashed and verified against the cached leaf, also cached
-4. A single inline `registerTee` call ties everything together: it reparses the attestation, asserts the PCR0 is allow-listed and recent, recomputes the `user_data` preimage from the caller-supplied keys and checks it against the attestation, verifies the secp256k1 pubkey is on-curve so the L2 verification wrapper's preconditions hold, derives the enclave's L1 eth address from the pubkey via keccak (used as the storage key for the binding and as the ECDSA-recover identity for L1 withdrawal signatures), stores the binding, and emits an L1→L2 message announcing the new signer
+1. The Nitro CA chain (root → cabundle intermediates → enclave leaf) is verified one cert at a time and cached
+2. The COSE-Sign1 attestation body is hashed and verified against the cached leaf, also cached
+3. `TeeRegistry.registerTee` checks that the attestation is recent, comes from the registry's PCR0, and commits to the given keys. It then registers the enclave under the L1 address of its signing key and sends an L1→L2 message that announces the new signer
 
 The enclave's registration is finished only once its message is in the L1→L2 tree of a proven L2 block. Before that happens a signature from that enclave will not be accepted.
 
@@ -185,7 +184,7 @@ The enclave spends a note only if a registered enclave signed it. To check this,
 ### TEE signature verification on L1
 
 Every L1-bound TEE signature is an ECDSA signature over a SHA-256 digest.
-The portal rebuilds the digest preimage from its public inputs (always a 1-byte `domain` tag naming the flow, an `archiveRoot` where the flow is anchored to L2 state, and its `TeeRegistry` where the flow checks a signer's registration), recovers the signer's L1 eth address via `ecrecover`, and asserts that address sits in the registered-enclave set populated by `registerTee`.
+The portal rebuilds the digest preimage from its public inputs (always a 1-byte `domain` tag naming the flow, an `archiveRoot` where the flow is anchored to L2 state, and its `TeeRegistry` where the flow checks a signer's registration), recovers the signer's L1 eth address via `ecrecover`, and asserts that its `TeeRegistry` registered that address.
 The `domain` tag (`WITHDRAWAL_FINALIZED` for normal withdrawal finalisation, distinct values for each refund flow) prevents a signature constructed for one operation from being replayed against another.
 
 ```text
@@ -200,9 +199,9 @@ The `domain` tag (`WITHDRAWAL_FINALIZED` for normal withdrawal finalisation, dis
                                         ▼
                                  enclave address
                                         │
-                                        │  membership in
+                                        │  registered on
                                         ▼
-                            registered-enclave set
+                                  TeeRegistry
 ```
 
 This recipe applies uniformly to every L1 co-signature the portal checks: the per-withdrawal `WITHDRAWAL_FINALIZED` signature at normal withdrawal finalisation, and the per-flow refund signatures the portal checks alongside each refund circuit's Noir proof.
@@ -413,7 +412,7 @@ The archive root and these numbers are the only pinned state. This frozen archiv
 
 After the portal is frozen, `deposit` is closed. Withdrawals from any checkpoint up to and including the freeze checkpoint settle through the ordinary `withdraw` flow — the L2 already processed them, so they need no recovery circuit. Withdrawals that postdate the freeze are rejected, since their state was never covered by the frozen archive. The other recovery flows below (unprocessed deposits, frozen deposits, frozen notes) handle funds the L2 never turned into a consumable withdrawal message.
 
-Freezing itself is permissionless **once the registry has switched to a new canonical rollup**: anyone can call it. The owner can also force a freeze, used to handle emergencies (mint/transfer vulnerabilities discovered, etc.). The standard deployment flow renounces portal ownership right after it approves the enclave PCR0, so on a deployed portal the owner path no longer exists and only the permissionless path remains. Freeze is one-shot — there is no unfreeze.
+Freezing is permissionless **once the registry has switched to a new canonical rollup**: anyone can call it. Freeze is one-shot — there is no unfreeze.
 
 ### Recovering stuck funds
 

@@ -4,7 +4,7 @@
 # the boot bundle (this script + agents + the systemd units) from S3.
 #
 # Unlike the retired SSM staging flow, the host never builds the EIF: it downloads the exact
-# artifact the deploy measured locally, so the running PCR0 is the allow-listed one by construction.
+# artifact the deploy measured locally, so the running PCR0 is the TeeRegistry's by construction.
 #
 # Consumes /etc/default/oxide-tee-fleet:
 #   DEPLOYMENT_ENV_NAME VERSION AWS_DEFAULT_REGION      identity + region

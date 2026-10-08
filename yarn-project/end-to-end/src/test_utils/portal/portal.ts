@@ -33,6 +33,7 @@ import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import type { GetContractReturnType } from 'viem';
 
+import { makeRollupNonCanonical } from '../rollup/make_rollup_non_canonical.js';
 import { findPasskeyTestAccount } from '../rollup/passkey_accounts.js';
 import type { RollupSetup } from '../rollup/rollup_setup.js';
 import { LocalEnclave } from '../tee/local_enclave.js';
@@ -320,7 +321,6 @@ export class Portal {
   async registerPeerSigner(): Promise<LocalEnclave> {
     const peer = LocalTeeSigner.random(this.portalDomain);
     const registrationLeafIndex = await registerTeeSigner({
-      portal: this.portal,
       teeRegistry: this.teeRegistry,
       rollupSetup: this.rollupSetup,
       attestation: this.attestation,
@@ -348,6 +348,7 @@ export class Portal {
    * only way out. Returns the freeze archive root the portal captured.
    */
   async freeze(): Promise<Fr> {
+    await makeRollupNonCanonical(this.rollupSetup);
     await this.portal.freeze({ waitForReceipt: true });
     return await this.getFrozenArchiveRoot();
   }

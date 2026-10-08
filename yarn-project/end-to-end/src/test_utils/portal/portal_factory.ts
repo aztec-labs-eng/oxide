@@ -24,7 +24,6 @@ import {
 } from '@oxide/l1-contracts';
 import { publishOxideToken } from '@oxide/oxide-client/token.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
-import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
@@ -175,6 +174,9 @@ export interface DeployedPortalL1Contracts {
   fpcFunderAddress: EthAddress;
 }
 
+/** Every test portal's transaction amount cap, and its token's `maxNoteAmount`. */
+export const TX_AMOUNT_CAP = 2583n * 10n ** 18n;
+
 /**
  * Produces independent portals on top of a shared `RollupSetup`. Each portal has its own L1 deployments
  * (TestERC20, Refund HonkVerifier, OxidePortal), its own L2 `OxideTokenContract`,
@@ -208,7 +210,7 @@ export class PortalFactory {
    *   1. Deploys L1 portal contracts (TestERC20, real Refund HonkVerifier, OxidePortal).
    *   2. Publishes the L2 `OxideTokenContract` bound to the freshly-deployed portal.
    *   3. Calls `portal.initialize` with the L2 portal address.
-   *   4. Constructs a fresh TEE signer, registers it on the L1 portal and `TeeRegistry`, and waits for the
+   *   4. Constructs a fresh TEE signer, registers it on the `TeeRegistry`, and waits for the
    *      registration message to be in the L1 -> L2 tree.
    *   5. Mints `mintAmount` underlying ERC20 to the L1 deployer and approves the portal.
    *
@@ -331,8 +333,6 @@ export class PortalFactory {
       owner,
       fpcFunder: fpcFunderAddress,
       fpcFundingCut,
-      certManager: certManagerAddress,
-      nitroValidator: nitroValidatorAddress,
       teeRegistry: teeRegistry.address,
       underlying: EthAddress.fromString(token.address),
       registry: registryAddress,
@@ -342,6 +342,7 @@ export class PortalFactory {
         frozenDeposit: frozenDepositRefundVerifierAddress,
         unprocessedDeposit: unprocessedDepositRefundVerifierAddress,
       },
+      txAmountCap: TX_AMOUNT_CAP,
       rate,
       globalLimit,
     });
@@ -403,7 +404,6 @@ export class PortalFactory {
     const linkedSigner = draftSigner.withPortalLink(portalDomain);
 
     const registrationLeafIndex = await registerTeeSigner({
-      portal,
       teeRegistry,
       rollupSetup: this.rollupSetup,
       attestation,

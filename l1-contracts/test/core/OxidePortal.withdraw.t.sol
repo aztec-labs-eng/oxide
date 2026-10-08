@@ -258,7 +258,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     givenTeeIsRegistered("tee-over-cap")
   {
     WithdrawParams memory p = _defaultWithdrawParams();
-    p.amount = OxideConstants.TX_AMOUNT_CAP + 1;
+    p.amount = TX_AMOUNT_CAP + 1;
     bytes32[] memory path = _dummyPath();
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
@@ -406,7 +406,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 1;
     _setCheckpoint(2);
-    _freezeAsOwner();
+    _freeze();
 
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
@@ -501,7 +501,7 @@ contract OxidePortalWithdrawFpcCutTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 1;
     _setCheckpoint(2);
-    _freezeAsOwner();
+    _freeze();
 
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);

@@ -82,8 +82,6 @@ export async function resolveLabel(
     owner: config.owner as Address,
     ...(config.postDeployOwner ? { postDeployOwner: config.postDeployOwner as Address } : {}),
     token,
-    certManager: spec.l1.certManager.address as Address,
-    nitroValidator: spec.l1.nitroValidator.address as Address,
     teeRegistry: teeRegistry.address,
     priceFeed: spec.l1.priceFeed.address as Address,
     registry,
@@ -93,6 +91,7 @@ export async function resolveLabel(
     sipaFactory: context.contracts.sipaFactory.address as Address,
     fpcBeneficiary: beneficiary as Hex,
     fpcFundingCut: BigInt(config.fpcFundingCut),
+    txAmountCap: BigInt(config.caps.txAmountCap),
     rate: BigInt(config.caps.rate),
     globalLimit: BigInt(config.caps.globalLimit),
     depositConfig: {
@@ -127,6 +126,7 @@ export async function resolveLabel(
     name,
     symbol,
     decimals,
+    maxNoteAmount: config.caps.txAmountCap,
   });
   return {
     version,
@@ -322,7 +322,7 @@ export function tupleDependencies(args: {
   dependencies.registrationSIPAImplementation = [external.nameRegistry, ...environmentBindings];
   dependencies.updateMetadataSIPAImplementation = [external.nameRegistry, ...environmentBindings];
   dependencies.fpcFunder = [rollupId, external.token, external.priceFeed];
-  dependencies.portal = [rollupId, external.token, external.certManager, external.nitroValidator, teeRegistryId];
+  dependencies.portal = [rollupId, external.token, teeRegistryId];
   dependencies.depositSubsidy = [external.priceFeed, external.sipaFactory];
   dependencies.withdrawalSubsidy = [external.priceFeed];
   return dependencies;

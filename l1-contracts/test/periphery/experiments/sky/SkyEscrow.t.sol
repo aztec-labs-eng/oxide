@@ -426,8 +426,7 @@ contract SkyEscrowTest is SkyTestBase {
     SkyEscrow.Args memory args = _args(0);
     address escrow = escrowFactory.predictEscrowAddress(args);
     dai.mint(escrow, 50e18);
-    vm.prank(OWNER);
-    sUsdsPortal.freeze();
+    _freezePortal(sUsdsPortal);
 
     vm.expectRevert(CoreErrors.OxidePortal__FrozenPortal.selector);
     escrowFactory.deployAndExecute(args);
@@ -474,8 +473,7 @@ contract SkyEscrowTest is SkyTestBase {
     SkyEscrow.Args memory args = _args(1);
     address escrow = escrowFactory.predictEscrowAddress(args);
     dai.mint(escrow, 50e18);
-    vm.prank(OWNER);
-    portal.freeze();
+    _freeze();
 
     vm.prank(RELAYER);
     vm.expectRevert(CoreErrors.OxidePortal__FrozenPortal.selector);
@@ -716,8 +714,6 @@ contract SkyEscrowTest is SkyTestBase {
     capped = new OxidePortal(
       OWNER,
       OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: _cut}),
-      certManager,
-      nitroValidator,
       teeRegistry,
       IERC20(_underlying),
       IRegistry(address(registry)),
@@ -727,10 +723,11 @@ contract SkyEscrowTest is SkyTestBase {
         frozenDeposit: IVerifier(address(frozenDepositRefundVerifier)),
         unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
       }),
+      TX_AMOUNT_CAP,
       RATE,
       CAPPED_GLOBAL_LIMIT
     );
-    _initializeAndRegister(capped, _l2Portal);
+    _initializePortal(capped, _l2Portal);
   }
 
   function _recoverDai(SkyEscrowFactory _factory, SkyEscrow.Args memory _escrowArgs, uint256 _amount) internal {
