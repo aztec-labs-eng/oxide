@@ -69,11 +69,10 @@ changed and `current.json` still names the revision prepare saw.
 
 Relayer deployment uses TypeScript commands `relayer_prepare`,
 `relayer_check_inputs`, `relayer_check_secrets`,
-`relayer_publish_image`, `relayer_start`, `relayer_restart`, `relayer_check`,
-`relayer_publish_deployed`, and `relayer_publish_verified` for receipt
+`relayer_publish_image`, `relayer_start`, `relayer_check`, and
+`relayer_publish_verified` for receipt
 resolution, validation, AWS operations, and receipt publication. Bash scripts `build_relayer_image`,
-`apply_relayer_foundation`, `apply_relayer_runtime`, and
-`set_relayer_submission` handle CLI build/apply sequencing. See the
+`apply_relayer_foundation`, and `apply_relayer_runtime` handle CLI build/apply sequencing. See the
 [relayer deployment guide](../infra/relayer/README.md) for the local order.
 
 Shell commands: `build_enclave`, `publish_enclave`, `check_tee_eif`,

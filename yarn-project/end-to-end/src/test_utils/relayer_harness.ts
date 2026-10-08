@@ -63,7 +63,7 @@ export interface RelayerHarnessStartArgs {
   historical?: RelayerHarnessDeployment[];
   config: Omit<
     RunConfig,
-    'deploymentEnvManifestUrl' | 'portal' | 'excludePortals' | 'disableExecution' | 'aztecNodeUrl' | 'state' | 'sdnUrl'
+    'deploymentEnvManifestUrl' | 'portal' | 'excludePortals' | 'aztecNodeUrl' | 'state' | 'sdnUrl'
   >;
   teeSigner?: TeeSigner;
   /**
@@ -137,7 +137,6 @@ export class RelayerHarness {
         deploymentEnvManifestUrl: deploymentEnvManifestPath,
         portal: EthAddress.fromString(args.deployment.portal),
         excludePortals: [],
-        disableExecution: false,
         aztecNodeUrl: nodeHttpServer.url,
         ...(proverNodeHttpServer
           ? { proverNodeUrl: proverNodeHttpServer.url, proverNodeApiKey: PROVER_NODE_API_KEY }

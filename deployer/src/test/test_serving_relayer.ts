@@ -16,9 +16,8 @@ function addRelayer(store: TestCatalog, id: string, values: Record<string, unkno
     requires: {}, l1ChainId: 11155111, majorVersion: '1', manifestUrl: `https://${id}.example/releases.json`,
     portal, rollupVersion: l2.rollupVersion, policy: {}, image: {}, foundation: {}, runtime: {}, ...values,
   };
-  const deployed = store.addRecord(relayerUnit, id, { ...base, stage: 'deployed' }, { current: false });
-  return store.addRecord(relayerUnit, id, { ...base, stage: 'verified', deployed,
-    signerAddress: hex('a', 40), readiness: { submission: true }, servedPortals: [portal], ...values });
+  return store.addRecord(relayerUnit, id, { ...base, stage: 'verified',
+    signerAddress: hex('a', 40), readiness: { ready: true }, servedPortals: [portal], ...values });
 }
 
 test('serving relayer discovery selects policy matches and preserves the verified snapshot', async () => {
@@ -31,6 +30,25 @@ test('serving relayer discovery selects policy matches and preserves the verifie
     assert.deepEqual(await servingRelayer(store, entry), { ref, inSnapshot: false });
     assert.equal(await servingRelayer(store, { ...entry, portal: hex('b', 40) }), null);
     assert.equal(await servingRelayer(store, { ...entry, rollupVersion: '42' }), null);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test('a legacy verified receipt remains discoverable until its next deploy replaces it', async () => {
+  const store = memoryStore();
+  const deployedSha = 'f'.repeat(64);
+  const ref = addRelayer(store, 'rly-legacy', {
+    deployed: {
+      path: `oxide-poc/dev/deployments/relayer/rly-legacy/${deployedSha}.json`,
+      sha256: deployedSha,
+    },
+    readiness: { submission: true },
+  });
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = (async () => Response.json(manifest([release]))) as typeof fetch;
+  try {
+    assert.deepEqual(await servingRelayer(store, entry), { ref, inSnapshot: true });
   } finally {
     globalThis.fetch = previousFetch;
   }

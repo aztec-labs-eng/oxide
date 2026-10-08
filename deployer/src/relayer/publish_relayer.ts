@@ -19,7 +19,6 @@ import {
 import {
   publishRelayerReceipt,
   readRelayerCurrent,
-  deployedRelayer,
   requireRelayerAnchor,
 } from './relayer_record.js';
 import { checkRelayer } from './relayer_runtime.js';
@@ -40,13 +39,13 @@ function signerAddress(config: Config, foundation: Json): string {
     .toLowerCase();
 }
 
-export async function publishDeployedRelayer(args: string[]): Promise<void> {
-  const ctx = context(args, 'relayer_publish_deployed CONFIG_JSON OUT_DIR');
+export async function publishVerifiedRelayer(args: string[]): Promise<void> {
+  const ctx = context(args, 'relayer_publish_verified CONFIG_JSON OUT_DIR');
   const { config, out } = ctx;
   const store = s3Store(config.catalog_bucket, config.environment);
   const previous = readRelayerCurrent(store, config.relayer_id);
   requireRelayerAnchor(previous, deployEnvironment(config.environment).chain.chainId, config.rollup_version);
-  await checkRelayer([ctx.configFile, out, 'sync']);
+  const servedPortals = await checkRelayer([ctx.configFile, out]);
   const foundation = outputValues(outputs(ctx, 'foundation'));
   const runtime = outputValues(outputs(ctx, 'runtime'));
   const image = record(parseJson(readFileSync(path.join(out, 'relayer-image.json')), 'relayer image'), 'relayer image');
@@ -64,51 +63,6 @@ export async function publishDeployedRelayer(args: string[]): Promise<void> {
     ctx,
     store,
     {
-      stage: 'deployed',
-      requires: {},
-      l1ChainId: deployEnvironment(config.environment).chain.chainId,
-      majorVersion: config.major_version,
-      manifestUrl: config.manifest_url,
-      portal: config.portal,
-      rollupVersion: config.rollup_version,
-      policy: config.policy,
-      sourceCommit,
-      image,
-      foundation,
-      runtime,
-      submissionEnabled: runtime.submission_enabled === true,
-      checkedAt: new Date().toISOString(),
-    },
-    previous,
-  );
-}
-
-export async function publishVerifiedRelayer(args: string[]): Promise<void> {
-  const ctx = context(args, 'relayer_publish_verified CONFIG_JSON OUT_DIR');
-  const { config, out } = ctx;
-  const store = s3Store(config.catalog_bucket, config.environment);
-  const current = readRelayerCurrent(store, config.relayer_id);
-  requireValue(current, 'relayer activation requires a deployed relayer receipt');
-  const { ref: deployedRef, record: deployed } = deployedRelayer(store, config.relayer_id);
-  requireValue(deployed.majorVersion === config.major_version && deployed.portal === config.portal &&
-    deployed.rollupVersion === config.rollup_version && deployed.manifestUrl === config.manifest_url &&
-    JSON.stringify(deployed.policy) === JSON.stringify(config.policy),
-    'activation config differs from the deployed relayer');
-  const servedPortals = await checkRelayer([ctx.configFile, out, 'submission']);
-  const foundation = outputValues(outputs(ctx, 'foundation'));
-  const runtime = outputValues(outputs(ctx, 'runtime'));
-  const image = record(deployed.image, 'deployed relayer image');
-  requireValue(
-    runtime.submission_enabled === true &&
-      runtime.image_uri === image.image &&
-      runtime.manifest_url === config.manifest_url && runtime.portal === config.portal &&
-      runtime.rollup_version === config.rollup_version && runtimePolicyMatches(runtime, config),
-    'relayer runtime differs from deployed image, manifest, Portal, L2, policy, or mode',
-  );
-  publishRelayerReceipt(
-    ctx,
-    store,
-    {
       stage: 'verified',
       requires: {},
       l1ChainId: deployEnvironment(config.environment).chain.chainId,
@@ -118,14 +72,13 @@ export async function publishVerifiedRelayer(args: string[]): Promise<void> {
       rollupVersion: config.rollup_version,
       policy: config.policy,
       servedPortals,
-      deployed: deployedRef,
-      sourceCommit: cleanCommit(),
+      sourceCommit,
       signerAddress: signerAddress(config, foundation),
       image,
       foundation,
       runtime,
-      readiness: { submission: true, checkedAt: new Date().toISOString() },
+      readiness: { ready: true, checkedAt: new Date().toISOString() },
     },
-    current,
+    previous,
   );
 }

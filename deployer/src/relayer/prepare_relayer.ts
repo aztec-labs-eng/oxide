@@ -10,31 +10,20 @@ import { deployEnvironment } from '../lib/environment.js';
 import { aztecNodeUrlParameter, registryL2 } from '../lib/l2.js';
 import { s3Store } from '../lib/unit_record.js';
 import { aws, configAt, context, field, save, secretValue, state } from './common.js';
-import { deployedRelayer, readRelayerCurrent, requireRelayerAnchor } from './relayer_record.js';
+import { readRelayerCurrent, requireRelayerAnchor } from './relayer_record.js';
 import { addressList, pinnedRelease, readReleases, selectReleases, type Release } from './selection.js';
 
 export async function prepareRelayer(args: string[]): Promise<void> {
   const [configFile, out, majorArg, portalArg, ...extra] = args;
-  requireValue(configFile && out && majorArg && !extra.length && (majorArg === 'from-deployed' ? !portalArg : !!portalArg),
-    'usage: relayer_prepare CONFIG_JSON OUT_DIR MAJOR_VERSION PORTAL | from-deployed');
+  requireValue(configFile && out && majorArg && portalArg && !extra.length,
+    'usage: relayer_prepare CONFIG_JSON OUT_DIR MAJOR_VERSION PORTAL');
   const target = deployEnvironment();
   const environment = target.name;
   const relayerId = field(process.env.RELAYER_ID, 'RELAYER_ID');
   const bucket = field(process.env.RELEASE_BUCKET, 'RELEASE_BUCKET');
   const store = s3Store(bucket, environment);
-  let majorVersion = majorArg;
+  const majorVersion = majorArg;
   let portal = portalArg;
-  if (majorArg === 'from-deployed') {
-    const deployed = deployedRelayer(store, relayerId);
-    const expected = process.env.EXPECTED_DEPLOYED_REFERENCE;
-    if (expected) {
-      const parsed = JSON.parse(expected);
-      requireValue(parsed.path === deployed.ref.path && parsed.sha256 === deployed.ref.sha256,
-        'deployed relayer reference differs from expected');
-    }
-    majorVersion = field(deployed.record.majorVersion, 'deployed major version');
-    portal = field(deployed.record.portal, 'deployed Portal', address);
-  }
   field(majorVersion, 'major version', /^(0|[1-9][0-9]*)$/);
   portal = field(portal, 'Portal', address).toLowerCase();
   const manifest = `https://${target.domain}/v${majorVersion}/${environment}/releases.json`;

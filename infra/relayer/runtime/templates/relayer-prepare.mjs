@@ -81,27 +81,21 @@ export function prepare({
   if (!isMount(stateDir)) throw new Error('Relayer state volume is not mounted');
 
   const secrets = bootstrap.secret_arns;
-  const submissionEnabled = release.submission_enabled;
-  if (typeof submissionEnabled !== 'boolean') throw new Error('Invalid submission setting');
   const lines = [
     envLine('AWS_REGION', region),
     envLine('READ_L1_RPC_URL', secret(run, secrets['l1-rpc-url'], region)),
     envLine('AZTEC_NODE_URL', variable(run, bootstrap.aztec_node_url_parameter, region)),
-    envLine('OXIDE_RELAYER_MODES', submissionEnabled ? 'l1-operations,fpc-funding' : 'l1-operations'),
-    envLine('DISABLE_EXECUTION', submissionEnabled ? 'false' : 'true'),
+    envLine('OXIDE_RELAYER_MODES', 'l1-operations,fpc-funding'),
     envLine('OXIDE_RELAYER_STATE_PATH', '/data/oxide-relayer-{portal}.sqlite3'),
     envLine('OXIDE_DEPLOYMENT_ENV_MANIFEST_URL', manifestUrl),
     envLine('OXIDE_PORTAL', release.portal.toLowerCase()),
+    envLine('OXIDE_RELAYER_SIGNER', 'env'),
+    envLine('L1_PRIVATE_KEY', secret(run, secrets['l1-private-key'], region)),
   ];
   if (payoutTokens) lines.push(envLine('OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS', payoutTokens));
   if (excludePortals) lines.push(envLine('OXIDE_RELAYER_EXCLUDE_PORTALS', excludePortals));
   if (release.allow_unprofitable) lines.push(envLine('OXIDE_RELAYER_ALLOW_UNPROFITABLE', 'true'));
   lines.push(envLine('AZTEC_NODE_API_KEY', secret(run, secrets['aztec-node-api-key'], region)));
-  if (submissionEnabled) {
-    lines.push(envLine('OXIDE_RELAYER_SIGNER', 'env'));
-    lines.push(envLine('L1_PRIVATE_KEY', secret(run, secrets['l1-private-key'], region)));
-  }
-
   mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
   atomicWrite(`${runtimeDir}/runtime.env`, lines.join(''));
   atomicWrite(`${runtimeDir}/image-uri`, `${release.image_uri}\n`);

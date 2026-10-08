@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   deploy:
-    name: Deploy relayer and verify discovery
+    name: Deploy and verify relayer
     outputs:
       ref: ${{ steps.receipt.outputs.ref }}
     runs-on: [self-hosted, linux, x64, gantry-oxide-builder]
@@ -127,15 +127,15 @@ jobs:
         run: corepack yarn deploy relayer_publish_image "$RUNNER_TEMP/relayer"
       - name: Apply relayer runtime
         run: bash deployer/bash/relayer/apply_relayer_runtime.sh "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
-      - name: Start relayer discovery
+      - name: Start relayer
         run: corepack yarn deploy relayer_start "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
-      - name: Check discovery and publish deployed relayer receipt
+      - name: Check readiness and publish verified relayer receipt
         run: |
-          corepack yarn deploy relayer_publish_deployed "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" \
-            > "$RUNNER_TEMP/relayer/deployed-ref.json"
-      - name: Export deployed relayer receipt
+          corepack yarn deploy relayer_publish_verified "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" \
+            > "$RUNNER_TEMP/relayer/verified-ref.json"
+      - name: Export verified relayer receipt
         id: receipt
-        run: bash deployer/bash/shared/write_ref_output.sh "$RUNNER_TEMP/relayer/deployed-ref.json" ref
+        run: bash deployer/bash/shared/write_ref_output.sh "$RUNNER_TEMP/relayer/verified-ref.json" ref
       - uses: actions/upload-artifact@v4
         if: always()
         with:

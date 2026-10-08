@@ -16,7 +16,6 @@ resource "aws_ssm_parameter" "release" {
     portal             = lower(var.portal)
     payout_tokens      = var.policy.payoutTokens
     exclude_portals    = var.policy.excludePortals
-    submission_enabled = var.submission_enabled
     allow_unprofitable = var.allow_unprofitable
   })
   description = "Nonsecret relayer release settings; never put credentials in this parameter"
