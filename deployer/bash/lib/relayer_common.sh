@@ -15,18 +15,17 @@ relayer_load() {
     (.relayer_id | type == "string" and test("^[a-z0-9]([a-z0-9-]*[a-z0-9])?$") and length <= 32) and
     (.aws_region | type == "string" and test("^[a-z]{2}-[a-z]+-[0-9]$")) and
     (.state_bucket | type == "string" and test("^[a-z0-9][a-z0-9.-]{2,62}$")) and
-    (.catalog_bucket | type == "string" and test("^[a-z0-9][a-z0-9.-]{2,62}$")) and
-    (.portal_address | type == "string" and test("^0x[0-9a-fA-F]{40}$")) and
-    (.receipts | type == "object" and ([.bridge, .channel, .fleet] | all(. as $ref |
-      ($ref | type == "object") and ($ref.sha256 | type == "string" and test("^[0-9a-f]{64}$")) and
-      ($ref.path | type == "string" and endswith("/" + $ref.sha256 + ".json"))))) and
-    ((.deployment_env_manifest_url // "https://unset/") | type == "string" and test("^https://[^/@?#]+($|/)") and (contains("@") | not))
+    (.portal | type == "string" and test("^0x[0-9a-fA-F]{40}$")) and
+    (.major_version | type == "string" and test("^(0|[1-9][0-9]*)$")) and
+    (.rollup_version | type == "string" and test("^(0|[1-9][0-9]*)$")) and
+    (.manifest_url | type == "string" and test("^https://[^/@?#]+($|/)") and (contains("@") | not)) and
+    (.policy | type == "object")
   ' "$relayer_config" >/dev/null || { echo 'Invalid relayer deployment config' >&2; return 2; }
   relayer_environment=$(jq -er '.environment' "$relayer_config")
   relayer_id=$(jq -er '.relayer_id' "$relayer_config")
   relayer_region=$(jq -er '.aws_region' "$relayer_config")
   relayer_bucket=$(jq -er '.state_bucket' "$relayer_config")
-  relayer_portal=$(jq -er '.portal_address | ascii_downcase' "$relayer_config")
+  relayer_portal=$(jq -er '.portal | ascii_downcase' "$relayer_config")
   relayer_foundation_key="relayer/$relayer_environment/$relayer_id/foundation/terraform.tfstate"
   relayer_runtime_key="relayer/$relayer_environment/$relayer_id/runtime/terraform.tfstate"
   [[ -z ${TARGET_ENVIRONMENT:-} || $TARGET_ENVIRONMENT == "$relayer_environment" ]] || { echo 'Workflow environment differs from config' >&2; return 2; }
@@ -52,8 +51,7 @@ relayer_tf_outputs() {
 }
 
 # relayer_check_outputs KIND FILE [previous]: checks Terraform outputs against this relayer. Applied runtime state must
-# serve the configured Portal. Previous runtime state may serve another: a relayer is anchored to its channel, so the
-# same ID moves to a new bridge on its L2, and prepare_relayer has already checked that anchor.
+# serve the configured Portal. Previous runtime state may carry another pin on the same L2.
 relayer_check_outputs() {
   local kind=$1 file=$2 state=${3:-applied}
   [[ $(jq -er '.environment.value' "$file") == "$relayer_environment" ]] || { echo "$kind environment mismatch" >&2; return 1; }
@@ -61,7 +59,7 @@ relayer_check_outputs() {
   if [[ $kind == runtime && $state == previous ]]; then
     return 0
   elif [[ $kind == runtime ]]; then
-    [[ $(jq -er '.portal_address.value | ascii_downcase' "$file") == "$relayer_portal" ]] || { echo 'Relayer ID is bound to a different Portal' >&2; return 1; }
+    [[ $(jq -er '.portal.value | ascii_downcase' "$file") == "$relayer_portal" ]] || { echo 'Runtime Portal differs from prepared Portal' >&2; return 1; }
   else
     [[ $(jq -er '.aws_region.value' "$file") == "$relayer_region" ]] || { echo 'Foundation region mismatch' >&2; return 1; }
   fi

@@ -3,24 +3,23 @@ import path from 'node:path';
 
 import { address, parseJson, record, requireValue, root, run, stringField } from '../lib/commands.js';
 import { environmentName } from '../lib/environment.js';
-import { type CatalogRef } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
-import { parseRevisionRef, sameRef } from '../lib/unit_record.js';
+import { rollupVersionPattern } from '../lib/environment.js';
+import { addressList, type Policy } from './selection.js';
 
 export type Json = Record<string, unknown>;
-export type Receipts = { bridge: CatalogRef; channel: CatalogRef; fleet: CatalogRef };
 export type Config = Json & {
   environment: string;
   relayer_id: string;
   aws_region: string;
   state_bucket: string;
   catalog_bucket: string;
-  catalog_prefix: string;
   aztec_node_url_parameter: string;
-  catalog_kms_key_arn: string;
-  portal_address: string;
-  receipts: Receipts;
-  deployment_env_manifest_url?: string;
+  major_version: string;
+  manifest_url: string;
+  portal: string;
+  rollup_version: string;
+  policy: Policy;
 };
 export type Context = { config: Config; configFile: string; out: string };
 
@@ -42,13 +41,18 @@ export function configAt(file: string): Config {
   const aws_region = field(data.aws_region, 'AWS region', /^[a-z]{2}-[a-z]+-[0-9]$/);
   const state_bucket = field(data.state_bucket, 'state bucket', /^[a-z0-9][a-z0-9.-]{2,62}$/);
   const catalog_bucket = field(data.catalog_bucket, 'catalog bucket', /^[a-z0-9][a-z0-9.-]{2,62}$/);
-  const catalog_prefix = field(data.catalog_prefix, 'catalog prefix', /^[A-Za-z0-9/._-]+\/$/);
   const aztec_node_url_parameter = field(data.aztec_node_url_parameter, 'Aztec node URL parameter', /^\/[A-Za-z0-9/._-]+$/);
-  const catalog_kms_key_arn = field(data.catalog_kms_key_arn, 'catalog KMS key', /^arn:aws:kms:/);
-  const portal_address = field(data.portal_address, 'Portal', address).toLowerCase();
-  const receipts = parseReceipts(data.receipts, environment);
-  const deployment_env_manifest_url =
-    data.deployment_env_manifest_url === undefined ? undefined : manifestUrl(data.deployment_env_manifest_url);
+  const major_version = field(data.major_version, 'major version', /^(0|[1-9][0-9]*)$/);
+  const manifest_url = manifestUrl(data.manifest_url);
+  const portal = field(data.portal, 'Portal', address).toLowerCase();
+  const rollup_version = field(data.rollup_version, 'rollup version', rollupVersionPattern);
+  const rawPolicy = record(data.policy, 'relayer policy');
+  const payoutTokens = addressList(rawPolicy.payoutTokens, 'payout tokens');
+  const excludePortals = addressList(rawPolicy.excludePortals, 'exclude Portals');
+  const policy: Policy = {
+    ...(payoutTokens ? { payoutTokens } : {}),
+    ...(excludePortals ? { excludePortals } : {}),
+  };
   requireValue(
     !process.env.TARGET_ENVIRONMENT || process.env.TARGET_ENVIRONMENT === environment,
     'workflow environment differs from config',
@@ -65,12 +69,12 @@ export function configAt(file: string): Config {
     aws_region,
     state_bucket,
     catalog_bucket,
-    catalog_prefix,
     aztec_node_url_parameter,
-    catalog_kms_key_arn,
-    portal_address,
-    receipts,
-    ...(deployment_env_manifest_url ? { deployment_env_manifest_url } : {}),
+    major_version,
+    manifest_url,
+    portal,
+    rollup_version,
+    policy,
   };
 }
 
@@ -82,19 +86,6 @@ export function manifestUrl(value: unknown): string {
     'manifest URL must be credential-free HTTPS',
   );
   return text;
-}
-
-export function parseReceipts(value: unknown, environment: string): Receipts {
-  const refs = record(value, 'receipt references');
-  return {
-    bridge: parseRevisionRef(refs.bridge, environment, 'bridge').ref,
-    channel: parseRevisionRef(refs.channel, environment, 'channel').ref,
-    fleet: parseRevisionRef(refs.fleet, environment, 'fleet').ref,
-  };
-}
-
-export function sameReceipts(a: Receipts, b: Receipts): boolean {
-  return (['bridge', 'channel', 'fleet'] as const).every(name => sameRef(a[name], b[name]));
 }
 
 export function context(args: string[], usage: string, extra = 0): Context {

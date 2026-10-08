@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import { bytes32, parseJson, record, requireValue, root, run } from '../lib/commands.js';
 import {
+  type Config,
   type Context,
   type Json,
   aws,
@@ -15,6 +16,7 @@ import {
   secretValue,
   state,
 } from './common.js';
+import { pinnedRelease, readReleases, selectReleases } from './selection.js';
 
 const instancePattern = /^i-[a-f0-9]+$/;
 
@@ -73,7 +75,7 @@ async function waitHost(config: { aws_region: string }, instance: string): Promi
   throw new Error('instance did not register with SSM: ' + instance);
 }
 
-async function ssm(config: { aws_region: string }, instance: string, commands: string[]): Promise<void> {
+async function ssm(config: { aws_region: string }, instance: string, commands: string[]): Promise<string> {
   const sent = aws(config, [
     'ssm',
     'send-command',
@@ -114,7 +116,7 @@ async function ssm(config: { aws_region: string }, instance: string, commands: s
       continue;
     }
     const result = record(parseJson(invocation.stdout, 'SSM invocation'), 'SSM invocation');
-    if (result.Status === 'Success') return;
+    if (result.Status === 'Success') return String(result.StandardOutputContent ?? '');
     if (['Failed', 'Cancelled', 'TimedOut', 'DeliveryTimedOut', 'ExecutionTimedOut'].includes(String(result.Status))) {
       throw new Error('SSM command failed: ' + String(result.StandardErrorContent ?? result.Status));
     }
@@ -175,14 +177,44 @@ export async function startRelayer(args: string[]): Promise<void> {
   const instance = field(outputValue(outputs(ctx, 'runtime'), 'instance_id'), 'instance ID', instancePattern);
   await waitHost(ctx.config, instance);
   // The host reads its release only on service start, so a redeploy onto a running relayer must restart it.
-  await ssm(ctx.config, instance, [
+  const started = await ssm(ctx.config, instance, [
     'set -e',
     'mountpoint -q /var/lib/oxide-relayer',
     'systemctl enable oxide-relayer.service',
     'systemctl restart oxide-relayer.service',
     'systemctl is-active --quiet oxide-relayer.service',
+    'date -d "$(systemctl show -p ActiveEnterTimestamp --value oxide-relayer.service)" +%s%3N',
   ]);
+  await requireWorkerStarts(ctx.config, field(outputValue(outputs(ctx, 'foundation'), 'log_group_name'), 'log group'),
+    field(started.trim().split('\n').at(-1), 'service start time', /^[0-9]{13}$/));
   console.log('Relayer service started on ' + instance);
+}
+
+export async function selectedPortals(config: Config): Promise<string[]> {
+  const entries = await readReleases(config.manifest_url);
+  const pinned = pinnedRelease(entries, config.portal);
+  requireValue(pinned.rollupVersion === config.rollup_version, 'pinned entry changed L2');
+  return selectReleases(entries, pinned, config.policy).selected.map(entry => entry.portal);
+}
+
+async function requireWorkerStarts(config: Config, group: string, since: string): Promise<string[]> {
+  const portals = await selectedPortals(config);
+  for (const portal of portals) {
+    let found = false;
+    for (let attempt = 0; attempt < 36; attempt++) {
+      const logs = aws(config, ['logs', 'filter-log-events', '--log-group-name', group,
+        '--filter-pattern', '"deployment worker started"', '--start-time', since]);
+      found = Array.isArray(logs.events) && logs.events.some(event => {
+        const message = record(event, 'log event').message;
+        return typeof message === 'string' && message.includes('deployment worker started') &&
+          message.toLowerCase().includes('portal=' + portal);
+      });
+      if (found) break;
+      await sleep(10_000);
+    }
+    requireValue(found, `no deployment worker started for ${portal}`);
+  }
+  return portals;
 }
 
 export async function restartRelayer(args: string[]): Promise<void> {
@@ -204,7 +236,10 @@ export type RelayerHost = {
   aws_region: string;
   environment: string;
   relayer_id: string;
-  portal_address: string;
+  portal: string;
+  manifest_url: string;
+  rollup_version: string;
+  policy: Config['policy'];
   cursor_age_alarm_seconds?: unknown;
 };
 
@@ -215,7 +250,7 @@ export async function requireRelayerRunning(
   foundation: Json,
   runtime: Json,
   mode: 'sync' | 'submission',
-): Promise<{ instance: string; group: string; age: number }> {
+): Promise<{ instance: string; group: string; age: number; portals: string[] }> {
   const instance = field(runtime.instance_id, 'instance ID', instancePattern);
   const image = field(runtime.image_uri, 'image URI', /^[A-Za-z0-9./_:@-]+$/);
   const group = field(foundation.log_group_name, 'log group');
@@ -228,11 +263,13 @@ export async function requireRelayerRunning(
     'mountpoint -q /var/lib/oxide-relayer',
     'systemctl is-active --quiet oxide-relayer.service',
     'test "$(cat /run/oxide-relayer/image-uri)" = ' + JSON.stringify(image),
-    'test "$(cat /run/oxide-relayer/portal-address)" = ' + JSON.stringify(config.portal_address),
+    'grep -qx ' + JSON.stringify('OXIDE_PORTAL=' + config.portal) + ' /run/oxide-relayer/runtime.env',
     'systemctl start oxide-relayer-probe.service',
   ];
   if (mode === 'submission') commands.push('grep -qx DISABLE_EXECUTION=false /run/oxide-relayer/runtime.env');
-  await ssm(config, instance, commands);
+  const running = await ssm(config, instance, [...commands,
+    'date -d "$(systemctl show -p ActiveEnterTimestamp --value oxide-relayer.service)" +%s%3N']);
+  const startedAt = field(running.trim().split('\n').at(-1), 'service start time', /^[0-9]{13}$/);
   const start = new Date(Date.now() - 120_000).toISOString();
   const maxAge = typeof config.cursor_age_alarm_seconds === 'number' ? config.cursor_age_alarm_seconds : 600;
   let healthy: number | undefined;
@@ -255,15 +292,16 @@ export async function requireRelayerRunning(
     await sleep(10_000);
   }
   requireValue(streams > 0, 'relayer has not written a CloudWatch log stream');
-  return { instance, group, age };
+  const portals = await requireWorkerStarts(config as Config, group, startedAt);
+  return { instance, group, age, portals };
 }
 
-export async function checkRelayer(args: string[]): Promise<void> {
+export async function checkRelayer(args: string[]): Promise<string[]> {
   const ctx = context(args, 'relayer_check CONFIG_JSON OUT_DIR sync|submission', 1);
   const mode = args[2];
   requireValue(mode === 'sync' || mode === 'submission', 'expected sync or submission check');
   state(ctx, 'both');
-  const { group, age } = await requireRelayerRunning(
+  const { group, age, portals } = await requireRelayerRunning(
     ctx.config,
     outputValues(outputs(ctx, 'foundation')),
     outputValues(outputs(ctx, 'runtime')),
@@ -325,4 +363,5 @@ export async function checkRelayer(args: string[]): Promise<void> {
     console.error('Verified operation ' + operation + ' in L1 transaction ' + verifiedTx);
   }
   console.error('Relayer ' + ctx.config.relayer_id + ' passed ' + mode + ' readiness checks (cursor age ' + age + 's)');
+  return portals;
 }

@@ -107,7 +107,8 @@ test('every literal copy of the ID and environment grammars matches the module',
 
 test('the coordinator checks every selected unit ID and rejects collisions', () => {
   const workflow = readFileSync(path.join(root, '.github/workflows/deploy-oxide.yml'), 'utf8');
-  assert.equal(workflow.split(`=~ ${unitIdPattern.source}`).length - 1, unitKinds.length + 1);
+  // Relayer IDs are checked by their own dispatch workflow; the coordinator no longer deploys them.
+  assert.equal(workflow.split(`=~ ${unitIdPattern.source}`).length - 1, unitKinds.length);
   assert.ok(workflow.includes('Duplicate unit ID: $id'));
 });
 
@@ -123,7 +124,7 @@ test('the coordinator derives default IDs from a short DNS tag', () => {
   for (const tag of ['', '-a', 'a-', 'A', 'a_b', 'a'.repeat(16)]) {
     assert.notEqual(spawnSync('bash', ['-c', tagCheck], { env: { UNIT_TAG: tag } }).status, 0, tag);
   }
-  for (const prefix of Object.values(unitPrefix)) {
+  for (const prefix of Object.values(unitPrefix).filter(prefix => prefix !== 'rly')) {
     assert.ok(workflow.includes(`format('${prefix}-{0}', inputs.unit_tag)`), `${prefix} does not use unit_tag`);
   }
   assert.ok(workflow.includes('unitTag: $unitTag'));

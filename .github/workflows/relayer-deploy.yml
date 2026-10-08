@@ -1,35 +1,6 @@
 name: Deploy relayer
 
 on:
-  workflow_call:
-    outputs:
-      ref:
-        value: ${{ jobs.deploy.outputs.ref }}
-    inputs:
-      environment:
-        required: true
-        type: string
-      relayer_id:
-        required: true
-        type: string
-      bridge_path:
-        required: true
-        type: string
-      bridge_sha256:
-        required: true
-        type: string
-      channel_path:
-        required: true
-        type: string
-      channel_sha256:
-        required: true
-        type: string
-      fleet_path:
-        required: true
-        type: string
-      fleet_sha256:
-        required: true
-        type: string
   workflow_dispatch:
     inputs:
       environment:
@@ -40,22 +11,12 @@ on:
         description: Stable ID for this relayer deployment
         required: true
         type: string
-      bridge_path:
+      major_version:
+        description: Major release version containing the public releases list
         required: true
         type: string
-      bridge_sha256:
-        required: true
-        type: string
-      channel_path:
-        required: true
-        type: string
-      channel_sha256:
-        required: true
-        type: string
-      fleet_path:
-        required: true
-        type: string
-      fleet_sha256:
+      portal:
+        description: Portal to pin this relayer to
         required: true
         type: string
 
@@ -111,9 +72,9 @@ jobs:
       - name: Load deployment settings
         run: >-
           node deployer/dist/cli.js load_aws_params --github-env
-          RELEASE_BUCKET RELAYER_STATE_BUCKET RELAYER_ALARM_TOPIC_ARN=ALERTS_TOPIC_ARN RELEASES_KMS_KEY_ARN
+          RELEASE_BUCKET RELAYER_STATE_BUCKET RELAYER_ALARM_TOPIC_ARN=ALERTS_TOPIC_ARN
           IMAGE_BUILD_CACHE_REPOSITORY
-          RELAYER_ALLOW_UNPROFITABLE RELAYER_DEPLOYMENT_ENV_MANIFEST_URL
+          RELAYER_ALLOW_UNPROFITABLE RELAYER_PAYOUT_TOKENS RELAYER_EXCLUDE_PORTALS
       - uses: aws-actions/amazon-ecr-login@v2
       - uses: docker/setup-buildx-action@v3
         with:
@@ -133,25 +94,16 @@ jobs:
         uses: ./.github/actions/restore-noir-build-cache
         with:
           save: "false"
-      - name: Resolve bridge, channel, and fleet receipts
+      - name: Prepare relayer from public releases
         env:
-          BRIDGE_PATH: ${{ inputs.bridge_path }}
-          BRIDGE_SHA256: ${{ inputs.bridge_sha256 }}
-          CHANNEL_PATH: ${{ inputs.channel_path }}
-          CHANNEL_SHA256: ${{ inputs.channel_sha256 }}
-          FLEET_PATH: ${{ inputs.fleet_path }}
-          FLEET_SHA256: ${{ inputs.fleet_sha256 }}
+          MAJOR_VERSION: ${{ inputs.major_version }}
+          PORTAL: ${{ inputs.portal }}
         run: |
-          set -euo pipefail
           mkdir -p "$RUNNER_TEMP/relayer"
-          jq -n --arg path "$BRIDGE_PATH" --arg sha256 "$BRIDGE_SHA256" '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/relayer/bridge-ref.json"
-          jq -n --arg path "$CHANNEL_PATH" --arg sha256 "$CHANNEL_SHA256" '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/relayer/channel-ref.json"
-          jq -n --arg path "$FLEET_PATH" --arg sha256 "$FLEET_SHA256" '{path: $path, sha256: $sha256}' > "$RUNNER_TEMP/relayer/fleet-ref.json"
-          corepack yarn deploy relayer_prepare "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" \
-            "$RUNNER_TEMP/relayer/bridge-ref.json" "$RUNNER_TEMP/relayer/channel-ref.json" "$RUNNER_TEMP/relayer/fleet-ref.json"
+          corepack yarn deploy relayer_prepare "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" "$MAJOR_VERSION" "$PORTAL"
       - name: Check inputs and existing identity
         run: |
-          source deployer/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL=L1_RPC_URL
+          source deployer/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL=L1_RPC_URL RELAYER_AZTEC_NODE_API_KEY=AZTEC_NODE_API_KEY
           corepack yarn deploy relayer_check_inputs "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
       - name: Build relayer image
         env:

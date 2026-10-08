@@ -1,23 +1,6 @@
 name: Activate relayer submission
 
 on:
-  workflow_call:
-    outputs:
-      ref:
-        value: ${{ jobs.activate.outputs.ref }}
-    inputs:
-      environment:
-        required: true
-        type: string
-      relayer_id:
-        required: true
-        type: string
-      deployed_reference:
-        required: false
-        type: string
-      operation_id:
-        required: false
-        type: string
   workflow_dispatch:
     inputs:
       environment:
@@ -86,24 +69,17 @@ jobs:
       - name: Load deployment settings
         run: >-
           node deployer/dist/cli.js load_aws_params --github-env
-          RELEASE_BUCKET RELAYER_STATE_BUCKET RELAYER_ALARM_TOPIC_ARN=ALERTS_TOPIC_ARN RELEASES_KMS_KEY_ARN
-          RELAYER_ALLOW_UNPROFITABLE RELAYER_DEPLOYMENT_ENV_MANIFEST_URL
-      - name: Resolve receipts from the deployed relayer
+          RELEASE_BUCKET RELAYER_STATE_BUCKET RELAYER_ALARM_TOPIC_ARN=ALERTS_TOPIC_ARN
+          RELAYER_ALLOW_UNPROFITABLE RELAYER_PAYOUT_TOKENS RELAYER_EXCLUDE_PORTALS
+      - name: Prepare from deployed relayer receipt
         env:
           EXPECTED_DEPLOYED_REFERENCE: ${{ inputs.deployed_reference }}
         run: |
-          set -euo pipefail
-          corepack yarn deploy relayer_current_refs "$RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$RELAYER_ID" "$RUNNER_TEMP/relayer"
-          if [[ -n $EXPECTED_DEPLOYED_REFERENCE ]]; then
-            jq -e --argjson expected "$EXPECTED_DEPLOYED_REFERENCE" \
-              '.path == $expected.path and .sha256 == $expected.sha256' \
-              "$RUNNER_TEMP/relayer/current-ref.json" > /dev/null
-          fi
-          corepack yarn deploy relayer_prepare "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" \
-            "$RUNNER_TEMP/relayer/bridge-ref.json" "$RUNNER_TEMP/relayer/channel-ref.json" "$RUNNER_TEMP/relayer/fleet-ref.json"
+          mkdir -p "$RUNNER_TEMP/relayer"
+          corepack yarn deploy relayer_prepare "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" from-deployed
       - name: Check inputs and existing identity
         run: |
-          source deployer/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL=L1_RPC_URL
+          source deployer/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL=L1_RPC_URL RELAYER_AZTEC_NODE_API_KEY=AZTEC_NODE_API_KEY
           corepack yarn deploy relayer_check_inputs "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
       - name: Check signer secret
         run: corepack yarn deploy relayer_check_secrets "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" require-signer
@@ -115,7 +91,7 @@ jobs:
         env:
           RELAYER_EXPECTED_OPERATION_ID: ${{ inputs.operation_id }}
         run: |
-          source deployer/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL=L1_RPC_URL
+          source deployer/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL=L1_RPC_URL RELAYER_AZTEC_NODE_API_KEY=AZTEC_NODE_API_KEY
           corepack yarn deploy relayer_check "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" submission
       - name: Publish verified relayer receipt
         run: |

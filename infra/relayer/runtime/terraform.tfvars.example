@@ -1,25 +1,21 @@
-aws_region                  = "eu-west-2"
-environment                 = "dev"
-relayer_id                  = "rly-example"
-foundation_state_bucket     = "REPLACE_WITH_RESTRICTED_VERSIONED_STATE_BUCKET"
-foundation_state_key        = "relayer/dev/rly-example/foundation/terraform.tfstate"
-image_digest                = "sha256:REPLACE_WITH_64_HEX_CHARACTERS"
-catalog_bucket              = "REPLACE_WITH_RELEASES_BUCKET"
-catalog_prefix              = "oxide-poc/dev/"
-aztec_node_url_parameter    = "/oxide/dev/deploy/AZTEC_NODE_URL"
-receipts = {
-  bridge       = { path = "oxide-poc/dev/deployments/bridge/REPLACE/REPLACE_SHA256.json", sha256 = "REPLACE_SHA256" }
-  channel = { path = "oxide-poc/dev/deployments/channel/REPLACE/REPLACE_SHA256.json", sha256 = "REPLACE_SHA256" }
-  fleet      = { path = "oxide-poc/dev/deployments/fleet/REPLACE/REPLACE_SHA256.json", sha256 = "REPLACE_SHA256" }
-}
-portal_address              = "0xREPLACE_WITH_40_HEX_CHARACTERS"
-deployment_env_manifest_url = null # Optional: also watch the manifest's other L1-operation deployments.
-instance_type               = "t3.large"
-host_az_index               = 0
-volume_size_gb              = 100
-root_volume_size_gb         = 40
-allow_unprofitable          = false # Dev only: execute below-cost operations.
-submission_enabled          = false
-alarm_topic_arn             = null # Set to an operator SNS topic before production cutover.
-cursor_age_alarm_seconds    = 600
-disk_free_alarm_gb          = 10
+aws_region               = "eu-west-2"
+environment              = "dev"
+relayer_id               = "rly-example"
+foundation_state_bucket  = "REPLACE_WITH_RESTRICTED_VERSIONED_STATE_BUCKET"
+foundation_state_key     = "relayer/dev/rly-example/foundation/terraform.tfstate"
+image_digest             = "sha256:REPLACE_WITH_64_HEX_CHARACTERS"
+aztec_node_url_parameter = "/oxide/dev/l2/REPLACE_WITH_ROLLUP_VERSION/L2_AZTEC_NODE_URL"
+major_version            = "1"
+rollup_version           = "REPLACE_WITH_ROLLUP_VERSION"
+manifest_url             = "https://oxide.dev.zk.money/v1/dev/releases.json"
+portal                   = "0xREPLACE_WITH_40_HEX_CHARACTERS"
+policy                   = { payoutTokens = null, excludePortals = null }
+instance_type            = "t3.large"
+host_az_index            = 0
+volume_size_gb           = 100
+root_volume_size_gb      = 40
+allow_unprofitable       = false
+submission_enabled       = false
+alarm_topic_arn          = null
+cursor_age_alarm_seconds = 600
+disk_free_alarm_gb        = 10

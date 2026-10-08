@@ -166,3 +166,22 @@ test('missing, placeholder, and unknown inputs fail; optional vars stay unset', 
   assert.equal(optional.status, 0, optional.stderr);
   assert.equal(optional.stdout.trim(), '');
 });
+
+test('relayer policy lists load from unit SSM parameters', () => {
+  const before = readFileSync(ssm, 'utf8');
+  try {
+    const values = JSON.parse(before);
+    values[`${prefix}/rly-v1/RELAYER_PAYOUT_TOKENS`] = { Value: '0x1111111111111111111111111111111111111111', Type: 'String' };
+    values[`${prefix}/rly-v1/RELAYER_EXCLUDE_PORTALS`] = { Value: '0x2222222222222222222222222222222222222222', Type: 'String' };
+    writeFileSync(ssm, JSON.stringify(values));
+    const result = source(['RELAYER_PAYOUT_TOKENS', 'RELAYER_EXCLUDE_PORTALS'],
+      ['RELAYER_PAYOUT_TOKENS', 'RELAYER_EXCLUDE_PORTALS'], { UNIT_ID: 'rly-v1' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), {
+      RELAYER_PAYOUT_TOKENS: '0x1111111111111111111111111111111111111111',
+      RELAYER_EXCLUDE_PORTALS: '0x2222222222222222222222222222222222222222',
+    });
+  } finally {
+    writeFileSync(ssm, before);
+  }
+});

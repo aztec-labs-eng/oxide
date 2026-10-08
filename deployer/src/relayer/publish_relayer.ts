@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { cleanCommit, parseJson, record, requireValue } from '../lib/commands.js';
-import { parseRevisionRef, readRecord, s3Store } from '../lib/unit_record.js';
+import { s3Store } from '../lib/unit_record.js';
+import { deployEnvironment } from '../lib/environment.js';
 import {
   type Config,
   type Json,
@@ -14,18 +15,20 @@ import {
   field,
   outputs,
   outputValues,
-  parseReceipts,
-  sameReceipts,
 } from './common.js';
 import {
   publishRelayerReceipt,
   readRelayerCurrent,
-  recordedReceipts,
-  relayerUnit,
+  deployedRelayer,
   requireRelayerAnchor,
-  resolveReceipts,
 } from './relayer_record.js';
 import { checkRelayer } from './relayer_runtime.js';
+
+function runtimePolicyMatches(runtime: Json, config: Config): boolean {
+  const policy = record(runtime.policy, 'runtime policy');
+  return JSON.stringify(policy.payoutTokens ?? null) === JSON.stringify(config.policy.payoutTokens ?? null) &&
+    JSON.stringify(policy.excludePortals ?? null) === JSON.stringify(config.policy.excludePortals ?? null);
+}
 
 // The address the relayer signs L1 transactions with, derived from its seeded key so operators can fund it.
 function signerAddress(config: Config, foundation: Json): string {
@@ -41,9 +44,8 @@ export async function publishDeployedRelayer(args: string[]): Promise<void> {
   const ctx = context(args, 'relayer_publish_deployed CONFIG_JSON OUT_DIR');
   const { config, out } = ctx;
   const store = s3Store(config.catalog_bucket, config.environment);
-  const { requires } = resolveReceipts(store, config.receipts);
   const previous = readRelayerCurrent(store, config.relayer_id);
-  requireRelayerAnchor(previous, requires);
+  requireRelayerAnchor(previous, deployEnvironment(config.environment).chain.chainId, config.rollup_version);
   await checkRelayer([ctx.configFile, out, 'sync']);
   const foundation = outputValues(outputs(ctx, 'foundation'));
   const runtime = outputValues(outputs(ctx, 'runtime'));
@@ -52,17 +54,24 @@ export async function publishDeployedRelayer(args: string[]): Promise<void> {
   requireValue(image.sourceCommit === sourceCommit, 'relayer image source differs from checkout');
   requireValue(
     runtime.image_uri === image.image &&
-      sameReceipts(parseReceipts(runtime.receipts, config.environment), config.receipts) &&
-      runtime.deployment_env_manifest_url === (config.deployment_env_manifest_url ?? ''),
-    'relayer runtime differs from published image, receipts, or manifest URL',
+      runtime.manifest_url === config.manifest_url &&
+      runtime.portal === config.portal &&
+      runtime.rollup_version === config.rollup_version &&
+      runtimePolicyMatches(runtime, config),
+    'relayer runtime differs from published image, manifest, Portal, L2, or policy',
   );
   publishRelayerReceipt(
     ctx,
     store,
     {
       stage: 'deployed',
-      requires,
-      deploymentEnvManifestUrl: config.deployment_env_manifest_url ?? null,
+      requires: {},
+      l1ChainId: deployEnvironment(config.environment).chain.chainId,
+      majorVersion: config.major_version,
+      manifestUrl: config.manifest_url,
+      portal: config.portal,
+      rollupVersion: config.rollup_version,
+      policy: config.policy,
       sourceCommit,
       image,
       foundation,
@@ -80,38 +89,36 @@ export async function publishVerifiedRelayer(args: string[]): Promise<void> {
   const store = s3Store(config.catalog_bucket, config.environment);
   const current = readRelayerCurrent(store, config.relayer_id);
   requireValue(current, 'relayer activation requires a deployed relayer receipt');
-  const deployedRef =
-    current.record.stage === 'deployed'
-      ? current.ref
-      : parseRevisionRef(current.record.deployed, config.environment, 'relayer').ref;
-  const deployed = current.record.stage === 'deployed' ? current.record : readRecord(store, relayerUnit, deployedRef);
-  requireValue(
-    deployed.stage === 'deployed' &&
-      deployed.id === config.relayer_id &&
-      sameReceipts(recordedReceipts(deployed), config.receipts),
-    'activation receipts differ from the deployed relayer',
-  );
-  const { requires } = resolveReceipts(store, config.receipts);
-  await checkRelayer([ctx.configFile, out, 'submission']);
+  const { ref: deployedRef, record: deployed } = deployedRelayer(store, config.relayer_id);
+  requireValue(deployed.majorVersion === config.major_version && deployed.portal === config.portal &&
+    deployed.rollupVersion === config.rollup_version && deployed.manifestUrl === config.manifest_url &&
+    JSON.stringify(deployed.policy) === JSON.stringify(config.policy),
+    'activation config differs from the deployed relayer');
+  const servedPortals = await checkRelayer([ctx.configFile, out, 'submission']);
   const foundation = outputValues(outputs(ctx, 'foundation'));
   const runtime = outputValues(outputs(ctx, 'runtime'));
   const image = record(deployed.image, 'deployed relayer image');
   requireValue(
     runtime.submission_enabled === true &&
       runtime.image_uri === image.image &&
-      sameReceipts(parseReceipts(runtime.receipts, config.environment), config.receipts) &&
-      runtime.deployment_env_manifest_url === (config.deployment_env_manifest_url ?? '') &&
-      String(runtime.payout_token).toLowerCase() === config.payout_token,
-    'relayer runtime differs from deployed image, receipts, manifest URL, payout token, or mode',
+      runtime.manifest_url === config.manifest_url && runtime.portal === config.portal &&
+      runtime.rollup_version === config.rollup_version && runtimePolicyMatches(runtime, config),
+    'relayer runtime differs from deployed image, manifest, Portal, L2, policy, or mode',
   );
   publishRelayerReceipt(
     ctx,
     store,
     {
       stage: 'verified',
-      requires,
+      requires: {},
+      l1ChainId: deployEnvironment(config.environment).chain.chainId,
+      majorVersion: config.major_version,
+      manifestUrl: config.manifest_url,
+      portal: config.portal,
+      rollupVersion: config.rollup_version,
+      policy: config.policy,
+      servedPortals,
       deployed: deployedRef,
-      deploymentEnvManifestUrl: config.deployment_env_manifest_url ?? null,
       sourceCommit: cleanCommit(),
       signerAddress: signerAddress(config, foundation),
       image,

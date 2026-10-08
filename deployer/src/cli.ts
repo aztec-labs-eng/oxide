@@ -31,7 +31,6 @@ import { loadAwsParams } from './load_aws_params.js';
 import { checkRelayerInputs, prepareRelayer } from './relayer/prepare_relayer.js';
 import { publishDeployedRelayer, publishVerifiedRelayer } from './relayer/publish_relayer.js';
 import { publishRelayerImage } from './relayer/publish_relayer_image.js';
-import { writeRelayerCurrentRefs } from './relayer/relayer_record.js';
 import { checkRelayer, checkRelayerSecrets, restartRelayer, startRelayer } from './relayer/relayer_runtime.js';
 import { buildL1NameRegistrationContracts } from './resolver/build_l1_name_registration_contracts.js';
 import { buildL1ResolverContracts } from './resolver/build_l1_resolver_contracts.js';
@@ -140,7 +139,6 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   publish_bridge_receipt: publishBridgeReceipt,
   publish_resolver_image: publishResolverImage,
   relayer_prepare: prepareRelayer,
-  relayer_current_refs: writeRelayerCurrentRefs,
   relayer_check_inputs: checkRelayerInputs,
   relayer_check_secrets: checkRelayerSecrets,
   relayer_publish_image: publishRelayerImage,
