@@ -38,6 +38,8 @@ interface IForwardingTable {
 
   function beneficiary() external view returns (address);
 
+  function everListed(address token) external view returns (bool);
+
   function rowFor(address token)
     external
     view

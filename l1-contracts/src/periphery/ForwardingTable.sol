@@ -25,6 +25,8 @@ contract ForwardingTable is IForwardingTable, Ownable {
 
   mapping(address token => Row row) public rows;
 
+  mapping(address token => bool listed) public everListed;
+
   mapping(address token => PendingRow pending) private $pendingRows;
 
   PendingBeneficiary private $pendingBeneficiary;
@@ -68,7 +70,7 @@ contract ForwardingTable is IForwardingTable, Ownable {
     );
 
     Row memory row = Row({portal: portal, tip: tip, depositFee: depositFee, withdrawalFee: withdrawalFee});
-    if (CHANGE_DELAY == 0 || !_isListed(rows[token])) {
+    if (CHANGE_DELAY == 0 || !everListed[token]) {
       _applyRow(token, row);
       return;
     }
@@ -126,6 +128,7 @@ contract ForwardingTable is IForwardingTable, Ownable {
 
   function _applyRow(address token, Row memory row) private {
     delete $pendingRows[token];
+    everListed[token] = true;
     rows[token] = row;
     emit RowSet(token, address(row.portal), row.tip, row.depositFee, row.withdrawalFee);
   }

@@ -132,7 +132,7 @@ The owner writes the table:
 - `removeRow` removes a row. Funds of a token that has no row stay in the SIPA for the recovery path.
 - `setBeneficiary` changes the beneficiary.
 
-A change of a row or of the beneficiary also applies to funds that wait in a SIPA. The constructor sets a `CHANGE_DELAY`. When the delay is not zero, `setRow` on a listed token and `setBeneficiary` only queue the change. After the delay, anyone can apply the change. The owner can cancel a queued change. A new change replaces the queued change and starts the delay again. A new listing and a removal apply at once.
+A change of a row or of the beneficiary also applies to funds that wait in a SIPA. The constructor sets a `CHANGE_DELAY`. When the delay is not zero, `setRow` on a listed token and `setBeneficiary` only queue the change. After the delay, anyone can apply the change. The owner can cancel a queued change. A new change replaces the queued change and starts the delay again. The first listing of a token and a removal apply at once. A token that the table listed before is not a new listing: after a removal, its next row also waits for the delay. Without this rule, the owner could remove a row and list it again at once, and the delay would not protect the token.
 
 The portal checks prevent mistakes. They do not prevent a malicious owner, because a contract that is not a portal can return the same values. The owner can send a token's deposits to such a contract, or increase the fees. The delay gives users and operators time to see a queued change. For this reason, the owner must be a multisig.
 

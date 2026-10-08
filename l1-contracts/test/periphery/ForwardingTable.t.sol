@@ -341,6 +341,46 @@ contract ForwardingTableTest is Test {
     delayed.applyRowChange(dai);
   }
 
+  function test_delayedRelistingAfterRemovalWaitsForTheDelay() public {
+    IOxidePortal newPortal = _portal(dai, ROLLUP_VERSION);
+    vm.startPrank(owner);
+    delayed.setRow(dai, daiPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
+    delayed.removeRow(dai);
+    assertTrue(delayed.everListed(dai), "a removal does not reset the listing record");
+
+    vm.expectEmit();
+    emit IForwardingTable.RowChangeQueued(dai, address(newPortal), 2 * TIP, 0, 0, block.timestamp + DELAY);
+    delayed.setRow(dai, newPortal, 2 * TIP, 0, 0);
+    vm.stopPrank();
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__TokenNotListed.selector, dai));
+    delayed.rowFor(dai);
+
+    vm.warp(block.timestamp + DELAY);
+    delayed.applyRowChange(dai);
+    (IOxidePortal portal, uint256 tip,,,) = delayed.rowFor(dai);
+    assertEq(address(portal), address(newPortal));
+    assertEq(tip, 2 * TIP);
+  }
+
+  function test_relistingAfterRemovalAppliesAtOnceWithoutADelay() public {
+    vm.startPrank(owner);
+    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
+    table.removeRow(dai);
+    table.setRow(dai, daiPortal, 2 * TIP, 0, 0);
+    vm.stopPrank();
+
+    (, uint256 tip,,,) = table.rowFor(dai);
+    assertEq(tip, 2 * TIP);
+  }
+
+  function test_everListedIsFalseBeforeTheFirstListing() public {
+    assertFalse(delayed.everListed(dai));
+    vm.prank(owner);
+    delayed.setRow(dai, daiPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
+    assertTrue(delayed.everListed(dai));
+  }
+
   function test_delayedBeneficiaryChangeQueuesAndAppliesAfterTheDelay() public {
     address pool = makeAddr("pool");
     vm.expectEmit();
