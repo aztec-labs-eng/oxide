@@ -82,7 +82,7 @@ The head process owns anvil and the run. The source runner is a child process wi
 
 A named user migrates into an `UpdateMetadataSIPA` instead of a deposit SIPA. Its sweep deposits into head's portal and also rewrites the user's name record through `NamePortal`. One frozen-notes scenario takes this path, so a refund built by v5 code funds a v6 metadata SIPA.
 
-Every refund pays the head SIPA the amount minus the relayer tip. The test checks this with the L1 `Transfer` events, not with the runner's report. The SIPA sweep makes one deposit into head's portal, and the test checks the credited amount after `DEPOSIT_FEE` and the FPC funding cut.
+Every refund pays the head SIPA the amount minus the relayer tip. The test checks this with the L1 `Transfer` events, not with the runner's report. The SIPA sweep makes one deposit into head's portal, and the test checks the credited amount after `DEPOSIT_FEE`.
 
 ## 6. The cross-version boundary
 
