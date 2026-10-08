@@ -12,6 +12,7 @@ import {
   type Hex,
   type PublicClient,
   createWalletClient,
+  decodeErrorResult,
   getAddress,
   http,
   parseAbi,
@@ -111,4 +112,28 @@ export async function switchCanonicalRollup(dest: RollupSetup, client: PublicCli
   } finally {
     await cheatCodes.eth.stopImpersonating(ownerAddress);
   }
+}
+
+/**
+ * The errors with which a source portal of any version refuses a second refund or a second settlement. They are part
+ * of the same cross-version L1 interface as the getters above.
+ */
+export const PORTAL_REPLAY_ERRORS_ABI = parseAbi([
+  'error OxidePortal__RefundNullifierAlreadySpent(bytes32 nullifier)',
+  'error OxidePortal__WithdrawalAlreadyClaimed()',
+]);
+
+/** Simulates `data` on `to`, and returns the name of the replay error with which it reverts. */
+export async function replayErrorName(client: PublicClient, to: Address, data: Hex): Promise<string> {
+  try {
+    await client.call({ account: EthAddress.random().toString() as Address, to, data });
+  } catch (err) {
+    const revert = err instanceof BaseError ? err.walk(e => typeof (e as { data?: unknown }).data === 'string') : null;
+    const revertData = (revert as { data?: Hex } | null)?.data;
+    if (!revertData) {
+      throw new Error(`The replay on ${to} reverted with no revert data: ${(err as Error).message}`);
+    }
+    return decodeErrorResult({ abi: PORTAL_REPLAY_ERRORS_ABI, data: revertData }).errorName;
+  }
+  throw new Error(`The replay on ${to} succeeded`);
 }
