@@ -12,6 +12,7 @@ import {
   deployOperationExecutor,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
+import { type ArchiveRef, resolveFreezeArchive } from '@oxide/oxide-client/archive_ref.js';
 import {
   buildRefundFrozenDepositPortalCalldata,
   buildRefundFrozenNotesPortalCalldata,
@@ -94,6 +95,7 @@ describe.each([
   let relayerAddress: Address;
   const refunds = new Map<RefundKind, BroadcastRefund>();
   const deposits = new Map<DepositName, DepositRefundCandidate>();
+  let freezeArchive: ArchiveRef;
   const eligibilityAfterFreeze = new Map<DepositName, DepositRefundEligibility>();
   const logger = getLogger();
 
@@ -159,8 +161,12 @@ describe.each([
       'unprocessed deposit',
       await depositCandidate(dave, unprocessedDepositSecret, unprocessedDeposit.event!),
     );
+    freezeArchive = await resolveFreezeArchive(portal.portal, aztecNode);
     for (const [name, deposit] of deposits) {
-      eligibilityAfterFreeze.set(name, await classifyDepositRefund(portal.portal, aztecNode, deposit));
+      eligibilityAfterFreeze.set(
+        name,
+        await classifyDepositRefund(portal.portal, rollupSetup.inbox(), aztecNode, deposit, freezeArchive),
+      );
     }
 
     const l1Context = {
@@ -373,7 +379,15 @@ describe.each([
   it('classifies a deposit as refunded only after its refund executes', async () => {
     const kinds: Partial<Record<DepositName, DepositRefundKind>> = {};
     for (const [name, deposit] of deposits) {
-      kinds[name] = (await classifyDepositRefund(portal.portal, rollupSetup.context.aztecNode, deposit)).kind;
+      kinds[name] = (
+        await classifyDepositRefund(
+          portal.portal,
+          rollupSetup.inbox(),
+          rollupSetup.context.aztecNode,
+          deposit,
+          freezeArchive,
+        )
+      ).kind;
     }
     expect(kinds).toEqual({
       'note deposit': 'consumed',

@@ -22,7 +22,7 @@ import { generateFrozenDepositRefundProof } from '@oxide/refund-proof/index.js';
 
 import type { ArchiveRef } from './archive_ref.js';
 import type { ChainDataSource } from './chain_data_source.js';
-import { computeDepositRefundNullifier, getDepositMessageSiblingPath } from './deposit_refund_eligibility.js';
+import { computeDepositRefundNullifier, getFrozenDepositMessageSiblingPath } from './deposit_refund_eligibility.js';
 import { PermanentError } from './errors.js';
 import { buildRefundAuthorization } from './refund_signature.js';
 
@@ -70,10 +70,7 @@ export async function buildFrozenDepositRefundProof(
     recipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
   };
   const { messageHash, siloedNullifier } = await computeDepositRefundNullifier(portal, deposit);
-  const msgSiblingPath = await getDepositMessageSiblingPath(args.chain, frozenTipHash, deposit);
-  if (!msgSiblingPath) {
-    throw new Error(`No L1->L2 membership witness for deposit message ${args.messageKey} at ${frozenTipHash}`);
-  }
+  const msgSiblingPath = await getFrozenDepositMessageSiblingPath(args.chain, frozenTip, deposit);
   const msgSiblingPathTuple = msgSiblingPath.toTuple() as Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>;
   const messageMembershipWitness = new MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>(
     L1_TO_L2_MSG_TREE_HEIGHT,
