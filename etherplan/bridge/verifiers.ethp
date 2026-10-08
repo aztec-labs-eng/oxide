@@ -20,7 +20,8 @@ resource "contract" "frozenDepositRelations" {
   artifact = "../../dist/l1_contracts/artifacts/FrozenDepositRefundVerifier.sol/RelationsLib.json"
   source = "src/generated/FrozenDepositRefundVerifier.sol"
   name = "RelationsLib"
-  salt = derive
+  # The three generated verifiers embed identical RelationsLib code, so each copy needs its own salt.
+  salt = derive("frozen-deposit-relations")
   args = []
 }
 
@@ -38,7 +39,8 @@ resource "contract" "unprocessedDepositRelations" {
   artifact = "../../dist/l1_contracts/artifacts/UnprocessedDepositRefundVerifier.sol/RelationsLib.json"
   source = "src/generated/UnprocessedDepositRefundVerifier.sol"
   name = "RelationsLib"
-  salt = derive
+  # The three generated verifiers embed identical RelationsLib code, so each copy needs its own salt.
+  salt = derive("unprocessed-deposit-relations")
   args = []
 }
 
