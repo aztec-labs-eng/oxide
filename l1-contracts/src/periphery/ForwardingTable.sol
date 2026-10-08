@@ -21,95 +21,95 @@ contract ForwardingTable is IForwardingTable, Ownable {
 
   uint256 public immutable CHANGE_DELAY;
 
-  address public beneficiary;
+  address public $beneficiary;
 
-  mapping(address token => Row row) public rows;
+  mapping(address token => Row row) public $rows;
 
-  mapping(address token => bool listed) public everListed;
+  mapping(address token => bool listed) public $everListed;
 
   mapping(address token => PendingRow pending) private $pendingRows;
 
   PendingBeneficiary private $pendingBeneficiary;
 
-  constructor(address owner, uint256 rollupVersion, uint256 changeDelay, address beneficiary_) Ownable(owner) {
-    ROLLUP_VERSION = rollupVersion;
-    CHANGE_DELAY = changeDelay;
-    _applyBeneficiary(beneficiary_);
+  constructor(address _owner, uint256 _rollupVersion, uint256 _changeDelay, address _beneficiary) Ownable(_owner) {
+    ROLLUP_VERSION = _rollupVersion;
+    CHANGE_DELAY = _changeDelay;
+    _applyBeneficiary(_beneficiary);
   }
 
-  function rowFor(address token)
+  function rowFor(address _token)
     external
     view
-    returns (IOxidePortal portal, uint256 tip, uint256 depositFee, uint256 withdrawalFee, address beneficiary_)
+    returns (IOxidePortal portal, uint256 tip, uint256 depositFee, uint256 withdrawalFee, address beneficiary)
   {
-    Row memory row = rows[token];
-    require(_isListed(row), Errors.ForwardingTable__TokenNotListed(token));
-    return (row.portal, row.tip, row.depositFee, row.withdrawalFee, beneficiary);
+    Row memory row = $rows[_token];
+    require(_isListed(row), Errors.ForwardingTable__TokenNotListed(_token));
+    return (row.portal, row.tip, row.depositFee, row.withdrawalFee, $beneficiary);
   }
 
-  function pendingRowFor(address token) external view returns (Row memory row, uint256 readyAt) {
-    PendingRow memory pending = $pendingRows[token];
+  function pendingRowFor(address _token) external view returns (Row memory row, uint256 readyAt) {
+    PendingRow memory pending = $pendingRows[_token];
     return (pending.row, pending.readyAt);
   }
 
-  function pendingBeneficiary() external view returns (address beneficiary_, uint256 readyAt) {
+  function pendingBeneficiary() external view returns (address beneficiary, uint256 readyAt) {
     return ($pendingBeneficiary.beneficiary, $pendingBeneficiary.readyAt);
   }
 
-  function setRow(address token, IOxidePortal portal, uint256 tip, uint256 depositFee, uint256 withdrawalFee)
+  function setRow(address _token, IOxidePortal _portal, uint256 _tip, uint256 _depositFee, uint256 _withdrawalFee)
     external
     onlyOwner
   {
-    require(address(portal) != address(0), Errors.ForwardingTable__ZeroPortal());
-    require(tip > 0, Errors.ForwardingTable__ZeroTip());
-    address underlying = address(portal.UNDERLYING());
-    require(underlying == token, Errors.ForwardingTable__TokenNotPortalUnderlying(token, underlying));
-    uint256 portalVersion = portal.ROLLUP_VERSION();
+    require(address(_portal) != address(0), Errors.ForwardingTable__ZeroPortal());
+    require(_tip > 0, Errors.ForwardingTable__ZeroTip());
+    address underlying = address(_portal.UNDERLYING());
+    require(underlying == _token, Errors.ForwardingTable__TokenNotPortalUnderlying(_token, underlying));
+    uint256 portalVersion = _portal.ROLLUP_VERSION();
     require(
       portalVersion == ROLLUP_VERSION, Errors.ForwardingTable__RollupVersionMismatch(portalVersion, ROLLUP_VERSION)
     );
 
-    Row memory row = Row({portal: portal, tip: tip, depositFee: depositFee, withdrawalFee: withdrawalFee});
-    if (CHANGE_DELAY == 0 || !everListed[token]) {
-      _applyRow(token, row);
+    Row memory row = Row({portal: _portal, tip: _tip, depositFee: _depositFee, withdrawalFee: _withdrawalFee});
+    if (CHANGE_DELAY == 0 || !$everListed[_token]) {
+      _applyRow(_token, row);
       return;
     }
 
     uint256 readyAt = block.timestamp + CHANGE_DELAY;
-    $pendingRows[token] = PendingRow({row: row, readyAt: readyAt});
-    emit RowChangeQueued(token, address(portal), tip, depositFee, withdrawalFee, readyAt);
+    $pendingRows[_token] = PendingRow({row: row, readyAt: readyAt});
+    emit RowChangeQueued(_token, address(_portal), _tip, _depositFee, _withdrawalFee, readyAt);
   }
 
-  function applyRowChange(address token) external {
-    PendingRow memory pending = $pendingRows[token];
-    require(pending.readyAt != 0, Errors.ForwardingTable__NoPendingRowChange(token));
+  function applyRowChange(address _token) external {
+    PendingRow memory pending = $pendingRows[_token];
+    require(pending.readyAt != 0, Errors.ForwardingTable__NoPendingRowChange(_token));
     require(block.timestamp >= pending.readyAt, Errors.ForwardingTable__ChangeNotReady(pending.readyAt));
-    _applyRow(token, pending.row);
+    _applyRow(_token, pending.row);
   }
 
-  function cancelRowChange(address token) external onlyOwner {
-    require($pendingRows[token].readyAt != 0, Errors.ForwardingTable__NoPendingRowChange(token));
-    delete $pendingRows[token];
-    emit RowChangeCancelled(token);
+  function cancelRowChange(address _token) external onlyOwner {
+    require($pendingRows[_token].readyAt != 0, Errors.ForwardingTable__NoPendingRowChange(_token));
+    delete $pendingRows[_token];
+    emit RowChangeCancelled(_token);
   }
 
-  function removeRow(address token) external onlyOwner {
-    require(_isListed(rows[token]), Errors.ForwardingTable__TokenNotListed(token));
-    delete rows[token];
-    delete $pendingRows[token];
-    emit RowRemoved(token);
+  function removeRow(address _token) external onlyOwner {
+    require(_isListed($rows[_token]), Errors.ForwardingTable__TokenNotListed(_token));
+    delete $rows[_token];
+    delete $pendingRows[_token];
+    emit RowRemoved(_token);
   }
 
-  function setBeneficiary(address beneficiary_) external onlyOwner {
-    require(beneficiary_ != address(0), Errors.ForwardingTable__ZeroBeneficiary());
+  function setBeneficiary(address _beneficiary) external onlyOwner {
+    require(_beneficiary != address(0), Errors.ForwardingTable__ZeroBeneficiary());
     if (CHANGE_DELAY == 0) {
-      _applyBeneficiary(beneficiary_);
+      _applyBeneficiary(_beneficiary);
       return;
     }
 
     uint256 readyAt = block.timestamp + CHANGE_DELAY;
-    $pendingBeneficiary = PendingBeneficiary({beneficiary: beneficiary_, readyAt: readyAt});
-    emit BeneficiaryChangeQueued(beneficiary_, readyAt);
+    $pendingBeneficiary = PendingBeneficiary({beneficiary: _beneficiary, readyAt: readyAt});
+    emit BeneficiaryChangeQueued(_beneficiary, readyAt);
   }
 
   function applyBeneficiaryChange() external {
@@ -126,21 +126,21 @@ contract ForwardingTable is IForwardingTable, Ownable {
     emit BeneficiaryChangeCancelled(queued);
   }
 
-  function _applyRow(address token, Row memory row) private {
-    delete $pendingRows[token];
-    everListed[token] = true;
-    rows[token] = row;
-    emit RowSet(token, address(row.portal), row.tip, row.depositFee, row.withdrawalFee);
+  function _applyRow(address _token, Row memory _row) private {
+    delete $pendingRows[_token];
+    $everListed[_token] = true;
+    $rows[_token] = _row;
+    emit RowSet(_token, address(_row.portal), _row.tip, _row.depositFee, _row.withdrawalFee);
   }
 
-  function _applyBeneficiary(address beneficiary_) private {
-    require(beneficiary_ != address(0), Errors.ForwardingTable__ZeroBeneficiary());
+  function _applyBeneficiary(address _beneficiary) private {
+    require(_beneficiary != address(0), Errors.ForwardingTable__ZeroBeneficiary());
     delete $pendingBeneficiary;
-    emit BeneficiaryUpdated(beneficiary, beneficiary_);
-    beneficiary = beneficiary_;
+    emit BeneficiaryUpdated($beneficiary, _beneficiary);
+    $beneficiary = _beneficiary;
   }
 
-  function _isListed(Row memory row) private pure returns (bool) {
-    return address(row.portal) != address(0);
+  function _isListed(Row memory _row) private pure returns (bool) {
+    return address(_row.portal) != address(0);
   }
 }

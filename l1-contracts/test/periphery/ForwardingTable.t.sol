@@ -38,7 +38,7 @@ contract ForwardingTableTest is Test {
     assertEq(delayed.ROLLUP_VERSION(), ROLLUP_VERSION);
     assertEq(delayed.CHANGE_DELAY(), DELAY);
     assertEq(delayed.owner(), owner);
-    assertEq(delayed.beneficiary(), funder);
+    assertEq(delayed.$beneficiary(), funder);
   }
 
   function test_constructorEmitsBeneficiaryUpdated() public {
@@ -193,7 +193,7 @@ contract ForwardingTableTest is Test {
     table.setBeneficiary(pool);
     vm.stopPrank();
 
-    assertEq(table.beneficiary(), pool);
+    assertEq(table.$beneficiary(), pool);
     (,,,, address beneficiary) = table.rowFor(dai);
     assertEq(beneficiary, pool);
     (,,,, beneficiary) = table.rowFor(usdc);
@@ -346,7 +346,7 @@ contract ForwardingTableTest is Test {
     vm.startPrank(owner);
     delayed.setRow(dai, daiPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
     delayed.removeRow(dai);
-    assertTrue(delayed.everListed(dai), "a removal does not reset the listing record");
+    assertTrue(delayed.$everListed(dai), "a removal does not reset the listing record");
 
     vm.expectEmit();
     emit IForwardingTable.RowChangeQueued(dai, address(newPortal), 2 * TIP, 0, 0, block.timestamp + DELAY);
@@ -375,10 +375,10 @@ contract ForwardingTableTest is Test {
   }
 
   function test_everListedIsFalseBeforeTheFirstListing() public {
-    assertFalse(delayed.everListed(dai));
+    assertFalse(delayed.$everListed(dai));
     vm.prank(owner);
     delayed.setRow(dai, daiPortal, TIP, DEPOSIT_FEE, WITHDRAWAL_FEE);
-    assertTrue(delayed.everListed(dai));
+    assertTrue(delayed.$everListed(dai));
   }
 
   function test_delayedBeneficiaryChangeQueuesAndAppliesAfterTheDelay() public {
@@ -388,7 +388,7 @@ contract ForwardingTableTest is Test {
     vm.prank(owner);
     delayed.setBeneficiary(pool);
 
-    assertEq(delayed.beneficiary(), funder);
+    assertEq(delayed.$beneficiary(), funder);
     (address queued, uint256 readyAt) = delayed.pendingBeneficiary();
     assertEq(queued, pool);
     assertEq(readyAt, block.timestamp + DELAY);
@@ -403,7 +403,7 @@ contract ForwardingTableTest is Test {
     vm.prank(makeAddr("anyone"));
     delayed.applyBeneficiaryChange();
 
-    assertEq(delayed.beneficiary(), pool);
+    assertEq(delayed.$beneficiary(), pool);
     (, readyAt) = delayed.pendingBeneficiary();
     assertEq(readyAt, 0);
   }
@@ -432,7 +432,7 @@ contract ForwardingTableTest is Test {
     vm.warp(block.timestamp + DELAY);
     vm.expectRevert(Errors.ForwardingTable__NoPendingBeneficiaryChange.selector);
     delayed.applyBeneficiaryChange();
-    assertEq(delayed.beneficiary(), funder);
+    assertEq(delayed.$beneficiary(), funder);
   }
 
   function testFuzz_cancelBeneficiaryChangeRejectsNonOwner(address caller) public {

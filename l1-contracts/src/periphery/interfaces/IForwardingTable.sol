@@ -36,28 +36,29 @@ interface IForwardingTable {
 
   function CHANGE_DELAY() external view returns (uint256);
 
-  function beneficiary() external view returns (address);
+  function $beneficiary() external view returns (address);
 
-  function everListed(address token) external view returns (bool);
+  function $everListed(address _token) external view returns (bool);
 
-  function rowFor(address token)
+  function rowFor(address _token)
     external
     view
     returns (IOxidePortal portal, uint256 tip, uint256 depositFee, uint256 withdrawalFee, address beneficiary);
 
-  function pendingRowFor(address token) external view returns (Row memory row, uint256 readyAt);
+  function pendingRowFor(address _token) external view returns (Row memory row, uint256 readyAt);
 
   function pendingBeneficiary() external view returns (address beneficiary, uint256 readyAt);
 
-  function setRow(address token, IOxidePortal portal, uint256 tip, uint256 depositFee, uint256 withdrawalFee) external;
+  function setRow(address _token, IOxidePortal _portal, uint256 _tip, uint256 _depositFee, uint256 _withdrawalFee)
+    external;
 
-  function applyRowChange(address token) external;
+  function applyRowChange(address _token) external;
 
-  function cancelRowChange(address token) external;
+  function cancelRowChange(address _token) external;
 
-  function removeRow(address token) external;
+  function removeRow(address _token) external;
 
-  function setBeneficiary(address beneficiary) external;
+  function setBeneficiary(address _beneficiary) external;
 
   function applyBeneficiaryChange() external;
 
