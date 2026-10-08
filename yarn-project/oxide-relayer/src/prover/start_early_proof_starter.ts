@@ -1,7 +1,7 @@
 import type { PublicClient } from 'viem';
 
 import type { RunConfig } from '../cli/config.js';
-import type { DeploymentPublicConfig } from '../config/deployment_receipts.js';
+import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
 import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
 import { ProfitablePartialEpochProofStarter } from './prover_claim/profitable_partial_epoch_proof_starter.js';
 
@@ -11,7 +11,7 @@ import { ProfitablePartialEpochProofStarter } from './prover_claim/profitable_pa
  */
 export async function startEarlyProofStarter(
   config: RunConfig,
-  publicConfig: DeploymentPublicConfig,
+  publicConfig: DeploymentEnvManifestPublicConfig,
   client: PublicClient,
   priceOracle: ChainlinkPriceOracle,
 ): Promise<ProfitablePartialEpochProofStarter> {

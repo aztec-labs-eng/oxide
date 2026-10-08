@@ -1,8 +1,16 @@
+import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { assertSimulateV1Supported, readUnderlyingToken, selectPayoutTokens } from './main.js';
+import type { ResolvedManifestDeployment } from './config/deployment_env_manifest.js';
+import {
+  assertNodeRollupVersion,
+  assertSimulateV1Supported,
+  readUnderlyingToken,
+  recordBroadcaster,
+  selectPayoutTokens,
+} from './main.js';
 
 const READ_RPC_URL = 'https://eth-mainnet.example.com/v2/secret-api-key';
 
@@ -41,7 +49,7 @@ describe('assertSimulateV1Supported', () => {
 });
 
 describe('selectPayoutTokens', () => {
-  const underlying = EthAddress.random();
+  const entryToken = EthAddress.random();
   const dai = EthAddress.random();
   const sUsds = EthAddress.random();
 
@@ -57,32 +65,36 @@ describe('selectPayoutTokens', () => {
     } as unknown as Parameters<typeof selectPayoutTokens>[0];
   }
 
-  it('defaults to the portal underlying and checks its decimals', async () => {
+  it('defaults to the token of the manifest entry and checks its decimals', async () => {
     const read: EthAddress[] = [];
-    await expect(selectPayoutTokens(fakeClient(read), undefined, underlying)).resolves.toEqual([underlying]);
-    expect(read).toEqual([underlying]);
+    await expect(selectPayoutTokens(fakeClient(read), undefined, { token: entryToken })).resolves.toEqual([entryToken]);
+    expect(read).toEqual([entryToken]);
   });
 
-  it('takes the configured tokens in place of the portal underlying and checks the decimals of each', async () => {
+  it('takes the configured tokens in place of the entry token and checks the decimals of each', async () => {
     const read: EthAddress[] = [];
-    await expect(selectPayoutTokens(fakeClient(read), [dai, sUsds], underlying)).resolves.toEqual([
+    await expect(selectPayoutTokens(fakeClient(read), [dai, sUsds], { token: entryToken })).resolves.toEqual([
       dai,
       sUsds,
     ]);
     expect(read).toEqual([dai, sUsds]);
   });
 
-  it('fails startup when the default payout token does not have 18 decimals', async () => {
+  it('fails startup when the entry token does not have 18 decimals', async () => {
     await expect(
-      selectPayoutTokens(fakeClient([], () => 6), undefined, underlying),
+      selectPayoutTokens(
+        fakeClient([], () => 6),
+        undefined,
+        { token: entryToken },
+      ),
     ).rejects.toThrow(
-      `payout token ${underlying.toString()} has 6 decimals; the relayer prices payouts as 18-decimal USD`,
+      `payout token ${entryToken.toString()} has 6 decimals; the relayer prices payouts as 18-decimal USD`,
     );
   });
 
   it('fails startup when one configured token does not have 18 decimals', async () => {
     const decimalsOf = (token: EthAddress) => (token.equals(sUsds) ? 6 : 18);
-    await expect(selectPayoutTokens(fakeClient([], decimalsOf), [dai, sUsds], underlying)).rejects.toThrow(
+    await expect(selectPayoutTokens(fakeClient([], decimalsOf), [dai, sUsds], { token: entryToken })).rejects.toThrow(
       `payout token ${sUsds.toString()} has 6 decimals`,
     );
   });
@@ -110,5 +122,41 @@ describe('readUnderlyingToken', () => {
     await expect(readUnderlyingToken(clientWithDecimals(6), portal)).rejects.toThrow(
       `portal underlying ${underlying.toString()} has 6 decimals; the relayer prices payouts as 18-decimal USD`,
     );
+  });
+});
+
+describe('assertNodeRollupVersion', () => {
+  const portal = EthAddress.fromString('0x00000000000000000000000000000000000000a1');
+  const pinned = { label: 'v4', publicConfig: { portal, rollupVersion: 4n } } as ResolvedManifestDeployment;
+
+  it("passes when the node follows the pinned entry's rollup", () => {
+    expect(() => assertNodeRollupVersion(4n, pinned)).not.toThrow();
+  });
+
+  it('refuses to start on another rollup, naming both versions and the pinned entry', () => {
+    expect(() => assertNodeRollupVersion(5n, pinned)).toThrow(
+      `node reports rollup version 5, but the pinned entry v4:${portal.toString()} is on 4`,
+    );
+  });
+});
+
+describe('recordBroadcaster', () => {
+  const deployment = (portal: string, broadcaster: AztecAddress): ResolvedManifestDeployment =>
+    ({
+      label: portal,
+      publicConfig: { portal: EthAddress.fromString(portal), broadcaster },
+    }) as unknown as ResolvedManifestDeployment;
+  const a = '0x00000000000000000000000000000000000000aa';
+  const b = '0x00000000000000000000000000000000000000bb';
+  const c = '0x00000000000000000000000000000000000000cc';
+
+  it('reports every portal on a broadcaster once a second one is served, and nothing before', () => {
+    const served = new Map<string, string[]>();
+    const shared = AztecAddress.fromStringUnsafe('0x' + '01'.repeat(32));
+    expect(recordBroadcaster(served, deployment(a, shared))).toBeUndefined();
+    expect(
+      recordBroadcaster(served, deployment(b, AztecAddress.fromStringUnsafe('0x' + '02'.repeat(32)))),
+    ).toBeUndefined();
+    expect(recordBroadcaster(served, deployment(c, shared))).toEqual([a, c]);
   });
 });

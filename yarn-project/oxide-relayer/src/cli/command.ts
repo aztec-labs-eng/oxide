@@ -87,12 +87,11 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   const l1OperationsSubmission = modes.includes('l1-operations') ? toL1OperationsSubmissionConfig(opts) : undefined;
 
   return {
-    receipts: {
-      bridge: opts.bridgeReceipt ?? missing('--bridge-receipt or OXIDE_BRIDGE_RECEIPT'),
-      channel: opts.channelReceipt ?? missing('--channel-receipt or OXIDE_CHANNEL_RECEIPT'),
-      fleet: opts.fleetReceipt ?? missing('--fleet-receipt or OXIDE_FLEET_RECEIPT'),
-    },
-    deploymentEnvManifestUrl: opts.deploymentEnvManifest,
+    deploymentEnvManifestUrl:
+      opts.deploymentEnvManifest ?? missing('--deployment-env-manifest or OXIDE_DEPLOYMENT_ENV_MANIFEST_URL'),
+    portal: opts.portal ? EthAddress.fromString(opts.portal) : missing('--portal or OXIDE_PORTAL'),
+    excludePortals:
+      opts.excludePortals === undefined ? [] : parseEthAddresses(opts.excludePortals, '--exclude-portals'),
     readL1RpcUrl: opts.readL1Rpc ?? missing('--read-l1-rpc, READ_L1_RPC_URL, L1_RPC_URL, or ETHEREUM_HOST'),
     flashbotsBlockRange: opts.flashbotsBlockRange!,
     l1MaxFeePerGasGwei: opts.l1MaxFeePerGasGwei,

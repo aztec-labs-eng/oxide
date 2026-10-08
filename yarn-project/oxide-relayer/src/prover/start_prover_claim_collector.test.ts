@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { PublicClient } from 'viem';
 
 import type { RunConfig } from '../cli/config.js';
-import type { DeploymentPublicConfig } from '../config/deployment_receipts.js';
+import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
 import type { L1TxQueue } from '../l1/l1_tx_queue.js';
 import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
 
@@ -23,12 +23,12 @@ const client = {} as PublicClient;
 const l1TxQueue = { address: EthAddress.random().toString() } as L1TxQueue;
 const priceOracle = {} as ChainlinkPriceOracle;
 
-function publicConfig(enclaveUrl: string): DeploymentPublicConfig {
+function publicConfig(enclaveUrl: string): DeploymentEnvManifestPublicConfig {
   return {
     portal: EthAddress.random(),
     proverSubsidy: EthAddress.random(),
     enclaveUrl,
-  } as unknown as DeploymentPublicConfig;
+  } as unknown as DeploymentEnvManifestPublicConfig;
 }
 
 describe('startProverClaimCollector', () => {
@@ -54,7 +54,7 @@ describe('startProverClaimCollector', () => {
 
   it('refuses to start with neither an injected signer nor a published enclave', async () => {
     await expect(startProverClaimCollector(config, publicConfig(''), client, l1TxQueue, priceOracle)).rejects.toThrow(
-      /requires the fleet receipt router URL/,
+      /requires enclaveUrl/,
     );
     expect(create).not.toHaveBeenCalled();
   });

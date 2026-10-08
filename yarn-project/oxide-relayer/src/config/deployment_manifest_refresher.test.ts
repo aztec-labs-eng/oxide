@@ -4,9 +4,12 @@ import { createLogger } from '@aztec/foundation/log';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
 import { statePathForPortal } from '../state/path.js';
-import { resolveDeploymentEnvManifest } from './deployment_env_manifest.js';
+import {
+  type ResolveDeploymentEnvManifestOptions,
+  type ResolvedManifestDeployment,
+  resolveDeploymentEnvManifest,
+} from './deployment_env_manifest.js';
 import { DeploymentManifestRefresher, MANIFEST_REFRESH_INTERVAL_MS } from './deployment_manifest_refresher.js';
-import type { ResolvedDeployment } from './deployment_receipts.js';
 
 function entry(id: number, overrides: Record<string, unknown> = {}) {
   return {
@@ -33,32 +36,44 @@ function unreadable(id: number): Record<string, unknown> {
   return { label, portal, withdrawalProtocol, rollupVersion };
 }
 
-async function setup(...initialEntries: Record<string, unknown>[]) {
+type Policy = Pick<ResolveDeploymentEnvManifestOptions, 'excludePortals' | 'acceptedPayoutTokens'>;
+
+function setup(...initialEntries: Record<string, unknown>[]) {
+  return setupWithPolicy({}, ...initialEntries);
+}
+
+async function setupWithPolicy(policy: Policy, ...initialEntries: Record<string, unknown>[]) {
   let entries = initialEntries.length ? initialEntries : [entry(2), entry(1)];
-  const current = {
-    label: 'v2',
-    publicConfig: { portal: EthAddress.fromString(entry(2).portal), rollupVersion: 4n },
-  } as ResolvedDeployment;
   const fetchImpl = jest.fn<typeof fetch>(() =>
     Promise.resolve(new Response(JSON.stringify({ schemaVersion: '4', deployments: entries }))),
   );
-  const initial = (await resolveDeploymentEnvManifest({
+  const initial = await resolveDeploymentEnvManifest({
     deploymentEnvManifestUrl: 'https://manifest.example/prod.v4.json',
-    current,
+    portal: EthAddress.fromString(entry(2).portal),
+    ...policy,
     fetch: fetchImpl,
-  })).historical;
-  const discover = jest.fn<(deployment: ResolvedDeployment) => void>();
+  });
+  const discover = jest.fn<(deployment: ResolvedManifestDeployment) => void>();
   const logger = createLogger('test:manifest');
   const warn = jest.spyOn(logger, 'warn').mockImplementation(() => {});
+  const info = jest.spyOn(logger, 'info').mockImplementation(() => {});
   const refresher = new DeploymentManifestRefresher({
     deploymentEnvManifestUrl: 'https://manifest.example/prod.v4.json',
-    current,
     initial,
+    ...policy,
     discover,
     fetch: fetchImpl,
     logger,
   });
-  return { refresher, current, fetchImpl, discover, warn, publish: (...next: typeof entries) => (entries = next) };
+  return {
+    refresher,
+    initial,
+    fetchImpl,
+    discover,
+    warn,
+    info,
+    publish: (...next: typeof entries) => (entries = next),
+  };
 }
 
 afterEach(() => {
@@ -68,7 +83,8 @@ afterEach(() => {
 
 describe('DeploymentManifestRefresher', () => {
   it('adds compatible portals once without changing the pinned deployment', async () => {
-    const { refresher, current, publish, discover } = await setup();
+    const { refresher, initial, publish, discover } = await setup();
+    const current = initial.current;
     publish(
       entry(4, { label: 'a-new' }),
       entry(2),
@@ -81,7 +97,8 @@ describe('DeploymentManifestRefresher', () => {
     await refresher.runOnce();
     await refresher.runOnce();
     expect(discover.mock.calls.map(([d]) => d.label)).toEqual(['a-new', 'z-old']);
-    expect(current.publicConfig.portal.toString()).toBe(entry(2).portal);
+    expect(initial.current).toBe(current);
+    expect(initial.current.publicConfig.portal.toString()).toBe(entry(2).portal);
     publish(entry(2), entry(1));
     await refresher.runOnce();
     publish(entry(2), entry(4), entry(3));
@@ -97,7 +114,7 @@ describe('DeploymentManifestRefresher', () => {
     await refresher.runOnce();
     fetchImpl.mockResolvedValueOnce(new Response('{'));
     await refresher.runOnce();
-    publish(entry(2), entry(3, { operationExecutor: undefined }));
+    publish(entry(2, { operationExecutor: undefined }), entry(3));
     await refresher.runOnce();
     expect(discover).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledTimes(4);
@@ -134,14 +151,38 @@ describe('DeploymentManifestRefresher', () => {
     }
   });
 
-  it('discovers another deployment even when the receipt deployment is absent from the manifest', async () => {
-    const { refresher, publish, discover } = await setup();
-    publish(entry(3, { rollupVersion: '5' }));
-    await refresher.runOnce();
-    expect(discover).not.toHaveBeenCalled();
+  it('rejects a missing startup portal or changed startup rollup before adding workers', async () => {
+    const { refresher, publish, discover, warn } = await setup();
     publish(entry(3));
     await refresher.runOnce();
+    publish(entry(2, { rollupVersion: '5' }), entry(3, { rollupVersion: '5' }));
+    await refresher.runOnce();
+    expect(discover).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(2);
+    publish(entry(2), entry(3));
+    await refresher.runOnce();
     expect(discover).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies the startup policy to every refresh, logging each skip on each read', async () => {
+    const { refresher, publish, discover, info } = await setupWithPolicy(
+      {
+        excludePortals: [EthAddress.fromString(entry(3).portal)],
+        acceptedPayoutTokens: [EthAddress.fromString(entry(2).token)],
+      },
+      entry(2),
+    );
+    publish(entry(2), entry(3), entry(4, { token: '0x' + '07'.repeat(20) }), entry(5));
+    await refresher.runOnce();
+    await refresher.runOnce();
+    expect(discover.mock.calls.map(([d]) => d.label)).toEqual(['v5']);
+    const skips = info.mock.calls.map(([message]) => message).filter(m => String(m).startsWith('Not serving'));
+    expect(skips).toEqual([
+      `Not serving deployment v3:${entry(3).portal} (excluded)`,
+      `Not serving deployment v4:${entry(4).portal} (payout-token)`,
+      `Not serving deployment v3:${entry(3).portal} (excluded)`,
+      `Not serving deployment v4:${entry(4).portal} (payout-token)`,
+    ]);
   });
 
   it('retries failed registration without registering previous workers again', async () => {

@@ -6,12 +6,10 @@ import { RELAYER_ENV_VARS } from './options.js';
 
 /** The flags that every `run` needs, for tests that parse the CLI. */
 export const REQUIRED_ARGS = [
-  '--bridge-receipt',
-  '/receipts/bridge.json',
-  '--channel-receipt',
-  '/receipts/channel.json',
-  '--fleet-receipt',
-  '/receipts/fleet.json',
+  '--deployment-env-manifest',
+  'https://manifest.example/prod.json',
+  '--portal',
+  '0x0000000000000000000000000000000000000001',
   '--read-l1-rpc',
   'https://rpc.example',
   '--aztec-node',

@@ -3,191 +3,278 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { resolveDeploymentEnvManifest } from './deployment_env_manifest.js';
-import { DeploymentManifestRefresher } from './deployment_manifest_refresher.js';
-import type { ResolvedDeployment } from './deployment_receipts.js';
+import { type ResolveDeploymentEnvManifestOptions, resolveDeploymentEnvManifest } from './deployment_env_manifest.js';
 
-const MANIFEST_URL = 'https://manifest.example/dev.v4.json';
-const address = (digit: string) => '0x' + digit.repeat(40);
-const aztec = (digit: string) => '0x' + digit.padStart(64, '0');
+const URL = 'https://manifest.example/prod.v4.json';
+const PORTAL = '0x0000000000000000000000000000000000000001';
+const OTHER_PORTAL = '0x0000000000000000000000000000000000000010';
+const THIRD_PORTAL = '0x0000000000000000000000000000000000000011';
+const L2_TOKEN = '0x' + '11'.repeat(32);
+const TOKEN = '0x0000000000000000000000000000000000000006';
+const BROADCASTER = '0x' + '22'.repeat(32);
+const OPERATION_EXECUTOR = '0x0000000000000000000000000000000000000004';
+const PLAIN_WITHDRAWAL_EXECUTOR = '0x0000000000000000000000000000000000000009';
+const ENCLAVE_URL = 'https://enclave.example/rpc';
+const WITHDRAWAL_SUBSIDY = '0x0000000000000000000000000000000000000005';
+const PROVER_SUBSIDY = '0x000000000000000000000000000000000000000a';
+const FPC_FUNDER = '0x0000000000000000000000000000000000000007';
 
-const current: ResolvedDeployment = {
-  label: 'brg-dev-cust-006',
-  publicConfig: {
-    portal: EthAddress.fromString(address('1')),
-    l2Token: AztecAddress.fromStringUnsafe(aztec('2')),
-    rollupVersion: 7n,
-    enclaveUrl: 'https://router.dev.example',
-    broadcaster: AztecAddress.fromStringUnsafe(aztec('3')),
-    withdrawalSubsidy: EthAddress.ZERO,
-    proverSubsidy: EthAddress.fromString(address('4')),
-    plainWithdrawalExecutor: EthAddress.fromString(address('5')),
-    operationExecutor: EthAddress.fromString(address('6')),
-    fpcFunder: EthAddress.fromString(address('7')),
-  },
-};
+function entry(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    label: 'v4',
+    withdrawalProtocol: 'l1-operation',
+    portal: PORTAL,
+    l2Token: L2_TOKEN,
+    token: TOKEN,
+    rollupVersion: '4',
+    enclaveUrl: ENCLAVE_URL,
+    l2Broadcaster: BROADCASTER,
+    withdrawalSubsidy: WITHDRAWAL_SUBSIDY,
+    proverSubsidy: PROVER_SUBSIDY,
+    plainWithdrawalExecutor: PLAIN_WITHDRAWAL_EXECUTOR,
+    operationExecutor: OPERATION_EXECUTOR,
+    fpcFunder: FPC_FUNDER,
+    ...overrides,
+  };
+}
 
-const entry = (label: string, portal: string, extra: Record<string, unknown> = {}) => ({
-  label,
-  portal,
-  withdrawalProtocol: 'l1-operation',
-  rollupVersion: '7',
-  l2Token: aztec('a'),
-  enclaveUrl: 'https://router.old.example',
-  l2Broadcaster: aztec('b'),
-  withdrawalSubsidy: address('0'),
-  proverSubsidy: address('c'),
-  plainWithdrawalExecutor: address('d'),
-  operationExecutor: address('e'),
-  fpcFunder: address('f'),
-  ...extra,
-});
+/** The fields that select the entries the relayer watches. */
+const SELECTION_FIELDS = ['portal', 'rollupVersion', 'withdrawalProtocol'];
 
-const serve =
-  (deployments: unknown[]): typeof fetch =>
-  () =>
-    Promise.resolve(new Response(JSON.stringify({ schemaVersion: '4', deployments })));
+function document(...deployments: Record<string, unknown>[]): string {
+  return JSON.stringify({ schemaVersion: '4', deployments });
+}
 
-const resolve = (deployments: unknown[]) =>
-  resolveDeploymentEnvManifest({ deploymentEnvManifestUrl: MANIFEST_URL, current, fetch: serve(deployments) });
+type Policy = Pick<ResolveDeploymentEnvManifestOptions, 'excludePortals' | 'acceptedPayoutTokens'>;
 
-const selectionFields = ['label', 'portal', 'rollupVersion', 'withdrawalProtocol'];
+function resolve(body: string, portal = PORTAL, policy: Policy = {}) {
+  const fetchImpl = () => Promise.resolve(new Response(body, { status: 200 }));
+  return resolveDeploymentEnvManifest({
+    deploymentEnvManifestUrl: URL,
+    portal: EthAddress.fromString(portal),
+    ...policy,
+    fetch: fetchImpl as typeof fetch,
+  });
+}
+
+const addresses = (list: string[]) => list.map(address => EthAddress.fromString(address));
 
 describe('resolveDeploymentEnvManifest', () => {
-  it('selects other L1-operation deployments on the receipt rollup and skips the receipt deployment', async () => {
-    const manifest = await resolveDeploymentEnvManifest({
-      deploymentEnvManifestUrl: MANIFEST_URL,
-      current,
-      fetch: serve([
-        entry('v12', address('1')),
-        entry('v11', address('8')),
-        entry('other-rollup', address('9'), { rollupVersion: '8' }),
-        entry('bridge-withdrawals', address('a'), { withdrawalProtocol: 'bridge' }),
-      ]),
-    });
+  it('pins the entry by portal (any case) and reads every field from the entry itself', async () => {
+    const { current } = await resolve(document(entry()), PORTAL.toUpperCase().replace('0X', '0x'));
+    const { publicConfig } = current;
 
-    expect(manifest.historical.map(deployment => deployment.label)).toEqual(['v11']);
-    expect(manifest.historical[0].publicConfig.portal.toString()).toBe(address('8'));
+    expect(current.label).toBe('v4');
+    expect(publicConfig.portal).toBeInstanceOf(EthAddress);
+    expect(publicConfig.portal.toString()).toBe(PORTAL);
+    expect(publicConfig.l2Token).toBeInstanceOf(AztecAddress);
+    expect(publicConfig.token.toString()).toBe(TOKEN);
+    expect(publicConfig.rollupVersion).toBe(4n);
+    expect(publicConfig.enclaveUrl).toBe(ENCLAVE_URL);
+    expect(publicConfig.broadcaster.toString()).toBe(BROADCASTER);
+    expect(publicConfig.withdrawalSubsidy.toString()).toBe(WITHDRAWAL_SUBSIDY);
+    expect(publicConfig.proverSubsidy.toString()).toBe(PROVER_SUBSIDY);
+    expect(publicConfig.plainWithdrawalExecutor.toString()).toBe(PLAIN_WITHDRAWAL_EXECUTOR);
+    expect(publicConfig.operationExecutor.toString()).toBe(OPERATION_EXECUTOR);
+    expect(publicConfig.fpcFunder.toString()).toBe(FPC_FUNDER);
+  });
+
+  it('throws when the pinned portal is absent, listing the available deployments', async () => {
+    await expect(resolve(document(entry()), OTHER_PORTAL)).rejects.toThrow(
+      new RegExp(`no deployment with portal ${OTHER_PORTAL} \\(available: v4:${PORTAL}\\)`),
+    );
+  });
+
+  it('throws on a v3 document at the v4 URL', async () => {
+    const v3 = JSON.stringify({ schemaVersion: '3', shared: {}, versions: {} });
+    await expect(resolve(v3)).rejects.toThrow(/unsupported schemaVersion "3" \(want "4"/);
+  });
+
+  it('pins the requested portal and selects historical entries on the same rollup', async () => {
+    const v5 = entry({ label: 'v5', portal: OTHER_PORTAL });
+    const v6 = entry({ label: 'v6', portal: THIRD_PORTAL, rollupVersion: '5' });
+    const manifest = await resolve(document(v6, entry(), v5));
+    expect(manifest.current.label).toBe('v4');
+    expect(manifest.current.publicConfig.portal.toString()).toBe(PORTAL);
+    expect(manifest.historical.map(d => d.publicConfig.portal.toString())).toEqual([OTHER_PORTAL]);
+    expect(manifest.skipped).toEqual([]);
+  });
+
+  it("selects only the pinned entry's L2 from a file with entries on two L2s, without skipping the others", async () => {
+    const sameL2 = entry({ label: 'same-l2', portal: OTHER_PORTAL });
+    const otherL2 = entry({ label: 'other-l2', portal: THIRD_PORTAL, rollupVersion: '5' });
+    const manifest = await resolve(document(entry(), sameL2, otherL2), THIRD_PORTAL);
+    expect(manifest.current.label).toBe('other-l2');
+    expect(manifest.current.publicConfig.rollupVersion).toBe(5n);
+    expect(manifest.historical).toEqual([]);
+    expect(manifest.skipped).toEqual([]);
     expect(manifest.unreadable).toEqual([]);
   });
 
-  it('does not need an entry for the receipt deployment', async () => {
-    const manifest = await resolveDeploymentEnvManifest({
-      deploymentEnvManifestUrl: MANIFEST_URL,
-      current,
-      fetch: serve([entry('v11', address('8'))]),
-    });
-
-    expect(manifest.historical).toHaveLength(1);
-  });
-
-  it('reports a watched entry that lacks a field the relayer reads', async () => {
-    const manifest = await resolveDeploymentEnvManifest({
-      deploymentEnvManifestUrl: MANIFEST_URL,
-      current,
-      fetch: serve([entry('v10', address('8'), { fpcFunder: undefined })]),
-    });
-
-    expect(manifest.historical).toEqual([]);
-    expect(manifest.unreadable).toEqual([expect.stringMatching(/v10.*fpcFunder missing/)]);
-  });
-
-  it('rejects an unsupported schema before selecting deployments', async () => {
-    await expect(
-      resolveDeploymentEnvManifest({
-        deploymentEnvManifestUrl: MANIFEST_URL,
-        current,
-        fetch: () => Promise.resolve(new Response(JSON.stringify({ schemaVersion: '3', deployments: [] }))),
-      }),
-    ).rejects.toThrow(/unsupported schemaVersion "3" \(want "4"/);
-  });
-
-  it('rejects duplicate portals regardless of case, naming both entries', async () => {
-    const portal = address('8');
-    const upper = portal.toUpperCase().replace('0X', '0x');
-    await expect(resolve([entry('v11', portal), entry('v12', upper)])).rejects.toThrow(
-      `has two deployments with portal ${portal}: v11:${portal} and v12:${upper}`,
+  it('rejects a document with two entries that share a portal, whatever its case, naming both', async () => {
+    const upper = OTHER_PORTAL.toUpperCase().replace('0X', '0x');
+    const other = entry({ label: 'v5', portal: OTHER_PORTAL });
+    const otherUpper = entry({ label: 'v6', portal: upper, rollupVersion: '9' });
+    await expect(resolve(document(entry(), other, otherUpper))).rejects.toThrow(
+      `deployment env manifest ${URL} has two deployments with portal ${OTHER_PORTAL}: v5:${OTHER_PORTAL} and v6:${upper}.`,
     );
   });
 
-  it('rejects duplicate labels, naming both entries', async () => {
-    await expect(resolve([entry('v11', address('8')), entry('v11', address('9'))])).rejects.toThrow(
-      `has two deployments with label v11: v11:${address('8')} and v11:${address('9')}`,
+  it('rejects a document with two entries that share a label, naming both', async () => {
+    const other = entry({ label: 'v4', portal: OTHER_PORTAL, rollupVersion: '9' });
+    await expect(resolve(document(entry(), other))).rejects.toThrow(
+      `deployment env manifest ${URL} has two deployments with label v4: v4:${PORTAL} and v4:${OTHER_PORTAL}.`,
     );
   });
 
-  it.each([false, true])('selects by rollup and portal regardless of label or order (reversed=%s)', async reverse => {
-    const entries = [
-      entry('z-receipt', address('1')),
-      entry('unrelated-label', address('8')),
-      entry('a-new', address('9'), { rollupVersion: '99' }),
-    ];
-    const result = await resolve(reverse ? entries.reverse() : entries);
-    expect(result.historical.map(deployment => deployment.publicConfig.portal.toString())).toEqual([address('8')]);
+  it('is fatal when the pinned entry is malformed, naming the URL, the entry and the field', async () => {
+    await expect(resolve(document(entry({ rollupVersion: '' })))).rejects.toThrow(
+      `deployment env manifest ${URL}: deployment ${PORTAL} (v4): rollupVersion "": not a decimal integer`,
+    );
+    await expect(resolve(document(entry({ operationExecutor: 'garbage' })))).rejects.toThrow(
+      /deployment .* \(v4\): operationExecutor "garbage": /,
+    );
+    const { fpcFunder: _dropped, ...noFunder } = entry();
+    await expect(resolve(document(noFunder))).rejects.toThrow(/deployment .* \(v4\): fpcFunder missing/);
   });
+});
 
+describe('historical L1-operation deployment selection', () => {
   it.each([undefined, 'legacy', 'unknown'])(
-    'ignores protocol %s while retaining L1-operation deployments',
+    'ignores historical protocol %s while retaining modern entries',
     async withdrawalProtocol => {
-      const result = await resolve([
-        entry('old', address('8'), { withdrawalProtocol }),
-        entry('compatible', address('9')),
-      ]);
-      expect(result.historical.map(deployment => deployment.label)).toEqual(['compatible']);
+      const result = await resolve(
+        document(
+          entry({ withdrawalProtocol: undefined }),
+          entry({ label: 'old', portal: OTHER_PORTAL, withdrawalProtocol }),
+          entry({ label: 'compatible', portal: THIRD_PORTAL }),
+        ),
+      );
+      expect(result.current.publicConfig.portal.toString()).toBe(PORTAL);
+      expect(result.historical.map(d => d.publicConfig.portal.toString())).toEqual([THIRD_PORTAL]);
     },
   );
 
-  it.each(Object.keys(entry('v11', address('8'))).filter(field => !selectionFields.includes(field)))(
-    'reports a watched entry without %s and continues with other entries',
+  it.each([false, true])('uses rollup and portal, not labels or entry order (reversed=%s)', async reverse => {
+    const entries = [
+      entry({ label: 'z-current' }),
+      entry({ label: 'unrelated-name', portal: OTHER_PORTAL }),
+      entry({ label: 'a-new', portal: THIRD_PORTAL, rollupVersion: '99' }),
+    ];
+    const result = await resolve(document(...(reverse ? entries.reverse() : entries)));
+    expect(result.current.publicConfig.portal.toString()).toBe(PORTAL);
+    expect(result.historical.map(d => d.publicConfig.portal.toString())).toEqual([OTHER_PORTAL]);
+  });
+});
+
+describe('manifest entries from other relayer versions', () => {
+  it.each(Object.keys(entry()).filter(field => !SELECTION_FIELDS.includes(field)))(
+    'skips a watched entry without %s exactly when a pinned entry without it is fatal, for the same reason',
     async field => {
-      const older: Record<string, unknown> = entry('older', address('8'));
-      delete older[field];
-      const result = await resolve([older, entry('other', address('9'))]);
-      expect(result.historical.map(deployment => deployment.label)).toEqual(['other']);
-      expect(result.unreadable).toEqual([expect.stringMatching(new RegExp(`deployment ${address('8')} \\(older\\): ${field} missing`))]);
+      const { [field]: _dropped, ...older } = entry({ label: 'older', portal: OTHER_PORTAL });
+      const fatal = await resolve(document(older), OTHER_PORTAL).then(
+        () => undefined,
+        (err: Error) => err.message,
+      );
+      const result = await resolve(document(entry(), older, entry({ label: 'other', portal: THIRD_PORTAL })));
+      expect(result.current.label).toBe('v4');
+      expect(result.historical.map(d => d.publicConfig.portal.toString())).toEqual(
+        fatal === undefined ? [OTHER_PORTAL, THIRD_PORTAL] : [THIRD_PORTAL],
+      );
+      expect(result.unreadable).toEqual(fatal === undefined ? [] : [fatal]);
     },
   );
 
-  it('reports a malformed watched contract address without discarding other deployments', async () => {
-    const result = await resolve([
-      entry('bad', address('8'), { operationExecutor: 'garbage' }),
-      entry('good', address('9')),
-    ]);
-    expect(result.historical.map(deployment => deployment.label)).toEqual(['good']);
-    expect(result.unreadable).toEqual([expect.stringMatching(/deployment .* \(bad\): operationExecutor "garbage": /)]);
+  it('skips a watched entry that has only the fields that select it, and watches the rest', async () => {
+    const bare = { label: 'older', portal: OTHER_PORTAL, rollupVersion: '4', withdrawalProtocol: 'l1-operation' };
+    const result = await resolve(document(entry(), bare, entry({ label: 'other', portal: THIRD_PORTAL })));
+    expect(result.current.label).toBe('v4');
+    expect(result.historical.map(d => d.label)).toEqual(['other']);
+    expect(result.unreadable).toEqual([expect.stringContaining(`deployment ${OTHER_PORTAL} (older): `)]);
   });
 
-  it('ignores incomplete entries on other rollups or protocols', async () => {
-    const result = await resolve([
-      { label: 'legacy', portal: address('8'), rollupVersion: '7', withdrawalProtocol: 'legacy' },
-      { label: 'different-rollup', portal: address('9'), rollupVersion: '8', withdrawalProtocol: 'l1-operation' },
-    ]);
-    expect(result).toEqual({ historical: [], unreadable: [] });
+  it.each([
+    ['has no protocol marker', {}],
+    ['has another protocol', { withdrawalProtocol: 'legacy' }],
+    ['is on another rollup', { withdrawalProtocol: 'l1-operation', rollupVersion: '5' }],
+  ])('ignores an entry that %s, whatever fields it lacks', async (_case, overrides) => {
+    const unwatched = { label: 'older', portal: OTHER_PORTAL, rollupVersion: '4', ...overrides };
+    const result = await resolve(document(entry(), unwatched));
+    expect(result.current.label).toBe('v4');
+    expect(result.historical).toEqual([]);
+    expect(result.unreadable).toEqual([]);
   });
 
-  it('accepts future fields on watched entries', async () => {
-    const result = await resolve([entry('newer', address('8'), { futureContract: address('a') })]);
-    expect(result.historical.map(deployment => deployment.label)).toEqual(['newer']);
+  it('watches a newer entry that has fields the relayer does not read', async () => {
+    const newer = entry({ label: 'newer', portal: OTHER_PORTAL, futureContract: '0x' + '0c'.repeat(20) });
+    const result = await resolve(document(entry(), newer));
+    expect(result.historical.map(d => d.label)).toEqual(['newer']);
     expect(result.unreadable).toEqual([]);
   });
 });
 
-describe('DeploymentManifestRefresher', () => {
-  it('discovers each new deployment once and never the receipt deployment', async () => {
-    let deployments = [entry('v12', address('1')), entry('v11', address('8'))];
-    const discovered: string[] = [];
-    const refresher = new DeploymentManifestRefresher({
-      deploymentEnvManifestUrl: MANIFEST_URL,
-      current,
-      initial: [],
-      discover: deployment => discovered.push(deployment.label),
-      fetch: () => serve(deployments)(MANIFEST_URL),
+describe('selection policy', () => {
+  const OTHER_TOKEN = '0x0000000000000000000000000000000000000060';
+  const other = () => entry({ label: 'other', portal: OTHER_PORTAL, token: OTHER_TOKEN });
+  const third = () => entry({ label: 'third', portal: THIRD_PORTAL });
+
+  it('skips an excluded portal, whatever its case, with reason excluded', async () => {
+    const upper = OTHER_PORTAL.toUpperCase().replace('0X', '0x');
+    const manifest = await resolve(document(entry(), other(), third()), PORTAL, {
+      excludePortals: addresses([upper]),
     });
+    expect(manifest.historical.map(d => d.label)).toEqual(['third']);
+    expect(manifest.skipped).toEqual([{ label: 'other', portal: OTHER_PORTAL, reason: 'excluded' }]);
+    expect(manifest.unreadable).toEqual([]);
+  });
 
-    await refresher.runOnce();
-    deployments = [...deployments, entry('v13', address('9'))];
-    await refresher.runOnce();
+  it('skips an entry whose token is not an accepted payout token, with reason payout-token', async () => {
+    const manifest = await resolve(document(entry(), other(), third()), PORTAL, {
+      acceptedPayoutTokens: addresses([TOKEN.toUpperCase().replace('0X', '0x')]),
+    });
+    expect(manifest.historical.map(d => d.label)).toEqual(['third']);
+    expect(manifest.skipped).toEqual([{ label: 'other', portal: OTHER_PORTAL, reason: 'payout-token' }]);
+  });
 
-    expect(discovered).toEqual(['v11', 'v13']);
+  it('serves every entry whose token is listed, and applies no token rule without a list', async () => {
+    const listed = await resolve(document(entry(), other(), third()), PORTAL, {
+      acceptedPayoutTokens: addresses([TOKEN, OTHER_TOKEN]),
+    });
+    expect(listed.historical.map(d => d.label)).toEqual(['other', 'third']);
+    expect(listed.skipped).toEqual([]);
+    const unlisted = await resolve(document(entry(), other(), third()));
+    expect(unlisted.historical.map(d => d.label)).toEqual(['other', 'third']);
+    expect(unlisted.skipped).toEqual([]);
+  });
+
+  it('still pins a skipped pinned entry, and lists it as skipped', async () => {
+    const excluded = await resolve(document(entry(), other()), PORTAL, { excludePortals: addresses([PORTAL]) });
+    expect(excluded.current.label).toBe('v4');
+    expect(excluded.historical.map(d => d.label)).toEqual(['other']);
+    expect(excluded.skipped).toEqual([{ label: 'v4', portal: PORTAL, reason: 'excluded' }]);
+
+    const unpaid = await resolve(document(entry(), other()), PORTAL, {
+      acceptedPayoutTokens: addresses([OTHER_TOKEN]),
+    });
+    expect(unpaid.current.label).toBe('v4');
+    expect(unpaid.historical.map(d => d.label)).toEqual(['other']);
+    expect(unpaid.skipped).toEqual([{ label: 'v4', portal: PORTAL, reason: 'payout-token' }]);
+  });
+
+  it('applies the policy only to L1-operation entries on the pinned rollup', async () => {
+    const elsewhere = entry({ label: 'elsewhere', portal: OTHER_PORTAL, rollupVersion: '5' });
+    const legacy = entry({ label: 'legacy', portal: THIRD_PORTAL, withdrawalProtocol: 'legacy' });
+    const manifest = await resolve(document(entry(), elsewhere, legacy), PORTAL, {
+      excludePortals: addresses([OTHER_PORTAL, THIRD_PORTAL]),
+    });
+    expect(manifest.historical).toEqual([]);
+    expect(manifest.skipped).toEqual([]);
+  });
+
+  it('leaves an entry without a token to the parser when a payout list is set', async () => {
+    const { token: _dropped, ...noToken } = entry({ label: 'no-token', portal: OTHER_PORTAL });
+    const manifest = await resolve(document(entry(), noToken), PORTAL, { acceptedPayoutTokens: addresses([TOKEN]) });
+    expect(manifest.skipped).toEqual([]);
+    expect(manifest.unreadable).toEqual([expect.stringContaining('(no-token): token missing')]);
   });
 });

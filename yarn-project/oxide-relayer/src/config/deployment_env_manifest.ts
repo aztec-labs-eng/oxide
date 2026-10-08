@@ -3,25 +3,64 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { readFile } from 'node:fs/promises';
 
-import type { ResolvedDeployment } from './deployment_receipts.js';
-
 /**
- * Reader for an optional `<deployment-env>.v4.json` deployment env manifest
- * (shape: scripts/src/generated/deployment-env-manifest.schema.json). The relayer's own deployment comes from its
- * receipts; the manifest only names other L1-operation deployments on the same rollup version for it to watch.
+ * Reader for the published `<deployment-env>.v4.json` deployment env manifest
+ * (shape: scripts/src/generated/deployment-env-manifest.schema.json). The relayer pins one entry by portal and
+ * watches the other L1-operation entries on the same rollup version, minus the entries its policy skips.
  */
 
-/** Other manifest deployments to watch, and why the relayer cannot read each other entry that it would watch. */
+/** The deployment-env-manifest fields the relayer uses for one deployment. */
+export interface DeploymentEnvManifestPublicConfig {
+  /** This deployment's Portal; SIPAs settle straight into it, and it is the key their implementations are
+   *  blessed under. */
+  portal: EthAddress;
+  l2Token: AztecAddress;
+  token: EthAddress;
+  rollupVersion: bigint;
+  enclaveUrl: string;
+  broadcaster: AztecAddress;
+  withdrawalSubsidy: EthAddress;
+  proverSubsidy: EthAddress;
+  plainWithdrawalExecutor: EthAddress;
+  operationExecutor: EthAddress;
+  fpcFunder: EthAddress;
+}
+
+/** One manifest deployment and the label that names it. */
+export interface ResolvedManifestDeployment {
+  label: string;
+  publicConfig: DeploymentEnvManifestPublicConfig;
+}
+
+/** Why the policy gives an entry on the pinned rollup no worker. */
+export type SkipReason = 'excluded' | 'payout-token';
+
+/** An L1-operation entry on the pinned rollup that the policy skips. `portal` is lower-case. */
+export interface SkippedManifestDeployment {
+  label: string;
+  portal: string;
+  reason: SkipReason;
+}
+
 export interface ResolvedDeploymentEnvManifest {
-  historical: ResolvedDeployment[];
+  /** The pinned entry. It is listed in `skipped` too when the policy gives it no worker. */
+  current: ResolvedManifestDeployment;
+  /** The other entries that get a worker. */
+  historical: ResolvedManifestDeployment[];
+  /** Entries on the pinned rollup that the policy skips, the pinned entry included. */
+  skipped: SkippedManifestDeployment[];
+  /** Why this relayer cannot read each historical entry that it would watch. */
   unreadable: string[];
 }
 
 /** Inputs for deployment-env-manifest resolution. Tests inject `fetch` to avoid network access. */
 export interface ResolveDeploymentEnvManifestOptions {
   deploymentEnvManifestUrl: string;
-  /** The receipt deployment: its entry, if listed, is skipped, and its rollup version selects the others. */
-  current: ResolvedDeployment;
+  portal: EthAddress;
+  /** Entries that get no worker, by portal. */
+  excludePortals?: EthAddress[];
+  /** When set, only entries whose `token` is listed get a worker. */
+  acceptedPayoutTokens?: EthAddress[];
   fetch?: typeof fetch;
 }
 
@@ -31,6 +70,7 @@ interface RawDeployment {
   label?: unknown;
   rollupVersion?: unknown;
   l2Token?: unknown;
+  token?: unknown;
   enclaveUrl?: unknown;
   l2Broadcaster?: unknown;
   withdrawalSubsidy?: unknown;
@@ -46,24 +86,44 @@ interface DeploymentEnvManifestDocument {
 }
 
 /**
- * Fetch `<deployment-env>.v4.json` and select the other entries to watch. Only these entries are parsed. An older
- * entry can lack a field that this relayer reads, and it stays a supported deployment for other consumers.
+ * Fetch `<deployment-env>.v4.json`, pin one entry by portal and select the historical entries to watch: the other
+ * L1-operation entries on the pinned entry's rollup, minus the entries that the policy skips. Only these entries
+ * are parsed. An older entry can lack a field that this relayer reads, and it stays a supported deployment for
+ * other consumers.
  */
 export async function resolveDeploymentEnvManifest(
   opts: ResolveDeploymentEnvManifestOptions,
 ): Promise<ResolvedDeploymentEnvManifest> {
   const url = opts.deploymentEnvManifestUrl;
   const entries = await readDocument(url, opts.fetch ?? fetch);
-  const portal = opts.current.publicConfig.portal.toString().toLowerCase();
-  const rollupVersion = opts.current.publicConfig.rollupVersion.toString();
-  const historical: ResolvedDeployment[] = [];
+  const portal = opts.portal.toString().toLowerCase();
+  const pinned = entries.find(entry => typeof entry.portal === 'string' && entry.portal.toLowerCase() === portal);
+  if (!pinned) {
+    const available = entries.map(nameOf).join(', ') || '(none)';
+    throw new Error(
+      `deployment env manifest ${url} has no deployment with portal ${opts.portal} (available: ${available}).`,
+    );
+  }
+  const current = parseDeployment(url, pinned);
+  const skipReason = policyOf(opts);
+  const historical: ResolvedManifestDeployment[] = [];
+  const skipped: SkippedManifestDeployment[] = [];
   const unreadable: string[] = [];
+  const pinnedSkip = skipReason(pinned);
+  if (pinnedSkip) {
+    skipped.push(skippedOf(pinned, pinnedSkip));
+  }
   for (const entry of entries) {
     if (
-      (typeof entry.portal === 'string' && entry.portal.toLowerCase() === portal) ||
+      entry === pinned ||
       entry.withdrawalProtocol !== 'l1-operation' ||
-      entry.rollupVersion !== rollupVersion
+      entry.rollupVersion !== pinned.rollupVersion
     ) {
+      continue;
+    }
+    const reason = skipReason(entry);
+    if (reason) {
+      skipped.push(skippedOf(entry, reason));
       continue;
     }
     try {
@@ -72,14 +132,45 @@ export async function resolveDeploymentEnvManifest(
       unreadable.push(message(err));
     }
   }
-  return { historical, unreadable };
+  return { current, historical, skipped, unreadable };
+}
+
+/** One log line for a skipped entry, the same at startup and on every refresh. */
+export function describeSkip({ label, portal, reason }: SkippedManifestDeployment): string {
+  return `Not serving deployment ${label}:${portal} (${reason})`;
+}
+
+/**
+ * The selection policy: an excluded portal gets no worker, and with an accepted payout-token list, neither does an
+ * entry whose `token` is not listed. An entry without a `token` string is left to the parser, which reports it.
+ */
+function policyOf(opts: ResolveDeploymentEnvManifestOptions): (entry: RawDeployment) => SkipReason | undefined {
+  const excluded = new Set((opts.excludePortals ?? []).map(lower));
+  const accepted = opts.acceptedPayoutTokens && new Set(opts.acceptedPayoutTokens.map(lower));
+  return entry => {
+    if (typeof entry.portal === 'string' && excluded.has(entry.portal.toLowerCase())) {
+      return 'excluded';
+    }
+    if (accepted && typeof entry.token === 'string' && !accepted.has(entry.token.toLowerCase())) {
+      return 'payout-token';
+    }
+    return undefined;
+  };
+}
+
+function lower(address: EthAddress): string {
+  return address.toString().toLowerCase();
+}
+
+function skippedOf(entry: RawDeployment, reason: SkipReason): SkippedManifestDeployment {
+  return { label: String(entry.label), portal: String(entry.portal).toLowerCase(), reason };
 }
 
 function nameOf(entry: RawDeployment): string {
   return `${String(entry.label)}:${String(entry.portal)}`;
 }
 
-function parseDeployment(url: string, raw: unknown): ResolvedDeployment {
+function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment {
   const entry = (raw ?? {}) as RawDeployment;
   const portal = typeof entry.portal === 'string' ? entry.portal : '(no portal)';
   const label = typeof entry.label === 'string' ? entry.label : '(no label)';
@@ -89,6 +180,7 @@ function parseDeployment(url: string, raw: unknown): ResolvedDeployment {
       publicConfig: {
         portal: field(entry, 'portal', v => EthAddress.fromString(v)),
         l2Token: field(entry, 'l2Token', v => AztecAddress.fromStringUnsafe(v)),
+        token: field(entry, 'token', v => EthAddress.fromString(v)),
         rollupVersion: field(entry, 'rollupVersion', rollupVersionOf),
         enclaveUrl: field(entry, 'enclaveUrl', v => v),
         broadcaster: field(entry, 'l2Broadcaster', v => AztecAddress.fromStringUnsafe(v)),

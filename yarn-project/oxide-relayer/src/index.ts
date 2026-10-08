@@ -1,7 +1,6 @@
 export * from './cli/command.js';
 export * from './cli/config.js';
 export * from './config/deployment_env_manifest.js';
-export * from './config/deployment_receipts.js';
 export * from './l1_operations/l1_operation_relayer.js';
 export * from './l1/flashbots_protect.js';
 export * from './main.js';
