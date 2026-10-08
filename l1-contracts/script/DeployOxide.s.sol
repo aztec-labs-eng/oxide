@@ -137,7 +137,8 @@ contract DeployOxide is OxideScript {
     PortalInputs memory i = _readInputs();
     PortalFactory portalFactory = PortalFactory(_envAddress("OXIDE_PORTAL_FACTORY"));
     require(
-      address(portalFactory.REGISTRY()) == address(i.registry) && portalFactory.ROLLUP_VERSION() == i.rollupVersion,
+      address(portalFactory.REGISTRY()) == address(i.registry) && portalFactory.ROLLUP_VERSION() == i.rollupVersion
+        && address(portalFactory.TEE_REGISTRY()) == address(i.teeRegistry),
       DeployOxide__PortalFactoryMismatch(address(portalFactory))
     );
     address predictedPortal = _envAddress("OXIDE_PORTAL");

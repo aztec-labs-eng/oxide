@@ -101,6 +101,17 @@ contract DeployOxideTest is OxidePortalBase {
     deploy.run();
   }
 
+  function test_runRevertsWhenThePortalFactoryUsesAnotherTeeRegistry() public {
+    (DeployOxideHarness deploy,) = _prepareRun();
+    (address portalFactory, address predictedPortal) = deploy.deployPortalFactory();
+    deploy.withEnv("OXIDE_PORTAL_FACTORY", vm.toString(portalFactory));
+    deploy.withEnv("OXIDE_PORTAL", vm.toString(predictedPortal));
+    vm.mockCall(portalFactory, abi.encodeWithSignature("TEE_REGISTRY()"), abi.encode(address(0xDEAD)));
+
+    vm.expectRevert(abi.encodeWithSelector(DeployOxide.DeployOxide__PortalFactoryMismatch.selector, portalFactory));
+    deploy.run();
+  }
+
   function test_runMovesOwnedContractsToPostDeployOwner() public {
     (DeployOxideHarness deploy,) = _prepareRun();
 

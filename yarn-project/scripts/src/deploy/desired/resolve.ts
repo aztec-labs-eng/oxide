@@ -332,6 +332,7 @@ export function tupleDependencies(args: {
   dependencies.registrationSIPAImplementation = [external.nameRegistry, ...environmentBindings];
   dependencies.updateMetadataSIPAImplementation = [external.nameRegistry, ...environmentBindings];
   dependencies.fpcFunder = [rollupId, external.token, external.priceFeed];
+  dependencies.portalFactory = [teeRegistryId];
   dependencies.portal = [rollupId, external.token, teeRegistryId, l2TokenId];
   dependencies.depositSubsidy = [external.priceFeed, external.sipaFactory];
   dependencies.withdrawalSubsidy = [external.priceFeed];

@@ -22,6 +22,10 @@ describe('tupleDependencies', () => {
     expect(dependencies.updateMetadataSIPAImplementation).toEqual(dependencies.registrationSIPAImplementation);
   });
 
+  it('orders the portal factory after its TeeRegistry', () => {
+    expect(dependencies.portalFactory).toContain(teeRegistryId);
+  });
+
   it('orders the portal after its TeeRegistry', () => {
     expect(dependencies.portal).toContain(teeRegistryId);
   });
