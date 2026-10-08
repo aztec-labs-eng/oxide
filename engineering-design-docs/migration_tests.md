@@ -9,14 +9,15 @@ The inter-rollup migration tests prove on every pull request that user funds mov
 - [3. Components](#3-components)
 - [4. One run, step by step](#4-one-run-step-by-step)
 - [5. How user funds move](#5-how-user-funds-move)
-- [6. The cross-version boundary](#6-the-cross-version-boundary)
-- [7. Read paths after the freeze](#7-read-paths-after-the-freeze)
-- [8. Cutover checks](#8-cutover-checks)
-- [9. Source artifacts](#9-source-artifacts)
-- [10. Required scenarios](#10-required-scenarios)
-- [11. The CI check](#11-the-ci-check)
-- [12. What the next change costs](#12-what-the-next-change-costs)
-- [13. Limits](#13-limits)
+- [6. Worked examples](#6-worked-examples)
+- [7. The cross-version boundary](#7-the-cross-version-boundary)
+- [8. Read paths after the freeze](#8-read-paths-after-the-freeze)
+- [9. Cutover checks](#9-cutover-checks)
+- [10. Source artifacts](#10-source-artifacts)
+- [11. Required scenarios](#11-required-scenarios)
+- [12. The CI check](#12-the-ci-check)
+- [13. What the next change costs](#13-what-the-next-change-costs)
+- [14. Limits](#14-limits)
 
 ## 1. Summary
 
@@ -62,8 +63,8 @@ The head process owns anvil and the run. The source runner is a child process wi
 2. The runner deploys its rollup and portals on the shared L1 and puts user funds in each required state.
 3. A non-owner freeze must fail while the source rollup is canonical. Head then adds its rollup to the shared Registry and makes it canonical.
 4. The runner freezes each source portal from a fresh account.
-5. The runner finds each user's frozen notes with its own PXE and reads the archive at the freeze checkpoint. Then it sets up the read path that the run tests (section 7). Every later recovery reads the chain through that path.
-6. Head reads the Registry bindings and the freeze state on L1 (section 8).
+5. The runner finds each user's frozen notes with its own PXE and reads the archive at the freeze checkpoint. Then it sets up the read path that the run tests (section 8). Every later recovery reads the chain through that path.
+6. Head reads the Registry bindings and the freeze state on L1 (section 9).
 7. For each scenario, head derives the user's deposit SIPA. The runner builds the recovery calldata to that SIPA with real refund proofs.
 8. The user broadcasts the calldata as an L1 operation on head. Head's relayer runs it with its production policy.
 9. The user sweeps the SIPA into head's portal, claims on head, and spends a settled note.
@@ -84,7 +85,47 @@ A named user migrates into an `UpdateMetadataSIPA` instead of a deposit SIPA. It
 
 Every refund pays the head SIPA the amount minus the relayer tip. The test checks this with the L1 `Transfer` events, not with the runner's report. The SIPA sweep makes one deposit into head's portal, and the test checks the credited amount after `DEPOSIT_FEE`.
 
-## 6. The cross-version boundary
+## 6. Worked examples
+
+These examples follow real users through the v5 to v6 cutover. The amounts are the ones in the test's scenario catalog, and DAI has 18 decimals.
+
+### 6.1 The cutover over time
+
+![Cutover timeline](./migration_tests/d9-timeline.png)
+
+In production, the cutover takes weeks. The v5 rollup stays canonical until governance adds v6 to the shared Registry. After that switch, anyone can freeze the v5 portal. The freeze pins the last proven archive, and every recovery proves against that archive. For about 30 days, the v5 node and a v5 PXE stay live, so wallets find their notes and build refunds. After the node stops, a snapshot of the frozen chain answers the same reads. One test run reproduces each phase in order, in minutes.
+
+### 6.2 Alice: private notes at the freeze
+
+![Alice migrates frozen notes](./migration_tests/d10-alice.png)
+
+Alice holds 1,500 DAI in private notes on v5 when the portal freezes.
+
+- **Alice** finds her notes with a v5 PXE, and her v6 wallet derives her deposit SIPA on v6. v5 code builds the refund with a real proof. It pays 1,480 DAI to the SIPA and a 20 DAI tip to whoever runs it.
+- **The relayer** finds the refund that Alice broadcasts on v6, pays the L1 gas, and runs it on the frozen v5 portal. It keeps the 20 DAI tip. It then runs the SIPA sweep, which deposits 1,480 DAI into the v6 portal.
+- **State changes.** The v5 portal pays out 1,500 DAI and records the refund, so a replay reverts. The v6 portal takes in 1,480 DAI. After the 0.25 DAI deposit fee, Alice claims 1,479.75 DAI on v6 and spends it.
+
+In the test, the v5 runner plays the v5 half of Alice's wallet, and the head test plays the v6 half. The test checks every amount above on L1, from the `Transfer` and `Deposit` events.
+
+### 6.3 Bob: a withdrawal in flight at the freeze
+
+![Bob's withdrawal settles](./migration_tests/d11-bob.png)
+
+Before the freeze, Bob burned 700 DAI on v5 to his L1 address, and nobody finalized the withdrawal. The data that rebuilds a plain withdrawal is public in the burn transaction. So a third party, with no source relayer and no help from Bob, settles it on the frozen portal. It pays 677 DAI to Bob's L1 address and keeps a 23 DAI tip. Bob then moves the 677 DAI to his v6 deposit SIPA. After the 0.25 DAI fee, he claims 676.75 DAI on v6. A second scan of the v5 chain must then find nothing left to settle.
+
+In the test, the v5 runner scans the frozen chain and builds the withdrawal call with v5 code. Head's relayer runs it as the third party.
+
+### 6.4 Carol: a named user
+
+Carol has a registered name. She migrates like Alice, but into an `UpdateMetadataSIPA`, not a deposit SIPA. Her 1,300 DAI refund pays 1,275 DAI to the metadata SIPA, after a 25 DAI tip. Its sweep deposits into the v6 portal, and it also rewrites her name record through `NamePortal`. After the 0.5 DAI sweep fee, she claims 1,274.50 DAI. The test checks the amount and the rewritten record.
+
+### 6.5 Who plays whom
+
+![Who plays whom](./migration_tests/d12-actors.png)
+
+One test run plays every actor in the cutover. The v5 runner plays everything that runs v5 code: the users' v5 wallets, the v5 node or its snapshot, and the v5 enclave signer. Head plays everything that runs v6 code: the users' v6 wallets, the v6 rollup and the production relayer. The stand-ins that do not run production code are the governance vote, the enclave hardware, the L1 itself, and the L2 transaction and epoch proofs, which are synthetic. Refund proofs are real.
+
+## 7. The cross-version boundary
 
 ![Protocol](./migration_tests/d5-protocol.png)
 
@@ -94,7 +135,7 @@ Every refund pays the head SIPA the amount minus the relayer tip. The test check
 - Head keeps every protocol version that a listed source speaks. A new version is a new schema table, not an edit of the old one.
 - Head reads a source portal only through stable public getters: `REGISTRY`, `ROLLUP`, the frozen flag, the freeze archive and token balances. Reading a getter is not building an old-version transaction, so it keeps requirement D1.
 
-## 7. Read paths after the freeze
+## 8. Read paths after the freeze
 
 After the freeze, users and third parties read the source chain in one of two ways. The tests run each source once for each path.
 
@@ -105,7 +146,7 @@ After the freeze, users and third parties read the source chain in one of two wa
 
 The live-node path runs every required scenario. The snapshot path runs the DAI scenarios and the end-state checks, because the other scenarios exercise nothing that differs by read path.
 
-## 8. Cutover checks
+## 9. Cutover checks
 
 ![Cutover](./migration_tests/d8-cutover.png)
 
@@ -113,7 +154,7 @@ Aztec adds each new rollup version to the same governance Registry. The source p
 
 Head checks on L1 that both portals bind the shared Registry, that the freeze happened, and that the freeze archive equals the archive that recovery reads, on either read path.
 
-## 9. Source artifacts
+## 10. Source artifacts
 
 ![Artifacts](./migration_tests/d6-artifact.png)
 
@@ -121,7 +162,7 @@ A source keeps working after its own branch can no longer build. The artifact th
 
 The tests fetch each artifact once. It checks the sha256 against the source list and the manifest against the entry. It then starts the runner with only the artifact's own environment, so a host toolchain cannot leak in.
 
-## 10. Required scenarios
+## 11. Required scenarios
 
 Head code defines the scenarios that each source must run: a table of recoveries for each migration kind, applied to each portal in the source entry. The list never comes from what a runner reports or from what a scenario produces. A ledger records each completed scenario, and the run fails if one is missing, even under a jest `-t` filter.
 
@@ -130,24 +171,24 @@ To add a scenario:
 2. Add the source-side support to the runner on head, so that the next release carries it.
 3. Require the new kind only from sources whose runner supports it. An old artifact cannot gain a new kind.
 
-## 11. The CI check
+## 12. The CI check
 
 The tests run on every pull request, after the first artifact is published. Their CI check, `inter-rollup migration`, is required, with no bypass label and no retry. Draft pull requests run it only with the `ci-draft` label. A failure names the source, the scenario and the step, and CI uploads the log of every process.
 
 A developer runs the tests locally with `migration/test.sh`.
 
-## 12. What the next change costs
+## 13. What the next change costs
 
 - **A v7 source (head on Aztec v7):** run `migration-artifacts.yml` on the v6 release tag, then add one entry to `sources.json`. The v6 runner needs no new code, because head's runner already runs on every pull request as a source of itself.
 - **A head on the portal factory:** replace the per-label deploy in `head_destinations.ts` with a reader of the factory's portals. The scenarios and the protocol do not change.
 
-## 13. Limits
+## 14. Limits
 
 These limits are deliberate.
 
 - L2 transaction proofs and epoch proofs are synthetic. Refund proofs are real and checked by the deployed verifiers.
 - A test key stands in for enclave hardware. The signing code, request format and signing domain are the source's own.
-- The per-PR tests shortcut the governance vote (section 8).
+- The per-PR tests shortcut the governance vote (section 9).
 - Only the user can finalize a Sky-executor withdrawal, or the second step of an escrow withdrawal, that was in flight at the freeze. The tests do not cover those.
 - A balance below the migration fees stays in the source. The tests do not yet cover an externally funded refund of it.
 - Intra-rollup sources are not yet covered. Adding one needs a protocol version with an attach mode and a live withdrawal through the source enclave interface.
