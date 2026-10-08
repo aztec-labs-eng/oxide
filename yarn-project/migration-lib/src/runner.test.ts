@@ -15,6 +15,7 @@ const HELLO = {
   migrationKinds: ['inter-rollup' as const],
   recoveryKinds: ['frozen-notes' as const],
   maxNotesPerRefund: 10,
+  readPaths: ['live-node' as const],
 };
 
 function fail(): Promise<never> {

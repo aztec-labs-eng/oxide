@@ -42,6 +42,13 @@ export const uint = z.string().regex(/^(0|[1-9][0-9]{0,77})$/, 'expected an unsi
 export const commit = z.string().regex(/^[0-9a-f]{40}$/, 'expected a full 40-character git commit hash');
 export const label = z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/, 'expected a lowercase label');
 
+/**
+ * Where the runner reads the frozen chain after the freeze. `live-node`: from the source node, which keeps running, as
+ * production does right after a cutover. `snapshot`: from a snapshot of the frozen chain, after the node stops.
+ */
+export const READ_PATHS = ['live-node', 'snapshot'] as const;
+export type ReadPath = (typeof READ_PATHS)[number];
+
 const recoveryKind = z.enum(RECOVERY_KINDS);
 
 const portalEntry = z.strictObject({
@@ -70,6 +77,7 @@ export const PROTOCOL_V1 = {
       recoveryKinds: z.array(recoveryKind).max(16),
       /** How many frozen notes one refund proof of this release holds. */
       maxNotesPerRefund: z.number().int().positive().max(1024),
+      readPaths: z.array(z.enum(READ_PATHS)).min(1).max(4),
     }),
   },
   /**
@@ -141,18 +149,20 @@ export const PROTOCOL_V1 = {
     }),
   },
   /**
-   * Finds each owner's frozen notes with the source's own wallet while the source node runs, captures a snapshot of
-   * the frozen chain, stops the node, and serves the snapshot. Every later chain read comes from the snapshot.
+   * Finds each owner's frozen notes with the source's own wallet while the source node runs, and prepares every later
+   * read of the frozen chain from `readFrom`. With `live-node`, the node keeps running and answers every later read.
+   * With `snapshot`, the runner captures and verifies a snapshot of the frozen chain, stops the node, and serves the
+   * snapshot. Either way, the frozen chain must hold the archive that every frozen portal stored at the freeze.
    */
   capture: {
-    params: z.strictObject({}),
+    params: z.strictObject({ readFrom: z.enum(READ_PATHS) }),
     result: z.strictObject({
-      snapshot: z.strictObject({ archiveRoot: bytes32, checkpointNumber: uint, blockNumber: uint }),
+      frozenChain: z.strictObject({ archiveRoot: bytes32, checkpointNumber: uint }),
       discovered: z.array(z.strictObject({ id: label, noteCount: z.number().int().nonnegative(), amount: uint })),
     }),
   },
   /**
-   * Lists every withdrawal that the frozen chain holds for the source portals, read from the snapshot, and whether
+   * Lists every withdrawal that the frozen chain holds for the source portals, read as `capture` set up, and whether
    * L1 already settled it. A withdrawal that is not settled is one that a third party can still settle.
    */
   detectWithdrawals: {
