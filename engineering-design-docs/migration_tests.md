@@ -10,12 +10,13 @@ The migration gate proves on every pull request that user funds move from each s
 - [4. One run, step by step](#4-one-run-step-by-step)
 - [5. How user funds move](#5-how-user-funds-move)
 - [6. The cross-version boundary](#6-the-cross-version-boundary)
-- [7. Cutover checks](#7-cutover-checks)
-- [8. Source artifacts](#8-source-artifacts)
-- [9. Required scenarios](#9-required-scenarios)
-- [10. The CI gate](#10-the-ci-gate)
-- [11. What the next change costs](#11-what-the-next-change-costs)
-- [12. Limits](#12-limits)
+- [7. Read paths after the freeze](#7-read-paths-after-the-freeze)
+- [8. Cutover checks](#8-cutover-checks)
+- [9. Source artifacts](#9-source-artifacts)
+- [10. Required scenarios](#10-required-scenarios)
+- [11. The CI gate](#11-the-ci-gate)
+- [12. What the next change costs](#12-what-the-next-change-costs)
+- [13. Limits](#13-limits)
 
 ## 1. Summary
 
@@ -61,8 +62,8 @@ The head process owns anvil and the run. The source runner is a child process wi
 2. The runner deploys its rollup and portals on the shared L1 and puts user funds in each required state.
 3. A non-owner freeze must fail while the source rollup is canonical. Head then adds its rollup to the shared Registry and makes it canonical.
 4. The runner freezes each source portal from a fresh account.
-5. The runner captures and verifies a snapshot of the frozen chain, finds each user's frozen notes with its own PXE, and stops its node. From then on, recovery reads only the snapshot, as prod does after the source rollup stops.
-6. Head reads the Registry bindings and the freeze state on L1 (section 7).
+5. The runner finds each user's frozen notes with its own PXE and reads the archive at the freeze checkpoint. Then it sets up the read path that the run tests (section 7). Every later recovery reads the chain through that path.
+6. Head reads the Registry bindings and the freeze state on L1 (section 8).
 7. For each scenario, head derives the user's deposit SIPA. The runner builds the recovery calldata to that SIPA with real refund proofs.
 8. The user broadcasts the calldata as an L1 operation on head. Head's relayer runs it with its production policy.
 9. The user sweeps the SIPA into head's portal, claims on head, and spends a settled note.
@@ -79,6 +80,8 @@ The head process owns anvil and the run. The source runner is a child process wi
 | Deposit after the frozen state | Unprocessed-deposit refund | Same |
 | Plain withdrawal burned before the freeze, not finalized | A third party settles it to the burn's recipient. The user moves the funds on to head. | Head's relayer, then the user |
 
+A named user migrates into an `UpdateMetadataSIPA` instead of a deposit SIPA. Its sweep deposits into head's portal and also rewrites the user's name record through `NamePortal`. One frozen-notes scenario takes this path, so a refund built by v5 code funds a v6 metadata SIPA.
+
 Every refund pays the head SIPA the amount minus the relayer tip. The test checks this with the L1 `Transfer` events, not with the runner's report. The SIPA sweep makes one deposit into head's portal, and the test checks the credited amount after `DEPOSIT_FEE` and the FPC funding cut.
 
 ## 6. The cross-version boundary
@@ -91,15 +94,26 @@ Every refund pays the head SIPA the amount minus the relayer tip. The test check
 - Head keeps every protocol version that a listed source speaks. A new version is a new schema table, not an edit of the old one.
 - Head reads a source portal only through stable public getters: `REGISTRY`, `ROLLUP`, the frozen flag, the freeze archive and token balances. Reading a getter is not building an old-version transaction, so it keeps requirement D1.
 
-## 7. Cutover checks
+## 7. Read paths after the freeze
+
+After the freeze, users and third parties read the source chain in one of two ways. The gate runs each source once for each path.
+
+| Read path | When prod uses it | What the runner does at `capture` |
+|---|---|---|
+| Live source node | For about 30 days after the cutover, while prod keeps the v5 node and a v5 PXE running | Keeps its node running. Recovery and detection read the node. |
+| Snapshot | After the source node stops | Captures and verifies a snapshot of the frozen chain, stops its node, and serves the snapshot. Recovery and detection read only the snapshot. |
+
+The live-node path runs every required scenario. The snapshot path runs the DAI scenarios and the end-state checks, because the other scenarios exercise nothing that differs by read path.
+
+## 8. Cutover checks
 
 ![Cutover](./migration_tests/d8-cutover.png)
 
 Aztec adds each new rollup version to the same governance Registry. The source portal and head's portal therefore bind the same Registry. A non-owner can freeze the source portal only after head's rollup becomes canonical. The per-PR gate makes head canonical by calling `addRollup` as the Registry owner. The real governance payload runs outside the gate.
 
-Head checks on L1 that both portals bind the shared Registry, that the freeze happened, and that the freeze archive equals the root of the snapshot that recovery reads.
+Head checks on L1 that both portals bind the shared Registry, that the freeze happened, and that the freeze archive equals the archive that recovery reads, on either read path.
 
-## 8. Source artifacts
+## 9. Source artifacts
 
 ![Artifacts](./migration_tests/d6-artifact.png)
 
@@ -107,7 +121,7 @@ A source keeps working after its own branch can no longer build. The artifact th
 
 The gate fetches each artifact once. It checks the sha256 against the source list and the manifest against the entry. It then starts the runner with only the artifact's own environment, so a host toolchain cannot leak in.
 
-## 9. Required scenarios
+## 10. Required scenarios
 
 Head code defines the scenarios that each source must run: a table of recoveries for each migration kind, applied to each portal in the source entry. The list never comes from what a runner reports or from what a scenario produces. A ledger records each completed scenario, and the run fails if one is missing, even under a jest `-t` filter.
 
@@ -116,24 +130,24 @@ To add a scenario:
 2. Add the source-side support to the runner on head, so that the next release carries it.
 3. Require the new kind only from sources whose runner supports it. An old artifact cannot gain a new kind.
 
-## 10. The CI gate
+## 11. The CI gate
 
 The gate runs on every pull request, after the first artifact is published. It is a required check with no bypass label and no retry. Draft pull requests run it only with the `ci-draft` label. A failure names the source, the scenario and the step, and CI uploads the log of every process.
 
 A developer runs the gate locally with `migration/test.sh`.
 
-## 11. What the next change costs
+## 12. What the next change costs
 
 - **A v7 source (head on Aztec v7):** run `migration-artifacts.yml` on the v6 release tag, then add one entry to `sources.json`. The v6 runner needs no new code, because head's runner already runs on every pull request as a source of itself.
 - **A head on the portal factory:** replace the per-label deploy in `head_destinations.ts` with a reader of the factory's portals. The scenarios and the protocol do not change.
 
-## 12. Limits
+## 13. Limits
 
 These limits are deliberate.
 
 - L2 transaction proofs and epoch proofs are synthetic. Refund proofs are real and checked by the deployed verifiers.
 - A test key stands in for enclave hardware. The signing code, request format and signing domain are the source's own.
-- The per-PR gate shortcuts the governance vote (section 7).
+- The per-PR gate shortcuts the governance vote (section 8).
 - Only the user can finalize a Sky-executor withdrawal, or the second step of an escrow withdrawal, that was in flight at the freeze. The gate does not test those.
 - A balance below the migration fees stays in the source. The gate does not yet test an externally funded refund of it.
 - Intra-rollup sources are not yet covered. Adding one needs a protocol version with an attach mode and a live withdrawal through the source enclave interface.

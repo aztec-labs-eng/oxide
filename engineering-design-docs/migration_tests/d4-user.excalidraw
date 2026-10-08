@@ -35,7 +35,7 @@
       "strokeWidth": 2,
       "text": "At the freeze, on v5",
       "textAlign": "left",
-      "updated": 1791424799054,
+      "updated": 1791480184169,
       "version": 1,
       "versionNonce": 1427316858,
       "verticalAlign": "top"
@@ -72,7 +72,7 @@
       "strokeWidth": 2,
       "text": "Recovery on L1",
       "textAlign": "left",
-      "updated": 1791424799054,
+      "updated": 1791480184169,
       "version": 1,
       "versionNonce": 112076455,
       "verticalAlign": "top"
@@ -109,7 +109,7 @@
       "strokeWidth": 2,
       "text": "Into head",
       "textAlign": "left",
-      "updated": 1791424799054,
+      "updated": 1791480184169,
       "version": 1,
       "versionNonce": 389540096,
       "verticalAlign": "top"
@@ -140,7 +140,7 @@
       "strokeColor": "#e67700",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424799054,
+      "updated": 1791480184169,
       "version": 1,
       "versionNonce": 1507464335
     },
@@ -176,7 +176,7 @@
       "strokeWidth": 2,
       "text": "Private notes\n(frozen-notes refund)",
       "textAlign": "center",
-      "updated": 1791424799054,
+      "updated": 1791480184169,
       "version": 1,
       "versionNonce": 810286340,
       "verticalAlign": "top"
@@ -207,7 +207,7 @@
       "strokeColor": "#e67700",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424799054,
+      "updated": 1791480184169,
       "version": 1,
       "versionNonce": 1643911311
     },
@@ -243,7 +243,7 @@
       "strokeWidth": 2,
       "text": "Deposit in the frozen state,\nnot claimed (frozen-deposit)",
       "textAlign": "center",
-      "updated": 1791424799054,
+      "updated": 1791480184169,
       "version": 1,
       "versionNonce": 1297006726,
       "verticalAlign": "top"
@@ -274,7 +274,7 @@
       "strokeColor": "#e67700",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424799054,
+      "updated": 1791480184169,
       "version": 1,
       "versionNonce": 1615384656
     },
@@ -310,7 +310,7 @@
       "strokeWidth": 2,
       "text": "Deposit after the frozen\nstate (unprocessed-deposit)",
       "textAlign": "center",
-      "updated": 1791424799054,
+      "updated": 1791480184169,
       "version": 1,
       "versionNonce": 703408241,
       "verticalAlign": "top"
@@ -341,7 +341,7 @@
       "strokeColor": "#e67700",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424799054,
+      "updated": 1791480184169,
       "version": 1,
       "versionNonce": 1369481724
     },
@@ -377,7 +377,7 @@
       "strokeWidth": 2,
       "text": "Withdrawal burned before\nthe freeze, not finalized",
       "textAlign": "center",
-      "updated": 1791424799054,
+      "updated": 1791480184169,
       "version": 1,
       "versionNonce": 387446969,
       "verticalAlign": "top"
@@ -408,7 +408,7 @@
       "strokeColor": "#d9480f",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424799054,
+      "updated": 1791480184169,
       "version": 1,
       "versionNonce": 299898358
     },
@@ -444,7 +444,7 @@
       "strokeWidth": 2,
       "text": "Frozen v5 portal\n\nchecks the real refund proof\nbuilt by v5 code\n\npays once, then\nrefuses a replay",
       "textAlign": "center",
-      "updated": 1791424799054,
+      "updated": 1791480184169,
       "version": 1,
       "versionNonce": 2035727137,
       "verticalAlign": "top"
@@ -475,7 +475,7 @@
       "strokeColor": "#e67700",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424799054,
+      "updated": 1791480184169,
       "version": 1,
       "versionNonce": 21380348
     },
@@ -511,7 +511,7 @@
       "strokeWidth": 2,
       "text": "Burn's L1 recipient\n(the user's L1 account)",
       "textAlign": "center",
-      "updated": 1791424799054,
+      "updated": 1791480184170,
       "version": 1,
       "versionNonce": 1138920377,
       "verticalAlign": "top"
@@ -542,16 +542,16 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424799054,
+      "updated": 1791480184170,
       "version": 1,
       "versionNonce": 2130395836
     },
     {
       "id": "sipa-t",
       "type": "text",
-      "x": 863.0234375,
+      "x": 819.125,
       "y": 182,
-      "width": 113.953125,
+      "width": 201.75,
       "height": 40,
       "angle": 0,
       "autoResize": true,
@@ -569,16 +569,16 @@
       "link": null,
       "locked": false,
       "opacity": 100,
-      "originalText": "Deposit SIPA\nderived by head",
+      "originalText": "Deposit SIPA, or a metadata\nSIPA for a named user",
       "roughness": 1,
       "roundness": null,
       "seed": 1340273027,
       "strokeColor": "#1e1e1e",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "text": "Deposit SIPA\nderived by head",
+      "text": "Deposit SIPA, or a metadata\nSIPA for a named user",
       "textAlign": "center",
-      "updated": 1791424799054,
+      "updated": 1791480184170,
       "version": 1,
       "versionNonce": 1626321399,
       "verticalAlign": "top"
@@ -609,7 +609,7 @@
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424799054,
+      "updated": 1791480184170,
       "version": 1,
       "versionNonce": 759376741
     },
@@ -645,7 +645,7 @@
       "strokeWidth": 2,
       "text": "Head portal\nsame underlying",
       "textAlign": "center",
-      "updated": 1791424799054,
+      "updated": 1791480184170,
       "version": 1,
       "versionNonce": 127487688,
       "verticalAlign": "top"
@@ -676,7 +676,7 @@
       "strokeColor": "#e67700",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424799054,
+      "updated": 1791480184170,
       "version": 1,
       "versionNonce": 612045114
     },
@@ -712,7 +712,7 @@
       "strokeWidth": 2,
       "text": "User on head\nclaims, then spends",
       "textAlign": "center",
-      "updated": 1791424799054,
+      "updated": 1791480184170,
       "version": 1,
       "versionNonce": 770865317,
       "verticalAlign": "top"
@@ -755,7 +755,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424799055,
+      "updated": 1791480184170,
       "version": 1,
       "versionNonce": 2068992332
     },
@@ -797,7 +797,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424799055,
+      "updated": 1791480184170,
       "version": 1,
       "versionNonce": 223506486
     },
@@ -839,7 +839,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424799055,
+      "updated": 1791480184170,
       "version": 1,
       "versionNonce": 671265929
     },
@@ -875,7 +875,7 @@
       "strokeWidth": 2,
       "text": "refund",
       "textAlign": "left",
-      "updated": 1791424799055,
+      "updated": 1791480184170,
       "version": 1,
       "versionNonce": 458306236,
       "verticalAlign": "top"
@@ -918,7 +918,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424799055,
+      "updated": 1791480184170,
       "version": 1,
       "versionNonce": 1152602109
     },
@@ -954,7 +954,7 @@
       "strokeWidth": 2,
       "text": "a third party\nsettles it",
       "textAlign": "left",
-      "updated": 1791424799055,
+      "updated": 1791480184170,
       "version": 1,
       "versionNonce": 921592090,
       "verticalAlign": "top"
@@ -997,7 +997,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424799055,
+      "updated": 1791480184170,
       "version": 1,
       "versionNonce": 1181479331
     },
@@ -1033,7 +1033,7 @@
       "strokeWidth": 2,
       "text": "amount\nminus tip",
       "textAlign": "left",
-      "updated": 1791424799055,
+      "updated": 1791480184170,
       "version": 1,
       "versionNonce": 1170841310,
       "verticalAlign": "top"
@@ -1084,7 +1084,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424799055,
+      "updated": 1791480184170,
       "version": 1,
       "versionNonce": 1814148930
     },
@@ -1120,7 +1120,7 @@
       "strokeWidth": 2,
       "text": "user moves\nit on",
       "textAlign": "left",
-      "updated": 1791424799055,
+      "updated": 1791480184170,
       "version": 1,
       "versionNonce": 522780983,
       "verticalAlign": "top"
@@ -1163,7 +1163,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424799055,
+      "updated": 1791480184170,
       "version": 1,
       "versionNonce": 1526068649
     },
@@ -1199,7 +1199,7 @@
       "strokeWidth": 2,
       "text": "sweep:\none deposit",
       "textAlign": "left",
-      "updated": 1791424799055,
+      "updated": 1791480184170,
       "version": 1,
       "versionNonce": 55646796,
       "verticalAlign": "top"
@@ -1242,7 +1242,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424799055,
+      "updated": 1791480184170,
       "version": 1,
       "versionNonce": 729859291
     },
@@ -1278,7 +1278,7 @@
       "strokeWidth": 2,
       "text": "deposit message",
       "textAlign": "left",
-      "updated": 1791424799055,
+      "updated": 1791480184170,
       "version": 1,
       "versionNonce": 675745500,
       "verticalAlign": "top"
@@ -1309,7 +1309,7 @@
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "updated": 1791424799055,
+      "updated": 1791480184170,
       "version": 1,
       "versionNonce": 1790380528
     },
@@ -1345,7 +1345,7 @@
       "strokeWidth": 2,
       "text": "The user broadcasts each recovery as an L1 operation on head.\nHead's relayer runs it on L1 and keeps the tip.",
       "textAlign": "center",
-      "updated": 1791424799055,
+      "updated": 1791480184170,
       "version": 1,
       "versionNonce": 784240171,
       "verticalAlign": "top"
