@@ -16,7 +16,7 @@ import { SIGNER_BACKENDS, urlOrigin } from './config.js';
 
 const DEFAULT_SQLITE_PATH = '/data/oxide-relayer-{portal}.sqlite3';
 const DEFAULT_L1_OPERATIONS_RETRY_BACKOFF_MS = 30_000;
-const DEFAULT_L1_OPERATIONS_MAX_PENDING_AGE_SECONDS = 72 * 60 * 60;
+const DEFAULT_L1_OPERATIONS_MAX_PENDING_AGE_SECONDS = 7 * 24 * 60 * 60;
 
 export const RELAYER_ENV_VARS = [
   'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL',
