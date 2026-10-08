@@ -1,5 +1,5 @@
 /**
- * Vendored from `@aztec-labs/aztec-node@6.0.0-nightly.20261007` (`src/modules/node_world_state_queries.ts`), which is
+ * Vendored from `@aztec-labs/aztec-node@6.0.0-nightly.20261008` (`src/modules/node_world_state_queries.ts`), which is
  * not in that package's exports map — and depending on `@aztec-labs/aztec-node` would pull a p2p stack and a prover
  * into a package that only reads a database. A snapshot never reorgs and never syncs, so the sync-and-retry loop and
  * the unseen-block hold-off around every query are gone; what is left is the same tree reads a node serves, bounded
