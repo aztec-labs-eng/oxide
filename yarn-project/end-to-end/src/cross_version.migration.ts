@@ -161,13 +161,14 @@ describe.each(SOURCES)('migration from $id', source => {
       });
     }
 
-    await step(context, 'capture the frozen source chain and check it against the frozen portals', async () => {
-      const captured = await runner.call('capture', {});
-      // The snapshot that every recovery reads must pin the archive that each portal stored on L1 at the freeze.
+    await step(context, 'read the frozen source chain from the live source node', async () => {
+      // Prod keeps the source node running after the cutover, so the source reads the frozen chain from it.
+      const captured = await runner.call('capture', { readFrom: 'live-node' });
+      // The frozen chain that every recovery reads must hold the archive that each portal stored on L1 at the freeze.
       for (const { portal } of sourcePortals.values()) {
         const state = await readPortalState(publicClient, portal);
-        expect(captured.snapshot.archiveRoot).toBe(state.freezeArchive);
-        expect(BigInt(captured.snapshot.checkpointNumber)).toBe(state.freezeCheckpointNumber);
+        expect(captured.frozenChain.archiveRoot).toBe(state.freezeArchive);
+        expect(BigInt(captured.frozenChain.checkpointNumber)).toBe(state.freezeCheckpointNumber);
       }
       const noteScenarios = required.filter(s => s.recovery === 'frozen-notes');
       expect(captured.discovered.map(d => d.id).sort()).toEqual(noteScenarios.map(s => s.id).sort());
