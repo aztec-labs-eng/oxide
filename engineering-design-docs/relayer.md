@@ -145,7 +145,9 @@ This section uses these terms:
 - `target = subsidyGas × gasPrice + min(targetRelayerProfit, fee)`.
 - `subsidy = target − fee` when `target > fee`, else 0. Thus `payout = fee + subsidy = max(fee, target)`.
 
-#### Why liveness holds
+#### When liveness holds
+
+Liveness holds only up to a gas price limit. Above the limit, the relayer defers the sweep until the gas price falls.
 
 `unpricedGas = gasToCover − subsidyGas` is the gas that the subsidy does not price. `min(targetRelayerProfit, fee)` must be at least `unpricedGas × tx.gasprice` at every gas price where `maxSubsidyPerOperation` does not limit the subsidy.
 
@@ -154,9 +156,9 @@ With that:
 2. `payout ≥ target = subsidyGas × tx.gasprice + min(targetRelayerProfit, fee)`.
 3. `min(targetRelayerProfit, fee) ≥ unpricedGas × tx.gasprice`, so `payout ≥ gasToCover × tx.gasprice`, the gas cost.
 
-#### Why no farming holds
+#### Why farming is prevented
 
-The subsidy must measure `subsidyGas ≤ gasUsed`. In a relayer transaction, the gas outside the subsidy's call is `outsideGas`, and the subsidy subtracts the refunds that the EVM gives back. In any other transaction, the subsidy cannot know the gas outside its call. This is why the subsidy pays only a relayer transaction.
+Farming is prevented only while `subsidyGas ≤ gasUsed`. In a relayer transaction, the gas outside the subsidy's call is `outsideGas`, and the subsidy subtracts the refunds that the EVM gives back. In any other transaction, the subsidy cannot know the gas outside its call. This is why the subsidy pays only a relayer transaction.
 
 With `subsidyGas ≤ gasUsed`:
 1. `gasPrice ≤ tx.gasprice` and `min(targetRelayerProfit, fee) ≤ fee`, so `target ≤ gasUsed × tx.gasprice + fee`.
