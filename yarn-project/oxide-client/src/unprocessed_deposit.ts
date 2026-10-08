@@ -14,6 +14,7 @@ import { generateUnprocessedDepositRefundProof } from '@oxide/refund-proof/index
 
 import type { ArchiveRef } from './archive_ref.js';
 import type { ChainDataSource } from './chain_data_source.js';
+import { isAbsorbedAtFrozenTip } from './deposit_refund_eligibility.js';
 import { PermanentError } from './errors.js';
 import { buildRefundAuthorization } from './refund_signature.js';
 
@@ -44,6 +45,11 @@ export async function buildUnprocessedDepositRefundProof(
   }
 
   const frozenTip = args.frozenArchive.checkpointEndBlockHeader;
+  if (isAbsorbedAtFrozenTip(frozenTip, args.messageLeafIndex)) {
+    throw new PermanentError(
+      `The frozen tip absorbed the deposit message at leaf index ${args.messageLeafIndex}, so it is not an unprocessed deposit`,
+    );
+  }
   const frozenTipHash = await frozenTip.hash();
 
   logger.info(
