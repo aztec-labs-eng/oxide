@@ -1,8 +1,8 @@
 name: ci-migration
 
 # The inter-rollup migration tests. Every source in migration/sources.json migrates to the code under test: an old
-# deployment runs from its pinned artifact, and head's rollup, portal, relayer and wallet flows receive the funds and
-# spend them.
+# deployment runs from its pinned artifact, and the destination's rollup, portals, relayer and wallet flows receive the
+# funds and spend them.
 #
 # The migration tests are hermetic after they fetch their pinned inputs: the source artifacts are checked against the
 # digests in the source list, and everything else runs on one local anvil. They fail closed: a missing or mismatched
@@ -38,7 +38,7 @@ jobs:
           submodules: recursive
 
       - name: Set up toolchain (node + aztec)
-        # Head's toolchain only. Each source artifact brings its own Node and its own old-toolchain binaries.
+        # This checkout's toolchain only. Each source artifact brings its own Node and its own old-toolchain binaries.
         uses: ./.github/actions/setup-aztec-toolchain
 
       - name: Restore Node modules
