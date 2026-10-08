@@ -9,10 +9,10 @@ import { createEthereumChain } from '@aztec-labs/ethereum/chain';
 import type { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
 import * as env from '@oxide/deploy-lib/env.js';
-import { IFPCFunderAbi, OxidePortalAbi } from '@oxide/l1-contracts';
+import { IFPCFunderAbi } from '@oxide/l1-contracts';
 import { PORTAL_CONSTANT_SECRET } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
-import { type Address, createPublicClient, http } from 'viem';
+import { createPublicClient, http } from 'viem';
 
 /** One `Funded` event: a fee juice deposit the FPCFunder made for its beneficiary. */
 export interface FundedDeposit {
@@ -34,11 +34,7 @@ export async function claimFPCDeposits(
   const chain = createEthereumChain([env.ethereumHost()], info.l1ChainId).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(env.ethereumHost()) });
 
-  const fpcFunder = (await publicClient.readContract({
-    address: env.portalAddress(),
-    abi: OxidePortalAbi,
-    functionName: 'FPC_FUNDER',
-  })) as Address;
+  const fpcFunder = env.fpcFunderAddress();
   const beneficiary = AztecAddress.fromStringUnsafe(
     await publicClient.readContract({ address: fpcFunder, abi: IFPCFunderAbi, functionName: 'L2_BENEFICIARY' }),
   );

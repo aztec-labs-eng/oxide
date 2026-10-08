@@ -181,7 +181,6 @@ describe('e2e_across_bridge_on_withdraw', () => {
           amount: DEPOSIT_AMOUNT,
           withdrawalRelayerTip: WITHDRAWAL_RELAYER_TIP,
           proverTip: PROVER_TIP,
-          fpcFundingCut: await portal.portal.getFpcFundingCut(),
           route,
           recipient: BOB_L1_RECIPIENT,
           acrossFee: ACROSS_FEE,

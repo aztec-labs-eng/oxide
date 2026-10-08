@@ -105,22 +105,20 @@ export async function smokeCommand(argv: string[]): Promise<void> {
     );
   }
   const tokenAddr = entry.token as `0x${string}`;
-  // Size the send on top of the portal's FPC funding cut so DEFAULT_AMOUNT lands on L2 whatever the cut is.
-  const amount = DEFAULT_AMOUNT + (await portal.getFpcFundingCut());
 
   // ──────────────────────────────────────────────────────────────────────
   // Check 2: deposit → transfer → balance
   // ──────────────────────────────────────────────────────────────────────
-  console.log(`\n[2/2] deposit → transfer → balance (amount=${amount})...`);
+  console.log(`\n[2/2] deposit → transfer → balance (amount=${DEFAULT_AMOUNT})...`);
 
   if (env !== 'prod') {
-    console.log(`  Minting ${amount} to ${l1Client.account.address}`);
+    console.log(`  Minting ${DEFAULT_AMOUNT} to ${l1Client.account.address}`);
     await l1Client.waitForTransactionReceipt({
       hash: await l1Client.writeContract({
         address: tokenAddr,
         abi: TestERC20Abi,
         functionName: 'mint',
-        args: [l1Client.account.address, amount],
+        args: [l1Client.account.address, DEFAULT_AMOUNT],
       }),
     });
   } else {
@@ -131,37 +129,40 @@ export async function smokeCommand(argv: string[]): Promise<void> {
       functionName: 'balanceOf',
       args: [l1Client.account.address],
     })) as bigint;
-    if (held < amount) {
+    if (held < DEFAULT_AMOUNT) {
       throw new Error(
         `deployer ${l1Client.account.address} holds ${held} of the token ${tokenAddr} but the smoke deposit needs ` +
-          `${amount}. Fund it out of band and run the smoke again.`,
+          `${DEFAULT_AMOUNT}. Fund it out of band and run the smoke again.`,
       );
     }
-    console.log(`  Token balance OK: ${held} (need ${amount}).`);
+    console.log(`  Token balance OK: ${held} (need ${DEFAULT_AMOUNT}).`);
   }
 
-  console.log(`  Approving portal ${portal.address} for ${amount}`);
+  console.log(`  Approving portal ${portal.address} for ${DEFAULT_AMOUNT}`);
   await l1Client.waitForTransactionReceipt({
     hash: await l1Client.writeContract({
       address: tokenAddr,
       abi: TestERC20Abi,
       functionName: 'approve',
-      args: [portal.address.toString(), amount],
+      args: [portal.address.toString(), DEFAULT_AMOUNT],
     }),
   });
 
-  console.log(`  Depositing ${amount} on L1 → ${operator.address}`);
+  console.log(`  Depositing ${DEFAULT_AMOUNT} on L1 → ${operator.address}`);
   const sharedSecretSalt = Fr.random();
   const {
     receipt: depositReceipt,
     txHash: depositTxHash,
     event: depositEvent,
-  } = await l1Ops.deposit(portal, { recipient: operator.address, amount, sharedSecretSalt }, { waitForReceipt: true });
+  } = await l1Ops.deposit(
+    portal,
+    { recipient: operator.address, amount: DEFAULT_AMOUNT, sharedSecretSalt },
+    { waitForReceipt: true },
+  );
   console.log(`    deposit tx: ${depositTxHash} (block ${depositReceipt!.blockNumber})`);
   if (!depositEvent) {
     throw new Error('Could not locate Deposit event in L1 receipt.');
   }
-  // The event amount is the L2-credited amount: the sent amount minus the portal's FPC funding cut.
   const { leafIndex: messageLeafIndex, messageKey, amount: creditedAmount } = depositEvent;
 
   console.log('  Waiting for L1→L2 message to become consumable...');

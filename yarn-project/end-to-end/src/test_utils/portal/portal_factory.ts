@@ -170,8 +170,6 @@ export interface DeployedPortalL1Contracts {
   proverSubsidyAddress: EthAddress;
   plainWithdrawalExecutorAddress: EthAddress;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
-  /** Receives the portal's FPC funding cut. */
-  fpcFunderAddress: EthAddress;
 }
 
 /** Every test portal's transaction amount cap, and its token's `maxNoteAmount`. */
@@ -226,7 +224,6 @@ export class PortalFactory {
     signer: existingSigner,
     subsidyPricing,
     subsidyBudget = 0n,
-    fpcFundingCut = 0n,
     sipaFactory,
     priceFeed,
   }: {
@@ -256,8 +253,6 @@ export class PortalFactory {
     subsidyPricing?: SubsidyPricing;
     /** Underlying tokens minted to the withdrawal subsidy so it can pay out. */
     subsidyBudget?: bigint;
-    /** Flat FPC funding cut the portal skims from each deposit and non-frozen withdrawal. */
-    fpcFundingCut?: bigint;
     /**
      * SIPAFactory the portal's DepositSubsidy accepts sweeps from. Defaults to the rollup setup's factory.
      * A suite that blesses its implementations on a second factory must name that factory here, or the
@@ -327,12 +322,8 @@ export class PortalFactory {
     logger.info(`Deployed TeeRegistry: ${teeRegistry.address}`);
 
     const owner = EthAddress.fromString(l1Client.account.address);
-    // A plain EOA stands in for the FPCFunder contract; tests only observe its underlying balance.
-    const fpcFunderAddress = EthAddress.random();
     const portal = await deployOxidePortal(l1Client, {
       owner,
-      fpcFunder: fpcFunderAddress,
-      fpcFundingCut,
       teeRegistry: teeRegistry.address,
       underlying: EthAddress.fromString(token.address),
       registry: registryAddress,
@@ -434,7 +425,6 @@ export class PortalFactory {
       proverSubsidyAddress,
       plainWithdrawalExecutorAddress,
       token,
-      fpcFunderAddress,
     };
     const portalInstance = new Portal(
       this.rollupSetup,

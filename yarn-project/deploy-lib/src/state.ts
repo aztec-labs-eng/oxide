@@ -333,6 +333,10 @@ export class VersionState {
     return this.getOptional(this.versionParam('l2-token'));
   }
 
+  getFpcFunder(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('fpc-funder'));
+  }
+
   getPlainWithdrawalExecutor(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('plain-withdrawal-executor'));
   }

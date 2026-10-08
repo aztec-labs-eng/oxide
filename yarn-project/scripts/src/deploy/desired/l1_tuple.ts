@@ -87,7 +87,6 @@ export interface TupleInputs {
   nameRegistry: Address;
   sipaFactory: Address;
   fpcBeneficiary: Hex;
-  fpcFundingCut: bigint;
   txAmountCap: bigint;
   rate: bigint;
   globalLimit: bigint;
@@ -238,7 +237,6 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
     case 'portal':
       return deployData(OxidePortalAbi as Abi, OxidePortalBytecode, [
         i.owner,
-        { funder: need('fpcFunder'), cut: i.fpcFundingCut },
         i.teeRegistry,
         i.token,
         i.registry,

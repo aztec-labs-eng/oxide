@@ -116,7 +116,6 @@ function quoteArgs(escrowFunding: bigint, relayerTip = 0n): AcrossBridgeQuoteArg
     amount: escrowFunding,
     withdrawalRelayerTip: 0n,
     proverTip: 0n,
-    fpcFundingCut: 0n,
     relayerTip,
     route: {
       acrossInputToken: USDT,

@@ -117,7 +117,6 @@ export const AMOUNT = 2000n * 10n ** 18n;
 export const SOURCE_TIP = 1000n * 10n ** 18n;
 /** Less than the source tip alone, so these user funds cannot pay for a migration. */
 export const BELOW_FEES_USER_FUNDS = SOURCE_TIP / 2n;
-export const FPC_CUT = 10n ** 17n;
 export const SWEEP_ABI = [...SIPAAbi, ...ErrorsAbi] as const;
 export const DOMAIN_OWNER = privateKeyToAccount(getL1PrivateKey(L1_DIRECT_WRITE_ACCOUNT_INDEX));
 const RELAYER_KEY = getL1PrivateKey(9);
@@ -388,10 +387,7 @@ export class MetadataMigrationHarness {
     const source = await new PortalFactory(sourceRollup).deployPortal({
       mintAmount: userFundsAmount + externalFundingAmount,
     });
-    const destination = await new PortalFactory(this.setup).deployPortal({
-      token: source.token,
-      fpcFundingCut: FPC_CUT,
-    });
+    const destination = await new PortalFactory(this.setup).deployPortal({ token: source.token });
     const { accounts, wallet } = this.setup.context;
     const sourceBroadcaster =
       rollup === 'same' ? (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract : undefined;

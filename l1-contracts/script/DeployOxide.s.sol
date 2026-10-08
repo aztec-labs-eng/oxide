@@ -72,7 +72,6 @@ contract DeployOxide is OxideScript {
     uint256 globalLimit;
     AggregatorV3Interface priceFeed;
     bytes32 fpcBeneficiary;
-    uint256 fpcFundingCut;
   }
 
   function _readInputs() internal view returns (PortalInputs memory i) {
@@ -89,7 +88,6 @@ contract DeployOxide is OxideScript {
     i.globalLimit = _envOr("OXIDE_GLOBAL_LIMIT", uint256(50_000e18));
     i.priceFeed = AggregatorV3Interface(_envAddress("OXIDE_PRICE_FEED"));
     i.fpcBeneficiary = _envBytes32("OXIDE_FPC_BENEFICIARY");
-    i.fpcFundingCut = _envOr("OXIDE_FPC_FUNDING_CUT", uint256(10e16));
   }
 
   struct Deployment {
@@ -123,7 +121,6 @@ contract DeployOxide is OxideScript {
     d.portal = address(
       new OxidePortal(
         i.owner,
-        OxidePortal.FpcFunding({funder: d.fpcFunder, cut: i.fpcFundingCut}),
         i.teeRegistry,
         i.token,
         i.registry,

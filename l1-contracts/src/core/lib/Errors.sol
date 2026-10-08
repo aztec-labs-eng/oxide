@@ -9,7 +9,7 @@ library Errors {
   error OxidePortal__Uninitialized();
   error OxidePortal__ZeroL2Portal();
   error OxidePortal__ZeroRecipientCommitment();
-  error OxidePortal__AmountNotAboveFpcFundingCut();
+  error OxidePortal__ZeroAmount();
   error OxidePortal__WithdrawalAlreadyClaimed();
   error OxidePortal__InvalidWithdrawalExecutor();
   error OxidePortal__InvalidUserPayload();

@@ -21,7 +21,6 @@ async function skyArgs(): Promise<SkyEscrowWithdrawalArgs> {
     amount: 1_000n,
     withdrawalRelayerTip: 10n,
     proverTip: 0n,
-    fpcFundingCut: 0n,
     route: SkyRoute.Stake,
     recipientCommitment: Fr.random().toString(),
     recoveryAccount: EthAddress.random(),

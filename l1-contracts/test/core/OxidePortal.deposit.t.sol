@@ -74,44 +74,8 @@ contract OxidePortalDepositTest is OxidePortalBase {
   }
 
   function test_GivenZeroAmount_WhenDepositIsCalled() external givenPortalIsInitialized {
-    vm.expectRevert(Errors.OxidePortal__AmountNotAboveFpcFundingCut.selector);
+    vm.expectRevert(Errors.OxidePortal__ZeroAmount.selector);
     vm.prank(USER);
     portal.deposit(bytes32(uint256(1)), 0);
-  }
-}
-
-contract OxidePortalDepositFpcCutTest is OxidePortalBase {
-  uint256 internal constant CUT = 10e16;
-
-  function setUp() public override {
-    fpcFundingCut = CUT;
-    super.setUp();
-  }
-
-  function test_GivenAmountAboveCut_WhenDepositIsCalled() external givenPortalIsInitialized {
-    bytes32 recipientCommitment = bytes32(uint256(0xDEADBEEF));
-    uint256 amount = 100 ether;
-    uint256 netAmount = amount - CUT;
-    bytes32 expectedContentHash = Hash.sha256ToField(abi.encodeWithSignature("deposit(uint256)", netAmount));
-    inbox.primeNext(bytes32(uint256(0x1234)), 42);
-
-    vm.expectEmit(true, true, true, true, address(portal));
-    emit Deposit(recipientCommitment, netAmount, bytes32(uint256(0x1234)), 42);
-
-    vm.prank(USER);
-    (,, uint256 creditedAmount) = portal.deposit(recipientCommitment, amount);
-
-    assertEq(creditedAmount, netAmount);
-    assertEq(underlying.balanceOf(address(portal)), netAmount);
-    assertEq(underlying.balanceOf(FPC_FUNDER), CUT);
-    (,, bytes32 contentHash,) = inbox.calls(0);
-    assertEq(contentHash, expectedContentHash);
-    assertEq(portal.getCurrentAvailable(), GLOBAL_LIMIT - netAmount);
-  }
-
-  function test_GivenAmountAtCut_WhenDepositIsCalled() external givenPortalIsInitialized {
-    vm.expectRevert(Errors.OxidePortal__AmountNotAboveFpcFundingCut.selector);
-    vm.prank(USER);
-    portal.deposit(bytes32(uint256(1)), CUT);
   }
 }

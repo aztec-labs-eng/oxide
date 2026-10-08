@@ -18,8 +18,6 @@ export interface PortalRefundVerifiers {
 export interface DeployOxidePortalArgs {
   /** L1 owner — only address allowed to call `initialize`, `freeze`. */
   owner: EthAddress;
-  fpcFunder: EthAddress;
-  fpcFundingCut: bigint;
   teeRegistry: EthAddress;
   /** ERC20 the portal escrows. Fee-on-transfer / rebasing tokens are unsupported. */
   underlying: EthAddress;
@@ -43,7 +41,6 @@ export async function deployOxidePortal(
 ): Promise<OxidePortalContract> {
   const { address } = await deployL1Contract(client, OxidePortalAbi, OxidePortalBytecode, [
     args.owner.toString(),
-    { funder: args.fpcFunder.toString(), cut: args.fpcFundingCut },
     args.teeRegistry.toString(),
     args.underlying.toString(),
     args.registry.toString(),

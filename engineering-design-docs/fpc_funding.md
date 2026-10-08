@@ -2,26 +2,17 @@
 
 L2 operations in Oxide are sponsored: a Fee Paying Contract (FPC) pays the fee juice, so a user who holds only portal tokens can transact. The FPC therefore needs a continuous supply of fee juice, and no operator must have to top it up by hand.
 
-The portal funds it from the value that already moves through it. Each deposit and each withdrawal pays a small flat cut on L1. The cut collects in the `FPCFunder` contract, which anyone can call to swap the collected balance into the rollup's fee asset and bridge it to the FPC. The caller gets a bounty for the call. On L2, anyone can claim the bridged amount for the FPC.
+Fees collect in the `FPCFunder` contract, which anyone can call to swap the collected balance into the rollup's fee asset and bridge it to the FPC. The caller gets a bounty for the call. On L2, anyone can claim the bridged amount for the FPC.
 
-[Requirements discussed here.](https://app.notion.com/p/Funding-FPC-by-skimming-deposits-and-withdrawals-3b5a1f6b0e35807badaee5bb5fb6c9a9?pvs=21)
+## Sources of funds
 
-## The cut
+The portal does not fund the FPC. It takes no fee from deposits or withdrawals, and it does not know the `FPCFunder`. This keeps one portal design for all tokens, and lets the fee policy change without a new portal.
 
-The cut is a flat amount in the underlying token. It is fixed when the portal is deployed and cannot change afterwards.
-
-On a deposit, the portal takes the cut out of the deposited amount and credits the remainder on L2 to the recipient. The net amount is the deposit for all purposes after that: the L2 message, the deposit event, and the portal's rate limits all use it. A deposit that is not larger than the cut is rejected.
-
-On a withdrawal, the portal takes the cut from the amount that is left after the processor tip and the prover tip. Two rules apply:
-
-- The cut is capped at that net amount. The L2→L1 message is already fixed when it arrives on L1, so a revert would strand the withdrawal forever. A withdrawal smaller than the cut therefore cuts for fee juice what it holds, and the recipient gets nothing.
-- The cut is waived while the portal is frozen. A frozen portal has no live L2 to sponsor.
-
-The refund flows never pay the cut, because they are only reachable when the portal is frozen.
+The funder accepts the input token from any sender. The registration controller pays the registration fee to an allowlisted beneficiary, which is the funder of the version (see [l1_user_account_management.md](./l1_user_account_management.md)). Other periphery contracts can pay the funder in the same way.
 
 ## The funder contract
 
-The `FPCFunder` contract holds the collected cut and converts it. It has no owner and no configuration after deployment. The rollup binding, the swap route, and the L2 beneficiary are all fixed at construction.
+The `FPCFunder` contract holds the collected fees and converts them. It has no owner and no configuration after deployment. The rollup binding, the swap route, and the L2 beneficiary are all fixed at construction.
 
 The funder is pinned to one rollup version. It resolves the fee asset and the fee juice portal from the registry once, at construction, and keeps them. It does not follow the latest rollup: a new rollup version gets its own portal deployment, and a new funder needs to come with it.
 

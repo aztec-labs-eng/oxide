@@ -56,6 +56,7 @@ export async function run(): Promise<void> {
     ['NITRO_VALIDATOR_ADDRESS', nitroValidator],
     ['TEE_REGISTRY_ADDRESS', teeRegistry],
     ['PORTAL_ADDRESS', entry.portal],
+    ['FPC_FUNDER_ADDRESS', entry.fpcFunder],
     ['L2_TOKEN_ADDRESS', entry.l2Token],
     ['L2_BROADCASTER_ADDRESS', entry.l2Broadcaster],
     ['NAME_REGISTRY_ADDRESS', entry.nameRegistry],

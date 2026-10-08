@@ -33,7 +33,6 @@ contract SkySavingsForkTest is MainnetForkFixture, SkyHelpers {
   IERC20 internal constant USDS = IERC20(0xdC035D45d973E3EC169d2276DDab16f1e407384F);
   ISUsds internal constant SUSDS = ISUsds(0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD);
 
-  uint256 internal constant DAI_PORTAL_CUT = 0.5 ether;
   uint256 internal constant RELEASE_TIP = 1e18;
   uint256 internal constant ESCROW_TIP = 2e18;
 
@@ -62,9 +61,9 @@ contract SkySavingsForkTest is MainnetForkFixture, SkyHelpers {
     super.setUp();
 
     _registerSigner();
-    daiPortal = _newPortal(address(DAI), DAI_PORTAL_CUT);
+    daiPortal = _newPortal(address(DAI));
     _initializePortal(daiPortal, L2_PORTAL);
-    sUsdsPortal = _newPortal(address(SUSDS), 0);
+    sUsdsPortal = _newPortal(address(SUSDS));
     _initializePortal(sUsdsPortal, SUSDS_L2_PORTAL);
 
     daiExecutor = new PlainWithdrawalExecutor(address(daiPortal));
@@ -121,7 +120,7 @@ contract SkySavingsForkTest is MainnetForkFixture, SkyHelpers {
     daiPortal.withdraw(release);
     console2.log("fork: stake release, a plain DAI withdraw, gas:", before - gasleft());
 
-    uint256 escrowed = amount - DAI_PORTAL_CUT - RELEASE_TIP;
+    uint256 escrowed = amount - RELEASE_TIP;
     uint256 expectedShares = SUSDS.previewDeposit(escrowed - ESCROW_TIP);
     vm.expectEmit(true, true, false, true, address(SUSDS));
     emit ISUsds.Referral(2014, escrow, escrowed - ESCROW_TIP, expectedShares);
@@ -158,9 +157,8 @@ contract SkySavingsForkTest is MainnetForkFixture, SkyHelpers {
     escrowFactory.deployAndExecute(args);
     console2.log("fork: unstake run, deploy and DAI portal deposit, gas:", before - gasleft());
 
-    assertEq(DAI.balanceOf(address(daiPortal)), assets - RELEASE_TIP - ESCROW_TIP - DAI_PORTAL_CUT);
+    assertEq(DAI.balanceOf(address(daiPortal)), assets - RELEASE_TIP - ESCROW_TIP);
     assertEq(DAI.balanceOf(RELAYER), RELEASE_TIP + ESCROW_TIP);
-    assertEq(DAI.balanceOf(FPC_FUNDER), DAI_PORTAL_CUT);
   }
 
   function test_GivenSharesInAnUnstakeEscrow_WhenRun_ThenTheRealVaultRedeemsThem() external {
@@ -176,7 +174,7 @@ contract SkySavingsForkTest is MainnetForkFixture, SkyHelpers {
     console2.log("fork: unstake run that redeems shares first, gas:", before - gasleft());
 
     assertEq(SUSDS.balanceOf(escrow), 0);
-    assertEq(DAI.balanceOf(address(daiPortal)), assets - ESCROW_TIP - DAI_PORTAL_CUT);
+    assertEq(DAI.balanceOf(address(daiPortal)), assets - ESCROW_TIP);
   }
 
   function _requireFork() internal {

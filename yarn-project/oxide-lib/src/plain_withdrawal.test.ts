@@ -49,18 +49,14 @@ describe('plain withdrawal codec', () => {
   });
 
   it('accepts a tip equal to the executor amount', () => {
-    expect(() => assertPlainWithdrawalTip(100n, 10n, 65n, 25n, false)).not.toThrow();
+    expect(() => assertPlainWithdrawalTip(100n, 10n, 90n)).not.toThrow();
   });
 
   it('rejects a tip above the executor amount', () => {
-    expect(() => assertPlainWithdrawalTip(100n, 10n, 66n, 25n, false)).toThrow(/exceeds/);
-  });
-
-  it('uses a zero cut while frozen', () => {
-    expect(() => assertPlainWithdrawalTip(100n, 10n, 90n, 25n, true)).not.toThrow();
+    expect(() => assertPlainWithdrawalTip(100n, 10n, 91n)).toThrow(/exceeds/);
   });
 
   it('rejects a prover tip above the amount', () => {
-    expect(() => assertPlainWithdrawalTip(10n, 11n, 0n, 1n, false)).toThrow(/prover tip/);
+    expect(() => assertPlainWithdrawalTip(10n, 11n, 0n)).toThrow(/prover tip/);
   });
 });

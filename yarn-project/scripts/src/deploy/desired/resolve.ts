@@ -90,7 +90,6 @@ export async function resolveLabel(
     nameRegistry: context.contracts.nameRegistry.address as Address,
     sipaFactory: context.contracts.sipaFactory.address as Address,
     fpcBeneficiary: beneficiary as Hex,
-    fpcFundingCut: BigInt(config.fpcFundingCut),
     txAmountCap: BigInt(config.caps.txAmountCap),
     rate: BigInt(config.caps.rate),
     globalLimit: BigInt(config.caps.globalLimit),
