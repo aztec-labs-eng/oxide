@@ -102,8 +102,4 @@ interface IOxidePortal {
   function claimProverTips(IProverSubsidy _proverSubsidy, ProverTipClaim[] calldata _claims)
     external
     returns (uint256 totalSubsidy);
-
-  function prepareFirstProver(uint256 _checkpointNumber, address _prover) external;
-
-  function recordFirstProver(uint256 _checkpointNumber, uint256 _proofLength, address _prover) external;
 }

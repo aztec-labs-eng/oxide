@@ -17,7 +17,7 @@ import { OxideProverClaimRewardCollector } from './prover_claim/oxide_prover_cla
  * cover their own gas.
  *
  * The relayer's signer is the prover. `claimProverTips` credits `msg.sender`, and the Portal pays only the
- * address recorded in `$firstProver`, so the collector can only collect what this same key proved.
+ * rollup's recorded first prover, so the collector can only collect what this same key proved.
  *
  * Claims are finalized by `teeSigner` when one is given, else by the enclave fleet the manifest publishes.
  */

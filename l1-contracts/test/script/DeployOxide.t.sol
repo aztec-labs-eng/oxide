@@ -65,7 +65,6 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(overheadGas, 0);
     assertTrue(d.operationExecutor.code.length > 0);
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).ROLLUP()), address(rollup));
-    assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).PORTAL()), d.portal);
   }
 
   function test_runMovesDepositSubsidyToPostDeployOwner() public {
@@ -136,7 +135,6 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(OxidePortal(d.portal).ROLLUP_VERSION(), ROLLUP_VERSION);
     assertEq(DepositSubsidy(d.depositSubsidy).PORTAL(), d.portal);
     assertEq(address(DepositSubsidy(d.depositSubsidy).SIPA_FACTORY()), address(sipaFactory));
-    assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).PORTAL()), d.portal);
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).ROLLUP()), address(rollup));
     assertEq(PlainWithdrawalExecutor(d.plainWithdrawalExecutor).PORTAL(), d.portal);
     assertEq(address(PlainWithdrawalExecutor(d.plainWithdrawalExecutor).ASSET()), address(underlying));

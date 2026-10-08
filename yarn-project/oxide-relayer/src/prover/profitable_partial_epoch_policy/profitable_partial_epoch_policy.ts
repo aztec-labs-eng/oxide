@@ -1,3 +1,4 @@
+import { RollupContract } from '@aztec-labs/ethereum/contracts/rollup';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
@@ -36,6 +37,7 @@ export interface ProfitablePartialEpochPolicyOptions extends Omit<
 > {
   binding: Binding;
   portal: OxidePortalContract;
+  rollup: RollupContract;
 }
 
 /**
@@ -50,7 +52,7 @@ export class ProfitablePartialEpochPolicy implements PartialProofPolicy {
 
     this.tracker = new EpochProfitTracker({
       discoverer,
-      portal: options.portal,
+      rollup: options.rollup,
       portals: options.portals,
       priceOracle: options.priceOracle,
       getEffectiveGasPriceWei: () => options.portal.client.getGasPrice(),
@@ -91,6 +93,7 @@ export class ProfitablePartialEpochPolicy implements PartialProofPolicy {
     return new ProfitablePartialEpochPolicy({
       ...options,
       portal,
+      rollup,
       binding,
     });
   }

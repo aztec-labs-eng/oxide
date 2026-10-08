@@ -3,8 +3,8 @@ import { weiToUSD } from './eth_usd_price_feed.js';
 /**
  * Gas of one epoch proof submission through the FirstProverProofSubmitter: a part every proof pays and a part for
  * each checkpoint it covers. The fixed part is the Honk verification, the committee attestations, the blob point
- * evaluation and the first-prover capture. Each checkpoint adds its header in calldata, the check of that header
- * against its stored hash, its public inputs and its turn in the reward loop.
+ * evaluation and the submitter's proven-tip check. Each checkpoint adds its header in calldata, the check of that
+ * header against its stored hash, its public inputs and its turn in the reward loop.
  */
 export interface SubmitEpochProofGasModel {
   baseGas: bigint;
@@ -18,6 +18,8 @@ export interface SubmitEpochProofGasModel {
  * per-checkpoint gas is the rollup benchmark's with the mock verifier (661k at 1 checkpoint, 980k at 8, 1.29M at 16,
  * 1.80M at 32), where every sequencer's reward slot is written cold; mainnet sequencers mostly hold a balance, so
  * the chain's slope is 15k lower. A proof that extends an epoch already partly proven costs less, so it is left out.
+ * The FirstProverProofSubmitter's proven-tip check costs about 21k, so the base is about 37k above the cost of a
+ * proof through it.
  */
 export const ROLLUP__SUBMIT_EPOCH_PROOF_GAS_MODEL: SubmitEpochProofGasModel = {
   baseGas: 1_500_000n,

@@ -29,8 +29,8 @@ export interface ProfitableClaimBatchSubmitterOptions {
   publisher: BatchPublisher;
   /**
    * Account the gas simulation runs as, and the account that must sign the batch. It must be the prover:
-   * `claimProverTips` credits `msg.sender`, and `ProverClaimLib` requires it to be the address recorded in
-   * `$firstProver` for the claim's checkpoint.
+   * `claimProverTips` credits `msg.sender`, and `ProverClaimLib` requires it to be the rollup's first prover for
+   * the claim's checkpoint.
    */
   senderAddress: EthAddress;
   /** Minimum batch profit in the oracle's common quote currency: a batch below it is not worth a tx. */

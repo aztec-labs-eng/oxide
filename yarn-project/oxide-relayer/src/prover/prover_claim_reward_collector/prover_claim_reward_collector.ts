@@ -118,7 +118,6 @@ export class ProverClaimRewardCollector {
       pollIntervalMs: config.FIRST_PROVER_TRACKER__POLL_INTERVAL_MS,
       ...options.trackerOptions,
       proverId: options.proverId,
-      portal: options.portal,
       rollup: options.rollup,
       node: options.node,
       roundaboutSize: options.roundaboutSize,

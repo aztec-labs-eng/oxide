@@ -149,7 +149,7 @@ contract DeployOxide is OxideScript {
       SIPAFactory(i.sipaFactory).bless(d.depositSIPAImplementation);
       SIPAFactory(i.sipaFactory).bless(d.registrationSIPAImplementation);
       SIPAFactory(i.sipaFactory).bless(d.updateMetadataSIPAImplementation);
-      d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup, IOxidePortal(d.portal)));
+      d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup));
       DepositSubsidy depositSubsidyContract =
         new DepositSubsidy(i.owner, d.portal, i.priceFeed, SIPAFactory(i.sipaFactory));
       depositSubsidyContract.setDepositConfig(

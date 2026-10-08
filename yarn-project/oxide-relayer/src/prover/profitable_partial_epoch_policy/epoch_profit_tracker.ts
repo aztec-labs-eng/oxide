@@ -1,8 +1,8 @@
+import { RollupContract } from '@aztec-labs/ethereum/contracts/rollup';
 import { CheckpointNumber, EpochNumber } from '@aztec-labs/foundation/branded-types';
 import { Logger, createLogger } from '@aztec-labs/foundation/log';
 import { Checkpoint } from '@aztec-labs/stdlib/checkpoint';
 
-import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import {
   type SubmitEpochProofGasModel,
   computePartialEpochProofProfit,
@@ -23,7 +23,7 @@ interface EpochCache {
 
 export interface EpochProfitTrackerOptions {
   discoverer: ProverClaimDiscoverer;
-  portal: OxidePortalContract;
+  rollup: RollupContract;
   portals: EarlySubmitPortalConfig[];
   priceOracle: ChainlinkPriceOracle;
   /** The per-gas price the proof submission tx is expected to pay. */
@@ -71,8 +71,8 @@ export class EpochProfitTracker {
     const tip = checkpoints.at(-1)!;
     this.cache.set(epoch, { toCheckpoint: tip.number, tipArchive: tip.archive.root.toString(), claims });
 
-    // Skip claims at or below the highest checkpoint another prover has already captured.
-    const lastCovered = await this.coveredThrough(checkpoints);
+    // Skip claims at or below the proven tip. The rollup already recorded a first prover for them.
+    const lastCovered = await this.coveredThrough();
     const uncovered = claims.filter(claim => claim.checkpointNumber > lastCovered);
     if (uncovered.length === 0) {
       return { submit: false, reason: 'no claimable tips' };
@@ -114,25 +114,14 @@ export class EpochProfitTracker {
   }
 
   /**
-   * Highest checkpoint in `checkpoints` already covered by a recorded first prover, or 0 if none.
+   * Highest checkpoint already covered by a recorded first prover: the proven tip, read at the L1 head.
    *
    * Coverage is read fresh from the L1 head and never stored, so a record later dropped by a reorg suppresses at
    * most the current decision; the next evaluation re-reads and recovers.
    */
-  private async coveredThrough(checkpoints: Checkpoint[]): Promise<CheckpointNumber> {
-    const head = await this.options.portal.client.getBlockNumber();
-    // The common early-proof case has nothing covered, which reads every checkpoint; issue them concurrently.
-    // All reads are pinned to one block so the boundary comes from a single consistent snapshot.
-    const provers = await Promise.all(
-      checkpoints.map(c => this.options.portal.firstProver(c.number, { blockNumber: head })),
-    );
-    for (let i = checkpoints.length - 1; i >= 0; i--) {
-      if (!provers[i].isZero()) {
-        this.log.debug(`Checkpoint ${checkpoints[i].number} covered by a recorded first prover`);
-        return checkpoints[i].number;
-      }
-    }
-    return CheckpointNumber(0);
+  private async coveredThrough(): Promise<CheckpointNumber> {
+    const head = await this.options.rollup.client.getBlockNumber();
+    return await this.options.rollup.getProvenCheckpointNumber({ blockNumber: head });
   }
 
   /** Drop cached claims for epochs older than `epoch`: once a newer epoch is being evaluated, the

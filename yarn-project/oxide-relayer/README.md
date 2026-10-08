@@ -71,10 +71,10 @@ A partial epoch proof covers the epoch from its first checkpoint to the most rec
 
 In this mode, the relayer does not prove. It runs next to a prover node, which does the proving. The relayer watches the prover tips that accumulate in the current epoch. When the tips plus the subsidy pay for the proving and the `submitEpochProof` gas, the relayer asks the prover node to prove those checkpoints now. The user gets paid earlier, and the prover node becomes the first prover of those checkpoints.
 
-The relayer then claims the prover tips. The Portal records the prover id of the proof as the first prover, and pays a claim only to that address. Thus the prover id must be the relayer signer address. Set these prover node settings:
+The relayer then claims the prover tips. The rollup records the prover id of the proof that moves the proven tip as the first prover, and the Portal pays a claim only to that address. Thus the prover id must be the relayer signer address. Set these prover node settings:
 
 - `PROVER_ID`: the relayer signer address. If you do not set it, the prover id is the address that publishes the proofs, and the relayer cannot claim the tips.
-- `PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS`: the `firstProverProofSubmitter` of the pinned manifest entry. A proof sent directly to the rollup records no first prover.
+- `PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS`: the `firstProverProofSubmitter` of the pinned manifest entry. It reverts a partial proof whose end checkpoint is already proven, so the prover node does not pay for a proof that records no first prover.
 
 This mode also requires `--prover-node-url`, a nonzero `proverSubsidy`, and an enclave URL in the pinned manifest entry. If the prover node's admin API requires an API key, which `aztec start` enables by default, set `OXIDE_RELAYER_PROVER_NODE_API_KEY` to it.
 

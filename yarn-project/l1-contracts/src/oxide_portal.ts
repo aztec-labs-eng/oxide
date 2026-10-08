@@ -102,12 +102,6 @@ export interface ProverClaimArgs {
   teeSignature: Signature;
 }
 
-export interface FirstProverRecordedEvent {
-  checkpointNumber: CheckpointNumber;
-  prover: EthAddress;
-  l1BlockNumber: bigint;
-}
-
 /** TS Wrapper around OxidePortal.sol */
 /** Executor the portal hands a verified refund to, plus the payloads it runs. */
 export interface ExecutorCall {
@@ -243,40 +237,8 @@ export class OxidePortalContract {
     return this.portal.read.$freezeCheckpointCount();
   }
 
-  async firstProver(
-    checkpointNumber: CheckpointNumber,
-    options: { blockNumber?: bigint; strict?: boolean } = {},
-  ): Promise<EthAddress> {
-    return EthAddress.fromString(await this.portal.read.$firstProver([BigInt(checkpointNumber)], options));
-  }
-
   async claimed(epoch: EpochNumber, leafId: bigint): Promise<boolean> {
     return await this.portal.read.$claimed([BigInt(epoch), leafId]);
-  }
-
-  async getFirstProverRecordedEvents({
-    prover,
-    checkpointNumber,
-    fromBlock,
-    toBlock,
-  }: {
-    prover?: EthAddress;
-    checkpointNumber?: CheckpointNumber;
-    fromBlock?: bigint;
-    toBlock?: bigint;
-  } = {}): Promise<FirstProverRecordedEvent[]> {
-    const logs = await this.portal.getEvents.FirstProverRecorded(
-      {
-        ...(prover ? { prover: prover.toString() } : {}),
-        ...(checkpointNumber !== undefined ? { checkpointNumber: BigInt(checkpointNumber) } : {}),
-      },
-      { fromBlock: fromBlock ?? 'earliest', toBlock: toBlock ?? 'latest', strict: true },
-    );
-    return logs.map(log => ({
-      checkpointNumber: CheckpointNumber.fromBigInt(log.args.checkpointNumber!),
-      prover: EthAddress.fromString(log.args.prover!),
-      l1BlockNumber: log.blockNumber,
-    }));
   }
 
   listenToFrozen(callback: (event: FrozenEvent) => unknown): WatchContractEventReturnType {

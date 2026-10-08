@@ -234,10 +234,7 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
         METADATA_UPDATE_SWEEP_FEE,
       ]);
     case 'firstProverProofSubmitter':
-      return deployData(FirstProverProofSubmitterAbi as Abi, FirstProverProofSubmitterBytecode, [
-        i.rollup,
-        need('portal'),
-      ]);
+      return deployData(FirstProverProofSubmitterAbi as Abi, FirstProverProofSubmitterBytecode, [i.rollup]);
     case 'portal':
       return deployData(OxidePortalAbi as Abi, OxidePortalBytecode, [
         i.owner,

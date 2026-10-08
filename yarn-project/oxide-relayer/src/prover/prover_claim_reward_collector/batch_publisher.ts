@@ -16,7 +16,7 @@ export interface BatchPublisherOptions {
   portal: OxidePortalContract;
   client: Pick<PublicClient, 'estimateGas' | 'getBlockNumber' | 'getTransactionReceipt'>;
   // Must sign with the prover's key: `claimProverTips` credits `msg.sender`, and `ProverClaimLib` requires it
-  // to be the address captured in `$firstProver`.
+  // to be the rollup's first prover for each claim.
   l1TxQueue: Pick<L1TxQueue, 'enqueue' | 'address'>;
   // Block depth a claim tx must reach before its `confirmed` promise resolves. 0n confirms at the first mined receipt
   // (dev/e2e).
