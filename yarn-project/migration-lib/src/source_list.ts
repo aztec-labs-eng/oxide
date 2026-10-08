@@ -133,7 +133,7 @@ export const UNLISTED_PROD_LABELS: readonly string[] = ['v2', 'v3', 'v4'];
 
 /**
  * Fails unless every prod label that is not retired is a listed source's, or one of the accepted exceptions (L8). A
- * label that prod still supports cannot drop out of the gate without a reviewed change here.
+ * label that prod still supports cannot drop out of the migration tests without a reviewed change here.
  */
 export function checkProdLabelsListed(list: SourceList, prodLabels: { label: string; retired: boolean }[]): void {
   const listed = new Set(list.sources.flatMap(s => (isHeadSource(s) ? [] : (s.prodLabels ?? []))));
