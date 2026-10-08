@@ -13,9 +13,12 @@ contract ForwardingTable is IForwardingTable, Ownable {
 
   mapping(address token => Row row) public $rows;
 
-  constructor(address _owner, uint256 _rollupVersion, address _beneficiary) Ownable(_owner) {
+  constructor(address _owner, uint256 _rollupVersion, address _beneficiary, InitialRow[] memory _rows) Ownable(_owner) {
     ROLLUP_VERSION = _rollupVersion;
     _setBeneficiary(_beneficiary);
+    for (uint256 i = 0; i < _rows.length; i++) {
+      _setRow(_rows[i].token, _rows[i].portal, _rows[i].tip, _rows[i].depositFee);
+    }
   }
 
   function rowFor(address _token)
@@ -29,6 +32,20 @@ contract ForwardingTable is IForwardingTable, Ownable {
   }
 
   function setRow(address _token, IOxidePortal _portal, uint128 _tip, uint128 _depositFee) external onlyOwner {
+    _setRow(_token, _portal, _tip, _depositFee);
+  }
+
+  function removeRow(address _token) external onlyOwner {
+    require(address($rows[_token].portal) != address(0), Errors.ForwardingTable__TokenNotListed(_token));
+    delete $rows[_token];
+    emit RowRemoved(_token);
+  }
+
+  function setBeneficiary(address _beneficiary) external onlyOwner {
+    _setBeneficiary(_beneficiary);
+  }
+
+  function _setRow(address _token, IOxidePortal _portal, uint128 _tip, uint128 _depositFee) private {
     require(address(_portal) != address(0), Errors.ForwardingTable__ZeroPortal());
     require(_tip > 0, Errors.ForwardingTable__ZeroTip());
     address underlying = address(_portal.UNDERLYING());
@@ -40,16 +57,6 @@ contract ForwardingTable is IForwardingTable, Ownable {
 
     $rows[_token] = Row({portal: _portal, tip: _tip, depositFee: _depositFee});
     emit RowSet(_token, address(_portal), _tip, _depositFee);
-  }
-
-  function removeRow(address _token) external onlyOwner {
-    require(address($rows[_token].portal) != address(0), Errors.ForwardingTable__TokenNotListed(_token));
-    delete $rows[_token];
-    emit RowRemoved(_token);
-  }
-
-  function setBeneficiary(address _beneficiary) external onlyOwner {
-    _setBeneficiary(_beneficiary);
   }
 
   function _setBeneficiary(address _beneficiary) private {

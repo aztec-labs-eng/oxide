@@ -25,9 +25,49 @@ contract ForwardingTableTest is Test {
   IOxidePortal internal usdcPortal;
 
   function setUp() public {
-    table = new ForwardingTable(owner, ROLLUP_VERSION, funder);
+    table = new ForwardingTable(owner, ROLLUP_VERSION, funder, _noRows());
     daiPortal = _portal(dai, ROLLUP_VERSION);
     usdcPortal = _portal(usdc, ROLLUP_VERSION);
+  }
+
+  function test_constructorListsTheInitialRows() public {
+    IForwardingTable.InitialRow[] memory rows = new IForwardingTable.InitialRow[](2);
+    rows[0] = IForwardingTable.InitialRow({token: dai, portal: daiPortal, tip: TIP, depositFee: DEPOSIT_FEE});
+    rows[1] = IForwardingTable.InitialRow({token: usdc, portal: usdcPortal, tip: 1, depositFee: 0});
+
+    vm.expectEmit();
+    emit IForwardingTable.RowSet(dai, address(daiPortal), TIP, DEPOSIT_FEE);
+    vm.expectEmit();
+    emit IForwardingTable.RowSet(usdc, address(usdcPortal), 1, 0);
+    ForwardingTable listed = new ForwardingTable(owner, ROLLUP_VERSION, funder, rows);
+
+    (IOxidePortal portal, uint128 tip, uint128 depositFee, address beneficiary) = listed.rowFor(dai);
+    assertEq(address(portal), address(daiPortal));
+    assertEq(tip, TIP);
+    assertEq(depositFee, DEPOSIT_FEE);
+    assertEq(beneficiary, funder);
+    (portal, tip, depositFee,) = listed.rowFor(usdc);
+    assertEq(address(portal), address(usdcPortal));
+    assertEq(tip, 1);
+    assertEq(depositFee, 0);
+    assertEq(listed.owner(), owner, "the owner is set at deploy, with no transfer");
+  }
+
+  function test_constructorRejectsAnInvalidInitialRow() public {
+    IForwardingTable.InitialRow[] memory rows = new IForwardingTable.InitialRow[](2);
+    rows[0] = IForwardingTable.InitialRow({token: dai, portal: daiPortal, tip: TIP, depositFee: DEPOSIT_FEE});
+    rows[1] = IForwardingTable.InitialRow({token: dai, portal: usdcPortal, tip: TIP, depositFee: DEPOSIT_FEE});
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__TokenNotPortalUnderlying.selector, dai, usdc));
+    new ForwardingTable(owner, ROLLUP_VERSION, funder, rows);
+  }
+
+  function test_constructorRejectsAnInitialRowWithZeroTip() public {
+    IForwardingTable.InitialRow[] memory rows = new IForwardingTable.InitialRow[](1);
+    rows[0] = IForwardingTable.InitialRow({token: dai, portal: daiPortal, tip: 0, depositFee: DEPOSIT_FEE});
+
+    vm.expectRevert(Errors.ForwardingTable__ZeroTip.selector);
+    new ForwardingTable(owner, ROLLUP_VERSION, funder, rows);
   }
 
   function test_constructorPinsRollupVersionOwnerAndBeneficiary() public view {
@@ -39,17 +79,17 @@ contract ForwardingTableTest is Test {
   function test_constructorEmitsBeneficiaryUpdated() public {
     vm.expectEmit();
     emit IForwardingTable.BeneficiaryUpdated(address(0), funder);
-    new ForwardingTable(owner, ROLLUP_VERSION, funder);
+    new ForwardingTable(owner, ROLLUP_VERSION, funder, _noRows());
   }
 
   function test_constructorRejectsZeroBeneficiary() public {
     vm.expectRevert(Errors.ForwardingTable__ZeroBeneficiary.selector);
-    new ForwardingTable(owner, ROLLUP_VERSION, address(0));
+    new ForwardingTable(owner, ROLLUP_VERSION, address(0), _noRows());
   }
 
   function test_constructorRejectsZeroOwner() public {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
-    new ForwardingTable(address(0), ROLLUP_VERSION, funder);
+    new ForwardingTable(address(0), ROLLUP_VERSION, funder, _noRows());
   }
 
   function test_setRowListsAToken() public {
@@ -228,6 +268,10 @@ contract ForwardingTableTest is Test {
     table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE);
     (IOxidePortal portal,,,) = table.rowFor(dai);
     assertEq(address(portal), address(daiPortal));
+  }
+
+  function _noRows() internal pure returns (IForwardingTable.InitialRow[] memory) {
+    return new IForwardingTable.InitialRow[](0);
   }
 
   function _portal(address _token, uint256 _version) internal returns (IOxidePortal) {

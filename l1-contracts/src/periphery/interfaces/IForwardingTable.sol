@@ -10,6 +10,13 @@ interface IForwardingTable {
     uint128 depositFee;
   }
 
+  struct InitialRow {
+    address token;
+    IOxidePortal portal;
+    uint128 tip;
+    uint128 depositFee;
+  }
+
   event RowSet(address indexed token, address indexed portal, uint128 tip, uint128 depositFee);
 
   event RowRemoved(address indexed token);

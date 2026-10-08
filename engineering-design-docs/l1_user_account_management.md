@@ -126,6 +126,8 @@ A SIPA will commit to a table, not to a portal, so that one address accepts ever
 
 The table is pinned to one rollup version, because a SIPA commits to a rollup version. A new rollup version needs a new table.
 
+The constructor takes the owner, the beneficiary, and the initial rows, so that one transaction deploys a complete table. It applies the same checks to the initial rows as `setRow`.
+
 The owner writes the table:
 
 - `setRow` lists a token or changes its row. The portal must hold the token as `UNDERLYING`, and the portal's rollup version must be the table's `ROLLUP_VERSION`. The tip must not be zero.
