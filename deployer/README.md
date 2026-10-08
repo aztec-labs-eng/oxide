@@ -47,7 +47,8 @@ ID gets the next patch version by default; `--bump minor` increments the minor
 version and resets the patch to zero. Republishing an existing deployment ID
 keeps its label. The publisher reads versions from the category's `releases.json`.
 It writes `{ "schemaVersion": "4", "deployments": [...] }` for both new and
-existing release lists.
+existing release lists. Public releases omit catalog entry warnings, including
+warnings on older releases when their list is updated.
 
 `unit_id KIND ID [--mixer]` checks a unit ID against the one grammar every
 unit shares: a lowercase DNS label of at most 32 characters, using letters,

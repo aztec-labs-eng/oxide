@@ -58,6 +58,22 @@ test('republishing a deployment ID keeps its label and replaces its entry', () =
   assert.deepEqual(result.releases.deployments, [result.release, second]);
 });
 
+test('public release lists omit warnings from new and previously published entries', () => {
+  const input = { ...channelEntry('dep-v10', '0xBB'), warnings: ['funded-deposit-smoke-skipped'] };
+  const oldCategory = { ...release('dep-v8', 'v1.0.0'), warnings: ['rollup-not-canonical'] };
+  const category = upsertRelease({ schemaVersion: '4', deployments: [oldCategory] }, input, '1');
+  assert.ok(category.releases.deployments.every(item => !Object.hasOwn(item, 'warnings')));
+  assert.ok(!Object.hasOwn(category.release, 'warnings'));
+
+  const oldEnvironment = { ...listed('dep-v8', '0xAA'), warnings: ['portal-frozen'] };
+  const environment = upsertEnvironmentRelease(
+    { schemaVersion: '4', deployments: [oldEnvironment] }, input,
+  );
+  assert.ok(environment.releases.deployments.every(item => !Object.hasOwn(item, 'warnings')));
+  assert.ok(!Object.hasOwn(environment.release, 'warnings'));
+  assert.deepEqual(input.warnings, ['funded-deposit-smoke-skipped']);
+});
+
 test('legacy vX label becomes vX.0.0 when reading an existing flat array', () => {
   const result = upsertRelease([release('dep-v8', 'v1')], entry('dep-v10'), '1');
   assert.equal(result.releases.schemaVersion, '4');
@@ -147,7 +163,7 @@ test('publishing writes the category files for every deployment and the environm
         deploymentId,
         bridgeId: 'brg-v7',
         deploymentType,
-        warnings: [],
+        warnings: ['rollup-not-canonical'],
         gitSha: 'a'.repeat(40),
         deployedAt: 'first',
         updatedAt: 'first',
@@ -175,6 +191,8 @@ test('publishing writes the category files for every deployment and the environm
   assert.match(result.stdout, /Published: https:\/\/oxide\.dev\.zk\.money\/v1\/dev\/bridges\/releases\.json/);
   assert.match(result.stdout, /Published: https:\/\/oxide\.dev\.zk\.money\/v1\/dev\/bridges\/current\.json/);
   assert.equal(read(bridges[0]!).label, 'v1.0.0');
+  assert.ok(!Object.hasOwn(read(bridges[0]!), 'warnings'));
+  assert.ok((read(bridges[1]!).deployments as Json[]).every(item => !Object.hasOwn(item, 'warnings')));
 
   // A bridge with a channel: the bridges files and the environment list, labelled by deployment ID.
   compose('dep-v8', 'oxide-bridge', hex('2', 40), true);
@@ -184,6 +202,7 @@ test('publishing writes the category files for every deployment and the environm
   assert.deepEqual(labels(bridges[1]!), ['v1.0.0', 'v1.0.1']);
   assert.equal(read(bridges[0]!).label, 'v1.0.1');
   assert.deepEqual(labels(environment), ['dep-v8']);
+  assert.ok((read(environment).deployments as Json[]).every(item => !Object.hasOwn(item, 'warnings')));
   assert.match(result.stdout, /Published: https:\/\/oxide\.dev\.zk\.money\/v1\/dev\/releases\.json/);
 
   // A full deployment: the namesystems files and the environment list; nothing at the environment's current.json.
@@ -192,7 +211,10 @@ test('publishing writes the category files for every deployment and the environm
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(publicKeys(), [...bridges, ...namesystems, environment]);
   assert.equal(read(namesystems[0]!).label, 'v1.0.0');
+  assert.ok(!Object.hasOwn(read(namesystems[0]!), 'warnings'));
+  assert.ok((read(namesystems[1]!).deployments as Json[]).every(item => !Object.hasOwn(item, 'warnings')));
   assert.deepEqual(labels(environment), ['dep-v8', 'dep-v9']);
+  assert.ok((read(environment).deployments as Json[]).every(item => !Object.hasOwn(item, 'warnings')));
   assert.equal((read(environment).deployments as Json[])[1]!.deploymentType, 'oxide-full');
 
   // Republishing an unchanged entry leaves every file as it is.
