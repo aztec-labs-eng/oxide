@@ -1,7 +1,7 @@
-// The cutover of an inter-rollup migration, as head sees it on L1: the shared Aztec Registry switches its canonical
-// rollup to head's rollup, and then anyone can freeze a source portal.
+// The cutover of an inter-rollup migration, as the test sees it on L1: the shared Aztec Registry switches its
+// canonical rollup to the destination rollup, and then anyone can freeze a source portal.
 //
-// Head reads source portals only through the getters below. They are the L1 interface that operators and observers
+// The test reads source portals only through the getters below. They are the L1 interface that operators and observers
 // read on every Oxide portal version, so a source whose portal drops one fails here by name.
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
@@ -17,7 +17,7 @@ export const REGISTRY_ABI = parseAbi([
   'function addRollup(address rollup)',
 ]);
 
-/** The portal getters that head reads on a source portal of any version. */
+/** The portal getters that the test reads on a source portal of any version. */
 export const PORTAL_STATE_ABI = parseAbi([
   'function REGISTRY() view returns (address)',
   'function ROLLUP() view returns (address)',
@@ -58,12 +58,12 @@ export function readCanonicalRollup(client: PublicClient, registry: Address): Pr
 }
 
 /**
- * Makes head's rollup canonical in the shared Registry. Production gets here by a governance vote. The migration
- * tests of each pull request take the shortcut that the requirements allow (C4): they impersonate the Registry owner
- * on anvil and add the rollup.
+ * Makes the destination rollup canonical in the shared Registry. Production gets here by a governance vote. The
+ * migration tests of each pull request take the shortcut that the requirements allow (C4): they impersonate the
+ * Registry owner on anvil and add the rollup.
  */
-export async function switchCanonicalRollup(head: RollupSetup, client: PublicClient, registry: Address): Promise<void> {
-  const { cheatCodes, deployL1ContractsValues } = head.context;
+export async function switchCanonicalRollup(dest: RollupSetup, client: PublicClient, registry: Address): Promise<void> {
+  const { cheatCodes, deployL1ContractsValues } = dest.context;
   const owner = await client.readContract({ address: registry, abi: REGISTRY_ABI, functionName: 'owner' });
   const ownerAddress = EthAddress.fromString(owner);
   await cheatCodes.eth.startImpersonating(ownerAddress);
@@ -72,13 +72,13 @@ export async function switchCanonicalRollup(head: RollupSetup, client: PublicCli
     const governance = createWalletClient({
       account: owner,
       chain: deployL1ContractsValues.l1Client.chain,
-      transport: http(getL1RpcUrl(head)),
+      transport: http(getL1RpcUrl(dest)),
     });
     const hash = await governance.writeContract({
       address: registry,
       abi: REGISTRY_ABI,
       functionName: 'addRollup',
-      args: [getAddress(head.rollup.address)],
+      args: [getAddress(dest.rollup.address)],
     });
     const receipt = await client.waitForTransactionReceipt({ hash });
     if (receipt.status !== 'success') {

@@ -1,6 +1,6 @@
-// Head's destinations: one head portal for each L1 underlying, and the deposit route into it. The migration flow reads
-// only the `Destination` data, so it does not depend on the token or on how the portal was deployed. A suite deploys
-// one portal for each label.
+// The destinations: one destination portal for each L1 underlying, and the deposit route into it. The migration flow
+// reads only the `Destination` data, so it does not depend on the token or on how the portal was deployed. A suite
+// deploys one portal for each label.
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
@@ -27,7 +27,7 @@ import type { Portal } from '../portal/portal.js';
 import { PortalFactory } from '../portal/portal_factory.js';
 import type { RollupSetup } from '../rollup/rollup_setup.js';
 
-/** Head's portal for one L1 underlying, and the contracts that a deposit into it goes through. */
+/** The destination portal for one L1 underlying, and the contracts that a deposit into it goes through. */
 export interface Destination {
   underlying: Address;
   portal: Portal;
@@ -41,8 +41,8 @@ export interface Destination {
 }
 
 /**
- * A deposit SIPA that head derives for one user. A recovery pays into it, and the relayer sweeps it into the head
- * portal for the user's recipient commitment.
+ * A deposit SIPA that the destination wallet derives for one user. A recovery pays into it, and the relayer sweeps it
+ * into the destination portal for the user's recipient commitment.
  */
 export interface DestinationDeposit {
   destination: Destination;
@@ -53,24 +53,24 @@ export interface DestinationDeposit {
   sweep: BroadcastL1Operation;
 }
 
-export class HeadDestinations {
+export class Destinations {
   private constructor(
-    private readonly head: RollupSetup,
+    private readonly dest: RollupSetup,
     private readonly publicClient: PublicClient,
     readonly destinations: readonly Destination[],
   ) {}
 
   /**
-   * Deploys one head portal for each underlying, bound to `registry`, with its deposit SIPA implementation on head's
-   * SIPA factory. This is today's per-label shape.
+   * Deploys one destination portal for each underlying, bound to `registry`, with its deposit SIPA implementation on
+   * the destination SIPA factory. This is today's per-label shape.
    */
   static async deployPerLabel(
-    head: RollupSetup,
+    dest: RollupSetup,
     publicClient: PublicClient,
     { underlyings, registry }: { underlyings: Address[]; registry: Address },
-  ): Promise<HeadDestinations> {
-    const { l1Client } = head.context.deployL1ContractsValues;
-    const factory = new PortalFactory(head);
+  ): Promise<Destinations> {
+    const { l1Client } = dest.context.deployL1ContractsValues;
+    const factory = new PortalFactory(dest);
     const destinations: Destination[] = [];
     for (const underlying of new Set(underlyings.map(u => getAddress(u)))) {
       const portal = await factory.deployPortal({
@@ -78,12 +78,12 @@ export class HeadDestinations {
         registry: EthAddress.fromString(registry),
       });
       const { depositSIPAImplementation } = await deploySIPAImplementations(l1Client, publicClient, {
-        sipaFactory: head.sipaFactory.toString() as Address,
+        sipaFactory: dest.sipaFactory.toString() as Address,
         portal: portal.portal.address.toString() as Address,
-        nameRegistry: head.nameRegistry.toString() as Address,
+        nameRegistry: dest.nameRegistry.toString() as Address,
       });
-      const { contract: broadcaster } = await BroadcasterContract.deploy(head.context.wallet).send({
-        from: head.context.accounts[0],
+      const { contract: broadcaster } = await BroadcasterContract.deploy(dest.context.wallet).send({
+        from: dest.context.accounts[0],
       });
       const depositFee = await publicClient.readContract({
         address: depositSIPAImplementation,
@@ -94,20 +94,20 @@ export class HeadDestinations {
         underlying,
         portal,
         broadcaster,
-        sipaFactory: head.sipaFactory.toString() as Address,
+        sipaFactory: dest.sipaFactory.toString() as Address,
         depositSipaImplementation: depositSIPAImplementation,
         depositSubsidy: portal.depositSubsidyAddress.toString() as Address,
         depositFee,
       });
     }
-    return new HeadDestinations(head, publicClient, destinations);
+    return new Destinations(dest, publicClient, destinations);
   }
 
-  /** Head's destination for an underlying. Migration never converts one asset into another. */
+  /** The destination for an underlying. Migration never converts one asset into another. */
   forUnderlying(underlying: Address): Destination {
     const destination = this.destinations.find(d => d.underlying === getAddress(underlying));
     if (!destination) {
-      throw new Error(`Head has no destination portal for the underlying ${underlying}`);
+      throw new Error(`The destination has no portal for the underlying ${underlying}`);
     }
     return destination;
   }
@@ -126,7 +126,7 @@ export class HeadDestinations {
     const intentData = encodeDepositIntentData(recipientCommitment);
     const intentHash = keccak256(intentData);
     const recoveryCommitment = deriveRecoveryCommitment(sharedSecretSalt, EthAddress.random()).toString() as Hex;
-    const rollupVersion = BigInt(this.head.context.deployL1ContractsValues.rollupVersion);
+    const rollupVersion = BigInt(this.dest.context.deployL1ContractsValues.rollupVersion);
     const deployArgs = {
       implementation: destination.depositSipaImplementation,
       intentHash,
@@ -159,7 +159,9 @@ export class HeadDestinations {
     return { destination, recipient, sharedSecretSalt, recipientCommitment, sipa, sweep };
   }
 
-  /** The deposit that the head portal made for `deposit`'s recipient commitment. It throws unless there is one. */
+  /**
+   * The deposit that the destination portal made for `deposit`'s recipient commitment. It throws unless there is one.
+   */
   async findDeposit(deposit: DestinationDeposit): Promise<{ amount: bigint; key: Fr; index: bigint }> {
     const events = await getContract({
       address: deposit.destination.portal.portal.address.toString() as Address,
@@ -167,7 +169,7 @@ export class HeadDestinations {
       client: this.publicClient,
     }).getEvents.Deposit({ recipientCommitment: deposit.recipientCommitment }, { fromBlock: 0n });
     if (events.length !== 1) {
-      throw new Error(`Expected one head deposit for SIPA ${deposit.sipa}, found ${events.length}`);
+      throw new Error(`Expected one destination deposit for SIPA ${deposit.sipa}, found ${events.length}`);
     }
     const { amount, key, index } = events[0].args;
     return { amount: amount!, key: Fr.fromHexString(key!), index: index! };

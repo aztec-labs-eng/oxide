@@ -9,7 +9,7 @@ import {
 import type { MethodName, Params, Result } from '@oxide/migration-lib/protocol.js';
 import { RunnerClient } from '@oxide/migration-lib/runner_client.js';
 import type { RequiredScenario } from '@oxide/migration-lib/scenarios.js';
-import { type SourceEntry, isHeadSource } from '@oxide/migration-lib/source_list.js';
+import { type SourceEntry, isFromCheckout } from '@oxide/migration-lib/source_list.js';
 
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -87,8 +87,8 @@ export class SourceProcess {
   }
 
   private static async artifact(source: SourceEntry, opts: SourceProcessOptions): Promise<UnpackedArtifact> {
-    if (isHeadSource(source)) {
-      throw new Error(`Source ${source.id}: the migration tests cannot run head as a source yet`);
+    if (isFromCheckout(source)) {
+      throw new Error(`Source ${source.id}: the migration tests cannot run the self-migration yet`);
     }
     const archive = await fetchArtifact(source, { baseUrl: opts.artifactBaseUrl, cacheDir: opts.cacheDir });
     return await unpackArtifact(source, archive, { cacheDir: opts.cacheDir });

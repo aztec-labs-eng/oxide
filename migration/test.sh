@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs the inter-rollup migration tests on this checkout: every source in migration/sources.json migrates to head.
+# Runs the inter-rollup migration tests on this checkout: every source in migration/sources.json migrates to
+# the destination, this checkout.
 #
 # Usage: migration/test.sh [<source id>[,<source id>...]]
 #
@@ -12,7 +13,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=../aztec-toolchain.sh
 source "$root/aztec-toolchain.sh"
 require_aztec_toolchain aztec-anvil aztec-forge
-# Head's own toolchain, named explicitly, so the shell's `aztec-up use` cannot change which anvil and forge run.
+# This checkout's toolchain, named explicitly, so the shell's `aztec-up use` cannot change which anvil and forge run.
 toolchain="$HOME/.aztec/versions/$AZTEC_TOOLCHAIN_VERSION/internal-bin"
 export ANVIL_BIN="$toolchain/anvil" FORGE_BIN="$toolchain/forge"
 

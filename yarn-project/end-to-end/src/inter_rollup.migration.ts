@@ -1,9 +1,9 @@
-// The inter-rollup migration tests. For every source in `migration/sources.json`, it moves user funds from that old
-// deployment to head and spends them on head.
+// The inter-rollup migration tests. For every source in `migration/sources.json`, they move user funds from that old
+// deployment to the destination and spend them there.
 //
-// The source runs as a separate process from its own pinned artifact, with its own Aztec version. Head talks to it only
-// through the protocol of `@oxide/migration-lib`: L1 addresses, chain data and calldata, as in production. Everything
-// on this side is head's own code: its rollup, its portals, its production relayer and its wallet flows.
+// The source runs as a separate process from its own pinned artifact, with its own Aztec version. The test talks to it
+// only through the protocol of `@oxide/migration-lib`: L1 addresses, chain data and calldata, as in production.
+// Everything on this side is the destination: this checkout's rollup, portals, production relayer and wallet flows.
 //
 // Run it with `migration/test.sh`.
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
@@ -11,7 +11,7 @@ import { BatchCall } from '@aztec-labs/aztec.js/contracts';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { deployOperationExecutor } from '@oxide/l1-contracts';
-import { type RequiredScenario, ScenarioLedger, requiredScenarios } from '@oxide/migration-lib/scenarios.js';
+import { type RequiredScenario, ScenarioChecklist, requiredScenarios } from '@oxide/migration-lib/scenarios.js';
 import { parseSourceList, selectSources } from '@oxide/migration-lib/source_list.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import {
@@ -28,14 +28,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Address, type Hex, type PublicClient, createPublicClient, getAddress, http } from 'viem';
 
-import { readCanonicalRollup, readPortalState, switchCanonicalRollup } from './test_utils/cross_version/cutover.js';
-import {
-  type Destination,
-  type DestinationDeposit,
-  HeadDestinations,
-} from './test_utils/cross_version/head_destinations.js';
-import { type MigrationContext, step } from './test_utils/cross_version/migration_step.js';
-import { SourceProcess } from './test_utils/cross_version/source_process.js';
+import { readCanonicalRollup, readPortalState, switchCanonicalRollup } from './test_utils/inter_rollup/cutover.js';
+import { type Destination, type DestinationDeposit, Destinations } from './test_utils/inter_rollup/destinations.js';
+import { type MigrationContext, step } from './test_utils/inter_rollup/migration_step.js';
+import { SourceProcess } from './test_utils/inter_rollup/source_process.js';
 import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice } from './test_utils/l1/gas.js';
 import { getL1PrivateKey, getL1RpcUrl } from './test_utils/l1/l1.js';
 import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
@@ -70,30 +66,30 @@ function seedParams(s: RequiredScenario) {
 
 describe.each(SOURCES)('migration from $id', source => {
   const required = requiredScenarios(source);
-  const ledger = new ScenarioLedger(required);
+  const checklist = new ScenarioChecklist(required);
   const context: MigrationContext = { source: source.id, logDir: join(RUN_DIR, source.id) };
 
-  let head: RollupSetup;
+  let dest: RollupSetup;
   let publicClient: PublicClient;
   let sourceProcess: SourceProcess | undefined;
   let sourcePortals: Map<string, { portal: Address; underlying: Address }>;
-  let destinations: HeadDestinations;
+  let destinations: Destinations;
   let operationExecutor: Address;
   let relayer: RelayerHarness | undefined;
 
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    head = await step(context, 'start the head rollup', () =>
+    dest = await step(context, 'start the destination rollup', () =>
       RollupSetup.create({
         numberOfAccounts: 1 + 2 * required.length,
         // Automine does not prove. While the source rollup works on the shared L1, a narrow proof window would let
-        // L1 time prune head's unproven blocks.
+        // L1 time prune the destination's unproven blocks.
         setupOptions: { aztecProofSubmissionEpochs: 16 },
       }),
     );
-    publicClient = createPublicClient({ transport: http(getL1RpcUrl(head)) });
-    const { l1Client } = head.context.deployL1ContractsValues;
+    publicClient = createPublicClient({ transport: http(getL1RpcUrl(dest)) });
+    const { l1Client } = dest.context.deployL1ContractsValues;
 
     sourceProcess = await step(context, 'start the source runner from its pinned artifact', () =>
       SourceProcess.open(source, required, {
@@ -106,7 +102,7 @@ describe.each(SOURCES)('migration from $id', source => {
 
     const deployment = await step(context, 'start the source deployment on the shared L1', () =>
       runner.call('start', {
-        l1RpcUrl: getL1RpcUrl(head),
+        l1RpcUrl: getL1RpcUrl(dest),
         l1ChainId: String(l1Client.chain.id),
         portals: source.portals,
       }),
@@ -123,11 +119,11 @@ describe.each(SOURCES)('migration from $id', source => {
       await expect(runner.call('freeze', { portal: source.portals[0] })).rejects.toThrow(/RollupStillCanonical/);
     });
 
-    await step(context, 'make the head rollup canonical in the shared Registry', async () => {
+    await step(context, 'make the destination rollup canonical in the shared Registry', async () => {
       expect(getAddress(await readCanonicalRollup(publicClient, registry))).toBe(getAddress(deployment.rollup));
-      await switchCanonicalRollup(head, publicClient, registry);
-      expect(getAddress(await readCanonicalRollup(publicClient, registry))).toBe(getAddress(head.rollup.address));
-      // Head reads each source portal's binding on L1 itself.
+      await switchCanonicalRollup(dest, publicClient, registry);
+      expect(getAddress(await readCanonicalRollup(publicClient, registry))).toBe(getAddress(dest.rollup.address));
+      // The test reads each source portal's binding on L1 itself.
       for (const { portal, underlying } of sourcePortals.values()) {
         const state = await readPortalState(publicClient, portal);
         expect(getAddress(state.registry)).toBe(registry);
@@ -136,15 +132,15 @@ describe.each(SOURCES)('migration from $id', source => {
       }
     });
 
-    destinations = await step(context, 'deploy the head destinations on the shared Registry', async () => {
-      const deployed = await HeadDestinations.deployPerLabel(head, publicClient, {
+    destinations = await step(context, 'deploy the destination portals on the shared Registry', async () => {
+      const deployed = await Destinations.deployPerLabel(dest, publicClient, {
         underlyings: [...sourcePortals.values()].map(p => p.underlying),
         registry,
       });
       for (const destination of deployed.destinations) {
         const state = await readPortalState(publicClient, destination.portal.portal.address.toString() as Address);
         expect(getAddress(state.registry)).toBe(registry);
-        expect(getAddress(state.rollup)).toBe(getAddress(head.rollup.address));
+        expect(getAddress(state.rollup)).toBe(getAddress(dest.rollup.address));
       }
       return deployed;
     });
@@ -179,13 +175,13 @@ describe.each(SOURCES)('migration from $id', source => {
       }
     });
 
-    await step(context, "start head's production relayer", async () => {
+    await step(context, "start the destination's production relayer", async () => {
       operationExecutor = (await deployOperationExecutor(l1Client)).toString() as Address;
       // The source runner reinstalled the shared ETH/USD feed. At this price every production payout clears the floor.
-      await setEthUsdPrice(head, FLOOR_CLEARING_ETH_USD);
+      await setEthUsdPrice(dest, FLOOR_CLEARING_ETH_USD);
       // One worker for each destination deployment, as for the labels of one rollup in production.
       const [pinned, ...others] = destinations.destinations.map((d, index) =>
-        relayerDeploymentFor(d.portal, head, {
+        relayerDeploymentFor(d.portal, dest, {
           label: `destination-${index}`,
           broadcaster: d.broadcaster.address.toString(),
           operationExecutor,
@@ -193,14 +189,14 @@ describe.each(SOURCES)('migration from $id', source => {
         }),
       );
       relayer = await RelayerHarness.start({
-        rollupSetup: head,
+        rollupSetup: dest,
         tempDirPrefix: `oxide-migration-${source.id}-`,
         relayerPrivateKey: getL1PrivateKey(9),
         teeSigner: destinations.destinations[0].portal.signer,
         deployment: pinned,
         historical: others,
         config: {
-          readL1RpcUrl: getL1RpcUrl(head),
+          readL1RpcUrl: getL1RpcUrl(dest),
           flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
           modes: ['l1-operations'],
           signer: { backend: 'env', privateKeyEnvVar: RELAYER_KEY_ENV_VAR },
@@ -223,19 +219,19 @@ describe.each(SOURCES)('migration from $id', source => {
         // A runner that does not exit cleanly fails the run.
         await sourceProcess?.close();
       } finally {
-        await head?.teardown();
+        await dest?.teardown();
       }
     }
   }, TIMEOUT);
 
-  /** The store of every head relayer worker, so a wait finds an operation whichever destination broadcast it. */
+  /** The store of every destination relayer worker, so a wait finds an operation whichever destination broadcast it. */
   function storeOf(destination: Destination) {
     const index = destinations.destinations.indexOf(destination);
     return index === 0 ? relayer!.store : relayer!.historicalStores[index - 1];
   }
 
   /**
-   * Builds the scenario's recovery with the source's code, and checks what it encoded against what head asked. The
+   * Builds the scenario's recovery with the source's code, and checks what it encoded against what the test asked. The
    * recovery is one L1 operation for each proof.
    */
   async function buildRecovery(
@@ -252,7 +248,7 @@ describe.each(SOURCES)('migration from $id', source => {
         tipRecipient: operationExecutor.toLowerCase(),
       }),
     );
-    // Both sides must agree on what the source encoded: head's destination, the amount and the tip.
+    // Both sides must agree on what the source encoded: the destination SIPA, the amount and the tip.
     expect(built.recovery).toBe(scenario.recovery);
     expect(getAddress(built.recipient)).toBe(getAddress(recipient));
     expect(BigInt(built.amount)).toBe(scenario.amount);
@@ -273,7 +269,7 @@ describe.each(SOURCES)('migration from $id', source => {
   /** Broadcasts `operations` on the destination's Broadcaster from `from`, and waits for the relayer to run each one. */
   async function relay(destination: Destination, from: AztecAddress, operations: BroadcastL1Operation[]) {
     await new BatchCall(
-      head.context.wallet,
+      dest.context.wallet,
       operations.map(operation => broadcastL1Operation(destination.broadcaster, operation)),
     ).send({ from });
     for (const operation of operations) {
@@ -294,19 +290,19 @@ describe.each(SOURCES)('migration from $id', source => {
   ) {
     const { destination } = deposit;
     const credited = funded - destination.depositFee;
-    const headDeposit = await step(
+    const destDeposit = await step(
       scenarioContext,
-      'find the head deposit with its exact credited amount',
+      'find the destination deposit with its exact credited amount',
       async () => {
         const found = await destinations.findDeposit(deposit);
         expect(found.amount).toBe(credited);
         return found;
       },
     );
-    await step(scenarioContext, 'claim the deposit on head and spend a settled note', async () => {
+    await step(scenarioContext, 'claim the deposit on the destination and spend a settled note', async () => {
       const { portal } = destination;
-      await head.makeInboxMessageConsumable(headDeposit.key);
-      await portal.storeDeposit(user, credited, deposit.sharedSecretSalt, headDeposit.index);
+      await dest.makeInboxMessageConsumable(destDeposit.key);
+      await portal.storeDeposit(user, credited, deposit.sharedSecretSalt, destDeposit.index);
       const sent = credited / 2n;
       const returned = sent / 2n;
       // The first transfer spends the claimed deposit. The second spends the counterparty's settled note from it.
@@ -318,34 +314,34 @@ describe.each(SOURCES)('migration from $id', source => {
   }
 
   it.each(required.map((scenario, index) => ({ ...scenario, index })))(
-    '$id: recovers on L1 through the head relayer, then claims and spends the funds on head',
+    '$id: recovers on L1 through the destination relayer, then claims and spends the funds on the destination',
     async scenario => {
       const scenarioContext = { ...context, scenario: scenario.id };
-      const { accounts } = head.context;
+      const { accounts } = dest.context;
       const users: [AztecAddress, AztecAddress] = [accounts[1 + 2 * scenario.index], accounts[2 + 2 * scenario.index]];
       const destination = destinations.forUnderlying(sourcePortals.get(scenario.portal)!.underlying);
-      const deposit = await step(scenarioContext, 'derive the head destination SIPA', () =>
+      const deposit = await step(scenarioContext, 'derive the destination SIPA', () =>
         destinations.prepareDeposit(destination, users[0], { operationExecutor }),
       );
       const refunds = await buildRecovery(scenario, deposit.sipa, scenarioContext);
-      // Each proof pays the tip once, to head's executor.
+      // Each proof pays the tip once, to the destination executor.
       const tips = BigInt(refunds.length) * scenario.relayerTip;
-      await step(scenarioContext, 'the head relayer runs the refunds on the frozen source portal', async () => {
+      await step(scenarioContext, 'the destination relayer runs the refunds on the frozen source portal', async () => {
         const tipsBefore = await destinations.receivedBy(destination.underlying, operationExecutor);
         await relay(destination, users[0], refunds);
         expect(await destinations.receivedBy(destination.underlying, deposit.sipa)).toBe(scenario.amount - tips);
         expect((await destinations.receivedBy(destination.underlying, operationExecutor)) - tipsBefore).toBe(tips);
       });
-      await step(scenarioContext, 'the head relayer sweeps the SIPA into the head portal', () =>
+      await step(scenarioContext, 'the destination relayer sweeps the SIPA into the destination portal', () =>
         relay(destination, users[0], [deposit.sweep]),
       );
       await claimAndSpend(scenarioContext, deposit, scenario.amount - tips, users);
-      ledger.complete(scenario.id);
+      checklist.complete(scenario.id);
     },
     TIMEOUT,
   );
 
   it('ran every required scenario', () => {
-    ledger.assertComplete();
+    checklist.assertComplete();
   });
 });
