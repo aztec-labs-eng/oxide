@@ -98,6 +98,7 @@ describe('protocol v1 rejects what it does not understand', () => {
       migrationKinds: ['inter-rollup'],
       recoveryKinds: [],
       maxNotesPerRefund: 10,
+      readPaths: ['live-node'],
     };
     expect(() => parseResult('hello', result)).toThrow(/oxideCommit/);
   });
