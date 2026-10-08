@@ -44,6 +44,16 @@ if [ ! -f "$runner" ]; then
   exit 1
 fi
 
+# The Aztec L1 deploy runs forge, and forge needs the solc release that the Aztec L1 contracts pin. The artifact
+# bundles it, so forge never downloads a compiler.
+foundry_toml="$checkout/yarn-project/node_modules/@aztec/l1-artifacts/l1-contracts/foundry.toml"
+solc_version=$(sed -n 's/^solc_version = "\(.*\)"$/\1/p' "$foundry_toml")
+solc_bin="$HOME/.svm/$solc_version/solc-$solc_version"
+if [ -z "$solc_version" ] || [ ! -x "$solc_bin" ]; then
+  echo "Install solc $solc_version (the version that $foundry_toml pins) at $solc_bin first." >&2
+  exit 1
+fi
+
 node_bin=$(command -v node)
 if [ "$("$node_bin" -p 'process.versions.node.split(".")[0]')" != "24" ]; then
   echo "Stage with Node 24, the version that yarn-project targets. Found $("$node_bin" --version)." >&2
@@ -54,8 +64,9 @@ platform=$("$node_bin" -p 'process.platform + "-" + process.arch')
 echo "Staging oxide $commit on Aztec $AZTEC_TOOLCHAIN_VERSION ($platform) into $stage"
 mkdir -p "$stage/bin" "$stage/toolchain" "$stage/noir-projects"
 cp "$node_bin" "$stage/bin/node"
-# The Aztec L1 deploy runs forge. The runner never starts anvil: the host owns the L1.
+# The Aztec L1 deploy runs forge with the bundled solc. The runner never starts anvil: the host owns the L1.
 cp "$toolchain/internal-bin/forge" "$stage/toolchain/forge"
+cp "$solc_bin" "$stage/toolchain/solc"
 rsync -a \
   --exclude='/.yarn/cache' --exclude='.eslintcache' --exclude='/node_modules/.cache' --exclude='coverage' \
   "$checkout/yarn-project/" "$stage/yarn-project/"
@@ -76,6 +87,8 @@ cat > "$stage/artifact.json" <<JSON
   "command": ["./bin/node", "--no-warnings", "./yarn-project/end-to-end/dest/src/migration_runner/main.js"],
   "env": {
     "FORGE_BIN": "\${ARTIFACT_ROOT}/toolchain/forge",
+    "FOUNDRY_SOLC": "\${ARTIFACT_ROOT}/toolchain/solc",
+    "FOUNDRY_OFFLINE": "true",
     "CRS_PATH": "\${ARTIFACT_ROOT}/crs",
     "OXIDE_MIGRATION_RUNNER_COMMIT": "$commit",
     "OXIDE_MIGRATION_RUNNER_AZTEC_VERSION": "$AZTEC_TOOLCHAIN_VERSION",
