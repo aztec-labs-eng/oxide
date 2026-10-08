@@ -1,0 +1,9 @@
+**/.terraform/
+**/.terraform.tfstate.lock.info
+**/*.tfstate
+**/*.tfstate.*
+**/*.tfplan
+backend.hcl
+**/*.tfvars
+**/*.tfvars.json
+**/__pycache__/
