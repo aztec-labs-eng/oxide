@@ -5998,6 +5998,7 @@ __metadata:
     "@noble/curves": "npm:^1.9.0"
     "@oxide/deploy-lib": "workspace:^"
     "@oxide/l1-contracts": "workspace:^"
+    "@oxide/migration-lib": "workspace:^"
     "@oxide/noir-contracts.js": "workspace:^"
     "@oxide/oxide-client": "workspace:^"
     "@oxide/oxide-lib": "workspace:^"
@@ -6013,6 +6014,7 @@ __metadata:
     "@swc/jest": "npm:^0.2.36"
     "@types/jest": "npm:^30.0.0"
     "@types/node": "npm:^22.15.17"
+    expect: "npm:^30.0.0"
     jest: "npm:^30.0.0"
     jest-extended: "npm:^6.0.0"
     typescript: "npm:^5.3.3"
@@ -6085,6 +6087,21 @@ __metadata:
     jest: "npm:^30.0.0"
     typescript: "npm:^5.3.3"
     viem: "npm:@aztec/viem@2.38.2"
+  languageName: unknown
+  linkType: soft
+
+"@oxide/migration-lib@workspace:^, @oxide/migration-lib@workspace:migration-lib":
+  version: 0.0.0-use.local
+  resolution: "@oxide/migration-lib@workspace:migration-lib"
+  dependencies:
+    "@jest/globals": "npm:^30.0.0"
+    "@swc/core": "npm:^1.10.12"
+    "@swc/jest": "npm:^0.2.36"
+    "@types/jest": "npm:^30.0.0"
+    "@types/node": "npm:^22.15.17"
+    jest: "npm:^30.0.0"
+    typescript: "npm:^5.3.3"
+    zod: "npm:^4.0.0"
   languageName: unknown
   linkType: soft
 

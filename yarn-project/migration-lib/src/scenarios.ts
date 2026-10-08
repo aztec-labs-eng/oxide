@@ -1,0 +1,74 @@
+// The scenarios that head requires of every source. The list comes from the source entry alone (its kind and its
+// portals), never from what a runner reports or what a scenario produces, so a scenario that does not run fails the
+// gate instead of shrinking it.
+import type { MigrationKind, RecoveryKind } from './protocol.js';
+import type { SourceEntry } from './source_list.js';
+
+/** One recovery of one portal's funds, from seed to a spend of the recovered funds on head. */
+export interface RequiredScenario {
+  /** `<portal>-<name>`, unique in a source. */
+  id: string;
+  portal: string;
+  recovery: RecoveryKind;
+  /** For a frozen-notes recovery: how many notes hold the amount. More than ten need more than one proof. */
+  notes?: number;
+  /** What the source user holds before the migration, in the underlying's base units. */
+  amount: bigint;
+  /** What the user pays the relayer that runs the recovery on L1. */
+  relayerTip: bigint;
+}
+
+/**
+ * The recovery flows of each migration kind, with distinct amounts so that a mixed-up payout cannot match. Each
+ * amount stays under the per-transaction deposit cap of every source version (about 2,000 tokens on Aztec v5).
+ */
+export type RecoveryCatalog = Record<
+  MigrationKind,
+  readonly (Omit<RequiredScenario, 'id' | 'portal'> & { name: string })[]
+>;
+
+export const RECOVERIES: RecoveryCatalog = {
+  'inter-rollup': [],
+  'intra-rollup': [],
+};
+
+/** Every catalog row for each portal of `source`. The catalog is a parameter only for tests. */
+export function requiredScenarios(
+  source: Pick<SourceEntry, 'kind' | 'portals'>,
+  catalog: RecoveryCatalog = RECOVERIES,
+): RequiredScenario[] {
+  const recoveries = catalog[source.kind];
+  if (recoveries.length === 0) {
+    throw new Error(`Head defines no required scenarios for ${source.kind} sources yet`);
+  }
+  return source.portals.flatMap(portal =>
+    recoveries.map(({ name, ...r }) => ({ id: `${portal}-${name}`, portal, ...r })),
+  );
+}
+
+/**
+ * Records which required scenarios completed. `assertComplete` fails unless every required scenario, and no other,
+ * completed.
+ */
+export class ScenarioLedger {
+  private readonly completed = new Set<string>();
+
+  constructor(private readonly required: readonly RequiredScenario[]) {}
+
+  complete(id: string): void {
+    if (!this.required.some(s => s.id === id)) {
+      throw new Error(`Scenario ${id} is not a required scenario`);
+    }
+    if (this.completed.has(id)) {
+      throw new Error(`Scenario ${id} completed twice`);
+    }
+    this.completed.add(id);
+  }
+
+  assertComplete(): void {
+    const missing = this.required.filter(s => !this.completed.has(s.id)).map(s => s.id);
+    if (missing.length > 0) {
+      throw new Error(`Required scenarios did not complete: ${missing.join(', ')}`);
+    }
+  }
+}

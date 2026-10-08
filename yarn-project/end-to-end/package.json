@@ -33,6 +33,7 @@
     "@noble/curves": "^1.9.0",
     "@oxide/deploy-lib": "workspace:^",
     "@oxide/l1-contracts": "workspace:^",
+    "@oxide/migration-lib": "workspace:^",
     "@oxide/noir-contracts.js": "workspace:^",
     "@oxide/oxide-client": "workspace:^",
     "@oxide/oxide-lib": "workspace:^",
@@ -42,7 +43,8 @@
     "@oxide/resolver-proof": "workspace:^",
     "@oxide/resolver-service": "workspace:^",
     "@oxide/snapshot-service": "workspace:^",
-    "@oxide/tee-enclave": "workspace:^"
+    "@oxide/tee-enclave": "workspace:^",
+    "expect": "^30.0.0"
   },
   "devDependencies": {
     "@jest/globals": "^30.0.0",
