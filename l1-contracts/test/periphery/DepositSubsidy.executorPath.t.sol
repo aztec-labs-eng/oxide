@@ -342,3 +342,23 @@ contract DepositSubsidyDustedExecutorPathTest is DepositSubsidyExecutorPathFixtu
     _assertPricedAtTheTransactionGas(txGas, priced);
   }
 }
+
+contract DepositSubsidyDrainedExecutorPathTest is DepositSubsidyExecutorPathFixture {
+  function setUp() public virtual override {
+    super.setUp();
+    underlying.mint(address(operationExecutor), 1);
+    address drainer = makeAddr("drainer");
+    vm.prank(drainer, drainer);
+    operationExecutor.execute(
+      address(underlying), abi.encodeCall(IERC20.transfer, (drainer, 1)), IERC20(address(otherToken)), 0, 0, 0
+    );
+  }
+
+  function test_GivenASeedThatAnyoneDrained_ThenTheEmptyExecutorIsPriced() external {
+    assertEq(underlying.balanceOf(address(operationExecutor)), 0, "the drainer must have taken the seed out");
+    (uint256 txGas, uint256 priced) =
+      _relayFrom(payer, address(resweepSipa), _resweepCd(address(operationExecutor), ""));
+    console2.log("resweep through a drained executor: tx gas", txGas, "priced", priced);
+    _assertPricedAtTheTransactionGas(txGas, priced);
+  }
+}
