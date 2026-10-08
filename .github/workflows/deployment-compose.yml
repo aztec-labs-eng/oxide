@@ -28,7 +28,7 @@ on:
       fleet_reference:
         required: true
         type: string
-      relayer_reference:
+      channel_reference:
         required: false
         type: string
       accounts_reference:
@@ -65,7 +65,7 @@ on:
         description: Deployment type; it decides which receipt references are required
         required: true
         type: choice
-        options: [oxide-bridge, oxide-relayed, oxide-full]
+        options: [oxide-bridge, oxide-full]
       bridge_reference:
         description: Bridge receipt reference JSON
         required: true
@@ -74,8 +74,8 @@ on:
         description: Fleet receipt reference JSON (the fleet's current revision)
         required: true
         type: string
-      relayer_reference:
-        description: Verified relayer receipt reference JSON (oxide-relayed and oxide-full)
+      channel_reference:
+        description: Channel receipt reference JSON (required for oxide-full)
         required: false
         type: string
       accounts_reference:
@@ -95,7 +95,7 @@ on:
         required: false
         type: string
       smoke_evidence:
-        description: Smoke evidence JSON emitted by the plan job (oxide-full, when a deposit-path unit moved)
+        description: Smoke evidence JSON emitted by the plan job when a full entry needs a fresh smoke
         required: false
         type: string
 
@@ -124,7 +124,7 @@ jobs:
       MODE: ${{ inputs.mode }}
       BRIDGE_REFERENCE: ${{ inputs.bridge_reference }}
       FLEET_REFERENCE: ${{ inputs.fleet_reference }}
-      RELAYER_REFERENCE: ${{ inputs.relayer_reference }}
+      CHANNEL_REFERENCE: ${{ inputs.channel_reference }}
       ACCOUNTS_REFERENCE: ${{ inputs.accounts_reference }}
       NAME_CORE_REFERENCE: ${{ inputs.name_core_reference }}
       OPERATOR_REFERENCE: ${{ inputs.operator_reference }}
@@ -155,7 +155,7 @@ jobs:
       - name: Build deployment tools
         run: corepack yarn deploy:build
       - name: Load deployment settings
-        run: node deployer/dist/cli.js load_aws_params --github-env RELEASE_BUCKET DEPLOYMENT_MIN_RELAYER_BALANCE_WEI
+        run: node deployer/dist/cli.js load_aws_params --github-env RELEASE_BUCKET
       - name: Set up public sealed RPC probe dependencies
         uses: ./.github/actions/setup-yarn-project-dependencies
       - name: Build public sealed RPC probe
@@ -172,11 +172,12 @@ jobs:
           refs=("$RUNNER_TEMP/compose/refs/bridge.json" "$RUNNER_TEMP/compose/refs/fleet.json")
           printf '%s' "$BRIDGE_REFERENCE" > "${refs[0]}"
           printf '%s' "$FLEET_REFERENCE" > "${refs[1]}"
-          if [[ -n $RELAYER_REFERENCE ]]; then
-            printf '%s' "$RELAYER_REFERENCE" > "$RUNNER_TEMP/compose/refs/relayer.json"
-            refs+=("$RUNNER_TEMP/compose/refs/relayer.json")
+          if [[ -n $CHANNEL_REFERENCE ]]; then
+            printf '%s' "$CHANNEL_REFERENCE" > "$RUNNER_TEMP/compose/refs/channel.json"
+            refs+=("$RUNNER_TEMP/compose/refs/channel.json")
           fi
           if [[ $DEPLOYMENT_TYPE == oxide-full ]]; then
+            [[ -n $CHANNEL_REFERENCE ]] || { echo 'CHANNEL_REFERENCE is required for oxide-full' >&2; exit 1; }
             for unit in accounts name-core operator; do
               variable="${unit^^}_REFERENCE"
               variable="${variable//-/_}"
@@ -202,7 +203,7 @@ jobs:
           [[ ! -f $RUNNER_TEMP/compose/smoke.json ]] || smoke=(--smoke "$RUNNER_TEMP/compose/smoke.json")
           corepack yarn deploy compose_deployment "$MODE" "$DEPLOYMENT_ID" "$DEPLOYMENT_TYPE" "$RUNNER_TEMP/compose/out" \
             "$RELEASE_BUCKET" "${refs[@]}" "${smoke[@]}"
-      # A full entry needs a funded end-to-end smoke when a unit on the deposit path moved since the last one.
+      # A full entry needs fresh smoke when the deposit path moves or a relayer begins serving a skipped Portal.
       - name: Restore Aztec toolchain for the smoke
         if: inputs.mode == 'plan' && inputs.deployment_type == 'oxide-full'
         uses: ./.github/actions/setup-aztec-toolchain
@@ -217,7 +218,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ $(cat "$RUNNER_TEMP/compose/out/smoke-required") != true ]]; then
-            echo 'No deposit-path unit moved; the entry keeps its last smoke evidence.'
+            echo 'The entry keeps its last smoke evidence.'
             exit 0
           fi
           corepack yarn deploy build_l1_stealth_deposit_contracts
@@ -229,8 +230,15 @@ jobs:
           echo "::add-mask::$OWNER_PRIVATE_KEY"
           export OWNER_PRIVATE_KEY
           refs="$RUNNER_TEMP/compose/refs"
+          relayer=()
+          if jq -e '.ref' "$RUNNER_TEMP/compose/out/serving-relayer.json" > "$refs/serving-relayer.json"; then
+            relayer=(--relayer "$refs/serving-relayer.json")
+            if [[ $(jq -r '.inSnapshot' "$RUNNER_TEMP/compose/out/serving-relayer.json") != true ]]; then
+              relayer+=(--wait-for-discovery)
+            fi
+          fi
           corepack yarn deploy names_smoke "$RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$refs/accounts.json" \
-            "$refs/name-core.json" "$refs/operator.json" "$refs/relayer.json" "$RUNNER_TEMP/compose/smoke"
+            "$refs/name-core.json" "$refs/operator.json" "$RUNNER_TEMP/compose/smoke" "${relayer[@]}"
           cp "$RUNNER_TEMP/compose/smoke/smoke-evidence.json" "$RUNNER_TEMP/compose/smoke.json"
           mapfile -t ref_files < "$RUNNER_TEMP/compose/ref-files"
           corepack yarn deploy compose_deployment plan "$DEPLOYMENT_ID" "$DEPLOYMENT_TYPE" "$RUNNER_TEMP/compose/out" \

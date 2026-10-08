@@ -33,6 +33,33 @@ export function catalogPath(environment: string, suffix: string): string {
   return `${catalogPrefix(environment)}${suffix}`;
 }
 
+// Object keys below an environment-relative catalog directory. Listing failures are fatal to callers.
+export function listCatalogObjects(bucket: string, environment: string, prefix: string): string[] {
+  const fullPrefix = catalogPath(environment, prefix);
+  const environmentPrefix = catalogPrefix(environment);
+  const keys: string[] = [];
+  let continuation: string | undefined;
+  do {
+    const page = runS3ApiJson(region(), [
+      'list-objects-v2', '--bucket', bucket, '--prefix', fullPrefix,
+      ...(continuation ? ['--continuation-token', continuation] : []),
+    ]);
+    const contents = page.Contents;
+    requireValue(contents === undefined || Array.isArray(contents), 'invalid S3 catalog listing');
+    for (const item of (contents ?? []) as unknown[]) {
+      const key = stringField(record(item, 'S3 catalog object').Key, 'S3 catalog key');
+      requireValue(key.startsWith(fullPrefix), 'S3 returned an object outside the catalog prefix');
+      keys.push(key.slice(environmentPrefix.length));
+    }
+    if (page.IsTruncated === true) {
+      continuation = stringField(page.NextContinuationToken, 'S3 continuation token');
+    } else {
+      continuation = undefined;
+    }
+  } while (continuation);
+  return keys;
+}
+
 export function parseCatalogRef(value: unknown, environment: string, prefix?: string): CatalogRef {
   const item = record(value, 'catalog reference');
   const objectPath = stringField(item.path, 'catalog path', catalogPathPattern);

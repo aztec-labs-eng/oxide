@@ -61,7 +61,10 @@ export interface RelayerHarnessStartArgs {
   deployment: RelayerHarnessDeployment;
   /** Earlier deployments on the same rollup. The relayer runs a worker for each and settles their withdrawals. */
   historical?: RelayerHarnessDeployment[];
-  config: Omit<RunConfig, 'deploymentEnvManifestUrl' | 'receipts' | 'disableExecution' | 'aztecNodeUrl' | 'state' | 'sdnUrl'>;
+  config: Omit<
+    RunConfig,
+    'deploymentEnvManifestUrl' | 'portal' | 'excludePortals' | 'disableExecution' | 'aztecNodeUrl' | 'state' | 'sdnUrl'
+  >;
   teeSigner?: TeeSigner;
   /**
    * Serve the suite's prover node on an admin server that requires an API key, and point the relayer's
@@ -99,11 +102,6 @@ export class RelayerHarness {
     const dir = await mkdtemp(path.join(os.tmpdir(), args.tempDirPrefix));
     const stateTemplate = path.join(dir, STATE_PATH_TEMPLATE);
     const deploymentEnvManifestPath = path.join(dir, 'deployment-env-manifest.json');
-    const receipts = {
-      bridge: path.join(dir, 'bridge-receipt.json'),
-      channel: path.join(dir, 'channel-receipt.json'),
-      fleet: path.join(dir, 'fleet-receipt.json'),
-    };
     const historical = args.historical ?? [];
     const stores: SqliteStateStore[] = [];
     let nodeHttpServer: AztecNodeRpcServer | undefined;
@@ -125,7 +123,6 @@ export class RelayerHarness {
         );
       }
       await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, args.deployment, historical);
-      await writeRelayerReceipts(receipts, args.deployment);
       nodeHttpServer = await startAztecNodeRpcServer(args.rollupSetup);
       if (args.serveProverNode) {
         proverNodeHttpServer = await startProverNodeAdminRpcServer(args.rollupSetup, PROVER_NODE_API_KEY);
@@ -137,9 +134,10 @@ export class RelayerHarness {
       const errorState = { error: undefined as unknown };
       const relayerConfig: RunConfig = {
         ...args.config,
-        receipts,
-        disableExecution: false,
         deploymentEnvManifestUrl: deploymentEnvManifestPath,
+        portal: EthAddress.fromString(args.deployment.portal),
+        excludePortals: [],
+        disableExecution: false,
         aztecNodeUrl: nodeHttpServer.url,
         ...(proverNodeHttpServer
           ? { proverNodeUrl: proverNodeHttpServer.url, proverNodeApiKey: PROVER_NODE_API_KEY }
@@ -305,51 +303,6 @@ export class RelayerHarness {
 }
 
 type RelayerManifestEntry = Omit<RelayerHarnessDeployment, 'chainId'>;
-
-/** Feed the receipt-based relayer the contracts that this suite deployed on its local chain. */
-async function writeRelayerReceipts(
-  paths: RunConfig['receipts'],
-  deployment: RelayerHarnessDeployment,
-): Promise<void> {
-  const anchorSha256 = 'e'.repeat(64);
-  const chain = {
-    l1ChainId: Number(deployment.chainId),
-    l1GenesisHash: `0x${'0'.repeat(64)}`,
-    rollupVersion: deployment.rollupVersion.toString(),
-    rollup: deployment.portal,
-  };
-  await Promise.all([
-    writeFile(paths.bridge, JSON.stringify({
-      kind: 'bridge',
-      id: deployment.label,
-      environment: 'e2e',
-      stage: 'verified',
-      anchorSha256,
-      ...chain,
-      portal: deployment.portal,
-      token: deployment.l2Token,
-      withdrawalSubsidy: deployment.withdrawalSubsidy,
-      proverSubsidy: deployment.proverSubsidy,
-      plainWithdrawalExecutor: deployment.plainWithdrawalExecutor,
-      fpcFunder: deployment.fpcFunder,
-    })),
-    writeFile(paths.channel, JSON.stringify({
-      kind: 'channel',
-      environment: 'e2e',
-      stage: 'verified',
-      ...chain,
-      executor: { address: deployment.operationExecutor },
-      broadcaster: { address: deployment.broadcaster },
-    })),
-    writeFile(paths.fleet, JSON.stringify({
-      kind: 'fleet',
-      readiness: { ready: true },
-      requires: { bridge: { kind: 'bridge', id: deployment.label, anchorSha256 } },
-      // eslint-disable-next-line camelcase
-      outputs: { services: { router_url: deployment.enclaveUrl || 'https://enclave.example' } },
-    })),
-  ]);
-}
 
 /** A manifest entry with the fields a test names. The other fields take the filler values. */
 type RelayerManifestInput = Partial<RelayerManifestEntry> &

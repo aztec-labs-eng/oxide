@@ -1,5 +1,5 @@
 import type { EthAddress } from '@aztec/foundation/eth-address';
-import { type Logger, createLogger } from '@aztec/foundation/log';
+import { createLogger } from '@aztec/foundation/log';
 
 import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
@@ -12,9 +12,13 @@ import { OFAC_SDN_LIST_URL, OfacSdnList } from '@oxide/watcher-lib/sanctions';
 import { type PublicClient, erc20Abi, zeroAddress } from 'viem';
 
 import { type RunConfig, redactRunConfig } from './cli/config.js';
-import { resolveDeploymentEnvManifest } from './config/deployment_env_manifest.js';
+import {
+  type DeploymentEnvManifestPublicConfig,
+  type ResolvedManifestDeployment,
+  describeSkip,
+  resolveDeploymentEnvManifest,
+} from './config/deployment_env_manifest.js';
 import { DeploymentManifestRefresher } from './config/deployment_manifest_refresher.js';
-import { type ResolvedDeployment, readDeploymentReceipts } from './config/deployment_receipts.js';
 import { FpcFunderCaller } from './fpc_funding/fpc_funder_caller.js';
 import { HistoricalDeploymentSupervisor } from './historical_deployment_supervisor.js';
 import { getL1PublicClient } from './l1/client.js';
@@ -49,22 +53,33 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   // Assert read URL is not mistakenly set to Flashbots
   assertNotFlashbots(config.readL1RpcUrl);
 
-  const current = await readDeploymentReceipts(config.receipts);
-  const currentPublicConfig = current.publicConfig;
-  // Only a supplied manifest adds other deployments; the receipts alone define the one this relayer serves.
-  const manifestUrl = config.modes.includes('l1-operations') ? config.deploymentEnvManifestUrl : undefined;
-  const historical = manifestUrl ? await readHistoricalDeployments(manifestUrl, current, log) : [];
-  // Watching may discover more deployments later, so each deployment needs its own state file from the start.
-  const deploymentCount = manifestUrl ? Math.max(2, historical.length + 1) : 1;
-  const currentStatePath = statePathForPortal(config.state.sqlitePath, currentPublicConfig.portal, deploymentCount);
+  const manifest = await resolveDeploymentEnvManifest({
+    deploymentEnvManifestUrl: config.deploymentEnvManifestUrl,
+    portal: config.portal,
+    excludePortals: config.excludePortals,
+    acceptedPayoutTokens: config.l1OperationsPayoutTokens,
+  });
+  const currentPublicConfig = manifest.current.publicConfig;
+  for (const skipped of manifest.skipped) {
+    log.info(describeSkip(skipped));
+  }
+  const pinnedSkip = manifest.skipped.find(s => s.portal === currentPublicConfig.portal.toString().toLowerCase());
+  const historical = config.modes.includes('l1-operations') ? manifest.historical : [];
+  const currentStatePath = statePathForPortal(
+    config.state.sqlitePath,
+    currentPublicConfig.portal,
+    historical.length + 1,
+  );
   const historicalPaths = historical.map(deployment => ({
     deployment,
-    path: statePathForPortal(config.state.sqlitePath, deployment.publicConfig.portal, deploymentCount),
+    path: statePathForPortal(config.state.sqlitePath, deployment.publicConfig.portal, historical.length + 1),
   }));
 
   const node = createNodeClient({ url: config.aztecNodeUrl, apiKey: config.aztecNodeApiKey });
-  const { publicClient, chainId } = await getL1PublicClient(config.readL1RpcUrl, node);
-  const identity = ({ publicConfig }: ResolvedDeployment) => ({
+  const { publicClient, chainId, rollupVersion } = await getL1PublicClient(config.readL1RpcUrl, node);
+  // A wrong node URL must not make this process serve another L2.
+  assertNodeRollupVersion(rollupVersion, manifest.current);
+  const identity = ({ publicConfig }: ResolvedManifestDeployment) => ({
     chainId,
     portal: publicConfig.portal.toString(),
     l2Token: publicConfig.l2Token.toString(),
@@ -87,25 +102,25 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   });
 
   // Endpoint arrives through the standard OTel env vars set by the deploy; external operators set nothing
-  // and every instrument is a no-op. The bridge receipt's bridge ID is service.version.
+  // and every instrument is a no-op. The pinned entry's label is service.version.
   const telemetryClient = await initTelemetry({
     serviceName: 'oxide-relayer',
-    serviceVersion: current.label,
+    serviceVersion: manifest.current.label,
   });
   const telemetry = new RelayerTelemetry(telemetryClient);
 
   let sdn: OfacSdnList | undefined;
+  let state: SqliteStateStore | undefined;
   const historicalSupervisors: HistoricalDeploymentSupervisor[] = [];
   let manifestRefresher: DeploymentManifestRefresher | undefined;
-  let state: SqliteStateStore | undefined;
   const operationStores = new Set<SqliteStateStore>();
   const currentServices: Array<{ stop(): Promise<void> }> = [];
   try {
-    state = await openSqliteStateStore(currentStatePath, identity(current));
+    state = await openSqliteStateStore(currentStatePath, identity(manifest.current));
     const priceOracle = new ChainlinkPriceOracle(publicClient, { chainId });
     console.log(
       [
-        `oxide-relayer starting label=${current.label}`,
+        `oxide-relayer starting label=${manifest.current.label}`,
         `modes=${config.modes.join(',')}`,
         // Hostnames only: the read RPC URL embeds a provider API key.
         `l1ReadRpc=${rpcHost(config.readL1RpcUrl)}`,
@@ -164,11 +179,18 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       if (!config.disableExecution) {
         await assertSimulateV1Supported(publicClient, config.readL1RpcUrl);
       }
-      const start = async (deployment: ResolvedDeployment, store: SqliteStateStore) => {
+      // Two served entries on one Broadcaster both record and may both submit every operation on it.
+      const broadcasters = new Map<string, string[]>();
+      const noteServed = (deployment: ResolvedManifestDeployment) => {
+        const shared = recordBroadcaster(broadcasters, deployment);
+        if (shared) {
+          log.warn(`shared broadcaster ${deployment.publicConfig.broadcaster} portals=${shared.join(',')}`);
+        }
+      };
+      const start = async (deployment: ResolvedManifestDeployment, store: SqliteStateStore) => {
         const { publicConfig, label } = deployment;
         const portal = new OxidePortalContract(publicClient, publicConfig.portal);
-        const underlying = await readUnderlyingToken(publicClient, portal);
-        const payoutTokens = await selectPayoutTokens(publicClient, config.l1OperationsPayoutTokens, underlying);
+        const payoutTokens = await selectPayoutTokens(publicClient, config.l1OperationsPayoutTokens, publicConfig);
         if (!opts.teeSigner && !publicConfig.enclaveUrl) {
           throw new Error(`no enclave is published for deployment ${label}:${publicConfig.portal}`);
         }
@@ -179,7 +201,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           store,
           broadcaster: publicConfig.broadcaster,
           payoutTokens,
-          watchedTokens: depositTokensFor(chainId, underlying),
+          watchedTokens: depositTokensFor(chainId, publicConfig.token),
           l1OperationsSubmission,
           disableExecution: config.disableExecution,
           allowUnprofitable: config.allowUnprofitable,
@@ -204,10 +226,21 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         });
         worker.start();
         operationStores.add(store);
+        // One line per worker, the pinned one included, for deploy checks.
+        console.log(`deployment worker started label=${label} portal=${publicConfig.portal}`);
         return worker;
       };
-      currentServices.push(await start(current, state));
-      const discover = (deployment: ResolvedDeployment, path: string) => {
+      if (pinnedSkip) {
+        log.warn(
+          `the pinned entry ${manifest.current.label}:${currentPublicConfig.portal} gets no L1-operations worker ` +
+            `(${pinnedSkip.reason}); fpc-funding and epoch proofs still run for it when enabled`,
+        );
+      } else {
+        noteServed(manifest.current);
+        currentServices.push(await start(manifest.current, state));
+      }
+      const discover = (deployment: ResolvedManifestDeployment, path: string) => {
+        noteServed(deployment);
         const supervisor = new HistoricalDeploymentSupervisor({
           label: deployment.label,
           portal: deployment.publicConfig.portal.toString(),
@@ -234,22 +267,21 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       for (const { deployment, path } of historicalPaths) {
         discover(deployment, path);
       }
-      if (manifestUrl) {
-        manifestRefresher = new DeploymentManifestRefresher({
-          deploymentEnvManifestUrl: manifestUrl,
-          current,
-          initial: historical,
-          discover: deployment =>
-            discover(deployment, statePathForPortal(config.state.sqlitePath, deployment.publicConfig.portal, 2)),
-        });
-      }
+      manifestRefresher = new DeploymentManifestRefresher({
+        deploymentEnvManifestUrl: config.deploymentEnvManifestUrl,
+        initial: manifest,
+        excludePortals: config.excludePortals,
+        acceptedPayoutTokens: config.l1OperationsPayoutTokens,
+        discover: deployment =>
+          discover(deployment, statePathForPortal(config.state.sqlitePath, deployment.publicConfig.portal, 2)),
+      });
     }
 
     if (config.modes.includes('epoch-proofs')) {
       // Prover tips and subsidies are paid in the pinned portal's underlying.
       await readUnderlyingToken(publicClient, new OxidePortalContract(publicClient, currentPublicConfig.portal));
       currentServices.push(
-        await startEpochProofs(config, current, {
+        await startEpochProofs(config, manifest.current, {
           client: publicClient,
           l1TxQueue,
           priceOracle,
@@ -292,41 +324,49 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   }
 }
 
-/**
- * Read the manifest's other deployments at startup. The manifest is optional: when it cannot be read, the relayer
- * still serves its receipt deployment and the refresher retries.
- */
-async function readHistoricalDeployments(
-  deploymentEnvManifestUrl: string,
-  current: ResolvedDeployment,
-  log: Logger,
-): Promise<ResolvedDeployment[]> {
-  try {
-    const manifest = await resolveDeploymentEnvManifest({ deploymentEnvManifestUrl, current });
-    for (const reason of manifest.unreadable) {
-      log.warn(`Not watching a deployment: ${reason}`);
-    }
-    return manifest.historical;
-  } catch (error) {
-    log.warn(`Deployment manifest is unavailable; serving only the receipt deployment for now: ${String(error)}`);
-    return [];
-  }
-}
-
 /** The hostname of an L1 RPC URL, for logs that must not leak the provider API key the URL embeds. */
 function rpcHost(url: string): string {
   return new URL(url).hostname;
 }
 
 /**
- * The tokens an L1-operations worker accepts as payout: the configured list, or else the portal underlying.
+ * The pinned entry's rollup version selects the L2 this process serves. An Aztec node follows one rollup, so a
+ * node on another rollup would serve another L2; refuse to start instead.
+ */
+export function assertNodeRollupVersion(nodeRollupVersion: bigint, current: ResolvedManifestDeployment): void {
+  const expected = current.publicConfig.rollupVersion;
+  if (nodeRollupVersion !== expected) {
+    throw new Error(
+      `node reports rollup version ${nodeRollupVersion}, but the pinned entry ` +
+        `${current.label}:${current.publicConfig.portal} is on ${expected}`,
+    );
+  }
+}
+
+/**
+ * Record a served deployment's Broadcaster. Returns every served Portal on that Broadcaster once there is more than
+ * one, and `undefined` otherwise.
+ */
+export function recordBroadcaster(
+  served: Map<string, string[]>,
+  deployment: ResolvedManifestDeployment,
+): string[] | undefined {
+  const broadcaster = deployment.publicConfig.broadcaster.toString();
+  const portals = served.get(broadcaster) ?? [];
+  portals.push(deployment.publicConfig.portal.toString());
+  served.set(broadcaster, portals);
+  return portals.length > 1 ? [...portals] : undefined;
+}
+
+/**
+ * The tokens an L1-operations worker accepts as payout: the configured list, or else the token of the manifest entry.
  */
 export async function selectPayoutTokens(
   client: Pick<PublicClient, 'readContract'>,
   configured: EthAddress[] | undefined,
-  underlying: EthAddress,
+  deployment: Pick<DeploymentEnvManifestPublicConfig, 'token'>,
 ): Promise<EthAddress[]> {
-  const tokens = configured ?? [underlying];
+  const tokens = configured ?? [deployment.token];
   await Promise.all(tokens.map(token => assertPriceable(client, token, 'payout token')));
   return tokens;
 }

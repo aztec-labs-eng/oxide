@@ -12,12 +12,10 @@ resource "aws_ssm_parameter" "release" {
   type = "String"
   value = jsonencode({
     image_uri          = local.image_uri
-    catalog_bucket     = var.catalog_bucket
-    catalog_prefix     = var.catalog_prefix
-    receipts           = var.receipts
-    manifest_url       = var.deployment_env_manifest_url
-    portal_address     = var.portal_address
-    payout_token       = var.payout_token
+    manifest_url       = var.manifest_url
+    portal             = lower(var.portal)
+    payout_tokens      = var.policy.payoutTokens
+    exclude_portals    = var.policy.excludePortals
     submission_enabled = var.submission_enabled
     allow_unprofitable = var.allow_unprofitable
   })

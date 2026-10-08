@@ -83,6 +83,11 @@ test('Terraform owned deployment vars are declared and no secret is an SSM param
 });
 
 test('runtime shared connections are references and unit identities have no environment fallback', () => {
+  assert.equal(manifests.relayer!.vars.RELAYER_DEPLOYMENT_ENV_MANIFEST_URL, undefined);
+  for (const name of ['RELAYER_PAYOUT_TOKENS', 'RELAYER_EXCLUDE_PORTALS']) {
+    assert.equal(manifests.relayer!.vars[name]?.scope, 'unit');
+    assert.equal(manifests.relayer!.vars[name]?.kind, 'input');
+  }
   for (const unit of ['relayer', 'resolver', 'tee']) {
     const manifest = manifests[unit]!;
     const rpc = Object.values(manifest.secrets).find(entry => entry.ref === 'L1_RPC_URL');

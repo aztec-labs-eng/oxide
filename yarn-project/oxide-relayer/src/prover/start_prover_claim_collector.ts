@@ -7,7 +7,7 @@ import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 import type { PublicClient } from 'viem';
 
 import type { RunConfig } from '../cli/config.js';
-import type { DeploymentPublicConfig } from '../config/deployment_receipts.js';
+import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
 import type { L1TxQueue } from '../l1/l1_tx_queue.js';
 import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
 import { OxideProverClaimRewardCollector } from './prover_claim/oxide_prover_claim_reward_collector.js';
@@ -23,7 +23,7 @@ import { OxideProverClaimRewardCollector } from './prover_claim/oxide_prover_cla
  */
 export async function startProverClaimCollector(
   config: RunConfig,
-  publicConfig: DeploymentPublicConfig,
+  publicConfig: DeploymentEnvManifestPublicConfig,
   client: PublicClient,
   l1TxQueue: Pick<L1TxQueue, 'enqueue' | 'address' | 'maxFeePerGasCap'>,
   priceOracle: ChainlinkPriceOracle,
@@ -31,7 +31,7 @@ export async function startProverClaimCollector(
 ): Promise<OxideProverClaimRewardCollector> {
   const enclaveUrl = publicConfig.enclaveUrl;
   if (!teeSigner && !enclaveUrl) {
-    throw new Error('epoch-proofs mode requires the fleet receipt router URL.');
+    throw new Error('epoch-proofs mode requires enclaveUrl in the deployment env manifest public config.');
   }
 
   const proverSubsidy = publicConfig.proverSubsidy;

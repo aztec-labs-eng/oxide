@@ -23,20 +23,6 @@ variable "image_digest" {
     error_message = "image_digest must be an immutable sha256 digest."
   }
 }
-variable "catalog_bucket" {
-  type = string
-  validation {
-    condition     = can(regex("^[a-z0-9][a-z0-9.-]{2,62}$", var.catalog_bucket))
-    error_message = "catalog_bucket must be an S3 bucket name."
-  }
-}
-variable "catalog_prefix" {
-  type = string
-  validation {
-    condition     = can(regex("^[A-Za-z0-9/._-]+/$", var.catalog_prefix)) && !strcontains(var.catalog_prefix, "..")
-    error_message = "catalog_prefix must be a safe S3 key prefix ending in /."
-  }
-}
 variable "aztec_node_url_parameter" {
   type = string
   validation {
@@ -44,41 +30,46 @@ variable "aztec_node_url_parameter" {
     error_message = "aztec_node_url_parameter must be an absolute SSM parameter name."
   }
 }
-variable "catalog_kms_key_arn" {
+variable "major_version" {
   type = string
   validation {
-    condition     = startswith(var.catalog_kms_key_arn, "arn:aws:kms:")
-    error_message = "catalog_kms_key_arn must be a KMS key ARN."
+    condition     = can(regex("^(0|[1-9][0-9]*)$", var.major_version))
+    error_message = "major_version must be a decimal integer."
   }
 }
-variable "receipts" {
-  description = "Content-addressed bridge, channel, and fleet catalog references the relayer serves."
+variable "rollup_version" {
+  type = string
+  validation {
+    condition     = can(regex("^(0|[1-9][0-9]*)$", var.rollup_version))
+    error_message = "rollup_version must be a decimal integer."
+  }
+}
+variable "manifest_url" {
+  type = string
+  validation {
+    condition     = can(regex("^https://[^/@?#]+($|/)", var.manifest_url)) && !strcontains(var.manifest_url, "@")
+    error_message = "manifest_url must be credential-free HTTPS."
+  }
+}
+variable "portal" {
+  type = string
+  validation {
+    condition     = can(regex("^0x[0-9a-fA-F]{40}$", var.portal))
+    error_message = "portal must be a 20-byte Ethereum address."
+  }
+}
+variable "policy" {
   type = object({
-    bridge  = object({ path = string, sha256 = string })
-    channel = object({ path = string, sha256 = string })
-    fleet   = object({ path = string, sha256 = string })
+    payoutTokens   = optional(list(string))
+    excludePortals = optional(list(string))
   })
+  default = {}
   validation {
-    condition = alltrue([for ref in values(var.receipts) :
-      startswith(ref.path, "${var.catalog_prefix}deployments/") &&
-    can(regex("^[a-f0-9]{64}$", ref.sha256)) && endswith(ref.path, "/${ref.sha256}.json")])
-    error_message = "Each receipt must be a content-addressed catalog reference."
-  }
-}
-variable "deployment_env_manifest_url" {
-  description = "Optional public v4 manifest; the relayer also watches its other L1-operation deployments on the same rollup."
-  type        = string
-  default     = null
-  validation {
-    condition     = var.deployment_env_manifest_url == null ? true : can(regex("^https://[^/@?#]+($|/)", var.deployment_env_manifest_url)) && !can(regex("@", var.deployment_env_manifest_url))
-    error_message = "The deployment manifest URL must use HTTPS and contain no credentials."
-  }
-}
-variable "portal_address" {
-  type = string
-  validation {
-    condition     = can(regex("^0x[0-9a-fA-F]{40}$", var.portal_address))
-    error_message = "portal_address must be a 20-byte Ethereum address."
+    condition = alltrue(concat(
+      [for address in coalesce(var.policy.payoutTokens, []) : can(regex("^0x[0-9a-fA-F]{40}$", address))],
+      [for address in coalesce(var.policy.excludePortals, []) : can(regex("^0x[0-9a-fA-F]{40}$", address))]
+    ))
+    error_message = "Policy entries must be Ethereum addresses."
   }
 }
 variable "instance_type" {
@@ -107,14 +98,6 @@ variable "root_volume_size_gb" {
   validation {
     condition     = var.root_volume_size_gb >= 30 && var.root_volume_size_gb == floor(var.root_volume_size_gb)
     error_message = "root_volume_size_gb must be an integer of at least 30."
-  }
-}
-variable "payout_token" {
-  description = "L1 token the relayer accepts operation payouts in: the bridge's environment token (DAI for a Sky bridge)."
-  type        = string
-  validation {
-    condition     = can(regex("^0x[0-9a-f]{40}$", var.payout_token))
-    error_message = "payout_token must be a lowercase 0x address."
   }
 }
 variable "allow_unprofitable" {

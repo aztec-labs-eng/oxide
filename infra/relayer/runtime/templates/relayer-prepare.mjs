@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -33,21 +33,6 @@ function envLine(name, value) {
   return `${name}=${value}\n`;
 }
 
-function receipt(run, bucket, prefix, ref, region) {
-  const { path, sha256 } = ref ?? {};
-  if (typeof path !== 'string' || !path.startsWith(`${prefix}deployments/`) || !/^[A-Za-z0-9/._-]+$/.test(path) || path.includes('..')) {
-    throw new Error('Invalid receipt path');
-  }
-  if (typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256) || !path.endsWith(`/${sha256}.json`)) {
-    throw new Error('Receipt path is not content addressed');
-  }
-  const body = run('aws', ['s3', 'cp', `s3://${bucket}/${path}`, '-', '--region', region]);
-  if (createHash('sha256').update(body).digest('hex') !== sha256) {
-    throw new Error(`Receipt SHA-256 differs from its reference: ${path}`);
-  }
-  return body;
-}
-
 function atomicWrite(path, value, mode = 0o600) {
   const temporary = `${path}.${randomUUID()}.tmp`;
   let fd;
@@ -76,52 +61,40 @@ export function prepare({
   if (!/^[^/]+\.amazonaws\.com\/[^@]+@sha256:[0-9a-f]{64}$/.test(release.image_uri)) {
     throw new Error('Release image must be an ECR image pinned by SHA-256 digest');
   }
-  if (!/^0x[0-9a-fA-F]{40}$/.test(release.portal_address)) throw new Error('Invalid Portal address');
-  if (!/^[a-z0-9][a-z0-9.-]{2,62}$/.test(release.catalog_bucket)) throw new Error('Invalid catalog bucket');
-  const prefix = release.catalog_prefix;
-  if (typeof prefix !== 'string' || !/^[A-Za-z0-9/._-]+\/$/.test(prefix) || prefix.includes('..')) {
-    throw new Error('Invalid catalog prefix');
-  }
-  const receipts = Object.fromEntries(
-    ['bridge', 'channel', 'fleet'].map(name => [name, receipt(run, release.catalog_bucket, prefix, release.receipts[name], region)]),
-  );
-  if (JSON.parse(receipts.bridge.toString('utf8')).portal?.toLowerCase() !== release.portal_address.toLowerCase()) {
-    throw new Error('Bridge receipt Portal differs from the release Portal');
-  }
+  if (!/^0x[0-9a-fA-F]{40}$/.test(release.portal)) throw new Error('Invalid Portal address');
   const manifestUrl = release.manifest_url;
-  if (manifestUrl != null) {
-    let url;
-    try {
-      url = new URL(manifestUrl);
-    } catch {
-      throw new Error('Deployment manifest must use credential-free HTTPS');
-    }
-    if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) {
-      throw new Error('Deployment manifest must use credential-free HTTPS');
-    }
+  let url;
+  try { url = new URL(manifestUrl); } catch { throw new Error('Deployment manifest must use credential-free HTTPS'); }
+  if (url.protocol !== 'https:' || !url.hostname || url.username || url.password || manifestUrl.includes('@')) {
+    throw new Error('Deployment manifest must use credential-free HTTPS');
   }
+  const addressList = (value, name) => {
+    if (value == null) return null;
+    if (!Array.isArray(value) || value.length === 0 ||
+        !value.every(item => typeof item === 'string' && /^0x[0-9a-fA-F]{40}$/.test(item))) {
+      throw new Error(`Invalid ${name}`);
+    }
+    return value.map(item => item.toLowerCase()).join(',');
+  };
+  const payoutTokens = addressList(release.payout_tokens, 'payout tokens');
+  const excludePortals = addressList(release.exclude_portals, 'exclude Portals');
   if (!isMount(stateDir)) throw new Error('Relayer state volume is not mounted');
 
   const secrets = bootstrap.secret_arns;
   const submissionEnabled = release.submission_enabled;
   if (typeof submissionEnabled !== 'boolean') throw new Error('Invalid submission setting');
-  const payoutToken = release.payout_token;
-  if (typeof payoutToken !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(payoutToken)) throw new Error('Invalid payout token');
   const lines = [
     envLine('AWS_REGION', region),
-    envLine('OXIDE_BRIDGE_RECEIPT', '/receipts/bridge.json'),
-    envLine('OXIDE_CHANNEL_RECEIPT', '/receipts/channel.json'),
-    envLine('OXIDE_FLEET_RECEIPT', '/receipts/fleet.json'),
     envLine('READ_L1_RPC_URL', secret(run, secrets['l1-rpc-url'], region)),
     envLine('AZTEC_NODE_URL', variable(run, bootstrap.aztec_node_url_parameter, region)),
     envLine('OXIDE_RELAYER_MODES', submissionEnabled ? 'l1-operations,fpc-funding' : 'l1-operations'),
     envLine('DISABLE_EXECUTION', submissionEnabled ? 'false' : 'true'),
     envLine('OXIDE_RELAYER_STATE_PATH', '/data/oxide-relayer-{portal}.sqlite3'),
-    // Without this the relayer defaults to the Portal's underlying, which for a Sky bridge is sUSDS while tips
-    // arrive in DAI; the payout would never be counted or forwarded.
-    envLine('OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS', payoutToken),
+    envLine('OXIDE_DEPLOYMENT_ENV_MANIFEST_URL', manifestUrl),
+    envLine('OXIDE_PORTAL', release.portal.toLowerCase()),
   ];
-  if (manifestUrl != null) lines.push(envLine('OXIDE_DEPLOYMENT_ENV_MANIFEST_URL', manifestUrl));
+  if (payoutTokens) lines.push(envLine('OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS', payoutTokens));
+  if (excludePortals) lines.push(envLine('OXIDE_RELAYER_EXCLUDE_PORTALS', excludePortals));
   if (release.allow_unprofitable) lines.push(envLine('OXIDE_RELAYER_ALLOW_UNPROFITABLE', 'true'));
   lines.push(envLine('AZTEC_NODE_API_KEY', secret(run, secrets['aztec-node-api-key'], region)));
   if (submissionEnabled) {
@@ -130,12 +103,8 @@ export function prepare({
   }
 
   mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
-  const receiptDir = `${runtimeDir}/receipts`;
-  mkdirSync(receiptDir, { recursive: true, mode: 0o755 });
-  for (const [name, body] of Object.entries(receipts)) atomicWrite(`${receiptDir}/${name}.json`, body, 0o644);
   atomicWrite(`${runtimeDir}/runtime.env`, lines.join(''));
   atomicWrite(`${runtimeDir}/image-uri`, `${release.image_uri}\n`);
-  atomicWrite(`${runtimeDir}/portal-address`, `${release.portal_address.toLowerCase()}\n`);
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

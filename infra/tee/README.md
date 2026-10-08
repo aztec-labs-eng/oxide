@@ -1,5 +1,8 @@
 # TEE Terraform foundation
 
+For the separate, environment-independent public artifact publisher and its
+registry in the existing AWS account, see [public TEE artifacts](PUBLIC_ARTIFACTS.md).
+
 ## Fleet apply entry point
 
 The [infrastructure workflow](../../.github/workflows/tee-infra.yml) selects a

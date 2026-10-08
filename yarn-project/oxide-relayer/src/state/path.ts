@@ -9,7 +9,7 @@ export function statePathForPortal(template: string, portal: EthAddress, deploym
   }
   if (deploymentCount > 1) {
     throw new Error(
-      `SQLite state path must contain ${PORTAL_STATE_PLACEHOLDER} when the relayer may serve more than one deployment.`,
+      `SQLite state path must contain ${PORTAL_STATE_PLACEHOLDER} when the manifest contains multiple deployments.`,
     );
   }
   return template;

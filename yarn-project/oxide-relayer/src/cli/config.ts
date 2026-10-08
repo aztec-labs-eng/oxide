@@ -1,6 +1,5 @@
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { DeploymentReceiptPaths } from '../config/deployment_receipts.js';
 import type { PredicateScreenerConfig } from '../l1_operations/predicate_screener.js';
 import type { ProverCommanderOptions, ProverRunConfig } from '../prover/cli.js';
 
@@ -16,7 +15,7 @@ export type SignerBackend = (typeof SIGNER_BACKENDS)[number];
  * Operator-local policy for executing broadcast L1 operations. Only present when the l1-operations mode is
  * enabled.
  *
- * Operations submit through the OperationExecutor named in the deployment's channel receipt. Wherever
+ * Operations submit through the deployment env manifest's published OperationExecutor for the version. Wherever
  * the chain has a Flashbots Protect endpoint (see `l1/flashbots_protect.ts`) submission goes through it, so lost
  * races and unprofitable executions revert for free.
  */
@@ -33,10 +32,11 @@ export interface L1OperationsSubmissionConfig {
  * Commander owns CLI/env collection; this type is the boundary the rest of the relayer should depend on.
  */
 export interface RunConfig extends ProverRunConfig {
-  /** The deployment this relayer serves: local copies of its bridge, channel, and fleet receipts. */
-  receipts: DeploymentReceiptPaths;
-  /** Optional manifest naming other L1-operation deployments on the same rollup for this relayer to watch. */
-  deploymentEnvManifestUrl?: string;
+  deploymentEnvManifestUrl: string;
+  /** The deployment this relayer serves: the portal of one entry of the v4 manifest. */
+  portal: EthAddress;
+  /** Manifest entries that get no L1-operations worker, by portal. Empty by default. */
+  excludePortals: EthAddress[];
   /**
    * L1 RPC for every read, and for submission too on a chain with no Flashbots Protect endpoint. Rejected when
    * it points at Protect: submission picks its own endpoint and takes no configuration (`l1/flashbots_protect.ts`).
@@ -99,8 +99,10 @@ const REDACTED = '<redacted>';
 export function redactRunConfig(config: RunConfig): Record<string, unknown> {
   const redacted = {
     ...config,
-    deploymentEnvManifestUrl: config.deploymentEnvManifestUrl && urlOrigin(config.deploymentEnvManifestUrl),
+    portal: config.portal.toString(),
+    excludePortals: config.excludePortals.map(portal => portal.toString()),
     l1OperationsPayoutTokens: config.l1OperationsPayoutTokens?.map(token => token.toString()),
+    deploymentEnvManifestUrl: urlOrigin(config.deploymentEnvManifestUrl),
     sdnUrl: config.sdnUrl && urlOrigin(config.sdnUrl),
     readL1RpcUrl: urlOrigin(config.readL1RpcUrl),
     aztecNodeUrl: urlOrigin(config.aztecNodeUrl),
@@ -122,10 +124,9 @@ export function urlOrigin(url: string): string {
 
 /** Raw Commander option object before relayer cross-field validation is applied. */
 export interface CommanderRunOptions extends ProverCommanderOptions {
-  bridgeReceipt?: string;
-  channelReceipt?: string;
-  fleetReceipt?: string;
   deploymentEnvManifest?: string;
+  portal?: string;
+  excludePortals?: string;
   readL1Rpc?: string;
   flashbotsBlockRange?: number;
   l1MaxFeePerGasGwei?: number;

@@ -39,6 +39,7 @@ describe('createCliProgram', () => {
     expect(config.state.sqlitePath).toBe('/data/oxide-relayer-{portal}.sqlite3');
     expect(config.disableSubmission).toBe(false);
     expect(config.disableExecution).toBe(false);
+    expect(config.excludePortals).toEqual([]);
     expect(config.l1OperationsSubmission).toBeDefined();
     expect(config.allowUnprofitable).toBe(false);
   });
@@ -142,12 +143,9 @@ describe('createCliProgram', () => {
     const redacted = redactRunConfig(config);
     expect(JSON.stringify(redacted)).not.toMatch(/rpc-secret|aztec-secret|keystore-secret|predicate-secret/);
     expect(redacted.readL1RpcUrl).toBe('https://eth.example');
-    expect(redacted.receipts).toEqual({
-      bridge: '/receipts/bridge.json',
-      channel: '/receipts/channel.json',
-      fleet: '/receipts/fleet.json',
-    });
+    expect(redacted.deploymentEnvManifestUrl).toBe('https://manifest.example');
     expect(redacted.sdnUrl).toBe('https://sanctionslistservice.ofac.treas.gov');
+    expect(redacted.portal).toBe('0x0000000000000000000000000000000000000001');
     expect(redacted.logScanWindow).toBe(DEFAULT_LOG_SCAN_WINDOW.toString());
   });
 
@@ -158,42 +156,29 @@ describe('createCliProgram', () => {
     expect(config.state).toEqual({ backend: 'sqlite', sqlitePath: '/data/flag-{portal}.sqlite3' });
   });
 
-  it('leaves the deployment env manifest unset unless supplied, and logs only its origin', async () => {
-    expect((await parseRunConfig(REQUIRED_ARGS, {})).deploymentEnvManifestUrl).toBeUndefined();
-
-    const config = await parseRunConfig(REQUIRED_ARGS, {
-      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.v4.json',
-    });
-
-    expect(config.deploymentEnvManifestUrl).toBe('https://manifest.example/dev.v4.json');
-    expect(redactRunConfig(config).deploymentEnvManifestUrl).toBe('https://manifest.example');
-  });
-
-  it('requires --fleet-receipt or OXIDE_FLEET_RECEIPT', async () => {
+  it('requires --portal or OXIDE_PORTAL', async () => {
     await expect(
       parseRunConfig([], {
-        OXIDE_BRIDGE_RECEIPT: '/receipts/bridge.json',
-        OXIDE_CHANNEL_RECEIPT: '/receipts/channel.json',
+        OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.v4.json',
         READ_L1_RPC_URL: 'https://rpc.example',
         AZTEC_NODE_URL: 'https://aztec.example',
         DISABLE_SUBMISSION: '1',
       }),
-    ).rejects.toThrow(/--fleet-receipt or OXIDE_FLEET_RECEIPT/);
+    ).rejects.toThrow(/--portal or OXIDE_PORTAL/);
   });
 
   it('falls back to environment config', async () => {
     const config = await parseRunConfig([], {
-      OXIDE_BRIDGE_RECEIPT: '/receipts/bridge.json',
-      OXIDE_CHANNEL_RECEIPT: '/receipts/channel.json',
-      OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
+      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
+      OXIDE_PORTAL: '0x0000000000000000000000000000000000000001',
       READ_L1_RPC_URL: 'https://rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
       DISABLE_SUBMISSION: '1',
     });
 
-    expect(config.receipts.bridge).toBe('/receipts/bridge.json');
-    expect(config.receipts.fleet).toBe('/receipts/fleet.json');
+    expect(config.deploymentEnvManifestUrl).toBe('https://manifest.example/dev.json');
+    expect(config.portal.toString()).toBe('0x0000000000000000000000000000000000000001');
     expect(config.readL1RpcUrl).toBe('https://rpc.example');
     expect(config.aztecNodeUrl).toBe('https://aztec.example');
     expect(config.signer.backend).toBe('env');
@@ -208,9 +193,8 @@ describe('createCliProgram', () => {
 
   it('reads the Aztec node API key from the environment', async () => {
     const config = await parseRunConfig([], {
-      OXIDE_BRIDGE_RECEIPT: '/receipts/bridge.json',
-      OXIDE_CHANNEL_RECEIPT: '/receipts/channel.json',
-      OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
+      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
+      OXIDE_PORTAL: '0x0000000000000000000000000000000000000001',
       READ_L1_RPC_URL: 'https://rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
       AZTEC_NODE_API_KEY: 'a-key-value',
@@ -222,9 +206,8 @@ describe('createCliProgram', () => {
 
   it('falls back to OXIDE_AZTEC_NODE_API_KEY for the Aztec node API key', async () => {
     const config = await parseRunConfig([], {
-      OXIDE_BRIDGE_RECEIPT: '/receipts/bridge.json',
-      OXIDE_CHANNEL_RECEIPT: '/receipts/channel.json',
-      OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
+      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
+      OXIDE_PORTAL: '0x0000000000000000000000000000000000000001',
       READ_L1_RPC_URL: 'https://rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
       OXIDE_AZTEC_NODE_API_KEY: 'a-fallback-key',
@@ -236,9 +219,8 @@ describe('createCliProgram', () => {
 
   it('leaves the Aztec node API key unset when the environment holds none', async () => {
     const config = await parseRunConfig([], {
-      OXIDE_BRIDGE_RECEIPT: '/receipts/bridge.json',
-      OXIDE_CHANNEL_RECEIPT: '/receipts/channel.json',
-      OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
+      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
+      OXIDE_PORTAL: '0x0000000000000000000000000000000000000001',
       READ_L1_RPC_URL: 'https://rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
@@ -249,9 +231,8 @@ describe('createCliProgram', () => {
 
   it('reads the L1 RPC from the legacy L1_RPC_URL env var', async () => {
     const config = await parseRunConfig([], {
-      OXIDE_BRIDGE_RECEIPT: '/receipts/bridge.json',
-      OXIDE_CHANNEL_RECEIPT: '/receipts/channel.json',
-      OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
+      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
+      OXIDE_PORTAL: '0x0000000000000000000000000000000000000001',
       L1_RPC_URL: 'https://legacy-rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
@@ -262,9 +243,8 @@ describe('createCliProgram', () => {
 
   it('parses false boolean env values as false', async () => {
     const config = await parseRunConfig([], {
-      OXIDE_BRIDGE_RECEIPT: '/receipts/bridge.json',
-      OXIDE_CHANNEL_RECEIPT: '/receipts/channel.json',
-      OXIDE_FLEET_RECEIPT: '/receipts/fleet.json',
+      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
+      OXIDE_PORTAL: '0x0000000000000000000000000000000000000001',
       READ_L1_RPC_URL: 'https://rpc.example',
       OXIDE_AZTEC_NODE_URL: 'https://aztec-fallback.example',
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
@@ -287,22 +267,40 @@ describe('createCliProgram', () => {
     expect(config.disableSubmission).toBe(true);
   });
 
-  it('rejects disabled submission with epoch proofs', async () => {
-    await expect(
-      parseRunConfig([...REQUIRED_ARGS, '--disable-submission', '--modes', 'l1-operations,epoch-proofs'], {}),
-    ).rejects.toThrow(/epoch-proofs mode cannot run with --disable-submission/);
-  });
-
   it('accepts watch-only operation discovery and rejects modes that could send or fake-send', async () => {
     const config = await parseRunConfig([...REQUIRED_ARGS], { DISABLE_EXECUTION: 'true' });
     expect(config.disableExecution).toBe(true);
     expect(config.disableSubmission).toBe(false);
-    await expect(
-      parseRunConfig([...REQUIRED_ARGS, '--disable-execution', '--disable-submission'], {}),
-    ).rejects.toThrow(/cannot run with --disable-submission/);
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--disable-execution', '--disable-submission'], {})).rejects.toThrow(
+      /cannot run with --disable-submission/,
+    );
     await expect(
       parseRunConfig([...REQUIRED_ARGS, '--disable-execution', '--modes', 'l1-operations,fpc-funding'], {}),
     ).rejects.toThrow(/supports only l1-operations/);
+  });
+
+  it('parses the exclude list from the flag or the environment, and redacts it as addresses', async () => {
+    const a = '0x00000000000000000000000000000000000000aa';
+    const b = '0x00000000000000000000000000000000000000bb';
+    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--exclude-portals', `${a}, ${b},`], {});
+    expect(fromFlag.excludePortals.map(portal => portal.toString())).toEqual([a, b]);
+    expect(redactRunConfig(fromFlag).excludePortals).toEqual([a, b]);
+
+    const fromEnv = await parseRunConfig(REQUIRED_ARGS, { OXIDE_RELAYER_EXCLUDE_PORTALS: a });
+    expect(fromEnv.excludePortals.map(portal => portal.toString())).toEqual([a]);
+
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--exclude-portals', 'garbage'], {})).rejects.toThrow(
+      '--exclude-portals has an invalid address: garbage.',
+    );
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--exclude-portals', ','], {})).rejects.toThrow(
+      '--exclude-portals must include at least one address.',
+    );
+  });
+
+  it('rejects disabled submission with epoch proofs', async () => {
+    await expect(
+      parseRunConfig([...REQUIRED_ARGS, '--disable-submission', '--modes', 'l1-operations,epoch-proofs'], {}),
+    ).rejects.toThrow(/epoch-proofs mode cannot run with --disable-submission/);
   });
 
   it('rejects the removed deposits mode and its flags', async () => {
@@ -321,7 +319,7 @@ describe('createCliProgram', () => {
     await expect(parseRunConfig([...REQUIRED_ARGS, '--bogus'], {})).rejects.toThrow(/unknown option '--bogus'/);
   });
 
-  it('rejects the subsidy manager flags: the bridge receipt is the only source', async () => {
+  it('rejects the subsidy manager flags: the manifest entry is the only source', async () => {
     const address = '0x2222222222222222222222222222222222222222';
     await expect(parseRunConfig([...REQUIRED_ARGS, '--deposit-subsidy-manager', address], {})).rejects.toThrow(
       /unknown option '--deposit-subsidy-manager'/,

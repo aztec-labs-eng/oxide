@@ -28,18 +28,10 @@ import { selectL2 } from './lib/l2.js';
 import { fetchCatalogObject, publishCatalogArtifact } from './lib/s3_catalog_store.js';
 import { unitIdCommand } from './lib/unit_id.js';
 import { loadAwsParams } from './load_aws_params.js';
-import {
-  checkRelayer,
-  checkRelayerInputs,
-  checkRelayerSecrets,
-  prepareRelayer,
-  publishDeployedRelayer,
-  publishRelayerImage,
-  publishVerifiedRelayer,
-  restartRelayer,
-  startRelayer,
-  writeRelayerCurrentRefs,
-} from './relayer/relayer.js';
+import { checkRelayerInputs, prepareRelayer } from './relayer/prepare_relayer.js';
+import { publishDeployedRelayer, publishVerifiedRelayer } from './relayer/publish_relayer.js';
+import { publishRelayerImage } from './relayer/publish_relayer_image.js';
+import { checkRelayer, checkRelayerSecrets, restartRelayer, startRelayer } from './relayer/relayer_runtime.js';
 import { buildL1NameRegistrationContracts } from './resolver/build_l1_name_registration_contracts.js';
 import { buildL1ResolverContracts } from './resolver/build_l1_resolver_contracts.js';
 import { buildL1StealthDepositContracts } from './resolver/build_l1_stealth_deposit_contracts.js';
@@ -70,6 +62,7 @@ import { buildHostBundle } from './tee/build_tee_host_bundle.js';
 import { buildProxyBundle } from './tee/build_tee_proxy_bundle.js';
 import { findHostRelease, publishHostRelease } from './tee/host_release.js';
 import { prepareFleet } from './tee/prepare_fleet.js';
+import { preparePublicTeeArtifacts, publishPublicTeeArtifacts } from './tee/public_artifacts.js';
 import { publishFleet } from './tee/publish_fleet.js';
 import { publishHostBundles } from './tee/publish_tee_host_bundles.js';
 import { resolveTeeHostAmiCommand } from './tee/resolve_tee_host_ami.js';
@@ -114,6 +107,8 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   names_plan_inputs: namesPlanInputs,
   names_smoke: namesSmoke,
   publish_tee_host_bundles: publishHostBundles,
+  prepare_public_tee_artifacts: preparePublicTeeArtifacts,
+  publish_public_tee_artifacts: publishPublicTeeArtifacts,
   publish_l2_token_artifact: publishL2TokenArtifact,
   publish_seed: publishSeed,
   check_resolver_watcher_account: checkResolverWatcherAccount,
@@ -144,7 +139,6 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   publish_bridge_receipt: publishBridgeReceipt,
   publish_resolver_image: publishResolverImage,
   relayer_prepare: prepareRelayer,
-  relayer_current_refs: writeRelayerCurrentRefs,
   relayer_check_inputs: checkRelayerInputs,
   relayer_check_secrets: checkRelayerSecrets,
   relayer_publish_image: publishRelayerImage,

@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { type Address, createPublicClient, http, keccak256, parseAbi, stringToHex } from 'viem';
+import { namehash } from 'viem/ens';
 
 import { type BridgeReceipt, type DeploymentProof, bridgeUnit, readBridge } from '../bridge/bridge_receipt.js';
 import { verifyCheckpointedL2Token } from '../bridge/check_checkpointed_l2_token.js';
@@ -48,20 +49,23 @@ import {
 } from '../lib/unit_record.js';
 import { type AccountsReceipt, accountsUnit } from '../names/accounts.js';
 import { type NameCoreReceipt, nameCoreUnit } from '../names/name_core.js';
-import { type RelayerReceipt, relayerUnit, requireRelayerRunning } from '../relayer/relayer.js';
 import { type OperatorReceipt, operatorGatewayUrl, operatorUnit } from '../resolver/operator.js';
 import { type FleetReceipt, fleetUnit } from '../tee/fleet_record.js';
 import { type HostRelease, parseHostRelease, requireHostBridge } from '../tee/host_release.js';
+import { type ServingRelayer, servingRelayer } from './serving_relayer.js';
 
 type Json = Record<string, unknown>;
 
-export const deploymentTypes = ['oxide-bridge', 'oxide-relayed', 'oxide-full'] as const;
+// A bridge deployment may carry a channel; a full deployment always does. An entry has a channel when it carries
+// `withdrawalProtocol: 'l1-operation'`.
+export const deploymentTypes = ['oxide-bridge', 'oxide-full'] as const;
 export type DeploymentType = (typeof deploymentTypes)[number];
 
 const zeroAddress = `0x${'0'.repeat(40)}`;
 // keccak256 of the all-zero PCR0 that Nitro reports in debug mode.
 const debugPcr0Hash = '0xc980e59163ce244bb4bb6211f48c7b46f88a4f40943e84eb99bdc41e129bd293';
-const defaultMinRelayerBalanceWei = 50_000_000_000_000_000n;
+// The warning a full entry carries while its funded-deposit smoke step has not run, because no relayer served it.
+export const skippedDepositWarning = 'funded-deposit-smoke-skipped';
 
 export type BridgeEntry = {
   deploymentId: string;
@@ -98,14 +102,13 @@ export type BridgeEntry = {
   enclaveUrl: string;
 };
 
-export type RelayedEntry = BridgeEntry & {
+export type ChannelEntry = BridgeEntry & {
   operationExecutor: string;
   l2Broadcaster: string;
   withdrawalProtocol: 'l1-operation';
-  relayerAddress: string;
 };
 
-export type FullEntry = RelayedEntry & {
+export type FullEntry = ChannelEntry & {
   nameRegistry: string;
   accountMetadataRegistry: string;
   registrationController: string;
@@ -129,14 +132,22 @@ export type FullEntry = RelayedEntry & {
   accountServiceUrl: string;
 };
 
-export type Entry = BridgeEntry | RelayedEntry | FullEntry;
+export type Entry = BridgeEntry | ChannelEntry | FullEntry;
+
+export function hasChannel(entry: Entry): entry is ChannelEntry {
+  return (entry as Partial<ChannelEntry>).withdrawalProtocol === 'l1-operation';
+}
+
+export function isFull(entry: Entry): entry is FullEntry {
+  return entry.deploymentType === 'oxide-full';
+}
 
 export type ComposeRequest = {
   deploymentId: string;
   deploymentType: DeploymentType;
   bridge: CatalogRef;
   fleet: CatalogRef;
-  relayer?: CatalogRef;
+  channel?: CatalogRef;
   accounts?: CatalogRef;
   nameCore?: CatalogRef;
   operator?: CatalogRef;
@@ -151,7 +162,6 @@ export type Records = {
   fleetId: string;
   fleet: FleetReceipt;
   host: HostRelease;
-  relayer?: RelayerReceipt;
   channel?: ChannelReceipt;
   accounts?: AccountsReceipt;
   nameCore?: NameCoreReceipt;
@@ -162,27 +172,27 @@ function equalHex(actual: unknown, expected: unknown): boolean {
   return String(actual).toLowerCase() === String(expected).toLowerCase();
 }
 
-function rank(type: DeploymentType): number {
-  return deploymentTypes.indexOf(type);
-}
-
+// A bridge is composed from bridge + fleet, with an optional channel; a full deployment from all six units.
 export function parseRequest(deploymentId: string, type: string, refs: unknown[], environment: string): ComposeRequest {
   parseUnitId('entry', deploymentId, 'deployment ID');
   requireValue((deploymentTypes as readonly string[]).includes(type), `unknown deployment type: ${type}`);
   const deploymentType = type as DeploymentType;
-  const count = [2, 3, 6][rank(deploymentType)]!;
-  requireValue(refs.length === count, `${deploymentType} takes exactly ${count} receipt references`);
-  const kinds = ['bridge', 'fleet', 'relayer', 'accounts', 'nameCore', 'operator'] as const;
+  if (deploymentType === 'oxide-full') {
+    requireValue(refs.length === 6, 'oxide-full takes exactly 6 receipt references');
+  } else {
+    requireValue(refs.length === 2 || refs.length === 3, 'oxide-bridge takes 2 or 3 receipt references');
+  }
+  const kinds = ['bridge', 'fleet', 'channel', 'accounts', 'nameCore', 'operator'] as const;
   const units = refs.map((ref, index) => parseRevisionRef(ref, environment, kinds[index]!));
   const ids = [deploymentId, ...units.map(unit => unit.id)];
   requireValue(new Set(ids).size === ids.length, 'unit IDs must be distinct across kinds');
-  const [bridge, fleet, relayer, accounts, nameCore, operator] = units;
+  const [bridge, fleet, channel, accounts, nameCore, operator] = units;
   return {
     deploymentId,
     deploymentType,
     bridge: bridge!.ref,
     fleet: fleet!.ref,
-    ...(relayer === undefined ? {} : { relayer: relayer.ref }),
+    ...(channel === undefined ? {} : { channel: channel.ref }),
     ...(accounts === undefined ? {} : { accounts: accounts.ref, nameCore: nameCore!.ref, operator: operator!.ref }),
   };
 }
@@ -225,34 +235,13 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
     );
   }
   const records: Records = { request, environment, bridge, chain, seed, fleetId, fleet, host };
-  if (!request.relayer) return records;
+  if (!request.channel) return records;
 
-  const relayer = readRecord(store, relayerUnit, request.relayer);
-  const relayerId = relayer.id;
-  requireValue(relayer.stage === 'verified', 'relayer receipt is not a verified submitting relayer');
-  // The relayer uses the periphery addresses, so its bridge dependency is exact: this very revision.
-  requireSatisfied(relayer.requires.bridge, request.bridge, bridge, 'relayer serves another bridge revision');
-  requireValue(
-    equalHex(record(relayer.runtime, 'relayer runtime').portal_address, bridge.portal),
-    'relayer serves another Portal',
-  );
-  requireCurrentRevision(
-    store,
-    relayerUnit,
-    relayerId,
-    request.relayer,
-    "relayer reference is not the relayer's current revision",
-  );
-  const channel = readRecord(store, channelUnit, relayer.requires.channel!.ref);
-  requireSameL2(channel, bridge, "relayer's channel is on another L2 than the bridge");
-  // The relayer's router URL is fixed for its fleet ID, and must be the one this entry's fleet serves.
-  requireSatisfied(relayer.requires.fleet, request.fleet, fleet, 'relayer takes its enclave URL from another fleet');
-  const relayerFleet = readRecord(store, fleetUnit, relayer.requires.fleet!.ref);
-  requireValue(
-    relayerFleet.outputs.services.router_url === services.router_url,
-    'relayer takes its enclave URL from another router',
-  );
-  Object.assign(records, { relayer, channel });
+  // A channel serves one L2 and has one revision per ID; it must be the bridge's L2. Its parser already requires
+  // the environment's L1 chain.
+  const channel = readRecord(store, channelUnit, request.channel);
+  requireSameL2(channel, bridge, 'channel is on another L2 than the bridge');
+  Object.assign(records, { channel });
   if (!request.accounts || !request.nameCore || !request.operator) return records;
 
   const accounts = readRecord(store, accountsUnit, request.accounts);
@@ -268,7 +257,7 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
   // The operator configured its watcher from this exact name-core revision.
   requireSatisfied(operator.requires.nameCore, request.nameCore, nameCore, 'operator serves another name-core revision');
   requireSatisfied(operator.requires.accounts, request.accounts, accounts, 'operator entry lives in other accounts');
-  requireValue(sameIdentity(operator.requires.channel, channel), 'operator watches another channel than the relayer');
+  requireValue(sameIdentity(operator.requires.channel, channel), 'operator watches another channel than the entry');
   requireValue(equalHex(operator.entry.oxidePortal, bridge.portal), 'operator entry points at another Portal');
   return Object.assign(records, { accounts, nameCore, operator });
 }
@@ -314,22 +303,21 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     frozenDepositRefundVkSha256: bridge.frozenDepositRefundVkSha256,
     unprocessedDepositRefundVkSha256: bridge.unprocessedDepositRefundVkSha256,
     pcr0: host.measurements.PCR0.toLowerCase(),
-    // The relayer derives its enclave URL the same way (oxide-relayer config/deployment_receipts.ts).
+    // The relayer reads this URL from the public entry.
     enclaveUrl: new URL('/rpc', stringField(services.router_url, 'fleet router URL')).href,
   };
-  if (!records.relayer || !records.channel) return bridgeEntry;
-  const relayed: RelayedEntry = {
+  if (!records.channel) return bridgeEntry;
+  const channelEntry: ChannelEntry = {
     ...bridgeEntry,
     operationExecutor: records.channel.executor.address,
     l2Broadcaster: records.channel.broadcaster.address,
     withdrawalProtocol: 'l1-operation',
-    relayerAddress: stringField(records.relayer.signerAddress, 'relayer signer address', address),
   };
-  if (!records.accounts || !records.nameCore || !records.operator) return relayed;
+  if (!records.accounts || !records.nameCore || !records.operator) return channelEntry;
   const { accounts, nameCore, operator } = records;
   const publicUrl = stringField(record(operator.runtime, 'operator runtime').public_url, 'resolver public URL', /^https:\/\/[^@]+$/);
   return {
-    ...relayed,
+    ...channelEntry,
     nameRegistry: accounts.contracts.nameRegistry,
     accountMetadataRegistry: accounts.contracts.accountMetadataRegistry,
     registrationController: nameCore.contracts.registrationController,
@@ -389,7 +377,7 @@ function entryRequires(records: Records): Requires {
   return {
     bridge: dependency('exact', request.bridge, records.bridge),
     fleet: dependency('exact', request.fleet, records.fleet),
-    ...(request.relayer && records.relayer ? { relayer: dependency('exact', request.relayer, records.relayer) } : {}),
+    ...(request.channel && records.channel ? { channel: dependency('exact', request.channel, records.channel) } : {}),
     ...(request.accounts && records.accounts && request.nameCore && records.nameCore && request.operator && records.operator
       ? {
           accounts: dependency('exact', request.accounts, records.accounts),
@@ -402,16 +390,29 @@ function entryRequires(records: Records): Requires {
 
 export type EntryPlan = { current?: Current<EntryBody>; candidate: Candidate<EntryBody>; changed: boolean };
 
+// What an entry has committed to: a channel brings it into the environment's relayer list, and the full units
+// give it names and SIPA addresses. Neither can be taken back.
+function level(entry: Entry): number {
+  return isFull(entry) ? 2 : hasChannel(entry) ? 1 : 0;
+}
+
 // Plans the entry's next revision. It is published only when a field other than provenance changes or a pinned
 // revision moves.
 export function planEntry(store: Store, records: Records, entry: Entry, smoke?: Json): EntryPlan {
   const id = records.request.deploymentId;
   const current = readCurrent(store, entryUnit, id);
+  const requires = entryRequires(records);
   if (current) {
     const stored = current.record.entry;
     requireValue(
-      rank(entry.deploymentType) >= rank(stored.deploymentType),
-      `lowering ${stored.deploymentType} to ${entry.deploymentType} would strand names and SIPA addresses`,
+      level(entry) >= level(stored),
+      `${describe(entry)} would drop what ${describe(stored)} committed to; a channel, names and SIPA addresses cannot be withdrawn`,
+    );
+    // A channel ID is fixed to one L2 and contract pair; the entry's users broadcast on it, so it cannot change.
+    const storedChannel = current.record.requires.channel;
+    requireValue(
+      !storedChannel || sameIdentity(storedChannel, requires.channel),
+      `channel is fixed for ${id}; a new channel needs a new deployment ID`,
     );
   } else {
     requireValue(
@@ -421,12 +422,16 @@ export function planEntry(store: Store, records: Records, entry: Entry, smoke?: 
   }
   const candidate: Candidate<EntryBody> = {
     stage: 'composed',
-    requires: entryRequires(records),
+    requires,
     entry,
     ...(smoke ? { smoke } : {}),
   };
   const { value } = planRevision(store, entryUnit, id, candidate, entryOptions(current));
   return { current, candidate, changed: value !== undefined };
+}
+
+function describe(entry: Entry): string {
+  return isFull(entry) ? 'a full deployment' : hasChannel(entry) ? 'a bridge with a channel' : 'a bridge';
 }
 
 // The first revision's deployment time stays; the current entry must be the one the plan read.
@@ -567,55 +572,48 @@ async function liveBridge(
   return stringField(call(rpc, portal, 'owner()(address)'), 'Portal owner', address);
 }
 
-// Checks 14 and 15 and the relayer warning.
-async function liveRelayed(
-  records: Records,
-  rpc: string,
-  node: ReturnType<typeof deploymentAztecNode>,
-  warnings: string[],
-): Promise<void> {
-  const channel = records.channel!;
-  const relayer = records.relayer!;
-  const { executor, broadcaster } = channel;
+// Checks 14 and 15: the channel's contracts are the ones its receipt verified.
+async function liveChannel(records: Records, rpc: string, node: ReturnType<typeof deploymentAztecNode>): Promise<void> {
+  const { executor, broadcaster } = records.channel!;
   requireEqual(cast(rpc, ['codehash', executor.address]), executor.codeHash, 'OperationExecutor code hash');
   const instance = await node.getContract(AztecAddress.fromStringUnsafe(broadcaster.address), 'checkpointed');
   requireValue(
     instance && equalHex(instance.currentContractClassId.toString(), broadcaster.classId),
     'Broadcaster is not visible at the checkpointed tip',
   );
-  const foundation = record(relayer.foundation, 'relayer foundation outputs');
-  await requireRelayerRunning(
-    {
-      aws_region: stringField(foundation.aws_region, 'relayer AWS region'),
-      environment: records.environment,
-      relayer_id: relayer.id,
-      portal_address: records.bridge.portal.toLowerCase(),
-    },
-    foundation,
-    record(relayer.runtime, 'relayer runtime outputs'),
-    'submission',
-  );
-  const minimum = BigInt(process.env.DEPLOYMENT_MIN_RELAYER_BALANCE_WEI ?? defaultMinRelayerBalanceWei);
-  const balance = await createPublicClient({ transport: http(rpc) }).getBalance({
-    address: String(relayer.signerAddress).toLowerCase() as Address,
-  });
-  if (balance < minimum) warnings.push('relayer-signer-low-balance');
 }
 
-// Checks 16 to 20 against live state.
-// The units whose contracts or entry a deposit resolves through. A funded smoke runs when one of them moves; the
-// evidence also names the relayer that swept it.
+// The units whose contracts or entry a deposit resolves through. A funded smoke runs when one of them moves.
 const smokeRoles = ['bridge', 'accounts', 'nameCore', 'operator'] as const;
 
-// Whether a full entry needs fresh smoke evidence: it has none yet, or a deposit-path unit moved since it ran.
-export function smokeRequired(store: Store, records: Records): boolean {
+// The funded-deposit step of a smoke: `passed` carries the sweep evidence; `skipped` means no relayer served the
+// Portal when the smoke ran, so the step has not been exercised yet.
+export type DepositStatus = 'passed' | 'skipped';
+
+export function depositStatus(smoke: Json): DepositStatus {
+  const deposit = record(smoke.fundedDeposit, 'funded-deposit exercise');
+  const status = deposit.status;
+  requireValue(status === 'passed' || status === 'skipped', 'funded-deposit status must be passed or skipped');
+  return status;
+}
+
+// The warnings an entry carries for its smoke evidence.
+export function smokeWarnings(smoke: Json | undefined): string[] {
+  return smoke && depositStatus(smoke) === 'skipped' ? [skippedDepositWarning] : [];
+}
+
+// Whether a full entry needs fresh smoke evidence: it has none yet, a deposit-path unit moved since it ran, or its
+// deposit step was skipped and a relayer serves the Portal now. A repeat skip changes nothing in the entry,
+// so it publishes no revision; a pass clears the warning and does.
+export function smokeRequired(store: Store, records: Records, serving: ServingRelayer | null = null): boolean {
   if (!records.nameCore) return false;
   const current = readCurrent(store, entryUnit, records.request.deploymentId);
   if (!current?.record.smoke) return true;
-  const units = record(current.record.smoke, 'entry smoke');
+  const smoke = record(current.record.smoke, 'entry smoke');
+  if (depositStatus(smoke) === 'skipped' && serving) return true;
   return smokeRoles.some(role => {
     const ref = records.request[role];
-    return !ref || !sameRef(units[role] as CatalogRef | undefined, ref);
+    return !ref || !sameRef(smoke[role] as CatalogRef | undefined, ref);
   });
 }
 
@@ -624,6 +622,7 @@ const metadataAbi = parseAbi([
   'struct ResolverOperator { K1Point publicKey; bytes32 l2Address; string url; address oxidePortal; }',
   'function getResolverOperator(address resolverOperator) view returns (ResolverOperator)',
   'function balanceOf(address account) view returns (uint256)',
+  'function ownerOf(bytes32 nameHash) view returns (address)',
 ]);
 
 function l1Receipt(rpc: string, hash: string, to: string): Json {
@@ -636,17 +635,30 @@ function l1Receipt(rpc: string, hash: string, to: string): Json {
 }
 
 // Checks smoke evidence against the entry's units and the chain: the test name, the CCIP proof through the
-// operator's gateway, the watcher's L2 broadcast and the relayer's L1 sweep into this Portal.
-export async function verifySmokeEvidence(store: Store, records: Records, evidence: Json, rpc: string): Promise<void> {
+// operator's gateway and, when the deposit step ran, the watcher's L2 broadcast and the L1 sweep through this
+// entry's channel executor into this Portal. Whichever relayer swept it is a note in the evidence, not a check.
+export async function verifySmokeEvidence(records: Records, evidence: Json, rpc: string): Promise<void> {
   const { bridge, seed, channel, nameCore, operator, accounts } = records;
   requireValue(nameCore && operator && accounts && channel, 'smoke evidence belongs to a full entry');
   for (const role of ['accounts', 'nameCore', 'operator'] as const)
     requireValue(sameRef(evidence[role] as CatalogRef, records.request[role]!), `smoke evidence is for another ${role} revision`);
-  requireValue(
-    sameIdentity(readRecord(store, relayerUnit, evidence.relayer).requires.channel, records.relayer!.requires.channel),
-    "smoke evidence is from a relayer on another channel",
-  );
   const client = createPublicClient({ transport: http(rpc) });
+  const registration = record(evidence.registration, 'smoke registration');
+  const name = stringField(registration.name, 'smoke name');
+  const nameHash = stringField(registration.nameHash, 'smoke name hash', bytes32);
+  requireValue(name.endsWith('.oxide.eth') && namehash(name).toLowerCase() === nameHash.toLowerCase(),
+    'smoke name hash differs from the registered name');
+  l1Receipt(rpc,
+    stringField(registration.sweepTxHash, 'registration sweep transaction', /^0x[a-fA-F0-9]{64}$/),
+    stringField(registration.sipa, 'registration SIPA', address));
+  const owner = await client.readContract({
+    address: accounts.contracts.nameRegistry.toLowerCase() as Address,
+    abi: metadataAbi,
+    functionName: 'ownerOf',
+    args: [nameHash as `0x${string}`],
+  });
+  requireValue(equalHex(owner, stringField(registration.account, 'registered account', address)),
+    'the test name is owned by another account');
   const resolver = nameCore.contracts.resolver;
   const publicUrl = stringField(record(operator.runtime, 'operator runtime').public_url, 'public gateway URL');
   const proof = record(evidence.ccip, 'smoke CCIP proof');
@@ -661,6 +673,10 @@ export async function verifySmokeEvidence(store: Store, records: Records, eviden
       stringField(proof.expectedResult, 'expected CCIP result', /^0x[a-fA-F0-9]+$/).toLowerCase(),
     'on-chain Resolver result differs from the smoke client',
   );
+  if (depositStatus(evidence) === 'skipped') {
+    stringField(record(evidence.fundedDeposit, 'funded-deposit exercise').reason, 'skipped deposit reason');
+    return;
+  }
   const deposit = record(evidence.fundedDeposit, 'funded-deposit exercise');
   const amount = BigInt(stringField(deposit.amount, 'funded deposit amount', /^[1-9][0-9]*$/));
   const sipa = stringField(deposit.sipa, 'test SIPA', address);
@@ -704,8 +720,9 @@ export async function verifySmokeEvidence(store: Store, records: Records, eviden
 }
 
 // Checks 16 to 20 against live state: the registry points at name-core, the operator entry is the one recorded,
-// and the gateway still serves a proof the Resolver accepts.
-async function liveFull(records: Records, rpc: string, smoke: Json | undefined): Promise<void> {
+// and the gateway still serves a proof the Resolver accepts. A smoke whose deposit step was skipped leaves the
+// entry with a warning until a later smoke passes it.
+async function liveFull(records: Records, rpc: string, smoke: Json | undefined, warnings: string[]): Promise<void> {
   const { accounts, nameCore, operator } = records;
   const registry = accounts!.contracts.nameRegistry;
   requireEqual(call(rpc, registry, 'resolver()(address)'), nameCore!.contracts.resolver, 'NameRegistry resolver');
@@ -729,6 +746,7 @@ async function liveFull(records: Records, rpc: string, smoke: Json | undefined):
     'the live operator entry differs from the operator receipt',
   );
   if (!smoke) return;
+  warnings.push(...smokeWarnings(smoke));
   const ccip = record(smoke.ccip, 'smoke CCIP request');
   const response = await fetch(stringField(ccip.url, 'CCIP URL'), { signal: AbortSignal.timeout(30_000) });
   requireValue(response.ok, `resolver gateway returned HTTP ${response.status}`);
@@ -746,12 +764,12 @@ export async function liveChecks(records: Records, store: Store, smoke?: Json, n
   const node = deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL'));
   const warnings: string[] = [];
   const portalOwner = await liveBridge(records, rpc, node, warnings);
-  if (records.relayer) await liveRelayed(records, rpc, node, warnings);
+  if (records.channel) await liveChannel(records, rpc, node);
   if (records.nameCore) {
     const stored = readCurrent(store, entryUnit, records.request.deploymentId)?.record.smoke as Json | undefined;
     const evidence = smoke ?? (needsSmoke ? undefined : stored);
-    if (smoke) await verifySmokeEvidence(store, records, smoke, rpc);
-    await liveFull(records, rpc, evidence);
+    if (smoke) await verifySmokeEvidence(records, smoke, rpc);
+    await liveFull(records, rpc, evidence, warnings);
   }
   return { portalOwner, warnings };
 }
@@ -774,7 +792,7 @@ export async function composeDeployment(args: string[]): Promise<void> {
     (mode === 'plan' || mode === 'publish') && deploymentId && type && directory && bucket &&
       (smokeAt === -1 || smokeFile),
     'usage: compose_deployment plan|publish DEPLOYMENT_ID TYPE OUT_DIR BUCKET BRIDGE_REF FLEET_REF ' +
-      '[RELAYER_REF [ACCOUNTS_REF NAME_CORE_REF OPERATOR_REF]] [--smoke SMOKE_EVIDENCE_JSON]',
+      '[CHANNEL_REF [ACCOUNTS_REF NAME_CORE_REF OPERATOR_REF]] [--smoke SMOKE_EVIDENCE_JSON]',
   );
   const environment = deployEnvironment().name;
   const request = parseRequest(
@@ -786,17 +804,24 @@ export async function composeDeployment(args: string[]): Promise<void> {
   const gitSha = mode === 'publish' ? cleanCommit() : output('git', ['rev-parse', 'HEAD']);
   const store = s3Store(bucket, environment);
   const records = resolveRecords(request, store);
-  const needsSmoke = smokeRequired(store, records);
+  const serving = await servingRelayer(store, {
+    deploymentId,
+    portal: records.bridge.portal,
+    rollupVersion: records.bridge.rollupVersion,
+    token: environmentToken(records.seed),
+  });
+  const needsSmoke = smokeRequired(store, records, serving);
   const smoke = smokeFile ? record(parseJson(readFileSync(smokeFile), smokeFile), 'smoke evidence') : undefined;
   requireValue(
     mode === 'plan' || !needsSmoke || smoke,
-    'a deposit-path unit moved since the last smoke; run names_smoke and pass its evidence with --smoke',
+    'the entry needs fresh smoke evidence; run names_smoke and pass its evidence with --smoke',
   );
   const live = await liveChecks(records, store, smoke, needsSmoke);
   const now = new Date().toISOString();
   const entry = buildEntry(records, live, { gitSha, deployedAt: now, updatedAt: now });
   const plan = planEntry(store, records, entry, smoke);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
+  writeJson(path.join(directory, 'serving-relayer.json'), serving);
   writeFileSync(path.join(directory, 'smoke-required'), `${needsSmoke && !smoke}\n`, { mode: 0o600 });
   writeJson(path.join(directory, 'request.json'), request);
   const planSha256 = entryPlanSha256(entry);

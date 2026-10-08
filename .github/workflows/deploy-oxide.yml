@@ -12,7 +12,12 @@ on:
         description: Composition to deploy
         required: true
         type: choice
-        options: [oxide-bridge, oxide-relayed, oxide-full]
+        options: [oxide-bridge, oxide-full]
+      channel:
+        description: Add an L1-operation channel to an oxide-bridge deployment (always on for oxide-full)
+        required: false
+        default: false
+        type: boolean
       unit_tag:
         description: Shared tag for default unit IDs (1-15 lowercase DNS characters), for example sky-v3
         required: true
@@ -31,10 +36,6 @@ on:
         type: string
       channel_id:
         description: Optional channel ID override; defaults to chn-<unit_tag>
-        required: false
-        type: string
-      relayer_id:
-        description: Optional relayer ID override; defaults to rly-<unit_tag>
         required: false
         type: string
       accounts_id:
@@ -84,17 +85,16 @@ jobs:
         env:
           TARGET_ENVIRONMENT: ${{ inputs.environment }}
           DEPLOYMENT_TYPE: ${{ inputs.deployment_type }}
+          CHANNEL_REQUESTED: ${{ inputs.channel }}
           UNIT_TAG: ${{ inputs.unit_tag }}
           BRIDGE_ID: ${{ inputs.bridge_id || format('brg-{0}', inputs.unit_tag) }}
           FLEET_ID: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_tag) }}
           DEPLOYMENT_ID: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
           CHANNEL_ID: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_tag) }}
-          RELAYER_ID: ${{ inputs.relayer_id || format('rly-{0}', inputs.unit_tag) }}
           ACCOUNTS_ID: ${{ inputs.accounts_id || format('acc-{0}', inputs.unit_tag) }}
           NAME_CORE_ID: ${{ inputs.name_core_id || format('nc-{0}', inputs.unit_tag) }}
           OPERATOR_ID: ${{ inputs.operator_id || format('rop-{0}', inputs.unit_tag) }}
           CHANNEL_ID_OVERRIDE: ${{ inputs.channel_id }}
-          RELAYER_ID_OVERRIDE: ${{ inputs.relayer_id }}
           NAME_ID_OVERRIDES: ${{ inputs.accounts_id }}${{ inputs.name_core_id }}${{ inputs.operator_id }}
           PUBLICATION: ${{ inputs.publication }}
           MAJOR_VERSION: ${{ vars.OXIDE_MAJOR_VERSION || '1' }}
@@ -114,22 +114,24 @@ jobs:
           [[ $DEPLOY_AWS_REGION == "$region" ]]
           [[ $BRIDGE_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && $FLEET_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && $DEPLOYMENT_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]
           [[ ${#BRIDGE_ID} -le 32 && ${#FLEET_ID} -le 32 && ${#DEPLOYMENT_ID} -le 32 ]]
+          [[ $DEPLOYMENT_TYPE == oxide-bridge || $DEPLOYMENT_TYPE == oxide-full ]]
+          [[ $CHANNEL_REQUESTED == true || $CHANNEL_REQUESTED == false ]]
           unit_ids=("$BRIDGE_ID" "$FLEET_ID" "$DEPLOYMENT_ID")
           [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/bridges/$BRIDGE_ID.json" ]]
-          if [[ $DEPLOYMENT_TYPE == oxide-bridge ]]; then
-            [[ -z $CHANNEL_ID_OVERRIDE && -z $RELAYER_ID_OVERRIDE && -z $NAME_ID_OVERRIDES ]]
+          if [[ $DEPLOYMENT_TYPE == oxide-full || $CHANNEL_REQUESTED == true ]]; then
+            [[ $CHANNEL_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]
+            [[ ${#CHANNEL_ID} -le 32 ]]
+            unit_ids+=("$CHANNEL_ID")
           else
-            [[ $CHANNEL_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && $RELAYER_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]
-            [[ ${#CHANNEL_ID} -le 32 && ${#RELAYER_ID} -le 32 ]]
-            unit_ids+=("$CHANNEL_ID" "$RELAYER_ID")
-            if [[ $DEPLOYMENT_TYPE == oxide-full ]]; then
-              [[ $ACCOUNTS_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && $NAME_CORE_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && $OPERATOR_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]
-              [[ ${#ACCOUNTS_ID} -le 32 && ${#NAME_CORE_ID} -le 32 && ${#OPERATOR_ID} -le 32 ]]
-              [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/name-cores/$NAME_CORE_ID.json" ]]
-              unit_ids+=("$ACCOUNTS_ID" "$NAME_CORE_ID" "$OPERATOR_ID")
-            else
-              [[ -z $NAME_ID_OVERRIDES ]]
-            fi
+            [[ -z $CHANNEL_ID_OVERRIDE ]]
+          fi
+          if [[ $DEPLOYMENT_TYPE == oxide-full ]]; then
+            [[ $ACCOUNTS_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && $NAME_CORE_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && $OPERATOR_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]
+            [[ ${#ACCOUNTS_ID} -le 32 && ${#NAME_CORE_ID} -le 32 && ${#OPERATOR_ID} -le 32 ]]
+            [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/name-cores/$NAME_CORE_ID.json" ]]
+            unit_ids+=("$ACCOUNTS_ID" "$NAME_CORE_ID" "$OPERATOR_ID")
+          else
+            [[ -z $NAME_ID_OVERRIDES ]]
           fi
           declare -A seen_unit_ids=()
           for id in "${unit_ids[@]}"; do
@@ -139,8 +141,11 @@ jobs:
           [[ $PUBLICATION == plan || $PUBLICATION == entry || $PUBLICATION == manifest ]]
           [[ $MAJOR_VERSION =~ ^[1-9][0-9]*$ ]]
           [[ $VERSION_BUMP == patch || $VERSION_BUMP == minor ]]
-          echo "Source: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
-          echo "Deployment: $DEPLOYMENT_ID ($DEPLOYMENT_TYPE); shared tag: $UNIT_TAG" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "Source: $GITHUB_SHA"
+            echo "Deployment: $DEPLOYMENT_ID ($DEPLOYMENT_TYPE); shared tag: $UNIT_TAG"
+            echo "Channel: $([[ $DEPLOYMENT_TYPE == oxide-full || $CHANNEL_REQUESTED == true ]] && echo enabled || echo disabled)"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   bridge:
     name: Deploy bridge contracts and L2 token
@@ -152,7 +157,7 @@ jobs:
 
   channel:
     name: Set up L1 executor and L2 broadcaster
-    if: inputs.deployment_type != 'oxide-bridge'
+    if: inputs.deployment_type == 'oxide-full' || inputs.channel
     needs: bridge
     uses: ./.github/workflows/ensure-channel.yml
     with:
@@ -282,39 +287,10 @@ jobs:
       name_core_reference: ${{ needs.name_core.outputs.ref }}
       channel_reference: ${{ needs.channel.outputs.ref }}
 
-  relayer_deploy:
-    name: Deploy relayer and verify discovery
-    if: >-
-      ${{ !cancelled() && inputs.deployment_type != 'oxide-bridge' &&
-          needs.bridge.result == 'success' &&
-          needs.channel.result == 'success' &&
-          needs.fleet_verify.result == 'success' }}
-    needs: [bridge, channel, fleet_verify]
-    uses: ./.github/workflows/relayer-deploy.yml
-    with:
-      environment: ${{ inputs.environment }}
-      relayer_id: ${{ inputs.relayer_id || format('rly-{0}', inputs.unit_tag) }}
-      bridge_path: ${{ fromJSON(needs.bridge.outputs.ref).path }}
-      bridge_sha256: ${{ fromJSON(needs.bridge.outputs.ref).sha256 }}
-      channel_path: ${{ fromJSON(needs.channel.outputs.ref).path }}
-      channel_sha256: ${{ fromJSON(needs.channel.outputs.ref).sha256 }}
-      fleet_path: ${{ fromJSON(needs.fleet_verify.outputs.ref).path }}
-      fleet_sha256: ${{ fromJSON(needs.fleet_verify.outputs.ref).sha256 }}
-
-  relayer_activate:
-    name: Enable relayer submission
-    if: ${{ !cancelled() && inputs.deployment_type != 'oxide-bridge' && needs.relayer_deploy.result == 'success' }}
-    needs: relayer_deploy
-    uses: ./.github/workflows/relayer-activate.yml
-    with:
-      environment: ${{ inputs.environment }}
-      relayer_id: ${{ inputs.relayer_id || format('rly-{0}', inputs.unit_tag) }}
-      deployed_reference: ${{ needs.relayer_deploy.outputs.ref }}
-
   compose_plan:
     name: Preview deployment entry
-    if: ${{ !cancelled() && needs.bridge.result == 'success' && needs.fleet_verify.result == 'success' && (inputs.deployment_type == 'oxide-bridge' || needs.relayer_activate.result == 'success') && (inputs.deployment_type != 'oxide-full' || needs.operator.result == 'success') }}
-    needs: [bridge, fleet_verify, relayer_activate, accounts, name_core, operator]
+    if: ${{ !cancelled() && needs.bridge.result == 'success' && needs.fleet_verify.result == 'success' && (needs.channel.result == 'success' || (needs.channel.result == 'skipped' && inputs.deployment_type == 'oxide-bridge' && !inputs.channel)) && (inputs.deployment_type != 'oxide-full' || needs.operator.result == 'success') }}
+    needs: [bridge, fleet_verify, channel, accounts, name_core, operator]
     uses: ./.github/workflows/deployment-compose.yml
     with:
       environment: ${{ inputs.environment }}
@@ -323,7 +299,7 @@ jobs:
       deployment_type: ${{ inputs.deployment_type }}
       bridge_reference: ${{ needs.bridge.outputs.ref }}
       fleet_reference: ${{ needs.fleet_verify.outputs.ref }}
-      relayer_reference: ${{ needs.relayer_activate.outputs.ref }}
+      channel_reference: ${{ needs.channel.outputs.ref }}
       accounts_reference: ${{ needs.accounts.outputs.ref }}
       name_core_reference: ${{ needs.name_core.outputs.ref }}
       operator_reference: ${{ needs.operator.outputs.ref }}
@@ -350,7 +326,7 @@ jobs:
   compose_publish:
     name: Publish deployment entry
     if: ${{ !cancelled() && inputs.publication != 'plan' && needs.compose_plan.result == 'success' && needs.entry_review.result == 'success' }}
-    needs: [compose_plan, entry_review, bridge, fleet_verify, relayer_activate, accounts, name_core, operator]
+    needs: [compose_plan, entry_review, bridge, fleet_verify, channel, accounts, name_core, operator]
     uses: ./.github/workflows/deployment-compose.yml
     with:
       environment: ${{ inputs.environment }}
@@ -359,7 +335,7 @@ jobs:
       deployment_type: ${{ inputs.deployment_type }}
       bridge_reference: ${{ needs.bridge.outputs.ref }}
       fleet_reference: ${{ needs.fleet_verify.outputs.ref }}
-      relayer_reference: ${{ needs.relayer_activate.outputs.ref }}
+      channel_reference: ${{ needs.channel.outputs.ref }}
       accounts_reference: ${{ needs.accounts.outputs.ref }}
       name_core_reference: ${{ needs.name_core.outputs.ref }}
       operator_reference: ${{ needs.operator.outputs.ref }}
@@ -380,18 +356,18 @@ jobs:
   report:
     name: Save deployment run report
     if: always()
-    needs: [preflight, bridge, channel, registrar_image, router_image, host_release, pcr0_review, pcr0_approval, fleet_provision, fleet_verify, accounts, name_core, operator, relayer_deploy, relayer_activate, compose_plan, entry_review, compose_publish, manifest_publish]
+    needs: [preflight, bridge, channel, registrar_image, router_image, host_release, pcr0_review, pcr0_approval, fleet_provision, fleet_verify, accounts, name_core, operator, compose_plan, entry_review, compose_publish, manifest_publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       DEPLOYMENT_TYPE: ${{ inputs.deployment_type }}
+      CHANNEL_ENABLED: ${{ inputs.channel || inputs.deployment_type == 'oxide-full' }}
       UNIT_TAG: ${{ inputs.unit_tag }}
       BRIDGE_ID: ${{ inputs.bridge_id || format('brg-{0}', inputs.unit_tag) }}
       FLEET_ID: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_tag) }}
       DEPLOYMENT_ID: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
       CHANNEL_ID: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_tag) }}
-      RELAYER_ID: ${{ inputs.relayer_id || format('rly-{0}', inputs.unit_tag) }}
       ACCOUNTS_ID: ${{ inputs.accounts_id || format('acc-{0}', inputs.unit_tag) }}
       NAME_CORE_ID: ${{ inputs.name_core_id || format('nc-{0}', inputs.unit_tag) }}
       OPERATOR_ID: ${{ inputs.operator_id || format('rop-{0}', inputs.unit_tag) }}
@@ -405,8 +381,6 @@ jobs:
       ACCOUNTS_REF: ${{ needs.accounts.outputs.ref }}
       NAME_CORE_REF: ${{ needs.name_core.outputs.ref }}
       OPERATOR_REF: ${{ needs.operator.outputs.ref }}
-      RELAYER_DEPLOYED_REF: ${{ needs.relayer_deploy.outputs.ref }}
-      RELAYER_REF: ${{ needs.relayer_activate.outputs.ref }}
       ENTRY_REF: ${{ needs.compose_publish.outputs.ref }}
       ENTRY_PLAN_SHA256: ${{ needs.compose_plan.outputs.plan_sha256 }}
       PREFLIGHT_RESULT: ${{ needs.preflight.result }}
@@ -422,8 +396,6 @@ jobs:
       ACCOUNTS_RESULT: ${{ needs.accounts.result }}
       NAME_CORE_RESULT: ${{ needs.name_core.result }}
       OPERATOR_RESULT: ${{ needs.operator.result }}
-      RELAYER_DEPLOY_RESULT: ${{ needs.relayer_deploy.result }}
-      RELAYER_RESULT: ${{ needs.relayer_activate.result }}
       COMPOSE_PLAN_RESULT: ${{ needs.compose_plan.result }}
       ENTRY_REVIEW_RESULT: ${{ needs.entry_review.result }}
       COMPOSE_PUBLISH_RESULT: ${{ needs.compose_publish.result }}
@@ -438,17 +410,16 @@ jobs:
             --arg sourceCommit "$GITHUB_SHA" \
             --arg environment "$TARGET_ENVIRONMENT" \
             --arg deploymentType "$DEPLOYMENT_TYPE" \
+            --arg channelEnabled "$CHANNEL_ENABLED" \
             --arg unitTag "$UNIT_TAG" \
             --arg bridgeId "$BRIDGE_ID" --arg fleetId "$FLEET_ID" \
             --arg deploymentId "$DEPLOYMENT_ID" \
-            --arg channelId "$CHANNEL_ID" --arg relayerId "$RELAYER_ID" \
+            --arg channelId "$CHANNEL_ID" \
             --arg accountsId "$ACCOUNTS_ID" --arg nameCoreId "$NAME_CORE_ID" --arg operatorId "$OPERATOR_ID" \
             --arg publication "$PUBLICATION" \
             --arg bridge "$BRIDGE_REF" --arg channel "$CHANNEL_REF" --arg host "$HOST_REF" \
             --arg registrar "$REGISTRAR_REF" --arg router "$ROUTER_REF" --arg fleet "$FLEET_REF" \
             --arg accounts "$ACCOUNTS_REF" --arg nameCore "$NAME_CORE_REF" --arg operator "$OPERATOR_REF" \
-            --arg relayerDeployed "$RELAYER_DEPLOYED_REF" \
-            --arg relayer "$RELAYER_REF" \
             --arg entry "$ENTRY_REF" \
             --arg entryPlanSha256 "$ENTRY_PLAN_SHA256" \
             --arg preflightResult "$PREFLIGHT_RESULT" --arg bridgeResult "$BRIDGE_RESULT" \
@@ -460,18 +431,15 @@ jobs:
             --arg fleetResult "$FLEET_RESULT" \
             --arg accountsResult "$ACCOUNTS_RESULT" --arg nameCoreResult "$NAME_CORE_RESULT" \
             --arg operatorResult "$OPERATOR_RESULT" \
-            --arg relayerDeployResult "$RELAYER_DEPLOY_RESULT" \
-            --arg relayerResult "$RELAYER_RESULT" \
             --arg composePlanResult "$COMPOSE_PLAN_RESULT" --arg entryReviewResult "$ENTRY_REVIEW_RESULT" \
             --arg composePublishResult "$COMPOSE_PUBLISH_RESULT" \
             --arg manifestResult "$MANIFEST_RESULT" '
               def ref($s): if $s == "" then null else ($s | fromjson) end;
               {runUrl: $runUrl, sourceCommit: $sourceCommit, environment: $environment,
-               unitTag: $unitTag,
+               unitTag: $unitTag, channelEnabled: ($channelEnabled == "true"),
                deploymentType: $deploymentType, deploymentId: $deploymentId, publication: $publication,
                ids: {bridge: $bridgeId, fleet: $fleetId, entry: $deploymentId,
-                 channel: (if $deploymentType == "oxide-bridge" then null else $channelId end),
-                 relayer: (if $deploymentType == "oxide-bridge" then null else $relayerId end),
+                 channel: (if $channelEnabled == "true" then $channelId else null end),
                  accounts: (if $deploymentType == "oxide-full" then $accountsId else null end),
                  nameCore: (if $deploymentType == "oxide-full" then $nameCoreId else null end),
                  operator: (if $deploymentType == "oxide-full" then $operatorId else null end)},
@@ -479,7 +447,7 @@ jobs:
                references: {bridge: ref($bridge), channel: ref($channel), host: ref($host),
                  registrar: ref($registrar), router: ref($router), fleet: ref($fleet),
                  accounts: ref($accounts), nameCore: ref($nameCore), operator: ref($operator),
-                 relayerDeployed: ref($relayerDeployed), relayer: ref($relayer), entry: ref($entry)},
+                 entry: ref($entry)},
                results: {preflight: $preflightResult, bridge: $bridgeResult, channel: $channelResult,
                  registrarImage: $registrarImageResult, routerImage: $routerImageResult,
                  hostRelease: $hostReleaseResult, pcr0Review: $pcr0ReviewResult,
@@ -487,7 +455,6 @@ jobs:
                  fleetProvision: $fleetProvisionResult, fleetVerify: $fleetResult,
                  accounts: $accountsResult, nameCore: $nameCoreResult,
                  operator: $operatorResult,
-                 relayerDeploy: $relayerDeployResult, relayerActivate: $relayerResult,
                  composePlan: $composePlanResult,
                  entryReview: $entryReviewResult,
                  composePublish: $composePublishResult, manifestPublish: $manifestResult}}

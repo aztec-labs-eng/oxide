@@ -38,8 +38,7 @@ if [[ $phase != apply-plan ]]; then
     --argjson enabled "$enabled" '
       {aws_region,environment,relayer_id,instance_type,host_az_index,volume_size_gb,
        root_volume_size_gb,allow_unprofitable,alarm_topic_arn,cursor_age_alarm_seconds,
-       disk_free_alarm_gb,portal_address,payout_token,catalog_bucket,catalog_prefix,aztec_node_url_parameter,
-       catalog_kms_key_arn,receipts,deployment_env_manifest_url} |
+       disk_free_alarm_gb,portal,major_version,rollup_version,manifest_url,policy,aztec_node_url_parameter} |
       with_entries(select(.value != null)) +
       {foundation_state_bucket:$bucket,foundation_state_key:$key,image_digest:$digest,submission_enabled:$enabled}
     ' "$relayer_config" > "$relayer_out/runtime.tfvars.json"

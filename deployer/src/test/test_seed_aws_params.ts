@@ -102,6 +102,35 @@ test('greenfield seeder writes public vars only to SSM and a unit JSON credentia
   }
 });
 
+test('relayer policy inputs are seeded per relayer ID', () => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'seed-relayer-policy-'));
+  try {
+    writeFileSync(path.join(directory, 'aws'), fakeAws);
+    chmodSync(path.join(directory, 'aws'), 0o755);
+    const log = path.join(directory, 'writes');
+    const env = {
+      PATH: `${directory}:${process.env.PATH}`,
+      FAKE_LOG: log,
+      FAKE_ACCOUNT: '537528034684',
+      AWS_ACCESS_KEY_ID: 'test-access-key',
+      AWS_SECRET_ACCESS_KEY: 'fakefakefakefakefakefakefakefakefakefake',
+      RELAYER_PAYOUT_TOKENS: '0x1111111111111111111111111111111111111111',
+      RELAYER_EXCLUDE_PORTALS: '0x2222222222222222222222222222222222222222',
+    };
+    const result = spawnSync('node',
+      [script, 'seed_aws_params', 'dev', '--unit', 'rly-v1', '--kind', 'relayer', '--vars-only'],
+      { encoding: 'utf8', env });
+    assert.equal(result.status, 0, result.stderr);
+    const writes = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(writes.map(write => write.name).sort(), [
+      '/oxide/dev/deploy/rly-v1/RELAYER_EXCLUDE_PORTALS',
+      '/oxide/dev/deploy/rly-v1/RELAYER_PAYOUT_TOKENS',
+    ]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('environment seeder generates a ClaimFPC password, not a hash', () => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'seed-env-claim-fpc-'));
   try {

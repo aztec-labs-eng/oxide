@@ -9,7 +9,7 @@ seeder. No secret value is stored in either manifest or SSM.
 | Owner | SSM vars | Secrets Manager values |
 | --- | --- | --- |
 | Environment root | Public node endpoint, deployment policy inputs (including the relayer's dev-only `RELAYER_ALLOW_UNPROFITABLE` and the name owner override), and root Terraform outputs | Shared L1 RPC and verification RPC URLs, API credential, deployer identities, Portal owner keystore, optional name owner keystore, and claim FPC password |
-| Relayer ID | Optional deployment-manifest URL | Its funded L1 signer |
+| Relayer ID | Optional accepted payout-token and excluded-Portal lists; the public releases URL and pinned Portal are derived from deployment inputs | Its funded L1 signer |
 | Resolver operator ID | No separately seeded vars | Resolver circuit key, watcher account, and DB app credential |
 | Fleet ID | No separately seeded vars | Registrar L1 signer and Aztec operator account |
 
@@ -19,7 +19,12 @@ copies. An Aztec node serves one rollup version, so a bridge on another L2 needs
 its own node: set `/oxide/<environment>/deploy/l2/<rollup version>/L2_AZTEC_NODE_URL`
 as an SSM String. Every unit of that L2 then uses it; without it, they use
 `AZTEC_NODE_URL`. Workflows pick the value with `select_l2`, which checks that the
-node serves the expected rollup version. A unit-scoped credential requires `UNIT_ID` and has no environment
+node serves the expected rollup version. The relayer workflow takes a major
+version and pinned Portal, reads the public `v<major>/<environment>/releases.json`,
+and selects the node for that Portal's rollup version. Policy lists are unit
+SSM inputs `RELAYER_PAYOUT_TOKENS` and `RELAYER_EXCLUDE_PORTALS`; the pinned
+Portal is carried in the deployed receipt and host release parameter, not SSM.
+A unit-scoped credential requires `UNIT_ID` and has no environment
 fallback. The name owner (`NAME_OWNER`) and its keystore, shared by an
 environment's accounts, name-core and resolver operator, default to the
 environment's Portal owner entries. Paired keystore and Aztec account fields

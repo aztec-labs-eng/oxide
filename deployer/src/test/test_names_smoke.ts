@@ -5,7 +5,7 @@ import { FunctionSelector } from '@aztec/stdlib/abi';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { broadcastsSipa, reserveSmokeSipa } from '../names/names_smoke.js';
+import { broadcastsSipa, discoveryWaitMs, relayerRefreshMs, reserveSmokeSipa } from '../names/names_smoke.js';
 
 // The L1 operation the 007 relayer executed for the smoke deposit: a Multicall3 deploy-and-sweep of the SIPA below,
 // taken from its OperationExecutor.execute call (Sepolia tx 0x4f1a8039…2970).
@@ -125,4 +125,11 @@ test('a smoke retry cannot fund the same SIPA after its deposit state is cleared
   );
   assert.deepEqual(reserveSmokeSipa({ usedSipas }, fresh), [first, fresh]);
   assert.throws(() => reserveSmokeSipa({ deposit: { sipa: first } }, first), /already funded or reserved/);
+});
+
+test('discovery wait applies only to a serving relayer absent from its verified snapshot', () => {
+  const ref = { path: 'deployments/relayer/rly-a/revision.json', sha256: 'a'.repeat(64) };
+  assert.equal(discoveryWaitMs(undefined, false), 0);
+  assert.equal(discoveryWaitMs(ref, true), 0);
+  assert.equal(discoveryWaitMs(ref, false), relayerRefreshMs);
 });
