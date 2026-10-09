@@ -16,8 +16,8 @@ export interface WithdrawalFinalizationData {
   amount: bigint;
   proverTip: bigint;
   randomness: Fr;
-  /** The initial TEE signature. */
-  signature: K1NoteSignature;
+  /** The TEE signature of the withdrawal, from the initiation. */
+  withdrawalSignature: K1NoteSignature;
   userPayload: Buffer;
 }
 
@@ -43,24 +43,24 @@ export function getFinalizationDataContentHash(data: WithdrawalFinalizationData)
 /** Fixed-width integers keep the encoded size unchanged when the TEE supplies randomness and a signature. */
 export function encodeFinalizationData(data: WithdrawalFinalizationData): Buffer {
   assertFinalizationDataValues(data);
-  const { sLo, sHi, rLo, rHi } = data.signature;
+  const { sLo, sHi, rLo, rHi } = data.withdrawalSignature;
   return Buffer.concat([
     data.executor.toBuffer(),
-    uint128(data.amount),
-    uint128(data.proverTip),
+    encodeUint128(data.amount),
+    encodeUint128(data.proverTip),
     data.randomness.toBuffer(),
-    ...[sLo, sHi, rLo, rHi].map(half => uint128(half.toBigInt())),
-    sizedBytes(data.userPayload),
+    ...[sLo, sHi, rLo, rHi].map(half => encodeUint128(half.toBigInt())),
+    encodeLengthPrefixed(data.userPayload),
   ]);
 }
 
-export function readFinalizationData(reader: BufferReader): WithdrawalFinalizationData {
+export function decodeFinalizationData(reader: BufferReader): WithdrawalFinalizationData {
   const data = {
     executor: EthAddress.fromBuffer(reader.readBytes(20)),
     amount: reader.readUInt128(),
     proverTip: reader.readUInt128(),
     randomness: Fr.fromBuffer(reader.readBytes(32)),
-    signature: {
+    withdrawalSignature: {
       sLo: new Fr(reader.readUInt128()),
       sHi: new Fr(reader.readUInt128()),
       rLo: new Fr(reader.readUInt128()),
@@ -73,7 +73,7 @@ export function readFinalizationData(reader: BufferReader): WithdrawalFinalizati
 }
 
 /** Length-prefixed bytes, at most 65535. */
-export function sizedBytes(bytes: Buffer): Buffer {
+export function encodeLengthPrefixed(bytes: Buffer): Buffer {
   if (bytes.length > 0xffff) {
     throw new Error('Withdrawal data must fit in 65535 bytes.');
   }
@@ -82,13 +82,18 @@ export function sizedBytes(bytes: Buffer): Buffer {
   return Buffer.concat([length, bytes]);
 }
 
-export function withWithdrawalHeader(withdrawalIndex: number, body: Buffer): Buffer {
+/** Throws unless the header can hold `withdrawalIndex` and `bodyLength`. */
+export function assertWithdrawalHeaderFits(withdrawalIndex: number, bodyLength: number): void {
   if (!Number.isInteger(withdrawalIndex) || withdrawalIndex < 0 || withdrawalIndex > 255) {
     throw new Error('Withdrawal index must fit in one byte.');
   }
-  if (body.length > 0xffff) {
+  if (bodyLength > 0xffff) {
     throw new Error('Withdrawal body must fit in 65535 bytes.');
   }
+}
+
+export function withWithdrawalHeader(withdrawalIndex: number, body: Buffer): Buffer {
+  assertWithdrawalHeaderFits(withdrawalIndex, body.length);
   const header = Buffer.from([HEADER_VERSION, withdrawalIndex, 0, 0]);
   header.writeUInt16BE(body.length, 2);
   return Buffer.concat([header, body]);
@@ -103,7 +108,7 @@ export function readWithdrawalHeader(bytes: Buffer): { withdrawalIndex: number; 
 }
 
 /** Split header-prefixed bytes into the withdrawal index and the body. Throws unless the body has the header length. */
-export function parseWithdrawalHeader(bytes: Buffer): { withdrawalIndex: number; body: Buffer } {
+export function splitWithdrawalHeader(bytes: Buffer): { withdrawalIndex: number; body: Buffer } {
   const { withdrawalIndex, bodyLength } = readWithdrawalHeader(bytes);
   const body = bytes.subarray(WITHDRAWAL_HEADER_BYTES);
   if (body.length !== bodyLength) {
@@ -121,7 +126,7 @@ function assertFinalizationDataValues(data: WithdrawalFinalizationData): void {
   }
 }
 
-function uint128(value: bigint): Buffer {
+function encodeUint128(value: bigint): Buffer {
   if (value < 0n || value >= 1n << 128n) {
     throw new Error('Withdrawal integer must fit in 128 bits.');
   }

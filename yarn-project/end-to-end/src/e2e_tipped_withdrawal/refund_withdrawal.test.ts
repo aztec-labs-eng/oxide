@@ -62,7 +62,7 @@ describe('Refund withdrawal', () => {
     'pays the L1 recipient and the relayer tip recipient',
     async () => {
       logger.info('Finalising on L1 through OxidePortal.withdraw against the freeze archive');
-      await portal.completeWithdraw(initiation, 0, { archiveRoot: freezeArchiveRoot });
+      await portal.finalizeWithdrawal(initiation, 0, { archiveRoot: freezeArchiveRoot });
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(NET_AMOUNT);
       expect((await portal.getPublicTokenBalance(relayerAddress)) - relayerBalanceBefore).toBe(RELAYER_TIP);

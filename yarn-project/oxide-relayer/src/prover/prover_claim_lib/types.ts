@@ -32,7 +32,7 @@ export interface ProverClaimDiscoveryPortalAdaptor {
   ): ProverClaimResult[] | Promise<ProverClaimResult[]>;
 }
 
-/** Assembled claim ready to submit, or an error the collector must exclude from the batch (e.g. the burn is
+/** Assembled claim ready to submit, or an error the collector must exclude from the batch (e.g. the initiation is
  *  cut off by a freeze). */
 export type BuildProverClaimResult =
   | { status: 'success'; proverClaim: ProverClaim }

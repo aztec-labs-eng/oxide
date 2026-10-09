@@ -12,8 +12,8 @@ import type { TxEffect, TxHash } from '@aztec-labs/stdlib/tx';
 
 import { PermanentError } from '@oxide/oxide-client/errors.js';
 import {
+  type LocatedWithdrawalMessage,
   type WithdrawalInTx,
-  type WithdrawalMessage,
   verifyWithdrawalInTx,
 } from '@oxide/oxide-client/withdrawal_in_tx.js';
 import {
@@ -22,12 +22,15 @@ import {
   l1OperationEventSelector,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
-import { decodeFinalizationRequest, isFinalizationRequest } from '@oxide/oxide-lib/withdrawal_finalization_request.js';
+import {
+  decodeFinalizationRequest,
+  hasFinalizationRequestMagic,
+} from '@oxide/oxide-lib/withdrawal_finalization_request.js';
 
 import { blockStreamSourceFromAztecNode, getInitialBlockHash } from './node_block_stream_source.js';
 
-/** A relay request matched against its source tx. */
-export type VerifiedFinalizationRequest = WithdrawalInTx & WithdrawalMessage;
+/** A finalization request matched against its initiation tx. */
+export type VerifiedFinalizationRequest = WithdrawalInTx & LocatedWithdrawalMessage;
 
 /** Upper bound on the transactions whose requests stay in memory. */
 const MAX_CACHED_TXS = 10_000;
@@ -37,12 +40,12 @@ const WATCHER_POLL_INTERVAL_MS = 1_000;
 
 /**
  * Reads the finalization requests that an initiation tx broadcast to relayers and keeps them. The requests travel in
- * the broadcast tx's public call arguments, which the node holds only for a limited time, so a service reads them when
- * it first sees the tx and keeps them until it settles or claims the withdrawal. Each request is verified against the
- * source tx's operation DA and L2-to-L1 messages; others are dropped.
+ * the tx's public call arguments, which the node holds only for a limited time, so a service reads them when it first
+ * sees the tx and keeps them until it finalizes or claims the withdrawal. Each request is verified against the
+ * initiation tx's operation DA and L2-to-L1 messages; others are dropped.
  *
- * A withdrawal without a request (the owner settles it directly) is not discoverable here: the owner's encrypted
- * backup is not public. The owner can restore and share its request again.
+ * A withdrawal without a request (the owner finalizes it directly) is not discoverable here: the owner's encrypted
+ * recovery data is not public. The owner can restore and share its request again.
  */
 export class FinalizationRequestSource {
   private readonly cache = new Map<string, VerifiedFinalizationRequest[]>();
@@ -56,7 +59,7 @@ export class FinalizationRequestSource {
     private readonly broadcaster: AztecAddress,
     logger?: Logger,
   ) {
-    this.log = logger ?? createLogger('oxide-relayer:withdrawal-requests');
+    this.log = logger ?? createLogger('oxide-relayer:finalization-requests');
   }
 
   /** The verified requests of `txHash`, in withdrawal index order. `effect` saves a node read when the caller has it. */
@@ -78,7 +81,7 @@ export class FinalizationRequestSource {
       if (
         operation.condition.kind !== L1OperationConditionKind.MessageInOutbox ||
         !operation.target.equals(this.portal.l1Portal) ||
-        !isFinalizationRequest(operation.calldata)
+        !hasFinalizationRequestMagic(operation.calldata)
       ) {
         continue;
       }
@@ -86,7 +89,7 @@ export class FinalizationRequestSource {
       try {
         withdrawal = { txHash, ...decodeFinalizationRequest(operation.calldata) };
       } catch (error) {
-        this.drop(key, error);
+        this.warnDropped(key, error);
         continue;
       }
       if (seen.has(withdrawal.withdrawalIndex)) {
@@ -101,7 +104,7 @@ export class FinalizationRequestSource {
         if (!(error instanceof PermanentError)) {
           throw error;
         }
-        this.drop(key, error);
+        this.warnDropped(key, error);
       }
     }
     verified.sort((a, b) => a.withdrawalIndex - b.withdrawalIndex);
@@ -115,8 +118,8 @@ export class FinalizationRequestSource {
     return (await this.requestsFor(txHash)).find(request => request.withdrawalIndex === withdrawalIndex);
   }
 
-  private drop(txHash: string, error: unknown): void {
-    this.log.warn('Dropping a finalization request that does not decode or match its source tx', {
+  private warnDropped(txHash: string, error: unknown): void {
+    this.log.warn('Dropping a finalization request that does not decode or match its initiation tx', {
       txHash,
       error: error instanceof Error ? error.message : String(error),
     });
@@ -147,10 +150,10 @@ export class FinalizationRequestWatcher implements L2BlockStreamEventHandler {
 
   constructor(
     private readonly node: AztecNode,
-    private readonly requests: FinalizationRequestSource,
+    private readonly requestSource: FinalizationRequestSource,
     logger?: Logger,
   ) {
-    this.log = logger ?? createLogger('oxide-relayer:withdrawal-request-watcher');
+    this.log = logger ?? createLogger('oxide-relayer:finalization-request-watcher');
   }
 
   async start(): Promise<void> {
@@ -179,7 +182,7 @@ export class FinalizationRequestWatcher implements L2BlockStreamEventHandler {
           continue;
         }
         try {
-          await this.requests.requestsFor(effect.txHash, effect);
+          await this.requestSource.requestsFor(effect.txHash, effect);
         } catch (error) {
           this.log.warn('Could not read the finalization requests of a tx', {
             txHash: effect.txHash.toString(),

@@ -31,6 +31,7 @@ async function swapArgs(): Promise<SwapOnWithdrawArgs> {
     l1Recipient: EthAddress.random(),
     recoveryAccount: EthAddress.random(),
     relayerTip: 20n,
+    portal: EthAddress.random(),
   };
 }
 

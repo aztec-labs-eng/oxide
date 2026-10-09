@@ -51,18 +51,18 @@ export function checkpointContainsBlock(
 }
 
 /**
- * Resolve the archive root of the checkpoint containing the burn tx — the default anchor for a
- * withdrawal finalization.
+ * Resolve the archive root of the checkpoint that contains tx `txHash`. A withdrawal finalization anchors to the
+ * checkpoint of its initiation tx by default.
  */
-export async function resolveBurnCheckpointArchive(chain: ChainDataSource, txHash: TxHash): Promise<Fr> {
+export async function resolveTxCheckpointArchive(chain: ChainDataSource, txHash: TxHash): Promise<Fr> {
   const { slotNumber, blockNumber } = await chain.getTxReceipt(txHash);
   if (slotNumber === undefined || blockNumber === undefined) {
-    throw new Error(`Burn tx ${txHash} is not yet in a checkpoint; cannot resolve its archive.`);
+    throw new Error(`Tx ${txHash} is not yet in a checkpoint; cannot resolve its archive.`);
   }
-  // The containing checkpoint is anchored at or before the burn's slot, so scan backwards from it.
+  // The containing checkpoint is anchored at or before the tx's slot, so scan backwards from it.
   const [checkpoint] = await chain.getCheckpointsData({ fromSlot: slotNumber, limit: 1, reverse: true });
   if (!checkpoint || !checkpointContainsBlock(checkpoint, blockNumber)) {
-    throw new Error(`No checkpoint containing burn block ${blockNumber} for tx ${txHash}.`);
+    throw new Error(`No checkpoint containing block ${blockNumber} for tx ${txHash}.`);
   }
   return checkpoint.archive.root;
 }

@@ -336,6 +336,9 @@ export interface K1NoteSignature {
   rHi: Fr;
 }
 
+/** A zero signature, for a place that needs a signature that nothing verifies. */
+export const ZERO_K1_NOTE_SIGNATURE: K1NoteSignature = { sLo: Fr.ZERO, sHi: Fr.ZERO, rLo: Fr.ZERO, rHi: Fr.ZERO };
+
 export const K1NoteSignatureSchema = zodFor<K1NoteSignature>()(
   z.object({
     sLo: schemas.Fr,
@@ -562,7 +565,7 @@ export interface WithdrawalFinalizationInput {
   // Path to check that the tx.anchorBlockHash in metadata is a member of archive root
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   /**
-   * Proof that the `TeeRegistry` registration message of the burn tx's signer is in the L1->L2 tree of
+   * Proof that the `TeeRegistry` registration message of the initiation tx's signer is in the L1->L2 tree of
    * `hints.txBlockHeader`, which `verifyAndDecodeArchivedTxEffects` authenticates against `archiveRoot`.
    */
   signerRegistrationWitness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>;

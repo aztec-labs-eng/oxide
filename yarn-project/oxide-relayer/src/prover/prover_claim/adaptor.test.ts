@@ -15,18 +15,18 @@ import { ObservedTx, PortalContext, TxRef } from '../prover_claim_lib/index.js';
 import { ProverClaimAdaptor, ProverClaimAdaptorDeps, ProverClaimDiscoveryAdaptor } from './adaptor.js';
 
 // One initiation tx with one broadcast finalization request; each test observes it at a different epoch and checkpoint.
-let oxidePortal: PortalDomain;
+let portalDomain: PortalDomain;
 let fixture: Awaited<ReturnType<typeof initiationFixture>>;
 
 beforeAll(async () => {
-  oxidePortal = {
+  portalDomain = {
     l1Portal: EthAddress.random(),
     l2Token: await AztecAddress.random(),
     teeRegistry: EthAddress.random(),
     rollupVersion: 3n,
     l1ChainId: 31337n,
   };
-  fixture = await initiationFixture(oxidePortal, [plainFinalizationData({ executor: EthAddress.random() })]);
+  fixture = await initiationFixture(portalDomain, [plainFinalizationData({ executor: EthAddress.random() })]);
 });
 
 const observedTx = (epoch: number, checkpoint: number): ObservedTx => ({
@@ -45,8 +45,8 @@ const txRef = (epoch: number, checkpoint: number): TxRef => ({
 });
 
 const portalBase = () => ({
-  address: oxidePortal.l1Portal,
-  getPortalDomain: () => Promise.resolve(oxidePortal),
+  address: portalDomain.l1Portal,
+  getPortalDomain: () => Promise.resolve(portalDomain),
 });
 
 // Frozen at epoch 2, checkpoint 5, with the outbox filled to depth 5 at the freeze.
@@ -69,21 +69,21 @@ const livePortal = () =>
 const deps = (portal: any): ProverClaimAdaptorDeps => ({
   node: fixture.node as any,
   portal,
-  requests: requestsOf(fixture),
+  requestSource: requestSourceOf(fixture),
   rollup: {} as any,
   signer: {} as any,
 });
 
-const requestsOf = (initiation: Awaited<ReturnType<typeof initiationFixture>>) =>
-  new FinalizationRequestSource(initiation.node, oxidePortal, initiation.broadcaster);
+const requestSourceOf = (initiation: Awaited<ReturnType<typeof initiationFixture>>) =>
+  new FinalizationRequestSource(initiation.node, portalDomain, initiation.broadcaster);
 
-const portalContext = () => ({ l2Token: oxidePortal.l2Token }) as unknown as PortalContext;
+const portalContext = () => ({ l2Token: portalDomain.l2Token }) as unknown as PortalContext;
 
 describe('ProverClaimDiscoveryAdaptor freeze gating', () => {
   it('discovers a claim on a live portal', async () => {
     const adaptor = await ProverClaimDiscoveryAdaptor.create({
       portal: livePortal(),
-      requests: requestsOf(fixture),
+      requestSource: requestSourceOf(fixture),
     });
     expect(await adaptor.buildProverClaims(observedTx(9, 9), portalContext())).toHaveLength(1);
   });
@@ -91,7 +91,7 @@ describe('ProverClaimDiscoveryAdaptor freeze gating', () => {
   it('drops a claim whose initiation lands past the freeze boundary', async () => {
     const adaptor = await ProverClaimDiscoveryAdaptor.create({
       portal: frozenPortal(),
-      requests: requestsOf(fixture),
+      requestSource: requestSourceOf(fixture),
     });
     // A later epoch, and the freeze epoch beyond the freeze checkpoint, are both cut off.
     expect(await adaptor.buildProverClaims(observedTx(3, 1), portalContext())).toEqual([]);
@@ -101,7 +101,7 @@ describe('ProverClaimDiscoveryAdaptor freeze gating', () => {
   it('keeps a claim whose initiation is within the freeze boundary', async () => {
     const adaptor = await ProverClaimDiscoveryAdaptor.create({
       portal: frozenPortal(),
-      requests: requestsOf(fixture),
+      requestSource: requestSourceOf(fixture),
     });
     // Freeze epoch (2), checkpoint at or before the freeze checkpoint (5): still payable, still discovered.
     expect(await adaptor.buildProverClaims(observedTx(2, 5), portalContext())).toHaveLength(1);
@@ -119,7 +119,7 @@ describe('ProverClaimDiscoveryAdaptor freeze gating', () => {
     } as any;
     const adaptor = await ProverClaimDiscoveryAdaptor.create({
       portal,
-      requests: requestsOf(fixture),
+      requestSource: requestSourceOf(fixture),
     });
     const tx = observedTx(2, 6);
     expect(await adaptor.buildProverClaims(tx, portalContext())).toHaveLength(1);
@@ -138,17 +138,21 @@ describe('ProverClaimDiscoveryAdaptor request discovery', () => {
   it('reports the content, tip, and message index of each broadcast request', async () => {
     const adaptor = await ProverClaimDiscoveryAdaptor.create({
       portal: livePortal(),
-      requests: requestsOf(fixture),
+      requestSource: requestSourceOf(fixture),
     });
     const [claim] = await adaptor.buildProverClaims(observedTx(1, 1), portalContext());
     expect(claim).toMatchObject({ proverTip: 10n, withdrawalIndex: 0, messageIndexInTx: 0 });
   });
 
   it('discovers nothing without a request', async () => {
-    const silent = await initiationFixture(oxidePortal, [plainFinalizationData({ executor: EthAddress.random() })], []);
+    const silent = await initiationFixture(
+      portalDomain,
+      [plainFinalizationData({ executor: EthAddress.random() })],
+      [],
+    );
     const adaptor = await ProverClaimDiscoveryAdaptor.create({
       portal: livePortal(),
-      requests: requestsOf(silent),
+      requestSource: requestSourceOf(silent),
     });
     const tx = { ...observedTx(1, 1), txEffect: silent.effect };
     expect(await adaptor.buildProverClaims(tx, portalContext())).toEqual([]);

@@ -25,6 +25,7 @@ async function skyArgs(): Promise<SkyEscrowWithdrawalArgs> {
     recipientCommitment: Fr.random().toString(),
     recoveryAccount: EthAddress.random(),
     relayerTip: 20n,
+    portal: EthAddress.random(),
   };
 }
 

@@ -109,12 +109,12 @@ Noir has no dynamically sized types: every array length is a compile-time consta
 
 `OxidePortal.withdraw` needs the finalization data. The L2 to L1 withdrawal message commits to this data only by hash, so the relayers must get the preimage.
 
-The wallet broadcasts a finalization request as a standard L1 operation (see [relayer.md](./relayer.md)) in the same tx as `OxideToken::withdraw`, with the Portal as `target` and the `MessageInOutbox` condition. The request carries `withdrawalIndex`, `executor`, `amount`, `proverTip`, `randomness`, the initiation TEE signature, and `userPayload`. The relayer recomputes the withdrawal message hash from this data and drops the request if the broadcast tx did not send that message. When the withdrwal message is available on L1, the relayer gets the Outbox membership witness and a TEE finalization signature over that checkpoint's archive and it calls the call `OxidePortal.withdraw`.
+The wallet broadcasts a finalization request as a standard L1 operation (see [relayer.md](./relayer.md)) in the same tx as `OxideToken::withdraw`, with the Portal as `target` and the `MessageInOutbox` condition. The request carries `withdrawalIndex`, `executor`, `amount`, `proverTip`, `randomness`, `withdrawalSignature` (the TEE signature from the initiation), and `userPayload`. The relayer recomputes the withdrawal message hash from this data and drops the request if the initiation tx did not send that message. When the withdrawal message is available on L1, the relayer gets the Outbox membership witness and a TEE finalization signature over that checkpoint's archive, and it calls `OxidePortal.withdraw`.
 
 ### Recovery
 
-The "withdrawal owner" needs to be able to relay himself just from the data that is onchain in case ralayers fail to do so.
-For this reason the necessary data for recovery is delivered to him as a private log. `OxideToken::withdraw` emits one `WithdrawalRecoveryChunk` and in case that is not sufficient for a given app more chunks can be emitted by `BatchCall`ing to `OxideToken::emit_withdrawal_recovery_chunk`.
+The withdrawal owner must be able to finalize the withdrawal from onchain data alone, in case relayers fail to do so.
+For this reason the recovery data is delivered to the owner as a private log. `OxideToken::withdraw` emits one `WithdrawalRecoveryChunk` and in case that is not sufficient for a given app more chunks can be emitted by `BatchCall`ing to `OxideToken::emit_withdrawal_recovery_chunk`.
 
 The wallet then assembles these chunks in the order they were emitted within the given transaction.
 

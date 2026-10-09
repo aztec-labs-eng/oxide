@@ -289,7 +289,7 @@ export async function hydrateTokenOperation(
 
   if (collected.deposits.length > 0 && !resolveDepositSpendMetadata) {
     throw new Error(
-      `submit: produced ${collected.deposits.length} deposit spend(s) but no resolveDepositSpendMetadata was supplied`,
+      `${collected.deposits.length} deposit spend(s) need resolveDepositSpendMetadata, but none was supplied`,
     );
   }
   const deposits: SpentDeposit[] = [];
@@ -318,7 +318,7 @@ export async function hydrateTokenOperation(
 
   if (collected.nullifiedNotes.length > 0 && !resolveSpendMetadata) {
     throw new Error(
-      `submit: produced ${collected.nullifiedNotes.length} nullified note(s) but no resolveSpendMetadata was supplied`,
+      `${collected.nullifiedNotes.length} nullified note(s) need resolveSpendMetadata, but none was supplied`,
     );
   }
   const spendMetadata = await Promise.all(collected.nullifiedNotes.map(nullified => resolveSpendMetadata!(nullified)));

@@ -7,7 +7,7 @@ export * from './frozen_deposit.js';
 export * from './unprocessed_deposit.js';
 export * from './l1_operations.js';
 export * from './l2_operations.js';
-export * from './submitted_withdrawals.js';
+export * from './submitted_withdrawal.js';
 export * from './withdrawal_finalization_request.js';
 export * from './executors/plain_withdrawal_executor.js';
 export * from './enclave_transport.js';

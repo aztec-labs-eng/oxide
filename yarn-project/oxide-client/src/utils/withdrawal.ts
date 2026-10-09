@@ -16,10 +16,11 @@ import type { L1SubmitContext } from '../types.js';
 import { type WithdrawalInTx, verifyWithdrawalInTx } from '../withdrawal_in_tx.js';
 
 /**
- * Normalized input shape consumed by {@link computeWithdrawalWitness} / {@link signWithdrawFinalization}: a withdrawal,
- * verified against its source transaction, with the operation anchor from the transaction's DA.
+ * A withdrawal, verified against its initiation tx, with the chain values that {@link computeWithdrawalWitness} and
+ * {@link signWithdrawFinalization} need: the message hash and its position in the tx, and the operation anchor from the
+ * tx's DA.
  */
-export interface WithdrawalInputs extends OutboxWithdrawal {
+export interface ResolvedWithdrawal extends OutboxWithdrawal {
   txHash: TxHash;
   anchorBlockHash: BlockHash;
   withdrawalSignature: K1NoteSignature;
@@ -28,21 +29,20 @@ export interface WithdrawalInputs extends OutboxWithdrawal {
   messageIndexInTx: number;
 }
 
-/** What {@link resolveWithdrawalInputs} reads from its context. A client can give the portal identity it knows without an
+/** What {@link resolveWithdrawal} reads from its context. A client can give the portal identity it knows without an
  *  L1 client. */
 export type WithdrawalPortalContext = Pick<L1SubmitContext, 'chain' | 'signer' | 'l2Token'> & {
   portal: Pick<L1SubmitContext['portal'], 'address' | 'getRollupVersion' | 'getChainId'>;
 };
 
 /**
- * Resolve a withdrawal (just submitted, recovered by the owner, or received as a relay request) into
- * finalization inputs. Verifies the finalization data against the source transaction and reads the operation anchor
- * from its DA.
+ * Resolve a withdrawal (just submitted, recovered by the owner, or received as a finalization request) for its
+ * finalization. Verifies the finalization data against the initiation tx and reads the operation anchor from its DA.
  */
-export async function resolveWithdrawalInputs(
+export async function resolveWithdrawal(
   ctx: WithdrawalPortalContext,
   withdrawal: WithdrawalInTx,
-): Promise<WithdrawalInputs> {
+): Promise<ResolvedWithdrawal> {
   const portalDomain = {
     l2Token: ctx.l2Token,
     l1Portal: ctx.portal.address,
@@ -64,7 +64,7 @@ export async function resolveWithdrawalInputs(
     ...toOutboxWithdrawal(withdrawal.finalizationData),
     txHash: withdrawal.txHash,
     anchorBlockHash: (await extractMetadata(effect.data, ctx.l2Token)).anchorBlockHash,
-    withdrawalSignature: withdrawal.finalizationData.signature,
+    withdrawalSignature: withdrawal.finalizationData.withdrawalSignature,
     userPayload: withdrawal.finalizationData.userPayload,
     messageHash,
     messageIndexInTx,

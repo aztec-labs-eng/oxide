@@ -3,7 +3,7 @@ import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
-import { resolveBurnCheckpointArchive } from '@oxide/oxide-client/archive_ref.js';
+import { resolveTxCheckpointArchive } from '@oxide/oxide-client/archive_ref.js';
 import { buildWithdrawalPortalCalldata } from '@oxide/oxide-client/atlatl/process_finalization_request.js';
 import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
@@ -16,12 +16,12 @@ import type { Hex } from 'viem';
 
 import type { PendingL1Operation } from '../state/types.js';
 
-/** Whether the broadcast tx's withdrawal message has reached the Outbox. */
+/** Whether the initiation tx's withdrawal message has reached the Outbox. */
 export type OutboxStatus = 'ready' | 'waiting' | 'unrecoverable';
 
 /**
  * Completes an operation condition by `MessageInOutbox`. The operation's stored calldata is the finalization request
- * the wallet broadcast: the finalization data and its withdrawal index. The source tx is the broadcast tx.
+ * that the wallet broadcast in the initiation tx: the finalization data and its withdrawal index.
  *
  * Completion consists of:
  * 1. Getting the L2 to L1 message witness,
@@ -44,10 +44,10 @@ export class WithdrawalCompletion {
   /** The `MESSAGE_IN_OUTBOX` gate. Costs one tx-effect read and one witness lookup; no enclave call. */
   async outboxStatus(operation: PendingL1Operation): Promise<OutboxStatus> {
     try {
-      const withdrawal = this.#withdrawal(operation);
+      const withdrawal = this.#decodeRequest(operation);
       const { messageHash, messageIndexInTx } = await verifyWithdrawalInTx(
         this.chain,
-        await this.#portalDomain(),
+        await this.#fetchPortalDomain(),
         withdrawal,
       );
       const witness = await this.chain.getL2ToL1MembershipWitness(withdrawal.txHash, messageHash, messageIndexInTx);
@@ -63,8 +63,8 @@ export class WithdrawalCompletion {
    * reused at another, and nothing is persisted.
    */
   async resolveCalldata(operation: PendingL1Operation): Promise<Hex> {
-    const withdrawal = this.#withdrawal(operation);
-    const archiveRoot = await resolveBurnCheckpointArchive(this.chain, withdrawal.txHash);
+    const withdrawal = this.#decodeRequest(operation);
+    const archiveRoot = await resolveTxCheckpointArchive(this.chain, withdrawal.txHash);
     return await buildWithdrawalPortalCalldata(
       { chain: this.chain, portal: this.portal, l2Token: this.l2Token, signer: this.signer },
       {
@@ -79,10 +79,10 @@ export class WithdrawalCompletion {
   }
 
   /**
-   * The withdrawal the operation requests. Rejects any request this relayer cannot settle: a request for another
-   * portal, a malformed request, or an executor whose payload this relayer does not support.
+   * Decode the withdrawal that the operation requests. Rejects any request this relayer cannot finalize: a request for
+   * another portal, a malformed request, or an executor whose payload this relayer does not support.
    */
-  #withdrawal(operation: PendingL1Operation): WithdrawalInTx {
+  #decodeRequest(operation: PendingL1Operation): WithdrawalInTx {
     if (!operation.target.equals(this.portal.address)) {
       throw new PermanentError(`Finalization request targets ${operation.target}, not portal ${this.portal.address}`);
     }
@@ -105,7 +105,7 @@ export class WithdrawalCompletion {
     return withdrawal;
   }
 
-  async #portalDomain() {
+  async #fetchPortalDomain() {
     return {
       l2Token: this.l2Token,
       l1Portal: this.portal.address,

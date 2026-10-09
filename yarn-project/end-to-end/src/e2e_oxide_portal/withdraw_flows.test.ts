@@ -31,7 +31,7 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
 
   const NORMAL_WITHDRAW = 500n;
   const RECOVERED_WITHDRAW = 250n;
-  // Paid to an executor with an arbitrary payload that overflows one recovery event. Never settled on L1.
+  // Paid to an executor with an arbitrary payload that overflows one recovery event. Never finalized on L1.
   const OVERFLOW_WITHDRAW = 50n;
   const FROZEN_WITHDRAW = DEPOSIT_AMOUNT - NORMAL_WITHDRAW - RECOVERED_WITHDRAW - OVERFLOW_WITHDRAW;
 
@@ -85,10 +85,10 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
       const bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
 
       const initiation = await portal.withdraw(bob, BOB_L1_RECIPIENT, NORMAL_WITHDRAW);
-      // The outbox witness lookup inside `completeWithdraw` spins until the initiation block is proven.
+      // The outbox witness lookup inside `finalizeWithdrawal` spins until the initiation block is proven.
       await rollupSetup.waitForReceiptProven(initiation.receipt);
-      await portal.completeWithdraw(initiation, 0 /* withdrawal_index */);
-      await expect(portal.completeWithdraw(initiation, 0)).rejects.toThrow(/already settled/);
+      await portal.finalizeWithdrawal(initiation, 0 /* withdrawal_index */);
+      await expect(portal.finalizeWithdrawal(initiation, 0)).rejects.toThrow(/already finalized/);
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(NORMAL_WITHDRAW);
     },
@@ -103,8 +103,8 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
       const initiation = await portal.withdraw(bob, BOB_L1_RECIPIENT, RECOVERED_WITHDRAW);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
       // Only the initiation tx hash is passed through: a fresh PXE with Bob's keys rebuilds the withdrawal, including
-      // its exact payload and initial signature, from Bob's encrypted `WithdrawalRecoveryChunk` event.
-      await portal.completeRecoveredWithdraw(bob, initiation.receipt.txHash, 0 /* withdrawal_index */);
+      // its exact payload and withdrawal signature, from Bob's encrypted `WithdrawalRecoveryChunk` event.
+      await portal.finalizeRecoveredWithdrawal(bob, initiation.receipt.txHash, 0 /* withdrawal_index */);
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(RECOVERED_WITHDRAW);
     },
@@ -148,10 +148,10 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
 
       logger.info('Freezing OxidePortal');
       await portal.freeze();
-      await portal.completeWithdraw(initiation, 0 /* withdrawal_index */);
+      await portal.finalizeWithdrawal(initiation, 0 /* withdrawal_index */);
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(FROZEN_WITHDRAW);
-      // Every slice is withdrawn on L2; only the unsettled overflow withdrawal stays in the portal.
+      // Every slice is withdrawn on L2; only the overflow withdrawal, which nobody finalizes, stays in the portal.
       expect(await portal.getPrivateBalance(bob)).toBe(0n);
       expect(await portal.getPortalBalance()).toBe(OVERFLOW_WITHDRAW);
     },

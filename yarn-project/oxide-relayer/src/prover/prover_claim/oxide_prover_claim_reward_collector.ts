@@ -73,7 +73,7 @@ export class OxideProverClaimRewardCollector {
           new FinalizationRequestSource(node, await contracts[i].getPortalDomain(), entry.broadcasterAddress),
       ),
     );
-    const requestWatchers = requestSources.map(requests => new FinalizationRequestWatcher(node, requests));
+    const requestWatchers = requestSources.map(requestSource => new FinalizationRequestWatcher(node, requestSource));
     const portals = await Promise.all(
       config.portals.map((entry, i) =>
         createClaimPortalConfig({
@@ -81,7 +81,7 @@ export class OxideProverClaimRewardCollector {
           proverSubsidy: entry.proverSubsidyAddress,
           node,
           broadcaster: entry.broadcasterAddress,
-          adaptorDeps: { node, portal: contracts[i], requests: requestSources[i], rollup, signer: entry.signer },
+          adaptorDeps: { node, portal: contracts[i], requestSource: requestSources[i], rollup, signer: entry.signer },
         }),
       ),
     );

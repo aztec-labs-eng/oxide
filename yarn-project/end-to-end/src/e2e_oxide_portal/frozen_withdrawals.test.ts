@@ -63,7 +63,7 @@ describe('frozen withdrawals after the outbox has progressed', () => {
 
       expect(await rollupSetup.rollup.getProvenCheckpointNumber()).toBeGreaterThan(freezeCheckpoint);
 
-      await portal.completeWithdraw(initiation, 0 /* withdrawal_index */);
+      await portal.finalizeWithdrawal(initiation, 0 /* withdrawal_index */);
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(FINALIZABLE_WITHDRAW);
       expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT - FINALIZABLE_WITHDRAW);
@@ -74,7 +74,7 @@ describe('frozen withdrawals after the outbox has progressed', () => {
   );
 
   it('a withdrawal initiated after the freeze cannot be finalized', async () => {
-    await expect(portal.completeWithdraw(postFreezeWithdrawal, 0 /* withdrawal_index */)).rejects.toThrow();
+    await expect(portal.finalizeWithdrawal(postFreezeWithdrawal, 0 /* withdrawal_index */)).rejects.toThrow();
 
     // All balances are unchanged.
     expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(FINALIZABLE_WITHDRAW);

@@ -8,7 +8,7 @@ import type { BlockHash } from '@aztec-labs/stdlib/block';
 import { Capsule } from '@aztec-labs/stdlib/tx';
 
 import type { K1NoteSignature } from '@oxide/oxide-lib/types.js';
-import { TEEMetadata } from '@oxide/oxide-lib/types.js';
+import { TEEMetadata, ZERO_K1_NOTE_SIGNATURE } from '@oxide/oxide-lib/types.js';
 
 import type { RegisteredSignTokenOperationOutput } from './types.js';
 
@@ -35,8 +35,6 @@ export async function buildNoteSignatureCapsule(
   return new Capsule(contractAddress, slot, [signature.sLo, signature.sHi, signature.rLo, signature.rHi]);
 }
 
-const ZERO_SIGNATURE: K1NoteSignature = { sLo: Fr.ZERO, sHi: Fr.ZERO, rLo: Fr.ZERO, rHi: Fr.ZERO };
-
 /**
  * The note signature capsules of a send: the TEE signature of each created note, and a zero signature for each squashed
  * transient note. The contract still loads a signature for a transient note, but nothing checks it.
@@ -49,7 +47,7 @@ export function buildNoteSignatureCapsules(
   return Promise.all([
     ...notes.createdNotes.map((note, i) => buildNoteSignatureCapsule(contractAddress, note.randomness, signatures[i])),
     ...notes.squashedTransientNotes.map(note =>
-      buildNoteSignatureCapsule(contractAddress, note.randomness, ZERO_SIGNATURE),
+      buildNoteSignatureCapsule(contractAddress, note.randomness, ZERO_K1_NOTE_SIGNATURE),
     ),
   ]);
 }

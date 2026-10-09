@@ -56,7 +56,7 @@ describe('delegated (authwit) operations', () => {
   it(
     "Bob initiates Alice's withdrawal with her authwit, and Alice finalizes it from a restored wallet",
     async () => {
-      const privateData = Buffer.alloc(500, 0xab);
+      const meta = Buffer.alloc(500, 0xab);
       const initiation = await portal
         .prebuiltOps(
           buildPlainWithdrawal({
@@ -66,16 +66,16 @@ describe('delegated (authwit) operations', () => {
             relayerTip: 0n,
             amount: WITHDRAW_AMOUNT,
             proverTip: 0n,
-            privateData,
+            meta,
           }),
         )
         .submit(bob);
       const [recovered] = await portal.recoverWithdrawals(alice, initiation.receipt.txHash);
-      expect(recovered.privateData).toEqual(privateData);
+      expect(recovered.meta).toEqual(meta);
       // The outbox witness lookup spins until the initiation block is proven.
       await rollupSetup.waitForReceiptProven(initiation.receipt);
       // Alice's recovery events are tagged by Alice, so her restored wallet finds them without knowing Bob.
-      await portal.completeRecoveredWithdraw(alice, initiation.receipt.txHash, 0 /* withdrawal_index */);
+      await portal.finalizeRecoveredWithdrawal(alice, initiation.receipt.txHash, 0 /* withdrawal_index */);
 
       expect(await portal.getPrivateBalance(alice)).toBe(0n);
       expect(await portal.getPublicTokenBalance(ALICE_L1_RECIPIENT)).toBe(WITHDRAW_AMOUNT);

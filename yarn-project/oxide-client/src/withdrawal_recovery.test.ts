@@ -24,7 +24,7 @@ import { exportFinalizationRequest, importFinalizationRequest } from './withdraw
 import { verifyWithdrawalInTx } from './withdrawal_in_tx.js';
 import { recoverWithdrawals } from './withdrawal_recovery.js';
 
-const recoveryEvent = OxideTokenContract.events.WithdrawalRecoveryChunk;
+const recoveryEventMetadata = OxideTokenContract.events.WithdrawalRecoveryChunk;
 let portal: PortalDomain;
 let owner: AztecAddress;
 
@@ -45,7 +45,7 @@ function finalizationData(randomness: bigint, userPayload?: Buffer): WithdrawalF
     amount: 1000n,
     proverTip: 10n,
     randomness: new Fr(randomness),
-    signature: { rHi: new Fr(1n), rLo: new Fr(2n), sHi: new Fr(3n), sLo: new Fr(4n) },
+    withdrawalSignature: { rHi: new Fr(1n), rLo: new Fr(2n), sHi: new Fr(3n), sLo: new Fr(4n) },
     userPayload: userPayload ?? encodePlainWithdrawalPayload({ recipient: EthAddress.fromNumber(5), relayerTip: 3n }),
   };
 }
@@ -67,7 +67,7 @@ async function effectFor(withdrawals: WithdrawalFinalizationData[]): Promise<TxE
 function eventsFor(txHash: TxHash, withdrawals: WithdrawalFinalizationData[]) {
   const events = [];
   for (const [index, w] of withdrawals.entries()) {
-    const encoded = encodeRecoveryData({ finalizationData: w, privateData: Buffer.alloc(0) }, index);
+    const encoded = encodeRecoveryData({ finalizationData: w, meta: Buffer.alloc(0) }, index);
     for (const chunk of chunkRecoveryData(encoded)) {
       events.push({
         event: { fields: chunk.map(f => f.toBigInt()) },
@@ -118,7 +118,7 @@ describe('recoverWithdrawals', () => {
       chain: chainWith(effects),
       portal,
       owner,
-      recoveryEvent,
+      recoveryEventMetadata,
     });
 
     expect(failures).toEqual([]);
@@ -137,7 +137,7 @@ describe('recoverWithdrawals', () => {
     const sent = [finalizationData(1n), finalizationData(2n)];
     const chain = chainWith(new Map([[txHash.toString(), await effectFor(sent)]]));
     const wallet = walletWith(eventsFor(txHash, sent).slice(1));
-    const { withdrawals, failures } = await recoverWithdrawals({ wallet, chain, portal, owner, recoveryEvent });
+    const { withdrawals, failures } = await recoverWithdrawals({ wallet, chain, portal, owner, recoveryEventMetadata });
     expect(failures).toEqual([]);
     expect(withdrawals.map(w => w.withdrawalIndex)).toEqual([1]);
   });
@@ -158,7 +158,7 @@ describe('recoverWithdrawals', () => {
       chain: chainWith(effects),
       portal,
       owner,
-      recoveryEvent,
+      recoveryEventMetadata,
     });
 
     expect(withdrawals).toHaveLength(1);
@@ -172,8 +172,14 @@ describe('recoverWithdrawals', () => {
     const events = eventsFor(txHash, sent).slice(0, -1);
     const wallet = walletWith(events);
 
-    const { failures } = await recoverWithdrawals({ wallet, chain: chainWith(effects), portal, owner, recoveryEvent });
-    expect(failures[0].error).toMatch(/needs 4 chunks/);
+    const { failures } = await recoverWithdrawals({
+      wallet,
+      chain: chainWith(effects),
+      portal,
+      owner,
+      recoveryEventMetadata,
+    });
+    expect(failures[0].reason).toMatch(/needs 4 chunks/);
   });
 
   it('exports and imports the finalization request of a recovered withdrawal', async () => {
@@ -182,7 +188,7 @@ describe('recoverWithdrawals', () => {
     const effects = new Map([[txHash.toString(), await effectFor(sent)]]);
     const wallet = walletWith(eventsFor(txHash, sent));
     const chain = chainWith(effects);
-    const [recovered] = (await recoverWithdrawals({ wallet, chain, portal, owner, recoveryEvent })).withdrawals;
+    const [recovered] = (await recoverWithdrawals({ wallet, chain, portal, owner, recoveryEventMetadata })).withdrawals;
 
     const exported = exportFinalizationRequest(recovered, recovered.l2Token);
     const imported = await importFinalizationRequest({ chain, portal, exported });

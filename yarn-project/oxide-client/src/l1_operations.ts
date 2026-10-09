@@ -12,14 +12,14 @@ import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
 
-import { resolveArchive, resolveBurnCheckpointArchive } from './archive_ref.js';
+import { resolveArchive, resolveTxCheckpointArchive } from './archive_ref.js';
 import { PermanentError } from './errors.js';
 import { buildFrozenDepositRefundProof } from './frozen_deposit.js';
 import { buildFrozenNotesRefundProof } from './frozen_notes.js';
 import type { NullificationEffectData, SpendMetadataResolver } from './token_operations_collector.js';
 import type { L1SubmitContext } from './types.js';
 import { buildUnprocessedDepositRefundProof } from './unprocessed_deposit.js';
-import { computeWithdrawalWitness, resolveWithdrawalInputs, signWithdrawFinalization } from './utils/withdrawal.js';
+import { computeWithdrawalWitness, resolveWithdrawal, signWithdrawFinalization } from './utils/withdrawal.js';
 import type { WithdrawalInTx } from './withdrawal_in_tx.js';
 
 export type { L1SubmitContext } from './types.js';
@@ -44,8 +44,8 @@ export async function deposit(
 
 /**
  * L1 finalize for the withdraw path. `withdrawal` comes from `submit`, from the owner's recovered withdrawals, or from
- * a relay request; it is verified against its source tx. The initiation's checkpoint must already be proven on L1 so
- * the outbox witness is available.
+ * a finalization request; it is verified against its initiation tx. The initiation's checkpoint must already be proven
+ * on L1 so the outbox witness is available.
  */
 export async function withdraw(
   ctx: L1SubmitContext,
@@ -59,33 +59,33 @@ export async function withdraw(
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
-  const inputs = await resolveWithdrawalInputs(ctx, args.withdrawal);
-  const archiveRoot = args.archiveRoot ?? (await resolveBurnCheckpointArchive(ctx.chain, inputs.txHash));
+  const resolved = await resolveWithdrawal(ctx, args.withdrawal);
+  const archiveRoot = args.archiveRoot ?? (await resolveTxCheckpointArchive(ctx.chain, resolved.txHash));
   const archive = await resolveArchive(ctx.chain, archiveRoot);
   const finalization = await signWithdrawFinalization(ctx, {
-    txHash: inputs.txHash,
-    anchorBlockHash: inputs.anchorBlockHash,
-    withdrawalSignature: inputs.withdrawalSignature,
+    txHash: resolved.txHash,
+    anchorBlockHash: resolved.anchorBlockHash,
+    withdrawalSignature: resolved.withdrawalSignature,
     archive,
-    messageHash: inputs.messageHash,
+    messageHash: resolved.messageHash,
   });
   if (await ctx.portal.isWithdrawalSpent(finalization.withdrawalId)) {
-    throw new PermanentError(`Withdrawal ${inputs.messageHash} is already settled`);
+    throw new PermanentError(`Withdrawal ${resolved.messageHash} is already finalized`);
   }
 
   const witness = await computeWithdrawalWitness({
     chain: ctx.chain,
-    txHash: inputs.txHash,
-    messageHash: inputs.messageHash,
-    messageIndexInTx: inputs.messageIndexInTx,
+    txHash: resolved.txHash,
+    messageHash: resolved.messageHash,
+    messageIndexInTx: resolved.messageIndexInTx,
   });
   return await ctx.portal.withdraw(
-    inputs.executor,
-    inputs.userPayloadHash,
-    inputs.amount,
-    inputs.proverTip,
-    inputs.randomness,
-    inputs.userPayload,
+    resolved.executor,
+    resolved.userPayloadHash,
+    resolved.amount,
+    resolved.proverTip,
+    resolved.randomness,
+    resolved.userPayload,
     args.relayerPayload,
     witness.epochNumber,
     witness.numCheckpointsInEpoch,

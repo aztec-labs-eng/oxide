@@ -12,9 +12,12 @@ import type { ExportedFinalizationRequest } from '@oxide/oxide-lib/withdrawal_fi
 
 import { readFile } from 'node:fs/promises';
 
-/** How a finalize script names its withdrawal: a restored owner wallet, or an exported finalization request. */
+/**
+ * How a finalize script names its withdrawal: by the owner's recovery data, which a restored owner wallet reads, or by
+ * an exported finalization request.
+ */
 export type WithdrawalSelection =
-  | { kind: 'wallet'; ownerAlias: string; initiationTxHash: TxHash; withdrawalIndex: number }
+  | { kind: 'recoveryData'; ownerAlias: string; initiationTxHash: TxHash; withdrawalIndex: number }
   | { kind: 'finalizationRequest'; path: string };
 
 export const WITHDRAWAL_SELECTION_USAGE =
@@ -23,9 +26,9 @@ export const WITHDRAWAL_SELECTION_USAGE =
   '  <withdrawal-index> is the withdrawal position in the initiation tx; use 0 for the only withdrawal.';
 
 export function parseWithdrawalSelection(args: string[]): WithdrawalSelection {
-  const requestFlag = args.indexOf('--finalization-request');
-  if (requestFlag !== -1) {
-    const path = args[requestFlag + 1];
+  const requestFlagIndex = args.indexOf('--finalization-request');
+  if (requestFlagIndex !== -1) {
+    const path = args[requestFlagIndex + 1];
     if (!path) {
       throw new Error('--finalization-request needs a file path.');
     }
@@ -39,7 +42,7 @@ export function parseWithdrawalSelection(args: string[]): WithdrawalSelection {
   if (!/^\d+$/.test(indexStr) || !Number.isInteger(withdrawalIndex) || withdrawalIndex < 0 || withdrawalIndex > 255) {
     throw new Error(`withdrawal-index must be a non-negative integer, got: ${indexStr}`);
   }
-  return { kind: 'wallet', ownerAlias, initiationTxHash: TxHash.fromString(initiationTxHash), withdrawalIndex };
+  return { kind: 'recoveryData', ownerAlias, initiationTxHash: TxHash.fromString(initiationTxHash), withdrawalIndex };
 }
 
 /** Reconstruct and verify the selected withdrawal. */
@@ -72,11 +75,11 @@ export async function loadSelectedWithdrawal(
     chain: ctx.chain,
     portal,
     owner: ctx.owner,
-    recoveryEvent: OxideTokenContract.events.WithdrawalRecoveryChunk,
+    recoveryEventMetadata: OxideTokenContract.events.WithdrawalRecoveryChunk,
     filter: { txHash: selection.initiationTxHash },
   });
   if (failures.length > 0) {
-    throw new Error(`Could not reconstruct the withdrawals of ${selection.initiationTxHash}: ${failures[0].error}`);
+    throw new Error(`Could not reconstruct the withdrawals of ${selection.initiationTxHash}: ${failures[0].reason}`);
   }
   const withdrawal = withdrawals.find(w => w.withdrawalIndex === selection.withdrawalIndex);
   if (!withdrawal) {

@@ -3,7 +3,7 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import { MAX_PRIVATE_LOGS_PER_TX } from '@aztec-labs/constants';
 
 import { getUserPayloadHash, getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
-import type { K1NoteSignature, SignTokenOperationOutput, TokenOperation } from '@oxide/oxide-lib/types.js';
+import { type SignTokenOperationOutput, type TokenOperation, ZERO_K1_NOTE_SIGNATURE } from '@oxide/oxide-lib/types.js';
 import {
   type WithdrawalFinalizationData,
   getFinalizationDataContentHash,
@@ -18,35 +18,33 @@ import {
 import type { WithdrawOperation } from './l2_operations.js';
 import type { WithdrawalInTx } from './withdrawal_in_tx.js';
 
-/** A submitted withdrawal: where to find it, its finalization data, its owner, and the owner's private data. */
+/** A submitted withdrawal: where to find it, its finalization data, its owner, and its `meta` for the owner. */
 export interface SubmittedWithdrawal extends WithdrawalInTx {
   owner: AztecAddress;
-  privateData: Buffer;
+  meta: Buffer;
 }
-
-const ZERO_SIGNATURE: K1NoteSignature = { sLo: Fr.ZERO, sHi: Fr.ZERO, rLo: Fr.ZERO, rHi: Fr.ZERO };
 
 /**
  * The finalization data of the simulation pass, before the TEE signs: the randomness and the signature are zero. Both
  * have fixed encoded widths, so the request and the recovery data built from it have their final sizes.
  */
-export function simulationFinalizationData(op: WithdrawOperation): WithdrawalFinalizationData {
+export function buildSimulationFinalizationData(op: WithdrawOperation): WithdrawalFinalizationData {
   return {
     executor: op.executor,
     amount: op.amount,
     proverTip: op.proverTip,
     randomness: Fr.ZERO,
-    signature: ZERO_SIGNATURE,
+    withdrawalSignature: ZERO_K1_NOTE_SIGNATURE,
     userPayload: op.userPayload,
   };
 }
 
 /** The recovery data that the token emits for `op`, in the default format. */
-export function recoveryDataOf(
+export function buildRecoveryData(
   op: WithdrawOperation,
   finalizationData: WithdrawalFinalizationData,
 ): WithdrawalRecoveryData {
-  return { finalizationData, privateData: op.privateData ?? Buffer.alloc(0) };
+  return { finalizationData, meta: op.meta ?? Buffer.alloc(0) };
 }
 
 /**
@@ -55,7 +53,7 @@ export function recoveryDataOf(
  */
 export function assertRecoveryChunksFitInTx(withdrawOps: WithdrawOperation[]): void {
   const chunkCount = withdrawOps.reduce((sum, op, k) => {
-    const encoded = encodeRecoveryData(recoveryDataOf(op, simulationFinalizationData(op)), k);
+    const encoded = encodeRecoveryData(buildRecoveryData(op, buildSimulationFinalizationData(op)), k);
     return sum + chunkRecoveryData(encoded).length;
   }, 0);
   if (chunkCount > MAX_PRIVATE_LOGS_PER_TX) {
@@ -72,7 +70,7 @@ export function assertRecoveryChunksFitInTx(withdrawOps: WithdrawOperation[]): v
  * withdraw operation `k`. Throws unless the recovery data that the owner will decode gives the withdrawal that the tx
  * commits to, at the size that the simulation pass used.
  */
-export function signedFinalizationData(
+export function buildSignedFinalizationData(
   withdrawOps: WithdrawOperation[],
   tokenOperation: Pick<TokenOperation, 'withdrawals'>,
   signOutput: Pick<SignTokenOperationOutput, 'withdrawalMessageHashes' | 'withdrawalSignatures'>,
@@ -81,7 +79,7 @@ export function signedFinalizationData(
   const { withdrawalMessageHashes, withdrawalSignatures } = signOutput;
   if (effects.length !== withdrawOps.length || withdrawalMessageHashes.length !== withdrawOps.length) {
     throw new Error(
-      `submit: ${withdrawOps.length} withdraw operation(s) produced ${effects.length} withdrawal ` +
+      `${withdrawOps.length} withdraw operation(s) produced ${effects.length} withdrawal ` +
         `effect(s) and ${withdrawalMessageHashes.length} attested message(s)`,
     );
   }
@@ -93,22 +91,22 @@ export function signedFinalizationData(
       effect.amount !== op.amount ||
       effect.proverTip !== op.proverTip
     ) {
-      throw new Error(`submit: withdrawal effect ${k} does not match its withdraw operation`);
+      throw new Error(`Withdrawal effect ${k} does not match its withdraw operation`);
     }
-    const signature = withdrawalSignatures[k];
-    if (!signature) {
-      throw new Error(`submit: no withdrawal signature at index ${k}`);
+    const withdrawalSignature = withdrawalSignatures[k];
+    if (!withdrawalSignature) {
+      throw new Error(`No withdrawal signature at index ${k}`);
     }
-    const simulation = simulationFinalizationData(op);
-    const signed = { ...simulation, randomness: effect.randomness, signature };
+    const simulation = buildSimulationFinalizationData(op);
+    const signed = { ...simulation, randomness: effect.randomness, withdrawalSignature };
 
-    const encoded = encodeRecoveryData(recoveryDataOf(op, signed), k);
-    if (encoded.body.length !== encodeRecoveryData(recoveryDataOf(op, simulation), k).body.length) {
-      throw new Error(`submit: recovery data ${k} changed size after signing`);
+    const encoded = encodeRecoveryData(buildRecoveryData(op, signed), k);
+    if (encoded.body.length !== encodeRecoveryData(buildRecoveryData(op, simulation), k).body.length) {
+      throw new Error(`Recovery data ${k} changed size after signing`);
     }
     const decoded = decodeRecoveryData(encoded).finalizationData;
     if (!getUserPayloadHash(decoded.userPayload).equals(effect.userPayloadHash)) {
-      throw new Error(`submit: recovery data ${k} does not reproduce its user payload hash`);
+      throw new Error(`Recovery data ${k} does not reproduce its user payload hash`);
     }
     const effectContentHash = getWithdrawContentHash(
       effect.executor,
@@ -118,7 +116,7 @@ export function signedFinalizationData(
       effect.randomness,
     );
     if (!getFinalizationDataContentHash(decoded).equals(effectContentHash)) {
-      throw new Error(`submit: recovery data ${k} does not reproduce its content hash`);
+      throw new Error(`Recovery data ${k} does not reproduce its content hash`);
     }
     return signed;
   });

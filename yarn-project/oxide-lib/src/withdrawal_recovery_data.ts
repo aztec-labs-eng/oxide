@@ -5,10 +5,11 @@ import { BYTES_PER_FIELD, packBytesToFields, unpackFieldsToBytesStrict } from '.
 import {
   WITHDRAWAL_HEADER_BYTES,
   type WithdrawalFinalizationData,
+  assertWithdrawalHeaderFits,
+  decodeFinalizationData,
   encodeFinalizationData,
-  readFinalizationData,
+  encodeLengthPrefixed,
   readWithdrawalHeader,
-  sizedBytes,
   withWithdrawalHeader,
 } from './withdrawal_finalization_data.js';
 
@@ -18,14 +19,14 @@ export const RECOVERY_CHUNK_BYTES = RECOVERY_CHUNK_FIELDS * BYTES_PER_FIELD;
 
 /**
  * Encrypted to the owner: a fallback for when no relayer finalizes the withdrawal. The content is app-defined; this
- * module implements the default, the complete finalization data and the app's private data. The token emits it in
+ * module implements the default, the complete finalization data and the app's `meta`. The token emits it in
  * `WithdrawalRecoveryChunk` events: `withdraw` emits the first chunk, and each `emit_withdrawal_recovery_chunk` call
  * right after it in the batch emits one more.
  */
 export interface WithdrawalRecoveryData {
   finalizationData: WithdrawalFinalizationData;
   /** Application data for the owner, such as a refund secret. */
-  privateData: Buffer;
+  meta: Buffer;
 }
 
 /** The encoded recovery data, without its header. */
@@ -38,14 +39,14 @@ export function encodeRecoveryData(
   data: WithdrawalRecoveryData,
   withdrawalIndex: number,
 ): EncodedWithdrawalRecoveryData {
-  const body = Buffer.concat([encodeFinalizationData(data.finalizationData), sizedBytes(data.privateData)]);
-  withWithdrawalHeader(withdrawalIndex, body);
+  const body = Buffer.concat([encodeFinalizationData(data.finalizationData), encodeLengthPrefixed(data.meta)]);
+  assertWithdrawalHeaderFits(withdrawalIndex, body.length);
   return { withdrawalIndex, body };
 }
 
 export function decodeRecoveryData(encoded: EncodedWithdrawalRecoveryData): WithdrawalRecoveryData {
   const reader = new BufferReader(encoded.body);
-  const data = { finalizationData: readFinalizationData(reader), privateData: reader.readBytes(reader.readUInt16()) };
+  const data = { finalizationData: decodeFinalizationData(reader), meta: reader.readBytes(reader.readUInt16()) };
   if (!reader.isEmpty()) {
     throw new Error('Trailing bytes in withdrawal recovery data.');
   }

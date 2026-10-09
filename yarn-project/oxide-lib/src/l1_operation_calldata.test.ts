@@ -224,7 +224,7 @@ describe('l1 operation broadcast decoder', () => {
   });
 });
 
-test('withdrawal identities require and retain the burn transaction while other operations retain content identity', () => {
+test('withdrawal identities require and retain the initiation tx while other operations retain content identity', () => {
   const operation = {
     target: EthAddress.random(),
     payoutToken: EthAddress.random(),
@@ -233,7 +233,7 @@ test('withdrawal identities require and retain the burn transaction while other 
   };
   const first = TxHash.random();
   const second = TxHash.random();
-  expect(() => computeL1OperationId(operation)).toThrow('burn transaction');
+  expect(() => computeL1OperationId(operation)).toThrow('initiation transaction');
   expect(computeL1OperationId(operation, first)).toBe(computeL1OperationId(operation, first));
   expect(computeL1OperationId(operation, second)).not.toBe(computeL1OperationId(operation, first));
   const immediate = { ...operation, condition: L1OperationCondition.immediate() };

@@ -181,7 +181,7 @@ export function extractL1Operations(
 
 export function computeL1OperationId(operation: BroadcastL1Operation, sourceTxHash?: TxHash): `0x${string}` {
   if (operation.condition.kind === L1OperationConditionKind.MessageInOutbox && !sourceTxHash) {
-    throw new Error('A withdrawal operation ID requires its burn transaction hash.');
+    throw new Error('A withdrawal operation ID requires its initiation transaction hash.');
   }
   const { kind, token, recipient } = operation.condition;
   const packed = Buffer.concat([

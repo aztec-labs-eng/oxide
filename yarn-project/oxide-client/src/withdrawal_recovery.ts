@@ -8,12 +8,12 @@ import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import { assembleRecoveryData, decodeRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
 
 import type { ChainDataSource } from './chain_data_source.js';
-import type { SubmittedWithdrawal } from './submitted_withdrawals.js';
+import type { SubmittedWithdrawal } from './submitted_withdrawal.js';
 import { verifyWithdrawalInTx } from './withdrawal_in_tx.js';
 
 /**
  * A withdrawal the owner's wallet reconstructed from its recovery data, the `WithdrawalRecoveryChunk` events, and
- * matched against the source tx. The owner needs it only when no relayer finalizes the withdrawal.
+ * matched against the initiation tx. The owner needs it only when no relayer finalizes the withdrawal.
  */
 export interface RecoveredWithdrawal extends SubmittedWithdrawal {
   l2Token: AztecAddress;
@@ -21,7 +21,7 @@ export interface RecoveredWithdrawal extends SubmittedWithdrawal {
 
 export interface WithdrawalRecoveryFailure {
   txHash: TxHash;
-  error: string;
+  reason: string;
 }
 
 export interface WithdrawalRecoveryResult {
@@ -44,10 +44,10 @@ export async function recoverWithdrawals(args: {
   portal: PortalDomain;
   owner: AztecAddress;
   /** The `WithdrawalRecoveryChunk` event metadata of the caller's OxideToken bindings. */
-  recoveryEvent: EventMetadataDefinition;
+  recoveryEventMetadata: EventMetadataDefinition;
   filter?: Pick<PrivateEventFilter, 'fromBlock' | 'toBlock' | 'txHash'>;
 }): Promise<WithdrawalRecoveryResult> {
-  const events = await args.wallet.getPrivateEvents<{ fields: bigint[] }>(args.recoveryEvent, {
+  const events = await args.wallet.getPrivateEvents<{ fields: bigint[] }>(args.recoveryEventMetadata, {
     ...args.filter,
     contractAddress: args.portal.l2Token,
     scopes: [args.owner],
@@ -58,7 +58,7 @@ export async function recoverWithdrawals(args: {
     try {
       result.withdrawals.push(...(await recoverTxGroup(args, txHash, group)));
     } catch (error) {
-      result.failures.push({ txHash, error: error instanceof Error ? error.message : String(error) });
+      result.failures.push({ txHash, reason: error instanceof Error ? error.message : String(error) });
     }
   }
   return result;
@@ -77,12 +77,12 @@ async function recoverTxGroup(
   }
   const recovered: RecoveredWithdrawal[] = [];
   for (const encoded of assembled) {
-    const { finalizationData, privateData } = decodeRecoveryData(encoded);
+    const { finalizationData, meta } = decodeRecoveryData(encoded);
     const withdrawal = { txHash, withdrawalIndex: encoded.withdrawalIndex, finalizationData };
     await verifyWithdrawalInTx(args.chain, args.portal, withdrawal, effect);
     recovered.push({
       ...withdrawal,
-      privateData,
+      meta,
       l2Token: args.portal.l2Token,
       owner: args.owner,
     });

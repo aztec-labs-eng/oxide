@@ -25,7 +25,7 @@ import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 import { registerOxideToken } from '@oxide/oxide-client/token.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
-import type { FinalizationRequestTarget } from '@oxide/oxide-client/withdrawal_finalization_request.js';
+import type { FinalizationRequestRoute } from '@oxide/oxide-client/withdrawal_finalization_request.js';
 import type { WithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
 import { type RecoveredWithdrawal, recoverWithdrawals } from '@oxide/oxide-client/withdrawal_recovery.js';
 import {
@@ -173,7 +173,7 @@ export class Portal {
 
   /**
    * L2 -> L1 withdraw initiation: spends notes on L2 and emits the L2 -> L1 withdrawal message. The L1
-   * finalize step is `completeWithdraw`. With `finalizationRequestTarget`, the tx also broadcasts the finalization
+   * finalize step is `finalizeWithdrawal`. With `finalizationRequestRoute`, the tx also broadcasts the finalization
    * request to relayers.
    */
   async withdraw(
@@ -182,13 +182,13 @@ export class Portal {
     amount: bigint,
     relayerTip: bigint = 0n,
     proverTip: bigint = 0n,
-    opts: { finalizationRequestTarget?: FinalizationRequestTarget } = {},
+    opts: { finalizationRequestRoute?: FinalizationRequestRoute } = {},
   ): Promise<l2Ops.SubmitResult> {
     return await this.withdrawOps(from, l1Recipient, amount, relayerTip, proverTip, opts).submit(from);
   }
 
   /** Where to broadcast finalization requests: through `broadcaster`, paid in this portal's token. */
-  finalizationRequestTarget(broadcaster: BroadcasterContract): FinalizationRequestTarget {
+  finalizationRequestRoute(broadcaster: BroadcasterContract): FinalizationRequestRoute {
     return { broadcaster, portal: this.portal.address, payoutToken: EthAddress.fromString(this.token.address) };
   }
 
@@ -215,7 +215,7 @@ export class Portal {
     amount: bigint,
     relayerTip: bigint = 0n,
     proverTip: bigint = 0n,
-    opts: { finalizationRequestTarget?: FinalizationRequestTarget } = {},
+    opts: { finalizationRequestRoute?: FinalizationRequestRoute } = {},
   ): this {
     this.pendingOperations.push(
       buildPlainWithdrawal({
@@ -225,7 +225,7 @@ export class Portal {
         relayerTip,
         amount,
         proverTip,
-        finalizationRequestTarget: opts.finalizationRequestTarget,
+        finalizationRequestRoute: opts.finalizationRequestRoute,
       }),
     );
     return this;
@@ -271,19 +271,19 @@ export class Portal {
    * different approved enclave than the one that signed the withdrawal initiation. `archiveRoot` defaults to the
    * archive of the initiation's checkpoint; pass the freeze archive to finalize against it after a freeze.
    */
-  async completeWithdraw(
+  async finalizeWithdrawal(
     initiation: l2Ops.SubmitResult,
     withdrawalIndex: number,
     opts: { signer?: LocalEnclave; archiveRoot?: Fr } = {},
   ): Promise<void> {
-    await this.settle(initiation.withdrawals[withdrawalIndex], opts);
+    await this.finalize(initiation.withdrawals[withdrawalIndex], opts);
   }
 
   /**
-   * L1 finalize from the owner's own backup: a fresh PXE restores `owner`'s account, reconstructs the withdrawal from
-   * its encrypted `WithdrawalRecoveryChunk` events, and settles it. Uses nothing the initiating wallet kept.
+   * L1 finalize from the owner's own recovery data: a fresh PXE restores `owner`'s account, reconstructs the withdrawal
+   * from its encrypted `WithdrawalRecoveryChunk` events, and finalizes it. Uses nothing the initiating wallet kept.
    */
-  async completeRecoveredWithdraw(
+  async finalizeRecoveredWithdrawal(
     owner: AztecAddress,
     initiationTxHash: TxHash,
     withdrawalIndex: number,
@@ -295,7 +295,7 @@ export class Portal {
     if (!withdrawal) {
       throw new Error(`No recovered withdrawal ${withdrawalIndex} in ${initiationTxHash}`);
     }
-    await this.settle(withdrawal, opts);
+    await this.finalize(withdrawal, opts);
   }
 
   /** Restore `owner` into a fresh PXE and reconstruct its withdrawals, optionally of one tx. */
@@ -312,11 +312,11 @@ export class Portal {
         chain: aztecNode,
         portal: this.portalDomain,
         owner,
-        recoveryEvent: OxideTokenContract.events.WithdrawalRecoveryChunk,
+        recoveryEventMetadata: OxideTokenContract.events.WithdrawalRecoveryChunk,
         filter: txHash ? { txHash } : {},
       });
       if (failures.length > 0) {
-        throw new Error(`Withdrawal recovery failed: ${failures.map(f => f.error).join('; ')}`);
+        throw new Error(`Withdrawal recovery failed: ${failures.map(f => f.reason).join('; ')}`);
       }
       return withdrawals;
     } finally {
@@ -324,8 +324,8 @@ export class Portal {
     }
   }
 
-  private async settle(withdrawal: WithdrawalInTx, opts: { signer?: LocalEnclave; archiveRoot?: Fr }): Promise<void> {
-    this.assertProverNodeForOutbox('completeWithdraw');
+  private async finalize(withdrawal: WithdrawalInTx, opts: { signer?: LocalEnclave; archiveRoot?: Fr }): Promise<void> {
+    this.assertProverNodeForOutbox('finalize');
     const archiveRoot =
       opts.archiveRoot ??
       (await this.rollupSetup.getArchiveRootForReceipt(

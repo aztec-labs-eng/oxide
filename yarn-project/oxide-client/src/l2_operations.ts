@@ -27,10 +27,10 @@ import type { ChainDataSource } from './chain_data_source.js';
 import {
   type SubmittedWithdrawal,
   assertRecoveryChunksFitInTx,
-  recoveryDataOf,
-  signedFinalizationData,
-  simulationFinalizationData,
-} from './submitted_withdrawals.js';
+  buildRecoveryData,
+  buildSignedFinalizationData,
+  buildSimulationFinalizationData,
+} from './submitted_withdrawal.js';
 import {
   type DepositSpendMetadataResolver,
   type SpendMetadataResolver,
@@ -38,7 +38,7 @@ import {
   hydrateTokenOperation,
 } from './token_operations_collector.js';
 import type { RegisteredSignTokenOperationOutput, RegisteredTeeSigner } from './types.js';
-import { type FinalizationRequestTarget, finalizationRequestCall } from './withdrawal_finalization_request.js';
+import { type FinalizationRequestRoute, buildFinalizationRequestCall } from './withdrawal_finalization_request.js';
 
 /**
  * Wallet + node context shared across submissions.
@@ -71,9 +71,9 @@ export interface WithdrawOperation {
   amount: bigint;
   proverTip: bigint;
   /** App data for `from`, such as a refund preimage, stored in the recovery data. Long data adds recovery events. */
-  privateData?: Buffer;
+  meta?: Buffer;
   /** Where to broadcast the finalization request. Without one, only the owner can finalize, from the recovery data. */
-  finalizationRequestTarget?: FinalizationRequestTarget;
+  finalizationRequestRoute?: FinalizationRequestRoute;
   authwitNonce?: Fr;
 }
 
@@ -111,34 +111,36 @@ export function getTransferMetaLen(artifact: ContractArtifact): number {
 }
 
 /**
- * The token calls of one operation. Only `spend` spends the owner's notes, so only `spend` gets capsules and an
+ * The token calls of one operation. Only `spendCall` spends the owner's notes, so only `spendCall` gets capsules and an
  * authwit.
  */
 interface TokenCalls {
-  spend: ContractFunctionInteraction;
+  spendCall: ContractFunctionInteraction;
   followUps: ContractFunctionInteraction[];
 }
 
-function transferCalls(contract: Contract, op: TransferOperation, authwitNonce: Fr): TokenCalls {
+function buildTransferCalls(contract: Contract, op: TransferOperation, authwitNonce: Fr): TokenCalls {
   const meta = op.meta ?? Array(getTransferMetaLen(contract.artifact)).fill(Fr.ZERO);
-  return { spend: contract.methods.transfer(op.from, op.to, op.amount, meta, authwitNonce), followUps: [] };
+  return { spendCall: contract.methods.transfer(op.from, op.to, op.amount, meta, authwitNonce), followUps: [] };
 }
 
 /**
- * The `withdraw` call of withdrawal `k` carries the first chunk of its recovery data. One
+ * The `withdraw` call of the withdrawal at `withdrawalIndex` carries the first chunk of its recovery data. One
  * `emit_withdrawal_recovery_chunk` call follows it for each further chunk, so that the chunks of one withdrawal
  * stay consecutive.
  */
-function withdrawCalls(
+function buildWithdrawCalls(
   contract: Contract,
   op: WithdrawOperation,
   authwitNonce: Fr,
-  k: number,
+  withdrawalIndex: number,
   finalizationData: WithdrawalFinalizationData,
 ): TokenCalls {
-  const [firstChunk, ...otherChunks] = chunkRecoveryData(encodeRecoveryData(recoveryDataOf(op, finalizationData), k));
+  const [firstChunk, ...otherChunks] = chunkRecoveryData(
+    encodeRecoveryData(buildRecoveryData(op, finalizationData), withdrawalIndex),
+  );
   return {
-    spend: contract.methods.withdraw(
+    spendCall: contract.methods.withdraw(
       op.from,
       op.executor,
       getUserPayloadHash(op.userPayload),
@@ -166,21 +168,21 @@ async function buildOperationCalls(args: {
   finalizationData: WithdrawalFinalizationData[];
 }): Promise<ContractFunctionInteraction[]> {
   const { wallet, contract, from, operations, authwitNonces, capsules, finalizationData } = args;
-  let withdrawalIndex = 0;
+  let nextWithdrawalIndex = 0;
   const tokenCalls = operations.map((op, i) => {
     if (op.kind === 'transfer') {
-      return transferCalls(contract, op, authwitNonces[i]);
+      return buildTransferCalls(contract, op, authwitNonces[i]);
     }
-    const k = withdrawalIndex++;
-    return withdrawCalls(contract, op, authwitNonces[i], k, finalizationData[k]);
+    const withdrawalIndex = nextWithdrawalIndex++;
+    return buildWithdrawCalls(contract, op, authwitNonces[i], withdrawalIndex, finalizationData[withdrawalIndex]);
   });
   const calls = await Promise.all(
-    tokenCalls.map(async ({ spend, followUps }, i) => {
+    tokenCalls.map(async ({ spendCall, followUps }, i) => {
       const owner = operations[i].from;
       const authWitnesses = owner.equals(from)
         ? []
-        : [await wallet.createAuthWit(owner, { caller: from, call: await spend.getFunctionCall() })];
-      return [spend.with({ capsules, authWitnesses }), ...followUps];
+        : [await wallet.createAuthWit(owner, { caller: from, call: await spendCall.getFunctionCall() })];
+      return [spendCall.with({ capsules, authWitnesses }), ...followUps];
     }),
   );
   return calls.flat();
@@ -250,9 +252,9 @@ export async function submit(
     ...(await buildOperationCalls({ wallet, contract, from, operations, authwitNonces, capsules, finalizationData })),
     ...teeUnsignedInteractions,
     ...withdrawOps.flatMap((op, k) =>
-      op.finalizationRequestTarget
+      op.finalizationRequestRoute
         ? [
-            finalizationRequestCall(op.finalizationRequestTarget, {
+            buildFinalizationRequestCall(op.finalizationRequestRoute, {
               withdrawalIndex: k,
               finalizationData: finalizationData[k],
             }),
@@ -266,7 +268,7 @@ export async function submit(
 
   // 1. Simulate.
   onPhase?.('simulate');
-  const simCalls = await buildBatchCalls([seedCapsule], withdrawOps.map(simulationFinalizationData));
+  const simCalls = await buildBatchCalls([seedCapsule], withdrawOps.map(buildSimulationFinalizationData));
   const simPayload = await new BatchCall(wallet, simCalls).request();
   const simResult = await wallet.simulateTx(
     simPayload,
@@ -290,7 +292,7 @@ export async function submit(
   const signOutput = await signer.signTokenOperation(tokenOperation);
 
   // 4. Fill in the signed randomness and signatures.
-  const signedData = signedFinalizationData(withdrawOps, tokenOperation, signOutput);
+  const signedFinalizationData = buildSignedFinalizationData(withdrawOps, tokenOperation, signOutput);
 
   // 5. Prove and send.
   const capsules = [
@@ -299,7 +301,7 @@ export async function submit(
     ...(await buildNoteSignatureCapsules(contract.address, collected, signOutput.signatures)),
   ];
   const realBatchCalls = [
-    ...(await buildBatchCalls(capsules, signedData)),
+    ...(await buildBatchCalls(capsules, signedFinalizationData)),
     contract.methods
       .publish_da()
       .with({ capsules: buildPublishDaCapsules(contract.address, signOutput, await anchorBlockHeader.hash()) }),
@@ -316,12 +318,12 @@ export async function submit(
     receipt,
     tokenOperation,
     signOutput,
-    withdrawals: signedData.map((finalizationData, k) => ({
+    withdrawals: signedFinalizationData.map((finalizationData, k) => ({
       txHash: receipt.txHash,
       withdrawalIndex: k,
       finalizationData,
       owner: withdrawOps[k].from,
-      privateData: recoveryDataOf(withdrawOps[k], finalizationData).privateData,
+      meta: buildRecoveryData(withdrawOps[k], finalizationData).meta,
     })),
     simulationStats: simResult.stats,
   };

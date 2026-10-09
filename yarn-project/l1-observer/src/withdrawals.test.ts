@@ -19,10 +19,10 @@ const l2Token = AztecAddress.fromStringUnsafe(L2_TOKEN);
 
 describe('readUnclaimedWithdrawals', () => {
   it('counts the proven withdrawals that are unspent on the portal and older than the threshold', async () => {
-    const claimed = await initiation({ withdrawals: 1, age: 10_000 });
-    const young = await initiation({ withdrawals: 1, age: 600 });
-    const stuck = await initiation({ withdrawals: 2, age: 9_000 });
-    const older = await initiation({ withdrawals: 1, age: 12_000 });
+    const claimed = await initiation({ withdrawalCount: 1, age: 10_000 });
+    const young = await initiation({ withdrawalCount: 1, age: 600 });
+    const stuck = await initiation({ withdrawalCount: 2, age: 9_000 });
+    const older = await initiation({ withdrawalCount: 1, age: 12_000 });
     const node = fakeNode([claimed.log, young.log, stuck.log, older.log]);
 
     const { value: result } = await readUnclaimedWithdrawals({
@@ -57,9 +57,9 @@ function tagOf(token: AztecAddress): Promise<Fr> {
   return computeSiloedWithdrawalMessageHashesTag(token);
 }
 
-async function initiation(args: { withdrawals: number; age: number }) {
+async function initiation(args: { withdrawalCount: number; age: number }) {
   const txHash = TxHash.random();
-  const messageHashes = Array.from({ length: args.withdrawals }, () => Fr.random());
+  const messageHashes = Array.from({ length: args.withdrawalCount }, () => Fr.random());
   return {
     withdrawalIds: messageHashes.map(hash => computeWithdrawalId(txHash, hash).toString() as Hex),
     log: { logData: [await tagOf(l2Token), ...messageHashes], blockTimestamp: BigInt(NOW - args.age), txHash },

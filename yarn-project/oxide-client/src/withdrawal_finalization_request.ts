@@ -7,7 +7,7 @@ import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import {
   type ExportedFinalizationRequest,
   type WithdrawalFinalizationRequest,
-  decodeExportedFinalizationRequest,
+  decodeFinalizationRequestHex,
   encodeFinalizationRequest,
 } from '@oxide/oxide-lib/withdrawal_finalization_request.js';
 
@@ -15,21 +15,24 @@ import { type L1OperationBroadcaster, broadcastL1Operation } from './broadcaster
 import type { ChainDataSource } from './chain_data_source.js';
 import { type WithdrawalInTx, verifyWithdrawalInTx } from './withdrawal_in_tx.js';
 
-/** Where to broadcast a finalization request: the Broadcaster, the portal, and the token the relayer is paid in. */
-export interface FinalizationRequestTarget {
+/**
+ * The route of a finalization request: the Broadcaster that broadcasts it, the portal that it targets, and the token
+ * that pays the relayer.
+ */
+export interface FinalizationRequestRoute {
   broadcaster: L1OperationBroadcaster;
   portal: EthAddress;
   payoutToken: EthAddress;
 }
 
 /** The L1 operation that asks relayers to finalize a withdrawal, once its message is in the outbox. */
-export function finalizationRequestOperation(
-  target: Omit<FinalizationRequestTarget, 'broadcaster'>,
+export function buildFinalizationRequestOperation(
+  route: Omit<FinalizationRequestRoute, 'broadcaster'>,
   request: WithdrawalFinalizationRequest,
 ): BroadcastL1Operation {
   return {
-    target: target.portal,
-    payoutToken: target.payoutToken,
+    target: route.portal,
+    payoutToken: route.payoutToken,
     calldata: encodeFinalizationRequest(request),
     condition: L1OperationCondition.messageInOutbox(),
   };
@@ -39,11 +42,11 @@ export function finalizationRequestOperation(
  * The Broadcaster call that broadcasts the request. Put it in the initiation tx: a relayer verifies a request against
  * the tx that broadcast it.
  */
-export function finalizationRequestCall(
-  target: FinalizationRequestTarget,
+export function buildFinalizationRequestCall(
+  route: FinalizationRequestRoute,
   request: WithdrawalFinalizationRequest,
 ): ContractFunctionInteraction {
-  return broadcastL1Operation(target.broadcaster, finalizationRequestOperation(target, request));
+  return broadcastL1Operation(route.broadcaster, buildFinalizationRequestOperation(route, request));
 }
 
 /** Hand a withdrawal of `l2Token` to a finalizer offchain, for example one without the owner's keys. */
@@ -67,7 +70,7 @@ export async function importFinalizationRequest(args: {
   }
   const withdrawal = {
     txHash: TxHash.fromString(args.exported.txHash),
-    ...decodeExportedFinalizationRequest(args.exported.request),
+    ...decodeFinalizationRequestHex(args.exported.request),
   };
   await verifyWithdrawalInTx(args.chain, args.portal, withdrawal);
   return withdrawal;

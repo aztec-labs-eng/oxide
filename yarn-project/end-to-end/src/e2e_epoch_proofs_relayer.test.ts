@@ -100,10 +100,10 @@ describe('e2e_epoch_proofs_relayer', () => {
 
       // One tx holds both withdrawals, so the prefix that the large tip makes profitable to prove holds the tiny one.
       logger.info(`Alice withdraws with proverTip=${TINY_PROVER_TIP} and proverTip=${PROVER_TIP} in one tx`);
-      const finalizationRequestTarget = portal.finalizationRequestTarget(broadcaster);
+      const finalizationRequestRoute = portal.finalizationRequestRoute(broadcaster);
       const { receipt } = await portal
-        .withdrawOps(alice, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT, 0n, TINY_PROVER_TIP, { finalizationRequestTarget })
-        .withdrawOps(alice, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT, 0n, PROVER_TIP, { finalizationRequestTarget })
+        .withdrawOps(alice, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT, 0n, TINY_PROVER_TIP, { finalizationRequestRoute })
+        .withdrawOps(alice, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT, 0n, PROVER_TIP, { finalizationRequestRoute })
         .submit(alice);
 
       const provenAfter = await retryUntil(

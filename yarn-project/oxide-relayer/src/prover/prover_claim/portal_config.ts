@@ -12,7 +12,7 @@ import { ProverClaimAdaptor, ProverClaimAdaptorDeps, ProverClaimDiscoveryAdaptor
 export interface CreatePortalConfigOptions {
   portal: OxidePortalContract;
   proverSubsidy: EthAddress;
-  /** Node that serves the broadcast txs carrying the finalization requests. */
+  /** Node that serves the initiation txs that carry the finalization requests. */
   node: ProverClaimAdaptorDeps['node'];
   /** The Broadcaster that the finalization requests come through. */
   broadcaster: AztecAddress;
@@ -40,7 +40,7 @@ export async function createPortalConfig(
     context: await buildContext(options),
     adaptor: await ProverClaimDiscoveryAdaptor.create({
       portal: options.portal,
-      requests: new FinalizationRequestSource(
+      requestSource: new FinalizationRequestSource(
         options.node,
         await options.portal.getPortalDomain(),
         options.broadcaster,

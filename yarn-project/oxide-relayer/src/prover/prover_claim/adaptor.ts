@@ -24,8 +24,8 @@ type ProverClaimFreeze = Pick<FrozenEvent, 'checkpointNumber' | 'epochNumber' | 
 export interface ProverClaimAdaptorDeps {
   node: AztecNode;
   portal: OxidePortalContract;
-  /** The finalization requests the claims are built from. Keep a `FinalizationRequestWatcher` feeding it. */
-  requests: FinalizationRequestSource;
+  /** Where the finalization requests of the claims come from. Keep a `FinalizationRequestWatcher` feeding it. */
+  requestSource: FinalizationRequestSource;
   rollup: RollupContract;
   signer: RegisteredTeeSigner;
 }
@@ -39,16 +39,16 @@ export class ProverClaimDiscoveryAdaptor implements ProverClaimDiscoveryPortalAd
   private unwatch?: WatchContractEventReturnType;
 
   protected constructor(
-    protected readonly requests: FinalizationRequestSource,
+    protected readonly requestSource: FinalizationRequestSource,
     /** Freeze boundary the adaptor gates against. Undefined until the portal freezes. */
     protected freeze: ProverClaimFreeze | undefined,
   ) {}
 
   static async create({
     portal,
-    requests,
-  }: Pick<ProverClaimAdaptorDeps, 'portal' | 'requests'>): Promise<ProverClaimDiscoveryAdaptor> {
-    const adaptor = new ProverClaimDiscoveryAdaptor(requests, undefined);
+    requestSource,
+  }: Pick<ProverClaimAdaptorDeps, 'portal' | 'requestSource'>): Promise<ProverClaimDiscoveryAdaptor> {
+    const adaptor = new ProverClaimDiscoveryAdaptor(requestSource, undefined);
     await adaptor.watchFreeze(portal);
     return adaptor;
   }
@@ -79,7 +79,7 @@ export class ProverClaimDiscoveryAdaptor implements ProverClaimDiscoveryPortalAd
     if (this.isCutOffByFreeze(tx)) {
       return [];
     }
-    const requests = await this.requests.requestsFor(tx.txEffect.txHash, tx.txEffect);
+    const requests = await this.requestSource.requestsFor(tx.txEffect.txHash, tx.txEffect);
     return requests.map(request => ({
       content: request.contentHash,
       proverTip: request.finalizationData.proverTip,
@@ -103,13 +103,13 @@ export class ProverClaimDiscoveryAdaptor implements ProverClaimDiscoveryPortalAd
 export class ProverClaimAdaptor extends ProverClaimDiscoveryAdaptor implements ProverClaimPortalAdaptor {
   private constructor(
     private readonly deps: ProverClaimAdaptorDeps,
-    requests: FinalizationRequestSource,
+    requestSource: FinalizationRequestSource,
   ) {
-    super(requests, undefined);
+    super(requestSource, undefined);
   }
 
   static async create(deps: ProverClaimAdaptorDeps): Promise<ProverClaimAdaptor> {
-    const adaptor = new ProverClaimAdaptor(deps, deps.requests);
+    const adaptor = new ProverClaimAdaptor(deps, deps.requestSource);
     await adaptor.watchFreeze(deps.portal);
     return adaptor;
   }
@@ -133,7 +133,7 @@ export class ProverClaimAdaptor extends ProverClaimDiscoveryAdaptor implements P
       proofLength > this.freeze.freezeCheckpointCount
         ? this.freeze.freezeCheckpointCount
         : proofLength;
-    const request = await this.requests.request(tx.txHash, withdrawalIndex);
+    const request = await this.requestSource.request(tx.txHash, withdrawalIndex);
     if (!request) {
       return {
         status: 'error',

@@ -6,8 +6,8 @@ import { describe, expect, it } from '@jest/globals';
 import { encodePlainWithdrawalPayload } from './plain_withdrawal.js';
 import type { WithdrawalFinalizationData } from './withdrawal_finalization_data.js';
 import {
-  decodeExportedFinalizationRequest,
   decodeFinalizationRequest,
+  decodeFinalizationRequestHex,
   encodeFinalizationRequest,
 } from './withdrawal_finalization_request.js';
 
@@ -17,7 +17,7 @@ function finalizationData(): WithdrawalFinalizationData {
     amount: 1000n,
     proverTip: 100n,
     randomness: Fr.random(),
-    signature: { sLo: new Fr((1n << 128n) - 1n), sHi: Fr.ONE, rLo: Fr.ZERO, rHi: new Fr(7) },
+    withdrawalSignature: { sLo: new Fr((1n << 128n) - 1n), sHi: Fr.ONE, rLo: Fr.ZERO, rHi: new Fr(7) },
     userPayload: encodePlainWithdrawalPayload({ recipient: EthAddress.fromNumber(2), relayerTip: 3n }),
   };
 }
@@ -36,10 +36,10 @@ describe('finalization requests', () => {
     expect(() => decodeFinalizationRequest(Buffer.concat([request, Buffer.of(0)]))).toThrow(/length/);
   });
 
-  it('decodes an exported request and rejects invalid hex', () => {
+  it('decodes a hex request and rejects invalid hex', () => {
     const input = { withdrawalIndex: 1, finalizationData: finalizationData() };
-    const exported = `0x${encodeFinalizationRequest(input).toString('hex')}` as const;
-    expect(decodeExportedFinalizationRequest(exported)).toEqual(input);
-    expect(() => decodeExportedFinalizationRequest(`${exported}z`)).toThrow(/hex/);
+    const hex = `0x${encodeFinalizationRequest(input).toString('hex')}` as const;
+    expect(decodeFinalizationRequestHex(hex)).toEqual(input);
+    expect(() => decodeFinalizationRequestHex(`${hex}z`)).toThrow(/hex/);
   });
 });

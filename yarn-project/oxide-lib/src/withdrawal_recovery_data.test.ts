@@ -24,7 +24,7 @@ function finalizationData(overrides: Partial<WithdrawalFinalizationData> = {}): 
     amount: MAX_AMOUNT,
     proverTip: 100n,
     randomness: Fr.random(),
-    signature: { sLo: new Fr((1n << 128n) - 1n), sHi: Fr.ONE, rLo: Fr.ZERO, rHi: new Fr(7) },
+    withdrawalSignature: { sLo: new Fr((1n << 128n) - 1n), sHi: Fr.ONE, rLo: Fr.ZERO, rHi: new Fr(7) },
     userPayload: encodePlainWithdrawalPayload({ recipient: EthAddress.fromNumber(2), relayerTip: 3n }),
     ...overrides,
   };
@@ -32,9 +32,9 @@ function finalizationData(overrides: Partial<WithdrawalFinalizationData> = {}): 
 
 function recoveryData(
   overrides: Partial<WithdrawalFinalizationData> = {},
-  privateData = Buffer.alloc(0),
+  meta = Buffer.alloc(0),
 ): WithdrawalRecoveryData {
-  return { finalizationData: finalizationData(overrides), privateData };
+  return { finalizationData: finalizationData(overrides), meta };
 }
 
 function chunks(data: WithdrawalRecoveryData, index = 0) {
@@ -93,8 +93,8 @@ describe('withdrawal recovery data', () => {
   it('rejects invalid amounts, tips, signatures, indices, and oversized data', () => {
     expect(() => encodeRecoveryData(recoveryData({ amount: MAX_AMOUNT + 1n }), 0)).toThrow(/128 bits/);
     expect(() => encodeRecoveryData(recoveryData({ proverTip: MAX_AMOUNT + 1n }), 0)).toThrow(/tip/);
-    const signature = { ...finalizationData().signature, sLo: new Fr(1n << 128n) };
-    expect(() => encodeRecoveryData(recoveryData({ signature }), 0)).toThrow(/128 bits/);
+    const withdrawalSignature = { ...finalizationData().withdrawalSignature, sLo: new Fr(1n << 128n) };
+    expect(() => encodeRecoveryData(recoveryData({ withdrawalSignature }), 0)).toThrow(/128 bits/);
     expect(() => encodeRecoveryData(recoveryData(), 256)).toThrow(/one byte/);
     expect(() => encodeRecoveryData(recoveryData({ userPayload: Buffer.alloc(65535) }), 0)).toThrow(/65535/);
   });

@@ -30,8 +30,11 @@ export interface EscrowWithdrawalArgs {
   recoveryAccount: EthAddress;
   /** DAI the escrow pays the relayer that calls `deployAndExecute`. */
   relayerTip: bigint;
-  /** With the portal, the withdrawal also broadcasts its request, so a relayer settles it and funds the escrow. */
-  portal?: EthAddress;
+  /**
+   * The portal that the withdrawal's finalization request targets. A relayer finalizes the withdrawal from the request,
+   * and so funds the escrow.
+   */
+  portal: EthAddress;
   /** Fresh randomness if omitted. Give it when you derive `recoverySalt` from it. Never reuse it. */
   nonce?: Hex;
   /**
@@ -119,9 +122,7 @@ export function buildEscrowWithdrawal<TEscrowArgs>(
     relayerTip: args.withdrawalRelayerTip,
     amount: args.amount,
     proverTip: args.proverTip,
-    finalizationRequestTarget: args.portal
-      ? { broadcaster: args.broadcaster, portal: args.portal, payoutToken: args.dai }
-      : undefined,
+    finalizationRequestRoute: { broadcaster: args.broadcaster, portal: args.portal, payoutToken: args.dai },
   });
   const l1Operation: BroadcastL1Operation = {
     target: factory,

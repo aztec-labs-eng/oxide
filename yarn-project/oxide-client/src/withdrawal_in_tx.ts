@@ -12,15 +12,15 @@ import { PermanentError } from './errors.js';
 
 /**
  * A withdrawal of the tx `txHash`: its index in the token operation's withdrawal message hashes, and its finalization
- * data. A just-submitted withdrawal, the data the owner recovered from private events, and a relay request all give
- * this shape. {@link verifyWithdrawalInTx} checks it against the tx.
+ * data. A just-submitted withdrawal, the data the owner recovered from private events, and a finalization request all
+ * give this shape. {@link verifyWithdrawalInTx} checks it against the tx.
  */
 export interface WithdrawalInTx extends WithdrawalFinalizationRequest {
   txHash: TxHash;
 }
 
-/** The withdrawal message that {@link verifyWithdrawalInTx} found in the tx. */
-export interface WithdrawalMessage {
+/** The withdrawal message that {@link verifyWithdrawalInTx} found in the tx: its hashes and its position. */
+export interface LocatedWithdrawalMessage {
   contentHash: Fr;
   messageHash: Fr;
   /** Position of the message in the tx's L2-to-L1 messages. */
@@ -37,7 +37,7 @@ export async function verifyWithdrawalInTx(
   portal: PortalDomain,
   withdrawal: WithdrawalInTx,
   effect?: TxEffect,
-): Promise<WithdrawalMessage> {
+): Promise<LocatedWithdrawalMessage> {
   const txEffect = effect ?? (await chain.getTxEffect(withdrawal.txHash))?.data;
   if (!txEffect) {
     throw new Error(`Tx effect not found for hash ${withdrawal.txHash}`);

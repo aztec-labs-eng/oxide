@@ -15,7 +15,7 @@ import {
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
-import type { PortalDomain } from '@oxide/oxide-lib/types.js';
+import { type PortalDomain, ZERO_K1_NOTE_SIGNATURE } from '@oxide/oxide-lib/types.js';
 import { type WithdrawalFinalizationData, toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 import { encodeFinalizationRequest } from '@oxide/oxide-lib/withdrawal_finalization_request.js';
 
@@ -32,7 +32,7 @@ export function plainFinalizationData(args: {
     amount: args.amount ?? 1000n,
     proverTip: args.proverTip ?? 10n,
     randomness: Fr.random(),
-    signature: { rHi: Fr.ZERO, rLo: Fr.ZERO, sHi: Fr.ZERO, sLo: Fr.ZERO },
+    withdrawalSignature: ZERO_K1_NOTE_SIGNATURE,
     userPayload: encodePlainWithdrawalPayload({
       recipient: args.recipient ?? EthAddress.random(),
       relayerTip: args.relayerTip ?? 100n,
@@ -42,13 +42,13 @@ export function plainFinalizationData(args: {
 
 /**
  * An initiation tx that attests and sends `withdrawals`, and broadcasts a finalization request for each one in
- * `broadcast` (all by default) through a random Broadcaster. Returns the Broadcaster and node methods that
+ * `withdrawalsToBroadcast` (all by default) through a random Broadcaster. Returns the Broadcaster and node methods that
  * serve the tx.
  */
 export async function initiationFixture(
   portal: PortalDomain,
   withdrawals: WithdrawalFinalizationData[],
-  broadcast = withdrawals,
+  withdrawalsToBroadcast = withdrawals,
 ) {
   const txHash = TxHash.random();
   const broadcaster = await AztecAddress.random();
@@ -65,7 +65,7 @@ export async function initiationFixture(
 
   const selector = (await l1OperationEventSelector()).toField();
   const condition = L1OperationCondition.messageInOutbox();
-  const calls = broadcast.map(finalizationData => {
+  const calls = withdrawalsToBroadcast.map(finalizationData => {
     const request = encodeFinalizationRequest({
       withdrawalIndex: withdrawals.indexOf(finalizationData),
       finalizationData,

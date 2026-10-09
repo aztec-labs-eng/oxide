@@ -4,7 +4,7 @@ import type { Fr } from '@aztec-labs/aztec.js/fields';
 import { assertPlainWithdrawalTip, encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 
 import type { WithdrawOperation } from '../l2_operations.js';
-import type { FinalizationRequestTarget } from '../withdrawal_finalization_request.js';
+import type { FinalizationRequestRoute } from '../withdrawal_finalization_request.js';
 
 export interface PlainWithdrawalArgs {
   from: AztecAddress;
@@ -15,8 +15,8 @@ export interface PlainWithdrawalArgs {
   relayerTip: bigint;
   amount: bigint;
   proverTip: bigint;
-  finalizationRequestTarget?: FinalizationRequestTarget;
-  privateData?: Buffer;
+  finalizationRequestRoute?: FinalizationRequestRoute;
+  meta?: Buffer;
   authwitNonce?: Fr;
 }
 
@@ -34,8 +34,8 @@ export function buildPlainWithdrawal(args: PlainWithdrawalArgs): WithdrawOperati
     userPayload: encodePlainWithdrawalPayload({ recipient: args.recipient, relayerTip: args.relayerTip }),
     amount: args.amount,
     proverTip: args.proverTip,
-    privateData: args.privateData,
-    finalizationRequestTarget: args.finalizationRequestTarget,
+    meta: args.meta,
+    finalizationRequestRoute: args.finalizationRequestRoute,
     authwitNonce: args.authwitNonce,
   };
 }

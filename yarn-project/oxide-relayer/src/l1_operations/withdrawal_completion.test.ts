@@ -20,7 +20,7 @@ jest.unstable_mockModule('@oxide/oxide-client/atlatl/process_finalization_reques
   buildWithdrawalPortalCalldata,
 }));
 jest.unstable_mockModule('@oxide/oxide-client/archive_ref.js', () => ({
-  resolveBurnCheckpointArchive: () => Promise.resolve(Fr.random()),
+  resolveTxCheckpointArchive: () => Promise.resolve(Fr.random()),
 }));
 const { WithdrawalCompletion } = await import('./withdrawal_completion.js');
 
@@ -143,7 +143,7 @@ describe('WithdrawalCompletion.outboxStatus', () => {
 });
 
 describe('WithdrawalCompletion.resolveCalldata', () => {
-  it('settles through the operation executor and claims the configured withdrawal subsidy', async () => {
+  it('finalizes through the operation executor and claims the configured withdrawal subsidy', async () => {
     const withdrawals = [plainFinalizationData({ executor: plainWithdrawalExecutor })];
     const { completion, fixture } = await completionFor(withdrawals, {});
     const calldata = encodeFinalizationRequest({ withdrawalIndex: 0, finalizationData: withdrawals[0] });

@@ -24,7 +24,7 @@ import {
   type AcrossBridgeRoute,
   buildAcrossBridgeOnWithdraw,
 } from '@oxide/oxide-client/withdraw_escrows/across_bridge.js';
-import { finalizationRequestOperation } from '@oxide/oxide-client/withdrawal_finalization_request.js';
+import { buildFinalizationRequestOperation } from '@oxide/oxide-client/withdrawal_finalization_request.js';
 import { computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
@@ -198,7 +198,7 @@ describe('e2e_across_bridge_on_withdraw', () => {
         const bridgeOperation = bridge.l1Operation;
         // The withdrawal broadcasts its own request, built after TEE signing; the bridge broadcast rides along.
         const { receipt, withdrawals } = await portal.prebuiltOps(bridge.operation).submit(alice, [bridge.broadcast]);
-        const withdrawalOperation = finalizationRequestOperation(
+        const withdrawalOperation = buildFinalizationRequestOperation(
           { portal: portal.portal.address, payoutToken: dai },
           withdrawals[0],
         );
