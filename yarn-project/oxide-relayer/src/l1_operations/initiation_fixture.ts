@@ -16,8 +16,11 @@ import {
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import { type PortalDomain, ZERO_K1_NOTE_SIGNATURE } from '@oxide/oxide-lib/types.js';
-import { type WithdrawalFinalizationData, toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
-import { encodeFinalizationRequest } from '@oxide/oxide-lib/withdrawal_finalization_request.js';
+import {
+  type WithdrawalFinalizationData,
+  encodeFinalizationData,
+  toOutboxWithdrawal,
+} from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
 /** The finalization data of a plain withdrawal, for tests. */
 export function plainFinalizationData(executor: EthAddress): WithdrawalFinalizationData {
@@ -55,7 +58,7 @@ export async function initiationFixture(
   const selector = (await l1OperationEventSelector()).toField();
   const condition = L1OperationCondition.messageInOutbox();
   const calls = withdrawalsToBroadcast.map(finalizationData => {
-    const { bytesLen, fields: calldata } = encodeL1OperationCalldata(encodeFinalizationRequest(finalizationData));
+    const { bytesLen, fields: calldata } = encodeL1OperationCalldata(encodeFinalizationData(finalizationData));
     return {
       request: { contractAddress: broadcaster },
       calldata: [

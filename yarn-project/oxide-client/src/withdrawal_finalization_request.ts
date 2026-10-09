@@ -2,8 +2,10 @@ import type { EthAddress } from '@aztec-labs/aztec.js/addresses';
 import type { ContractFunctionInteraction } from '@aztec-labs/aztec.js/contracts';
 
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
-import { encodeFinalizationRequest } from '@oxide/oxide-lib/withdrawal_finalization_request.js';
+import {
+  type WithdrawalFinalizationData,
+  encodeFinalizationData,
+} from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
 import { type L1OperationBroadcaster, broadcastL1Operation } from './broadcaster_calls.js';
 
@@ -31,7 +33,7 @@ export function buildFinalizationRequestOperation(
   return {
     target: portal,
     payoutToken,
-    calldata: encodeFinalizationRequest(finalizationData),
+    calldata: encodeFinalizationData(finalizationData),
     condition: L1OperationCondition.messageInOutbox(),
   };
 }

@@ -1,14 +1,14 @@
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
-import type { BufferReader } from '@aztec-labs/foundation/serialize';
+import { BufferReader } from '@aztec-labs/foundation/serialize';
 
 import { getUserPayloadHash, getWithdrawContentHash } from './content_hash.js';
 import type { K1NoteSignature, OutboxWithdrawal } from './types.js';
 
 /**
  * The preimage of the withdrawal message and the TEE signature from the initiation. The L2 to L1 message content is
- * only the hash of the preimage (`getWithdrawContentHash`), so two encodings carry the values:
- * - a finalization request (`withdrawal_finalization_request.ts`): public and complete, for relayers and provers;
+ * only the hash of the preimage (`getWithdrawContentHash`), so the client also sends the encoded values in:
+ * - a finalization request: the calldata of an L1 operation in the initiation tx, public for relayers and provers;
  * - recovery data (`withdrawal_recovery_data.ts`): encrypted to the owner, a fallback for when no relayer finalizes.
  */
 export interface WithdrawalFinalizationData {
@@ -50,7 +50,8 @@ export function encodeFinalizationData(data: WithdrawalFinalizationData): Buffer
   ]);
 }
 
-export function decodeFinalizationData(reader: BufferReader): WithdrawalFinalizationData {
+export function decodeFinalizationData(bytes: Buffer): WithdrawalFinalizationData {
+  const reader = new BufferReader(bytes);
   const data = {
     executor: EthAddress.fromBuffer(reader.readBytes(20)),
     amount: reader.readUInt128(),
@@ -64,6 +65,9 @@ export function decodeFinalizationData(reader: BufferReader): WithdrawalFinaliza
     },
     userPayload: reader.readBytes(reader.readUInt16()),
   };
+  if (!reader.isEmpty()) {
+    throw new Error('Trailing bytes in withdrawal finalization data.');
+  }
   assertFinalizationDataValues(data);
   return data;
 }

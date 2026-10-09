@@ -47,19 +47,10 @@ export function assembleRecoveryData(chunks: Fr[][]): WithdrawalFinalizationData
     if (bytes.subarray(encodedLength).some(byte => byte !== 0)) {
       throw new Error('Withdrawal recovery data has non-zero padding.');
     }
-    assembled.push(decodeRecoveryBody(bytes.subarray(RECOVERY_HEADER_BYTES, encodedLength)));
+    assembled.push(decodeFinalizationData(bytes.subarray(RECOVERY_HEADER_BYTES, encodedLength)));
     i += chunkCount;
   }
   return assembled;
-}
-
-function decodeRecoveryBody(body: Buffer): WithdrawalFinalizationData {
-  const reader = new BufferReader(body);
-  const finalizationData = decodeFinalizationData(reader);
-  if (!reader.isEmpty()) {
-    throw new Error('Trailing bytes in withdrawal recovery data.');
-  }
-  return finalizationData;
 }
 
 function withRecoveryHeader(body: Buffer): Buffer {

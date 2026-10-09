@@ -16,7 +16,7 @@ import {
   l1OperationEventSelector,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
-import { decodeFinalizationRequest } from '@oxide/oxide-lib/withdrawal_finalization_request.js';
+import { decodeFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
 /** Upper bound on the transactions whose requests stay in memory. */
 const MAX_CACHED_TXS = 10_000;
@@ -64,7 +64,7 @@ export class FinalizationRequestSource {
       }
       let withdrawal: WithdrawalInTx;
       try {
-        withdrawal = { txHash, finalizationData: decodeFinalizationRequest(operation.calldata) };
+        withdrawal = { txHash, finalizationData: decodeFinalizationData(operation.calldata) };
       } catch (error) {
         this.warnDropped(key, error);
         continue;

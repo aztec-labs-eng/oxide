@@ -10,7 +10,7 @@ import { PermanentError } from '@oxide/oxide-client/errors.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import { type WithdrawalInTx, verifyWithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
 import { decodePlainWithdrawalPayload, encodePlainRelayerPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
-import { decodeFinalizationRequest } from '@oxide/oxide-lib/withdrawal_finalization_request.js';
+import { decodeFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
 import type { Hex } from 'viem';
 
@@ -90,7 +90,7 @@ export class WithdrawalCompletion {
     try {
       withdrawal = {
         txHash: TxHash.fromString(operation.l2TxHash),
-        finalizationData: decodeFinalizationRequest(operation.calldata),
+        finalizationData: decodeFinalizationData(operation.calldata),
       };
     } catch (error) {
       throw new PermanentError(`Tx ${operation.l2TxHash} broadcast a malformed finalization request: ${error}`);

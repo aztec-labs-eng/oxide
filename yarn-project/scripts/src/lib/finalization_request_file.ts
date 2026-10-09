@@ -4,11 +4,11 @@ import { TxHash } from '@aztec-labs/stdlib/tx';
 import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 import { type WithdrawalInTx, verifyWithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
-import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 import {
-  decodeFinalizationRequest,
-  encodeFinalizationRequest,
-} from '@oxide/oxide-lib/withdrawal_finalization_request.js';
+  type WithdrawalFinalizationData,
+  decodeFinalizationData,
+  encodeFinalizationData,
+} from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
 import type { Hex } from 'viem';
 
@@ -24,7 +24,7 @@ export function exportFinalizationRequest(
   withdrawal: WithdrawalInTx,
   l2Token: AztecAddress,
 ): ExportedFinalizationRequest {
-  const request = encodeFinalizationRequest(withdrawal.finalizationData);
+  const request = encodeFinalizationData(withdrawal.finalizationData);
   return { txHash: withdrawal.txHash.toString(), l2Token: l2Token.toString(), request: `0x${request.toString('hex')}` };
 }
 
@@ -51,5 +51,5 @@ function decodeFinalizationRequestHex(request: Hex): WithdrawalFinalizationData 
   if (!/^0x(?:[0-9a-fA-F]{2})+$/.test(request)) {
     throw new Error('Finalization request must be a hex byte string.');
   }
-  return decodeFinalizationRequest(Buffer.from(request.slice(2), 'hex'));
+  return decodeFinalizationData(Buffer.from(request.slice(2), 'hex'));
 }

@@ -7,8 +7,10 @@ import type { buildWithdrawalFinalizationCalldata as buildCalldata } from '@oxid
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { encodePlainRelayerPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
-import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
-import { encodeFinalizationRequest } from '@oxide/oxide-lib/withdrawal_finalization_request.js';
+import {
+  type WithdrawalFinalizationData,
+  encodeFinalizationData,
+} from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
 import { beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
@@ -86,7 +88,7 @@ describe('WithdrawalCompletion.outboxStatus', () => {
       plainFinalizationData(plainWithdrawalExecutor),
     ];
     const { completion, fixture, getL2ToL1MembershipWitness } = await completionFor(withdrawals, {});
-    const calldata = encodeFinalizationRequest(withdrawals[1]);
+    const calldata = encodeFinalizationData(withdrawals[1]);
 
     await expect(completion.outboxStatus(operation({ txHash: fixture.txHash.toString(), calldata }))).resolves.toEqual({
       status: 'ready',
@@ -97,7 +99,7 @@ describe('WithdrawalCompletion.outboxStatus', () => {
   it('waits while the message has no witness', async () => {
     const withdrawals = [plainFinalizationData(plainWithdrawalExecutor)];
     const { completion, fixture } = await completionFor(withdrawals);
-    const calldata = encodeFinalizationRequest(withdrawals[0]);
+    const calldata = encodeFinalizationData(withdrawals[0]);
     await expect(completion.outboxStatus(operation({ txHash: fixture.txHash.toString(), calldata }))).resolves.toEqual({
       status: 'waiting',
     });
@@ -106,7 +108,7 @@ describe('WithdrawalCompletion.outboxStatus', () => {
   it('waits when the tx effect cannot be read yet', async () => {
     const withdrawals = [plainFinalizationData(plainWithdrawalExecutor)];
     const { completion } = await completionFor(withdrawals, {});
-    const calldata = encodeFinalizationRequest(withdrawals[0]);
+    const calldata = encodeFinalizationData(withdrawals[0]);
     // The fixture node serves only its own tx.
     const unknownTx = TxHash.random().toString();
     await expect(completion.outboxStatus(operation({ txHash: unknownTx, calldata }))).resolves.toEqual({
@@ -118,16 +120,16 @@ describe('WithdrawalCompletion.outboxStatus', () => {
     const withdrawals = [plainFinalizationData(plainWithdrawalExecutor)];
     const { completion, fixture } = await completionFor(withdrawals, {});
     const txHash = fixture.txHash.toString();
-    const valid = encodeFinalizationRequest(withdrawals[0]);
+    const valid = encodeFinalizationData(withdrawals[0]);
     const cases: [PendingL1Operation, string][] = [
       [operation({ txHash, calldata: Buffer.from('not a request') }), 'malformed finalization request'],
       [operation({ txHash, calldata: valid, target: EthAddress.random() }), 'not portal'],
       [
-        operation({ txHash, calldata: encodeFinalizationRequest(plainFinalizationData(EthAddress.random())) }),
+        operation({ txHash, calldata: encodeFinalizationData(plainFinalizationData(EthAddress.random())) }),
         'unknown executor',
       ],
       [
-        operation({ txHash, calldata: encodeFinalizationRequest(plainFinalizationData(plainWithdrawalExecutor)) }),
+        operation({ txHash, calldata: encodeFinalizationData(plainFinalizationData(plainWithdrawalExecutor)) }),
         'did not attest',
       ],
     ];
@@ -144,7 +146,7 @@ describe('WithdrawalCompletion.resolveCalldata', () => {
   it('finalizes through the operation executor and claims the configured withdrawal subsidy', async () => {
     const withdrawals = [plainFinalizationData(plainWithdrawalExecutor)];
     const { completion, fixture } = await completionFor(withdrawals, {});
-    const calldata = encodeFinalizationRequest(withdrawals[0]);
+    const calldata = encodeFinalizationData(withdrawals[0]);
 
     await completion.resolveCalldata(operation({ txHash: fixture.txHash.toString(), calldata }));
     expect(buildWithdrawalFinalizationCalldata).toHaveBeenCalledWith(
