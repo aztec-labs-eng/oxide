@@ -2,13 +2,21 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 import { TxHash, TxStatus } from '@aztec-labs/stdlib/tx';
 
+import { ForwardingTableAbi } from '@oxide/l1-contracts';
 import type { CursorStore } from '@oxide/watcher-lib/cursor';
 import { SqliteTransferEventStore, type TransferEventStore } from '@oxide/watcher-lib/event-store';
 import { TransferIngester } from '@oxide/watcher-lib/ingester';
 import { type SipaScreener, UnscreenableSipaError } from '@oxide/watcher-lib/sanctions';
 
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import type { Hex, PublicClient } from 'viem';
+import {
+  type Address,
+  ContractFunctionExecutionError,
+  ContractFunctionRevertedError,
+  type Hex,
+  type PublicClient,
+  encodeErrorResult,
+} from 'viem';
 
 import type { ResolverConfig } from './config.js';
 import { SECONDS_PER_DAY } from './day.js';
@@ -40,7 +48,7 @@ function fakeClient(opts: {
   day?: number;
   logs?: () => { to: string; blockNumber: bigint }[];
   balances?: (token: string, sipa: string) => bigint;
-  rows?: (token: string) => { tip: bigint; depositFee: bigint } | undefined;
+  rows?: (token: string, table: string) => { tip: bigint; depositFee: bigint } | undefined;
 }): PublicClient {
   return {
     getBlock: (args?: { blockNumber?: bigint }) => {
@@ -49,9 +57,25 @@ function fakeClient(opts: {
     },
     readContract: (args: { address: string; functionName: string; args: [string] }) => {
       if (args.functionName === 'rowFor') {
-        const row = opts.rows?.(args.args[0].toLowerCase());
+        const row = opts.rows?.(args.args[0].toLowerCase(), args.address.toLowerCase());
         if (row === undefined) {
-          return Promise.reject(new Error('ForwardingTable__TokenNotListed'));
+          const cause = new ContractFunctionRevertedError({
+            abi: ForwardingTableAbi,
+            functionName: 'rowFor',
+            data: encodeErrorResult({
+              abi: ForwardingTableAbi,
+              errorName: 'ForwardingTable__TokenNotListed',
+              args: [args.args[0] as Address],
+            }),
+          });
+          return Promise.reject(
+            new ContractFunctionExecutionError(cause, {
+              abi: ForwardingTableAbi,
+              functionName: 'rowFor',
+              contractAddress: args.address as Address,
+              args: args.args,
+            }),
+          );
         }
         return Promise.resolve([PORTAL.toString(), row.tip, row.depositFee, FUNDER.toString()]);
       }
@@ -638,6 +662,47 @@ describe('SIPAWatcher', () => {
 
     expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.BROADCASTED);
     expect(broadcaster.tokens).toEqual([[TOKEN_B]]);
+  });
+
+  it('keeps a finalized resolution after a table RPC failure and retries with its recorded table', async () => {
+    await seed(
+      store,
+      record(SIPA_A, {
+        sipaState: SIPAState.BROADCASTED,
+        broadcastTxHash: TxHash.fromString('0xbeef').toString(),
+        forwardingTable: TABLE,
+      }),
+    );
+    const { store: transferStore } = fakeTransferStore();
+    const { ingester } = fakeTransferIngester();
+    const failure = new Error('RPC request timed out');
+    let fail = true;
+    const w = watcher({
+      publicClient: fakeClient({
+        tip: () => 42n,
+        balances: () => 100n,
+        rows: (_, table) => {
+          expect(table).toBe(TABLE.toString().toLowerCase());
+          if (fail) {
+            throw failure;
+          }
+          return { tip: 6n, depositFee: 4n };
+        },
+      }),
+      table: EthAddress.random(),
+      transferStore,
+      transferIngester: ingester,
+      txStatus: () => Promise.resolve(TxStatus.FINALIZED),
+    });
+
+    await expect(w.pollOnce()).rejects.toBe(failure);
+    expect((await store.getResolution(SIPA_A))?.sipaState).toBe(SIPAState.BROADCASTED);
+    expect(broadcaster.broadcasted).toHaveLength(0);
+
+    fail = false;
+    await w.pollOnce();
+    expect((await store.getResolution(SIPA_A))?.broadcastTxHash).toBe(TxHash.fromString('0xfeed').toString());
+    expect(broadcaster.tokens).toEqual([[TOKEN]]);
   });
 
   it('prunes a finalized SIPA whose remainder is not above the row tip plus fee', async () => {

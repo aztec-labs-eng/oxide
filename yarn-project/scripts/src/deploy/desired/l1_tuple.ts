@@ -425,6 +425,21 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
     out.push(status);
   }
   const tableExists = await hasCode(client, i.forwardingTable);
+  const tableBeneficiary = tableExists
+    ? ((await read(client, i.forwardingTable, ForwardingTableAbi as Abi, '$beneficiary')) as Address)
+    : undefined;
+  const tableOwner = tableExists
+    ? ((await read(client, i.forwardingTable, ForwardingTableAbi as Abi, 'owner')) as Address)
+    : undefined;
+  const beneficiaryMatches = tableBeneficiary !== undefined && same(tableBeneficiary, a.fpcFunder);
+  out.push({
+    name: 'forwardingTable.setBeneficiary',
+    done: beneficiaryMatches,
+    observed: tableBeneficiary?.toLowerCase() ?? null,
+    ...(!beneficiaryMatches && tableOwner && !same(tableOwner, i.owner)
+      ? { blocked: `The forwarding table is owned by ${tableOwner}; the configured signer cannot set its beneficiary.` }
+      : {}),
+  });
   if (tableExists && codes.portal) {
     try {
       const [portal, tip, depositFee] = (await read(client, i.forwardingTable, ForwardingTableAbi as Abi, 'rowFor', [
@@ -573,12 +588,21 @@ export function tupleBindingCalls(i: TupleInputs, a: TupleAddresses): TupleBindi
     add(`bless ${impl}`, i.sipaFactory, SIPAFactoryAbi as Abi, 'bless', [a[impl]], deps);
   }
   add(
+    'forwardingTable.setBeneficiary',
+    i.forwardingTable,
+    ForwardingTableAbi as Abi,
+    'setBeneficiary',
+    [a.fpcFunder],
+    ['fpcFunder'],
+  );
+  add(
     'forwardingTable.setRow',
     i.forwardingTable,
     ForwardingTableAbi as Abi,
     'setRow',
     [i.token, a.portal, i.depositTip, i.depositFee],
     ['portal'],
+    ['forwardingTable.setBeneficiary'],
   );
   add(
     'depositSubsidy.setTableAllowed',

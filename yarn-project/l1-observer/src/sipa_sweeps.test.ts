@@ -12,7 +12,7 @@ import {
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { beforeAll, describe, expect, it } from '@jest/globals';
-import { type Address, type Hex, type PublicClient, getAddress, keccak256 } from 'viem';
+import { type Address, ContractFunctionZeroDataError, type Hex, type PublicClient, getAddress, keccak256 } from 'viem';
 
 import type { ObserverNode } from './aztec_node.js';
 import {
@@ -72,6 +72,7 @@ describe('updateSipaSweeps', () => {
         firstSeen: NOW - 4_000,
         l2TxHash: old.hash,
         depositFee: '2',
+        forwardingTable: ZERO_ADDRESS,
         status: 'sweepable',
       },
       {
@@ -81,6 +82,7 @@ describe('updateSipaSweeps', () => {
         firstSeen: NOW - 60,
         l2TxHash: young.hash,
         depositFee: '2',
+        forwardingTable: ZERO_ADDRESS,
         status: 'sweepable',
       },
     ]);
@@ -260,7 +262,7 @@ describe('updateSipaSweeps', () => {
       [SIPA_B, TOKEN],
       [SIPA_D, TOKEN],
     ]);
-    expect(client.feeReads).toEqual([SIPA_B, IMPLEMENTATION]);
+    expect(client.feeReads).toEqual([SIPA_B]);
   });
 
   it('opens a row for a subsidized deploy-and-sweep of an entry, with the SIPA the deposit subsidy derives', async () => {
@@ -279,7 +281,7 @@ describe('updateSipaSweeps', () => {
     });
 
     expect(store.state.rows.map(r => [r.sipa, r.token])).toEqual([[SIPA_E, TOKEN]]);
-    expect(client.feeReads).toEqual([IMPLEMENTATION]);
+    expect(client.feeReads).toEqual([]);
   });
 
   it('keeps a balance-conditioned sweep unfunded until the SIPA holds a balance, then ages it from the funding', async () => {
@@ -300,6 +302,7 @@ describe('updateSipaSweeps', () => {
         firstSeen: NOW - 60,
         l2TxHash: tx.hash,
         depositFee: '2',
+        forwardingTable: ZERO_ADDRESS,
         status: 'unfunded',
       },
     ]);
@@ -314,6 +317,7 @@ describe('updateSipaSweeps', () => {
         firstSeen: NOW + 100,
         l2TxHash: tx.hash,
         depositFee: '2',
+        forwardingTable: ZERO_ADDRESS,
         status: 'sweepable',
       },
     ]);
@@ -348,8 +352,8 @@ describe('updateSipaSweeps', () => {
     await run({ ...mainnet, node, store, balances: {} });
     expect(store.state.rows.map(row => [row.token, row.depositFee, row.status])).toEqual([
       [dai, '2000000000000000000', 'unfunded'],
-      [usdc, '0', 'unfunded'],
-      [usdt, '0', 'unfunded'],
+      [usdc, '2000000', 'unfunded'],
+      [usdt, '2000000', 'unfunded'],
     ]);
 
     const funded = await run({ ...mainnet, node, store, balances: { [`${SIPA_A}:${usdc}`]: 15_000_000n } });
@@ -369,6 +373,130 @@ describe('updateSipaSweeps', () => {
       unswept: 1,
       oldestUnsweptAgeSeconds: 4_000,
     });
+  });
+
+  it('reads deployed table SIPA fees without calling the portal-bound getter', async () => {
+    const tx = broadcast(105, NOW - 4_000, [sweepOf(SIPA_A)]);
+    const store = memoryStore();
+
+    const { client, failures, value } = await run({
+      node: fakeNode({ logs: [tx.log], txs: { [tx.hash]: tx.tx } }),
+      store,
+      balances: { [SIPA_A]: 6n },
+      tables: { [SIPA_A]: TABLE },
+      tableRows: [{ token: TOKEN, portal: PORTAL_B, tip: 2n, depositFee: 4n }],
+    });
+
+    expect(failures).toEqual([]);
+    expect(client.feeReads).toEqual([]);
+    expect(store.state.rows).toEqual([
+      expect.objectContaining({ sipa: SIPA_A, depositFee: '6', forwardingTable: TABLE, status: 'dust' }),
+    ]);
+    expect(value.get('v1')).toEqual({ open: 1, dust: 1, stranded: 0, unswept: 0, oldestUnsweptAgeSeconds: 0 });
+  });
+
+  it('keeps table lookup transport failures visible instead of trying the legacy fee getter', async () => {
+    const error = new Error('RPC unavailable');
+    const tx = broadcast(105, NOW - 60, [sweepOf(SIPA_A)]);
+    const store = memoryStore();
+
+    const { client, failures } = await run({
+      node: fakeNode({ logs: [tx.log], txs: { [tx.hash]: tx.tx } }),
+      store,
+      balances: {},
+      tables: { [SIPA_A]: error },
+    });
+
+    expect(failures).toEqual([{ label: 'v1', error }]);
+    expect(client.feeReads).toEqual([]);
+    expect(store.state.rows).toEqual([]);
+  });
+
+  it('watches listed tokens of an undeployed table SIPA and uses each token fee on later runs', async () => {
+    const tx = broadcast(105, NOW - 60, [
+      {
+        ...deployAndSweepOf(SIPA_D, SIPA_FACTORY, INTENT_D),
+        condition: L1OperationCondition.balance(EthAddress.fromString(TOKEN), EthAddress.fromString(SIPA_D)),
+      },
+    ]);
+    const node = fakeNode({ logs: [tx.log], txs: { [tx.hash]: tx.tx } });
+    const store = memoryStore();
+    const tableRows = [
+      { token: TOKEN, portal: PORTAL_B, tip: 1n, depositFee: 1n },
+      { token: BAD_TOKEN, portal: PORTAL_C, tip: 3n, depositFee: 4n },
+    ];
+    const args = { node, store, tableRows, predicted: { [INTENT_D]: SIPA_D } };
+
+    await run({ ...args, balances: {} });
+    expect(store.state.rows.map(row => [row.token, row.depositFee, row.forwardingTable])).toEqual([
+      [TOKEN, '2', getAddress(TABLE)],
+      [BAD_TOKEN, '7', getAddress(TABLE)],
+    ]);
+
+    await run({ ...args, balances: { [`${SIPA_D}:${BAD_TOKEN}`]: 7n } });
+    const later = await run({ ...args, balances: { [`${SIPA_D}:${BAD_TOKEN}`]: 7n }, nowSeconds: NOW + 4_000 });
+    expect(later.failures).toEqual([]);
+    expect(later.value.get('v1')).toEqual({ open: 1, dust: 1, stranded: 0, unswept: 0, oldestUnsweptAgeSeconds: 0 });
+
+    const changed = await run({
+      ...args,
+      tableRows: [tableRows[0], { ...tableRows[1], depositFee: 2n }],
+      balances: { [`${SIPA_D}:${BAD_TOKEN}`]: 7n },
+      nowSeconds: NOW + 4_100,
+    });
+    expect(changed.value.get('v1')?.unswept).toBe(1);
+    expect(store.state.rows.find(row => row.token === BAD_TOKEN)?.depositFee).toBe('5');
+  });
+
+  it('converts portal-bound registration fees for stablecoin dust instead of treating every balance as sweepable', async () => {
+    const [dai, usdc, usdt] = [MAINNET_DAI, MAINNET_USDC, MAINNET_USDT].map(token => getAddress(token.toString()));
+    const tx = broadcast(105, NOW - 4_000, [sweepOf(SIPA_A, usdc)]);
+    const store = memoryStore();
+    const args = {
+      node: fakeNode({ logs: [tx.log], txs: { [tx.hash]: tx.tx } }),
+      store,
+      label: 'v6',
+      entryOverrides: { chainId: '1', token: dai },
+      code: [usdc],
+      depositFee: 2n * 10n ** 18n,
+      balances: { [`${SIPA_A}:${usdc}`]: 1_000_000n, [`${SIPA_A}:${usdt}`]: 1n },
+    };
+
+    await run(args);
+    const later = await run({ ...args, nowSeconds: NOW + 4_000 });
+    expect(later.failures).toEqual([]);
+    expect(later.value.get('v6')).toEqual({ open: 2, dust: 2, stranded: 0, unswept: 0, oldestUnsweptAgeSeconds: 0 });
+    expect(store.state.rows.find(row => row.token === usdc)?.depositFee).toBe('2000000');
+    expect(store.state.rows.find(row => row.token === usdt)?.depositFee).toBe('2000000');
+  });
+
+  it('normalizes stored legacy stablecoin fees once before refreshing sibling tokens', async () => {
+    const [dai, usdc, usdt] = [MAINNET_DAI, MAINNET_USDC, MAINNET_USDT].map(token => getAddress(token.toString()));
+    const store = memoryStore({
+      rows: [{ ...row(SIPA_A, NOW - 4_000), label: 'v6', token: usdc, depositFee: '2000000000000000000' }],
+    });
+    const args = {
+      node: fakeNode({ logs: [], txs: {} }),
+      store,
+      label: 'v6',
+      entryOverrides: { chainId: '1', token: dai },
+      balances: { [`${SIPA_A}:${usdc}`]: 1_000_000n, [`${SIPA_A}:${dai}`]: 3n * 10n ** 18n },
+    };
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await run(args);
+      expect(result.failures).toEqual([]);
+      expect(store.state.rows).toEqual([
+        expect.objectContaining({ token: usdc, depositFee: '2000000', forwardingTable: ZERO_ADDRESS, status: 'dust' }),
+        expect.objectContaining({
+          token: dai,
+          depositFee: '2000000000000000000',
+          forwardingTable: ZERO_ADDRESS,
+          status: 'sweepable',
+        }),
+        expect.objectContaining({ token: usdt, depositFee: '2000000', forwardingTable: ZERO_ADDRESS }),
+      ]);
+    }
   });
 
   it('attributes a sweep on a shared broadcaster to the entry whose factory recognises the SIPA', async () => {
@@ -418,6 +546,8 @@ async function run(args: {
   entryOverrides?: Record<string, unknown>;
   code?: Address[];
   depositFee?: bigint;
+  tables?: Record<string, Address | Error>;
+  tableRows?: TestTableRow[];
   sipas?: Record<string, SipaFlags>;
 }) {
   const client = fakeClient({
@@ -427,6 +557,8 @@ async function run(args: {
     predicted: args.predicted,
     code: args.code,
     depositFee: args.depositFee,
+    tables: args.tables,
+    tableRows: args.tableRows,
   });
   const result = await updateSipaSweeps({
     client: client as unknown as PublicClient,
@@ -534,6 +666,8 @@ function fakeNode(args: { logs: FakeLog[]; txs: Record<string, FakeTx> }) {
   return node as typeof node & ObserverNode;
 }
 
+type TestTableRow = { token: Address; portal: Address; tip: bigint; depositFee: bigint };
+
 type SipaFlags = { swept: boolean; resweepable: boolean };
 
 function fakeClient(args: {
@@ -543,7 +677,10 @@ function fakeClient(args: {
   predicted?: Record<Hex, Address>;
   code?: Address[];
   depositFee?: bigint;
+  tables?: Record<string, Address | Error>;
+  tableRows?: TestTableRow[];
 }) {
+  const tableRows = args.tableRows ?? [{ token: TOKEN, portal: PORTAL_B, tip: 1n, depositFee: 1n }];
   const feeReads: Address[] = [];
   const strandedReads: Address[] = [];
   const multicallSizes: number[] = [];
@@ -554,6 +691,12 @@ function fakeClient(args: {
     feeReads,
     strandedReads,
     multicallSizes,
+    getContractEvents: (call: { eventName: string }) =>
+      Promise.resolve(
+        call.eventName === 'RowSet'
+          ? tableRows.map((row, index) => ({ args: row, blockNumber: 1n, logIndex: index }))
+          : [],
+      ),
     getCode: (call: { address: Address }) => Promise.resolve(withCode.includes(call.address) ? '0x6001' : '0x'),
     multicall: async (call: { contracts: ContractCall[]; multicallAddress: Address; batchSize: number }) => {
       expect(call.multicallAddress).toBe(MULTICALL3_ADDRESS);
@@ -568,6 +711,21 @@ function fakeClient(args: {
     },
     readContract: (call: ContractCall): Promise<unknown> => {
       switch (call.functionName) {
+        case 'forwardingTable': {
+          const table = args.tables?.[call.address];
+          if (table instanceof Error) {
+            return Promise.reject(table);
+          }
+          return table === undefined
+            ? Promise.reject(new ContractFunctionZeroDataError({ functionName: 'forwardingTable' }))
+            : Promise.resolve(table);
+        }
+        case 'rowFor': {
+          const row = tableRows.find(row => row.token.toLowerCase() === (call.args![0] as string).toLowerCase());
+          return row === undefined
+            ? Promise.reject(new Error('unlisted token'))
+            : Promise.resolve([row.portal, row.tip, row.depositFee, EXECUTOR]);
+        }
         case 'swept':
         case 'resweepable': {
           const flags = flagsOf(call.address);

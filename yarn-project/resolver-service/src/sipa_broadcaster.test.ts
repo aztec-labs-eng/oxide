@@ -6,7 +6,7 @@ import type { ContractInstanceWithAddress } from '@aztec-labs/stdlib/contract';
 import { type ExecutionPayload, TxHash } from '@aztec-labs/stdlib/tx';
 import { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
-import { DepositSubsidyAbi, SipaIntent } from '@oxide/l1-contracts';
+import { DepositSubsidyAbi, MULTICALL3_ADDRESS, SIPAAbi, SipaIntent } from '@oxide/l1-contracts';
 import {
   L1OperationCondition,
   L1OperationConditionKind,
@@ -14,7 +14,7 @@ import {
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { type Address, type Hex, type PublicClient, decodeFunctionData } from 'viem';
+import { type Address, type Hex, type PublicClient, decodeFunctionData, multicall3Abi } from 'viem';
 
 import type { SipaBroadcasterConfig } from './config.js';
 import { record } from './test_helpers.js';
@@ -104,6 +104,9 @@ beforeEach(() => {
     }
     if (functionName === 'TOKEN' && depositSubsidy.equals(EthAddress.fromString(address))) {
       return Promise.resolve(depositToken.toString());
+    }
+    if (functionName === '$allowedTables' && depositSubsidy.equals(EthAddress.fromString(address))) {
+      return Promise.resolve(true);
     }
     if (functionName === 'rowFor') {
       return Promise.resolve([portalA.toString(), 0n, 0n, EthAddress.ZERO.toString()]);
@@ -212,6 +215,9 @@ describe('SipaBroadcaster portal tokens', () => {
       if (functionName === 'TOKEN' && depositSubsidy.equals(EthAddress.fromString(address))) {
         return Promise.resolve(depositToken.toString());
       }
+      if (functionName === '$allowedTables' && depositSubsidy.equals(EthAddress.fromString(address))) {
+        return Promise.resolve(true);
+      }
       if (functionName === 'rowFor') {
         const token = EthAddress.fromString(args?.[0] as string);
         const portal = token.equals(depositToken) ? portalA : portalB;
@@ -271,6 +277,67 @@ describe('SipaBroadcaster sweep operations', () => {
       expect(condition.kind).toBe(L1OperationConditionKind.Balance);
     },
   );
+
+  it.each(['0x', '0x01'] as Hex[])('uses a bare sweep after table permission is revoked (code %s)', async sipaCode => {
+    const broadcaster = createBroadcaster(depositSubsidy, sipaCode);
+    const funded = { ...resolution(portalA), forwardingTable: EthAddress.random() };
+    const originalRead = readContract.getMockImplementation()!;
+    let allowed = true;
+    const permissionReads: Address[] = [];
+    readContract.mockImplementation(args => {
+      if (args.functionName === '$allowedTables') {
+        permissionReads.push(args.args?.[0] as Address);
+        return Promise.resolve(allowed);
+      }
+      return originalRead(args);
+    });
+
+    await broadcaster.broadcast(funded, [depositToken]);
+    expect(subsidizedSweeps()[0].target).toEqual(depositSubsidy);
+
+    allowed = false;
+    sendTx.mockClear();
+    await broadcaster.broadcast(funded, [depositToken]);
+    const [[payload]] = sendTx.mock.calls;
+    const [target, , bytesLen, ...fields] = payload.calls[1].args;
+    const length = Number(bytesLen.toBigInt());
+    const data =
+      `0x${decodeL1OperationCalldata(length, fields.slice(0, Math.ceil(length / 31))).toString('hex')}` as Hex;
+    if (sipaCode === '0x') {
+      expect(EthAddress.fromField(target)).toEqual(EthAddress.fromString(MULTICALL3_ADDRESS));
+      const decoded = decodeFunctionData({ abi: multicall3Abi, data });
+      expect(decoded.functionName).toBe('aggregate3');
+      if (decoded.functionName === 'aggregate3') {
+        expect(EthAddress.fromString(decoded.args[0][1].target)).toEqual(funded.sipa);
+        expect(decodeFunctionData({ abi: SIPAAbi, data: decoded.args[0][1].callData }).functionName).toBe('sweep');
+      }
+    } else {
+      expect(EthAddress.fromField(target)).toEqual(funded.sipa);
+      expect(decodeFunctionData({ abi: SIPAAbi, data }).functionName).toBe('sweep');
+    }
+    expect(permissionReads).toEqual([funded.forwardingTable.toString(), funded.forwardingTable.toString()]);
+  });
+
+  it('retries a failed subsidy table-permission read before broadcasting', async () => {
+    const broadcaster = createBroadcaster(depositSubsidy);
+    const originalRead = readContract.getMockImplementation()!;
+    const failure = new Error('RPC request timed out');
+    let fail = true;
+    readContract.mockImplementation(args => {
+      if (args.functionName === '$allowedTables' && fail) {
+        return Promise.reject(failure);
+      }
+      return originalRead(args);
+    });
+    const funded = resolution(portalA);
+
+    await expect(broadcaster.broadcast(funded, [depositToken])).rejects.toBe(failure);
+    expect(sendTx).not.toHaveBeenCalled();
+
+    fail = false;
+    await broadcaster.broadcast(funded, [depositToken]);
+    expect(subsidizedSweeps()[0].target).toEqual(depositSubsidy);
+  });
 
   it('sweeps a deployed SIPA through the deposit subsidy without a deploy', async () => {
     const broadcaster = createBroadcaster(depositSubsidy);

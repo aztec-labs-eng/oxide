@@ -5,10 +5,11 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { type LogResult, type Tag, queryAllPublicLogsByTags } from '@aztec-labs/stdlib/logs';
 import type { Tx } from '@aztec-labs/stdlib/tx';
 
+import { DepositSIPAAbi } from '@oxide/l1-contracts/abis/DepositSIPA.js';
 import { SIPAAbi } from '@oxide/l1-contracts/abis/SIPA.js';
 import { SIPAFactoryAbi } from '@oxide/l1-contracts/abis/SIPAFactory.js';
-import { depositTokensFor } from '@oxide/l1-contracts/deposit_tokens.js';
-import { readForwardingTableRow } from '@oxide/l1-contracts/forwarding_table.js';
+import { MAINNET_USDC, MAINNET_USDT, depositTokensFor } from '@oxide/l1-contracts/deposit_tokens.js';
+import { getForwardingTableRows, readForwardingTableRow } from '@oxide/l1-contracts/forwarding_table.js';
 import {
   SipaIntent,
   predictSIPA,
@@ -32,7 +33,10 @@ import {
 
 import {
   type Address,
+  BaseError,
   type ContractFunctionParameters,
+  ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
   type PublicClient,
   erc20Abi,
   getAddress,
@@ -126,7 +130,7 @@ export async function updateSipaSweeps(args: {
     }
   }
   pruneProcessedTxs(state);
-  watchEveryDepositToken(state, targets);
+  failures.push(...(await watchEveryDepositToken(args.client, state, targets)));
   failures.push(
     ...(await settleRows({ client: args.client, state, config: args.config, nowSeconds: args.nowSeconds })),
   );
@@ -241,7 +245,8 @@ async function recordOperation(
     ignoreSweep(broadcast, sweep, { event: 'sipa_sweep_token_without_code', why: 'names a token without code' });
     return;
   }
-  const depositFee = await readDepositFee(client, sweep);
+  const table = sweep.deploy?.args.table ?? (await readSipaTable(client, sweep.sipa));
+  const depositFee = await readDepositFee(client, sweep, { table, chainId: entry.chainId });
   addRow(state, {
     label: entry.label,
     sipa: sweep.sipa,
@@ -249,22 +254,65 @@ async function recordOperation(
     firstSeen: broadcast.firstSeen,
     l2TxHash: broadcast.l2TxHash,
     depositFee: depositFee.toString(),
+    forwardingTable: table,
     status: unfunded ? 'unfunded' : 'sweepable',
   });
 }
 
-function watchEveryDepositToken(state: SipaSweepState, targets: BroadcastTarget[]): void {
+async function watchEveryDepositToken(
+  client: PublicClient,
+  state: SipaSweepState,
+  targets: BroadcastTarget[],
+): Promise<LabelFailure[]> {
   const entries = targets.flatMap(target => target.entries);
+  const failures: LabelFailure[] = [];
+  const seen = new Set<string>();
+  const tables = new Map<Address, ReturnType<typeof getForwardingTableRows>>();
   for (const row of [...state.rows]) {
     const entry = entries.find(candidate => candidate.label === row.label);
-    if (entry === undefined) {
+    if (entry === undefined || seen.has(row.sipa.toLowerCase())) {
       continue;
     }
-    for (const token of depositTokensFor(entry.chainId, EthAddress.fromString(entry.token))) {
-      const address = getAddress(token.toString());
-      if (!state.rows.some(existing => existing.sipa === row.sipa && sameAddress(existing.token, address))) {
-        state.rows.push({ ...row, token: address, depositFee: '0', status: 'unfunded' });
+    seen.add(row.sipa.toLowerCase());
+    try {
+      const table = row.forwardingTable ?? (await readSipaTable(client, row.sipa));
+      let tokens: { token: Address; fee: bigint }[];
+      if (!sameAddress(table, zeroAddress)) {
+        let rows = tables.get(table);
+        if (rows === undefined) {
+          rows = getForwardingTableRows(client, table);
+          tables.set(table, rows);
+        }
+        tokens = (await rows).map(listed => ({ token: listed.token, fee: listed.tip + listed.depositFee }));
+      } else {
+        const feeToken = row.forwardingTable === undefined ? zeroAddress : row.token;
+        tokens = depositTokensFor(entry.chainId, EthAddress.fromString(entry.token)).map(token => ({
+          token: getAddress(token.toString()),
+          fee: legacyFeeInToken(depositFeeIn(row), entry.chainId, { from: feeToken, to: token.toString() }),
+        }));
       }
+      updateWatchedTokens(state, { ...row, forwardingTable: table }, tokens);
+    } catch (error) {
+      failures.push(labelFailure(entry.label, error));
+    }
+  }
+  return failures;
+}
+
+function updateWatchedTokens(
+  state: SipaSweepState,
+  row: SipaSweepRow,
+  tokens: { token: Address; fee: bigint }[],
+): void {
+  for (const { token, fee } of tokens) {
+    const existing = state.rows.find(
+      candidate => sameAddress(candidate.sipa, row.sipa) && sameAddress(candidate.token, token),
+    );
+    if (existing === undefined) {
+      state.rows.push({ ...row, token, depositFee: fee.toString(), status: 'unfunded' });
+    } else {
+      existing.forwardingTable = row.forwardingTable;
+      existing.depositFee = fee.toString();
     }
   }
 }
@@ -361,16 +409,43 @@ async function hasCode(client: PublicClient, address: Address): Promise<boolean>
   return code !== undefined && code !== '0x';
 }
 
-async function readDepositFee(client: PublicClient, sweep: SipaSweepTarget): Promise<bigint> {
-  const table = sweep.deploy?.args.table;
-  if (table && table !== zeroAddress) {
-    const row = await readForwardingTableRow(client, table, sweep.token).catch(() => undefined);
-    if (row) {
-      return row.tip + row.depositFee;
+async function readSipaTable(client: PublicClient, sipa: Address): Promise<Address> {
+  try {
+    return await client.readContract({ address: sipa, abi: DepositSIPAAbi, functionName: 'forwardingTable' });
+  } catch (error) {
+    const cause =
+      error instanceof BaseError
+        ? error.walk(
+            cause => cause instanceof ContractFunctionRevertedError || cause instanceof ContractFunctionZeroDataError,
+          )
+        : error;
+    if (cause instanceof ContractFunctionRevertedError || cause instanceof ContractFunctionZeroDataError) {
+      return zeroAddress;
     }
+    throw error;
+  }
+}
+
+async function readDepositFee(
+  client: PublicClient,
+  sweep: SipaSweepTarget,
+  { table, chainId }: { table: Address; chainId: bigint },
+): Promise<bigint> {
+  if (!sameAddress(table, zeroAddress)) {
+    const row = await readForwardingTableRow(client, table, sweep.token);
+    return row.tip + row.depositFee;
   }
   const address = sweep.deploy?.args.implementation ?? sweep.sipa;
-  return client.readContract({ address, abi: SIPAAbi, functionName: 'depositFee' });
+  const fee = await client.readContract({ address, abi: SIPAAbi, functionName: 'depositFee' });
+  return legacyFeeInToken(fee, chainId, { from: zeroAddress, to: sweep.token });
+}
+
+function legacyFeeInToken(fee: bigint, chainId: bigint, { from, to }: { from: string; to: string }): bigint {
+  const scale = (token: string) =>
+    chainId === 1n && [MAINNET_USDC, MAINNET_USDT].some(stable => sameAddress(stable.toString(), token))
+      ? 10n ** 12n
+      : 1n;
+  return (fee * scale(from)) / scale(to);
 }
 
 function addRow(state: SipaSweepState, row: SipaSweepRow): void {

@@ -89,7 +89,7 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
 
     const sweeps = await getSipaSweeps(publicClient, sipa, sweepFromBlock);
     for (const sweep of sweeps) {
-      if (sweep.portal && sweep.portal.toLowerCase() !== resolverOperator.oxidePortal.toLowerCase()) {
+      if (sweep.portal && sweep.portal.toLowerCase() !== ctx.portal.address.toString().toLowerCase()) {
         continue;
       }
       const inboxIndex = new Fr(sweep.index);

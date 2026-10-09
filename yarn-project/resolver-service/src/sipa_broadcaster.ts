@@ -111,7 +111,7 @@ export class SipaBroadcaster {
           token.toString() as Address,
         );
         const portal = EthAddress.fromString(row.portal);
-        return { token, portal, subsidy: await this.#subsidyFor(token, portal) };
+        return { token, portal, subsidy: await this.#subsidyFor(token, portal, table) };
       }),
     );
     const l2Tokens = await Promise.all(
@@ -192,8 +192,8 @@ export class SipaBroadcaster {
     return token;
   }
 
-  /** The configured subsidy when it pays this token into this portal; otherwise a bare sweep. */
-  async #subsidyFor(token: EthAddress, portal: EthAddress): Promise<EthAddress | undefined> {
+  /** The configured subsidy when it accepts this table, token and portal; otherwise a bare sweep. */
+  async #subsidyFor(token: EthAddress, portal: EthAddress, table: EthAddress): Promise<EthAddress | undefined> {
     const depositSubsidy = this.config.depositSubsidy;
     if (!depositSubsidy) {
       return undefined;
@@ -214,8 +214,15 @@ export class SipaBroadcaster {
         }),
       ),
     };
-    return this.subsidyBinding.portal.equals(portal) && this.subsidyBinding.token.equals(token)
-      ? depositSubsidy
-      : undefined;
+    if (!this.subsidyBinding.portal.equals(portal) || !this.subsidyBinding.token.equals(token)) {
+      return undefined;
+    }
+    const allowed = await this.deps.publicClient.readContract({
+      address: depositSubsidy.toString() as Address,
+      abi: DepositSubsidyAbi,
+      functionName: '$allowedTables',
+      args: [table.toString() as Address],
+    });
+    return allowed ? depositSubsidy : undefined;
   }
 }

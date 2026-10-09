@@ -9,7 +9,7 @@ import type { TransferEventStore } from '@oxide/watcher-lib/event-store';
 import type { TransferIngester } from '@oxide/watcher-lib/ingester';
 import { type SipaScreener, UnscreenableSipaError } from '@oxide/watcher-lib/sanctions';
 
-import { type Address, type PublicClient, erc20Abi } from 'viem';
+import { type Address, BaseError, ContractFunctionRevertedError, type PublicClient, erc20Abi } from 'viem';
 
 import type { ResolverConfig } from './config.js';
 import { dayFromTimestamp } from './day.js';
@@ -194,6 +194,7 @@ export class SIPAWatcher {
    */
   async #fundedTokens(record: ResolutionRecord): Promise<EthAddress[]> {
     const { config, publicClient } = this.deps;
+    const table = record.forwardingTable ?? config.forwardingTableAddress;
     const balances = await Promise.all(
       config.depositTokens.map(token =>
         publicClient.readContract({
@@ -204,7 +205,7 @@ export class SIPAWatcher {
         }),
       ),
     );
-    if (!config.forwardingTableAddress) {
+    if (!table) {
       return config.depositTokens.filter((_, i) => balances[i] > 0n);
     }
     const thresholds = await Promise.all(
@@ -212,12 +213,22 @@ export class SIPAWatcher {
         try {
           const row = await readForwardingTableRow(
             publicClient,
-            config.forwardingTableAddress.toString() as Address,
+            table.toString() as Address,
             token.toString() as Address,
           );
           return row.tip + row.depositFee;
-        } catch {
-          return undefined;
+        } catch (error) {
+          const reverted =
+            error instanceof BaseError
+              ? error.walk(cause => cause instanceof ContractFunctionRevertedError)
+              : undefined;
+          if (
+            reverted instanceof ContractFunctionRevertedError &&
+            reverted.data?.errorName === 'ForwardingTable__TokenNotListed'
+          ) {
+            return undefined;
+          }
+          throw error;
         }
       }),
     );

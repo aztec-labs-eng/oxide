@@ -310,6 +310,7 @@ export async function resolveChainResources(
         l2TokenId: l2TokenResourceId(version),
       }),
       sipaFactoryId: external.sipaFactory,
+      forwardingTableId: external.forwardingTable,
       readOnlySipaFactory: 'mode' in spec.contracts && Boolean(spec.contracts.existing?.sipaFactory),
     });
     ids.set(version, { ...tupleIds, teeRegistry: teeRegistryId });

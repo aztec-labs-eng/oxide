@@ -168,6 +168,7 @@ export function addL1Resources(
     clients: () => Promise<TupleClients>;
     externalDependencies: Record<TupleNode, string[]>;
     sipaFactoryId: string;
+    forwardingTableId: string;
     readOnlySipaFactory?: boolean;
   },
 ): { contracts: Record<TupleNode, string>; bindings: string[] } {
@@ -262,6 +263,7 @@ export function addL1Resources(
           ...call.dependencies.map(dep => contracts[dep]),
           ...call.after.map(id),
           ...(call.functionName === 'bless' ? [options.sipaFactoryId] : []),
+          ...(call.address === i.forwardingTable ? [options.forwardingTableId] : []),
         ].sort(),
         inputs: {
           chainId: i.chainId,
@@ -276,7 +278,10 @@ export function addL1Resources(
           state: status.observed,
           ...(status.observed === null
             ? {
-                recoveryAfter: call.dependencies.map(dep => contracts[dep]),
+                recoveryAfter: [
+                  ...call.dependencies.map(dep => contracts[dep]),
+                  ...(call.address === i.forwardingTable ? [options.forwardingTableId] : []),
+                ],
                 recoveryStates: [
                   call.functionName === 'setDepositConfig'
                     ? ['0', '0', '0', '0', '0']

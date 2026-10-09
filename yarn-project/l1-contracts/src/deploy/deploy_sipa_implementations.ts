@@ -1,4 +1,4 @@
-import type { Address, PublicClient, WalletClient } from 'viem';
+import { type Address, type PublicClient, type WalletClient, zeroAddress } from 'viem';
 
 import {
   DepositSIPAAbi,
@@ -9,6 +9,7 @@ import {
   UpdateMetadataSIPAAbi,
   UpdateMetadataSIPABytecode,
 } from '../artifacts.js';
+import { SipaIntent, readSIPAImplementation, readTableSIPAImplementation } from '../sipa_factory.js';
 import { deployContract } from './deploy_contract.js';
 
 /**
@@ -83,7 +84,7 @@ export function deployUpdateMetadataSIPA(
   return deployContract(walletClient, publicClient, UpdateMetadataSIPAAbi, UpdateMetadataSIPABytecode, [nameRegistry]);
 }
 
-/** Deploy and bless all three intent implementations on a factory that supports metadata updates. */
+/** Reuse the factory's implementations and deploy and bless only the missing intents. */
 export async function deploySIPAImplementations(
   walletClient: WalletClient,
   publicClient: PublicClient,
@@ -96,26 +97,58 @@ export async function deploySIPAImplementations(
     metadataUpdateFee?: bigint;
   },
 ): Promise<SIPAImplementations> {
-  const depositSIPAImplementation = await deployDepositSIPA(walletClient, publicClient);
-  const registrationSIPAImplementation = await deployRegistrationSIPA(
-    walletClient,
-    publicClient,
-    args.portal,
-    args.nameRegistry,
-    args.registrationFee ?? REGISTRATION_SWEEP_FEE,
+  let [depositSIPAImplementation, registrationSIPAImplementation, updateMetadataSIPAImplementation] = await Promise.all(
+    [
+      readTableSIPAImplementation(publicClient, args.sipaFactory, SipaIntent.Deposit),
+      readSIPAImplementation(publicClient, args.sipaFactory, args.portal, SipaIntent.Registration),
+      readTableSIPAImplementation(publicClient, args.sipaFactory, SipaIntent.UpdateMetadata),
+    ],
   );
+  const registrationFee = args.registrationFee ?? REGISTRATION_SWEEP_FEE;
 
-  const updateMetadataSIPAImplementation = await deployUpdateMetadataSIPA(
-    walletClient,
-    publicClient,
-    args.nameRegistry,
-  );
-  for (const implementation of [
-    depositSIPAImplementation,
-    registrationSIPAImplementation,
-    updateMetadataSIPAImplementation,
-  ]) {
-    await blessSIPAImplementation(walletClient, publicClient, args.sipaFactory, implementation);
+  for (const implementation of [registrationSIPAImplementation, updateMetadataSIPAImplementation]) {
+    if (implementation === zeroAddress) {
+      continue;
+    }
+    const nameRegistry = await publicClient.readContract({
+      address: implementation,
+      abi: RegistrationSIPAAbi,
+      functionName: 'NAME_REGISTRY',
+    });
+    if (nameRegistry.toLowerCase() !== args.nameRegistry.toLowerCase()) {
+      throw new Error(
+        `SIPA implementation ${implementation} uses NameRegistry ${nameRegistry}, not ${args.nameRegistry}`,
+      );
+    }
+  }
+  if (registrationSIPAImplementation !== zeroAddress) {
+    const fee = await publicClient.readContract({
+      address: registrationSIPAImplementation,
+      abi: RegistrationSIPAAbi,
+      functionName: 'DEPOSIT_FEE',
+    });
+    if (fee !== registrationFee) {
+      throw new Error(`Registration SIPA ${registrationSIPAImplementation} uses fee ${fee}, not ${registrationFee}`);
+    }
+  }
+
+  if (depositSIPAImplementation === zeroAddress) {
+    depositSIPAImplementation = await deployDepositSIPA(walletClient, publicClient);
+    await blessSIPAImplementation(walletClient, publicClient, args.sipaFactory, depositSIPAImplementation);
+  }
+  if (registrationSIPAImplementation === zeroAddress) {
+    registrationSIPAImplementation = await deployRegistrationSIPA(
+      walletClient,
+      publicClient,
+      args.portal,
+      args.nameRegistry,
+      registrationFee,
+    );
+    await blessSIPAImplementation(walletClient, publicClient, args.sipaFactory, registrationSIPAImplementation);
+  }
+  if (updateMetadataSIPAImplementation === zeroAddress) {
+    updateMetadataSIPAImplementation = await deployUpdateMetadataSIPA(walletClient, publicClient, args.nameRegistry);
+    await blessSIPAImplementation(walletClient, publicClient, args.sipaFactory, updateMetadataSIPAImplementation);
   }
 
   return { depositSIPAImplementation, registrationSIPAImplementation, updateMetadataSIPAImplementation };

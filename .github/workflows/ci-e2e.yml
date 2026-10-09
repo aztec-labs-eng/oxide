@@ -309,6 +309,7 @@ jobs:
           - account
           - e2e_deposit_l1_operation_relayer
           - e2e_deposit_subsidy
+          - e2e_multi_token_sipa
           - e2e_l1_operation_relayer_submission
           - e2e_l1_operation_refunds
           - e2e_registration_relayer_submission

@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
-import { type Hex, concatHex, keccak256, zeroHash } from 'viem';
+import { type Hex, type PublicClient, concatHex, keccak256, zeroHash } from 'viem';
 
-import { CREATE2_DEPLOYER, TUPLE_NODES, type TupleInputs, predictTuple, tupleSalt } from './l1_tuple.js';
+import { CREATE2_DEPLOYER, TUPLE_NODES, type TupleInputs, predictTuple, readBindings, tupleSalt } from './l1_tuple.js';
 
 const A = (n: number): `0x${string}` => `0x${n.toString(16).padStart(40, '0')}`;
 const INPUTS: TupleInputs = {
@@ -116,5 +116,40 @@ describe('predictTuple', () => {
       expect(code.toLowerCase()).toContain(p.addresses[lib].slice(2).toLowerCase());
       expect(code).not.toContain('__$');
     }
+  });
+});
+
+describe('forwarding-table beneficiary binding', () => {
+  it('detects a deployer beneficiary even when the row is already correct', async () => {
+    const predicted = predictTuple(INPUTS).addresses;
+    let beneficiary = INPUTS.owner;
+    const client = {
+      getCode: ({ address }: { address: string }) =>
+        Promise.resolve([INPUTS.forwardingTable, predicted.portal].includes(address as `0x${string}`) ? '0x01' : '0x'),
+      readContract: ({ functionName }: { functionName: string }) => {
+        if (functionName === '$beneficiary') {
+          return Promise.resolve(beneficiary);
+        }
+        if (functionName === 'owner') {
+          return Promise.resolve(INPUTS.owner);
+        }
+        if (functionName === 'rowFor') {
+          return Promise.resolve([predicted.portal, INPUTS.depositTip, INPUTS.depositFee, beneficiary]);
+        }
+        throw new Error(`Unexpected read ${functionName}`);
+      },
+    } as unknown as PublicClient;
+    const before = await readBindings(client, INPUTS, predicted);
+    expect(before.find(binding => binding.name === 'forwardingTable.setRow')?.done).toBe(true);
+    expect(before.find(binding => binding.name === 'forwardingTable.setBeneficiary')).toMatchObject({
+      done: false,
+      observed: INPUTS.owner,
+    });
+    beneficiary = predicted.fpcFunder;
+    const after = await readBindings(client, INPUTS, predicted);
+    expect(after.find(binding => binding.name === 'forwardingTable.setBeneficiary')).toMatchObject({
+      done: true,
+      observed: predicted.fpcFunder.toLowerCase(),
+    });
   });
 });

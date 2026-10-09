@@ -6,13 +6,13 @@ import { createLogger } from '@aztec-labs/foundation/log';
 
 import {
   MULTICALL3_ADDRESS,
-  PORTAL_BOUND_SIPA_TABLE,
   SIPAAbi,
   SIPAFactoryAbi,
   TestERC20Abi,
   TestERC20Bytecode,
   accountPersonalSignHash,
   deployContract,
+  deployForwardingTable,
   deployMockLegacyDepositPool,
   deployMockPortal,
   deployNameRegistry,
@@ -84,6 +84,7 @@ describe('sipa recovery', () => {
   let account: Address;
   let sipaFactory: Address;
   let depositSIPAImplementation: Address;
+  let forwardingTable: Address;
   let token: Address;
 
   const r1Scalar = hashToScalar('sipa-recovery-r1', P256_N);
@@ -120,7 +121,7 @@ describe('sipa recovery', () => {
           publicClient,
           sipaFactory,
           depositSIPAImplementation,
-          PORTAL_BOUND_SIPA_TABLE,
+          forwardingTable,
           intentHash,
           recoveryCommitment.toString() as Hex,
           ROLLUP_VERSION,
@@ -130,6 +131,7 @@ describe('sipa recovery', () => {
           computeSIPAAddress({
             sipaFactory: EthAddress.fromString(sipaFactory),
             implementation: EthAddress.fromString(depositSIPAImplementation),
+            table: EthAddress.fromString(forwardingTable),
             intentHash: Buffer.from(intentHash.slice(2), 'hex'),
             recoveryCommitment,
             rollupVersion: ROLLUP_VERSION,
@@ -143,6 +145,7 @@ describe('sipa recovery', () => {
       computeSIPAAddress({
         sipaFactory: EthAddress.fromString(sipaFactory),
         implementation: EthAddress.fromString(depositSIPAImplementation),
+        table: EthAddress.fromString(forwardingTable),
         intentHash: Buffer.from(intentHash.slice(2), 'hex'),
         recoveryCommitment: rejected,
         rollupVersion: ROLLUP_VERSION,
@@ -154,7 +157,7 @@ describe('sipa recovery', () => {
         publicClient,
         sipaFactory,
         depositSIPAImplementation,
-        PORTAL_BOUND_SIPA_TABLE,
+        forwardingTable,
         intentHash,
         rejected.toString() as Hex,
         ROLLUP_VERSION,
@@ -347,10 +350,17 @@ describe('sipa recovery', () => {
   });
 
   async function deploySipaStack(): Promise<void> {
-    // Recovery never reaches the portal, so the mock is only there to give the implementations a version to pin.
+    // Recovery never reaches the portal. Registration uses the mock; deposit SIPAs commit to an empty table.
     const portal = await deployMockPortal(deployerWallet, publicClient, MOCK_PORTAL_UNDERLYING, ROLLUP_VERSION);
     const nameRegistry = await deployNameRegistry(deployerWallet, publicClient, deployer.address, deployer.address);
     sipaFactory = await deploySIPAFactory(deployerWallet, publicClient, deployer.address);
+    forwardingTable = await deployForwardingTable(
+      deployerWallet,
+      publicClient,
+      deployer.address,
+      ROLLUP_VERSION,
+      deployer.address,
+    );
     ({ depositSIPAImplementation } = await deploySIPAImplementations(deployerWallet, publicClient, {
       sipaFactory,
       portal,
@@ -368,7 +378,7 @@ describe('sipa recovery', () => {
       publicClient,
       sipaFactory,
       depositSIPAImplementation,
-      PORTAL_BOUND_SIPA_TABLE,
+      forwardingTable,
       intentHash,
       recoveryCommitment,
       ROLLUP_VERSION,
@@ -379,14 +389,7 @@ describe('sipa recovery', () => {
         address: sipaFactory,
         abi: SIPAFactoryAbi,
         functionName: 'deploySIPA',
-        args: [
-          depositSIPAImplementation,
-          PORTAL_BOUND_SIPA_TABLE,
-          intentHash,
-          recoveryCommitment,
-          ROLLUP_VERSION,
-          true,
-        ],
+        args: [depositSIPAImplementation, forwardingTable, intentHash, recoveryCommitment, ROLLUP_VERSION, true],
         account: deployer,
         chain: foundry,
       }),

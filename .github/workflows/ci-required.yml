@@ -69,6 +69,7 @@ jobs:
               { name: 'e2e: account' },
               { name: 'e2e: e2e_deposit_l1_operation_relayer' },
               { name: 'e2e: e2e_deposit_subsidy' },
+              { name: 'e2e: e2e_multi_token_sipa' },
               { name: 'e2e: e2e_l1_operation_relayer_submission' },
               { name: 'e2e: e2e_l1_operation_refunds' },
               { name: 'e2e: e2e_registration_relayer_submission' },

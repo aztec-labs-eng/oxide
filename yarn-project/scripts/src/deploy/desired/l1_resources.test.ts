@@ -85,6 +85,10 @@ function tuple(client: PublicClient, existing?: Existing): Resources {
     declaration: { id: 'external/sipaFactory', kind: 'external', operation: 'read', dependencies: [], inputs: {} },
     observe: () => ({ state: null, complete: true, delta: null }),
   });
+  resources.add({
+    declaration: { id: 'external/forwardingTable', kind: 'external', operation: 'read', dependencies: [], inputs: {} },
+    observe: () => ({ state: null, complete: true, delta: null }),
+  });
   addL1Resources(resources, {
     ...(existing ? { existing } : {}),
     inputs: INPUTS,
@@ -99,11 +103,23 @@ function tuple(client: PublicClient, existing?: Existing): Resources {
       string[]
     >,
     sipaFactoryId: 'external/sipaFactory',
+    forwardingTableId: 'external/forwardingTable',
   });
   return resources;
 }
 
 describe('addL1Resources', () => {
+  it('binds the fee beneficiary after the table and funder exist and before enabling rows', () => {
+    const resources = tuple({} as PublicClient);
+    const beneficiary = resources.byId.get('labels/v10/bindings/forwardingTable.setBeneficiary')!;
+    const row = resources.byId.get('labels/v10/bindings/forwardingTable.setRow')!;
+    expect(beneficiary.declaration.dependencies).toContain('external/forwardingTable');
+    expect(beneficiary.declaration.dependencies).toContain(
+      `l1/fpcFunder/${PREDICTED.addresses.fpcFunder.toLowerCase()}`,
+    );
+    expect(row.declaration.dependencies).toContain(beneficiary.declaration.id);
+  });
+
   it('declares a label tuple that a saved plan accepts', () => {
     const resources = tuple({} as PublicClient);
     const nodes: PlannedNode[] = [...resources.byId.values()].map(resource => ({

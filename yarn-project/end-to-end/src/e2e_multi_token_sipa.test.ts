@@ -10,13 +10,17 @@ import {
   SIPAAbi,
   TestERC20Abi,
   TestERC20Bytecode,
+  accountPersonalSignHash,
+  deployAccount,
+  deployOxideAccountFactory,
+  encodeDeploySIPA,
   encodeSweep,
 } from '@oxide/l1-contracts';
 import { encodeSipaRecoverERC20, sipaERC20RecoveryDigest } from '@oxide/l1-contracts/sipa_recovery.js';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 
-import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
+import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { type Address, type Hex, type PublicClient, createPublicClient, http, keccak256 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
@@ -28,7 +32,7 @@ import {
   findSweepReceipts,
   prepareSipa,
 } from './test_utils/deposit/deposit_l1.js';
-import { deploy, getL1RpcUrl, waitForL1 } from './test_utils/l1/l1.js';
+import { deploy, expectContractCode, getL1RpcUrl, waitForL1 } from './test_utils/l1/l1.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
@@ -55,6 +59,7 @@ describe('e2e_multi_token_sipa', () => {
   let recipient: AztecAddress;
   let recoverySalt: Fr;
   let recoveryCommitment: Fr;
+  let recoveryAccount: Address;
   let rollupVersion: bigint;
 
   jest.setTimeout(TIMEOUT);
@@ -67,8 +72,16 @@ describe('e2e_multi_token_sipa', () => {
     const l1RpcUrl = getL1RpcUrl(rollupSetup);
     publicClient = createPublicClient({ chain: foundry, transport: http(l1RpcUrl), ccipRead: false });
     recipient = accounts[1];
+    const accountFactory = await deployOxideAccountFactory(l1Client, publicClient);
+    ({ account: recoveryAccount } = await deployAccount(
+      l1Client,
+      publicClient,
+      accountFactory,
+      l1Client.account.address,
+      { waitForReceipt: true },
+    ));
     recoverySalt = Fr.random();
-    recoveryCommitment = deriveRecoveryCommitment(recoverySalt, EthAddress.fromString(l1Client.account.address));
+    recoveryCommitment = deriveRecoveryCommitment(recoverySalt, EthAddress.fromString(recoveryAccount));
 
     const broadcaster = (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
     l1 = await deployDepositL1(l1Client, {
@@ -110,13 +123,28 @@ describe('e2e_multi_token_sipa', () => {
   it(
     'sweeps two listed tokens from one SIPA into their own portals, and recovers an unlisted token',
     async () => {
-      const { sipa, intentData } = await prepareSipa(publicClient, l1, {
+      const { sipa, intentHash, intentData } = await prepareSipa(publicClient, l1, {
         recipient,
         recoveryCommitment,
         rollupVersion,
       });
       await waitForL1(l1Client, await tokenA.write.transfer([sipa, DEPOSIT_AMOUNT]));
       await waitForL1(l1Client, await tokenB.write.transfer([sipa, DEPOSIT_AMOUNT]));
+      await waitForL1(
+        l1Client,
+        await l1Client.sendTransaction({
+          to: l1.sipaFactory,
+          data: encodeDeploySIPA({
+            implementation: l1.depositSIPAImplementation,
+            table: l1.forwardingTable,
+            intentHash,
+            recoveryCommitment: recoveryCommitment.toString() as Hex,
+            rollupVersion,
+            resweepable: true,
+          }),
+        }),
+      );
+      await expectContractCode(l1Client, sipa);
 
       const sweep = async (token: Address) => {
         await waitForL1(
@@ -153,7 +181,7 @@ describe('e2e_multi_token_sipa', () => {
         publicClient.simulateContract({
           account: l1Client.account,
           address: sipa,
-          abi: SIPAAbi,
+          abi: [...SIPAAbi, ...ForwardingTableAbi],
           functionName: 'sweep',
           args: [unlisted, l1.operationExecutor, intentData, '0x'],
         }),
@@ -161,19 +189,20 @@ describe('e2e_multi_token_sipa', () => {
 
       const target = privateKeyToAccount(keccak256('0x01')).address;
       const nonce = keccak256('0x02');
-      const digest = sipaERC20RecoveryDigest(sipa, BigInt(foundry.id), target, unlisted, nonce);
+      const chainId = await publicClient.getChainId();
+      const digest = sipaERC20RecoveryDigest(sipa, BigInt(chainId), target, unlisted, nonce);
       const signer = l1Client.account;
       if (!signer || !('sign' in signer) || signer.sign === undefined) {
         throw new Error('L1 client account cannot sign a recovery digest');
       }
-      const signature = await signer.sign({ hash: digest });
+      const signature = await signer.sign({ hash: accountPersonalSignHash(recoveryAccount, chainId, digest) });
       await waitForL1(
         l1Client,
         await l1Client.sendTransaction({
           to: sipa,
           data: encodeSipaRecoverERC20({
             sharedSecretSalt: recoverySalt.toString() as Hex,
-            account: l1Client.account.address,
+            account: recoveryAccount,
             signature,
             target,
             token: unlisted,

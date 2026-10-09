@@ -12,6 +12,7 @@ export interface SipaSweepRow {
   firstSeen: number;
   l2TxHash: string;
   depositFee?: string;
+  forwardingTable?: Address;
   status: SipaSweepStatus;
 }
 
