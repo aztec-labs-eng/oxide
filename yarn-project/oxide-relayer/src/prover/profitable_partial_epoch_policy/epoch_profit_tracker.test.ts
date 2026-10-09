@@ -139,6 +139,7 @@ describe('EpochProfitTracker', () => {
     portals = [portal],
     firstProverCaptureGas = NO_CAPTURE_GAS,
     priceOracle = oracleWith(),
+    maxFeePerGasCap?: bigint,
   ) =>
     new EpochProfitTracker({
       discoverer: { discover } as any,
@@ -147,6 +148,7 @@ describe('EpochProfitTracker', () => {
       priceOracle,
       getEffectiveGasPriceWei,
       getClaimMaxFeePerGasWei,
+      maxFeePerGasCap,
       submitEpochProofGasModel,
       claimProverTipsGasModel,
       firstProverCaptureGas,
@@ -411,6 +413,37 @@ describe('EpochProfitTracker', () => {
       expect(decision.submit).toBe(false);
       expect(decision.details?.claimCount).toBe(0);
       expect(decision.details?.totalRewardValue).toBe(0n);
+    });
+
+    it('declines a proof without pricing it while the max fee per gas is above the cap', async () => {
+      const tracker = makeTracker(
+        0n,
+        EPOCH_GAS_MODEL,
+        CLAIM_GAS_MODEL,
+        [portal],
+        NO_CAPTURE_GAS,
+        oracleWith(),
+        CLAIM_MAX_FEE_PER_GAS_WEI - 1n,
+      );
+      const decision = await tracker.evaluate(EpochNumber(1), checkpoints(1));
+
+      expect(decision).toEqual({ submit: false, reason: 'max fee per gas above the cap' });
+      expect(quotedClaimCounts).toEqual([]);
+    });
+
+    it('submits a proof when the max fee per gas is at the cap', async () => {
+      const tracker = makeTracker(
+        0n,
+        EPOCH_GAS_MODEL,
+        CLAIM_GAS_MODEL,
+        [portal],
+        NO_CAPTURE_GAS,
+        oracleWith(),
+        CLAIM_MAX_FEE_PER_GAS_WEI,
+      );
+      const decision = await tracker.evaluate(EpochNumber(1), checkpoints(1));
+
+      expect(decision.submit).toBe(true);
     });
   });
 

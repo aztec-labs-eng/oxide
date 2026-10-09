@@ -59,7 +59,7 @@ export async function startEpochProofs(
   try {
     const deployments = portals.map(portal => portal.deployment);
     if (config.proverNodeUrl) {
-      services.push(await startEarlyProofStarter(config, deployments, client, priceOracle));
+      services.push(await startEarlyProofStarter(config, deployments, client, priceOracle, l1TxQueue.maxFeePerGasCap));
     }
     services.push(await startProverClaimCollector(config, deployments, client, l1TxQueue, priceOracle, teeSigner));
   } catch (error) {

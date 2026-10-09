@@ -36,6 +36,7 @@ export interface ProfitablePartialEpochProofStarterConfig {
   earlySubmitPolicy?: Partial<EarlySubmitPolicy>;
   submitEpochProofGasModel?: SubmitEpochProofGasModel;
   claimProverTipsGasModel?: ClaimProverTipsGasModel;
+  maxFeePerGasCap?: bigint;
   fromBlock?: BlockNumber;
   pollingIntervalMS?: number;
   onError?: (error: unknown) => void | Promise<void>;
@@ -71,6 +72,7 @@ export class ProfitablePartialEpochProofStarter {
       earlySubmitPolicy: config.earlySubmitPolicy,
       submitEpochProofGasModel: config.submitEpochProofGasModel,
       claimProverTipsGasModel: config.claimProverTipsGasModel,
+      maxFeePerGasCap: config.maxFeePerGasCap,
     });
 
     const starter = await PartialEpochProofStarter.create({

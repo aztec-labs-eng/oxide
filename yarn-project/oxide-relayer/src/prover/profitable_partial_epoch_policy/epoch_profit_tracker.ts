@@ -11,6 +11,7 @@ import {
   submitEpochProofGas,
 } from '@oxide/oxide-client/partial_epoch_proof_profit.js';
 
+import { isAboveMaxFeePerGas } from '../../l1/l1_tx_queue.js';
 import { type PriceOracle, tokenToUsd, weiToUsd } from '../../price_oracle/price_oracle.js';
 import { selectProfitableBatch } from '../batch_selection.js';
 import { ProverClaimDiscoverer } from '../prover_claim_lib/prover_claim_discoverer.js';
@@ -54,6 +55,11 @@ export interface EpochProfitTrackerOptions {
    * price, as the submitter does, so that it counts only the claims that the submitter will send.
    */
   getClaimMaxFeePerGasWei: () => Promise<bigint>;
+  /**
+   * The operator cap on `maxFeePerGas`. The claim batch submitter sends no claims while the fee is above it, so the
+   * tracker does not start a proof then. No cap when unset.
+   */
+  maxFeePerGasCap?: bigint;
   submitEpochProofGasModel: SubmitEpochProofGasModel;
   claimProverTipsGasModel: ClaimProverTipsGasModel;
   firstProverCaptureGas: bigint;
@@ -107,7 +113,21 @@ export class EpochProfitTracker {
       return { submit: false, reason: 'no claimable tips' };
     }
 
-    const { estimate, submit } = await this.computeProfit(uncovered, checkpoints.length);
+    // One price for the whole evaluation.
+    const [ethPrice, effectiveGasPriceWei, claimMaxFeePerGasWei] = await Promise.all([
+      this.options.priceOracle.getEthPrice(),
+      this.options.getEffectiveGasPriceWei(),
+      this.options.getClaimMaxFeePerGasWei(),
+    ]);
+    if (isAboveMaxFeePerGas(this.options, claimMaxFeePerGasWei)) {
+      return { submit: false, reason: 'max fee per gas above the cap' };
+    }
+
+    const { estimate, submit } = await this.computeProfit(uncovered, checkpoints.length, {
+      ethPrice,
+      effectiveGasPriceWei,
+      claimMaxFeePerGasWei,
+    });
 
     return {
       submit,
@@ -177,7 +197,9 @@ export class EpochProfitTracker {
   private async computeProfit(
     claims: DiscoveredClaim[],
     checkpointCount: number,
+    prices: { ethPrice: bigint; effectiveGasPriceWei: bigint; claimMaxFeePerGasWei: bigint },
   ): Promise<{ estimate: ProverProfitEstimate; submit: boolean }> {
+    const { ethPrice, effectiveGasPriceWei, claimMaxFeePerGasWei } = prices;
     const byPortal = new Map<string, DiscoveredClaim[]>();
     for (const claim of claims) {
       const group = byPortal.get(claim.portalId) ?? [];
@@ -186,11 +208,6 @@ export class EpochProfitTracker {
     }
 
     const groups = [...byPortal.entries()];
-    // One price for the whole evaluation.
-    const [ethPrice, claimMaxFeePerGasWei] = await Promise.all([
-      this.options.priceOracle.getEthPrice(),
-      this.options.getClaimMaxFeePerGasWei(),
-    ]);
     const settled = await Promise.allSettled(
       groups.map(([, portalClaims]) => this.selectClaims(portalClaims, claimMaxFeePerGasWei, ethPrice)),
     );
@@ -218,7 +235,6 @@ export class EpochProfitTracker {
     const captureGas = BigInt(this.options.portals.length) * this.options.firstProverCaptureGas;
     const gas =
       submitEpochProofGas(BigInt(checkpointCount), this.options.submitEpochProofGasModel) + captureGas + claimGas;
-    const effectiveGasPriceWei = await this.options.getEffectiveGasPriceWei();
     const gasCostValue = weiToUsd(gas * effectiveGasPriceWei, ethPrice);
     const { profit, provingCostValue, profitable } = computePartialEpochProofProfit({
       rewardValue,

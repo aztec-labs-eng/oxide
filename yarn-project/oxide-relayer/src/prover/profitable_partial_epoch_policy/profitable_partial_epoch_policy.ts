@@ -33,6 +33,7 @@ export interface ProfitablePartialEpochPolicyCreateOptions {
   earlySubmitPolicy?: Partial<EarlySubmitPolicy>;
   submitEpochProofGasModel?: SubmitEpochProofGasModel;
   claimProverTipsGasModel?: ClaimProverTipsGasModel;
+  maxFeePerGasCap?: bigint;
 }
 
 export interface ProfitablePartialEpochPolicyOptions extends Omit<
@@ -60,6 +61,7 @@ export class ProfitablePartialEpochPolicy implements PartialProofPolicy {
       priceOracle: options.priceOracle,
       getEffectiveGasPriceWei: () => options.portal.client.getGasPrice(),
       getClaimMaxFeePerGasWei: async () => (await options.portal.client.estimateFeesPerGas()).maxFeePerGas,
+      maxFeePerGasCap: options.maxFeePerGasCap,
       minClaimBatchProfit: PROVER_CLAIM__MIN_BATCH_PROFIT,
       minEpochProfit: options.earlySubmitPolicy?.minEpochProfit ?? config.EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT,
       minEpochProfitMarginBps:
