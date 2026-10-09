@@ -7,6 +7,7 @@ import {
   buildEntry,
   depositStatus,
   entryPlanSha256,
+  entryUnit,
   parseRequest,
   planEntry,
   publishEntry,
@@ -34,7 +35,7 @@ const fees = {
   metadataUpdateFee: '5',
 };
 
-// A full deployment in an in-memory catalog: every unit's current revision, linked by its dependencies.
+// An app deployment in an in-memory catalog: every unit's current revision, linked by its dependencies.
 function fixture(seedValue?: Json) {
   const store = memoryStore();
   const { ref: bridgeRef, candidate: bridge } = addBridge(store, 'brg-v7', {}, true, seedValue);
@@ -119,7 +120,7 @@ function fixture(seedValue?: Json) {
   const operatorRef = store.addRecord(operatorUnit, 'rop-v7', operatorCandidate(nameCoreRef, bridgeRef));
   const request: ComposeRequest = {
     deploymentId: 'dep-v7',
-    deploymentType: 'oxide-full',
+    deploymentType: 'oxide-app',
     bridge: bridgeRef,
     fleet: fleetRef,
     channel: channelRef,
@@ -143,7 +144,7 @@ function fixture(seedValue?: Json) {
   };
 }
 
-// The bridge deployment of a full request's bridge and fleet, with or without a channel.
+// The bridge deployment of an app request's bridge and fleet, with or without a channel.
 function bridgeRequest(request: ComposeRequest, channel?: Ref): ComposeRequest {
   return {
     deploymentId: request.deploymentId,
@@ -169,10 +170,12 @@ test('the request must name a deployment ID and exactly the receipts its type re
   assert.equal(parse('oxide-bridge', [bridge, fleet]).channel, undefined);
   assert.deepEqual(parse('oxide-bridge', [bridge, fleet, channel]).channel, channel);
   assert.throws(() => parse('oxide-bridge', [bridge, fleet, channel, ref('accounts', 'acc-v7')]), /takes 2 or 3 receipt references/);
-  assert.throws(() => parse('oxide-full', [bridge, fleet, channel]), /takes exactly 6 receipt references/);
+  assert.throws(() => parse('oxide-app', [bridge, fleet, channel]), /takes exactly 6 receipt references/);
   assert.throws(() => parse('oxide-bridge', [bridge, channel, fleet]), /wrong component/);
   assert.throws(() => parse('oxide-bridge', [bridge, ref('fleet', 'flt-v7/plans')]), /not a fleet revision/);
   assert.throws(() => parse('oxide-relayed', [bridge, fleet, channel]), /unknown deployment type/);
+  // The old name of the app deployment is not accepted for a new request.
+  assert.throws(() => parse('oxide-full', []), /unknown deployment type/);
   assert.throws(() => parse('oxide-max', []), /unknown deployment type/);
   assert.equal(parse('oxide-bridge', [bridge, fleet], 'sky-v7').deploymentId, 'sky-v7');
   assert.throws(() => parse('oxide-bridge', [bridge, fleet], 'brg-v7'), /unit IDs must be distinct/);
@@ -181,7 +184,7 @@ test('the request must name a deployment ID and exactly the receipts its type re
   assert.throws(() => parse('oxide-bridge', [bridge, fleet], 'dep_prod_007'), /lowercase DNS label/);
 });
 
-test('a full entry has the ordered public field list', () => {
+test('an app entry has the ordered public field list', () => {
   const { store, request } = fixture();
   const records = resolveRecords(request, store);
   const entry = buildEntry(records, live, meta) as Json;
@@ -321,7 +324,7 @@ test('catalog checks reject records that do not form one deployment', () => {
     /bridge reference is not the bridge's current revision/,
   );
 
-  // A channel serves one L2: one on another rollup cannot serve this bridge, with or without the full units.
+  // A channel serves one L2: one on another rollup cannot serve this bridge, with or without the app units.
   const elsewhere = fixture();
   const otherPair = addChannel(elsewhere.store, 'chn-v2', { rollupVersion: '7', rollup: hex('3', 40) });
   assert.throws(
@@ -333,7 +336,7 @@ test('catalog checks reject records that do not form one deployment', () => {
     /channel is on another L2 than the bridge/,
   );
 
-  // The operator watches one channel; a full entry must name that one.
+  // The operator watches one channel; an app entry must name that one.
   const otherChannel = fixture();
   const sameL2 = addChannel(otherChannel.store, 'chn-v2');
   assert.throws(
@@ -423,7 +426,7 @@ function smokeEvidence(f: ReturnType<typeof fixture>, status: 'passed' | 'skippe
   };
 }
 
-test('a full entry needs a fresh smoke when a deposit-path unit moves', () => {
+test('an app entry needs a fresh smoke when a deposit-path unit moves', () => {
   const f = fixture();
   const records = resolveRecords(f.request, f.store);
   assert.equal(smokeRequired(f.store, records), true);
@@ -556,12 +559,12 @@ test('an entry revision is published only when a field other than provenance cha
   const bridgeRecords = resolveRecords(bridgeRequest(request), store);
   assert.throws(
     () => planEntry(store, bridgeRecords, buildEntry(bridgeRecords, live, later)),
-    /a bridge would drop what a full deployment committed to/,
+    /a bridge would drop what an app deployment committed to/,
   );
   const raised = { ...bridgeRecords, request: { ...bridgeRecords.request, deploymentId: 'dep-v17' } };
   publishEntry(store, planEntry(store, raised, buildEntry(raised, live, meta)));
   const full = { ...records, request: { ...records.request, deploymentId: 'dep-v17' } };
-  assert.equal(planEntry(store, full, buildEntry(full, live, later)).candidate.entry.deploymentType, 'oxide-full');
+  assert.equal(planEntry(store, full, buildEntry(full, live, later)).candidate.entry.deploymentType, 'oxide-app');
 
   const fresh = { ...records, request: { ...records.request, deploymentId: 'dep-v27' } };
   assert.throws(
@@ -571,7 +574,23 @@ test('an entry revision is published only when a field other than provenance cha
   assert.ok(planEntry(store, records, buildEntry(records, { ...live, warnings: ['portal-frozen'] }, later)).changed);
 });
 
-test('an entry can gain a channel and the full units, but never lose them or change its channel', () => {
+test('an entry stored as oxide-full before the rename reads as oxide-app and is unchanged', () => {
+  const { store, request } = fixture();
+  const records = resolveRecords(request, store);
+  const published = publishEntry(store, planEntry(store, records, buildEntry(records, live, meta)));
+  const legacy = { ...published.record.entry, deploymentType: 'oxide-full' };
+  store.addRecord(
+    entryUnit,
+    request.deploymentId,
+    { stage: 'composed', requires: published.record.requires, entry: legacy },
+    { previous: published.ref },
+  );
+  const plan = planEntry(store, records, buildEntry(records, live, later));
+  assert.equal(plan.current?.record.entry.deploymentType, 'oxide-app');
+  assert.equal(plan.changed, false);
+});
+
+test('an entry can gain a channel and the app units, but never lose them or change its channel', () => {
   const { store, request, channelRef } = fixture();
   const plain = resolveRecords(bridgeRequest(request), store);
   const first = publishEntry(store, planEntry(store, plain, buildEntry(plain, live, meta)));
@@ -592,12 +611,12 @@ test('an entry can gain a channel and the full units, but never lose them or cha
   const other = addChannel(store, 'chn-v2');
   const swapped = resolveRecords(bridgeRequest(request, other), store);
   assert.throws(() => planEntry(store, swapped, buildEntry(swapped, live, later)), /channel is fixed for dep-v7/);
-  // The full units on the same channel are accepted; dropping back to the bridge is not.
+  // The app units on the same channel are accepted; dropping back to the bridge is not.
   const full = resolveRecords(request, store);
   assert.equal(publishEntry(store, planEntry(store, full, buildEntry(full, live, later))).published, true);
   assert.throws(
     () => planEntry(store, withChannel, buildEntry(withChannel, live, later)),
-    /a bridge with a channel would drop what a full deployment committed to/,
+    /a bridge with a channel would drop what an app deployment committed to/,
   );
 });
 

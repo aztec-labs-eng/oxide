@@ -38,8 +38,8 @@ The former command names `build_l1_contracts`, `build_l2_contracts`, and
 
 `publish_deployment_manifest DEPLOYMENT_ID MAJOR_VERSION BUCKET ENVIRONMENT
 [--bump minor|patch]` publishes the composed entry under the `vX` public path.
-Bridge entries go to `bridges/releases.json` and `bridges/current.json`; full
-entries go to `namesystems/releases.json` and `namesystems/current.json`.
+Bridge entries go to `bridges/releases.json` and `bridges/current.json`; app
+entries go to `apps/releases.json` and `apps/current.json`.
 An entry with a channel also goes to the environment's `releases.json`, labelled
 by its deployment ID for relayers. The environment has no `current.json`.
 The first entry for major version `X` is labelled `vX.0.0`. Each new deployment
@@ -266,7 +266,7 @@ name-core and operator revisions. It takes an optional verified relayer ref for
 the funded-deposit step; the relayer is not an entry dependency or part of the
 smoke state identity. The composer discovers a serving relayer from the catalog,
 its public releases list and its recorded policy. Without one, smoke records a
-skipped deposit and the full entry carries `funded-deposit-smoke-skipped`.
+skipped deposit and the app entry carries `funded-deposit-smoke-skipped`.
 Fresh evidence is required when the bridge, accounts, name-core or operator
 moves, or when a relayer begins serving a previously skipped Portal. A passed
 deposit checks that its sweep went through the entry's channel executor.

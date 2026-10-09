@@ -65,7 +65,7 @@ on:
         description: Deployment type; it decides which receipt references are required
         required: true
         type: choice
-        options: [oxide-bridge, oxide-full]
+        options: [oxide-bridge, oxide-app]
       bridge_reference:
         description: Bridge receipt reference JSON
         required: true
@@ -75,19 +75,19 @@ on:
         required: true
         type: string
       channel_reference:
-        description: Channel receipt reference JSON (required for oxide-full)
+        description: Channel receipt reference JSON (required for oxide-app)
         required: false
         type: string
       accounts_reference:
-        description: Accounts receipt reference JSON (oxide-full)
+        description: Accounts receipt reference JSON (oxide-app)
         required: false
         type: string
       name_core_reference:
-        description: Name-core receipt reference JSON (oxide-full)
+        description: Name-core receipt reference JSON (oxide-app)
         required: false
         type: string
       operator_reference:
-        description: Resolver operator receipt reference JSON (oxide-full)
+        description: Resolver operator receipt reference JSON (oxide-app)
         required: false
         type: string
       expected_plan_sha256:
@@ -95,7 +95,7 @@ on:
         required: false
         type: string
       smoke_evidence:
-        description: Smoke evidence JSON emitted by the plan job when a full entry needs a fresh smoke
+        description: Smoke evidence JSON emitted by the plan job when an app entry needs a fresh smoke
         required: false
         type: string
 
@@ -176,12 +176,12 @@ jobs:
             printf '%s' "$CHANNEL_REFERENCE" > "$RUNNER_TEMP/compose/refs/channel.json"
             refs+=("$RUNNER_TEMP/compose/refs/channel.json")
           fi
-          if [[ $DEPLOYMENT_TYPE == oxide-full ]]; then
-            [[ -n $CHANNEL_REFERENCE ]] || { echo 'CHANNEL_REFERENCE is required for oxide-full' >&2; exit 1; }
+          if [[ $DEPLOYMENT_TYPE == oxide-app ]]; then
+            [[ -n $CHANNEL_REFERENCE ]] || { echo 'CHANNEL_REFERENCE is required for oxide-app' >&2; exit 1; }
             for unit in accounts name-core operator; do
               variable="${unit^^}_REFERENCE"
               variable="${variable//-/_}"
-              [[ -n ${!variable} ]] || { echo "$variable is required for oxide-full" >&2; exit 1; }
+              [[ -n ${!variable} ]] || { echo "$variable is required for oxide-app" >&2; exit 1; }
               printf '%s' "${!variable}" > "$RUNNER_TEMP/compose/refs/$unit.json"
               refs+=("$RUNNER_TEMP/compose/refs/$unit.json")
             done
@@ -203,18 +203,18 @@ jobs:
           [[ ! -f $RUNNER_TEMP/compose/smoke.json ]] || smoke=(--smoke "$RUNNER_TEMP/compose/smoke.json")
           corepack yarn deploy compose_deployment "$MODE" "$DEPLOYMENT_ID" "$DEPLOYMENT_TYPE" "$RUNNER_TEMP/compose/out" \
             "$RELEASE_BUCKET" "${refs[@]}" "${smoke[@]}"
-      # A full entry needs fresh smoke when the deposit path moves or a relayer begins serving a skipped Portal.
+      # An app entry needs fresh smoke when the deposit path moves or a relayer begins serving a skipped Portal.
       - name: Restore Aztec toolchain for the smoke
-        if: inputs.mode == 'plan' && inputs.deployment_type == 'oxide-full'
+        if: inputs.mode == 'plan' && inputs.deployment_type == 'oxide-app'
         uses: ./.github/actions/setup-aztec-toolchain
         with:
           install-node: "false"
       - name: Set up name contract ABIs for the smoke
-        if: inputs.mode == 'plan' && inputs.deployment_type == 'oxide-full'
+        if: inputs.mode == 'plan' && inputs.deployment_type == 'oxide-app'
         uses: ./.github/actions/setup-l1-dependencies
       - name: Run the end-to-end smoke when needed
         id: smoke
-        if: inputs.mode == 'plan' && inputs.deployment_type == 'oxide-full'
+        if: inputs.mode == 'plan' && inputs.deployment_type == 'oxide-app'
         run: |
           set -euo pipefail
           if [[ $(cat "$RUNNER_TEMP/compose/out/smoke-required") != true ]]; then

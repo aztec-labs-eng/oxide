@@ -97,13 +97,13 @@ test('public releases reject malformed or conflicting versions', () => {
 
 test('deployment type and major version select the public release path', () => {
   assert.equal(publicEnvironmentPrefix('1', 'dev'), 'manifest/v1/dev');
-  assert.equal(publicReleasePrefix('1', 'dev', 'oxide-full'), 'manifest/v1/dev/namesystems');
+  assert.equal(publicReleasePrefix('1', 'dev', 'oxide-app'), 'manifest/v1/dev/apps');
   assert.equal(publicReleasePrefix('2', 'dev', 'oxide-bridge'), 'manifest/v2/dev/bridges');
-  assert.throws(() => publicReleasePrefix('v1', 'dev', 'oxide-full'), /major version/);
+  assert.throws(() => publicReleasePrefix('v1', 'dev', 'oxide-app'), /major version/);
   assert.throws(() => publicReleasePrefix('1', 'dev', 'oxide-relayed' as DeploymentType), /unknown deployment type/);
 });
 
-// An entry with a channel, as the composer builds it for a bridge or full deployment.
+// An entry with a channel, as the composer builds it for a bridge or app deployment.
 const channelEntry = (deploymentId: string, portal: string, updatedAt = 'first') =>
   ({ deploymentId, portal, withdrawalProtocol: 'l1-operation', updatedAt }) as Entry;
 const listed = (deploymentId: string, portal: string, updatedAt = 'first') =>
@@ -180,7 +180,7 @@ test('publishing writes the category files for every deployment and the environm
   const read = (key: string) => catalog.read(key);
   const labels = (key: string) => (read(key).deployments as Json[]).map(item => item.label);
   const bridges = ['manifest/v1/dev/bridges/current.json', 'manifest/v1/dev/bridges/releases.json'];
-  const namesystems = ['manifest/v1/dev/namesystems/current.json', 'manifest/v1/dev/namesystems/releases.json'];
+  const apps = ['manifest/v1/dev/apps/current.json', 'manifest/v1/dev/apps/releases.json'];
   const environment = 'manifest/v1/dev/releases.json';
 
   // A bridge without a channel: the bridges files only.
@@ -205,22 +205,22 @@ test('publishing writes the category files for every deployment and the environm
   assert.ok((read(environment).deployments as Json[]).every(item => !Object.hasOwn(item, 'warnings')));
   assert.match(result.stdout, /Published: https:\/\/oxide\.dev\.zk\.money\/v1\/dev\/releases\.json/);
 
-  // A full deployment: the namesystems files and the environment list; nothing at the environment's current.json.
-  compose('dep-v9', 'oxide-full', hex('3', 40), true);
+  // An app deployment: the apps files and the environment list; nothing at the environment's current.json.
+  compose('dep-v9', 'oxide-app', hex('3', 40), true);
   result = publish('dep-v9');
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(publicKeys(), [...bridges, ...namesystems, environment]);
-  assert.equal(read(namesystems[0]!).label, 'v1.0.0');
-  assert.ok(!Object.hasOwn(read(namesystems[0]!), 'warnings'));
-  assert.ok((read(namesystems[1]!).deployments as Json[]).every(item => !Object.hasOwn(item, 'warnings')));
+  assert.deepEqual(publicKeys(), [...apps, ...bridges, environment]);
+  assert.equal(read(apps[0]!).label, 'v1.0.0');
+  assert.ok(!Object.hasOwn(read(apps[0]!), 'warnings'));
+  assert.ok((read(apps[1]!).deployments as Json[]).every(item => !Object.hasOwn(item, 'warnings')));
   assert.deepEqual(labels(environment), ['dep-v8', 'dep-v9']);
   assert.ok((read(environment).deployments as Json[]).every(item => !Object.hasOwn(item, 'warnings')));
-  assert.equal((read(environment).deployments as Json[])[1]!.deploymentType, 'oxide-full');
+  assert.equal((read(environment).deployments as Json[])[1]!.deploymentType, 'oxide-app');
 
   // Republishing an unchanged entry leaves every file as it is.
   result = publish('dep-v9');
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /Unchanged: https:\/\/oxide\.dev\.zk\.money\/v1\/dev\/namesystems\/releases\.json/);
+  assert.match(result.stdout, /Unchanged: https:\/\/oxide\.dev\.zk\.money\/v1\/dev\/apps\/releases\.json/);
   assert.match(result.stdout, /Unchanged: https:\/\/oxide\.dev\.zk\.money\/v1\/dev\/releases\.json/);
   assert.doesNotMatch(result.stdout, /Published/);
 

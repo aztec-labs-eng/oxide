@@ -56,15 +56,17 @@ import { type ServingRelayer, servingRelayer } from './serving_relayer.js';
 
 type Json = Record<string, unknown>;
 
-// A bridge deployment may carry a channel; a full deployment always does. An entry has a channel when it carries
+// A bridge deployment may carry a channel; an app deployment always does. An entry has a channel when it carries
 // `withdrawalProtocol: 'l1-operation'`.
-export const deploymentTypes = ['oxide-bridge', 'oxide-full'] as const;
+export const deploymentTypes = ['oxide-bridge', 'oxide-app'] as const;
 export type DeploymentType = (typeof deploymentTypes)[number];
+// Entries composed before the rename were stored as `oxide-full`; they are read as `oxide-app`.
+const legacyDeploymentTypes: Record<string, DeploymentType> = { 'oxide-full': 'oxide-app' };
 
 const zeroAddress = `0x${'0'.repeat(40)}`;
 // keccak256 of the all-zero PCR0 that Nitro reports in debug mode.
 const debugPcr0Hash = '0xc980e59163ce244bb4bb6211f48c7b46f88a4f40943e84eb99bdc41e129bd293';
-// The warning a full entry carries while its funded-deposit smoke step has not run, because no relayer served it.
+// The warning an app entry carries while its funded-deposit smoke step has not run, because no relayer served it.
 export const skippedDepositWarning = 'funded-deposit-smoke-skipped';
 
 export type BridgeEntry = {
@@ -108,7 +110,7 @@ export type ChannelEntry = BridgeEntry & {
   withdrawalProtocol: 'l1-operation';
 };
 
-export type FullEntry = ChannelEntry & {
+export type AppEntry = ChannelEntry & {
   nameRegistry: string;
   accountMetadataRegistry: string;
   registrationController: string;
@@ -132,14 +134,14 @@ export type FullEntry = ChannelEntry & {
   accountServiceUrl: string;
 };
 
-export type Entry = BridgeEntry | ChannelEntry | FullEntry;
+export type Entry = BridgeEntry | ChannelEntry | AppEntry;
 
 export function hasChannel(entry: Entry): entry is ChannelEntry {
   return (entry as Partial<ChannelEntry>).withdrawalProtocol === 'l1-operation';
 }
 
-export function isFull(entry: Entry): entry is FullEntry {
-  return entry.deploymentType === 'oxide-full';
+export function isApp(entry: Entry): entry is AppEntry {
+  return entry.deploymentType === 'oxide-app';
 }
 
 export type ComposeRequest = {
@@ -172,13 +174,13 @@ function equalHex(actual: unknown, expected: unknown): boolean {
   return String(actual).toLowerCase() === String(expected).toLowerCase();
 }
 
-// A bridge is composed from bridge + fleet, with an optional channel; a full deployment from all six units.
+// A bridge is composed from bridge + fleet, with an optional channel; an app deployment from all six units.
 export function parseRequest(deploymentId: string, type: string, refs: unknown[], environment: string): ComposeRequest {
   parseUnitId('entry', deploymentId, 'deployment ID');
   requireValue((deploymentTypes as readonly string[]).includes(type), `unknown deployment type: ${type}`);
   const deploymentType = type as DeploymentType;
-  if (deploymentType === 'oxide-full') {
-    requireValue(refs.length === 6, 'oxide-full takes exactly 6 receipt references');
+  if (deploymentType === 'oxide-app') {
+    requireValue(refs.length === 6, 'oxide-app takes exactly 6 receipt references');
   } else {
     requireValue(refs.length === 2 || refs.length === 3, 'oxide-bridge takes 2 or 3 receipt references');
   }
@@ -345,6 +347,8 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
 // The fields the composer relies on; the rest of a stored entry is compared as written.
 function parseStoredEntry(value: unknown, id: string): Entry {
   const entry = record(value, 'entry');
+  const legacy = legacyDeploymentTypes[String(entry.deploymentType)];
+  if (legacy) entry.deploymentType = legacy;
   requireValue(
     (deploymentTypes as readonly unknown[]).includes(entry.deploymentType) &&
       entry.deploymentId === id &&
@@ -390,10 +394,10 @@ function entryRequires(records: Records): Requires {
 
 export type EntryPlan = { current?: Current<EntryBody>; candidate: Candidate<EntryBody>; changed: boolean };
 
-// What an entry has committed to: a channel brings it into the environment's relayer list, and the full units
+// What an entry has committed to: a channel brings it into the environment's relayer list, and the app units
 // give it names and SIPA addresses. Neither can be taken back.
 function level(entry: Entry): number {
-  return isFull(entry) ? 2 : hasChannel(entry) ? 1 : 0;
+  return isApp(entry) ? 2 : hasChannel(entry) ? 1 : 0;
 }
 
 // Plans the entry's next revision. It is published only when a field other than provenance changes or a pinned
@@ -431,7 +435,7 @@ export function planEntry(store: Store, records: Records, entry: Entry, smoke?: 
 }
 
 function describe(entry: Entry): string {
-  return isFull(entry) ? 'a full deployment' : hasChannel(entry) ? 'a bridge with a channel' : 'a bridge';
+  return isApp(entry) ? 'an app deployment' : hasChannel(entry) ? 'a bridge with a channel' : 'a bridge';
 }
 
 // The first revision's deployment time stays; the current entry must be the one the plan read.
@@ -602,7 +606,7 @@ export function smokeWarnings(smoke: Json | undefined): string[] {
   return smoke && depositStatus(smoke) === 'skipped' ? [skippedDepositWarning] : [];
 }
 
-// Whether a full entry needs fresh smoke evidence: it has none yet, a deposit-path unit moved since it ran, or its
+// Whether an app entry needs fresh smoke evidence: it has none yet, a deposit-path unit moved since it ran, or its
 // deposit step was skipped and a relayer serves the Portal now. A repeat skip changes nothing in the entry,
 // so it publishes no revision; a pass clears the warning and does.
 export function smokeRequired(store: Store, records: Records, serving: ServingRelayer | null = null): boolean {
@@ -639,7 +643,7 @@ function l1Receipt(rpc: string, hash: string, to: string): Json {
 // entry's channel executor into this Portal. Whichever relayer swept it is a note in the evidence, not a check.
 export async function verifySmokeEvidence(records: Records, evidence: Json, rpc: string): Promise<void> {
   const { bridge, seed, channel, nameCore, operator, accounts } = records;
-  requireValue(nameCore && operator && accounts && channel, 'smoke evidence belongs to a full entry');
+  requireValue(nameCore && operator && accounts && channel, 'smoke evidence belongs to an app entry');
   for (const role of ['accounts', 'nameCore', 'operator'] as const)
     requireValue(sameRef(evidence[role] as CatalogRef, records.request[role]!), `smoke evidence is for another ${role} revision`);
   const client = createPublicClient({ transport: http(rpc) });

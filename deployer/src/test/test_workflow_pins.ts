@@ -36,21 +36,21 @@ test('plan and publish hand off the channel, while smoke receives the selected s
   }
   assert.match(compose, /refs=\("\$RUNNER_TEMP\/compose\/refs\/bridge\.json" "\$RUNNER_TEMP\/compose\/refs\/fleet\.json"\)/);
   assert.match(compose, /refs\+=\("\$RUNNER_TEMP\/compose\/refs\/channel\.json"\)/);
-  assert.match(compose, /CHANNEL_REFERENCE is required for oxide-full/);
+  assert.match(compose, /CHANNEL_REFERENCE is required for oxide-app/);
   assert.match(compose, /serving-relayer\.json/);
   assert.match(compose, /"\$RUNNER_TEMP\/compose\/smoke" "\$\{relayer\[@\]\}"/);
   assert.doesNotMatch(compose, /relayer_reference|RELAYER_REFERENCE|refs\/relayer\.json/);
 });
 
-test('the coordinated workflow supports optional bridge channels and requires one for full entries', () => {
+test('the coordinated workflow supports optional bridge channels and requires one for app entries', () => {
   const pipeline = readFileSync(path.join(workflowDirectory, 'deploy-oxide.yml'), 'utf8');
   const compose = readFileSync(path.join(workflowDirectory, 'deployment-compose.yml'), 'utf8');
   const inputs = JSON.parse(readFileSync(fileURLToPath(new URL('../../../infra/root/env.json', import.meta.url)), 'utf8'));
-  assert.match(pipeline, /options: \[oxide-bridge, oxide-full\]/);
+  assert.match(pipeline, /options: \[oxide-bridge, oxide-app\]/);
   assert.match(pipeline, /channel:\n\s+description: Add an L1-operation channel[\s\S]*?type: boolean/);
-  assert.match(pipeline, /if: inputs\.deployment_type == 'oxide-full' \|\| inputs\.channel/);
+  assert.match(pipeline, /if: inputs\.deployment_type == 'oxide-app' \|\| inputs\.channel/);
   assert.match(pipeline, /needs\.channel\.result == 'success' \|\| \(needs\.channel\.result == 'skipped'/);
-  assert.match(pipeline, /CHANNEL_ENABLED: \$\{\{ inputs\.channel \|\| inputs\.deployment_type == 'oxide-full' \}\}/);
+  assert.match(pipeline, /CHANNEL_ENABLED: \$\{\{ inputs\.channel \|\| inputs\.deployment_type == 'oxide-app' \}\}/);
   assert.match(pipeline, /channel: \(if \$channelEnabled == "true" then \$channelId else null end\)/);
   assert.doesNotMatch(pipeline, /oxide-relayed/);
   assert.doesNotMatch(compose, /oxide-relayed|DEPLOYMENT_MIN_RELAYER_BALANCE_WEI/);

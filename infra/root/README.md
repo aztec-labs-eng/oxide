@@ -65,9 +65,9 @@ uses `/manifest` as its S3 origin path. Thus a request for
 `https://oxide.dev.zk.money/v1/dev/releases.json` maps to
 `s3://<releases-bucket>/manifest/v1/dev/releases.json`. The separate manifest
 publisher writes `releases.json` with `schemaVersion: "4"` and a `deployments`
-array. Bridge entries use `v1/dev/bridges/{releases,current}.json`; full entries
-use `v1/dev/namesystems/{releases,current}.json`. Those category releases have
-`vX.Y.Z` labels. A bridge with a channel or a full entry also appears in the
+array. Bridge entries use `v1/dev/bridges/{releases,current}.json`; app entries
+use `v1/dev/apps/{releases,current}.json`. Those category releases have
+`vX.Y.Z` labels. A bridge with a channel or an app entry also appears in the
 environment's `v1/dev/releases.json` under its deployment ID, for relayers.
 Nothing writes `v1/dev/current.json`. The path's major version is supplied by
 `OXIDE_MAJOR_VERSION` (default `1`). This root
