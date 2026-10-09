@@ -60,8 +60,6 @@ type Json = Record<string, unknown>;
 // `withdrawalProtocol: 'l1-operation'`.
 export const deploymentTypes = ['oxide-bridge', 'oxide-app'] as const;
 export type DeploymentType = (typeof deploymentTypes)[number];
-// Entries composed before the rename were stored as `oxide-full`; they are read as `oxide-app`.
-const legacyDeploymentTypes: Record<string, DeploymentType> = { 'oxide-full': 'oxide-app' };
 
 const zeroAddress = `0x${'0'.repeat(40)}`;
 // keccak256 of the all-zero PCR0 that Nitro reports in debug mode.
@@ -347,8 +345,6 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
 // The fields the composer relies on; the rest of a stored entry is compared as written.
 function parseStoredEntry(value: unknown, id: string): Entry {
   const entry = record(value, 'entry');
-  const legacy = legacyDeploymentTypes[String(entry.deploymentType)];
-  if (legacy) entry.deploymentType = legacy;
   requireValue(
     (deploymentTypes as readonly unknown[]).includes(entry.deploymentType) &&
       entry.deploymentId === id &&

@@ -7,7 +7,6 @@ import {
   buildEntry,
   depositStatus,
   entryPlanSha256,
-  entryUnit,
   parseRequest,
   planEntry,
   publishEntry,
@@ -174,8 +173,6 @@ test('the request must name a deployment ID and exactly the receipts its type re
   assert.throws(() => parse('oxide-bridge', [bridge, channel, fleet]), /wrong component/);
   assert.throws(() => parse('oxide-bridge', [bridge, ref('fleet', 'flt-v7/plans')]), /not a fleet revision/);
   assert.throws(() => parse('oxide-relayed', [bridge, fleet, channel]), /unknown deployment type/);
-  // The old name of the app deployment is not accepted for a new request.
-  assert.throws(() => parse('oxide-full', []), /unknown deployment type/);
   assert.throws(() => parse('oxide-max', []), /unknown deployment type/);
   assert.equal(parse('oxide-bridge', [bridge, fleet], 'sky-v7').deploymentId, 'sky-v7');
   assert.throws(() => parse('oxide-bridge', [bridge, fleet], 'brg-v7'), /unit IDs must be distinct/);
@@ -572,22 +569,6 @@ test('an entry revision is published only when a field other than provenance cha
     /Portal is frozen/,
   );
   assert.ok(planEntry(store, records, buildEntry(records, { ...live, warnings: ['portal-frozen'] }, later)).changed);
-});
-
-test('an entry stored as oxide-full before the rename reads as oxide-app and is unchanged', () => {
-  const { store, request } = fixture();
-  const records = resolveRecords(request, store);
-  const published = publishEntry(store, planEntry(store, records, buildEntry(records, live, meta)));
-  const legacy = { ...published.record.entry, deploymentType: 'oxide-full' };
-  store.addRecord(
-    entryUnit,
-    request.deploymentId,
-    { stage: 'composed', requires: published.record.requires, entry: legacy },
-    { previous: published.ref },
-  );
-  const plan = planEntry(store, records, buildEntry(records, live, later));
-  assert.equal(plan.current?.record.entry.deploymentType, 'oxide-app');
-  assert.equal(plan.changed, false);
 });
 
 test('an entry can gain a channel and the app units, but never lose them or change its channel', () => {
