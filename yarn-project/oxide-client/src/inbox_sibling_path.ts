@@ -18,8 +18,8 @@ export type InboxMessageSource = Pick<InboxContract, 'getMessageSentEvents'> & {
  * against the Inbox root of that checkpoint when it refunds an unprocessed deposit. The reads start at the L1 block of
  * the deposit. They go back to the first message of the checkpoint, and forward to the last message of the
  * checkpoint or to the latest L1 block. Throws if the reads do not give each message of the checkpoint up to the
- * deposit message. While the checkpoint takes new messages, each new message changes its root, and the portal
- * refuses a path that does not include the message. Build the path again to retry.
+ * deposit message. A new message in the checkpoint or an L1 reorg can change the Inbox root after the reads. The
+ * portal then refuses the path. Build the path again to retry.
  */
 export async function buildInboxSiblingPath(
   inbox: InboxMessageSource,
