@@ -26,7 +26,6 @@ import { createL1TxQueue } from './l1/l1_tx_queue.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { WithdrawalCompletion } from './l1_operations/withdrawal_completion.js';
 import { ChainlinkPriceOracle } from './price_oracle/chainlink_price_oracle.js';
-import { SimplePriceOracle } from './price_oracle/simple_price_oracle.js';
 import { startEpochProofs } from './prover/index.js';
 import { RelayerTelemetry } from './relayer_telemetry.js';
 import { createEphemeralSigner, hasSignerKey, loadSigner } from './signers/index.js';
@@ -240,20 +239,8 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     }
 
     if (config.modes.includes('epoch-proofs')) {
-      // Prover tips and the prover subsidy are paid in the pinned portal's underlying, so the prover prices that
-      // token. A token that the oracle cannot classify stops the relayer here, at startup.
-      const underlying = await new OxidePortalContract(publicClient, currentPublicConfig.portal).getUnderlying();
-      const proverPriceOracle = await SimplePriceOracle.create(publicClient, { chainId, tokens: [underlying] });
-      for (const line of proverPriceOracle.describe()) {
-        console.log(`prover reward pricing: ${line}`);
-      }
       currentServices.push(
-        await startEpochProofs(config, manifest.current, {
-          client: publicClient,
-          l1TxQueue,
-          priceOracle: proverPriceOracle,
-          teeSigner: opts.teeSigner,
-        }),
+        await startEpochProofs(config, manifest, { client: publicClient, node, l1TxQueue, teeSigner: opts.teeSigner }),
       );
     }
 

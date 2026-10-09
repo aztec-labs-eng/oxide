@@ -25,6 +25,24 @@ interface EpochCache {
 
 export interface EpochProfitTrackerOptions {
   discoverer: ProverClaimDiscoverer;
+  /**
+   * The portal whose first-prover captures show which checkpoints are already captured. The tracker uses them for
+   * every portal in `portals`.
+   *
+   * @warning Each portal records its own captures, so the last captured checkpoint can be different on each portal.
+   * This occurs when a prover submits through a submitter that does not list every portal. The tracker does not
+   * detect this:
+   * - If another portal is captured through a later checkpoint than this portal, the tracker counts the claims on
+   *   that portal between the two checkpoints. Another prover already captured them. So the tracker overstates the
+   *   reward, and can start a proof that is not profitable. The collector then tries to claim them, and the portal
+   *   rejects them.
+   * - If this portal is captured through a later checkpoint than another portal, the tracker does not count the
+   *   claims on that portal between the two checkpoints. They are still available. So the tracker understates the
+   *   reward, and can skip a profitable proof. When our proof captures them, the collector does not claim them.
+   *
+   * When the rollup records the first prover, every portal has the same range. That change comes soon, so the tracker
+   * does not support a different range for each portal. We accept this risk to keep the code simple.
+   */
   portal: OxidePortalContract;
   portals: EarlySubmitPortalConfig[];
   priceOracle: PriceOracle;
@@ -32,6 +50,7 @@ export interface EpochProfitTrackerOptions {
   getEffectiveGasPriceWei: () => Promise<bigint>;
   submitEpochProofGasModel: SubmitEpochProofGasModel;
   claimProverTipsGasModel: ClaimProverTipsGasModel;
+  firstProverCaptureGas: bigint;
   minEpochProfit: bigint;
   minEpochProfitMarginBps: bigint;
   provingCostPerCheckpoint: bigint;
@@ -198,7 +217,9 @@ export class EpochProfitTracker {
       { rewardValue: 0n, claimCount: 0, claimGas: 0n },
     );
 
-    const gas = submitEpochProofGas(BigInt(checkpointCount), this.options.submitEpochProofGasModel) + claimGas;
+    const captureGas = BigInt(this.options.portals.length) * this.options.firstProverCaptureGas;
+    const gas =
+      submitEpochProofGas(BigInt(checkpointCount), this.options.submitEpochProofGasModel) + captureGas + claimGas;
     const [effectiveGasPriceWei, ethPrice] = await Promise.all([
       this.options.getEffectiveGasPriceWei(),
       this.options.priceOracle.getEthPrice(),

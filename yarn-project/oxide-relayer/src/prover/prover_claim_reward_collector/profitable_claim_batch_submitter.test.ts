@@ -80,7 +80,7 @@ describe('ProfitableClaimBatchSubmitter', () => {
     backlog.add(
       claims.map(claim => ({
         id: claimId(claim),
-        portalId: PORTAL_ID,
+        portalId: claim.portalId,
         claim,
         proofLength: 3n,
         deadlinePending: CheckpointNumber(deadlinePending),
@@ -99,9 +99,9 @@ describe('ProfitableClaimBatchSubmitter', () => {
     const portal = {
       context: { l1Portal: L1_PORTAL, token: TOKEN, proverSubsidy: EthAddress.random() },
       adaptor: { buildProverClaimData: (...args: any[]) => buildProverClaimData(...args) },
+      contract: portalContract,
     } as any;
     return new ProfitableClaimBatchSubmitter({
-      portal: portalContract,
       rollup: { getCheckpointNumber: () => Promise.resolve(CheckpointNumber(pendingCheckpoint)) } as any,
       portals: [portal],
       backlog,
@@ -278,5 +278,68 @@ describe('ProfitableClaimBatchSubmitter', () => {
     await build().pollPortal(PORTAL_ID);
 
     expect(estimateGas.mock.calls[0][1]).toEqual({ account: SENDER.toString() });
+  });
+
+  describe('with two portals', () => {
+    /** A portal with its own claimed leaves and its own subsidy quote. */
+    const makePortal = ({ claimed = new Set<string>(), subsidy = 0n } = {}) => {
+      const l1Portal = EthAddress.random();
+      const estimate = jest.fn((args: any, _opts: any) =>
+        Promise.resolve(FIXED_GAS + PER_CLAIM_GAS * BigInt(args[1].length)),
+      );
+      const config = {
+        context: { l1Portal, token: TOKEN, proverSubsidy: EthAddress.random() },
+        adaptor: { buildProverClaimData: (...args: any[]) => buildProverClaimData(...args) },
+        contract: {
+          address: l1Portal,
+          claimed: (_epoch: EpochNumber, leafId: bigint) => Promise.resolve(claimed.has(leafId.toString())),
+          getContract: () => ({
+            estimateGas: { claimProverTips: estimate },
+            simulate: { claimProverTips: () => Promise.resolve({ result: subsidy }) },
+          }),
+        },
+      } as any;
+      return { id: portalId(l1Portal), config, estimate };
+    };
+
+    /** The same withdrawal leaf and tx on each portal, so only the portal tells the claims apart. */
+    const sameClaimOn = (portals: { id: string }[], tip: bigint) => {
+      const claim = discovered(0, tip);
+      return portals.map(portal => ({ ...claim, portalId: portal.id }));
+    };
+
+    it('checks the claimed state on the portal that the claim belongs to', async () => {
+      const claim = discovered(0, 500n);
+      const a = makePortal({ claimed: new Set([claim.leafId.toString()]) });
+      const b = makePortal();
+      seed(sameClaimOn([a, b], 500n));
+      const submitter = build({ portals: [a.config, b.config] });
+
+      await submitter.pollPortal(a.id);
+      await submitter.pollPortal(b.id);
+
+      // Portal A already paid this leaf, so only portal B sends it, through its own contract.
+      expect(publish).toHaveBeenCalledTimes(1);
+      expect(publish.mock.calls[0][0]).toBe(b.config);
+      expect(a.estimate).not.toHaveBeenCalled();
+      expect(b.estimate).toHaveBeenCalled();
+      expect(backlog.getPortalClaims(a.id)).toHaveLength(0);
+    });
+
+    it('prices each portal with the subsidy that its own contract quotes', async () => {
+      // A tip of 100 against 150 gas at 1 wei loses 50. Portal B's subsidy of 100 makes it pay; portal A pays none.
+      const a = makePortal({ subsidy: 0n });
+      const b = makePortal({ subsidy: 100n });
+      seed(sameClaimOn([a, b], 100n));
+      const submitter = build({ portals: [a.config, b.config] });
+
+      await submitter.pollPortal(a.id);
+      await submitter.pollPortal(b.id);
+
+      expect(publish).toHaveBeenCalledTimes(1);
+      expect(publish.mock.calls[0][0]).toBe(b.config);
+      // Portal A's claim does not pay yet, so it stays backlogged.
+      expect(backlog.getPortalClaims(a.id)).toHaveLength(1);
+    });
   });
 });

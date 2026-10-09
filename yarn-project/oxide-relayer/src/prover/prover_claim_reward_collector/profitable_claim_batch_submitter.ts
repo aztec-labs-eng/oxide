@@ -3,7 +3,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
-import { OxidePortalContract, ProverClaim, toProverTipClaim } from '@oxide/l1-contracts/oxide_portal.js';
+import { ProverClaim, toProverTipClaim } from '@oxide/l1-contracts/oxide_portal.js';
 import { SIMULATED_SENDER_BALANCE } from '@oxide/oxide-client/l1_operation_quote.js';
 
 import type { FeeValuesEIP1559 } from 'viem';
@@ -17,7 +17,6 @@ import { BatchPublisher } from './batch_publisher.js';
 import { PendingProverClaim, ProverClaimBacklog } from './prover_claim_backlog.js';
 
 export interface ProfitableClaimBatchSubmitterOptions {
-  portal: OxidePortalContract;
   rollup: RollupContract;
   portals: ProverClaimPortalConfig[];
   backlog: ProverClaimBacklog;
@@ -99,12 +98,13 @@ export class ProfitableClaimBatchSubmitter {
         return;
       }
 
-      const unclaimed = await this.#dropAlreadyClaimed(live);
+      const portal = this.portals.get(id)!;
+      const unclaimed = await this.#dropAlreadyClaimed(portal, live);
       if (unclaimed.length === 0) {
         return;
       }
 
-      await this.#evaluatePortal(this.portals.get(id)!, unclaimed);
+      await this.#evaluatePortal(portal, unclaimed);
     } catch (error) {
       this.log.error(`Error polling portal ${id}: ${error}`);
       if (this.options.onError) {
@@ -136,11 +136,14 @@ export class ProfitableClaimBatchSubmitter {
    * claimable window on every start, so a batch that landed just before a restart comes back into the backlog.
    * `claimProverTips` reverts the whole tx on a repeated claim, so it must never reach a batch.
    */
-  async #dropAlreadyClaimed(claims: PendingProverClaim[]): Promise<PendingProverClaim[]> {
+  async #dropAlreadyClaimed(
+    portal: ProverClaimPortalConfig,
+    claims: PendingProverClaim[],
+  ): Promise<PendingProverClaim[]> {
     const checked = await Promise.all(
       claims.map(async claim => ({
         claim,
-        claimed: await this.options.portal.claimed(claim.claim.rewardContext.epochNumber, claim.claim.leafId),
+        claimed: await portal.contract.claimed(claim.claim.rewardContext.epochNumber, claim.claim.leafId),
       })),
     );
     const claimed = checked.filter(entry => entry.claimed).map(entry => entry.claim);
@@ -249,7 +252,7 @@ export class ProfitableClaimBatchSubmitter {
     portal: ProverClaimPortalConfig,
     maxFeePerGas: bigint,
   ): (subset: readonly PendingProverClaim[]) => Promise<{ totalGas: bigint; subsidy: bigint }> {
-    const portalContract = this.options.portal.getContract();
+    const portalContract = portal.contract.getContract();
     const account = this.options.senderAddress.toString();
     return async subset => {
       if (subset.length === 0) {
