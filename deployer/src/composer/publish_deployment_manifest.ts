@@ -21,7 +21,7 @@ const majorVersionPattern = /^[1-9][0-9]*$/;
 const releaseLabelPattern = /^v([1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
 const categoryByType: Record<DeploymentType, string> = {
   'oxide-bridge': 'bridges',
-  'oxide-full': 'namesystems',
+  'oxide-app': 'apps',
 };
 
 // The environment's public path for a major version; the category files live one level below it.

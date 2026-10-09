@@ -12,9 +12,9 @@ on:
         description: Composition to deploy
         required: true
         type: choice
-        options: [oxide-bridge, oxide-full]
+        options: [oxide-bridge, oxide-app]
       channel:
-        description: Add an L1-operation channel to an oxide-bridge deployment (always on for oxide-full)
+        description: Add an L1-operation channel to an oxide-bridge deployment (always on for oxide-app)
         required: false
         default: false
         type: boolean
@@ -114,18 +114,18 @@ jobs:
           [[ $DEPLOY_AWS_REGION == "$region" ]]
           [[ $BRIDGE_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && $FLEET_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && $DEPLOYMENT_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]
           [[ ${#BRIDGE_ID} -le 32 && ${#FLEET_ID} -le 32 && ${#DEPLOYMENT_ID} -le 32 ]]
-          [[ $DEPLOYMENT_TYPE == oxide-bridge || $DEPLOYMENT_TYPE == oxide-full ]]
+          [[ $DEPLOYMENT_TYPE == oxide-bridge || $DEPLOYMENT_TYPE == oxide-app ]]
           [[ $CHANNEL_REQUESTED == true || $CHANNEL_REQUESTED == false ]]
           unit_ids=("$BRIDGE_ID" "$FLEET_ID" "$DEPLOYMENT_ID")
           [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/bridges/$BRIDGE_ID.json" ]]
-          if [[ $DEPLOYMENT_TYPE == oxide-full || $CHANNEL_REQUESTED == true ]]; then
+          if [[ $DEPLOYMENT_TYPE == oxide-app || $CHANNEL_REQUESTED == true ]]; then
             [[ $CHANNEL_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]
             [[ ${#CHANNEL_ID} -le 32 ]]
             unit_ids+=("$CHANNEL_ID")
           else
             [[ -z $CHANNEL_ID_OVERRIDE ]]
           fi
-          if [[ $DEPLOYMENT_TYPE == oxide-full ]]; then
+          if [[ $DEPLOYMENT_TYPE == oxide-app ]]; then
             [[ $ACCOUNTS_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && $NAME_CORE_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && $OPERATOR_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]
             [[ ${#ACCOUNTS_ID} -le 32 && ${#NAME_CORE_ID} -le 32 && ${#OPERATOR_ID} -le 32 ]]
             [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/name-cores/$NAME_CORE_ID.json" ]]
@@ -144,7 +144,7 @@ jobs:
           {
             echo "Source: $GITHUB_SHA"
             echo "Deployment: $DEPLOYMENT_ID ($DEPLOYMENT_TYPE); shared tag: $UNIT_TAG"
-            echo "Channel: $([[ $DEPLOYMENT_TYPE == oxide-full || $CHANNEL_REQUESTED == true ]] && echo enabled || echo disabled)"
+            echo "Channel: $([[ $DEPLOYMENT_TYPE == oxide-app || $CHANNEL_REQUESTED == true ]] && echo enabled || echo disabled)"
           } >> "$GITHUB_STEP_SUMMARY"
 
   bridge:
@@ -157,7 +157,7 @@ jobs:
 
   channel:
     name: Set up L1 executor and L2 broadcaster
-    if: inputs.deployment_type == 'oxide-full' || inputs.channel
+    if: inputs.deployment_type == 'oxide-app' || inputs.channel
     needs: bridge
     uses: ./.github/workflows/ensure-channel.yml
     with:
@@ -256,7 +256,7 @@ jobs:
 
   accounts:
     name: Deploy accounts
-    if: inputs.deployment_type == 'oxide-full'
+    if: inputs.deployment_type == 'oxide-app'
     needs: preflight
     uses: ./.github/workflows/names-deploy.yml
     with:
@@ -289,7 +289,7 @@ jobs:
 
   compose_plan:
     name: Preview deployment entry
-    if: ${{ !cancelled() && needs.bridge.result == 'success' && needs.fleet_verify.result == 'success' && (needs.channel.result == 'success' || (needs.channel.result == 'skipped' && inputs.deployment_type == 'oxide-bridge' && !inputs.channel)) && (inputs.deployment_type != 'oxide-full' || needs.operator.result == 'success') }}
+    if: ${{ !cancelled() && needs.bridge.result == 'success' && needs.fleet_verify.result == 'success' && (needs.channel.result == 'success' || (needs.channel.result == 'skipped' && inputs.deployment_type == 'oxide-bridge' && !inputs.channel)) && (inputs.deployment_type != 'oxide-app' || needs.operator.result == 'success') }}
     needs: [bridge, fleet_verify, channel, accounts, name_core, operator]
     uses: ./.github/workflows/deployment-compose.yml
     with:
@@ -362,7 +362,7 @@ jobs:
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       DEPLOYMENT_TYPE: ${{ inputs.deployment_type }}
-      CHANNEL_ENABLED: ${{ inputs.channel || inputs.deployment_type == 'oxide-full' }}
+      CHANNEL_ENABLED: ${{ inputs.channel || inputs.deployment_type == 'oxide-app' }}
       UNIT_TAG: ${{ inputs.unit_tag }}
       BRIDGE_ID: ${{ inputs.bridge_id || format('brg-{0}', inputs.unit_tag) }}
       FLEET_ID: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_tag) }}
@@ -440,9 +440,9 @@ jobs:
                deploymentType: $deploymentType, deploymentId: $deploymentId, publication: $publication,
                ids: {bridge: $bridgeId, fleet: $fleetId, entry: $deploymentId,
                  channel: (if $channelEnabled == "true" then $channelId else null end),
-                 accounts: (if $deploymentType == "oxide-full" then $accountsId else null end),
-                 nameCore: (if $deploymentType == "oxide-full" then $nameCoreId else null end),
-                 operator: (if $deploymentType == "oxide-full" then $operatorId else null end)},
+                 accounts: (if $deploymentType == "oxide-app" then $accountsId else null end),
+                 nameCore: (if $deploymentType == "oxide-app" then $nameCoreId else null end),
+                 operator: (if $deploymentType == "oxide-app" then $operatorId else null end)},
                entryPlanSha256: $entryPlanSha256,
                references: {bridge: ref($bridge), channel: ref($channel), host: ref($host),
                  registrar: ref($registrar), router: ref($router), fleet: ref($fleet),
