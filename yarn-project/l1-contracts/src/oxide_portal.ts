@@ -176,8 +176,8 @@ export class OxidePortalContract {
     return this.portal.read.TX_AMOUNT_CAP();
   }
   @memoize
-  async getL2Portal(): Promise<AztecAddress> {
-    return AztecAddress.fromStringUnsafe(await this.portal.read.L2_PORTAL());
+  async getL2Token(): Promise<AztecAddress> {
+    return AztecAddress.fromStringUnsafe(await this.portal.read.L2_TOKEN());
   }
   getChainId(): bigint {
     if (!this.client.chain) {
@@ -198,12 +198,12 @@ export class OxidePortalContract {
   }
 
   async getPortalDomain(): Promise<PortalDomain> {
-    const [l2Portal, teeRegistry, rollupVersion] = await Promise.all([
-      this.getL2Portal(),
+    const [l2Token, teeRegistry, rollupVersion] = await Promise.all([
+      this.getL2Token(),
       this.getTeeRegistry(),
       this.getRollupVersion(),
     ]);
-    return { l1Portal: this.address, l1ChainId: this.getChainId(), l2Token: l2Portal, teeRegistry, rollupVersion };
+    return { l1Portal: this.address, l1ChainId: this.getChainId(), l2Token, teeRegistry, rollupVersion };
   }
 
   async getFreezeCheckpointNumber(): Promise<CheckpointNumber> {

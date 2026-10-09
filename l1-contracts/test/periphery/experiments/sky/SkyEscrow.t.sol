@@ -62,7 +62,7 @@ contract SkyEscrowTest is SkyTestBase {
   }
 
   function test_GivenAnExecutorOfAnotherPortal_WhenTheFactoryIsBuilt_ThenReverts() external {
-    SkyWithdrawalExecutor other = new SkyWithdrawalExecutor(_newPortal(address(sUsds), SUSDS_L2_PORTAL), _skyRoute());
+    SkyWithdrawalExecutor other = new SkyWithdrawalExecutor(_newPortal(address(sUsds), SUSDS_L2_TOKEN), _skyRoute());
     vm.expectRevert(SkyErrors.SkyEscrow__ExecutorPortalMismatch.selector);
     new SkyEscrowFactory(_skyRoute(), portal, sUsdsPortal, other);
   }
@@ -683,7 +683,7 @@ contract SkyEscrowTest is SkyTestBase {
   }
 
   function _cappedPortal(address _underlying, bytes32 _l2Token) internal returns (OxidePortal capped) {
-    l2TokenBeingDeployed = _l2Token;
+    pendingL2Token = _l2Token;
     capped = new OxidePortal(
       teeRegistry,
       IERC20(_underlying),
@@ -698,7 +698,7 @@ contract SkyEscrowTest is SkyTestBase {
       RATE,
       CAPPED_GLOBAL_LIMIT
     );
-    l2TokenBeingDeployed = L2_PORTAL;
+    pendingL2Token = L2_TOKEN;
   }
 
   function _recoverDai(SkyEscrowFactory _factory, SkyEscrow.Args memory _escrowArgs, uint256 _amount) internal {

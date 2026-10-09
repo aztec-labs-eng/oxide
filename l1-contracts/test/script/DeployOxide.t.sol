@@ -34,7 +34,7 @@ contract DeployOxideTest is OxidePortalBase {
     deploy.withEnv("OXIDE_TEE_REGISTRY", vm.toString(address(teeRegistry)));
     deploy.withEnv("OXIDE_REGISTRY", vm.toString(address(registry)));
     deploy.withEnv("OXIDE_ROLLUP_VERSION", vm.toString(ROLLUP_VERSION));
-    deploy.withEnv("OXIDE_L2_TOKEN", vm.toString(L2_PORTAL));
+    deploy.withEnv("OXIDE_L2_TOKEN", vm.toString(L2_TOKEN));
     deploy.withEnv("OXIDE_NAME_REGISTRY", vm.toString(address(nameRegistry)));
     deploy.withEnv("OXIDE_SIPA_FACTORY", vm.toString(address(sipaFactory)));
     deploy.withEnv("OXIDE_PRICE_FEED", vm.toString(address(ethUsdFeed)));
@@ -180,7 +180,7 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(address(SIPABase(d.depositSIPAImplementation).UNDERLYING()), address(underlying));
     assertEq(address(RegistrationSIPA(d.registrationSIPAImplementation).NAME_REGISTRY()), address(nameRegistry));
     assertEq(OxidePortal(d.portal).ROLLUP_VERSION(), ROLLUP_VERSION);
-    assertEq(OxidePortal(d.portal).L2_PORTAL(), L2_PORTAL);
+    assertEq(OxidePortal(d.portal).L2_TOKEN(), L2_TOKEN);
     assertEq(DepositSubsidy(d.depositSubsidy).PORTAL(), d.portal);
     assertEq(address(DepositSubsidy(d.depositSubsidy).SIPA_FACTORY()), address(sipaFactory));
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).ROLLUP()), address(rollup));

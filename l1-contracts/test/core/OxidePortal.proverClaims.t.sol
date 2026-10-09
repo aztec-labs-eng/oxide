@@ -38,7 +38,7 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     );
     return Hash.sha256ToField(
       DataStructures.L2ToL1Msg({
-        sender: DataStructures.L2Actor({actor: L2_PORTAL, version: ROLLUP_VERSION}),
+        sender: DataStructures.L2Actor({actor: L2_TOKEN, version: ROLLUP_VERSION}),
         recipient: DataStructures.L1Actor({actor: address(portal), chainId: block.chainid}),
         content: contentHash
       })

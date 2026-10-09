@@ -28,7 +28,7 @@ export function portalId(portal: EthAddress): string {
 
 export interface PortalContext {
   l1Portal: EthAddress;
-  l2Portal: AztecAddress;
+  l2Token: AztecAddress;
   token: EthAddress;
 }
 

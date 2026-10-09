@@ -410,7 +410,7 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
         spend.ownerAddressPreimage.publicKeys,
       );
 
-      const siloedNoteHash = await computeSiloedNoteHash({ ...spend.note, l2Portal: this.tokenAddress });
+      const siloedNoteHash = await computeSiloedNoteHash({ ...spend.note, l2Token: this.tokenAddress });
 
       // Authenticate the note's creation tx and decode its effects from the fields its block's tx effects tree commits to.
       const creationEffects = await verifyAndDecodeTxEffectsAtAnchor(spend.hints, anchorBlockHeader);
@@ -532,7 +532,7 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
 
     const siloedNoteHashes = await Promise.all(
       operation.createdNotes.map(async createdNote => {
-        return await computeSiloedNoteHash({ ...createdNote, l2Portal: this.tokenAddress });
+        return await computeSiloedNoteHash({ ...createdNote, l2Token: this.tokenAddress });
       }),
     );
 

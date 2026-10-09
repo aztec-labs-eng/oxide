@@ -8,6 +8,6 @@ contract OxidePortalConstructorTest is OxidePortalBase {
   }
 
   function test_WhenDeployed_ThenReadsTheL2TokenFromItsDeployer() external view {
-    assertEq(portal.L2_PORTAL(), L2_PORTAL);
+    assertEq(portal.L2_TOKEN(), L2_TOKEN);
   }
 }

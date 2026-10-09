@@ -176,15 +176,15 @@ describe('resolver service e2e', () => {
       },
       ctx.accounts[0],
     );
-    const setL2PortalHash = await deployerWallet.writeContract({
+    const setL2TokenHash = await deployerWallet.writeContract({
       account: deployer,
       chain: foundry,
       address: portalAddress,
       abi: MockPortalAbi,
-      functionName: 'setL2Portal',
+      functionName: 'setL2Token',
       args: [l2Token.address.toString() as Hex],
     });
-    await publicClient.waitForTransactionReceipt({ hash: setL2PortalHash });
+    await publicClient.waitForTransactionReceipt({ hash: setL2TokenHash });
 
     // The deposit token a SIPA is funded with; the watcher scans its Transfer events.
     depositToken = await deployContract(deployerWallet, publicClient, TestERC20Abi, TestERC20Bytecode, [

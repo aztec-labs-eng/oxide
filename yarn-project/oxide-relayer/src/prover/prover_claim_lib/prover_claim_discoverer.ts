@@ -52,7 +52,7 @@ export class ProverClaimDiscoverer {
       const claims = await portal.adaptor.buildProverClaims(tx, portal.context);
       return claims.map(({ content, proverTip, withdrawalIndex, messageIndexInTx }) => {
         const message = computeL2ToL1MessageHash({
-          l2Sender: portal.context.l2Portal,
+          l2Sender: portal.context.l2Token,
           l1Recipient: portal.context.l1Portal,
           content,
           rollupVersion: this.options.binding.rollupVersion,

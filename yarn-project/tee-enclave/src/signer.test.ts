@@ -170,7 +170,7 @@ describe('LocalTeeSigner token operations', () => {
 
     const output = await signer.signTokenOperation(op);
     const anchorBlockHash = await op.anchorBlockHeader.hash();
-    const noteHash = await computeSiloedNoteHash({ ...note, l2Portal: portalDomain.l2Token });
+    const noteHash = await computeSiloedNoteHash({ ...note, l2Token: portalDomain.l2Token });
     const withdrawalMessageHash = computeL2ToL1MessageHash({
       l2Sender: portalDomain.l2Token,
       l1Recipient: portalDomain.l1Portal,
@@ -288,7 +288,7 @@ describe('LocalTeeSigner token operations', () => {
 
     const output = await signer.signTokenOperation(operation({ createdNotes: notes }));
     const expectedHashes = await Promise.all(
-      notes.map(note => computeSiloedNoteHash({ ...note, l2Portal: portalDomain.l2Token })),
+      notes.map(note => computeSiloedNoteHash({ ...note, l2Token: portalDomain.l2Token })),
     );
 
     expect(output.signatures).toHaveLength(notes.length);

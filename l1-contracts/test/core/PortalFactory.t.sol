@@ -50,7 +50,7 @@ contract PortalFactoryTest is OxidePortalBase {
     address predicted = factory.predictPortalAddress(IERC20(address(underlying)), _caps());
 
     vm.prank(OWNER);
-    OxidePortal deployed = factory.deployPortal(IERC20(address(underlying)), L2_PORTAL, _caps());
+    OxidePortal deployed = factory.deployPortal(IERC20(address(underlying)), L2_TOKEN, _caps());
 
     assertEq(address(deployed), predicted);
   }
@@ -59,17 +59,17 @@ contract PortalFactoryTest is OxidePortalBase {
     address predicted = factory.predictPortalAddress(IERC20(address(underlying)), _caps());
 
     vm.expectEmit(true, true, true, true, address(factory));
-    emit PortalFactory.PortalDeployed(predicted, IERC20(address(underlying)), L2_PORTAL, _caps());
+    emit PortalFactory.PortalDeployed(predicted, IERC20(address(underlying)), L2_TOKEN, _caps());
 
     vm.prank(OWNER);
-    factory.deployPortal(IERC20(address(underlying)), L2_PORTAL, _caps());
+    factory.deployPortal(IERC20(address(underlying)), L2_TOKEN, _caps());
   }
 
   function test_WhenTheOwnerDeploys_ThenThePortalGetsTheFactoryAndCallParameters() external {
     vm.prank(OWNER);
-    OxidePortal deployed = factory.deployPortal(IERC20(address(underlying)), L2_PORTAL, _caps());
+    OxidePortal deployed = factory.deployPortal(IERC20(address(underlying)), L2_TOKEN, _caps());
 
-    assertEq(deployed.L2_PORTAL(), L2_PORTAL);
+    assertEq(deployed.L2_TOKEN(), L2_TOKEN);
     assertEq(address(deployed.UNDERLYING()), address(underlying));
     assertEq(address(deployed.TEE_REGISTRY()), address(teeRegistry));
     assertEq(deployed.ROLLUP_VERSION(), ROLLUP_VERSION);
@@ -84,9 +84,9 @@ contract PortalFactoryTest is OxidePortalBase {
 
   function test_WhenTheOwnerDeploys_ThenTheFactoryClearsTheL2TokenBeingDeployed() external {
     vm.prank(OWNER);
-    factory.deployPortal(IERC20(address(underlying)), L2_PORTAL, _caps());
+    factory.deployPortal(IERC20(address(underlying)), L2_TOKEN, _caps());
 
-    assertEq(factory.l2TokenBeingDeployed(), bytes32(0));
+    assertEq(factory.pendingL2Token(), bytes32(0));
   }
 
   function test_WhenTheCapsDiffer_ThenThePredictedAddressDiffers() external view {
@@ -109,7 +109,7 @@ contract PortalFactoryTest is OxidePortalBase {
   function test_WhenAnotherAccountDeploys_ThenItReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, USER));
     vm.prank(USER);
-    factory.deployPortal(IERC20(address(underlying)), L2_PORTAL, _caps());
+    factory.deployPortal(IERC20(address(underlying)), L2_TOKEN, _caps());
   }
 
   function test_WhenTheL2TokenIsZero_ThenItReverts() external {
@@ -120,7 +120,7 @@ contract PortalFactoryTest is OxidePortalBase {
 
   function test_WhenTheSamePortalIsDeployedTwice_ThenTheSecondReverts() external {
     vm.startPrank(OWNER);
-    factory.deployPortal(IERC20(address(underlying)), L2_PORTAL, _caps());
+    factory.deployPortal(IERC20(address(underlying)), L2_TOKEN, _caps());
 
     vm.expectRevert(OzErrors.FailedDeployment.selector);
     factory.deployPortal(IERC20(address(underlying)), bytes32(uint256(0xB12D6F)), _caps());

@@ -39,7 +39,7 @@ contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
   ITeeRegistry public immutable TEE_REGISTRY;
   uint256 public immutable ROLLUP_VERSION;
 
-  bytes32 public immutable L2_PORTAL;
+  bytes32 public immutable L2_TOKEN;
 
   mapping(bytes32 withdrawalId => bool spent) public $isWithdrawalSpent;
 
@@ -97,7 +97,7 @@ contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
     FROZEN_NOTES_REFUND_VERIFIER = _verifiers.frozenNotes;
     FROZEN_DEPOSIT_REFUND_VERIFIER = _verifiers.frozenDeposit;
     UNPROCESSED_DEPOSIT_REFUND_VERIFIER = _verifiers.unprocessedDeposit;
-    L2_PORTAL = IPortalFactory(msg.sender).l2TokenBeingDeployed();
+    L2_TOKEN = IPortalFactory(msg.sender).pendingL2Token();
   }
 
   function deposit(bytes32 _recipientCommitment, uint256 _amount)
@@ -117,7 +117,7 @@ contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
     UNDERLYING.safeTransferFrom(msg.sender, address(this), _amount);
 
     (key, index) = INBOX.sendL2Message(
-      DataStructures.L2Actor({actor: L2_PORTAL, version: ROLLUP_VERSION}), contentHash, _recipientCommitment
+      DataStructures.L2Actor({actor: L2_TOKEN, version: ROLLUP_VERSION}), contentHash, _recipientCommitment
     );
     $depositMessageIndex[key] = index + 1;
 
@@ -218,7 +218,7 @@ contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(ROLLUP_VERSION);
     publicInputs[2] = bytes32(uint256(uint160(address(this))));
-    publicInputs[3] = L2_PORTAL;
+    publicInputs[3] = L2_TOKEN;
     publicInputs[4] = $freezeArchive;
     publicInputs[5] = bytes32(_args.amount);
     publicInputs[6] = bytes32(uint256(uint160(_args.executor)));
@@ -408,7 +408,7 @@ contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
 
   function _chainEnv() internal view returns (ProverClaimLib.ChainEnv memory) {
     return ProverClaimLib.ChainEnv({
-      rollup: ROLLUP, outbox: OUTBOX, rollupVersion: ROLLUP_VERSION, l2Portal: L2_PORTAL, portal: address(this)
+      rollup: ROLLUP, outbox: OUTBOX, rollupVersion: ROLLUP_VERSION, l2Token: L2_TOKEN, portal: address(this)
     });
   }
 
@@ -426,7 +426,7 @@ contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
     returns (DataStructures.L2ToL1Msg memory)
   {
     return DataStructures.L2ToL1Msg({
-      sender: DataStructures.L2Actor({actor: L2_PORTAL, version: ROLLUP_VERSION}),
+      sender: DataStructures.L2Actor({actor: L2_TOKEN, version: ROLLUP_VERSION}),
       recipient: DataStructures.L1Actor({actor: address(this), chainId: block.chainid}),
       content: _withdrawalContentHash(_content)
     });

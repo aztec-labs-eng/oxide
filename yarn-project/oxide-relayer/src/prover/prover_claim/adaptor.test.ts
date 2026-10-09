@@ -12,14 +12,14 @@ import { beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { ObservedTx, PortalContext, TxRef } from '../prover_claim_lib/index.js';
 import { ProverClaimAdaptor, ProverClaimAdaptorDeps, ProverClaimDiscoveryAdaptor } from './adaptor.js';
 
-// Discovery derives its siloed tag from the context's `l2Portal`, so withdrawal logs carry the matching
+// Discovery derives its siloed tag from the context's `l2Token`, so withdrawal logs carry the matching
 // siloed tag as their first field.
-let l2Portal: AztecAddress;
+let l2Token: AztecAddress;
 let siloedTag: Fr;
 
 beforeAll(async () => {
-  l2Portal = await AztecAddress.random();
-  siloedTag = await computeSiloedWithdrawalTag(l2Portal);
+  l2Token = await AztecAddress.random();
+  siloedTag = await computeSiloedWithdrawalTag(l2Token);
 });
 
 // A private log carrying the withdrawal publishing tag, laid out as `extractWithdrawalMessages` reads it:
@@ -83,7 +83,7 @@ const deps = (portal: any): ProverClaimAdaptorDeps => ({
   signer: {} as any,
 });
 
-const portalContext = () => ({ l2Portal }) as unknown as PortalContext;
+const portalContext = () => ({ l2Token }) as unknown as PortalContext;
 
 describe('ProverClaimDiscoveryAdaptor freeze gating', () => {
   it('discovers a claim on a live portal', async () => {

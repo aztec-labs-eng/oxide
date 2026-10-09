@@ -113,7 +113,7 @@ export function tupleImmutables(
       TX_AMOUNT_CAP: String(i.txAmountCap),
       RATE: String(i.rate),
       GLOBAL_LIMIT: String(i.globalLimit),
-      L2_PORTAL: l2Token,
+      L2_TOKEN: l2Token,
     },
     depositSubsidy: { ...subsidy, SIPA_FACTORY: i.sipaFactory },
     plainWithdrawalExecutor: { PORTAL: a.portal, ASSET: i.token },

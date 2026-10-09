@@ -26,7 +26,12 @@ contract PortalFactory is Ownable, IPortalFactory {
 
   bytes32 public constant PORTAL_SALT = bytes32(0);
 
-  bytes32 internal transient $l2TokenBeingDeployed;
+  // solhint-disable-next-line oxide/no-comments
+  /**
+   * @dev The portal's constructor reads its L2 token from here. A constructor argument would change the portal's
+   * address, which the L2 token's address commits to.
+   */
+  bytes32 internal transient $pendingL2Token;
 
   event PortalDeployed(address indexed portal, IERC20 indexed underlying, bytes32 l2Token, PortalCaps caps);
 
@@ -46,8 +51,8 @@ contract PortalFactory is Ownable, IPortalFactory {
     UNPROCESSED_DEPOSIT_REFUND_VERIFIER = _verifiers.unprocessedDeposit;
   }
 
-  function l2TokenBeingDeployed() external view override(IPortalFactory) returns (bytes32) {
-    return $l2TokenBeingDeployed;
+  function pendingL2Token() external view override(IPortalFactory) returns (bytes32) {
+    return $pendingL2Token;
   }
 
   function deployPortal(IERC20 _underlying, bytes32 _l2Token, PortalCaps calldata _caps)
@@ -56,9 +61,9 @@ contract PortalFactory is Ownable, IPortalFactory {
     returns (OxidePortal portal)
   {
     require(_l2Token != bytes32(0), Errors.PortalFactory__ZeroL2Token());
-    $l2TokenBeingDeployed = _l2Token;
+    $pendingL2Token = _l2Token;
     portal = OxidePortal(Create2.deploy(0, PORTAL_SALT, _initCode(_underlying, _caps)));
-    $l2TokenBeingDeployed = bytes32(0);
+    $pendingL2Token = bytes32(0);
     emit PortalDeployed(address(portal), _underlying, _l2Token, _caps);
   }
 

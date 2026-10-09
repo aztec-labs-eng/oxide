@@ -30,7 +30,7 @@
 //
 // The user_data hash is computed via `computeAttestationUserData` so the script and the
 // on-chain validator (and the TS verifier) bind the exact same 140-byte preimage. Portal-context
-// fields (portal, chainId, l2Portal, rollupVersion) are intentionally absent — they're compiled
+// fields (portal, chainId, l2Token, rollupVersion) are intentionally absent — they're compiled
 // into the enclave image, so PCR0 already commits to them. The L1 eth address used as the
 // `TeeRegistry.$teeKeys` storage key is derived from `(pubKeyX || pubKeyY)` via keccak on registration.
 //
@@ -718,7 +718,7 @@ pin them. The L1 eth address (\`teeEthAddress\`) is always derived from the sign
 keccak.
 
 The generated \`user_data\` only commits to \`(domain, pubKeyX, pubKeyY, encPubKeyX, encPubKeyY)\` —
-portal-context fields (portal, chainId, l2Portal, rollupVersion) are intentionally NOT bound, because the
+portal-context fields (portal, chainId, l2Token, rollupVersion) are intentionally NOT bound, because the
 enclave bakes them into its image and PCR0 already commits to them. As a result the test deploys
 the portal with arbitrary portal wiring; only the PCR0 hash + signing keys need to match the
 fixture.

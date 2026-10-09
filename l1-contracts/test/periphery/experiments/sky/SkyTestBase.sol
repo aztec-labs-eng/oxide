@@ -25,12 +25,12 @@ import {MockDaiUsds} from "@test/periphery/experiments/sky/mocks/MockDaiUsds.sol
 import {MockSUsds} from "@test/periphery/experiments/sky/mocks/MockSUsds.sol";
 
 abstract contract SkyHelpers is OxidePortalBase {
-  bytes32 internal constant SUSDS_L2_PORTAL = bytes32(uint256(0x5005D5));
+  bytes32 internal constant SUSDS_L2_TOKEN = bytes32(uint256(0x5005D5));
 
   uint256 internal withdrawalCount;
 
   function _newPortal(address _underlying, bytes32 _l2Token) internal returns (OxidePortal portal_) {
-    l2TokenBeingDeployed = _l2Token;
+    pendingL2Token = _l2Token;
     portal_ = new OxidePortal(
       teeRegistry,
       IERC20(_underlying),
@@ -45,7 +45,7 @@ abstract contract SkyHelpers is OxidePortalBase {
       RATE,
       GLOBAL_LIMIT
     );
-    l2TokenBeingDeployed = L2_PORTAL;
+    pendingL2Token = L2_TOKEN;
   }
 
   function _withdrawArgs(
@@ -64,7 +64,7 @@ abstract contract SkyHelpers is OxidePortalBase {
       randomness: uint256(withdrawalId)
     });
     DataStructures.L2ToL1Msg memory message = DataStructures.L2ToL1Msg({
-      sender: DataStructures.L2Actor({actor: _portal.L2_PORTAL(), version: ROLLUP_VERSION}),
+      sender: DataStructures.L2Actor({actor: _portal.L2_TOKEN(), version: ROLLUP_VERSION}),
       recipient: DataStructures.L1Actor({actor: address(_portal), chainId: block.chainid}),
       content: Hash.sha256ToField(
         abi.encodeWithSignature(
@@ -103,7 +103,7 @@ abstract contract SkyHelpers is OxidePortalBase {
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(_portal.ROLLUP_VERSION());
     publicInputs[2] = bytes32(uint256(uint160(address(_portal))));
-    publicInputs[3] = _portal.L2_PORTAL();
+    publicInputs[3] = _portal.L2_TOKEN();
     publicInputs[4] = _portal.$freezeArchive();
     publicInputs[5] = bytes32(_amount);
     publicInputs[6] = bytes32(uint256(uint160(_executor)));
@@ -149,7 +149,7 @@ abstract contract SkyTestBase is SkyHelpers {
 
     _registerSigner();
 
-    sUsdsPortal = _newPortal(address(sUsds), SUSDS_L2_PORTAL);
+    sUsdsPortal = _newPortal(address(sUsds), SUSDS_L2_TOKEN);
 
     skyExecutor = new SkyWithdrawalExecutor(sUsdsPortal, _skyRoute());
     skySubsidy = new WithdrawalSubsidy(OWNER, address(portal), address(skyExecutor), ethUsdFeed);
