@@ -56,7 +56,7 @@ export async function recoverWithdrawals(args: {
   const result: WithdrawalRecoveryResult = { withdrawals: [], failures: [] };
   for (const [txHash, group] of groupByTx(events)) {
     try {
-      result.withdrawals.push(...(await recoverTxGroup(args, txHash, group)));
+      result.withdrawals.push(...(await recoverWithdrawalsInTx(args, txHash, group)));
     } catch (error) {
       result.failures.push({ txHash, reason: error instanceof Error ? error.message : String(error) });
     }
@@ -68,7 +68,7 @@ export async function recoverWithdrawals(args: {
  * One transaction's withdrawals, in event order. Repeated recovery data of one withdrawal gives it once. Throws when
  * any withdrawal of the transaction does not verify.
  */
-async function recoverTxGroup(
+async function recoverWithdrawalsInTx(
   args: { chain: Pick<ChainDataSource, 'getTxEffect'>; portal: PortalDomain; owner: AztecAddress },
   txHash: TxHash,
   events: WithdrawalRecoveryChunkEvent[],
