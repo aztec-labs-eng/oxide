@@ -63,9 +63,8 @@ export function assertRecoveryChunksFitInTx(withdrawOps: WithdrawOperation[]): v
 }
 
 /**
- * The finalization data of each withdraw operation, with the randomness of its withdrawal effect and its TEE
- * signature, in withdrawal index order. The token emits withdrawal effects in operation order, so effect `k` belongs to
- * withdraw operation `k`. Throws unless each withdrawal effect matches its withdraw operation.
+ * Builds the signed finalization data of each withdraw operation. Operation `k` takes the randomness of withdrawal
+ * effect `k` and TEE signature `k`, because the token emits withdrawals in operation order.
  */
 export function buildSignedFinalizationData(
   withdrawOps: WithdrawOperation[],
