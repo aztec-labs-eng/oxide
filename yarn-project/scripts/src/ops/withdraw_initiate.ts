@@ -23,12 +23,10 @@ async function main() {
   const fromAlias = process.argv[2];
   const l1RecipientStr = process.argv[3];
   const amountStr = process.argv[4];
-  const processorTipStr = process.argv[5];
-  const proverTipStr = process.argv[6];
-  if (!fromAlias || !l1RecipientStr || !amountStr || !processorTipStr || !proverTipStr) {
+  if (!fromAlias || !l1RecipientStr || !amountStr) {
     throw new Error(
       'Usage: yarn workspace @oxide/scripts ops:withdraw-initiate <from-alias> <l1-recipient> <amount> ' +
-        '<processor-tip> <prover-tip> (tips in token base units; below the subsidy floors means no relaying)',
+        '(the tx broadcasts no finalization request, so only the owner or a holder of the request file can finalize)',
     );
   }
   const l1Recipient = EthAddress.fromString(l1RecipientStr);
@@ -39,8 +37,6 @@ async function main() {
   }
   const deployment = await loadWithdrawalDeployment(VersionState.forDeploymentEnv(deploymentEnv, version));
   const amount = BigInt(amountStr);
-  const processorTip = BigInt(processorTipStr);
-  const proverTip = BigInt(proverTipStr);
 
   const ctx = await setupContext({
     aliases: [fromAlias],
@@ -56,23 +52,22 @@ async function main() {
   await assertPortalTakesNoFundingCut(ctx.l1Client, deployment);
   const from = accounts[fromAlias];
 
-  console.log(
-    `Initiating withdraw of ${amount} from ${fromAlias} → L1 ${l1Recipient.toString()} ` +
-      `(processorTip=${processorTip}, proverTip=${proverTip})`,
-  );
+  console.log(`Initiating withdraw of ${amount} from ${fromAlias} → L1 ${l1Recipient.toString()}`);
 
   const paymentMethod = await getFundedSponsoredFeePaymentMethod(node, wallet, from.address);
   const { receipt, withdrawals } = await ops.submit({ wallet, chain: node, paymentMethod }, from.address, {
     contract: l2Token,
     signer: teeSigner,
+    // The tx broadcasts no finalization request, so no relayer or prover finds the withdrawal, and nobody can collect
+    // a tip.
     operations: [
       buildPlainWithdrawal({
         from: from.address,
         executor: deployment.executor,
         recipient: l1Recipient,
-        relayerTip: processorTip,
+        relayerTip: 0n,
         amount,
-        proverTip,
+        proverTip: 0n,
       }),
     ],
     resolveSpendMetadata: nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),

@@ -75,11 +75,11 @@ L1 (testnet: minutes to hours). Step 1 initiates the withdrawal on L2: it spends
 `WithdrawalRecoveryChunk` events, and the script writes the finalization request to a JSON file. Step 2 reconstructs the withdrawal in a fresh PXE from
 the owner's events (or reads the finalization request file), waits for proven, and submits `portal.withdraw`.
 
+The initiation tx broadcasts no finalization request, so no relayer or prover finds the withdrawal. Only the owner, or a holder of the request file, can finalize it. Thus the script sets the relayer tip and the prover tip to zero.
+
 ```bash
-# Withdraw 100 from bob, sending the L1 funds to <l1-recipient>. Tips (processor, prover; base units) are
-# required: below the subsidy contracts' fixedProfit floors the withdrawal gets no subsidy and the relayer
-# skips it — finalize it yourself or tip at least the floors.
-yarn workspace @oxide/scripts ops:withdraw-initiate bob <l1-recipient> 100 0 0
+# Withdraw 100 from bob, sending the L1 funds to <l1-recipient>.
+yarn workspace @oxide/scripts ops:withdraw-initiate bob <l1-recipient> 100
 # → prints `ops:withdraw-finalize bob <initiation-tx-hash> 0` and `ops:withdraw-finalize --finalization-request <file>`
 
 # Once the initiation epoch is proven (the script polls; you can leave it running):
