@@ -22,10 +22,7 @@ import {
   l1OperationEventSelector,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
-import {
-  decodeFinalizationRequest,
-  hasFinalizationRequestMagic,
-} from '@oxide/oxide-lib/withdrawal_finalization_request.js';
+import { decodeFinalizationRequest } from '@oxide/oxide-lib/withdrawal_finalization_request.js';
 
 import { blockStreamSourceFromAztecNode, getInitialBlockHash } from './node_block_stream_source.js';
 
@@ -80,8 +77,7 @@ export class FinalizationRequestSource {
     for (const operation of operations) {
       if (
         operation.condition.kind !== L1OperationConditionKind.MessageInOutbox ||
-        !operation.target.equals(this.portal.l1Portal) ||
-        !hasFinalizationRequestMagic(operation.calldata)
+        !operation.target.equals(this.portal.l1Portal)
       ) {
         continue;
       }

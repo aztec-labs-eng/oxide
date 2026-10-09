@@ -28,12 +28,8 @@ describe('finalization requests', () => {
     expect(decodeFinalizationRequest(encodeFinalizationRequest(input))).toEqual(input);
   });
 
-  it('rejects nonrequests, unknown versions, truncated requests, and trailing bytes', () => {
+  it('rejects truncated requests and trailing bytes', () => {
     const request = encodeFinalizationRequest(finalizationData());
-    expect(() => decodeFinalizationRequest(Buffer.from('invalid'))).toThrow(/Not a finalization request/);
-    const unknownVersion = Buffer.from(request);
-    unknownVersion[4] = 2;
-    expect(() => decodeFinalizationRequest(unknownVersion)).toThrow(/version/);
     expect(() => decodeFinalizationRequest(request.subarray(0, -1))).toThrow(/beyond buffer length/);
     expect(() => decodeFinalizationRequest(Buffer.concat([request, Buffer.of(0)]))).toThrow(/Trailing bytes/);
   });
