@@ -39,6 +39,7 @@ async function checkpointRoot(messages: InboxMessage[]): Promise<Buffer> {
 describe('buildInboxSiblingPath', () => {
   let messages: InboxMessage[];
   let omittedFromLogs: bigint[];
+  let latestL1Block: bigint;
   let getMessageSentEvents: jest.Mock<(fromBlock: bigint, toBlock: bigint) => Promise<unknown>>;
   let inbox: InboxMessageSource;
 
@@ -59,6 +60,7 @@ describe('buildInboxSiblingPath', () => {
       l1BlockNumber,
     }));
     omittedFromLogs = [];
+    latestL1Block = LATEST_L1_BLOCK;
     getMessageSentEvents = jest.fn((fromBlock: bigint, toBlock: bigint) =>
       Promise.resolve(
         messages
@@ -74,7 +76,7 @@ describe('buildInboxSiblingPath', () => {
     inbox = {
       getMessageSentEvents,
       getContract: () => ({ read: { getRoot } }),
-      client: { getBlockNumber: () => Promise.resolve(LATEST_L1_BLOCK) },
+      client: { getBlockNumber: () => Promise.resolve(latestL1Block) },
     } as unknown as InboxMessageSource;
   });
 
@@ -91,6 +93,28 @@ describe('buildInboxSiblingPath', () => {
     const path = await buildInboxSiblingPath(inbox, DEPOSIT);
 
     expect(await rootFromPath(path)).toEqual(await checkpointRoot(messagesAtLatest));
+  });
+
+  it('builds the path again after a new message changes the Inbox root', async () => {
+    const stalePath = await buildInboxSiblingPath(inbox, DEPOSIT);
+    latestL1Block += 1n;
+    messages.push({ index: 1030n, leaf: Fr.random(), l1BlockNumber: latestL1Block });
+
+    expect(await rootFromPath(stalePath)).not.toEqual(await checkpointRoot(messages));
+    expect(await rootFromPath(await buildInboxSiblingPath(inbox, DEPOSIT))).toEqual(await checkpointRoot(messages));
+  });
+
+  it('refuses the path if an L1 reorg replaces a message during the reads, and builds it again after the reorg', async () => {
+    const readLogs = getMessageSentEvents.getMockImplementation()!;
+    getMessageSentEvents.mockImplementationOnce((fromBlock, toBlock) => {
+      messages = messages.map(m => (m.index === 1029n ? { ...m, leaf: Fr.random() } : m));
+      return readLogs(fromBlock, toBlock);
+    });
+
+    await expect(buildInboxSiblingPath(inbox, DEPOSIT)).rejects.toStrictEqual(
+      new Error(`The L1 Inbox logs up to L1 block ${LATEST_L1_BLOCK} do not give the Inbox root of checkpoint 2`),
+    );
+    expect(await rootFromPath(await buildInboxSiblingPath(inbox, DEPOSIT))).toEqual(await checkpointRoot(messages));
   });
 
   it('reads the L1 Inbox in pages of 10,000 blocks, from the first message of the checkpoint to the last', async () => {
