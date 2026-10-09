@@ -10,7 +10,8 @@ import type { PublicClient } from 'viem';
 
 import type { L1TxQueue } from '../../l1/l1_tx_queue.js';
 import type { PriceOracle } from '../../price_oracle/price_oracle.js';
-import { FinalizationRequestSource, FinalizationRequestWatcher } from '../finalization_requests.js';
+import { FinalizationRequestSource } from '../finalization_request_source.js';
+import { FinalizationRequestWatcher } from '../finalization_request_watcher.js';
 import {
   ClaimBatchSubmitterOptions,
   ProverClaimRewardCollector,

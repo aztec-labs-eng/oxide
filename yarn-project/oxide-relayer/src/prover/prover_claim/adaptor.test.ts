@@ -10,7 +10,7 @@ import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import { beforeAll, describe, expect, it, jest } from '@jest/globals';
 
 import { initiationFixture, plainFinalizationData } from '../../l1_operations/initiation_fixture.js';
-import { FinalizationRequestSource } from '../finalization_requests.js';
+import { FinalizationRequestSource } from '../finalization_request_source.js';
 import { ObservedTx, TxRef } from '../prover_claim_lib/index.js';
 import { ProverClaimAdaptor, ProverClaimAdaptorDeps, ProverClaimDiscoveryAdaptor } from './adaptor.js';
 

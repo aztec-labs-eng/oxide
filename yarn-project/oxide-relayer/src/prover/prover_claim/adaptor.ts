@@ -7,7 +7,7 @@ import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 
 import type { WatchContractEventReturnType } from 'viem';
 
-import { FinalizationRequestSource } from '../finalization_requests.js';
+import { FinalizationRequestSource } from '../finalization_request_source.js';
 import {
   BuildProverClaimResult,
   ObservedTx,
