@@ -16,7 +16,6 @@ export interface PlainWithdrawalArgs {
   amount: bigint;
   proverTip: bigint;
   finalizationRequestBroadcastParams?: FinalizationRequestBroadcastParams;
-  meta?: Buffer;
   authwitNonce?: Fr;
 }
 
@@ -34,7 +33,6 @@ export function buildPlainWithdrawal(args: PlainWithdrawalArgs): WithdrawOperati
     userPayload: encodePlainWithdrawalPayload({ recipient: args.recipient, relayerTip: args.relayerTip }),
     amount: args.amount,
     proverTip: args.proverTip,
-    meta: args.meta,
     finalizationRequestBroadcastParams: args.finalizationRequestBroadcastParams,
     authwitNonce: args.authwitNonce,
   };

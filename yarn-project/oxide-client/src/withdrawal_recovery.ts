@@ -79,7 +79,7 @@ async function recoverWithdrawalsInTx(
     throw new Error(`Tx effect not found for hash ${txHash}`);
   }
   const recovered: RecoveredWithdrawal[] = [];
-  for (const { finalizationData, meta } of assembled) {
+  for (const finalizationData of assembled) {
     const withdrawal = { txHash, finalizationData };
     const { withdrawalIndex } = await verifyWithdrawalInTx(args.chain, args.portal, withdrawal, effect);
     if (recovered.some(other => other.withdrawalIndex === withdrawalIndex)) {
@@ -88,7 +88,6 @@ async function recoverWithdrawalsInTx(
     recovered.push({
       ...withdrawal,
       withdrawalIndex,
-      meta,
       l2Token: args.portal.l2Token,
       owner: args.owner,
     });

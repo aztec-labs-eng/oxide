@@ -69,7 +69,7 @@ export function decodeFinalizationData(reader: BufferReader): WithdrawalFinaliza
 }
 
 /** Length-prefixed bytes, at most 65535. */
-export function encodeLengthPrefixed(bytes: Buffer): Buffer {
+function encodeLengthPrefixed(bytes: Buffer): Buffer {
   if (bytes.length > 0xffff) {
     throw new Error('Withdrawal data must fit in 65535 bytes.');
   }

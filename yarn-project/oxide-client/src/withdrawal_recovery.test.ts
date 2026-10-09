@@ -67,7 +67,7 @@ async function effectFor(withdrawals: WithdrawalFinalizationData[]): Promise<TxE
 function eventsFor(txHash: TxHash, withdrawals: WithdrawalFinalizationData[]) {
   const events = [];
   for (const w of withdrawals) {
-    for (const chunk of chunkRecoveryData({ finalizationData: w, meta: Buffer.alloc(0) })) {
+    for (const chunk of chunkRecoveryData(w)) {
       events.push({
         event: { fields: chunk.map(f => f.toBigInt()) },
         metadata: { txHash, l2BlockNumber: BlockNumber(1), l2BlockHash: BlockHash.ZERO },

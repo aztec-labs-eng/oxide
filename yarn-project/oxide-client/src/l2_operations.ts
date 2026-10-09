@@ -28,7 +28,6 @@ import type { ChainDataSource } from './chain_data_source.js';
 import {
   type SubmittedWithdrawal,
   assertRecoveryChunksFitInTx,
-  buildRecoveryData,
   buildSignedFinalizationData,
   buildSimulationFinalizationData,
 } from './submitted_withdrawal.js';
@@ -75,8 +74,6 @@ export interface WithdrawOperation {
   userPayload: Buffer;
   amount: bigint;
   proverTip: bigint;
-  /** App data for `from`, such as a refund preimage, stored in the recovery data. Long data adds recovery events. */
-  meta?: Buffer;
   /**
    * With these params, the initiation tx broadcasts the finalization request, so that any relayer can finalize the
    * withdrawal. Without them, only the owner can finalize, from the recovery data.
@@ -148,7 +145,7 @@ function buildWithdrawCalls(
   authwitNonce: Fr,
   finalizationData: WithdrawalFinalizationData,
 ): TokenCalls {
-  const [firstChunk, ...otherChunks] = chunkRecoveryData(buildRecoveryData(op, finalizationData));
+  const [firstChunk, ...otherChunks] = chunkRecoveryData(finalizationData);
   return {
     spendCall: contract.methods.withdraw(
       op.from,
@@ -330,7 +327,6 @@ export async function submit(
         withdrawalIndex: k,
         finalizationData,
         owner: withdrawOps[k].from,
-        meta: buildRecoveryData(withdrawOps[k], finalizationData).meta,
         finalizationRequest: operation && { operation, operationId: computeL1OperationId(operation, receipt.txHash) },
       };
     }),

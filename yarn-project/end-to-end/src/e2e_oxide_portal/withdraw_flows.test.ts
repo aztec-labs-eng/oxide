@@ -126,7 +126,7 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
         })
         .submit(bob);
       expect(withdrawals).toHaveLength(1);
-      expect(chunkRecoveryData(withdrawals[0]).length).toBeGreaterThan(1);
+      expect(chunkRecoveryData(withdrawals[0].finalizationData).length).toBeGreaterThan(1);
 
       const recovered = await portal.recoverWithdrawals(bob, receipt.txHash);
       expect(recovered).toHaveLength(1);

@@ -6,7 +6,6 @@ import {
   type WithdrawalFinalizationData,
   decodeFinalizationData,
   encodeFinalizationData,
-  encodeLengthPrefixed,
 } from './withdrawal_finalization_data.js';
 
 /** Application fields in a private event for the pinned Aztec release. */
@@ -18,19 +17,13 @@ const RECOVERY_HEADER_BYTES = 3;
 const RECOVERY_VERSION = 1;
 
 /**
- * Encrypted to the owner: a fallback for when no relayer finalizes the withdrawal. It holds the complete finalization
- * data and the app's `meta`. The token emits it in `WithdrawalRecoveryChunk` events: `withdraw` emits the first chunk,
- * and each `emit_withdrawal_recovery_chunk` call right after it in the batch emits one more.
+ * Split the recovery data of a withdrawal into the chunks of its `WithdrawalRecoveryChunk` events. The recovery data
+ * is the complete finalization data, encrypted to the owner: a fallback for when no relayer finalizes the withdrawal.
+ * `withdraw` emits the first chunk, and each `emit_withdrawal_recovery_chunk` call right after it in the batch emits
+ * one more. Zeros pad the last chunk.
  */
-export interface WithdrawalRecoveryData {
-  finalizationData: WithdrawalFinalizationData;
-  /** Application data for the owner, such as a refund secret. */
-  meta: Buffer;
-}
-
-/** Split the recovery data into the chunks of its `WithdrawalRecoveryChunk` events. */
-export function chunkRecoveryData(data: WithdrawalRecoveryData): Fr[][] {
-  const bytes = withRecoveryHeader(encodeRecoveryBody(data));
+export function chunkRecoveryData(finalizationData: WithdrawalFinalizationData): Fr[][] {
+  const bytes = withRecoveryHeader(encodeFinalizationData(finalizationData));
   const chunks: Fr[][] = [];
   for (let offset = 0; offset < bytes.length; offset += RECOVERY_CHUNK_BYTES) {
     chunks.push(packBytesToFields(bytes.subarray(offset, offset + RECOVERY_CHUNK_BYTES), RECOVERY_CHUNK_FIELDS));
@@ -38,9 +31,12 @@ export function chunkRecoveryData(data: WithdrawalRecoveryData): Fr[][] {
   return chunks;
 }
 
-/** Read all chunks of one transaction, token, and owner, in event order. Returns the recovery data of each withdrawal. */
-export function assembleRecoveryData(chunks: Fr[][]): WithdrawalRecoveryData[] {
-  const assembled: WithdrawalRecoveryData[] = [];
+/**
+ * Read all chunks of one transaction, token, and owner, in event order. Returns the finalization data of each
+ * withdrawal.
+ */
+export function assembleRecoveryData(chunks: Fr[][]): WithdrawalFinalizationData[] {
+  const assembled: WithdrawalFinalizationData[] = [];
   for (let i = 0; i < chunks.length; ) {
     const encodedLength = RECOVERY_HEADER_BYTES + readRecoveryBodyLength(unpackChunk(chunks[i]));
     const chunkCount = Math.ceil(encodedLength / RECOVERY_CHUNK_BYTES);
@@ -57,17 +53,13 @@ export function assembleRecoveryData(chunks: Fr[][]): WithdrawalRecoveryData[] {
   return assembled;
 }
 
-function encodeRecoveryBody(data: WithdrawalRecoveryData): Buffer {
-  return Buffer.concat([encodeFinalizationData(data.finalizationData), encodeLengthPrefixed(data.meta)]);
-}
-
-function decodeRecoveryBody(body: Buffer): WithdrawalRecoveryData {
+function decodeRecoveryBody(body: Buffer): WithdrawalFinalizationData {
   const reader = new BufferReader(body);
-  const data = { finalizationData: decodeFinalizationData(reader), meta: reader.readBytes(reader.readUInt16()) };
+  const finalizationData = decodeFinalizationData(reader);
   if (!reader.isEmpty()) {
     throw new Error('Trailing bytes in withdrawal recovery data.');
   }
-  return data;
+  return finalizationData;
 }
 
 function withRecoveryHeader(body: Buffer): Buffer {
