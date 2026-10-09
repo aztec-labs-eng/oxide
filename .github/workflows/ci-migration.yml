@@ -66,6 +66,22 @@ jobs:
           path: ~/.cache/oxide-migration/*.tar.zst
           key: migration-sources-${{ hashFiles('migration/sources.json') }}
 
+      - name: Fetch source artifacts
+        # The release is private, so the tests cannot fetch it over plain HTTPS. This step downloads each pinned
+        # artifact with the job's token into the cache, named by its digest. The tests check the digest of every copy.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dir="$HOME/.cache/oxide-migration"
+          mkdir -p "$dir"
+          jq -r '.sources[] | select(.artifact) | "\(.artifact.file) \(.artifact.sha256)"' migration/sources.json |
+            while read -r file sha256; do
+              if [ ! -f "$dir/$sha256.tar.zst" ]; then
+                gh release download migration-sources --repo "$GITHUB_REPOSITORY" --pattern "$file" --output "$dir/$sha256.tar.zst"
+              fi
+            done
+
       - name: Run the inter-rollup migration tests
         env:
           LOG_LEVEL: warn
