@@ -142,19 +142,6 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     assertEq(USDC.balanceOf(relayer), 0);
   }
 
-  function test_GivenTheStableRoutes_ThenTheDepositHopCarriesTheThreePoolSwap() external {
-    DepositSubsidy sm = _depositSubsidy(fee);
-
-    uint256 dai = _steadyStateDepositGas(sm, DAI, AMOUNT_18DEC);
-    uint256 usdc = _steadyStateDepositGas(sm, USDC, AMOUNT_6DEC);
-    uint256 usdt = _steadyStateDepositGas(sm, USDT, AMOUNT_6DEC);
-    console2.log("deposit priced gas: dai", dai, "usdc hop", usdc - dai);
-    console2.log("deposit priced gas: usdt hop", usdt - dai);
-
-    assertLe(usdc - dai, sm.SWEEP_GAS_SWAP_USDC_HOP(), "the USDC hop no longer covers the 3pool swap on a deposit");
-    assertLe(usdt - dai, sm.SWEEP_GAS_SWAP_USDT_HOP(), "the USDT hop no longer covers the 3pool swap on a deposit");
-  }
-
   function test_GivenTheStableRoutes_ThenTheRegistrationHopCarriesTheThreePoolSwap() external {
     DepositSubsidy sm = _depositSubsidy(REGISTRATION_SWEEP_FEE);
 
@@ -357,11 +344,6 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     uint256 relayerBefore = DAI.balanceOf(relayer);
     _register(_token, _amount, string.concat(_salt, ".steady"), address(_sm));
     return (DAI.balanceOf(relayer) - relayerBefore - REGISTRATION_SWEEP_FEE) / 1e12;
-  }
-
-  function _steadyStateDepositGas(DepositSubsidy _sm, IERC20 _token, uint256 _amount) internal returns (uint256) {
-    _sweepForSubsidy(_sipa(), _token, _amount, address(_sm));
-    return _sweepForSubsidy(_sipa(), _token, _amount, address(_sm)) / 1e12;
   }
 
   function _depositSubsidy(uint256 _fee) internal returns (DepositSubsidy sm) {

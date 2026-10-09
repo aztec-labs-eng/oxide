@@ -12,7 +12,7 @@ Forge gives no transaction receipt. Thus [RelayerTransaction.sol](../../test/per
 
 Forge can make the storage of an account cold again, but not the account. Thus each check sends its transaction before any other step of the test touches the accounts of that transaction.
 
-The unit tests read a mock price feed, which uses less gas than the Chainlink feed. [DepositSubsidy.executorPath.fork.t.sol](../../test/fork/DepositSubsidy.executorPath.fork.t.sol) makes the same checks with mainnet DAI and the Chainlink ETH/USD feed.
+The unit tests read a mock price feed, which uses less gas than the Chainlink feed. [DepositSubsidy.executorPath.fork.t.sol](../../test/fork/DepositSubsidy.executorPath.fork.t.sol) makes the same checks with mainnet DAI and the Chainlink ETH/USD feed. It also relays USDC and USDT sweeps, which swap to DAI through the Curve 3pool.
 
 The `e2e_deposit_subsidy` ladder checks each payment against the gas in the receipt of its settlement.
 
@@ -32,10 +32,11 @@ The margin is small. The test fails at `maxSubsidyPerOperation` 13 DAI or at `ta
 
 ## Subsidy gas ceilings
 
-The ceilings in [DepositSubsidy.sol](./DepositSubsidy.sol) limit `subsidyGas`. Below its ceiling, the meter prices an operation. Keep the deposit and registration ceilings, and the deploy allowance, between the chain cost of a representative cold operation and 10% above that cost.
+The ceilings in [DepositSubsidy.sol](./DepositSubsidy.sol) limit `subsidyGas`. Below its ceiling, the meter prices an operation. Keep the deposit and registration ceilings, the deploy allowance and the USDC and USDT hops between the chain cost of a representative cold operation and 10% above that cost.
 
 Each calibration test adds a chain-cost offset to the gas that forge counts:
 - [DepositSubsidy.executorPath.t.sol](../../test/periphery/DepositSubsidy.executorPath.t.sol) calibrates the deposit ceiling and the deploy allowance against a relayer transaction. Its offset, `HARNESS_TO_CHAIN_RELAY`, comes from the receipts of the `e2e_deposit_subsidy` ladder.
+- [DepositSubsidy.executorPath.fork.t.sol](../../test/fork/DepositSubsidy.executorPath.fork.t.sol) calibrates the USDC and USDT hops against relayer transactions that swap through the 3pool: the deposit ceiling and each hop against a resweep, and with the deploy allowance against a first sweep. Its offset, `FORK_TO_CHAIN_RELAY`, is the chain cost of the resweep that `DepositSubsidy.executorPath.t.sol` calibrates the deposit ceiling against, less the gas of the same DAI relayer transaction on the fork.
 - [DepositSubsidy.sweepGas.t.sol](../../test/periphery/DepositSubsidy.sweepGas.t.sol) calibrates the registration ceiling against a direct registration sweep. Its offset, `HARNESS_TO_CHAIN` in [SweepGasFixture.sol](../../test/periphery/SweepGasFixture.sol), adds the gas that the deployed contracts use and the test mocks do not. The test also checks that the meter, not the ceiling, prices a cheap relayer transaction.
 - [UpdateMetadataSIPA.t.sol](../../test/periphery/UpdateMetadataSIPA.t.sol) checks that a metadata update is below its ceiling.
 - [SIPA.stableSweep.fork.t.sol](../../test/fork/SIPA.stableSweep.fork.t.sol) measures the USDC and USDT swap allowances on the pinned mainnet fork. The subsidy adds them to the base ceiling.
