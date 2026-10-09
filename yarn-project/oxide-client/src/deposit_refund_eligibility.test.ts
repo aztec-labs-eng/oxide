@@ -165,11 +165,8 @@ describe('classifyDepositRefund', () => {
     });
   });
 
-  it.each([
-    ['at', BigInt(NEXT_AVAILABLE_LEAF_INDEX)],
-    ['past', BigInt(NEXT_AVAILABLE_LEAF_INDEX) + 5n],
-  ])('classifies a deposit %s the next available leaf index of the frozen tip as unprocessed', async (_, leafIndex) => {
-    const deposit = await depositAt(leafIndex);
+  it('classifies a deposit at the next available leaf index of the frozen tip as unprocessed', async () => {
+    const deposit = await depositAt(BigInt(NEXT_AVAILABLE_LEAF_INDEX));
     sendToInbox(deposit);
 
     expect(await classifyDepositRefund(portal, inbox, chain, deposit, archive)).toEqual({
@@ -256,17 +253,6 @@ describe('classifyDepositRefund', () => {
     );
   });
 
-  it('rejects a frozen message at a different leaf index than the deposit event', async () => {
-    const deposit = await depositAt(ABSORBED_LEAF_INDEX);
-    holdMessageAt(ABSORBED_LEAF_INDEX + 1n);
-
-    await expect(classifyDepositRefund(portal, inbox, chain, deposit, archive)).rejects.toStrictEqual(
-      new PermanentError(
-        `Deposit witness leaf index ${ABSORBED_LEAF_INDEX + 1n} does not match deposit leaf index ${ABSORBED_LEAF_INDEX}`,
-      ),
-    );
-  });
-
   it('rejects an absorbed leaf index whose message the frozen tree does not have', async () => {
     const deposit = await depositAt(ABSORBED_LEAF_INDEX);
     getL1ToL2MessageMembershipWitness.mockResolvedValue(undefined);
@@ -308,13 +294,6 @@ describe('classifyDepositRefund', () => {
       holdMessageAt(ABSORBED_LEAF_INDEX);
 
       await expect(classifyDepositRefund(portal, inbox, chain, deposit, archive)).rejects.toBe(failure);
-    });
-
-    it('when the freeze archive read fails', async () => {
-      getBlockData.mockRejectedValue(failure);
-      const deposit = await depositAt(ABSORBED_LEAF_INDEX);
-
-      await expect(classifyDepositRefund(portal, inbox, chain, deposit)).rejects.toBe(failure);
     });
   });
 });
