@@ -20,7 +20,6 @@ import { beforeAll, describe, expect, it } from '@jest/globals';
 
 import type { ChainDataSource } from './chain_data_source.js';
 import { PermanentError } from './errors.js';
-import { exportFinalizationRequest, importFinalizationRequest } from './withdrawal_finalization_request.js';
 import { verifyWithdrawalInTx } from './withdrawal_in_tx.js';
 import { recoverWithdrawals } from './withdrawal_recovery.js';
 
@@ -189,20 +188,6 @@ describe('recoverWithdrawals', () => {
       recoveryEventMetadata,
     });
     expect(failures[0].reason).toMatch(/needs 4 chunks/);
-  });
-
-  it('exports and imports the finalization request of a recovered withdrawal', async () => {
-    const txHash = TxHash.random();
-    const sent = [finalizationData(1n)];
-    const effects = new Map([[txHash.toString(), await effectFor(sent)]]);
-    const wallet = walletWith(eventsFor(txHash, sent));
-    const chain = chainWith(effects);
-    const [recovered] = (await recoverWithdrawals({ wallet, chain, portal, owner, recoveryEventMetadata })).withdrawals;
-
-    const exported = exportFinalizationRequest(recovered, portal.l2Token);
-    const imported = await importFinalizationRequest({ chain, portal, exported });
-    expect(imported.txHash.equals(recovered.txHash)).toBe(true);
-    expect(imported.finalizationData).toEqual(recovered.finalizationData);
   });
 });
 

@@ -4,12 +4,12 @@ import { TxHash } from '@aztec-labs/stdlib/tx';
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
-import { importFinalizationRequest } from '@oxide/oxide-client/withdrawal_finalization_request.js';
 import type { WithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
 import { recoverWithdrawals } from '@oxide/oxide-client/withdrawal_recovery.js';
-import type { ExportedFinalizationRequest } from '@oxide/oxide-lib/withdrawal_finalization_request.js';
 
 import { readFile } from 'node:fs/promises';
+
+import { type ExportedFinalizationRequest, importFinalizationRequest } from './finalization_request_file.js';
 
 /**
  * How a finalize script names its withdrawal: by the owner's recovery data, which a restored owner wallet reads, or by

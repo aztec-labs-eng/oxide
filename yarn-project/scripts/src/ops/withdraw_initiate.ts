@@ -6,10 +6,10 @@ import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { buildPlainWithdrawal } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
 import * as ops from '@oxide/oxide-client/l2_operations.js';
-import { exportFinalizationRequest } from '@oxide/oxide-client/withdrawal_finalization_request.js';
 
 import { writeFile } from 'node:fs/promises';
 
+import { exportFinalizationRequest } from '../lib/finalization_request_file.js';
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
 import { syncDeposits } from '../lib/sync_deposits.js';
 import { getFundedSponsoredFeePaymentMethod } from './sponsored_fpc.js';

@@ -5,11 +5,7 @@ import { describe, expect, it } from '@jest/globals';
 
 import { encodePlainWithdrawalPayload } from './plain_withdrawal.js';
 import type { WithdrawalFinalizationData } from './withdrawal_finalization_data.js';
-import {
-  decodeFinalizationRequest,
-  decodeFinalizationRequestHex,
-  encodeFinalizationRequest,
-} from './withdrawal_finalization_request.js';
+import { decodeFinalizationRequest, encodeFinalizationRequest } from './withdrawal_finalization_request.js';
 
 function finalizationData(): WithdrawalFinalizationData {
   return {
@@ -32,12 +28,5 @@ describe('finalization requests', () => {
     const request = encodeFinalizationRequest(finalizationData());
     expect(() => decodeFinalizationRequest(request.subarray(0, -1))).toThrow(/beyond buffer length/);
     expect(() => decodeFinalizationRequest(Buffer.concat([request, Buffer.of(0)]))).toThrow(/Trailing bytes/);
-  });
-
-  it('decodes a hex request and rejects invalid hex', () => {
-    const input = finalizationData();
-    const hex = `0x${encodeFinalizationRequest(input).toString('hex')}` as const;
-    expect(decodeFinalizationRequestHex(hex)).toEqual(input);
-    expect(() => decodeFinalizationRequestHex(`${hex}z`)).toThrow(/hex/);
   });
 });
