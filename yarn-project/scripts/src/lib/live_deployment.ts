@@ -38,12 +38,25 @@ export async function readPublishedManifest(
   return { spec, doc };
 }
 
-export function byLabel(doc: DeploymentEnvManifest, label: string): Deployment {
-  const entry = doc.deployments.find(d => d.label === label);
-  if (!entry) {
+/** The entry of `label`. A label with a portal per token names the entry of `token`, the environment token. */
+export function byLabel(doc: DeploymentEnvManifest, label: string, token: string): Deployment {
+  const entries = doc.deployments.filter(d => d.label === label);
+  const candidates = preferToken(entries, token);
+  if (candidates.length === 1) {
+    return candidates[0];
+  }
+  if (!entries.length) {
     throw new Error(`The manifest has no entry for label ${label}.`);
   }
-  return entry;
+  throw new Error(
+    `Label ${label} has several entries and none for token ${token}: ${entries.map(d => d.token).join(', ')}.`,
+  );
+}
+
+/** The entries of `token` if there are any, else all of them, so entries whose portals have another token resolve. */
+function preferToken(entries: Deployment[], token: string): Deployment[] {
+  const matching = entries.filter(d => d.token.toLowerCase() === token.toLowerCase());
+  return matching.length ? matching : entries;
 }
 
 function newest(entries: Deployment[]): Deployment {
@@ -51,18 +64,19 @@ function newest(entries: Deployment[]): Deployment {
 }
 
 /**
- * The entry for the generation in service: the newest entry whose `sipaResolver` is the module the ENS record names.
- * The deploy moves the ENS record at cutover, after it publishes the manifest, so a record with no entry means the
- * manifest has not caught up with the chain.
+ * The entry for the generation in service: the newest entry whose `sipaResolver` is the module the ENS record names, of
+ * `token` when the generation has entries of `token`. The deploy moves the ENS record at cutover, after it publishes
+ * the manifest, so a record with no entry means the manifest has not caught up with the chain.
  */
 export async function selectLive(
   doc: DeploymentEnvManifest,
   client: PublicClient,
   ens: EnsRecord,
+  token: string,
 ): Promise<Deployment> {
   const module = (await readEnsResolver(client, ens)).toLowerCase();
-  const matches = doc.deployments.filter(d => d.sipaResolver.toLowerCase() === module);
-  if (matches.length === 0) {
+  const generation = doc.deployments.filter(d => d.sipaResolver.toLowerCase() === module);
+  if (generation.length === 0) {
     const last = doc.deployments.length ? newest(doc.deployments) : undefined;
     throw new Error(
       `The manifest has no entry for the module ENS names for ${ens.domain} (${module})` +
@@ -71,15 +85,15 @@ export async function selectLive(
     );
   }
   for (const field of ENVIRONMENT_FIELDS) {
-    const values = new Set(matches.map(d => String(d[field] ?? '').toLowerCase()));
+    const values = new Set(generation.map(d => String(d[field] ?? '').toLowerCase()));
     if (values.size > 1) {
       throw new Error(
-        `The entries that name ${module} disagree on ${field} (${matches.map(d => d.label).join(', ')}). ` +
+        `The entries that name ${module} disagree on ${field} (${generation.map(d => d.label).join(', ')}). ` +
           'Pass --label to choose one.',
       );
     }
   }
-  return newest(matches);
+  return newest(preferToken(generation, token));
 }
 
 /**
@@ -89,7 +103,7 @@ export async function selectLive(
 export async function liveDeployment(env: string, client: PublicClient, label?: string): Promise<Deployment> {
   const { spec, doc } = await readPublishedManifest(env);
   if (label) {
-    return byLabel(doc, label);
+    return byLabel(doc, label, spec.l1.token.address);
   }
   const { ensDomain, ensRegistry, ensVersion } = spec.manifest;
   if (!ensDomain || !ensRegistry || !ensVersion) {
@@ -97,5 +111,10 @@ export async function liveDeployment(env: string, client: PublicClient, label?: 
       `deployments/${env}.json names no ENS record, so the live entry cannot be read from chain. Pass --label.`,
     );
   }
-  return selectLive(doc, client, { domain: ensDomain, registry: ensRegistry as Address, version: ensVersion });
+  return selectLive(
+    doc,
+    client,
+    { domain: ensDomain, registry: ensRegistry as Address, version: ensVersion },
+    spec.l1.token.address,
+  );
 }

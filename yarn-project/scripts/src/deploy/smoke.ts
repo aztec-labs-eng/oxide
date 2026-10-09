@@ -50,7 +50,7 @@ export async function smokeCommand(argv: string[]): Promise<void> {
   }
   const label = values.label;
   const { spec, doc } = await readPublishedManifest(values.env);
-  const entry = byLabel(doc, label);
+  const entry = byLabel(doc, label, spec.l1.token.address);
   const env = spec.environment;
 
   console.log(`--env ${env}: reading the runtime values of label '${label}' from SSM...`);

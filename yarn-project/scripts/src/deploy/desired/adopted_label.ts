@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Address, type Hex, zeroAddress } from 'viem';
 
-import { type Deployment, validateManifest } from '../../lib/deployment_env_manifest.js';
+import { type Deployment, samePortal, validateManifest } from '../../lib/deployment_env_manifest.js';
 import type { DesiredContext } from './context.js';
 import { observeContract } from './l1_resources.js';
 import { predictL2Tuple, readL2Tuple, recordInstance } from './l2_tuple.js';
@@ -240,7 +240,7 @@ export async function addAdoptedLabels(resources: Resources, context: DesiredCon
           inputs: json({ snapshotSha256: config.snapshotSha256 }),
         },
         observe: async () => {
-          const stored = (await readManifest(context)).doc.deployments.find(d => d.label === version);
+          const stored = (await readManifest(context)).doc.deployments.find(d => samePortal(d.portal, entry.portal));
           return {
             state: json(stored ?? null),
             complete: Boolean(stored) && digest(stored) === digest(entry),
