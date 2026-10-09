@@ -1,6 +1,6 @@
 # Inter-rollup migration tests
 
-The inter-rollup migration tests prove on every pull request that user funds move from each supported old Oxide deployment (a source) to the code under test, which plays the destination. It runs the source's own released code against the destination's code on one shared L1, freezes the source the way a real cutover does, recovers every kind of stranded funds, and spends them on the destination.
+The inter-rollup migration tests prove on every pull request that user funds move from each source to the code under test, which plays the destination. A source is a supported old Oxide deployment, or the current code itself in the self-migration. The tests run the source's own code against the destination's code on one shared L1, freezes the source the way a real cutover does, recovers every kind of stranded funds, and spends them on the destination.
 
 ## Contents
 
@@ -32,7 +32,7 @@ The tests have three properties:
 
 ## 2. Terms
 
-- **Source:** an old deployment that users migrate from. `migration/sources.json` lists every supported source.
+- **Source:** a deployment that users migrate from: a supported old deployment, or the current code in the self-migration. `migration/sources.json` has one entry for each source.
 - **Destination:** the deployment that users migrate to. The code under test plays it.
 - **Current code:** the code on the branch under test.
 - **Self-migration:** a run in which the current code is both the source and the destination. It proves the current code's runner on every pull request, before this release becomes an old release.
@@ -47,13 +47,13 @@ The tests have three properties:
 
 | Part | Path | Job |
 |---|---|---|
-| Source list | `migration/sources.json` | The supported sources as data: id, kind, commit, Aztec version, protocol version, portals, artifact file and sha256. |
+| Source list | `migration/sources.json` | The supported sources as data, one entry for each source: id, kind, commit, Aztec version, protocol version, portals, artifact file and sha256, and prod labels. The self-migration entry has `fromCheckout` in place of a pin. |
 | Protocol library | `yarn-project/migration-lib` | The versioned protocol, the runner client and server, artifact checks, the source-list schema, and the scenario catalog. It depends only on zod, so every branch carries the same copy. |
 | Source runner | `yarn-project/end-to-end/src/migration_runner` | One release's source-side behavior. It reuses that release's e2e fixtures, clients and snapshot service. |
 | Test harness | `yarn-project/end-to-end/src/test_utils/inter_rollup` | Starts the runner, switches the Registry, deploys the destination portals, and wraps each step for error messages. |
 | Test suite | `yarn-project/end-to-end/src/inter_rollup.migration.ts`, `migration/test.sh` | For each source, runs every required scenario and checks the end state. |
 | Artifact scripts | `migration/build-source-artifact.sh`, `migration/stage-source-artifact.sh` | Build an artifact from a clean checkout of a commit. |
-| Workflows | `migration-artifacts.yml`, `ci-migration.yml` | Publish artifacts for release tags. Run the tests on pull requests. |
+| Workflows | `migration-artifacts.yml`, `ci-migration.yml` | Publish artifacts for `prod/v*` and `migration-test/*` tags. Run the tests on pull requests. |
 
 The test process owns anvil and the run. It runs the current code and plays the destination. The source runner is a child process with its own Node, Aztec SDK and toolchain binaries. Two Aztec SDK versions cannot share one process, because native socket names collide and classes fail `instanceof` across versions.
 
@@ -67,9 +67,9 @@ The test process owns anvil and the run. It runs the current code and plays the 
 4. The runner freezes each source portal from a fresh account.
 5. The runner finds each user's frozen notes with its own PXE and reads the archive at the freeze checkpoint. Then it sets up the read path that the run tests (section 8). Every later recovery reads the chain through that path.
 6. The test reads the Registry bindings and the freeze state on L1 (section 9).
-7. For each scenario, the destination wallet derives the user's deposit SIPA. The runner builds the recovery calldata to that SIPA with real refund proofs.
-8. The user broadcasts the calldata as an L1 operation on the destination. The destination relayer runs it with its production policy.
-9. The user sweeps the SIPA into the destination portal, claims on the destination, and spends a settled note.
+7. For each scenario, the destination wallet derives the user's destination SIPA. The runner builds the recovery calldata with real refund proofs. A refund pays the SIPA. A withdrawal pays the L1 address that its burn committed to.
+8. The user broadcasts the calldata as an L1 operation on the destination. For a withdrawal, a third party broadcasts it. The destination relayer runs it with its production policy.
+9. For a withdrawal, the user moves the funds to the SIPA. The destination relayer sweeps the SIPA into the destination portal. The user claims on the destination and spends a settled note.
 10. The test checks the exact amounts, the empty source portals, and that every required scenario completed.
 
 ## 5. How user funds move
@@ -135,7 +135,7 @@ One test run plays every actor in the cutover. The v5 runner plays everything th
 - Both sides decode every message with strict schemas. An unknown version, method or field fails the run. Each side also checks its own outgoing messages, so a bug fails on the side that has it.
 - A golden fixture pins each protocol version. Every branch carries the fixture, and its unit tests decode it, so a change to a published version fails on the branch that makes it.
 - The test keeps every protocol version that a listed source speaks. A new version is a new schema table, not an edit of the old one.
-- The test reads a source portal only through stable public getters: `REGISTRY`, `ROLLUP`, the frozen flag, the freeze archive and token balances. Reading a getter is not building an old-version transaction, so it keeps requirement D1.
+- The test reads a source portal only through stable public getters: `REGISTRY`, `ROLLUP`, `UNDERLYING`, the frozen flag, the freeze archive and checkpoint, the owner where the portal has one, and token balances. Reading a getter does not build an old-version transaction.
 
 ## 8. Read paths after the freeze
 
@@ -144,9 +144,9 @@ After the freeze, users and third parties read the source chain in one of two wa
 | Read path | When prod uses it | What the runner does at `capture` |
 |---|---|---|
 | Live source node | For about 30 days after the cutover, while prod keeps the v5 node and a v5 PXE running | Keeps its node running. Recovery and detection read the node. |
-| Snapshot | After the source node stops | Captures and verifies a snapshot of the frozen chain, stops its node, and serves the snapshot. Recovery and detection read only the snapshot. |
+| Snapshot | After the source node stops | Captures a snapshot of the frozen chain, stops its node, verifies the snapshot, and serves it. Recovery and detection read only the snapshot. |
 
-The live-node path runs every required scenario. The snapshot path runs the DAI scenarios and the end-state checks, because the other scenarios exercise nothing that differs by read path.
+The live-node path runs every required scenario. The snapshot path runs the end-state checks and the one-proof deposit-SIPA scenarios of the source's first portal, because the other scenarios exercise nothing that differs by read path.
 
 ## 9. Cutover checks
 
@@ -160,13 +160,13 @@ The test checks on L1 that both portals bind the shared Registry, that the freez
 
 ![Artifacts](./migration_tests/d6-artifact.png)
 
-A source keeps working after its own branch can no longer build. The artifact therefore holds everything the runner needs: the built tree, `node_modules`, Node, the old toolchain's `forge` and `solc`, and the CRS. The build starts from a clean worktree of the commit and checks the packed runner under `env -i`. A published artifact is never replaced, and its file name holds its digest.
+A source keeps working after its own branch can no longer build. The artifact therefore holds everything the runner needs: the built tree, `node_modules`, Node, the old toolchain's `forge` and `solc`, and the CRS. The build starts from a clean worktree of the commit. It checks the staged runner from its own directory, with only the artifact's own tools on the environment. The file name holds the commit and the platform. A published artifact is never replaced.
 
-The tests fetch each artifact once. It checks the sha256 against the source list and the manifest against the entry. It then starts the runner with only the artifact's own environment, so a host toolchain cannot leak in.
+The artifacts are assets of the private release `migration-sources`. In CI, the step "Fetch source artifacts" downloads each one with `gh release download` and the job's token into a cache, named by its digest. The tests check the sha256 of each copy against the source list and the manifest against the entry. They then start the runner with only the artifact's own environment, so a host toolchain cannot leak in.
 
 ## 11. Required scenarios
 
-The test code defines the scenarios that each source must run: a table of recoveries for each migration kind, applied to each portal in the source entry. The list never comes from what a runner reports or from what a scenario produces. A checklist records each completed scenario, and the run fails if one is missing, even under a jest `-t` filter.
+The test code defines the scenarios that each source must run: a table of recoveries for each migration kind, applied to each portal in the source entry. The list never comes from what a runner reports or from what a scenario produces. A checklist records each completed scenario, and the run fails if one is missing.
 
 To add a scenario:
 1. Add a row to the catalog in `migration-lib/src/scenarios.ts`.
