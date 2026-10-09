@@ -8,16 +8,7 @@ import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import { assembleRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
 
 import type { ChainDataSource } from './chain_data_source.js';
-import type { SubmittedWithdrawal } from './submitted_withdrawal.js';
-import { verifyWithdrawalInTx } from './withdrawal_in_tx.js';
-
-/**
- * A withdrawal the owner's wallet reconstructed from its recovery data, the `WithdrawalRecoveryChunk` events, and
- * matched against the initiation tx. The owner needs it only when no relayer finalizes the withdrawal.
- */
-export interface RecoveredWithdrawal extends SubmittedWithdrawal {
-  l2Token: AztecAddress;
-}
+import { type VerifiedWithdrawalInTx, verifyWithdrawalInTx } from './withdrawal_in_tx.js';
 
 export interface WithdrawalRecoveryFailure {
   txHash: TxHash;
@@ -25,7 +16,8 @@ export interface WithdrawalRecoveryFailure {
 }
 
 export interface WithdrawalRecoveryResult {
-  withdrawals: RecoveredWithdrawal[];
+  /** The withdrawals that the recovery data gives, each verified against its transaction. */
+  withdrawals: VerifiedWithdrawalInTx[];
   /** Transactions whose recovery data could not be reconstructed or did not match the transaction. */
   failures: WithdrawalRecoveryFailure[];
 }
@@ -69,28 +61,23 @@ export async function recoverWithdrawals(args: {
  * any withdrawal of the transaction does not verify.
  */
 async function recoverWithdrawalsInTx(
-  args: { chain: Pick<ChainDataSource, 'getTxEffect'>; portal: PortalDomain; owner: AztecAddress },
+  args: { chain: Pick<ChainDataSource, 'getTxEffect'>; portal: PortalDomain },
   txHash: TxHash,
   events: WithdrawalRecoveryChunkEvent[],
-): Promise<RecoveredWithdrawal[]> {
+): Promise<VerifiedWithdrawalInTx[]> {
   const assembled = assembleRecoveryData(events.map(({ event }) => event.fields.map(value => new Fr(value))));
   const effect = (await args.chain.getTxEffect(txHash))?.data;
   if (!effect) {
     throw new Error(`Tx effect not found for hash ${txHash}`);
   }
-  const recovered: RecoveredWithdrawal[] = [];
+  const recovered: VerifiedWithdrawalInTx[] = [];
   for (const finalizationData of assembled) {
     const withdrawal = { txHash, finalizationData };
-    const { withdrawalIndex } = await verifyWithdrawalInTx(args.chain, args.portal, withdrawal, effect);
-    if (recovered.some(other => other.withdrawalIndex === withdrawalIndex)) {
+    const message = await verifyWithdrawalInTx(args.chain, args.portal, withdrawal, effect);
+    if (recovered.some(other => other.withdrawalIndex === message.withdrawalIndex)) {
       continue;
     }
-    recovered.push({
-      ...withdrawal,
-      withdrawalIndex,
-      l2Token: args.portal.l2Token,
-      owner: args.owner,
-    });
+    recovered.push({ ...withdrawal, ...message });
   }
   return recovered;
 }

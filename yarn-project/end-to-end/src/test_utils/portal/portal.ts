@@ -25,8 +25,8 @@ import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 import { registerOxideToken } from '@oxide/oxide-client/token.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
-import type { WithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
-import { type RecoveredWithdrawal, recoverWithdrawals } from '@oxide/oxide-client/withdrawal_recovery.js';
+import type { VerifiedWithdrawalInTx, WithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
+import { recoverWithdrawals } from '@oxide/oxide-client/withdrawal_recovery.js';
 import {
   type PlainExecutorCall,
   buildPlainExecutorCall,
@@ -292,7 +292,7 @@ export class Portal {
   }
 
   /** Restore `owner` into a fresh PXE and reconstruct its withdrawals of one tx. */
-  async recoverWithdrawals(owner: AztecAddress, txHash: TxHash): Promise<RecoveredWithdrawal[]> {
+  async recoverWithdrawals(owner: AztecAddress, txHash: TxHash): Promise<VerifiedWithdrawalInTx[]> {
     const { aztecNode } = this.rollupSetup.context;
     const wallet = await TestWallet.create(aztecNode, {
       dataDirectory: path.join(tmpdir(), `oxide-recovery-${randomBytes(8).toString('hex')}`),

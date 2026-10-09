@@ -33,6 +33,9 @@ export interface LocatedWithdrawalMessage {
   messageIndexInTx: number;
 }
 
+/** A {@link WithdrawalInTx} that {@link verifyWithdrawalInTx} accepted, with the message that it found. */
+export type VerifiedWithdrawalInTx = WithdrawalInTx & LocatedWithdrawalMessage;
+
 /**
  * Recompute the withdrawal message from the finalization data and require that the tx attested it (operation DA) and
  * sent it (L2-to-L1 messages). Throws a {@link PermanentError} on a mismatch: tx effects are immutable, so the data can

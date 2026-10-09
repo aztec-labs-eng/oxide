@@ -6,7 +6,7 @@ import type { TxEffect, TxHash } from '@aztec-labs/stdlib/tx';
 
 import { PermanentError } from '@oxide/oxide-client/errors.js';
 import {
-  type LocatedWithdrawalMessage,
+  type VerifiedWithdrawalInTx,
   type WithdrawalInTx,
   verifyWithdrawalInTx,
 } from '@oxide/oxide-client/withdrawal_in_tx.js';
@@ -18,9 +18,6 @@ import {
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import { decodeFinalizationRequest } from '@oxide/oxide-lib/withdrawal_finalization_request.js';
 
-/** A finalization request matched against its initiation tx. */
-export type VerifiedFinalizationRequest = WithdrawalInTx & LocatedWithdrawalMessage;
-
 /** Upper bound on the transactions whose requests stay in memory. */
 const MAX_CACHED_TXS = 10_000;
 
@@ -29,7 +26,7 @@ const MAX_CACHED_TXS = 10_000;
  * them in memory.
  */
 export class FinalizationRequestSource {
-  private readonly cache = new Map<string, VerifiedFinalizationRequest[]>();
+  private readonly cache = new Map<string, VerifiedWithdrawalInTx[]>();
   private selector?: FunctionSelector;
   private readonly log: Logger;
 
@@ -44,7 +41,7 @@ export class FinalizationRequestSource {
   }
 
   /** The verified requests of `txHash`, in withdrawal index order. `effect` saves a node read when the caller has it. */
-  async requestsFor(txHash: TxHash, effect?: TxEffect): Promise<VerifiedFinalizationRequest[]> {
+  async requestsFor(txHash: TxHash, effect?: TxEffect): Promise<VerifiedWithdrawalInTx[]> {
     const key = txHash.toString();
     const cached = this.cache.get(key);
     if (cached) {
@@ -56,7 +53,7 @@ export class FinalizationRequestSource {
       return [];
     }
     const operations = extractL1Operations(tx, await this.eventSelector(), this.broadcaster);
-    const verified: VerifiedFinalizationRequest[] = [];
+    const verified: VerifiedWithdrawalInTx[] = [];
     const seen = new Set<number>();
     for (const operation of operations) {
       if (
@@ -95,7 +92,7 @@ export class FinalizationRequestSource {
     return verified;
   }
 
-  async request(txHash: TxHash, withdrawalIndex: number): Promise<VerifiedFinalizationRequest | undefined> {
+  async request(txHash: TxHash, withdrawalIndex: number): Promise<VerifiedWithdrawalInTx | undefined> {
     return (await this.requestsFor(txHash)).find(request => request.withdrawalIndex === withdrawalIndex);
   }
 
@@ -106,7 +103,7 @@ export class FinalizationRequestSource {
     });
   }
 
-  private remember(key: string, requests: VerifiedFinalizationRequest[]): void {
+  private remember(key: string, requests: VerifiedWithdrawalInTx[]): void {
     if (this.cache.size >= MAX_CACHED_TXS) {
       this.cache.delete(this.cache.keys().next().value!);
     }

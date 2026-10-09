@@ -1,4 +1,3 @@
-import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { MAX_PRIVATE_LOGS_PER_TX } from '@aztec-labs/constants';
 
@@ -8,14 +7,6 @@ import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_fin
 import { chunkRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
 
 import type { WithdrawOperation } from './l2_operations.js';
-import type { WithdrawalInTx } from './withdrawal_in_tx.js';
-
-/** A submitted withdrawal: where to find it, its finalization data, and its owner. */
-export interface SubmittedWithdrawal extends WithdrawalInTx {
-  /** Position of the withdrawal among the withdrawals of its tx. */
-  withdrawalIndex: number;
-  owner: AztecAddress;
-}
 
 /**
  * The finalization data of the simulation pass, before the TEE signs: the randomness and the signature are zero. Both

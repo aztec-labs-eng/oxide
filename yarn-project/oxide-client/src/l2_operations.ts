@@ -26,7 +26,6 @@ import {
 } from './capsules.js';
 import type { ChainDataSource } from './chain_data_source.js';
 import {
-  type SubmittedWithdrawal,
   assertRecoveryChunksFitInTx,
   buildSignedFinalizationData,
   buildSimulationFinalizationData,
@@ -43,6 +42,7 @@ import {
   buildFinalizationRequestCall,
   buildFinalizationRequestOperation,
 } from './withdrawal_finalization_request.js';
+import type { WithdrawalInTx } from './withdrawal_in_tx.js';
 
 /**
  * Wallet + node context shared across submissions.
@@ -96,7 +96,9 @@ export type Operation = TransferOperation | WithdrawOperation;
 export type SubmitPhase = 'simulate' | 'hydrate' | 'prove-and-send';
 
 /** A withdrawal of a {@link submit} tx, with the finalization request that the tx broadcast for it. */
-export interface SubmitResultWithdrawal extends SubmittedWithdrawal {
+export interface SubmitResultWithdrawal extends WithdrawalInTx {
+  /** Position of the withdrawal among the withdrawals of its tx. */
+  withdrawalIndex: number;
   /** The broadcast L1 operation and its id. Undefined when the withdrawal does not broadcast its request. */
   finalizationRequest?: { operation: BroadcastL1Operation; operationId: `0x${string}` };
 }
@@ -326,7 +328,6 @@ export async function submit(
         txHash: receipt.txHash,
         withdrawalIndex: k,
         finalizationData,
-        owner: withdrawOps[k].from,
         finalizationRequest: operation && { operation, operationId: computeL1OperationId(operation, receipt.txHash) },
       };
     }),

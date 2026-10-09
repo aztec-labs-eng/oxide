@@ -199,7 +199,7 @@ describe('recoverWithdrawals', () => {
     const chain = chainWith(effects);
     const [recovered] = (await recoverWithdrawals({ wallet, chain, portal, owner, recoveryEventMetadata })).withdrawals;
 
-    const exported = exportFinalizationRequest(recovered, recovered.l2Token);
+    const exported = exportFinalizationRequest(recovered, portal.l2Token);
     const imported = await importFinalizationRequest({ chain, portal, exported });
     expect(imported.txHash.equals(recovered.txHash)).toBe(true);
     expect(imported.finalizationData).toEqual(recovered.finalizationData);
