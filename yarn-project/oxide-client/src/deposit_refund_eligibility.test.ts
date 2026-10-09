@@ -1,11 +1,13 @@
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
+import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
 import { BlockNumber, CheckpointNumber } from '@aztec/foundation/branded-types';
 import { SiblingPath } from '@aztec/foundation/trees';
+import { deriveKeys } from '@aztec/stdlib/keys';
 import { AppendOnlyTreeSnapshot } from '@aztec/stdlib/trees';
 import { BlockHeader, PartialStateReference, StateReference } from '@aztec/stdlib/tx';
 
+import { computeAccountAddress } from '@oxide/oxide-lib/account_address.js';
 import {
   computeDepositMessageHash,
   computeSiloedDepositMessageNullifier,
@@ -29,6 +31,26 @@ const ABSORBED_LEAF_INDEX = 1029n;
 interface InboxMessage {
   leaf: Fr;
   l1BlockNumber: bigint;
+}
+
+interface Account {
+  address: AztecAddress;
+  masterNullifierHidingKey: GrumpkinScalar;
+}
+
+/** An account whose address commits to the public key of its nullifier hiding key. */
+async function account(): Promise<Account> {
+  const { masterNullifierHidingSecretKey, publicKeys } = await deriveKeys(Fr.random());
+  const instance = {
+    contractClassId: Fr.random(),
+    salt: Fr.random(),
+    initializationHash: Fr.random(),
+    deployer: AztecAddress.ZERO,
+  };
+  return {
+    address: await computeAccountAddress(publicKeys, instance, Fr.ZERO),
+    masterNullifierHidingKey: masterNullifierHidingSecretKey,
+  };
 }
 
 function frozenTipWith(nextAvailableLeafIndex: number): BlockHeader {
@@ -57,9 +79,10 @@ describe('classifyDepositRefund', () => {
   let inbox: DepositInbox;
 
   async function depositAt(messageLeafIndex: bigint): Promise<DepositRefundCandidate> {
+    const recipient = await account();
     const preimage = {
       sharedSecretSalt: Fr.random(),
-      recipient: await AztecAddress.random(),
+      recipient: recipient.address,
       amount: 1_000n,
       messageLeafIndex: new Fr(messageLeafIndex),
     };
@@ -77,7 +100,7 @@ describe('classifyDepositRefund', () => {
       messageKey,
       messageLeafIndex,
       l1BlockNumber: 500n + messageLeafIndex,
-      recipientMasterNullifierHidingKey: GrumpkinScalar.random(),
+      recipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
     };
   }
 
@@ -212,6 +235,44 @@ describe('classifyDepositRefund', () => {
     const error = await classifyDepositRefund(portal, inbox, chain, deposit, archive).catch(e => e);
     expect(error).toBeInstanceOf(PermanentError);
     expect(error.message).toMatch(`expected message key ${deposit.messageKey}`);
+  });
+
+  describe('rejects a nullifier hiding key of another account', () => {
+    let deposit: DepositRefundCandidate;
+    let nullifier: Fr;
+    let withOtherKey: DepositRefundCandidate;
+
+    beforeEach(async () => {
+      deposit = await depositAt(ABSORBED_LEAF_INDEX);
+      nullifier = await nullifierOf(deposit);
+      withOtherKey = { ...deposit, recipientMasterNullifierHidingKey: (await account()).masterNullifierHidingKey };
+      holdMessageAt(ABSORBED_LEAF_INDEX);
+    });
+
+    it('for a deposit that an L2 transaction consumed', async () => {
+      const frozenTipHash = await frozenTip.hash();
+      findLeavesIndexes.mockImplementation((_blockHash, _treeId, leaves) =>
+        Promise.resolve(
+          leaves.map(leaf =>
+            leaf.equals(nullifier)
+              ? { l2BlockNumber: BlockNumber(3), l2BlockHash: frozenTipHash, data: 64n }
+              : undefined,
+          ),
+        ),
+      );
+
+      await expect(classifyDepositRefund(portal, inbox, chain, withOtherKey, archive)).rejects.toBeInstanceOf(
+        PermanentError,
+      );
+    });
+
+    it('for a deposit that the portal refunded', async () => {
+      isRefundNullifierSpent.mockImplementation(n => Promise.resolve(n.equals(nullifier)));
+
+      await expect(classifyDepositRefund(portal, inbox, chain, withOtherKey, archive)).rejects.toBeInstanceOf(
+        PermanentError,
+      );
+    });
   });
 
   it('reads the L1 Inbox only in the L1 block of the deposit', async () => {
