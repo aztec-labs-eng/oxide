@@ -23,11 +23,9 @@ import {
 } from './deposit_refund_eligibility.js';
 import { PermanentError } from './errors.js';
 
-// The frozen tip absorbed the messages of the first two Inbox trees.
 const NEXT_AVAILABLE_LEAF_INDEX = 2048;
 const ABSORBED_LEAF_INDEX = 1029n;
 
-/** A message that the L1 Inbox inserted. */
 interface InboxMessage {
   leaf: Fr;
   l1BlockNumber: bigint;
@@ -91,12 +89,10 @@ describe('classifyDepositRefund', () => {
     );
   }
 
-  /** The L1 Inbox inserted the deposit message in the L1 block of the deposit. */
   function sendToInbox(deposit: DepositRefundCandidate) {
     inboxMessages.push({ leaf: deposit.messageKey, l1BlockNumber: deposit.l1BlockNumber });
   }
 
-  /** The frozen L1-to-L2 message tree has the message at `leafIndex`. */
   function holdMessageAt(leafIndex: bigint) {
     getL1ToL2MessageMembershipWitness.mockResolvedValue([leafIndex, SiblingPath.random(L1_TO_L2_MSG_TREE_HEIGHT)]);
   }
@@ -218,8 +214,6 @@ describe('classifyDepositRefund', () => {
     expect(error.message).toMatch(`expected message key ${deposit.messageKey}`);
   });
 
-  // An RPC node can refuse a log read over a large block range. The Inbox message is in the transaction of the
-  // `Deposit` event, so a read of that block finds it.
   it('reads the L1 Inbox only in the L1 block of the deposit', async () => {
     const deposit = await depositAt(BigInt(NEXT_AVAILABLE_LEAF_INDEX));
     sendToInbox(deposit);
@@ -240,7 +234,6 @@ describe('classifyDepositRefund', () => {
     );
   });
 
-  // An L1 reorg can move a deposit until its block is final, so the refusal is not a `PermanentError`.
   it('refuses to judge an unprocessed deposit until its L1 block is final', async () => {
     const deposit = await depositAt(BigInt(NEXT_AVAILABLE_LEAF_INDEX));
     sendToInbox(deposit);

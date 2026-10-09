@@ -130,8 +130,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
   it(
     'Alice cannot use unprocessed-deposit-refund with her processed message',
     async () => {
-      // The frozen tip absorbed Alice's deposit, so the client refuses her leaf index before it asks the enclave. The
-      // enclave signer and the circuit have the same boundary check.
+      // The enclave signer and the circuit also refuse an absorbed leaf index.
       await expect(
         portal.refundUnprocessedDeposit({
           l1Recipient: ALICE_L1_RECIPIENT,

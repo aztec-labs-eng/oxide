@@ -234,8 +234,6 @@ describe('e2e_frozen_deposit_refund', () => {
   it(
     'a wrong (amount, sharedSecretSalt) tuple recomputes to a different message and is rejected',
     async () => {
-      // The message key commits to (sharedSecretSalt, l2Recipient, amount, messageLeafIndex). A changed field hashes to
-      // a different message, so the client refuses the tuple before it reads a witness or asks the enclave.
       const wrongAmount = BOB_DEPOSIT_AMOUNT + 1n;
       await expect(
         portalA.refundFrozenDeposit({

@@ -19,7 +19,6 @@ import { PermanentError } from './errors.js';
 import { buildFrozenDepositRefundProof } from './frozen_deposit.js';
 import { buildUnprocessedDepositRefundProof } from './unprocessed_deposit.js';
 
-// The frozen tip absorbed the messages of the first two Inbox trees.
 const NEXT_AVAILABLE_LEAF_INDEX = 2048n;
 const ABSORBED_LEAF_INDEX = 1029n;
 const UNPROCESSED_LEAF_INDEX = NEXT_AVAILABLE_LEAF_INDEX + 5n;
@@ -44,8 +43,6 @@ async function fallbackKeyOwner(): Promise<{ owner: RefundOwner; masterNullifier
   };
 }
 
-// The builders refuse these deposits before they ask the enclave, and give a `PermanentError`, which callers do not
-// retry.
 describe('deposit refund proof builders', () => {
   let l2Portal: AztecAddress;
   let portal: OxidePortalContract;

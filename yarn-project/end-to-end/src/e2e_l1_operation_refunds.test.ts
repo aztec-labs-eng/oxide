@@ -60,7 +60,7 @@ const GAS_PRICE_WEI = MAX_PRIORITY_FEE_WEI;
 const REPLAY_ABI = [...OxidePortalAbi, ...UnprocessedDepositRefundVerifierAbi];
 
 type RefundKind = 'frozen notes' | 'frozen deposit' | 'unprocessed deposit';
-/** The deposits of the suite. The note deposit is spent on L2 before the freeze. */
+/** The note deposit is spent on L2 before the freeze. */
 type DepositName = 'note deposit' | 'frozen deposit' | 'unprocessed deposit';
 
 interface BroadcastRefund {

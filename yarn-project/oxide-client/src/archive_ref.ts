@@ -44,7 +44,6 @@ export async function resolveArchive(chain: ChainDataSource, archiveRoot: Fr): P
   };
 }
 
-/** Build the `ArchiveRef` of the portal's freeze archive. Throws if the portal is not frozen. */
 export async function resolveFreezeArchive(
   portal: { getFreezeArchive(): Promise<Fr> },
   chain: ChainDataSource,
