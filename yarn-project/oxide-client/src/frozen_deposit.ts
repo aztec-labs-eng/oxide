@@ -66,7 +66,7 @@ export async function buildFrozenDepositRefundProof(
     messageLeafIndex: args.messageLeafIndex,
     sharedSecretSalt: args.sharedSecretSalt,
     amount: args.amount,
-    recipient: l2Recipient,
+    recipient: args.l2Recipient,
     recipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
   };
   const { messageHash, siloedNullifier } = await computeDepositRefundNullifier(portal, deposit);

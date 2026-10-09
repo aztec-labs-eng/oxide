@@ -3,11 +3,11 @@ import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
 import { BlockNumber, CheckpointNumber } from '@aztec/foundation/branded-types';
 import { SiblingPath } from '@aztec/foundation/trees';
+import { CompleteAddress } from '@aztec/stdlib/contract';
 import { deriveKeys } from '@aztec/stdlib/keys';
 import { AppendOnlyTreeSnapshot } from '@aztec/stdlib/trees';
 import { BlockHeader, PartialStateReference, StateReference } from '@aztec/stdlib/tx';
 
-import { computeAccountAddress } from '@oxide/oxide-lib/account_address.js';
 import {
   computeDepositMessageHash,
   computeSiloedDepositMessageNullifier,
@@ -34,22 +34,15 @@ interface InboxMessage {
 }
 
 interface Account {
-  address: AztecAddress;
+  completeAddress: CompleteAddress;
   masterNullifierHidingKey: GrumpkinScalar;
 }
 
-/** An account whose address commits to the public key of its nullifier hiding key. */
 async function account(): Promise<Account> {
-  const { masterNullifierHidingSecretKey, publicKeys } = await deriveKeys(Fr.random());
-  const instance = {
-    contractClassId: Fr.random(),
-    salt: Fr.random(),
-    initializationHash: Fr.random(),
-    deployer: AztecAddress.ZERO,
-  };
+  const secret = Fr.random();
   return {
-    address: await computeAccountAddress(publicKeys, instance, Fr.ZERO),
-    masterNullifierHidingKey: masterNullifierHidingSecretKey,
+    completeAddress: await CompleteAddress.fromSecretKeyAndPartialAddress(secret, Fr.random()),
+    masterNullifierHidingKey: (await deriveKeys(secret)).masterNullifierHidingSecretKey,
   };
 }
 
@@ -82,7 +75,7 @@ describe('classifyDepositRefund', () => {
     const recipient = await account();
     const preimage = {
       sharedSecretSalt: Fr.random(),
-      recipient: recipient.address,
+      recipient: recipient.completeAddress.address,
       amount: 1_000n,
       messageLeafIndex: new Fr(messageLeafIndex),
     };
@@ -97,6 +90,7 @@ describe('classifyDepositRefund', () => {
     );
     return {
       ...preimage,
+      recipient: recipient.completeAddress,
       messageKey,
       messageLeafIndex,
       l1BlockNumber: 500n + messageLeafIndex,

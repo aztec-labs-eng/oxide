@@ -4,6 +4,8 @@ import type { L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
 import type { InboxContract } from '@aztec/ethereum/contracts';
 import type { SiblingPath } from '@aztec/foundation/trees';
 import type { BlockHash } from '@aztec/stdlib/block';
+import type { CompleteAddress } from '@aztec/stdlib/contract';
+import { derivePublicKeyFromSecretKey, hashPublicKey } from '@aztec/stdlib/keys';
 import { MerkleTreeId } from '@aztec/stdlib/trees';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
@@ -37,15 +39,17 @@ export interface DepositRefundCandidate {
   sharedSecretSalt: Fr;
   /** The credited amount of the `Deposit` event. */
   amount: bigint;
-  recipient: AztecAddress;
-  /** Not checked against `recipient`: a wrong key gives a wrong nullifier. */
+  /** `recipientMasterNullifierHidingKey` must derive the `npk_m` hash in the public keys of this address. */
+  recipient: CompleteAddress;
   recipientMasterNullifierHidingKey: GrumpkinScalar;
 }
 
-export type DepositMessagePreimage = Pick<
-  DepositRefundCandidate,
-  'sharedSecretSalt' | 'recipient' | 'amount' | 'messageLeafIndex'
->;
+export interface DepositMessagePreimage {
+  sharedSecretSalt: Fr;
+  recipient: AztecAddress;
+  amount: bigint;
+  messageLeafIndex: bigint;
+}
 
 /**
  * The refund path of a deposit at a frozen archive:
@@ -79,13 +83,24 @@ export async function computePortalDepositMessageHash(
   return { messageHash, l2Portal };
 }
 
+/**
+ * `recipient.publicKeys` must hash to `recipient.address`. A `CompleteAddress` does, and so does a `RefundOwner` that
+ * `deriveRefundOwnerAddress` checked.
+ */
 export async function computeDepositRefundNullifier(
   portal: DepositPortalContext,
-  deposit: Omit<DepositRefundCandidate, 'l1BlockNumber'>,
+  deposit: Omit<DepositRefundCandidate, 'l1BlockNumber' | 'recipient'> & {
+    recipient: Pick<CompleteAddress, 'address' | 'publicKeys'>;
+  },
 ): Promise<{ messageHash: Fr; siloedNullifier: Fr }> {
-  const { messageHash, l2Portal } = await computePortalDepositMessageHash(portal, deposit);
+  const recipient = deposit.recipient.address;
+  const { messageHash, l2Portal } = await computePortalDepositMessageHash(portal, { ...deposit, recipient });
   if (!messageHash.equals(deposit.messageKey)) {
     throw new PermanentError(`Deposit preimage hashes to ${messageHash}, expected message key ${deposit.messageKey}`);
+  }
+  const npkMHash = await hashPublicKey(await derivePublicKeyFromSecretKey(deposit.recipientMasterNullifierHidingKey));
+  if (!npkMHash.equals(deposit.recipient.publicKeys.npkMHash)) {
+    throw new PermanentError(`The master nullifier hiding key does not belong to recipient ${recipient}`);
   }
   const siloedNullifier = await computeSiloedDepositMessageNullifier(
     l2Portal,

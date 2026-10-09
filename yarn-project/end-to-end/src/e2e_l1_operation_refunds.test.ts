@@ -1,4 +1,4 @@
-import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+import { type AztecAddress, CompleteAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { InboxContract } from '@aztec/ethereum/contracts';
@@ -146,16 +146,19 @@ describe.each([
       recipient: AztecAddress,
       sharedSecretSalt: Fr,
       { event, receipt }: DepositResult,
-    ): Promise<DepositRefundCandidate> => ({
-      messageKey: event!.messageKey,
-      messageLeafIndex: event!.leafIndex,
-      l1BlockNumber: receipt!.blockNumber,
-      sharedSecretSalt,
-      amount: event!.amount,
-      recipient,
-      recipientMasterNullifierHidingKey: (await rollupSetup.refundRecipient(recipient))
-        .l2RecipientMasterNullifierHidingKey,
-    });
+    ): Promise<DepositRefundCandidate> => {
+      const { secret, instance } = rollupSetup.fundedAccount(recipient);
+      return {
+        messageKey: event!.messageKey,
+        messageLeafIndex: event!.leafIndex,
+        l1BlockNumber: receipt!.blockNumber,
+        sharedSecretSalt,
+        amount: event!.amount,
+        recipient: await CompleteAddress.fromSecretKeyAndInstance(secret, instance),
+        recipientMasterNullifierHidingKey: (await rollupSetup.refundRecipient(recipient))
+          .l2RecipientMasterNullifierHidingKey,
+      };
+    };
     deposits.set('note deposit', await depositCandidate(alice, noteDepositSecret, noteDeposit));
     deposits.set('frozen deposit', await depositCandidate(carol, frozenDepositSecret, frozenDeposit));
     deposits.set('unprocessed deposit', await depositCandidate(dave, unprocessedDepositSecret, unprocessedDeposit));
