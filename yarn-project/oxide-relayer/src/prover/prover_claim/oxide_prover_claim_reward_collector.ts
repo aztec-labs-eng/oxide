@@ -8,7 +8,7 @@ import { TeeSigner } from '@oxide/oxide-lib/types.js';
 import type { PublicClient } from 'viem';
 
 import type { L1TxQueue } from '../../l1/l1_tx_queue.js';
-import { ChainlinkPriceOracle } from '../../price_oracle/chainlink_price_oracle.js';
+import type { PriceOracle } from '../../price_oracle/price_oracle.js';
 import {
   ClaimBatchSubmitterOptions,
   ProverClaimRewardCollector,
@@ -33,8 +33,8 @@ export interface OxideProverClaimRewardCollectorConfig {
   nodeApiKey?: string;
   /** TEE signer used to co-sign the withdrawal finalization embedded in each claim. */
   signer: TeeSigner;
-  priceOracle: ChainlinkPriceOracle;
-  /** Minimum batch profit in the oracle's common quote currency: a batch below it is not worth a tx. */
+  priceOracle: PriceOracle;
+  /** Minimum batch profit in USD, scaled to 18 decimals: a batch below it is not worth a tx. */
   minBatchProfit?: bigint;
   trackerOptions?: Partial<TrackerOptions>;
   claimBatchSubmitterOptions?: ClaimBatchSubmitterOptions;

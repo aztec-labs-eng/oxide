@@ -11,7 +11,7 @@ import {
   submitEpochProofGas,
 } from '@oxide/oxide-client/partial_epoch_proof_profit.js';
 
-import { ChainlinkPriceOracle } from '../../price_oracle/chainlink_price_oracle.js';
+import { type PriceOracle, tokenToUsd, weiToUsd } from '../../price_oracle/price_oracle.js';
 import { ProverClaimDiscoverer } from '../prover_claim_lib/prover_claim_discoverer.js';
 import { portalId } from '../types.js';
 import { DiscoveredClaim, EarlySubmitPortalConfig, PartialProofDecision, ProverProfitEstimate } from './types.js';
@@ -27,7 +27,7 @@ export interface EpochProfitTrackerOptions {
   discoverer: ProverClaimDiscoverer;
   portal: OxidePortalContract;
   portals: EarlySubmitPortalConfig[];
-  priceOracle: ChainlinkPriceOracle;
+  priceOracle: PriceOracle;
   /** The per-gas price the proof submission tx and the claim txs are expected to pay. */
   getEffectiveGasPriceWei: () => Promise<bigint>;
   submitEpochProofGasModel: SubmitEpochProofGasModel;
@@ -164,10 +164,14 @@ export class EpochProfitTracker {
       groups.map(async ([, portalClaims]) => {
         const portal = this.portals.get(portalClaims[0].portalId)!;
         const claimCount = BigInt(portalClaims.length);
-        const subsidy = await portal.quoteProverSubsidy(claimCount);
+        // The tips and the subsidy are both in the portal's own token, so one price values the whole group.
+        const [subsidy, tokenPrice] = await Promise.all([
+          portal.quoteProverSubsidy(claimCount),
+          this.options.priceOracle.getTokenPrice(portal.context.token),
+        ]);
         const totalTip = portalClaims.reduce((sum, claim) => sum + claim.rewardContext.tip, 0n);
         return {
-          rewardValue: totalTip + subsidy,
+          rewardValue: tokenToUsd(totalTip + subsidy, tokenPrice),
           claimCount: portalClaims.length,
           claimGas: claimProverTipsGas(claimCount, this.options.claimProverTipsGasModel),
         };
@@ -195,8 +199,11 @@ export class EpochProfitTracker {
     );
 
     const gas = submitEpochProofGas(BigInt(checkpointCount), this.options.submitEpochProofGasModel) + claimGas;
-    const effectiveGasPriceWei = await this.options.getEffectiveGasPriceWei();
-    const gasCostValue = await this.options.priceOracle.weiToUSD(gas * effectiveGasPriceWei);
+    const [effectiveGasPriceWei, ethPrice] = await Promise.all([
+      this.options.getEffectiveGasPriceWei(),
+      this.options.priceOracle.getEthPrice(),
+    ]);
+    const gasCostValue = weiToUsd(gas * effectiveGasPriceWei, ethPrice);
     const { profit, provingCostValue, profitable } = computePartialEpochProofProfit({
       rewardValue,
       gasCostValue,

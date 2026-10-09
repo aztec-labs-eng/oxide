@@ -4,7 +4,7 @@ import { Checkpoint } from '@aztec/stdlib/checkpoint';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
-import { ChainlinkPriceOracle } from '../../price_oracle/chainlink_price_oracle.js';
+import type { PriceOracle, TokenPrice } from '../../price_oracle/price_oracle.js';
 import { portalId } from '../types.js';
 import { EpochProfitTracker, EpochProfitTrackerOptions } from './epoch_profit_tracker.js';
 import { DiscoveredClaim, EarlySubmitPortalConfig } from './types.js';
@@ -67,11 +67,16 @@ describe('EpochProfitTracker', () => {
   /** 18-decimal USD from dollars and cents, the scale of the Portal's USD-pegged underlying. */
   const usd = (dollars: bigint, cents = 0n): bigint => dollars * 10n ** 18n + cents * 10n ** 16n;
 
-  // 10^18 wei is one ETH, which is `ETH_USD_RATE` dollars, or `ETH_USD_RATE * 10^18` in the 18-decimal quote
-  // currency. The 10^18 cancels, so the rate alone converts wei to the quote scale.
-  const priceOracle = {
-    weiToUSD: (wei: bigint) => Promise.resolve(wei * ETH_USD_RATE),
-  } as unknown as ChainlinkPriceOracle;
+  /** An oracle that prices ETH at `ETH_USD_RATE` and gives each token in `prices` its own price. */
+  const oracleWith = (prices: ReadonlyMap<string, TokenPrice> = new Map()): PriceOracle =>
+    ({
+      getEthPrice: () => Promise.resolve(usd(ETH_USD_RATE)),
+      // An 18-decimal token worth one USD, unless the test prices it otherwise.
+      getTokenPrice: (rewardToken: EthAddress) =>
+        Promise.resolve(prices.get(rewardToken.toString()) ?? { usdPerToken: usd(1n), decimals: 18 }),
+    }) satisfies PriceOracle;
+
+  const priceOracle = oracleWith();
 
   const getEffectiveGasPriceWei = () => Promise.resolve(GAS_PRICE_WEI);
 
@@ -255,6 +260,53 @@ describe('EpochProfitTracker', () => {
     expect(decision.details?.claimCount).toBe(1);
     // Only the healthy portal sends a claim transaction: 10_000 + 5_000 gas.
     expect(decision.details?.totalGas).toBe(EPOCH_GAS + 15_000n);
+  });
+
+  it('values each portal reward in the token of that portal', async () => {
+    const vaultToken = EthAddress.random();
+    const makePortal = (portalToken: EthAddress): EarlySubmitPortalConfig =>
+      ({
+        context: {
+          l1Portal: EthAddress.random(),
+          token: portalToken,
+          l2Portal: undefined,
+          proverSubsidy: EthAddress.random(),
+        },
+        adaptor: {},
+        quoteProverSubsidy: () => Promise.resolve(0n),
+      }) as unknown as EarlySubmitPortalConfig;
+    const claimFor = (p: EarlySubmitPortalConfig): DiscoveredClaim =>
+      ({
+        portalId: portalId(p.context.l1Portal),
+        checkpointNumber: CheckpointNumber(1),
+        rewardContext: { tip: REWARD } as any,
+        txRef: {} as any,
+        withdrawalIndex: 0,
+        leafId: 1n,
+      }) as DiscoveredClaim;
+
+    const stable = makePortal(token);
+    const vault = makePortal(vaultToken);
+    // One share of the vault is worth 1.05 USD, as an sUSDS share is worth more than the USDS it converts to.
+    const prices = new Map([[vaultToken.toString(), { usdPerToken: usd(1n, 5n), decimals: 18 }]]);
+
+    const tracker = new EpochProfitTracker({
+      discoverer: { discover: () => Promise.resolve([claimFor(stable), claimFor(vault)]) } as any,
+      portal: portalContract,
+      portals: [stable, vault],
+      priceOracle: oracleWith(prices),
+      getEffectiveGasPriceWei,
+      submitEpochProofGasModel: EPOCH_GAS_MODEL,
+      claimProverTipsGasModel: NO_CLAIM_GAS_MODEL,
+      minEpochProfit: 0n,
+      minEpochProfitMarginBps: 0n,
+      provingCostPerCheckpoint: 0n,
+    } satisfies EpochProfitTrackerOptions);
+
+    const decision = await tracker.evaluate(EpochNumber(1), checkpoints(1));
+
+    // 100.00 of the stable token and 100 shares worth 105.00.
+    expect(decision.details?.totalRewardValue).toBe(usd(205n));
   });
 
   it('charges one claim transaction for each portal that has claims', async () => {

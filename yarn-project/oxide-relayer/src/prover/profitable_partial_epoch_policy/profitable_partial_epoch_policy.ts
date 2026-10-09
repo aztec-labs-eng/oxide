@@ -9,7 +9,7 @@ import type {
 
 import type { PublicClient } from 'viem';
 
-import { ChainlinkPriceOracle } from '../../price_oracle/chainlink_price_oracle.js';
+import type { PriceOracle } from '../../price_oracle/price_oracle.js';
 import { ProverClaimDiscoverer } from '../prover_claim_lib/prover_claim_discoverer.js';
 import { createRollupContract } from '../rollup.js';
 import { Binding } from '../types.js';
@@ -27,7 +27,7 @@ export interface ProfitablePartialEpochPolicyCreateOptions {
   portal?: OxidePortalContract;
   portalAddress?: EthAddress;
   portals: EarlySubmitPortalConfig[];
-  priceOracle: ChainlinkPriceOracle;
+  priceOracle: PriceOracle;
   l1Client?: PublicClient;
   earlySubmitPolicy?: Partial<EarlySubmitPolicy>;
   submitEpochProofGasModel?: SubmitEpochProofGasModel;
