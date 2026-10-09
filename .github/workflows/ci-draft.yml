@@ -2,9 +2,11 @@ name: ci-draft
 
 # Opt a draft PR into validation. The CI workflows do not listen to label events themselves: a job
 # skipped on an unrelated label toggle records a `skipped` check run over the real result on the same
-# SHA. Adding `ci-draft` dispatches them on the PR branch; removing it cancels their active runs.
-# `gitleaks.yml` is the exception: the gitleaks action scans the full history of every branch on a
-# `workflow_dispatch`, and its job takes seconds, so it listens to `labeled` itself.
+# SHA. Adding `ci-draft` re-runs the skipped `pull_request` run of each CI workflow on the PR head;
+# removing it cancels their active runs. A re-run stays in its `pull_request` check suite, so the PR
+# shows its result. The PR does not show the result of a `workflow_dispatch` run. A re-run keeps the
+# event payload from before the label, so the job gates also pass when `github.run_attempt` is not 1.
+# `gitleaks.yml` is the exception: its job takes seconds, so it listens to `labeled` itself.
 
 on:
   pull_request:
@@ -13,7 +15,6 @@ on:
 permissions:
   actions: write
   contents: read
-  pull-requests: read
 
 jobs:
   toggle:
@@ -28,25 +29,24 @@ jobs:
             const pr = context.payload.pull_request;
             const { owner, repo } = context.repo;
 
-            const ALWAYS = ['ci-forge.yml', 'ci-format.yml', 'ci-e2e.yml'];
-            // A dispatch bypasses a workflow's `paths:` filter, so mirror it here.
-            const PATH_FILTERED = [
-              { file: 'ci-noir.yml', prefixes: ['noir-projects/', '.github/workflows/ci-noir.yml'] },
-              { file: 'lint-workflows.yml', prefixes: ['.github/workflows/', '.github/actionlint.yaml'] },
-              {
-                file: 'infra-bootstrap.yml',
-                prefixes: ['infra/bootstrap/', 'infra/modules/', '.github/workflows/infra-bootstrap.yml'],
-              },
-              { file: 'infra-validate.yml', prefixes: ['infra/', '.github/workflows/infra-validate.yml'] },
+            // A path-filtered workflow has a `pull_request` run only when the PR changes its paths.
+            const GATED = [
+              'ci-forge.yml',
+              'ci-format.yml',
+              'ci-e2e.yml',
+              'ci-noir.yml',
+              'lint-workflows.yml',
+              'infra-bootstrap.yml',
+              'infra-validate.yml',
             ];
-            const ALL = [...ALWAYS, ...PATH_FILTERED.map((w) => w.file)];
+            const gated = (run) => GATED.includes(run.path.replace('.github/workflows/', ''));
 
             if (context.payload.action === 'unlabeled') {
               for (const status of ['queued', 'in_progress']) {
                 const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo, {
                   owner, repo, head_sha: pr.head.sha, status, per_page: 100,
                 });
-                for (const run of runs.filter((r) => ALL.includes(r.path.replace('.github/workflows/', '')))) {
+                for (const run of runs.filter(gated)) {
                   core.info(`Cancelling ${run.name} #${run.run_number}`);
                   await github.rest.actions.cancelWorkflowRun({ owner, repo, run_id: run.id });
                 }
@@ -55,16 +55,22 @@ jobs:
             }
 
             if (pr.head.repo.full_name !== `${owner}/${repo}`) {
-              core.setFailed('ci-draft cannot dispatch onto a fork branch; mark the PR ready for review instead.');
+              core.setFailed('ci-draft cannot re-run the checks of a fork PR; mark the PR ready for review instead.');
               return;
             }
-            const files = await github.paginate(github.rest.pulls.listFiles, {
-              owner, repo, pull_number: pr.number, per_page: 100,
+            const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo, {
+              owner, repo, head_sha: pr.head.sha, event: 'pull_request', per_page: 100,
             });
-            const touched = (prefixes) =>
-              files.some((f) => prefixes.some((p) => f.filename === p || f.filename.startsWith(p)));
-            const selected = [...ALWAYS, ...PATH_FILTERED.filter((w) => touched(w.prefixes)).map((w) => w.file)];
-            for (const workflow_id of selected) {
-              core.info(`Dispatching ${workflow_id} on ${pr.head.ref}`);
-              await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id, ref: pr.head.ref });
+            runs.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+            // Re-run only the newest run of each workflow, and only if its jobs did not run.
+            const seen = new Set();
+            for (const run of runs.filter(gated)) {
+              if (seen.has(run.path)) continue;
+              seen.add(run.path);
+              if (run.status !== 'completed' || !['skipped', 'cancelled'].includes(run.conclusion)) {
+                core.info(`Keeping ${run.name} #${run.run_number} (${run.status}, ${run.conclusion})`);
+                continue;
+              }
+              core.info(`Re-running ${run.name} #${run.run_number}`);
+              await github.rest.actions.reRunWorkflow({ owner, repo, run_id: run.id });
             }

@@ -4,13 +4,12 @@ name: infra-validate
 # infra/<root>/ with a versions.tf. infra-bootstrap.yml plans the bootstrap root against its state.
 
 on:
+  # On a draft PR, the jobs run only with the `ci-draft` label or on a re-run (see ci-draft.yml).
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     paths:
       - "infra/**"
       - ".github/workflows/infra-validate.yml"
-  # `ci-draft` dispatches this on a draft PR branch (see ci-draft.yml).
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -29,7 +28,8 @@ jobs:
     if: >-
       github.event_name != 'pull_request' ||
       !github.event.pull_request.draft ||
-      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+      contains(github.event.pull_request.labels.*.name, 'ci-draft') ||
+      github.run_attempt != '1'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

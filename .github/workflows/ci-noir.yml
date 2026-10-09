@@ -1,13 +1,12 @@
 name: ci-noir
 
 on:
+  # On a draft PR, the jobs run only with the `ci-draft` label or on a re-run (see ci-draft.yml).
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     paths:
       - "noir-projects/**"
       - ".github/workflows/ci-noir.yml"
-  # `ci-draft` dispatches this on a draft PR branch (see ci-draft.yml).
-  workflow_dispatch:
   push:
     branches: [main, next]
     paths:
@@ -26,7 +25,8 @@ jobs:
     if: >-
       github.event_name != 'pull_request' ||
       !github.event.pull_request.draft ||
-      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+      contains(github.event.pull_request.labels.*.name, 'ci-draft') ||
+      github.run_attempt != '1'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
