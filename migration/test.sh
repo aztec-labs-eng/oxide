@@ -4,9 +4,11 @@
 #
 # Usage: migration/test.sh [<source id>[,<source id>...]]
 #
-# Run ./bootstrap.sh once before, as for any e2e suite. The script fetches each pinned source artifact (or takes it
-# from ~/.cache/oxide-migration), checks its digest, and runs the suite. Logs of every process stay in
-# $OXIDE_MIGRATION_LOG_DIR, by default a new directory under the system temp directory.
+# Run ./bootstrap.sh once before, as for any e2e suite. The suite takes each pinned source artifact from
+# ~/.cache/oxide-migration/<sha256>.tar.zst, or fetches it from the artifactBaseUrl of the source list, and checks its
+# digest. The release is private, so an unauthenticated fetch fails. Download each artifact into the cache first:
+#   gh release download migration-sources --pattern <file> --output ~/.cache/oxide-migration/<sha256>.tar.zst
+# Logs of every process stay in $OXIDE_MIGRATION_LOG_DIR, by default a new directory under the system temp directory.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 
