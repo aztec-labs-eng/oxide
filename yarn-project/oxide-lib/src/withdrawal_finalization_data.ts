@@ -52,6 +52,15 @@ export function encodeFinalizationData(data: WithdrawalFinalizationData): Buffer
 
 export function decodeFinalizationData(bytes: Buffer): WithdrawalFinalizationData {
   const reader = new BufferReader(bytes);
+  const data = readFinalizationData(reader);
+  if (!reader.isEmpty()) {
+    throw new Error('Trailing bytes in withdrawal finalization data.');
+  }
+  return data;
+}
+
+/** Read one encoding and stop at its end. The encoding gives its own length, so more data can follow it. */
+export function readFinalizationData(reader: BufferReader): WithdrawalFinalizationData {
   const data = {
     executor: EthAddress.fromBuffer(reader.readBytes(20)),
     amount: reader.readUInt128(),
@@ -65,9 +74,6 @@ export function decodeFinalizationData(bytes: Buffer): WithdrawalFinalizationDat
     },
     userPayload: reader.readBytes(reader.readUInt16()),
   };
-  if (!reader.isEmpty()) {
-    throw new Error('Trailing bytes in withdrawal finalization data.');
-  }
   assertFinalizationDataValues(data);
   return data;
 }

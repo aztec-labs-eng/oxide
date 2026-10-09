@@ -187,7 +187,7 @@ describe('recoverWithdrawals', () => {
       owner,
       recoveryEventMetadata,
     });
-    expect(failures[0].reason).toMatch(/needs 4 chunks/);
+    expect(failures[0].reason).toMatch(/beyond buffer length/);
   });
 });
 

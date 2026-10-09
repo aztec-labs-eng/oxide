@@ -3,7 +3,6 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { packBytesToFields, unpackFieldsToBytes } from './field_bytes.js';
 import { encodePlainWithdrawalPayload } from './plain_withdrawal.js';
 import type { WithdrawalFinalizationData } from './withdrawal_finalization_data.js';
 import {
@@ -27,12 +26,6 @@ function finalizationData(overrides: Partial<WithdrawalFinalizationData> = {}): 
   };
 }
 
-/** Chunks with a version 1 header that gives the length of `body`. */
-function chunksWithBody(body: Buffer): Fr[][] {
-  const header = Buffer.of(1, body.length >> 8, body.length & 0xff);
-  return [packBytesToFields(Buffer.concat([header, body]), RECOVERY_CHUNK_FIELDS)];
-}
-
 describe('withdrawal recovery data', () => {
   it('fits a plain withdrawal in one chunk and preserves every field', () => {
     const input = finalizationData();
@@ -41,12 +34,11 @@ describe('withdrawal recovery data', () => {
     expect(assembleRecoveryData(inputChunks)).toEqual([input]);
   });
 
-  it.each([307, 308, 617, 618])('round-trips a %i-byte body across chunk boundaries', bodyLength => {
+  it.each([310, 311, 620, 621])('round-trips a %i-byte body across chunk boundaries', bodyLength => {
     // 150 fixed bytes, including the payload length.
     const input = finalizationData({ userPayload: Buffer.alloc(bodyLength - 150, 0xa5) });
     const inputChunks = chunkRecoveryData(input);
-    // A 3-byte header precedes the body.
-    expect(inputChunks).toHaveLength(Math.ceil((3 + bodyLength) / RECOVERY_CHUNK_BYTES));
+    expect(inputChunks).toHaveLength(Math.ceil(bodyLength / RECOVERY_CHUNK_BYTES));
     expect(assembleRecoveryData(inputChunks)).toEqual([input]);
   });
 
@@ -63,10 +55,10 @@ describe('withdrawal recovery data', () => {
 
   it('rejects missing chunks', () => {
     const inputChunks = chunkRecoveryData(finalizationData({ userPayload: Buffer.alloc(700) }));
-    expect(() => assembleRecoveryData(inputChunks.slice(0, -1))).toThrow(/needs 3 chunks/);
+    expect(() => assembleRecoveryData(inputChunks.slice(0, -1))).toThrow(/beyond buffer length/);
   });
 
-  it('rejects nonzero padding, noncanonical fields, and unknown versions', () => {
+  it('rejects nonzero padding, noncanonical fields, and a chunk of zeros', () => {
     const [first] = chunkRecoveryData(finalizationData());
     const badPadding = [...first];
     badPadding[9] = Fr.ONE;
@@ -75,9 +67,7 @@ describe('withdrawal recovery data', () => {
     badField[9] = new Fr(1n << 248n);
     expect(() => assembleRecoveryData([badField])).toThrow(/high byte/);
     expect(() => assembleRecoveryData([first.slice(1)])).toThrow(/10 fields/);
-    expect(() => assembleRecoveryData([packBytesToFields(Buffer.of(2, 0, 0), RECOVERY_CHUNK_FIELDS)])).toThrow(
-      /version/,
-    );
+    expect(() => assembleRecoveryData([first, Array(RECOVERY_CHUNK_FIELDS).fill(Fr.ZERO)])).toThrow(/executor/);
   });
 
   it('rejects invalid amounts, tips, signatures, and oversized data', () => {
@@ -85,16 +75,6 @@ describe('withdrawal recovery data', () => {
     expect(() => chunkRecoveryData(finalizationData({ proverTip: MAX_AMOUNT + 1n }))).toThrow(/tip/);
     const withdrawalSignature = { ...finalizationData().withdrawalSignature, sLo: new Fr(1n << 128n) };
     expect(() => chunkRecoveryData(finalizationData({ withdrawalSignature }))).toThrow(/128 bits/);
-    expect(() => chunkRecoveryData(finalizationData({ userPayload: Buffer.alloc(65535) }))).toThrow(/65535/);
-  });
-
-  it('rejects truncated bodies and trailing bytes', () => {
-    const input = finalizationData();
-    const [chunk] = chunkRecoveryData(input);
-    const bytes = unpackFieldsToBytes(RECOVERY_CHUNK_BYTES, chunk);
-    const body = bytes.subarray(3, 3 + bytes.readUInt16BE(1));
-    expect(assembleRecoveryData(chunksWithBody(body))).toEqual([input]);
-    expect(() => assembleRecoveryData(chunksWithBody(body.subarray(0, 50)))).toThrow();
-    expect(() => assembleRecoveryData(chunksWithBody(Buffer.concat([body, Buffer.of(0)])))).toThrow(/Trailing/);
+    expect(() => chunkRecoveryData(finalizationData({ userPayload: Buffer.alloc(65536) }))).toThrow(/65535/);
   });
 });
