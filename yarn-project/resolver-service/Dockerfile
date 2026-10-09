@@ -68,9 +68,6 @@ RUN cd yarn-project && \
 FROM --platform=linux/amd64 node:24-trixie-slim@sha256:366fdef91728b1b7fa18c84fba63b6e79ed77b7e10cc206878e9705da4d7b169 AS runtime
 WORKDIR /repo/yarn-project
 
-ARG SOURCE_COMMIT
-LABEL org.opencontainers.image.revision=$SOURCE_COMMIT
-
 ENV LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
     TZ=UTC \
