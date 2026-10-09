@@ -14,6 +14,7 @@ export async function startEarlyProofStarter(
   deployments: ResolvedManifestDeployment[],
   client: PublicClient,
   priceOracle: PriceOracle,
+  maxFeePerGasCap: bigint | undefined,
 ): Promise<ProfitablePartialEpochProofStarter> {
   if (!config.proverNodeUrl) {
     throw new Error('early proof starter requires --prover-node-url or OXIDE_RELAYER_PROVER_NODE_URL.');
@@ -31,6 +32,7 @@ export async function startEarlyProofStarter(
     })),
     priceOracle,
     earlySubmitPolicy: config.earlyProofPolicy,
+    maxFeePerGasCap,
     onError: error => {
       console.error(`early proof starter error: ${error}`);
     },
