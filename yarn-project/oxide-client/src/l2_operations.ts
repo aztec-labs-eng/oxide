@@ -40,7 +40,7 @@ import {
 } from './token_operations_collector.js';
 import type { RegisteredSignTokenOperationOutput, RegisteredTeeSigner } from './types.js';
 import {
-  type FinalizationRequestRoute,
+  type FinalizationRequestBroadcastParams,
   buildFinalizationRequestCall,
   buildFinalizationRequestOperation,
 } from './withdrawal_finalization_request.js';
@@ -77,8 +77,11 @@ export interface WithdrawOperation {
   proverTip: bigint;
   /** App data for `from`, such as a refund preimage, stored in the recovery data. Long data adds recovery events. */
   meta?: Buffer;
-  /** Where to broadcast the finalization request. Without one, only the owner can finalize, from the recovery data. */
-  finalizationRequestRoute?: FinalizationRequestRoute;
+  /**
+   * With these params, the initiation tx broadcasts the finalization request, so that any relayer can finalize the
+   * withdrawal. Without them, only the owner can finalize, from the recovery data.
+   */
+  finalizationRequestBroadcastParams?: FinalizationRequestBroadcastParams;
   authwitNonce?: Fr;
 }
 
@@ -97,7 +100,7 @@ export type SubmitPhase = 'simulate' | 'hydrate' | 'prove-and-send';
 
 /** A withdrawal of a {@link submit} tx, with the finalization request that the tx broadcast for it. */
 export interface SubmitResultWithdrawal extends SubmittedWithdrawal {
-  /** The broadcast L1 operation and its id. Undefined when the withdraw operation has no `finalizationRequestRoute`. */
+  /** The broadcast L1 operation and its id. Undefined when the withdrawal does not broadcast its request. */
   finalizationRequest?: { operation: BroadcastL1Operation; operationId: `0x${string}` };
 }
 
@@ -258,8 +261,8 @@ export async function submit(
     ...(await buildOperationCalls({ wallet, contract, from, operations, authwitNonces, capsules, finalizationData })),
     ...teeUnsignedInteractions,
     ...withdrawOps.flatMap((op, k) =>
-      op.finalizationRequestRoute
-        ? [buildFinalizationRequestCall(op.finalizationRequestRoute, finalizationData[k])]
+      op.finalizationRequestBroadcastParams
+        ? [buildFinalizationRequestCall(op.finalizationRequestBroadcastParams, finalizationData[k])]
         : [],
     ),
   ];
@@ -320,8 +323,8 @@ export async function submit(
     tokenOperation,
     signOutput,
     withdrawals: signedFinalizationData.map((finalizationData, k) => {
-      const route = withdrawOps[k].finalizationRequestRoute;
-      const operation = route && buildFinalizationRequestOperation(route, finalizationData);
+      const params = withdrawOps[k].finalizationRequestBroadcastParams;
+      const operation = params && buildFinalizationRequestOperation(params, finalizationData);
       return {
         txHash: receipt.txHash,
         withdrawalIndex: k,

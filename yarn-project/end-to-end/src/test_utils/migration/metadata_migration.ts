@@ -531,9 +531,7 @@ export class MetadataMigrationHarness {
     }
     // The wallet builds the finalization request after the TEE signs, and the relayer turns it into the portal call.
     const { receipt, withdrawals } = await source
-      .withdrawOps(recipient, EthAddress.fromString(sipa), userFundsAmount, SOURCE_TIP, 0n, {
-        finalizationRequestRoute: source.finalizationRequestRoute(sourceBroadcaster),
-      })
+      .withdrawOps(recipient, EthAddress.fromString(sipa), userFundsAmount, SOURCE_TIP, 0n, sourceBroadcaster)
       .submit(recipient, calls);
     return { receipt, operationId: withdrawals[0].finalizationRequest!.operationId };
   }

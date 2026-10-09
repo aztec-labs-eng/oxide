@@ -25,7 +25,6 @@ import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 import { registerOxideToken } from '@oxide/oxide-client/token.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
-import type { FinalizationRequestRoute } from '@oxide/oxide-client/withdrawal_finalization_request.js';
 import type { WithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
 import { type RecoveredWithdrawal, recoverWithdrawals } from '@oxide/oxide-client/withdrawal_recovery.js';
 import {
@@ -185,11 +184,6 @@ export class Portal {
     return await this.withdrawOps(from, l1Recipient, amount, relayerTip, proverTip).submit(from);
   }
 
-  /** Where to broadcast finalization requests: through `broadcaster`, paid in this portal's token. */
-  finalizationRequestRoute(broadcaster: BroadcasterContract): FinalizationRequestRoute {
-    return { broadcaster, portal: this.portal.address, payoutToken: EthAddress.fromString(this.token.address) };
-  }
-
   // ---------- batch builder: stage ops, then flush with `submit` ----------
 
   /** Stage an L2 -> L2 transfer onto the pending-ops buffer. Send with {@link submit}. */
@@ -206,14 +200,17 @@ export class Portal {
     return this;
   }
 
-  /** Stage an L2 -> L1 withdraw initiation onto the pending-ops buffer. Send with {@link submit}. */
+  /**
+   * Stage an L2 -> L1 withdraw initiation onto the pending-ops buffer. Send with {@link submit}. With `broadcaster`,
+   * the tx also broadcasts the finalization request through it.
+   */
   withdrawOps(
     from: AztecAddress,
     l1Recipient: EthAddress,
     amount: bigint,
     relayerTip: bigint = 0n,
     proverTip: bigint = 0n,
-    opts: { finalizationRequestRoute?: FinalizationRequestRoute } = {},
+    broadcaster?: BroadcasterContract,
   ): this {
     this.pendingOperations.push(
       buildPlainWithdrawal({
@@ -223,7 +220,11 @@ export class Portal {
         relayerTip,
         amount,
         proverTip,
-        finalizationRequestRoute: opts.finalizationRequestRoute,
+        finalizationRequestBroadcastParams: broadcaster && {
+          broadcaster,
+          portal: this.portal.address,
+          payoutToken: EthAddress.fromString(this.token.address),
+        },
       }),
     );
     return this;

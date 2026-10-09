@@ -16,23 +16,29 @@ import type { ChainDataSource } from './chain_data_source.js';
 import { type WithdrawalInTx, verifyWithdrawalInTx } from './withdrawal_in_tx.js';
 
 /**
- * The route of a finalization request: the Broadcaster that broadcasts it, the portal that it targets, and the token
- * that the relayer gets as payment.
+ * The parameters of the call that broadcasts the finalization request of a withdrawal. The builders below set the other
+ * fields of the L1 operation: the request as calldata, and the `MessageInOutbox` condition.
  */
-export interface FinalizationRequestRoute {
+export interface FinalizationRequestBroadcastParams {
+  /** The Broadcaster that the initiation tx calls. */
   broadcaster: L1OperationBroadcaster;
+  /** The portal that releases the withdrawal. The L1 operation targets it. */
   portal: EthAddress;
+  /** The token that the withdrawal's executor pays the relayer tip in. */
   payoutToken: EthAddress;
 }
 
-/** The L1 operation that asks relayers to finalize a withdrawal, once its message is in the outbox. */
+/**
+ * The L1 operation that carries the finalization request. Any relayer can execute it when the withdrawal message is in
+ * the outbox. Its calldata is the request, not the portal call: the relayer builds the portal call from the request.
+ */
 export function buildFinalizationRequestOperation(
-  route: Omit<FinalizationRequestRoute, 'broadcaster'>,
+  { portal, payoutToken }: FinalizationRequestBroadcastParams,
   finalizationData: WithdrawalFinalizationData,
 ): BroadcastL1Operation {
   return {
-    target: route.portal,
-    payoutToken: route.payoutToken,
+    target: portal,
+    payoutToken,
     calldata: encodeFinalizationRequest(finalizationData),
     condition: L1OperationCondition.messageInOutbox(),
   };
@@ -43,10 +49,10 @@ export function buildFinalizationRequestOperation(
  * the tx that broadcast it.
  */
 export function buildFinalizationRequestCall(
-  route: FinalizationRequestRoute,
+  params: FinalizationRequestBroadcastParams,
   finalizationData: WithdrawalFinalizationData,
 ): ContractFunctionInteraction {
-  return broadcastL1Operation(route.broadcaster, buildFinalizationRequestOperation(route, finalizationData));
+  return broadcastL1Operation(params.broadcaster, buildFinalizationRequestOperation(params, finalizationData));
 }
 
 /** Hand a withdrawal of `l2Token` to a finalizer offchain, for example one without the owner's keys. */

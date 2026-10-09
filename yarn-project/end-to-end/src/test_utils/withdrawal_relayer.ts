@@ -160,9 +160,14 @@ export async function withdrawWithBroadcast(
 ): Promise<{ operationId: Hex; broadcastCalldata: Buffer; receipt: TxReceipt }> {
   const [alice] = rollupSetup.context.accounts;
   const { receipt, withdrawals } = await portal
-    .withdrawOps(alice, withdrawal.l1Recipient, withdrawal.amount, withdrawal.processorTip, withdrawal.proverTip, {
-      finalizationRequestRoute: portal.finalizationRequestRoute(broadcaster),
-    })
+    .withdrawOps(
+      alice,
+      withdrawal.l1Recipient,
+      withdrawal.amount,
+      withdrawal.processorTip,
+      withdrawal.proverTip,
+      broadcaster,
+    )
     .submit(alice);
   const { operation, operationId } = withdrawals[0].finalizationRequest!;
   return { operationId, broadcastCalldata: operation.calldata, receipt };

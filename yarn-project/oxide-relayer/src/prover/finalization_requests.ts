@@ -36,13 +36,8 @@ const MAX_CACHED_TXS = 10_000;
 const WATCHER_POLL_INTERVAL_MS = 1_000;
 
 /**
- * Reads the finalization requests that an initiation tx broadcast to relayers and keeps them. The requests travel in
- * the tx's public call arguments, which the node holds only for a limited time, so a service reads them when it first
- * sees the tx and keeps them until it finalizes or claims the withdrawal. Each request is verified against the
- * initiation tx's operation DA and L2-to-L1 messages; others are dropped.
- *
- * A withdrawal without a request (the owner finalizes it directly) is not discoverable here: the owner's encrypted
- * recovery data is not public. The owner can restore and share its request again.
+ * Reads the finalization requests emitted as an L1 operation that an initiation tx broadcast to relayers and stores
+ * them in memory.
  */
 export class FinalizationRequestSource {
   private readonly cache = new Map<string, VerifiedFinalizationRequest[]>();

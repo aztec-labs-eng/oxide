@@ -122,7 +122,7 @@ export function buildEscrowWithdrawal<TEscrowArgs>(
     relayerTip: args.withdrawalRelayerTip,
     amount: args.amount,
     proverTip: args.proverTip,
-    finalizationRequestRoute: { broadcaster: args.broadcaster, portal: args.portal, payoutToken: args.dai },
+    finalizationRequestBroadcastParams: { broadcaster: args.broadcaster, portal: args.portal, payoutToken: args.dai },
   });
   const l1Operation: BroadcastL1Operation = {
     target: factory,
