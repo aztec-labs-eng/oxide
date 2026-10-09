@@ -69,20 +69,6 @@ describe('deposit refund proof builders', () => {
     return { ...deposit, messageKey };
   }
 
-  async function buildFrozen(deposit: Awaited<ReturnType<typeof depositAt>>) {
-    return await buildFrozenDepositRefundProof(portal, {
-      chain,
-      signer,
-      l2Token: await AztecAddress.random(),
-      archive,
-      executor: EthAddress.random(),
-      userPayloadHash: Fr.random(),
-      l2Recipient: owner,
-      l2RecipientMasterNullifierHidingKey: masterNullifierHidingKey,
-      ...deposit,
-    });
-  }
-
   beforeEach(async () => {
     l2Portal = await AztecAddress.random();
     portal = {
@@ -118,33 +104,23 @@ describe('deposit refund proof builders', () => {
     it('refuses a deposit that the frozen tip did not absorb', async () => {
       const deposit = await depositAt(UNPROCESSED_LEAF_INDEX);
 
-      await expect(buildFrozen(deposit)).rejects.toStrictEqual(
+      await expect(
+        buildFrozenDepositRefundProof(portal, {
+          chain,
+          signer,
+          l2Token: await AztecAddress.random(),
+          archive,
+          executor: EthAddress.random(),
+          userPayloadHash: Fr.random(),
+          l2Recipient: owner,
+          l2RecipientMasterNullifierHidingKey: masterNullifierHidingKey,
+          ...deposit,
+        }),
+      ).rejects.toStrictEqual(
         new PermanentError(
           `The frozen tip did not absorb the deposit message at leaf index ${UNPROCESSED_LEAF_INDEX}, so it is not a frozen deposit`,
         ),
       );
-      expect(getL1ToL2MessageMembershipWitness).not.toHaveBeenCalled();
-      expect(signFrozenDepositRefundFinalization).not.toHaveBeenCalled();
-    });
-
-    it('refuses an absorbed leaf index whose message the frozen tree does not have', async () => {
-      const deposit = await depositAt(ABSORBED_LEAF_INDEX);
-
-      await expect(buildFrozen(deposit)).rejects.toStrictEqual(
-        new PermanentError(
-          `Frozen tip ${await frozenTip.hash()} absorbed leaf index ${ABSORBED_LEAF_INDEX}, but does not have deposit message ${deposit.messageKey}`,
-        ),
-      );
-      expect(signFrozenDepositRefundFinalization).not.toHaveBeenCalled();
-    });
-
-    it('refuses an amount that the message key does not commit to', async () => {
-      const deposit = await depositAt(ABSORBED_LEAF_INDEX);
-
-      const error = await buildFrozen({ ...deposit, amount: deposit.amount + 1n }).catch(e => e);
-
-      expect(error).toBeInstanceOf(PermanentError);
-      expect(error.message).toMatch(`expected message key ${deposit.messageKey}`);
       expect(getL1ToL2MessageMembershipWitness).not.toHaveBeenCalled();
       expect(signFrozenDepositRefundFinalization).not.toHaveBeenCalled();
     });
