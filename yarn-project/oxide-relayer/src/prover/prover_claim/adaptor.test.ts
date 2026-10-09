@@ -143,7 +143,10 @@ describe('ProverClaimDiscoveryAdaptor request discovery', () => {
   });
 
   it('finds the withdrawal index of a request and keeps one request per withdrawal', async () => {
-    const withdrawals = [plainWithdrawalFinalizationData(EthAddress.random()), plainWithdrawalFinalizationData(EthAddress.random())];
+    const withdrawals = [
+      plainWithdrawalFinalizationData(EthAddress.random()),
+      plainWithdrawalFinalizationData(EthAddress.random()),
+    ];
     const initiation = await initiationFixture(portalDomain, withdrawals, [withdrawals[1], withdrawals[1]]);
     const adaptor = await ProverClaimDiscoveryAdaptor.create({
       portal: livePortal(),

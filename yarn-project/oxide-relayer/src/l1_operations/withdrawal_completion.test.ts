@@ -129,7 +129,10 @@ describe('WithdrawalCompletion.outboxStatus', () => {
         'unknown executor',
       ],
       [
-        operation({ txHash, calldata: encodeFinalizationData(plainWithdrawalFinalizationData(plainWithdrawalExecutor)) }),
+        operation({
+          txHash,
+          calldata: encodeFinalizationData(plainWithdrawalFinalizationData(plainWithdrawalExecutor)),
+        }),
         'did not attest',
       ],
     ];
