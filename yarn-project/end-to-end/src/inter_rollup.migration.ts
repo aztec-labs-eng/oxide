@@ -28,7 +28,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Address, type Hex, type PublicClient, createPublicClient, getAddress, http } from 'viem';
 
-import { readCanonicalRollup, readPortalState, switchCanonicalRollup } from './test_utils/inter_rollup/cutover.js';
+import {
+  readCanonicalRollup,
+  readPortalOwner,
+  readPortalState,
+  switchCanonicalRollup,
+} from './test_utils/inter_rollup/cutover.js';
 import { type Destination, type DestinationDeposit, Destinations } from './test_utils/inter_rollup/destinations.js';
 import { type MigrationContext, step } from './test_utils/inter_rollup/migration_step.js';
 import { SourceProcess } from './test_utils/inter_rollup/source_process.js';
@@ -152,7 +157,10 @@ describe.each(SOURCES)('migration from $id', source => {
         const state = await readPortalState(publicClient, portal);
         expect(receipt.status).toBe('success');
         expect(getAddress(receipt.to!)).toBe(portal);
-        expect(getAddress(receipt.from)).not.toBe(getAddress(state.owner));
+        const owner = await readPortalOwner(publicClient, portal);
+        if (owner) {
+          expect(getAddress(receipt.from)).not.toBe(getAddress(owner));
+        }
         expect(state.frozen).toBe(true);
       });
     }

@@ -5,7 +5,17 @@
 // read on every Oxide portal version, so a source whose portal drops one fails here by name.
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { type Address, type Hex, type PublicClient, createWalletClient, getAddress, http, parseAbi } from 'viem';
+import {
+  type Address,
+  BaseError,
+  ContractFunctionRevertedError,
+  type Hex,
+  type PublicClient,
+  createWalletClient,
+  getAddress,
+  http,
+  parseAbi,
+} from 'viem';
 
 import { getL1RpcUrl } from '../l1/l1.js';
 import type { RollupSetup } from '../rollup/rollup_setup.js';
@@ -22,7 +32,6 @@ export const PORTAL_STATE_ABI = parseAbi([
   'function REGISTRY() view returns (address)',
   'function ROLLUP() view returns (address)',
   'function UNDERLYING() view returns (address)',
-  'function owner() view returns (address)',
   'function $frozen() view returns (bool)',
   'function $freezeArchive() view returns (bytes32)',
   'function $freezeCheckpointNumber() view returns (uint256)',
@@ -32,7 +41,6 @@ export interface PortalState {
   registry: Address;
   rollup: Address;
   underlying: Address;
-  owner: Address;
   frozen: boolean;
   freezeArchive: Hex;
   freezeCheckpointNumber: bigint;
@@ -41,16 +49,32 @@ export interface PortalState {
 export async function readPortalState(client: PublicClient, portal: Address): Promise<PortalState> {
   const read = <F extends (typeof PORTAL_STATE_ABI)[number]['name']>(functionName: F) =>
     client.readContract({ address: portal, abi: PORTAL_STATE_ABI, functionName });
-  const [registry, rollup, underlying, owner, frozen, freezeArchive, freezeCheckpointNumber] = await Promise.all([
+  const [registry, rollup, underlying, frozen, freezeArchive, freezeCheckpointNumber] = await Promise.all([
     read('REGISTRY'),
     read('ROLLUP'),
     read('UNDERLYING'),
-    read('owner'),
     read('$frozen'),
     read('$freezeArchive'),
     read('$freezeCheckpointNumber'),
   ]);
-  return { registry, rollup, underlying, owner, frozen, freezeArchive, freezeCheckpointNumber };
+  return { registry, rollup, underlying, frozen, freezeArchive, freezeCheckpointNumber };
+}
+
+const OWNABLE_ABI = parseAbi(['function owner() view returns (address)']);
+
+/**
+ * The owner of a portal, or undefined for a portal with no owner. Only a portal with an owner has a second freeze path:
+ * its owner can freeze it while its rollup is still canonical.
+ */
+export async function readPortalOwner(client: PublicClient, portal: Address): Promise<Address | undefined> {
+  try {
+    return await client.readContract({ address: portal, abi: OWNABLE_ABI, functionName: 'owner' });
+  } catch (err) {
+    if (err instanceof BaseError && err.walk(e => e instanceof ContractFunctionRevertedError)) {
+      return undefined;
+    }
+    throw err;
+  }
 }
 
 export function readCanonicalRollup(client: PublicClient, registry: Address): Promise<Address> {
