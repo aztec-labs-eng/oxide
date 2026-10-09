@@ -55,7 +55,7 @@ test.each(['https://gateway.example', 'https://gateway.example/'])(
         token: { instance: { address: historic.l2Token } },
         broadcaster: { instance: { address: historic.l2SipaBroadcaster } },
       },
-      inputs: { fpcBeneficiary: historic.fpcBeneficiary },
+      inputs: { fpcBeneficiary: historic.fpcBeneficiary, token: '0x0000000000000000000000000000000000001240' },
       config: {
         rollupVersion: historic.rollupVersion,
         claimFpc: { salt: historic.fpcBeneficiarySalt },
@@ -90,6 +90,7 @@ test.each(['https://gateway.example', 'https://gateway.example/'])(
     const before: DeploymentEnvManifest = { schemaVersion: '4', deployments: [historic] };
     const after = (await manifest.intended(before))!;
     const current = after.deployments.find(entry => entry.label === 'v10')!;
+    expect(current.token).toBe('0x0000000000000000000000000000000000001240');
     expect(current.resolverGatewayUrl).toBe('https://gateway.example/{sender}/{data}.json');
     expect(current.resolverGatewayUrl).toBe(cutover.target.url);
     expect(current.portal.toLowerCase()).toBe(cutover.target.oxidePortal.toLowerCase());

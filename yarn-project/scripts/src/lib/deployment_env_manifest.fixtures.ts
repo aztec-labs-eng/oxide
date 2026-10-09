@@ -17,7 +17,6 @@ export function shared(): SharedConfig {
     sipaResolver: addr(0x109),
     namePortal: addr(0x10f),
     zkTranscriptLib: addr(0x10a),
-    token: addr(0x10b),
     certManager: addr(0x10c),
     nitroValidator: addr(0x10d),
     ensDomain: 'oxide.eth',
@@ -30,6 +29,7 @@ export function shared(): SharedConfig {
 export function deployment(label: string, portalNumber: number, overrides: Partial<Deployment> = {}): Deployment {
   return {
     portal: addr(portalNumber),
+    token: addr(0x10b),
     label,
     deployedAt: FIXTURE_NOW,
     updatedAt: FIXTURE_NOW,

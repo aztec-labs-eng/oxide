@@ -10,6 +10,7 @@ import {
 } from './deployment_env_manifest.js';
 
 const LATER = '2026-09-04T00:00:00.000Z';
+const OTHER_TOKEN = addr(0x7e2);
 
 function manifest(...entries: Deployment[]): DeploymentEnvManifest {
   return { schemaVersion: '4', deployments: entries };
@@ -55,13 +56,28 @@ describe('validateManifest', () => {
     );
   });
 
-  it('rejects two entries with one portal (any case) or one label', () => {
+  it('rejects two entries with one portal (any case), or one label and one token', () => {
     const a = deployment('v1', 0x1000);
     expect(() => validateManifest(manifest(a, { ...a, portal: a.portal.toUpperCase().replace('0X', '0x') }))).toThrow(
       /portal .* twice/,
     );
     expect(() => validateManifest(manifest(a, deployment('v1', 0x2000)))).toThrow(/label v1 names two portals/);
+    const upperToken = a.token.toUpperCase().replace('0X', '0x');
+    expect(() => validateManifest(manifest(a, deployment('v1', 0x2000, { token: upperToken })))).toThrow(
+      /label v1 names two portals/,
+    );
     expect(() => validateManifest(manifest(a, deployment('v2', 0x2000)))).not.toThrow();
+  });
+
+  it('rejects one label on two rollup versions', () => {
+    const a = deployment('v1', 0x1000);
+    const b = deployment('v1', 0x2000, { token: OTHER_TOKEN, rollupVersion: '9' });
+    expect(() => validateManifest(manifest(a, b))).toThrow(/label v1 names two rollup versions/);
+  });
+
+  it('accepts one label with a portal per token', () => {
+    const a = deployment('v1', 0x1000);
+    expect(() => validateManifest(manifest(a, deployment('v1', 0x2000, { token: OTHER_TOKEN })))).not.toThrow();
   });
 });
 
@@ -231,9 +247,17 @@ describe('upsertDeployment', () => {
     expect(() => upsertDeployment(manifest(v1), same, LATER)).not.toThrow();
   });
 
-  it('refuses a new portal under a label another portal already uses', () => {
+  it('refuses a new portal under a label another portal already uses for the same token', () => {
     expect(() => upsertDeployment(manifest(v1), deployment('v1', 0x3000), LATER)).toThrow(
-      /label v1 already names portal 0x0+1000; a new portal needs a new label/,
+      /label v1 already names portal 0x0+1000 for token .*; a new portal needs a new label/,
     );
+  });
+
+  it('adds a portal for another token under the same label', () => {
+    const other = deployment('v1', 0x3000, { token: OTHER_TOKEN });
+    expect(upsertDeployment(manifest(v1), other, LATER).deployments.map(d => d.portal)).toEqual([
+      v1.portal,
+      other.portal,
+    ]);
   });
 });

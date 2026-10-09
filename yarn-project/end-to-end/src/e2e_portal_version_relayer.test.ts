@@ -72,7 +72,7 @@ interface VersionPortal {
 /**
  * One version with a portal for each of two tokens, as `multi_token_enclave.md` describes: one TeeRegistry, one
  * PortalFactory and one registered TEE signer. One relayer is pinned to the first portal and finds the second as another
- * deployment on the same rollup. Both portals share one broadcaster, as the labels of one deployment env do. The relayer
+ * deployment on the same rollup. Both portals are entries of one label and share one broadcaster. The relayer
  * settles a SIPA deposit and a withdrawal on each portal, and each portal's subsidies pay in its own token.
  */
 describe('e2e_portal_version_relayer', () => {
@@ -140,7 +140,7 @@ describe('e2e_portal_version_relayer', () => {
       tempDirPrefix: 'oxide-relayer-portal-version-e2e-',
       relayerPrivateKey,
       deployment: deployment(first, 'v'),
-      historical: [deployment(second, 'v-b')],
+      historical: [deployment(second, 'v')],
       // Each worker signs with the version's one key, linked to its own portal, as the fleet does per request.
       teeSignerFor: portal => signers.get(portal.toString()),
       config: {
