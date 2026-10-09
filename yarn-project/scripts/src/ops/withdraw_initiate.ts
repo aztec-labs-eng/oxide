@@ -84,7 +84,7 @@ async function main() {
   console.log(`INITIATION_TX_HASH=${receipt.txHash.toString()}`);
 
   // A finalizer without the owner's keys needs this finalization request. The owner can also finalize from its
-  // recovery data, the encrypted `WithdrawalRecoveryDataChunk` events, with a fresh PXE.
+  // recovery data, the encrypted `WithdrawalRecoveryChunk` events, with a fresh PXE.
   const [withdrawal] = withdrawals;
   const requestPath = `finalization-request-${receipt.txHash.toString()}-${withdrawal.withdrawalIndex}.json`;
   await writeFile(requestPath, JSON.stringify(exportFinalizationRequest(withdrawal, l2Token.address), null, 2));

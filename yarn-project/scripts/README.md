@@ -72,7 +72,7 @@ yarn workspace @oxide/scripts ops:balance-of bob
 
 A withdraw is two scripts because we have to wait for the initiation epoch to be proven on
 L1 (testnet: minutes to hours). Step 1 initiates the withdrawal on L2: it spends the notes. The recovery data goes to the owner in encrypted
-`WithdrawalRecoveryDataChunk` events, and the script writes the finalization request to a JSON file. Step 2 reconstructs the withdrawal in a fresh PXE from
+`WithdrawalRecoveryChunk` events, and the script writes the finalization request to a JSON file. Step 2 reconstructs the withdrawal in a fresh PXE from
 the owner's events (or reads the finalization request file), waits for proven, and submits `portal.withdraw`.
 
 ```bash

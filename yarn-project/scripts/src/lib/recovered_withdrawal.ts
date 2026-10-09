@@ -72,7 +72,7 @@ export async function loadSelectedWithdrawal(
     chain: ctx.chain,
     portal,
     owner: ctx.owner,
-    recoveryEvent: OxideTokenContract.events.WithdrawalRecoveryDataChunk,
+    recoveryEvent: OxideTokenContract.events.WithdrawalRecoveryChunk,
     filter: { txHash: selection.initiationTxHash },
   });
   if (failures.length > 0) {

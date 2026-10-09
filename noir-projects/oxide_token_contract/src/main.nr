@@ -78,8 +78,8 @@ pub contract OxideToken {
 
     /// One chunk of withdrawal recovery data. The application defines the content format.
     #[event]
-    pub struct WithdrawalRecoveryDataChunk {
-        pub chunk: [Field; MAX_EVENT_SERIALIZED_LEN],
+    pub struct WithdrawalRecoveryChunk {
+        pub fields: [Field; MAX_EVENT_SERIALIZED_LEN],
     }
 
     /// Minimum amount of info the recipient needs to find a SIPA and the corresponding deposit.
@@ -161,8 +161,8 @@ pub contract OxideToken {
     /// # On recovery
     /// If no relayer finalizes the withdrawal, its owner must be able to do it from chain data. L1 finalization
     /// requires the user payload, whose format and size depend on the application. Emit enough recovery data to
-    /// recover this payload. If one `recovery_data_chunk` is not enough do a `BatchCall` to
-    /// `emit_withdrawal_recovery_data_chunk`.
+    /// recover this payload. If one `recovery_chunk` is not enough do a `BatchCall` to
+    /// `emit_withdrawal_recovery_chunk`.
     #[authorize_once("from", "authwit_nonce")]
     #[external("private")]
     fn withdraw(
@@ -171,7 +171,7 @@ pub contract OxideToken {
         user_payload_hash: Field,
         amount: u128,
         prover_tip: u128,
-        recovery_data_chunk: [Field; MAX_EVENT_SERIALIZED_LEN],
+        recovery_chunk: [Field; MAX_EVENT_SERIALIZED_LEN],
         authwit_nonce: Field,
     ) {
         assert(executor != EthAddress::zero(), "withdraw executor zero");
@@ -206,7 +206,7 @@ pub contract OxideToken {
         // Safety: Offchain effects are by definition unconstrained.
         unsafe { emit_withdrawal_effect(executor, user_payload_hash, amount, prover_tip, randomness) };
 
-        self.emit(WithdrawalRecoveryDataChunk { chunk: recovery_data_chunk }).deliver_to(
+        self.emit(WithdrawalRecoveryChunk { fields: recovery_chunk }).deliver_to(
             from,
             MessageDelivery::onchain_unconstrained().with_sender(from),
         );
@@ -215,10 +215,10 @@ pub contract OxideToken {
     /// Emits an additional chunk of withdrawal recovery data to `from` onchain.
     /// Use `BatchCall` to call it in the same tx, immediately after its `withdraw` call. Otherwise recovery fails.
     #[external("private")]
-    fn emit_withdrawal_recovery_data_chunk(from: AztecAddress, chunk: [Field; MAX_EVENT_SERIALIZED_LEN]) {
+    fn emit_withdrawal_recovery_chunk(from: AztecAddress, recovery_chunk: [Field; MAX_EVENT_SERIALIZED_LEN]) {
         // Tags with `from` as the sender, so that `from` alone can find the event, also when another account sent the
         // transaction.
-        self.emit(WithdrawalRecoveryDataChunk { chunk }).deliver_to(
+        self.emit(WithdrawalRecoveryChunk { fields: recovery_chunk }).deliver_to(
             from,
             MessageDelivery::onchain_unconstrained().with_sender(from),
         );

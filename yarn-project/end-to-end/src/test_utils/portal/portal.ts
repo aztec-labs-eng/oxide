@@ -281,7 +281,7 @@ export class Portal {
 
   /**
    * L1 finalize from the owner's own backup: a fresh PXE restores `owner`'s account, reconstructs the withdrawal from
-   * its encrypted `WithdrawalRecoveryDataChunk` events, and settles it. Uses nothing the initiating wallet kept.
+   * its encrypted `WithdrawalRecoveryChunk` events, and settles it. Uses nothing the initiating wallet kept.
    */
   async completeRecoveredWithdraw(
     owner: AztecAddress,
@@ -312,7 +312,7 @@ export class Portal {
         chain: aztecNode,
         portal: this.portalDomain,
         owner,
-        recoveryEvent: OxideTokenContract.events.WithdrawalRecoveryDataChunk,
+        recoveryEvent: OxideTokenContract.events.WithdrawalRecoveryChunk,
         filter: txHash ? { txHash } : {},
       });
       if (failures.length > 0) {

@@ -7,8 +7,8 @@ import { packBytesToFields } from './field_bytes.js';
 import { encodePlainWithdrawalPayload } from './plain_withdrawal.js';
 import type { WithdrawalFinalizationData } from './withdrawal_finalization_data.js';
 import {
-  RECOVERY_DATA_CHUNK_BYTES,
-  RECOVERY_DATA_CHUNK_FIELDS,
+  RECOVERY_CHUNK_BYTES,
+  RECOVERY_CHUNK_FIELDS,
   type WithdrawalRecoveryData,
   assembleRecoveryData,
   chunkRecoveryData,
@@ -58,7 +58,7 @@ describe('withdrawal recovery data', () => {
     expect(encoded.body).toHaveLength(bodyLength);
     const inputChunks = chunks(input);
     // A 4-byte header precedes the body.
-    expect(inputChunks).toHaveLength(Math.ceil((4 + bodyLength) / RECOVERY_DATA_CHUNK_BYTES));
+    expect(inputChunks).toHaveLength(Math.ceil((4 + bodyLength) / RECOVERY_CHUNK_BYTES));
     expect(decodeRecoveryData(assembleRecoveryData(inputChunks)[0])).toEqual(input);
   });
 
@@ -85,7 +85,7 @@ describe('withdrawal recovery data', () => {
     badField[9] = new Fr(1n << 248n);
     expect(() => assembleRecoveryData([badField])).toThrow(/high byte/);
     expect(() => assembleRecoveryData([first.slice(1)])).toThrow(/10 fields/);
-    expect(() => assembleRecoveryData([packBytesToFields(Buffer.of(2, 0, 0, 0), RECOVERY_DATA_CHUNK_FIELDS)])).toThrow(
+    expect(() => assembleRecoveryData([packBytesToFields(Buffer.of(2, 0, 0, 0), RECOVERY_CHUNK_FIELDS)])).toThrow(
       /version/,
     );
   });

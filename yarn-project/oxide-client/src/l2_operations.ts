@@ -126,7 +126,7 @@ function transferCalls(contract: Contract, op: TransferOperation, authwitNonce: 
 
 /**
  * The `withdraw` call of withdrawal `k` carries the first chunk of its recovery data. One
- * `emit_withdrawal_recovery_data_chunk` call follows it for each further chunk, so that the chunks of one withdrawal
+ * `emit_withdrawal_recovery_chunk` call follows it for each further chunk, so that the chunks of one withdrawal
  * stay consecutive.
  */
 function withdrawCalls(
@@ -147,7 +147,7 @@ function withdrawCalls(
       firstChunk,
       authwitNonce,
     ),
-    followUps: otherChunks.map(chunk => contract.methods.emit_withdrawal_recovery_data_chunk(op.from, chunk)),
+    followUps: otherChunks.map(chunk => contract.methods.emit_withdrawal_recovery_chunk(op.from, chunk)),
   };
 }
 

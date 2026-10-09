@@ -13,14 +13,14 @@ import {
 } from './withdrawal_finalization_data.js';
 
 /** Application fields in a private event for the pinned Aztec release. */
-export const RECOVERY_DATA_CHUNK_FIELDS = 10;
-export const RECOVERY_DATA_CHUNK_BYTES = RECOVERY_DATA_CHUNK_FIELDS * BYTES_PER_FIELD;
+export const RECOVERY_CHUNK_FIELDS = 10;
+export const RECOVERY_CHUNK_BYTES = RECOVERY_CHUNK_FIELDS * BYTES_PER_FIELD;
 
 /**
  * Encrypted to the owner: a fallback for when no relayer finalizes the withdrawal. The content is app-defined; this
  * module implements the default, the complete finalization data and the app's private data. The token emits it in
- * `WithdrawalRecoveryDataChunk` events: `withdraw` emits the first chunk, and each
- * `emit_withdrawal_recovery_data_chunk` call right after it in the batch emits one more.
+ * `WithdrawalRecoveryChunk` events: `withdraw` emits the first chunk, and each `emit_withdrawal_recovery_chunk` call
+ * right after it in the batch emits one more.
  */
 export interface WithdrawalRecoveryData {
   finalizationData: WithdrawalFinalizationData;
@@ -52,14 +52,12 @@ export function decodeRecoveryData(encoded: EncodedWithdrawalRecoveryData): With
   return data;
 }
 
-/** Split the encoded recovery data into the chunks of its `WithdrawalRecoveryDataChunk` events. */
+/** Split the encoded recovery data into the chunks of its `WithdrawalRecoveryChunk` events. */
 export function chunkRecoveryData(encoded: EncodedWithdrawalRecoveryData): Fr[][] {
   const bytes = withWithdrawalHeader(encoded.withdrawalIndex, encoded.body);
   const chunks: Fr[][] = [];
-  for (let offset = 0; offset < bytes.length; offset += RECOVERY_DATA_CHUNK_BYTES) {
-    chunks.push(
-      packBytesToFields(bytes.subarray(offset, offset + RECOVERY_DATA_CHUNK_BYTES), RECOVERY_DATA_CHUNK_FIELDS),
-    );
+  for (let offset = 0; offset < bytes.length; offset += RECOVERY_CHUNK_BYTES) {
+    chunks.push(packBytesToFields(bytes.subarray(offset, offset + RECOVERY_CHUNK_BYTES), RECOVERY_CHUNK_FIELDS));
   }
   return chunks;
 }
@@ -71,7 +69,7 @@ export function assembleRecoveryData(chunks: Fr[][]): EncodedWithdrawalRecoveryD
   for (let i = 0; i < chunks.length; ) {
     const { withdrawalIndex, bodyLength } = readWithdrawalHeader(unpackChunk(chunks[i]));
     const encodedLength = WITHDRAWAL_HEADER_BYTES + bodyLength;
-    const chunkCount = Math.ceil(encodedLength / RECOVERY_DATA_CHUNK_BYTES);
+    const chunkCount = Math.ceil(encodedLength / RECOVERY_CHUNK_BYTES);
     if (i + chunkCount > chunks.length) {
       throw new Error(`Withdrawal recovery data at chunk ${i} needs ${chunkCount} chunks.`);
     }
@@ -90,8 +88,8 @@ export function assembleRecoveryData(chunks: Fr[][]): EncodedWithdrawalRecoveryD
 }
 
 function unpackChunk(fields: Fr[]): Buffer {
-  if (fields.length !== RECOVERY_DATA_CHUNK_FIELDS) {
-    throw new Error(`A recovery data chunk must contain ${RECOVERY_DATA_CHUNK_FIELDS} fields.`);
+  if (fields.length !== RECOVERY_CHUNK_FIELDS) {
+    throw new Error(`A recovery chunk must contain ${RECOVERY_CHUNK_FIELDS} fields.`);
   }
-  return unpackFieldsToBytesStrict(RECOVERY_DATA_CHUNK_BYTES, fields);
+  return unpackFieldsToBytesStrict(RECOVERY_CHUNK_BYTES, fields);
 }

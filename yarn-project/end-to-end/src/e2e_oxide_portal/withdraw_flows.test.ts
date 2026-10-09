@@ -103,7 +103,7 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
       const initiation = await portal.withdraw(bob, BOB_L1_RECIPIENT, RECOVERED_WITHDRAW);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
       // Only the initiation tx hash is passed through: a fresh PXE with Bob's keys rebuilds the withdrawal, including
-      // its exact payload and initial signature, from Bob's encrypted `WithdrawalRecoveryDataChunk` event.
+      // its exact payload and initial signature, from Bob's encrypted `WithdrawalRecoveryChunk` event.
       await portal.completeRecoveredWithdraw(bob, initiation.receipt.txHash, 0 /* withdrawal_index */);
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(RECOVERED_WITHDRAW);

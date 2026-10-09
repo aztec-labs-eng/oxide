@@ -24,7 +24,7 @@ import { exportFinalizationRequest, importFinalizationRequest } from './withdraw
 import { verifyWithdrawalInTx } from './withdrawal_in_tx.js';
 import { recoverWithdrawals } from './withdrawal_recovery.js';
 
-const recoveryEvent = OxideTokenContract.events.WithdrawalRecoveryDataChunk;
+const recoveryEvent = OxideTokenContract.events.WithdrawalRecoveryChunk;
 let portal: PortalDomain;
 let owner: AztecAddress;
 
@@ -70,7 +70,7 @@ function eventsFor(txHash: TxHash, withdrawals: WithdrawalFinalizationData[]) {
     const encoded = encodeRecoveryData({ finalizationData: w, privateData: Buffer.alloc(0) }, index);
     for (const chunk of chunkRecoveryData(encoded)) {
       events.push({
-        event: { chunk: chunk.map(f => f.toBigInt()) },
+        event: { fields: chunk.map(f => f.toBigInt()) },
         metadata: { txHash, l2BlockNumber: BlockNumber(1), l2BlockHash: BlockHash.ZERO },
       });
     }

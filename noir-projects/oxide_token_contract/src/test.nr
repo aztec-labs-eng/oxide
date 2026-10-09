@@ -51,8 +51,8 @@ fn transfer_event_serialized_format() {
 }
 
 #[test]
-fn withdrawal_recovery_data_chunk_fills_private_event_capacity() {
-    assert_eq(<OxideToken::WithdrawalRecoveryDataChunk as Serialize>::N, MAX_EVENT_SERIALIZED_LEN);
+fn withdrawal_recovery_chunk_fills_private_event_capacity() {
+    assert_eq(<OxideToken::WithdrawalRecoveryChunk as Serialize>::N, MAX_EVENT_SERIALIZED_LEN);
 }
 
 unconstrained fn default_immutables() -> OxideTokenImmutables {
@@ -168,7 +168,7 @@ unconstrained fn transfer_self_with_nonzero_nonce_is_rejected() {
 #[test(should_fail_with = "Balance too low")]
 unconstrained fn withdraw_on_behalf_of_other_with_authwit() {
     let (env, token, alice, bob) = setup_with_authwit_account();
-    // Nonzero recovery data chunk so the authwit hash provably covers it.
+    // Nonzero recovery chunk so the authwit hash provably covers it.
     let chunk = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
     let call = OxideToken::at(token).withdraw(alice, EthAddress::from_field(1), 0, 100, 0, chunk, 1);
     add_private_authwit_from_call(env, alice, bob, call);
