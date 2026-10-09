@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import { DesiredEnvironmentSchema, ExistingContractSchema, ExistingTupleContractSchema } from './spec.js';
 
 const staging = JSON.parse(fs.readFileSync(new URL('./fixtures/staging.json', import.meta.url), 'utf8')) as {
-  labels: Record<string, { mode: string; relayer?: unknown }>;
+  labels: Record<string, { mode: string; rollupVersion?: string; relayer?: unknown }>;
 };
 
 test('a managed label parses with and without a relayer block', () => {
@@ -52,4 +52,46 @@ test('only an existing tuple node accepts checks', () => {
   expect(ExistingContractSchema.safeParse(contract).success).toBe(true);
   // An environment contract does not read checks, so the schema refuses them instead of ignoring them.
   expect(ExistingContractSchema.safeParse({ ...contract, checks }).success).toBe(false);
+});
+
+test('managed labels reject different rollup versions at the second label', () => {
+  const [name, label] = Object.entries(staging.labels).find(([, label]) => label.mode === 'managed')!;
+  const secondName = 'next-version';
+  const result = DesiredEnvironmentSchema.safeParse({
+    ...staging,
+    labels: {
+      [name]: label,
+      [secondName]: { ...label, rollupVersion: String(BigInt(label.rollupVersion!) + 1n) },
+    },
+  });
+
+  expect(result.success).toBe(false);
+  if (!result.success) {
+    expect(result.error.issues).toEqual([
+      expect.objectContaining({ code: 'custom', path: ['labels', secondName, 'rollupVersion'] }),
+    ]);
+  }
+});
+
+test('managed labels can share one rollup version', () => {
+  const [name, label] = Object.entries(staging.labels).find(([, label]) => label.mode === 'managed')!;
+  const result = DesiredEnvironmentSchema.safeParse({
+    ...staging,
+    labels: { [name]: label, 'another-token': { ...label } },
+  });
+
+  expect(result.success).toBe(true);
+});
+
+test('historical external labels can coexist with a managed rollup version', () => {
+  const [name, label] = Object.entries(staging.labels).find(([, label]) => label.mode === 'managed')!;
+  const [historicalName, historicalLabel] = Object.entries(staging.labels).find(
+    ([, label]) => label.mode === 'external',
+  )!;
+  const result = DesiredEnvironmentSchema.safeParse({
+    ...staging,
+    labels: { [historicalName]: historicalLabel, [name]: label },
+  });
+
+  expect(result.success).toBe(true);
 });

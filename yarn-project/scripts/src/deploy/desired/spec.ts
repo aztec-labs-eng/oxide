@@ -348,8 +348,20 @@ export const DesiredEnvironmentSchema = z
     if (!spec.labels[spec.activeLabel]) {
       ctx.addIssue({ code: 'custom', path: ['activeLabel'], message: 'The active label must be declared.' });
     }
+    let managedRollupVersion: string | undefined;
     for (const [label, config] of Object.entries(spec.labels)) {
-      if (config.mode === 'managed' && config.owner !== spec.l1.deployer.address) {
+      if (config.mode !== 'managed') {
+        continue;
+      }
+      managedRollupVersion ??= config.rollupVersion;
+      if (config.rollupVersion !== managedRollupVersion) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['labels', label, 'rollupVersion'],
+          message: `Managed labels share one forwarding table and must use rollup version ${managedRollupVersion}.`,
+        });
+      }
+      if (config.owner !== spec.l1.deployer.address) {
         ctx.addIssue({
           code: 'custom',
           path: ['labels', label, 'owner'],
