@@ -99,6 +99,8 @@ export {
   SIPABytecode,
   SIPAFactoryAbi,
   SIPAFactoryBytecode,
+  ForwardingTableAbi,
+  ForwardingTableBytecode,
   SIPAResolverAbi,
   SIPAResolverBytecode,
   OperationExecutorAbi,

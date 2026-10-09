@@ -58,6 +58,7 @@ export { RegistrationSIPAAbi, RegistrationSIPABytecode } from './abis/Registrati
 export { UpdateMetadataSIPAAbi, UpdateMetadataSIPABytecode } from './abis/UpdateMetadataSIPA.js';
 export { AccountMetadataControllerAbi } from './abis/AccountMetadataController.js';
 export { SIPAFactoryAbi, SIPAFactoryBytecode } from './abis/SIPAFactory.js';
+export { ForwardingTableAbi, ForwardingTableBytecode } from './abis/ForwardingTable.js';
 export { SIPAResolverAbi, SIPAResolverBytecode } from './abis/SIPAResolver.js';
 export { OperationExecutorAbi, OperationExecutorBytecode } from './abis/OperationExecutor.js';
 export { MockOperationAbi, MockOperationBytecode } from './abis/MockOperation.js';

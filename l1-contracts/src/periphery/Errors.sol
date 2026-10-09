@@ -34,6 +34,13 @@ library Errors {
   error SIPAFactory__PortalIntentAlreadyPointed(address portal, uint8 intent, address implementation);
   error SIPAFactory__RecoveryCommitmentTooLarge(bytes32 recoveryCommitment);
 
+  error ForwardingTable__ZeroPortal();
+  error ForwardingTable__ZeroTip();
+  error ForwardingTable__ZeroBeneficiary();
+  error ForwardingTable__TokenNotListed(address token);
+  error ForwardingTable__TokenNotPortalUnderlying(address token, address underlying);
+  error ForwardingTable__RollupVersionMismatch(uint256 portalVersion, uint256 tableVersion);
+
   error Resolver__UnsupportedResolverFunction(bytes4 selector);
   error Resolver__NoImplementationForPortal(address portal);
   error Resolver__MalformedResolveData();

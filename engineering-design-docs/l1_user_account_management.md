@@ -118,6 +118,26 @@ Later deposits do not require another metadata update.
 
 When a new controller uses a different SIPA factory, pending registration and metadata update SIPAs from the old factory can no longer settle. Claimed names remain valid. Funds at retired SIPAs remain recoverable, so their recovery data and dependencies must remain available. A replacement `AccountMetadataRegistry` needs a new update authorized by the account; consent for the old `AccountMetadataRegistry` does not transfer.
 
+## ForwardingTable
+
+The `ForwardingTable` lists the tokens that a deposit address accepts. A row maps a token to the portal that holds the token, the tip for the relayer that sweeps it, and the deposit fee. The amounts are fixed amounts of the token, not percentages, because one sweep can move many transfers for the same work. The table also names one fee beneficiary for all rows. Until the fee pool exists, the beneficiary is the `FPCFunder`.
+
+A SIPA will commit to a table, not to a portal, so that one address accepts every token in the table. Today no SIPA or resolver reads the table. A deposit SIPA still reads its portal and its tip from its implementation.
+
+The table is pinned to one rollup version, because a SIPA commits to a rollup version. A new rollup version needs a new table.
+
+The constructor takes the owner, the beneficiary, and the initial rows, so that one transaction deploys a complete table. It applies the same checks to the initial rows as `setRow`.
+
+The owner writes the table:
+
+- `setRow` lists a token or changes its row. The portal must hold the token as `UNDERLYING`, and the portal's rollup version must be the table's `ROLLUP_VERSION`. The tip must not be zero.
+- `removeRow` removes a row. Funds of a token that has no row stay in the SIPA for the recovery path.
+- `setBeneficiary` changes the beneficiary.
+
+Every write applies at once. A change of a row or of the beneficiary also applies to funds that wait in a SIPA.
+
+The portal checks prevent mistakes. They do not prevent a malicious owner, because a contract that is not a portal can return the same values. The owner can send a token's deposits to such a contract, or increase the fees.
+
 ## Other contracts
 
 A contract that needs an address the owner can change reads it through the `NameRegistry` at call time. The resolver follows the `accountMetadataRegistry` pointer on every resolution.
