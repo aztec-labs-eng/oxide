@@ -1,9 +1,6 @@
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { L1_TO_L2_MSG_SUBTREE_HEIGHT } from '@aztec/constants';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 import { InboxContract } from '@aztec/ethereum/contracts';
-import { MerkleTreeCalculator, shaMerkleHash } from '@aztec/foundation/trees';
 
 import { load as loadAccount } from '@oxide/deploy-lib/account_store.js';
 import * as env from '@oxide/deploy-lib/env.js';
@@ -27,8 +24,6 @@ import { computeDepositRefundNullifier, portalContextOf } from '../lib/deposit_r
 import { parseExecutorCall } from './executor_call.js';
 import { recipientKeysFor } from './recipient_keys.js';
 
-const SUBTREE_SIZE = 1 << L1_TO_L2_MSG_SUBTREE_HEIGHT;
-
 /**
  * Unprocessed-deposit refund for SIPA (stealth) deposits on an already-frozen portal: recover every deposit
  * swept to `<recipient-alias>` whose L1→L2 message was posted to the inbox but never absorbed within frozen
@@ -48,23 +43,6 @@ const SUBTREE_SIZE = 1 << L1_TO_L2_MSG_SUBTREE_HEIGHT;
  *
  * Usage: ops:refund-unprocessed-swept-deposit <recipient-alias> <l1-recipient>
  */
-
-/** Sibling path for the leaf's inbox subtree, recomputed from `MessageSent` events (lookback-capped). */
-async function buildInboxSiblingPath(inbox: InboxContract, messageLeafIndex: bigint, fromBlock: bigint): Promise<Fr[]> {
-  const subtreeIndex = Number(messageLeafIndex % BigInt(SUBTREE_SIZE));
-  const checkpointNumber = messageLeafIndex / BigInt(SUBTREE_SIZE) + 1n;
-
-  const logs = await inbox.getContract().getEvents.MessageSent({ checkpointNumber }, { fromBlock, toBlock: 'latest' });
-  const leaves = logs
-    .sort((a, b) => Number(a.args.index! - b.args.index!))
-    .map(log => Fr.fromString(log.args.hash!).toBuffer());
-
-  const calculator = await MerkleTreeCalculator.create(L1_TO_L2_MSG_SUBTREE_HEIGHT, undefined, (l, r) =>
-    Promise.resolve(shaMerkleHash(l, r)),
-  );
-  const tree = await calculator.computeTree(leaves);
-  return tree.getSiblingPath(subtreeIndex).map(buf => Fr.fromBuffer(buf));
-}
 
 async function main() {
   const alias = process.argv[2];
@@ -118,8 +96,7 @@ async function main() {
   }
   console.log(`${alias}: ${events.length} SIPA event(s); scanning portal Deposit events...`);
 
-  // Free-tier RPCs cap `eth_getLogs` ranges, so scan only the last N blocks. The leaf's subtree filled at
-  // sweep time, so the same window bounds the MessageSent scan.
+  // Free-tier RPCs cap `eth_getLogs` ranges, so scan only the last N blocks.
   const head = await publicClient.getBlockNumber();
   const lookback = env.logLookbackBlocks();
   const fromBlock = head > lookback ? head - lookback : 0n;
@@ -170,7 +147,6 @@ async function main() {
         `Refunding unprocessed deposit ${amount} (inbox leaf ${leafIndex}) for ${alias} → L1 ${l1Recipient.toString()}`,
       );
       try {
-        const inboxSiblingPath = await buildInboxSiblingPath(inbox, leafIndex, fromBlock);
         const { txHash } = await l1Ops.refundUnprocessedDeposit(
           { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
           {
@@ -179,7 +155,8 @@ async function main() {
             sharedSecretSalt,
             ...recipientKeys,
             messageLeafIndex: leafIndex,
-            inboxSiblingPath,
+            l1BlockNumber: log.blockNumber,
+            inbox,
           },
           { waitForReceipt: true },
         );

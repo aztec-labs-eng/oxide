@@ -89,6 +89,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
         sharedSecretSalt: bobDeposit.sharedSecretSalt,
         l2Recipient: bob,
         messageLeafIndex: bobDeposit.messageLeafIndex,
+        l1BlockNumber: bobDeposit.l1BlockNumber,
       });
       await logRefundGas(
         rollupSetup.context.deployL1ContractsValues.l1Client,
@@ -117,6 +118,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
           sharedSecretSalt: bobDeposit.sharedSecretSalt,
           l2Recipient: bob,
           messageLeafIndex: bobDeposit.messageLeafIndex,
+          l1BlockNumber: bobDeposit.l1BlockNumber,
         }),
       ).rejects.toThrow(/RefundNullifierAlreadySpent/);
 
@@ -138,6 +140,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
           sharedSecretSalt: aliceDeposit.sharedSecretSalt,
           l2Recipient: alice,
           messageLeafIndex: aliceDeposit.messageLeafIndex,
+          l1BlockNumber: aliceDeposit.l1BlockNumber,
         }),
       ).rejects.toThrow(
         `The frozen tip absorbed the deposit message at leaf index ${aliceDeposit.messageLeafIndex}, so it is not an unprocessed deposit`,
@@ -161,6 +164,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
         sharedSecretSalt: escrowDeposit.sharedSecretSalt,
         l2Recipient: rollupSetup.schnorrAccount.address,
         messageLeafIndex: escrowDeposit.messageLeafIndex,
+        l1BlockNumber: escrowDeposit.l1BlockNumber,
         recipient: await rollupSetup.schnorrRefundRecipient(),
       });
 
@@ -186,6 +190,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
           sharedSecretSalt: bobDeposit.sharedSecretSalt,
           l2Recipient: bob,
           messageLeafIndex: bobDeposit.messageLeafIndex,
+          l1BlockNumber: bobDeposit.l1BlockNumber,
           recipient: {
             l2Recipient: {
               ...rollupSetup.passkeyAccount(bob),
