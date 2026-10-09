@@ -289,7 +289,7 @@ export async function deployIdentityL1(
  */
 export async function prepareSipa(
   publicClient: PublicClient,
-  l1: DeployedDepositL1,
+  l1: Pick<DeployedDepositL1, 'sipaFactory' | 'depositSIPAImplementation'>,
   args: { recipient: AztecAddress; recoveryCommitment: Fr; rollupVersion: bigint },
 ): Promise<{ intentData: Hex; intentHash: Hex; sipa: Address }> {
   const sharedSecretSalt = Fr.random();

@@ -63,6 +63,8 @@ export interface RelayerHarnessStartArgs {
   historical?: RelayerHarnessDeployment[];
   config: Omit<RunConfig, 'deploymentEnvManifestUrl' | 'portal' | 'aztecNodeUrl' | 'state' | 'sdnUrl'>;
   teeSigner?: RegisteredTeeSigner;
+  /** The signer of each deployment's portal, before `teeSigner`, for a relayer that settles withdrawals of several. */
+  teeSignerFor?: (portal: EthAddress) => RegisteredTeeSigner | undefined;
   /**
    * Serve the suite's prover node on an admin server that requires an API key, and point the relayer's
    * `proverNodeUrl` and `proverNodeApiKey` at it.
@@ -143,6 +145,7 @@ export class RelayerHarness {
       const relayerPromise = runRelayer(relayerConfig, {
         shutdownSignal: shutdownRelayer.signal,
         teeSigner: args.teeSigner,
+        teeSignerFor: args.teeSignerFor,
       }).catch((err: unknown) => {
         errorState.error = err;
       });

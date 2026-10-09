@@ -104,7 +104,8 @@ describe('e2e_portal_version_relayer', () => {
     const portalOptions = {
       subsidyPricing: { withdrawalSubsidyStartPriceWei: 0n, maxSubsidyPerWithdrawal: 100n * TOKEN },
       subsidyBudget: SUBSIDY_BUDGET,
-      mintAmount: WITHDRAWAL_AMOUNT + SIPA_DEPOSIT,
+      // Two SIPA deposits on the first portal: its sweep test, and the separation test's marker.
+      mintAmount: WITHDRAWAL_AMOUNT + 2n * SIPA_DEPOSIT,
     };
     const first = await factory.deployPortal(portalOptions);
     const second = await factory.deployPortal({ ...portalOptions, version: first });
@@ -187,55 +188,63 @@ describe('e2e_portal_version_relayer', () => {
     expect(second.token.address.toLowerCase()).not.toBe(first.token.address.toLowerCase());
   });
 
+  /** Funds a SIPA of `entry`'s portal, broadcasts its sweep, and waits until that portal's worker settles it. */
+  const sweepDeposit = async (entry: VersionPortal): Promise<{ operationId: Hex; sipa: Address }> => {
+    // At this price the production fee and subsidy clear the floor, as in `e2e_deposit_l1_operation_relayer`.
+    await setEthUsdPrice(rollupSetup, FLOOR_CLEARING_ETH_USD);
+    const { portal } = entry;
+    const [, recipient] = rollupSetup.context.accounts;
+    const recoveryCommitment = deriveRecoveryCommitment(Fr.random(), EthAddress.fromString(l1Client.account.address));
+    const { sipa, intentHash, intentData } = await prepareSipa(
+      publicClient,
+      {
+        sipaFactory: rollupSetup.sipaFactory.toString() as Address,
+        depositSIPAImplementation: entry.depositSIPAImplementation,
+      },
+      { recipient, recoveryCommitment, rollupVersion },
+    );
+
+    // The subsidy prices the sweep's gas at the base fee it is written for.
+    await setNextL1BaseFee(rollupSetup, GWEI);
+    await waitForL1(l1Client, await portal.token.write.transfer([sipa, SIPA_DEPOSIT]));
+    const token = portal.token.address as Address;
+    const operation = buildSipaDeployAndSweepOperation({
+      sipa,
+      sipaFactory: rollupSetup.sipaFactory.toString() as Address,
+      intent: SipaIntent.Deposit,
+      deployArgs: {
+        implementation: entry.depositSIPAImplementation,
+        intentHash,
+        recoveryCommitment: recoveryCommitment.toString() as Hex,
+        rollupVersion,
+        resweepable: true,
+      },
+      sweepArgs: { token, relayer: executor.toString() as Address, intentData, proofs: '0x' },
+      depositSubsidy: portal.depositSubsidyAddress.toString() as Address,
+      payoutToken: token,
+      condition: L1OperationCondition.immediate(),
+    });
+    await broadcastL1Operation(broadcaster, operation).send({ from: recipient });
+
+    const operationId = computeL1OperationId(operation);
+    await relayer.waitForOperation(operationId, row => row.status === 'executed', entry.store);
+    return { operationId, sipa };
+  };
+
   it.each([0, 1])(
     'sweeps a SIPA deposit into portal %i and pays the relayer the fee plus that portal deposit subsidy',
     async index => {
       const entry = portals[index];
-      // At this price the production fee and subsidy clear the floor, as in `e2e_deposit_l1_operation_relayer`.
-      await setEthUsdPrice(rollupSetup, FLOOR_CLEARING_ETH_USD);
       const { portal } = entry;
-      const [, recipient] = rollupSetup.context.accounts;
-      const recoveryCommitment = deriveRecoveryCommitment(Fr.random(), EthAddress.fromString(l1Client.account.address));
-      const { sipa, intentHash, intentData } = await prepareSipa(
-        publicClient,
-        {
-          sipaFactory: rollupSetup.sipaFactory.toString() as Address,
-          depositSIPAImplementation: entry.depositSIPAImplementation,
-        },
-        { recipient, recoveryCommitment, rollupVersion },
-      );
       const before = {
         relayer: await tokenBalance(portal, relayerAddress),
         portal: await tokenBalance(portal, portal.portal.address),
         subsidy: await tokenBalance(portal, portal.depositSubsidyAddress),
       };
 
-      // The subsidy prices the sweep's gas at the base fee it is written for.
-      await setNextL1BaseFee(rollupSetup, GWEI);
-      await waitForL1(l1Client, await portal.token.write.transfer([sipa, SIPA_DEPOSIT]));
-      const token = portal.token.address as Address;
-      const operation = buildSipaDeployAndSweepOperation({
-        sipa,
-        sipaFactory: rollupSetup.sipaFactory.toString() as Address,
-        intent: SipaIntent.Deposit,
-        deployArgs: {
-          implementation: entry.depositSIPAImplementation,
-          intentHash,
-          recoveryCommitment: recoveryCommitment.toString() as Hex,
-          rollupVersion,
-          resweepable: true,
-        },
-        sweepArgs: { token, relayer: executor.toString() as Address, intentData, proofs: '0x' },
-        depositSubsidy: portal.depositSubsidyAddress.toString() as Address,
-        payoutToken: token,
-        condition: L1OperationCondition.immediate(),
-      });
-      await broadcastL1Operation(broadcaster, operation).send({ from: recipient });
-
-      const operationId = computeL1OperationId(operation);
+      const { operationId, sipa } = await sweepDeposit(entry);
       entry.depositOperation = operationId;
-      await relayer.waitForOperation(operationId, row => row.status === 'executed', entry.store);
-      const [receipt] = await findSweepReceipts(l1Client, token, sipa);
+      const [receipt] = await findSweepReceipts(l1Client, portal.token.address as Address, sipa);
       expect(receipt?.from.toLowerCase()).toBe(relayerAddress.toString().toLowerCase());
 
       const depositFee = await getContract({
@@ -308,6 +317,9 @@ describe('e2e_portal_version_relayer', () => {
     // A worker reads L2 blocks in order, so once it settles a later operation, an absent row is its decision.
     await relayer.expectNeverStored(first.depositOperation!, second.withdrawalOperation!, second.store);
     await relayer.expectNeverStored(first.withdrawalOperation!, second.withdrawalOperation!, second.store);
-    await relayer.expectNeverStored(second.depositOperation!, first.withdrawalOperation!, first.store);
+    // The first portal's last operation is earlier than the second's withdrawal, so a new sweep is its marker.
+    const { operationId: firstMarker } = await sweepDeposit(first);
+    await relayer.expectNeverStored(second.depositOperation!, firstMarker, first.store);
+    await relayer.expectNeverStored(second.withdrawalOperation!, firstMarker, first.store);
   });
 });

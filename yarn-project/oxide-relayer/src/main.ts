@@ -39,6 +39,8 @@ import { relayerVersion } from './version.js';
 export interface RunRelayerOptions {
   shutdownSignal?: AbortSignal;
   teeSigner?: RegisteredTeeSigner;
+  /** The signer of one deployment's portal, before `teeSigner`. A test with several portals gives each its own. */
+  teeSignerFor?: (portal: EthAddress) => RegisteredTeeSigner | undefined;
 }
 
 /** Bounded final telemetry flush on shutdown, so a hung exporter cannot block exit. */
@@ -166,10 +168,11 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         const { publicConfig, label } = deployment;
         const portal = new OxidePortalContract(publicClient, publicConfig.portal);
         const payoutTokens = await selectPayoutTokens(publicClient, config.l1OperationsPayoutTokens, publicConfig);
-        if (!opts.teeSigner && !publicConfig.enclaveUrl) {
+        const teeSigner = opts.teeSignerFor?.(publicConfig.portal) ?? opts.teeSigner;
+        if (!teeSigner && !publicConfig.enclaveUrl) {
           throw new Error(`no enclave is published for deployment ${label}:${publicConfig.portal}`);
         }
-        const withdrawalSigner = opts.teeSigner ?? (await FleetSigner.connect(publicConfig.enclaveUrl, portal));
+        const withdrawalSigner = teeSigner ?? (await FleetSigner.connect(publicConfig.enclaveUrl, portal));
         const worker = L1OperationRelayer.create({
           node,
           publicClient,
