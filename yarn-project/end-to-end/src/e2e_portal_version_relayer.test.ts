@@ -3,17 +3,10 @@ import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import {
-  PortalFactoryAbi,
-  SIPAAbi,
-  SipaIntent,
-  buildSipaDeployAndSweepOperation,
-  deployOperationExecutor,
-  deploySIPAImplementations,
-} from '@oxide/l1-contracts';
+import { PortalFactoryAbi, SIPAAbi, deployOperationExecutor, deploySIPAImplementations } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
-import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type SqliteStateStore } from '@oxide/oxide-relayer';
 import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 
@@ -22,7 +15,12 @@ import { type Address, type Hex, type PublicClient, createPublicClient, getContr
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
-import { findSweepReceipts, prepareSipa, setDepositSubsidyConfig } from './test_utils/deposit/deposit_l1.js';
+import {
+  buildDepositSweepOperation,
+  findSweepReceipts,
+  prepareSipa,
+  setDepositSubsidyConfig,
+} from './test_utils/deposit/deposit_l1.js';
 import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice, setNextL1BaseFee } from './test_utils/l1/gas.js';
 import { getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1/l1.js';
 import { FEED_ANSWER } from './test_utils/l1/price_feed_stub.js';
@@ -195,40 +193,24 @@ describe('e2e_portal_version_relayer', () => {
     const { portal } = entry;
     const [, recipient] = rollupSetup.context.accounts;
     const recoveryCommitment = deriveRecoveryCommitment(Fr.random(), EthAddress.fromString(l1Client.account.address));
-    const { sipa, intentHash, intentData } = await prepareSipa(
-      publicClient,
-      {
-        sipaFactory: rollupSetup.sipaFactory.toString() as Address,
-        depositSIPAImplementation: entry.depositSIPAImplementation,
-      },
-      { recipient, recoveryCommitment, rollupVersion },
-    );
+    const l1 = {
+      token: portal.token.address as Address,
+      sipaFactory: rollupSetup.sipaFactory.toString() as Address,
+      depositSIPAImplementation: entry.depositSIPAImplementation,
+      depositSubsidy: portal.depositSubsidyAddress.toString() as Address,
+      operationExecutor: executor.toString() as Address,
+    };
+    const prepared = await prepareSipa(publicClient, l1, { recipient, recoveryCommitment, rollupVersion });
 
     // The subsidy prices the sweep's gas at the base fee it is written for.
     await setNextL1BaseFee(rollupSetup, GWEI);
-    await waitForL1(l1Client, await portal.token.write.transfer([sipa, SIPA_DEPOSIT]));
-    const token = portal.token.address as Address;
-    const operation = buildSipaDeployAndSweepOperation({
-      sipa,
-      sipaFactory: rollupSetup.sipaFactory.toString() as Address,
-      intent: SipaIntent.Deposit,
-      deployArgs: {
-        implementation: entry.depositSIPAImplementation,
-        intentHash,
-        recoveryCommitment: recoveryCommitment.toString() as Hex,
-        rollupVersion,
-        resweepable: true,
-      },
-      sweepArgs: { token, relayer: executor.toString() as Address, intentData, proofs: '0x' },
-      depositSubsidy: portal.depositSubsidyAddress.toString() as Address,
-      payoutToken: token,
-      condition: L1OperationCondition.immediate(),
-    });
+    await waitForL1(l1Client, await portal.token.write.transfer([prepared.sipa, SIPA_DEPOSIT]));
+    const operation = buildDepositSweepOperation(l1, prepared, { recoveryCommitment, rollupVersion });
     await broadcastL1Operation(broadcaster, operation).send({ from: recipient });
 
     const operationId = computeL1OperationId(operation);
     await relayer.waitForOperation(operationId, row => row.status === 'executed', entry.store);
-    return { operationId, sipa };
+    return { operationId, sipa: prepared.sipa };
   };
 
   it.each([0, 1])(

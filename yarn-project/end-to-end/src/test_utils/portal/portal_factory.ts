@@ -290,6 +290,11 @@ export class PortalFactory {
     /** ETH/USD feed the portal's subsidies price gas against. Defaults to the rollup setup's feed. */
     priceFeed?: EthAddress;
   } = {}): Promise<Portal> {
+    if (versionPortal && existingSigner) {
+      throw new Error(
+        'A portal deployed into an existing version uses the signer of that version, so it takes no signer.',
+      );
+    }
     const { context } = this.rollupSetup;
     const { logger } = context;
     const { l1Client, rollupVersion } = context.deployL1ContractsValues;
