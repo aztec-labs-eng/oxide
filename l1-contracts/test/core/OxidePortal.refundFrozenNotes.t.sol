@@ -35,7 +35,7 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     assertEq(publicInputs[0], bytes32(block.chainid));
     assertEq(publicInputs[1], bytes32(portal.ROLLUP_VERSION()));
     assertEq(publicInputs[2], bytes32(uint256(uint160(address(portal)))));
-    assertEq(publicInputs[3], portal.L2_PORTAL());
+    assertEq(publicInputs[3], portal.L2_TOKEN());
     assertEq(publicInputs[4], portal.$freezeArchive());
     assertEq(publicInputs[5], bytes32(p.amount));
     assertEq(publicInputs[6], bytes32(uint256(uint160(p.executor))));

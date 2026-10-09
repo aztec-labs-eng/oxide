@@ -162,13 +162,13 @@ export class SipaBroadcaster {
     if (cached) {
       return cached;
     }
-    const l2Portal = await this.deps.publicClient.readContract({
+    const l2Token = await this.deps.publicClient.readContract({
       address: portal.toString() as Address,
       abi: OxidePortalAbi,
-      functionName: 'L2_PORTAL',
+      functionName: 'L2_TOKEN',
     });
     const { node, wallet } = await this.#context();
-    const address = AztecAddress.fromStringUnsafe(l2Portal);
+    const address = AztecAddress.fromStringUnsafe(l2Token);
     const instance = await node.getContract(address);
     if (!instance) {
       throw new Error(`L2 token of portal ${portal} not found at ${address}`);

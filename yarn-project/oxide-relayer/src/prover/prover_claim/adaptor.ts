@@ -70,7 +70,7 @@ export class ProverClaimDiscoveryAdaptor implements ProverClaimDiscoveryPortalAd
     if (this.isCutOffByFreeze(tx)) {
       return [];
     }
-    const siloedTag = await computeSiloedWithdrawalTag(portal.l2Portal);
+    const siloedTag = await computeSiloedWithdrawalTag(portal.l2Token);
     return extractWithdrawalMessages(tx.txEffect, siloedTag).map((withdrawal, withdrawalIndex) => ({
       content: getWithdrawContentHash(
         withdrawal.executor,
@@ -128,7 +128,7 @@ export class ProverClaimAdaptor extends ProverClaimDiscoveryAdaptor implements P
         : proofLength;
     const archiveRoot = await this.deps.rollup.archiveAt(tx.checkpointNumber);
     const proverClaim = await buildProverClaim(
-      { ...this.deps, chain: this.deps.node, l2Token: portal.l2Portal },
+      { ...this.deps, chain: this.deps.node, l2Token: portal.l2Token },
       { txHash: tx.txHash, archiveRoot, withdrawalIndex, proofLength: effectiveProofLength },
     );
     return { status: 'success', proverClaim };

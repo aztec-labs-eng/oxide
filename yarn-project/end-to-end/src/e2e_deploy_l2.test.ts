@@ -59,7 +59,7 @@ test('the production L2 tuple publishes the token that the factory deploys the p
     AztecAddress.fromStringUnsafe(tuple.token.instance.address),
     { waitForReceipt: true },
   );
-  const l2Token = await portal.getL2Portal();
+  const l2Token = await portal.getL2Token();
   expect(l2Token.toString()).toBe(tuple.token.instance.address);
   const token = tuple.token.instance;
   const published = recordInstance((await aztecNode.getContract(AztecAddress.fromStringUnsafe(token.address)))!);

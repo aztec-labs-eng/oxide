@@ -25,7 +25,7 @@ library ProverClaimLib {
     IRollup rollup;
     IOutbox outbox;
     uint256 rollupVersion;
-    bytes32 l2Portal;
+    bytes32 l2Token;
     address portal;
   }
 
@@ -57,7 +57,7 @@ library ProverClaimLib {
     bytes32 epochRoot = _env.outbox.getRootData(Epoch.wrap(_claim.epochNumber), _claim.proofLength);
     require(epochRoot != bytes32(0), Errors.ProverClaim__UnprovenEpoch(_claim.epochNumber));
     DataStructures.L2ToL1Msg memory message = DataStructures.L2ToL1Msg({
-      sender: DataStructures.L2Actor({actor: _env.l2Portal, version: _env.rollupVersion}),
+      sender: DataStructures.L2Actor({actor: _env.l2Token, version: _env.rollupVersion}),
       recipient: DataStructures.L1Actor({actor: _env.portal, chainId: block.chainid}),
       content: _messageContent
     });

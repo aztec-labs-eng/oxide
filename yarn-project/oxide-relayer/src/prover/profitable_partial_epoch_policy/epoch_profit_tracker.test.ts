@@ -41,7 +41,7 @@ describe('EpochProfitTracker', () => {
   let quotedClaimCounts: bigint[];
 
   const portal = {
-    context: { l1Portal, token, l2Portal: undefined, proverSubsidy: EthAddress.random() },
+    context: { l1Portal, token, l2Token: undefined, proverSubsidy: EthAddress.random() },
     adaptor: {},
     quoteProverSubsidy: (numClaims: bigint) => {
       quotedClaimCounts.push(numClaims);
@@ -224,7 +224,7 @@ describe('EpochProfitTracker', () => {
   it('excludes a portal whose subsidy quote fails; the others still price and submit', async () => {
     const makePortal = (quoteProverSubsidy: () => Promise<bigint>): EarlySubmitPortalConfig =>
       ({
-        context: { l1Portal: EthAddress.random(), token, l2Portal: undefined, proverSubsidy: EthAddress.random() },
+        context: { l1Portal: EthAddress.random(), token, l2Token: undefined, proverSubsidy: EthAddress.random() },
         adaptor: {},
         quoteProverSubsidy,
       }) as unknown as EarlySubmitPortalConfig;

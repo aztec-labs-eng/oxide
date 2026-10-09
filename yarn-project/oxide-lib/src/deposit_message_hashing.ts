@@ -60,16 +60,16 @@ export async function computeDepositMessageHash(
  * `masterNullifierHidingKey` belongs to the recipient committed in the message.
  */
 export async function computeSiloedDepositMessageNullifier(
-  l2Portal: AztecAddress,
+  l2Token: AztecAddress,
   messageHash: Fr,
   masterNullifierHidingKey: GrumpkinScalar,
 ): Promise<Fr> {
   // Mirrors `oxide_token_lib::deposit_message_hashing::compute_deposit_message_nullifier`, siloed to the token
   // contract like the kernel does.
-  const appNullifierHidingKey = await computeAppNullifierHidingKey(masterNullifierHidingKey, l2Portal);
+  const appNullifierHidingKey = await computeAppNullifierHidingKey(masterNullifierHidingKey, l2Token);
   const innerNullifier = await poseidon2HashWithSeparator(
     [messageHash, appNullifierHidingKey],
     DOM_SEP__DEPOSIT_MESSAGE_NULLIFIER,
   );
-  return await siloNullifier(l2Portal, innerNullifier);
+  return await siloNullifier(l2Token, innerNullifier);
 }

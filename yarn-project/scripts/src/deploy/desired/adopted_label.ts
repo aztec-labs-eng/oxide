@@ -95,7 +95,7 @@ export async function addAdoptedLabels(resources: Resources, context: DesiredCon
         UNDERLYING: adoptedPortalToken(entry, config),
         ROLLUP: config.rollup,
         ROLLUP_VERSION: entry.rollupVersion,
-        L2_PORTAL: entry.l2Token,
+        L2_TOKEN: entry.l2Token,
       },
     };
     for (const [name, pin] of Object.entries(config.l1)) {

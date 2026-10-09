@@ -83,7 +83,7 @@ interface IOxidePortal {
 
   function ROLLUP() external view returns (IRollup);
 
-  function L2_PORTAL() external view returns (bytes32);
+  function L2_TOKEN() external view returns (bytes32);
 
   function $frozen() external view returns (bool);
 

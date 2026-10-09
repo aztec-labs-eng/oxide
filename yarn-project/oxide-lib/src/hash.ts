@@ -34,13 +34,13 @@ export async function computeSiloedNoteHash(args: {
   amount: bigint;
   owner: AztecAddress;
   randomness: Fr;
-  l2Portal: AztecAddress;
+  l2Token: AztecAddress;
 }) {
   const innerNoteHash = await poseidon2HashWithSeparator(
     [new Fr(args.amount), args.owner, BALANCES_STORAGE_SLOT, args.randomness],
     DomainSeparator.NOTE_HASH,
   );
-  return siloNoteHash(args.l2Portal, innerNoteHash);
+  return siloNoteHash(args.l2Token, innerNoteHash);
 }
 
 export async function computeNoteNullifier(

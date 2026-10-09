@@ -171,7 +171,7 @@ async function main() {
     portalDomain: {
       l1Portal: portalDomain.l1Portal.toString(),
       l1ChainId: portalDomain.l1ChainId.toString(),
-      l2Portal: portalDomain.l2Token.toString(),
+      l2Token: portalDomain.l2Token.toString(),
       rollupVersion: portalDomain.rollupVersion.toString(),
       teeRegistry: portalDomain.teeRegistry.toString(),
     },

@@ -112,7 +112,7 @@ async function main() {
     const mismatches = [
       ['l1Portal', m.l1Portal?.toLowerCase(), portalDomain.l1Portal.toString().toLowerCase()],
       ['l1ChainId', m.l1ChainId, portalDomain.l1ChainId.toString()],
-      ['l2Portal', m.l2Portal?.toLowerCase(), portalDomain.l2Token.toString().toLowerCase()],
+      ['l2Token', m.l2Token?.toLowerCase(), portalDomain.l2Token.toString().toLowerCase()],
       ['rollupVersion', m.rollupVersion, portalDomain.rollupVersion.toString()],
       ['teeRegistry', m.teeRegistry?.toLowerCase(), portalDomain.teeRegistry.toString().toLowerCase()],
     ].filter(([, a, b]) => a !== b);

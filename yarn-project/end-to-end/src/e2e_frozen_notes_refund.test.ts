@@ -168,10 +168,10 @@ describe('e2e_frozen_notes_refund', () => {
     portalA = await factory.deployPortal({ mintAmount: ALICE_DEPOSIT_AMOUNT_A });
     // Portals B and C share portal A's TEE signer — i.e. the same `(ethAddress, grumpkin pubkey)`
     // is registered on all three portals. The cross-portal replay tests below still revert with
-    // `UnregisteredTEE()` (the digest binds to `l2Portal`, so A's signature recovers to a junk
+    // `UnregisteredTEE()` (the digest binds to `l2Token`, so A's signature recovers to a junk
     // address against B/C's digest), but sharing the TEE means the test isn't *trivially* gated by
     // portal-specific TEE registration: if a future change ever weakened the digest binding, the
-    // tests would observe the next layer of defence (the proof's `l2Portal` binding) instead of
+    // tests would observe the next layer of defence (the proof's `l2Token` binding) instead of
     // silently still hitting `UnregisteredTEE` for the wrong reason.
     portalB = await factory.deployPortal({
       mintAmount: ALICE_DEPOSIT_AMOUNT_B + BOB_DEPOSIT_AMOUNT_B,
@@ -464,8 +464,8 @@ describe('e2e_frozen_notes_refund', () => {
     it(
       "Alice cannot use portal A's proof + signature to withdraw from portal B",
       async () => {
-        // The refund TEE signature binds to the portal via `l2Portal` in the digest's public
-        // inputs. Portal B's portal reconstructs the digest from its own `L2_PORTAL` (= B's L2
+        // The refund TEE signature binds to the portal via `l2Token` in the digest's public
+        // inputs. Portal B's portal reconstructs the digest from its own `L2_TOKEN` (= B's L2
         // contract), so even though A and B share the same TEE keys, A's signature recovers to a
         // junk address against B's digest — and the portal reverts with `UnregisteredTEE()` before
         // reaching the proof check. (The TEE itself never signs without checking the spends, which
@@ -632,7 +632,7 @@ describe('e2e_frozen_notes_refund', () => {
         // earlier — verifier rejection is only reachable when the signature *does* recover to a
         // registered TEE but the proof bytes don't match the public inputs the contract
         // reconstructs. We trigger it by building a real portal-B finalization for Alice's
-        // remaining 1900 change note (signature is over (l2Portal=B, archive=B's freeze, A's
+        // remaining 1900 change note (signature is over (l2Token=B, archive=B's freeze, A's
         // amount/recipient/nullifiers), so the contract's reconstructed digest matches and TEE
         // recovery succeeds), then submitting it with Bob's proof bytes. Bob's proof commits to
         // his own (amount, recipient, nullifiers).
@@ -668,8 +668,8 @@ describe('e2e_frozen_notes_refund', () => {
       "Alice cannot use portal A's proof + signature to withdraw from portal C",
       async () => {
         // Portal C reuses portal A's underlying ERC20 (same L1 token contract) and portal A's TEE
-        // keys (see outer `beforeAll`), so the only thing distinguishing A from C is the L2 portal
-        // address. Even with identical token + identical TEE, A's signature binds to A's `l2Portal`
+        // keys (see outer `beforeAll`), so the only thing distinguishing A from C is the L2 token
+        // address. Even with identical token + identical TEE, A's signature binds to A's `l2Token`
         // in the digest, so C's portal recovers a junk address from the digest it reconstructs and
         // reverts with `UnregisteredTEE()` — same as the portal-B replay test above.
         await portalC.freeze();

@@ -101,7 +101,7 @@ beforeEach(() => {
     if (functionName === 'PORTAL' && depositSubsidy.equals(EthAddress.fromString(address))) {
       return Promise.resolve(portalA.toString());
     }
-    if (functionName === 'L2_PORTAL') {
+    if (functionName === 'L2_TOKEN') {
       if (portalA.equals(EthAddress.fromString(address))) {
         return Promise.resolve(tokenA.toString());
       }
@@ -178,7 +178,7 @@ describe('SipaBroadcaster portal tokens', () => {
     await broadcaster.broadcast(resolution(portalA), [depositToken]);
     await expect(broadcaster.broadcast(recordB, [depositToken])).rejects.toThrow(mismatch);
     expect(notificationTargets()).toEqual([tokenA]);
-    expect(readContract.mock.calls.map(([args]) => args.functionName)).toEqual(['PORTAL', 'L2_PORTAL']);
+    expect(readContract.mock.calls.map(([args]) => args.functionName)).toEqual(['PORTAL', 'L2_TOKEN']);
   });
 });
 
