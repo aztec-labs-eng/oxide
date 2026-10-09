@@ -54,7 +54,7 @@ describe('delegated (authwit) operations', () => {
   );
 
   it(
-    "Bob initiates Alice's withdrawal with her authwit, and Alice finalizes it from a restored wallet",
+    "Bob initiates Alice's withdrawal with her authwit, and Alice recovers it in a fresh wallet and finalizes it",
     async () => {
       const meta = Buffer.alloc(500, 0xab);
       const initiation = await portal
@@ -74,7 +74,7 @@ describe('delegated (authwit) operations', () => {
       expect(recovered.meta).toEqual(meta);
       // The outbox witness lookup spins until the initiation block is proven.
       await rollupSetup.waitForReceiptProven(initiation.receipt);
-      // Alice's recovery events are tagged by Alice, so her restored wallet finds them without knowing Bob.
+      // Alice's recovery events are tagged by Alice, so a fresh wallet with her keys finds them without knowing Bob.
       await portal.finalizeRecoveredWithdrawal(alice, initiation.receipt.txHash);
 
       expect(await portal.getPrivateBalance(alice)).toBe(0n);

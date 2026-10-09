@@ -30,10 +30,10 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
   jest.setTimeout(TIMEOUT);
 
   const NORMAL_WITHDRAW = 500n;
-  const RECOVERED_WITHDRAW = 250n;
-  // Paid to an executor with an arbitrary payload that overflows one recovery event. Never finalized on L1.
-  const OVERFLOW_WITHDRAW = 50n;
-  const FROZEN_WITHDRAW = DEPOSIT_AMOUNT - NORMAL_WITHDRAW - RECOVERED_WITHDRAW - OVERFLOW_WITHDRAW;
+  const SINGLE_CHUNK_WITHDRAW = 250n;
+  // Paid to an executor with an arbitrary payload too large for one recovery chunk. Never finalized on L1.
+  const MULTI_CHUNK_WITHDRAW = 50n;
+  const FROZEN_WITHDRAW = DEPOSIT_AMOUNT - NORMAL_WITHDRAW - SINGLE_CHUNK_WITHDRAW - MULTI_CHUNK_WITHDRAW;
 
   beforeAll(async () => {
     rollupSetup = await RollupSetup.create();
@@ -96,23 +96,23 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
   );
 
   it(
-    'Bob withdraws from a restored wallet',
+    'Bob finalizes a withdrawal recovered in a fresh wallet',
     async () => {
       const bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
 
-      const initiation = await portal.withdraw(bob, BOB_L1_RECIPIENT, RECOVERED_WITHDRAW);
+      const initiation = await portal.withdraw(bob, BOB_L1_RECIPIENT, SINGLE_CHUNK_WITHDRAW);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
       // Only the initiation tx hash is passed through: a fresh PXE with Bob's keys rebuilds the withdrawal, including
       // its exact payload and withdrawal signature, from Bob's encrypted `WithdrawalRecoveryChunk` event.
       await portal.finalizeRecoveredWithdrawal(bob, initiation.receipt.txHash);
 
-      expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(RECOVERED_WITHDRAW);
+      expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(SINGLE_CHUNK_WITHDRAW);
     },
     TIMEOUT,
   );
 
   it(
-    'Bob recovers a withdrawal whose recovery data overflows one event from a restored wallet',
+    'Bob recovers, in a fresh wallet, a withdrawal whose recovery data spans several chunks',
     async () => {
       const userPayload = randomBytes(700);
       const { receipt, withdrawals } = await portal
@@ -121,7 +121,7 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
           from: bob,
           executor: EthAddress.random(),
           userPayload,
-          amount: OVERFLOW_WITHDRAW,
+          amount: MULTI_CHUNK_WITHDRAW,
           proverTip: 0n,
         })
         .submit(bob);
@@ -151,9 +151,9 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
       await portal.finalizeWithdrawal(initiation, 0 /* withdrawal_index */);
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(FROZEN_WITHDRAW);
-      // Every slice is withdrawn on L2; only the overflow withdrawal, which nobody finalizes, stays in the portal.
+      // Every slice is withdrawn on L2; only the multi-chunk withdrawal, which nobody finalizes, stays in the portal.
       expect(await portal.getPrivateBalance(bob)).toBe(0n);
-      expect(await portal.getPortalBalance()).toBe(OVERFLOW_WITHDRAW);
+      expect(await portal.getPortalBalance()).toBe(MULTI_CHUNK_WITHDRAW);
     },
     TIMEOUT,
   );
