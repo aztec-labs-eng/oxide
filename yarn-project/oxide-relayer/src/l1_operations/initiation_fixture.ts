@@ -23,7 +23,7 @@ import {
 } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
 /** The finalization data of a plain withdrawal, for tests. */
-export function plainFinalizationData(executor: EthAddress): WithdrawalFinalizationData {
+export function plainWithdrawalFinalizationData(executor: EthAddress): WithdrawalFinalizationData {
   return {
     executor,
     amount: 1000n,

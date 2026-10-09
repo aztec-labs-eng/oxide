@@ -15,7 +15,7 @@ import {
 import { beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import type { PendingL1Operation } from '../state/types.js';
-import { initiationFixture, plainFinalizationData } from './initiation_fixture.js';
+import { initiationFixture, plainWithdrawalFinalizationData } from './initiation_fixture.js';
 
 const buildWithdrawalFinalizationCalldata = jest.fn<typeof buildCalldata>(() => Promise.resolve('0x'));
 jest.unstable_mockModule('@oxide/oxide-client/atlatl/withdrawal_finalization.js', () => ({
@@ -84,8 +84,8 @@ function operation(args: { txHash: string; calldata: Buffer; target?: EthAddress
 describe('WithdrawalCompletion.outboxStatus', () => {
   it('is ready once the requested withdrawal has an Outbox witness, and looks it up by its message position', async () => {
     const withdrawals = [
-      plainFinalizationData(plainWithdrawalExecutor),
-      plainFinalizationData(plainWithdrawalExecutor),
+      plainWithdrawalFinalizationData(plainWithdrawalExecutor),
+      plainWithdrawalFinalizationData(plainWithdrawalExecutor),
     ];
     const { completion, fixture, getL2ToL1MembershipWitness } = await completionFor(withdrawals, {});
     const calldata = encodeFinalizationData(withdrawals[1]);
@@ -97,7 +97,7 @@ describe('WithdrawalCompletion.outboxStatus', () => {
   });
 
   it('waits while the message has no witness', async () => {
-    const withdrawals = [plainFinalizationData(plainWithdrawalExecutor)];
+    const withdrawals = [plainWithdrawalFinalizationData(plainWithdrawalExecutor)];
     const { completion, fixture } = await completionFor(withdrawals);
     const calldata = encodeFinalizationData(withdrawals[0]);
     await expect(completion.outboxStatus(operation({ txHash: fixture.txHash.toString(), calldata }))).resolves.toEqual({
@@ -106,7 +106,7 @@ describe('WithdrawalCompletion.outboxStatus', () => {
   });
 
   it('waits when the tx effect cannot be read yet', async () => {
-    const withdrawals = [plainFinalizationData(plainWithdrawalExecutor)];
+    const withdrawals = [plainWithdrawalFinalizationData(plainWithdrawalExecutor)];
     const { completion } = await completionFor(withdrawals, {});
     const calldata = encodeFinalizationData(withdrawals[0]);
     // The fixture node serves only its own tx.
@@ -117,7 +117,7 @@ describe('WithdrawalCompletion.outboxStatus', () => {
   });
 
   it('is unrecoverable for a malformed request, another portal, an unknown executor, or an unattested withdrawal', async () => {
-    const withdrawals = [plainFinalizationData(plainWithdrawalExecutor)];
+    const withdrawals = [plainWithdrawalFinalizationData(plainWithdrawalExecutor)];
     const { completion, fixture } = await completionFor(withdrawals, {});
     const txHash = fixture.txHash.toString();
     const valid = encodeFinalizationData(withdrawals[0]);
@@ -125,11 +125,11 @@ describe('WithdrawalCompletion.outboxStatus', () => {
       [operation({ txHash, calldata: Buffer.from('not a request') }), 'malformed finalization request'],
       [operation({ txHash, calldata: valid, target: EthAddress.random() }), 'not portal'],
       [
-        operation({ txHash, calldata: encodeFinalizationData(plainFinalizationData(EthAddress.random())) }),
+        operation({ txHash, calldata: encodeFinalizationData(plainWithdrawalFinalizationData(EthAddress.random())) }),
         'unknown executor',
       ],
       [
-        operation({ txHash, calldata: encodeFinalizationData(plainFinalizationData(plainWithdrawalExecutor)) }),
+        operation({ txHash, calldata: encodeFinalizationData(plainWithdrawalFinalizationData(plainWithdrawalExecutor)) }),
         'did not attest',
       ],
     ];
@@ -144,7 +144,7 @@ describe('WithdrawalCompletion.outboxStatus', () => {
 
 describe('WithdrawalCompletion.resolveCalldata', () => {
   it('finalizes through the operation executor and claims the configured withdrawal subsidy', async () => {
-    const withdrawals = [plainFinalizationData(plainWithdrawalExecutor)];
+    const withdrawals = [plainWithdrawalFinalizationData(plainWithdrawalExecutor)];
     const { completion, fixture } = await completionFor(withdrawals, {});
     const calldata = encodeFinalizationData(withdrawals[0]);
 
