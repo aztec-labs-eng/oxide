@@ -36,6 +36,8 @@ jobs:
       contains(github.event.pull_request.labels.*.name, 'ci-draft')
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      migration-matrix: ${{ steps.migration-matrix.outputs.matrix }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -105,6 +107,13 @@ jobs:
           NODE_MODULES_CACHE_HIT: ${{ steps.node-modules.outputs.cache-hit }}
           NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
         run: ./bootstrap.sh
+
+      - name: List the migration test shards
+        # One shard for each source in the source list, so a new source gets its own shard with no change here.
+        id: migration-matrix
+        run: |
+          set -euo pipefail
+          echo "matrix=$(jq -c '{source: [.sources[].id]}' migration/sources.json)" >> "$GITHUB_OUTPUT"
 
       - name: Pack bootstrapped workspace
         # Capture the whole tree (source + every build output + node_modules)
@@ -385,3 +394,99 @@ jobs:
         # shard's file. node_modules + artifacts came from the tarball, so
         # this neither installs nor rebuilds.
         run: yarn workspace @oxide/end-to-end run test:e2e "${{ matrix.suite }}"
+
+  # The inter-rollup migration tests. Every source in migration/sources.json migrates to the code under test: an old
+  # deployment runs from its pinned artifact, and the destination's rollup, portals, relayer and wallet flows receive the
+  # funds and spend them. Each source runs in its own shard.
+  #
+  # The migration tests are hermetic after they fetch their pinned inputs: the source artifacts are checked against the
+  # digests in the source list, and everything else runs on one local anvil. They fail closed: a missing or mismatched
+  # artifact, a malformed runner message, a timeout, a runner that does not exit cleanly, or a required scenario that did
+  # not run fails the shard. There is no retry.
+  migration-shard:
+    name: "inter-rollup migration: ${{ matrix.source }}"
+    needs: build
+    runs-on: ubuntu-latest
+    # ci-required waits 55 minutes in all, and the build job runs first, so a shard must finish well inside that.
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.build.outputs.migration-matrix) }}
+    steps:
+      - name: Check out the composite action
+        # The sparse checkout also gives the unpacked tree its `.git`, which the self-migration reads to stage its runner.
+        uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github
+
+      - name: Set up toolchain (node + aztec)
+        # This checkout's toolchain only. Each source artifact brings its own Node and its own old-toolchain binaries.
+        uses: ./.github/actions/setup-aztec-toolchain
+
+      - name: Download bootstrapped workspace
+        uses: actions/download-artifact@v8
+        with:
+          name: e2e-workspace
+          path: ${{ runner.temp }}
+
+      - name: Unpack bootstrapped workspace
+        run: tar --use-compress-program='zstd -d' -xf "$RUNNER_TEMP/e2e-workspace.tzst" -C .
+
+      - name: Restore source artifacts
+        # Artifacts are named by their digest, and the migration tests check the digest of every copy they use, so
+        # this cache only saves the download. A run from an empty cache gives the same result.
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/oxide-migration/*.tar.zst
+          key: migration-sources-${{ matrix.source }}-${{ hashFiles('migration/sources.json') }}
+
+      - name: Fetch source artifacts
+        # The release is private, so the tests cannot fetch it over plain HTTPS. This step downloads the shard's pinned
+        # artifact with the job's token into the cache, named by its digest. The tests check the digest of every copy.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ matrix.source }}
+        run: |
+          set -euo pipefail
+          dir="$HOME/.cache/oxide-migration"
+          mkdir -p "$dir"
+          jq -r --arg id "$SOURCE" '.sources[] | select(.id == $id and .artifact) | "\(.artifact.file) \(.artifact.sha256)"' \
+            migration/sources.json |
+            while read -r file sha256; do
+              if [ ! -f "$dir/$sha256.tar.zst" ]; then
+                gh release download migration-sources --repo "$GITHUB_REPOSITORY" --pattern "$file" --output "$dir/$sha256.tar.zst"
+              fi
+            done
+
+      - name: Run the inter-rollup migration tests
+        env:
+          LOG_LEVEL: warn
+          OXIDE_MIGRATION_LOG_DIR: ${{ runner.temp }}/migration-logs
+          SOURCE: ${{ matrix.source }}
+        run: ./migration/test.sh "$SOURCE"
+
+      - name: Upload the logs of every process
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: migration-logs-${{ matrix.source }}
+          path: ${{ runner.temp }}/migration-logs
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # The one required check of the migration tests. It fails unless every shard passed, so a failed or cancelled shard
+  # fails ci-required. It does not run when the build job does not run, as on a draft pull request without `ci-draft`.
+  migration:
+    name: inter-rollup migration
+    needs: [build, migration-shard]
+    if: ${{ !cancelled() && needs.build.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check that every shard passed
+        env:
+          RESULT: ${{ needs.migration-shard.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error::The migration test shards did not all pass. The result is $RESULT."
+            exit 1
+          fi
