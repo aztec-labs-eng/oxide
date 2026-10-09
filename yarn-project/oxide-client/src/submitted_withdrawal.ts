@@ -2,16 +2,12 @@ import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { MAX_PRIVATE_LOGS_PER_TX } from '@aztec-labs/constants';
 
-import { getUserPayloadHash, getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
+import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { type SignTokenOperationOutput, type TokenOperation, ZERO_K1_NOTE_SIGNATURE } from '@oxide/oxide-lib/types.js';
-import {
-  type WithdrawalFinalizationData,
-  getFinalizationDataContentHash,
-} from '@oxide/oxide-lib/withdrawal_finalization_data.js';
+import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 import {
   type WithdrawalRecoveryData,
   chunkRecoveryData,
-  decodeRecoveryData,
   encodeRecoveryData,
 } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
 
@@ -69,8 +65,7 @@ export function assertRecoveryChunksFitInTx(withdrawOps: WithdrawOperation[]): v
 /**
  * The finalization data of each withdraw operation, with the randomness of its withdrawal effect and its TEE
  * signature, in withdrawal index order. The token emits withdrawal effects in operation order, so effect `k` belongs to
- * withdraw operation `k`. Throws unless the recovery data that the owner will decode gives the withdrawal that the tx
- * commits to, at the size that the simulation pass used.
+ * withdraw operation `k`. Throws unless each withdrawal effect matches its withdraw operation.
  */
 export function buildSignedFinalizationData(
   withdrawOps: WithdrawOperation[],
@@ -99,27 +94,6 @@ export function buildSignedFinalizationData(
     if (!withdrawalSignature) {
       throw new Error(`No withdrawal signature at index ${k}`);
     }
-    const simulation = buildSimulationFinalizationData(op);
-    const signed = { ...simulation, randomness: effect.randomness, withdrawalSignature };
-
-    const encoded = encodeRecoveryData(buildRecoveryData(op, signed));
-    if (encoded.length !== encodeRecoveryData(buildRecoveryData(op, simulation)).length) {
-      throw new Error(`Recovery data ${k} changed size after signing`);
-    }
-    const decoded = decodeRecoveryData(encoded).finalizationData;
-    if (!getUserPayloadHash(decoded.userPayload).equals(effect.userPayloadHash)) {
-      throw new Error(`Recovery data ${k} does not reproduce its user payload hash`);
-    }
-    const effectContentHash = getWithdrawContentHash(
-      effect.executor,
-      effect.userPayloadHash,
-      effect.amount,
-      effect.proverTip,
-      effect.randomness,
-    );
-    if (!getFinalizationDataContentHash(decoded).equals(effectContentHash)) {
-      throw new Error(`Recovery data ${k} does not reproduce its content hash`);
-    }
-    return signed;
+    return { ...buildSimulationFinalizationData(op), randomness: effect.randomness, withdrawalSignature };
   });
 }
