@@ -21,7 +21,7 @@ export type OutboxStatus = 'ready' | 'waiting' | 'unrecoverable';
 
 /**
  * Completes an operation condition by `MessageInOutbox`. The operation's stored calldata is the finalization request
- * that the wallet broadcast in the initiation tx: the finalization data and its withdrawal index.
+ * that the wallet broadcast in the initiation tx: the finalization data of the withdrawal.
  *
  * Completion consists of:
  * 1. Getting the L2 to L1 message witness,
@@ -88,7 +88,10 @@ export class WithdrawalCompletion {
     }
     let withdrawal: WithdrawalInTx;
     try {
-      withdrawal = { txHash: TxHash.fromString(operation.l2TxHash), ...decodeFinalizationRequest(operation.calldata) };
+      withdrawal = {
+        txHash: TxHash.fromString(operation.l2TxHash),
+        finalizationData: decodeFinalizationRequest(operation.calldata),
+      };
     } catch (error) {
       throw new PermanentError(`Tx ${operation.l2TxHash} broadcast a malformed finalization request: ${error}`);
     }

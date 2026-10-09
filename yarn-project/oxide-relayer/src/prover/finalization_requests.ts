@@ -87,17 +87,18 @@ export class FinalizationRequestSource {
       }
       let withdrawal: WithdrawalInTx;
       try {
-        withdrawal = { txHash, ...decodeFinalizationRequest(operation.calldata) };
+        withdrawal = { txHash, finalizationData: decodeFinalizationRequest(operation.calldata) };
       } catch (error) {
         this.warnDropped(key, error);
         continue;
       }
-      if (seen.has(withdrawal.withdrawalIndex)) {
-        continue;
-      }
       try {
         const message = await verifyWithdrawalInTx(this.node, this.portal, withdrawal, effect);
-        seen.add(withdrawal.withdrawalIndex);
+        // The first valid request of a withdrawal wins.
+        if (seen.has(message.withdrawalIndex)) {
+          continue;
+        }
+        seen.add(message.withdrawalIndex);
         verified.push({ ...withdrawal, ...message });
       } catch (error) {
         // A missing tx effect is transient; a mismatch is not.

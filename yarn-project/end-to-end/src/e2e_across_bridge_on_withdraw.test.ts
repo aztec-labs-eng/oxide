@@ -200,7 +200,7 @@ describe('e2e_across_bridge_on_withdraw', () => {
         const { receipt, withdrawals } = await portal.prebuiltOps(bridge.operation).submit(alice, [bridge.broadcast]);
         const withdrawalOperation = buildFinalizationRequestOperation(
           { portal: portal.portal.address, payoutToken: dai },
-          withdrawals[0],
+          withdrawals[0].finalizationData,
         );
         const operationId = computeL1OperationId(bridgeOperation);
         const withdrawalId = computeL1OperationId(withdrawalOperation, receipt.txHash);

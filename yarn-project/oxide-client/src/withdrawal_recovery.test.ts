@@ -66,8 +66,8 @@ async function effectFor(withdrawals: WithdrawalFinalizationData[]): Promise<TxE
 
 function eventsFor(txHash: TxHash, withdrawals: WithdrawalFinalizationData[]) {
   const events = [];
-  for (const [index, w] of withdrawals.entries()) {
-    const encoded = encodeRecoveryData({ finalizationData: w, meta: Buffer.alloc(0) }, index);
+  for (const w of withdrawals) {
+    const encoded = encodeRecoveryData({ finalizationData: w, meta: Buffer.alloc(0) });
     for (const chunk of chunkRecoveryData(encoded)) {
       events.push({
         event: { fields: chunk.map(f => f.toBigInt()) },
@@ -142,6 +142,16 @@ describe('recoverWithdrawals', () => {
     expect(withdrawals.map(w => w.withdrawalIndex)).toEqual([1]);
   });
 
+  it('recovers a withdrawal with repeated recovery data once', async () => {
+    const txHash = TxHash.random();
+    const sent = [finalizationData(1n)];
+    const chain = chainWith(new Map([[txHash.toString(), await effectFor(sent)]]));
+    const wallet = walletWith(eventsFor(txHash, [sent[0], sent[0]]));
+    const { withdrawals, failures } = await recoverWithdrawals({ wallet, chain, portal, owner, recoveryEventMetadata });
+    expect(failures).toEqual([]);
+    expect(withdrawals.map(w => w.withdrawalIndex)).toEqual([0]);
+  });
+
   it('reports a tx whose withdrawals do not match its effects, and keeps the others', async () => {
     const good = TxHash.random();
     const bad = TxHash.random();
@@ -194,32 +204,31 @@ describe('recoverWithdrawals', () => {
     const imported = await importFinalizationRequest({ chain, portal, exported });
     expect(imported.txHash.equals(recovered.txHash)).toBe(true);
     expect(imported.finalizationData).toEqual(recovered.finalizationData);
-    expect(imported.withdrawalIndex).toBe(0);
   });
 });
 
 describe('verifyWithdrawalInTx', () => {
-  it("locates the withdrawal message in the tx's L2-to-L1 messages", async () => {
+  it("locates the withdrawal message in the tx's attested withdrawals and L2-to-L1 messages", async () => {
     const sent = [finalizationData(1n), finalizationData(2n)];
     const effect = await effectFor(sent);
     const message = await verifyWithdrawalInTx(
       chainWith(new Map()),
       portal,
-      { txHash: TxHash.random(), withdrawalIndex: 1, finalizationData: sent[1] },
+      { txHash: TxHash.random(), finalizationData: sent[1] },
       effect,
     );
     expect(message.messageHash.equals(effect.l2ToL1Msgs[2])).toBe(true);
+    expect(message.withdrawalIndex).toBe(1);
     expect(message.messageIndexInTx).toBe(2);
   });
 
-  it('rejects finalization data at the wrong withdrawal index', async () => {
-    const sent = [finalizationData(1n), finalizationData(2n)];
-    const effect = await effectFor(sent);
+  it('rejects a withdrawal the tx did not attest', async () => {
+    const effect = await effectFor([finalizationData(1n)]);
     await expect(
       verifyWithdrawalInTx(
         chainWith(new Map()),
         portal,
-        { txHash: TxHash.random(), withdrawalIndex: 1, finalizationData: sent[0] },
+        { txHash: TxHash.random(), finalizationData: finalizationData(2n) },
         effect,
       ),
     ).rejects.toBeInstanceOf(PermanentError);
@@ -233,7 +242,7 @@ describe('verifyWithdrawalInTx', () => {
       verifyWithdrawalInTx(
         chainWith(new Map()),
         portal,
-        { txHash: TxHash.random(), withdrawalIndex: 0, finalizationData: sent[0] },
+        { txHash: TxHash.random(), finalizationData: sent[0] },
         effect,
       ),
     ).rejects.toThrow(/no L2-to-L1 message/);

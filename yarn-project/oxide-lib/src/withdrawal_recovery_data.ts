@@ -5,11 +5,11 @@ import { BYTES_PER_FIELD, packBytesToFields, unpackFieldsToBytesStrict } from '.
 import {
   WITHDRAWAL_HEADER_BYTES,
   type WithdrawalFinalizationData,
-  assertWithdrawalHeaderFits,
+  assertWithdrawalBodyFits,
   decodeFinalizationData,
   encodeFinalizationData,
   encodeLengthPrefixed,
-  readWithdrawalHeader,
+  readWithdrawalBodyLength,
   withWithdrawalHeader,
 } from './withdrawal_finalization_data.js';
 
@@ -29,23 +29,15 @@ export interface WithdrawalRecoveryData {
   meta: Buffer;
 }
 
-/** The encoded recovery data, without its header. */
-export interface EncodedWithdrawalRecoveryData {
-  withdrawalIndex: number;
-  body: Buffer;
-}
-
-export function encodeRecoveryData(
-  data: WithdrawalRecoveryData,
-  withdrawalIndex: number,
-): EncodedWithdrawalRecoveryData {
+/** Encode the recovery data, without its header. */
+export function encodeRecoveryData(data: WithdrawalRecoveryData): Buffer {
   const body = Buffer.concat([encodeFinalizationData(data.finalizationData), encodeLengthPrefixed(data.meta)]);
-  assertWithdrawalHeaderFits(withdrawalIndex, body.length);
-  return { withdrawalIndex, body };
+  assertWithdrawalBodyFits(body.length);
+  return body;
 }
 
-export function decodeRecoveryData(encoded: EncodedWithdrawalRecoveryData): WithdrawalRecoveryData {
-  const reader = new BufferReader(encoded.body);
+export function decodeRecoveryData(body: Buffer): WithdrawalRecoveryData {
+  const reader = new BufferReader(body);
   const data = { finalizationData: decodeFinalizationData(reader), meta: reader.readBytes(reader.readUInt16()) };
   if (!reader.isEmpty()) {
     throw new Error('Trailing bytes in withdrawal recovery data.');
@@ -54,8 +46,8 @@ export function decodeRecoveryData(encoded: EncodedWithdrawalRecoveryData): With
 }
 
 /** Split the encoded recovery data into the chunks of its `WithdrawalRecoveryChunk` events. */
-export function chunkRecoveryData(encoded: EncodedWithdrawalRecoveryData): Fr[][] {
-  const bytes = withWithdrawalHeader(encoded.withdrawalIndex, encoded.body);
+export function chunkRecoveryData(body: Buffer): Fr[][] {
+  const bytes = withWithdrawalHeader(body);
   const chunks: Fr[][] = [];
   for (let offset = 0; offset < bytes.length; offset += RECOVERY_CHUNK_BYTES) {
     chunks.push(packBytesToFields(bytes.subarray(offset, offset + RECOVERY_CHUNK_BYTES), RECOVERY_CHUNK_FIELDS));
@@ -63,26 +55,23 @@ export function chunkRecoveryData(encoded: EncodedWithdrawalRecoveryData): Fr[][
   return chunks;
 }
 
-/** Read all chunks of one transaction, token, and owner, in event order. */
-export function assembleRecoveryData(chunks: Fr[][]): EncodedWithdrawalRecoveryData[] {
-  const assembled: EncodedWithdrawalRecoveryData[] = [];
-  const seen = new Set<number>();
+/**
+ * Read all chunks of one transaction, token, and owner, in event order. Returns the encoded recovery data of each
+ * withdrawal, without its header.
+ */
+export function assembleRecoveryData(chunks: Fr[][]): Buffer[] {
+  const assembled: Buffer[] = [];
   for (let i = 0; i < chunks.length; ) {
-    const { withdrawalIndex, bodyLength } = readWithdrawalHeader(unpackChunk(chunks[i]));
-    const encodedLength = WITHDRAWAL_HEADER_BYTES + bodyLength;
+    const encodedLength = WITHDRAWAL_HEADER_BYTES + readWithdrawalBodyLength(unpackChunk(chunks[i]));
     const chunkCount = Math.ceil(encodedLength / RECOVERY_CHUNK_BYTES);
     if (i + chunkCount > chunks.length) {
       throw new Error(`Withdrawal recovery data at chunk ${i} needs ${chunkCount} chunks.`);
     }
-    if (seen.has(withdrawalIndex)) {
-      throw new Error(`Duplicate withdrawal index ${withdrawalIndex}.`);
-    }
-    seen.add(withdrawalIndex);
     const bytes = Buffer.concat(chunks.slice(i, i + chunkCount).map(unpackChunk));
     if (bytes.subarray(encodedLength).some(byte => byte !== 0)) {
       throw new Error('Withdrawal recovery data has non-zero padding.');
     }
-    assembled.push({ withdrawalIndex, body: bytes.subarray(WITHDRAWAL_HEADER_BYTES, encodedLength) });
+    assembled.push(bytes.subarray(WITHDRAWAL_HEADER_BYTES, encodedLength));
     i += chunkCount;
   }
   return assembled;

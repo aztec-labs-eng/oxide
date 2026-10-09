@@ -144,6 +144,22 @@ describe('ProverClaimDiscoveryAdaptor request discovery', () => {
     expect(claim).toMatchObject({ proverTip: 10n, withdrawalIndex: 0, messageIndexInTx: 0 });
   });
 
+  it('finds the withdrawal index of a request and keeps one request per withdrawal', async () => {
+    const withdrawals = [
+      plainFinalizationData({ executor: EthAddress.random() }),
+      plainFinalizationData({ executor: EthAddress.random() }),
+    ];
+    const initiation = await initiationFixture(portalDomain, withdrawals, [withdrawals[1], withdrawals[1]]);
+    const adaptor = await ProverClaimDiscoveryAdaptor.create({
+      portal: livePortal(),
+      requestSource: requestSourceOf(initiation),
+    });
+    const tx = { ...observedTx(1, 1), txEffect: initiation.effect };
+    expect(await adaptor.buildProverClaims(tx, portalContext())).toMatchObject([
+      { withdrawalIndex: 1, messageIndexInTx: 1 },
+    ]);
+  });
+
   it('discovers nothing without a request', async () => {
     const silent = await initiationFixture(
       portalDomain,

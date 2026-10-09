@@ -21,8 +21,8 @@ export interface WithdrawalFinalizationData {
   userPayload: Buffer;
 }
 
-/** Version (u8), withdrawal index (u8), and body length (u16). Both encodings start with it. */
-export const WITHDRAWAL_HEADER_BYTES = 4;
+/** Version (u8) and body length (u16). Both encodings start with it. */
+export const WITHDRAWAL_HEADER_BYTES = 3;
 const HEADER_VERSION = 1;
 
 export function toOutboxWithdrawal(data: WithdrawalFinalizationData): OutboxWithdrawal {
@@ -82,39 +82,37 @@ export function encodeLengthPrefixed(bytes: Buffer): Buffer {
   return Buffer.concat([length, bytes]);
 }
 
-/** Throws unless the header can hold `withdrawalIndex` and `bodyLength`. */
-export function assertWithdrawalHeaderFits(withdrawalIndex: number, bodyLength: number): void {
-  if (!Number.isInteger(withdrawalIndex) || withdrawalIndex < 0 || withdrawalIndex > 255) {
-    throw new Error('Withdrawal index must fit in one byte.');
-  }
+/** Throws unless the header can hold `bodyLength`. */
+export function assertWithdrawalBodyFits(bodyLength: number): void {
   if (bodyLength > 0xffff) {
     throw new Error('Withdrawal body must fit in 65535 bytes.');
   }
 }
 
-export function withWithdrawalHeader(withdrawalIndex: number, body: Buffer): Buffer {
-  assertWithdrawalHeaderFits(withdrawalIndex, body.length);
-  const header = Buffer.from([HEADER_VERSION, withdrawalIndex, 0, 0]);
-  header.writeUInt16BE(body.length, 2);
+export function withWithdrawalHeader(body: Buffer): Buffer {
+  assertWithdrawalBodyFits(body.length);
+  const header = Buffer.alloc(WITHDRAWAL_HEADER_BYTES);
+  header.writeUInt8(HEADER_VERSION, 0);
+  header.writeUInt16BE(body.length, 1);
   return Buffer.concat([header, body]);
 }
 
-export function readWithdrawalHeader(bytes: Buffer): { withdrawalIndex: number; bodyLength: number } {
+export function readWithdrawalBodyLength(bytes: Buffer): number {
   const reader = new BufferReader(bytes);
   if (reader.readUInt8() !== HEADER_VERSION) {
     throw new Error('Unsupported withdrawal encoding version.');
   }
-  return { withdrawalIndex: reader.readUInt8(), bodyLength: reader.readUInt16() };
+  return reader.readUInt16();
 }
 
-/** Split header-prefixed bytes into the withdrawal index and the body. Throws unless the body has the header length. */
-export function splitWithdrawalHeader(bytes: Buffer): { withdrawalIndex: number; body: Buffer } {
-  const { withdrawalIndex, bodyLength } = readWithdrawalHeader(bytes);
+/** The body of header-prefixed bytes. Throws unless the body has the header length. */
+export function stripWithdrawalHeader(bytes: Buffer): Buffer {
+  const bodyLength = readWithdrawalBodyLength(bytes);
   const body = bytes.subarray(WITHDRAWAL_HEADER_BYTES);
   if (body.length !== bodyLength) {
     throw new Error(`Withdrawal body length ${body.length} does not match header length ${bodyLength}.`);
   }
-  return { withdrawalIndex, body };
+  return body;
 }
 
 function assertFinalizationDataValues(data: WithdrawalFinalizationData): void {

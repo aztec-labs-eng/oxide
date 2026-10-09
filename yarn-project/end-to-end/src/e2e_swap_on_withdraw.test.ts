@@ -257,7 +257,7 @@ describe('e2e_swap_on_withdraw', () => {
         const { receipt, withdrawals } = await portal.prebuiltOps(swap.operation).submit(alice, [swap.broadcast]);
         const withdrawalOperation = buildFinalizationRequestOperation(
           { portal: portal.portal.address, payoutToken: dai },
-          withdrawals[0],
+          withdrawals[0].finalizationData,
         );
         const operationId = computeL1OperationId(swapOperation);
         const withdrawalId = computeL1OperationId(withdrawalOperation, receipt.txHash);

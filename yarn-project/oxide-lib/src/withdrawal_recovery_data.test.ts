@@ -37,43 +37,40 @@ function recoveryData(
   return { finalizationData: finalizationData(overrides), meta };
 }
 
-function chunks(data: WithdrawalRecoveryData, index = 0) {
-  return chunkRecoveryData(encodeRecoveryData(data, index));
+function chunks(data: WithdrawalRecoveryData) {
+  return chunkRecoveryData(encodeRecoveryData(data));
 }
 
 describe('withdrawal recovery data', () => {
   it('fits a plain withdrawal in one chunk and preserves every field', () => {
     const input = recoveryData();
-    const inputChunks = chunks(input, 3);
+    const inputChunks = chunks(input);
     expect(inputChunks).toHaveLength(1);
     const [encoded] = assembleRecoveryData(inputChunks);
-    expect(encoded.withdrawalIndex).toBe(3);
     expect(decodeRecoveryData(encoded)).toEqual(input);
   });
 
-  it.each([306, 307, 616, 617])('round-trips a %i-byte body across chunk boundaries', bodyLength => {
+  it.each([307, 308, 617, 618])('round-trips a %i-byte body across chunk boundaries', bodyLength => {
     // 152 fixed bytes, including both payload lengths.
     const input = recoveryData({ userPayload: Buffer.alloc(bodyLength - 152, 0xa5) });
-    const encoded = encodeRecoveryData(input, 0);
-    expect(encoded.body).toHaveLength(bodyLength);
+    expect(encodeRecoveryData(input)).toHaveLength(bodyLength);
     const inputChunks = chunks(input);
-    // A 4-byte header precedes the body.
-    expect(inputChunks).toHaveLength(Math.ceil((4 + bodyLength) / RECOVERY_CHUNK_BYTES));
+    // A 3-byte header precedes the body.
+    expect(inputChunks).toHaveLength(Math.ceil((3 + bodyLength) / RECOVERY_CHUNK_BYTES));
     expect(decodeRecoveryData(assembleRecoveryData(inputChunks)[0])).toEqual(input);
   });
 
-  it('separates consecutive withdrawals with identical continuation chunks', () => {
+  it('separates consecutive withdrawals, including identical ones', () => {
     const large = recoveryData({ userPayload: Buffer.alloc(700, 9) }, Buffer.from('private secret'));
-    const assembled = assembleRecoveryData([...chunks(large, 0), ...chunks(recoveryData(), 1), ...chunks(large, 2)]);
-    expect(assembled.map(a => a.withdrawalIndex)).toEqual([0, 1, 2]);
-    expect(decodeRecoveryData(assembled[2])).toEqual(large);
+    const small = recoveryData();
+    const assembled = assembleRecoveryData([...chunks(large), ...chunks(small), ...chunks(large)]);
+    expect(assembled.map(decodeRecoveryData)).toEqual([large, small, large]);
   });
 
-  it('rejects missing chunks and duplicate indices', () => {
+  it('rejects missing chunks', () => {
     expect(() => assembleRecoveryData(chunks(recoveryData({ userPayload: Buffer.alloc(700) })).slice(0, -1))).toThrow(
       /needs 3 chunks/,
     );
-    expect(() => assembleRecoveryData([...chunks(recoveryData()), ...chunks(recoveryData())])).toThrow(/Duplicate/);
   });
 
   it('rejects nonzero padding, noncanonical fields, and unknown versions', () => {
@@ -85,25 +82,22 @@ describe('withdrawal recovery data', () => {
     badField[9] = new Fr(1n << 248n);
     expect(() => assembleRecoveryData([badField])).toThrow(/high byte/);
     expect(() => assembleRecoveryData([first.slice(1)])).toThrow(/10 fields/);
-    expect(() => assembleRecoveryData([packBytesToFields(Buffer.of(2, 0, 0, 0), RECOVERY_CHUNK_FIELDS)])).toThrow(
+    expect(() => assembleRecoveryData([packBytesToFields(Buffer.of(2, 0, 0), RECOVERY_CHUNK_FIELDS)])).toThrow(
       /version/,
     );
   });
 
-  it('rejects invalid amounts, tips, signatures, indices, and oversized data', () => {
-    expect(() => encodeRecoveryData(recoveryData({ amount: MAX_AMOUNT + 1n }), 0)).toThrow(/128 bits/);
-    expect(() => encodeRecoveryData(recoveryData({ proverTip: MAX_AMOUNT + 1n }), 0)).toThrow(/tip/);
+  it('rejects invalid amounts, tips, signatures, and oversized data', () => {
+    expect(() => encodeRecoveryData(recoveryData({ amount: MAX_AMOUNT + 1n }))).toThrow(/128 bits/);
+    expect(() => encodeRecoveryData(recoveryData({ proverTip: MAX_AMOUNT + 1n }))).toThrow(/tip/);
     const withdrawalSignature = { ...finalizationData().withdrawalSignature, sLo: new Fr(1n << 128n) };
-    expect(() => encodeRecoveryData(recoveryData({ withdrawalSignature }), 0)).toThrow(/128 bits/);
-    expect(() => encodeRecoveryData(recoveryData(), 256)).toThrow(/one byte/);
-    expect(() => encodeRecoveryData(recoveryData({ userPayload: Buffer.alloc(65535) }), 0)).toThrow(/65535/);
+    expect(() => encodeRecoveryData(recoveryData({ withdrawalSignature }))).toThrow(/128 bits/);
+    expect(() => encodeRecoveryData(recoveryData({ userPayload: Buffer.alloc(65535) }))).toThrow(/65535/);
   });
 
   it('rejects truncated bodies and trailing bytes', () => {
-    const encoded = encodeRecoveryData(recoveryData(), 4);
-    expect(() => decodeRecoveryData({ ...encoded, body: encoded.body.subarray(0, 50) })).toThrow();
-    expect(() => decodeRecoveryData({ ...encoded, body: Buffer.concat([encoded.body, Buffer.of(0)]) })).toThrow(
-      /Trailing/,
-    );
+    const encoded = encodeRecoveryData(recoveryData());
+    expect(() => decodeRecoveryData(encoded.subarray(0, 50))).toThrow();
+    expect(() => decodeRecoveryData(Buffer.concat([encoded, Buffer.of(0)]))).toThrow(/Trailing/);
   });
 });

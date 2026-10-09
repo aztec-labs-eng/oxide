@@ -23,7 +23,6 @@ async function main() {
     owner: selection.kind === 'recoveryData' ? accounts[selection.ownerAlias].address : undefined,
   });
   const initiationTxHash = withdrawal.txHash;
-  const withdrawalIndex = withdrawal.withdrawalIndex;
   const relayerPayload = encodePlainRelayerPayload({
     tipRecipient: EthAddress.fromString(l1Client.account.address),
     withdrawalSubsidy: EthAddress.ZERO,
@@ -67,7 +66,7 @@ async function main() {
     );
   }
 
-  console.log(`Submitting frozen Portal.withdraw on L1 (withdrawal index ${withdrawalIndex})...`);
+  console.log('Submitting frozen Portal.withdraw on L1...');
   const { txHash } = await l1Ops.withdraw(
     { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
     { withdrawal, archiveRoot: await portal.getFreezeArchive(), relayerPayload },

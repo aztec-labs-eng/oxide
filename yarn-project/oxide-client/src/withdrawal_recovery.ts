@@ -64,7 +64,10 @@ export async function recoverWithdrawals(args: {
   return result;
 }
 
-/** One transaction's withdrawals, in event order. Throws when any withdrawal of the transaction does not verify. */
+/**
+ * One transaction's withdrawals, in event order. Repeated recovery data of one withdrawal gives it once. Throws when
+ * any withdrawal of the transaction does not verify.
+ */
 async function recoverTxGroup(
   args: { chain: Pick<ChainDataSource, 'getTxEffect'>; portal: PortalDomain; owner: AztecAddress },
   txHash: TxHash,
@@ -78,10 +81,14 @@ async function recoverTxGroup(
   const recovered: RecoveredWithdrawal[] = [];
   for (const encoded of assembled) {
     const { finalizationData, meta } = decodeRecoveryData(encoded);
-    const withdrawal = { txHash, withdrawalIndex: encoded.withdrawalIndex, finalizationData };
-    await verifyWithdrawalInTx(args.chain, args.portal, withdrawal, effect);
+    const withdrawal = { txHash, finalizationData };
+    const { withdrawalIndex } = await verifyWithdrawalInTx(args.chain, args.portal, withdrawal, effect);
+    if (recovered.some(other => other.withdrawalIndex === withdrawalIndex)) {
+      continue;
+    }
     recovered.push({
       ...withdrawal,
+      withdrawalIndex,
       meta,
       l2Token: args.portal.l2Token,
       owner: args.owner,

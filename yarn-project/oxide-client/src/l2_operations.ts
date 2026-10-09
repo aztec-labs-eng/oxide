@@ -125,20 +125,16 @@ function buildTransferCalls(contract: Contract, op: TransferOperation, authwitNo
 }
 
 /**
- * The `withdraw` call of the withdrawal at `withdrawalIndex` carries the first chunk of its recovery data. One
- * `emit_withdrawal_recovery_chunk` call follows it for each further chunk, so that the chunks of one withdrawal
- * stay consecutive.
+ * The `withdraw` call carries the first chunk of the withdrawal's recovery data. One `emit_withdrawal_recovery_chunk`
+ * call follows it for each further chunk, so that the chunks of one withdrawal stay consecutive.
  */
 function buildWithdrawCalls(
   contract: Contract,
   op: WithdrawOperation,
   authwitNonce: Fr,
-  withdrawalIndex: number,
   finalizationData: WithdrawalFinalizationData,
 ): TokenCalls {
-  const [firstChunk, ...otherChunks] = chunkRecoveryData(
-    encodeRecoveryData(buildRecoveryData(op, finalizationData), withdrawalIndex),
-  );
+  const [firstChunk, ...otherChunks] = chunkRecoveryData(encodeRecoveryData(buildRecoveryData(op, finalizationData)));
   return {
     spendCall: contract.methods.withdraw(
       op.from,
@@ -173,8 +169,7 @@ async function buildOperationCalls(args: {
     if (op.kind === 'transfer') {
       return buildTransferCalls(contract, op, authwitNonces[i]);
     }
-    const withdrawalIndex = nextWithdrawalIndex++;
-    return buildWithdrawCalls(contract, op, authwitNonces[i], withdrawalIndex, finalizationData[withdrawalIndex]);
+    return buildWithdrawCalls(contract, op, authwitNonces[i], finalizationData[nextWithdrawalIndex++]);
   });
   const calls = await Promise.all(
     tokenCalls.map(async ({ spendCall, followUps }, i) => {
@@ -253,12 +248,7 @@ export async function submit(
     ...teeUnsignedInteractions,
     ...withdrawOps.flatMap((op, k) =>
       op.finalizationRequestRoute
-        ? [
-            buildFinalizationRequestCall(op.finalizationRequestRoute, {
-              withdrawalIndex: k,
-              finalizationData: finalizationData[k],
-            }),
-          ]
+        ? [buildFinalizationRequestCall(op.finalizationRequestRoute, finalizationData[k])]
         : [],
     ),
   ];

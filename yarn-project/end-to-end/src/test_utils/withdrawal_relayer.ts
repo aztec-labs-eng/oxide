@@ -167,7 +167,7 @@ export async function withdrawWithBroadcast(
       finalizationRequestRoute,
     })
     .submit(alice);
-  const operation = buildFinalizationRequestOperation(finalizationRequestRoute, withdrawals[0]);
+  const operation = buildFinalizationRequestOperation(finalizationRequestRoute, withdrawals[0].finalizationData);
   return {
     operationId: computeL1OperationId(operation, receipt.txHash),
     broadcastCalldata: operation.calldata,

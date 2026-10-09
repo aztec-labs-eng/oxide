@@ -23,21 +23,20 @@ function finalizationData(): WithdrawalFinalizationData {
 }
 
 describe('finalization requests', () => {
-  it('preserves the finalization data and index', () => {
+  it('preserves the finalization data', () => {
     const input = finalizationData();
-    const request = encodeFinalizationRequest({ withdrawalIndex: 2, finalizationData: input });
-    expect(decodeFinalizationRequest(request)).toEqual({ withdrawalIndex: 2, finalizationData: input });
+    expect(decodeFinalizationRequest(encodeFinalizationRequest(input))).toEqual(input);
   });
 
   it('rejects nonrequests, truncated requests, and trailing bytes', () => {
-    const request = encodeFinalizationRequest({ withdrawalIndex: 0, finalizationData: finalizationData() });
+    const request = encodeFinalizationRequest(finalizationData());
     expect(() => decodeFinalizationRequest(Buffer.from('invalid'))).toThrow(/Not a finalization request/);
     expect(() => decodeFinalizationRequest(request.subarray(0, -1))).toThrow(/length/);
     expect(() => decodeFinalizationRequest(Buffer.concat([request, Buffer.of(0)]))).toThrow(/length/);
   });
 
   it('decodes a hex request and rejects invalid hex', () => {
-    const input = { withdrawalIndex: 1, finalizationData: finalizationData() };
+    const input = finalizationData();
     const hex = `0x${encodeFinalizationRequest(input).toString('hex')}` as const;
     expect(decodeFinalizationRequestHex(hex)).toEqual(input);
     expect(() => decodeFinalizationRequestHex(`${hex}z`)).toThrow(/hex/);

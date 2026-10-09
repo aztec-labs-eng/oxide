@@ -20,6 +20,8 @@ import type { WithdrawalInTx } from './withdrawal_in_tx.js';
 
 /** A submitted withdrawal: where to find it, its finalization data, its owner, and its `meta` for the owner. */
 export interface SubmittedWithdrawal extends WithdrawalInTx {
+  /** Position of the withdrawal among the withdrawals of its tx. */
+  withdrawalIndex: number;
   owner: AztecAddress;
   meta: Buffer;
 }
@@ -52,8 +54,8 @@ export function buildRecoveryData(
  * are counted: the note logs use the same limit, and proving fails if they push the tx over it.
  */
 export function assertRecoveryChunksFitInTx(withdrawOps: WithdrawOperation[]): void {
-  const chunkCount = withdrawOps.reduce((sum, op, k) => {
-    const encoded = encodeRecoveryData(buildRecoveryData(op, buildSimulationFinalizationData(op)), k);
+  const chunkCount = withdrawOps.reduce((sum, op) => {
+    const encoded = encodeRecoveryData(buildRecoveryData(op, buildSimulationFinalizationData(op)));
     return sum + chunkRecoveryData(encoded).length;
   }, 0);
   if (chunkCount > MAX_PRIVATE_LOGS_PER_TX) {
@@ -100,8 +102,8 @@ export function buildSignedFinalizationData(
     const simulation = buildSimulationFinalizationData(op);
     const signed = { ...simulation, randomness: effect.randomness, withdrawalSignature };
 
-    const encoded = encodeRecoveryData(buildRecoveryData(op, signed), k);
-    if (encoded.body.length !== encodeRecoveryData(buildRecoveryData(op, simulation), k).body.length) {
+    const encoded = encodeRecoveryData(buildRecoveryData(op, signed));
+    if (encoded.length !== encodeRecoveryData(buildRecoveryData(op, simulation)).length) {
       throw new Error(`Recovery data ${k} changed size after signing`);
     }
     const decoded = decodeRecoveryData(encoded).finalizationData;

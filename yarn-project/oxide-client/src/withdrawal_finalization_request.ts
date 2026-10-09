@@ -4,9 +4,9 @@ import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
+import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 import {
   type ExportedFinalizationRequest,
-  type WithdrawalFinalizationRequest,
   decodeFinalizationRequestHex,
   encodeFinalizationRequest,
 } from '@oxide/oxide-lib/withdrawal_finalization_request.js';
@@ -28,12 +28,12 @@ export interface FinalizationRequestRoute {
 /** The L1 operation that asks relayers to finalize a withdrawal, once its message is in the outbox. */
 export function buildFinalizationRequestOperation(
   route: Omit<FinalizationRequestRoute, 'broadcaster'>,
-  request: WithdrawalFinalizationRequest,
+  finalizationData: WithdrawalFinalizationData,
 ): BroadcastL1Operation {
   return {
     target: route.portal,
     payoutToken: route.payoutToken,
-    calldata: encodeFinalizationRequest(request),
+    calldata: encodeFinalizationRequest(finalizationData),
     condition: L1OperationCondition.messageInOutbox(),
   };
 }
@@ -44,9 +44,9 @@ export function buildFinalizationRequestOperation(
  */
 export function buildFinalizationRequestCall(
   route: FinalizationRequestRoute,
-  request: WithdrawalFinalizationRequest,
+  finalizationData: WithdrawalFinalizationData,
 ): ContractFunctionInteraction {
-  return broadcastL1Operation(route.broadcaster, buildFinalizationRequestOperation(route, request));
+  return broadcastL1Operation(route.broadcaster, buildFinalizationRequestOperation(route, finalizationData));
 }
 
 /** Hand a withdrawal of `l2Token` to a finalizer offchain, for example one without the owner's keys. */
@@ -54,7 +54,7 @@ export function exportFinalizationRequest(
   withdrawal: WithdrawalInTx,
   l2Token: AztecAddress,
 ): ExportedFinalizationRequest {
-  const request = encodeFinalizationRequest(withdrawal);
+  const request = encodeFinalizationRequest(withdrawal.finalizationData);
   return { txHash: withdrawal.txHash.toString(), l2Token: l2Token.toString(), request: `0x${request.toString('hex')}` };
 }
 
@@ -70,7 +70,7 @@ export async function importFinalizationRequest(args: {
   }
   const withdrawal = {
     txHash: TxHash.fromString(args.exported.txHash),
-    ...decodeFinalizationRequestHex(args.exported.request),
+    finalizationData: decodeFinalizationRequestHex(args.exported.request),
   };
   await verifyWithdrawalInTx(args.chain, args.portal, withdrawal);
   return withdrawal;

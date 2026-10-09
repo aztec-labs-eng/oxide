@@ -66,11 +66,7 @@ export async function initiationFixture(
   const selector = (await l1OperationEventSelector()).toField();
   const condition = L1OperationCondition.messageInOutbox();
   const calls = withdrawalsToBroadcast.map(finalizationData => {
-    const request = encodeFinalizationRequest({
-      withdrawalIndex: withdrawals.indexOf(finalizationData),
-      finalizationData,
-    });
-    const { bytesLen, fields: calldata } = encodeL1OperationCalldata(request);
+    const { bytesLen, fields: calldata } = encodeL1OperationCalldata(encodeFinalizationRequest(finalizationData));
     return {
       request: { contractAddress: broadcaster },
       calldata: [

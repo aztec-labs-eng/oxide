@@ -537,7 +537,7 @@ export class MetadataMigrationHarness {
         finalizationRequestRoute,
       })
       .submit(recipient, calls);
-    const operation = buildFinalizationRequestOperation(finalizationRequestRoute, withdrawals[0]);
+    const operation = buildFinalizationRequestOperation(finalizationRequestRoute, withdrawals[0].finalizationData);
     return { receipt, operationId: computeL1OperationId(operation, receipt.txHash) };
   }
 
