@@ -1,6 +1,6 @@
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
-import { BufferReader } from '@aztec-labs/foundation/serialize';
+import type { BufferReader } from '@aztec-labs/foundation/serialize';
 
 import { getUserPayloadHash, getWithdrawContentHash } from './content_hash.js';
 import type { K1NoteSignature, OutboxWithdrawal } from './types.js';
@@ -20,10 +20,6 @@ export interface WithdrawalFinalizationData {
   withdrawalSignature: K1NoteSignature;
   userPayload: Buffer;
 }
-
-/** Version (u8) and body length (u16). Both encodings start with it. */
-export const WITHDRAWAL_HEADER_BYTES = 3;
-const HEADER_VERSION = 1;
 
 export function toOutboxWithdrawal(data: WithdrawalFinalizationData): OutboxWithdrawal {
   return {
@@ -80,39 +76,6 @@ export function encodeLengthPrefixed(bytes: Buffer): Buffer {
   const length = Buffer.alloc(2);
   length.writeUInt16BE(bytes.length);
   return Buffer.concat([length, bytes]);
-}
-
-/** Throws unless the header can hold `bodyLength`. */
-export function assertWithdrawalBodyFits(bodyLength: number): void {
-  if (bodyLength > 0xffff) {
-    throw new Error('Withdrawal body must fit in 65535 bytes.');
-  }
-}
-
-export function withWithdrawalHeader(body: Buffer): Buffer {
-  assertWithdrawalBodyFits(body.length);
-  const header = Buffer.alloc(WITHDRAWAL_HEADER_BYTES);
-  header.writeUInt8(HEADER_VERSION, 0);
-  header.writeUInt16BE(body.length, 1);
-  return Buffer.concat([header, body]);
-}
-
-export function readWithdrawalBodyLength(bytes: Buffer): number {
-  const reader = new BufferReader(bytes);
-  if (reader.readUInt8() !== HEADER_VERSION) {
-    throw new Error('Unsupported withdrawal encoding version.');
-  }
-  return reader.readUInt16();
-}
-
-/** The body of header-prefixed bytes. Throws unless the body has the header length. */
-export function stripWithdrawalHeader(bytes: Buffer): Buffer {
-  const bodyLength = readWithdrawalBodyLength(bytes);
-  const body = bytes.subarray(WITHDRAWAL_HEADER_BYTES);
-  if (body.length !== bodyLength) {
-    throw new Error(`Withdrawal body length ${body.length} does not match header length ${bodyLength}.`);
-  }
-  return body;
 }
 
 function assertFinalizationDataValues(data: WithdrawalFinalizationData): void {

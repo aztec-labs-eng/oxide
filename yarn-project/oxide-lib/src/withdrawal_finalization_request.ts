@@ -6,11 +6,10 @@ import {
   type WithdrawalFinalizationData,
   decodeFinalizationData,
   encodeFinalizationData,
-  stripWithdrawalHeader,
-  withWithdrawalHeader,
 } from './withdrawal_finalization_data.js';
 
 const REQUEST_MAGIC = Buffer.from('OXFR');
+const REQUEST_VERSION = 1;
 
 /** A finalization request handed over offchain. It names its initiation tx, because no broadcast tx does. */
 export interface ExportedFinalizationRequest {
@@ -24,7 +23,7 @@ export interface ExportedFinalizationRequest {
  * tip. The client broadcasts it in the initiation tx, or hands it over offchain as an {@link ExportedFinalizationRequest}.
  */
 export function encodeFinalizationRequest(finalizationData: WithdrawalFinalizationData): Buffer {
-  return Buffer.concat([REQUEST_MAGIC, withWithdrawalHeader(encodeFinalizationData(finalizationData))]);
+  return Buffer.concat([REQUEST_MAGIC, Buffer.of(REQUEST_VERSION), encodeFinalizationData(finalizationData)]);
 }
 
 export function hasFinalizationRequestMagic(bytes: Buffer): boolean {
@@ -35,7 +34,10 @@ export function decodeFinalizationRequest(bytes: Buffer): WithdrawalFinalization
   if (!hasFinalizationRequestMagic(bytes)) {
     throw new Error('Not a finalization request.');
   }
-  const reader = new BufferReader(stripWithdrawalHeader(bytes.subarray(REQUEST_MAGIC.length)));
+  const reader = new BufferReader(bytes.subarray(REQUEST_MAGIC.length));
+  if (reader.readUInt8() !== REQUEST_VERSION) {
+    throw new Error('Unsupported finalization request version.');
+  }
   const finalizationData = decodeFinalizationData(reader);
   if (!reader.isEmpty()) {
     throw new Error('Trailing bytes in finalization request.');
