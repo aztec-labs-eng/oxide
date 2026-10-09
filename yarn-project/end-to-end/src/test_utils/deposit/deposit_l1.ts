@@ -1,6 +1,6 @@
 import { TestERC20Abi } from '@aztec-foundation/l1-artifacts/TestERC20Abi';
 import { TestERC20Bytecode } from '@aztec-foundation/l1-artifacts/TestERC20Bytecode';
-import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
@@ -15,7 +15,7 @@ import {
   deployNameRegistryStack,
   deployOperationExecutor,
   deployOxideAccountFactory,
-  deployOxidePortal,
+  deployPortalFactory,
   deployRegistrationController,
   deploySIPAImplementations,
   encodeDepositIntentData,
@@ -157,10 +157,9 @@ export async function deployDepositL1(
     registry: EthAddress.fromString(args.aztec.registry),
     rollupVersion: args.aztec.rollupVersion,
   });
-  const portal = await deployOxidePortal(l1Client, {
+  const factory = await deployPortalFactory(l1Client, {
     owner,
     teeRegistry: teeRegistry.address,
-    underlying: EthAddress.fromString(token),
     registry: EthAddress.fromString(args.aztec.registry),
     rollupVersion: args.aztec.rollupVersion,
     verifiers: {
@@ -168,12 +167,18 @@ export async function deployDepositL1(
       frozenDeposit: EthAddress.fromString(verifier),
       unprocessedDeposit: EthAddress.fromString(verifier),
     },
-    txAmountCap: TX_AMOUNT_CAP,
-    rate: 0n,
-    globalLimit: MAX_UINT256,
   });
+  const { portal } = await factory.deployPortal(
+    {
+      underlying: EthAddress.fromString(token),
+      txAmountCap: TX_AMOUNT_CAP,
+      rate: 0n,
+      globalLimit: MAX_UINT256,
+    },
+    AztecAddress.fromFieldUnsafe(args.broadcaster),
+    { waitForReceipt: true },
+  );
 
-  await portal.initialize(args.broadcaster, { waitForReceipt: true });
   const portalAddress = portal.address.toString() as Address;
   // The portal reaches a SIPA as an implementation immutable, so deploying the implementations against it and
   // blessing them is what puts it in the sweep path.

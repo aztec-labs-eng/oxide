@@ -15,8 +15,8 @@ import {
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
-  deployOxidePortal,
   deployPlainWithdrawalExecutor,
+  deployPortalFactory,
   deployProverSubsidy,
   deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
@@ -204,10 +204,10 @@ export class PortalFactory {
   }
 
   /**
-   * Deploys a fresh, fully-initialised portal against the shared environment:
-   *   1. Deploys L1 portal contracts (TestERC20, real Refund HonkVerifier, OxidePortal).
-   *   2. Publishes the L2 `OxideTokenContract` bound to the freshly-deployed portal.
-   *   3. Calls `portal.initialize` with the L2 portal address.
+   * Deploys a fresh portal against the shared environment:
+   *   1. Deploys the L1 contracts the portal uses (TestERC20, real refund HonkVerifiers, TeeRegistry, PortalFactory).
+   *   2. Publishes the L2 `OxideTokenContract` for the portal address that the factory predicts.
+   *   3. Deploys the portal through the factory, with that L2 token.
    *   4. Constructs a fresh TEE signer, registers it on the `TeeRegistry`, and waits for the
    *      registration message to be in the L1 -> L2 tree.
    *   5. Mints `mintAmount` underlying ERC20 to the L1 deployer and approves the portal.
@@ -303,7 +303,7 @@ export class PortalFactory {
     const attestation: TeeAttestationChain = { chain, pcr0: LOCAL_DEV_PCR0, timestampMillis };
 
     logger.info(
-      'Deploying L1 contracts (TestCertManager, real NitroValidator, FrozenNotes + FrozenDeposit + UnprocessedDeposit refund verifiers, OxidePortal)',
+      'Deploying L1 contracts (TestCertManager, real NitroValidator, FrozenNotes + FrozenDeposit + UnprocessedDeposit refund verifiers, PortalFactory)',
     );
     const certManagerAddress = await deployTestCertManager(l1Client, chain.rootArgs);
     const nitroValidatorAddress = await deployNitroValidator(l1Client, certManagerAddress);
@@ -322,10 +322,9 @@ export class PortalFactory {
     logger.info(`Deployed TeeRegistry: ${teeRegistry.address}`);
 
     const owner = EthAddress.fromString(l1Client.account.address);
-    const portal = await deployOxidePortal(l1Client, {
+    const portalFactory = await deployPortalFactory(l1Client, {
       owner,
       teeRegistry: teeRegistry.address,
-      underlying: EthAddress.fromString(token.address),
       registry: registryAddress,
       rollupVersion: BigInt(rollupVersion),
       verifiers: {
@@ -333,9 +332,28 @@ export class PortalFactory {
         frozenDeposit: frozenDepositRefundVerifierAddress,
         unprocessedDeposit: unprocessedDepositRefundVerifierAddress,
       },
+    });
+    const portalArgs = {
+      underlying: EthAddress.fromString(token.address),
       txAmountCap: TX_AMOUNT_CAP,
       rate,
       globalLimit,
+    };
+
+    logger.info('Publishing the L2 OxideTokenContract for the predicted L1 portal');
+    const immutables = {
+      portal: await portalFactory.predictPortalAddress(portalArgs),
+      teeRegistry: teeRegistry.address,
+      name: 'OxideToken',
+      symbol: 'ATK',
+      decimals: 18,
+      maxNoteAmount: TX_AMOUNT_CAP,
+    };
+    const contract = await publishOxideToken(context.wallet, immutables, deployer);
+    logger.info(`OxideTokenContract published at ${contract.address}`);
+
+    const { portal } = await portalFactory.deployPortal(portalArgs, contract.address, {
+      waitForReceipt: true,
     });
     logger.info(`Deployed portal: ${portal.address}`);
 
@@ -368,21 +386,6 @@ export class PortalFactory {
       );
       await configureProverSubsidy(l1Client, proverSubsidyAddress, token, subsidyPricing, subsidyBudget, logger);
     }
-
-    logger.info('Publishing the L2 OxideTokenContract bound to the L1 portal');
-    const immutables = {
-      portal: portal.address,
-      teeRegistry: teeRegistry.address,
-      name: 'OxideToken',
-      symbol: 'ATK',
-      decimals: 18,
-      maxNoteAmount: TX_AMOUNT_CAP,
-    };
-    const contract = await publishOxideToken(context.wallet, immutables, deployer);
-    logger.info(`OxideTokenContract published at ${contract.address}`);
-
-    logger.info('Initializing portal with the L2 portal address');
-    await portal.initialize(contract.address.toField(), { waitForReceipt: true });
 
     // Reify the signer with the real portal domain now that we know the portal + l2Portal.
     const portalDomain: PortalDomain = {

@@ -360,8 +360,8 @@ export class MetadataMigrationHarness {
     return stopSetups(this.setup, this.sourceSetup);
   }
 
-  /** Freezes the portal from an account that is not its owner. Only a non-canonical rollup permits this freeze. */
-  async freezeAsNonOwner(portal: Portal): Promise<void> {
+  /** Freezes the portal after its rollup is replaced. */
+  async freezeAfterRollupChange(portal: Portal): Promise<void> {
     const caller = privateKeyToAccount(generatePrivateKey());
     await this.sourceSetup.context.cheatCodes.eth.setBalance(caller.address, 10n ** 18n);
     const client = createExtendedL1Client([getL1RpcUrl(this.sourceSetup)], caller, this.publicClient.chain);

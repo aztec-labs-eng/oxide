@@ -62,7 +62,7 @@ contract SkyEscrowTest is SkyTestBase {
   }
 
   function test_GivenAnExecutorOfAnotherPortal_WhenTheFactoryIsBuilt_ThenReverts() external {
-    SkyWithdrawalExecutor other = new SkyWithdrawalExecutor(_newPortal(address(sUsds)), _skyRoute());
+    SkyWithdrawalExecutor other = new SkyWithdrawalExecutor(_newPortal(address(sUsds), SUSDS_L2_PORTAL), _skyRoute());
     vm.expectRevert(SkyErrors.SkyEscrow__ExecutorPortalMismatch.selector);
     new SkyEscrowFactory(_skyRoute(), portal, sUsdsPortal, other);
   }
@@ -471,21 +471,6 @@ contract SkyEscrowTest is SkyTestBase {
     _recoverDai(escrowFactory, args, 50e18);
   }
 
-  function test_GivenAnUninitializedDaiPortal_WhenAnUnstakeRuns_ThenItRevertsAndTheOwnerRecovers() external {
-    OxidePortal uninitialized = _newPortal(address(dai));
-    SkyEscrowFactory factory = new SkyEscrowFactory(_skyRoute(), uninitialized, sUsdsPortal, skyExecutor);
-    SkyEscrow.Args memory args = _args(1);
-    address escrow = factory.predictEscrowAddress(args);
-    dai.mint(escrow, 50e18);
-
-    vm.prank(RELAYER);
-    vm.expectRevert(CoreErrors.OxidePortal__Uninitialized.selector);
-    factory.deployAndExecute(args);
-    assertEq(dai.balanceOf(escrow), 50e18, "the funds stay in the escrow");
-
-    _recoverDai(factory, args, 50e18);
-  }
-
   function test_GivenAFullSUsdsPortalBucket_WhenAStakeRuns_ThenItRevertsUntilTheBucketRefills() external {
     OxidePortal cappedSUsdsPortal = _cappedPortal(address(sUsds), bytes32(uint256(0xCA95)));
     SkyWithdrawalExecutor cappedExecutor = new SkyWithdrawalExecutor(cappedSUsdsPortal, _skyRoute());
@@ -697,9 +682,9 @@ contract SkyEscrowTest is SkyTestBase {
     assertEq(dai.balanceOf(address(portal)) - portalBefore, 50e18 + 1 - ESCROW_TIP);
   }
 
-  function _cappedPortal(address _underlying, bytes32 _l2Portal) internal returns (OxidePortal capped) {
+  function _cappedPortal(address _underlying, bytes32 _l2Token) internal returns (OxidePortal capped) {
+    l2TokenBeingDeployed = _l2Token;
     capped = new OxidePortal(
-      OWNER,
       teeRegistry,
       IERC20(_underlying),
       IRegistry(address(registry)),
@@ -713,7 +698,7 @@ contract SkyEscrowTest is SkyTestBase {
       RATE,
       CAPPED_GLOBAL_LIMIT
     );
-    _initializePortal(capped, _l2Portal);
+    l2TokenBeingDeployed = L2_PORTAL;
   }
 
   function _recoverDai(SkyEscrowFactory _factory, SkyEscrow.Args memory _escrowArgs, uint256 _amount) internal {

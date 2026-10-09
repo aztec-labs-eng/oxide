@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { type Hex, concatHex, keccak256 } from 'viem';
+import { type Hex, concatHex, keccak256, zeroHash } from 'viem';
 
 import { CREATE2_DEPLOYER, TUPLE_NODES, type TupleInputs, predictTuple, tupleSalt } from './l1_tuple.js';
 
@@ -51,6 +51,16 @@ describe('predictTuple', () => {
     const salt = tupleSalt(INPUTS, 'operationExecutor');
     const manual = `0x${keccak256(concatHex(['0xff', CREATE2_DEPLOYER, salt, keccak256(p.initcodes.operationExecutor)])).slice(26)}`;
     expect(p.addresses.operationExecutor.toLowerCase()).toBe(manual);
+  });
+
+  it('puts the portal at the CREATE2 address of the factory', () => {
+    const p = predictTuple(INPUTS);
+    const manual = `0x${keccak256(concatHex(['0xff', p.addresses.portalFactory, zeroHash, keccak256(p.initcodes.portal)])).slice(26)}`;
+    expect(p.addresses.portal.toLowerCase()).toBe(manual);
+  });
+
+  it('leaves the factory out for an existing portal', () => {
+    expect(predictTuple(INPUTS, { portal: A(0x5555) }).addresses.portalFactory).toBeUndefined();
   });
 
   it('keeps the env-scoped nodes across versions and moves the generation nodes', () => {

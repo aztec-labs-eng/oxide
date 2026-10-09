@@ -8,13 +8,13 @@ import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {IHaveVersion, IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
-import {Ownable} from "@oz/access/Ownable.sol";
 import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
 import {Caps} from "./Caps.sol";
 import {IOxidePortal} from "./interfaces/IOxidePortal.sol";
+import {IPortalFactory} from "./interfaces/IPortalFactory.sol";
 import {ProverClaimLib} from "./lib/ProverClaimLib.sol";
 import {IProverSubsidy} from "@core/interfaces/IProverSubsidy.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
@@ -22,7 +22,7 @@ import {ITeeRegistry} from "@core/interfaces/ITeeRegistry.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
-contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
+contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
   using SafeERC20 for IERC20;
 
   IERC20 public immutable UNDERLYING;
@@ -39,9 +39,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   ITeeRegistry public immutable TEE_REGISTRY;
   uint256 public immutable ROLLUP_VERSION;
 
-  bytes32 public $l2Portal;
-
-  bool public $initialized;
+  bytes32 public immutable L2_PORTAL;
 
   mapping(bytes32 withdrawalId => bool spent) public $isWithdrawalSpent;
 
@@ -59,8 +57,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   bytes32 public $freezeArchive;
 
   uint256 public $freezeCheckpointCount;
-
-  event Initialized(bytes32 l2Portal);
 
   event Frozen(
     uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, uint256 freezeCheckpointCount
@@ -81,7 +77,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   }
 
   constructor(
-    address _owner,
     ITeeRegistry _teeRegistry,
     IERC20 _underlying,
     IRegistry _registry,
@@ -90,7 +85,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     uint128 _txAmountCap,
     uint256 _rate,
     uint256 _globalLimit
-  ) Caps(_txAmountCap, _rate, _globalLimit) Ownable(_owner) {
+  ) Caps(_txAmountCap, _rate, _globalLimit) {
     TEE_REGISTRY = _teeRegistry;
     UNDERLYING = _underlying;
     REGISTRY = _registry;
@@ -102,18 +97,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     FROZEN_NOTES_REFUND_VERIFIER = _verifiers.frozenNotes;
     FROZEN_DEPOSIT_REFUND_VERIFIER = _verifiers.frozenDeposit;
     UNPROCESSED_DEPOSIT_REFUND_VERIFIER = _verifiers.unprocessedDeposit;
-  }
-
-  function initialize(bytes32 _l2Portal) external override(IOxidePortal) onlyOwner {
-    require(!$initialized, Errors.OxidePortal__AlreadyInitialized());
-    require(_l2Portal != bytes32(0), Errors.OxidePortal__ZeroL2Portal());
-    $l2Portal = _l2Portal;
-    $initialized = true;
-    emit Initialized(_l2Portal);
-  }
-
-  function L2_PORTAL() external view returns (bytes32) {
-    return $l2Portal;
+    L2_PORTAL = IPortalFactory(msg.sender).l2TokenBeingDeployed();
   }
 
   function deposit(bytes32 _recipientCommitment, uint256 _amount)
@@ -121,7 +105,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     override(IOxidePortal)
     returns (bytes32 key, uint256 index, uint256 creditedAmount)
   {
-    require($initialized, Errors.OxidePortal__Uninitialized());
     require(!$frozen, Errors.OxidePortal__FrozenPortal());
     require(_recipientCommitment != bytes32(0), Errors.OxidePortal__ZeroRecipientCommitment());
     require(_amount > 0, Errors.OxidePortal__ZeroAmount());
@@ -134,7 +117,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     UNDERLYING.safeTransferFrom(msg.sender, address(this), _amount);
 
     (key, index) = INBOX.sendL2Message(
-      DataStructures.L2Actor({actor: $l2Portal, version: ROLLUP_VERSION}), contentHash, _recipientCommitment
+      DataStructures.L2Actor({actor: L2_PORTAL, version: ROLLUP_VERSION}), contentHash, _recipientCommitment
     );
     $depositMessageIndex[key] = index + 1;
 
@@ -142,7 +125,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   }
 
   function withdraw(IOxidePortal.WithdrawArgs calldata _args) external override(IOxidePortal) nonReentrant {
-    require($initialized, Errors.OxidePortal__Uninitialized());
     require(_args.content.executor.code.length > 0, Errors.OxidePortal__InvalidWithdrawalExecutor());
     // solhint-disable-next-line oxide/no-comments
     // Assert that the userPayload provided via calldata corresponds to the one committed in the withdrawal message.
@@ -189,7 +171,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   }
 
   function freeze() external override(IOxidePortal) nonReentrant {
-    require($initialized, Errors.OxidePortal__Uninitialized());
     require(!$frozen, Errors.OxidePortal__AlreadyFrozen());
 
     IHaveVersion canonicalRollup = REGISTRY.getCanonicalRollup();
@@ -224,7 +205,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     override(IOxidePortal)
     nonReentrant
   {
-    require($initialized, Errors.OxidePortal__Uninitialized());
     require($frozen, Errors.OxidePortal__NotFrozen());
     require(_args.executor.code.length > 0, Errors.OxidePortal__InvalidWithdrawalExecutor());
     require(_args.nullifiers.length > 0, Errors.OxidePortal__EmptyFrozenNotesRefundNullifiers());
@@ -238,7 +218,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(ROLLUP_VERSION);
     publicInputs[2] = bytes32(uint256(uint160(address(this))));
-    publicInputs[3] = $l2Portal;
+    publicInputs[3] = L2_PORTAL;
     publicInputs[4] = $freezeArchive;
     publicInputs[5] = bytes32(_args.amount);
     publicInputs[6] = bytes32(uint256(uint160(_args.executor)));
@@ -278,7 +258,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     override(IOxidePortal)
     nonReentrant
   {
-    require($initialized, Errors.OxidePortal__Uninitialized());
     require($frozen, Errors.OxidePortal__NotFrozen());
     require(_args.executor.code.length > 0, Errors.OxidePortal__InvalidWithdrawalExecutor());
     require(_args.siloedNullifier != bytes32(0), Errors.OxidePortal__ZeroRefundNullifier());
@@ -324,7 +303,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     override(IOxidePortal)
     nonReentrant
   {
-    require($initialized, Errors.OxidePortal__Uninitialized());
     require($frozen, Errors.OxidePortal__NotFrozen());
     require(_args.executor.code.length > 0, Errors.OxidePortal__InvalidWithdrawalExecutor());
     require(_args.siloedNullifier != bytes32(0), Errors.OxidePortal__ZeroRefundNullifier());
@@ -430,7 +408,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
 
   function _chainEnv() internal view returns (ProverClaimLib.ChainEnv memory) {
     return ProverClaimLib.ChainEnv({
-      rollup: ROLLUP, outbox: OUTBOX, rollupVersion: ROLLUP_VERSION, l2Portal: $l2Portal, portal: address(this)
+      rollup: ROLLUP, outbox: OUTBOX, rollupVersion: ROLLUP_VERSION, l2Portal: L2_PORTAL, portal: address(this)
     });
   }
 
@@ -448,7 +426,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     returns (DataStructures.L2ToL1Msg memory)
   {
     return DataStructures.L2ToL1Msg({
-      sender: DataStructures.L2Actor({actor: $l2Portal, version: ROLLUP_VERSION}),
+      sender: DataStructures.L2Actor({actor: L2_PORTAL, version: ROLLUP_VERSION}),
       recipient: DataStructures.L1Actor({actor: address(this), chainId: block.chainid}),
       content: _withdrawalContentHash(_content)
     });

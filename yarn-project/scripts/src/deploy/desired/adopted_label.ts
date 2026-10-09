@@ -1,11 +1,9 @@
 import { RegistryAbi } from '@aztec-foundation/l1-artifacts';
 import { type NoirCompiledContract, loadContractArtifact } from '@aztec-labs/aztec.js/abi';
 import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
-import { getPublicClient } from '@aztec-labs/ethereum/client';
 import { getContractClassFromArtifact } from '@aztec-labs/stdlib/contract';
 
 import { OxidePortalAbi, TestERC20Abi } from '@oxide/l1-contracts';
-import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
 import { createHash } from 'node:crypto';
@@ -97,6 +95,7 @@ export async function addAdoptedLabels(resources: Resources, context: DesiredCon
         UNDERLYING: adoptedPortalToken(entry, config),
         ROLLUP: config.rollup,
         ROLLUP_VERSION: entry.rollupVersion,
+        L2_PORTAL: entry.l2Token,
       },
     };
     for (const [name, pin] of Object.entries(config.l1)) {
@@ -222,11 +221,7 @@ export async function addAdoptedLabels(resources: Resources, context: DesiredCon
             instances,
             artifacts,
           );
-          const portal = new OxidePortalContract(
-            getPublicClient({ l1RpcUrls: [context.rpc.value()], l1ChainId: Number(entry.chainId) }),
-            entry.portal as Address,
-          );
-          const status = await readL2Tuple(node, portal, tuple);
+          const status = await readL2Tuple(node, tuple);
           return {
             state: json({ tuple, status }),
             complete: Object.values(status).every(Boolean),

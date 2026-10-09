@@ -176,7 +176,6 @@ contract UpdateMetadataSIPAStableSettleTest is UpdateMetadataSIPAFixture {
     );
     vm.startPrank(OWNER);
     sipaFactory.bless(address(updateImplementation));
-    daiPortal.initialize(L2_PORTAL);
     vm.stopPrank();
   }
 

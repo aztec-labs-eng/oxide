@@ -7,19 +7,13 @@ import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
 contract OxidePortalDepositTest is OxidePortalBase {
-  function test_GivenPortalIsUninitialized_WhenDepositIsCalled() external {
-    vm.expectRevert(Errors.OxidePortal__Uninitialized.selector);
-    vm.prank(USER);
-    portal.deposit(bytes32(uint256(1)), 10 ether);
-  }
-
-  function test_GivenAmountExceedsTxLimit_WhenDepositIsCalled() external givenPortalIsInitialized {
+  function test_GivenAmountExceedsTxLimit_WhenDepositIsCalled() external {
     vm.expectRevert(Errors.Caps__TxLimitSurpassed.selector);
     vm.prank(USER);
     portal.deposit(bytes32(uint256(1)), TX_AMOUNT_CAP + 1);
   }
 
-  function test_GivenPortalIsInitialized_WhenDepositIsCalled() external givenPortalIsInitialized {
+  function test_GivenValidDeposit_WhenDepositIsCalled() external {
     bytes32 recipientCommitment = bytes32(uint256(0xDEADBEEF));
     uint256 amount = 100 ether;
     bytes32 expectedContentHash = Hash.sha256ToField(abi.encodeWithSignature("deposit(uint256)", amount));
@@ -51,7 +45,7 @@ contract OxidePortalDepositTest is OxidePortalBase {
     assertEq(portal.$depositMessageIndex(primedKey), primedIndex + 1);
   }
 
-  function test_GivenInboxIndexIsZero_WhenDepositIsCalled() external givenPortalIsInitialized {
+  function test_GivenInboxIndexIsZero_WhenDepositIsCalled() external {
     bytes32 primedKey = bytes32(uint256(0x5678));
     inbox.primeNext(primedKey, 0);
 
@@ -61,19 +55,19 @@ contract OxidePortalDepositTest is OxidePortalBase {
     assertEq(portal.$depositMessageIndex(primedKey), 1);
   }
 
-  function test_GivenPortalIsFrozen_WhenDepositIsCalled() external givenPortalIsInitialized givenPortalIsFrozen {
+  function test_GivenPortalIsFrozen_WhenDepositIsCalled() external givenPortalIsFrozen {
     vm.expectRevert(Errors.OxidePortal__FrozenPortal.selector);
     vm.prank(USER);
     portal.deposit(bytes32(uint256(1)), 10 ether);
   }
 
-  function test_GivenZeroRecipientCommitment_WhenDepositIsCalled() external givenPortalIsInitialized {
+  function test_GivenZeroRecipientCommitment_WhenDepositIsCalled() external {
     vm.expectRevert(Errors.OxidePortal__ZeroRecipientCommitment.selector);
     vm.prank(USER);
     portal.deposit(bytes32(0), 10 ether);
   }
 
-  function test_GivenZeroAmount_WhenDepositIsCalled() external givenPortalIsInitialized {
+  function test_GivenZeroAmount_WhenDepositIsCalled() external {
     vm.expectRevert(Errors.OxidePortal__ZeroAmount.selector);
     vm.prank(USER);
     portal.deposit(bytes32(uint256(1)), 0);

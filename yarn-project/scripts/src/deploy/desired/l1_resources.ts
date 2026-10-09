@@ -11,9 +11,11 @@ import {
   type TupleClients,
   type TupleInputs,
   type TupleNode,
+  applyPortal,
   applyTupleBinding,
   applyTupleContract,
   bindingCalldata,
+  factoryPortalMismatch,
   readBindings,
   tupleBindingCalls,
 } from './l1_tuple.js';
@@ -30,7 +32,8 @@ export const L1_DEPENDENCIES: Record<TupleNode, TupleNode[]> = {
   unprocessedDeposit: ['unprocessedDepositRelationsLib'],
   operationExecutor: [],
   fpcFunder: [],
-  portal: ['frozenNotes', 'frozenDeposit', 'unprocessedDeposit'],
+  portalFactory: ['frozenNotes', 'frozenDeposit', 'unprocessedDeposit'],
+  portal: ['portalFactory', 'frozenNotes', 'frozenDeposit', 'unprocessedDeposit'],
   depositSIPAImplementation: ['portal'],
   registrationSIPAImplementation: ['portal'],
   updateMetadataSIPAImplementation: ['portal'],
@@ -53,6 +56,7 @@ export function tupleImmutables(
   i: TupleInputs,
   p: PredictedTuple,
   network: RollupImmutables,
+  l2Token: Hex,
 ): Record<TupleNode, Record<string, string>> {
   const a = p.addresses;
   const subsidy = {
@@ -87,6 +91,14 @@ export function tupleImmutables(
       DEPOSIT_FEE: String(METADATA_UPDATE_SWEEP_FEE),
     },
     firstProverProofSubmitter: { ROLLUP: i.rollup },
+    portalFactory: {
+      TEE_REGISTRY: i.teeRegistry,
+      REGISTRY: i.registry,
+      ROLLUP_VERSION: String(i.rollupVersion),
+      FROZEN_NOTES_REFUND_VERIFIER: a.frozenNotes,
+      FROZEN_DEPOSIT_REFUND_VERIFIER: a.frozenDeposit,
+      UNPROCESSED_DEPOSIT_REFUND_VERIFIER: a.unprocessedDeposit,
+    },
     portal: {
       UNDERLYING: i.token,
       INBOX: network.inbox,
@@ -101,6 +113,7 @@ export function tupleImmutables(
       TX_AMOUNT_CAP: String(i.txAmountCap),
       RATE: String(i.rate),
       GLOBAL_LIMIT: String(i.globalLimit),
+      L2_PORTAL: l2Token,
     },
     depositSubsidy: { ...subsidy, SIPA_FACTORY: i.sipaFactory },
     plainWithdrawalExecutor: { PORTAL: a.portal, ASSET: i.token },
@@ -148,6 +161,8 @@ export function addL1Resources(
     existing?: Partial<Record<TupleNode, z.infer<typeof ExistingTupleContractSchema>>>;
     bindingWrites?: string[];
     inputs: TupleInputs;
+    /** The label's L2 token. The portal stores it as an immutable. */
+    l2Token: Hex;
     predicted: PredictedTuple;
     network: RollupImmutables;
     client: PublicClient;
@@ -173,7 +188,7 @@ export function addL1Resources(
   const contracts = Object.fromEntries(
     nodes.map(node => [node, `l1/${node}/${p.addresses[node].toLowerCase()}`]),
   ) as Record<TupleNode, string>;
-  const immutables = tupleImmutables(i, p, options.network);
+  const immutables = tupleImmutables(i, p, options.network, options.l2Token);
   for (const node of nodes) {
     const existing = options.existing?.[node];
     if (p.given.includes(node) && !existing) {
@@ -200,12 +215,27 @@ export function addL1Resources(
           signer: options.signer,
         },
       },
-      observe: () => observeContract(client, p.addresses[node], expected, existing?.codeHash as Hex | undefined),
+      observe: async () => {
+        const observed = await observeContract(
+          client,
+          p.addresses[node],
+          expected,
+          existing?.codeHash as Hex | undefined,
+        );
+        if (node !== 'portalFactory' || !observed.complete) {
+          return observed;
+        }
+        const mismatch = await factoryPortalMismatch(client, i, p.addresses);
+        return mismatch ? { ...observed, blocked: mismatch } : observed;
+      },
       ...(existing
         ? {}
         : {
             apply: async () => {
-              await applyTupleContract(await options.clients(), p, node);
+              const clients = await options.clients();
+              await (node === 'portal'
+                ? applyPortal(clients, i, options.l2Token, p.addresses)
+                : applyTupleContract(clients, p, node));
             },
           }),
     });

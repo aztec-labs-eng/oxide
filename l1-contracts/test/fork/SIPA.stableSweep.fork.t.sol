@@ -53,7 +53,6 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     vm.startPrank(OWNER);
     sipaFactory.bless(address(depositSIPAImplementation));
     sipaFactory.bless(address(registrationSIPAImplementation));
-    daiPortal.initialize(L2_PORTAL);
     vm.stopPrank();
 
     registrationController = new RegistrationController(
@@ -210,8 +209,6 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
 
   function test_GivenNonMainnetChainWithAPortalForUsdc_WhenDeposited_ThenDirectPathWins() external {
     OxidePortal usdcPortal = _buildPortal(address(USDC));
-    vm.prank(OWNER);
-    usdcPortal.initialize(L2_PORTAL);
     uint256 threePoolUsdcBefore = USDC.balanceOf(address(THREE_POOL));
     vm.chainId(31_337);
 
@@ -225,8 +222,6 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
 
   function test_GivenAUsdcPortal_WhenTheSwapSettlesInDai_ThenReverts() external {
     OxidePortal usdcPortal = _buildPortal(address(USDC));
-    vm.prank(OWNER);
-    usdcPortal.initialize(L2_PORTAL);
     DepositSIPA freshImplementation = new DepositSIPA(IOxidePortal(address(usdcPortal)), DEPOSIT_FEE);
     DepositSIPA sipa = _sipaOf(address(freshImplementation));
     deal(address(USDC), address(sipa), AMOUNT_6DEC);

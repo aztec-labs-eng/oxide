@@ -58,7 +58,6 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
   }
 
   function _setupEpoch() internal {
-    _initialize();
     _registerSigner();
     rollup.setCheckpoint(EPOCH_START - 1, bytes32(0), CLAIM_EPOCH - 1);
     for (uint256 c = EPOCH_START; c <= EPOCH_END; c++) {

@@ -14,11 +14,7 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     _freeze();
   }
 
-  function test_GivenFreezeEpochWithdrawal_WhenWithdrawIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-frozen")
-  {
+  function test_GivenFreezeEpochWithdrawal_WhenWithdrawIsCalled() external givenTeeIsRegistered("tee-frozen") {
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 4;
     _freezeFreezeEpoch(2);
@@ -44,7 +40,6 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
 
   function test_GivenConsumeDepthPastFreezeCount_WhenWithdrawIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-deep")
   {
     WithdrawParams memory p = _defaultWithdrawParams();
@@ -58,11 +53,7 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     _withdrawFrozen(p, 3, 0, path, sig);
   }
 
-  function test_GivenEpochAfterFreezeEpoch_WhenWithdrawIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-frozen-epoch")
-  {
+  function test_GivenEpochAfterFreezeEpoch_WhenWithdrawIsCalled() external givenTeeIsRegistered("tee-frozen-epoch") {
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 5;
     _freezeFreezeEpoch(1);
@@ -76,7 +67,6 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
 
   function test_GivenCheckpointAfterFreeze_WhenWithdrawIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-checkpoint")
   {
     WithdrawParams memory p = _defaultWithdrawParams();
@@ -93,7 +83,6 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
 
   function test_GivenEpochBeforeFreezeEpoch_WhenWithdrawIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-previous-epoch")
   {
     WithdrawParams memory p = _defaultWithdrawParams();
@@ -114,11 +103,7 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     assertEq(numCheckpointsInEpoch, 7);
   }
 
-  function test_GivenAmountExceedsTxLimit_WhenWithdrawIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-frozen-over-cap")
-  {
+  function test_GivenAmountExceedsTxLimit_WhenWithdrawIsCalled() external givenTeeIsRegistered("tee-frozen-over-cap") {
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 4;
     p.amount = TX_AMOUNT_CAP + 1;
@@ -133,7 +118,6 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
 
   function test_GivenPortalWasFrozenAfterRollupReplacement_WhenWithdrawIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-replaced-rollup")
     givenRollupIsNonCanonical
   {
@@ -159,7 +143,6 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
 
   function test_GivenMessageOnlyUnderPostFreezeRoot_WhenWithdrawIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-root")
   {
     WithdrawParams memory p = _defaultWithdrawParams();
@@ -179,7 +162,6 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
 
   function test_GivenFreezeEpochWithdrawalAlreadyClaimed_WhenWithdrawIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-replay")
   {
     WithdrawParams memory p = _defaultWithdrawParams();

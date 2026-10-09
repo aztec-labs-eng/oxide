@@ -13,6 +13,7 @@ const ADOPTED_PORTAL = A(0xbeef);
 const ADOPTED_TOKEN = A(0xcafe);
 const CODE_HASH: Hex = `0x${'11'.repeat(32)}`;
 const ENCLAVE_PCR0 = 'ab'.repeat(48);
+const L2_TOKEN: Hex = `0x${'22'.repeat(32)}`;
 
 let l2Inputs: { name: string; symbol: string; decimals: number } | undefined;
 
@@ -30,6 +31,7 @@ jest.unstable_mockModule('./claim_fpc.js', () => ({
   deriveClaimFpcAddress: () => Promise.resolve(`0x${'ab'.repeat(32)}`),
 }));
 jest.unstable_mockModule('./l2_tuple.js', () => ({
+  l2TokenResourceId: (version: string) => `labels/${version}/l2/token`,
   predictL2Tuple: (inputs: typeof l2Inputs) => {
     l2Inputs = inputs;
     return Promise.resolve({ inputs, token: { instance: {} }, broadcaster: { instance: {} } });
@@ -104,8 +106,8 @@ describe('a label that adopts a portal', () => {
     const environment: TupleInputs = { ...resolved.inputs, token: spec.l1.token.address as Address };
     expect(
       moved(
-        tupleImmutables(resolved.inputs, resolved.predicted, resolved.network),
-        tupleImmutables(environment, resolved.predicted, resolved.network),
+        tupleImmutables(resolved.inputs, resolved.predicted, resolved.network, L2_TOKEN),
+        tupleImmutables(environment, resolved.predicted, resolved.network, L2_TOKEN),
       ),
     ).toEqual([
       'depositSubsidy.TOKEN',
@@ -137,7 +139,7 @@ describe('a label without an adopted portal', () => {
     expect(resolved.inputs.token).toBe(spec.l1.token.address);
     expect(resolved.network.tokenDecimals).toBe(18);
     expect(l2Inputs).toMatchObject({ name: 'Environment', symbol: 'ENV', decimals: 18 });
-    expect(tupleImmutables(resolved.inputs, resolved.predicted, resolved.network).portal.UNDERLYING).toBe(
+    expect(tupleImmutables(resolved.inputs, resolved.predicted, resolved.network, L2_TOKEN).portal.UNDERLYING).toBe(
       spec.l1.token.address,
     );
   });

@@ -5,9 +5,6 @@ library Errors {
   error Caps__TxLimitSurpassed();
   error Caps__GlobalLimitSurpassed();
 
-  error OxidePortal__AlreadyInitialized();
-  error OxidePortal__Uninitialized();
-  error OxidePortal__ZeroL2Portal();
   error OxidePortal__ZeroRecipientCommitment();
   error OxidePortal__ZeroAmount();
   error OxidePortal__WithdrawalAlreadyClaimed();
@@ -61,4 +58,7 @@ library Errors {
   error TeeRegistry__ZeroNitroValidator();
   error TeeRegistry__ZeroInbox();
   error TeeRegistry__CertManagerMismatch();
+
+  error PortalFactory__RollupVersionMismatch();
+  error PortalFactory__ZeroL2Token();
 }

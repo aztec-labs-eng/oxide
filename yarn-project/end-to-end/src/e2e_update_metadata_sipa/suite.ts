@@ -271,7 +271,7 @@ export function describeMetadataMigration(
       expect(await source.getPrivateBalance(sourceRecipient)).toBe(userFundsAmount);
       expect(await source.getPortalBalance()).toBe(userFundsAmount);
       if (rollup === 'new') {
-        await harness.freezeAsNonOwner(source);
+        await harness.freezeAfterRollupChange(source);
       }
 
       if (funding === 'refund') {

@@ -6,4 +6,8 @@ contract OxidePortalConstructorTest is OxidePortalBase {
   function test_WhenDeployed_ThenStoresTheTeeRegistry() external view {
     assertEq(address(portal.TEE_REGISTRY()), address(teeRegistry));
   }
+
+  function test_WhenDeployed_ThenReadsTheL2TokenFromItsDeployer() external view {
+    assertEq(portal.L2_PORTAL(), L2_PORTAL);
+  }
 }

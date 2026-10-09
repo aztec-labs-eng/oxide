@@ -26,11 +26,6 @@ export const OxidePortalEventsAbi = [
   },
   {
     type: 'event',
-    name: 'Initialized',
-    inputs: [{ name: 'l2Portal', type: 'bytes32', indexed: false }],
-  },
-  {
-    type: 'event',
     name: 'Frozen',
     inputs: [
       { name: 'checkpointNumber', type: 'uint256', indexed: true },

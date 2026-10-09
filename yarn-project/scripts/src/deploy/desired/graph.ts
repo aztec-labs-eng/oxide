@@ -75,7 +75,7 @@ export async function resolveGraph(
         );
       }
       const l1 = ids.get(version)!;
-      const l2 = await addL2Resources(resources, context, label, l1.contracts.portal, networkIds.get(version)!);
+      const l2 = await addL2Resources(resources, context, label, networkIds.get(version)!, l1.contracts.portalFactory);
       l2s.set(version, l2);
       const dependencies = [
         l1.teeRegistry,
@@ -88,7 +88,6 @@ export async function resolveGraph(
       const fleet = await addFleetActions(resources, context, label, {
         artifacts,
         infrastructureId: cloud.id,
-        l1PortalId: l1.contracts.portal,
         dependencies,
       });
       fleets.set(version, fleet);

@@ -18,16 +18,7 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     _;
   }
 
-  function test_revertsWhenPortalIsNotInitialized() external {
-    WithdrawParams memory p = _defaultWithdrawParams();
-    bytes memory proof = hex"c0ffee";
-    bytes memory sig;
-
-    vm.expectRevert(Errors.OxidePortal__Uninitialized.selector);
-    _refundUnprocessedDeposit(p, DEFAULT_SILOED_NULLIFIER, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, proof, sig);
-  }
-
-  function test_revertsWhenPortalIsNotFrozen() external givenPortalIsInitialized {
+  function test_revertsWhenPortalIsNotFrozen() external {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     bytes memory sig = "";
@@ -36,7 +27,7 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     _refundUnprocessedDeposit(p, DEFAULT_SILOED_NULLIFIER, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, proof, sig);
   }
 
-  function test_revertsWhenGivenZeroNullifier() external givenPortalIsInitialized givenPortalIsFrozen {
+  function test_revertsWhenGivenZeroNullifier() external givenPortalIsFrozen {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     bytes memory sig = "";
@@ -47,7 +38,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
   function test_revertsOnDoubleSpend()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unprocessed-replay")
     givenDepositIsRecorded(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX)
     givenPortalIsFrozen
@@ -82,7 +72,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
   function test_revertsWhenAmountExceedsTxLimit()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unprocessed-over-cap")
     givenPortalIsFrozen
   {
@@ -103,7 +92,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
   function test_revertsOnDoubleSpendViaFrozenDepositPath()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unprocessed-cross-path-replay")
     givenDepositIsRecorded(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX)
     givenPortalIsFrozen
@@ -134,7 +122,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
   function test_revertsOnSignatureFromUnregisteredTEE()
     external
-    givenPortalIsInitialized
     givenDepositIsRecorded(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX)
     givenPortalIsFrozen
   {
@@ -163,7 +150,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
   function test_cannotReplayAuthSignatureFromFrozenDepositPath()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unprocessed-wrong-domain")
     givenDepositIsRecorded(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX)
     givenPortalIsFrozen
@@ -190,7 +176,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
   function test_refundUnprocessedDepositHappyPath()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unprocessed")
     givenDepositIsRecorded(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX)
     givenPortalIsFrozen
@@ -240,7 +225,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
   function test_GivenProcessorTip_WhenRefundUnprocessedDepositIsCalled_ThenCallerReceivesTip()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unprocessed-tip")
     givenDepositIsRecorded(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX)
     givenPortalIsFrozen
@@ -276,7 +260,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
   function test_revertsWhenDepositMessageIsUnknown()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unprocessed-unknown-message")
     givenPortalIsFrozen
   {
@@ -285,7 +268,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
   function test_revertsWhenUnrecordedMessageClaimsIndexZero()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unprocessed-unknown-index-zero")
     givenPortalIsFrozen
   {
@@ -294,7 +276,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
   function test_revertsWhenMessageHashIsRecordedForAnotherDeposit()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unprocessed-other-hash")
     givenDepositIsRecorded(bytes32(uint256(0xDEAD)), DEFAULT_MESSAGE_LEAF_INDEX)
     givenPortalIsFrozen
@@ -304,7 +285,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
   function test_revertsWhenMessageLeafIndexIsAboveTheRecord()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unprocessed-index-above")
     givenDepositIsRecorded(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX)
     givenPortalIsFrozen
@@ -314,7 +294,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
   function test_revertsWhenMessageLeafIndexIsBelowTheRecord()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unprocessed-index-below")
     givenDepositIsRecorded(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX)
     givenPortalIsFrozen
@@ -324,7 +303,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
   function test_refundsDepositRecordedAtIndexZero()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unprocessed-index-zero")
     givenDepositIsRecorded(DEFAULT_MESSAGE_HASH, 0)
     givenPortalIsFrozen

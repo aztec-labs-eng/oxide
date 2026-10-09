@@ -41,6 +41,8 @@ import {MockRegistry} from "@test/fixtures/MockRegistry.sol";
 import {MockRollup} from "@test/fixtures/MockRollup.sol";
 
 abstract contract OxidePortalBase is Test {
+  bytes32 public l2TokenBeingDeployed = L2_PORTAL;
+
   OxidePortal internal portal;
   NameRegistry internal nameRegistry;
   AccountMetadataRegistry internal metadataRegistry;
@@ -105,7 +107,6 @@ abstract contract OxidePortalBase is Test {
   bytes internal constant TEST_TEE_PCR0 =
     hex"0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30";
 
-  event Initialized(bytes32 l2Portal);
   event Frozen(
     uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, uint256 freezeCheckpointCount
   );
@@ -205,7 +206,6 @@ abstract contract OxidePortalBase is Test {
 
   function _buildPortal(address _underlying) internal returns (OxidePortal) {
     return new OxidePortal(
-      OWNER,
       teeRegistry,
       IERC20(_underlying),
       IRegistry(address(registry)),
@@ -239,11 +239,6 @@ abstract contract OxidePortalBase is Test {
     wiredInbox = IInbox(address(inbox));
   }
 
-  modifier givenPortalIsInitialized() {
-    _initialize();
-    _;
-  }
-
   modifier givenPortalIsFrozen() {
     _freeze();
     _;
@@ -259,11 +254,6 @@ abstract contract OxidePortalBase is Test {
     teePk = TEST_TEE_PK;
     _registerSigner();
     _;
-  }
-
-  function _initialize() internal {
-    vm.prank(OWNER);
-    portal.initialize(L2_PORTAL);
   }
 
   function _recordDeposit(bytes32 _messageHash, uint256 _messageLeafIndex) internal {
@@ -550,7 +540,7 @@ abstract contract OxidePortalBase is Test {
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
     publicInputs[2] = bytes32(uint256(uint160(address(portal))));
-    publicInputs[3] = portal.$l2Portal();
+    publicInputs[3] = portal.L2_PORTAL();
     publicInputs[4] = portal.$freezeArchive();
     publicInputs[5] = bytes32(_amount);
     publicInputs[6] = bytes32(uint256(uint160(_executor)));
