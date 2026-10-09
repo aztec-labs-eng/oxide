@@ -29,8 +29,8 @@ const ABSORBED_LEAF_INDEX = 1029n;
 
 /** A message that the L1 Inbox inserted. */
 interface InboxMessage {
-  hash: string;
-  index: bigint;
+  leaf: Fr;
+  l1BlockNumber: bigint;
 }
 
 function frozenTipWith(nextAvailableLeafIndex: number): BlockHeader {
@@ -54,7 +54,8 @@ describe('classifyDepositRefund', () => {
   let getBlockData: jest.Mock<ChainDataSource['getBlockData']>;
   let chain: ChainDataSource;
   let inboxMessages: InboxMessage[];
-  let getMessageSentEventByHash: jest.Mock<(hash: string, aroundL1BlockNumber: bigint) => Promise<unknown>>;
+  let getMessageSentEvents: jest.Mock<(fromBlock: bigint, toBlock: bigint) => Promise<unknown>>;
+  let finalizedL1Block: bigint;
   let inbox: DepositInbox;
 
   async function depositAt(messageLeafIndex: bigint): Promise<DepositRefundCandidate> {
@@ -90,9 +91,9 @@ describe('classifyDepositRefund', () => {
     );
   }
 
-  /** The L1 Inbox inserted the deposit message at `leafIndex`. */
-  function sendToInbox(deposit: DepositRefundCandidate, leafIndex = deposit.messageLeafIndex) {
-    inboxMessages.push({ hash: deposit.messageKey.toString(), index: leafIndex });
+  /** The L1 Inbox inserted the deposit message in the L1 block of the deposit. */
+  function sendToInbox(deposit: DepositRefundCandidate) {
+    inboxMessages.push({ leaf: deposit.messageKey, l1BlockNumber: deposit.l1BlockNumber });
   }
 
   /** The frozen L1-to-L2 message tree has the message at `leafIndex`. */
@@ -124,11 +125,18 @@ describe('classifyDepositRefund', () => {
     getBlockData = jest.fn<ChainDataSource['getBlockData']>();
     chain = { getL1ToL2MessageMembershipWitness, findLeavesIndexes, getBlockData } as unknown as ChainDataSource;
     inboxMessages = [];
-    getMessageSentEventByHash = jest.fn((hash: string) => {
-      const message = inboxMessages.find(m => m.hash === hash);
-      return Promise.resolve(message && { args: { index: message.index, leaf: Fr.fromHexString(message.hash) } });
-    });
-    inbox = { getMessageSentEventByHash } as unknown as DepositInbox;
+    getMessageSentEvents = jest.fn((fromBlock: bigint, toBlock: bigint) =>
+      Promise.resolve(
+        inboxMessages
+          .filter(m => m.l1BlockNumber >= fromBlock && m.l1BlockNumber <= toBlock)
+          .map(m => ({ args: { leaf: m.leaf } })),
+      ),
+    );
+    finalizedL1Block = 10_000n;
+    inbox = {
+      getMessageSentEvents,
+      client: { getBlock: () => Promise.resolve({ number: finalizedL1Block }) },
+    } as unknown as DepositInbox;
   });
 
   it('classifies an absorbed deposit whose nullifier the frozen tip does not have as a frozen deposit', async () => {
@@ -138,7 +146,7 @@ describe('classifyDepositRefund', () => {
     const eligibility = await classifyDepositRefund(portal, inbox, chain, deposit, archive);
 
     expect(eligibility).toEqual({ kind: 'frozen-deposit', nullifier: await nullifierOf(deposit) });
-    expect(getMessageSentEventByHash).not.toHaveBeenCalled();
+    expect(getMessageSentEvents).not.toHaveBeenCalled();
     const frozenTipHash = await frozenTip.hash();
     expect(getL1ToL2MessageMembershipWitness).toHaveBeenCalledWith(frozenTipHash, deposit.messageKey);
     expect(findLeavesIndexes).toHaveBeenCalledWith(frozenTipHash, expect.anything(), [eligibility.nullifier]);
@@ -184,7 +192,7 @@ describe('classifyDepositRefund', () => {
         nullifier,
       });
       expect(getL1ToL2MessageMembershipWitness).not.toHaveBeenCalled();
-      expect(getMessageSentEventByHash).not.toHaveBeenCalled();
+      expect(getMessageSentEvents).not.toHaveBeenCalled();
     },
   );
 
@@ -214,27 +222,36 @@ describe('classifyDepositRefund', () => {
   });
 
   // An RPC node can refuse a log read over a large block range. The Inbox message is in the transaction of the
-  // `Deposit` event, so a read near that block finds it.
-  it('reads the L1 Inbox only near the L1 block of the deposit', async () => {
+  // `Deposit` event, so a read of that block finds it.
+  it('reads the L1 Inbox only in the L1 block of the deposit', async () => {
     const deposit = await depositAt(BigInt(NEXT_AVAILABLE_LEAF_INDEX));
     sendToInbox(deposit);
 
     await classifyDepositRefund(portal, inbox, chain, deposit, archive);
 
-    expect(getMessageSentEventByHash).toHaveBeenCalledTimes(1);
-    expect(getMessageSentEventByHash).toHaveBeenCalledWith(deposit.messageKey.toString(), deposit.l1BlockNumber);
+    expect(getMessageSentEvents).toHaveBeenCalledTimes(1);
+    expect(getMessageSentEvents).toHaveBeenCalledWith(deposit.l1BlockNumber, deposit.l1BlockNumber);
   });
 
-  it.each<[string, (deposit: DepositRefundCandidate) => void]>([
-    ['does not have', () => {}],
-    ['has at another leaf index', deposit => sendToInbox(deposit, deposit.messageLeafIndex + 1n)],
-  ])('rejects an unprocessed deposit whose message the L1 Inbox %s', async (_, send) => {
+  it('rejects an unprocessed deposit whose message the L1 Inbox does not have', async () => {
     const deposit = await depositAt(BigInt(NEXT_AVAILABLE_LEAF_INDEX) + 5n);
-    send(deposit);
 
     await expect(classifyDepositRefund(portal, inbox, chain, deposit, archive)).rejects.toStrictEqual(
       new PermanentError(
-        `The L1 Inbox does not have deposit message ${deposit.messageKey} at leaf index ${deposit.messageLeafIndex} near L1 block ${deposit.l1BlockNumber}`,
+        `The L1 Inbox does not have deposit message ${deposit.messageKey} in L1 block ${deposit.l1BlockNumber}`,
+      ),
+    );
+  });
+
+  // An L1 reorg can move a deposit until its block is final, so the refusal is not a `PermanentError`.
+  it('refuses to judge an unprocessed deposit until its L1 block is final', async () => {
+    const deposit = await depositAt(BigInt(NEXT_AVAILABLE_LEAF_INDEX));
+    sendToInbox(deposit);
+    finalizedL1Block = deposit.l1BlockNumber - 1n;
+
+    await expect(classifyDepositRefund(portal, inbox, chain, deposit, archive)).rejects.toStrictEqual(
+      new Error(
+        `Deposit L1 block ${deposit.l1BlockNumber} is not final. The finalized L1 block is ${finalizedL1Block}`,
       ),
     );
   });
@@ -279,7 +296,7 @@ describe('classifyDepositRefund', () => {
     });
 
     it('when the L1 Inbox read fails', async () => {
-      getMessageSentEventByHash.mockRejectedValue(failure);
+      getMessageSentEvents.mockRejectedValue(failure);
       const deposit = await depositAt(BigInt(NEXT_AVAILABLE_LEAF_INDEX));
 
       await expect(classifyDepositRefund(portal, inbox, chain, deposit, archive)).rejects.toBe(failure);

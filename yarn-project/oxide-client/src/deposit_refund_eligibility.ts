@@ -1,7 +1,7 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
-import type { InboxContract, MessageSentLog } from '@aztec/ethereum/contracts';
+import type { InboxContract } from '@aztec/ethereum/contracts';
 import type { SiblingPath } from '@aztec/foundation/trees';
 import type { BlockHash } from '@aztec/stdlib/block';
 import { MerkleTreeId } from '@aztec/stdlib/trees';
@@ -12,8 +12,6 @@ import {
   computeDepositMessageHash,
   computeSiloedDepositMessageNullifier,
 } from '@oxide/oxide-lib/deposit_message_hashing.js';
-
-import type { Hex } from 'viem';
 
 import { type ArchiveRef, resolveFreezeArchive } from './archive_ref.js';
 import type { ChainDataSource } from './chain_data_source.js';
@@ -29,8 +27,10 @@ export type DepositPortalContext = Pick<
 export type DepositRefundPortal = DepositPortalContext &
   Pick<OxidePortalContract, 'getFreezeArchive' | 'isRefundNullifierSpent'>;
 
-/** The L1 Inbox read of {@link classifyDepositRefund}. */
-export type DepositInbox = Pick<InboxContract, 'getMessageSentEventByHash'>;
+/** The L1 reads of {@link classifyDepositRefund}: the Inbox messages of one block, and the finalized block. */
+export type DepositInbox = Pick<InboxContract, 'getMessageSentEvents'> & {
+  client: Pick<InboxContract['client'], 'getBlock'>;
+};
 
 /** An L1-to-L2 deposit as its recipient knows it: the portal `Deposit` event, the message preimage and a key. */
 export interface DepositRefundCandidate {
@@ -160,19 +160,25 @@ export async function getFrozenDepositMessageSiblingPath(
 }
 
 /**
- * True if the L1 Inbox inserted the deposit message at its leaf index. The portal checks the same before it refunds an
- * unprocessed deposit. The log read covers only the L1 blocks near the deposit block, because an RPC node can refuse a
- * log read over a large block range.
+ * True if the L1 Inbox inserted the deposit message in the L1 block of the deposit. The portal checks Inbox membership
+ * before it refunds an unprocessed deposit. The message key commits to the leaf index, so the key alone identifies the
+ * message. The log read covers only that block, so no RPC node refuses its block range. Throws an `Error`, not a
+ * `PermanentError`, while the block is not final, because an L1 reorg can still move the deposit.
  */
 async function isInInbox(
   inbox: DepositInbox,
-  deposit: Pick<DepositRefundCandidate, 'messageKey' | 'messageLeafIndex' | 'l1BlockNumber'>,
+  deposit: Pick<DepositRefundCandidate, 'messageKey' | 'l1BlockNumber'>,
 ): Promise<boolean> {
-  const log: MessageSentLog | undefined = await inbox.getMessageSentEventByHash(
-    deposit.messageKey.toString() as Hex,
-    deposit.l1BlockNumber,
-  );
-  return log?.args.index === deposit.messageLeafIndex;
+  const [finalized, logs] = await Promise.all([
+    inbox.client.getBlock({ blockTag: 'finalized' }),
+    inbox.getMessageSentEvents(deposit.l1BlockNumber, deposit.l1BlockNumber),
+  ]);
+  if (deposit.l1BlockNumber > finalized.number) {
+    throw new Error(
+      `Deposit L1 block ${deposit.l1BlockNumber} is not final. The finalized L1 block is ${finalized.number}`,
+    );
+  }
+  return logs.some(log => log.args.leaf.equals(deposit.messageKey));
 }
 
 /**
@@ -180,7 +186,8 @@ async function isInInbox(
  * after the freeze. The portal accepts a deposit refund only at the freeze archive. At that archive, the result is
  * `frozen-deposit` or `unprocessed-deposit` only when the refund circuit and the portal accept the deposit, apart from
  * the authorization and the enclave signature. To classify many deposits, resolve the freeze archive once and give it
- * as `archive`. A failed read throws.
+ * as `archive`. A failed read throws. An unprocessed deposit needs a final L1 block. Before that, this throws an
+ * `Error`, which callers can retry.
  */
 export async function classifyDepositRefund(
   portal: DepositRefundPortal,
@@ -202,7 +209,7 @@ export async function classifyDepositRefund(
   if (!isAbsorbedAtFrozenTip(frozenTip, deposit.messageLeafIndex)) {
     if (!(await isInInbox(inbox, deposit))) {
       throw new PermanentError(
-        `The L1 Inbox does not have deposit message ${deposit.messageKey} at leaf index ${deposit.messageLeafIndex} near L1 block ${deposit.l1BlockNumber}`,
+        `The L1 Inbox does not have deposit message ${deposit.messageKey} in L1 block ${deposit.l1BlockNumber}`,
       );
     }
     return { kind: 'unprocessed-deposit', nullifier };
