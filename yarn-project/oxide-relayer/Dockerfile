@@ -98,7 +98,8 @@ COPY --from=builder /repo/yarn-project /repo/yarn-project
 RUN mkdir /data
 VOLUME /data
 
-# The release workflow sets these; other builds keep the defaults.
+# Formal release builds set these. Environment deployment builds intentionally keep the stable defaults so
+# commit provenance does not change otherwise identical runtime bytes; their ECR tags and receipts record it.
 ARG OXIDE_RELAYER_VERSION=dev
 ARG GIT_SHA=unknown
 ENV OXIDE_RELAYER_VERSION=${OXIDE_RELAYER_VERSION}

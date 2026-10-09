@@ -20,8 +20,7 @@ source deployer/bash/shared/image_build_cache.sh
 image_build_cache_args relayer
 docker buildx build --platform linux/amd64 --provenance=false --sbom=false --load \
   "${IMAGE_BUILD_CACHE_FROM_ARGS[@]}" "${IMAGE_BUILD_CACHE_TO_ARGS[@]}" \
-  --file yarn-project/oxide-relayer/Dockerfile --build-arg "GIT_SHA=$commit" \
-  --build-arg "OXIDE_RELAYER_VERSION=${commit:0:12}" --iidfile "$out/relayer-image-id" \
+  --file yarn-project/oxide-relayer/Dockerfile --iidfile "$out/relayer-image-id" \
   --metadata-file "$out/relayer-image-metadata.json" \
   --tag "$tag" .
 build_id=$(cat "$out/relayer-image-id")

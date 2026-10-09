@@ -71,16 +71,6 @@ export function publishResolverImage(args: string[]): void {
     run('docker', ['image', 'inspect', localTag, '--format', '{{.Id}}']).stdout.trim() === localId,
     'local Docker image changed after build',
   );
-  requireValue(
-    run('docker', [
-      'image',
-      'inspect',
-      localTag,
-      '--format',
-      '{{index .Config.Labels "org.opencontainers.image.revision"}}',
-    ]).stdout.trim() === sourceCommit,
-    'resolver image source label does not match',
-  );
 
   const repositories = aws(['ecr', 'describe-repositories', '--repository-names', repository]).repositories;
   requireValue(Array.isArray(repositories) && repositories.length === 1, 'ECR repository was not found');

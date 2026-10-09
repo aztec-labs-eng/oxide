@@ -28,16 +28,6 @@ export function publishRelayerImage(args: string[]): void {
     run('docker', ['image', 'inspect', tagLocal, '--format', '{{.Id}}']).stdout.trim() === localId,
     'local image changed since build',
   );
-  requireValue(
-    run('docker', [
-      'image',
-      'inspect',
-      tagLocal,
-      '--format',
-      '{{index .Config.Labels "org.opencontainers.image.revision"}}',
-    ]).stdout.trim() === commit,
-    'image source label differs',
-  );
   const match = /^([0-9]{12}\.dkr\.ecr\.([a-z0-9-]+)\.amazonaws\.com)\/([a-zA-Z0-9][a-zA-Z0-9._/-]*)$/.exec(
     repositoryUri,
   );
