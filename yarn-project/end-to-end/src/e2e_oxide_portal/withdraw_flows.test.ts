@@ -1,7 +1,7 @@
 import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
-import { chunkRecoveryData, encodeRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
+import { chunkRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
 
 import { jest } from '@jest/globals';
 import { randomBytes } from 'node:crypto';
@@ -126,7 +126,7 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
         })
         .submit(bob);
       expect(withdrawals).toHaveLength(1);
-      expect(chunkRecoveryData(encodeRecoveryData(withdrawals[0])).length).toBeGreaterThan(1);
+      expect(chunkRecoveryData(withdrawals[0]).length).toBeGreaterThan(1);
 
       const recovered = await portal.recoverWithdrawals(bob, receipt.txHash);
       expect(recovered).toHaveLength(1);

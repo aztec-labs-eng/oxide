@@ -5,7 +5,7 @@ import type { EventMetadataDefinition } from '@aztec-labs/stdlib/abi';
 import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
-import { assembleRecoveryData, decodeRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
+import { assembleRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
 
 import type { ChainDataSource } from './chain_data_source.js';
 import type { SubmittedWithdrawal } from './submitted_withdrawal.js';
@@ -79,8 +79,7 @@ async function recoverTxGroup(
     throw new Error(`Tx effect not found for hash ${txHash}`);
   }
   const recovered: RecoveredWithdrawal[] = [];
-  for (const encoded of assembled) {
-    const { finalizationData, meta } = decodeRecoveryData(encoded);
+  for (const { finalizationData, meta } of assembled) {
     const withdrawal = { txHash, finalizationData };
     const { withdrawalIndex } = await verifyWithdrawalInTx(args.chain, args.portal, withdrawal, effect);
     if (recovered.some(other => other.withdrawalIndex === withdrawalIndex)) {

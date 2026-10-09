@@ -14,7 +14,7 @@ import { TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG } from '@oxide/oxide-lib/oxide_con
 import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import { type WithdrawalFinalizationData, toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
-import { chunkRecoveryData, encodeRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
+import { chunkRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
 
 import { beforeAll, describe, expect, it } from '@jest/globals';
 
@@ -67,8 +67,7 @@ async function effectFor(withdrawals: WithdrawalFinalizationData[]): Promise<TxE
 function eventsFor(txHash: TxHash, withdrawals: WithdrawalFinalizationData[]) {
   const events = [];
   for (const w of withdrawals) {
-    const encoded = encodeRecoveryData({ finalizationData: w, meta: Buffer.alloc(0) });
-    for (const chunk of chunkRecoveryData(encoded)) {
+    for (const chunk of chunkRecoveryData({ finalizationData: w, meta: Buffer.alloc(0) })) {
       events.push({
         event: { fields: chunk.map(f => f.toBigInt()) },
         metadata: { txHash, l2BlockNumber: BlockNumber(1), l2BlockHash: BlockHash.ZERO },

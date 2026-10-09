@@ -15,7 +15,7 @@ import type { Capsule, SimulationStats, TxReceipt } from '@aztec-labs/stdlib/tx'
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import type { TokenOperation } from '@oxide/oxide-lib/types.js';
 import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
-import { chunkRecoveryData, encodeRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
+import { chunkRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
 
 import {
   buildNoteSignatureCapsules,
@@ -134,7 +134,7 @@ function buildWithdrawCalls(
   authwitNonce: Fr,
   finalizationData: WithdrawalFinalizationData,
 ): TokenCalls {
-  const [firstChunk, ...otherChunks] = chunkRecoveryData(encodeRecoveryData(buildRecoveryData(op, finalizationData)));
+  const [firstChunk, ...otherChunks] = chunkRecoveryData(buildRecoveryData(op, finalizationData));
   return {
     spendCall: contract.methods.withdraw(
       op.from,

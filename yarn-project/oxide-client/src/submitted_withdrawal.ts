@@ -5,11 +5,7 @@ import { MAX_PRIVATE_LOGS_PER_TX } from '@aztec-labs/constants';
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { type SignTokenOperationOutput, type TokenOperation, ZERO_K1_NOTE_SIGNATURE } from '@oxide/oxide-lib/types.js';
 import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
-import {
-  type WithdrawalRecoveryData,
-  chunkRecoveryData,
-  encodeRecoveryData,
-} from '@oxide/oxide-lib/withdrawal_recovery_data.js';
+import { type WithdrawalRecoveryData, chunkRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
 
 import type { WithdrawOperation } from './l2_operations.js';
 import type { WithdrawalInTx } from './withdrawal_in_tx.js';
@@ -37,7 +33,7 @@ export function buildSimulationFinalizationData(op: WithdrawOperation): Withdraw
   };
 }
 
-/** The recovery data that the token emits for `op`, in the default format. */
+/** The recovery data that the token emits for `op`. */
 export function buildRecoveryData(
   op: WithdrawOperation,
   finalizationData: WithdrawalFinalizationData,
@@ -51,8 +47,7 @@ export function buildRecoveryData(
  */
 export function assertRecoveryChunksFitInTx(withdrawOps: WithdrawOperation[]): void {
   const chunkCount = withdrawOps.reduce((sum, op) => {
-    const encoded = encodeRecoveryData(buildRecoveryData(op, buildSimulationFinalizationData(op)));
-    return sum + chunkRecoveryData(encoded).length;
+    return sum + chunkRecoveryData(buildRecoveryData(op, buildSimulationFinalizationData(op))).length;
   }, 0);
   if (chunkCount > MAX_PRIVATE_LOGS_PER_TX) {
     throw new Error(

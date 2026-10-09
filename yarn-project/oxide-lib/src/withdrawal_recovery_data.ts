@@ -18,10 +18,9 @@ const RECOVERY_HEADER_BYTES = 3;
 const RECOVERY_VERSION = 1;
 
 /**
- * Encrypted to the owner: a fallback for when no relayer finalizes the withdrawal. The content is app-defined; this
- * module implements the default, the complete finalization data and the app's `meta`. The token emits it in
- * `WithdrawalRecoveryChunk` events: `withdraw` emits the first chunk, and each `emit_withdrawal_recovery_chunk` call
- * right after it in the batch emits one more.
+ * Encrypted to the owner: a fallback for when no relayer finalizes the withdrawal. It holds the complete finalization
+ * data and the app's `meta`. The token emits it in `WithdrawalRecoveryChunk` events: `withdraw` emits the first chunk,
+ * and each `emit_withdrawal_recovery_chunk` call right after it in the batch emits one more.
  */
 export interface WithdrawalRecoveryData {
   finalizationData: WithdrawalFinalizationData;
@@ -29,25 +28,9 @@ export interface WithdrawalRecoveryData {
   meta: Buffer;
 }
 
-/** Encode the recovery data, without its header. */
-export function encodeRecoveryData(data: WithdrawalRecoveryData): Buffer {
-  const body = Buffer.concat([encodeFinalizationData(data.finalizationData), encodeLengthPrefixed(data.meta)]);
-  assertRecoveryBodyFits(body.length);
-  return body;
-}
-
-export function decodeRecoveryData(body: Buffer): WithdrawalRecoveryData {
-  const reader = new BufferReader(body);
-  const data = { finalizationData: decodeFinalizationData(reader), meta: reader.readBytes(reader.readUInt16()) };
-  if (!reader.isEmpty()) {
-    throw new Error('Trailing bytes in withdrawal recovery data.');
-  }
-  return data;
-}
-
-/** Split the encoded recovery data into the chunks of its `WithdrawalRecoveryChunk` events. */
-export function chunkRecoveryData(body: Buffer): Fr[][] {
-  const bytes = withRecoveryHeader(body);
+/** Split the recovery data into the chunks of its `WithdrawalRecoveryChunk` events. */
+export function chunkRecoveryData(data: WithdrawalRecoveryData): Fr[][] {
+  const bytes = withRecoveryHeader(encodeRecoveryBody(data));
   const chunks: Fr[][] = [];
   for (let offset = 0; offset < bytes.length; offset += RECOVERY_CHUNK_BYTES) {
     chunks.push(packBytesToFields(bytes.subarray(offset, offset + RECOVERY_CHUNK_BYTES), RECOVERY_CHUNK_FIELDS));
@@ -55,12 +38,9 @@ export function chunkRecoveryData(body: Buffer): Fr[][] {
   return chunks;
 }
 
-/**
- * Read all chunks of one transaction, token, and owner, in event order. Returns the encoded recovery data of each
- * withdrawal, without its header.
- */
-export function assembleRecoveryData(chunks: Fr[][]): Buffer[] {
-  const assembled: Buffer[] = [];
+/** Read all chunks of one transaction, token, and owner, in event order. Returns the recovery data of each withdrawal. */
+export function assembleRecoveryData(chunks: Fr[][]): WithdrawalRecoveryData[] {
+  const assembled: WithdrawalRecoveryData[] = [];
   for (let i = 0; i < chunks.length; ) {
     const encodedLength = RECOVERY_HEADER_BYTES + readRecoveryBodyLength(unpackChunk(chunks[i]));
     const chunkCount = Math.ceil(encodedLength / RECOVERY_CHUNK_BYTES);
@@ -71,20 +51,29 @@ export function assembleRecoveryData(chunks: Fr[][]): Buffer[] {
     if (bytes.subarray(encodedLength).some(byte => byte !== 0)) {
       throw new Error('Withdrawal recovery data has non-zero padding.');
     }
-    assembled.push(bytes.subarray(RECOVERY_HEADER_BYTES, encodedLength));
+    assembled.push(decodeRecoveryBody(bytes.subarray(RECOVERY_HEADER_BYTES, encodedLength)));
     i += chunkCount;
   }
   return assembled;
 }
 
-function assertRecoveryBodyFits(bodyLength: number): void {
-  if (bodyLength > 0xffff) {
-    throw new Error('Withdrawal recovery data must fit in 65535 bytes.');
+function encodeRecoveryBody(data: WithdrawalRecoveryData): Buffer {
+  return Buffer.concat([encodeFinalizationData(data.finalizationData), encodeLengthPrefixed(data.meta)]);
+}
+
+function decodeRecoveryBody(body: Buffer): WithdrawalRecoveryData {
+  const reader = new BufferReader(body);
+  const data = { finalizationData: decodeFinalizationData(reader), meta: reader.readBytes(reader.readUInt16()) };
+  if (!reader.isEmpty()) {
+    throw new Error('Trailing bytes in withdrawal recovery data.');
   }
+  return data;
 }
 
 function withRecoveryHeader(body: Buffer): Buffer {
-  assertRecoveryBodyFits(body.length);
+  if (body.length > 0xffff) {
+    throw new Error('Withdrawal recovery data must fit in 65535 bytes.');
+  }
   const header = Buffer.alloc(RECOVERY_HEADER_BYTES);
   header.writeUInt8(RECOVERY_VERSION, 0);
   header.writeUInt16BE(body.length, 1);
