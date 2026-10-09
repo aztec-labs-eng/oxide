@@ -43,6 +43,26 @@ export const READ_PATH_RUNS: readonly { readFrom: ReadPath; portals: 'all' | 'fi
 ];
 
 /**
+ * The read paths that a run tests. With no filter, a run tests every read path. A filter is for local runs and CI
+ * shards. A read path that the migration tests do not have fails, so a typo never turns into a run that tests nothing.
+ */
+export function selectReadPathRuns(filter: string | undefined): typeof READ_PATH_RUNS {
+  if (filter === undefined || filter === '') {
+    return READ_PATH_RUNS;
+  }
+  const readPaths = filter.split(',').map(readFrom => readFrom.trim());
+  return readPaths.map(readFrom => {
+    const run = READ_PATH_RUNS.find(r => r.readFrom === readFrom);
+    if (!run) {
+      throw new Error(
+        `The migration tests have no read path ${readFrom}. They have: ${READ_PATH_RUNS.map(r => r.readFrom).join(', ')}`,
+      );
+    }
+    return run;
+  });
+}
+
+/**
  * The recovery flows of each migration kind, with distinct amounts so that a mixed-up payout cannot match. Each
  * amount stays under the per-transaction deposit cap of every source version (about 2,000 tokens on Aztec v5).
  */

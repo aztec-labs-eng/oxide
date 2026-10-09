@@ -20,11 +20,11 @@ import {
 } from '@oxide/l1-contracts';
 import type { Result } from '@oxide/migration-lib/protocol.js';
 import {
-  READ_PATH_RUNS,
   type RequiredScenario,
   ScenarioChecklist,
   noteCount,
   requiredScenarios,
+  selectReadPathRuns,
 } from '@oxide/migration-lib/scenarios.js';
 import {
   checkAztecVersionBump,
@@ -87,6 +87,7 @@ const TIMEOUT = 40 * 60_000;
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const SOURCE_LIST = parseSourceList(JSON.parse(readFileSync(join(REPO_ROOT, 'migration/sources.json'), 'utf8')));
 const SOURCES = selectSources(SOURCE_LIST, process.env.OXIDE_MIGRATION_SOURCES);
+const READ_PATH_RUNS = selectReadPathRuns(process.env.OXIDE_MIGRATION_READ_PATHS);
 const RUN_DIR = process.env.OXIDE_MIGRATION_LOG_DIR ?? join(tmpdir(), `oxide-migration-${Date.now()}`);
 const ARTIFACT_BASE_URL = process.env.OXIDE_MIGRATION_ARTIFACT_BASE_URL ?? SOURCE_LIST.artifactBaseUrl;
 const CACHE_DIR = process.env.OXIDE_MIGRATION_CACHE_DIR ?? join(homedir(), '.cache', 'oxide-migration');

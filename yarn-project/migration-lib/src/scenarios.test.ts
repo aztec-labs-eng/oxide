@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { type RecoveryCatalog, ScenarioChecklist, requiredScenarios } from './scenarios.js';
+import { type RecoveryCatalog, ScenarioChecklist, requiredScenarios, selectReadPathRuns } from './scenarios.js';
 
 const CATALOG: RecoveryCatalog = {
   'inter-rollup': [
@@ -46,6 +46,20 @@ describe('requiredScenarios', () => {
     expect(() => requiredScenarios({ kind: 'intra-rollup', portals: ['dai'] }, 'live-node', CATALOG)).toThrow(
       /intra-rollup/,
     );
+  });
+});
+
+describe('selectReadPathRuns', () => {
+  it('selects every read path without a filter', () => {
+    expect(selectReadPathRuns(undefined).map(r => r.readFrom)).toEqual(['live-node', 'snapshot']);
+  });
+
+  it('selects the named read paths', () => {
+    expect(selectReadPathRuns('snapshot').map(r => r.readFrom)).toEqual(['snapshot']);
+  });
+
+  it('fails on a read path that the migration tests do not have', () => {
+    expect(() => selectReadPathRuns('typo')).toThrow(/no read path typo/);
   });
 });
 
