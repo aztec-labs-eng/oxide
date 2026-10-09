@@ -2,13 +2,13 @@
 
 ## Deposit subsidy
 
-[DepositSubsidy.sol](./DepositSubsidy.sol) implements the [deposit subsidy](../../../engineering-design-docs/relayer.md#deposit-subsidy). This section tells where its gas figures come from and how the tests measure them.
+[DepositSubsidy.sol](./DepositSubsidy.sol) implements the [deposit subsidy](../../../engineering-design-docs/subsidy.md#deposit-subsidy). This section tells where its gas figures come from and how the tests measure them.
 
 ### Measurement
 
 Forge gives no transaction receipt. Thus [RelayerTransaction.sol](../../test/periphery/RelayerTransaction.sol) calculates `gasUsed` of a relayer transaction from `vm.lastCallGas`, with the base gas, the calldata gas and the refund, as the EVM does.
 
-[DepositSubsidy.executorPath.t.sol](../../test/periphery/DepositSubsidy.executorPath.t.sol) sends each kind of relayer transaction through the real executor, subsidy, SIPA and portal. It checks that `subsidyGas` is at most `gasUsed`, and at most 2,000 gas (`UNDERPAY_TOLERANCE`) below it. This calibrates `EXECUTOR_PATH_GAS` and checks the refund constants. The difference is part of `unpricedGas` in [Why liveness holds](../../../engineering-design-docs/relayer.md#why-liveness-holds).
+[DepositSubsidy.executorPath.t.sol](../../test/periphery/DepositSubsidy.executorPath.t.sol) sends each kind of relayer transaction through the real executor, subsidy, SIPA and portal. It checks that `subsidyGas` is at most `gasUsed`, and at most 2,000 gas (`UNDERPAY_TOLERANCE`) below it. This calibrates `EXECUTOR_PATH_GAS` and checks the refund constants. The difference is part of `profitCoveredGas` in [When liveness holds](../../../engineering-design-docs/subsidy.md#when-liveness-holds).
 
 Forge can make the storage of an account cold again, but not the account. Thus each check sends its transaction before any other step of the test touches the accounts of that transaction.
 
@@ -20,7 +20,7 @@ The `e2e_deposit_subsidy` ladder checks each payment against the gas in the rece
 
 No contract can read the EIP-3529 refund of its transaction. Thus the subsidy subtracts a constant for each slot that a sweep clears or restores. The tests in [Measurement](#measurement) compare these constants with the refund that forge counts.
 
-The subsidy does not subtract a refund of 4,800 gas in two cases. In these cases, `subsidyGas` can be more than `gasUsed`, which [Why no farming holds](../../../engineering-design-docs/relayer.md#why-no-farming-holds) does not allow:
+The subsidy does not subtract a refund of 4,800 gas in two cases. In these cases, `subsidyGas` can be more than `gasUsed`, which [Why farming is prevented](../../../engineering-design-docs/subsidy.md#why-farming-is-prevented) does not allow:
 - The payment that empties the subsidy's balance. This occurs once for each top-up.
 - A metadata update that clears a field of the user record. This occurs for each cleared field.
 

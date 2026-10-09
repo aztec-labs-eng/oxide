@@ -40,8 +40,7 @@ Hence we do not need to worry about relaying liveness, and a relayer can treat e
 Given this competition, and given that relaying is permissionless, the relayer needs to protect itself against reverts.
 This is achieved by:
 - relaying the operations via an `OperationExecutor` contract that reverts when the payout does not cover the gas cost (see [Payout and profit](#payout-and-profit)).
-- capping the priority fee at the most that the Oxide subsidies pay for (`MAX_PRIORITY_FEE_WEI`, 0.1 gwei), so a subsidized operation does not leave the relayer paying for the rest of its tip.
-- sending each operation from a code-free EOA, one operation in each transaction, through the `OperationExecutor`. The deposit subsidy pays for the whole transaction of such a sweep, and pays nothing if a contract or a delegated EOA sends it.
+- capping the priority fee at the most that the Oxide subsidies pay for (`MAX_PRIORITY_FEE_WEI`, 0.1 gwei), so a subsidized operation does not leave the relayer paying for the rest of its priority fee.
 - on mainnet, submitting the transaction through Flashbots Protect to avoid including reverting transactions and to keep it out of the public mempool.
 
 On Sepolia, the relayer submits through its configured read RPC to the public mempool. An included transaction that reverts consumes gas. Local transaction expiry does not cancel a public-mempool transaction or release its nonce.
@@ -81,12 +80,12 @@ The `OperationExecutor` sends the full payout of an operation to the relayer. It
 
 This section uses these terms:
 - `baseFee` = the base fee of the latest block when the relayer quotes.
-- `tip = min(eth_maxPriorityFeePerGas, MAX_PRIORITY_FEE_WEI)`.
+- `priorityFee = min(eth_maxPriorityFeePerGas, MAX_PRIORITY_FEE_WEI)`.
 - `gasToCover` = the gas that the simulation uses after refunds, plus calldata padding.
 - `gasUsed` = the gas that the sent transaction actually uses after refunds.
 - `tokenWeiPerEth` = the price of 1 ETH in `payoutToken` units.
-- `tx.gasprice` = the base fee at inclusion plus the tip, but not more than `maxFeePerGas`.
-- `maxFeePerGas = 2 × baseFee + tip`. This headroom keeps the transaction valid while the base fee rises. Nothing is priced at it.
+- `tx.gasprice` = the base fee at inclusion plus `priorityFee`, but not more than `maxFeePerGas`.
+- `maxFeePerGas = 2 × baseFee + priorityFee`. This headroom keeps the transaction valid while the base fee rises. Nothing is priced at it.
 - gas cost = `gasToCover × tx.gasprice`.
 
 ### Evaluation sequence
@@ -94,8 +93,8 @@ This section uses these terms:
 1. Simulate `OperationExecutor::execute` with `minPayout = 0`, `gasToCover = 0` and `tokenWeiPerEth = 0`. The result is `payout`, the amount that the operation sends to the relayer.
 2. Estimate the gas of `execute` with `minPayout = payout`. Add calldata padding for the two nonzero arguments in the sent transaction. The result is the gas limit.
 3. Simulate `execute` again with `minPayout = payout`. Add the same calldata padding to the gas that it uses after refunds. The result is `gasToCover`.
-4. If `payout < gasToCover × (baseFee + tip)`, defer the operation and evaluate it again later.
-5. Send `execute` with the gas limit from step 2, `minPayout = 0`, `gasToCover` from step 3, and `tokenWeiPerEth` from the Chainlink ETH/USD price.
+4. If `payout < gasToCover × (baseFee + priorityFee)`, defer the operation and evaluate it again later.
+5. Send `execute` with the gas limit from step 2, `minPayout = 0`, `gasToCover` from step 3, and `tokenWeiPerEth` from the Chainlink ETH/USD price. Each transaction contains one operation, because a subsidy pays only a [relayer transaction](./subsidy.md#relayer-transaction).
 
 #### Why step 1 uses zeroes
 
@@ -123,47 +122,9 @@ Thus the send uses `minPayout = 0`, and the gas cost from `gasToCover` makes sur
 
 The gas cost is the break-even point of the relayer. It decides which operations the relayer sends, not what the relayer gets. The payer sets the payout:
 - for an operation that the wallet prices, the wallet gets the gas cost from the relayer quote pricing and adds a margin.
-- for a subsidized operation, the payout is the fee or tip of the user, plus the subsidy.
+- for a subsidized operation, the payout is the fee or tip of the user, plus the subsidy (see [subsidy.md](./subsidy.md)).
 
 The relayer does not add a margin to the gas cost. Relaying is permissionless, so a relayer that adds a margin loses the operation to a relayer at break-even. A subsidy pays for gas at the gas price of the transaction, so a minimum above the gas cost also stops subsidized operations.
-
-### Deposit subsidy
-
-The deposit subsidy adds to the payout of a sweep from its own funds. It has two goals:
-- **Liveness**: the subsidy adds to the sweep fee so that the payout is at least the gas cost of the relayer's transaction, unless the subsidy's balance, `maxSubsidyPerOperation`, or gas ceiling limits the payment.
-- **No farming**: the profit is at most the fee. A farmer who relays their own sweep also pays the fee, so the farmer gains nothing.
-
-It pays only a sweep that credits `minCreditedAmount` to L2, in a relayer transaction. In a relayer transaction, a code-free EOA sends one `execute` to the `OperationExecutor`.
-
-This section uses these terms:
-- `fee` = the sweep fee that the SIPA pays to the relayer.
-- `callGas` = the gas that the subsidy measures in its own call. This includes the sweep and the price feed read.
-- `outsideGas` = the gas of a relayer transaction outside the subsidy's call: any base gas, the calldata, and the gas of the executor before and after its call to the subsidy.
-- `refunds` = the EIP-3529 refunds of the storage slots that the sweep clears or restores, as the EVM applies them.
-- `subsidyGas = min(callGas + outsideGas − refunds, ceiling)`. Each operation type has a ceiling.
-- `gasPrice = min(tx.gasprice, block.baseFee + MAX_PRIORITY_FEE_WEI)`.
-- `target = subsidyGas × gasPrice + min(targetRelayerProfit, fee)`.
-- `subsidy = target − fee` when `target > fee`, else 0. Thus `payout = fee + subsidy = max(fee, target)`.
-
-#### When liveness holds
-
-Liveness holds only up to a gas price limit. Above the limit, the relayer defers the sweep until the gas price falls.
-
-`unpricedGas = gasToCover − subsidyGas` is the gas that the subsidy does not price. `min(targetRelayerProfit, fee)` must be at least `unpricedGas × tx.gasprice` at every gas price where `maxSubsidyPerOperation` does not limit the subsidy.
-
-With that:
-1. `tip ≤ MAX_PRIORITY_FEE_WEI`, so `gasPrice = tx.gasprice`.
-2. `payout ≥ target = subsidyGas × tx.gasprice + min(targetRelayerProfit, fee)`.
-3. `min(targetRelayerProfit, fee) ≥ unpricedGas × tx.gasprice`, so `payout ≥ gasToCover × tx.gasprice`, the gas cost.
-
-#### Why farming is prevented
-
-Farming is prevented only while `subsidyGas ≤ gasUsed`. In a relayer transaction, the gas outside the subsidy's call is `outsideGas`, and the subsidy subtracts the refunds that the EVM gives back. In any other transaction, the subsidy cannot know the gas outside its call. This is why the subsidy pays only a relayer transaction.
-
-With `subsidyGas ≤ gasUsed`:
-1. `gasPrice ≤ tx.gasprice` and `min(targetRelayerProfit, fee) ≤ fee`, so `target ≤ gasUsed × tx.gasprice + fee`.
-2. `payout = max(fee, target) ≤ gasUsed × tx.gasprice + fee`.
-3. Thus `profit = payout − gasUsed × tx.gasprice ≤ fee`.
 
 ## Deployment compatibility
 
