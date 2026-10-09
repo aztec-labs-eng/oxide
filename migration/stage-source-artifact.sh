@@ -46,7 +46,7 @@ fi
 
 # The Aztec L1 deploy runs forge, and forge needs the solc release that the Aztec L1 contracts pin. The artifact
 # bundles it, so forge never downloads a compiler.
-foundry_toml="$checkout/yarn-project/node_modules/@aztec/l1-artifacts/l1-contracts/foundry.toml"
+foundry_toml=$(ls "$checkout"/yarn-project/node_modules/@aztec*/l1-artifacts/l1-contracts/foundry.toml)
 solc_version=$(sed -n 's/^solc_version = "\(.*\)"$/\1/p' "$foundry_toml")
 solc_bin="$HOME/.svm/$solc_version/solc-$solc_version"
 if [ -z "$solc_version" ] || [ ! -x "$solc_bin" ]; then

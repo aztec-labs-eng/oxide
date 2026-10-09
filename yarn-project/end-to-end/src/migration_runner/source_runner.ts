@@ -1,6 +1,6 @@
-// The source side of the inter-rollup migration tests for this release: oxide on Aztec v5. Every behavior here comes
-// from this release's own code: its rollup, its portal deployment, its wallet, its snapshot service and its refund
-// builders. The host only sees what the protocol carries.
+// The source side of the inter-rollup migration tests for this release. Every behavior here comes from this release's
+// own code: its rollup, its portal deployment, its wallet, its snapshot service and its refund builders. The host
+// only sees what the protocol carries.
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
