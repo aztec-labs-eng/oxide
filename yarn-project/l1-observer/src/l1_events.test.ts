@@ -3,12 +3,13 @@ import type { Address, PublicClient } from 'viem';
 
 import type { DeploymentManifest } from './deployment_manifest.js';
 import { type EventStateStore, type L1EventStats, parseEventState, updateEventStats } from './l1_events.js';
-import { NAME_REGISTRY, PORTAL, ZERO_ADDRESS, entry, manifestOf } from './test_helpers.js';
+import { NAME_REGISTRY, PORTAL, TOKEN, ZERO_ADDRESS, entry, manifestOf, portalTokensOf } from './test_helpers.js';
 
 const NAME_REGISTRY_B = '0x0000000000000000000000000000000000000011' as Address;
 const PORTAL_B = '0x0000000000000000000000000000000000000012' as Address;
 const CONTROLLER_A = '0x0000000000000000000000000000000000000003' as Address;
 const CONTROLLER_B = '0x0000000000000000000000000000000000000004' as Address;
+const OTHER_TOKEN = '0x0000000000000000000000000000000000000021' as Address;
 
 describe('updateEventStats', () => {
   it('starts at the finalized block with the controller of every registry', async () => {
@@ -82,6 +83,7 @@ describe('updateEventStats', () => {
       tipReleasedCount: 1n,
       tipReleasedVolume: 2n,
       registrationControllers: [CONTROLLER_A, CONTROLLER_B],
+      tokenVolumes: {},
     });
     expect(client.logRequests).toEqual([
       {
@@ -207,8 +209,24 @@ describe('parseEventState', () => {
     });
   });
 
+  it('loads token volumes from the current schema', () => {
+    const value = JSON.stringify({
+      schemaVersion: 2,
+      tokenVolumes: {
+        [TOKEN.toLowerCase()]: { deposit: '3', withdrawal: '4', refund: '5', tipReleased: '7' },
+      },
+    });
+
+    expect(parseEventState(value)).toEqual({
+      ...emptyState(),
+      tokenVolumes: {
+        [TOKEN]: { deposit: 3n, withdrawal: 4n, refund: 5n, tipReleased: 7n },
+      },
+    });
+  });
+
   it('rejects an unsupported schema', () => {
-    expect(() => parseEventState('{"schemaVersion":2}')).toThrow('unsupported L1 observer state schema');
+    expect(() => parseEventState('{"schemaVersion":3}')).toThrow('unsupported L1 observer state schema');
   });
 
   it('rejects a non-numeric counter', () => {
@@ -249,15 +267,18 @@ class FakeEventClient {
   private readonly events: Record<string, Array<{ args: Record<string, unknown> }>>;
   private readonly finalizedBlock?: bigint;
 
+  private readonly eventsByAddress: Record<string, Record<string, Array<{ args: Record<string, unknown> }>>>;
   constructor(options: {
     finalizedBlock?: bigint;
     controllers?: Record<Address, Address>;
     errorEvent?: string;
     events?: Record<string, Array<{ args: Record<string, unknown> }>>;
+    eventsByAddress?: Record<string, Record<string, Array<{ args: Record<string, unknown> }>>>;
   }) {
     this.controllers = options.controllers ?? { [NAME_REGISTRY]: CONTROLLER_A };
     this.errorEvent = options.errorEvent;
     this.events = options.events ?? {};
+    this.eventsByAddress = options.eventsByAddress ?? {};
     this.finalizedBlock = options.finalizedBlock;
   }
 
@@ -265,7 +286,7 @@ class FakeEventClient {
     return Promise.resolve({ number: this.finalizedBlock });
   }
 
-  readContract(args: { address: Address }): Promise<Address> {
+  readContract(args: { address: Address; functionName: string }): Promise<Address> {
     this.controllerReads.push(args.address);
     return Promise.resolve(this.controllers[args.address] ?? ZERO_ADDRESS);
   }
@@ -280,6 +301,10 @@ class FakeEventClient {
     this.logRequests.push({ address: args.address, eventName, fromBlock: args.fromBlock, toBlock: args.toBlock });
     if (eventName === this.errorEvent) {
       return Promise.reject(new Error('log query failed'));
+    }
+    const addresses = Array.isArray(args.address) ? args.address : [args.address];
+    if (addresses.length === 1) {
+      return Promise.resolve(this.eventsByAddress[addresses[0]]?.[eventName] ?? this.events[eventName] ?? []);
     }
     return Promise.resolve(this.events[eventName] ?? []);
   }
@@ -298,6 +323,7 @@ function emptyState(): L1EventStats {
     tipReleasedCount: 0n,
     tipReleasedVolume: 0n,
     registrationControllers: [],
+    tokenVolumes: {},
   };
 }
 
@@ -308,3 +334,43 @@ function singleEntryManifest(): DeploymentManifest {
 function twoEntryManifest(): DeploymentManifest {
   return manifestOf([entry(), entry({ portal: PORTAL_B, label: 'v2', nameRegistry: NAME_REGISTRY_B })]);
 }
+it('keeps portal volumes separate by underlying token', async () => {
+  const manifest = twoEntryManifest();
+  const client = new FakeEventClient({
+    finalizedBlock: 105n,
+    eventsByAddress: {
+      [PORTAL]: {
+        Deposit: [{ args: { amount: 10n } }],
+        WithdrawalOrRefund: [{ args: { flow: 0, executionAmount: 5n } }],
+        TipReleased: [{ args: { amount: 2n } }],
+      },
+      [PORTAL_B]: {
+        Deposit: [{ args: { amount: 20n } }],
+        WithdrawalOrRefund: [{ args: { flow: 2, executionAmount: 7n } }],
+        TipReleased: [{ args: { amount: 3n } }],
+      },
+    },
+  });
+  const store = new FakeEventStore({ ...emptyState(), lastFinalizedBlock: 100n });
+
+  const result = await updateEventStats({
+    client: client as unknown as PublicClient,
+    manifest,
+    portalTokens: portalTokensOf(manifest, { [PORTAL_B]: OTHER_TOKEN }),
+    store,
+  });
+
+  expect(result).toMatchObject({
+    depositCount: 2n,
+    depositVolume: 10n,
+    withdrawalCount: 1n,
+    withdrawalVolume: 5n,
+    refundCount: 1n,
+    refundVolume: 0n,
+    tipReleasedCount: 2n,
+    tipReleasedVolume: 2n,
+    tokenVolumes: {
+      [OTHER_TOKEN]: { deposit: 20n, withdrawal: 0n, refund: 7n, tipReleased: 3n },
+    },
+  });
+});

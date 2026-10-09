@@ -3,11 +3,12 @@ import type { Address } from 'viem';
 
 import {
   distinctAddresses,
-  environmentTokenDeployments,
   manifestChainId,
   parseManifest,
   portalAddresses,
+  portalToken,
   readManifest,
+  readPortalTokens,
   singleAddress,
 } from './deployment_manifest.js';
 import {
@@ -290,7 +291,7 @@ describe('manifest handles', () => {
   });
 });
 
-describe('environmentTokenDeployments', () => {
+describe('readPortalTokens', () => {
   const OTHER_TOKEN = '0x0000000000000000000000000000000000000031' as Address;
   const underlyingClient = (underlyings: Record<string, Address>) => ({
     readContract: ({ address, functionName }: { address: Address; functionName: string }) => {
@@ -299,33 +300,30 @@ describe('environmentTokenDeployments', () => {
     },
   });
 
-  it('keeps only the entries whose portal holds the environment token', async () => {
+  it('reads the underlying token of every portal', async () => {
     const manifest = parseManifest(
       MANIFEST_URL,
       manifestDocument([entry({ portal: PORTAL_A }), entry({ portal: PORTAL_B, label: 'v2' })]),
     );
     const client = underlyingClient({ [PORTAL_A.toLowerCase()]: TOKEN, [PORTAL_B.toLowerCase()]: OTHER_TOKEN });
 
-    const kept = await environmentTokenDeployments(client as never, manifest);
+    const tokens = await readPortalTokens(client as never, manifest);
 
-    expect(kept.deployments.map(deployment => deployment.label)).toEqual(['v1']);
-    expect(manifest.deployments).toHaveLength(2);
+    expect(portalToken(tokens, PORTAL_A)).toBe(TOKEN);
+    expect(portalToken(tokens, PORTAL_B)).toBe(OTHER_TOKEN);
   });
 
-  it('compares the underlying without regard to case', async () => {
+  it('checksums an underlying token', async () => {
     const manifest = parseManifest(MANIFEST_URL, manifestDocument([entry({ portal: PORTAL_A })]));
     const client = underlyingClient({ [PORTAL_A.toLowerCase()]: TOKEN.toLowerCase() as Address });
 
-    await expect(environmentTokenDeployments(client as never, manifest)).resolves.toEqual(manifest);
+    const tokens = await readPortalTokens(client as never, manifest);
+
+    expect(portalToken(tokens, PORTAL_A)).toBe(TOKEN);
   });
 
-  it('rejects a manifest in which no portal holds the environment token', async () => {
-    const manifest = parseManifest(MANIFEST_URL, manifestDocument([entry({ portal: PORTAL_A })]));
-    const client = underlyingClient({ [PORTAL_A.toLowerCase()]: OTHER_TOKEN });
-
-    await expect(environmentTokenDeployments(client as never, manifest)).rejects.toThrow(
-      `no deployment env manifest entry has a portal that holds the environment token ${TOKEN}`,
-    );
+  it('rejects a lookup for a portal it did not read', () => {
+    expect(() => portalToken(new Map(), PORTAL_A)).toThrow(`no token was read for portal ${PORTAL_A}`);
   });
 });
 

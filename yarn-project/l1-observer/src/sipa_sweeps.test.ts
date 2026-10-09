@@ -262,6 +262,22 @@ describe('updateSipaSweeps', () => {
     expect(client.feeReads).toEqual([SIPA_B, IMPLEMENTATION]);
   });
 
+  it('uses the portal underlying token instead of the manifest payout token', async () => {
+    const tx = broadcast(105, NOW - 60, [sweepOf(SIPA_A, BAD_TOKEN)]);
+    const node = fakeNode({ logs: [tx.log], txs: { [tx.hash]: tx.tx } });
+    const store = memoryStore();
+
+    await run({
+      node,
+      store,
+      balances: { [SIPA_A]: 5n },
+      code: [BAD_TOKEN],
+      portalToken: BAD_TOKEN,
+    });
+
+    expect(store.state.rows.map(row => row.token)).toEqual([BAD_TOKEN]);
+  });
+
   it('opens a row for a subsidized deploy-and-sweep of an entry, with the SIPA the deposit subsidy derives', async () => {
     const tx = broadcast(105, NOW - 60, [
       subsidizedDeployAndSweepOf(DEPOSIT_SUBSIDY, SipaIntent.Deposit),
@@ -418,6 +434,7 @@ async function run(args: {
   code?: Address[];
   depositFee?: bigint;
   sipas?: Record<string, SipaFlags>;
+  portalToken?: Address;
 }) {
   const client = fakeClient({
     balances: args.balances,
@@ -427,11 +444,14 @@ async function run(args: {
     code: args.code,
     depositFee: args.depositFee,
   });
+  const manifest = manifestOf([
+    entry({ l2Broadcaster: broadcasterA.toString(), label: args.label ?? 'v1', ...args.entryOverrides }),
+  ]);
   const result = await updateSipaSweeps({
     client: client as unknown as PublicClient,
-    manifest: manifestOf([
-      entry({ l2Broadcaster: broadcasterA.toString(), label: args.label ?? 'v1', ...args.entryOverrides }),
-    ]),
+    manifest,
+    portalTokens:
+      args.portalToken === undefined ? undefined : new Map([[manifest.deployments[0].portal, args.portalToken]]),
     nodes: new Map([[args.label ?? 'v1', args.node]]),
     store: args.store,
     config: CONFIG,

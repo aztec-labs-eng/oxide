@@ -65,7 +65,7 @@ variable "fpc_funder_bounty_minutes" {
 }
 
 variable "token_symbol" {
-  description = "ERC-20 symbol the observer publishes as oxide.l1_observer.token_symbol. The escrow-drop alarm needs it; empty skips that alarm."
+  description = "Environment payout-token symbol used by the observer balance alarms. Empty leaves Metrics Insights alarms unfiltered and skips the escrow-drop alarm."
   type        = string
   default     = ""
 }
