@@ -4,7 +4,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -125,13 +125,18 @@ export async function unpackArtifact(
   const root = join(cacheDir, source.artifact.sha256);
   const marker = join(root, '.unpacked');
   if (!(await exists(marker))) {
-    const staging = `${root}.${process.pid}.staging`;
-    await rm(staging, { recursive: true, force: true });
-    await mkdir(staging, { recursive: true });
+    await mkdir(cacheDir, { recursive: true });
+    const staging = await mkdtemp(`${root}.staging-`);
     await execFileAsync('tar', ['--zstd', '-xf', archive, '-C', staging], { maxBuffer: 64 * 1024 * 1024 });
     await writeFile(join(staging, '.unpacked'), `${source.artifact.sha256}\n`);
-    await rm(root, { recursive: true, force: true });
-    await rename(staging, root);
+    // Another process can unpack the same artifact at the same time, and its runner can already use `root`. The first
+    // rename wins. Later processes keep that copy and remove their own.
+    await rename(staging, root).catch(async (err: unknown) => {
+      if (!(await exists(marker))) {
+        throw err;
+      }
+      await rm(staging, { recursive: true, force: true });
+    });
   }
   const manifest = parseArtifactManifest(JSON.parse(await readFile(join(root, ARTIFACT_MANIFEST), 'utf8')));
   const mismatch = (what: string, inArtifact: unknown, inList: unknown) =>
