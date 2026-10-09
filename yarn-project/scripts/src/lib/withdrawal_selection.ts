@@ -38,10 +38,10 @@ export function parseWithdrawalSelection(args: string[]): WithdrawalSelection {
   if (!ownerAlias || !initiationTxHash || indexStr === undefined) {
     throw new Error(`Usage: ${WITHDRAWAL_SELECTION_USAGE}`);
   }
-  const withdrawalIndex = Number(indexStr);
-  if (!/^\d+$/.test(indexStr) || !Number.isInteger(withdrawalIndex) || withdrawalIndex < 0 || withdrawalIndex > 255) {
+  if (!/^\d+$/.test(indexStr)) {
     throw new Error(`withdrawal-index must be a non-negative integer, got: ${indexStr}`);
   }
+  const withdrawalIndex = Number(indexStr);
   return { kind: 'recoveryData', ownerAlias, initiationTxHash: TxHash.fromString(initiationTxHash), withdrawalIndex };
 }
 
