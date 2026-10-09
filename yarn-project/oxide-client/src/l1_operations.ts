@@ -11,6 +11,7 @@ import type {
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
+import { toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
 import { resolveArchive, resolveTxCheckpointArchive } from './archive_ref.js';
 import { PermanentError } from './errors.js';
@@ -65,7 +66,7 @@ export async function withdraw(
   const finalization = await signWithdrawFinalization(ctx, {
     txHash: resolved.txHash,
     anchorBlockHash: resolved.anchorBlockHash,
-    withdrawalSignature: resolved.withdrawalSignature,
+    withdrawalSignature: resolved.finalizationData.withdrawalSignature,
     archive,
     messageHash: resolved.messageHash,
   });
@@ -79,13 +80,14 @@ export async function withdraw(
     messageHash: resolved.messageHash,
     messageIndexInTx: resolved.messageIndexInTx,
   });
+  const content = toOutboxWithdrawal(resolved.finalizationData);
   return await ctx.portal.withdraw(
-    resolved.executor,
-    resolved.userPayloadHash,
-    resolved.amount,
-    resolved.proverTip,
-    resolved.randomness,
-    resolved.userPayload,
+    content.executor,
+    content.userPayloadHash,
+    content.amount,
+    content.proverTip,
+    content.randomness,
+    resolved.finalizationData.userPayload,
     args.relayerPayload,
     witness.epochNumber,
     witness.numCheckpointsInEpoch,

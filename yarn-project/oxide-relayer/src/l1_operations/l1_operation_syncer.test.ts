@@ -153,7 +153,7 @@ function buildSyncer(
       logWindow: 1_000n,
       maxAgeMs: 48 * 60 * 60_000,
     }),
-    outboxWatcher: new OutboxWatcher({ completion: fakeCompletion(opts.outboxStatus ?? 'waiting'), store }),
+    outboxWatcher: new OutboxWatcher({ completion: fakeCompletion(opts.outboxStatus ?? { status: 'waiting' }), store }),
   });
 }
 
@@ -281,7 +281,7 @@ describe('L1OperationSyncer', () => {
     await withStore(async store => {
       const condition: L1OperationCondition = L1OperationCondition.messageInOutbox();
       const node = fakeNode(10, 4, { condition });
-      await expect(buildSyncer(store, node, { outboxStatus: 'waiting' }).runOnce()).resolves.toMatchObject({
+      await expect(buildSyncer(store, node, { outboxStatus: { status: 'waiting' } }).runOnce()).resolves.toMatchObject({
         discovered: 1,
         markedPending: 0,
       });
@@ -289,7 +289,7 @@ describe('L1OperationSyncer', () => {
       await expect(store.listWaitingL1Operations(L1OperationConditionKind.MessageInOutbox)).resolves.toHaveLength(1);
 
       // The same broadcast, now with a witness on the Outbox.
-      await expect(buildSyncer(store, node, { outboxStatus: 'ready' }).runOnce()).resolves.toMatchObject({
+      await expect(buildSyncer(store, node, { outboxStatus: { status: 'ready' } }).runOnce()).resolves.toMatchObject({
         markedPending: 1,
       });
       await expect(store.listPendingL1Operations()).resolves.toHaveLength(1);
@@ -312,7 +312,7 @@ describe('L1OperationSyncer', () => {
       );
       await store.close();
       store = await openSqliteStateStore(file, TEST_RELAYER_DEPLOYMENT);
-      await expect(buildSyncer(store, node, { outboxStatus: 'ready' }).runOnce()).resolves.toMatchObject({
+      await expect(buildSyncer(store, node, { outboxStatus: { status: 'ready' } }).runOnce()).resolves.toMatchObject({
         discovered: 0,
         markedPending: 2,
       });
@@ -359,7 +359,7 @@ describe('L1OperationSyncer', () => {
         createdAt: new Date(),
       });
       const node = fakeNode(10, 4, { condition: L1OperationCondition.messageInOutbox() });
-      await expect(buildSyncer(store, node, { outboxStatus: 'ready' }).runOnce()).resolves.toMatchObject({
+      await expect(buildSyncer(store, node, { outboxStatus: { status: 'ready' } }).runOnce()).resolves.toMatchObject({
         discovered: 0,
         markedPending: 1,
       });

@@ -49,14 +49,13 @@ async function completionFor(withdrawals: WithdrawalFinalizationData[], witness:
   const chain = { ...fixture.node, getL2ToL1MembershipWitness } as any;
   const portal = {
     address: portalDomain.l1Portal,
-    getRollupVersion: () => Promise.resolve(portalDomain.rollupVersion),
-    getChainId: () => portalDomain.l1ChainId,
+    getPortalDomain: () => Promise.resolve(portalDomain),
   } as any;
   const completion = new WithdrawalCompletion(
     chain,
     portal,
     portalDomain.l2Token,
-    { teeRegistry: portalDomain.teeRegistry } as any,
+    {} as any,
     plainWithdrawalExecutor,
     operationExecutor,
     withdrawalSubsidy,
@@ -83,62 +82,67 @@ function operation(args: { txHash: string; calldata: Buffer; target?: EthAddress
 describe('WithdrawalCompletion.outboxStatus', () => {
   it('is ready once the requested withdrawal has an Outbox witness, and looks it up by its message position', async () => {
     const withdrawals = [
-      plainFinalizationData({ executor: plainWithdrawalExecutor }),
-      plainFinalizationData({ executor: plainWithdrawalExecutor }),
+      plainFinalizationData(plainWithdrawalExecutor),
+      plainFinalizationData(plainWithdrawalExecutor),
     ];
     const { completion, fixture, getL2ToL1MembershipWitness } = await completionFor(withdrawals, {});
     const calldata = encodeFinalizationRequest(withdrawals[1]);
 
-    await expect(completion.outboxStatus(operation({ txHash: fixture.txHash.toString(), calldata }))).resolves.toBe(
-      'ready',
-    );
+    await expect(completion.outboxStatus(operation({ txHash: fixture.txHash.toString(), calldata }))).resolves.toEqual({
+      status: 'ready',
+    });
     expect(getL2ToL1MembershipWitness).toHaveBeenCalledWith(fixture.txHash, fixture.effect.l2ToL1Msgs[1], 1);
   });
 
   it('waits while the message has no witness', async () => {
-    const withdrawals = [plainFinalizationData({ executor: plainWithdrawalExecutor })];
+    const withdrawals = [plainFinalizationData(plainWithdrawalExecutor)];
     const { completion, fixture } = await completionFor(withdrawals);
     const calldata = encodeFinalizationRequest(withdrawals[0]);
-    await expect(completion.outboxStatus(operation({ txHash: fixture.txHash.toString(), calldata }))).resolves.toBe(
-      'waiting',
-    );
+    await expect(completion.outboxStatus(operation({ txHash: fixture.txHash.toString(), calldata }))).resolves.toEqual({
+      status: 'waiting',
+    });
   });
 
   it('waits when the tx effect cannot be read yet', async () => {
-    const withdrawals = [plainFinalizationData({ executor: plainWithdrawalExecutor })];
+    const withdrawals = [plainFinalizationData(plainWithdrawalExecutor)];
     const { completion } = await completionFor(withdrawals, {});
     const calldata = encodeFinalizationRequest(withdrawals[0]);
     // The fixture node serves only its own tx.
     const unknownTx = TxHash.random().toString();
-    await expect(completion.outboxStatus(operation({ txHash: unknownTx, calldata }))).resolves.toBe('waiting');
+    await expect(completion.outboxStatus(operation({ txHash: unknownTx, calldata }))).resolves.toEqual({
+      status: 'waiting',
+    });
   });
 
   it('is unrecoverable for a malformed request, another portal, an unknown executor, or an unattested withdrawal', async () => {
-    const withdrawals = [plainFinalizationData({ executor: plainWithdrawalExecutor })];
+    const withdrawals = [plainFinalizationData(plainWithdrawalExecutor)];
     const { completion, fixture } = await completionFor(withdrawals, {});
     const txHash = fixture.txHash.toString();
     const valid = encodeFinalizationRequest(withdrawals[0]);
-    const cases = [
-      operation({ txHash, calldata: Buffer.from('not a request') }),
-      operation({ txHash, calldata: valid, target: EthAddress.random() }),
-      operation({
-        txHash,
-        calldata: encodeFinalizationRequest(plainFinalizationData({ executor: EthAddress.random() })),
-      }),
-      operation({
-        txHash,
-        calldata: encodeFinalizationRequest(plainFinalizationData({ executor: plainWithdrawalExecutor })),
-      }),
+    const cases: [PendingL1Operation, string][] = [
+      [operation({ txHash, calldata: Buffer.from('not a request') }), 'malformed finalization request'],
+      [operation({ txHash, calldata: valid, target: EthAddress.random() }), 'not portal'],
+      [
+        operation({ txHash, calldata: encodeFinalizationRequest(plainFinalizationData(EthAddress.random())) }),
+        'unknown executor',
+      ],
+      [
+        operation({ txHash, calldata: encodeFinalizationRequest(plainFinalizationData(plainWithdrawalExecutor)) }),
+        'did not attest',
+      ],
     ];
-    for (const op of cases) {
-      await expect(completion.outboxStatus(op)).resolves.toBe('unrecoverable');
+    for (const [op, reason] of cases) {
+      await expect(completion.outboxStatus(op)).resolves.toEqual({
+        status: 'unrecoverable',
+        reason: expect.stringContaining(reason),
+      });
     }
   });
 });
 
 describe('WithdrawalCompletion.resolveCalldata', () => {
   it('finalizes through the operation executor and claims the configured withdrawal subsidy', async () => {
-    const withdrawals = [plainFinalizationData({ executor: plainWithdrawalExecutor })];
+    const withdrawals = [plainFinalizationData(plainWithdrawalExecutor)];
     const { completion, fixture } = await completionFor(withdrawals, {});
     const calldata = encodeFinalizationRequest(withdrawals[0]);
 

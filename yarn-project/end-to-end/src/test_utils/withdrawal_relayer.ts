@@ -5,8 +5,6 @@ import type { TxReceipt } from '@aztec-labs/stdlib/tx';
 
 import { WithdrawalSubsidyAbi, deployOperationExecutor } from '@oxide/l1-contracts';
 import type { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
-import { buildFinalizationRequestOperation } from '@oxide/oxide-client/withdrawal_finalization_request.js';
-import { computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type PendingL1Operation, type SqliteStateStore } from '@oxide/oxide-relayer';
 
@@ -161,16 +159,11 @@ export async function withdrawWithBroadcast(
   withdrawal: { l1Recipient: EthAddress; amount: bigint; processorTip: bigint; proverTip: bigint },
 ): Promise<{ operationId: Hex; broadcastCalldata: Buffer; receipt: TxReceipt }> {
   const [alice] = rollupSetup.context.accounts;
-  const finalizationRequestRoute = portal.finalizationRequestRoute(broadcaster);
   const { receipt, withdrawals } = await portal
     .withdrawOps(alice, withdrawal.l1Recipient, withdrawal.amount, withdrawal.processorTip, withdrawal.proverTip, {
-      finalizationRequestRoute,
+      finalizationRequestRoute: portal.finalizationRequestRoute(broadcaster),
     })
     .submit(alice);
-  const operation = buildFinalizationRequestOperation(finalizationRequestRoute, withdrawals[0].finalizationData);
-  return {
-    operationId: computeL1OperationId(operation, receipt.txHash),
-    broadcastCalldata: operation.calldata,
-    receipt,
-  };
+  const { operation, operationId } = withdrawals[0].finalizationRequest!;
+  return { operationId, broadcastCalldata: operation.calldata, receipt };
 }

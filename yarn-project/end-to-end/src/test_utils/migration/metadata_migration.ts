@@ -66,7 +66,6 @@ import { buildRefundFrozenNotesPortalCalldata } from '@oxide/oxide-client/atlatl
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import { type SipaEvent, notifySipaRecipient } from '@oxide/oxide-client/sipa_events.js';
-import { buildFinalizationRequestOperation } from '@oxide/oxide-client/withdrawal_finalization_request.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
@@ -531,14 +530,12 @@ export class MetadataMigrationHarness {
       throw new Error('Only a source on the destination rollup can withdraw to the SIPA');
     }
     // The wallet builds the finalization request after the TEE signs, and the relayer turns it into the portal call.
-    const finalizationRequestRoute = source.finalizationRequestRoute(sourceBroadcaster);
     const { receipt, withdrawals } = await source
       .withdrawOps(recipient, EthAddress.fromString(sipa), userFundsAmount, SOURCE_TIP, 0n, {
-        finalizationRequestRoute,
+        finalizationRequestRoute: source.finalizationRequestRoute(sourceBroadcaster),
       })
       .submit(recipient, calls);
-    const operation = buildFinalizationRequestOperation(finalizationRequestRoute, withdrawals[0].finalizationData);
-    return { receipt, operationId: computeL1OperationId(operation, receipt.txHash) };
+    return { receipt, operationId: withdrawals[0].finalizationRequest!.operationId };
   }
 
   /** The operation that refunds the source recipient's frozen note into the SIPA and tips the executor. */

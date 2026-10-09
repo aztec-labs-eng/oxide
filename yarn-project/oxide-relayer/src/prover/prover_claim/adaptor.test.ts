@@ -11,7 +11,7 @@ import { beforeAll, describe, expect, it, jest } from '@jest/globals';
 
 import { initiationFixture, plainFinalizationData } from '../../l1_operations/initiation_fixture.js';
 import { FinalizationRequestSource } from '../finalization_requests.js';
-import { ObservedTx, PortalContext, TxRef } from '../prover_claim_lib/index.js';
+import { ObservedTx, TxRef } from '../prover_claim_lib/index.js';
 import { ProverClaimAdaptor, ProverClaimAdaptorDeps, ProverClaimDiscoveryAdaptor } from './adaptor.js';
 
 // One initiation tx with one broadcast finalization request; each test observes it at a different epoch and checkpoint.
@@ -26,7 +26,7 @@ beforeAll(async () => {
     rollupVersion: 3n,
     l1ChainId: 31337n,
   };
-  fixture = await initiationFixture(portalDomain, [plainFinalizationData({ executor: EthAddress.random() })]);
+  fixture = await initiationFixture(portalDomain, [plainFinalizationData(EthAddress.random())]);
 });
 
 const observedTx = (epoch: number, checkpoint: number): ObservedTx => ({
@@ -77,15 +77,13 @@ const deps = (portal: any): ProverClaimAdaptorDeps => ({
 const requestSourceOf = (initiation: Awaited<ReturnType<typeof initiationFixture>>) =>
   new FinalizationRequestSource(initiation.node, portalDomain, initiation.broadcaster);
 
-const portalContext = () => ({ l2Token: portalDomain.l2Token }) as unknown as PortalContext;
-
 describe('ProverClaimDiscoveryAdaptor freeze gating', () => {
   it('discovers a claim on a live portal', async () => {
     const adaptor = await ProverClaimDiscoveryAdaptor.create({
       portal: livePortal(),
       requestSource: requestSourceOf(fixture),
     });
-    expect(await adaptor.buildProverClaims(observedTx(9, 9), portalContext())).toHaveLength(1);
+    expect(await adaptor.buildProverClaims(observedTx(9, 9))).toHaveLength(1);
   });
 
   it('drops a claim whose initiation lands past the freeze boundary', async () => {
@@ -94,8 +92,8 @@ describe('ProverClaimDiscoveryAdaptor freeze gating', () => {
       requestSource: requestSourceOf(fixture),
     });
     // A later epoch, and the freeze epoch beyond the freeze checkpoint, are both cut off.
-    expect(await adaptor.buildProverClaims(observedTx(3, 1), portalContext())).toEqual([]);
-    expect(await adaptor.buildProverClaims(observedTx(2, 6), portalContext())).toEqual([]);
+    expect(await adaptor.buildProverClaims(observedTx(3, 1))).toEqual([]);
+    expect(await adaptor.buildProverClaims(observedTx(2, 6))).toEqual([]);
   });
 
   it('keeps a claim whose initiation is within the freeze boundary', async () => {
@@ -104,7 +102,7 @@ describe('ProverClaimDiscoveryAdaptor freeze gating', () => {
       requestSource: requestSourceOf(fixture),
     });
     // Freeze epoch (2), checkpoint at or before the freeze checkpoint (5): still payable, still discovered.
-    expect(await adaptor.buildProverClaims(observedTx(2, 5), portalContext())).toHaveLength(1);
+    expect(await adaptor.buildProverClaims(observedTx(2, 5))).toHaveLength(1);
   });
 
   it('drops a claim once a freeze lands after creation', async () => {
@@ -122,7 +120,7 @@ describe('ProverClaimDiscoveryAdaptor freeze gating', () => {
       requestSource: requestSourceOf(fixture),
     });
     const tx = observedTx(2, 6);
-    expect(await adaptor.buildProverClaims(tx, portalContext())).toHaveLength(1);
+    expect(await adaptor.buildProverClaims(tx)).toHaveLength(1);
 
     onFrozen!({
       checkpointNumber: CheckpointNumber(5),
@@ -130,7 +128,7 @@ describe('ProverClaimDiscoveryAdaptor freeze gating', () => {
       archive: Fr.random(),
       freezeCheckpointCount: 5n,
     });
-    expect(await adaptor.buildProverClaims(tx, portalContext())).toEqual([]);
+    expect(await adaptor.buildProverClaims(tx)).toEqual([]);
   });
 });
 
@@ -140,58 +138,49 @@ describe('ProverClaimDiscoveryAdaptor request discovery', () => {
       portal: livePortal(),
       requestSource: requestSourceOf(fixture),
     });
-    const [claim] = await adaptor.buildProverClaims(observedTx(1, 1), portalContext());
+    const [claim] = await adaptor.buildProverClaims(observedTx(1, 1));
     expect(claim).toMatchObject({ proverTip: 10n, withdrawalIndex: 0, messageIndexInTx: 0 });
   });
 
   it('finds the withdrawal index of a request and keeps one request per withdrawal', async () => {
-    const withdrawals = [
-      plainFinalizationData({ executor: EthAddress.random() }),
-      plainFinalizationData({ executor: EthAddress.random() }),
-    ];
+    const withdrawals = [plainFinalizationData(EthAddress.random()), plainFinalizationData(EthAddress.random())];
     const initiation = await initiationFixture(portalDomain, withdrawals, [withdrawals[1], withdrawals[1]]);
     const adaptor = await ProverClaimDiscoveryAdaptor.create({
       portal: livePortal(),
       requestSource: requestSourceOf(initiation),
     });
     const tx = { ...observedTx(1, 1), txEffect: initiation.effect };
-    expect(await adaptor.buildProverClaims(tx, portalContext())).toMatchObject([
-      { withdrawalIndex: 1, messageIndexInTx: 1 },
-    ]);
+    expect(await adaptor.buildProverClaims(tx)).toMatchObject([{ withdrawalIndex: 1, messageIndexInTx: 1 }]);
   });
 
   it('discovers nothing without a request', async () => {
-    const silent = await initiationFixture(
-      portalDomain,
-      [plainFinalizationData({ executor: EthAddress.random() })],
-      [],
-    );
+    const silent = await initiationFixture(portalDomain, [plainFinalizationData(EthAddress.random())], []);
     const adaptor = await ProverClaimDiscoveryAdaptor.create({
       portal: livePortal(),
       requestSource: requestSourceOf(silent),
     });
     const tx = { ...observedTx(1, 1), txEffect: silent.effect };
-    expect(await adaptor.buildProverClaims(tx, portalContext())).toEqual([]);
+    expect(await adaptor.buildProverClaims(tx)).toEqual([]);
   });
 });
 
 describe('ProverClaimAdaptor freeze gating', () => {
   it('does not cut off any claim while the portal is live', async () => {
     const adaptor = await ProverClaimAdaptor.create(deps(livePortal()));
-    expect(await adaptor.buildProverClaims(observedTx(9, 9), portalContext())).toHaveLength(1);
+    expect(await adaptor.buildProverClaims(observedTx(9, 9))).toHaveLength(1);
   });
 
   it('drops a claim whose initiation lands past the freeze boundary', async () => {
     const adaptor = await ProverClaimAdaptor.create(deps(frozenPortal()));
     // A later epoch, and the freeze epoch beyond the freeze checkpoint, are both cut off.
-    expect(await adaptor.buildProverClaims(observedTx(3, 1), portalContext())).toEqual([]);
-    expect(await adaptor.buildProverClaims(observedTx(2, 6), portalContext())).toEqual([]);
+    expect(await adaptor.buildProverClaims(observedTx(3, 1))).toEqual([]);
+    expect(await adaptor.buildProverClaims(observedTx(2, 6))).toEqual([]);
   });
 
   it('keeps a claim whose initiation is within the freeze boundary', async () => {
     const adaptor = await ProverClaimAdaptor.create(deps(frozenPortal()));
     // Freeze epoch (2), checkpoint at or before the freeze checkpoint (5).
-    expect(await adaptor.buildProverClaims(observedTx(2, 5), portalContext())).toHaveLength(1);
+    expect(await adaptor.buildProverClaims(observedTx(2, 5))).toHaveLength(1);
   });
 
   it('returns an error result for a cut-off claim without fetching its archive', async () => {
@@ -227,6 +216,6 @@ describe('ProverClaimAdaptor freeze gating', () => {
       getFreezeCheckpointCount: () => Promise.resolve(5n),
     } as any;
     const adaptor = await ProverClaimAdaptor.create(deps(portal));
-    expect(await adaptor.buildProverClaims(observedTx(2, 6), portalContext())).toEqual([]);
+    expect(await adaptor.buildProverClaims(observedTx(2, 6))).toEqual([]);
   });
 });

@@ -173,8 +173,7 @@ export class Portal {
 
   /**
    * L2 -> L1 withdraw initiation: spends notes on L2 and emits the L2 -> L1 withdrawal message. The L1
-   * finalize step is `finalizeWithdrawal`. With `finalizationRequestRoute`, the tx also broadcasts the finalization
-   * request to relayers.
+   * finalize step is `finalizeWithdrawal`.
    */
   async withdraw(
     from: AztecAddress,
@@ -182,9 +181,8 @@ export class Portal {
     amount: bigint,
     relayerTip: bigint = 0n,
     proverTip: bigint = 0n,
-    opts: { finalizationRequestRoute?: FinalizationRequestRoute } = {},
   ): Promise<l2Ops.SubmitResult> {
-    return await this.withdrawOps(from, l1Recipient, amount, relayerTip, proverTip, opts).submit(from);
+    return await this.withdrawOps(from, l1Recipient, amount, relayerTip, proverTip).submit(from);
   }
 
   /** Where to broadcast finalization requests: through `broadcaster`, paid in this portal's token. */
@@ -280,26 +278,20 @@ export class Portal {
   }
 
   /**
-   * L1 finalize from the owner's own recovery data: a fresh PXE restores `owner`'s account, reconstructs the withdrawal
-   * from its encrypted `WithdrawalRecoveryChunk` events, and finalizes it. Uses nothing the initiating wallet kept.
+   * L1 finalize from the owner's own recovery data: a fresh PXE restores `owner`'s account, reconstructs the only
+   * withdrawal of `initiationTxHash` from its encrypted `WithdrawalRecoveryChunk` events, and finalizes it. Uses
+   * nothing the initiating wallet kept.
    */
-  async finalizeRecoveredWithdrawal(
-    owner: AztecAddress,
-    initiationTxHash: TxHash,
-    withdrawalIndex: number,
-    opts: { signer?: LocalEnclave; archiveRoot?: Fr } = {},
-  ): Promise<void> {
-    const withdrawal = (await this.recoverWithdrawals(owner, initiationTxHash)).find(
-      w => w.withdrawalIndex === withdrawalIndex,
-    );
-    if (!withdrawal) {
-      throw new Error(`No recovered withdrawal ${withdrawalIndex} in ${initiationTxHash}`);
+  async finalizeRecoveredWithdrawal(owner: AztecAddress, initiationTxHash: TxHash): Promise<void> {
+    const withdrawals = await this.recoverWithdrawals(owner, initiationTxHash);
+    if (withdrawals.length !== 1) {
+      throw new Error(`Expected 1 recovered withdrawal in ${initiationTxHash}, found ${withdrawals.length}`);
     }
-    await this.finalize(withdrawal, opts);
+    await this.finalize(withdrawals[0]);
   }
 
-  /** Restore `owner` into a fresh PXE and reconstruct its withdrawals, optionally of one tx. */
-  async recoverWithdrawals(owner: AztecAddress, txHash?: TxHash): Promise<RecoveredWithdrawal[]> {
+  /** Restore `owner` into a fresh PXE and reconstruct its withdrawals of one tx. */
+  async recoverWithdrawals(owner: AztecAddress, txHash: TxHash): Promise<RecoveredWithdrawal[]> {
     const { aztecNode } = this.rollupSetup.context;
     const wallet = await TestWallet.create(aztecNode, {
       dataDirectory: path.join(tmpdir(), `oxide-recovery-${randomBytes(8).toString('hex')}`),
@@ -313,7 +305,7 @@ export class Portal {
         portal: this.portalDomain,
         owner,
         recoveryEventMetadata: OxideTokenContract.events.WithdrawalRecoveryChunk,
-        filter: txHash ? { txHash } : {},
+        filter: { txHash },
       });
       if (failures.length > 0) {
         throw new Error(`Withdrawal recovery failed: ${failures.map(f => f.reason).join('; ')}`);
@@ -324,8 +316,11 @@ export class Portal {
     }
   }
 
-  private async finalize(withdrawal: WithdrawalInTx, opts: { signer?: LocalEnclave; archiveRoot?: Fr }): Promise<void> {
-    this.assertProverNodeForOutbox('finalize');
+  private async finalize(
+    withdrawal: WithdrawalInTx,
+    opts: { signer?: LocalEnclave; archiveRoot?: Fr } = {},
+  ): Promise<void> {
+    this.assertProverNodeForOutbox();
     const archiveRoot =
       opts.archiveRoot ??
       (await this.rollupSetup.getArchiveRootForReceipt(
@@ -361,11 +356,11 @@ export class Portal {
    * Outbox roots land on L1 via a real epoch proof or the AutomineSequencer's synthetic settle; fail
    * fast when the suite has neither (pipelined sequencer with no prover node).
    */
-  private assertProverNodeForOutbox(flow: string): void {
+  private assertProverNodeForOutbox(): void {
     const ctx = this.rollupSetup.context;
     if (!ctx.proverNode && !ctx.aztecNodeService.getAutomineSequencer()) {
       throw new Error(
-        `${flow} consumes an L1 outbox message, but this setup runs no prover node and no ` +
+        'Finalizing a withdrawal consumes an L1 outbox message, but this setup runs no prover node and no ' +
           'AutomineSequencer, so nothing ever inserts outbox roots.',
       );
     }

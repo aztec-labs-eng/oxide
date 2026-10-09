@@ -4,8 +4,7 @@ import { computeL2ToL1MembershipWitnessFromMessagesInEpoch } from '@aztec-labs/s
 import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
-import type { K1NoteSignature, OutboxWithdrawal, WithdrawalFinalizationOutput } from '@oxide/oxide-lib/types.js';
-import { toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
+import type { K1NoteSignature, WithdrawalFinalizationOutput } from '@oxide/oxide-lib/types.js';
 
 import { type ArchiveRef, checkpointContainsBlock } from '../archive_ref.js';
 import type { ChainDataSource } from '../chain_data_source.js';
@@ -20,14 +19,11 @@ import { type WithdrawalInTx, verifyWithdrawalInTx } from '../withdrawal_in_tx.j
  * {@link signWithdrawFinalization} need: the message hash and its position in the tx, and the operation anchor from the
  * tx's DA.
  */
-export interface ResolvedWithdrawal extends OutboxWithdrawal {
-  txHash: TxHash;
+export type ResolvedWithdrawal = WithdrawalInTx & {
   anchorBlockHash: BlockHash;
-  withdrawalSignature: K1NoteSignature;
-  userPayload: Buffer;
   messageHash: Fr;
   messageIndexInTx: number;
-}
+};
 
 /** What {@link resolveWithdrawal} reads from its context. A client can give the portal identity it knows without an
  *  L1 client. */
@@ -61,11 +57,9 @@ export async function resolveWithdrawal(
     effect.data,
   );
   return {
-    ...toOutboxWithdrawal(withdrawal.finalizationData),
     txHash: withdrawal.txHash,
+    finalizationData: withdrawal.finalizationData,
     anchorBlockHash: (await extractMetadata(effect.data, ctx.l2Token)).anchorBlockHash,
-    withdrawalSignature: withdrawal.finalizationData.withdrawalSignature,
-    userPayload: withdrawal.finalizationData.userPayload,
     messageHash,
     messageIndexInTx,
   };

@@ -1,6 +1,7 @@
 import type { Fr } from '@aztec-labs/aztec.js/fields';
 
 import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
+import { toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
 import { type Hex, encodeFunctionData } from 'viem';
 
@@ -36,24 +37,25 @@ export async function buildWithdrawalPortalCalldata(
   const finalization = await signWithdrawFinalization(ctx, {
     txHash: resolved.txHash,
     anchorBlockHash: resolved.anchorBlockHash,
-    withdrawalSignature: resolved.withdrawalSignature,
+    withdrawalSignature: resolved.finalizationData.withdrawalSignature,
     archive,
     messageHash: resolved.messageHash,
   });
 
+  const content = toOutboxWithdrawal(resolved.finalizationData);
   return encodeFunctionData({
     abi: OxidePortalAbi,
     functionName: 'withdraw',
     args: [
       {
         content: {
-          executor: resolved.executor.toString() as Hex,
-          userPayloadHash: resolved.userPayloadHash.toString() as Hex,
-          amount: resolved.amount,
-          proverTip: resolved.proverTip,
-          randomness: resolved.randomness.toBigInt(),
+          executor: content.executor.toString() as Hex,
+          userPayloadHash: content.userPayloadHash.toString() as Hex,
+          amount: content.amount,
+          proverTip: content.proverTip,
+          randomness: content.randomness.toBigInt(),
         },
-        userPayload: `0x${resolved.userPayload.toString('hex')}` as Hex,
+        userPayload: `0x${resolved.finalizationData.userPayload.toString('hex')}` as Hex,
         relayerPayload: `0x${args.relayerPayload.toString('hex')}` as Hex,
         epochNumber: BigInt(witness.epochNumber),
         numCheckpointsInEpoch: witness.numCheckpointsInEpoch,

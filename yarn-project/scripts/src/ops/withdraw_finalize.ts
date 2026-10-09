@@ -16,13 +16,7 @@ async function main() {
     portal: true,
     l2Token: true,
   });
-  const withdrawal = await loadSelectedWithdrawal(selection, {
-    chain: node,
-    portal,
-    l2Token: l2Token.address,
-    wallet,
-    owner: selection.kind === 'recoveryData' ? accounts[selection.ownerAlias].address : undefined,
-  });
+  const withdrawal = await loadSelectedWithdrawal(selection, { chain: node, portal, wallet, accounts });
   const initiationTxHash = withdrawal.txHash;
   const relayerPayload = encodePlainRelayerPayload({
     tipRecipient: EthAddress.fromString(l1Client.account.address),

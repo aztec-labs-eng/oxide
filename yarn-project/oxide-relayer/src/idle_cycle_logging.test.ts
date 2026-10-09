@@ -98,7 +98,7 @@ function unprofitableOperationClient(): PublicClient {
 const CLEAN_LIST: SanctionsList = { isListed: () => false };
 /** The cycled operation is unconditioned, so no withdrawal is ever polled or completed. */
 const NO_WITHDRAWALS = {
-  outboxStatus: () => Promise.resolve('waiting' as const),
+  outboxStatus: () => Promise.resolve({ status: 'waiting' }),
   resolveCalldata: () => Promise.reject(new Error('unexpected withdrawal completion')),
 } as unknown as WithdrawalCompletion;
 const IDENTITY_ORACLE = { weiToUSD: (wei: bigint) => Promise.resolve(wei) } as unknown as ChainlinkPriceOracle;

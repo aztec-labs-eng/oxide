@@ -1,5 +1,4 @@
-import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
-import type { Wallet } from '@aztec-labs/aztec.js/wallet';
+import type { AccountManager, Wallet } from '@aztec-labs/aztec.js/wallet';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
@@ -51,30 +50,21 @@ export async function loadSelectedWithdrawal(
   ctx: {
     chain: ChainDataSource;
     portal: OxidePortalContract;
-    l2Token: AztecAddress;
-    wallet?: Pick<Wallet, 'getPrivateEvents'>;
-    owner?: AztecAddress;
+    wallet: Pick<Wallet, 'getPrivateEvents'>;
+    /** The loaded alias accounts. With `recoveryData`, they include the owner alias. */
+    accounts: Record<string, Pick<AccountManager, 'address'>>;
   },
 ): Promise<WithdrawalInTx> {
-  const portal = {
-    l2Token: ctx.l2Token,
-    l1Portal: ctx.portal.address,
-    teeRegistry: await ctx.portal.getTeeRegistry(),
-    rollupVersion: await ctx.portal.getRollupVersion(),
-    l1ChainId: ctx.portal.getChainId(),
-  };
+  const portal = await ctx.portal.getPortalDomain();
   if (selection.kind === 'finalizationRequest') {
     const exported = JSON.parse(await readFile(selection.path, 'utf8')) as ExportedFinalizationRequest;
     return await importFinalizationRequest({ chain: ctx.chain, portal, exported });
-  }
-  if (!ctx.wallet || !ctx.owner) {
-    throw new Error('Recovering a withdrawal from private events needs the owner wallet.');
   }
   const { withdrawals, failures } = await recoverWithdrawals({
     wallet: ctx.wallet,
     chain: ctx.chain,
     portal,
-    owner: ctx.owner,
+    owner: ctx.accounts[selection.ownerAlias].address,
     recoveryEventMetadata: OxideTokenContract.events.WithdrawalRecoveryChunk,
     filter: { txHash: selection.initiationTxHash },
   });

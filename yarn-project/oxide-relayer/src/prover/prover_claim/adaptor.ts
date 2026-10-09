@@ -75,7 +75,7 @@ export class ProverClaimDiscoveryAdaptor implements ProverClaimDiscoveryPortalAd
     this.unwatch = undefined;
   }
 
-  async buildProverClaims(tx: ObservedTx, _portal: PortalContext): Promise<ProverClaimResult[]> {
+  async buildProverClaims(tx: ObservedTx): Promise<ProverClaimResult[]> {
     if (this.isCutOffByFreeze(tx)) {
       return [];
     }
@@ -101,15 +101,12 @@ export class ProverClaimDiscoveryAdaptor implements ProverClaimDiscoveryPortalAd
 
 /** Discovery + claim assembly for the claim collector. Requires the TEE signer and chain handles. */
 export class ProverClaimAdaptor extends ProverClaimDiscoveryAdaptor implements ProverClaimPortalAdaptor {
-  private constructor(
-    private readonly deps: ProverClaimAdaptorDeps,
-    requestSource: FinalizationRequestSource,
-  ) {
-    super(requestSource, undefined);
+  private constructor(private readonly deps: ProverClaimAdaptorDeps) {
+    super(deps.requestSource, undefined);
   }
 
   static async create(deps: ProverClaimAdaptorDeps): Promise<ProverClaimAdaptor> {
-    const adaptor = new ProverClaimAdaptor(deps, deps.requestSource);
+    const adaptor = new ProverClaimAdaptor(deps);
     await adaptor.watchFreeze(deps.portal);
     return adaptor;
   }

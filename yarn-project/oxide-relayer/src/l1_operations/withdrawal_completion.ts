@@ -16,8 +16,8 @@ import type { Hex } from 'viem';
 
 import type { PendingL1Operation } from '../state/types.js';
 
-/** Whether the initiation tx's withdrawal message has reached the Outbox. */
-export type OutboxStatus = 'ready' | 'waiting' | 'unrecoverable';
+/** Whether the initiation tx's withdrawal message has reached the Outbox, or why the operation can never complete. */
+export type OutboxStatus = { status: 'ready' } | { status: 'waiting' } | { status: 'unrecoverable'; reason: string };
 
 /**
  * Completes an operation condition by `MessageInOutbox`. The operation's stored calldata is the finalization request
@@ -47,14 +47,14 @@ export class WithdrawalCompletion {
       const withdrawal = this.#decodeRequest(operation);
       const { messageHash, messageIndexInTx } = await verifyWithdrawalInTx(
         this.chain,
-        await this.#fetchPortalDomain(),
+        await this.portal.getPortalDomain(),
         withdrawal,
       );
       const witness = await this.chain.getL2ToL1MembershipWitness(withdrawal.txHash, messageHash, messageIndexInTx);
-      return witness ? 'ready' : 'waiting';
+      return { status: witness ? 'ready' : 'waiting' };
     } catch (err) {
       // The request and the tx effect are immutable, so a request that does not decode or match can never become valid.
-      return err instanceof PermanentError ? 'unrecoverable' : 'waiting';
+      return err instanceof PermanentError ? { status: 'unrecoverable', reason: err.message } : { status: 'waiting' };
     }
   }
 
@@ -106,15 +106,5 @@ export class WithdrawalCompletion {
       throw new PermanentError(`Tx ${operation.l2TxHash} requests an invalid plain withdrawal payload: ${error}`);
     }
     return withdrawal;
-  }
-
-  async #fetchPortalDomain() {
-    return {
-      l2Token: this.l2Token,
-      l1Portal: this.portal.address,
-      teeRegistry: this.signer.teeRegistry,
-      rollupVersion: await this.portal.getRollupVersion(),
-      l1ChainId: this.portal.getChainId(),
-    };
   }
 }

@@ -145,6 +145,10 @@ export class OxidePortalContract {
   async getL2Token(): Promise<AztecAddress> {
     return AztecAddress.fromStringUnsafe(await this.portal.read.L2_TOKEN());
   }
+  @memoize
+  async getTeeRegistry(): Promise<EthAddress> {
+    return EthAddress.fromString(await this.portal.read.TEE_REGISTRY());
+  }
   getChainId(): bigint {
     if (!this.client.chain) {
       throw new Error('OxidePortalContract: viem client has no `chain` configured');
@@ -156,11 +160,6 @@ export class OxidePortalContract {
 
   isFrozen(): Promise<boolean> {
     return this.portal.read.$frozen();
-  }
-
-  async getTeeRegistry(): Promise<EthAddress> {
-    const teeRegistry = await this.portal.read.TEE_REGISTRY();
-    return EthAddress.fromString(teeRegistry);
   }
 
   async getPortalDomain(): Promise<PortalDomain> {

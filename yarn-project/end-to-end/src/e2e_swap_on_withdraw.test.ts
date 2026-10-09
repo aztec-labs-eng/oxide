@@ -27,7 +27,6 @@ import {
   assertSwapEscrowDeployable,
   buildSwapOnWithdraw,
 } from '@oxide/oxide-client/withdraw_escrows/swap.js';
-import { buildFinalizationRequestOperation } from '@oxide/oxide-client/withdrawal_finalization_request.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
@@ -255,12 +254,8 @@ describe('e2e_swap_on_withdraw', () => {
         };
         // The withdrawal broadcasts its own request, built after TEE signing; the swap broadcast rides along.
         const { receipt, withdrawals } = await portal.prebuiltOps(swap.operation).submit(alice, [swap.broadcast]);
-        const withdrawalOperation = buildFinalizationRequestOperation(
-          { portal: portal.portal.address, payoutToken: dai },
-          withdrawals[0].finalizationData,
-        );
         const operationId = computeL1OperationId(swapOperation);
-        const withdrawalId = computeL1OperationId(withdrawalOperation, receipt.txHash);
+        const withdrawalId = withdrawals[0].finalizationRequest!.operationId;
         const discovered = await waitForOperation(operationId);
         const withdrawal = (await store.getPendingL1Operation(withdrawalId))!;
         expect(withdrawal.l2TxHash).toBe(receipt.txHash.toString());

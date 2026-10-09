@@ -75,7 +75,7 @@ describe('delegated (authwit) operations', () => {
       // The outbox witness lookup spins until the initiation block is proven.
       await rollupSetup.waitForReceiptProven(initiation.receipt);
       // Alice's recovery events are tagged by Alice, so her restored wallet finds them without knowing Bob.
-      await portal.finalizeRecoveredWithdrawal(alice, initiation.receipt.txHash, 0 /* withdrawal_index */);
+      await portal.finalizeRecoveredWithdrawal(alice, initiation.receipt.txHash);
 
       expect(await portal.getPrivateBalance(alice)).toBe(0n);
       expect(await portal.getPublicTokenBalance(ALICE_L1_RECIPIENT)).toBe(WITHDRAW_AMOUNT);

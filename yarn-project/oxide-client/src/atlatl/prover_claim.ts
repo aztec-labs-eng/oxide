@@ -1,6 +1,7 @@
 import type { Fr } from '@aztec-labs/aztec.js/fields';
 
 import type { ProverClaim } from '@oxide/l1-contracts/oxide_portal.js';
+import { toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
 import type { Hex } from 'viem';
 
@@ -25,7 +26,7 @@ export async function buildProverClaim(
   const finalization = await signWithdrawFinalization(ctx, {
     txHash: resolved.txHash,
     anchorBlockHash: resolved.anchorBlockHash,
-    withdrawalSignature: resolved.withdrawalSignature,
+    withdrawalSignature: resolved.finalizationData.withdrawalSignature,
     archive,
     messageHash: resolved.messageHash,
   });
@@ -38,15 +39,10 @@ export async function buildProverClaim(
     messageIndexInTx: resolved.messageIndexInTx,
   });
 
+  const content = toOutboxWithdrawal(resolved.finalizationData);
   return {
     claimArgs: {
-      content: {
-        executor: resolved.executor,
-        userPayloadHash: resolved.userPayloadHash,
-        amount: resolved.amount,
-        proverTip: resolved.proverTip,
-        randomness: resolved.randomness.toBigInt(),
-      },
+      content: { ...content, randomness: content.randomness.toBigInt() },
       checkpointNumber: archive.checkpointNumber,
       withdrawalId: finalization.withdrawalId,
       teeSignature: finalization.signature,

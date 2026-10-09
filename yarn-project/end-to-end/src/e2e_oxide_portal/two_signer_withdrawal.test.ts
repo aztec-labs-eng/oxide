@@ -39,9 +39,7 @@ describe('withdrawal finalized by a peer signer', () => {
 
       const initiation = await portal.withdraw(bob, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
-      await portal.finalizeRecoveredWithdrawal(bob, initiation.receipt.txHash, 0 /* withdrawal_index */, {
-        signer: peer,
-      });
+      await portal.finalizeWithdrawal(initiation, 0, { signer: peer });
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(DEPOSIT_AMOUNT);
       expect(await portal.getPortalBalance()).toBe(0n);

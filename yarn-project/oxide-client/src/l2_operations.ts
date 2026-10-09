@@ -13,6 +13,7 @@ import type { ContractArtifact } from '@aztec-labs/stdlib/abi';
 import type { Capsule, SimulationStats, TxReceipt } from '@aztec-labs/stdlib/tx';
 
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
+import { type BroadcastL1Operation, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import type { TokenOperation } from '@oxide/oxide-lib/types.js';
 import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 import { chunkRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
@@ -38,7 +39,11 @@ import {
   hydrateTokenOperation,
 } from './token_operations_collector.js';
 import type { RegisteredSignTokenOperationOutput, RegisteredTeeSigner } from './types.js';
-import { type FinalizationRequestRoute, buildFinalizationRequestCall } from './withdrawal_finalization_request.js';
+import {
+  type FinalizationRequestRoute,
+  buildFinalizationRequestCall,
+  buildFinalizationRequestOperation,
+} from './withdrawal_finalization_request.js';
 
 /**
  * Wallet + node context shared across submissions.
@@ -90,6 +95,12 @@ export type Operation = TransferOperation | WithdrawOperation;
  */
 export type SubmitPhase = 'simulate' | 'hydrate' | 'prove-and-send';
 
+/** A withdrawal of a {@link submit} tx, with the finalization request that the tx broadcast for it. */
+export interface SubmitResultWithdrawal extends SubmittedWithdrawal {
+  /** The broadcast L1 operation and its id. Undefined when the withdraw operation has no `finalizationRequestRoute`. */
+  finalizationRequest?: { operation: BroadcastL1Operation; operationId: `0x${string}` };
+}
+
 export interface SubmitResult {
   receipt: TxReceipt;
   /** Fully hydrated and signed operation for this token (notes, withdrawals, deposits, etc.). */
@@ -97,7 +108,7 @@ export interface SubmitResult {
   /** TEE signatures, indexed in operation order. */
   signOutput: RegisteredSignTokenOperationOutput;
   /** The withdrawals of this submission, in withdrawal index order. */
-  withdrawals: SubmittedWithdrawal[];
+  withdrawals: SubmitResultWithdrawal[];
   /** PXE timings + node-call stats for the simulation pass; populated when `collectStats` is set. */
   simulationStats?: SimulationStats;
 }
@@ -308,13 +319,18 @@ export async function submit(
     receipt,
     tokenOperation,
     signOutput,
-    withdrawals: signedFinalizationData.map((finalizationData, k) => ({
-      txHash: receipt.txHash,
-      withdrawalIndex: k,
-      finalizationData,
-      owner: withdrawOps[k].from,
-      meta: buildRecoveryData(withdrawOps[k], finalizationData).meta,
-    })),
+    withdrawals: signedFinalizationData.map((finalizationData, k) => {
+      const route = withdrawOps[k].finalizationRequestRoute;
+      const operation = route && buildFinalizationRequestOperation(route, finalizationData);
+      return {
+        txHash: receipt.txHash,
+        withdrawalIndex: k,
+        finalizationData,
+        owner: withdrawOps[k].from,
+        meta: buildRecoveryData(withdrawOps[k], finalizationData).meta,
+        finalizationRequest: operation && { operation, operationId: computeL1OperationId(operation, receipt.txHash) },
+      };
+    }),
     simulationStats: simResult.stats,
   };
 }

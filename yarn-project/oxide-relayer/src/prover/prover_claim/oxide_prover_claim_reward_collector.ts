@@ -79,8 +79,6 @@ export class OxideProverClaimRewardCollector {
         createClaimPortalConfig({
           portal: contracts[i],
           proverSubsidy: entry.proverSubsidyAddress,
-          node,
-          broadcaster: entry.broadcasterAddress,
           adaptorDeps: { node, portal: contracts[i], requestSource: requestSources[i], rollup, signer: entry.signer },
         }),
       ),

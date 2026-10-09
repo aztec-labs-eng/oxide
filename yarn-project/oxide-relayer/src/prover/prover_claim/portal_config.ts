@@ -18,7 +18,9 @@ export interface CreatePortalConfigOptions {
   broadcaster: AztecAddress;
 }
 
-async function buildContext(options: CreatePortalConfigOptions): Promise<ProverClaimPortalContext> {
+async function buildContext(
+  options: Pick<CreatePortalConfigOptions, 'portal' | 'proverSubsidy'>,
+): Promise<ProverClaimPortalContext> {
   const [l2Token, token] = await Promise.all([options.portal.getL2Token(), options.portal.getUnderlying()]);
   return { l1Portal: options.portal.address, l2Token, token, proverSubsidy: options.proverSubsidy };
 }
@@ -53,7 +55,7 @@ export async function createPortalConfig(
 
 /** Config for the claim collector: its adaptor can also assemble claims for submission. */
 export async function createClaimPortalConfig(
-  options: CreatePortalConfigOptions & { adaptorDeps: ProverClaimAdaptorDeps },
+  options: Pick<CreatePortalConfigOptions, 'portal' | 'proverSubsidy'> & { adaptorDeps: ProverClaimAdaptorDeps },
 ): Promise<ProverClaimPortalConfig & { adaptor: ProverClaimAdaptor }> {
   return {
     context: await buildContext(options),
