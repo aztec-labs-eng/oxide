@@ -93,6 +93,12 @@ test('the resolver watcher ships its container logs to the watcher log group, on
   expect(watcher.OXIDE_HOST_LOG_STREAM).toBe(spec.activeLabel);
 });
 
+test('the resolver watcher receives the forwarding table', async () => {
+  const { watcher } = await serviceValues({});
+
+  expect(watcher.OXIDE_RESOLVER_FORWARDING_TABLE).toMatch(/^0x[0-9a-fA-F]{40}$/);
+});
+
 test('a missing collector endpoint does not block the service deployment', async () => {
   const { relayer, watcher } = await serviceValues({});
 

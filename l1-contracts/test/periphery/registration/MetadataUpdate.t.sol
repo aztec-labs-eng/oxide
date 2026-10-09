@@ -6,6 +6,7 @@ import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {MetadataUpdateIntent} from "@periphery/interfaces/IAccountMetadataController.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
+import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -65,7 +66,14 @@ contract MetadataUpdateTest is RegistrationTestBase {
 
   function _caller(bytes memory data, bool resweepable) internal returns (MetadataUpdateCaller) {
     return MetadataUpdateCaller(
-      sipaFactory.deploySIPA(address(updateImplementation), keccak256(data), regRecovery, ROLLUP_VERSION, resweepable)
+      sipaFactory.deploySIPA(
+        address(updateImplementation),
+        IForwardingTable(address(0)),
+        keccak256(data),
+        regRecovery,
+        ROLLUP_VERSION,
+        resweepable
+      )
     );
   }
 
@@ -229,7 +237,14 @@ contract MetadataUpdateTest is RegistrationTestBase {
     MetadataUpdateIntent memory intent = _intent();
     bytes memory data = abi.encode(intent);
     MetadataUpdateCaller caller = MetadataUpdateCaller(
-      sipaFactory.deploySIPA(address(updateImplementation), keccak256(data), regRecovery, ROLLUP_VERSION + 1, false)
+      sipaFactory.deploySIPA(
+        address(updateImplementation),
+        IForwardingTable(address(0)),
+        keccak256(data),
+        regRecovery,
+        ROLLUP_VERSION + 1,
+        false
+      )
     );
     bytes memory signature = _signature(data, address(caller));
     vm.expectRevert(Errors.SIPA__RollupVersionMismatch.selector);

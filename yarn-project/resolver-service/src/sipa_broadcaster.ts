@@ -15,9 +15,9 @@ import {
   SipaIntent,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
-  depositPayoutTokenFor,
   encodeDepositIntentData,
   isContractDeployed,
+  readForwardingTableRow,
 } from '@oxide/l1-contracts';
 import type { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
@@ -35,6 +35,7 @@ import type { ResolutionRecord } from './resolver_store.js';
 export interface SipaBroadcasterDeps {
   publicClient: PublicClient;
   sipaFactory: EthAddress;
+  forwardingTable: EthAddress;
   /** Get the deposit implementation for the record's portal. */
   depositSIPAImplementationFor: (portal: EthAddress) => Promise<EthAddress>;
 }
@@ -48,10 +49,7 @@ export class SipaBroadcaster {
     node: AztecNode;
     broadcaster: BroadcasterContract;
   }>;
-  // TODO: Fix this weird mismatch of deposit subsidy being set only for one portal but this class now supporting
-  // multiple portals. Maybe we can just make subsidy immutable in contracts and have resolver not know what a subsidy
-  // is?
-  private subsidyPortal?: EthAddress;
+  private subsidyBinding?: { portal: EthAddress; token: EthAddress };
   private readonly l2Tokens = new Map<string, OxideTokenContract>();
 
   constructor(
@@ -92,36 +90,50 @@ export class SipaBroadcaster {
     return getFeeJuiceBalance(from, node);
   }
 
-  /** Send the recipient event and one sweep per funded token in one L2 transaction. */
+  /** Send one recipient event per distinct L2 token and one sweep per funded token in one L2 transaction. */
   async broadcast(record: ResolutionRecord, tokens: EthAddress[]): Promise<TxHash> {
     if (tokens.length === 0) {
       throw new Error(`sipa ${record.sipa} has no funded token to broadcast`);
     }
-    await this.#checkDepositSubsidy(record.portal);
+    const table = record.forwardingTable ?? this.deps.forwardingTable;
     const { wallet, from, broadcaster } = await this.#context();
     const intentData = encodeDepositIntentData(record.recipientCommitment);
     const intentHash = keccak256(intentData);
-    const [implementation, deployed, chainId, l2Token] = await Promise.all([
+    const [implementation, deployed] = await Promise.all([
       this.deps.depositSIPAImplementationFor(record.portal),
       isContractDeployed(this.deps.publicClient, record.sipa.toString() as Address),
-      this.deps.publicClient.getChainId(),
-      this.#l2TokenFor(record.portal),
     ]);
-    const sweepOperation = (token: EthAddress) => {
+    const plans = await Promise.all(
+      tokens.map(async token => {
+        const row = await readForwardingTableRow(
+          this.deps.publicClient,
+          table.toString() as Address,
+          token.toString() as Address,
+        );
+        const portal = EthAddress.fromString(row.portal);
+        return { token, portal, subsidy: await this.#subsidyFor(token, portal) };
+      }),
+    );
+    const l2Tokens = await Promise.all(
+      [...new Map(plans.map(plan => [plan.portal.toString().toLowerCase(), plan.portal])).values()].map(portal =>
+        this.#l2TokenFor(portal),
+      ),
+    );
+    const sweepOperation = (plan: (typeof plans)[number]) => {
       const sweep = {
         sipa: record.sipa.toString() as Address,
         sweepArgs: {
-          token: token.toString() as Address,
+          token: plan.token.toString() as Address,
           relayer: this.config.operationExecutor.toString() as Address,
           intentData,
           proofs: '0x' as const,
         },
-        depositSubsidy: this.config.depositSubsidy?.toString() as Address | undefined,
-        payoutToken: depositPayoutTokenFor(BigInt(chainId), token).toString() as Address,
+        depositSubsidy: plan.subsidy?.toString() as Address | undefined,
+        payoutToken: plan.token.toString() as Address,
         // The watcher has already found funds in the SIPA, so the condition fires on the relayer's first balance read.
         // After a reverting simulation, the relayer reads the balance again, and drops the sweep if the SIPA is empty.
         // TODO(spyros): Change back to `Immediate`, which costs relayers no balance read: OX-1843
-        condition: L1OperationCondition.balance(token, record.sipa),
+        condition: L1OperationCondition.balance(plan.token, record.sipa),
       };
       return deployed
         ? buildSipaSweepOperation(sweep)
@@ -131,6 +143,7 @@ export class SipaBroadcaster {
             intent: SipaIntent.Deposit,
             deployArgs: {
               implementation: implementation.toString() as Address,
+              table: table.toString() as Address,
               intentHash,
               recoveryCommitment: record.recoveryCommitment,
               rollupVersion: record.rollupVersion,
@@ -147,8 +160,8 @@ export class SipaBroadcaster {
       intentHash,
     };
     const calls = [
-      notifySipaRecipient(l2Token, recipient, event),
-      ...tokens.map(token => broadcastL1Operation(broadcaster, sweepOperation(token))),
+      ...l2Tokens.map(l2Token => notifySipaRecipient(l2Token, recipient, event)),
+      ...plans.map(plan => broadcastL1Operation(broadcaster, sweepOperation(plan))),
     ];
     const { receipt } = await new BatchCall(wallet, calls).send({ from });
     this.log.info(`broadcast sipa ${record.sipa} (${tokens.length} token${tokens.length === 1 ? '' : 's'})`);
@@ -179,21 +192,30 @@ export class SipaBroadcaster {
     return token;
   }
 
-  /** Reject a subsidy for another portal: its sweep would revert on L1. */
-  async #checkDepositSubsidy(portal: EthAddress): Promise<void> {
+  /** The configured subsidy when it pays this token into this portal; otherwise a bare sweep. */
+  async #subsidyFor(token: EthAddress, portal: EthAddress): Promise<EthAddress | undefined> {
     const depositSubsidy = this.config.depositSubsidy;
     if (!depositSubsidy) {
-      return;
+      return undefined;
     }
-    this.subsidyPortal ??= EthAddress.fromString(
-      await this.deps.publicClient.readContract({
-        address: depositSubsidy.toString() as Address,
-        abi: DepositSubsidyAbi,
-        functionName: 'PORTAL',
-      }),
-    );
-    if (!this.subsidyPortal.equals(portal)) {
-      throw new Error(`deposit subsidy ${depositSubsidy} serves portal ${this.subsidyPortal}, not ${portal}`);
-    }
+    this.subsidyBinding ??= {
+      portal: EthAddress.fromString(
+        await this.deps.publicClient.readContract({
+          address: depositSubsidy.toString() as Address,
+          abi: DepositSubsidyAbi,
+          functionName: 'PORTAL',
+        }),
+      ),
+      token: EthAddress.fromString(
+        await this.deps.publicClient.readContract({
+          address: depositSubsidy.toString() as Address,
+          abi: DepositSubsidyAbi,
+          functionName: 'TOKEN',
+        }),
+      ),
+    };
+    return this.subsidyBinding.portal.equals(portal) && this.subsidyBinding.token.equals(token)
+      ? depositSubsidy
+      : undefined;
   }
 }

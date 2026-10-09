@@ -11,10 +11,13 @@ import {FPCFunderTestnet} from "@test/mocks/FPCFunderTestnet.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
-import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {ForwardingTable} from "@periphery/ForwardingTable.sol";
+import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
-import {UpdateMetadataSIPA, METADATA_UPDATE_SWEEP_FEE} from "@periphery/UpdateMetadataSIPA.sol";
+import {UpdateMetadataSIPA} from "@periphery/UpdateMetadataSIPA.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
+import {SIPACore} from "@periphery/SIPACore.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {PortalFactory} from "@core/PortalFactory.sol";
@@ -37,6 +40,7 @@ import {HonkVerifier as FrozenDepositRefundVerifier} from "@generated/FrozenDepo
 import {HonkVerifier as UnprocessedDepositRefundVerifier} from "@generated/UnprocessedDepositRefundVerifier.sol";
 
 uint256 constant DEFAULT_TX_AMOUNT_CAP = 2583e18;
+uint256 constant DEFAULT_DEPOSIT_TIP = 25e16;
 
 contract DeployOxide is OxideScript {
   error DeployOxide__PortalMismatch(address portal, address predictedPortal);
@@ -76,6 +80,8 @@ contract DeployOxide is OxideScript {
     uint256 globalLimit;
     AggregatorV3Interface priceFeed;
     bytes32 fpcBeneficiary;
+    uint128 depositTip;
+    uint128 depositFee;
   }
 
   function _readInputs() internal view returns (PortalInputs memory i) {
@@ -92,6 +98,8 @@ contract DeployOxide is OxideScript {
     i.globalLimit = _envOr("OXIDE_GLOBAL_LIMIT", uint256(50_000e18));
     i.priceFeed = AggregatorV3Interface(_envAddress("OXIDE_PRICE_FEED"));
     i.fpcBeneficiary = _envBytes32("OXIDE_FPC_BENEFICIARY");
+    i.depositTip = SafeCast.toUint128(_envOr("OXIDE_DEPOSIT_TIP", DEFAULT_DEPOSIT_TIP));
+    i.depositFee = SafeCast.toUint128(_envOr("OXIDE_DEPOSIT_FEE", uint256(0)));
   }
 
   struct Deployment {
@@ -105,6 +113,7 @@ contract DeployOxide is OxideScript {
     address plainWithdrawalExecutor;
     address firstProverProofSubmitter;
     address fpcFunder;
+    address forwardingTable;
     address depositSIPAImplementation;
     address registrationSIPAImplementation;
     address updateMetadataSIPAImplementation;
@@ -162,25 +171,32 @@ contract DeployOxide is OxideScript {
     }
     d.plainWithdrawalExecutor = address(new PlainWithdrawalExecutor(d.portal));
     {
-      d.depositSIPAImplementation = address(new DepositSIPA(IOxidePortal(d.portal), DEPOSIT_FEE));
+      d.forwardingTable = _deployForwardingTable(i, d);
+      SIPAFactory sipaFactory = SIPAFactory(i.sipaFactory);
+      d.depositSIPAImplementation = sipaFactory.tableImplementationFor(SIPACore.Intent.Deposit);
+      if (d.depositSIPAImplementation == address(0)) {
+        d.depositSIPAImplementation = address(new DepositSIPA());
+        sipaFactory.bless(d.depositSIPAImplementation);
+      }
+      d.updateMetadataSIPAImplementation = sipaFactory.tableImplementationFor(SIPACore.Intent.UpdateMetadata);
+      if (d.updateMetadataSIPAImplementation == address(0)) {
+        d.updateMetadataSIPAImplementation = address(new UpdateMetadataSIPA(INameRegistry(i.nameRegistry)));
+        sipaFactory.bless(d.updateMetadataSIPAImplementation);
+      }
       d.registrationSIPAImplementation =
         address(new RegistrationSIPA(IOxidePortal(d.portal), INameRegistry(i.nameRegistry), REGISTRATION_SWEEP_FEE));
-      d.updateMetadataSIPAImplementation = address(
-        new UpdateMetadataSIPA(IOxidePortal(d.portal), INameRegistry(i.nameRegistry), METADATA_UPDATE_SWEEP_FEE)
-      );
-      SIPAFactory(i.sipaFactory).bless(d.depositSIPAImplementation);
-      SIPAFactory(i.sipaFactory).bless(d.registrationSIPAImplementation);
-      SIPAFactory(i.sipaFactory).bless(d.updateMetadataSIPAImplementation);
+      sipaFactory.bless(d.registrationSIPAImplementation);
       d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup));
       DepositSubsidy depositSubsidyContract =
         new DepositSubsidy(i.owner, d.portal, i.priceFeed, SIPAFactory(i.sipaFactory));
       depositSubsidyContract.setDepositConfig(
         uint128(_envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
         uint128(_envOr("OXIDE_DEPOSIT_MAX", uint256(12e18))),
-        uint128(_envOr("OXIDE_DEPOSIT_MIN_FEE", DEPOSIT_FEE)),
+        uint128(_envOr("OXIDE_DEPOSIT_MIN_FEE", uint256(i.depositTip))),
         uint128(_envOr("OXIDE_DEPOSIT_MIN_CREDITED_AMOUNT", uint256(1e18))),
         uint128(_envOr("OXIDE_DEPOSIT_OVERHEAD_GAS", uint256(0)))
       );
+      depositSubsidyContract.setTableAllowed(d.forwardingTable, true);
       if (i.postDeployOwner != i.owner) {
         depositSubsidyContract.transferOwnership(i.postDeployOwner);
       }
@@ -198,6 +214,7 @@ contract DeployOxide is OxideScript {
     console.log("PlainWithdrawalExecutor          ", d.plainWithdrawalExecutor);
     console.log("FirstProverProofSubmitter        ", d.firstProverProofSubmitter);
     console.log("FPCFunder                        ", d.fpcFunder);
+    console.log("ForwardingTable                  ", d.forwardingTable);
     console.log("DepositSIPA implementation       ", d.depositSIPAImplementation);
     console.log("RegistrationSIPA implementation  ", d.registrationSIPAImplementation);
     console.log("PortalFactory                    ", d.portalFactory);
@@ -208,6 +225,16 @@ contract DeployOxide is OxideScript {
 
   function _caps(PortalInputs memory i) internal pure returns (PortalFactory.PortalCaps memory) {
     return PortalFactory.PortalCaps({txAmountCap: i.txAmountCap, rate: i.rate, globalLimit: i.globalLimit});
+  }
+
+  function _deployForwardingTable(PortalInputs memory i, Deployment memory d) internal returns (address) {
+    IForwardingTable.InitialRow[] memory rows = new IForwardingTable.InitialRow[](0);
+    ForwardingTable table = new ForwardingTable(i.owner, i.rollupVersion, d.fpcFunder, rows);
+    table.setRow(address(i.token), IOxidePortal(d.portal), i.depositTip, i.depositFee);
+    if (i.postDeployOwner != i.owner) {
+      table.transferOwnership(i.postDeployOwner);
+    }
+    return address(table);
   }
 
   function _deployFpcFunder(PortalInputs memory i) internal returns (address) {
@@ -229,6 +256,7 @@ contract DeployOxide is OxideScript {
     vm.serializeAddress(obj, "operationExecutor", d.operationExecutor);
     vm.serializeAddress(obj, "plainWithdrawalExecutor", d.plainWithdrawalExecutor);
     vm.serializeAddress(obj, "fpcFunder", d.fpcFunder);
+    vm.serializeAddress(obj, "forwardingTable", d.forwardingTable);
     vm.serializeAddress(obj, "depositSIPAImplementation", d.depositSIPAImplementation);
     vm.serializeAddress(obj, "registrationSIPAImplementation", d.registrationSIPAImplementation);
     vm.serializeAddress(obj, "updateMetadataSIPAImplementation", d.updateMetadataSIPAImplementation);

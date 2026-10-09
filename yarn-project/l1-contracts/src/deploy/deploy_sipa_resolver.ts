@@ -9,10 +9,12 @@ export function deploySIPAResolver(
   nameRegistry: Address,
   sipaFactory: Address,
   verifier: Address,
+  forwardingTable: Address,
 ): Promise<Address> {
   return deployContract(walletClient, publicClient, SIPAResolverAbi, SIPAResolverBytecode, [
     nameRegistry,
     sipaFactory,
     verifier,
+    forwardingTable,
   ]);
 }

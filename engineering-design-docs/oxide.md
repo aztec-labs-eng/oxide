@@ -121,7 +121,7 @@ Only the owner of the `PortalFactory` can deploy an `OxidePortal` through it, an
 
 - The underlying token
 - The L2 token
-- A `Caps` configuration: a per-tx amount cap, a global bucket cap and a refill rate. The per-tx cap must equal the L2 token's `max_note_amount`, so the portal and the token accept the same amounts. For DAI it sits above the client-facing deposit limit: the SIPA swaps a USDC or USDT funding into DAI before it deposits, so the cap check sees the DAI amount, so the DAI amount exceeds the sent dollar amount when DAI trades below peg, and the headroom keeps those deposits clearing
+- A `Caps` configuration: a per-tx amount cap, a global bucket cap and a refill rate. The per-tx cap must equal the L2 token's `max_note_amount`, so the portal and the token accept the same amounts. For DAI it sits above the client-facing deposit limit: only the registration SIPA swaps a USDC or USDT funding into DAI before it deposits, so the cap check sees the DAI amount, so the DAI amount exceeds the sent dollar amount when DAI trades below peg, and the headroom keeps those deposits clearing
 - Aztec L2 deployment
 - The `TeeRegistry` that its enclave signatures are checked against. A registry accepts one PCR0, so a new enclave image needs new portals
 - Auto-generated Honk verifiers for the refund circuits, one per refund flow
@@ -211,7 +211,7 @@ The per-flow diagrams later in this document show only how each flow rebuilds it
 
 Each deployment env publishes one JSON document behind CloudFront: `<deployment-env>.v4.json`, `{ "schemaVersion": "4", "deployments": [Deployment, …] }`, one self-contained entry per deployment. Its URL is the SSM parameter `/oxide/<env>/shared/deployment-env-manifest-url`, declared by the infra bootstrap.
 
-A `Deployment` is one portal and everything a consumer needs to use it: the on-chain tuple (portal, L2 token, broadcaster, the blessed deposit and registration SIPA implementations, the three subsidy contracts (deposit, withdrawal, prover — each pays from its own reserve), operation executor, FPC funder, refund verifiers), the env handles it was built against (name registry, account metadata registry, name portal, SIPA factory, resolver, token, attestation contracts, account abstraction contracts, ENS), the two service endpoints, the ClaimFPC beneficiary pair, and provenance (`label`, `gitSha`, `rollupVersion`, `chainId`, `deployedAt`, `updatedAt`).
+A `Deployment` is one portal and everything a consumer needs to use it: the on-chain tuple (portal, L2 token, broadcaster, the blessed deposit and registration SIPA implementations, the three subsidy contracts (deposit, withdrawal, prover — each pays from its own reserve), operation executor, FPC funder, refund verifiers), the env handles it was built against (name registry, account metadata registry, name portal, SIPA factory, resolver, forwarding table, token, attestation contracts, account abstraction contracts, ENS), the two service endpoints, the ClaimFPC beneficiary pair, and provenance (`label`, `gitSha`, `rollupVersion`, `chainId`, `deployedAt`, `updatedAt`). The `forwardingTable` field cannot change after publish.
 
 The rules:
 

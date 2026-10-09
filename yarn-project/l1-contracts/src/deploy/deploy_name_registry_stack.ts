@@ -19,6 +19,7 @@ export async function deployNameRegistryStack(
   publicClient: PublicClient,
   verifier: Address,
   domainOwner: Address,
+  forwardingTable: Address,
 ): Promise<{ nameRegistry: Address; accountMetadataRegistry: Address; sipaFactory: Address; sipaResolver: Address }> {
   const deployer = walletClient.account?.address;
   if (!deployer) {
@@ -28,7 +29,14 @@ export async function deployNameRegistryStack(
   const nameRegistry = await deployNameRegistry(walletClient, publicClient, deployer, domainOwner);
   const sipaFactory = await deploySIPAFactory(walletClient, publicClient, deployer);
   const accountMetadataRegistry = await deployAccountMetadataRegistry(walletClient, publicClient, nameRegistry);
-  const sipaResolver = await deploySIPAResolver(walletClient, publicClient, nameRegistry, sipaFactory, verifier);
+  const sipaResolver = await deploySIPAResolver(
+    walletClient,
+    publicClient,
+    nameRegistry,
+    sipaFactory,
+    verifier,
+    forwardingTable,
+  );
 
   await updateAccountMetadataRegistry(walletClient, publicClient, nameRegistry, accountMetadataRegistry);
   await updateResolver(walletClient, publicClient, nameRegistry, sipaResolver);

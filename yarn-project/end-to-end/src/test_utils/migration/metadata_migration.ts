@@ -12,8 +12,10 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import {
+  DEPOSIT_SWEEP_FEE,
   DepositSubsidyAbi,
   ErrorsAbi,
+  ForwardingTableAbi,
   NamePortalAbi,
   OxidePortalAbi,
   OxidePortalContract,
@@ -46,7 +48,7 @@ import {
   predictSIPA,
   readMetadataStateHash,
   readResolverOperator,
-  readSIPAImplementation,
+  readTableSIPAImplementation,
   readUserAddress,
   setResolverOperator,
   setUserRecord,
@@ -427,6 +429,7 @@ export class MetadataMigrationHarness {
       expectedStateHash,
       namePortal: stack.namePortal,
       namePortalRecipient: this.notification.address.toString() as Hex,
+      table: this.setup.forwardingTable.toString() as Address,
     });
     const operation = await this.buildMetadataOperation({
       source,
@@ -617,6 +620,7 @@ export class MetadataMigrationHarness {
       this.publicClient,
       this.sipaFactory,
       fixture.implementations.updateMetadataSIPAImplementation,
+      this.setup.forwardingTable.toString() as Address,
       event.intentHash,
       deriveRecoveryCommitment(event.sharedSecretSalt, EthAddress.fromString(fixture.owner)).toString() as Hex,
       this.rollupVersion,
@@ -650,6 +654,7 @@ export class MetadataMigrationHarness {
       this.nameRegistry,
       this.sipaFactory,
       verifier,
+      this.setup.forwardingTable.toString() as Address,
     );
     await updateResolver(l1Client, this.publicClient, this.nameRegistry, resolver);
     return resolver;
@@ -665,6 +670,7 @@ export class MetadataMigrationHarness {
       this.publicClient,
       this.sipaFactory,
       implementations.depositSIPAImplementation,
+      this.setup.forwardingTable.toString() as Address,
       keccak256(encodeDepositIntentData(commitment)),
       deriveRecoveryCommitment(salt, EthAddress.fromString(owner)).toString() as Hex,
       this.rollupVersion,
@@ -764,6 +770,14 @@ export class MetadataMigrationHarness {
       portal: destination.portal.address.toString() as Address,
       nameRegistry: this.nameRegistry,
     });
+    await l1Client.waitForTransactionReceipt({
+      hash: await l1Client.writeContract({
+        address: this.setup.forwardingTable.toString() as Address,
+        abi: ForwardingTableAbi,
+        functionName: 'setRow',
+        args: [source.token.address, destination.portal.address.toString(), DEPOSIT_SWEEP_FEE, 0n],
+      }),
+    });
     const operator: ResolverOperatorArg = {
       ...sourceOperator,
       l2Address: accounts[0].toString() as Hex,
@@ -835,6 +849,14 @@ export class MetadataMigrationHarness {
       this.setup.priceFeed,
       this.sourceSetup.sipaFactory,
     );
+    await l1Client.waitForTransactionReceipt({
+      hash: await l1Client.writeContract({
+        address: depositSubsidy.toString() as Address,
+        abi: DepositSubsidyAbi,
+        functionName: 'setTableAllowed',
+        args: [this.setup.forwardingTable.toString(), true],
+      }),
+    });
     // The deposit subsidy derives the SIPA itself, so it must match the funded one.
     const readSubsidy = (functionName: 'SIPA_FACTORY' | 'PORTAL' | 'ROLLUP_VERSION') =>
       this.publicClient.readContract({
@@ -842,15 +864,15 @@ export class MetadataMigrationHarness {
         abi: DepositSubsidyAbi,
         functionName,
       });
-    const [subsidyFactory, subsidyPortal, subsidyRollupVersion] = await Promise.all([
+    const [subsidyFactory, subsidyRollupVersion] = await Promise.all([
       readSubsidy('SIPA_FACTORY') as Promise<Address>,
-      readSubsidy('PORTAL') as Promise<Address>,
       readSubsidy('ROLLUP_VERSION') as Promise<bigint>,
     ]);
     const derivedSipa = await predictSIPA(
       this.publicClient,
       subsidyFactory,
-      await readSIPAImplementation(this.publicClient, subsidyFactory, subsidyPortal, SipaIntent.UpdateMetadata),
+      await readTableSIPAImplementation(this.publicClient, subsidyFactory, SipaIntent.UpdateMetadata),
+      deployArgs.table,
       deployArgs.intentHash,
       deployArgs.recoveryCommitment,
       subsidyRollupVersion,

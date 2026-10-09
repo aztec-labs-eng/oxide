@@ -39,6 +39,7 @@ export {
   deploySIPAImplementations,
 } from './deploy_sipa_implementations.js';
 export { deploySIPAResolver } from './deploy_sipa_resolver.js';
+export { deployForwardingTable } from './deploy_forwarding_table.js';
 export { deployOperationExecutor } from './deploy_operation_executor.js';
 export { deployOxidePaymaster } from './deploy_oxide_paymaster.js';
 export { deployZKTranscriptLib } from './deploy_zk_transcript_lib.js';

@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {AccountMetadataRegistry} from "./AccountMetadataRegistry.sol";
 import {SIPABase} from "./SIPABase.sol";
+import {SIPACore} from "./SIPACore.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {IOxideAccountFactory} from "./interfaces/IOxideAccountFactory.sol";
 import {INameRegistry, DomainAuth} from "./interfaces/INameRegistry.sol";
@@ -92,10 +93,10 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
 
   function updateUser(bytes calldata intentData, bytes calldata signature) external override {
     require(
-      SIPAFactory(SIPA_FACTORY).sipaIntentOf(msg.sender) == SIPABase.Intent.UpdateMetadata,
+      SIPAFactory(SIPA_FACTORY).sipaIntentOf(msg.sender) == SIPACore.Intent.UpdateMetadata,
       Errors.RegistrationController__CallerNotSIPA(msg.sender)
     );
-    SIPABase.Args memory args = abi.decode(Clones.fetchCloneArgs(msg.sender), (SIPABase.Args));
+    SIPACore.Args memory args = abi.decode(Clones.fetchCloneArgs(msg.sender), (SIPACore.Args));
     require(!args.resweepable, Errors.MetadataUpdate__Resweepable());
     require(args.intentHash == keccak256(intentData), Errors.SIPA__IntentDataMismatch());
     MetadataUpdateIntent memory intent = abi.decode(intentData, (MetadataUpdateIntent));
@@ -258,11 +259,11 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
 
   function _requireRegistrationSIPA(address caller, bytes calldata registrationData) internal view {
     require(
-      SIPAFactory(SIPA_FACTORY).sipaIntentOf(caller) == SIPABase.Intent.Registration,
+      SIPAFactory(SIPA_FACTORY).sipaIntentOf(caller) == SIPACore.Intent.Registration,
       Errors.RegistrationController__CallerNotSIPA(caller)
     );
 
-    SIPABase.Args memory args = abi.decode(Clones.fetchCloneArgs(caller), (SIPABase.Args));
+    SIPACore.Args memory args = abi.decode(Clones.fetchCloneArgs(caller), (SIPACore.Args));
     require(args.intentHash == keccak256(registrationData), Errors.RegistrationController__RegistrationDataMismatch());
   }
 

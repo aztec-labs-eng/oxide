@@ -29,6 +29,9 @@ const INPUTS: TupleInputs = {
   rollupVersion: 1821665230n,
   nameRegistry: A(0x7777),
   sipaFactory: A(0x8888),
+  forwardingTable: A(0x9999),
+  depositTip: 25n * 10n ** 16n,
+  depositFee: 0n,
   fpcBeneficiary: `0x${'ab'.repeat(32)}`,
   txAmountCap: 2583n * 10n ** 18n,
   rate: (50_000n * 10n ** 18n) / 86_400n,
@@ -123,6 +126,8 @@ describe('addL1Resources', () => {
           {
             owner: INPUTS.owner,
             implementationFor: zeroAddress,
+            tableImplementationFor: zeroAddress,
+            $allowedTables: false,
             $depositConfig: [0n, 0n, 0n, 0n, 0n],
             $flowPricing: [0n, 0n],
             $subsidyPerProverClaim: 0n,

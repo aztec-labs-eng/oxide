@@ -33,7 +33,7 @@ const getContract = jest.fn<(address: AztecAddress) => Promise<ContractInstanceW
 const registerContract = jest.fn<(instance: ContractInstanceWithAddress) => Promise<void>>();
 const sendTx = jest.fn<(payload: ExecutionPayload) => Promise<{ receipt: { txHash: TxHash } }>>();
 const readContract =
-  jest.fn<({ address, functionName }: { address: Address; functionName: string }) => Promise<string>>();
+  jest.fn<(args: { address: Address; functionName: string; args?: readonly unknown[] }) => Promise<unknown>>();
 
 jest.unstable_mockModule('@oxide/oxide-lib/aztec_node_client.js', () => ({
   createNodeClient: () => ({ getNodeInfo: () => Promise.resolve({ realProofs: false }), getContract }),
@@ -56,6 +56,7 @@ function createBroadcaster(subsidy?: EthAddress, sipaCode: Hex = '0x01') {
       getChainId: () => Promise.resolve(31337),
     } as unknown as PublicClient,
     sipaFactory: EthAddress.random(),
+    forwardingTable: EthAddress.random(),
     depositSIPAImplementationFor: () => Promise.resolve(EthAddress.random()),
   });
 }
@@ -101,6 +102,12 @@ beforeEach(() => {
     if (functionName === 'PORTAL' && depositSubsidy.equals(EthAddress.fromString(address))) {
       return Promise.resolve(portalA.toString());
     }
+    if (functionName === 'TOKEN' && depositSubsidy.equals(EthAddress.fromString(address))) {
+      return Promise.resolve(depositToken.toString());
+    }
+    if (functionName === 'rowFor') {
+      return Promise.resolve([portalA.toString(), 0n, 0n, EthAddress.ZERO.toString()]);
+    }
     if (functionName === 'L2_TOKEN') {
       if (portalA.equals(EthAddress.fromString(address))) {
         return Promise.resolve(tokenA.toString());
@@ -124,14 +131,30 @@ afterEach(() => {
 });
 
 describe('SipaBroadcaster portal tokens', () => {
-  it("sends notifications through each record's token and reuses tokens across portal changes", async () => {
+  it("sends notifications through each funded token's portal and reuses tokens across portal changes", async () => {
     const broadcaster = createBroadcaster();
-    for (const portal of [portalA, portalB, EthAddress.fromString(portalA.toString())]) {
-      await expect(broadcaster.broadcast(resolution(portal), [depositToken])).resolves.toEqual(txHash);
-    }
+    readContract.mockImplementation(({ address, functionName, args }) => {
+      if (functionName === 'rowFor') {
+        const token = EthAddress.fromString(args?.[0] as string);
+        const portal = token.equals(depositToken) ? portalA : portalB;
+        return Promise.resolve([portal.toString(), 0n, 0n, EthAddress.ZERO.toString()]);
+      }
+      if (functionName === 'L2_TOKEN') {
+        if (portalA.equals(EthAddress.fromString(address))) {
+          return Promise.resolve(tokenA.toString());
+        }
+        if (portalB.equals(EthAddress.fromString(address))) {
+          return Promise.resolve(tokenB.toString());
+        }
+      }
+      throw new Error(`unexpected contract read: ${address}.${functionName}`);
+    });
+    const otherToken = EthAddress.random();
+    await expect(broadcaster.broadcast(resolution(portalA), [depositToken])).resolves.toEqual(txHash);
+    await expect(broadcaster.broadcast(resolution(portalA), [otherToken])).resolves.toEqual(txHash);
+    await expect(broadcaster.broadcast(resolution(portalA), [depositToken])).resolves.toEqual(txHash);
 
     expect(notificationTargets()).toEqual([tokenA, tokenB, tokenA]);
-    expect(readContract.mock.calls.map(([args]) => args.address)).toEqual([portalA.toString(), portalB.toString()]);
     expect(getContract.mock.calls.map(([address]) => address)).toEqual([broadcasterAddress, tokenA, tokenB]);
     expect(registerContract.mock.calls.map(([instance]) => instance.address)).toEqual([
       broadcasterAddress,
@@ -141,7 +164,24 @@ describe('SipaBroadcaster portal tokens', () => {
   });
 
   it.each(['portal read', 'token lookup', 'token registration'])('retries after a failed %s', async stage => {
+    const otherToken = EthAddress.random();
     const broadcaster = createBroadcaster();
+    readContract.mockImplementation(({ address, functionName, args }) => {
+      if (functionName === 'rowFor') {
+        const token = EthAddress.fromString(args?.[0] as string);
+        const portal = token.equals(depositToken) ? portalA : portalB;
+        return Promise.resolve([portal.toString(), 0n, 0n, EthAddress.ZERO.toString()]);
+      }
+      if (functionName === 'L2_TOKEN') {
+        if (portalA.equals(EthAddress.fromString(address))) {
+          return Promise.resolve(tokenA.toString());
+        }
+        if (portalB.equals(EthAddress.fromString(address))) {
+          return Promise.resolve(tokenB.toString());
+        }
+      }
+      throw new Error(`unexpected contract read: ${address}.${functionName}`);
+    });
     await broadcaster.broadcast(resolution(portalA), [depositToken]);
     if (stage === 'portal read') {
       readContract.mockRejectedValueOnce(new Error('portal read failed'));
@@ -151,34 +191,52 @@ describe('SipaBroadcaster portal tokens', () => {
       registerContract.mockRejectedValueOnce(new Error('token registration failed'));
     }
 
-    const recordB = resolution(portalB);
-    await expect(broadcaster.broadcast(recordB, [depositToken])).rejects.toThrow(
+    const recordB = resolution(portalA);
+    await expect(broadcaster.broadcast(recordB, [otherToken])).rejects.toThrow(
       stage === 'token lookup' ? `L2 token of portal ${portalB} not found` : `${stage} failed`,
     );
     expect(sendTx).toHaveBeenCalledTimes(1);
 
-    await broadcaster.broadcast(recordB, [depositToken]);
+    await broadcaster.broadcast(recordB, [otherToken]);
     await broadcaster.broadcast(resolution(portalA), [depositToken]);
     expect(notificationTargets()).toEqual([tokenA, tokenB, tokenA]);
-    expect(readContract.mock.calls.map(([args]) => args.address)).toEqual([
-      portalA.toString(),
-      portalB.toString(),
-      portalB.toString(),
-    ]);
   });
 
-  it('rejects another portal when a deposit subsidy is configured', async () => {
+  it('uses a bare sweep when the subsidy does not serve the token portal', async () => {
+    const otherToken = EthAddress.random();
     const broadcaster = createBroadcaster(depositSubsidy);
-    const recordB = resolution(portalB);
-    const mismatch = `deposit subsidy ${depositSubsidy} serves portal ${portalA}, not ${portalB}`;
-    await expect(broadcaster.broadcast(recordB, [depositToken])).rejects.toThrow(mismatch);
-    expect(sendTx).not.toHaveBeenCalled();
-    expect(getContract).not.toHaveBeenCalled();
+    readContract.mockImplementation(({ address, functionName, args }) => {
+      if (functionName === 'PORTAL' && depositSubsidy.equals(EthAddress.fromString(address))) {
+        return Promise.resolve(portalA.toString());
+      }
+      if (functionName === 'TOKEN' && depositSubsidy.equals(EthAddress.fromString(address))) {
+        return Promise.resolve(depositToken.toString());
+      }
+      if (functionName === 'rowFor') {
+        const token = EthAddress.fromString(args?.[0] as string);
+        const portal = token.equals(depositToken) ? portalA : portalB;
+        return Promise.resolve([portal.toString(), 0n, 0n, EthAddress.ZERO.toString()]);
+      }
+      if (functionName === 'L2_TOKEN') {
+        if (portalA.equals(EthAddress.fromString(address))) {
+          return Promise.resolve(tokenA.toString());
+        }
+        if (portalB.equals(EthAddress.fromString(address))) {
+          return Promise.resolve(tokenB.toString());
+        }
+      }
+      throw new Error(`unexpected contract read: ${address}.${functionName}`);
+    });
 
+    await broadcaster.broadcast(resolution(portalA), [otherToken]);
+    const [[bare]] = sendTx.mock.calls;
+    expect(bare.calls[1].to).toEqual(broadcasterAddress);
+
+    sendTx.mockClear();
     await broadcaster.broadcast(resolution(portalA), [depositToken]);
-    await expect(broadcaster.broadcast(recordB, [depositToken])).rejects.toThrow(mismatch);
-    expect(notificationTargets()).toEqual([tokenA]);
-    expect(readContract.mock.calls.map(([args]) => args.functionName)).toEqual(['PORTAL', 'L2_TOKEN']);
+    const [subsidized] = subsidizedSweeps();
+    expect(subsidized.target).toEqual(depositSubsidy);
+    expect(subsidized.functionName).toBe('sweepForSubsidy');
   });
 });
 

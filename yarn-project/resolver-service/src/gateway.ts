@@ -3,7 +3,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
-import { SipaIntent, encodeDepositIntentData, predictSIPA, readSIPAImplementation } from '@oxide/l1-contracts';
+import { SipaIntent, encodeDepositIntentData, predictSIPA, readTableSIPAImplementation } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
@@ -58,21 +58,20 @@ export type GatewayDeps = {
 
 /** The deposit implementation serving `portal`, memoized. Zero means the portal has no implementation blessed
  *  yet — predicting against it would hand the payer an address no sweep can reach. */
-async function depositImplementation(deps: GatewayDeps, portal: Address): Promise<Address> {
+async function depositImplementation(deps: GatewayDeps): Promise<Address> {
   const cache = (deps.depositSIPAImplementations ??= new Map());
-  const key = portal.toLowerCase();
+  const key = 'table';
   const cached = cache.get(key);
   if (cached) {
     return cached;
   }
-  const implementation = await readSIPAImplementation(
+  const implementation = await readTableSIPAImplementation(
     deps.publicClient,
     deps.config.sipaFactoryAddress.toString(),
-    portal,
     SipaIntent.Deposit,
   );
   if (/^0x0{40}$/i.test(implementation)) {
-    throw new Error(`SIPAFactory has no deposit implementation blessed for portal ${portal}`);
+    throw new Error('SIPAFactory has no table-based deposit implementation blessed');
   }
   cache.set(key, implementation);
   return implementation;
@@ -222,11 +221,12 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   );
   const [{ proof, publicInputs }, sipa] = await Promise.all([
     proofPromise,
-    depositImplementation(deps, resolverOperator.oxidePortal).then(implementation =>
+    depositImplementation(deps).then(implementation =>
       predictSIPA(
         publicClient,
         config.sipaFactoryAddress.toString(),
         implementation,
+        config.forwardingTableAddress.toString(),
         intentHash,
         recoveryCommitment.toString(),
         user.rollupVersion,
@@ -243,6 +243,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
       recipientL2Address: user.l2Address,
       rollupVersion: user.rollupVersion,
       portal: EthAddress.fromString(resolverOperator.oxidePortal),
+      forwardingTable: config.forwardingTableAddress,
       sipa: EthAddress.fromString(sipa),
       day,
       nonce,

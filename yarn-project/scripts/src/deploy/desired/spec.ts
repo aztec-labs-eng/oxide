@@ -63,6 +63,7 @@ const EnvironmentContractsSchema = z.strictObject({
   entryPoint: ExternalContractSchema,
   sipaFactory: ExternalContractSchema,
   sipaResolver: ExternalContractSchema,
+  forwardingTable: ExternalContractSchema,
   paymaster: ExternalContractSchema.optional(),
   zkTranscriptLib: ExternalContractSchema.optional(),
 });
@@ -85,6 +86,7 @@ const ManagedEnvironmentContractsSchema = z.strictObject({
       accountFactory: ExistingContractSchema.optional(),
       sipaFactory: ExistingContractSchema.optional(),
       sipaResolver: ExistingContractSchema.optional(),
+      forwardingTable: ExistingContractSchema.optional(),
     })
     .optional(),
   entryPoint: ExternalContractSchema,
@@ -153,6 +155,10 @@ export const ManagedLabelSchema = z.strictObject({
       value => BigInt(value.approximateMinProfit) <= BigInt(value.minFee),
       'The deposit profit must not exceed its fee floor.',
     ),
+  /** Tip a table-based sweep pays the relayer, in token units. Omit it to use 0.25 units in the token's decimals. */
+  depositTip: Uint128.optional(),
+  /** Deposit fee a table-based sweep pays the table beneficiary, in token units. Omit it to use 0. */
+  depositFee: Uint128.optional(),
   pricing: PricingSchema,
   operator: L2AccountSchema,
   resolver: L2AccountSchema,

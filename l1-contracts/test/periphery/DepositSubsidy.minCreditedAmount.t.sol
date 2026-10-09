@@ -5,17 +5,17 @@ import {Test} from "forge-std/Test.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {DEPOSIT_TIP} from "@test/helpers/SIPAConstants.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
-import {SIPABase} from "@periphery/SIPABase.sol";
-import {DAI, USDC, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {SIPACore} from "@periphery/SIPACore.sol";
+import {ForwardingTable} from "@periphery/ForwardingTable.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
+import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 
-import {StablecoinMocks} from "@test/helpers/StablecoinMocks.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
-import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 
@@ -29,6 +29,8 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
     MockV3Aggregator feed = new MockV3Aggregator(8, PRICED_FEED_ANSWER);
     sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
     underlying.mint(address(sm), 1_000_000 ether);
+    vm.prank(OWNER);
+    sm.setTableAllowed(address(forwardingTable), true);
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
     _setMinCreditedAmount(0);
@@ -70,7 +72,7 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
 
   function test_GivenADeposit_ThenTheMeasuredCreditIsWhatThePortalCredits() external {
     bytes memory cd = _sweepCd(_fundedSIPA("credit"), _depositIntent("credit"));
-    assertEq(_creditedBy(cd), DEPOSIT - DEPOSIT_FEE, "the portal delta is the credit");
+    assertEq(_creditedBy(cd), DEPOSIT - DEPOSIT_TIP, "the portal delta is the credit");
   }
 
   function _assertPaidAsWithoutAMinimum(bytes memory _cd, uint256 _margin) internal {
@@ -96,7 +98,7 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
 
     assertEq(subsidy, 0, "a credit under the minimum must not be subsidized");
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, _credited, "the deposit still bridged");
-    assertEq(underlying.balanceOf(relayer) - relayerBefore, DEPOSIT_FEE, "the relayer keeps the fee");
+    assertEq(underlying.balanceOf(relayer) - relayerBefore, DEPOSIT_TIP, "the relayer keeps the fee");
     assertEq(underlying.balanceOf(address(sm)), budgetBefore, "the budget is untouched");
   }
 
@@ -127,6 +129,7 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
   function _fundedSIPA(bytes32 _salt) internal returns (address sipa) {
     sipa = sipaFactory.deploySIPA(
       address(depositSIPAImplementation),
+      forwardingTable,
       keccak256(_depositIntent(_salt)),
       _recoveryCommitment("recovery"),
       ROLLUP_VERSION,
@@ -138,7 +141,12 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
   function _fundedPrediction(bytes32 _salt) internal returns (bytes memory intent) {
     intent = _depositIntent(_salt);
     address sipa = sipaFactory.predictSIPA(
-      address(depositSIPAImplementation), keccak256(intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true
+      address(depositSIPAImplementation),
+      forwardingTable,
+      keccak256(intent),
+      _recoveryCommitment("recovery"),
+      ROLLUP_VERSION,
+      true
     );
     underlying.mint(sipa, DEPOSIT);
   }
@@ -150,20 +158,30 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
   function _deployCd(bytes memory _intentData) internal view returns (bytes memory) {
     return abi.encodeCall(
       DepositSubsidy.deployAndSweepForSubsidy,
-      (SIPABase.Intent.Deposit, _recoveryCommitment("recovery"), true, address(underlying), relayer, _intentData, "")
+      (
+        SIPACore.Intent.Deposit,
+        forwardingTable,
+        _recoveryCommitment("recovery"),
+        true,
+        address(underlying),
+        relayer,
+        _intentData,
+        ""
+      )
     );
   }
 }
 
-contract DecimalMintableToken is MintableToken {
+contract SixDecimalToken is MintableToken {
   function decimals() external pure returns (uint8) {
-    return 18;
+    return 6;
   }
 }
 
 contract EscrowPortal {
   IERC20 public immutable UNDERLYING;
   uint256 public immutable ROLLUP_VERSION;
+  uint128 public constant TX_AMOUNT_CAP = type(uint128).max;
 
   uint256 internal nextIndex;
 
@@ -183,74 +201,81 @@ contract EscrowPortal {
   }
 }
 
-contract DepositSubsidyMinCreditedAmountUsdcTest is Test {
+contract DepositSubsidyMinCreditedAmountSixDecimalTest is Test {
   uint256 internal constant ROLLUP_VERSION = 7;
+  uint128 internal constant TIP_6DEC = 25e4;
   uint256 internal constant AMOUNT_6DEC = 1000e6;
-  uint256 internal constant CREDITED = AMOUNT_6DEC * 1e12 - DEPOSIT_FEE;
+  uint256 internal constant CREDITED = AMOUNT_6DEC - TIP_6DEC;
   bytes32 internal constant RECOVERY = bytes32(uint256(1));
 
   address internal owner = makeAddr("owner");
   address internal relayer = makeAddr("relayer");
 
-  EscrowPortal internal daiPortal;
+  SixDecimalToken internal token;
+  EscrowPortal internal escrowPortal;
+  ForwardingTable internal table;
   SIPAFactory internal sipaFactory;
   DepositSubsidy internal sm;
 
   function setUp() public {
-    vm.chainId(1);
-    MockCurve3Pool threePool = StablecoinMocks.install();
-    vm.etch(address(DAI), address(new DecimalMintableToken()).code);
-    threePool.setRate(address(DAI), 1e30);
-    MintableToken(address(DAI)).mint(address(THREE_POOL), 1_000_000e18);
-
-    daiPortal = new EscrowPortal(DAI, ROLLUP_VERSION);
+    token = new SixDecimalToken();
+    escrowPortal = new EscrowPortal(IERC20(address(token)), ROLLUP_VERSION);
+    IForwardingTable.InitialRow[] memory rows = new IForwardingTable.InitialRow[](1);
+    rows[0] = IForwardingTable.InitialRow({
+      token: address(token), portal: IOxidePortal(address(escrowPortal)), tip: TIP_6DEC, depositFee: 0
+    });
+    table = new ForwardingTable(owner, ROLLUP_VERSION, makeAddr("beneficiary"), rows);
     sipaFactory = new SIPAFactory(owner);
-    DepositSIPA implementation = new DepositSIPA(IOxidePortal(address(daiPortal)), DEPOSIT_FEE);
+    DepositSIPA implementation = new DepositSIPA();
     vm.prank(owner);
     sipaFactory.bless(address(implementation));
 
     vm.fee(4e9);
     vm.txGasPrice(4e9);
     MockV3Aggregator feed = new MockV3Aggregator(8, 2500e8);
-    sm = new DepositSubsidy(owner, address(daiPortal), AggregatorV3Interface(address(feed)), sipaFactory);
-    MintableToken(address(DAI)).mint(address(sm), 1_000_000e18);
+    sm = new DepositSubsidy(owner, address(escrowPortal), AggregatorV3Interface(address(feed)), sipaFactory);
+    vm.prank(owner);
+    sm.setTableAllowed(address(table), true);
+    token.mint(address(sm), 1_000_000e6);
   }
 
-  function test_GivenAUsdcCreditBelowTheMinimum_ThenTheSweepLandsWithoutASubsidy() external {
+  function test_GivenASixDecimalCreditBelowTheMinimum_ThenTheSweepLandsWithoutASubsidy() external {
     _setMinCreditedAmount(CREDITED + 1);
-    uint256 relayerBefore = DAI.balanceOf(relayer);
+    uint256 relayerBefore = token.balanceOf(relayer);
 
-    uint256 subsidy = _deployAndSweepUsdc();
+    uint256 subsidy = _deployAndSweep();
 
-    assertEq(subsidy, 0, "a swapped credit under the minimum must not be subsidized");
-    assertEq(DAI.balanceOf(address(daiPortal)), CREDITED, "the swapped deposit still bridged");
-    assertEq(DAI.balanceOf(relayer) - relayerBefore, DEPOSIT_FEE, "the relayer keeps the fee");
+    assertEq(subsidy, 0, "a credit under the minimum must not be subsidized");
+    assertEq(token.balanceOf(address(escrowPortal)), CREDITED, "the deposit still bridged");
+    assertEq(token.balanceOf(relayer) - relayerBefore, TIP_6DEC, "the relayer keeps the tip");
   }
 
-  function test_GivenAUsdcCreditAtTheMinimum_ThenItIsPaid() external {
+  function test_GivenASixDecimalCreditAtTheMinimum_ThenItIsPaid() external {
     _setMinCreditedAmount(CREDITED);
 
-    uint256 subsidy = _deployAndSweepUsdc();
+    uint256 subsidy = _deployAndSweep();
 
-    assertGt(subsidy, 0, "a swapped credit that meets the minimum must be paid");
-    assertEq(DAI.balanceOf(address(daiPortal)), CREDITED, "the credit is measured in the portal token");
+    assertGt(subsidy, 0, "a credit that meets the minimum must be paid");
+    assertEq(token.balanceOf(address(escrowPortal)), CREDITED, "the credit is measured in the portal token");
   }
 
-  function _deployAndSweepUsdc() internal returns (uint256) {
+  function _deployAndSweep() internal returns (uint256) {
     bytes memory intent = abi.encode(bytes32(uint256(2)));
     address sipa = sipaFactory.predictSIPA(
-      sipaFactory.implementationFor(address(daiPortal), SIPABase.Intent.Deposit),
+      sipaFactory.tableImplementationFor(SIPACore.Intent.Deposit),
+      table,
       keccak256(intent),
       RECOVERY,
       ROLLUP_VERSION,
       true
     );
-    MintableToken(address(USDC)).mint(sipa, AMOUNT_6DEC);
-    return sm.deployAndSweepForSubsidy(SIPABase.Intent.Deposit, RECOVERY, true, address(USDC), relayer, intent, "");
+    token.mint(sipa, AMOUNT_6DEC);
+    return
+      sm.deployAndSweepForSubsidy(SIPACore.Intent.Deposit, table, RECOVERY, true, address(token), relayer, intent, "");
   }
 
   function _setMinCreditedAmount(uint256 _minCreditedAmount) internal {
     vm.prank(owner);
-    sm.setDepositConfig(uint128(DEPOSIT_FEE), type(uint128).max, uint128(DEPOSIT_FEE), uint128(_minCreditedAmount), 0);
+    sm.setDepositConfig(TIP_6DEC, type(uint128).max, TIP_6DEC, uint128(_minCreditedAmount), 0);
   }
 }

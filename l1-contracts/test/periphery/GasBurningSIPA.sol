@@ -12,6 +12,10 @@ contract GasBurningSIPA {
     BURN = _burn;
   }
 
+  function isTableBased() external pure returns (bool) {
+    return false;
+  }
+
   function portal() external view returns (address) {
     return PORTAL;
   }

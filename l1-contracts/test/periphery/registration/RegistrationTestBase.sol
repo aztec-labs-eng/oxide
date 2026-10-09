@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
+import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
@@ -326,14 +327,24 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   function _deployRegistrationSIPA(bytes memory registrationData) internal returns (SIPABase) {
     return SIPABase(
       sipaFactory.deploySIPA(
-        address(registrationSIPAImplementation), keccak256(registrationData), regRecovery, ROLLUP_VERSION, true
+        address(registrationSIPAImplementation),
+        IForwardingTable(address(0)),
+        keccak256(registrationData),
+        regRecovery,
+        ROLLUP_VERSION,
+        true
       )
     );
   }
 
   function _predictRegistrationSIPA(bytes memory registrationData) internal view returns (address) {
     return sipaFactory.predictSIPA(
-      address(registrationSIPAImplementation), keccak256(registrationData), regRecovery, ROLLUP_VERSION, true
+      address(registrationSIPAImplementation),
+      IForwardingTable(address(0)),
+      keccak256(registrationData),
+      regRecovery,
+      ROLLUP_VERSION,
+      true
     );
   }
 

@@ -5,7 +5,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import {
-  METADATA_UPDATE_SWEEP_FEE,
+  DEPOSIT_SWEEP_FEE,
   SIPAAbi,
   encodeDeploySIPA,
   getUserRecord,
@@ -132,7 +132,7 @@ export function describeMetadataMigration(
           const sweep = [sweepArgs.token, sweepArgs.relayer, sweepArgs.intentData, sweepArgs.proofs] as const;
 
           // The sweep fee is the whole balance, so the sweep reverts after the metadata write and the name notification.
-          await waitForL1(l1Client, await source.token.write.transfer([sipa, METADATA_UPDATE_SWEEP_FEE]));
+          await waitForL1(l1Client, await source.token.write.transfer([sipa, DEPOSIT_SWEEP_FEE]));
           await waitForL1(
             l1Client,
             await l1Client.sendTransaction({ to: sipaFactory, data: encodeDeploySIPA(deployArgs) }),
@@ -145,7 +145,7 @@ export function describeMetadataMigration(
               functionName: 'sweep',
               args: sweep,
             }),
-          ).rejects.toThrow(/SIPA__SweepBelowDepositFee/);
+          ).rejects.toThrow(/SIPA__SweepBelowFees/);
 
           logger.info('Sending the underfunded sweep on L1');
           const gas = 5_000_000n;
@@ -162,7 +162,7 @@ export function describeMetadataMigration(
           expect(sweepReceipt.gasUsed).toBeLessThan(gas);
 
           const expectNoMigration = async () => {
-            expect(await source.token.read.balanceOf([sipa])).toBe(METADATA_UPDATE_SWEEP_FEE);
+            expect(await source.token.read.balanceOf([sipa])).toBe(DEPOSIT_SWEEP_FEE);
             expect(await publicClient.readContract({ address: sipa, abi: SIPAAbi, functionName: 'swept' })).toBe(false);
             expect(destinationRegistry).toBe(sourceRegistry);
             expect(await getUserRecord(publicClient, sourceRegistry, owner)).toEqual(sourceRecord);
@@ -214,7 +214,7 @@ export function describeMetadataMigration(
               }),
             }),
           );
-          expect(await source.token.read.balanceOf([target])).toBe(METADATA_UPDATE_SWEEP_FEE);
+          expect(await source.token.read.balanceOf([target])).toBe(DEPOSIT_SWEEP_FEE);
           expect(await source.token.read.balanceOf([sipa])).toBe(0n);
           const recovered = await getContract({
             address: sipa,
@@ -222,7 +222,7 @@ export function describeMetadataMigration(
             client: publicClient,
           }).getEvents.Recovered({ token: source.token.address, target }, { fromBlock: 0n });
           expect(recovered).toHaveLength(1);
-          expect(recovered[0].args.amount).toBe(METADATA_UPDATE_SWEEP_FEE);
+          expect(recovered[0].args.amount).toBe(DEPOSIT_SWEEP_FEE);
           expect(await getUserRecord(publicClient, sourceRegistry, owner)).toEqual(sourceRecord);
         },
         TIMEOUT,
@@ -335,7 +335,7 @@ export function describeMetadataMigration(
         expect(deposits).toHaveLength(1);
         const [deposit] = deposits;
         logger.info('Migration settled on L1');
-        const amount = AMOUNT - sourceTip - METADATA_UPDATE_SWEEP_FEE;
+        const amount = AMOUNT - sourceTip - DEPOSIT_SWEEP_FEE;
         expect(deposit.args.amount).toBe(amount);
         expect(await getUserRecord(publicClient, destinationRegistry, owner)).toEqual(record);
         if (schema === 'v2') {
@@ -361,7 +361,7 @@ export function describeMetadataMigration(
           balanceBefore - userFundsAmount - externalFundingAmount,
         );
         expect(await source.token.read.balanceOf([RELAYER_ADDRESS])).toBe(
-          relayerBalanceBefore + METADATA_UPDATE_SWEEP_FEE + sourceTip,
+          relayerBalanceBefore + DEPOSIT_SWEEP_FEE + sourceTip,
         );
         expect(await destination.getPortalBalance()).toBe(amount);
         const transfers = await source.token.getEvents.Transfer({ to: sipa }, { fromBlock: 0n });

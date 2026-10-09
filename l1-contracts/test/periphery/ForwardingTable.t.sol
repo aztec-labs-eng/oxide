@@ -13,7 +13,7 @@ import {MockPortal} from "@test/mocks/MockPortal.sol";
 contract ForwardingTableTest is Test {
   uint256 internal constant ROLLUP_VERSION = 7;
   uint128 internal constant TIP = 25e16;
-  uint128 internal constant DEPOSIT_FEE = 1e18;
+  uint128 internal constant DEPOSIT_TIP = 1e18;
 
   address internal owner = makeAddr("owner");
   address internal funder = makeAddr("funder");
@@ -32,11 +32,11 @@ contract ForwardingTableTest is Test {
 
   function test_constructorListsTheInitialRows() public {
     IForwardingTable.InitialRow[] memory rows = new IForwardingTable.InitialRow[](2);
-    rows[0] = IForwardingTable.InitialRow({token: dai, portal: daiPortal, tip: TIP, depositFee: DEPOSIT_FEE});
+    rows[0] = IForwardingTable.InitialRow({token: dai, portal: daiPortal, tip: TIP, depositFee: DEPOSIT_TIP});
     rows[1] = IForwardingTable.InitialRow({token: usdc, portal: usdcPortal, tip: 1, depositFee: 0});
 
     vm.expectEmit();
-    emit IForwardingTable.RowSet(dai, address(daiPortal), TIP, DEPOSIT_FEE);
+    emit IForwardingTable.RowSet(dai, address(daiPortal), TIP, DEPOSIT_TIP);
     vm.expectEmit();
     emit IForwardingTable.RowSet(usdc, address(usdcPortal), 1, 0);
     ForwardingTable listed = new ForwardingTable(owner, ROLLUP_VERSION, funder, rows);
@@ -44,7 +44,7 @@ contract ForwardingTableTest is Test {
     (IOxidePortal portal, uint128 tip, uint128 depositFee, address beneficiary) = listed.rowFor(dai);
     assertEq(address(portal), address(daiPortal));
     assertEq(tip, TIP);
-    assertEq(depositFee, DEPOSIT_FEE);
+    assertEq(depositFee, DEPOSIT_TIP);
     assertEq(beneficiary, funder);
     (portal, tip, depositFee,) = listed.rowFor(usdc);
     assertEq(address(portal), address(usdcPortal));
@@ -55,8 +55,8 @@ contract ForwardingTableTest is Test {
 
   function test_constructorRejectsAnInvalidInitialRow() public {
     IForwardingTable.InitialRow[] memory rows = new IForwardingTable.InitialRow[](2);
-    rows[0] = IForwardingTable.InitialRow({token: dai, portal: daiPortal, tip: TIP, depositFee: DEPOSIT_FEE});
-    rows[1] = IForwardingTable.InitialRow({token: dai, portal: usdcPortal, tip: TIP, depositFee: DEPOSIT_FEE});
+    rows[0] = IForwardingTable.InitialRow({token: dai, portal: daiPortal, tip: TIP, depositFee: DEPOSIT_TIP});
+    rows[1] = IForwardingTable.InitialRow({token: dai, portal: usdcPortal, tip: TIP, depositFee: DEPOSIT_TIP});
 
     vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__TokenNotPortalUnderlying.selector, dai, usdc));
     new ForwardingTable(owner, ROLLUP_VERSION, funder, rows);
@@ -64,7 +64,7 @@ contract ForwardingTableTest is Test {
 
   function test_constructorRejectsAnInitialRowWithZeroTip() public {
     IForwardingTable.InitialRow[] memory rows = new IForwardingTable.InitialRow[](1);
-    rows[0] = IForwardingTable.InitialRow({token: dai, portal: daiPortal, tip: 0, depositFee: DEPOSIT_FEE});
+    rows[0] = IForwardingTable.InitialRow({token: dai, portal: daiPortal, tip: 0, depositFee: DEPOSIT_TIP});
 
     vm.expectRevert(Errors.ForwardingTable__ZeroTip.selector);
     new ForwardingTable(owner, ROLLUP_VERSION, funder, rows);
@@ -94,20 +94,20 @@ contract ForwardingTableTest is Test {
 
   function test_setRowListsAToken() public {
     vm.expectEmit();
-    emit IForwardingTable.RowSet(dai, address(daiPortal), TIP, DEPOSIT_FEE);
+    emit IForwardingTable.RowSet(dai, address(daiPortal), TIP, DEPOSIT_TIP);
     vm.prank(owner);
-    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE);
+    table.setRow(dai, daiPortal, TIP, DEPOSIT_TIP);
 
     (IOxidePortal portal, uint128 tip, uint128 depositFee, address beneficiary) = table.rowFor(dai);
     assertEq(address(portal), address(daiPortal));
     assertEq(tip, TIP);
-    assertEq(depositFee, DEPOSIT_FEE);
+    assertEq(depositFee, DEPOSIT_TIP);
     assertEq(beneficiary, funder);
   }
 
   function test_rowsAreIndependentPerToken() public {
     vm.startPrank(owner);
-    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE);
+    table.setRow(dai, daiPortal, TIP, DEPOSIT_TIP);
     table.setRow(usdc, usdcPortal, 1, 0);
     vm.stopPrank();
 
@@ -122,7 +122,7 @@ contract ForwardingTableTest is Test {
   function test_setRowUpdatesAListedTokenAtOnce() public {
     IOxidePortal newPortal = _portal(dai, ROLLUP_VERSION);
     vm.startPrank(owner);
-    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE);
+    table.setRow(dai, daiPortal, TIP, DEPOSIT_TIP);
 
     vm.expectEmit();
     emit IForwardingTable.RowSet(dai, address(newPortal), 2 * TIP, 0);
@@ -149,25 +149,25 @@ contract ForwardingTableTest is Test {
     vm.assume(_caller != owner);
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, _caller));
     vm.prank(_caller);
-    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE);
+    table.setRow(dai, daiPortal, TIP, DEPOSIT_TIP);
   }
 
   function test_setRowRejectsZeroPortal() public {
     vm.expectRevert(Errors.ForwardingTable__ZeroPortal.selector);
     vm.prank(owner);
-    table.setRow(dai, IOxidePortal(address(0)), TIP, DEPOSIT_FEE);
+    table.setRow(dai, IOxidePortal(address(0)), TIP, DEPOSIT_TIP);
   }
 
   function test_setRowRejectsZeroTip() public {
     vm.expectRevert(Errors.ForwardingTable__ZeroTip.selector);
     vm.prank(owner);
-    table.setRow(dai, daiPortal, 0, DEPOSIT_FEE);
+    table.setRow(dai, daiPortal, 0, DEPOSIT_TIP);
   }
 
   function test_setRowRejectsAPortalForAnotherToken() public {
     vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__TokenNotPortalUnderlying.selector, dai, usdc));
     vm.prank(owner);
-    table.setRow(dai, usdcPortal, TIP, DEPOSIT_FEE);
+    table.setRow(dai, usdcPortal, TIP, DEPOSIT_TIP);
   }
 
   function test_setRowRejectsAPortalOnAnotherRollupVersion() public {
@@ -176,7 +176,7 @@ contract ForwardingTableTest is Test {
       abi.encodeWithSelector(Errors.ForwardingTable__RollupVersionMismatch.selector, ROLLUP_VERSION - 1, ROLLUP_VERSION)
     );
     vm.prank(owner);
-    table.setRow(dai, stale, TIP, DEPOSIT_FEE);
+    table.setRow(dai, stale, TIP, DEPOSIT_TIP);
   }
 
   function test_rowForRejectsAnUnlistedToken() public {
@@ -186,7 +186,7 @@ contract ForwardingTableTest is Test {
 
   function test_removeRowDelistsAToken() public {
     vm.startPrank(owner);
-    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE);
+    table.setRow(dai, daiPortal, TIP, DEPOSIT_TIP);
 
     vm.expectEmit();
     emit IForwardingTable.RowRemoved(dai);
@@ -199,7 +199,7 @@ contract ForwardingTableTest is Test {
 
   function test_removedTokenCanBeListedAgain() public {
     vm.startPrank(owner);
-    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE);
+    table.setRow(dai, daiPortal, TIP, DEPOSIT_TIP);
     table.removeRow(dai);
     table.setRow(dai, daiPortal, 2 * TIP, 0);
     vm.stopPrank();
@@ -217,7 +217,7 @@ contract ForwardingTableTest is Test {
   function testFuzz_removeRowRejectsNonOwner(address _caller) public {
     vm.assume(_caller != owner);
     vm.prank(owner);
-    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE);
+    table.setRow(dai, daiPortal, TIP, DEPOSIT_TIP);
 
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, _caller));
     vm.prank(_caller);
@@ -227,8 +227,8 @@ contract ForwardingTableTest is Test {
   function test_setBeneficiaryAppliesToEveryRow() public {
     address pool = makeAddr("pool");
     vm.startPrank(owner);
-    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE);
-    table.setRow(usdc, usdcPortal, TIP, DEPOSIT_FEE);
+    table.setRow(dai, daiPortal, TIP, DEPOSIT_TIP);
+    table.setRow(usdc, usdcPortal, TIP, DEPOSIT_TIP);
 
     vm.expectEmit();
     emit IForwardingTable.BeneficiaryUpdated(funder, pool);
@@ -262,10 +262,10 @@ contract ForwardingTableTest is Test {
 
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, owner));
     vm.prank(owner);
-    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE);
+    table.setRow(dai, daiPortal, TIP, DEPOSIT_TIP);
 
     vm.prank(multisig);
-    table.setRow(dai, daiPortal, TIP, DEPOSIT_FEE);
+    table.setRow(dai, daiPortal, TIP, DEPOSIT_TIP);
     (IOxidePortal portal,,,) = table.rowFor(dai);
     assertEq(address(portal), address(daiPortal));
   }

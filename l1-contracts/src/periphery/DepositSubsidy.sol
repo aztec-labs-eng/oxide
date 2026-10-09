@@ -10,7 +10,8 @@ import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@oz/utils/math/Math.sol";
 import {ISIPA} from "./interfaces/ISIPA.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
-import {SIPABase} from "./SIPABase.sol";
+import {SIPACore} from "./SIPACore.sol";
+import {IForwardingTable} from "./interfaces/IForwardingTable.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {USDC, USDT} from "./ThreePoolLib.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
@@ -49,7 +50,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
 
   uint256 public constant REFUND_ALLOWANCE = 60_000;
 
-  uint256 public constant SWEEP_GAS_DEPOSIT_CEILING = 260_000;
+  uint256 public constant SWEEP_GAS_DEPOSIT_CEILING = 280_000;
   uint256 public constant SWEEP_GAS_REGISTRATION_CEILING = 810_000;
   uint256 public constant SWEEP_GAS_METADATA_UPDATE_CEILING = 600_000;
 
@@ -59,6 +60,10 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
   uint256 public constant SWEEP_GAS_DEPLOY_ALLOWANCE = 78_000;
 
   Config public $depositConfig;
+
+  mapping(address table => bool allowed) public $allowedTables;
+
+  event TableAllowed(address indexed table, bool allowed);
 
   event DepositConfigSet(
     uint128 approximateMinProfit, uint128 max, uint128 minFee, uint128 minCreditedAmount, uint128 overheadGas
@@ -99,8 +104,14 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     emit DepositConfigSet(_approximateMinProfit, _max, _minFee, _minCreditedAmount, _overheadGas);
   }
 
+  function setTableAllowed(address _table, bool _allowed) external onlyOwner {
+    $allowedTables[_table] = _allowed;
+    emit TableAllowed(_table, _allowed);
+  }
+
   function deployAndSweepForSubsidy(
-    SIPABase.Intent _intent,
+    SIPACore.Intent _intent,
+    IForwardingTable _table,
     bytes32 _recoveryCommitment,
     bool _resweepable,
     address _token,
@@ -110,7 +121,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
   ) external nonReentrant returns (uint256 subsidy) {
     uint256 startGas = gasleft();
     (address sipa, bool deployed) =
-      _deploySIPAIfAbsent(_intent, keccak256(_intentData), _recoveryCommitment, _resweepable);
+      _deploySIPAIfAbsent(_intent, _table, keccak256(_intentData), _recoveryCommitment, _resweepable);
     subsidy = _sweepForSubsidy(ISIPA(sipa), _token, _relayer, _intentData, _proofs, startGas, deployed);
   }
 
@@ -134,11 +145,10 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     uint256 _startGas,
     bool _deployed
   ) internal returns (uint256 subsidy) {
-    SIPABase.Intent intent = SIPA_FACTORY.sipaIntentOf(address(_sipa));
-    require(intent != SIPABase.Intent.None, Errors.DepositSubsidy__NotASIPA(address(_sipa)));
-    require(address(_sipa.portal()) == PORTAL, Errors.DepositSubsidy__SIPABoundToAnotherPortal(address(_sipa)));
+    SIPACore.Intent intent = SIPA_FACTORY.sipaIntentOf(address(_sipa));
+    require(intent != SIPACore.Intent.None, Errors.DepositSubsidy__NotASIPA(address(_sipa)));
 
-    uint256 fee = _sipa.depositFee();
+    uint256 fee = _relayerFee(_sipa, _token);
     uint256 credited = _sweepAndMeasureCredit(_sipa, _token, _relayer, _intentData, _proofs);
     uint256 sweepGas = credited >= $depositConfig.minCreditedAmount
       ? _pricedSweepGas(intent, _token, _deployed, _startGas - gasleft())
@@ -150,20 +160,36 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     }
   }
 
+  function _relayerFee(ISIPA _sipa, address _token) internal view returns (uint256) {
+    if (!_sipa.isTableBased()) {
+      require(address(_sipa.portal()) == PORTAL, Errors.DepositSubsidy__SIPABoundToAnotherPortal(address(_sipa)));
+      return _sipa.depositFee();
+    }
+    IForwardingTable table = _sipa.forwardingTable();
+    require($allowedTables[address(table)], Errors.DepositSubsidy__TableNotAllowed(address(table)));
+    (IOxidePortal portal, uint128 tip,,) = table.rowFor(_token);
+    require(address(portal) == PORTAL, Errors.DepositSubsidy__SIPABoundToAnotherPortal(address(_sipa)));
+    return tip;
+  }
+
   function _deploySIPAIfAbsent(
-    SIPABase.Intent _intent,
+    SIPACore.Intent _intent,
+    IForwardingTable _table,
     bytes32 _intentHash,
     bytes32 _recoveryCommitment,
     bool _resweepable
   ) internal returns (address sipa, bool deployed) {
-    address implementation = SIPA_FACTORY.implementationFor(PORTAL, _intent);
+    address implementation = address(_table) == address(0)
+      ? SIPA_FACTORY.implementationFor(PORTAL, _intent)
+      : SIPA_FACTORY.tableImplementationFor(_intent);
     require(implementation != address(0), Errors.DepositSubsidy__NoImplementationForIntent(uint8(_intent)));
 
-    sipa = SIPA_FACTORY.predictSIPA(implementation, _intentHash, _recoveryCommitment, ROLLUP_VERSION, _resweepable);
+    sipa =
+      SIPA_FACTORY.predictSIPA(implementation, _table, _intentHash, _recoveryCommitment, ROLLUP_VERSION, _resweepable);
 
     deployed = sipa.code.length == 0;
     if (deployed) {
-      SIPA_FACTORY.deploySIPA(implementation, _intentHash, _recoveryCommitment, ROLLUP_VERSION, _resweepable);
+      SIPA_FACTORY.deploySIPA(implementation, _table, _intentHash, _recoveryCommitment, ROLLUP_VERSION, _resweepable);
     }
   }
 
@@ -180,7 +206,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     return portalAfter > portalBefore ? portalAfter - portalBefore : 0;
   }
 
-  function _pricedSweepGas(SIPABase.Intent _intent, address _token, bool _deployed, uint256 _measured)
+  function _pricedSweepGas(SIPACore.Intent _intent, address _token, bool _deployed, uint256 _measured)
     internal
     view
     returns (uint256)
@@ -192,20 +218,23 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     return Math.min(_measured - Math.min(REFUND_ALLOWANCE, _measured / 5), ceiling) + $depositConfig.overheadGas;
   }
 
-  function _sweepGasCeilingFor(SIPABase.Intent _intent, address _token, bool _deployed)
+  function _sweepGasCeilingFor(SIPACore.Intent _intent, address _token, bool _deployed)
     internal
     view
     returns (uint256)
   {
-    uint256 ceiling = _intent == SIPABase.Intent.Registration
+    uint256 ceiling = _intent == SIPACore.Intent.Registration
       ? SWEEP_GAS_REGISTRATION_CEILING
       : SWEEP_GAS_DEPOSIT_CEILING;
-    if (_intent == SIPABase.Intent.UpdateMetadata) ceiling = SWEEP_GAS_METADATA_UPDATE_CEILING;
+    if (_intent == SIPACore.Intent.UpdateMetadata) ceiling = SWEEP_GAS_METADATA_UPDATE_CEILING;
     if (_deployed) {
       ceiling += SWEEP_GAS_DEPLOY_ALLOWANCE;
     }
     if (_token == address(TOKEN)) {
       return ceiling;
+    }
+    if (_intent != SIPACore.Intent.Registration) {
+      return 0;
     }
     if (_token == address(USDC)) {
       return ceiling + SWEEP_GAS_SWAP_USDC_HOP;

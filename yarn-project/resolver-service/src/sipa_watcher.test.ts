@@ -20,7 +20,10 @@ import { record, seed } from './test_helpers.js';
 
 const TOKEN = EthAddress.fromString('0x000000000000000000000000000000000000aaaa');
 const TOKEN_B = EthAddress.fromString('0x000000000000000000000000000000000000bbbb');
+const TOKEN_C = EthAddress.fromString('0x000000000000000000000000000000000000cccc');
 const FUNDER = EthAddress.fromString('0x000000000000000000000000000000000000000f');
+const PORTAL = EthAddress.fromString('0x000000000000000000000000000000000000d00d');
+const TABLE = EthAddress.fromString('0x000000000000000000000000000000000000dddd');
 
 /** Deterministic canonical hash of a height. */
 const defaultHash = (n: bigint): Hex => `0x${n.toString(16).padStart(64, '0')}`;
@@ -29,12 +32,15 @@ const defaultHash = (n: bigint): Hex => `0x${n.toString(16).padStart(64, '0')}`;
  * A client that reports the chain tip and canonical per-height block hashes; the watcher's L1 log scanning lives in
  * the (usually mocked) transfer ingester. `logs` feeds `getLogs` for tests that wire a real ingester.
  * `balances` answers the watcher's `balanceOf` reads; every SIPA holds `TOKEN` unless a test says otherwise.
+ * `rows` answers the forwarding table's `rowFor` reads with the tip and the deposit fee of a token, and reverts for
+ * a token with no row.
  */
 function fakeClient(opts: {
   tip: () => bigint;
   day?: number;
   logs?: () => { to: string; blockNumber: bigint }[];
   balances?: (token: string, sipa: string) => bigint;
+  rows?: (token: string) => { tip: bigint; depositFee: bigint } | undefined;
 }): PublicClient {
   return {
     getBlock: (args?: { blockNumber?: bigint }) => {
@@ -42,6 +48,13 @@ function fakeClient(opts: {
       return Promise.resolve({ number: n, hash: defaultHash(n), timestamp: BigInt(opts.day ?? 0) * SECONDS_PER_DAY });
     },
     readContract: (args: { address: string; functionName: string; args: [string] }) => {
+      if (args.functionName === 'rowFor') {
+        const row = opts.rows?.(args.args[0].toLowerCase());
+        if (row === undefined) {
+          return Promise.reject(new Error('ForwardingTable__TokenNotListed'));
+        }
+        return Promise.resolve([PORTAL.toString(), row.tip, row.depositFee, FUNDER.toString()]);
+      }
       if (args.functionName !== 'balanceOf') {
         return Promise.reject(new Error(`unexpected readContract ${args.functionName}`));
       }
@@ -131,6 +144,7 @@ describe('SIPAWatcher', () => {
   const watcher = (opts: {
     publicClient: PublicClient;
     tokens?: EthAddress[];
+    table?: EthAddress;
     transferStore: TransferEventStore;
     transferIngester: TransferIngester;
     txStatus?: (txHash: TxHash) => Promise<TxStatus>;
@@ -139,7 +153,11 @@ describe('SIPAWatcher', () => {
     now?: () => Date;
   }) =>
     new SIPAWatcher({
-      config: opts.tokens ? { ...config, depositTokens: opts.tokens } : config,
+      config: {
+        ...config,
+        ...(opts.tokens ? { depositTokens: opts.tokens } : {}),
+        ...(opts.table ? { forwardingTableAddress: opts.table } : {}),
+      },
       store,
       publicClient: opts.publicClient,
       broadcaster,
@@ -556,7 +574,83 @@ describe('SIPAWatcher', () => {
     const { ingester } = fakeTransferIngester();
 
     await watcher({
+      publicClient: fakeClient({ tip: () => 42n, balances: () => 0n }),
+      transferStore,
+      transferIngester: ingester,
+      txStatus: () => Promise.resolve(TxStatus.FINALIZED),
+    }).pollOnce();
+
+    expect(await store.getResolution(SIPA_A)).toBeUndefined();
+    expect(broadcaster.broadcasted).toHaveLength(0);
+  });
+
+  it('re-broadcasts a finalized SIPA that still holds more than tip plus fee', async () => {
+    await seed(
+      store,
+      record(SIPA_A, { sipaState: SIPAState.BROADCASTED, broadcastTxHash: TxHash.fromString('0xbeef').toString() }),
+    );
+    const { store: transferStore } = fakeTransferStore();
+    const { ingester } = fakeTransferIngester();
+
+    await watcher({
       publicClient: fakeClient({ tip: () => 42n }),
+      transferStore,
+      transferIngester: ingester,
+      txStatus: () => Promise.resolve(TxStatus.FINALIZED),
+    }).pollOnce();
+
+    const stored = (await store.getResolution(SIPA_A))!;
+    expect(stored.sipaState).toBe(SIPAState.BROADCASTED);
+    expect(stored.broadcastTxHash).toBe(TxHash.fromString('0xfeed').toString());
+    expect(broadcaster.broadcasted.map(r => r.sipa)).toEqual([SIPA_A]);
+    expect(broadcaster.tokens).toEqual([[TOKEN]]);
+  });
+
+  it('after a partial sweep, re-broadcasts only the listed tokens above the row tip plus fee', async () => {
+    await seed(
+      store,
+      record(SIPA_A, { sipaState: SIPAState.BROADCASTED, broadcastTxHash: TxHash.fromString('0xbeef').toString() }),
+    );
+    const { store: transferStore } = fakeTransferStore();
+    const { ingester } = fakeTransferIngester();
+    const balances: Record<string, bigint> = {
+      [TOKEN.toString().toLowerCase()]: 10n,
+      [TOKEN_B.toString().toLowerCase()]: 11n,
+      [TOKEN_C.toString().toLowerCase()]: 50n,
+    };
+    const rows: Record<string, { tip: bigint; depositFee: bigint }> = {
+      [TOKEN.toString().toLowerCase()]: { tip: 6n, depositFee: 4n },
+      [TOKEN_B.toString().toLowerCase()]: { tip: 6n, depositFee: 4n },
+    };
+
+    await watcher({
+      publicClient: fakeClient({
+        tip: () => 42n,
+        balances: token => balances[token] ?? 0n,
+        rows: token => rows[token],
+      }),
+      tokens: [TOKEN, TOKEN_B, TOKEN_C],
+      table: TABLE,
+      transferStore,
+      transferIngester: ingester,
+      txStatus: () => Promise.resolve(TxStatus.FINALIZED),
+    }).pollOnce();
+
+    expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.BROADCASTED);
+    expect(broadcaster.tokens).toEqual([[TOKEN_B]]);
+  });
+
+  it('prunes a finalized SIPA whose remainder is not above the row tip plus fee', async () => {
+    await seed(
+      store,
+      record(SIPA_A, { sipaState: SIPAState.BROADCASTED, broadcastTxHash: TxHash.fromString('0xbeef').toString() }),
+    );
+    const { store: transferStore } = fakeTransferStore();
+    const { ingester } = fakeTransferIngester();
+
+    await watcher({
+      publicClient: fakeClient({ tip: () => 42n, balances: () => 10n, rows: () => ({ tip: 6n, depositFee: 4n }) }),
+      table: TABLE,
       transferStore,
       transferIngester: ingester,
       txStatus: () => Promise.resolve(TxStatus.FINALIZED),

@@ -8,7 +8,8 @@ import {AccountMetadataRegistry} from "./AccountMetadataRegistry.sol";
 import {INameRegistry} from "./interfaces/INameRegistry.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
-import {SIPABase} from "./SIPABase.sol";
+import {SIPACore} from "./SIPACore.sol";
+import {IForwardingTable} from "./interfaces/IForwardingTable.sol";
 import {RecoveryCommitmentLib} from "./RecoveryCommitmentLib.sol";
 import {Errors} from "@periphery/Errors.sol";
 
@@ -36,11 +37,18 @@ contract Resolver is IExtendedResolver, SupportsInterface {
   INameRegistry public immutable NAME_REGISTRY;
   SIPAFactory public immutable SIPA_FACTORY;
   IVerifier public immutable VERIFIER;
+  IForwardingTable public immutable FORWARDING_TABLE;
 
-  constructor(INameRegistry _nameRegistry, SIPAFactory _sipaFactory, IVerifier _verifier) {
+  constructor(
+    INameRegistry _nameRegistry,
+    SIPAFactory _sipaFactory,
+    IVerifier _verifier,
+    IForwardingTable _forwardingTable
+  ) {
     NAME_REGISTRY = _nameRegistry;
     SIPA_FACTORY = _sipaFactory;
     VERIFIER = _verifier;
+    FORWARDING_TABLE = _forwardingTable;
   }
 
   function supportsInterface(bytes4 interfaceID) public pure override returns (bool) {
@@ -130,7 +138,7 @@ contract Resolver is IExtendedResolver, SupportsInterface {
       revert Errors.Resolver__ResolverOperatorRecordMismatch();
     }
 
-    address sipa = _predictSIPA(resolution, userAddress, user.rollupVersion, resolverOperator.oxidePortal);
+    address sipa = _predictSIPA(resolution, userAddress, user.rollupVersion);
 
     if (sipa != expectedSIPA) revert Errors.Resolver__SIPAMismatch(expectedSIPA, sipa);
 
@@ -138,17 +146,17 @@ contract Resolver is IExtendedResolver, SupportsInterface {
     return abi.encode(sipa);
   }
 
-  function _predictSIPA(
-    ResolutionPublicInputs memory resolution,
-    address userAddress,
-    uint256 rollupVersion,
-    address portal
-  ) internal view returns (address) {
-    address implementation = SIPA_FACTORY.implementationFor(portal, SIPABase.Intent.Deposit);
-    if (implementation == address(0)) revert Errors.Resolver__NoImplementationForPortal(portal);
+  function _predictSIPA(ResolutionPublicInputs memory resolution, address userAddress, uint256 rollupVersion)
+    internal
+    view
+    returns (address)
+  {
+    address implementation = SIPA_FACTORY.tableImplementationFor(SIPACore.Intent.Deposit);
+    if (implementation == address(0)) revert Errors.Resolver__NoDepositImplementation();
 
     return SIPA_FACTORY.predictSIPA(
       implementation,
+      FORWARDING_TABLE,
       keccak256(abi.encode(resolution.recipientCommitment)),
       RecoveryCommitmentLib.deriveRecoveryCommitment(resolution.sharedSecretSalt, userAddress),
       rollupVersion,

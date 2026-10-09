@@ -1,6 +1,8 @@
 import {
   AccountMetadataRegistryAbi,
   AccountMetadataRegistryBytecode,
+  ForwardingTableAbi,
+  ForwardingTableBytecode,
   NamePortalAbi,
   NamePortalBytecode,
   NameRegistryAbi,
@@ -123,13 +125,28 @@ export function predictEnvironment(spec: DesiredEnvironment) {
       ['zkTranscriptLib', 'resolverRelationsLib'],
     );
   }
+  const managedLabel = Object.values(spec.labels).find(label => label.mode === 'managed');
+  const tableRollupVersion = managedLabel && managedLabel.mode === 'managed' ? managedLabel.rollupVersion : '0';
+  const forwardingTable = add(
+    'forwardingTable',
+    ForwardingTableAbi,
+    ForwardingTableBytecode,
+    [owner, BigInt(tableRollupVersion), owner, []],
+    [],
+    { ROLLUP_VERSION: tableRollupVersion },
+  );
   const sipaResolver = add(
     'sipaResolver',
     SIPAResolverAbi,
     SIPAResolverBytecode,
-    [nameRegistry, sipaFactory, resolverProofVerifier],
-    ['nameRegistry', 'sipaFactory', 'resolverProofVerifier'],
-    { NAME_REGISTRY: nameRegistry, SIPA_FACTORY: sipaFactory, VERIFIER: resolverProofVerifier },
+    [nameRegistry, sipaFactory, resolverProofVerifier, forwardingTable],
+    ['nameRegistry', 'sipaFactory', 'resolverProofVerifier', 'forwardingTable'],
+    {
+      NAME_REGISTRY: nameRegistry,
+      SIPA_FACTORY: sipaFactory,
+      VERIFIER: resolverProofVerifier,
+      FORWARDING_TABLE: forwardingTable,
+    },
   );
   const registrationController = add(
     'registrationController',
@@ -161,6 +178,7 @@ export function predictEnvironment(spec: DesiredEnvironment) {
     accountMetadataRegistry: { address: accountMetadataRegistry },
     namePortal: { address: namePortal },
     sipaResolver: { address: sipaResolver },
+    forwardingTable: { address: forwardingTable },
     registrationController: { address: registrationController },
     accountFactory: { address: accountFactory },
     sipaFactory: { address: sipaFactory },

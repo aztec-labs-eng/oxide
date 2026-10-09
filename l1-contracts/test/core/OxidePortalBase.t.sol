@@ -9,7 +9,10 @@ import {NamePortal} from "@periphery/NamePortal.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
-import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {ForwardingTable} from "@periphery/ForwardingTable.sol";
+import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
+import {DEPOSIT_TIP} from "@test/helpers/SIPAConstants.sol";
 import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {Resolver} from "@periphery/Resolver.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
@@ -50,6 +53,7 @@ abstract contract OxidePortalBase is Test {
   NamePortal internal namePortal;
   IOxideAccountFactory internal accountFactory;
   SIPAFactory internal sipaFactory;
+  ForwardingTable internal forwardingTable;
   DepositSIPA internal depositSIPAImplementation;
   RegistrationSIPA internal registrationSIPAImplementation;
   Resolver internal resolver;
@@ -160,7 +164,8 @@ abstract contract OxidePortalBase is Test {
     sipaFactory = new SIPAFactory(OWNER);
     metadataRegistry = new AccountMetadataRegistry(nameRegistry);
     namePortal = new NamePortal(INameRegistry(address(nameRegistry)), IRegistry(address(registry)));
-    resolver = new Resolver(nameRegistry, sipaFactory, mockResolverVerifier);
+    forwardingTable = new ForwardingTable(OWNER, ROLLUP_VERSION, FEE_BENEFICIARY, new IForwardingTable.InitialRow[](0));
+    resolver = new Resolver(nameRegistry, sipaFactory, mockResolverVerifier, forwardingTable);
     registrationController = new RegistrationController(
       INameRegistry(address(nameRegistry)),
       sipaFactory,
@@ -186,16 +191,19 @@ abstract contract OxidePortalBase is Test {
       TEE_REGISTRY_L2_RECIPIENT
     );
     portal = _buildPortal(address(underlying));
-    depositSIPAImplementation = new DepositSIPA(IOxidePortal(address(portal)), DEPOSIT_FEE);
+    depositSIPAImplementation = new DepositSIPA();
     registrationSIPAImplementation =
       new RegistrationSIPA(IOxidePortal(address(portal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE);
     vm.startPrank(OWNER);
     sipaFactory.bless(address(depositSIPAImplementation));
     sipaFactory.bless(address(registrationSIPAImplementation));
+    forwardingTable.setRow(address(underlying), IOxidePortal(address(portal)), DEPOSIT_TIP, 0);
     vm.stopPrank();
     plainWithdrawalExecutor = new PlainWithdrawalExecutor(address(portal));
     ethUsdFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
     depositSubsidy = new DepositSubsidy(OWNER, address(portal), ethUsdFeed, sipaFactory);
+    vm.prank(OWNER);
+    depositSubsidy.setTableAllowed(address(forwardingTable), true);
     withdrawalSubsidy = new WithdrawalSubsidy(OWNER, address(portal), address(plainWithdrawalExecutor), ethUsdFeed);
     proverSubsidy = new ProverSubsidy(OWNER, address(portal));
 

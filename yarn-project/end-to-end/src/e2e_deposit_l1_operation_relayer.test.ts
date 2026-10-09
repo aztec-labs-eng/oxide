@@ -6,7 +6,7 @@ import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { retryUntil } from '@aztec-labs/foundation/retry';
 
-import { SIPAAbi } from '@oxide/l1-contracts';
+import { DEPOSIT_SWEEP_FEE } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
@@ -15,7 +15,7 @@ import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { type Address, type PublicClient, createPublicClient, getContract, http } from 'viem';
+import { type Address, type PublicClient, createPublicClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
@@ -188,13 +188,8 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       expect(await token.read.balanceOf([sipa])).toBe(0n);
       expect(await token.read.balanceOf([l1.operationExecutor])).toBe(0n);
 
-      // The fee a sweep charges is its implementation's own immutable, and the same number the subsidy quotes
-      // against — read it off the implementation the broadcast named.
-      const depositFee = await getContract({
-        address: l1.depositSIPAImplementation,
-        abi: SIPAAbi,
-        client: l1Client,
-      }).read.DEPOSIT_FEE();
+      // The tip a sweep charges is the forwarding-table row's, and the same number the subsidy quotes against.
+      const depositFee = DEPOSIT_SWEEP_FEE;
       // The payout — the fee plus the subsidy — reached the relayer through the executor. The economics suite
       // `e2e_deposit_subsidy` bounds the subsidy by the gas the sweep used.
       const s1 = (await token.read.balanceOf([relayerAddress])) - depositFee;

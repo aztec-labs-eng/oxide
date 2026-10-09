@@ -4,9 +4,12 @@ import {DeployOxide} from "../../script/DeployOxide.s.sol";
 import {OxideScript} from "../../script/OxideScript.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
-import {DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+import {DEPOSIT_TIP} from "@test/helpers/SIPAConstants.sol";
 import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
-import {METADATA_UPDATE_SWEEP_FEE} from "@periphery/UpdateMetadataSIPA.sol";
+import {SIPACore} from "@periphery/SIPACore.sol";
+import {UpdateMetadataSIPA} from "@periphery/UpdateMetadataSIPA.sol";
+import {ForwardingTable} from "@periphery/ForwardingTable.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
 import {IFPCFunder} from "@periphery/interfaces/IFPCFunder.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -83,7 +86,7 @@ contract DeployOxideTest is OxidePortalBase {
       DepositSubsidy(d.depositSubsidy).$depositConfig();
     assertEq(approximateMinProfit, 0.1e18);
     assertEq(max, 12e18);
-    assertEq(minFee, DEPOSIT_FEE);
+    assertEq(minFee, DEPOSIT_TIP);
     assertEq(minCreditedAmount, 1e18);
     assertEq(overheadGas, 0);
     assertTrue(d.operationExecutor.code.length > 0);
@@ -126,6 +129,7 @@ contract DeployOxideTest is OxidePortalBase {
     DepositSubsidy depositSubsidy = DepositSubsidy(moved.depositSubsidy);
     assertEq(depositSubsidy.owner(), postDeployOwner);
     assertEq(PortalFactory(moved.portalFactory).owner(), postDeployOwner);
+    assertEq(ForwardingTable(moved.forwardingTable).owner(), postDeployOwner);
     (uint128 approximateMinProfit,,,,) = depositSubsidy.$depositConfig();
     assertEq(approximateMinProfit, 0.1e18);
   }
@@ -150,26 +154,48 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(storedOverheadGas, 30_000);
   }
 
-  function test_runBlessesIntentImplementationsAgainstTheVersionsPortal() public {
+  function test_runBlessesIntentImplementations() public {
     (DeployOxideHarness deploy,) = _prepareRun();
 
     DeployOxide.Deployment memory d = _run(deploy);
 
-    assertTrue(sipaFactory.intentOf(d.depositSIPAImplementation) == SIPABase.Intent.Deposit);
-    assertTrue(sipaFactory.intentOf(d.registrationSIPAImplementation) == SIPABase.Intent.Registration);
-    assertTrue(sipaFactory.intentOf(d.updateMetadataSIPAImplementation) == SIPABase.Intent.UpdateMetadata);
-    assertEq(sipaFactory.implementationFor(d.portal, SIPABase.Intent.Deposit), d.depositSIPAImplementation);
-    assertEq(sipaFactory.implementationFor(d.portal, SIPABase.Intent.Registration), d.registrationSIPAImplementation);
-    assertEq(
-      sipaFactory.implementationFor(d.portal, SIPABase.Intent.UpdateMetadata), d.updateMetadataSIPAImplementation
-    );
+    assertTrue(sipaFactory.intentOf(d.depositSIPAImplementation) == SIPACore.Intent.Deposit);
+    assertTrue(sipaFactory.intentOf(d.registrationSIPAImplementation) == SIPACore.Intent.Registration);
+    assertTrue(sipaFactory.intentOf(d.updateMetadataSIPAImplementation) == SIPACore.Intent.UpdateMetadata);
+    assertEq(sipaFactory.tableImplementationFor(SIPACore.Intent.Deposit), d.depositSIPAImplementation);
+    assertEq(sipaFactory.tableImplementationFor(SIPACore.Intent.UpdateMetadata), d.updateMetadataSIPAImplementation);
+    assertEq(sipaFactory.implementationFor(d.portal, SIPACore.Intent.Registration), d.registrationSIPAImplementation);
 
-    assertEq(address(SIPABase(d.depositSIPAImplementation).PORTAL()), d.portal);
     assertEq(address(SIPABase(d.registrationSIPAImplementation).PORTAL()), d.portal);
-    assertEq(address(SIPABase(d.updateMetadataSIPAImplementation).PORTAL()), d.portal);
-    assertEq(SIPABase(d.depositSIPAImplementation).DEPOSIT_FEE(), DEPOSIT_FEE);
     assertEq(SIPABase(d.registrationSIPAImplementation).DEPOSIT_FEE(), REGISTRATION_SWEEP_FEE);
-    assertEq(SIPABase(d.updateMetadataSIPAImplementation).DEPOSIT_FEE(), METADATA_UPDATE_SWEEP_FEE);
+    assertEq(address(UpdateMetadataSIPA(d.updateMetadataSIPAImplementation).NAME_REGISTRY()), address(nameRegistry));
+  }
+
+  function test_runReusesTheTableImplementationsOfTheFactory() public {
+    (DeployOxideHarness deploy,) = _prepareRun();
+
+    DeployOxide.Deployment memory first = _run(deploy);
+    deploy.withEnv("OXIDE_GLOBAL_LIMIT", vm.toString(uint256(60_000e18)));
+    DeployOxide.Deployment memory second = _run(deploy);
+
+    assertEq(second.depositSIPAImplementation, first.depositSIPAImplementation);
+    assertEq(second.updateMetadataSIPAImplementation, first.updateMetadataSIPAImplementation);
+  }
+
+  function test_runListsThePortalInTheForwardingTable() public {
+    (DeployOxideHarness deploy,) = _prepareRun();
+    deploy.withEnv("OXIDE_DEPOSIT_FEE", "1000000000000000");
+
+    DeployOxide.Deployment memory d = _run(deploy);
+
+    ForwardingTable table = ForwardingTable(d.forwardingTable);
+    (IOxidePortal rowPortal, uint128 tip, uint128 depositFee, address beneficiary) = table.rowFor(address(underlying));
+    assertEq(address(rowPortal), d.portal);
+    assertEq(tip, DEPOSIT_TIP);
+    assertEq(depositFee, 1e15);
+    assertEq(beneficiary, d.fpcFunder);
+    assertEq(table.ROLLUP_VERSION(), ROLLUP_VERSION);
+    assertTrue(DepositSubsidy(d.depositSubsidy).$allowedTables(d.forwardingTable));
   }
 
   function test_runWiresPortalSubsidyAndSubmitter() public {
@@ -177,7 +203,6 @@ contract DeployOxideTest is OxidePortalBase {
 
     DeployOxide.Deployment memory d = _run(deploy);
 
-    assertEq(address(SIPABase(d.depositSIPAImplementation).UNDERLYING()), address(underlying));
     assertEq(address(RegistrationSIPA(d.registrationSIPAImplementation).NAME_REGISTRY()), address(nameRegistry));
     assertEq(OxidePortal(d.portal).ROLLUP_VERSION(), ROLLUP_VERSION);
     assertEq(OxidePortal(d.portal).L2_TOKEN(), L2_TOKEN);

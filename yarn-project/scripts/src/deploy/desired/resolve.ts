@@ -89,6 +89,9 @@ export async function resolveLabel(
     rollupVersion: BigInt(config.rollupVersion),
     nameRegistry: context.contracts.nameRegistry.address as Address,
     sipaFactory: context.contracts.sipaFactory.address as Address,
+    forwardingTable: context.contracts.forwardingTable.address as Address,
+    depositTip: BigInt(config.depositTip ?? String((25n * 10n ** BigInt(decimals)) / 100n)),
+    depositFee: BigInt(config.depositFee ?? '0'),
     fpcBeneficiary: beneficiary as Hex,
     txAmountCap: BigInt(config.caps.txAmountCap),
     rate: BigInt(config.caps.rate),
@@ -197,6 +200,7 @@ export async function resolveChainResources(
             client,
             contract.address as Address,
             contract.address as Address,
+            '0x0000000000000000000000000000000000000000',
             `0x${'11'.repeat(32)}`,
             `0x00${'22'.repeat(31)}`,
             1n,
@@ -331,6 +335,7 @@ export function tupleDependencies(args: {
   >;
   dependencies.registrationSIPAImplementation = [external.nameRegistry, ...environmentBindings];
   dependencies.updateMetadataSIPAImplementation = [external.nameRegistry, ...environmentBindings];
+  dependencies.depositSIPAImplementation = [...environmentBindings];
   dependencies.fpcFunder = [rollupId, external.token, external.priceFeed];
   dependencies.portalFactory = [teeRegistryId];
   dependencies.portal = [rollupId, external.token, teeRegistryId, l2TokenId];

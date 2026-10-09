@@ -254,6 +254,7 @@ export async function addEnvironmentCloud(
     ...(schema ? { OXIDE_RESOLVER_DB_SCHEMA: schema } : {}),
     OXIDE_RESOLVER_ADDRESS: context.contracts.sipaResolver.address,
     OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: context.contracts.sipaFactory.address,
+    OXIDE_RESOLVER_FORWARDING_TABLE: context.contracts.forwardingTable.address,
     OXIDE_RESOLVER_DEPOSIT_TOKENS: spec.l1.token.address,
     OXIDE_RESOLVER_PROVER_THREADS: String(spec.services.gatewayProverThreads),
     OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: bootstrap['otel/collector-endpoint'],

@@ -11,7 +11,7 @@ import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 contract DepositSIPASweepGasTest is OxidePortalBase {
   uint256 internal constant SWEEP_AMOUNT = 100 ether;
 
-  uint256 internal constant STEADY_SWEEP_GAS = 133_494;
+  uint256 internal constant STEADY_SWEEP_GAS = 137_710;
   uint256 internal constant TOLERANCE = 1500;
 
   DepositSIPA internal sipa;
@@ -28,6 +28,7 @@ contract DepositSIPASweepGasTest is OxidePortalBase {
     sipa = DepositSIPA(
       sipaFactory.deploySIPA(
         address(depositSIPAImplementation),
+        forwardingTable,
         keccak256(_depositIntent()),
         _recoveryCommitment("recovery"),
         ROLLUP_VERSION,

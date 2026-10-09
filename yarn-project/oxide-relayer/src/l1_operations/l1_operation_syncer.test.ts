@@ -446,6 +446,7 @@ describe('L1OperationSyncer', () => {
       intent: SipaIntent.Deposit,
       deployArgs: {
         implementation: EthAddress.random().toString() as Address,
+        table: EthAddress.random().toString() as Address,
         intentHash: keccak256('0x1234'),
         recoveryCommitment: `0x${'77'.repeat(32)}` as Hex,
         rollupVersion: 1n,

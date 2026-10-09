@@ -35,6 +35,7 @@ export interface SharedConfig {
   sipaRecoveryProtocol?: 'legacy-eoa' | 'account';
   environmentGeneration?: string;
   sipaResolver: string;
+  forwardingTable?: string;
   namePortal: string;
   zkTranscriptLib: string;
   token: string;
@@ -116,7 +117,13 @@ const MUTABLE_FIELDS: ReadonlySet<string> = new Set([
 
 /** The fields the env provisions after the first publish: a stored zero address or empty string may take a real
  *  value once, and is frozen from then on. */
-const LATE_FIELDS: ReadonlySet<string> = new Set(['namePortal', 'zkTranscriptLib', 'ensDomain', 'ensNode']);
+const LATE_FIELDS: ReadonlySet<string> = new Set([
+  'namePortal',
+  'zkTranscriptLib',
+  'ensDomain',
+  'ensNode',
+  'forwardingTable',
+]);
 
 /** The fields the writer no longer produces. A stored entry carries its value through a republish untouched — it is
  *  frozen, not mutable — and a new entry never gains one. `pool` and its successor `depositGateway` both named the

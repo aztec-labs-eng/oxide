@@ -1,7 +1,7 @@
-import type { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 
-import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
+import { OxidePortalContract, depositTokensFor, getForwardingTableTokens } from '@oxide/l1-contracts';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
@@ -9,7 +9,7 @@ import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata
 import { initTelemetry } from '@oxide/telemetry';
 import { OFAC_SDN_LIST_URL, OfacSdnList } from '@oxide/watcher-lib/sanctions';
 
-import { type PublicClient, erc20Abi, zeroAddress } from 'viem';
+import { type Address, type PublicClient, erc20Abi, zeroAddress } from 'viem';
 
 import { type RunConfig, redactRunConfig } from './cli/config.js';
 import {
@@ -179,7 +179,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           store,
           broadcaster: publicConfig.broadcaster,
           payoutTokens,
-          watchedTokens: depositTokensFor(chainId, publicConfig.token),
+          watchedTokens: await watchedTokensFor(publicClient, chainId, publicConfig),
           l1OperationsSubmission,
           allowUnprofitable: config.allowUnprofitable,
           executor: publicConfig.operationExecutor,
@@ -291,6 +291,21 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
 /** The hostname of an L1 RPC URL, for logs that must not leak the provider API key the URL embeds. */
 function rpcHost(url: string): string {
   return new URL(url).hostname;
+}
+
+/** Listed tokens on the deployment's forwarding table, or the deposit-token set of the entry's token. */
+async function watchedTokensFor(
+  client: PublicClient,
+  chainId: bigint,
+  publicConfig: DeploymentEnvManifestPublicConfig,
+): Promise<EthAddress[]> {
+  if (publicConfig.forwardingTable) {
+    const listed = await getForwardingTableTokens(client, publicConfig.forwardingTable.toString() as Address);
+    if (listed.length > 0) {
+      return listed.map(token => EthAddress.fromString(token));
+    }
+  }
+  return depositTokensFor(chainId, publicConfig.token);
 }
 
 /**

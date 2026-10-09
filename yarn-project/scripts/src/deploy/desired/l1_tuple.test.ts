@@ -17,6 +17,9 @@ const INPUTS: TupleInputs = {
   rollupVersion: 1821665230n,
   nameRegistry: A(0x7777),
   sipaFactory: A(0x8888),
+  forwardingTable: A(0x9999),
+  depositTip: 25n * 10n ** 16n,
+  depositFee: 0n,
   fpcBeneficiary: `0x${'ab'.repeat(32)}`,
   txAmountCap: 2583n * 10n ** 18n,
   rate: (50_000n * 10n ** 18n) / 86_400n,
@@ -72,6 +75,8 @@ describe('predictTuple', () => {
       'unprocessedDeposit',
       'operationExecutor',
       'fpcFunder',
+      'depositSIPAImplementation',
+      'updateMetadataSIPAImplementation',
     ] as const) {
       expect(v10[node]).toBe(v9[node]);
     }
@@ -80,9 +85,7 @@ describe('predictTuple', () => {
       'depositSubsidy',
       'withdrawalSubsidy',
       'proverSubsidy',
-      'depositSIPAImplementation',
       'registrationSIPAImplementation',
-      'updateMetadataSIPAImplementation',
     ] as const) {
       expect(v10[node]).not.toBe(v9[node]);
     }

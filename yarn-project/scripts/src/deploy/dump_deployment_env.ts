@@ -61,6 +61,7 @@ export async function run(): Promise<void> {
     ['L2_BROADCASTER_ADDRESS', entry.l2Broadcaster],
     ['NAME_REGISTRY_ADDRESS', entry.nameRegistry],
     ['SIPA_FACTORY_ADDRESS', entry.sipaFactory],
+    ['FORWARDING_TABLE_ADDRESS', entry.forwardingTable],
     ['ACCOUNT_FACTORY_ADDRESS', entry.accountFactory],
     ['FROZEN_NOTES_REFUND_VERIFIER_ADDRESS', entry.frozenNotesRefundVerifier],
     ['FROZEN_DEPOSIT_REFUND_VERIFIER_ADDRESS', entry.frozenDepositRefundVerifier],

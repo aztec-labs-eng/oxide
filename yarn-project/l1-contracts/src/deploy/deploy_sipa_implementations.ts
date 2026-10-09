@@ -12,13 +12,8 @@ import {
 import { deployContract } from './deploy_contract.js';
 
 /**
- * The sender-funded sweep fee each intent implementation pins, mirroring the Solidity file-level constants in
- * `DepositSIPA.sol` and `RegistrationSIPA.sol`. They are constructor arguments rather than ABI members, so a
- * deployer has to supply them; `l1_verify` reads `depositFee()` back off each implementation to catch drift.
- *
- * The two differ because the two sweeps do: a registration writes two registries, deploys the owner's 4337 account
- * and notifies the name portal, where a plain bridge does none of it. The registration figure is the relayer's cut
- * of the registration fee; the remainder reaches the FPC funder.
+ * Default tip for a USD-stablecoin forwarding-table row, in 18-decimal units (0.25). Registration still pins
+ * `REGISTRATION_SWEEP_FEE` on the portal-bound implementation. Metadata-update and deposit tips come from the table.
  */
 export const DEPOSIT_SWEEP_FEE = 250_000_000_000_000_000n;
 export const REGISTRATION_SWEEP_FEE = 500_000_000_000_000_000n;
@@ -31,15 +26,9 @@ export interface SIPAImplementations {
   updateMetadataSIPAImplementation: Address;
 }
 
-/** The deposit-intent implementation for one rollup version. `portal` is that version's Portal; the portal and the
- *  fee both become implementation immutables, so every clone settles into the one and charges the other. */
-export function deployDepositSIPA(
-  walletClient: WalletClient,
-  publicClient: PublicClient,
-  portal: Address,
-  fee: bigint = DEPOSIT_SWEEP_FEE,
-): Promise<Address> {
-  return deployContract(walletClient, publicClient, DepositSIPAAbi, DepositSIPABytecode, [portal, fee]);
+/** The deposit-intent implementation. It is table-based: the clone reads the portal and the tip from the table. */
+export function deployDepositSIPA(walletClient: WalletClient, publicClient: PublicClient): Promise<Address> {
+  return deployContract(walletClient, publicClient, DepositSIPAAbi, DepositSIPABytecode, []);
 }
 
 /** The registration-intent implementation for one rollup version; the deposit one's sibling over the same portal, on
@@ -85,19 +74,13 @@ export async function blessSIPAImplementation(
   }
 }
 
-/** Deploy the account-update adapter for one destination portal. */
+/** Deploy the account-update adapter. It is table-based and pins only the name registry. */
 export function deployUpdateMetadataSIPA(
   walletClient: WalletClient,
   publicClient: PublicClient,
-  portal: Address,
   nameRegistry: Address,
-  fee: bigint = METADATA_UPDATE_SWEEP_FEE,
 ): Promise<Address> {
-  return deployContract(walletClient, publicClient, UpdateMetadataSIPAAbi, UpdateMetadataSIPABytecode, [
-    portal,
-    nameRegistry,
-    fee,
-  ]);
+  return deployContract(walletClient, publicClient, UpdateMetadataSIPAAbi, UpdateMetadataSIPABytecode, [nameRegistry]);
 }
 
 /** Deploy and bless all three intent implementations on a factory that supports metadata updates. */
@@ -113,12 +96,7 @@ export async function deploySIPAImplementations(
     metadataUpdateFee?: bigint;
   },
 ): Promise<SIPAImplementations> {
-  const depositSIPAImplementation = await deployDepositSIPA(
-    walletClient,
-    publicClient,
-    args.portal,
-    args.depositFee ?? DEPOSIT_SWEEP_FEE,
-  );
+  const depositSIPAImplementation = await deployDepositSIPA(walletClient, publicClient);
   const registrationSIPAImplementation = await deployRegistrationSIPA(
     walletClient,
     publicClient,
@@ -130,9 +108,7 @@ export async function deploySIPAImplementations(
   const updateMetadataSIPAImplementation = await deployUpdateMetadataSIPA(
     walletClient,
     publicClient,
-    args.portal,
     args.nameRegistry,
-    args.metadataUpdateFee,
   );
   for (const implementation of [
     depositSIPAImplementation,

@@ -49,6 +49,8 @@ export type ResolverConfig = {
   resolverAddress: EthAddress;
   /** SIPAFactory — SIPA create2 address prediction targets it. */
   sipaFactoryAddress: EthAddress;
+  /** Interim forwarding table a deposit SIPA commits to, until OX-1938 reads it from the operator entry. */
+  forwardingTableAddress: EthAddress;
   l1RpcUrl: string;
   /** ERC20s a SIPA may be funded with; the watcher scans Transfer events to SIPAs across all of them. */
   depositTokens: EthAddress[];
@@ -184,6 +186,7 @@ export function loadConfig(): ResolverConfig {
     nameRegistryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS')),
     resolverAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_ADDRESS')),
     sipaFactoryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS')),
+    forwardingTableAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_FORWARDING_TABLE')),
     l1RpcUrl: requireEnv('OXIDE_RESOLVER_L1_RPC_URL'),
     depositTokens,
     logScanWindow: BigInt(optionalEnv('OXIDE_RESOLVER_LOG_SCAN_WINDOW') ?? '1000'),

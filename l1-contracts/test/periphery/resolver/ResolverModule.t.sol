@@ -12,6 +12,7 @@ contract ResolverConstructionTest is RegistriesTestBase {
     assertEq(address(resolver.NAME_REGISTRY()), address(nameRegistry));
     assertEq(address(resolver.SIPA_FACTORY()), address(sipaFactory));
     assertEq(address(resolver.VERIFIER()), address(verifier));
+    assertEq(address(resolver.FORWARDING_TABLE()), address(forwardingTable));
   }
 
   function test_supportsInterface() public view {
@@ -50,7 +51,7 @@ contract ResolverPointerTest is RegistriesTestBase {
   }
 
   function test_oldModuleStillResolvesAfterLatestMoves() public {
-    Resolver newModule = new Resolver(nameRegistry, sipaFactory, verifier);
+    Resolver newModule = new Resolver(nameRegistry, sipaFactory, verifier, forwardingTable);
     vm.prank(registryOwner);
     nameRegistry.updateResolver(address(newModule));
 
@@ -59,7 +60,7 @@ contract ResolverPointerTest is RegistriesTestBase {
   }
 
   function test_newModuleResolvesExistingRecords() public {
-    Resolver newModule = new Resolver(nameRegistry, sipaFactory, verifier);
+    Resolver newModule = new Resolver(nameRegistry, sipaFactory, verifier, forwardingTable);
     vm.prank(registryOwner);
     nameRegistry.updateResolver(address(newModule));
 

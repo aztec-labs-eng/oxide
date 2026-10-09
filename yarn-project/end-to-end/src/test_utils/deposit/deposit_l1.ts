@@ -7,12 +7,15 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import {
   AccountMetadataRegistryAbi,
+  DEPOSIT_SWEEP_FEE,
   DepositSubsidyAbi,
+  ForwardingTableAbi,
   MockVerifierAbi,
   MockVerifierBytecode,
   SipaIntent,
   buildSipaDeployAndSweepOperation,
   deployDepositSubsidy,
+  deployForwardingTable,
   deployNamePortal,
   deployNameRegistryStack,
   deployOperationExecutor,
@@ -66,6 +69,7 @@ export interface DeployedDepositL1 {
   resolverOperator: Address;
   depositSubsidy: Address;
   operationExecutor: Address;
+  forwardingTable: Address;
 }
 
 /** The arguments of `DepositSubsidy.setDepositConfig`. `overheadGas` is in gas, the others are in token units. */
@@ -148,12 +152,20 @@ export async function deployDepositL1(
   await waitForL1(l1Client, await tokenContract.write.mint([l1Client.account.address, args.mintAmount]));
 
   const verifier = await deploy(l1Client, MockVerifierAbi, MockVerifierBytecode);
+  const forwardingTable = await deployForwardingTable(
+    l1Client,
+    publicClient,
+    l1Client.account.address,
+    args.aztec.rollupVersion,
+    l1Client.account.address,
+  );
   // A suite that sweeps registrations or metadata updates adds a RegistrationController with `deployIdentityL1`.
   const { nameRegistry, accountMetadataRegistry, sipaFactory } = await deployNameRegistryStack(
     l1Client,
     publicClient,
     verifier,
     l1Client.account.address,
+    forwardingTable,
   );
   const owner = EthAddress.fromString(l1Client.account.address);
   const teeRegistry = await deployLocalTeeRegistry(l1Client, {
@@ -205,6 +217,24 @@ export async function deployDepositL1(
   await waitForL1(
     l1Client,
     await l1Client.writeContract({
+      address: forwardingTable,
+      abi: ForwardingTableAbi,
+      functionName: 'setRow',
+      args: [token, portalAddress, DEPOSIT_SWEEP_FEE, 0n],
+    }),
+  );
+  await waitForL1(
+    l1Client,
+    await l1Client.writeContract({
+      address: depositSubsidy,
+      abi: DepositSubsidyAbi,
+      functionName: 'setTableAllowed',
+      args: [forwardingTable, true],
+    }),
+  );
+  await waitForL1(
+    l1Client,
+    await l1Client.writeContract({
       address: accountMetadataRegistry,
       abi: AccountMetadataRegistryAbi,
       functionName: 'setResolverOperator',
@@ -234,6 +264,7 @@ export async function deployDepositL1(
     resolverOperator: l1Client.account.address,
     depositSubsidy,
     operationExecutor,
+    forwardingTable,
   };
 }
 
@@ -292,7 +323,7 @@ export async function deployIdentityL1(
  */
 export async function prepareSipa(
   publicClient: PublicClient,
-  l1: Pick<DeployedDepositL1, 'sipaFactory' | 'depositSIPAImplementation'>,
+  l1: Pick<DeployedDepositL1, 'sipaFactory' | 'depositSIPAImplementation' | 'forwardingTable'>,
   args: { recipient: AztecAddress; recoveryCommitment: Fr; rollupVersion: bigint },
 ): Promise<{ intentData: Hex; intentHash: Hex; sipa: Address }> {
   const sharedSecretSalt = Fr.random();
@@ -304,6 +335,7 @@ export async function prepareSipa(
     publicClient,
     l1.sipaFactory,
     l1.depositSIPAImplementation,
+    l1.forwardingTable,
     intentHash,
     args.recoveryCommitment.toString() as Hex,
     args.rollupVersion,
@@ -319,7 +351,7 @@ export async function prepareSipa(
 export function buildDepositSweepOperation(
   l1: Pick<
     DeployedDepositL1,
-    'token' | 'sipaFactory' | 'depositSIPAImplementation' | 'depositSubsidy' | 'operationExecutor'
+    'token' | 'sipaFactory' | 'depositSIPAImplementation' | 'depositSubsidy' | 'operationExecutor' | 'forwardingTable'
   >,
   prepared: { sipa: Address; intentHash: Hex; intentData: Hex },
   args: { recoveryCommitment: Fr; rollupVersion: bigint },
@@ -330,6 +362,7 @@ export function buildDepositSweepOperation(
     intent: SipaIntent.Deposit,
     deployArgs: {
       implementation: l1.depositSIPAImplementation,
+      table: l1.forwardingTable,
       intentHash: prepared.intentHash,
       recoveryCommitment: args.recoveryCommitment.toString() as Hex,
       rollupVersion: args.rollupVersion,

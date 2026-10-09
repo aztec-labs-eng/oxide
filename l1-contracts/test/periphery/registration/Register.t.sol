@@ -220,6 +220,7 @@ contract RegisterTest is RegistrationTestBase {
     SIPABase deposit = SIPABase(
       sipaFactory.deploySIPA(
         address(depositSIPAImplementation),
+        forwardingTable,
         keccak256(registrationData),
         _recoveryCommitment("recovery"),
         ROLLUP_VERSION,

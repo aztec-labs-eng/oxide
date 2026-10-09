@@ -12,16 +12,15 @@ export const MAINNET_DEPOSIT_TOKENS = [MAINNET_DAI, MAINNET_USDC, MAINNET_USDT];
 /** The largest loss a 3pool swap accepts, in basis points. Mirrors `ThreePoolLib.sol`. */
 export const THREE_POOL_SWAP_MAX_SLIPPAGE_BPS = 100n;
 
-/** Tokens a SIPA may be funded with: mainnet accepts the SIPA's swap inputs, other chains only the Portal underlying. */
+/** Tokens a deposit SIPA may be funded with. Mainnet lists DAI, USDC and USDT. Other chains list the portal token. */
 export function depositTokensFor(chainId: bigint, portalToken: EthAddress): EthAddress[] {
   return chainId === MAINNET_CHAIN_ID ? MAINNET_DEPOSIT_TOKENS : [portalToken];
 }
 
 /**
- * The token a sweep of `sentToken` pays its fee and its subsidy in, and so the payout token of the L1 operation
- * that sweeps it. Mirrors `Pool.relayedDeposit`: the sent token where the Pool has a portal for it, DAI where the
- * Pool swaps it first (mainnet USDC and USDT). The deposit subsidy pays in the same token.
+ * The token a sweep of `sentToken` pays its tip and its subsidy in. A table-based sweep pays in the sent token.
+ * Registration still swaps on the SIPA; that path does not use this helper.
  */
-export function depositPayoutTokenFor(chainId: bigint, sentToken: EthAddress): EthAddress {
-  return chainId === MAINNET_CHAIN_ID && !sentToken.equals(MAINNET_DAI) ? MAINNET_DAI : sentToken;
+export function depositPayoutTokenFor(_chainId: bigint, sentToken: EthAddress): EthAddress {
+  return sentToken;
 }

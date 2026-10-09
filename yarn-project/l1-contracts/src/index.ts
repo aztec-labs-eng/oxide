@@ -134,6 +134,7 @@ export {
   deployNamePortal,
   deploySIPAFactory,
   deploySIPAResolver,
+  deployForwardingTable,
   deployResolverVerifierAndZkTranscriptLib,
   deployZKTranscriptLib,
   deployOperationExecutor,
@@ -178,13 +179,22 @@ export {
 export type { K1PointArg, UserRecordArg, ResolverOperatorArg } from './account_metadata_registry.js';
 export { callResolve, encodeResolve, resolveName, resolveWithProof } from './sipa_resolver.js';
 export {
+  PORTAL_BOUND_SIPA_TABLE,
   SipaIntent,
   encodeDeploySIPA,
   predictSIPA,
   readBlessedIntent,
   readSIPAImplementation,
+  readTableSIPAImplementation,
 } from './sipa_factory.js';
 export type { SipaDeployArgs } from './sipa_factory.js';
+export {
+  getForwardingTableRows,
+  getForwardingTableTokens,
+  readForwardingTableBeneficiary,
+  readForwardingTableRow,
+} from './forwarding_table.js';
+export type { ForwardingTableRow } from './forwarding_table.js';
 // ERC-4337 account: a user's stable identity, deployed by a CREATE2 factory.
 export {
   type AuthKeyEntry,
@@ -241,7 +251,7 @@ export {
   encodeSweep,
   encodeSweepForSubsidy,
   getSipaSweeps,
-  readSipaPlumbing,
+  readSipaForwardingTable,
 } from './sipa.js';
 export type { SubsidizedDeployArgs, SweepArgs, SweepEvent } from './sipa.js';
 export {

@@ -1,4 +1,4 @@
-import { DEPOSIT_SWEEP_FEE, METADATA_UPDATE_SWEEP_FEE, REGISTRATION_SWEEP_FEE } from '@oxide/l1-contracts';
+import { REGISTRATION_SWEEP_FEE } from '@oxide/l1-contracts';
 
 import { type Address, type Hex, type PublicClient, keccak256, parseAbi } from 'viem';
 import type { z } from 'zod';
@@ -34,9 +34,9 @@ export const L1_DEPENDENCIES: Record<TupleNode, TupleNode[]> = {
   fpcFunder: [],
   portalFactory: ['frozenNotes', 'frozenDeposit', 'unprocessedDeposit'],
   portal: ['portalFactory', 'frozenNotes', 'frozenDeposit', 'unprocessedDeposit'],
-  depositSIPAImplementation: ['portal'],
+  depositSIPAImplementation: [],
   registrationSIPAImplementation: ['portal'],
-  updateMetadataSIPAImplementation: ['portal'],
+  updateMetadataSIPAImplementation: [],
   firstProverProofSubmitter: [],
   depositSubsidy: ['portal'],
   plainWithdrawalExecutor: ['portal'],
@@ -79,16 +79,14 @@ export function tupleImmutables(
       L2_BENEFICIARY: i.fpcBeneficiary,
       ...(i.chainId === '1' ? { ETH_USD_FEED: i.priceFeed } : { TESTNET_TOKEN: i.token }),
     },
-    depositSIPAImplementation: { PORTAL: a.portal, DEPOSIT_FEE: String(DEPOSIT_SWEEP_FEE) },
+    depositSIPAImplementation: {},
     registrationSIPAImplementation: {
       PORTAL: a.portal,
       NAME_REGISTRY: i.nameRegistry,
       DEPOSIT_FEE: String(REGISTRATION_SWEEP_FEE),
     },
     updateMetadataSIPAImplementation: {
-      PORTAL: a.portal,
       NAME_REGISTRY: i.nameRegistry,
-      DEPOSIT_FEE: String(METADATA_UPDATE_SWEEP_FEE),
     },
     firstProverProofSubmitter: { ROLLUP: i.rollup },
     portalFactory: {
@@ -286,7 +284,9 @@ export function addL1Resources(
                       ? ['startPriceWei=0', 'maxSubsidy=0']
                       : call.functionName === 'setSubsidy'
                         ? '0'
-                        : i.owner.toLowerCase(),
+                        : call.functionName === 'setTableAllowed'
+                          ? 'false'
+                          : i.owner.toLowerCase(),
                 ],
               }
             : {}),

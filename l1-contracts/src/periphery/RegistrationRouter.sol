@@ -6,6 +6,8 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
+import {SIPACore} from "./SIPACore.sol";
+import {IForwardingTable} from "./interfaces/IForwardingTable.sol";
 import {INameRegistry, DomainAuth} from "./interfaces/INameRegistry.sol";
 import {IRegistrationController, SignedTerms, R1Install} from "./interfaces/IRegistrationController.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -39,10 +41,11 @@ contract RegistrationRouter {
 
     IRegistrationController controller = IRegistrationController(NAME_REGISTRY.registrationController());
     SIPAFactory factory = SIPAFactory(controller.SIPA_FACTORY());
-    address implementation = factory.implementationFor(p.portal, SIPABase.Intent.Registration);
+    address implementation = factory.implementationFor(p.portal, SIPACore.Intent.Registration);
     require(implementation != address(0), Errors.RegistrationRouter__NoImplementationForPortal(p.portal));
     sipa = factory.deploySIPA(
       implementation,
+      IForwardingTable(address(0)),
       keccak256(p.registrationData),
       p.recoveryCommitment,
       IOxidePortal(p.portal).ROLLUP_VERSION(),

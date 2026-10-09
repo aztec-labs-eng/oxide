@@ -271,6 +271,11 @@
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
+          "forwardingTable": {
+            "description": "L1 ForwardingTable the env shares across labels of this rollup version. A table-based SIPA commits to it. Absent on an entry published before the table existed; frozen once set.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
           "namePortal": {
             "description": "L1 NamePortal — relays a registered name to an L2 recipient (`RegistrationController.NAME_PORTAL`). The zero address until the env deploys one; frozen once set.",
             "type": "string",

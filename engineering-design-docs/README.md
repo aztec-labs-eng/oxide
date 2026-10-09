@@ -5,7 +5,7 @@ This index lists the canonical design documents. Read only the document that you
 | Document                                                         | Scope                                                                                                           | Size                |
 | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------- |
 | [oxide.md](./oxide.md)                                           | Core system: TEE co-signed token portal, setup, deposits, transfers, withdrawals, forced migration, and refunds | 54KB, read sections |
-| [l1_user_account_management.md](./l1_user_account_management.md) | L1 user accounts: NameRegistry, AccountMetadataRegistry, Resolver, RegistrationController, and NamePortal       | 9KB                 |
+| [l1_user_account_management.md](./l1_user_account_management.md) | L1 user accounts: NameRegistry, AccountMetadataRegistry, Resolver, RegistrationController, NamePortal, ForwardingTable, and SIPAs | 9KB                 |
 | [withdraw_and_execute.md](./withdraw_and_execute.md)             | Withdrawals and refunds that commit to an L1 action run by an executor contract                                 | 12KB                |
 | [fpc_funding.md](./fpc_funding.md)                               | FPC fee-juice funding through the FPCFunder contract                                                            | 5KB                 |
 | [relayer.md](./relayer.md)                                       | Relayer: the L1 operations users broadcast on L2, and how the relayer finds, prices, and executes them          | 8KB                 |

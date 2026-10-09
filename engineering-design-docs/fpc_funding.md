@@ -10,7 +10,7 @@ The portal does not fund the FPC. It takes no fee from deposits or withdrawals, 
 
 The funder accepts the input token from any sender. The registration controller pays the registration fee to an allowlisted beneficiary, which is the funder of the version (see [l1_user_account_management.md](./l1_user_account_management.md)). Other periphery contracts can pay the funder in the same way.
 
-The `ForwardingTable` names the beneficiary of the deposit fees (see [l1_user_account_management.md](./l1_user_account_management.md)). Today the beneficiary is the funder, and no contract pays these fees yet.
+The `ForwardingTable` names the beneficiary of the deposit fees (see [l1_user_account_management.md](./l1_user_account_management.md)). Today the beneficiary is the funder. A table-based SIPA pays the row's deposit fee to that beneficiary when the fee is not zero.
 
 ## The funder contract
 

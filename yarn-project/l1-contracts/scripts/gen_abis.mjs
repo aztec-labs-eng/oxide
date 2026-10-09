@@ -85,8 +85,7 @@ const TARGETS = {
   RegistrationController: { root: FOUNDRY_OUT, rel: 'RegistrationController.sol/RegistrationController.json' },
   // Permissionless L1 -> L2 relay of a registered name; the controller notifies through it at registration.
   NamePortal: { root: FOUNDRY_OUT, rel: 'NamePortal.sol/NamePortal.json' },
-  // The shared custody base every intent clones; its ABI carries `sweep`/`swept`/`Sweep` the relayer drives on a
-  // clone. Each intent is a separate `SIPABase` implementation selected by address at deploy time.
+  // Portal-bound custody base (registration). Table-based clones use DepositSIPA / UpdateMetadataSIPA ABIs.
   SIPA: { root: FOUNDRY_OUT, rel: 'SIPABase.sol/SIPABase.json' },
   // The intent implementations. One set per rollup version, deployed against that version's Portal and then
   // blessed on the permanent factory, so the deploy needs bytecode, not just ABI.

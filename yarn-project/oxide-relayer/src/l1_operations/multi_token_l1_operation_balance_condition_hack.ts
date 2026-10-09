@@ -73,9 +73,9 @@ function replaceSweepToken(data: Hex, token: Address): Hex | undefined {
     return encodeSweepForSubsidy(sipa, { token, relayer, intentData, proofs });
   }
   if (subsidyCall?.functionName === 'deployAndSweepForSubsidy') {
-    const [intent, recoveryCommitment, resweepable, , relayer, intentData, proofs] = subsidyCall.args;
+    const [intent, table, recoveryCommitment, resweepable, , relayer, intentData, proofs] = subsidyCall.args;
     return encodeDeployAndSweepForSubsidy(
-      { intent: intent as SipaIntent, recoveryCommitment, resweepable },
+      { intent: intent as SipaIntent, table, recoveryCommitment, resweepable },
       { token, relayer, intentData, proofs },
     );
   }

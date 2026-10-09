@@ -20,6 +20,7 @@ describe('tupleDependencies', () => {
   it('orders both NameRegistry implementations after the registry and its bindings', () => {
     expect(dependencies.updateMetadataSIPAImplementation).toEqual([external.nameRegistry, ...environmentBindings]);
     expect(dependencies.updateMetadataSIPAImplementation).toEqual(dependencies.registrationSIPAImplementation);
+    expect(dependencies.depositSIPAImplementation).toEqual([...environmentBindings]);
   });
 
   it('orders the portal factory after its TeeRegistry', () => {

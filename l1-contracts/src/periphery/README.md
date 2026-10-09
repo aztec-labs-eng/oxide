@@ -6,4 +6,4 @@ The ceilings in [DepositSubsidy.sol](./DepositSubsidy.sol) bound gas reimburseme
 
 Calibration must reflect standalone chain cost for each materially different authorization path. [DepositSubsidy.sweepGas.t.sol](../../test/periphery/DepositSubsidy.sweepGas.t.sol) is the canonical executable calibration and policy test. The chain-cost correction in [SweepGasFixture.sol](../../test/periphery/SweepGasFixture.sol) accounts for test mocks being cheaper than deployed contracts. Recalibrate when operation costs change.
 
-USDC and USDT swap allowances cover the additional cost of conversion and are added to the base ceiling. They are measured separately by the pinned mainnet fork tests in [SIPA.stableSweep.fork.t.sol](../../test/fork/SIPA.stableSweep.fork.t.sol).
+USDC and USDT swap allowances cover the additional cost of conversion on a registration sweep and are added to the registration ceiling. They are measured separately by the pinned mainnet fork tests in [SIPA.stableSweep.fork.t.sol](../../test/fork/SIPA.stableSweep.fork.t.sol). Deposit and metadata-update sweeps have no swap hops.

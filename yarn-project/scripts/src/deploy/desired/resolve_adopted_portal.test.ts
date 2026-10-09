@@ -72,7 +72,11 @@ function context(): DesiredContext {
   return {
     spec,
     client,
-    contracts: { nameRegistry: { address: A(0x7777) }, sipaFactory: { address: A(0x8888) } },
+    contracts: {
+      nameRegistry: { address: A(0x7777) },
+      sipaFactory: { address: A(0x8888) },
+      forwardingTable: { address: A(0x6666) },
+    },
     secret: () => Promise.resolve({ identity: {}, value: () => `0x${'00'.repeat(31)}01` }),
   } as unknown as DesiredContext;
 }

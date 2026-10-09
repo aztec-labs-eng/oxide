@@ -1,7 +1,7 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 
-import { SipaIntent, readSIPAImplementation } from '@oxide/l1-contracts';
+import { SipaIntent, readTableSIPAImplementation } from '@oxide/l1-contracts';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import { redactedHttp } from '@oxide/oxide-lib/redacted_http.js';
 import type { CursorStore } from '@oxide/watcher-lib/cursor';
@@ -58,8 +58,8 @@ export class ResolverService {
     const broadcaster = new SipaBroadcaster(sipaBroadcaster, {
       publicClient,
       sipaFactory: config.sipaFactoryAddress,
-      depositSIPAImplementationFor: portal =>
-        depositImplementation(publicClient, config.sipaFactoryAddress.toString(), portal),
+      forwardingTable: config.forwardingTableAddress,
+      depositSIPAImplementationFor: () => depositImplementation(publicClient, config.sipaFactoryAddress.toString()),
     });
     const node = createNodeClient({ url: sipaBroadcaster.aztecNodeUrl, apiKey: sipaBroadcaster.aztecNodeApiKey });
 
@@ -146,27 +146,19 @@ export class ResolverService {
   }
 }
 
-/** The deposit implementation serving `portal`, memoized per process. The factory writes a portal's pointer once,
- *  so the cache can never go stale against it. A portal with none blessed yet has no address a sweep can reach, so
- *  this refuses rather than broadcasting against the zero address. */
+/** The table-based deposit implementation, memoized per factory. The factory writes the pointer once. */
 const depositImplementations = new Map<string, EthAddress>();
-async function depositImplementation(
-  publicClient: PublicClient,
-  sipaFactory: Address,
-  portal: EthAddress,
-): Promise<EthAddress> {
-  const portalKey = portal.toString().toLowerCase() as Address;
-  const key = `${sipaFactory}:${portalKey}`;
-  const cached = depositImplementations.get(key);
+async function depositImplementation(publicClient: PublicClient, sipaFactory: Address): Promise<EthAddress> {
+  const cached = depositImplementations.get(sipaFactory);
   if (cached) {
     return cached;
   }
   const implementation = EthAddress.fromString(
-    await readSIPAImplementation(publicClient, sipaFactory, portalKey, SipaIntent.Deposit),
+    await readTableSIPAImplementation(publicClient, sipaFactory, SipaIntent.Deposit),
   );
   if (implementation.isZero()) {
-    throw new Error(`SIPAFactory ${sipaFactory} has no deposit implementation blessed for portal ${portalKey}`);
+    throw new Error(`SIPAFactory ${sipaFactory} has no table-based deposit implementation blessed`);
   }
-  depositImplementations.set(key, implementation);
+  depositImplementations.set(sipaFactory, implementation);
   return implementation;
 }

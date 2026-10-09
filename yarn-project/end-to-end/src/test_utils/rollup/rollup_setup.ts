@@ -43,6 +43,7 @@ import {
   OxidePortalContract,
   deployContract,
   deployFirstProverProofSubmitter,
+  deployForwardingTable,
   deployNameRegistryStack,
 } from '@oxide/l1-contracts';
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
@@ -121,6 +122,8 @@ export class RollupSetup {
     public readonly nameRegistry: EthAddress,
     /** The SIPAFactory the suite's intent implementations are blessed on. */
     public readonly sipaFactory: EthAddress,
+    /** The forwarding table the name-registry stack's resolver pins. */
+    public readonly forwardingTable: EthAddress,
     /** The chain's ETH/USD feed */
     public readonly priceFeed: EthAddress,
     private readonly proverMode: boolean,
@@ -213,7 +216,10 @@ export class RollupSetup {
       180,
       5,
     );
-    const { nameRegistry, sipaFactory } = await RollupSetup.deployNameRegistryStackFor(ctx, l1PollingIntervalMS);
+    const { nameRegistry, sipaFactory, forwardingTable } = await RollupSetup.deployNameRegistryStackFor(
+      ctx,
+      l1PollingIntervalMS,
+    );
     const priceFeed = await installPriceFeedStub(ctx.deployL1ContractsValues.l1Client);
     const rollupSetup = new RollupSetup(
       ctx,
@@ -221,6 +227,7 @@ export class RollupSetup {
       schnorrAccount,
       nameRegistry,
       sipaFactory,
+      forwardingTable,
       priceFeed,
       mode === 'prover',
       opts.proverId,
@@ -231,7 +238,7 @@ export class RollupSetup {
   private static async deployNameRegistryStackFor(
     ctx: EndToEndContext,
     pollingInterval: number | undefined,
-  ): Promise<{ nameRegistry: EthAddress; sipaFactory: EthAddress }> {
+  ): Promise<{ nameRegistry: EthAddress; sipaFactory: EthAddress; forwardingTable: EthAddress }> {
     const l1Client = ctx.deployL1ContractsValues.l1Client;
     const publicClient = createPublicClient({
       chain: l1Client.chain,
@@ -239,6 +246,13 @@ export class RollupSetup {
       pollingInterval,
     });
     const verifier = await deployContract(l1Client, publicClient, MockVerifierAbi, MockVerifierBytecode);
+    const forwardingTable = await deployForwardingTable(
+      l1Client,
+      publicClient,
+      l1Client.account.address,
+      BigInt(ctx.deployL1ContractsValues.rollupVersion),
+      l1Client.account.address,
+    );
     // These e2e paths exercise resolution/deposit, not registration-by-deposit, so no RegistrationController is
     // deployed or blessed.
     const { nameRegistry, sipaFactory } = await deployNameRegistryStack(
@@ -246,8 +260,13 @@ export class RollupSetup {
       publicClient,
       verifier,
       l1Client.account.address,
+      forwardingTable,
     );
-    return { nameRegistry: EthAddress.fromString(nameRegistry), sipaFactory: EthAddress.fromString(sipaFactory) };
+    return {
+      nameRegistry: EthAddress.fromString(nameRegistry),
+      sipaFactory: EthAddress.fromString(sipaFactory),
+      forwardingTable: EthAddress.fromString(forwardingTable),
+    };
   }
 
   /** The funded passkey test account at `address`, or throw. */

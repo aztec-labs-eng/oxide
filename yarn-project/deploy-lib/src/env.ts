@@ -65,6 +65,11 @@ export function sipaFactoryAddress(): Hex {
   return requireEnv('SIPA_FACTORY_ADDRESS') as Hex;
 }
 
+/** L1 ForwardingTable a deposit SIPA commits to. */
+export function forwardingTableAddress(): Hex {
+  return requireEnv('FORWARDING_TABLE_ADDRESS') as Hex;
+}
+
 /** OxideAccountFactory — deterministically deploys an account's ERC-4337 smart account from its bootstrap key. */
 export function accountFactoryAddress(): Hex {
   return requireEnv('ACCOUNT_FACTORY_ADDRESS') as Hex;

@@ -51,6 +51,7 @@ function metadataUpdateOperation(signature: Hex) {
       intent: SipaIntent.UpdateMetadata,
       deployArgs: {
         implementation: OWNER,
+        table: REGISTRY,
         intentHash: keccak256(intentData),
         recoveryCommitment: toHex(1n, { size: 32 }),
         rollupVersion: INTENT.rollupVersion,

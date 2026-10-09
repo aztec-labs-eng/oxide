@@ -7,8 +7,14 @@ import type { Tx } from '@aztec-labs/stdlib/tx';
 
 import { SIPAAbi } from '@oxide/l1-contracts/abis/SIPA.js';
 import { SIPAFactoryAbi } from '@oxide/l1-contracts/abis/SIPAFactory.js';
-import { MAINNET_USDC, MAINNET_USDT, depositTokensFor } from '@oxide/l1-contracts/deposit_tokens.js';
-import { predictSIPA, readSIPAImplementation } from '@oxide/l1-contracts/sipa_factory.js';
+import { depositTokensFor } from '@oxide/l1-contracts/deposit_tokens.js';
+import { readForwardingTableRow } from '@oxide/l1-contracts/forwarding_table.js';
+import {
+  SipaIntent,
+  predictSIPA,
+  readSIPAImplementation,
+  readTableSIPAImplementation,
+} from '@oxide/l1-contracts/sipa_factory.js';
 import {
   MULTICALL3_ADDRESS,
   type SipaDeployCall,
@@ -257,7 +263,7 @@ function watchEveryDepositToken(state: SipaSweepState, targets: BroadcastTarget[
     for (const token of depositTokensFor(entry.chainId, EthAddress.fromString(entry.token))) {
       const address = getAddress(token.toString());
       if (!state.rows.some(existing => existing.sipa === row.sipa && sameAddress(existing.token, address))) {
-        state.rows.push({ ...row, token: address, status: 'unfunded' });
+        state.rows.push({ ...row, token: address, depositFee: '0', status: 'unfunded' });
       }
     }
   }
@@ -270,12 +276,16 @@ async function subsidizedSweep(scan: Scan, operation: BroadcastL1Operation): Pro
   if (call === undefined || entry === undefined) {
     return undefined;
   }
-  const implementation = await readSIPAImplementation(scan.client, entry.sipaFactory, entry.portal, call.intent);
+  const implementation =
+    call.intent === SipaIntent.Registration
+      ? await readSIPAImplementation(scan.client, entry.sipaFactory, entry.portal, call.intent)
+      : await readTableSIPAImplementation(scan.client, entry.sipaFactory, call.intent);
   if (sameAddress(implementation, zeroAddress)) {
     return undefined;
   }
   const args = {
     implementation,
+    table: call.table,
     intentHash: call.intentHash,
     recoveryCommitment: call.recoveryCommitment,
     rollupVersion: entry.rollupVersion,
@@ -285,6 +295,7 @@ async function subsidizedSweep(scan: Scan, operation: BroadcastL1Operation): Pro
     scan.client,
     entry.sipaFactory,
     implementation,
+    args.table,
     args.intentHash,
     args.recoveryCommitment,
     args.rollupVersion,
@@ -335,12 +346,12 @@ function isBlessed(client: PublicClient, factory: Address, sipa: Address): Promi
 }
 
 async function predictsSipa(client: PublicClient, deploy: SipaDeployCall, sipa: Address): Promise<boolean> {
-  const { implementation, intentHash, recoveryCommitment, rollupVersion, resweepable } = deploy.args;
+  const { implementation, table, intentHash, recoveryCommitment, rollupVersion, resweepable } = deploy.args;
   const predicted = await client.readContract({
     address: deploy.factory,
     abi: SIPAFactoryAbi,
     functionName: 'predictSIPA',
-    args: [implementation, intentHash, recoveryCommitment, rollupVersion, resweepable],
+    args: [implementation, table, intentHash, recoveryCommitment, rollupVersion, resweepable],
   });
   return sameAddress(predicted, sipa);
 }
@@ -350,7 +361,14 @@ async function hasCode(client: PublicClient, address: Address): Promise<boolean>
   return code !== undefined && code !== '0x';
 }
 
-function readDepositFee(client: PublicClient, sweep: SipaSweepTarget): Promise<bigint> {
+async function readDepositFee(client: PublicClient, sweep: SipaSweepTarget): Promise<bigint> {
+  const table = sweep.deploy?.args.table;
+  if (table && table !== zeroAddress) {
+    const row = await readForwardingTableRow(client, table, sweep.token).catch(() => undefined);
+    if (row) {
+      return row.tip + row.depositFee;
+    }
+  }
   const address = sweep.deploy?.args.implementation ?? sweep.sipa;
   return client.readContract({ address, abi: SIPAAbi, functionName: 'depositFee' });
 }
@@ -477,9 +495,7 @@ function statusOf(row: SipaSweepRow, balance: bigint, context: SettleContext): S
 }
 
 function depositFeeIn(row: SipaSweepRow): bigint {
-  const fee = BigInt(row.depositFee ?? 0);
-  const swapped = [MAINNET_USDC, MAINNET_USDT].some(token => sameAddress(token.toString(), row.token));
-  return swapped ? fee / 10n ** 12n : fee;
+  return BigInt(row.depositFee ?? 0);
 }
 
 function expired(row: SipaSweepRow, context: SettleContext): boolean {

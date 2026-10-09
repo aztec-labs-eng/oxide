@@ -1,4 +1,4 @@
-import { DEPOSIT_SWEEP_FEE, METADATA_UPDATE_SWEEP_FEE, REGISTRATION_SWEEP_FEE, SipaIntent } from '@oxide/l1-contracts';
+import { REGISTRATION_SWEEP_FEE, SipaIntent } from '@oxide/l1-contracts';
 import {
   DepositSIPAAbi,
   DepositSIPABytecode,
@@ -10,6 +10,7 @@ import {
   FPCFunderTestnetBytecode,
   FirstProverProofSubmitterAbi,
   FirstProverProofSubmitterBytecode,
+  ForwardingTableAbi,
   FrozenDepositRefundVerifierAbi,
   FrozenDepositRefundVerifierBytecode,
   FrozenDepositRefundVerifierLinkReferences,
@@ -89,6 +90,9 @@ export interface TupleInputs {
   rollupVersion: bigint;
   nameRegistry: Address;
   sipaFactory: Address;
+  forwardingTable: Address;
+  depositTip: bigint;
+  depositFee: bigint;
   fpcBeneficiary: Hex;
   txAmountCap: bigint;
   rate: bigint;
@@ -154,6 +158,8 @@ export const ENV_SCOPED: ReadonlySet<TupleNode> = new Set<TupleNode>([
   'unprocessedDeposit',
   'operationExecutor',
   'fpcFunder',
+  'depositSIPAImplementation',
+  'updateMetadataSIPAImplementation',
 ]);
 
 export function tupleSalt(i: Pick<TupleInputs, 'deploymentEnv' | 'version'>, node: TupleNode): Hex {
@@ -223,7 +229,7 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
             i.token,
           ]);
     case 'depositSIPAImplementation':
-      return deployData(DepositSIPAAbi as Abi, DepositSIPABytecode, [need('portal'), DEPOSIT_SWEEP_FEE]);
+      return deployData(DepositSIPAAbi as Abi, DepositSIPABytecode, []);
     case 'registrationSIPAImplementation':
       return deployData(RegistrationSIPAAbi as Abi, RegistrationSIPABytecode, [
         need('portal'),
@@ -231,11 +237,7 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
         REGISTRATION_SWEEP_FEE,
       ]);
     case 'updateMetadataSIPAImplementation':
-      return deployData(UpdateMetadataSIPAAbi as Abi, UpdateMetadataSIPABytecode, [
-        need('portal'),
-        i.nameRegistry,
-        METADATA_UPDATE_SWEEP_FEE,
-      ]);
+      return deployData(UpdateMetadataSIPAAbi as Abi, UpdateMetadataSIPABytecode, [i.nameRegistry]);
     case 'firstProverProofSubmitter':
       return deployData(FirstProverProofSubmitterAbi as Abi, FirstProverProofSubmitterBytecode, [i.rollup]);
     case 'portalFactory':
@@ -388,17 +390,22 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
   const factoryOwner = factoryExists
     ? ((await read(client, i.sipaFactory, SIPAFactoryAbi as Abi, 'owner')) as Address)
     : undefined;
+  const tableIntents = new Set<SipaIntent>([SipaIntent.Deposit, SipaIntent.UpdateMetadata]);
   for (const [impl, intent] of [
     ['depositSIPAImplementation', SipaIntent.Deposit],
     ['registrationSIPAImplementation', SipaIntent.Registration],
     ['updateMetadataSIPAImplementation', SipaIntent.UpdateMetadata],
   ] as const) {
+    const tableBased = tableIntents.has(intent);
     const blessed =
-      codes.portal && factoryExists
-        ? ((await read(client, i.sipaFactory, SIPAFactoryAbi as Abi, 'implementationFor', [
-            a.portal,
-            intent,
-          ])) as Address)
+      factoryExists && (tableBased || codes.portal)
+        ? ((await read(
+            client,
+            i.sipaFactory,
+            SIPAFactoryAbi as Abi,
+            tableBased ? 'tableImplementationFor' : 'implementationFor',
+            tableBased ? [intent] : [a.portal, intent],
+          )) as Address)
         : ZERO;
     const status: BindingStatus = {
       name: `bless ${impl}`,
@@ -406,7 +413,9 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
       observed: blessed.toLowerCase(),
     };
     if (!status.done && !same(blessed, ZERO)) {
-      status.blocked = `SIPAFactory already names ${blessed} for the Portal's ${impl}.`;
+      status.blocked = tableBased
+        ? `SIPAFactory already names ${blessed} for table intent ${impl}.`
+        : `SIPAFactory already names ${blessed} for the Portal's ${impl}.`;
     }
     if (!status.done && !status.blocked && (!factoryOwner || !same(factoryOwner, i.owner))) {
       status.blocked = factoryOwner
@@ -414,6 +423,35 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
         : 'The SIPA factory holds no code.';
     }
     out.push(status);
+  }
+  const tableExists = await hasCode(client, i.forwardingTable);
+  if (tableExists && codes.portal) {
+    try {
+      const [portal, tip, depositFee] = (await read(client, i.forwardingTable, ForwardingTableAbi as Abi, 'rowFor', [
+        i.token,
+      ])) as [Address, bigint, bigint, Address];
+      out.push({
+        name: 'forwardingTable.setRow',
+        done: same(portal, a.portal) && tip === i.depositTip && depositFee === i.depositFee,
+        observed: [portal.toLowerCase(), String(tip), String(depositFee)],
+      });
+    } catch {
+      out.push({ name: 'forwardingTable.setRow', done: false, observed: null });
+    }
+  } else {
+    out.push({ name: 'forwardingTable.setRow', done: false, observed: null });
+  }
+  if (codes.depositSubsidy) {
+    const allowed = (await read(client, a.depositSubsidy, DepositSubsidyAbi as Abi, '$allowedTables', [
+      i.forwardingTable,
+    ])) as boolean;
+    out.push({
+      name: 'depositSubsidy.setTableAllowed',
+      done: allowed,
+      observed: String(allowed),
+    });
+  } else {
+    out.push({ name: 'depositSubsidy.setTableAllowed', done: false, observed: null });
   }
   if (codes.depositSubsidy) {
     const [minProfit, max, minFee, minCreditedAmount, overheadGas] = (await read(
@@ -531,8 +569,25 @@ export function tupleBindingCalls(i: TupleInputs, a: TupleAddresses): TupleBindi
     'registrationSIPAImplementation',
     'updateMetadataSIPAImplementation',
   ] as const) {
-    add(`bless ${impl}`, i.sipaFactory, SIPAFactoryAbi as Abi, 'bless', [a[impl]], ['portal', impl]);
+    const deps: TupleNode[] = impl === 'registrationSIPAImplementation' ? ['portal', impl] : [impl];
+    add(`bless ${impl}`, i.sipaFactory, SIPAFactoryAbi as Abi, 'bless', [a[impl]], deps);
   }
+  add(
+    'forwardingTable.setRow',
+    i.forwardingTable,
+    ForwardingTableAbi as Abi,
+    'setRow',
+    [i.token, a.portal, i.depositTip, i.depositFee],
+    ['portal'],
+  );
+  add(
+    'depositSubsidy.setTableAllowed',
+    a.depositSubsidy,
+    DepositSubsidyAbi as Abi,
+    'setTableAllowed',
+    [i.forwardingTable, true],
+    ['depositSubsidy'],
+  );
   add(
     'depositSubsidy.setDepositConfig',
     a.depositSubsidy,

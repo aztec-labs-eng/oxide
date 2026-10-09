@@ -3,7 +3,9 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 
 import {NameRegistry} from "@periphery/NameRegistry.sol";
-import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {ForwardingTable} from "@periphery/ForwardingTable.sol";
+import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
@@ -50,6 +52,7 @@ abstract contract RegistriesTestBase is Test {
   NameRegistry internal nameRegistry;
   AccountMetadataRegistry internal metadataRegistry;
   SIPAFactory internal sipaFactory;
+  ForwardingTable internal forwardingTable;
   Resolver internal resolver;
   MockVerifier internal verifier;
   MockPortal internal mockPortal;
@@ -85,8 +88,11 @@ abstract contract RegistriesTestBase is Test {
     nameRegistry = new NameRegistry(registryOwner, domainOwner);
     sipaFactory = new SIPAFactory(registryOwner);
     metadataRegistry = new AccountMetadataRegistry(nameRegistry);
-    resolver = new Resolver(nameRegistry, sipaFactory, verifier);
-    depositSIPAImplementation = new DepositSIPA(IOxidePortal(address(mockPortal)), DEPOSIT_FEE);
+    forwardingTable = new ForwardingTable(
+      registryOwner, ROLLUP_VERSION, makeAddr("feeBeneficiary"), new IForwardingTable.InitialRow[](0)
+    );
+    resolver = new Resolver(nameRegistry, sipaFactory, verifier, forwardingTable);
+    depositSIPAImplementation = new DepositSIPA();
     registrationSIPAImplementation = new RegistrationSIPA(
       IOxidePortal(address(mockPortal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE
     );

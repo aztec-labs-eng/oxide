@@ -24,6 +24,7 @@
     "ops:freeze": "yarn build && node ./dest/ops/freeze.js",
     "ops:resolve-name": "yarn build && node ./dest/ops/resolve_name.js",
     "ops:wait-sweep": "yarn build && node ./dest/ops/wait_sweep.js",
+    "ops:sweep-legacy-sipa": "yarn build && node ./dest/ops/sweep_legacy_sipa.js",
     "ops:refund-swept-deposit": "yarn build && node ./dest/ops/refund_swept_deposit.js",
     "ops:refund-unprocessed-swept-deposit": "yarn build && node ./dest/ops/refund_unprocessed_swept_deposit.js",
     "ops:withdraw-pending-message": "yarn build && node ./dest/ops/withdraw_finalize_frozen.js",

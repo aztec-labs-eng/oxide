@@ -10,6 +10,9 @@ export interface SipaAddressInputs {
   recoveryCommitment: Fr;
   rollupVersion: bigint;
   resweepable: boolean;
+  /** Table-based SIPAs commit to this address last. Omit it, or pass `EthAddress.ZERO`, for the four-field
+   *  portal-bound args. */
+  table?: EthAddress;
 }
 
 export function computeSIPAAddress(inputs: SipaAddressInputs): EthAddress {
@@ -19,11 +22,14 @@ export function computeSIPAAddress(inputs: SipaAddressInputs): EthAddress {
   if (inputs.intentHash.length !== 32 || inputs.rollupVersion < 0n || inputs.rollupVersion >= 2n ** 256n) {
     throw new Error('SIPA identity requires a 32-byte intent hash and a uint256 rollup version.');
   }
+  const table = inputs.table;
+  const tableBased = table !== undefined && !table.equals(EthAddress.ZERO);
   const args = Buffer.concat([
     inputs.intentHash,
     inputs.recoveryCommitment.toBuffer(),
     toBufferBE(inputs.rollupVersion, 32),
     toBufferBE(inputs.resweepable ? 1n : 0n, 32),
+    ...(tableBased ? [Buffer.concat([Buffer.alloc(12), table.toBuffer()])] : []),
   ]);
   const runtimeLength = args.length + 0x2d;
   const initCode = Buffer.concat([

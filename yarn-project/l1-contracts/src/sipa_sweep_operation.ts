@@ -95,6 +95,7 @@ export function buildSipaDeployAndSweepOperation(params: BuildSipaDeployAndSweep
     const callData = encodeDeployAndSweepForSubsidy(
       {
         intent: params.intent,
+        table: params.deployArgs.table,
         recoveryCommitment: params.deployArgs.recoveryCommitment,
         resweepable: params.deployArgs.resweepable,
       },
@@ -163,6 +164,7 @@ export interface SubsidizedDeployAndSweep {
   depositSubsidy: Address;
   token: Address;
   intent: SipaIntent;
+  table: Address;
   intentHash: Hex;
   recoveryCommitment: Hex;
   resweepable: boolean;
@@ -173,11 +175,12 @@ export function decodeSubsidizedDeployAndSweep(operation: BroadcastL1Operation):
   try {
     const decoded = decodeFunctionData({ abi: DepositSubsidyAbi, data: `0x${operation.calldata.toString('hex')}` });
     if (decoded.functionName === 'deployAndSweepForSubsidy') {
-      const [intent, recoveryCommitment, resweepable, token, , intentData] = decoded.args;
+      const [intent, table, recoveryCommitment, resweepable, token, , intentData] = decoded.args;
       return {
         depositSubsidy: getAddress(operation.target.toString()),
         token: getAddress(token),
         intent: intent as SipaIntent,
+        table: getAddress(table),
         intentHash: keccak256(intentData),
         recoveryCommitment,
         resweepable,
@@ -193,11 +196,12 @@ function decodeDeployCall(factory: Address, data: Hex): SipaDeployCall | undefin
   try {
     const decoded = decodeFunctionData({ abi: SIPAFactoryAbi, data });
     if (decoded.functionName === 'deploySIPA') {
-      const [implementation, intentHash, recoveryCommitment, rollupVersion, resweepable] = decoded.args;
+      const [implementation, table, intentHash, recoveryCommitment, rollupVersion, resweepable] = decoded.args;
       return {
         factory,
         args: {
           implementation: getAddress(implementation),
+          table: getAddress(table),
           intentHash,
           recoveryCommitment,
           rollupVersion,

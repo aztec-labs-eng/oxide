@@ -37,6 +37,7 @@ const SIPA_F = '0x8888888888888888888888888888888888888888' as Address;
 const EXECUTOR = '0x4444444444444444444444444444444444444444' as Address;
 const OTHER_FACTORY = '0x6666666666666666666666666666666666666666' as Address;
 const IMPLEMENTATION = '0x7777777777777777777777777777777777777777' as Address;
+const TABLE = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' as Address;
 const BAD_TOKEN = '0x0000000000000000000000000000000000000222' as Address;
 const RECOVERY = `0x${'88'.repeat(32)}` as Hex;
 const INTENT_D = `0x${'dd'.repeat(32)}` as Hex;
@@ -347,8 +348,8 @@ describe('updateSipaSweeps', () => {
     await run({ ...mainnet, node, store, balances: {} });
     expect(store.state.rows.map(row => [row.token, row.depositFee, row.status])).toEqual([
       [dai, '2000000000000000000', 'unfunded'],
-      [usdc, '2000000000000000000', 'unfunded'],
-      [usdt, '2000000000000000000', 'unfunded'],
+      [usdc, '0', 'unfunded'],
+      [usdt, '0', 'unfunded'],
     ]);
 
     const funded = await run({ ...mainnet, node, store, balances: { [`${SIPA_A}:${usdc}`]: 15_000_000n } });
@@ -465,6 +466,7 @@ function deployAndSweepOf(sipa: Address, factory: Address, intentHash: Hex): Bro
     intent: SipaIntent.Deposit,
     deployArgs: {
       implementation: IMPLEMENTATION,
+      table: TABLE,
       intentHash,
       recoveryCommitment: RECOVERY,
       rollupVersion: 3n,
@@ -481,6 +483,7 @@ function subsidizedDeployAndSweepOf(depositSubsidy: Address, intent: SipaIntent)
     intent,
     deployArgs: {
       implementation: IMPLEMENTATION,
+      table: TABLE,
       intentHash: keccak256('0x'),
       recoveryCommitment: RECOVERY,
       rollupVersion: 3n,
@@ -585,9 +588,11 @@ function fakeClient(args: {
           return Promise.resolve((args.blessed?.[call.address] ?? []).includes(call.args![0] as Address));
         case 'implementationFor':
           return Promise.resolve(call.args![1] === SipaIntent.Deposit ? IMPLEMENTATION : ZERO_ADDRESS);
+        case 'tableImplementationFor':
+          return Promise.resolve(call.args![0] === SipaIntent.Deposit ? IMPLEMENTATION : ZERO_ADDRESS);
         default:
           expect(call.functionName).toBe('predictSIPA');
-          return Promise.resolve(args.predicted?.[call.args![1] as Hex] ?? ZERO_ADDRESS);
+          return Promise.resolve(args.predicted?.[call.args![2] as Hex] ?? ZERO_ADDRESS);
       }
     },
   };

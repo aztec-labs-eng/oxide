@@ -25,12 +25,14 @@ const DEPOSIT_SUBSIDY = '0x3333333333333333333333333333333333333333' as Address;
 const EXECUTOR = '0x4444444444444444444444444444444444444444' as Address;
 const TOKEN = '0x5555555555555555555555555555555555555555' as Address;
 const IMPLEMENTATION = '0x6666666666666666666666666666666666666666' as Address;
+const TABLE = '0x8888888888888888888888888888888888888888' as Address;
 const RECOVERY = `0x00${'77'.repeat(31)}` as Hex;
 const INTENT_DATA = encodeDepositIntentData(`0x${'ab'.repeat(32)}`);
 const INTENT_HASH = `0x${'cd'.repeat(32)}` as Hex;
 
 const DEPLOY_ARGS = {
   implementation: IMPLEMENTATION,
+  table: TABLE,
   intentHash: INTENT_HASH,
   recoveryCommitment: RECOVERY,
   rollupVersion: 4n,
@@ -60,7 +62,7 @@ describe('buildSipaDeployAndSweepOperation', () => {
     expect(operation.payoutToken.toString().toLowerCase()).toBe(TOKEN);
     expect(decodeFunctionData({ abi: DepositSubsidyAbi, data: `0x${operation.calldata.toString('hex')}` })).toEqual({
       functionName: 'deployAndSweepForSubsidy',
-      args: [SipaIntent.Deposit, RECOVERY, true, TOKEN, EXECUTOR, INTENT_DATA, '0x'],
+      args: [SipaIntent.Deposit, TABLE, RECOVERY, true, TOKEN, EXECUTOR, INTENT_DATA, '0x'],
     });
   });
 
@@ -104,7 +106,7 @@ describe('buildSipaDeployAndSweepOperation', () => {
     expect(deploy.allowFailure).toBe(true);
     expect(decodeFunctionData({ abi: SIPAFactoryAbi, data: deploy.callData })).toEqual({
       functionName: 'deploySIPA',
-      args: [IMPLEMENTATION, INTENT_HASH, RECOVERY, 4n, true],
+      args: [IMPLEMENTATION, TABLE, INTENT_HASH, RECOVERY, 4n, true],
     });
     expect(sweep.target).toBe(SIPA);
     expect(decodeFunctionData({ abi: SIPAAbi, data: sweep.callData })).toEqual({
@@ -194,6 +196,7 @@ describe('decodeSipaSweepOperation', () => {
       depositSubsidy: getAddress(DEPOSIT_SUBSIDY),
       token: TOKEN,
       intent: SipaIntent.Deposit,
+      table: TABLE,
       intentHash: keccak256(INTENT_DATA),
       recoveryCommitment: DEPLOY_ARGS.recoveryCommitment,
       resweepable: DEPLOY_ARGS.resweepable,

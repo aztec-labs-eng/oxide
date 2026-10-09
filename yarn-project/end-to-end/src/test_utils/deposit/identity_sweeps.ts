@@ -6,6 +6,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import {
   CANONICAL_ENTRY_POINT_V08,
   EMPTY_SIGNED_TERMS,
+  PORTAL_BOUND_SIPA_TABLE,
   type R1PublicKeyArg,
   type SipaDeployArgs,
   SipaIntent,
@@ -149,6 +150,7 @@ export async function prepareRegistrationSipa(
     publicClient,
     contracts.sipaFactory,
     args.implementation,
+    PORTAL_BOUND_SIPA_TABLE,
     intentHash,
     args.recoveryCommitment.toString() as Hex,
     rollupVersion,
@@ -207,6 +209,7 @@ export async function prepareRegistrationSipa(
     intent: SipaIntent.Registration,
     deployArgs: {
       implementation: args.implementation,
+      table: PORTAL_BOUND_SIPA_TABLE,
       intentHash,
       recoveryCommitment: args.recoveryCommitment.toString() as Hex,
       rollupVersion,
@@ -256,6 +259,7 @@ export async function signMetadataUpdate(
     /** The name portal that the update notifies, and its L2 recipient. Both are zero for no notification. */
     namePortal: Address;
     namePortalRecipient: Hex;
+    table: Address;
   },
 ): Promise<SignedMetadataUpdate> {
   const sharedSecretSalt = Fr.random();
@@ -276,6 +280,7 @@ export async function signMetadataUpdate(
   const intentHash = keccak256(intentData);
   const deployArgs: SipaDeployArgs = {
     implementation: args.implementation,
+    table: args.table,
     intentHash,
     recoveryCommitment: recoveryCommitment.toString() as Hex,
     rollupVersion: args.rollupVersion,
@@ -285,6 +290,7 @@ export async function signMetadataUpdate(
     publicClient,
     args.sipaFactory,
     deployArgs.implementation,
+    deployArgs.table,
     intentHash,
     deployArgs.recoveryCommitment,
     args.rollupVersion,

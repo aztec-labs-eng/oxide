@@ -8,6 +8,8 @@ import { retryUntil } from '@aztec-labs/foundation/retry';
 import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import {
+  DEPOSIT_SWEEP_FEE,
+  ForwardingTableAbi,
   MULTICALL3_ADDRESS,
   MockPortalAbi,
   OperationExecutorAbi,
@@ -105,6 +107,7 @@ describe('resolver service e2e', () => {
   let sipaFactoryAddress: Address;
   let sipaResolverAddress: Address;
   let portalAddress: Address;
+  let forwardingTable: Address;
   let depositToken: Address;
   let operationExecutor: Address;
   let service: ResolverService;
@@ -155,13 +158,35 @@ describe('resolver service e2e', () => {
     // port.
     nodeServer = await startAztecNodeRpcServer(rollupSetup);
 
-    ({ portalAddress, nameRegistryAddress, accountMetadataRegistryAddress, sipaFactoryAddress, sipaResolverAddress } =
-      await deployResolverStack({
-        deployerWallet,
-        publicClient,
-        deployer,
-        domainOwner,
-      }));
+    depositToken = await deployContract(deployerWallet, publicClient, TestERC20Abi, TestERC20Bytecode, [
+      'Oxide Test',
+      'OXT',
+      deployer.address,
+    ]);
+    ({
+      portalAddress,
+      nameRegistryAddress,
+      accountMetadataRegistryAddress,
+      sipaFactoryAddress,
+      sipaResolverAddress,
+      forwardingTable,
+    } = await deployResolverStack({
+      deployerWallet,
+      publicClient,
+      deployer,
+      domainOwner,
+      underlying: depositToken,
+    }));
+    await publicClient.waitForTransactionReceipt({
+      hash: await deployerWallet.writeContract({
+        account: deployer,
+        chain: foundry,
+        address: forwardingTable,
+        abi: ForwardingTableAbi,
+        functionName: 'setRow',
+        args: [depositToken, portalAddress, DEPOSIT_SWEEP_FEE, 0n],
+      }),
+    });
 
     // The resolver emits the private SIPA event from the portal's L2 token in the sweep broadcast transaction.
     const l2Token = await publishOxideToken(
@@ -186,12 +211,6 @@ describe('resolver service e2e', () => {
     });
     await publicClient.waitForTransactionReceipt({ hash: setL2TokenHash });
 
-    // The deposit token a SIPA is funded with; the watcher scans its Transfer events.
-    depositToken = await deployContract(deployerWallet, publicClient, TestERC20Abi, TestERC20Bytecode, [
-      'Oxide Test',
-      'OXT',
-      deployer.address,
-    ]);
     // The executor the broadcast sweeps name as their paid relayer. Nothing executes here; the broadcast is the
     // subject.
     operationExecutor = await deployContract(
@@ -217,6 +236,7 @@ describe('resolver service e2e', () => {
     process.env.OXIDE_RESOLVER_PRIVATE_KEY = bytesToHex(CIRCUIT_RESOLVER_PRIVATE_KEY);
     process.env.OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS = nameRegistryAddress;
     process.env.OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS = sipaFactoryAddress;
+    process.env.OXIDE_RESOLVER_FORWARDING_TABLE = forwardingTable;
     process.env.OXIDE_RESOLVER_ADDRESS = sipaResolverAddress;
     process.env.OXIDE_RESOLVER_L1_RPC_URL = rpcUrl;
     process.env.OXIDE_RESOLVER_DATA_DIR = dataDir;
@@ -291,7 +311,7 @@ describe('resolver service e2e', () => {
       address: depositToken,
       abi: ERC20_ABI,
       functionName: 'mint',
-      args: [to, 1_000n],
+      args: [to, DEPOSIT_SWEEP_FEE + 1_000n],
       account: deployer,
       chain: foundry,
     });
@@ -341,13 +361,9 @@ describe('resolver service e2e', () => {
     expect(deploy.target.toLowerCase()).toBe(sipaFactoryAddress.toLowerCase());
     const deployArgs = decodeFunctionData({ abi: SIPAFactoryAbi, data: deploy.callData });
     expect(deployArgs.functionName).toBe('deploySIPA');
-    const [implementation, intentHash, recoveryCommitment, rollupVersion, resweepable] = deployArgs.args as readonly [
-      Address,
-      Hex,
-      Hex,
-      bigint,
-      boolean,
-    ];
+    const [implementation, table, intentHash, recoveryCommitment, rollupVersion, resweepable] =
+      deployArgs.args as readonly [Address, Address, Hex, Hex, bigint, boolean];
+    expect(table.toLowerCase()).toBe(forwardingTable.toLowerCase());
     expect(rollupVersion).toBe(ROLLUP_VERSION);
     expect(resweepable).toBe(true);
     const sweepArgs = decodeFunctionData({ abi: SIPAAbi, data: sweep.callData });
@@ -360,6 +376,7 @@ describe('resolver service e2e', () => {
       publicClient,
       sipaFactoryAddress,
       implementation,
+      table,
       intentHash,
       recoveryCommitment,
       rollupVersion,

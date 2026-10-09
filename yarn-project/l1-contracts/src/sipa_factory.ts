@@ -1,13 +1,15 @@
-import { type Address, type Hex, type PublicClient, encodeFunctionData } from 'viem';
+import { type Address, type Hex, type PublicClient, encodeFunctionData, zeroAddress } from 'viem';
 
 import { SIPAFactoryAbi } from './artifacts.js';
 
-/** Creation args that fix a SIPA's deterministic create2 address. The clone commits to `(implementation, intentHash)`
- *  plus the recovery commitment, the rollup version, and the single-sweep flag; `implementation` is the intent type
- *  (deposit, registration, ...). The portal is deliberately absent: it is an immutable of the implementation,
- *  so it follows from the implementation the address already commits to. */
+/** Creation args that fix a SIPA's deterministic create2 address. The clone commits to
+ *  `(implementation, table, intentHash)` plus the recovery commitment, the rollup version, and the single-sweep
+ *  flag. `implementation` is the intent type. Table-based intents (deposit, metadata update) pass the forwarding
+ *  table; portal-bound intents (registration) pass `address(0)` and encode the four-field args. */
 export interface SipaDeployArgs {
   implementation: Address;
+  /** Forwarding table the clone commits to. `address(0)` for a portal-bound implementation. */
+  table: Address;
   /** `keccak256(intentData)` — the single word the clone commits to. */
   intentHash: Hex;
   recoveryCommitment: Hex;
@@ -15,7 +17,10 @@ export interface SipaDeployArgs {
   resweepable: boolean;
 }
 
-/** `SIPABase.Intent` — the family an implementation declares and the factory records against it. */
+/** The zero table address the factory encodes as the four-field portal-bound args. */
+export const PORTAL_BOUND_SIPA_TABLE = zeroAddress;
+
+/** `SIPACore.Intent` — the family an implementation declares and the factory records against it. */
 export enum SipaIntent {
   None = 0,
   Deposit = 1,
@@ -27,7 +32,14 @@ export function encodeDeploySIPA(args: SipaDeployArgs): Hex {
   return encodeFunctionData({
     abi: SIPAFactoryAbi,
     functionName: 'deploySIPA',
-    args: [args.implementation, args.intentHash, args.recoveryCommitment, args.rollupVersion, args.resweepable],
+    args: [
+      args.implementation,
+      args.table,
+      args.intentHash,
+      args.recoveryCommitment,
+      args.rollupVersion,
+      args.resweepable,
+    ],
   });
 }
 
@@ -45,6 +57,21 @@ export async function readSIPAImplementation(
     abi: SIPAFactoryAbi,
     functionName: 'implementationFor',
     args: [portal, intent],
+  } as any)) as Address;
+}
+
+/** The implementation new table-based resolutions predict against for `intent`. Zero where that intent has none
+ *  blessed. The factory writes each table-intent pointer once. */
+export async function readTableSIPAImplementation(
+  publicClient: PublicClient,
+  sipaFactory: Address,
+  intent: SipaIntent,
+): Promise<Address> {
+  return (await publicClient.readContract({
+    address: sipaFactory,
+    abi: SIPAFactoryAbi,
+    functionName: 'tableImplementationFor',
+    args: [intent],
   } as any)) as Address;
 }
 
@@ -68,6 +95,7 @@ export async function predictSIPA(
   publicClient: PublicClient,
   sipaFactory: Address,
   implementation: Address,
+  table: Address,
   intentHash: Hex,
   recoveryCommitment: Hex,
   rollupVersion: bigint,
@@ -77,6 +105,6 @@ export async function predictSIPA(
     address: sipaFactory,
     abi: SIPAFactoryAbi,
     functionName: 'predictSIPA',
-    args: [implementation, intentHash, recoveryCommitment, rollupVersion, resweepable],
+    args: [implementation, table, intentHash, recoveryCommitment, rollupVersion, resweepable],
   } as any)) as Address;
 }

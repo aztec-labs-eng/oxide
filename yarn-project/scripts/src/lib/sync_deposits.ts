@@ -16,7 +16,7 @@ import {
   predictSIPA,
   readAccountMetadataRegistry,
   readResolverOperator,
-  readSIPAImplementation,
+  readTableSIPAImplementation,
 } from '@oxide/l1-contracts';
 import { fetchSipaEvents } from '@oxide/oxide-client/sipa_events.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
@@ -68,12 +68,8 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   // A received deposit's intent is the recipient commitment alone; the SIPA address commits to its keccak. The
   // implementation is the one the operator's pool is pointed at — the same one the resolution derived against,
   // because a pool's pointer is written once.
-  const implementation = await readSIPAImplementation(
-    publicClient,
-    sipaFactory,
-    resolverOperator.oxidePortal,
-    SipaIntent.Deposit,
-  );
+  const implementation = await readTableSIPAImplementation(publicClient, sipaFactory, SipaIntent.Deposit);
+  const forwardingTable = env.forwardingTableAddress();
   let recorded = 0;
   for (const event of events) {
     const recipientCommitment = await computeRecipientCommitment(event.sharedSecretSalt, recipient);
@@ -84,6 +80,7 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
       publicClient,
       sipaFactory,
       implementation,
+      forwardingTable,
       intentHash,
       recoveryCommitment.toString() as Hex,
       rollupVersion,
@@ -92,6 +89,9 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
 
     const sweeps = await getSipaSweeps(publicClient, sipa, sweepFromBlock);
     for (const sweep of sweeps) {
+      if (sweep.portal && sweep.portal.toLowerCase() !== resolverOperator.oxidePortal.toLowerCase()) {
+        continue;
+      }
       const inboxIndex = new Fr(sweep.index);
       try {
         await ctx.l2Token.methods

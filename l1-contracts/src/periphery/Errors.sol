@@ -33,6 +33,8 @@ library Errors {
   error SIPAFactory__ZeroImplementation();
   error SIPAFactory__PortalIntentAlreadyPointed(address portal, uint8 intent, address implementation);
   error SIPAFactory__RecoveryCommitmentTooLarge(bytes32 recoveryCommitment);
+  error SIPAFactory__TableIntentAlreadyPointed(uint8 intent, address implementation);
+  error SIPAFactory__TableMismatch(address implementation, address table);
 
   error ForwardingTable__ZeroPortal();
   error ForwardingTable__ZeroTip();
@@ -42,7 +44,7 @@ library Errors {
   error ForwardingTable__RollupVersionMismatch(uint256 portalVersion, uint256 tableVersion);
 
   error Resolver__UnsupportedResolverFunction(bytes4 selector);
-  error Resolver__NoImplementationForPortal(address portal);
+  error Resolver__NoDepositImplementation();
   error Resolver__MalformedResolveData();
   error Resolver__RollupVersionMismatch(uint256 resolverOperatorVersion, uint256 userVersion);
   error Resolver__InvalidProof();
@@ -114,9 +116,11 @@ library Errors {
   error SIPA__FeeBelowDepositFee(uint256 fee, uint256 depositFee);
   error SIPA__SweepBelowDepositFee(uint256 balance, uint256 depositFee);
   error SIPA__TokenNotPortalUnderlying(address token);
+  error SIPA__SweepBelowFees(uint256 balance, uint256 fees);
 
   error DepositSubsidy__NotASIPA(address sipa);
   error DepositSubsidy__SIPABoundToAnotherPortal(address sipa);
+  error DepositSubsidy__TableNotAllowed(address table);
   error DepositSubsidy__FeedWithoutCode();
   error DepositSubsidy__ProfitAboveFeeFloor(uint128 approximateMinProfit, uint128 minFee);
   error DepositSubsidy__NoImplementationForIntent(uint8 intent);

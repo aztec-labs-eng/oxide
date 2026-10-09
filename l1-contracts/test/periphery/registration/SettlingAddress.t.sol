@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
+import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {RegistrationTestBase} from "./RegistrationTestBase.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
@@ -20,7 +21,12 @@ contract SettlingAddressTest is RegistrationTestBase {
   {
     sipa = SIPABase(
       sipaFactory.deploySIPA(
-        address(registrationSIPAImplementation), keccak256(registrationData), recovery, ROLLUP_VERSION, resweepable
+        address(registrationSIPAImplementation),
+        IForwardingTable(address(0)),
+        keccak256(registrationData),
+        recovery,
+        ROLLUP_VERSION,
+        resweepable
       )
     );
     assertTrue(sipaFactory.isBlessed(address(sipa)), "provenance admits it; only the consent does not");
@@ -97,6 +103,7 @@ contract SettlingAddressTest is RegistrationTestBase {
     SIPABase reRoutedSipa = SIPABase(
       sipaFactory.deploySIPA(
         address(registrationSIPAImplementation),
+        IForwardingTable(address(0)),
         keccak256(reRouted),
         _recoveryCommitment("attackerRecovery"),
         ROLLUP_VERSION,

@@ -5,6 +5,7 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import {
   type UserRecordArg,
   claimName,
+  deployForwardingTable,
   deployMockPortal,
   deployNameRegistryStack,
   deployResolverVerifierAndZkTranscriptLib,
@@ -69,6 +70,7 @@ export type ResolverStack = {
   /** The deposit-intent implementation serving {@link ROLLUP_VERSION}, blessed on the factory. Resolutions are
    *  predicted against it. */
   depositSIPAImplementation: Address;
+  forwardingTable: Address;
 };
 
 /** The underlying a {@link deployMockPortal} portal reports. Resolution-only e2e never sweeps, so no token is
@@ -83,10 +85,24 @@ export async function deployResolverStack(params: {
   publicClient: PublicClient;
   deployer: PrivateKeyAccount;
   domainOwner: PrivateKeyAccount;
+  /** Portal underlying. Defaults to {@link MOCK_PORTAL_UNDERLYING} when the suite never lists the token. */
+  underlying?: Address;
 }): Promise<ResolverStack> {
   const { deployerWallet, publicClient, domainOwner } = params;
   const { verifier: verifierAddress } = await deployResolverVerifierAndZkTranscriptLib(deployerWallet, publicClient);
-  const portalAddress = await deployMockPortal(deployerWallet, publicClient, MOCK_PORTAL_UNDERLYING, ROLLUP_VERSION);
+  const portalAddress = await deployMockPortal(
+    deployerWallet,
+    publicClient,
+    params.underlying ?? MOCK_PORTAL_UNDERLYING,
+    ROLLUP_VERSION,
+  );
+  const forwardingTable = await deployForwardingTable(
+    deployerWallet,
+    publicClient,
+    params.deployer.address,
+    ROLLUP_VERSION,
+    params.deployer.address,
+  );
   // Resolution-only e2e: registration-by-deposit is not exercised, so no real RegistrationController is deployed —
   // `registerResolverOperatorAndUser` blesses the deployer EOA as a stand-in controller instead.
   const { nameRegistry, accountMetadataRegistry, sipaFactory, sipaResolver } = await deployNameRegistryStack(
@@ -94,6 +110,7 @@ export async function deployResolverStack(params: {
     publicClient,
     verifierAddress,
     domainOwner.address,
+    forwardingTable,
   );
   const { depositSIPAImplementation } = await deploySIPAImplementations(deployerWallet, publicClient, {
     sipaFactory,
@@ -108,6 +125,7 @@ export async function deployResolverStack(params: {
     sipaFactoryAddress: sipaFactory,
     sipaResolverAddress: sipaResolver,
     depositSIPAImplementation,
+    forwardingTable,
   };
 }
 

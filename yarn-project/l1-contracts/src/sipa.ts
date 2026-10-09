@@ -1,6 +1,6 @@
 import { type Address, type Hex, type PublicClient, encodeFunctionData } from 'viem';
 
-import { DepositSubsidyAbi, SIPAAbi } from './artifacts.js';
+import { DepositSIPAAbi, DepositSubsidyAbi, SIPAAbi } from './artifacts.js';
 import type { SipaIntent } from './sipa_factory.js';
 
 /** Inputs for `SIPA.sweep(token, relayer, intentData, proofs)`. */
@@ -36,10 +36,12 @@ export function encodeSweepForSubsidy(sipa: Address, args: SweepArgs): Hex {
   });
 }
 
-/** The SIPA that `deployAndSweepForSubsidy` deploys. The deposit subsidy gets the implementation and the rollup version
- *  from its portal, and gets the intent hash from the sweep's `intentData`. */
+/** The SIPA that `deployAndSweepForSubsidy` deploys. The deposit subsidy gets the implementation from the factory
+ *  (`tableImplementationFor` or `implementationFor`) and gets the intent hash from the sweep's `intentData`. */
 export interface SubsidizedDeployArgs {
   intent: SipaIntent;
+  /** Forwarding table the clone commits to. `address(0)` for a portal-bound (registration) SIPA. */
+  table: Address;
   recoveryCommitment: Hex;
   resweepable: boolean;
 }
@@ -51,6 +53,7 @@ export function encodeDeployAndSweepForSubsidy(deploy: SubsidizedDeployArgs, arg
     functionName: 'deployAndSweepForSubsidy',
     args: [
       deploy.intent,
+      deploy.table,
       deploy.recoveryCommitment,
       deploy.resweepable,
       args.token,
@@ -61,38 +64,60 @@ export function encodeDeployAndSweepForSubsidy(deploy: SubsidizedDeployArgs, arg
   });
 }
 
-/** The portal and sweep fee an intent implementation pins. Every clone of it settles into the one and charges the
- *  other, so reading them off the implementation is how a deploy checks what it just blessed. */
-export async function readSipaPlumbing(
-  publicClient: PublicClient,
-  implementation: Address,
-): Promise<{ portal: Address; depositFee: bigint }> {
-  const [portal, depositFee] = await Promise.all([
-    publicClient.readContract({ address: implementation, abi: SIPAAbi, functionName: 'PORTAL' }),
-    publicClient.readContract({ address: implementation, abi: SIPAAbi, functionName: 'DEPOSIT_FEE' }),
-  ]);
-  return { portal: portal as Address, depositFee: depositFee as bigint };
+/** The forwarding table a table-based SIPA clone commits to. */
+export async function readSipaForwardingTable(publicClient: PublicClient, sipa: Address): Promise<Address> {
+  return (await publicClient.readContract({
+    address: sipa,
+    abi: DepositSIPAAbi,
+    functionName: 'forwardingTable',
+  })) as Address;
 }
 
-/** A SIPA `Sweep(index, amount)` event. `index` is the L1→L2 inbox leaf; `amount` is the L2-credited amount. */
+/** A SIPA `Sweep` event. Table-based SIPAs emit `(token, portal, index, amount)`. Portal-bound SIPAs emit
+ *  `(index, amount)` only. */
 export interface SweepEvent {
+  token?: Address;
+  portal?: Address;
   index: bigint;
   amount: bigint;
   blockNumber: bigint;
 }
 
-/** Read a SIPA's `Sweep` events from `fromBlock` on. */
+/** Read a SIPA's `Sweep` events from `fromBlock` on. Decodes both the table-based and the portal-bound signatures. */
 export async function getSipaSweeps(
   publicClient: PublicClient,
   sipa: Address,
   fromBlock: bigint | 'earliest' = 'earliest',
 ): Promise<SweepEvent[]> {
-  const logs = await publicClient.getContractEvents({
-    address: sipa,
-    abi: SIPAAbi,
-    eventName: 'Sweep',
-    fromBlock,
-    toBlock: 'latest',
-  });
-  return logs.map(log => ({ index: log.args.index!, amount: log.args.amount!, blockNumber: log.blockNumber! }));
+  const [tableLogs, portalLogs] = await Promise.all([
+    publicClient.getContractEvents({
+      address: sipa,
+      abi: DepositSIPAAbi,
+      eventName: 'Sweep',
+      fromBlock,
+      toBlock: 'latest',
+    }),
+    publicClient.getContractEvents({
+      address: sipa,
+      abi: SIPAAbi,
+      eventName: 'Sweep',
+      fromBlock,
+      toBlock: 'latest',
+    }),
+  ]);
+  const tableSweeps = tableLogs.map(log => ({
+    token: log.args.token,
+    portal: log.args.portal,
+    index: log.args.index!,
+    amount: log.args.amount!,
+    blockNumber: log.blockNumber!,
+  }));
+  if (tableSweeps.length > 0) {
+    return tableSweeps;
+  }
+  return portalLogs.map(log => ({
+    index: log.args.index!,
+    amount: log.args.amount!,
+    blockNumber: log.blockNumber!,
+  }));
 }

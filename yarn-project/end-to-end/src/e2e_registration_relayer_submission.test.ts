@@ -8,6 +8,7 @@ import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import {
   ErrorsAbi,
+  PORTAL_BOUND_SIPA_TABLE,
   R1_INSTALL_CALL_GAS_BASE,
   R1_INSTALL_CALL_GAS_PER_WORD,
   R1_INSTALL_VERIFICATION_GAS,
@@ -379,6 +380,7 @@ describe('e2e_registration_relayer_submission', () => {
           functionName: 'deploySIPA',
           args: [
             registrationImplementation.toString() as Address,
+            PORTAL_BOUND_SIPA_TABLE,
             fixture.intentHash,
             recoveryCommitment.toString() as Hex,
             rollupVersion,

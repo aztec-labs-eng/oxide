@@ -3,7 +3,14 @@ import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { PortalFactoryAbi, SIPAAbi, deployOperationExecutor, deploySIPAImplementations } from '@oxide/l1-contracts';
+import {
+  DEPOSIT_SWEEP_FEE,
+  DepositSubsidyAbi,
+  ForwardingTableAbi,
+  PortalFactoryAbi,
+  deployOperationExecutor,
+  deploySIPAImplementations,
+} from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -11,7 +18,7 @@ import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type SqliteStateStore } from '@oxide/oxi
 import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { type Address, type Hex, type PublicClient, createPublicClient, getContract, http } from 'viem';
+import { type Address, type Hex, type PublicClient, createPublicClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
@@ -111,15 +118,32 @@ describe('e2e_portal_version_relayer', () => {
     ({ contract: broadcaster } = await BroadcasterContract.deploy(wallet).send({ from: accounts[0] }));
     executor = await deployOperationExecutor(l1Client);
 
-    const implementations: Address[] = [];
+    // A deposit SIPA reaches its portal through the forwarding table, so both portals share one implementation.
+    const { depositSIPAImplementation } = await deploySIPAImplementations(l1Client, publicClient, {
+      sipaFactory: rollupSetup.sipaFactory.toString() as Address,
+      portal: first.portal.address.toString() as Address,
+      nameRegistry: rollupSetup.nameRegistry.toString() as Address,
+    });
+    const forwardingTable = rollupSetup.forwardingTable.toString() as Address;
     for (const portal of [first, second]) {
-      // A deposit SIPA reaches its portal through the implementation, so each portal blesses its own.
-      const { depositSIPAImplementation } = await deploySIPAImplementations(l1Client, publicClient, {
-        sipaFactory: rollupSetup.sipaFactory.toString() as Address,
-        portal: portal.portal.address.toString() as Address,
-        nameRegistry: rollupSetup.nameRegistry.toString() as Address,
-      });
-      implementations.push(depositSIPAImplementation);
+      await waitForL1(
+        l1Client,
+        await l1Client.writeContract({
+          address: forwardingTable,
+          abi: ForwardingTableAbi,
+          functionName: 'setRow',
+          args: [portal.token.address, portal.portal.address.toString() as Address, DEPOSIT_SWEEP_FEE, 0n],
+        }),
+      );
+      await waitForL1(
+        l1Client,
+        await l1Client.writeContract({
+          address: portal.depositSubsidyAddress.toString() as Address,
+          abi: DepositSubsidyAbi,
+          functionName: 'setTableAllowed',
+          args: [forwardingTable, true],
+        }),
+      );
       await setDepositSubsidyConfig(l1Client, portal.depositSubsidyAddress.toString() as Address, DEPOSIT_SUBSIDY);
       await waitForL1(
         l1Client,
@@ -156,8 +180,8 @@ describe('e2e_portal_version_relayer', () => {
       },
     });
     portals.push(
-      { portal: first, depositSIPAImplementation: implementations[0], store: relayer.store },
-      { portal: second, depositSIPAImplementation: implementations[1], store: relayer.historicalStores[0] },
+      { portal: first, depositSIPAImplementation, store: relayer.store },
+      { portal: second, depositSIPAImplementation, store: relayer.historicalStores[0] },
     );
   }, TIMEOUT);
 
@@ -199,6 +223,7 @@ describe('e2e_portal_version_relayer', () => {
       depositSIPAImplementation: entry.depositSIPAImplementation,
       depositSubsidy: portal.depositSubsidyAddress.toString() as Address,
       operationExecutor: executor.toString() as Address,
+      forwardingTable: rollupSetup.forwardingTable.toString() as Address,
     };
     const prepared = await prepareSipa(publicClient, l1, { recipient, recoveryCommitment, rollupVersion });
 
@@ -229,11 +254,7 @@ describe('e2e_portal_version_relayer', () => {
       const [receipt] = await findSweepReceipts(l1Client, portal.token.address as Address, sipa);
       expect(receipt?.from.toLowerCase()).toBe(relayerAddress.toString().toLowerCase());
 
-      const depositFee = await getContract({
-        address: entry.depositSIPAImplementation,
-        abi: SIPAAbi,
-        client: l1Client,
-      }).read.DEPOSIT_FEE();
+      const depositFee = DEPOSIT_SWEEP_FEE;
       const subsidyPaid = (await tokenBalance(portal, relayerAddress)) - before.relayer - depositFee;
       logger.info(`Portal ${index} sweep: fee ${depositFee}, deposit subsidy ${subsidyPaid}`);
       expect(subsidyPaid).toBeGreaterThan(0n);

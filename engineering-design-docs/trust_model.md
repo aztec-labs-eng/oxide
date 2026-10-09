@@ -49,7 +49,9 @@
 ## Services and operations
 
 - Resolver operators are trusted only for broadcast liveness.
-- A depositor accepts the resolver-selected SIPA configuration of an otherwise valid resolution by funding the address. The address commits to the pool, the pinned fee, and the routing. Proof, identity, recovery-key, and address-binding checks in the resolver are not part of that acceptance.
+- A depositor accepts the resolver-selected SIPA configuration of an otherwise valid resolution by funding the address. The address commits to the forwarding table, the factory, and the routing. Proof, identity, recovery-key, and address-binding checks in the resolver are not part of that acceptance.
+- The `ForwardingTable` owner can change a token's portal, tip and deposit fee, remove a row, and change the beneficiary. Every change applies at once, also to funds that already wait in a SIPA, because the table has no change delay. The table owner must therefore be a multisig in production.
+- The `DepositSubsidy` owner controls which tables get a subsidy.
 - Resolver deposits retain a recovery path.
 - Current CCIP deposit addresses are resweepable.
 - Owners are trusted to set subsidy fees safely.

@@ -24,6 +24,8 @@ export interface DeploymentEnvManifestPublicConfig {
   plainWithdrawalExecutor: EthAddress;
   operationExecutor: EthAddress;
   fpcFunder: EthAddress;
+  /** Shared forwarding table. Absent on an older published entry. */
+  forwardingTable?: EthAddress;
 }
 
 /** One manifest deployment and the label that names it. */
@@ -60,6 +62,7 @@ interface RawDeployment {
   plainWithdrawalExecutor?: unknown;
   operationExecutor?: unknown;
   fpcFunder?: unknown;
+  forwardingTable?: unknown;
 }
 
 interface DeploymentEnvManifestDocument {
@@ -128,6 +131,8 @@ function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment 
         plainWithdrawalExecutor: field(entry, 'plainWithdrawalExecutor', v => EthAddress.fromString(v)),
         operationExecutor: field(entry, 'operationExecutor', v => EthAddress.fromString(v)),
         fpcFunder: field(entry, 'fpcFunder', v => EthAddress.fromString(v)),
+        forwardingTable:
+          typeof entry.forwardingTable === 'string' ? EthAddress.fromString(entry.forwardingTable) : undefined,
       },
     };
   } catch (err: unknown) {

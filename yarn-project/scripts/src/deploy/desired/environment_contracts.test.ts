@@ -107,6 +107,7 @@ describe('managed environment generation on Anvil', () => {
       'accountMetadataRegistry',
       'namePortal',
       'sipaResolver',
+      'forwardingTable',
       'registrationController',
     ] as const) {
       const address = old.context.contracts[name].address as Address;

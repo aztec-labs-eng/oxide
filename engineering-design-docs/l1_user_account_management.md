@@ -38,7 +38,7 @@ Contract that stores, keyed by user address, everything we know about a user tha
 - `publicKey`, the key used for SIPA derivation. A SIPA commits to the key it was resolved under, so a later update of this field does not rebind earlier SIPAs. The recipient must therefore be able to re-derive every key it has ever recorded: the current one for new SIPAs, and the earlier ones to find older deposits. The record and its update events tell the recipient which keys those are.
 - `resolverOperator`, the gateway operator that serves this user.
 
-It also stores the `ResolverOperator` entries (operator public key, L2 address, gateway URL, portal and deposit fee store), keyed by operator address and written by the operators themselves. They live in this contract as the format for the Resolver operator entries is tightly coupled with user metadata entries, as their role is to create SIPAs for users.
+It also stores the `ResolverOperator` entries (operator public key, L2 address, gateway URL, and portal), keyed by operator address and written by the operators themselves. They live in this contract as the format for the Resolver operator entries is tightly coupled with user metadata entries, as their role is to create SIPAs for users.
 
 This contract is replaceable, in the case that we need to change what metadata is stored about a user, for example, when changing how SIPA resolution works. In those cases, users can still realize the fact by reading `NameRegistry` state (they are registered, there is an `AccountMetadataRegistry`, and they're not set up there) and they can rewrite their metadata there. The contract is built pointing to the `NameRegistry` immutably.
 
@@ -61,6 +61,8 @@ The resolver answers only the Ethereum address record. `addr(node)` and `addr(no
 
 The resolver doesn't hold state: it holds the `NameRegistry` address as an immutable to go from `nameHash -> user`, and reads the current `AccountMetadataRegistry` pointer from the `NameRegistry` at call time to go from `user -> record` and `user -> resolver operator entry`.
 
+It also holds an interim `FORWARDING_TABLE` immutable. A deposit prediction uses `tableImplementationFor(Deposit)` and that table. A later change (OX-1938) will take the table from the operator entry and remove the immutable.
+
 ## RegistrationController
 
 The registration controller is where all the registration policy lives, and it's the contract we expect to change most often. Today it does the registration SIPA dance, but in the future we might have different requirements for registration.
@@ -69,7 +71,7 @@ The registration controller is permissioned in both the `NameRegistry` and the `
 
 The registration controller checks the payment but never sets it. A registration SIPA commits the exact fee, the beneficiary and the L2 recipient in its intent; the SIPA base pays exactly those values, and the controller only verifies them against its schedule or the operator-signed terms. The `NameRegistry` owner can swap the controller at any time, and a swapped controller can refuse a funded registration, but it cannot re-price it or redirect its funds.
 
-On mainnet a registration SIPA accepts DAI, USDC and USDT. The deposit and registration SIPAs settle a USDC or USDT funding into DAI before the controller runs, and the controller checks its schedule against that settled balance. The controller does not learn which token the payer sent. The quoted figure sits above the floor by more than the swap's maximum slippage of 1 percent, so one quote covers all three tokens. The fee is paid in full from the settled balance, and the conversion loss comes out of the bridged remainder. The swap's min-out rejects a depegged funding before the controller sees it. A domain owner who signs terms for a payer who funds in a stablecoin has to leave the same 1 percent of headroom under the figure they quote.
+On mainnet a registration SIPA accepts DAI, USDC and USDT. Only the registration SIPA settles a USDC or USDT funding into DAI before the controller runs. A deposit SIPA does not swap. The controller checks its schedule against the settled DAI balance and does not learn which token the payer sent. The quoted figure sits above the floor by more than the swap's maximum slippage of 1 percent, so one quote covers all three tokens. The fee is paid in full from the settled balance, and the conversion loss comes out of the bridged remainder. The swap's min-out rejects a depegged funding before the controller sees it. A domain owner who signs terms for a payer who funds in a stablecoin has to leave the same 1 percent of headroom under the figure they quote.
 
 The registration fee pays only a beneficiary the controller allowlists. The allowlist is add-only, keyed by a sequential id, and only the `domainOwner` can add to it. The constructor seeds the domain owner as id 0. Each version's `FPCFunder` exists only after the version deploy, so the version deploy adds it when the seeded hot key still holds `domainOwner`, and prints the call for the domain owner otherwise. The manifest publish refuses a version whose funder is not on the allowlist of the controller the `NameRegistry` names, because the wallet asks for id 1 and falls back to the newest allowlisted id when that id is empty.
 
@@ -91,7 +93,7 @@ The signature authorizes only that update and SIPA. The controller rejects the u
 
 A new metadata format requires a compatible wallet and controller; the relayer only forwards the data. The update keeps the existing name and has no name registration fee.
 
-The intent's `rollupVersion` identifies the destination rollup. It must match the destination portal, SIPA, and metadata record. The optional name notification goes to that rollup's inbox. The destination controller defines the metadata format; `rollupVersion` does not select the format.
+The intent's `rollupVersion` identifies the destination rollup. It must match the forwarding table, the SIPA, and the metadata record. The optional name notification goes to that rollup's inbox. The destination controller defines the metadata format; `rollupVersion` does not select the format. The SIPA commits to the table, not to one destination portal.
 
 The controller sends this version to the name portal and compares it with the SIPA arguments. The account signs all of these values together. A difference between them shows an error in the wallet. A controller that replaces `_writeMetadata` for a new metadata format must also compare the rollup version in its record with the version in the intent. These comparisons make a wallet error fail closed. Without them, the controller writes a record that breaks the account without a warning.
 
@@ -122,7 +124,7 @@ When a new controller uses a different SIPA factory, pending registration and me
 
 The `ForwardingTable` lists the tokens that a deposit address accepts. A row maps a token to the portal that holds the token, the tip for the relayer that sweeps it, and the deposit fee. The amounts are fixed amounts of the token, not percentages, because one sweep can move many transfers for the same work. The table also names one fee beneficiary for all rows. Until the fee pool exists, the beneficiary is the `FPCFunder`.
 
-A SIPA will commit to a table, not to a portal, so that one address accepts every token in the table. Today no SIPA or resolver reads the table. A deposit SIPA still reads its portal and its tip from its implementation.
+Deposit and metadata-update SIPAs commit to a table, not to a portal, so that one address accepts every token in the table. A sweep reads the row of the token it holds. Registration SIPAs stay bound to the DAI portal until a later change (OX-1975).
 
 The table is pinned to one rollup version, because a SIPA commits to a rollup version. A new rollup version needs a new table.
 
@@ -138,11 +140,29 @@ Every write applies at once. A change of a row or of the beneficiary also applie
 
 The portal checks prevent mistakes. They do not prevent a malicious owner, because a contract that is not a portal can return the same values. The owner can send a token's deposits to such a contract, or increase the fees.
 
+## SIPA
+
+A SIPA is a clone that holds funds until a sweep. Deposit and metadata-update SIPAs commit to a `ForwardingTable` in their clone args. The args are `(intentHash, recoveryCommitment, rollupVersion, resweepable, table)`, with the table last. Registration SIPAs stay portal-bound and keep the four-field args.
+
+A sweep of a table-based SIPA reads the row of the token it holds, pays the tip to the relayer and the deposit fee to the table beneficiary, and deposits the rest in the row's portal.
+
+Sweep rules:
+
+- A token with no row reverts. The funds stay in the SIPA for recovery.
+- A balance that is not above tip plus fee reverts. The funds stay.
+- A frozen portal or a full global bucket reverts. The funds stay.
+- A resweepable SIPA (deposit) deposits at most the portal's `TX_AMOUNT_CAP`. The rest stays for the next sweep, which pays its own tip and fee.
+- A metadata-update SIPA sweeps once, all or revert. A balance above the cap reverts, and the funds stay for recovery.
+- The sweep never uses `getCurrentAvailable()`.
+- Recovery works for any token, listed or not.
+
 ## Other contracts
 
 A contract that needs an address the owner can change reads it through the `NameRegistry` at call time. The resolver follows the `accountMetadataRegistry` pointer on every resolution.
 
 Admission is the exception. The `SIPAFactory` answers `isBlessed` and `sipaIntentOf` itself, so the deposit subsidy and the registration controller ask it directly rather than through a pointer the owner can re-aim. A funded SIPA stays reachable whichever module the `NameRegistry` names.
+
+The `DepositSubsidy` owner keeps an allowlist of tables. A subsidized sweep of a table-based SIPA reverts when that SIPA's table is not on the allowlist. The subsidy also checks that the token's row names its portal, and it prices the sweep from the row's tip.
 
 That distinction matters because a `NameRegistry` can outlive a contract generation. A deployment env that redeploys its generation and keeps its `NameRegistry` keeps every claimed name and its `ClaimFPC`, and the pointers that the `NameRegistry` carries are then read by the generation already on chain. The SIPA implementations of an earlier generation read the `resolver` pointer to admit a sweep, and a module of a later generation does not answer that call, so moving the pointer would leave those implementations' funded SIPAs unable to settle. The pointer stays where the earlier implementations need it.
 

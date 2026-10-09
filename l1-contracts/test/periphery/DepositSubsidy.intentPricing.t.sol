@@ -2,14 +2,16 @@
 pragma solidity >=0.8.27;
 import {console2} from "forge-std/console2.sol";
 
-import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {DEPOSIT_TIP} from "@test/helpers/SIPAConstants.sol";
 import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {METADATA_UPDATE_SWEEP_FEE} from "@periphery/UpdateMetadataSIPA.sol";
-import {USDC, USDT} from "@periphery/ThreePoolLib.sol";
+import {ForwardingTable} from "@periphery/ForwardingTable.sol";
+import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
+import {SIPACore} from "@periphery/SIPACore.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {DomainAuth, INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
@@ -32,6 +34,10 @@ contract ReentrantSIPA {
     DEPOSIT_SUBSIDY = _depositSubsidy;
     PORTAL = _portal;
     FEE = _fee;
+  }
+
+  function isTableBased() external pure returns (bool) {
+    return false;
   }
 
   function portal() external view returns (address) {
@@ -60,15 +66,17 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
     underlying.mint(address(sm), 1_000_000 ether);
 
-    vm.prank(OWNER);
+    vm.startPrank(OWNER);
     sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT, 0, 0);
+    sm.setTableAllowed(address(forwardingTable), true);
+    vm.stopPrank();
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
-    metadataGasBurner = new GasBurningSIPA(address(portal), METADATA_UPDATE_SWEEP_FEE, 1_000_000);
+    metadataGasBurner = new GasBurningSIPA(address(portal), DEPOSIT_TIP, 1_000_000);
     vm.mockCall(
       address(sipaFactory),
       abi.encodeCall(SIPAFactory.sipaIntentOf, (address(metadataGasBurner))),
-      abi.encode(SIPABase.Intent.UpdateMetadata)
+      abi.encode(SIPACore.Intent.UpdateMetadata)
     );
   }
 
@@ -79,7 +87,12 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
     return DepositSIPA(
       sipaFactory.deploySIPA(
-        address(depositSIPAImplementation), keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true
+        address(depositSIPAImplementation),
+        forwardingTable,
+        keccak256(_intent),
+        _recoveryCommitment("recovery"),
+        ROLLUP_VERSION,
+        true
       )
     );
   }
@@ -93,37 +106,103 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     sm.sweepForSubsidy(ISIPA(address(this)), address(underlying), relayer, _depositIntent("plain"), "");
   }
 
-  function test_GivenASIPABoundToAnotherPortal_ThenTheSweepIsRefused() external {
+  function test_GivenATableThatRoutesTheTokenToAnotherPortal_ThenTheSweepIsRefused() external {
     MockPortal foreignPortal = new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION);
-    DepositSIPA foreignImplementation = new DepositSIPA(IOxidePortal(address(foreignPortal)), DEPOSIT_FEE);
-    RegistrationSIPA foreignRegistration =
-      new RegistrationSIPA(IOxidePortal(address(foreignPortal)), INameRegistry(address(nameRegistry)), DEPOSIT_FEE);
-    vm.startPrank(OWNER);
-    sipaFactory.bless(address(foreignImplementation));
-    sipaFactory.bless(address(foreignRegistration));
-    vm.stopPrank();
-
-    DepositSIPA sipa = DepositSIPA(
-      sipaFactory.deploySIPA(
-        address(foreignImplementation),
-        keccak256(_depositIntent("foreign")),
-        _recoveryCommitment("recovery"),
-        ROLLUP_VERSION,
-        true
-      )
-    );
+    ForwardingTable foreignTable = _table(IOxidePortal(address(foreignPortal)));
+    vm.prank(OWNER);
+    sm.setTableAllowed(address(foreignTable), true);
+    DepositSIPA sipa = _depositSIPAOn(foreignTable, _depositIntent("foreign"));
     underlying.mint(address(sipa), DEPOSIT);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidy__SIPABoundToAnotherPortal.selector, address(sipa)));
     sm.sweepForSubsidy(ISIPA(address(sipa)), address(underlying), relayer, _depositIntent("foreign"), "");
   }
 
+  function test_GivenATableOffTheAllowlist_ThenTheSweepIsRefused() external {
+    ForwardingTable otherTable = _table(IOxidePortal(address(portal)));
+    DepositSIPA sipa = _depositSIPAOn(otherTable, _depositIntent("other"));
+    underlying.mint(address(sipa), DEPOSIT);
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidy__TableNotAllowed.selector, address(otherTable)));
+    sm.sweepForSubsidy(ISIPA(address(sipa)), address(underlying), relayer, _depositIntent("other"), "");
+  }
+
+  function test_GivenATableRemovedFromTheAllowlist_ThenTheSweepIsRefused() external {
+    vm.prank(OWNER);
+    sm.setTableAllowed(address(forwardingTable), false);
+    DepositSIPA sipa = _depositSIPA(_depositIntent("removed"));
+    underlying.mint(address(sipa), DEPOSIT);
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidy__TableNotAllowed.selector, address(forwardingTable)));
+    sm.sweepForSubsidy(ISIPA(address(sipa)), address(underlying), relayer, _depositIntent("removed"), "");
+  }
+
+  function test_GivenARowWithAHigherTip_ThenTheSubsidyQuotesAgainstTheRowTip() external {
+    DepositSIPA cheap = _depositSIPA(_depositIntent("cheap"));
+    underlying.mint(address(cheap), DEPOSIT);
+    uint256 cheapSubsidy = _sweep(address(cheap), _depositIntent("cheap"), "");
+
+    uint128 higherTip = uint128(DEPOSIT_TIP) + 0.1 ether;
+    vm.prank(OWNER);
+    forwardingTable.setRow(address(underlying), IOxidePortal(address(portal)), higherTip, 0);
+    DepositSIPA dear = _depositSIPA(_depositIntent("dear"));
+    underlying.mint(address(dear), DEPOSIT);
+    uint256 relayerBefore = underlying.balanceOf(relayer);
+    uint256 dearSubsidy = _sweep(address(dear), _depositIntent("dear"), "");
+
+    assertGt(cheapSubsidy, dearSubsidy, "a higher tip leaves less for the subsidy to cover");
+    assertEq(underlying.balanceOf(relayer) - relayerBefore, higherTip + dearSubsidy, "the relayer gets the row tip");
+  }
+
+  function test_GivenARegistrationSIPABoundToAnotherPortal_ThenTheSweepIsRefused() external {
+    MockPortal foreignPortal = new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION);
+    RegistrationSIPA foreignRegistration =
+      new RegistrationSIPA(IOxidePortal(address(foreignPortal)), INameRegistry(address(nameRegistry)), DEPOSIT_TIP);
+    vm.prank(OWNER);
+    sipaFactory.bless(address(foreignRegistration));
+
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    address sipa = sipaFactory.deploySIPA(
+      address(foreignRegistration),
+      IForwardingTable(address(0)),
+      keccak256(registrationData),
+      _recoveryCommitment("recovery"),
+      ROLLUP_VERSION,
+      true
+    );
+    underlying.mint(sipa, DEPOSIT);
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidy__SIPABoundToAnotherPortal.selector, sipa));
+    sm.sweepForSubsidy(ISIPA(sipa), address(underlying), relayer, registrationData, "");
+  }
+
+  function _table(IOxidePortal _portal) internal returns (ForwardingTable table) {
+    IForwardingTable.InitialRow[] memory rows = new IForwardingTable.InitialRow[](1);
+    rows[0] = IForwardingTable.InitialRow({
+      token: address(underlying), portal: _portal, tip: uint128(DEPOSIT_TIP), depositFee: 0
+    });
+    table = new ForwardingTable(OWNER, ROLLUP_VERSION, FEE_BENEFICIARY, rows);
+  }
+
+  function _depositSIPAOn(ForwardingTable _table, bytes memory _intent) internal returns (DepositSIPA) {
+    return DepositSIPA(
+      sipaFactory.deploySIPA(
+        address(depositSIPAImplementation),
+        _table,
+        keccak256(_intent),
+        _recoveryCommitment("recovery"),
+        ROLLUP_VERSION,
+        true
+      )
+    );
+  }
+
   function test_GivenANestedSweep_ThenItIsRefusedRatherThanPaidTwice() external {
-    ReentrantSIPA attacker = new ReentrantSIPA(sm, address(portal), DEPOSIT_FEE);
+    ReentrantSIPA attacker = new ReentrantSIPA(sm, address(portal), DEPOSIT_TIP);
     vm.mockCall(
       address(sipaFactory),
       abi.encodeWithSelector(SIPAFactory.sipaIntentOf.selector),
-      abi.encode(SIPABase.Intent.Deposit)
+      abi.encode(SIPACore.Intent.Deposit)
     );
 
     vm.expectRevert(ReentrancyGuardTransient.ReentrancyGuardReentrantCall.selector);
@@ -139,7 +218,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     underlying.mint(address(sipa), DEPOSIT);
     uint256 portalBefore = underlying.balanceOf(address(portal));
     uint256 relayerBefore = underlying.balanceOf(relayer);
-    uint256 fee = DEPOSIT_FEE;
+    uint256 fee = DEPOSIT_TIP;
 
     uint256 subsidy = _sweep(address(sipa), _depositIntent("unfunded"), "");
 
@@ -151,7 +230,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
 
   function test_GivenAnAnswerThatWouldOverflowTheQuote_ThenTheSweepStillLands() external {
     uint128 cap = 1 ether;
-    uint128 fee = uint128(DEPOSIT_FEE);
+    uint128 fee = uint128(DEPOSIT_TIP);
     vm.prank(OWNER);
     sm.setDepositConfig(fee, cap, fee, 0, 0);
     feed.setAnswer(1e60);
@@ -173,9 +252,11 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     MockV3Aggregator wideFeed = new MockV3Aggregator(78, 1e8);
     sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(wideFeed)), sipaFactory);
     underlying.mint(address(sm), 1_000_000 ether);
-    uint128 fee = uint128(DEPOSIT_FEE);
-    vm.prank(OWNER);
+    uint128 fee = uint128(DEPOSIT_TIP);
+    vm.startPrank(OWNER);
     sm.setDepositConfig(fee, type(uint128).max, fee, 0, 0);
+    sm.setTableAllowed(address(forwardingTable), true);
+    vm.stopPrank();
 
     DepositSIPA sipa = _depositSIPA(_depositIntent("wide"));
     underlying.mint(address(sipa), DEPOSIT);
@@ -192,7 +273,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     DepositSIPA sipa = _depositSIPA(_depositIntent("plain"));
     underlying.mint(address(sipa), DEPOSIT);
 
-    uint256 priced = _pricedGas(_sweep(address(sipa), _depositIntent("plain"), ""), DEPOSIT_FEE);
+    uint256 priced = _pricedGas(_sweep(address(sipa), _depositIntent("plain"), ""), DEPOSIT_TIP);
     console2.log("deposit priced gas", priced);
 
     assertLt(
@@ -225,7 +306,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
   function test_GivenBothIntents_ThenTheRegistrationIsQuotedWellAboveTheDeposit() external {
     DepositSIPA plain = _depositSIPA(_depositIntent("plain"));
     underlying.mint(address(plain), DEPOSIT);
-    uint256 depositQuote = _pricedGas(_sweep(address(plain), _depositIntent("plain"), ""), DEPOSIT_FEE);
+    uint256 depositQuote = _pricedGas(_sweep(address(plain), _depositIntent("plain"), ""), DEPOSIT_TIP);
 
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
@@ -244,9 +325,9 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     vm.mockCall(
       address(sipaFactory),
       abi.encodeWithSelector(SIPAFactory.sipaIntentOf.selector),
-      abi.encode(SIPABase.Intent.Deposit)
+      abi.encode(SIPACore.Intent.Deposit)
     );
-    GasBurningSIPA fixedWork = new GasBurningSIPA(address(portal), DEPOSIT_FEE, 100_000);
+    GasBurningSIPA fixedWork = new GasBurningSIPA(address(portal), DEPOSIT_TIP, 100_000);
 
     _burnSweep(fixedWork, 3_000_000);
     uint256 tight = _burnSweep(fixedWork, 300_000);
@@ -255,7 +336,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     assertGt(tight, 0, "the sweep must have quoted something to compare");
     assertEq(roomy, tight, "the quote follows the gas the sweep consumed, not the gas the call was given");
     assertLt(
-      _pricedGas(tight, DEPOSIT_FEE),
+      _pricedGas(tight, DEPOSIT_TIP),
       sm.SWEEP_GAS_DEPOSIT_CEILING(),
       "the stand-in must stay under the ceiling, or the cap is what is holding the two quotes level"
     );
@@ -265,24 +346,16 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     _assertMetadataSubsidyCap(address(underlying), 0);
   }
 
-  function test_metadataSweepCapsUsdcSubsidy() external {
-    _assertMetadataSubsidyCap(address(USDC), sm.SWEEP_GAS_SWAP_USDC_HOP());
-  }
-
-  function test_metadataSweepCapsUsdtSubsidy() external {
-    _assertMetadataSubsidyCap(address(USDT), sm.SWEEP_GAS_SWAP_USDT_HOP());
-  }
-
   function _assertMetadataSubsidyCap(address token, uint256 swapAllowance) internal {
     uint256 ceiling = sm.SWEEP_GAS_METADATA_UPDATE_CEILING() + swapAllowance;
     uint256 expectedSubsidy =
-      (ceiling * PRICED_UNIT_FEE * uint256(PRICED_FEED_ANSWER)) / 1e8 + PRICED_MIN_PROFIT - METADATA_UPDATE_SWEEP_FEE;
+      (ceiling * PRICED_UNIT_FEE * uint256(PRICED_FEED_ANSWER)) / 1e8 + PRICED_MIN_PROFIT - DEPOSIT_TIP;
     uint256 relayerBefore = underlying.balanceOf(relayer);
 
     uint256 subsidy = sm.sweepForSubsidy(ISIPA(address(metadataGasBurner)), token, relayer, "", "");
 
     assertEq(subsidy, expectedSubsidy, "metadata subsidy must reach its cap with the token swap allowance");
-    assertEq(_pricedGas(subsidy, METADATA_UPDATE_SWEEP_FEE), ceiling);
+    assertEq(_pricedGas(subsidy, DEPOSIT_TIP), ceiling);
     assertEq(underlying.balanceOf(relayer) - relayerBefore, expectedSubsidy);
   }
 

@@ -3,6 +3,7 @@ import { createLogger } from '@aztec-labs/foundation/log';
 import { RunningPromise } from '@aztec-labs/foundation/running-promise';
 import { TxHash, TxStatus } from '@aztec-labs/stdlib/tx';
 
+import { readForwardingTableRow } from '@oxide/l1-contracts';
 import { DEFAULT_MAX_REORG_DEPTH } from '@oxide/watcher-lib/cursor';
 import type { TransferEventStore } from '@oxide/watcher-lib/event-store';
 import type { TransferIngester } from '@oxide/watcher-lib/ingester';
@@ -117,8 +118,13 @@ export class SIPAWatcher {
       }
       const status = await txStatus(TxHash.fromString(record.broadcastTxHash));
       if (status === TxStatus.FINALIZED) {
-        // The broadcast tx got finalized so we can safely drop the resolution.
-        await store.pruneFinalized(record.sipa);
+        const remaining = await this.#fundedTokens(record);
+        if (remaining.length > 0) {
+          await store.revertToFunded(record.sipa);
+          log.info(`sipa ${record.sipa} still holds ${remaining.length} listed token(s) after a sweep; re-broadcast`);
+        } else {
+          await store.pruneFinalized(record.sipa);
+        }
       } else if (status === TxStatus.DROPPED) {
         await store.revertToFunded(record.sipa);
         this.deps.telemetry?.broadcastOutcome('dropped');
@@ -198,7 +204,24 @@ export class SIPAWatcher {
         }),
       ),
     );
-    return config.depositTokens.filter((_, i) => balances[i] > 0n);
+    if (!config.forwardingTableAddress) {
+      return config.depositTokens.filter((_, i) => balances[i] > 0n);
+    }
+    const thresholds = await Promise.all(
+      config.depositTokens.map(async token => {
+        try {
+          const row = await readForwardingTableRow(
+            publicClient,
+            config.forwardingTableAddress.toString() as Address,
+            token.toString() as Address,
+          );
+          return row.tip + row.depositFee;
+        } catch {
+          return undefined;
+        }
+      }),
+    );
+    return config.depositTokens.filter((_, i) => thresholds[i] !== undefined && balances[i] > thresholds[i]!);
   }
 
   async start(): Promise<void> {

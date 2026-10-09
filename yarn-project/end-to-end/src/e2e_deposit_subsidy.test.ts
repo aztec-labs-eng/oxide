@@ -9,7 +9,6 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import {
   DEPOSIT_SWEEP_FEE,
   DepositSubsidyAbi,
-  METADATA_UPDATE_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
   SipaIntent,
   type UserRecordArg,
@@ -160,6 +159,7 @@ describe('e2e_deposit_subsidy', () => {
     });
     const deployArgs = {
       implementation: l1.depositSIPAImplementation,
+      table: l1.forwardingTable,
       intentHash,
       recoveryCommitment: recoveryCommitment.toString() as Hex,
       rollupVersion,
@@ -283,6 +283,7 @@ describe('e2e_deposit_subsidy', () => {
           // A real update tells L2 about the name, which adds an Inbox message to the sweep.
           namePortal: identity.namePortal,
           namePortalRecipient: recipient.toString() as Hex,
+          table: l1.forwardingTable,
         });
         await waitForL1(l1Client, await token.write.transfer([update.sipa, DEPOSIT_AMOUNT]));
         const operation = buildMetadataUpdateSweep(update, {
@@ -301,7 +302,7 @@ describe('e2e_deposit_subsidy', () => {
     'deposit, first sweep': DEPOSIT_SWEEP_FEE,
     'deposit, resweep': DEPOSIT_SWEEP_FEE,
     registration: REGISTRATION_SWEEP_FEE,
-    'metadata update': METADATA_UPDATE_SWEEP_FEE,
+    'metadata update': DEPOSIT_SWEEP_FEE,
   };
 
   /** A sweep of `flow`, broadcast on L2 and stored by the relayer. Its settlement is the relayer's sweep of its SIPA. */

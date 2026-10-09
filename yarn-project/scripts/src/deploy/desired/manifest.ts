@@ -187,6 +187,7 @@ export function addManifestResource(
         sipaRecoveryProtocol: 'account',
         ...('mode' in spec.contracts ? { environmentGeneration: spec.contracts.generation } : {}),
         sipaResolver: context.contracts.sipaResolver.address,
+        forwardingTable: context.contracts.forwardingTable.address,
         entryPoint: context.contracts.entryPoint.address,
         paymaster: context.contracts.paymaster?.address ?? ZERO_ADDRESS,
         zkTranscriptLib: context.contracts.zkTranscriptLib?.address ?? ZERO_ADDRESS,
