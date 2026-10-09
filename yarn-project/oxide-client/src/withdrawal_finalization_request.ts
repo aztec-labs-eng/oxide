@@ -17,7 +17,7 @@ import { type WithdrawalInTx, verifyWithdrawalInTx } from './withdrawal_in_tx.js
 
 /**
  * The route of a finalization request: the Broadcaster that broadcasts it, the portal that it targets, and the token
- * that pays the relayer.
+ * that the relayer gets as payment.
  */
 export interface FinalizationRequestRoute {
   broadcaster: L1OperationBroadcaster;
