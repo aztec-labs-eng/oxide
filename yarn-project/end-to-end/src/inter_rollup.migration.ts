@@ -110,7 +110,7 @@ function seedParams(s: RequiredScenario, recipient: () => Address) {
 }
 
 describe('the source list', () => {
-  it('lists every label that prod supports (L8)', () => {
+  it('lists every label that prod supports', () => {
     const prod = JSON.parse(readFileSync(join(REPO_ROOT, 'deployments/prod.json'), 'utf8')) as {
       labels: Record<string, { retired?: boolean }>;
     };
@@ -118,13 +118,14 @@ describe('the source list', () => {
     checkProdLabelsListed(SOURCE_LIST, labels);
   });
 
-  it("lists the base branch's Aztec major version when this change bumps it (L7)", () => {
+  it("lists the base branch's Aztec major version when this change bumps it", () => {
     const toolchain = readFileSync(join(REPO_ROOT, 'aztec-toolchain.sh'), 'utf8');
     const headVersion = /^AZTEC_TOOLCHAIN_VERSION="([^"]+)"/m.exec(toolchain)?.[1];
     if (!headVersion) {
       throw new Error('aztec-toolchain.sh names no AZTEC_TOOLCHAIN_VERSION');
     }
-    // CI reads the base branch's release at the pull request's base commit. A local run compares head with itself.
+    // CI reads the base branch's release at the pull request's base commit. A local run compares the current code's
+    // release with itself.
     const baseVersion = process.env.OXIDE_MIGRATION_BASE_AZTEC_VERSION;
     if (!baseVersion && process.env.CI) {
       throw new Error('CI must set OXIDE_MIGRATION_BASE_AZTEC_VERSION to the Aztec release of the base branch');
