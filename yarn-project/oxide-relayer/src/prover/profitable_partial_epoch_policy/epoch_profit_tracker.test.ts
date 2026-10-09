@@ -17,17 +17,28 @@ describe('EpochProfitTracker', () => {
   // reorgs and fresh captures.
   let covered: Map<number, bigint>;
 
-  // A single claim with a fixed tip; only `rewardContext.tip` is priced. Its checkpoint sits above the (zero)
-  // covered watermark so it survives filtering.
-  const claim = (tip: bigint): DiscoveredClaim =>
+  // A single claim on portal `p`; only `rewardContext.tip` is priced. Its checkpoint sits above the (zero) covered
+  // watermark so it survives filtering.
+  const claimFor = (p: EarlySubmitPortalConfig, tip = REWARD): DiscoveredClaim =>
     ({
-      portalId: portalId(l1Portal),
+      portalId: portalId(p.context.l1Portal),
       checkpointNumber: CheckpointNumber(1),
       rewardContext: { tip } as any,
       txRef: {} as any,
       withdrawalIndex: 0,
       leafId: 1n,
     }) as DiscoveredClaim;
+
+  // A claim on the shared portal.
+  const claim = (tip: bigint): DiscoveredClaim => claimFor(portal, tip);
+
+  // A portal of its own, for the cases with more than one portal.
+  const makePortal = (quoteProverSubsidy = () => Promise.resolve(0n)): EarlySubmitPortalConfig =>
+    ({
+      context: { l1Portal: EthAddress.random(), token, l2Portal: undefined, proverSubsidy: EthAddress.random() },
+      adaptor: {},
+      quoteProverSubsidy,
+    }) as unknown as EarlySubmitPortalConfig;
 
   // `fork` distinguishes content: the same checkpoint numbers on a different fork carry different archive roots,
   // as after a reorg.
@@ -64,10 +75,14 @@ describe('EpochProfitTracker', () => {
 
   const getEffectiveGasPriceWei = () => Promise.resolve(GAS_PRICE_WEI);
 
-  // The gas an epoch pays for is the proof submission alone; the claim batch's gas is not part of the cost. A flat
-  // model, so the prefix length changes nothing but the proving cost in these tests.
+  // A flat proof model, so the prefix length changes nothing but the proving cost in these tests.
   const EPOCH_GAS_MODEL = { baseGas: 640_000n, gasPerCheckpoint: 0n };
   const EPOCH_GAS = EPOCH_GAS_MODEL.baseGas;
+  // Most cases leave the claim transactions out, so their figures are the proof submission alone. The claim-gas
+  // cases set a model of their own.
+  const NO_CLAIM_GAS_MODEL = { baseGas: 0n, gasPerClaim: 0n };
+  // 10_000 gas for each claim transaction and 5_000 for each claim in it.
+  const CLAIM_GAS_MODEL = { baseGas: 10_000n, gasPerClaim: 5_000n };
 
   // The same gas, priced through the rates above: 640_000 gas at 1 gwei is 0.00064 ETH, or 1.28 USD at 2_000 USD
   // per ETH.
@@ -92,14 +107,20 @@ describe('EpochProfitTracker', () => {
     },
   } as any;
 
-  const makeTracker = (provingCostPerCheckpoint: bigint, submitEpochProofGasModel = EPOCH_GAS_MODEL) =>
+  const makeTracker = (
+    provingCostPerCheckpoint: bigint,
+    submitEpochProofGasModel = EPOCH_GAS_MODEL,
+    claimProverTipsGasModel = NO_CLAIM_GAS_MODEL,
+    portals = [portal],
+  ) =>
     new EpochProfitTracker({
       discoverer: { discover } as any,
       portal: portalContract,
-      portals: [portal],
+      portals,
       priceOracle,
       getEffectiveGasPriceWei,
       submitEpochProofGasModel,
+      claimProverTipsGasModel,
       minEpochProfit: 0n,
       minEpochProfitMarginBps: 0n,
       provingCostPerCheckpoint,
@@ -120,10 +141,19 @@ describe('EpochProfitTracker', () => {
     expect(quotedClaimCounts).toEqual([1n]);
   });
 
-  it('charges the epoch for the proof submission gas only', async () => {
+  it('charges the epoch for the proof submission gas', async () => {
     const decision = await makeTracker(0n).evaluate(EpochNumber(1), checkpoints(1));
     expect(decision.details?.totalGas).toBe(EPOCH_GAS);
     expect(decision.details?.totalGasCostValue).toBe(EPOCH_GAS_COST);
+  });
+
+  it('charges the claim transaction that collects the tips', async () => {
+    discover.mockImplementation(() => Promise.resolve([claim(REWARD), claim(REWARD)]));
+    const decision = await makeTracker(0n, EPOCH_GAS_MODEL, CLAIM_GAS_MODEL).evaluate(EpochNumber(1), checkpoints(1));
+    // One transaction with two claims: 10_000 + 2 * 5_000 gas on top of the proof's 640_000.
+    expect(decision.details?.totalGas).toBe(EPOCH_GAS + 20_000n);
+    // 660_000 gas at 1 gwei and 2_000 USD per ETH.
+    expect(decision.details?.totalGasCostValue).toBe(usd(1n, 32n));
   });
 
   it('prices the proof submission for the length of the prefix', async () => {
@@ -214,42 +244,31 @@ describe('EpochProfitTracker', () => {
   });
 
   it('excludes a portal whose subsidy quote fails; the others still price and submit', async () => {
-    const makePortal = (quoteProverSubsidy: () => Promise<bigint>): EarlySubmitPortalConfig =>
-      ({
-        context: { l1Portal: EthAddress.random(), token, l2Portal: undefined, proverSubsidy: EthAddress.random() },
-        adaptor: {},
-        quoteProverSubsidy,
-      }) as unknown as EarlySubmitPortalConfig;
-
-    const claimFor = (p: EarlySubmitPortalConfig, tip: bigint): DiscoveredClaim =>
-      ({
-        portalId: portalId(p.context.l1Portal),
-        checkpointNumber: CheckpointNumber(1),
-        rewardContext: { tip } as any,
-        txRef: {} as any,
-        withdrawalIndex: 0,
-        leafId: 1n,
-      }) as DiscoveredClaim;
-
-    const healthy = makePortal(() => Promise.resolve(0n));
+    const healthy = makePortal();
     const broken = makePortal(() => Promise.reject(new Error('WrongPortal')));
-    const claims = [claimFor(healthy, REWARD), claimFor(broken, REWARD)];
+    discover.mockImplementation(() => Promise.resolve([claimFor(healthy), claimFor(broken)]));
 
-    const tracker = new EpochProfitTracker({
-      discoverer: { discover: () => Promise.resolve(claims) } as any,
-      portal: portalContract,
-      portals: [healthy, broken],
-      priceOracle,
-      getEffectiveGasPriceWei,
-      submitEpochProofGasModel: EPOCH_GAS_MODEL,
-      minEpochProfit: 0n,
-      minEpochProfitMarginBps: 0n,
-      provingCostPerCheckpoint: 0n,
-    } satisfies EpochProfitTrackerOptions);
-
+    const tracker = makeTracker(0n, EPOCH_GAS_MODEL, CLAIM_GAS_MODEL, [healthy, broken]);
     const decision = await tracker.evaluate(EpochNumber(1), checkpoints(2));
 
     expect(decision.submit).toBe(true);
     expect(decision.details?.claimCount).toBe(1);
+    // Only the healthy portal sends a claim transaction: 10_000 + 5_000 gas.
+    expect(decision.details?.totalGas).toBe(EPOCH_GAS + 15_000n);
+  });
+
+  it('charges one claim transaction for each portal that has claims', async () => {
+    const first = makePortal();
+    const second = makePortal();
+    const idle = makePortal();
+    discover.mockImplementation(() => Promise.resolve([claimFor(first), claimFor(first), claimFor(second)]));
+
+    const tracker = makeTracker(0n, EPOCH_GAS_MODEL, CLAIM_GAS_MODEL, [first, second, idle]);
+    const decision = await tracker.evaluate(EpochNumber(1), checkpoints(1));
+
+    // Two claims on the first portal (10_000 + 2 * 5_000) and one on the second (10_000 + 5_000). The idle portal
+    // has no claims, so it sends no transaction.
+    expect(decision.details?.totalGas).toBe(EPOCH_GAS + 35_000n);
+    expect(decision.details?.claimCount).toBe(3);
   });
 });

@@ -32,6 +32,30 @@ export function submitEpochProofGas(
   return model.baseGas + model.gasPerCheckpoint * checkpointCount;
 }
 
+/** Gas of one `claimProverTips` transaction on a portal. */
+export interface ClaimProverTipsGasModel {
+  baseGas: bigint;
+  gasPerClaim: bigint;
+}
+
+/**
+ * Estimated from the trace of a one-claim `claimProverTips` in the portal's unit tests: about 107k gas for the claim
+ * and 6k for the subsidy payout, against a mock rollup and outbox. The model adds the intrinsic gas, the claim
+ * calldata and the cold reads of the real rollup, outbox and subsidy token. Calibrate it against claim receipts.
+ */
+export const PORTAL__CLAIM_PROVER_TIPS_GAS_MODEL: ClaimProverTipsGasModel = {
+  baseGas: 60_000n,
+  gasPerClaim: 130_000n,
+};
+
+/** Gas of one `claimProverTips` transaction with `claimCount` claims. A portal with no claims sends no transaction. */
+export function claimProverTipsGas(
+  claimCount: bigint,
+  model: ClaimProverTipsGasModel = PORTAL__CLAIM_PROVER_TIPS_GAS_MODEL,
+): bigint {
+  return claimCount === 0n ? 0n : model.baseGas + model.gasPerClaim * claimCount;
+}
+
 export const EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT = 0n;
 export const EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT_MARGIN_BPS = 0n;
 
@@ -50,7 +74,7 @@ export interface PartialEpochProofTerms {
 export interface PartialEpochProofProfitInput extends PartialEpochProofTerms {
   /** Prover tips plus prover subsidy of the claims the proof captures. */
   rewardValue: bigint;
-  /** Cost of the proof submission gas. */
+  /** Cost of the gas of the proof submission and of the claim transactions. */
   gasCostValue: bigint;
   /** Number of checkpoints the proof covers. */
   checkpointCount: bigint;
@@ -74,7 +98,7 @@ export function computePartialEpochProofProfit(input: PartialEpochProofProfitInp
 }
 
 export interface ProverTipQuoteInput extends Partial<PartialEpochProofTerms> {
-  /** The per-gas price the proof submission is expected to pay. */
+  /** The per-gas price the proof submission and the claim transaction are expected to pay. */
   gasPriceWei: bigint;
   /** ETH/USD feed answer, scaled by `10**ETH_USD_FEED_DECIMALS`. */
   usdPerEth: bigint;
@@ -84,11 +108,14 @@ export interface ProverTipQuoteInput extends Partial<PartialEpochProofTerms> {
   checkpointCount: bigint;
   /** Default to {@link ROLLUP__SUBMIT_EPOCH_PROOF_GAS_MODEL}. */
   submitEpochProofGasModel?: SubmitEpochProofGasModel;
+  /** Default to {@link PORTAL__CLAIM_PROVER_TIPS_GAS_MODEL}. */
+  claimProverTipsGasModel?: ClaimProverTipsGasModel;
 }
 
 /**
  * The smallest prover tip that makes the relayer submit an early proof for one withdrawal, when it is the only claim
- * the proof captures. The tip is in the 18-decimal units of the portal's underlying token. The relayer values the
+ * the proof captures. The tip pays for the proof submission and for the claim transaction that collects it. The tip
+ * is in the 18-decimal units of the portal's underlying token. The relayer values the
  * underlying at par with USD, so this quote does the same. Terms that are not given default to the relayer defaults.
  *
  * Throws when the margin is 100% or more: then no tip meets the rule.
@@ -97,7 +124,9 @@ export function quoteProverTip(input: ProverTipQuoteInput): bigint {
   const minEpochProfit = input.minEpochProfit ?? EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT;
   const marginBps = input.minEpochProfitMarginBps ?? EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT_MARGIN_BPS;
   const provingCostPerCheckpoint = input.provingCostPerCheckpoint ?? EARLY_SUBMIT_POLICY__PROVING_COST_PER_CHECKPOINT;
-  const gas = submitEpochProofGas(input.checkpointCount, input.submitEpochProofGasModel);
+  const gas =
+    submitEpochProofGas(input.checkpointCount, input.submitEpochProofGasModel) +
+    claimProverTipsGas(1n, input.claimProverTipsGasModel);
   if (marginBps >= BPS_DENOMINATOR) {
     throw new Error(`no prover tip meets a min epoch profit margin of ${marginBps} bps`);
   }

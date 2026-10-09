@@ -6,6 +6,7 @@ import {
   EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT_MARGIN_BPS,
   EARLY_SUBMIT_POLICY__PROVING_COST_PER_CHECKPOINT,
   type PartialEpochProofTerms,
+  claimProverTipsGas,
   computePartialEpochProofProfit,
   quoteProverTip,
   submitEpochProofGas,
@@ -18,10 +19,13 @@ const USD_PER_ETH = 2_000n * 10n ** 8n;
 /** 18-decimal USD from dollars and cents. */
 const usd = (dollars: bigint, cents = 0n): bigint => dollars * 10n ** 18n + cents * 10n ** 16n;
 
-// A proof of one checkpoint is 1_537_000 gas, at 10 gwei 0.01537 ETH, or 30.74 USD at 2_000 USD per ETH. Each further
-// checkpoint adds 37_000 gas, or 0.74 USD.
-const GAS_COST = usd(30n, 74n);
+// A proof of one checkpoint is 1_537_000 gas, and the claim transaction that collects one tip is 190_000 gas. Together
+// they are 1_727_000 gas, at 10 gwei 0.01727 ETH, or 34.54 USD at 2_000 USD per ETH. Each further checkpoint adds
+// 37_000 gas, or 0.74 USD.
+const GAS_COST = usd(34n, 54n);
 const GAS_COST_PER_CHECKPOINT = usd(0n, 74n);
+// The claim transaction alone: 190_000 gas, or 3.80 USD.
+const CLAIM_GAS_COST = usd(3n, 80n);
 
 const NO_TERMS: PartialEpochProofTerms = {
   minEpochProfit: 0n,
@@ -59,14 +63,30 @@ describe('computePartialEpochProofProfit', () => {
   });
 });
 
+describe('claimProverTipsGas', () => {
+  const model = { baseGas: 60_000n, gasPerClaim: 130_000n };
+
+  it('charges one transaction and each claim in it', () => {
+    expect(claimProverTipsGas(1n, model)).toBe(190_000n);
+    expect(claimProverTipsGas(3n, model)).toBe(450_000n);
+  });
+
+  it('charges nothing when there is no claim to send', () => {
+    expect(claimProverTipsGas(0n, model)).toBe(0n);
+  });
+});
+
 describe('quoteProverTip', () => {
   const base = { gasPriceWei: GAS_PRICE_WEI, usdPerEth: USD_PER_ETH, subsidyForOneClaim: 0n, checkpointCount: 1n };
-  /** A proof of one gas unit, so a case can price a single unit. */
-  const ONE_GAS = { baseGas: 1n, gasPerCheckpoint: 0n };
+  /** A proof of one gas unit and a claim of none, so a case can price a single unit. */
+  const ONE_GAS = { submitEpochProofGasModel: { baseGas: 1n, gasPerCheckpoint: 0n } };
+  const NO_CLAIM_GAS = { claimProverTipsGasModel: { baseGas: 0n, gasPerClaim: 0n } };
 
   /** Whether the relayer rule accepts a lone claim with `tip`. */
   const accepts = (tip: bigint, input: Parameters<typeof quoteProverTip>[0]): boolean => {
-    const gas = submitEpochProofGas(input.checkpointCount, input.submitEpochProofGasModel);
+    const gas =
+      submitEpochProofGas(input.checkpointCount, input.submitEpochProofGasModel) +
+      claimProverTipsGas(1n, input.claimProverTipsGasModel);
     return computePartialEpochProofProfit({
       rewardValue: tip + input.subsidyForOneClaim,
       gasCostValue: weiToUSD(gas * input.gasPriceWei, input.usdPerEth),
@@ -81,6 +101,10 @@ describe('quoteProverTip', () => {
     expect(quoteProverTip(base)).toBe(GAS_COST);
   });
 
+  it('charges the claim transaction that collects the tip', () => {
+    expect(quoteProverTip({ ...base, ...NO_CLAIM_GAS })).toBe(GAS_COST - CLAIM_GAS_COST);
+  });
+
   it('charges the submission gas of every checkpoint the proof covers', () => {
     expect(quoteProverTip({ ...base, checkpointCount: 2n })).toBe(GAS_COST + GAS_COST_PER_CHECKPOINT);
     expect(quoteProverTip({ ...base, checkpointCount: 32n })).toBe(GAS_COST + 31n * GAS_COST_PER_CHECKPOINT);
@@ -92,12 +116,12 @@ describe('quoteProverTip', () => {
   });
 
   it('asks for the part of the gas the subsidy does not cover', () => {
-    expect(quoteProverTip({ ...base, subsidyForOneClaim: usd(1n) })).toBe(usd(29n, 74n));
+    expect(quoteProverTip({ ...base, subsidyForOneClaim: usd(1n) })).toBe(usd(33n, 54n));
   });
 
   it('rounds the gas cost up', () => {
     // 1 gas at 1 wei is 2_000.00000001 USD-18 units, which rounds up to 2_001.
-    const input = { ...base, gasPriceWei: 1n, usdPerEth: USD_PER_ETH + 1n, submitEpochProofGasModel: ONE_GAS };
+    const input = { ...base, ...ONE_GAS, ...NO_CLAIM_GAS, gasPriceWei: 1n, usdPerEth: USD_PER_ETH + 1n };
     expect(quoteProverTip(input)).toBe(2_001n);
   });
 
@@ -126,7 +150,7 @@ describe('quoteProverTip', () => {
       { ...base, minEpochProfit: usd(0n, 1n), minEpochProfitMarginBps: 8_000n },
       { ...base, provingCostPerCheckpoint: 333n, checkpointCount: 7n, minEpochProfitMarginBps: 7n },
       { ...base, checkpointCount: 32n, minEpochProfitMarginBps: 2_500n, subsidyForOneClaim: usd(1n) },
-      { ...base, gasPriceWei: 1n, usdPerEth: USD_PER_ETH + 1n, submitEpochProofGasModel: ONE_GAS },
+      { ...base, ...ONE_GAS, ...NO_CLAIM_GAS, gasPriceWei: 1n, usdPerEth: USD_PER_ETH + 1n },
     ];
     for (const input of cases) {
       const tip = quoteProverTip(input);
