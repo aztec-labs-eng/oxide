@@ -152,8 +152,8 @@ export const PROTOCOL_V1 = {
   /**
    * Finds each owner's frozen notes with the source's own wallet while the source node runs, and prepares every later
    * read of the frozen chain from `readFrom`. With `live-node`, the node keeps running and answers every later read.
-   * With `snapshot`, the runner captures and verifies a snapshot of the frozen chain, stops the node, and serves the
-   * snapshot. Either way, the frozen chain must hold the archive that every frozen portal stored at the freeze.
+   * With `snapshot`, the runner captures a snapshot of the frozen chain, stops the node, verifies the snapshot, and
+   * serves it. Either way, the frozen chain must hold the archive that every frozen portal stored at the freeze.
    */
   capture: {
     params: z.strictObject({ readFrom: z.enum(READ_PATHS) }),
