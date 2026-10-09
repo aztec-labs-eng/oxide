@@ -109,11 +109,9 @@ Noir has no dynamically sized types: every array length is a compile-time consta
 
 Terminology:
 
-- **Finalization data**: the arguments of `OxidePortal.withdraw`.
-- **Finalization request**: incomplete finalization data that the user sends to the relayers as an L1 operation.
+- **Finalization data**: the preimage of the withdrawal message and the TEE signature from the initiation.
+- **Finalization request**: the encoded finalization data that the wallet broadcasts to the relayers as an L1 operation.
 - **Initiation tx**: the L2 transaction that initiated the withdrawal.
-
-`OxidePortal.withdraw` needs the finalization data. The L2 to L1 withdrawal message commits to this data only by hash, so the relayers must get the preimage.
 
 The wallet broadcasts a finalization request as a standard L1 operation (see [relayer.md](./relayer.md)) in the same tx as `OxideToken::withdraw`, with the Portal as `target` and the `MessageInOutbox` condition. The request carries `executor`, `amount`, `proverTip`, `randomness`, `withdrawalSignature` (the TEE signature from the initiation), and `userPayload`. The relayer recomputes the withdrawal message hash from this data and drops the request if the initiation tx did not attest and send that message. When the withdrawal message is available on L1, the relayer gets the Outbox membership witness and a TEE finalization signature over that checkpoint's archive, and it calls `OxidePortal.withdraw`.
 

@@ -6,8 +6,8 @@ import { getUserPayloadHash, getWithdrawContentHash } from './content_hash.js';
 import type { K1NoteSignature, OutboxWithdrawal } from './types.js';
 
 /**
- * What `OxidePortal.withdraw` needs, other than chain witnesses. The initiation tx commits to these values only by
- * hash, so two encodings carry them:
+ * The preimage of the withdrawal message and the TEE signature from the initiation. The L2 to L1 message content is
+ * only the hash of the preimage (`getWithdrawContentHash`), so two encodings carry the values:
  * - a finalization request (`withdrawal_finalization_request.ts`): public and complete, for relayers and provers;
  * - recovery data (`withdrawal_recovery_data.ts`): encrypted to the owner, a fallback for when no relayer finalizes.
  */
