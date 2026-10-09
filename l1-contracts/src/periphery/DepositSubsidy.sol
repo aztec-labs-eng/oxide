@@ -326,11 +326,16 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
 
     uint256 gasCost = Math.mulDiv(_reimbursableGas * gasPrice, _tokenPerEth, 1e18);
 
+    // solhint-disable oxide/no-comments
+    // The fee caps the profit, so a farmer who relays their own sweep gains nothing. One targetRelayerProfit
+    // applies to every SIPA implementation, and each implementation has its own DEPOSIT_FEE. Thus the cap is
+    // here, for each sweep, and not in setDepositConfig.
+    // solhint-enable oxide/no-comments
     uint256 targetPayout = gasCost + Math.min(cfg.targetRelayerProfit, _fee);
     if (targetPayout <= _fee) {
       return 0;
     }
-
+    
     uint256 subsidy = Math.min(targetPayout - _fee, cfg.maxSubsidyPerOperation);
     return Math.min(subsidy, TOKEN.balanceOf(address(this)));
   }
