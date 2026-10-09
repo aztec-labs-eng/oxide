@@ -62,7 +62,7 @@ import {
 import { MetadataV2RegistryAbi, MetadataV2RegistryBytecode } from '@oxide/l1-contracts/abis/MetadataV2Registry.js';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { NameNotificationTestContract } from '@oxide/noir-contracts.js/NameNotificationTest';
-import { buildRefundFrozenNotesPortalCalldata } from '@oxide/oxide-client/atlatl/index.js';
+import { buildRefundFrozenNotesCalldata } from '@oxide/oxide-client/atlatl/index.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import { type SipaEvent, notifySipaRecipient } from '@oxide/oxide-client/sipa_events.js';
@@ -551,7 +551,7 @@ export class MetadataMigrationHarness {
     );
     expect(notesToRefund).toHaveLength(1);
     expect(notesToRefund[0].amount.toBigInt()).toBe(AMOUNT);
-    const calldata = await buildRefundFrozenNotesPortalCalldata(
+    const calldata = await buildRefundFrozenNotesCalldata(
       {
         portal: source.portal,
         chain: aztecNode,

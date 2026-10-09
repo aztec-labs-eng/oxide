@@ -20,7 +20,7 @@ import { buildFrozenNotesRefundProof } from './frozen_notes.js';
 import type { NullificationEffectData, SpendMetadataResolver } from './token_operations_collector.js';
 import type { L1SubmitContext } from './types.js';
 import { buildUnprocessedDepositRefundProof } from './unprocessed_deposit.js';
-import { computeWithdrawalWitness, resolveWithdrawal, signWithdrawFinalization } from './utils/withdrawal.js';
+import { computeWithdrawalWitness, resolveWithdrawal, signWithdrawalFinalization } from './utils/withdrawal.js';
 import type { WithdrawalInTx } from './withdrawal_in_tx.js';
 
 export type { L1SubmitContext } from './types.js';
@@ -63,7 +63,7 @@ export async function withdraw(
   const resolved = await resolveWithdrawal(ctx, args.withdrawal);
   const archiveRoot = args.archiveRoot ?? (await resolveTxCheckpointArchive(ctx.chain, resolved.txHash));
   const archive = await resolveArchive(ctx.chain, archiveRoot);
-  const finalization = await signWithdrawFinalization(ctx, {
+  const finalization = await signWithdrawalFinalization(ctx, {
     txHash: resolved.txHash,
     anchorBlockHash: resolved.anchorBlockHash,
     withdrawalSignature: resolved.finalizationData.withdrawalSignature,

@@ -7,7 +7,7 @@ import type { Hex } from 'viem';
 
 import { resolveArchive } from '../archive_ref.js';
 import type { L1SubmitContext } from '../types.js';
-import { computeProverClaimWitness, resolveWithdrawal, signWithdrawFinalization } from '../utils/withdrawal.js';
+import { computeProverClaimWitness, resolveWithdrawal, signWithdrawalFinalization } from '../utils/withdrawal.js';
 import type { WithdrawalInTx } from '../withdrawal_in_tx.js';
 
 /** Build a Portal `claimProverTips` request for one withdrawal (for example a finalization request), verified against
@@ -23,7 +23,7 @@ export async function buildProverClaim(
 ): Promise<ProverClaim> {
   const resolved = await resolveWithdrawal(ctx, args.withdrawal);
   const archive = await resolveArchive(ctx.chain, args.archiveRoot);
-  const finalization = await signWithdrawFinalization(ctx, {
+  const finalization = await signWithdrawalFinalization(ctx, {
     txHash: resolved.txHash,
     anchorBlockHash: resolved.anchorBlockHash,
     withdrawalSignature: resolved.finalizationData.withdrawalSignature,

@@ -3,7 +3,7 @@ import base from '../eslint.config.js';
 // External clients build these modules without `@oxide/noir-contracts.js`. See "Bindings-free client modules" in
 // AGENTS.md.
 const BINDINGS_FREE_MODULES = [
-  'src/atlatl/process_finalization_request.ts',
+  'src/atlatl/withdrawal_finalization.ts',
   'src/broadcaster_calls.ts',
   'src/capsules.ts',
   'src/eth_usd_price_feed.ts',

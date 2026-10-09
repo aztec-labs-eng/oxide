@@ -3,7 +3,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
-import type { buildWithdrawalPortalCalldata as buildCalldata } from '@oxide/oxide-client/atlatl/process_finalization_request.js';
+import type { buildWithdrawalFinalizationCalldata as buildCalldata } from '@oxide/oxide-client/atlatl/withdrawal_finalization.js';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { encodePlainRelayerPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
@@ -15,9 +15,9 @@ import { beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals
 import type { PendingL1Operation } from '../state/types.js';
 import { initiationFixture, plainFinalizationData } from './initiation_fixture.js';
 
-const buildWithdrawalPortalCalldata = jest.fn<typeof buildCalldata>(() => Promise.resolve('0x'));
-jest.unstable_mockModule('@oxide/oxide-client/atlatl/process_finalization_request.js', () => ({
-  buildWithdrawalPortalCalldata,
+const buildWithdrawalFinalizationCalldata = jest.fn<typeof buildCalldata>(() => Promise.resolve('0x'));
+jest.unstable_mockModule('@oxide/oxide-client/atlatl/withdrawal_finalization.js', () => ({
+  buildWithdrawalFinalizationCalldata,
 }));
 jest.unstable_mockModule('@oxide/oxide-client/archive_ref.js', () => ({
   resolveTxCheckpointArchive: () => Promise.resolve(Fr.random()),
@@ -40,7 +40,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  buildWithdrawalPortalCalldata.mockClear();
+  buildWithdrawalFinalizationCalldata.mockClear();
 });
 
 async function completionFor(withdrawals: WithdrawalFinalizationData[], witness: unknown = undefined) {
@@ -147,7 +147,7 @@ describe('WithdrawalCompletion.resolveCalldata', () => {
     const calldata = encodeFinalizationRequest(withdrawals[0]);
 
     await completion.resolveCalldata(operation({ txHash: fixture.txHash.toString(), calldata }));
-    expect(buildWithdrawalPortalCalldata).toHaveBeenCalledWith(
+    expect(buildWithdrawalFinalizationCalldata).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
         relayerPayload: encodePlainRelayerPayload({ tipRecipient: operationExecutor, withdrawalSubsidy }),

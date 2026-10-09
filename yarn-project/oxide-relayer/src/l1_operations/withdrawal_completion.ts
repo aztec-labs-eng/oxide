@@ -4,7 +4,7 @@ import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { resolveTxCheckpointArchive } from '@oxide/oxide-client/archive_ref.js';
-import { buildWithdrawalPortalCalldata } from '@oxide/oxide-client/atlatl/process_finalization_request.js';
+import { buildWithdrawalFinalizationCalldata } from '@oxide/oxide-client/atlatl/withdrawal_finalization.js';
 import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
@@ -65,7 +65,7 @@ export class WithdrawalCompletion {
   async resolveCalldata(operation: PendingL1Operation): Promise<Hex> {
     const withdrawal = this.#decodeRequest(operation);
     const archiveRoot = await resolveTxCheckpointArchive(this.chain, withdrawal.txHash);
-    return await buildWithdrawalPortalCalldata(
+    return await buildWithdrawalFinalizationCalldata(
       { chain: this.chain, portal: this.portal, l2Token: this.l2Token, signer: this.signer },
       {
         withdrawal,

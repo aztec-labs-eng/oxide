@@ -16,8 +16,8 @@ import { type WithdrawalInTx, verifyWithdrawalInTx } from '../withdrawal_in_tx.j
 
 /**
  * A withdrawal, verified against its initiation tx, with the chain values that {@link computeWithdrawalWitness} and
- * {@link signWithdrawFinalization} need: the message hash and its position in the tx, and the operation anchor from the
- * tx's DA.
+ * {@link signWithdrawalFinalization} need: the message hash and its position in the tx, and the operation anchor from
+ * the tx's DA.
  */
 export type ResolvedWithdrawal = WithdrawalInTx & {
   anchorBlockHash: BlockHash;
@@ -169,7 +169,7 @@ export async function computeProverClaimWitness(args: {
  * then sign it. The enclave takes the message hash as given and rejects any hash the initiation tx did not
  * attest.
  */
-export async function signWithdrawFinalization(
+export async function signWithdrawalFinalization(
   { chain, signer, l2Token }: Pick<L1SubmitContext, 'chain' | 'signer' | 'l2Token'>,
   args: {
     /** Hash of the L2 initiation tx; used to look up ancestry-effects hints. */

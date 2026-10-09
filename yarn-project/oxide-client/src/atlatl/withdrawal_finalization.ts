@@ -10,7 +10,7 @@ import {
   type WithdrawalPortalContext,
   computeWithdrawalWitness,
   resolveWithdrawal,
-  signWithdrawFinalization,
+  signWithdrawalFinalization,
 } from '../utils/withdrawal.js';
 import type { WithdrawalInTx } from '../withdrawal_in_tx.js';
 
@@ -18,7 +18,7 @@ import type { WithdrawalInTx } from '../withdrawal_in_tx.js';
  *  recovered), verified against its initiation tx. The relayer uses it, and external clients use it too: the zk.money
  *  wallet self-finalizes with it. `archiveRoot` names the archive the TEE signature anchors: any proven checkpoint
  *  whose archive covers the initiation, or the freeze archive for a freeze-epoch withdrawal on a frozen portal. */
-export async function buildWithdrawalPortalCalldata(
+export async function buildWithdrawalFinalizationCalldata(
   ctx: WithdrawalPortalContext,
   args: {
     withdrawal: WithdrawalInTx;
@@ -34,7 +34,7 @@ export async function buildWithdrawalPortalCalldata(
     messageHash: resolved.messageHash,
     messageIndexInTx: resolved.messageIndexInTx,
   });
-  const finalization = await signWithdrawFinalization(ctx, {
+  const finalization = await signWithdrawalFinalization(ctx, {
     txHash: resolved.txHash,
     anchorBlockHash: resolved.anchorBlockHash,
     withdrawalSignature: resolved.finalizationData.withdrawalSignature,
