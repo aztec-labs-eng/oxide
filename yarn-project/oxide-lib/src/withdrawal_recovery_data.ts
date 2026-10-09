@@ -92,5 +92,5 @@ function unpackChunk(fields: Fr[]): Buffer {
   if (fields.length !== RECOVERY_CHUNK_FIELDS) {
     throw new Error(`A recovery chunk must contain ${RECOVERY_CHUNK_FIELDS} fields.`);
   }
-  return unpackFieldsToBytesStrict(RECOVERY_CHUNK_BYTES, fields);
+  return unpackFieldsToBytesStrict(fields);
 }

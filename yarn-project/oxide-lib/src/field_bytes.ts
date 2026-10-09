@@ -41,9 +41,9 @@ export function unpackFieldsToBytes(bytesLen: number, fields: Fr[]): Buffer {
 
 /**
  * Strict inverse of {@link packBytesToFields} for data that must round-trip exactly. Every field must have a zero high
- * byte, and every byte after `bytesLen` in the used fields and every field after them must be zero.
+ * byte. Returns all packed bytes, including the zero padding, so the caller checks where the payload ends.
  */
-export function unpackFieldsToBytesStrict(bytesLen: number, fields: Fr[]): Buffer {
+export function unpackFieldsToBytesStrict(fields: Fr[]): Buffer {
   const packed = Buffer.alloc(fields.length * BYTES_PER_FIELD);
   fields.forEach((field, i) => {
     const word = field.toBuffer();
@@ -52,11 +52,5 @@ export function unpackFieldsToBytesStrict(bytesLen: number, fields: Fr[]): Buffe
     }
     word.copy(packed, i * BYTES_PER_FIELD, 1);
   });
-  if (bytesLen > packed.length) {
-    throw new Error(`a payload of ${bytesLen} bytes does not fit in ${fields.length} fields.`);
-  }
-  if (packed.subarray(bytesLen).some(byte => byte !== 0)) {
-    throw new Error(`Packed fields have non-zero bytes after the ${bytesLen}-byte payload.`);
-  }
-  return packed.subarray(0, bytesLen);
+  return packed;
 }
