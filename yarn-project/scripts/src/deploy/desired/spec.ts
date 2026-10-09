@@ -63,7 +63,6 @@ const EnvironmentContractsSchema = z.strictObject({
   entryPoint: ExternalContractSchema,
   sipaFactory: ExternalContractSchema,
   sipaResolver: ExternalContractSchema,
-  paymaster: ExternalContractSchema.optional(),
   zkTranscriptLib: ExternalContractSchema.optional(),
 });
 
@@ -227,10 +226,6 @@ export const SharedServicesSchema = z.strictObject({
   databaseUrl: SecretRefSchema,
   domainOwner: SignerSchema,
   resolverRecordOwner: SignerSchema,
-  account: z.discriminatedUnion('sponsor', [
-    z.strictObject({ sponsor: z.literal('pimlico'), apiKey: SecretRefSchema, policyId: z.string().optional() }),
-    z.strictObject({ sponsor: z.literal('local'), bundler: SignerSchema, paymasterSigner: SignerSchema }),
-  ]),
 });
 
 export const DesiredEnvironmentSchema = z
@@ -331,13 +326,6 @@ export const DesiredEnvironmentSchema = z
         code: 'custom',
         path: ['contracts', 'entryPoint'],
         message: 'The account contract requires the canonical EntryPoint v0.8.',
-      });
-    }
-    if ('mode' in spec.contracts && spec.services.account.sponsor === 'local') {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['services', 'account'],
-        message: 'A managed contract generation requires Pimlico sponsorship.',
       });
     }
     if (!spec.labels[spec.activeLabel]) {

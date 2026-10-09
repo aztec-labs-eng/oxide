@@ -82,13 +82,6 @@
         "service": "secrets-manager",
         "name": "oxide/dev/resolver-record-owner-key"
       }
-    },
-    "account": {
-      "sponsor": "pimlico",
-      "apiKey": {
-        "service": "secrets-manager",
-        "name": "oxide/dev/pimlico-api-key"
-      }
     }
   },
   "activeLabel": "v1",

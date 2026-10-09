@@ -1,28 +1,29 @@
 import { describe, expect, test } from '@jest/globals';
-import { getAddress } from 'viem';
 
-import { type PackedUserOperation, packedUserOperationSchema, userOpToJson } from './entrypoint.js';
+import { buildUserOp, packU128LimbsToBytes32, requiredPrefund, unpackBytes32ToU128Limbs } from './entrypoint.js';
 
-const op: PackedUserOperation = {
-  sender: '0x1111111111111111111111111111111111111111',
-  nonce: 7n,
-  initCode: '0x',
-  callData: '0xdead',
-  accountGasLimits: `0x${'00'.repeat(32)}`,
-  preVerificationGas: 200_000n,
-  gasFees: `0x${'00'.repeat(32)}`,
-  paymasterAndData: '0x',
-  signature: '0x',
-};
-
-describe('packedUserOperationSchema', () => {
-  test('round-trips through JSON, restoring bigints and checksumming the sender', () => {
-    const parsed = packedUserOperationSchema.parse(userOpToJson(op));
-    expect(parsed).toEqual({ ...op, sender: getAddress(op.sender) });
+describe('unpackBytes32ToU128Limbs', () => {
+  test('inverts packU128LimbsToBytes32', () => {
+    const high = 2n ** 128n - 1n;
+    const low = 123_456n;
+    expect(unpackBytes32ToU128Limbs(packU128LimbsToBytes32(high, low))).toEqual([high, low]);
   });
+});
 
-  test('rejects a malformed op', () => {
-    expect(() => packedUserOperationSchema.parse({ ...userOpToJson(op), nonce: 'not-a-number' })).toThrow();
-    expect(() => packedUserOperationSchema.parse({ ...userOpToJson(op), accountGasLimits: '0x00' })).toThrow();
+describe('requiredPrefund', () => {
+  test('charges the verification, call, and pre-verification gas at the max fee, not the priority fee', () => {
+    const op = buildUserOp({
+      sender: '0x1111111111111111111111111111111111111111',
+      nonce: 0n,
+      callData: '0x',
+      gas: {
+        verificationGasLimit: 100n,
+        callGasLimit: 20n,
+        preVerificationGas: 3n,
+        maxFeePerGas: 7n,
+        maxPriorityFeePerGas: 1_000n,
+      },
+    });
+    expect(requiredPrefund(op)).toBe((100n + 20n + 3n) * 7n);
   });
 });

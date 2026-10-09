@@ -50,7 +50,6 @@ jobs:
               'l1-contracts/src/pinned/',
               'l1-contracts/src/periphery/OxideAccount.sol',
               'l1-contracts/src/periphery/OxideAccountFactory.sol',
-              'l1-contracts/src/periphery/OxidePaymaster.sol',
               'l1-contracts/src/periphery/NameRegistry.sol',
               'l1-contracts/src/periphery/AccountMetadataRegistry.sol',
               'l1-contracts/src/periphery/SIPA.sol',

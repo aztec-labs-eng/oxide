@@ -19,7 +19,6 @@ const ENVIRONMENT_FIELDS = [
   'sipaResolver',
   'registrationController',
   'namePortal',
-  'paymaster',
   'zkTranscriptLib',
 ] as const satisfies readonly (keyof Deployment)[];
 

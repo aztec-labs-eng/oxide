@@ -12,7 +12,7 @@
 
 ## Component Description
 
-The convenience layer around the portal. Stealth deposits to names (SIPA addresses + deposit `Pool`), tipped deposits and withdrawals with their subsidy contracts and fee store, the `AccountRegistry` CCIP-read resolver with the resolver circuit and its pinned verifier, and the ERC-4337 stack (`OxideAccount`, and factory) that sponsors name registration. We omit the account service (and its dependencies, like the domain owner key) and `OxidePaymaster`: they are samples for the app team to base the real service on. We also omit the resolver (and its keys and entries) and relayer services which have their own scorecards.
+The convenience layer around the portal. Stealth deposits to names (SIPA addresses + deposit `Pool`), tipped deposits and withdrawals with their subsidy contracts and fee store, the `AccountRegistry` CCIP-read resolver with the resolver circuit and its pinned verifier, and the ERC-4337 stack (`OxideAccount`, and factory) that sponsors name registration. We omit the account service (and its dependencies, like the domain owner key): it is a sample for the app team to base the real service on. We also omit the resolver (and its keys and entries) and relayer services which have their own scorecards.
 
 ## Interfaces
 

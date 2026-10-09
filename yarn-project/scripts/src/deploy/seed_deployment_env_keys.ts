@@ -18,8 +18,7 @@ import { runAsScript } from '../lib/entrypoint.js';
  * which only reads secrets). Generates the deployment-env-level signing keys and writes them to Secrets Manager
  * under `oxide/<deployment-env>/*`. Idempotent: a slot that already holds a value is left untouched, so re-runs
  * never rotate a live key. Prints each derived EOA address so you can fund them and set the ENS name
- * owner. In self mode, also fund the generated bundler and Paymaster sponsor; Pimlico mode does not
- * use the generated paymaster signer or bundler key at runtime.
+ * owner.
  *
  *   node dest/deploy/seed_deployment_env_keys.js --deployment-env dev
  *
@@ -32,15 +31,13 @@ import { runAsScript } from '../lib/entrypoint.js';
 
 const REGION = 'us-east-1';
 
-/** secp256k1 EOA keys: domain-owner (NameClaim signer), paymaster signer, resolver-record owner,
- * resolver circuit key, bundler, tee-fleet registrar (gas-only, pays each fleet-instance
- * registration). `generatePrivateKey` yields a valid secp256k1 scalar. */
+/** secp256k1 EOA keys: domain-owner (NameClaim signer), resolver-record owner, resolver circuit key,
+ * tee-fleet registrar (gas-only, pays each fleet-instance registration). `generatePrivateKey` yields a
+ * valid secp256k1 scalar. */
 const ECDSA_KEY_SLOTS = [
   'domain-owner-key',
-  'paymaster-signer-key',
   'resolver-record-owner-key',
   'resolver-circuit-key',
-  'bundler-key',
   'tee-registrar-key',
 ] as const;
 
@@ -55,9 +52,7 @@ export async function run(): Promise<void> {
     console.log(`${wrote ? 'seeded' : 'kept  '} oxide/${deploymentEnv}/${slot}  (address ${addr})`);
   }
 
-  console.log(
-    '\nFund the deployer, resolver record-owner, and TEE registrar EOAs. Fund the bundler and Paymaster stake only for self mode.',
-  );
+  console.log('\nFund the deployer, resolver record-owner, and TEE registrar EOAs.');
 }
 
 /**

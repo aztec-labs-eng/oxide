@@ -1,9 +1,17 @@
-import { type Address, type Hex, type PublicClient, type WalletClient, concatHex, pad, toHex } from 'viem';
-import { z } from 'zod';
+import {
+  type Address,
+  type Hex,
+  type PublicClient,
+  type WalletClient,
+  concatHex,
+  hexToBigInt,
+  pad,
+  slice,
+  toHex,
+} from 'viem';
 
 import { EntryPointAbi } from './artifacts.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
-import { addressSchema, bytes32Schema, hexSchema, uintSchema } from './zod.js';
 
 /// The canonical ERC-4337 EntryPoint v0.8, the singleton `OxideAccount.entryPoint()` pins on every chain.
 export const CANONICAL_ENTRY_POINT_V08: Address = '0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108';
@@ -29,53 +37,35 @@ export type UserOpGas = {
   maxPriorityFeePerGas?: bigint;
 };
 
-export const packedUserOperationSchema = z.object({
-  sender: addressSchema,
-  nonce: uintSchema,
-  initCode: hexSchema,
-  callData: hexSchema,
-  accountGasLimits: bytes32Schema,
-  preVerificationGas: uintSchema,
-  gasFees: bytes32Schema,
-  paymasterAndData: hexSchema,
-  signature: hexSchema,
-});
-
-/// JSON wire form of a `PackedUserOperation`: bigints as decimal strings, everything else hex.
-export type UserOpJson = Record<keyof PackedUserOperation, string>;
-
-export function userOpToJson(op: PackedUserOperation): UserOpJson {
-  return {
-    sender: op.sender,
-    nonce: op.nonce.toString(),
-    initCode: op.initCode,
-    callData: op.callData,
-    accountGasLimits: op.accountGasLimits,
-    preVerificationGas: op.preVerificationGas.toString(),
-    gasFees: op.gasFees,
-    paymasterAndData: op.paymasterAndData,
-    signature: op.signature,
-  };
-}
-
 /// Packs two 128-bit limbs into a bytes32 (high limb first, low limb second).
 export function packU128LimbsToBytes32(high: bigint, low: bigint): Hex {
   return concatHex([pad(toHex(high), { size: 16 }), pad(toHex(low), { size: 16 })]);
+}
+
+/// Splits a bytes32 into its two 128-bit limbs (high limb first, low limb second). The inverse of
+/// `packU128LimbsToBytes32`.
+export function unpackBytes32ToU128Limbs(packed: Hex): [high: bigint, low: bigint] {
+  return [hexToBigInt(slice(packed, 0, 16)), hexToBigInt(slice(packed, 16, 32))];
+}
+
+/// EntryPoint v0.8 `_getRequiredPrefund` for an op without a paymaster: the most the op can charge the account.
+export function requiredPrefund(op: PackedUserOperation): bigint {
+  const [verificationGasLimit, callGasLimit] = unpackBytes32ToU128Limbs(op.accountGasLimits);
+  const [, maxFeePerGas] = unpackBytes32ToU128Limbs(op.gasFees);
+  return (verificationGasLimit + callGasLimit + op.preVerificationGas) * maxFeePerGas;
 }
 
 /// Builds a `PackedUserOperation` with an empty signature, ready to hash and sign. Gas limits default
 /// to measured costs plus headroom: WebAuthn/P-256 validation via the EIP-7951 precompile is ~20k, so
 /// 150k covers it with prefund-transfer and EntryPoint overhead. Pass `initCode` to deploy the account in
 /// the same op; the account clone deployment (~75k) runs under the verification gas limit, so its default
-/// doubles. Pass `paymasterAndData` to have a paymaster sponsor the op instead of the account paying from
-/// its own balance/deposit.
+/// doubles. The account pays for the op from its EntryPoint deposit.
 export function buildUserOp(params: {
   sender: Address;
   nonce: bigint;
   callData: Hex;
   initCode?: Hex;
   gas?: UserOpGas;
-  paymasterAndData?: Hex;
   signature?: Hex; // Use a dummy signature here for gas estimations.
 }): PackedUserOperation {
   const gas = params.gas ?? {};
@@ -92,7 +82,7 @@ export function buildUserOp(params: {
     accountGasLimits: packU128LimbsToBytes32(verificationGasLimit, callGasLimit),
     preVerificationGas: gas.preVerificationGas ?? 200_000n,
     gasFees: packU128LimbsToBytes32(maxPriorityFeePerGas, maxFeePerGas),
-    paymasterAndData: params.paymasterAndData ?? '0x',
+    paymasterAndData: '0x',
     signature: params.signature ?? '0x',
   };
 }
@@ -123,6 +113,39 @@ export async function getUserOpHash(
     functionName: 'getUserOpHash',
     args: [userOp],
   } as any)) as Hex;
+}
+
+/// The EntryPoint deposit of `account`: the balance the EntryPoint draws an op's prefund from.
+export async function getEntryPointDeposit(
+  publicClient: PublicClient,
+  entryPoint: Address,
+  account: Address,
+): Promise<bigint> {
+  return (await publicClient.readContract({
+    address: entryPoint,
+    abi: EntryPointAbi,
+    functionName: 'balanceOf',
+    args: [account],
+  } as any)) as bigint;
+}
+
+/// Adds `value` to the EntryPoint deposit of `account`, so its ops can pay their prefund without a paymaster.
+export async function depositToEntryPoint(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  entryPoint: Address,
+  account: Address,
+  value: bigint,
+  options: WriteOptions = {},
+): Promise<ContractWriteResult> {
+  const txHash = (await walletClient.writeContract({
+    address: entryPoint,
+    abi: EntryPointAbi,
+    functionName: 'depositTo',
+    args: [account],
+    value,
+  } as any)) as Hex;
+  return maybeWaitForReceipt(publicClient, txHash, options);
 }
 
 /// Submits user operations through the EntryPoint, paying any prefund from the accounts' balances and

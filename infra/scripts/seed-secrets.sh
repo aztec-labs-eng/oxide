@@ -14,9 +14,8 @@
 # deployment-env manifest object is only created if it does not already exist — it accumulates
 # per-version deploy data and must never be clobbered.
 #
-# DEPLOYMENT_ENV_NAME=prod: skip the Pimlico/paymaster/bundler prompts — its deploy provisions
-# no ERC-4337 stack. The L2 operator and resolver accounts are version-scoped: create them per
-# label with deploy/deploy seed-label.
+# The L2 operator and resolver accounts are version-scoped: create them per label with
+# deploy/deploy seed-label.
 #
 # Usage:
 #   AWS_PROFILE=oxide scripts/seed-secrets.sh
@@ -60,10 +59,6 @@ METRICS_RPC_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/l1-metrics-rpc-url"
 ETHERSCAN_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/etherscan-api-key"
 PROVER_NODE_URL_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/prover-node-url"
 DOMAIN_OWNER_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/domain-owner-key"
-PIMLICO_API_KEY_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/pimlico-api-key"
-PIMLICO_SPONSORSHIP_POLICY_ID_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/pimlico-sponsorship-policy-id"
-PAYMASTER_SIGNER_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/paymaster-signer-key"
-BUNDLER_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/bundler-key"
 RESOLVER_RECORD_OWNER_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/resolver-record-owner-key"
 RESOLVER_CIRCUIT_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/resolver-circuit-key"
 TEE_REGISTRAR_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/tee-registrar-key"
@@ -158,28 +153,9 @@ else
   echo "  - ${PROVER_NODE_URL_SECRET}: skipped"
 fi
 
-# ---------- 5. account-service config + signer keys ----------
+# ---------- 5. account-service signer key ----------
 
 prompt_hex32_secret "$DOMAIN_OWNER_SECRET" "Domain owner EOA private key"
-
-read -rsp "Pimlico API key for ${PIMLICO_API_KEY_SECRET} (blank keeps self bundler/paymaster mode): " pimlico_api_key; echo
-if [ -n "$pimlico_api_key" ]; then
-  put_secret "$PIMLICO_API_KEY_SECRET" "$pimlico_api_key"
-  echo "  - ${PIMLICO_API_KEY_SECRET}: new version written"
-else
-  echo "  - ${PIMLICO_API_KEY_SECRET}: skipped"
-fi
-
-read -rsp "Pimlico sponsorship policy id for ${PIMLICO_SPONSORSHIP_POLICY_ID_SECRET} (optional): " pimlico_policy; echo
-if [ -n "$pimlico_policy" ]; then
-  put_secret "$PIMLICO_SPONSORSHIP_POLICY_ID_SECRET" "$pimlico_policy"
-  echo "  - ${PIMLICO_SPONSORSHIP_POLICY_ID_SECRET}: new version written"
-else
-  echo "  - ${PIMLICO_SPONSORSHIP_POLICY_ID_SECRET}: skipped"
-fi
-
-prompt_hex32_secret "$PAYMASTER_SIGNER_SECRET" "Paymaster signer EOA private key"
-prompt_hex32_secret "$BUNDLER_SECRET" "Bundler EOA private key"
 
 # ---------- 6. resolver-service keys ----------
 
@@ -224,5 +200,5 @@ else
 fi
 
 echo
-echo "Done. (Fund the deployer, resolver record owner, and TEE registrar EOAs. Fund the bundler/paymaster only for self mode.)"
+echo "Done. (Fund the deployer, resolver record owner, and TEE registrar EOAs.)"
 echo "(Relayer L1 keys are version-scoped: create one per label with deploy/deploy seed-label.)"

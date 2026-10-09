@@ -1,10 +1,6 @@
-import { createEthereumChain } from '@aztec/ethereum/chain';
-
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
-import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import {
-  DUMMY_K1_SIGNATURE,
   encodeAccountInitCode,
   encodeAddAuthKey,
   encodeExecuteBatch,
@@ -15,21 +11,20 @@ import {
 } from '@oxide/l1-contracts';
 
 import 'dotenv/config';
-import { type Address, createPublicClient, getAddress, http, zeroAddress } from 'viem';
+import { getAddress, zeroAddress } from 'viem';
 import { namehash } from 'viem/ens';
 
 import { deriveBootstrapKey, deriveR1Key } from '../lib/account_keys.js';
 import { runAsScript } from '../lib/entrypoint.js';
-import { liveDeployment } from '../lib/live_deployment.js';
 import { retryUntilConsistent } from '../lib/poll_consistency.js';
-import { getJson, sponsorSignAndBundle } from '../lib/user_op.js';
+import { connectForUserOps, fundSignAndBundle } from '../lib/user_op.js';
 
 /**
  * Register `<alias>.<envDomain>` for an existing account:
  *   1. derive a secp256k1 bootstrap key from the account's master secret,
- *   2. deploy the smart account and install its P-256 WebAuthn (r1) key in a single sponsored UserOp —
+ *   2. deploy the smart account and install its P-256 WebAuthn (r1) key in a single UserOp —
  *      ERC-4337 `initCode` deploys the account, the batch installs the key, and the bootstrap k1 key
- *      signs (which retires that key),
+ *      signs (which retires that key). `L1_PRIVATE_KEY` funds the op's gas and bundles it,
  *   3. register the name. Names are only claimed through the RegistrationController on a funded registration SIPA,
  *      so this step currently fails with a pointer to that flow. TODO(benesjan): rewire this script to
  *      registration-by-deposit.
@@ -51,16 +46,11 @@ export async function run(): Promise<void> {
   }
 
   const stored = accountStore.load(alias);
-  const state = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
-  const [chainId, l1RpcUrl] = await Promise.all([state.chainId(), state.l1RpcUrl()]);
-  const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
-  const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
-
-  const live = await liveDeployment(deploymentEnv, publicClient, parseStringFlag(process.argv, 'label'));
+  const { publicClient, bundler, live } = await connectForUserOps(deploymentEnv);
   const nameRegistry = getAddress(live.nameRegistry);
   const factory = getAddress(live.accountFactory);
+  const entryPoint = getAddress(live.entryPoint);
   const ensDomain = live.ensDomain;
-  const base = live.accountServiceUrl.replace(/\/$/, '');
 
   // 1. Derive the account's keys from its master secret.
   const bootstrap = deriveBootstrapKey(stored.secret);
@@ -68,15 +58,13 @@ export async function run(): Promise<void> {
   log(`account '${alias}': L2=${stored.address.toString()} bootstrap-k1=${bootstrap.address}`);
 
   // 2. Predict the smart-account address.
-  const info = (await getJson(`${base}/bundler/info`)) as { entryPoint: Address };
-  const entryPoint = getAddress(info.entryPoint);
   const account = predictAccountAddressLocally(factory, bootstrap.address);
   log(`L1 smart account: ${account}`);
 
-  // 3. Deploy the account and install the r1 key in one sponsored UserOp: `initCode` deploys the account
-  // during validation, the batch installs the key, and the bootstrap k1 key signs; executing it hands
-  // control to the r1 key for good. A prior partial run may have left the account deployed but keyless —
-  // then the same op goes without initCode.
+  // 3. Deploy the account and install the r1 key in one UserOp: `initCode` deploys the account during
+  // validation, the batch installs the key, and the bootstrap k1 key signs; executing it hands control
+  // to the r1 key for good. A prior partial run may have left the account deployed but keyless — then
+  // the same op goes without initCode.
   const code = await publicClient.getCode({ address: account });
   const deployed = code !== undefined && code !== '0x';
   if (deployed && (await getAuthKeys(publicClient, account)).length > 0) {
@@ -87,13 +75,12 @@ export async function run(): Promise<void> {
         ? '  installing r1 key (k1-signed UserOp)...'
         : '  deploying account + installing r1 key (k1-signed UserOp)...',
     );
-    const txHash = await sponsorSignAndBundle(
-      base,
+    const txHash = await fundSignAndBundle(
+      bundler,
       publicClient,
       entryPoint,
       account,
       encodeExecuteBatch([{ target: account, value: 0n, data: encodeAddAuthKey(r1Key, '0x') }]),
-      DUMMY_K1_SIGNATURE,
       hash => signK1UserOpHash(bootstrap, hash),
       deployed ? undefined : encodeAccountInitCode(factory, bootstrap.address),
     );

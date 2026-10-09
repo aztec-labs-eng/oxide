@@ -25,7 +25,6 @@ export interface SharedConfig {
   chainId: string;
   nameRegistry: string;
   accountMetadataRegistry: string;
-  paymaster: string;
   accountFactory: string;
   resolverProofVerifier: string;
   entryPoint: string;
@@ -123,7 +122,8 @@ const LATE_FIELDS: ReadonlySet<string> = new Set(['namePortal', 'zkTranscriptLib
  *  contract deposits routed through before a SIPA settled straight into the Portal. `withdrawalSubsidyManager` paid
  *  the withdrawal, refund and prover subsidies before they split into `withdrawalSubsidy` and `proverSubsidy`.
  *  `l2SipaBroadcaster` named the L2 `Broadcaster` before its rename from `SIPABroadcaster`, and `depositSubsidyManager`
- *  named the `DepositSubsidy` before its rename from `DepositSubsidyManager`. */
+ *  named the `DepositSubsidy` before its rename from `DepositSubsidyManager`. `paymaster` named the `OxidePaymaster`,
+ *  or the zero address when none was deployed, before the contract was removed. */
 const RETIRED_FIELDS: ReadonlySet<string> = new Set([
   'depositFeeStore',
   'pool',
@@ -131,6 +131,7 @@ const RETIRED_FIELDS: ReadonlySet<string> = new Set([
   'withdrawalSubsidyManager',
   'l2SipaBroadcaster',
   'depositSubsidyManager',
+  'paymaster',
 ]);
 
 function normalize(value: unknown): unknown {

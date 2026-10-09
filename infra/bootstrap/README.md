@@ -33,7 +33,7 @@ re-applied, always by hand by an SSO Admin.
 - **Secret slots** — seeded out-of-band:
   `oxide/<deployment-env>/{portal-deployer-key,l1-rpc-url,l1-metrics-rpc-url,etherscan-api-key,aztec-node-api-key}` plus the deployment-env-level
   account-service / resolver-service / relayer secrets
-  `oxide/<deployment-env>/{domain-owner-key,pimlico-api-key,pimlico-sponsorship-policy-id,paymaster-signer-key,bundler-key}`,
+  `oxide/<deployment-env>/domain-owner-key`,
   `oxide/<deployment-env>/{resolver-record-owner-key,resolver-circuit-key,prover-node-url}`.
   The relayer's L1 signing key is version-scoped SSM, not a deployment env secret (see below).
 - **TEE host substrate** — the host role + instance profile (`tee-host-role`); the
@@ -235,7 +235,7 @@ aws ssm put-parameter --profile $AWS_PROFILE --type SecureString \
 ```
 
 The deploy needs service signing keys
-(`{domain-owner,paymaster-signer,bundler,resolver-record-owner,resolver-circuit,relayer}-key`).
+(`{domain-owner,resolver-record-owner,resolver-circuit,relayer}-key`).
 Generate them straight into Secrets Manager with admin creds (the deploy role can't write
 secrets); it prints each derived address to fund:
 
