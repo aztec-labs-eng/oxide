@@ -76,8 +76,8 @@ export interface CreationTx {
 
 const DA_PAYLOAD_FIELDS_PER_LOG = PRIVATE_LOG_SIZE_IN_FIELDS - 1;
 
-async function daLog(tag: bigint, payload: Fr[], l2Portal: AztecAddress): Promise<PrivateLog> {
-  const siloedTag = (await SiloedTag.computeFromTagAndApp(new Tag(new Fr(tag)), l2Portal)).value;
+async function daLog(tag: bigint, payload: Fr[], l2Token: AztecAddress): Promise<PrivateLog> {
+  const siloedTag = (await SiloedTag.computeFromTagAndApp(new Tag(new Fr(tag)), l2Token)).value;
   const fields = [siloedTag, ...payload];
   return PrivateLog.from({
     fields: padArrayEnd(fields, Fr.ZERO, PRIVATE_LOG_SIZE_IN_FIELDS),
@@ -101,7 +101,7 @@ export async function buildCreationTx(args: {
   withdrawals?: OutboxWithdrawal[];
 }): Promise<CreationTx> {
   const { portal, creationTee, metadataAnchorHash, owner } = args;
-  const l2Portal = portal.l2Token;
+  const l2Token = portal.l2Token;
   const requestedWithdrawals = args.withdrawals ?? [];
   const withdrawalMessageHashes = requestedWithdrawals.map(w =>
     computeL2ToL1MessageHash({
@@ -120,7 +120,7 @@ export async function buildCreationTx(args: {
         amount,
         owner: owner.completeAddress.address,
         randomness,
-        l2Portal,
+        l2Token,
       });
       return { owner, amount: new Fr(amount), randomness, siloedNoteHash };
     }),
@@ -140,14 +140,14 @@ export async function buildCreationTx(args: {
     await daLog(
       TEE_METADATA_DA_TAG,
       [x.hi, x.lo, y.hi, y.lo, metadataAnchorHash, new Fr(CREATION_TEE_REGISTRATION_LEAF_INDEX)],
-      l2Portal,
+      l2Token,
     ),
   ];
   for (let i = 0; i < siloedNoteHashes.length; i += DA_PAYLOAD_FIELDS_PER_LOG) {
-    privateLogs.push(await daLog(TEE_NOTES_DA_TAG, siloedNoteHashes.slice(i, i + DA_PAYLOAD_FIELDS_PER_LOG), l2Portal));
+    privateLogs.push(await daLog(TEE_NOTES_DA_TAG, siloedNoteHashes.slice(i, i + DA_PAYLOAD_FIELDS_PER_LOG), l2Token));
   }
   if (withdrawalMessageHashes.length > 0) {
-    privateLogs.push(await daLog(TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG, withdrawalMessageHashes, l2Portal));
+    privateLogs.push(await daLog(TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG, withdrawalMessageHashes, l2Token));
   }
 
   const effect = new TxEffect(
@@ -165,7 +165,7 @@ export async function buildCreationTx(args: {
 
   const digestInput = {
     anchorBlockHash: new BlockHash(metadataAnchorHash),
-    tokenAddress: l2Portal,
+    tokenAddress: l2Token,
     l1Portal: portal.l1Portal,
     teeRegistry: portal.teeRegistry,
     requiredNullifiers: [],

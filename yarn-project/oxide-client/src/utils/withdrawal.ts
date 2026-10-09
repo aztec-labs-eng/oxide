@@ -82,9 +82,9 @@ export async function fromPublished(
   chain: ChainDataSource,
   txHash: TxHash,
   withdrawalIndex: number,
-  l2Portal: AztecAddress,
+  l2Token: AztecAddress,
 ): Promise<WithdrawalInputs> {
-  const { withdrawals, anchorBlockHash } = await fetchPublishedWithdrawals(chain, txHash, l2Portal);
+  const { withdrawals, anchorBlockHash } = await fetchPublishedWithdrawals(chain, txHash, l2Token);
   const entry = withdrawals[withdrawalIndex];
   if (!entry) {
     throw new PermanentError(

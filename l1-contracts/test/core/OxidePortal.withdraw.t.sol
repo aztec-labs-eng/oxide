@@ -67,7 +67,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
       uint256 calledLeafIndex,
       uint256 pathLength
     ) = outbox.calls(0);
-    assertEq(senderActor, L2_PORTAL);
+    assertEq(senderActor, L2_TOKEN);
     assertEq(senderVersion, ROLLUP_VERSION);
     assertEq(recipientActor, address(portal));
     assertEq(recipientChainId, block.chainid);

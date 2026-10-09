@@ -41,7 +41,7 @@ import {MockRegistry} from "@test/fixtures/MockRegistry.sol";
 import {MockRollup} from "@test/fixtures/MockRollup.sol";
 
 abstract contract OxidePortalBase is Test {
-  bytes32 public l2TokenBeingDeployed = L2_PORTAL;
+  bytes32 public pendingL2Token = L2_TOKEN;
 
   OxidePortal internal portal;
   NameRegistry internal nameRegistry;
@@ -72,7 +72,7 @@ abstract contract OxidePortalBase is Test {
   MockNitroValidator internal nitroValidator;
   TeeRegistry internal teeRegistry;
 
-  bytes32 internal constant L2_PORTAL = bytes32(uint256(0xB12D6E));
+  bytes32 internal constant L2_TOKEN = bytes32(uint256(0xB12D6E));
   uint256 internal constant ROLLUP_VERSION = 7;
   bytes32 internal constant TEE_REGISTRY_L2_RECIPIENT = bytes32(uint256(0x4a12));
   uint256 internal constant DEFAULT_CHECKPOINT_NUMBER = 11;
@@ -332,7 +332,7 @@ abstract contract OxidePortalBase is Test {
 
   function _messageHash(WithdrawParams memory p) internal view returns (bytes32) {
     DataStructures.L2ToL1Msg memory message = DataStructures.L2ToL1Msg({
-      sender: DataStructures.L2Actor({actor: L2_PORTAL, version: ROLLUP_VERSION}),
+      sender: DataStructures.L2Actor({actor: L2_TOKEN, version: ROLLUP_VERSION}),
       recipient: DataStructures.L1Actor({actor: address(portal), chainId: block.chainid}),
       content: _contentHash(p)
     });
@@ -540,7 +540,7 @@ abstract contract OxidePortalBase is Test {
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
     publicInputs[2] = bytes32(uint256(uint160(address(portal))));
-    publicInputs[3] = portal.L2_PORTAL();
+    publicInputs[3] = portal.L2_TOKEN();
     publicInputs[4] = portal.$freezeArchive();
     publicInputs[5] = bytes32(_amount);
     publicInputs[6] = bytes32(uint256(uint160(_executor)));

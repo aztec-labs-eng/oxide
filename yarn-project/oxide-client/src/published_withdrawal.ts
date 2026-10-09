@@ -45,7 +45,7 @@ export function extractWithdrawalMessages(effect: TxEffect, siloedTag: Fr): Publ
 export async function fetchPublishedWithdrawals(
   chain: ChainDataSource,
   txHash: TxHash,
-  l2Portal: AztecAddress,
+  l2Token: AztecAddress,
 ): Promise<{ withdrawals: PublishedWithdrawal[]; anchorBlockHash: BlockHash }> {
   const indexedTxEffect = await chain.getTxEffect(txHash);
   if (!indexedTxEffect) {
@@ -53,10 +53,10 @@ export async function fetchPublishedWithdrawals(
   }
   const effect = indexedTxEffect.data;
 
-  const withdrawals = extractWithdrawalMessages(effect, await computeSiloedWithdrawalTag(l2Portal));
+  const withdrawals = extractWithdrawalMessages(effect, await computeSiloedWithdrawalTag(l2Token));
   let metadata;
   try {
-    metadata = await extractMetadata(effect, l2Portal);
+    metadata = await extractMetadata(effect, l2Token);
   } catch (error) {
     // The metadata DA log is part of the immutable tx effect; failing to decode it can never become valid.
     throw new PermanentError(`Failed to extract metadata from tx ${txHash}: ${error}`);
