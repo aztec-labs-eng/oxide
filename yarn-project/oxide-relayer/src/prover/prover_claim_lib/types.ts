@@ -18,9 +18,8 @@ export interface ProverClaimResult {
   // There may be more than one withdrawal for a portal in a transaction.
   // This is the index of the withdrawal in the array of qualifying withdrawals.
   withdrawalIndex: number;
-  // If there are multiple messages with the same content in the tx, this should be set to the index of the message in
-  // the tx's l2ToL1Msgs array.
-  messageIndexInTx?: number;
+  // The index of the withdraw message in the tx's l2ToL1Msgs array.
+  messageIndexInTx: number;
 }
 
 /** Discovery adaptor: all the prover-claim policy (early submit) needs. */

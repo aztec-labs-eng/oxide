@@ -82,12 +82,11 @@ export async function computeWithdrawalWitness(args: {
   txHash: TxHash;
   /** L2 -> L1 message hash of the withdraw, as `computeWithdrawMessageHash` derives it. */
   messageHash: Fr;
-  /** Index of the withdraw message within the initiation tx's L2-to-L1 messages; disambiguates duplicates. */
-  messageIndexInTx?: number;
+  /** Index of the withdraw message within the initiation tx's L2-to-L1 messages, as `verifyWithdrawalInTx` finds it. */
+  messageIndexInTx: number;
 }) {
   // The witness is built server-side, from the source's own Outbox, resolving the smallest partial-proof root that
-  // covers the tx's checkpoint and the matching `numCheckpointsInEpoch`. `messageIndexInTx` disambiguates a
-  // message hash that appears more than once in the tx.
+  // covers the tx's checkpoint and the matching `numCheckpointsInEpoch`.
   const witness = await args.chain.getL2ToL1MembershipWitness(args.txHash, args.messageHash, args.messageIndexInTx);
   if (!witness) {
     throw new Error(
@@ -117,8 +116,8 @@ export async function computeProverClaimWitness(args: {
   /** L2 -> L1 message hash of the withdraw, as `computeWithdrawMessageHash` derives it. */
   messageHash: Fr;
   claimProofLength: bigint;
-  /** Index of the withdraw message within the initiation tx's L2-to-L1 messages; disambiguates duplicates. */
-  messageIndexInTx?: number;
+  /** Index of the withdraw message within the initiation tx's L2-to-L1 messages, as `verifyWithdrawalInTx` finds it. */
+  messageIndexInTx: number;
 }) {
   const { epochNumber, blockNumber, txIndexInBlock } = await args.chain.getTxReceipt(args.txHash);
   if (epochNumber === undefined || blockNumber === undefined || txIndexInBlock === undefined) {
