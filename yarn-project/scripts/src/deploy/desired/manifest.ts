@@ -50,9 +50,15 @@ export async function readManifest(
 
 export function assertLabelIdentities(doc: DeploymentEnvManifest, labels: Map<string, ResolvedLabel>): void {
   for (const [version, label] of labels) {
-    const entry = doc.deployments.find(d => d.label === version);
-    if (!entry) {
+    const entries = doc.deployments.filter(d => d.label === version);
+    if (!entries.length) {
       continue;
+    }
+    const entry = entries.find(d => d.token.toLowerCase() === label.inputs.token.toLowerCase());
+    if (!entry) {
+      throw new Error(
+        `Label ${version} already publishes token ${entries[0].token}, not ${label.inputs.token}. Use a new label or retain its external snapshot.`,
+      );
     }
     const expected = {
       portal: label.predicted.addresses.portal,
