@@ -62,7 +62,7 @@ export class Destinations {
 
   /**
    * Deploys one destination portal for each underlying, bound to `registry`, with its deposit SIPA implementation on
-   * the destination SIPA factory. This is today's per-label shape.
+   * the destination SIPA factory. Prod also deploys one portal for each label.
    */
   static async deployPerLabel(
     dest: RollupSetup,

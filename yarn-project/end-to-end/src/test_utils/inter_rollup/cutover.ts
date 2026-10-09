@@ -83,8 +83,8 @@ export function readCanonicalRollup(client: PublicClient, registry: Address): Pr
 
 /**
  * Makes the destination rollup canonical in the shared Registry. Production gets here by a governance vote. The
- * migration tests of each pull request take the shortcut that the requirements allow (C4): they impersonate the
- * Registry owner on anvil and add the rollup.
+ * migration tests of each pull request take a shortcut: they impersonate the Registry owner on anvil and add the
+ * rollup.
  */
 export async function switchCanonicalRollup(dest: RollupSetup, client: PublicClient, registry: Address): Promise<void> {
   const { cheatCodes, deployL1ContractsValues } = dest.context;
