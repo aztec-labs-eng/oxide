@@ -335,7 +335,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     if (targetPayout <= _fee) {
       return 0;
     }
-    
+
     uint256 subsidy = Math.min(targetPayout - _fee, cfg.maxSubsidyPerOperation);
     return Math.min(subsidy, TOKEN.balanceOf(address(this)));
   }
