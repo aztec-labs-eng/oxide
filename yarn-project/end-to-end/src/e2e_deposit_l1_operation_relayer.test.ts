@@ -6,21 +6,22 @@ import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { retryUntil } from '@aztec-labs/foundation/retry';
 
-import { SIPAAbi, SipaIntent, buildSipaDeployAndSweepOperation } from '@oxide/l1-contracts';
+import { SIPAAbi } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
-import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { type Address, type Hex, type PublicClient, createPublicClient, getContract, http } from 'viem';
+import { type Address, type PublicClient, createPublicClient, getContract, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
 import {
   type DeployedDepositL1,
+  buildDepositSweepOperation,
   deployDepositL1,
   depositToken,
   findSweepReceipts,
@@ -67,7 +68,6 @@ describe('e2e_deposit_l1_operation_relayer', () => {
   let broadcaster: BroadcasterContract;
   let recipient: AztecAddress;
   let recoveryCommitment: Fr;
-  let implementation: EthAddress;
   let rollupVersion: bigint;
   let l1PublicClient: PublicClient;
   let token: ReturnType<typeof depositToken>;
@@ -109,7 +109,6 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       subsidyBudget: SUBSIDY_BUDGET,
     });
     token = depositToken(l1Client, l1.token);
-    implementation = EthAddress.fromString(l1.depositSIPAImplementation);
 
     // The production fee clears the relayer's floor at this price, and the subsidy prices its gas leg with it.
     await setEthUsdPrice(rollupSetup, FLOOR_CLEARING_ETH_USD);
@@ -168,22 +167,11 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       await expectNoContractCode(l1Client, sipa);
       await fundSipa(sipa);
 
-      const operation = buildSipaDeployAndSweepOperation({
-        sipa,
-        sipaFactory: l1.sipaFactory,
-        intent: SipaIntent.Deposit,
-        deployArgs: {
-          implementation: implementation.toString() as Address,
-          intentHash,
-          recoveryCommitment: recoveryCommitment.toString() as Hex,
-          rollupVersion,
-          resweepable: true,
-        },
-        sweepArgs: { token: l1.token, relayer: l1.operationExecutor, intentData, proofs: '0x' },
-        depositSubsidy: l1.depositSubsidy,
-        payoutToken: l1.token,
-        condition: L1OperationCondition.immediate(),
-      });
+      const operation = buildDepositSweepOperation(
+        l1,
+        { sipa, intentHash, intentData },
+        { recoveryCommitment, rollupVersion },
+      );
       await broadcastL1Operation(broadcaster, operation).send({ from: recipient });
 
       const discovered = await relayer.waitForOperation(computeL1OperationId(operation));

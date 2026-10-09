@@ -10,6 +10,8 @@ import {
   DepositSubsidyAbi,
   MockVerifierAbi,
   MockVerifierBytecode,
+  SipaIntent,
+  buildSipaDeployAndSweepOperation,
   deployDepositSubsidy,
   deployNamePortal,
   deployNameRegistryStack,
@@ -21,6 +23,7 @@ import {
   encodeDepositIntentData,
   predictSIPA,
 } from '@oxide/l1-contracts';
+import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
 import { expect } from '@jest/globals';
@@ -289,7 +292,7 @@ export async function deployIdentityL1(
  */
 export async function prepareSipa(
   publicClient: PublicClient,
-  l1: DeployedDepositL1,
+  l1: Pick<DeployedDepositL1, 'sipaFactory' | 'depositSIPAImplementation'>,
   args: { recipient: AztecAddress; recoveryCommitment: Fr; rollupVersion: bigint },
 ): Promise<{ intentData: Hex; intentHash: Hex; sipa: Address }> {
   const sharedSecretSalt = Fr.random();
@@ -307,6 +310,36 @@ export async function prepareSipa(
     true,
   );
   return { intentData, intentHash, sipa };
+}
+
+/**
+ * The L1 operation that deploys the deposit SIPA that `prepareSipa` predicted and sweeps `l1.token` from it through
+ * the deposit subsidy. A relayer can execute it at once, and it pays the relayer in `l1.token`.
+ */
+export function buildDepositSweepOperation(
+  l1: Pick<
+    DeployedDepositL1,
+    'token' | 'sipaFactory' | 'depositSIPAImplementation' | 'depositSubsidy' | 'operationExecutor'
+  >,
+  prepared: { sipa: Address; intentHash: Hex; intentData: Hex },
+  args: { recoveryCommitment: Fr; rollupVersion: bigint },
+): BroadcastL1Operation {
+  return buildSipaDeployAndSweepOperation({
+    sipa: prepared.sipa,
+    sipaFactory: l1.sipaFactory,
+    intent: SipaIntent.Deposit,
+    deployArgs: {
+      implementation: l1.depositSIPAImplementation,
+      intentHash: prepared.intentHash,
+      recoveryCommitment: args.recoveryCommitment.toString() as Hex,
+      rollupVersion: args.rollupVersion,
+      resweepable: true,
+    },
+    sweepArgs: { token: l1.token, relayer: l1.operationExecutor, intentData: prepared.intentData, proofs: '0x' },
+    depositSubsidy: l1.depositSubsidy,
+    payoutToken: l1.token,
+    condition: L1OperationCondition.immediate(),
+  });
 }
 
 /** The successful receipts of the transactions that swept `sipa`: the txs behind a token Transfer out of the SIPA. */

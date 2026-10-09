@@ -6,6 +6,7 @@ import type { Logger } from '@aztec-labs/foundation/log';
 
 import {
   OxidePortalContract,
+  type PortalFactoryContract,
   ProverSubsidyAbi,
   type TeeRegistryContract,
   TestERC20Abi,
@@ -175,6 +176,25 @@ export interface DeployedPortalL1Contracts {
 /** Every test portal's transaction amount cap, and its token's `maxNoteAmount`. */
 export const TX_AMOUNT_CAP = 2583n * 10n ** 18n;
 
+/** What every portal of one version shares: one TeeRegistry, one PortalFactory and one registered TEE signer. */
+interface PortalVersion {
+  l1: Pick<
+    DeployedPortalL1Contracts,
+    | 'certManagerAddress'
+    | 'nitroValidatorAddress'
+    | 'frozenNotesRefundVerifierAddress'
+    | 'frozenDepositRefundVerifierAddress'
+    | 'unprocessedDepositRefundVerifierAddress'
+    | 'teeRegistry'
+  >;
+  factory: PortalFactoryContract;
+  attestation: TeeAttestationChain;
+  /** The version's TEE key. Each portal links it to its own domain. */
+  signer: LocalTeeSigner;
+  /** Where the TeeRegistry recorded `signer`. Unset until the version's first portal registers it. */
+  registrationLeafIndex?: bigint;
+}
+
 /**
  * Produces independent portals on top of a shared `RollupSetup`. Each portal has its own L1 deployments
  * (TestERC20, Refund HonkVerifier, OxidePortal), its own L2 `OxideTokenContract`,
@@ -189,6 +209,7 @@ export const TX_AMOUNT_CAP = 2583n * 10n ** 18n;
  */
 export class PortalFactory {
   private readonly _portals: Portal[] = [];
+  private readonly versions = new Map<Portal, PortalVersion>();
 
   constructor(
     public readonly rollupSetup: RollupSetup,
@@ -222,6 +243,7 @@ export class PortalFactory {
     mintAmount = 0n,
     token: existingToken,
     signer: existingSigner,
+    version: versionPortal,
     subsidyPricing,
     subsidyBudget = 0n,
     sipaFactory,
@@ -247,6 +269,12 @@ export class PortalFactory {
      */
     signer?: LocalEnclave;
     /**
+     * Deploy the portal into the version of a portal that this factory deployed before: through its PortalFactory,
+     * with its TeeRegistry and its registered TEE signer. The signer is not registered again. Omitted, the portal
+     * starts a new version.
+     */
+    version?: Portal;
+    /**
      * Pricing to write onto the withdrawal subsidy. Omitted, the withdrawal subsidy is deployed but left
      * unconfigured and unfunded, so it quotes no subsidy and a batch has to live off its tips.
      */
@@ -262,10 +290,14 @@ export class PortalFactory {
     /** ETH/USD feed the portal's subsidies price gas against. Defaults to the rollup setup's feed. */
     priceFeed?: EthAddress;
   } = {}): Promise<Portal> {
+    if (versionPortal && existingSigner) {
+      throw new Error(
+        'A portal deployed into an existing version uses the signer of that version, so it takes no signer.',
+      );
+    }
     const { context } = this.rollupSetup;
     const { logger } = context;
     const { l1Client, rollupVersion } = context.deployL1ContractsValues;
-    const { registryAddress } = context.deployL1ContractsValues.l1ContractAddresses;
     const deployer = context.accounts[deployerIndex];
 
     let token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
@@ -281,58 +313,13 @@ export class PortalFactory {
       token = await deployTestToken(l1Client, { mintAmount, logger });
     }
 
-    // Build a draft signer first — we only need its keys to mint a fixture pinned to them; the
-    // real portal domain isn't known until the portal + L2 contract exist. `withPortalLink`
-    // returns a fresh wrapper around the same key material, so no key churn.
-    const draftPortalDomain: PortalDomain = {
-      l1Portal: EthAddress.ZERO,
-      l1ChainId: BigInt(l1Client.chain.id),
-      l2Token: AztecAddress.ZERO,
-      teeRegistry: EthAddress.ZERO,
-      rollupVersion: BigInt(rollupVersion),
-    };
-    const draftSigner = existingSigner?.signer ?? LocalTeeSigner.random(draftPortalDomain);
-
-    logger.info('Generating the Nitro cert chain the portal (and its peer signers) attest against');
-    // Use L1 chain time, not wall clock. The rollup setup warps L1 forward (advanceToNextEpoch on
-    // boot, advanceToEpoch in waitForReceiptProven), so wall-clock-based timestamps quickly fall
-    // outside TEE_ATTESTATION_MAX_AGE and trip StaleTEEAttestation in TEERegistrationLib.
-    const l1Block = await l1Client.getBlock();
-    const timestampMillis = Number(l1Block.timestamp) * 1000;
-    const chain = generateTestCertChain({ cabundleCount: 1, notBeforeMillis: timestampMillis - 60 * 60 * 1000 });
-    const attestation: TeeAttestationChain = { chain, pcr0: LOCAL_DEV_PCR0, timestampMillis };
-
-    logger.info(
-      'Deploying L1 contracts (TestCertManager, real NitroValidator, FrozenNotes + FrozenDeposit + UnprocessedDeposit refund verifiers, PortalFactory)',
-    );
-    const certManagerAddress = await deployTestCertManager(l1Client, chain.rootArgs);
-    const nitroValidatorAddress = await deployNitroValidator(l1Client, certManagerAddress);
-
-    const frozenNotesRefundVerifierAddress = await deployFrozenNotesRefundVerifier(l1Client);
-    const frozenDepositRefundVerifierAddress = await deployFrozenDepositRefundVerifier(l1Client);
-    const unprocessedDepositRefundVerifierAddress = await deployUnprocessedDepositRefundVerifier(l1Client);
-
-    const teeRegistry = await deployTeeRegistry(l1Client, {
-      pcr0Hash: hashPcr0(LOCAL_DEV_PCR0),
-      certManager: certManagerAddress,
-      nitroValidator: nitroValidatorAddress,
-      registry: registryAddress,
-      rollupVersion: BigInt(rollupVersion),
-    });
-    logger.info(`Deployed TeeRegistry: ${teeRegistry.address}`);
-
+    const version = versionPortal ? this.versions.get(versionPortal) : await this.deployVersion(existingSigner);
+    if (!version) {
+      throw new Error('The version portal was not deployed by this PortalFactory.');
+    }
+    const { teeRegistry } = version.l1;
+    const portalFactory = version.factory;
     const owner = EthAddress.fromString(l1Client.account.address);
-    const portalFactory = await deployPortalFactory(l1Client, {
-      owner,
-      teeRegistry: teeRegistry.address,
-      registry: registryAddress,
-      rollupVersion: BigInt(rollupVersion),
-      verifiers: {
-        frozenNotes: frozenNotesRefundVerifierAddress,
-        frozenDeposit: frozenDepositRefundVerifierAddress,
-        unprocessedDeposit: unprocessedDepositRefundVerifierAddress,
-      },
-    });
     const portalArgs = {
       underlying: EthAddress.fromString(token.address),
       txAmountCap: TX_AMOUNT_CAP,
@@ -395,15 +382,18 @@ export class PortalFactory {
       teeRegistry: teeRegistry.address,
       rollupVersion: BigInt(rollupVersion),
     };
-    const linkedSigner = draftSigner.withPortalLink(portalDomain);
+    const linkedSigner = version.signer.withPortalLink(portalDomain);
 
-    const registrationLeafIndex = await registerTeeSigner({
-      teeRegistry,
-      rollupSetup: this.rollupSetup,
-      attestation,
-      signer: linkedSigner,
-      logger,
-    });
+    // The TeeRegistry records the key once, so every later portal of the version reuses its first registration.
+    const registrationLeafIndex =
+      version.registrationLeafIndex ??
+      (await registerTeeSigner({
+        teeRegistry,
+        rollupSetup: this.rollupSetup,
+        attestation: version.attestation,
+        signer: linkedSigner,
+        logger,
+      }));
     const signer = new LocalEnclave(linkedSigner, registrationLeafIndex);
 
     await this.rollupSetup.startProverForPortal();
@@ -416,13 +406,8 @@ export class PortalFactory {
     }
 
     const l1Contracts: DeployedPortalL1Contracts = {
-      certManagerAddress,
-      nitroValidatorAddress,
-      frozenNotesRefundVerifierAddress,
-      frozenDepositRefundVerifierAddress,
-      unprocessedDepositRefundVerifierAddress,
+      ...version.l1,
       portal,
-      teeRegistry,
       depositSubsidyAddress,
       withdrawalSubsidyAddress,
       proverSubsidyAddress,
@@ -436,9 +421,83 @@ export class PortalFactory {
       portalDomain,
       signer,
       deployer,
-      attestation,
+      version.attestation,
     );
     this._portals.push(portalInstance);
+    this.versions.set(portalInstance, { ...version, registrationLeafIndex });
     return portalInstance;
+  }
+
+  /** Deploys what every portal of a new version shares, and keeps the TEE key unregistered for its first portal. */
+  private async deployVersion(existingSigner?: LocalEnclave): Promise<PortalVersion> {
+    const { context } = this.rollupSetup;
+    const { logger } = context;
+    const { l1Client, rollupVersion } = context.deployL1ContractsValues;
+    const { registryAddress } = context.deployL1ContractsValues.l1ContractAddresses;
+
+    // Build a draft signer first — we only need its keys to mint a fixture pinned to them; the
+    // real portal domain isn't known until the portal + L2 contract exist. `withPortalLink`
+    // returns a fresh wrapper around the same key material, so no key churn.
+    const draftPortalDomain: PortalDomain = {
+      l1Portal: EthAddress.ZERO,
+      l1ChainId: BigInt(l1Client.chain.id),
+      l2Token: AztecAddress.ZERO,
+      teeRegistry: EthAddress.ZERO,
+      rollupVersion: BigInt(rollupVersion),
+    };
+    const draftSigner = existingSigner?.signer ?? LocalTeeSigner.random(draftPortalDomain);
+
+    logger.info('Generating the Nitro cert chain the portal (and its peer signers) attest against');
+    // Use L1 chain time, not wall clock. The rollup setup warps L1 forward (advanceToNextEpoch on
+    // boot, advanceToEpoch in waitForReceiptProven), so wall-clock-based timestamps quickly fall
+    // outside TEE_ATTESTATION_MAX_AGE and trip StaleTEEAttestation in TEERegistrationLib.
+    const l1Block = await l1Client.getBlock();
+    const timestampMillis = Number(l1Block.timestamp) * 1000;
+    const chain = generateTestCertChain({ cabundleCount: 1, notBeforeMillis: timestampMillis - 60 * 60 * 1000 });
+    const attestation: TeeAttestationChain = { chain, pcr0: LOCAL_DEV_PCR0, timestampMillis };
+
+    logger.info(
+      'Deploying L1 contracts (TestCertManager, real NitroValidator, FrozenNotes + FrozenDeposit + UnprocessedDeposit refund verifiers, PortalFactory)',
+    );
+    const certManagerAddress = await deployTestCertManager(l1Client, chain.rootArgs);
+    const nitroValidatorAddress = await deployNitroValidator(l1Client, certManagerAddress);
+
+    const frozenNotesRefundVerifierAddress = await deployFrozenNotesRefundVerifier(l1Client);
+    const frozenDepositRefundVerifierAddress = await deployFrozenDepositRefundVerifier(l1Client);
+    const unprocessedDepositRefundVerifierAddress = await deployUnprocessedDepositRefundVerifier(l1Client);
+
+    const teeRegistry = await deployTeeRegistry(l1Client, {
+      pcr0Hash: hashPcr0(LOCAL_DEV_PCR0),
+      certManager: certManagerAddress,
+      nitroValidator: nitroValidatorAddress,
+      registry: registryAddress,
+      rollupVersion: BigInt(rollupVersion),
+    });
+    logger.info(`Deployed TeeRegistry: ${teeRegistry.address}`);
+
+    const portalFactory = await deployPortalFactory(l1Client, {
+      owner: EthAddress.fromString(l1Client.account.address),
+      teeRegistry: teeRegistry.address,
+      registry: registryAddress,
+      rollupVersion: BigInt(rollupVersion),
+      verifiers: {
+        frozenNotes: frozenNotesRefundVerifierAddress,
+        frozenDeposit: frozenDepositRefundVerifierAddress,
+        unprocessedDeposit: unprocessedDepositRefundVerifierAddress,
+      },
+    });
+    return {
+      l1: {
+        certManagerAddress,
+        nitroValidatorAddress,
+        frozenNotesRefundVerifierAddress,
+        frozenDepositRefundVerifierAddress,
+        unprocessedDepositRefundVerifierAddress,
+        teeRegistry,
+      },
+      factory: portalFactory,
+      attestation,
+      signer: draftSigner,
+    };
   }
 }
