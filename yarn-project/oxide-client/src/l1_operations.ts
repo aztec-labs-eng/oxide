@@ -200,7 +200,6 @@ export async function refundUnprocessedDeposit(
     messageLeafIndex: bigint;
     /** The L1 block of the `Deposit` event. */
     l1BlockNumber: bigint;
-    /** The L1 Inbox of the rollup of the portal. */
     inbox: InboxMessageSource;
   },
   options: WriteOptions = {},

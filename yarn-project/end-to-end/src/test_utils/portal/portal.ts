@@ -59,7 +59,6 @@ export interface DepositHandle {
   sharedSecretSalt: Fr;
   messageKey: Fr;
   messageLeafIndex: bigint;
-  /** The L1 block of the `Deposit` event. */
   l1BlockNumber: bigint;
 }
 
@@ -460,7 +459,6 @@ export class Portal {
     sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     messageLeafIndex: bigint;
-    /** The L1 block of the `Deposit` event. */
     l1BlockNumber: bigint;
     /** Refund handle to authorize with. Defaults to the passkey handle of the funded account at `l2Recipient`. */
     recipient?: RefundRecipientArgs;
