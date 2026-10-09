@@ -1,7 +1,8 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
+import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import { InvalidArgumentError } from 'commander';
 
+import { parseEthAddresses } from '../cli/parse.js';
 import type { EarlySubmitPolicy } from './profitable_partial_epoch_policy/types.js';
 
 /** Environment variables of the epoch-proofs mode. */
@@ -97,7 +98,10 @@ export function toProverRunConfig(opts: ProverCommanderOptions, modes: readonly 
   return {
     proverNodeUrl: opts.proverNodeUrl,
     proverNodeApiKey: process.env.OXIDE_RELAYER_PROVER_NODE_API_KEY?.trim() || undefined,
-    proverPayoutTokens: opts.proverPayoutTokens === undefined ? undefined : parsePayoutTokens(opts.proverPayoutTokens),
+    proverPayoutTokens:
+      opts.proverPayoutTokens === undefined
+        ? undefined
+        : parseEthAddresses(opts.proverPayoutTokens, '--prover-payout-tokens'),
     earlyProofPolicy: {
       minEpochProfit: earlyProofMinProfit === undefined ? undefined : BigInt(earlyProofMinProfit),
       minEpochProfitMarginBps:
@@ -106,22 +110,6 @@ export function toProverRunConfig(opts: ProverCommanderOptions, modes: readonly 
         earlyProofProvingCostPerCheckpoint === undefined ? undefined : BigInt(earlyProofProvingCostPerCheckpoint),
     },
   };
-}
-
-function parsePayoutTokens(value: string): EthAddress[] {
-  const entries = value
-    .split(',')
-    .map(entry => entry.trim())
-    .filter(entry => entry.length > 0);
-  if (entries.length === 0) {
-    throw new Error('--prover-payout-tokens must include at least one address.');
-  }
-  return entries.map(entry => {
-    if (!EthAddress.isAddress(entry)) {
-      throw new Error(`--prover-payout-tokens has an invalid address: ${entry}.`);
-    }
-    return EthAddress.fromString(entry);
-  });
 }
 
 /** Validate a non-negative integer and return it as a string (bigint defaults crash Commander help). */
