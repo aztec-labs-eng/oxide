@@ -378,7 +378,7 @@ export class SourceRunner {
   }
 
   /**
-   * Captures a snapshot from the node's JSON-RPC and the L1, verifies it, stops the node, and serves the snapshot. The
+   * Captures a snapshot from the node's JSON-RPC and the L1, stops the node, verifies the snapshot, and serves it. The
    * snapshot must pin the checkpoint at which the portals froze.
    */
   private async serveSnapshot(rollup: RollupSetup): Promise<ChainDataSource> {
