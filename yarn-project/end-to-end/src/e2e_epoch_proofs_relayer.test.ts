@@ -4,6 +4,7 @@ import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { retryUntil } from '@aztec-labs/foundation/retry';
 import { createProverNodeAdminClient } from '@aztec-labs/stdlib/interfaces/server';
 
+import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -45,6 +46,7 @@ describe('e2e_epoch_proofs_relayer', () => {
   let portal: Portal;
   let alice: AztecAddress;
   let relayer: RelayerHarness;
+  let broadcaster: BroadcasterContract;
 
   jest.setTimeout(TIMEOUT);
 
@@ -63,6 +65,8 @@ describe('e2e_epoch_proofs_relayer', () => {
     const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
     await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
     await portal.storeDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, event!.leafIndex);
+    // The relayer discovers a withdrawal only through the request that its initiation tx broadcasts.
+    ({ contract: broadcaster } = await BroadcasterContract.deploy(rollupSetup.context.wallet).send({ from: alice }));
 
     relayer = await RelayerHarness.start({
       rollupSetup,
@@ -70,7 +74,7 @@ describe('e2e_epoch_proofs_relayer', () => {
       relayerPrivateKey,
       teeSigner: portal.signer,
       serveProverNode: true,
-      deployment: relayerDeploymentFor(portal, rollupSetup),
+      deployment: relayerDeploymentFor(portal, rollupSetup, { broadcaster: broadcaster.address.toString() }),
       config: {
         readL1RpcUrl: getL1RpcUrl(rollupSetup),
         flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
@@ -96,9 +100,10 @@ describe('e2e_epoch_proofs_relayer', () => {
 
       // One tx holds both withdrawals, so the prefix that the large tip makes profitable to prove holds the tiny one.
       logger.info(`Alice withdraws with proverTip=${TINY_PROVER_TIP} and proverTip=${PROVER_TIP} in one tx`);
+      const finalizationRequestTarget = portal.finalizationRequestTarget(broadcaster);
       const { receipt } = await portal
-        .withdrawOps(alice, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT, 0n, TINY_PROVER_TIP)
-        .withdrawOps(alice, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT, 0n, PROVER_TIP)
+        .withdrawOps(alice, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT, 0n, TINY_PROVER_TIP, { finalizationRequestTarget })
+        .withdrawOps(alice, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT, 0n, PROVER_TIP, { finalizationRequestTarget })
         .submit(alice);
 
       const provenAfter = await retryUntil(

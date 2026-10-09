@@ -89,9 +89,6 @@ describe('buildSwapOnWithdraw', () => {
 
     const { escrow, operation } = buildSwapOnWithdraw(args);
 
-    if (operation.kind !== 'withdraw') {
-      throw new Error('expected a withdraw operation');
-    }
     expect(operation.executor.equals(args.plainWithdrawalExecutor)).toBe(true);
     const payload = decodePlainWithdrawalPayload(operation.userPayload);
     expect(payload.recipient.equals(escrow)).toBe(true);

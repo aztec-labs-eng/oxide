@@ -219,7 +219,7 @@ export class OutboxWatcher {
     const waiting = await this.deps.store.listWaitingL1Operations(L1OperationConditionKind.MessageInOutbox);
     let markedPending = 0;
     for (const operation of waiting) {
-      const status = await this.deps.completion.outboxStatus(operation.l2TxHash);
+      const status = await this.deps.completion.outboxStatus(operation);
       if (status === 'unrecoverable') {
         await this.#drop(operation.operationId, operation.l2TxHash);
         continue;
@@ -243,7 +243,7 @@ export class OutboxWatcher {
       return;
     }
     this.deps.telemetry?.l1OperationOutcome('dropped');
-    this.log.warn('Broadcast tx carries no completable withdrawal; dropping the L1 operation', {
+    this.log.warn('Broadcast carries no completable finalization request; dropping the L1 operation', {
       event: 'l1_operation_dropped',
       cause: 'withdrawal_unrecoverable',
       operationId,

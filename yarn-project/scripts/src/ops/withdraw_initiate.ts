@@ -4,8 +4,11 @@ import { TxHash } from '@aztec-labs/stdlib/tx';
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
+import { buildPlainWithdrawal } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
 import * as ops from '@oxide/oxide-client/l2_operations.js';
-import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
+import { exportFinalizationRequest } from '@oxide/oxide-client/withdrawal_finalization_request.js';
+
+import { writeFile } from 'node:fs/promises';
 
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
 import { syncDeposits } from '../lib/sync_deposits.js';
@@ -52,7 +55,6 @@ async function main() {
   await assertPlainWithdrawalExecutorBinding(ctx.l1Client, deployment);
   await assertPortalTakesNoFundingCut(ctx.l1Client, deployment);
   const from = accounts[fromAlias];
-  const userPayload = encodePlainWithdrawalPayload({ recipient: l1Recipient, relayerTip: processorTip });
 
   console.log(
     `Initiating withdraw of ${amount} from ${fromAlias} → L1 ${l1Recipient.toString()} ` +
@@ -60,27 +62,41 @@ async function main() {
   );
 
   const paymentMethod = await getFundedSponsoredFeePaymentMethod(node, wallet, from.address);
-  const { receipt } = await ops.submit({ wallet, chain: node, paymentMethod }, from.address, {
+  const { receipt, withdrawals } = await ops.submit({ wallet, chain: node, paymentMethod }, from.address, {
     contract: l2Token,
     signer: teeSigner,
     operations: [
-      { kind: 'withdraw', from: from.address, executor: deployment.executor, userPayload, amount, proverTip },
+      buildPlainWithdrawal({
+        from: from.address,
+        executor: deployment.executor,
+        recipient: l1Recipient,
+        relayerTip: processorTip,
+        amount,
+        proverTip,
+      }),
     ],
-    plainWithdrawalExecutor: deployment.executor,
     resolveSpendMetadata: nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),
     resolveDepositSpendMetadata: () => buildSpendMetadataFor(fromAlias, TxHash.zero()),
   });
-  console.log(`  burn tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
-  // Machine-parseable sentinel so orchestrators capture the burn tx hash unambiguously, rather than
+  console.log(`  initiation tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
+  // Machine-parseable sentinel so orchestrators capture the initiation tx hash unambiguously, rather than
   // scraping the first 0x… token from stdout (which would match an account address logged at setup).
-  console.log(`BURN_TX_HASH=${receipt.txHash.toString()}`);
+  console.log(`INITIATION_TX_HASH=${receipt.txHash.toString()}`);
+
+  // A finalizer without the owner's keys needs this finalization request. The owner can also finalize from its
+  // recovery data, the encrypted `WithdrawalRecoveryDataChunk` events, with a fresh PXE.
+  const [withdrawal] = withdrawals;
+  const requestPath = `finalization-request-${receipt.txHash.toString()}-${withdrawal.withdrawalIndex}.json`;
+  await writeFile(requestPath, JSON.stringify(exportFinalizationRequest(withdrawal, l2Token.address), null, 2));
+  console.log(`  finalization request: ${requestPath}`);
 
   console.log('');
-  console.log('Once the burn epoch is proven on L1 (testnet: minutes to an hour), finalize with:');
+  console.log('Once the initiation epoch is proven on L1 (testnet: minutes to an hour), finalize with either of:');
   console.log('');
-  // `withdraw-finalize` requires the withdrawal index because a burn tx may emit multiple `publish_withdrawal`
-  // entries. This script only submitted one, so the index is 0.
-  console.log(`  yarn workspace @oxide/scripts ops:withdraw-finalize ${receipt.txHash.toString()} 0`);
+  console.log(
+    `  yarn workspace @oxide/scripts ops:withdraw-finalize ${fromAlias} ${receipt.txHash.toString()} ${withdrawal.withdrawalIndex}`,
+  );
+  console.log(`  yarn workspace @oxide/scripts ops:withdraw-finalize --finalization-request ${requestPath}`);
 }
 
 main().catch(err => {

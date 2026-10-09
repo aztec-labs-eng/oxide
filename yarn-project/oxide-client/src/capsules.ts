@@ -4,16 +4,16 @@ import { MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX
 import { padArrayEnd } from '@aztec-labs/foundation/collection';
 import { poseidon2Hash } from '@aztec-labs/foundation/crypto/poseidon';
 import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
-import type { EthAddress } from '@aztec-labs/foundation/eth-address';
+import type { BlockHash } from '@aztec-labs/stdlib/block';
 import { Capsule } from '@aztec-labs/stdlib/tx';
 
-import { getUserPayloadHash, getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
-import { decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
-import { K1NoteSignature, OutboxWithdrawal, TEEMetadata } from '@oxide/oxide-lib/types.js';
+import type { K1NoteSignature } from '@oxide/oxide-lib/types.js';
+import { TEEMetadata } from '@oxide/oxide-lib/types.js';
+
+import type { RegisteredSignTokenOperationOutput } from './types.js';
 
 const SEED_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::RANDOMNESS_SEED')]);
 const NOTE_SIGNATURE_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::NOTE_SIGNATURE')]);
-const WITHDRAWAL_SIGNATURE_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::WITHDRAWAL_SIGNATURE')]);
 const STRICT_MODE_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::STRICT_MODE_CAPSULE_SLOT')]);
 const TEE_NOTES_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeNotesCapsuleKey')]);
 const TEE_REQUIRED_NULLIFIERS_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeRequiredNullifiersCapsuleKey')]);
@@ -35,89 +35,29 @@ export async function buildNoteSignatureCapsule(
   return new Capsule(contractAddress, slot, [signature.sLo, signature.sHi, signature.rLo, signature.rHi]);
 }
 
-export async function buildWithdrawalSignatureCapsule(
-  contractAddress: AztecAddress,
-  withdrawal: OutboxWithdrawal,
-  signature: K1NoteSignature,
-): Promise<Capsule> {
-  const contentHash = getWithdrawContentHash(
-    withdrawal.executor,
-    withdrawal.userPayloadHash,
-    withdrawal.amount,
-    withdrawal.proverTip,
-    withdrawal.randomness,
-  );
-  const slot = await poseidon2Hash([WITHDRAWAL_SIGNATURE_CAPSULE_SLOT, contentHash]);
-  return new Capsule(contractAddress, slot, [signature.sLo, signature.sHi, signature.rLo, signature.rHi]);
-}
-
-// -------------------------------------------------------------------------------------------
-// TEMPORARY: plain-executor user payload recovery.
-//
-// Remove this block with:
-// https://linear.app/aztec-labs/issue/OX-1700/solve-user-payload-data-availability
-// -------------------------------------------------------------------------------------------
-
-const PLAIN_EXECUTOR_USER_PAYLOAD_CAPSULE_SLOT = sha256ToField([
-  Buffer.from('OXIDE_TOKEN::PLAIN_EXECUTOR_USER_PAYLOAD'),
-]);
-
-export async function buildPlainExecutorUserPayloadCapsule(
-  contractAddress: AztecAddress,
-  withdrawal: OutboxWithdrawal,
-  recipient: Fr,
-  relayerTip: bigint,
-): Promise<Capsule> {
-  const contentHash = getWithdrawContentHash(
-    withdrawal.executor,
-    withdrawal.userPayloadHash,
-    withdrawal.amount,
-    withdrawal.proverTip,
-    withdrawal.randomness,
-  );
-  const slot = await poseidon2Hash([PLAIN_EXECUTOR_USER_PAYLOAD_CAPSULE_SLOT, contentHash]);
-  return new Capsule(contractAddress, slot, [recipient, new Fr(relayerTip)]);
-}
+const ZERO_SIGNATURE: K1NoteSignature = { sLo: Fr.ZERO, sHi: Fr.ZERO, rLo: Fr.ZERO, rHi: Fr.ZERO };
 
 /**
- * Build the user payload capsule of each plain-executor withdrawal in a tx. Each withdrawal gets the payload whose
- * hash it commits to, so the order of `userPayloads` is not important. Withdrawals through other executors get no
- * capsule.
- *
- * @param withdrawals - The withdrawals of the token operation, in contract-walk order.
- * @param userPayloads - The user payloads of the withdrawals in the tx.
+ * The note signature capsules of a send: the TEE signature of each created note, and a zero signature for each squashed
+ * transient note. The contract still loads a signature for a transient note, but nothing checks it.
  */
-export async function buildPlainExecutorUserPayloadCapsules(
+export function buildNoteSignatureCapsules(
   contractAddress: AztecAddress,
-  withdrawals: OutboxWithdrawal[],
-  userPayloads: Buffer[],
-  plainWithdrawalExecutor: EthAddress | undefined,
+  notes: { createdNotes: { randomness: Fr }[]; squashedTransientNotes: { randomness: Fr }[] },
+  signatures: K1NoteSignature[],
 ): Promise<Capsule[]> {
-  if (!plainWithdrawalExecutor) {
-    return [];
-  }
-  const payloadsByHash = new Map(userPayloads.map(payload => [getUserPayloadHash(payload).toString(), payload]));
-  return await Promise.all(
-    withdrawals
-      .filter(withdrawal => withdrawal.executor.equals(plainWithdrawalExecutor))
-      .map(withdrawal => {
-        const payload = payloadsByHash.get(withdrawal.userPayloadHash.toString());
-        if (!payload) {
-          throw new Error(`No user payload has the user payload hash ${withdrawal.userPayloadHash} of a withdrawal.`);
-        }
-        const { recipient, relayerTip } = decodePlainWithdrawalPayload(payload);
-        return buildPlainExecutorUserPayloadCapsule(contractAddress, withdrawal, recipient.toField(), relayerTip);
-      }),
-  );
+  return Promise.all([
+    ...notes.createdNotes.map((note, i) => buildNoteSignatureCapsule(contractAddress, note.randomness, signatures[i])),
+    ...notes.squashedTransientNotes.map(note =>
+      buildNoteSignatureCapsule(contractAddress, note.randomness, ZERO_SIGNATURE),
+    ),
+  ]);
 }
 
-// ----------------------------------- end TEMPORARY -----------------------------------------
-
 /**
- * Strict-mode capsule: when present, the contract aborts if a per-note signature
- * capsule is missing instead of silently substituting zeros. Attach this on tx
- * submission so a misconfigured TEE flow fails loudly; omit it on the pre-submit
- * simulate that we use to collect offchain effects (signatures aren't known yet).
+ * Strict-mode capsule: when present, the contract aborts if a per-note signature capsule is missing instead of
+ * silently substituting zeros. Attach this on tx submission so a misconfigured TEE flow fails loudly; omit it on the
+ * pre-submit simulate that we use to collect offchain effects (signatures aren't known yet).
  */
 export function buildStrictModeCapsule(contractAddress: AztecAddress): Capsule {
   return new Capsule(contractAddress, STRICT_MODE_CAPSULE_SLOT, [Fr.ONE]);
@@ -149,4 +89,21 @@ export function buildTeeWithdrawalMessageHashesCapsule(
     ...padArrayEnd(withdrawalMessageHashes, Fr.zero(), MAX_L2_TO_L1_MSGS_PER_TX),
     new Fr(withdrawalMessageHashes.length),
   ]);
+}
+
+/** The capsules of the `publish_da` call: the DA components that the TEE signed, and its metadata. */
+export function buildPublishDaCapsules(
+  contractAddress: AztecAddress,
+  signOutput: RegisteredSignTokenOperationOutput,
+  anchorBlockHash: BlockHash,
+): Capsule[] {
+  return [
+    buildTeeNotesCapsule(contractAddress, signOutput.teeNotes),
+    buildTeeRequiredNullifiersCapsule(contractAddress, signOutput.requiredNullifiers),
+    buildTeeMetadataCapsule(
+      contractAddress,
+      TEEMetadata.fromPublicKey(signOutput.publicKey, anchorBlockHash, new Fr(signOutput.registrationLeafIndex)),
+    ),
+    buildTeeWithdrawalMessageHashesCapsule(contractAddress, signOutput.withdrawalMessageHashes),
+  ];
 }

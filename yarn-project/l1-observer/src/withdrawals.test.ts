@@ -1,20 +1,15 @@
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
-import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
-import {
-  type PublishedWithdrawal,
-  computeSiloedWithdrawalTag,
-  computeWithdrawalId,
-  computeWithdrawalMessageHash,
-} from '@oxide/oxide-lib/published_withdrawal.js';
+import { computeSiloedWithdrawalMessageHashesTag } from '@oxide/oxide-lib/da_extractors.js';
+import { computeWithdrawalId } from '@oxide/oxide-lib/hash.js';
 
 import { describe, expect, it } from '@jest/globals';
 import type { Hex, PublicClient } from 'viem';
 
 import type { ObserverNode } from './aztec_node.js';
-import { L2_TOKEN, PORTAL, blockData, entry, manifestOf } from './test_helpers.js';
+import { L2_TOKEN, blockData, entry, manifestOf } from './test_helpers.js';
 import { readUnclaimedWithdrawals } from './withdrawals.js';
 
 const NOW = 1_700_000_000;
@@ -23,22 +18,22 @@ const CONFIG = { lookbackBlocks: 20_000, stuckAfterSeconds: 7_200 };
 const l2Token = AztecAddress.fromStringUnsafe(L2_TOKEN);
 
 describe('readUnclaimedWithdrawals', () => {
-  it('counts the proven burns that are unspent on the portal and older than the threshold', async () => {
-    const claimed = await burn({ amount: 5n, age: 10_000 });
-    const young = await burn({ amount: 7n, age: 600 });
-    const stuck = await burn({ amount: 11n, age: 9_000 });
-    const older = await burn({ amount: 13n, age: 12_000 });
+  it('counts the proven withdrawals that are unspent on the portal and older than the threshold', async () => {
+    const claimed = await initiation({ withdrawals: 1, age: 10_000 });
+    const young = await initiation({ withdrawals: 1, age: 600 });
+    const stuck = await initiation({ withdrawals: 2, age: 9_000 });
+    const older = await initiation({ withdrawals: 1, age: 12_000 });
     const node = fakeNode([claimed.log, young.log, stuck.log, older.log]);
 
     const { value: result } = await readUnclaimedWithdrawals({
-      client: fakeClient({ spent: [claimed.withdrawalId] }) as unknown as PublicClient,
+      client: fakeClient({ spent: [claimed.withdrawalIds[0], stuck.withdrawalIds[1]] }) as unknown as PublicClient,
       manifest: manifestOf([entry()]),
       nodes: new Map([['v1', node]]),
       config: CONFIG,
       nowSeconds: NOW,
     });
 
-    expect([...result]).toEqual([['v1', { count: 2, volume: 24n, oldestAgeSeconds: 12_000 }]]);
+    expect([...result]).toEqual([['v1', { count: 2, oldestAgeSeconds: 12_000 }]]);
     expect(node.queries).toEqual([{ fromBlock: 1, toBlock: PROVEN_TIP + 1, tag: await tagOf(l2Token) }]);
   });
 
@@ -53,52 +48,21 @@ describe('readUnclaimedWithdrawals', () => {
       nowSeconds: NOW,
     });
 
-    expect([...result]).toEqual([['v1', { count: 0, volume: 0n, oldestAgeSeconds: 0 }]]);
+    expect([...result]).toEqual([['v1', { count: 0, oldestAgeSeconds: 0 }]]);
     expect(node.queries).toEqual([{ fromBlock: 1, toBlock: 61, tag: await tagOf(l2Token) }]);
   });
 });
 
 function tagOf(token: AztecAddress): Promise<Fr> {
-  return computeSiloedWithdrawalTag(token);
+  return computeSiloedWithdrawalMessageHashesTag(token);
 }
 
-async function burn(args: { amount: bigint; age: number }) {
-  const withdrawal: PublishedWithdrawal = {
-    executor: EthAddress.random(),
-    userPayloadHash: Fr.random(),
-    amount: args.amount,
-    proverTip: 0n,
-    randomness: Fr.random(),
-    recipient: EthAddress.random(),
-    relayerTip: 0n,
-    signature: { sLo: Fr.ZERO, sHi: Fr.ZERO, rLo: Fr.ZERO, rHi: Fr.ZERO },
-  };
+async function initiation(args: { withdrawals: number; age: number }) {
   const txHash = TxHash.random();
-  const messageHash = computeWithdrawalMessageHash({
-    withdrawal,
-    l2Token,
-    portal: EthAddress.fromString(PORTAL),
-    rollupVersion: 3n,
-    chainId: 11155111n,
-  });
-  const w = withdrawal;
-  const logData = [
-    await tagOf(l2Token),
-    w.executor.toField(),
-    w.userPayloadHash,
-    new Fr(w.amount),
-    new Fr(w.proverTip),
-    w.randomness,
-    w.recipient.toField(),
-    new Fr(w.relayerTip),
-    w.signature.sLo,
-    w.signature.sHi,
-    w.signature.rLo,
-    w.signature.rHi,
-  ];
+  const messageHashes = Array.from({ length: args.withdrawals }, () => Fr.random());
   return {
-    withdrawalId: computeWithdrawalId(txHash, messageHash).toString() as Hex,
-    log: { logData, blockTimestamp: BigInt(NOW - args.age), txHash },
+    withdrawalIds: messageHashes.map(hash => computeWithdrawalId(txHash, hash).toString() as Hex),
+    log: { logData: [await tagOf(l2Token), ...messageHashes], blockTimestamp: BigInt(NOW - args.age), txHash },
   };
 }
 

@@ -11,7 +11,6 @@ import { type CheckOutcome, runCheck } from './checks.js';
 import {
   type DeploymentManifest,
   type PortalTokens,
-  portalToken,
   readManifest,
   readPortalTokens,
   singleAddress,
@@ -50,9 +49,6 @@ export async function handler(): Promise<void> {
     l2,
     serviceVersion: config.serviceVersion,
     defaultToken: singleAddress(manifest, 'token'),
-    tokenByLabel: new Map(
-      manifest.deployments.map(deployment => [deployment.label, portalToken(portalTokens, deployment.portal)]),
-    ),
   });
 }
 
@@ -158,13 +154,12 @@ export async function publishMetrics(args: {
   l2: L2Checks;
   serviceVersion: string;
   defaultToken: Address;
-  tokenByLabel: Map<string, Address>;
 }): Promise<void> {
   const telemetry = await initTelemetry({ serviceName: SERVICE_NAME, serviceVersion: args.serviceVersion });
   const meter = telemetry.getMeter(SERVICE_NAME);
   recordSnapshotMetrics(meter, args.stats);
   recordEventMetrics(meter, { events: args.events, stats: args.stats, defaultToken: args.defaultToken });
-  recordL2Metrics(meter, args.l2, { stats: args.stats, tokenByLabel: args.tokenByLabel });
+  recordL2Metrics(meter, args.l2);
   await telemetry.flush();
 }
 
@@ -212,12 +207,7 @@ function recordEventMetrics(meter: Meter, args: { events: L1EventStats; stats: L
   }
 }
 
-function recordL2Metrics(
-  meter: Meter,
-  l2: L2Checks,
-  args: { stats: L1Stats; tokenByLabel: Map<string, Address> },
-): void {
-  const { stats, tokenByLabel } = args;
+function recordL2Metrics(meter: Meter, l2: L2Checks): void {
   for (const [label, tips] of l2.tips.value ?? []) {
     meter.createGauge(Metrics.L1_OBSERVER_L2_PROVEN_TIP_AGE).record(tips.provenAgeSeconds, labelAttributes(label));
     meter
@@ -230,13 +220,6 @@ function recordL2Metrics(
   }
   for (const [label, withdrawals] of l2.withdrawals.value ?? []) {
     meter.createGauge(Metrics.L1_OBSERVER_WITHDRAWAL_UNCLAIMED).record(withdrawals.count, labelAttributes(label));
-    const token = tokenStats(stats, requiredLabelToken(tokenByLabel, label));
-    meter
-      .createGauge(Metrics.L1_OBSERVER_WITHDRAWAL_UNCLAIMED_VOLUME)
-      .record(formatTokenAmount(withdrawals.volume, token.decimals), {
-        ...labelAttributes(label),
-        [Attributes.L1_OBSERVER_TOKEN_SYMBOL.name]: token.symbol,
-      });
     meter
       .createGauge(Metrics.L1_OBSERVER_WITHDRAWAL_UNCLAIMED_OLDEST_AGE)
       .record(withdrawals.oldestAgeSeconds, labelAttributes(label));
@@ -268,14 +251,6 @@ function tokenStats(stats: L1Stats, address: Address): L1TokenStats {
   const token = stats.tokens.find(candidate => candidate.address === address);
   if (token === undefined) {
     throw new Error(`no token metadata was read for ${address}`);
-  }
-  return token;
-}
-
-function requiredLabelToken(tokens: Map<string, Address>, label: string): Address {
-  const token = tokens.get(label);
-  if (token === undefined) {
-    throw new Error(`no token was read for deployment ${label}`);
   }
   return token;
 }

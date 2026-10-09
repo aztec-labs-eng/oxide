@@ -18,10 +18,11 @@ use compressed_string::FieldCompressedString;
 use oxide_lib::constants::{BALANCES_STORAGE_SLOT, TOKEN_UPDATE_DELAY};
 
 global TRANSFER_META_LEN: u32 = OxideToken::TRANSFER_META_LEN;
-global WITHDRAW_META_LEN: u32 = OxideToken::WITHDRAW_META_LEN;
 
 pub global MAX_NOTE_AMOUNT: u128 = 2_583_000_000_000_000_000_000;
 global OVER_CAP: u128 = MAX_NOTE_AMOUNT + 1;
+
+global EMPTY_CHUNK: [Field; MAX_EVENT_SERIALIZED_LEN] = [0; MAX_EVENT_SERIALIZED_LEN];
 
 #[test]
 fn storage_layout_matches_shared_slots() {
@@ -50,19 +51,8 @@ fn transfer_event_serialized_format() {
 }
 
 #[test]
-fn withdraw_event_fills_private_event_capacity() {
-    assert_eq(<OxideToken::Withdraw as Serialize>::N, MAX_EVENT_SERIALIZED_LEN);
-}
-
-#[test]
-fn withdraw_event_serialized_format() {
-    let event = OxideToken::Withdraw {
-        from: AztecAddress::from_field(1),
-        executor: EthAddress::from_field(2),
-        amount: 3,
-        meta: [4, 5, 6, 7, 8, 9, 10],
-    };
-    assert_eq(event.serialize(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+fn withdrawal_recovery_data_chunk_fills_private_event_capacity() {
+    assert_eq(<OxideToken::WithdrawalRecoveryDataChunk as Serialize>::N, MAX_EVENT_SERIALIZED_LEN);
 }
 
 unconstrained fn default_immutables() -> OxideTokenImmutables {
@@ -132,17 +122,14 @@ unconstrained fn withdraw_over_cap_is_rejected() {
     let (env, token, alice, _bob) = setup();
     let _ = env.call_private(
         alice,
-        OxideToken::at(token).withdraw(alice, EthAddress::from_field(1), 0, OVER_CAP, 0, [0; WITHDRAW_META_LEN], 0),
+        OxideToken::at(token).withdraw(alice, EthAddress::from_field(1), 0, OVER_CAP, 0, EMPTY_CHUNK, 0),
     );
 }
 
 #[test(should_fail_with = "withdraw executor zero")]
 unconstrained fn withdraw_zero_executor_is_rejected() {
     let (env, token, alice, _bob) = setup();
-    let _ = env.call_private(
-        alice,
-        OxideToken::at(token).withdraw(alice, EthAddress::zero(), 0, 1, 0, [0; WITHDRAW_META_LEN], 0),
-    );
+    let _ = env.call_private(alice, OxideToken::at(token).withdraw(alice, EthAddress::zero(), 0, 1, 0, EMPTY_CHUNK, 0));
 }
 
 #[test(should_fail_with = "prover tip exceeds amount")]
@@ -150,7 +137,7 @@ unconstrained fn withdraw_excess_prover_tip_is_rejected() {
     let (env, token, alice, _bob) = setup();
     let _ = env.call_private(
         alice,
-        OxideToken::at(token).withdraw(alice, EthAddress::from_field(1), 0, 1, 2, [0; WITHDRAW_META_LEN], 0),
+        OxideToken::at(token).withdraw(alice, EthAddress::from_field(1), 0, 1, 2, EMPTY_CHUNK, 0),
     );
 }
 
@@ -181,7 +168,9 @@ unconstrained fn transfer_self_with_nonzero_nonce_is_rejected() {
 #[test(should_fail_with = "Balance too low")]
 unconstrained fn withdraw_on_behalf_of_other_with_authwit() {
     let (env, token, alice, bob) = setup_with_authwit_account();
-    let call = OxideToken::at(token).withdraw(alice, EthAddress::from_field(1), 0, 100, 0, [0; WITHDRAW_META_LEN], 1);
+    // Nonzero recovery data chunk so the authwit hash provably covers it.
+    let chunk = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    let call = OxideToken::at(token).withdraw(alice, EthAddress::from_field(1), 0, 100, 0, chunk, 1);
     add_private_authwit_from_call(env, alice, bob, call);
     let _ = env.call_private_opts(bob, CallPrivateOptions::new().with_additional_scopes([alice]), call);
 }
@@ -189,7 +178,7 @@ unconstrained fn withdraw_on_behalf_of_other_with_authwit() {
 #[test(should_fail_with = "Unknown auth witness for message hash")]
 unconstrained fn withdraw_on_behalf_of_other_without_authwit() {
     let (env, token, alice, bob) = setup_with_authwit_account();
-    let call = OxideToken::at(token).withdraw(alice, EthAddress::from_field(1), 0, 100, 0, [0; WITHDRAW_META_LEN], 1);
+    let call = OxideToken::at(token).withdraw(alice, EthAddress::from_field(1), 0, 100, 0, EMPTY_CHUNK, 1);
     let _ = env.call_private_opts(bob, CallPrivateOptions::new().with_additional_scopes([alice]), call);
 }
 

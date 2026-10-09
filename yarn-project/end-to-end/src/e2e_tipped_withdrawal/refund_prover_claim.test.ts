@@ -37,7 +37,7 @@ describe('Refund prover claim', () => {
     async () => {
       const portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
-      // Start from a clean epoch boundary so the burn lands early in a fresh 32-slot epoch, leaving
+      // Start from a clean epoch boundary so the initiation lands early in a fresh 32-slot epoch, leaving
       // room to advance more checkpoints before the epoch ends.
       await rollupSetup.context.cheatCodes.rollup.advanceToNextEpoch();
       await rollupSetup.context.cheatCodes.rollup.markAsProven();
@@ -47,30 +47,30 @@ describe('Refund prover claim', () => {
 
       const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP);
       const receipt = initiation.receipt;
-      const burnBlock = await rollupSetup.context.aztecNode.getBlock(receipt.blockNumber!);
-      const burnCheckpoint = burnBlock!.checkpointNumber;
+      const initiationBlock = await rollupSetup.context.aztecNode.getBlock(receipt.blockNumber!);
+      const initiationCheckpoint = initiationBlock!.checkpointNumber;
 
-      // Add later checkpoints in the same epoch so the freeze snapshots strictly after the burn.
+      // Add later checkpoints in the same epoch so the freeze snapshots strictly after the initiation.
       await rollupSetup.advanceL2Block(2);
 
-      // Prove the epoch (covers the burn and the later blocks) and freeze at the proven tip.
+      // Prove the epoch (covers the initiation and the later blocks) and freeze at the proven tip.
       await rollupSetup.waitForReceiptProven(receipt);
       const freezeArchiveRoot = await portal.freeze();
 
-      // Precondition: the freeze checkpoint must sit strictly after the burn's checkpoint in the same
+      // Precondition: the freeze checkpoint must sit strictly after the initiation's checkpoint in the same
       // epoch — it's what this test is for.
       const freezeCheckpoint = await portal.portal.getFreezeCheckpointNumber();
       const freezeEpoch = await portal.portal.getFreezeEpochNumber();
-      const burnEpoch = await rollupSetup.rollup.getEpochNumberForCheckpoint(burnCheckpoint);
-      expect(Number(freezeCheckpoint)).toBeGreaterThan(Number(burnCheckpoint));
-      expect(Number(freezeEpoch)).toBe(Number(burnEpoch));
+      const initiationEpoch = await rollupSetup.rollup.getEpochNumberForCheckpoint(initiationCheckpoint);
+      expect(Number(freezeCheckpoint)).toBeGreaterThan(Number(initiationCheckpoint));
+      expect(Number(freezeEpoch)).toBe(Number(initiationEpoch));
 
       logger.info('Building freeze-epoch prover claim for the earlier-checkpoint withdrawal');
-      const { prover, claim } = await buildProverClaimFor(rollupSetup, portal, receipt, freezeArchiveRoot);
+      const { prover, claim } = await buildProverClaimFor(rollupSetup, portal, initiation, freezeArchiveRoot);
       const proverBalanceBefore = await portal.getPublicTokenBalance(prover);
 
-      // The claim must carry the burn's own checkpoint, not the freeze snapshot's.
-      expect(Number(claim.checkpointNumber)).toBe(Number(burnCheckpoint));
+      // The claim must carry the initiation's own checkpoint, not the freeze snapshot's.
+      expect(Number(claim.checkpointNumber)).toBe(Number(initiationCheckpoint));
 
       await claimProverTips(rollupSetup, portal, prover, [claim]);
 

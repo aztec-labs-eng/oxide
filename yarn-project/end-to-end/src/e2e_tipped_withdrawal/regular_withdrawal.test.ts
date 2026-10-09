@@ -1,8 +1,8 @@
 import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
-import type { TxReceipt } from '@aztec-labs/stdlib/tx';
 
+import type { SubmitResult } from '@oxide/oxide-client/l2_operations.js';
 import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
 
 import { jest } from '@jest/globals';
@@ -26,7 +26,7 @@ describe('Regular withdrawal', () => {
   let portal: Portal;
   let alice: AztecAddress;
   let relayerAddress: EthAddress;
-  let receipt: TxReceipt;
+  let initiation: SubmitResult;
   let archiveRoot: Fr;
   let bobBalanceBefore: bigint;
   let relayerBalanceBefore: bigint;
@@ -50,13 +50,12 @@ describe('Regular withdrawal', () => {
     logger.info(
       `Alice initiates a withdraw of ${DEPOSIT_AMOUNT} with relayerTip=${RELAYER_TIP}, proverTip=${PROVER_TIP}`,
     );
-    const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, RELAYER_TIP, PROVER_TIP);
+    initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, RELAYER_TIP, PROVER_TIP);
     const effect = await rollupSetup.context.aztecNode.getTxEffect(initiation.receipt.txHash);
     const messageHash = computeWithdrawMessageHash(portal.portalDomain, initiation.tokenOperation.withdrawals[0]);
     expect(effect?.data.l2ToL1Msgs.map(message => message.toString())).toContain(messageHash.toString());
     await rollupSetup.waitForReceiptProven(initiation.receipt);
-    receipt = initiation.receipt;
-    archiveRoot = await rollupSetup.getArchiveRootForReceipt(receipt);
+    archiveRoot = await rollupSetup.getArchiveRootForReceipt(initiation.receipt);
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());
@@ -65,7 +64,7 @@ describe('Regular withdrawal', () => {
     'pays the L1 recipient and the relayer tip recipient',
     async () => {
       logger.info('Finalising on L1 through OxidePortal.withdraw');
-      await portal.completeWithdrawPublished(receipt.txHash, 0, { archiveRoot });
+      await portal.completeWithdraw(initiation, 0, { archiveRoot });
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(NET_AMOUNT);
       expect((await portal.getPublicTokenBalance(relayerAddress)) - relayerBalanceBefore).toBe(RELAYER_TIP);
@@ -78,7 +77,7 @@ describe('Regular withdrawal', () => {
     'releases the escrowed prover tip through Portal',
     async () => {
       logger.info('Resolving prover address + proof length from rollup events / hasSubmitted');
-      const { prover, claim } = await buildProverClaimFor(rollupSetup, portal, receipt, archiveRoot);
+      const { prover, claim } = await buildProverClaimFor(rollupSetup, portal, initiation, archiveRoot);
       const proverBalanceBefore = await portal.getPublicTokenBalance(prover);
 
       logger.info(`Claiming the prover tip for ${prover.toString()}`);

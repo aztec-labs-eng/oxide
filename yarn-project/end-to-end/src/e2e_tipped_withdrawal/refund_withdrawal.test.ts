@@ -1,7 +1,8 @@
 import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
-import type { TxReceipt } from '@aztec-labs/stdlib/tx';
+
+import type { SubmitResult } from '@oxide/oxide-client/l2_operations.js';
 
 import { jest } from '@jest/globals';
 
@@ -24,7 +25,7 @@ describe('Refund withdrawal', () => {
   let portal: Portal;
   let alice: AztecAddress;
   let relayerAddress: EthAddress;
-  let receipt: TxReceipt;
+  let initiation: SubmitResult;
   let freezeArchiveRoot: Fr;
   let bobBalanceBefore: bigint;
   let relayerBalanceBefore: bigint;
@@ -48,9 +49,8 @@ describe('Refund withdrawal', () => {
     logger.info(
       `Alice initiates a withdraw of ${DEPOSIT_AMOUNT} with relayerTip=${RELAYER_TIP}, proverTip=${PROVER_TIP}`,
     );
-    const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, RELAYER_TIP, PROVER_TIP);
+    initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, RELAYER_TIP, PROVER_TIP);
     await rollupSetup.waitForReceiptProven(initiation.receipt);
-    receipt = initiation.receipt;
 
     logger.info('Freezing the Portal — this epoch now finalises against the freeze archive');
     freezeArchiveRoot = await portal.freeze();
@@ -62,7 +62,7 @@ describe('Refund withdrawal', () => {
     'pays the L1 recipient and the relayer tip recipient',
     async () => {
       logger.info('Finalising on L1 through OxidePortal.withdraw against the freeze archive');
-      await portal.completeWithdrawPublished(receipt.txHash, 0, { archiveRoot: freezeArchiveRoot });
+      await portal.completeWithdraw(initiation, 0, { archiveRoot: freezeArchiveRoot });
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(NET_AMOUNT);
       expect((await portal.getPublicTokenBalance(relayerAddress)) - relayerBalanceBefore).toBe(RELAYER_TIP);
@@ -75,7 +75,7 @@ describe('Refund withdrawal', () => {
     'releases the escrowed prover tip through Portal',
     async () => {
       logger.info('Resolving prover address + proof length from rollup events / hasSubmitted');
-      const { prover, claim } = await buildProverClaimFor(rollupSetup, portal, receipt, freezeArchiveRoot);
+      const { prover, claim } = await buildProverClaimFor(rollupSetup, portal, initiation, freezeArchiveRoot);
       const proverBalanceBefore = await portal.getPublicTokenBalance(prover);
 
       logger.info(`Claiming the freeze-epoch prover tip for ${prover.toString()}`);

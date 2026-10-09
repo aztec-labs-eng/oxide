@@ -1,46 +1,30 @@
 import { RollupContract } from '@aztec-labs/ethereum/contracts/rollup';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
-import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
-import { fetchPublishedWithdrawals } from '@oxide/oxide-client/published_withdrawal.js';
-import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
-import { encodePlainRelayerPayload, encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
+import { encodePlainRelayerPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
+
+import { loadSelectedWithdrawal, parseWithdrawalSelection } from '../lib/recovered_withdrawal.js';
 
 async function main() {
-  const burnTxHashStr = process.argv[2];
-  const withdrawalIndexStr = process.argv[3];
-  if (!burnTxHashStr || withdrawalIndexStr === undefined) {
-    throw new Error(
-      'Usage: yarn workspace @oxide/scripts ops:withdraw-pending-message <burn-tx-hash> <withdrawal-index>\n' +
-        '  <withdrawal-index> selects which `publish_withdrawal` entry to finalize on a burn tx that ' +
-        'emitted multiple withdrawals. Use 0 for the only/first withdrawal.',
-    );
-  }
-  const burnTxHash = TxHash.fromString(burnTxHashStr);
-  const withdrawalIndex = Number.parseInt(withdrawalIndexStr, 10);
-  if (!Number.isInteger(withdrawalIndex) || withdrawalIndex < 0) {
-    throw new Error(`withdrawal-index must be a non-negative integer, got: ${withdrawalIndexStr}`);
-  }
-
-  const { node, info, l1Client, teeSigner, portal, l2Token } = await setupContext({
+  const selection = parseWithdrawalSelection(process.argv.slice(2));
+  const { node, info, l1Client, teeSigner, portal, l2Token, wallet, accounts } = await setupContext({
+    aliases: selection.kind === 'wallet' ? [selection.ownerAlias] : [],
     tee: true,
     portal: true,
     l2Token: true,
   });
-  const { withdrawals } = await fetchPublishedWithdrawals(node, burnTxHash, l2Token.address);
-  const withdrawal = withdrawals[withdrawalIndex];
-  if (!withdrawal) {
-    throw new Error(`withdrawal-index ${withdrawalIndex} is not published by tx ${burnTxHashStr}`);
-  }
-  const userPayload = encodePlainWithdrawalPayload({
-    recipient: withdrawal.recipient,
-    relayerTip: withdrawal.relayerTip,
+  const withdrawal = await loadSelectedWithdrawal(selection, {
+    chain: node,
+    portal,
+    l2Token: l2Token.address,
+    wallet,
+    owner: selection.kind === 'wallet' ? accounts[selection.ownerAlias].address : undefined,
   });
-  if (!getUserPayloadHash(userPayload).equals(withdrawal.userPayloadHash)) {
-    throw new Error(`withdrawal-index ${withdrawalIndex} has an invalid user payload hash`);
-  }
+  const initiationTxHash = withdrawal.txHash;
+  const initiationTxHashStr = initiationTxHash.toString();
+  const withdrawalIndex = withdrawal.withdrawalIndex;
   const relayerPayload = encodePlainRelayerPayload({
     tipRecipient: EthAddress.fromString(l1Client.account.address),
     withdrawalSubsidy: EthAddress.ZERO,
@@ -52,48 +36,42 @@ async function main() {
     );
   }
 
-  const burnReceipt = await node.getTxReceipt(burnTxHash);
-  if (burnReceipt.blockNumber === undefined) {
-    throw new Error(`Burn tx ${burnTxHashStr} has no blockNumber yet; was it mined?`);
+  const initiationReceipt = await node.getTxReceipt(initiationTxHash);
+  if (initiationReceipt.blockNumber === undefined) {
+    throw new Error(`Initiation tx ${initiationTxHashStr} has no blockNumber yet; was it mined?`);
   }
 
-  // Verify the burn block was included in the freeze epoch.
+  // Verify the initiation block was included in the freeze epoch.
   const freezeCheckpoint = await portal.getFreezeCheckpointNumber();
   const freezeEpoch = await portal.getFreezeEpochNumber();
-  const burnBlock = await node.getBlock(burnReceipt.blockNumber);
-  if (!burnBlock) {
-    throw new Error(`Could not fetch burn block ${burnReceipt.blockNumber}`);
+  const initiationBlock = await node.getBlock(initiationReceipt.blockNumber);
+  if (!initiationBlock) {
+    throw new Error(`Could not fetch initiation block ${initiationReceipt.blockNumber}`);
   }
   const rollup = new RollupContract(l1Client, info.l1ContractAddresses.rollupAddress.toString());
-  const burnEpoch = await rollup.getEpochNumberForCheckpoint(burnBlock.checkpointNumber);
-  if (BigInt(burnEpoch) < BigInt(freezeEpoch)) {
+  const initiationEpoch = await rollup.getEpochNumberForCheckpoint(initiationBlock.checkpointNumber);
+  if (BigInt(initiationEpoch) < BigInt(freezeEpoch)) {
     throw new Error(
-      `Burn block ${burnReceipt.blockNumber} is in epoch ${burnEpoch}, before the freeze epoch ${freezeEpoch}. ` +
+      `Initiation block ${initiationReceipt.blockNumber} is in epoch ${initiationEpoch}, before the freeze epoch ${freezeEpoch}. ` +
         `Pre-freeze epochs have fixed roots — finalise them with ops:withdraw-finalize.`,
     );
   }
-  if (BigInt(burnEpoch) > BigInt(freezeEpoch)) {
+  if (BigInt(initiationEpoch) > BigInt(freezeEpoch)) {
     throw new Error(
-      `Burn block ${burnReceipt.blockNumber} is in epoch ${burnEpoch}, after the freeze epoch ${freezeEpoch}; that state was discarded at freeze.`,
+      `Initiation block ${initiationReceipt.blockNumber} is in epoch ${initiationEpoch}, after the freeze epoch ${freezeEpoch}; that state was discarded at freeze.`,
     );
   }
-  if (burnBlock.checkpointNumber > freezeCheckpoint) {
+  if (initiationBlock.checkpointNumber > freezeCheckpoint) {
     throw new Error(
-      `Burn block ${burnReceipt.blockNumber} is in checkpoint ${burnBlock.checkpointNumber}, past the freeze checkpoint ${freezeCheckpoint}. ` +
-        `Frozen withdrawals can only finalise burns that were proven before the freeze.`,
+      `Initiation block ${initiationReceipt.blockNumber} is in checkpoint ${initiationBlock.checkpointNumber}, past the freeze checkpoint ${freezeCheckpoint}. ` +
+        `Frozen withdrawals can only finalise initiations that were proven before the freeze.`,
     );
   }
 
   console.log(`Submitting frozen Portal.withdraw on L1 (withdrawal index ${withdrawalIndex})...`);
-  const { txHash } = await l1Ops.withdrawPublished(
+  const { txHash } = await l1Ops.withdraw(
     { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
-    {
-      txHash: burnTxHash,
-      withdrawalIndex,
-      archiveRoot: await portal.getFreezeArchive(),
-      userPayload,
-      relayerPayload,
-    },
+    { withdrawal, archiveRoot: await portal.getFreezeArchive(), relayerPayload },
     { waitForReceipt: true },
   );
   console.log(`Done. L1 frozen withdraw tx: ${txHash}`);

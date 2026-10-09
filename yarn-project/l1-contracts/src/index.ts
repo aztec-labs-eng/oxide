@@ -60,7 +60,6 @@ export {
   type ExecutorCall,
   encodeExecutorCall,
   OxidePortalContract,
-  encodeWithdrawalBroadcast,
 } from './oxide_portal.js';
 export { type PortalArgs, PortalFactoryContract } from './portal_factory.js';
 export { type TEEKeys, TeeRegistryContract } from './tee_registry.js';

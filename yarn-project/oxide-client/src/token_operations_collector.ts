@@ -269,6 +269,71 @@ export async function buildTokenOperation(
   };
 }
 
+/**
+ * Resolve the deposit witnesses and the spend metadata of the collected effects, then build the token operation. A
+ * resolver is required only when the effects contain what it resolves.
+ */
+export async function hydrateTokenOperation(
+  chain: AnchoredNodeReads,
+  args: {
+    tokenAddress: AztecAddress;
+    teeRegistry: EthAddress;
+    anchorBlockHeader: BlockHeader;
+    collected: CollectedAccountingEffects;
+    resolveSpendMetadata?: SpendMetadataResolver;
+    resolveDepositSpendMetadata?: DepositSpendMetadataResolver;
+  },
+): Promise<TokenOperation> {
+  const { collected, resolveSpendMetadata, resolveDepositSpendMetadata } = args;
+  const anchorBlockHash = await args.anchorBlockHeader.hash();
+
+  if (collected.deposits.length > 0 && !resolveDepositSpendMetadata) {
+    throw new Error(
+      `submit: produced ${collected.deposits.length} deposit spend(s) but no resolveDepositSpendMetadata was supplied`,
+    );
+  }
+  const deposits: SpentDeposit[] = [];
+  for (const spent of collected.deposits) {
+    const witness = await chain.getL1ToL2MessageMembershipWitness(anchorBlockHash, spent.messageHash);
+    if (!witness) {
+      throw new Error(`No L1->L2 membership witness for deposit message ${spent.messageHash}`);
+    }
+    const [witnessLeafIndex, siblingPath] = witness;
+    if (witnessLeafIndex !== spent.inboxIndex) {
+      throw new Error(
+        `Deposit witness leaf index ${witnessLeafIndex} does not match deposit effect leaf index ${spent.inboxIndex}`,
+      );
+    }
+    const metadata = await resolveDepositSpendMetadata!(spent.recipient);
+    deposits.push({
+      recipient: spent.recipient,
+      recipientAddressPreimage: metadata.ownerAddressPreimage,
+      masterNullifierHidingKey: metadata.masterNullifierHidingKey,
+      amount: spent.amount,
+      sharedSecretSalt: spent.sharedSecretSalt,
+      messageLeafIndex: spent.inboxIndex,
+      siblingPath: siblingPath.toTuple(),
+    });
+  }
+
+  if (collected.nullifiedNotes.length > 0 && !resolveSpendMetadata) {
+    throw new Error(
+      `submit: produced ${collected.nullifiedNotes.length} nullified note(s) but no resolveSpendMetadata was supplied`,
+    );
+  }
+  const spendMetadata = await Promise.all(collected.nullifiedNotes.map(nullified => resolveSpendMetadata!(nullified)));
+
+  return await buildTokenOperation(
+    chain,
+    args.tokenAddress,
+    args.teeRegistry,
+    args.anchorBlockHeader,
+    collected,
+    spendMetadata,
+    { deposits },
+  );
+}
+
 const NULLIFICATION_EFFECT_LEN = 14;
 const INSERTION_EFFECT_LEN = 6;
 const WITHDRAWAL_EFFECT_LEN = 7;

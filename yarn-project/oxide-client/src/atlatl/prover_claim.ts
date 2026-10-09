@@ -1,54 +1,43 @@
 import type { Fr } from '@aztec-labs/aztec.js/fields';
-import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import type { ProverClaim } from '@oxide/l1-contracts/oxide_portal.js';
-import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
 
 import type { Hex } from 'viem';
 
 import { resolveArchive } from '../archive_ref.js';
 import type { L1SubmitContext } from '../types.js';
-import { computeProverClaimWitness, fromPublished, signWithdrawFinalization } from '../utils/withdrawal.js';
+import { computeProverClaimWitness, resolveWithdrawalInputs, signWithdrawFinalization } from '../utils/withdrawal.js';
+import type { WithdrawalInTx } from '../withdrawal_in_tx.js';
 
-/** Build a Portal `claimProverTips` request for a single withdrawal published in `txHash`'s burn tx.
- *  `withdrawalIndex` selects which `publish_withdrawal` log entry to claim. `archiveRoot` anchors the
- *  TEE finalization signature — any proven checkpoint whose archive covers the burn. `proofLength` is
- *  the shortest proof that proves the checkpoint containing the burn tx. */
+/** Build a Portal `claimProverTips` request for one withdrawal (for example a relay request), verified
+ *  against its source tx. `archiveRoot` anchors the TEE finalization signature — any proven checkpoint whose archive
+ *  covers the initiation. `proofLength` is the shortest proof that proves the checkpoint of the initiation tx. */
 export async function buildProverClaim(
   ctx: L1SubmitContext,
   args: {
-    txHash: TxHash;
+    withdrawal: WithdrawalInTx;
     archiveRoot: Fr;
-    withdrawalIndex: number;
     proofLength: bigint;
   },
 ): Promise<ProverClaim> {
-  const inputs = await fromPublished(ctx.chain, args.txHash, args.withdrawalIndex, ctx.l2Token);
+  const inputs = await resolveWithdrawalInputs(ctx, args.withdrawal);
   const archive = await resolveArchive(ctx.chain, args.archiveRoot);
-  const portalDomain = {
-    l2Token: ctx.l2Token,
-    l1Portal: ctx.portal.address,
-    teeRegistry: ctx.signer.teeRegistry,
-    rollupVersion: await ctx.portal.getRollupVersion(),
-    l1ChainId: ctx.portal.getChainId(),
-  };
-  const messageHash = computeWithdrawMessageHash(portalDomain, inputs);
   const finalization = await signWithdrawFinalization(ctx, {
     txHash: inputs.txHash,
     anchorBlockHash: inputs.anchorBlockHash,
     withdrawalSignature: inputs.withdrawalSignature,
     archive,
-    messageHash,
+    messageHash: inputs.messageHash,
   });
 
   const witness = await computeProverClaimWitness({
     chain: ctx.chain,
     txHash: inputs.txHash,
-    messageHash,
+    messageHash: inputs.messageHash,
     claimProofLength: args.proofLength,
+    messageIndexInTx: inputs.messageIndexInTx,
   });
 
-  const path = witness.path.map(p => p.toString() as Hex);
   return {
     claimArgs: {
       content: {
@@ -62,7 +51,7 @@ export async function buildProverClaim(
       withdrawalId: finalization.withdrawalId,
       teeSignature: finalization.signature,
     },
-    path,
+    path: witness.path.map(p => p.toString() as Hex),
     proofLength: args.proofLength,
     checkpointNumber: witness.checkpointNumber,
     epochNumber: witness.epochNumber,

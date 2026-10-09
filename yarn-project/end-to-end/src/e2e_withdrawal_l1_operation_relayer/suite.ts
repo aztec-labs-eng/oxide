@@ -68,7 +68,7 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
           logger.info('Alice deposits');
           await depositToAlice(rollupSetup, portal, DEPOSIT_AMOUNT);
 
-          logger.info('Alice submits the burn + broadcast as one L2 tx');
+          logger.info('Alice submits the initiation + finalization request broadcast as one L2 tx');
           const { operationId, broadcastCalldata, receipt } = await withdrawWithBroadcast(
             rollupSetup,
             portal,
@@ -85,7 +85,7 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
           expect(discovered.calldata.equals(broadcastCalldata)).toBe(true);
           expect(discovered.condition).toEqual(L1OperationCondition.messageInOutbox());
 
-          // No Outbox root covers the burn yet, so the operation is held `waiting`: no enclave call, no
+          // No Outbox root covers the initiation yet, so the operation is held `waiting`: no enclave call, no
           // simulation, no retry budget spent.
           expect(discovered.status).toBe('waiting');
           await sleep(2 * WITHDRAWAL_RELAYER_POLL_INTERVAL_MS);
@@ -93,7 +93,7 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
           expect(stillWaiting.status).toBe('waiting');
           expect(stillWaiting.attempts).toBe(0);
           expect(await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);
-          logger.info('Waiting for the burn to prove so the Outbox carries the message');
+          logger.info('Waiting for the initiation to prove so the Outbox carries the message');
           await rollupSetup.waitForReceiptProven(receipt);
 
           await waitForOperation(operationId, row => row.status === 'executed');

@@ -1,0 +1,63 @@
+import type { Fr } from '@aztec-labs/aztec.js/fields';
+import type { TxEffect, TxHash } from '@aztec-labs/stdlib/tx';
+
+import { extractWithdrawalMessageHashes } from '@oxide/oxide-lib/da_extractors.js';
+import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
+import type { PortalDomain } from '@oxide/oxide-lib/types.js';
+import { getFinalizationDataContentHash, toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
+import type { WithdrawalFinalizationRequest } from '@oxide/oxide-lib/withdrawal_finalization_request.js';
+
+import type { ChainDataSource } from './chain_data_source.js';
+import { PermanentError } from './errors.js';
+
+/**
+ * A withdrawal of the tx `txHash`: its index in the token operation's withdrawal message hashes, and its finalization
+ * data. A just-submitted withdrawal, the data the owner recovered from private events, and a relay request all give
+ * this shape. {@link verifyWithdrawalInTx} checks it against the tx.
+ */
+export interface WithdrawalInTx extends WithdrawalFinalizationRequest {
+  txHash: TxHash;
+}
+
+/** The withdrawal message that {@link verifyWithdrawalInTx} found in the tx. */
+export interface WithdrawalMessage {
+  contentHash: Fr;
+  messageHash: Fr;
+  /** Position of the message in the tx's L2-to-L1 messages. */
+  messageIndexInTx: number;
+}
+
+/**
+ * Recompute the withdrawal message from the finalization data and require that the tx attested it at the withdrawal
+ * index (operation DA) and sent it (L2-to-L1 messages). Throws a {@link PermanentError} on a mismatch: tx effects are
+ * immutable, so the data can never become valid for this tx.
+ */
+export async function verifyWithdrawalInTx(
+  chain: Pick<ChainDataSource, 'getTxEffect'>,
+  portal: PortalDomain,
+  withdrawal: WithdrawalInTx,
+  effect?: TxEffect,
+): Promise<WithdrawalMessage> {
+  const txEffect = effect ?? (await chain.getTxEffect(withdrawal.txHash))?.data;
+  if (!txEffect) {
+    throw new Error(`Tx effect not found for hash ${withdrawal.txHash}`);
+  }
+
+  const messageHash = computeWithdrawMessageHash(portal, toOutboxWithdrawal(withdrawal.finalizationData));
+  let attested;
+  try {
+    attested = await extractWithdrawalMessageHashes(txEffect, portal.l2Token);
+  } catch (error) {
+    throw new PermanentError(`Failed to read withdrawal message hashes of tx ${withdrawal.txHash}: ${error}`);
+  }
+  if (!attested[withdrawal.withdrawalIndex]?.equals(messageHash)) {
+    throw new PermanentError(
+      `Tx ${withdrawal.txHash} did not attest this withdrawal at index ${withdrawal.withdrawalIndex}`,
+    );
+  }
+  const messageIndexInTx = txEffect.l2ToL1Msgs.findIndex(message => message.equals(messageHash));
+  if (messageIndexInTx === -1) {
+    throw new PermanentError(`Tx ${withdrawal.txHash} sent no L2-to-L1 message for withdrawal ${messageHash}`);
+  }
+  return { contentHash: getFinalizationDataContentHash(withdrawal.finalizationData), messageHash, messageIndexInTx };
+}

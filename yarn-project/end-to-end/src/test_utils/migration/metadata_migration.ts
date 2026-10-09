@@ -39,7 +39,6 @@ import {
   encodeDepositIntentData,
   encodeMetadataUpdateProofs,
   encodeUserRecordMetadata,
-  encodeWithdrawalBroadcast,
   getSipaSweeps,
   getUserRecord,
   hasUserRecord,
@@ -67,6 +66,7 @@ import { buildRefundFrozenNotesPortalCalldata } from '@oxide/oxide-client/atlatl
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import { type SipaEvent, notifySipaRecipient } from '@oxide/oxide-client/sipa_events.js';
+import { finalizationRequestOperation } from '@oxide/oxide-client/withdrawal_finalization_request.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
@@ -530,16 +530,14 @@ export class MetadataMigrationHarness {
     if (!sourceBroadcaster) {
       throw new Error('Only a source on the destination rollup can withdraw to the SIPA');
     }
-    // The relayer rebuilds the withdrawal from the burn, so the broadcast gives only the portal and `withdraw`.
-    const operation: BroadcastL1Operation = {
-      target: source.portal.address,
-      payoutToken: EthAddress.fromString(source.token.address),
-      calldata: Buffer.from(encodeWithdrawalBroadcast().slice(2), 'hex'),
-      condition: L1OperationCondition.messageInOutbox(),
-    };
-    const { receipt } = await source
-      .withdrawOps(recipient, EthAddress.fromString(sipa), userFundsAmount, SOURCE_TIP)
-      .submit(recipient, [broadcastL1Operation(sourceBroadcaster, operation), ...calls]);
+    // The wallet builds the finalization request after the TEE signs, and the relayer turns it into the portal call.
+    const finalizationRequestTarget = source.finalizationRequestTarget(sourceBroadcaster);
+    const { receipt, withdrawals } = await source
+      .withdrawOps(recipient, EthAddress.fromString(sipa), userFundsAmount, SOURCE_TIP, 0n, {
+        finalizationRequestTarget,
+      })
+      .submit(recipient, calls);
+    const operation = finalizationRequestOperation(finalizationRequestTarget, withdrawals[0]);
     return { receipt, operationId: computeL1OperationId(operation, receipt.txHash) };
   }
 

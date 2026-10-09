@@ -1,7 +1,7 @@
 import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
-import { WithdrawInitiation } from '@oxide/oxide-client/l1_operations.js';
+import type { SubmitResult } from '@oxide/oxide-client/l2_operations.js';
 
 import { jest } from '@jest/globals';
 
@@ -23,7 +23,7 @@ describe('frozen withdrawals after the outbox has progressed', () => {
   let alice: AztecAddress;
   let bob: AztecAddress;
   let bobBalanceBefore: bigint;
-  let postFreezeWithdrawal: WithdrawInitiation;
+  let postFreezeWithdrawal: SubmitResult;
   const logger = getLogger();
 
   jest.setTimeout(TIMEOUT);
@@ -73,7 +73,7 @@ describe('frozen withdrawals after the outbox has progressed', () => {
     TIMEOUT,
   );
 
-  it('a withdrawal burned after the freeze cannot be finalized', async () => {
+  it('a withdrawal initiated after the freeze cannot be finalized', async () => {
     await expect(portal.completeWithdraw(postFreezeWithdrawal, 0 /* withdrawal_index */)).rejects.toThrow();
 
     // All balances are unchanged.

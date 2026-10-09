@@ -1,22 +1,16 @@
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
-import { Fr } from '@aztec-labs/aztec.js/fields';
 import type { EthAddress } from '@aztec-labs/foundation/eth-address';
-import { computeL2ToL1MessageHash } from '@aztec-labs/stdlib/hash';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { resolveBurnCheckpointArchive } from '@oxide/oxide-client/archive_ref.js';
-import { buildWithdrawalPortalCalldata } from '@oxide/oxide-client/atlatl/process_withdrawal_request.js';
+import { buildWithdrawalPortalCalldata } from '@oxide/oxide-client/atlatl/process_finalization_request.js';
 import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
-import {
-  type PublishedWithdrawal,
-  fetchPublishedWithdrawals,
-  plainWithdrawalUserPayload,
-} from '@oxide/oxide-client/published_withdrawal.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
-import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
-import { encodePlainRelayerPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
+import { type WithdrawalInTx, verifyWithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
+import { decodePlainWithdrawalPayload, encodePlainRelayerPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
+import { decodeFinalizationRequest } from '@oxide/oxide-lib/withdrawal_finalization_request.js';
 
 import type { Hex } from 'viem';
 
@@ -26,11 +20,12 @@ import type { PendingL1Operation } from '../state/types.js';
 export type OutboxStatus = 'ready' | 'waiting' | 'unrecoverable';
 
 /**
- * Completes an operation condition by `MessageInOutbox`.
+ * Completes an operation condition by `MessageInOutbox`. The operation's stored calldata is the finalization request
+ * the wallet broadcast: the finalization data and its withdrawal index. The source tx is the broadcast tx.
  *
  * Completion consists of:
  * 1. Getting the L2 to L1 message witness,
- * 2. getting a finalization singature from a TEE.
+ * 2. getting a finalization signature from a TEE.
  */
 export class WithdrawalCompletion {
   constructor(
@@ -47,28 +42,18 @@ export class WithdrawalCompletion {
   ) {}
 
   /** The `MESSAGE_IN_OUTBOX` gate. Costs one tx-effect read and one witness lookup; no enclave call. */
-  async outboxStatus(l2TxHash: string): Promise<OutboxStatus> {
-    const txHash = TxHash.fromString(l2TxHash);
+  async outboxStatus(operation: PendingL1Operation): Promise<OutboxStatus> {
     try {
-      const withdrawal = await this.#publishedWithdrawal(txHash);
-      // Derived from the preimage alone, so a hash the burn tx never emitted simply has no membership witness.
-      const messageHash = computeL2ToL1MessageHash({
-        l2Sender: this.l2Token,
-        l1Recipient: this.portal.address,
-        content: getWithdrawContentHash(
-          withdrawal.executor,
-          withdrawal.userPayloadHash,
-          withdrawal.amount,
-          withdrawal.proverTip,
-          withdrawal.randomness,
-        ),
-        rollupVersion: new Fr(await this.portal.getRollupVersion()),
-        chainId: new Fr(this.portal.getChainId()),
-      });
-      const witness = await this.chain.getL2ToL1MembershipWitness(txHash, messageHash);
+      const withdrawal = this.#withdrawal(operation);
+      const { messageHash, messageIndexInTx } = await verifyWithdrawalInTx(
+        this.chain,
+        await this.#portalDomain(),
+        withdrawal,
+      );
+      const witness = await this.chain.getL2ToL1MembershipWitness(withdrawal.txHash, messageHash, messageIndexInTx);
       return witness ? 'ready' : 'waiting';
     } catch (err) {
-      // A tx effect is immutable, so a missing or malformed publishing log can never become valid.
+      // The request and the tx effect are immutable, so a request that does not decode or match can never become valid.
       return err instanceof PermanentError ? 'unrecoverable' : 'waiting';
     }
   }
@@ -78,16 +63,13 @@ export class WithdrawalCompletion {
    * reused at another, and nothing is persisted.
    */
   async resolveCalldata(operation: PendingL1Operation): Promise<Hex> {
-    const txHash = TxHash.fromString(operation.l2TxHash);
-    const withdrawal = await this.#publishedWithdrawal(txHash);
-    const archiveRoot = await resolveBurnCheckpointArchive(this.chain, txHash);
+    const withdrawal = this.#withdrawal(operation);
+    const archiveRoot = await resolveBurnCheckpointArchive(this.chain, withdrawal.txHash);
     return await buildWithdrawalPortalCalldata(
       { chain: this.chain, portal: this.portal, l2Token: this.l2Token, signer: this.signer },
       {
-        txHash,
+        withdrawal,
         archiveRoot,
-        withdrawalIndex: 0,
-        userPayload: withdrawal.userPayload,
         relayerPayload: encodePlainRelayerPayload({
           tipRecipient: this.operationExecutor,
           withdrawalSubsidy: this.withdrawalSubsidy,
@@ -97,15 +79,39 @@ export class WithdrawalCompletion {
   }
 
   /**
-   * The single published withdrawal of the burn tx. Rejects any withdrawal this relayer cannot settle: the
-   * payloads are rebuilt from the published metadata, so an executor it does not know has no payload to run.
+   * The withdrawal the operation requests. Rejects any request this relayer cannot settle: a request for another
+   * portal, a malformed request, or an executor whose payload this relayer does not support.
    */
-  async #publishedWithdrawal(txHash: TxHash): Promise<PublishedWithdrawal & { userPayload: Buffer }> {
-    const { withdrawals } = await fetchPublishedWithdrawals(this.chain, txHash, this.l2Token);
-    const withdrawal = withdrawals[0];
-    if (!withdrawal) {
-      throw new PermanentError(`Tx ${txHash} published no withdrawal`);
+  #withdrawal(operation: PendingL1Operation): WithdrawalInTx {
+    if (!operation.target.equals(this.portal.address)) {
+      throw new PermanentError(`Finalization request targets ${operation.target}, not portal ${this.portal.address}`);
     }
-    return { ...withdrawal, userPayload: plainWithdrawalUserPayload(withdrawal, this.plainWithdrawalExecutor, txHash) };
+    let withdrawal: WithdrawalInTx;
+    try {
+      withdrawal = { txHash: TxHash.fromString(operation.l2TxHash), ...decodeFinalizationRequest(operation.calldata) };
+    } catch (error) {
+      throw new PermanentError(`Tx ${operation.l2TxHash} broadcast a malformed finalization request: ${error}`);
+    }
+    if (!withdrawal.finalizationData.executor.equals(this.plainWithdrawalExecutor)) {
+      throw new PermanentError(
+        `Tx ${operation.l2TxHash} withdraws through unknown executor ${withdrawal.finalizationData.executor}`,
+      );
+    }
+    try {
+      decodePlainWithdrawalPayload(withdrawal.finalizationData.userPayload);
+    } catch (error) {
+      throw new PermanentError(`Tx ${operation.l2TxHash} requests an invalid plain withdrawal payload: ${error}`);
+    }
+    return withdrawal;
+  }
+
+  async #portalDomain() {
+    return {
+      l2Token: this.l2Token,
+      l1Portal: this.portal.address,
+      teeRegistry: this.signer.teeRegistry,
+      rollupVersion: await this.portal.getRollupVersion(),
+      l1ChainId: this.portal.getChainId(),
+    };
   }
 }

@@ -70,19 +70,20 @@ yarn workspace @oxide/scripts ops:balance-of bob
 
 ## 5. Withdraw (L2 → L1)
 
-A withdraw is two scripts because we have to wait for the burn epoch to be proven on
-L1 (testnet: minutes to hours). Step 1 burns notes on L2 and prints a base64 resume
-blob; step 2 consumes the blob, waits for proven, and submits `portal.withdraw`.
+A withdraw is two scripts because we have to wait for the initiation epoch to be proven on
+L1 (testnet: minutes to hours). Step 1 initiates the withdrawal on L2: it spends the notes. The recovery data goes to the owner in encrypted
+`WithdrawalRecoveryDataChunk` events, and the script writes the finalization request to a JSON file. Step 2 reconstructs the withdrawal in a fresh PXE from
+the owner's events (or reads the finalization request file), waits for proven, and submits `portal.withdraw`.
 
 ```bash
-# Burn 100 from bob, sending the L1 funds to <l1-recipient>. Tips (processor, prover; base units) are
+# Withdraw 100 from bob, sending the L1 funds to <l1-recipient>. Tips (processor, prover; base units) are
 # required: below the subsidy contracts' fixedProfit floors the withdrawal gets no subsidy and the relayer
 # skips it — finalize it yourself or tip at least the floors.
 yarn workspace @oxide/scripts ops:withdraw-initiate bob <l1-recipient> 100 0 0
-# → prints `ops:withdraw-finalize bob <blob>`
+# → prints `ops:withdraw-finalize bob <initiation-tx-hash> 0` and `ops:withdraw-finalize --finalization-request <file>`
 
-# Once the burn epoch is proven (the script polls; you can leave it running):
-yarn workspace @oxide/scripts ops:withdraw-finalize bob <blob>
+# Once the initiation epoch is proven (the script polls; you can leave it running):
+yarn workspace @oxide/scripts ops:withdraw-finalize bob <initiation-tx-hash> 0
 ```
 
 After finalize, `<l1-recipient>` is up 100 TST on Sepolia.

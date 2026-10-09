@@ -544,13 +544,15 @@ export const L1_OBSERVER_WITHDRAWAL_UNCLAIMED = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.withdrawal.unclaimed',
   description:
-    'Number of proven L2 burns of a manifest entry whose withdrawal is not claimed on L1 after the stuck threshold.',
+    'Number of withdrawals of a manifest entry whose initiation is proven on L2 and that are not claimed on L1 after the stuck threshold.',
   unit: '{withdrawal}',
   valueType: 'int',
   requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
   optionalAttributes: [],
 });
 
+// TODO(benesjan): Remove this metric together with its collector selector and dashboard widget in infra/. Withdrawal
+// amounts are not public on L2, so the observer no longer records it.
 export const L1_OBSERVER_WITHDRAWAL_UNCLAIMED_VOLUME = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.withdrawal.unclaimed_volume',
@@ -564,7 +566,7 @@ export const L1_OBSERVER_WITHDRAWAL_UNCLAIMED_VOLUME = defineMetric({
 export const L1_OBSERVER_WITHDRAWAL_UNCLAIMED_OLDEST_AGE = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.withdrawal.unclaimed_oldest_age',
-  description: 'Age of the oldest unclaimed withdrawal of a manifest entry, from its burn block timestamp.',
+  description: 'Age of the oldest unclaimed withdrawal of a manifest entry, from its initiation block timestamp.',
   unit: 's',
   valueType: 'double',
   requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,

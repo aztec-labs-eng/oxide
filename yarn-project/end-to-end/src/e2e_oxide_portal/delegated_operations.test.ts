@@ -1,5 +1,7 @@
 import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 
+import { buildPlainWithdrawal } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
+
 import { jest } from '@jest/globals';
 
 import { Portal } from '../test_utils/portal/portal.js';
@@ -52,12 +54,28 @@ describe('delegated (authwit) operations', () => {
   );
 
   it(
-    "Bob initiates Alice's withdrawal with her authwit and finalizes it on L1",
+    "Bob initiates Alice's withdrawal with her authwit, and Alice finalizes it from a restored wallet",
     async () => {
-      const initiation = await portal.withdrawOps(alice, ALICE_L1_RECIPIENT, WITHDRAW_AMOUNT).submit(bob);
-      // The outbox witness lookup inside `completeWithdraw` spins until the burn block is proven.
+      const privateData = Buffer.alloc(500, 0xab);
+      const initiation = await portal
+        .prebuiltOps(
+          buildPlainWithdrawal({
+            from: alice,
+            executor: portal.plainWithdrawalExecutorAddress,
+            recipient: ALICE_L1_RECIPIENT,
+            relayerTip: 0n,
+            amount: WITHDRAW_AMOUNT,
+            proverTip: 0n,
+            privateData,
+          }),
+        )
+        .submit(bob);
+      const [recovered] = await portal.recoverWithdrawals(alice, initiation.receipt.txHash);
+      expect(recovered.privateData).toEqual(privateData);
+      // The outbox witness lookup spins until the initiation block is proven.
       await rollupSetup.waitForReceiptProven(initiation.receipt);
-      await portal.completeWithdraw(initiation, 0 /* withdrawal_index */);
+      // Alice's recovery events are tagged by Alice, so her restored wallet finds them without knowing Bob.
+      await portal.completeRecoveredWithdraw(alice, initiation.receipt.txHash, 0 /* withdrawal_index */);
 
       expect(await portal.getPrivateBalance(alice)).toBe(0n);
       expect(await portal.getPublicTokenBalance(ALICE_L1_RECIPIENT)).toBe(WITHDRAW_AMOUNT);
