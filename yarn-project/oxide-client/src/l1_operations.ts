@@ -189,6 +189,13 @@ export async function refundFrozenDeposit(
   );
 }
 
+/**
+ * The portal checks the Inbox path against the current Inbox root of the checkpoint of the deposit message. While that
+ * checkpoint is open, a new message or an L1 reorg can change the root before the transaction runs. Then the portal
+ * reverts with `MerkleLib__InvalidRoot`, and a new call builds the proof again. The proof and the enclave signature do
+ * not include the Inbox root. To keep them, call `buildUnprocessedDepositRefundProof` one time, then call
+ * `buildInboxSiblingPath` and `portal.refundUnprocessedDeposit` for each attempt.
+ */
 export async function refundUnprocessedDeposit(
   ctx: L1SubmitContext,
   args: {
