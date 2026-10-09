@@ -8,18 +8,13 @@ const SUBTREE_SIZE = 1n << BigInt(L1_TO_L2_MSG_SUBTREE_HEIGHT);
 /** L1 blocks per `MessageSent` read. Public RPC nodes refuse a log read over a larger block range. */
 const L1_LOG_PAGE = 10_000n;
 
-/** The L1 reads of {@link buildInboxSiblingPath}: the Inbox messages of a block range, and the latest block. */
-export type InboxMessageSource = Pick<InboxContract, 'getMessageSentEvents'> & {
+export type InboxMessageSource = Pick<InboxContract, 'getMessageSentEvents' | 'getContract'> & {
   client: Pick<InboxContract['client'], 'getBlockNumber'>;
 };
 
 /**
- * Builds the sibling path of a deposit message in the Inbox tree of its checkpoint. The portal verifies the path
- * against the Inbox root of that checkpoint when it refunds an unprocessed deposit. The reads start at the L1 block of
- * the deposit. They go back to the first message of the checkpoint, and forward to the last message of the
- * checkpoint or to the latest L1 block. Throws if the reads do not give each message of the checkpoint up to the
- * deposit message. A new message in the checkpoint or an L1 reorg can change the Inbox root after the reads. The
- * portal then refuses the path. Build the path again to retry.
+ * The Inbox root of an open checkpoint changes with each new message. A new message or an L1 reorg after the reads
+ * makes the portal refuse the path. Build the path again to retry.
  */
 export async function buildInboxSiblingPath(
   inbox: InboxMessageSource,
@@ -27,16 +22,32 @@ export async function buildInboxSiblingPath(
 ): Promise<Fr[]> {
   const firstIndex = deposit.messageLeafIndex - (deposit.messageLeafIndex % SUBTREE_SIZE);
   const endIndex = firstIndex + SUBTREE_SIZE;
-  const leaves = new Map<bigint, Fr>();
-  /** Keeps the messages of the checkpoint, and returns the leaf indexes of all messages in the range. */
+  const checkpoint = firstIndex / SUBTREE_SIZE + 1n;
+  const latest = await inbox.client.getBlockNumber();
+  // At the last block that the reads cover, so that a later message does not change the root.
+  const root = Fr.fromHexString(
+    await inbox.getContract().read.getRoot([checkpoint], { blockNumber: latest }),
+  ).toBuffer();
+
+  const leaves = new Map<bigint, Buffer>();
   const read = async (fromBlock: bigint, toBlock: bigint): Promise<bigint[]> => {
     const logs = await inbox.getMessageSentEvents(fromBlock, toBlock);
     for (const { args } of logs) {
       if (args.index >= firstIndex && args.index < endIndex) {
-        leaves.set(args.index, args.leaf);
+        leaves.set(args.index, args.leaf.toBuffer());
       }
     }
     return logs.map(log => log.args.index);
+  };
+  const calculator = await MerkleTreeCalculator.create(L1_TO_L2_MSG_SUBTREE_HEIGHT, undefined, (left, right) =>
+    Promise.resolve(shaMerkleHash(left, right)),
+  );
+  const buildTree = () => {
+    const ordered: Buffer[] = [];
+    for (let index = firstIndex; leaves.has(index); index++) {
+      ordered.push(leaves.get(index)!);
+    }
+    return calculator.computeTree(ordered);
   };
 
   for (let toBlock = deposit.l1BlockNumber; toBlock >= 0n && !leaves.has(firstIndex); toBlock -= L1_LOG_PAGE) {
@@ -45,26 +56,19 @@ export async function buildInboxSiblingPath(
       break;
     }
   }
-  const latest = await inbox.client.getBlockNumber();
-  for (let fromBlock = deposit.l1BlockNumber + 1n; fromBlock <= latest; fromBlock += L1_LOG_PAGE) {
-    const toBlock = fromBlock + L1_LOG_PAGE - 1n < latest ? fromBlock + L1_LOG_PAGE - 1n : latest;
-    const indexes = await read(fromBlock, toBlock);
-    if (indexes.some(index => index >= endIndex)) {
-      break;
-    }
+  let tree = await buildTree();
+  for (
+    let fromBlock = deposit.l1BlockNumber + 1n;
+    fromBlock <= latest && !tree.root.equals(root);
+    fromBlock += L1_LOG_PAGE
+  ) {
+    await read(fromBlock, fromBlock + L1_LOG_PAGE - 1n < latest ? fromBlock + L1_LOG_PAGE - 1n : latest);
+    tree = await buildTree();
   }
-
-  const lastIndex = [...leaves.keys()].reduce((last, index) => (index > last ? index : last), deposit.messageLeafIndex);
-  const ordered: Buffer[] = [];
-  for (let index = firstIndex; leaves.has(index); index++) {
-    ordered.push(leaves.get(index)!.toBuffer());
+  if (!tree.root.equals(root)) {
+    throw new Error(
+      `The L1 Inbox logs up to L1 block ${latest} do not give the Inbox root of checkpoint ${checkpoint}`,
+    );
   }
-  if (BigInt(ordered.length) <= lastIndex - firstIndex) {
-    throw new Error(`The L1 Inbox logs do not have each message from leaf index ${firstIndex} to ${lastIndex}`);
-  }
-  const calculator = await MerkleTreeCalculator.create(L1_TO_L2_MSG_SUBTREE_HEIGHT, undefined, (left, right) =>
-    Promise.resolve(shaMerkleHash(left, right)),
-  );
-  const tree = await calculator.computeTree(ordered);
   return tree.getSiblingPath(Number(deposit.messageLeafIndex - firstIndex)).map(node => Fr.fromBuffer(node));
 }
