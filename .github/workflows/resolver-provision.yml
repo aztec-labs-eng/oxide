@@ -75,10 +75,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      # Both stages need cast: the foundation's seeder generates the operator's keys with it.
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: v1.7.1
-        if: ${{ inputs.stage == 'image' }}
       - uses: hashicorp/setup-terraform@v3
         if: ${{ inputs.stage == 'foundation' }}
         with:
