@@ -137,13 +137,22 @@ function refFile(file: string, environment: string, kind: 'accounts' | 'nameCore
   return parseRevisionRef(parseJson(readFileSync(file), file), environment, kind).ref;
 }
 
-// prepare_operator ACCOUNTS_REF NAME_CORE_REF CHANNEL_REF BUCKET ENVIRONMENT OPERATOR_ID OUTPUT_DIR
+// prepare_operator ACCOUNTS_REF NAME_CORE_REF CHANNEL_REF BUCKET ENVIRONMENT OPERATOR_ID OUTPUT_DIR [--runtime-only]
 export function prepareOperator(args: string[]): void {
-  const [accountsFile, nameCoreFile, channelFile, bucket, environment, id, directory, ...extra] = args;
+  const [accountsFile, nameCoreFile, channelFile, bucket, environment, id, directory, flag, ...extra] = args;
   requireValue(
-    accountsFile && nameCoreFile && channelFile && bucket && environment && id && directory && extra.length === 0,
-    'usage: prepare_operator ACCOUNTS_REF NAME_CORE_REF CHANNEL_REF BUCKET ENVIRONMENT OPERATOR_ID OUTPUT_DIR',
+    accountsFile &&
+      nameCoreFile &&
+      channelFile &&
+      bucket &&
+      environment &&
+      id &&
+      directory &&
+      extra.length === 0 &&
+      (flag === undefined || flag === '--runtime-only'),
+    'usage: prepare_operator ACCOUNTS_REF NAME_CORE_REF CHANNEL_REF BUCKET ENVIRONMENT OPERATOR_ID OUTPUT_DIR [--runtime-only]',
   );
+  const runtimeOnly = flag === '--runtime-only';
   parseUnitId('operator', id);
   const store = s3Store(bucket, environment);
   const refs = {
@@ -155,6 +164,13 @@ export function prepareOperator(args: string[]): void {
   const { bridge, nameCore, accounts, channel } = resolved;
   const operator = nameOwner(environment);
   const current = readCurrent(store, operatorUnit, id);
+  // A runtime update changes the image or runtime of a deployed operator; its entry stays.
+  requireValue(!runtimeOnly || current, 'a runtime update needs a deployed operator');
+  // It keeps the entry, so it cannot serve a bridge whose Portal the entry does not name.
+  requireValue(
+    !runtimeOnly || current!.record.entry.oxidePortal.toLowerCase() === bridge.portal.toLowerCase(),
+    "the bridge's Portal moved; run the operator stage",
+  );
   requireAnchor(operatorUnit, current, { operator } as OperatorBody, resolved.requires);
   const region = stringField(process.env.AWS_REGION, 'AWS_REGION');
   const profile = deployEnvironment(environment);
@@ -191,6 +207,7 @@ export function prepareOperator(args: string[]): void {
     operator,
     sourceCommit: cleanCommit(),
     previous: current?.ref ?? null,
+    runtimeOnly,
   });
   console.log(JSON.stringify({ operator, portal: bridge.portal, nameCore: refs.nameCore }, null, 2));
 }
@@ -552,6 +569,9 @@ export async function publishOperator(args: string[]): Promise<void> {
   const current = readCurrent(store, operatorUnit, id);
   const expected = selection.previous === null ? null : parseRevisionRef(selection.previous, environment, 'operator').ref;
   requireValue(sameRef(current?.ref, expected), 'operator current receipt changed since preparation');
+  // A runtime update keeps the entry and foundation plan its deployed revision recorded.
+  const kept = selection.runtimeOnly === true ? current?.record : undefined;
+  requireValue(selection.runtimeOnly !== true || kept, 'a runtime update needs a deployed operator');
   const foundation = terraformOutputs(path.join(directory, 'resolver-foundation.json'));
   const runtime = terraformOutputs(path.join(directory, 'resolver-runtime.json'));
   requireValue(
@@ -594,18 +614,24 @@ export async function publishOperator(args: string[]): Promise<void> {
   const observed = await checkOperatorRuntime(runtime, 'live');
   const watcherAccount = readJson(path.join(directory, 'watcher-account.json'), 'funded watcher account');
   requireValue(BigInt(String(watcherAccount.feeJuiceBalance)) > 0n, 'watcher account funding observation is absent');
-  const entry = readJson(path.join(directory, 'operator-entry.json'), 'operator entry');
-  const plans = Object.fromEntries(
-    ['foundation', 'runtime'].map(stage => {
-      const ref = parseCatalogRef(
-        readJson(path.join(directory, 'plans', `${stage}-plan-ref.json`), `${stage} plan reference`),
-        environment,
-        `${unitDirectory('operator', id)}/plans/${stage}/`,
-      );
-      fetchCatalogBytes(bucket, ref);
-      return [stage, ref];
-    }),
+  requireValue(
+    !kept || watcherAccount.account === record(kept.watcherAccount, 'current watcher account').account,
+    'watcher account differs from the deployed revision',
   );
+  const entry = kept ? { entry: kept.entry } : readJson(path.join(directory, 'operator-entry.json'), 'operator entry');
+  const planRef = (stage: 'foundation' | 'runtime'): CatalogRef => {
+    const ref = parseCatalogRef(
+      readJson(path.join(directory, 'plans', `${stage}-plan-ref.json`), `${stage} plan reference`),
+      environment,
+      `${unitDirectory('operator', id)}/plans/${stage}/`,
+    );
+    fetchCatalogBytes(bucket, ref);
+    return ref;
+  };
+  const plans = {
+    ...(kept ? record(kept.plans, 'current plans') : { foundation: planRef('foundation') }),
+    runtime: planRef('runtime'),
+  };
   const receipt = {
     stage: 'deployed',
     requires: resolved.requires,

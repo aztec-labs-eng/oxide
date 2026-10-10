@@ -33,10 +33,10 @@ on:
         required: true
         type: environment
       stage:
-        description: accounts and name-core deploy contracts; operator bootstraps and deploys the resolver operator
+        description: accounts and name-core deploy contracts; operator bootstraps and deploys the resolver operator; operator-runtime updates a deployed operator's image and runtime
         required: true
         type: choice
-        options: [accounts, name-core, operator]
+        options: [accounts, name-core, operator, operator-runtime]
       unit_id:
         description: ID of the unit this stage deploys (acc-*, nc-* or rop-*)
         required: true
@@ -68,10 +68,10 @@ concurrency:
 
 jobs:
   deploy:
-    name: ${{ fromJSON('{"accounts":"Deploy accounts","name-core":"Deploy name-core","operator":"Bootstrap and deploy resolver operator"}')[inputs.stage] }}
+    name: ${{ fromJSON('{"accounts":"Deploy accounts","name-core":"Deploy name-core","operator":"Bootstrap and deploy resolver operator","operator-runtime":"Update resolver operator runtime"}')[inputs.stage] }}
     outputs:
       ref: ${{ steps.receipt.outputs.ref }}
-    runs-on: ${{ inputs.stage == 'operator' && fromJSON('["self-hosted", "linux", "x64", "gantry-oxide-builder"]') || fromJSON('["ubuntu-24.04"]') }}
+    runs-on: ${{ startsWith(inputs.stage, 'operator') && fromJSON('["self-hosted", "linux", "x64", "gantry-oxide-builder"]') || fromJSON('["ubuntu-24.04"]') }}
     environment: ${{ inputs.environment }}
     timeout-minutes: 360
     defaults:
@@ -113,7 +113,7 @@ jobs:
         uses: ./.github/actions/setup-deployment-tools
         with:
           install-mode: full
-          cache-scope: ${{ inputs.stage == 'operator' && 'gantry-oxide-builder' || 'ubuntu-24.04' }}
+          cache-scope: ${{ startsWith(inputs.stage, 'operator') && 'gantry-oxide-builder' || 'ubuntu-24.04' }}
       - name: Build deployment tools
         run: corepack yarn deploy:build
       - name: Load deployment settings
@@ -135,7 +135,7 @@ jobs:
           case $STAGE in
             accounts) ;;
             name-core) write_ref accounts "$ACCOUNTS_REFERENCE"; write_ref bridge "$BRIDGE_REFERENCE" ;;
-            operator)
+            operator | operator-runtime)
               write_ref accounts "$ACCOUNTS_REFERENCE"; write_ref name-core "$NAME_CORE_REFERENCE"
               write_ref channel "$CHANNEL_REFERENCE"
               printf 'bucket = "%s"\nregion = "%s"\n' "$RESOLVER_STATE_BUCKET" "$AWS_REGION" \
@@ -147,22 +147,22 @@ jobs:
           # name-core and the operator talk to their bridge's L2.
           case $STAGE in
             name-core) l2_ref="$RUNNER_TEMP/names/bridge-ref.json" ;;
-            operator) l2_ref="$RUNNER_TEMP/names/name-core-ref.json" ;;
+            operator | operator-runtime) l2_ref="$RUNNER_TEMP/names/name-core-ref.json" ;;
             *) l2_ref= ;;
           esac
           [[ -z $l2_ref ]] || node deployer/dist/cli.js select_l2 --github-env "$NAMES_RELEASE_BUCKET" "$l2_ref"
       - name: Restore Aztec toolchain
-        if: ${{ inputs.stage != 'operator' }}
+        if: ${{ !startsWith(inputs.stage, 'operator') }}
         uses: ./.github/actions/setup-aztec-toolchain
         with:
           install-node: "false"
       - name: Use Aztec toolchain on Gantry
-        if: ${{ inputs.stage == 'operator' }}
+        if: ${{ startsWith(inputs.stage, 'operator') }}
         run: bash deployer/bash/shared/install_aztec.sh
       - name: Set up L1 dependencies
         uses: ./.github/actions/setup-l1-dependencies
         with:
-          cache-scope: ${{ inputs.stage == 'operator' && 'gantry-oxide-builder' || 'ubuntu-24.04' }}
+          cache-scope: ${{ startsWith(inputs.stage, 'operator') && 'gantry-oxide-builder' || 'ubuntu-24.04' }}
       - name: Build name contracts
         if: ${{ inputs.stage == 'accounts' || inputs.stage == 'name-core' }}
         run: |
@@ -200,11 +200,14 @@ jobs:
           corepack yarn deploy publish_name_core "$RUNNER_TEMP/names" "$NAMES_RELEASE_BUCKET" \
             "$TARGET_ENVIRONMENT" "$UNIT_ID" > "$RUNNER_TEMP/names/unit-ref.json"
       - name: Prepare resolver operator inputs
-        if: ${{ inputs.stage == 'operator' }}
+        if: ${{ startsWith(inputs.stage, 'operator') }}
         run: |
+          set -euo pipefail
+          runtime_only=()
+          [[ $STAGE != operator-runtime ]] || runtime_only=(--runtime-only)
           corepack yarn deploy prepare_operator "$RUNNER_TEMP/names/accounts-ref.json" \
             "$RUNNER_TEMP/names/name-core-ref.json" "$RUNNER_TEMP/names/channel-ref.json" \
-            "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$UNIT_ID" "$RUNNER_TEMP/names"
+            "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$UNIT_ID" "$RUNNER_TEMP/names" "${runtime_only[@]}"
       - name: Bootstrap database and retire temporary host
         if: ${{ inputs.stage == 'operator' }}
         run: |
@@ -213,33 +216,38 @@ jobs:
             "$RUNNER_TEMP/names/resolver-backend.hcl" \
             "$RUNNER_TEMP/names/resolver-foundation.json" \
             "$RUNNER_TEMP/names/runtime.tfvars.json"
+      - name: Read the bootstrapped foundation
+        if: ${{ inputs.stage == 'operator-runtime' }}
+        run: |
+          corepack yarn deploy read_resolver_foundation \
+            "$RUNNER_TEMP/names/resolver-backend.hcl" "$RUNNER_TEMP/names/resolver-foundation.json"
       - name: Load image cache repository
-        if: ${{ inputs.stage == 'operator' }}
+        if: ${{ startsWith(inputs.stage, 'operator') }}
         run: node deployer/dist/cli.js load_aws_params --github-env IMAGE_BUILD_CACHE_REPOSITORY
       - uses: aws-actions/amazon-ecr-login@v2
-        if: ${{ inputs.stage == 'operator' }}
+        if: ${{ startsWith(inputs.stage, 'operator') }}
       - uses: docker/setup-buildx-action@v3
-        if: ${{ inputs.stage == 'operator' }}
+        if: ${{ startsWith(inputs.stage, 'operator') }}
         with:
           driver-opts: image=moby/buildkit:v0.32.2
       - name: Set up pinned image dependencies
-        if: ${{ inputs.stage == 'operator' }}
+        if: ${{ startsWith(inputs.stage, 'operator') }}
         uses: ./.github/actions/setup-yarn-project-dependencies
         with:
           cache-scope: gantry-oxide-builder
       - name: Restore compiled Noir artifacts
         id: noir-build-cache
-        if: ${{ inputs.stage == 'operator' }}
+        if: ${{ startsWith(inputs.stage, 'operator') }}
         uses: ./.github/actions/restore-noir-build-cache
         with:
           save: "false"
       - name: Prepare pinned image and circuit inputs
-        if: ${{ inputs.stage == 'operator' }}
+        if: ${{ startsWith(inputs.stage, 'operator') }}
         env:
           NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
         run: bash deployer/bash/resolver/prepare-resolver-image.sh --dependencies-ready
       - name: Build and smoke test resolver image
-        if: ${{ inputs.stage == 'operator' }}
+        if: ${{ startsWith(inputs.stage, 'operator') }}
         run: corepack yarn deploy build_resolver_image "$RUNNER_TEMP/names/resolver-image-build.json"
       - name: Apply resolver foundation
         if: ${{ inputs.stage == 'operator' }}
@@ -249,7 +257,7 @@ jobs:
             "$RUNNER_TEMP/names/resolver-backend.hcl" \
             "$RUNNER_TEMP/names/resolver-foundation.json"
       - name: Publish resolver image
-        if: ${{ inputs.stage == 'operator' }}
+        if: ${{ startsWith(inputs.stage, 'operator') }}
         run: |
           set -euo pipefail
           repository=$(jq -er '.repository_url.value' "$RUNNER_TEMP/names/resolver-foundation.json")
@@ -258,21 +266,26 @@ jobs:
             "$repository" "$tag" "$RUNNER_TEMP/names/resolver-image.json"
           corepack yarn deploy publish_operator_image "$RUNNER_TEMP/names/resolver-image.json" \
             "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$UNIT_ID" "$RUNNER_TEMP/names/image-ref.json"
-      - name: Seed secrets and apply resolver runtime
+      - name: Fund the watcher account
         if: ${{ inputs.stage == 'operator' }}
         run: |
           set -euo pipefail
           # The environment's operations funder deploys and funds the watcher's L2 account, which pays for its
           # broadcasts, before the check below requires it.
-          (
-            source deployer/bash/shared/load_deploy_env.sh OPERATIONS_FUNDER_PRIVATE_KEY
-            RELEASE_BUCKET=$NAMES_RELEASE_BUCKET node deployer/dist/cli.js fund_l2_account \
-              "$(jq -er '.secret_arns.value["l2-account-secret"]' "$RUNNER_TEMP/names/resolver-foundation.json")" \
-              schnorr 10000000000000000000 100000000000000000000
-          )
+          source deployer/bash/shared/load_deploy_env.sh OPERATIONS_FUNDER_PRIVATE_KEY
+          RELEASE_BUCKET=$NAMES_RELEASE_BUCKET node deployer/dist/cli.js fund_l2_account \
+            "$(jq -er '.secret_arns.value["l2-account-secret"]' "$RUNNER_TEMP/names/resolver-foundation.json")" \
+            schnorr 10000000000000000000 100000000000000000000
+      - name: Check the watcher account
+        if: ${{ startsWith(inputs.stage, 'operator') }}
+        run: |
           corepack yarn deploy check_resolver_watcher_account \
             "$RUNNER_TEMP/names/resolver-foundation.json" \
             > "$RUNNER_TEMP/names/watcher-account.json"
+      - name: Apply resolver runtime
+        if: ${{ startsWith(inputs.stage, 'operator') }}
+        run: |
+          set -euo pipefail
           corepack yarn deploy apply_resolver_runtime \
             "$RUNNER_TEMP/names/runtime.tfvars.json" "$RUNNER_TEMP/names/resolver-backend.hcl" \
             "$RUNNER_TEMP/names/contracts.json" "$RUNNER_TEMP/names/resolver-image.json" \
@@ -280,12 +293,15 @@ jobs:
           corepack yarn deploy configure_resolver_db_url \
             "$RUNNER_TEMP/names/resolver-foundation.json" "$RUNNER_TEMP/names/resolver-runtime.json"
           corepack yarn deploy check_operator_runtime "$RUNNER_TEMP/names/resolver-runtime.json" static
-      - name: Start watcher, point the operator entry, publish the operator
+      - name: Start the watcher
+        if: ${{ startsWith(inputs.stage, 'operator') }}
+        run: |
+          corepack yarn deploy start_resolver_watcher \
+            "$RUNNER_TEMP/names/resolver-foundation.json" "$RUNNER_TEMP/names/resolver-runtime.json"
+      - name: Point the operator entry
         if: ${{ inputs.stage == 'operator' }}
         run: |
           set -euo pipefail
-          corepack yarn deploy start_resolver_watcher \
-            "$RUNNER_TEMP/names/resolver-foundation.json" "$RUNNER_TEMP/names/resolver-runtime.json"
           export UNIT_ID
           source deployer/bash/shared/load_deploy_env.sh RESOLVER_PRIVATE_KEY \
             OWNER_KEYSTORE_JSON=NAME_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=NAME_OWNER_KEYSTORE_PASSWORD
@@ -294,6 +310,9 @@ jobs:
           export OWNER_PRIVATE_KEY
           corepack yarn deploy set_operator_entry "$RUNNER_TEMP/names" "$NAMES_RELEASE_BUCKET" \
             "$TARGET_ENVIRONMENT" "$UNIT_ID"
+      - name: Publish the operator
+        if: ${{ startsWith(inputs.stage, 'operator') }}
+        run: |
           corepack yarn deploy publish_operator "$RUNNER_TEMP/names" "$NAMES_RELEASE_BUCKET" \
             "$TARGET_ENVIRONMENT" "$UNIT_ID" > "$RUNNER_TEMP/names/unit-ref.json"
       - name: Export unit receipt

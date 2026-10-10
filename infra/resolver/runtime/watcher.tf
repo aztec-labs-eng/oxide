@@ -39,6 +39,18 @@ locals {
     OXIDE_RESOLVER_L2_ACCOUNT_SALT_SECRET_JSON_FIELD   = "salt"
   }
 }
+resource "aws_ssm_parameter" "watcher_release" {
+  name = "/${local.name}/watcher-release"
+  type = "String"
+  value = jsonencode({
+    image_uri = local.image_uri
+    watcher_env = merge(
+      local.watcher_env,
+      var.deposit_subsidy_address == null ? {} : { OXIDE_RESOLVER_DEPOSIT_SUBSIDY = var.deposit_subsidy_address }
+    )
+  })
+  description = "Nonsecret resolver watcher release; never put credentials in this parameter"
+}
 resource "aws_instance" "watcher" {
   ami                         = data.aws_ssm_parameter.al2023_ami.value
   instance_type               = var.watcher_instance_type
@@ -48,16 +60,11 @@ resource "aws_instance" "watcher" {
   associate_public_ip_address = false
   user_data_replace_on_change = true
   user_data = templatefile("${path.module}/templates/watcher-user-data.sh.tftpl", {
-    region      = var.aws_region
-    registry    = split("/", local.foundation.repository_url)[0]
-    image_uri   = local.image_uri
-    volume_id   = replace(aws_ebs_volume.watcher_index.id, "-", "")
-    log_group   = local.foundation.log_groups.watcher
-    environment = var.environment
-    watcher_env = merge(
-      local.watcher_env,
-      var.deposit_subsidy_address == null ? {} : { OXIDE_RESOLVER_DEPOSIT_SUBSIDY = var.deposit_subsidy_address }
-    )
+    region       = var.aws_region
+    volume_id    = replace(aws_ebs_volume.watcher_index.id, "-", "")
+    log_group    = local.foundation.log_groups.watcher
+    bootstrap    = jsonencode({ region = var.aws_region, release_parameter = aws_ssm_parameter.watcher_release.name })
+    prepare      = file("${path.module}/templates/watcher-prepare.mjs")
     probe_source = file("${path.module}/templates/watcher-probe.mjs")
     probe_config = jsonencode({ region = var.aws_region, environment = var.environment, db_url_secret = local.foundation.secret_arns["db-url"], l1_url_secret = local.foundation.secret_arns["l1-rpc-url"], db_schema = var.db_schema })
   })
@@ -70,7 +77,8 @@ resource "aws_instance" "watcher" {
   depends_on = [aws_iam_role_policy.watcher, aws_iam_role_policy_attachment.watcher_ssm]
 }
 resource "aws_volume_attachment" "watcher_index" {
-  device_name = "/dev/sdf"
-  volume_id   = aws_ebs_volume.watcher_index.id
-  instance_id = aws_instance.watcher.id
+  device_name                    = "/dev/sdf"
+  volume_id                      = aws_ebs_volume.watcher_index.id
+  instance_id                    = aws_instance.watcher.id
+  stop_instance_before_detaching = true
 }

@@ -14,6 +14,11 @@ An operator keeps its foundation, database and watcher when it moves to a new
 name-core revision or a new bridge: the runtime apply reconfigures the watcher
 and gateway, and the operator entry is repointed. The watcher stores each
 resolution's Portal, so SIPAs resolved before a bridge switch are still swept.
+The names workflow's `operator-runtime` stage updates a deployed operator's
+image and runtime under the same ID: it rebuilds the image, reads the
+bootstrapped foundation, checks the watcher account is still funded, applies
+runtime and restarts the watcher. It does not bootstrap, apply the foundation,
+fund the watcher account or touch the entry.
 
 ## State and inputs
 
@@ -49,6 +54,6 @@ The `bootstrap` stage creates the private SSM host, seeds the unit credentials, 
 
 ## Runtime gate
 
-The watcher volume has `prevent_destroy`; the instance is replaceable, and the same volume must be detached from the stopped old host before the new singleton starts. User data installs Node.js 24, mounts the volume, pulls the exact image digest, and installs the systemd service, but leaves it disabled. The watcher scan floor is the block the bridge's Portal was deployed in, taken from the bridge receipt, and is used only when the database has no cursor. Start the service through SSM only after the funded L2 account, Broadcaster, OperationExecutor, token set, and floor have been reviewed. The host runs `oxide-resolver-probe.mjs` with `/usr/bin/node-24` every minute. It publishes `WatcherHealthy`, `WatcherAgeSeconds`, and `WatcherScanLagBlocks`, and the alarms treat missing age/lag points as failures.
+The watcher volume has `prevent_destroy`; the instance is replaceable, and the same volume must be detached from the stopped old host before the new singleton starts. User data installs Node.js 24, mounts the volume and installs the systemd service, but leaves it disabled. On each start the service reads the nonsecret `/oxide-resolver-<environment>-<operator_id>/watcher-release` SSM parameter, pulls the released image digest and writes the watcher environment, so an image or environment change updates the parameter and restarts the service rather than replacing the host. When the host is replaced, Terraform stops it before detaching the index volume. The watcher scan floor is the block the bridge's Portal was deployed in, taken from the bridge receipt, and is used only when the database has no cursor. Start the service through SSM only after the funded L2 account, Broadcaster, OperationExecutor, token set, and floor have been reviewed. The host runs `oxide-resolver-probe.mjs` with `/usr/bin/node-24` every minute. It publishes `WatcherHealthy`, `WatcherAgeSeconds`, and `WatcherScanLagBlocks`, and the alarms treat missing age/lag points as failures.
 
 The API default endpoint is disabled. The origin custom domain requires the CloudFront-only credential through its Lambda authorizer; all application routes use that authorizer. CloudFront disables caching, forwards `CloudFront-Viewer-Address`, and attaches the WAF. Before public use, verify external `/health`, direct-origin rejection, client-IP rate buckets, a complete proof, and a funded deposit/watch/broadcast cycle. The on-chain `NameRegistry.resolver` update is a separate owner transaction after these checks.

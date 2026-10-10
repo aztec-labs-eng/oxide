@@ -2,8 +2,8 @@
 set -euo pipefail
 dnf install -y docker awscli-2 postgresql15 xfsprogs nodejs24
 systemctl enable --now docker
-mkdir -p /etc/oxide /var/lib/oxide-resolver
-chmod 0700 /etc/oxide
+mkdir -p /etc/oxide /run/oxide-resolver /var/lib/oxide-resolver
+chmod 0700 /etc/oxide /run/oxide-resolver /var/lib/oxide-resolver
 for attempt in $(seq 1 180); do
   device=$(lsblk -dn -o NAME,SERIAL | awk -v id='${volume_id}' '{ serial=$2; gsub("-", "", serial); if (serial == id) print "/dev/"$1 }')
   if [ -n "$device" ]; then break; fi
@@ -18,20 +18,33 @@ chmod 0700 /var/lib/oxide-resolver
 curl -fsS -o /etc/oxide/rds-ca.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
 curl -fsS https://www.amazontrust.com/repository/AmazonRootCA1.pem >> /etc/oxide/rds-ca.pem
 curl -fsS https://www.amazontrust.com/repository/SFSRootCAG2.pem >> /etc/oxide/rds-ca.pem
-cat > /etc/oxide/resolver.env <<'ENV'
-%{ for key, value in watcher_env ~}
-${key}=${value}
-%{ endfor ~}
-ENV
-chmod 0600 /etc/oxide/resolver.env
+cat > /etc/oxide/resolver-bootstrap.json <<'JSON'
+${bootstrap}
+JSON
+chmod 0600 /etc/oxide/resolver-bootstrap.json
 cat > /etc/oxide/probe.json <<'JSON'
 ${probe_config}
 JSON
 chmod 0600 /etc/oxide/probe.json
+cat > /usr/local/bin/oxide-resolver-prepare.mjs <<'JS'
+${prepare}
+JS
 cat > /usr/local/bin/oxide-resolver-probe.mjs <<'JS'
 ${probe_source}
 JS
-chmod 0755 /usr/local/bin/oxide-resolver-probe.mjs
+cat > /usr/local/bin/oxide-resolver-run.sh <<'SH'
+#!/bin/bash
+set -euo pipefail
+image_uri=$(cat /run/oxide-resolver/image-uri)
+registry=$(printf '%s' "$image_uri" | cut -d/ -f1)
+aws ecr get-login-password --region ${region} | docker login --username AWS --password-stdin "$registry"
+docker pull "$image_uri"
+exec docker run --rm --name oxide-resolver-watcher --network host --env-file /run/oxide-resolver/resolver.env \
+  --volume /var/lib/oxide-resolver:/var/lib/oxide-resolver \
+  --log-driver awslogs --log-opt awslogs-region=${region} \
+  --log-opt awslogs-group=${log_group} "$image_uri"
+SH
+chmod 0755 /usr/local/bin/oxide-resolver-prepare.mjs /usr/local/bin/oxide-resolver-probe.mjs /usr/local/bin/oxide-resolver-run.sh
 cat > /etc/systemd/system/oxide-resolver-watcher.service <<'UNIT'
 [Unit]
 Description=Oxide resolver singleton watcher
@@ -44,9 +57,10 @@ RequiresMountsFor=/var/lib/oxide-resolver
 Type=simple
 Restart=always
 RestartSec=10
-ExecStartPre=/bin/bash -c 'aws ecr get-login-password --region ${region} | docker login --username AWS --password-stdin ${registry}'
-ExecStartPre=/usr/bin/docker pull ${image_uri}
-ExecStart=/usr/bin/docker run --rm --name oxide-resolver-watcher --network host --env-file /etc/oxide/resolver.env --volume /var/lib/oxide-resolver:/var/lib/oxide-resolver --log-driver awslogs --log-opt awslogs-region=${region} --log-opt awslogs-group=${log_group} ${image_uri}
+RuntimeDirectory=oxide-resolver
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/bin/node-24 /usr/local/bin/oxide-resolver-prepare.mjs
+ExecStart=/usr/local/bin/oxide-resolver-run.sh
 ExecStop=/usr/bin/docker stop oxide-resolver-watcher
 TimeoutStopSec=120
 
