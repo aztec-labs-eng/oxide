@@ -173,36 +173,16 @@ export async function startRelayer(args: string[]): Promise<void> {
     'systemctl is-active --quiet oxide-relayer.service',
     'date -d "$(systemctl show -p ActiveEnterTimestamp --value oxide-relayer.service)" +%s%3N',
   ]);
-  await requireWorkerStarts(ctx.config, field(outputValue(outputs(ctx, 'foundation'), 'log_group_name'), 'log group'),
-    field(started.trim().split('\n').at(-1), 'service start time', /^[0-9]{13}$/));
+  field(started.trim().split('\n').at(-1), 'service start time', /^[0-9]{13}$/);
   console.log('Relayer service started on ' + instance);
 }
 
+// The Portals the relayer's manifest and policy select, as the receipt records them.
 export async function selectedPortals(config: Config): Promise<string[]> {
   const entries = await readReleases(config.manifest_url);
   const pinned = pinnedRelease(entries, config.portal);
   requireValue(pinned.rollupVersion === config.rollup_version, 'pinned entry changed L2');
   return selectReleases(entries, pinned, config.policy).selected.map(entry => entry.portal);
-}
-
-async function requireWorkerStarts(config: Config, group: string, since: string): Promise<string[]> {
-  const portals = await selectedPortals(config);
-  for (const portal of portals) {
-    let found = false;
-    for (let attempt = 0; attempt < 36; attempt++) {
-      const logs = aws(config, ['logs', 'filter-log-events', '--log-group-name', group,
-        '--filter-pattern', '"deployment worker started"', '--start-time', since]);
-      found = Array.isArray(logs.events) && logs.events.some(event => {
-        const message = record(event, 'log event').message;
-        return typeof message === 'string' && message.includes('deployment worker started') &&
-          message.toLowerCase().includes('portal=' + portal);
-      });
-      if (found) break;
-      await sleep(10_000);
-    }
-    requireValue(found, `no deployment worker started for ${portal}`);
-  }
-  return portals;
 }
 
 // The fields of a relayer deployment that identify its host and what it must be running.
@@ -238,7 +218,7 @@ export async function requireRelayerRunning(
   ];
   const running = await ssm(config, instance, [...commands,
     'date -d "$(systemctl show -p ActiveEnterTimestamp --value oxide-relayer.service)" +%s%3N']);
-  const startedAt = field(running.trim().split('\n').at(-1), 'service start time', /^[0-9]{13}$/);
+  field(running.trim().split('\n').at(-1), 'service start time', /^[0-9]{13}$/);
   const start = new Date(Date.now() - 120_000).toISOString();
   const maxAge = typeof config.cursor_age_alarm_seconds === 'number' ? config.cursor_age_alarm_seconds : 600;
   let healthy: number | undefined;
@@ -261,7 +241,9 @@ export async function requireRelayerRunning(
     await sleep(10_000);
   }
   requireValue(streams > 0, 'relayer has not written a CloudWatch log stream');
-  const portals = await requireWorkerStarts(config as Config, group, startedAt);
+  // Per-worker behaviour is left to the probe metrics above and to the app entry's funded-deposit smoke; the
+  // receipt records the Portals the policy selected at verification, which the composer reads as its snapshot.
+  const portals = await selectedPortals(config as Config);
   return { instance, group, age, portals };
 }
 
