@@ -275,9 +275,31 @@ jobs:
       accounts_reference: ${{ needs.accounts.outputs.ref }}
       bridge_reference: ${{ needs.bridge.outputs.ref }}
 
+  # The operator's data stores, edge and image need no name unit, so they provision alongside name-core.
+  resolver_foundation:
+    name: Provision resolver foundation
+    if: inputs.deployment_type == 'oxide-app'
+    needs: [preflight, bridge]
+    uses: ./.github/workflows/resolver-provision.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: foundation
+      unit_id: ${{ inputs.operator_id || format('rop-{0}', inputs.unit_tag) }}
+      bridge_reference: ${{ needs.bridge.outputs.ref }}
+
+  resolver_image:
+    name: Build and publish resolver image
+    if: inputs.deployment_type == 'oxide-app'
+    needs: preflight
+    uses: ./.github/workflows/resolver-provision.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: image
+      unit_id: ${{ inputs.operator_id || format('rop-{0}', inputs.unit_tag) }}
+
   operator:
-    name: Bootstrap and deploy resolver operator
-    needs: [accounts, name_core, channel]
+    name: Deploy resolver operator
+    needs: [accounts, name_core, channel, resolver_foundation, resolver_image]
     uses: ./.github/workflows/names-deploy.yml
     with:
       environment: ${{ inputs.environment }}
@@ -286,6 +308,7 @@ jobs:
       accounts_reference: ${{ needs.accounts.outputs.ref }}
       name_core_reference: ${{ needs.name_core.outputs.ref }}
       channel_reference: ${{ needs.channel.outputs.ref }}
+      image_reference: ${{ needs.resolver_image.outputs.ref }}
 
   compose_plan:
     name: Preview deployment entry
@@ -356,7 +379,7 @@ jobs:
   report:
     name: Save deployment run report
     if: always()
-    needs: [preflight, bridge, channel, registrar_image, router_image, host_release, pcr0_review, pcr0_approval, fleet_provision, fleet_verify, accounts, name_core, operator, compose_plan, entry_review, compose_publish, manifest_publish]
+    needs: [preflight, bridge, channel, registrar_image, router_image, host_release, pcr0_review, pcr0_approval, fleet_provision, fleet_verify, accounts, name_core, resolver_foundation, resolver_image, operator, compose_plan, entry_review, compose_publish, manifest_publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:

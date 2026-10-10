@@ -8,5 +8,9 @@ resource "terraform_data" "namespace" {
       condition     = length(local.name) <= 33
       error_message = "The environment and operator_id produce a resource name too long for the Valkey replication group."
     }
+    precondition {
+      condition     = var.public_domain != var.origin_domain
+      error_message = "The public and API origin domains must be different."
+    }
   }
 }

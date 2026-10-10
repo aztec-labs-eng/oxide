@@ -21,10 +21,6 @@ resource "terraform_data" "input_guardrails" {
       error_message = "Runtime environment, region, and operator_id must match the selected foundation state."
     }
     precondition {
-      condition     = var.public_domain != var.origin_domain
-      error_message = "The public and API origin domains must be different."
-    }
-    precondition {
       condition     = var.gateway_timeout_seconds * 1000 < var.api_integration_timeout_ms
       error_message = "The gateway timeout must be shorter than the HTTP API integration timeout."
     }

@@ -1,6 +1,6 @@
 resource "aws_lambda_function" "gateway" {
   function_name                  = "${local.short}-gateway"
-  role                           = aws_iam_role.gateway.arn
+  role                           = local.foundation.gateway_role_arn
   package_type                   = "Image"
   image_uri                      = local.image_uri
   architectures                  = ["x86_64"]
@@ -30,7 +30,6 @@ resource "aws_lambda_function" "gateway" {
       OXIDE_RESOLVER_L1_RPC_URL_SECRET_ID   = local.foundation.secret_arns["l1-rpc-url"]
     }
   }
-  depends_on = [aws_iam_role_policy_attachment.gateway_vpc, aws_iam_role_policy.gateway_secrets]
 }
 resource "aws_lambda_alias" "gateway" {
   name             = "live"

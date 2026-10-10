@@ -1,0 +1,225 @@
+name: Provision resolver operator
+
+# The two slow, dependency-free halves of a resolver operator deployment, run alongside the name units:
+#   foundation: data stores, edge and IAM of the operator, the database bootstrap, and the watcher's L2 funding
+#   image: the resolver service image, built and published for the operator
+# names-deploy.yml's operator stage then only applies the runtime that needs the contracts, channel and image.
+
+on:
+  workflow_call:
+    outputs:
+      ref:
+        value: ${{ jobs.provision.outputs.ref }}
+    inputs:
+      environment:
+        required: true
+        type: string
+      stage:
+        description: foundation or image
+        required: true
+        type: string
+      unit_id:
+        required: true
+        type: string
+      bridge_reference:
+        description: Bridge receipt reference JSON; the foundation funds the watcher on its L2
+        required: false
+        type: string
+  workflow_dispatch:
+    inputs:
+      environment:
+        required: true
+        type: environment
+      stage:
+        required: true
+        type: choice
+        options: [foundation, image]
+      unit_id:
+        description: ID of the resolver operator (rop-*)
+        required: true
+        type: string
+      bridge_reference:
+        description: Bridge receipt reference JSON (foundation)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: resolver-provision-${{ inputs.environment }}-${{ inputs.stage }}-${{ inputs.unit_id }}
+  cancel-in-progress: false
+
+jobs:
+  provision:
+    name: ${{ fromJSON('{"foundation":"Provision resolver foundation","image":"Build and publish resolver image"}')[inputs.stage] }}
+    outputs:
+      ref: ${{ steps.receipt.outputs.ref }}
+    runs-on: ${{ inputs.stage == 'image' && fromJSON('["self-hosted", "linux", "x64", "gantry-oxide-builder"]') || fromJSON('["ubuntu-24.04"]') }}
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      STAGE: ${{ inputs.stage }}
+      UNIT_ID: ${{ inputs.unit_id }}
+      OPERATOR_ID: ${{ inputs.unit_id }}
+      BRIDGE_REFERENCE: ${{ inputs.bridge_reference }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.7.1
+        if: ${{ inputs.stage == 'image' }}
+      - uses: hashicorp/setup-terraform@v3
+        if: ${{ inputs.stage == 'foundation' }}
+        with:
+          terraform_wrapper: false
+      - name: Select the AWS region of the environment
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          [[ $STAGE == foundation || $STAGE == image ]] || { echo "Unknown stage: $STAGE" >&2; exit 1; }
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 21600
+      - name: Install deployment tools
+        uses: ./.github/actions/setup-deployment-tools
+        with:
+          install-mode: full
+          cache-scope: ${{ inputs.stage == 'image' && 'gantry-oxide-builder' || 'ubuntu-24.04' }}
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
+      - name: Load deployment settings
+        run: >-
+          node deployer/dist/cli.js load_aws_params --github-env
+          RESOLVER_STATE_BUCKET NAMES_RELEASE_BUCKET=RELEASE_BUCKET RESOLVER_ALARM_TOPIC_ARN=ALERTS_TOPIC_ARN
+          ETH_RPC_URL=L1_RPC_URL AZTEC_NODE_API_KEY
+      - name: Prepare the operator namespace
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/names/plans"
+          echo "NAMES_PLAN_DIR=$RUNNER_TEMP/names/plans" >> "$GITHUB_ENV"
+          printf 'bucket = "%s"\nregion = "%s"\n' "$RESOLVER_STATE_BUCKET" "$AWS_REGION" \
+            > "$RUNNER_TEMP/names/resolver-backend.hcl"
+
+      # Foundation: data stores, edge, IAM; then the one-time database bootstrap and the watcher's L2 account.
+      - name: Prepare foundation inputs
+        if: ${{ inputs.stage == 'foundation' }}
+        run: |
+          set -euo pipefail
+          [[ -n $BRIDGE_REFERENCE ]] || { echo 'bridge reference is required for foundation' >&2; exit 1; }
+          printf '%s' "$BRIDGE_REFERENCE" | jq -e '{path, sha256}' > "$RUNNER_TEMP/names/bridge-ref.json"
+          corepack yarn deploy prepare_foundation "$TARGET_ENVIRONMENT" "$UNIT_ID" "$RUNNER_TEMP/names"
+          node deployer/dist/cli.js select_l2 --github-env "$NAMES_RELEASE_BUCKET" "$RUNNER_TEMP/names/bridge-ref.json"
+      - name: Ensure resolver foundation
+        if: ${{ inputs.stage == 'foundation' }}
+        run: |
+          corepack yarn deploy ensure_resolver_foundation \
+            "$RUNNER_TEMP/names/foundation.tfvars.json" \
+            "$RUNNER_TEMP/names/resolver-backend.hcl" \
+            "$RUNNER_TEMP/names/resolver-foundation.json"
+      - name: Bootstrap database and retire temporary host
+        if: ${{ inputs.stage == 'foundation' }}
+        run: |
+          corepack yarn deploy bootstrap_resolver_foundation \
+            "$RUNNER_TEMP/names/foundation.tfvars.json" \
+            "$RUNNER_TEMP/names/resolver-backend.hcl" \
+            "$RUNNER_TEMP/names/resolver-foundation.json" \
+            "$RUNNER_TEMP/names/db-bootstrap.json"
+      - name: Configure the database URL
+        if: ${{ inputs.stage == 'foundation' }}
+        run: corepack yarn deploy configure_resolver_db_url "$RUNNER_TEMP/names/resolver-foundation.json"
+      - name: Restore Aztec toolchain
+        if: ${{ inputs.stage == 'foundation' }}
+        uses: ./.github/actions/setup-aztec-toolchain
+        with:
+          install-node: "false"
+      - name: Fund the watcher account
+        if: ${{ inputs.stage == 'foundation' }}
+        run: |
+          set -euo pipefail
+          # The environment's operations funder deploys and funds the watcher's L2 account, which pays for its
+          # broadcasts, before the operator stage requires it.
+          # Known risk: the fleet provision job funds its registrar from the same key, so an overlap can collide on the L1 nonce.
+          source deployer/bash/shared/load_deploy_env.sh OPERATIONS_FUNDER_PRIVATE_KEY
+          RELEASE_BUCKET=$NAMES_RELEASE_BUCKET node deployer/dist/cli.js fund_l2_account \
+            "$(jq -er '.secret_arns.value["l2-account-secret"]' "$RUNNER_TEMP/names/resolver-foundation.json")" \
+            schnorr 10000000000000000000 100000000000000000000
+      - name: Select the foundation receipt
+        if: ${{ inputs.stage == 'foundation' }}
+        run: cp "$RUNNER_TEMP/names/bootstrap-ref.json" "$RUNNER_TEMP/names/unit-ref.json"
+
+      # Image: the environment-level ECR repository needs nothing from the foundation.
+      - name: Use Aztec toolchain on Gantry
+        if: ${{ inputs.stage == 'image' }}
+        run: bash deployer/bash/shared/install_aztec.sh
+      - name: Set up L1 dependencies
+        if: ${{ inputs.stage == 'image' }}
+        uses: ./.github/actions/setup-l1-dependencies
+        with:
+          cache-scope: gantry-oxide-builder
+      - name: Load image cache repository
+        if: ${{ inputs.stage == 'image' }}
+        run: node deployer/dist/cli.js load_aws_params --github-env IMAGE_BUILD_CACHE_REPOSITORY
+      - uses: aws-actions/amazon-ecr-login@v2
+        if: ${{ inputs.stage == 'image' }}
+      - uses: docker/setup-buildx-action@v3
+        if: ${{ inputs.stage == 'image' }}
+        with:
+          driver-opts: image=moby/buildkit:v0.32.2
+      - name: Set up pinned image dependencies
+        if: ${{ inputs.stage == 'image' }}
+        uses: ./.github/actions/setup-yarn-project-dependencies
+        with:
+          cache-scope: gantry-oxide-builder
+      - name: Restore compiled Noir artifacts
+        id: noir-build-cache
+        if: ${{ inputs.stage == 'image' }}
+        uses: ./.github/actions/restore-noir-build-cache
+        with:
+          save: "false"
+      - name: Prepare pinned image and circuit inputs
+        if: ${{ inputs.stage == 'image' }}
+        env:
+          NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
+        run: bash deployer/bash/resolver/prepare-resolver-image.sh --dependencies-ready
+      - name: Build and smoke test resolver image
+        if: ${{ inputs.stage == 'image' }}
+        run: corepack yarn deploy build_resolver_image "$RUNNER_TEMP/names/resolver-image-build.json"
+      - name: Publish resolver image
+        if: ${{ inputs.stage == 'image' }}
+        run: |
+          set -euo pipefail
+          repository=$(aws ecr describe-repositories --repository-names "oxide-resolver-$TARGET_ENVIRONMENT" \
+            --query 'repositories[0].repositoryUri' --output text --no-cli-pager)
+          tag="${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          corepack yarn deploy publish_resolver_image "$RUNNER_TEMP/names/resolver-image-build.json" \
+            "$repository" "$tag" "$RUNNER_TEMP/names/resolver-image.json"
+          corepack yarn deploy publish_operator_image "$RUNNER_TEMP/names/resolver-image.json" \
+            "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$UNIT_ID" "$RUNNER_TEMP/names/unit-ref.json"
+
+      - name: Export receipt
+        id: receipt
+        run: bash deployer/bash/shared/write_ref_output.sh "$RUNNER_TEMP/names/unit-ref.json" ref
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: resolver-${{ inputs.stage }}-${{ inputs.unit_id }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/names/*-ref.json
+            ${{ runner.temp }}/names/resolver-foundation.json
+            ${{ runner.temp }}/names/resolver-image.json
+            ${{ runner.temp }}/names/plans/*-ref.json
+          if-no-files-found: ignore

@@ -1,0 +1,34 @@
+{
+  "deployment": {
+    "underlyingAddress": "0x6B9eF1A089feeFF90695Ac7Cf19be39f4b8a0334",
+    "underlyingCodeHash": "0x148066df4bd41cb10a776ef1bd0917e34485b2321fc71acc61dcdd59be74d4fa",
+    "rollupVersion": "1821665230",
+    "rate": "578703703703703703",
+    "globalLimit": "50000000000000000000000",
+    "fpcFundingCut": "100000000000000000",
+    "withdrawalSubsidyEnabled": true,
+    "withdrawalPriceFeedAddress": "0x694AA1769357215DE4FAC081bf1f309aDC325306",
+    "withdrawalPriceFeedCodeHash": "0x9190afba2a699a9627d64ed68c7cc60e4005a8830b33183c4413b4e1a93b9ccd"
+  },
+  "policies": {
+    "deposits": {
+      "approximateMinProfit": "100000000000000000",
+      "max": "12000000000000000000",
+      "minFee": "250000000000000000",
+      "minCreditedAmount": "1000000000000000000",
+      "overheadGas": "0"
+    },
+    "pricing": {
+      "withdrawalSubsidyStartPriceWei": "130000000",
+      "refundSubsidyStartPriceWei": "100000000",
+      "maxSubsidyPerWithdrawal": "5000000000000000000",
+      "maxSubsidyPerRefund": "100000000000000000000",
+      "subsidyPerProverClaim": "50000000000000000"
+    }
+  },
+  "token": {
+    "name": "Oxide Dev tp2",
+    "symbol": "OXIDE",
+    "decimals": 18
+  }
+}

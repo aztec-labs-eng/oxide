@@ -15,8 +15,8 @@ output "db_name" { value = var.db_name }
 output "db_endpoint" { value = aws_db_instance.resolver.endpoint }
 output "db_master_secret_arn" { value = aws_db_instance.resolver.master_user_secret[0].secret_arn }
 output "valkey_endpoint" { value = aws_elasticache_replication_group.resolver.primary_endpoint_address }
-output "secret_arns" {
-  value = merge(
+locals {
+  secret_arns = merge(
     { for name, secret in aws_secretsmanager_secret.resolver : name => secret.arn },
     { for slot, name in local.shared_secret_slots : slot => data.aws_secretsmanager_secret.shared[name].arn },
     {
@@ -25,6 +25,7 @@ output "secret_arns" {
     }
   )
 }
+output "secret_arns" { value = local.secret_arns }
 output "secrets_kms_key_arn" { value = aws_kms_key.secrets.arn }
 output "shared_secrets_kms_key_arn" { value = data.aws_kms_key.shared_secrets.arn }
 output "log_groups" {
@@ -40,3 +41,34 @@ output "log_group_arns" {
   }
 }
 output "bootstrap_instance_id" { value = try(aws_instance.bootstrap[0].id, null) }
+
+# Consumed by infra/resolver/runtime through terraform_remote_state.
+output "db_proxy_endpoint" { value = aws_db_proxy.resolver.endpoint }
+output "db_proxy_name" { value = aws_db_proxy.resolver.name }
+output "api_id" { value = aws_apigatewayv2_api.resolver.id }
+output "api_execution_arn" { value = aws_apigatewayv2_api.resolver.execution_arn }
+output "stage_name" { value = aws_apigatewayv2_stage.live.name }
+output "authorizer_id" { value = aws_apigatewayv2_authorizer.origin.id }
+output "cloudfront_distribution_id" { value = aws_cloudfront_distribution.resolver.id }
+output "public_domain" { value = var.public_domain }
+output "origin_domain" { value = var.origin_domain }
+output "public_url" { value = "https://${var.public_domain}" }
+output "gateway_role_arn" { value = aws_iam_role.gateway.arn }
+output "watcher_role_id" { value = aws_iam_role.watcher.id }
+output "watcher_instance_profile_name" { value = aws_iam_instance_profile.watcher.name }
+output "watcher_subnet_id" { value = data.aws_subnet.watcher.id }
+output "watcher_volume_id" { value = aws_ebs_volume.watcher_index.id }
+output "foundation_alarm_names" {
+  value = [
+    aws_cloudwatch_metric_alarm.api_5xx.alarm_name,
+    aws_cloudwatch_metric_alarm.api_429.alarm_name,
+    aws_cloudwatch_metric_alarm.valkey_evictions.alarm_name,
+    aws_cloudwatch_metric_alarm.valkey_cpu.alarm_name,
+    aws_cloudwatch_metric_alarm.db_storage.alarm_name,
+    aws_cloudwatch_metric_alarm.db_connections.alarm_name,
+    aws_cloudwatch_metric_alarm.watcher_health.alarm_name,
+    aws_cloudwatch_metric_alarm.watcher_age.alarm_name,
+    aws_cloudwatch_metric_alarm.watcher_scan_lag.alarm_name,
+    aws_cloudwatch_metric_alarm.broadcast_failures.alarm_name
+  ]
+}

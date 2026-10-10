@@ -173,20 +173,15 @@ export function prepareOperator(args: string[]): void {
   );
   requireAnchor(operatorUnit, current, { operator } as OperatorBody, resolved.requires);
   const region = stringField(process.env.AWS_REGION, 'AWS_REGION');
-  const profile = deployEnvironment(environment);
   const seed = parseSeed(store.fetch(bridge.seed));
   // A new watcher database starts scanning where the first bridge's deposits can begin. An existing database never
   // rewinds its cursor, so a later bridge does not move it.
   const scanFloor = Number(bridge.portalDeployment.blockNumber);
   requireValue(Number.isSafeInteger(scanFloor), 'invalid watcher scan floor');
-  writeJson(path.join(directory, 'foundation.tfvars.json'), { aws_region: region });
   writeJson(path.join(directory, 'runtime.tfvars.json'), {
     aws_region: region,
     aztec_node_url_parameter: aztecNodeUrlParameter(environment, bridge.rollupVersion),
     sdn_url_parameter: parameterPath(environment, undefined, 'RESOLVER_SDN_URL'),
-    zone_id: profile.hostedZoneId,
-    public_domain: `${id}.${profile.domain}`,
-    origin_domain: `origin-${id}.${profile.domain}`,
     alarm_topic_arn: stringField(process.env.RESOLVER_ALARM_TOPIC_ARN, 'RESOLVER_ALARM_TOPIC_ARN'),
     deposit_token_addresses: [seed.underlyingAddress],
     watcher_scan_floor_block: scanFloor,
@@ -210,6 +205,52 @@ export function prepareOperator(args: string[]): void {
     runtimeOnly,
   });
   console.log(JSON.stringify({ operator, portal: bridge.portal, nameCore: refs.nameCore }, null, 2));
+}
+
+// The foundation needs only the environment and the operator id: its Terraform variables, the database bootstrap
+// schema, and the backend. It runs before the accounts, name-core and channel exist.
+// prepare_foundation ENVIRONMENT OPERATOR_ID OUTPUT_DIR
+export function prepareFoundation(args: string[]): void {
+  const [environment, id, directory, ...extra] = args;
+  requireValue(environment && id && directory && extra.length === 0, 'usage: prepare_foundation ENVIRONMENT OPERATOR_ID OUTPUT_DIR');
+  parseUnitId('operator', id);
+  const profile = deployEnvironment(environment);
+  writeJson(path.join(directory, 'foundation.tfvars.json'), {
+    aws_region: stringField(process.env.AWS_REGION, 'AWS_REGION'),
+    zone_id: profile.hostedZoneId,
+    public_domain: `${id}.${profile.domain}`,
+    origin_domain: `origin-${id}.${profile.domain}`,
+    alarm_topic_arn: stringField(process.env.RESOLVER_ALARM_TOPIC_ARN, 'RESOLVER_ALARM_TOPIC_ARN'),
+  });
+  // bootstrap_resolver_db.sh creates this schema; keep it equal to the runtime root's default.
+  writeJson(path.join(directory, 'db-bootstrap.json'), { db_schema: 'resolver' });
+  console.log(JSON.stringify({ operatorId: id, publicDomain: `${id}.${profile.domain}` }, null, 2));
+}
+
+// The image job publishes the resolver image record; the operator job reads it back into the files
+// publish_operator expects, after checking that it was built from this checkout for this operator.
+// read_operator_image IMAGE_REF_JSON BUCKET ENVIRONMENT OPERATOR_ID OUTPUT_DIR
+export function readOperatorImage(args: string[]): void {
+  const [refFile, bucket, environment, id, directory, ...extra] = args;
+  requireValue(
+    refFile && bucket && environment && id && directory && extra.length === 0,
+    'usage: read_operator_image IMAGE_REF_JSON BUCKET ENVIRONMENT OPERATOR_ID OUTPUT_DIR',
+  );
+  parseUnitId('operator', id);
+  const ref = parseCatalogRef(readJson(refFile, 'resolver image reference'), environment, `${unitDirectory('operator', id)}/image/`);
+  const imageRecord = record(fetchCatalogJson(bucket, ref), 'resolver image record');
+  requireValue(
+    imageRecord.environment === environment &&
+      imageRecord.operatorId === id &&
+      imageRecord.sourceCommit === cleanCommit() &&
+      JSON.stringify(imageRecord.resolverPin) === JSON.stringify(resolverPins()),
+    'resolver image record was not built from this checkout for this operator',
+  );
+  const image = record(imageRecord.image, 'resolver image');
+  stringField(image.digest, 'resolver image digest', /^sha256:[a-f0-9]{64}$/);
+  writeJson(path.join(directory, 'resolver-image.json'), image);
+  writeJson(path.join(directory, 'image-ref.json'), ref);
+  console.log(JSON.stringify({ image: image.image, ref }, null, 2));
 }
 
 const metadataAbi = parseAbi([
