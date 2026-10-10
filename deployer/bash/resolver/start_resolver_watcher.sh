@@ -56,11 +56,12 @@ done
   exit 1
 }
 
+# The host reads its release only on service start, so a runtime update onto a running watcher must restart it.
 parameters=$(jq -nc '{commands: [
   "set -e",
   "mountpoint -q /var/lib/oxide-resolver",
-  "test -f /etc/oxide/resolver.env",
-  "systemctl enable --now oxide-resolver-watcher.service",
+  "systemctl enable oxide-resolver-watcher.service",
+  "systemctl restart oxide-resolver-watcher.service",
   "for attempt in $(seq 1 36); do curl -fsS http://127.0.0.1:8081/health >/dev/null && exit 0; sleep 5; done",
   "journalctl -u oxide-resolver-watcher.service -n 20 --no-pager >&2",
   "exit 1"

@@ -153,6 +153,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
 const shellCommands: Record<string, { interpreter: 'bash' | 'sh'; group: string }> = {
   apply_names_release: { interpreter: 'bash', group: 'names' },
   bootstrap_resolver_foundation: { interpreter: 'bash', group: 'resolver' },
+  read_resolver_foundation: { interpreter: 'bash', group: 'resolver' },
   apply_resolver_foundation: { interpreter: 'bash', group: 'resolver' },
   apply_resolver_runtime: { interpreter: 'bash', group: 'resolver' },
   configure_resolver_db_url: { interpreter: 'bash', group: 'resolver' },
