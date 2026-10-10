@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   BaseError,
@@ -420,6 +420,15 @@ function secretVersion(arn: string): string {
 }
 
 function bootstrapRef(bucket: string, environment: string, id: string, foundation: Json): CatalogRef {
+  return bootstrapRecord(bucket, environment, id, foundation).ref;
+}
+
+function bootstrapRecord(
+  bucket: string,
+  environment: string,
+  id: string,
+  foundation: Json,
+): { ref: CatalogRef; receipt: Json } {
   const prefix = bootstrapPrefix(environment, id);
   const listing = record(
     parseJson(
@@ -462,7 +471,23 @@ function bootstrapRef(bucket: string, environment: string, id: string, foundatio
         bootstrapRetired(foundation),
     );
   requireValue(selected.length === 1, 'operator has no unique bootstrap receipt for the current DB credential version');
-  return selected[0]!.ref;
+  return selected[0]!;
+}
+
+// The foundation's Terraform plans are published by the job that applies them; a plan reference file is absent when
+// that step did not run (the ensure step defers to the bootstrap when a host is active).
+function foundationPlanRef(environment: string, id: string, bucket: string, kind: string): CatalogRef | undefined {
+  const directory = process.env.NAMES_PLAN_DIR;
+  if (!directory) return undefined;
+  const file = path.join(directory, `foundation-${kind}-plan-ref.json`);
+  if (!existsSync(file)) return undefined;
+  const ref = parseCatalogRef(
+    readJson(file, `foundation ${kind} plan reference`),
+    environment,
+    `${unitDirectory('operator', id)}/plans/foundation-${kind}/`,
+  );
+  fetchCatalogBytes(bucket, ref);
+  return ref;
 }
 
 // verify_operator_bootstrap BUCKET ENVIRONMENT OPERATOR_ID FOUNDATION_OUTPUT_JSON
@@ -545,6 +570,11 @@ export function publishOperatorBootstrap(args: string[]): void {
     migrationInstanceId: instanceId,
     migrationCommandId: commandId,
     migrationVerified: true,
+    plans: Object.fromEntries(
+      (['ensure', 'bootstrap', 'retire'] as const)
+        .map(kind => [kind, foundationPlanRef(environment, id, bucket, kind)])
+        .filter(([, ref]) => ref !== undefined),
+    ),
   };
   console.log(JSON.stringify(publishCatalogJson(bucket, environment, `${unitDirectory('operator', id)}/bootstrap`, value), null, 2));
 }
@@ -622,7 +652,7 @@ export async function publishOperator(args: string[]): Promise<void> {
       runtime.operator_id === id,
     'resolver Terraform outputs disagree with the operator namespace',
   );
-  const bootstrap = bootstrapRef(bucket, environment, id, foundation);
+  const { ref: bootstrap, receipt: bootstrapReceipt } = bootstrapRecord(bucket, environment, id, foundation);
   const image = readJson(path.join(directory, 'resolver-image.json'), 'resolver image');
   const digest = stringField(image.digest, 'resolver image digest', /^sha256:[a-f0-9]{64}$/);
   requireValue(image.sourceCommit === sourceCommit, 'resolver image source differs from checkout');
@@ -660,7 +690,7 @@ export async function publishOperator(args: string[]): Promise<void> {
     'watcher account differs from the deployed revision',
   );
   const entry = kept ? { entry: kept.entry } : readJson(path.join(directory, 'operator-entry.json'), 'operator entry');
-  const planRef = (stage: 'foundation' | 'runtime'): CatalogRef => {
+  const planRef = (stage: 'runtime'): CatalogRef => {
     const ref = parseCatalogRef(
       readJson(path.join(directory, 'plans', `${stage}-plan-ref.json`), `${stage} plan reference`),
       environment,
@@ -669,8 +699,28 @@ export async function publishOperator(args: string[]): Promise<void> {
     fetchCatalogBytes(bucket, ref);
     return ref;
   };
+  // The foundation was planned and applied by the provisioning job; its bootstrap receipt names those plans. The
+  // ensure plan created or updated the foundation; when the ensure step deferred to an active host, the bootstrap
+  // plan is the one that applied it.
+  const foundationPlans = record(bootstrapReceipt.plans ?? {}, 'bootstrap plans');
+  const foundationPlan = foundationPlans.ensure ?? foundationPlans.bootstrap;
+  requireValue(kept || foundationPlan, 'bootstrap receipt names no foundation plan');
   const plans = {
-    ...(kept ? record(kept.plans, 'current plans') : { foundation: planRef('foundation') }),
+    ...(kept
+      ? record(kept.plans, 'current plans')
+      : {
+          foundation: parseCatalogRef(foundationPlan, environment, `${unitDirectory('operator', id)}/plans/foundation-`),
+          foundationBootstrap: parseCatalogRef(
+            foundationPlans.bootstrap,
+            environment,
+            `${unitDirectory('operator', id)}/plans/foundation-bootstrap/`,
+          ),
+          foundationRetire: parseCatalogRef(
+            foundationPlans.retire,
+            environment,
+            `${unitDirectory('operator', id)}/plans/foundation-retire/`,
+          ),
+        }),
     runtime: planRef('runtime'),
   };
   const receipt = {
