@@ -13,10 +13,7 @@
     "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest"
   },
   "dependencies": {
-    "@aws-sdk/client-dynamodb": "^3.1045.0",
-    "@aws-sdk/client-ec2": "^3.1045.0",
     "@aws-sdk/client-secrets-manager": "^3.1045.0",
-    "@aws-sdk/client-servicediscovery": "^3.1045.0",
     "@aws-sdk/client-ssm": "^3.1045.0",
     "@aztec/accounts": "5.2.0",
     "@aztec/aztec.js": "5.2.0",
@@ -29,7 +26,6 @@
     "@oxide/noir-contracts.js": "workspace:^",
     "@oxide/oxide-client": "workspace:^",
     "@oxide/oxide-lib": "workspace:^",
-    "@oxide/telemetry": "workspace:^",
     "dotenv": "^17.4.2",
     "viem": "npm:@aztec/viem@2.38.2"
   },

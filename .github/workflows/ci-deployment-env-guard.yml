@@ -57,7 +57,6 @@ jobs:
               // Pinned resolver circuit artifacts
               'noir-projects/resolver_circuit/pinned/',
               // Environment keys and discovery schema used outside the deployment tooling.
-              'yarn-project/scripts/src/deploy/seed_deployment_env_keys.ts',
               'yarn-project/scripts/src/generated/deployment-env-manifest.schema.json',
               'yarn-project/scripts/src/lib/deployment_env_manifest.ts',
             ];
