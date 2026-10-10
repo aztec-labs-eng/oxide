@@ -41,10 +41,9 @@ export interface FeeJuicePendingClaim {
 
 /**
  * Where a pending claim survives between the L1 bridge tx and the L2 claim. The claim secret is the
- * only spend path for bridged funds, so the store must outlive the process: version-scoped SSM for
- * the deploy roles ({@link VersionState.claimStore}), the local `.accounts/` file for ad-hoc aliases
- * ({@link accountStore.claimStore}). A store is bound to exactly one recipient — a claim's L1→L2
- * message names its recipient, so one account's crashed bridge must never be resumed as another's.
+ * only spend path for bridged funds, so the store must outlive the process: the local `.accounts/`
+ * file for ad-hoc aliases ({@link accountStore.claimStore}). A store is bound to exactly one recipient — a claim's
+ * L1→L2 message names its recipient, so one account's crashed bridge must never be resumed as another's.
  */
 export interface ClaimStore {
   /** Where the claim is kept, for logs. */

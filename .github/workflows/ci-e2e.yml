@@ -300,7 +300,6 @@ jobs:
           - e2e_update_metadata_sipa/v2_new_rollup
           - e2e_update_metadata_sipa/v2_same_rollup
           - e2e_fpc_funding
-          - e2e_deploy_l2
           - e2e_oxide_portal/delegated_operations
           - e2e_oxide_portal/withdraw_flows
           - e2e_oxide_portal/frozen_withdrawals
