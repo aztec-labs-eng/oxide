@@ -105,6 +105,10 @@ data "aws_iam_policy_document" "registrar" {
     resources = [aws_dynamodb_table.jobs.arn]
   }
   statement {
+    actions   = ["dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"]
+    resources = [aws_dynamodb_table.l1_lock.arn]
+  }
+  statement {
     actions   = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"]
     resources = [aws_sqs_queue.lifecycle.arn]
   }
@@ -146,7 +150,7 @@ data "aws_iam_policy_document" "operator" {
   }
   statement {
     actions = ["dynamodb:GetItem", "dynamodb:Scan"]
-    resources = [aws_dynamodb_table.claims.arn, aws_dynamodb_table.jobs.arn,
+    resources = [aws_dynamodb_table.claims.arn, aws_dynamodb_table.jobs.arn, aws_dynamodb_table.l1_lock.arn,
     data.terraform_remote_state.platform.outputs.identity_registry_table_arn]
   }
   statement {

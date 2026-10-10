@@ -4,11 +4,16 @@ import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_t
 import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 
-import { createPublicClient, createWalletClient, decodeEventLog, encodeFunctionData, http, keccak256, parseAbi, parseAbiItem, type Address, type Hex } from 'viem';
+import {
+  createPublicClient, createWalletClient, decodeEventLog, encodeFunctionData, http, keccak256,
+  parseAbi, parseAbiItem, parseTransaction, recoverTransactionAddress,
+  TransactionNotFoundError, TransactionReceiptNotFoundError,
+  type Address, type Hex, type TransactionReceipt, type TransactionSerialized,
+} from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { PortalAbi } from './portal_abi.js';
-import type { L1Registration, PortalBinding, PortalPort } from './registrar.js';
+import { L1RegistrationNonceConsumed, type L1Registration, type PortalBinding, type PortalPort } from './registrar.js';
 import type { HostRelease } from './verification.js';
 import { NITRO_ROOT_CERT_KECCAK } from './verification.js';
 
@@ -36,6 +41,8 @@ export class PortalAdapter implements PortalPort {
     private readonly address: Address,
     private readonly deploymentBlock: bigint,
     private readonly expectedCodeHash: Hex,
+    // Runs before every broadcast; the fleet passes its L1 sender lease check.
+    private readonly beforeSend: () => Promise<void> = async () => {},
   ) {
     this.public = createPublicClient({ transport: http(rpcUrl) });
     this.account = privateKeyToAccount(privateKey);
@@ -47,6 +54,7 @@ export class PortalAdapter implements PortalPort {
   }
 
   private async send(functionName: string, args: readonly unknown[], onSubmitted?: (hash: Hex) => Promise<void>): Promise<{ hash: Hex; logs: readonly { address: Address; topics: readonly Hex[]; data: Hex }[] }> {
+    await this.beforeSend();
     const hash = await this.wallet.writeContract({ address: this.address, abi: PortalAbi, functionName, args } as never);
     await onSubmitted?.(hash);
     // A later staging call may depend on this write, so wait for inclusion. One receipt is enough, as in
@@ -138,23 +146,67 @@ export class PortalAdapter implements PortalPort {
     const request = await this.wallet.prepareTransactionRequest({ account: this.account, chain: null, to: this.address, data });
     const signed = await this.wallet.signTransaction({ ...request, chain: null });
     const hash = keccak256(signed);
+    await this.beforeSend();
     await onPrepared(hash, signed); // Durable before the first broadcast.
+    await this.beforeSend(); // Journaling can take long enough to lose the lease; keep this final check.
     await this.wallet.sendRawTransaction({ serializedTransaction: signed });
     return await this.waitForSubmittedRegistration(hash, teeAddress);
   }
 
   async waitForSubmittedRegistration(hash: string, teeAddress: string, signedTransaction?: string): Promise<L1Registration> {
+    let reconcile: (() => Promise<L1Registration | undefined>) | undefined;
     if (signedTransaction) {
-      if (keccak256(signedTransaction as Hex).toLowerCase() !== hash.toLowerCase()) {
+      const serializedTransaction = signedTransaction as TransactionSerialized;
+      if (keccak256(serializedTransaction).toLowerCase() !== hash.toLowerCase()) {
         throw new Error('journaled L1 signed transaction hash mismatch');
       }
+      const { nonce } = parseTransaction(serializedTransaction);
+      if (nonce === undefined) throw new Error('journaled L1 signed transaction has no nonce');
+      const sender = await recoverTransactionAddress({ serializedTransaction });
+      reconcile = () => this.reconcileConsumedNonce(hash, teeAddress, sender, nonce);
+      const recovered = await reconcile();
+      if (recovered) return recovered;
+      await this.beforeSend();
       try {
-        await this.wallet.sendRawTransaction({ serializedTransaction: signedTransaction as Hex });
-      } catch {
-        // It may already be pending or finalized. Receipt/readback below is authoritative.
+        await this.wallet.sendRawTransaction({ serializedTransaction });
+      } catch (error) {
+        const recovered = await reconcile();
+        if (recovered) return recovered;
+        // Only suppress a broadcast error when the RPC knows this exact transaction.
+        try { await this.public.getTransaction({ hash: hash as Hex }); }
+        catch (lookupError) {
+          if (lookupError instanceof TransactionNotFoundError) throw error;
+          throw lookupError;
+        }
       }
     }
-    const receipt = await this.public.waitForTransactionReceipt({ hash: hash as Hex });
+    let receipt: TransactionReceipt;
+    try {
+      receipt = await this.public.waitForTransactionReceipt({ hash: hash as Hex, timeout: 180_000 });
+    } catch (error) {
+      // A different transaction may have consumed the nonce while we waited.
+      const recovered = await reconcile?.();
+      if (recovered) return recovered;
+      throw error;
+    }
+    return this.registrationFromReceipt(hash, teeAddress, receipt);
+  }
+
+  private async reconcileConsumedNonce(hash: string, teeAddress: string, sender: Address,
+    nonce: number): Promise<L1Registration | undefined> {
+    // Pending or merely latest state cannot prove that an old signed transaction is dead after a reorg.
+    const minedNonce = await this.public.getTransactionCount({ address: sender, blockTag: 'finalized' });
+    if (minedNonce <= nonce) return undefined;
+    let receipt: TransactionReceipt;
+    try { receipt = await this.public.getTransactionReceipt({ hash: hash as Hex }); }
+    catch (error) {
+      if (error instanceof TransactionReceiptNotFoundError) throw new L1RegistrationNonceConsumed(hash);
+      throw error;
+    }
+    return this.registrationFromReceipt(hash, teeAddress, receipt);
+  }
+
+  private registrationFromReceipt(hash: string, teeAddress: string, receipt: TransactionReceipt): L1Registration {
     if (receipt.status !== 'success') throw new Error(`submitted L1 registration reverted (${hash})`);
     const event = this.decodeTeeAdded(receipt.logs, teeAddress);
     if (!event) throw new Error(`submitted L1 registration lacks TEEAdded for ${teeAddress}`);

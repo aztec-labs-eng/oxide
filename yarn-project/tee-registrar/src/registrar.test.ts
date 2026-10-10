@@ -4,7 +4,7 @@ import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_d
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { registerHost, type JobRecord, type RegistrarPorts } from './registrar.js';
+import { canResumeL1, L1RegistrationNonceConsumed, registerHost, type JobRecord, type RegistrarPorts } from './registrar.js';
 import type { HostRelease } from './verification.js';
 
 const now = 1_800_000_000_000;
@@ -210,4 +210,126 @@ test('a failed sealed response prevents admission', async () => {
   f.setProbeFailure();
   await assert.rejects(registerHost(input, f.ports), /sealed response failed/);
   assert.equal(f.records.get(`${input.instanceId}/${teeAddress}`)?.phase, 'l2-checkpointed');
+});
+
+test('holds the L1 sender lease around the L1 sends only, with the attestation deadline', async () => {
+  const f = fixture();
+  const events: string[] = [];
+  const stage = f.ports.portal.stageAttestation.bind(f.ports.portal);
+  const consume = f.ports.token.consumeSigner.bind(f.ports.token);
+  f.ports.portal.stageAttestation = async doc => { events.push('stage'); await stage(doc); };
+  f.ports.token.consumeSigner = async (...args) => { events.push('consume'); return await consume(...args); };
+  let deadline: number | undefined;
+  f.ports.l1Lock = {
+    async acquire(deadlineMs) { deadline = deadlineMs; events.push('acquire'); },
+    async release() { events.push('release'); },
+  };
+  assert.equal((await registerHost(input, f.ports)).phase, 'admitted');
+  assert.deepEqual(events, ['acquire', 'stage', 'release', 'consume']);
+  assert.equal(deadline, now - 1000 + 50 * 60_000);
+});
+
+test('releases the L1 sender lease when an L1 send fails, and resumes the journal without a deadline', async () => {
+  const f = fixture();
+  const events: (string | number | undefined)[] = [];
+  f.ports.l1Lock = {
+    async acquire(deadlineMs) { events.push('acquire', deadlineMs); },
+    async release() { events.push('release'); },
+  };
+  f.interruptAfterL1Submission();
+  await assert.rejects(registerHost(input, f.ports), /interrupted/);
+  assert.equal((await registerHost(input, f.ports)).phase, 'admitted');
+  assert.deepEqual(events, ['acquire', now - 1000 + 50 * 60_000, 'release', 'acquire', undefined, 'release']);
+});
+
+test('takes no L1 sender lease when the Portal binding already exists', async () => {
+  const f = fixture();
+  f.setBinding();
+  let acquired = 0;
+  f.ports.l1Lock = { async acquire() { acquired++; }, async release() {} };
+  assert.equal((await registerHost(input, f.ports)).phase, 'admitted');
+  assert.equal(acquired, 0);
+});
+
+test('retries with a fresh registration only after the journaled nonce is proven consumed', async () => {
+  const f = fixture();
+  f.interruptAfterL1Submission();
+  await assert.rejects(registerHost(input, f.ports), /interrupted/);
+  const events: string[] = [];
+  f.ports.l1Lock = {
+    async acquire() { events.push('acquire'); },
+    async release() { events.push('release'); },
+  };
+  f.ports.portal.waitForSubmittedRegistration = async hash => { throw new L1RegistrationNonceConsumed(hash); };
+  const save = f.ports.store.save;
+  f.ports.store.save = async record => {
+    if (!record.pendingL1RegistrationHash && !record.l1) events.push('clear');
+    await save(record);
+  };
+  const register = f.ports.portal.registerTee;
+  f.ports.portal.registerTee = async (...args) => { events.push('register'); return register(...args); };
+  assert.equal((await registerHost(input, f.ports)).phase, 'admitted');
+  assert.deepEqual(events, ['acquire', 'clear', 'register', 'release']);
+  assert.equal(f.calls.register, 2);
+});
+
+test('clears a consumed journal before expiry so the coordinator can abandon the launch', async () => {
+  const f = fixture();
+  f.interruptAfterL1Submission();
+  await assert.rejects(registerHost(input, f.ports), /interrupted/);
+  f.setAge(55 * 60_000);
+  f.ports.portal.waitForSubmittedRegistration = async hash => { throw new L1RegistrationNonceConsumed(hash); };
+  let releases = 0;
+  f.ports.l1Lock = { async acquire() {}, async release() { releases++; } };
+  await assert.rejects(registerHost(input, f.ports), { name: 'RegistrationWindowExpired' });
+  const record = f.records.get(`${input.instanceId}/${teeAddress}`)!;
+  assert.equal(record.pendingL1RegistrationHash, undefined);
+  assert.equal(record.pendingL1RawTransaction, undefined);
+  assert.equal(canResumeL1(record, undefined, f.ports.verify(attestation, hostRelease), input), false);
+  assert.equal(f.calls.register, 1);
+  assert.equal(releases, 1);
+});
+
+test('recovers a matching replacement binding before clearing a consumed journal or signing again', async () => {
+  const f = fixture();
+  f.interruptAfterL1Submission();
+  await assert.rejects(registerHost(input, f.ports), /interrupted/);
+  f.setAge(55 * 60_000);
+  f.ports.portal.waitForSubmittedRegistration = async hash => {
+    f.setBinding();
+    throw new L1RegistrationNonceConsumed(hash);
+  };
+  assert.equal((await registerHost(input, f.ports)).phase, 'admitted');
+  assert.equal(f.calls.register, 1);
+  assert.equal(f.calls.stage, 1);
+});
+
+test('an uncertain recovery error retains the exact journal and releases the lease without a fresh send', async () => {
+  const f = fixture();
+  f.interruptAfterL1Submission();
+  await assert.rejects(registerHost(input, f.ports), /interrupted/);
+  f.ports.portal.waitForSubmittedRegistration = async () => { throw new Error('RPC unavailable'); };
+  let releases = 0;
+  f.ports.l1Lock = { async acquire() {}, async release() { releases++; } };
+  await assert.rejects(registerHost(input, f.ports), /RPC unavailable/);
+  const record = f.records.get(`${input.instanceId}/${teeAddress}`)!;
+  assert.equal(record.pendingL1RegistrationHash, '0xl1');
+  assert.equal(record.pendingL1RawTransaction, '0xsigned');
+  assert.equal(f.calls.register, 1);
+  assert.equal(releases, 1);
+});
+
+test('a failed durable journal clear prevents a fresh registration', async () => {
+  const f = fixture();
+  f.interruptAfterL1Submission();
+  await assert.rejects(registerHost(input, f.ports), /interrupted/);
+  f.ports.portal.waitForSubmittedRegistration = async hash => { throw new L1RegistrationNonceConsumed(hash); };
+  const save = f.ports.store.save;
+  f.ports.store.save = async record => {
+    if (!record.pendingL1RegistrationHash) throw new Error('journal write failed');
+    await save(record);
+  };
+  await assert.rejects(registerHost(input, f.ports), /journal write failed/);
+  assert.equal(f.calls.register, 1);
+  assert.equal(f.records.get(`${input.instanceId}/${teeAddress}`)?.pendingL1RegistrationHash, '0xl1');
 });

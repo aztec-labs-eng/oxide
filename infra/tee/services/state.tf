@@ -29,6 +29,18 @@ resource "aws_dynamodb_table" "jobs" {
   server_side_encryption { enabled = true }
 }
 
+# One lease row per L1 sender. ECS overlaps registrar tasks on deploy, and both would take the same nonce.
+resource "aws_dynamodb_table" "l1_lock" {
+  name         = "${local.name}-fleet-l1-lock"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "LockId"
+  attribute {
+    name = "LockId"
+    type = "S"
+  }
+  server_side_encryption { enabled = true }
+}
+
 resource "aws_dynamodb_table" "ip_budget" {
   name         = "${local.name}-router-ip-budget"
   billing_mode = "PAY_PER_REQUEST"

@@ -1,12 +1,20 @@
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import type { UserData } from '@oxide/oxide-lib/attestation/user_data.js';
 
-import { assertRegistrationWindow, type HostRelease, type VerifiedHost } from './verification.js';
+import { assertRegistrationWindow, registrationDeadline, type HostRelease, type VerifiedHost } from './verification.js';
 
 export interface L1Registration {
   messageKey: string;
   leafIndex: string;
   transactionHash: string;
+}
+
+/** Finalized nonce readback proves the journaled transaction cannot still mine. */
+export class L1RegistrationNonceConsumed extends Error {
+  constructor(readonly transactionHash: string) {
+    super(`journaled L1 registration nonce was consumed by another transaction (${transactionHash})`);
+    this.name = 'L1RegistrationNonceConsumed';
+  }
 }
 
 export interface PortalBinding {
@@ -72,11 +80,18 @@ export interface RegistrarInput {
   hostRelease: HostRelease;
 }
 
+/** Serialises the L1 sender across processes; the Portal adapter checks it before each send. */
+export interface L1LockPort {
+  acquire(deadlineMs?: number): Promise<void>;
+  release(): Promise<void>;
+}
+
 export interface RegistrarPorts {
   host: HostPort;
   portal: PortalPort;
   token: TokenPort;
   store: JobStore;
+  l1Lock?: L1LockPort;
   verify(attestation: AttestationData, hostRelease: HostRelease): VerifiedHost;
   now?(): number;
   onPhase?(phase: 'l1' | 'l2' | 'sealed-probe', durationMs: number): void;
@@ -105,6 +120,55 @@ export function canResumeL1(record: JobRecord | undefined, binding: PortalBindin
     return true;
   }
   return !!(record?.pendingL1RegistrationHash || record?.l1);
+}
+
+/** The L1 sends, which run under the sender lease. Re-reads the binding, since another process may have registered. */
+async function submitL1(record: JobRecord, host: VerifiedHost, ports: RegistrarPorts, now: () => number,
+  onSaved: (record: JobRecord) => void): Promise<L1Registration> {
+  const binding = await ports.portal.getBinding(host.teeAddress);
+  if (binding) {
+    assertBinding(binding, host);
+    return await ports.portal.recoverRegistration(host.teeAddress);
+  }
+  if (record.pendingL1RegistrationHash) {
+    try {
+      const l1 = await ports.portal.waitForSubmittedRegistration(record.pendingL1RegistrationHash, host.teeAddress,
+        record.pendingL1RawTransaction);
+      assertBinding(await ports.portal.getBinding(host.teeAddress), host);
+      return l1;
+    } catch (error) {
+      if (!(error instanceof L1RegistrationNonceConsumed)) throw error;
+      // A replacement may have registered this host. Recover that binding before considering a new send.
+      const recoveredBinding = await ports.portal.getBinding(host.teeAddress);
+      if (recoveredBinding) {
+        assertBinding(recoveredBinding, host);
+        return await ports.portal.recoverRegistration(host.teeAddress);
+      }
+      record = { ...record, pendingL1RegistrationHash: undefined, pendingL1RawTransaction: undefined,
+        updatedAt: new Date(now()).toISOString() };
+      await ports.store.save(record);
+      onSaved(record);
+      // Clear the dead journal before the age check so the coordinator can abandon an expired launch.
+    }
+  }
+  assertRegistrationWindow(host.attestationTimeMs, now());
+  await ports.portal.stageAttestation(host.attestation);
+  // Another invocation may have registered while staging completed.
+  const afterStaging = await ports.portal.getBinding(host.teeAddress);
+  if (afterStaging) {
+    assertBinding(afterStaging, host);
+    return await ports.portal.recoverRegistration(host.teeAddress);
+  }
+  assertRegistrationWindow(host.attestationTimeMs, now());
+  const l1 = await ports.portal.registerTee(host.attestation, async (hash, signedTransaction) => {
+    assertRegistrationWindow(host.attestationTimeMs, now());
+    const saved: JobRecord = { ...record, pendingL1RegistrationHash: hash,
+      pendingL1RawTransaction: signedTransaction, updatedAt: new Date(now()).toISOString() };
+    await ports.store.save(saved);
+    onSaved(saved);
+  });
+  assertBinding(await ports.portal.getBinding(host.teeAddress), host);
+  return l1;
 }
 
 /** One invocation handles one host. Re-invocation re-reads both chains before any write. */
@@ -137,33 +201,18 @@ export async function registerHost(input: RegistrarInput, ports: RegistrarPorts)
   if (binding) {
     assertBinding(binding, host);
     l1 = await ports.portal.recoverRegistration(host.teeAddress);
-  } else if (record.pendingL1RegistrationHash) {
-    l1 = await ports.portal.waitForSubmittedRegistration(record.pendingL1RegistrationHash, host.teeAddress,
-      record.pendingL1RawTransaction);
-    assertBinding(await ports.portal.getBinding(host.teeAddress), host);
   } else if (record.l1) {
     // A successful receipt without its binding on this readback is inconsistent.
     // Never sign a different L1 transaction or abandon the recorded work.
     throw new Error('durable L1 registration has no Portal binding at chain readback');
   } else {
-    assertRegistrationWindow(host.attestationTimeMs, now());
-    await ports.portal.stageAttestation(host.attestation);
-    // Another invocation may have registered while staging completed.
-    const afterStaging = await ports.portal.getBinding(host.teeAddress);
-    if (afterStaging) {
-      assertBinding(afterStaging, host);
-      l1 = await ports.portal.recoverRegistration(host.teeAddress);
-    } else {
-      assertRegistrationWindow(host.attestationTimeMs, now());
-      const beforeSubmission: JobRecord = record;
-      l1 = await ports.portal.registerTee(host.attestation, async (hash, signedTransaction) => {
-        assertRegistrationWindow(host.attestationTimeMs, now());
-        record = { ...beforeSubmission, pendingL1RegistrationHash: hash,
-          pendingL1RawTransaction: signedTransaction,
-          updatedAt: new Date(now()).toISOString() };
-        await ports.store.save(record);
-      });
-      assertBinding(await ports.portal.getBinding(host.teeAddress), host);
+    // Recovery checks the journal's nonce before considering a fresh, age-limited submission.
+    const resuming = !!record.pendingL1RegistrationHash;
+    await ports.l1Lock?.acquire(resuming ? undefined : registrationDeadline(host.attestationTimeMs));
+    try {
+      l1 = await submitL1(record, host, ports, now, saved => { record = saved; });
+    } finally {
+      await ports.l1Lock?.release();
     }
   }
   record = { ...record, l1, pendingL1RegistrationHash: undefined, pendingL1RawTransaction: undefined,
