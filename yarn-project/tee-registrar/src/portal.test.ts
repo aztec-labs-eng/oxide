@@ -108,10 +108,10 @@ function recoveryAdapter(beforeSend = async () => {}) {
   return { adapter, rpc, wallet, calls };
 }
 
-test('a failed lease check while signing prevents the registration journal and broadcast', async () => {
+test('a failed lease check after signing prevents the registration journal and broadcast', async () => {
   let checks = 0;
   const f = recoveryAdapter(async () => {
-    if (++checks === 2) throw new Error('lease lost');
+    if (++checks === 1) throw new Error('lease lost');
   });
   await assert.rejects(f.adapter.registerTee(hostAttestation, async () => { f.calls.push('journal'); }), /lease lost/);
   assert.deepEqual(f.calls, ['prepare', 'sign']);
@@ -120,7 +120,7 @@ test('a failed lease check while signing prevents the registration journal and b
 test('lease ownership is checked again after the durable journal and before broadcast', async () => {
   let checks = 0;
   const f = recoveryAdapter(async () => {
-    if (++checks === 3) throw new Error('lease lost');
+    if (++checks === 2) throw new Error('lease lost');
   });
   await assert.rejects(f.adapter.registerTee(hostAttestation, async () => { f.calls.push('journal'); }), /lease lost/);
   assert.deepEqual(f.calls, ['prepare', 'sign', 'journal']);

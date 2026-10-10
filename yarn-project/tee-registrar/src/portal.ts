@@ -143,7 +143,6 @@ export class PortalAdapter implements PortalPort {
       hex(attestationTbs), hex(signature), u.publicKeyX.toString(), u.publicKeyY.toString(),
       u.encPubKeyX.toString(), u.encPubKeyY.toString(),
     ] } as never);
-    await this.beforeSend(); // Hold the lease while obtaining the nonce as well as while broadcasting.
     const request = await this.wallet.prepareTransactionRequest({ account: this.account, chain: null, to: this.address, data });
     const signed = await this.wallet.signTransaction({ ...request, chain: null });
     const hash = keccak256(signed);
