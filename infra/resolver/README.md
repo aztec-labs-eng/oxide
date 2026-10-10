@@ -2,11 +2,16 @@
 
 The two independent Terraform roots implement the dev stack. `foundation` reads
 the environment's [shared network](../root/NETWORK.md) from SSM and owns
-unit security groups, isolated data services, secret containers, logs,
+everything that needs only the environment and the operator ID: unit security
+groups, isolated data services, the RDS proxy, secret containers, logs, IAM
+roles, the API shell, certificates, WAF, CloudFront, the watcher's index volume,
 and the temporary database bootstrap host. `runtime` reads only foundation
-state and owns the proxy, gateway, edge, watcher, and alarms. Neither root
-reads TEE state. Both roots belong to one resolver operator unit (`rop-*`); the
-names workflow selects and applies them. The environment root owns one
+state and owns what needs the image, contracts and channel: the gateway
+Lambda, the API routes, the watcher host and their alarms. Neither root
+reads TEE state. Both roots belong to one resolver operator unit (`rop-*`).
+`resolver-provision.yml` ensures and bootstraps the foundation and builds the
+image while the name units deploy; the names workflow's operator stage then
+applies the runtime. The environment root owns one
 `oxide-resolver-<environment>` ECR repository shared by every operator ID. Apply
 that root before a resolver foundation.
 
@@ -25,11 +30,10 @@ fund the watcher account or touch the entry.
 Use a versioned, encrypted S3 bucket with access limited to the resolver infrastructure operators. Both roots use S3 lockfiles and separate keys: `resolver/<environment>/<operator_id>/foundation/terraform.tfstate` and `resolver/<environment>/<operator_id>/runtime/terraform.tfstate`. Copy `backend.hcl.example` to the ignored `infra/resolver/backend.hcl` and set the real bucket and region. Pass each root's key separately at `terraform init`. The disposable Valkey AUTH token and CloudFront origin credential are in Terraform state. Restrict state versions and saved plan files accordingly.
 
 The names workflow generates temporary `.tfvars.json` files from the
-selected environment and verified receipts. Foundation takes the region and
-reviewed engine versions; its database
-and cache sizing have Terraform defaults. Runtime takes distinct public and origin DNS names,
-the DNS zone, SNS topic, sanctions-list URL, and a reviewed watcher scan
-floor. The workflow derives the state bucket, exact ECR digest, contract and
+selected environment and verified receipts. Foundation takes the region, distinct public and origin DNS names, the DNS
+zone and SNS topic; its database and cache sizing, API limits and alarm
+thresholds have Terraform defaults. Runtime takes the SNS topic, sanctions-list
+URL, and a reviewed watcher scan floor. The workflow derives the state bucket, exact ECR digest, contract and
 channel addresses, and Portal underlying token. Gateway, watcher, and
 alarm settings have Terraform defaults. Review those defaults and the exact
 plan before applying; Terraform checks the digest shape and some ranges, but
@@ -48,9 +52,9 @@ Initialize each root with `terraform init -reconfigure -backend-config=../backen
 
 ## Secret contract and bootstrap
 
-Foundation creates the unit secret containers declared in [`env.json`](env.json) and references the environment's shared L1 RPC and Aztec API-key secrets. The public Aztec node and SDN URLs are read from SSM by the watcher at startup. The bootstrap stage runs `seed_aws_params --unit <operator-id> --kind operator --secrets-only` after creating containers. The seeder generates `db-app` as one JSON credential and the funded L2 account secret and salt as one JSON secret. Terraform writes `valkey-url`; `configure_resolver_db_url` derives the proxy URL after runtime apply. The watcher always sends the shared Aztec API key to the node. Never place secret values in tfvars, plans, user data, or ordinary outputs.
+Foundation creates the unit secret containers declared in [`env.json`](env.json) and references the environment's shared L1 RPC and Aztec API-key secrets. The public Aztec node and SDN URLs are read from SSM by the watcher at startup. The bootstrap stage runs `seed_aws_params --unit <operator-id> --kind operator --secrets-only` after creating containers. The seeder generates `db-app` as one JSON credential and the funded L2 account secret and salt as one JSON secret. Terraform writes `valkey-url`; `configure_resolver_db_url` derives the proxy URL after the foundation bootstrap. The watcher always sends the shared Aztec API key to the node. Never place secret values in tfvars, plans, user data, or ordinary outputs.
 
-The `bootstrap` stage creates the private SSM host, seeds the unit credentials, runs the initial application role and five-table schema migration, verifies the schema, then applies `bootstrap_enabled=false` to retire the host and its direct DB ingress. The database master credential never becomes the gateway or watcher DB URL. After runtime creates RDS Proxy, the provision stage seeds the proxy URL outside Terraform state. The app owns the resolver schema and can run later idempotent migrations on startup.
+The `bootstrap` stage creates the private SSM host, seeds the unit credentials, runs the initial application role and five-table schema migration, verifies the schema, then applies `bootstrap_enabled=false` to retire the host and its direct DB ingress. The database master credential never becomes the gateway or watcher DB URL. The foundation creates RDS Proxy, and the provision stage seeds the proxy URL outside Terraform state after the bootstrap. The app owns the resolver schema and can run later idempotent migrations on startup.
 
 ## Runtime gate
 

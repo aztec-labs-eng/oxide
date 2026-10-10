@@ -48,10 +48,12 @@ import { namesSmoke } from './names/names_smoke.js';
 import { checkOperatorRuntimeCommand } from './resolver/check_operator_runtime.js';
 import { checkResolverWatcherAccount } from './resolver/check_resolver_watcher_account.js';
 import {
+  prepareFoundation,
   prepareOperator,
   publishOperator,
   publishOperatorBootstrap,
   publishOperatorImage,
+  readOperatorImage,
   setOperatorEntry,
   verifyOperatorBootstrap,
 } from './resolver/operator.js';
@@ -120,6 +122,8 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   prepare_name_core: prepareNameCore,
   publish_name_core: publishNameCore,
   prepare_operator: prepareOperator,
+  prepare_foundation: prepareFoundation,
+  read_operator_image: readOperatorImage,
   set_operator_entry: setOperatorEntry,
   publish_operator: publishOperator,
   publish_operator_image: publishOperatorImage,
@@ -154,7 +158,7 @@ const shellCommands: Record<string, { interpreter: 'bash' | 'sh'; group: string 
   apply_names_release: { interpreter: 'bash', group: 'names' },
   bootstrap_resolver_foundation: { interpreter: 'bash', group: 'resolver' },
   read_resolver_foundation: { interpreter: 'bash', group: 'resolver' },
-  apply_resolver_foundation: { interpreter: 'bash', group: 'resolver' },
+  ensure_resolver_foundation: { interpreter: 'bash', group: 'resolver' },
   apply_resolver_runtime: { interpreter: 'bash', group: 'resolver' },
   configure_resolver_db_url: { interpreter: 'bash', group: 'resolver' },
   build_enclave: { interpreter: 'bash', group: 'tee' },

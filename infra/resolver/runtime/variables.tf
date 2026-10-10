@@ -29,9 +29,6 @@ variable "operator_id" {
   }
 }
 variable "foundation_state_bucket" { type = string }
-variable "zone_id" { type = string }
-variable "public_domain" { type = string }
-variable "origin_domain" { type = string }
 variable "alarm_topic_arn" { type = string }
 variable "image_digest" {
   type = string
@@ -93,18 +90,6 @@ variable "api_integration_timeout_ms" {
     error_message = "HTTP API integration timeout must be 50-30000 ms."
   }
 }
-variable "api_burst_limit" {
-  type    = number
-  default = 50
-}
-variable "api_rate_limit" {
-  type    = number
-  default = 25
-}
-variable "waf_ip_rate_limit" {
-  type    = number
-  default = 1000
-}
 variable "requests_per_hour" {
   type    = number
   default = 100
@@ -112,18 +97,6 @@ variable "requests_per_hour" {
 variable "watcher_instance_type" {
   type    = string
   default = "t3.small"
-}
-variable "watcher_az_index" {
-  type    = number
-  default = 0
-  validation {
-    condition     = contains([0, 1], var.watcher_az_index)
-    error_message = "watcher_az_index must be 0 or 1."
-  }
-}
-variable "watcher_volume_size_gb" {
-  type    = number
-  default = 30
 }
 variable "watcher_log_scan_window" {
   type    = number
@@ -139,16 +112,4 @@ variable "watcher_scan_floor_block" {
 variable "watcher_poll_interval_ms" {
   type    = number
   default = 10000
-}
-variable "watcher_age_alarm_seconds" {
-  type    = number
-  default = 300
-}
-variable "watcher_scan_lag_alarm_blocks" {
-  type    = number
-  default = 1000
-}
-variable "db_connection_alarm_threshold" {
-  type    = number
-  default = 50
 }

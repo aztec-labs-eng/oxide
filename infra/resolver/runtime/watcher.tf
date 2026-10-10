@@ -1,17 +1,6 @@
 data "aws_ssm_parameter" "al2023_ami" {
   name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
 }
-data "aws_subnet" "watcher" {
-  id = local.foundation.service_subnet_ids[var.watcher_az_index]
-}
-resource "aws_ebs_volume" "watcher_index" {
-  availability_zone = data.aws_subnet.watcher.availability_zone
-  size              = var.watcher_volume_size_gb
-  type              = "gp3"
-  encrypted         = true
-  lifecycle { prevent_destroy = true }
-  tags = { Name = "${local.name}-watcher-index" }
-}
 
 locals {
   watcher_env = {
@@ -54,14 +43,14 @@ resource "aws_ssm_parameter" "watcher_release" {
 resource "aws_instance" "watcher" {
   ami                         = data.aws_ssm_parameter.al2023_ami.value
   instance_type               = var.watcher_instance_type
-  subnet_id                   = data.aws_subnet.watcher.id
+  subnet_id                   = local.foundation.watcher_subnet_id
   vpc_security_group_ids      = [local.foundation.watcher_security_group_id]
-  iam_instance_profile        = aws_iam_instance_profile.watcher.name
+  iam_instance_profile        = local.foundation.watcher_instance_profile_name
   associate_public_ip_address = false
   user_data_replace_on_change = true
   user_data = templatefile("${path.module}/templates/watcher-user-data.sh.tftpl", {
     region       = var.aws_region
-    volume_id    = replace(aws_ebs_volume.watcher_index.id, "-", "")
+    volume_id    = replace(local.foundation.watcher_volume_id, "-", "")
     log_group    = local.foundation.log_groups.watcher
     bootstrap    = jsonencode({ region = var.aws_region, release_parameter = aws_ssm_parameter.watcher_release.name })
     prepare      = file("${path.module}/templates/watcher-prepare.mjs")
@@ -74,11 +63,11 @@ resource "aws_instance" "watcher" {
     volume_type = "gp3"
   }
   tags       = { Name = "${local.name}-watcher" }
-  depends_on = [aws_iam_role_policy.watcher, aws_iam_role_policy_attachment.watcher_ssm]
+  depends_on = [aws_iam_role_policy.watcher]
 }
 resource "aws_volume_attachment" "watcher_index" {
   device_name                    = "/dev/sdf"
-  volume_id                      = aws_ebs_volume.watcher_index.id
+  volume_id                      = local.foundation.watcher_volume_id
   instance_id                    = aws_instance.watcher.id
   stop_instance_before_detaching = true
 }

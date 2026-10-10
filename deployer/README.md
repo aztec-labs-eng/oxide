@@ -229,8 +229,12 @@ pointing at them and at the current bridge. The
 [names workflow](../.github/workflows/names-deploy.yml) runs one stage per unit.
 
 `prepare_accounts`, `prepare_name_core` and `prepare_operator` resolve their
-inputs and write Etherplan or Terraform variables. `prepare_operator
---runtime-only` refuses an operator without a deployed revision or
+inputs and write Etherplan or Terraform variables. `prepare_foundation` needs
+only the environment and operator ID, so the
+[provision workflow](../.github/workflows/resolver-provision.yml) ensures and
+bootstraps the foundation and publishes the image while the name units deploy;
+`read_operator_image` reads that image record back for the operator stage.
+`prepare_operator --runtime-only` refuses an operator without a deployed revision or
 whose bridge Portal moved, and `publish_operator` then keeps the recorded
 entry and foundation plan and re-checks the watcher account's funding. `apply_names_release
 {accounts|name-core} UNIT_ID VAR_FILE EXTRA_FILE` plans, reviews, applies and
@@ -247,7 +251,7 @@ revision. Name-core records the previous bridge's SIPAs and subsidy as
 addresses. `set_operator_entry` repoints the operator entry (Portal, L2 address,
 gateway URL) and stops if it holds anything but what the current receipt
 recorded. The operator's Terraform commands are `bootstrap_resolver_foundation`,
-`read_resolver_foundation`, `apply_resolver_foundation`, `apply_resolver_runtime`,
+`read_resolver_foundation`, `ensure_resolver_foundation`, `apply_resolver_runtime`,
 `check_resolver_watcher_account`, `configure_resolver_db_url`,
 `start_resolver_watcher` and `check_operator_runtime`.
 
