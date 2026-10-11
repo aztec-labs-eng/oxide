@@ -27,6 +27,8 @@ export async function startHealthServer(
         sendJson(res, 200, { status: 'ok' });
         return;
       }
+      // The host's probe only sees the 503; the reason is in this log.
+      log.warn('health check reported unavailable: the watcher is not ready');
       sendJson(res, 503, { status: 'unavailable' });
     })().catch(err => {
       log.error(`health check failed: ${(err as Error).message}`);
