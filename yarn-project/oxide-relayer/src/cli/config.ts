@@ -100,6 +100,7 @@ export function redactRunConfig(config: RunConfig): Record<string, unknown> {
     portal: config.portal.toString(),
     excludePortals: config.excludePortals.map(portal => portal.toString()),
     l1OperationsPayoutTokens: config.l1OperationsPayoutTokens?.map(token => token.toString()),
+    proverPayoutTokens: config.proverPayoutTokens?.map(token => token.toString()),
     deploymentEnvManifestUrl: urlOrigin(config.deploymentEnvManifestUrl),
     sdnUrl: config.sdnUrl && urlOrigin(config.sdnUrl),
     readL1RpcUrl: urlOrigin(config.readL1RpcUrl),

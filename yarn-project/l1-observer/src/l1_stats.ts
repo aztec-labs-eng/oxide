@@ -1,118 +1,116 @@
-import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
-
 import { type Address, type PublicClient, erc20Abi, getAddress, getContractAddress, parseAbi } from 'viem';
 
 import {
   type DeploymentManifest,
+  type PortalTokens,
   distinctAddresses,
   manifestChainId,
   portalAddresses,
+  portalToken,
   singleAddress,
 } from './deployment_manifest.js';
 
 const TOKEN_DUST_DECIMAL_PLACES = 6;
 const TOKEN_SYMBOL_PATTERN = /^[A-Za-z0-9._-]{1,16}$/;
 const PORTAL_STATUS_ABI = parseAbi(['function $frozen() view returns (bool)']);
-const FPC_FUNDER_ABI = parseAbi(['function quoteBalanceAndBounty() view returns (uint256 balance, uint256 bounty)']);
+const TOKEN_HOLDER_ABI = parseAbi(['function TOKEN() view returns (address)']);
+const FPC_FUNDER_ABI = parseAbi([
+  'function inputToken() view returns (address)',
+  'function quoteBalanceAndBounty() view returns (uint256 balance, uint256 bounty)',
+]);
 
-export interface L1Stats {
-  portalBalance: bigint;
-  blockNumber: bigint;
+type AmountsByToken = Map<Address, bigint>;
+
+export interface L1TokenStats {
+  address: Address;
   decimals: number;
-  depositSubsidyBalance: bigint;
-  deployedAccountCount: number;
-  deployedSipaCount: number;
-  fpcFunderBalance: bigint;
-  fpcFunderBounty: bigint;
-  frozenPortalCount: number;
-  portalCount: number;
-  proverSubsidyBalance: bigint;
-  tokenSymbol: string;
-  withdrawalSubsidyBalance: bigint;
+  symbol: string;
+  portalBalance?: bigint;
+  depositSubsidyBalance?: bigint;
+  withdrawalSubsidyBalance?: bigint;
+  proverSubsidyBalance?: bigint;
+  fpcFunderBalance?: bigint;
+  fpcFunderBounty?: bigint;
 }
 
-export async function readL1Stats(client: PublicClient, manifest: DeploymentManifest): Promise<L1Stats> {
-  const token = singleAddress(manifest, 'token');
+export interface L1Stats {
+  blockNumber: bigint;
+  deployedAccountCount: number;
+  deployedSipaCount: number;
+  frozenPortalCount: number;
+  portalCount: number;
+  tokens: L1TokenStats[];
+}
+
+export async function readL1Stats(
+  client: PublicClient,
+  manifest: DeploymentManifest,
+  portalTokens: PortalTokens = new Map(manifest.deployments.map(deployment => [deployment.portal, deployment.token])),
+): Promise<L1Stats> {
   const chainId = manifestChainId(manifest);
   const [actualChainId, blockNumber] = await Promise.all([client.getChainId(), client.getBlockNumber()]);
   assertChainId(actualChainId, chainId);
   const portals = portalAddresses(manifest);
-  const snapshot = await readSnapshot({ client, manifest, portals, token, blockNumber });
-  const { decimals, symbol } = snapshot.tokenMetadata;
+  const snapshot = await readSnapshot({ client, manifest, portalTokens, portals, blockNumber });
+  const addresses = distinctTokens(
+    singleAddress(manifest, 'token'),
+    snapshot.portalBalances,
+    snapshot.reserves.deposit,
+    snapshot.reserves.withdrawal,
+    snapshot.reserves.prover,
+    snapshot.fpc.balance,
+    snapshot.fpc.bounty,
+  );
+  const metadata = await Promise.all(
+    addresses.map(address => readTokenMetadata({ client, token: address, blockNumber })),
+  );
   return {
-    portalBalance: excludeTokenDust(snapshot.portalBalance, decimals),
     blockNumber,
-    decimals,
-    depositSubsidyBalance: excludeTokenDust(snapshot.reserves.deposit, decimals),
     deployedAccountCount: snapshot.deployedAccountCount,
     deployedSipaCount: snapshot.deployedSipaCount,
-    fpcFunderBalance: excludeTokenDust(snapshot.fpc.balance, decimals),
-    fpcFunderBounty: excludeTokenDust(snapshot.fpc.bounty, decimals),
     frozenPortalCount: snapshot.frozenPortalCount,
     portalCount: portals.length,
-    proverSubsidyBalance: excludeTokenDust(snapshot.reserves.prover, decimals),
-    tokenSymbol: symbol,
-    withdrawalSubsidyBalance: excludeTokenDust(snapshot.reserves.withdrawal, decimals),
+    tokens: metadata.map(token => ({
+      ...token,
+      portalBalance: tokenAmount(snapshot.portalBalances, token.address, token.decimals),
+      depositSubsidyBalance: tokenAmount(snapshot.reserves.deposit, token.address, token.decimals),
+      withdrawalSubsidyBalance: tokenAmount(snapshot.reserves.withdrawal, token.address, token.decimals),
+      proverSubsidyBalance: tokenAmount(snapshot.reserves.prover, token.address, token.decimals),
+      fpcFunderBalance: tokenAmount(snapshot.fpc.balance, token.address, token.decimals),
+      fpcFunderBounty: tokenAmount(snapshot.fpc.bounty, token.address, token.decimals),
+    })),
   };
 }
 
 async function readSnapshot(args: {
   client: PublicClient;
   manifest: DeploymentManifest;
+  portalTokens: PortalTokens;
   portals: Address[];
-  token: Address;
   blockNumber: bigint;
 }) {
-  const { client, manifest, portals, token, blockNumber } = args;
-  const [portalBalance, tokenMetadata, deployedSipaCount, deployedAccountCount, frozenPortalCount, reserves, fpc] =
-    await Promise.all([
-      readPortalBalanceSum({ client, portals, token, blockNumber }),
-      readTokenMetadata({ client, token, blockNumber }),
+  const { client, manifest, portalTokens, portals, blockNumber } = args;
+  const [portalBalances, deployedSipaCount, deployedAccountCount, frozenPortalCount, reserves, fpc] = await Promise.all(
+    [
+      readBalancesByToken({
+        client,
+        holders: portals.map(portal => ({ holder: portal, token: portalToken(portalTokens, portal) })),
+        blockNumber,
+      }),
       readDeployedCount({ client, factories: distinctAddresses(manifest, 'sipaFactory'), blockNumber }),
       readDeployedCount({ client, factories: distinctAddresses(manifest, 'accountFactory'), blockNumber }),
       readFrozenPortalCount(client, portals, blockNumber),
-      readSubsidyReserves({ client, token, manifest, blockNumber }),
-      readFpcFunding({ client, token, funders: distinctAddresses(manifest, 'fpcFunder'), blockNumber }),
-    ]);
-  return { portalBalance, tokenMetadata, deployedSipaCount, deployedAccountCount, frozenPortalCount, reserves, fpc };
+      readSubsidyReserves({ client, manifest, blockNumber }),
+      readFpcFunding({ client, funders: distinctAddresses(manifest, 'fpcFunder'), blockNumber }),
+    ],
+  );
+  return { portalBalances, deployedSipaCount, deployedAccountCount, frozenPortalCount, reserves, fpc };
 }
 
 function assertChainId(actualChainId: number, expectedChainId: number): void {
   if (actualChainId !== expectedChainId) {
     throw new Error(`L1 RPC chain ID ${actualChainId} does not match manifest chain ID ${expectedChainId}`);
   }
-}
-
-async function readPortalBalanceSum(args: {
-  client: PublicClient;
-  portals: Address[];
-  token: Address;
-  blockNumber: bigint;
-}): Promise<bigint> {
-  const balances = await Promise.all(
-    args.portals.map(async portal => {
-      const [underlying, balance] = await Promise.all([
-        args.client.readContract({
-          address: portal,
-          abi: OxidePortalAbi,
-          functionName: 'UNDERLYING',
-          blockNumber: args.blockNumber,
-        }),
-        args.client.readContract({
-          address: args.token,
-          abi: erc20Abi,
-          functionName: 'balanceOf',
-          args: [portal],
-          blockNumber: args.blockNumber,
-        }),
-      ]);
-      if (getAddress(underlying) !== args.token) {
-        throw new Error(`portal ${portal} has an underlying token that does not match the manifest`);
-      }
-      return balance;
-    }),
-  );
-  return sum(balances);
 }
 
 async function readFrozenPortalCount(client: PublicClient, portals: Address[], blockNumber: bigint): Promise<number> {
@@ -126,62 +124,96 @@ async function readFrozenPortalCount(client: PublicClient, portals: Address[], b
 
 async function readSubsidyReserves(args: {
   client: PublicClient;
-  token: Address;
   manifest: DeploymentManifest;
   blockNumber: bigint;
-}): Promise<{ deposit: bigint; withdrawal: bigint; prover: bigint }> {
+}): Promise<{ deposit: AmountsByToken; withdrawal: AmountsByToken; prover: AmountsByToken }> {
   const [deposit, withdrawal, prover] = await Promise.all([
-    readTokenBalanceSum({ ...args, holders: distinctAddresses(args.manifest, 'depositSubsidy') }),
-    readTokenBalanceSum({ ...args, holders: distinctAddresses(args.manifest, 'withdrawalSubsidy') }),
-    readTokenBalanceSum({ ...args, holders: distinctAddresses(args.manifest, 'proverSubsidy') }),
+    readContractTokenBalances({ ...args, holders: distinctAddresses(args.manifest, 'depositSubsidy') }),
+    readContractTokenBalances({ ...args, holders: distinctAddresses(args.manifest, 'withdrawalSubsidy') }),
+    readContractTokenBalances({ ...args, holders: distinctAddresses(args.manifest, 'proverSubsidy') }),
   ]);
   return { deposit, withdrawal, prover };
 }
 
-async function readTokenBalanceSum(args: {
+async function readContractTokenBalances(args: {
   client: PublicClient;
-  token: Address;
   holders: Address[];
   blockNumber: bigint;
-}): Promise<bigint> {
-  const balances = await Promise.all(
+}): Promise<AmountsByToken> {
+  const tokens = await Promise.all(
     args.holders.map(holder =>
       args.client.readContract({
-        address: args.token,
-        abi: erc20Abi,
-        functionName: 'balanceOf',
-        args: [holder],
+        address: holder,
+        abi: TOKEN_HOLDER_ABI,
+        functionName: 'TOKEN',
         blockNumber: args.blockNumber,
       }),
     ),
   );
-  return sum(balances);
+  return readBalancesByToken({
+    ...args,
+    holders: args.holders.map((holder, index) => ({ holder, token: getAddress(tokens[index]) })),
+  });
+}
+
+async function readBalancesByToken(args: {
+  client: PublicClient;
+  holders: Array<{ holder: Address; token: Address }>;
+  blockNumber: bigint;
+}): Promise<AmountsByToken> {
+  const unique = new Map(args.holders.map(source => [`${source.holder}:${source.token}`.toLowerCase(), source]));
+  const sources = [...unique.values()];
+  const balances = await Promise.all(
+    sources.map(source =>
+      args.client.readContract({
+        address: source.token,
+        abi: erc20Abi,
+        functionName: 'balanceOf',
+        args: [source.holder],
+        blockNumber: args.blockNumber,
+      }),
+    ),
+  );
+  const totals: AmountsByToken = new Map();
+  sources.forEach((source, index) => addAmount(totals, source.token, balances[index]));
+  return totals;
 }
 
 async function readFpcFunding(args: {
   client: PublicClient;
-  token: Address;
   funders: Address[];
   blockNumber: bigint;
-}): Promise<{ balance: bigint; bounty: bigint }> {
+}): Promise<{ balance: AmountsByToken; bounty: AmountsByToken }> {
   const quotes = await Promise.all(
-    args.funders.map(funder =>
-      Promise.all([
+    args.funders.map(async funder => {
+      const token = getAddress(
+        await args.client.readContract({
+          address: funder,
+          abi: FPC_FUNDER_ABI,
+          functionName: 'inputToken',
+          blockNumber: args.blockNumber,
+        }),
+      );
+      const [balance, bounty] = await Promise.all([
         args.client.readContract({
-          address: args.token,
+          address: token,
           abi: erc20Abi,
           functionName: 'balanceOf',
           args: [funder],
           blockNumber: args.blockNumber,
         }),
         readFpcBounty(args.client, funder, args.blockNumber),
-      ]),
-    ),
+      ]);
+      return { token, balance, bounty };
+    }),
   );
-  return {
-    balance: sum(quotes.map(([balance]) => balance)),
-    bounty: sum(quotes.map(([, bounty]) => bounty)),
-  };
+  const balance: AmountsByToken = new Map();
+  const bounty: AmountsByToken = new Map();
+  quotes.forEach(quote => {
+    addAmount(balance, quote.token, quote.balance);
+    addAmount(bounty, quote.token, quote.bounty);
+  });
+  return { balance, bounty };
 }
 
 async function readFpcBounty(client: PublicClient, funder: Address, blockNumber: bigint): Promise<bigint> {
@@ -198,15 +230,24 @@ async function readFpcBounty(client: PublicClient, funder: Address, blockNumber:
   }
 }
 
-function sum(values: bigint[]): bigint {
-  return values.reduce((total, value) => total + value, 0n);
+function addAmount(amounts: AmountsByToken, token: Address, amount: bigint): void {
+  amounts.set(token, (amounts.get(token) ?? 0n) + amount);
+}
+
+function distinctTokens(first: Address, ...amounts: AmountsByToken[]): Address[] {
+  return [...new Set([first, ...amounts.flatMap(values => [...values.keys()])])];
+}
+
+function tokenAmount(amounts: AmountsByToken, token: Address, decimals: number): bigint | undefined {
+  const amount = amounts.get(token);
+  return amount === undefined ? undefined : excludeTokenDust(amount, decimals);
 }
 
 async function readTokenMetadata(args: {
   client: PublicClient;
   token: Address;
   blockNumber: bigint;
-}): Promise<{ decimals: number; symbol: string }> {
+}): Promise<{ address: Address; decimals: number; symbol: string }> {
   const [decimals, symbol] = await Promise.all([
     args.client.readContract({
       address: args.token,
@@ -216,7 +257,7 @@ async function readTokenMetadata(args: {
     }),
     readTokenSymbol(args),
   ]);
-  return { decimals: Number(decimals), symbol };
+  return { address: args.token, decimals: Number(decimals), symbol };
 }
 
 async function readTokenSymbol(args: { client: PublicClient; token: Address; blockNumber: bigint }): Promise<string> {
