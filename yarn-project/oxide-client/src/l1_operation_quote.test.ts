@@ -1,3 +1,4 @@
+import { LegacyOperationExecutorAbi } from '@oxide/l1-contracts/legacy_operation_executor.js';
 import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { describe, expect, it, jest } from '@jest/globals';
@@ -125,6 +126,24 @@ describe('simulateL1Operation', () => {
     });
     const [request] = simulateBlocks.mock.calls[0] as [Record<string, any>];
     expect(request.blocks[0].calls[0].gas).toBe(12_000_000n);
+  });
+
+  it('simulates the four-argument call of a legacy executor', async () => {
+    const { client, simulateBlocks } = fakeClient({ status: 'success', result: 7n, gasUsed: 90_000n });
+    await simulateL1Operation(client, {
+      executor: EXECUTOR,
+      legacyExecutor: true,
+      sender: SENDER,
+      operation: OPERATION,
+      feeValues: FEE_VALUES,
+      minPayout: 5n,
+    });
+    const [request] = simulateBlocks.mock.calls[0] as [Record<string, any>];
+    expect(request.blocks[0].calls[0]).toMatchObject({
+      abi: LegacyOperationExecutorAbi,
+      functionName: 'execute',
+      args: [OPERATION.target, OPERATION.calldata, OPERATION.payoutToken, 5n],
+    });
   });
 
   it('simulates on a given quote block at its base fee', async () => {

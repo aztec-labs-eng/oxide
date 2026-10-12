@@ -2,6 +2,7 @@ import { minBigint } from '@aztec/foundation/bigint';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
+import { LegacyOperationExecutorAbi } from '@oxide/l1-contracts/legacy_operation_executor.js';
 import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import type { Address, FeeValuesEIP1559, Hex, PublicClient, StateOverride } from 'viem';
@@ -13,6 +14,12 @@ import { readUsdPerEth, weiToUSD } from './eth_usd_price_feed.js';
  * gas instead of 4.
  */
 export const UINT256_EXTRA_CALLDATA_GAS = 32n * (16n - 4n);
+
+/**
+ * The calldata gas that the nonzero `gasToCover` and `tokenWeiPerEth` add to the sent `OperationExecutor.execute`.
+ * Simulations and gas estimates send them as zero.
+ */
+export const GAS_COST_ARGS_CALLDATA_GAS = 2n * UINT256_EXTRA_CALLDATA_GAS;
 
 /** One ETH in wei: the amount whose payout-token value is the executor's `tokenWeiPerEth`. */
 export const WEI_PER_ETH = 10n ** 18n;
@@ -74,6 +81,8 @@ export async function estimateL1OperationFeeValues(
 export interface SimulateL1OperationArgs {
   /** The `OperationExecutor` that the operation goes through. */
   executor: Address;
+  /** `executor` has the four-argument `execute` of older deployments. It changes the simulated call, not the price. */
+  legacyExecutor?: boolean;
   /** The account that sends the transaction. The simulation gives it `SIMULATED_SENDER_BALANCE`. */
   sender: Address;
   operation: { target: Address; calldata: Hex; payoutToken: Address };
@@ -98,7 +107,7 @@ export async function simulateL1Operation(
   client: Pick<PublicClient, 'getBlock' | 'simulateBlocks'>,
   args: SimulateL1OperationArgs,
 ) {
-  const { executor, sender, operation, feeValues, minPayout = 0n, stateOverrides = [] } = args;
+  const { executor, legacyExecutor, sender, operation, feeValues, minPayout = 0n, stateOverrides = [] } = args;
   const quoteBlock = args.quoteBlock ?? (await client.getBlock({ blockTag: 'latest' }));
   const baseFeePerGas = baseFeeOf(quoteBlock);
   const gas =
@@ -113,9 +122,17 @@ export async function simulateL1Operation(
         calls: [
           {
             to: executor,
-            abi: OperationExecutorAbi,
-            functionName: 'execute',
-            args: [operation.target, operation.calldata, operation.payoutToken, minPayout, 0n, 0n],
+            ...(legacyExecutor
+              ? ({
+                  abi: LegacyOperationExecutorAbi,
+                  functionName: 'execute',
+                  args: [operation.target, operation.calldata, operation.payoutToken, minPayout],
+                } as const)
+              : ({
+                  abi: OperationExecutorAbi,
+                  functionName: 'execute',
+                  args: [operation.target, operation.calldata, operation.payoutToken, minPayout, 0n, 0n],
+                } as const)),
             from: sender,
             gas,
             ...feeValues,
@@ -135,7 +152,7 @@ export async function simulateL1Operation(
     ...call,
     blockNumber: quoteBlock.number,
     baseFeePerGas,
-    gasToCover: call.gasUsed + 2n * UINT256_EXTRA_CALLDATA_GAS,
+    gasToCover: call.gasUsed + GAS_COST_ARGS_CALLDATA_GAS,
   };
 }
 

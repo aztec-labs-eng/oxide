@@ -1,7 +1,6 @@
-import { EthAddress } from '@aztec/aztec.js/addresses';
+import { type AztecAddress, CompleteAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { InboxContract } from '@aztec/ethereum/contracts';
 import { retryUntil } from '@aztec/foundation/retry';
 
 import {
@@ -11,13 +10,21 @@ import {
   deployOperationExecutor,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
+import { type ArchiveRef, resolveFreezeArchive } from '@oxide/oxide-client/archive_ref.js';
 import {
   buildRefundFrozenDepositPortalCalldata,
   buildRefundFrozenNotesPortalCalldata,
   buildRefundUnprocessedDepositPortalCalldata,
 } from '@oxide/oxide-client/atlatl/index.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
+import {
+  type DepositRefundCandidate,
+  type DepositRefundEligibility,
+  type DepositRefundKind,
+  classifyDepositRefund,
+} from '@oxide/oxide-client/deposit_refund_eligibility.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
+import type { DepositResult } from '@oxide/oxide-client/l1_operations.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
@@ -36,7 +43,6 @@ import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/l1/price_feed_stub.js';
 import { Portal, plainExecutorCall } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
-import { buildInboxSiblingPath } from './test_utils/rollup/inbox.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 300_000;
@@ -52,6 +58,8 @@ const GAS_PRICE_WEI = MAX_PRIORITY_FEE_WEI;
 const REPLAY_ABI = [...OxidePortalAbi, ...UnprocessedDepositRefundVerifierAbi];
 
 type RefundKind = 'frozen notes' | 'frozen deposit' | 'unprocessed deposit';
+/** The note deposit is spent on L2 before the freeze. */
+type DepositName = 'note deposit' | 'frozen deposit' | 'unprocessed deposit';
 
 interface BroadcastRefund {
   kind: RefundKind;
@@ -84,6 +92,9 @@ describe.each([
   let relayer: RelayerHarness | undefined;
   let relayerAddress: Address;
   const refunds = new Map<RefundKind, BroadcastRefund>();
+  const deposits = new Map<DepositName, DepositRefundCandidate>();
+  let freezeArchive: ArchiveRef;
+  const eligibilityAfterFreeze = new Map<DepositName, DepositRefundEligibility>();
   const logger = getLogger();
 
   jest.setTimeout(TIMEOUT);
@@ -93,7 +104,7 @@ describe.each([
     logger.info('Rollup setup complete');
     const { accounts, aztecNode, deployL1ContractsValues, wallet } = rollupSetup.context;
     const [alice, bob, carol, dave] = accounts;
-    const { l1Client, l1ContractAddresses } = deployL1ContractsValues;
+    const { l1Client } = deployL1ContractsValues;
     const factory = new PortalFactory(rollupSetup);
 
     portal = await factory.deployPortal({
@@ -128,6 +139,34 @@ describe.each([
 
     await portal.freeze();
     logger.info('Portal freeze complete');
+
+    const depositCandidate = async (
+      recipient: AztecAddress,
+      sharedSecretSalt: Fr,
+      { event, receipt }: DepositResult,
+    ): Promise<DepositRefundCandidate> => {
+      const { secret, instance } = rollupSetup.fundedAccount(recipient);
+      return {
+        messageKey: event!.messageKey,
+        messageLeafIndex: event!.leafIndex,
+        l1BlockNumber: receipt!.blockNumber,
+        sharedSecretSalt,
+        amount: event!.amount,
+        recipient: await CompleteAddress.fromSecretKeyAndInstance(secret, instance),
+        recipientMasterNullifierHidingKey: (await rollupSetup.refundRecipient(recipient))
+          .l2RecipientMasterNullifierHidingKey,
+      };
+    };
+    deposits.set('note deposit', await depositCandidate(alice, noteDepositSecret, noteDeposit));
+    deposits.set('frozen deposit', await depositCandidate(carol, frozenDepositSecret, frozenDeposit));
+    deposits.set('unprocessed deposit', await depositCandidate(dave, unprocessedDepositSecret, unprocessedDeposit));
+    freezeArchive = await resolveFreezeArchive(portal.portal, aztecNode);
+    for (const [name, deposit] of deposits) {
+      eligibilityAfterFreeze.set(
+        name,
+        await classifyDepositRefund(portal.portal, rollupSetup.inbox(), aztecNode, deposit, freezeArchive),
+      );
+    }
 
     const l1Context = {
       portal: portal.portal,
@@ -189,10 +228,8 @@ describe.each([
           sharedSecretSalt: unprocessedDepositSecret,
           ...daveRefundRecipient,
           messageLeafIndex: unprocessedDeposit.event!.leafIndex,
-          inboxSiblingPath: await buildInboxSiblingPath(
-            new InboxContract(l1Client, l1ContractAddresses.inboxAddress),
-            unprocessedDeposit.event!.leafIndex,
-          ),
+          l1BlockNumber: unprocessedDeposit.receipt!.blockNumber,
+          inbox: rollupSetup.inbox(),
         }),
       },
     ];
@@ -289,6 +326,21 @@ describe.each([
     }
   });
 
+  it('classifies each deposit at the freeze archive, with the nullifier that its refund records', () => {
+    expect(Object.fromEntries([...eligibilityAfterFreeze].map(([name, { kind }]) => [name, kind]))).toEqual({
+      'note deposit': 'consumed',
+      'frozen deposit': 'frozen-deposit',
+      'unprocessed deposit': 'unprocessed-deposit',
+    });
+    for (const kind of ['frozen deposit', 'unprocessed deposit'] as const) {
+      const refund = decodeFunctionData({ abi: OxidePortalAbi, data: refunds.get(kind)!.calldata });
+      if (refund.functionName !== 'refundFrozenDeposit' && refund.functionName !== 'refundUnprocessedDeposit') {
+        throw new Error(`${refund.functionName} is not a deposit refund`);
+      }
+      expect(refund.args[0].siloedNullifier).toBe(eligibilityAfterFreeze.get(kind)!.nullifier.toString());
+    }
+  });
+
   it.each<RefundKind>(['frozen notes', 'frozen deposit', 'unprocessed deposit'])(
     'handles a %s refund',
     async kind => {
@@ -320,6 +372,26 @@ describe.each([
     },
     TIMEOUT,
   );
+
+  it('classifies a deposit as refunded only after its refund executes', async () => {
+    const kinds: Partial<Record<DepositName, DepositRefundKind>> = {};
+    for (const [name, deposit] of deposits) {
+      kinds[name] = (
+        await classifyDepositRefund(
+          portal.portal,
+          rollupSetup.inbox(),
+          rollupSetup.context.aztecNode,
+          deposit,
+          freezeArchive,
+        )
+      ).kind;
+    }
+    expect(kinds).toEqual({
+      'note deposit': 'consumed',
+      'frozen deposit': executes ? 'refunded' : 'frozen-deposit',
+      'unprocessed deposit': executes ? 'refunded' : 'unprocessed-deposit',
+    });
+  });
 
   // The nullifier plus the BN254 modulus is a different bytes32, but the same field element. The circuit cannot tell
   // the two apart, and the portal keys a spent refund nullifier by its raw bytes32, so the alias gets past the spent

@@ -89,6 +89,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
         sharedSecretSalt: bobDeposit.sharedSecretSalt,
         l2Recipient: bob,
         messageLeafIndex: bobDeposit.messageLeafIndex,
+        l1BlockNumber: bobDeposit.l1BlockNumber,
       });
       await logRefundGas(
         rollupSetup.context.deployL1ContractsValues.l1Client,
@@ -117,6 +118,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
           sharedSecretSalt: bobDeposit.sharedSecretSalt,
           l2Recipient: bob,
           messageLeafIndex: bobDeposit.messageLeafIndex,
+          l1BlockNumber: bobDeposit.l1BlockNumber,
         }),
       ).rejects.toThrow(/RefundNullifierAlreadySpent/);
 
@@ -130,8 +132,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
   it(
     'Alice cannot use unprocessed-deposit-refund with her processed message',
     async () => {
-      // Alice's deposit was absorbed into the proven L2 message tree before freeze, so the circuit's boundary check
-      // rejects her leaf index and the TEE signer refuses to sign.
+      // The enclave signer and the circuit also refuse an absorbed leaf index.
       await expect(
         portal.refundUnprocessedDeposit({
           l1Recipient: ALICE_L1_RECIPIENT,
@@ -139,8 +140,11 @@ describe('e2e_unprocessed_deposit_refund', () => {
           sharedSecretSalt: aliceDeposit.sharedSecretSalt,
           l2Recipient: alice,
           messageLeafIndex: aliceDeposit.messageLeafIndex,
+          l1BlockNumber: aliceDeposit.l1BlockNumber,
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(
+        `The frozen tip absorbed the deposit message at leaf index ${aliceDeposit.messageLeafIndex}, so it is not an unprocessed deposit`,
+      );
 
       // No funds moved — Alice's L1 recipient is still empty.
       expect(await portal.getPublicTokenBalance(ALICE_L1_RECIPIENT)).toBe(0n);
@@ -160,6 +164,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
         sharedSecretSalt: escrowDeposit.sharedSecretSalt,
         l2Recipient: rollupSetup.schnorrAccount.address,
         messageLeafIndex: escrowDeposit.messageLeafIndex,
+        l1BlockNumber: escrowDeposit.l1BlockNumber,
         recipient: await rollupSetup.schnorrRefundRecipient(),
       });
 
@@ -185,6 +190,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
           sharedSecretSalt: bobDeposit.sharedSecretSalt,
           l2Recipient: bob,
           messageLeafIndex: bobDeposit.messageLeafIndex,
+          l1BlockNumber: bobDeposit.l1BlockNumber,
           recipient: {
             l2Recipient: {
               ...rollupSetup.passkeyAccount(bob),

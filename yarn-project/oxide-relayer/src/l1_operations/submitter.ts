@@ -4,10 +4,10 @@ import { DateProvider } from '@aztec/foundation/timer';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import {
+  GAS_COST_ARGS_CALLDATA_GAS,
   type L1OperationQuoteBlock,
   SIMULATED_SENDER_BALANCE,
   type SimulateL1OperationArgs,
-  UINT256_EXTRA_CALLDATA_GAS,
   WEI_PER_ETH,
   estimateL1OperationFeeValues,
   gasCostAtQuotePrice,
@@ -237,8 +237,7 @@ export class L1OperationSubmitter {
       maxPriorityFeePerGas: quote.feeValues.maxPriorityFeePerGas,
       stateOverride: [{ address: quote.sender, balance: SIMULATED_SENDER_BALANCE }],
     });
-    // The sent `gasToCover` and `tokenWeiPerEth` are nonzero.
-    const gasLimit = estimatedGas + 2n * UINT256_EXTRA_CALLDATA_GAS;
+    const gasLimit = estimatedGas + GAS_COST_ARGS_CALLDATA_GAS;
     if (this.deps.allowUnprofitable) {
       return { gasLimit, gasCostArgs: NO_GAS_COST, quotedGasCost: 0n };
     }
