@@ -1,7 +1,0 @@
-{
-  "region": "eu-west-2",
-  "tableName": "oxidepoc-etherplan-alvaro",
-  "bucket": "oxidepoc-etherplan-alvaro-537528034684",
-  "kmsKeyId": "arn:aws:kms:eu-west-2:537528034684:key/f8218588-af26-4cf9-9c39-515ab29841ff",
-  "confirmations": 1
-}
