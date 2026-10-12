@@ -103,7 +103,8 @@ jobs:
         run: |
           set -euo pipefail
           node deployer/dist/cli.js publish_imported_tee_release \
-            "$RUNNER_TEMP/tee-import" "$RUNNER_TEMP/tee-import-bundles/bundle-receipt.json" "$ENCLAVE_RELEASE_BUCKET" \
+            "$RUNNER_TEMP/tee-import" "$RUNNER_TEMP/tee-import-check.json" \
+            "$RUNNER_TEMP/tee-import-bundles/bundle-receipt.json" "$ENCLAVE_RELEASE_BUCKET" \
             > "$RUNNER_TEMP/host-ref.json"
           {
             echo '### Imported TEE release'

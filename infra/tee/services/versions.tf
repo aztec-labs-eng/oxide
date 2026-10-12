@@ -60,7 +60,9 @@ resource "terraform_data" "namespace" {
       condition = alltrue([for release in var.releases :
         try(local.hosts[release.id].hostReleaseId == release.id, false) && (
           release.bridge == null
-          ? try(!can(local.hosts[release.id].requires.bridge) && can(local.hosts[release.id].publicRelease.manifest.sha256), false)
+          ? try(local.hosts[release.id].environment == var.environment &&
+            !can(local.hosts[release.id].requires.bridge) &&
+          can(local.hosts[release.id].publicRelease.manifest.sha256), false)
           : try(local.hosts[release.id].requires.bridge.ref == release.bridge &&
             local.bridges[release.id].id == local.hosts[release.id].requires.bridge.id &&
             local.bridges[release.id].anchorSha256 == local.hosts[release.id].requires.bridge.anchorSha256 &&

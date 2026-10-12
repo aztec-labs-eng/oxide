@@ -1,4 +1,4 @@
-import { createWriteStream, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -36,13 +36,18 @@ import {
 // host release for them with host bundles built here. Nothing in it stands for a bridge.
 
 async function download(url: string, file: string): Promise<void> {
+  // A rerun into a populated stage directory reuses what is already there; checkPublicTeeStage re-checks every digest.
+  if (existsSync(file)) return;
   const response = await fetch(url);
   requireValue(response.ok && response.body, `cannot download ${url}: HTTP ${response.status}`);
-  // An EIF is hundreds of MiB, so blobs stream to disk.
+  // An EIF is hundreds of MiB, so blobs stream to disk. Renaming keeps an interrupted download from looking complete.
+  const partial = `${file}.part`;
+  rmSync(partial, { force: true });
   await pipeline(
     Readable.fromWeb(response.body as ReadableStream),
-    createWriteStream(file, { flags: 'wx', mode: 0o600 }),
+    createWriteStream(partial, { flags: 'wx', mode: 0o600 }),
   );
+  renameSync(partial, file);
 }
 
 // Stages the release a Portal's discovery document names as publish_public_tee_artifacts staged it: release.json,
@@ -66,8 +71,7 @@ export async function stagePublicRelease(
   const manifest = record(parseJson(readFileSync(path.join(stage, 'manifest.json')), 'manifest.json'), 'manifest');
   for (const item of Object.values(record(manifest.artifacts, 'manifest artifacts'))) {
     const digest = stringField(record(item, 'manifest artifact').sha256, 'artifact SHA256', hex64);
-    const file = path.join(stage, 'blobs', digest);
-    if (!existsSync(file)) await download(`${base}/tee/v1/blobs/${digest}`, file);
+    await download(`${base}/tee/v1/blobs/${digest}`, path.join(stage, 'blobs', digest));
   }
   return checkPublicTeeStage(stage);
 }
@@ -119,18 +123,28 @@ export async function importTeeRelease(args: string[]): Promise<void> {
   console.log(JSON.stringify({ portal, manifest: discovery.manifest, measurements: manifest.measurements }, null, 2));
 }
 
-// publish_imported_tee_release STAGE_DIR BUNDLE_RECEIPT RELEASES_BUCKET: publishes a prepared public release into this
-// environment's catalog with the host bundles publish_tee_host_bundles published from the deploy commit, then a host
-// release for them. A rerun publishes nothing new. Prints the host release reference.
+// publish_imported_tee_release STAGE_DIR CHECK_FILE BUNDLE_RECEIPT RELEASES_BUCKET: publishes a prepared public release
+// into this environment's catalog with the host bundles publish_tee_host_bundles published from the deploy commit, then
+// a host release for them. A rerun publishes nothing new. Prints the host release reference.
 export function publishImportedTeeRelease(args: string[]): void {
-  const [directory, receiptFile, bucket, ...extra] = args;
-  requireValue(directory && receiptFile && bucket && extra.length === 0,
-    'usage: publish_imported_tee_release STAGE_DIR BUNDLE_RECEIPT RELEASES_BUCKET');
+  const [directory, checkFile, receiptFile, bucket, ...extra] = args;
+  requireValue(directory && checkFile && receiptFile && bucket && extra.length === 0,
+    'usage: publish_imported_tee_release STAGE_DIR CHECK_FILE BUNDLE_RECEIPT RELEASES_BUCKET');
   requireValue(bucketPattern.test(bucket), 'invalid releases bucket');
   const environment = deployEnvironment();
   const env = environment.name;
   const { manifest, discovery } = checkPublicTeeStage(directory);
   const facts = manifestPortal(manifest, environment);
+  // Measuring the EIF and reading the Portal need nitro-cli and an L1, so import_tee_release ran both and recorded what
+  // it verified. Binding this publish to that record keeps the step that writes from running on an unverified stage.
+  const checked = record(parseJson(readFileSync(checkFile), checkFile), 'import_tee_release record');
+  const checkedManifest = record(checked.manifest, 'import_tee_release record manifest');
+  requireValue(
+    checkedManifest.path === discovery.manifest.path &&
+      checkedManifest.sha256 === discovery.manifest.sha256 &&
+      stringField(checked.portal, 'import_tee_release record Portal', address).toLowerCase() === facts.portal,
+    'stage was not verified by import_tee_release, or that verification named another release',
+  );
   const bundles = record(parseJson(readFileSync(receiptFile), receiptFile), 'host bundle receipt');
   const hostRuntimeBundle = parseCatalogRef(bundles.hostRuntimeBundle, env, 'artifacts/host/runtime/');
   const proxyBundle = parseCatalogRef(bundles.proxyBundle, env, 'artifacts/host/proxy/');

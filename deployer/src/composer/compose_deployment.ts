@@ -214,6 +214,9 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
 
   const fleet = readRecord(store, fleetUnit, request.fleet);
   const fleetId = fleet.id;
+  // A fleet of releases imported from the public TEE registry serves a Portal deployed elsewhere, so there is no bridge
+  // receipt here to compose it against.
+  requireValue(fleet.requires.bridge, `${fleetId} serves an imported Portal release, not a bridge deployed here`);
   // The fleet and its host depend on the bridge by identity: any revision of this bridge serves.
   requireSatisfied(fleet.requires.bridge, request.bridge, bridge, 'fleet serves another bridge');
   requireCurrentRevision(

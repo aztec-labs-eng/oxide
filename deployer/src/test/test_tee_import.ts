@@ -55,6 +55,16 @@ function writeStage(directory: string, release: ReturnType<typeof publicRelease>
   return directory;
 }
 
+// What import_tee_release prints once it has measured the EIF, checked the token artifact and read the Portal.
+function writeCheck(directory: string, release: ReturnType<typeof publicRelease>): string {
+  const manifest = JSON.parse(release.manifestBytes.toString());
+  const file = path.join(directory, `import-check-${digest(release.manifestBytes).slice(0, 8)}.json`);
+  writeFileSync(file, JSON.stringify({
+    portal: manifest.bridge.portal, manifest: release.discovery.manifest, measurements: manifest.measurements,
+  }));
+  return file;
+}
+
 test('an import stages exactly the release the Portal discovery document names', async t => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'oxide-tee-import-stage-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
@@ -98,8 +108,9 @@ test('a fleet runs an imported release with no bridge here and is fixed to its P
   writeFileSync(receipt, JSON.stringify({ sourceCommit: 'f'.repeat(40), hostRuntimeBundle: runtimeRef, proxyBundle: proxyRef }));
   const release = publicRelease();
   const stage = writeStage(path.join(directory, 'stage'), release);
+  const check = writeCheck(directory, release);
 
-  const imported = invoke('publish_imported_tee_release', stage, receipt, 'test-bucket');
+  const imported = invoke('publish_imported_tee_release', stage, check, receipt, 'test-bucket');
   assert.equal(imported.status, 0, imported.stderr);
   const hostRef = JSON.parse(imported.stdout);
   const host = catalog.read(hostRef.path) as unknown as HostRelease;
@@ -114,12 +125,21 @@ test('a fleet runs an imported release with no bridge here and is fixed to its P
   assert.equal(host.publicRelease?.l2Artifact.path,
     `oxide-poc/dev/artifacts/contracts/l2-token/${digest(tokenArtifact)}/OxideToken.json`);
   const keys = catalog.keys().length;
-  const again = invoke('publish_imported_tee_release', stage, receipt, 'test-bucket');
+  const again = invoke('publish_imported_tee_release', stage, check, receipt, 'test-bucket');
   assert.equal(again.status, 0, again.stderr);
   assert.deepEqual(JSON.parse(again.stdout), hostRef);
   assert.equal(catalog.keys().length, keys);
-  const mainnet = writeStage(path.join(directory, 'mainnet'), publicRelease({ l1ChainId: 1 }));
-  assert.match(invoke('publish_imported_tee_release', mainnet, receipt, 'test-bucket').stderr, /another chain than dev/);
+  // Publishing is bound to what import_tee_release verified: a record naming another release publishes nothing.
+  const stale = path.join(directory, 'stale-check.json');
+  writeFileSync(stale, JSON.stringify({ portal,
+    manifest: { path: `tee/v1/releases/${'0'.repeat(64)}.json`, sha256: '0'.repeat(64) }, measurements: {} }));
+  assert.match(invoke('publish_imported_tee_release', stage, stale, receipt, 'test-bucket').stderr,
+    /not verified by import_tee_release/);
+  assert.equal(catalog.keys().length, keys);
+  const mainnetRelease = publicRelease({ l1ChainId: 1 });
+  const mainnet = writeStage(path.join(directory, 'mainnet'), mainnetRelease);
+  assert.match(invoke('publish_imported_tee_release', mainnet, writeCheck(directory, mainnetRelease), receipt,
+    'test-bucket').stderr, /another chain than dev/);
   assert.equal(catalog.keys().length, keys);
   // The registrar's funding step takes the L2 from the imported host release when there is no bridge.
   const saved = { PATH: process.env.PATH, FAKE_S3_MAP: process.env.FAKE_S3_MAP };
@@ -190,8 +210,10 @@ test('a fleet runs an imported release with no bridge here and is fixed to its P
   assert.deepEqual(fleet.portal, { l1ChainId: chain.chainId, address: portal.toLowerCase() });
 
   // The first revision fixed the fleet's Portal; a release for another Portal needs a new fleet ID.
-  const otherStage = writeStage(path.join(directory, 'other-portal'), publicRelease({ portal: `0x${'7'.repeat(40)}` }));
-  const other = invoke('publish_imported_tee_release', otherStage, receipt, 'test-bucket');
+  const otherRelease = publicRelease({ portal: `0x${'7'.repeat(40)}` });
+  const otherStage = writeStage(path.join(directory, 'other-portal'), otherRelease);
+  const other = invoke('publish_imported_tee_release', otherStage, writeCheck(directory, otherRelease), receipt,
+    'test-bucket');
   assert.equal(other.status, 0, other.stderr);
   env.TEE_HOST_REFERENCE = other.stdout;
   assert.match(invoke('prepare_fleet', 'services', 'flt-sky', output, 'test-bucket', '1').stderr,
