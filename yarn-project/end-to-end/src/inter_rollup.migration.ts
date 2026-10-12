@@ -142,10 +142,9 @@ describe.each(SOURCES)('migration from $id', source => {
         underlyings: [...sourcePortals.values()].map(p => p.underlying),
         registry,
       });
-      for (const destination of deployed.destinations) {
-        const state = await readPortalState(publicClient, destination.portal.portal.address.toString() as Address);
-        expect(getAddress(state.registry)).toBe(registry);
-        expect(getAddress(state.rollup)).toBe(getAddress(dest.rollup.address));
+      for (const { portal } of deployed.destinations) {
+        expect((await portal.portal.getRegistry()).toChecksumString()).toBe(registry);
+        expect((await portal.portal.getRollup()).toChecksumString()).toBe(getAddress(dest.rollup.address));
       }
       return deployed;
     });
