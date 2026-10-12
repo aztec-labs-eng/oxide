@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -64,6 +64,14 @@ describe('source artifacts', () => {
 
   afterAll(async () => {
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it('unpacks one copy when several callers unpack the same artifact at the same time', async () => {
+    const cacheDir = join(dir, 'cache-concurrent');
+    const archive = await fetchArtifact(source, { baseUrl: pathToFileURL(store).href, cacheDir });
+    const unpacked = await Promise.all([1, 2, 3].map(() => unpackArtifact(source, archive, { cacheDir })));
+    expect(new Set(unpacked.map(a => a.root)).size).toBe(1);
+    expect((await readdir(cacheDir)).filter(name => name.includes('.staging-'))).toEqual([]);
   });
 
   it('fetches by digest, unpacks, and builds a runner environment with no host toolchain', async () => {

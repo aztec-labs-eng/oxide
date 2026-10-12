@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from '@jest/globals';
+import type { ChildProcess } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -157,6 +158,14 @@ describe('RunnerClient', () => {
     const { client } = await start(mode);
     await expect(client.call('hello', {}, { timeoutMs: 500 })).rejects.toThrow(message);
     await expect(client.call('hello', {}, { timeoutMs: 500 })).rejects.toThrow(message);
+  });
+
+  it('rejects the call, and keeps the host running, when a write to the runner fails', async () => {
+    const { client } = await start('hang');
+    const call = client.call('hello', {}, { timeoutMs: 10_000 });
+    const stdin = (client as unknown as { child: ChildProcess }).child.stdin!;
+    stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
+    await expect(call).rejects.toThrow(/could not write to the runner: write EPIPE/);
   });
 
   it('fails when the runner exits with an error after shutdown', async () => {
