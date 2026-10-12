@@ -1,9 +1,8 @@
 locals {
-  bucket_name                = "oxide-tee-public-${var.account_id}"
-  github_repository_owner    = "aztec-labs-eng"
-  github_repository_owner_id = "278675722"
-  github_repository_name     = "poc"
-  github_repository_id       = "1398580427"
+  bucket_name             = "oxide-tee-public-${var.account_id}"
+  github_repository_owner = "aztec-labs-eng"
+  github_repository_name  = "oxide"
+  github_repository_id    = "1206893493"
 }
 
 data "aws_caller_identity" "current" {}
@@ -150,7 +149,7 @@ data "aws_iam_policy_document" "publisher_assume" {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
       values = [for environment in var.source_environments :
-      "repo:${local.github_repository_owner}@${local.github_repository_owner_id}/${local.github_repository_name}@${local.github_repository_id}:environment:${environment}"]
+      "repo:${local.github_repository_owner}/${local.github_repository_name}:environment:${environment}"]
     }
 
     condition {

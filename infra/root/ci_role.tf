@@ -1,8 +1,7 @@
 locals {
-  github_repository_owner    = "aztec-labs-eng"
-  github_repository_owner_id = "278675722"
-  github_repository_name     = "poc"
-  github_repository_id       = "1398580427"
+  github_repository_owner = "aztec-labs-eng"
+  github_repository_name  = "oxide"
+  github_repository_id    = "1206893493"
 }
 
 data "aws_iam_policy_document" "ci_assume_role" {
@@ -24,7 +23,7 @@ data "aws_iam_policy_document" "ci_assume_role" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${local.github_repository_owner}@${local.github_repository_owner_id}/${local.github_repository_name}@${local.github_repository_id}:environment:${var.environment}"]
+      values   = ["repo:${local.github_repository_owner}/${local.github_repository_name}:environment:${var.environment}"]
     }
 
     condition {
