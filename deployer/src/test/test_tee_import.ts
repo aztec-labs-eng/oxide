@@ -191,7 +191,8 @@ test('a fleet runs an imported release with no bridge here and is fixed to its P
   const tfOutput = (value: unknown) => ({ value, type: 'string', sensitive: false });
   writeFileSync(path.join(output, 'platform-outputs.json'), JSON.stringify({ fleet_id: tfOutput('flt-sky') }));
   writeFileSync(path.join(output, 'services-outputs.json'), JSON.stringify({
-    fleet_id: tfOutput('flt-sky'), bridge_ref: tfOutput(null), host_ref: tfOutput(hostRef),
+    // No bridge_ref: Terraform leaves the null output out of `terraform output -json`.
+    fleet_id: tfOutput('flt-sky'), host_ref: tfOutput(hostRef),
     registrar_image: tfOutput(vars.registrar_image), router_image: tfOutput(vars.router_image),
     registrar_task_definition_arn: tfOutput('registrar-task'), router_task_definition_arn: tfOutput('router-task'),
   }));
