@@ -159,6 +159,18 @@ export const ENV_SCOPED: ReadonlySet<TupleNode> = new Set<TupleNode>([
   'fpcFunder',
 ]);
 
+/** Nodes deployed once per token of a label: each binds to one portal. The other nodes are the label's. */
+export const TOKEN_NODES: ReadonlySet<TupleNode> = new Set<TupleNode>([
+  'portal',
+  'plainWithdrawalExecutor',
+  'depositSIPAImplementation',
+  'registrationSIPAImplementation',
+  'updateMetadataSIPAImplementation',
+  'depositSubsidy',
+  'withdrawalSubsidy',
+  'proverSubsidy',
+]);
+
 export function tupleSalt(i: Pick<TupleInputs, 'deploymentEnv' | 'version'>, node: TupleNode): Hex {
   const scope = ENV_SCOPED.has(node) ? i.deploymentEnv : `${i.deploymentEnv}/${i.version}`;
   return keccak256(stringToHex(`${scope}/${node}`));

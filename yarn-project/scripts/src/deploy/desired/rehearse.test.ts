@@ -172,17 +172,19 @@ describeFork('desired L1 graph on a Sepolia fork', () => {
     };
     const graph = async () => {
       const chain = await resolveChainResources(ctx, ENCLAVE_PCR0);
-      for (const version of chain.labels.keys()) {
-        chain.resources.add({
-          declaration: {
-            id: l2TokenResourceId(version),
-            kind: 'external',
-            operation: 'read',
-            dependencies: [],
-            inputs: null,
-          },
-          observe: () => ({ state: 'stub', complete: true, delta: null }),
-        });
+      for (const [version, resolved] of chain.labels) {
+        for (const token of resolved.tokens) {
+          chain.resources.add({
+            declaration: {
+              id: l2TokenResourceId(version, token.name),
+              kind: 'external',
+              operation: 'read',
+              dependencies: [],
+              inputs: null,
+            },
+            observe: () => ({ state: 'stub', complete: true, delta: null }),
+          });
+        }
       }
       return chain;
     };
@@ -234,7 +236,7 @@ describeFork('desired L1 graph on a Sepolia fork', () => {
   test('completes a tuple whose apply stopped partway, and deploys nothing twice', async () => {
     const { label, graph, apply, nonce } = await rehearse();
     const first = await graph();
-    const stop = first.ids.get(label)!.contracts.withdrawalSubsidy;
+    const stop = first.ids.get(label)!.tokens.get(first.labels.get(label)!.primary.name)!.contracts.withdrawalSubsidy;
     first.resources.byId.get(stop)!.apply = () => Promise.reject(new Error('rehearsal: injected failure'));
     await expect(apply(first.resources)).rejects.toThrow('rehearsal: injected failure');
 

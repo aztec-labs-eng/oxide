@@ -48,30 +48,32 @@ export async function readManifest(
   }
 }
 
+/**
+ * Each published entry of a label is checked against the token of the label that holds its `token`. A token the
+ * label no longer declares is refused: the deploy retires nothing, so the entry would be left without its tuple.
+ */
 export function assertLabelIdentities(doc: DeploymentEnvManifest, labels: Map<string, ResolvedLabel>): void {
   for (const [version, label] of labels) {
-    const entries = doc.deployments.filter(d => d.label === version);
-    if (!entries.length) {
-      continue;
-    }
-    const entry = entries.find(d => d.token.toLowerCase() === label.inputs.token.toLowerCase());
-    if (!entry) {
-      throw new Error(
-        `Label ${version} already publishes token ${entries[0].token}, not ${label.inputs.token}. Use a new label or retain its external snapshot.`,
-      );
-    }
-    const expected = {
-      portal: label.predicted.addresses.portal,
-      l2Token: label.l2.token.instance.address,
-      l2Broadcaster: label.l2.broadcaster.instance.address,
-      fpcBeneficiary: label.inputs.fpcBeneficiary,
-      rollupVersion: label.config.rollupVersion,
-    };
-    for (const [key, value] of Object.entries(expected)) {
-      if (String(entry[key as keyof Deployment]).toLowerCase() !== value.toLowerCase()) {
+    for (const entry of doc.deployments.filter(d => d.label === version)) {
+      const token = label.tokens.find(candidate => candidate.inputs.token.toLowerCase() === entry.token.toLowerCase());
+      if (!token) {
         throw new Error(
-          `Label ${version} already publishes a different ${key}. Use a new label or retain its external snapshot.`,
+          `Label ${version} already publishes token ${entry.token}, which it no longer declares. Keep the token or use a new label.`,
         );
+      }
+      const expected = {
+        portal: token.predicted.addresses.portal,
+        l2Token: token.l2.token.instance.address,
+        l2Broadcaster: token.l2.broadcaster.instance.address,
+        fpcBeneficiary: token.inputs.fpcBeneficiary,
+        rollupVersion: label.config.rollupVersion,
+      };
+      for (const [key, value] of Object.entries(expected)) {
+        if (String(entry[key as keyof Deployment]).toLowerCase() !== value.toLowerCase()) {
+          throw new Error(
+            `Label ${version} already publishes a different ${key}. Use a new label or retain its external snapshot.`,
+          );
+        }
       }
     }
   }
@@ -143,75 +145,78 @@ export function addManifestResource(
       if (!artifacts.enclave || typeof enclaveUrl !== 'string') {
         return undefined;
       }
-      const a = label.predicted.addresses;
-      const entry: Deployment = {
-        label: version,
-        portal: a.portal,
-        l2Token: label.l2.token.instance.address,
-        l2Broadcaster: label.l2.broadcaster.instance.address,
-        rollupVersion: label.config.rollupVersion,
-        fpcFunder: a.fpcFunder,
-        fpcBeneficiary: label.inputs.fpcBeneficiary,
-        fpcBeneficiarySalt: label.config.claimFpc.salt,
-        frozenNotesRefundVerifier: a.frozenNotes,
-        frozenDepositRefundVerifier: a.frozenDeposit,
-        unprocessedDepositRefundVerifier: a.unprocessedDeposit,
-        ...hashes,
-        operationExecutor: a.operationExecutor,
-        firstProverProofSubmitter: a.firstProverProofSubmitter,
-        depositSIPAImplementation: a.depositSIPAImplementation,
-        registrationSIPAImplementation: a.registrationSIPAImplementation,
-        updateMetadataSIPAImplementation: a.updateMetadataSIPAImplementation,
-        depositSubsidy: a.depositSubsidy,
-        withdrawalSubsidy: a.withdrawalSubsidy,
-        proverSubsidy: a.proverSubsidy,
-        plainWithdrawalExecutor: a.plainWithdrawalExecutor,
-        withdrawalProtocol: 'l1-operation',
-        ...(label.config.relayer?.signer && !label.config.relayer.disableSubmission
-          ? { relayerAddress: label.config.relayer.signer.address }
-          : {}),
-        ...(label.config.swapEscrowFactory ? { swapEscrowFactory: label.config.swapEscrowFactory } : {}),
-        ...(label.config.swapEscrowFactoryV2 ? { swapEscrowFactoryV2: label.config.swapEscrowFactoryV2 } : {}),
-        ...(label.config.cctpBridgeEscrowFactory
-          ? { cctpBridgeEscrowFactory: label.config.cctpBridgeEscrowFactory }
-          : {}),
-        ...(label.config.acrossBridgeEscrowFactory
-          ? { acrossBridgeEscrowFactory: label.config.acrossBridgeEscrowFactory }
-          : {}),
-        enclaveUrl,
-        pcr0: artifacts.enclave.pcr0,
-        chainId: spec.l1.chainId,
-        token: label.inputs.token.toLowerCase(),
-        certManager: spec.l1.certManager.address,
-        nitroValidator: spec.l1.nitroValidator.address,
-        nameRegistry: context.contracts.nameRegistry.address,
-        accountMetadataRegistry: context.contracts.accountMetadataRegistry.address,
-        accountFactory: context.contracts.accountFactory.address,
-        namePortal: context.contracts.namePortal.address,
-        resolverProofVerifier: context.contracts.resolverProofVerifier.address,
-        registrationController: context.contracts.registrationController.address,
-        sipaFactory: context.contracts.sipaFactory.address,
-        sipaRecoveryProtocol: 'account',
-        ...('mode' in spec.contracts ? { environmentGeneration: spec.contracts.generation } : {}),
-        sipaResolver: context.contracts.sipaResolver.address,
-        entryPoint: context.contracts.entryPoint.address,
-        paymaster: context.contracts.paymaster?.address ?? ZERO_ADDRESS,
-        zkTranscriptLib: context.contracts.zkTranscriptLib?.address ?? ZERO_ADDRESS,
-        ensDomain: spec.manifest.ensDomain,
-        ensNode: spec.manifest.ensDomain ? namehash(spec.manifest.ensDomain) : '',
-        resolverGatewayUrl: ccipGatewayUrl(spec.manifest.resolverGatewayUrl),
-        accountServiceUrl: spec.manifest.accountServiceUrl,
-        gitSha,
-        deployedAt: options.now,
-        updatedAt: options.now,
-      };
-      const previous = result.deployments.find(d => d.portal.toLowerCase() === entry.portal.toLowerCase());
-      const candidate = upsertDeployment(result, entry, options.now);
-      const replacement = candidate.deployments.find(d => d.portal.toLowerCase() === entry.portal.toLowerCase())!;
-      const contents = (d: Deployment) =>
-        Object.fromEntries(Object.entries(d).filter(([key]) => !['deployedAt', 'updatedAt'].includes(key)));
-      if (!previous || digest(contents(previous)) !== digest(contents(replacement))) {
-        result = candidate;
+      // One entry per token of the label: the portal and its contracts differ, the label's fields repeat.
+      for (const token of label.tokens) {
+        const a = token.predicted.addresses;
+        const entry: Deployment = {
+          label: version,
+          portal: a.portal,
+          l2Token: token.l2.token.instance.address,
+          l2Broadcaster: token.l2.broadcaster.instance.address,
+          rollupVersion: label.config.rollupVersion,
+          fpcFunder: a.fpcFunder,
+          fpcBeneficiary: token.inputs.fpcBeneficiary,
+          fpcBeneficiarySalt: label.config.claimFpc.salt,
+          frozenNotesRefundVerifier: a.frozenNotes,
+          frozenDepositRefundVerifier: a.frozenDeposit,
+          unprocessedDepositRefundVerifier: a.unprocessedDeposit,
+          ...hashes,
+          operationExecutor: a.operationExecutor,
+          firstProverProofSubmitter: a.firstProverProofSubmitter,
+          depositSIPAImplementation: a.depositSIPAImplementation,
+          registrationSIPAImplementation: a.registrationSIPAImplementation,
+          updateMetadataSIPAImplementation: a.updateMetadataSIPAImplementation,
+          depositSubsidy: a.depositSubsidy,
+          withdrawalSubsidy: a.withdrawalSubsidy,
+          proverSubsidy: a.proverSubsidy,
+          plainWithdrawalExecutor: a.plainWithdrawalExecutor,
+          withdrawalProtocol: 'l1-operation',
+          ...(label.config.relayer?.signer && !label.config.relayer.disableSubmission
+            ? { relayerAddress: label.config.relayer.signer.address }
+            : {}),
+          ...(label.config.swapEscrowFactory ? { swapEscrowFactory: label.config.swapEscrowFactory } : {}),
+          ...(label.config.swapEscrowFactoryV2 ? { swapEscrowFactoryV2: label.config.swapEscrowFactoryV2 } : {}),
+          ...(label.config.cctpBridgeEscrowFactory
+            ? { cctpBridgeEscrowFactory: label.config.cctpBridgeEscrowFactory }
+            : {}),
+          ...(label.config.acrossBridgeEscrowFactory
+            ? { acrossBridgeEscrowFactory: label.config.acrossBridgeEscrowFactory }
+            : {}),
+          enclaveUrl,
+          pcr0: artifacts.enclave.pcr0,
+          chainId: spec.l1.chainId,
+          token: token.inputs.token.toLowerCase(),
+          certManager: spec.l1.certManager.address,
+          nitroValidator: spec.l1.nitroValidator.address,
+          nameRegistry: context.contracts.nameRegistry.address,
+          accountMetadataRegistry: context.contracts.accountMetadataRegistry.address,
+          accountFactory: context.contracts.accountFactory.address,
+          namePortal: context.contracts.namePortal.address,
+          resolverProofVerifier: context.contracts.resolverProofVerifier.address,
+          registrationController: context.contracts.registrationController.address,
+          sipaFactory: context.contracts.sipaFactory.address,
+          sipaRecoveryProtocol: 'account',
+          ...('mode' in spec.contracts ? { environmentGeneration: spec.contracts.generation } : {}),
+          sipaResolver: context.contracts.sipaResolver.address,
+          entryPoint: context.contracts.entryPoint.address,
+          paymaster: context.contracts.paymaster?.address ?? ZERO_ADDRESS,
+          zkTranscriptLib: context.contracts.zkTranscriptLib?.address ?? ZERO_ADDRESS,
+          ensDomain: spec.manifest.ensDomain,
+          ensNode: spec.manifest.ensDomain ? namehash(spec.manifest.ensDomain) : '',
+          resolverGatewayUrl: ccipGatewayUrl(spec.manifest.resolverGatewayUrl),
+          accountServiceUrl: spec.manifest.accountServiceUrl,
+          gitSha,
+          deployedAt: options.now,
+          updatedAt: options.now,
+        };
+        const previous = result.deployments.find(d => d.portal.toLowerCase() === entry.portal.toLowerCase());
+        const candidate = upsertDeployment(result, entry, options.now);
+        const replacement = candidate.deployments.find(d => d.portal.toLowerCase() === entry.portal.toLowerCase())!;
+        const contents = (d: Deployment) =>
+          Object.fromEntries(Object.entries(d).filter(([key]) => !['deployedAt', 'updatedAt'].includes(key)));
+        if (!previous || digest(contents(previous)) !== digest(contents(replacement))) {
+          result = candidate;
+        }
       }
     }
     validateManifest(result);

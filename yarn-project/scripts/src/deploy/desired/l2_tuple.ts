@@ -51,9 +51,9 @@ export interface L2Tuple {
 }
 
 export type L2Node = Pick<AztecNode, 'getContract' | 'getPublicStorageAt'>;
-/** The id of the resource that publishes and locks the label's L2 token. */
-export function l2TokenResourceId(version: string): string {
-  return `labels/${version}/l2/token`;
+/** The id of the resource that publishes and locks the L2 token of one token of the label. */
+export function l2TokenResourceId(version: string, token: string): string {
+  return `labels/${version}/tokens/${token}/l2/token`;
 }
 
 export function broadcasterSalt(inputs: Pick<L2Inputs, 'deploymentEnv'>): Fr {

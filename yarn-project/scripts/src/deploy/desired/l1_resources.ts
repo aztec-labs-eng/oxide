@@ -7,6 +7,7 @@ import {
   CREATE2_DEPLOYER,
   CREATE2_DEPLOYER_CODE_HASH,
   type PredictedTuple,
+  TOKEN_NODES,
   TUPLE_NODES,
   type TupleClients,
   type TupleInputs,
@@ -155,53 +156,83 @@ export async function observeContract(
   };
 }
 
+/** One token of a label: its tuple, and the resources outside the tuple that each of its nodes depends on. */
+export interface TokenTuple {
+  name: string;
+  inputs: TupleInputs;
+  predicted: PredictedTuple;
+  /** The token's L2 token. The portal stores it as an immutable. */
+  l2Token: Hex;
+  network: RollupImmutables;
+  existing?: Partial<Record<TupleNode, z.infer<typeof ExistingTupleContractSchema>>>;
+  bindingWrites?: string[];
+  externalDependencies: Record<TupleNode, string[]>;
+}
+
+/**
+ * Adds the label's tuple: the nodes every token shares once, from the first token, and the nodes of each token. The
+ * tokens predict the shared nodes alike, because those take only the label's inputs. Returns the ids of every contract
+ * and binding, the factory the L2 tokens wait for, and each token's own ids.
+ */
 export function addL1Resources(
   resources: Resources,
   options: {
-    existing?: Partial<Record<TupleNode, z.infer<typeof ExistingTupleContractSchema>>>;
-    bindingWrites?: string[];
-    inputs: TupleInputs;
-    /** The label's L2 token. The portal stores it as an immutable. */
-    l2Token: Hex;
-    predicted: PredictedTuple;
-    network: RollupImmutables;
+    version: string;
+    tokens: TokenTuple[];
     client: PublicClient;
     signer: Json;
     clients: () => Promise<TupleClients>;
-    externalDependencies: Record<TupleNode, string[]>;
     sipaFactoryId: string;
     readOnlySipaFactory?: boolean;
   },
-): { contracts: Record<TupleNode, string>; bindings: string[] } {
-  const { inputs: i, predicted: p, client } = options;
+): {
+  ids: string[];
+  portalFactory?: string;
+  tokens: Map<string, { contracts: Record<TupleNode, string>; bindings: string[] }>;
+} {
+  const { client } = options;
+  const [first, ...others] = options.tokens;
+  if (!first) {
+    throw new Error(`Label ${options.version} has no token.`);
+  }
   const factory = resources.add({
     declaration: {
       id: 'external/create2-deployer',
       kind: 'external',
       operation: 'read',
       dependencies: [],
-      inputs: { chainId: i.chainId, address: CREATE2_DEPLOYER, codeHash: CREATE2_DEPLOYER_CODE_HASH },
+      inputs: { chainId: first.inputs.chainId, address: CREATE2_DEPLOYER, codeHash: CREATE2_DEPLOYER_CODE_HASH },
     },
     observe: () => observeContract(client, CREATE2_DEPLOYER, {}, CREATE2_DEPLOYER_CODE_HASH),
   });
-  const nodes = TUPLE_NODES.filter(node => p.addresses[node]);
-  const contracts = Object.fromEntries(
-    nodes.map(node => [node, `l1/${node}/${p.addresses[node].toLowerCase()}`]),
-  ) as Record<TupleNode, string>;
-  const immutables = tupleImmutables(i, p, options.network, options.l2Token);
-  for (const node of nodes) {
-    const existing = options.existing?.[node];
+  const contractId = (token: TokenTuple, node: TupleNode) =>
+    `l1/${node}/${token.predicted.addresses[node].toLowerCase()}`;
+  const sharedNodes = TUPLE_NODES.filter(node => !TOKEN_NODES.has(node) && first.predicted.addresses[node]);
+  for (const token of others) {
+    for (const node of sharedNodes) {
+      if (token.predicted.addresses[node]?.toLowerCase() !== first.predicted.addresses[node].toLowerCase()) {
+        throw new Error(`Label ${options.version}: token ${token.name} predicts another ${node} than ${first.name}.`);
+      }
+    }
+  }
+  const shared = Object.fromEntries(sharedNodes.map(node => [node, contractId(first, node)])) as Record<
+    TupleNode,
+    string
+  >;
+  const addContract = (token: TokenTuple, node: TupleNode, contracts: Record<TupleNode, string>) => {
+    const { inputs: i, predicted: p } = token;
+    const existing = token.existing?.[node];
     if (p.given.includes(node) && !existing) {
       throw new Error(`Existing ${node} needs a checked runtime code hash.`);
     }
-    const expected = { ...immutables[node], ...existing?.checks };
+    const expected = { ...tupleImmutables(i, p, token.network, token.l2Token)[node], ...existing?.checks };
     resources.add({
       declaration: {
         id: contracts[node],
         kind: existing ? 'external' : 'l1-contract',
         operation: existing ? 'read' : 'converge',
         dependencies: [
-          ...options.externalDependencies[node],
+          ...token.externalDependencies[node],
           ...(existing ? [] : [factory]),
           ...L1_DEPENDENCIES[node].filter(dep => p.addresses[dep]).map(dep => contracts[dep]),
         ].sort(),
@@ -225,8 +256,14 @@ export function addL1Resources(
         if (node !== 'portalFactory' || !observed.complete) {
           return observed;
         }
-        const mismatch = await factoryPortalMismatch(client, i, p.addresses);
-        return mismatch ? { ...observed, blocked: mismatch } : observed;
+        // One factory deploys every token's portal, so each portal is checked against it.
+        for (const checked of options.tokens) {
+          const mismatch = await factoryPortalMismatch(client, checked.inputs, checked.predicted.addresses);
+          if (mismatch) {
+            return { ...observed, blocked: mismatch };
+          }
+        }
+        return observed;
       },
       ...(existing
         ? {}
@@ -234,27 +271,56 @@ export function addL1Resources(
             apply: async () => {
               const clients = await options.clients();
               await (node === 'portal'
-                ? applyPortal(clients, i, options.l2Token, p.addresses)
+                ? applyPortal(clients, i, token.l2Token, p.addresses)
                 : applyTupleContract(clients, p, node));
             },
           }),
     });
+  };
+  for (const node of sharedNodes) {
+    addContract(first, node, shared);
   }
+  const ids = [...Object.values(shared)];
+  const tokens = new Map<string, { contracts: Record<TupleNode, string>; bindings: string[] }>();
+  for (const token of options.tokens) {
+    const tokenNodes = TUPLE_NODES.filter(node => TOKEN_NODES.has(node) && token.predicted.addresses[node]);
+    const contracts = {
+      ...shared,
+      ...Object.fromEntries(tokenNodes.map(node => [node, contractId(token, node)])),
+    } as Record<TupleNode, string>;
+    for (const node of tokenNodes) {
+      addContract(token, node, contracts);
+    }
+    const bindings = addBindings(resources, options, token, contracts);
+    tokens.set(token.name, { contracts, bindings });
+    ids.push(...tokenNodes.map(node => contracts[node]), ...bindings);
+  }
+  return { ids, portalFactory: shared.portalFactory, tokens };
+}
+
+function addBindings(
+  resources: Resources,
+  options: Parameters<typeof addL1Resources>[1],
+  token: TokenTuple,
+  contracts: Record<TupleNode, string>,
+): string[] {
+  const { client } = options;
+  const { inputs: i, predicted: p } = token;
   const calls = tupleBindingCalls(i, p.addresses);
   const id = (name: string) =>
-    `labels/${i.version}/bindings/${name.replaceAll(' ', '-').replaceAll('=', 'to').replaceAll('(', '.').replaceAll(')', '')}`;
-  for (const name of options.bindingWrites ?? []) {
+    `labels/${i.version}/tokens/${token.name}/bindings/${name.replaceAll(' ', '-').replaceAll('=', 'to').replaceAll('(', '.').replaceAll(')', '')}`;
+  for (const name of token.bindingWrites ?? []) {
     if (!calls.some(call => call.name === name)) {
       throw new Error(`Unknown tuple binding write ${name}.`);
     }
   }
-  const bindings = calls.map(call => {
-    const reusedTarget = Object.values(options.existing ?? {}).some(
+  return calls.map(call => {
+    const reusedTarget = Object.values(token.existing ?? {}).some(
       contract => contract.address.toLowerCase() === call.address.toLowerCase(),
     );
     const readOnly =
       (reusedTarget || (call.functionName === 'bless' && options.readOnlySipaFactory)) &&
-      !options.bindingWrites?.includes(call.name);
+      !token.bindingWrites?.includes(call.name);
     return resources.add({
       declaration: {
         id: id(call.name),
@@ -311,5 +377,4 @@ export function addL1Resources(
           }),
     });
   });
-  return { contracts, bindings };
 }

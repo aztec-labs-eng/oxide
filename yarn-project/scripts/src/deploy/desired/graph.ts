@@ -75,14 +75,9 @@ export async function resolveGraph(
         );
       }
       const l1 = ids.get(version)!;
-      const l2 = await addL2Resources(resources, context, label, networkIds.get(version)!, l1.contracts.portalFactory);
+      const l2 = await addL2Resources(resources, context, label, networkIds.get(version)!, l1.portalFactory);
       l2s.set(version, l2);
-      const dependencies = [
-        l1.teeRegistry,
-        ...Object.values(l1.contracts),
-        ...Object.values(l1.bindings),
-        ...Object.values(l2.ids),
-      ];
+      const dependencies = [l1.teeRegistry, ...l1.ids, ...Object.values(l2.ids.tokens), l2.ids.broadcaster];
       const cloud = await addVersionCloud(resources, context, label, { ...options, artifacts, l2, dependencies });
       clouds.set(version, cloud);
       const fleet = await addFleetActions(resources, context, label, {

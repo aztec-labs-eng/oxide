@@ -35,7 +35,7 @@ test.each(['https://gateway.example', 'https://gateway.example/'])(
       signer: () => Promise.resolve({ identity: {}, account: { address: historic.relayerAddress } }),
       secret: () => Promise.resolve({ identity: {}, value: () => `0x${'00'.repeat(31)}01` }),
     } as unknown as DesiredContext;
-    const label = {
+    const primary = {
       version: 'v10',
       predicted: {
         addresses: {
@@ -61,6 +61,10 @@ test.each(['https://gateway.example', 'https://gateway.example/'])(
         claimFpc: { salt: historic.fpcBeneficiarySalt },
         relayer: { signer: { address: historic.relayerAddress } },
       },
+    };
+    const label = {
+      ...primary,
+      tokens: [{ name: 'dai', primary: true, inputs: primary.inputs, predicted: primary.predicted, l2: primary.l2 }],
     } as unknown as ResolvedLabel;
     const resources = new Resources();
     const options = {

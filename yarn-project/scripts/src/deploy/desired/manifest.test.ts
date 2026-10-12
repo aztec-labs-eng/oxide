@@ -58,23 +58,34 @@ const published = {
   fpcBeneficiary: '0x04',
   rollupVersion: '1',
 } as unknown as Deployment;
-const label = {
-  inputs: { token: TOKEN.toUpperCase().replace('0X', '0x'), fpcBeneficiary: '0x04' },
-  predicted: { addresses: { portal: published.portal } },
-  l2: { token: { instance: { address: '0x02' } }, broadcaster: { instance: { address: '0x03' } } },
-  config: { rollupVersion: '1' },
-} as unknown as ResolvedLabel;
+const token = (address: string, portal: string, l2Token: string) => ({
+  inputs: { token: address, fpcBeneficiary: '0x04' },
+  predicted: { addresses: { portal } },
+  l2: { token: { instance: { address: l2Token } }, broadcaster: { instance: { address: '0x03' } } },
+});
+const dai = token(TOKEN.toUpperCase().replace('0X', '0x'), published.portal, '0x02');
+const other = token(OTHER_TOKEN, '0x0000000000000000000000000000000000000002', '0x05');
+const labelOf = (...tokens: (typeof dai)[]) =>
+  new Map([['v13', { tokens, config: { rollupVersion: '1' } } as unknown as ResolvedLabel]]);
+const otherEntry = { ...published, token: OTHER_TOKEN, portal: other.predicted.addresses.portal, l2Token: '0x05' };
 
-test("a label's identity is checked against its own token's entry", () => {
-  const other = { ...published, token: OTHER_TOKEN, portal: '0x0000000000000000000000000000000000000002' };
+test("each entry of a label is checked against the label's token that holds its token", () => {
   expect(() =>
-    assertLabelIdentities({ schemaVersion: '4', deployments: [other, published] }, new Map([['v13', label]])),
+    assertLabelIdentities({ schemaVersion: '4', deployments: [otherEntry, published] }, labelOf(dai, other)),
   ).not.toThrow();
+  expect(() =>
+    assertLabelIdentities(
+      { schemaVersion: '4', deployments: [{ ...otherEntry, l2Token: '0x06' }] },
+      labelOf(dai, other),
+    ),
+  ).toThrow('Label v13 already publishes a different l2Token');
 });
 
-test('a label refuses a changed token', () => {
-  const other = { ...published, token: OTHER_TOKEN };
-  expect(() => assertLabelIdentities({ schemaVersion: '4', deployments: [other] }, new Map([['v13', label]]))).toThrow(
-    `Label v13 already publishes token ${OTHER_TOKEN}`,
+test('a label may add a token and must keep the tokens it published', () => {
+  expect(() =>
+    assertLabelIdentities({ schemaVersion: '4', deployments: [published] }, labelOf(dai, other)),
+  ).not.toThrow();
+  expect(() => assertLabelIdentities({ schemaVersion: '4', deployments: [otherEntry] }, labelOf(dai))).toThrow(
+    `Label v13 already publishes token ${OTHER_TOKEN}, which it no longer declares`,
   );
 });

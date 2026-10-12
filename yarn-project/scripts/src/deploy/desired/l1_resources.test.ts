@@ -84,21 +84,30 @@ function tuple(client: PublicClient, existing?: Existing): Resources {
     observe: () => ({ state: null, complete: true, delta: null }),
   });
   addL1Resources(resources, {
-    ...(existing ? { existing } : {}),
-    inputs: INPUTS,
-    l2Token: L2_TOKEN,
-    predicted: predictedWith(existing),
-    network: NETWORK,
+    version: INPUTS.version,
+    tokens: [
+      { name: 'dai', inputs: INPUTS, predicted: predictedWith(existing), ...(existing ? { existing } : {}) },
+    ].map(tokenTuple),
     client,
     signer: { address: INPUTS.owner },
     clients: () => Promise.reject(new Error('unused')),
-    externalDependencies: Object.fromEntries(TUPLE_NODES.map(node => [node, []])) as unknown as Record<
-      TupleNode,
-      string[]
-    >,
     sipaFactoryId: 'external/sipaFactory',
   });
   return resources;
+}
+
+const NO_DEPENDENCIES = Object.fromEntries(TUPLE_NODES.map(node => [node, []])) as unknown as Record<
+  TupleNode,
+  string[]
+>;
+
+function tokenTuple(token: {
+  name: string;
+  inputs: TupleInputs;
+  predicted: ReturnType<typeof predictTuple>;
+  existing?: Existing;
+}) {
+  return { ...token, l2Token: L2_TOKEN, network: NETWORK, externalDependencies: NO_DEPENDENCIES };
 }
 
 describe('addL1Resources', () => {
@@ -110,8 +119,61 @@ describe('addL1Resources', () => {
     }));
     expect(() => savePlan({ ...IDENTITY, nodes, targets: [] })).not.toThrow();
     expect(nodes.map(node => node.resource.id)).toContain(
-      'labels/v10/bindings/withdrawalSubsidy.setFlowPricing.Withdrawal',
+      'labels/v10/tokens/dai/bindings/withdrawalSubsidy.setFlowPricing.Withdrawal',
     );
+  });
+
+  it('adds the shared nodes once and the nodes of each token under its own name', () => {
+    const other = { ...INPUTS, token: A(0x1111) };
+    const resources = new Resources();
+    const result = addL1Resources(resources, {
+      version: INPUTS.version,
+      tokens: [
+        { name: 'dai', inputs: INPUTS, predicted: PREDICTED },
+        { name: 'oth', inputs: other, predicted: predictTuple(other) },
+      ].map(tokenTuple),
+      client: {} as PublicClient,
+      signer: { address: INPUTS.owner },
+      clients: () => Promise.reject(new Error('unused')),
+      sipaFactoryId: 'external/sipaFactory',
+    });
+    const ids = [...resources.byId.keys()];
+    expect(result.portalFactory).toBe(`l1/portalFactory/${PREDICTED.addresses.portalFactory.toLowerCase()}`);
+    expect(ids.filter(id => id.startsWith('l1/portalFactory/'))).toHaveLength(1);
+    expect(ids.filter(id => id.startsWith('l1/fpcFunder/'))).toHaveLength(1);
+    expect(ids.filter(id => id.startsWith('l1/portal/'))).toHaveLength(2);
+    expect(ids.filter(id => id.startsWith('l1/depositSubsidy/'))).toHaveLength(2);
+    for (const name of ['dai', 'oth']) {
+      expect(ids).toContain(`labels/v10/tokens/${name}/bindings/withdrawalSubsidy.setFlowPricing.Withdrawal`);
+      expect(result.tokens.get(name)!.contracts.portalFactory).toBe(result.portalFactory);
+    }
+    expect(result.tokens.get('oth')!.contracts.portal).not.toBe(result.tokens.get('dai')!.contracts.portal);
+    expect(new Set(result.ids).size).toBe(result.ids.length);
+    expect(result.ids.length).toBe(ids.length - 1);
+  });
+
+  it('blocks the factory when it would deploy the portal of any token elsewhere', async () => {
+    const other = { ...INPUTS, token: A(0x1111) };
+    const expected = tupleImmutables(INPUTS, PREDICTED, NETWORK, L2_TOKEN).portalFactory;
+    const client = {
+      getCode: () => Promise.resolve('0xfe'),
+      readContract: ({ functionName }: { functionName: string }) =>
+        Promise.resolve(functionName === 'predictPortalAddress' ? PREDICTED.addresses.portal : expected[functionName]),
+    } as unknown as PublicClient;
+    const resources = new Resources();
+    const { portalFactory } = addL1Resources(resources, {
+      version: INPUTS.version,
+      tokens: [
+        { name: 'dai', inputs: INPUTS, predicted: PREDICTED },
+        { name: 'oth', inputs: other, predicted: predictTuple(other) },
+      ].map(tokenTuple),
+      client,
+      signer: { address: INPUTS.owner },
+      clients: () => Promise.reject(new Error('unused')),
+      sipaFactoryId: 'external/sipaFactory',
+    });
+    const observation = await resources.byId.get(portalFactory!)!.observe();
+    expect(observation.blocked).toContain(`not at the predicted ${predictTuple(other).addresses.portal}`);
   });
 
   it('accepts the settings a subsidy holds when the same apply created it', async () => {

@@ -13,7 +13,7 @@ import { TOKEN_UPDATE_DELAY } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { addL2TokenObservation } from './l2_resources.js';
+import { addL2TokenObservations } from './l2_resources.js';
 import { type L2Inputs, type L2Node, l2TokenResourceId, predictL2Tuple, tokenImmutables } from './l2_tuple.js';
 import type { ResolvedLabel } from './resolve.js';
 import { Resources } from './resources.js';
@@ -51,7 +51,7 @@ describe('the L2 token observation', () => {
 
   it('declares the id the portal waits for, after the node', async () => {
     const { declaration } = await observation();
-    expect(declaration.id).toBe(l2TokenResourceId('v10'));
+    expect(declaration.id).toBe(l2TokenResourceId('v10', 'dai'));
     expect(declaration.operation).toBe('read');
     expect(declaration.dependencies).toEqual([NETWORK_ID]);
   });
@@ -66,9 +66,9 @@ async function observation() {
     getContract: address => Promise.resolve(live.get(address.toString())),
     getPublicStorageAt: (_block, _address, slot) => Promise.resolve(storage.get(slot.toString()) ?? Fr.ZERO),
   };
-  const label = { node, l2, version: 'v10' } as unknown as ResolvedLabel;
+  const label = { node, version: 'v10', tokens: [{ name: 'dai', l2 }] } as unknown as ResolvedLabel;
   const resources = new Resources();
-  const id = addL2TokenObservation(resources, label, NETWORK_ID);
+  const [id] = addL2TokenObservations(resources, label, NETWORK_ID);
   const resource = resources.byId.get(id)!;
   const publishAndLock = async () => {
     live.set(token.address.toString(), token);

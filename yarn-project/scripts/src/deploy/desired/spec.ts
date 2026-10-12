@@ -403,6 +403,15 @@ export function primaryToken(spec: Pick<DesiredEnvironment, 'l1'>, label: Manage
   return primary;
 }
 
+/** The label's tokens by name, in declaration order, with its primary token marked. */
+export function labelTokens(
+  spec: Pick<DesiredEnvironment, 'l1'>,
+  label: ManagedLabel,
+): { name: string; config: LabelToken; primary: boolean }[] {
+  const [primary] = primaryToken(spec, label);
+  return Object.entries(label.tokens).map(([name, config]) => ({ name, config, primary: name === primary }));
+}
+
 export function readDesiredEnvironment(file: string): { spec: DesiredEnvironment; file: string; digest: string } {
   const resolved = path.resolve(file);
   const spec = DesiredEnvironmentSchema.parse(JSON.parse(readFileSync(resolved, 'utf8')));

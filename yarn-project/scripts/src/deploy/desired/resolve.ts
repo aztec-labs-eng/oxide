@@ -9,13 +9,20 @@ import { type Address, type Hex, keccak256 } from 'viem';
 import { deriveClaimFpcAddress } from './claim_fpc.js';
 import type { DesiredContext } from './context.js';
 import { addEnvironmentContracts } from './environment_contracts.js';
-import { addL1Resources, observeContract } from './l1_resources.js';
-import { TUPLE_NODES, type TupleInputs, type TupleNode, applyCreate2Contract, predictTuple } from './l1_tuple.js';
-import { l2TokenResourceId, predictL2Tuple } from './l2_tuple.js';
+import { type RollupImmutables, addL1Resources, observeContract } from './l1_resources.js';
+import {
+  type PredictedTuple,
+  TUPLE_NODES,
+  type TupleInputs,
+  type TupleNode,
+  applyCreate2Contract,
+  predictTuple,
+} from './l1_tuple.js';
+import { type L2Tuple, l2TokenResourceId, predictL2Tuple } from './l2_tuple.js';
 import { digest } from './plan.js';
 import { Resources } from './resources.js';
 import { secretField } from './secrets.js';
-import { type ManagedLabel, primaryToken } from './spec.js';
+import { type LabelToken, type ManagedLabel, labelTokens } from './spec.js';
 import { predictTeeRegistry } from './tee_registry.js';
 
 async function adoptedPortalToken(context: DesiredContext, version: string, portal: Address): Promise<Address> {
@@ -28,6 +35,18 @@ async function adoptedPortalToken(context: DesiredContext, version: string, port
     abi: OxidePortalAbi,
     functionName: 'UNDERLYING',
   })) as Address;
+}
+
+/** One token of a managed label: its tuple inputs, the tuple and the L2 token that commit to its portal. */
+export interface ResolvedToken {
+  name: string;
+  config: LabelToken;
+  /** The label's primary token: the one the services, the cutover, the runtime keys and the test funding take. */
+  primary: boolean;
+  inputs: TupleInputs;
+  predicted: PredictedTuple;
+  l2: L2Tuple;
+  decimals: number;
 }
 
 /** `enclavePcr0` is the measurement of the staged enclave artifact, which fixes the label's `TeeRegistry`. */
@@ -56,21 +75,7 @@ export async function resolveLabel(
   ) {
     throw new Error(`Label ${version}: the Aztec node, registry and desired network disagree.`);
   }
-  const [, tokenConfig] = primaryToken(spec, config);
-  const token = tokenConfig.token.address as Address;
-  const existingPortal = config.existing?.portal?.address as Address | undefined;
-  if (existingPortal) {
-    const underlying = await adoptedPortalToken(context, version, existingPortal);
-    if (underlying.toLowerCase() !== token) {
-      throw new Error(
-        `Label ${version}: the existing portal ${existingPortal} holds ${underlying}, not the declared token ${token}.`,
-      );
-    }
-  }
-  const [name, symbol, decimals, inbox, outbox, feeAsset, feeAssetPortal] = await Promise.all([
-    client.readContract({ address: token, abi: TestERC20Abi, functionName: 'name' }),
-    client.readContract({ address: token, abi: TestERC20Abi, functionName: 'symbol' }),
-    client.readContract({ address: token, abi: TestERC20Abi, functionName: 'decimals' }),
+  const [inbox, outbox, feeAsset, feeAssetPortal] = await Promise.all([
     client.readContract({ address: rollup, abi: RollupAbi, functionName: 'getInbox' }),
     client.readContract({ address: rollup, abi: RollupAbi, functionName: 'getOutbox' }),
     client.readContract({ address: rollup, abi: RollupAbi, functionName: 'getFeeAsset' }),
@@ -82,13 +87,12 @@ export async function resolveLabel(
     passwordHash: secretField(password).toString(),
   });
   const teeRegistry = predictTeeRegistry(spec, config.rollupVersion, enclavePcr0);
-  const inputs: TupleInputs = {
+  const shared: Omit<TupleInputs, 'token' | 'txAmountCap' | 'rate' | 'globalLimit' | 'depositConfig' | 'pricing'> = {
     deploymentEnv: spec.environment,
     version,
     chainId: spec.l1.chainId,
     owner: config.owner as Address,
     ...(config.postDeployOwner ? { postDeployOwner: config.postDeployOwner as Address } : {}),
-    token,
     fundingToken: spec.l1.token.address as Address,
     teeRegistry: teeRegistry.address,
     priceFeed: spec.l1.priceFeed.address as Address,
@@ -98,63 +102,98 @@ export async function resolveLabel(
     nameRegistry: context.contracts.nameRegistry.address as Address,
     sipaFactory: context.contracts.sipaFactory.address as Address,
     fpcBeneficiary: beneficiary as Hex,
-    txAmountCap: BigInt(tokenConfig.caps.txAmountCap),
-    rate: BigInt(tokenConfig.caps.rate),
-    globalLimit: BigInt(tokenConfig.caps.globalLimit),
-    depositConfig: {
-      approximateMinProfit: BigInt(tokenConfig.deposits.approximateMinProfit),
-      max: BigInt(tokenConfig.deposits.max),
-      minFee: BigInt(tokenConfig.deposits.minFee),
-      minCreditedAmount: BigInt(tokenConfig.deposits.minCreditedAmount),
-      overheadGas: BigInt(tokenConfig.deposits.overheadGas),
-    },
-    pricing: {
-      withdrawalSubsidyStartPriceWei: BigInt(tokenConfig.pricing.withdrawalSubsidyStartPriceWei),
-      refundSubsidyStartPriceWei: BigInt(tokenConfig.pricing.refundSubsidyStartPriceWei),
-      maxSubsidyPerWithdrawal: BigInt(tokenConfig.pricing.maxSubsidyPerWithdrawal),
-      maxSubsidyPerRefund: BigInt(tokenConfig.pricing.maxSubsidyPerRefund),
-      subsidyPerProverClaim: BigInt(tokenConfig.pricing.subsidyPerProverClaim),
-    },
   };
-  const predicted = predictTuple(
-    inputs,
-    Object.fromEntries(
-      Object.entries(config.existing ?? {}).map(([name, contract]) => [name, contract.address as Address]),
-    ),
+  // The spec allows existing contracts only on a label with one token, so they belong to that token.
+  const existingPortal = config.existing?.portal?.address as Address | undefined;
+  const existing = Object.fromEntries(
+    Object.entries(config.existing ?? {}).map(([name, contract]) => [name, contract.address as Address]),
   );
-  const l2 = await predictL2Tuple({
-    deploymentEnv: spec.environment,
-    version,
-    chainId: spec.l1.chainId,
-    registry,
-    rollupVersion: config.rollupVersion,
-    portal: predicted.addresses.portal.toLowerCase(),
-    teeRegistry: teeRegistry.address.toLowerCase(),
-    name,
-    symbol,
-    decimals,
-    maxNoteAmount: tokenConfig.caps.txAmountCap,
-  });
+  const tokens: ResolvedToken[] = [];
+  for (const { name, config: tokenConfig, primary } of labelTokens(spec, config)) {
+    const token = tokenConfig.token.address as Address;
+    if (existingPortal) {
+      const underlying = await adoptedPortalToken(context, version, existingPortal);
+      if (underlying.toLowerCase() !== token) {
+        throw new Error(
+          `Label ${version}: the existing portal ${existingPortal} holds ${underlying}, not the declared token ${token}.`,
+        );
+      }
+    }
+    const [tokenName, symbol, decimals] = await Promise.all([
+      client.readContract({ address: token, abi: TestERC20Abi, functionName: 'name' }),
+      client.readContract({ address: token, abi: TestERC20Abi, functionName: 'symbol' }),
+      client.readContract({ address: token, abi: TestERC20Abi, functionName: 'decimals' }),
+    ]);
+    const inputs: TupleInputs = {
+      ...shared,
+      token,
+      txAmountCap: BigInt(tokenConfig.caps.txAmountCap),
+      rate: BigInt(tokenConfig.caps.rate),
+      globalLimit: BigInt(tokenConfig.caps.globalLimit),
+      depositConfig: {
+        approximateMinProfit: BigInt(tokenConfig.deposits.approximateMinProfit),
+        max: BigInt(tokenConfig.deposits.max),
+        minFee: BigInt(tokenConfig.deposits.minFee),
+        minCreditedAmount: BigInt(tokenConfig.deposits.minCreditedAmount),
+        overheadGas: BigInt(tokenConfig.deposits.overheadGas),
+      },
+      pricing: {
+        withdrawalSubsidyStartPriceWei: BigInt(tokenConfig.pricing.withdrawalSubsidyStartPriceWei),
+        refundSubsidyStartPriceWei: BigInt(tokenConfig.pricing.refundSubsidyStartPriceWei),
+        maxSubsidyPerWithdrawal: BigInt(tokenConfig.pricing.maxSubsidyPerWithdrawal),
+        maxSubsidyPerRefund: BigInt(tokenConfig.pricing.maxSubsidyPerRefund),
+        subsidyPerProverClaim: BigInt(tokenConfig.pricing.subsidyPerProverClaim),
+      },
+    };
+    const predicted = predictTuple(inputs, existing);
+    const l2 = await predictL2Tuple({
+      deploymentEnv: spec.environment,
+      version,
+      chainId: spec.l1.chainId,
+      registry,
+      rollupVersion: config.rollupVersion,
+      portal: predicted.addresses.portal.toLowerCase(),
+      teeRegistry: teeRegistry.address.toLowerCase(),
+      name: tokenName,
+      symbol,
+      decimals,
+      maxNoteAmount: tokenConfig.caps.txAmountCap,
+    });
+    tokens.push({ name, config: tokenConfig, primary, inputs, predicted, l2, decimals });
+  }
+  const primary = tokens.find(token => token.primary)!;
   return {
     version,
     config,
-    inputs,
-    predicted,
+    tokens,
+    primary,
+    // The primary token's inputs, tuple and L2 tuple: what the parts of a label that take one portal read (the
+    // services, the cutover, the runtime keys and the test funding).
+    inputs: primary.inputs,
+    predicted: primary.predicted,
+    l2: primary.l2,
     teeRegistry,
-    l2,
     node,
     info,
     apiKey,
     password,
-    network: { inbox, outbox, feeAsset, feeAssetPortal, tokenDecimals: decimals },
+    network: { inbox, outbox, feeAsset, feeAssetPortal },
   };
 }
 
 export type ResolvedLabel = Awaited<ReturnType<typeof resolveLabel>>;
 
+/** The rollup immutables a token's tuple reads, with the token's decimals. */
+export function tokenNetwork(
+  label: Pick<ResolvedLabel, 'network'>,
+  token: Pick<ResolvedToken, 'decimals'>,
+): RollupImmutables {
+  return { ...label.network, tokenDecimals: token.decimals };
+}
+
 /**
  * Without `enclavePcr0`, the managed labels are left out, because their contracts follow from it. Each portal depends
- * on its label's `l2TokenResourceId(version)` resource, so the caller must add that resource for each label.
+ * on its token's `l2TokenResourceId(version, token)` resource, so the caller must add that resource for each token.
  */
 export async function resolveChainResources(
   context: DesiredContext,
@@ -295,24 +334,49 @@ export async function resolveChainResources(
         );
       },
     });
+    // The environment token is read once as `external/token`; a label's other tokens are read by address.
+    const tokenIds = new Map<string, string>();
+    for (const token of label.tokens) {
+      const address = token.inputs.token.toLowerCase() as Address;
+      tokenIds.set(
+        token.name,
+        address === spec.l1.token.address
+          ? external.token
+          : resources.add({
+              declaration: {
+                id: `external/tokens/${address}`,
+                kind: 'external',
+                operation: 'read',
+                dependencies: [],
+                inputs: token.config.token,
+              },
+              observe: () => observeContract(client, address, {}, token.config.token.codeHash as Hex | undefined),
+            }),
+      );
+    }
     const tupleIds = addL1Resources(resources, {
-      inputs: label.inputs,
-      l2Token: label.l2.token.instance.address as Hex,
-      predicted: label.predicted,
-      existing: label.config.existing,
-      bindingWrites: label.config.bindingWrites,
-      network: label.network,
+      version,
+      tokens: label.tokens.map(token => ({
+        name: token.name,
+        inputs: token.inputs,
+        predicted: token.predicted,
+        l2Token: token.l2.token.instance.address as Hex,
+        network: tokenNetwork(label, token),
+        existing: label.config.existing,
+        bindingWrites: label.config.bindingWrites,
+        externalDependencies: tupleDependencies({
+          external,
+          environmentBindings,
+          rollupId,
+          teeRegistryId,
+          tokenId: tokenIds.get(token.name)!,
+          l2TokenId: l2TokenResourceId(version, token.name),
+        }),
+      })),
       client,
       signer: signer.identity,
       clients: () =>
         Promise.resolve({ publicClient: client, walletClient: signer.wallet, account: signer.account.address }),
-      externalDependencies: tupleDependencies({
-        external,
-        environmentBindings,
-        rollupId,
-        teeRegistryId,
-        l2TokenId: l2TokenResourceId(version),
-      }),
       sipaFactoryId: external.sipaFactory,
       readOnlySipaFactory: 'mode' in spec.contracts && Boolean(spec.contracts.existing?.sipaFactory),
     });
@@ -323,16 +387,18 @@ export async function resolveChainResources(
 
 /**
  * The resources outside the tuple that each tuple node depends on: the environment contracts its constructor pins
- * and the bindings its execution reads. A node absent here depends on the tuple alone.
+ * and the bindings its execution reads. A node absent here depends on the tuple alone. `tokenId` reads the token the
+ * portal holds; `external.token` is the environment token, which the FPC funder takes.
  */
 export function tupleDependencies(args: {
   external: Record<string, string>;
   environmentBindings: string[];
   rollupId: string;
   teeRegistryId: string;
+  tokenId: string;
   l2TokenId: string;
 }): Record<TupleNode, string[]> {
-  const { external, environmentBindings, rollupId, teeRegistryId, l2TokenId } = args;
+  const { external, environmentBindings, rollupId, teeRegistryId, tokenId, l2TokenId } = args;
   const dependencies = Object.fromEntries(TUPLE_NODES.map(node => [node, [] as string[]])) as Record<
     TupleNode,
     string[]
@@ -341,7 +407,7 @@ export function tupleDependencies(args: {
   dependencies.updateMetadataSIPAImplementation = [external.nameRegistry, ...environmentBindings];
   dependencies.fpcFunder = [rollupId, external.token, external.priceFeed];
   dependencies.portalFactory = [teeRegistryId];
-  dependencies.portal = [rollupId, external.token, teeRegistryId, l2TokenId];
+  dependencies.portal = [rollupId, tokenId, teeRegistryId, l2TokenId];
   dependencies.depositSubsidy = [external.priceFeed, external.sipaFactory];
   dependencies.withdrawalSubsidy = [external.priceFeed];
   return dependencies;

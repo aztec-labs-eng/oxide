@@ -165,40 +165,50 @@ export async function addL2Resources(
     });
   }
   const operator = accounts.get('operator')!;
-  const status = () => readL2Tuple(node, l2);
-  const ids = {
-    token: l2TokenResourceId(version),
-    broadcaster: `labels/${version}/l2/broadcaster`,
-  };
-  for (const kind of ['token', 'broadcaster'] as const) {
-    const inputs: Json = {
-      instance: { ...l2[kind].instance },
-      ...(kind === 'token' ? { immutables: { ...l2.inputs } } : {}),
-    };
-    resources.add({
+  const ids = { tokens: {} as Record<string, string>, broadcaster: `labels/${version}/l2/broadcaster` };
+  for (const token of label.tokens) {
+    const inputs: Json = { instance: { ...token.l2.token.instance }, immutables: { ...token.l2.inputs } };
+    ids.tokens[token.name] = resources.add({
       declaration: {
-        id: ids[kind],
+        id: l2TokenResourceId(version, token.name),
         kind: 'l2-contract',
         operation: 'converge',
         // The token commits to the predicted portal address, so it waits until the factory is known to deploy there.
-        dependencies: kind === 'token' && portalFactoryId ? [operator.id, portalFactoryId] : [operator.id],
+        dependencies: portalFactoryId ? [operator.id, portalFactoryId] : [operator.id],
         inputs,
       },
       observe: async () => {
-        const live = await status();
+        const live = await readL2Tuple(node, token.l2);
         return {
-          state:
-            kind === 'token' ? { published: live.tokenPublished, locked: live.tokenLocked } : live.broadcasterPublished,
-          ...(kind === 'token' ? { recoveryStates: [{ published: true, locked: false }] } : {}),
-          complete: kind === 'token' ? live.tokenLocked : live.broadcasterPublished,
+          state: { published: live.tokenPublished, locked: live.tokenLocked },
+          recoveryStates: [{ published: true, locked: false }],
+          complete: live.tokenLocked,
           delta: inputs,
         };
       },
       apply: async () => {
-        await applyL2Tuple(node, l2, await operator.load(), [kind]);
+        await applyL2Tuple(node, token.l2, await operator.load(), ['token']);
       },
     });
   }
+  // Every token's tuple predicts the one broadcaster of the deployment env; the primary token's record names it.
+  const broadcaster: Json = { instance: { ...l2.broadcaster.instance } };
+  resources.add({
+    declaration: {
+      id: ids.broadcaster,
+      kind: 'l2-contract',
+      operation: 'converge',
+      dependencies: [operator.id],
+      inputs: broadcaster,
+    },
+    observe: async () => {
+      const live = await readL2Tuple(node, l2);
+      return { state: live.broadcasterPublished, complete: live.broadcasterPublished, delta: broadcaster };
+    },
+    apply: async () => {
+      await applyL2Tuple(node, l2, await operator.load(), ['broadcaster']);
+    },
+  });
   return {
     ids,
     accounts,
@@ -210,25 +220,34 @@ export async function addL2Resources(
   };
 }
 
-/** Reads the L2 token without deploying it, for a graph without L2 resources. Complete once the token is locked. */
-export function addL2TokenObservation(resources: Resources, label: ResolvedLabel, networkId: string): string {
-  const { node, l2, version } = label;
-  const inputs: Json = { instance: { ...l2.token.instance } };
-  return resources.add({
-    declaration: {
-      id: l2TokenResourceId(version),
-      kind: 'external',
-      operation: 'read',
-      dependencies: [networkId],
-      inputs,
-    },
-    observe: async () => {
-      const live = await readL2Tuple(node, l2);
-      return {
-        state: { published: live.tokenPublished, locked: live.tokenLocked },
-        complete: live.tokenLocked,
-        delta: inputs,
-      };
-    },
+/**
+ * Reads each L2 token of the label without deploying it, for a graph without L2 resources. Each is complete once
+ * its token is locked.
+ */
+export function addL2TokenObservations(
+  resources: Resources,
+  label: Pick<ResolvedLabel, 'node' | 'version' | 'tokens'>,
+  networkId: string,
+): string[] {
+  const { node, version } = label;
+  return label.tokens.map(token => {
+    const inputs: Json = { instance: { ...token.l2.token.instance } };
+    return resources.add({
+      declaration: {
+        id: l2TokenResourceId(version, token.name),
+        kind: 'external',
+        operation: 'read',
+        dependencies: [networkId],
+        inputs,
+      },
+      observe: async () => {
+        const live = await readL2Tuple(node, token.l2);
+        return {
+          state: { published: live.tokenPublished, locked: live.tokenLocked },
+          complete: live.tokenLocked,
+          delta: inputs,
+        };
+      },
+    });
   });
 }

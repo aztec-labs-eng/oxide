@@ -244,7 +244,7 @@ export async function main(argv = process.argv.slice(2)) {
 
   const { createDesiredContext } = await api("context");
   const { resolveChainResources } = await api("resolve");
-  const { addL2TokenObservation } = await api("l2_resources");
+  const { addL2TokenObservations } = await api("l2_resources");
   const { addArtifactResources } = await api("artifacts");
   const { Resources } = await api("resources");
   const context = await createDesiredContext(desired.spec, profile);
@@ -265,7 +265,7 @@ export async function main(argv = process.argv.slice(2)) {
     }
     const graph = await resolveChainResources(context, enclavePcr0);
     for (const [version, label] of graph.labels)
-      addL2TokenObservation(graph.resources, label, graph.networkIds.get(version));
+      addL2TokenObservations(graph.resources, label, graph.networkIds.get(version));
     const nodes = await graph.resources.observe();
     const blocked = nodes.filter((node) => node.baseline.blocked);
     if (blocked.length)
