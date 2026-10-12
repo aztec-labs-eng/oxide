@@ -302,6 +302,8 @@ describe.each(RUNS)('migration from $source.id, reading the frozen chain from $r
       // The source runner reinstalled the shared ETH/USD feed. At this price every production payout clears the floor.
       await setEthUsdPrice(dest, FLOOR_CLEARING_ETH_USD);
       // One worker for each destination portal. The portals are entries of one label and share one broadcaster.
+      // PR 3b: PR 3b decides if the manifest names the forwarding table, and if one worker runs every token of the
+      // table.
       const { broadcaster, portals } = destinations.deployment;
       const [pinned, ...others] = portals.map(d =>
         relayerDeploymentFor(d.portal, dest, {
@@ -452,9 +454,9 @@ describe.each(RUNS)('migration from $source.id, reading the frozen chain from $r
   }
 
   /**
-   * The destination SIPA that a scenario's recovery pays, with the fee that its sweep keeps. A deposit SIPA sweeps into
-   * the destination portal. An update-metadata SIPA also rewrites the user's name record, as every named user does at
-   * the cutover.
+   * The destination SIPA that a scenario's recovery pays, with the fee that its sweep keeps. The forwarding table row
+   * of the underlying sets the fee for each intent. A deposit SIPA sweeps into the destination portal. An
+   * update-metadata SIPA also rewrites the user's name record, as every named user does at the cutover.
    */
   async function prepareDestSipa(
     scenario: RequiredScenario & { index: number },
@@ -480,7 +482,10 @@ describe.each(RUNS)('migration from $source.id, reading the frozen chain from $r
       token: destination.underlying,
       destination: destination.portal,
       recipient: user,
-      implementations: destination.implementations,
+      table: {
+        forwardingTable: destinations.deployment.forwardingTable,
+        implementations: destinations.deployment.implementations,
+      },
       executor: EthAddress.fromString(operationExecutor),
     });
     const { sharedSecretSalt, recipientCommitment, sipa, metadataOperation } = migration;
