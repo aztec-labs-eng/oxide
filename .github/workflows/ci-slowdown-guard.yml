@@ -1,0 +1,79 @@
+name: ci-slowdown-guard
+
+# Fails PRs that let a PR-validation job run longer than 12 minutes, unless the PR carries the `ci-slowdown`
+# label. A job's limit is its `timeout-minutes`, or a `timeout` entry under its matrix `include` for one shard.
+# A job without `timeout-minutes` counts as GitHub's default of 360 minutes. Only a raised limit needs the
+# label: a limit that is already above 12 minutes on the base branch passes while it does not go up.
+
+on:
+  pull_request:
+    # Label changes flip the verdict, so the guard re-runs on them.
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
+    paths:
+      - '.github/workflows/**'
+
+permissions: read-all
+
+concurrency:
+  group: ci-slowdown-guard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  slowdown-guard:
+    name: CI job timeout guard
+    if: >-
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Flag job limits raised above 12 minutes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          ACKNOWLEDGED: ${{ contains(github.event.pull_request.labels.*.name, 'ci-slowdown') }}
+        run: |
+          set -euo pipefail
+          CAP=12
+          git fetch --quiet --depth=1 origin "$BASE_SHA"
+
+          # Prints "<workflow>:<job>[/<suite>]<TAB><minutes>" for every job in a workflow that runs on PRs.
+          # A limit that is an expression, such as `matrix.timeout || 12`, counts as its largest number, or 360 without one.
+          limits() {
+            git ls-tree --name-only "$1" .github/workflows/ | grep -E '\.ya?ml$' | while read -r f; do
+              yml=$(git show "$1:$f")
+              [ "$(yq '(.on | tag) == "!!map" and (.on | has("pull_request"))' <<<"$yml")" = true ] || continue
+              {
+                yq -r '.jobs | to_entries[] | [.key, (.value."timeout-minutes" // 360)] | @tsv' <<<"$yml"
+                yq -r '.jobs | to_entries[] | .key as $job | (.value.strategy.matrix.include // [])[] |
+                  select(has("timeout")) | [$job + "/" + .suite, .timeout] | @tsv' <<<"$yml"
+              } | while IFS=$'\t' read -r key value; do
+                [ -n "$key" ] || continue
+                minutes=$(grep -oE '[0-9]+' <<<"$value" | sort -n | tail -1 || true)
+                printf '%s:%s\t%s\n' "$(basename "$f")" "$key" "${minutes:-360}"
+              done
+            done
+          }
+
+          declare -A base
+          while IFS=$'\t' read -r key value; do base[$key]=$value; done < <(limits "$BASE_SHA")
+
+          raised=()
+          while IFS=$'\t' read -r key value; do
+            if [ "$value" -gt "$CAP" ] && [ "$value" -gt "${base[$key]:-0}" ]; then
+              raised+=("$key: ${base[$key]:-new} -> $value minutes")
+            fi
+          done < <(limits HEAD)
+
+          if [ "${#raised[@]}" -eq 0 ]; then
+            echo "No job limit goes above $CAP minutes."
+            exit 0
+          fi
+          printf '%s\n' "${raised[@]}"
+          if [ "$ACKNOWLEDGED" = "true" ]; then
+            echo "::notice::The ci-slowdown label acknowledges these CI slowdowns."
+            exit 0
+          fi
+          echo "::error::This PR lets a CI job run longer than $CAP minutes. Make the job faster, or add the ci-slowdown label and say why in the PR description."
+          exit 1
