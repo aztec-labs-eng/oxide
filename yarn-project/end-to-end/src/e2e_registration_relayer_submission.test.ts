@@ -103,6 +103,7 @@ describe('e2e_registration_relayer_submission', () => {
   let accountMetadataRegistry: Address;
   let sipaFactory: Address;
   let registrationImplementation: EthAddress;
+  let forwardingTable: EthAddress;
   let depositSubsidy: EthAddress;
   let operationExecutor: EthAddress;
   let resolverOperator: EthAddress;
@@ -134,15 +135,18 @@ describe('e2e_registration_relayer_submission', () => {
     sipaFactory = rollupSetup.sipaFactory.toString() as Address;
     accountMetadataRegistry = await readAccountMetadataRegistry(publicClient, nameRegistry);
 
-    // The registration implementation is deployed against this suite's portal and blessed on the factory here;
-    // a SIPA of it only sweeps once it is.
+    // The registration implementation is blessed on the factory here, and the factory approves a table that lists this
+    // suite's portal. A SIPA of it only sweeps after both.
     const periphery = await deployDepositPeriphery(l1Client, {
       nameRegistry: rollupSetup.nameRegistry,
       sipaFactory: rollupSetup.sipaFactory,
       portal: portal.portal.address,
+      token: portal.token.address,
+      rollupVersion,
       resolverUrl: RESOLVER_URL,
     });
     registrationImplementation = periphery.registrationSIPAImplementation;
+    forwardingTable = periphery.forwardingTable;
     resolverOperator = periphery.resolverOperator;
 
     // The registration policy: the portal underlying is the fee token, so a registration deposit flows through the
@@ -219,6 +223,7 @@ describe('e2e_registration_relayer_submission', () => {
       domainOwner,
       nonce: domainNonces.take(),
       implementation: registrationImplementation.toString() as Address,
+      forwardingTable: forwardingTable.toString() as Address,
       resolverOperator: resolverOperator.toString() as Address,
       depositSubsidy: depositSubsidy.toString() as Address,
       operationExecutor: operationExecutor.toString() as Address,
@@ -383,6 +388,7 @@ describe('e2e_registration_relayer_submission', () => {
             recoveryCommitment.toString() as Hex,
             rollupVersion,
             false,
+            forwardingTable.toString() as Address,
           ],
         }),
       );

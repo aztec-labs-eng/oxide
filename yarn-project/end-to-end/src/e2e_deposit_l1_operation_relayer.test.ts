@@ -188,13 +188,11 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       expect(await token.read.balanceOf([sipa])).toBe(0n);
       expect(await token.read.balanceOf([l1.operationExecutor])).toBe(0n);
 
-      // The fee a sweep charges is its implementation's own immutable, and the same number the subsidy quotes
-      // against — read it off the implementation the broadcast named.
-      const depositFee = await getContract({
-        address: l1.depositSIPAImplementation,
-        abi: SIPAAbi,
-        client: l1Client,
-      }).read.DEPOSIT_FEE();
+      // The tip a sweep pays is the deposit row of the SIPA's forwarding table, and the same number the subsidy quotes
+      // against — read it off the swept SIPA.
+      const [, depositFee] = await getContract({ address: sipa, abi: SIPAAbi, client: l1Client }).read.route([
+        l1.token,
+      ]);
       // The payout — the fee plus the subsidy — reached the relayer through the executor. The economics suite
       // `e2e_deposit_subsidy` bounds the subsidy by the gas the sweep used.
       const s1 = (await token.read.balanceOf([relayerAddress])) - depositFee;

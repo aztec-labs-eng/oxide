@@ -1,9 +1,10 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import {
+  DEFAULT_FORWARDING_TABLE_INTENTS,
   SipaIntent,
-  deployMockPortal,
-  deploySIPAImplementations,
+  blessForwardingTable,
+  deployForwardingTable,
   encodeDepositIntentData,
   encodeResolve,
   predictSIPA,
@@ -79,6 +80,7 @@ describe('name resolution', () => {
 
     const {
       portalAddress,
+      forwardingTableAddress,
       nameRegistryAddress,
       accountMetadataRegistryAddress,
       sipaFactoryAddress,
@@ -97,7 +99,7 @@ describe('name resolution', () => {
       user,
       nameRegistryAddress,
       accountMetadataRegistryAddress,
-      portalAddress,
+      forwardingTableAddress,
       resolverUrl: RESOLVER_URL,
     });
 
@@ -146,6 +148,7 @@ describe('name resolution', () => {
       recoveryCommitment,
       ROLLUP_VERSION,
       true,
+      forwardingTableAddress,
     );
     const response = encodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), [
       bytesToHex(generated.proof),
@@ -160,19 +163,20 @@ describe('name resolution', () => {
     // Registry drift after the resolver predicted the SIPA: redemption must revert instead of returning an
     // address the resolver's deposit watcher never scans.
     //
-    // The rotated portal gets its own blessed implementations, so the resolver derives a SIPA for it and finds it
-    // differs. Rotating to a portal with no implementation reverts one gate earlier, on admission, and never
-    // reaches the comparison this is here to cover.
-    const rotatedPortal = await deployMockPortal(deployerWallet, publicClient, MOCK_PORTAL_UNDERLYING, ROLLUP_VERSION);
-    await deploySIPAImplementations(deployerWallet, publicClient, {
-      sipaFactory: sipaFactoryAddress,
-      portal: rotatedPortal,
-      nameRegistry: nameRegistryAddress,
+    // The operator moves to a new table that lists the same portal. The factory approves the table, so the resolver
+    // derives a SIPA for it and finds it differs. Rotating to a table that the factory did not approve reverts one gate
+    // earlier, on admission, and never reaches the comparison this is here to cover.
+    const rotatedTable = await deployForwardingTable(deployerWallet, publicClient, {
+      owner: deployer.address,
+      rollupVersion: ROLLUP_VERSION,
+      beneficiary: deployer.address,
+      rows: [{ token: MOCK_PORTAL_UNDERLYING, portal: portalAddress, intents: DEFAULT_FORWARDING_TABLE_INTENTS }],
     });
+    await blessForwardingTable(deployerWallet, publicClient, sipaFactoryAddress, rotatedTable);
     const operatorRecord = await readResolverOperator(publicClient, accountMetadataRegistryAddress, deployer.address);
     await setResolverOperator(deployerWallet, publicClient, accountMetadataRegistryAddress, {
       ...operatorRecord,
-      oxidePortal: rotatedPortal,
+      forwardingTable: rotatedTable,
     });
     await expect(
       resolveWithProof(publicClient, sipaResolverAddress, response, offchainLookup.extraData),

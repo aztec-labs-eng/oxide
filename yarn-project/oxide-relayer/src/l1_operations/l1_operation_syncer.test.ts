@@ -5,13 +5,7 @@ import { BlockHash } from '@aztec-labs/stdlib/block';
 import type { Tx } from '@aztec-labs/stdlib/tx';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
-import {
-  SipaIntent,
-  buildSipaDeployAndSweepOperation,
-  buildSipaSweepOperation,
-  decodeSipaSweepOperation,
-  decodeSubsidizedDeployAndSweep,
-} from '@oxide/l1-contracts';
+import { SipaIntent, buildSipaDeployAndSweepOperation, buildSipaSweepOperation } from '@oxide/l1-contracts';
 import {
   L1OperationCondition,
   L1OperationConditionKind,
@@ -424,91 +418,58 @@ describe('L1OperationSyncer', () => {
     });
   });
 
-  // TODO: Drop this ugly thing with
-  // https://linear.app/aztec-labs/issue/OX-1877/for-v6-handle-multi-token-balance-condition-l1-operations-properly
-  describe('Balance SIPA sweep', () => {
-    const TOKENS = [EthAddress.random(), EthAddress.random(), EthAddress.random()];
-    const DEPOSIT_SUBSIDY = EthAddress.random().toString() as Address;
-    const sweep = (token: EthAddress) => ({
-      sipa: SIPA.toString() as Address,
-      sweepArgs: {
-        token: token.toString() as Address,
-        relayer: TARGET.toString() as Address,
-        intentData: '0x1234' as Hex,
-        proofs: '0x' as Hex,
-      },
-      payoutToken: PAYOUT_TOKEN.toString() as Address,
-      condition: L1OperationCondition.balance(token, SIPA),
-    });
-    const deploy = (token: EthAddress) => ({
-      ...sweep(token),
-      sipaFactory: EthAddress.random().toString() as Address,
-      intent: SipaIntent.Deposit,
-      deployArgs: {
-        implementation: EthAddress.random().toString() as Address,
-        intentHash: keccak256('0x1234'),
-        recoveryCommitment: `0x${'77'.repeat(32)}` as Hex,
-        rollupVersion: 1n,
-        resweepable: true,
-      },
-    });
+  it.each([
+    ['sweep', (token: EthAddress) => buildSipaSweepOperation(sipaSweep(token))],
+    [
+      'deployAndSweepForSubsidy',
+      (token: EthAddress) =>
+        buildSipaDeployAndSweepOperation({ ...sipaDeploy(token), depositSubsidy: TARGET.toString() as Address }),
+    ],
+  ])('stores a Balance %s once, for the token it sweeps, when the relayer watches more tokens', async (_, build) => {
+    await withStore(async store => {
+      const tokens = [EthAddress.random(), EthAddress.random(), EthAddress.random()];
+      const operation = build(tokens[1]);
+      const node = fakeNode(10, 4, { operations: [operation] });
+      const syncer = buildSyncer(store, node, { watchedTokens: tokens });
+      await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1 });
 
-    /** Checks that the waiting operations are one sweep for each of `TOKENS`, which sweeps the token it waits on. */
-    async function expectOneSweepForEachToken(store: StateStore) {
-      const copies = await store.listWaitingL1Operations(L1OperationConditionKind.Balance);
-      const tokens = copies.map(copy => copy.condition.token.toString());
-      expect(tokens.sort()).toEqual(TOKENS.map(token => token.toString()).sort());
-      for (const copy of copies) {
-        const swept = decodeSipaSweepOperation(copy) ?? decodeSubsidizedDeployAndSweep(copy);
-        expect(swept?.token.toLowerCase()).toBe(copy.condition.token.toString());
-      }
-    }
-
-    it.each([
-      ['sweep', buildSipaSweepOperation(sweep(TOKENS[1]))],
-      ['sweepForSubsidy', buildSipaSweepOperation({ ...sweep(TOKENS[1]), depositSubsidy: DEPOSIT_SUBSIDY })],
-      [
-        'deployAndSweepForSubsidy',
-        buildSipaDeployAndSweepOperation({ ...deploy(TOKENS[1]), depositSubsidy: DEPOSIT_SUBSIDY }),
-      ],
-      ['deploy-and-sweep batch', buildSipaDeployAndSweepOperation(deploy(TOKENS[1]))],
-    ])('stores a %s and a copy of it for each other watched token', async (_shape, operation) => {
-      await withStore(async store => {
-        const node = fakeNode(10, 4, { operations: [operation] });
-        const syncer = buildSyncer(store, node, { watchedTokens: TOKENS });
-        await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 3 });
-
-        await expectOneSweepForEachToken(store);
-        // The broadcast operation keeps its ID, so a client can follow its status.
-        const broadcast = await store.getPendingL1Operation(computeL1OperationId(operation));
-        expect(broadcast?.calldata.equals(operation.calldata)).toBe(true);
-      });
-    });
-
-    it('stores each copy once when a tx has one sweep for each watched token', async () => {
-      await withStore(async store => {
-        const operations = TOKENS.map(token => buildSipaSweepOperation(sweep(token)));
-        const node = fakeNode(10, 4, { operations });
-        const syncer = buildSyncer(store, node, { watchedTokens: TOKENS });
-        await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 3 });
-
-        await expectOneSweepForEachToken(store);
-      });
-    });
-
-    it('stores a Balance operation that is not a SIPA sweep only for its own token', async () => {
-      await withStore(async store => {
-        const condition = L1OperationCondition.balance(TOKENS[1], SIPA);
-        const node = fakeNode(10, 4, { condition });
-        const syncer = buildSyncer(store, node, { watchedTokens: TOKENS });
-        await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1 });
-
-        const [waiting] = await store.listWaitingL1Operations(L1OperationConditionKind.Balance);
-        expect(waiting.condition).toEqual(condition);
-      });
+      const [waiting] = await store.listWaitingL1Operations(L1OperationConditionKind.Balance);
+      expect(waiting.operationId).toBe(computeL1OperationId(operation));
+      expect(waiting.calldata.equals(operation.calldata)).toBe(true);
     });
   });
 });
+
+/** A SIPA sweep of `token` that waits for the SIPA to hold it. */
+function sipaSweep(token: EthAddress) {
+  return {
+    sipa: SIPA.toString() as Address,
+    sweepArgs: {
+      token: token.toString() as Address,
+      relayer: TARGET.toString() as Address,
+      intentData: '0x1234' as Hex,
+      proofs: '0x' as Hex,
+    },
+    payoutToken: PAYOUT_TOKEN.toString() as Address,
+    condition: L1OperationCondition.balance(token, SIPA),
+  };
+}
+
+function sipaDeploy(token: EthAddress) {
+  return {
+    ...sipaSweep(token),
+    sipaFactory: EthAddress.random().toString() as Address,
+    intent: SipaIntent.Deposit,
+    deployArgs: {
+      implementation: EthAddress.random().toString() as Address,
+      intentHash: keccak256('0x1234'),
+      recoveryCommitment: `0x${'77'.repeat(32)}` as Hex,
+      rollupVersion: 1n,
+      resweepable: true,
+      forwardingTable: EthAddress.random().toString() as Address,
+    },
+  };
+}
 
 /** The stored row, at any status, for the operation that `fakeNode` broadcasts with `condition` and `payoutToken`. */
 function storedOperation(store: StateStore, condition: L1OperationCondition, payoutToken: EthAddress) {

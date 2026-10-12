@@ -154,6 +154,8 @@ The table is pinned to one rollup version, because a SIPA commits to a rollup ve
 
 The constructor takes the owner, the rollup version, the beneficiary, and the initial rows, so that one transaction deploys a complete table. It applies the same checks to the initial rows as `setRow`.
 
+One sweep moves one token. A client that broadcasts a sweep before the funds arrive broadcasts one sweep for each token that it accepts. The resolver broadcasts one sweep for each token that it sees in a SIPA, and each sweep goes through the deposit subsidy of that token's portal. The relayer settles each sweep as it is broadcast, and it does not change the token of a sweep.
+
 The owner writes the table:
 
 - `setRow` lists a token or changes its row. It replaces all the intents of the row with the intents that it gets. The list must contain one or more intents. To delist a token, use `removeRow`. The portal must hold the token as `UNDERLYING`, and the portal's rollup version must be the table's `ROLLUP_VERSION`. The intent must not be `None`, an intent must not occur two times, and the `sweepTip` of each intent must not be zero.

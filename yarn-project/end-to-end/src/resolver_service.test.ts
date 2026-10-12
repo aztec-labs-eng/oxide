@@ -105,6 +105,7 @@ describe('resolver service e2e', () => {
   let sipaFactoryAddress: Address;
   let sipaResolverAddress: Address;
   let portalAddress: Address;
+  let forwardingTableAddress: Address;
   let depositToken: Address;
   let operationExecutor: Address;
   let service: ResolverService;
@@ -155,13 +156,27 @@ describe('resolver service e2e', () => {
     // port.
     nodeServer = await startAztecNodeRpcServer(rollupSetup);
 
-    ({ portalAddress, nameRegistryAddress, accountMetadataRegistryAddress, sipaFactoryAddress, sipaResolverAddress } =
-      await deployResolverStack({
-        deployerWallet,
-        publicClient,
-        deployer,
-        domainOwner,
-      }));
+    // The deposit token a SIPA is funded with; the watcher scans its Transfer events. The portal holds it, so the
+    // forwarding table can list it.
+    depositToken = await deployContract(deployerWallet, publicClient, TestERC20Abi, TestERC20Bytecode, [
+      'Oxide Test',
+      'OXT',
+      deployer.address,
+    ]);
+    ({
+      portalAddress,
+      forwardingTableAddress,
+      nameRegistryAddress,
+      accountMetadataRegistryAddress,
+      sipaFactoryAddress,
+      sipaResolverAddress,
+    } = await deployResolverStack({
+      deployerWallet,
+      publicClient,
+      deployer,
+      domainOwner,
+      underlying: depositToken,
+    }));
 
     // The resolver emits the private SIPA event from the portal's L2 token in the sweep broadcast transaction.
     const l2Token = await publishOxideToken(
@@ -186,12 +201,6 @@ describe('resolver service e2e', () => {
     });
     await publicClient.waitForTransactionReceipt({ hash: setL2TokenHash });
 
-    // The deposit token a SIPA is funded with; the watcher scans its Transfer events.
-    depositToken = await deployContract(deployerWallet, publicClient, TestERC20Abi, TestERC20Bytecode, [
-      'Oxide Test',
-      'OXT',
-      deployer.address,
-    ]);
     // The executor the broadcast sweeps name as their paid relayer. Nothing executes here; the broadcast is the
     // subject.
     operationExecutor = await deployContract(
@@ -231,7 +240,7 @@ describe('resolver service e2e', () => {
     process.env.OXIDE_RESOLVER_L2_ACCOUNT_SALT = broadcasterSalt.toString();
     process.env.OXIDE_RESOLVER_OPERATION_EXECUTOR = operationExecutor;
     // No deposit subsidy: the mock portal has none, so the broadcast sweeps the SIPA directly.
-    delete process.env.OXIDE_RESOLVER_DEPOSIT_SUBSIDY;
+    delete process.env.OXIDE_RESOLVER_DEPOSIT_SUBSIDIES;
     // The gateway's rate limiter is fleet-wide, so it always needs its store — see the workflow's valkey service.
     process.env.OXIDE_RESOLVER_REDIS_URL = process.env.OXIDE_TEST_REDIS_URL ?? 'redis://127.0.0.1:6379';
     service = await ResolverService.create(loadConfig());
@@ -244,7 +253,7 @@ describe('resolver service e2e', () => {
       user,
       nameRegistryAddress,
       accountMetadataRegistryAddress,
-      portalAddress,
+      forwardingTableAddress,
       resolverUrl: `http://127.0.0.1:${service.gatewayPort}/{sender}/{data}.json`,
     });
 
@@ -344,15 +353,11 @@ describe('resolver service e2e', () => {
     expect(deploy.target.toLowerCase()).toBe(sipaFactoryAddress.toLowerCase());
     const deployArgs = decodeFunctionData({ abi: SIPAFactoryAbi, data: deploy.callData });
     expect(deployArgs.functionName).toBe('deploySIPA');
-    const [implementation, intentHash, recoveryCommitment, rollupVersion, resweepable] = deployArgs.args as readonly [
-      Address,
-      Hex,
-      Hex,
-      bigint,
-      boolean,
-    ];
+    const [implementation, intentHash, recoveryCommitment, rollupVersion, resweepable, forwardingTable] =
+      deployArgs.args as readonly [Address, Hex, Hex, bigint, boolean, Address];
     expect(rollupVersion).toBe(ROLLUP_VERSION);
     expect(resweepable).toBe(true);
+    expect(forwardingTable.toLowerCase()).toBe(forwardingTableAddress.toLowerCase());
     const sweepArgs = decodeFunctionData({ abi: SIPAAbi, data: sweep.callData });
     expect(sweepArgs.functionName).toBe('sweep');
     const [token, relayer] = sweepArgs.args as readonly [Address, Address, Hex, Hex];
@@ -367,6 +372,7 @@ describe('resolver service e2e', () => {
       recoveryCommitment,
       rollupVersion,
       resweepable,
+      forwardingTable,
     );
     expect(sweep.target.toLowerCase()).toBe(predicted.toLowerCase());
     return predicted.toLowerCase();

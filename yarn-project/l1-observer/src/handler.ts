@@ -8,13 +8,7 @@ import { type Address, type PublicClient, createPublicClient, formatUnits } from
 
 import { type NodesByLabel, connectManifestNodes } from './aztec_node.js';
 import { type CheckOutcome, runCheck } from './checks.js';
-import {
-  type DeploymentManifest,
-  type PortalTokens,
-  readManifest,
-  readPortalTokens,
-  singleAddress,
-} from './deployment_manifest.js';
+import { type DeploymentManifest, readManifest, readPortalTokens, singleAddress } from './deployment_manifest.js';
 import { type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
 import { type L1Stats, type L1TokenStats, readL1Stats } from './l1_stats.js';
 import { type L2TipAgesByLabel, readL2Tips } from './l2_tips.js';
@@ -41,7 +35,7 @@ export async function handler(): Promise<void> {
   const [stats, events, l2] = await Promise.all([
     readL1Stats(client, manifest, portalTokens),
     updateEventStats({ client, manifest, portalTokens, store: new SsmEventStateStore(config.stateParameter, ssm) }),
-    runL2Checks({ client, manifest, portalTokens, env: process.env }),
+    runL2Checks({ client, manifest, env: process.env }),
   ]);
   await publishMetrics({
     stats,
@@ -78,10 +72,9 @@ export interface L2Checks {
 async function runL2Checks(args: {
   client: PublicClient;
   manifest: DeploymentManifest;
-  portalTokens: PortalTokens;
   env: NodeJS.ProcessEnv;
 }): Promise<L2Checks> {
-  const { client, manifest, portalTokens, env } = args;
+  const { client, manifest, env } = args;
   const nowSeconds = Math.floor(Date.now() / 1000);
   const nodes = await runNodesCheck(manifest, env);
   const connected = nodes.value ?? new Map();
@@ -99,7 +92,6 @@ async function runL2Checks(args: {
           client,
           manifest,
           nodes: connected,
-          portalTokens,
           store: new S3SipaSweepStore(sipaStateLocation(env), s3),
           config: sipaSweepConfig(env),
           nowSeconds,

@@ -5,6 +5,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 
 import {
+  DEFAULT_FORWARDING_TABLE_INTENTS,
   MULTICALL3_ADDRESS,
   SIPAAbi,
   SIPAFactoryAbi,
@@ -12,6 +13,7 @@ import {
   TestERC20Bytecode,
   accountPersonalSignHash,
   deployContract,
+  deployForwardingTable,
   deployMockLegacyDepositPool,
   deployMockPortal,
   deployNameRegistry,
@@ -83,6 +85,7 @@ describe('sipa recovery', () => {
   let account: Address;
   let sipaFactory: Address;
   let depositSIPAImplementation: Address;
+  let forwardingTable: Address;
   let token: Address;
 
   const r1Scalar = hashToScalar('sipa-recovery-r1', P256_N);
@@ -123,6 +126,7 @@ describe('sipa recovery', () => {
           recoveryCommitment.toString() as Hex,
           ROLLUP_VERSION,
           resweepable,
+          forwardingTable,
         );
         expect(
           computeSIPAAddress({
@@ -132,6 +136,7 @@ describe('sipa recovery', () => {
             recoveryCommitment,
             rollupVersion: ROLLUP_VERSION,
             resweepable,
+            forwardingTable: EthAddress.fromString(forwardingTable),
           }).toString(),
         ).toBe(predicted.toLowerCase());
       }
@@ -145,6 +150,7 @@ describe('sipa recovery', () => {
         recoveryCommitment: rejected,
         rollupVersion: ROLLUP_VERSION,
         resweepable: true,
+        forwardingTable: EthAddress.fromString(forwardingTable),
       }),
     ).toThrow('248 bits');
     await expect(
@@ -156,6 +162,7 @@ describe('sipa recovery', () => {
         rejected.toString() as Hex,
         ROLLUP_VERSION,
         true,
+        forwardingTable,
       ),
     ).rejects.toThrow('SIPAFactory__RecoveryCommitmentTooLarge');
   });
@@ -344,13 +351,19 @@ describe('sipa recovery', () => {
   });
 
   async function deploySipaStack(): Promise<void> {
-    // Recovery never reaches the portal, so the mock is only there to give the implementations a version to pin.
+    // Recovery never reaches the portal, so the mock is only there to give the forwarding table a row of the version.
     const portal = await deployMockPortal(deployerWallet, publicClient, MOCK_PORTAL_UNDERLYING, ROLLUP_VERSION);
+    forwardingTable = await deployForwardingTable(deployerWallet, publicClient, {
+      owner: deployer.address,
+      rollupVersion: ROLLUP_VERSION,
+      beneficiary: deployer.address,
+      rows: [{ token: MOCK_PORTAL_UNDERLYING, portal, intents: DEFAULT_FORWARDING_TABLE_INTENTS }],
+    });
     const nameRegistry = await deployNameRegistry(deployerWallet, publicClient, deployer.address, deployer.address);
     sipaFactory = await deploySIPAFactory(deployerWallet, publicClient, deployer.address);
     ({ depositSIPAImplementation } = await deploySIPAImplementations(deployerWallet, publicClient, {
       sipaFactory,
-      portal,
+      forwardingTable,
       nameRegistry,
     }));
   }
@@ -369,13 +382,14 @@ describe('sipa recovery', () => {
       recoveryCommitment,
       ROLLUP_VERSION,
       true,
+      forwardingTable,
     );
     await publicClient.waitForTransactionReceipt({
       hash: await deployerWallet.writeContract({
         address: sipaFactory,
         abi: SIPAFactoryAbi,
         functionName: 'deploySIPA',
-        args: [depositSIPAImplementation, intentHash, recoveryCommitment, ROLLUP_VERSION, true],
+        args: [depositSIPAImplementation, intentHash, recoveryCommitment, ROLLUP_VERSION, true, forwardingTable],
         account: deployer,
         chain: foundry,
       }),

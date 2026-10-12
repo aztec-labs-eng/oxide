@@ -248,6 +248,8 @@ export {
 } from './paymaster.js';
 export { encodeDeployAndSweepForSubsidy, encodeSweep, encodeSweepForSubsidy, getSipaSweeps } from './sipa.js';
 export type { SubsidizedDeployArgs, SweepArgs, SweepEvent } from './sipa.js';
+export { readForwardingTableRow } from './forwarding_table.js';
+export type { ForwardingTableRow } from './forwarding_table.js';
 export {
   MULTICALL3_ADDRESS,
   buildSipaDeployAndSweepOperation,

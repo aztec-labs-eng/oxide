@@ -15,7 +15,7 @@ import {
   deploySIPAImplementations,
   encodeDepositIntentData,
   predictSIPA,
-  readSipaPlumbing,
+  readForwardingTableRow,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -24,6 +24,7 @@ import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
 import { type Address, type Hex, type PublicClient, bytesToHex, getAddress, getContract, keccak256 } from 'viem';
 
+import { deployTestForwardingTable } from '../deposit/forwarding_table.js';
 import type { Portal } from '../portal/portal.js';
 import { PortalFactory } from '../portal/portal_factory.js';
 import type { RollupSetup } from '../rollup/rollup_setup.js';
@@ -46,7 +47,9 @@ export interface DestinationPortal {
   underlying: Address;
   portal: Portal;
   depositSubsidy: Address;
-  /** The SIPA implementations of the destination portal on the destination SIPA factory. */
+  /** The table that lists the underlying at the destination portal. */
+  forwardingTable: Address;
+  /** The SIPA implementations on the destination SIPA factory. */
   implementations: SIPAImplementations;
 }
 
@@ -94,15 +97,20 @@ export class Destinations {
         version ? { token, version } : { token, registry: EthAddress.fromString(registry) },
       );
       version ??= portal;
+      const forwardingTable = await deployTestForwardingTable(l1Client, publicClient, {
+        rollupVersion: BigInt(dest.context.deployL1ContractsValues.rollupVersion),
+        rows: [{ token: underlying, portal: portal.portal.address.toString() as Address }],
+      });
       const implementations = await deploySIPAImplementations(l1Client, publicClient, {
         sipaFactory,
-        portal: portal.portal.address.toString() as Address,
+        forwardingTable,
         nameRegistry: dest.nameRegistry.toString() as Address,
       });
       portals.push({
         underlying,
         portal,
         depositSubsidy: portal.depositSubsidyAddress.toString() as Address,
+        forwardingTable,
         implementations,
       });
     }
@@ -142,6 +150,7 @@ export class Destinations {
       destination.implementations.depositSIPAImplementation,
       intentHash,
       recoveryCommitment,
+      destination.forwardingTable,
     );
     const sweep = buildSipaDeployAndSweepOperation({
       sipa,
@@ -159,23 +168,36 @@ export class Destinations {
     return { destination, recipient, sharedSecretSalt, recipientCommitment, sipa, sweep };
   }
 
-  /** The sweep fee that a SIPA of `intent` keeps for the relayer on `destination`. */
+  /** The amount that a SIPA of `intent` keeps from a sweep on `destination`: the tip and the beneficiary fee. */
   async sweepFee(intent: SipaIntent, destination: DestinationPortal): Promise<bigint> {
-    const { depositSIPAImplementation, updateMetadataSIPAImplementation } = destination.implementations;
-    switch (intent) {
-      case SipaIntent.Deposit:
-        return (await readSipaPlumbing(this.publicClient, depositSIPAImplementation)).depositFee;
-      case SipaIntent.UpdateMetadata:
-        return (await readSipaPlumbing(this.publicClient, updateMetadataSIPAImplementation)).depositFee;
-      default:
-        throw new Error(`The destination has no sweep fee for SIPA intent ${intent}`);
+    const row = await readForwardingTableRow(
+      this.publicClient,
+      destination.forwardingTable,
+      destination.underlying,
+      intent,
+    );
+    if (!row) {
+      throw new Error(`The destination has no sweep fee for SIPA intent ${intent}`);
     }
+    return row.sweepTip + row.beneficiaryFee;
   }
 
   /** The deploy arguments of a SIPA, and the address at which the destination SIPA factory deploys it. */
-  private async predictSipa(implementation: Address, intentHash: Hex, recoveryCommitment: Hex) {
+  private async predictSipa(
+    implementation: Address,
+    intentHash: Hex,
+    recoveryCommitment: Hex,
+    forwardingTable: Address,
+  ) {
     const rollupVersion = BigInt(this.dest.context.deployL1ContractsValues.rollupVersion);
-    const deployArgs = { implementation, intentHash, recoveryCommitment, rollupVersion, resweepable: false };
+    const deployArgs = {
+      implementation,
+      intentHash,
+      recoveryCommitment,
+      rollupVersion,
+      resweepable: false,
+      forwardingTable,
+    };
     const sipa = await predictSIPA(
       this.publicClient,
       this.deployment.sipaFactory,
@@ -184,6 +206,7 @@ export class Destinations {
       recoveryCommitment,
       rollupVersion,
       false,
+      forwardingTable,
     );
     return { deployArgs, sipa };
   }

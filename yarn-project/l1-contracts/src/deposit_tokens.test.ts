@@ -11,6 +11,7 @@ import {
   depositPayoutTokenFor,
   depositTokensFor,
 } from './deposit_tokens.js';
+import { SipaIntent } from './sipa_factory.js';
 
 const SEPOLIA = 11_155_111n;
 const TEST_TOKEN = EthAddress.fromString('0x1111111111111111111111111111111111111111');
@@ -21,10 +22,23 @@ describe('deposit tokens', () => {
     expect(depositTokensFor(SEPOLIA, TEST_TOKEN)).toEqual([TEST_TOKEN]);
   });
 
-  test('a swept mainnet swap input pays out in DAI, everything else in the sent token', () => {
-    expect(depositPayoutTokenFor(MAINNET_CHAIN_ID, MAINNET_USDC).equals(MAINNET_DAI)).toBe(true);
-    expect(depositPayoutTokenFor(MAINNET_CHAIN_ID, MAINNET_USDT).equals(MAINNET_DAI)).toBe(true);
-    expect(depositPayoutTokenFor(MAINNET_CHAIN_ID, MAINNET_DAI).equals(MAINNET_DAI)).toBe(true);
-    expect(depositPayoutTokenFor(SEPOLIA, TEST_TOKEN).equals(TEST_TOKEN)).toBe(true);
+  test('a mainnet registration of USDC or USDT pays out in DAI', () => {
+    expect(depositPayoutTokenFor(MAINNET_CHAIN_ID, MAINNET_USDC, SipaIntent.Registration).equals(MAINNET_DAI)).toBe(
+      true,
+    );
+    expect(depositPayoutTokenFor(MAINNET_CHAIN_ID, MAINNET_USDT, SipaIntent.Registration).equals(MAINNET_DAI)).toBe(
+      true,
+    );
+  });
+
+  test('every other sweep pays out in the sent token', () => {
+    expect(depositPayoutTokenFor(MAINNET_CHAIN_ID, MAINNET_DAI, SipaIntent.Registration).equals(MAINNET_DAI)).toBe(
+      true,
+    );
+    for (const intent of [SipaIntent.Deposit, SipaIntent.UpdateMetadata]) {
+      expect(depositPayoutTokenFor(MAINNET_CHAIN_ID, MAINNET_USDC, intent).equals(MAINNET_USDC)).toBe(true);
+      expect(depositPayoutTokenFor(MAINNET_CHAIN_ID, MAINNET_USDT, intent).equals(MAINNET_USDT)).toBe(true);
+    }
+    expect(depositPayoutTokenFor(SEPOLIA, TEST_TOKEN, SipaIntent.Registration).equals(TEST_TOKEN)).toBe(true);
   });
 });
