@@ -100,6 +100,12 @@ describe('protocol v1 rejects what it does not understand', () => {
     expect(() => parseParams('seed', { scenarios: [{ ...scenario, owner: `0x${'2'.repeat(64)}` }] })).toThrow(/owner/);
   });
 
+  it('rejects an underlying that is not an L1 address', () => {
+    const params = { l1RpcUrl: 'http://127.0.0.1:8545', l1ChainId: '31337', portals: ['dai'] };
+    expect(() => parseParams('start', { ...params, underlyings: { dai: `0x${'3'.repeat(40)}` } })).not.toThrow();
+    expect(() => parseParams('start', { ...params, underlyings: { dai: '0x12' } })).toThrow(/underlyings/);
+  });
+
   it('rejects an outside owner that is not 32 bytes', () => {
     const params = { scenarios: [{ id: 'a', portal: 'dai', recovery: 'frozen-deposit', amount: '1', owner: '0x12' }] };
     expect(() => parseParams('seed', params)).toThrow(/owner/);

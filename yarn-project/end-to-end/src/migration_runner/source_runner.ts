@@ -13,7 +13,7 @@ import { sha256 } from '@aztec/foundation/crypto/sha256';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import type { TxHash, TxReceipt } from '@aztec/stdlib/tx';
 
-import { OxidePortalAbi, OxidePortalContract } from '@oxide/l1-contracts';
+import { OxidePortalAbi, OxidePortalContract, TestERC20Abi } from '@oxide/l1-contracts';
 import type { Params, RecoveryKind, Result } from '@oxide/migration-lib/protocol.js';
 import type { RunnerHandlers } from '@oxide/migration-lib/runner_server.js';
 import { type ArchiveRef, blockResponseToL2Block, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
@@ -46,7 +46,7 @@ import { verifySnapshot } from '@oxide/snapshot-service/verify.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type Hex, decodeFunctionData } from 'viem';
+import { type Hex, createWalletClient, decodeFunctionData, getContract, http } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
 import {
@@ -162,9 +162,13 @@ export class SourceRunner {
     });
   }
 
-  async start({ l1RpcUrl, l1ChainId, portals }: Params<'start'>): Promise<Result<'start'>> {
+  async start({ l1RpcUrl, l1ChainId, portals, underlyings = {} }: Params<'start'>): Promise<Result<'start'>> {
     if (this.rollup) {
       throw new Error('The source is already started');
+    }
+    const unknown = Object.keys(underlyings).filter(label => !portals.includes(label));
+    if (unknown.length > 0) {
+      throw new Error(`underlyings names ${unknown.join(', ')}, which start does not deploy`);
     }
     this.l1RpcUrl = l1RpcUrl;
     this.rollup = await RollupSetup.create({
@@ -188,7 +192,9 @@ export class SourceRunner {
     const entries = [];
     for (const label of portals) {
       logger.info(`Deploying source portal ${label}`);
-      const portal = await factory.deployPortal({ mintAmount: PORTAL_MINT });
+      const underlying = underlyings[label];
+      const token = underlying === undefined ? undefined : await this.becomeMinterOf(underlying);
+      const portal = await factory.deployPortal({ mintAmount: PORTAL_MINT, token });
       this.portals.set(label, portal);
       entries.push({
         label,
@@ -204,6 +210,35 @@ export class SourceRunner {
       portals: entries,
       nodeUrl: this.nodeRpc.url,
     };
+  }
+
+  /** Adds this runner's L1 account as a minter of the host's token, as the token's owner on anvil. */
+  private async becomeMinterOf(address: string) {
+    const { context } = this.rollup!;
+    const { l1Client } = context.deployL1ContractsValues;
+    const token = getContract({ address: address as Hex, abi: TestERC20Abi, client: l1Client });
+    const owner = await token.read.owner();
+    const ownerAddress = EthAddress.fromString(owner);
+    if ((await l1Client.getBalance({ address: owner })) < 10n ** 17n) {
+      await context.cheatCodes.eth.setBalance(ownerAddress, 10n ** 18n);
+    }
+    await context.cheatCodes.eth.startImpersonating(ownerAddress);
+    try {
+      const asOwner = createWalletClient({ account: owner, chain: l1Client.chain, transport: http(this.l1RpcUrl) });
+      const hash = await asOwner.writeContract({
+        address: token.address,
+        abi: TestERC20Abi,
+        functionName: 'addMinter',
+        args: [l1Client.account.address],
+      });
+      const receipt = await l1Client.waitForTransactionReceipt({ hash });
+      if (receipt.status !== 'success') {
+        throw new Error(`addMinter on token ${address} reverted in ${hash}`);
+      }
+    } finally {
+      await context.cheatCodes.eth.stopImpersonating(ownerAddress);
+    }
+    return token;
   }
 
   /**

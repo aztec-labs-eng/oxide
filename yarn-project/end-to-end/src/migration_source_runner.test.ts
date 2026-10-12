@@ -5,6 +5,7 @@ import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { EthCheatCodes, startAnvil } from '@aztec/ethereum/test';
 import { TestDateProvider } from '@aztec/foundation/timer';
 
+import { TestERC20Abi, TestERC20Bytecode } from '@oxide/l1-contracts';
 import { RECOVERY_KINDS } from '@oxide/migration-lib/protocol.js';
 import { RunnerClient } from '@oxide/migration-lib/runner_client.js';
 
@@ -73,14 +74,27 @@ describe('migration_source_runner', () => {
         transport: http(anvil.rpcUrl),
       }).extend(publicActions);
       await cheat.setBalance(l1.account.address, 10n ** 18n);
+      // A token of the host, as a wallet's sandbox deploys its own. The runner makes itself a minter of it.
+      const usdc = await l1.deployContract({
+        abi: TestERC20Abi,
+        bytecode: TestERC20Bytecode,
+        args: ['USD Coin', 'USDC', l1.account.address],
+      });
+      const usdcAddress = (await l1.waitForTransactionReceipt({ hash: usdc })).contractAddress!;
       const start = await runner.call(
         'start',
-        { l1RpcUrl: anvil.rpcUrl, l1ChainId: String(foundry.id), portals: ['usdc'] },
+        {
+          l1RpcUrl: anvil.rpcUrl,
+          l1ChainId: String(foundry.id),
+          portals: ['usdc'],
+          underlyings: { usdc: usdcAddress.toLowerCase() },
+        },
         CALL_TIMEOUT,
       );
       const registry = start.registry as Address;
       const portal = start.portals[0].portal as Address;
       const underlying = start.portals[0].underlying as Address;
+      expect(underlying).toBe(usdcAddress.toLowerCase());
       const node = createAztecNodeClient(start.nodeUrl!);
       expect(await node.getBlockNumber()).toBeGreaterThan(0);
 
