@@ -16,7 +16,7 @@
   },
   "teeFleet": {
     "instanceType": "c5.4xlarge",
-    "hosts": 3,
+    "hosts": 2,
     "enclaveCpuCount": 14,
     "enclaveMemoryMiB": 27648
   }
