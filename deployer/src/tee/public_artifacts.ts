@@ -112,7 +112,12 @@ export function requireSingleApprovedPcr0(hashes: readonly string[], expected: s
   requireValue(hashes.every(hash => lower(hash) === lower(expected)), 'Portal approved another PCR0 before renunciation');
 }
 
-export async function verifyPublicTeePortal(bridge: BridgeReceipt, pcr0Hash: Hex, rpcUrl: string): Promise<void> {
+// What Portal verification reads of a bridge. A bridge receipt has it, and so does a public manifest.
+export type PortalFacts = Pick<BridgeReceipt, 'l1ChainId' | 'l1GenesisHash' | 'portal' | 'rollup' | 'rollupVersion' | 'token'> & {
+  portalDeployment: { blockNumber: string; codeHash: string };
+};
+
+export async function verifyPublicTeePortal(bridge: PortalFacts, pcr0Hash: Hex, rpcUrl: string): Promise<void> {
   requireValue(/^https?:\/\//.test(rpcUrl), 'invalid L1 RPC URL');
   const client = createPublicClient({ transport: http(rpcUrl) });
   const portal = bridge.portal as Address;
@@ -154,6 +159,24 @@ export async function verifyPublicTeePortal(bridge: BridgeReceipt, pcr0Hash: Hex
   requireSingleApprovedPcr0(hashes, pcr0Hash);
 }
 
+// Fails unless nitro-cli measures the EIF file as the release records it.
+export function requireEifMeasurements(file: string, expected: HostRelease['measurements']): void {
+  const description = record(parseJson(run('nitro-cli', ['describe-eif', '--eif-path', file]).stdout,
+    'Nitro EIF description'), 'Nitro EIF description');
+  const measurements = record(description.Measurements, 'Nitro EIF measurements');
+  for (const pcr of ['PCR0', 'PCR1', 'PCR2'] as const) {
+    requireValue(lower(String(measurements[pcr])) === lower(expected[pcr]), `EIF ${pcr} differs from the release`);
+  }
+}
+
+// Fails unless the bytes are an OxideToken artifact of the bridge's token class.
+export async function requireTokenArtifact(bytes: Buffer, classId: string): Promise<void> {
+  const artifact = loadContractArtifact(parseJson(bytes, 'OxideToken.json') as NoirCompiledContract);
+  requireValue(artifact.name === 'OxideToken', 'L2 artifact is not OxideToken');
+  const actual = (await getContractClassFromArtifact(artifact)).id.toString();
+  requireValue(lower(actual) === lower(classId), 'L2 token artifact class differs from the bridge');
+}
+
 function requireSourceAccount(expected: string): void {
   const actual = run('aws', ['sts', 'get-caller-identity', '--query', 'Account', '--output', 'text']).stdout.trim();
   requireValue(actual === expected, `AWS account ${actual} is not source account ${expected}`);
@@ -178,6 +201,8 @@ export async function preparePublicTeeArtifacts(args: string[]): Promise<void> {
   const host = parseHostRelease(fetchCatalogJson(sourceBucket, hostRef), environment.name);
   requireValue(hostRef.path === catalogPath(environment.name,
     `deployments/host/${host.hostReleaseId}/${hostRef.sha256}.json`), 'invalid host release path');
+  // An imported release is already public.
+  requireValue(host.requires.bridge, 'host release was imported from the public registry');
   const bridgeRef = host.requires.bridge.ref;
   const bridge = readBridge(s3Store(sourceBucket, environment.name), bridgeRef);
   requireHostBridge(host, bridge, bridgeRef);
@@ -192,18 +217,8 @@ export async function preparePublicTeeArtifacts(args: string[]): Promise<void> {
   for (const ref of [host.eif, host.hostRuntimeBundle, host.proxyBundle, tokenRef]) {
     fetchPrivateFile(sourceBucket, environment.region, ref, path.join(blobsDirectory, ref.sha256));
   }
-  const eifFile = path.join(blobsDirectory, host.eif.sha256);
-  const eifDescription = record(parseJson(run('nitro-cli', ['describe-eif', '--eif-path', eifFile]).stdout,
-    'Nitro EIF description'), 'Nitro EIF description');
-  const measurements = record(eifDescription.Measurements, 'Nitro EIF measurements');
-  for (const pcr of ['PCR0', 'PCR1', 'PCR2'] as const) {
-    requireValue(lower(String(measurements[pcr])) === lower(host.measurements[pcr]), `EIF ${pcr} differs from host release`);
-  }
-  const tokenBytes = readFileSync(path.join(blobsDirectory, tokenRef.sha256));
-  const tokenArtifact = loadContractArtifact(parseJson(tokenBytes, 'OxideToken.json') as NoirCompiledContract);
-  requireValue(tokenArtifact.name === 'OxideToken', 'L2 artifact is not OxideToken');
-  const classId = (await getContractClassFromArtifact(tokenArtifact)).id.toString();
-  requireValue(lower(classId) === lower(bridge.l2Artifact.classId), 'L2 token artifact class differs from bridge receipt');
+  requireEifMeasurements(path.join(blobsDirectory, host.eif.sha256), host.measurements);
+  await requireTokenArtifact(readFileSync(path.join(blobsDirectory, tokenRef.sha256)), bridge.l2Artifact.classId);
 
   writeFileSync(path.join(output, 'manifest.json'), release.manifestBytes, { flag: 'wx' });
   writeFileSync(path.join(output, 'release.json'), release.discoveryBytes, { flag: 'wx' });

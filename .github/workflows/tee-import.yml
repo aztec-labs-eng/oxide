@@ -1,0 +1,118 @@
+name: Import public TEE release
+
+on:
+  workflow_call:
+    outputs:
+      host_ref:
+        value: ${{ jobs.import.outputs.host_ref }}
+    inputs:
+      environment:
+        required: true
+        type: string
+      portal:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment whose catalog receives the imported release
+        required: true
+        type: environment
+      portal:
+        description: Portal address on the environment's L1; its approved release is read from the public registry
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: tee-import-${{ inputs.environment }}-${{ inputs.portal }}
+  cancel-in-progress: false
+
+jobs:
+  import:
+    # nitro-cli measures the EIF before anything is published.
+    runs-on: [self-hosted, linux, x64, gantry-oxide-builder]
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 60
+    outputs:
+      host_ref: ${{ steps.ref.outputs.ref }}
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      PORTAL: ${{ inputs.portal }}
+      REGISTRY_URL: ${{ vars.TEE_PUBLIC_REGISTRY_BASE_URL }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Select the AWS region of the environment
+        run: |
+          set -euo pipefail
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          # An import publishes a host release, so it runs only from the refs TEE releases run from.
+          bash deployer/bash/shared/ci_ref_allowed.sh "$GITHUB_REF"
+          [[ $PORTAL =~ ^0x[[:xdigit:]]{40}$ ]] || { echo 'Invalid Portal address' >&2; exit 1; }
+          [[ -n $REGISTRY_URL ]] || { echo 'Set TEE_PUBLIC_REGISTRY_BASE_URL on the GitHub environment' >&2; exit 1; }
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 3600
+
+      - name: Install deployment tools
+        uses: ./.github/actions/setup-deployment-tools
+        with:
+          cache-scope: gantry-oxide-builder
+
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
+
+      - name: Load release bucket and L1 RPC
+        run: node deployer/dist/cli.js load_aws_params --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET L1_RPC_URL
+
+      - name: Stage and verify the Portal's public release
+        run: |
+          node deployer/dist/cli.js import_tee_release \
+            "$PORTAL" "$REGISTRY_URL" "$L1_RPC_URL" "$RUNNER_TEMP/tee-import" | tee "$RUNNER_TEMP/tee-import-check.json"
+
+      # The enclave is the Portal's; the host bundles around it are built from this commit.
+      - name: Build and publish host bundles
+        run: |
+          set -euo pipefail
+          bundles="$RUNNER_TEMP/tee-import-bundles"
+          mkdir -p "$bundles"
+          corepack yarn deploy build_tee_host_bundle "$bundles/host-runtime.tar.gz"
+          corepack yarn deploy build_tee_proxy_bundle "$bundles/proxy.bundle"
+          corepack yarn deploy publish_tee_host_bundles \
+            "$ENCLAVE_RELEASE_BUCKET" "$bundles/host-runtime.tar.gz" "$bundles/proxy.bundle" \
+            > "$bundles/bundle-receipt.json"
+
+      - name: Publish the imported host release
+        run: |
+          set -euo pipefail
+          node deployer/dist/cli.js publish_imported_tee_release \
+            "$RUNNER_TEMP/tee-import" "$RUNNER_TEMP/tee-import-check.json" \
+            "$RUNNER_TEMP/tee-import-bundles/bundle-receipt.json" "$ENCLAVE_RELEASE_BUCKET" \
+            > "$RUNNER_TEMP/host-ref.json"
+          {
+            echo '### Imported TEE release'
+            echo '```json'
+            jq -s '.[0] + {host: .[1]}' "$RUNNER_TEMP/tee-import-check.json" "$RUNNER_TEMP/host-ref.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Export host release reference
+        id: ref
+        run: bash deployer/bash/shared/write_ref_output.sh "$RUNNER_TEMP/host-ref.json" ref

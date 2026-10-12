@@ -9,8 +9,16 @@ import { createHash, X509Certificate } from 'node:crypto';
 export interface HostRelease {
   environment: string;
   hostReleaseId: string;
-  // The bridge the enclave was built for, by identity, and the bridge revision it was built with.
-  requires: { bridge: { kind: string; id: string; pin: string; ref: { path: string; sha256: string }; anchorSha256: string } };
+  // The bridge the enclave was built for, by identity, and the bridge revision it was built with. A release imported
+  // from the public TEE registry has no bridge here and carries the Portal facts in publicRelease instead.
+  requires: {
+    bridge?: { kind: string; id: string; pin: string; ref: { path: string; sha256: string }; anchorSha256: string };
+  };
+  publicRelease?: {
+    manifest: { path: string; sha256: string };
+    portalDeployment: { blockNumber: string; codeHash: string };
+    l2Artifact: { path: string; sha256: string; classId: string };
+  };
   sourceCommit: string;
   eif: { path: string; sha256: string };
   measurements: { PCR0: string; PCR1: string; PCR2: string };
@@ -78,16 +86,29 @@ export function parseHostRelease(raw: Buffer, expectedSha256: string, environmen
     throw new Error('host EIF path is not content addressed');
   }
   const bridge = hostRelease.requires?.bridge;
-  requireMatch(bridge?.ref?.sha256, /^[a-f0-9]{64}$/, 'bridge SHA256');
-  requireMatch(bridge.anchorSha256, /^[a-f0-9]{64}$/, 'bridge anchor');
-  // The bridge ID grammar of deployer/src/lib/unit_id.ts.
-  const bridgePrefix = `${catalogPrefix}deployments/bridge/`;
-  if (bridge.kind !== 'bridge' || bridge.pin !== 'identity' ||
-      bridge.id.length > 32 ||
-      !bridge.ref.path.startsWith(bridgePrefix) ||
-      !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?\/[a-f0-9]{64}\.json$/.test(bridge.ref.path.slice(bridgePrefix.length)) ||
-      bridge.ref.path !== `${bridgePrefix}${bridge.id}/${bridge.ref.sha256}.json`) {
-    throw new Error('invalid host bridge reference');
+  if (bridge === undefined) {
+    const imported = hostRelease.publicRelease;
+    requireMatch(imported?.manifest?.sha256, /^[a-f0-9]{64}$/, 'public release SHA256');
+    requireMatch(imported.portalDeployment?.blockNumber, /^[1-9][0-9]*$/, 'Portal deployment block');
+    requireMatch(imported.portalDeployment.codeHash, /^0x[0-9a-fA-F]{64}$/, 'Portal code hash');
+    requireMatch(imported.l2Artifact?.sha256, /^[a-f0-9]{64}$/, 'L2 artifact SHA256');
+    if (imported.manifest.path !== `tee/v1/releases/${imported.manifest.sha256}.json` ||
+        imported.l2Artifact.path !==
+          `${catalogPrefix}artifacts/contracts/l2-token/${imported.l2Artifact.sha256}/OxideToken.json`) {
+      throw new Error('invalid public release');
+    }
+  } else {
+    requireMatch(bridge?.ref?.sha256, /^[a-f0-9]{64}$/, 'bridge SHA256');
+    requireMatch(bridge.anchorSha256, /^[a-f0-9]{64}$/, 'bridge anchor');
+    // The bridge ID grammar of deployer/src/lib/unit_id.ts.
+    const bridgePrefix = `${catalogPrefix}deployments/bridge/`;
+    if (bridge.kind !== 'bridge' || bridge.pin !== 'identity' ||
+        bridge.id.length > 32 ||
+        !bridge.ref.path.startsWith(bridgePrefix) ||
+        !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?\/[a-f0-9]{64}\.json$/.test(bridge.ref.path.slice(bridgePrefix.length)) ||
+        bridge.ref.path !== `${bridgePrefix}${bridge.id}/${bridge.ref.sha256}.json`) {
+      throw new Error('invalid host bridge reference');
+    }
   }
   for (const name of ['PCR0', 'PCR1', 'PCR2'] as const) {
     requireMatch(hostRelease.measurements?.[name], /^[0-9a-fA-F]{96}$/, name);

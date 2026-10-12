@@ -135,7 +135,8 @@ variable "releases" {
   type = list(object({
     id           = string
     host_release = object({ path = string, sha256 = string })
-    bridge       = object({ path = string, sha256 = string })
+    # Null for a release imported from the public TEE registry.
+    bridge = optional(object({ path = string, sha256 = string }))
   }))
   validation {
     condition = (
@@ -144,10 +145,11 @@ variable "releases" {
       alltrue([for release in var.releases :
         can(regex("^enc-[a-z0-9-]{1,27}$", release.id)) &&
         release.host_release.path == "${var.catalog_prefix}deployments/host/${release.id}/${release.host_release.sha256}.json" &&
-        startswith(release.bridge.path, "${var.catalog_prefix}deployments/bridge/") &&
-        can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?/[a-f0-9]{64}\\.json$", trimprefix(release.bridge.path, "${var.catalog_prefix}deployments/bridge/"))) &&
-        length(split("/", trimprefix(release.bridge.path, "${var.catalog_prefix}deployments/bridge/"))[0]) <= 32 &&
-        endswith(release.bridge.path, "/${release.bridge.sha256}.json")
+        (release.bridge == null || try(
+          startswith(release.bridge.path, "${var.catalog_prefix}deployments/bridge/") &&
+          can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?/[a-f0-9]{64}\\.json$", trimprefix(release.bridge.path, "${var.catalog_prefix}deployments/bridge/"))) &&
+          length(split("/", trimprefix(release.bridge.path, "${var.catalog_prefix}deployments/bridge/"))[0]) <= 32 &&
+        endswith(release.bridge.path, "/${release.bridge.sha256}.json"), false))
       ])
     )
     error_message = "Select one host release, or two distinct releases during a host update."

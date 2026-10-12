@@ -40,13 +40,20 @@ function loadDescriptor() {
   }
   matches(host.sourceCommit, /^[a-f0-9]{40}$/, 'sourceCommit');
   const bridge = host.requires?.bridge;
-  if (bridge?.kind !== 'bridge' || bridge.pin !== 'identity') fail('invalid bridge dependency');
-  matches(bridge.id, /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/, 'bridge id');
-  if (bridge.id.length > 32) fail('invalid bridge id');
-  matches(bridge.anchorSha256, /^[a-f0-9]{64}$/, 'bridge anchor SHA256');
-  checkRef(prefix, bridge.ref, 'deployments/bridge/');
-  if (!bridge.ref.path.startsWith(`${prefix}deployments/bridge/${bridge.id}/`)) {
-    fail('bridge dependency ID differs from catalog path');
+  // A release imported from the public TEE registry names the public release it runs instead of a bridge built here.
+  const imported = host.publicRelease?.manifest;
+  if (bridge === undefined && imported !== undefined) {
+    matches(imported.sha256, /^[a-f0-9]{64}$/, 'public release SHA256');
+    if (imported.path !== `tee/v1/releases/${imported.sha256}.json`) fail('invalid public release');
+  } else {
+    if (bridge?.kind !== 'bridge' || bridge.pin !== 'identity') fail('invalid bridge dependency');
+    matches(bridge.id, /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/, 'bridge id');
+    if (bridge.id.length > 32) fail('invalid bridge id');
+    matches(bridge.anchorSha256, /^[a-f0-9]{64}$/, 'bridge anchor SHA256');
+    checkRef(prefix, bridge.ref, 'deployments/bridge/');
+    if (!bridge.ref.path.startsWith(`${prefix}deployments/bridge/${bridge.id}/`)) {
+      fail('bridge dependency ID differs from catalog path');
+    }
   }
   for (const [name, kind, filename] of [
     ['eif', 'artifacts/host/eif/', 'oxide.eif'],

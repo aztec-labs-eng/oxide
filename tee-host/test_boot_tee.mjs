@@ -187,6 +187,20 @@ test('host release without a bridge dependency stops before launch', () => {
   assert.ok(!existsSync(path.join(f.dir, 'run/verified.json')));
 });
 
+test('an imported host release names its public release instead of a bridge', () => {
+  const f = fixture();
+  const host = JSON.parse(readFileSync(f.hostPath, 'utf8'));
+  delete host.requires.bridge;
+  host.publicRelease = { manifest: { path: `tee/v1/releases/${'e'.repeat(64)}.json`, sha256: 'e'.repeat(64) } };
+  writeFileSync(f.hostPath, JSON.stringify(host));
+  f.descriptor.hostRelease.sha256 = hash(readFileSync(f.hostPath));
+  f.descriptor.hostRelease.path = `oxide-poc/dev/deployments/host/${f.descriptor.releaseId}/${f.descriptor.hostRelease.sha256}.json`;
+  writeFileSync(f.descriptorPath, JSON.stringify(f.descriptor));
+  const result = f.execute();
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(existsSync(path.join(f.dir, 'run/verified.json')));
+});
+
 test('changed EIF bytes stop before launch', () => {
   const f = fixture();
   writeFileSync(f.env.FAKE_EIF, 'changed EIF');

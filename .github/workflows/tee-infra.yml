@@ -38,7 +38,7 @@ on:
         required: true
         type: string
       bridge_reference:
-        description: Bridge {path,sha256}; required for a first deployment
+        description: Bridge {path,sha256}; required for a first deployment of a release built here
         required: false
         type: string
       host_reference:
@@ -188,9 +188,10 @@ jobs:
         if: inputs.stage == 'provision'
         run: |
           set -euo pipefail
-          printf '%s' "$TEE_BRIDGE_REFERENCE" | jq -e '{path, sha256}' > "$RUNNER_TEMP/tee-bridge-ref.json"
+          # The bridge names the L2; a fleet of imported releases has no bridge here and its host release names it.
+          printf '%s' "${TEE_BRIDGE_REFERENCE:-$TEE_HOST_REFERENCE}" | jq -e '{path, sha256}' > "$RUNNER_TEMP/tee-l2-ref.json"
           source deployer/bash/shared/load_deploy_env.sh L1_RPC_URL AZTEC_NODE_API_KEY OPERATIONS_FUNDER_PRIVATE_KEY
-          eval "$(node deployer/dist/cli.js select_l2 "$ENCLAVE_RELEASE_BUCKET" "$RUNNER_TEMP/tee-bridge-ref.json")"
+          eval "$(node deployer/dist/cli.js select_l2 "$ENCLAVE_RELEASE_BUCKET" "$RUNNER_TEMP/tee-l2-ref.json")"
           export RELEASE_BUCKET=$ENCLAVE_RELEASE_BUCKET
           outputs="$RUNNER_TEMP/tee-infra/services-outputs.json"
           node deployer/dist/cli.js fund_l1_key "$(jq -er '.secret_arns.value["registrar/l1-private-key"]' "$outputs")" \

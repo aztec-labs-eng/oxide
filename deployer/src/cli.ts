@@ -63,6 +63,7 @@ import { seedAwsParams } from './seed_aws_params.js';
 import { buildHostBundle } from './tee/build_tee_host_bundle.js';
 import { buildProxyBundle } from './tee/build_tee_proxy_bundle.js';
 import { findHostRelease, publishHostRelease } from './tee/host_release.js';
+import { importTeeRelease, publishImportedTeeRelease } from './tee/import_tee_release.js';
 import { prepareFleet } from './tee/prepare_fleet.js';
 import { preparePublicTeeArtifacts, publishPublicTeeArtifacts } from './tee/public_artifacts.js';
 import { publishFleet } from './tee/publish_fleet.js';
@@ -111,6 +112,8 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   publish_tee_host_bundles: publishHostBundles,
   prepare_public_tee_artifacts: preparePublicTeeArtifacts,
   publish_public_tee_artifacts: publishPublicTeeArtifacts,
+  import_tee_release: importTeeRelease,
+  publish_imported_tee_release: publishImportedTeeRelease,
   publish_l2_token_artifact: publishL2TokenArtifact,
   publish_seed: publishSeed,
   check_resolver_watcher_account: checkResolverWatcherAccount,

@@ -45,7 +45,7 @@ export function publishFleet(args: string[]): void {
     'Terraform outputs disagree on fleet ID',
   );
   requireValue(
-    JSON.stringify(services.bridge_ref) === JSON.stringify(records.host.requires.bridge.ref) &&
+    JSON.stringify(services.bridge_ref) === JSON.stringify(records.host.requires.bridge?.ref ?? null) &&
       JSON.stringify(services.host_ref) === JSON.stringify(selection.host) &&
       JSON.stringify(releases.host_ref) === JSON.stringify(selection.host) &&
       services.registrar_image === records.services.registrar.image &&
@@ -62,6 +62,7 @@ export function publishFleet(args: string[]): void {
     {
       stage: 'ready',
       requires: records.requires,
+      ...(records.portal ? { portal: records.portal } : {}),
       host: selection.host,
       services: selection.services,
       amiId,

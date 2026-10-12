@@ -1,0 +1,153 @@
+name: Deploy fleet
+run-name: Deploy fleet / ${{ inputs.environment }} / ${{ inputs.fleet_id }} / ${{ inputs.portal }}
+
+# A TEE fleet for a Portal deployed in another environment. The Portal's approved enclave comes from the public TEE
+# registry instead of a bridge deployment and enclave build here; the fleet stages are the ones Deploy Oxide runs.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub deployment environment that runs the fleet
+        required: true
+        type: environment
+      portal:
+        description: Portal address on the environment's L1, with a release in the public TEE registry
+        required: true
+        type: string
+      fleet_id:
+        description: Fleet ID, for example flt-sky-v1
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+# Shared with Deploy Oxide: both fund new keys from the environment's operations funder.
+concurrency:
+  group: deploy-oxide-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Validate fleet request
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Check fleet request
+        env:
+          TARGET_ENVIRONMENT: ${{ inputs.environment }}
+          PORTAL: ${{ inputs.portal }}
+          FLEET_ID: ${{ inputs.fleet_id }}
+          DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          DEPLOY_AWS_REGION: ${{ vars.AWS_REGION }}
+          REGISTRY_URL: ${{ vars.TEE_PUBLIC_REGISTRY_BASE_URL }}
+        run: |
+          set -euo pipefail
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          environment_file="environments/profiles/$TARGET_ENVIRONMENT.json"
+          [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .accountId "$environment_file")":role/?* ]]
+          [[ $DEPLOY_ROLE_ARN != *REPLACE_WITH* ]]
+          [[ $DEPLOY_AWS_REGION == "$(jq -er .region "$environment_file")" ]]
+          [[ $PORTAL =~ ^0x[[:xdigit:]]{40}$ ]]
+          [[ -n $REGISTRY_URL ]]
+          [[ $FLEET_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#FLEET_ID} -le 32 ]]
+          {
+            echo "Source: $GITHUB_SHA"
+            echo "Portal: $PORTAL on chain $(jq -er .chain.chainId "$environment_file")"
+            echo "Fleet: $FLEET_ID"
+            echo "Fleet shape: $(jq -c '.teeFleet // {}' "$environment_file")"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  import:
+    name: Import the Portal's public TEE release
+    needs: preflight
+    uses: ./.github/workflows/tee-import.yml
+    with:
+      environment: ${{ inputs.environment }}
+      portal: ${{ inputs.portal }}
+
+  registrar_image:
+    name: Build and publish registrar image
+    needs: preflight
+    uses: ./.github/workflows/tee-services.yml
+    with:
+      environment: ${{ inputs.environment }}
+      service: registrar
+
+  router_image:
+    name: Build and publish router image
+    needs: preflight
+    uses: ./.github/workflows/tee-services.yml
+    with:
+      environment: ${{ inputs.environment }}
+      service: router
+
+  fleet_provision:
+    name: Provision TEE fleet
+    needs: [import, registrar_image, router_image]
+    uses: ./.github/workflows/tee-infra.yml
+    with:
+      environment: ${{ inputs.environment }}
+      fleet_id: ${{ inputs.fleet_id }}
+      host_reference: ${{ needs.import.outputs.host_ref }}
+      registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
+      router_reference: ${{ needs.router_image.outputs.router_ref }}
+      stage: provision
+
+  fleet_verify:
+    name: Verify and publish TEE fleet
+    needs: [fleet_provision, import, registrar_image, router_image]
+    uses: ./.github/workflows/tee-infra.yml
+    with:
+      environment: ${{ inputs.environment }}
+      fleet_id: ${{ inputs.fleet_id }}
+      host_reference: ${{ needs.import.outputs.host_ref }}
+      registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
+      router_reference: ${{ needs.router_image.outputs.router_ref }}
+      stage: verify-publish
+
+  report:
+    name: Save fleet run report
+    if: always()
+    needs: [preflight, import, registrar_image, router_image, fleet_provision, fleet_verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      NEEDS: ${{ toJSON(needs) }}
+    steps:
+      - name: Save run report
+        env:
+          TARGET_ENVIRONMENT: ${{ inputs.environment }}
+          PORTAL: ${{ inputs.portal }}
+          FLEET_ID: ${{ inputs.fleet_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/deploy-fleet
+          printf '%s' "$NEEDS" | jq \
+            --arg runUrl "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --arg sourceCommit "$GITHUB_SHA" --arg environment "$TARGET_ENVIRONMENT" --arg portal "$PORTAL" \
+            --arg fleetId "$FLEET_ID" '
+              def ref($s): if ($s // "") == "" then null else ($s | fromjson) end;
+              {runUrl: $runUrl, sourceCommit: $sourceCommit, environment: $environment, portal: $portal,
+               fleetId: $fleetId,
+               references: {host: ref(.import.outputs.host_ref),
+                 registrar: ref(.registrar_image.outputs.registrar_ref),
+                 router: ref(.router_image.outputs.router_ref), fleet: ref(.fleet_verify.outputs.ref)},
+               results: with_entries(.value |= .result)}' > dist/deploy-fleet/run-report.json
+          {
+            echo '### Fleet run report'
+            echo '```json'
+            cat dist/deploy-fleet/run-report.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deploy-fleet-report-${{ github.run_id }}
+          path: dist/deploy-fleet/run-report.json
+          if-no-files-found: error
