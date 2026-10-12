@@ -53,7 +53,6 @@ import { startAztecNodeRpcServer, stopAztecNodeRpcServer } from '../test_utils/a
 import { getL1PrivateKey, getL1RpcUrl } from '../test_utils/l1/l1.js';
 import type { DepositHandle, Portal } from '../test_utils/portal/portal.js';
 import { PortalFactory } from '../test_utils/portal/portal_factory.js';
-import { buildInboxSiblingPath } from '../test_utils/rollup/inbox.js';
 import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 
 /** The recovery flows that this release can build. */
@@ -490,7 +489,8 @@ export class SourceRunner {
             sharedSecretSalt: deposit.sharedSecretSalt,
             ...(await rollup.refundRecipient(scenario.owner)),
             messageLeafIndex: deposit.messageLeafIndex,
-            inboxSiblingPath: await buildInboxSiblingPath(rollup.inbox(), deposit.messageLeafIndex),
+            l1BlockNumber: deposit.l1BlockNumber,
+            inbox: rollup.inbox(),
           }),
         );
         break;
