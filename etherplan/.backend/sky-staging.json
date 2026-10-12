@@ -1,7 +1,7 @@
 {
   "region": "eu-west-2",
-  "tableName": "oxidepoc-etherplan-sky-staging",
-  "bucket": "oxidepoc-etherplan-sky-staging-482881544723",
+  "tableName": "oxide-etherplan-sky-staging",
+  "bucket": "oxide-etherplan-sky-staging-482881544723",
   "kmsKeyId": "arn:aws:kms:eu-west-2:482881544723:key/0f0de215-b2d4-4a91-9215-512127867f6c",
   "confirmations": 3
 }

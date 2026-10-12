@@ -18,7 +18,7 @@ locals {
 }
 
 resource "aws_security_group" "tee_host_build" {
-  name        = "oxidepoc-tee-host-image-builder-${var.environment}"
+  name        = "oxide-tee-host-image-builder-${var.environment}"
   description = "Temporary TEE host AMI build instances"
   vpc_id      = local.network.vpc_id
 }
@@ -31,7 +31,7 @@ resource "aws_vpc_security_group_egress_rule" "tee_host_build" {
 }
 
 resource "aws_iam_role" "tee_host_image_builder" {
-  name = "oxidepoc-tee-host-image-builder-${var.environment}"
+  name = "oxide-tee-host-image-builder-${var.environment}"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -57,7 +57,7 @@ resource "aws_iam_instance_profile" "tee_host_image_builder" {
 }
 
 resource "aws_imagebuilder_component" "tee_host" {
-  name     = "oxidepoc-tee-host-${var.environment}"
+  name     = "oxide-tee-host-${var.environment}"
   platform = "Linux"
   version  = local.tee_host_bake_version
   data = templatefile("${path.module}/tee_host_ami_component.yml.tftpl", {
@@ -71,7 +71,7 @@ resource "aws_imagebuilder_component" "tee_host" {
 }
 
 resource "aws_imagebuilder_image_recipe" "tee_host" {
-  name         = "oxidepoc-tee-host-${var.environment}"
+  name         = "oxide-tee-host-${var.environment}"
   version      = local.tee_host_bake_version
   parent_image = data.aws_ami.tee_host_parent.id
 
@@ -103,7 +103,7 @@ resource "aws_imagebuilder_image_recipe" "tee_host" {
 }
 
 resource "aws_imagebuilder_infrastructure_configuration" "tee_host" {
-  name                          = "oxidepoc-tee-host-${var.environment}"
+  name                          = "oxide-tee-host-${var.environment}"
   instance_profile_name         = aws_iam_instance_profile.tee_host_image_builder.name
   instance_types                = ["t3.medium"]
   subnet_id                     = data.aws_subnet.tee_host_build.id

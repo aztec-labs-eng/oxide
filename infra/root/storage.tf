@@ -5,7 +5,7 @@ resource "aws_kms_key" "state" {
 }
 
 resource "aws_kms_alias" "state" {
-  name          = "alias/oxidepoc-state-${var.environment}"
+  name          = "alias/oxide-state-${var.environment}"
   target_key_id = aws_kms_key.state.key_id
 }
 
@@ -16,7 +16,7 @@ resource "aws_kms_key" "etherplan" {
 }
 
 resource "aws_kms_alias" "etherplan" {
-  name          = "alias/oxidepoc-etherplan-${var.environment}"
+  name          = "alias/oxide-etherplan-${var.environment}"
   target_key_id = aws_kms_key.etherplan.key_id
 }
 
@@ -27,7 +27,7 @@ resource "aws_kms_key" "releases" {
 }
 
 resource "aws_kms_alias" "releases" {
-  name          = "alias/oxidepoc-releases-${var.environment}"
+  name          = "alias/oxide-releases-${var.environment}"
   target_key_id = aws_kms_key.releases.key_id
 }
 
@@ -112,7 +112,7 @@ resource "aws_s3_bucket_policy" "private" {
 }
 
 resource "aws_dynamodb_table" "etherplan" {
-  name                        = "oxidepoc-etherplan-${var.environment}"
+  name                        = "oxide-etherplan-${var.environment}"
   billing_mode                = "PAY_PER_REQUEST"
   hash_key                    = "PK"
   range_key                   = "SK"

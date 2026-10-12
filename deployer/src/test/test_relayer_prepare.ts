@@ -41,8 +41,8 @@ test('relayer prepare accepts a legacy verified receipt as its existing anchor',
   const oldFetch = globalThis.fetch;
   t.after(() => { process.env = before; globalThis.fetch = oldFetch; });
   Object.assign(process.env, catalog.env, {
-    TARGET_ENVIRONMENT: 'dev', RELAYER_ID: 'rly-v6', RELEASE_BUCKET: 'oxidepoc-releases-dev-test',
-    AWS_REGION: 'eu-west-2', RELAYER_STATE_BUCKET: 'oxidepoc-relayer-tfstate-dev-test',
+    TARGET_ENVIRONMENT: 'dev', RELAYER_ID: 'rly-v6', RELEASE_BUCKET: 'oxide-releases-dev-test',
+    AWS_REGION: 'eu-west-2', RELAYER_STATE_BUCKET: 'oxide-relayer-tfstate-dev-test',
     RELAYER_PAYOUT_TOKENS: tokenA, RELAYER_EXCLUDE_PORTALS: b,
   });
   globalThis.fetch = async () => new Response(JSON.stringify(releases(entry('A', a, tokenA), entry('B', b, tokenB))), { status: 200 });

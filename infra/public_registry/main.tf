@@ -1,5 +1,5 @@
 locals {
-  bucket_name                = "oxidepoc-tee-public-${var.account_id}"
+  bucket_name                = "oxide-tee-public-${var.account_id}"
   github_repository_owner    = "aztec-labs-eng"
   github_repository_owner_id = "278675722"
   github_repository_name     = "poc"
@@ -63,7 +63,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "artifacts" {
 }
 
 resource "aws_cloudfront_origin_access_control" "artifacts" {
-  name                              = "oxidepoc-tee-public-${var.account_id}"
+  name                              = "oxide-tee-public-${var.account_id}"
   description                       = "CloudFront read access to public TEE artifacts"
   origin_access_control_origin_type = "s3"
   signing_behavior                  = "always"
@@ -81,12 +81,12 @@ resource "aws_cloudfront_distribution" "artifacts" {
 
   origin {
     domain_name              = aws_s3_bucket.artifacts.bucket_regional_domain_name
-    origin_id                = "oxidepoc-tee-public"
+    origin_id                = "oxide-tee-public"
     origin_access_control_id = aws_cloudfront_origin_access_control.artifacts.id
   }
 
   default_cache_behavior {
-    target_origin_id       = "oxidepoc-tee-public"
+    target_origin_id       = "oxide-tee-public"
     viewer_protocol_policy = "redirect-to-https"
     allowed_methods        = ["GET", "HEAD"]
     cached_methods         = ["GET", "HEAD"]
@@ -168,7 +168,7 @@ data "aws_iam_policy_document" "publisher_assume" {
 }
 
 resource "aws_iam_role" "publisher" {
-  name                 = "oxidepoc-tee-public-publisher"
+  name                 = "oxide-tee-public-publisher"
   description          = "Publish reviewed TEE artifacts to the public registry"
   assume_role_policy   = data.aws_iam_policy_document.publisher_assume.json
   max_session_duration = 7200

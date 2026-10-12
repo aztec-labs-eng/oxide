@@ -31,7 +31,7 @@ resource "aws_acm_certificate_validation" "manifest" {
 }
 
 resource "aws_cloudfront_origin_access_control" "manifest" {
-  name                              = "oxidepoc-${var.environment}-manifest"
+  name                              = "oxide-${var.environment}-manifest"
   description                       = "Signed access to the manifest prefix only"
   origin_access_control_origin_type = "s3"
   signing_behavior                  = "always"
@@ -43,7 +43,7 @@ data "aws_cloudfront_cache_policy" "disabled" {
 }
 
 resource "aws_cloudfront_response_headers_policy" "manifest" {
-  name = "oxidepoc-${var.environment}-manifest-cors"
+  name = "oxide-${var.environment}-manifest-cors"
 
   cors_config {
     access_control_allow_credentials = false
@@ -70,13 +70,13 @@ resource "aws_cloudfront_distribution" "manifest" {
 
   origin {
     domain_name              = aws_s3_bucket.this["releases"].bucket_regional_domain_name
-    origin_id                = "oxidepoc-releases-manifest"
+    origin_id                = "oxide-releases-manifest"
     origin_path              = "/manifest"
     origin_access_control_id = aws_cloudfront_origin_access_control.manifest.id
   }
 
   default_cache_behavior {
-    target_origin_id           = "oxidepoc-releases-manifest"
+    target_origin_id           = "oxide-releases-manifest"
     viewer_protocol_policy     = "redirect-to-https"
     allowed_methods            = ["GET", "HEAD"]
     cached_methods             = ["GET", "HEAD"]

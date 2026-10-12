@@ -22,7 +22,7 @@ import { fakeAws, l2 } from './fixtures.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
 const chain = JSON.parse(readFileSync(path.join(root, 'environments/profiles/dev.json'), 'utf8')).chain;
-const bucket = 'oxidepoc-releases-dev-test';
+const bucket = 'oxide-releases-dev-test';
 const bridgePrefix = 'oxide-poc/dev/deployments/bridge/brg-v1/';
 const seedDirectory = path.join(root, 'environments/deployments/seeds/dev/bridges');
 const fixtureSeed = path.join(seedDirectory, 'brg-v1.json');
