@@ -8,7 +8,12 @@ import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { SkyRoute, encodeSkyEscrowDeploy, predictSkyEscrowAddressLocally } from './sky_savings.js';
+import {
+  SkyRoute,
+  encodeSkyEscrowDeploy,
+  encodeSkyEscrowSubsidizedDeploy,
+  predictSkyEscrowAddressLocally,
+} from './sky_savings.js';
 import { type SkyEscrowWithdrawalArgs, buildSkyEscrowWithdrawal } from './withdraw_escrow.js';
 
 async function skyArgs(): Promise<SkyEscrowWithdrawalArgs> {
@@ -64,5 +69,24 @@ describe('buildSkyEscrowWithdrawal', () => {
     expect(l1Operation.target.equals(args.skyEscrowFactory)).toBe(true);
     expect(l1Operation.calldata).toEqual(Buffer.from(encodeSkyEscrowDeploy(escrowArgs).slice(2), 'hex'));
     expect(l1Operation.condition).toEqual(L1OperationCondition.balance(args.dai, escrow));
+  });
+
+  it('runs the escrow through the subsidy when it has one, and keeps the escrow address', async () => {
+    const args = await skyArgs();
+    const nonce = Fr.random().toString();
+    const recoverySalt = Fr.random();
+    const skyEscrowSubsidy = EthAddress.random();
+
+    const plain = buildSkyEscrowWithdrawal({ ...args, nonce, recoverySalt });
+    const subsidized = buildSkyEscrowWithdrawal({ ...args, nonce, recoverySalt, skyEscrowSubsidy });
+
+    expect(subsidized.escrow).toEqual(plain.escrow);
+    expect(subsidized.operation).toEqual(plain.operation);
+    expect(subsidized.l1Operation.target.equals(skyEscrowSubsidy)).toBe(true);
+    expect(subsidized.l1Operation.calldata).toEqual(
+      Buffer.from(encodeSkyEscrowSubsidizedDeploy(subsidized.escrowArgs).slice(2), 'hex'),
+    );
+    expect(subsidized.l1Operation.payoutToken).toEqual(plain.l1Operation.payoutToken);
+    expect(subsidized.l1Operation.condition).toEqual(plain.l1Operation.condition);
   });
 });

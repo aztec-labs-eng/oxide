@@ -1,12 +1,14 @@
 // TS surface of the experimental Sky savings escrow for the clients and the tests. Its ABIs come from the
 // `@oxide/l1-contracts` generator targets, the experiment's hook in that package.
 import { SkyEscrowFactoryAbi } from '@oxide/l1-contracts/abis/SkyEscrowFactory.js';
+import { SkyEscrowSubsidyAbi } from '@oxide/l1-contracts/abis/SkyEscrowSubsidy.js';
 import { assertRecoveryCommitment, predictEscrowAddressLocally } from '@oxide/l1-contracts/escrow.js';
 
 import { type Address, type Hex, type PublicClient, encodeAbiParameters, encodeFunctionData } from 'viem';
 
 export { SkyEscrowAbi } from '@oxide/l1-contracts/abis/SkyEscrow.js';
 export { SkyEscrowFactoryAbi } from '@oxide/l1-contracts/abis/SkyEscrowFactory.js';
+export { SkyEscrowSubsidyAbi } from '@oxide/l1-contracts/abis/SkyEscrowSubsidy.js';
 export { SkyWithdrawalExecutorAbi } from '@oxide/l1-contracts/abis/SkyWithdrawalExecutor.js';
 
 /** `SkyEscrow`'s routes: which portal the escrow deposits into. */
@@ -63,4 +65,14 @@ export function predictSkyEscrowAddressLocally(factory: Address, args: SkyEscrow
 export function encodeSkyEscrowDeploy(args: SkyEscrowArgs): Hex {
   assertSkyEscrowArgs(args);
   return encodeFunctionData({ abi: SkyEscrowFactoryAbi, functionName: 'deployAndExecute', args: [args] });
+}
+
+/**
+ * `SkyEscrowSubsidy.deployAndExecuteForSubsidy`: runs the escrow through the factory, and pays the caller the escrow's
+ * relayer tip and a subsidy for the gas of the transaction. Only the `OperationExecutor` that the subsidy is bound to
+ * can call it. A call from a different address reverts.
+ */
+export function encodeSkyEscrowSubsidizedDeploy(args: SkyEscrowArgs): Hex {
+  assertSkyEscrowArgs(args);
+  return encodeFunctionData({ abi: SkyEscrowSubsidyAbi, functionName: 'deployAndExecuteForSubsidy', args: [args] });
 }

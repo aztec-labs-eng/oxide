@@ -129,6 +129,7 @@ const TARGETS = {
   SkyWithdrawalExecutor: { root: FOUNDRY_OUT, rel: 'SkyWithdrawalExecutor.sol/SkyWithdrawalExecutor.json' },
   SkyEscrow: { root: FOUNDRY_OUT, rel: 'SkyEscrow.sol/SkyEscrow.json' },
   SkyEscrowFactory: { root: FOUNDRY_OUT, rel: 'SkyEscrowFactory.sol/SkyEscrowFactory.json' },
+  SkyEscrowSubsidy: { root: FOUNDRY_OUT, rel: 'SkyEscrowSubsidy.sol/SkyEscrowSubsidy.json' },
   MockDaiUsds: { root: FOUNDRY_OUT, rel: 'MockDaiUsds.sol/MockDaiUsds.json' },
   MockSUsds: { root: FOUNDRY_OUT, rel: 'MockSUsds.sol/MockSUsds.json' },
   MultiPortalProofSubmitter: { root: FOUNDRY_OUT, rel: 'MultiPortalProofSubmitter.sol/MultiPortalProofSubmitter.json' },

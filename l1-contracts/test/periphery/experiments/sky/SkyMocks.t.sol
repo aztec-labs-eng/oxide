@@ -93,32 +93,44 @@ contract SkyMocksTest is Test {
     assertEq(usds.balanceOf(USER), assets);
   }
 
-  function test_converter_paysFromWhatItHoldsWithoutMinting() public {
+  function test_converter_burnsWhatItReceivesAndMintsTheOtherToken() public {
+    dai.addMinter(address(converter));
     usds.addMinter(address(converter));
     dai.mint(USER, 100e18);
     vm.startPrank(USER);
     dai.approve(address(converter), 100e18);
     converter.daiToUsds(USER, 100e18);
-    usds.approve(address(converter), 100e18);
-    converter.usdsToDai(USER, 100e18);
     vm.stopPrank();
 
-    assertEq(dai.balanceOf(USER), 100e18);
-    assertEq(dai.totalSupply(), 100e18);
-  }
+    assertEq(dai.balanceOf(USER), 0);
+    assertEq(usds.balanceOf(USER), 100e18);
+    assertEq(dai.balanceOf(address(converter)), 0, "the converter keeps no DAI");
+    assertEq(dai.balanceOf(converter.BURNED()), 100e18, "the converter burns the DAI it receives");
+    assertEq(converter.vatDai(), 0, "the converter keeps no internal balance");
 
-  function test_converter_mintsOnlyTheShortfall() public {
-    dai.addMinter(address(converter));
-    dai.mint(address(converter), 40e18);
-    usds.mint(USER, 100e18);
     vm.startPrank(USER);
     usds.approve(address(converter), 100e18);
     converter.usdsToDai(USER, 100e18);
     vm.stopPrank();
 
     assertEq(dai.balanceOf(USER), 100e18);
-    assertEq(dai.balanceOf(address(converter)), 0);
-    assertEq(dai.totalSupply(), 100e18);
+    assertEq(usds.balanceOf(USER), 0);
+    assertEq(usds.balanceOf(address(converter)), 0, "the converter keeps no USDS");
+    assertEq(usds.balanceOf(converter.BURNED()), 100e18, "the converter burns the USDS it receives");
+  }
+
+  function test_drip_mintsTheAccruedYieldOnDepositAndRedeem() public {
+    uint256 shares = _deposit(100e18);
+    sUsds.setRatePerSecond(ONE_PERCENT_PER_DAY);
+    vm.warp(block.timestamp + 1 days);
+    uint256 price = sUsds.pricePerShare();
+
+    _deposit(1e18);
+
+    assertEq(sUsds.rho(), block.timestamp, "a deposit drips");
+    assertEq(sUsds.chi(), price, "the drip keeps the price");
+    assertApproxEqAbs(usds.balanceOf(address(sUsds)), 101e18 + (shares * price) / WAD - 100e18, 1e9);
+    assertEq(sUsds.vatDai(), 0, "the drip keeps no internal balance");
   }
 
   function _deposit(uint256 _usdsAmount) internal returns (uint256 shares) {

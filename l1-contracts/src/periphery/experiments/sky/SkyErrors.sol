@@ -22,4 +22,10 @@ library SkyErrors {
   error SkyEscrow__ExecutorPortalMismatch();
   error SkyEscrow__ExecutorAssetMismatch();
   error SkyEscrow__NothingToMove();
+
+  error SkyEscrowSubsidy__FeedWithoutCode();
+  error SkyEscrowSubsidy__ExecutorWithoutCode();
+  error SkyEscrowSubsidy__CallerNotExecutor(address caller);
+  error SkyEscrowSubsidy__AlreadyRunInTransaction();
+  error SkyEscrowSubsidy__NothingExecuted();
 }

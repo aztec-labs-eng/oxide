@@ -4,9 +4,11 @@ import { type Hex, decodeFunctionData, encodeAbiParameters } from 'viem';
 import {
   type SkyEscrowArgs,
   SkyEscrowFactoryAbi,
+  SkyEscrowSubsidyAbi,
   SkyRoute,
   encodeSkyEscrowArgs,
   encodeSkyEscrowDeploy,
+  encodeSkyEscrowSubsidizedDeploy,
 } from './sky_savings.js';
 
 const args: SkyEscrowArgs = {
@@ -29,6 +31,12 @@ describe('Sky escrow args', () => {
   it('deploy and run the escrow they commit to', () => {
     const call = decodeFunctionData({ abi: SkyEscrowFactoryAbi, data: encodeSkyEscrowDeploy(args) });
     expect(call.functionName).toBe('deployAndExecute');
+    expect(call.args).toEqual([args]);
+  });
+
+  it('run the escrow they commit to through the subsidy', () => {
+    const call = decodeFunctionData({ abi: SkyEscrowSubsidyAbi, data: encodeSkyEscrowSubsidizedDeploy(args) });
+    expect(call.functionName).toBe('deployAndExecuteForSubsidy');
     expect(call.args).toEqual([args]);
   });
 });

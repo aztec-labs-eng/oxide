@@ -1,5 +1,6 @@
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
+import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster_calls.js';
 import {
   type EscrowWithdrawal,
   type EscrowWithdrawalArgs,
@@ -8,10 +9,24 @@ import {
 
 import type { Hex } from 'viem';
 
-import { type SkyEscrowArgs, type SkyRoute, encodeSkyEscrowArgs, encodeSkyEscrowDeploy } from './sky_savings.js';
+import {
+  type SkyEscrowArgs,
+  type SkyRoute,
+  encodeSkyEscrowArgs,
+  encodeSkyEscrowDeploy,
+  encodeSkyEscrowSubsidizedDeploy,
+} from './sky_savings.js';
 
 export interface SkyEscrowWithdrawalArgs extends Omit<EscrowWithdrawalArgs, 'plainWithdrawalExecutor'> {
   skyEscrowFactory: EthAddress;
+  /**
+   * The `SkyEscrowSubsidy` that subsidizes the transaction that moves funds from the escrow to the portal.
+   * If provided, the L1 operation calls the subsidy, which runs the escrow through the factory and pays the relayer a
+   * subsidy on top of `relayerTip`.
+   * If unset, the L1 operation calls the factory directly and the relayer gets only `relayerTip`.
+   * The escrow address is the same in both cases.
+   */
+  skyEscrowSubsidy?: EthAddress;
   route: SkyRoute;
   /** The secret hash of the deposit the escrow makes into the destination portal. */
   recipientCommitment: Hex;
@@ -27,7 +42,7 @@ export type SkyEscrowWithdrawal = EscrowWithdrawal<SkyEscrowArgs>;
 
 /** Builds the withdrawal to a counterfactual `SkyEscrow`, and the L1 operation that deploys it and runs its route. */
 export function buildSkyEscrowWithdrawal(args: SkyEscrowWithdrawalArgs): SkyEscrowWithdrawal {
-  return buildEscrowWithdrawal(
+  const withdrawal = buildEscrowWithdrawal(
     ({ nonce, recoveryCommitment }) => {
       const escrowArgs: SkyEscrowArgs = {
         route: args.route,
@@ -44,4 +59,13 @@ export function buildSkyEscrowWithdrawal(args: SkyEscrowWithdrawalArgs): SkyEscr
     },
     { args: { ...args, plainWithdrawalExecutor: args.withdrawalExecutor }, factory: args.skyEscrowFactory },
   );
+  if (!args.skyEscrowSubsidy) {
+    return withdrawal;
+  }
+  const l1Operation = {
+    ...withdrawal.l1Operation,
+    target: args.skyEscrowSubsidy,
+    calldata: Buffer.from(encodeSkyEscrowSubsidizedDeploy(withdrawal.escrowArgs).slice(2), 'hex'),
+  };
+  return { ...withdrawal, l1Operation, broadcast: broadcastL1Operation(args.broadcaster, l1Operation) };
 }
