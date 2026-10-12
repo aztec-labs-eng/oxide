@@ -83,7 +83,8 @@ export const PROTOCOL_V1 = {
   },
   /**
    * Boots the source rollup on the host's L1 and deploys the source deployment with the named portals. The result is
-   * what the source's manifest entry publishes.
+   * what the source's manifest entry publishes, and the JSON-RPC URL of the source node. The runner serves that URL
+   * until the node stops.
    */
   start: {
     params: z.strictObject({
@@ -96,12 +97,17 @@ export const PROTOCOL_V1 = {
       rollup: l1Address,
       registry: l1Address,
       portals: z.array(portalEntry).min(1).max(8),
+      nodeUrl: z.url({ protocol: /^https?$/ }).optional(),
     }),
   },
   /**
    * Gives each scenario's owner funds in the state that its recovery flow recovers from. A frozen-notes scenario gives
    * its owner settled notes, more than one proof can hold if the host asks. A withdrawal scenario burns
    * the funds to `recipient` with `relayerTip` for whoever settles it, and nobody finalizes it.
+   *
+   * A scenario that names an `owner` gives the funds to that Aztec address, which the runner holds no keys for. Its
+   * owner finds and recovers the funds with its own wallet, so the runner does not discover or recover them. A
+   * withdrawal scenario cannot name an owner: only its owner can burn the funds.
    */
   seed: {
     params: z.strictObject({
@@ -115,12 +121,14 @@ export const PROTOCOL_V1 = {
               amount: uint,
               /** The owner receives `amount` as this many notes, in as many transfers. */
               notes: z.number().int().min(1).max(64),
+              owner: bytes32.optional(),
             }),
             z.strictObject({
               id: label,
               portal: label,
               recovery: z.enum(['frozen-deposit', 'unprocessed-deposit']),
               amount: uint,
+              owner: bytes32.optional(),
             }),
             z.strictObject({
               id: label,
@@ -154,11 +162,17 @@ export const PROTOCOL_V1 = {
    * read of the frozen chain from `readFrom`. With `live-node`, the node keeps running and answers every later read.
    * With `snapshot`, the runner captures a snapshot of the frozen chain, stops the node, verifies the snapshot, and
    * serves it. Either way, the frozen chain must hold the archive that every frozen portal stored at the freeze.
+   * `frozenChain.url` is where a wallet reads the frozen chain: the node JSON-RPC URL with `live-node`, and the
+   * snapshot server URL with `snapshot`. The runner does not discover the notes of an outside owner.
    */
   capture: {
     params: z.strictObject({ readFrom: z.enum(READ_PATHS) }),
     result: z.strictObject({
-      frozenChain: z.strictObject({ archiveRoot: bytes32, checkpointNumber: uint }),
+      frozenChain: z.strictObject({
+        archiveRoot: bytes32,
+        checkpointNumber: uint,
+        url: z.url({ protocol: /^https?$/ }).optional(),
+      }),
       discovered: z.array(z.strictObject({ id: label, noteCount: z.number().int().nonnegative(), amount: uint })),
     }),
   },
@@ -187,7 +201,8 @@ export const PROTOCOL_V1 = {
    * Builds the L1 operations that recover one scenario's funds to `recipient`: one for each proof, when the funds need
    * more than one. Each operation pays `relayerTip` to `tipRecipient`. For a withdrawal, `recipient` and
    * `relayerTip` must be what the burn committed to. The runner proves with real proofs and reports what it
-   * encoded, so the host can check that both sides agree on the destination.
+   * encoded, so the host can check that both sides agree on the destination. The runner refuses a scenario that
+   * names an outside owner.
    */
   buildRecovery: {
     params: z.strictObject({ id: label, recipient: l1Address, relayerTip: uint, tipRecipient: l1Address }),
