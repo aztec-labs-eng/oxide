@@ -4,7 +4,17 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
-import type { Address, FeeValuesEIP1559, Hex, PublicClient, StateOverride } from 'viem';
+import {
+  type Address,
+  type FeeValuesEIP1559,
+  type Hex,
+  type PublicClient,
+  type StateOverride,
+  encodeFunctionData,
+  getAbiItem,
+  parseAbi,
+  toFunctionSelector,
+} from 'viem';
 
 import { readUsdPerEth, weiToUSD } from './eth_usd_price_feed.js';
 
@@ -28,6 +38,75 @@ export const MAX_FEE_HEADROOM_PERCENT = 100n;
  * that the operation pays to the sender cannot overflow it: revm clients (Reth, anvil) revert such a transfer.
  */
 export const SIMULATED_SENDER_BALANCE = 2n ** 128n;
+
+/**
+ * The `execute` of an `OperationExecutor` deployed before the executor priced the gas cost. It takes only `minPayout`.
+ * Manifest entries keep the executor that they were deployed with, so the relayer still calls this version.
+ */
+export const LEGACY_OPERATION_EXECUTOR_ABI = parseAbi([
+  'function execute(address _target, bytes _data, address _payoutToken, uint256 _minPayout) returns (uint256 payout)',
+]);
+
+/**
+ * The `execute` that an `OperationExecutor` deployment has:
+ * - `legacy`: `execute(target, data, payoutToken, minPayout)`.
+ * - `gas-to-cover`: `execute(target, data, payoutToken, minPayout, gasToCover, tokenWeiPerEth)`.
+ */
+export type OperationExecutorVersion = 'legacy' | 'gas-to-cover';
+
+/** Reads the `execute` version of the executor at `executor` from the function selectors in its code. */
+export async function readOperationExecutorVersion(
+  client: Pick<PublicClient, 'getCode'>,
+  executor: Address,
+): Promise<OperationExecutorVersion> {
+  const code = (await client.getCode({ address: executor }))?.toLowerCase() ?? '0x';
+  const has = (abi: typeof OperationExecutorAbi | typeof LEGACY_OPERATION_EXECUTOR_ABI) =>
+    code.includes(toFunctionSelector(getAbiItem({ abi, name: 'execute' })).slice(2));
+  if (has(OperationExecutorAbi)) {
+    return 'gas-to-cover';
+  }
+  if (has(LEGACY_OPERATION_EXECUTOR_ABI)) {
+    return 'legacy';
+  }
+  throw new Error(`no OperationExecutor execute function in the code at ${executor}`);
+}
+
+/** The arguments of `execute` that only the `gas-to-cover` executor takes. */
+export interface ExecuteGasCostArgs {
+  gasToCover: bigint;
+  tokenWeiPerEth: bigint;
+}
+
+/** No gas to cover, so the executor checks only the `minPayout` argument. */
+export const NO_EXECUTE_GAS_COST: ExecuteGasCostArgs = { gasToCover: 0n, tokenWeiPerEth: 0n };
+
+/**
+ * `execute` calldata for an executor of `version`. A `legacy` executor cannot check a gas cost, so it requires
+ * `NO_EXECUTE_GAS_COST`: give its floor in `minPayout`.
+ */
+export function encodeOperationExecute(
+  version: OperationExecutorVersion,
+  operation: { target: Address; calldata: Hex; payoutToken: Address },
+  minPayout: bigint,
+  gasCostArgs: ExecuteGasCostArgs = NO_EXECUTE_GAS_COST,
+): Hex {
+  const { target, calldata, payoutToken } = operation;
+  if (version === 'legacy') {
+    if (gasCostArgs.gasToCover !== 0n || gasCostArgs.tokenWeiPerEth !== 0n) {
+      throw new Error('a legacy OperationExecutor takes no gas cost; give the floor in minPayout');
+    }
+    return encodeFunctionData({
+      abi: LEGACY_OPERATION_EXECUTOR_ABI,
+      functionName: 'execute',
+      args: [target, calldata, payoutToken, minPayout],
+    });
+  }
+  return encodeFunctionData({
+    abi: OperationExecutorAbi,
+    functionName: 'execute',
+    args: [target, calldata, payoutToken, minPayout, gasCostArgs.gasToCover, gasCostArgs.tokenWeiPerEth],
+  });
+}
 
 /** The block that prices a quote: its fee values, its simulations and its gas estimate. */
 export interface L1OperationQuoteBlock {
@@ -69,6 +148,8 @@ export async function estimateL1OperationFeeValues(
 export interface SimulateL1OperationArgs {
   /** The `OperationExecutor` that the operation goes through. */
   executor: Address;
+  /** The `execute` version of `executor`. Default to `gas-to-cover`. */
+  executorVersion?: OperationExecutorVersion;
   /** The account that sends the transaction. The simulation gives it `SIMULATED_SENDER_BALANCE`. */
   sender: Address;
   operation: { target: Address; calldata: Hex; payoutToken: Address };
@@ -93,7 +174,8 @@ export async function simulateL1Operation(
   client: Pick<PublicClient, 'getBlock' | 'simulateBlocks'>,
   args: SimulateL1OperationArgs,
 ) {
-  const { executor, sender, operation, feeValues, minPayout = 0n, stateOverrides = [] } = args;
+  const { executor, executorVersion = 'gas-to-cover', sender, operation, feeValues, minPayout = 0n } = args;
+  const { stateOverrides = [] } = args;
   const quoteBlock = args.quoteBlock ?? (await client.getBlock({ blockTag: 'latest' }));
   const baseFeePerGas = baseFeeOf(quoteBlock);
   const [block] = await client.simulateBlocks({
@@ -106,9 +188,7 @@ export async function simulateL1Operation(
         calls: [
           {
             to: executor,
-            abi: OperationExecutorAbi,
-            functionName: 'execute',
-            args: [operation.target, operation.calldata, operation.payoutToken, minPayout, 0n, 0n],
+            ...executeCall(executorVersion, operation, minPayout),
             from: sender,
             ...feeValues,
           },
@@ -132,8 +212,25 @@ export async function simulateL1Operation(
 }
 
 /**
+ * The gas cost that the relayer requires before it sends an operation. A `gas-to-cover` executor prices the gas at the
+ * gas price that the transaction pays, so the relayer decides at the quote price. A `legacy` executor requires a fixed
+ * `minPayout`, so the relayer sets it to the gas at `maxFeePerGas`, which the transaction never exceeds.
+ */
+export function relayerGasCost(
+  version: OperationExecutorVersion,
+  gasToCover: bigint,
+  quoteBlock: L1OperationQuoteBlock,
+  feeValues: FeeValuesEIP1559,
+  tokenWeiPerEth: bigint,
+): bigint {
+  return version === 'legacy'
+    ? gasCostInToken(gasToCover, feeValues.maxFeePerGas, tokenWeiPerEth)
+    : gasCostAtQuotePrice(gasToCover, quoteBlock, feeValues, tokenWeiPerEth);
+}
+
+/**
  * The least payout for which the relayer executes `operation` now: its gas at the quote price, the base fee of the
- * latest block plus the tip. The relayer accepts only an operation whose `payoutToken` is the 18-decimal USD underlying
+ * latest block plus the tip. For a `legacy` executor, its gas at `maxFeePerGas`. The relayer accepts only an operation whose `payoutToken` is the 18-decimal USD underlying
  * of its portal, so `minPayout` is an amount of that token.
  *
  * Requires `payout` in the simulation so an inner failure cannot reduce the gas cost. Throws on simulation failure.
@@ -161,8 +258,34 @@ export async function quoteL1Operation(
     gasUsed: result.gasUsed,
     baseFeePerGas: result.baseFeePerGas,
     usdPerEth,
-    minPayout: gasCostAtQuotePrice(result.gasToCover, quoteBlock, feeValues, weiToUSD(WEI_PER_ETH, usdPerEth)),
+    minPayout: relayerGasCost(
+      args.executorVersion ?? 'gas-to-cover',
+      result.gasToCover,
+      quoteBlock,
+      feeValues,
+      weiToUSD(WEI_PER_ETH, usdPerEth),
+    ),
   };
+}
+
+/** The `execute` call that `simulateL1Operation` makes, with no gas cost. */
+function executeCall(
+  version: OperationExecutorVersion,
+  operation: SimulateL1OperationArgs['operation'],
+  minPayout: bigint,
+) {
+  const { target, calldata, payoutToken } = operation;
+  return version === 'legacy'
+    ? ({
+        abi: LEGACY_OPERATION_EXECUTOR_ABI,
+        functionName: 'execute',
+        args: [target, calldata, payoutToken, minPayout],
+      } as const)
+    : ({
+        abi: OperationExecutorAbi,
+        functionName: 'execute',
+        args: [target, calldata, payoutToken, minPayout, 0n, 0n],
+      } as const);
 }
 
 function baseFeeOf(block: L1OperationQuoteBlock): bigint {

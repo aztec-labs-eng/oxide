@@ -3,7 +3,13 @@ import { type Logger, createLogger } from '@aztec-labs/foundation/log';
 import { RunningPromise } from '@aztec-labs/foundation/running-promise';
 
 import { ErrorsAbi, IFPCFunderAbi, OperationExecutorAbi } from '@oxide/l1-contracts';
-import { SIMULATED_SENDER_BALANCE, UINT256_EXTRA_CALLDATA_GAS } from '@oxide/oxide-client/l1_operation_quote.js';
+import {
+  LEGACY_OPERATION_EXECUTOR_ABI,
+  type OperationExecutorVersion,
+  SIMULATED_SENDER_BALANCE,
+  UINT256_EXTRA_CALLDATA_GAS,
+  encodeOperationExecute,
+} from '@oxide/oxide-client/l1_operation_quote.js';
 
 import { type Hex, type PublicClient, encodeFunctionData } from 'viem';
 
@@ -17,6 +23,8 @@ export interface FpcFunderCallerConfig {
   fpcFunder: EthAddress;
   /** OperationExecutor the call is wrapped in, so a raced call reverts on its payout floor. */
   executor: EthAddress;
+  /** The `execute` version of `executor`. */
+  executorVersion: OperationExecutorVersion;
   client: PublicClient;
   l1TxQueue: Pick<L1TxQueue, 'enqueue' | 'address' | 'maxFeePerGasCap'>;
   priceOracle: ChainlinkPriceOracle;
@@ -174,39 +182,42 @@ export class FpcFunderCaller {
     return this.config.fpcFunder.toString().toLowerCase();
   }
 
-  /** `executor.execute(funder, swapAndDepositAsFeeJuice, inputToken, minPayout, 0, 0)` calldata: no gas cost. */
+  /** `executor.execute(funder, swapAndDepositAsFeeJuice, inputToken, minPayout)` calldata: no gas cost. */
   private executeCalldata(inputToken: EthAddress, minPayout: bigint): Hex {
-    return encodeFunctionData({
-      abi: OperationExecutorAbi,
-      functionName: 'execute',
-      args: [
-        this.config.fpcFunder.toString(),
-        encodeFunctionData({ abi: IFPCFunderAbi, functionName: 'swapAndDepositAsFeeJuice' }),
-        inputToken.toString(),
-        minPayout,
-        0n,
-        0n,
-      ],
-    });
+    return encodeOperationExecute(this.config.executorVersion, this.operation(inputToken), minPayout);
+  }
+
+  private operation(inputToken: EthAddress) {
+    return {
+      target: this.config.fpcFunder.toString(),
+      calldata: encodeFunctionData({ abi: IFPCFunderAbi, functionName: 'swapAndDepositAsFeeJuice' }),
+      payoutToken: inputToken.toString(),
+    };
   }
 
   private async quotePayout(inputToken: EthAddress): Promise<bigint> {
     const sender = this.config.l1TxQueue.address;
-    const { result } = await this.config.client.simulateContract({
-      abi: [...OperationExecutorAbi, ...ErrorsAbi],
+    const { target, calldata, payoutToken } = this.operation(inputToken);
+    const call = {
       address: this.config.executor.toString(),
-      functionName: 'execute',
-      args: [
-        this.config.fpcFunder.toString(),
-        encodeFunctionData({ abi: IFPCFunderAbi, functionName: 'swapAndDepositAsFeeJuice' }),
-        inputToken.toString(),
-        0n,
-        0n,
-        0n,
-      ],
       account: sender,
       // A random key, used when submission is disabled, holds no ETH.
       stateOverride: [{ address: sender, balance: SIMULATED_SENDER_BALANCE }],
+    };
+    if (this.config.executorVersion === 'legacy') {
+      const { result } = await this.config.client.simulateContract({
+        ...call,
+        abi: [...LEGACY_OPERATION_EXECUTOR_ABI, ...ErrorsAbi],
+        functionName: 'execute',
+        args: [target, calldata, payoutToken, 0n],
+      });
+      return result;
+    }
+    const { result } = await this.config.client.simulateContract({
+      ...call,
+      abi: [...OperationExecutorAbi, ...ErrorsAbi],
+      functionName: 'execute',
+      args: [target, calldata, payoutToken, 0n, 0n, 0n],
     });
     return result;
   }

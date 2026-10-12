@@ -2,15 +2,18 @@ import type { EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { type Logger, createLogger } from '@aztec-labs/foundation/log';
 import { DateProvider } from '@aztec-labs/foundation/timer';
 
-import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import {
+  type ExecuteGasCostArgs,
   type L1OperationQuoteBlock,
+  NO_EXECUTE_GAS_COST,
+  type OperationExecutorVersion,
   SIMULATED_SENDER_BALANCE,
   type SimulateL1OperationArgs,
   UINT256_EXTRA_CALLDATA_GAS,
   WEI_PER_ETH,
+  encodeOperationExecute,
   estimateL1OperationFeeValues,
-  gasCostAtQuotePrice,
+  relayerGasCost,
   simulateL1Operation,
 } from '@oxide/oxide-client/l1_operation_quote.js';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -20,7 +23,6 @@ import {
   type Hex,
   type PublicClient,
   type TransactionReceipt,
-  encodeFunctionData,
   erc20Abi,
 } from 'viem';
 
@@ -39,6 +41,8 @@ const MAX_REVERT_BACKOFF_MS = 15 * 60_000;
 export interface L1OperationSubmitterDeps {
   /** OperationExecutor deployment the relayer executes through. */
   executor: EthAddress;
+  /** The `execute` version of `executor`. A deployment keeps the executor that it was deployed with. */
+  executorVersion: OperationExecutorVersion;
   client: PublicClient;
   l1TxQueue: Pick<L1TxQueue, 'enqueue' | 'address' | 'maxFeePerGasCap'>;
   store: StateStore;
@@ -182,6 +186,7 @@ export class L1OperationSubmitter {
 
     const quote: SimulateL1OperationArgs = {
       executor: this.deps.executor.toString(),
+      executorVersion: this.deps.executorVersion,
       sender: this.deps.l1TxQueue.address,
       operation: {
         target: operation.target.toString(),
@@ -207,32 +212,36 @@ export class L1OperationSubmitter {
       return { kind: 'blocked', listed };
     }
 
-    const { gasLimit, gasCostArgs, quotedGasCost } = await this.#price(quote, payout, quoteBlock);
+    const { gasLimit, minPayout, gasCostArgs, quotedGasCost } = await this.#price(quote, payout, quoteBlock);
     if (payout < quotedGasCost) {
       return { kind: 'unprofitable', payout, gasCost: quotedGasCost };
     }
 
-    // The executor prices the gas to cover at the gas price the tx pays, so the sent `minPayout` is 0. The gas cost at
-    // the quote price only decides whether to send.
-    return { kind: 'send', data: encodeExecute(quote.operation, 0n, gasCostArgs), payout, gasLimit, feeValues };
+    const data = encodeOperationExecute(this.deps.executorVersion, quote.operation, minPayout, gasCostArgs);
+    return { kind: 'send', data, payout, gasLimit, feeValues };
   }
 
   /**
-   * Returns the gas limit, the `execute` arguments of the gas cost, and the gas cost at the quote price. The executor
-   * prices `gasToCover`, the gas used after refunds, at the gas price the tx pays. The relayer decides at the price the
-   * tx pays if the base fee holds: the base fee of the quote block plus the tip. Both calls require the quoted
-   * `payout`, so an inner failure cannot produce a cheaper run.
+   * Returns the gas limit, the sent `minPayout` and gas cost arguments, and the gas cost that decides whether to send.
+   * Both calls require the quoted `payout`, so an inner failure cannot produce a cheaper run.
+   *
+   * - A `gas-to-cover` executor prices `gasToCover`, the gas used after refunds, at the gas price the tx pays, so the
+   *   sent `minPayout` is 0. The relayer decides at the price the tx pays if the base fee holds: the base fee of the
+   *   quote block plus the tip.
+   * - A `legacy` executor checks only `minPayout`, so the relayer sends the gas at `maxFeePerGas` as `minPayout` and
+   *   decides at that cost.
    */
   async #price(
     quote: SimulateL1OperationArgs,
     payout: bigint,
     quoteBlock: L1OperationQuoteBlock,
-  ): Promise<{ gasLimit: bigint; gasCostArgs: GasCostArgs; quotedGasCost: bigint }> {
+  ): Promise<{ gasLimit: bigint; minPayout: bigint; gasCostArgs: ExecuteGasCostArgs; quotedGasCost: bigint }> {
+    const { executorVersion } = this.deps;
     const estimatedGas = await this.deps.client.estimateGas({
       blockNumber: quoteBlock.number,
       account: quote.sender,
       to: quote.executor,
-      data: encodeExecute(quote.operation, payout, NO_GAS_COST),
+      data: encodeOperationExecute(executorVersion, quote.operation, payout),
       maxFeePerGas: quote.feeValues.maxFeePerGas,
       maxPriorityFeePerGas: quote.feeValues.maxPriorityFeePerGas,
       stateOverride: [{ address: quote.sender, balance: SIMULATED_SENDER_BALANCE }],
@@ -240,7 +249,7 @@ export class L1OperationSubmitter {
     // The sent `gasToCover` and `tokenWeiPerEth` are nonzero.
     const gasLimit = estimatedGas + 2n * UINT256_EXTRA_CALLDATA_GAS;
     if (this.deps.allowUnprofitable) {
-      return { gasLimit, gasCostArgs: NO_GAS_COST, quotedGasCost: 0n };
+      return { gasLimit, minPayout: 0n, gasCostArgs: NO_EXECUTE_GAS_COST, quotedGasCost: 0n };
     }
     const gasSimulation = await simulateL1Operation(this.deps.client, { ...quote, minPayout: payout });
     if (gasSimulation.status === 'failure') {
@@ -248,11 +257,11 @@ export class L1OperationSubmitter {
     }
     const { gasToCover } = gasSimulation;
     const tokenWeiPerEth = await this.deps.priceOracle.weiToUSD(WEI_PER_ETH);
-    return {
-      gasLimit,
-      gasCostArgs: { gasToCover, tokenWeiPerEth },
-      quotedGasCost: gasCostAtQuotePrice(gasToCover, quoteBlock, quote.feeValues, tokenWeiPerEth),
-    };
+    const quotedGasCost = relayerGasCost(executorVersion, gasToCover, quoteBlock, quote.feeValues, tokenWeiPerEth);
+    if (executorVersion === 'legacy') {
+      return { gasLimit, minPayout: quotedGasCost, gasCostArgs: NO_EXECUTE_GAS_COST, quotedGasCost };
+    }
+    return { gasLimit, minPayout: 0n, gasCostArgs: { gasToCover, tokenWeiPerEth }, quotedGasCost };
   }
 
   /**
@@ -578,34 +587,6 @@ export class L1OperationSubmitter {
   #now(): Date {
     return this.dateProvider.nowAsDate();
   }
-}
-
-/** The `execute` arguments of the gas cost. The executor prices `gasToCover` at the gas price the tx pays. */
-interface GasCostArgs {
-  gasToCover: bigint;
-  tokenWeiPerEth: bigint;
-}
-
-/** No gas to cover, so the executor checks only the `minPayout` argument. */
-const NO_GAS_COST: GasCostArgs = { gasToCover: 0n, tokenWeiPerEth: 0n };
-
-function encodeExecute(
-  operation: SimulateL1OperationArgs['operation'],
-  minPayout: bigint,
-  gasCostArgs: GasCostArgs,
-): Hex {
-  return encodeFunctionData({
-    abi: OperationExecutorAbi,
-    functionName: 'execute',
-    args: [
-      operation.target,
-      operation.calldata,
-      operation.payoutToken,
-      minPayout,
-      gasCostArgs.gasToCover,
-      gasCostArgs.tokenWeiPerEth,
-    ],
-  });
 }
 
 function errMessage(err: unknown): string {

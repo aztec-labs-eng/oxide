@@ -4,6 +4,8 @@ import { type DateProvider, TestDateProvider } from '@aztec-labs/foundation/time
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import {
+  LEGACY_OPERATION_EXECUTOR_ABI,
+  type OperationExecutorVersion,
   SIMULATED_SENDER_BALANCE,
   UINT256_EXTRA_CALLDATA_GAS,
   WEI_PER_ETH,
@@ -161,6 +163,7 @@ function buildSubmitter(
     balance?: () => Promise<bigint>;
     telemetry?: RelayerTelemetry;
     withdrawalCompletion?: WithdrawalCompletion;
+    executorVersion?: OperationExecutorVersion;
   } = {},
 ) {
   const l1 = fakeSender({
@@ -183,6 +186,7 @@ function buildSubmitter(
   );
   const submitter = new L1OperationSubmitter({
     executor: EXECUTOR,
+    executorVersion: overrides.executorVersion ?? 'gas-to-cover',
     client: l1.client,
     l1TxQueue: l1.l1TxQueue,
     store,
@@ -250,6 +254,64 @@ describe('L1OperationSubmitter', () => {
         minPayout: 0n,
         gasToCover: GAS_TO_COVER,
         tokenWeiPerEth: WEI_PER_ETH,
+      });
+    });
+  });
+
+  describe('with a legacy executor', () => {
+    // The relayer's fee ceiling: twice the base fee of 3 plus the tip of 1. The quote price is 4.
+    const feeValues = { maxFeePerGas: 4n, maxPriorityFeePerGas: 1n };
+    const MAX_FEE_PER_GAS = 7n;
+
+    it('sends the four-argument execute with the gas at the fee ceiling as its minimum payout', async () => {
+      await withStore(async store => {
+        const payout = GAS_TO_COVER * MAX_FEE_PER_GAS;
+        const quote = jest.fn((_request: unknown) => Promise.resolve({ status: 'success' as const, result: payout }));
+        const { submitter, estimateGas, sendTransaction } = buildSubmitter(store, {
+          executorVersion: 'legacy',
+          feeValues,
+          quote,
+        });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, deferred: 0 });
+
+        // Both simulations and the estimate call the legacy `execute`.
+        for (const [request] of quote.mock.calls) {
+          const call = (request as { blocks: Array<{ calls: Array<{ abi: unknown; args: readonly unknown[] }> }> })
+            .blocks[0].calls[0];
+          expect(call.abi).toBe(LEGACY_OPERATION_EXECUTOR_ABI);
+          expect(call.args).toHaveLength(4);
+        }
+        const estimate = decodeFunctionData({
+          abi: LEGACY_OPERATION_EXECUTOR_ABI,
+          data: (estimateGas.mock.calls[0][0] as { data: Hex }).data,
+        });
+        expect(estimate.args[3]).toBe(payout);
+
+        const sent = decodeFunctionData({
+          abi: LEGACY_OPERATION_EXECUTOR_ABI,
+          data: sendTransaction.mock.calls[0][0].data as Hex,
+        });
+        const [target, calldata, payoutToken, minPayout] = sent.args;
+        expect([target.toLowerCase(), calldata, payoutToken.toLowerCase(), minPayout]).toEqual([
+          TARGET.toString().toLowerCase(),
+          `0x${CALLDATA.toString('hex')}`,
+          PAYOUT_TOKEN.toString().toLowerCase(),
+          payout,
+        ]);
+      });
+    });
+
+    it('defers a payout that covers the gas at the quote price but not at the fee ceiling', async () => {
+      await withStore(async store => {
+        const { submitter, sendTransaction } = buildSubmitter(store, {
+          executorVersion: 'legacy',
+          feeValues,
+          quote: () => Promise.resolve({ status: 'success' as const, result: GAS_TO_COVER * MAX_FEE_PER_GAS - 1n }),
+        });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 0, deferred: 1 });
+        expect(sendTransaction).not.toHaveBeenCalled();
       });
     });
   });

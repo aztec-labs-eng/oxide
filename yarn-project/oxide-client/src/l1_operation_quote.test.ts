@@ -1,13 +1,18 @@
 import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { describe, expect, it, jest } from '@jest/globals';
-import type { Address, PublicClient } from 'viem';
+import { type Address, type Hex, type PublicClient, getAbiItem, toFunctionSelector } from 'viem';
 
 import { priceFeedForChainId } from './eth_usd_price_feed.js';
+import { OperationExecutorAbi } from '@oxide/l1-contracts';
+
 import {
+  LEGACY_OPERATION_EXECUTOR_ABI,
   SIMULATED_SENDER_BALANCE,
+  encodeOperationExecute,
   estimateL1OperationFeeValues,
   quoteL1Operation,
+  readOperationExecutorVersion,
   simulateL1Operation,
 } from './l1_operation_quote.js';
 
@@ -169,8 +174,48 @@ describe('quoteL1Operation', () => {
     });
   });
 
+  it('prices the gas of a legacy executor at the fee ceiling, and calls its four-argument execute', async () => {
+    const { client, simulateBlocks } = fakeClient({ status: 'success', result: 9n, gasUsed: 120_000n, logs: [] });
+    const quote = await quoteL1Operation(client, { ...args, executorVersion: 'legacy' });
+
+    const [request] = simulateBlocks.mock.calls[0] as [Record<string, any>];
+    expect(request.blocks[0].calls[0].abi).toBe(LEGACY_OPERATION_EXECUTOR_ABI);
+    expect(request.blocks[0].calls[0].args).toEqual([OPERATION.target, OPERATION.calldata, OPERATION.payoutToken, 9n]);
+    // 120,768 gas to cover at the 3.1 gwei fee ceiling and 3,000 USD/ETH.
+    expect(quote.minPayout).toBe(1_123_142_400_000_000_000n);
+  });
+
   it('throws when the simulation fails', async () => {
     const { client } = fakeClient({ status: 'failure', error: new Error('payout too low') });
     await expect(quoteL1Operation(client, args)).rejects.toThrow('L1 operation simulation failed: payout too low');
+  });
+});
+
+describe('readOperationExecutorVersion', () => {
+  const selector = (abi: typeof OperationExecutorAbi | typeof LEGACY_OPERATION_EXECUTOR_ABI) =>
+    toFunctionSelector(getAbiItem({ abi, name: 'execute' })).slice(2);
+  const clientWithCode = (code: Hex | undefined) =>
+    ({ getCode: () => Promise.resolve(code) }) as unknown as Pick<PublicClient, 'getCode'>;
+
+  it('reads the version from the execute selector in the code', async () => {
+    await expect(
+      readOperationExecutorVersion(clientWithCode(`0x6080${selector(OperationExecutorAbi)}00`), EXECUTOR),
+    ).resolves.toBe('gas-to-cover');
+    await expect(
+      readOperationExecutorVersion(clientWithCode(`0x6080${selector(LEGACY_OPERATION_EXECUTOR_ABI)}00`), EXECUTOR),
+    ).resolves.toBe('legacy');
+  });
+
+  it('throws when the code has no execute', async () => {
+    await expect(readOperationExecutorVersion(clientWithCode(undefined), EXECUTOR)).rejects.toThrow(/no OperationExecutor/);
+    await expect(readOperationExecutorVersion(clientWithCode('0x6080'), EXECUTOR)).rejects.toThrow(/no OperationExecutor/);
+  });
+});
+
+describe('encodeOperationExecute', () => {
+  it('refuses a gas cost for a legacy executor', () => {
+    expect(() => encodeOperationExecute('legacy', OPERATION, 1n, { gasToCover: 1n, tokenWeiPerEth: 1n })).toThrow(
+      /legacy OperationExecutor takes no gas cost/,
+    );
   });
 });

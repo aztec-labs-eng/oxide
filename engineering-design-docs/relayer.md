@@ -115,6 +115,15 @@ A subsidy pays for gas at `tx.gasprice`, so the payout at inclusion is not the q
 
 Thus the send uses `minPayout = 0`, and the gas cost from `gasToCover` makes sure that the payout covers the gas.
 
+### Older executors
+
+A manifest entry keeps the `OperationExecutor` that it was deployed with. An executor deployed before the gas cost argument has `execute(target, data, payoutToken, minPayout)`, and it checks only `minPayout`. At startup, the relayer reads the `execute` selector in the code of each entry's executor. For an older executor, the relayer:
+- calls the four-argument `execute` in each step,
+- sends `minPayout = gasToCover × maxFeePerGas`, because `tx.gasprice` is never more than `maxFeePerGas`,
+- sends the operation only when `payout` covers that `minPayout`.
+
+Thus the relayer does not lose money on an older entry, but it defers more subsidized operations there than on a new entry.
+
 ### Where the profit comes from
 
 - `profit = payout − gasUsed × tx.gasprice`

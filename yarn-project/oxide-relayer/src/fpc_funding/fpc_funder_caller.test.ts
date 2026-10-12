@@ -2,7 +2,12 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import type { Logger } from '@aztec-labs/foundation/log';
 
 import { IFPCFunderAbi, OperationExecutorAbi } from '@oxide/l1-contracts';
-import { SIMULATED_SENDER_BALANCE, UINT256_EXTRA_CALLDATA_GAS } from '@oxide/oxide-client/l1_operation_quote.js';
+import {
+  LEGACY_OPERATION_EXECUTOR_ABI,
+  type OperationExecutorVersion,
+  SIMULATED_SENDER_BALANCE,
+  UINT256_EXTRA_CALLDATA_GAS,
+} from '@oxide/oxide-client/l1_operation_quote.js';
 
 import { describe, expect, it, jest } from '@jest/globals';
 import { type Hex, type PublicClient, decodeFunctionData } from 'viem';
@@ -37,6 +42,7 @@ function buildCaller(
     gasLimit?: bigint;
     maxFeePerGasCap?: bigint;
     logger?: Logger;
+    executorVersion?: OperationExecutorVersion;
   } = {},
 ) {
   const quote = overrides.quote ?? (() => Promise.resolve({ result: BOUNTY }));
@@ -70,6 +76,7 @@ function buildCaller(
   const caller = FpcFunderCaller.create({
     fpcFunder: FUNDER,
     executor: EXECUTOR,
+    executorVersion: overrides.executorVersion ?? 'gas-to-cover',
     client,
     l1TxQueue,
     priceOracle: identityOracle,
@@ -114,6 +121,21 @@ describe('FpcFunderCaller', () => {
     expect(minPayout).toBe(100_000n + UINT256_EXTRA_CALLDATA_GAS);
     expect([gasToCover, tokenWeiPerEth]).toEqual([0n, 0n]);
     expect(request.gas).toBe(100_000n + UINT256_EXTRA_CALLDATA_GAS);
+  });
+
+  it('calls the four-argument execute of a legacy executor', async () => {
+    const { caller, sendTransaction, simulateContract } = buildCaller({ executorVersion: 'legacy' });
+
+    await caller.runOnce();
+
+    const [quote] = simulateContract.mock.calls[0] as unknown as [{ args: readonly unknown[] }];
+    expect(quote.args).toHaveLength(4);
+    const [request] = sendTransaction.mock.calls[0] as unknown as [{ data: Hex }];
+    const decoded = decodeFunctionData({ abi: LEGACY_OPERATION_EXECUTOR_ABI, data: request.data });
+    const [target, , payoutToken, minPayout] = decoded.args;
+    expect(EthAddress.fromString(target).equals(FUNDER)).toBe(true);
+    expect(EthAddress.fromString(payoutToken).equals(TOKEN)).toBe(true);
+    expect(minPayout).toBe(100_000n + UINT256_EXTRA_CALLDATA_GAS);
   });
 
   it('estimates gas against a zero floor', async () => {
