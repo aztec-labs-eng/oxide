@@ -306,7 +306,13 @@ export class SourceRunner {
       scenario.deposit = await scenario.portal.depositFor(scenario.owner, scenario.amount);
       await rollup.closeInboxCheckpointFor(scenario.deposit.messageLeafIndex);
     }
-    return { scenarios: seeded.map(s => ({ id: s.id, owner: bytes32(s.owner) })) };
+    return {
+      scenarios: seeded.map(s => ({
+        id: s.id,
+        owner: bytes32(s.owner),
+        ...(s.recovery === 'frozen-notes' ? { sender: bytes32(sender) } : {}),
+      })),
+    };
   }
 
   /** Freezes the portal from a fresh L1 account that is not the portal owner. */
