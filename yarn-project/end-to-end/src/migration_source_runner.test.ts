@@ -1,6 +1,7 @@
 // Runs the source runner of this checkout over its protocol, the way a later release drives it in the inter-rollup
 // migration tests. Each recovery that the runner builds goes to L1, and the test checks the token movements.
-import { EthAddress } from '@aztec/aztec.js/addresses';
+import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { EthCheatCodes, startAnvil } from '@aztec/ethereum/test';
 import { TestDateProvider } from '@aztec/foundation/timer';
 
@@ -80,9 +81,13 @@ describe('migration_source_runner', () => {
       const registry = start.registry as Address;
       const portal = start.portals[0].portal as Address;
       const underlying = start.portals[0].underlying as Address;
+      const node = createAztecNodeClient(start.nodeUrl!);
+      expect(await node.getBlockNumber()).toBeGreaterThan(0);
 
       const withdrawalRecipient = EthAddress.random().toString();
-      await runner.call(
+      // An owner that the runner holds no keys for, as a wallet that seeds its own user names it.
+      const outsideOwner = (await AztecAddress.random()).toString();
+      const seed = await runner.call(
         'seed',
         {
           scenarios: [
@@ -97,10 +102,19 @@ describe('migration_source_runner', () => {
               recipient: withdrawalRecipient,
               relayerTip: String(TIP),
             },
+            {
+              id: 'outside-owner',
+              portal: 'usdc',
+              recovery: 'frozen-notes',
+              amount: String(AMOUNT),
+              notes: 1,
+              owner: outsideOwner,
+            },
           ],
         },
         CALL_TIMEOUT,
       );
+      expect(seed.scenarios).toContainEqual({ id: 'outside-owner', owner: outsideOwner });
 
       // The cutover: the Registry owner adds another rollup, so the source rollup is no longer canonical and anyone
       // can freeze the portal.
@@ -122,6 +136,11 @@ describe('migration_source_runner', () => {
       await runner.call('freeze', { portal: 'usdc' }, CALL_TIMEOUT);
       const capture = await runner.call('capture', { readFrom: 'live-node' }, CALL_TIMEOUT);
       expect(capture.discovered).toEqual([{ id: 'frozen-notes', noteCount: 2, amount: String(AMOUNT) }]);
+      expect(capture.frozenChain.url).toBe(start.nodeUrl);
+      const outsideRecovery = { id: 'outside-owner', recipient: withdrawalRecipient, relayerTip: '0' };
+      await expect(
+        runner.call('buildRecovery', { ...outsideRecovery, tipRecipient: withdrawalRecipient }, CALL_TIMEOUT),
+      ).rejects.toThrow(/outside owner/);
       const pending = { portal: 'usdc', amount: String(AMOUNT), recipient: withdrawalRecipient.toLowerCase() };
       expect((await runner.call('detectWithdrawals', {}, CALL_TIMEOUT)).withdrawals).toEqual([
         expect.objectContaining({ ...pending, relayerTip: String(TIP), settled: false }),
