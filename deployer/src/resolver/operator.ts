@@ -242,15 +242,16 @@ export function readOperatorImage(args: string[]): void {
   requireValue(
     imageRecord.environment === environment &&
       imageRecord.operatorId === id &&
-      imageRecord.sourceCommit === cleanCommit() &&
       JSON.stringify(imageRecord.resolverPin) === JSON.stringify(resolverPins()),
-    'resolver image record was not built from this checkout for this operator',
+    'resolver image record is not for this operator or these verifier pins',
   );
   const image = record(imageRecord.image, 'resolver image');
-  stringField(image.digest, 'resolver image digest', /^sha256:[a-f0-9]{64}$/);
-  writeJson(path.join(directory, 'resolver-image.json'), image);
+  const digest = stringField(image.digest, 'resolver image digest', imageDigestPattern);
+  const sourceCommit = cleanCommit();
+  const push = findImagePush(bucket, environment, id, digest, sourceCommit);
+  writeJson(path.join(directory, 'resolver-image.json'), { ...image, sourceCommit });
   writeJson(path.join(directory, 'image-ref.json'), ref);
-  console.log(JSON.stringify({ image: image.image, ref }, null, 2));
+  console.log(JSON.stringify({ image: image.image, ref, push }, null, 2));
 }
 
 const metadataAbi = parseAbi([
@@ -579,6 +580,28 @@ export function publishOperatorBootstrap(args: string[]): void {
   console.log(JSON.stringify(publishCatalogJson(bucket, environment, `${unitDirectory('operator', id)}/bootstrap`, value), null, 2));
 }
 
+const imageDigestPattern = /^sha256:[a-f0-9]{64}$/;
+
+// The identity of a published resolver image is what runs: the pinned URI, its digest and the verifier pins.
+// Two builds of the same bytes produce the same record and the same reference, so an operator whose image did not
+// change keeps its revision. Who built it, when, and under which ECR tag is evidence beside it (a push note).
+export function operatorImageRecord(environment: string, id: string, image: Json, resolverPin: unknown): Json {
+  const digest = stringField(image.digest, 'resolver image digest', imageDigestPattern);
+  const uri = stringField(image.image, 'resolver image URI');
+  requireValue(uri.endsWith(`@${digest}`), 'resolver image URI is not pinned by its digest');
+  return {
+    environment,
+    operatorId: id,
+    image: { image: uri, digest, configDigest: image.configDigest ?? null },
+    resolverPin,
+    proofSmoke: 'linux/amd64 passed',
+  };
+}
+
+function imagePushDirectory(id: string): string {
+  return `${unitDirectory('operator', id)}/image-pushes`;
+}
+
 // publish_operator_image IMAGE_JSON BUCKET ENVIRONMENT OPERATOR_ID OUTPUT_REF
 export function publishOperatorImage(args: string[]): void {
   const [imageFile, bucket, environment, id, outputFile, ...extra] = args;
@@ -588,22 +611,36 @@ export function publishOperatorImage(args: string[]): void {
   );
   const image = readJson(imageFile, 'resolver image');
   const sourceCommit = cleanCommit();
-  requireValue(
-    image.sourceCommit === sourceCommit &&
-      /^sha256:[a-f0-9]{64}$/.test(String(image.digest)) &&
-      String(image.image).endsWith(`@${image.digest}`),
-    'resolver image differs from checkout or digest',
-  );
-  const ref = publishCatalogJson(bucket, environment, `${unitDirectory('operator', id)}/image`, {
+  requireValue(image.sourceCommit === sourceCommit, 'resolver image was not built from this checkout');
+  const value = operatorImageRecord(environment, id, image, resolverPins());
+  const ref = publishCatalogJson(bucket, environment, `${unitDirectory('operator', id)}/image`, value);
+  const push = publishCatalogJson(bucket, environment, imagePushDirectory(id), {
     environment,
     operatorId: id,
+    image: ref,
+    digest: record(value.image, 'image').digest,
     sourceCommit,
-    image,
-    resolverPin: resolverPins(),
-    proofSmoke: 'linux/amd64 passed',
+    tag: image.tag ?? null,
+    imageId: image.imageId ?? null,
+    localId: image.localId ?? null,
+    pushedAt: new Date().toISOString(),
   });
   writeJson(outputFile, ref);
-  console.log(JSON.stringify(ref, null, 2));
+  console.log(JSON.stringify({ image: ref, push }, null, 2));
+}
+
+// The push note that proves this checkout built the digest a record names.
+function findImagePush(bucket: string, environment: string, id: string, digest: string, sourceCommit: string): CatalogRef {
+  const store = s3Store(bucket, environment);
+  const prefix = `${imagePushDirectory(id)}/`;
+  for (const key of store.list(prefix)) {
+    const sha256 = /\/([a-f0-9]{64})\.json$/.exec(key)?.[1];
+    if (!sha256) continue;
+    const ref = parseCatalogRef({ path: catalogPath(environment, key), sha256 }, environment, prefix);
+    const push = record(store.fetch(ref), 'resolver image push');
+    if (push.digest === digest && push.sourceCommit === sourceCommit && push.operatorId === id) return ref;
+  }
+  throw new Error(`no push of ${digest} from ${sourceCommit} for ${id}`);
 }
 
 function secretEvidence(environment: string, arns: Json): Json {
@@ -654,7 +691,7 @@ export async function publishOperator(args: string[]): Promise<void> {
   );
   const { ref: bootstrap, receipt: bootstrapReceipt } = bootstrapRecord(bucket, environment, id, foundation);
   const image = readJson(path.join(directory, 'resolver-image.json'), 'resolver image');
-  const digest = stringField(image.digest, 'resolver image digest', /^sha256:[a-f0-9]{64}$/);
+  const digest = stringField(image.digest, 'resolver image digest', imageDigestPattern);
   requireValue(image.sourceCommit === sourceCommit, 'resolver image source differs from checkout');
   const imageRef = parseCatalogRef(
     readJson(path.join(directory, 'image-ref.json'), 'resolver image reference'),
@@ -665,7 +702,8 @@ export async function publishOperator(args: string[]): Promise<void> {
   requireValue(
     imageRecord.environment === environment &&
       imageRecord.operatorId === id &&
-      JSON.stringify(imageRecord.image) === JSON.stringify(image) &&
+      record(imageRecord.image, 'recorded image').digest === digest &&
+      record(imageRecord.image, 'recorded image').image === image.image &&
       JSON.stringify(imageRecord.resolverPin) === JSON.stringify(resolverPins()),
     'resolver image record differs from selected image or verifier pins',
   );
@@ -731,6 +769,8 @@ export async function publishOperator(args: string[]): Promise<void> {
     entry: parseEntry(entry.entry),
     entryTxHash: entry.txHash ?? null,
     image: imageRef,
+    // The digest is the fact a revision turns on; the record reference above is stable for the same bytes.
+    imageDigest: digest,
     foundation,
     runtime,
     runtimeConfig: readJson(path.join(directory, 'runtime.tfvars.json'), 'runtime inputs'),

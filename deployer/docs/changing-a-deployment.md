@@ -54,7 +54,9 @@ unchanged: [bridge, fleet, channel, accounts, name-core]
 ```
 
 Rerun Deploy Oxide with the same tag. The run rebuilds the resolver image,
-applies the operator's runtime and recomposes the deployment.
+applies the operator's runtime and recomposes the deployment. An image whose
+bytes did not change publishes the same image record, so the operator keeps
+its revision and nothing restarts.
 
 To update only the running operator, run the `operator-runtime` stage of
 Deploy name units. It does not touch the deployment record, so rerun Deploy
