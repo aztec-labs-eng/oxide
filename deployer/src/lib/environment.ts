@@ -17,6 +17,16 @@ export type L2Identity = { rollupVersion: string; rollup: string };
 
 export const rollupVersionPattern = /^(0|[1-9][0-9]*)$/;
 
+// The host shape of the environment's TEE fleets. A field the profile leaves out keeps the default of the
+// infra/tee/releases root, so profiles without `teeFleet` plan exactly as before.
+export type TeeFleetShape = {
+  instanceType?: string;
+  hosts?: number;
+  maxHosts?: number;
+  enclaveCpuCount?: number;
+  enclaveMemoryMiB?: number;
+};
+
 export type DeployEnvironment = {
   name: string;
   accountId: string;
@@ -28,6 +38,7 @@ export type DeployEnvironment = {
   chain: ChainIdentity;
   // Relayers may execute operations that pay less than their gas cost. Only test environments set it.
   allowUnprofitableRelayer: boolean;
+  teeFleet: TeeFleetShape;
 };
 
 // A 2-16 character lowercase DNS label. Terraform and shell carry literal copies, kept in step by test_unit_id.
@@ -101,7 +112,36 @@ export function deployEnvironment(name: unknown = process.env.TARGET_ENVIRONMENT
     catalogPrefix: stringField(facts.catalogPrefix, `${environment} catalog prefix`, /^[A-Za-z0-9/._-]+\/$/),
     chain: environmentChain(environment),
     allowUnprofitableRelayer: optionalBoolean(facts.allowUnprofitableRelayer, `${environment} allowUnprofitableRelayer`),
+    teeFleet: parseTeeFleet(facts.teeFleet, `${environment} teeFleet`),
   };
+}
+
+// Minimums match the releases root's validations; an unknown field is refused rather than silently defaulted.
+const teeFleetCounts = { hosts: 1, maxHosts: 1, enclaveCpuCount: 2, enclaveMemoryMiB: 512 } as const;
+
+export function parseTeeFleet(value: unknown, what: string): TeeFleetShape {
+  if (value === undefined) return {};
+  const facts = record(value, what);
+  const unknown = Object.keys(facts).filter(key => key !== 'instanceType' && !(key in teeFleetCounts));
+  requireValue(unknown.length === 0, `${what} has unknown fields: ${unknown.join(', ')}`);
+  const shape: TeeFleetShape = {};
+  if (facts.instanceType !== undefined) {
+    shape.instanceType = stringField(facts.instanceType, `${what} instanceType`, /^[a-z][a-z0-9-]*\.[a-z0-9]+$/);
+  }
+  for (const [name, minimum] of Object.entries(teeFleetCounts) as [keyof typeof teeFleetCounts, number][]) {
+    const count = facts[name];
+    if (count === undefined) continue;
+    requireValue(
+      Number.isSafeInteger(count) && (count as number) >= minimum,
+      `${what} ${name} must be a whole number of at least ${minimum}`,
+    );
+    shape[name] = count as number;
+  }
+  requireValue(
+    shape.maxHosts === undefined || shape.maxHosts >= (shape.hosts ?? 1),
+    `${what} maxHosts must be at least hosts`,
+  );
+  return shape;
 }
 
 function optionalBoolean(value: unknown, what: string): boolean {

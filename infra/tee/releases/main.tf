@@ -1,5 +1,7 @@
 locals {
   hosts = { for id, object in data.aws_s3_object.host : id => jsondecode(base64decode(object.body_base64)) }
+  # Without an explicit maximum, each pool keeps one host of headroom above its desired count.
+  max_size = coalesce(var.max_size, var.desired_capacity + 1)
 }
 
 data "aws_s3_object" "host" {
@@ -70,7 +72,7 @@ module "host_pool" {
   enclave_cpu_count    = var.enclave_cpu_count
   enclave_memory_mib   = var.enclave_memory_mib
   artifact_kms_key_arn = var.artifact_kms_key_arn
-  desired_capacity     = 1
-  max_size             = 2
+  desired_capacity     = var.desired_capacity
+  max_size             = local.max_size
   depends_on           = [terraform_data.release_gate]
 }

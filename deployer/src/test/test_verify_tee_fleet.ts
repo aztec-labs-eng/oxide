@@ -127,6 +127,25 @@ test('fleet readiness requires completed deployments and running selected task r
       { Status: { S: 'READY' }, ReleaseId: { S: host }, TeeAddress: { S: address }, LeaseExpiresAt: { N: '999' } },
     ],
   });
-  assert.match(verify().stderr, /No live READY host lease/);
+  assert.match(verify().stderr, /0 of 1 hosts hold a live READY lease/);
   assert.equal(existsSync(readiness), false);
+
+  // A larger pool is ready only when every desired host is in service and holds a READY lease.
+  const inService = { LifecycleState: 'InService', HealthStatus: 'Healthy' };
+  const lease = (tee: string) => ({
+    Status: { S: 'READY' },
+    ReleaseId: { S: host },
+    TeeAddress: { S: tee },
+    LeaseExpiresAt: { N: '9999999999999' },
+  });
+  write('pool', { AutoScalingGroups: [{ DesiredCapacity: 3, Instances: [inService, inService] }] });
+  write('leases', { Items: [lease(address)] });
+  assert.match(verify().stderr, /fewer than 3 healthy InService hosts/);
+  write('pool', { AutoScalingGroups: [{ DesiredCapacity: 3, Instances: [inService, inService, inService] }] });
+  assert.match(verify().stderr, /1 of 3 hosts hold a live READY lease/);
+  assert.equal(existsSync(readiness), false);
+  write('leases', { Items: [lease(address), lease(`0x${'b'.repeat(40)}`), lease(`0x${'c'.repeat(40)}`)] });
+  const pool = verify();
+  assert.equal(pool.status, 0, pool.stderr);
+  assert.equal(JSON.parse(readFileSync(readiness, 'utf8')).readyLeases, 3);
 });
