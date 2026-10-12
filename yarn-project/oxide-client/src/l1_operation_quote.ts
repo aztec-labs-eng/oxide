@@ -15,6 +15,12 @@ import { readUsdPerEth, weiToUSD } from './eth_usd_price_feed.js';
  */
 export const UINT256_EXTRA_CALLDATA_GAS = 32n * (16n - 4n);
 
+/**
+ * The calldata gas that the nonzero `gasToCover` and `tokenWeiPerEth` add to the sent `OperationExecutor.execute`.
+ * Simulations and gas estimates send them as zero.
+ */
+export const GAS_COST_ARGS_CALLDATA_GAS = 2n * UINT256_EXTRA_CALLDATA_GAS;
+
 /** One ETH in wei: the amount whose payout-token value is the executor's `tokenWeiPerEth`. */
 export const WEI_PER_ETH = 10n ** 18n;
 
@@ -138,7 +144,7 @@ export async function simulateL1Operation(
     ...call,
     blockNumber: quoteBlock.number,
     baseFeePerGas,
-    gasToCover: call.gasUsed + 2n * UINT256_EXTRA_CALLDATA_GAS,
+    gasToCover: call.gasUsed + GAS_COST_ARGS_CALLDATA_GAS,
   };
 }
 
