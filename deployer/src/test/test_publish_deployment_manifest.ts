@@ -19,7 +19,7 @@ import { addBridge, dependsOn, fakeAws, hex } from './fixtures.js';
 type Json = Record<string, unknown>;
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
-const bucket = 'oxidepoc-releases-dev-test';
+const bucket = 'oxide-releases-dev-test';
 
 const entry = (deploymentId: string, updatedAt = 'first') =>
   ({ deploymentId, portal: `portal-${deploymentId}`, updatedAt }) as Entry;

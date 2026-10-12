@@ -15,7 +15,7 @@ provider "aws" {
 
   default_tags {
     tags = {
-      Project     = "oxidepoc"
+      Project     = "oxide"
       Environment = var.environment
       ManagedBy   = "terraform"
       Stack       = "root"
@@ -30,7 +30,7 @@ provider "aws" {
 
   default_tags {
     tags = {
-      Project     = "oxidepoc"
+      Project     = "oxide"
       Environment = var.environment
       ManagedBy   = "terraform"
       Stack       = "root"

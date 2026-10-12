@@ -21,7 +21,7 @@ provider "aws" {
 
   default_tags {
     tags = {
-      Project   = "oxidepoc"
+      Project   = "oxide"
       ManagedBy = "terraform"
       Stack     = "tee-public-registry"
     }

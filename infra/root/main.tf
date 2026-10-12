@@ -37,13 +37,13 @@ resource "terraform_data" "target_guard" {
 
 locals {
   state_bucket_names = {
-    resolver = "oxidepoc-resolver-tfstate-${var.environment}-${local.expected_account_id}"
-    relayer  = "oxidepoc-relayer-tfstate-${var.environment}-${local.expected_account_id}"
-    tee      = "oxidepoc-tee-tfstate-${var.environment}-${local.expected_account_id}"
+    resolver = "oxide-resolver-tfstate-${var.environment}-${local.expected_account_id}"
+    relayer  = "oxide-relayer-tfstate-${var.environment}-${local.expected_account_id}"
+    tee      = "oxide-tee-tfstate-${var.environment}-${local.expected_account_id}"
   }
 
   bucket_names = merge(local.state_bucket_names, {
-    etherplan = "oxidepoc-etherplan-${var.environment}-${local.expected_account_id}"
-    releases  = "oxidepoc-releases-${var.environment}-${local.expected_account_id}"
+    etherplan = "oxide-etherplan-${var.environment}-${local.expected_account_id}"
+    releases  = "oxide-releases-${var.environment}-${local.expected_account_id}"
   })
 }

@@ -42,7 +42,7 @@ data "aws_iam_policy_document" "ci_assume_role" {
 }
 
 resource "aws_iam_role" "ci" {
-  name                 = "oxidepoc-ci-${var.environment}"
+  name                 = "oxide-ci-${var.environment}"
   description          = "Oxide POC GitHub Actions deployment in ${var.environment}"
   assume_role_policy   = data.aws_iam_policy_document.ci_assume_role.json
   max_session_duration = 21600
