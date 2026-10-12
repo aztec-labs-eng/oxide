@@ -120,7 +120,7 @@ When a new controller uses a different SIPA factory, pending registration and me
 
 ## ForwardingTable
 
-The `ForwardingTable` lists the tokens that a deposit address accepts. A row maps a token to the portal that holds the token. For each SIPA intent (deposit, registration, metadata update), the row also holds a tip for the relayer that sweeps the token and a fee for the beneficiary. An intent with no tip in the row is not configured, and `rowFor` reverts for it. The amounts are fixed amounts of the token, not percentages, because one sweep can move many transfers for the same work. The table also names one fee beneficiary for all rows. Until the fee pool exists, the beneficiary is the `FPCFunder`.
+The `ForwardingTable` lists the tokens that a deposit address accepts. A row maps a token to the portal that holds the token. For each SIPA intent (deposit, registration, metadata update), the row also holds a `sweepTip` for the relayer that sweeps the token and a `beneficiaryFee` for the beneficiary. An intent with no `sweepTip` in the row is not configured, and `rowFor` reverts for it. The amounts are fixed amounts of the token, not percentages, because one sweep can move many transfers for the same work. The table also names one fee beneficiary for all rows. Until the fee pool exists, the beneficiary is the `FPCFunder`.
 
 A SIPA will commit to a table, not to a portal, so that one address accepts every token in the table. Today no SIPA or resolver reads the table. A deposit SIPA still reads its portal and its tip from its implementation.
 
@@ -130,7 +130,7 @@ The constructor takes the owner, the rollup version, and the beneficiary. A new 
 
 The owner writes the table:
 
-- `setRow` lists a token or changes its row. It replaces all the intents of the row with the intents that it gets. The portal must hold the token as `UNDERLYING`, and the portal's rollup version must be the table's `ROLLUP_VERSION`. The tip of each intent must not be zero.
+- `setRow` lists a token or changes its row. It replaces all the intents of the row with the intents that it gets. The portal must hold the token as `UNDERLYING`, and the portal's rollup version must be the table's `ROLLUP_VERSION`. The `sweepTip` of each intent must not be zero.
 - `removeRow` removes a row. Funds of a token that has no row stay in the SIPA for the recovery path.
 - `setBeneficiary` changes the beneficiary.
 

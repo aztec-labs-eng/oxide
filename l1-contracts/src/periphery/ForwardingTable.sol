@@ -9,8 +9,8 @@ import {Errors} from "@periphery/Errors.sol";
 
 contract ForwardingTable is IForwardingTable, Ownable {
   struct Fees {
-    uint128 fee;
-    uint128 tip;
+    uint128 beneficiaryFee;
+    uint128 sweepTip;
   }
 
   struct Row {
@@ -32,13 +32,13 @@ contract ForwardingTable is IForwardingTable, Ownable {
   function rowFor(address _token, SIPABase.Intent _intent)
     external
     view
-    returns (IOxidePortal portal, address beneficiary, uint128 fee, uint128 tip)
+    returns (IOxidePortal portal, address beneficiary, uint128 beneficiaryFee, uint128 sweepTip)
   {
     Row storage row = $rows[_token];
     require(address(row.portal) != address(0), Errors.ForwardingTable__TokenNotListed(_token));
     Fees memory fees = row.intents[_intent];
-    require(fees.tip > 0, Errors.ForwardingTable__IntentNotListed(_token, uint8(_intent)));
-    return (row.portal, $beneficiary, fees.fee, fees.tip);
+    require(fees.sweepTip > 0, Errors.ForwardingTable__IntentNotListed(_token, uint8(_intent)));
+    return (row.portal, $beneficiary, fees.beneficiaryFee, fees.sweepTip);
   }
 
   function setRow(address _token, IOxidePortal _portal, IntentFees[] calldata _intents) external onlyOwner {
@@ -54,8 +54,9 @@ contract ForwardingTable is IForwardingTable, Ownable {
     Row storage row = $rows[_token];
     row.portal = _portal;
     for (uint256 i = 0; i < _intents.length; i++) {
-      require(_intents[i].tip > 0, Errors.ForwardingTable__ZeroTip());
-      row.intents[_intents[i].intent] = Fees({fee: _intents[i].fee, tip: _intents[i].tip});
+      require(_intents[i].sweepTip > 0, Errors.ForwardingTable__ZeroSweepTip());
+      row.intents[_intents[i].intent] =
+        Fees({beneficiaryFee: _intents[i].beneficiaryFee, sweepTip: _intents[i].sweepTip});
     }
     emit RowSet(_token, address(_portal), _intents);
   }

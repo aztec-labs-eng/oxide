@@ -7,8 +7,8 @@ import {SIPABase} from "@periphery/SIPABase.sol";
 interface IForwardingTable {
   struct IntentFees {
     SIPABase.Intent intent;
-    uint128 fee;
-    uint128 tip;
+    uint128 beneficiaryFee;
+    uint128 sweepTip;
   }
 
   event RowSet(address indexed token, address indexed portal, IntentFees[] intents);
@@ -24,7 +24,7 @@ interface IForwardingTable {
   function rowFor(address _token, SIPABase.Intent _intent)
     external
     view
-    returns (IOxidePortal portal, address beneficiary, uint128 fee, uint128 tip);
+    returns (IOxidePortal portal, address beneficiary, uint128 beneficiaryFee, uint128 sweepTip);
 
   function setRow(address _token, IOxidePortal _portal, IntentFees[] calldata _intents) external;
 

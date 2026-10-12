@@ -13,8 +13,8 @@ import {MockPortal} from "@test/mocks/MockPortal.sol";
 
 contract ForwardingTableTest is Test {
   uint256 internal constant ROLLUP_VERSION = 7;
-  uint128 internal constant TIP = 25e16;
-  uint128 internal constant FEE = 1e18;
+  uint128 internal constant SWEEP_TIP = 25e16;
+  uint128 internal constant BENEFICIARY_FEE = 1e18;
 
   SIPABase.Intent internal constant DEPOSIT = SIPABase.Intent.Deposit;
   SIPABase.Intent internal constant REGISTRATION = SIPABase.Intent.Registration;
@@ -58,93 +58,97 @@ contract ForwardingTableTest is Test {
   }
 
   function test_setRowListsAToken() public {
-    IForwardingTable.IntentFees[] memory intents = _one(DEPOSIT, FEE, TIP);
+    IForwardingTable.IntentFees[] memory intents = _one(DEPOSIT, BENEFICIARY_FEE, SWEEP_TIP);
     vm.expectEmit();
     emit IForwardingTable.RowSet(dai, address(daiPortal), intents);
     vm.prank(owner);
     table.setRow(dai, daiPortal, intents);
 
-    (IOxidePortal portal, address beneficiary, uint128 fee, uint128 tip) = table.rowFor(dai, DEPOSIT);
+    (IOxidePortal portal, address beneficiary, uint128 beneficiaryFee, uint128 sweepTip) = table.rowFor(dai, DEPOSIT);
     assertEq(address(portal), address(daiPortal));
     assertEq(beneficiary, funder);
-    assertEq(fee, FEE);
-    assertEq(tip, TIP);
+    assertEq(beneficiaryFee, BENEFICIARY_FEE);
+    assertEq(sweepTip, SWEEP_TIP);
     assertEq(address(table.$rows(dai)), address(daiPortal));
   }
 
   function test_rowsAreIndependentPerToken() public {
     vm.startPrank(owner);
-    table.setRow(dai, daiPortal, _one(DEPOSIT, FEE, TIP));
+    table.setRow(dai, daiPortal, _one(DEPOSIT, BENEFICIARY_FEE, SWEEP_TIP));
     table.setRow(usdc, usdcPortal, _one(DEPOSIT, 0, 1));
     vm.stopPrank();
 
-    (IOxidePortal portal,,, uint128 tip) = table.rowFor(dai, DEPOSIT);
+    (IOxidePortal portal,,, uint128 sweepTip) = table.rowFor(dai, DEPOSIT);
     assertEq(address(portal), address(daiPortal));
-    assertEq(tip, TIP);
-    (portal,,, tip) = table.rowFor(usdc, DEPOSIT);
+    assertEq(sweepTip, SWEEP_TIP);
+    (portal,,, sweepTip) = table.rowFor(usdc, DEPOSIT);
     assertEq(address(portal), address(usdcPortal));
-    assertEq(tip, 1);
+    assertEq(sweepTip, 1);
   }
 
   function test_intentsAreIndependentInARow() public {
     IForwardingTable.IntentFees[] memory intents = new IForwardingTable.IntentFees[](3);
-    intents[0] = IForwardingTable.IntentFees({intent: DEPOSIT, fee: FEE, tip: TIP});
-    intents[1] = IForwardingTable.IntentFees({intent: REGISTRATION, fee: 0, tip: 2 * TIP});
-    intents[2] = IForwardingTable.IntentFees({intent: UPDATE_METADATA, fee: 3 * FEE, tip: 3 * TIP});
+    intents[0] = IForwardingTable.IntentFees({intent: DEPOSIT, beneficiaryFee: BENEFICIARY_FEE, sweepTip: SWEEP_TIP});
+    intents[1] = IForwardingTable.IntentFees({intent: REGISTRATION, beneficiaryFee: 0, sweepTip: 2 * SWEEP_TIP});
+    intents[2] = IForwardingTable.IntentFees({
+      intent: UPDATE_METADATA, beneficiaryFee: 3 * BENEFICIARY_FEE, sweepTip: 3 * SWEEP_TIP
+    });
     vm.prank(owner);
     table.setRow(dai, daiPortal, intents);
 
     for (uint256 i = 0; i < intents.length; i++) {
-      (IOxidePortal portal,, uint128 fee, uint128 tip) = table.rowFor(dai, intents[i].intent);
+      (IOxidePortal portal,, uint128 beneficiaryFee, uint128 sweepTip) = table.rowFor(dai, intents[i].intent);
       assertEq(address(portal), address(daiPortal));
-      assertEq(fee, intents[i].fee);
-      assertEq(tip, intents[i].tip);
+      assertEq(beneficiaryFee, intents[i].beneficiaryFee);
+      assertEq(sweepTip, intents[i].sweepTip);
     }
   }
 
   function test_setRowUpdatesAListedTokenAtOnce() public {
     IOxidePortal newPortal = _portal(dai, ROLLUP_VERSION);
     vm.startPrank(owner);
-    table.setRow(dai, daiPortal, _one(DEPOSIT, FEE, TIP));
+    table.setRow(dai, daiPortal, _one(DEPOSIT, BENEFICIARY_FEE, SWEEP_TIP));
 
-    IForwardingTable.IntentFees[] memory intents = _one(DEPOSIT, 0, 2 * TIP);
+    IForwardingTable.IntentFees[] memory intents = _one(DEPOSIT, 0, 2 * SWEEP_TIP);
     vm.expectEmit();
     emit IForwardingTable.RowSet(dai, address(newPortal), intents);
     table.setRow(dai, newPortal, intents);
     vm.stopPrank();
 
-    (IOxidePortal portal,, uint128 fee, uint128 tip) = table.rowFor(dai, DEPOSIT);
+    (IOxidePortal portal,, uint128 beneficiaryFee, uint128 sweepTip) = table.rowFor(dai, DEPOSIT);
     assertEq(address(portal), address(newPortal));
-    assertEq(fee, 0);
-    assertEq(tip, 2 * TIP);
+    assertEq(beneficiaryFee, 0);
+    assertEq(sweepTip, 2 * SWEEP_TIP);
   }
 
   function test_setRowDropsIntentsThatTheNewListOmits() public {
     IForwardingTable.IntentFees[] memory intents = new IForwardingTable.IntentFees[](2);
-    intents[0] = IForwardingTable.IntentFees({intent: DEPOSIT, fee: FEE, tip: TIP});
-    intents[1] = IForwardingTable.IntentFees({intent: REGISTRATION, fee: FEE, tip: TIP});
+    intents[0] = IForwardingTable.IntentFees({intent: DEPOSIT, beneficiaryFee: BENEFICIARY_FEE, sweepTip: SWEEP_TIP});
+    intents[1] =
+      IForwardingTable.IntentFees({intent: REGISTRATION, beneficiaryFee: BENEFICIARY_FEE, sweepTip: SWEEP_TIP});
     vm.startPrank(owner);
     table.setRow(dai, daiPortal, intents);
-    table.setRow(dai, daiPortal, _one(REGISTRATION, 0, 2 * TIP));
+    table.setRow(dai, daiPortal, _one(REGISTRATION, 0, 2 * SWEEP_TIP));
     vm.stopPrank();
 
     vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__IntentNotListed.selector, dai, uint8(DEPOSIT)));
     table.rowFor(dai, DEPOSIT);
-    (,, uint128 fee, uint128 tip) = table.rowFor(dai, REGISTRATION);
-    assertEq(fee, 0);
-    assertEq(tip, 2 * TIP);
+    (,, uint128 beneficiaryFee, uint128 sweepTip) = table.rowFor(dai, REGISTRATION);
+    assertEq(beneficiaryFee, 0);
+    assertEq(sweepTip, 2 * SWEEP_TIP);
   }
 
   function test_setRowLetsALaterDuplicateIntentWin() public {
     IForwardingTable.IntentFees[] memory intents = new IForwardingTable.IntentFees[](2);
-    intents[0] = IForwardingTable.IntentFees({intent: DEPOSIT, fee: FEE, tip: TIP});
-    intents[1] = IForwardingTable.IntentFees({intent: DEPOSIT, fee: 2 * FEE, tip: 2 * TIP});
+    intents[0] = IForwardingTable.IntentFees({intent: DEPOSIT, beneficiaryFee: BENEFICIARY_FEE, sweepTip: SWEEP_TIP});
+    intents[1] =
+      IForwardingTable.IntentFees({intent: DEPOSIT, beneficiaryFee: 2 * BENEFICIARY_FEE, sweepTip: 2 * SWEEP_TIP});
     vm.prank(owner);
     table.setRow(dai, daiPortal, intents);
 
-    (,, uint128 fee, uint128 tip) = table.rowFor(dai, DEPOSIT);
-    assertEq(fee, 2 * FEE);
-    assertEq(tip, 2 * TIP);
+    (,, uint128 beneficiaryFee, uint128 sweepTip) = table.rowFor(dai, DEPOSIT);
+    assertEq(beneficiaryFee, 2 * BENEFICIARY_FEE);
+    assertEq(sweepTip, 2 * SWEEP_TIP);
   }
 
   function test_setRowAcceptsAnEmptyIntentList() public {
@@ -156,43 +160,43 @@ contract ForwardingTableTest is Test {
     table.rowFor(dai, DEPOSIT);
   }
 
-  function testFuzz_setRowStoresAnyAmounts(uint8 _intent, uint128 _fee, uint128 _tip) public {
+  function testFuzz_setRowStoresAnyAmounts(uint8 _intent, uint128 _beneficiaryFee, uint128 _sweepTip) public {
     SIPABase.Intent intent = SIPABase.Intent(bound(_intent, 0, uint256(type(SIPABase.Intent).max)));
-    _tip = uint128(bound(_tip, 1, type(uint128).max));
+    _sweepTip = uint128(bound(_sweepTip, 1, type(uint128).max));
     vm.prank(owner);
-    table.setRow(dai, daiPortal, _one(intent, _fee, _tip));
+    table.setRow(dai, daiPortal, _one(intent, _beneficiaryFee, _sweepTip));
 
-    (,, uint128 fee, uint128 tip) = table.rowFor(dai, intent);
-    assertEq(fee, _fee);
-    assertEq(tip, _tip);
+    (,, uint128 beneficiaryFee, uint128 sweepTip) = table.rowFor(dai, intent);
+    assertEq(beneficiaryFee, _beneficiaryFee);
+    assertEq(sweepTip, _sweepTip);
   }
 
   function testFuzz_setRowRejectsNonOwner(address _caller) public {
     vm.assume(_caller != owner);
-    IForwardingTable.IntentFees[] memory intents = _one(DEPOSIT, FEE, TIP);
+    IForwardingTable.IntentFees[] memory intents = _one(DEPOSIT, BENEFICIARY_FEE, SWEEP_TIP);
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, _caller));
     vm.prank(_caller);
     table.setRow(dai, daiPortal, intents);
   }
 
   function test_setRowRejectsZeroPortal() public {
-    IForwardingTable.IntentFees[] memory intents = _one(DEPOSIT, FEE, TIP);
+    IForwardingTable.IntentFees[] memory intents = _one(DEPOSIT, BENEFICIARY_FEE, SWEEP_TIP);
     vm.expectRevert(Errors.ForwardingTable__ZeroPortal.selector);
     vm.prank(owner);
     table.setRow(dai, IOxidePortal(address(0)), intents);
   }
 
-  function test_setRowRejectsZeroTip() public {
+  function test_setRowRejectsZeroSweepTip() public {
     IForwardingTable.IntentFees[] memory intents = new IForwardingTable.IntentFees[](2);
-    intents[0] = IForwardingTable.IntentFees({intent: DEPOSIT, fee: FEE, tip: TIP});
-    intents[1] = IForwardingTable.IntentFees({intent: REGISTRATION, fee: FEE, tip: 0});
-    vm.expectRevert(Errors.ForwardingTable__ZeroTip.selector);
+    intents[0] = IForwardingTable.IntentFees({intent: DEPOSIT, beneficiaryFee: BENEFICIARY_FEE, sweepTip: SWEEP_TIP});
+    intents[1] = IForwardingTable.IntentFees({intent: REGISTRATION, beneficiaryFee: BENEFICIARY_FEE, sweepTip: 0});
+    vm.expectRevert(Errors.ForwardingTable__ZeroSweepTip.selector);
     vm.prank(owner);
     table.setRow(dai, daiPortal, intents);
   }
 
   function test_setRowRejectsAPortalForAnotherToken() public {
-    IForwardingTable.IntentFees[] memory intents = _one(DEPOSIT, FEE, TIP);
+    IForwardingTable.IntentFees[] memory intents = _one(DEPOSIT, BENEFICIARY_FEE, SWEEP_TIP);
     vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__TokenNotPortalUnderlying.selector, dai, usdc));
     vm.prank(owner);
     table.setRow(dai, usdcPortal, intents);
@@ -200,7 +204,7 @@ contract ForwardingTableTest is Test {
 
   function test_setRowRejectsAPortalOnAnotherRollupVersion() public {
     IOxidePortal stale = _portal(dai, ROLLUP_VERSION - 1);
-    IForwardingTable.IntentFees[] memory intents = _one(DEPOSIT, FEE, TIP);
+    IForwardingTable.IntentFees[] memory intents = _one(DEPOSIT, BENEFICIARY_FEE, SWEEP_TIP);
     vm.expectRevert(
       abi.encodeWithSelector(Errors.ForwardingTable__RollupVersionMismatch.selector, ROLLUP_VERSION - 1, ROLLUP_VERSION)
     );
@@ -215,7 +219,7 @@ contract ForwardingTableTest is Test {
 
   function test_rowForRejectsAnIntentThatIsNotConfigured() public {
     vm.prank(owner);
-    table.setRow(dai, daiPortal, _one(DEPOSIT, FEE, TIP));
+    table.setRow(dai, daiPortal, _one(DEPOSIT, BENEFICIARY_FEE, SWEEP_TIP));
 
     vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__IntentNotListed.selector, dai, uint8(REGISTRATION)));
     table.rowFor(dai, REGISTRATION);
@@ -223,7 +227,7 @@ contract ForwardingTableTest is Test {
 
   function test_removeRowDelistsAToken() public {
     vm.startPrank(owner);
-    table.setRow(dai, daiPortal, _one(DEPOSIT, FEE, TIP));
+    table.setRow(dai, daiPortal, _one(DEPOSIT, BENEFICIARY_FEE, SWEEP_TIP));
 
     vm.expectEmit();
     emit IForwardingTable.RowRemoved(dai);
@@ -236,23 +240,24 @@ contract ForwardingTableTest is Test {
 
   function test_removedTokenCanBeListedAgain() public {
     vm.startPrank(owner);
-    table.setRow(dai, daiPortal, _one(DEPOSIT, FEE, TIP));
+    table.setRow(dai, daiPortal, _one(DEPOSIT, BENEFICIARY_FEE, SWEEP_TIP));
     table.removeRow(dai);
-    table.setRow(dai, daiPortal, _one(DEPOSIT, 0, 2 * TIP));
+    table.setRow(dai, daiPortal, _one(DEPOSIT, 0, 2 * SWEEP_TIP));
     vm.stopPrank();
 
-    (,,, uint128 tip) = table.rowFor(dai, DEPOSIT);
-    assertEq(tip, 2 * TIP);
+    (,,, uint128 sweepTip) = table.rowFor(dai, DEPOSIT);
+    assertEq(sweepTip, 2 * SWEEP_TIP);
   }
 
   function test_relistingDoesNotRestoreRemovedIntents() public {
     IForwardingTable.IntentFees[] memory intents = new IForwardingTable.IntentFees[](2);
-    intents[0] = IForwardingTable.IntentFees({intent: DEPOSIT, fee: FEE, tip: TIP});
-    intents[1] = IForwardingTable.IntentFees({intent: REGISTRATION, fee: FEE, tip: TIP});
+    intents[0] = IForwardingTable.IntentFees({intent: DEPOSIT, beneficiaryFee: BENEFICIARY_FEE, sweepTip: SWEEP_TIP});
+    intents[1] =
+      IForwardingTable.IntentFees({intent: REGISTRATION, beneficiaryFee: BENEFICIARY_FEE, sweepTip: SWEEP_TIP});
     vm.startPrank(owner);
     table.setRow(dai, daiPortal, intents);
     table.removeRow(dai);
-    table.setRow(dai, daiPortal, _one(DEPOSIT, FEE, TIP));
+    table.setRow(dai, daiPortal, _one(DEPOSIT, BENEFICIARY_FEE, SWEEP_TIP));
     vm.stopPrank();
 
     vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__IntentNotListed.selector, dai, uint8(REGISTRATION)));
@@ -268,7 +273,7 @@ contract ForwardingTableTest is Test {
   function testFuzz_removeRowRejectsNonOwner(address _caller) public {
     vm.assume(_caller != owner);
     vm.prank(owner);
-    table.setRow(dai, daiPortal, _one(DEPOSIT, FEE, TIP));
+    table.setRow(dai, daiPortal, _one(DEPOSIT, BENEFICIARY_FEE, SWEEP_TIP));
 
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, _caller));
     vm.prank(_caller);
@@ -278,8 +283,8 @@ contract ForwardingTableTest is Test {
   function test_setBeneficiaryAppliesToEveryRow() public {
     address pool = makeAddr("pool");
     vm.startPrank(owner);
-    table.setRow(dai, daiPortal, _one(DEPOSIT, FEE, TIP));
-    table.setRow(usdc, usdcPortal, _one(REGISTRATION, FEE, TIP));
+    table.setRow(dai, daiPortal, _one(DEPOSIT, BENEFICIARY_FEE, SWEEP_TIP));
+    table.setRow(usdc, usdcPortal, _one(REGISTRATION, BENEFICIARY_FEE, SWEEP_TIP));
 
     vm.expectEmit();
     emit IForwardingTable.BeneficiaryUpdated(funder, pool);
@@ -308,7 +313,7 @@ contract ForwardingTableTest is Test {
 
   function test_transferOwnershipHandsOverTheWrites() public {
     address multisig = makeAddr("multisig");
-    IForwardingTable.IntentFees[] memory intents = _one(DEPOSIT, FEE, TIP);
+    IForwardingTable.IntentFees[] memory intents = _one(DEPOSIT, BENEFICIARY_FEE, SWEEP_TIP);
     vm.prank(owner);
     table.transferOwnership(multisig);
 
@@ -322,13 +327,13 @@ contract ForwardingTableTest is Test {
     assertEq(address(portal), address(daiPortal));
   }
 
-  function _one(SIPABase.Intent _intent, uint128 _fee, uint128 _tip)
+  function _one(SIPABase.Intent _intent, uint128 _beneficiaryFee, uint128 _sweepTip)
     internal
     pure
     returns (IForwardingTable.IntentFees[] memory intents)
   {
     intents = new IForwardingTable.IntentFees[](1);
-    intents[0] = IForwardingTable.IntentFees({intent: _intent, fee: _fee, tip: _tip});
+    intents[0] = IForwardingTable.IntentFees({intent: _intent, beneficiaryFee: _beneficiaryFee, sweepTip: _sweepTip});
   }
 
   function _portal(address _token, uint256 _version) internal returns (IOxidePortal) {
