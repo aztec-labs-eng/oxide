@@ -35,7 +35,7 @@ import {
 
 import { type NodesByLabel, type ObserverNode, readBlock } from './aztec_node.js';
 import { type CheckResult, type LabelFailure, labelFailure } from './checks.js';
-import type { DeploymentManifest } from './deployment_manifest.js';
+import { type DeploymentManifest, type PortalTokens, portalToken } from './deployment_manifest.js';
 import type { SipaSweepRow, SipaSweepState, SipaSweepStatus, SipaSweepStore } from './sipa_sweep_store.js';
 
 const log = createLogger('oxide:l1-observer:sipa-sweeps');
@@ -106,11 +106,14 @@ export async function updateSipaSweeps(args: {
   config: SipaSweepCheckConfig;
   nowSeconds: number;
   extractOperations?: OperationExtractor;
+  portalTokens?: PortalTokens;
 }): Promise<CheckResult<SipaSweepStatsByLabel>> {
   const state = await args.store.load();
   const tag = await l1OperationLogTag();
   const extract = args.extractOperations ?? extractBroadcastOperations;
-  const targets = broadcastTargets(args.manifest, args.nodes);
+  const tokens =
+    args.portalTokens ?? new Map(args.manifest.deployments.map(deployment => [deployment.portal, deployment.token]));
+  const targets = broadcastTargets(args.manifest, args.nodes, tokens);
   const failures: LabelFailure[] = [];
   for (const target of targets) {
     try {
@@ -133,7 +136,11 @@ async function extractBroadcastOperations(tx: Tx, broadcaster: AztecAddress): Pr
   return extractL1Operations(tx, await l1OperationEventSelector(), broadcaster);
 }
 
-function broadcastTargets(manifest: DeploymentManifest, nodes: NodesByLabel): BroadcastTarget[] {
+function broadcastTargets(
+  manifest: DeploymentManifest,
+  nodes: NodesByLabel,
+  portalTokens: PortalTokens,
+): BroadcastTarget[] {
   const targets: BroadcastTarget[] = [];
   for (const deployment of manifest.deployments) {
     const node = nodes.get(deployment.label);
@@ -152,7 +159,7 @@ function broadcastTargets(manifest: DeploymentManifest, nodes: NodesByLabel): Br
       depositSubsidy: deployment.depositSubsidy,
       rollupVersion: BigInt(deployment.rollupVersion),
       chainId: BigInt(deployment.chainId),
-      token: deployment.token,
+      token: portalToken(portalTokens, deployment.portal),
     };
     const target = targets.find(candidate => candidate.broadcaster.equals(broadcaster));
     if (target === undefined) {

@@ -7,7 +7,6 @@ import type { ResolvedManifestDeployment } from './config/deployment_env_manifes
 import {
   assertNodeRollupVersion,
   assertSimulateV1Supported,
-  readUnderlyingToken,
   recordBroadcaster,
   selectPayoutTokens,
 } from './main.js';
@@ -100,30 +99,6 @@ describe('selectPayoutTokens', () => {
   });
 });
 
-describe('readUnderlyingToken', () => {
-  const underlying = EthAddress.random();
-  const portal = { getUnderlying: () => Promise.resolve(underlying) };
-  const clientWithDecimals = (decimals: number) =>
-    ({ readContract: () => Promise.resolve(decimals) }) as unknown as Parameters<typeof readUnderlyingToken>[0];
-
-  it('returns an 18-decimal portal underlying and reads only that token', async () => {
-    const read: string[] = [];
-    const client = {
-      readContract: ({ address, functionName }: { address: string; functionName: string }) => {
-        read.push(`${functionName}@${EthAddress.fromString(address).toString()}`);
-        return Promise.resolve(18);
-      },
-    } as unknown as Parameters<typeof readUnderlyingToken>[0];
-    await expect(readUnderlyingToken(client, portal)).resolves.toEqual(underlying);
-    expect(read).toEqual([`decimals@${underlying.toString()}`]);
-  });
-
-  it('fails startup on a portal underlying with other decimals', async () => {
-    await expect(readUnderlyingToken(clientWithDecimals(6), portal)).rejects.toThrow(
-      `portal underlying ${underlying.toString()} has 6 decimals; the relayer prices payouts as 18-decimal USD`,
-    );
-  });
-});
 
 describe('assertNodeRollupVersion', () => {
   const portal = EthAddress.fromString('0x00000000000000000000000000000000000000a1');

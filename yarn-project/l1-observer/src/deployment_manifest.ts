@@ -32,6 +32,8 @@ export interface Deployment {
   l2Broadcaster?: string;
 }
 
+export type PortalTokens = Map<Address, Address>;
+
 type DeploymentAddressField = {
   [K in keyof Deployment]-?: Deployment[K] extends Address ? K : never;
 }[keyof Deployment];
@@ -95,21 +97,24 @@ function assertUniqueEntries(url: string, deployments: Deployment[]): void {
   });
 }
 
-export async function environmentTokenDeployments(
+export async function readPortalTokens(
   client: Pick<PublicClient, 'readContract'>,
   manifest: DeploymentManifest,
-): Promise<DeploymentManifest> {
-  const token = singleAddress(manifest, 'token');
+): Promise<PortalTokens> {
   const underlyings = await Promise.all(
     manifest.deployments.map(deployment =>
       client.readContract({ address: deployment.portal, abi: OxidePortalAbi, functionName: 'UNDERLYING' }),
     ),
   );
-  const deployments = manifest.deployments.filter((_, index) => getAddress(underlyings[index]) === token);
-  if (deployments.length === 0) {
-    throw new Error(`no deployment env manifest entry has a portal that holds the environment token ${token}`);
+  return new Map(manifest.deployments.map((deployment, index) => [deployment.portal, getAddress(underlyings[index])]));
+}
+
+export function portalToken(tokens: PortalTokens, portal: Address): Address {
+  const token = tokens.get(portal);
+  if (token === undefined) {
+    throw new Error(`no token was read for portal ${portal}`);
   }
-  return { ...manifest, deployments };
+  return token;
 }
 
 export function manifestChainId(manifest: DeploymentManifest): number {
