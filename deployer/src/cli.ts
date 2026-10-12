@@ -68,6 +68,7 @@ import { prepareFleet } from './tee/prepare_fleet.js';
 import { preparePublicTeeArtifacts, publishPublicTeeArtifacts } from './tee/public_artifacts.js';
 import { publishFleet } from './tee/publish_fleet.js';
 import { publishHostBundles } from './tee/publish_tee_host_bundles.js';
+import { fundRegistrar } from './tee/registrar_funding.js';
 import { resolveTeeHostAmiCommand } from './tee/resolve_tee_host_ami.js';
 import { buildTeeServiceImage, publishServiceRecord, publishTeeServiceImage } from './tee/tee_service_image.js';
 import { fundL1Key, fundL2Account } from './lib/operations_funder.js';
@@ -138,6 +139,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   publish_host_release: publishHostRelease,
   fund_l1_key: fundL1Key,
   fund_l2_account: fundL2Account,
+  fund_registrar: fundRegistrar,
   find_host_release: findHostRelease,
   prepare_fleet: prepareFleet,
   publish_fleet: publishFleet,
