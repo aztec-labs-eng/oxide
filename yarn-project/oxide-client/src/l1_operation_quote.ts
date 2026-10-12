@@ -88,9 +88,9 @@ export interface SimulateL1OperationArgs {
 }
 
 /**
- * Simulates `OperationExecutor.execute` without a gas cost, with `eth_simulateV1` on top of the quote block, at its
- * base fee and with the given fees. Returns the call result and `gasToCover`: the gas used, plus calldata padding for
- * the sent transaction.
+ * Simulates `OperationExecutor.execute` with zero `gasToCover` and `tokenWeiPerEth`, with `eth_simulateV1` on top of
+ * the quote block, at the base fee of that block and with the given fees. Returns the call result and `gasToCover`: the
+ * gas used, plus the calldata gas of the two nonzero arguments in the sent transaction.
  */
 export async function simulateL1Operation(
   client: Pick<PublicClient, 'getBlock' | 'simulateBlocks'>,
