@@ -144,7 +144,16 @@ export const PROTOCOL_V1 = {
         .max(32),
     }),
     result: z.strictObject({
-      scenarios: z.array(z.strictObject({ id: label, owner: bytes32 })).max(32),
+      scenarios: z
+        .array(
+          z.strictObject({
+            id: label,
+            owner: bytes32,
+            /** For a frozen-notes scenario: the Aztec address that sent the notes. A wallet registers it to find them. */
+            sender: bytes32.optional(),
+          }),
+        )
+        .max(32),
     }),
   },
   /** Freezes the portal from an L1 account that is not its owner. It succeeds only after the canonical rollup changes. */
