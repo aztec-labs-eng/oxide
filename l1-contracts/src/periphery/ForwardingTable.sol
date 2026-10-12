@@ -24,9 +24,13 @@ contract ForwardingTable is IForwardingTable, Ownable {
 
   mapping(address token => Row row) public $rows;
 
-  constructor(address _owner, uint256 _rollupVersion, address _beneficiary) Ownable(_owner) {
+  constructor(address _owner, uint256 _rollupVersion, address _beneficiary, bytes memory _initialRows) Ownable(_owner) {
     ROLLUP_VERSION = _rollupVersion;
     _setBeneficiary(_beneficiary);
+    InitialRow[] memory rows = abi.decode(_initialRows, (InitialRow[]));
+    for (uint256 i = 0; i < rows.length; i++) {
+      _setRow(rows[i].token, rows[i].portal, rows[i].intents);
+    }
   }
 
   function rowFor(address _token, SIPABase.Intent _intent)
@@ -42,23 +46,7 @@ contract ForwardingTable is IForwardingTable, Ownable {
   }
 
   function setRow(address _token, IOxidePortal _portal, IntentFees[] calldata _intents) external onlyOwner {
-    require(address(_portal) != address(0), Errors.ForwardingTable__ZeroPortal());
-    address underlying = address(_portal.UNDERLYING());
-    require(underlying == _token, Errors.ForwardingTable__TokenNotPortalUnderlying(_token, underlying));
-    uint256 portalVersion = _portal.ROLLUP_VERSION();
-    require(
-      portalVersion == ROLLUP_VERSION, Errors.ForwardingTable__RollupVersionMismatch(portalVersion, ROLLUP_VERSION)
-    );
-
-    _clearIntents(_token);
-    Row storage row = $rows[_token];
-    row.portal = _portal;
-    for (uint256 i = 0; i < _intents.length; i++) {
-      require(_intents[i].sweepTip > 0, Errors.ForwardingTable__ZeroSweepTip());
-      row.intents[_intents[i].intent] =
-        Fees({beneficiaryFee: _intents[i].beneficiaryFee, sweepTip: _intents[i].sweepTip});
-    }
-    emit RowSet(_token, address(_portal), _intents);
+    _setRow(_token, _portal, _intents);
   }
 
   function removeRow(address _token) external onlyOwner {
@@ -70,6 +58,37 @@ contract ForwardingTable is IForwardingTable, Ownable {
 
   function setBeneficiary(address _beneficiary) external onlyOwner {
     _setBeneficiary(_beneficiary);
+  }
+
+  function _setRow(address _token, IOxidePortal _portal, IntentFees[] memory _intents) private {
+    _checkPortal(_token, _portal);
+    _clearIntents(_token);
+    $rows[_token].portal = _portal;
+    _writeIntents(_token, _intents);
+    emit RowSet(_token, address(_portal), _intents);
+  }
+
+  function _checkPortal(address _token, IOxidePortal _portal) private view {
+    require(address(_portal) != address(0), Errors.ForwardingTable__ZeroPortal());
+    address underlying = address(_portal.UNDERLYING());
+    require(underlying == _token, Errors.ForwardingTable__TokenNotPortalUnderlying(_token, underlying));
+    uint256 portalVersion = _portal.ROLLUP_VERSION();
+    require(
+      portalVersion == ROLLUP_VERSION, Errors.ForwardingTable__RollupVersionMismatch(portalVersion, ROLLUP_VERSION)
+    );
+  }
+
+  function _writeIntents(address _token, IntentFees[] memory _intents) private {
+    Row storage row = $rows[_token];
+    bool[] memory seen = new bool[](uint256(type(SIPABase.Intent).max) + 1);
+    for (uint256 i = 0; i < _intents.length; i++) {
+      IntentFees memory entry = _intents[i];
+      require(entry.intent != SIPABase.Intent.None, Errors.ForwardingTable__NoneIntent());
+      require(!seen[uint8(entry.intent)], Errors.ForwardingTable__DuplicateIntent(uint8(entry.intent)));
+      require(entry.sweepTip > 0, Errors.ForwardingTable__ZeroSweepTip());
+      seen[uint8(entry.intent)] = true;
+      row.intents[entry.intent] = Fees({beneficiaryFee: entry.beneficiaryFee, sweepTip: entry.sweepTip});
+    }
   }
 
   function _clearIntents(address _token) private {

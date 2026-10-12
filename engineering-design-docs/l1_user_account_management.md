@@ -126,11 +126,11 @@ A SIPA will commit to a table, not to a portal, so that one address accepts ever
 
 The table is pinned to one rollup version, because a SIPA commits to a rollup version. A new rollup version needs a new table.
 
-The constructor takes the owner, the rollup version, and the beneficiary. A new table has no rows. The owner lists the tokens with `setRow` after the deployment.
+The constructor takes the owner, the rollup version, the beneficiary, and the initial rows, so that one transaction deploys a complete table. It applies the same checks to the initial rows as `setRow`. The initial rows are an ABI-encoded `InitialRow[]` in `bytes`, because the compiler cannot decode the nested array from a constructor argument without a stack-too-deep error.
 
 The owner writes the table:
 
-- `setRow` lists a token or changes its row. It replaces all the intents of the row with the intents that it gets. The portal must hold the token as `UNDERLYING`, and the portal's rollup version must be the table's `ROLLUP_VERSION`. The `sweepTip` of each intent must not be zero.
+- `setRow` lists a token or changes its row. It replaces all the intents of the row with the intents that it gets. The portal must hold the token as `UNDERLYING`, and the portal's rollup version must be the table's `ROLLUP_VERSION`. The intent must not be `None`, an intent must not occur two times, and the `sweepTip` of each intent must not be zero.
 - `removeRow` removes a row. Funds of a token that has no row stay in the SIPA for the recovery path.
 - `setBeneficiary` changes the beneficiary.
 
