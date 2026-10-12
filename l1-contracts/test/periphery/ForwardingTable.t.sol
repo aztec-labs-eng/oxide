@@ -30,9 +30,58 @@ contract ForwardingTableTest is Test {
   IOxidePortal internal usdcPortal;
 
   function setUp() public {
-    table = new ForwardingTable(owner, ROLLUP_VERSION, funder);
+    table = new ForwardingTable(owner, ROLLUP_VERSION, funder, _noRows());
     daiPortal = _portal(dai, ROLLUP_VERSION);
     usdcPortal = _portal(usdc, ROLLUP_VERSION);
+  }
+
+  function test_constructorListsTheInitialRows() public {
+    IForwardingTable.IntentFees[] memory daiIntents = new IForwardingTable.IntentFees[](2);
+    daiIntents[0] = IForwardingTable.IntentFees({intent: DEPOSIT, beneficiaryFee: BENEFICIARY_FEE, sweepTip: SWEEP_TIP});
+    daiIntents[1] = IForwardingTable.IntentFees({intent: REGISTRATION, beneficiaryFee: 0, sweepTip: 2 * SWEEP_TIP});
+    IForwardingTable.IntentFees[] memory usdcIntents = _one(DEPOSIT, 0, 1);
+    IForwardingTable.InitialRow[] memory rows = new IForwardingTable.InitialRow[](2);
+    rows[0] = IForwardingTable.InitialRow({token: dai, portal: daiPortal, intents: daiIntents});
+    rows[1] = IForwardingTable.InitialRow({token: usdc, portal: usdcPortal, intents: usdcIntents});
+
+    vm.expectEmit();
+    emit IForwardingTable.RowSet(dai, address(daiPortal), daiIntents);
+    vm.expectEmit();
+    emit IForwardingTable.RowSet(usdc, address(usdcPortal), usdcIntents);
+    ForwardingTable listed = new ForwardingTable(owner, ROLLUP_VERSION, funder, abi.encode(rows));
+
+    (IOxidePortal portal, address beneficiary, uint128 beneficiaryFee, uint128 sweepTip) = listed.rowFor(dai, DEPOSIT);
+    assertEq(address(portal), address(daiPortal));
+    assertEq(beneficiary, funder);
+    assertEq(beneficiaryFee, BENEFICIARY_FEE);
+    assertEq(sweepTip, SWEEP_TIP);
+    (,, beneficiaryFee, sweepTip) = listed.rowFor(dai, REGISTRATION);
+    assertEq(beneficiaryFee, 0);
+    assertEq(sweepTip, 2 * SWEEP_TIP);
+    (portal,, beneficiaryFee, sweepTip) = listed.rowFor(usdc, DEPOSIT);
+    assertEq(address(portal), address(usdcPortal));
+    assertEq(beneficiaryFee, 0);
+    assertEq(sweepTip, 1);
+    assertEq(listed.owner(), owner, "the owner is set at deploy, with no transfer");
+  }
+
+  function test_constructorRejectsAnInvalidInitialRow() public {
+    IForwardingTable.InitialRow[] memory rows = new IForwardingTable.InitialRow[](2);
+    rows[0] =
+      IForwardingTable.InitialRow({token: dai, portal: daiPortal, intents: _one(DEPOSIT, BENEFICIARY_FEE, SWEEP_TIP)});
+    rows[1] =
+      IForwardingTable.InitialRow({token: dai, portal: usdcPortal, intents: _one(DEPOSIT, BENEFICIARY_FEE, SWEEP_TIP)});
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__TokenNotPortalUnderlying.selector, dai, usdc));
+    new ForwardingTable(owner, ROLLUP_VERSION, funder, abi.encode(rows));
+  }
+
+  function test_constructorRejectsAnInitialRowWithAnInvalidIntent() public {
+    IForwardingTable.InitialRow[] memory rows = new IForwardingTable.InitialRow[](1);
+    rows[0] = IForwardingTable.InitialRow({token: dai, portal: daiPortal, intents: _one(DEPOSIT, BENEFICIARY_FEE, 0)});
+
+    vm.expectRevert(Errors.ForwardingTable__ZeroSweepTip.selector);
+    new ForwardingTable(owner, ROLLUP_VERSION, funder, abi.encode(rows));
   }
 
   function test_constructorPinsRollupVersionOwnerAndBeneficiary() public view {
@@ -44,17 +93,17 @@ contract ForwardingTableTest is Test {
   function test_constructorEmitsBeneficiaryUpdated() public {
     vm.expectEmit();
     emit IForwardingTable.BeneficiaryUpdated(address(0), funder);
-    new ForwardingTable(owner, ROLLUP_VERSION, funder);
+    new ForwardingTable(owner, ROLLUP_VERSION, funder, _noRows());
   }
 
   function test_constructorRejectsZeroBeneficiary() public {
     vm.expectRevert(Errors.ForwardingTable__ZeroBeneficiary.selector);
-    new ForwardingTable(owner, ROLLUP_VERSION, address(0));
+    new ForwardingTable(owner, ROLLUP_VERSION, address(0), _noRows());
   }
 
   function test_constructorRejectsZeroOwner() public {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
-    new ForwardingTable(address(0), ROLLUP_VERSION, funder);
+    new ForwardingTable(address(0), ROLLUP_VERSION, funder, _noRows());
   }
 
   function test_setRowListsAToken() public {
@@ -138,17 +187,16 @@ contract ForwardingTableTest is Test {
     assertEq(sweepTip, 2 * SWEEP_TIP);
   }
 
-  function test_setRowLetsALaterDuplicateIntentWin() public {
-    IForwardingTable.IntentFees[] memory intents = new IForwardingTable.IntentFees[](2);
+  function test_setRowRejectsADuplicateIntent() public {
+    IForwardingTable.IntentFees[] memory intents = new IForwardingTable.IntentFees[](3);
     intents[0] = IForwardingTable.IntentFees({intent: DEPOSIT, beneficiaryFee: BENEFICIARY_FEE, sweepTip: SWEEP_TIP});
     intents[1] =
+      IForwardingTable.IntentFees({intent: REGISTRATION, beneficiaryFee: BENEFICIARY_FEE, sweepTip: SWEEP_TIP});
+    intents[2] =
       IForwardingTable.IntentFees({intent: DEPOSIT, beneficiaryFee: 2 * BENEFICIARY_FEE, sweepTip: 2 * SWEEP_TIP});
+    vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__DuplicateIntent.selector, uint8(DEPOSIT)));
     vm.prank(owner);
     table.setRow(dai, daiPortal, intents);
-
-    (,, uint128 beneficiaryFee, uint128 sweepTip) = table.rowFor(dai, DEPOSIT);
-    assertEq(beneficiaryFee, 2 * BENEFICIARY_FEE);
-    assertEq(sweepTip, 2 * SWEEP_TIP);
   }
 
   function test_setRowAcceptsAnEmptyIntentList() public {
@@ -161,7 +209,7 @@ contract ForwardingTableTest is Test {
   }
 
   function testFuzz_setRowStoresAnyAmounts(uint8 _intent, uint128 _beneficiaryFee, uint128 _sweepTip) public {
-    SIPABase.Intent intent = SIPABase.Intent(bound(_intent, 0, uint256(type(SIPABase.Intent).max)));
+    SIPABase.Intent intent = SIPABase.Intent(bound(_intent, 1, uint256(type(SIPABase.Intent).max)));
     _sweepTip = uint128(bound(_sweepTip, 1, type(uint128).max));
     vm.prank(owner);
     table.setRow(dai, daiPortal, _one(intent, _beneficiaryFee, _sweepTip));
@@ -191,6 +239,16 @@ contract ForwardingTableTest is Test {
     intents[0] = IForwardingTable.IntentFees({intent: DEPOSIT, beneficiaryFee: BENEFICIARY_FEE, sweepTip: SWEEP_TIP});
     intents[1] = IForwardingTable.IntentFees({intent: REGISTRATION, beneficiaryFee: BENEFICIARY_FEE, sweepTip: 0});
     vm.expectRevert(Errors.ForwardingTable__ZeroSweepTip.selector);
+    vm.prank(owner);
+    table.setRow(dai, daiPortal, intents);
+  }
+
+  function test_setRowRejectsTheNoneIntent() public {
+    IForwardingTable.IntentFees[] memory intents = new IForwardingTable.IntentFees[](2);
+    intents[0] = IForwardingTable.IntentFees({intent: DEPOSIT, beneficiaryFee: BENEFICIARY_FEE, sweepTip: SWEEP_TIP});
+    intents[1] =
+      IForwardingTable.IntentFees({intent: SIPABase.Intent.None, beneficiaryFee: BENEFICIARY_FEE, sweepTip: SWEEP_TIP});
+    vm.expectRevert(Errors.ForwardingTable__NoneIntent.selector);
     vm.prank(owner);
     table.setRow(dai, daiPortal, intents);
   }
@@ -325,6 +383,10 @@ contract ForwardingTableTest is Test {
     table.setRow(dai, daiPortal, intents);
     (IOxidePortal portal,,,) = table.rowFor(dai, DEPOSIT);
     assertEq(address(portal), address(daiPortal));
+  }
+
+  function _noRows() internal pure returns (bytes memory) {
+    return abi.encode(new IForwardingTable.InitialRow[](0));
   }
 
   function _one(SIPABase.Intent _intent, uint128 _beneficiaryFee, uint128 _sweepTip)

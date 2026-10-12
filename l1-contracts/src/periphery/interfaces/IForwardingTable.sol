@@ -11,6 +11,12 @@ interface IForwardingTable {
     uint128 sweepTip;
   }
 
+  struct InitialRow {
+    address token;
+    IOxidePortal portal;
+    IntentFees[] intents;
+  }
+
   event RowSet(address indexed token, address indexed portal, IntentFees[] intents);
 
   event RowRemoved(address indexed token);
