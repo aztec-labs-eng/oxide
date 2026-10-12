@@ -54,7 +54,7 @@ const ROWS: RefundRow[] = [
     l1Recipient: EthAddress.fromString(`0x${'b0b3'.padStart(40, '0')}`),
     amount: fixture => fixture.unprocessedDeposit.amount,
     refund: async (fixture, l1Recipient) => {
-      const { amount, sharedSecretSalt, recipient, messageLeafIndex } = fixture.unprocessedDeposit;
+      const { amount, sharedSecretSalt, recipient, messageLeafIndex, l1BlockNumber } = fixture.unprocessedDeposit;
       await fixture.portal.refundUnprocessedDeposit({
         l1Recipient,
         amount,
@@ -62,6 +62,7 @@ const ROWS: RefundRow[] = [
         sharedSecretSalt,
         l2Recipient: recipient,
         messageLeafIndex,
+        l1BlockNumber,
       });
     },
   },

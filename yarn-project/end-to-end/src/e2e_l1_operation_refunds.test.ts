@@ -1,7 +1,6 @@
 import { type AztecAddress, CompleteAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { InboxContract } from '@aztec/ethereum/contracts';
 import { retryUntil } from '@aztec/foundation/retry';
 
 import {
@@ -44,7 +43,6 @@ import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/l1/price_feed_stub.js';
 import { Portal, plainExecutorCall } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
-import { buildInboxSiblingPath } from './test_utils/rollup/inbox.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 300_000;
@@ -106,7 +104,7 @@ describe.each([
     logger.info('Rollup setup complete');
     const { accounts, aztecNode, deployL1ContractsValues, wallet } = rollupSetup.context;
     const [alice, bob, carol, dave] = accounts;
-    const { l1Client, l1ContractAddresses } = deployL1ContractsValues;
+    const { l1Client } = deployL1ContractsValues;
     const factory = new PortalFactory(rollupSetup);
 
     portal = await factory.deployPortal({
@@ -230,10 +228,8 @@ describe.each([
           sharedSecretSalt: unprocessedDepositSecret,
           ...daveRefundRecipient,
           messageLeafIndex: unprocessedDeposit.event!.leafIndex,
-          inboxSiblingPath: await buildInboxSiblingPath(
-            new InboxContract(l1Client, l1ContractAddresses.inboxAddress),
-            unprocessedDeposit.event!.leafIndex,
-          ),
+          l1BlockNumber: unprocessedDeposit.receipt!.blockNumber,
+          inbox: rollupSetup.inbox(),
         }),
       },
     ];
