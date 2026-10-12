@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Require running services, an admitted host, and a healthy public router.
+# Require running services, every desired host admitted, and a healthy public router.
 set -euo pipefail
 
 [[ $# == 2 ]] || { echo 'usage: verify_tee_fleet.sh FLEET_ID OUT_DIR' >&2; exit 2; }
@@ -58,16 +58,20 @@ done
 
 pool=$(aws autoscaling describe-auto-scaling-groups \
   --auto-scaling-group-names "$pool_name" --output json)
-printf '%s\n' "$pool" | jq -e '.AutoScalingGroups | length == 1 and
-  .[0].DesiredCapacity > 0 and any(.[0].Instances[]; .LifecycleState == "InService" and .HealthStatus == "Healthy")' \
-  >/dev/null || { echo 'Host pool has no healthy InService instance' >&2; exit 1; }
+desired_hosts=$(printf '%s\n' "$pool" | jq -er '.AutoScalingGroups | select(length == 1) |
+  .[0].DesiredCapacity | select(. > 0)') || { echo 'Host pool has no desired capacity' >&2; exit 1; }
+printf '%s\n' "$pool" | jq -e --argjson desired "$desired_hosts" '[.AutoScalingGroups[0].Instances[] |
+  select(.LifecycleState == "InService" and .HealthStatus == "Healthy")] | length >= $desired' \
+  >/dev/null || { echo "Host pool has fewer than $desired_hosts healthy InService hosts" >&2; exit 1; }
 
 leases=$(aws dynamodb scan --table-name "$identity_table" --consistent-read --output json)
 now_ms=$(node -p 'Date.now()')
 ready_count=$(printf '%s\n' "$leases" | jq --arg id "$host_id" --argjson now "$now_ms" \
   '[.Items[] | select(.Status.S == "READY" and .ReleaseId.S == $id and
     (.LeaseExpiresAt.N | tonumber) > $now)] | length')
-[[ $ready_count -gt 0 ]] || { echo 'No live READY host lease for selected release' >&2; exit 1; }
+[[ $ready_count -ge $desired_hosts ]] || {
+  echo "$ready_count of $desired_hosts hosts hold a live READY lease for the selected release" >&2; exit 1;
+}
 
 router_url=$(jq -er '.router_url.value' "$output_dir/services-outputs.json")
 curl --fail --silent --show-error --max-time 20 "$router_url/health" >/dev/null

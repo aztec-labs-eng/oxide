@@ -26,7 +26,7 @@ export function prepareFleet(args: string[]): void {
     'usage: prepare_fleet platform|services|releases FLEET_ID OUT_DIR BUCKET [REGISTRAR_COUNT]',
   );
   const id = fleetId(idArg);
-  const { name: environment, region, accountId, hostedZoneId, domain } = deployEnvironment();
+  const { name: environment, region, accountId, hostedZoneId, domain, teeFleet } = deployEnvironment();
   const store = s3Store(bucket, environment);
   const current = readCurrent(store, fleetUnit, id);
   const selection = selected(environment, id, current);
@@ -92,6 +92,12 @@ export function prepareFleet(args: string[]): void {
       artifact_kms_key_arn: kmsKeyArn(),
       host_id: records.host.hostReleaseId,
       hosts,
+      // The profile's host shape. JSON drops an undefined field, so one the profile omits keeps the root's default.
+      instance_type: teeFleet.instanceType,
+      desired_capacity: teeFleet.hosts,
+      max_size: teeFleet.maxHosts,
+      enclave_cpu_count: teeFleet.enclaveCpuCount,
+      enclave_memory_mib: teeFleet.enclaveMemoryMiB,
     };
   }
   writeJson(path.join(output, `${name}.tfvars.json`), vars);

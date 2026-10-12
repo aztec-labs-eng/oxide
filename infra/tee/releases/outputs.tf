@@ -6,3 +6,12 @@ output "autoscaling_group_names" { value = { for id, pool in module.host_pool : 
 output "host_role_arns" { value = { for id, pool in module.host_pool : id => pool.host_role_arn } }
 output "admission_lifecycle_hook_names" { value = { for id, pool in module.host_pool : id => pool.admission_lifecycle_hook_name } }
 output "drain_lifecycle_hook_names" { value = { for id, pool in module.host_pool : id => pool.drain_lifecycle_hook_name } }
+output "host_shape" {
+  value = {
+    instance_type      = var.instance_type
+    desired_capacity   = var.desired_capacity
+    max_size           = local.max_size
+    enclave_cpu_count  = var.enclave_cpu_count
+    enclave_memory_mib = var.enclave_memory_mib
+  }
+}

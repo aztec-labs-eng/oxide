@@ -50,6 +50,23 @@ variable "instance_type" {
   type    = string
   default = "m6i.xlarge"
 }
+variable "desired_capacity" {
+  type    = number
+  default = 1
+  validation {
+    condition     = var.desired_capacity >= 1 && floor(var.desired_capacity) == var.desired_capacity
+    error_message = "desired_capacity must be a positive whole number."
+  }
+}
+variable "max_size" {
+  type    = number
+  default = null
+  validation {
+    # A null maximum fails the comparison inside try() and passes.
+    condition     = try(floor(var.max_size) == var.max_size && var.max_size >= var.desired_capacity, var.max_size == null)
+    error_message = "max_size must be a whole number of at least desired_capacity."
+  }
+}
 variable "enclave_cpu_count" {
   type    = number
   default = 2

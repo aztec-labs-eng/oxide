@@ -23,5 +23,12 @@ locals {
         "eu-west-2b",
       ]
     }
+    sky-prod = {
+      vpc_cidr = "10.86.0.0/16"
+      availability_zones = [
+        "eu-west-2a",
+        "eu-west-2b",
+      ]
+    }
   }
 }
