@@ -55,6 +55,11 @@ export class RunnerClient {
     void this.exited.then(({ code, signal }) =>
       this.fail(new RunnerCallError(`${this.where()} exited with code ${code} and signal ${signal}`)),
     );
+    // A runner that exits or closes its stdin while the host writes makes the write fail with EPIPE. The call then
+    // rejects, and the host keeps running.
+    child.stdin!.on('error', err =>
+      this.fail(new RunnerCallError(`${this.where()}: could not write to the runner: ${err.message}`)),
+    );
     const responses = createInterface({ input: child.stdio[RESPONSE_FD] as Readable, crlfDelay: Infinity });
     responses.on('line', line => this.onLine(line));
   }
