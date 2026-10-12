@@ -2,6 +2,7 @@ import { minBigint } from '@aztec/foundation/bigint';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
+import { LegacyOperationExecutorAbi } from '@oxide/l1-contracts/legacy_operation_executor.js';
 import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import type { Address, FeeValuesEIP1559, Hex, PublicClient, StateOverride } from 'viem';
@@ -69,6 +70,8 @@ export async function estimateL1OperationFeeValues(
 export interface SimulateL1OperationArgs {
   /** The `OperationExecutor` that the operation goes through. */
   executor: Address;
+  /** `executor` has the four-argument `execute` of older deployments. It changes the simulated call, not the price. */
+  legacyExecutor?: boolean;
   /** The account that sends the transaction. The simulation gives it `SIMULATED_SENDER_BALANCE`. */
   sender: Address;
   operation: { target: Address; calldata: Hex; payoutToken: Address };
@@ -93,7 +96,7 @@ export async function simulateL1Operation(
   client: Pick<PublicClient, 'getBlock' | 'simulateBlocks'>,
   args: SimulateL1OperationArgs,
 ) {
-  const { executor, sender, operation, feeValues, minPayout = 0n, stateOverrides = [] } = args;
+  const { executor, legacyExecutor, sender, operation, feeValues, minPayout = 0n, stateOverrides = [] } = args;
   const quoteBlock = args.quoteBlock ?? (await client.getBlock({ blockTag: 'latest' }));
   const baseFeePerGas = baseFeeOf(quoteBlock);
   const [block] = await client.simulateBlocks({
@@ -106,9 +109,17 @@ export async function simulateL1Operation(
         calls: [
           {
             to: executor,
-            abi: OperationExecutorAbi,
-            functionName: 'execute',
-            args: [operation.target, operation.calldata, operation.payoutToken, minPayout, 0n, 0n],
+            ...(legacyExecutor
+              ? ({
+                  abi: LegacyOperationExecutorAbi,
+                  functionName: 'execute',
+                  args: [operation.target, operation.calldata, operation.payoutToken, minPayout],
+                } as const)
+              : ({
+                  abi: OperationExecutorAbi,
+                  functionName: 'execute',
+                  args: [operation.target, operation.calldata, operation.payoutToken, minPayout, 0n, 0n],
+                } as const)),
             from: sender,
             ...feeValues,
           },
