@@ -2,22 +2,16 @@
 pragma solidity >=0.8.27;
 
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {SIPABase} from "@periphery/SIPABase.sol";
 
 interface IForwardingTable {
-  struct Row {
-    IOxidePortal portal;
+  struct IntentFees {
+    SIPABase.Intent intent;
+    uint128 fee;
     uint128 tip;
-    uint128 depositFee;
   }
 
-  struct InitialRow {
-    address token;
-    IOxidePortal portal;
-    uint128 tip;
-    uint128 depositFee;
-  }
-
-  event RowSet(address indexed token, address indexed portal, uint128 tip, uint128 depositFee);
+  event RowSet(address indexed token, address indexed portal, IntentFees[] intents);
 
   event RowRemoved(address indexed token);
 
@@ -27,12 +21,12 @@ interface IForwardingTable {
 
   function $beneficiary() external view returns (address);
 
-  function rowFor(address _token)
+  function rowFor(address _token, SIPABase.Intent _intent)
     external
     view
-    returns (IOxidePortal portal, uint128 tip, uint128 depositFee, address beneficiary);
+    returns (IOxidePortal portal, address beneficiary, uint128 fee, uint128 tip);
 
-  function setRow(address _token, IOxidePortal _portal, uint128 _tip, uint128 _depositFee) external;
+  function setRow(address _token, IOxidePortal _portal, IntentFees[] calldata _intents) external;
 
   function removeRow(address _token) external;
 
