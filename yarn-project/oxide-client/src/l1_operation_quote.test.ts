@@ -1,11 +1,10 @@
+import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { describe, expect, it, jest } from '@jest/globals';
 import { type Address, type Hex, type PublicClient, getAbiItem, toFunctionSelector } from 'viem';
 
 import { priceFeedForChainId } from './eth_usd_price_feed.js';
-import { OperationExecutorAbi } from '@oxide/l1-contracts';
-
 import {
   LEGACY_OPERATION_EXECUTOR_ABI,
   SIMULATED_SENDER_BALANCE,
@@ -207,8 +206,12 @@ describe('readOperationExecutorVersion', () => {
   });
 
   it('throws when the code has no execute', async () => {
-    await expect(readOperationExecutorVersion(clientWithCode(undefined), EXECUTOR)).rejects.toThrow(/no OperationExecutor/);
-    await expect(readOperationExecutorVersion(clientWithCode('0x6080'), EXECUTOR)).rejects.toThrow(/no OperationExecutor/);
+    await expect(readOperationExecutorVersion(clientWithCode(undefined), EXECUTOR)).rejects.toThrow(
+      /no OperationExecutor/,
+    );
+    await expect(readOperationExecutorVersion(clientWithCode('0x6080'), EXECUTOR)).rejects.toThrow(
+      /no OperationExecutor/,
+    );
   });
 });
 

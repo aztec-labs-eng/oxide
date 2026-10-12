@@ -18,13 +18,7 @@ import {
 } from '@oxide/oxide-client/l1_operation_quote.js';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import {
-  type FeeValuesEIP1559,
-  type Hex,
-  type PublicClient,
-  type TransactionReceipt,
-  erc20Abi,
-} from 'viem';
+import { type FeeValuesEIP1559, type Hex, type PublicClient, type TransactionReceipt, erc20Abi } from 'viem';
 
 import { CauseTransitions } from '../cause_transitions.js';
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
