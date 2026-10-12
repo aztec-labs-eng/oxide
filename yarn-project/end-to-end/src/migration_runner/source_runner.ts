@@ -1,41 +1,39 @@
 // The source side of the inter-rollup migration tests for this release. Every behavior here comes from this release's
 // own code: its rollup, its portal deployment, its wallet, its snapshot service and its refund builders. The host
 // only sees what the protocol carries.
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { createExtendedL1Client } from '@aztec/ethereum/client';
-import type { ViemClient } from '@aztec/ethereum/types';
-import { BlockNumber } from '@aztec/foundation/branded-types';
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { SecretValue } from '@aztec/foundation/config';
-import { sha256 } from '@aztec/foundation/crypto/sha256';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import type { TxHash, TxReceipt } from '@aztec/stdlib/tx';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { createExtendedL1Client } from '@aztec-labs/ethereum/client';
+import type { ViemClient } from '@aztec-labs/ethereum/types';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { SecretValue } from '@aztec-labs/foundation/config';
+import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import type { TxHash, TxReceipt } from '@aztec-labs/stdlib/tx';
 
 import { OxidePortalAbi, OxidePortalContract, TestERC20Abi } from '@oxide/l1-contracts';
 import type { Params, RecoveryKind, Result } from '@oxide/migration-lib/protocol.js';
 import type { RunnerHandlers } from '@oxide/migration-lib/runner_server.js';
-import { type ArchiveRef, blockResponseToL2Block, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
+import { resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import {
-  buildRefundFrozenDepositPortalCalldata,
-  buildRefundFrozenNotesPortalCalldata,
-  buildRefundUnprocessedDepositPortalCalldata,
-  buildWithdrawalPortalCalldata,
+  buildRefundFrozenDepositCalldata,
+  buildRefundFrozenNotesCalldata,
+  buildRefundUnprocessedDepositCalldata,
+  buildWithdrawalFinalizationCalldata,
 } from '@oxide/oxide-client/atlatl/index.js';
 import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
-import { computeSiloedWithdrawalTag, extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
 import type { NullificationEffectData } from '@oxide/oxide-client/token_operations_collector.js';
+import { type VerifiedWithdrawalInTx, verifyWithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
 import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
-import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
 import {
   buildPlainExecutorCall,
   decodePlainRelayerPayload,
   decodePlainWithdrawalPayload,
   encodePlainRelayerPayload,
-  encodePlainWithdrawalPayload,
 } from '@oxide/oxide-lib/plain_withdrawal.js';
+import { toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/refund-proof/frozen_notes_refund/types.js';
 import { captureSnapshot } from '@oxide/snapshot-service/capture.js';
 import { createCaptureSources } from '@oxide/snapshot-service/capture_sources.js';
@@ -72,9 +70,6 @@ const PUBLISHER_KEY_INDEX = 7;
 /** One owner account for each scenario, after the account that sends the seed transactions. */
 const MAX_SCENARIOS = 12;
 
-/** Blocks read per round of the withdrawal scan. */
-const SCAN_PAGE = 50;
-
 /** What the deployer mints for each portal. It covers every seeded scenario. */
 const PORTAL_MINT = 10n ** 24n;
 
@@ -94,13 +89,14 @@ interface SeededScenario {
   notes?: NullificationEffectData[];
   /** The burn of a withdrawal scenario, and what it committed to. */
   withdrawal?: { recipient: EthAddress; relayerTip: bigint; txHash?: TxHash };
+  /** The withdrawals of the burn, recovered with the owner's keys before the node stops. */
+  recovered?: VerifiedWithdrawalInTx[];
 }
 
-/** One withdrawal that the frozen chain holds, as a third party finds it. */
+/** One withdrawal that the frozen chain holds, as its owner recovered it. */
 interface FoundWithdrawal {
   portal: string;
-  txHash: TxHash;
-  withdrawalIndex: number;
+  withdrawal: VerifiedWithdrawalInTx;
   amount: bigint;
   recipient: EthAddress;
   relayerTip: bigint;
@@ -130,8 +126,6 @@ export class SourceRunner {
   private snapshotServer?: SnapshotServer;
   /** Where every read of the frozen chain goes after `capture`: the source node or the snapshot. */
   private chain?: ChainDataSource;
-  /** The freeze archive, as `chain` resolves it. */
-  private frozen?: ArchiveRef;
 
   handlers(): RunnerHandlers {
     return {
@@ -255,7 +249,7 @@ export class SourceRunner {
    *
    * 1. The frozen-note and frozen-deposit messages reach a proven L2 block. A frozen note reaches its owner by a
    *    transfer, so the owner holds a settled note. Nobody stores a frozen deposit.
-   * 2. Then each unprocessed deposit lands in the L1 Inbox, and its Inbox checkpoint closes with no more proving.
+   * 2. Then each unprocessed deposit lands in the L1 Inbox, and an unproven L2 block inserts it.
    *
    * After this, nothing more may be proven before the freeze. A scenario that names an outside owner gets the same
    * funds at that owner's address.
@@ -346,9 +340,12 @@ export class SourceRunner {
     }
 
     for (const scenario of seeded.filter(s => s.recovery === 'unprocessed-deposit')) {
-      logger.info(`Depositing ${scenario.id} and closing its Inbox checkpoint without proving`);
+      logger.info(`Depositing ${scenario.id} and letting an L2 block insert it without proving`);
       scenario.deposit = await scenario.portal.depositFor(scenario.owner, scenario.amount);
-      await rollup.closeInboxCheckpointFor(scenario.deposit.messageLeafIndex);
+      await rollup.makeInboxMessageConsumable(scenario.deposit.messageKey);
+      if (await rollup.isL1ToL2MessageProven(scenario.deposit.messageKey)) {
+        throw new Error(`The unprocessed deposit of ${scenario.id} is in a proven block`);
+      }
     }
     return {
       scenarios: seeded.map(s => ({
@@ -388,8 +385,9 @@ export class SourceRunner {
   /**
    * Prepares every later read of the frozen chain the way production reads it after the cutover:
    *
-   * 1. While the node runs, finds each owner's frozen notes with this release's wallet. It skips an outside owner,
-   *    whose wallet finds its own notes.
+   * 1. While the node runs, finds each owner's frozen notes and recovers each owner's withdrawals with this release's
+   *    wallet. Only the owner can decrypt a withdrawal's recovery events, so a third party cannot find it later. It
+   *    skips an outside owner, whose wallet finds its own notes.
    * 2. With `live-node`, keeps the node running, and the node answers every later read. With `snapshot`, captures and
    *    verifies a snapshot from the node's JSON-RPC and the L1, stops the node, and serves the snapshot.
    * 3. Checks that the frozen chain holds the archive and the checkpoint that every frozen portal stores.
@@ -428,6 +426,11 @@ export class SourceRunner {
       const amount = scenario.notes.reduce((sum, note) => sum + note.amount.toBigInt(), 0n);
       discovered.push({ id: scenario.id, noteCount: scenario.notes.length, amount: String(amount) });
     }
+    for (const scenario of this.scenarios.values()) {
+      if (scenario.withdrawal?.txHash) {
+        scenario.recovered = await scenario.portal.recoverWithdrawals(scenario.owner, scenario.withdrawal.txHash);
+      }
+    }
 
     const chain = readFrom === 'live-node' ? rollup.context.aztecNode : await this.serveSnapshot(rollup);
     const frozen = await resolveArchive(chain, Fr.fromHexString(frozenRoot));
@@ -441,7 +444,6 @@ export class SourceRunner {
       }
     }
     this.chain = chain;
-    this.frozen = frozen;
     const url = readFrom === 'live-node' ? this.nodeRpc!.url : this.snapshotServer!.url;
     return {
       frozenChain: { archiveRoot: bytes32(frozenRoot), checkpointNumber: String(frozen.checkpointNumber), url },
@@ -529,7 +531,7 @@ export class SourceRunner {
         }
         for (let i = 0; i < notes.length; i += MAX_FROZEN_NOTES_PER_REFUND) {
           calldatas.push(
-            await buildRefundFrozenNotesPortalCalldata(ctx, {
+            await buildRefundFrozenNotesCalldata(ctx, {
               executorCall,
               notesToRefund: notes.slice(i, i + MAX_FROZEN_NOTES_PER_REFUND),
               owner: rollup.passkeyAccount(scenario.owner),
@@ -542,7 +544,7 @@ export class SourceRunner {
       case 'frozen-deposit': {
         const deposit = scenario.deposit!;
         calldatas.push(
-          await buildRefundFrozenDepositPortalCalldata(ctx, {
+          await buildRefundFrozenDepositCalldata(ctx, {
             executorCall,
             amount: deposit.amount,
             sharedSecretSalt: deposit.sharedSecretSalt,
@@ -556,14 +558,12 @@ export class SourceRunner {
       case 'unprocessed-deposit': {
         const deposit = scenario.deposit!;
         calldatas.push(
-          await buildRefundUnprocessedDepositPortalCalldata(ctx, {
+          await buildRefundUnprocessedDepositCalldata(ctx, {
             executorCall,
             amount: deposit.amount,
             sharedSecretSalt: deposit.sharedSecretSalt,
             ...(await rollup.refundRecipient(scenario.owner)),
             messageLeafIndex: deposit.messageLeafIndex,
-            l1BlockNumber: deposit.l1BlockNumber,
-            inbox: rollup.inbox(),
           }),
         );
         break;
@@ -579,15 +579,13 @@ export class SourceRunner {
               `change them.`,
           );
         }
-        const found = (await this.findWithdrawals()).find(w => w.txHash.equals(withdrawal.txHash!));
+        const found = (await this.findWithdrawals()).find(w => w.withdrawal.txHash.equals(withdrawal.txHash!));
         if (!found) {
           throw new Error(`The frozen chain holds no withdrawal of scenario ${id}`);
         }
-        const calldata = await buildWithdrawalPortalCalldata(ctx, {
-          txHash: found.txHash,
+        const calldata = await buildWithdrawalFinalizationCalldata(ctx, {
+          withdrawal: found.withdrawal,
           archiveRoot: await portal.portal.getFreezeArchive(),
-          withdrawalIndex: found.withdrawalIndex,
-          userPayload: encodePlainWithdrawalPayload({ recipient: found.recipient, relayerTip: found.relayerTip }),
           relayerPayload: encodePlainRelayerPayload({
             tipRecipient: EthAddress.fromString(tipRecipient),
             withdrawalSubsidy: EthAddress.ZERO,
@@ -616,13 +614,13 @@ export class SourceRunner {
     };
   }
 
-  /** Lists the withdrawals of every source portal that the frozen chain holds, as a third party reads them. */
+  /** Lists the withdrawals of every source portal that the frozen chain holds, as their owners recovered them. */
   async detectWithdrawals(): Promise<Result<'detectWithdrawals'>> {
     const withdrawals = await this.findWithdrawals();
     return {
       withdrawals: withdrawals.map(w => ({
         portal: w.portal,
-        txHash: bytes32(w.txHash),
+        txHash: bytes32(w.withdrawal.txHash),
         amount: String(w.amount),
         recipient: lower(w.recipient.toString()),
         relayerTip: String(w.relayerTip),
@@ -632,47 +630,33 @@ export class SourceRunner {
   }
 
   /**
-   * Scans every block of the frozen chain for the published withdrawals of each source portal, and asks L1 whether
-   * each one is settled. It reads only the frozen chain and L1, as a third party would after the cutover.
+   * Checks each withdrawal that an owner recovered against the frozen chain, and asks L1 whether it is settled. It
+   * reads only the frozen chain and L1, as a third party would after the cutover.
    */
   private async findWithdrawals(): Promise<FoundWithdrawal[]> {
-    if (!this.chain || !this.frozen) {
-      throw new Error('Capture the frozen chain before scanning it');
+    if (!this.chain) {
+      throw new Error('Capture the frozen chain before reading its withdrawals');
     }
-    const chain = this.chain;
-    const tip = this.frozen.checkpointEndBlockHeader.globalVariables.blockNumber;
     const found: FoundWithdrawal[] = [];
     for (const [label, portal] of this.portals) {
-      const tag = await computeSiloedWithdrawalTag(portal.contract.address);
-      const domain = {
-        l2Portal: portal.contract.address,
-        l1Portal: portal.portal.address,
-        rollupVersion: await portal.portal.getRollupVersion(),
-        l1ChainId: portal.portal.getChainId(),
-      };
-      for (let from = 1; from <= tip; from += SCAN_PAGE) {
-        const blocks = await chain.getBlocks(BlockNumber(from), Math.min(SCAN_PAGE, tip - from + 1), {
-          includeTransactions: true,
-        });
-        for (const block of blocks.map(blockResponseToL2Block)) {
-          for (const effect of block.body.txEffects) {
-            const published = extractWithdrawalMessages(effect, tag);
-            for (const [withdrawalIndex, withdrawal] of published.entries()) {
-              const messageHash = computeWithdrawMessageHash(domain, withdrawal);
-              const withdrawalId = new Buffer32(
-                sha256(Buffer.concat([effect.txHash.toBuffer(), messageHash.toBuffer()])),
-              );
-              found.push({
-                portal: label,
-                txHash: effect.txHash,
-                withdrawalIndex,
-                amount: withdrawal.amount,
-                recipient: withdrawal.recipient,
-                relayerTip: withdrawal.relayerTip,
-                settled: await portal.portal.isWithdrawalSpent(withdrawalId),
-              });
-            }
-          }
+      for (const scenario of this.scenarios.values()) {
+        if (scenario.portal !== portal) {
+          continue;
+        }
+        for (const withdrawal of scenario.recovered ?? []) {
+          const { messageHash } = await verifyWithdrawalInTx(this.chain, portal.portalDomain, withdrawal);
+          const withdrawalId = new Buffer32(
+            sha256(Buffer.concat([withdrawal.txHash.toBuffer(), messageHash.toBuffer()])),
+          );
+          const { recipient, relayerTip } = decodePlainWithdrawalPayload(withdrawal.finalizationData.userPayload);
+          found.push({
+            portal: label,
+            withdrawal,
+            amount: toOutboxWithdrawal(withdrawal.finalizationData).amount,
+            recipient,
+            relayerTip,
+            settled: await portal.portal.isWithdrawalSpent(withdrawalId),
+          });
         }
       }
     }

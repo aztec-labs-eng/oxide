@@ -1,6 +1,6 @@
 // Fills `$CRS_PATH` with the Barretenberg reference strings that the refund proofs need. The artifact build runs it
 // once, so a test run never downloads them. The native prover reads them from `$CRS_PATH`.
-import { Crs, GrumpkinCrs } from '@aztec/bb.js';
+import { Crs, GrumpkinCrs } from '@aztec-foundation/bb.js';
 
 /** BN254 points: enough for every refund circuit. bb.js uses the same default size. */
 const BN254_POINTS = 2 ** 19;
