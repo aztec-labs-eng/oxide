@@ -194,10 +194,10 @@ jobs:
           eval "$(node deployer/dist/cli.js select_l2 "$ENCLAVE_RELEASE_BUCKET" "$RUNNER_TEMP/tee-l2-ref.json")"
           export RELEASE_BUCKET=$ENCLAVE_RELEASE_BUCKET
           outputs="$RUNNER_TEMP/tee-infra/services-outputs.json"
-          node deployer/dist/cli.js fund_l1_key "$(jq -er '.secret_arns.value["registrar/l1-private-key"]' "$outputs")" \
-            200000000000000000 500000000000000000
-          node deployer/dist/cli.js fund_l2_account "$(jq -er '.secret_arns.value["registrar/operator"]' "$outputs")" \
-            initializerless 10000000000000000000 100000000000000000000
+          # The amounts depend on the environment's L1 chain; see deployer/src/tee/registrar_funding.ts.
+          node deployer/dist/cli.js fund_registrar \
+            "$(jq -er '.secret_arns.value["registrar/l1-private-key"]' "$outputs")" \
+            "$(jq -er '.secret_arns.value["registrar/operator"]' "$outputs")"
 
       - name: Start TEE registrar
         if: inputs.stage == 'provision'
