@@ -35,11 +35,15 @@ export function aztecNodeUrlParameter(environment: string, rollupVersion: string
     : parameterPath(environment, undefined, 'AZTEC_NODE_URL');
 }
 
-// The L2 a unit revision serves: its own rollup version (bridge, channel) or its bridge's.
+// The L2 a unit revision serves: its own rollup version (bridge, channel), an imported host release's, or its bridge's.
 export function revisionRollupVersion(bucket: string, environment: string, value: unknown, depth = 0): string {
   const ref = parseCatalogRef(value, environment, 'deployments/');
   const unit = record(fetchCatalogJson(bucket, ref), ref.path);
   if (typeof unit.rollupVersion === 'string') return stringField(unit.rollupVersion, 'rollup version', rollupVersionPattern);
+  if (unit.publicRelease !== undefined) {
+    const context = record(unit.bridgeContext, 'bridgeContext');
+    return stringField(context.ROLLUP_VERSION, 'rollup version', rollupVersionPattern);
+  }
   const bridge = record(record(unit.requires ?? {}, 'requires').bridge ?? {}, 'requires.bridge');
   requireValue(depth === 0 && bridge.ref, `${ref.path} names no L2 and no bridge`);
   return revisionRollupVersion(bucket, environment, bridge.ref, depth + 1);

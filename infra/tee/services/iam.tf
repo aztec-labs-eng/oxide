@@ -88,10 +88,13 @@ resource "aws_iam_role_policy" "registrar_secret" {
 locals {
   asg_arns = [for release in var.releases :
   "arn:aws:autoscaling:${var.aws_region}:${data.aws_caller_identity.current.account_id}:autoScalingGroup:*:autoScalingGroupName/${local.asg_names[release.id]}"]
+  # An imported release has no bridge receipt and records its L2 artifact itself.
   artifact_arns = flatten([for release in var.releases : [
-    "arn:aws:s3:::${var.catalog_bucket}/${release.host_release.path}",
-    "arn:aws:s3:::${var.catalog_bucket}/${release.bridge.path}",
-    "arn:aws:s3:::${var.catalog_bucket}/${local.bridges[release.id].l2Artifact.path}",
+    for path in compact([
+      release.host_release.path,
+      try(release.bridge.path, null),
+      try(local.bridges[release.id].l2Artifact.path, local.hosts[release.id].publicRelease.l2Artifact.path),
+    ]) : "arn:aws:s3:::${var.catalog_bucket}/${path}"
   ]])
 }
 

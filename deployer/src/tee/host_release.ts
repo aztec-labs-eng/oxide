@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { type BridgeReceipt, readBridge } from '../bridge/bridge_receipt.js';
-import { cleanCommit, hex40, parseJson, record, requireValue, stringField } from '../lib/commands.js';
+import { bytes32, cleanCommit, hex40, hex64, parseJson, record, requireValue, stringField } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
 import {
   type BridgeContext,
@@ -30,13 +30,25 @@ import {
   s3Store,
 } from '../lib/unit_record.js';
 
+// The enclave of a release imported from the public TEE registry was built for a Portal deployed elsewhere. The
+// release names that public release by content, and carries the Portal deployment and token artifact the registrar
+// would otherwise read from a bridge receipt. Its host bundles are built here, from `hostSourceCommit`.
+export type PublicReleaseSource = {
+  manifest: CatalogRef;
+  portalDeployment: { blockNumber: string; codeHash: string };
+  l2Artifact: CatalogRef & { classId: string };
+  hostSourceCommit: string;
+};
+
 export type HostRelease = {
   environment: string;
   hostReleaseId: string;
-  // The host release is an artifact, not a unit, but it depends on a bridge: the Portal, token and chain built into
-  // the enclave are the bridge's fixed values, so any revision of the bridge serves. `ref` is the revision it was
-  // built with, whose L2 artifact the registrar hands its enclaves.
-  requires: { bridge: Dependency };
+  // The host release is an artifact, not a unit. A release built here depends on a bridge: the Portal, token and
+  // chain built into the enclave are the bridge's fixed values, so any revision of the bridge serves. `ref` is the
+  // revision it was built with, whose L2 artifact the registrar hands its enclaves. An imported release has
+  // `publicRelease` instead.
+  requires: { bridge?: Dependency };
+  publicRelease?: PublicReleaseSource;
   sourceCommit: string;
   builder: Record<string, unknown>;
   dockerImageId: string;
@@ -51,10 +63,17 @@ export function parseHostRelease(value: unknown, environment: string): HostRelea
   const r = record(value, 'host release');
   requireValue(r.environment === environment, 'host release belongs to another environment');
   const hostReleaseId = stringField(r.hostReleaseId, 'hostReleaseId', /^enc-[a-z0-9-]{1,27}$/);
-  const requires = {
-    bridge: parseDependency(record(r.requires, 'host release requires').bridge, environment, 'requires.bridge'),
-  };
-  requireDependency(requires, 'bridge', 'bridge', 'identity');
+  const required = record(r.requires, 'host release requires');
+  requireValue(Object.keys(required).every(role => role === 'bridge'), 'a host release requires only its bridge');
+  requireValue(
+    (required.bridge === undefined) === (r.publicRelease !== undefined),
+    'a host release names either the bridge it was built for or the public release it was imported from',
+  );
+  const requires: HostRelease['requires'] = {};
+  if (required.bridge !== undefined) {
+    requires.bridge = parseDependency(required.bridge, environment, 'requires.bridge');
+    requireDependency(requires as { bridge: Dependency }, 'bridge', 'bridge', 'identity');
+  }
   const eif = parseCatalogRef(r.eif, environment, 'artifacts/host/eif/');
   const hostRuntimeBundle = parseCatalogRef(r.hostRuntimeBundle, environment, 'artifacts/host/runtime/');
   const proxyBundle = parseCatalogRef(r.proxyBundle, environment, 'artifacts/host/proxy/');
@@ -72,6 +91,7 @@ export function parseHostRelease(value: unknown, environment: string): HostRelea
     environment,
     hostReleaseId,
     requires,
+    ...(requires.bridge ? {} : { publicRelease: parsePublicRelease(r.publicRelease, environment) }),
     sourceCommit: stringField(r.sourceCommit, 'sourceCommit', hex40),
     builder: record(r.builder, 'builder'),
     dockerImageId: stringField(r.dockerImageId, 'dockerImageId', /^sha256:[a-f0-9]{64}$/),
@@ -80,6 +100,30 @@ export function parseHostRelease(value: unknown, environment: string): HostRelea
     bridgeContext: parseBridgeContext(r.bridgeContext),
     hostRuntimeBundle,
     proxyBundle,
+  };
+}
+
+function parsePublicRelease(value: unknown, environment: string): PublicReleaseSource {
+  const r = record(value, 'publicRelease');
+  const manifest = record(r.manifest, 'publicRelease.manifest');
+  const digest = stringField(manifest.sha256, 'publicRelease.manifest.sha256', hex64);
+  // The registry's own key: content addressed and the same in every environment, not a catalog path.
+  requireValue(manifest.path === `tee/v1/releases/${digest}.json`, 'invalid public release path');
+  const deployment = record(r.portalDeployment, 'publicRelease.portalDeployment');
+  const artifact = record(r.l2Artifact, 'publicRelease.l2Artifact');
+  const artifactRef = parseCatalogRef(artifact, environment, 'artifacts/contracts/l2-token/');
+  requireValue(
+    artifactRef.path === catalogPath(environment, `artifacts/contracts/l2-token/${artifactRef.sha256}/OxideToken.json`),
+    'invalid L2 artifact path',
+  );
+  return {
+    manifest: { path: manifest.path, sha256: digest },
+    portalDeployment: {
+      blockNumber: stringField(deployment.blockNumber, 'publicRelease.portalDeployment.blockNumber', /^[1-9][0-9]*$/),
+      codeHash: stringField(deployment.codeHash, 'publicRelease.portalDeployment.codeHash', bytes32),
+    },
+    l2Artifact: { ...artifactRef, classId: stringField(artifact.classId, 'publicRelease.l2Artifact.classId', bytes32) },
+    hostSourceCommit: stringField(r.hostSourceCommit, 'publicRelease.hostSourceCommit', hex40),
   };
 }
 
@@ -108,7 +152,7 @@ export function requireHostBridge(host: HostRelease, bridge: BridgeReceipt, brid
 
 // The release ID hashes what the hosts run, so a build with an ID that is already published reuses that release.
 // `deployments/host/<id>/current.json` names it once it is published.
-function releasePointer(id: string): string {
+export function releasePointer(id: string): string {
   return `deployments/host/${id}/current.json`;
 }
 

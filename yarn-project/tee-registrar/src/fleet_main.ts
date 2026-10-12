@@ -27,7 +27,8 @@ import { checkedNitroRoot, deploymentEnvironment, parseHostRelease, verifyHostAt
 
 interface PinnedObject { path: string; sha256: string }
 interface ReleaseSource {
-  id: string; asgName: string; hostRelease: PinnedObject; bridge: PinnedObject;
+  // An imported release has no bridge receipt; its host release carries the Portal facts.
+  id: string; asgName: string; hostRelease: PinnedObject; bridge: PinnedObject | null;
 }
 interface RuntimeRelease extends ReviewedRelease {
   portalDeploymentBlock: bigint; portalCodeHash: Hex; l2ArtifactPath: string; l2ArtifactSha256: string;
@@ -85,33 +86,40 @@ async function main(): Promise<void> {
         releases.has(source.id) || groups.has(source.asgName)) {
       throw new Error('invalid or duplicate reviewed fleet release');
     }
-    const bridge = JSON.parse((await pinnedObject(s3, bucket, prefix, source.bridge)).toString('utf8'));
     const hostRelease = parseHostRelease(await pinnedObject(s3, bucket, prefix, source.hostRelease),
       source.hostRelease.sha256, environment, prefix);
-    // The fleet hands each host pool the bridge revision its release was built with.
     const hostBridge = hostRelease.requires.bridge;
-    if (hostRelease.hostReleaseId !== source.id || hostBridge.ref.path !== source.bridge.path ||
-        hostBridge.ref.sha256 !== source.bridge.sha256 ||
-        bridge.kind !== 'bridge' || bridge.stage !== 'verified' || bridge.id !== hostBridge.id ||
-        bridge.anchorSha256 !== hostBridge.anchorSha256 ||
-        hostRelease.bridgeContext.PORTAL_ADDRESS.toLowerCase() !== bridge.portal.toLowerCase() ||
-        hostRelease.bridgeContext.L2_TOKEN_ADDRESS.toLowerCase() !== bridge.token.toLowerCase() ||
-        hostRelease.bridgeContext.L1_CHAIN_ID !== String(bridge.l1ChainId) ||
-        hostRelease.bridgeContext.ROLLUP_VERSION !== String(bridge.rollupVersion)) {
+    if (hostRelease.hostReleaseId !== source.id || !source.bridge !== !hostBridge) {
       throw new Error('host release and bridge receipt disagree');
     }
-    if (bridge.l2Artifact?.path !==
-        `${prefix}artifacts/contracts/l2-token/${bridge.l2Artifact?.sha256}/OxideToken.json`) {
-      throw new Error('bridge receipt has an invalid L2 artifact path');
+    // The Portal deployment and L2 artifact come from the bridge revision the release was built with, or from a release
+    // imported from the public TEE registry, which has no bridge here.
+    let facts = hostRelease.publicRelease;
+    if (source.bridge && hostBridge) {
+      const bridge = JSON.parse((await pinnedObject(s3, bucket, prefix, source.bridge)).toString('utf8'));
+      if (hostBridge.ref.path !== source.bridge.path || hostBridge.ref.sha256 !== source.bridge.sha256 ||
+          bridge.kind !== 'bridge' || bridge.stage !== 'verified' || bridge.id !== hostBridge.id ||
+          bridge.anchorSha256 !== hostBridge.anchorSha256 ||
+          hostRelease.bridgeContext.PORTAL_ADDRESS.toLowerCase() !== bridge.portal.toLowerCase() ||
+          hostRelease.bridgeContext.L2_TOKEN_ADDRESS.toLowerCase() !== bridge.token.toLowerCase() ||
+          hostRelease.bridgeContext.L1_CHAIN_ID !== String(bridge.l1ChainId) ||
+          hostRelease.bridgeContext.ROLLUP_VERSION !== String(bridge.rollupVersion)) {
+        throw new Error('host release and bridge receipt disagree');
+      }
+      facts = bridge;
     }
-    const artifact = await pinnedObject(s3, bucket, prefix, bridge.l2Artifact);
+    if (!facts || facts.l2Artifact?.path !==
+        `${prefix}artifacts/contracts/l2-token/${facts.l2Artifact?.sha256}/OxideToken.json`) {
+      throw new Error('release has an invalid L2 artifact path');
+    }
+    const artifact = await pinnedObject(s3, bucket, prefix, facts.l2Artifact);
     const l2ArtifactPath = path.join(artifactDir, `${source.id}-token.json`);
     await writeFile(l2ArtifactPath, artifact, { mode: 0o600, flag: 'wx' });
     releases.set(source.id, {
       id: source.id, asgName: source.asgName, hostRelease, hostReleaseSha256: source.hostRelease.sha256,
-      portalDeploymentBlock: BigInt(bridge.portalDeployment.blockNumber),
-      portalCodeHash: bridge.portalDeployment.codeHash as Hex, l2ArtifactPath,
-      l2ArtifactSha256: bridge.l2Artifact.sha256,
+      portalDeploymentBlock: BigInt(facts.portalDeployment.blockNumber),
+      portalCodeHash: facts.portalDeployment.codeHash as Hex, l2ArtifactPath,
+      l2ArtifactSha256: facts.l2Artifact.sha256,
     });
     groups.set(source.asgName, source.id);
   }

@@ -56,14 +56,18 @@ resource "terraform_data" "namespace" {
     }
     precondition {
       # Each release runs on the bridge revision its host was built with, a revision of the bridge the host depends on.
+      # An imported release has no bridge here: it names the public release it was imported from instead.
       condition = alltrue([for release in var.releases :
-        try(local.hosts[release.id].hostReleaseId == release.id &&
-          local.hosts[release.id].requires.bridge.ref == release.bridge &&
-          local.bridges[release.id].id == local.hosts[release.id].requires.bridge.id &&
-          local.bridges[release.id].anchorSha256 == local.hosts[release.id].requires.bridge.anchorSha256 &&
-        local.bridges[release.id].environment == var.environment, false)
+        try(local.hosts[release.id].hostReleaseId == release.id, false) && (
+          release.bridge == null
+          ? try(!can(local.hosts[release.id].requires.bridge) && can(local.hosts[release.id].publicRelease.manifest.sha256), false)
+          : try(local.hosts[release.id].requires.bridge.ref == release.bridge &&
+            local.bridges[release.id].id == local.hosts[release.id].requires.bridge.id &&
+            local.bridges[release.id].anchorSha256 == local.hosts[release.id].requires.bridge.anchorSha256 &&
+          local.bridges[release.id].environment == var.environment, false)
+        )
       ])
-      error_message = "Host and bridge identities must agree."
+      error_message = "Host and bridge identities must agree, or the host must be imported from the public registry."
     }
     precondition {
       condition     = var.registrar_desired_count == 0 || length(data.terraform_remote_state.platform.outputs.registrar_rpc_cidrs) > 0

@@ -45,15 +45,20 @@ export function prepareFleet(args: string[]): void {
   if (stage === 'platform') {
     vars = common;
   } else if (stage === 'services') {
-    // Each host pool runs on the bridge revision its release was built with; the registrar reads that revision.
+    // Each host pool runs on the bridge revision its release was built with; the registrar reads that revision. A
+    // imported release has no bridge here and carries the Portal facts itself.
     const releases = [
-      { id: records.host.hostReleaseId, host_release: selection.host, bridge: records.host.requires.bridge.ref },
+      {
+        id: records.host.hostReleaseId,
+        host_release: selection.host,
+        bridge: records.host.requires.bridge?.ref ?? null,
+      },
     ];
     if (selection.previousHost && records.previousHost && process.env.TEE_RETAIN_PREVIOUS_HOST !== '0') {
       releases.push({
         id: selection.previousHost.id,
         host_release: selection.previousHost.ref,
-        bridge: records.previousHost.requires.bridge.ref,
+        bridge: records.previousHost.requires.bridge?.ref ?? null,
       });
     }
     vars = {

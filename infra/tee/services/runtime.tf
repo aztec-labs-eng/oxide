@@ -12,7 +12,7 @@ data "aws_s3_object" "host" {
 }
 
 data "aws_s3_object" "bridge" {
-  for_each      = { for release in var.releases : release.id => release }
+  for_each      = { for release in var.releases : release.id => release if release.bridge != null }
   bucket        = var.catalog_bucket
   key           = each.value.bridge.path
   download_body = true

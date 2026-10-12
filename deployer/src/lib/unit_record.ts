@@ -53,8 +53,9 @@ export type Candidate<B> = B & Json & { stage: string; requires: Requires };
 export type UnitSpec<B> = {
   kind: UnitKind;
   stages: readonly string[];
-  // The `requires` roles whose identity is part of the anchor.
-  anchoredBy: readonly string[];
+  // The `requires` roles whose identity is part of the anchor, or a function choosing them for a unit whose
+  // dependencies vary, such as a fleet of a bridge built here or of a Portal imported from the public registry.
+  anchoredBy: readonly string[] | ((requires: Requires) => readonly string[]);
   // The unit's own values that are fixed for the life of its ID.
   fixed(body: B): Json;
   // What a rerun must change to publish a revision. Evidence such as timestamps and commits stays out.
@@ -203,11 +204,15 @@ export function requireSatisfied(
   );
 }
 
+function anchorRoles<B>(spec: UnitSpec<B>, requires: Requires): readonly string[] {
+  return typeof spec.anchoredBy === 'function' ? spec.anchoredBy(requires) : spec.anchoredBy;
+}
+
 export function anchorSha256<B>(spec: UnitSpec<B>, body: B, requires: Requires): string {
   return canonicalSha256({
     fixed: spec.fixed(body),
     upstream: Object.fromEntries(
-      spec.anchoredBy.map(role => {
+      anchorRoles(spec, requires).map(role => {
         const upstream = requires[role];
         requireValue(upstream, `a ${kindNames[spec.kind]} anchor needs requires.${role}`);
         return [role, identity(upstream)];
@@ -334,7 +339,7 @@ export function requireAnchor<B>(
   const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(
     key => !same(before[key], after[key]),
   );
-  for (const role of spec.anchoredBy) {
+  for (const role of new Set([...anchorRoles(spec, current.record.requires), ...anchorRoles(spec, requires)])) {
     if (!sameIdentity(current.record.requires[role], requires[role])) changed.push(role);
   }
   throw new Error(
