@@ -1,0 +1,174 @@
+// Runs the source runner of this checkout over its protocol, the way a later release drives it in the inter-rollup
+// migration tests. Each recovery that the runner builds goes to L1, and the test checks the token movements.
+import { EthAddress } from '@aztec/aztec.js/addresses';
+import { EthCheatCodes, startAnvil } from '@aztec/ethereum/test';
+import { TestDateProvider } from '@aztec/foundation/timer';
+
+import { RECOVERY_KINDS } from '@oxide/migration-lib/protocol.js';
+import { RunnerClient } from '@oxide/migration-lib/runner_client.js';
+
+import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { type Address, type Hex, createWalletClient, erc20Abi, http, parseAbi, publicActions } from 'viem';
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+import { foundry } from 'viem/chains';
+
+const TIMEOUT = 30 * 60_000;
+const CALL_TIMEOUT = { timeoutMs: 15 * 60_000 };
+const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+const RUNNER = join(REPO_ROOT, 'yarn-project/end-to-end/dest/src/migration_runner/main.js');
+const AMOUNT = 1_000n;
+const TIP = 7n;
+const REGISTRY_ABI = parseAbi(['function owner() view returns (address)', 'function addRollup(address rollup)']);
+/** Runtime code that returns 1 for every call. As a rollup, it reports version 1 to `Registry.addRollup`. */
+const VERSION_ONE_ROLLUP: Hex = '0x600160005260206000f3';
+
+describe('migration_source_runner', () => {
+  let anvil: Awaited<ReturnType<typeof startAnvil>>;
+  let homeDir: string;
+  let runner: RunnerClient;
+
+  beforeAll(async () => {
+    anvil = await startAnvil({ port: 0 });
+    // Native Aztec services put Unix sockets in the runner's temp directory, so it stays short.
+    homeDir = await mkdtemp('/tmp/oxide-runner-');
+    runner = await RunnerClient.spawn({
+      command: [process.execPath, '--no-warnings', RUNNER],
+      cwd: REPO_ROOT,
+      // The staged artifact's environment, with the toolchain, solc and CRS of this machine in place of the bundled ones.
+      env: {
+        PATH: process.env.PATH!,
+        HOME: process.env.HOME!,
+        TMPDIR: homeDir,
+        LANG: 'C.UTF-8',
+        LOG_LEVEL: process.env.LOG_LEVEL ?? 'info',
+        OXIDE_MIGRATION_RUNNER_COMMIT: execFileSync('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD']).toString().trim(),
+        OXIDE_MIGRATION_RUNNER_AZTEC_VERSION: '5.2.0',
+      },
+      logFile: join(homeDir, 'runner.log'),
+      label: 'checkout',
+    });
+  }, TIMEOUT);
+
+  afterAll(async () => {
+    await runner?.kill();
+    await anvil?.stop();
+    await rm(homeDir, { recursive: true, force: true });
+  });
+
+  it(
+    'seeds, freezes, reads, and recovers every scenario kind to L1',
+    async () => {
+      const hello = await runner.call('hello', {}, CALL_TIMEOUT);
+      expect(hello.recoveryKinds).toEqual(RECOVERY_KINDS);
+
+      const cheat = new EthCheatCodes([anvil.rpcUrl], new TestDateProvider());
+      const l1 = createWalletClient({
+        account: privateKeyToAccount(generatePrivateKey()),
+        chain: foundry,
+        transport: http(anvil.rpcUrl),
+      }).extend(publicActions);
+      await cheat.setBalance(l1.account.address, 10n ** 18n);
+      const start = await runner.call(
+        'start',
+        { l1RpcUrl: anvil.rpcUrl, l1ChainId: String(foundry.id), portals: ['usdc'] },
+        CALL_TIMEOUT,
+      );
+      const registry = start.registry as Address;
+      const portal = start.portals[0].portal as Address;
+      const underlying = start.portals[0].underlying as Address;
+
+      const withdrawalRecipient = EthAddress.random().toString();
+      await runner.call(
+        'seed',
+        {
+          scenarios: [
+            { id: 'frozen-notes', portal: 'usdc', recovery: 'frozen-notes', amount: String(AMOUNT), notes: 2 },
+            { id: 'frozen-deposit', portal: 'usdc', recovery: 'frozen-deposit', amount: String(AMOUNT) },
+            { id: 'unprocessed-deposit', portal: 'usdc', recovery: 'unprocessed-deposit', amount: String(AMOUNT) },
+            {
+              id: 'withdrawal',
+              portal: 'usdc',
+              recovery: 'withdrawal',
+              amount: String(AMOUNT),
+              recipient: withdrawalRecipient,
+              relayerTip: String(TIP),
+            },
+          ],
+        },
+        CALL_TIMEOUT,
+      );
+
+      // The cutover: the Registry owner adds another rollup, so the source rollup is no longer canonical and anyone
+      // can freeze the portal.
+      const owner = await l1.readContract({ address: registry, abi: REGISTRY_ABI, functionName: 'owner' });
+      const newRollup = EthAddress.random();
+      await cheat.etch(newRollup, VERSION_ONE_ROLLUP);
+      await cheat.setBalance(EthAddress.fromString(owner), 10n ** 18n);
+      await cheat.startImpersonating(EthAddress.fromString(owner));
+      const addRollup = await l1.writeContract({
+        account: owner,
+        address: registry,
+        abi: REGISTRY_ABI,
+        functionName: 'addRollup',
+        args: [newRollup.toString() as Address],
+      });
+      expect((await l1.waitForTransactionReceipt({ hash: addRollup })).status).toBe('success');
+      await cheat.stopImpersonating(EthAddress.fromString(owner));
+
+      await runner.call('freeze', { portal: 'usdc' }, CALL_TIMEOUT);
+      const capture = await runner.call('capture', { readFrom: 'live-node' }, CALL_TIMEOUT);
+      expect(capture.discovered).toEqual([{ id: 'frozen-notes', noteCount: 2, amount: String(AMOUNT) }]);
+      const pending = { portal: 'usdc', amount: String(AMOUNT), recipient: withdrawalRecipient.toLowerCase() };
+      expect((await runner.call('detectWithdrawals', {}, CALL_TIMEOUT)).withdrawals).toEqual([
+        expect.objectContaining({ ...pending, relayerTip: String(TIP), settled: false }),
+      ]);
+
+      const balanceOf = (account: string) =>
+        l1.readContract({ address: underlying, abi: erc20Abi, functionName: 'balanceOf', args: [account as Address] });
+      for (const id of RECOVERY_KINDS) {
+        const recipient = id === 'withdrawal' ? withdrawalRecipient : EthAddress.random().toString();
+        const tipRecipient = EthAddress.random().toString();
+        const recovery = await runner.call(
+          'buildRecovery',
+          { id, recipient, relayerTip: String(TIP), tipRecipient },
+          CALL_TIMEOUT,
+        );
+        expect(recovery).toMatchObject({ recovery: id, amount: String(AMOUNT), recipient: recipient.toLowerCase() });
+        const portalBefore = await balanceOf(portal);
+        for (const operation of recovery.operations) {
+          expect(operation).toMatchObject({ target: portal, payoutToken: underlying });
+          const hash = await l1.sendTransaction({ to: portal, data: operation.calldata as Hex });
+          expect((await l1.waitForTransactionReceipt({ hash })).status).toBe('success');
+        }
+        const tips = TIP * BigInt(recovery.operations.length);
+        expect(await balanceOf(recipient)).toBe(AMOUNT - tips);
+        expect(await balanceOf(tipRecipient)).toBe(tips);
+        expect(portalBefore - (await balanceOf(portal))).toBe(AMOUNT);
+      }
+      expect((await runner.call('detectWithdrawals', {}, CALL_TIMEOUT)).withdrawals).toEqual([
+        expect.objectContaining({ ...pending, settled: true }),
+      ]);
+
+      await runner.shutdown(CALL_TIMEOUT);
+    },
+    TIMEOUT,
+  );
+
+  // The script stages the checkout as a source artifact, then runs `hello` with only the artifact's own tools. It
+  // bundles the solc that forge installed for the source's L1 deploy in the test above.
+  it(
+    'stages the runner as an artifact that answers hello',
+    () => {
+      execFileSync(
+        join(REPO_ROOT, 'migration/stage-source-artifact.sh'),
+        ['--from-checkout', REPO_ROOT, join(homeDir, 'artifact')],
+        { stdio: 'inherit' },
+      );
+    },
+    TIMEOUT,
+  );
+});

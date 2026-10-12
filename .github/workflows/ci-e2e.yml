@@ -344,6 +344,7 @@ jobs:
           - resolver_service
           - sipa_recovery
           - escrow_recovery
+          - migration_source_runner
         include:
           - suite: resolver_service
             valkey: valkey/valkey:7-alpine
