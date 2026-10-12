@@ -112,7 +112,8 @@ describe('e2e_withdrawal_subsidy', () => {
           processorTip: PROCESSOR_TIP,
           proverTip: PROVER_TIP,
         });
-        // The relayer stores the operation from the unproven L2 head, and it waits until the Outbox carries the burn.
+        // The relayer stores the operation from the unproven L2 head, and it waits until the Outbox carries the
+        // withdrawal message.
         await relayer.waitForOperation(operationId, row => row.status === 'waiting');
         const before = await balances();
         const startBlock = await l1Client.getBlockNumber();

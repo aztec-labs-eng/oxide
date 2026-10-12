@@ -14,7 +14,7 @@ import type { NullificationEffectData, SpendMetadataResolver } from '../token_op
 import type { L1SubmitContext } from '../types.js';
 import { buildUnprocessedDepositRefundProof } from '../unprocessed_deposit.js';
 
-export async function buildRefundFrozenNotesPortalCalldata(
+export async function buildRefundFrozenNotesCalldata(
   ctx: L1SubmitContext,
   args: {
     executorCall: ExecutorCall;
@@ -47,7 +47,7 @@ export async function buildRefundFrozenNotesPortalCalldata(
   return encodeFunctionData({ abi: OxidePortalAbi, functionName: 'refundFrozenNotes', args: [callArgs] });
 }
 
-export async function buildRefundFrozenDepositPortalCalldata(
+export async function buildRefundFrozenDepositCalldata(
   ctx: L1SubmitContext,
   args: {
     executorCall: ExecutorCall;
@@ -85,7 +85,7 @@ export async function buildRefundFrozenDepositPortalCalldata(
   return encodeFunctionData({ abi: OxidePortalAbi, functionName: 'refundFrozenDeposit', args: [callArgs] });
 }
 
-export async function buildRefundUnprocessedDepositPortalCalldata(
+export async function buildRefundUnprocessedDepositCalldata(
   ctx: L1SubmitContext,
   args: {
     executorCall: ExecutorCall;

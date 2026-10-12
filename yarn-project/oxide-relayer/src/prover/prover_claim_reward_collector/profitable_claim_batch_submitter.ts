@@ -230,7 +230,7 @@ export class ProfitableClaimBatchSubmitter {
         portal.context,
       );
       if (result.status === 'error') {
-        // The portal refuses this one for good (e.g. the burn is cut off by a freeze). Retrying cannot help.
+        // The portal refuses this one for good (e.g. the initiation is cut off by a freeze). Retrying cannot help.
         this.log.warn(`Dropping prover claim ${claim.id}: ${result.reason}`);
         this.options.backlog.resolve([claim.id]);
         return undefined;

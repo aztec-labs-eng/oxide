@@ -1,16 +1,14 @@
 import { BlockNumber, CheckpointNumber } from '@aztec-labs/foundation/branded-types';
-import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { type LogResult, SiloedTag, queryAllPrivateLogsByTags } from '@aztec-labs/stdlib/logs';
 
 import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
 import {
-  computeSiloedWithdrawalTag,
-  computeWithdrawalId,
-  computeWithdrawalMessageHash,
-  decodePublishedWithdrawal,
-} from '@oxide/oxide-lib/published_withdrawal.js';
+  computeSiloedWithdrawalMessageHashesTag,
+  decodeWithdrawalMessageHashesLog,
+} from '@oxide/oxide-lib/da_extractors.js';
+import { computeWithdrawalId } from '@oxide/oxide-lib/hash.js';
 
 import type { Hex, PublicClient } from 'viem';
 
@@ -27,7 +25,6 @@ export interface WithdrawalCheckConfig {
 
 export interface UnclaimedWithdrawals {
   count: number;
-  volume: bigint;
   oldestAgeSeconds: number;
 }
 
@@ -39,16 +36,8 @@ interface EntryTarget {
   deployment: Deployment;
 }
 
-interface MessageContext {
-  l2Token: AztecAddress;
-  portal: EthAddress;
-  rollupVersion: bigint;
-  chainId: bigint;
-}
-
-interface Burn {
+interface InitiatedWithdrawal {
   withdrawalId: Hex;
-  amount: bigint;
   ageSeconds: number;
 }
 
@@ -79,28 +68,19 @@ async function readEntry(
   nowSeconds: number,
 ): Promise<UnclaimedWithdrawals> {
   const { client, node, deployment } = target;
-  const context = messageContext(deployment);
   const scanEnd = await readScanEnd(target);
-  const logs = await readBurnLogs(node, context.l2Token, {
+  const logs = await readInitiationLogs(node, AztecAddress.fromStringUnsafe(deployment.l2Token), {
     fromBlock: Math.max(scanEnd - config.lookbackBlocks + 1, 1),
     toBlock: scanEnd + 1,
   });
-  const burns = logs.map(entry => toBurn(entry, context, nowSeconds));
-  const spent = await readSpent(client, deployment, burns);
-  const unclaimed = burns.filter((burn, index) => !spent[index] && burn.ageSeconds > config.stuckAfterSeconds);
+  const initiated = logs.flatMap(entry => toInitiatedWithdrawals(entry, nowSeconds));
+  const spent = await readSpent(client, deployment, initiated);
+  const unclaimed = initiated.filter(
+    (withdrawal, index) => !spent[index] && withdrawal.ageSeconds > config.stuckAfterSeconds,
+  );
   return {
     count: unclaimed.length,
-    volume: unclaimed.reduce((total, burn) => total + burn.amount, 0n),
-    oldestAgeSeconds: unclaimed.reduce((oldest, burn) => Math.max(oldest, burn.ageSeconds), 0),
-  };
-}
-
-function messageContext(deployment: Deployment): MessageContext {
-  return {
-    l2Token: AztecAddress.fromStringUnsafe(deployment.l2Token),
-    portal: EthAddress.fromString(deployment.portal),
-    rollupVersion: BigInt(deployment.rollupVersion),
-    chainId: BigInt(deployment.chainId),
+    oldestAgeSeconds: unclaimed.reduce((oldest, withdrawal) => Math.max(oldest, withdrawal.ageSeconds), 0),
   };
 }
 
@@ -126,12 +106,12 @@ async function readScanEnd(target: EntryTarget): Promise<number> {
   return Math.min(proven.blockNumber, lastBlock);
 }
 
-async function readBurnLogs(
+async function readInitiationLogs(
   node: ObserverNode,
   l2Token: AztecAddress,
   range: { fromBlock: number; toBlock: number },
 ): Promise<LogResult[]> {
-  const siloedTag = new SiloedTag(await computeSiloedWithdrawalTag(l2Token));
+  const siloedTag = new SiloedTag(await computeSiloedWithdrawalMessageHashesTag(l2Token));
   const [logs] = await queryAllPrivateLogsByTags(node, {
     tags: [siloedTag],
     fromBlock: BlockNumber(range.fromBlock),
@@ -140,28 +120,30 @@ async function readBurnLogs(
   return logs;
 }
 
-function toBurn(entry: LogResult, context: MessageContext, nowSeconds: number): Burn {
-  const withdrawal = decodePublishedWithdrawal(entry.logData);
-  const messageHash = computeWithdrawalMessageHash({ withdrawal, ...context });
-  return {
+function toInitiatedWithdrawals(entry: LogResult, nowSeconds: number): InitiatedWithdrawal[] {
+  const ageSeconds = Math.max(nowSeconds - Number(entry.blockTimestamp), 0);
+  return decodeWithdrawalMessageHashesLog(entry.logData).map(messageHash => ({
     withdrawalId: computeWithdrawalId(entry.txHash, messageHash).toString() as Hex,
-    amount: withdrawal.amount,
-    ageSeconds: Math.max(nowSeconds - Number(entry.blockTimestamp), 0),
-  };
+    ageSeconds,
+  }));
 }
 
 function readFrozen(client: PublicClient, deployment: Deployment): Promise<boolean> {
   return client.readContract({ address: deployment.portal, abi: OxidePortalAbi, functionName: '$frozen' });
 }
 
-function readSpent(client: PublicClient, deployment: Deployment, burns: Burn[]): Promise<boolean[]> {
+function readSpent(
+  client: PublicClient,
+  deployment: Deployment,
+  withdrawals: InitiatedWithdrawal[],
+): Promise<boolean[]> {
   return Promise.all(
-    burns.map(burn =>
+    withdrawals.map(withdrawal =>
       client.readContract({
         address: deployment.portal,
         abi: OxidePortalAbi,
         functionName: '$isWithdrawalSpent',
-        args: [burn.withdrawalId],
+        args: [withdrawal.withdrawalId],
       }),
     ),
   );

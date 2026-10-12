@@ -87,6 +87,16 @@ export async function extractRequiredNullifiers(effect: TeeTxEffect, l2Token: Az
   return nullifiers;
 }
 
+/** The tag of the private logs that carry the withdrawal message hashes of `l2Token`, siloed with the token. */
+export function computeSiloedWithdrawalMessageHashesTag(l2Token: AztecAddress): Promise<Fr> {
+  return computeSiloedDaTag(l2Token, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG);
+}
+
+/** The withdrawal message hashes of one DA log, given its emitted fields with the siloed tag first. */
+export function decodeWithdrawalMessageHashesLog(fields: Fr[]): Fr[] {
+  return fields.slice(DA_PAYLOAD_OFFSET);
+}
+
 /** Returns withdrawal message hashes emitted by `l2Token` in the effect.
  * @throws if more than MAX_L2_TO_L1_MSGS_PER_TX withdrawal message hashes are emitted.
  */

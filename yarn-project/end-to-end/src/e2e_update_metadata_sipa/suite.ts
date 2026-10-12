@@ -295,7 +295,8 @@ export function describeMetadataMigration(
         if (withdrawal) {
           const [sourceStore] = relayer.historicalStores;
           const { operationId } = withdrawal;
-          // The source deployment's worker holds the withdrawal until the burn is proven and its message is in the Outbox.
+          // The source deployment's worker holds the withdrawal until the initiation is proven and its message is in
+          // the Outbox.
           const discovered = await waitForOperation(relayer, operationId, 'Withdrawal operation', sourceStore);
           expect(discovered.status).toBe('waiting');
           await setup.waitForReceiptProven(receipt);

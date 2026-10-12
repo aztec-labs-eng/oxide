@@ -1,7 +1,10 @@
 import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
+import { chunkRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
+
 import { jest } from '@jest/globals';
+import { randomBytes } from 'node:crypto';
 
 import { Portal } from '../test_utils/portal/portal.js';
 import { PortalFactory } from '../test_utils/portal/portal_factory.js';
@@ -27,8 +30,10 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
   jest.setTimeout(TIMEOUT);
 
   const NORMAL_WITHDRAW = 500n;
-  const PUBLISHED_WITHDRAW = 300n;
-  const FROZEN_WITHDRAW = DEPOSIT_AMOUNT - NORMAL_WITHDRAW - PUBLISHED_WITHDRAW;
+  const SINGLE_CHUNK_WITHDRAW = 250n;
+  // Paid to an executor with an arbitrary payload too large for one recovery chunk. Never finalized on L1.
+  const MULTI_CHUNK_WITHDRAW = 50n;
+  const FROZEN_WITHDRAW = DEPOSIT_AMOUNT - NORMAL_WITHDRAW - SINGLE_CHUNK_WITHDRAW - MULTI_CHUNK_WITHDRAW;
 
   beforeAll(async () => {
     rollupSetup = await RollupSetup.create();
@@ -80,9 +85,10 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
       const bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
 
       const initiation = await portal.withdraw(bob, BOB_L1_RECIPIENT, NORMAL_WITHDRAW);
-      // The outbox witness lookup inside `completeWithdraw` spins until the burn block is proven.
+      // The outbox witness lookup inside `finalizeWithdrawal` spins until the initiation block is proven.
       await rollupSetup.waitForReceiptProven(initiation.receipt);
-      await portal.completeWithdraw(initiation, 0 /* withdrawal_index */);
+      await portal.finalizeWithdrawal(initiation, 0 /* withdrawal_index */);
+      await expect(portal.finalizeWithdrawal(initiation, 0)).rejects.toThrow(/already finalized/);
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(NORMAL_WITHDRAW);
     },
@@ -90,17 +96,42 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
   );
 
   it(
-    'Bob withdraws via a published withdrawal',
+    'Bob finalizes a withdrawal recovered in a fresh wallet',
     async () => {
       const bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
 
-      const initiation = await portal.withdraw(bob, BOB_L1_RECIPIENT, PUBLISHED_WITHDRAW);
+      const initiation = await portal.withdraw(bob, BOB_L1_RECIPIENT, SINGLE_CHUNK_WITHDRAW);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
-      // Only the burn tx hash is passed through — `completeWithdrawPublished` rebuilds everything
-      // else from on-chain state, including the withdrawal signature.
-      await portal.completeWithdrawPublished(initiation.receipt.txHash, 0 /* withdrawal_index */);
+      // Only the initiation tx hash is passed through: a fresh PXE with Bob's keys rebuilds the withdrawal, including
+      // its exact payload and withdrawal signature, from Bob's encrypted `WithdrawalRecoveryChunk` event.
+      await portal.finalizeRecoveredWithdrawal(bob, initiation.receipt.txHash);
 
-      expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(PUBLISHED_WITHDRAW);
+      expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(SINGLE_CHUNK_WITHDRAW);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'Bob recovers, in a fresh wallet, a withdrawal whose recovery data spans several chunks',
+    async () => {
+      const userPayload = randomBytes(700);
+      const { receipt, withdrawals } = await portal
+        .prebuiltOps({
+          kind: 'withdraw',
+          from: bob,
+          executor: EthAddress.random(),
+          userPayload,
+          amount: MULTI_CHUNK_WITHDRAW,
+          proverTip: 0n,
+        })
+        .submit(bob);
+      expect(withdrawals).toHaveLength(1);
+      expect(chunkRecoveryData(withdrawals[0].finalizationData).length).toBeGreaterThan(1);
+
+      const recovered = await portal.recoverWithdrawals(bob, receipt.txHash);
+      expect(recovered).toHaveLength(1);
+      expect(recovered[0].finalizationData.userPayload.equals(userPayload)).toBe(true);
+      expect(recovered[0].finalizationData.randomness.equals(withdrawals[0].finalizationData.randomness)).toBe(true);
     },
     TIMEOUT,
   );
@@ -111,18 +142,18 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
       const bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
 
       const initiation = await portal.withdraw(bob, BOB_L1_RECIPIENT, FROZEN_WITHDRAW);
-      // The burn block MUST be proven before `freeze()` so the captured archive includes it;
+      // The initiation block MUST be proven before `freeze()` so the captured archive includes it;
       // otherwise the operation's anchor block isn't in the freeze archive.
       await rollupSetup.waitForReceiptProven(initiation.receipt);
 
       logger.info('Freezing OxidePortal');
       await portal.freeze();
-      await portal.completeWithdraw(initiation, 0 /* withdrawal_index */);
+      await portal.finalizeWithdrawal(initiation, 0 /* withdrawal_index */);
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(FROZEN_WITHDRAW);
-      // All three slices withdrawn: Bob's balance and the portal are drained.
+      // Every slice is withdrawn on L2; only the multi-chunk withdrawal, which nobody finalizes, stays in the portal.
       expect(await portal.getPrivateBalance(bob)).toBe(0n);
-      expect(await portal.getPortalBalance()).toBe(0n);
+      expect(await portal.getPortalBalance()).toBe(MULTI_CHUNK_WITHDRAW);
     },
     TIMEOUT,
   );

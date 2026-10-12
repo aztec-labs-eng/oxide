@@ -3,10 +3,8 @@ import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import type { TxReceipt } from '@aztec-labs/stdlib/tx';
 
-import { WithdrawalSubsidyAbi, deployOperationExecutor, encodeWithdrawalBroadcast } from '@oxide/l1-contracts';
+import { WithdrawalSubsidyAbi, deployOperationExecutor } from '@oxide/l1-contracts';
 import type { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
-import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
-import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type PendingL1Operation, type SqliteStateStore } from '@oxide/oxide-relayer';
 
@@ -150,9 +148,9 @@ export async function depositToAlice(rollupSetup: RollupSetup, portal: Portal, a
 }
 
 /**
- * The first account burns `amount` to `l1Recipient` and broadcasts the withdrawal as one L2 tx. The broadcast carries
- * no withdrawal fields: it pins the Portal and the `withdraw` selector, and the relayer rebuilds the call in full
- * once the burn's message is consumable.
+ * The first account initiates a withdrawal of `amount` to `l1Recipient` and broadcasts the finalization request as one
+ * L2 tx. The wallet builds the request after the TEE signs, and the relayer turns it into `OxidePortal.withdraw`
+ * calldata once the initiation's message is consumable.
  */
 export async function withdrawWithBroadcast(
   rollupSetup: RollupSetup,
@@ -161,15 +159,16 @@ export async function withdrawWithBroadcast(
   withdrawal: { l1Recipient: EthAddress; amount: bigint; processorTip: bigint; proverTip: bigint },
 ): Promise<{ operationId: Hex; broadcastCalldata: Buffer; receipt: TxReceipt }> {
   const [alice] = rollupSetup.context.accounts;
-  const broadcastCalldata = Buffer.from(encodeWithdrawalBroadcast().slice(2), 'hex');
-  const operation = {
-    target: portal.portal.address,
-    payoutToken: EthAddress.fromString(portal.token.address),
-    calldata: broadcastCalldata,
-    condition: L1OperationCondition.messageInOutbox(),
-  };
-  const { receipt } = await portal
-    .withdrawOps(alice, withdrawal.l1Recipient, withdrawal.amount, withdrawal.processorTip, withdrawal.proverTip)
-    .submit(alice, [broadcastL1Operation(broadcaster, operation)]);
-  return { operationId: computeL1OperationId(operation, receipt.txHash), broadcastCalldata, receipt };
+  const { receipt, withdrawals } = await portal
+    .withdrawOps(
+      alice,
+      withdrawal.l1Recipient,
+      withdrawal.amount,
+      withdrawal.processorTip,
+      withdrawal.proverTip,
+      broadcaster,
+    )
+    .submit(alice);
+  const { operation, operationId } = withdrawals[0].finalizationRequest!;
+  return { operationId, broadcastCalldata: operation.calldata, receipt };
 }

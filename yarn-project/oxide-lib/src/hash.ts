@@ -1,10 +1,13 @@
 import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
 import { DomainSeparator } from '@aztec-labs/constants';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { poseidon2HashWithSeparator } from '@aztec-labs/foundation/crypto/poseidon';
+import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
 import { computeL2ToL1MessageHash, siloNoteHash, siloNullifier } from '@aztec-labs/stdlib/hash';
 import { computeAppNullifierHidingKey } from '@aztec-labs/stdlib/keys';
 import { L1Actor, L1ToL2Message, L2Actor } from '@aztec-labs/stdlib/messaging';
+import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { getRegisterSignerContentHash, getWithdrawContentHash } from './content_hash.js';
 import {
@@ -28,6 +31,14 @@ export function computeWithdrawMessageHash(portalDomain: PortalDomain, withdrawa
     rollupVersion: new Fr(portalDomain.rollupVersion),
     chainId: new Fr(portalDomain.l1ChainId),
   });
+}
+
+/**
+ * The id `OxidePortal.$isWithdrawalSpent` records for a withdrawal: `sha256(creation_tx_hash || message_hash)`.
+ * The TEE computes the same value when it signs the finalization (`tee-enclave/src/signer.ts`).
+ */
+export function computeWithdrawalId(creationTxHash: TxHash, messageHash: Fr): Buffer32 {
+  return new Buffer32(sha256(Buffer.concat([creationTxHash.toBuffer(), messageHash.toBuffer()])));
 }
 
 export async function computeSiloedNoteHash(args: {

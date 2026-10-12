@@ -318,11 +318,11 @@ A single per-note signature commits to the operation shape (`requiredNullifiers`
 
 ## Withdrawal
 
-Withdrawals are a two-step process. In the first step, the enclave creates signatures similar to a transfer covering the burn and any change note. In the second step, after the transaction is included, the enclave produces an L1 co-signature that the portal requires to release funds.
+Withdrawals are a two-step process. The first step is the withdrawal initiation on L2: the enclave creates signatures similar to a transfer covering the withdrawals and any change note. The L2 transaction of this step is the initiation transaction. The second step is the finalization on L1: after the initiation transaction is included, the enclave produces an L1 co-signature that the portal requires to release funds.
 
 The relayer also watches L1 operations, including withdrawals, for other manifest deployments on the same rollup version that declare `withdrawalProtocol: "l1-operation"`. Historical entries with a missing or different protocol are ignored. The relayer reads only the pinned entry and these historical entries. It logs a warning for a historical entry that it cannot read and does not watch that entry. Each deployment has its own worker and persistent state. The portal address identifies a deployment; labels do not determine compatibility. The relayer refreshes the manifest every 5 minutes in L1-operation mode and uses each deployment's own contracts and enclave. Epoch-proof and FPC-funding services stay with the pinned deployment.
 
-The co-signature binds a specific archive root, which the portal derives from a caller-named checkpoint on the rollup's chain; that checkpoint must be proven and its archive must cover the burn. The withdrawal's backing rests on the message's membership in the proven outbox.
+The co-signature binds a specific archive root, which the portal derives from a caller-named checkpoint on the rollup's chain; that checkpoint must be proven and its archive must cover the initiation transaction. The withdrawal's backing rests on the message's membership in the proven outbox.
 
 ### Step 1: L2 withdrawal
 
@@ -357,7 +357,7 @@ After the transaction is included, the user collects data from an L2 node to con
 - The L2-to-L1 message hash of the withdrawal to finalize
 - The signature of the withdrawal
 - For validating that signature, a proof that `signature.anchorBlockHash` is in `archiveRoot`
-- A proof that the `TeeRegistry` registration message of the withdrawal signer is in the L1→L2 tree of the burn tx's block
+- A proof that the `TeeRegistry` registration message of the withdrawal signer is in the L1→L2 tree of the initiation tx's block
 
 With that, an enclave can be convinced that the tx was executed faithfully, with the right required nullifiers, binding itself to the right `teeNotes` and `withdrawalMessageHashes`, and that another registered enclave signed the operation, inside a given archive root.
 

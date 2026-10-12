@@ -19,11 +19,9 @@ import {
   SwapRoute,
   deploySwapEscrowFactory,
   encodeSwapEscrowDeploy,
-  encodeWithdrawalBroadcast,
   predictSwapEscrowAddress,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
-import { broadcastL1OperationPair } from '@oxide/oxide-client/broadcaster.js';
 import {
   type SwapOnWithdrawArgs,
   assertSwapEscrowDeployable,
@@ -218,6 +216,7 @@ describe('e2e_swap_on_withdraw', () => {
           minEthForGas: GAS_ETH_OUT,
           recoveryAccount: RECOVERY_ACCOUNT,
           relayerTip: SWAP_TIP,
+          portal: portal.portal.address,
         };
         const swap = buildSwapOnWithdraw(swapArgs);
 
@@ -235,8 +234,8 @@ describe('e2e_swap_on_withdraw', () => {
         expect(escrow.toLowerCase()).toBe(
           (await predictSwapEscrowAddress(publicClient, swapEscrowFactoryV2, escrowArgs)).toLowerCase(),
         );
-        // The wallet's check before the L2 burn. A contract without this `Args` layout reverts it, as the old factory
-        // would; the router stands in for one here.
+        // The wallet's check before the withdrawal initiation. A contract without this `Args` layout reverts it, as the
+        // old factory would; the router stands in for one here.
         await assertSwapEscrowDeployable(publicClient, swap);
         const swapOnWrongFactory = buildSwapOnWithdraw({
           ...swapArgs,
@@ -253,17 +252,10 @@ describe('e2e_swap_on_withdraw', () => {
           calldata: deployCalldata,
           condition: swapCondition,
         };
-        const withdrawalOperation = {
-          target: portal.portal.address,
-          payoutToken: dai,
-          calldata: Buffer.from(encodeWithdrawalBroadcast().slice(2), 'hex'),
-          condition: L1OperationCondition.messageInOutbox(),
-        };
-        const { receipt } = await portal
-          .prebuiltOps(swap.operation)
-          .submit(alice, [broadcastL1OperationPair(broadcaster, [withdrawalOperation, swapOperation])]);
+        // The withdrawal broadcasts its own request, built after TEE signing; the swap broadcast rides along.
+        const { receipt, withdrawals } = await portal.prebuiltOps(swap.operation).submit(alice, [swap.broadcast]);
         const operationId = computeL1OperationId(swapOperation);
-        const withdrawalId = computeL1OperationId(withdrawalOperation, receipt.txHash);
+        const withdrawalId = withdrawals[0].finalizationRequest!.operationId;
         const discovered = await waitForOperation(operationId);
         const withdrawal = (await store.getPendingL1Operation(withdrawalId))!;
         expect(withdrawal.l2TxHash).toBe(receipt.txHash.toString());

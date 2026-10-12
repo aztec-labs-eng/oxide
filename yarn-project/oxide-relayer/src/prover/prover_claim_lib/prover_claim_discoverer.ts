@@ -49,7 +49,7 @@ export class ProverClaimDiscoverer {
   ): Promise<DiscoveredClaim[]> {
     const id = portalId(portal.context.l1Portal);
     try {
-      const claims = await portal.adaptor.buildProverClaims(tx, portal.context);
+      const claims = await portal.adaptor.buildProverClaims(tx);
       return claims.map(({ content, proverTip, withdrawalIndex, messageIndexInTx }) => {
         const message = computeL2ToL1MessageHash({
           l2Sender: portal.context.l2Token,

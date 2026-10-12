@@ -39,7 +39,6 @@ import {
   encodeDepositIntentData,
   encodeMetadataUpdateProofs,
   encodeUserRecordMetadata,
-  encodeWithdrawalBroadcast,
   getSipaSweeps,
   getUserRecord,
   hasUserRecord,
@@ -63,7 +62,7 @@ import {
 import { MetadataV2RegistryAbi, MetadataV2RegistryBytecode } from '@oxide/l1-contracts/abis/MetadataV2Registry.js';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { NameNotificationTestContract } from '@oxide/noir-contracts.js/NameNotificationTest';
-import { buildRefundFrozenNotesPortalCalldata } from '@oxide/oxide-client/atlatl/index.js';
+import { buildRefundFrozenNotesCalldata } from '@oxide/oxide-client/atlatl/index.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import { type SipaEvent, notifySipaRecipient } from '@oxide/oxide-client/sipa_events.js';
@@ -530,17 +529,11 @@ export class MetadataMigrationHarness {
     if (!sourceBroadcaster) {
       throw new Error('Only a source on the destination rollup can withdraw to the SIPA');
     }
-    // The relayer rebuilds the withdrawal from the burn, so the broadcast gives only the portal and `withdraw`.
-    const operation: BroadcastL1Operation = {
-      target: source.portal.address,
-      payoutToken: EthAddress.fromString(source.token.address),
-      calldata: Buffer.from(encodeWithdrawalBroadcast().slice(2), 'hex'),
-      condition: L1OperationCondition.messageInOutbox(),
-    };
-    const { receipt } = await source
-      .withdrawOps(recipient, EthAddress.fromString(sipa), userFundsAmount, SOURCE_TIP)
-      .submit(recipient, [broadcastL1Operation(sourceBroadcaster, operation), ...calls]);
-    return { receipt, operationId: computeL1OperationId(operation, receipt.txHash) };
+    // The wallet builds the finalization request after the TEE signs, and the relayer turns it into the portal call.
+    const { receipt, withdrawals } = await source
+      .withdrawOps(recipient, EthAddress.fromString(sipa), userFundsAmount, SOURCE_TIP, 0n, sourceBroadcaster)
+      .submit(recipient, calls);
+    return { receipt, operationId: withdrawals[0].finalizationRequest!.operationId };
   }
 
   /** The operation that refunds the source recipient's frozen note into the SIPA and tips the executor. */
@@ -556,7 +549,7 @@ export class MetadataMigrationHarness {
     );
     expect(notesToRefund).toHaveLength(1);
     expect(notesToRefund[0].amount.toBigInt()).toBe(AMOUNT);
-    const calldata = await buildRefundFrozenNotesPortalCalldata(
+    const calldata = await buildRefundFrozenNotesCalldata(
       {
         portal: source.portal,
         chain: aztecNode,

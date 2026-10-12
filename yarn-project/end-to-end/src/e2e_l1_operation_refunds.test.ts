@@ -11,9 +11,9 @@ import {
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import {
-  buildRefundFrozenDepositPortalCalldata,
-  buildRefundFrozenNotesPortalCalldata,
-  buildRefundUnprocessedDepositPortalCalldata,
+  buildRefundFrozenDepositCalldata,
+  buildRefundFrozenNotesCalldata,
+  buildRefundUnprocessedDepositCalldata,
 } from '@oxide/oxide-client/atlatl/index.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
@@ -157,7 +157,7 @@ describe.each([
       {
         kind: 'frozen notes',
         recipient: frozenNotesRecipient,
-        calldata: await buildRefundFrozenNotesPortalCalldata(l1Context, {
+        calldata: await buildRefundFrozenNotesCalldata(l1Context, {
           executorCall: executorCallFor(frozenNotesRecipient),
           notesToRefund,
           owner: rollupSetup.passkeyAccount(bob),
@@ -167,7 +167,7 @@ describe.each([
       {
         kind: 'frozen deposit',
         recipient: frozenDepositRecipient,
-        calldata: await buildRefundFrozenDepositPortalCalldata(l1Context, {
+        calldata: await buildRefundFrozenDepositCalldata(l1Context, {
           executorCall: executorCallFor(frozenDepositRecipient),
           amount: REFUND_AMOUNT,
           sharedSecretSalt: frozenDepositSecret,
@@ -179,7 +179,7 @@ describe.each([
       {
         kind: 'unprocessed deposit',
         recipient: unprocessedDepositRecipient,
-        calldata: await buildRefundUnprocessedDepositPortalCalldata(l1Context, {
+        calldata: await buildRefundUnprocessedDepositCalldata(l1Context, {
           executorCall: executorCallFor(unprocessedDepositRecipient),
           amount: REFUND_AMOUNT,
           sharedSecretSalt: unprocessedDepositSecret,

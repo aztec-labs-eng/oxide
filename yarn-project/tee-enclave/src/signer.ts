@@ -95,7 +95,7 @@ export function k1SignatureToK1NoteSignature(signature: { r: Buffer32; s: Buffer
 }
 
 /** Inverse of `k1SignatureToK1NoteSignature`: reassemble the `(r, s)` 32-byte halves from the
- *  field-pair shape (e.g. when reading a published withdrawal signature back from a private log). */
+ *  field-pair shape (e.g. when reading a withdrawal signature back from recovery data). */
 export function k1NoteSignatureToRS(sig: K1NoteSignature): { r: Buffer32; s: Buffer32 } {
   return { r: joinHalves(sig.rHi, sig.rLo), s: joinHalves(sig.sHi, sig.sLo) };
 }

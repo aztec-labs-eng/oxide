@@ -502,8 +502,9 @@ export class L1OperationSubmitter {
   }
 
   /**
-   * A `MessageInOutbox` broadcast carries `OxidePortal.withdraw` with zeroed arguments; every other condition
-   * broadcasts calldata that is already complete. Rebuilt on every attempt, never persisted.
+   * A `MessageInOutbox` broadcast carries a finalization request, which the completion turns into
+   * `OxidePortal.withdraw` calldata; every other condition broadcasts calldata that is already complete. Rebuilt on
+   * every attempt, never persisted.
    */
   async #resolveCalldata(operation: PendingL1Operation): Promise<Hex> {
     if (operation.condition.kind !== L1OperationConditionKind.MessageInOutbox) {

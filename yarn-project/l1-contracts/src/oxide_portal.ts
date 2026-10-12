@@ -23,46 +23,12 @@ import {
   type WalletClient,
   type WatchContractEventReturnType,
   decodeEventLog,
-  encodeFunctionData,
   getContract,
 } from 'viem';
 
 import { OxidePortalAbi } from './artifacts.js';
 import { OxidePortalEventsAbi } from './events.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
-
-/**
- * `OxidePortal.withdraw` calldata with a zeroed argument, which is what a withdrawal broadcast carries: the wallet
- * cannot know the withdrawal's fields (`randomness` is drawn in the circuit, and the witness needs the Outbox), so
- * the relayer rebuilds the call in full once the burn's message is consumable. The broadcast pins the target and the
- * selector; everything else comes from the burn tx the relayer proves.
- */
-export function encodeWithdrawalBroadcast(): Hex {
-  return encodeFunctionData({
-    abi: OxidePortalAbi,
-    functionName: 'withdraw',
-    args: [
-      {
-        content: {
-          executor: EthAddress.ZERO.toString(),
-          userPayloadHash: `0x${'00'.repeat(32)}`,
-          amount: 0n,
-          proverTip: 0n,
-          randomness: 0n,
-        },
-        userPayload: '0x',
-        relayerPayload: '0x',
-        epochNumber: 0n,
-        numCheckpointsInEpoch: 0n,
-        leafIndex: 0n,
-        path: [],
-        checkpointNumber: 0n,
-        withdrawalId: `0x${'00'.repeat(32)}`,
-        teeSignature: '0x',
-      },
-    ],
-  });
-}
 
 export interface FrozenEvent {
   checkpointNumber: CheckpointNumber;
@@ -96,7 +62,7 @@ export interface ProverClaimArgs {
     randomness: bigint;
   };
   /** Checkpoint whose archive root anchors the TEE finalization signature — any proven checkpoint
-   *  covering the burn; independent of the proof's own (burn) checkpointNumber. */
+   *  covering the initiation; independent of the proof's own (initiation) checkpointNumber. */
   checkpointNumber: CheckpointNumber;
   withdrawalId: Buffer32;
   teeSignature: Signature;
@@ -179,6 +145,10 @@ export class OxidePortalContract {
   async getL2Token(): Promise<AztecAddress> {
     return AztecAddress.fromStringUnsafe(await this.portal.read.L2_TOKEN());
   }
+  @memoize
+  async getTeeRegistry(): Promise<EthAddress> {
+    return EthAddress.fromString(await this.portal.read.TEE_REGISTRY());
+  }
   getChainId(): bigint {
     if (!this.client.chain) {
       throw new Error('OxidePortalContract: viem client has no `chain` configured');
@@ -190,11 +160,6 @@ export class OxidePortalContract {
 
   isFrozen(): Promise<boolean> {
     return this.portal.read.$frozen();
-  }
-
-  async getTeeRegistry(): Promise<EthAddress> {
-    const teeRegistry = await this.portal.read.TEE_REGISTRY();
-    return EthAddress.fromString(teeRegistry);
   }
 
   async getPortalDomain(): Promise<PortalDomain> {

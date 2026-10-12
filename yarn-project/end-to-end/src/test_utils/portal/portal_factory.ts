@@ -418,6 +418,7 @@ export class PortalFactory {
       this.rollupSetup,
       l1Contracts,
       contract,
+      immutables,
       portalDomain,
       signer,
       deployer,

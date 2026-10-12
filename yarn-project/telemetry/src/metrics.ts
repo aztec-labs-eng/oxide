@@ -544,27 +544,17 @@ export const L1_OBSERVER_WITHDRAWAL_UNCLAIMED = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.withdrawal.unclaimed',
   description:
-    'Number of proven L2 burns of a manifest entry whose withdrawal is not claimed on L1 after the stuck threshold.',
+    'Number of withdrawals of a manifest entry whose initiation is proven on L2 and that are not claimed on L1 after the stuck threshold.',
   unit: '{withdrawal}',
   valueType: 'int',
   requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
   optionalAttributes: [],
 });
 
-export const L1_OBSERVER_WITHDRAWAL_UNCLAIMED_VOLUME = defineMetric({
-  kind: 'gauge',
-  name: 'oxide.l1_observer.withdrawal.unclaimed_volume',
-  description: 'Total amount of the unclaimed withdrawals of a manifest entry, in underlying token units.',
-  unit: '{token}',
-  valueType: 'double',
-  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL, L1_OBSERVER_TOKEN_SYMBOL] as const,
-  optionalAttributes: [],
-});
-
 export const L1_OBSERVER_WITHDRAWAL_UNCLAIMED_OLDEST_AGE = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.withdrawal.unclaimed_oldest_age',
-  description: 'Age of the oldest unclaimed withdrawal of a manifest entry, from its burn block timestamp.',
+  description: 'Age of the oldest unclaimed withdrawal of a manifest entry, from its initiation block timestamp.',
   unit: 's',
   valueType: 'double',
   requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
@@ -696,7 +686,6 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_L2_FINALIZED_TIP_AGE,
   L1_OBSERVER_L2_PROVEN_TIP_BLOCK,
   L1_OBSERVER_WITHDRAWAL_UNCLAIMED,
-  L1_OBSERVER_WITHDRAWAL_UNCLAIMED_VOLUME,
   L1_OBSERVER_WITHDRAWAL_UNCLAIMED_OLDEST_AGE,
   L1_OBSERVER_SIPA_SWEEP_OPEN,
   L1_OBSERVER_SIPA_SWEEP_UNSWEPT,

@@ -116,7 +116,10 @@ export interface ProverTipQuoteInput extends Partial<PartialEpochProofTerms> {
   usdPerEth: bigint;
   /** The prover subsidy's quote for one claim, in units of the portal token. */
   subsidyForOneClaim: bigint;
-  /** Checkpoints the proof covers, the burn's included: its one-based index in the epoch. Sets gas and proving cost. */
+  /**
+   * Checkpoints the proof covers, the initiation's checkpoint included: its one-based index in the epoch. Sets gas and
+   * proving cost.
+   */
   checkpointCount: bigint;
   /** Default to {@link ROLLUP__SUBMIT_EPOCH_PROOF_GAS_MODEL}. */
   submitEpochProofGasModel?: SubmitEpochProofGasModel;

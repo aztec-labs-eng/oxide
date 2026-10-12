@@ -42,6 +42,7 @@ export async function startProverClaimCollector(
     deployments.map(async ({ publicConfig }) => ({
       portalAddress: publicConfig.portal,
       proverSubsidyAddress: publicConfig.proverSubsidy,
+      broadcasterAddress: publicConfig.broadcaster,
       signer:
         teeSigner ??
         (await FleetSigner.connect(publicConfig.enclaveUrl, new OxidePortalContract(client, publicConfig.portal))),

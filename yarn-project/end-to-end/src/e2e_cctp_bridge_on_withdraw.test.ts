@@ -14,18 +14,16 @@ import {
   MockTokenMessengerV2Bytecode,
   deployCctpBridgeEscrowFactory,
   deployOperationExecutor,
-  encodeWithdrawalBroadcast,
   findEscrowExecutionTx,
   predictCctpBridgeEscrowAddress,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
-import { broadcastL1OperationPair } from '@oxide/oxide-client/broadcaster.js';
 import {
   CCTP_FORWARDING_EVM_DOMAINS,
   buildCctpBridgeOnWithdraw,
   cctpEvmDestination,
 } from '@oxide/oxide-client/withdraw_escrows/cctp_bridge.js';
-import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -178,6 +176,7 @@ describe('e2e_cctp_bridge_on_withdraw', () => {
           maxFee: MAX_FEE,
           recoveryAccount: RECOVERY_ACCOUNT,
           relayerTip: BRIDGE_TIP,
+          portal: portal.portal.address,
         });
 
         const escrow = bridge.escrow.toString() as Address;
@@ -188,17 +187,10 @@ describe('e2e_cctp_bridge_on_withdraw', () => {
         );
 
         const bridgeOperation = bridge.l1Operation;
-        const withdrawalOperation = {
-          target: portal.portal.address,
-          payoutToken: dai,
-          calldata: Buffer.from(encodeWithdrawalBroadcast().slice(2), 'hex'),
-          condition: L1OperationCondition.messageInOutbox(),
-        };
-        const { receipt } = await portal
-          .prebuiltOps(bridge.operation)
-          .submit(alice, [broadcastL1OperationPair(broadcaster, [withdrawalOperation, bridgeOperation])]);
+        // The withdrawal broadcasts its own request, built after TEE signing; the bridge broadcast rides along.
+        const { receipt, withdrawals } = await portal.prebuiltOps(bridge.operation).submit(alice, [bridge.broadcast]);
         const operationId = computeL1OperationId(bridgeOperation);
-        const withdrawalId = computeL1OperationId(withdrawalOperation, receipt.txHash);
+        const withdrawalId = withdrawals[0].finalizationRequest!.operationId;
         const discovered = await retryUntil(
           async () => {
             relayer.assertHealthy();
