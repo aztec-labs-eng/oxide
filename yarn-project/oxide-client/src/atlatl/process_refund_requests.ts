@@ -88,7 +88,7 @@ export async function buildRefundFrozenDepositPortalCalldata(
   return encodeFunctionData({ abi: OxidePortalAbi, functionName: 'refundFrozenDeposit', args: [callArgs] });
 }
 
-/** The calldata has an Inbox path. See `refundUnprocessedDeposit` to retry when the path is stale. */
+/** A new Inbox message or an L1 reorg can make the Inbox path in the calldata stale. Build the calldata again to retry. */
 export async function buildRefundUnprocessedDepositPortalCalldata(
   ctx: L1SubmitContext,
   args: {
