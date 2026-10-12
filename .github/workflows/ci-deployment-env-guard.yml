@@ -1,10 +1,14 @@
 name: CI - Deployment Environment Guard
 
-# Reusable PR guard for files deployed once per deployment env (dev, staging, prod) and shared by
-# every version running in it. It is dormant until called by a PR workflow.
+# Fails PRs that change files deployed once per deployment env (dev, staging, prod) and shared by
+# every version running in it, unless the PR carries the `environment-breaking` label.
 
 on:
-  workflow_call:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
+  # Present-and-green on main and next pushes so ci-required (which also runs on push) finds the check.
+  push:
+    branches: [main, next]
 
 permissions:
   contents: read
