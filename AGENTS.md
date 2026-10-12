@@ -1,0 +1,98 @@
+# Oxide
+
+## Design documentation
+
+The index for design documentation is [engineering-design-docs/README.md](./engineering-design-docs/README.md).
+For design tasks, use the index to select the applicable document, then read only the applicable sections.
+For implementation tasks, read the code, not the design documents, unless the plan or task cites a document.
+The code is authoritative. When a design document conflicts with the code, follow the code and report the mismatch.
+After a context compaction, use your compaction summary first. If you need a detail again, re-read only the applicable section, not the whole document.
+When you add, remove, or rename a design document, update the index in the same change.
+When you change the headings of a document that has a table of contents, update its table of contents in the same change.
+
+## Agent guidance
+
+Treat `AGENTS.md` as the canonical guidance file. Update it instead of `CLAUDE.md`.
+
+## Workflow rule
+
+Keep the documentation in engineering-design-docs in sync with code.
+This applies only to conceptual changes - don't modify the docs because of implementation details.
+
+## Development commands
+
+Use the narrowest command that covers the changed layer. Run full `./bootstrap.sh` only when cross-layer generated outputs are required.
+
+- All dependencies: `./bootstrap.sh deps`.
+- L1 dependencies: `./l1-contracts/bootstrap.sh deps`.
+- L1 generated verifiers: `./l1-contracts/bootstrap.sh generate`.
+- L1 build or test: `./l1-contracts/bootstrap.sh build` or `./l1-contracts/bootstrap.sh test`.
+- L1 lint: `./l1-contracts/bootstrap.sh lint`.
+- Noir build: `./noir-projects/bootstrap.sh <package>...`.
+- TypeScript build or test: `(cd yarn-project && yarn workspace <package-name> run build)`; replace `build` with `test`.
+- TypeScript lint: `./bootstrap.sh lint <package-dir>...`; omit package directories for full lint.
+- TypeScript e2e: `(cd yarn-project && yarn workspace @oxide/end-to-end run test:e2e <suite>)`, where `<suite>` is a test path pattern such as `account`. Each suite starts its own anvil and Aztec node.
+
+Do not symlink dependencies, submodules, generated files, or build outputs between worktrees.
+
+## Aztec toolchain
+
+Build, test, and deploy scripts use the aztec-up release pinned in `aztec-toolchain.sh` and call only its prefixed binaries (`aztec`, `aztec-nargo`, `aztec-bb`, `aztec-txe`, `aztec-forge`, `aztec-cast`, `aztec-anvil`). Install with `aztec-up install <version> && aztec-up use <version>`.
+
+## Solidity comments
+
+Do not write comments in Solidity files. `./l1-contracts/bootstrap.sh lint` fails on a comment that is not in the license header before `pragma` and that no tool reads. Only humans can write code comments on solidity files, agents shouldn't.
+
+## Forge environment variables
+
+Calling the `setEnv` cheatcode is banned. Forge runs tests in parallel and they share one process environment, so a write in one test changes what another test reads at the same time.
+
+Outside tests, read the environment only through `OxideScript`, so tests can fake it with `test/helpers/FakeEnv.sol`. Tests can read the environment directly, because only `setEnv` writes it. `./l1-contracts/bootstrap.sh lint` enforces these rules.
+
+## Bindings-free client modules
+
+Some `@oxide/oxide-client` modules do not use the generated bindings (`@oxide/noir-contracts.js`), so external clients, for example the zk.money wallet, can import them without building the bindings.
+
+- Do not import the bindings, or a module that does, into a bindings-free module. Type each contract handle structurally, as a slice of the bindings with only the methods the module calls.
+- Do not delete a bindings-free module or merge it into one that needs the bindings. Update it alongside any contract rename or move that changes a call.
+
+## Experiments
+
+An experiment is a feature that can be removed by deleting its folders. Its Solidity lives in `l1-contracts/src/periphery/experiments/<name>/` with tests in `l1-contracts/test/periphery/experiments/<name>/`, and its TypeScript lives in `yarn-project/experiments/src/<name>/`, one folder per experiment in the `@oxide/experiments` package.
+
+- An experiment touches shared code only through one-line hooks: ABI generator targets and the package index line.
+- An experiment must not change core contracts, the enclave, the Noir circuits, or the generic deploy pipeline.
+- It deploys its own contracts and binds them into an ordinary managed label as `existing` contracts with `checks`. The pipeline builds and runs everything else for that label as it does for any other.
+- A change that an experiment needs in shared code must be general and correct on its own for the existing system. If it only makes sense for the experiment, it belongs in the experiment.
+
+## Documentation style
+
+Use ASD-STE100 (Simplified Technical English).
+This applies to both markdown docs and code docs.
+
+## Markdown style
+
+Markdown is NOT hard-wrapped at 80 chars — paragraphs are single long lines and the editor handles soft-wrap.
+
+## Validation
+
+### During implementation
+
+Run focused builds and tests for changed behavior.
+If a pull, rebase, or new worktree changed `yarn-project/`, `noir-projects/`, or `l1-contracts/`, run `./bootstrap.sh` before you trust `tsc` or lint results.
+
+### Before pushing code changes
+
+Run `./bootstrap.sh format --check`.
+For TypeScript changes, run `./bootstrap.sh lint <package-dir>...` for every changed package.
+For Solidity changes, run `./l1-contracts/bootstrap.sh lint`.
+
+### Before final handoff
+
+Run full `./bootstrap.sh lint` when TypeScript changes cross workspace boundaries, shared exports, configuration, or generated outputs.
+
+## Pull requests: open as drafts
+
+`gh pr create` MUST include `--draft`. Only mark a PR ready for review when the user explicitly asks to.
+
+Ask the user before you apply the `ci-draft` label to a draft PR, because the label starts CI on the draft. Apply it with `gh pr edit --add-label ci-draft` only after the user explicitly agrees.
