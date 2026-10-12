@@ -13,6 +13,7 @@ import {
   type DeploymentEnvManifest,
   ZERO_ADDRESS,
   emptyManifest,
+  samePortal,
   upsertDeployment,
   validateManifest,
 } from '../../lib/deployment_env_manifest.js';
@@ -49,9 +50,15 @@ export async function readManifest(
 
 export function assertLabelIdentities(doc: DeploymentEnvManifest, labels: Map<string, ResolvedLabel>): void {
   for (const [version, label] of labels) {
-    const entry = doc.deployments.find(d => d.label === version);
-    if (!entry) {
+    const entries = doc.deployments.filter(d => d.label === version);
+    if (!entries.length) {
       continue;
+    }
+    const entry = entries.find(d => d.token.toLowerCase() === label.inputs.token.toLowerCase());
+    if (!entry) {
+      throw new Error(
+        `Label ${version} already publishes token ${entries[0].token}, not ${label.inputs.token}. Use a new label or retain its external snapshot.`,
+      );
     }
     const expected = {
       portal: label.predicted.addresses.portal,
@@ -93,7 +100,7 @@ export function addExternalLabels(resources: Resources, context: DesiredContext,
         inputs: json(config),
       },
       observe: async () => {
-        const stored = (await readManifest(context)).doc.deployments.find(d => d.label === label);
+        const stored = (await readManifest(context)).doc.deployments.find(d => samePortal(d.portal, entry.portal));
         return {
           state: json(stored ?? null),
           complete: stored !== undefined && digest(stored) === digest(entry),
@@ -174,7 +181,7 @@ export function addManifestResource(
         enclaveUrl,
         pcr0: artifacts.enclave.pcr0,
         chainId: spec.l1.chainId,
-        token: spec.l1.token.address,
+        token: label.inputs.token.toLowerCase(),
         certManager: spec.l1.certManager.address,
         nitroValidator: spec.l1.nitroValidator.address,
         nameRegistry: context.contracts.nameRegistry.address,

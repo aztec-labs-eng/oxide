@@ -51,7 +51,7 @@ const publish = async (relayer: { signer?: { address: string }; disableSubmissio
       token: { instance: { address: historic.l2Token } },
       broadcaster: { instance: { address: historic.l2SipaBroadcaster } },
     },
-    inputs: { fpcBeneficiary: historic.fpcBeneficiary },
+    inputs: { fpcBeneficiary: historic.fpcBeneficiary, token: historic.token },
     config: {
       rollupVersion: historic.rollupVersion,
       claimFpc: { salt: historic.fpcBeneficiarySalt },

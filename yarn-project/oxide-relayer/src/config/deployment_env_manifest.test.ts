@@ -11,6 +11,7 @@ const OTHER_PORTAL = '0x0000000000000000000000000000000000000010';
 const THIRD_PORTAL = '0x0000000000000000000000000000000000000011';
 const L2_TOKEN = '0x' + '11'.repeat(32);
 const TOKEN = '0x0000000000000000000000000000000000000006';
+const OTHER_TOKEN = '0x0000000000000000000000000000000000000016';
 const BROADCASTER = '0x' + '22'.repeat(32);
 const OPERATION_EXECUTOR = '0x0000000000000000000000000000000000000004';
 const PLAIN_WITHDRAWAL_EXECUTOR = '0x0000000000000000000000000000000000000009';
@@ -103,10 +104,18 @@ describe('resolveDeploymentEnvManifest', () => {
     );
   });
 
-  it('rejects a document with two entries that share a label, naming both', async () => {
-    const other = entry({ label: 'v4', portal: OTHER_PORTAL, rollupVersion: '9' });
-    await expect(resolve(document(entry(), other))).rejects.toThrow(
-      `deployment env manifest ${URL} has two deployments with label v4: v4:${PORTAL} and v4:${OTHER_PORTAL}.`,
+  it("serves the pinned label's portal for another token as a historical entry", async () => {
+    const manifest = await resolve(document(entry(), entry({ portal: OTHER_PORTAL, token: OTHER_TOKEN })));
+    expect(manifest.current.publicConfig.portal.toString()).toBe(PORTAL);
+    expect(manifest.historical.map(d => d.publicConfig.portal.toString())).toEqual([OTHER_PORTAL]);
+  });
+
+  it('rejects a document with two portals for one label and token, in any case, naming both', async () => {
+    const token = '0x00000000000000000000000000000000000000ab';
+    const upper = token.toUpperCase().replace('0X', '0x');
+    const other = entry({ portal: OTHER_PORTAL, token: upper });
+    await expect(resolve(document(entry({ token }), other))).rejects.toThrow(
+      `deployment env manifest ${URL} has two deployments with label v4 and token ${upper}: v4:${PORTAL} and v4:${OTHER_PORTAL}.`,
     );
   });
 

@@ -31,8 +31,9 @@ export async function run(): Promise<void> {
   }
 
   const st = VersionState.forDeploymentEnv(deploymentEnv, version);
-  const entry = byLabel((await readPublishedManifest(deploymentEnv)).doc, version);
-  const [l1RpcUrl, chainId, nodeUrl, nodeApiKey, rollupVersion, deployerKey, token, nitroValidator, teeRegistry] =
+  const { spec, doc } = await readPublishedManifest(deploymentEnv);
+  const entry = byLabel(doc, version, spec.l1.token.address);
+  const [l1RpcUrl, chainId, nodeUrl, nodeApiKey, rollupVersion, deployerKey, nitroValidator, teeRegistry] =
     await Promise.all([
       st.l1RpcUrl(),
       st.chainId(),
@@ -40,7 +41,6 @@ export async function run(): Promise<void> {
       st.aztecNodeApiKey(),
       st.rollupVersionPin(),
       st.deployerKey(),
-      st.token(),
       st.optionalL1('nitro-validator'),
       st.getTeeRegistry(),
     ]);
@@ -52,7 +52,7 @@ export async function run(): Promise<void> {
     ['AZTEC_NODE_API_KEY', nodeApiKey],
     ['ROLLUP_VERSION', rollupVersion],
     ['L1_PRIVATE_KEY', deployerKey],
-    ['TOKEN_ADDRESS', token],
+    ['TOKEN_ADDRESS', entry.token],
     ['NITRO_VALIDATOR_ADDRESS', nitroValidator],
     ['TEE_REGISTRY_ADDRESS', teeRegistry],
     ['PORTAL_ADDRESS', entry.portal],

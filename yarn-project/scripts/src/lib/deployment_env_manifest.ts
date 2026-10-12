@@ -37,7 +37,6 @@ export interface SharedConfig {
   sipaResolver: string;
   namePortal: string;
   zkTranscriptLib: string;
-  token: string;
   certManager: string;
   nitroValidator: string;
   ensDomain: string;
@@ -49,6 +48,8 @@ export interface SharedConfig {
 export type Deployment = SharedConfig & {
   withdrawalProtocol?: 'legacy' | 'l1-operation';
   portal: string;
+  /** The L1 underlying of this entry's portal. */
+  token: string;
   label: string;
   deployedAt: string;
   updatedAt: string;
@@ -141,7 +142,7 @@ function isUnset(value: unknown): boolean {
   return value === '' || normalize(value) === ZERO_ADDRESS;
 }
 
-function samePortal(a: string, b: string): boolean {
+export function samePortal(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase();
 }
 
@@ -176,27 +177,41 @@ export function validateManifest(doc: DeploymentEnvManifest): void {
     throw new Error(`manifest fails schema validation:\n${formatErrors(validate)}`);
   }
   const portals = new Set<string>();
-  const labels = new Map<string, string>();
+  const labelTokens = new Map<string, string>();
+  const labelRollups = new Map<string, string>();
   for (const d of doc.deployments) {
     const portal = d.portal.toLowerCase();
     if (portals.has(portal)) {
       throw new Error(`portal ${d.portal} is listed twice`);
     }
     portals.add(portal);
-    const other = labels.get(d.label);
-    if (other && !samePortal(other, d.portal)) {
-      throw new Error(`label ${d.label} names two portals: ${other} and ${d.portal}`);
+    const key = labelToken(d);
+    const other = labelTokens.get(key);
+    if (other) {
+      throw new Error(`label ${d.label} names two portals for token ${d.token}: ${other} and ${d.portal}`);
     }
-    labels.set(d.label, d.portal);
+    labelTokens.set(key, d.portal);
+    const rollupVersion = labelRollups.get(d.label);
+    if (rollupVersion !== undefined && rollupVersion !== d.rollupVersion) {
+      throw new Error(`label ${d.label} names two rollup versions: ${rollupVersion} and ${d.rollupVersion}`);
+    }
+    labelRollups.set(d.label, d.rollupVersion);
   }
+}
+
+/** The label and the token as one string, to find two entries of one label for one token. */
+function labelToken(d: Deployment): string {
+  return `${d.label}/${d.token.toLowerCase()}`;
 }
 
 export function upsertDeployment(doc: DeploymentEnvManifest, entry: Deployment, now: string): DeploymentEnvManifest {
   const index = doc.deployments.findIndex(d => samePortal(d.portal, entry.portal));
   if (index === -1) {
-    const clash = doc.deployments.find(d => d.label === entry.label);
+    const clash = doc.deployments.find(d => labelToken(d) === labelToken(entry));
     if (clash) {
-      throw new Error(`label ${entry.label} already names portal ${clash.portal}; a new portal needs a new label`);
+      throw new Error(
+        `label ${entry.label} already names portal ${clash.portal} for token ${entry.token}; a new portal needs a new label`,
+      );
     }
     return { ...doc, deployments: [...doc.deployments, { ...entry, deployedAt: now, updatedAt: now }] };
   }

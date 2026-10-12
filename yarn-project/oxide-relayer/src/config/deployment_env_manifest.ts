@@ -180,27 +180,30 @@ async function readDocument(url: string, fetchFn: typeof fetch): Promise<RawDepl
 
 function rejectDuplicates(url: string, entries: RawDeployment[]): void {
   const byPortal = new Map<string, RawDeployment>();
-  const byLabel = new Map<string, RawDeployment>();
+  const byLabelToken = new Map<string, RawDeployment>();
   for (const entry of entries) {
     const portal = typeof entry.portal === 'string' ? entry.portal.toLowerCase() : undefined;
-    const label = typeof entry.label === 'string' ? entry.label : undefined;
+    const labelToken =
+      typeof entry.label === 'string'
+        ? `${entry.label}/${typeof entry.token === 'string' ? entry.token.toLowerCase() : ''}`
+        : undefined;
     const samePortal = portal === undefined ? undefined : byPortal.get(portal);
     if (samePortal) {
       throw new Error(
         `deployment env manifest ${url} has two deployments with portal ${portal}: ${nameOf(samePortal)} and ${nameOf(entry)}.`,
       );
     }
-    const sameLabel = label === undefined ? undefined : byLabel.get(label);
-    if (sameLabel) {
+    const sameLabelToken = labelToken === undefined ? undefined : byLabelToken.get(labelToken);
+    if (sameLabelToken) {
       throw new Error(
-        `deployment env manifest ${url} has two deployments with label ${label}: ${nameOf(sameLabel)} and ${nameOf(entry)}.`,
+        `deployment env manifest ${url} has two deployments with label ${entry.label} and token ${entry.token}: ${nameOf(sameLabelToken)} and ${nameOf(entry)}.`,
       );
     }
     if (portal !== undefined) {
       byPortal.set(portal, entry);
     }
-    if (label !== undefined) {
-      byLabel.set(label, entry);
+    if (labelToken !== undefined) {
+      byLabelToken.set(labelToken, entry);
     }
   }
 }
