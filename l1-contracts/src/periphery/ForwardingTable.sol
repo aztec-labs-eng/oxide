@@ -4,39 +4,65 @@ pragma solidity >=0.8.27;
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
+import {SIPABase} from "@periphery/SIPABase.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 contract ForwardingTable is IForwardingTable, Ownable {
+  struct Fees {
+    uint128 fee;
+    uint128 tip;
+  }
+
+  struct Row {
+    IOxidePortal portal;
+    mapping(SIPABase.Intent intent => Fees fees) intents;
+  }
+
   uint256 public immutable ROLLUP_VERSION;
 
   address public $beneficiary;
 
   mapping(address token => Row row) public $rows;
 
-  constructor(address _owner, uint256 _rollupVersion, address _beneficiary, InitialRow[] memory _rows) Ownable(_owner) {
+  constructor(address _owner, uint256 _rollupVersion, address _beneficiary) Ownable(_owner) {
     ROLLUP_VERSION = _rollupVersion;
     _setBeneficiary(_beneficiary);
-    for (uint256 i = 0; i < _rows.length; i++) {
-      _setRow(_rows[i].token, _rows[i].portal, _rows[i].tip, _rows[i].depositFee);
-    }
   }
 
-  function rowFor(address _token)
+  function rowFor(address _token, SIPABase.Intent _intent)
     external
     view
-    returns (IOxidePortal portal, uint128 tip, uint128 depositFee, address beneficiary)
+    returns (IOxidePortal portal, address beneficiary, uint128 fee, uint128 tip)
   {
-    Row memory row = $rows[_token];
+    Row storage row = $rows[_token];
     require(address(row.portal) != address(0), Errors.ForwardingTable__TokenNotListed(_token));
-    return (row.portal, row.tip, row.depositFee, $beneficiary);
+    Fees memory fees = row.intents[_intent];
+    require(fees.tip > 0, Errors.ForwardingTable__IntentNotListed(_token, uint8(_intent)));
+    return (row.portal, $beneficiary, fees.fee, fees.tip);
   }
 
-  function setRow(address _token, IOxidePortal _portal, uint128 _tip, uint128 _depositFee) external onlyOwner {
-    _setRow(_token, _portal, _tip, _depositFee);
+  function setRow(address _token, IOxidePortal _portal, IntentFees[] calldata _intents) external onlyOwner {
+    require(address(_portal) != address(0), Errors.ForwardingTable__ZeroPortal());
+    address underlying = address(_portal.UNDERLYING());
+    require(underlying == _token, Errors.ForwardingTable__TokenNotPortalUnderlying(_token, underlying));
+    uint256 portalVersion = _portal.ROLLUP_VERSION();
+    require(
+      portalVersion == ROLLUP_VERSION, Errors.ForwardingTable__RollupVersionMismatch(portalVersion, ROLLUP_VERSION)
+    );
+
+    _clearIntents(_token);
+    Row storage row = $rows[_token];
+    row.portal = _portal;
+    for (uint256 i = 0; i < _intents.length; i++) {
+      require(_intents[i].tip > 0, Errors.ForwardingTable__ZeroTip());
+      row.intents[_intents[i].intent] = Fees({fee: _intents[i].fee, tip: _intents[i].tip});
+    }
+    emit RowSet(_token, address(_portal), _intents);
   }
 
   function removeRow(address _token) external onlyOwner {
     require(address($rows[_token].portal) != address(0), Errors.ForwardingTable__TokenNotListed(_token));
+    _clearIntents(_token);
     delete $rows[_token];
     emit RowRemoved(_token);
   }
@@ -45,18 +71,11 @@ contract ForwardingTable is IForwardingTable, Ownable {
     _setBeneficiary(_beneficiary);
   }
 
-  function _setRow(address _token, IOxidePortal _portal, uint128 _tip, uint128 _depositFee) private {
-    require(address(_portal) != address(0), Errors.ForwardingTable__ZeroPortal());
-    require(_tip > 0, Errors.ForwardingTable__ZeroTip());
-    address underlying = address(_portal.UNDERLYING());
-    require(underlying == _token, Errors.ForwardingTable__TokenNotPortalUnderlying(_token, underlying));
-    uint256 portalVersion = _portal.ROLLUP_VERSION();
-    require(
-      portalVersion == ROLLUP_VERSION, Errors.ForwardingTable__RollupVersionMismatch(portalVersion, ROLLUP_VERSION)
-    );
-
-    $rows[_token] = Row({portal: _portal, tip: _tip, depositFee: _depositFee});
-    emit RowSet(_token, address(_portal), _tip, _depositFee);
+  function _clearIntents(address _token) private {
+    Row storage row = $rows[_token];
+    for (uint256 i = 0; i <= uint256(type(SIPABase.Intent).max); i++) {
+      delete row.intents[SIPABase.Intent(i)];
+    }
   }
 
   function _setBeneficiary(address _beneficiary) private {

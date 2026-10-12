@@ -42,7 +42,7 @@ A factory implies the complete map from L1 asset to L2 token and portal (see Tok
 
 ### Deposit addresses
 
-The `ForwardingTable` lists the tokens that a user's deposit address accepts, with the portal, the tip and the deposit fee of each token. One deposit address then accepts every listed token. See [ForwardingTable](./l1_user_account_management.md#forwardingtable).
+The `ForwardingTable` lists the tokens that a user's deposit address accepts, with the portal of each token, and the tip and the fee of each token and intent. One deposit address then accepts every listed token. See [ForwardingTable](./l1_user_account_management.md#forwardingtable).
 
 ---
 
