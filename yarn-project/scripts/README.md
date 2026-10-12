@@ -26,7 +26,7 @@ yarn workspace @oxide/scripts deploy:gen-eth-key
 
 Portal deployment is the `deployer/` pipeline: the **Deploy Oxide** workflow deploys the bridge, fleet and
 channel, then publishes the manifest entry. See
-[`infra/root/DEPLOY_RUNBOOK.md`](../../infra/root/DEPLOY_RUNBOOK.md).
+[`deployer/docs/runbook-deploy-oxide.md`](../../deployer/docs/runbook-deploy-oxide.md).
 
 The demo ops below read the tuple from `.env`. Copy the deployed
 `TOKEN_ADDRESS` / `FROZEN_NOTES_REFUND_VERIFIER_ADDRESS` /
