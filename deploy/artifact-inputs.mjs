@@ -102,17 +102,8 @@ if (kind === "bundle") {
   }
 }
 
-const context =
-  kind === "enclave"
-    ? Object.fromEntries(
-        ["PORTAL_ADDRESS", "L2_TOKEN_ADDRESS", "L1_CHAIN_ID", "ROLLUP_VERSION"].map((name) => {
-          if (!process.env[name]) throw new Error(`Missing ${name}`);
-          return [name, process.env[name]];
-        }),
-      )
-    : {};
 const hash = createHash("sha256");
-hash.update(JSON.stringify({ schema: 1, kind, platform: "linux/amd64", sourceDateEpoch: "0", context }));
+hash.update(JSON.stringify({ schema: 1, kind, platform: "linux/amd64", sourceDateEpoch: "0", context: {} }));
 for (const [relative, { bytes, mode }] of [...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
   hash.update(JSON.stringify([relative, mode, bytes.length]));
   hash.update(bytes);

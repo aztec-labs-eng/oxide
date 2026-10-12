@@ -5,11 +5,11 @@
  * This module mirrors the in-circuit challenge construction exactly so that signatures generated here verify in
  * `refund_lib::assert_refund_authorized`.
  */
-import { Grumpkin } from '@aztec/foundation/crypto/grumpkin';
-import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { GrumpkinScalar, type Point } from '@aztec/foundation/curves/grumpkin';
-import { derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys';
+import { Grumpkin } from '@aztec-labs/foundation/crypto/grumpkin';
+import { poseidon2Hash } from '@aztec-labs/foundation/crypto/poseidon';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { GrumpkinScalar, type Point } from '@aztec-labs/foundation/curves/grumpkin';
+import { derivePublicKeyFromSecretKey } from '@aztec-labs/stdlib/keys';
 
 import { SCHNORR_CHALLENGE_DST } from '@oxide/oxide-lib/grumpkin_schnorr_signature.js';
 import { normalizeP256Signature } from '@oxide/oxide-lib/p256_signature.js';

@@ -1,17 +1,15 @@
-import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { getPublicClient } from '@aztec/ethereum/client';
-import { RegistryAbi } from '@aztec/l1-artifacts';
-import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
+import { RegistryAbi } from '@aztec-foundation/l1-artifacts';
+import { type NoirCompiledContract, loadContractArtifact } from '@aztec-labs/aztec.js/abi';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { getContractClassFromArtifact } from '@aztec-labs/stdlib/contract';
 
-import { TestERC20Abi } from '@oxide/l1-contracts';
-import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
+import { OxidePortalAbi, TestERC20Abi } from '@oxide/l1-contracts';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Address, Hex } from 'viem';
+import { type Address, type Hex, zeroAddress } from 'viem';
 
 import { type Deployment, validateManifest } from '../../lib/deployment_env_manifest.js';
 import type { DesiredContext } from './context.js';
@@ -97,7 +95,7 @@ export async function addAdoptedLabels(resources: Resources, context: DesiredCon
         UNDERLYING: adoptedPortalToken(entry, config),
         ROLLUP: config.rollup,
         ROLLUP_VERSION: entry.rollupVersion,
-        FPC_FUNDER: entry.fpcFunder,
+        L2_TOKEN: entry.l2Token,
       },
     };
     for (const [name, pin] of Object.entries(config.l1)) {
@@ -196,10 +194,15 @@ export async function addAdoptedLabels(resources: Resources, context: DesiredCon
             ),
           );
           const token = adoptedPortalToken(entry, config);
-          const [name, symbol, decimals] = await Promise.all([
+          const [name, symbol, decimals, txAmountCap] = await Promise.all([
             context.client.readContract({ address: token, abi: TestERC20Abi, functionName: 'name' }),
             context.client.readContract({ address: token, abi: TestERC20Abi, functionName: 'symbol' }),
             context.client.readContract({ address: token, abi: TestERC20Abi, functionName: 'decimals' }),
+            context.client.readContract({
+              address: entry.portal as Address,
+              abi: OxidePortalAbi,
+              functionName: 'TX_AMOUNT_CAP',
+            }),
           ]);
           const tuple = await predictL2Tuple(
             {
@@ -209,18 +212,16 @@ export async function addAdoptedLabels(resources: Resources, context: DesiredCon
               registry: context.spec.l1.aztecRegistry.address,
               rollupVersion: entry.rollupVersion,
               portal: entry.portal,
+              teeRegistry: zeroAddress,
               name,
               symbol,
               decimals,
+              maxNoteAmount: String(txAmountCap),
             },
             instances,
             artifacts,
           );
-          const portal = new OxidePortalContract(
-            getPublicClient({ l1RpcUrls: [context.rpc.value()], l1ChainId: Number(entry.chainId) }),
-            entry.portal as Address,
-          );
-          const status = await readL2Tuple(node, portal, tuple);
+          const status = await readL2Tuple(node, tuple);
           return {
             state: json({ tuple, status }),
             complete: Object.values(status).every(Boolean),

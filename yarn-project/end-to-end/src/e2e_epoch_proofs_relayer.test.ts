@@ -1,8 +1,8 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { retryUntil } from '@aztec/foundation/retry';
-import { createProverNodeAdminClient } from '@aztec/stdlib/interfaces/server';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { retryUntil } from '@aztec-labs/foundation/retry';
+import { createProverNodeAdminClient } from '@aztec-labs/stdlib/interfaces/server';
 
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
@@ -17,7 +17,7 @@ import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 900_000;
 
-// Under the protocol's per-tx amount cap (`OxideConstants.TX_AMOUNT_CAP`, 2583e18).
+// Under the test portal's transaction amount cap (`TX_AMOUNT_CAP` in `portal_factory.ts`).
 const DEPOSIT_AMOUNT = 2_000n * 10n ** 18n;
 const WITHDRAW_AMOUNT = 500n * 10n ** 18n;
 // Clears the proof-submission gas of the epoch prefix at the stubbed feed by about 10x, so proving it is profitable.
@@ -117,9 +117,9 @@ describe('e2e_epoch_proofs_relayer', () => {
       );
       await rollupSetup.assertReceiptProven(receipt);
 
-      const captures = await portal.portal.getFirstProverRecordedEvents({ checkpointNumber: provenAfter });
-      expect(captures).toHaveLength(1);
-      expect(captures[0].prover.toString()).toBe(relayerAddress.toString());
+      // The rollup records the prover of the proof that moved the tip to `provenAfter`.
+      const firstProver = await rollupSetup.rollup.getContract().read.getFirstProvenBy([BigInt(provenAfter)]);
+      expect(firstProver.toLowerCase()).toBe(relayerAddress.toString().toLowerCase());
 
       // The collector waits out its confirmation depth before it claims, then pays the tips to the relayer key.
       await retryUntil(

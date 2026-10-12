@@ -1,4 +1,4 @@
-import { RegistryAbi } from '@aztec/l1-artifacts';
+import { RegistryAbi } from '@aztec-foundation/l1-artifacts';
 
 import {
   DepositSubsidyAbi,
@@ -31,9 +31,11 @@ import { type DesiredEnvironment, DesiredEnvironmentSchema, type SecretRef } fro
  * environment generation and a new label, so the contracts it predicts are new on the fork. The environment-scoped
  * tuple nodes use salts without the label, so the fork already holds some of them, and the graph must reuse them.
  *
- * The Aztec node is the only stub: the test answers its node info from the fork's registry.
+ * The Aztec node and the L2 token are the only stubs, because the fork has no L2.
  */
 const ANVIL = 'aztec-anvil';
+// Stands in for a staged enclave artifact. The label's TeeRegistry accepts only this measurement.
+const ENCLAVE_PCR0 = 'ab'.repeat(48);
 const FORK_URL = process.env.OXIDE_FORK_URL;
 const describeFork = FORK_URL ? describe : describe.skip;
 
@@ -45,6 +47,7 @@ const { applyResources } = await import('./apply.js');
 const { predictEnvironment } = await import('./environment_contracts.js');
 const { digest, savePlan } = await import('./plan.js');
 const { resolveChainResources } = await import('./resolve.js');
+const { l2TokenResourceId } = await import('./l2_tuple.js');
 
 const deployer = privateKeyToAccount(generatePrivateKey());
 
@@ -167,7 +170,22 @@ describeFork('desired L1 graph on a Sepolia fork', () => {
       desiredDigest: digest(spec),
       implementationDigest: digest('fork'),
     };
-    const graph = () => resolveChainResources(ctx);
+    const graph = async () => {
+      const chain = await resolveChainResources(ctx, ENCLAVE_PCR0);
+      for (const version of chain.labels.keys()) {
+        chain.resources.add({
+          declaration: {
+            id: l2TokenResourceId(version),
+            kind: 'external',
+            operation: 'read',
+            dependencies: [],
+            inputs: null,
+          },
+          observe: () => ({ state: 'stub', complete: true, delta: null }),
+        });
+      }
+      return chain;
+    };
     const apply = async (resources: Awaited<ReturnType<typeof graph>>['resources']) => {
       const plan = savePlan({ ...identity, targets: [], nodes: await resources.observe() });
       await applyResources(plan, resources, identity, () => {});

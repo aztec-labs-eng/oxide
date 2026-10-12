@@ -1,27 +1,22 @@
-import { SchnorrAccountContract } from '@aztec/accounts/schnorr';
-import { NO_FROM } from '@aztec/aztec.js/account';
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { FeeJuicePaymentMethodWithClaim } from '@aztec/aztec.js/fee';
-import { Fr } from '@aztec/aztec.js/fields';
-import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
-import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
-import { createEthereumChain } from '@aztec/ethereum/chain';
-import { createExtendedL1Client } from '@aztec/ethereum/client';
-import { getContractInstanceFromInstantiationParams } from '@aztec/stdlib/contract';
-import { computeSiloedPrivateInitializationNullifier } from '@aztec/stdlib/hash';
-import { deriveKeys } from '@aztec/stdlib/keys';
+import { SchnorrAccountContract } from '@aztec-labs/accounts/schnorr';
+import { NO_FROM } from '@aztec-labs/aztec.js/account';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { FeeJuicePaymentMethodWithClaim } from '@aztec-labs/aztec.js/fee';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { waitForL1ToL2MessageReady } from '@aztec-labs/aztec.js/messaging';
+import { getFeeJuiceBalance } from '@aztec-labs/aztec.js/utils';
+import { getContractInstanceFromInstantiationParams } from '@aztec-labs/stdlib/contract';
+import { computeSiloedPrivateInitializationNullifier } from '@aztec-labs/stdlib/hash';
+import { deriveKeys } from '@aztec-labs/stdlib/keys';
 
 import { PasskeyTestEmbeddedWallet } from '@oxide/deploy-lib/passkey_test_account/index.js';
-import { OxidePortalAbi } from '@oxide/l1-contracts';
-import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 
 import { isDeepStrictEqual } from 'node:util';
-import type { Address, Hex } from 'viem';
 
 import { bridgeAccount } from './bridge.js';
 import type { DesiredContext } from './context.js';
-import { type L2Portal, applyL2Tuple, readL2Tuple, recordInstance } from './l2_tuple.js';
+import { applyL2Tuple, l2TokenResourceId, readL2Tuple, recordInstance } from './l2_tuple.js';
 import type { Json } from './plan.js';
 import type { ResolvedLabel } from './resolve.js';
 import type { Resources } from './resources.js';
@@ -46,31 +41,16 @@ export async function addL2Resources(
   resources: Resources,
   context: DesiredContext,
   label: ResolvedLabel,
-  l1PortalId: string,
   networkId: string,
+  portalFactoryId: string | undefined,
 ) {
   const { node, l2, config, version } = label;
-  const deployerKey = await context.secret(context.spec.l1.deployer.key);
-  const chain = createEthereumChain([context.rpc.value()], Number(context.spec.l1.chainId)).chainInfo;
-  const l1Client = createExtendedL1Client([context.rpc.value()], deployerKey.value() as Hex, chain);
-  const portal = new OxidePortalContract(l1Client, l2.inputs.portal as Address);
   let walletPromise: Promise<PasskeyTestEmbeddedWallet> | undefined;
   const wallet = () =>
     (walletPromise ??= PasskeyTestEmbeddedWallet.create(node, {
       ephemeral: true,
       pxe: { proverEnabled: label.info.realProofs },
     }));
-  const readPortal: L2Portal = {
-    initialize: (...args) => portal.initialize(...args),
-    isInitialized: async () => {
-      const code = await context.client.getCode({ address: l2.inputs.portal as Address });
-      return code && code !== '0x' ? portal.isInitialized() : false;
-    },
-    getL2Portal: async () => {
-      const code = await context.client.getCode({ address: l2.inputs.portal as Address });
-      return code && code !== '0x' ? portal.getL2Portal() : AztecAddress.ZERO;
-    },
-  };
   const accounts = new Map<
     string,
     {
@@ -185,64 +165,37 @@ export async function addL2Resources(
     });
   }
   const operator = accounts.get('operator')!;
-  const status = () => readL2Tuple(node, readPortal, l2);
+  const status = () => readL2Tuple(node, l2);
   const ids = {
-    token: `labels/${version}/l2/token`,
+    token: l2TokenResourceId(version),
     broadcaster: `labels/${version}/l2/broadcaster`,
-    portal: `labels/${version}/bindings/l2-token`,
   };
-  for (const kind of ['token', 'broadcaster', 'portal'] as const) {
-    const inputs: Json =
-      kind === 'portal'
-        ? { portal: l2.inputs.portal, token: l2.token.instance.address }
-        : { instance: { ...l2[kind].instance }, ...(kind === 'token' ? { constructor: { ...l2.inputs } } : {}) };
+  for (const kind of ['token', 'broadcaster'] as const) {
+    const inputs: Json = {
+      instance: { ...l2[kind].instance },
+      ...(kind === 'token' ? { immutables: { ...l2.inputs } } : {}),
+    };
     resources.add({
       declaration: {
         id: ids[kind],
-        kind: kind === 'portal' ? 'l1-binding' : 'l2-contract',
+        kind: 'l2-contract',
         operation: 'converge',
-        dependencies: kind === 'portal' ? [l1PortalId, ids.token] : [operator.id],
+        // The token commits to the predicted portal address, so it waits until the factory is known to deploy there.
+        dependencies: kind === 'token' && portalFactoryId ? [operator.id, portalFactoryId] : [operator.id],
         inputs,
       },
       observe: async () => {
         const live = await status();
-        const portalCode =
-          kind === 'portal' && !live.portalInitialized
-            ? await context.client.getCode({ address: l2.inputs.portal as Address })
-            : undefined;
-        const owner =
-          portalCode && portalCode !== '0x'
-            ? (
-                await context.client.readContract({
-                  address: l2.inputs.portal as Address,
-                  abi: OxidePortalAbi,
-                  functionName: 'owner',
-                })
-              ).toLowerCase()
-            : context.spec.l1.deployer.address;
-        const state =
-          kind === 'token'
-            ? { published: live.tokenPublished, initialized: live.tokenInitialized }
-            : kind === 'portal'
-              ? live.portalInitialized
-              : live.broadcasterPublished;
         return {
-          state,
-          ...(kind === 'token' ? { recoveryStates: [{ published: true, initialized: false }] } : {}),
-          ...(kind === 'portal' && !live.portalInitialized && owner !== context.spec.l1.deployer.address
-            ? { blocked: `The portal owner ${owner} differs from the configured signer.` }
-            : {}),
-          complete:
-            kind === 'token'
-              ? live.tokenInitialized
-              : kind === 'portal'
-                ? live.portalInitialized
-                : live.broadcasterPublished,
+          state:
+            kind === 'token' ? { published: live.tokenPublished, locked: live.tokenLocked } : live.broadcasterPublished,
+          ...(kind === 'token' ? { recoveryStates: [{ published: true, locked: false }] } : {}),
+          complete: kind === 'token' ? live.tokenLocked : live.broadcasterPublished,
           delta: inputs,
         };
       },
       apply: async () => {
-        await applyL2Tuple(node, readPortal, l2, await operator.load(), [kind]);
+        await applyL2Tuple(node, l2, await operator.load(), [kind]);
       },
     });
   }
@@ -255,4 +208,27 @@ export async function addL2Resources(
       }
     },
   };
+}
+
+/** Reads the L2 token without deploying it, for a graph without L2 resources. Complete once the token is locked. */
+export function addL2TokenObservation(resources: Resources, label: ResolvedLabel, networkId: string): string {
+  const { node, l2, version } = label;
+  const inputs: Json = { instance: { ...l2.token.instance } };
+  return resources.add({
+    declaration: {
+      id: l2TokenResourceId(version),
+      kind: 'external',
+      operation: 'read',
+      dependencies: [networkId],
+      inputs,
+    },
+    observe: async () => {
+      const live = await readL2Tuple(node, l2);
+      return {
+        state: { published: live.tokenPublished, locked: live.tokenLocked },
+        complete: live.tokenLocked,
+        delta: inputs,
+      };
+    },
+  });
 }

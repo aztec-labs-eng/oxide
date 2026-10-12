@@ -29,9 +29,8 @@ const EnclaveArtifact = z.strictObject({
 export type EnclaveArtifact = z.infer<typeof EnclaveArtifact>;
 export type ArtifactKind = 'enclave' | 'bundle' | 'proxy' | 'router' | 'registrar' | 'relayer' | 'resolver' | 'account';
 
-export function sourceHash(kind: ArtifactKind, values: Record<string, string> = {}): string {
+export function sourceHash(kind: ArtifactKind): string {
   return execFileSync(process.execPath, [path.join(REPO_ROOT, 'deploy/artifact-inputs.mjs'), kind, '-'], {
-    env: { ...process.env, ...values },
     encoding: 'utf8',
     maxBuffer: 1024 * 1024,
   }).trim();
@@ -124,7 +123,7 @@ function bundleDigest(): string {
 export async function addArtifactResources(
   resources: Resources,
   context: DesiredContext,
-  labels: Map<string, ResolvedLabel>,
+  labels: Map<string, Pick<ResolvedLabel, 'config'>>,
 ) {
   const bootstrap = await readBootstrap(context);
   const need = (key: string) => {
@@ -192,20 +191,15 @@ export async function addArtifactResources(
     need(
       `ecr/oxide-${{ proxy: 'tee-proxy', router: 'tee-router', registrar: 'tee-registrar', relayer: 'relayer', resolver: 'resolver-service', account: 'account-service' }[kind]}-uri`,
     );
-  const stage = async (kind: ArtifactKind, hash: string, values: Record<string, string>, imageUri?: string) => {
+  const stage = async (kind: ArtifactKind, hash: string, imageUri?: string) => {
     const child = exec('bash', [path.join(REPO_ROOT, 'deploy/fleet-stage.sh')], {
       env: {
         ...artifactBuildEnvironment(context.awsProfile, environment),
         VERSION: 'desired',
-        PORTAL_ADDRESS: '0x0',
-        L2_TOKEN_ADDRESS: '0x0',
-        L1_CHAIN_ID: context.spec.l1.chainId,
-        ROLLUP_VERSION: '0',
         PROXY_URI: uri('proxy'),
         ROUTER_URI: uri('router'),
         REGISTRAR_URI: uri('registrar'),
         EIF_BUCKET: bucket,
-        ...values,
         ARTIFACT_KIND: kind,
         EXPECTED_INPUT_HASH: hash,
         ...(imageUri ? { ARTIFACT_URI: imageUri } : {}),
@@ -299,7 +293,7 @@ export async function addArtifactResources(
         const image = await read();
         return { state: image, complete: image !== null, delta: { repositoryUri, inputHash: hash, image } };
       },
-      ...(desired.kind === 'source' ? { apply: () => stage(kind, hash, {}, repositoryUri) } : {}),
+      ...(desired.kind === 'source' ? { apply: () => stage(kind, hash, repositoryUri) } : {}),
     });
     return { id, read };
   };
@@ -340,58 +334,58 @@ export async function addArtifactResources(
       const key = await readBoot();
       return { state: key, complete: key !== null, delta: { bucket, key: bootKey, sha256: expectedBootDigest } };
     },
-    apply: () => stage('bundle', bootHash, {}),
+    apply: () => stage('bundle', bootHash),
+  });
+  const enclaveHash = sourceHash('enclave');
+  const enclaveKey = `artifacts/enclave-inputs/${enclaveHash}/artifact.json`;
+  const readEnclaveUncached = async () => {
+    const object = await get(enclaveKey);
+    if (!object?.Body) {
+      return null;
+    }
+    const artifact = EnclaveArtifact.parse(JSON.parse(await object.Body.transformToString()));
+    if (
+      artifact.inputHash !== enclaveHash ||
+      artifact.eifS3Key !== `artifacts/enclave/${artifact.eifSha256}/oxide-tee.eif` ||
+      artifact.measurementsS3Key !== `artifacts/enclave/${artifact.eifSha256}/measurements.json`
+    ) {
+      throw new Error('The enclave cache entry differs from its input key.');
+    }
+    const measurements = await get(artifact.measurementsS3Key);
+    if (
+      !measurements?.Body ||
+      JSON.parse(await measurements.Body.transformToString()).Measurements?.PCR0 !== artifact.pcr0 ||
+      (await hashObject(artifact.eifS3Key)) !== artifact.eifSha256
+    ) {
+      throw new Error('The stored enclave bytes or measurements differ from the cache entry.');
+    }
+    return artifact;
+  };
+  // Verifying a read re-hashes the full EIF and the result is label-independent, so all readers share one read.
+  let enclaveArtifactRead: ReturnType<typeof readEnclaveUncached> | undefined;
+  const readEnclave = () => (enclaveArtifactRead ??= readEnclaveUncached());
+  const enclaveId = resources.add({
+    declaration: {
+      id: `artifacts/enclave/${enclaveHash}`,
+      kind: 'artifact',
+      operation: 'converge',
+      dependencies: [bootstrapId],
+      inputs: { bucket, key: enclaveKey, hash: enclaveHash },
+    },
+    observe: async () => {
+      const artifact = await readEnclave();
+      return {
+        state: artifact,
+        complete: artifact !== null,
+        delta: { inputHash: enclaveHash, artifact },
+      };
+    },
+    apply: async () => {
+      await stage('enclave', enclaveHash);
+      enclaveArtifactRead = undefined;
+    },
   });
   for (const [version, label] of labels) {
-    const values = {
-      PORTAL_ADDRESS: label.l2.inputs.portal,
-      L2_TOKEN_ADDRESS: label.l2.token.instance.address,
-      L1_CHAIN_ID: label.inputs.chainId,
-      ROLLUP_VERSION: label.config.rollupVersion,
-    };
-    const hash = sourceHash('enclave', values);
-    const key = `artifacts/enclave-inputs/${hash}/artifact.json`;
-    const read = async () => {
-      const object = await get(key);
-      if (!object?.Body) {
-        return null;
-      }
-      const artifact = EnclaveArtifact.parse(JSON.parse(await object.Body.transformToString()));
-      if (
-        artifact.inputHash !== hash ||
-        artifact.eifS3Key !== `artifacts/enclave/${artifact.eifSha256}/oxide-tee.eif` ||
-        artifact.measurementsS3Key !== `artifacts/enclave/${artifact.eifSha256}/measurements.json`
-      ) {
-        throw new Error('The enclave cache entry differs from its input key.');
-      }
-      const measurements = await get(artifact.measurementsS3Key);
-      if (
-        !measurements?.Body ||
-        JSON.parse(await measurements.Body.transformToString()).Measurements?.PCR0 !== artifact.pcr0 ||
-        (await hashObject(artifact.eifS3Key)) !== artifact.eifSha256
-      ) {
-        throw new Error('The stored enclave bytes or measurements differ from the cache entry.');
-      }
-      return artifact;
-    };
-    const id = resources.add({
-      declaration: {
-        id: `artifacts/enclave/${hash}`,
-        kind: 'artifact',
-        operation: 'converge',
-        dependencies: [bootstrapId],
-        inputs: { bucket, key, hash, ...values },
-      },
-      observe: async () => {
-        const artifact = await read();
-        return {
-          state: artifact,
-          complete: artifact !== null,
-          delta: { inputHash: hash, portal: values.PORTAL_ADDRESS, artifact },
-        };
-      },
-      apply: () => stage('enclave', hash, values),
-    });
     const images = {
       proxy: image('proxy', label.config.fleet.proxy),
       router: image('router', label.config.fleet.router),
@@ -399,9 +393,9 @@ export async function addArtifactResources(
       ...(label.config.relayer ? { relayer: image('relayer', label.config.relayer.image) } : {}),
     };
     versions.set(version, {
-      ids: [id, bootId, ...Object.values(images).map(i => i.id)],
+      ids: [enclaveId, bootId, ...Object.values(images).map(i => i.id)],
       read: async () => ({
-        enclave: await read(),
+        enclave: await readEnclave(),
         bundleS3Key: await readBoot(),
         images: Object.fromEntries(
           await Promise.all(Object.entries(images).map(async ([kind, ref]) => [kind, await ref.read()])),
@@ -409,5 +403,5 @@ export async function addArtifactResources(
       }),
     });
   }
-  return { bootstrap, bootstrapId, shared, versions, close: () => s3.destroy() };
+  return { bootstrap, bootstrapId, shared, versions, enclave: readEnclave, close: () => s3.destroy() };
 }

@@ -1,4 +1,4 @@
-import { Fr } from '@aztec/aztec.js/fields';
+import { Fr } from '@aztec-labs/aztec.js/fields';
 
 import { CANONICAL_ENTRY_POINT_V08 } from '@oxide/l1-contracts';
 
@@ -140,8 +140,7 @@ export const ManagedLabelSchema = z.strictObject({
   owner: NonzeroAddress,
   postDeployOwner: NonzeroAddress.optional(),
   claimFpc: z.strictObject({ classId: AztecField, passwordHash: SecretRefSchema, salt: AztecField }),
-  fpcFundingCut: Uint,
-  caps: z.strictObject({ rate: Uint, globalLimit: Uint }),
+  caps: z.strictObject({ txAmountCap: Uint128, rate: Uint, globalLimit: Uint }),
   deposits: z
     .strictObject({
       approximateMinProfit: Uint128,

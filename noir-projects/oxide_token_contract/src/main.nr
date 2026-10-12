@@ -6,6 +6,7 @@ mod asserted_note;
 mod effects;
 mod validation;
 mod delivery;
+mod immutables;
 mod da;
 mod balance;
 mod consume_deposit_message;
@@ -33,16 +34,13 @@ pub contract OxideToken {
         delivery::deliver_note,
         deposits::next_deposits,
         effects::{emit_deposit_effect, emit_nullification_effect},
+        immutables::{get_immutables, OxideTokenImmutables},
         randomness::next_randomness,
         withdrawal::publish_withdrawal,
     };
     use aztec::{
         keys::getters::get_public_keys,
-        macros::{
-            events::event,
-            functions::{authorize_once, external, initializer, internal, only_self, view},
-            storage::storage,
-        },
+        macros::{events::event, functions::{authorize_once, external, internal, only_self}, storage::storage},
         messages::{delivery::MessageDelivery, logs::event::MAX_EVENT_SERIALIZED_LEN},
         note::{
             lifecycle::destroy_note,
@@ -52,18 +50,16 @@ pub contract OxideToken {
         protocol::{
             address::{AztecAddress, EthAddress},
             constants::CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS,
-            hash::poseidon2_hash,
             traits::Serialize,
         },
-        state_vars::{Map, Owned, PrivateSet, PublicImmutable, PublicMutable},
+        state_vars::{Owned, PrivateSet},
     };
-    use compressed_string::FieldCompressedString;
     use contract_instance_registry::ContractInstanceRegistry;
     use oxide_lib::constants::{
-        PORTAL_CONSTANT_SECRET, TEE_METADATA_DA_TAG, TEE_NOTES_DA_TAG, TEE_REQUIRED_NULLIFIERS_DA_TAG,
-        TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG, TX_AMOUNT_CAP,
+        TEE_METADATA_DA_TAG, TEE_NOTES_DA_TAG, TEE_REQUIRED_NULLIFIERS_DA_TAG, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG,
+        TOKEN_UPDATE_DELAY,
     };
-    use oxide_token_lib::content_hash::{get_register_signer_content_hash, get_withdraw_content_hash};
+    use oxide_token_lib::content_hash::get_withdraw_content_hash;
 
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;
     global RECURSIVE_TRANSFER_CALL_MAX_NOTES: u32 = 8;
@@ -106,26 +102,29 @@ pub contract OxideToken {
 
     #[storage]
     struct Storage<Context> {
-        portal_address: PublicImmutable<EthAddress, Context>,
         balances: Owned<PrivateSet<AssertedNote, Context>, Context>,
-        approved_signers: Map<Field, PublicMutable<bool, Context>, Context>,
-        name: PublicImmutable<FieldCompressedString, Context>,
-        symbol: PublicImmutable<FieldCompressedString, Context>,
-        decimals: PublicImmutable<u8, Context>,
     }
 
-    #[external("public")]
-    #[initializer]
-    fn constructor(portal_address: EthAddress, name: str<31>, symbol: str<31>, decimals: u8) {
-        self.storage.portal_address.initialize(portal_address);
-        self.storage.name.initialize(FieldCompressedString::from_string(name));
-        self.storage.symbol.initialize(FieldCompressedString::from_string(symbol));
-        self.storage.decimals.initialize(decimals);
+    /// Stores this token's immutables in a capsule.
+    ///
+    /// The call is rejected if the token's address does not commit to the values.
+    #[external("utility")]
+    unconstrained fn store_immutables(immutables: OxideTokenImmutables) {
+        crate::immutables::store_immutables(self.address, immutables);
+    }
+
+    /// Sets this token's class-update delay to ~infinity.
+    ///
+    /// A compromised kernel could forge `msg.sender` and schedule an update of this token's class, which would grief
+    /// every user. After this call, a new update takes ~infinity to take effect.
+    ///
+    /// The token must be locked before it is safe to use. The token is meant to be counterfactual, so it has no
+    /// constructor, and the lock is a separate function.
+    #[external("private")]
+    fn lock_update_delay() {
         ContractInstanceRegistry::at(CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS)
-            .set_update_delay(
-                60 * 60 * 24 * 365 * 10, // 10 years.
-            )
-            .call(self.context)
+            .set_update_delay(TOKEN_UPDATE_DELAY)
+            .enqueue(self.context)
     }
 
     #[authorize_once("from", "authwit_nonce")]
@@ -137,16 +136,16 @@ pub contract OxideToken {
         meta: [Field; TRANSFER_META_LEN],
         authwit_nonce: Field,
     ) {
-        // Given that we have the same per tx cap on deposit then by capping the transfer amount to the per-tx cap here
-        // we guarantee that a note larger than the cap will never be created. This in turn allows us to safely have
-        // the same cap on withdrawals and refunds.
-        assert(amount <= TX_AMOUNT_CAP, "amount exceeds per-tx cap");
+        let immutables = get_immutables(self.address);
+        // No note exceeds the max note amount, which equals the per-tx cap, so every note can exit on L1.
+        assert(amount <= immutables.max_note_amount, "amount exceeds max note amount");
 
         let change = self.internal._subtract_balance(
             from,
             amount,
             INITIAL_TRANSFER_CALL_MAX_NOTES,
             INITIAL_TRANSFER_CALL_MAX_DEPOSITS,
+            immutables,
         );
 
         if change > 0 {
@@ -180,15 +179,17 @@ pub contract OxideToken {
     ) {
         assert(executor != EthAddress::zero(), "withdraw executor zero");
         assert(prover_tip <= amount, "prover tip exceeds amount");
-        assert(amount <= TX_AMOUNT_CAP, "amount exceeds cap");
+        let immutables = get_immutables(self.address);
+        assert(amount <= immutables.max_note_amount, "amount exceeds max note amount");
 
-        let portal = self.storage.portal_address.read();
+        let portal = immutables.portal;
 
         let change = self.internal._subtract_balance(
             from,
             amount,
             INITIAL_TRANSFER_CALL_MAX_NOTES,
             INITIAL_TRANSFER_CALL_MAX_DEPOSITS,
+            immutables,
         );
 
         if change > 0 {
@@ -250,29 +251,6 @@ pub contract OxideToken {
         );
     }
 
-    // Finish TEE/signer registration by consuming the corresponding message emitted by the portal and storing the TEE
-    // id in public storage.
-    #[external("public")]
-    fn consume_signer_registration(
-        pub_key_x_hi: Field,
-        pub_key_x_lo: Field,
-        pub_key_y_hi: Field,
-        pub_key_y_lo: Field,
-        message_leaf_index: Field,
-    ) {
-        let portal = self.storage.portal_address.read();
-
-        let content_hash = get_register_signer_content_hash(pub_key_x_hi, pub_key_x_lo, pub_key_y_hi, pub_key_y_lo);
-
-        self.context.consume_l1_to_l2_message(content_hash, [PORTAL_CONSTANT_SECRET], portal, message_leaf_index);
-
-        self
-            .storage
-            .approved_signers
-            .at(poseidon2_hash([pub_key_x_hi, pub_key_x_lo, pub_key_y_hi, pub_key_y_lo]))
-            .write(true);
-    }
-
     #[external("private")]
     fn publish_da() {
         // Safety: DA components are unconstrained.
@@ -320,21 +298,32 @@ pub contract OxideToken {
 
     #[external("private")]
     #[only_self]
-    fn recurse_subtract_balance_internal(account: AztecAddress, amount: u128) -> u128 {
+    fn recurse_subtract_balance_internal(
+        account: AztecAddress,
+        amount: u128,
+        immutables: OxideTokenImmutables,
+    ) -> u128 {
         self.internal._subtract_balance(
             account,
             amount,
             RECURSIVE_TRANSFER_CALL_MAX_NOTES,
             RECURSIVE_TRANSFER_CALL_MAX_DEPOSITS,
+            immutables,
         )
     }
 
     /// Spends notes and deposits until `amount` is reached and returns change amount that is to be credited to the
     /// `account` as a note by the calling function.
     #[internal("private")]
-    fn _subtract_balance(account: AztecAddress, amount: u128, max_notes: u32, max_deposits: u32) -> u128 {
+    fn _subtract_balance(
+        account: AztecAddress,
+        amount: u128,
+        max_notes: u32,
+        max_deposits: u32,
+        immutables: OxideTokenImmutables,
+    ) -> u128 {
         let mut subtracted: u128 = 0;
-        // Select only enough notes to cover `amount` so change stays below the per-tx cap.
+        // Select only enough notes to cover `amount` so change stays below the max note amount.
         let options = NoteGetterOptions::with_preprocessor(preprocess_notes_min_sum, amount)
             .sort(AssertedNote::properties().amount, SortOrder.DESC)
             .set_limit(max_notes);
@@ -351,7 +340,7 @@ pub contract OxideToken {
             }
         }
 
-        let portal = self.storage.portal_address.read();
+        let portal = immutables.portal;
 
         // We are tracking missing here and getting only the lowest number of necessary deposits for it as due to
         // per-withdrawal caps that are likely to get implemented we want to minimize the size of the resulting change
@@ -395,16 +384,17 @@ pub contract OxideToken {
 
         if subtracted >= amount {
             let change = subtracted - amount;
-            // Preprocessor is unconstrained; this is the hard guarantee that over-cap change is never created.
-            assert(change <= TX_AMOUNT_CAP, "change exceeds per-tx cap");
+            // Preprocessor is unconstrained; this is the hard guarantee that change above the max note amount is never
+            // created.
+            assert(change <= immutables.max_note_amount, "change exceeds max note amount");
             change
         } else {
             assert(subtracted > 0, "Balance too low");
-            self.call_self.recurse_subtract_balance_internal(account, amount - subtracted)
+            self.call_self.recurse_subtract_balance_internal(account, amount - subtracted, immutables)
         }
     }
 
-    /// Verifies if a deposit is legitimate and stores it in a capsule for later processing.
+    /// Verifies if a deposit is legitimate and stores it for later processing.
     #[external("utility")]
     unconstrained fn store_deposit(
         inbox_index: Field,
@@ -412,7 +402,7 @@ pub contract OxideToken {
         recipient: AztecAddress,
         shared_secret_salt: Field,
     ) {
-        let portal = self.storage.portal_address.read();
+        let portal = get_immutables(self.address).portal;
         crate::deposits::store_deposit(
             self.context,
             portal,
@@ -428,23 +418,5 @@ pub contract OxideToken {
         // Balance is sum of both notes and unspent deposits
         crate::balance::balance_of_with_offset(self.storage.balances.at(owner), 0)
             + crate::deposits::balance(self.context.this_address(), owner)
-    }
-
-    #[external("public")]
-    #[view]
-    fn name() -> FieldCompressedString {
-        self.storage.name.read()
-    }
-
-    #[external("public")]
-    #[view]
-    fn symbol() -> FieldCompressedString {
-        self.storage.symbol.read()
-    }
-
-    #[external("public")]
-    #[view]
-    fn decimals() -> u8 {
-        self.storage.decimals.read()
     }
 }

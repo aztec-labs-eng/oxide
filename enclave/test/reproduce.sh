@@ -8,7 +8,7 @@
 #   1. Docker image ID (`docker image inspect --format '{{.Id}}'`) — the cheap
 #      first-line check. Drifts when *any* layer changes, including the order
 #      readdir hands back files inside a tar that ends up COPYed into a layer.
-#   2. PCR0 — the value the L1 allow-list pins, read from measurements.json of
+#   2. PCR0 — the value the TeeRegistry pins, read from measurements.json of
 #      both builds. Skipped if nitro-cli isn't on PATH (i.e., ubuntu-latest
 #      runners). EIF *bytes* are expected to differ across runs: nitro-cli
 #      stamps wall-clock BuildTime into the EIF's unmeasured metadata section,
@@ -16,24 +16,10 @@
 #
 # Usage:
 #   cd enclave && ./test/reproduce.sh
-#
-# Environment: same set as enclave/build.sh (PORTAL_ADDRESS, L1_CHAIN_ID,
-# L2_TOKEN_ADDRESS, ROLLUP_VERSION). The script seeds placeholders if any are
-# missing so it can run as a smoke test on a fresh clone — the placeholders
-# produce a runnable image but not a real production EIF.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENCLAVE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-
-# Placeholders are valid-shaped but not a real portal context. They DO NOT produce
-# a deployable EIF; they only let the byte-equality check run in isolation. A real
-# deploy bakes the actual portal context (portal, chain id, L2 token, rollup
-# version) into the image when it builds the EIF.
-export PORTAL_ADDRESS="${PORTAL_ADDRESS:-0x0000000000000000000000000000000000000000}"
-export L1_CHAIN_ID="${L1_CHAIN_ID:-11155111}"
-export L2_TOKEN_ADDRESS="${L2_TOKEN_ADDRESS:-0x0000000000000000000000000000000000000000000000000000000000000000}"
-export ROLLUP_VERSION="${ROLLUP_VERSION:-0}"
 
 # SOURCE_DATE_EPOCH is left to build.sh's default (0): the exporter clamps every build-layer
 # mtime to it, so builds agree regardless of when — or from which checkout — they run.

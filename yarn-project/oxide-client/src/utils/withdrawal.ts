@@ -1,9 +1,9 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import type { Fr } from '@aztec/aztec.js/fields';
-import type { EthAddress } from '@aztec/foundation/eth-address';
-import type { BlockHash } from '@aztec/stdlib/block';
-import { computeL2ToL1MembershipWitnessFromMessagesInEpoch } from '@aztec/stdlib/messaging';
-import type { TxHash, TxReceipt } from '@aztec/stdlib/tx';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import type { Fr } from '@aztec-labs/aztec.js/fields';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
+import type { BlockHash } from '@aztec-labs/stdlib/block';
+import { computeL2ToL1MembershipWitnessFromMessagesInEpoch } from '@aztec-labs/stdlib/messaging';
+import type { TxHash, TxReceipt } from '@aztec-labs/stdlib/tx';
 
 import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
 import type {
@@ -18,7 +18,7 @@ import type { ChainDataSource } from '../chain_data_source.js';
 import { PermanentError } from '../errors.js';
 import { produceArchivedTxEffectsHints } from '../produce_tx_effects_hints.js';
 import { fetchPublishedWithdrawals } from '../published_withdrawal.js';
-import { fetchSignerApprovalWitness } from '../signer_approval.js';
+import { fetchSignerRegistrationWitness } from '../signer_registration.js';
 import type { L1SubmitContext } from '../types.js';
 
 /**
@@ -82,9 +82,9 @@ export async function fromPublished(
   chain: ChainDataSource,
   txHash: TxHash,
   withdrawalIndex: number,
-  l2Portal: AztecAddress,
+  l2Token: AztecAddress,
 ): Promise<WithdrawalInputs> {
-  const { withdrawals, anchorBlockHash } = await fetchPublishedWithdrawals(chain, txHash, l2Portal);
+  const { withdrawals, anchorBlockHash } = await fetchPublishedWithdrawals(chain, txHash, l2Token);
   const entry = withdrawals[withdrawalIndex];
   if (!entry) {
     throw new PermanentError(
@@ -220,8 +220,8 @@ export async function signWithdrawFinalization(
     messageHash: Fr;
   },
 ): Promise<WithdrawalFinalizationOutput> {
-  const anchorBlockHashMembershipWitness = await chain.getBlockHashMembershipWitness(
-    args.archive.witnessReferenceBlockNumber,
+  const anchorBlockHashMembershipWitness = await chain.getBlockHashMembershipWitnessAtArchive(
+    { archive: args.archive.root },
     args.anchorBlockHash,
   );
   if (!anchorBlockHashMembershipWitness) {
@@ -231,18 +231,17 @@ export async function signWithdrawFinalization(
   const hints = await produceArchivedTxEffectsHints(chain, args.txHash, args.archive);
 
   // The burn tx's block (hints.txEffectsHints.txBlockHeader) is already authenticated against
-  // archive.root by verifyAndDecodeArchivedTxEffects, so the TEE uses its public data tree
-  // root directly.
+  // archive.root by verifyAndDecodeArchivedTxEffects, so the TEE uses its L1->L2 tree root directly.
   const burnEffect = await chain.getTxEffect(args.txHash);
   if (!burnEffect) {
     throw new Error(`Burn tx effect not found for hash ${args.txHash}`);
   }
   const creationMetadata = await extractMetadata(burnEffect.data, l2Token);
-  const signerApprovalWitness = await fetchSignerApprovalWitness(
+  const signerRegistrationWitness = await fetchSignerRegistrationWitness(
     chain,
-    l2Token,
-    creationMetadata.publicKey(),
-    await hints.txEffectsHints.txBlockHeader.hash(),
+    signer.teeRegistry,
+    creationMetadata,
+    hints.txEffectsHints.txBlockHeader,
   );
 
   return await signer.signWithdrawalFinalization({
@@ -251,6 +250,6 @@ export async function signWithdrawFinalization(
     signature: args.withdrawalSignature,
     messageHash: args.messageHash,
     anchorBlockHashMembershipWitness,
-    signerApprovalWitness,
+    signerRegistrationWitness,
   });
 }

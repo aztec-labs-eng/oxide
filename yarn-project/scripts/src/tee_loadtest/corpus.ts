@@ -1,19 +1,19 @@
-import { type Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
-import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
-import { jsonStringify } from '@aztec/foundation/json-rpc';
-import { type ZodFor, schemas } from '@aztec/foundation/schemas';
-import { MembershipWitness } from '@aztec/foundation/trees';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { EthAddress } from '@aztec/stdlib/block';
-import { CompleteAddress } from '@aztec/stdlib/contract';
-import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
-import { BlockHeader } from '@aztec/stdlib/tx';
+import { type Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec-labs/constants';
+import { jsonStringify } from '@aztec-labs/foundation/json-rpc';
+import { type ZodFor, schemas } from '@aztec-labs/foundation/schemas';
+import { MembershipWitness } from '@aztec-labs/foundation/trees';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { EthAddress } from '@aztec-labs/stdlib/block';
+import { CompleteAddress } from '@aztec-labs/stdlib/contract';
+import { NullifierMembershipWitness } from '@aztec-labs/stdlib/trees';
+import { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import { AccountInstancePreimageSchema } from '@oxide/oxide-lib/account_address.js';
 import {
   K1NoteSignatureSchema,
   OutboxWithdrawalSchema,
-  PortalContextSchema,
+  PortalDomainSchema,
   SpentDepositSchema,
   TxEffectsHintsSchema,
 } from '@oxide/oxide-lib/types.js';
@@ -84,21 +84,20 @@ const frozenTipFields = {
 
 const SpendHistoryFileSchema = z.object({
   kind: z.enum(['spend', 'frozen-notes-refund', 'withdrawal-finalization']),
-  portalContext: PortalContextSchema,
+  portalDomain: PortalDomainSchema,
   anchorBlockHeader: BlockHeader.schema,
-  sharedHints: TxEffectsHintsSchema,
+  hintsByTx: z.array(TxEffectsHintsSchema),
   anchorBlockHashMembershipWitness: MembershipWitness.schemaFor(ARCHIVE_HEIGHT),
-  signerApprovalWitness: PublicDataWitness.schema,
+  signerRegistrationWitness: MembershipWitness.schemaFor(L1_TO_L2_MSG_TREE_HEIGHT),
   notes: z.array(SpendableNoteSchema),
   createdWithdrawals: z.array(FabricatedWithdrawalSchema),
-  archivedHints: TxEffectsHintsSchema,
   frozenMetadataAnchorWitness: MembershipWitness.schemaFor(ARCHIVE_HEIGHT),
   ...frozenTipFields,
 });
 
 const DepositHistoryFileSchema = z.object({
   kind: z.enum(['deposit', 'frozen-deposit-refund', 'unprocessed-deposit-refund']),
-  portalContext: PortalContextSchema,
+  portalDomain: PortalDomainSchema,
   anchorBlockHeader: BlockHeader.schema,
   deposits: z.array(SpentDepositSchema),
   recipients: z.array(SyntheticOwnerSchema),
@@ -109,7 +108,7 @@ const DepositHistoryFileSchema = z.object({
 
 const NoopHistoryFileSchema = z.object({
   kind: z.literal('noop'),
-  portalContext: PortalContextSchema,
+  portalDomain: PortalDomainSchema,
   anchorBlockHeader: BlockHeader.schema,
 });
 
@@ -123,7 +122,7 @@ const HistoryFileSchema = z.union([SpendHistoryFileSchema, DepositHistoryFileSch
 export type HistoryFile =
   | ({ kind: 'spend' | 'frozen-notes-refund' | 'withdrawal-finalization' } & SpendHistory)
   | ({ kind: 'deposit' | 'frozen-deposit-refund' | 'unprocessed-deposit-refund' } & DepositHistory)
-  | { kind: 'noop'; portalContext: z.output<typeof PortalContextSchema>; anchorBlockHeader: BlockHeader };
+  | { kind: 'noop'; portalDomain: z.output<typeof PortalDomainSchema>; anchorBlockHeader: BlockHeader };
 
 /**
  * Per-request small data. `indexes` select the inputs (notes or deposits) from the history; the two
@@ -153,8 +152,7 @@ export interface Manifest {
   opClass: OpClass;
   histories: number;
   variantsPerHistory: number;
-  /** Portal context in string form for eyeballing; the parsed one lives in each history file. */
-  portalContext: Record<string, string>;
+  portalDomain: Record<string, string>;
   params: Record<string, number>;
   approxRequestBytes: number;
 }

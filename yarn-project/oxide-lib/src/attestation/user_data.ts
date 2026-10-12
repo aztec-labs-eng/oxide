@@ -1,11 +1,11 @@
 // TS mirror of `TEERegistrationLib._userDataDigest` in
 // `l1-contracts/src/core/lib/TEERegistrationLib.sol`.
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { keccak256 } from '@aztec/foundation/crypto/keccak';
-import { sha256 } from '@aztec/foundation/crypto/sha256';
-import { zodFor } from '@aztec/foundation/schemas';
-import { isHex } from '@aztec/foundation/string';
-import { EthAddress } from '@aztec/stdlib/block';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { keccak256 } from '@aztec-labs/foundation/crypto/keccak';
+import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
+import { zodFor } from '@aztec-labs/foundation/schemas';
+import { isHex } from '@aztec-labs/foundation/string';
+import { EthAddress } from '@aztec-labs/stdlib/block';
 
 import { z } from 'zod';
 
@@ -47,7 +47,7 @@ export function computeAttestationUserData(userData: UserData): Buffer {
 /**
  * Derive an enclave's L1 eth address from its attested secp256k1 pubkey. Mirrors the on-chain
  * derivation `address(uint160(uint256(keccak256(abi.encodePacked(pubKeyX, pubKeyY)))))` in
- * `OxidePortal.sol` — the registration binding's storage key, and the identity the fleet router
+ * `TEERegistrationLib.sol` — the `TeeRegistry`'s key for the enclave, and the identity the fleet router
  * addresses sealed calls by.
  */
 export function ethAddressFromSecpPublicKey(publicKey: SecpPublicKey): EthAddress {

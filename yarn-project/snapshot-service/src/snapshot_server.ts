@@ -1,6 +1,6 @@
-import { createNamespacedSafeJsonRpcServer, startHttpRpcServer } from '@aztec/foundation/json-rpc/server';
-import type { ApiSchemaFor } from '@aztec/foundation/schemas';
-import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
+import { createNamespacedSafeJsonRpcServer, startHttpRpcServer } from '@aztec-labs/foundation/json-rpc/server';
+import type { ApiSchemaFor } from '@aztec-labs/foundation/schemas';
+import { AztecNodeApiSchema } from '@aztec-labs/stdlib/interfaces/client';
 
 import type http from 'http';
 
@@ -22,10 +22,11 @@ export const SnapshotServiceApiSchema: ApiSchemaFor<SnapshotService> = {
   getTxReceipt: AztecNodeApiSchema.getTxReceipt,
   getPrivateLogsByTags: AztecNodeApiSchema.getPrivateLogsByTags,
   getBlockHashMembershipWitness: AztecNodeApiSchema.getBlockHashMembershipWitness,
+  getBlockHashMembershipWitnessAtArchive: AztecNodeApiSchema.getBlockHashMembershipWitnessAtArchive,
   getPublicDataWitness: AztecNodeApiSchema.getPublicDataWitness,
   getL2ToL1Messages: AztecNodeApiSchema.getL2ToL1Messages,
   getL2ToL1MembershipWitness: AztecNodeApiSchema.getL2ToL1MembershipWitness,
-  getL1ToL2MessageCheckpoint: AztecNodeApiSchema.getL1ToL2MessageCheckpoint,
+  getL1ToL2MessageIndex: AztecNodeApiSchema.getL1ToL2MessageIndex,
   getL1ToL2MessageMembershipWitness: AztecNodeApiSchema.getL1ToL2MessageMembershipWitness,
   getNoteHashMembershipWitness: AztecNodeApiSchema.getNoteHashMembershipWitness,
   getLowNullifierMembershipWitness: AztecNodeApiSchema.getLowNullifierMembershipWitness,

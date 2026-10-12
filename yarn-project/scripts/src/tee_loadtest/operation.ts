@@ -1,6 +1,6 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { BlockHeader } from '@aztec/stdlib/tx';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import { buildRefundAuthorization } from '@oxide/oxide-client/refund_signature.js';
 import type { RpcMethod } from '@oxide/oxide-lib/codec.js';
@@ -58,11 +58,11 @@ function spendValidationData(history: SpendHistory, note: SpendableNote): SpendV
     masterNullifierHidingKey: note.owner.masterNullifierHidingKey,
     hints: {
       anchorRelation: { kind: 'txBlockIsAnchor' },
-      txEffectsHints: { ...history.sharedHints, txIndexInBlock: note.txIndexInBlock },
+      txEffectsHints: history.hintsByTx[note.txIndexInBlock],
     },
     signature: note.signature,
     anchorBlockHashMembershipWitness: history.anchorBlockHashMembershipWitness,
-    signerApprovalWitness: history.signerApprovalWitness,
+    signerRegistrationWitness: history.signerRegistrationWitness,
   };
 }
 
@@ -185,7 +185,7 @@ export async function buildFrozenDepositRefund(
   const index = variant.indexes[0] % history.deposits.length;
   const deposit = history.deposits[index];
   const recipient = history.recipients[index];
-  const messageHash = await computeDepositMessageHash(history.portalContext, {
+  const messageHash = await computeDepositMessageHash(history.portalDomain, {
     sharedSecretSalt: deposit.sharedSecretSalt,
     recipient: deposit.recipient,
     amount: deposit.amount,
@@ -226,7 +226,7 @@ export async function buildUnprocessedDepositRefund(
   const deposit = history.deposits[index];
   const recipient = history.recipients[index];
   const messageLeafIndex = new Fr(history.unprocessedLeafIndexBase + index);
-  const messageHash = await computeDepositMessageHash(history.portalContext, {
+  const messageHash = await computeDepositMessageHash(history.portalDomain, {
     sharedSecretSalt: deposit.sharedSecretSalt,
     recipient: deposit.recipient,
     amount: deposit.amount,
@@ -265,11 +265,11 @@ export function buildWithdrawalFinalization(history: SpendHistory, variant: Vari
   const emitted = history.createdWithdrawals[variant.indexes[0] % history.createdWithdrawals.length];
   return {
     archiveRoot: history.frozenArchiveRoot,
-    hints: { archiveMembershipWitness: history.tipWitness, txEffectsHints: history.archivedHints },
+    hints: { archiveMembershipWitness: history.tipWitness, txEffectsHints: history.hintsByTx[0] },
     signature: emitted.signature,
     messageHash: emitted.messageHash,
     anchorBlockHashMembershipWitness: history.frozenMetadataAnchorWitness,
-    signerApprovalWitness: history.signerApprovalWitness,
+    signerRegistrationWitness: history.signerRegistrationWitness,
   };
 }
 

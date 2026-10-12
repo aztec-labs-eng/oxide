@@ -1,11 +1,11 @@
-import { RollupContract } from '@aztec/ethereum/contracts/rollup';
-import { AztecNode } from '@aztec/stdlib/interfaces/client';
+import { RollupContract } from '@aztec-labs/ethereum/contracts/rollup';
+import { AztecNode } from '@aztec-labs/stdlib/interfaces/client';
 
 import { FrozenEvent, OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { buildProverClaim } from '@oxide/oxide-client/atlatl/prover_claim.js';
 import { computeSiloedWithdrawalTag, extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
+import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
-import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import type { WatchContractEventReturnType } from 'viem';
 
@@ -26,7 +26,7 @@ export interface ProverClaimAdaptorDeps {
   node: AztecNode;
   portal: OxidePortalContract;
   rollup: RollupContract;
-  signer: TeeSigner;
+  signer: RegisteredTeeSigner;
 }
 
 /** Discovery-only adaptor for the early-submit policy: finds prover-claimable messages; no signer needed. */
@@ -70,7 +70,7 @@ export class ProverClaimDiscoveryAdaptor implements ProverClaimDiscoveryPortalAd
     if (this.isCutOffByFreeze(tx)) {
       return [];
     }
-    const siloedTag = await computeSiloedWithdrawalTag(portal.l2Portal);
+    const siloedTag = await computeSiloedWithdrawalTag(portal.l2Token);
     return extractWithdrawalMessages(tx.txEffect, siloedTag).map((withdrawal, withdrawalIndex) => ({
       content: getWithdrawContentHash(
         withdrawal.executor,
@@ -128,7 +128,7 @@ export class ProverClaimAdaptor extends ProverClaimDiscoveryAdaptor implements P
         : proofLength;
     const archiveRoot = await this.deps.rollup.archiveAt(tx.checkpointNumber);
     const proverClaim = await buildProverClaim(
-      { ...this.deps, chain: this.deps.node, l2Token: portal.l2Portal },
+      { ...this.deps, chain: this.deps.node, l2Token: portal.l2Token },
       { txHash: tx.txHash, archiveRoot, withdrawalIndex, proofLength: effectiveProofLength },
     );
     return { status: 'success', proverClaim };

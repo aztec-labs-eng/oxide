@@ -25,16 +25,14 @@ import {MockDaiUsds} from "@test/periphery/experiments/sky/mocks/MockDaiUsds.sol
 import {MockSUsds} from "@test/periphery/experiments/sky/mocks/MockSUsds.sol";
 
 abstract contract SkyHelpers is OxidePortalBase {
-  bytes32 internal constant SUSDS_L2_PORTAL = bytes32(uint256(0x5005D5));
+  bytes32 internal constant SUSDS_L2_TOKEN = bytes32(uint256(0x5005D5));
 
   uint256 internal withdrawalCount;
 
-  function _newPortal(address _underlying, uint256 _cut) internal returns (OxidePortal) {
-    return new OxidePortal(
-      OWNER,
-      OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: _cut}),
-      certManager,
-      nitroValidator,
+  function _newPortal(address _underlying, bytes32 _l2Token) internal returns (OxidePortal portal_) {
+    pendingL2Token = _l2Token;
+    portal_ = new OxidePortal(
+      teeRegistry,
       IERC20(_underlying),
       IRegistry(address(registry)),
       ROLLUP_VERSION,
@@ -43,28 +41,11 @@ abstract contract SkyHelpers is OxidePortalBase {
         frozenDeposit: IVerifier(address(frozenDepositRefundVerifier)),
         unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
       }),
+      TX_AMOUNT_CAP,
       RATE,
       GLOBAL_LIMIT
     );
-  }
-
-  function _initializeAndRegister(OxidePortal _portal, bytes32 _l2Portal) internal {
-    vm.startPrank(OWNER);
-    _portal.initialize(_l2Portal);
-    _portal.approveTeePcr0(keccak256(TEST_TEE_PCR0));
-    vm.stopPrank();
-
-    bytes32 userData =
-      _registrationUserData(TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y);
-    nitroValidator.setRegistrationPtrs(uint64(block.timestamp * 1000), 0, 48);
-    _portal.registerTee(
-      bytes.concat(TEST_TEE_PCR0, abi.encodePacked(userData)),
-      hex"1234",
-      TEST_TEE_PUBLIC_KEY_X,
-      TEST_TEE_PUBLIC_KEY_Y,
-      TEST_ENC_PUB_KEY_X,
-      TEST_ENC_PUB_KEY_Y
-    );
+    pendingL2Token = L2_TOKEN;
   }
 
   function _withdrawArgs(
@@ -83,7 +64,7 @@ abstract contract SkyHelpers is OxidePortalBase {
       randomness: uint256(withdrawalId)
     });
     DataStructures.L2ToL1Msg memory message = DataStructures.L2ToL1Msg({
-      sender: DataStructures.L2Actor({actor: _portal.$l2Portal(), version: ROLLUP_VERSION}),
+      sender: DataStructures.L2Actor({actor: _portal.L2_TOKEN(), version: ROLLUP_VERSION}),
       recipient: DataStructures.L1Actor({actor: address(_portal), chainId: block.chainid}),
       content: Hash.sha256ToField(
         abi.encodeWithSignature(
@@ -122,7 +103,7 @@ abstract contract SkyHelpers is OxidePortalBase {
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(_portal.ROLLUP_VERSION());
     publicInputs[2] = bytes32(uint256(uint160(address(_portal))));
-    publicInputs[3] = _portal.$l2Portal();
+    publicInputs[3] = _portal.L2_TOKEN();
     publicInputs[4] = _portal.$freezeArchive();
     publicInputs[5] = bytes32(_amount);
     publicInputs[6] = bytes32(uint256(uint160(_executor)));
@@ -142,8 +123,6 @@ abstract contract SkyHelpers is OxidePortalBase {
 }
 
 abstract contract SkyTestBase is SkyHelpers {
-  uint256 internal constant DAI_PORTAL_CUT = 0.5 ether;
-
   address internal constant RECIPIENT = address(0xBEEF);
   address internal constant RELAYER = address(0xCAFE);
 
@@ -158,7 +137,6 @@ abstract contract SkyTestBase is SkyHelpers {
   SkyEscrowFactory internal escrowFactory;
 
   function setUp() public virtual override {
-    fpcFundingCut = DAI_PORTAL_CUT;
     super.setUp();
 
     dai = underlying;
@@ -169,10 +147,9 @@ abstract contract SkyTestBase is SkyHelpers {
     usds.addMinter(address(converter));
     usds.addMinter(address(sUsds));
 
-    _initializeAndRegister(portal, L2_PORTAL);
+    _registerSigner();
 
-    sUsdsPortal = _newPortal(address(sUsds), 0);
-    _initializeAndRegister(sUsdsPortal, SUSDS_L2_PORTAL);
+    sUsdsPortal = _newPortal(address(sUsds), SUSDS_L2_TOKEN);
 
     skyExecutor = new SkyWithdrawalExecutor(sUsdsPortal, _skyRoute());
     skySubsidy = new WithdrawalSubsidy(OWNER, address(portal), address(skyExecutor), ethUsdFeed);

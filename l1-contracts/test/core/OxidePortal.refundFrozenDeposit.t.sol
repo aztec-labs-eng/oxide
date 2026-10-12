@@ -11,18 +11,8 @@ import {Errors} from "@core/lib/Errors.sol";
 contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
   bytes32 internal constant DEFAULT_SILOED_NULLIFIER = bytes32(uint256(0xC1A1));
 
-  function test_GivenPortalIsUninitialized_WhenRefundFrozenDepositIsCalled() external {
-    WithdrawParams memory p = _defaultWithdrawParams();
-    bytes memory proof = hex"c0ffee";
-    bytes memory sig;
-
-    vm.expectRevert(Errors.OxidePortal__Uninitialized.selector);
-    _refundFrozenDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
-  }
-
   function test_GivenPortalIsNotFrozen_WhenRefundFrozenDepositIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unspent-not-frozen")
   {
     WithdrawParams memory p = _defaultWithdrawParams();
@@ -35,7 +25,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
 
   function test_GivenValidFrozenDepositWithdrawal_WhenRefundFrozenDepositIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unspent")
     givenPortalIsFrozen
   {
@@ -69,7 +58,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
 
   function test_GivenProcessorTip_WhenRefundFrozenDepositIsCalled_ThenCallerReceivesTip()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unspent-tip")
     givenPortalIsFrozen
   {
@@ -93,12 +81,11 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
 
   function test_GivenAmountExceedsTxLimit_WhenRefundFrozenDepositIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unspent-over-cap")
     givenPortalIsFrozen
   {
     WithdrawParams memory p = _defaultWithdrawParams();
-    p.amount = OxideConstants.TX_AMOUNT_CAP + 1;
+    p.amount = TX_AMOUNT_CAP + 1;
     bytes memory sig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
 
     vm.expectRevert(Errors.Caps__TxLimitSurpassed.selector);
@@ -107,7 +94,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
 
   function test_GivenPortalWasFrozenAfterRollupReplacement_WhenRefundFrozenDepositIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unspent-replaced-rollup")
     givenRollupIsNonCanonical
   {
@@ -132,7 +118,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
 
   function test_GivenZeroNullifier_WhenRefundFrozenDepositIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unspent-zero")
     givenPortalIsFrozen
   {
@@ -146,7 +131,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
 
   function test_GivenNullifierIsAlreadySpent_WhenRefundFrozenDepositIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unspent-replay")
     givenPortalIsFrozen
   {
@@ -168,7 +152,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
 
   function test_GivenVerifierRejectsProof_WhenRefundFrozenDepositIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unspent-invalid-proof")
     givenPortalIsFrozen
   {
@@ -185,11 +168,7 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     assertFalse(portal.$isRefundNullifierSpent(DEFAULT_SILOED_NULLIFIER));
   }
 
-  function test_GivenTeeSignerIsUnregistered_WhenRefundFrozenDepositIsCalled()
-    external
-    givenPortalIsInitialized
-    givenPortalIsFrozen
-  {
+  function test_GivenTeeSignerIsUnregistered_WhenRefundFrozenDepositIsCalled() external givenPortalIsFrozen {
     (, uint256 unregisteredPk) = makeAddrAndKey("tee-unspent-unregistered");
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
@@ -204,7 +183,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
 
   function test_GivenFrozenNotesRefundDigest_WhenRefundFrozenDepositIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unspent-wrong-domain")
     givenPortalIsFrozen
   {
@@ -224,7 +202,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
 
   function test_GivenWithdrawalSignature_WhenRefundFrozenDepositIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unspent-withdraw-domain")
     givenPortalIsFrozen
   {
@@ -241,7 +218,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
 
   function test_GivenAmountOrRecipientMutated_WhenRefundFrozenDepositIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unspent-mutated-inputs")
     givenPortalIsFrozen
   {

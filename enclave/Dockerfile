@@ -5,7 +5,7 @@
 #      musl binary that the runtime stage COPYs into /usr/bin/nsm-attest.
 #   2. builder: runs yarn install + oxide-lib/tee-enclave build under Linux/glibc
 #      (Debian-slim — Alpine/musl breaks @crate-crypto/node-eth-kzg, which is
-#      pulled in transitively via @aztec/stdlib → @aztec/blob-lib and only ships
+#      pulled in transitively via @aztec-labs/stdlib → @aztec-labs/blob-lib and only ships
 #      glibc binaries).
 #   3. runtime: slim image hosting the compiled JS, the NSM helper, and a socat
 #      bridge from VSOCK to TCP loopback. No KMS, no outbound network.
@@ -73,7 +73,7 @@ RUN sed -i -e "s|http://deb.debian.org/debian-security|http://snapshot.debian.or
 # Activate the pinned yarn version once, up front. All three `yarn install`s below depend on it.
 RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 
-# Copy yarn workspace skeleton. @aztec/* deps come from npm, not a submodule.
+# Copy yarn workspace skeleton. @aztec-labs/* deps come from npm, not a submodule.
 # yarn itself comes from corepack (above); the repo commits no .yarn/ releases,
 # plugins, or file patches, so there is nothing under .yarn/ to copy.
 COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml yarn-project/tsconfig.base.json /repo/yarn-project/
@@ -203,20 +203,6 @@ RUN cd /app/yarn-project && \
 ENV HARDWARE_CONCURRENCY=1
 ENV OXIDE_TEE_LISTEN_PORT=5001
 ENV OXIDE_TEE_VSOCK_LISTEN_PORT=5000
-
-# Bridge context — REQUIRED. Baked into the EIF at build time so it ends up inside PCR0;
-# the enclave reads these at boot to construct the BridgeContext it generates keys against.
-# Each bridge gets its own EIF (its own PCR0); rebuilds to switch bridges are required.
-# Names match scripts/.env so a single .env can drive both the enclave and the operator.
-# The protocol-wide constant secret is hardcoded in @oxide/oxide-lib/types.ts (not a build arg).
-ARG PORTAL_ADDRESS
-ARG L1_CHAIN_ID
-ARG L2_TOKEN_ADDRESS
-ARG ROLLUP_VERSION
-ENV PORTAL_ADDRESS=${PORTAL_ADDRESS}
-ENV L1_CHAIN_ID=${L1_CHAIN_ID}
-ENV L2_TOKEN_ADDRESS=${L2_TOKEN_ADDRESS}
-ENV ROLLUP_VERSION=${ROLLUP_VERSION}
 
 COPY enclave/start.sh /app/start.sh
 RUN chmod +x /app/start.sh

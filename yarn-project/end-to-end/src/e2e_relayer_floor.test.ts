@@ -1,5 +1,5 @@
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 

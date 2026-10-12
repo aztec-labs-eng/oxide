@@ -1,5 +1,5 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
 import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 
@@ -30,7 +30,6 @@ describe('submit plain withdrawal validation', () => {
           },
         ],
         plainWithdrawalExecutor: executor,
-        fpcFundingCut: 0n,
       }),
     ).rejects.toThrow(/must not be zero/);
 
@@ -52,30 +51,12 @@ describe('assertPlainWithdrawals', () => {
   }
 
   it('accepts a relayer tip equal to the executor amount', () => {
-    expect(() =>
-      assertPlainWithdrawals([plainWithdrawal(80n)], { plainWithdrawalExecutor: executor, fpcFundingCut: 10n }),
-    ).not.toThrow();
+    expect(() => assertPlainWithdrawals([plainWithdrawal(90n)], { plainWithdrawalExecutor: executor })).not.toThrow();
   });
 
   it('rejects a relayer tip more than the executor amount', () => {
-    expect(() =>
-      assertPlainWithdrawals([plainWithdrawal(81n)], { plainWithdrawalExecutor: executor, fpcFundingCut: 10n }),
-    ).toThrow(/exceeds executor amount/);
-  });
-
-  it('does not take the funding cut from a frozen portal', () => {
-    expect(() =>
-      assertPlainWithdrawals([plainWithdrawal(90n)], {
-        plainWithdrawalExecutor: executor,
-        fpcFundingCut: 10n,
-        portalFrozen: true,
-      }),
-    ).not.toThrow();
-  });
-
-  it('requires the funding cut for a plain withdrawal', () => {
-    expect(() => assertPlainWithdrawals([plainWithdrawal(0n)], { plainWithdrawalExecutor: executor })).toThrow(
-      /funding cut/,
+    expect(() => assertPlainWithdrawals([plainWithdrawal(91n)], { plainWithdrawalExecutor: executor })).toThrow(
+      /exceeds executor amount/,
     );
   });
 

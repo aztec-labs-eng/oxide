@@ -1,8 +1,8 @@
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { sleep } from '@aztec/foundation/sleep';
-import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
-import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
+import { TestERC20Abi } from '@aztec-foundation/l1-artifacts/TestERC20Abi';
+import { TestERC20Bytecode } from '@aztec-foundation/l1-artifacts/TestERC20Bytecode';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { sleep } from '@aztec-labs/foundation/sleep';
 
 import {
   MAX_DAI_FOR_GAS,
@@ -212,7 +212,6 @@ describe('e2e_swap_on_withdraw', () => {
           amount: DEPOSIT_AMOUNT,
           withdrawalRelayerTip: WITHDRAWAL_RELAYER_TIP,
           proverTip: PROVER_TIP,
-          fpcFundingCut: await portal.portal.getFpcFundingCut(),
           route: SwapRoute.USDT,
           l1Recipient: BOB_L1_RECIPIENT,
           daiForGas: DAI_FOR_GAS,

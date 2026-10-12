@@ -2,34 +2,35 @@
 // directly: advancing L2 blocks, waiting for inbox messages to be consumable, and resolving the
 // archive root that was committed at a given checkpoint. Built once per test suite; both the
 // `PortalFactory` and individual tests are wired against the same instance.
-import { SchnorrAccountContract } from '@aztec/accounts/schnorr';
-import { type InitialAccountData, generateSchnorrAccounts } from '@aztec/accounts/testing';
-import type { AztecNodeService } from '@aztec/aztec-node';
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { waitForProven } from '@aztec/aztec.js/contracts';
-import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
-import { MAX_CHECKPOINTS_PER_EPOCH } from '@aztec/constants';
+import { SchnorrAccountContract } from '@aztec-labs/accounts/schnorr';
+import { type InitialAccountData, generateSchnorrAccounts } from '@aztec-labs/accounts/testing';
+import type { AztecNodeService } from '@aztec-labs/aztec-node';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { waitForProven } from '@aztec-labs/aztec.js/contracts';
+import { Fr, type GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import { isL1ToL2MessageReady } from '@aztec-labs/aztec.js/messaging';
+import { MAX_CHECKPOINTS_PER_EPOCH } from '@aztec-labs/constants';
 import {
   AUTOMINE_E2E_OPTS,
   L1_DIRECT_WRITE_ACCOUNT_INDEX,
   PIPELINING_SETUP_OPTS,
-} from '@aztec/end-to-end/fixtures/fixtures.js';
+} from '@aztec-labs/end-to-end/fixtures/fixtures.js';
 import {
   type EndToEndContext,
   type SetupOptions,
   createAndSyncProverNode,
   getPrivateKeyFromIndex,
   setup,
-} from '@aztec/end-to-end/fixtures/utils.js';
-import { createExtendedL1Client } from '@aztec/ethereum/client';
-import { InboxContract, RollupContract } from '@aztec/ethereum/contracts';
-import type { ViemClient } from '@aztec/ethereum/types';
-import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { retryUntil } from '@aztec/foundation/retry';
-import { getContractInstanceFromInstantiationParams } from '@aztec/stdlib/contract';
-import { deriveKeys } from '@aztec/stdlib/keys';
-import { ExecutionPayload, type TxHash, type TxReceipt } from '@aztec/stdlib/tx';
+} from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { createExtendedL1Client } from '@aztec-labs/ethereum/client';
+import { RollupContract } from '@aztec-labs/ethereum/contracts';
+import type { ViemClient } from '@aztec-labs/ethereum/types';
+import { CheckpointNumber, EpochNumber } from '@aztec-labs/foundation/branded-types';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { retryUntil } from '@aztec-labs/foundation/retry';
+import { getContractInstanceFromInstantiationParams } from '@aztec-labs/stdlib/contract';
+import { deriveKeys } from '@aztec-labs/stdlib/keys';
+import { ExecutionPayload, type TxHash, type TxReceipt } from '@aztec-labs/stdlib/tx';
 
 import {
   type PasskeyTestAccountData,
@@ -53,7 +54,6 @@ import { type Hex, createPublicClient, createWalletClient, custom, parseAbiItem,
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { installPriceFeedStub } from '../l1/price_feed_stub.js';
-import { inboxCheckpointOf } from './inbox.js';
 import { createFundedPasskeyTestAccounts, findPasskeyTestAccount, toGenesisFundedAccount } from './passkey_accounts.js';
 
 /**
@@ -71,13 +71,13 @@ export type SequencerMode =
    */
   | 'automine'
   /**
-   * Production sequencer with real wall-clock slots on an interval-mined L1. Slot times are compressed 12s aztec / 4s
+   * Production sequencer with real wall-clock slots on an interval-mined L1. Slot times are compressed 16s aztec / 4s
    * L1 slots so suites using this setting fit CI timeouts.
    */
   | 'pipelined'
   /**
    * `pipelined` plus a real prover node, its proofs routed through a `FirstProverProofSubmitter` bound to the suite's
-   * Portal so every proof records first-prover status.
+   * rollup. The rollup records the first prover of every proof that moves the proven tip.
    */
   | 'prover';
 
@@ -152,10 +152,13 @@ export class RollupSetup {
       throw new Error("Do not set startProverNode; use `mode: 'prover'` to run with a prover node");
     }
     // The wide proof-submission window keeps a slow-proving epoch (a suite's whole setup can land in one epoch, taking
-    // many minutes of wasm proving) from expiring its window and pruning the chain. Caller options override either
-    // preset.
+    // many minutes of wasm proving) from expiring its window and pruning the chain. The 16s slot and 2.5s block
+    // duration give 4 blocks per checkpoint, the minimum the sequencer accepts because a checkpoint must be able to
+    // clear a full Inbox backlog. Caller options override either preset.
     const setupOptions: SetupOptions = {
-      ...(pipelined ? { ...PIPELINING_SETUP_OPTS, aztecProofSubmissionEpochs: 16 } : AUTOMINE_E2E_OPTS),
+      ...(pipelined
+        ? { ...PIPELINING_SETUP_OPTS, aztecSlotDuration: 16, blockDurationMs: 2500, aztecProofSubmissionEpochs: 16 }
+        : AUTOMINE_E2E_OPTS),
       // An OS-assigned port, so the suite's anvil never collides with a sandbox or another suite on 8545.
       anvilPort: 0,
       ...opts.setupOptions,
@@ -326,7 +329,7 @@ export class RollupSetup {
 
   /**
    * Send `numBlocks` no-op L2 txs and wait for the archiver to advance by that many blocks.
-   * Used to flush an in-progress block / inbox subtree out of the mempool so subsequent reads see it on the chain.
+   * Used to flush an in-progress block out of the mempool so subsequent reads see it on the chain.
    */
   async advanceL2Block(numBlocks = 1): Promise<void> {
     const { aztecNode, wallet } = this.context;
@@ -338,54 +341,38 @@ export class RollupSetup {
   }
 
   /**
-   * Wait for the archiver to index `messageKey`, then send two no-op L2 txs so the inbox subtree
-   * containing the message lands in a block and the tree advances once more. After this returns, the
-   * message can be consumed by an L2 contract call.Ø
+   * Wait for the archiver to index every `messageKey`, then send no-op L2 txs until a block at the latest tip has
+   * inserted each message into the L1-to-L2 message tree. After this returns, the messages can be consumed by an L2
+   * contract call.
    */
   async makeInboxMessageConsumable(...messageKeys: Fr[]): Promise<void> {
+    const { aztecNode } = this.context;
     await retryUntil(
       async () =>
-        (await Promise.all(messageKeys.map(mk => this.context.aztecNode.getL1ToL2MessageCheckpoint(mk)))).every(
-          checkpoint => checkpoint !== undefined,
+        (await Promise.all(messageKeys.map(mk => aztecNode.getL1ToL2MessageIndex(mk)))).every(
+          index => index !== undefined,
         ),
       'inbox message sync',
       60,
       1,
     );
-    await this.advanceL2Block(2);
-  }
-
-  /** The L1 Inbox of this rollup. */
-  inbox(): InboxContract {
-    const { l1Client, l1ContractAddresses } = this.context.deployL1ContractsValues;
-    return new InboxContract(l1Client, l1ContractAddresses.inboxAddress);
-  }
-
-  /** The number of the Inbox checkpoint that still takes new messages. */
-  async getInboxInProgress(): Promise<bigint> {
-    return (await this.inbox().getState()).treeInProgress;
-  }
-
-  /**
-   * Adds unproven L2 blocks until the Inbox closes the checkpoint that holds the message at `messageLeafIndex`, and
-   * returns that checkpoint. The message is then in the L1 Inbox tree but in no proven L2 block, which is the state
-   * that an unprocessed-deposit refund needs.
-   */
-  async closeInboxCheckpointFor(messageLeafIndex: bigint): Promise<bigint> {
-    const checkpoint = inboxCheckpointOf(messageLeafIndex);
     await retryUntil(
       async () => {
-        if ((await this.getInboxInProgress()) > checkpoint) {
+        if ((await Promise.all(messageKeys.map(mk => isL1ToL2MessageReady(aztecNode, mk)))).every(ready => ready)) {
           return true;
         }
         await this.advanceL2Block();
         return false;
       },
-      `inbox checkpoint ${checkpoint} to close`,
+      'inbox message in the L1-to-L2 message tree',
       120,
       1,
     );
-    return checkpoint;
+  }
+
+  /** Whether the proven tip's L1-to-L2 message tree holds `messageKey`. */
+  isL1ToL2MessageProven(messageKey: Fr): Promise<boolean> {
+    return isL1ToL2MessageReady(this.context.aztecNode, messageKey, 'proven');
   }
 
   /**
@@ -541,8 +528,7 @@ export class RollupSetup {
   }
 
   /**
-   * Portal wrapper whose transactions are sent from `prover` (impersonated on anvil) — the Portal
-   * pays prover-claim rewards to the sender and checks its proof-submission eligibility.
+   * Portal wrapper whose transactions are sent from `prover` (impersonated on anvil).
    */
   async portalAsProver(portal: OxidePortalContract, prover: EthAddress): Promise<OxidePortalContract> {
     const { cheatCodes, deployL1ContractsValues } = this.context;
@@ -558,25 +544,23 @@ export class RollupSetup {
   }
 
   /**
-   * Deploy a `FirstProverProofSubmitter` bound to this rollup and Portal, then start the prover node
+   * Deploy a `FirstProverProofSubmitter` bound to this rollup, then start the prover node
    * with `proofSubmissionTargetAddress` pointed at it. Only the first portal gets a prover node. Its proofs
-   * cover the whole rollup, so the withdrawals of a later portal also get to the proven Outbox. The submitter
-   * records first provers only on the first portal, so a later portal cannot pay prover claims.
+   * cover the whole rollup, so the withdrawals of a later portal also get to the proven Outbox.
    */
-  async startProverForPortal(portal: OxidePortalContract): Promise<void> {
+  async startProverForPortal(): Promise<void> {
     if (this.proverMode && !this.context.proverNode) {
-      await this.startProverWithSubmitter(portal);
+      await this.startProverWithSubmitter();
     }
   }
 
-  async startProverWithSubmitter(portal: OxidePortalContract): Promise<void> {
+  async startProverWithSubmitter(): Promise<void> {
     if (this.context.proverNode) {
       throw new Error('Prover node already running');
     }
     const submitter = await deployFirstProverProofSubmitter(
       this.context.deployL1ContractsValues.l1Client,
       EthAddress.fromString(this.rollup.address),
-      portal.address,
     );
     const { config, dateProvider, telemetryClient, genesis, aztecNodeService, directoryToCleanup } = this.context;
     // Anvil account #2 is the prover publisher upstream `setup()` would have used; it's free since

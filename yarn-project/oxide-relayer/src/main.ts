@@ -1,11 +1,11 @@
-import type { EthAddress } from '@aztec/foundation/eth-address';
-import { createLogger } from '@aztec/foundation/log';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { createLogger } from '@aztec-labs/foundation/log';
 
 import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
+import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 import { initTelemetry } from '@oxide/telemetry';
 import { OFAC_SDN_LIST_URL, OfacSdnList } from '@oxide/watcher-lib/sanctions';
 
@@ -38,7 +38,9 @@ import { relayerVersion } from './version.js';
  */
 export interface RunRelayerOptions {
   shutdownSignal?: AbortSignal;
-  teeSigner?: TeeSigner;
+  teeSigner?: RegisteredTeeSigner;
+  /** The signer of one deployment's portal, before `teeSigner`. A test with several portals gives each its own. */
+  teeSignerFor?: (portal: EthAddress) => RegisteredTeeSigner | undefined;
 }
 
 /** Bounded final telemetry flush on shutdown, so a hung exporter cannot block exit. */
@@ -166,10 +168,11 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         const { publicConfig, label } = deployment;
         const portal = new OxidePortalContract(publicClient, publicConfig.portal);
         const payoutTokens = await selectPayoutTokens(publicClient, config.l1OperationsPayoutTokens, publicConfig);
-        if (!opts.teeSigner && !publicConfig.enclaveUrl) {
+        const teeSigner = opts.teeSignerFor?.(publicConfig.portal) ?? opts.teeSigner;
+        if (!teeSigner && !publicConfig.enclaveUrl) {
           throw new Error(`no enclave is published for deployment ${label}:${publicConfig.portal}`);
         }
-        const withdrawalSigner = opts.teeSigner ?? (await FleetSigner.connect(publicConfig.enclaveUrl, portal));
+        const withdrawalSigner = teeSigner ?? (await FleetSigner.connect(publicConfig.enclaveUrl, portal));
         const worker = L1OperationRelayer.create({
           node,
           publicClient,

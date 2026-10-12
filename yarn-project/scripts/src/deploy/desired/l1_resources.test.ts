@@ -1,9 +1,16 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 import { type Hex, type PublicClient, keccak256, zeroAddress } from 'viem';
 import type { z } from 'zod';
 
 import { type RollupImmutables, addL1Resources, tupleImmutables } from './l1_resources.js';
-import { TUPLE_NODES, type TupleInputs, type TupleNode, predictTuple } from './l1_tuple.js';
+import {
+  TUPLE_NODES,
+  type TupleClients,
+  type TupleInputs,
+  type TupleNode,
+  applyPortal,
+  predictTuple,
+} from './l1_tuple.js';
 import { type PlannedNode, assertPlanFresh, digest, savePlan } from './plan.js';
 import { Resources } from './resources.js';
 import type { ExistingTupleContractSchema } from './spec.js';
@@ -15,8 +22,7 @@ const INPUTS: TupleInputs = {
   chainId: '11155111',
   owner: A(0xf39f),
   token: A(0x6b9e),
-  certManager: A(0x5a6b),
-  nitroValidator: A(0x3edb),
+  teeRegistry: A(0x7e9),
   priceFeed: A(0x694a),
   registry: A(0xa0bf),
   rollup: A(0x1234),
@@ -24,7 +30,7 @@ const INPUTS: TupleInputs = {
   nameRegistry: A(0x7777),
   sipaFactory: A(0x8888),
   fpcBeneficiary: `0x${'ab'.repeat(32)}`,
-  fpcFundingCut: 10n ** 17n,
+  txAmountCap: 2583n * 10n ** 18n,
   rate: (50_000n * 10n ** 18n) / 86_400n,
   globalLimit: 50_000n * 10n ** 18n,
   depositConfig: {
@@ -44,6 +50,7 @@ const INPUTS: TupleInputs = {
 };
 
 const PREDICTED = predictTuple(INPUTS);
+const L2_TOKEN: Hex = `0x${'11'.repeat(32)}`;
 const NETWORK: RollupImmutables = {
   inbox: A(1),
   outbox: A(2),
@@ -78,6 +85,7 @@ function tuple(client: PublicClient, existing?: Existing): Resources {
   addL1Resources(resources, {
     ...(existing ? { existing } : {}),
     inputs: INPUTS,
+    l2Token: L2_TOKEN,
     predicted: predictedWith(existing),
     network: NETWORK,
     client,
@@ -167,7 +175,7 @@ describe('an existing node with caller-supplied checks', () => {
       ...onChain,
     });
     const resource = tuple(publicClient, existing).byId.get(`l1/proverSubsidy/${ADOPTED}`)!;
-    return { resource, asked, tuple: tupleImmutables(INPUTS, predicted, NETWORK).proverSubsidy };
+    return { resource, asked, tuple: tupleImmutables(INPUTS, predicted, NETWORK, L2_TOKEN).proverSubsidy };
   }
 
   it('overrides the tuple expectation for each getter it names and keeps the others', async () => {
@@ -198,4 +206,69 @@ describe('an existing node with caller-supplied checks', () => {
     await resource.observe();
     expect(asked).toEqual(['PORTAL', 'TOKEN']);
   });
+});
+
+describe('the portal factory', () => {
+  const OTHER_PORTAL = A(0xdead);
+  const factoryImmutables = tupleImmutables(INPUTS, PREDICTED, NETWORK, L2_TOKEN).portalFactory;
+
+  it('blocks when the deployed factory puts the portal at another address', async () => {
+    const observation = await observeFactory(factoryPredicting(OTHER_PORTAL).publicClient);
+    expect(observation.blocked).toBe(
+      `The portal factory deploys the portal at ${OTHER_PORTAL}, not at the predicted ${PREDICTED.addresses.portal}.`,
+    );
+  });
+
+  it('is complete when the deployed factory agrees with the predicted portal', async () => {
+    const observation = await observeFactory(factoryPredicting(PREDICTED.addresses.portal).publicClient);
+    expect(observation.blocked).toBeUndefined();
+    expect(observation.complete).toBe(true);
+  });
+
+  it('refuses to deploy the portal when the factory disagrees, before any transaction', async () => {
+    const { clients, sends } = factoryPredicting(OTHER_PORTAL);
+    await expect(applyPortal(clients, INPUTS, L2_TOKEN, PREDICTED.addresses)).rejects.toThrow(
+      `The portal factory deploys the portal at ${OTHER_PORTAL}, not at the predicted ${PREDICTED.addresses.portal}.`,
+    );
+    expect(sends).toHaveLength(0);
+  });
+
+  it('sends nothing on a retry after a lost deployPortal response', async () => {
+    const { clients, sends } = factoryPredicting(PREDICTED.addresses.portal);
+    const send = clients.walletClient.sendTransaction;
+    jest.spyOn(clients.walletClient, 'sendTransaction').mockImplementationOnce(async tx => {
+      await send(tx);
+      throw new Error('lost deployPortal response');
+    });
+    await expect(applyPortal(clients, INPUTS, L2_TOKEN, PREDICTED.addresses)).rejects.toThrow(
+      'lost deployPortal response',
+    );
+    await expect(applyPortal(clients, INPUTS, L2_TOKEN, PREDICTED.addresses)).resolves.toBe(false);
+    expect(sends).toHaveLength(1);
+  });
+
+  function factoryPredicting(portal: string) {
+    const deployed = new Set<string>([PREDICTED.addresses.portalFactory.toLowerCase()]);
+    const sends: unknown[] = [];
+    const publicClient = {
+      getCode: ({ address }: { address: string }) =>
+        Promise.resolve(deployed.has(address.toLowerCase()) ? '0x01' : '0x'),
+      readContract: ({ functionName }: { functionName: string }) =>
+        Promise.resolve(functionName === 'predictPortalAddress' ? portal : factoryImmutables[functionName]),
+      waitForTransactionReceipt: () => Promise.resolve({ status: 'success' }),
+    } as unknown as PublicClient;
+    const walletClient = {
+      sendTransaction: (tx: unknown) => {
+        sends.push(tx);
+        deployed.add(PREDICTED.addresses.portal.toLowerCase());
+        return Promise.resolve('0x01');
+      },
+    };
+    const clients = { publicClient, walletClient, account: INPUTS.owner } as unknown as TupleClients;
+    return { publicClient, clients, sends };
+  }
+
+  function observeFactory(client: PublicClient) {
+    return tuple(client).byId.get(`l1/portalFactory/${PREDICTED.addresses.portalFactory.toLowerCase()}`)!.observe();
+  }
 });

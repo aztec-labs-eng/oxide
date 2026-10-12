@@ -1,6 +1,6 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { TimeoutError } from '@aztec/foundation/error';
-import { type DateProvider, TestDateProvider } from '@aztec/foundation/timer';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { TimeoutError } from '@aztec-labs/foundation/error';
+import { type DateProvider, TestDateProvider } from '@aztec-labs/foundation/timer';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import {

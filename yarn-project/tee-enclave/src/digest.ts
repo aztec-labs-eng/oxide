@@ -1,11 +1,11 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import { MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX } from '@aztec/constants';
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
-import { sha256 } from '@aztec/foundation/crypto/sha256';
-import type { EthAddress } from '@aztec/foundation/eth-address';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { BlockHash } from '@aztec/stdlib/block';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX } from '@aztec-labs/constants';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { poseidon2Hash } from '@aztec-labs/foundation/crypto/poseidon';
+import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { BlockHash } from '@aztec-labs/stdlib/block';
 
 import {
   MAX_FROZEN_NOTES_PER_REFUND,
@@ -16,11 +16,13 @@ import {
   TEE_SIG_DOMAIN_WITHDRAWAL,
   TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED,
 } from '@oxide/oxide-lib/oxide_constants.gen.js';
-import { type PortalContext, TeeSignedData } from '@oxide/oxide-lib/types.js';
+import { type PortalDomain, TeeSignedData } from '@oxide/oxide-lib/types.js';
 
 type OperationDigestInput = {
   anchorBlockHash: BlockHash;
   tokenAddress: AztecAddress;
+  l1Portal: EthAddress;
+  teeRegistry: EthAddress;
   requiredNullifiers: Fr[];
   siloedNoteHashes: Fr[];
   withdrawalMessageHashes: Fr[];
@@ -47,6 +49,8 @@ async function buildOperationDigest(
     domain,
     input.anchorBlockHash,
     input.tokenAddress,
+    input.l1Portal,
+    input.teeRegistry,
     input.signedCommitment,
     input.requiredNullifiers,
     input.siloedNoteHashes,
@@ -73,6 +77,11 @@ export function buildWithdrawalOperationDigest(
 
 export function buildWithdrawalFinalDigest(input: {
   /**
+   * `TeeRegistry` that the enclave proved the signer's registration against.
+   * L1 uses the portal's `TEE_REGISTRY` here, so a digest that names another registry fails.
+   */
+  teeRegistry: EthAddress;
+  /**
    * Archive root that contains the first-phase operation anchor block hash.
    * L1 derives this from `Rollup.archiveAt(checkpointNumber)`.
    */
@@ -87,6 +96,7 @@ export function buildWithdrawalFinalDigest(input: {
 }): Buffer32 {
   const preimage = Buffer.concat([
     Buffer.of(TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED),
+    input.teeRegistry.toBuffer(),
     input.archiveRoot.toBuffer(),
     input.withdrawalId.toBuffer(),
     input.messageHash.toBuffer(),
@@ -100,11 +110,12 @@ export function buildWithdrawalFinalDigest(input: {
 // The public-input arrays below are baked-in three places that must agree byte-for-byte: this
 // builder, the `OxidePortal.withdraw{FrozenNotes,FrozenDeposit}` Solidity code that rebuilds
 // publicInputs at finalization, and the Noir circuit's `pub` parameter ordering. The digest is
-// `sha256(domain_byte || publicInputs)` — same domain byte the L1 portal prepends.
+// `sha256(domain_byte || publicInputs)` — same domain byte the L1 portal prepends. The
+// frozen-notes digest also hashes the `TeeRegistry` right after the domain byte.
 // ---------------------------------------------------------------------------
 
 export function buildFrozenNotesRefundFinalDigest(input: {
-  portal: PortalContext;
+  portalDomain: PortalDomain;
   frozenArchiveRoot: Fr;
   amount: bigint;
   executor: EthAddress;
@@ -121,10 +132,10 @@ export function buildFrozenNotesRefundFinalDigest(input: {
   }
   const padded = input.nullifiers.concat(Array(MAX_FROZEN_NOTES_PER_REFUND - input.nullifiers.length).fill(Fr.zero()));
   const publicInputs = [
-    new Fr(input.portal.l1ChainId),
-    new Fr(input.portal.rollupVersion),
-    input.portal.l1Portal.toField(),
-    input.portal.l2Portal.toField(),
+    new Fr(input.portalDomain.l1ChainId),
+    new Fr(input.portalDomain.rollupVersion),
+    input.portalDomain.l1Portal.toField(),
+    input.portalDomain.l2Token.toField(),
     input.frozenArchiveRoot,
     new Fr(input.amount),
     input.executor.toField(),
@@ -133,13 +144,14 @@ export function buildFrozenNotesRefundFinalDigest(input: {
   ];
   const preimage = Buffer.concat([
     Buffer.of(TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND),
+    input.portalDomain.teeRegistry.toBuffer(),
     ...publicInputs.map(pi => pi.toBuffer()),
   ]);
   return { publicInputs, finalDigest: new Buffer32(sha256(preimage)) };
 }
 
 export function buildFrozenDepositRefundFinalDigest(input: {
-  portal: PortalContext;
+  portalDomain: PortalDomain;
   frozenArchiveRoot: Fr;
   amount: bigint;
   executor: EthAddress;
@@ -150,9 +162,9 @@ export function buildFrozenDepositRefundFinalDigest(input: {
   finalDigest: Buffer32;
 } {
   const publicInputs = [
-    new Fr(input.portal.l1ChainId),
-    new Fr(input.portal.rollupVersion),
-    input.portal.l1Portal.toField(),
+    new Fr(input.portalDomain.l1ChainId),
+    new Fr(input.portalDomain.rollupVersion),
+    input.portalDomain.l1Portal.toField(),
     input.frozenArchiveRoot,
     new Fr(input.amount),
     input.executor.toField(),
@@ -167,7 +179,7 @@ export function buildFrozenDepositRefundFinalDigest(input: {
 }
 
 export function buildUnprocessedDepositRefundFinalDigest(input: {
-  portal: PortalContext;
+  portalDomain: PortalDomain;
   frozenArchiveRoot: Fr;
   amount: bigint;
   executor: EthAddress;
@@ -180,9 +192,9 @@ export function buildUnprocessedDepositRefundFinalDigest(input: {
   finalDigest: Buffer32;
 } {
   const publicInputs = [
-    new Fr(input.portal.l1ChainId),
-    new Fr(input.portal.rollupVersion),
-    input.portal.l1Portal.toField(),
+    new Fr(input.portalDomain.l1ChainId),
+    new Fr(input.portalDomain.rollupVersion),
+    input.portalDomain.l1Portal.toField(),
     input.frozenArchiveRoot,
     new Fr(input.amount),
     input.executor.toField(),

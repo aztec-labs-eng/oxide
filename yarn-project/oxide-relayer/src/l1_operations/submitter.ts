@@ -1,6 +1,6 @@
-import type { EthAddress } from '@aztec/aztec.js/addresses';
-import { type Logger, createLogger } from '@aztec/foundation/log';
-import { DateProvider } from '@aztec/foundation/timer';
+import type { EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { type Logger, createLogger } from '@aztec-labs/foundation/log';
+import { DateProvider } from '@aztec-labs/foundation/timer';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import {

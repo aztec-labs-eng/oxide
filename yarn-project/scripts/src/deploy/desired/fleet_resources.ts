@@ -1,10 +1,5 @@
-import { createEthereumChain } from '@aztec/ethereum/chain';
-import { createExtendedL1Client } from '@aztec/ethereum/client';
-
 import { routableInstanceCount } from '@oxide/deploy-lib/cloudmap.js';
-import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';
-import { OxidePortalAbi } from '@oxide/l1-contracts';
-import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
+import { TeeRegistryContract } from '@oxide/l1-contracts';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 
 import {
@@ -37,97 +32,47 @@ export async function addFleetActions(
   options: {
     artifacts: Awaited<ReturnType<typeof addArtifactResources>>;
     infrastructureId: string;
-    l1PortalId: string;
     dependencies: string[];
   },
 ) {
   const { spec } = context;
   const artifact = (await options.artifacts.versions.get(label.version)!.read()).enclave;
-  const signer = await context.signer(spec.l1.deployer);
-  const key = await context.secret(spec.l1.deployer.key);
-  const client = createExtendedL1Client(
-    [context.rpc.value()],
-    key.value() as Hex,
-    createEthereumChain([context.rpc.value()], Number(spec.l1.chainId)).chainInfo,
-  );
-  const portal = new OxidePortalContract(client, label.predicted.addresses.portal);
   const prefix = `labels/${label.version}/actions`;
-  const codeExists = async () => {
-    const code = await context.client.getCode({ address: label.predicted.addresses.portal });
+  const codeExists = async (address: Hex) => {
+    const code = await context.client.getCode({ address });
     return Boolean(code && code !== '0x');
   };
-  const readOwner = async () =>
-    (
-      await context.client.readContract({
-        address: label.predicted.addresses.portal,
-        abi: OxidePortalAbi,
-        functionName: 'owner',
-      })
-    ).toLowerCase();
-  const pcrHash = artifact ? hashPcr0(Buffer.from(artifact.pcr0, 'hex')) : undefined;
-  const zero = `0x${'0'.repeat(40)}`;
-  const approve = resources.add({
+  const teeRegistry = label.teeRegistry.address;
+  const pcrHash = artifact ? hashPcr0(Buffer.from(artifact.pcr0, 'hex')).toString() : undefined;
+  const reviewPcr0 = resources.add({
     declaration: {
-      id: `${prefix}/approve-pcr0`,
-      kind: 'l1-binding',
+      id: `${prefix}/review-pcr0`,
+      kind: 'external',
       phase: 'approve-pcr0',
-      operation: 'converge',
+      operation: 'read',
       dependencies: [options.infrastructureId, ...options.dependencies].sort(),
-      inputs: {
-        portal: label.predicted.addresses.portal,
-        artifactResource: options.artifacts.versions.get(label.version)!.ids[0],
-        signer: signer.identity,
-      },
+      inputs: { teeRegistry, artifactResource: options.artifacts.versions.get(label.version)!.ids[0] },
     },
     observe: async () => {
-      const exists = await codeExists();
-      const approved = exists && pcrHash ? await portal.isPcr0Approved(pcrHash) : false;
-      const owner = exists ? await readOwner() : spec.l1.deployer.address;
+      const deployed = await codeExists(teeRegistry);
+      const registry = new TeeRegistryContract(context.client, teeRegistry);
+      const registryPcrHash = deployed ? (await registry.getPcr0Hash()).toString() : null;
+      const matches = registryPcrHash !== null && registryPcrHash === pcrHash;
       return {
-        state: approved,
-        complete: approved,
+        state: registryPcrHash,
+        complete: matches,
         applyGuard: artifact?.pcr0 ?? null,
         ...(!artifact
-          ? { blocked: 'Build the enclave artifact before reviewing PCR0 approval.' }
-          : !approved && owner !== spec.l1.deployer.address
-            ? {
-                blocked: `Portal ${label.predicted.addresses.portal} cannot approve this PCR0 because its owner is ${owner}. Use a new label.`,
-              }
-            : {}),
-        delta: { portal: label.predicted.addresses.portal, pcr0: artifact?.pcr0 ?? null },
+          ? { blocked: 'Build the enclave artifact before reviewing its PCR0.' }
+          : !deployed
+            ? { blocked: `No TeeRegistry at ${teeRegistry}. Run the converge phase first.` }
+            : !matches
+              ? {
+                  blocked: `TeeRegistry ${teeRegistry} trusts PCR0 hash ${registryPcrHash}, not the artifact's ${pcrHash}.`,
+                }
+              : {}),
+        delta: { teeRegistry, pcr0: artifact?.pcr0 ?? null },
       };
-    },
-    apply: async () => {
-      if (!pcrHash) {
-        throw new Error('No reviewed enclave measurement.');
-      }
-      await expectL1Success('approveTeePcr0', portal.approveTeePcr0(pcrHash, { waitForReceipt: true }));
-    },
-  });
-  const renounce = resources.add({
-    declaration: {
-      id: `${prefix}/renounce-portal`,
-      kind: 'l1-binding',
-      phase: 'approve-pcr0',
-      operation: 'converge',
-      dependencies: [approve],
-      inputs: { portal: label.predicted.addresses.portal, owner: zero, signer: signer.identity },
-    },
-    observe: async () => {
-      const owner = (await codeExists()) ? await readOwner() : null;
-      return {
-        state: owner,
-        complete: owner === zero,
-        recoveryStates: [spec.l1.deployer.address],
-        recoveryAfter: [options.l1PortalId],
-        ...(owner && owner !== zero && owner !== spec.l1.deployer.address
-          ? { blocked: `The portal owner is ${owner}.` }
-          : {}),
-        delta: { irreversiblyRenounce: label.predicted.addresses.portal },
-      };
-    },
-    apply: async () => {
-      await expectL1Success('renounceOwnership', portal.renounceOwnership({ waitForReceipt: true }));
     },
   });
   const registrar = await context.signer(label.config.registrar);
@@ -230,7 +175,7 @@ export async function addFleetActions(
       kind: 'service',
       phase: 'approve-pcr0',
       operation: 'converge',
-      dependencies: [renounce, gas],
+      dependencies: [reviewPcr0, gas],
       inputs: {
         name: names.asg,
         min,
@@ -291,5 +236,5 @@ export async function addFleetActions(
       });
     },
   });
-  return { approve, renounce, capacity };
+  return { capacity };
 }

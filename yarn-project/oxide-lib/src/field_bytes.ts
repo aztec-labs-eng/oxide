@@ -1,4 +1,4 @@
-import { Fr } from '@aztec/aztec.js/fields';
+import { Fr } from '@aztec-labs/aztec.js/fields';
 
 /** Bytes packed per field; 31 keeps every chunk below the BN254 modulus. */
 export const BYTES_PER_FIELD = 31;

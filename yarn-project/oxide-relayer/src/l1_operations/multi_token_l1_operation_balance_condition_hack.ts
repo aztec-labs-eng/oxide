@@ -1,6 +1,6 @@
 // A hack until v6 handles multi-token Balance conditions properly:
 // https://linear.app/aztec-labs/issue/OX-1877/for-v6-handle-multi-token-balance-condition-l1-operations-properly
-import type { EthAddress } from '@aztec/aztec.js/addresses';
+import type { EthAddress } from '@aztec-labs/aztec.js/addresses';
 
 import {
   DepositSubsidyAbi,

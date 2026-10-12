@@ -6,13 +6,13 @@
 // also exported standalone so callers that need to inspect / replay the artifacts across portal
 // states (pre-freeze rejection, post-freeze submission, etc.) can split the build step from the
 // submission step.
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
-import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
-import type { EthAddress } from '@aztec/foundation/eth-address';
-import { createLogger } from '@aztec/foundation/log';
-import type { Tuple } from '@aztec/foundation/serialize';
-import { MembershipWitness } from '@aztec/foundation/trees';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr, type GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec-labs/constants';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { createLogger } from '@aztec-labs/foundation/log';
+import type { Tuple } from '@aztec-labs/foundation/serialize';
+import { MembershipWitness } from '@aztec-labs/foundation/trees';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import {
@@ -36,7 +36,6 @@ export async function buildFrozenDepositRefundProof(
   args: {
     chain: ChainDataSource;
     signer: TeeSigner;
-    l2Token: AztecAddress;
     archive: ArchiveRef;
     executor: EthAddress;
     amount: bigint;
@@ -81,23 +80,15 @@ export async function buildFrozenDepositRefundProof(
     msgSiblingPathTuple,
   );
 
-  const [l2Portal, rollupVersion] = await Promise.all([portal.getL2Portal(), portal.getRollupVersion()]);
-  const messageHash = await computeDepositMessageHash(
-    {
-      l1Portal: portal.address,
-      l1ChainId: portal.getChainId(),
-      l2Portal,
-      rollupVersion,
-    },
-    {
-      sharedSecretSalt: args.sharedSecretSalt,
-      recipient: l2Recipient,
-      amount: args.amount,
-      messageLeafIndex: new Fr(args.messageLeafIndex),
-    },
-  );
+  const portalDomain = await portal.getPortalDomain();
+  const messageHash = await computeDepositMessageHash(portalDomain, {
+    sharedSecretSalt: args.sharedSecretSalt,
+    recipient: l2Recipient,
+    amount: args.amount,
+    messageLeafIndex: new Fr(args.messageLeafIndex),
+  });
   const siloedNullifier = await computeSiloedDepositMessageNullifier(
-    l2Portal,
+    portalDomain.l2Token,
     messageHash,
     args.l2RecipientMasterNullifierHidingKey,
   );
@@ -111,9 +102,10 @@ export async function buildFrozenDepositRefundProof(
     );
   }
 
-  // 3. Frozen tip must be in the freeze archive.
-  const frozenTipMembershipWitness = await args.chain.getBlockHashMembershipWitness(
-    args.archive.witnessReferenceBlockNumber,
+  // 3. Frozen tip must be in the freeze archive. The freeze archive is the archive after the frozen tip, so the
+  //    witness exists although the chain stopped at that tip.
+  const frozenTipMembershipWitness = await args.chain.getBlockHashMembershipWitnessAtArchive(
+    { archive: args.archive.root },
     frozenTipHash,
   );
   if (!frozenTipMembershipWitness) {
@@ -127,8 +119,8 @@ export async function buildFrozenDepositRefundProof(
   const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, args.executor, args.userPayloadHash);
   const auth = await buildRefundAuthorization(args.l2Recipient.authorizer, authMessage);
 
-  // 5. TEE attestation. The signer rebinds {l1Portal, l2Portal, chainId, rollupVersion} from its
-  //    bound portal context, so the digest is implicitly bound to the right portal.
+  // 5. TEE attestation. L1 rebuilds the digest from its own storage, so a signature made for
+  //    another portal does not verify.
   const finalization = await args.signer.signFrozenDepositRefundFinalization({
     frozenArchiveRoot: args.archive.root,
     amount: args.amount,
@@ -150,16 +142,16 @@ export async function buildFrozenDepositRefundProof(
   logger.info(`Generating real frozen-deposit-refund Noir proof`);
   const { proof, publicInputs } = await generateFrozenDepositRefundProof(
     {
-      chainId: portal.getChainId(),
-      rollupVersion: await portal.getRollupVersion(),
-      l2Token: args.l2Token,
+      chainId: portalDomain.l1ChainId,
+      rollupVersion: portalDomain.rollupVersion,
+      l2Token: portalDomain.l2Token,
       archiveRoot: args.archive.root,
       amount: args.amount,
       userPayloadHash: args.userPayloadHash,
       executor: args.executor,
       frozenTip,
       frozenTipSiblingPath: frozenTipMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
-      l1Portal: portal.address,
+      l1Portal: portalDomain.l1Portal,
       sharedSecretSalt: args.sharedSecretSalt,
       l2Recipient,
       l2RecipientPublicKeys: args.l2Recipient.publicKeys,

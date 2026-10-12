@@ -1,19 +1,18 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import type { FeePaymentMethod } from '@aztec/aztec.js/fee';
-import { Fr } from '@aztec/aztec.js/fields';
-import { isL1ToL2MessageReady, waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
-import type { AztecNode } from '@aztec/aztec.js/node';
-import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
-import { createEthereumChain } from '@aztec/ethereum/chain';
-import { FeeJuiceContract } from '@aztec/noir-contracts.js/FeeJuice';
-import { ProtocolContractAddress } from '@aztec/protocol-contracts';
-import type { EmbeddedWallet } from '@aztec/wallets/embedded';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import type { FeePaymentMethod } from '@aztec-labs/aztec.js/fee';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { isL1ToL2MessageReady, waitForL1ToL2MessageReady } from '@aztec-labs/aztec.js/messaging';
+import type { AztecNode } from '@aztec-labs/aztec.js/node';
+import { FeeJuiceContract } from '@aztec-labs/aztec.js/protocol';
+import { getFeeJuiceBalance } from '@aztec-labs/aztec.js/utils';
+import { createEthereumChain } from '@aztec-labs/ethereum/chain';
+import type { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
 import * as env from '@oxide/deploy-lib/env.js';
-import { IFPCFunderAbi, OxidePortalAbi } from '@oxide/l1-contracts';
+import { IFPCFunderAbi } from '@oxide/l1-contracts';
 import { PORTAL_CONSTANT_SECRET } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
-import { type Address, createPublicClient, http } from 'viem';
+import { createPublicClient, http } from 'viem';
 
 /** One `Funded` event: a fee juice deposit the FPCFunder made for its beneficiary. */
 export interface FundedDeposit {
@@ -35,11 +34,7 @@ export async function claimFPCDeposits(
   const chain = createEthereumChain([env.ethereumHost()], info.l1ChainId).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(env.ethereumHost()) });
 
-  const fpcFunder = (await publicClient.readContract({
-    address: env.portalAddress(),
-    abi: OxidePortalAbi,
-    functionName: 'FPC_FUNDER',
-  })) as Address;
+  const fpcFunder = env.fpcFunderAddress();
   const beneficiary = AztecAddress.fromStringUnsafe(
     await publicClient.readContract({ address: fpcFunder, abi: IFPCFunderAbi, functionName: 'L2_BENEFICIARY' }),
   );
@@ -81,7 +76,7 @@ export async function waitForFPCDepositToBeClaimableAndClaim(
     timeoutSeconds: opts.timeoutSeconds ?? 15 * 60,
   });
 
-  const feeJuice = FeeJuiceContract.at(ProtocolContractAddress.FeeJuice, wallet);
+  const feeJuice = FeeJuiceContract.withWallet(wallet);
   try {
     const { receipt } = await feeJuice.methods
       .claim(beneficiary, deposit.feeAssetAmount, new Fr(PORTAL_CONSTANT_SECRET), new Fr(deposit.index))

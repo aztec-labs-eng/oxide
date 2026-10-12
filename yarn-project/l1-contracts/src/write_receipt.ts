@@ -1,4 +1,4 @@
-import { retryUntil } from '@aztec/foundation/retry';
+import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import type { Hex, TransactionReceipt } from 'viem';
 

@@ -14,7 +14,7 @@ const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const usage =
   "Usage: deploy/rollout.mjs --env <env> [--file <desired.json>] [--profile <aws profile>] [--dry-run|--execute] [--yes]";
 export const phases = ["converge", "approve-pcr0", "publish", "cutover", "fund"];
-/** Phases with an irreversible or outward-facing step: renouncing the portal, moving the registry pointers. */
+/** Phases with an irreversible or outward-facing step: starting the enclave fleet, moving the registry pointers. */
 export const reviewedPhases = new Set(["approve-pcr0", "cutover"]);
 const pluginCache = path.join(homedir(), ".terraform.d", "plugin-cache");
 
@@ -244,9 +244,28 @@ export async function main(argv = process.argv.slice(2)) {
 
   const { createDesiredContext } = await api("context");
   const { resolveChainResources } = await api("resolve");
+  const { addL2TokenObservation } = await api("l2_resources");
+  const { addArtifactResources } = await api("artifacts");
+  const { Resources } = await api("resources");
   const context = await createDesiredContext(desired.spec, profile);
   try {
-    const graph = await resolveChainResources(context);
+    const managed = new Map(
+      Object.entries(desired.spec.labels).flatMap(([version, config]) =>
+        config.mode === "managed" ? [[version, { config }]] : [],
+      ),
+    );
+    let enclavePcr0;
+    if (managed.size) {
+      const artifacts = await addArtifactResources(new Resources(), context, managed);
+      try {
+        enclavePcr0 = (await artifacts.enclave())?.pcr0;
+      } finally {
+        artifacts.close();
+      }
+    }
+    const graph = await resolveChainResources(context, enclavePcr0);
+    for (const [version, label] of graph.labels)
+      addL2TokenObservation(graph.resources, label, graph.networkIds.get(version));
     const nodes = await graph.resources.observe();
     const blocked = nodes.filter((node) => node.baseline.blocked);
     if (blocked.length)

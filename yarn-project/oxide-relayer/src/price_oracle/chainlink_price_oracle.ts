@@ -1,4 +1,4 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { priceFeedForChainId, readUsdPerEth, weiToUSD } from '@oxide/oxide-client/eth_usd_price_feed.js';
 

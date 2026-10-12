@@ -19,6 +19,7 @@ import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
+import {TeeRegistry} from "@core/TeeRegistry.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
@@ -40,6 +41,8 @@ import {MockRegistry} from "@test/fixtures/MockRegistry.sol";
 import {MockRollup} from "@test/fixtures/MockRollup.sol";
 
 abstract contract OxidePortalBase is Test {
+  bytes32 public pendingL2Token = L2_TOKEN;
+
   OxidePortal internal portal;
   NameRegistry internal nameRegistry;
   AccountMetadataRegistry internal metadataRegistry;
@@ -67,18 +70,20 @@ abstract contract OxidePortalBase is Test {
   MockProofVerifier internal unprocessedDepositRefundVerifier;
   MockCertManager internal certManager;
   MockNitroValidator internal nitroValidator;
+  TeeRegistry internal teeRegistry;
 
-  bytes32 internal constant L2_PORTAL = bytes32(uint256(0xB12D6E));
+  bytes32 internal constant L2_TOKEN = bytes32(uint256(0xB12D6E));
   uint256 internal constant ROLLUP_VERSION = 7;
+  bytes32 internal constant TEE_REGISTRY_L2_RECIPIENT = bytes32(uint256(0x4a12));
   uint256 internal constant DEFAULT_CHECKPOINT_NUMBER = 11;
   bytes32 internal constant DEFAULT_ARCHIVE_ROOT = bytes32(uint256(0xA11CE));
 
+  uint128 internal constant TX_AMOUNT_CAP = 2583 ether;
   uint256 internal constant RATE = 1 ether;
   uint256 internal constant GLOBAL_LIMIT = 500_000 ether;
 
   address internal constant OWNER = address(0x0FFE);
   address internal constant USER = address(0xA11CE);
-  address internal constant FPC_FUNDER = address(0xF9C);
   address internal constant PROCESSOR = address(0x9120);
 
   address internal constant FEE_BENEFICIARY = address(0xD819);
@@ -86,7 +91,6 @@ abstract contract OxidePortalBase is Test {
   uint256 internal constant REGISTRATION_FEE = 5 ether;
   uint256 internal constant REGISTRATION_FUNDER_CUT = REGISTRATION_FEE - REGISTRATION_SWEEP_FEE;
 
-  uint256 internal fpcFundingCut;
   uint256 internal constant TEST_TEE_PK = 0xA11;
   address internal constant TEST_TEE_SIGNER = 0x563Bd9e11d18b6eA60c2f159F8D3062d30E8039e;
 
@@ -103,7 +107,6 @@ abstract contract OxidePortalBase is Test {
   bytes internal constant TEST_TEE_PCR0 =
     hex"0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30";
 
-  event Initialized(bytes32 l2Portal);
   event Frozen(
     uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, uint256 freezeCheckpointCount
   );
@@ -112,17 +115,6 @@ abstract contract OxidePortalBase is Test {
     IExecutor.Flow indexed flow, bytes32 indexed nullifier, address indexed executor, uint256 executionAmount
   );
   event TipReleased(address indexed to, uint256 amount);
-  event TEEAdded(
-    address indexed tee,
-    bytes32 pubKeyX,
-    bytes32 pubKeyY,
-    bytes32 encPubKeyX,
-    bytes32 encPubKeyY,
-    bytes32 messageKey,
-    uint256 index
-  );
-  event TEEPcr0Approved(bytes32 indexed pcr0Hash);
-  event TEECACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
 
   address internal teeSigner;
   uint256 internal teePk;
@@ -184,6 +176,15 @@ abstract contract OxidePortalBase is Test {
     nameRegistry.updateResolver(address(resolver));
     nameRegistry.updateRegistrationController(address(registrationController));
     vm.stopPrank();
+    nitroValidator.setCertManager(certManager);
+    teeRegistry = new TeeRegistry(
+      keccak256(TEST_TEE_PCR0),
+      certManager,
+      nitroValidator,
+      IRegistry(address(registry)),
+      ROLLUP_VERSION,
+      TEE_REGISTRY_L2_RECIPIENT
+    );
     portal = _buildPortal(address(underlying));
     depositSIPAImplementation = new DepositSIPA(IOxidePortal(address(portal)), DEPOSIT_FEE);
     registrationSIPAImplementation =
@@ -198,17 +199,14 @@ abstract contract OxidePortalBase is Test {
     withdrawalSubsidy = new WithdrawalSubsidy(OWNER, address(portal), address(plainWithdrawalExecutor), ethUsdFeed);
     proverSubsidy = new ProverSubsidy(OWNER, address(portal));
 
-    underlying.mint(USER, OxideConstants.TX_AMOUNT_CAP * 10);
+    underlying.mint(USER, TX_AMOUNT_CAP * 10);
     vm.prank(USER);
     underlying.approve(address(portal), type(uint256).max);
   }
 
   function _buildPortal(address _underlying) internal returns (OxidePortal) {
     return new OxidePortal(
-      OWNER,
-      OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
-      certManager,
-      nitroValidator,
+      teeRegistry,
       IERC20(_underlying),
       IRegistry(address(registry)),
       ROLLUP_VERSION,
@@ -217,6 +215,7 @@ abstract contract OxidePortalBase is Test {
         frozenDeposit: IVerifier(address(frozenDepositRefundVerifier)),
         unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
       }),
+      TX_AMOUNT_CAP,
       RATE,
       GLOBAL_LIMIT
     );
@@ -240,18 +239,13 @@ abstract contract OxidePortalBase is Test {
     wiredInbox = IInbox(address(inbox));
   }
 
-  modifier givenPortalIsInitialized() {
-    _initialize();
-    _;
-  }
-
   modifier givenPortalIsFrozen() {
-    _freezeAsOwner();
+    _freeze();
     _;
   }
 
   modifier givenRollupIsNonCanonical() {
-    registry.setCanonicalRollup(IHaveVersion(address(0xBEEF)));
+    _makeRollupNonCanonical();
     _;
   }
 
@@ -262,14 +256,23 @@ abstract contract OxidePortalBase is Test {
     _;
   }
 
-  function _initialize() internal {
-    vm.prank(OWNER);
-    portal.initialize(L2_PORTAL);
+  function _recordDeposit(bytes32 _messageHash, uint256 _messageLeafIndex) internal {
+    inbox.primeNext(_messageHash, _messageLeafIndex);
+    vm.prank(USER);
+    portal.deposit(bytes32(uint256(0xD3905)), 10 ether);
   }
 
-  function _freezeAsOwner() internal {
-    vm.prank(OWNER);
-    portal.freeze();
+  function _freeze() internal {
+    _freezePortal(portal);
+  }
+
+  function _freezePortal(OxidePortal _portal) internal {
+    _makeRollupNonCanonical();
+    _portal.freeze();
+  }
+
+  function _makeRollupNonCanonical() internal {
+    registry.setCanonicalRollup(IHaveVersion(address(0xBEEF)));
   }
 
   function _registerSigner() internal {
@@ -278,10 +281,8 @@ abstract contract OxidePortalBase is Test {
 
     bytes memory attestationTbs = bytes.concat(TEST_TEE_PCR0, abi.encodePacked(userData));
 
-    vm.prank(OWNER);
-    portal.approveTeePcr0(keccak256(TEST_TEE_PCR0));
     nitroValidator.setRegistrationPtrs(uint64(block.timestamp * 1000), 0, 48);
-    portal.registerTee(
+    teeRegistry.registerTee(
       attestationTbs, hex"1234", TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y
     );
   }
@@ -331,7 +332,7 @@ abstract contract OxidePortalBase is Test {
 
   function _messageHash(WithdrawParams memory p) internal view returns (bytes32) {
     DataStructures.L2ToL1Msg memory message = DataStructures.L2ToL1Msg({
-      sender: DataStructures.L2Actor({actor: L2_PORTAL, version: ROLLUP_VERSION}),
+      sender: DataStructures.L2Actor({actor: L2_TOKEN, version: ROLLUP_VERSION}),
       recipient: DataStructures.L1Actor({actor: address(portal), chainId: block.chainid}),
       content: _contentHash(p)
     });
@@ -357,12 +358,20 @@ abstract contract OxidePortalBase is Test {
     returns (bytes32)
   {
     return sha256(
-      abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED, _archiveRoot, _withdrawalId, _withdrawalHash)
+      abi.encodePacked(
+        OxideConstants.TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED,
+        address(portal.TEE_REGISTRY()),
+        _archiveRoot,
+        _withdrawalId,
+        _withdrawalHash
+      )
     );
   }
 
   function _teeFrozenNotesRefundFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes32) {
-    return sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND, _publicInputs));
+    return sha256(
+      abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND, address(portal.TEE_REGISTRY()), _publicInputs)
+    );
   }
 
   function _frozenDepositRefundFinalDigest(WithdrawParams memory p, bytes32 _siloedNullifier)
@@ -503,7 +512,6 @@ abstract contract OxidePortalBase is Test {
     bytes32 _siloedNullifier,
     bytes32 _unprocessedMsgHash,
     uint256 _messageLeafIndex,
-    bytes32[] memory _inboxSiblingPath,
     bytes memory _proof,
     bytes memory _signature
   ) internal {
@@ -516,7 +524,6 @@ abstract contract OxidePortalBase is Test {
         siloedNullifier: _siloedNullifier,
         messageHash: _unprocessedMsgHash,
         messageLeafIndex: _messageLeafIndex,
-        inboxSiblingPath: _inboxSiblingPath,
         proof: _proof,
         teeSignature: _signature
       })
@@ -533,7 +540,7 @@ abstract contract OxidePortalBase is Test {
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
     publicInputs[2] = bytes32(uint256(uint160(address(portal))));
-    publicInputs[3] = portal.$l2Portal();
+    publicInputs[3] = portal.L2_TOKEN();
     publicInputs[4] = portal.$freezeArchive();
     publicInputs[5] = bytes32(_amount);
     publicInputs[6] = bytes32(uint256(uint160(_executor)));

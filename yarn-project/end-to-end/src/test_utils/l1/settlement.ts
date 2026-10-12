@@ -1,5 +1,5 @@
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
-import type { EthAddress } from '@aztec/foundation/eth-address';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { OperationExecutorAbi, TestERC20Abi } from '@oxide/l1-contracts';
 import { MAX_FEE_HEADROOM_PERCENT, gasCostInToken } from '@oxide/oxide-client/l1_operation_quote.js';

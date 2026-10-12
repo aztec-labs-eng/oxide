@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { type Hex, concatHex, keccak256 } from 'viem';
+import { type Hex, concatHex, keccak256, zeroHash } from 'viem';
 
 import { CREATE2_DEPLOYER, TUPLE_NODES, type TupleInputs, predictTuple, tupleSalt } from './l1_tuple.js';
 
@@ -10,8 +10,7 @@ const INPUTS: TupleInputs = {
   chainId: '11155111',
   owner: A(0xf39f),
   token: A(0x6b9e),
-  certManager: A(0x5a6b),
-  nitroValidator: A(0x3edb),
+  teeRegistry: A(0x7e9),
   priceFeed: A(0x694a),
   registry: A(0xa0bf),
   rollup: A(0x1234),
@@ -19,7 +18,7 @@ const INPUTS: TupleInputs = {
   nameRegistry: A(0x7777),
   sipaFactory: A(0x8888),
   fpcBeneficiary: `0x${'ab'.repeat(32)}`,
-  fpcFundingCut: 10n ** 17n,
+  txAmountCap: 2583n * 10n ** 18n,
   rate: (50_000n * 10n ** 18n) / 86_400n,
   globalLimit: 50_000n * 10n ** 18n,
   depositConfig: {
@@ -52,6 +51,16 @@ describe('predictTuple', () => {
     const salt = tupleSalt(INPUTS, 'operationExecutor');
     const manual = `0x${keccak256(concatHex(['0xff', CREATE2_DEPLOYER, salt, keccak256(p.initcodes.operationExecutor)])).slice(26)}`;
     expect(p.addresses.operationExecutor.toLowerCase()).toBe(manual);
+  });
+
+  it('puts the portal at the CREATE2 address of the factory', () => {
+    const p = predictTuple(INPUTS);
+    const manual = `0x${keccak256(concatHex(['0xff', p.addresses.portalFactory, zeroHash, keccak256(p.initcodes.portal)])).slice(26)}`;
+    expect(p.addresses.portal.toLowerCase()).toBe(manual);
+  });
+
+  it('leaves the factory out for an existing portal', () => {
+    expect(predictTuple(INPUTS, { portal: A(0x5555) }).addresses.portalFactory).toBeUndefined();
   });
 
   it('keeps the env-scoped nodes across versions and moves the generation nodes', () => {

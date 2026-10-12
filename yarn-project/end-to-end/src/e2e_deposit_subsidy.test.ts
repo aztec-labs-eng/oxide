@@ -1,10 +1,10 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { L1_DIRECT_WRITE_ACCOUNT_INDEX } from '@aztec/end-to-end/fixtures/fixtures.js';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { MULTI_CALL_3_ADDRESS, deployMulticall3 } from '@aztec/ethereum/contracts';
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { L1_DIRECT_WRITE_ACCOUNT_INDEX } from '@aztec-labs/end-to-end/fixtures/fixtures.js';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { MULTI_CALL_3_ADDRESS, deployMulticall3 } from '@aztec-labs/ethereum/contracts';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import {
   DEPOSIT_SWEEP_FEE,
@@ -20,6 +20,7 @@ import {
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
+import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
@@ -27,7 +28,6 @@ import {
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
-import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { type Address, type Hex, type PublicClient, bytesToHex, createPublicClient, http, zeroHash } from 'viem';
@@ -411,12 +411,7 @@ describe('e2e_deposit_subsidy', () => {
         operationExecutor: l1.operationExecutor,
       }),
       // Sweeps need no TEE signature.
-      teeSigner: LocalTeeSigner.random({
-        l1Portal: EthAddress.fromString(l1.portal),
-        l1ChainId: BigInt(l1Client.chain.id),
-        l2Portal: AztecAddress.ZERO,
-        rollupVersion,
-      }),
+      teeSigner: {} as RegisteredTeeSigner,
       config: {
         readL1RpcUrl,
         flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,

@@ -99,7 +99,7 @@ For a migration from a frozen rollup, the source refund uses the old deployment 
 
 A new deployment on the same rollup requires a metadata update only when it replaces the `AccountMetadataRegistry`. The metadata record does not contain the portal address, so the record stays valid when the `AccountMetadataRegistry` does not change. The resolver operator entry contains the portal address, and the operator updates it.
 
-A same-rollup update keeps the rollup version and the L2 address. The old portal stays live. Only the owner of a portal can freeze it while its rollup is canonical, and each deployment renounces the ownership of its own portal. The account withdraws from the old portal to the destination metadata SIPA.
+A same-rollup update keeps the rollup version and the L2 address. The old portal stays live. A portal freezes only once its rollup is no longer canonical. The account withdraws from the old portal to the destination metadata SIPA.
 
 The metadata update, optional name notification, and deposit form one operation. All steps must succeed. If a step fails, no partial result remains.
 
@@ -117,6 +117,26 @@ The recipient finds the deposit through the SIPA notification. It predicts the S
 Later deposits do not require another metadata update.
 
 When a new controller uses a different SIPA factory, pending registration and metadata update SIPAs from the old factory can no longer settle. Claimed names remain valid. Funds at retired SIPAs remain recoverable, so their recovery data and dependencies must remain available. A replacement `AccountMetadataRegistry` needs a new update authorized by the account; consent for the old `AccountMetadataRegistry` does not transfer.
+
+## ForwardingTable
+
+The `ForwardingTable` lists the tokens that a deposit address accepts. A row maps a token to the portal that holds the token, the tip for the relayer that sweeps it, and the deposit fee. The amounts are fixed amounts of the token, not percentages, because one sweep can move many transfers for the same work. The table also names one fee beneficiary for all rows. Until the fee pool exists, the beneficiary is the `FPCFunder`.
+
+A SIPA will commit to a table, not to a portal, so that one address accepts every token in the table. Today no SIPA or resolver reads the table. A deposit SIPA still reads its portal and its tip from its implementation.
+
+The table is pinned to one rollup version, because a SIPA commits to a rollup version. A new rollup version needs a new table.
+
+The constructor takes the owner, the beneficiary, and the initial rows, so that one transaction deploys a complete table. It applies the same checks to the initial rows as `setRow`.
+
+The owner writes the table:
+
+- `setRow` lists a token or changes its row. The portal must hold the token as `UNDERLYING`, and the portal's rollup version must be the table's `ROLLUP_VERSION`. The tip must not be zero.
+- `removeRow` removes a row. Funds of a token that has no row stay in the SIPA for the recovery path.
+- `setBeneficiary` changes the beneficiary.
+
+Every write applies at once. A change of a row or of the beneficiary also applies to funds that wait in a SIPA.
+
+The portal checks prevent mistakes. They do not prevent a malicious owner, because a contract that is not a portal can return the same values. The owner can send a token's deposits to such a contract, or increase the fees.
 
 ## Other contracts
 

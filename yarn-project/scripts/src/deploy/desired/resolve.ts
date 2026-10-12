@@ -1,4 +1,4 @@
-import { RegistryAbi, RollupAbi } from '@aztec/l1-artifacts';
+import { RegistryAbi, RollupAbi } from '@aztec-foundation/l1-artifacts';
 
 import { TestERC20Abi, predictSIPA } from '@oxide/l1-contracts';
 import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
@@ -10,12 +10,13 @@ import { deriveClaimFpcAddress } from './claim_fpc.js';
 import type { DesiredContext } from './context.js';
 import { addEnvironmentContracts } from './environment_contracts.js';
 import { addL1Resources, observeContract } from './l1_resources.js';
-import { TUPLE_NODES, type TupleInputs, type TupleNode, predictTuple } from './l1_tuple.js';
-import { predictL2Tuple } from './l2_tuple.js';
+import { TUPLE_NODES, type TupleInputs, type TupleNode, applyCreate2Contract, predictTuple } from './l1_tuple.js';
+import { l2TokenResourceId, predictL2Tuple } from './l2_tuple.js';
 import { digest } from './plan.js';
 import { Resources } from './resources.js';
 import { secretField } from './secrets.js';
 import type { ManagedLabel } from './spec.js';
+import { predictTeeRegistry } from './tee_registry.js';
 
 async function adoptedPortalToken(context: DesiredContext, version: string, portal: Address): Promise<Address> {
   const code = await context.client.getCode({ address: portal });
@@ -29,7 +30,13 @@ async function adoptedPortalToken(context: DesiredContext, version: string, port
   })) as Address;
 }
 
-export async function resolveLabel(context: DesiredContext, version: string, config: ManagedLabel) {
+/** `enclavePcr0` is the measurement of the staged enclave artifact, which fixes the label's `TeeRegistry`. */
+export async function resolveLabel(
+  context: DesiredContext,
+  version: string,
+  config: ManagedLabel,
+  enclavePcr0: string,
+) {
   const { spec, client } = context;
   const apiKey = config.aztecNodeApiKey ? await context.secret(config.aztecNodeApiKey) : undefined;
   const node = createNodeClient({ url: config.aztecNodeUrl, apiKey: apiKey?.value() });
@@ -67,6 +74,7 @@ export async function resolveLabel(context: DesiredContext, version: string, con
     ...config.claimFpc,
     passwordHash: secretField(password).toString(),
   });
+  const teeRegistry = predictTeeRegistry(spec, config.rollupVersion, enclavePcr0);
   const inputs: TupleInputs = {
     deploymentEnv: spec.environment,
     version,
@@ -74,8 +82,7 @@ export async function resolveLabel(context: DesiredContext, version: string, con
     owner: config.owner as Address,
     ...(config.postDeployOwner ? { postDeployOwner: config.postDeployOwner as Address } : {}),
     token,
-    certManager: spec.l1.certManager.address as Address,
-    nitroValidator: spec.l1.nitroValidator.address as Address,
+    teeRegistry: teeRegistry.address,
     priceFeed: spec.l1.priceFeed.address as Address,
     registry,
     rollup,
@@ -83,7 +90,7 @@ export async function resolveLabel(context: DesiredContext, version: string, con
     nameRegistry: context.contracts.nameRegistry.address as Address,
     sipaFactory: context.contracts.sipaFactory.address as Address,
     fpcBeneficiary: beneficiary as Hex,
-    fpcFundingCut: BigInt(config.fpcFundingCut),
+    txAmountCap: BigInt(config.caps.txAmountCap),
     rate: BigInt(config.caps.rate),
     globalLimit: BigInt(config.caps.globalLimit),
     depositConfig: {
@@ -114,15 +121,18 @@ export async function resolveLabel(context: DesiredContext, version: string, con
     registry,
     rollupVersion: config.rollupVersion,
     portal: predicted.addresses.portal.toLowerCase(),
+    teeRegistry: teeRegistry.address.toLowerCase(),
     name,
     symbol,
     decimals,
+    maxNoteAmount: config.caps.txAmountCap,
   });
   return {
     version,
     config,
     inputs,
     predicted,
+    teeRegistry,
     l2,
     node,
     info,
@@ -134,8 +144,15 @@ export async function resolveLabel(context: DesiredContext, version: string, con
 
 export type ResolvedLabel = Awaited<ReturnType<typeof resolveLabel>>;
 
-export async function resolveChainResources(context: DesiredContext) {
-  const resources = new Resources();
+/**
+ * Without `enclavePcr0`, the managed labels are left out, because their contracts follow from it. Each portal depends
+ * on its label's `l2TokenResourceId(version)` resource, so the caller must add that resource for each label.
+ */
+export async function resolveChainResources(
+  context: DesiredContext,
+  enclavePcr0: string | undefined,
+  resources = new Resources(),
+) {
   const { spec, client } = context;
   const external: Record<string, string> = {};
   for (const [name, contract] of Object.entries({
@@ -200,13 +217,13 @@ export async function resolveChainResources(context: DesiredContext) {
   const environmentBindings = await addEnvironmentContracts(resources, context, external);
   const labels = new Map<string, ResolvedLabel>();
   const networkIds = new Map<string, string>();
-  const ids = new Map<string, ReturnType<typeof addL1Resources>>();
+  const ids = new Map<string, ReturnType<typeof addL1Resources> & { teeRegistry: string }>();
   for (const [version, config] of Object.entries(spec.labels)) {
-    if (config.mode !== 'managed') {
+    if (config.mode !== 'managed' || !enclavePcr0) {
       continue;
     }
     const signer = await context.signer(spec.l1.deployer);
-    const label = await resolveLabel(context, version, config);
+    const label = await resolveLabel(context, version, config, enclavePcr0);
     labels.set(version, label);
     const networkInputs = {
       chainId: spec.l1.chainId,
@@ -243,8 +260,36 @@ export async function resolveChainResources(context: DesiredContext) {
       observe: () => ({ state: networkInputs, complete: true, delta: networkInputs }),
     });
     networkIds.set(version, endpointId);
+    const { teeRegistry } = label;
+    // Labels with the same enclave measurement and rollup version share this resource.
+    const teeRegistryId = resources.add({
+      declaration: {
+        id: `l1/tee-registry/${teeRegistry.address.toLowerCase()}`,
+        kind: 'l1-contract',
+        operation: 'converge',
+        dependencies: [
+          'external/create2-deployer',
+          external.aztecRegistry,
+          external.certManager,
+          external.nitroValidator,
+        ].sort(),
+        inputs: {
+          address: teeRegistry.address.toLowerCase(),
+          immutables: teeRegistry.immutables,
+          signer: signer.identity,
+        },
+      },
+      observe: () => observeContract(client, teeRegistry.address, teeRegistry.immutables),
+      apply: async () => {
+        await applyCreate2Contract(
+          { publicClient: client, walletClient: signer.wallet, account: signer.account.address },
+          { name: 'TeeRegistry', ...teeRegistry },
+        );
+      },
+    });
     const tupleIds = addL1Resources(resources, {
       inputs: label.inputs,
+      l2Token: label.l2.token.instance.address as Hex,
       predicted: label.predicted,
       existing: label.config.existing,
       bindingWrites: label.config.bindingWrites,
@@ -253,11 +298,17 @@ export async function resolveChainResources(context: DesiredContext) {
       signer: signer.identity,
       clients: () =>
         Promise.resolve({ publicClient: client, walletClient: signer.wallet, account: signer.account.address }),
-      externalDependencies: tupleDependencies({ external, environmentBindings, rollupId }),
+      externalDependencies: tupleDependencies({
+        external,
+        environmentBindings,
+        rollupId,
+        teeRegistryId,
+        l2TokenId: l2TokenResourceId(version),
+      }),
       sipaFactoryId: external.sipaFactory,
       readOnlySipaFactory: 'mode' in spec.contracts && Boolean(spec.contracts.existing?.sipaFactory),
     });
-    ids.set(version, tupleIds);
+    ids.set(version, { ...tupleIds, teeRegistry: teeRegistryId });
   }
   return { resources, labels, ids, networkIds, environmentBindings };
 }
@@ -270,8 +321,10 @@ export function tupleDependencies(args: {
   external: Record<string, string>;
   environmentBindings: string[];
   rollupId: string;
+  teeRegistryId: string;
+  l2TokenId: string;
 }): Record<TupleNode, string[]> {
-  const { external, environmentBindings, rollupId } = args;
+  const { external, environmentBindings, rollupId, teeRegistryId, l2TokenId } = args;
   const dependencies = Object.fromEntries(TUPLE_NODES.map(node => [node, [] as string[]])) as Record<
     TupleNode,
     string[]
@@ -279,7 +332,8 @@ export function tupleDependencies(args: {
   dependencies.registrationSIPAImplementation = [external.nameRegistry, ...environmentBindings];
   dependencies.updateMetadataSIPAImplementation = [external.nameRegistry, ...environmentBindings];
   dependencies.fpcFunder = [rollupId, external.token, external.priceFeed];
-  dependencies.portal = [rollupId, external.token, external.certManager, external.nitroValidator];
+  dependencies.portalFactory = [teeRegistryId];
+  dependencies.portal = [rollupId, external.token, teeRegistryId, l2TokenId];
   dependencies.depositSubsidy = [external.priceFeed, external.sipaFactory];
   dependencies.withdrawalSubsidy = [external.priceFeed];
   return dependencies;

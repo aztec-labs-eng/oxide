@@ -1,9 +1,8 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import { MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX } from '@aztec/constants';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { BlockHash } from '@aztec/stdlib/block';
-import { SiloedTag, Tag } from '@aztec/stdlib/logs';
-import type { TxEffect } from '@aztec/stdlib/tx';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX } from '@aztec-labs/constants';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { BlockHash } from '@aztec-labs/stdlib/block';
+import { SiloedTag, Tag } from '@aztec-labs/stdlib/logs';
 
 import {
   TEE_METADATA_DA_TAG,
@@ -11,6 +10,7 @@ import {
   TEE_REQUIRED_NULLIFIERS_DA_TAG,
   TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG,
 } from './oxide_constants.gen.js';
+import type { TeeTxEffect } from './tx_effect_hint.js';
 import { TEEMetadata } from './types.js';
 
 /** Layout of each private log carrying a DA component (mirrors da.nr):
@@ -20,8 +20,8 @@ import { TEEMetadata } from './types.js';
 const DA_TAG_INDEX = 0;
 const DA_PAYLOAD_OFFSET = 1;
 
-// TEEMetadata: pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, anchorBlockHash — see types.ts.
-const METADATA_SERIALIZED_LEN = 5;
+// TEEMetadata: pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, anchorBlockHash, registrationLeafIndex — see types.ts.
+const METADATA_SERIALIZED_LEN = 6;
 
 async function computeSiloedDaTag(contractAddress: AztecAddress, daTag: bigint): Promise<Fr> {
   return (await SiloedTag.computeFromTagAndApp(new Tag(new Fr(daTag)), contractAddress)).value;
@@ -32,7 +32,7 @@ async function computeSiloedDaTag(contractAddress: AztecAddress, daTag: bigint):
  * than one match is found, since we mirror the Noir contract's "exactly one" invariant.
  */
 async function findTaggedDaComponentIndex(
-  effect: TxEffect,
+  effect: TeeTxEffect,
   contractAddress: AztecAddress,
   daTag: bigint,
 ): Promise<number> {
@@ -54,7 +54,7 @@ async function findTaggedDaComponentIndex(
 }
 
 async function findAllTaggedDaComponents(
-  effect: TxEffect,
+  effect: TeeTxEffect,
   contractAddress: AztecAddress,
   daTag: bigint,
 ): Promise<Fr[]> {
@@ -68,7 +68,7 @@ async function findAllTaggedDaComponents(
 /** Returns tee notes emitted by `l2Token` in the effect.
  * @throws if more than MAX_NOTE_HASHES_PER_TX tee notes are emitted.
  */
-export async function extractTeeNotes(effect: TxEffect, l2Token: AztecAddress): Promise<Fr[]> {
+export async function extractTeeNotes(effect: TeeTxEffect, l2Token: AztecAddress): Promise<Fr[]> {
   const notes = await findAllTaggedDaComponents(effect, l2Token, TEE_NOTES_DA_TAG);
   if (notes.length > MAX_NOTE_HASHES_PER_TX) {
     throw new Error(`Too many tee notes: ${notes.length} > ${MAX_NOTE_HASHES_PER_TX}`);
@@ -79,7 +79,7 @@ export async function extractTeeNotes(effect: TxEffect, l2Token: AztecAddress): 
 /** Returns required nullifiers emitted by `l2Token` in the effect.
  * @throws if more than MAX_NULLIFIERS_PER_TX required nullifiers are emitted.
  */
-export async function extractRequiredNullifiers(effect: TxEffect, l2Token: AztecAddress): Promise<Fr[]> {
+export async function extractRequiredNullifiers(effect: TeeTxEffect, l2Token: AztecAddress): Promise<Fr[]> {
   const nullifiers = await findAllTaggedDaComponents(effect, l2Token, TEE_REQUIRED_NULLIFIERS_DA_TAG);
   if (nullifiers.length > MAX_NULLIFIERS_PER_TX) {
     throw new Error(`Too many required nullifiers: ${nullifiers.length} > ${MAX_NULLIFIERS_PER_TX}`);
@@ -90,7 +90,7 @@ export async function extractRequiredNullifiers(effect: TxEffect, l2Token: Aztec
 /** Returns withdrawal message hashes emitted by `l2Token` in the effect.
  * @throws if more than MAX_L2_TO_L1_MSGS_PER_TX withdrawal message hashes are emitted.
  */
-export async function extractWithdrawalMessageHashes(effect: TxEffect, l2Token: AztecAddress): Promise<Fr[]> {
+export async function extractWithdrawalMessageHashes(effect: TeeTxEffect, l2Token: AztecAddress): Promise<Fr[]> {
   const hashes = await findAllTaggedDaComponents(effect, l2Token, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG);
   if (hashes.length > MAX_L2_TO_L1_MSGS_PER_TX) {
     throw new Error(`Too many withdrawal message hashes: ${hashes.length} > ${MAX_L2_TO_L1_MSGS_PER_TX}`);
@@ -98,7 +98,7 @@ export async function extractWithdrawalMessageHashes(effect: TxEffect, l2Token: 
   return hashes;
 }
 
-export async function extractMetadata(effect: TxEffect, l2Token: AztecAddress): Promise<TEEMetadata> {
+export async function extractMetadata(effect: TeeTxEffect, l2Token: AztecAddress): Promise<TEEMetadata> {
   const index = await findTaggedDaComponentIndex(effect, l2Token, TEE_METADATA_DA_TAG);
   const log = effect.privateLogs[index];
   // The full payload must be emitted, otherwise we would read metadata from unauthenticated padding.
@@ -107,14 +107,21 @@ export async function extractMetadata(effect: TxEffect, l2Token: AztecAddress): 
       `Metadata DA log emits ${log.emittedLength} fields, need at least ${DA_PAYLOAD_OFFSET + METADATA_SERIALIZED_LEN}`,
     );
   }
-  const [pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, anchorBlockHash] = log.fields.slice(
+  const [pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, anchorBlockHash, registrationLeafIndex] = log.fields.slice(
     DA_PAYLOAD_OFFSET,
     DA_PAYLOAD_OFFSET + METADATA_SERIALIZED_LEN,
   );
   for (const half of [pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo]) {
     assertCanonicalKeyHalf(half);
   }
-  return new TEEMetadata(pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, new BlockHash(anchorBlockHash));
+  return new TEEMetadata(
+    pubKeyXHi,
+    pubKeyXLo,
+    pubKeyYHi,
+    pubKeyYLo,
+    new BlockHash(anchorBlockHash),
+    registrationLeafIndex,
+  );
 }
 
 /**

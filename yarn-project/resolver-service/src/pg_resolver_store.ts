@@ -1,6 +1,6 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { createLogger } from '@aztec/foundation/log';
-import type { TxHash } from '@aztec/stdlib/tx';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { createLogger } from '@aztec-labs/foundation/log';
+import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 

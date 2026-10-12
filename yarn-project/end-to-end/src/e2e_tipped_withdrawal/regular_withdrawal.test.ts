@@ -1,7 +1,7 @@
-import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import type { TxReceipt } from '@aztec/stdlib/tx';
+import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import type { TxReceipt } from '@aztec-labs/stdlib/tx';
 
 import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
 
@@ -52,15 +52,7 @@ describe('Regular withdrawal', () => {
     );
     const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, RELAYER_TIP, PROVER_TIP);
     const effect = await rollupSetup.context.aztecNode.getTxEffect(initiation.receipt.txHash);
-    const messageHash = computeWithdrawMessageHash(
-      {
-        l2Portal: portal.contract.address,
-        l1Portal: portal.portal.address,
-        rollupVersion: await portal.portal.getRollupVersion(),
-        l1ChainId: portal.portal.getChainId(),
-      },
-      initiation.tokenOperation.withdrawals[0],
-    );
+    const messageHash = computeWithdrawMessageHash(portal.portalDomain, initiation.tokenOperation.withdrawals[0]);
     expect(effect?.data.l2ToL1Msgs.map(message => message.toString())).toContain(messageHash.toString());
     await rollupSetup.waitForReceiptProven(initiation.receipt);
     receipt = initiation.receipt;

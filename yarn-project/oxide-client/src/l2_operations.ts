@@ -1,21 +1,21 @@
-import type { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import type { AuthWitness } from '@aztec/aztec.js/authorization';
+import type { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import type { AuthWitness } from '@aztec-labs/aztec.js/authorization';
 import {
   BatchCall,
   type Contract,
   type ContractFunctionInteraction,
   type WaitOpts,
   toSimulateOptions,
-} from '@aztec/aztec.js/contracts';
-import type { FeePaymentMethod } from '@aztec/aztec.js/fee';
-import { Fr } from '@aztec/aztec.js/fields';
-import type { Wallet } from '@aztec/aztec.js/wallet';
-import type { ContractArtifact } from '@aztec/stdlib/abi';
-import { Capsule, type SimulationStats, type TxReceipt } from '@aztec/stdlib/tx';
+} from '@aztec-labs/aztec.js/contracts';
+import type { FeePaymentMethod } from '@aztec-labs/aztec.js/fee';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import type { Wallet } from '@aztec-labs/aztec.js/wallet';
+import type { ContractArtifact } from '@aztec-labs/stdlib/abi';
+import { Capsule, type SimulationStats, type TxReceipt } from '@aztec-labs/stdlib/tx';
 
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { assertPlainWithdrawalTip, decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
-import type { SignTokenOperationOutput, SpentDeposit, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
+import type { SpentDeposit, TokenOperation } from '@oxide/oxide-lib/types.js';
 import { TEEMetadata } from '@oxide/oxide-lib/types.js';
 
 import {
@@ -36,6 +36,7 @@ import {
   buildTokenOperation,
   collectAccountingEffects,
 } from './token_operations_collector.js';
+import type { RegisteredSignTokenOperationOutput, RegisteredTeeSigner } from './types.js';
 
 /**
  * Wallet + node context shared across submissions.
@@ -87,7 +88,7 @@ export interface SubmitResult {
   /** Fully hydrated and signed operation for this token (notes, withdrawals, deposits, etc.). */
   tokenOperation: TokenOperation;
   /** TEE signatures, indexed in operation order. */
-  signOutput: SignTokenOperationOutput;
+  signOutput: RegisteredSignTokenOperationOutput;
   /** PXE timings + node-call stats for the simulation pass; populated when `collectStats` is set. */
   simulationStats?: SimulationStats;
 }
@@ -149,7 +150,7 @@ export async function submit(
   from: AztecAddress,
   args: {
     contract: Contract;
-    signer: TeeSigner;
+    signer: RegisteredTeeSigner;
     operations: Operation[];
     resolveSpendMetadata?: SpendMetadataResolver;
     resolveDepositSpendMetadata?: DepositSpendMetadataResolver;
@@ -166,8 +167,6 @@ export async function submit(
     /** Mining-wait options for the final send (timeout, poll interval). */
     wait?: WaitOpts;
     plainWithdrawalExecutor?: EthAddress;
-    fpcFundingCut?: bigint;
-    portalFrozen?: boolean;
   },
 ): Promise<SubmitResult> {
   const {
@@ -181,14 +180,12 @@ export async function submit(
     collectStats,
     wait,
     plainWithdrawalExecutor,
-    fpcFundingCut,
-    portalFrozen = false,
   } = args;
   if (operations.length === 0) {
     throw new Error('submit called with no operations');
   }
   const withdrawOps = operations.filter(isWithdrawOperation);
-  assertPlainWithdrawals(withdrawOps, { plainWithdrawalExecutor, fpcFundingCut, portalFrozen });
+  assertPlainWithdrawals(withdrawOps, { plainWithdrawalExecutor });
   const { wallet, chain } = ctx;
 
   // Per-op authwit nonces are fixed up front: the witness signs the exact call args, so the sim and real
@@ -276,6 +273,7 @@ export async function submit(
   const tokenOperation = await buildTokenOperation(
     chain,
     contract.address,
+    signer.teeRegistry,
     anchorBlockHeader,
     collected,
     spendMetadata,
@@ -341,7 +339,7 @@ export async function submit(
         buildTeeRequiredNullifiersCapsule(contract.address, requiredNullifiers),
         buildTeeMetadataCapsule(
           contract.address,
-          TEEMetadata.fromPublicKey(signer.publicKey, await tokenOperation.anchorBlockHeader.hash()),
+          TEEMetadata.fromPublicKey(signOutput.publicKey, anchorBlockHash, new Fr(signOutput.registrationLeafIndex)),
         ),
         buildTeeWithdrawalMessageHashesCapsule(contract.address, withdrawalMessageHashes),
       ],
@@ -376,22 +374,17 @@ export type PlainWithdrawalOperation = Pick<
  */
 export function assertPlainWithdrawals(
   withdrawals: PlainWithdrawalOperation[],
-  args: { plainWithdrawalExecutor?: EthAddress; fpcFundingCut?: bigint; portalFrozen?: boolean },
+  args: { plainWithdrawalExecutor?: EthAddress },
 ): void {
-  const { plainWithdrawalExecutor, fpcFundingCut, portalFrozen = false } = args;
+  const { plainWithdrawalExecutor } = args;
   for (const withdrawal of withdrawals) {
     if (!plainWithdrawalExecutor || !withdrawal.executor.equals(plainWithdrawalExecutor)) {
       continue;
-    }
-    if (fpcFundingCut === undefined) {
-      throw new Error('Plain withdrawals require the current Portal funding cut.');
     }
     assertPlainWithdrawalTip(
       withdrawal.amount,
       withdrawal.proverTip,
       decodePlainWithdrawalPayload(withdrawal.userPayload).relayerTip,
-      fpcFundingCut,
-      portalFrozen,
     );
   }
 }

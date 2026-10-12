@@ -1,4 +1,4 @@
-import type { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
+import type { Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
 
 import { type ExecutorCall, encodeExecutorCall } from '@oxide/l1-contracts';
 import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
@@ -28,7 +28,6 @@ export async function buildRefundFrozenNotesPortalCalldata(
   const { proof, finalization } = await buildFrozenNotesRefundProof(ctx.portal, {
     chain: ctx.chain,
     signer: ctx.signer,
-    l2Token: ctx.l2Token,
     archive,
     executor: args.executorCall.executor,
     userPayloadHash: getUserPayloadHash(args.executorCall.userPayload),
@@ -65,7 +64,6 @@ export async function buildRefundFrozenDepositPortalCalldata(
   const { proof, finalization } = await buildFrozenDepositRefundProof(ctx.portal, {
     chain: ctx.chain,
     signer: ctx.signer,
-    l2Token: ctx.l2Token,
     archive,
     executor: args.executorCall.executor,
     userPayloadHash: getUserPayloadHash(args.executorCall.userPayload),
@@ -96,7 +94,6 @@ export async function buildRefundUnprocessedDepositPortalCalldata(
     l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageLeafIndex: bigint;
-    inboxSiblingPath: Fr[];
   },
 ): Promise<Hex> {
   const archiveRoot = await ctx.portal.getFreezeArchive();
@@ -104,7 +101,6 @@ export async function buildRefundUnprocessedDepositPortalCalldata(
   const { proof, finalization } = await buildUnprocessedDepositRefundProof(ctx.portal, {
     chain: ctx.chain,
     signer: ctx.signer,
-    l2Token: ctx.l2Token,
     frozenArchive,
     executor: args.executorCall.executor,
     userPayloadHash: getUserPayloadHash(args.executorCall.userPayload),
@@ -121,7 +117,6 @@ export async function buildRefundUnprocessedDepositPortalCalldata(
     siloedNullifier: finalization.siloedNullifier.toString() as Hex,
     messageHash: finalization.messageHash.toString() as Hex,
     messageLeafIndex: args.messageLeafIndex,
-    inboxSiblingPath: args.inboxSiblingPath.map(s => s.toString() as Hex),
     proof: `0x${proof.toString('hex')}` as Hex,
     teeSignature: finalization.signature.toString() as Hex,
   };

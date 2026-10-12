@@ -10,6 +10,7 @@ import {METADATA_UPDATE_SWEEP_FEE} from "@periphery/UpdateMetadataSIPA.sol";
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
 import {IFPCFunder} from "@periphery/interfaces/IFPCFunder.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
+import {PortalFactory} from "@core/PortalFactory.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {IFeeJuicePortal} from "@aztec/core/interfaces/IFeeJuicePortal.sol";
@@ -30,10 +31,10 @@ contract DeployOxideTest is OxidePortalBase {
     deploy = new DeployOxideHarness();
     deploy.withEnv("OXIDE_OWNER", vm.toString(DEFAULT_SENDER));
     deploy.withEnv("OXIDE_TOKEN", vm.toString(address(underlying)));
-    deploy.withEnv("OXIDE_CERT_MANAGER", vm.toString(address(certManager)));
-    deploy.withEnv("OXIDE_NITRO_VALIDATOR", vm.toString(address(nitroValidator)));
+    deploy.withEnv("OXIDE_TEE_REGISTRY", vm.toString(address(teeRegistry)));
     deploy.withEnv("OXIDE_REGISTRY", vm.toString(address(registry)));
     deploy.withEnv("OXIDE_ROLLUP_VERSION", vm.toString(ROLLUP_VERSION));
+    deploy.withEnv("OXIDE_L2_TOKEN", vm.toString(L2_TOKEN));
     deploy.withEnv("OXIDE_NAME_REGISTRY", vm.toString(address(nameRegistry)));
     deploy.withEnv("OXIDE_SIPA_FACTORY", vm.toString(address(sipaFactory)));
     deploy.withEnv("OXIDE_PRICE_FEED", vm.toString(address(ethUsdFeed)));
@@ -46,14 +47,35 @@ contract DeployOxideTest is OxidePortalBase {
     sipaFactory.transferOwnership(DEFAULT_SENDER);
   }
 
+  function test_deployPortalFactoryPredictsThePortalThatRunDeploys() public {
+    (DeployOxideHarness deploy,) = _prepareRun();
+
+    (address portalFactory, address predictedPortal) = deploy.deployPortalFactory();
+    deploy.withEnv("OXIDE_PORTAL_FACTORY", vm.toString(portalFactory));
+    deploy.withEnv("OXIDE_PORTAL", vm.toString(predictedPortal));
+    DeployOxide.Deployment memory d = deploy.run();
+
+    assertEq(d.portalFactory, portalFactory);
+    assertEq(d.portal, predictedPortal);
+  }
+
+  function test_runRevertsWhenTheCapsChangedAfterThePrediction() public {
+    (DeployOxideHarness deploy,) = _prepareRun();
+    (address portalFactory, address predictedPortal) = deploy.deployPortalFactory();
+    deploy.withEnv("OXIDE_PORTAL_FACTORY", vm.toString(portalFactory));
+    deploy.withEnv("OXIDE_PORTAL", vm.toString(predictedPortal));
+    deploy.withEnv("OXIDE_GLOBAL_LIMIT", vm.toString(uint256(1e18)));
+
+    vm.expectPartialRevert(DeployOxide.DeployOxide__PortalMismatch.selector);
+    deploy.run();
+  }
+
   function test_runSetsDepositConfig() public {
     (DeployOxideHarness deploy, TestERC20 feeAsset) = _prepareRun();
 
-    DeployOxide.Deployment memory d = deploy.run();
+    DeployOxide.Deployment memory d = _run(deploy);
 
     assertEq(address(OxidePortal(d.portal).UNDERLYING()), address(underlying));
-    assertEq(OxidePortal(d.portal).FPC_FUNDER(), d.fpcFunder);
-    assertEq(OxidePortal(d.portal).FPC_FUNDING_CUT(), 10e16);
     assertEq(IFPCFunder(d.fpcFunder).L2_BENEFICIARY(), bytes32(uint256(0xFBC)));
     assertEq(address(IFPCFunder(d.fpcFunder).FEE_ASSET()), address(feeAsset));
     assertEq(address(IFPCFunder(d.fpcFunder).FEE_JUICE_PORTAL()), address(0xFEEB));
@@ -66,21 +88,44 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(overheadGas, 0);
     assertTrue(d.operationExecutor.code.length > 0);
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).ROLLUP()), address(rollup));
-    assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).PORTAL()), d.portal);
   }
 
-  function test_runMovesDepositSubsidyToPostDeployOwner() public {
+  function test_runRevertsWhenThePortalFactoryIsForAnotherRollupVersion() public {
+    (DeployOxideHarness deploy,) = _prepareRun();
+    (address portalFactory, address predictedPortal) = deploy.deployPortalFactory();
+    deploy.withEnv("OXIDE_PORTAL_FACTORY", vm.toString(portalFactory));
+    deploy.withEnv("OXIDE_PORTAL", vm.toString(predictedPortal));
+    vm.mockCall(portalFactory, abi.encodeWithSignature("ROLLUP_VERSION()"), abi.encode(ROLLUP_VERSION + 1));
+
+    vm.expectRevert(abi.encodeWithSelector(DeployOxide.DeployOxide__PortalFactoryMismatch.selector, portalFactory));
+    deploy.run();
+  }
+
+  function test_runRevertsWhenThePortalFactoryUsesAnotherTeeRegistry() public {
+    (DeployOxideHarness deploy,) = _prepareRun();
+    (address portalFactory, address predictedPortal) = deploy.deployPortalFactory();
+    deploy.withEnv("OXIDE_PORTAL_FACTORY", vm.toString(portalFactory));
+    deploy.withEnv("OXIDE_PORTAL", vm.toString(predictedPortal));
+    vm.mockCall(portalFactory, abi.encodeWithSignature("TEE_REGISTRY()"), abi.encode(address(0xDEAD)));
+
+    vm.expectRevert(abi.encodeWithSelector(DeployOxide.DeployOxide__PortalFactoryMismatch.selector, portalFactory));
+    deploy.run();
+  }
+
+  function test_runMovesOwnedContractsToPostDeployOwner() public {
     (DeployOxideHarness deploy,) = _prepareRun();
 
-    DeployOxide.Deployment memory kept = deploy.run();
+    DeployOxide.Deployment memory kept = _run(deploy);
     assertEq(DepositSubsidy(kept.depositSubsidy).owner(), DEFAULT_SENDER);
+    assertEq(PortalFactory(kept.portalFactory).owner(), DEFAULT_SENDER);
 
     address postDeployOwner = address(0xB0B);
     deploy.withEnv("OXIDE_POST_DEPLOY_OWNER", vm.toString(postDeployOwner));
-    DeployOxide.Deployment memory moved = deploy.run();
+    DeployOxide.Deployment memory moved = _run(deploy);
 
     DepositSubsidy depositSubsidy = DepositSubsidy(moved.depositSubsidy);
     assertEq(depositSubsidy.owner(), postDeployOwner);
+    assertEq(PortalFactory(moved.portalFactory).owner(), postDeployOwner);
     (uint128 approximateMinProfit,,,,) = depositSubsidy.$depositConfig();
     assertEq(approximateMinProfit, 0.1e18);
   }
@@ -89,7 +134,7 @@ contract DeployOxideTest is OxidePortalBase {
     (DeployOxideHarness deploy,) = _prepareRun();
     deploy.withEnv("OXIDE_DEPOSIT_MIN_CREDITED_AMOUNT", "5000000000000000000");
 
-    DeployOxide.Deployment memory d = deploy.run();
+    DeployOxide.Deployment memory d = _run(deploy);
 
     (,,, uint128 minCreditedAmount,) = DepositSubsidy(d.depositSubsidy).$depositConfig();
     assertEq(minCreditedAmount, 5e18);
@@ -99,7 +144,7 @@ contract DeployOxideTest is OxidePortalBase {
     (DeployOxideHarness deploy,) = _prepareRun();
     deploy.withEnv("OXIDE_DEPOSIT_OVERHEAD_GAS", "30000");
 
-    DeployOxide.Deployment memory d = deploy.run();
+    DeployOxide.Deployment memory d = _run(deploy);
 
     (,,,, uint128 storedOverheadGas) = DepositSubsidy(d.depositSubsidy).$depositConfig();
     assertEq(storedOverheadGas, 30_000);
@@ -108,7 +153,7 @@ contract DeployOxideTest is OxidePortalBase {
   function test_runBlessesIntentImplementationsAgainstTheVersionsPortal() public {
     (DeployOxideHarness deploy,) = _prepareRun();
 
-    DeployOxide.Deployment memory d = deploy.run();
+    DeployOxide.Deployment memory d = _run(deploy);
 
     assertTrue(sipaFactory.intentOf(d.depositSIPAImplementation) == SIPABase.Intent.Deposit);
     assertTrue(sipaFactory.intentOf(d.registrationSIPAImplementation) == SIPABase.Intent.Registration);
@@ -130,14 +175,14 @@ contract DeployOxideTest is OxidePortalBase {
   function test_runWiresPortalSubsidyAndSubmitter() public {
     (DeployOxideHarness deploy,) = _prepareRun();
 
-    DeployOxide.Deployment memory d = deploy.run();
+    DeployOxide.Deployment memory d = _run(deploy);
 
     assertEq(address(SIPABase(d.depositSIPAImplementation).UNDERLYING()), address(underlying));
     assertEq(address(RegistrationSIPA(d.registrationSIPAImplementation).NAME_REGISTRY()), address(nameRegistry));
     assertEq(OxidePortal(d.portal).ROLLUP_VERSION(), ROLLUP_VERSION);
+    assertEq(OxidePortal(d.portal).L2_TOKEN(), L2_TOKEN);
     assertEq(DepositSubsidy(d.depositSubsidy).PORTAL(), d.portal);
     assertEq(address(DepositSubsidy(d.depositSubsidy).SIPA_FACTORY()), address(sipaFactory));
-    assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).PORTAL()), d.portal);
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).ROLLUP()), address(rollup));
     assertEq(PlainWithdrawalExecutor(d.plainWithdrawalExecutor).PORTAL(), d.portal);
     assertEq(address(PlainWithdrawalExecutor(d.plainWithdrawalExecutor).ASSET()), address(underlying));
@@ -154,5 +199,12 @@ contract DeployOxideTest is OxidePortalBase {
     deploy.withEnv("OXIDE_DEPLOY_TOKEN", "true");
     (token,,) = deploy.deployVersionIndependentContracts();
     assertTrue(token.code.length > 0);
+  }
+
+  function _run(DeployOxideHarness _deploy) internal returns (DeployOxide.Deployment memory) {
+    (address portalFactory, address predictedPortal) = _deploy.deployPortalFactory();
+    _deploy.withEnv("OXIDE_PORTAL_FACTORY", vm.toString(portalFactory));
+    _deploy.withEnv("OXIDE_PORTAL", vm.toString(predictedPortal));
+    return _deploy.run();
   }
 }

@@ -1,12 +1,12 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import type { Contract } from '@aztec/aztec.js/contracts';
-import { Fr } from '@aztec/aztec.js/fields';
-import { ARCHIVE_HEIGHT, MAX_NOTE_HASH_READ_REQUESTS_PER_CALL } from '@aztec/constants';
-import type { EthAddress } from '@aztec/foundation/eth-address';
-import { createLogger } from '@aztec/foundation/log';
-import type { Tuple } from '@aztec/foundation/serialize';
-import type { BlockHash } from '@aztec/stdlib/block';
-import { MerkleTreeId, type NullifierMembershipWitness } from '@aztec/stdlib/trees';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import type { Contract } from '@aztec-labs/aztec.js/contracts';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { ARCHIVE_HEIGHT, MAX_NOTE_HASH_READ_REQUESTS_PER_CALL } from '@aztec-labs/constants';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { createLogger } from '@aztec-labs/foundation/log';
+import type { Tuple } from '@aztec-labs/foundation/serialize';
+import type { BlockHash } from '@aztec-labs/stdlib/block';
+import { MerkleTreeId, type NullifierMembershipWitness } from '@aztec-labs/stdlib/trees';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { computeNoteNullifier } from '@oxide/oxide-lib/hash.js';
@@ -106,7 +106,6 @@ export async function buildFrozenNotesRefundProof(
   args: {
     chain: ChainDataSource;
     signer: TeeSigner;
-    l2Token: AztecAddress;
     archive: ArchiveRef;
     executor: EthAddress;
     notes: NullificationEffectData[];
@@ -124,6 +123,8 @@ export async function buildFrozenNotesRefundProof(
   if (args.notes.length > MAX_FROZEN_NOTES_PER_REFUND) {
     throw new PermanentError(`Cannot withdraw more than ${MAX_FROZEN_NOTES_PER_REFUND} notes in a single proof`);
   }
+
+  const portalDomain = await portal.getPortalDomain();
 
   const derived = await deriveRefundOwnerAddress(args.owner);
   if (!derived.equals(args.owner.address)) {
@@ -149,7 +150,8 @@ export async function buildFrozenNotesRefundProof(
   }
   const { spentNotes, anchorBlockHeader: frozenTip } = await buildTokenOperation(
     args.chain,
-    args.l2Token,
+    portalDomain.l2Token,
+    portalDomain.teeRegistry,
     args.archive.checkpointEndBlockHeader,
     { nullifiedNotes: args.notes, createdNotes: [], squashedTransientNotes: [], withdrawals: [], deposits: [] },
     spendMetadata,
@@ -158,7 +160,7 @@ export async function buildFrozenNotesRefundProof(
 
   const noteNullifiers = await Promise.all(
     args.notes.map((note, i) =>
-      computeNoteNullifier(note.provenNoteHash, args.l2Token, spendMetadata[i]!.masterNullifierHidingKey),
+      computeNoteNullifier(note.provenNoteHash, portalDomain.l2Token, spendMetadata[i]!.masterNullifierHidingKey),
     ),
   );
   const lowNullifierMembershipWitnesses = await Promise.all(
@@ -175,8 +177,8 @@ export async function buildFrozenNotesRefundProof(
     }),
   );
 
-  const frozenTipMembershipWitness = await args.chain.getBlockHashMembershipWitness(
-    args.archive.witnessReferenceBlockNumber,
+  const frozenTipMembershipWitness = await args.chain.getBlockHashMembershipWitnessAtArchive(
+    { archive: args.archive.root },
     frozenTipHash,
   );
   if (!frozenTipMembershipWitness) {
@@ -215,10 +217,10 @@ export async function buildFrozenNotesRefundProof(
   logger.info(`Generating real refund Noir proof (${spentNotes.length} active notes)`);
   const { proof, publicInputs } = await generateFrozenNotesRefundProof(
     {
-      chainId: portal.getChainId(),
-      rollupVersion: await portal.getRollupVersion(),
-      l1Portal: portal.address,
-      l2Token: args.l2Token,
+      chainId: portalDomain.l1ChainId,
+      rollupVersion: portalDomain.rollupVersion,
+      l1Portal: portalDomain.l1Portal,
+      l2Token: portalDomain.l2Token,
       frozenArchiveRoot,
       amount,
       userPayloadHash: args.userPayloadHash,

@@ -1,5 +1,5 @@
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import type { EthAddress } from '@aztec/foundation/eth-address';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { TestERC20Abi } from '@oxide/l1-contracts';
 import type { PendingL1Operation } from '@oxide/oxide-relayer';

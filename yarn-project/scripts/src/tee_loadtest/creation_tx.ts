@@ -1,13 +1,13 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import { PRIVATE_LOG_SIZE_IN_FIELDS } from '@aztec/constants';
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { padArrayEnd } from '@aztec/foundation/collection';
-import { RevertCode } from '@aztec/stdlib/avm';
-import type { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { BlockHash } from '@aztec/stdlib/block';
-import { computeL2ToL1MessageHash, computeNoteHashNonce, computeUniqueNoteHash } from '@aztec/stdlib/hash';
-import { PrivateLog, SiloedTag, Tag } from '@aztec/stdlib/logs';
-import { TxEffect, TxHash } from '@aztec/stdlib/tx';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { PRIVATE_LOG_SIZE_IN_FIELDS } from '@aztec-labs/constants';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { padArrayEnd } from '@aztec-labs/foundation/collection';
+import { RevertCode } from '@aztec-labs/stdlib/avm';
+import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { BlockHash } from '@aztec-labs/stdlib/block';
+import { computeL2ToL1MessageHash, computeNoteHashNonce, computeUniqueNoteHash } from '@aztec-labs/stdlib/hash';
+import { PrivateLog, SiloedTag, Tag } from '@aztec-labs/stdlib/logs';
+import { TxEffect, TxHash } from '@aztec-labs/stdlib/tx';
 
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import { computeSiloedNoteHash } from '@oxide/oxide-lib/hash.js';
@@ -19,7 +19,7 @@ import {
 import {
   type K1NoteSignature,
   type OutboxWithdrawal,
-  type PortalContext,
+  type PortalDomain,
   type SecpPublicKey,
   splitSecpCoord,
 } from '@oxide/oxide-lib/types.js';
@@ -28,6 +28,8 @@ import { Secp256k1Signer, publicKeyFromPrivateKey } from '@oxide/tee-enclave/lib
 import { k1SignatureToK1NoteSignature } from '@oxide/tee-enclave/signer.js';
 
 import type { SyntheticOwner } from './accounts.js';
+
+export const CREATION_TEE_REGISTRATION_LEAF_INDEX = 0n;
 
 /** The secp256k1 identity playing "the TEE that signed the creation operation" in fabricated history. */
 export class CreationTee {
@@ -74,8 +76,8 @@ export interface CreationTx {
 
 const DA_PAYLOAD_FIELDS_PER_LOG = PRIVATE_LOG_SIZE_IN_FIELDS - 1;
 
-async function daLog(tag: bigint, payload: Fr[], l2Portal: AztecAddress): Promise<PrivateLog> {
-  const siloedTag = (await SiloedTag.computeFromTagAndApp(new Tag(new Fr(tag)), l2Portal)).value;
+async function daLog(tag: bigint, payload: Fr[], l2Token: AztecAddress): Promise<PrivateLog> {
+  const siloedTag = (await SiloedTag.computeFromTagAndApp(new Tag(new Fr(tag)), l2Token)).value;
   const fields = [siloedTag, ...payload];
   return PrivateLog.from({
     fields: padArrayEnd(fields, Fr.ZERO, PRIVATE_LOG_SIZE_IN_FIELDS),
@@ -89,7 +91,7 @@ async function daLog(tag: bigint, payload: Fr[], l2Portal: AztecAddress): Promis
  * The metadata anchors to `metadataAnchorHash`, which the history builder places in the anchor block's archive.
  */
 export async function buildCreationTx(args: {
-  portal: PortalContext;
+  portal: PortalDomain;
   creationTee: CreationTee;
   metadataAnchorHash: Fr;
   /** Owner of every note the tx creates. */
@@ -99,11 +101,11 @@ export async function buildCreationTx(args: {
   withdrawals?: OutboxWithdrawal[];
 }): Promise<CreationTx> {
   const { portal, creationTee, metadataAnchorHash, owner } = args;
-  const l2Portal = portal.l2Portal;
+  const l2Token = portal.l2Token;
   const requestedWithdrawals = args.withdrawals ?? [];
   const withdrawalMessageHashes = requestedWithdrawals.map(w =>
     computeL2ToL1MessageHash({
-      l2Sender: portal.l2Portal,
+      l2Sender: portal.l2Token,
       l1Recipient: portal.l1Portal,
       content: getWithdrawContentHash(w.executor, w.userPayloadHash, w.amount, w.proverTip, w.randomness),
       rollupVersion: new Fr(portal.rollupVersion),
@@ -118,7 +120,7 @@ export async function buildCreationTx(args: {
         amount,
         owner: owner.completeAddress.address,
         randomness,
-        l2Portal,
+        l2Token,
       });
       return { owner, amount: new Fr(amount), randomness, siloedNoteHash };
     }),
@@ -134,12 +136,18 @@ export async function buildCreationTx(args: {
 
   const x = splitSecpCoord(creationTee.publicKey.x);
   const y = splitSecpCoord(creationTee.publicKey.y);
-  const privateLogs = [await daLog(TEE_METADATA_DA_TAG, [x.hi, x.lo, y.hi, y.lo, metadataAnchorHash], l2Portal)];
+  const privateLogs = [
+    await daLog(
+      TEE_METADATA_DA_TAG,
+      [x.hi, x.lo, y.hi, y.lo, metadataAnchorHash, new Fr(CREATION_TEE_REGISTRATION_LEAF_INDEX)],
+      l2Token,
+    ),
+  ];
   for (let i = 0; i < siloedNoteHashes.length; i += DA_PAYLOAD_FIELDS_PER_LOG) {
-    privateLogs.push(await daLog(TEE_NOTES_DA_TAG, siloedNoteHashes.slice(i, i + DA_PAYLOAD_FIELDS_PER_LOG), l2Portal));
+    privateLogs.push(await daLog(TEE_NOTES_DA_TAG, siloedNoteHashes.slice(i, i + DA_PAYLOAD_FIELDS_PER_LOG), l2Token));
   }
   if (withdrawalMessageHashes.length > 0) {
-    privateLogs.push(await daLog(TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG, withdrawalMessageHashes, l2Portal));
+    privateLogs.push(await daLog(TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG, withdrawalMessageHashes, l2Token));
   }
 
   const effect = new TxEffect(
@@ -157,7 +165,9 @@ export async function buildCreationTx(args: {
 
   const digestInput = {
     anchorBlockHash: new BlockHash(metadataAnchorHash),
-    tokenAddress: l2Portal,
+    tokenAddress: l2Token,
+    l1Portal: portal.l1Portal,
+    teeRegistry: portal.teeRegistry,
     requiredNullifiers: [],
     siloedNoteHashes,
     withdrawalMessageHashes,

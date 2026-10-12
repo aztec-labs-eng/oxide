@@ -1,11 +1,11 @@
-import { getSchnorrAccountContractAddress } from '@aztec/accounts/schnorr';
-import { NO_FROM } from '@aztec/aztec.js/account';
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { getPublicEvents } from '@aztec/aztec.js/events';
-import { Fr } from '@aztec/aztec.js/fields';
-import { BlockNumber } from '@aztec/foundation/branded-types';
-import { retryUntil } from '@aztec/foundation/retry';
-import type { TxHash } from '@aztec/stdlib/tx';
+import { getSchnorrAccountContractAddress } from '@aztec-labs/accounts/schnorr';
+import { NO_FROM } from '@aztec-labs/aztec.js/account';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { getPublicEvents } from '@aztec-labs/aztec.js/events';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { BlockNumber } from '@aztec-labs/foundation/branded-types';
+import { retryUntil } from '@aztec-labs/foundation/retry';
+import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import {
   MULTICALL3_ADDRESS,
@@ -20,8 +20,8 @@ import {
   predictSIPA,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
-import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
+import { publishOxideToken } from '@oxide/oxide-client/token.js';
 import {
   type BroadcastL1Operation,
   extractL1Operations,
@@ -64,6 +64,7 @@ import {
   startAztecNodeRpcServer,
   stopAztecNodeRpcServer,
 } from './test_utils/aztec_node_rpc.js';
+import { TX_AMOUNT_CAP } from './test_utils/portal/portal_factory.js';
 import {
   ADDR_RESOLVER_ABI,
   CIRCUIT_RESOLVER_PRIVATE_KEY,
@@ -163,22 +164,27 @@ describe('resolver service e2e', () => {
       }));
 
     // The resolver emits the private SIPA event from the portal's L2 token in the sweep broadcast transaction.
-    const { contract: l2Token } = await OxideTokenContract.deploy(
+    const l2Token = await publishOxideToken(
       ctx.wallet,
-      EthAddress.fromString(portalAddress),
-      'Oxide Test                     ',
-      'OXT                            ',
-      18,
-    ).send({ from: ctx.accounts[0] });
-    const setL2PortalHash = await deployerWallet.writeContract({
+      {
+        portal: EthAddress.fromString(portalAddress),
+        teeRegistry: EthAddress.ZERO,
+        name: 'Oxide Test',
+        symbol: 'OXT',
+        decimals: 18,
+        maxNoteAmount: TX_AMOUNT_CAP,
+      },
+      ctx.accounts[0],
+    );
+    const setL2TokenHash = await deployerWallet.writeContract({
       account: deployer,
       chain: foundry,
       address: portalAddress,
       abi: MockPortalAbi,
-      functionName: 'setL2Portal',
+      functionName: 'setL2Token',
       args: [l2Token.address.toString() as Hex],
     });
-    await publicClient.waitForTransactionReceipt({ hash: setL2PortalHash });
+    await publicClient.waitForTransactionReceipt({ hash: setL2TokenHash });
 
     // The deposit token a SIPA is funded with; the watcher scans its Transfer events.
     depositToken = await deployContract(deployerWallet, publicClient, TestERC20Abi, TestERC20Bytecode, [

@@ -1,16 +1,20 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import type { AztecNode, NodeInfo } from '@aztec/aztec.js/node';
-import { waitForNode } from '@aztec/aztec.js/node';
-import type { AccountManager } from '@aztec/aztec.js/wallet';
-import { createEthereumChain } from '@aztec/ethereum/chain';
-import { createExtendedL1Client } from '@aztec/ethereum/client';
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import type { AztecNode, NodeInfo } from '@aztec-labs/aztec.js/node';
+import { waitForNode } from '@aztec-labs/aztec.js/node';
+import type { AccountManager } from '@aztec-labs/aztec.js/wallet';
+import { createEthereumChain } from '@aztec-labs/ethereum/chain';
+import { createExtendedL1Client } from '@aztec-labs/ethereum/client';
+import { MULTI_CALL_3_ADDRESS } from '@aztec-labs/ethereum/contracts';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 
+import { OxidePortalAbi, TestERC20Abi } from '@oxide/l1-contracts';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
-import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
+import type { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
+import { registerOxideToken } from '@oxide/oxide-client/token.js';
+import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
-import type { TeeSigner } from '@oxide/oxide-lib/types.js';
+import type { OxideTokenImmutables } from '@oxide/oxide-lib/token_immutables.js';
 
 import * as accountStore from './account_store.js';
 import * as env from './env.js';
@@ -27,7 +31,7 @@ export interface ScriptContext {
   l1Client: ExtendedViemWalletClient;
   /** The alias accounts, passkey test accounts (see {@link loadAliasAccount}). */
   accounts: Record<string, AccountManager>;
-  teeSigner: TeeSigner;
+  teeSigner: RegisteredTeeSigner;
   /** OxidePortal handle (set when `portal: true`). */
   portal: OxidePortalContract;
   /** Oxide-token L2 contract registered with the wallet (set when `l2Token: true`). */
@@ -47,6 +51,8 @@ export interface SetupOptions {
   /** Register the selected L2 oxide-token contract with the wallet and expose it as `ctx.l2Token`. */
   l2Token?: boolean;
   l2TokenAddress?: AztecAddress;
+  /** The `TeeRegistry` the L2 token trusts. Defaults to `TEE_REGISTRY_ADDRESS`. */
+  teeRegistry?: EthAddress;
 }
 
 export async function setupContext(opts: SetupOptions = {}): Promise<ScriptContext> {
@@ -84,8 +90,9 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
 
   let l1Client: ExtendedViemWalletClient | undefined;
   // `portal` needs the L1 client; `tee` needs the portal (the signer validates its attestation
-  // against the on-chain binding). Auto-imply rather than make callers thread three flags.
-  if (opts.l1 || opts.portal || opts.tee) {
+  // against the portal's `TeeRegistry`); `l2Token` needs the portal (its immutables follow from it).
+  // Auto-imply rather than make callers thread four flags.
+  if (opts.l1 || opts.portal || opts.tee || opts.l2Token) {
     const ethHost = env.ethereumHost();
     const chain = createEthereumChain([ethHost], info.l1ChainId);
     l1Client = createExtendedL1Client([ethHost], env.l1PrivateKey(), withL1PriorityFee(chain.chainInfo));
@@ -93,27 +100,25 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
   }
 
   let portal: OxidePortalContract | undefined;
-  if (opts.portal || opts.tee) {
+  if (opts.portal || opts.tee || opts.l2Token) {
     const portalAddr = opts.portalAddress ?? env.portalAddress();
     portal = new OxidePortalContract(l1Client!, portalAddr);
     console.log(`L1 portal: ${portalAddr}`);
   }
 
-  let teeSigner: TeeSigner | undefined;
+  let teeSigner: RegisteredTeeSigner | undefined;
   if (opts.tee) {
-    teeSigner = await loadTeeSigner(portal!);
-    console.log(`TEE signer: eth=${teeSigner.ethAddress.toString()}`);
+    const fleetSigner = await loadTeeSigner(portal!);
+    console.log(`TEE signer: eth=${fleetSigner.enclave.ethAddress.toString()}`);
+    teeSigner = fleetSigner;
   }
 
   let l2Token: OxideTokenContract | undefined;
   if (opts.l2Token) {
     const l2TokenAddress = opts.l2TokenAddress ?? env.l2TokenAddress();
-    const l2TokenInstance = await node.getContract(l2TokenAddress);
-    if (!l2TokenInstance) {
-      throw new Error(`L2 token instance not registered at ${l2TokenAddress.toString()}`);
-    }
-    await wallet.registerContract(l2TokenInstance, OxideTokenContract.artifact);
-    l2Token = OxideTokenContract.at(l2TokenAddress, wallet);
+    const teeRegistry = opts.teeRegistry ?? EthAddress.fromString(env.teeRegistryAddress());
+    const immutables = await l2TokenImmutablesOf(l1Client!, portal!, teeRegistry);
+    l2Token = await registerOxideToken(wallet, immutables, l2TokenAddress);
     console.log(`L2 token: ${l2TokenAddress.toString()}`);
   }
 
@@ -178,4 +183,25 @@ export async function getOrCreateAccount(alias: string, ctx: FundingContext): Pr
     bridgeAmount: ALIAS_FEE_JUICE_BRIDGE_AMOUNT,
   });
   return account;
+}
+
+/** The L2 token's immutables, derived from its L1 portal and its `TeeRegistry`. */
+async function l2TokenImmutablesOf(
+  client: ExtendedViemWalletClient,
+  portal: OxidePortalContract,
+  teeRegistry: EthAddress,
+): Promise<OxideTokenImmutables> {
+  const underlying = (await portal.getUnderlying()).toString();
+  const erc20 = { address: underlying, abi: TestERC20Abi } as const;
+  const [name, symbol, decimals, maxNoteAmount] = await client.multicall({
+    contracts: [
+      { ...erc20, functionName: 'name' },
+      { ...erc20, functionName: 'symbol' },
+      { ...erc20, functionName: 'decimals' },
+      { address: portal.address.toString(), abi: OxidePortalAbi, functionName: 'TX_AMOUNT_CAP' },
+    ],
+    allowFailure: false,
+    multicallAddress: MULTI_CALL_3_ADDRESS,
+  });
+  return { portal: portal.address, teeRegistry, name, symbol, decimals, maxNoteAmount };
 }

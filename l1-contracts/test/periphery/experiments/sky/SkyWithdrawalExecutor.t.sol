@@ -70,7 +70,6 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     assertEq(sUsds.balanceOf(address(skyExecutor)), 0, "no shares are left behind");
     assertEq(usds.balanceOf(address(skyExecutor)), 0, "no usds is stranded");
     assertEq(dai.balanceOf(address(skyExecutor)), 0, "no dai is stranded");
-    assertEq(dai.balanceOf(FPC_FUNDER), 0, "the executor and the sUSDS portal take no cut");
   }
 
   function test_GivenARecordingSubsidy_WhenReleased_ThenTheSubsidyIsClaimedForTheTipRecipient() external {
@@ -226,8 +225,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
   function test_GivenASettlementInShares_WhenANestedOneStarts_ThenReverts() external {
     ReenteringSUsds hooked = new ReenteringSUsds(usds, address(this));
     usds.addMinter(address(hooked));
-    OxidePortal hookedPortal = _newPortal(address(hooked), 0);
-    _initializeAndRegister(hookedPortal, bytes32(uint256(0x4E57)));
+    OxidePortal hookedPortal = _newPortal(address(hooked), bytes32(uint256(0x4E57)));
     SkyRoute memory route = _skyRoute();
     route.sUsds = ISUsds(address(hooked));
     SkyWithdrawalExecutor hookedExecutor = new SkyWithdrawalExecutor(hookedPortal, route);
@@ -246,8 +244,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
 
   function test_GivenARefundThroughTheSkyExecutor_WhenRefunded_ThenItConvertsToDai() external {
     _fundSUsdsPortal(10e18);
-    vm.prank(OWNER);
-    sUsdsPortal.freeze();
+    _freezePortal(sUsdsPortal);
     frozenNotesRefundVerifier.setAcceptAll(true);
 
     sUsdsPortal.refundFrozenNotes(
@@ -393,7 +390,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     assertEq(dai.balanceOf(RELAYER), 1e18, "the release tip goes to the tip recipient");
     assertEq(dai.balanceOf(address(subsidy)), 2e18, "the escrow tip goes to the subsidy, which ran the escrow");
     assertEq(dai.balanceOf(escrow), 0, "the escrow is empty");
-    assertEq(dai.balanceOf(address(portal)) - portalBefore, 79e18 - 2e18 - DAI_PORTAL_CUT, "the user's move lands");
+    assertEq(dai.balanceOf(address(portal)) - portalBefore, 79e18 - 2e18, "the user's move lands");
   }
 
   function test_GivenASubsidyThatRunsAStakeEscrow_WhenTheSUsdsPortalReleases_ThenTheDepositIntoTheSamePortalSucceeds()
@@ -429,8 +426,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     _configureSkySubsidy(1e18);
     sUsds.setPricePerShare(1.25e18);
     _fundSUsdsPortal(10e18);
-    vm.prank(OWNER);
-    sUsdsPortal.freeze();
+    _freezePortal(sUsdsPortal);
     frozenNotesRefundVerifier.setAcceptAll(true);
     IOxidePortal.RefundFrozenNotesArgs memory args =
       _frozenNotesRefundArgs(sUsdsPortal, address(skyExecutor), 10e18, abi.encode(RECIPIENT, 1e18));
@@ -459,8 +455,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
       _skyWithdrawArgs(10e18, abi.encode(RECIPIENT, 1e18), abi.encode(RELAYER, address(0)));
     rollup.setCheckpoint(DEFAULT_CHECKPOINT_NUMBER + 1, bytes32(uint256(0xA12)), 3);
     rollup.setProvenCheckpointNumber(DEFAULT_CHECKPOINT_NUMBER + 1);
-    vm.prank(OWNER);
-    sUsdsPortal.freeze();
+    _freezePortal(sUsdsPortal);
     assertTrue(sUsdsPortal.$frozen());
     assertGt(sUsdsPortal.$freezeCheckpointNumber(), args.checkpointNumber, "the withdrawal is before the freeze");
     converter.setBroken(true);

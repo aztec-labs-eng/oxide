@@ -9,7 +9,7 @@ name: ci-e2e
 # download that artifact instead of re-running the ~3.5m bootstrap. The `e2e`
 # matrix fans the suite out one test file per runner. The e2e files are
 # independent: each boots its own anvil + in-process Aztec node through
-# `@aztec/end-to-end`'s `setup()` (or `startAnvil` for the suites without a
+# `@aztec-labs/end-to-end`'s `setup()` (or `startAnvil` for the suites without a
 # rollup) in `beforeAll`, so this is wall-clock parallelism without paying
 # bootstrap N times.
 
@@ -336,6 +336,7 @@ jobs:
           - e2e_across_bridge_on_withdraw
           - e2e_withdrawal_l1_operation_relayer/current_deployment
           - e2e_withdrawal_l1_operation_relayer/historical_deployment
+          - e2e_portal_version_relayer
           - e2e_relayer_floor
           - e2e_withdrawal_subsidy
           - e2e_epoch_proofs_relayer

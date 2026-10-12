@@ -1,5 +1,5 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
 
 import { fakeBroadcaster } from '@oxide/oxide-client/withdraw_escrows/test_helpers.js';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -21,7 +21,6 @@ async function skyArgs(): Promise<SkyEscrowWithdrawalArgs> {
     amount: 1_000n,
     withdrawalRelayerTip: 10n,
     proverTip: 0n,
-    fpcFundingCut: 0n,
     route: SkyRoute.Stake,
     recipientCommitment: Fr.random().toString(),
     recoveryAccount: EthAddress.random(),

@@ -46,6 +46,7 @@ const inputsFor = (withRelayer: boolean | object) => {
       ),
     },
     inputs: { fpcBeneficiary: address(0x30), registry: address(0x31) },
+    teeRegistry: { address: address(0x60) },
     l2: { token: { instance: { address: address(0x40) } }, broadcaster: { instance: { address: address(0x41) } } },
     config: {
       claimFpc: { salt: '0x01' },
@@ -65,6 +66,11 @@ const inputsFor = (withRelayer: boolean | object) => {
   } as unknown as Awaited<ReturnType<typeof addL2Resources>>;
   return runtimeInputs(context, label, l2);
 };
+
+test('runtime inputs carry the TeeRegistry address', async () => {
+  const { values } = await inputsFor(false);
+  expect(values['/oxide/staging/versions/v10/tee-registry']).toBe(address(0x60));
+});
 
 test('runtime inputs carry the relayer address and key only for a label with a relayer', async () => {
   const withRelayer = await inputsFor(true);

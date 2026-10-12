@@ -1,7 +1,7 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { createEthereumChain } from '@aztec/ethereum/chain';
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { createEthereumChain } from '@aztec-labs/ethereum/chain';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import * as env from '@oxide/deploy-lib/env.js';
@@ -26,7 +26,7 @@ import { type Hex, createPublicClient, http, keccak256 } from 'viem';
 
 import { deriveBootstrapKey } from './account_keys.js';
 
-/** Loads token's SIPA events and from that derives info about deposits and stores them in a capsule. */
+/** Loads token's SIPA events and from that derives info about deposits and stores them. */
 export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<void> {
   const { secret, address: recipient } = accountStore.load(alias);
 

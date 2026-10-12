@@ -1,11 +1,11 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import { DomainSeparator } from '@aztec/constants';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { EventSelector, FunctionSelector } from '@aztec/stdlib/abi';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { computeLogTag } from '@aztec/stdlib/hash';
-import { TxHash } from '@aztec/stdlib/tx';
-import type { Tx } from '@aztec/stdlib/tx';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { DomainSeparator } from '@aztec-labs/constants';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { EventSelector, FunctionSelector } from '@aztec-labs/stdlib/abi';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { computeLogTag } from '@aztec-labs/stdlib/hash';
+import { TxHash } from '@aztec-labs/stdlib/tx';
+import type { Tx } from '@aztec-labs/stdlib/tx';
 
 import { describe, expect, it, test } from '@jest/globals';
 

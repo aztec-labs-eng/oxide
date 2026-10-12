@@ -1,10 +1,10 @@
 // Passkey test accounts for the e2e suites. The refund circuits authorize a refund with the P-256 passkey the
 // account address commits to, so every account that holds notes or deposits in these suites is a
 // `PasskeyTestAccount` (see `noir-projects/passkey_test_account_contract`) instead of a Schnorr account.
-import type { InitialAccountData } from '@aztec/accounts/testing';
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { GrumpkinScalar } from '@aztec/aztec.js/fields';
-import type { EndToEndContext } from '@aztec/end-to-end/fixtures/utils.js';
+import type { InitialAccountData } from '@aztec-labs/accounts/testing';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import type { EndToEndContext } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
 import {
   PasskeyTestAccountContract,

@@ -1,5 +1,5 @@
-import { minBigint } from '@aztec/foundation/bigint';
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { minBigint } from '@aztec-labs/foundation/bigint';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';

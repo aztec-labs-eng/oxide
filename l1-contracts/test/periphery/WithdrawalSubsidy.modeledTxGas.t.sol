@@ -7,7 +7,6 @@ import {Outbox} from "@aztec/core/messagebridge/Outbox.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
-import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
 
 import {
   HonkVerifier as FrozenNotesHonkVerifier,
@@ -99,8 +98,6 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
   uint256 internal constant SUMCHECK_UNIVARIATES_OFFSET = 8 * 0x20 + 8 * 0x40;
   uint256 internal constant BATCHED_RELATION_PARTIAL_LENGTH = 8;
 
-  uint256 internal constant INBOX_SUBTREE_SIZE = 1 << Constants.L1_TO_L2_MSG_SUBTREE_HEIGHT;
-
   uint256 internal constant CHEAPEST_WITHDRAWAL_EPOCH = 2;
 
   address internal constant RELAYER = address(0x9E14);
@@ -110,7 +107,6 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
   }
 
   function setUp() public virtual override {
-    fpcFundingCut = 0.1 ether;
     super.setUp();
     underlying.mint(address(withdrawalSubsidy), 1_000_000 ether);
     vm.startPrank(OWNER);
@@ -131,11 +127,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     vm.txGasPrice(4 gwei);
   }
 
-  function test_GivenTheCheapestWithdrawal_ThenTheModelStaysUnderIt()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee")
-  {
+  function test_GivenTheCheapestWithdrawal_ThenTheModelStaysUnderIt() external givenTeeIsRegistered("tee") {
     _freezeAtCheapestWithdrawalEpoch();
     _withdrawChainCostAtDepth(1, 0, 2, 1 ether);
     _withdrawChainCostAtDepth(2, 1, 2, 1 ether);
@@ -144,13 +136,9 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     _assertModels(IExecutor.Flow.Withdrawal, "withdrawal", measured);
   }
 
-  function test_GivenTheCheapestFrozenNotesRefund_ThenTheModelStaysUnderIt()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee")
-  {
+  function test_GivenTheCheapestFrozenNotesRefund_ThenTheModelStaysUnderIt() external givenTeeIsRegistered("tee") {
     frozenNotesRefundVerifier.setAcceptAll(true);
-    _freezeAsOwner();
+    _freeze();
     _frozenNotesRefundChainCost(1, 10 ether);
     _frozenNotesRefundChainCost(2, 10 ether);
     uint256 measured =
@@ -159,13 +147,9 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     _assertModels(IExecutor.Flow.FrozenNotesRefund, "frozenNotesRefund", measured);
   }
 
-  function test_GivenTheCheapestFrozenDepositRefund_ThenTheModelStaysUnderIt()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee")
-  {
+  function test_GivenTheCheapestFrozenDepositRefund_ThenTheModelStaysUnderIt() external givenTeeIsRegistered("tee") {
     frozenDepositRefundVerifier.setAcceptAll(true);
-    _freezeAsOwner();
+    _freeze();
     _frozenDepositRefundChainCost(1, 10 ether);
     _frozenDepositRefundChainCost(2, 10 ether);
     uint256 measured =
@@ -176,11 +160,14 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
 
   function test_GivenTheCheapestUnprocessedDepositRefund_ThenTheModelStaysUnderIt()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee")
   {
     unprocessedDepositRefundVerifier.setAcceptAll(true);
-    _freezeAsOwner();
+    for (uint256 seed = 1; seed <= 4; seed++) {
+      (bytes32 messageHash, uint256 messageLeafIndex) = _unprocessedDepositMessage(seed);
+      _recordDeposit(messageHash, messageLeafIndex);
+    }
+    _freeze();
     _unprocessedDepositRefundChainCost(1, 10 ether);
     _unprocessedDepositRefundChainCost(2, 10 ether);
     uint256 measured =
@@ -234,7 +221,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     _setCheckpoint(CHEAPEST_WITHDRAWAL_EPOCH);
     vm.prank(address(rollup));
     wiredOutbox.insert(Epoch.wrap(CHEAPEST_WITHDRAWAL_EPOCH), 1, bytes32(uint256(1)));
-    _freezeAsOwner();
+    _freeze();
   }
 
   function _withdrawChainCostAtDepth(uint256 _seed, uint256 _leafIndex, uint256 _depth, uint256 _amount)
@@ -344,9 +331,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     _syncPayloadHash(p);
 
     bytes32 siloedNullifier = keccak256(abi.encode("unprocessedNullifier", _seed));
-    bytes32 messageHash = keccak256(abi.encode("unprocessedMessage", _seed));
-    uint256 messageLeafIndex = 5000 + _seed;
-    bytes32[] memory inboxSiblingPath = _primeInbox(messageHash, messageLeafIndex);
+    (bytes32 messageHash, uint256 messageLeafIndex) = _unprocessedDepositMessage(_seed);
 
     (bytes memory proof,) = _fixtureProof("unprocessed_deposit_refund");
     underlying.mint(address(portal), p.amount);
@@ -361,7 +346,6 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
           siloedNullifier: siloedNullifier,
           messageHash: messageHash,
           messageLeafIndex: messageLeafIndex,
-          inboxSiblingPath: inboxSiblingPath,
           proof: proof,
           teeSignature: _signTee(
             teePk, _unprocessedDepositRefundFinalDigest(p, messageHash, messageLeafIndex, siloedNullifier)
@@ -371,19 +355,13 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     return _chainCostOfPortalCall(callData, recipient);
   }
 
-  function _primeInbox(bytes32 _messageHash, uint256 _messageLeafIndex) internal returns (bytes32[] memory path) {
-    uint256 checkpointNumber = (_messageLeafIndex / INBOX_SUBTREE_SIZE) + Constants.INITIAL_CHECKPOINT_NUMBER;
-    uint256 subtreeIndex = _messageLeafIndex % INBOX_SUBTREE_SIZE;
-    path = _pathOfLength(Constants.L1_TO_L2_MSG_SUBTREE_HEIGHT);
-
-    bytes32 node = _messageHash;
-    for (uint256 i = 0; i < path.length; i++) {
-      node = ((subtreeIndex >> i) & 1) == 1
-        ? Hash.sha256ToField(bytes.concat(path[i], node))
-        : Hash.sha256ToField(bytes.concat(node, path[i]));
-    }
-    inbox.setRoot(checkpointNumber, node);
-    inbox.setInProgress(uint64(checkpointNumber + 1));
+  function _unprocessedDepositMessage(uint256 _seed)
+    internal
+    pure
+    returns (bytes32 messageHash, uint256 messageLeafIndex)
+  {
+    messageHash = keccak256(abi.encode("unprocessedMessage", _seed));
+    messageLeafIndex = 5000 + _seed;
   }
 
   function _chainCostOfPortalCall(bytes memory _callData, address _recipient) internal returns (uint256) {
@@ -400,6 +378,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
   function _coolEveryAccountARelayerTouches(address _recipient) internal {
     address[10] memory touched = [
       address(portal),
+      address(teeRegistry),
       address(underlying),
       address(wiredOutbox),
       address(wiredInbox),
@@ -407,7 +386,6 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
       address(plainWithdrawalExecutor),
       address(withdrawalSubsidy),
       RELAYER,
-      FPC_FUNDER,
       _recipient
     ];
     for (uint256 i = 0; i < touched.length; i++) {

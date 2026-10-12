@@ -59,7 +59,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
 
   function setUp() public virtual override {
     super.setUp();
-    _initialize();
 
     (regDomainOwner, regDomainOwnerKey) = makeAddrAndKey("regDomainOwner");
     vm.prank(OWNER);

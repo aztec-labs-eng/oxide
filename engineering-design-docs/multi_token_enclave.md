@@ -40,6 +40,10 @@ A **version** is one deployment set: a `TeeRegistry` with its PCR0 (a registry c
 
 A factory implies the complete map from L1 asset to L2 token and portal (see Token deployment), so there is nothing to curate inside a version. The only choice is which version to follow. Each account records a **factory choice**, and the app sets the default for new and unregistered accounts. A new choice changes where future deposits go.
 
+### Deposit addresses
+
+The `ForwardingTable` lists the tokens that a user's deposit address accepts, with the portal, the tip and the deposit fee of each token. One deposit address then accepts every listed token. See [ForwardingTable](./l1_user_account_management.md#forwardingtable).
+
 ---
 
 ## Flows

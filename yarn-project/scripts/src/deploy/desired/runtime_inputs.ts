@@ -16,6 +16,7 @@ export async function runtimeInputs(
   const values = Object.fromEntries(
     Object.entries({
       portal: a.portal,
+      'tee-registry': label.teeRegistry.address,
       'operation-executor': a.operationExecutor,
       'first-prover-proof-submitter': a.firstProverProofSubmitter,
       'deposit-sipa-implementation': a.depositSIPAImplementation,

@@ -1,4 +1,4 @@
-import { createEthereumChain } from '@aztec/ethereum/chain';
+import { createEthereumChain } from '@aztec-labs/ethereum/chain';
 
 import * as env from '@oxide/deploy-lib/env.js';
 import { resolveName } from '@oxide/l1-contracts';

@@ -1,8 +1,8 @@
-import type { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import type { Fr } from '@aztec/aztec.js/fields';
-import { MAX_L2_TO_L1_MSGS_PER_TX } from '@aztec/constants';
-import type { BlockHash } from '@aztec/stdlib/block';
-import type { TxEffect, TxHash } from '@aztec/stdlib/tx';
+import type { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import type { Fr } from '@aztec-labs/aztec.js/fields';
+import { MAX_L2_TO_L1_MSGS_PER_TX } from '@aztec-labs/constants';
+import type { BlockHash } from '@aztec-labs/stdlib/block';
+import type { TxEffect, TxHash } from '@aztec-labs/stdlib/tx';
 
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
@@ -45,7 +45,7 @@ export function extractWithdrawalMessages(effect: TxEffect, siloedTag: Fr): Publ
 export async function fetchPublishedWithdrawals(
   chain: ChainDataSource,
   txHash: TxHash,
-  l2Portal: AztecAddress,
+  l2Token: AztecAddress,
 ): Promise<{ withdrawals: PublishedWithdrawal[]; anchorBlockHash: BlockHash }> {
   const indexedTxEffect = await chain.getTxEffect(txHash);
   if (!indexedTxEffect) {
@@ -53,10 +53,10 @@ export async function fetchPublishedWithdrawals(
   }
   const effect = indexedTxEffect.data;
 
-  const withdrawals = extractWithdrawalMessages(effect, await computeSiloedWithdrawalTag(l2Portal));
+  const withdrawals = extractWithdrawalMessages(effect, await computeSiloedWithdrawalTag(l2Token));
   let metadata;
   try {
-    metadata = await extractMetadata(effect, l2Portal);
+    metadata = await extractMetadata(effect, l2Token);
   } catch (error) {
     // The metadata DA log is part of the immutable tx effect; failing to decode it can never become valid.
     throw new PermanentError(`Failed to extract metadata from tx ${txHash}: ${error}`);

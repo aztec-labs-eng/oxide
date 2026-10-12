@@ -1,5 +1,5 @@
-import { type EnvVar, enumConfigHelper, getValueFromEnvWithFallback } from '@aztec/foundation/config';
-import { schemas } from '@aztec/foundation/schemas';
+import { type EnvVar, enumConfigHelper, getValueFromEnvWithFallback } from '@aztec-labs/foundation/config';
+import { schemas } from '@aztec-labs/foundation/schemas';
 
 import { OFAC_SDN_LIST_URL } from '@oxide/watcher-lib/sanctions';
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {SafeCast} from "@oz/utils/math/SafeCast.sol";
 import {OxideScript} from "./OxideScript.sol";
 import {console} from "forge-std/console.sol";
 
@@ -16,12 +17,13 @@ import {UpdateMetadataSIPA, METADATA_UPDATE_SWEEP_FEE} from "@periphery/UpdateMe
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
+import {PortalFactory} from "@core/PortalFactory.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
+import {ITeeRegistry} from "@core/interfaces/ITeeRegistry.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {CertManager} from "@core/lib/CertManager.sol";
 import {NitroValidator} from "@core/lib/NitroValidator.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
-import {INitroValidator} from "@core/lib/TEERegistrationLib.sol";
 
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
@@ -34,7 +36,12 @@ import {HonkVerifier as FrozenNotesRefundVerifier} from "@generated/FrozenNotesR
 import {HonkVerifier as FrozenDepositRefundVerifier} from "@generated/FrozenDepositRefundVerifier.sol";
 import {HonkVerifier as UnprocessedDepositRefundVerifier} from "@generated/UnprocessedDepositRefundVerifier.sol";
 
+uint256 constant DEFAULT_TX_AMOUNT_CAP = 2583e18;
+
 contract DeployOxide is OxideScript {
+  error DeployOxide__PortalMismatch(address portal, address predictedPortal);
+  error DeployOxide__PortalFactoryMismatch(address portalFactory);
+
   function deployVersionIndependentContracts()
     external
     returns (address token, address certManager, address nitroValidator)
@@ -59,37 +66,36 @@ contract DeployOxide is OxideScript {
     address owner;
     address postDeployOwner;
     IERC20 token;
-    ICertManager certManager;
-    INitroValidator nitroValidator;
+    ITeeRegistry teeRegistry;
     IRegistry registry;
     uint256 rollupVersion;
     address nameRegistry;
     address sipaFactory;
+    uint128 txAmountCap;
     uint256 rate;
     uint256 globalLimit;
     AggregatorV3Interface priceFeed;
     bytes32 fpcBeneficiary;
-    uint256 fpcFundingCut;
   }
 
   function _readInputs() internal view returns (PortalInputs memory i) {
     i.owner = _envOr("OXIDE_OWNER", address(0xA11CE));
     i.postDeployOwner = _envOr("OXIDE_POST_DEPLOY_OWNER", i.owner);
     i.token = IERC20(_envOr("OXIDE_TOKEN", address(0x70CE)));
-    i.certManager = ICertManager(_envOr("OXIDE_CERT_MANAGER", address(0xCE27)));
-    i.nitroValidator = INitroValidator(_envOr("OXIDE_NITRO_VALIDATOR", address(0x07A1)));
+    i.teeRegistry = ITeeRegistry(_envAddress("OXIDE_TEE_REGISTRY"));
     i.registry = IRegistry(_envAddress("OXIDE_REGISTRY"));
     i.rollupVersion = _envUint("OXIDE_ROLLUP_VERSION");
     i.nameRegistry = _envAddress("OXIDE_NAME_REGISTRY");
     i.sipaFactory = _envAddress("OXIDE_SIPA_FACTORY");
+    i.txAmountCap = SafeCast.toUint128(_envOr("OXIDE_TX_AMOUNT_CAP", DEFAULT_TX_AMOUNT_CAP));
     i.rate = _envOr("OXIDE_RATE", uint256(50_000e18) / 86_400);
     i.globalLimit = _envOr("OXIDE_GLOBAL_LIMIT", uint256(50_000e18));
     i.priceFeed = AggregatorV3Interface(_envAddress("OXIDE_PRICE_FEED"));
     i.fpcBeneficiary = _envBytes32("OXIDE_FPC_BENEFICIARY");
-    i.fpcFundingCut = _envOr("OXIDE_FPC_FUNDING_CUT", uint256(10e16));
   }
 
   struct Deployment {
+    address portalFactory;
     address portal;
     address depositSubsidy;
     address frozenNotes;
@@ -104,37 +110,56 @@ contract DeployOxide is OxideScript {
     address updateMetadataSIPAImplementation;
   }
 
+  function deployPortalFactory() external returns (address portalFactory, address predictedPortal) {
+    PortalInputs memory i = _readInputs();
+
+    vm.startBroadcast();
+    PortalFactory factory = new PortalFactory(
+      i.owner,
+      i.teeRegistry,
+      i.registry,
+      i.rollupVersion,
+      OxidePortal.RefundVerifiers({
+        frozenNotes: IVerifier(address(new FrozenNotesRefundVerifier())),
+        frozenDeposit: IVerifier(address(new FrozenDepositRefundVerifier())),
+        unprocessedDeposit: IVerifier(address(new UnprocessedDepositRefundVerifier()))
+      })
+    );
+    vm.stopBroadcast();
+
+    portalFactory = address(factory);
+    predictedPortal = factory.predictPortalAddress(i.token, _caps(i));
+    console.log("PortalFactory                    ", portalFactory);
+    console.log("OxidePortal (predicted)          ", predictedPortal);
+  }
+
   function run() external returns (Deployment memory d) {
     PortalInputs memory i = _readInputs();
+    PortalFactory portalFactory = PortalFactory(_envAddress("OXIDE_PORTAL_FACTORY"));
+    require(
+      address(portalFactory.REGISTRY()) == address(i.registry) && portalFactory.ROLLUP_VERSION() == i.rollupVersion
+        && address(portalFactory.TEE_REGISTRY()) == address(i.teeRegistry),
+      DeployOxide__PortalFactoryMismatch(address(portalFactory))
+    );
+    address predictedPortal = _envAddress("OXIDE_PORTAL");
+    address portal = portalFactory.predictPortalAddress(i.token, _caps(i));
+    require(portal == predictedPortal, DeployOxide__PortalMismatch(portal, predictedPortal));
 
     IRollup rollup = IRollup(address(i.registry.getRollup(i.rollupVersion)));
 
     vm.startBroadcast();
 
     d.operationExecutor = address(new OperationExecutor());
-    d.frozenNotes = address(new FrozenNotesRefundVerifier());
-    d.frozenDeposit = address(new FrozenDepositRefundVerifier());
-    d.unprocessedDeposit = address(new UnprocessedDepositRefundVerifier());
+    d.frozenNotes = address(portalFactory.FROZEN_NOTES_REFUND_VERIFIER());
+    d.frozenDeposit = address(portalFactory.FROZEN_DEPOSIT_REFUND_VERIFIER());
+    d.unprocessedDeposit = address(portalFactory.UNPROCESSED_DEPOSIT_REFUND_VERIFIER());
     d.fpcFunder = _deployFpcFunder(i);
 
-    d.portal = address(
-      new OxidePortal(
-        i.owner,
-        OxidePortal.FpcFunding({funder: d.fpcFunder, cut: i.fpcFundingCut}),
-        i.certManager,
-        i.nitroValidator,
-        i.token,
-        i.registry,
-        i.rollupVersion,
-        OxidePortal.RefundVerifiers({
-          frozenNotes: IVerifier(d.frozenNotes),
-          frozenDeposit: IVerifier(d.frozenDeposit),
-          unprocessedDeposit: IVerifier(d.unprocessedDeposit)
-        }),
-        i.rate,
-        i.globalLimit
-      )
-    );
+    d.portalFactory = address(portalFactory);
+    d.portal = address(portalFactory.deployPortal(i.token, _envBytes32("OXIDE_L2_TOKEN"), _caps(i)));
+    if (i.postDeployOwner != i.owner) {
+      portalFactory.transferOwnership(i.postDeployOwner);
+    }
     d.plainWithdrawalExecutor = address(new PlainWithdrawalExecutor(d.portal));
     {
       d.depositSIPAImplementation = address(new DepositSIPA(IOxidePortal(d.portal), DEPOSIT_FEE));
@@ -146,7 +171,7 @@ contract DeployOxide is OxideScript {
       SIPAFactory(i.sipaFactory).bless(d.depositSIPAImplementation);
       SIPAFactory(i.sipaFactory).bless(d.registrationSIPAImplementation);
       SIPAFactory(i.sipaFactory).bless(d.updateMetadataSIPAImplementation);
-      d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup, IOxidePortal(d.portal)));
+      d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup));
       DepositSubsidy depositSubsidyContract =
         new DepositSubsidy(i.owner, d.portal, i.priceFeed, SIPAFactory(i.sipaFactory));
       depositSubsidyContract.setDepositConfig(
@@ -175,9 +200,14 @@ contract DeployOxide is OxideScript {
     console.log("FPCFunder                        ", d.fpcFunder);
     console.log("DepositSIPA implementation       ", d.depositSIPAImplementation);
     console.log("RegistrationSIPA implementation  ", d.registrationSIPAImplementation);
+    console.log("PortalFactory                    ", d.portalFactory);
     console.log("OxidePortal                        ", d.portal);
 
     _writeManifest(d);
+  }
+
+  function _caps(PortalInputs memory i) internal pure returns (PortalFactory.PortalCaps memory) {
+    return PortalFactory.PortalCaps({txAmountCap: i.txAmountCap, rate: i.rate, globalLimit: i.globalLimit});
   }
 
   function _deployFpcFunder(PortalInputs memory i) internal returns (address) {
@@ -190,6 +220,7 @@ contract DeployOxide is OxideScript {
   function _writeManifest(Deployment memory d) internal {
     string memory manifestPath = _envOr("OXIDE_MANIFEST_PATH", string("out/oxide-deploy-manifest.json"));
     string memory obj = "oxideDeployManifest";
+    vm.serializeAddress(obj, "portalFactory", d.portalFactory);
     vm.serializeAddress(obj, "portal", d.portal);
     vm.serializeAddress(obj, "depositSubsidy", d.depositSubsidy);
     vm.serializeAddress(obj, "frozenNotes", d.frozenNotes);

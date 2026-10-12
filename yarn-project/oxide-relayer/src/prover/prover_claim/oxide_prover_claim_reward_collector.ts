@@ -1,9 +1,9 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { Logger } from '@aztec/foundation/log';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { Logger } from '@aztec-labs/foundation/log';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
+import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
-import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import type { PublicClient } from 'viem';
 
@@ -22,7 +22,7 @@ export interface CollectorPortal {
   portalAddress: EthAddress;
   proverSubsidyAddress: EthAddress;
   /** TEE signer used to co-sign the withdrawal finalization embedded in each claim on this portal. */
-  signer: TeeSigner;
+  signer: RegisteredTeeSigner;
 }
 
 export interface OxideProverClaimRewardCollectorConfig {

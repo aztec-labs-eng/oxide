@@ -1,10 +1,10 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { ContractInitializationStatus } from '@aztec/aztec.js/wallet';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import type { ContractInstanceWithAddress } from '@aztec/stdlib/contract';
-import { type ExecutionPayload, TxHash } from '@aztec/stdlib/tx';
-import { EmbeddedWallet } from '@aztec/wallets/embedded';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { ContractInitializationStatus } from '@aztec-labs/aztec.js/wallet';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import type { ContractInstanceWithAddress } from '@aztec-labs/stdlib/contract';
+import { type ExecutionPayload, TxHash } from '@aztec-labs/stdlib/tx';
+import { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
 import { DepositSubsidyAbi, SipaIntent } from '@oxide/l1-contracts';
 import {
@@ -101,7 +101,7 @@ beforeEach(() => {
     if (functionName === 'PORTAL' && depositSubsidy.equals(EthAddress.fromString(address))) {
       return Promise.resolve(portalA.toString());
     }
-    if (functionName === 'L2_PORTAL') {
+    if (functionName === 'L2_TOKEN') {
       if (portalA.equals(EthAddress.fromString(address))) {
         return Promise.resolve(tokenA.toString());
       }
@@ -178,7 +178,7 @@ describe('SipaBroadcaster portal tokens', () => {
     await broadcaster.broadcast(resolution(portalA), [depositToken]);
     await expect(broadcaster.broadcast(recordB, [depositToken])).rejects.toThrow(mismatch);
     expect(notificationTargets()).toEqual([tokenA]);
-    expect(readContract.mock.calls.map(([args]) => args.functionName)).toEqual(['PORTAL', 'L2_PORTAL']);
+    expect(readContract.mock.calls.map(([args]) => args.functionName)).toEqual(['PORTAL', 'L2_TOKEN']);
   });
 });
 

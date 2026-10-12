@@ -10,18 +10,17 @@
 // The live node only builds the chain. Once the setup is proven, the suite captures a snapshot of it through the
 // production path — the node's JSON-RPC plus the L1 Inbox and Outbox — and serves it over HTTP; every chain read
 // the refund flows below perform (note discovery, archive resolution, witnesses) is answered by that snapshot.
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { EthAddress } from '@aztec/aztec.js/addresses';
-import { GrumpkinScalar } from '@aztec/aztec.js/fields';
-import type { AztecNode } from '@aztec/aztec.js/node';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import type { AztecNode } from '@aztec-labs/aztec.js/node';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
 import { StubPasskeySigner } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import { buildFrozenNotesRefundProof, getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
-import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
 import type { FrozenNotesRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { captureSnapshot } from '@oxide/snapshot-service/capture.js';
@@ -37,7 +36,7 @@ import { join } from 'path';
 
 import { startAztecNodeRpcServer, stopAztecNodeRpcServer } from './test_utils/aztec_node_rpc.js';
 import { type Portal, plainExecutorCall } from './test_utils/portal/portal.js';
-import { PortalFactory } from './test_utils/portal/portal_factory.js';
+import { PortalFactory, TX_AMOUNT_CAP } from './test_utils/portal/portal_factory.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 // The suite beforeAll deploys three fully-registered portals; under the 4s interval-mined L1 that
@@ -125,7 +124,6 @@ describe('e2e_frozen_notes_refund', () => {
     return buildFrozenNotesRefundProof(portal.portal, {
       chain: snapshot,
       signer: opts.signer ?? portal.signer,
-      l2Token: portal.contract.address,
       archive,
       executor: portal.plainWithdrawalExecutorAddress,
       userPayloadHash: getUserPayloadHash(plainExecutorCall(portal, l1Recipient).userPayload),
@@ -170,10 +168,10 @@ describe('e2e_frozen_notes_refund', () => {
     portalA = await factory.deployPortal({ mintAmount: ALICE_DEPOSIT_AMOUNT_A });
     // Portals B and C share portal A's TEE signer — i.e. the same `(ethAddress, grumpkin pubkey)`
     // is registered on all three portals. The cross-portal replay tests below still revert with
-    // `UnregisteredTEE()` (the digest binds to `l2Portal`, so A's signature recovers to a junk
+    // `UnregisteredTEE()` (the digest binds to `l2Token`, so A's signature recovers to a junk
     // address against B/C's digest), but sharing the TEE means the test isn't *trivially* gated by
     // portal-specific TEE registration: if a future change ever weakened the digest binding, the
-    // tests would observe the next layer of defence (the proof's `l2Portal` binding) instead of
+    // tests would observe the next layer of defence (the proof's `l2Token` binding) instead of
     // silently still hitting `UnregisteredTEE` for the wrong reason.
     portalB = await factory.deployPortal({
       mintAmount: ALICE_DEPOSIT_AMOUNT_B + BOB_DEPOSIT_AMOUNT_B,
@@ -466,8 +464,8 @@ describe('e2e_frozen_notes_refund', () => {
     it(
       "Alice cannot use portal A's proof + signature to withdraw from portal B",
       async () => {
-        // The refund TEE signature binds to the portal via `l2Portal` in the digest's public
-        // inputs. Portal B's portal reconstructs the digest from its own `$l2Portal` (= B's L2
+        // The refund TEE signature binds to the portal via `l2Token` in the digest's public
+        // inputs. Portal B's portal reconstructs the digest from its own `L2_TOKEN` (= B's L2
         // contract), so even though A and B share the same TEE keys, A's signature recovers to a
         // junk address against B's digest — and the portal reverts with `UnregisteredTEE()` before
         // reaching the proof check. (The TEE itself never signs without checking the spends, which
@@ -634,7 +632,7 @@ describe('e2e_frozen_notes_refund', () => {
         // earlier — verifier rejection is only reachable when the signature *does* recover to a
         // registered TEE but the proof bytes don't match the public inputs the contract
         // reconstructs. We trigger it by building a real portal-B finalization for Alice's
-        // remaining 1900 change note (signature is over (l2Portal=B, archive=B's freeze, A's
+        // remaining 1900 change note (signature is over (l2Token=B, archive=B's freeze, A's
         // amount/recipient/nullifiers), so the contract's reconstructed digest matches and TEE
         // recovery succeeds), then submitting it with Bob's proof bytes. Bob's proof commits to
         // his own (amount, recipient, nullifiers).
@@ -670,8 +668,8 @@ describe('e2e_frozen_notes_refund', () => {
       "Alice cannot use portal A's proof + signature to withdraw from portal C",
       async () => {
         // Portal C reuses portal A's underlying ERC20 (same L1 token contract) and portal A's TEE
-        // keys (see outer `beforeAll`), so the only thing distinguishing A from C is the L2 portal
-        // address. Even with identical token + identical TEE, A's signature binds to A's `l2Portal`
+        // keys (see outer `beforeAll`), so the only thing distinguishing A from C is the L2 token
+        // address. Even with identical token + identical TEE, A's signature binds to A's `l2Token`
         // in the digest, so C's portal recovers a junk address from the digest it reconstructs and
         // reverts with `UnregisteredTEE()` — same as the portal-B replay test above.
         await portalC.freeze();
@@ -702,7 +700,7 @@ describe('e2e_frozen_notes_refund', () => {
         // Complement to the L1 portal binding above: even with portal A's notes + portal A's
         // (correct) note-hash and low-nullifier witnesses in hand, asking *portal C's* TEE to
         // produce the finalization signature must fail. The TEE silos every note hash with
-        // `this.portalContext.l2Portal` (= C's L2 contract); Alice's notes were created on portal A
+        // `this.portalDomain.l2Token` (= C's L2 contract). Alice's notes were created on portal A
         // and therefore A-siloed in the creation tx's note hashes, so C's siloed recomputation
         // doesn't match any unique note hash in those creation effects — `validateSpends` throws
         // `Unique note hash not found for siloed note hash ...` before any digest is signed. This

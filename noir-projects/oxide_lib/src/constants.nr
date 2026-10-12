@@ -36,6 +36,8 @@ pub global WEBAUTHN_FLAG_USER_VERIFIED: u8 = 0x04;
 
 pub global DOM_SEP__DEPOSIT_MESSAGE_NULLIFIER: u32 = 0xD3B0511F;
 
+pub global DOM_SEP__TOKEN_IMMUTABLES: u32 = 0x67A58CB3;
+
 // Domain bytes prepended to TEE-signed preimages so a signature for one operation cannot be replayed as another.
 pub global TEE_SIG_DOMAIN_NOTE: u8 = 0;
 pub global TEE_SIG_DOMAIN_WITHDRAWAL: u8 = 1;
@@ -53,19 +55,18 @@ pub global WITHDRAWAL_EFFECT_TYPE: u8 = 3;
 pub global DEPOSIT_EFFECT_TYPE: u8 = 4;
 
 // Storage slots in `oxide_token_contract::Storage`; must match the `#[storage]` macro layout.
-pub global BALANCES_STORAGE_SLOT: Field = 3;
-pub global APPROVED_SIGNERS_STORAGE_SLOT: Field = 4;
+pub global BALANCES_STORAGE_SLOT: Field = 1;
+
+// The class-update delay that `lock_update_delay` sets, in seconds: 10 years.
+pub global TOKEN_UPDATE_DELAY: u64 = 315_360_000;
 
 // Signer-registration L1 -> L2 messages use a constant zero secret: registration is public, so there is nothing to
 // hide.
 pub global PORTAL_CONSTANT_SECRET: Field = 0;
 pub global PORTAL_CONSTANT_SECRET_HASH: Field = compute_secret_hash([PORTAL_CONSTANT_SECRET]);
 
-// Per-tx deposit/transfer/withdraw cap in token base units. The client-facing deposit limit is 2500 USD; this enforced
-// cap sits above it because mainnet USDC/USDT deposits are swapped into DAI by the Pool and capped on the swap OUTPUT,
-// which exceeds the sent USD amount whenever DAI trades below 1 USDC. The value is deliberately non-round: it is an
-// internal ceiling, not a product limit, so it must never be surfaced as the UI deposit cap.
-pub global TX_AMOUNT_CAP: u128 = 2_583_000_000_000_000_000_000; // 2583 * 1e18
+// The L2 recipient of `TeeRegistry` registration messages. No contract consumes them.
+pub global TEE_REGISTRY_L2_RECIPIENT: Field = sha256_to_field("OXIDE_TEE_REGISTRY::L2_RECIPIENT".as_bytes());
 
 // Cap on the L1 priority fee per gas, in wei. Subsidy pays for gas at no more than the base fee plus this cap, and
 // the relayer signs L1 operations with a priority fee of no more than this cap. This is done to protect the subsidy

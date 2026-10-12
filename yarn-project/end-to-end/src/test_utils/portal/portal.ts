@@ -2,19 +2,19 @@
 // FrozenNotes/FrozenDeposit refund verifiers), one
 // L2 `OxideTokenContract`, and one TEE signer. Token operations delegate to `@oxide/oxide-client/operations`
 // so the production wire-up (strict-mode capsule, BatchCall layout) is what's tested.
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import type { ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
-import { Fr } from '@aztec/aztec.js/fields';
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
-import { CheckpointNumber } from '@aztec/foundation/branded-types';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { TxHash, type TxReceipt } from '@aztec/stdlib/tx';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import type { ContractFunctionInteraction } from '@aztec-labs/aztec.js/contracts';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
+import { CheckpointNumber } from '@aztec-labs/foundation/branded-types';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { TxHash, type TxReceipt } from '@aztec-labs/stdlib/tx';
 
 import {
   type PasskeyTestAccountData,
   buildPasskeyTestSpendMetadata,
 } from '@oxide/deploy-lib/passkey_test_account/index.js';
-import { type OxidePortalContract, TestERC20Abi } from '@oxide/l1-contracts';
+import { type OxidePortalContract, type TeeRegistryContract, TestERC20Abi } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
@@ -28,14 +28,15 @@ import {
   encodePlainRelayerPayload,
   encodePlainWithdrawalPayload,
 } from '@oxide/oxide-lib/plain_withdrawal.js';
-import type { PortalContext, TeeSigner } from '@oxide/oxide-lib/types.js';
+import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import type { GetContractReturnType } from 'viem';
 
-import { buildInboxSiblingPath } from '../rollup/inbox.js';
+import { makeRollupNonCanonical } from '../rollup/make_rollup_non_canonical.js';
 import { findPasskeyTestAccount } from '../rollup/passkey_accounts.js';
 import type { RollupSetup } from '../rollup/rollup_setup.js';
+import { LocalEnclave } from '../tee/local_enclave.js';
 import { type TeeAttestationChain, registerTeeSigner } from '../tee/register_tee_signer.js';
 import type { DeployedPortalL1Contracts } from './portal_factory.js';
 
@@ -79,12 +80,12 @@ export class Portal {
   readonly frozenDepositRefundVerifierAddress: EthAddress;
   readonly unprocessedDepositRefundVerifierAddress: EthAddress;
   readonly portal: OxidePortalContract;
+  readonly teeRegistry: TeeRegistryContract;
   readonly depositSubsidyAddress: EthAddress;
   readonly withdrawalSubsidyAddress: EthAddress;
   readonly proverSubsidyAddress: EthAddress;
   readonly plainWithdrawalExecutorAddress: EthAddress;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
-  readonly fpcFunderAddress: EthAddress;
   readonly resolveSpendMetadata: SpendMetadataResolver;
   /**
    * Buffer of operations staged by {@link transferOps}/{@link withdrawOps}, to be flushed in one
@@ -99,10 +100,9 @@ export class Portal {
     l1Contracts: DeployedPortalL1Contracts,
     /** Deployed L2 token contract bound to the L1 portal. */
     public readonly contract: OxideTokenContract,
-    /** Portal identity bound at signer construction time. */
-    public readonly portalContext: PortalContext,
+    public readonly portalDomain: PortalDomain,
     /** TEE signer paired with the portal, already registered on L1 and consumed on L2. */
-    public readonly signer: TeeSigner,
+    public readonly signer: LocalEnclave,
     /** Aztec address that deployed the L2 contract and consumed the TEE registration. */
     public readonly deployer: AztecAddress,
     /** Cert chain + PCR0 the portal attests against; lets {@link registerPeerSigner} add more peers. */
@@ -112,12 +112,12 @@ export class Portal {
     this.frozenDepositRefundVerifierAddress = l1Contracts.frozenDepositRefundVerifierAddress;
     this.unprocessedDepositRefundVerifierAddress = l1Contracts.unprocessedDepositRefundVerifierAddress;
     this.portal = l1Contracts.portal;
+    this.teeRegistry = l1Contracts.teeRegistry;
     this.depositSubsidyAddress = l1Contracts.depositSubsidyAddress;
     this.withdrawalSubsidyAddress = l1Contracts.withdrawalSubsidyAddress;
     this.proverSubsidyAddress = l1Contracts.proverSubsidyAddress;
     this.plainWithdrawalExecutorAddress = l1Contracts.plainWithdrawalExecutorAddress;
     this.token = l1Contracts.token;
-    this.fpcFunderAddress = l1Contracts.fpcFunderAddress;
     this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.fundedAccounts);
   }
 
@@ -239,8 +239,6 @@ export class Portal {
         return { ownerAddressPreimage, masterNullifierHidingKey };
       },
       plainWithdrawalExecutor: this.plainWithdrawalExecutorAddress,
-      fpcFundingCut: await this.portal.getFpcFundingCut(),
-      portalFrozen: !(await this.portal.getFreezeArchive()).equals(Fr.ZERO),
     });
     const payloads = operations
       .filter((operation): operation is Extract<l2Ops.Operation, { kind: 'withdraw' }> => operation.kind === 'withdraw')
@@ -291,7 +289,7 @@ export class Portal {
   async completeWithdrawPublished(
     burnTxHash: TxHash,
     withdrawalIndex: number,
-    opts: { signer?: TeeSigner; archiveRoot?: Fr } = {},
+    opts: { signer?: LocalEnclave; archiveRoot?: Fr } = {},
   ): Promise<void> {
     this.assertProverNodeForOutbox('completeWithdrawPublished');
     const signer = opts.signer ?? this.signer;
@@ -316,17 +314,15 @@ export class Portal {
     return payloads;
   }
 
-  async registerPeerSigner(): Promise<LocalTeeSigner> {
-    const peer = LocalTeeSigner.random(this.portalContext);
-    await registerTeeSigner({
-      portal: this.portal,
-      l2Token: this.contract,
+  async registerPeerSigner(): Promise<LocalEnclave> {
+    const peer = LocalTeeSigner.random(this.portalDomain);
+    const registrationLeafIndex = await registerTeeSigner({
+      teeRegistry: this.teeRegistry,
       rollupSetup: this.rollupSetup,
-      deployer: this.deployer,
       attestation: this.attestation,
       signer: peer,
     });
-    return peer;
+    return new LocalEnclave(peer, registrationLeafIndex);
   }
 
   /**
@@ -348,6 +344,7 @@ export class Portal {
    * only way out. Returns the freeze archive root the portal captured.
    */
   async freeze(): Promise<Fr> {
+    await makeRollupNonCanonical(this.rollupSetup);
     await this.portal.freeze({ waitForReceipt: true });
     return await this.getFrozenArchiveRoot();
   }
@@ -456,19 +453,11 @@ export class Portal {
     recipient?: RefundRecipientArgs;
   }): Promise<void> {
     const recipient = args.recipient ?? (await this.rollupSetup.refundRecipient(args.l2Recipient));
-    const inboxSiblingPath = await buildInboxSiblingPath(this.rollupSetup.inbox(), args.messageLeafIndex);
     await l1Ops.refundUnprocessedDeposit(
       this.l1Context(),
-      { ...args, ...recipient, executorCall: this.plainExecutorCall(args), inboxSiblingPath },
+      { ...args, ...recipient, executorCall: this.plainExecutorCall(args) },
       { waitForReceipt: true },
     );
-  }
-
-  /**
-   * Read the L1 Inbox's `inProgress` checkpoint number.
-   */
-  async getInboxInProgress(): Promise<bigint> {
-    return await this.rollupSetup.getInboxInProgress();
   }
 
   /** Read `owner`'s private portal-token balance by simulating `balance_of` as `owner`. */
@@ -497,7 +486,7 @@ export class Portal {
   }
 
   /** L1SubmitContext shape oxide-client `l1Ops.*` expects. Defaults to the portal's own signer. */
-  l1Context(signer: TeeSigner = this.signer): l1Ops.L1SubmitContext {
+  l1Context(signer: LocalEnclave = this.signer): l1Ops.L1SubmitContext {
     return {
       portal: this.portal,
       chain: this.rollupSetup.context.aztecNode,

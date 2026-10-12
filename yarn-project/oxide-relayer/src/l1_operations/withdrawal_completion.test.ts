@@ -1,17 +1,17 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { TxHash } from '@aztec/stdlib/tx';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import type { buildWithdrawalPortalCalldata as buildCalldata } from '@oxide/oxide-client/atlatl/process_withdrawal_request.js';
 import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
 import type { PublishedWithdrawal } from '@oxide/oxide-client/published_withdrawal.js';
+import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { encodePlainRelayerPayload, encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
-import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
@@ -72,7 +72,7 @@ function buildCompletion(witness?: object) {
     chain,
     portal,
     L2_TOKEN,
-    {} as TeeSigner,
+    {} as RegisteredTeeSigner,
     PLAIN_EXECUTOR,
     OPERATION_EXECUTOR,
     WITHDRAWAL_SUBSIDY,
@@ -129,7 +129,13 @@ describe('WithdrawalCompletion', () => {
     expect(getL2ToL1MembershipWitness).toHaveBeenCalledWith(
       TxHash.fromString(TX_HASH),
       computeWithdrawMessageHash(
-        { l1Portal: PORTAL, l1ChainId: CHAIN_ID, l2Portal: L2_TOKEN, rollupVersion: ROLLUP_VERSION },
+        {
+          l1Portal: PORTAL,
+          l1ChainId: CHAIN_ID,
+          l2Token: L2_TOKEN,
+          teeRegistry: EthAddress.ZERO,
+          rollupVersion: ROLLUP_VERSION,
+        },
         withdrawal,
       ),
     );

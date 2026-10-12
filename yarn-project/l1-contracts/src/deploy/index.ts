@@ -2,12 +2,17 @@ export { deployFrozenNotesRefundVerifier } from './deploy_frozen_notes_refund_ve
 export { deployFrozenDepositRefundVerifier } from './deploy_frozen_deposit_refund_verifier.js';
 export { deployUnprocessedDepositRefundVerifier } from './deploy_unprocessed_deposit_refund_verifier.js';
 export { deployNitroValidator } from './deploy_nitro_validator.js';
+export { type DeployTeeRegistryArgs, deployTeeRegistry } from './deploy_tee_registry.js';
 export { deployFirstProverProofSubmitter } from './deploy_first_prover_proof_submitter.js';
 export { deployDepositSubsidy } from './deploy_deposit_subsidy.js';
 export { deployWithdrawalSubsidy } from './deploy_withdrawal_subsidy.js';
 export { deployProverSubsidy } from './deploy_prover_subsidy.js';
 export { deployPlainWithdrawalExecutor } from './deploy_plain_withdrawal_executor.js';
-export { type PortalRefundVerifiers, type DeployOxidePortalArgs, deployOxidePortal } from './deploy_oxide_portal.js';
+export {
+  type PortalRefundVerifiers,
+  type DeployPortalFactoryArgs,
+  deployPortalFactory,
+} from './deploy_portal_factory.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export { deployContract } from './deploy_contract.js';

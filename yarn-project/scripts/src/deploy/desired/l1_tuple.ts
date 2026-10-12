@@ -26,6 +26,8 @@ import {
   OxidePortalBytecode,
   PlainWithdrawalExecutorAbi,
   PlainWithdrawalExecutorBytecode,
+  PortalFactoryAbi,
+  PortalFactoryBytecode,
   ProverSubsidyAbi,
   ProverSubsidyBytecode,
   RegistrationSIPAAbi,
@@ -55,6 +57,7 @@ import {
   getContractAddress,
   keccak256,
   stringToHex,
+  zeroHash,
 } from 'viem';
 
 /** The canonical deterministic deployment proxy, present on mainnet, Sepolia and every anvil chain. */
@@ -79,8 +82,7 @@ export interface TupleInputs {
   owner: Address;
   postDeployOwner?: Address;
   token: Address;
-  certManager: Address;
-  nitroValidator: Address;
+  teeRegistry: Address;
   priceFeed: Address;
   registry: Address;
   rollup: Address;
@@ -88,7 +90,7 @@ export interface TupleInputs {
   nameRegistry: Address;
   sipaFactory: Address;
   fpcBeneficiary: Hex;
-  fpcFundingCut: bigint;
+  txAmountCap: bigint;
   rate: bigint;
   globalLimit: bigint;
   depositConfig: {
@@ -125,6 +127,7 @@ export const TUPLE_NODES = [
   'unprocessedDeposit',
   'operationExecutor',
   'fpcFunder',
+  'portalFactory',
   'portal',
   'plainWithdrawalExecutor',
   'depositSIPAImplementation',
@@ -234,16 +237,22 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
         METADATA_UPDATE_SWEEP_FEE,
       ]);
     case 'firstProverProofSubmitter':
-      return deployData(FirstProverProofSubmitterAbi as Abi, FirstProverProofSubmitterBytecode, [
-        i.rollup,
-        need('portal'),
+      return deployData(FirstProverProofSubmitterAbi as Abi, FirstProverProofSubmitterBytecode, [i.rollup]);
+    case 'portalFactory':
+      return deployData(PortalFactoryAbi as Abi, PortalFactoryBytecode, [
+        i.owner,
+        i.teeRegistry,
+        i.registry,
+        i.rollupVersion,
+        {
+          frozenNotes: need('frozenNotes'),
+          frozenDeposit: need('frozenDeposit'),
+          unprocessedDeposit: need('unprocessedDeposit'),
+        },
       ]);
     case 'portal':
       return deployData(OxidePortalAbi as Abi, OxidePortalBytecode, [
-        i.owner,
-        { funder: need('fpcFunder'), cut: i.fpcFundingCut },
-        i.certManager,
-        i.nitroValidator,
+        i.teeRegistry,
         i.token,
         i.registry,
         i.rollupVersion,
@@ -252,6 +261,7 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
           frozenDeposit: need('frozenDeposit'),
           unprocessedDeposit: need('unprocessedDeposit'),
         },
+        i.txAmountCap,
         i.rate,
         i.globalLimit,
       ]);
@@ -276,8 +286,8 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
   }
 }
 
-export function create2Address(salt: Hex, initcode: Hex): Address {
-  return getContractAddress({ opcode: 'CREATE2', from: CREATE2_DEPLOYER, salt, bytecode: initcode });
+export function create2Address(salt: Hex, initcode: Hex, from: Address = CREATE2_DEPLOYER): Address {
+  return getContractAddress({ opcode: 'CREATE2', from, salt, bytecode: initcode });
 }
 
 export interface PredictedTuple {
@@ -294,10 +304,13 @@ const VERIFIER_OF: Partial<Record<TupleNode, TupleNode>> = {
   unprocessedDepositRelationsLib: 'unprocessedDeposit',
 };
 
+/** `PortalFactory` deploys every portal with this salt, so its address follows from the factory and the initcode. */
+const PORTAL_SALT: Hex = zeroHash;
+
 /**
  * Every address the tuple will have. A node in `existing` is an input, not a prediction: a version recorded before
  * deterministic addresses keeps its contracts, and only the nodes it lacks are predicted from them. A library whose
- * verifier exists is not needed and is left out. Pure: no chain read.
+ * verifier exists, and the factory of an existing portal, are not needed and are left out. Pure: no chain read.
  */
 export function predictTuple(i: TupleInputs, existing: Partial<TupleAddresses> = {}): PredictedTuple {
   const addresses: Partial<TupleAddresses> = {};
@@ -314,11 +327,18 @@ export function predictTuple(i: TupleInputs, existing: Partial<TupleAddresses> =
       given.push(node);
       continue;
     }
-    const salt = tupleSalt(i, node);
+    if (node === 'portalFactory' && existing.portal) {
+      continue;
+    }
+    const salt = node === 'portal' ? PORTAL_SALT : tupleSalt(i, node);
     const initcode = tupleInitcode(node, i, addresses);
     salts[node] = salt;
     initcodes[node] = initcode;
-    addresses[node] = create2Address(salt, initcode);
+    const from = node === 'portal' ? addresses.portalFactory : CREATE2_DEPLOYER;
+    if (!from) {
+      throw new Error('The portal address needs the portalFactory address.');
+    }
+    addresses[node] = create2Address(salt, initcode, from);
   }
   return {
     addresses: addresses as TupleAddresses,
@@ -569,24 +589,70 @@ export async function applyTupleContract(
   predicted: PredictedTuple,
   node: TupleNode,
 ): Promise<boolean> {
-  if (await hasCode(c.publicClient, predicted.addresses[node])) {
-    return false;
-  }
-  if (predicted.given.includes(node)) {
+  if (predicted.given.includes(node) && !(await hasCode(c.publicClient, predicted.addresses[node]))) {
     throw new Error(`External ${node} ${predicted.addresses[node]} holds no code.`);
+  }
+  return await applyCreate2Contract(c, {
+    name: node,
+    address: predicted.addresses[node],
+    salt: predicted.salts[node],
+    initcode: predicted.initcodes[node],
+  });
+}
+
+export async function applyCreate2Contract(
+  c: TupleClients,
+  contract: { name: string; address: Address; salt: Hex; initcode: Hex },
+): Promise<boolean> {
+  const { name, address, salt, initcode } = contract;
+  if (await hasCode(c.publicClient, address)) {
+    return false;
   }
   const code = await c.publicClient.getCode({ address: CREATE2_DEPLOYER });
   if (!code || keccak256(code) !== CREATE2_DEPLOYER_CODE_HASH) {
     throw new Error('The deterministic deployer does not hold the canonical proxy code.');
   }
-  await send(c, `deploy ${node}`, {
-    to: CREATE2_DEPLOYER,
-    data: concatHex([predicted.salts[node], predicted.initcodes[node]]),
-  });
-  if (!(await hasCode(c.publicClient, predicted.addresses[node]))) {
-    throw new Error(`${node} holds no code after deployment.`);
+  await send(c, `deploy ${name}`, { to: CREATE2_DEPLOYER, data: concatHex([salt, initcode]) });
+  if (!(await hasCode(c.publicClient, address))) {
+    throw new Error(`${name} holds no code after deployment.`);
   }
   return true;
+}
+
+/** Deploys the portal through the factory with `l2Token`. A portal that already holds code needs no transaction. */
+export async function applyPortal(c: TupleClients, i: TupleInputs, l2Token: Hex, a: TupleAddresses): Promise<boolean> {
+  if (await hasCode(c.publicClient, a.portal)) {
+    return false;
+  }
+  const mismatch = await factoryPortalMismatch(c.publicClient, i, a);
+  if (mismatch) {
+    throw new Error(mismatch);
+  }
+  const data = encodeFunctionData({
+    abi: PortalFactoryAbi,
+    functionName: 'deployPortal',
+    args: [i.token, l2Token, portalCaps(i)],
+  });
+  await send(c, 'deploy portal', { to: a.portalFactory, data });
+  if (!(await hasCode(c.publicClient, a.portal))) {
+    throw new Error('portal holds no code after deployment.');
+  }
+  return true;
+}
+
+/** Compares the portal address that the deployed factory gives with ours. Returns the mismatch message, if any. */
+export async function factoryPortalMismatch(
+  client: PublicClient,
+  i: TupleInputs,
+  a: TupleAddresses,
+): Promise<string | undefined> {
+  const actual = (await read(client, a.portalFactory, PortalFactoryAbi as Abi, 'predictPortalAddress', [
+    i.token,
+    portalCaps(i),
+  ])) as Address;
+  return same(actual, a.portal)
+    ? undefined
+    : `The portal factory deploys the portal at ${actual}, not at the predicted ${a.portal}.`;
 }
 
 export async function applyTupleBinding(
@@ -631,4 +697,8 @@ export async function applyTupleBinding(
     throw new Error(`${name} did not satisfy its postcondition.`);
   }
   return true;
+}
+
+function portalCaps(i: TupleInputs) {
+  return { txAmountCap: i.txAmountCap, rate: i.rate, globalLimit: i.globalLimit };
 }

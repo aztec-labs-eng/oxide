@@ -1,16 +1,15 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { BatchCall, type ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
-import { Fr } from '@aztec/aztec.js/fields';
-import { L1_DIRECT_WRITE_ACCOUNT_INDEX } from '@aztec/end-to-end/fixtures/fixtures.js';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { createExtendedL1Client } from '@aztec/ethereum/client';
-import { RegistryContract } from '@aztec/ethereum/contracts';
-import type { ViemClient } from '@aztec/ethereum/types';
-import { SecretValue } from '@aztec/foundation/config';
-import { sha256ToField } from '@aztec/foundation/crypto/sha256';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { retryUntil } from '@aztec/foundation/retry';
-import { RegistryAbi } from '@aztec/l1-artifacts/RegistryAbi';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { BatchCall, type ContractFunctionInteraction } from '@aztec-labs/aztec.js/contracts';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { L1_DIRECT_WRITE_ACCOUNT_INDEX } from '@aztec-labs/end-to-end/fixtures/fixtures.js';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { createExtendedL1Client } from '@aztec-labs/ethereum/client';
+import { RegistryContract } from '@aztec-labs/ethereum/contracts';
+import type { ViemClient } from '@aztec-labs/ethereum/types';
+import { SecretValue } from '@aztec-labs/foundation/config';
+import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import {
   DepositSubsidyAbi,
@@ -86,7 +85,6 @@ import {
   bytesToHex,
   concatHex,
   createPublicClient,
-  createWalletClient,
   encodeAbiParameters,
   getAbiItem,
   getContract,
@@ -111,6 +109,7 @@ import {
   SECONDS_PER_DAY,
   USER_PUBLIC_KEY,
 } from '../resolver/name_resolution.js';
+import { addRollupAsGovernance } from '../rollup/make_rollup_non_canonical.js';
 import { RollupSetup } from '../rollup/rollup_setup.js';
 
 export const AMOUNT = 2000n * 10n ** 18n;
@@ -118,7 +117,6 @@ export const AMOUNT = 2000n * 10n ** 18n;
 export const SOURCE_TIP = 1000n * 10n ** 18n;
 /** Less than the source tip alone, so these user funds cannot pay for a migration. */
 export const BELOW_FEES_USER_FUNDS = SOURCE_TIP / 2n;
-export const FPC_CUT = 10n ** 17n;
 export const SWEEP_ABI = [...SIPAAbi, ...ErrorsAbi] as const;
 export const DOMAIN_OWNER = privateKeyToAccount(getL1PrivateKey(L1_DIRECT_WRITE_ACCOUNT_INDEX));
 const RELAYER_KEY = getL1PrivateKey(9);
@@ -330,28 +328,12 @@ export class MetadataMigrationHarness {
         ccipRead: false,
       });
       // Production has one Aztec Registry. Governance adds the destination rollup to it, so anyone can freeze a source portal.
-      const { cheatCodes } = sourceSetup.context;
       const aztecRegistry = new RegistryContract(
         publicClient as unknown as ViemClient,
         sourceAztecRegistry(sourceSetup),
       );
-      const governance = await aztecRegistry.getOwner();
-      expect(governance).toEqual((await aztecRegistry.getGovernanceAddresses()).governanceAddress);
-      await cheatCodes.eth.startImpersonating(governance);
-      await cheatCodes.eth.setBalance(governance, 10n ** 18n);
-      await publicClient.waitForTransactionReceipt({
-        hash: await createWalletClient({
-          account: governance.toString(),
-          chain: deployL1ContractsValues.l1Client.chain,
-          transport: http(getL1RpcUrl(sourceSetup)),
-        }).writeContract({
-          address: aztecRegistry.address.toString(),
-          abi: RegistryAbi,
-          functionName: 'addRollup',
-          args: [setup.rollup.address as Address],
-        }),
-      });
-      await cheatCodes.eth.stopImpersonating(governance);
+      expect(await aztecRegistry.getOwner()).toEqual((await aztecRegistry.getGovernanceAddresses()).governanceAddress);
+      await addRollupAsGovernance(sourceSetup, EthAddress.fromString(setup.rollup.address));
       expect((await aztecRegistry.getCanonicalAddress()).toString()).toBe(setup.rollup.address.toLowerCase());
       const broadcaster = (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
       const notification = (await NameNotificationTestContract.deploy(wallet).send({ from: accounts[0] })).contract;
@@ -378,8 +360,8 @@ export class MetadataMigrationHarness {
     return stopSetups(this.setup, this.sourceSetup);
   }
 
-  /** Freezes the portal from an account that is not its owner. Only a non-canonical rollup permits this freeze. */
-  async freezeAsNonOwner(portal: Portal): Promise<void> {
+  /** Freezes the portal after its rollup is replaced. */
+  async freezeAfterRollupChange(portal: Portal): Promise<void> {
     const caller = privateKeyToAccount(generatePrivateKey());
     await this.sourceSetup.context.cheatCodes.eth.setBalance(caller.address, 10n ** 18n);
     const client = createExtendedL1Client([getL1RpcUrl(this.sourceSetup)], caller, this.publicClient.chain);
@@ -405,10 +387,7 @@ export class MetadataMigrationHarness {
     const source = await new PortalFactory(sourceRollup).deployPortal({
       mintAmount: userFundsAmount + externalFundingAmount,
     });
-    const destination = await new PortalFactory(this.setup).deployPortal({
-      token: source.token,
-      fpcFundingCut: FPC_CUT,
-    });
+    const destination = await new PortalFactory(this.setup).deployPortal({ token: source.token });
     const { accounts, wallet } = this.setup.context;
     const sourceBroadcaster =
       rollup === 'same' ? (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract : undefined;

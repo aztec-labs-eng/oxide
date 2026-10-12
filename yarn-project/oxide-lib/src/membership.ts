@@ -1,11 +1,11 @@
 // Merkle membership-witness verification helpers.
-import { Fr } from '@aztec/aztec.js/fields';
-import { ARCHIVE_HEIGHT, DomainSeparator, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
-import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
-import type { BaseFr } from '@aztec/foundation/curves/bn254';
-import { MembershipWitness } from '@aztec/foundation/trees';
-import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
-import type { BlockHeader } from '@aztec/stdlib/tx';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { ARCHIVE_HEIGHT, DomainSeparator, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec-labs/constants';
+import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec-labs/foundation/crypto/poseidon';
+import type { BaseFr } from '@aztec-labs/foundation/curves/bn254';
+import { MembershipWitness } from '@aztec-labs/foundation/trees';
+import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec-labs/stdlib/trees';
+import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import { type Constrained, derive, markConstrained } from './constrained.js';
 
@@ -18,6 +18,7 @@ function makeHasher(separator: number): Hasher {
 const merkleHash = makeHasher(DomainSeparator.MERKLE_HASH);
 const nullifierMerkleHash = makeHasher(DomainSeparator.NULLIFIER_MERKLE);
 const publicDataMerkleHash = makeHasher(DomainSeparator.PUBLIC_DATA_MERKLE);
+const txEffectsTreeMerkleHash = makeHasher(DomainSeparator.TX_EFFECTS_TREE);
 
 async function computeRootFromSiblingPath(
   leaf: Fr,
@@ -57,6 +58,19 @@ export async function verifyArchiveMembership(
   expectedRoot: Constrained<Fr>,
 ): Promise<void> {
   await verifyMembership(new Fr(blockHash.toBuffer()), witness, expectedRoot, `block hash ${blockHash}`, merkleHash);
+}
+
+/** Verifies `leaf` sits at `leafIndex` under a constrained tx effects tree root. The path depth varies per leaf. */
+export async function verifyTxEffectsTreeMembership(
+  leaf: Fr,
+  leafIndex: bigint,
+  siblingPath: readonly Fr[],
+  expectedRoot: Constrained<Fr>,
+): Promise<void> {
+  const computedRoot = await computeRootFromSiblingPath(leaf, siblingPath, leafIndex, txEffectsTreeMerkleHash);
+  if (!computedRoot.equals(expectedRoot)) {
+    throw new Error(`Membership witness verification failed for tx effects tree leaf ${leaf}`);
+  }
 }
 
 /** Verifies `header`'s hash is a leaf under a constrained archive root; returns the header constrained. */

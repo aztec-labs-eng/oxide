@@ -1,33 +1,31 @@
-import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
-import { SpongeBlob } from '@aztec/blob-lib';
+import { Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import { MIN_TX_BLOB_FIELDS } from '@aztec-labs/blob-lib/encoding';
 import {
   ARCHIVE_HEIGHT,
+  BLOBS_PER_CHECKPOINT,
+  FIELDS_PER_BLOB,
   L1_TO_L2_MSG_TREE_HEIGHT,
   MAX_L2_TO_L1_MSGS_PER_TX,
   MAX_NOTE_HASHES_PER_TX,
   MAX_NULLIFIERS_PER_TX,
+  MAX_PRIVATE_LOGS_PER_TX,
   NULLIFIER_TREE_HEIGHT,
-  PUBLIC_DATA_TREE_HEIGHT,
-} from '@aztec/constants';
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { padArrayEnd } from '@aztec/foundation/collection';
-import { Point as GrumpkinPoint } from '@aztec/foundation/curves/grumpkin';
-import { Signature } from '@aztec/foundation/eth-signature';
-import { type ZodFor, schemas, zodFor } from '@aztec/foundation/schemas';
-import type { Tuple } from '@aztec/foundation/serialize';
-import { isHex } from '@aztec/foundation/string';
-import { MembershipWitness, SiblingPath } from '@aztec/foundation/trees';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { type BlockHash, EthAddress } from '@aztec/stdlib/block';
-import { CompleteAddress } from '@aztec/stdlib/contract';
-import { PublicKeys } from '@aztec/stdlib/keys';
-import {
-  NullifierLeafPreimage,
-  NullifierMembershipWitness,
-  PublicDataTreeLeafPreimage,
-  PublicDataWitness,
-} from '@aztec/stdlib/trees';
-import { BlockHeader } from '@aztec/stdlib/tx';
+  PRIVATE_LOG_SIZE_IN_FIELDS,
+} from '@aztec-labs/constants';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { padArrayEnd } from '@aztec-labs/foundation/collection';
+import { Point as GrumpkinPoint } from '@aztec-labs/foundation/curves/grumpkin';
+import { Signature } from '@aztec-labs/foundation/eth-signature';
+import { type ZodFor, schemas, zodFor } from '@aztec-labs/foundation/schemas';
+import type { Tuple } from '@aztec-labs/foundation/serialize';
+import { isHex } from '@aztec-labs/foundation/string';
+import { MembershipWitness, SiblingPath } from '@aztec-labs/foundation/trees';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { type BlockHash, EthAddress } from '@aztec-labs/stdlib/block';
+import { CompleteAddress } from '@aztec-labs/stdlib/contract';
+import { PublicKeys } from '@aztec-labs/stdlib/keys';
+import { NullifierLeafPreimage, NullifierMembershipWitness } from '@aztec-labs/stdlib/trees';
+import { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import { z } from 'zod';
 
@@ -60,7 +58,7 @@ const buffer32Schema = z
 // ---------------------------------------------------------------------------
 // Zod schema helpers used to encode the types below for the enclave RPC.
 // Composed with `jsonStringify` (operator) and `jsonParseWithSchema` /
-// `parseAsync` (enclave) from `@aztec/foundation/json-rpc`.
+// `parseAsync` (enclave) from `@aztec-labs/foundation/json-rpc`.
 // ---------------------------------------------------------------------------
 
 // Checks that an array has less than `max` elements or exactly `max` elements if `exact` is provided.
@@ -143,14 +141,6 @@ const siblingPathSchema = <N extends number>(height: N, field: string) =>
     )
     .transform(buf => SiblingPath.fromBuffer(buf) as SiblingPath<N>);
 
-export const publicDataWitnessSchema = z
-  .object({
-    index: schemas.BigInt,
-    leafPreimage: PublicDataTreeLeafPreimage.schema,
-    siblingPath: siblingPathSchema(PUBLIC_DATA_TREE_HEIGHT, 'publicDataWitness.siblingPath'),
-  })
-  .transform(({ index, leafPreimage, siblingPath }) => new PublicDataWitness(index, leafPreimage, siblingPath));
-
 export const nullifierMembershipWitnessSchema = z
   .object({
     index: schemas.BigInt,
@@ -162,6 +152,8 @@ export const nullifierMembershipWitnessSchema = z
   );
 
 export const archiveMembershipWitnessSchema = membershipWitnessSchema(ARCHIVE_HEIGHT, 'archiveMembershipWitness');
+
+const signerRegistrationWitnessSchema = membershipWitnessSchema(L1_TO_L2_MSG_TREE_HEIGHT, 'signerRegistrationWitness');
 
 // CompleteAddress.schema returns ZodType<never, ...> because its `fromString` is async and
 // the inferred output type collapses to `never`. Wrap async parse explicitly so the schema
@@ -218,30 +210,70 @@ const refundAuthorizationSchema = (field: string) =>
 // Types + their schemas.
 // ---------------------------------------------------------------------------
 
-/** Hints proving a specific tx effect lives at a given index in a target block. */
+/** Deepest leaf of a block's tx effects tree: a whole checkpoint of minimum-size txs, paired greedily. */
+export const MAX_TX_EFFECTS_TREE_DEPTH = Math.ceil(
+  Math.log2((BLOBS_PER_CHECKPOINT * FIELDS_PER_BLOB) / MIN_TX_BLOB_FIELDS),
+);
+
+/**
+ * The effects of a tx as the wallet sends them to the enclave. The enclave does not read the public data writes, the
+ * public logs and the contract class logs, so the wallet sends only their category hashes.
+ */
+export interface TxEffectHintData {
+  /** Encoded tx start marker. It holds the revert code and the count of each category. */
+  txStartMarker: Fr;
+  txHash: Fr;
+  transactionFee: Fr;
+  noteHashes: Fr[];
+  nullifiers: Fr[];
+  l2ToL1Msgs: Fr[];
+  /** The fields of each private log. */
+  privateLogs: Fr[][];
+  /** Category hash of the public data writes. */
+  publicDataWritesHash: Fr;
+  /** Category hash of the public logs. */
+  publicLogsHash: Fr;
+  /** Category hash of the contract class logs. */
+  contractClassLogHash: Fr;
+}
+
+export const TxEffectHintDataSchema = zodFor<TxEffectHintData>()(
+  z.object({
+    txStartMarker: schemas.Fr,
+    txHash: schemas.Fr,
+    transactionFee: schemas.Fr,
+    noteHashes: boundedArray(schemas.Fr, MAX_NOTE_HASHES_PER_TX, 'noteHashes'),
+    nullifiers: boundedArray(schemas.Fr, MAX_NULLIFIERS_PER_TX, 'nullifiers'),
+    l2ToL1Msgs: boundedArray(schemas.Fr, MAX_L2_TO_L1_MSGS_PER_TX, 'l2ToL1Msgs'),
+    privateLogs: boundedArray(
+      boundedArray(schemas.Fr, PRIVATE_LOG_SIZE_IN_FIELDS, 'privateLog'),
+      MAX_PRIVATE_LOGS_PER_TX,
+      'privateLogs',
+    ),
+    publicDataWritesHash: schemas.Fr,
+    publicLogsHash: schemas.Fr,
+    contractClassLogHash: schemas.Fr,
+  }),
+);
+
+/** Hints proving that a tx with the given effects is a leaf of the tx block's tx effects tree. */
 export interface TxEffectsHints {
   /** Header of the block containing the target tx. */
   txBlockHeader: BlockHeader;
-  /** Header of the block immediately preceding the tx block. */
-  previousBlockHeader: BlockHeader;
-  /** Merkle proof that previousBlockHeader's hash is a leaf under the verifier-supplied archive root. */
-  previousBlockArchiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-  /** Blob fields from checkpoint start through the end of the target block. */
-  checkpointBlobFields: Fr[];
-  /** Index of the target block's first field in checkpointBlobFields. Zero for the first block. */
-  txBlockStartOffset: number;
-  /** Index of the target tx within the block's body. */
-  txIndexInBlock: number;
+  /** Effects of the tx. */
+  txEffect: TxEffectHintData;
+  /** Index of the tx's leaf at its own depth of the unbalanced tx effects tree. */
+  leafIndex: bigint;
+  /** Sibling path from the leaf to `txBlockHeader.txEffectsTreeRoot`, leaf level first. */
+  siblingPath: Fr[];
 }
 
 export const TxEffectsHintsSchema = zodFor<TxEffectsHints>()(
   z.object({
     txBlockHeader: BlockHeader.schema,
-    previousBlockHeader: BlockHeader.schema,
-    previousBlockArchiveMembershipWitness: archiveMembershipWitnessSchema,
-    checkpointBlobFields: boundedArray(schemas.Fr, SpongeBlob.MAX_FIELDS, 'checkpointBlobFields'),
-    txBlockStartOffset: schemas.UInt32,
-    txIndexInBlock: schemas.Integer,
+    txEffect: TxEffectHintDataSchema,
+    leafIndex: schemas.BigInt,
+    siblingPath: boundedArray(schemas.Fr, MAX_TX_EFFECTS_TREE_DEPTH, 'siblingPath'),
   }),
 );
 
@@ -354,12 +386,8 @@ export interface SpendValidationData {
   hints: TxEffectsAtAnchorHints;
   signature: K1NoteSignature;
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-  /**
-   * Public-data inclusion proof that the TEE signer's secp256k1 pubkey is in `approved_signers`
-   * (value == 1) at the operation's anchor block. Authenticates the signer against the L1->L2
-   * registration message that wrote the entry on L2.
-   */
-  signerApprovalWitness: PublicDataWitness;
+  /** Proof that the `TeeRegistry` registration message of the note's signer is in the anchor block's L1->L2 tree. */
+  signerRegistrationWitness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>;
 }
 
 export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
@@ -370,7 +398,7 @@ export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
     hints: TxEffectsAtAnchorHintsSchema,
     signature: K1NoteSignatureSchema,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
-    signerApprovalWitness: publicDataWitnessSchema,
+    signerRegistrationWitness: signerRegistrationWitnessSchema,
   }),
 );
 
@@ -420,25 +448,65 @@ export const OutboxWithdrawalSchema = zodFor<OutboxWithdrawal>()(
   }),
 );
 
+/** Info that is not in the block header and that the enclave needs to be able to work with multiple tokens/portals. */
+export class PortalLink {
+  private constructor(
+    public readonly l1Portal: EthAddress,
+    public readonly l2Token: AztecAddress,
+    public readonly teeRegistry: EthAddress,
+  ) {}
+
+  static from({
+    l1Portal,
+    l2Token,
+    teeRegistry,
+  }: {
+    l1Portal: EthAddress;
+    l2Token: AztecAddress;
+    teeRegistry: EthAddress;
+  }): PortalLink {
+    return new PortalLink(l1Portal, l2Token, teeRegistry);
+  }
+
+  static readonly schema: ZodFor<PortalLink> = z
+    .object({
+      l1Portal: EthAddress.schema,
+      l2Token: aztecAddressSchema('portalLink.l2Token'),
+      teeRegistry: EthAddress.schema,
+    })
+    .transform(o => PortalLink.from(o));
+
+  toBuffer(): Buffer {
+    return Buffer.concat([this.l1Portal.toBuffer(), this.l2Token.toBuffer(), this.teeRegistry.toBuffer()]);
+  }
+
+  equals(other: PortalLink): boolean {
+    return (
+      this.l1Portal.equals(other.l1Portal) &&
+      this.l2Token.equals(other.l2Token) &&
+      this.teeRegistry.equals(other.teeRegistry)
+    );
+  }
+}
+
 /**
- * Portal identity bound at signer construction time: every operation this signer
- * attests to is implicitly tied to this portal, so callers cannot smuggle in a
- * different `l2Portal`/`l1Portal`/etc. per operation. `l2Portal` doubles as the
- * token contract address used for note siloing and for the `tokenAddress` slot
- * in the signed preimage.
+ * Just like PortalLink but with extra info sourced from the block header. Optionally disclosed in plaintext to allow
+ * enclave operators to filter based on its info.
  */
-export interface PortalContext {
+export interface PortalDomain {
   l1Portal: EthAddress;
+  l2Token: AztecAddress;
+  teeRegistry: EthAddress;
   l1ChainId: bigint;
-  l2Portal: AztecAddress;
   rollupVersion: bigint;
 }
 
-export const PortalContextSchema = zodFor<PortalContext>()(
+export const PortalDomainSchema = zodFor<PortalDomain>()(
   z.object({
     l1Portal: EthAddress.schema,
+    l2Token: aztecAddressSchema('portalDomain.l2Token'),
+    teeRegistry: EthAddress.schema,
     l1ChainId: schemas.BigInt,
-    l2Portal: aztecAddressSchema('portalContext.l2Portal'),
     rollupVersion: schemas.BigInt,
   }),
 );
@@ -494,12 +562,10 @@ export interface WithdrawalFinalizationInput {
   // Path to check that the tx.anchorBlockHash in metadata is a member of archive root
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   /**
-   * Public-data inclusion proof that the TEE signer's secp256k1 pubkey is approved at the burn
-   * tx's block. Verified against `hints.txBlockHeader.state.partial.publicDataTree.root`, which is
-   * already authenticated by `verifyAndDecodeArchivedTxEffects` (txBlockHeader's hash is
-   * proven to be a leaf of `archiveRoot`).
+   * Proof that the `TeeRegistry` registration message of the burn tx's signer is in the L1->L2 tree of
+   * `hints.txBlockHeader`, which `verifyAndDecodeArchivedTxEffects` authenticates against `archiveRoot`.
    */
-  signerApprovalWitness: PublicDataWitness;
+  signerRegistrationWitness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>;
 }
 
 export const WithdrawalFinalizationInputSchema = zodFor<WithdrawalFinalizationInput>()(
@@ -509,7 +575,7 @@ export const WithdrawalFinalizationInputSchema = zodFor<WithdrawalFinalizationIn
     signature: K1NoteSignatureSchema,
     messageHash: schemas.Fr,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
-    signerApprovalWitness: publicDataWitnessSchema,
+    signerRegistrationWitness: signerRegistrationWitnessSchema,
   }),
 );
 
@@ -709,6 +775,8 @@ export class TeeSignedData {
     public readonly domain: number,
     public readonly anchorBlockHash: BlockHash,
     public readonly tokenAddress: AztecAddress,
+    public readonly l1Portal: EthAddress,
+    public readonly teeRegistry: EthAddress,
     public readonly signedCommitment: Fr,
     public readonly requiredNullifiers: Fr[],
     public readonly committedSiloedNoteHashes: Fr[],
@@ -720,6 +788,8 @@ export class TeeSignedData {
       new Fr(this.domain),
       this.anchorBlockHash.toFr(),
       this.tokenAddress.toField(),
+      this.l1Portal.toField(),
+      this.teeRegistry.toField(),
       this.signedCommitment,
       ...boundedVecFields(this.requiredNullifiers, MAX_NULLIFIERS_PER_TX),
       ...boundedVecFields(this.committedSiloedNoteHashes, MAX_NOTE_HASHES_PER_TX),
@@ -741,11 +811,14 @@ export function splitSecpCoord(coord: Buffer32): { hi: Fr; lo: Fr } {
   buf.copy(loBuf, 16, 16, 32);
   return { hi: Fr.fromBuffer(hiBuf), lo: Fr.fromBuffer(loBuf) };
 }
-export interface TeeSigner {
+/** The keys of one enclave. */
+export interface EnclaveIdentity {
   readonly publicKey: SecpPublicKey;
   readonly ethAddress: EthAddress;
   readonly encryptionPublicKey: P256PublicKey;
+}
 
+export interface TeeSigner {
   signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput>;
   signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput>;
   signFrozenNotesRefundFinalization(
@@ -766,12 +839,14 @@ export class TEEMetadata {
     public readonly pubKeyYHi: Fr,
     public readonly pubKeyYLo: Fr,
     public readonly anchorBlockHash: BlockHash,
+    /** Leaf index of the signer's `TeeRegistry` registration. */
+    public readonly registrationLeafIndex: Fr,
   ) {}
 
-  static fromPublicKey(publicKey: SecpPublicKey, anchorBlockHash: BlockHash): TEEMetadata {
+  static fromPublicKey(publicKey: SecpPublicKey, anchorBlockHash: BlockHash, registrationLeafIndex: Fr): TEEMetadata {
     const x = splitSecpCoord(publicKey.x);
     const y = splitSecpCoord(publicKey.y);
-    return new TEEMetadata(x.hi, x.lo, y.hi, y.lo, anchorBlockHash);
+    return new TEEMetadata(x.hi, x.lo, y.hi, y.lo, anchorBlockHash, registrationLeafIndex);
   }
 
   /** Reassemble the enclave's k1 pubkey from the four `(hi, lo)` field halves. Inverse of
@@ -784,7 +859,14 @@ export class TEEMetadata {
   }
 
   toFields(): Fr[] {
-    return [this.pubKeyXHi, this.pubKeyXLo, this.pubKeyYHi, this.pubKeyYLo, this.anchorBlockHash.toFr()];
+    return [
+      this.pubKeyXHi,
+      this.pubKeyXLo,
+      this.pubKeyYHi,
+      this.pubKeyYLo,
+      this.anchorBlockHash.toFr(),
+      this.registrationLeafIndex,
+    ];
   }
 }
 

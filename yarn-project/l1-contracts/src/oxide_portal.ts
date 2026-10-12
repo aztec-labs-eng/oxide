@@ -1,12 +1,14 @@
 // TODO(benesjan): Why do we have this package as a whole as opposed to just having auto-generated types? Is it to
 // not depend on auto-gen or is it just slop?
-import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { memoize } from '@aztec/foundation/decorators';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { Signature } from '@aztec/foundation/eth-signature';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { CheckpointNumber, EpochNumber } from '@aztec-labs/foundation/branded-types';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { memoize } from '@aztec-labs/foundation/decorators';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { Signature } from '@aztec-labs/foundation/eth-signature';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+
+import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 
 import {
   type Account,
@@ -25,8 +27,6 @@ import {
   getContract,
 } from 'viem';
 
-import { CertManagerAbi } from './abis/CertManager.js';
-import { NitroValidatorAbi } from './abis/NitroValidator.js';
 import { OxidePortalAbi } from './artifacts.js';
 import { OxidePortalEventsAbi } from './events.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
@@ -62,28 +62,6 @@ export function encodeWithdrawalBroadcast(): Hex {
       },
     ],
   });
-}
-
-export interface TEEKeys {
-  pubKeyX: Buffer32;
-  pubKeyY: Buffer32;
-  encPubKeyX: Buffer32;
-  encPubKeyY: Buffer32;
-}
-
-export interface TEEBinding {
-  pcr0Hash: Buffer32;
-  keys: TEEKeys;
-}
-
-export interface TEEAddedEvent {
-  tee: EthAddress;
-  pubKeyX: Buffer32;
-  pubKeyY: Buffer32;
-  encPubKeyX: Buffer32;
-  encPubKeyY: Buffer32;
-  messageKey: Fr;
-  leafIndex: bigint;
 }
 
 export interface FrozenEvent {
@@ -124,12 +102,6 @@ export interface ProverClaimArgs {
   teeSignature: Signature;
 }
 
-export interface FirstProverRecordedEvent {
-  checkpointNumber: CheckpointNumber;
-  prover: EthAddress;
-  l1BlockNumber: bigint;
-}
-
 /** TS Wrapper around OxidePortal.sol */
 /** Executor the portal hands a verified refund to, plus the payloads it runs. */
 export interface ExecutorCall {
@@ -149,8 +121,6 @@ export function encodeExecutorCall(executorCall: ExecutorCall) {
 export class OxidePortalContract {
   public readonly address: EthAddress;
   private readonly portal: GetContractReturnType<typeof OxidePortalAbi, OxidePortalContract['client']>;
-  private certManager?: GetContractReturnType<typeof CertManagerAbi, OxidePortalContract['client']>;
-  private nitroValidator?: GetContractReturnType<typeof NitroValidatorAbi, OxidePortalContract['client']>;
 
   constructor(
     public readonly client: PublicClient | (WalletClient<Transport, Chain, Account> & PublicActions),
@@ -173,10 +143,6 @@ export class OxidePortalContract {
 
   // ─── immutables / constants ────────────────────────────────────────────────────────────────
 
-  @memoize
-  async getOwner(): Promise<EthAddress> {
-    return EthAddress.fromString(await this.portal.read.owner());
-  }
   @memoize
   async getUnderlying(): Promise<EthAddress> {
     return EthAddress.fromString(await this.portal.read.UNDERLYING());
@@ -202,26 +168,17 @@ export class OxidePortalContract {
     return EthAddress.fromString(await this.portal.read.FROZEN_NOTES_REFUND_VERIFIER());
   }
   @memoize
-  async getCertManager(): Promise<EthAddress> {
-    return EthAddress.fromString(await this.portal.read.TEE_CERT_MANAGER());
-  }
-  @memoize
-  async getNitroValidator(): Promise<EthAddress> {
-    return EthAddress.fromString(await this.portal.read.TEE_NITRO_VALIDATOR());
-  }
-  @memoize
   getRollupVersion(): Promise<bigint> {
     return this.portal.read.ROLLUP_VERSION();
   }
   @memoize
-  async getFpcFunder(): Promise<EthAddress> {
-    return EthAddress.fromString(await this.portal.read.FPC_FUNDER());
+  getTxAmountCap(): Promise<bigint> {
+    return this.portal.read.TX_AMOUNT_CAP();
   }
   @memoize
-  getFpcFundingCut(): Promise<bigint> {
-    return this.portal.read.FPC_FUNDING_CUT();
+  async getL2Token(): Promise<AztecAddress> {
+    return AztecAddress.fromStringUnsafe(await this.portal.read.L2_TOKEN());
   }
-
   getChainId(): bigint {
     if (!this.client.chain) {
       throw new Error('OxidePortalContract: viem client has no `chain` configured');
@@ -229,21 +186,24 @@ export class OxidePortalContract {
     return BigInt(this.client.chain.id);
   }
 
-  @memoize
-  getAttestationMaxAge(): Promise<bigint> {
-    return this.portal.read.TEE_ATTESTATION_MAX_AGE();
-  }
-
   // ─── current state ─────────────────────────────────────────────────────────────────────────
 
-  isInitialized(): Promise<boolean> {
-    return this.portal.read.$initialized();
-  }
   isFrozen(): Promise<boolean> {
     return this.portal.read.$frozen();
   }
-  async getL2Portal(): Promise<AztecAddress> {
-    return AztecAddress.fromStringUnsafe(await this.portal.read.$l2Portal());
+
+  async getTeeRegistry(): Promise<EthAddress> {
+    const teeRegistry = await this.portal.read.TEE_REGISTRY();
+    return EthAddress.fromString(teeRegistry);
+  }
+
+  async getPortalDomain(): Promise<PortalDomain> {
+    const [l2Token, teeRegistry, rollupVersion] = await Promise.all([
+      this.getL2Token(),
+      this.getTeeRegistry(),
+      this.getRollupVersion(),
+    ]);
+    return { l1Portal: this.address, l1ChainId: this.getChainId(), l2Token, teeRegistry, rollupVersion };
   }
 
   async getFreezeCheckpointNumber(): Promise<CheckpointNumber> {
@@ -259,40 +219,8 @@ export class OxidePortalContract {
     return this.portal.read.$freezeCheckpointCount();
   }
 
-  async firstProver(
-    checkpointNumber: CheckpointNumber,
-    options: { blockNumber?: bigint; strict?: boolean } = {},
-  ): Promise<EthAddress> {
-    return EthAddress.fromString(await this.portal.read.$firstProver([BigInt(checkpointNumber)], options));
-  }
-
   async claimed(epoch: EpochNumber, leafId: bigint): Promise<boolean> {
     return await this.portal.read.$claimed([BigInt(epoch), leafId]);
-  }
-
-  async getFirstProverRecordedEvents({
-    prover,
-    checkpointNumber,
-    fromBlock,
-    toBlock,
-  }: {
-    prover?: EthAddress;
-    checkpointNumber?: CheckpointNumber;
-    fromBlock?: bigint;
-    toBlock?: bigint;
-  } = {}): Promise<FirstProverRecordedEvent[]> {
-    const logs = await this.portal.getEvents.FirstProverRecorded(
-      {
-        ...(prover ? { prover: prover.toString() } : {}),
-        ...(checkpointNumber !== undefined ? { checkpointNumber: BigInt(checkpointNumber) } : {}),
-      },
-      { fromBlock: fromBlock ?? 'earliest', toBlock: toBlock ?? 'latest', strict: true },
-    );
-    return logs.map(log => ({
-      checkpointNumber: CheckpointNumber.fromBigInt(log.args.checkpointNumber!),
-      prover: EthAddress.fromString(log.args.prover!),
-      l1BlockNumber: log.blockNumber,
-    }));
   }
 
   listenToFrozen(callback: (event: FrozenEvent) => unknown): WatchContractEventReturnType {
@@ -321,83 +249,6 @@ export class OxidePortalContract {
     );
   }
 
-  // ─── TEE bindings ──────────────────────────────────────────────────────────────────────────
-
-  async getTeeBinding(tee: EthAddress): Promise<TEEBinding> {
-    const [pcr0Hash, keys] = await this.portal.read.$teeBindings([tee.toString()]);
-    return {
-      pcr0Hash: Buffer32.fromString(pcr0Hash),
-      keys: {
-        pubKeyX: Buffer32.fromString(keys.pubKeyX),
-        pubKeyY: Buffer32.fromString(keys.pubKeyY),
-        encPubKeyX: Buffer32.fromString(keys.encPubKeyX),
-        encPubKeyY: Buffer32.fromString(keys.encPubKeyY),
-      },
-    };
-  }
-
-  isTeeActive(tee: EthAddress): Promise<boolean> {
-    return this.portal.read.isTeeActive([tee.toString()]);
-  }
-
-  isPcr0Approved(pcr0Hash: Buffer32): Promise<boolean> {
-    return this.portal.read.$approvedTeePcr0([pcr0Hash.toString() as Hex]);
-  }
-
-  async getTeeAddedEventOnChain(
-    tee: EthAddress,
-    opts: { fromBlock?: bigint; maxLookback?: bigint; window?: bigint } = {},
-  ): Promise<TEEAddedEvent | undefined> {
-    // Inclusive [lo, lo+window] spans window+1 blocks; 9 keeps that at the free-tier 10-block cap.
-    const window = opts.window ?? 9n;
-    const head = await this.client.getBlockNumber();
-
-    const scan = async (lo: bigint, hi: bigint): Promise<TEEAddedEvent | undefined> => {
-      const logs = await this.client.getContractEvents({
-        address: this.address.toString(),
-        abi: OxidePortalEventsAbi,
-        eventName: 'TEEAdded',
-        args: { tee: tee.toString() },
-        fromBlock: lo,
-        toBlock: hi,
-      });
-      for (let i = logs.length - 1; i >= 0; i--) {
-        const decoded = OxidePortalContract.tryDecodeTeeAdded(logs[i] as unknown as Log);
-        if (decoded) {
-          return decoded;
-        }
-      }
-      return undefined;
-    };
-
-    if (opts.fromBlock !== undefined) {
-      for (let lo = opts.fromBlock; lo <= head; lo += window + 1n) {
-        const hi = lo + window > head ? head : lo + window;
-        const found = await scan(lo, hi);
-        if (found) {
-          return found;
-        }
-      }
-      return undefined;
-    }
-
-    const maxLookback = opts.maxLookback ?? 5_000n;
-    const floor = head > maxLookback ? head - maxLookback : 0n;
-    let toBlock = head;
-    while (toBlock >= floor) {
-      const fromBlock = toBlock > floor + window ? toBlock - window : floor;
-      const found = await scan(fromBlock, toBlock);
-      if (found) {
-        return found;
-      }
-      if (fromBlock === floor) {
-        break;
-      }
-      toBlock = fromBlock - 1n;
-    }
-    return undefined;
-  }
-
   // ─── replay guards ─────────────────────────────────────────────────────────────────────────
 
   isWithdrawalSpent(withdrawalId: Buffer32): Promise<boolean> {
@@ -409,133 +260,8 @@ export class OxidePortalContract {
 
   // ─── writes ────────────────────────────────────────────────────────────────────────────────
 
-  async initialize(l2Portal: Fr, options: WriteOptions = {}): Promise<ContractWriteResult> {
-    return await this.writeToPortal(cw => cw.initialize([l2Portal.toString()]), options);
-  }
-
-  async approveTeePcr0(pcr0Hash: Buffer32, options: WriteOptions = {}): Promise<ContractWriteResult> {
-    return await this.writeToPortal(cw => cw.approveTeePcr0([pcr0Hash.toString() as Hex]), options);
-  }
-
   async freeze(options: WriteOptions = {}): Promise<ContractWriteResult> {
     return await this.writeToPortal(cw => cw.freeze(), options);
-  }
-
-  async renounceOwnership(options: WriteOptions = {}): Promise<ContractWriteResult> {
-    return await this.writeToPortal(cw => cw.renounceOwnership(), options);
-  }
-
-  async verifyTeeCACert(
-    cert: Buffer,
-    parentCertHash: Buffer32,
-    options: WriteOptions = {},
-  ): Promise<ContractWriteResult> {
-    return await this.writeToPortal(
-      cw => cw.verifyTeeCACert([`0x${cert.toString('hex')}`, parentCertHash.toString() as Hex]),
-      options,
-    );
-  }
-
-  async verifyTeeClientCert(
-    cert: Buffer,
-    parentCertHash: Buffer32,
-    options: WriteOptions = {},
-  ): Promise<ContractWriteResult> {
-    return await this.writeToPortal(
-      cw => cw.verifyTeeClientCert([`0x${cert.toString('hex')}`, parentCertHash.toString() as Hex]),
-      options,
-    );
-  }
-
-  async verifyTeeAttestationHash(attestationTbs: Buffer, options: WriteOptions = {}): Promise<ContractWriteResult> {
-    return await this.writeToPortal(
-      cw => cw.verifyTeeAttestationHash([`0x${attestationTbs.toString('hex')}`]),
-      options,
-    );
-  }
-
-  async verifyTeeAttestationSig(
-    attestationTbsKeccak: Buffer32,
-    signature: Buffer,
-    leafCertHash: Buffer32,
-    options: WriteOptions = {},
-  ): Promise<ContractWriteResult> {
-    return await this.writeToPortal(
-      cw =>
-        cw.verifyTeeAttestationSig([
-          attestationTbsKeccak.toString() as Hex,
-          `0x${signature.toString('hex')}`,
-          leafCertHash.toString() as Hex,
-        ]),
-      options,
-    );
-  }
-
-  /** Whether the cert manager already caches a verified entry for this cert (keyed by keccak256(cert)). */
-  async isTeeCertStaged(certHash: Buffer32): Promise<boolean> {
-    const cm = await this.certManagerContract();
-    return (await cm.read.verified([certHash.toString() as Hex])) !== '0x';
-  }
-
-  async isTeeAttestationHashStaged(attestationTbsKeccak: Buffer32): Promise<boolean> {
-    const nv = await this.nitroValidatorContract();
-    return (await nv.read.attestationSha384([attestationTbsKeccak.toString() as Hex])) !== '0x';
-  }
-
-  async isTeeAttestationSigStaged(attestationTbsKeccak: Buffer32): Promise<boolean> {
-    const nv = await this.nitroValidatorContract();
-    return BigInt(await nv.read.verifiedAttestationLeaf([attestationTbsKeccak.toString() as Hex])) !== 0n;
-  }
-
-  private async certManagerContract(): Promise<
-    GetContractReturnType<typeof CertManagerAbi, OxidePortalContract['client']>
-  > {
-    this.certManager ??= getContract({
-      address: (await this.getCertManager()).toString(),
-      abi: CertManagerAbi,
-      client: this.client,
-    });
-    return this.certManager;
-  }
-
-  private async nitroValidatorContract(): Promise<
-    GetContractReturnType<typeof NitroValidatorAbi, OxidePortalContract['client']>
-  > {
-    this.nitroValidator ??= getContract({
-      address: (await this.getNitroValidator()).toString(),
-      abi: NitroValidatorAbi,
-      client: this.client,
-    });
-    return this.nitroValidator;
-  }
-
-  async registerTee(
-    attestationTbs: Buffer,
-    signature: Buffer,
-    pubKeyX: Buffer32,
-    pubKeyY: Buffer32,
-    encPubKeyX: Buffer32,
-    encPubKeyY: Buffer32,
-    options: WriteOptions = {},
-  ): Promise<
-    {
-      event: TEEAddedEvent | undefined;
-    } & ContractWriteResult
-  > {
-    const base = await this.writeToPortal(
-      cw =>
-        cw.registerTee([
-          `0x${attestationTbs.toString('hex')}`,
-          `0x${signature.toString('hex')}`,
-          pubKeyX.toString() as Hex,
-          pubKeyY.toString() as Hex,
-          encPubKeyX.toString() as Hex,
-          encPubKeyY.toString() as Hex,
-        ]),
-      options,
-    );
-    const event = base.receipt ? OxidePortalContract.parseTeeAddedEvent(base.receipt, this.address) : undefined;
-    return { ...base, event };
   }
 
   async deposit(
@@ -543,9 +269,9 @@ export class OxidePortalContract {
     amount: bigint,
     options: WriteOptions = {},
   ): Promise<{ event: DepositEvent | undefined } & ContractWriteResult> {
-    // The inbox insertion cost jumps when the message rolls the in-progress subtree over. viem
-    // sends with its raw pre-send estimate, so state drift between estimate and inclusion runs the
-    // tx out of gas — pad the estimate by half.
+    // The inbox insertion cost jumps when the message opens a new Inbox bucket instead of joining the
+    // open one. viem sends with its raw pre-send estimate, so state drift between estimate and
+    // inclusion runs the tx out of gas — pad the estimate by half.
     const args = [recipientCommitment.toString(), amount] as const;
     const contract = this.getWriteContract();
     const gas = ((await contract.estimateGas.deposit(args, { account: this.writeClient().account })) * 3n) / 2n;
@@ -649,7 +375,6 @@ export class OxidePortalContract {
     siloedNullifier: Fr,
     messageHash: Fr,
     messageLeafIndex: bigint,
-    inboxSiblingPath: Fr[],
     proof: Buffer,
     teeSignature: Signature,
     options: WriteOptions = {},
@@ -663,7 +388,6 @@ export class OxidePortalContract {
             siloedNullifier: siloedNullifier.toString(),
             messageHash: messageHash.toString(),
             messageLeafIndex,
-            inboxSiblingPath: inboxSiblingPath.map(s => s.toString() as Hex),
             proof: `0x${proof.toString('hex')}`,
             teeSignature: teeSignature.toString(),
           },
@@ -684,46 +408,6 @@ export class OxidePortalContract {
   }
 
   // ─── event decoding ────────────────────────────────────────────────────────────────────────
-
-  static parseTeeAddedEvent(
-    receipt: Pick<TransactionReceipt, 'logs'>,
-    portalAddress?: EthAddress,
-  ): TEEAddedEvent | undefined {
-    const wanted = portalAddress?.toString().toLowerCase();
-    for (const log of receipt.logs) {
-      if (wanted && log.address.toLowerCase() !== wanted) {
-        continue;
-      }
-      const decoded = OxidePortalContract.tryDecodeTeeAdded(log);
-      if (decoded) {
-        return decoded;
-      }
-    }
-    return undefined;
-  }
-
-  private static tryDecodeTeeAdded(log: Log): TEEAddedEvent | undefined {
-    try {
-      const decoded = decodeEventLog({
-        abi: OxidePortalEventsAbi,
-        eventName: 'TEEAdded',
-        topics: log.topics,
-        data: log.data,
-      });
-      return {
-        tee: EthAddress.fromString(decoded.args.tee),
-        pubKeyX: Buffer32.fromString(decoded.args.pubKeyX),
-        pubKeyY: Buffer32.fromString(decoded.args.pubKeyY),
-        encPubKeyX: Buffer32.fromString(decoded.args.encPubKeyX),
-        encPubKeyY: Buffer32.fromString(decoded.args.encPubKeyY),
-        messageKey: Fr.fromHexString(decoded.args.messageKey),
-        leafIndex: decoded.args.index,
-      };
-    } catch {
-      // Topic didn't match `TEEAdded` — fall through.
-      return undefined;
-    }
-  }
 
   static parseDepositEvent(
     receipt: Pick<TransactionReceipt, 'logs'>,

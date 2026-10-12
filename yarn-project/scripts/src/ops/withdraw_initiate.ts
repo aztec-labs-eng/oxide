@@ -1,5 +1,5 @@
-import { EthAddress } from '@aztec/aztec.js/addresses';
-import { TxHash } from '@aztec/stdlib/tx';
+import { EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
@@ -10,7 +10,11 @@ import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
 import { syncDeposits } from '../lib/sync_deposits.js';
 import { getFundedSponsoredFeePaymentMethod } from './sponsored_fpc.js';
-import { assertPlainWithdrawalExecutorBinding, loadWithdrawalDeployment } from './withdrawal_deployment.js';
+import {
+  assertPlainWithdrawalExecutorBinding,
+  assertPortalTakesNoFundingCut,
+  loadWithdrawalDeployment,
+} from './withdrawal_deployment.js';
 
 async function main() {
   const fromAlias = process.argv[2];
@@ -44,8 +48,9 @@ async function main() {
     l2TokenAddress: deployment.l2Token,
   });
   await syncDeposits(ctx, fromAlias);
-  const { accounts, wallet, node, teeSigner, portal, l2Token } = ctx;
+  const { accounts, wallet, node, teeSigner, l2Token } = ctx;
   await assertPlainWithdrawalExecutorBinding(ctx.l1Client, deployment);
+  await assertPortalTakesNoFundingCut(ctx.l1Client, deployment);
   const from = accounts[fromAlias];
   const userPayload = encodePlainWithdrawalPayload({ recipient: l1Recipient, relayerTip: processorTip });
 
@@ -62,8 +67,6 @@ async function main() {
       { kind: 'withdraw', from: from.address, executor: deployment.executor, userPayload, amount, proverTip },
     ],
     plainWithdrawalExecutor: deployment.executor,
-    fpcFundingCut: await portal.getFpcFundingCut(),
-    portalFrozen: await portal.isFrozen(),
     resolveSpendMetadata: nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),
     resolveDepositSpendMetadata: () => buildSpendMetadataFor(fromAlias, TxHash.zero()),
   });

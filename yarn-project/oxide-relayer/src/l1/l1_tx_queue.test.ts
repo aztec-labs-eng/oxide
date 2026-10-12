@@ -1,4 +1,4 @@
-import { sleep } from '@aztec/foundation/sleep';
+import { sleep } from '@aztec-labs/foundation/sleep';
 
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import {

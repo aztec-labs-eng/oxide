@@ -1,9 +1,9 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { TimeoutError } from '@aztec/foundation/error';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { retryUntil } from '@aztec/foundation/retry';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { TimeoutError } from '@aztec-labs/foundation/error';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { retryUntil } from '@aztec-labs/foundation/retry';
 
-import type { TeeSigner } from '@oxide/oxide-lib/types.js';
+import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import {
   type PendingL1Operation,
   type RunConfig,
@@ -62,7 +62,9 @@ export interface RelayerHarnessStartArgs {
   /** Earlier deployments on the same rollup. The relayer runs a worker for each and settles their withdrawals. */
   historical?: RelayerHarnessDeployment[];
   config: Omit<RunConfig, 'deploymentEnvManifestUrl' | 'portal' | 'aztecNodeUrl' | 'state' | 'sdnUrl'>;
-  teeSigner?: TeeSigner;
+  teeSigner?: RegisteredTeeSigner;
+  /** The signer of each deployment's portal, before `teeSigner`, for a relayer that settles withdrawals of several. */
+  teeSignerFor?: (portal: EthAddress) => RegisteredTeeSigner | undefined;
   /**
    * Serve the suite's prover node on an admin server that requires an API key, and point the relayer's
    * `proverNodeUrl` and `proverNodeApiKey` at it.
@@ -143,6 +145,7 @@ export class RelayerHarness {
       const relayerPromise = runRelayer(relayerConfig, {
         shutdownSignal: shutdownRelayer.signal,
         teeSigner: args.teeSigner,
+        teeSignerFor: args.teeSignerFor,
       }).catch((err: unknown) => {
         errorState.error = err;
       });
@@ -359,7 +362,6 @@ export function relayerDeploymentFor(
     withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),
     proverSubsidy: portal.proverSubsidyAddress.toString(),
     plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
-    fpcFunder: portal.fpcFunderAddress.toString(),
     ...overrides,
   });
 }

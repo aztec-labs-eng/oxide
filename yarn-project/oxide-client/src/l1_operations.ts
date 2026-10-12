@@ -1,6 +1,6 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import type { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
-import type { TxHash } from '@aztec/stdlib/tx';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import type { Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import type {
   ContractWriteResult,
@@ -131,7 +131,6 @@ export async function refundFrozenNotes(
   const { proof, finalization } = await buildFrozenNotesRefundProof(ctx.portal, {
     chain: ctx.chain,
     signer: ctx.signer,
-    l2Token: ctx.l2Token,
     archive,
     executor: args.executorCall.executor,
     userPayloadHash: getUserPayloadHash(args.executorCall.userPayload),
@@ -167,7 +166,6 @@ export async function refundFrozenDeposit(
   const { proof, finalization } = await buildFrozenDepositRefundProof(ctx.portal, {
     chain: ctx.chain,
     signer: ctx.signer,
-    l2Token: ctx.l2Token,
     archive,
     executor: args.executorCall.executor,
     userPayloadHash: getUserPayloadHash(args.executorCall.userPayload),
@@ -197,7 +195,6 @@ export async function refundUnprocessedDeposit(
     l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageLeafIndex: bigint;
-    inboxSiblingPath: Fr[];
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
@@ -205,7 +202,6 @@ export async function refundUnprocessedDeposit(
   const { proof, finalization } = await buildUnprocessedDepositRefundProof(ctx.portal, {
     chain: ctx.chain,
     signer: ctx.signer,
-    l2Token: ctx.l2Token,
     frozenArchive,
     executor: args.executorCall.executor,
     userPayloadHash: getUserPayloadHash(args.executorCall.userPayload),
@@ -221,7 +217,6 @@ export async function refundUnprocessedDeposit(
     finalization.siloedNullifier,
     finalization.messageHash,
     args.messageLeafIndex,
-    args.inboxSiblingPath,
     proof,
     finalization.signature,
     options,
@@ -239,15 +234,14 @@ async function submitWithdrawal(
 ): Promise<ContractWriteResult> {
   const archiveRoot = args.archiveRoot ?? (await resolveBurnCheckpointArchive(ctx.chain, args.txHash));
   const archive = await resolveArchive(ctx.chain, archiveRoot);
-  const messageHash = computeWithdrawMessageHash(
-    {
-      l2Portal: ctx.l2Token,
-      l1Portal: ctx.portal.address,
-      rollupVersion: await ctx.portal.getRollupVersion(),
-      l1ChainId: ctx.portal.getChainId(),
-    },
-    args,
-  );
+  const portalDomain = {
+    l2Token: ctx.l2Token,
+    l1Portal: ctx.portal.address,
+    teeRegistry: ctx.signer.teeRegistry,
+    rollupVersion: await ctx.portal.getRollupVersion(),
+    l1ChainId: ctx.portal.getChainId(),
+  };
+  const messageHash = computeWithdrawMessageHash(portalDomain, args);
   const finalization = await signWithdrawFinalization(ctx, {
     txHash: args.txHash,
     anchorBlockHash: args.anchorBlockHash,

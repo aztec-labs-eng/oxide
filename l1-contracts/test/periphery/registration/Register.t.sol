@@ -792,34 +792,3 @@ contract RegisterTest is RegistrationTestBase {
     registrationController.addBeneficiary(makeAddr("funder2"));
   }
 }
-
-contract RegisterFpcCutTest is RegistrationTestBase {
-  uint256 internal constant CUT = 10e16;
-
-  function setUp() public override {
-    fpcFundingCut = CUT;
-    super.setUp();
-  }
-
-  function test_atTheFloorTheCreditIsTheFloorLessTheFpcCut() external {
-    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
-    SIPABase sipa = _deployAndFund(registrationData, REGISTRATION_MIN + REGISTRATION_FEE);
-    bytes memory consent = _consentSig(bootstrapKey, registrationData);
-    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
-    uint256 portalBefore = underlying.balanceOf(address(portal));
-    inbox.primeNext(bytes32(uint256(0x1234)), 42);
-
-    vm.expectEmit(true, true, true, true, address(portal));
-    emit Deposit(RECIPIENT_COMMITMENT, REGISTRATION_MIN - CUT, bytes32(uint256(0x1234)), 42);
-    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
-
-    assertEq(underlying.balanceOf(relayer), REGISTRATION_SWEEP_FEE, "0.5 of the 5 is the relayer's");
-    assertEq(underlying.balanceOf(FEE_BENEFICIARY), REGISTRATION_FUNDER_CUT, "4.5 of the 5 is the funder's");
-    assertEq(underlying.balanceOf(FPC_FUNDER), CUT, "the portal takes its cut out of the bridged floor");
-    assertEq(
-      underlying.balanceOf(address(portal)) - portalBefore,
-      REGISTRATION_MIN - CUT,
-      "9.90 of the 15 deposited is what the registrant is credited"
-    );
-  }
-}

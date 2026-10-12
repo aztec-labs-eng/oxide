@@ -27,9 +27,10 @@ export {
 } from './abis/UnprocessedDepositRelationsLib.js';
 export { MockCertManagerAbi, MockCertManagerBytecode } from './abis/MockCertManager.js';
 export { MockNitroValidatorAbi, MockNitroValidatorBytecode } from './abis/MockNitroValidator.js';
-export { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
-export { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
+export { TestERC20Abi } from '@aztec-foundation/l1-artifacts/TestERC20Abi';
+export { TestERC20Bytecode } from '@aztec-foundation/l1-artifacts/TestERC20Bytecode';
 export { NitroValidatorAbi, NitroValidatorBytecode } from './abis/NitroValidator.js';
+export { TeeRegistryAbi, TeeRegistryBytecode } from './abis/TeeRegistry.js';
 export { PlainWithdrawalExecutorAbi, PlainWithdrawalExecutorBytecode } from './abis/PlainWithdrawalExecutor.js';
 export { FirstProverProofSubmitterAbi, FirstProverProofSubmitterBytecode } from './abis/FirstProverProofSubmitter.js';
 export { DepositSubsidyAbi, DepositSubsidyBytecode } from './abis/DepositSubsidy.js';
@@ -38,6 +39,8 @@ export { ErrorsAbi } from './abis/Errors.js';
 export { WithdrawalSubsidyAbi, WithdrawalSubsidyBytecode } from './abis/WithdrawalSubsidy.js';
 export { ProverSubsidyAbi, ProverSubsidyBytecode } from './abis/ProverSubsidy.js';
 export { OxidePortalAbi, OxidePortalBytecode } from './abis/OxidePortal.js';
+export { PortalFactoryAbi, PortalFactoryBytecode } from './abis/PortalFactory.js';
+export { MockRollupAbi, MockRollupBytecode } from './abis/MockRollup.js';
 export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertManager.js';
 
 // Periphery: name registry + stealth-deposit resolver.
@@ -55,6 +58,7 @@ export { RegistrationSIPAAbi, RegistrationSIPABytecode } from './abis/Registrati
 export { UpdateMetadataSIPAAbi, UpdateMetadataSIPABytecode } from './abis/UpdateMetadataSIPA.js';
 export { AccountMetadataControllerAbi } from './abis/AccountMetadataController.js';
 export { SIPAFactoryAbi, SIPAFactoryBytecode } from './abis/SIPAFactory.js';
+export { ForwardingTableAbi, ForwardingTableBytecode } from './abis/ForwardingTable.js';
 export { SIPAResolverAbi, SIPAResolverBytecode } from './abis/SIPAResolver.js';
 export { OperationExecutorAbi, OperationExecutorBytecode } from './abis/OperationExecutor.js';
 export { MockOperationAbi, MockOperationBytecode } from './abis/MockOperation.js';

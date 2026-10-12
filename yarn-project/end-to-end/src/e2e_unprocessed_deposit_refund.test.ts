@@ -1,7 +1,7 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { EthAddress } from '@aztec/aztec.js/addresses';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { deriveKeys } from '@aztec/stdlib/keys';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { deriveKeys } from '@aztec-labs/stdlib/keys';
 
 import { jest } from '@jest/globals';
 
@@ -72,9 +72,9 @@ describe('e2e_unprocessed_deposit_refund', () => {
   it(
     'Bob recovers his unprocessed deposit via refundUnprocessedDeposit',
     async () => {
-      // Absorb the inbox subtree containing Bob's deposit while keeping it out of the proven block
-      const absorbedCheckpoint = await rollupSetup.closeInboxCheckpointFor(bobDeposit.messageLeafIndex);
-      expect(await rollupSetup.getInboxInProgress()).toBeGreaterThan(absorbedCheckpoint);
+      // Let an L2 block insert Bob's deposit message into the message tree while keeping it out of the proven block
+      await rollupSetup.makeInboxMessageConsumable(bobDeposit.messageKey);
+      expect(await rollupSetup.isL1ToL2MessageProven(bobDeposit.messageKey)).toBe(false);
 
       await portal.freeze();
 

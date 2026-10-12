@@ -3,7 +3,7 @@ module.exports = {
   trailingComma: 'all',
   printWidth: 120,
   arrowParens: 'avoid',
-  importOrder: ['^@aztec/(.*)$', '^@oxide/(.*)$', '<THIRD_PARTY_MODULES>', '^\\./|\\.\\./'],
+  importOrder: ['^@aztec(-labs|-foundation)?/(.*)$', '^@oxide/(.*)$', '<THIRD_PARTY_MODULES>', '^\\./|\\.\\./'],
   importOrderSeparation: true,
   importOrderSortSpecifiers: true,
   importOrderParserPlugins: ['importAssertions', 'typescript', 'decorators', 'explicitResourceManagement'],

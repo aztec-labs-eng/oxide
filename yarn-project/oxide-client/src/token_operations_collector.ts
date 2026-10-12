@@ -1,11 +1,11 @@
-import { ARCHIVE_HEIGHT } from '@aztec/constants';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { GrumpkinScalar } from '@aztec/foundation/curves/grumpkin';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { MembershipWitness } from '@aztec/foundation/trees';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import type { CompleteAddress } from '@aztec/stdlib/contract';
-import { type BlockHeader, type OffchainEffect, TxHash } from '@aztec/stdlib/tx';
+import { ARCHIVE_HEIGHT } from '@aztec-labs/constants';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { GrumpkinScalar } from '@aztec-labs/foundation/curves/grumpkin';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { MembershipWitness } from '@aztec-labs/foundation/trees';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import type { CompleteAddress } from '@aztec-labs/stdlib/contract';
+import { type BlockHeader, type OffchainEffect, TxHash } from '@aztec-labs/stdlib/tx';
 
 import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
 import {
@@ -27,7 +27,7 @@ import type {
 import { PermanentError } from './errors.js';
 import { type AnchoredNodeReads, memoizeNodeReads } from './node_read_memo.js';
 import { produceTxEffectsAtAnchorHints } from './produce_tx_effects_hints.js';
-import { fetchSignerApprovalWitness } from './signer_approval.js';
+import { fetchSignerRegistrationWitness } from './signer_registration.js';
 
 /**
  * Mirror of `NoteStage` from `aztec-nr/aztec/src/note/note_metadata.nr`. A nullification
@@ -197,6 +197,7 @@ export interface PortalAssertions {
 export async function buildTokenOperation(
   chain: AnchoredNodeReads,
   tokenAddress: AztecAddress,
+  teeRegistry: EthAddress,
   anchorBlockHeader: BlockHeader,
   collected: CollectedAccountingEffects,
   spendMetadata: SpendMetadata[],
@@ -236,11 +237,11 @@ export async function buildTokenOperation(
         );
       }
 
-      const signerApprovalWitness = await fetchSignerApprovalWitness(
+      const signerRegistrationWitness = await fetchSignerRegistrationWitness(
         chain,
-        tokenAddress,
-        creationMetadata.publicKey(),
-        anchorBlockHash,
+        teeRegistry,
+        creationMetadata,
+        anchorBlockHeader,
       );
 
       return {
@@ -254,7 +255,7 @@ export async function buildTokenOperation(
         hints,
         signature: nullified.signature,
         anchorBlockHashMembershipWitness,
-        signerApprovalWitness,
+        signerRegistrationWitness,
       };
     }),
   );

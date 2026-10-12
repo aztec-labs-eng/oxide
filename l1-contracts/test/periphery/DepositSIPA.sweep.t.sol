@@ -21,7 +21,6 @@ contract DepositSIPASweepTest is OxidePortalBase {
 
   function setUp() public override {
     super.setUp();
-    _initialize();
     fee = DEPOSIT_FEE;
   }
 

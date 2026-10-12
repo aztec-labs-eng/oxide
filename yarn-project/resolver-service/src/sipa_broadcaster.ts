@@ -1,13 +1,13 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { BatchCall } from '@aztec/aztec.js/contracts';
-import { Fr } from '@aztec/aztec.js/fields';
-import { type AztecNode, waitForNode } from '@aztec/aztec.js/node';
-import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
-import { ContractInitializationStatus } from '@aztec/aztec.js/wallet';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { createLogger } from '@aztec/foundation/log';
-import type { TxHash } from '@aztec/stdlib/tx';
-import { EmbeddedWallet } from '@aztec/wallets/embedded';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { BatchCall } from '@aztec-labs/aztec.js/contracts';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { type AztecNode, waitForNode } from '@aztec-labs/aztec.js/node';
+import { getFeeJuiceBalance } from '@aztec-labs/aztec.js/utils';
+import { ContractInitializationStatus } from '@aztec-labs/aztec.js/wallet';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { createLogger } from '@aztec-labs/foundation/log';
+import type { TxHash } from '@aztec-labs/stdlib/tx';
+import { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
 import {
   DepositSubsidyAbi,
@@ -162,13 +162,13 @@ export class SipaBroadcaster {
     if (cached) {
       return cached;
     }
-    const l2Portal = await this.deps.publicClient.readContract({
+    const l2Token = await this.deps.publicClient.readContract({
       address: portal.toString() as Address,
       abi: OxidePortalAbi,
-      functionName: 'L2_PORTAL',
+      functionName: 'L2_TOKEN',
     });
     const { node, wallet } = await this.#context();
-    const address = AztecAddress.fromStringUnsafe(l2Portal);
+    const address = AztecAddress.fromStringUnsafe(l2Token);
     const instance = await node.getContract(address);
     if (!instance) {
       throw new Error(`L2 token of portal ${portal} not found at ${address}`);

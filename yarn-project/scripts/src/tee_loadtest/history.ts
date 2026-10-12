@@ -1,48 +1,54 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import { SpongeBlob } from '@aztec/blob-lib';
-import {
-  type BlockBlobData,
-  NUM_FIRST_BLOCK_END_BLOB_FIELDS,
-  encodeBlockBlobData,
-  encodeTxBlobData,
-} from '@aztec/blob-lib/encoding';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { NUM_BLOCK_END_BLOB_FIELDS, encodeTxBlobData } from '@aztec-labs/blob-lib/encoding';
 import {
   ARCHIVE_HEIGHT,
+  BLOBS_PER_CHECKPOINT,
   DomainSeparator,
+  FIELDS_PER_BLOB,
   L1_TO_L2_MSG_TREE_HEIGHT,
   NULLIFIER_TREE_HEIGHT,
-  PUBLIC_DATA_TREE_HEIGHT,
-} from '@aztec/constants';
-import { BlockNumber, SlotNumber } from '@aztec/foundation/branded-types';
-import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
-import type { MembershipWitness } from '@aztec/foundation/trees';
-import { EthAddress } from '@aztec/stdlib/block';
+} from '@aztec-labs/constants';
+import { BlockNumber, SlotNumber, TreeLeafIndex } from '@aztec-labs/foundation/branded-types';
+import { poseidon2Hash } from '@aztec-labs/foundation/crypto/poseidon';
+import type { MembershipWitness } from '@aztec-labs/foundation/trees';
+import { EthAddress } from '@aztec-labs/stdlib/block';
 import {
   AppendOnlyTreeSnapshot,
   NullifierLeaf,
   NullifierLeafPreimage,
   NullifierMembershipWitness,
-  PublicDataTreeLeaf,
-  PublicDataTreeLeafPreimage,
-  PublicDataWitness,
-} from '@aztec/stdlib/trees';
-import { BlockHeader, GlobalVariables, PartialStateReference, StateReference, TxEffect } from '@aztec/stdlib/tx';
+} from '@aztec-labs/stdlib/trees';
+import {
+  BlockHeader,
+  GlobalVariables,
+  PartialStateReference,
+  StateReference,
+  TxEffect,
+  computeTxEffectMembershipWitnessFromLeaves,
+  computeTxEffectsTreeData,
+} from '@aztec-labs/stdlib/tx';
 
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { computeDepositMessageHash } from '@oxide/oxide-lib/deposit_message_hashing.js';
-import { computeSignerApprovalLeafSlot } from '@oxide/oxide-lib/hash.js';
+import { computeSignerRegistrationMessageHash } from '@oxide/oxide-lib/hash.js';
 import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import { SparseTree } from '@oxide/oxide-lib/testing/sparse_tree.js';
+import { toTxEffectHintData } from '@oxide/oxide-lib/tx_effect_hint.js';
 import type {
   K1NoteSignature,
   OutboxWithdrawal,
-  PortalContext,
+  PortalDomain,
   SpentDeposit,
   TxEffectsHints,
 } from '@oxide/oxide-lib/types.js';
 
 import { type SyntheticOwner, makeSyntheticOwner } from './accounts.js';
-import { CreationTee, type FabricatedWithdrawal, buildCreationTx } from './creation_tx.js';
+import {
+  CREATION_TEE_REGISTRATION_LEAF_INDEX,
+  CreationTee,
+  type FabricatedWithdrawal,
+  buildCreationTx,
+} from './creation_tx.js';
 
 /** A spendable note plus the position of its creation tx inside the fabricated anchor block. */
 export interface SpendableNote {
@@ -69,31 +75,25 @@ export interface FrozenTip {
 
 /**
  * A fabricated chain fragment sufficient for `signTokenOperation` spends: the anchor block is also the creation
- * block (first in its checkpoint, so the sponge starts from init), its archive holds the metadata anchor hash and
- * the previous block, and its public data tree approves the creation TEE. All spends of one history share these
- * hints; only `txIndexInBlock` differs per spend.
+ * block, its archive holds the metadata anchor hash and the previous block, and its public data tree approves the
+ * creation TEE. Every creation tx has its own tx effects tree hints, indexed by `txIndexInBlock`.
  */
 export interface SpendHistory extends FrozenTip {
-  portalContext: PortalContext;
+  portalDomain: PortalDomain;
   anchorBlockHeader: BlockHeader;
-  sharedHints: TxEffectsHints;
+  hintsByTx: TxEffectsHints[];
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-  signerApprovalWitness: PublicDataWitness;
+  signerRegistrationWitness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>;
   notes: SpendableNote[];
-  /** Withdrawals the creation tx emitted, ready for `signWithdrawalFinalization`. */
+  /** Withdrawals the first creation tx emitted, ready for `signWithdrawalFinalization`. */
   createdWithdrawals: FabricatedWithdrawal[];
-  /**
-   * Tx-effects hints proven against `frozenArchiveRoot` instead of the anchor's own `lastArchive`. The two roots
-   * differ at the anchor's leaf, so the previous-block witness differs too and cannot be shared with `sharedHints`.
-   */
-  archivedHints: TxEffectsHints;
   /** Metadata anchor hash's witness in the frozen root — what withdrawal finalization proves it against. */
   frozenMetadataAnchorWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
 }
 
 /** Spendable deposits against a fabricated L1->L2 message tree, plus the anchor header carrying its root. */
 export interface DepositHistory extends FrozenTip {
-  portalContext: PortalContext;
+  portalDomain: PortalDomain;
   anchorBlockHeader: BlockHeader;
   deposits: SpentDeposit[];
   /** Recipients in deposit order — refunds need their passkeys to sign the auth message. */
@@ -106,6 +106,16 @@ export interface DepositHistory extends FrozenTip {
 
 const PREV_BLOCK_NUMBER = 1;
 const ANCHOR_BLOCK_NUMBER = 2;
+
+/** Globals for a fabricated header at `height`. */
+export function globalsFrom(domain: PortalDomain, height: number): GlobalVariables {
+  return GlobalVariables.empty({
+    chainId: new Fr(domain.l1ChainId),
+    version: new Fr(domain.rollupVersion),
+    blockNumber: BlockNumber(height),
+    slotNumber: SlotNumber(height),
+  });
+}
 
 /** Value per fabricated input. Large enough that a single input still splits across the maximum output count. */
 export const INPUT_UNIT_AMOUNT = 1_000_000n;
@@ -162,15 +172,15 @@ const FILLER_SHAPES = [
 ];
 
 export async function buildSpendHistory(args: {
-  portalContext: PortalContext;
+  portalDomain: PortalDomain;
   creationTxs: number;
   notesPerTx: number;
-  /** Total blob fields to aim for (capped at the sponge maximum); padding never goes over. */
+  /** Total blob fields to aim for (capped at the checkpoint maximum); padding never goes over. */
   targetBlobFields: number;
   /** Withdrawals the creation tx emits, so `signWithdrawalFinalization` has something to finalize. */
   withdrawalsInCreationTx?: number;
 }): Promise<SpendHistory> {
-  const { portalContext } = args;
+  const { portalDomain } = args;
   const creationTee = new CreationTee();
   // Stands in for the hash of the (older) block the creation operation anchored to.
   const metadataAnchorHash = Fr.random();
@@ -203,7 +213,7 @@ export async function buildSpendHistory(args: {
       notes: txNotes,
       withdrawals: txWithdrawals,
     } = await buildCreationTx({
-      portal: portalContext,
+      portal: portalDomain,
       creationTee,
       metadataAnchorHash,
       owner,
@@ -224,9 +234,9 @@ export async function buildSpendHistory(args: {
     );
   }
 
-  const cap = Math.min(args.targetBlobFields, SpongeBlob.MAX_FIELDS);
+  const cap = Math.min(args.targetBlobFields, BLOBS_PER_CHECKPOINT * FIELDS_PER_BLOB);
   let numFields =
-    txs.reduce((acc, tx) => acc + encodeTxBlobData(tx.toTxBlobData()).length, 0) + NUM_FIRST_BLOCK_END_BLOB_FIELDS;
+    txs.reduce((acc, tx) => acc + encodeTxBlobData(tx.toTxBlobData()).length, 0) + NUM_BLOCK_END_BLOB_FIELDS;
   if (numFields > cap) {
     throw new Error(`creation txs alone need ${numFields} blob fields, over the target/cap ${cap}`);
   }
@@ -243,10 +253,7 @@ export async function buildSpendHistory(args: {
   }
 
   const previousBlockHeader = BlockHeader.empty({
-    globalVariables: GlobalVariables.empty({
-      blockNumber: BlockNumber(PREV_BLOCK_NUMBER),
-      slotNumber: SlotNumber(PREV_BLOCK_NUMBER),
-    }),
+    globalVariables: globalsFrom(portalDomain, PREV_BLOCK_NUMBER),
   });
   const previousBlockHash = new Fr((await previousBlockHeader.hash()).toBuffer());
   const archive = await SparseTree.build(
@@ -255,65 +262,50 @@ export async function buildSpendHistory(args: {
     DomainSeparator.MERKLE_HASH,
   );
 
-  const approvalSlot = await computeSignerApprovalLeafSlot(portalContext.l2Portal, creationTee.publicKey);
-  const approvalPreimage = new PublicDataTreeLeafPreimage(new PublicDataTreeLeaf(approvalSlot, new Fr(1)), Fr.ZERO, 0n);
-  const approvalLeafHash = await poseidon2Hash(approvalPreimage.toHashInputs());
-  const publicDataTree = await SparseTree.build(
-    PUBLIC_DATA_TREE_HEIGHT,
-    [approvalLeafHash],
-    DomainSeparator.PUBLIC_DATA_MERKLE,
+  const registrationMessageHash = computeSignerRegistrationMessageHash(
+    portalDomain,
+    creationTee.publicKey,
+    new Fr(CREATION_TEE_REGISTRATION_LEAF_INDEX),
   );
-  const signerApprovalWitness = new PublicDataWitness(0n, approvalPreimage, publicDataTree.siblingPathObject(0));
+  const l1ToL2Tree = await SparseTree.build(
+    L1_TO_L2_MSG_TREE_HEIGHT,
+    [registrationMessageHash],
+    DomainSeparator.MERKLE_HASH,
+  );
+  const signerRegistrationWitness = l1ToL2Tree.membershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>(
+    Number(CREATION_TEE_REGISTRATION_LEAF_INDEX),
+  );
+  const emptyState = StateReference.empty();
   const nullifiers = await buildAbsentNullifierTree();
 
-  const blockBlobData: BlockBlobData = {
-    txs: txs.map(tx => tx.toTxBlobData()),
-    blockEndMarker: { timestamp: 0n, blockNumber: BlockNumber(ANCHOR_BLOCK_NUMBER), numTxs: txs.length },
-    blockEndStateField: {
-      l1ToL2MessageNextAvailableLeafIndex: 0,
-      noteHashNextAvailableLeafIndex: 0,
-      nullifierNextAvailableLeafIndex: 0,
-      publicDataNextAvailableLeafIndex: 0,
-      totalManaUsed: 0n,
-    },
-    lastArchiveRoot: archive.root,
-    noteHashRoot: Fr.ZERO,
-    nullifierRoot: nullifiers.root,
-    publicDataRoot: publicDataTree.root,
-    l1ToL2MessageRoot: Fr.ZERO,
-  };
-  const blockBlobFields = encodeBlockBlobData(blockBlobData);
+  // The filler txs give the tree a realistic depth; only the creation txs need a witness.
+  const { leaves } = await computeTxEffectsTreeData(txs);
+  const witnesses = await Promise.all(
+    Array.from({ length: args.creationTxs }, (_, t) => computeTxEffectMembershipWitnessFromLeaves(leaves, t)),
+  );
 
-  const sponge = SpongeBlob.init();
-  await sponge.absorb(blockBlobFields);
-  const spongeBlobHash = await sponge.squeeze();
-
-  const emptyState = StateReference.empty();
   const anchorBlockHeader = BlockHeader.empty({
-    lastArchive: new AppendOnlyTreeSnapshot(archive.root, 2),
+    lastArchive: new AppendOnlyTreeSnapshot(archive.root, TreeLeafIndex(2)),
     state: new StateReference(
-      emptyState.l1ToL2MessageTree,
+      new AppendOnlyTreeSnapshot(l1ToL2Tree.root, TreeLeafIndex(1)),
       new PartialStateReference(
         emptyState.partial.noteHashTree,
-        new AppendOnlyTreeSnapshot(nullifiers.root, 1),
-        new AppendOnlyTreeSnapshot(publicDataTree.root, 1),
+        new AppendOnlyTreeSnapshot(nullifiers.root, TreeLeafIndex(1)),
+        emptyState.partial.publicDataTree,
       ),
     ),
-    spongeBlobHash,
-    globalVariables: GlobalVariables.empty({
-      blockNumber: BlockNumber(ANCHOR_BLOCK_NUMBER),
-      slotNumber: SlotNumber(ANCHOR_BLOCK_NUMBER),
-    }),
+    txEffectsTreeRoot: witnesses[0].root,
+    globalVariables: globalsFrom(portalDomain, ANCHOR_BLOCK_NUMBER),
   });
 
-  const sharedHints: TxEffectsHints = {
-    txBlockHeader: anchorBlockHeader,
-    previousBlockHeader,
-    previousBlockArchiveMembershipWitness: archive.membershipWitness(1),
-    checkpointBlobFields: blockBlobFields,
-    txBlockStartOffset: 0,
-    txIndexInBlock: 0,
-  };
+  const hintsByTx: TxEffectsHints[] = await Promise.all(
+    witnesses.map(async (witness, t) => ({
+      txBlockHeader: anchorBlockHeader,
+      txEffect: await toTxEffectHintData(txs[t]),
+      leafIndex: witness.leafIndex,
+      siblingPath: witness.siblingPath.toFields(),
+    })),
+  );
 
   const anchorBlockHash = new Fr((await anchorBlockHeader.hash()).toBuffer());
   const frozen = await buildFrozenArchive(
@@ -323,31 +315,30 @@ export async function buildSpendHistory(args: {
   );
 
   return {
-    portalContext,
+    portalDomain,
     anchorBlockHeader,
-    sharedHints,
+    hintsByTx,
     anchorBlockHashMembershipWitness: archive.membershipWitness(0),
-    signerApprovalWitness,
+    signerRegistrationWitness,
     notes,
     createdWithdrawals,
     frozenArchiveRoot: frozen.root,
     tipWitness: frozen.tipWitness,
     absentNullifierWitness: nullifiers.witness,
-    archivedHints: { ...sharedHints, previousBlockArchiveMembershipWitness: frozen.tree.membershipWitness(1) },
     frozenMetadataAnchorWitness: frozen.tree.membershipWitness(0),
   };
 }
 
 export async function buildDepositHistory(args: {
-  portalContext: PortalContext;
+  portalDomain: PortalDomain;
   numDeposits: number;
   amount: bigint;
 }): Promise<DepositHistory> {
-  const { portalContext } = args;
+  const { portalDomain } = args;
   const recipients = await Promise.all(Array.from({ length: args.numDeposits }, makeSyntheticOwner));
   const messageHashes = await Promise.all(
     recipients.map((recipient, i) =>
-      computeDepositMessageHash(portalContext, {
+      computeDepositMessageHash(portalDomain, {
         sharedSecretSalt: new Fr(i + 1),
         recipient: recipient.completeAddress.address,
         amount: args.amount,
@@ -373,26 +364,23 @@ export async function buildDepositHistory(args: {
 
   const emptyState = StateReference.empty();
   const anchorBlockHeader = BlockHeader.empty({
-    lastArchive: new AppendOnlyTreeSnapshot(archive.root, ANCHOR_BLOCK_NUMBER),
+    lastArchive: new AppendOnlyTreeSnapshot(archive.root, TreeLeafIndex(ANCHOR_BLOCK_NUMBER)),
     state: new StateReference(
-      new AppendOnlyTreeSnapshot(tree.root, args.numDeposits),
+      new AppendOnlyTreeSnapshot(tree.root, TreeLeafIndex(args.numDeposits)),
       new PartialStateReference(
         emptyState.partial.noteHashTree,
-        new AppendOnlyTreeSnapshot(nullifiers.root, 1),
+        new AppendOnlyTreeSnapshot(nullifiers.root, TreeLeafIndex(1)),
         emptyState.partial.publicDataTree,
       ),
     ),
-    globalVariables: GlobalVariables.empty({
-      blockNumber: BlockNumber(ANCHOR_BLOCK_NUMBER),
-      slotNumber: SlotNumber(ANCHOR_BLOCK_NUMBER),
-    }),
+    globalVariables: globalsFrom(portalDomain, ANCHOR_BLOCK_NUMBER),
   });
 
   const anchorBlockHash = new Fr((await anchorBlockHeader.hash()).toBuffer());
   const frozen = await buildFrozenArchive(archiveLeaves, anchorBlockHash, ANCHOR_BLOCK_NUMBER);
 
   return {
-    portalContext,
+    portalDomain,
     anchorBlockHeader,
     deposits,
     recipients,

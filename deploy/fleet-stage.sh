@@ -13,7 +13,7 @@ check_input_hash() {
 }
 log() { echo "$*" >&2; }
 die() { log "ERROR: $*"; exit 1; }
-for var in VERSION PORTAL_ADDRESS L2_TOKEN_ADDRESS L1_CHAIN_ID ROLLUP_VERSION PROXY_URI ROUTER_URI REGISTRAR_URI EIF_BUCKET; do
+for var in VERSION PROXY_URI ROUTER_URI REGISTRAR_URI EIF_BUCKET; do
   [ -n "${!var:-}" ] || die "fleet-stage: missing required env ${var}."
 done
 for t in aws docker jq node sha256sum tar cmp; do
@@ -29,7 +29,6 @@ for kind in PROXY ROUTER REGISTRAR; do
       || die "${kind} image must be a digest reference in ${uri}."
   fi
 done
-export PORTAL_ADDRESS L2_TOKEN_ADDRESS L1_CHAIN_ID ROLLUP_VERSION
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 

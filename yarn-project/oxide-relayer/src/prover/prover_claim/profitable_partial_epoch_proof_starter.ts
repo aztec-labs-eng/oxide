@@ -1,6 +1,6 @@
-import { BlockNumber } from '@aztec/foundation/branded-types';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { createProverNodeAdminClient } from '@aztec/stdlib/interfaces/server';
+import { BlockNumber } from '@aztec-labs/foundation/branded-types';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { createProverNodeAdminClient } from '@aztec-labs/stdlib/interfaces/server';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import type {
@@ -26,8 +26,7 @@ export interface ProfitablePartialEpochProofStarterConfig {
   proverNodeApiKey?: string;
   /**
    * The portals whose claims make a proof profitable. They must all settle on the rollup that the prover node
-   * proves, and the prover node must submit through a submitter that records a first-prover capture on each of them.
-   * The first one tells which checkpoints are already proven.
+   * proves. The rollup records the first prover of a proof once for all of them. The first one gives the rollup.
    */
   portals: { portalAddress: EthAddress; proverSubsidyAddress: EthAddress }[];
   l1Client: PublicClient;

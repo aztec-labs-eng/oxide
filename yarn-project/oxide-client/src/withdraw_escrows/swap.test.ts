@@ -1,5 +1,5 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
 
 import {
   MAX_DAI_FOR_GAS,
@@ -27,7 +27,6 @@ async function swapArgs(): Promise<SwapOnWithdrawArgs> {
     amount: 1_000n,
     withdrawalRelayerTip: 10n,
     proverTip: 5n,
-    fpcFundingCut: 0n,
     route: SwapRoute.USDC,
     l1Recipient: EthAddress.random(),
     recoveryAccount: EthAddress.random(),

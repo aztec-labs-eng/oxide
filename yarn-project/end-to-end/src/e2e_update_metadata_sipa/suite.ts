@@ -1,8 +1,8 @@
-import { BatchCall } from '@aztec/aztec.js/contracts';
-import { Fr } from '@aztec/aztec.js/fields';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { retryUntil } from '@aztec/foundation/retry';
+import { BatchCall } from '@aztec-labs/aztec.js/contracts';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import {
   METADATA_UPDATE_SWEEP_FEE,
@@ -38,7 +38,6 @@ import { waitForL1 } from '../test_utils/l1/l1.js';
 import {
   AMOUNT,
   DOMAIN_OWNER,
-  FPC_CUT,
   MetadataMigrationHarness,
   type MigrationScenario,
   RELAYER_ADDRESS,
@@ -69,8 +68,7 @@ const logger = getLogger();
  * | same   | none        | external   | none                           |
  * | same   | covers-fees | withdrawal | withdrawn to the SIPA          |
  *
- * Only its owner can freeze a portal on the canonical rollup, and each deployment renounces the ownership of its own
- * portal, so on the same rollup the source portal stays live.
+ * A portal freezes only once its rollup is no longer canonical, so on the same rollup the source portal stays live.
  */
 const CASES = [
   { rollup: 'new', schema: 'current', userFunds: 'none', accountIndex: 1 },
@@ -273,7 +271,7 @@ export function describeMetadataMigration(
       expect(await source.getPrivateBalance(sourceRecipient)).toBe(userFundsAmount);
       expect(await source.getPortalBalance()).toBe(userFundsAmount);
       if (rollup === 'new') {
-        await harness.freezeAsNonOwner(source);
+        await harness.freezeAfterRollupChange(source);
       }
 
       if (funding === 'refund') {
@@ -337,7 +335,7 @@ export function describeMetadataMigration(
         expect(deposits).toHaveLength(1);
         const [deposit] = deposits;
         logger.info('Migration settled on L1');
-        const amount = AMOUNT - sourceTip - METADATA_UPDATE_SWEEP_FEE - FPC_CUT;
+        const amount = AMOUNT - sourceTip - METADATA_UPDATE_SWEEP_FEE;
         expect(deposit.args.amount).toBe(amount);
         expect(await getUserRecord(publicClient, destinationRegistry, owner)).toEqual(record);
         if (schema === 'v2') {
@@ -366,7 +364,6 @@ export function describeMetadataMigration(
           relayerBalanceBefore + METADATA_UPDATE_SWEEP_FEE + sourceTip,
         );
         expect(await destination.getPortalBalance()).toBe(amount);
-        expect(await source.token.read.balanceOf([destination.fpcFunderAddress.toString()])).toBe(FPC_CUT);
         const transfers = await source.token.getEvents.Transfer({ to: sipa }, { fromBlock: 0n });
         expect(transfers).toHaveLength(1);
         expect(transfers[0].args.from?.toLowerCase()).toBe(

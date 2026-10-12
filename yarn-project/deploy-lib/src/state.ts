@@ -320,6 +320,10 @@ export class VersionState {
     return this.getOptional(this.versionParam('portal'));
   }
 
+  getTeeRegistry(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('tee-registry'));
+  }
+
   async getAztecDeployment(): Promise<AztecDeployment | undefined> {
     const raw = await this.getOptional(this.versionParam('aztec-deployment'));
     return raw ? (JSON.parse(raw) as AztecDeployment) : undefined;
@@ -327,6 +331,10 @@ export class VersionState {
 
   getL2Token(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('l2-token'));
+  }
+
+  getFpcFunder(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('fpc-funder'));
   }
 
   getPlainWithdrawalExecutor(): Promise<string | undefined> {

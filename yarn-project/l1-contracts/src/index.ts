@@ -15,6 +15,8 @@ export {
   TestERC20Bytecode,
   NitroValidatorAbi,
   NitroValidatorBytecode,
+  TeeRegistryAbi,
+  TeeRegistryBytecode,
   FirstProverProofSubmitterAbi,
   FirstProverProofSubmitterBytecode,
   DepositSubsidyAbi,
@@ -29,29 +31,30 @@ export {
   PlainWithdrawalExecutorBytecode,
   OxidePortalAbi,
   OxidePortalBytecode,
+  PortalFactoryAbi,
+  PortalFactoryBytecode,
   TestCertManagerAbi,
   TestCertManagerBytecode,
 } from './artifacts.js';
 export {
   type PortalRefundVerifiers,
-  type DeployOxidePortalArgs,
+  type DeployPortalFactoryArgs,
   deployFrozenNotesRefundVerifier,
   deployFrozenDepositRefundVerifier,
   deployUnprocessedDepositRefundVerifier,
   deployNitroValidator,
+  type DeployTeeRegistryArgs,
+  deployTeeRegistry,
   deployFirstProverProofSubmitter,
   deployDepositSubsidy,
   deployWithdrawalSubsidy,
   deployProverSubsidy,
   deployPlainWithdrawalExecutor,
-  deployOxidePortal,
+  deployPortalFactory,
 } from './deploy/index.js';
 export { OxidePortalEventsAbi } from './events.js';
 export {
   type DepositEvent,
-  type TEEAddedEvent,
-  type TEEBinding,
-  type TEEKeys,
   type ProverClaim,
   type ProverClaimArgs,
   type ExecutorCall,
@@ -59,6 +62,8 @@ export {
   OxidePortalContract,
   encodeWithdrawalBroadcast,
 } from './oxide_portal.js';
+export { type PortalArgs, PortalFactoryContract } from './portal_factory.js';
+export { type TEEKeys, TeeRegistryContract } from './tee_registry.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export {
@@ -94,6 +99,8 @@ export {
   SIPABytecode,
   SIPAFactoryAbi,
   SIPAFactoryBytecode,
+  ForwardingTableAbi,
+  ForwardingTableBytecode,
   SIPAResolverAbi,
   SIPAResolverBytecode,
   OperationExecutorAbi,

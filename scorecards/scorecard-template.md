@@ -22,7 +22,7 @@ _(example for Oxide core)_ The custody boundary. The `OxidePortal` L1 contract e
 
 Anything a user or developer can interact with, directly or indirectly.
 
-1. **Direct:** _(clauded example for Oxide core)_ `OxidePortal` entrypoints: `deposit`, `withdraw`, `processWithdrawal`, `freeze`, `refundFrozenNotes`, `refundFrozenDeposit`, `refundUnprocessedDeposit`, `approveTeePcr0`, `registerTee`. `oxide_token` L2 calls via `oxide-client`.
+1. **Direct:** _(clauded example for Oxide core)_ `OxidePortal` entrypoints: `deposit`, `withdraw`, `processWithdrawal`, `freeze`, `refundFrozenNotes`, `refundFrozenDeposit`, `refundUnprocessedDeposit`. `oxide_token` L2 calls via `oxide-client`.
 2. **Indirect:** _(clauded example for Oxide core)_ L1 to L2 deposit message folded into the next spend. Escrow and tip accounting. TEE signature verification on L1. Recipient commitment derivation in `oxide_lib`.
 
 ## Relevant User Journeys

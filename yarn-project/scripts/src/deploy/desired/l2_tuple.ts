@@ -1,16 +1,18 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import type { Wallet } from '@aztec/aztec.js/wallet';
-import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import type { ContractArtifact } from '@aztec/stdlib/abi';
-import { type ContractInstanceWithAddress, getContractInstanceFromInstantiationParams } from '@aztec/stdlib/contract';
-import type { AztecNode } from '@aztec/stdlib/interfaces/client';
-import { PublicKeys } from '@aztec/stdlib/keys';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import type { Wallet } from '@aztec-labs/aztec.js/wallet';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import type { ContractArtifact } from '@aztec-labs/stdlib/abi';
+import {
+  type ContractInstanceWithAddress,
+  getContractInstanceFromInstantiationParams,
+} from '@aztec-labs/stdlib/contract';
+import type { AztecNode } from '@aztec-labs/stdlib/interfaces/client';
+import { PublicKeys } from '@aztec-labs/stdlib/keys';
 
-import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';
-import type { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
+import { isOxideTokenLocked, publishOxideToken, registerOxideToken } from '@oxide/oxide-client/token.js';
+import { type OxideTokenImmutables, computeTokenImmutablesHash } from '@oxide/oxide-lib/token_immutables.js';
 
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -22,9 +24,11 @@ export interface L2Inputs {
   registry: string;
   rollupVersion: string;
   portal: string;
+  teeRegistry: string;
   name: string;
   symbol: string;
   decimals: number;
+  maxNoteAmount: string;
 }
 
 export interface L2InstanceRecord {
@@ -47,11 +51,24 @@ export interface L2Tuple {
 }
 
 export type L2Node = Pick<AztecNode, 'getContract' | 'getPublicStorageAt'>;
-export type L2Portal = Pick<OxidePortalContract, 'isInitialized' | 'getL2Portal' | 'initialize'>;
+/** The id of the resource that publishes and locks the label's L2 token. */
+export function l2TokenResourceId(version: string): string {
+  return `labels/${version}/l2/token`;
+}
 
-export function l2Salt(inputs: Pick<L2Inputs, 'deploymentEnv' | 'version'>, node: 'token' | 'broadcaster'): Fr {
-  const scope = node === 'token' ? `${inputs.deploymentEnv}/${inputs.version}` : inputs.deploymentEnv;
-  return Fr.fromBufferReduce(createHash('sha256').update(`oxide/l2/${scope}/${node}`).digest());
+export function broadcasterSalt(inputs: Pick<L2Inputs, 'deploymentEnv'>): Fr {
+  return Fr.fromBufferReduce(createHash('sha256').update(`oxide/l2/${inputs.deploymentEnv}/broadcaster`).digest());
+}
+
+export function tokenImmutables(inputs: L2Inputs): OxideTokenImmutables {
+  return {
+    portal: EthAddress.fromString(inputs.portal),
+    teeRegistry: EthAddress.fromString(inputs.teeRegistry),
+    name: inputs.name,
+    symbol: inputs.symbol,
+    decimals: inputs.decimals,
+    maxNoteAmount: BigInt(inputs.maxNoteAmount),
+  };
 }
 
 export function recordInstance(i: ContractInstanceWithAddress): L2InstanceRecord {
@@ -84,51 +101,46 @@ export async function predictL2Tuple(
   if (Buffer.byteLength(inputs.name) > 31 || Buffer.byteLength(inputs.symbol) > 31) {
     throw new Error('The L2 token name and symbol must each fit in 31 bytes.');
   }
-  if (!Number.isInteger(inputs.decimals) || inputs.decimals < 0 || inputs.decimals > 255) {
-    throw new Error('The L2 token decimals must fit in a u8.');
-  }
-  const instantiation = (node: 'token' | 'broadcaster') => ({
-    salt: l2Salt(inputs, node),
+  const tokenInstantiation = async () => ({
+    salt: Fr.ZERO,
     deployer: AztecAddress.ZERO,
     publicKeys: PublicKeys.default(),
-    immutablesHash: Fr.ZERO,
+    immutablesHash: await computeTokenImmutablesHash(tokenImmutables(inputs)),
   });
-  const constructorArgs = [EthAddress.fromString(inputs.portal), inputs.name, inputs.symbol, inputs.decimals];
   for (const kind of ['token', 'broadcaster'] as const) {
     const live = external[kind];
     if (live) {
       const artifact =
         artifacts[kind] ?? (kind === 'token' ? OxideTokenContract.artifact : BroadcasterContract.artifact);
-      if (
-        kind === 'token' &&
-        !artifact.storageLayout.portal_address?.slot.equals(OxideTokenContract.storage.portal_address.slot)
-      ) {
-        throw new Error('The historical token artifact has an unsupported portal storage layout.');
-      }
-      const expected = await getContractInstanceFromInstantiationParams(artifact, {
-        salt: live.salt,
-        deployer: live.deployer,
-        publicKeys: live.publicKeys,
-        immutablesHash: live.immutablesHash,
-        constructorArgs: kind === 'token' ? constructorArgs : [],
-      });
+      // An imported broadcaster may have any instantiation inputs. A token's inputs follow from its immutables.
+      const expected = await getContractInstanceFromInstantiationParams(
+        artifact,
+        kind === 'token'
+          ? await tokenInstantiation()
+          : {
+              salt: live.salt,
+              deployer: live.deployer,
+              publicKeys: live.publicKeys,
+              immutablesHash: live.immutablesHash,
+            },
+      );
       if (!isDeepStrictEqual(recordInstance(live), recordInstance(expected))) {
         throw new Error(
-          `External L2 ${kind} differs from the artifact or constructor inputs. Supply its matching historical artifact to import it.`,
+          `External L2 ${kind} differs from the artifact or its inputs. Supply its matching historical artifact to import it.`,
         );
       }
     }
   }
   const token =
     external.token ??
-    (await getContractInstanceFromInstantiationParams(OxideTokenContract.artifact, {
-      ...instantiation('token'),
-      constructorArgs,
-    }));
+    (await getContractInstanceFromInstantiationParams(OxideTokenContract.artifact, await tokenInstantiation()));
   const broadcaster =
     external.broadcaster ??
     (await getContractInstanceFromInstantiationParams(BroadcasterContract.artifact, {
-      ...instantiation('broadcaster'),
+      salt: broadcasterSalt(inputs),
+      deployer: AztecAddress.ZERO,
+      publicKeys: PublicKeys.default(),
+      immutablesHash: Fr.ZERO,
       constructorArgs: [],
     }));
   return {
@@ -141,21 +153,17 @@ export async function predictL2Tuple(
 
 export interface L2TupleStatus {
   tokenPublished: boolean;
-  tokenInitialized: boolean;
+  tokenLocked: boolean;
   broadcasterPublished: boolean;
-  portalInitialized: boolean;
 }
 
-export async function readL2Tuple(node: L2Node, portal: L2Portal, tuple: L2Tuple): Promise<L2TupleStatus> {
+export async function readL2Tuple(node: L2Node, tuple: L2Tuple): Promise<L2TupleStatus> {
   const token = AztecAddress.fromStringUnsafe(tuple.token.instance.address);
   const broadcaster = AztecAddress.fromStringUnsafe(tuple.broadcaster.instance.address);
-  const [tokenLive, broadcasterLive, initialized, l2Portal, portalValue, portalHash] = await Promise.all([
+  const [tokenLive, broadcasterLive, locked] = await Promise.all([
     node.getContract(token),
     node.getContract(broadcaster),
-    portal.isInitialized(),
-    portal.getL2Portal(),
-    node.getPublicStorageAt('latest', token, OxideTokenContract.storage.portal_address.slot),
-    node.getPublicStorageAt('latest', token, OxideTokenContract.storage.portal_address.slot.add(new Fr(1))),
+    isOxideTokenLocked(node, token),
   ]);
   for (const [name, live] of [
     ['token', tokenLive],
@@ -169,35 +177,18 @@ export async function readL2Tuple(node: L2Node, portal: L2Portal, tuple: L2Tuple
       throw new Error(`L2 ${name} instance differs from the saved instantiation inputs.`);
     }
   }
-  if (initialized ? !l2Portal.equals(token) : !l2Portal.isZero()) {
-    throw new Error(`The L1 portal binds a different L2 token: ${l2Portal.toString()}.`);
-  }
-  const tokenInitialized = !portalValue.isZero();
-  if (tokenInitialized) {
-    const expectedPortal = EthAddress.fromString(tuple.inputs.portal).toField();
-    if (!portalValue.equals(expectedPortal) || !portalHash.equals(await poseidon2Hash([expectedPortal]))) {
-      throw new Error('The L2 token portal storage differs from the planned L1 portal.');
-    }
-    if (!tokenLive) {
-      throw new Error('The L2 token is initialized but its instance is not published.');
-    }
-  } else if (!portalHash.isZero() || tuple.token.external || initialized) {
-    throw new Error('The recorded L2 token has no completed portal initialization.');
-  }
   return {
     tokenPublished: Boolean(tokenLive),
-    tokenInitialized,
+    tokenLocked: Boolean(tokenLive) && locked,
     broadcasterPublished: Boolean(broadcasterLive),
-    portalInitialized: initialized,
   };
 }
 
 export async function applyL2Tuple(
   node: L2Node,
-  portal: L2Portal,
   tuple: L2Tuple,
   sender: { wallet: Wallet; address: AztecAddress },
-  targets: readonly ('token' | 'portal' | 'broadcaster')[] = ['token', 'portal', 'broadcaster'],
+  targets: readonly ('token' | 'broadcaster')[] = ['token', 'broadcaster'],
 ): Promise<L2TupleStatus> {
   const generated = await predictL2Tuple(tuple.inputs);
   for (const name of ['token', 'broadcaster'] as const) {
@@ -213,39 +204,22 @@ export async function applyL2Tuple(
     publicKeys: PublicKeys.fromString(record.publicKeys),
     immutablesHash: Fr.fromHexString(record.immutablesHash),
   });
-  let status = await readL2Tuple(node, portal, tuple);
-  if (targets.includes('token') && !status.tokenInitialized) {
-    const i = tuple.inputs;
-    const deploy = OxideTokenContract.deploy(
-      sender.wallet,
-      EthAddress.fromString(i.portal),
-      i.name,
-      i.symbol,
-      i.decimals,
-      instantiation(tuple.token.instance),
-    );
-    if (!(await deploy.getInstance()).address.equals(AztecAddress.fromStringUnsafe(tuple.token.instance.address))) {
-      throw new Error('The token deploy method differs from the planned address.');
+  let status = await readL2Tuple(node, tuple);
+  if (targets.includes('token') && !status.tokenLocked) {
+    const immutables = tokenImmutables(tuple.inputs);
+    if (status.tokenPublished) {
+      const token = await registerOxideToken(
+        sender.wallet,
+        immutables,
+        AztecAddress.fromStringUnsafe(tuple.token.instance.address),
+      );
+      await token.methods.lock_update_delay().send({ from: sender.address });
+    } else {
+      await publishOxideToken(sender.wallet, immutables, sender.address);
     }
-    await deploy.send({ from: sender.address, skipInstancePublication: status.tokenPublished });
-    status = await readL2Tuple(node, portal, tuple);
-    if (!status.tokenInitialized) {
-      throw new Error('The token transaction did not complete initialization.');
-    }
-  }
-  if (targets.includes('portal') && !status.portalInitialized) {
-    if (!status.tokenInitialized) {
-      throw new Error('The L1 portal binding requires the initialized L2 token.');
-    }
-    await expectL1Success(
-      'portal.initialize',
-      portal.initialize(AztecAddress.fromStringUnsafe(tuple.token.instance.address).toField(), {
-        waitForReceipt: true,
-      }),
-    );
-    status = await readL2Tuple(node, portal, tuple);
-    if (!status.portalInitialized) {
-      throw new Error('The L1 portal transaction did not complete initialization.');
+    status = await readL2Tuple(node, tuple);
+    if (!status.tokenLocked) {
+      throw new Error('The token transaction did not publish and lock the token.');
     }
   }
   if (targets.includes('broadcaster') && !status.broadcasterPublished) {
@@ -256,7 +230,7 @@ export async function applyL2Tuple(
       throw new Error('The broadcaster deploy method differs from the planned address.');
     }
     await deploy.send({ from: sender.address });
-    status = await readL2Tuple(node, portal, tuple);
+    status = await readL2Tuple(node, tuple);
     if (!status.broadcasterPublished) {
       throw new Error('The broadcaster transaction did not publish the instance.');
     }

@@ -1,6 +1,10 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { assertPlainWithdrawalExecutorBinding, loadWithdrawalDeployment } from './withdrawal_deployment.js';
+import {
+  assertPlainWithdrawalExecutorBinding,
+  assertPortalTakesNoFundingCut,
+  loadWithdrawalDeployment,
+} from './withdrawal_deployment.js';
 
 const PORTAL = `0x${'11'.repeat(20)}`;
 const TOKEN = `0x${'22'.repeat(20)}`;
@@ -34,5 +38,19 @@ describe('withdrawal deployment', () => {
     await expect(
       assertPlainWithdrawalExecutorBinding(client(PORTAL, `0x${'aa'.repeat(20)}`) as never, deployment),
     ).rejects.toThrow(/does not match/);
+  });
+
+  it('rejects a Portal that takes a funding cut', async () => {
+    const deployment = await loadWithdrawalDeployment(state());
+    const cutClient = { readContract: () => Promise.resolve(10n ** 17n) };
+    await expect(assertPortalTakesNoFundingCut(cutClient as never, deployment)).rejects.toThrow(/funding cut/);
+  });
+
+  it('accepts a Portal with a zero cut or without the getter', async () => {
+    const deployment = await loadWithdrawalDeployment(state());
+    const zeroCut = { readContract: () => Promise.resolve(0n) };
+    const noGetter = { readContract: () => Promise.reject(new Error('execution reverted')) };
+    await expect(assertPortalTakesNoFundingCut(zeroCut as never, deployment)).resolves.toBeUndefined();
+    await expect(assertPortalTakesNoFundingCut(noGetter as never, deployment)).resolves.toBeUndefined();
   });
 });
