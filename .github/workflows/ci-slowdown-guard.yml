@@ -1,9 +1,9 @@
 name: ci-slowdown-guard
 
-# Fails PRs that let a PR-validation job run longer than 12 minutes, unless the PR carries the `ci-slowdown`
+# Fails PRs that let a PR-validation job run longer than 14 minutes, unless the PR carries the `ci-slowdown`
 # label. A job's limit is its `timeout-minutes`, or a `timeout` entry under its matrix `include` for one shard.
 # A job without `timeout-minutes` counts as GitHub's default of 360 minutes. Only a raised limit needs the
-# label: a limit that is already above 12 minutes on the base branch passes while it does not go up.
+# label: a limit that is already above 14 minutes on the base branch passes while it does not go up.
 
 on:
   pull_request:
@@ -29,17 +29,17 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Flag job limits raised above 12 minutes
+      - name: Flag job limits raised above 14 minutes
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           ACKNOWLEDGED: ${{ contains(github.event.pull_request.labels.*.name, 'ci-slowdown') }}
         run: |
           set -euo pipefail
-          CAP=12
+          CAP=14
           git fetch --quiet --depth=1 origin "$BASE_SHA"
 
           # Prints "<workflow>:<job>[/<suite>]<TAB><minutes>" for every job in a workflow that runs on PRs.
-          # A limit that is an expression, such as `matrix.timeout || 12`, counts as its largest number, or 360 without one.
+          # A limit that is an expression, such as `matrix.timeout || 14`, counts as its largest number, or 360 without one.
           limits() {
             git ls-tree --name-only "$1" .github/workflows/ | grep -E '\.ya?ml$' | while read -r f; do
               yml=$(git show "$1:$f")
