@@ -126,6 +126,7 @@ describe('addL1Resources', () => {
             $depositConfig: [0n, 0n, 0n, 0n, 0n],
             $flowPricing: [0n, 0n],
             $subsidyPerProverClaim: 0n,
+            $rows: zeroAddress,
           }[functionName],
         ),
     } as unknown as PublicClient;
@@ -138,7 +139,7 @@ describe('addL1Resources', () => {
       }
     }
     const before = savePlan({ ...IDENTITY, nodes: await resources.observe(), targets: [] });
-    for (const node of ['depositSubsidy', 'withdrawalSubsidy', 'proverSubsidy'] as const) {
+    for (const node of ['depositSubsidy', 'withdrawalSubsidy', 'proverSubsidy', 'forwardingTable'] as const) {
       deployed.add(PREDICTED.addresses[node].toLowerCase());
     }
     const after = savePlan({ ...IDENTITY, nodes: await resources.observe(), targets: [] });

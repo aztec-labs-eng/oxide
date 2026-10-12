@@ -10,6 +10,8 @@ import {
   FPCFunderTestnetBytecode,
   FirstProverProofSubmitterAbi,
   FirstProverProofSubmitterBytecode,
+  ForwardingTableAbi,
+  ForwardingTableBytecode,
   FrozenDepositRefundVerifierAbi,
   FrozenDepositRefundVerifierBytecode,
   FrozenDepositRefundVerifierLinkReferences,
@@ -48,10 +50,13 @@ import { linkBytecode } from '@oxide/l1-contracts/deploy/link_bytecode.js';
 import {
   type Abi,
   type Address,
+  BaseError,
+  ContractFunctionRevertedError,
   type Hex,
   type PublicClient,
   type WalletClient,
   concatHex,
+  encodeAbiParameters,
   encodeDeployData,
   encodeFunctionData,
   getContractAddress,
@@ -137,8 +142,42 @@ export const TUPLE_NODES = [
   'depositSubsidy',
   'withdrawalSubsidy',
   'proverSubsidy',
+  'forwardingTable',
 ] as const;
 export type TupleNode = (typeof TUPLE_NODES)[number];
+
+/**
+ * The intents of the label token's row in the forwarding table. The tips are the sweep fees that the SIPA
+ * implementations pin, and the beneficiary takes no fee until the fee pool exists.
+ */
+export const FORWARDING_TABLE_INTENTS = [
+  { intent: SipaIntent.Deposit, beneficiaryFee: 0n, sweepTip: DEPOSIT_SWEEP_FEE },
+  { intent: SipaIntent.Registration, beneficiaryFee: 0n, sweepTip: REGISTRATION_SWEEP_FEE },
+  { intent: SipaIntent.UpdateMetadata, beneficiaryFee: 0n, sweepTip: METADATA_UPDATE_SWEEP_FEE },
+];
+
+/** `abi.encode(InitialRow[])` with no rows: the deploy writes the rows with `setRow`, so they do not change the address. */
+const NO_INITIAL_ROWS = encodeAbiParameters(
+  [
+    {
+      type: 'tuple[]',
+      components: [
+        { name: 'token', type: 'address' },
+        { name: 'portal', type: 'address' },
+        {
+          name: 'intents',
+          type: 'tuple[]',
+          components: [
+            { name: 'intent', type: 'uint8' },
+            { name: 'beneficiaryFee', type: 'uint128' },
+            { name: 'sweepTip', type: 'uint128' },
+          ],
+        },
+      ],
+    },
+  ],
+  [[]],
+);
 export type TupleAddresses = Record<TupleNode, Address>;
 
 /**
@@ -283,6 +322,13 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
       ]);
     case 'proverSubsidy':
       return deployData(ProverSubsidyAbi as Abi, ProverSubsidyBytecode, [i.owner, need('portal')]);
+    case 'forwardingTable':
+      return deployData(ForwardingTableAbi as Abi, ForwardingTableBytecode, [
+        i.owner,
+        i.rollupVersion,
+        need('fpcFunder'),
+        NO_INITIAL_ROWS,
+      ]);
   }
 }
 
@@ -380,6 +426,7 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
           'depositSubsidy',
           'withdrawalSubsidy',
           'proverSubsidy',
+          'forwardingTable',
         ] as const
       ).map(async n => [n, await hasCode(client, a[n])] as const),
     ),
@@ -465,27 +512,77 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
   } else {
     out.push({ name: 'proverSubsidy.setSubsidy', done: false, observed: null });
   }
-  for (const subsidy of ['depositSubsidy', 'withdrawalSubsidy', 'proverSubsidy'] as const) {
+  if (codes.forwardingTable) {
+    const observed = await readForwardingTableRow(client, a.forwardingTable, i.token);
+    out.push({
+      name: 'forwardingTable.setRow',
+      done: observed.join() === forwardingTableRowState(a.portal, FORWARDING_TABLE_INTENTS).join(),
+      observed,
+    });
+  } else {
+    out.push({ name: 'forwardingTable.setRow', done: false, observed: null });
+  }
+  for (const owned of OWNED_NODES) {
     const wanted = i.postDeployOwner ?? i.owner;
-    const owner = codes[subsidy]
-      ? ((await read(client, a[subsidy], DepositSubsidyAbi as Abi, 'owner')) as Address)
+    const owner = codes[owned]
+      ? ((await read(client, a[owned], DepositSubsidyAbi as Abi, 'owner')) as Address)
       : i.owner;
-    const settings = out.filter(b => b.name.startsWith(`${subsidy}.`) && !b.name.includes('.owner'));
+    const settings = out.filter(b => b.name.startsWith(`${owned}.`) && !b.name.includes('.owner'));
     for (const setting of settings) {
-      if (codes[subsidy] && !setting.done && !same(owner, i.owner)) {
-        setting.blocked = `${subsidy} is owned by ${owner}; the configured signer cannot change its settings.`;
+      if (codes[owned] && !setting.done && !same(owner, i.owner)) {
+        setting.blocked = `${owned} is owned by ${owner}; the configured signer cannot change its settings.`;
       }
     }
     out.push({
-      name: `${subsidy}.owner = ${wanted}`,
-      done: codes[subsidy] && same(owner, wanted),
-      observed: codes[subsidy] ? owner.toLowerCase() : null,
-      ...(codes[subsidy] && !same(owner, wanted) && !same(owner, i.owner)
-        ? { blocked: `${subsidy} is owned by ${owner}; the configured signer cannot transfer ownership.` }
+      name: `${owned}.owner = ${wanted}`,
+      done: codes[owned] && same(owner, wanted),
+      observed: codes[owned] ? owner.toLowerCase() : null,
+      ...(codes[owned] && !same(owner, wanted) && !same(owner, i.owner)
+        ? { blocked: `${owned} is owned by ${owner}; the configured signer cannot transfer ownership.` }
         : {}),
     });
   }
   return out;
+}
+
+/** The nodes that the deploy configures as their first owner, then hands to `postDeployOwner`. */
+const OWNED_NODES = ['depositSubsidy', 'withdrawalSubsidy', 'proverSubsidy', 'forwardingTable'] as const;
+
+const ROW_INTENTS = [SipaIntent.Deposit, SipaIntent.Registration, SipaIntent.UpdateMetadata];
+
+/** A row as the bindings compare it: the portal, then `beneficiaryFee/sweepTip` or `none` for each intent. */
+export function forwardingTableRowState(
+  portal: Address,
+  intents: { intent: SipaIntent; beneficiaryFee: bigint; sweepTip: bigint }[],
+): string[] {
+  return [
+    `portal=${portal.toLowerCase()}`,
+    ...ROW_INTENTS.map(intent => {
+      const entry = intents.find(e => e.intent === intent);
+      return `${SipaIntent[intent]}=${entry ? `${entry.beneficiaryFee}/${entry.sweepTip}` : 'none'}`;
+    }),
+  ];
+}
+
+async function readForwardingTableRow(client: PublicClient, table: Address, token: Address): Promise<string[]> {
+  const portal = (await read(client, table, ForwardingTableAbi as Abi, '$rows', [token])) as Address;
+  const intents = [];
+  if (!same(portal, ZERO)) {
+    for (const intent of ROW_INTENTS) {
+      try {
+        const [, , beneficiaryFee, sweepTip] = (await read(client, table, ForwardingTableAbi as Abi, 'rowFor', [
+          token,
+          intent,
+        ])) as [Address, Address, bigint, bigint];
+        intents.push({ intent, beneficiaryFee, sweepTip });
+      } catch (err) {
+        if (!(err instanceof BaseError && err.walk(e => e instanceof ContractFunctionRevertedError))) {
+          throw err;
+        }
+      }
+    }
+  }
+  return forwardingTableRowState(portal, intents);
 }
 
 export interface TupleClients {
@@ -565,16 +662,24 @@ export function tupleBindingCalls(i: TupleInputs, a: TupleAddresses): TupleBindi
     [i.pricing.subsidyPerProverClaim],
     ['proverSubsidy'],
   );
-  for (const subsidy of ['depositSubsidy', 'withdrawalSubsidy', 'proverSubsidy'] as const) {
+  add(
+    'forwardingTable.setRow',
+    a.forwardingTable,
+    ForwardingTableAbi as Abi,
+    'setRow',
+    [i.token, a.portal, FORWARDING_TABLE_INTENTS],
+    ['forwardingTable', 'portal'],
+  );
+  for (const owned of OWNED_NODES) {
     const wanted = i.postDeployOwner ?? i.owner;
     add(
-      `${subsidy}.owner = ${wanted}`,
-      a[subsidy],
+      `${owned}.owner = ${wanted}`,
+      a[owned],
       DepositSubsidyAbi as Abi,
       'transferOwnership',
       [wanted],
-      [subsidy],
-      calls.filter(c => c.name.startsWith(`${subsidy}.`)).map(c => c.name),
+      [owned],
+      calls.filter(c => c.name.startsWith(`${owned}.`)).map(c => c.name),
     );
   }
   return calls;

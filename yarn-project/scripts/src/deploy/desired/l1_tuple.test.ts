@@ -1,7 +1,27 @@
-import { describe, expect, it } from '@jest/globals';
-import { type Hex, concatHex, keccak256, zeroHash } from 'viem';
+import { ForwardingTableAbi } from '@oxide/l1-contracts/artifacts.js';
 
-import { CREATE2_DEPLOYER, TUPLE_NODES, type TupleInputs, predictTuple, tupleSalt } from './l1_tuple.js';
+import { describe, expect, it } from '@jest/globals';
+import {
+  ContractFunctionRevertedError,
+  type Hex,
+  type PublicClient,
+  concatHex,
+  keccak256,
+  zeroAddress,
+  zeroHash,
+} from 'viem';
+
+import {
+  CREATE2_DEPLOYER,
+  FORWARDING_TABLE_INTENTS,
+  TUPLE_NODES,
+  type TupleInputs,
+  forwardingTableRowState,
+  predictTuple,
+  readBindings,
+  tupleBindingCalls,
+  tupleSalt,
+} from './l1_tuple.js';
 
 const A = (n: number): `0x${string}` => `0x${n.toString(16).padStart(40, '0')}`;
 const INPUTS: TupleInputs = {
@@ -83,6 +103,7 @@ describe('predictTuple', () => {
       'depositSIPAImplementation',
       'registrationSIPAImplementation',
       'updateMetadataSIPAImplementation',
+      'forwardingTable',
     ] as const) {
       expect(v10[node]).not.toBe(v9[node]);
     }
@@ -113,5 +134,85 @@ describe('predictTuple', () => {
       expect(code.toLowerCase()).toContain(p.addresses[lib].slice(2).toLowerCase());
       expect(code).not.toContain('__$');
     }
+  });
+});
+
+describe('the forwarding table row binding', () => {
+  const a = predictTuple(INPUTS).addresses;
+  const OTHER = A(0xbad);
+
+  function client(row: { portal: string; intents: typeof FORWARDING_TABLE_INTENTS }, tableOwner = INPUTS.owner) {
+    return {
+      getCode: () => Promise.resolve('0x01'),
+      readContract: ({ address, functionName, args }: { address: string; functionName: string; args: unknown[] }) => {
+        if (functionName === '$rows') {
+          return Promise.resolve(row.portal);
+        }
+        if (functionName === 'rowFor') {
+          const entry = row.intents.find(e => e.intent === args[1]);
+          return entry
+            ? Promise.resolve([row.portal, OTHER, entry.beneficiaryFee, entry.sweepTip])
+            : Promise.reject(new ContractFunctionRevertedError({ abi: ForwardingTableAbi, functionName }));
+        }
+        if (functionName === 'owner') {
+          return Promise.resolve(address === a.forwardingTable ? tableOwner : INPUTS.owner);
+        }
+        return Promise.resolve(
+          {
+            implementationFor: zeroAddress,
+            $depositConfig: [0n, 0n, 0n, 0n, 0n],
+            $flowPricing: [0n, 0n],
+            $subsidyPerProverClaim: 0n,
+          }[functionName],
+        );
+      },
+    } as unknown as PublicClient;
+  }
+
+  const setRow = async (c: PublicClient) =>
+    (await readBindings(c, INPUTS, a)).find(binding => binding.name === 'forwardingTable.setRow')!;
+
+  it('is done when the row names the portal and every intent of the label token', async () => {
+    const status = await setRow(client({ portal: a.portal, intents: FORWARDING_TABLE_INTENTS }));
+    expect(status.done).toBe(true);
+    expect(status.blocked).toBeUndefined();
+  });
+
+  it('is not done when the table has no row for the token', async () => {
+    const status = await setRow(client({ portal: zeroAddress, intents: [] }));
+    expect(status.done).toBe(false);
+    expect(status.observed).toEqual(forwardingTableRowState(zeroAddress, []));
+  });
+
+  it('is not done when an intent is missing or has other amounts', async () => {
+    const [deposit, registration] = FORWARDING_TABLE_INTENTS;
+    const status = await setRow(
+      client({ portal: a.portal, intents: [deposit, { ...registration, sweepTip: registration.sweepTip + 1n }] }),
+    );
+    expect(status.done).toBe(false);
+    expect(status.observed).toEqual([
+      `portal=${a.portal.toLowerCase()}`,
+      `Deposit=0/${deposit.sweepTip}`,
+      `Registration=0/${registration.sweepTip + 1n}`,
+      'UpdateMetadata=none',
+    ]);
+  });
+
+  it('is blocked when another owner holds the table', async () => {
+    const status = await setRow(client({ portal: zeroAddress, intents: [] }, OTHER));
+    expect(status.blocked).toBe(
+      `forwardingTable is owned by ${OTHER}; the configured signer cannot change its settings.`,
+    );
+  });
+
+  it('writes the row before it hands the table to the post-deploy owner', () => {
+    const calls = tupleBindingCalls({ ...INPUTS, postDeployOwner: OTHER }, a);
+    const transfer = calls.find(call => call.name === `forwardingTable.owner = ${OTHER}`)!;
+    expect(transfer.after).toEqual(['forwardingTable.setRow']);
+    expect(calls.find(call => call.name === 'forwardingTable.setRow')!.args).toEqual([
+      INPUTS.token,
+      a.portal,
+      FORWARDING_TABLE_INTENTS,
+    ]);
   });
 });

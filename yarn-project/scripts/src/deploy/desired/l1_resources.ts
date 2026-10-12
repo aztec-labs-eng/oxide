@@ -1,6 +1,6 @@
 import { DEPOSIT_SWEEP_FEE, METADATA_UPDATE_SWEEP_FEE, REGISTRATION_SWEEP_FEE } from '@oxide/l1-contracts';
 
-import { type Address, type Hex, type PublicClient, keccak256, parseAbi } from 'viem';
+import { type Address, type Hex, type PublicClient, keccak256, parseAbi, zeroAddress } from 'viem';
 import type { z } from 'zod';
 
 import {
@@ -16,6 +16,7 @@ import {
   applyTupleContract,
   bindingCalldata,
   factoryPortalMismatch,
+  forwardingTableRowState,
   readBindings,
   tupleBindingCalls,
 } from './l1_tuple.js';
@@ -42,6 +43,7 @@ export const L1_DEPENDENCIES: Record<TupleNode, TupleNode[]> = {
   plainWithdrawalExecutor: ['portal'],
   withdrawalSubsidy: ['portal', 'plainWithdrawalExecutor'],
   proverSubsidy: ['portal'],
+  forwardingTable: ['fpcFunder'],
 };
 
 export interface RollupImmutables {
@@ -124,6 +126,7 @@ export function tupleImmutables(
       PRICE_FEED: i.priceFeed,
     },
     proverSubsidy: { PORTAL: a.portal, TOKEN: i.token },
+    forwardingTable: { ROLLUP_VERSION: String(i.rollupVersion) },
   };
 }
 
@@ -286,7 +289,9 @@ export function addL1Resources(
                       ? ['startPriceWei=0', 'maxSubsidy=0']
                       : call.functionName === 'setSubsidy'
                         ? '0'
-                        : i.owner.toLowerCase(),
+                        : call.functionName === 'setRow'
+                          ? forwardingTableRowState(zeroAddress, [])
+                          : i.owner.toLowerCase(),
                 ],
               }
             : {}),
