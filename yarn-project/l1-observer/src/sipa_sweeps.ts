@@ -128,7 +128,7 @@ export async function updateSipaSweeps(args: {
     ...(await settleRows({ client: args.client, state, config: args.config, nowSeconds: args.nowSeconds })),
   );
   await args.store.save(state);
-  const labels = targets.flatMap(target => target.entries.map(entry => entry.label));
+  const labels = [...new Set(targets.flatMap(target => target.entries.map(entry => entry.label)))];
   return { value: summarize(state, labels, args), failures };
 }
 

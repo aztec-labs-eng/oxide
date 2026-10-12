@@ -1,4 +1,5 @@
 import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
+import { RegistrationControllerAbi } from '@oxide/l1-contracts/abis/RegistrationController.js';
 
 import { type Address, type PublicClient, getAddress, isAddress } from 'viem';
 
@@ -30,6 +31,7 @@ export interface Deployment {
   l2Token: string;
   rollupVersion: string;
   l2Broadcaster?: string;
+  registrationController?: Address;
 }
 
 export type PortalTokens = Map<Address, Address>;
@@ -68,7 +70,6 @@ export function parseManifest(url: string, value: unknown): DeploymentManifest {
   assertUniqueEntries(url, deployments);
   const manifest: DeploymentManifest = { schemaVersion: MANIFEST_SCHEMA_VERSION, deployments };
   manifestChainId(manifest);
-  singleAddress(manifest, 'token');
   return manifest;
 }
 
@@ -86,12 +87,6 @@ function assertUniqueEntries(url: string, deployments: Deployment[]): void {
     if (samePortal !== -1) {
       throw new Error(
         `deployment env manifest ${url} lists portal ${deployment.portal} twice: deployments[${samePortal}] (${earlier[samePortal].label}) and deployments[${index}] (${deployment.label})`,
-      );
-    }
-    const sameLabel = earlier.findIndex(other => other.label === deployment.label);
-    if (sameLabel !== -1) {
-      throw new Error(
-        `deployment env manifest ${url} lists label ${deployment.label} twice: deployments[${sameLabel}] (${earlier[sameLabel].portal}) and deployments[${index}] (${deployment.portal})`,
       );
     }
   });
@@ -128,6 +123,32 @@ export function manifestChainId(manifest: DeploymentManifest): number {
 
 export function singleAddress(manifest: DeploymentManifest, field: DeploymentAddressField): Address {
   return agreedValue(manifest, field);
+}
+
+export function agreedToken(manifest: DeploymentManifest): Address {
+  const tokens = [...new Set(manifest.deployments.map(deployment => deployment.token))];
+  if (tokens.length !== 1) {
+    throw new Error(
+      `deployment env manifest entries name ${tokens.length} tokens (${tokens.join(', ')}) and none names a registration controller`,
+    );
+  }
+  return tokens[0];
+}
+
+export async function readEnvironmentToken(
+  client: Pick<PublicClient, 'readContract'>,
+  manifest: DeploymentManifest,
+): Promise<Address> {
+  const controller = manifest.deployments
+    .map(deployment => deployment.registrationController)
+    .filter(address => address !== undefined)
+    .at(-1);
+  if (controller === undefined) {
+    return agreedToken(manifest);
+  }
+  return getAddress(
+    await client.readContract({ address: controller, abi: RegistrationControllerAbi, functionName: 'FEE_TOKEN' }),
+  );
 }
 
 export function distinctAddresses(manifest: DeploymentManifest, field: DeploymentAddressField): Address[] {
@@ -177,6 +198,9 @@ function parseDeployment(value: unknown, where: string): Deployment {
     l2Token: aztecAddressField(entry, 'l2Token', where),
     rollupVersion: rollupVersionField(entry, where),
     l2Broadcaster: entry.l2Broadcaster === undefined ? undefined : aztecAddressField(entry, 'l2Broadcaster', where),
+    registrationController: blankAddress(entry.registrationController)
+      ? undefined
+      : contractField(entry, 'registrationController', where),
   };
 }
 

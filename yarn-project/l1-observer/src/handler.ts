@@ -12,9 +12,9 @@ import {
   type DeploymentManifest,
   type PortalTokens,
   portalToken,
+  readEnvironmentToken,
   readManifest,
   readPortalTokens,
-  singleAddress,
 } from './deployment_manifest.js';
 import { type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
 import { type L1Stats, type L1TokenStats, readL1Stats } from './l1_stats.js';
@@ -38,10 +38,19 @@ export async function handler(): Promise<void> {
   const config = readConfig(process.env);
   const [rpcUrl, manifest] = await Promise.all([readL1RpcUrl(config.secretId), readManifest(config.manifestUrl)]);
   const client = createPublicClient({ transport: redactedHttp(rpcUrl, { batch: true }) });
-  const portalTokens = await readPortalTokens(client, manifest);
+  const [portalTokens, defaultToken] = await Promise.all([
+    readPortalTokens(client, manifest),
+    readEnvironmentToken(client, manifest),
+  ]);
   const [stats, events, l2] = await Promise.all([
-    readL1Stats(client, manifest, portalTokens),
-    updateEventStats({ client, manifest, portalTokens, store: new SsmEventStateStore(config.stateParameter, ssm) }),
+    readL1Stats(client, manifest, { portalTokens, defaultToken }),
+    updateEventStats({
+      client,
+      manifest,
+      portalTokens,
+      defaultToken,
+      store: new SsmEventStateStore(config.stateParameter, ssm),
+    }),
     runL2Checks({ client, manifest, portalTokens, env: process.env }),
   ]);
   await publishMetrics({
@@ -49,10 +58,8 @@ export async function handler(): Promise<void> {
     events,
     l2,
     serviceVersion: config.serviceVersion,
-    defaultToken: singleAddress(manifest, 'token'),
-    tokenByLabel: new Map(
-      manifest.deployments.map(deployment => [deployment.label, portalToken(portalTokens, deployment.portal)]),
-    ),
+    defaultToken,
+    portalTokens,
   });
 }
 
@@ -158,13 +165,13 @@ export async function publishMetrics(args: {
   l2: L2Checks;
   serviceVersion: string;
   defaultToken: Address;
-  tokenByLabel: Map<string, Address>;
+  portalTokens: PortalTokens;
 }): Promise<void> {
   const telemetry = await initTelemetry({ serviceName: SERVICE_NAME, serviceVersion: args.serviceVersion });
   const meter = telemetry.getMeter(SERVICE_NAME);
   recordSnapshotMetrics(meter, args.stats);
   recordEventMetrics(meter, { events: args.events, stats: args.stats, defaultToken: args.defaultToken });
-  recordL2Metrics(meter, args.l2, { stats: args.stats, tokenByLabel: args.tokenByLabel });
+  recordL2Metrics(meter, args.l2, { stats: args.stats, portalTokens: args.portalTokens });
   await telemetry.flush();
 }
 
@@ -212,12 +219,8 @@ function recordEventMetrics(meter: Meter, args: { events: L1EventStats; stats: L
   }
 }
 
-function recordL2Metrics(
-  meter: Meter,
-  l2: L2Checks,
-  args: { stats: L1Stats; tokenByLabel: Map<string, Address> },
-): void {
-  const { stats, tokenByLabel } = args;
+function recordL2Metrics(meter: Meter, l2: L2Checks, args: { stats: L1Stats; portalTokens: PortalTokens }): void {
+  const { stats, portalTokens } = args;
   for (const [label, tips] of l2.tips.value ?? []) {
     meter.createGauge(Metrics.L1_OBSERVER_L2_PROVEN_TIP_AGE).record(tips.provenAgeSeconds, labelAttributes(label));
     meter
@@ -230,13 +233,15 @@ function recordL2Metrics(
   }
   for (const [label, withdrawals] of l2.withdrawals.value ?? []) {
     meter.createGauge(Metrics.L1_OBSERVER_WITHDRAWAL_UNCLAIMED).record(withdrawals.count, labelAttributes(label));
-    const token = tokenStats(stats, requiredLabelToken(tokenByLabel, label));
-    meter
-      .createGauge(Metrics.L1_OBSERVER_WITHDRAWAL_UNCLAIMED_VOLUME)
-      .record(formatTokenAmount(withdrawals.volume, token.decimals), {
-        ...labelAttributes(label),
-        [Attributes.L1_OBSERVER_TOKEN_SYMBOL.name]: token.symbol,
-      });
+    for (const [address, volume] of volumeByToken(withdrawals.volumeByPortal, portalTokens)) {
+      const token = tokenStats(stats, address);
+      meter
+        .createGauge(Metrics.L1_OBSERVER_WITHDRAWAL_UNCLAIMED_VOLUME)
+        .record(formatTokenAmount(volume, token.decimals), {
+          ...labelAttributes(label),
+          [Attributes.L1_OBSERVER_TOKEN_SYMBOL.name]: token.symbol,
+        });
+    }
     meter
       .createGauge(Metrics.L1_OBSERVER_WITHDRAWAL_UNCLAIMED_OLDEST_AGE)
       .record(withdrawals.oldestAgeSeconds, labelAttributes(label));
@@ -272,12 +277,13 @@ function tokenStats(stats: L1Stats, address: Address): L1TokenStats {
   return token;
 }
 
-function requiredLabelToken(tokens: Map<string, Address>, label: string): Address {
-  const token = tokens.get(label);
-  if (token === undefined) {
-    throw new Error(`no token was read for deployment ${label}`);
+function volumeByToken(volumeByPortal: Record<Address, bigint>, portalTokens: PortalTokens): Map<Address, bigint> {
+  const totals = new Map<Address, bigint>();
+  for (const [portal, volume] of Object.entries(volumeByPortal)) {
+    const token = portalToken(portalTokens, portal as Address);
+    totals.set(token, (totals.get(token) ?? 0n) + volume);
   }
-  return token;
+  return totals;
 }
 
 function tokenMetricAttributes(symbol: string): { 'oxide.l1_observer.token_symbol': string } {

@@ -17,6 +17,8 @@ import type { ObserverNode } from './aztec_node.js';
 import { L2_TOKEN, PORTAL, blockData, entry, manifestOf } from './test_helpers.js';
 import { readUnclaimedWithdrawals } from './withdrawals.js';
 
+const OTHER_PORTAL = '0x0000000000000000000000000000000000000102';
+const OTHER_L2_TOKEN = `0x${'22'.repeat(32)}`;
 const NOW = 1_700_000_000;
 const PROVEN_TIP = 100;
 const CONFIG = { lookbackBlocks: 20_000, stuckAfterSeconds: 7_200 };
@@ -38,8 +40,28 @@ describe('readUnclaimedWithdrawals', () => {
       nowSeconds: NOW,
     });
 
-    expect([...result]).toEqual([['v1', { count: 2, volume: 24n, oldestAgeSeconds: 12_000 }]]);
+    expect([...result]).toEqual([['v1', { count: 2, volumeByPortal: { [PORTAL]: 24n }, oldestAgeSeconds: 12_000 }]]);
     expect(node.queries).toEqual([{ fromBlock: 1, toBlock: PROVEN_TIP + 1, tag: await tagOf(l2Token) }]);
+  });
+
+  it('adds up the entries of one label and keeps the volume of each portal apart', async () => {
+    const otherToken = AztecAddress.fromStringUnsafe(OTHER_L2_TOKEN);
+    const first = await burn({ amount: 5n, age: 9_000 });
+    const second = await burn({ amount: 7n, age: 12_000, context: { l2Token: otherToken, portal: OTHER_PORTAL } });
+    const node = fakeNode([first.log, second.log]);
+
+    const { value: result } = await readUnclaimedWithdrawals({
+      client: fakeClient({ spent: [] }) as unknown as PublicClient,
+      manifest: manifestOf([entry(), entry({ portal: OTHER_PORTAL, l2Token: OTHER_L2_TOKEN })]),
+      nodes: new Map([['v1', node]]),
+      config: CONFIG,
+      nowSeconds: NOW,
+    });
+
+    expect([...result]).toEqual([
+      ['v1', { count: 2, volumeByPortal: { [PORTAL]: 5n, [OTHER_PORTAL]: 7n }, oldestAgeSeconds: 12_000 }],
+    ]);
+    expect(node.queries.map(query => query.tag)).toEqual([await tagOf(l2Token), await tagOf(otherToken)]);
   });
 
   it('scans a frozen portal only up to the last block of its freeze checkpoint', async () => {
@@ -53,7 +75,7 @@ describe('readUnclaimedWithdrawals', () => {
       nowSeconds: NOW,
     });
 
-    expect([...result]).toEqual([['v1', { count: 0, volume: 0n, oldestAgeSeconds: 0 }]]);
+    expect([...result]).toEqual([['v1', { count: 0, volumeByPortal: { [PORTAL]: 0n }, oldestAgeSeconds: 0 }]]);
     expect(node.queries).toEqual([{ fromBlock: 1, toBlock: 61, tag: await tagOf(l2Token) }]);
   });
 });
@@ -62,7 +84,9 @@ function tagOf(token: AztecAddress): Promise<Fr> {
   return computeSiloedWithdrawalTag(token);
 }
 
-async function burn(args: { amount: bigint; age: number }) {
+async function burn(args: { amount: bigint; age: number; context?: { l2Token: AztecAddress; portal: string } }) {
+  const token = args.context?.l2Token ?? l2Token;
+  const portal = args.context?.portal ?? PORTAL;
   const withdrawal: PublishedWithdrawal = {
     executor: EthAddress.random(),
     userPayloadHash: Fr.random(),
@@ -76,14 +100,14 @@ async function burn(args: { amount: bigint; age: number }) {
   const txHash = TxHash.random();
   const messageHash = computeWithdrawalMessageHash({
     withdrawal,
-    l2Token,
-    portal: EthAddress.fromString(PORTAL),
+    l2Token: token,
+    portal: EthAddress.fromString(portal),
     rollupVersion: 3n,
     chainId: 11155111n,
   });
   const w = withdrawal;
   const logData = [
-    await tagOf(l2Token),
+    await tagOf(token),
     w.executor.toField(),
     w.userPayloadHash,
     new Fr(w.amount),

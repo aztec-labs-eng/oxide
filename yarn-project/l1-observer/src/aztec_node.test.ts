@@ -35,6 +35,29 @@ describe('connectManifestNodes', () => {
     expect(secrets.reads).toEqual([{ SecretId: KEY_SECRET, VersionId: '7' }]);
   });
 
+  it('reads the runtime document of a label once when the label has a portal per token', async () => {
+    const ssm = fakeSsm({ [`${PREFIX}/v1/desired-runtime`]: runtimeDocument('v1', NODE_A, { keyed: false }) });
+    const reads: string[] = [];
+    const counting = {
+      send: (command: { input: { Name?: string } }) => {
+        reads.push(command.input.Name ?? '');
+        return ssm.send(command);
+      },
+    };
+
+    const { value, failures } = await connectManifestNodes(
+      manifestOf([
+        entry({ label: 'v1', portal: `0x${'1'.padStart(40, '0')}` }),
+        entry({ label: 'v1', portal: `0x${'2'.padStart(40, '0')}` }),
+      ]),
+      { ssm: counting, secrets: fakeSecrets({}), versionsParameterPrefix: PREFIX, create: () => fakeNode(3) },
+    );
+
+    expect(failures).toEqual([]);
+    expect([...value.keys()]).toEqual(['v1']);
+    expect(reads).toEqual([`${PREFIX}/v1/desired-runtime`]);
+  });
+
   it('fails only the label whose node info call rejects, even when an earlier node answers later', async () => {
     const ssm = fakeSsm({
       [`${PREFIX}/v1/desired-runtime`]: runtimeDocument('v1', NODE_A, { keyed: false }),

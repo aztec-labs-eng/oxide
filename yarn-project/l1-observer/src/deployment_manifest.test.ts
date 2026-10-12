@@ -1,12 +1,14 @@
 import { describe, expect, it } from '@jest/globals';
-import type { Address } from 'viem';
+import type { Address, PublicClient } from 'viem';
 
 import {
+  agreedToken,
   distinctAddresses,
   manifestChainId,
   parseManifest,
   portalAddresses,
   portalToken,
+  readEnvironmentToken,
   readManifest,
   readPortalTokens,
   singleAddress,
@@ -105,17 +107,46 @@ describe('parseManifest', () => {
     expect(() => parseManifest(MANIFEST_URL, value)).toThrow(message);
   });
 
-  it.each([
-    ['chainId', '11155111', '1'],
-    ['token', TOKEN, OTHER],
-  ])('rejects entries that disagree on %s', (field, first, second) => {
+  it('rejects entries that disagree on chainId', () => {
     const value = manifestDocument([
       entry({ portal: PORTAL_A }),
-      entry({ portal: PORTAL_B, label: 'v6', [field]: second }),
+      entry({ portal: PORTAL_B, label: 'v6', chainId: '1' }),
     ]);
 
     expect(() => parseManifest(MANIFEST_URL, value)).toThrow(
-      `deployment env manifest entries disagree on ${field}: ${PORTAL_A} has ${first}, ${PORTAL_B} has ${second}`,
+      `deployment env manifest entries disagree on chainId: ${PORTAL_A} has 11155111, ${PORTAL_B} has 1`,
+    );
+  });
+
+  it('reads the environment token off the newest registration controller, else takes the one token every entry names', async () => {
+    const controllerA = '0x00000000000000000000000000000000000000c1' as Address;
+    const controllerB = '0x00000000000000000000000000000000000000c2' as Address;
+    const client = {
+      readContract: ({ address, functionName }: { address: Address; functionName: string }) => {
+        expect(functionName).toBe('FEE_TOKEN');
+        return Promise.resolve(address === controllerB ? OTHER.toLowerCase() : TOKEN);
+      },
+    } as unknown as Pick<PublicClient, 'readContract'>;
+    const mixed = parseManifest(
+      MANIFEST_URL,
+      manifestDocument([
+        entry({ portal: PORTAL_A, registrationController: controllerA }),
+        entry({ portal: PORTAL_B, label: 'v6', token: OTHER, registrationController: controllerB }),
+      ]),
+    );
+    await expect(readEnvironmentToken(client, mixed)).resolves.toBe(OTHER);
+    const agreed = parseManifest(
+      MANIFEST_URL,
+      manifestDocument([entry({ portal: PORTAL_A }), entry({ portal: PORTAL_B, label: 'v6' })]),
+    );
+    expect(agreedToken(agreed)).toBe(TOKEN);
+    await expect(readEnvironmentToken(client, agreed)).resolves.toBe(TOKEN);
+    const unnamed = parseManifest(
+      MANIFEST_URL,
+      manifestDocument([entry({ portal: PORTAL_A }), entry({ portal: PORTAL_B, label: 'v6', token: OTHER })]),
+    );
+    await expect(readEnvironmentToken(client, unnamed)).rejects.toThrow(
+      `deployment env manifest entries name 2 tokens (${TOKEN}, ${OTHER}) and none names a registration controller`,
     );
   });
 
@@ -151,12 +182,13 @@ describe('parseManifest', () => {
     );
   });
 
-  it('rejects two entries with the same label', () => {
+  it('accepts two entries with one label, one portal per token', () => {
     const value = manifestDocument([entry({ portal: PORTAL_A }), entry({ portal: PORTAL_B })]);
 
-    expect(() => parseManifest(MANIFEST_URL, value)).toThrow(
-      `deployment env manifest ${MANIFEST_URL} lists label v1 twice: deployments[0] (${PORTAL_A}) and deployments[1] (${PORTAL_B})`,
-    );
+    expect(parseManifest(MANIFEST_URL, value).deployments.map(deployment => deployment.portal.toLowerCase())).toEqual([
+      PORTAL_A.toLowerCase(),
+      PORTAL_B.toLowerCase(),
+    ]);
   });
 
   it('reads an entry published before the subsidy and broadcaster renames', () => {

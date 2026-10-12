@@ -76,9 +76,10 @@ async function readEndpoints(
   failures: LabelFailure[],
 ): Promise<Map<string, NodeEndpoint>> {
   const endpoints = new Map<string, NodeEndpoint>();
-  const settled = await Promise.allSettled(deployments.map(deployment => readEndpoint(source, deployment.label)));
+  const labels = [...new Set(deployments.map(deployment => deployment.label))];
+  const settled = await Promise.allSettled(labels.map(label => readEndpoint(source, label)));
   settled.forEach((result, index) => {
-    const { label } = deployments[index];
+    const label = labels[index];
     if (result.status === 'rejected') {
       failures.push(labelFailure(label, result.reason));
     } else if (result.value === undefined) {

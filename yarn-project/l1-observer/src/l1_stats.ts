@@ -3,11 +3,11 @@ import { type Address, type PublicClient, erc20Abi, getAddress, getContractAddre
 import {
   type DeploymentManifest,
   type PortalTokens,
+  agreedToken,
   distinctAddresses,
   manifestChainId,
   portalAddresses,
   portalToken,
-  singleAddress,
 } from './deployment_manifest.js';
 
 const TOKEN_DUST_DECIMAL_PLACES = 6;
@@ -45,22 +45,17 @@ export interface L1Stats {
 export async function readL1Stats(
   client: PublicClient,
   manifest: DeploymentManifest,
-  portalTokens: PortalTokens = new Map(manifest.deployments.map(deployment => [deployment.portal, deployment.token])),
+  options: { portalTokens?: PortalTokens; defaultToken?: Address } = {},
 ): Promise<L1Stats> {
+  const portalTokens =
+    options.portalTokens ?? new Map(manifest.deployments.map(deployment => [deployment.portal, deployment.token]));
+  const defaultToken = options.defaultToken ?? agreedToken(manifest);
   const chainId = manifestChainId(manifest);
   const [actualChainId, blockNumber] = await Promise.all([client.getChainId(), client.getBlockNumber()]);
   assertChainId(actualChainId, chainId);
   const portals = portalAddresses(manifest);
   const snapshot = await readSnapshot({ client, manifest, portalTokens, portals, blockNumber });
-  const addresses = distinctTokens(
-    singleAddress(manifest, 'token'),
-    snapshot.portalBalances,
-    snapshot.reserves.deposit,
-    snapshot.reserves.withdrawal,
-    snapshot.reserves.prover,
-    snapshot.fpc.balance,
-    snapshot.fpc.bounty,
-  );
+  const addresses = snapshotTokens(defaultToken, snapshot);
   const metadata = await Promise.all(
     addresses.map(address => readTokenMetadata({ client, token: address, blockNumber })),
   );
@@ -80,6 +75,18 @@ export async function readL1Stats(
       fpcFunderBounty: tokenAmount(snapshot.fpc.bounty, token.address, token.decimals),
     })),
   };
+}
+
+function snapshotTokens(defaultToken: Address, snapshot: Awaited<ReturnType<typeof readSnapshot>>): Address[] {
+  return distinctTokens(
+    defaultToken,
+    snapshot.portalBalances,
+    snapshot.reserves.deposit,
+    snapshot.reserves.withdrawal,
+    snapshot.reserves.prover,
+    snapshot.fpc.balance,
+    snapshot.fpc.bounty,
+  );
 }
 
 async function readSnapshot(args: {

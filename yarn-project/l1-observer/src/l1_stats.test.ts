@@ -94,11 +94,9 @@ describe('readL1Stats', () => {
       tokenSymbols: { [TOKEN]: 'DAI', [OTHER_TOKEN]: 'sUSDS' },
     });
 
-    const result = await readL1Stats(
-      client as unknown as PublicClient,
-      manifest,
-      portalTokensOf(manifest, { [PORTAL_B]: OTHER_TOKEN }),
-    );
+    const result = await readL1Stats(client as unknown as PublicClient, manifest, {
+      portalTokens: portalTokensOf(manifest, { [PORTAL_B]: OTHER_TOKEN }),
+    });
 
     expect(result.tokens).toEqual([
       {

@@ -4,9 +4,9 @@ import { type Address, type PublicClient, getAddress, parseAbi, parseAbiItem } f
 import {
   type DeploymentManifest,
   type PortalTokens,
+  agreedToken,
   distinctAddresses,
   portalToken,
-  singleAddress,
 } from './deployment_manifest.js';
 
 const STATE_SCHEMA_VERSION = 2;
@@ -88,6 +88,7 @@ export async function updateEventStats(args: {
   manifest: DeploymentManifest;
   store: EventStateStore;
   portalTokens?: PortalTokens;
+  defaultToken?: Address;
 }): Promise<L1EventStats> {
   const [state, finalizedBlock] = await Promise.all([args.store.load(), readFinalizedBlock(args.client)]);
   const tokens =
@@ -102,6 +103,7 @@ export async function updateEventStats(args: {
   const delta = await scanEventRange(args.client, {
     manifest: args.manifest,
     portalTokens: tokens,
+    defaultToken: args.defaultToken ?? agreedToken(args.manifest),
     state,
     range: { fromBlock: state.lastFinalizedBlock + 1n, toBlock },
   });
@@ -126,11 +128,12 @@ async function scanEventRange(
   args: {
     manifest: DeploymentManifest;
     portalTokens: PortalTokens;
+    defaultToken: Address;
     state: L1EventStats;
     range: BlockRange;
   },
 ): Promise<L1EventStats> {
-  const { manifest, portalTokens, state, range } = args;
+  const { manifest, portalTokens, defaultToken, state, range } = args;
   const controllers = await updateRegistrationControllers(client, manifest, {
     existing: state.registrationControllers,
     range,
@@ -140,7 +143,6 @@ async function scanEventRange(
     scanRegistrationEvents(client, controllers, range),
   ]);
   const delta = emptyEventState();
-  const defaultToken = singleAddress(manifest, 'token');
   for (const entry of portal) {
     delta.depositCount += entry.depositCount;
     delta.withdrawalCount += entry.withdrawalCount;
