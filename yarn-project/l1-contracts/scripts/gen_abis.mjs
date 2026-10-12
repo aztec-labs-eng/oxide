@@ -131,6 +131,10 @@ const TARGETS = {
   MockDaiUsds: { root: FOUNDRY_OUT, rel: 'MockDaiUsds.sol/MockDaiUsds.json' },
   MockSUsds: { root: FOUNDRY_OUT, rel: 'MockSUsds.sol/MockSUsds.json' },
   MultiPortalProofSubmitter: { root: FOUNDRY_OUT, rel: 'MultiPortalProofSubmitter.sol/MultiPortalProofSubmitter.json' },
+  // Stake-on-withdraw experiment.
+  StakeEscrow: { root: FOUNDRY_OUT, rel: 'StakeEscrow.sol/StakeEscrow.json' },
+  StakeEscrowFactory: { root: FOUNDRY_OUT, rel: 'StakeEscrowFactory.sol/StakeEscrowFactory.json' },
+  FixedRateSwapper: { root: FOUNDRY_OUT, rel: 'FixedRateSwapper.sol/FixedRateSwapper.json' },
   // ERC-4337 account that is a user's stable identity, plus the CREATE2 factory that deploys it.
   OxideAccount: { root: FOUNDRY_OUT, rel: 'OxideAccount.sol/OxideAccount.json' },
   OxideAccountFactory: { root: FOUNDRY_OUT, rel: 'OxideAccountFactory.sol/OxideAccountFactory.json' },
