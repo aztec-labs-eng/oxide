@@ -23,9 +23,10 @@ const golden = JSON.parse(readFileSync(new URL('./fixtures/protocol_v1.golden.js
 
 describe('protocol v1 golden vectors', () => {
   it('has a request and a response for every method', () => {
+    const methods = (names: string[]) => [...new Set(names)].sort();
     expect(golden.protocol).toBe(1);
-    expect(golden.requests.map(line => parseRequest(line).method).sort()).toEqual([...METHOD_NAMES].sort());
-    expect(golden.responses.map(r => r.method).sort()).toEqual([...METHOD_NAMES].sort());
+    expect(methods(golden.requests.map(line => parseRequest(line).method))).toEqual([...METHOD_NAMES].sort());
+    expect(methods(golden.responses.map(r => r.method))).toEqual([...METHOD_NAMES].sort());
   });
 
   it.each(golden.requests)('parses and re-encodes request %#', line => {
@@ -84,6 +85,24 @@ describe('protocol v1 rejects what it does not understand', () => {
   it('rejects a recovery kind that this version does not know', () => {
     const params = { scenarios: [{ id: 'a', portal: 'dai', recovery: 'teleport', amount: '1' }] };
     expect(() => parseParams('seed', params)).toThrow(/recovery/);
+  });
+
+  it('rejects an outside owner for a withdrawal, which only its owner can burn', () => {
+    const scenario = {
+      id: 'a',
+      portal: 'dai',
+      recovery: 'withdrawal',
+      amount: '1',
+      recipient: `0x${'1'.repeat(40)}`,
+      relayerTip: '0',
+    };
+    expect(() => parseParams('seed', { scenarios: [scenario] })).not.toThrow();
+    expect(() => parseParams('seed', { scenarios: [{ ...scenario, owner: `0x${'2'.repeat(64)}` }] })).toThrow(/owner/);
+  });
+
+  it('rejects an outside owner that is not 32 bytes', () => {
+    const params = { scenarios: [{ id: 'a', portal: 'dai', recovery: 'frozen-deposit', amount: '1', owner: '0x12' }] };
+    expect(() => parseParams('seed', params)).toThrow(/owner/);
   });
 
   it('rejects a result with an extra field', () => {

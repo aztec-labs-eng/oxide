@@ -4,6 +4,7 @@
     "{\"protocol\":1,\"id\":1,\"method\":\"hello\",\"params\":{}}",
     "{\"protocol\":1,\"id\":2,\"method\":\"start\",\"params\":{\"l1RpcUrl\":\"http://127.0.0.1:38545\",\"l1ChainId\":\"31337\",\"portals\":[\"dai\"]}}",
     "{\"protocol\":1,\"id\":3,\"method\":\"seed\",\"params\":{\"scenarios\":[{\"id\":\"dai-frozen-notes\",\"portal\":\"dai\",\"recovery\":\"frozen-notes\",\"amount\":\"1500000000000000000000\",\"notes\":11},{\"id\":\"dai-withdrawal\",\"portal\":\"dai\",\"recovery\":\"withdrawal\",\"amount\":\"700000000000000000000\",\"recipient\":\"0x70997970c51812dc3a010c7d01b50e0d17dc79c8\",\"relayerTip\":\"23000000000000000000\"}]}}",
+    "{\"protocol\":1,\"id\":9,\"method\":\"seed\",\"params\":{\"scenarios\":[{\"id\":\"dai-wallet-notes\",\"portal\":\"dai\",\"recovery\":\"frozen-notes\",\"amount\":\"900000000000000000000\",\"notes\":2,\"owner\":\"0x2f1e0d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0\"},{\"id\":\"dai-wallet-deposit\",\"portal\":\"dai\",\"recovery\":\"frozen-deposit\",\"amount\":\"400000000000000000000\",\"owner\":\"0x2f1e0d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0\"}]}}",
     "{\"protocol\":1,\"id\":4,\"method\":\"freeze\",\"params\":{\"portal\":\"dai\"}}",
     "{\"protocol\":1,\"id\":5,\"method\":\"capture\",\"params\":{\"readFrom\":\"live-node\"}}",
     "{\"protocol\":1,\"id\":8,\"method\":\"detectWithdrawals\",\"params\":{}}",
@@ -20,8 +21,16 @@
       "line": "{\"protocol\":1,\"id\":2,\"ok\":true,\"result\":{\"rollupVersion\":\"2340522862\",\"rollup\":\"0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0\",\"registry\":\"0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9\",\"portals\":[{\"label\":\"dai\",\"portal\":\"0xdc64a140aa3e981100a9beca4e685f962f0cf6c9\",\"underlying\":\"0x5fc8d32690cc91d4c39d9d3abcbd16989f875707\",\"l2Token\":\"0x0c2ac2e1fbb5b4e69e33dd8b2b9d2e3f7b6f59c4bb0f7ba5cb59b0f3d7b6a2b1\"}]}}"
     },
     {
+      "method": "start",
+      "line": "{\"protocol\":1,\"id\":10,\"ok\":true,\"result\":{\"rollupVersion\":\"2340522862\",\"rollup\":\"0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0\",\"registry\":\"0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9\",\"portals\":[{\"label\":\"dai\",\"portal\":\"0xdc64a140aa3e981100a9beca4e685f962f0cf6c9\",\"underlying\":\"0x5fc8d32690cc91d4c39d9d3abcbd16989f875707\",\"l2Token\":\"0x0c2ac2e1fbb5b4e69e33dd8b2b9d2e3f7b6f59c4bb0f7ba5cb59b0f3d7b6a2b1\"}],\"nodeUrl\":\"http://127.0.0.1:38080\"}}"
+    },
+    {
       "method": "seed",
       "line": "{\"protocol\":1,\"id\":3,\"ok\":true,\"result\":{\"scenarios\":[{\"id\":\"dai-frozen-notes\",\"owner\":\"0x1e2a3f4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5061\"}]}}"
+    },
+    {
+      "method": "seed",
+      "line": "{\"protocol\":1,\"id\":9,\"ok\":true,\"result\":{\"scenarios\":[{\"id\":\"dai-wallet-notes\",\"owner\":\"0x2f1e0d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0\"},{\"id\":\"dai-wallet-deposit\",\"owner\":\"0x2f1e0d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0\"}]}}"
     },
     {
       "method": "freeze",
@@ -30,6 +39,10 @@
     {
       "method": "capture",
       "line": "{\"protocol\":1,\"id\":5,\"ok\":true,\"result\":{\"frozenChain\":{\"archiveRoot\":\"0x1f0a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8\",\"checkpointNumber\":\"12\"},\"discovered\":[{\"id\":\"dai-frozen-notes\",\"noteCount\":1,\"amount\":\"1500000000000000000000\"}]}}"
+    },
+    {
+      "method": "capture",
+      "line": "{\"protocol\":1,\"id\":11,\"ok\":true,\"result\":{\"frozenChain\":{\"archiveRoot\":\"0x1f0a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8\",\"checkpointNumber\":\"12\",\"url\":\"http://127.0.0.1:38080\"},\"discovered\":[{\"id\":\"dai-frozen-notes\",\"noteCount\":1,\"amount\":\"1500000000000000000000\"}]}}"
     },
     {
       "method": "detectWithdrawals",

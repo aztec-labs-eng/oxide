@@ -1,7 +1,7 @@
 // The source side of the inter-rollup migration tests for this release. Every behavior here comes from this release's
 // own code: its rollup, its portal deployment, its wallet, its snapshot service and its refund builders. The host
 // only sees what the protocol carries.
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
+import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
@@ -49,7 +49,11 @@ import { join } from 'node:path';
 import { type Hex, decodeFunctionData } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
-import { startAztecNodeRpcServer, stopAztecNodeRpcServer } from '../test_utils/aztec_node_rpc.js';
+import {
+  type AztecNodeRpcServer,
+  startAztecNodeRpcServer,
+  stopAztecNodeRpcServer,
+} from '../test_utils/aztec_node_rpc.js';
 import { getL1PrivateKey, getL1RpcUrl } from '../test_utils/l1/l1.js';
 import type { DepositHandle, Portal } from '../test_utils/portal/portal.js';
 import { PortalFactory } from '../test_utils/portal/portal_factory.js';
@@ -78,6 +82,8 @@ interface SeededScenario {
   recovery: RecoveryKind;
   portal: Portal;
   owner: AztecAddress;
+  /** True when the host named the owner. The runner holds no keys for that owner. */
+  outsideOwner: boolean;
   amount: bigint;
   /** The deposit, for the two deposit refunds. */
   deposit?: DepositHandle;
@@ -114,6 +120,8 @@ export class SourceRunner {
   private l1RpcUrl?: string;
   private rollup?: RollupSetup;
   private nodeRunning = false;
+  /** The JSON-RPC server of the source node. It runs until the node stops. */
+  private nodeRpc?: AztecNodeRpcServer;
   private readonly portals = new Map<string, Portal>();
   private readonly scenarios = new Map<string, SeededScenario>();
   private snapshotDir?: string;
@@ -175,6 +183,7 @@ export class SourceRunner {
         `The L1 at ${l1RpcUrl} has chain id ${deployL1ContractsValues.l1Client.chain.id}, not ${l1ChainId}`,
       );
     }
+    this.nodeRpc = await startAztecNodeRpcServer(this.rollup);
     const factory = new PortalFactory(this.rollup);
     const entries = [];
     for (const label of portals) {
@@ -193,6 +202,7 @@ export class SourceRunner {
       rollup: lower(this.rollup.rollup.address),
       registry: lower(deployL1ContractsValues.l1ContractAddresses.registryAddress.toString()),
       portals: entries,
+      nodeUrl: this.nodeRpc.url,
     };
   }
 
@@ -203,7 +213,8 @@ export class SourceRunner {
    *    transfer, so the owner holds a settled note. Nobody stores a frozen deposit.
    * 2. Then each unprocessed deposit lands in the L1 Inbox, and its Inbox checkpoint closes with no more proving.
    *
-   * After this, nothing more may be proven before the freeze.
+   * After this, nothing more may be proven before the freeze. A scenario that names an outside owner gets the same
+   * funds at that owner's address.
    */
   async seed({ scenarios }: Params<'seed'>): Promise<Result<'seed'>> {
     const rollup = this.requireRollup();
@@ -214,6 +225,14 @@ export class SourceRunner {
       throw new Error(`This runner seeds at most ${MAX_SCENARIOS} scenarios`);
     }
     const [sender, ...owners] = rollup.context.accounts;
+    for (const scenario of scenarios) {
+      // A private note reaches an owner by its address point alone, so the address must be on the curve.
+      if ('owner' in scenario && scenario.owner && !(await AztecAddress.fromStringUnsafe(scenario.owner).isValid())) {
+        throw new Error(
+          `Scenario ${scenario.id} names the owner ${scenario.owner}, which is not a valid Aztec address`,
+        );
+      }
+    }
     const seeded = scenarios.map((scenario, index): SeededScenario => {
       const portal = this.portals.get(scenario.portal);
       if (!portal) {
@@ -222,12 +241,14 @@ export class SourceRunner {
       if (this.scenarios.has(scenario.id)) {
         throw new Error(`Scenario ${scenario.id} is seeded twice`);
       }
+      const outsideOwner = 'owner' in scenario ? scenario.owner : undefined;
       const entry: SeededScenario = {
         id: scenario.id,
         recovery: scenario.recovery,
         amount: BigInt(scenario.amount),
         portal,
-        owner: owners[index],
+        owner: outsideOwner ? AztecAddress.fromStringUnsafe(outsideOwner) : owners[index],
+        outsideOwner: outsideOwner !== undefined,
         noteCount: scenario.recovery === 'frozen-notes' ? scenario.notes : undefined,
         withdrawal:
           scenario.recovery === 'withdrawal'
@@ -317,7 +338,8 @@ export class SourceRunner {
   /**
    * Prepares every later read of the frozen chain the way production reads it after the cutover:
    *
-   * 1. While the node runs, finds each owner's frozen notes with this release's wallet.
+   * 1. While the node runs, finds each owner's frozen notes with this release's wallet. It skips an outside owner,
+   *    whose wallet finds its own notes.
    * 2. With `live-node`, keeps the node running, and the node answers every later read. With `snapshot`, captures and
    *    verifies a snapshot from the node's JSON-RPC and the L1, stops the node, and serves the snapshot.
    * 3. Checks that the frozen chain holds the archive and the checkpoint that every frozen portal stores.
@@ -342,7 +364,7 @@ export class SourceRunner {
 
     const discovered = [];
     for (const scenario of this.scenarios.values()) {
-      if (scenario.recovery !== 'frozen-notes') {
+      if (scenario.recovery !== 'frozen-notes' || scenario.outsideOwner) {
         continue;
       }
       const { portal, owner } = scenario;
@@ -370,8 +392,9 @@ export class SourceRunner {
     }
     this.chain = chain;
     this.frozen = frozen;
+    const url = readFrom === 'live-node' ? this.nodeRpc!.url : this.snapshotServer!.url;
     return {
-      frozenChain: { archiveRoot: bytes32(frozenRoot), checkpointNumber: String(frozen.checkpointNumber) },
+      frozenChain: { archiveRoot: bytes32(frozenRoot), checkpointNumber: String(frozen.checkpointNumber), url },
       discovered,
     };
   }
@@ -382,17 +405,11 @@ export class SourceRunner {
    */
   private async serveSnapshot(rollup: RollupSetup): Promise<ChainDataSource> {
     this.snapshotDir = await mkdtemp(join(tmpdir(), 'migration-runner-snapshot-'));
-    const nodeRpc = await startAztecNodeRpcServer(rollup);
-    try {
-      logger.info(`Capturing the frozen chain into ${this.snapshotDir}`);
-      const sources = await createCaptureSources(nodeRpc.url, getL1RpcUrl(rollup));
-      await captureSnapshot(sources, { dataDir: this.snapshotDir, logger });
-    } finally {
-      await stopAztecNodeRpcServer(nodeRpc);
-    }
+    logger.info(`Capturing the frozen chain into ${this.snapshotDir}`);
+    const sources = await createCaptureSources(this.nodeRpc!.url, getL1RpcUrl(rollup));
+    await captureSnapshot(sources, { dataDir: this.snapshotDir, logger });
     logger.info('Stopping the source node. The snapshot answers every later chain read.');
-    await rollup.teardown();
-    this.nodeRunning = false;
+    await this.stopNode();
 
     const meta = await verifySnapshot({ dataDir: this.snapshotDir, logger });
     if (!meta) {
@@ -428,6 +445,12 @@ export class SourceRunner {
     const scenario = this.scenarios.get(id);
     if (!scenario) {
       throw new Error(`The source has no seeded scenario ${id}`);
+    }
+    if (scenario.outsideOwner) {
+      throw new Error(
+        `Scenario ${id} belongs to the outside owner ${scenario.owner}. The runner holds no keys for that owner, so ` +
+          `only the owner's wallet can recover it.`,
+      );
     }
     const { portal } = scenario;
     const executorCall = buildPlainExecutorCall({
@@ -609,10 +632,7 @@ export class SourceRunner {
   async shutdown(): Promise<Result<'shutdown'>> {
     await this.snapshotServer?.stop();
     await this.snapshotReader?.close();
-    if (this.nodeRunning) {
-      await this.rollup?.teardown();
-      this.nodeRunning = false;
-    }
+    await this.stopNode();
     if (this.snapshotDir) {
       await rm(this.snapshotDir, { recursive: true, force: true });
     }
@@ -646,6 +666,18 @@ export class SourceRunner {
       relayerTip: String(relayerTip),
       tipRecipient: lower(tipRecipient.toString()),
     };
+  }
+
+  /** Stops the node JSON-RPC server, and then the node. */
+  private async stopNode(): Promise<void> {
+    if (this.nodeRpc) {
+      await stopAztecNodeRpcServer(this.nodeRpc);
+      this.nodeRpc = undefined;
+    }
+    if (this.nodeRunning) {
+      await this.rollup?.teardown();
+      this.nodeRunning = false;
+    }
   }
 
   private requireRollup(): RollupSetup {
