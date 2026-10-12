@@ -10,6 +10,7 @@ const INPUTS: TupleInputs = {
   chainId: '11155111',
   owner: A(0xf39f),
   token: A(0x6b9e),
+  fundingToken: A(0x6b9e),
   teeRegistry: A(0x7e9),
   priceFeed: A(0x694a),
   registry: A(0xa0bf),
@@ -98,8 +99,11 @@ describe('predictTuple', () => {
     expect(otherFeed.depositSubsidy).not.toBe(base.depositSubsidy);
     expect(otherFeed.portal).toBe(base.portal);
     const otherToken = predictTuple({ ...INPUTS, token: A(0x1111) }).addresses;
-    expect(otherToken.fpcFunder).not.toBe(base.fpcFunder);
+    expect(otherToken.fpcFunder).toBe(base.fpcFunder);
     expect(otherToken.portal).not.toBe(base.portal);
+    const otherFundingToken = predictTuple({ ...INPUTS, fundingToken: A(0x1111) }).addresses;
+    expect(otherFundingToken.fpcFunder).not.toBe(base.fpcFunder);
+    expect(otherFundingToken.portal).toBe(base.portal);
   });
 
   it('links each verifier against its own relations library', () => {

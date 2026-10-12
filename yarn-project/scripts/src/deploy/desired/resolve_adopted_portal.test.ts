@@ -77,11 +77,18 @@ function context(): DesiredContext {
   } as unknown as DesiredContext;
 }
 
-const label = (existing?: ManagedLabel['existing']) =>
+const v10 = spec.labels.v10 as ManagedLabel;
+const [, environmentToken] = Object.entries(v10.tokens)[0];
+
+/** The label with `existing`, declaring `token` as its one token: the adopted portal's token by default. */
+const label = (
+  existing?: ManagedLabel['existing'],
+  token: Address = existing ? ADOPTED_TOKEN : (environmentToken.token.address as Address),
+) =>
   resolveLabel(
     context(),
     'v10',
-    { ...(spec.labels.v10 as ManagedLabel), ...(existing ? { existing } : {}) },
+    { ...v10, tokens: { ado: { ...environmentToken, token: { address: token } } }, ...(existing ? { existing } : {}) },
     ENCLAVE_PCR0,
   );
 
@@ -111,7 +118,6 @@ describe('a label that adopts a portal', () => {
       ),
     ).toEqual([
       'depositSubsidy.TOKEN',
-      'fpcFunder.TESTNET_TOKEN',
       'plainWithdrawalExecutor.ASSET',
       'portal.UNDERLYING',
       'proverSubsidy.TOKEN',
@@ -123,6 +129,17 @@ describe('a label that adopts a portal', () => {
     const resolved = await label(adoptedPortal);
     expect(l2Inputs).toMatchObject({ name: 'Adopted', symbol: 'ADO', decimals: 6 });
     expect(resolved.network.tokenDecimals).toBe(6);
+  });
+
+  it('keeps the environment token as the FPC funder input', async () => {
+    const resolved = await label(adoptedPortal);
+    expect(resolved.inputs.fundingToken).toBe(spec.l1.token.address);
+  });
+
+  it('refuses an existing portal whose underlying is not the declared token', async () => {
+    await expect(label(adoptedPortal, spec.l1.token.address as Address)).rejects.toThrow(
+      `Label v10: the existing portal ${ADOPTED_PORTAL} holds ${ADOPTED_TOKEN}, not the declared token ${spec.l1.token.address}.`,
+    );
   });
 
   it('names an existing portal that holds no code', async () => {

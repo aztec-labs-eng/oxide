@@ -30,9 +30,11 @@ test('unknown flags are rejected', async () => {
 
 test('invalid deposit bounds are rejected in desired state before planning transactions', () => {
   const input = JSON.parse(readFileSync(fixture, 'utf8'));
-  input.labels.v10.deposits.approximateMinProfit = String(2n ** 128n);
+  input.labels.v10.tokens.dai.deposits.approximateMinProfit = String(2n ** 128n);
   expect(() => DesiredEnvironmentSchema.parse(input)).toThrow('uint128');
-  input.labels.v10.deposits.approximateMinProfit = String(BigInt(input.labels.v10.deposits.minFee) + 1n);
+  input.labels.v10.tokens.dai.deposits.approximateMinProfit = String(
+    BigInt(input.labels.v10.tokens.dai.deposits.minFee) + 1n,
+  );
   expect(() => DesiredEnvironmentSchema.parse(input)).toThrow('fee floor');
 });
 
@@ -40,20 +42,20 @@ test('the minimum credited deposit is required, the overhead gas defaults to zer
   const input = JSON.parse(readFileSync(fixture, 'utf8'));
   const deposits = () => {
     const label = DesiredEnvironmentSchema.parse(input).labels.v10;
-    return label.mode === 'managed' ? label.deposits : undefined;
+    return label.mode === 'managed' ? label.tokens.dai.deposits : undefined;
   };
   expect(deposits()?.minCreditedAmount).toBe('1000000000000000000');
   expect(deposits()?.overheadGas).toBe('0');
-  delete input.labels.v10.deposits.minCreditedAmount;
+  delete input.labels.v10.tokens.dai.deposits.minCreditedAmount;
   expect(() => DesiredEnvironmentSchema.parse(input)).toThrow();
-  input.labels.v10.deposits.minCreditedAmount = '5000000000000000000';
+  input.labels.v10.tokens.dai.deposits.minCreditedAmount = '5000000000000000000';
   expect(deposits()?.minCreditedAmount).toBe('5000000000000000000');
-  input.labels.v10.deposits.minCreditedAmount = String(2n ** 128n);
+  input.labels.v10.tokens.dai.deposits.minCreditedAmount = String(2n ** 128n);
   expect(() => DesiredEnvironmentSchema.parse(input)).toThrow('uint128');
-  input.labels.v10.deposits.minCreditedAmount = '0';
-  input.labels.v10.deposits.overheadGas = '30000';
+  input.labels.v10.tokens.dai.deposits.minCreditedAmount = '0';
+  input.labels.v10.tokens.dai.deposits.overheadGas = '30000';
   expect(deposits()?.overheadGas).toBe('30000');
-  input.labels.v10.deposits.overheadGas = String(2n ** 128n);
+  input.labels.v10.tokens.dai.deposits.overheadGas = String(2n ** 128n);
   expect(() => DesiredEnvironmentSchema.parse(input)).toThrow('uint128');
 });
 

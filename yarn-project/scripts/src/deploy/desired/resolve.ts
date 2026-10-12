@@ -15,7 +15,7 @@ import { l2TokenResourceId, predictL2Tuple } from './l2_tuple.js';
 import { digest } from './plan.js';
 import { Resources } from './resources.js';
 import { secretField } from './secrets.js';
-import type { ManagedLabel } from './spec.js';
+import { type ManagedLabel, primaryToken } from './spec.js';
 import { predictTeeRegistry } from './tee_registry.js';
 
 async function adoptedPortalToken(context: DesiredContext, version: string, portal: Address): Promise<Address> {
@@ -56,10 +56,17 @@ export async function resolveLabel(
   ) {
     throw new Error(`Label ${version}: the Aztec node, registry and desired network disagree.`);
   }
+  const [, tokenConfig] = primaryToken(spec, config);
+  const token = tokenConfig.token.address as Address;
   const existingPortal = config.existing?.portal?.address as Address | undefined;
-  const token = existingPortal
-    ? await adoptedPortalToken(context, version, existingPortal)
-    : (spec.l1.token.address as Address);
+  if (existingPortal) {
+    const underlying = await adoptedPortalToken(context, version, existingPortal);
+    if (underlying.toLowerCase() !== token) {
+      throw new Error(
+        `Label ${version}: the existing portal ${existingPortal} holds ${underlying}, not the declared token ${token}.`,
+      );
+    }
+  }
   const [name, symbol, decimals, inbox, outbox, feeAsset, feeAssetPortal] = await Promise.all([
     client.readContract({ address: token, abi: TestERC20Abi, functionName: 'name' }),
     client.readContract({ address: token, abi: TestERC20Abi, functionName: 'symbol' }),
@@ -82,6 +89,7 @@ export async function resolveLabel(
     owner: config.owner as Address,
     ...(config.postDeployOwner ? { postDeployOwner: config.postDeployOwner as Address } : {}),
     token,
+    fundingToken: spec.l1.token.address as Address,
     teeRegistry: teeRegistry.address,
     priceFeed: spec.l1.priceFeed.address as Address,
     registry,
@@ -90,22 +98,22 @@ export async function resolveLabel(
     nameRegistry: context.contracts.nameRegistry.address as Address,
     sipaFactory: context.contracts.sipaFactory.address as Address,
     fpcBeneficiary: beneficiary as Hex,
-    txAmountCap: BigInt(config.caps.txAmountCap),
-    rate: BigInt(config.caps.rate),
-    globalLimit: BigInt(config.caps.globalLimit),
+    txAmountCap: BigInt(tokenConfig.caps.txAmountCap),
+    rate: BigInt(tokenConfig.caps.rate),
+    globalLimit: BigInt(tokenConfig.caps.globalLimit),
     depositConfig: {
-      approximateMinProfit: BigInt(config.deposits.approximateMinProfit),
-      max: BigInt(config.deposits.max),
-      minFee: BigInt(config.deposits.minFee),
-      minCreditedAmount: BigInt(config.deposits.minCreditedAmount),
-      overheadGas: BigInt(config.deposits.overheadGas),
+      approximateMinProfit: BigInt(tokenConfig.deposits.approximateMinProfit),
+      max: BigInt(tokenConfig.deposits.max),
+      minFee: BigInt(tokenConfig.deposits.minFee),
+      minCreditedAmount: BigInt(tokenConfig.deposits.minCreditedAmount),
+      overheadGas: BigInt(tokenConfig.deposits.overheadGas),
     },
     pricing: {
-      withdrawalSubsidyStartPriceWei: BigInt(config.pricing.withdrawalSubsidyStartPriceWei),
-      refundSubsidyStartPriceWei: BigInt(config.pricing.refundSubsidyStartPriceWei),
-      maxSubsidyPerWithdrawal: BigInt(config.pricing.maxSubsidyPerWithdrawal),
-      maxSubsidyPerRefund: BigInt(config.pricing.maxSubsidyPerRefund),
-      subsidyPerProverClaim: BigInt(config.pricing.subsidyPerProverClaim),
+      withdrawalSubsidyStartPriceWei: BigInt(tokenConfig.pricing.withdrawalSubsidyStartPriceWei),
+      refundSubsidyStartPriceWei: BigInt(tokenConfig.pricing.refundSubsidyStartPriceWei),
+      maxSubsidyPerWithdrawal: BigInt(tokenConfig.pricing.maxSubsidyPerWithdrawal),
+      maxSubsidyPerRefund: BigInt(tokenConfig.pricing.maxSubsidyPerRefund),
+      subsidyPerProverClaim: BigInt(tokenConfig.pricing.subsidyPerProverClaim),
     },
   };
   const predicted = predictTuple(
@@ -125,7 +133,7 @@ export async function resolveLabel(
     name,
     symbol,
     decimals,
-    maxNoteAmount: config.caps.txAmountCap,
+    maxNoteAmount: tokenConfig.caps.txAmountCap,
   });
   return {
     version,

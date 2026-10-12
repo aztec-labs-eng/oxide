@@ -81,7 +81,10 @@ export interface TupleInputs {
   chainId: string;
   owner: Address;
   postDeployOwner?: Address;
+  /** The portal's underlying. */
   token: Address;
+  /** The environment token: the input token of the FPC funder off mainnet, where it takes one by constructor. */
+  fundingToken: Address;
   teeRegistry: Address;
   priceFeed: Address;
   registry: Address;
@@ -220,7 +223,7 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
             i.registry,
             i.rollupVersion,
             i.fpcBeneficiary,
-            i.token,
+            i.fundingToken,
           ]);
     case 'depositSIPAImplementation':
       return deployData(DepositSIPAAbi as Abi, DepositSIPABytecode, [need('portal'), DEPOSIT_SWEEP_FEE]);

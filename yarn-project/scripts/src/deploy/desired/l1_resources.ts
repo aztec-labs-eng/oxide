@@ -77,7 +77,7 @@ export function tupleImmutables(
       FEE_ASSET: network.feeAsset,
       FEE_JUICE_PORTAL: network.feeAssetPortal,
       L2_BENEFICIARY: i.fpcBeneficiary,
-      ...(i.chainId === '1' ? { ETH_USD_FEED: i.priceFeed } : { TESTNET_TOKEN: i.token }),
+      ...(i.chainId === '1' ? { ETH_USD_FEED: i.priceFeed } : { TESTNET_TOKEN: i.fundingToken }),
     },
     depositSIPAImplementation: { PORTAL: a.portal, DEPOSIT_FEE: String(DEPOSIT_SWEEP_FEE) },
     registrationSIPAImplementation: {

@@ -123,6 +123,26 @@ export const FleetSchema = z
   })
   .refine(value => value.maxSize >= value.minCapacity, 'maxSize must be at least minCapacity.');
 
+/** One token a managed label serves: the L1 token, and the portal's caps, deposit terms and subsidy pricing. */
+export const LabelTokenSchema = z.strictObject({
+  token: ExternalContractSchema,
+  caps: z.strictObject({ txAmountCap: Uint128, rate: Uint, globalLimit: Uint }),
+  deposits: z
+    .strictObject({
+      approximateMinProfit: Uint128,
+      max: Uint128,
+      minFee: Uint128,
+      minCreditedAmount: Uint128,
+      overheadGas: Uint128.default('0'),
+    })
+    .refine(
+      value => BigInt(value.approximateMinProfit) <= BigInt(value.minFee),
+      'The deposit profit must not exceed its fee floor.',
+    ),
+  pricing: PricingSchema,
+});
+export type LabelToken = z.infer<typeof LabelTokenSchema>;
+
 export const L2AccountSchema = z.strictObject({
   key: SecretRefSchema,
   salt: AztecField,
@@ -140,20 +160,15 @@ export const ManagedLabelSchema = z.strictObject({
   owner: NonzeroAddress,
   postDeployOwner: NonzeroAddress.optional(),
   claimFpc: z.strictObject({ classId: AztecField, passwordHash: SecretRefSchema, salt: AztecField }),
-  caps: z.strictObject({ txAmountCap: Uint128, rate: Uint, globalLimit: Uint }),
-  deposits: z
-    .strictObject({
-      approximateMinProfit: Uint128,
-      max: Uint128,
-      minFee: Uint128,
-      minCreditedAmount: Uint128,
-      overheadGas: Uint128.default('0'),
-    })
+  // The tokens the label serves, by name. The label's primary token is its only token, or the environment token
+  // when it has several.
+  tokens: z
+    .record(NameSchema, LabelTokenSchema)
+    .refine(tokens => Object.keys(tokens).length > 0, 'A label needs at least one token.')
     .refine(
-      value => BigInt(value.approximateMinProfit) <= BigInt(value.minFee),
-      'The deposit profit must not exceed its fee floor.',
+      tokens => new Set(Object.values(tokens).map(token => token.token.address)).size === Object.keys(tokens).length,
+      'Each token of a label needs its own address.',
     ),
-  pricing: PricingSchema,
   operator: L2AccountSchema,
   resolver: L2AccountSchema,
   registrar: SignerSchema,
@@ -343,11 +358,31 @@ export const DesiredEnvironmentSchema = z
       ctx.addIssue({ code: 'custom', path: ['activeLabel'], message: 'The active label must be declared.' });
     }
     for (const [label, config] of Object.entries(spec.labels)) {
-      if (config.mode === 'managed' && config.owner !== spec.l1.deployer.address) {
+      if (config.mode !== 'managed') {
+        continue;
+      }
+      if (config.owner !== spec.l1.deployer.address) {
         ctx.addIssue({
           code: 'custom',
           path: ['labels', label, 'owner'],
           message: 'The initial owner must be the configured deployer. Use postDeployOwner for transfer.',
+        });
+      }
+      if (Object.keys(config.tokens).length === 1) {
+        continue;
+      }
+      if (!Object.values(config.tokens).some(token => token.token.address === spec.l1.token.address)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['labels', label, 'tokens'],
+          message: 'A label with several tokens must name the environment token among them.',
+        });
+      }
+      if (config.existing || config.bindingWrites) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['labels', label, 'existing'],
+          message: 'Only a label with one token takes existing contracts or binding writes.',
         });
       }
     }
@@ -356,6 +391,17 @@ export const DesiredEnvironmentSchema = z
 export type DesiredEnvironment = z.infer<typeof DesiredEnvironmentSchema>;
 export type EnvironmentContracts = z.infer<typeof EnvironmentContractsSchema>;
 export type ManagedLabel = z.infer<typeof ManagedLabelSchema>;
+
+/** The label's primary token, by name: its only token, or the environment token when it has several. */
+export function primaryToken(spec: Pick<DesiredEnvironment, 'l1'>, label: ManagedLabel): [string, LabelToken] {
+  const entries = Object.entries(label.tokens);
+  const primary =
+    entries.length === 1 ? entries[0] : entries.find(([, token]) => token.token.address === spec.l1.token.address);
+  if (!primary) {
+    throw new Error('A label with several tokens must name the environment token among them.');
+  }
+  return primary;
+}
 
 export function readDesiredEnvironment(file: string): { spec: DesiredEnvironment; file: string; digest: string } {
   const resolved = path.resolve(file);

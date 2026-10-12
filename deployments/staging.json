@@ -155,23 +155,30 @@
         },
         "salt": "0x00000000000000000000000000000000000000636c61696d5f6670635f763132"
       },
-      "caps": {
-        "txAmountCap": "2583000000000000000000",
-        "rate": "578703703703703703",
-        "globalLimit": "50000000000000000000000"
-      },
-      "deposits": {
-        "approximateMinProfit": "100000000000000000",
-        "max": "12000000000000000000",
-        "minFee": "250000000000000000",
-        "minCreditedAmount": "1000000000000000000"
-      },
-      "pricing": {
-        "withdrawalSubsidyStartPriceWei": "130000000",
-        "refundSubsidyStartPriceWei": "100000000",
-        "maxSubsidyPerWithdrawal": "5000000000000000000",
-        "maxSubsidyPerRefund": "100000000000000000000",
-        "subsidyPerProverClaim": "50000000000000000"
+      "tokens": {
+        "dai": {
+          "token": {
+            "address": "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334"
+          },
+          "caps": {
+            "txAmountCap": "2583000000000000000000",
+            "rate": "578703703703703703",
+            "globalLimit": "50000000000000000000000"
+          },
+          "deposits": {
+            "approximateMinProfit": "100000000000000000",
+            "max": "12000000000000000000",
+            "minFee": "250000000000000000",
+            "minCreditedAmount": "1000000000000000000"
+          },
+          "pricing": {
+            "withdrawalSubsidyStartPriceWei": "130000000",
+            "refundSubsidyStartPriceWei": "100000000",
+            "maxSubsidyPerWithdrawal": "5000000000000000000",
+            "maxSubsidyPerRefund": "100000000000000000000",
+            "subsidyPerProverClaim": "50000000000000000"
+          }
+        }
       },
       "operator": {
         "key": {

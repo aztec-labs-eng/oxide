@@ -22,6 +22,7 @@ const INPUTS: TupleInputs = {
   chainId: '11155111',
   owner: A(0xf39f),
   token: A(0x6b9e),
+  fundingToken: A(0x6b9e),
   teeRegistry: A(0x7e9),
   priceFeed: A(0x694a),
   registry: A(0xa0bf),
