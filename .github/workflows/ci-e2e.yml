@@ -35,7 +35,7 @@ jobs:
       !github.event.pull_request.draft ||
       contains(github.event.pull_request.labels.*.name, 'ci-draft')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@v5
         with:
@@ -139,6 +139,7 @@ jobs:
     name: lint @oxide/* workspaces
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 14
     steps:
       - name: Check out the composite action
         uses: actions/checkout@v5
@@ -170,6 +171,7 @@ jobs:
     name: jest @oxide/* workspaces with a `test` script
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 14
     # resolver-service's store + rate-limiter contract suites run against every backend they ship. The Postgres and
     # Redis legs skip themselves when these URLs are absent, so a local `yarn test` needs no containers.
     services:
@@ -260,7 +262,7 @@ jobs:
     name: "deploy rehearsal: staging L1 on a Sepolia fork"
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 14
     steps:
       - name: Check out the composite action
         uses: actions/checkout@v5
@@ -291,7 +293,9 @@ jobs:
     name: "e2e: ${{ matrix.suite }}"
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    # A shard can raise its limit with a `timeout` entry under `include`. ci-slowdown-guard.yml requires the
+    # `ci-slowdown` label on a PR that raises any limit above 14 minutes.
+    timeout-minutes: ${{ matrix.timeout || 14 }}
     # resolver_service boots the real gateway, whose rate limiter is fleet-wide and so always backed by a shared
     # store. Only that shard sets matrix.valkey; an empty image does not start the service, which saves the
     # container start and its health checks on every other shard.
@@ -347,6 +351,9 @@ jobs:
         include:
           - suite: resolver_service
             valkey: valkey/valkey:7-alpine
+          # Takes about 22 minutes. Remove this entry when the suite runs in 14 minutes or less.
+          - suite: e2e_deposit_subsidy
+            timeout: 25
     steps:
       - name: Check out the composite action
         # The bootstrapped tree arrives via the tarball below, but the local
