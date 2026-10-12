@@ -153,7 +153,7 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
         beneficiary: beneficiary,
         namePortalRecipient: namePortalRecipient,
         balance: balance,
-        relayerFee: SIPABase(msg.sender).depositFee()
+        relayerFee: SIPABase(msg.sender).sweepTip(token)
       }),
       proofs
     );

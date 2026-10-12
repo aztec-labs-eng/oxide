@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
@@ -11,6 +11,7 @@ import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {GasBurningSIPA} from "@test/periphery/GasBurningSIPA.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
+import {DEPOSIT_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 
 contract DepositSubsidyOverheadGasTest is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
@@ -36,10 +37,10 @@ contract DepositSubsidyOverheadGasTest is SweepGasFixture {
 
     uint256 snapshot = vm.snapshotState();
     _configure(0, 0);
-    uint256 without = _pricedGas(_sweep(address(sipa), address(underlying), intent), DEPOSIT_FEE);
+    uint256 without = _pricedGas(_sweep(address(sipa), address(underlying), intent), DEPOSIT_SWEEP_TIP);
     vm.revertToState(snapshot);
     _configure(0, OVERHEAD_GAS);
-    uint256 with = _pricedGas(_sweep(address(sipa), address(underlying), intent), DEPOSIT_FEE);
+    uint256 with = _pricedGas(_sweep(address(sipa), address(underlying), intent), DEPOSIT_SWEEP_TIP);
 
     assertEq(with, without + OVERHEAD_GAS, "the overhead must be added on top of the metered gas");
   }
@@ -48,7 +49,7 @@ contract DepositSubsidyOverheadGasTest is SweepGasFixture {
     _mockDepositIntent();
     _configure(0, OVERHEAD_GAS);
 
-    uint256 priced = _pricedGas(_sweep(_burner(), address(underlying), ""), DEPOSIT_FEE);
+    uint256 priced = _pricedGas(_sweep(_burner(), address(underlying), ""), DEPOSIT_SWEEP_TIP);
 
     assertEq(priced, sm.SWEEP_GAS_DEPOSIT_CEILING() + OVERHEAD_GAS, "the ceiling must not clip the overhead");
   }
@@ -59,8 +60,8 @@ contract DepositSubsidyOverheadGasTest is SweepGasFixture {
     address first = _burner();
     address second = _burner();
 
-    uint256 firstPriced = _pricedGas(_sweep(first, address(underlying), ""), DEPOSIT_FEE);
-    uint256 secondPriced = _pricedGas(_sweep(second, address(underlying), ""), DEPOSIT_FEE);
+    uint256 firstPriced = _pricedGas(_sweep(first, address(underlying), ""), DEPOSIT_SWEEP_TIP);
+    uint256 secondPriced = _pricedGas(_sweep(second, address(underlying), ""), DEPOSIT_SWEEP_TIP);
 
     assertEq(firstPriced, sm.SWEEP_GAS_DEPOSIT_CEILING() + OVERHEAD_GAS, "the first sweep gets the overhead");
     assertEq(secondPriced, sm.SWEEP_GAS_DEPOSIT_CEILING() + OVERHEAD_GAS, "the second sweep gets the overhead");
@@ -69,7 +70,7 @@ contract DepositSubsidyOverheadGasTest is SweepGasFixture {
   function test_GivenAZeroOverhead_WhenTheCeilingBinds_ThenThePriceIsTheCeiling() external {
     _mockDepositIntent();
 
-    uint256 priced = _pricedGas(_sweep(_burner(), address(underlying), ""), DEPOSIT_FEE);
+    uint256 priced = _pricedGas(_sweep(_burner(), address(underlying), ""), DEPOSIT_SWEEP_TIP);
 
     assertEq(priced, sm.SWEEP_GAS_DEPOSIT_CEILING(), "a zero overhead must price the sweep as before");
   }
@@ -106,7 +107,7 @@ contract DepositSubsidyOverheadGasTest is SweepGasFixture {
   }
 
   function _burner() internal returns (address) {
-    return address(new GasBurningSIPA(address(portal), DEPOSIT_FEE, CEILING_BOUND_BURN));
+    return address(new GasBurningSIPA(address(portal), DEPOSIT_SWEEP_TIP, CEILING_BOUND_BURN));
   }
 
   function _sweep(address _sipa, address _token, bytes memory _intentData) internal returns (uint256) {
@@ -120,7 +121,12 @@ contract DepositSubsidyOverheadGasTest is SweepGasFixture {
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
     return DepositSIPA(
       sipaFactory.deploySIPA(
-        address(depositSIPAImplementation), keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true
+        address(depositSIPAImplementation),
+        keccak256(_intent),
+        _recoveryCommitment("recovery"),
+        ROLLUP_VERSION,
+        true,
+        forwardingTable
       )
     );
   }

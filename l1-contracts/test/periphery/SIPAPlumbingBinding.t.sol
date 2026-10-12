@@ -3,12 +3,13 @@ pragma solidity >=0.8.27;
 import {console2} from "forge-std/console2.sol";
 import {Vm} from "forge-std/Vm.sol";
 
-import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
-import {SIPAFactory} from "@periphery/SIPAFactory.sol";
-import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
+import {ForwardingTable} from "@periphery/ForwardingTable.sol";
+import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
+import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
@@ -22,6 +23,11 @@ import {Math} from "@oz/utils/math/Math.sol";
 import {RegistrationTestBase} from "@test/periphery/registration/RegistrationTestBase.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {MockPortal} from "@test/mocks/MockPortal.sol";
+import {
+  ForwardingTableFixture,
+  DEPOSIT_SWEEP_TIP,
+  REGISTRATION_SWEEP_TIP
+} from "@test/helpers/ForwardingTableFixture.sol";
 
 contract RoguePortal {
   IERC20 public immutable UNDERLYING;
@@ -43,17 +49,20 @@ contract RoguePortal {
 contract SIPAPlumbingBindingTest is RegistrationTestBase {
   address internal attacker = makeAddr("attacker");
 
-  function test_GivenTheCloneArgs_ThenTheyNameNoContract() external {
+  function test_GivenTheCloneArgs_ThenTheyNameOnlyTheTable() external {
     bytes memory intent = _depositIntent("shape");
     DepositSIPA sipa = _depositSIPA(intent);
 
     assertEq(
-      abi.encode(SIPABase.Args(keccak256(intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true)).length, 4 * 32
+      abi.encode(
+        SIPABase.Args(keccak256(intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true, forwardingTable)
+      )
+      .length,
+      5 * 32
     );
-    assertEq(address(sipa.portal()), address(portal));
-    assertEq(sipa.depositFee(), DEPOSIT_FEE);
-    assertEq(address(depositSIPAImplementation.PORTAL()), address(portal));
-    assertEq(depositSIPAImplementation.DEPOSIT_FEE(), DEPOSIT_FEE);
+    assertEq(address(sipa.forwardingTable()), address(forwardingTable));
+    assertEq(address(sipa.portal(address(underlying))), address(portal));
+    assertEq(sipa.sweepTip(address(underlying)), DEPOSIT_SWEEP_TIP);
   }
 
   function test_GivenARoguePortal_ThenNoSIPACanSettleAgainstIt() external {
@@ -61,13 +70,13 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, REGISTRATION_MIN + REGISTRATION_FEE);
 
-    assertEq(address(sipa.portal()), address(portal));
-    assertNotEq(address(sipa.portal()), address(rogue));
+    assertEq(address(sipa.portal(address(underlying))), address(portal));
+    assertNotEq(address(sipa.portal(address(underlying))), address(rogue));
 
     uint256 portalBefore = underlying.balanceOf(address(portal));
     _sweepRegistrationAsAttacker(sipa, registrationData);
 
-    assertEq(underlying.balanceOf(attacker), REGISTRATION_SWEEP_FEE, "only the relayer's cut is the sweeper's");
+    assertEq(underlying.balanceOf(attacker), REGISTRATION_SWEEP_TIP, "only the relayer's cut is the sweeper's");
     assertEq(
       underlying.balanceOf(address(portal)) - portalBefore,
       REGISTRATION_MIN,
@@ -75,12 +84,12 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     );
   }
 
-  function test_GivenARegistrationSweep_ThenOnlyTheImplementationsFeeIsCharged() external {
+  function test_GivenARegistrationSweep_ThenOnlyTheTablesTipIsCharged() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, REGISTRATION_MIN + REGISTRATION_FEE);
 
-    uint256 sweepFee = registrationSIPAImplementation.DEPOSIT_FEE();
-    assertEq(sipa.depositFee(), sweepFee, "the clone charges its implementation's fee and no other");
+    uint256 sweepFee = REGISTRATION_SWEEP_TIP;
+    assertEq(sipa.sweepTip(address(underlying)), sweepFee, "the clone charges its table's tip and no other");
 
     _sweepRegistrationAsAttacker(sipa, registrationData);
 
@@ -100,7 +109,8 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
         keccak256(registrationData),
         _recoveryCommitment("attackerRecovery"),
         ROLLUP_VERSION,
-        true
+        true,
+        forwardingTable
       )
     );
     assertNotEq(address(front), address(victim));
@@ -122,7 +132,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   }
 
   function test_GivenASelfFundedSweep_ThenItDrawsLessThanItCost() external {
-    uint128 fee = uint128(DEPOSIT_FEE);
+    uint128 fee = uint128(DEPOSIT_SWEEP_TIP);
     MockV3Aggregator feed = new MockV3Aggregator(8, 3000e8);
     DepositSubsidy sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
     underlying.mint(address(sm), 100_000 ether);
@@ -133,7 +143,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
 
     bytes memory intent = _depositIntent("drain");
     DepositSIPA sipa = _depositSIPA(intent);
-    assertEq(sipa.depositFee(), DEPOSIT_FEE, "a SIPA has no fee of its own to name, only its implementation's");
+    assertEq(sipa.sweepTip(address(underlying)), DEPOSIT_SWEEP_TIP, "a SIPA has no fee of its own, only its table's");
 
     underlying.mint(address(sipa), 100 ether);
     vm.prank(relayer);
@@ -157,7 +167,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   }
 
   function test_GivenEachIntent_ThenTheQuoteIsKeyedOnIt() external {
-    uint128 fee = uint128(DEPOSIT_FEE);
+    uint128 fee = uint128(DEPOSIT_SWEEP_TIP);
     MockV3Aggregator feed = new MockV3Aggregator(8, 3000e8);
     DepositSubsidy sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
     underlying.mint(address(sm), 100_000 ether);
@@ -195,80 +205,88 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     assertEq(costs[2], costs[1], "the gate must not get dearer as the set grows");
   }
 
-  function test_GivenAVersionRoll_ThenTheOlderImplementationStaysBlessed() external {
+  function test_GivenAVersionRoll_ThenTheOlderTableStaysBlessed() external {
     bytes memory intent = _depositIntent("roll");
     DepositSIPA sipa = _depositSIPA(intent);
     underlying.mint(address(sipa), 100 ether);
 
     MockPortal nextPortal = new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION + 1);
-    address nextDeposit = address(new DepositSIPA(IOxidePortal(address(nextPortal)), DEPOSIT_FEE));
-    address nextRegistration = address(_registrationImplementationFor(address(nextPortal)));
-    vm.startPrank(OWNER);
-    sipaFactory.bless(nextDeposit);
-    sipaFactory.bless(nextRegistration);
-    vm.stopPrank();
+    _blessBothFor(_tableFor(address(nextPortal)));
 
-    assertTrue(sipaFactory.isBlessed(address(sipa)), "the older implementation must stay blessed");
+    assertTrue(sipaFactory.isBlessed(address(sipa)), "the older table must stay blessed");
     vm.prank(relayer);
     sipa.sweep(address(underlying), relayer, intent, "");
     assertEq(underlying.balanceOf(address(sipa)), 0, "a SIPA funded before the roll must still sweep");
   }
 
-  function test_GivenAGenerationRoll_ThenTheNewPortalGetsItsOwnPointer() external {
-    MockPortal nextPortal = new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION);
-    assertEq(nextPortal.ROLLUP_VERSION(), portal.ROLLUP_VERSION(), "a generation roll keeps the rollup version");
+  function test_GivenANewTable_ThenOneImplementationServesBothTables() external {
+    ForwardingTable nextTable = _tableFor(address(new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION)));
+    _blessBothFor(nextTable);
 
-    address nextDeposit = address(new DepositSIPA(IOxidePortal(address(nextPortal)), DEPOSIT_FEE));
-    address nextRegistration = address(_registrationImplementationFor(address(nextPortal)));
-    vm.startPrank(OWNER);
-    sipaFactory.bless(nextDeposit);
-    sipaFactory.bless(nextRegistration);
-    vm.stopPrank();
-
-    assertEq(sipaFactory.implementationFor(address(nextPortal), SIPABase.Intent.Deposit), nextDeposit);
-    assertEq(sipaFactory.implementationFor(address(nextPortal), SIPABase.Intent.Registration), nextRegistration);
     assertEq(
-      sipaFactory.implementationFor(address(portal), SIPABase.Intent.Deposit), address(depositSIPAImplementation)
+      sipaFactory.implementationFor(address(nextTable), SIPABase.Intent.Deposit), address(depositSIPAImplementation)
     );
     assertEq(
-      sipaFactory.implementationFor(address(portal), SIPABase.Intent.Registration),
+      sipaFactory.implementationFor(address(nextTable), SIPABase.Intent.Registration),
       address(registrationSIPAImplementation)
+    );
+    assertEq(
+      sipaFactory.implementationFor(address(forwardingTable), SIPABase.Intent.Deposit),
+      address(depositSIPAImplementation)
     );
     assertTrue(sipaFactory.intentOf(address(depositSIPAImplementation)) == SIPABase.Intent.Deposit);
   }
 
-  function test_GivenAPointedPortal_WhenBlessingASecondImplementation_ThenReverts() external {
-    address secondDeposit = address(new DepositSIPA(IOxidePortal(address(portal)), DEPOSIT_FEE + 1));
+  function test_GivenANewTable_WhenBlessingANewImplementation_ThenTheOldTableKeepsItsPointer() external {
+    ForwardingTable nextTable = _tableFor(address(new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION)));
+    address nextDeposit = address(new DepositSIPA());
+
+    vm.prank(OWNER);
+    sipaFactory.bless(nextDeposit, nextTable);
+
+    assertEq(sipaFactory.implementationFor(address(nextTable), SIPABase.Intent.Deposit), nextDeposit);
+    assertEq(
+      sipaFactory.implementationFor(address(forwardingTable), SIPABase.Intent.Deposit),
+      address(depositSIPAImplementation)
+    );
+  }
+
+  function test_GivenAPointedTable_WhenBlessingASecondImplementation_ThenReverts() external {
+    address secondDeposit = address(new DepositSIPA());
 
     vm.prank(OWNER);
     vm.expectRevert(
       abi.encodeWithSelector(
-        Errors.SIPAFactory__PortalIntentAlreadyPointed.selector,
-        address(portal),
+        Errors.SIPAFactory__TableIntentAlreadyPointed.selector,
+        address(forwardingTable),
         uint8(SIPABase.Intent.Deposit),
         address(depositSIPAImplementation)
       )
     );
-    sipaFactory.bless(secondDeposit);
+    sipaFactory.bless(secondDeposit, forwardingTable);
 
     assertEq(
-      sipaFactory.implementationFor(address(portal), SIPABase.Intent.Deposit), address(depositSIPAImplementation)
+      sipaFactory.implementationFor(address(forwardingTable), SIPABase.Intent.Deposit),
+      address(depositSIPAImplementation)
     );
     assertTrue(sipaFactory.intentOf(secondDeposit) == SIPABase.Intent.None, "a refused bless admits nothing");
   }
 
-  function test_GivenAPortalPointedForOneFamily_ThenTheOtherFamilyStillBlesses() external {
-    MockPortal freshPortal = new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION);
-    address deposit = address(new DepositSIPA(IOxidePortal(address(freshPortal)), DEPOSIT_FEE));
-    address registration = address(_registrationImplementationFor(address(freshPortal)));
+  function test_GivenATablePointedForOneFamily_ThenTheOtherFamilyStillBlesses() external {
+    ForwardingTable freshTable = _tableFor(address(new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION)));
 
     vm.startPrank(OWNER);
-    sipaFactory.bless(deposit);
-    sipaFactory.bless(registration);
+    sipaFactory.bless(address(depositSIPAImplementation), freshTable);
+    sipaFactory.bless(address(registrationSIPAImplementation), freshTable);
     vm.stopPrank();
 
-    assertEq(sipaFactory.implementationFor(address(freshPortal), SIPABase.Intent.Deposit), deposit);
-    assertEq(sipaFactory.implementationFor(address(freshPortal), SIPABase.Intent.Registration), registration);
+    assertEq(
+      sipaFactory.implementationFor(address(freshTable), SIPABase.Intent.Deposit), address(depositSIPAImplementation)
+    );
+    assertEq(
+      sipaFactory.implementationFor(address(freshTable), SIPABase.Intent.Registration),
+      address(registrationSIPAImplementation)
+    );
   }
 
   function test_GivenADepositImplementation_ThenItDoesNotAuthenticateARegistration() external {
@@ -279,23 +297,29 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
 
   function test_GivenANonOwner_WhenBlessing_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    sipaFactory.bless(address(depositSIPAImplementation));
+    sipaFactory.bless(address(depositSIPAImplementation), forwardingTable);
   }
 
   function test_GivenANonImplementation_WhenBlessing_ThenReverts() external {
     vm.prank(OWNER);
     vm.expectRevert(Errors.SIPAFactory__ZeroImplementation.selector);
-    sipaFactory.bless(address(0));
+    sipaFactory.bless(address(0), forwardingTable);
   }
 
-  function test_GivenAZeroFeeImplementation_ThenItCannotBeBuilt() external {
-    vm.expectRevert(Errors.SIPA__ZeroDepositFee.selector);
-    new DepositSIPA(IOxidePortal(address(portal)), 0);
+  function test_GivenAZeroTable_WhenBlessing_ThenReverts() external {
+    vm.prank(OWNER);
+    vm.expectRevert(Errors.SIPAFactory__ZeroTable.selector);
+    sipaFactory.bless(address(depositSIPAImplementation), IForwardingTable(address(0)));
   }
 
   function test_GivenAFactoryClone_ThenItsImplementationIsReadBackExactly() external {
     address clone = sipaFactory.deploySIPA(
-      address(depositSIPAImplementation), keccak256("offset"), _recoveryCommitment("r"), ROLLUP_VERSION, true
+      address(depositSIPAImplementation),
+      keccak256("offset"),
+      _recoveryCommitment("r"),
+      ROLLUP_VERSION,
+      true,
+      forwardingTable
     );
     assertEq(
       sipaFactory.cloneImplementation(clone),
@@ -307,11 +331,12 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   function _growBlessedSetTo(uint256 target) internal {
     while (blessedCount < target) {
       address portalFor = address(new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION + 100 + blessedCount));
-      address deposit = address(new DepositSIPA(IOxidePortal(portalFor), DEPOSIT_FEE));
-      address registration = address(_registrationImplementationFor(portalFor));
+      address deposit = address(new DepositSIPA());
+      address registration = address(new RegistrationSIPA(INameRegistry(address(nameRegistry))));
+      ForwardingTable table = _tableFor(portalFor);
       vm.startPrank(OWNER);
-      sipaFactory.bless(deposit);
-      sipaFactory.bless(registration);
+      sipaFactory.bless(deposit, table);
+      sipaFactory.bless(registration, table);
       vm.stopPrank();
       blessedCount++;
     }
@@ -319,8 +344,15 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
 
   uint256 internal blessedCount = 1;
 
-  function _registrationImplementationFor(address _portal) internal returns (RegistrationSIPA) {
-    return new RegistrationSIPA(IOxidePortal(_portal), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE);
+  function _tableFor(address _portal) internal returns (ForwardingTable) {
+    return ForwardingTableFixture.deploy(OWNER, IOxidePortal(_portal), TABLE_BENEFICIARY);
+  }
+
+  function _blessBothFor(ForwardingTable _table) internal {
+    vm.startPrank(OWNER);
+    sipaFactory.bless(address(depositSIPAImplementation), _table);
+    sipaFactory.bless(address(registrationSIPAImplementation), _table);
+    vm.stopPrank();
   }
 
   function _depositIntent(bytes32 _salt) internal pure returns (bytes memory) {
@@ -330,7 +362,12 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
     return DepositSIPA(
       sipaFactory.deploySIPA(
-        address(depositSIPAImplementation), keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true
+        address(depositSIPAImplementation),
+        keccak256(_intent),
+        _recoveryCommitment("recovery"),
+        ROLLUP_VERSION,
+        true,
+        forwardingTable
       )
     );
   }

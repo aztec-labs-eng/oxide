@@ -9,8 +9,10 @@ import {NamePortal} from "@periphery/NamePortal.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
-import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
-import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
+import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
+import {ForwardingTable} from "@periphery/ForwardingTable.sol";
+import {ForwardingTableFixture, REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 import {Resolver} from "@periphery/Resolver.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
@@ -50,6 +52,7 @@ abstract contract OxidePortalBase is Test {
   NamePortal internal namePortal;
   IOxideAccountFactory internal accountFactory;
   SIPAFactory internal sipaFactory;
+  ForwardingTable internal forwardingTable;
   DepositSIPA internal depositSIPAImplementation;
   RegistrationSIPA internal registrationSIPAImplementation;
   Resolver internal resolver;
@@ -87,9 +90,10 @@ abstract contract OxidePortalBase is Test {
   address internal constant PROCESSOR = address(0x9120);
 
   address internal constant FEE_BENEFICIARY = address(0xD819);
+  address internal constant TABLE_BENEFICIARY = address(0x7AB1E);
   uint256 internal constant REGISTRATION_MIN = 9.5 ether;
   uint256 internal constant REGISTRATION_FEE = 5 ether;
-  uint256 internal constant REGISTRATION_FUNDER_CUT = REGISTRATION_FEE - REGISTRATION_SWEEP_FEE;
+  uint256 internal constant REGISTRATION_FUNDER_CUT = REGISTRATION_FEE - REGISTRATION_SWEEP_TIP;
 
   uint256 internal constant TEST_TEE_PK = 0xA11;
   address internal constant TEST_TEE_SIGNER = 0x563Bd9e11d18b6eA60c2f159F8D3062d30E8039e;
@@ -186,12 +190,12 @@ abstract contract OxidePortalBase is Test {
       TEE_REGISTRY_L2_RECIPIENT
     );
     portal = _buildPortal(address(underlying));
-    depositSIPAImplementation = new DepositSIPA(IOxidePortal(address(portal)), DEPOSIT_FEE);
-    registrationSIPAImplementation =
-      new RegistrationSIPA(IOxidePortal(address(portal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE);
+    forwardingTable = ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(portal)), TABLE_BENEFICIARY);
+    depositSIPAImplementation = new DepositSIPA();
+    registrationSIPAImplementation = new RegistrationSIPA(INameRegistry(address(nameRegistry)));
     vm.startPrank(OWNER);
-    sipaFactory.bless(address(depositSIPAImplementation));
-    sipaFactory.bless(address(registrationSIPAImplementation));
+    sipaFactory.bless(address(depositSIPAImplementation), forwardingTable);
+    sipaFactory.bless(address(registrationSIPAImplementation), forwardingTable);
     vm.stopPrank();
     ethUsdFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
     plainWithdrawalExecutor = new PlainWithdrawalExecutor(address(portal), OWNER, ethUsdFeed);

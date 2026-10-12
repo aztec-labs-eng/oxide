@@ -12,11 +12,11 @@ contract GasBurningSIPA {
     BURN = _burn;
   }
 
-  function portal() external view returns (address) {
+  function portal(address) external view returns (address) {
     return PORTAL;
   }
 
-  function depositFee() external view returns (uint256) {
+  function sweepTip(address) external view returns (uint256) {
     return FEE;
   }
 

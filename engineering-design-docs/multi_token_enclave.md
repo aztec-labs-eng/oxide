@@ -42,7 +42,7 @@ A factory implies the complete map from L1 asset to L2 token and portal (see Tok
 
 ### Deposit addresses
 
-The `ForwardingTable` lists the tokens that a user's deposit address accepts, with the portal of each token, and the tip and the fee of each token and intent. One deposit address then accepts every listed token. See [ForwardingTable](./l1_user_account_management.md#forwardingtable).
+The `ForwardingTable` lists the tokens that a user's deposit address accepts, with the portal of each token, and the tip and the fee of each token and intent. One deposit address then accepts every listed token. Each SIPA commits to one table. The resolver operator entry names the table, and a name resolves to the user's SIPA for that table. See [ForwardingTable](./l1_user_account_management.md#forwardingtable).
 
 ---
 

@@ -6,7 +6,7 @@ import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 interface ISIPA {
   function sweep(address token, address relayer, bytes calldata intentData, bytes calldata proofs) external;
 
-  function portal() external view returns (IOxidePortal);
+  function portal(address token) external view returns (IOxidePortal);
 
-  function depositFee() external view returns (uint256);
+  function sweepTip(address token) external view returns (uint256);
 }

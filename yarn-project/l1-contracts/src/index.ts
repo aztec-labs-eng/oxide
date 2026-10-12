@@ -127,8 +127,11 @@ export {
   deployRegistrationController,
   deployDepositSIPA,
   deployRegistrationSIPA,
+  DEFAULT_FORWARDING_TABLE_INTENTS,
   DEPOSIT_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
+  deployForwardingTable,
+  encodeInitialRows,
   deploySIPAImplementations,
   blessSIPAImplementation,
   deployNamePortal,
@@ -139,7 +142,13 @@ export {
   deployOperationExecutor,
   linkBytecode,
 } from './deploy/index.js';
-export type { LinkLibraries, LinkReferences, SIPAImplementations } from './deploy/index.js';
+export type {
+  ForwardingTableInitialRow,
+  ForwardingTableIntentFees,
+  LinkLibraries,
+  LinkReferences,
+  SIPAImplementations,
+} from './deploy/index.js';
 export {
   addBeneficiary,
   readIsBeneficiary,
@@ -236,13 +245,7 @@ export {
   getPaymasterHash,
   packPaymasterAndData,
 } from './paymaster.js';
-export {
-  encodeDeployAndSweepForSubsidy,
-  encodeSweep,
-  encodeSweepForSubsidy,
-  getSipaSweeps,
-  readSipaPlumbing,
-} from './sipa.js';
+export { encodeDeployAndSweepForSubsidy, encodeSweep, encodeSweepForSubsidy, getSipaSweeps } from './sipa.js';
 export type { SubsidizedDeployArgs, SweepArgs, SweepEvent } from './sipa.js';
 export {
   MULTICALL3_ADDRESS,
@@ -302,4 +305,5 @@ export {
   depositTokensFor,
 } from './deposit_tokens.js';
 
-export { deployUpdateMetadataSIPA, METADATA_UPDATE_SWEEP_FEE } from './deploy/deploy_sipa_implementations.js';
+export { deployUpdateMetadataSIPA } from './deploy/deploy_sipa_implementations.js';
+export { METADATA_UPDATE_SWEEP_FEE } from './deploy/deploy_forwarding_table.js';
