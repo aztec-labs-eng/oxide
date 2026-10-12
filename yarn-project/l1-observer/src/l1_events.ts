@@ -1,9 +1,15 @@
 import { GetParameterCommand, PutParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { type Address, type PublicClient, getAddress, parseAbi, parseAbiItem } from 'viem';
 
-import { type DeploymentManifest, distinctAddresses, portalAddresses } from './deployment_manifest.js';
+import {
+  type DeploymentManifest,
+  type PortalTokens,
+  distinctAddresses,
+  portalToken,
+  singleAddress,
+} from './deployment_manifest.js';
 
-const STATE_SCHEMA_VERSION = 1;
+const STATE_SCHEMA_VERSION = 2;
 const MAX_BLOCKS_PER_RUN = 2_000n;
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
@@ -23,6 +29,13 @@ const TERMS_APPLIED_EVENT = parseAbiItem(
   'event TermsApplied(address indexed owner, bytes32 indexed nameHash, uint256 fee, uint256 minDeposit, uint256 nonce, uint256 deadline)',
 );
 
+export interface L1TokenEventVolumes {
+  deposit: bigint;
+  withdrawal: bigint;
+  refund: bigint;
+  tipReleased: bigint;
+}
+
 export interface L1EventStats {
   lastFinalizedBlock?: bigint;
   depositCount: bigint;
@@ -36,6 +49,7 @@ export interface L1EventStats {
   tipReleasedCount: bigint;
   tipReleasedVolume: bigint;
   registrationControllers: Address[];
+  tokenVolumes: Record<string, L1TokenEventVolumes>;
 }
 
 export interface EventStateStore {
@@ -73,8 +87,11 @@ export async function updateEventStats(args: {
   client: PublicClient;
   manifest: DeploymentManifest;
   store: EventStateStore;
+  portalTokens?: PortalTokens;
 }): Promise<L1EventStats> {
   const [state, finalizedBlock] = await Promise.all([args.store.load(), readFinalizedBlock(args.client)]);
+  const tokens =
+    args.portalTokens ?? new Map(args.manifest.deployments.map(deployment => [deployment.portal, deployment.token]));
   if (state.lastFinalizedBlock === undefined) {
     return initializeEventState(args, state, finalizedBlock);
   }
@@ -82,7 +99,9 @@ export async function updateEventStats(args: {
     return state;
   }
   const toBlock = min(state.lastFinalizedBlock + MAX_BLOCKS_PER_RUN, finalizedBlock);
-  const delta = await scanEventRange(args.client, args.manifest, {
+  const delta = await scanEventRange(args.client, {
+    manifest: args.manifest,
+    portalTokens: tokens,
     state,
     range: { fromBlock: state.lastFinalizedBlock + 1n, toBlock },
   });
@@ -104,18 +123,43 @@ async function initializeEventState(
 
 async function scanEventRange(
   client: PublicClient,
-  manifest: DeploymentManifest,
-  args: { state: L1EventStats; range: BlockRange },
+  args: {
+    manifest: DeploymentManifest;
+    portalTokens: PortalTokens;
+    state: L1EventStats;
+    range: BlockRange;
+  },
 ): Promise<L1EventStats> {
+  const { manifest, portalTokens, state, range } = args;
   const controllers = await updateRegistrationControllers(client, manifest, {
-    existing: args.state.registrationControllers,
-    range: args.range,
+    existing: state.registrationControllers,
+    range,
   });
   const [portal, registration] = await Promise.all([
-    scanPortalEvents(client, portalAddresses(manifest), args.range),
-    scanRegistrationEvents(client, controllers, args.range),
+    scanPortalEventsByToken(client, { manifest, portalTokens, range }),
+    scanRegistrationEvents(client, controllers, range),
   ]);
-  return { ...emptyEventState(), ...portal, ...registration, registrationControllers: controllers };
+  const delta = emptyEventState();
+  const defaultToken = singleAddress(manifest, 'token');
+  for (const entry of portal) {
+    delta.depositCount += entry.depositCount;
+    delta.withdrawalCount += entry.withdrawalCount;
+    delta.refundCount += entry.refundCount;
+    delta.tipReleasedCount += entry.tipReleasedCount;
+    addTokenVolumes(delta, {
+      token: entry.token,
+      defaultToken,
+      delta: {
+        deposit: entry.depositVolume,
+        withdrawal: entry.withdrawalVolume,
+        refund: entry.refundVolume,
+        tipReleased: entry.tipReleasedVolume,
+      },
+    });
+  }
+  Object.assign(delta, registration);
+  delta.registrationControllers = controllers;
+  return delta;
 }
 
 interface BlockRange {
@@ -224,12 +268,13 @@ function addDelta(state: L1EventStats, delta: L1EventStats, lastFinalizedBlock: 
     tipReleasedCount: state.tipReleasedCount + delta.tipReleasedCount,
     tipReleasedVolume: state.tipReleasedVolume + delta.tipReleasedVolume,
     registrationControllers: delta.registrationControllers,
+    tokenVolumes: mergeTokenVolumes(state.tokenVolumes, delta.tokenVolumes),
   };
 }
 
 export function parseEventState(value: string): L1EventStats {
   const parsed = JSON.parse(value) as Record<string, unknown>;
-  if (parsed.schemaVersion !== STATE_SCHEMA_VERSION) {
+  if (parsed.schemaVersion !== 1 && parsed.schemaVersion !== STATE_SCHEMA_VERSION) {
     throw new Error(`unsupported L1 observer state schema: ${String(parsed.schemaVersion)}`);
   }
   return {
@@ -245,6 +290,7 @@ export function parseEventState(value: string): L1EventStats {
     tipReleasedCount: stateBigInt(parsed, 'tipReleasedCount'),
     tipReleasedVolume: stateBigInt(parsed, 'tipReleasedVolume'),
     registrationControllers: stateAddresses(parsed.registrationControllers),
+    tokenVolumes: parsed.schemaVersion === 1 ? {} : stateTokenVolumes(parsed.tokenVolumes),
   };
 }
 
@@ -263,6 +309,7 @@ function serializeEventState(state: L1EventStats): string {
     tipReleasedCount: state.tipReleasedCount.toString(),
     tipReleasedVolume: state.tipReleasedVolume.toString(),
     registrationControllers: state.registrationControllers,
+    tokenVolumes: serializeTokenVolumes(state.tokenVolumes),
   });
 }
 
@@ -279,6 +326,7 @@ function emptyEventState(): L1EventStats {
     tipReleasedCount: 0n,
     tipReleasedVolume: 0n,
     registrationControllers: [],
+    tokenVolumes: {},
   };
 }
 
@@ -312,4 +360,110 @@ function sum(values: bigint[]): bigint {
 
 function min(a: bigint, b: bigint): bigint {
   return a < b ? a : b;
+}
+
+function scanPortalEventsByToken(
+  client: PublicClient,
+  args: {
+    manifest: DeploymentManifest;
+    portalTokens: PortalTokens;
+    range: BlockRange;
+  },
+) {
+  const { manifest, portalTokens, range } = args;
+  const groups = new Map<Address, Address[]>();
+  for (const deployment of manifest.deployments) {
+    const token = portalToken(portalTokens, deployment.portal);
+    groups.set(token, [...(groups.get(token) ?? []), deployment.portal]);
+  }
+  return Promise.all(
+    [...groups].map(async ([token, portals]) => ({ token, ...(await scanPortalEvents(client, portals, range)) })),
+  );
+}
+
+function addTokenVolumes(
+  stats: L1EventStats,
+  args: {
+    token: Address;
+    defaultToken: Address;
+    delta: Partial<L1TokenEventVolumes>;
+  },
+): void {
+  const { token, defaultToken, delta } = args;
+  if (token === defaultToken) {
+    stats.depositVolume += delta.deposit ?? 0n;
+    stats.withdrawalVolume += delta.withdrawal ?? 0n;
+    stats.refundVolume += delta.refund ?? 0n;
+    stats.tipReleasedVolume += delta.tipReleased ?? 0n;
+    return;
+  }
+  const current = stats.tokenVolumes[token] ?? emptyTokenVolumes();
+  stats.tokenVolumes[token] = {
+    deposit: current.deposit + (delta.deposit ?? 0n),
+    withdrawal: current.withdrawal + (delta.withdrawal ?? 0n),
+    refund: current.refund + (delta.refund ?? 0n),
+    tipReleased: current.tipReleased + (delta.tipReleased ?? 0n),
+  };
+}
+
+function mergeTokenVolumes(
+  left: Record<string, L1TokenEventVolumes>,
+  right: Record<string, L1TokenEventVolumes>,
+): Record<string, L1TokenEventVolumes> {
+  const merged = Object.fromEntries(Object.entries(left).map(([token, volumes]) => [token, { ...volumes }]));
+  for (const [token, volumes] of Object.entries(right)) {
+    const current = merged[token] ?? emptyTokenVolumes();
+    merged[token] = {
+      deposit: current.deposit + volumes.deposit,
+      withdrawal: current.withdrawal + volumes.withdrawal,
+      refund: current.refund + volumes.refund,
+      tipReleased: current.tipReleased + volumes.tipReleased,
+    };
+  }
+  return merged;
+}
+
+function stateTokenVolumes(value: unknown): Record<string, L1TokenEventVolumes> {
+  if (!isRecord(value)) {
+    throw new Error('invalid L1 observer state tokenVolumes');
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([rawToken, rawVolumes]) => {
+      if (!isRecord(rawVolumes)) {
+        throw new Error(`invalid L1 observer state tokenVolumes.${rawToken}`);
+      }
+      const token = getAddress(rawToken);
+      return [
+        token,
+        {
+          deposit: stateBigInt(rawVolumes, 'deposit'),
+          withdrawal: stateBigInt(rawVolumes, 'withdrawal'),
+          refund: stateBigInt(rawVolumes, 'refund'),
+          tipReleased: stateBigInt(rawVolumes, 'tipReleased'),
+        },
+      ];
+    }),
+  );
+}
+
+function serializeTokenVolumes(volumes: Record<string, L1TokenEventVolumes>): Record<string, Record<string, string>> {
+  return Object.fromEntries(
+    Object.entries(volumes).map(([token, value]) => [
+      token,
+      {
+        deposit: value.deposit.toString(),
+        withdrawal: value.withdrawal.toString(),
+        refund: value.refund.toString(),
+        tipReleased: value.tipReleased.toString(),
+      },
+    ]),
+  );
+}
+
+function emptyTokenVolumes(): L1TokenEventVolumes {
+  return { deposit: 0n, withdrawal: 0n, refund: 0n, tipReleased: 0n };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

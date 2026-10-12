@@ -147,6 +147,7 @@ describe('idle-cycle logging', () => {
         watchedTokens: [TOKEN],
         l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
         executor: EXECUTOR,
+        executorVersion: 'gas-to-cover',
         l1TxQueue: passThroughL1TxQueue(),
         sanctionsList: CLEAN_LIST,
         withdrawalCompletion: NO_WITHDRAWALS,
@@ -177,6 +178,7 @@ describe('idle-cycle logging', () => {
     const caller = FpcFunderCaller.create({
       fpcFunder: FUNDER,
       executor: EXECUTOR,
+      executorVersion: 'gas-to-cover',
       client: fakeFunderClient(),
       l1TxQueue: passThroughL1TxQueue(),
       priceOracle: IDENTITY_ORACLE,

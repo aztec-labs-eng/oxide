@@ -4,6 +4,7 @@ import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { type Logger, createLogger } from '@aztec-labs/foundation/log';
 import { RunningPromise } from '@aztec-labs/foundation/running-promise';
 
+import type { OperationExecutorVersion } from '@oxide/oxide-client/l1_operation_quote.js';
 import type { SanctionsList } from '@oxide/watcher-lib/sanctions';
 
 import type { PublicClient } from 'viem';
@@ -36,6 +37,8 @@ export interface L1OperationRelayerConfig {
   allowUnprofitable?: boolean;
   /** OperationExecutor that operations submit through; the env registry's published executor for the version. */
   executor: EthAddress;
+  /** The `execute` version of `executor`. */
+  executorVersion: OperationExecutorVersion;
   l1TxQueue: L1OperationSubmitterDeps['l1TxQueue'];
   /** The list every address an operation touches is screened against before it is executed. */
   sanctionsList: SanctionsList;
@@ -96,6 +99,7 @@ export class L1OperationRelayer {
 
     const submitter = new L1OperationSubmitter({
       executor: config.executor,
+      executorVersion: config.executorVersion,
       client: config.publicClient,
       l1TxQueue: config.l1TxQueue,
       store: config.store,

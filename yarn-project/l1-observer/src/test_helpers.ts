@@ -1,6 +1,6 @@
 import type { Address } from 'viem';
 
-import { type DeploymentManifest, parseManifest } from './deployment_manifest.js';
+import { type DeploymentManifest, type PortalTokens, parseManifest } from './deployment_manifest.js';
 
 export const MANIFEST_URL = 'https://manifests.example/dev.v4.json';
 export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as Address;
@@ -40,6 +40,12 @@ export function manifestDocument(deployments: unknown[]): unknown {
 
 export function manifestOf(deployments: Record<string, unknown>[]): DeploymentManifest {
   return parseManifest(MANIFEST_URL, manifestDocument(deployments));
+}
+
+export function portalTokensOf(manifest: DeploymentManifest, overrides: Record<string, Address> = {}): PortalTokens {
+  return new Map(
+    manifest.deployments.map(deployment => [deployment.portal, overrides[deployment.portal] ?? deployment.token]),
+  );
 }
 
 export function blockData(blockNumber: number, timestamp = 0) {

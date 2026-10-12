@@ -3,6 +3,7 @@ import { createLogger } from '@aztec-labs/foundation/log';
 
 import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
+import { readOperationExecutorVersion } from '@oxide/oxide-client/l1_operation_quote.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -173,6 +174,11 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           throw new Error(`no enclave is published for deployment ${label}:${publicConfig.portal}`);
         }
         const withdrawalSigner = teeSigner ?? (await FleetSigner.connect(publicConfig.enclaveUrl, portal));
+        // An entry keeps the executor that it was deployed with, so an older entry can have the legacy `execute`.
+        const executorVersion = await readOperationExecutorVersion(
+          publicClient,
+          publicConfig.operationExecutor.toString(),
+        );
         const worker = L1OperationRelayer.create({
           node,
           publicClient,
@@ -183,6 +189,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           l1OperationsSubmission,
           allowUnprofitable: config.allowUnprofitable,
           executor: publicConfig.operationExecutor,
+          executorVersion,
           l1TxQueue,
           sanctionsList,
           withdrawalCompletion: new WithdrawalCompletion(
@@ -242,15 +249,8 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     }
 
     if (config.modes.includes('epoch-proofs')) {
-      // Prover tips and subsidies are paid in the pinned portal's underlying.
-      await readUnderlyingToken(publicClient, new OxidePortalContract(publicClient, currentPublicConfig.portal));
       currentServices.push(
-        await startEpochProofs(config, manifest.current, {
-          client: publicClient,
-          l1TxQueue,
-          priceOracle,
-          teeSigner: opts.teeSigner,
-        }),
+        await startEpochProofs(config, manifest, { client: publicClient, node, l1TxQueue, teeSigner: opts.teeSigner }),
       );
     }
 
@@ -258,6 +258,10 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       const fpcFunding = FpcFunderCaller.create({
         fpcFunder: currentPublicConfig.fpcFunder,
         executor: currentPublicConfig.operationExecutor,
+        executorVersion: await readOperationExecutorVersion(
+          publicClient,
+          currentPublicConfig.operationExecutor.toString(),
+        ),
         client: publicClient,
         l1TxQueue,
         priceOracle,
@@ -304,14 +308,6 @@ export async function selectPayoutTokens(
   const tokens = configured ?? [deployment.token];
   await Promise.all(tokens.map(token => assertPriceable(client, token, 'payout token')));
   return tokens;
-}
-
-/** Reads the portal underlying, the token prover tips and the prover subsidy are paid in. */
-export async function readUnderlyingToken(
-  client: Pick<PublicClient, 'readContract'>,
-  portal: Pick<OxidePortalContract, 'getUnderlying'>,
-): Promise<EthAddress> {
-  return assertPriceable(client, await portal.getUnderlying(), 'portal underlying');
 }
 
 /**

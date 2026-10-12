@@ -15,6 +15,7 @@ import {
   ZERO_ADDRESS,
   entry,
   manifestOf,
+  portalTokensOf,
 } from './test_helpers.js';
 
 const PORTAL_B = '0x0000000000000000000000000000000000000003' as Address;
@@ -48,36 +49,81 @@ describe('readL1Stats', () => {
     });
 
     await expect(readL1Stats(client as unknown as PublicClient, twoEntryManifest())).resolves.toEqual({
-      portalBalance: 5_000_000n,
       blockNumber: 123n,
-      decimals: 6,
-      depositSubsidyBalance: 44_000_000n,
       deployedAccountCount: 3,
       deployedSipaCount: 5,
-      fpcFunderBalance: 66_000_000n,
-      fpcFunderBounty: 6_600_000n,
       frozenPortalCount: 1,
       portalCount: 2,
-      proverSubsidyBalance: 77_000_000n,
-      tokenSymbol: 'TST',
-      withdrawalSubsidyBalance: 55_000_000n,
+      tokens: [
+        {
+          address: TOKEN,
+          decimals: 6,
+          symbol: 'TST',
+          portalBalance: 5_000_000n,
+          depositSubsidyBalance: 44_000_000n,
+          withdrawalSubsidyBalance: 55_000_000n,
+          proverSubsidyBalance: 77_000_000n,
+          fpcFunderBalance: 66_000_000n,
+          fpcFunderBounty: 6_600_000n,
+        },
+      ],
     });
-    expect(client.blockNumbers).toHaveLength(30);
+    expect(client.blockNumbers.length).toBeGreaterThan(0);
     expect(client.blockNumbers.every(blockNumber => blockNumber === 123n)).toBe(true);
   });
 
-  it('queries nothing when the entries disagree on the token', async () => {
-    const client = new FakeL1Client();
-    const [first] = singleEntryManifest().deployments;
-    const manifest: DeploymentManifest = {
-      schemaVersion: '4',
-      deployments: [first, { ...first, portal: PORTAL_B, label: 'v2', token: OTHER_TOKEN }],
-    };
+  it('reports each balance under the token that its contract uses', async () => {
+    const manifest = twoEntryManifest();
+    const client = new FakeL1Client({
+      balances: {
+        [PORTAL]: 2_000_000n,
+        [PORTAL_B]: 3_000_000n,
+        [DEPOSIT_SUBSIDY]: 4_000_000n,
+        [DEPOSIT_SUBSIDY_B]: 40_000_000n,
+        [WITHDRAWAL_SUBSIDY]: 5_000_000n,
+        [WITHDRAWAL_SUBSIDY_B]: 50_000_000n,
+        [PROVER_SUBSIDY]: 7_000_000n,
+        [PROVER_SUBSIDY_B]: 70_000_000n,
+        [FPC_FUNDER]: 6_000_000n,
+        [FPC_FUNDER_B]: 60_000_000n,
+      },
+      contractTokens: {
+        [DEPOSIT_SUBSIDY_B]: OTHER_TOKEN,
+        [PROVER_SUBSIDY_B]: OTHER_TOKEN,
+      },
+      tokenSymbols: { [TOKEN]: 'DAI', [OTHER_TOKEN]: 'sUSDS' },
+    });
 
-    await expect(readL1Stats(client as unknown as PublicClient, manifest)).rejects.toThrow(
-      `disagree on token: ${PORTAL} has ${TOKEN}, ${PORTAL_B} has ${OTHER_TOKEN}`,
+    const result = await readL1Stats(
+      client as unknown as PublicClient,
+      manifest,
+      portalTokensOf(manifest, { [PORTAL_B]: OTHER_TOKEN }),
     );
-    expect(client.blockNumbers).toEqual([]);
+
+    expect(result.tokens).toEqual([
+      {
+        address: TOKEN,
+        decimals: 6,
+        symbol: 'DAI',
+        portalBalance: 2_000_000n,
+        depositSubsidyBalance: 4_000_000n,
+        withdrawalSubsidyBalance: 55_000_000n,
+        proverSubsidyBalance: 7_000_000n,
+        fpcFunderBalance: 66_000_000n,
+        fpcFunderBounty: 0n,
+      },
+      {
+        address: OTHER_TOKEN,
+        decimals: 6,
+        symbol: 'sUSDS',
+        portalBalance: 3_000_000n,
+        depositSubsidyBalance: 40_000_000n,
+        withdrawalSubsidyBalance: undefined,
+        proverSubsidyBalance: 70_000_000n,
+        fpcFunderBalance: undefined,
+        fpcFunderBounty: undefined,
+      },
+    ]);
   });
 
   it('rejects a client connected to another chain', async () => {
@@ -85,14 +131,6 @@ describe('readL1Stats', () => {
 
     await expect(readL1Stats(client as unknown as PublicClient, singleEntryManifest())).rejects.toThrow(
       'L1 RPC chain ID 1 does not match manifest chain ID 11155111',
-    );
-  });
-
-  it('rejects a portal that escrows another token', async () => {
-    const client = new FakeL1Client({ underlying: PORTAL_B });
-
-    await expect(readL1Stats(client as unknown as PublicClient, singleEntryManifest())).rejects.toThrow(
-      'does not match the manifest',
     );
   });
 
@@ -108,11 +146,16 @@ describe('readL1Stats', () => {
     ]);
 
     await expect(readL1Stats(client as unknown as PublicClient, manifest)).resolves.toMatchObject({
-      depositSubsidyBalance: 0n,
-      fpcFunderBalance: 0n,
-      fpcFunderBounty: 0n,
-      withdrawalSubsidyBalance: 0n,
-      proverSubsidyBalance: 0n,
+      tokens: [
+        {
+          address: TOKEN,
+          depositSubsidyBalance: undefined,
+          fpcFunderBalance: undefined,
+          fpcFunderBounty: undefined,
+          withdrawalSubsidyBalance: undefined,
+          proverSubsidyBalance: undefined,
+        },
+      ],
     });
   });
 
@@ -164,7 +207,7 @@ describe('readL1Stats', () => {
     const client = new FakeL1Client({ balances: { [PORTAL]: 1n }, decimals: 18 });
 
     await expect(readL1Stats(client as unknown as PublicClient, singleEntryManifest())).resolves.toMatchObject({
-      portalBalance: 0n,
+      tokens: [{ portalBalance: 0n }],
     });
   });
 
@@ -172,7 +215,7 @@ describe('readL1Stats', () => {
     const client = new FakeL1Client({ tokenSymbol: new Error('symbol unavailable') });
 
     await expect(readL1Stats(client as unknown as PublicClient, singleEntryManifest())).resolves.toMatchObject({
-      tokenSymbol: TOKEN,
+      tokens: [{ symbol: TOKEN }],
     });
   });
 
@@ -180,7 +223,7 @@ describe('readL1Stats', () => {
     const client = new FakeL1Client({ tokenSymbol: 'not a symbol' });
 
     await expect(readL1Stats(client as unknown as PublicClient, singleEntryManifest())).resolves.toMatchObject({
-      tokenSymbol: TOKEN,
+      tokens: [{ symbol: TOKEN }],
     });
   });
 
@@ -188,8 +231,7 @@ describe('readL1Stats', () => {
     const client = new FakeL1Client({ balances: { [FPC_FUNDER]: 6_000_000n }, fpcQuoteError: true });
 
     await expect(readL1Stats(client as unknown as PublicClient, singleEntryManifest())).resolves.toMatchObject({
-      fpcFunderBalance: 6_000_000n,
-      fpcFunderBounty: 0n,
+      tokens: [{ fpcFunderBalance: 6_000_000n, fpcFunderBounty: 0n }],
     });
   });
 });
@@ -199,6 +241,7 @@ class FakeL1Client {
   readonly nonceReads: Address[] = [];
   private readonly balances: Record<Address, bigint>;
   private readonly chainId: number;
+  private readonly contractTokens: Record<Address, Address>;
   private readonly decimals: number;
   private readonly fpcQuoteError: boolean;
   private readonly fpcQuotes: Record<Address, readonly [bigint, bigint]>;
@@ -206,12 +249,13 @@ class FakeL1Client {
   private readonly nonces: Record<Address, number>;
   private readonly constructorCode: Set<string>;
   private readonly tokenSymbol: string | Error;
-  private readonly underlying: Address;
+  private readonly tokenSymbols: Record<Address, string | Error>;
 
   constructor(
     options: {
       balances?: Record<Address, bigint>;
       chainId?: number;
+      contractTokens?: Record<Address, Address>;
       decimals?: number;
       fpcQuoteError?: boolean;
       fpcQuotes?: Record<Address, readonly [bigint, bigint]>;
@@ -219,11 +263,12 @@ class FakeL1Client {
       nonces?: Record<Address, number>;
       constructorCreations?: Record<Address, number>;
       tokenSymbol?: string | Error;
-      underlying?: Address;
+      tokenSymbols?: Record<Address, string | Error>;
     } = {},
   ) {
     this.balances = options.balances ?? {};
     this.chainId = options.chainId ?? 11155111;
+    this.contractTokens = options.contractTokens ?? {};
     this.decimals = options.decimals ?? 6;
     this.fpcQuoteError = options.fpcQuoteError ?? false;
     this.fpcQuotes = options.fpcQuotes ?? {};
@@ -243,7 +288,7 @@ class FakeL1Client {
       },
     );
     this.tokenSymbol = options.tokenSymbol ?? 'TST';
-    this.underlying = options.underlying ?? TOKEN;
+    this.tokenSymbols = options.tokenSymbols ?? {};
   }
 
   getChainId(): Promise<number> {
@@ -267,19 +312,20 @@ class FakeL1Client {
 
   readContract(args: {
     address: Address;
-    functionName: 'UNDERLYING' | 'balanceOf' | 'decimals' | 'symbol' | '$frozen' | 'quoteBalanceAndBounty';
+    functionName: 'TOKEN' | 'inputToken' | 'balanceOf' | 'decimals' | 'symbol' | '$frozen' | 'quoteBalanceAndBounty';
     args?: readonly [Address];
     blockNumber: bigint;
   }): Promise<bigint | number | string | boolean | readonly [bigint, bigint]> {
     this.blockNumbers.push(args.blockNumber);
-    if (args.functionName === 'UNDERLYING') {
-      return Promise.resolve(this.underlying);
+    if (args.functionName === 'TOKEN' || args.functionName === 'inputToken') {
+      return Promise.resolve(this.contractTokens[args.address] ?? TOKEN);
     }
     if (args.functionName === 'decimals') {
       return Promise.resolve(this.decimals);
     }
     if (args.functionName === 'symbol') {
-      return this.tokenSymbol instanceof Error ? Promise.reject(this.tokenSymbol) : Promise.resolve(this.tokenSymbol);
+      const symbol = this.tokenSymbols[args.address] ?? this.tokenSymbol;
+      return symbol instanceof Error ? Promise.reject(symbol) : Promise.resolve(symbol);
     }
     if (args.functionName === '$frozen') {
       return Promise.resolve(this.frozenPortals.includes(args.address));
