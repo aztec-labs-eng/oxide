@@ -105,6 +105,11 @@ describe('protocol v1 rejects what it does not understand', () => {
     expect(() => parseParams('seed', params)).toThrow(/owner/);
   });
 
+  it('rejects a seed sender that is not 32 bytes', () => {
+    const result = { scenarios: [{ id: 'a', owner: `0x${'1'.repeat(64)}`, sender: '0x12' }] };
+    expect(() => parseResult('seed', result)).toThrow(/sender/);
+  });
+
   it('rejects a result with an extra field', () => {
     expect(() => parseResult('shutdown', { done: true })).toThrow(/shutdown/);
   });

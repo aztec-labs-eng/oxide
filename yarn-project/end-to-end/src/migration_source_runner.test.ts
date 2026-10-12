@@ -114,7 +114,11 @@ describe('migration_source_runner', () => {
         },
         CALL_TIMEOUT,
       );
-      expect(seed.scenarios).toContainEqual({ id: 'outside-owner', owner: outsideOwner });
+      expect(seed.scenarios).toContainEqual({
+        id: 'outside-owner',
+        owner: outsideOwner,
+        sender: expect.stringMatching(/^0x[0-9a-f]{64}$/),
+      });
 
       // The cutover: the Registry owner adds another rollup, so the source rollup is no longer canonical and anyone
       // can freeze the portal.
