@@ -10,7 +10,7 @@ import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { BatchCall } from '@aztec-labs/aztec.js/contracts';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { deployOperationExecutor } from '@oxide/l1-contracts';
+import { SipaIntent, deployOperationExecutor } from '@oxide/l1-contracts';
 import { type RequiredScenario, ScenarioChecklist, requiredScenarios } from '@oxide/migration-lib/scenarios.js';
 import { parseSourceList, selectSources } from '@oxide/migration-lib/source_list.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
@@ -34,7 +34,11 @@ import {
   readPortalState,
   switchCanonicalRollup,
 } from './test_utils/inter_rollup/cutover.js';
-import { type Destination, type DestinationDeposit, Destinations } from './test_utils/inter_rollup/destinations.js';
+import {
+  type DestinationDeposit,
+  type DestinationPortal,
+  Destinations,
+} from './test_utils/inter_rollup/destinations.js';
 import { type MigrationContext, step } from './test_utils/inter_rollup/migration_step.js';
 import { SourceProcess } from './test_utils/inter_rollup/source_process.js';
 import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice } from './test_utils/l1/gas.js';
@@ -138,11 +142,11 @@ describe.each(SOURCES)('migration from $id', source => {
     });
 
     destinations = await step(context, 'deploy the destination portals on the shared Registry', async () => {
-      const deployed = await Destinations.deployPerLabel(dest, publicClient, {
+      const deployed = await Destinations.deploy(dest, publicClient, {
         underlyings: [...sourcePortals.values()].map(p => p.underlying),
         registry,
       });
-      for (const { portal } of deployed.destinations) {
+      for (const { portal } of deployed.deployment.portals) {
         expect((await portal.portal.getRegistry()).toChecksumString()).toBe(registry);
         expect((await portal.portal.getRollup()).toChecksumString()).toBe(getAddress(dest.rollup.address));
       }
@@ -186,11 +190,12 @@ describe.each(SOURCES)('migration from $id', source => {
       operationExecutor = (await deployOperationExecutor(l1Client)).toString() as Address;
       // The source runner reinstalled the shared ETH/USD feed. At this price every production payout clears the floor.
       await setEthUsdPrice(dest, FLOOR_CLEARING_ETH_USD);
-      // One worker for each destination deployment, as for the labels of one rollup in production.
-      const [pinned, ...others] = destinations.destinations.map((d, index) =>
+      // One worker for each destination portal. The portals are entries of one label and share one broadcaster.
+      const { broadcaster, portals } = destinations.deployment;
+      const [pinned, ...others] = portals.map(d =>
         relayerDeploymentFor(d.portal, dest, {
-          label: `destination-${index}`,
-          broadcaster: d.broadcaster.address.toString(),
+          label: 'destination',
+          broadcaster: broadcaster.address.toString(),
           operationExecutor,
           depositSubsidy: d.depositSubsidy,
         }),
@@ -199,7 +204,8 @@ describe.each(SOURCES)('migration from $id', source => {
         rollupSetup: dest,
         tempDirPrefix: `oxide-migration-${source.id}-`,
         relayerPrivateKey: getL1PrivateKey(9),
-        teeSigner: destinations.destinations[0].portal.signer,
+        // Each worker signs with the version's one key, linked to its own portal.
+        teeSignerFor: portal => portals.find(d => d.portal.portal.address.equals(portal))?.portal.signer,
         deployment: pinned,
         historical: others,
         config: {
@@ -232,8 +238,8 @@ describe.each(SOURCES)('migration from $id', source => {
   }, TIMEOUT);
 
   /** The store of every destination relayer worker, so a wait finds an operation whichever destination broadcast it. */
-  function storeOf(destination: Destination) {
-    const index = destinations.destinations.indexOf(destination);
+  function storeOf(destination: DestinationPortal) {
+    const index = destinations.deployment.portals.indexOf(destination);
     return index === 0 ? relayer!.store : relayer!.historicalStores[index - 1];
   }
 
@@ -274,10 +280,10 @@ describe.each(SOURCES)('migration from $id', source => {
   }
 
   /** Broadcasts `operations` on the destination's Broadcaster from `from`, and waits for the relayer to run each one. */
-  async function relay(destination: Destination, from: AztecAddress, operations: BroadcastL1Operation[]) {
+  async function relay(destination: DestinationPortal, from: AztecAddress, operations: BroadcastL1Operation[]) {
     await new BatchCall(
       dest.context.wallet,
-      operations.map(operation => broadcastL1Operation(destination.broadcaster, operation)),
+      operations.map(operation => broadcastL1Operation(destinations.deployment.broadcaster, operation)),
     ).send({ from });
     for (const operation of operations) {
       await relayer!.waitForOperation(
@@ -296,7 +302,7 @@ describe.each(SOURCES)('migration from $id', source => {
     [user, counterparty]: [AztecAddress, AztecAddress],
   ) {
     const { destination } = deposit;
-    const credited = funded - destination.depositFee;
+    const credited = funded - (await destinations.sweepFee(SipaIntent.Deposit, destination));
     const destDeposit = await step(
       scenarioContext,
       'find the destination deposit with its exact credited amount',

@@ -1,6 +1,6 @@
-// The destinations: one destination portal for each L1 underlying, and the deposit route into it. The migration flow
-// reads only the `Destination` data, so it does not depend on the token or on how the portal was deployed. A suite
-// deploys one portal for each label.
+// The destination deployment: one portal for each L1 underlying, all in one portal-factory version, and the deposit
+// route into each portal. The migration flow reads only the `DestinationDeployment` data, so it does not depend on the
+// token or on how the portals were deployed.
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
@@ -9,6 +9,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import {
   OxidePortalAbi,
   SIPAAbi,
+  type SIPAImplementations,
   SipaIntent,
   TestERC20Abi,
   buildSipaDeployAndSweepOperation,
@@ -27,17 +28,26 @@ import type { Portal } from '../portal/portal.js';
 import { PortalFactory } from '../portal/portal_factory.js';
 import type { RollupSetup } from '../rollup/rollup_setup.js';
 
+/**
+ * What every destination portal shares: one portal-factory version with its TeeRegistry and TEE key, the SIPA factory,
+ * and one L2 Broadcaster.
+ */
+export interface DestinationDeployment {
+  sipaFactory: Address;
+  /** The relayer workers of every destination portal read the operations broadcast here. */
+  broadcaster: BroadcasterContract;
+  /** The portal that started the version. Each later portal deploys into its version and links its TEE key. */
+  version: Portal;
+  portals: readonly DestinationPortal[];
+}
+
 /** The destination portal for one L1 underlying, and the contracts that a deposit into it goes through. */
-export interface Destination {
+export interface DestinationPortal {
   underlying: Address;
   portal: Portal;
-  /** The L2 Broadcaster of the destination deployment. Its relayer worker reads the operations broadcast here. */
-  broadcaster: BroadcasterContract;
-  sipaFactory: Address;
-  depositSipaImplementation: Address;
   depositSubsidy: Address;
-  /** The sweep fee that a deposit SIPA keeps for the relayer. */
-  depositFee: bigint;
+  /** The SIPA implementations of the destination portal on the destination SIPA factory. */
+  implementations: SIPAImplementations;
 }
 
 /**
@@ -45,7 +55,7 @@ export interface Destination {
  * into the destination portal for the user's recipient commitment.
  */
 export interface DestinationDeposit {
-  destination: Destination;
+  destination: DestinationPortal;
   recipient: AztecAddress;
   sharedSecretSalt: Fr;
   recipientCommitment: Hex;
@@ -57,55 +67,57 @@ export class Destinations {
   private constructor(
     private readonly dest: RollupSetup,
     private readonly publicClient: PublicClient,
-    readonly destinations: readonly Destination[],
+    readonly deployment: DestinationDeployment,
   ) {}
 
   /**
-   * Deploys one destination portal for each underlying, bound to `registry`, with its deposit SIPA implementation on
-   * the destination SIPA factory. Prod also deploys one portal for each label.
+   * Deploys one destination portal for each underlying, all in one portal-factory version bound to `registry`, each with
+   * its deposit SIPA implementation on the destination SIPA factory.
    */
-  static async deployPerLabel(
+  static async deploy(
     dest: RollupSetup,
     publicClient: PublicClient,
     { underlyings, registry }: { underlyings: Address[]; registry: Address },
   ): Promise<Destinations> {
     const { l1Client } = dest.context.deployL1ContractsValues;
     const factory = new PortalFactory(dest);
-    const destinations: Destination[] = [];
+    const sipaFactory = dest.sipaFactory.toString() as Address;
+    let version: Portal | undefined;
+    const portals: DestinationPortal[] = [];
     for (const underlying of new Set(underlyings.map(u => getAddress(u)))) {
-      const portal = await factory.deployPortal({
-        token: getContract({ address: underlying, abi: TestERC20Abi, client: l1Client as ExtendedViemWalletClient }),
-        registry: EthAddress.fromString(registry),
+      const token = getContract({
+        address: underlying,
+        abi: TestERC20Abi,
+        client: l1Client as ExtendedViemWalletClient,
       });
-      const { depositSIPAImplementation } = await deploySIPAImplementations(l1Client, publicClient, {
-        sipaFactory: dest.sipaFactory.toString() as Address,
+      const portal = await factory.deployPortal(
+        version ? { token, version } : { token, registry: EthAddress.fromString(registry) },
+      );
+      version ??= portal;
+      const implementations = await deploySIPAImplementations(l1Client, publicClient, {
+        sipaFactory,
         portal: portal.portal.address.toString() as Address,
         nameRegistry: dest.nameRegistry.toString() as Address,
       });
-      const { contract: broadcaster } = await BroadcasterContract.deploy(dest.context.wallet).send({
-        from: dest.context.accounts[0],
-      });
-      const depositFee = await publicClient.readContract({
-        address: depositSIPAImplementation,
-        abi: SIPAAbi,
-        functionName: 'DEPOSIT_FEE',
-      });
-      destinations.push({
+      portals.push({
         underlying,
         portal,
-        broadcaster,
-        sipaFactory: dest.sipaFactory.toString() as Address,
-        depositSipaImplementation: depositSIPAImplementation,
         depositSubsidy: portal.depositSubsidyAddress.toString() as Address,
-        depositFee,
+        implementations,
       });
     }
-    return new Destinations(dest, publicClient, destinations);
+    if (!version) {
+      throw new Error('The destination needs at least one underlying');
+    }
+    const { contract: broadcaster } = await BroadcasterContract.deploy(dest.context.wallet).send({
+      from: dest.context.accounts[0],
+    });
+    return new Destinations(dest, publicClient, { sipaFactory, broadcaster, version, portals });
   }
 
   /** The destination for an underlying. Migration never converts one asset into another. */
-  forUnderlying(underlying: Address): Destination {
-    const destination = this.destinations.find(d => d.underlying === getAddress(underlying));
+  forUnderlying(underlying: Address): DestinationPortal {
+    const destination = this.deployment.portals.find(d => d.underlying === getAddress(underlying));
     if (!destination) {
       throw new Error(`The destination has no portal for the underlying ${underlying}`);
     }
@@ -117,7 +129,7 @@ export class Destinations {
    * underlying. The relayer's executor collects the sweep fee.
    */
   async prepareDeposit(
-    destination: Destination,
+    destination: DestinationPortal,
     recipient: AztecAddress,
     { operationExecutor }: { operationExecutor: Address },
   ): Promise<DestinationDeposit> {
@@ -126,26 +138,14 @@ export class Destinations {
     const intentData = encodeDepositIntentData(recipientCommitment);
     const intentHash = keccak256(intentData);
     const recoveryCommitment = deriveRecoveryCommitment(sharedSecretSalt, EthAddress.random()).toString() as Hex;
-    const rollupVersion = BigInt(this.dest.context.deployL1ContractsValues.rollupVersion);
-    const deployArgs = {
-      implementation: destination.depositSipaImplementation,
+    const { deployArgs, sipa } = await this.predictSipa(
+      destination.implementations.depositSIPAImplementation,
       intentHash,
       recoveryCommitment,
-      rollupVersion,
-      resweepable: false,
-    };
-    const sipa = await predictSIPA(
-      this.publicClient,
-      destination.sipaFactory,
-      deployArgs.implementation,
-      intentHash,
-      recoveryCommitment,
-      rollupVersion,
-      false,
     );
     const sweep = buildSipaDeployAndSweepOperation({
       sipa,
-      sipaFactory: destination.sipaFactory,
+      sipaFactory: this.deployment.sipaFactory,
       intent: SipaIntent.Deposit,
       deployArgs,
       sweepArgs: { token: destination.underlying, relayer: operationExecutor, intentData, proofs: '0x' },
@@ -157,6 +157,34 @@ export class Destinations {
       ),
     });
     return { destination, recipient, sharedSecretSalt, recipientCommitment, sipa, sweep };
+  }
+
+  /** The sweep fee that a SIPA of `intent` keeps for the relayer on `destination`. */
+  sweepFee(intent: SipaIntent, destination: DestinationPortal): Promise<bigint> {
+    if (intent !== SipaIntent.Deposit) {
+      throw new Error(`The destination has no sweep fee for SIPA intent ${intent}`);
+    }
+    return this.publicClient.readContract({
+      address: destination.implementations.depositSIPAImplementation,
+      abi: SIPAAbi,
+      functionName: 'DEPOSIT_FEE',
+    });
+  }
+
+  /** The deploy arguments of a SIPA, and the address at which the destination SIPA factory deploys it. */
+  private async predictSipa(implementation: Address, intentHash: Hex, recoveryCommitment: Hex) {
+    const rollupVersion = BigInt(this.dest.context.deployL1ContractsValues.rollupVersion);
+    const deployArgs = { implementation, intentHash, recoveryCommitment, rollupVersion, resweepable: false };
+    const sipa = await predictSIPA(
+      this.publicClient,
+      this.deployment.sipaFactory,
+      implementation,
+      intentHash,
+      recoveryCommitment,
+      rollupVersion,
+      false,
+    );
+    return { deployArgs, sipa };
   }
 
   /**

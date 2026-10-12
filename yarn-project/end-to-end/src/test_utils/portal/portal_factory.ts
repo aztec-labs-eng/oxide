@@ -323,7 +323,9 @@ export class PortalFactory {
       token = await deployTestToken(l1Client, { mintAmount, logger });
     }
 
-    const version = versionPortal ? this.versions.get(versionPortal) : await this.deployVersion(existingSigner, registry);
+    const version = versionPortal
+      ? this.versions.get(versionPortal)
+      : await this.deployVersion(existingSigner, registry);
     if (!version) {
       throw new Error('The version portal was not deployed by this PortalFactory.');
     }
