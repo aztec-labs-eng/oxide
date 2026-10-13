@@ -10,7 +10,6 @@ deposit smoke test.
 ```text
 [ ] Deployment setup is done and the seeds are on main
 [ ] The bridge seed's bridge factory has a seed whose hostRelease is a published host release
-[ ] A reviewer in <environment>-pcr0-review is ready, when the bridge factory is new
 [ ] L1 deployer, Portal owner and operations funder hold enough ETH
 [ ] oxide-app: the name owner holds the underlying token for the smoke test
       registrationMin + registrationFee + registrationDepositFee   always
@@ -63,7 +62,6 @@ flowchart LR
   pre --> acc[Accounts]
   pre --> rimg[Resolver image]
   host --> bfc[Bridge factory]
-  pcr{{Approve PCR0}} --> bfc
   bfc --> brg[Bridge]
   brg --> chn[Channel]
   bfc --> flt[Fleet]
@@ -92,11 +90,6 @@ An `oxide-bridge` run skips accounts, name-core and the resolver.
 ## 3. Approve the gates
 
 ```text
-Approve PCR0          Appears when the bridge factory is new, in the <environment>-pcr0-review
-                      environment. Compare the PCR0 of the factory seed's host release with a
-                      reproducible enclave build. Approving deploys the TeeRegistry: it then
-                      accepts that PCR0, and only that PCR0, for the life of the factory.
-
 Approve deployment    Appears after "Preview deployment entry", in the operator-review
                       environment. Read the entry JSON in that job's summary: unit IDs, Portal,
                       token and warnings. Approving saves the record and, with

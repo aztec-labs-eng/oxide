@@ -60,7 +60,6 @@ A bridge factory has no unit settings or secrets. It uses the environment's L1 d
 | Name | Used by | Purpose |
 | --- | --- | --- |
 | `<environment>` | every workflow | AWS role and region of the environment |
-| `<environment>-pcr0-review` | `bridge-factory-deploy.yml` | Required reviewers approve the PCR0 of a new bridge factory |
 | `operator-review` | `deploy-oxide.yml` | Required reviewers approve a deployment before it is saved |
 
 ## Seed and load

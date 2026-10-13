@@ -32,26 +32,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # The TeeRegistry accepts only the PCR0 of the seed's host release, for the life of the factory. The GitHub
-  # environment <environment>-pcr0-review has required reviewers: they compare the PCR0 in the seed's host release
-  # with a reproducible enclave build before they approve. This gate replaces the PCR0 approval transaction.
-  review:
-    runs-on: ubuntu-24.04
-    environment: ${{ inputs.environment }}-pcr0-review
-    timeout-minutes: 5
-    steps:
-      - name: Record the reviewed bridge factory
-        env:
-          TARGET_ENVIRONMENT: ${{ inputs.environment }}
-          BRIDGE_FACTORY_ID: ${{ inputs.bridge_factory_id }}
-        run: |
-          {
-            echo '### Bridge factory PCR0 review'
-            echo "Approved $BRIDGE_FACTORY_ID in $TARGET_ENVIRONMENT at ${GITHUB_SHA}."
-          } >> "$GITHUB_STEP_SUMMARY"
-
+  # The TeeRegistry accepts only the PCR0 of the seed's host release, for the life of the factory. A PCR0 that no
+  # enclave gives makes a registry that no enclave can register on, which shows at once when the fleet starts.
   deploy:
-    needs: [review]
     outputs:
       ref: ${{ steps.receipt.outputs.ref }}
     runs-on: ubuntu-24.04

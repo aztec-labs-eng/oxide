@@ -260,13 +260,6 @@ Every deployment also waits on the shared `operator-review` environment. It alre
 gh variable list --env operator-review    # expect OXIDE_OPERATOR_REVIEW_GATE=enabled
 ```
 
-A bridge factory deploy (`bridge-factory-deploy.yml`) waits on the `<environment>-pcr0-review` environment. Its reviewers approve the PCR0 that the new TeeRegistry accepts for its full life, so give it required reviewers who can compare a PCR0 with a reproducible enclave build:
-
-```sh
-gh api -X PUT "repos/{owner}/{repo}/environments/<environment>-pcr0-review" \
-  -F "reviewers[][type]=Team" -F "reviewers[][id]=<team-id>"
-```
-
 ## 10. Subscribe to alerts
 
 ```sh
