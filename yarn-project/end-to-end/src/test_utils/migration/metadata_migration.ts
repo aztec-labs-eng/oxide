@@ -355,8 +355,7 @@ export class MetadataMigrationHarness {
   }
 
   /**
-   * A harness for a source that runs elsewhere, for example in another process. `setup` is the destination rollup and
-   * holds the NameRegistry and the SIPAFactory. Only `prepareNameMigration` and the reads apply.
+   * A harness whose destination rollup is `setup`, for a source that runs elsewhere.
    */
   static forDestination(setup: RollupSetup, aztecRegistry: Address): Promise<MetadataMigrationHarness> {
     return MetadataMigrationHarness.deploy(setup, setup, aztecRegistry);
@@ -462,8 +461,7 @@ export class MetadataMigrationHarness {
 
   /**
    * Registers a name whose record points at `source`, deploys the destination controller stack, and signs a
-   * metadata-update SIPA that moves the record to `recipient` on `destination`. A destination whose SIPA
-   * implementations exist passes them, and a relayer that runs an operation executor passes it.
+   * metadata-update SIPA that moves the record to `recipient` on `destination`.
    */
   async prepareNameMigration(args: {
     schema: MigrationScenario['schema'];

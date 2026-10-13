@@ -7,9 +7,7 @@ import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import {
-  METADATA_UPDATE_SWEEP_FEE,
   OxidePortalAbi,
-  SIPAAbi,
   type SIPAImplementations,
   SipaIntent,
   TestERC20Abi,
@@ -17,6 +15,7 @@ import {
   deploySIPAImplementations,
   encodeDepositIntentData,
   predictSIPA,
+  readSipaPlumbing,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -162,16 +161,12 @@ export class Destinations {
 
   /** The sweep fee that a SIPA of `intent` keeps for the relayer on `destination`. */
   async sweepFee(intent: SipaIntent, destination: DestinationPortal): Promise<bigint> {
+    const { depositSIPAImplementation, updateMetadataSIPAImplementation } = destination.implementations;
     switch (intent) {
       case SipaIntent.Deposit:
-        return await this.publicClient.readContract({
-          address: destination.implementations.depositSIPAImplementation,
-          abi: SIPAAbi,
-          functionName: 'DEPOSIT_FEE',
-        });
+        return (await readSipaPlumbing(this.publicClient, depositSIPAImplementation)).depositFee;
       case SipaIntent.UpdateMetadata:
-        // deploySIPAImplementations deploys the update-metadata SIPA with this fee.
-        return METADATA_UPDATE_SWEEP_FEE;
+        return (await readSipaPlumbing(this.publicClient, updateMetadataSIPAImplementation)).depositFee;
       default:
         throw new Error(`The destination has no sweep fee for SIPA intent ${intent}`);
     }
