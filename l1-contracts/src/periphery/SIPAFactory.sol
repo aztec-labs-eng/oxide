@@ -50,8 +50,7 @@ contract SIPAFactory is Ownable {
     SIPABase.Intent intent = intentOf[implementation];
     if (intent == SIPABase.Intent.None) return SIPABase.Intent.None;
 
-    bool derives =
-      caller
+    bool derives = caller
       == Clones.predictDeterministicAddressWithImmutableArgs(
         implementation, Clones.fetchCloneArgs(caller), bytes32(0), address(this)
       );

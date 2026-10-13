@@ -48,9 +48,11 @@ const BASE = {
 const DEPLOY_BASE = { ...BASE, sipaFactory: SIPA_FACTORY, intent: SipaIntent.Deposit, deployArgs: DEPLOY_ARGS };
 
 function decodeAggregate3(calldata: Buffer) {
-  const { functionName, args } = decodeFunctionData({ abi: multicall3Abi, data: `0x${calldata.toString('hex')}` });
-  expect(functionName).toBe('aggregate3');
-  return args[0]!;
+  const decoded = decodeFunctionData({ abi: multicall3Abi, data: `0x${calldata.toString('hex')}` });
+  if (decoded.functionName !== 'aggregate3') {
+    throw new Error(`expected aggregate3, got ${decoded.functionName}`);
+  }
+  return decoded.args[0];
 }
 
 describe('buildSipaDeployAndSweepOperation', () => {

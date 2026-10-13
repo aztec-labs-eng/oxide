@@ -14,16 +14,16 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@aztec-labs/archiver": "6.0.0-nightly.20261008",
-    "@aztec-labs/aztec.js": "6.0.0-nightly.20261008",
-    "@aztec-labs/constants": "6.0.0-nightly.20261008",
-    "@aztec-labs/ethereum": "6.0.0-nightly.20261008",
-    "@aztec-labs/foundation": "6.0.0-nightly.20261008",
-    "@aztec-labs/kv-store": "6.0.0-nightly.20261008",
-    "@aztec-labs/stdlib": "6.0.0-nightly.20261008",
-    "@aztec-labs/world-state": "6.0.0-nightly.20261008",
+    "@aztec-labs/archiver": "6.0.0-nightly.20261013",
+    "@aztec-labs/aztec.js": "6.0.0-nightly.20261013",
+    "@aztec-labs/constants": "6.0.0-nightly.20261013",
+    "@aztec-labs/ethereum": "6.0.0-nightly.20261013",
+    "@aztec-labs/foundation": "6.0.0-nightly.20261013",
+    "@aztec-labs/kv-store": "6.0.0-nightly.20261013",
+    "@aztec-labs/stdlib": "6.0.0-nightly.20261013",
+    "@aztec-labs/world-state": "6.0.0-nightly.20261013",
     "commander": "^15.0.0",
-    "viem": "npm:@aztec/viem@2.38.3",
+    "viem": "2.57.1",
     "zod": "^4.0.0"
   },
   "devDependencies": {

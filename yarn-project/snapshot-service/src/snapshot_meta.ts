@@ -26,7 +26,7 @@ export const SNAPSHOT_FORMAT_VERSION = 2;
  * so a snapshot is only readable by the release that captured it. Keep in step with the `@aztec-labs/*` versions in
  * package.json.
  */
-export const AZTEC_VERSION = '6.0.0-nightly.20261008';
+export const AZTEC_VERSION = '6.0.0-nightly.20261013';
 
 /** The starting point of the world state: what the two indexed trees held before block 1. */
 export interface SnapshotGenesis {

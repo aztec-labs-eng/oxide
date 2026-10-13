@@ -14,7 +14,7 @@ use aztec::{
     context::UtilityContext,
     ephemeral::EphemeralArray,
     facts::{
-        delete_fact_collection, Fact, FactCollection, get_fact_collection, get_fact_collections_by_type,
+        delete_fact_collection, Fact, FactCollection, FactScope, get_fact_collection, get_fact_collections_by_type,
         record_non_retractable_fact, record_retractable_fact,
     },
     keys::getters::{get_nhk_app, get_public_keys},
@@ -83,7 +83,7 @@ pub unconstrained fn store_deposit(
     assert(
         get_fact_collection(
             contract_address,
-            recipient,
+            FactScope::account(recipient),
             DEPOSIT_FACT_COLLECTION_TYPE_ID,
             inbox_index,
         )
@@ -112,7 +112,7 @@ unconstrained fn record_deposit(contract_address: AztecAddress, recipient: Aztec
     let payload: EphemeralArray<Field> = EphemeralArray::from_array(deposit.serialize());
     record_non_retractable_fact(
         contract_address,
-        recipient,
+        FactScope::account(recipient),
         DEPOSIT_FACT_COLLECTION_TYPE_ID,
         deposit.inbox_index,
         DEPOSIT_RECORDED_FACT_TYPE_ID,
@@ -140,7 +140,7 @@ pub unconstrained fn sync_deposits(contract_address: AztecAddress, owner: AztecA
             let empty_payload: EphemeralArray<Field> = EphemeralArray::empty();
             record_retractable_fact(
                 contract_address,
-                owner,
+                FactScope::account(owner),
                 DEPOSIT_FACT_COLLECTION_TYPE_ID,
                 deposit.inbox_index,
                 DEPOSIT_SPENT_FACT_TYPE_ID,
@@ -151,7 +151,11 @@ pub unconstrained fn sync_deposits(contract_address: AztecAddress, owner: AztecA
     }
 
     // Read after recording, so that a spend recorded above whose block is already finalized is deleted in this sync.
-    let collections = get_fact_collections_by_type(contract_address, owner, DEPOSIT_FACT_COLLECTION_TYPE_ID);
+    let collections = get_fact_collections_by_type(
+        contract_address,
+        FactScope::account(owner),
+        DEPOSIT_FACT_COLLECTION_TYPE_ID,
+    );
     for i in 0..collections.len() {
         let collection = collections.get(i);
         let maybe_spent = spent_fact(collection);
@@ -159,7 +163,7 @@ pub unconstrained fn sync_deposits(contract_address: AztecAddress, owner: AztecA
             if maybe_spent.unwrap().origin_block.unwrap().block_state.is_finalized() {
                 delete_fact_collection(
                     contract_address,
-                    owner,
+                    FactScope::account(owner),
                     DEPOSIT_FACT_COLLECTION_TYPE_ID,
                     collection.fact_collection_id,
                 );
@@ -206,7 +210,11 @@ pub unconstrained fn next_deposits(
 
 /// Recorded deposits whose spend has not been observed at the synced anchor block.
 unconstrained fn unspent_deposits(contract_address: AztecAddress, owner: AztecAddress) -> EphemeralArray<Deposit> {
-    get_fact_collections_by_type(contract_address, owner, DEPOSIT_FACT_COLLECTION_TYPE_ID)
+    get_fact_collections_by_type(
+        contract_address,
+        FactScope::account(owner),
+        DEPOSIT_FACT_COLLECTION_TYPE_ID,
+    )
         .filter(|collection: FactCollection| spent_fact(collection).is_none())
         .map(|collection: FactCollection| recorded_deposit(collection))
 }
@@ -227,7 +235,9 @@ unconstrained fn spent_fact(collection: FactCollection) -> Option<Fact> {
 mod test {
     use super::{balance, Deposit, DEPOSIT_FACT_COLLECTION_TYPE_ID, next_deposits, record_deposit, sync_deposits};
     use aztec::{
-        facts::get_fact_collection, protocol::address::AztecAddress, test::helpers::test_environment::TestEnvironment,
+        facts::{FactScope, get_fact_collection},
+        protocol::address::AztecAddress,
+        test::helpers::test_environment::TestEnvironment,
     };
 
     global INBOX_INDEX: Field = 7;
@@ -280,7 +290,7 @@ mod test {
 
             assert(get_fact_collection(
                 contract_address,
-                owner,
+                FactScope::account(owner),
                 DEPOSIT_FACT_COLLECTION_TYPE_ID,
                 INBOX_INDEX,
             )
