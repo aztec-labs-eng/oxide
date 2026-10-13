@@ -123,6 +123,8 @@ export interface RollupSetupCreateOptions {
    * node's publisher. A relayer that collects the prover tips must be this address, since the Portal pays only it.
    */
   proverId?: EthAddress;
+  /** Keeps an ETH/USD feed that is already at the feed address, for an L1 that another rollup shares. */
+  keepPriceFeed?: boolean;
 }
 
 export class RollupSetup {
@@ -241,7 +243,9 @@ export class RollupSetup {
       5,
     );
     const { nameRegistry, sipaFactory } = await RollupSetup.deployNameRegistryStackFor(ctx, l1PollingIntervalMS);
-    const priceFeed = await installPriceFeedStub(ctx.deployL1ContractsValues.l1Client);
+    const priceFeed = await installPriceFeedStub(ctx.deployL1ContractsValues.l1Client, {
+      keepExisting: opts.keepPriceFeed,
+    });
     const rollupSetup = new RollupSetup(
       ctx,
       fundedAccounts,
