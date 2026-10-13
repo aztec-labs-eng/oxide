@@ -49,10 +49,29 @@ fi
 # bundles it, so forge never downloads a compiler.
 foundry_toml=$(ls "$checkout"/yarn-project/node_modules/@aztec*/l1-artifacts/l1-contracts/foundry.toml)
 solc_version=$(sed -n 's/^solc_version = "\(.*\)"$/\1/p' "$foundry_toml")
-solc_bin="$HOME/.svm/$solc_version/solc-$solc_version"
-if [ -z "$solc_version" ] || [ ! -x "$solc_bin" ]; then
-  echo "Install solc $solc_version (the version that $foundry_toml pins) at $solc_bin first." >&2
+if [ -z "$solc_version" ]; then
+  echo "$foundry_toml pins no solc_version." >&2
   exit 1
+fi
+# Forge 1.8 keeps solc in ~/.local/share/svm, and older forge in ~/.svm.
+solc_bin=""
+for svm in "$HOME/.svm" "${XDG_DATA_HOME:-$HOME/.local/share}/svm"; do
+  if [ -x "$svm/$solc_version/solc-$solc_version" ]; then
+    solc_bin="$svm/$solc_version/solc-$solc_version"
+    break
+  fi
+done
+# On a fresh machine no forge run has fetched solc yet. Fetch the release and check its sha256 from the release list.
+if [ -z "$solc_bin" ]; then
+  solc_bin="${XDG_DATA_HOME:-$HOME/.local/share}/svm/$solc_version/solc-$solc_version"
+  release=$(curl -fsSL https://binaries.soliditylang.org/linux-amd64/list.json |
+    jq -r --arg v "$solc_version" '.builds[] | select(.version == $v) | "\(.path) \(.sha256)"')
+  read -r release_path release_sha256 <<<"$release"
+  mkdir -p "$(dirname "$solc_bin")"
+  curl -fsSL -o "$solc_bin.download" "https://binaries.soliditylang.org/linux-amd64/$release_path"
+  echo "${release_sha256#0x}  $solc_bin.download" | sha256sum --check --quiet
+  chmod +x "$solc_bin.download"
+  mv "$solc_bin.download" "$solc_bin"
 fi
 
 node_bin=$(command -v node)
