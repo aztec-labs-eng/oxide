@@ -395,14 +395,6 @@ jobs:
         # this neither installs nor rebuilds.
         run: yarn workspace @oxide/end-to-end run test:e2e "${{ matrix.suite }}"
 
-  # The inter-rollup migration tests. Every source in migration/sources.json migrates to the code under test: an old
-  # deployment runs from its pinned artifact, and the destination's rollup, portals, relayer and wallet flows receive the
-  # funds and spend them. Each source runs in its own shard.
-  #
-  # The migration tests are hermetic after they fetch their pinned inputs: the source artifacts are checked against the
-  # digests in the source list, and everything else runs on one local anvil. They fail closed: a missing or mismatched
-  # artifact, a malformed runner message, a timeout, a runner that does not exit cleanly, or a required scenario that did
-  # not run fails the shard. There is no retry.
   migration-shard:
     name: "inter-rollup migration: ${{ matrix.source }}"
     needs: build
@@ -474,8 +466,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # The one required check of the migration tests. It fails unless every shard passed, so a failed or cancelled shard
-  # fails ci-required. It does not run when the build job does not run, as on a draft pull request without `ci-draft`.
+  # The one required check of the migration tests. It fails unless every shard passed.
   migration:
     name: inter-rollup migration
     needs: [build, migration-shard]
