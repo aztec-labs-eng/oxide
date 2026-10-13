@@ -6095,6 +6095,7 @@ __metadata:
   resolution: "@oxide/experiments@workspace:experiments"
   dependencies:
     "@aztec-labs/aztec.js": "npm:6.0.0-nightly.20261013"
+    "@aztec-labs/ethereum": "npm:6.0.0-nightly.20261013"
     "@aztec-labs/foundation": "npm:6.0.0-nightly.20261013"
     "@jest/globals": "npm:^30.0.0"
     "@oxide/l1-contracts": "workspace:^"
