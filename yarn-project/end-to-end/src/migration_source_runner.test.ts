@@ -5,9 +5,10 @@ import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { EthCheatCodes, startAnvil } from '@aztec/ethereum/test';
 import { TestDateProvider } from '@aztec/foundation/timer';
 
-import { TestERC20Abi, TestERC20Bytecode } from '@oxide/l1-contracts';
+import { MockV3AggregatorAbi, MockV3AggregatorBytecode, TestERC20Abi, TestERC20Bytecode } from '@oxide/l1-contracts';
 import { RECOVERY_KINDS } from '@oxide/migration-lib/protocol.js';
 import { RunnerClient } from '@oxide/migration-lib/runner_client.js';
+import { priceFeedForChainId } from '@oxide/oxide-client/eth_usd_price_feed.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
@@ -15,9 +16,11 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type Address, type Hex, createWalletClient, erc20Abi, http, parseAbi, publicActions } from 'viem';
+import { type Address, type Hex, createWalletClient, erc20Abi, http, numberToHex, parseAbi, publicActions } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
+
+import { FEED_DECIMALS, feedAnswer } from './test_utils/l1/price_feed_stub.js';
 
 const TIMEOUT = 30 * 60_000;
 const CALL_TIMEOUT = { timeoutMs: 15 * 60_000 };
@@ -28,6 +31,10 @@ const TIP = 7n;
 const REGISTRY_ABI = parseAbi(['function owner() view returns (address)', 'function addRollup(address rollup)']);
 /** Runtime code that returns 1 for every call. As a rollup, it reports version 1 to `Registry.addRollup`. */
 const VERSION_ONE_ROLLUP: Hex = '0x600160005260206000f3';
+const HOST_FEED_ANSWER = feedAnswer(1n);
+const FEED_ABI = parseAbi([
+  'function latestRoundData() view returns (uint80, int256 answer, uint256, uint256, uint80)',
+]);
 
 describe('migration_source_runner', () => {
   let anvil: Awaited<ReturnType<typeof startAnvil>>;
@@ -82,6 +89,19 @@ describe('migration_source_runner', () => {
         args: ['USD Coin', 'USDC', l1.account.address],
       });
       const usdcAddress = (await l1.waitForTransactionReceipt({ hash: usdc })).contractAddress!;
+      // An ETH/USD feed of the host, as a wallet's sandbox installs its own. The runner keeps it.
+      const feed = priceFeedForChainId(BigInt(foundry.id));
+      const hostFeed = await l1.deployContract({
+        abi: MockV3AggregatorAbi,
+        bytecode: MockV3AggregatorBytecode,
+        args: [FEED_DECIMALS, HOST_FEED_ANSWER],
+      });
+      const hostFeedAddress = (await l1.waitForTransactionReceipt({ hash: hostFeed })).contractAddress!;
+      await cheat.etch(feed, (await l1.getCode({ address: hostFeedAddress }))!);
+      for (const slot of [0n, 1n]) {
+        const value = await l1.getStorageAt({ address: hostFeedAddress, slot: numberToHex(slot, { size: 32 }) });
+        await cheat.store(feed, slot, BigInt(value!));
+      }
       // A TEE signer of the host, as a wallet's enclave holds one. Only its public keys cross.
       const hostSigner = LocalTeeSigner.random({
         l1Portal: EthAddress.ZERO,
@@ -128,6 +148,12 @@ describe('migration_source_runner', () => {
       ).toBe(true);
       const node = createAztecNodeClient(start.nodeUrl!);
       expect(await node.getBlockNumber()).toBeGreaterThan(0);
+      const [, answer] = await l1.readContract({
+        address: feed.toString() as Address,
+        abi: FEED_ABI,
+        functionName: 'latestRoundData',
+      });
+      expect(answer).toBe(HOST_FEED_ANSWER);
 
       const withdrawalRecipient = EthAddress.random().toString();
       // An owner that the runner holds no keys for, as a wallet that seeds its own user names it.
