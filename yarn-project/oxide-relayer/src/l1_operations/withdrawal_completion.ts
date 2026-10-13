@@ -37,8 +37,6 @@ export class WithdrawalCompletion {
     private readonly plainWithdrawalExecutor: EthAddress,
     /** Contract the executor pays the relayer tip to; it forwards the payout to the submitting relayer. */
     private readonly operationExecutor: EthAddress,
-    /** Withdrawal subsidy the executor claims from, or zero to claim nothing. */
-    private readonly withdrawalSubsidy: EthAddress,
   ) {}
 
   /** The `MESSAGE_IN_OUTBOX` gate. Costs one tx-effect read and one witness lookup; no enclave call. */
@@ -70,10 +68,7 @@ export class WithdrawalCompletion {
       {
         withdrawal,
         archiveRoot,
-        relayerPayload: encodePlainRelayerPayload({
-          tipRecipient: this.operationExecutor,
-          withdrawalSubsidy: this.withdrawalSubsidy,
-        }),
+        relayerPayload: encodePlainRelayerPayload({ tipRecipient: this.operationExecutor }),
       },
     );
   }

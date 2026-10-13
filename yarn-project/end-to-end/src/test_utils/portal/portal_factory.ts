@@ -21,7 +21,6 @@ import {
   deployProverSubsidy,
   deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
-  deployWithdrawalSubsidy,
 } from '@oxide/l1-contracts';
 import { publishOxideToken } from '@oxide/oxide-client/token.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
@@ -352,14 +351,8 @@ export class PortalFactory {
       subsidyPriceFeed,
       sipaFactory ?? this.rollupSetup.sipaFactory,
     );
-    const plainWithdrawalExecutorAddress = await deployPlainWithdrawalExecutor(l1Client, portal.address);
-    const withdrawalSubsidyAddress = await deployWithdrawalSubsidy(
-      l1Client,
-      owner,
-      portal.address,
-      plainWithdrawalExecutorAddress,
-      subsidyPriceFeed,
-    );
+    const { executor: plainWithdrawalExecutorAddress, withdrawalSubsidy: withdrawalSubsidyAddress } =
+      await deployPlainWithdrawalExecutor(l1Client, portal.address, owner, subsidyPriceFeed);
     const proverSubsidyAddress = await deployProverSubsidy(l1Client, owner, portal.address);
 
     if (subsidyPricing) {

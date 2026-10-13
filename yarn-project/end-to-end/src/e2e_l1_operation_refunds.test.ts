@@ -151,7 +151,6 @@ describe.each([
       plainExecutorCall(portal, recipient, {
         relayerTip: refundTip,
         tipRecipient: executor,
-        withdrawalSubsidy: portal.withdrawalSubsidyAddress,
       });
     const requests: Array<{ kind: RefundKind; recipient: EthAddress; calldata: Hex }> = [
       {
@@ -336,16 +335,6 @@ describe.each([
     },
     TIMEOUT,
   );
-
-  // The executor hands the tip recipient to WithdrawalSubsidy.paySubsidy, which refuses the zero address. There is no
-  // sensible payee to guess, so the helper refuses the call instead of the chain refusing it.
-  it('refuses a subsidy without a tip recipient', () => {
-    expect(() =>
-      plainExecutorCall(portal, EthAddress.fromString(relayerAddress), {
-        withdrawalSubsidy: portal.withdrawalSubsidyAddress,
-      }),
-    ).toThrow(/non-zero tip recipient/);
-  });
 
   it('accounts for relayer refund funding', async () => {
     if (!executes) {

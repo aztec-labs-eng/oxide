@@ -248,7 +248,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
       (IOxidePortal.WithdrawArgs({
           content: _content(p),
           userPayload: _userPayload(p),
-          relayerPayload: _relayerPayload(RELAYER, address(withdrawalSubsidy)),
+          relayerPayload: _relayerPayload(RELAYER),
           epochNumber: p.epochNumber,
           numCheckpointsInEpoch: 1,
           leafIndex: p.leafIndex,
@@ -281,7 +281,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
       (IOxidePortal.RefundFrozenNotesArgs({
           executor: p.executor,
           userPayload: _userPayload(p),
-          relayerPayload: _relayerPayload(RELAYER, address(withdrawalSubsidy)),
+          relayerPayload: _relayerPayload(RELAYER),
           amount: p.amount,
           nullifiers: nullifiers,
           proof: proof,
@@ -309,7 +309,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
       (IOxidePortal.RefundFrozenDepositArgs({
           executor: p.executor,
           userPayload: _userPayload(p),
-          relayerPayload: _relayerPayload(RELAYER, address(withdrawalSubsidy)),
+          relayerPayload: _relayerPayload(RELAYER),
           amount: p.amount,
           siloedNullifier: siloedNullifier,
           proof: proof,
@@ -339,7 +339,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
       (IOxidePortal.RefundUnprocessedDepositArgs({
           executor: p.executor,
           userPayload: _userPayload(p),
-          relayerPayload: _relayerPayload(RELAYER, address(withdrawalSubsidy)),
+          relayerPayload: _relayerPayload(RELAYER),
           amount: p.amount,
           siloedNullifier: siloedNullifier,
           messageHash: messageHash,

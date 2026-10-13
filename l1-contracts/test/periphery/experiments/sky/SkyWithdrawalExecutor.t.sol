@@ -268,14 +268,15 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
   function test_GivenAWithdrawal_ThenTheReleaseGasIsMeasured() external {
     RecordingWithdrawalSubsidy subsidy = new RecordingWithdrawalSubsidy();
     bytes memory userPayload = abi.encode(RECIPIENT, uint256(1e18));
+    bytes memory plainRelayerPayload = abi.encode(RELAYER);
     bytes memory relayerPayload = abi.encode(RELAYER, address(subsidy));
 
     dai.mint(address(portal), 30e18);
     _fundSUsdsPortal(30e18);
-    portal.withdraw(_daiWithdrawArgs(10e18, userPayload, relayerPayload));
+    portal.withdraw(_daiWithdrawArgs(10e18, userPayload, plainRelayerPayload));
     sUsdsPortal.withdraw(_skyWithdrawArgs(10e18, userPayload, relayerPayload));
 
-    IOxidePortal.WithdrawArgs memory plainArgs = _daiWithdrawArgs(10e18, userPayload, relayerPayload);
+    IOxidePortal.WithdrawArgs memory plainArgs = _daiWithdrawArgs(10e18, userPayload, plainRelayerPayload);
     uint256 before = gasleft();
     portal.withdraw(plainArgs);
     uint256 plainGas = before - gasleft();
@@ -474,22 +475,6 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     assertEq(sUsds.balanceOf(address(sUsdsPortal)), 0);
   }
 
-  function test_GivenTheDaiPlainExecutor_WhenItNamesTheSkySubsidy_ThenReleaseRevertsAndStaysUnspent() external {
-    _configureSkySubsidy(1e18);
-    dai.mint(address(portal), 10e18);
-    IOxidePortal.WithdrawArgs memory args =
-      _daiWithdrawArgs(10e18, abi.encode(RECIPIENT, 1e18), abi.encode(RELAYER, address(skySubsidy)));
-
-    vm.prank(RELAYER);
-    vm.expectRevert(PeripheryErrors.WithdrawalSubsidy__UnauthorizedExecutor.selector);
-    portal.withdraw(args);
-
-    assertFalse(portal.$isWithdrawalSpent(args.withdrawalId));
-    assertEq(dai.balanceOf(address(portal)), 10e18);
-    assertEq(dai.balanceOf(RECIPIENT), 0);
-    assertEq(dai.balanceOf(RELAYER), 0);
-  }
-
   function test_GivenTheSkyExecutor_WhenItNamesTheSubsidyOfAnotherExecutor_ThenReleaseRevertsAndStaysUnspent()
     external
   {
@@ -509,11 +494,10 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
   }
 
   function test_GivenAWithdrawalForAnotherExecutor_WhenWithdrawnInShares_ThenReverts() external {
-    PlainWithdrawalExecutor sharesExecutor = new PlainWithdrawalExecutor(address(sUsdsPortal));
+    PlainWithdrawalExecutor sharesExecutor = new PlainWithdrawalExecutor(address(sUsdsPortal), OWNER, ethUsdFeed);
     _fundSUsdsPortal(10e18);
-    IOxidePortal.WithdrawArgs memory other = _withdrawArgs(
-      sUsdsPortal, address(sharesExecutor), 10e18, abi.encode(RECIPIENT, 1e18), abi.encode(RELAYER, address(0))
-    );
+    IOxidePortal.WithdrawArgs memory other =
+      _withdrawArgs(sUsdsPortal, address(sharesExecutor), 10e18, abi.encode(RECIPIENT, 1e18), abi.encode(RELAYER));
 
     vm.prank(RECIPIENT);
     vm.expectRevert(SkyErrors.SkyWithdrawalExecutor__NotThisExecutor.selector);

@@ -19,7 +19,6 @@ export interface DeploymentEnvManifestPublicConfig {
   rollupVersion: bigint;
   enclaveUrl: string;
   broadcaster: AztecAddress;
-  withdrawalSubsidy: EthAddress;
   proverSubsidy: EthAddress;
   plainWithdrawalExecutor: EthAddress;
   operationExecutor: EthAddress;
@@ -55,7 +54,6 @@ interface RawDeployment {
   token?: unknown;
   enclaveUrl?: unknown;
   l2Broadcaster?: unknown;
-  withdrawalSubsidy?: unknown;
   proverSubsidy?: unknown;
   plainWithdrawalExecutor?: unknown;
   operationExecutor?: unknown;
@@ -123,7 +121,6 @@ function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment 
         rollupVersion: field(entry, 'rollupVersion', rollupVersionOf),
         enclaveUrl: field(entry, 'enclaveUrl', v => v),
         broadcaster: field(entry, 'l2Broadcaster', v => AztecAddress.fromStringUnsafe(v)),
-        withdrawalSubsidy: field(entry, 'withdrawalSubsidy', v => EthAddress.fromString(v)),
         proverSubsidy: field(entry, 'proverSubsidy', v => EthAddress.fromString(v)),
         plainWithdrawalExecutor: field(entry, 'plainWithdrawalExecutor', v => EthAddress.fromString(v)),
         operationExecutor: field(entry, 'operationExecutor', v => EthAddress.fromString(v)),

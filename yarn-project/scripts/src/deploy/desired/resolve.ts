@@ -335,6 +335,7 @@ export function tupleDependencies(args: {
   dependencies.portalFactory = [teeRegistryId];
   dependencies.portal = [rollupId, external.token, teeRegistryId, l2TokenId];
   dependencies.depositSubsidy = [external.priceFeed, external.sipaFactory];
+  dependencies.plainWithdrawalExecutor = [external.priceFeed];
   dependencies.withdrawalSubsidy = [external.priceFeed];
   return dependencies;
 }

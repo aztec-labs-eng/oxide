@@ -6,6 +6,7 @@ import type { z } from 'zod';
 import {
   CREATE2_DEPLOYER,
   CREATE2_DEPLOYER_CODE_HASH,
+  CREATED_BY,
   type PredictedTuple,
   TUPLE_NODES,
   type TupleClients,
@@ -116,7 +117,7 @@ export function tupleImmutables(
       L2_TOKEN: l2Token,
     },
     depositSubsidy: { ...subsidy, SIPA_FACTORY: i.sipaFactory },
-    plainWithdrawalExecutor: { PORTAL: a.portal, ASSET: i.token },
+    plainWithdrawalExecutor: { PORTAL: a.portal, ASSET: i.token, WITHDRAWAL_SUBSIDY: a.withdrawalSubsidy },
     withdrawalSubsidy: {
       EXECUTOR: a.plainWithdrawalExecutor,
       TOKEN: i.token,
@@ -195,6 +196,12 @@ export function addL1Resources(
       throw new Error(`Existing ${node} needs a checked runtime code hash.`);
     }
     const expected = { ...immutables[node], ...existing?.checks };
+    const creator = CREATED_BY[node];
+    const identity: Record<string, string> = existing
+      ? { codeHash: existing.codeHash }
+      : creator
+        ? { creator: p.addresses[creator].toLowerCase(), initcodeHash: keccak256(p.initcodes[node]) }
+        : { salt: p.salts[node], initcodeHash: keccak256(p.initcodes[node]) };
     resources.add({
       declaration: {
         id: contracts[node],
@@ -202,15 +209,13 @@ export function addL1Resources(
         operation: existing ? 'read' : 'converge',
         dependencies: [
           ...options.externalDependencies[node],
-          ...(existing ? [] : [factory]),
+          ...(existing || creator ? [] : [factory]),
           ...L1_DEPENDENCIES[node].filter(dep => p.addresses[dep]).map(dep => contracts[dep]),
         ].sort(),
         inputs: {
           chainId: i.chainId,
           address: p.addresses[node].toLowerCase(),
-          ...(existing
-            ? { codeHash: existing.codeHash }
-            : { salt: p.salts[node], initcodeHash: keccak256(p.initcodes[node]) }),
+          ...identity,
           immutables: expected,
           signer: options.signer,
         },

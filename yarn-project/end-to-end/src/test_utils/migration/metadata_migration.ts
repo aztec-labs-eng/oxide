@@ -562,7 +562,6 @@ export class MetadataMigrationHarness {
           recipient: EthAddress.fromString(sipa),
           relayerTip: SOURCE_TIP,
           tipRecipient: executor,
-          withdrawalSubsidy: source.withdrawalSubsidyAddress,
         }),
         notesToRefund,
         owner: sourceRollup.passkeyAccount(sourceRecipient),

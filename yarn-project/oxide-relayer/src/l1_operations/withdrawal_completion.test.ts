@@ -28,7 +28,6 @@ const { WithdrawalCompletion } = await import('./withdrawal_completion.js');
 
 const plainWithdrawalExecutor = EthAddress.random();
 const operationExecutor = EthAddress.random();
-const withdrawalSubsidy = EthAddress.random();
 let portalDomain: PortalDomain;
 
 beforeAll(async () => {
@@ -60,7 +59,6 @@ async function completionFor(withdrawals: WithdrawalFinalizationData[], witness:
     {} as any,
     plainWithdrawalExecutor,
     operationExecutor,
-    withdrawalSubsidy,
   );
   return { completion, fixture, getL2ToL1MembershipWitness };
 }
@@ -146,7 +144,7 @@ describe('WithdrawalCompletion.outboxStatus', () => {
 });
 
 describe('WithdrawalCompletion.resolveCalldata', () => {
-  it('finalizes through the operation executor and claims the configured withdrawal subsidy', async () => {
+  it('finalizes through the operation executor and names it as the only tip recipient', async () => {
     const withdrawals = [plainWithdrawalFinalizationData(plainWithdrawalExecutor)];
     const { completion, fixture } = await completionFor(withdrawals, {});
     const calldata = encodeFinalizationData(withdrawals[0]);
@@ -155,7 +153,7 @@ describe('WithdrawalCompletion.resolveCalldata', () => {
     expect(buildWithdrawalFinalizationCalldata).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
-        relayerPayload: encodePlainRelayerPayload({ tipRecipient: operationExecutor, withdrawalSubsidy }),
+        relayerPayload: encodePlainRelayerPayload({ tipRecipient: operationExecutor }),
       }),
     );
   });

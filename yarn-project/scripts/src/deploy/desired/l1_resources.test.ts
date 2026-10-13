@@ -113,6 +113,16 @@ describe('addL1Resources', () => {
     );
   });
 
+  it('declares the withdrawal subsidy as created by the executor, not by the deterministic deployer', () => {
+    const resources = tuple({} as PublicClient);
+    const subsidy = resources.byId.get(`l1/withdrawalSubsidy/${PREDICTED.addresses.withdrawalSubsidy.toLowerCase()}`)!;
+    expect(subsidy.declaration.inputs).toMatchObject({
+      creator: PREDICTED.addresses.plainWithdrawalExecutor.toLowerCase(),
+    });
+    expect(subsidy.declaration.inputs).not.toHaveProperty('salt');
+    expect(subsidy.declaration.dependencies).not.toContain('external/create2-deployer');
+  });
+
   it('accepts the settings a subsidy holds when the same apply created it', async () => {
     const deployed = new Set<string>([INPUTS.sipaFactory.toLowerCase()]);
     const has = (address: string) => deployed.has(address.toLowerCase());

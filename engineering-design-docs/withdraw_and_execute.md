@@ -127,7 +127,7 @@ The wallet then assembles these chunks in the order they were emitted within the
 ### Plain withdrawals
 
 Plain withdrawals are just `withdraw` through a canonical **payout executor**: payload is `(recipient, relayerTip)`.
-The executor pays `relayerTip` to the relayer-named recipient and transfers the remainder to `recipient`.
+The executor pays `relayerTip` and its own withdrawal subsidy to the relayer-named recipient, and transfers the remainder to `recipient`.
 Self-relay is `relayerTip = 0` and calling `Portal::withdraw` directly.
 
 ### Reentrancy

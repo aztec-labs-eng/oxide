@@ -120,7 +120,7 @@ contract OxidePortalReentrancyTest is OxidePortalBase {
     return IOxidePortal.WithdrawArgs({
       content: _content(p),
       userPayload: _userPayload(p),
-      relayerPayload: _relayerPayload(address(0), address(0)),
+      relayerPayload: _relayerPayload(address(0)),
       epochNumber: p.epochNumber,
       numCheckpointsInEpoch: 1,
       leafIndex: p.leafIndex,
