@@ -566,20 +566,16 @@ test('the fleet must run the bridge factory PCR0 and register on its TeeRegistry
     /fleet host release PCR0 differs from the bridge factory PCR0/,
   );
 
-  // A fleet of imported releases serves the bridge only when it registers on the bridge factory's TeeRegistry.
-  const imported = fixture();
-  const importedFleet = (address: string) =>
-    imported.store.addRecord(fleetUnit, 'flt-v7', {
-      ...imported.fleetCandidate('https://flt-v7.example'),
-      requires: {},
-      teeRegistry: { l1ChainId: 11155111, address },
-    });
-  const sameRegistry = importedFleet(hex('7', 40));
-  assert.equal(resolveRecords({ ...imported.request, fleet: sameRegistry }, imported.store).fleet.id, 'flt-v7');
-  const otherRegistry = importedFleet(hex('3', 40));
+  // A fleet always requires a bridge factory: one that names only a TeeRegistry is not a fleet record.
+  const unbound = fixture();
   assert.throws(
-    () => resolveRecords({ ...imported.request, fleet: otherRegistry }, imported.store),
-    /fleet registers enclaves on another TeeRegistry than the bridge factory/,
+    () =>
+      unbound.store.addRecord(fleetUnit, 'flt-v7', {
+        ...unbound.fleetCandidate('https://flt-v7.example'),
+        requires: {},
+        teeRegistry: { l1ChainId: 11155111, address: hex('7', 40) },
+      }),
+    /bridgeFactory|bridge factory/,
   );
 });
 

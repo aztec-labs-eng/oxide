@@ -10,12 +10,6 @@ import { X509Certificate, createHash } from 'node:crypto';
 export interface HostRelease {
   environment: string;
   hostReleaseId: string;
-  // A release imported from the public TEE registry names the TeeRegistry it was published for. A release built here
-  // names none: the fleet's bridge factory names the TeeRegistry.
-  publicRelease?: {
-    manifest: { path: string; sha256: string };
-    teeRegistry: { l1ChainId: number; address: string; rollupVersion: string };
-  };
   sourceCommit: string;
   eif: { path: string; sha256: string };
   measurements: { PCR0: string; PCR1: string; PCR2: string };
@@ -91,17 +85,6 @@ export function parseHostRelease(
   const legacy = hostRelease as unknown as Record<string, unknown>;
   if (legacy.requires !== undefined || legacy.bridgeContext !== undefined) {
     throw new Error('host release was built for one bridge');
-  }
-  const imported = hostRelease.publicRelease;
-  if (imported !== undefined) {
-    requireMatch(imported.manifest?.sha256, /^[a-f0-9]{64}$/, 'public release SHA256');
-    requireMatch(imported.teeRegistry?.address, /^0x[0-9a-fA-F]{40}$/, 'public release TeeRegistry');
-    if (
-      imported.manifest.path !== `tee/v1/releases/${imported.manifest.sha256}.json` ||
-      !Number.isSafeInteger(imported.teeRegistry.l1ChainId)
-    ) {
-      throw new Error('invalid public release');
-    }
   }
   for (const name of ['PCR0', 'PCR1', 'PCR2'] as const) {
     requireMatch(hostRelease.measurements?.[name], /^[0-9a-fA-F]{96}$/, name);

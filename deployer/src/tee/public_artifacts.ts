@@ -41,12 +41,6 @@ export type PublicTeeManifest = {
   artifacts: { eif: PublicBlob; hostRuntime: PublicBlob; proxy: PublicBlob };
   build: { sourceCommit: string; dockerImageId: string; builder: Record<string, unknown> };
 };
-export type PublicTeeDiscovery = {
-  schemaVersion: 2;
-  teeRegistry: { l1ChainId: number; l1GenesisHash: string; address: string };
-  pcr0Hash: string;
-  manifest: { path: string; sha256: string };
-};
 
 const jsonBytes = (value: unknown): Buffer => Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
 const lower = (value: string): string => value.toLowerCase();
@@ -79,7 +73,7 @@ export function factoryRegistry(factory: BridgeFactoryRecord): RegistryFacts {
 }
 
 export function publicTeeRelease(host: HostRelease, registry: RegistryFacts): {
-  manifest: PublicTeeManifest; manifestBytes: Buffer; discovery: PublicTeeDiscovery; discoveryBytes: Buffer;
+  manifest: PublicTeeManifest; manifestBytes: Buffer; manifestRef: CatalogRef;
 } {
   requireValue(lower(pcr0Hash(host.measurements.PCR0)) === lower(registry.pcr0Hash),
     'host release PCR0 differs from the TeeRegistry PCR0');
@@ -95,25 +89,13 @@ export function publicTeeRelease(host: HostRelease, registry: RegistryFacts): {
     build: { sourceCommit: host.sourceCommit, dockerImageId: host.dockerImageId, builder: host.builder },
   };
   const manifestBytes = jsonBytes(manifest);
-  const discovery: PublicTeeDiscovery = {
-    schemaVersion,
-    teeRegistry: {
-      l1ChainId: registry.l1ChainId,
-      l1GenesisHash: registry.l1GenesisHash,
-      address: registry.address,
-    },
-    pcr0Hash: registry.pcr0Hash,
-    manifest: { path: `${publicRoot}/releases/${sha256(manifestBytes)}.json`, sha256: sha256(manifestBytes) },
-  };
-  return { manifest, manifestBytes, discovery, discoveryBytes: jsonBytes(discovery) };
+  return { manifest, manifestBytes, manifestRef: manifestRef(manifestBytes) };
 }
 
-// A TeeRegistry has one discovery document: the release whose enclave it accepts.
-export function discoveryPath(discovery: Pick<PublicTeeDiscovery, 'teeRegistry'>): string {
-  const { l1ChainId } = discovery.teeRegistry;
-  requireValue(Number.isSafeInteger(l1ChainId) && l1ChainId > 0, 'invalid L1 chain ID');
-  const registry = stringField(discovery.teeRegistry.address, 'TeeRegistry address', address).toLowerCase();
-  return `${publicRoot}/registries/${l1ChainId}/${registry}/release.json`;
+// The content address of a public manifest.
+export function manifestRef(manifestBytes: Buffer): CatalogRef {
+  const digest = sha256(manifestBytes);
+  return { path: `${publicRoot}/releases/${digest}.json`, sha256: digest };
 }
 
 // Fails unless the TeeRegistry at `registry.address` is the deployed contract the facts describe, at a finalized block.
@@ -180,8 +162,6 @@ export async function preparePublicTeeArtifacts(args: string[]): Promise<void> {
   const host = parseHostRelease(fetchCatalogJson(sourceBucket, hostRef), environment.name);
   requireValue(hostRef.path === catalogPath(environment.name,
     `deployments/host/${host.hostReleaseId}/${hostRef.sha256}.json`), 'invalid host release path');
-  // An imported release is already public.
-  requireValue(!host.publicRelease, 'host release was imported from the public registry');
   const registry = factoryRegistry(factory);
   const release = publicTeeRelease(host, registry);
   await verifyPublicTeeRegistry(registry, rpcUrl);
@@ -196,8 +176,7 @@ export async function preparePublicTeeArtifacts(args: string[]): Promise<void> {
   requireEifMeasurements(path.join(blobsDirectory, host.eif.sha256), host.measurements);
 
   writeFileSync(path.join(output, 'manifest.json'), release.manifestBytes, { flag: 'wx' });
-  writeFileSync(path.join(output, 'release.json'), release.discoveryBytes, { flag: 'wx' });
-  console.log(JSON.stringify({ discoveryPath: discoveryPath(release.discovery), ...release.discovery }, null, 2));
+  console.log(JSON.stringify({ manifest: release.manifestRef }, null, 2));
 }
 
 function expectedBlob(value: unknown, filename: string): PublicBlob {
@@ -209,26 +188,18 @@ function expectedBlob(value: unknown, filename: string): PublicBlob {
 }
 
 export function checkPublicTeeStage(directory: string): {
-  manifestBytes: Buffer; discoveryBytes: Buffer; manifest: PublicTeeManifest;
-  discovery: PublicTeeDiscovery; blobs: PublicBlob[];
+  manifestBytes: Buffer; manifest: PublicTeeManifest; manifestRef: CatalogRef; blobs: PublicBlob[];
 } {
   const manifestBytes = readFileSync(path.join(directory, 'manifest.json'));
-  const discoveryBytes = readFileSync(path.join(directory, 'release.json'));
   const manifest = record(parseJson(manifestBytes, 'manifest.json'), 'public TEE manifest');
-  const discovery = record(parseJson(discoveryBytes, 'release.json'), 'public TEE discovery');
-  requireValue(manifest.schemaVersion === schemaVersion && discovery.schemaVersion === schemaVersion,
-    'unsupported public TEE schema');
+  requireValue(manifest.schemaVersion === schemaVersion, 'unsupported public TEE schema');
   const registry = record(manifest.teeRegistry, 'manifest TeeRegistry');
   const deployment = record(registry.deployment, 'manifest TeeRegistry deployment');
-  const discoveryRegistry = record(discovery.teeRegistry, 'discovery TeeRegistry');
   requireValue(Number.isSafeInteger(registry.l1ChainId) && Number(registry.l1ChainId) > 0, 'invalid TeeRegistry chain ID');
   requireValue(bytes32.test(String(registry.l1GenesisHash)) && address.test(String(registry.address)) &&
     address.test(String(registry.rollup)) && /^(0|[1-9][0-9]*)$/.test(String(registry.rollupVersion)) &&
     bytes32.test(String(registry.pcr0Hash)) && bytes32.test(String(deployment.codeHash)) &&
     /^[1-9][0-9]*$/.test(String(deployment.blockNumber)), 'invalid TeeRegistry identity');
-  requireValue(discoveryRegistry.l1ChainId === registry.l1ChainId &&
-    discoveryRegistry.l1GenesisHash === registry.l1GenesisHash && discoveryRegistry.address === registry.address &&
-    discovery.pcr0Hash === registry.pcr0Hash, 'discovery TeeRegistry differs from manifest');
   const measurements = record(manifest.measurements, 'measurements');
   requireValue(['PCR0', 'PCR1', 'PCR2'].every(pcr => hex96.test(String(measurements[pcr]))),
     'invalid EIF measurements');
@@ -238,10 +209,6 @@ export function checkPublicTeeStage(directory: string): {
   record(build.builder, 'manifest builder');
   requireValue(lower(String(registry.pcr0Hash)) === lower(pcr0Hash(String(measurements.PCR0))),
     'TeeRegistry PCR0 hash differs from manifest measurements');
-  const ref = record(discovery.manifest, 'discovery manifest');
-  const digest = sha256(manifestBytes);
-  requireValue(ref.path === `${publicRoot}/releases/${digest}.json` && ref.sha256 === digest,
-    'discovery manifest reference differs from manifest bytes');
   const artifacts = record(manifest.artifacts, 'manifest artifacts');
   const blobs = [
     expectedBlob(artifacts.eif, 'oxide.eif'),
@@ -253,8 +220,7 @@ export function checkPublicTeeStage(directory: string): {
       `staged ${item.filename} SHA256 mismatch`);
   }
   return {
-    manifestBytes, discoveryBytes, manifest: manifest as PublicTeeManifest,
-    discovery: discovery as PublicTeeDiscovery, blobs,
+    manifestBytes, manifest: manifest as PublicTeeManifest, manifestRef: manifestRef(manifestBytes), blobs,
   };
 }
 
@@ -273,11 +239,7 @@ function putImmutable(bucket: string, region: string, key: string, file: string,
     const downloaded = path.join(temporary, 'object');
     run('aws', ['s3api', 'get-object', '--bucket', bucket, '--key', key, '--region', region,
       '--no-cli-pager', downloaded]);
-    if (key.endsWith('/release.json')) {
-      requireValue(readFileSync(downloaded).equals(readFileSync(file)), 'TeeRegistry release document already names another release');
-    } else {
-      requireValue(fileSha256(downloaded) === digest, `public registry object differs: ${key}`);
-    }
+    requireValue(fileSha256(downloaded) === digest, `public registry object differs: ${key}`);
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
@@ -296,10 +258,7 @@ export function publishPublicTeeArtifacts(args: string[]): void {
     putImmutable(bucket, region, item.path, path.join(directory, 'blobs', item.sha256),
       'application/octet-stream', 'public, max-age=31536000, immutable');
   }
-  const manifestPath = stage.discovery.manifest.path;
-  putImmutable(bucket, region, manifestPath, path.join(directory, 'manifest.json'),
+  putImmutable(bucket, region, stage.manifestRef.path, path.join(directory, 'manifest.json'),
     'application/json', 'public, max-age=31536000, immutable');
-  putImmutable(bucket, region, discoveryPath(stage.discovery), path.join(directory, 'release.json'),
-    'application/json', 'no-cache, max-age=0');
-  console.log(JSON.stringify({ discoveryPath: discoveryPath(stage.discovery), ...stage.discovery }, null, 2));
+  console.log(JSON.stringify({ manifest: stage.manifestRef }, null, 2));
 }

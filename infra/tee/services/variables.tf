@@ -149,13 +149,11 @@ variable "releases" {
   }
 }
 
-# The bridge factory whose TeeRegistry the registrar registers enclaves on. Null for a fleet of releases imported from
-# the public TEE registry, which names its TeeRegistry itself.
+# The bridge factory whose TeeRegistry the registrar registers enclaves on.
 variable "bridge_factory" {
-  type    = object({ path = string, sha256 = string })
-  default = null
+  type = object({ path = string, sha256 = string })
   validation {
-    condition = var.bridge_factory == null || try(
+    condition = try(
       startswith(var.bridge_factory.path, "${var.catalog_prefix}deployments/bridge-factory/") &&
       can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?/[a-f0-9]{64}\\.json$", trimprefix(var.bridge_factory.path, "${var.catalog_prefix}deployments/bridge-factory/"))) &&
       length(split("/", trimprefix(var.bridge_factory.path, "${var.catalog_prefix}deployments/bridge-factory/"))[0]) <= 32 &&

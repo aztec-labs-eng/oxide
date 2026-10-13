@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { address, bytes32, cleanCommit, hex40, hex64, parseJson, record, requireValue, stringField } from '../lib/commands.js';
+import { cleanCommit, hex40, parseJson, record, requireValue, stringField } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
 import { type Measurements, bucketPattern, parseMeasurements } from '../lib/release_schema.js';
 import {
@@ -15,30 +15,11 @@ import {
   writeCatalogPointer,
 } from '../lib/s3_catalog_store.js';
 
-// The TeeRegistry on this environment's chain that a public release was published for, as the import verified it.
-export type PublicRegistry = {
-  l1ChainId: number;
-  address: string;
-  rollupVersion: string;
-  deployment: { blockNumber: string; codeHash: string };
-};
-
-// A release imported from the public TEE registry runs the enclave that a TeeRegistry deployed elsewhere accepts. The
-// release names that public release by content and the registry it was published for. Its host bundles are built
-// here, from `hostSourceCommit`.
-export type PublicReleaseSource = {
-  manifest: CatalogRef;
-  teeRegistry: PublicRegistry;
-  hostSourceCommit: string;
-};
-
 // The host release is an artifact, not a unit, and it depends on no unit. The enclave takes the bridge of each request
-// from the client, so one release serves every bridge whose TeeRegistry accepts its PCR0. An imported release has
-// `publicRelease`.
+// from the client, so one release serves every bridge whose TeeRegistry accepts its PCR0.
 export type HostRelease = {
   environment: string;
   hostReleaseId: string;
-  publicRelease?: PublicReleaseSource;
   sourceCommit: string;
   builder: Record<string, unknown>;
   dockerImageId: string;
@@ -73,7 +54,6 @@ export function parseHostRelease(value: unknown, environment: string): HostRelea
   return {
     environment,
     hostReleaseId,
-    ...(r.publicRelease === undefined ? {} : { publicRelease: parsePublicRelease(r.publicRelease) }),
     sourceCommit: stringField(r.sourceCommit, 'sourceCommit', hex40),
     builder: record(r.builder, 'builder'),
     dockerImageId: stringField(r.dockerImageId, 'dockerImageId', /^sha256:[a-f0-9]{64}$/),
@@ -81,34 +61,6 @@ export function parseHostRelease(value: unknown, environment: string): HostRelea
     measurements: parseMeasurements(r.measurements),
     hostRuntimeBundle,
     proxyBundle,
-  };
-}
-
-export function parsePublicRegistry(value: unknown, what: string): PublicRegistry {
-  const r = record(value, what);
-  const deployment = record(r.deployment, `${what}.deployment`);
-  requireValue(Number.isSafeInteger(r.l1ChainId) && (r.l1ChainId as number) > 0, `invalid ${what}.l1ChainId`);
-  return {
-    l1ChainId: r.l1ChainId as number,
-    address: stringField(r.address, `${what}.address`, address).toLowerCase(),
-    rollupVersion: stringField(r.rollupVersion, `${what}.rollupVersion`, /^(0|[1-9][0-9]*)$/),
-    deployment: {
-      blockNumber: stringField(deployment.blockNumber, `${what}.deployment.blockNumber`, /^[1-9][0-9]*$/),
-      codeHash: stringField(deployment.codeHash, `${what}.deployment.codeHash`, bytes32).toLowerCase(),
-    },
-  };
-}
-
-function parsePublicRelease(value: unknown): PublicReleaseSource {
-  const r = record(value, 'publicRelease');
-  const manifest = record(r.manifest, 'publicRelease.manifest');
-  const digest = stringField(manifest.sha256, 'publicRelease.manifest.sha256', hex64);
-  // The registry's own key: content addressed and the same in every environment, not a catalog path.
-  requireValue(manifest.path === `tee/v1/releases/${digest}.json`, 'invalid public release path');
-  return {
-    manifest: { path: manifest.path, sha256: digest },
-    teeRegistry: parsePublicRegistry(r.teeRegistry, 'publicRelease.teeRegistry'),
-    hostSourceCommit: stringField(r.hostSourceCommit, 'publicRelease.hostSourceCommit', hex40),
   };
 }
 
@@ -136,7 +88,6 @@ function publishedRelease(directory: string, bucket: string, environment: string
       fileSha256(path.join(directory, 'proxy.bundle')) === host.proxyBundle.sha256,
     'published host release holds other host bundles',
   );
-  requireValue(!host.publicRelease, 'published host release was imported from the public registry');
   return pointer.ref;
 }
 

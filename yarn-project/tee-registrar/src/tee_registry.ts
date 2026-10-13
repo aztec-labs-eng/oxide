@@ -47,7 +47,7 @@ const TeeAddedEvent = parseAbiItem(
 );
 const ZERO32 = `0x${'00'.repeat(32)}`;
 
-/** The TeeRegistry a fleet registers its enclaves on, from the fleet's bridge factory or imported release. */
+/** The TeeRegistry a fleet registers its enclaves on, from the fleet's bridge factory. */
 export interface TeeRegistryConfig {
   address: Address;
   /** The block that deployed the registry: no TEEAdded event is older. */

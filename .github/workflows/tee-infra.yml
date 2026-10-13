@@ -38,7 +38,7 @@ on:
         required: true
         type: string
       bridge_factory_reference:
-        description: Bridge factory {path,sha256}; required for a first deployment of a release built here
+        description: Bridge factory {path,sha256}; required for a first deployment
         required: false
         type: string
       host_reference:

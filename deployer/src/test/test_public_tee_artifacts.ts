@@ -13,7 +13,6 @@ import type { HostRelease } from '../tee/host_release.js';
 import {
   type RegistryFacts,
   checkPublicTeeStage,
-  discoveryPath,
   pcr0Hash,
   publicTeeRelease,
   verifyPublicTeeRegistry,
@@ -49,10 +48,8 @@ test('the public release has no source environment or private catalog path', () 
   const first = publicTeeRelease(host, registry);
   const second = publicTeeRelease({ ...host, environment: 'sky-staging', hostReleaseId: 'enc-different' }, registry);
   assert.deepEqual(first.manifestBytes, second.manifestBytes);
-  assert.deepEqual(first.discoveryBytes, second.discoveryBytes);
   assert.equal(first.manifest.artifacts.eif.path, `tee/v1/blobs/${digest(eif)}`);
-  assert.equal(first.discovery.manifest.path, `tee/v1/releases/${digest(first.manifestBytes)}.json`);
-  assert.equal(discoveryPath(first.discovery), `tee/v1/registries/${chain.chainId}/${teeRegistry}/release.json`);
+  assert.equal(first.manifestRef.path, `tee/v1/releases/${digest(first.manifestBytes)}.json`);
   assert.doesNotMatch(first.manifestBytes.toString(), /oxide-poc\/dev|sky-staging|sha256\//);
 });
 
@@ -106,7 +103,7 @@ test('TeeRegistry verification checks the deployed code, PCR0 hash and rollup ve
     blockNumber: '124' } }, url), /deployment is not finalized/);
 });
 
-test('public publication is idempotent and refuses a different TeeRegistry release', t => {
+test('public publication is idempotent and refuses different bytes at a published key', t => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'oxide-public-tee-test-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const catalog = fakeAws(directory);
@@ -121,7 +118,6 @@ exec "$(dirname "$0")/aws-real" "$@"
   const { host, registry } = fixture();
   const release = publicTeeRelease(host, registry);
   writeFileSync(path.join(stage, 'manifest.json'), release.manifestBytes);
-  writeFileSync(path.join(stage, 'release.json'), release.discoveryBytes);
   for (const bytes of [eif, runtime, proxy]) {
     writeFileSync(path.join(stage, 'blobs', digest(bytes)), bytes);
   }
@@ -130,20 +126,20 @@ exec "$(dirname "$0")/aws-real" "$@"
     { env: { ...process.env, ...catalog.env }, encoding: 'utf8' });
   const first = invoke();
   assert.equal(first.status, 0, first.stderr);
-  assert.deepEqual(JSON.parse(first.stdout).manifest, release.discovery.manifest);
-  assert.equal(catalog.keys().length, 5);
+  assert.deepEqual(JSON.parse(first.stdout).manifest, release.manifestRef);
+  assert.equal(catalog.keys().length, 4);
   const repeat = invoke();
   assert.equal(repeat.status, 0, repeat.stderr);
-  assert.equal(catalog.keys().length, 5);
+  assert.equal(catalog.keys().length, 4);
 
   const altered = Buffer.from('tampered EIF');
   writeFileSync(path.join(stage, 'blobs', digest(eif)), altered);
   assert.throws(() => checkPublicTeeStage(stage), /staged oxide.eif SHA256 mismatch/);
   writeFileSync(path.join(stage, 'blobs', digest(eif)), eif);
 
-  catalog.overwrite(discoveryPath(release.discovery), Buffer.from('{"wrong":"release"}\n'));
+  catalog.overwrite(release.manifestRef.path, Buffer.from('{"wrong":"release"}\n'));
   const conflict = invoke();
   assert.notEqual(conflict.status, 0);
-  assert.match(conflict.stderr, /TeeRegistry release document already names another release/);
+  assert.match(conflict.stderr, /public registry object differs/);
   assert.deepEqual(readFileSync(path.join(stage, 'manifest.json')), release.manifestBytes);
 });

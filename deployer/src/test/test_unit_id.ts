@@ -88,7 +88,6 @@ test('every literal copy of the ID and environment grammars matches the module',
     'infra/relayer/runtime/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
     'infra/resolver/foundation/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
     'infra/resolver/runtime/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
-    'tee-host/bin/boot-tee': { grammars: [anyUnit], length: true },
   };
   for (const [file, expected] of Object.entries(copies)) {
     const text = readFileSync(path.join(root, file), 'utf8');

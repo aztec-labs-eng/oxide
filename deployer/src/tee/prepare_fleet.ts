@@ -58,8 +58,7 @@ export function prepareFleet(args: string[]): void {
   if (stage === 'platform') {
     vars = common;
   } else if (stage === 'services') {
-    // Every host pool registers its enclaves on the fleet's one TeeRegistry: its bridge factory's, or for imported
-    // releases the registry they were published for.
+    // Every host pool registers its enclaves on the fleet's one TeeRegistry: its bridge factory's.
     const releases = [{ id: records.host.hostReleaseId, host_release: selection.host }];
     if (selection.previousHost && records.previousHost && process.env.TEE_RETAIN_PREVIOUS_HOST !== '0') {
       releases.push({ id: selection.previousHost.id, host_release: selection.previousHost.ref });

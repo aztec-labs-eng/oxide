@@ -229,21 +229,11 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
 
   const fleet = readRecord(store, fleetUnit, request.fleet);
   const fleetId = fleet.id;
-  if (fleet.requires.bridgeFactory) {
-    // The fleet depends on the bridge factory by identity, as the bridge does: any revision of the factory serves.
-    requireValue(
-      sameIdentity(fleet.requires.bridgeFactory, bridge.requires.bridgeFactory),
-      'fleet serves another bridge factory than the bridge',
-    );
-  } else {
-    // A fleet of releases imported from the public TEE registry is fixed to the TeeRegistry of its releases. It can
-    // serve this bridge only when that TeeRegistry is the bridge factory's.
-    const registry = fleet.teeRegistry;
-    requireValue(
-      registry && registry.l1ChainId === bridgeFactory.l1ChainId && equalHex(registry.address, bridgeFactory.teeRegistry),
-      'fleet registers enclaves on another TeeRegistry than the bridge factory',
-    );
-  }
+  // The fleet depends on the bridge factory by identity, as the bridge does: any revision of the factory serves.
+  requireValue(
+    sameIdentity(fleet.requires.bridgeFactory, bridge.requires.bridgeFactory),
+    'fleet serves another bridge factory than the bridge',
+  );
   requireCurrentRevision(
     store,
     fleetUnit,

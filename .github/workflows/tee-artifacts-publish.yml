@@ -95,8 +95,8 @@ jobs:
           printf '%s' "$HOST_RELEASE_REFERENCE" | jq -e '{path, sha256}' > "$RUNNER_TEMP/host-ref.json"
           node deployer/dist/cli.js prepare_public_tee_artifacts \
             "$RUNNER_TEMP/factory-ref.json" "$RUNNER_TEMP/host-ref.json" "$ENCLAVE_RELEASE_BUCKET" "$L1_RPC_URL" \
-            "$RUNNER_TEMP/tee-public-release"
-          echo "manifest_reference=$(jq -c .manifest "$RUNNER_TEMP/tee-public-release/release.json")" >> "$GITHUB_OUTPUT"
+            "$RUNNER_TEMP/tee-public-release" > "$RUNNER_TEMP/tee-public-prepared.json"
+          echo "manifest_reference=$(jq -c .manifest "$RUNNER_TEMP/tee-public-prepared.json")" >> "$GITHUB_OUTPUT"
 
       - name: Select the public registry account
         uses: aws-actions/configure-aws-credentials@v4
@@ -106,7 +106,7 @@ jobs:
           unset-current-credentials: true
           role-duration-seconds: 7200
 
-      - name: Publish verified bytes and TeeRegistry release document
+      - name: Publish verified bytes and manifest
         env:
           PUBLIC_BUCKET: ${{ vars.TEE_PUBLIC_REGISTRY_BUCKET }}
           PUBLIC_REGION: ${{ vars.TEE_PUBLIC_REGISTRY_REGION }}
@@ -123,7 +123,7 @@ jobs:
             cat "$RUNNER_TEMP/tee-public-result.json"
             echo '```'
             if [[ -n $PUBLIC_BASE_URL ]]; then
-              path=$(jq -r .discoveryPath "$RUNNER_TEMP/tee-public-result.json")
-              echo "Discovery: ${PUBLIC_BASE_URL%/}/$path"
+              path=$(jq -r .manifest.path "$RUNNER_TEMP/tee-public-result.json")
+              echo "Manifest: ${PUBLIC_BASE_URL%/}/$path"
             fi
           } >> "$GITHUB_STEP_SUMMARY"

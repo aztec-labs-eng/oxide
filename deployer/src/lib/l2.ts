@@ -35,16 +35,12 @@ export function aztecNodeUrlParameter(environment: string, rollupVersion: string
     : parameterPath(environment, undefined, 'AZTEC_NODE_URL');
 }
 
-// The L2 a unit revision serves: its own rollup version (bridge, bridge factory, channel), the TeeRegistry's of an
-// imported host release, or that of the bridge or bridge factory it requires.
+// The L2 a unit revision serves: its own rollup version (bridge, bridge factory, channel), or that of the bridge or
+// bridge factory it requires.
 export function revisionRollupVersion(bucket: string, environment: string, value: unknown, depth = 0): string {
   const ref = parseCatalogRef(value, environment, 'deployments/');
   const unit = record(fetchCatalogJson(bucket, ref), ref.path);
   if (typeof unit.rollupVersion === 'string') return stringField(unit.rollupVersion, 'rollup version', rollupVersionPattern);
-  if (unit.publicRelease !== undefined) {
-    const registry = record(record(unit.publicRelease, 'publicRelease').teeRegistry, 'publicRelease.teeRegistry');
-    return stringField(registry.rollupVersion, 'rollup version', rollupVersionPattern);
-  }
   const requires = record(unit.requires ?? {}, 'requires');
   const upstream = record(requires.bridge ?? requires.bridgeFactory ?? {}, 'requires.bridge');
   requireValue(depth === 0 && upstream.ref, `${ref.path} names no L2, no bridge and no bridge factory`);

@@ -66,7 +66,7 @@ test('host publisher combines artifacts once and reuses the same catalog record'
   const ref = JSON.parse(first.stdout);
   const host = JSON.parse(readFileSync(path.join(release, 'host-release.json'), 'utf8'));
   // A host release serves any bridge: it names none.
-  for (const field of ['requires', 'bridge', 'bridgeContext', 'publicRelease']) assert.equal(field in host, false, field);
+  for (const field of ['requires', 'bridge', 'bridgeContext']) assert.equal(field in host, false, field);
   assert.equal('amiId' in host, false);
   assert.equal(host.eif.sha256, hash(eif));
   assert.deepEqual(JSON.parse(publish().stdout), ref);

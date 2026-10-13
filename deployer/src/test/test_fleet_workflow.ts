@@ -162,7 +162,6 @@ test('first fleet uses exact records and only advances current after readiness',
   assert.equal(record.stage, 'ready');
   assert.equal(record.previous, null);
   assert.equal('bridge' in record, false);
-  assert.equal('teeRegistry' in record, false);
   assert.deepEqual(record.requires, {
     bridgeFactory: {
       kind: 'bridgeFactory',

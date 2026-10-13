@@ -12,7 +12,6 @@ data "aws_s3_object" "host" {
 }
 
 data "aws_s3_object" "bridge_factory" {
-  count         = var.bridge_factory == null ? 0 : 1
   bucket        = var.catalog_bucket
   key           = var.bridge_factory.path
   download_body = true
@@ -27,7 +26,7 @@ data "aws_s3_object" "bridge_factory" {
 locals {
   platform       = data.terraform_remote_state.platform.outputs
   domain_name    = "${var.fleet_id}.${var.domain}"
-  bridge_factory = var.bridge_factory == null ? null : jsondecode(base64decode(data.aws_s3_object.bridge_factory[0].body_base64))
+  bridge_factory = jsondecode(base64decode(data.aws_s3_object.bridge_factory.body_base64))
   hosts          = { for id, object in data.aws_s3_object.host : id => jsondecode(base64decode(object.body_base64)) }
   # Every release registers its enclaves on the fleet's one TeeRegistry.
   releases_json = jsonencode([for release in var.releases : {

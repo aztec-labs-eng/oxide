@@ -291,7 +291,7 @@ gh variable set TEE_PUBLIC_REGISTRY_REGION     --env <environment> --body <regio
 gh variable set TEE_PUBLIC_REGISTRY_BASE_URL   --env <environment> --body <cloudfront-url>   # optional
 ```
 
-Publish a host release with the **Publish public TEE artifacts** workflow. It takes the host release and the bridge factory whose TeeRegistry accepts its PCR0. It checks the TeeRegistry on L1 before it publishes.
+Publish a host release with the **Publish public TEE artifacts** workflow. It takes the host release and the bridge factory whose TeeRegistry accepts its PCR0. It checks the TeeRegistry on L1 before it publishes. It publishes the EIF, the host bundles and a manifest under `tee/v1/`, each at the address of its SHA256, and gives the manifest reference as its output.
 
 ## Next
 

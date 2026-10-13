@@ -55,25 +55,19 @@ resource "terraform_data" "namespace" {
       error_message = "Services fleet_id must match the selected platform state."
     }
     precondition {
-      # The TeeRegistry accepts one PCR0. A release built here has the PCR0 of the bridge factory whose TeeRegistry the
-      # registrar uses. An imported release names the TeeRegistry it was published for instead.
+      # The TeeRegistry accepts one PCR0. Each release has the PCR0 of the bridge factory whose TeeRegistry the
+      # registrar uses.
       condition = alltrue([for release in var.releases :
         try(local.hosts[release.id].hostReleaseId == release.id &&
-          local.hosts[release.id].environment == var.environment, false) && (
-          var.bridge_factory == null
-          ? try(lower(local.hosts[release.id].publicRelease.teeRegistry.address) == var.tee_registry.address &&
-            lower(local.hosts[release.id].publicRelease.teeRegistry.deployment.codeHash) == var.tee_registry.code_hash &&
-          local.hosts[release.id].publicRelease.teeRegistry.l1ChainId == var.tee_registry.l1_chain_id, false)
-          : try(!can(local.hosts[release.id].publicRelease) &&
-            local.bridge_factory.kind == "bridgeFactory" &&
-            local.bridge_factory.environment == var.environment &&
-            lower(local.bridge_factory.teeRegistry) == var.tee_registry.address &&
-            lower(local.bridge_factory.teeRegistryDeployment.codeHash) == var.tee_registry.code_hash &&
-            local.bridge_factory.l1ChainId == var.tee_registry.l1_chain_id &&
-          lower(local.bridge_factory.pcr0) == lower(local.hosts[release.id].measurements.PCR0), false)
-        )
+          local.hosts[release.id].environment == var.environment &&
+          local.bridge_factory.kind == "bridgeFactory" &&
+          local.bridge_factory.environment == var.environment &&
+          lower(local.bridge_factory.teeRegistry) == var.tee_registry.address &&
+          lower(local.bridge_factory.teeRegistryDeployment.codeHash) == var.tee_registry.code_hash &&
+          local.bridge_factory.l1ChainId == var.tee_registry.l1_chain_id &&
+        lower(local.bridge_factory.pcr0) == lower(local.hosts[release.id].measurements.PCR0), false)
       ])
-      error_message = "Each host release must have the PCR0 of the fleet's TeeRegistry, as its bridge factory or public release records it."
+      error_message = "Each host release must have the PCR0 of the fleet's bridge factory TeeRegistry."
     }
     precondition {
       condition     = var.registrar_desired_count == 0 || length(data.terraform_remote_state.platform.outputs.registrar_rpc_cidrs) > 0

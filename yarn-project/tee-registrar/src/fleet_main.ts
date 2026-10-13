@@ -33,7 +33,7 @@ interface PinnedObject {
   sha256: string;
 }
 // One host pool of the fleet. Every pool registers on the fleet's one TeeRegistry, which the deployer read from the
-// fleet's bridge factory, or from the imported host release.
+// fleet's bridge factory.
 interface ReleaseSource {
   id: string;
   asgName: string;
@@ -131,15 +131,8 @@ async function main(): Promise<void> {
       prefix,
     );
     const teeRegistry = registryConfig(source.teeRegistry);
-    const imported = hostRelease.publicRelease?.teeRegistry;
-    if (
-      hostRelease.hostReleaseId !== source.id ||
-      (imported &&
-        (imported.address.toLowerCase() !== teeRegistry.address ||
-          imported.l1ChainId !== teeRegistry.l1ChainId ||
-          imported.rollupVersion !== teeRegistry.rollupVersion))
-    ) {
-      throw new Error('host release and fleet TeeRegistry disagree');
+    if (hostRelease.hostReleaseId !== source.id) {
+      throw new Error('host release and fleet release ID disagree');
     }
     const first = [...releases.values()][0]?.teeRegistry;
     if (first && registryKey(first) !== registryKey(teeRegistry)) {
