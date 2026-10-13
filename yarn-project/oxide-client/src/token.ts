@@ -1,7 +1,4 @@
-import { NO_FROM } from '@aztec-labs/aztec.js/account';
 import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
-import { BatchCall } from '@aztec-labs/aztec.js/contracts';
-import { Fr } from '@aztec-labs/aztec.js/fields';
 import type { Wallet } from '@aztec-labs/aztec.js/wallet';
 import { CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS } from '@aztec-labs/constants';
 import type { ContractInstanceWithAddress } from '@aztec-labs/stdlib/contract';
@@ -13,13 +10,9 @@ import type { AztecNode } from '@aztec-labs/stdlib/interfaces/client';
 
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { TOKEN_UPDATE_DELAY } from '@oxide/oxide-lib/oxide_constants.gen.js';
-import {
-  type OxideTokenImmutables,
-  computeTokenImmutablesHash,
-  tokenImmutablesAbiArg,
-} from '@oxide/oxide-lib/token_immutables.js';
+import type { OxideTokenImmutables } from '@oxide/oxide-lib/token_immutables.js';
 
-import { predictOxideTokenInstanceOf, registerOxideTokenOf } from './token_registration.js';
+import { predictOxideTokenInstanceOf, publishOxideTokenOf, registerOxideTokenOf } from './token_registration.js';
 
 /** The token instance that `immutables` commit to. */
 export function predictOxideTokenInstance(immutables: OxideTokenImmutables): Promise<ContractInstanceWithAddress> {
@@ -50,15 +43,8 @@ export async function publishOxideToken(
   immutables: OxideTokenImmutables,
   from: AztecAddress,
 ): Promise<OxideTokenContract> {
-  const publish = OxideTokenContract.deploy(wallet, {
-    salt: Fr.ZERO,
-    immutablesHash: await computeTokenImmutablesHash(immutables),
-    universalDeploy: true,
-  });
-  const token = await publish.register();
-  await new BatchCall(wallet, [publish, token.methods.lock_update_delay()]).send({ from });
-  await token.methods.store_immutables(tokenImmutablesAbiArg(immutables)).simulate({ from: NO_FROM });
-  return token;
+  const token = await publishOxideTokenOf(wallet, OxideTokenContract.artifact, immutables, from);
+  return OxideTokenContract.at(token.address, wallet);
 }
 
 /** Whether the token's class-update delay is `TOKEN_UPDATE_DELAY`. */

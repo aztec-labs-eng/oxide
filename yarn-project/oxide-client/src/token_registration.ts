@@ -1,6 +1,6 @@
 import { NO_FROM } from '@aztec-labs/aztec.js/account';
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
-import { Contract } from '@aztec-labs/aztec.js/contracts';
+import { BatchCall, Contract } from '@aztec-labs/aztec.js/contracts';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import type { Wallet } from '@aztec-labs/aztec.js/wallet';
 import type { ContractArtifact } from '@aztec-labs/stdlib/abi';
@@ -47,6 +47,27 @@ export async function registerOxideTokenOf(
   }
   await wallet.registerContract(instance, artifact);
   const token = Contract.at(instance.address, artifact, wallet);
+  await token.methods.store_immutables(tokenImmutablesAbiArg(immutables)).simulate({ from: NO_FROM });
+  return token;
+}
+
+/**
+ * Publishes the token, locks its class-update delay, and stores its immutables, like {@link registerOxideTokenOf}.
+ * Pass the `OxideToken` artifact of the caller's bindings.
+ */
+export async function publishOxideTokenOf(
+  wallet: Wallet,
+  artifact: ContractArtifact,
+  immutables: OxideTokenImmutables,
+  from: AztecAddress,
+): Promise<Contract> {
+  const publish = Contract.deploy(wallet, artifact, [], undefined, {
+    salt: Fr.ZERO,
+    immutablesHash: await computeTokenImmutablesHash(immutables),
+    universalDeploy: true,
+  });
+  const token = await publish.register();
+  await new BatchCall(wallet, [publish, token.methods.lock_update_delay()]).send({ from });
   await token.methods.store_immutables(tokenImmutablesAbiArg(immutables)).simulate({ from: NO_FROM });
   return token;
 }
