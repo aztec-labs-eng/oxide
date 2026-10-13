@@ -38,19 +38,19 @@ describe('parseSourceList', () => {
   });
 
   it('accepts a source from the checkout, with no pin', () => {
-    const self = { id: 'self-migration', kind: 'inter-rollup', fromCheckout: true, portals: ['dai'] };
-    expect(parseSourceList(list(SOURCE, self)).sources).toEqual([SOURCE, self]);
+    const current = { id: 'current-code', kind: 'inter-rollup', fromCheckout: true, portals: ['dai'] };
+    expect(parseSourceList(list(SOURCE, current)).sources).toEqual([SOURCE, current]);
   });
 
   it('rejects a source from the checkout that names a pin', () => {
-    const self = {
-      id: 'self-migration',
+    const current = {
+      id: 'current-code',
       kind: 'inter-rollup',
       fromCheckout: true,
       portals: ['dai'],
       oxideCommit: 'a'.repeat(40),
     };
-    expect(() => parseSourceList(list(self))).toThrow(/malformed/);
+    expect(() => parseSourceList(list(current))).toThrow(/malformed/);
   });
 
   it('rejects a repeated source id', () => {
