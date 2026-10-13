@@ -19,7 +19,7 @@ A ninth kind, the **deployment** (`dep-`), ties the others together.
 
 Every unit has an ID: a prefix for its kind, then a tag, such as `brg-<tag>`. An ID is a lowercase DNS label of at most 32 characters. A deployment run takes one tag of 1 to 15 characters and gives every unit the default ID `<prefix>-<tag>`; each ID can be overridden. The bridge factory ID comes from the bridge seed, because many bridges share one factory. Relayers get their own IDs.
 
-A **host release** (`enc-`) is one enclave build: its image, its host bundle and its PCR0. It is not a unit and it has no links. A bridge factory names one host release in its seed, and its TeeRegistry accepts only that PCR0. A fleet can run any host release that has the same PCR0.
+A **host release** (`enc-`) is one enclave build: its image, its host bundle and its PCR0. It is not a unit and it has no links. A new bridge factory takes the host release of its Deploy Oxide run, and its TeeRegistry accepts only that PCR0. A fleet can run any host release that has the same PCR0.
 
 ## Records
 
@@ -36,7 +36,7 @@ are kept in the private catalog at
   changes nothing writes nothing.
 - **Some values are fixed.** Each unit has values that stay fixed for the life
   of its ID. A new value needs a new ID.
-- **Choices start in git.** Seed files hold values such as a bridge's rates and limits, or the host release of a bridge factory.
+- **Choices start in git.** Seed files hold values such as a bridge's rates and limits, or the L2 of a bridge factory.
 
 ## Links
 
@@ -122,7 +122,7 @@ The jobs and their order are in [Runbook: deploy Oxide](runbook-deploy-oxide.md#
 
 - **Enclave build:** the run builds the enclave and publishes a host release. No bridge is necessary for it.
 - **Bridge factory:** the run deploys the bridge factory that the bridge seed names. It skips this step when that factory already has a record.
-- **Bridge factory:** a new bridge factory deploys the TeeRegistry with the PCR0 of its seed's host release, with no approval step. The TeeRegistry accepts that PCR0 for the life of the factory, and enclave registration on it needs no approval. A PCR0 that no enclave gives shows at once: no enclave of the fleet can register.
+- **Bridge factory:** a new bridge factory deploys the TeeRegistry with the PCR0 of the run's host release, with no approval step. The TeeRegistry accepts that PCR0 for the life of the factory, and enclave registration on it needs no approval. A PCR0 that no enclave gives shows at once: no enclave of the fleet can register.
 - **Approve deployment:** a person approves the deployment before it is saved.
 - **Publication** stops the run early. `plan` deploys the units and checks the deployment but saves nothing. `entry` saves the deployment record without writing manifests. `manifest` does both. `plan` is not a dry run: units are deployed.
 - One run per environment at a time.

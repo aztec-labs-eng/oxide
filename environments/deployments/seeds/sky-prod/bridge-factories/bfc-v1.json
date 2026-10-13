@@ -1,6 +1,5 @@
 {
   "deployment": {
-    "rollupVersion": "PENDING_MAINNET_ROLLUP_VERSION",
-    "hostRelease": "PENDING_HOST_RELEASE_ID"
+    "rollupVersion": "PENDING_MAINNET_ROLLUP_VERSION"
   }
 }

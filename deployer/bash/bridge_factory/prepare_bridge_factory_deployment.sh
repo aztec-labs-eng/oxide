@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Turn one bridge factory's checked-in seed, its environment's chain and its host release into ignored deploy inputs
-# and job environment.
+# Turn one bridge factory's checked-in seed, its environment's chain and the host release of the deploy run into
+# ignored deploy inputs and job environment.
 set -euo pipefail
 
 cd "$(dirname "$0")/../../.."
@@ -8,6 +8,7 @@ cd "$(dirname "$0")/../../.."
 : "${BRIDGE_FACTORY_ID:?BRIDGE_FACTORY_ID is required}"
 : "${TARGET_ENVIRONMENT:?TARGET_ENVIRONMENT is required}"
 : "${BRIDGE_FACTORY_RELEASE_BUCKET:?BRIDGE_FACTORY_RELEASE_BUCKET is required to read the host release}"
+: "${HOST_RELEASE_REFERENCE:?HOST_RELEASE_REFERENCE is required: the host release whose PCR0 the TeeRegistry accepts}"
 
 [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]{0,14}[a-z0-9]$ ]] || {
   echo 'TARGET_ENVIRONMENT must be a 2-16 character lowercase DNS label' >&2

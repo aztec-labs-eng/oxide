@@ -12,11 +12,10 @@ on:
       bridge_factory_id:
         required: true
         type: string
-      expected_host_pcr0:
-        description: The PCR0 of the host release that the calling run built. The seed's host release must have it.
-        required: false
+      host_release_reference:
+        description: Host release {path,sha256} that the calling run built; the TeeRegistry accepts its PCR0
+        required: true
         type: string
-        default: ''
   workflow_dispatch:
     inputs:
       environment:
@@ -27,11 +26,10 @@ on:
         description: Bridge factory ID, for example bfc-v1; its seed is environments/deployments/seeds/<environment>/bridge-factories/<bridge_factory_id>.json
         required: true
         type: string
-      expected_host_pcr0:
-        description: Optional PCR0 that the seed's host release must have
-        required: false
+      host_release_reference:
+        description: Host release {path,sha256} whose PCR0 the TeeRegistry accepts for the life of the factory
+        required: true
         type: string
-        default: ''
 
 permissions:
   contents: read
@@ -42,7 +40,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # The TeeRegistry accepts only the PCR0 of the seed's host release, for the life of the factory. A PCR0 that no
+  # The TeeRegistry accepts only the PCR0 of the given host release, for the life of the factory. A PCR0 that no
   # enclave gives makes a registry that no enclave can register on, which shows at once when the fleet starts.
   deploy:
     outputs:
@@ -55,7 +53,7 @@ jobs:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       BRIDGE_FACTORY_ID: ${{ inputs.bridge_factory_id }}
       UNIT_ID: ${{ inputs.bridge_factory_id }}
-      EXPECTED_HOST_PCR0: ${{ inputs.expected_host_pcr0 }}
+      HOST_RELEASE_REFERENCE: ${{ inputs.host_release_reference }}
     steps:
       - uses: actions/checkout@v4
         with:

@@ -12,7 +12,6 @@ import {
   bridgeFactorySeedSha256,
   parseBridgeFactorySeedDocument,
 } from '../bridge_factory/parse_bridge_factory_seed.js';
-import { requireExpectedHostPcr0 } from '../bridge_factory/prepare_bridge_factory_inputs.js';
 import { root } from '../lib/commands.js';
 import { pcr0Hash } from '../lib/release_schema.js';
 import { fakeAws, hostPcr0, hostRelease, l2, memoryStore, onChain, proof } from './fixtures.js';
@@ -21,7 +20,7 @@ const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
 const bucket = 'oxide-releases-dev-test';
 const factoryPrefix = 'oxide-poc/dev/deployments/bridge-factory/bfc-test/';
 const seedsRoot = path.join(root, 'environments/deployments/seeds');
-const seedDocument = { deployment: { rollupVersion: l2.rollupVersion, hostRelease: 'enc-test' } };
+const seedDocument = { deployment: { rollupVersion: l2.rollupVersion } };
 // The CLI reads the fixture seed from a temporary seeds directory, so the test does not write into the source tree.
 const fixtureSeeds = mkdtempSync(path.join(os.tmpdir(), 'oxide-bridge-factory-seeds-'));
 mkdirSync(path.join(fixtureSeeds, 'dev/bridge-factories'), { recursive: true });
@@ -37,7 +36,7 @@ else if (command !== 'status' && command !== 'check-ignore') process.exit(2);
 `;
 const pin = (digit: string) => ({ address: `0x${digit.repeat(40)}`, codeHash: `0x${digit.repeat(64)}` });
 
-test('a bridge factory seed names its L2 and host release, and may pin the attestation contracts', () => {
+test('a bridge factory seed names its L2, and may pin the attestation contracts', () => {
   const document = parseBridgeFactorySeedDocument(seedDocument);
   assert.deepEqual(document, seedDocument);
   assert.equal(bridgeFactorySeedBytes(document).toString(), `${JSON.stringify(seedDocument.deployment, null, 2)}\n`);
@@ -51,8 +50,8 @@ test('a bridge factory seed names its L2 and host release, and may pin the attes
     /bridge factory seed has fields it must not carry: owner/,
   );
   assert.throws(
-    () => parseBridgeFactorySeedDocument({ deployment: { ...seedDocument.deployment, hostRelease: 'PENDING' } }),
-    /invalid hostRelease/,
+    () => parseBridgeFactorySeedDocument({ deployment: { ...seedDocument.deployment, hostRelease: 'enc-test' } }),
+    /must not name a host release; the deploy takes the host release that its run built/,
   );
   assert.throws(
     () => parseBridgeFactorySeedDocument({ ...seedDocument, policies: {} }),
@@ -92,21 +91,6 @@ test('the PCR0 hash is keccak256 of the PCR0 bytes and refuses a debug enclave',
   assert.equal(pcr0Hash(hostPcr0), pcr0Hash(hostPcr0.toLowerCase()));
   assert.throws(() => pcr0Hash('0'.repeat(96)), /debug mode/);
   assert.throws(() => pcr0Hash('ab'), /invalid PCR0/);
-});
-
-test("a new bridge factory deploys only when the seed's host release has the PCR0 that the run built", () => {
-  const host = {
-    ref: { path: 'p', sha256: '0'.repeat(64) },
-    pcr0: hostPcr0.toLowerCase(),
-    pcr0Hash: pcr0Hash(hostPcr0),
-  };
-  const seed = path.join(seedsRoot, 'dev/bridge-factories/bfc-v1.json');
-  requireExpectedHostPcr0(host, 'enc-test', seed, hostPcr0.toUpperCase());
-  assert.throws(
-    () => requireExpectedHostPcr0(host, 'enc-test', seed, 'cd'.repeat(48)),
-    /host release enc-test has PCR0 .*Set hostRelease in .*dev\/bridge-factories\/bfc-v1\.json/,
-  );
-  assert.throws(() => requireExpectedHostPcr0(host, 'enc-test', seed, 'ab'), /invalid EXPECTED_HOST_PCR0/);
 });
 
 function fixture(t: { after(fn: () => void): void }) {
@@ -230,13 +214,13 @@ test('a bridge factory publishes one revision, and every value of it is fixed', 
   assert.deepEqual(JSON.parse(readFileSync(fetched, 'utf8')), published);
 });
 
-test('a host release with another PCR0 than the seed release is refused', t => {
+test('a receipt whose PCR0 differs from its host release is refused', t => {
   const { catalog, publish, facts } = fixture(t);
   const otherPcr0 = 'CD'.repeat(48);
   const otherHost = catalog.add('deployments/host/enc-test', hostRelease('enc-test', { pcr0: otherPcr0 }));
   const result = publish({ ...facts, hostRelease: otherHost }, facts.sourceCommit);
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /names another host release than its seed/);
+  assert.match(result.stderr, /bridge factory PCR0 differs from its host release/);
 });
 
 test('a bridge factory plan for a deployed factory must reuse everything', t => {

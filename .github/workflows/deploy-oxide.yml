@@ -184,8 +184,8 @@ jobs:
       environment: ${{ inputs.environment }}
 
   # A bridge factory is fixed for the life of its ID. When it already has a revision with the host release PCR0, the
-  # run reuses it; another PCR0 needs a new bridge factory ID. When it has no revision, bridge_factory deploys it only
-  # if the seed's host release has the host release PCR0.
+  # run reuses it; another PCR0 needs a new bridge factory ID. When it has no revision, bridge_factory deploys it with
+  # the host release of this run.
   bridge_factory_status:
     name: Find the current bridge factory
     needs: host_release
@@ -260,8 +260,8 @@ jobs:
     with:
       environment: ${{ inputs.environment }}
       bridge_factory_id: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
-      # The seed's host release must be the host release that this run built.
-      expected_host_pcr0: ${{ needs.host_release.outputs.pcr0 }}
+      # A new bridge factory accepts the PCR0 of the host release that this run built.
+      host_release_reference: ${{ needs.host_release.outputs.ref }}
 
   bridge:
     name: Deploy bridge contracts and L2 token

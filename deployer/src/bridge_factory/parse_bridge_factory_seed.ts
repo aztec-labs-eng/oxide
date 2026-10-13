@@ -7,14 +7,10 @@ import { sha256 } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
 
 const decimal = /^(0|[1-9][0-9]*)$/;
-// The host release ID grammar of deployer/src/tee/host_release.ts.
-export const hostReleaseIdPattern = /^enc-[a-z0-9-]{1,27}$/;
 
 export type BridgeFactorySeed = {
   // The L2 every bridge of the factory serves: a rollup version the environment's Aztec Registry knows.
   rollupVersion: string;
-  // The host release whose enclave measurement (PCR0) the TeeRegistry accepts.
-  hostRelease: string;
   // Omitted: the factory deploys its own CertManager and NitroValidator. When set, the TeeRegistry uses these
   // already-deployed ones instead; the NitroValidator must point at the pinned CertManager.
   teeAttestation?: {
@@ -39,15 +35,18 @@ function teeAttestation(value: unknown): NonNullable<BridgeFactorySeed['teeAttes
 
 export function parseBridgeFactorySeed(value: unknown): BridgeFactorySeed {
   const seed = record(value, 'bridge factory seed');
-  const fields = ['rollupVersion', 'hostRelease', 'teeAttestation'];
+  requireValue(
+    !('hostRelease' in seed),
+    'bridge factory seed must not name a host release; the deploy takes the host release that its run built',
+  );
+  const fields = ['rollupVersion', 'teeAttestation'];
   const unknown = Object.keys(seed).filter(key => !fields.includes(key));
   // The L1 and Registry belong to the environment, the rollup comes from the Registry, the PCR0 comes from the host
-  // release, and the owner is the environment's Portal owner.
+  // release of the deploy run, and the owner is the environment's Portal owner.
   requireValue(unknown.length === 0, `bridge factory seed has fields it must not carry: ${unknown.join(', ')}`);
   const tee = seed.teeAttestation === undefined ? undefined : teeAttestation(seed.teeAttestation);
   return {
     rollupVersion: stringField(seed.rollupVersion, 'rollupVersion', decimal),
-    hostRelease: stringField(seed.hostRelease, 'hostRelease', hostReleaseIdPattern),
     ...(tee === undefined ? {} : { teeAttestation: tee }),
   };
 }

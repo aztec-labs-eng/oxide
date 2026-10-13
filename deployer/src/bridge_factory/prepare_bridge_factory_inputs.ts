@@ -3,20 +3,18 @@ import path from 'node:path';
 
 import {
   address,
-  hex96,
   output,
   parseJson,
   record,
   requireIgnoredOutput,
   requireValue,
-  root,
   stringField,
 } from '../lib/commands.js';
 import { environmentChain, environmentName } from '../lib/environment.js';
 import { registryL2 } from '../lib/l2.js';
 import { oxideConstant } from '../lib/oxide_constants.js';
 import { bucketPattern, parseMeasurements, pcr0Hash } from '../lib/release_schema.js';
-import { type CatalogRef, fetchCatalogJson, readCatalogPointer } from '../lib/s3_catalog_store.js';
+import { type CatalogRef, catalogPath, fetchCatalogJson, parseCatalogRef } from '../lib/s3_catalog_store.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import {
   bridgeFactorySeedFile,
@@ -26,40 +24,24 @@ import {
 
 export type HostMeasurement = { ref: CatalogRef; pcr0: string; pcr0Hash: string };
 
-// The current revision of host release `id` and the PCR0 it measures. A bridge factory pins the revision by
-// reference and the measurement by value: the host release is an artifact, not a unit.
-export function hostMeasurement(bucket: string, environment: string, id: string): HostMeasurement {
-  const pointer = readCatalogPointer(bucket, environment, `deployments/host/${id}/current.json`, `deployments/host/${id}/`);
-  requireValue(pointer, `host release ${id} is not published in ${environment}`);
-  const host = record(fetchCatalogJson(bucket, pointer.ref), 'host release');
+// The PCR0 of the host release revision `value` names. A bridge factory pins the revision by reference and the
+// measurement by value: the host release is an artifact, not a unit.
+export function hostMeasurement(bucket: string, environment: string, value: unknown): HostMeasurement {
+  const ref = parseCatalogRef(value, environment, 'deployments/host/');
+  const host = record(fetchCatalogJson(bucket, ref), 'host release');
   requireValue(host.environment === environment, 'host release belongs to another environment');
-  requireValue(host.hostReleaseId === id, `host release pointer of ${id} names another release`);
-  const pcr0 = parseMeasurements(host.measurements).PCR0.toLowerCase();
-  return { ref: pointer.ref, pcr0, pcr0Hash: pcr0Hash(pcr0) };
-}
-
-// Fails unless the seed's host release measures `expectedPcr0`, the PCR0 of the host release that this run built. A
-// deploy fixes the PCR0 of the TeeRegistry for the life of the factory, so a seed that names an older host release
-// must not deploy.
-export function requireExpectedHostPcr0(
-  host: HostMeasurement,
-  hostRelease: string,
-  seedFile: string,
-  expectedPcr0: string,
-): void {
-  const expected = stringField(expectedPcr0, 'EXPECTED_HOST_PCR0', hex96).toLowerCase();
   requireValue(
-    host.pcr0 === expected,
-    `the seed's host release ${hostRelease} has PCR0 ${host.pcr0}, but this run built a host release with PCR0 ` +
-      `${expected}. Set hostRelease in ${path.relative(root, seedFile)} to the host release that this run published.`,
+    ref.path === catalogPath(environment, `deployments/host/${String(host.hostReleaseId)}/${ref.sha256}.json`),
+    'host release reference is not a host release revision',
   );
+  const pcr0 = parseMeasurements(host.measurements).PCR0.toLowerCase();
+  return { ref, pcr0, pcr0Hash: pcr0Hash(pcr0) };
 }
 
 // prepare_bridge_factory_inputs BRIDGE_FACTORY_ID ENVIRONMENT OUTPUT_FILE RELEASES_BUCKET: writes the Etherplan
 // variables of one bridge factory and prints its deploy inputs. The inputs are the environment's L1 and Registry
 // from environments/profiles/<environment>.json, the factory's seed, the rollup the Registry knows for the seed's
-// rollup version, and the PCR0 of the seed's host release. When EXPECTED_HOST_PCR0 is set, the PCR0 of the seed's host
-// release must be equal to it.
+// rollup version, and the PCR0 of the host release in HOST_RELEASE_REFERENCE: the release that the deploy run built.
 export function prepareBridgeFactoryInputs(args: string[]): void {
   const [idArg, environment, outputFile, bucket, ...extra] = args;
   requireValue(
@@ -79,10 +61,8 @@ export function prepareBridgeFactoryInputs(args: string[]): void {
   const seedFile = bridgeFactorySeedFile(environment, id);
   const document = parseBridgeFactorySeedDocument(parseJson(readFileSync(seedFile), 'bridge factory seed'));
   const seed = document.deployment;
-  const host = hostMeasurement(bucket, environment, seed.hostRelease);
-  if (process.env.EXPECTED_HOST_PCR0) {
-    requireExpectedHostPcr0(host, seed.hostRelease, seedFile, process.env.EXPECTED_HOST_PCR0);
-  }
+  const hostReference = stringField(process.env.HOST_RELEASE_REFERENCE, 'HOST_RELEASE_REFERENCE');
+  const host = hostMeasurement(bucket, environment, parseJson(hostReference, 'HOST_RELEASE_REFERENCE'));
   const chain = environmentChain(environment);
   const l2 = registryL2(chain.registryAddress, seed.rollupVersion);
   const owner = stringField(process.env.PORTAL_OWNER, 'PORTAL_OWNER', address);

@@ -259,12 +259,8 @@ export function publishBridgeFactory(args: string[]): void {
   );
   const seed = parseBridgeFactorySeed(parseJson(remoteSeed, 'bridge factory seed'));
   requireValue(facts.rollupVersion === seed.rollupVersion, 'bridge factory receipt rollup version differs from its seed');
-  // The TeeRegistry accepts the PCR0 of the seed's host release, so the receipt must name that release.
-  const host = hostMeasurement(bucket, environment, seed.hostRelease);
-  requireValue(
-    host.ref.path === facts.hostRelease.path && host.ref.sha256 === facts.hostRelease.sha256,
-    'bridge factory receipt names another host release than its seed',
-  );
+  // The TeeRegistry accepts the PCR0 of the host release that the receipt names.
+  const host = hostMeasurement(bucket, environment, facts.hostRelease);
   requireValue(facts.pcr0.toLowerCase() === host.pcr0, 'bridge factory PCR0 differs from its host release');
   requireValue(facts.pcr0Hash.toLowerCase() === pcr0Hash(facts.pcr0), 'bridge factory PCR0 hash differs from its PCR0');
   const { stage: _stage, environment: _environment, bridgeFactoryId, ...body } = facts;

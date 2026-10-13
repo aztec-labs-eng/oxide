@@ -9,7 +9,7 @@ deposit smoke test.
 
 ```text
 [ ] Deployment setup is done and the seeds are on main
-[ ] The bridge seed's bridge factory has a seed whose hostRelease is a published host release
+[ ] The bridge seed's bridge factory has a seed
 [ ] L1 deployer, Portal owner and operations funder hold enough ETH
 [ ] oxide-app: the name owner holds the underlying token for the smoke test
       registrationMin + registrationFee + registrationDepositFee   always
@@ -83,7 +83,7 @@ flowchart LR
   save --> pub[Publish manifests]
 ```
 
-The bridge factory step deploys the factory that the bridge seed names. It is skipped, with its approval, when that factory already has a record. A new factory deploys its TeeRegistry with the PCR0 of the host release in its seed. The enclave build of the run must have the same PCR0, or the fleet step fails.
+The bridge factory step deploys the factory that the bridge seed names. It is skipped when that factory already has a record with the PCR0 of the run's enclave build; a record with another PCR0 stops the run. A new factory deploys its TeeRegistry with the PCR0 of the host release that the run built.
 
 An `oxide-bridge` run skips accounts, name-core and the resolver.
 

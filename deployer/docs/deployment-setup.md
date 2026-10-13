@@ -42,7 +42,7 @@ aws s3 ls "s3://$RELEASE_BUCKET/<catalogPrefix>deployments/entry/"
 
 A bridge factory holds the contracts that every bridge of one enclave image, one Portal code and one L2 shares. Use the environment's current bridge factory when the enclave, the Portal code, the token code and the L2 did not change. Otherwise write a new one; see [Changing a deployment](changing-a-deployment.md#enclave-code-portal-code-or-token-code).
 
-A new bridge factory needs a published host release. Run `tee-release.yml` and read its host release ID (`enc-…`) in the summary. Then write the seed:
+A new bridge factory takes the host release that the Deploy Oxide run builds: its TeeRegistry accepts the PCR0 of that enclave build. The seed does not name it. Write the seed:
 
 ```sh
 cd environments/deployments/seeds/<environment>/bridge-factories
@@ -53,8 +53,7 @@ $EDITOR bfc-<name>.json
 {
   // Every value is fixed for the life of the bridge factory ID.
   "deployment": {
-    "rollupVersion": "<rollup-version>",   // the L2; the environment's Aztec Registry must know it
-    "hostRelease": "enc-…"                 // its PCR0 is the only one the TeeRegistry accepts
+    "rollupVersion": "<rollup-version>"    // the L2; the environment's Aztec Registry must know it
     // "teeAttestation": { … }             optional: reuse deployed CertManager and NitroValidator
   }
 }

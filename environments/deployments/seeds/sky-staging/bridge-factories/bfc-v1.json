@@ -1,7 +1,6 @@
 {
   "deployment": {
     "rollupVersion": "4248422647",
-    "hostRelease": "PENDING_HOST_RELEASE_ID",
     "teeAttestation": {
       "certManager": {
         "address": "0xdfe52FD98aa0Cc8Ce7778a2b00ac7B7Dc9595875",

@@ -170,19 +170,18 @@ A bridge factory's TeeRegistry accepts one PCR0 for its full life. Its PortalFac
 
 ```yaml
 new ID:
-  bfc-v1: bfc-v2                   # new seed file; its hostRelease is the new enclave build
+  bfc-v1: bfc-v2                   # new seed file; it takes the enclave build of its first run
   brg-dai001: brg-dai002           # new seed file; "bridgeFactory": "bfc-v2"
   flt-dai001: flt-dai002
   dep-dai001: dep-dai002
-new build: enclave                 # a new host release; a person approves its PCR0 on the bridge factory deploy
+new build: enclave                 # a new host release; the new TeeRegistry accepts its PCR0
 new record: [nc-zkmon, rop-zkmon]  # they follow the new bridge
 unchanged: [chn-dai001, acc-zkmon, rly-dai]
 refused: moving flt-dai001 or dep-dai001 onto bfc-v2
 ```
 
-1. Build the new enclave. Run `tee-release.yml` and read the host release ID (`enc-…`) in its summary.
-2. Write `environments/deployments/seeds/<environment>/bridge-factories/bfc-v2.json` with that `hostRelease`, and a bridge seed for each bridge with `"bridgeFactory": "bfc-v2"`. Merge them to `main`.
-3. Run Deploy Oxide with a new tag for each bridge. The first run deploys `bfc-v2` and waits for the PCR0 approval. The other runs reuse it.
+1. Write `environments/deployments/seeds/<environment>/bridge-factories/bfc-v2.json`, and a bridge seed for each bridge with `"bridgeFactory": "bfc-v2"`. Merge them to `main` with the new enclave code.
+2. Run Deploy Oxide with a new tag for each bridge. The first run builds the new enclave and deploys `bfc-v2` with its PCR0. The other runs reuse `bfc-v2` while their enclave build has the same PCR0.
 
 Users move their funds from the old bridges to the new ones. The old bridge factory, its bridges and its fleet stay live until you remove them from the manifests.
 
