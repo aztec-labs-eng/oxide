@@ -7,7 +7,8 @@
 //
 // One message is one line of JSON. The host writes requests to the runner's stdin. The runner writes responses to
 // file descriptor 3, so its logs on stdout and stderr never mix with the protocol. Both sides parse every message with
-// the strict schemas below and reject an unknown version, method or field.
+// the schemas below and reject an unknown version or method. Params reject an unknown field. Results drop one, so a
+// newer runner can add a result field that an older host does not read.
 import { z } from 'zod';
 
 /** The protocol versions that this copy of the library speaks. A version leaves this list only with its last source. */
@@ -52,14 +53,37 @@ export type ReadPath = (typeof READ_PATHS)[number];
 
 const recoveryKind = z.enum(RECOVERY_KINDS);
 
-const portalEntry = z.strictObject({
+const portalEntry = z.object({
   label,
   portal: l1Address,
   underlying: l1Address,
   l2Token: bytes32,
+  /** The executor that a refund or a withdrawal of this portal pays out through. A wallet names it in its calls. */
+  plainWithdrawalExecutor: l1Address.optional(),
 });
 
-const operation = z.strictObject({
+const point = z.strictObject({ x: bytes32, y: bytes32 });
+
+/** The public keys of a TEE signer: its secp256k1 signing key and its P-256 encryption key. */
+const teePublicKeys = z.strictObject({ publicKey: point, encryptionPublicKey: point });
+
+/** A portal that `start` deploys, and what the host supplies for it. */
+const portalSpec = z.strictObject({
+  label,
+  /**
+   * An existing L1 token to use as the underlying in place of a new test token. The token's `owner()` must be able to
+   * add a minter, as with Aztec's `TestERC20`. The runner impersonates that owner on anvil and adds its own L1 account
+   * as a minter.
+   */
+  underlying: l1Address.optional(),
+  /**
+   * The public keys of TEE signers that the host holds. The runner registers each one on the portal beside its own
+   * signer, with an attestation from its test cert chain. A host signer can then sign the refunds of an outside owner.
+   */
+  teeSigners: z.array(teePublicKeys).min(1).max(4).optional(),
+});
+
+const operation = z.object({
   target: l1Address,
   payoutToken: l1Address,
   calldata: hexData,
@@ -70,7 +94,7 @@ export const PROTOCOL_V1 = {
   /** The runner answers with the commit and toolchain it was built from and what it can do. */
   hello: {
     params: z.strictObject({}),
-    result: z.strictObject({
+    result: z.object({
       protocol: z.literal(1),
       oxideCommit: commit,
       aztecVersion: z.string().min(1).max(64),
@@ -83,25 +107,31 @@ export const PROTOCOL_V1 = {
   },
   /**
    * Boots the source rollup on the host's L1 and deploys the source deployment with the named portals. The result is
-   * what the source's manifest entry publishes.
+   * what the source's manifest entry publishes, and the JSON-RPC URL of the source node. The runner serves that URL
+   * until the node stops.
    */
   start: {
     params: z.strictObject({
       l1RpcUrl: z.url({ protocol: /^https?$/ }),
       l1ChainId: uint,
-      portals: z.array(label).min(1).max(8),
+      portals: z.array(portalSpec).min(1).max(8),
     }),
-    result: z.strictObject({
+    result: z.object({
       rollupVersion: uint,
       rollup: l1Address,
       registry: l1Address,
       portals: z.array(portalEntry).min(1).max(8),
+      nodeUrl: z.url({ protocol: /^https?$/ }).optional(),
     }),
   },
   /**
    * Gives each scenario's owner funds in the state that its recovery flow recovers from. A frozen-notes scenario gives
    * its owner settled notes, more than one proof can hold if the host asks. A withdrawal scenario burns
    * the funds to `recipient` with `relayerTip` for whoever settles it, and nobody finalizes it.
+   *
+   * A scenario that names an `owner` gives the funds to that Aztec address, which the runner holds no keys for. Its
+   * owner finds and recovers the funds with its own wallet, so the runner does not discover or recover them. A
+   * withdrawal scenario cannot name an owner: only its owner can burn the funds.
    */
   seed: {
     params: z.strictObject({
@@ -115,12 +145,14 @@ export const PROTOCOL_V1 = {
               amount: uint,
               /** The owner receives `amount` as this many notes, in as many transfers. */
               notes: z.number().int().min(1).max(64),
+              owner: bytes32.optional(),
             }),
             z.strictObject({
               id: label,
               portal: label,
               recovery: z.enum(['frozen-deposit', 'unprocessed-deposit']),
               amount: uint,
+              owner: bytes32.optional(),
             }),
             z.strictObject({
               id: label,
@@ -135,14 +167,23 @@ export const PROTOCOL_V1 = {
         .min(1)
         .max(32),
     }),
-    result: z.strictObject({
-      scenarios: z.array(z.strictObject({ id: label, owner: bytes32 })).max(32),
+    result: z.object({
+      scenarios: z
+        .array(
+          z.object({
+            id: label,
+            owner: bytes32,
+            /** For a frozen-notes scenario: the Aztec address that sent the notes. A wallet registers it to find them. */
+            sender: bytes32.optional(),
+          }),
+        )
+        .max(32),
     }),
   },
   /** Freezes the portal from an L1 account that is not its owner. It succeeds only after the canonical rollup changes. */
   freeze: {
     params: z.strictObject({ portal: label }),
-    result: z.strictObject({
+    result: z.object({
       frozenBy: l1Address,
       txHash: bytes32,
       checkpointNumber: uint,
@@ -154,12 +195,18 @@ export const PROTOCOL_V1 = {
    * read of the frozen chain from `readFrom`. With `live-node`, the node keeps running and answers every later read.
    * With `snapshot`, the runner captures a snapshot of the frozen chain, stops the node, verifies the snapshot, and
    * serves it. Either way, the frozen chain must hold the archive that every frozen portal stored at the freeze.
+   * `frozenChain.url` is where a wallet reads the frozen chain: the node JSON-RPC URL with `live-node`, and the
+   * snapshot server URL with `snapshot`. The runner does not discover the notes of an outside owner.
    */
   capture: {
     params: z.strictObject({ readFrom: z.enum(READ_PATHS) }),
-    result: z.strictObject({
-      frozenChain: z.strictObject({ archiveRoot: bytes32, checkpointNumber: uint }),
-      discovered: z.array(z.strictObject({ id: label, noteCount: z.number().int().nonnegative(), amount: uint })),
+    result: z.object({
+      frozenChain: z.object({
+        archiveRoot: bytes32,
+        checkpointNumber: uint,
+        url: z.url({ protocol: /^https?$/ }).optional(),
+      }),
+      discovered: z.array(z.object({ id: label, noteCount: z.number().int().nonnegative(), amount: uint })),
     }),
   },
   /**
@@ -168,10 +215,10 @@ export const PROTOCOL_V1 = {
    */
   detectWithdrawals: {
     params: z.strictObject({}),
-    result: z.strictObject({
+    result: z.object({
       withdrawals: z
         .array(
-          z.strictObject({
+          z.object({
             portal: label,
             txHash: bytes32,
             amount: uint,
@@ -187,11 +234,12 @@ export const PROTOCOL_V1 = {
    * Builds the L1 operations that recover one scenario's funds to `recipient`: one for each proof, when the funds need
    * more than one. Each operation pays `relayerTip` to `tipRecipient`. For a withdrawal, `recipient` and
    * `relayerTip` must be what the burn committed to. The runner proves with real proofs and reports what it
-   * encoded, so the host can check that both sides agree on the destination.
+   * encoded, so the host can check that both sides agree on the destination. The runner refuses a scenario that
+   * names an outside owner.
    */
   buildRecovery: {
     params: z.strictObject({ id: label, recipient: l1Address, relayerTip: uint, tipRecipient: l1Address }),
-    result: z.strictObject({
+    result: z.object({
       operations: z.array(operation).min(1).max(16),
       recovery: recoveryKind,
       amount: uint,
@@ -203,7 +251,7 @@ export const PROTOCOL_V1 = {
   /** Stops every process and server of the runner. The runner then exits with code 0. */
   shutdown: {
     params: z.strictObject({}),
-    result: z.strictObject({}),
+    result: z.object({}),
   },
 } as const;
 

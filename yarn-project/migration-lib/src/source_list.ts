@@ -26,9 +26,9 @@ const pinnedSource = z.strictObject({
 });
 
 /**
- * A source that the migration tests stage from the checkout under test, not from a pinned artifact. The self-migration
- * uses it: the current code migrates from itself to a second copy of itself. It proves the current code's runner on
- * every pull request, before this release becomes an old release. It has no pin.
+ * A source that the migration tests stage from the checkout under test, not from a pinned artifact. The current-code
+ * source uses it: the current code migrates from itself to a second copy of itself. It proves the current code's runner
+ * on every pull request, before this release becomes an old release. It has no pin.
  */
 const checkoutSource = z.strictObject({
   id: label,

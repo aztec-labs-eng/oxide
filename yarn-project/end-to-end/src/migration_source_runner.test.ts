@@ -1,20 +1,26 @@
 // Runs the source runner of this checkout over its protocol, the way a later release drives it in the inter-rollup
 // migration tests. Each recovery that the runner builds goes to L1, and the test checks the token movements.
-import { EthAddress } from '@aztec/aztec.js/addresses';
+import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { EthCheatCodes, startAnvil } from '@aztec/ethereum/test';
 import { TestDateProvider } from '@aztec/foundation/timer';
 
+import { MockV3AggregatorAbi, MockV3AggregatorBytecode, TestERC20Abi, TestERC20Bytecode } from '@oxide/l1-contracts';
 import { RECOVERY_KINDS } from '@oxide/migration-lib/protocol.js';
 import { RunnerClient } from '@oxide/migration-lib/runner_client.js';
+import { priceFeedForChainId } from '@oxide/oxide-client/eth_usd_price_feed.js';
+import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type Address, type Hex, createWalletClient, erc20Abi, http, parseAbi, publicActions } from 'viem';
+import { type Address, type Hex, createWalletClient, erc20Abi, http, numberToHex, parseAbi, publicActions } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
+
+import { FEED_DECIMALS, feedAnswer } from './test_utils/l1/price_feed_stub.js';
 
 const TIMEOUT = 30 * 60_000;
 const CALL_TIMEOUT = { timeoutMs: 15 * 60_000 };
@@ -25,6 +31,10 @@ const TIP = 7n;
 const REGISTRY_ABI = parseAbi(['function owner() view returns (address)', 'function addRollup(address rollup)']);
 /** Runtime code that returns 1 for every call. As a rollup, it reports version 1 to `Registry.addRollup`. */
 const VERSION_ONE_ROLLUP: Hex = '0x600160005260206000f3';
+const HOST_FEED_ANSWER = feedAnswer(1n);
+const FEED_ABI = parseAbi([
+  'function latestRoundData() view returns (uint80, int256 answer, uint256, uint256, uint80)',
+]);
 
 describe('migration_source_runner', () => {
   let anvil: Awaited<ReturnType<typeof startAnvil>>;
@@ -72,17 +82,83 @@ describe('migration_source_runner', () => {
         transport: http(anvil.rpcUrl),
       }).extend(publicActions);
       await cheat.setBalance(l1.account.address, 10n ** 18n);
+      // A token of the host, as a wallet's sandbox deploys its own. The runner makes itself a minter of it.
+      const usdc = await l1.deployContract({
+        abi: TestERC20Abi,
+        bytecode: TestERC20Bytecode,
+        args: ['USD Coin', 'USDC', l1.account.address],
+      });
+      const usdcAddress = (await l1.waitForTransactionReceipt({ hash: usdc })).contractAddress!;
+      // An ETH/USD feed of the host, as a wallet's sandbox installs its own. The runner keeps it.
+      const feed = priceFeedForChainId(BigInt(foundry.id));
+      const hostFeed = await l1.deployContract({
+        abi: MockV3AggregatorAbi,
+        bytecode: MockV3AggregatorBytecode,
+        args: [FEED_DECIMALS, HOST_FEED_ANSWER],
+      });
+      const hostFeedAddress = (await l1.waitForTransactionReceipt({ hash: hostFeed })).contractAddress!;
+      await cheat.etch(feed, (await l1.getCode({ address: hostFeedAddress }))!);
+      for (const slot of [0n, 1n]) {
+        const value = await l1.getStorageAt({ address: hostFeedAddress, slot: numberToHex(slot, { size: 32 }) });
+        await cheat.store(feed, slot, BigInt(value!));
+      }
+      // A TEE signer of the host, as a wallet's enclave holds one. Only its public keys cross.
+      const hostSigner = LocalTeeSigner.random({
+        l1Portal: EthAddress.ZERO,
+        l1ChainId: BigInt(foundry.id),
+        l2Portal: AztecAddress.ZERO,
+        rollupVersion: 0n,
+      });
+      const point = ({ x, y }: { x: { toString(): string }; y: { toString(): string } }) => ({
+        x: x.toString(),
+        y: y.toString(),
+      });
       const start = await runner.call(
         'start',
-        { l1RpcUrl: anvil.rpcUrl, l1ChainId: String(foundry.id), portals: ['usdc'] },
+        {
+          l1RpcUrl: anvil.rpcUrl,
+          l1ChainId: String(foundry.id),
+          portals: [
+            {
+              label: 'usdc',
+              underlying: usdcAddress.toLowerCase(),
+              teeSigners: [
+                {
+                  publicKey: point(hostSigner.publicKey),
+                  encryptionPublicKey: point(hostSigner.encryptionPublicKey),
+                },
+              ],
+            },
+          ],
+        },
         CALL_TIMEOUT,
       );
       const registry = start.registry as Address;
       const portal = start.portals[0].portal as Address;
       const underlying = start.portals[0].underlying as Address;
+      expect(underlying).toBe(usdcAddress.toLowerCase());
+      expect(start.portals[0].plainWithdrawalExecutor).toMatch(/^0x[0-9a-f]{40}$/);
+      expect(
+        await l1.readContract({
+          address: portal,
+          abi: parseAbi(['function isTeeActive(address tee) view returns (bool)']),
+          functionName: 'isTeeActive',
+          args: [hostSigner.ethAddress.toString() as Address],
+        }),
+      ).toBe(true);
+      const node = createAztecNodeClient(start.nodeUrl!);
+      expect(await node.getBlockNumber()).toBeGreaterThan(0);
+      const [, answer] = await l1.readContract({
+        address: feed.toString() as Address,
+        abi: FEED_ABI,
+        functionName: 'latestRoundData',
+      });
+      expect(answer).toBe(HOST_FEED_ANSWER);
 
       const withdrawalRecipient = EthAddress.random().toString();
-      await runner.call(
+      // An owner that the runner holds no keys for, as a wallet that seeds its own user names it.
+      const outsideOwner = (await AztecAddress.random()).toString();
+      const seed = await runner.call(
         'seed',
         {
           scenarios: [
@@ -97,10 +173,23 @@ describe('migration_source_runner', () => {
               recipient: withdrawalRecipient,
               relayerTip: String(TIP),
             },
+            {
+              id: 'outside-owner',
+              portal: 'usdc',
+              recovery: 'frozen-notes',
+              amount: String(AMOUNT),
+              notes: 1,
+              owner: outsideOwner,
+            },
           ],
         },
         CALL_TIMEOUT,
       );
+      expect(seed.scenarios).toContainEqual({
+        id: 'outside-owner',
+        owner: outsideOwner,
+        sender: expect.stringMatching(/^0x[0-9a-f]{64}$/),
+      });
 
       // The cutover: the Registry owner adds another rollup, so the source rollup is no longer canonical and anyone
       // can freeze the portal.
@@ -122,6 +211,11 @@ describe('migration_source_runner', () => {
       await runner.call('freeze', { portal: 'usdc' }, CALL_TIMEOUT);
       const capture = await runner.call('capture', { readFrom: 'live-node' }, CALL_TIMEOUT);
       expect(capture.discovered).toEqual([{ id: 'frozen-notes', noteCount: 2, amount: String(AMOUNT) }]);
+      expect(capture.frozenChain.url).toBe(start.nodeUrl);
+      const outsideRecovery = { id: 'outside-owner', recipient: withdrawalRecipient, relayerTip: '0' };
+      await expect(
+        runner.call('buildRecovery', { ...outsideRecovery, tipRecipient: withdrawalRecipient }, CALL_TIMEOUT),
+      ).rejects.toThrow(/outside owner/);
       const pending = { portal: 'usdc', amount: String(AMOUNT), recipient: withdrawalRecipient.toLowerCase() };
       expect((await runner.call('detectWithdrawals', {}, CALL_TIMEOUT)).withdrawals).toEqual([
         expect.objectContaining({ ...pending, relayerTip: String(TIP), settled: false }),

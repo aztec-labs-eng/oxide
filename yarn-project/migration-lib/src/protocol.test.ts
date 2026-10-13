@@ -23,9 +23,10 @@ const golden = JSON.parse(readFileSync(new URL('./fixtures/protocol_v1.golden.js
 
 describe('protocol v1 golden vectors', () => {
   it('has a request and a response for every method', () => {
+    const methods = (names: string[]) => [...new Set(names)].sort();
     expect(golden.protocol).toBe(1);
-    expect(golden.requests.map(line => parseRequest(line).method).sort()).toEqual([...METHOD_NAMES].sort());
-    expect(golden.responses.map(r => r.method).sort()).toEqual([...METHOD_NAMES].sort());
+    expect(methods(golden.requests.map(line => parseRequest(line).method))).toEqual([...METHOD_NAMES].sort());
+    expect(methods(golden.responses.map(r => r.method))).toEqual([...METHOD_NAMES].sort());
   });
 
   it.each(golden.requests)('parses and re-encodes request %#', line => {
@@ -86,8 +87,61 @@ describe('protocol v1 rejects what it does not understand', () => {
     expect(() => parseParams('seed', params)).toThrow(/recovery/);
   });
 
-  it('rejects a result with an extra field', () => {
-    expect(() => parseResult('shutdown', { done: true })).toThrow(/shutdown/);
+  it('rejects an outside owner for a withdrawal, which only its owner can burn', () => {
+    const scenario = {
+      id: 'a',
+      portal: 'dai',
+      recovery: 'withdrawal',
+      amount: '1',
+      recipient: `0x${'1'.repeat(40)}`,
+      relayerTip: '0',
+    };
+    expect(() => parseParams('seed', { scenarios: [scenario] })).not.toThrow();
+    expect(() => parseParams('seed', { scenarios: [{ ...scenario, owner: `0x${'2'.repeat(64)}` }] })).toThrow(/owner/);
+  });
+
+  it('rejects an underlying that is not an L1 address', () => {
+    const params = { l1RpcUrl: 'http://127.0.0.1:8545', l1ChainId: '31337' };
+    expect(() =>
+      parseParams('start', { ...params, portals: [{ label: 'dai', underlying: `0x${'3'.repeat(40)}` }] }),
+    ).not.toThrow();
+    expect(() => parseParams('start', { ...params, portals: [{ label: 'dai', underlying: '0x12' }] })).toThrow(
+      /underlying/,
+    );
+  });
+
+  it('rejects a TEE signer key that is not 32 bytes', () => {
+    const point = { x: `0x${'4'.repeat(64)}`, y: `0x${'5'.repeat(64)}` };
+    const portal = { label: 'dai', teeSigners: [{ publicKey: point, encryptionPublicKey: point }] };
+    const params = { l1RpcUrl: 'http://127.0.0.1:8545', l1ChainId: '31337', portals: [portal] };
+    expect(() => parseParams('start', params)).not.toThrow();
+    const bad = { ...portal, teeSigners: [{ publicKey: { ...point, x: '0x12' }, encryptionPublicKey: point }] };
+    expect(() => parseParams('start', { ...params, portals: [bad] })).toThrow(/publicKey/);
+  });
+
+  it('rejects an outside owner that is not 32 bytes', () => {
+    const params = { scenarios: [{ id: 'a', portal: 'dai', recovery: 'frozen-deposit', amount: '1', owner: '0x12' }] };
+    expect(() => parseParams('seed', params)).toThrow(/owner/);
+  });
+
+  it('rejects a seed sender that is not 32 bytes', () => {
+    const result = { scenarios: [{ id: 'a', owner: `0x${'1'.repeat(64)}`, sender: '0x12' }] };
+    expect(() => parseResult('seed', result)).toThrow(/sender/);
+  });
+
+  it('drops a result field that it does not know, so a newer runner can add one', () => {
+    expect(parseResult('shutdown', { done: true })).toEqual({});
+    const freeze = {
+      frozenBy: `0x${'1'.repeat(40)}`,
+      txHash: `0x${'2'.repeat(64)}`,
+      checkpointNumber: '1',
+      archiveRoot: `0x${'3'.repeat(64)}`,
+    };
+    expect(parseResult('freeze', { ...freeze, later: 1 })).toEqual(freeze);
+  });
+
+  it('rejects a params field that it does not know', () => {
+    expect(() => parseParams('shutdown', { now: true })).toThrow(/shutdown/);
   });
 
   it('rejects a branch name where a commit belongs', () => {
