@@ -48,6 +48,7 @@ import {
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
 import {
+  REPLAY_ERROR,
   readCanonicalRollup,
   readPortalOwner,
   readPortalState,
@@ -97,14 +98,6 @@ function seedParams(s: RequiredScenario, recipient: () => Address) {
       return { ...base, recovery: s.recovery, recipient: recipient().toLowerCase(), relayerTip: String(s.relayerTip) };
   }
 }
-
-/** The error with which a source portal refuses a second run of a recovery. */
-const REPLAY_ERROR: Record<RequiredScenario['recovery'], string> = {
-  'frozen-notes': 'OxidePortal__RefundNullifierAlreadySpent',
-  'frozen-deposit': 'OxidePortal__RefundNullifierAlreadySpent',
-  'unprocessed-deposit': 'OxidePortal__RefundNullifierAlreadySpent',
-  withdrawal: 'OxidePortal__WithdrawalAlreadyClaimed',
-};
 
 describe.each(SOURCES)('migration from $id', source => {
   const required = requiredScenarios(source);
@@ -477,7 +470,7 @@ describe.each(SOURCES)('migration from $id', source => {
       );
       // A withdrawal pays the L1 recipient that the burn committed to: the user's own account. A refund pays the
       // destination SIPA.
-      const userL1 = withdrawalRecipients.get(scenario.id);
+      const userL1 = scenario.recovery === 'withdrawal' ? withdrawalRecipients.get(scenario.id)! : undefined;
       const recipient = userL1 ? getAddress(userL1.address) : deposit.sipa;
       const operations = await buildRecovery(scenario, recipient, scenarioContext);
       // Each proof pays the tip once, to the destination executor.

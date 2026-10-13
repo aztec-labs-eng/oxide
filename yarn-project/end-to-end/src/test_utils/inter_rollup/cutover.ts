@@ -5,9 +5,13 @@
 // read on every Oxide portal version, so a source whose portal drops one fails here by name.
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
+import { OxidePortalAbi } from '@oxide/l1-contracts';
+import type { RequiredScenario } from '@oxide/migration-lib/scenarios.js';
+
 import {
   type Address,
   BaseError,
+  type ContractErrorName,
   ContractFunctionRevertedError,
   type Hex,
   type PublicClient,
@@ -123,7 +127,15 @@ export const PORTAL_REPLAY_ERRORS_ABI = parseAbi([
   'error OxidePortal__WithdrawalAlreadyClaimed()',
 ]);
 
-/** Simulates `data` on `to`, and returns the name of the replay error with which it reverts. */
+/** The error with which a source portal refuses a second run of each recovery kind. */
+export const REPLAY_ERROR: Record<RequiredScenario['recovery'], ContractErrorName<typeof PORTAL_REPLAY_ERRORS_ABI>> = {
+  'frozen-notes': 'OxidePortal__RefundNullifierAlreadySpent',
+  'frozen-deposit': 'OxidePortal__RefundNullifierAlreadySpent',
+  'unprocessed-deposit': 'OxidePortal__RefundNullifierAlreadySpent',
+  withdrawal: 'OxidePortal__WithdrawalAlreadyClaimed',
+};
+
+/** Simulates `data` on `to`, and returns the name of the portal error with which it reverts. */
 export async function replayErrorName(client: PublicClient, to: Address, data: Hex): Promise<string> {
   try {
     await client.call({ account: EthAddress.random().toString() as Address, to, data });
@@ -133,7 +145,11 @@ export async function replayErrorName(client: PublicClient, to: Address, data: H
     if (!revertData) {
       throw new Error(`The replay on ${to} reverted with no revert data: ${(err as Error).message}`);
     }
-    return decodeErrorResult({ abi: PORTAL_REPLAY_ERRORS_ABI, data: revertData }).errorName;
+    try {
+      return decodeErrorResult({ abi: [...PORTAL_REPLAY_ERRORS_ABI, ...OxidePortalAbi], data: revertData }).errorName;
+    } catch {
+      throw new Error(`The replay on ${to} reverted with an unknown error: ${revertData}`);
+    }
   }
   throw new Error(`The replay on ${to} succeeded`);
 }
