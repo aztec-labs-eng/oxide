@@ -5,6 +5,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {ERC4626} from "@openzeppelin/contracts/token/ERC20/extensions/ERC4626.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
 contract AiCallToken is ERC20 {
   constructor() ERC20("AI Call Token", "AICT") {}
@@ -125,5 +126,126 @@ contract AiCallMockRouter {
     amounts = new uint256[](2);
     amounts[0] = _amountIn;
     amounts[1] = amountOut;
+  }
+}
+
+contract AiCallLendingMarket {
+  using SafeERC20 for IERC20;
+
+  error AiCallLendingMarket__NotOwner();
+  error AiCallLendingMarket__NoSuppliers();
+  error AiCallLendingMarket__InsufficientShares();
+  error AiCallLendingMarket__InsufficientReserve();
+
+  uint256 public constant BPS = 10_000;
+  uint256 public constant YEAR = 365 days;
+
+  IERC20 public immutable LOAN_TOKEN;
+  address public immutable OWNER;
+  uint256 public apyBps;
+  uint256 public lastAccrual;
+  uint256 public totalSupplyAssets;
+  uint256 public totalSupplyShares;
+  mapping(address supplier => uint256 shares) public supplyShares;
+
+  event Accrued(uint256 interest);
+  event ApySet(uint256 apyBps);
+
+  constructor(IERC20 _loanToken, uint256 _apyBps) {
+    LOAN_TOKEN = _loanToken;
+    OWNER = msg.sender;
+    apyBps = _apyBps;
+    lastAccrual = block.timestamp;
+  }
+
+  function setApy(uint256 _apyBps) external {
+    require(msg.sender == OWNER, AiCallLendingMarket__NotOwner());
+    accrue();
+    apyBps = _apyBps;
+    emit ApySet(_apyBps);
+  }
+
+  function addInterest(uint256 _assets) external {
+    require(msg.sender == OWNER, AiCallLendingMarket__NotOwner());
+    require(totalSupplyShares > 0, AiCallLendingMarket__NoSuppliers());
+    accrue();
+    totalSupplyAssets += _assets;
+    require(LOAN_TOKEN.balanceOf(address(this)) >= totalSupplyAssets, AiCallLendingMarket__InsufficientReserve());
+    emit Accrued(_assets);
+  }
+
+  function accrue() public {
+    uint256 interest = pendingInterest();
+    lastAccrual = block.timestamp;
+    if (interest > 0) {
+      totalSupplyAssets += interest;
+      emit Accrued(interest);
+    }
+  }
+
+  function supply(uint256 _assets, address _onBehalf) external returns (uint256 shares) {
+    accrue();
+    shares = totalSupplyShares == 0 ? _assets : _assets * totalSupplyShares / totalSupplyAssets;
+    totalSupplyAssets += _assets;
+    totalSupplyShares += shares;
+    supplyShares[_onBehalf] += shares;
+    LOAN_TOKEN.safeTransferFrom(msg.sender, address(this), _assets);
+  }
+
+  function withdraw(uint256 _assets, address _receiver) external returns (uint256 shares) {
+    accrue();
+    shares = Math.mulDiv(_assets, totalSupplyShares, totalSupplyAssets, Math.Rounding.Ceil);
+    require(supplyShares[msg.sender] >= shares, AiCallLendingMarket__InsufficientShares());
+    supplyShares[msg.sender] -= shares;
+    totalSupplyShares -= shares;
+    totalSupplyAssets -= _assets;
+    require(LOAN_TOKEN.balanceOf(address(this)) >= _assets, AiCallLendingMarket__InsufficientReserve());
+    LOAN_TOKEN.safeTransfer(_receiver, _assets);
+  }
+
+  function pendingInterest() public view returns (uint256) {
+    return totalSupplyAssets * apyBps * (block.timestamp - lastAccrual) / (BPS * YEAR);
+  }
+
+  function supplyAssetsOf(address _supplier) public view returns (uint256) {
+    if (totalSupplyShares == 0) {
+      return 0;
+    }
+    return supplyShares[_supplier] * (totalSupplyAssets + pendingInterest()) / totalSupplyShares;
+  }
+}
+
+contract AiCallCuratorVault is ERC4626 {
+  using SafeERC20 for IERC20;
+
+  AiCallLendingMarket public immutable MARKET;
+
+  constructor(IERC20 _asset, AiCallLendingMarket _market, string memory _name, string memory _symbol)
+    ERC20(_name, _symbol)
+    ERC4626(_asset)
+  {
+    MARKET = _market;
+    _asset.forceApprove(address(_market), type(uint256).max);
+  }
+
+  function apyBps() external view returns (uint256) {
+    return MARKET.apyBps();
+  }
+
+  function totalAssets() public view override returns (uint256) {
+    return IERC20(asset()).balanceOf(address(this)) + MARKET.supplyAssetsOf(address(this));
+  }
+
+  function _deposit(address _caller, address _receiver, uint256 _assets, uint256 _shares) internal override {
+    super._deposit(_caller, _receiver, _assets, _shares);
+    MARKET.supply(_assets, address(this));
+  }
+
+  function _withdraw(address _caller, address _receiver, address _owner, uint256 _assets, uint256 _shares)
+    internal
+    override
+  {
+    MARKET.withdraw(_assets, address(this));
+    super._withdraw(_caller, _receiver, _owner, _assets, _shares);
   }
 }
