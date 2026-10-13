@@ -59,12 +59,12 @@ export class SourceProcess {
     required: readonly RequiredScenario[],
     opts: SourceProcessOptions,
   ): Promise<SourceProcess> {
-    const artifact = await SourceProcess.artifact(source, opts);
     await mkdir(opts.logDir, { recursive: true });
     await mkdir(opts.cacheDir, { recursive: true });
     // The runner's private home and temp directory. Native Aztec services put Unix sockets in it, and a socket path must
     // stay under about 100 bytes, so it lives directly in /tmp.
     const homeDir = await mkdtemp('/tmp/oxide-runner-');
+    const artifact = await SourceProcess.artifact(source, opts, homeDir);
     const client = await RunnerClient.spawn(
       runnerSpawnArgs(artifact, { label: source.id, logFile: join(opts.logDir, 'runner.log'), homeDir }),
     );
@@ -93,12 +93,16 @@ export class SourceProcess {
     }
   }
 
-  private static async artifact(source: SourceEntry, opts: SourceProcessOptions): Promise<UnpackedArtifact> {
+  private static async artifact(
+    source: SourceEntry,
+    opts: SourceProcessOptions,
+    homeDir: string,
+  ): Promise<UnpackedArtifact> {
     if (isFromCheckout(source)) {
       // The current-code source stages its runner with the same script that builds release artifacts, so every pull
-      // request runs the path that will publish this release as a source.
-      const root = join(opts.cacheDir, `checkout-artifact-${source.id}`);
-      await rm(root, { recursive: true, force: true });
+      // request runs the path that will publish this release as a source. Each run stages into its own home, so two
+      // runs never share a staged runner, and close() removes it.
+      const root = join(homeDir, 'artifact');
       await promisify(execFile)(
         join(opts.repoRoot, 'migration/stage-source-artifact.sh'),
         ['--from-checkout', opts.repoRoot, root],
