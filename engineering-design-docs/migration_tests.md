@@ -247,7 +247,7 @@ flowchart LR
 
 | Position at the freeze | Recovery | Who acts |
 |---|---|---|
-| Private notes | Frozen-notes refund. More than ten notes need more than one proof. | The user broadcasts. The destination relayer runs it. |
+| Private notes | Frozen-notes refund. Many notes need more than one proof. | The user broadcasts. The destination relayer runs it. |
 | Deposit in the frozen state, not claimed | Frozen-deposit refund | Same |
 | Deposit after the frozen state | Unprocessed-deposit refund | Same |
 | Plain withdrawal burned before the freeze, not finalized | A third party settles it to the burn's recipient. The user moves the funds on to the destination. | The destination relayer, then the user |
@@ -365,7 +365,7 @@ In prod, the source rollup stays canonical until governance adds the destination
 | Live source node | For about 30 days after the cutover, while prod keeps the source node and a source PXE running | Keeps its node running. Recovery and detection read the node. |
 | Snapshot | After the source node stops | Captures a snapshot of the frozen chain, stops its node, verifies the snapshot, and serves it. Recovery and detection read only the snapshot. |
 
-The live-node run runs every required scenario. The snapshot run runs the end-state checks and the one-proof deposit-SIPA scenarios of the source's first portal. The other scenarios do not depend on the read path.
+The live-node run runs every required scenario. The snapshot run runs the end-state checks and a subset of the scenarios. The other scenarios do not depend on the read path.
 
 ## 9. Source artifacts
 
