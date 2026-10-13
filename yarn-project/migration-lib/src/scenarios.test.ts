@@ -1,0 +1,46 @@
+import { describe, expect, it } from '@jest/globals';
+
+import { type RecoveryCatalog, ScenarioChecklist, requiredScenarios } from './scenarios.js';
+
+const CATALOG: RecoveryCatalog = {
+  'inter-rollup': [
+    { name: 'frozen-notes', recovery: 'frozen-notes', amount: 10n, relayerTip: 1n, notes: 1 },
+    { name: 'frozen-deposit', recovery: 'frozen-deposit', amount: 20n, relayerTip: 2n },
+  ],
+  'intra-rollup': [],
+};
+
+describe('requiredScenarios', () => {
+  it('takes every catalog row for every portal of the source', () => {
+    const ids = requiredScenarios({ kind: 'inter-rollup', portals: ['dai', 'susds'] }, CATALOG).map(s => s.id);
+    expect(ids).toEqual(['dai-frozen-notes', 'dai-frozen-deposit', 'susds-frozen-notes', 'susds-frozen-deposit']);
+  });
+
+  it('fails for a kind that has no rows', () => {
+    expect(() => requiredScenarios({ kind: 'intra-rollup', portals: ['dai'] }, CATALOG)).toThrow(/intra-rollup/);
+  });
+});
+
+describe('ScenarioChecklist', () => {
+  const required = requiredScenarios({ kind: 'inter-rollup', portals: ['dai'] }, CATALOG);
+
+  it('passes when every required scenario completed', () => {
+    const checklist = new ScenarioChecklist(required);
+    checklist.complete('dai-frozen-notes');
+    checklist.complete('dai-frozen-deposit');
+    expect(() => checklist.assertComplete()).not.toThrow();
+  });
+
+  it('names the scenarios that did not complete', () => {
+    const checklist = new ScenarioChecklist(required);
+    checklist.complete('dai-frozen-notes');
+    expect(() => checklist.assertComplete()).toThrow(/did not complete: dai-frozen-deposit/);
+  });
+
+  it('refuses a scenario that is not required, or one that completes twice', () => {
+    const checklist = new ScenarioChecklist(required);
+    expect(() => checklist.complete('dai-teleport')).toThrow(/not a required scenario/);
+    checklist.complete('dai-frozen-notes');
+    expect(() => checklist.complete('dai-frozen-notes')).toThrow(/twice/);
+  });
+});

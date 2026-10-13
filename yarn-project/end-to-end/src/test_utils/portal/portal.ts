@@ -27,6 +27,7 @@ import { registerOxideToken } from '@oxide/oxide-client/token.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
 import type { VerifiedWithdrawalInTx, WithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
 import { recoverWithdrawals } from '@oxide/oxide-client/withdrawal_recovery.js';
+import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 import {
   type PlainExecutorCall,
   buildPlainExecutorCall,
@@ -34,7 +35,7 @@ import {
   encodePlainRelayerPayload,
 } from '@oxide/oxide-lib/plain_withdrawal.js';
 import type { OxideTokenImmutables } from '@oxide/oxide-lib/token_immutables.js';
-import type { PortalDomain } from '@oxide/oxide-lib/types.js';
+import type { EnclaveIdentity, PortalDomain } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { randomBytes } from 'node:crypto';
@@ -343,13 +344,26 @@ export class Portal {
 
   async registerPeerSigner(): Promise<LocalEnclave> {
     const peer = LocalTeeSigner.random(this.portalDomain);
-    const registrationLeafIndex = await registerTeeSigner({
+    const registrationLeafIndex = await this.registerPeerKeys(peer);
+    return new LocalEnclave(peer, registrationLeafIndex);
+  }
+
+  /**
+   * Registers the public keys of a signer that another party holds, against this portal's cert chain. Returns the
+   * `TeeRegistry` registration leaf index.
+   */
+  async registerPeerKeys(signer: Omit<EnclaveIdentity, 'ethAddress'>): Promise<bigint> {
+    return await registerTeeSigner({
       teeRegistry: this.teeRegistry,
       rollupSetup: this.rollupSetup,
       attestation: this.attestation,
-      signer: peer,
+      // A spread drops getters, such as LocalTeeSigner's encryptionPublicKey, so each key is named.
+      signer: {
+        publicKey: signer.publicKey,
+        encryptionPublicKey: signer.encryptionPublicKey,
+        ethAddress: ethAddressFromSecpPublicKey(signer.publicKey),
+      },
     });
-    return new LocalEnclave(peer, registrationLeafIndex);
   }
 
   /**
