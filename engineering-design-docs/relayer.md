@@ -28,6 +28,7 @@ The `MessageInOutbox` condition means that an operation can be executed only whe
 This need for a `Condition`, together with our wish to broadcast L1 operations on Aztec L2, is why ERC4337 relayers are not practical for zk.money:
 - We use the `Balance` condition to relay a SIPA that has not yet been funded at the time of broadcasting.
 - We use the `MessageInOutbox` condition to process a withdrawal.
+  The broadcast calls `OxidePortal.withdraw` with zeroed arguments, and the relayer rebuilds the call from the burn tx. The burn publishes the user payload of a plain withdrawal only. For another executor, the relayer must list it in `--withdrawal-payload-executors`, and the broadcast carries the user payload in its `userPayload` argument. The relayer checks that payload against the published hash.
 
 We want to broadcast on Aztec L2 because we commonly send a private log with information about the operation to an L2 recipient, who then uses it for discovery (e.g. it can inform the L2 recipient about a deposit to Aztec).
 

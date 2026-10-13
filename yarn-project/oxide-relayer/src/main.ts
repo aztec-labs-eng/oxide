@@ -190,6 +190,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
             publicConfig.plainWithdrawalExecutor,
             publicConfig.operationExecutor,
             publicConfig.withdrawalSubsidy,
+            config.withdrawalPayloadExecutors ?? [],
           ),
           predicate: config.predicate,
           logScanWindow: config.logScanWindow,

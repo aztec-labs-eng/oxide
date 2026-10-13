@@ -21,6 +21,7 @@ import {
   type WalletClient,
   type WatchContractEventReturnType,
   decodeEventLog,
+  decodeFunctionData,
   encodeFunctionData,
   getContract,
 } from 'viem';
@@ -36,8 +37,11 @@ import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from
  * cannot know the withdrawal's fields (`randomness` is drawn in the circuit, and the witness needs the Outbox), so
  * the relayer rebuilds the call in full once the burn's message is consumable. The broadcast pins the target and the
  * selector; everything else comes from the burn tx the relayer proves.
+ *
+ * `userPayload` carries the user payload of a withdrawal whose executor's payload the burn does not publish. A relayer
+ * that accepts such an executor checks the payload against the published hash. Omit it for a plain withdrawal.
  */
-export function encodeWithdrawalBroadcast(): Hex {
+export function encodeWithdrawalBroadcast(userPayload: Hex = '0x'): Hex {
   return encodeFunctionData({
     abi: OxidePortalAbi,
     functionName: 'withdraw',
@@ -50,7 +54,7 @@ export function encodeWithdrawalBroadcast(): Hex {
           proverTip: 0n,
           randomness: 0n,
         },
-        userPayload: '0x',
+        userPayload,
         relayerPayload: '0x',
         epochNumber: 0n,
         numCheckpointsInEpoch: 0n,
@@ -62,6 +66,15 @@ export function encodeWithdrawalBroadcast(): Hex {
       },
     ],
   });
+}
+
+/** The user payload a withdrawal broadcast carries. Throws when `calldata` is not an `OxidePortal.withdraw` call. */
+export function withdrawalBroadcastUserPayload(calldata: Hex): Hex {
+  const { functionName, args } = decodeFunctionData({ abi: OxidePortalAbi, data: calldata });
+  if (functionName !== 'withdraw') {
+    throw new Error(`A withdrawal broadcast calls withdraw, not ${functionName}.`);
+  }
+  return args[0].userPayload;
 }
 
 export interface TEEKeys {

@@ -111,6 +111,10 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
       opts.l1OperationsPayoutTokens === undefined
         ? undefined
         : parseEthAddresses(opts.l1OperationsPayoutTokens, '--l1-operations-payout-tokens'),
+    withdrawalPayloadExecutors:
+      opts.withdrawalPayloadExecutors === undefined
+        ? []
+        : parseEthAddresses(opts.withdrawalPayloadExecutors, '--withdrawal-payload-executors'),
     l1OperationsSubmission,
     fpcFundingPollIntervalMs: opts.fpcFundingPollIntervalMs!,
     predicate: toPredicateConfig(opts),

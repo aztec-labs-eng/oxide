@@ -64,6 +64,11 @@ export interface RunConfig extends ProverRunConfig {
   l1OperationsPollIntervalMs?: number;
   /** Accepted payout tokens for L1 operations. Defaults to the manifest entry's `token` if unset. */
   l1OperationsPayoutTokens?: EthAddress[];
+  /**
+   * Withdrawal executors, beside the deployment's plain one, that this relayer finalizes. The burn does not publish
+   * their user payload, so the release broadcast carries it, and the relayer checks it against the published hash.
+   */
+  withdrawalPayloadExecutors?: EthAddress[];
   /** Present only when the l1-operations mode is enabled. */
   l1OperationsSubmission?: L1OperationsSubmissionConfig;
   /** Interval between FPC funder bounty checks. */
@@ -142,6 +147,7 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   l1OperationsRetryBackoffMs?: number;
   l1OperationsMaxPendingAgeSeconds?: number;
   l1OperationsPayoutTokens?: string;
+  withdrawalPayloadExecutors?: string;
   allowUnprofitable?: boolean;
   predicateApiKey?: string;
   predicateVerificationHash?: string;

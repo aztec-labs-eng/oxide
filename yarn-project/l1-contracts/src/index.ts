@@ -58,6 +58,7 @@ export {
   encodeExecutorCall,
   OxidePortalContract,
   encodeWithdrawalBroadcast,
+  withdrawalBroadcastUserPayload,
 } from './oxide_portal.js';
 
 // Periphery: name registry + stealth-deposit resolver.
