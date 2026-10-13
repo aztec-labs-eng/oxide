@@ -9,6 +9,28 @@ import {IFeePool} from "@periphery/interfaces/IFeePool.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {MockWETH9} from "@test/periphery/swap_on_withdraw_feature/MockWETH9.sol";
 
+contract ReentrantSpender {
+  FeePool internal immutable POOL;
+  uint256 public nestedAmount;
+  bool internal reentered;
+
+  constructor(FeePool _pool) {
+    POOL = _pool;
+  }
+
+  function pull(uint256 _amount) external returns (uint256) {
+    return POOL.pull(_amount);
+  }
+
+  receive() external payable {
+    if (reentered) {
+      return;
+    }
+    reentered = true;
+    nestedAmount = POOL.pull(type(uint256).max);
+  }
+}
+
 contract FeePoolTest is Test {
   uint192 internal constant NO_CAP = type(uint192).max;
   uint64 internal constant NO_EXPIRY = type(uint64).max;
@@ -244,6 +266,31 @@ contract FeePoolTest is Test {
     vm.expectRevert(abi.encodeWithSelector(Errors.FeePool__NotALiveSpender.selector, nextSpender));
     vm.prank(nextSpender);
     pool.pull(1 ether);
+  }
+
+  function test_aNestedPullStaysWithinTheRateCap() public {
+    ReentrantSpender spender = new ReentrantSpender(pool);
+    _append(address(spender), 0, 6 ether);
+    _fundWeth(20 ether);
+
+    assertEq(spender.pull(4 ether), 4 ether);
+
+    assertEq(spender.nestedAmount(), 2 ether);
+    assertEq(address(spender).balance, 6 ether);
+    assertEq(pool.available(address(spender)), 0);
+  }
+
+  function test_aNestedPullLeavesTheProtectedReserves() public {
+    _append(fpcFunder, 5 ether, NO_CAP);
+    ReentrantSpender spender = new ReentrantSpender(pool);
+    _append(address(spender), 0, NO_CAP);
+    _fundWeth(12 ether);
+
+    assertEq(spender.pull(4 ether), 4 ether);
+
+    assertEq(spender.nestedAmount(), 3 ether);
+    assertEq(address(spender).balance, 7 ether);
+    assertEq(pool.balance(), 5 ether);
   }
 
   function test_rateCapRefillsOverThePeriod() public {
