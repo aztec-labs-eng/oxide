@@ -141,13 +141,12 @@ describe.each([
     const depositCandidate = async (
       recipient: AztecAddress,
       sharedSecretSalt: Fr,
-      { event, receipt }: DepositResult,
+      { event }: DepositResult,
     ): Promise<DepositRefundCandidate> => {
       const { secret, instance } = rollupSetup.fundedAccount(recipient);
       return {
         messageKey: event!.messageKey,
         messageLeafIndex: event!.leafIndex,
-        l1BlockNumber: receipt!.blockNumber,
         sharedSecretSalt,
         amount: event!.amount,
         recipient: await CompleteAddress.fromSecretKeyAndInstance(secret, instance),
@@ -162,7 +161,7 @@ describe.each([
     for (const [name, deposit] of deposits) {
       eligibilityAfterFreeze.set(
         name,
-        await classifyDepositRefund(portal.portal, rollupSetup.inbox(), aztecNode, deposit, freezeArchive),
+        await classifyDepositRefund(portal.portal, aztecNode, deposit, freezeArchive),
       );
     }
 
@@ -375,7 +374,6 @@ describe.each([
       kinds[name] = (
         await classifyDepositRefund(
           portal.portal,
-          rollupSetup.inbox(),
           rollupSetup.context.aztecNode,
           deposit,
           freezeArchive,

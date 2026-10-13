@@ -13,13 +13,6 @@ import {
   decodeL1OperationCalldata,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import { DepositSubsidyAbi, SipaIntent } from '@oxide/l1-contracts';
-import {
-  L1OperationCondition,
-  L1OperationConditionKind,
-  decodeL1OperationCalldata,
-} from '@oxide/oxide-lib/l1_operation_calldata.js';
-
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { type Address, type Hex, type PublicClient, decodeFunctionData } from 'viem';
 

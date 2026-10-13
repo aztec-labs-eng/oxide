@@ -1,6 +1,6 @@
 import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr, type GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
-import { BlockNumber, CheckpointNumber, TreeLeafIndex } from '@aztec-labs/foundation/branded-types';
+import { CheckpointNumber, TreeLeafIndex } from '@aztec-labs/foundation/branded-types';
 import { deriveKeys } from '@aztec-labs/stdlib/keys';
 import { AppendOnlyTreeSnapshot } from '@aztec-labs/stdlib/trees';
 import { BlockHeader, PartialStateReference, StateReference } from '@aztec-labs/stdlib/tx';
@@ -86,7 +86,6 @@ describe('deposit refund proof builders', () => {
       root: Fr.random(),
       checkpointNumber: CheckpointNumber(2),
       checkpointEndBlockHeader: frozenTip,
-      witnessReferenceBlockNumber: BlockNumber(5),
     };
     ({ owner, masterNullifierHidingKey } = await fallbackKeyOwner());
     getL1ToL2MessageMembershipWitness = jest

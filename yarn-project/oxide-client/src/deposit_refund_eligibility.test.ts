@@ -120,7 +120,6 @@ describe('classifyDepositRefund', () => {
       root: freezeArchiveRoot,
       checkpointNumber: CheckpointNumber(2),
       checkpointEndBlockHeader: frozenTip,
-      witnessReferenceBlockNumber: BlockNumber(5),
     };
     isRefundNullifierSpent = jest.fn<(nullifier: Fr) => Promise<boolean>>().mockResolvedValue(false);
     latestDepositIndexes = new Map();

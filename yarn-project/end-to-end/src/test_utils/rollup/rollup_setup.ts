@@ -23,7 +23,7 @@ import {
   setup,
 } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { createExtendedL1Client } from '@aztec-labs/ethereum/client';
-import { InboxContract, RollupContract } from '@aztec-labs/ethereum/contracts';
+import { RollupContract } from '@aztec-labs/ethereum/contracts';
 import type { ViemClient } from '@aztec-labs/ethereum/types';
 import { CheckpointNumber, EpochNumber } from '@aztec-labs/foundation/branded-types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
@@ -373,12 +373,6 @@ export class RollupSetup {
   /** Whether the proven tip's L1-to-L2 message tree holds `messageKey`. */
   isL1ToL2MessageProven(messageKey: Fr): Promise<boolean> {
     return isL1ToL2MessageReady(this.context.aztecNode, messageKey, 'proven');
-  }
-
-  /** The L1 Inbox of this rollup. */
-  inbox(): InboxContract {
-    const { l1Client, l1ContractAddresses } = this.context.deployL1ContractsValues;
-    return new InboxContract(l1Client, l1ContractAddresses.inboxAddress);
   }
 
   /**
