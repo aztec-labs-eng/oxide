@@ -232,8 +232,7 @@ describe.each(SOURCES)('migration from $id', source => {
           modes: ['l1-operations'],
           signer: { backend: 'env', privateKeyEnvVar: RELAYER_KEY_ENV_VAR },
           disableSubmission: false,
-          // The production profit policy. With no payout-token list, each worker accepts the token of its own
-          // deployment: a recovery must pay out in its destination's underlying.
+          // The production profit policy.
           allowUnprofitable: false,
           l1OperationsPollIntervalMs: 1_000,
           l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
