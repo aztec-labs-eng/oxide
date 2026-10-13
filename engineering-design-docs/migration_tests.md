@@ -30,10 +30,10 @@ The tests have three properties:
 
 ## 2. Terms
 
-- **Source:** a deployment that users migrate from. It is a supported old deployment, or the current code in the self-migration. `migration/sources.json` has one entry for each source.
+- **Source:** a deployment that users migrate from. It is a supported old deployment, or the current code as the current-code source. `migration/sources.json` has one entry for each source.
 - **Destination:** the deployment that users migrate to. The current code plays it.
 - **Current code:** the code on the branch under test.
-- **Self-migration:** a run in which the current code is both the source and the destination. It proves the current code's runner before this release becomes an old release.
+- **Current-code source:** the source entry `current-code`, which runs the current code as a source. Its run migrates the current code into a second copy of itself. It proves the current code's runner before this release becomes an old release.
 - **Source runner:** a process that runs one source's code behind the migration protocol.
 - **Scenario:** one user position in one portal, from seed to a spend on the destination. For example, `dai-frozen-notes`.
 
@@ -43,7 +43,7 @@ The tests have three properties:
 
 | Part | Path | Job |
 |---|---|---|
-| Source list | `migration/sources.json` | The supported sources. Each entry pins a commit and an artifact sha256. The self-migration entry has `fromCheckout` in place of a pin. |
+| Source list | `migration/sources.json` | The supported sources. Each entry pins a commit and an artifact sha256. The current-code source has `fromCheckout` in place of a pin. |
 | Protocol library | `yarn-project/migration-lib` | The versioned protocol, runner client and server, artifact checks, source-list schema and scenario catalog. It depends only on zod, so every branch carries the same copy. |
 | Source runner | `yarn-project/end-to-end/src/migration_runner` | One release's source-side behavior. It reuses that release's e2e fixtures, clients and snapshot service. |
 | Test harness | `yarn-project/end-to-end/src/test_utils/inter_rollup` | Starts the runner, switches the Registry, deploys the destination portals, and names the step in each error. |
@@ -128,7 +128,7 @@ sequenceDiagram
     D->>S: 7 build a recovery to the destination SIPA, with a tip
     S-->>D: calldata with a real refund proof
     D->>L: 8 the destination relayer runs the call: the v5 portal pays the SIPA
-    D->>L: 9 sweep the SIPA into the v6 portal, claim on the destination, spend a settled note
+    D->>L: 9 the destination relayer sweeps the SIPA into the v6 portal,<br/>the user claims on the destination and spends a settled note
     Note over D,S: 10 check exact amounts, the empty source portals,<br/>and that every required scenario completed
 ```
 
@@ -140,7 +140,7 @@ sequenceDiagram
 6. The test checks on L1 that both portals bind the shared Registry, each source portal is frozen, and its freeze archive matches the frozen chain that recovery reads.
 7. For each scenario, the destination wallet derives the user's destination SIPA. The runner builds the recovery calldata with real refund proofs. A refund pays the SIPA. A withdrawal pays the L1 address that its burn committed to.
 8. The user broadcasts the calldata as an L1 operation on the destination. For a withdrawal, a third party broadcasts it. The destination relayer runs it with its production policy.
-9. For a withdrawal, the user moves the funds to the SIPA. The destination relayer sweeps the SIPA into the destination portal. The user claims on the destination and spends a settled note.
+9. For a withdrawal, the user moves the funds to the SIPA. The user broadcasts the SIPA sweep as an L1 operation on the destination. The destination relayer runs the sweep into the destination portal. The user claims on the destination and spends a settled note.
 10. The test checks the exact amounts, the empty source portals, and that every required scenario completed.
 
 ![Cutover](./migration_tests/d8-cutover.png)
@@ -213,7 +213,7 @@ sequenceDiagram
 
 Before the freeze, Bob burned 700 DAI on v5 to his L1 address, and nobody finalized the withdrawal. On v5, the burn transaction publishes the data that rebuilds a plain withdrawal. So a third party settles it on the frozen portal with no help from Bob: 677 DAI to Bob and a 23 DAI tip. Bob then migrates the 677 DAI like Alice and claims 676.75 DAI on v6. A second scan of the v5 chain must find nothing left to settle.
 
-The current code does not publish this data. Only the owner can decrypt it from the withdrawal's recovery events. So in the self-migration, the runner recovers each owner's withdrawals with the owner's keys before the node stops, and checks them against the frozen chain. The destination relayer still runs the call as the third party.
+The current code does not publish this data. Only the owner can decrypt it from the withdrawal's recovery events. So for the current-code source, the runner recovers each owner's withdrawals with the owner's keys before the node stops, and checks them against the frozen chain. The destination relayer still runs the call as the third party.
 
 ### 6.3 Carol: a named user
 
@@ -275,7 +275,7 @@ An artifact holds everything a runner needs, so a source keeps working after its
 
 The artifacts are assets of the private release `migration-sources`. CI downloads each one into a cache named by its digest. The tests check its sha256 and manifest against the source entry, then start the runner with only the artifact's own environment, so no host toolchain leaks in.
 
-To add the current release as a source of the next one, run `migration-artifacts.yml` on its release tag and add one entry to `sources.json`. Its runner needs no new code, because the self-migration already runs it on every pull request.
+To add the current release as a source of the next one, run `migration-artifacts.yml` on its release tag and add one entry to `sources.json`. Its runner needs no new code, because the current-code source already runs it on every pull request.
 
 ## 10. Required scenarios
 
