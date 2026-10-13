@@ -357,7 +357,12 @@ export class Portal {
       teeRegistry: this.teeRegistry,
       rollupSetup: this.rollupSetup,
       attestation: this.attestation,
-      signer: { ...signer, ethAddress: ethAddressFromSecpPublicKey(signer.publicKey) },
+      // A spread drops getters, such as LocalTeeSigner's encryptionPublicKey, so each key is named.
+      signer: {
+        publicKey: signer.publicKey,
+        encryptionPublicKey: signer.encryptionPublicKey,
+        ethAddress: ethAddressFromSecpPublicKey(signer.publicKey),
+      },
     });
   }
 
