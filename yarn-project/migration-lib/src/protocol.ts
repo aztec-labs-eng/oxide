@@ -60,6 +60,11 @@ const portalEntry = z.object({
   l2Token: bytes32,
 });
 
+const point = z.strictObject({ x: bytes32, y: bytes32 });
+
+/** The public keys of a TEE signer: its secp256k1 signing key and its P-256 encryption key. */
+const teePublicKeys = z.strictObject({ publicKey: point, encryptionPublicKey: point });
+
 /** A portal that `start` deploys, and what the host supplies for it. */
 const portalSpec = z.strictObject({
   label,
@@ -69,6 +74,11 @@ const portalSpec = z.strictObject({
    * as a minter.
    */
   underlying: l1Address.optional(),
+  /**
+   * The public keys of TEE signers that the host holds. The runner registers each one on the portal beside its own
+   * signer, with an attestation from its test cert chain. A host signer can then sign the refunds of an outside owner.
+   */
+  teeSigners: z.array(teePublicKeys).min(1).max(4).optional(),
 });
 
 const operation = z.object({
