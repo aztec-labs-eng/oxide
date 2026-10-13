@@ -16,7 +16,6 @@ contract MockFeed {
 contract MockPortal {
   address public immutable UNDERLYING;
   uint256 public immutable ROLLUP_VERSION;
-  bool public $initialized = true;
 
   constructor(address underlying, uint256 rollupVersion) {
     UNDERLYING = underlying;

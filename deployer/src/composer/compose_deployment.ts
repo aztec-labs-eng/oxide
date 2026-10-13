@@ -8,9 +8,17 @@ import path from 'node:path';
 import { type Address, createPublicClient, http, keccak256, parseAbi, stringToHex } from 'viem';
 import { namehash } from 'viem/ens';
 
-import { type BridgeReceipt, type DeploymentProof, bridgeUnit, readBridge } from '../bridge/bridge_receipt.js';
-import { verifyCheckpointedL2Token } from '../bridge/check_checkpointed_l2_token.js';
+import {
+  type BridgeReceipt,
+  type DeploymentProof,
+  bridgeUnit,
+  readBridge,
+  requireBridgeFactory,
+} from '../bridge/bridge_receipt.js';
+import { expectedL2Token, verifyCheckpointedL2Token } from '../bridge/check_checkpointed_l2_token.js';
 import { type BridgeSeed, environmentToken, parseSeed } from '../bridge/parse_bridge_seed.js';
+import { predictPortalAddress } from '../bridge/prepare_bridge_inputs.js';
+import { type BridgeFactoryRecord, bridgeFactoryUnit } from '../bridge_factory/bridge_factory_receipt.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
 import {
@@ -41,6 +49,7 @@ import {
   publishRevision,
   readCurrent,
   readRecord,
+  readRequired,
   requireCurrentRevision,
   requireSatisfied,
   s3Store,
@@ -80,7 +89,8 @@ export type BridgeEntry = {
   token: string;
   underlying: string;
   portal: string;
-  portalOwner: string;
+  teeRegistry: string;
+  portalFactory: string;
   l2Token: string;
   rollupVersion: string;
   certManager: string;
@@ -157,6 +167,7 @@ export type Records = {
   request: ComposeRequest;
   environment: string;
   bridge: BridgeReceipt;
+  bridgeFactory: BridgeFactoryRecord;
   chain: ChainIdentity;
   seed: BridgeSeed;
   fleetId: string;
@@ -212,13 +223,27 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
     "bridge reference is not the bridge's current revision",
   );
 
+  // The bridge's Portal and token are bound to its bridge factory's TeeRegistry and PortalFactory.
+  const bridgeFactory = readRequired(store, bridgeFactoryUnit, bridge.requires, 'bridgeFactory');
+  requireBridgeFactory(bridge, bridgeFactory);
+
   const fleet = readRecord(store, fleetUnit, request.fleet);
   const fleetId = fleet.id;
-  // A fleet of releases imported from the public TEE registry serves a Portal deployed elsewhere, so there is no bridge
-  // receipt here to compose it against.
-  requireValue(fleet.requires.bridge, `${fleetId} serves an imported Portal release, not a bridge deployed here`);
-  // The fleet and its host depend on the bridge by identity: any revision of this bridge serves.
-  requireSatisfied(fleet.requires.bridge, request.bridge, bridge, 'fleet serves another bridge');
+  if (fleet.requires.bridgeFactory) {
+    // The fleet depends on the bridge factory by identity, as the bridge does: any revision of the factory serves.
+    requireValue(
+      sameIdentity(fleet.requires.bridgeFactory, bridge.requires.bridgeFactory),
+      'fleet serves another bridge factory than the bridge',
+    );
+  } else {
+    // A fleet of releases imported from the public TEE registry is fixed to the TeeRegistry of its releases. It can
+    // serve this bridge only when that TeeRegistry is the bridge factory's.
+    const registry = fleet.teeRegistry;
+    requireValue(
+      registry && registry.l1ChainId === bridgeFactory.l1ChainId && equalHex(registry.address, bridgeFactory.teeRegistry),
+      'fleet registers enclaves on another TeeRegistry than the bridge factory',
+    );
+  }
   requireCurrentRevision(
     store,
     fleetUnit,
@@ -227,6 +252,11 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
     "fleet reference is not the fleet's current revision",
   );
   const host = parseHostRelease(store.fetch(fleet.host), environment);
+  // The TeeRegistry accepts only enclaves with the bridge factory's PCR0.
+  requireValue(
+    equalHex(host.measurements.PCR0, bridgeFactory.pcr0),
+    'fleet host release PCR0 differs from the bridge factory PCR0',
+  );
   const services = fleet.outputs.services;
   stringField(services.router_url, 'fleet router URL', /^https:\/\/[^/@]+$/);
   for (const name of ['registrar', 'router'] as const) {
@@ -236,7 +266,7 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
       `${name} record differs from the image the fleet applied`,
     );
   }
-  const records: Records = { request, environment, bridge, chain, seed, fleetId, fleet, host };
+  const records: Records = { request, environment, bridge, bridgeFactory, chain, seed, fleetId, fleet, host };
   if (!request.channel) return records;
 
   // A channel serves one L2 and has one revision per ID; it must be the bridge's L2. Its parser already requires
@@ -264,13 +294,13 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
   return Object.assign(records, { accounts, nameCore, operator });
 }
 
-export type LiveState = { portalOwner: string; warnings: string[] };
+export type LiveState = { warnings: string[] };
 
 export type EntryMeta = { gitSha: string; deployedAt: string; updatedAt: string };
 
 // Parses the records into the type's full list of flat fields.
 export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): Entry {
-  const { bridge, seed, fleet, host } = records;
+  const { bridge, bridgeFactory, seed, fleet, host } = records;
   const services = record(record(fleet.outputs, 'fleet outputs').services, 'fleet service outputs');
   const bridgeEntry: BridgeEntry = {
     deploymentId: records.request.deploymentId,
@@ -286,11 +316,12 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     token: environmentToken(seed),
     underlying: seed.underlyingAddress,
     portal: bridge.portal,
-    portalOwner: live.portalOwner,
+    teeRegistry: bridgeFactory.teeRegistry,
+    portalFactory: bridgeFactory.portalFactory,
     l2Token: bridge.token,
     rollupVersion: bridge.rollupVersion,
-    certManager: bridge.certManager,
-    nitroValidator: bridge.nitroValidator,
+    certManager: bridgeFactory.certManager,
+    nitroValidator: bridgeFactory.nitroValidator,
     fpcFunder: bridge.fpcFunder,
     fpcBeneficiary: bridge.claimFpc.beneficiary,
     fpcBeneficiarySalt: bridge.claimFpc.salt,
@@ -475,31 +506,46 @@ function terraformOutputs(values: Json): Json {
   return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { value }]));
 }
 
+// The first token of a `cast call` result: cast appends a scientific form to large numbers.
+function value(output: string): string {
+  return output.split(' ')[0]!;
+}
+
 // Checks 7 to 9, the periphery and the bridge warnings.
 async function liveBridge(
   records: Records,
   rpc: string,
   node: ReturnType<typeof deploymentAztecNode>,
   warnings: string[],
-): Promise<string> {
-  const { bridge, chain, seed, host, fleet } = records;
+): Promise<void> {
+  const { bridge, bridgeFactory, chain, seed, host, fleet } = records;
   requireValue(cast(rpc, ['chain-id']) === String(bridge.l1ChainId), 'L1 RPC chain differs from bridge receipt');
   requireEqual(cast(rpc, ['block', '0', '--field', 'hash']), bridge.l1GenesisHash, 'L1 genesis');
   const portal = bridge.portal;
   // The bridge's L2 is the rollup the Registry knows for its version.
   const l2 = registryL2(chain.registryAddress, bridge.rollupVersion, rpc);
   requireEqual(l2.rollup, bridge.rollup, 'Registry rollup for the bridge rollup version');
+  // The bridge factory's contracts run the code it recorded.
+  const { teeRegistry, portalFactory } = bridgeFactory;
+  requireEqual(cast(rpc, ['codehash', teeRegistry]), bridgeFactory.teeRegistryDeployment.codeHash, 'TeeRegistry code hash');
+  requireEqual(
+    cast(rpc, ['codehash', portalFactory]),
+    bridgeFactory.portalFactoryDeployment.codeHash,
+    'PortalFactory code hash',
+  );
+  // The PortalFactory creates the Portal at the address it predicts for the underlying token and the caps, so code
+  // at that address is the Portal of this factory.
+  requireEqual(predictPortalAddress(portalFactory, seed.underlyingAddress, seed, rpc), portal, 'predicted Portal');
   requireEqual(cast(rpc, ['codehash', portal]), bridge.portalDeployment.codeHash, 'Portal code hash');
-  requireValue(call(rpc, portal, '$initialized()(bool)') === 'true', 'Portal is not initialized');
   for (const [signature, expected, name] of [
-    ['$l2Portal()(bytes32)', bridge.token, 'Portal L2 token'],
+    ['TEE_REGISTRY()(address)', teeRegistry, 'Portal TeeRegistry'],
+    ['L2_TOKEN()(bytes32)', bridge.token, 'Portal L2 token'],
     ['UNDERLYING()(address)', seed.underlyingAddress, 'Portal underlying'],
     ['REGISTRY()(address)', chain.registryAddress, 'Portal Registry'],
     ['ROLLUP()(address)', l2.rollup, 'Portal Rollup'],
     ['INBOX()(address)', l2.inbox, 'Portal Inbox'],
     ['OUTBOX()(address)', l2.outbox, 'Portal Outbox'],
-    ['TEE_CERT_MANAGER()(address)', bridge.certManager, 'Portal CertManager'],
-    ['TEE_NITRO_VALIDATOR()(address)', bridge.nitroValidator, 'Portal NitroValidator'],
+    ['ROLLUP_VERSION()(uint256)', bridge.rollupVersion, 'Portal rollup version'],
     ['FROZEN_NOTES_REFUND_VERIFIER()(address)', bridge.frozenNotesRefundVerifier, 'frozen-notes verifier'],
     ['FROZEN_DEPOSIT_REFUND_VERIFIER()(address)', bridge.frozenDepositRefundVerifier, 'frozen-deposit verifier'],
     [
@@ -507,8 +553,11 @@ async function liveBridge(
       bridge.unprocessedDepositRefundVerifier,
       'unprocessed-deposit verifier',
     ],
+    ['TX_AMOUNT_CAP()(uint128)', bridge.txAmountCap, 'Portal transaction amount cap'],
+    ['RATE()(uint256)', seed.rate, 'Portal rate'],
+    ['GLOBAL_LIMIT()(uint256)', seed.globalLimit, 'Portal global limit'],
   ] as [string, unknown, string][])
-    requireEqual(call(rpc, portal, signature), expected, name);
+    requireEqual(value(call(rpc, portal, signature)), expected, name);
   // The periphery this bridge revision names runs the code it recorded and points at this Portal.
   const periphery = bridge.peripheryDeployment;
   for (const [name, contract, proof, getter, expected] of [
@@ -535,14 +584,13 @@ async function liveBridge(
     requireEqual(cast(rpc, ['codehash', contract]), proof.codeHash, `${name} code hash`);
     requireEqual(call(rpc, contract, getter), expected, `${name} ${getter.slice(0, getter.indexOf('('))}`);
   }
-  await verifyCheckpointedL2Token(node, bridge.token, portal, String(bridge.l1ChainId), bridge.rollup);
+  await verifyCheckpointedL2Token(node, expectedL2Token(bridge));
 
+  // The TeeRegistry accepts only the enclaves that the fleet runs, and they are not in debug mode.
   const pcr0Hash = run('cast', ['keccak', `0x${host.measurements.PCR0}`]).stdout.trim();
   requireValue(bytes32.test(pcr0Hash) && !equalHex(pcr0Hash, debugPcr0Hash), 'host PCR0 is the debug PCR0');
-  requireValue(
-    call(rpc, portal, '$approvedTeePcr0(bytes32)(bool)', [pcr0Hash]) === 'true',
-    'host PCR0 is not approved on the Portal',
-  );
+  requireEqual(pcr0Hash, bridgeFactory.pcr0Hash, 'bridge factory PCR0 hash');
+  requireEqual(call(rpc, teeRegistry, 'PCR0_HASH()(bytes32)'), pcr0Hash, 'TeeRegistry PCR0 hash');
 
   const directory = mkdtempSync(path.join(os.tmpdir(), 'oxide-compose-fleet-'));
   try {
@@ -571,7 +619,6 @@ async function liveBridge(
   if (call(rpc, portal, '$frozen()(bool)') === 'true') warnings.push('portal-frozen');
   const canonical = call(rpc, chain.registryAddress, 'getCanonicalRollup()(address)');
   if (!equalHex(canonical, bridge.rollup)) warnings.push('rollup-not-canonical');
-  return stringField(call(rpc, portal, 'owner()(address)'), 'Portal owner', address);
 }
 
 // Checks 14 and 15: the channel's contracts are the ones its receipt verified.
@@ -765,7 +812,7 @@ export async function liveChecks(records: Records, store: Store, smoke?: Json, n
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const node = deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL'));
   const warnings: string[] = [];
-  const portalOwner = await liveBridge(records, rpc, node, warnings);
+  await liveBridge(records, rpc, node, warnings);
   if (records.channel) await liveChannel(records, rpc, node);
   if (records.nameCore) {
     const stored = readCurrent(store, entryUnit, records.request.deploymentId)?.record.smoke as Json | undefined;
@@ -773,7 +820,7 @@ export async function liveChecks(records: Records, store: Store, smoke?: Json, n
     if (smoke) await verifySmokeEvidence(records, smoke, rpc);
     await liveFull(records, rpc, evidence, warnings);
   }
-  return { portalOwner, warnings };
+  return { warnings };
 }
 
 function writeJson(file: string, value: unknown): void {

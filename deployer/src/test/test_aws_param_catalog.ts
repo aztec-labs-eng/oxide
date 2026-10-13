@@ -101,7 +101,6 @@ test('runtime shared connections are references and unit identities have no envi
     'RESOLVER_L2_ACCOUNT',
     'RESOLVER_DB_APP',
     'REGISTRAR_L1_PRIVATE_KEY',
-    'REGISTRAR_AZTEC_OPERATOR',
   ]) {
     const entry = names.get(name)?.entry;
     assert.equal(entry?.scope, 'unit', name);

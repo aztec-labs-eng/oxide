@@ -48,7 +48,11 @@ test('the coordinated workflow supports optional bridge channels and requires on
   const inputs = JSON.parse(readFileSync(fileURLToPath(new URL('../../../infra/root/env.json', import.meta.url)), 'utf8'));
   assert.match(pipeline, /options: \[oxide-bridge, oxide-app\]/);
   assert.match(pipeline, /channel:\n\s+description: Add an L1-operation channel[\s\S]*?type: boolean/);
-  assert.match(pipeline, /if: inputs\.deployment_type == 'oxide-app' \|\| inputs\.channel/);
+  // A reused bridge factory skips its deploy job, so the channel checks the bridge result itself.
+  assert.match(
+    pipeline,
+    /if: \$\{\{ !cancelled\(\) && needs\.bridge\.result == 'success' && \(inputs\.deployment_type == 'oxide-app' \|\| inputs\.channel\) \}\}/,
+  );
   assert.match(pipeline, /needs\.channel\.result == 'success' \|\| \(needs\.channel\.result == 'skipped'/);
   assert.match(pipeline, /CHANNEL_ENABLED: \$\{\{ inputs\.channel \|\| inputs\.deployment_type == 'oxide-app' \}\}/);
   assert.match(pipeline, /channel: \(if \$channelEnabled == "true" then \$channelId else null end\)/);

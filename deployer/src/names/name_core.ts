@@ -228,10 +228,11 @@ function requireEqual(actual: unknown, expected: unknown, name: string): void {
 
 const portalNumbers = parseAbi([
   'function ROLLUP_VERSION() view returns (uint256)',
-  'function FPC_FUNDING_CUT() view returns (uint256)',
+  'function TX_AMOUNT_CAP() view returns (uint128)',
+  'function GLOBAL_LIMIT() view returns (uint256)',
 ]);
 
-// The bridge facts name-core relies on, read live: the Portal, its token and funder, and the fee bounds.
+// The bridge facts name-core relies on, read live: the Portal, its token, the FPC funder and the fee bounds.
 async function bridgePreflight(resolved: Resolved, seedFees: NameCoreSeed, beneficiary: string): Promise<Json> {
   const { bridge, chain, seed } = resolved;
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
@@ -248,16 +249,15 @@ async function bridgePreflight(resolved: Resolved, seedFees: NameCoreSeed, benef
     ['UNDERLYING()(address)', seed.underlyingAddress, 'Portal underlying'],
     ['REGISTRY()(address)', chain.registryAddress, 'Portal Registry'],
     ['ROLLUP()(address)', bridge.rollup, 'Portal Rollup'],
-    ['$l2Portal()(bytes32)', bridge.token, 'Portal L2 token'],
+    ['L2_TOKEN()(bytes32)', bridge.token, 'Portal L2 token'],
   ] as [string, unknown, string][])
     requireEqual(cast(rpc, portal, signature), expected, name);
-  const portalNumber = (functionName: 'ROLLUP_VERSION' | 'FPC_FUNDING_CUT') =>
+  const portalNumber = (functionName: 'ROLLUP_VERSION' | 'TX_AMOUNT_CAP' | 'GLOBAL_LIMIT') =>
     client.readContract({ address: portal.toLowerCase() as Address, abi: portalNumbers, functionName });
   requireEqual(await portalNumber('ROLLUP_VERSION'), bridge.rollupVersion, 'Portal rollup version');
-  requireEqual(await portalNumber('FPC_FUNDING_CUT'), seed.fpcFundingCut, 'Portal funding cut');
-  requireValue(cast(rpc, portal, '$initialized()(bool)') === 'true', 'Portal is not initialized');
+  requireEqual(await portalNumber('TX_AMOUNT_CAP'), bridge.txAmountCap, 'Portal transaction amount cap');
+  requireEqual(await portalNumber('GLOBAL_LIMIT'), seed.globalLimit, 'Portal global limit');
   // Registration fees are paid in the underlying; a funder that converts another token would strand them.
-  requireEqual(cast(rpc, portal, 'FPC_FUNDER()(address)'), beneficiary, 'registration fee beneficiary');
   requireEqual(cast(rpc, beneficiary, 'inputToken()(address)'), seed.underlyingAddress, 'FPC funder input');
   requireEqual(liveCodeHash(seed.underlyingAddress, rpc), seed.underlyingCodeHash, 'underlying code hash');
   requireEqual(liveCodeHash(chain.registryAddress, rpc), chain.registryCodeHash, 'Aztec Registry code hash');
@@ -266,25 +266,20 @@ async function bridgePreflight(resolved: Resolved, seedFees: NameCoreSeed, benef
     bridge.rollup,
     'Registry rollup',
   );
+  // A registration deposits its minimum less the registration fee into the Portal, so that amount must be positive.
   requireValue(
-    BigInt(seedFees.registrationMin) - BigInt(seedFees.registrationFee) > BigInt(seed.fpcFundingCut),
-    'registration minimum cannot fund Portal after fees',
+    BigInt(seedFees.registrationMin) > BigInt(seedFees.registrationFee),
+    'registration minimum does not deposit an amount into the Portal after fees',
   );
   requireValue(
     BigInt(seedFees.registrationMin) < BigInt(seed.globalLimit),
     'registration minimum exceeds Portal global limit',
   );
-  const capSource = readFileSync(path.join(root, 'l1-contracts/src/generated/OxideConstants.gen.sol'), 'utf8');
-  const cap = /TX_AMOUNT_CAP\s*=\s*(0x[a-fA-F0-9]+|[0-9]+)/.exec(capSource)?.[1];
   requireValue(
-    cap && BigInt(seedFees.registrationMin) <= BigInt(cap),
+    BigInt(seedFees.registrationMin) <= BigInt(bridge.txAmountCap),
     'registration minimum exceeds Portal transaction amount cap',
   );
-  return {
-    portalOwner: stringField(cast(rpc, portal, 'owner()(address)'), 'Portal owner', address),
-    chainId: bridge.l1ChainId,
-    genesisHash: bridge.l1GenesisHash,
-  };
+  return { chainId: bridge.l1ChainId, genesisHash: bridge.l1GenesisHash };
 }
 
 // prepare_name_core ACCOUNTS_REF BRIDGE_REF BUCKET ENVIRONMENT NAME_CORE_ID OUTPUT_DIR

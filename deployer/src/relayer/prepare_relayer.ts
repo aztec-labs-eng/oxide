@@ -128,7 +128,7 @@ async function checkEntry(entry: Release, rollup: string, code: (address: string
   for (const contract of [portal, executor, withdrawal, funder]) code(contract);
   requireValue(call(portal, 'ROLLUP()(address)') === rollup.toLowerCase(), `Portal ${portal} is on another L2`);
   requireValue(call(withdrawal, 'PORTAL()(address)') === portal, `withdrawal executor serves another Portal: ${portal}`);
-  requireValue(call(portal, '$l2Portal()(bytes32)') === String(entry.l2Token).toLowerCase(), `Portal ${portal} names another L2 token`);
+  requireValue(call(portal, 'L2_TOKEN()(bytes32)') === String(entry.l2Token).toLowerCase(), `Portal ${portal} names another L2 token`);
   requireValue(call(portal, 'UNDERLYING()(address)') === underlying.toLowerCase(),
     `Portal ${portal} underlying differs from its release`);
   for (const [name, target, expected] of [

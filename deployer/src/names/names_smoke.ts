@@ -280,8 +280,8 @@ export async function namesSmoke(args: string[]): Promise<void> {
   const registrationFunding =
     BigInt(choices.registrationMin) + BigInt(choices.registrationFee) + BigInt(choices.registrationDepositFee);
   requireValue(
-    depositAmount > BigInt(choices.depositFee) + BigInt(seed.fpcFundingCut),
-    'the smoke deposit does not cover the deposit fee and FPC cut',
+    depositAmount > BigInt(choices.depositFee),
+    'the smoke deposit does not cover the deposit fee',
   );
 
   const rpc = env('ETH_RPC_URL');

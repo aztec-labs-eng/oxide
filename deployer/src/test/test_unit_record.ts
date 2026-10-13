@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { bridgeUnit } from '../bridge/bridge_receipt.js';
 import { stringField } from '../lib/commands.js';
 import {
+  type Requires,
   type Store,
   type UnitSpec,
   canonicalSha256,
@@ -114,7 +115,7 @@ test('an ID keeps its anchor: its own fixed values and the identity of what it i
   const revision = store.addRecord(
     bridgeUnit,
     'brg-v1',
-    { ...store.read(bridge.ref.path), stage: 'verified', requires: {}, proverSubsidy: `0x${'8'.repeat(40)}` },
+    { ...store.read(bridge.ref.path), stage: 'verified', requires: store.read(bridge.ref.path).requires as Requires, proverSubsidy: `0x${'8'.repeat(40)}` },
     { previous: bridge.ref },
   );
   const moved = { bridge: dependency('exact', revision, store.read(revision.path) as never) };
@@ -241,7 +242,7 @@ test('an exact dependency is satisfied by its revision alone, an identity one by
   const revision = store.addRecord(
     bridgeUnit,
     'brg-v1',
-    { ...store.read(bridge.ref.path), stage: 'verified', requires: {}, proverSubsidy: `0x${'8'.repeat(40)}` },
+    { ...store.read(bridge.ref.path), stage: 'verified', requires: store.read(bridge.ref.path).requires as Requires, proverSubsidy: `0x${'8'.repeat(40)}` },
     { previous: bridge.ref },
   );
   const revised = store.read(revision.path) as never;

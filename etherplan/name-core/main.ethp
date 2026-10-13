@@ -55,7 +55,6 @@ resource "external" "portal" {
   abi = [
     { type = "function", name = "UNDERLYING", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
     { type = "function", name = "ROLLUP_VERSION", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint256" }] },
-    { type = "function", name = "$initialized", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "bool" }] },
   ]
 }
 
@@ -63,12 +62,6 @@ resource "check" "portalState" {
   target = externals.portal
   UNDERLYING = externals.underlying.address
   ROLLUP_VERSION = var.rollupVersion
-}
-
-resource "check" "portalInitialized" {
-  target = externals.portal
-  getter = "$initialized"
-  equals = true
 }
 
 # SIPA factory and the current bridge's implementations

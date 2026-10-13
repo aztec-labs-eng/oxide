@@ -22,6 +22,10 @@ on:
         description: Shared tag for default unit IDs (1-15 lowercase DNS characters), for example sky-v3
         required: true
         type: string
+      bridge_factory_id:
+        description: Optional bridge factory ID override; defaults to bfc-<unit_tag>. The bridge seed must name it.
+        required: false
+        type: string
       bridge_id:
         description: Optional bridge ID override; defaults to brg-<unit_tag>
         required: false
@@ -87,6 +91,7 @@ jobs:
           DEPLOYMENT_TYPE: ${{ inputs.deployment_type }}
           CHANNEL_REQUESTED: ${{ inputs.channel }}
           UNIT_TAG: ${{ inputs.unit_tag }}
+          BRIDGE_FACTORY_ID: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
           BRIDGE_ID: ${{ inputs.bridge_id || format('brg-{0}', inputs.unit_tag) }}
           FLEET_ID: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_tag) }}
           DEPLOYMENT_ID: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
@@ -116,8 +121,15 @@ jobs:
           [[ ${#BRIDGE_ID} -le 32 && ${#FLEET_ID} -le 32 && ${#DEPLOYMENT_ID} -le 32 ]]
           [[ $DEPLOYMENT_TYPE == oxide-bridge || $DEPLOYMENT_TYPE == oxide-app ]]
           [[ $CHANNEL_REQUESTED == true || $CHANNEL_REQUESTED == false ]]
-          unit_ids=("$BRIDGE_ID" "$FLEET_ID" "$DEPLOYMENT_ID")
-          [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/bridges/$BRIDGE_ID.json" ]]
+          [[ $BRIDGE_FACTORY_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#BRIDGE_FACTORY_ID} -le 32 ]]
+          unit_ids=("$BRIDGE_FACTORY_ID" "$BRIDGE_ID" "$FLEET_ID" "$DEPLOYMENT_ID")
+          [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/bridge-factories/$BRIDGE_FACTORY_ID.json" ]]
+          bridge_seed="environments/deployments/seeds/$TARGET_ENVIRONMENT/bridges/$BRIDGE_ID.json"
+          [[ -f $bridge_seed ]]
+          [[ $(jq -er .deployment.bridgeFactory "$bridge_seed") == "$BRIDGE_FACTORY_ID" ]] || {
+            echo "$BRIDGE_ID does not name bridge factory $BRIDGE_FACTORY_ID in its seed" >&2
+            exit 1
+          }
           if [[ $DEPLOYMENT_TYPE == oxide-app || $CHANNEL_REQUESTED == true ]]; then
             [[ $CHANNEL_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]
             [[ ${#CHANNEL_ID} -le 32 ]]
@@ -144,26 +156,9 @@ jobs:
           {
             echo "Source: $GITHUB_SHA"
             echo "Deployment: $DEPLOYMENT_ID ($DEPLOYMENT_TYPE); shared tag: $UNIT_TAG"
+            echo "Bridge factory: $BRIDGE_FACTORY_ID"
             echo "Channel: $([[ $DEPLOYMENT_TYPE == oxide-app || $CHANNEL_REQUESTED == true ]] && echo enabled || echo disabled)"
           } >> "$GITHUB_STEP_SUMMARY"
-
-  bridge:
-    name: Deploy bridge contracts and L2 token
-    needs: preflight
-    uses: ./.github/workflows/bridge-deploy.yml
-    with:
-      environment: ${{ inputs.environment }}
-      bridge_id: ${{ inputs.bridge_id || format('brg-{0}', inputs.unit_tag) }}
-
-  channel:
-    name: Set up L1 executor and L2 broadcaster
-    if: inputs.deployment_type == 'oxide-app' || inputs.channel
-    needs: bridge
-    uses: ./.github/workflows/ensure-channel.yml
-    with:
-      environment: ${{ inputs.environment }}
-      channel_id: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_tag) }}
-      bridge_reference: ${{ needs.bridge.outputs.ref }}
 
   registrar_image:
     name: Build and publish registrar image
@@ -183,58 +178,115 @@ jobs:
 
   host_release:
     name: Build and publish TEE host release
-    needs: bridge
+    needs: preflight
     uses: ./.github/workflows/tee-release.yml
     with:
       environment: ${{ inputs.environment }}
-      bridge_receipt_reference: ${{ needs.bridge.outputs.ref }}
 
-  # Both reviews use the shared protected operator-review environment; an approved PCR0 skips this gate.
-  pcr0_review:
-    name: Review TEE host PCR0 / ${{ inputs.environment }}
-    if: needs.host_release.outputs.pcr0_approved != 'true'
+  # A bridge factory is fixed for the life of its ID. When it already has a revision with the host release PCR0, the
+  # run reuses it and skips the PCR0 review; another PCR0 needs a new bridge factory ID.
+  bridge_factory_status:
+    name: Find the current bridge factory
     needs: host_release
     runs-on: ubuntu-24.04
-    environment: operator-review
-    timeout-minutes: 5
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 15
+    outputs:
+      ref: ${{ steps.current.outputs.ref }}
+      deploy: ${{ steps.current.outputs.deploy }}
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      BRIDGE_FACTORY_ID: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
+      UNIT_ID: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
+      HOST_PCR0: ${{ needs.host_release.outputs.pcr0 }}
     steps:
-      - name: Require configured PCR0 review gate
-        env:
-          REVIEW_GATE: ${{ vars.OXIDE_OPERATOR_REVIEW_GATE }}
-          HOST_REFERENCE: ${{ needs.host_release.outputs.ref }}
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Select the AWS region of the environment
         run: |
-          [[ $REVIEW_GATE == enabled ]] || {
-            echo 'Configure the protected operator-review environment and OXIDE_OPERATOR_REVIEW_GATE=enabled' >&2
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Install Yarn dependencies
+        uses: ./.github/actions/setup-deployment-tools
+        with:
+          install-mode: full
+
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
+
+      - name: Compare the current bridge factory PCR0 with the host release
+        id: current
+        run: |
+          set -euo pipefail
+          [[ $HOST_PCR0 =~ ^[0-9A-Fa-f]{96}$ ]]
+          source deployer/bash/shared/load_deploy_env.sh BRIDGE_FACTORY_RELEASE_BUCKET=RELEASE_BUCKET
+          directory="dist/bridge-factory-status/$TARGET_ENVIRONMENT/$BRIDGE_FACTORY_ID"
+          mkdir -p "$directory"
+          node deployer/dist/cli.js bridge_factory_current "$BRIDGE_FACTORY_RELEASE_BUCKET" "$BRIDGE_FACTORY_ID" \
+            "$directory"
+          if [[ ! -f "$directory/current-bridge-factory.json" ]]; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+            echo "$BRIDGE_FACTORY_ID has no revision; the run deploys it." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          factory_pcr0=$(jq -er .pcr0 "$directory/current-bridge-factory.json")
+          [[ ${factory_pcr0,,} == "${HOST_PCR0,,}" ]] || {
+            echo "$BRIDGE_FACTORY_ID accepts PCR0 $factory_pcr0, not the host release PCR0 $HOST_PCR0." >&2
+            echo 'A bridge factory is fixed to one PCR0; use a new bridge factory ID for a new enclave.' >&2
             exit 1
           }
-          echo "Reviewed host release: $HOST_REFERENCE" >> "$GITHUB_STEP_SUMMARY"
+          echo 'deploy=false' >> "$GITHUB_OUTPUT"
+          bash deployer/bash/shared/write_ref_output.sh "$directory/current-bridge-factory-ref.json" ref
+          echo "$BRIDGE_FACTORY_ID already accepts the host release PCR0; the run reuses it." >> "$GITHUB_STEP_SUMMARY"
 
-  pcr0_approval:
-    name: Submit host PCR0 approval to Portal
-    if: needs.host_release.outputs.pcr0_approved != 'true'
-    needs: [host_release, pcr0_review]
-    uses: ./.github/workflows/tee-pcr0-approval.yml
+  bridge_factory:
+    name: Deploy bridge factory
+    if: needs.bridge_factory_status.outputs.deploy == 'true'
+    needs: bridge_factory_status
+    uses: ./.github/workflows/bridge-factory-deploy.yml
     with:
       environment: ${{ inputs.environment }}
-      host_release_reference: ${{ needs.host_release.outputs.ref }}
-      renounce_owner: false
+      bridge_factory_id: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
+
+  bridge:
+    name: Deploy bridge contracts and L2 token
+    # A reused bridge factory skips bridge_factory; that skip must not suppress the bridge.
+    if: >-
+      ${{ !cancelled() &&
+          needs.bridge_factory_status.result == 'success' &&
+          (needs.bridge_factory_status.outputs.deploy == 'false' || needs.bridge_factory.result == 'success') }}
+    needs: [bridge_factory_status, bridge_factory]
+    uses: ./.github/workflows/bridge-deploy.yml
+    with:
+      environment: ${{ inputs.environment }}
+      bridge_id: ${{ inputs.bridge_id || format('brg-{0}', inputs.unit_tag) }}
 
   fleet_provision:
     name: Provision TEE fleet
-    # An already-approved PCR0 skips pcr0_approval; that skip must not suppress the fleet chain.
     if: >-
       ${{ !cancelled() &&
           needs.bridge.result == 'success' &&
           needs.host_release.result == 'success' &&
           needs.registrar_image.result == 'success' &&
-          needs.router_image.result == 'success' &&
-          (needs.host_release.outputs.pcr0_approved == 'true' || needs.pcr0_approval.result == 'success') }}
-    needs: [bridge, host_release, registrar_image, router_image, pcr0_approval]
+          needs.router_image.result == 'success' }}
+    needs: [bridge_factory_status, bridge_factory, bridge, host_release, registrar_image, router_image]
     uses: ./.github/workflows/tee-infra.yml
     with:
       environment: ${{ inputs.environment }}
       fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_tag) }}
-      bridge_reference: ${{ needs.bridge.outputs.ref }}
+      bridge_factory_reference: ${{ needs.bridge_factory.outputs.ref || needs.bridge_factory_status.outputs.ref }}
       host_reference: ${{ needs.host_release.outputs.ref }}
       registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
       router_reference: ${{ needs.router_image.outputs.router_ref }}
@@ -243,16 +295,26 @@ jobs:
   fleet_verify:
     name: Verify and publish TEE fleet
     if: ${{ !cancelled() && needs.fleet_provision.result == 'success' }}
-    needs: [fleet_provision, bridge, host_release, registrar_image, router_image]
+    needs: [fleet_provision, bridge_factory_status, bridge_factory, host_release, registrar_image, router_image]
     uses: ./.github/workflows/tee-infra.yml
     with:
       environment: ${{ inputs.environment }}
       fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_tag) }}
-      bridge_reference: ${{ needs.bridge.outputs.ref }}
+      bridge_factory_reference: ${{ needs.bridge_factory.outputs.ref || needs.bridge_factory_status.outputs.ref }}
       host_reference: ${{ needs.host_release.outputs.ref }}
       registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
       router_reference: ${{ needs.router_image.outputs.router_ref }}
       stage: verify-publish
+
+  channel:
+    name: Set up L1 executor and L2 broadcaster
+    if: ${{ !cancelled() && needs.bridge.result == 'success' && (inputs.deployment_type == 'oxide-app' || inputs.channel) }}
+    needs: bridge
+    uses: ./.github/workflows/ensure-channel.yml
+    with:
+      environment: ${{ inputs.environment }}
+      channel_id: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_tag) }}
+      bridge_reference: ${{ needs.bridge.outputs.ref }}
 
   accounts:
     name: Deploy accounts
@@ -264,8 +326,10 @@ jobs:
       stage: accounts
       unit_id: ${{ inputs.accounts_id || format('acc-{0}', inputs.unit_tag) }}
 
+  # The bridge factory job can be skipped, so the jobs after the bridge check the results they need.
   name_core:
     name: Deploy name-core
+    if: ${{ !cancelled() && needs.bridge.result == 'success' && needs.accounts.result == 'success' }}
     needs: [bridge, accounts]
     uses: ./.github/workflows/names-deploy.yml
     with:
@@ -278,7 +342,7 @@ jobs:
   # The operator's data stores, edge and image need no name unit, so they provision alongside name-core.
   resolver_foundation:
     name: Provision resolver foundation
-    if: inputs.deployment_type == 'oxide-app'
+    if: ${{ !cancelled() && inputs.deployment_type == 'oxide-app' && needs.bridge.result == 'success' }}
     needs: [preflight, bridge]
     uses: ./.github/workflows/resolver-provision.yml
     with:
@@ -299,6 +363,13 @@ jobs:
 
   operator:
     name: Deploy resolver operator
+    if: >-
+      ${{ !cancelled() &&
+          needs.accounts.result == 'success' &&
+          needs.name_core.result == 'success' &&
+          needs.channel.result == 'success' &&
+          needs.resolver_foundation.result == 'success' &&
+          needs.resolver_image.result == 'success' }}
     needs: [accounts, name_core, channel, resolver_foundation, resolver_image]
     uses: ./.github/workflows/names-deploy.yml
     with:
@@ -379,7 +450,7 @@ jobs:
   report:
     name: Save deployment run report
     if: always()
-    needs: [preflight, bridge, channel, registrar_image, router_image, host_release, pcr0_review, pcr0_approval, fleet_provision, fleet_verify, accounts, name_core, resolver_foundation, resolver_image, operator, compose_plan, entry_review, compose_publish, manifest_publish]
+    needs: [preflight, host_release, bridge_factory_status, bridge_factory, bridge, channel, registrar_image, router_image, fleet_provision, fleet_verify, accounts, name_core, resolver_foundation, resolver_image, operator, compose_plan, entry_review, compose_publish, manifest_publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
@@ -387,6 +458,7 @@ jobs:
       DEPLOYMENT_TYPE: ${{ inputs.deployment_type }}
       CHANNEL_ENABLED: ${{ inputs.channel || inputs.deployment_type == 'oxide-app' }}
       UNIT_TAG: ${{ inputs.unit_tag }}
+      BRIDGE_FACTORY_ID: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
       BRIDGE_ID: ${{ inputs.bridge_id || format('brg-{0}', inputs.unit_tag) }}
       FLEET_ID: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_tag) }}
       DEPLOYMENT_ID: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
@@ -395,6 +467,7 @@ jobs:
       NAME_CORE_ID: ${{ inputs.name_core_id || format('nc-{0}', inputs.unit_tag) }}
       OPERATOR_ID: ${{ inputs.operator_id || format('rop-{0}', inputs.unit_tag) }}
       PUBLICATION: ${{ inputs.publication }}
+      BRIDGE_FACTORY_REF: ${{ needs.bridge_factory.outputs.ref || needs.bridge_factory_status.outputs.ref }}
       BRIDGE_REF: ${{ needs.bridge.outputs.ref }}
       CHANNEL_REF: ${{ needs.channel.outputs.ref }}
       HOST_REF: ${{ needs.host_release.outputs.ref }}
@@ -407,13 +480,13 @@ jobs:
       ENTRY_REF: ${{ needs.compose_publish.outputs.ref }}
       ENTRY_PLAN_SHA256: ${{ needs.compose_plan.outputs.plan_sha256 }}
       PREFLIGHT_RESULT: ${{ needs.preflight.result }}
+      BRIDGE_FACTORY_STATUS_RESULT: ${{ needs.bridge_factory_status.result }}
+      BRIDGE_FACTORY_RESULT: ${{ needs.bridge_factory.result }}
       BRIDGE_RESULT: ${{ needs.bridge.result }}
       CHANNEL_RESULT: ${{ needs.channel.result }}
       REGISTRAR_IMAGE_RESULT: ${{ needs.registrar_image.result }}
       ROUTER_IMAGE_RESULT: ${{ needs.router_image.result }}
       HOST_RELEASE_RESULT: ${{ needs.host_release.result }}
-      PCR0_REVIEW_RESULT: ${{ needs.pcr0_review.result }}
-      PCR0_RESULT: ${{ needs.pcr0_approval.result }}
       FLEET_PROVISION_RESULT: ${{ needs.fleet_provision.result }}
       FLEET_RESULT: ${{ needs.fleet_verify.result }}
       ACCOUNTS_RESULT: ${{ needs.accounts.result }}
@@ -435,21 +508,22 @@ jobs:
             --arg deploymentType "$DEPLOYMENT_TYPE" \
             --arg channelEnabled "$CHANNEL_ENABLED" \
             --arg unitTag "$UNIT_TAG" \
-            --arg bridgeId "$BRIDGE_ID" --arg fleetId "$FLEET_ID" \
+            --arg bridgeFactoryId "$BRIDGE_FACTORY_ID" --arg bridgeId "$BRIDGE_ID" --arg fleetId "$FLEET_ID" \
             --arg deploymentId "$DEPLOYMENT_ID" \
             --arg channelId "$CHANNEL_ID" \
             --arg accountsId "$ACCOUNTS_ID" --arg nameCoreId "$NAME_CORE_ID" --arg operatorId "$OPERATOR_ID" \
             --arg publication "$PUBLICATION" \
-            --arg bridge "$BRIDGE_REF" --arg channel "$CHANNEL_REF" --arg host "$HOST_REF" \
+            --arg bridgeFactory "$BRIDGE_FACTORY_REF" --arg bridge "$BRIDGE_REF" --arg channel "$CHANNEL_REF" --arg host "$HOST_REF" \
             --arg registrar "$REGISTRAR_REF" --arg router "$ROUTER_REF" --arg fleet "$FLEET_REF" \
             --arg accounts "$ACCOUNTS_REF" --arg nameCore "$NAME_CORE_REF" --arg operator "$OPERATOR_REF" \
             --arg entry "$ENTRY_REF" \
             --arg entryPlanSha256 "$ENTRY_PLAN_SHA256" \
             --arg preflightResult "$PREFLIGHT_RESULT" --arg bridgeResult "$BRIDGE_RESULT" \
+            --arg bridgeFactoryStatusResult "$BRIDGE_FACTORY_STATUS_RESULT" \
+            --arg bridgeFactoryResult "$BRIDGE_FACTORY_RESULT" \
             --arg channelResult "$CHANNEL_RESULT" --arg registrarImageResult "$REGISTRAR_IMAGE_RESULT" \
             --arg routerImageResult "$ROUTER_IMAGE_RESULT" \
-            --arg hostReleaseResult "$HOST_RELEASE_RESULT" --arg pcr0ReviewResult "$PCR0_REVIEW_RESULT" \
-            --arg pcr0Result "$PCR0_RESULT" \
+            --arg hostReleaseResult "$HOST_RELEASE_RESULT" \
             --arg fleetProvisionResult "$FLEET_PROVISION_RESULT" \
             --arg fleetResult "$FLEET_RESULT" \
             --arg accountsResult "$ACCOUNTS_RESULT" --arg nameCoreResult "$NAME_CORE_RESULT" \
@@ -461,20 +535,20 @@ jobs:
               {runUrl: $runUrl, sourceCommit: $sourceCommit, environment: $environment,
                unitTag: $unitTag, channelEnabled: ($channelEnabled == "true"),
                deploymentType: $deploymentType, deploymentId: $deploymentId, publication: $publication,
-               ids: {bridge: $bridgeId, fleet: $fleetId, entry: $deploymentId,
+               ids: {bridgeFactory: $bridgeFactoryId, bridge: $bridgeId, fleet: $fleetId, entry: $deploymentId,
                  channel: (if $channelEnabled == "true" then $channelId else null end),
                  accounts: (if $deploymentType == "oxide-app" then $accountsId else null end),
                  nameCore: (if $deploymentType == "oxide-app" then $nameCoreId else null end),
                  operator: (if $deploymentType == "oxide-app" then $operatorId else null end)},
                entryPlanSha256: $entryPlanSha256,
-               references: {bridge: ref($bridge), channel: ref($channel), host: ref($host),
+               references: {bridgeFactory: ref($bridgeFactory), bridge: ref($bridge), channel: ref($channel), host: ref($host),
                  registrar: ref($registrar), router: ref($router), fleet: ref($fleet),
                  accounts: ref($accounts), nameCore: ref($nameCore), operator: ref($operator),
                  entry: ref($entry)},
-               results: {preflight: $preflightResult, bridge: $bridgeResult, channel: $channelResult,
+               results: {preflight: $preflightResult, bridgeFactoryStatus: $bridgeFactoryStatusResult,
+                 bridgeFactory: $bridgeFactoryResult, bridge: $bridgeResult, channel: $channelResult,
                  registrarImage: $registrarImageResult, routerImage: $routerImageResult,
-                 hostRelease: $hostReleaseResult, pcr0Review: $pcr0ReviewResult,
-                 pcr0Approval: $pcr0Result,
+                 hostRelease: $hostReleaseResult,
                  fleetProvision: $fleetProvisionResult, fleetVerify: $fleetResult,
                  accounts: $accountsResult, nameCore: $nameCoreResult,
                  operator: $operatorResult,

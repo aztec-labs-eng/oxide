@@ -20,7 +20,18 @@ import { accountsUnit } from '../names/accounts.js';
 import { nameCoreUnit } from '../names/name_core.js';
 import { operatorUnit } from '../resolver/operator.js';
 import { fleetUnit } from '../tee/fleet_record.js';
-import { addBridge, addChannel, dependsOn, hex, hostRelease, memoryStore, portal, seed } from './fixtures.js';
+import {
+  addBridge,
+  addBridgeFactory,
+  addChannel,
+  dependsOn,
+  hex,
+  hostRelease,
+  memoryStore,
+  portal,
+  seed,
+  testBridgeFactory,
+} from './fixtures.js';
 
 type Json = Record<string, unknown>;
 type Ref = { path: string; sha256: string };
@@ -38,13 +49,14 @@ const fees = {
 function fixture(seedValue?: Json) {
   const store = memoryStore();
   const { ref: bridgeRef, candidate: bridge } = addBridge(store, 'brg-v7', {}, true, seedValue);
-  const hostRef = store.add('deployments/host/enc-007-abc', hostRelease(store, 'enc-007-abc', bridgeRef));
+  const factoryRef = testBridgeFactory(store);
+  const hostRef = store.add('deployments/host/enc-007-abc', hostRelease('enc-007-abc'));
   const image = (name: string) => `537528034684.dkr.ecr.eu-west-2.amazonaws.com/${name}@sha256:${'1'.repeat(64)}`;
   const registrarRef = store.add('deployments/service/registrar', { service: 'registrar', image: image('registrar') });
   const routerRef = store.add('deployments/service/router', { service: 'router', image: image('router') });
   const fleetCandidate = (routerUrl: string, values: Json = {}) => ({
     stage: 'ready',
-    requires: { bridge: dependsOn(store, 'identity', bridgeRef) },
+    requires: { bridgeFactory: dependsOn(store, 'identity', factoryRef) },
     host: hostRef,
     services: { registrar: registrarRef, router: routerRef },
     amiId: 'ami-1234abcd',
@@ -133,6 +145,8 @@ function fixture(seedValue?: Json) {
     bridge,
     channelRef,
     bridgeRef,
+    factoryRef,
+    hostRef,
     fleetRef,
     accountsRef,
     nameCoreRef,
@@ -154,7 +168,7 @@ function bridgeRequest(request: ComposeRequest, channel?: Ref): ComposeRequest {
   };
 }
 
-const live = { portalOwner: hex('9', 40), warnings: [] };
+const live = { warnings: [] };
 const meta = { gitSha: 'a'.repeat(40), deployedAt: '2026-10-01T00:00:00.000Z', updatedAt: '2026-10-01T00:00:00.000Z' };
 const later = { gitSha: 'b'.repeat(40), deployedAt: '2026-10-02T00:00:00.000Z', updatedAt: '2026-10-02T00:00:00.000Z' };
 
@@ -198,7 +212,8 @@ test('an app entry has the ordered public field list', () => {
     'token',
     'underlying',
     'portal',
-    'portalOwner',
+    'teeRegistry',
+    'portalFactory',
     'l2Token',
     'rollupVersion',
     'certManager',
@@ -252,6 +267,12 @@ test('an app entry has the ordered public field list', () => {
   assert.equal(entry.underlying, hex('5', 40));
   assert.equal(entry.withdrawalSubsidy, hex('0', 40));
   assert.equal(entry.pcr0, 'ab'.repeat(48));
+  // The TEE contracts come from the bridge factory.
+  assert.equal(entry.teeRegistry, hex('7', 40));
+  assert.equal(entry.portalFactory, hex('6', 40));
+  assert.equal(entry.certManager, hex('c', 40));
+  assert.equal(entry.nitroValidator, hex('d', 40));
+  assert.equal(entry.portalOwner, undefined);
   assert.equal(entry.enclaveUrl, 'https://flt-v7.example/rpc');
   assert.equal(entry.operationExecutor, hex('B', 40));
   assert.equal(entry.l2Broadcaster, hex('c', 64));
@@ -283,7 +304,6 @@ test('a Sky bridge publishes the pinned DAI as its token and sUSDS as its underl
   const pin = (digit: string) => ({ address: hex(digit, 40), codeHash: hex(digit, 64) });
   const { store, request } = fixture({
     ...seed,
-    fpcFundingCut: '0',
     withdrawalExecutor: {
       kind: 'sky',
       dai: pin('D'),
@@ -384,14 +404,13 @@ test('a new bridge moves name-core and the operator to new revisions under the s
   const otherPortal = hex('E', 40);
   const next = addBridge(store, 'brg-v8', {
     portal: otherPortal,
-    l2Deployment: { ...(f.bridge.l2Deployment as Json), portal: otherPortal },
+    l2Deployment: {
+      ...(f.bridge.l2Deployment as Json),
+      immutables: { ...((f.bridge.l2Deployment as Json).immutables as Json), portal: otherPortal },
+    },
   });
-  const nextHost = store.add('deployments/host/enc-008-abc', hostRelease(store, 'enc-008-abc', next.ref, { portal: otherPortal }));
-  const nextFleet = store.addRecord(fleetUnit, 'flt-v8', {
-    ...f.fleetCandidate('https://flt-v8.example'),
-    requires: { bridge: dependsOn(store, 'identity', next.ref) },
-    host: nextHost,
-  });
+  const nextHost = store.add('deployments/host/enc-008-abc', hostRelease('enc-008-abc'));
+  const nextFleet = store.addRecord(fleetUnit, 'flt-v8', { ...f.fleetCandidate('https://flt-v8.example'), host: nextHost });
   // The channel is on the same L2, so the new bridge can share it. Until name-core serves the new bridge, the old
   // revisions do not compose with it.
   const moved = { ...f.request, deploymentId: 'dep-v8', bridge: next.ref, fleet: nextFleet };
@@ -514,9 +533,54 @@ test('a bridge periphery revision composes with the same fleet, host, channel an
   const otherBridge = store.addRecord(bridgeUnit, 'brg-v7', {
     ...bridge,
     portal: otherPortal,
-    l2Deployment: { ...(bridge.l2Deployment as Json), portal: otherPortal },
+    l2Deployment: {
+      ...(bridge.l2Deployment as Json),
+      immutables: { ...((bridge.l2Deployment as Json).immutables as Json), portal: otherPortal },
+    },
   });
-  assert.throws(() => resolveRecords({ ...request, bridge: otherBridge }, store), /fleet serves another bridge/);
+  assert.throws(() => resolveRecords({ ...request, bridge: otherBridge }, store), /name-core serves another bridge/);
+});
+
+test('the fleet must run the bridge factory PCR0 and register on its TeeRegistry', () => {
+  // A fleet of another bridge factory does not serve the bridge, even with the same PCR0.
+  const otherFactory = fixture();
+  const factory = addBridgeFactory(otherFactory.store, 'bfc-v2', otherFactory.hostRef, { teeRegistry: hex('3', 40) });
+  const foreign = otherFactory.store.addRecord(fleetUnit, 'flt-v7', {
+    ...otherFactory.fleetCandidate('https://flt-v7.example'),
+    requires: { bridgeFactory: dependsOn(otherFactory.store, 'identity', factory.ref) },
+  });
+  assert.throws(
+    () => resolveRecords({ ...otherFactory.request, fleet: foreign }, otherFactory.store),
+    /fleet serves another bridge factory than the bridge/,
+  );
+
+  // A host release with another PCR0 cannot register on the TeeRegistry.
+  const otherPcr0 = fixture();
+  const host = otherPcr0.store.add('deployments/host/enc-009-abc', hostRelease('enc-009-abc', { pcr0: 'CD'.repeat(48) }));
+  const measured = otherPcr0.store.addRecord(fleetUnit, 'flt-v7', {
+    ...otherPcr0.fleetCandidate('https://flt-v7.example'),
+    host,
+  });
+  assert.throws(
+    () => resolveRecords({ ...otherPcr0.request, fleet: measured }, otherPcr0.store),
+    /fleet host release PCR0 differs from the bridge factory PCR0/,
+  );
+
+  // A fleet of imported releases serves the bridge only when it registers on the bridge factory's TeeRegistry.
+  const imported = fixture();
+  const importedFleet = (address: string) =>
+    imported.store.addRecord(fleetUnit, 'flt-v7', {
+      ...imported.fleetCandidate('https://flt-v7.example'),
+      requires: {},
+      teeRegistry: { l1ChainId: 11155111, address },
+    });
+  const sameRegistry = importedFleet(hex('7', 40));
+  assert.equal(resolveRecords({ ...imported.request, fleet: sameRegistry }, imported.store).fleet.id, 'flt-v7');
+  const otherRegistry = importedFleet(hex('3', 40));
+  assert.throws(
+    () => resolveRecords({ ...imported.request, fleet: otherRegistry }, imported.store),
+    /fleet registers enclaves on another TeeRegistry than the bridge factory/,
+  );
 });
 
 test('an entry revision is published only when a field other than provenance changes', () => {
