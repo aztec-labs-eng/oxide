@@ -588,7 +588,6 @@ export class SourceRunner {
           archiveRoot: await portal.portal.getFreezeArchive(),
           relayerPayload: encodePlainRelayerPayload({
             tipRecipient: EthAddress.fromString(tipRecipient),
-            withdrawalSubsidy: EthAddress.ZERO,
           }),
         });
         return {
