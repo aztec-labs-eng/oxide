@@ -106,6 +106,44 @@ export function expectedL2Token(value: unknown): ExpectedL2Token {
   };
 }
 
+// The L2 token that a bridge's current revision recorded in its l2Deployment. A bridge keeps its token for its life,
+// so a rerun takes the token from the record and does not derive a new one. The rebuilt OxideToken artifact must give
+// the recorded class ID and the prepared inputs must give the recorded immutables. If one of them differs, this
+// fails before the run sends an L2 transaction: a token code change needs a new bridge factory and bridge.
+export function recordedL2Token(
+  bridgeRecord: unknown,
+  builtClassId: string,
+  preparedImmutables: TokenImmutables,
+): { address: string; classId: string; immutables: TokenImmutables; immutablesHash: string } {
+  const bridge = record(bridgeRecord, 'current bridge record');
+  const l2 = record(bridge.l2Deployment, 'l2Deployment');
+  const recorded = {
+    address: stringField(l2.address, 'l2Deployment.address', bytes32),
+    classId: stringField(l2.classId, 'l2Deployment.classId', bytes32),
+    immutables: parseTokenImmutables(l2.immutables, 'l2Deployment.immutables'),
+    immutablesHash: stringField(l2.immutablesHash, 'l2Deployment.immutablesHash', bytes32),
+  };
+  requireValue(
+    recorded.classId.toLowerCase() === builtClassId.toLowerCase(),
+    `the rebuilt OxideToken has class ID ${builtClassId}, but the bridge's token ${recorded.address} has class ID ` +
+      `${recorded.classId}. A bridge keeps its L2 token; a token code change needs a new bridge factory and bridge.`,
+  );
+  requireValue(
+    isDeepStrictEqual(normalImmutables(recorded.immutables), normalImmutables(preparedImmutables)),
+    `the prepared token immutables differ from the immutables of the bridge's token ${recorded.address}. ` +
+      'A bridge keeps its L2 token; a change to its Portal, TeeRegistry, metadata or cap needs a new bridge.',
+  );
+  return recorded;
+}
+
+function normalImmutables(immutables: TokenImmutables): TokenImmutables {
+  return {
+    ...immutables,
+    portal: immutables.portal.toLowerCase(),
+    teeRegistry: immutables.teeRegistry.toLowerCase(),
+  };
+}
+
 // check_checkpointed_l2_token BRIDGE_RECORD_JSON: checks the L2 token of a bridge record at the checkpointed tip.
 export async function checkCheckpointedL2Token(args: string[]): Promise<void> {
   requireValue(args.length === 1, 'usage: check_checkpointed_l2_token BRIDGE_RECORD_JSON');

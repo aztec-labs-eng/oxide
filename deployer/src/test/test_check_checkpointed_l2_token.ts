@@ -4,7 +4,7 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { expectedL2Token, verifyCheckpointedL2Token } from '../bridge/check_checkpointed_l2_token.js';
+import { expectedL2Token, recordedL2Token, verifyCheckpointedL2Token } from '../bridge/check_checkpointed_l2_token.js';
 import { predictTokenInstance } from '../bridge/token_immutables.js';
 import { oxideConstant } from '../lib/oxide_constants.js';
 import { tokenImmutables } from './fixtures.js';
@@ -114,4 +114,29 @@ test('reads the expected token from a bridge record', () => {
     chainId: '11155111',
     rollup: rollupText,
   });
+});
+
+test('a bridge with a revision keeps its recorded token, and a changed token class or input fails', async () => {
+  const instance = await predictTokenInstance(classId, tokenImmutables);
+  const l2Deployment = {
+    address: instance.address.toString(),
+    classId,
+    immutables: { ...tokenImmutables, portal: tokenImmutables.portal.toUpperCase().replace('0X', '0x') },
+    immutablesHash: instance.immutablesHash.toString(),
+    locked: true,
+    verifiedAt: 'checkpointed',
+  };
+  const recorded = recordedL2Token({ l2Deployment }, classId, tokenImmutables);
+  assert.equal(recorded.address, instance.address.toString());
+  assert.equal(recorded.classId, classId);
+
+  assert.throws(
+    () => recordedL2Token({ l2Deployment }, `0x${'0'.repeat(63)}8`, tokenImmutables),
+    /token code change needs a new bridge factory and bridge/,
+  );
+  assert.throws(
+    () => recordedL2Token({ l2Deployment }, classId, { ...tokenImmutables, symbol: 'OTHER' }),
+    /prepared token immutables differ/,
+  );
+  assert.throws(() => recordedL2Token({}, classId, tokenImmutables), /l2Deployment must be an object/);
 });

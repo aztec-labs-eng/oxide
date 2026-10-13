@@ -232,11 +232,16 @@ export function deploymentSeedSha256(document: BridgeSeedDocument): string {
   return sha256(deploymentSeedBytes(document));
 }
 
+// The directory of the checked-in seeds. Only tests set OXIDE_SEEDS_DIR, to read seeds from a temporary directory
+// and not write into the source tree.
+export function seedsDirectory(): string {
+  return process.env.OXIDE_SEEDS_DIR || path.join(root, 'environments/deployments/seeds');
+}
+
 // The checked-in seed of one bridge in one environment.
 export function seedFile(environment: unknown, bridgeId: unknown): string {
   return path.join(
-    root,
-    'environments/deployments/seeds',
+    seedsDirectory(),
     stringField(environment, 'environment', environmentName),
     'bridges',
     `${parseUnitId('bridge', bridgeId)}.json`,

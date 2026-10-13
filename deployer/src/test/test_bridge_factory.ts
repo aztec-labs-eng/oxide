@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -12,8 +12,9 @@ import {
   bridgeFactorySeedSha256,
   parseBridgeFactorySeedDocument,
 } from '../bridge_factory/parse_bridge_factory_seed.js';
-import { pcr0Hash } from '../bridge_factory/prepare_bridge_factory_inputs.js';
+import { requireExpectedHostPcr0 } from '../bridge_factory/prepare_bridge_factory_inputs.js';
 import { root } from '../lib/commands.js';
+import { pcr0Hash } from '../lib/release_schema.js';
 import { fakeAws, hostPcr0, hostRelease, l2, memoryStore, onChain, proof } from './fixtures.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
@@ -21,9 +22,14 @@ const bucket = 'oxide-releases-dev-test';
 const factoryPrefix = 'oxide-poc/dev/deployments/bridge-factory/bfc-test/';
 const seedsRoot = path.join(root, 'environments/deployments/seeds');
 const seedDocument = { deployment: { rollupVersion: l2.rollupVersion, hostRelease: 'enc-test' } };
-const fixtureSeed = path.join(seedsRoot, 'dev/bridge-factories/bfc-test.json');
-writeFileSync(fixtureSeed, `${JSON.stringify(seedDocument, null, 2)}\n`, { flag: 'wx' });
-after(() => unlinkSync(fixtureSeed));
+// The CLI reads the fixture seed from a temporary seeds directory, so the test does not write into the source tree.
+const fixtureSeeds = mkdtempSync(path.join(os.tmpdir(), 'oxide-bridge-factory-seeds-'));
+mkdirSync(path.join(fixtureSeeds, 'dev/bridge-factories'), { recursive: true });
+writeFileSync(
+  path.join(fixtureSeeds, 'dev/bridge-factories/bfc-test.json'),
+  `${JSON.stringify(seedDocument, null, 2)}\n`,
+);
+after(() => rmSync(fixtureSeeds, { recursive: true, force: true }));
 const fakeGit = `#!/usr/bin/env node
 const command = process.argv[2];
 if (command === 'rev-parse') console.log(process.env.FAKE_COMMIT);
@@ -88,6 +94,21 @@ test('the PCR0 hash is keccak256 of the PCR0 bytes and refuses a debug enclave',
   assert.throws(() => pcr0Hash('ab'), /invalid PCR0/);
 });
 
+test("a new bridge factory deploys only when the seed's host release has the PCR0 that the run built", () => {
+  const host = {
+    ref: { path: 'p', sha256: '0'.repeat(64) },
+    pcr0: hostPcr0.toLowerCase(),
+    pcr0Hash: pcr0Hash(hostPcr0),
+  };
+  const seed = path.join(seedsRoot, 'dev/bridge-factories/bfc-v1.json');
+  requireExpectedHostPcr0(host, 'enc-test', seed, hostPcr0.toUpperCase());
+  assert.throws(
+    () => requireExpectedHostPcr0(host, 'enc-test', seed, 'cd'.repeat(48)),
+    /host release enc-test has PCR0 .*Set hostRelease in .*dev\/bridge-factories\/bfc-v1\.json/,
+  );
+  assert.throws(() => requireExpectedHostPcr0(host, 'enc-test', seed, 'ab'), /invalid EXPECTED_HOST_PCR0/);
+});
+
 function fixture(t: { after(fn: () => void): void }) {
   mkdirSync(path.join(root, 'dist'), { recursive: true });
   const output = mkdtempSync(path.join(root, 'dist/bridge-factory-test-'));
@@ -111,6 +132,7 @@ function fixture(t: { after(fn: () => void): void }) {
         ...process.env,
         ...catalog.env,
         FAKE_COMMIT: commit,
+        OXIDE_SEEDS_DIR: fixtureSeeds,
         TARGET_ENVIRONMENT: 'dev',
         AWS_REGION: 'eu-west-2',
       },

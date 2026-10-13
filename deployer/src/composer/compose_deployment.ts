@@ -35,6 +35,7 @@ import {
 } from '../lib/commands.js';
 import { type ChainIdentity, deployEnvironment, environmentChain, requireSameL2 } from '../lib/environment.js';
 import { registryL2 } from '../lib/l2.js';
+import { pcr0Hash } from '../lib/release_schema.js';
 import { type CatalogRef } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import {
@@ -71,8 +72,6 @@ export const deploymentTypes = ['oxide-bridge', 'oxide-app'] as const;
 export type DeploymentType = (typeof deploymentTypes)[number];
 
 const zeroAddress = `0x${'0'.repeat(40)}`;
-// keccak256 of the all-zero PCR0 that Nitro reports in debug mode.
-const debugPcr0Hash = '0xc980e59163ce244bb4bb6211f48c7b46f88a4f40943e84eb99bdc41e129bd293';
 // The warning an app entry carries while its funded-deposit smoke step has not run, because no relayer served it.
 export const skippedDepositWarning = 'funded-deposit-smoke-skipped';
 
@@ -577,10 +576,9 @@ async function liveBridge(
   await verifyCheckpointedL2Token(node, expectedL2Token(bridge));
 
   // The TeeRegistry accepts only the enclaves that the fleet runs, and they are not in debug mode.
-  const pcr0Hash = run('cast', ['keccak', `0x${host.measurements.PCR0}`]).stdout.trim();
-  requireValue(bytes32.test(pcr0Hash) && !equalHex(pcr0Hash, debugPcr0Hash), 'host PCR0 is the debug PCR0');
-  requireEqual(pcr0Hash, bridgeFactory.pcr0Hash, 'bridge factory PCR0 hash');
-  requireEqual(call(rpc, teeRegistry, 'PCR0_HASH()(bytes32)'), pcr0Hash, 'TeeRegistry PCR0 hash');
+  const hostPcr0Hash = pcr0Hash(host.measurements.PCR0);
+  requireEqual(hostPcr0Hash, bridgeFactory.pcr0Hash, 'bridge factory PCR0 hash');
+  requireEqual(call(rpc, teeRegistry, 'PCR0_HASH()(bytes32)'), hostPcr0Hash, 'TeeRegistry PCR0 hash');
 
   const directory = mkdtempSync(path.join(os.tmpdir(), 'oxide-compose-fleet-'));
   try {

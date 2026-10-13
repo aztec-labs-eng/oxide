@@ -2,12 +2,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from 'node:os';
 import path from 'node:path';
 
-import { createPublicClient, http, keccak256, type Address, type Hex } from 'viem';
+import { createPublicClient, http, keccak256, type Address } from 'viem';
 
 import { type BridgeFactoryRecord, readBridgeFactory } from '../bridge_factory/bridge_factory_receipt.js';
 import { address, bytes32, hex40, hex64, hex96, parseJson, record, requireValue, run, stringField } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
-import { bucketPattern } from '../lib/release_schema.js';
+import { bucketPattern, pcr0Hash } from '../lib/release_schema.js';
 import { type CatalogRef, catalogPath, fetchCatalogJson, fileSha256, parseCatalogRef, sha256 } from '../lib/s3_catalog_store.js';
 import { s3Store } from '../lib/unit_record.js';
 import { parseHostRelease, type HostRelease } from './host_release.js';
@@ -16,8 +16,6 @@ const publicRoot = 'tee/v1';
 const schemaVersion = 2;
 const accountPattern = /^[0-9]{12}$/;
 const regionPattern = /^[a-z]{2}-[a-z]+-[0-9]$/;
-// keccak256 of the 48 zero bytes that a Nitro enclave in debug mode reports as PCR0.
-const debugPcr0Hash = '0xc980e59163ce244bb4bb6211f48c7b46f88a4f40943e84eb99bdc41e129bd293';
 const registryAbi = [
   { type: 'function', name: 'PCR0_HASH', stateMutability: 'view', inputs: [], outputs: [{ type: 'bytes32' }] },
   { type: 'function', name: 'ROLLUP_VERSION', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
@@ -47,14 +45,6 @@ const lower = (value: string): string => value.toLowerCase();
 const blob = (digest: string, filename: string): PublicBlob => ({
   path: `${publicRoot}/blobs/${digest}`, sha256: digest, filename,
 });
-
-// The value TeeRegistry.PCR0_HASH holds for an enclave measured as `pcr0`. A debug enclave is refused.
-export function pcr0Hash(pcr0: string): Hex {
-  requireValue(hex96.test(pcr0), 'invalid raw PCR0');
-  const hash = keccak256(`0x${pcr0}`);
-  requireValue(hash !== debugPcr0Hash, 'Nitro debug-mode PCR0 cannot be published');
-  return hash;
-}
 
 // The registry facts of a bridge factory record.
 export function factoryRegistry(factory: BridgeFactoryRecord): RegistryFacts {

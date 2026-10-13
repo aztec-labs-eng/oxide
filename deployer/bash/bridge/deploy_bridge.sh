@@ -3,7 +3,8 @@
 # the Portal address, the L2 token address commits to that Portal, the Portal reads the token while it is
 # constructed, and the periphery points at the Portal.
 #   1. Predict the Portal address from the factory, the underlying token and the caps.
-#   2. Publish the L2 token for that Portal and lock its class-update delay.
+#   2. Publish the L2 token for that Portal and lock its class-update delay. When BRIDGE_CURRENT_RECORD names the
+#      bridge's current revision, only verify the token that the revision recorded.
 #   3. Deploy the Portal through the factory from the owner key, if it has no code yet.
 #   4. Plan and apply the bridge's Etherplan project, which verifies the Portal and deploys the periphery.
 # The last stdout line is the bridge result JSON.
@@ -61,6 +62,11 @@ esac
 
 [[ -f $BRIDGE_INPUTS ]] || { echo "Missing prepared bridge inputs: $BRIDGE_INPUTS" >&2; exit 2; }
 bridge_inputs=$(realpath "$BRIDGE_INPUTS")
+if [[ -n ${BRIDGE_CURRENT_RECORD:-} ]]; then
+  [[ -f $BRIDGE_CURRENT_RECORD ]] || { echo "Missing current bridge record: $BRIDGE_CURRENT_RECORD" >&2; exit 2; }
+  BRIDGE_CURRENT_RECORD=$(realpath "$BRIDGE_CURRENT_RECORD")
+  export BRIDGE_CURRENT_RECORD
+fi
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)
 cd "$repo_root"
 [[ -z $(git status --porcelain --untracked-files=all) ]] || {
@@ -128,7 +134,9 @@ predicted=$(cast call "$portal_factory" 'predictPortalAddress(address,(uint128,u
 chain_id=$(cast chain-id --rpc-url "$L1_RPC_URL")
 [[ $chain_id =~ ^[1-9][0-9]*$ ]] || { echo 'L1 RPC returned an invalid chain ID' >&2; exit 1; }
 
-# 2. The token address commits to the Portal, the TeeRegistry, the seed's metadata and the transaction cap.
+# 2. The token address commits to the Portal, the TeeRegistry, the seed's metadata and the transaction cap. A bridge
+# with a revision keeps its token: deploy_l2_token reads it from BRIDGE_CURRENT_RECORD, fails before any L2
+# transaction if the rebuilt token class or the inputs differ, and only verifies the token.
 token_result_file="$deployment_output_dir/token.json"
 AZTEC_EXPECTED_L1_CHAIN_ID="$chain_id" AZTEC_EXPECTED_ROLLUP_ADDRESS="$rollup" \
   L1_PORTAL_ADDRESS="$portal" TEE_REGISTRY_ADDRESS="$tee_registry" \

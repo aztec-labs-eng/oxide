@@ -83,7 +83,9 @@ bridge_var_args=(--var-file "$BRIDGE_VARS_FILE")
 if [[ -f $BRIDGE_OUTPUT_DIR/current-bridge.json ]]; then
   BRIDGE_CURRENT_PORTAL=$(jq -er .portal "$BRIDGE_OUTPUT_DIR/current-bridge.json")
   BRIDGE_CURRENT_PORTAL_DEPLOYMENT_TX=$(jq -er .portalDeployment.transactionHash "$BRIDGE_OUTPUT_DIR/current-bridge.json")
-  export BRIDGE_CURRENT_PORTAL BRIDGE_CURRENT_PORTAL_DEPLOYMENT_TX
+  # deploy_l2_token takes the token from the revision and only verifies it.
+  BRIDGE_CURRENT_RECORD=$(realpath "$BRIDGE_OUTPUT_DIR/current-bridge.json")
+  export BRIDGE_CURRENT_PORTAL BRIDGE_CURRENT_PORTAL_DEPLOYMENT_TX BRIDGE_CURRENT_RECORD
 fi
 
 corepack yarn deploy deploy_bridge "$WORKSPACE" "${bridge_var_args[@]}" |

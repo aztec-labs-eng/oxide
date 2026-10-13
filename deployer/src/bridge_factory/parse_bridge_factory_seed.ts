@@ -1,7 +1,7 @@
 import path from 'node:path';
 
-import { type PinnedContract, pinnedContract } from '../bridge/parse_bridge_seed.js';
-import { record, requireValue, root, stringField } from '../lib/commands.js';
+import { type PinnedContract, pinnedContract, seedsDirectory } from '../bridge/parse_bridge_seed.js';
+import { record, requireValue, stringField } from '../lib/commands.js';
 import { environmentName } from '../lib/environment.js';
 import { sha256 } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
@@ -73,8 +73,7 @@ export function bridgeFactorySeedSha256(document: BridgeFactorySeedDocument): st
 // The checked-in seed of one bridge factory in one environment.
 export function bridgeFactorySeedFile(environment: unknown, id: unknown): string {
   return path.join(
-    root,
-    'environments/deployments/seeds',
+    seedsDirectory(),
     stringField(environment, 'environment', environmentName),
     'bridge-factories',
     `${parseUnitId('bridgeFactory', id)}.json`,

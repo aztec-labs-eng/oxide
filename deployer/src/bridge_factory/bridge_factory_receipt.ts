@@ -13,7 +13,7 @@ import {
   stringField,
 } from '../lib/commands.js';
 import { deployEnvironment, environmentChain, environmentName, requireL1Chain } from '../lib/environment.js';
-import { bucketPattern } from '../lib/release_schema.js';
+import { bucketPattern, pcr0Hash } from '../lib/release_schema.js';
 import {
   type CatalogRef,
   catalogPath,
@@ -40,7 +40,7 @@ import {
   parseBridgeFactorySeed,
   parseBridgeFactorySeedDocument,
 } from './parse_bridge_factory_seed.js';
-import { hostMeasurement, pcr0Hash } from './prepare_bridge_factory_inputs.js';
+import { hostMeasurement } from './prepare_bridge_factory_inputs.js';
 
 const address = /^0x[a-fA-F0-9]{40}$/;
 const bytes32 = /^0x[a-fA-F0-9]{64}$/;

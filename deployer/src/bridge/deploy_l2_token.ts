@@ -15,8 +15,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 
 import { deploymentAztecNode } from '../lib/aztec_node.js';
-import { address, bytes32, noArgs, requireValue, root } from '../lib/commands.js';
-import { isTokenLocked } from './check_checkpointed_l2_token.js';
+import { address, bytes32, noArgs, parseJson, requireValue, root } from '../lib/commands.js';
+import { isTokenLocked, recordedL2Token } from './check_checkpointed_l2_token.js';
 import {
   type TokenImmutables,
   computeTokenImmutablesHash,
@@ -55,7 +55,8 @@ function tokenImmutablesFromEnv(): TokenImmutables {
 // Publishes the bridge's OxideToken and locks its class-update delay, the port of publishOxideToken in
 // yarn-project/oxide-client/src/token.ts. The token's address commits to its immutables, so a rerun finds the same
 // token and only completes what an earlier run left out. It prints the token evidence once the published instance
-// and the locked delay are checkpointed.
+// and the locked delay are checkpointed. When BRIDGE_CURRENT_RECORD names the bridge's current revision, the token is
+// the one that revision recorded: the run only verifies it and sends no L2 transaction.
 export async function deployL2Token(args: string[]): Promise<void> {
   noArgs(args, 'deploy_l2_token');
   const nodeUrl = requiredEnv('AZTEC_NODE_URL');
@@ -76,6 +77,21 @@ export async function deployL2Token(args: string[]): Promise<void> {
   const classId = (await getContractClassFromArtifact(artifact)).id.toString();
   const immutablesHash = await computeTokenImmutablesHash(immutables);
   const predicted = await predictTokenInstance(classId, immutables);
+  const currentRecordFile = process.env.BRIDGE_CURRENT_RECORD;
+  const recorded = currentRecordFile
+    ? recordedL2Token(parseJson(readFileSync(currentRecordFile), 'current bridge record'), classId, immutables)
+    : undefined;
+  if (recorded) {
+    requireValue(
+      predicted.address.toString().toLowerCase() === recorded.address.toLowerCase(),
+      `the recorded L2 token ${recorded.address} differs from the token its class and immutables give ` +
+        `${predicted.address}`,
+    );
+    requireValue(
+      predicted.immutablesHash.toString().toLowerCase() === recorded.immutablesHash.toLowerCase(),
+      'the recorded L2 token immutables hash differs from the hash its immutables give',
+    );
+  }
 
   const node = deploymentAztecNode(nodeUrl);
   const nodeInfo = await node.getNodeInfo();
@@ -110,6 +126,27 @@ export async function deployL2Token(args: string[]): Promise<void> {
       `OxideToken at ${predicted.address} differs from the instance its immutables give`,
     );
     return await isTokenLocked(node, predicted.address, 'checkpointed');
+  }
+
+  // A bridge with a revision keeps its token, which an earlier run published and locked. Only verify it.
+  if (recorded) {
+    requireValue(
+      await checkpointed(),
+      `the recorded L2 token ${recorded.address} is not published and locked at the checkpointed tip; ` +
+        'this run sends no L2 transaction for a bridge that has a revision',
+    );
+    console.log(
+      JSON.stringify({
+        action: 'reused',
+        address: predicted.address.toString(),
+        classId,
+        immutables,
+        immutablesHash: immutablesHash.toString(),
+        locked: true,
+        verifiedAt: requiredStatus,
+      }),
+    );
+    return;
   }
 
   const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: !local } });

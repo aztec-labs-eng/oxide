@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
-  constants,
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
-  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
@@ -25,9 +24,11 @@ const chain = JSON.parse(readFileSync(path.join(root, 'environments/profiles/dev
 const bucket = 'oxide-releases-dev-test';
 const bridgePrefix = 'oxide-poc/dev/deployments/bridge/brg-v1/';
 const seedDirectory = path.join(root, 'environments/deployments/seeds/dev/bridges');
-const fixtureSeed = path.join(seedDirectory, 'brg-v1.json');
-copyFileSync(path.join(seedDirectory, 'example.json'), fixtureSeed, constants.COPYFILE_EXCL);
-after(() => unlinkSync(fixtureSeed));
+// The test seeds live in a temporary copy of the seeds tree, so a failed run leaves nothing in the source tree.
+const fixtureSeeds = mkdtempSync(path.join(os.tmpdir(), 'oxide-bridge-receipt-seeds-'));
+cpSync(path.join(root, 'environments/deployments/seeds'), fixtureSeeds, { recursive: true });
+copyFileSync(path.join(seedDirectory, 'example.json'), path.join(fixtureSeeds, 'dev/bridges/brg-v1.json'));
+after(() => rmSync(fixtureSeeds, { recursive: true, force: true }));
 const fakeGit = `#!/usr/bin/env node
 const command = process.argv[2];
 if (command === 'rev-parse') console.log(process.env.FAKE_COMMIT);
@@ -69,6 +70,7 @@ function fixture(t: { after(fn: () => void): void }) {
         FAKE_DIRTY: dirty ? '1' : '0',
         TARGET_ENVIRONMENT: 'dev',
         AWS_REGION: 'eu-west-2',
+        OXIDE_SEEDS_DIR: fixtureSeeds,
       },
     });
   const candidate = path.join(output, 'bridge.json');

@@ -13,10 +13,10 @@ import type { HostRelease } from '../tee/host_release.js';
 import {
   type RegistryFacts,
   checkPublicTeeStage,
-  pcr0Hash,
   publicTeeRelease,
   verifyPublicTeeRegistry,
 } from '../tee/public_artifacts.js';
+import { pcr0Hash } from '../lib/release_schema.js';
 import { chain, fakeAws, l2 } from './fixtures.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
