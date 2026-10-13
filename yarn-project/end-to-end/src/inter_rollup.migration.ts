@@ -89,6 +89,16 @@ describe.each(SOURCES)('migration from $id', source => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
+    // The artifact check does not need the destination, so a bad artifact fails before the destination starts.
+    sourceProcess = await step(context, 'start the source runner from its pinned artifact', () =>
+      SourceProcess.open(source, required, {
+        artifactBaseUrl: ARTIFACT_BASE_URL,
+        cacheDir: CACHE_DIR,
+        logDir: context.logDir,
+      }),
+    );
+    const runner = sourceProcess;
+
     dest = await step(context, 'start the destination rollup', () =>
       RollupSetup.create({
         numberOfAccounts: 1 + 2 * required.length,
@@ -99,15 +109,6 @@ describe.each(SOURCES)('migration from $id', source => {
     );
     publicClient = createPublicClient({ transport: http(getL1RpcUrl(dest)) });
     const { l1Client } = dest.context.deployL1ContractsValues;
-
-    sourceProcess = await step(context, 'start the source runner from its pinned artifact', () =>
-      SourceProcess.open(source, required, {
-        artifactBaseUrl: ARTIFACT_BASE_URL,
-        cacheDir: CACHE_DIR,
-        logDir: context.logDir,
-      }),
-    );
-    const runner = sourceProcess;
 
     const deployment = await step(context, 'start the source deployment on the shared L1', () =>
       runner.call('start', {
