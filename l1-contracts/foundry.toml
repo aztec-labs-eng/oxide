@@ -6,6 +6,8 @@ solc = "0.8.30"
 evm_version = 'osaka'
 optimizer = true
 optimizer_runs = 1
+# Forge 1.8 sets isolate by default. The gas tests and the gas ceilings they check were measured without isolation.
+isolate = false
 libs = ['empty-lib']
 # The nitro-validator submodule ships its own same-named CertManager.sol / NitroValidator.sol;
 # skipping it from compilation leaves the forked versions under src/core/lib as the only ones built.
