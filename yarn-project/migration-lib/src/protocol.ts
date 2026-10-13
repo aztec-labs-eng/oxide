@@ -7,7 +7,8 @@
 //
 // One message is one line of JSON. The host writes requests to the runner's stdin. The runner writes responses to
 // file descriptor 3, so its logs on stdout and stderr never mix with the protocol. Both sides parse every message with
-// the strict schemas below and reject an unknown version, method or field.
+// the schemas below and reject an unknown version or method. Params reject an unknown field. Results drop one, so a
+// newer runner can add a result field that an older host does not read.
 import { z } from 'zod';
 
 /** The protocol versions that this copy of the library speaks. A version leaves this list only with its last source. */
@@ -52,7 +53,7 @@ export type ReadPath = (typeof READ_PATHS)[number];
 
 const recoveryKind = z.enum(RECOVERY_KINDS);
 
-const portalEntry = z.strictObject({
+const portalEntry = z.object({
   label,
   portal: l1Address,
   underlying: l1Address,
@@ -70,7 +71,7 @@ const portalSpec = z.strictObject({
   underlying: l1Address.optional(),
 });
 
-const operation = z.strictObject({
+const operation = z.object({
   target: l1Address,
   payoutToken: l1Address,
   calldata: hexData,
@@ -81,7 +82,7 @@ export const PROTOCOL_V1 = {
   /** The runner answers with the commit and toolchain it was built from and what it can do. */
   hello: {
     params: z.strictObject({}),
-    result: z.strictObject({
+    result: z.object({
       protocol: z.literal(1),
       oxideCommit: commit,
       aztecVersion: z.string().min(1).max(64),
@@ -103,7 +104,7 @@ export const PROTOCOL_V1 = {
       l1ChainId: uint,
       portals: z.array(portalSpec).min(1).max(8),
     }),
-    result: z.strictObject({
+    result: z.object({
       rollupVersion: uint,
       rollup: l1Address,
       registry: l1Address,
@@ -154,10 +155,10 @@ export const PROTOCOL_V1 = {
         .min(1)
         .max(32),
     }),
-    result: z.strictObject({
+    result: z.object({
       scenarios: z
         .array(
-          z.strictObject({
+          z.object({
             id: label,
             owner: bytes32,
             /** For a frozen-notes scenario: the Aztec address that sent the notes. A wallet registers it to find them. */
@@ -170,7 +171,7 @@ export const PROTOCOL_V1 = {
   /** Freezes the portal from an L1 account that is not its owner. It succeeds only after the canonical rollup changes. */
   freeze: {
     params: z.strictObject({ portal: label }),
-    result: z.strictObject({
+    result: z.object({
       frozenBy: l1Address,
       txHash: bytes32,
       checkpointNumber: uint,
@@ -187,13 +188,13 @@ export const PROTOCOL_V1 = {
    */
   capture: {
     params: z.strictObject({ readFrom: z.enum(READ_PATHS) }),
-    result: z.strictObject({
-      frozenChain: z.strictObject({
+    result: z.object({
+      frozenChain: z.object({
         archiveRoot: bytes32,
         checkpointNumber: uint,
         url: z.url({ protocol: /^https?$/ }).optional(),
       }),
-      discovered: z.array(z.strictObject({ id: label, noteCount: z.number().int().nonnegative(), amount: uint })),
+      discovered: z.array(z.object({ id: label, noteCount: z.number().int().nonnegative(), amount: uint })),
     }),
   },
   /**
@@ -202,10 +203,10 @@ export const PROTOCOL_V1 = {
    */
   detectWithdrawals: {
     params: z.strictObject({}),
-    result: z.strictObject({
+    result: z.object({
       withdrawals: z
         .array(
-          z.strictObject({
+          z.object({
             portal: label,
             txHash: bytes32,
             amount: uint,
@@ -226,7 +227,7 @@ export const PROTOCOL_V1 = {
    */
   buildRecovery: {
     params: z.strictObject({ id: label, recipient: l1Address, relayerTip: uint, tipRecipient: l1Address }),
-    result: z.strictObject({
+    result: z.object({
       operations: z.array(operation).min(1).max(16),
       recovery: recoveryKind,
       amount: uint,
@@ -238,7 +239,7 @@ export const PROTOCOL_V1 = {
   /** Stops every process and server of the runner. The runner then exits with code 0. */
   shutdown: {
     params: z.strictObject({}),
-    result: z.strictObject({}),
+    result: z.object({}),
   },
 } as const;
 

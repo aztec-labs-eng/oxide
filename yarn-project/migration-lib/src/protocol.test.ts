@@ -120,8 +120,19 @@ describe('protocol v1 rejects what it does not understand', () => {
     expect(() => parseResult('seed', result)).toThrow(/sender/);
   });
 
-  it('rejects a result with an extra field', () => {
-    expect(() => parseResult('shutdown', { done: true })).toThrow(/shutdown/);
+  it('drops a result field that it does not know, so a newer runner can add one', () => {
+    expect(parseResult('shutdown', { done: true })).toEqual({});
+    const freeze = {
+      frozenBy: `0x${'1'.repeat(40)}`,
+      txHash: `0x${'2'.repeat(64)}`,
+      checkpointNumber: '1',
+      archiveRoot: `0x${'3'.repeat(64)}`,
+    };
+    expect(parseResult('freeze', { ...freeze, later: 1 })).toEqual(freeze);
+  });
+
+  it('rejects a params field that it does not know', () => {
+    expect(() => parseParams('shutdown', { now: true })).toThrow(/shutdown/);
   });
 
   it('rejects a branch name where a commit belongs', () => {
