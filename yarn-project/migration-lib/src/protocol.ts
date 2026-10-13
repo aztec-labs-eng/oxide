@@ -58,6 +58,8 @@ const portalEntry = z.object({
   portal: l1Address,
   underlying: l1Address,
   l2Token: bytes32,
+  /** The executor that a refund or a withdrawal of this portal pays out through. A wallet names it in its calls. */
+  plainWithdrawalExecutor: l1Address.optional(),
 });
 
 const point = z.strictObject({ x: bytes32, y: bytes32 });
