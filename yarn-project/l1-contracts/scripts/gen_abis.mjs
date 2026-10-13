@@ -140,6 +140,8 @@ const TARGETS = {
   AiCallRevertingTarget: { root: FOUNDRY_OUT, rel: 'AiCallMocks.sol/AiCallRevertingTarget.json' },
   AiCallToggleSwap: { root: FOUNDRY_OUT, rel: 'AiCallMocks.sol/AiCallToggleSwap.json' },
   AiCallMockRouter: { root: FOUNDRY_OUT, rel: 'AiCallMocks.sol/AiCallMockRouter.json' },
+  AiCallLendingMarket: { root: FOUNDRY_OUT, rel: 'AiCallMocks.sol/AiCallLendingMarket.json' },
+  AiCallCuratorVault: { root: FOUNDRY_OUT, rel: 'AiCallMocks.sol/AiCallCuratorVault.json' },
   MultiPortalProofSubmitter: { root: FOUNDRY_OUT, rel: 'MultiPortalProofSubmitter.sol/MultiPortalProofSubmitter.json' },
   // ERC-4337 account that is a user's stable identity, plus the CREATE2 factory that deploys it.
   OxideAccount: { root: FOUNDRY_OUT, rel: 'OxideAccount.sol/OxideAccount.json' },
