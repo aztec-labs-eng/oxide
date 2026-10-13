@@ -132,6 +132,7 @@ interface Fill {
   recipient: Address;
   executor: Address;
   spendable: bigint;
+  deadline: bigint;
   registry: Registry;
 }
 
@@ -214,6 +215,9 @@ function coerceArg(param: AbiParameter, value: unknown, fill: Fill): unknown {
   if (/^u?int\d*$/.test(param.type)) {
     if (value === PLACEHOLDERS.spendable) {
       return fill.spendable;
+    }
+    if (value === PLACEHOLDERS.deadline) {
+      return fill.deadline;
     }
     const text = String(value);
     if (!/^\d+$/.test(text)) {
@@ -305,6 +309,7 @@ function encodeProposal(
     recipient: ctx.outcome.recipient,
     executor: ctx.executor,
     spendable: maxSpend,
+    deadline: ctx.deadline,
     registry: ctx.registry,
   };
   const args = item.inputs.map((input, i) => coerceArg(input, proposal.args[i], fill));

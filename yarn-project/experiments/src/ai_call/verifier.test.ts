@@ -1,3 +1,4 @@
+import { AiCallMockRouterAbi, AiCallMockRouterBytecode } from '@oxide/l1-contracts/abis/AiCallMockRouter.js';
 import { AiCallPortalAbi, AiCallPortalBytecode } from '@oxide/l1-contracts/abis/AiCallPortal.js';
 import {
   AiCallRevertingTargetAbi,
@@ -68,6 +69,7 @@ describe.each([
   let vault: Address;
   let reverting: Address;
   let toggle: Address;
+  let router: Address;
   let executor: Address;
   let usdc: CuratedToken;
   let shares: CuratedToken;
@@ -117,6 +119,14 @@ describe.each([
       args: [toggle, 10n * AMOUNT],
     });
     await client.waitForTransactionReceipt({ hash: liquidity });
+    router = await deploy(client, AiCallMockRouterAbi as Abi, AiCallMockRouterBytecode, []);
+    for (const [address, abi, functionName, args] of [
+      [router, AiCallMockRouterAbi, 'setRate', [usdcAddress, parseUnits('0.99', 18)]],
+      [usdcAddress, AiCallTokenAbi, 'mint', [router, 10n * AMOUNT]],
+    ] as const) {
+      const hash = await client.writeContract({ account: DEPLOYER, address, abi, functionName, args } as any);
+      await client.waitForTransactionReceipt({ hash });
+    }
     const portal = await deploy(client, AiCallPortalAbi, AiCallPortalBytecode, [asset]);
     executor = await deploy(client, CallExecutorAbi, CallExecutorBytecode, [portal]);
     const mint = await client.writeContract({
@@ -140,6 +150,13 @@ describe.each([
           address: vault,
           abi: AiCallVaultAbi as Abi,
           actions: ['deposit(uint256,address)'],
+        },
+        {
+          id: 'router',
+          name: 'Test router',
+          address: router,
+          abi: AiCallMockRouterAbi as Abi,
+          actions: ['swapExactTokensForTokens(uint256,uint256,address[],address,uint256)'],
         },
       ],
     };
@@ -185,6 +202,32 @@ describe.each([
         args: [USER_L1],
       });
       expect(balance).toBe(0n);
+    });
+
+    it('approves a router swap, and fills the path, the receiver and the deadline from placeholders', async () => {
+      const verdict = await verifyProposal(
+        sim,
+        {
+          protocol: 'router',
+          functionSignature: 'swapExactTokensForTokens(uint256,uint256,address[],address,uint256)',
+          args: [
+            PLACEHOLDERS.spendable,
+            '0',
+            [`${PLACEHOLDERS.tokenPrefix}AICT`, `${PLACEHOLDERS.tokenPrefix}USDC`],
+            PLACEHOLDERS.recipient,
+            PLACEHOLDERS.deadline,
+          ],
+          explanation: 'Swap on the router.',
+        },
+        { ...ctx, outcome: { token: usdc, recipient: USER_L1 } },
+      );
+
+      expect(verdict.problems).toEqual([]);
+      expect(verdict.tier).toBe('A');
+      const out = (SPENDABLE * 99n) / 100n;
+      expect(verdict.simulation?.deltas).toEqual([out]);
+      expect(verdict.payload!.outputChecks[0].minDelta).toBe((out * 9950n) / 10_000n);
+      expect(verdict.review.join('\n')).toContain(`_deadline (uint256) = ${ctx.deadline}`);
     });
 
     it('uses the minimum the user confirmed, and refuses one above the simulation', async () => {
