@@ -66,6 +66,14 @@ export function node32(value: Uint8Array, what = 'node'): Buffer {
   return fixed(value, 32, what);
 }
 
+/** `ASCII(x)`: the displayed US-ASCII bytes of a label, with no terminator and no length prefix. */
+export function ascii(label: string): Buffer {
+  if (!/^[\x20-\x7e]*$/.test(label)) {
+    throw new Error(`label is not printable US-ASCII: ${JSON.stringify(label)}`);
+  }
+  return Buffer.from(label, 'ascii');
+}
+
 /** Validates size and returns Buffer */
 export function fixed(array: Uint8Array, expectedLength: number, what: string): Buffer {
   if (array.length !== expectedLength) {
