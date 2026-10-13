@@ -13,6 +13,7 @@ const BINDINGS_FREE_MODULES = [
   'src/partial_epoch_proof_profit.ts',
   'src/sipa_event_calls.ts',
   'src/submitted_withdrawal.ts',
+  'src/token_registration.ts',
   'src/withdraw_escrows/*',
   'src/withdrawal_recovery.ts',
   'src/withdrawal_finalization_request.ts',

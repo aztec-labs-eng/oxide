@@ -1,18 +1,17 @@
-import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import type { Wallet } from '@aztec-labs/aztec.js/wallet';
-import { CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS } from '@aztec-labs/constants';
 import type { ContractInstanceWithAddress } from '@aztec-labs/stdlib/contract';
-import {
-  DelayedPublicMutableValues,
-  DelayedPublicMutableValuesWithHash,
-} from '@aztec-labs/stdlib/delayed-public-mutable';
 import type { AztecNode } from '@aztec-labs/stdlib/interfaces/client';
 
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
-import { TOKEN_UPDATE_DELAY } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type { OxideTokenImmutables } from '@oxide/oxide-lib/token_immutables.js';
 
-import { predictOxideTokenInstanceOf, publishOxideTokenOf, registerOxideTokenOf } from './token_registration.js';
+import {
+  isOxideTokenLockedOf,
+  predictOxideTokenInstanceOf,
+  publishOxideTokenOf,
+  registerOxideTokenOf,
+} from './token_registration.js';
 
 /** The token instance that `immutables` commit to. */
 export function predictOxideTokenInstance(immutables: OxideTokenImmutables): Promise<ContractInstanceWithAddress> {
@@ -47,15 +46,10 @@ export async function publishOxideToken(
   return OxideTokenContract.at(token.address, wallet);
 }
 
-/** Whether the token's class-update delay is `TOKEN_UPDATE_DELAY`. */
-export async function isOxideTokenLocked(
-  node: Pick<AztecNode, 'getPublicStorageAt'>,
+/** Whether the token is locked to the `OxideToken` class. See {@link isOxideTokenLockedOf}. */
+export function isOxideTokenLocked(
+  node: Pick<AztecNode, 'getContract' | 'getPublicStorageAt'>,
   token: AztecAddress,
 ): Promise<boolean> {
-  const registry = AztecAddress.fromNumberUnsafe(CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS);
-  const { delayedPublicMutableSlot } = await DelayedPublicMutableValuesWithHash.getContractUpdateSlots(token);
-  const values = await DelayedPublicMutableValues.readFromTree(delayedPublicMutableSlot, slot =>
-    node.getPublicStorageAt('latest', registry, slot),
-  );
-  return values.sdc.post === BigInt(TOKEN_UPDATE_DELAY);
+  return isOxideTokenLockedOf(node, OxideTokenContract.artifact, token);
 }
