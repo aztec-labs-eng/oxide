@@ -1,0 +1,152 @@
+name: Ensure L2 channel
+
+on:
+  workflow_call:
+    outputs:
+      ref:
+        value: ${{ jobs.ensure.outputs.ref }}
+    inputs:
+      environment:
+        required: true
+        type: string
+      channel_id:
+        required: true
+        type: string
+      bridge_reference:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      environment:
+        required: true
+        type: environment
+      channel_id:
+        required: true
+        type: string
+      bridge_reference:
+        description: Receipt reference JSON of a bridge on the L2 this channel serves
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: names-l1-signer-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  ensure:
+    outputs:
+      ref: ${{ steps.receipt.outputs.ref }}
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 180
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      UNIT_ID: ${{ inputs.channel_id }}
+      ETHERPLAN_REQUIRE_BACKEND: '1'
+      AZTEC_LOCAL: 'false'
+      CHANNEL_ID: ${{ inputs.channel_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.7.1
+      - name: Select the AWS region of the environment
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 21600
+      - name: Install deployment tools
+        uses: ./.github/actions/setup-deployment-tools
+        with:
+          install-mode: full
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
+      - name: Load deployment settings
+        run: >-
+          node deployer/dist/cli.js load_aws_params --github-env RELEASE_BUCKET
+          ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_OWNER=NAME_OWNER
+          ETHERPLAN_MAX_SPEND_WEI=NAME_MAX_SPEND_WEI ETH_RPC_URL=L1_RPC_URL
+          ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL AZTEC_NODE_API_KEY
+      - name: Select the bridge's L2
+        env:
+          BRIDGE_REFERENCE: ${{ inputs.bridge_reference }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$BRIDGE_REFERENCE" | jq -e '{path, sha256}' > "$RUNNER_TEMP/bridge-ref.json"
+          node deployer/dist/cli.js select_l2 --github-env "$RELEASE_BUCKET" "$RUNNER_TEMP/bridge-ref.json"
+      - parallel:
+          - name: Restore Aztec toolchain
+            uses: ./.github/actions/setup-aztec-toolchain
+            with:
+              install-node: "false"
+          - name: Set up L1 dependencies
+            uses: ./.github/actions/setup-l1-dependencies
+      - name: Restore compiled Noir artifacts
+        id: noir-build-cache
+        uses: ./.github/actions/restore-noir-build-cache
+        with:
+          save: "false"
+      - name: Build L1 executor and L2 broadcaster artifacts
+        env:
+          NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
+        run: |
+          corepack yarn deploy build_l1_operation_executor_contract
+          corepack yarn deploy build_l2_broadcaster
+      - name: Prepare L1 variables from the environment's L1
+        run: |
+          set -euo pipefail
+          corepack yarn deploy unit_id channel "$CHANNEL_ID" > /dev/null
+          echo "CHANNEL_MIXER=$(corepack yarn deploy unit_id channel "$CHANNEL_ID" --mixer)" >> "$GITHUB_ENV"
+          mkdir -p dist/channel
+          jq -er '.chain.chainId | numbers | "chainId = \(.)"' "environments/profiles/$TARGET_ENVIRONMENT.json" > dist/channel/channel.ethpvars
+          echo "CHANNEL_WORKSPACE=$(bash deployer/bash/etherplan/etherplan_workspace.sh '${{ inputs.environment }}' "$CHANNEL_ID")" >> "$GITHUB_ENV"
+      - name: Ensure L1 executor
+        run: |
+          set -euo pipefail
+          source deployer/bash/shared/load_deploy_env.sh DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY
+          corepack yarn deploy run_l1_operations plan '${{ inputs.environment }}' "$CHANNEL_ID" --var-file dist/channel/channel.ethpvars
+          cp "etherplan/channel/.etherplan/$CHANNEL_WORKSPACE/plan.json" dist/channel/first-plan.json
+          # Etherplan pins an owner only when the plan has owner actions; pass --owner only then.
+          owner_args=()
+          if jq -e '.signers.owner != null' dist/channel/first-plan.json > /dev/null; then
+            owner_args=(--owner "$ETHERPLAN_OWNER")
+          fi
+          (cd etherplan/channel && node ../../node_modules/etherplan/dist/cli.js schedule \
+            --workspace "$CHANNEL_WORKSPACE" --plan ".etherplan/$CHANNEL_WORKSPACE/plan.json" \
+            --deployers "$ETHERPLAN_DEPLOYERS" "${owner_args[@]}" \
+            --var-file "../../dist/channel/channel.ethpvars" --var "mixer=$CHANNEL_MIXER")
+          corepack yarn deploy run_l1_operations apply '${{ inputs.environment }}' "$CHANNEL_ID" --var-file dist/channel/channel.ethpvars
+          corepack yarn deploy run_l1_operations plan '${{ inputs.environment }}' "$CHANNEL_ID" --var-file dist/channel/channel.ethpvars
+      - name: Ensure L2 Broadcaster
+        run: |
+          source deployer/bash/shared/load_deploy_env.sh AZTEC_DEPLOYER_SECRET=L2_DEPLOYER_SECRET
+          corepack yarn deploy deploy_l2_broadcaster "$CHANNEL_ID" > dist/channel/broadcaster.json
+      - name: Publish verified channel receipt
+        run: corepack yarn deploy publish_channel "$RELEASE_BUCKET" "$CHANNEL_ID" "$CHANNEL_WORKSPACE" dist/channel/broadcaster.json > dist/channel/channel-ref.json
+      - name: Export channel receipt
+        id: receipt
+        run: bash deployer/bash/shared/write_ref_output.sh dist/channel/channel-ref.json ref
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: channel-${{ inputs.channel_id }}-${{ github.run_id }}
+          path: |
+            dist/channel/channel-ref.json
+            dist/channel/first-plan.json
+            etherplan/channel/.etherplan/${{ env.CHANNEL_WORKSPACE }}/plan.json
+          if-no-files-found: ignore
+          include-hidden-files: true

@@ -1,0 +1,12 @@
+[Unit]
+Description=Oxide TEE enclave identity supervisor
+Requires=nitro-enclaves-allocator.service
+After=nitro-enclaves-allocator.service
+
+[Service]
+Type=notify
+NotifyAccess=all
+ExecStart=/opt/oxide/bin/boot-tee enclave
+TimeoutStartSec=120
+TimeoutStopSec=30
+Restart=no

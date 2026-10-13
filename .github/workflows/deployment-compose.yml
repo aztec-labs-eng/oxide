@@ -1,0 +1,271 @@
+name: Compose deployment entry
+
+on:
+  workflow_call:
+    outputs:
+      ref:
+        value: ${{ jobs.compose.outputs.ref }}
+      plan_sha256:
+        value: ${{ jobs.compose.outputs.plan_sha256 }}
+      smoke:
+        value: ${{ jobs.compose.outputs.smoke }}
+    inputs:
+      environment:
+        required: true
+        type: string
+      mode:
+        required: true
+        type: string
+      deployment_id:
+        required: true
+        type: string
+      deployment_type:
+        required: true
+        type: string
+      bridge_reference:
+        required: true
+        type: string
+      fleet_reference:
+        required: true
+        type: string
+      channel_reference:
+        required: false
+        type: string
+      accounts_reference:
+        required: false
+        type: string
+      name_core_reference:
+        required: false
+        type: string
+      operator_reference:
+        required: false
+        type: string
+      expected_plan_sha256:
+        required: false
+        type: string
+      smoke_evidence:
+        required: false
+        type: string
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub environment with the deployment AWS role and chain secrets
+        required: true
+        type: environment
+      mode:
+        description: plan runs every check and writes the entry; publish also moves the entry's current pointer
+        required: true
+        type: choice
+        options: [plan, publish]
+      deployment_id:
+        description: Deployment ID (lowercase DNS label, at most 32 characters); several entries can share a bridge
+        required: true
+        type: string
+      deployment_type:
+        description: Deployment type; it decides which receipt references are required
+        required: true
+        type: choice
+        options: [oxide-bridge, oxide-app]
+      bridge_reference:
+        description: Bridge receipt reference JSON
+        required: true
+        type: string
+      fleet_reference:
+        description: Fleet receipt reference JSON (the fleet's current revision)
+        required: true
+        type: string
+      channel_reference:
+        description: Channel receipt reference JSON (required for oxide-app)
+        required: false
+        type: string
+      accounts_reference:
+        description: Accounts receipt reference JSON (oxide-app)
+        required: false
+        type: string
+      name_core_reference:
+        description: Name-core receipt reference JSON (oxide-app)
+        required: false
+        type: string
+      operator_reference:
+        description: Resolver operator receipt reference JSON (oxide-app)
+        required: false
+        type: string
+      expected_plan_sha256:
+        description: Digest emitted by the plan job; publish stops if entry facts changed
+        required: false
+        type: string
+      smoke_evidence:
+        description: Smoke evidence JSON emitted by the plan job when an app entry needs a fresh smoke
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deployment-compose-${{ inputs.environment }}-${{ inputs.deployment_id }}
+  cancel-in-progress: false
+
+jobs:
+  compose:
+    outputs:
+      ref: ${{ steps.receipt.outputs.ref }}
+      plan_sha256: ${{ steps.plan.outputs.sha256 }}
+      smoke: ${{ steps.smoke.outputs.evidence }}
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 120
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      UNIT_ID: ${{ inputs.deployment_id }}
+      DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+      DEPLOYMENT_TYPE: ${{ inputs.deployment_type }}
+      MODE: ${{ inputs.mode }}
+      BRIDGE_REFERENCE: ${{ inputs.bridge_reference }}
+      FLEET_REFERENCE: ${{ inputs.fleet_reference }}
+      CHANNEL_REFERENCE: ${{ inputs.channel_reference }}
+      ACCOUNTS_REFERENCE: ${{ inputs.accounts_reference }}
+      NAME_CORE_REFERENCE: ${{ inputs.name_core_reference }}
+      OPERATOR_REFERENCE: ${{ inputs.operator_reference }}
+      EXPECTED_ENTRY_PLAN_SHA256: ${{ inputs.expected_plan_sha256 }}
+      SMOKE_EVIDENCE: ${{ inputs.smoke_evidence }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.7.1
+      - name: Select the AWS region of the environment
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 21600
+      - name: Install deployment tools
+        uses: ./.github/actions/setup-deployment-tools
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
+      - name: Load deployment settings
+        run: node deployer/dist/cli.js load_aws_params --github-env RELEASE_BUCKET
+      - name: Set up public sealed RPC probe dependencies
+        uses: ./.github/actions/setup-yarn-project-dependencies
+      - name: Build public sealed RPC probe
+        working-directory: yarn-project
+        run: |
+          corepack yarn workspace @oxide/oxide-lib build
+          corepack yarn workspace @oxide/telemetry build
+          corepack yarn workspace @oxide/tee-router build
+          corepack yarn workspace @oxide/tee-registrar build
+      - name: Write receipt references
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/compose/refs"
+          refs=("$RUNNER_TEMP/compose/refs/bridge.json" "$RUNNER_TEMP/compose/refs/fleet.json")
+          printf '%s' "$BRIDGE_REFERENCE" > "${refs[0]}"
+          printf '%s' "$FLEET_REFERENCE" > "${refs[1]}"
+          if [[ -n $CHANNEL_REFERENCE ]]; then
+            printf '%s' "$CHANNEL_REFERENCE" > "$RUNNER_TEMP/compose/refs/channel.json"
+            refs+=("$RUNNER_TEMP/compose/refs/channel.json")
+          fi
+          if [[ $DEPLOYMENT_TYPE == oxide-app ]]; then
+            [[ -n $CHANNEL_REFERENCE ]] || { echo 'CHANNEL_REFERENCE is required for oxide-app' >&2; exit 1; }
+            for unit in accounts name-core operator; do
+              variable="${unit^^}_REFERENCE"
+              variable="${variable//-/_}"
+              [[ -n ${!variable} ]] || { echo "$variable is required for oxide-app" >&2; exit 1; }
+              printf '%s' "${!variable}" > "$RUNNER_TEMP/compose/refs/$unit.json"
+              refs+=("$RUNNER_TEMP/compose/refs/$unit.json")
+            done
+          fi
+          if [[ -n $SMOKE_EVIDENCE ]]; then
+            printf '%s' "$SMOKE_EVIDENCE" | jq -e . > "$RUNNER_TEMP/compose/smoke.json"
+          fi
+          printf '%s\n' "${refs[@]}" > "$RUNNER_TEMP/compose/ref-files"
+      - name: Select the bridge's L2
+        run: |
+          source deployer/bash/shared/load_deploy_env.sh AZTEC_NODE_API_KEY
+          node deployer/dist/cli.js select_l2 --github-env "$RELEASE_BUCKET" "$RUNNER_TEMP/compose/refs/bridge.json"
+      - name: Compose entry
+        run: |
+          set -euo pipefail
+          source deployer/bash/shared/load_deploy_env.sh ETH_RPC_URL=L1_RPC_URL AZTEC_NODE_API_KEY
+          mapfile -t refs < "$RUNNER_TEMP/compose/ref-files"
+          smoke=()
+          [[ ! -f $RUNNER_TEMP/compose/smoke.json ]] || smoke=(--smoke "$RUNNER_TEMP/compose/smoke.json")
+          corepack yarn deploy compose_deployment "$MODE" "$DEPLOYMENT_ID" "$DEPLOYMENT_TYPE" "$RUNNER_TEMP/compose/out" \
+            "$RELEASE_BUCKET" "${refs[@]}" "${smoke[@]}"
+      # An app entry needs fresh smoke when the deposit path moves or a relayer begins serving a skipped Portal.
+      - name: Restore Aztec toolchain for the smoke
+        if: inputs.mode == 'plan' && inputs.deployment_type == 'oxide-app'
+        uses: ./.github/actions/setup-aztec-toolchain
+        with:
+          install-node: "false"
+      - name: Set up name contract ABIs for the smoke
+        if: inputs.mode == 'plan' && inputs.deployment_type == 'oxide-app'
+        uses: ./.github/actions/setup-l1-dependencies
+      - name: Run the end-to-end smoke when needed
+        id: smoke
+        if: inputs.mode == 'plan' && inputs.deployment_type == 'oxide-app'
+        run: |
+          set -euo pipefail
+          if [[ $(cat "$RUNNER_TEMP/compose/out/smoke-required") != true ]]; then
+            echo 'The entry keeps its last smoke evidence.'
+            exit 0
+          fi
+          corepack yarn deploy build_l1_stealth_deposit_contracts
+          corepack yarn deploy build_l1_name_registration_contracts
+          corepack yarn deploy build_l1_resolver_contracts
+          source deployer/bash/shared/load_deploy_env.sh ETH_RPC_URL=L1_RPC_URL AZTEC_NODE_API_KEY \
+            OWNER_KEYSTORE_JSON=NAME_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=NAME_OWNER_KEYSTORE_PASSWORD
+          OWNER_PRIVATE_KEY=$(bash deployer/bash/shared/decrypt_keystore.sh)
+          echo "::add-mask::$OWNER_PRIVATE_KEY"
+          export OWNER_PRIVATE_KEY
+          refs="$RUNNER_TEMP/compose/refs"
+          relayer=()
+          if jq -e '.ref' "$RUNNER_TEMP/compose/out/serving-relayer.json" > "$refs/serving-relayer.json"; then
+            relayer=(--relayer "$refs/serving-relayer.json")
+            if [[ $(jq -r '.inSnapshot' "$RUNNER_TEMP/compose/out/serving-relayer.json") != true ]]; then
+              relayer+=(--wait-for-discovery)
+            fi
+          fi
+          corepack yarn deploy names_smoke "$RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$refs/accounts.json" \
+            "$refs/name-core.json" "$refs/operator.json" "$RUNNER_TEMP/compose/smoke" "${relayer[@]}"
+          cp "$RUNNER_TEMP/compose/smoke/smoke-evidence.json" "$RUNNER_TEMP/compose/smoke.json"
+          mapfile -t ref_files < "$RUNNER_TEMP/compose/ref-files"
+          corepack yarn deploy compose_deployment plan "$DEPLOYMENT_ID" "$DEPLOYMENT_TYPE" "$RUNNER_TEMP/compose/out" \
+            "$RELEASE_BUCKET" "${ref_files[@]}" --smoke "$RUNNER_TEMP/compose/smoke.json"
+          echo "evidence=$(jq -c . "$RUNNER_TEMP/compose/smoke.json")" >> "$GITHUB_OUTPUT"
+      - name: Summarize entry
+        run: |
+          if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then {
+            echo "### Deployment $DEPLOYMENT_ID ($MODE)"
+            echo '```json'
+            cat "$RUNNER_TEMP/compose/out/entry.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Export published entry receipt
+        id: receipt
+        if: inputs.mode == 'publish'
+        run: bash deployer/bash/shared/write_ref_output.sh "$RUNNER_TEMP/compose/out/entry-ref.json" ref
+      - name: Export entry plan digest
+        id: plan
+        if: inputs.mode == 'plan'
+        run: echo "sha256=$(cat "$RUNNER_TEMP/compose/out/entry-plan.sha256")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: deployment-compose-${{ inputs.mode }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/compose/out/*.json
+            ${{ runner.temp }}/compose/out/entry-plan.sha256
+            ${{ runner.temp }}/compose/smoke.json
+          if-no-files-found: ignore

@@ -1,156 +1,184 @@
-// Cloud Map-backed view of the TEE fleet. Presence + HEALTHY here means "safe to hand out to users".
+// A bounded, polled view of the registrar-owned DynamoDB identity leases.
 import { createLogger } from '@aztec-labs/foundation/log';
 
-import {
-  DiscoverInstancesCommand,
-  type HttpInstanceSummary,
-  ServiceDiscoveryClient,
-} from '@aws-sdk/client-servicediscovery';
+import { type AttributeValue, type DynamoDBClient, ScanCommand } from '@aws-sdk/client-dynamodb';
 
 import type { RouterTelemetry } from './router_telemetry.js';
 
 const log = createLogger('oxide:tee-router:discovery');
-
-/** Custom attributes: the registrar writes the identity at admission, the drain agent sets DRAINING. */
-export const ATTR_TEE_ADDRESS = 'TEE_ADDRESS';
-export const ATTR_DRAINING = 'DRAINING';
+const ADDRESS = /^0x[0-9a-f]{40}$/;
+const INSTANCE = /^i-[0-9a-f]+$/;
+const IPV4 = /^(?:\d{1,3}\.){3}\d{1,3}$/;
 
 export interface TeeTarget {
-  /** Lowercase 0x eth address derived from the enclave's attested secp256k1 pubkey. */
   teeAddress: string;
+  instanceId: string;
+  bootGeneration: string;
+  releaseId: string;
   ip: string;
   port: number;
-  healthy: boolean;
-  /** Set by the termination-hook drain agent: excluded from selection, still resolvable by id. */
-  draining: boolean;
+  status: 'READY' | 'DRAINING';
+  leaseExpiresAt: number;
+  drainDeadlineAt?: number;
 }
 
-/**
- * Polled snapshot of the fleet. Reads are synchronous and never call AWS, so a discovery outage or
- * throttle cannot reach request handling, and no request can trigger an API call.
- *
- * The cost is that an enclave registered less than one interval ago is still invisible. Clients
- * recover unaided: an unknown identity answers 404 tee-unknown, which drives a re-pin against a
- * fresh attestation.
- */
+function stringOf(item: Record<string, AttributeValue>, key: string): string | undefined {
+  return item[key]?.S;
+}
+
+function numberOf(item: Record<string, AttributeValue>, key: string): number | undefined {
+  const raw = item[key]?.N;
+  if (raw === undefined) return undefined;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) ? value : undefined;
+}
+
+/** Malformed or partial records are never candidates for routing. */
+export function parseTarget(item: Record<string, AttributeValue>): TeeTarget | undefined {
+  const teeAddress = stringOf(item, 'TeeAddress');
+  const instanceId = stringOf(item, 'InstanceId');
+  const bootGeneration = stringOf(item, 'BootGeneration');
+  const releaseId = stringOf(item, 'ReleaseId');
+  const ip = stringOf(item, 'Ip');
+  const port = numberOf(item, 'Port');
+  const status = stringOf(item, 'Status');
+  const leaseExpiresAt = numberOf(item, 'LeaseExpiresAt');
+  const drainDeadlineAt = numberOf(item, 'DrainDeadlineAt');
+  const octets = ip && IPV4.test(ip) ? ip.split('.').map(Number) : [];
+  if (
+    !teeAddress ||
+    !ADDRESS.test(teeAddress) ||
+    !instanceId ||
+    !INSTANCE.test(instanceId) ||
+    !bootGeneration ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(bootGeneration) ||
+    !releaseId ||
+    !/^[a-z0-9][a-z0-9-]{2,30}$/.test(releaseId) ||
+    octets.length !== 4 ||
+    octets.some(octet => octet > 255) ||
+    port === undefined ||
+    port < 1 ||
+    port > 65535 ||
+    (status !== 'READY' && status !== 'DRAINING') ||
+    leaseExpiresAt === undefined ||
+    leaseExpiresAt <= 0 ||
+    (status === 'DRAINING' && (drainDeadlineAt === undefined || drainDeadlineAt <= 0)) ||
+    (status === 'READY' && drainDeadlineAt !== undefined)
+  ) {
+    return undefined;
+  }
+  return {
+    teeAddress,
+    instanceId,
+    bootGeneration,
+    releaseId,
+    ip: ip!,
+    port,
+    status,
+    leaseExpiresAt,
+    ...(drainDeadlineAt === undefined ? {} : { drainDeadlineAt }),
+  };
+}
+
 export class TargetRegistry {
   private targets: TeeTarget[] = [];
-  private lastSuccessAt = 0;
-  private readonly createdAt = Date.now();
+  private lastSuccessAt?: number;
+  private readonly createdAt: number;
   private failures = 0;
   private timer?: NodeJS.Timeout;
   private stopped = false;
 
   constructor(
-    private readonly client: ServiceDiscoveryClient,
-    private readonly namespace: string,
-    private readonly service: string,
+    private readonly client: DynamoDBClient,
+    private readonly table: string,
     private readonly intervalMs: number,
+    private readonly maxViewAgeMs: number,
     private readonly telemetry?: RouterTelemetry,
-  ) {}
+    private readonly now: () => number = Date.now,
+  ) {
+    if (intervalMs < 1 || maxViewAgeMs < intervalMs) throw new Error('invalid registry poll/view intervals');
+    this.createdAt = now();
+  }
 
-  /** Fetches once, then polls. Never rejects: a failed first fetch leaves the registry unready. */
   async start(): Promise<void> {
     await this.tick();
   }
-
   stop(): void {
     this.stopped = true;
     clearTimeout(this.timer);
   }
 
-  /** True once a fetch has succeeded. Stays true through later failures — serving a stale view beats
-   *  refusing to route over a Cloud Map blip. */
+  /** Also gates /health and /rpc when polling has missed its freshness bound. */
   ready(): boolean {
-    return this.lastSuccessAt > 0;
+    return this.lastSuccessAt !== undefined && this.now() - this.lastSuccessAt < this.maxViewAgeMs;
   }
 
-  /** How long since the view was last good, measured from startup if it never was. The only symptom
-   *  of stuck discovery, so alarm on it. */
   ageMs(): number {
-    return Date.now() - (this.lastSuccessAt || this.createdAt);
+    return Math.max(0, this.now() - (this.lastSuccessAt ?? this.createdAt));
   }
-
   all(): TeeTarget[] {
-    return this.targets;
+    return this.ready() ? this.targets.filter(target => this.live(target)) : [];
   }
-
   routable(): TeeTarget[] {
-    return this.targets.filter(t => t.healthy && !t.draining);
+    return this.all().filter(target => target.status === 'READY');
   }
 
-  /** Finds draining and unhealthy instances too: a sealed request only decrypts on the enclave it was
-   *  sealed for, so a dying one stays addressable for its grace window. */
+  /** Pinned traffic may use the exact live identity while it is draining. */
   resolve(teeAddress: string): TeeTarget | undefined {
-    const want = teeAddress.toLowerCase();
-    return this.targets.find(t => t.teeAddress === want);
+    if (!this.ready()) return undefined;
+    return this.targets.find(target => target.teeAddress === teeAddress.toLowerCase() && this.live(target));
+  }
+
+  private live(target: TeeTarget): boolean {
+    const now = this.now();
+    return (
+      target.leaseExpiresAt > now &&
+      (target.status === 'READY' || (target.drainDeadlineAt !== undefined && target.drainDeadlineAt > now))
+    );
   }
 
   private async tick(): Promise<void> {
     try {
-      await this.fetchTargets();
-      if (this.failures > 0) {
-        // Log recovery; discovery-age gauge also reflects lastSuccessAt.
-        log.info(`discovery recovered`, { failures: this.failures });
-        this.failures = 0;
-      }
+      await this.refresh();
+      if (this.failures) log.info('discovery recovered', { failures: this.failures });
+      this.failures = 0;
     } catch (err) {
       this.failures++;
-      this.telemetry?.discoveryFailed('cloud_map_error');
-      // Before first success, log every failure; after that, log only the first failure in a streak.
-      if (!this.ready() || this.failures === 1) {
-        log.error(`discovery failed`, err, { failures: this.failures });
-      }
+      this.telemetry?.discoveryFailed('dynamodb_error');
+      if (this.failures === 1) log.error('discovery failed', err);
     }
-    this.schedule();
-  }
-
-  private schedule(): void {
-    if (this.stopped) {
-      return;
+    if (!this.stopped) {
+      this.timer = setTimeout(() => void this.tick(), this.intervalMs);
+      this.timer.unref();
     }
-    // setTimeout rather than setInterval: a fetch slower than the interval must not overlap the next.
-    this.timer = setTimeout(() => void this.tick(), this.intervalMs);
-    this.timer.unref();
   }
 
-  private async fetchTargets(): Promise<void> {
-    const { Instances } = await this.client.send(
-      new DiscoverInstancesCommand({
-        NamespaceName: this.namespace,
-        ServiceName: this.service,
-        HealthStatus: 'ALL',
-        MaxResults: 1000,
-      }),
-    );
-    // Assigned only on success, so a failed fetch keeps the previous snapshot and its age.
-    const instances = Instances ?? [];
-    const targets = instances.flatMap(instance => toTarget(instance) ?? []);
-    // One aggregate count is enough: the metric has a single invalid_instance category.
-    this.telemetry?.discoveryFailed('invalid_instance', instances.length - targets.length);
-    this.targets = targets;
-    this.lastSuccessAt = Date.now();
+  /** Exposed for deterministic tests and a manual operator refresh. */
+  async refresh(): Promise<void> {
+    const startedAt = this.now();
+    const targets: TeeTarget[] = [];
+    let cursor: Record<string, AttributeValue> | undefined;
+    do {
+      const page = await this.client.send(
+        new ScanCommand({
+          TableName: this.table,
+          ConsistentRead: true,
+          ExclusiveStartKey: cursor,
+        }),
+      );
+      const items = page.Items ?? [];
+      const parsed = items.flatMap(item => parseTarget(item) ?? []);
+      this.telemetry?.discoveryFailed('invalid_instance', items.length - parsed.length);
+      targets.push(...parsed);
+      cursor = page.LastEvaluatedKey;
+    } while (cursor);
+    // Commit a complete scan only. A failed later page cannot turn partial data into a fleet view.
+    // A strongly consistent scan is item-consistent, not a table snapshot. If a key appears twice
+    // across pages during a concurrent write, fail that identity closed for this poll.
+    const counts = new Map<string, number>();
+    for (const target of targets) counts.set(target.teeAddress, (counts.get(target.teeAddress) ?? 0) + 1);
+    this.targets = targets.filter(target => counts.get(target.teeAddress) === 1);
+    // Age from scan start: a slow multi-page scan must not look fresh at completion.
+    this.lastSuccessAt = startedAt;
   }
-}
-
-/**
- * A Cloud Map instance is routable only once it carries an identity, an address and a port. The
- * registrar writes all three at admission, so anything missing one was not admitted by us; dropping it
- * beats inventing a port and forwarding sealed calls at a socket nothing listens on.
- */
-function toTarget(instance: HttpInstanceSummary): TeeTarget | undefined {
-  const attrs = instance.Attributes ?? {};
-  const teeAddress = attrs[ATTR_TEE_ADDRESS]?.toLowerCase();
-  const ip = attrs.AWS_INSTANCE_IPV4;
-  const port = Number(attrs.AWS_INSTANCE_PORT);
-  if (!teeAddress || !ip || !Number.isInteger(port) || port <= 0) {
-    return undefined;
-  }
-  return {
-    teeAddress,
-    ip,
-    port,
-    healthy: instance.HealthStatus === 'HEALTHY',
-    draining: attrs[ATTR_DRAINING] === 'true',
-  };
 }

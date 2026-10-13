@@ -1,4 +1,4 @@
-name: ci-deployment-env-guard
+name: CI - Deployment Environment Guard
 
 # Fails PRs that change files deployed once per deployment env (dev, staging, prod) and shared by
 # every version running in it, unless the PR carries the `environment-breaking` label.
@@ -34,19 +34,21 @@ jobs:
           script: |
             const LABEL = 'environment-breaking';
 
-            // The deployment-env-wide surface: files whose changes only take effect by mutating
+            // The deployment-env-wide surface: files that build, configure or apply shared
             // deployment env state. Entries ending in '/' are prefixes; anything else is an exact path.
             const DEPLOYMENT_ENV_PATHS = [
-              // Per-deployment-env terraform + seed-secrets.sh + shared-l1.sh.
+              // Receipt-based deployment tooling, plans and environment seeds.
               'infra/',
-              // Attestation stack deployed by shared-l1.sh.
+              'etherplan/',
+              'deployer/',
+              'environments/',
+              // Shared attestation contracts.
               'l1-contracts/src/core/lib/Asn1Decode.sol',
               'l1-contracts/src/core/lib/CertManager.sol',
               'l1-contracts/src/core/lib/Decoder.sol',
               'l1-contracts/src/core/lib/ECDSA384Jacobian.sol',
               'l1-contracts/src/core/lib/NitroValidator.sol',
-              // Environment contracts the desired deploy creates, incl. the pinned resolver verifier (the
-              // artifact deployment envs actually ship; see gen_abis.mjs).
+              // Environment contracts and the pinned resolver verifier.
               'l1-contracts/src/pinned/',
               'l1-contracts/src/periphery/OxideAccount.sol',
               'l1-contracts/src/periphery/OxideAccountFactory.sol',
@@ -58,18 +60,9 @@ jobs:
               'l1-contracts/src/periphery/interfaces/IENSRegistry.sol',
               // Pinned resolver circuit artifacts
               'noir-projects/resolver_circuit/pinned/',
-              // Environment resources, cutover, keys, spec and state/manifest of the desired deploy.
-              'yarn-project/scripts/src/deploy/desired/cutover.ts',
-              'yarn-project/scripts/src/deploy/desired/ens.ts',
-              'yarn-project/scripts/src/deploy/desired/environment_contracts.ts',
-              'yarn-project/scripts/src/deploy/desired/manifest.ts',
-              'yarn-project/scripts/src/deploy/desired/resolve.ts',
-              'yarn-project/scripts/src/deploy/desired/spec.ts',
-              'yarn-project/scripts/src/deploy/seed_deployment_env_keys.ts',
+              // Environment keys and discovery schema used outside the deployment tooling.
               'yarn-project/scripts/src/generated/deployment-env-manifest.schema.json',
               'yarn-project/scripts/src/lib/deployment_env_manifest.ts',
-              'yarn-project/deploy-lib/src/deployment_env_state.ts',
-              'yarn-project/deploy-lib/src/state.ts',
             ];
 
             const pr = context.payload.pull_request;

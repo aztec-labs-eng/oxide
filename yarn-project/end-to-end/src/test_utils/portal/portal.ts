@@ -70,6 +70,8 @@ export interface DepositHandle {
   sharedSecretSalt: Fr;
   messageKey: Fr;
   messageLeafIndex: bigint;
+  /** The L1 block of the deposit. The Inbox inserted the deposit message in the same transaction. */
+  l1BlockNumber: bigint;
 }
 
 export interface FreezeResult {
@@ -144,11 +146,18 @@ export class Portal {
   /** Deposits `amount` for `recipient` on L1 with a random shared secret salt. */
   async depositFor(recipient: AztecAddress, amount: bigint): Promise<DepositHandle> {
     const sharedSecretSalt = Fr.random();
-    const { event } = await this.deposit(recipient, amount, sharedSecretSalt);
+    const { event, receipt } = await this.deposit(recipient, amount, sharedSecretSalt);
     if (!event) {
       throw new Error('Portal.depositFor: the deposit emitted no DepositToAztecPrivate event');
     }
-    return { recipient, amount, sharedSecretSalt, messageKey: event.messageKey, messageLeafIndex: event.leafIndex };
+    return {
+      recipient,
+      amount,
+      sharedSecretSalt,
+      messageKey: event.messageKey,
+      messageLeafIndex: event.leafIndex,
+      l1BlockNumber: receipt!.blockNumber,
+    };
   }
 
   /** Stores `deposit` on L2 so that its recipient can spend it. The deposit message must be consumable. */

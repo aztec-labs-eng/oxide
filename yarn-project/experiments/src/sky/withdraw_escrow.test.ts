@@ -54,6 +54,9 @@ describe('buildSkyEscrowWithdrawal', () => {
 
     const { escrow, escrowArgs, operation, l1Operation } = buildSkyEscrowWithdrawal(args);
 
+    if (operation.kind !== 'withdraw') {
+      throw new Error('expected a withdraw operation');
+    }
     expect(operation.executor.equals(args.withdrawalExecutor)).toBe(true);
     const payload = decodePlainWithdrawalPayload(operation.userPayload);
     expect(payload.recipient.equals(escrow)).toBe(true);

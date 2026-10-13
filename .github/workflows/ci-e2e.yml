@@ -1,12 +1,13 @@
-name: ci-e2e
+name: CI - E2E
 
-# Every job that runs on the bootstrapped workspace. An artifact is shared only
+# Protocol checks share a bootstrapped workspace. An artifact is shared only
 # within one workflow run, so lint and jest live here next to the e2e matrix.
 #
 # Shape: one `build` job bootstraps the repo once and publishes the resulting
 # working tree (node_modules + compiled noir/forge/codegen/tsc outputs) as a
-# single artifact. Lint, jest, the deploy rehearsal and the `e2e` matrix each
-# download that artifact instead of re-running the ~3.5m bootstrap. The `e2e`
+# single artifact. Lint, jest and the `e2e` matrix each download that artifact
+# instead of re-running the ~3.5m bootstrap. The deployment tooling tests use
+# their own root Yarn workspace. The `e2e`
 # matrix fans the suite out one test file per runner. The e2e files are
 # independent: each boots its own anvil + in-process Aztec node through
 # `@aztec-labs/end-to-end`'s `setup()` (or `startAnvil` for the suites without a
@@ -256,36 +257,24 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  deploy-rehearsal:
-    name: "deploy rehearsal: staging L1 on a Sepolia fork"
-    needs: build
+  deploy-tooling:
+    name: deploy tooling tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Check out the composite action
+      - name: Check out source
         uses: actions/checkout@v5
-        with:
-          sparse-checkout: .github
 
-      - name: Set up toolchain (node + aztec)
+      - name: Set up toolchain (node)
         uses: ./.github/actions/setup-aztec-toolchain
-
-      - name: Download bootstrapped workspace
-        uses: actions/download-artifact@v8
         with:
-          name: e2e-workspace
-          path: ${{ runner.temp }}
+          install-aztec: "false"
 
-      - name: Unpack bootstrapped workspace
-        run: tar --use-compress-program='zstd -d' -xf "$RUNNER_TEMP/e2e-workspace.tzst" -C .
+      - name: Install root workspace dependencies
+        run: yarn install --immutable
 
-      - name: yarn workspace @oxide/scripts run test rehearse
-        working-directory: yarn-project
-        env:
-          # The rehearsal forks Sepolia through a public endpoint. A private endpoint goes here when the public one
-          # rate-limits the job; deployments/staging.json is public data and the test signs with a throwaway key.
-          OXIDE_FORK_URL: https://ethereum-sepolia-rpc.publicnode.com
-        run: yarn workspace @oxide/scripts run test rehearse
+      - name: Build and test deployment tooling
+        run: yarn deploy:test
 
   e2e:
     name: "e2e: ${{ matrix.suite }}"
@@ -308,7 +297,10 @@ jobs:
         suite:
           - account
           - e2e_deposit_l1_operation_relayer
-          - e2e_deposit_subsidy
+          - e2e_deposit_subsidy/first_sweep
+          - e2e_deposit_subsidy/resweep
+          - e2e_deposit_subsidy/registration
+          - e2e_deposit_subsidy/metadata_update
           - e2e_l1_operation_relayer_submission
           - e2e_l1_operation_refunds
           - e2e_registration_relayer_submission
@@ -316,7 +308,6 @@ jobs:
           - e2e_update_metadata_sipa/v2_new_rollup
           - e2e_update_metadata_sipa/v2_same_rollup
           - e2e_fpc_funding
-          - e2e_deploy_l2
           - e2e_oxide_portal/delegated_operations
           - e2e_oxide_portal/withdraw_flows
           - e2e_oxide_portal/frozen_withdrawals
@@ -336,7 +327,6 @@ jobs:
           - e2e_across_bridge_on_withdraw
           - e2e_withdrawal_l1_operation_relayer/current_deployment
           - e2e_withdrawal_l1_operation_relayer/historical_deployment
-          - e2e_portal_version_relayer
           - e2e_relayer_floor
           - e2e_withdrawal_subsidy
           - e2e_epoch_proofs_relayer

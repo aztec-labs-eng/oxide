@@ -1,9 +1,7 @@
 import { EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
-import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
-import { VersionState } from '@oxide/deploy-lib/state.js';
 import { buildPlainWithdrawal } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
 import * as ops from '@oxide/oxide-client/l2_operations.js';
 
@@ -19,6 +17,13 @@ import {
   loadWithdrawalDeployment,
 } from './withdrawal_deployment.js';
 
+/**
+ * Initiate a plain withdrawal of `amount` from an alias on L2 to `l1-recipient`. The Portal, token, L2 token
+ * and plain withdrawal executor come from `scripts/.env` (see `.env.example`); the executor's on-chain binding is
+ * checked against that Portal and token before anything is sent.
+ *
+ *   ops:withdraw-initiate <from-alias> <l1-recipient> <amount>
+ */
 async function main() {
   const fromAlias = process.argv[2];
   const l1RecipientStr = process.argv[3];
@@ -30,12 +35,7 @@ async function main() {
     );
   }
   const l1Recipient = EthAddress.fromString(l1RecipientStr);
-  const deploymentEnv = parseDeploymentEnvFlag(process.argv);
-  const version = parseStringFlag(process.argv, 'version');
-  if (!version) {
-    throw new Error('--version is required.');
-  }
-  const deployment = await loadWithdrawalDeployment(VersionState.forDeploymentEnv(deploymentEnv, version));
+  const deployment = loadWithdrawalDeployment();
   const amount = BigInt(amountStr);
 
   const ctx = await setupContext({

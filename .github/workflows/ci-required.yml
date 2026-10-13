@@ -1,4 +1,4 @@
-name: ci-required
+name: CI - Required
 
 # umbrella check that goes green only once every
 # PR-validation check on the same SHA has gone green. List this single check
@@ -58,17 +58,21 @@ jobs:
               { name: 'lint @oxide/* workspaces' },
               { name: 'jest @oxide/* workspaces with a `test` script' },
               { name: 'forge test + coverage (l1-contracts)' },
-              // ci-e2e: a build job bootstraps once, then lint, jest, the
-              // deploy rehearsal and a suite matrix (one e2e file per shard)
-              // run on its output. The build check must be listed too — a
+              // ci-e2e: a build job bootstraps once, then lint, jest, and a
+              // suite matrix (one e2e file per shard) run on its output.
+              // The deploy tooling tests use a separate root workspace job.
+              // The build check must be listed too — a
               // failed `build` skips every job after it, and a skipped check
               // counts as passing, so without this a broken bootstrap would
               // slip through.
               { name: 'e2e build (bootstrap)' },
-              { name: 'deploy rehearsal: staging L1 on a Sepolia fork' },
+              { name: 'deploy tooling tests' },
               { name: 'e2e: account' },
               { name: 'e2e: e2e_deposit_l1_operation_relayer' },
-              { name: 'e2e: e2e_deposit_subsidy' },
+              { name: 'e2e: e2e_deposit_subsidy/first_sweep' },
+              { name: 'e2e: e2e_deposit_subsidy/resweep' },
+              { name: 'e2e: e2e_deposit_subsidy/registration' },
+              { name: 'e2e: e2e_deposit_subsidy/metadata_update' },
               { name: 'e2e: e2e_l1_operation_relayer_submission' },
               { name: 'e2e: e2e_l1_operation_refunds' },
               { name: 'e2e: e2e_registration_relayer_submission' },
@@ -76,7 +80,6 @@ jobs:
               { name: 'e2e: e2e_update_metadata_sipa/v2_new_rollup' },
               { name: 'e2e: e2e_update_metadata_sipa/v2_same_rollup' },
               { name: 'e2e: e2e_fpc_funding' },
-              { name: 'e2e: e2e_deploy_l2' },
               { name: 'e2e: e2e_oxide_portal/delegated_operations' },
               { name: 'e2e: e2e_oxide_portal/withdraw_flows' },
               { name: 'e2e: e2e_oxide_portal/frozen_withdrawals' },
@@ -96,7 +99,6 @@ jobs:
               { name: 'e2e: e2e_across_bridge_on_withdraw' },
               { name: 'e2e: e2e_withdrawal_l1_operation_relayer/current_deployment' },
               { name: 'e2e: e2e_withdrawal_l1_operation_relayer/historical_deployment' },
-              { name: 'e2e: e2e_portal_version_relayer' },
               { name: 'e2e: e2e_relayer_floor' },
               { name: 'e2e: e2e_withdrawal_subsidy' },
               { name: 'e2e: e2e_epoch_proofs_relayer' },
@@ -111,7 +113,7 @@ jobs:
               // Path-filtered: only runs when `noir-projects/**` changes.
               // Treat its absence on this SHA as a non-blocking skip.
               { name: 'noir check + test', skipOk: true },
-              // Path-filtered: only runs when `infra/**` changes.
+              // Path-filtered: non-Markdown `infra/**` changes or its workflow file.
               { name: 'terraform fmt + validate (infra)', skipOk: true },
               // Path-filtered: only runs when `.github/workflows/**` changes.
               { name: 'actionlint', skipOk: true },

@@ -1,0 +1,383 @@
+# name-core deployment: the replaceable name contracts and the current bridge's SIPAs. A contract whose code or
+# constructor inputs change gets a new address, and the NameRegistry calls below repoint the registry to it. The
+# deployer supplies each call's prior value from the current receipt.
+#
+# A new SIPA implementation for the same bridge (new code, or a SIPA fee change) needs a new SIPAFactory, because
+# bless is write-once per Portal and intent, and SIPAFactory's code and owner do not change. The deployer raises
+# sipaFactoryGeneration when a bless finds its slot taken by the implementation the receipt recorded; the new
+# generation moves the factory, and the contracts that take its address follow.
+
+chain_id = var.chainId
+mixer = var.mixer
+
+locals {
+  zero = "0x0000000000000000000000000000000000000000"
+}
+
+# Accounts
+
+resource "contract" "nameRegistry" {
+  artifact = "../../dist/l1_name_registration/artifacts/NameRegistry.sol/NameRegistry.json"
+  source = "src/periphery/NameRegistry.sol"
+  name = "NameRegistry"
+  address = var.nameRegistryAddress
+  code_hash = var.nameRegistryCodeHash
+}
+
+resource "check" "nameRegistryState" {
+  target = contracts.nameRegistry
+  owner = var.owner
+}
+
+resource "contract" "accountFactory" {
+  artifact = "../../dist/l1_name_registration/artifacts/OxideAccountFactory.sol/OxideAccountFactory.json"
+  source = "src/periphery/OxideAccountFactory.sol"
+  name = "OxideAccountFactory"
+  address = var.accountFactoryAddress
+  code_hash = var.accountFactoryCodeHash
+}
+
+# Bridge
+
+resource "external" "underlying" {
+  address = var.underlyingAddress
+  code_hash = var.underlyingCodeHash
+}
+
+resource "external" "aztecRegistry" {
+  address = var.aztecRegistryAddress
+  code_hash = var.aztecRegistryCodeHash
+}
+
+resource "external" "portal" {
+  address = var.portalAddress
+  code_hash = var.portalCodeHash
+  abi = [
+    { type = "function", name = "UNDERLYING", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "ROLLUP_VERSION", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint256" }] },
+    { type = "function", name = "$initialized", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "bool" }] },
+  ]
+}
+
+resource "check" "portalState" {
+  target = externals.portal
+  UNDERLYING = externals.underlying.address
+  ROLLUP_VERSION = var.rollupVersion
+}
+
+resource "check" "portalInitialized" {
+  target = externals.portal
+  getter = "$initialized"
+  equals = true
+}
+
+# SIPA factory and the current bridge's implementations
+
+resource "contract" "sipaFactory" {
+  artifact = "../../dist/l1_stealth_deposit/artifacts/SIPAFactory.sol/SIPAFactory.json"
+  source = "src/periphery/SIPAFactory.sol"
+  name = "SIPAFactory"
+  salt = derive("sipa-factory")
+  generation = var.sipaFactoryGeneration
+  args = [var.owner]
+}
+
+resource "check" "sipaFactoryState" {
+  target = contracts.sipaFactory
+  owner = var.owner
+}
+
+resource "contract" "depositSIPA" {
+  artifact = "../../dist/l1_stealth_deposit/artifacts/DepositSIPA.sol/DepositSIPA.json"
+  source = "src/periphery/DepositSIPA.sol"
+  name = "DepositSIPA"
+  salt = derive
+  args = [externals.portal.address, var.depositFee]
+  after = [externals.portal]
+}
+
+resource "check" "depositSIPAState" {
+  target = contracts.depositSIPA
+  PORTAL = externals.portal.address
+  UNDERLYING = externals.underlying.address
+  DEPOSIT_FEE = var.depositFee
+  INTENT = 1
+}
+
+resource "contract" "registrationSIPA" {
+  artifact = "../../dist/l1_name_registration/artifacts/RegistrationSIPA.sol/RegistrationSIPA.json"
+  source = "src/periphery/RegistrationSIPA.sol"
+  name = "RegistrationSIPA"
+  salt = derive
+  args = [externals.portal.address, contracts.nameRegistry.address, var.registrationDepositFee]
+  after = [contracts.nameRegistry, externals.portal]
+}
+
+resource "check" "registrationSIPAState" {
+  target = contracts.registrationSIPA
+  PORTAL = externals.portal.address
+  UNDERLYING = externals.underlying.address
+  NAME_REGISTRY = contracts.nameRegistry.address
+  DEPOSIT_FEE = var.registrationDepositFee
+  INTENT = 2
+}
+
+resource "contract" "updateMetadataSIPA" {
+  artifact = "../../dist/l1_name_registration/artifacts/UpdateMetadataSIPA.sol/UpdateMetadataSIPA.json"
+  source = "src/periphery/UpdateMetadataSIPA.sol"
+  name = "UpdateMetadataSIPA"
+  salt = derive
+  args = [externals.portal.address, contracts.nameRegistry.address, var.metadataUpdateFee]
+  after = [contracts.nameRegistry, externals.portal]
+}
+
+resource "check" "updateMetadataSIPAState" {
+  target = contracts.updateMetadataSIPA
+  PORTAL = externals.portal.address
+  UNDERLYING = externals.underlying.address
+  NAME_REGISTRY = contracts.nameRegistry.address
+  DEPOSIT_FEE = var.metadataUpdateFee
+  INTENT = 3
+}
+
+resource "call" "blessDepositSIPA" {
+  target = contracts.sipaFactory
+  method = "bless"
+  args = [contracts.depositSIPA.address]
+  owner_only = true
+  after = [contracts.depositSIPA]
+}
+
+resource "check" "blessDepositSIPAResult" {
+  target = calls.blessDepositSIPA
+  getter = "implementationFor"
+  args = [externals.portal.address, 1]
+  before = local.zero
+  equals = contracts.depositSIPA.address
+}
+
+resource "call" "blessRegistrationSIPA" {
+  target = contracts.sipaFactory
+  method = "bless"
+  args = [contracts.registrationSIPA.address]
+  owner_only = true
+  after = [contracts.registrationSIPA, calls.blessDepositSIPA]
+}
+
+resource "check" "blessRegistrationSIPAResult" {
+  target = calls.blessRegistrationSIPA
+  getter = "implementationFor"
+  args = [externals.portal.address, 2]
+  before = local.zero
+  equals = contracts.registrationSIPA.address
+}
+
+resource "call" "blessUpdateMetadataSIPA" {
+  target = contracts.sipaFactory
+  method = "bless"
+  args = [contracts.updateMetadataSIPA.address]
+  owner_only = true
+  after = [contracts.updateMetadataSIPA, calls.blessRegistrationSIPA]
+}
+
+resource "check" "blessUpdateMetadataSIPAResult" {
+  target = calls.blessUpdateMetadataSIPA
+  getter = "implementationFor"
+  args = [externals.portal.address, 3]
+  before = local.zero
+  equals = contracts.updateMetadataSIPA.address
+}
+
+# Deposit subsidy for the current bridge
+
+resource "external" "depositPriceFeed" {
+  enabled = var.depositSubsidyEnabled
+  address = var.depositPriceFeedAddress
+  code_hash = var.depositPriceFeedCodeHash
+}
+
+resource "contract" "depositSubsidy" {
+  enabled = var.depositSubsidyEnabled
+  artifact = "../../dist/l1_stealth_deposit/artifacts/DepositSubsidy.sol/DepositSubsidy.json"
+  source = "src/periphery/DepositSubsidy.sol"
+  name = "DepositSubsidy"
+  salt = derive
+  args = [var.owner, externals.portal.address, externals.depositPriceFeed.address, contracts.sipaFactory.address]
+  after = [externals.portal, externals.depositPriceFeed, contracts.sipaFactory]
+}
+
+resource "check" "depositSubsidyState" {
+  target = contracts.depositSubsidy
+  owner = var.owner
+  PORTAL = externals.portal.address
+  TOKEN = externals.underlying.address
+  ROLLUP_VERSION = var.rollupVersion
+  SIPA_FACTORY = contracts.sipaFactory.address
+  PRICE_FEED = externals.depositPriceFeed.address
+}
+
+resource "call" "setDepositConfig" {
+  enabled = var.depositSubsidyEnabled
+  target = contracts.depositSubsidy
+  method = "setDepositConfig"
+  args = [var.depositApproximateMinProfit, var.depositMaxSubsidy, var.depositMinFee, var.depositMinCreditedAmount, var.depositOverheadGas]
+  owner_only = true
+  after = [contracts.depositSubsidy]
+}
+
+resource "check" "setDepositConfigResult" {
+  target = calls.setDepositConfig
+  getter = "$depositConfig"
+  before = var.previousDepositConfig
+  equals = [var.depositApproximateMinProfit, var.depositMaxSubsidy, var.depositMinFee, var.depositMinCreditedAmount, var.depositOverheadGas]
+}
+
+# Registration
+
+resource "contract" "namePortal" {
+  artifact = "../../dist/l1_name_registration/artifacts/NamePortal.sol/NamePortal.json"
+  source = "src/periphery/NamePortal.sol"
+  name = "NamePortal"
+  salt = derive
+  args = [contracts.nameRegistry.address, externals.aztecRegistry.address]
+  after = [contracts.nameRegistry, externals.aztecRegistry]
+}
+
+resource "check" "namePortalState" {
+  target = contracts.namePortal
+  NAME_REGISTRY = contracts.nameRegistry.address
+  AZTEC_REGISTRY = externals.aztecRegistry.address
+}
+
+resource "contract" "registrationController" {
+  artifact = "../../dist/l1_name_registration/artifacts/RegistrationController.sol/RegistrationController.json"
+  source = "src/periphery/RegistrationController.sol"
+  name = "RegistrationController"
+  salt = derive
+  args = [
+    contracts.nameRegistry.address,
+    contracts.sipaFactory.address,
+    contracts.accountFactory.address,
+    contracts.namePortal.address,
+    externals.underlying.address,
+    var.registrationMin,
+    var.registrationFee,
+    var.initialBeneficiary,
+  ]
+  after = [
+    contracts.nameRegistry,
+    contracts.sipaFactory,
+    contracts.accountFactory,
+    contracts.namePortal,
+    externals.underlying,
+  ]
+}
+
+resource "check" "registrationControllerState" {
+  target = contracts.registrationController
+  NAME_REGISTRY = contracts.nameRegistry.address
+  SIPA_FACTORY = contracts.sipaFactory.address
+  ACCOUNT_FACTORY = contracts.accountFactory.address
+  NAME_PORTAL = contracts.namePortal.address
+  FEE_TOKEN = externals.underlying.address
+  REGISTRATION_MIN = var.registrationMin
+  REGISTRATION_FEE = var.registrationFee
+}
+
+# The current bridge's FPC funder receives registration fees. The first bridge's funder is the controller's
+# initial beneficiary; later bridges' funders are added to the controller.
+resource "call" "addBridgeBeneficiary" {
+  enabled = var.addBridgeBeneficiary
+  target = contracts.registrationController
+  method = "addBeneficiary"
+  args = [var.bridgeBeneficiary]
+  owner_only = true
+  after = [contracts.registrationController]
+}
+
+resource "check" "addBridgeBeneficiaryResult" {
+  enabled = var.addBridgeBeneficiary
+  target = calls.addBridgeBeneficiary
+  getter = "isBeneficiary"
+  args = [var.bridgeBeneficiary]
+  before = false
+  equals = true
+}
+
+resource "call" "setRegistrationController" {
+  target = contracts.nameRegistry
+  method = "updateRegistrationController"
+  args = [contracts.registrationController.address]
+  owner_only = true
+  after = [contracts.registrationController, calls.blessUpdateMetadataSIPA]
+}
+
+resource "check" "setRegistrationControllerResult" {
+  target = calls.setRegistrationController
+  getter = "registrationController"
+  before = var.previousRegistrationController
+  equals = contracts.registrationController.address
+}
+
+# Resolver
+
+resource "contract" "resolverRelations" {
+  artifact = "../../dist/l1_resolver/artifacts/PinnedResolverVerifier.sol/RelationsLib.json"
+  source = "src/pinned/PinnedResolverVerifier.sol"
+  name = "RelationsLib"
+  salt = derive
+  args = []
+}
+
+resource "contract" "resolverTranscript" {
+  artifact = "../../dist/l1_resolver/artifacts/PinnedResolverVerifier.sol/ZKTranscriptLib.json"
+  source = "src/pinned/PinnedResolverVerifier.sol"
+  name = "ZKTranscriptLib"
+  salt = derive
+  args = []
+}
+
+resource "contract" "resolverVerifier" {
+  artifact = "../../dist/l1_resolver/artifacts/PinnedResolverVerifier.sol/HonkVerifier.json"
+  source = "src/pinned/PinnedResolverVerifier.sol"
+  name = "HonkVerifier"
+  salt = derive
+  args = []
+  libraries = { "src/pinned/PinnedResolverVerifier.sol:RelationsLib" = contracts.resolverRelations.address, "src/pinned/PinnedResolverVerifier.sol:ZKTranscriptLib" = contracts.resolverTranscript.address }
+  after = [contracts.resolverRelations, contracts.resolverTranscript]
+}
+
+resource "contract" "resolver" {
+  artifact = "../../dist/l1_resolver/artifacts/Resolver.sol/Resolver.json"
+  source = "src/periphery/Resolver.sol"
+  name = "Resolver"
+  salt = derive
+  args = [
+    contracts.nameRegistry.address,
+    contracts.sipaFactory.address,
+    contracts.resolverVerifier.address,
+  ]
+  after = [contracts.nameRegistry, contracts.sipaFactory, contracts.resolverVerifier]
+}
+
+resource "check" "resolverState" {
+  target = contracts.resolver
+  NAME_REGISTRY = contracts.nameRegistry.address
+  SIPA_FACTORY = contracts.sipaFactory.address
+  VERIFIER = contracts.resolverVerifier.address
+}
+
+resource "call" "setResolver" {
+  target = contracts.nameRegistry
+  method = "updateResolver"
+  args = [contracts.resolver.address]
+  owner_only = true
+  after = [contracts.resolver, calls.setRegistrationController]
+}
+
+resource "check" "setResolverResult" {
+  target = calls.setResolver
+  getter = "resolver"
+  before = var.previousResolver
+  equals = contracts.resolver.address
+}

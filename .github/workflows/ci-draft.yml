@@ -1,10 +1,9 @@
-name: ci-draft
+name: CI - Draft PR
 
 # Opt a draft PR into validation. The CI workflows do not listen to label events themselves: a job
 # skipped on an unrelated label toggle records a `skipped` check run over the real result on the same
 # SHA. Adding `ci-draft` dispatches them on the PR branch; removing it cancels their active runs.
-# `gitleaks.yml` is the exception: the gitleaks action scans the full history of every branch on a
-# `workflow_dispatch`, and its job takes seconds, so it listens to `labeled` itself.
+# `gitleaks.yml` and `ci-deployment-env-guard.yml` listen to `labeled` themselves.
 
 on:
   pull_request:
@@ -34,10 +33,10 @@ jobs:
               { file: 'ci-noir.yml', prefixes: ['noir-projects/', '.github/workflows/ci-noir.yml'] },
               { file: 'lint-workflows.yml', prefixes: ['.github/workflows/', '.github/actionlint.yaml'] },
               {
-                file: 'infra-bootstrap.yml',
-                prefixes: ['infra/bootstrap/', 'infra/modules/', '.github/workflows/infra-bootstrap.yml'],
+                file: 'ci-tf-checks.yml',
+                prefixes: ['infra/', '.github/workflows/ci-tf-checks.yml'],
+                excludeMarkdown: true,
               },
-              { file: 'infra-validate.yml', prefixes: ['infra/', '.github/workflows/infra-validate.yml'] },
             ];
             const ALL = [...ALWAYS, ...PATH_FILTERED.map((w) => w.file)];
 
@@ -61,9 +60,11 @@ jobs:
             const files = await github.paginate(github.rest.pulls.listFiles, {
               owner, repo, pull_number: pr.number, per_page: 100,
             });
-            const touched = (prefixes) =>
-              files.some((f) => prefixes.some((p) => f.filename === p || f.filename.startsWith(p)));
-            const selected = [...ALWAYS, ...PATH_FILTERED.filter((w) => touched(w.prefixes)).map((w) => w.file)];
+            const touched = (workflow) =>
+              files.some((f) =>
+                (!workflow.excludeMarkdown || !f.filename.endsWith('.md')) &&
+                workflow.prefixes.some((p) => f.filename === p || f.filename.startsWith(p)));
+            const selected = [...ALWAYS, ...PATH_FILTERED.filter(touched).map((w) => w.file)];
             for (const workflow_id of selected) {
               core.info(`Dispatching ${workflow_id} on ${pr.head.ref}`);
               await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id, ref: pr.head.ref });

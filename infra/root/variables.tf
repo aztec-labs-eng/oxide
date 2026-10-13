@@ -1,0 +1,51 @@
+variable "environment" {
+  type        = string
+  description = "Environment to stand up; its account, region, zone and domain come from environments/profiles/<environment>.json."
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]*$", var.environment))
+    error_message = "environment must be a lowercase deployment environment name."
+  }
+  validation {
+    condition     = fileexists("${path.module}/../../environments/profiles/${var.environment}.json")
+    error_message = "environments/profiles has no facts for this environment."
+  }
+}
+
+variable "tee_host_parent_ami_id" {
+  type        = string
+  description = "Reviewed Amazon Linux 2023 x86_64 parent AMI in the environment's region."
+  default     = "ami-07524133e69bdba59"
+}
+
+variable "tee_host_node_version" {
+  type        = string
+  description = "Pinned Node 24 version for the TEE parent host."
+  default     = "24.21.0"
+
+  validation {
+    condition     = can(regex("^24\\.[0-9]+\\.[0-9]+$", var.tee_host_node_version))
+    error_message = "The TEE host requires a pinned Node 24 patch version."
+  }
+}
+
+variable "tee_host_node_sha256" {
+  type        = string
+  description = "Official SHA256 for node-v<version>-linux-x64.tar.gz."
+  default     = "6e1db87ef58b8819e5d5402eff1536491b18edd8eb7bee5ef7897876e88dc5ff"
+
+  validation {
+    condition     = can(regex("^[a-f0-9]{64}$", var.tee_host_node_sha256))
+    error_message = "The Node archive SHA256 must be 64 lowercase hexadecimal characters."
+  }
+}
+
+variable "tee_host_bake_revision" {
+  type        = number
+  description = "Bump for every parent, package, Node, or component change; creates a new image recipe and AMI."
+  default     = 2
+
+  validation {
+    condition     = var.tee_host_bake_revision >= 1 && var.tee_host_bake_revision == floor(var.tee_host_bake_revision)
+    error_message = "The TEE host bake revision must be a positive integer."
+  }
+}

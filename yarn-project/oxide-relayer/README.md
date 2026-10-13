@@ -1,63 +1,49 @@
-# Oxide Relayer
+# Oxide relayer image
 
-The purpose of oxide relayer is to finish actions on L1 on behalf of users without them needing to own ETH for gas.
+The `@oxide/oxide-relayer` workspace builds the long-running L1 operation relayer. Its default mode is `l1-operations`. It reads a public list of deployments, pins one of them, and runs one worker for every listed deployment on the pinned deployment's L2 that its policy selects. Each worker discovers that deployment's L2 Broadcaster operations and keeps a SQLite database for its Portal. Submission uses a separate funded L1 signer. `DISABLE_SUBMISSION=true` runs fisherman checks and records fake sends as executed.
 
-Users pay the relayer in USD (DAI stablecoin).
-The relayer prices each action against the L1 gas cost and only submits the ones that pay for themselves. Every flow is permissionless: nobody has to trust the relayer, and the relayer does not have to trust the data it reads.
+## Build
 
-The relayer is a single long-running process. It reads the deployment env manifest `<env>.v4.json` (`--deployment-env-manifest`) and pins one entry by portal (`--portal`, or the `OXIDE_PORTAL` environment variable). It runs epoch proofs and FPC funding for that deployment. In `l1-operations` mode, it also watches the other manifest portals with the same rollup version that support L1 operations. Each worker uses the contracts published for its own deployment. The relayer does not start if the manifest has an entry that it cannot parse, or if the pinned entry publishes the zero address for a subsidy contract that an enabled mode needs.
+Use Node 24, Aztec 6.0.0-nightly.20261013, Docker Buildx, and the Foundry toolchain. From the repository root:
 
-Run `oxide-relayer run --help` for the full option list.
-
-## How to run it
-
-The relayer needs an L1 RPC, an Aztec node, the deployment env manifest and the portal to serve, a funded L1 signer, and a writable path for its SQLite state:
-
-```bash
-oxide-relayer run \
-  --deployment-env-manifest https://<oxide-deployment-env-manifest>/prod.v4.json \
-  --portal 0x<portal-address> \
-  --read-l1-rpc https://<ethereum-rpc> \
-  --aztec-node https://<aztec-node> \
-  --signer keystore \
-  --keystore /data/relayer.json \
-  --keystore-password-file /run/secrets/relayer-keystore-password \
-  --modes l1-operations
+```sh
+deployer/bash/relayer/prepare-relayer-image.sh
+docker buildx build --platform linux/amd64 --provenance=false --sbom=false --load \
+  -f yarn-project/oxide-relayer/Dockerfile -t oxide-relayer:local .
 ```
 
-Each flag has an environment variable equivalent, mostly `OXIDE_RELAYER_*`. `oxide-relayer run --help` prints the variable next to its flag. When a variable is set, help shows its value as the default, except for `--keystore-password` and `--predicate-api-key`, where help shows `<redacted>`. At startup, the relayer logs the resolved config. The log redacts secrets and shows only the origin of each RPC URL.
+The preparation command builds production L1 ABI modules and the L2 and refund artifacts used by the image. The Dockerfile installs the locked Yarn workspace, builds the relayer dependency chain, and keeps production dependencies. Publish an immutable image digest for a persistent deployment.
 
-A secret on the command line is visible to other processes on the host, so prefer the environment or a file for secrets. The `--signer env` backend reads its key from `L1_PRIVATE_KEY`. For a keystore, use `--keystore-password-file` or `OXIDE_RELAYER_KEYSTORE_PASSWORD`. Set the Aztec node API key with `AZTEC_NODE_API_KEY` (fallback `OXIDE_AZTEC_NODE_API_KEY`); this setting has no command-line flag.
+## Public releases
 
-Use `--state` or `OXIDE_RELAYER_STATE_PATH` to select the SQLite path. Keep `{portal}` in the path for multiple deployments and mount its directory in Docker. SQLite is the only state backend.
+The [release workflow](../../.github/workflows/release.yml) publishes this repository's image to a separate GHCR package when a `relayer/vX.Y.Z` or `relayer/vX.Y.Z-rc.N` tag is pushed. Its `IMAGE` value is a dummy placeholder until the final package name is chosen. This image is separate from upstream's Docker Hub `azteclabs/oxide-relayer` image. The workflow requires the tagged commit to be on `main`, prepares the same image inputs as the local build above, verifies `--version`, pushes the versioned image, checks that it is anonymously pullable, and creates a GitHub release containing its digest. Stable releases also move the applicable `X.Y`, `X`, and `latest` tags when they are the newest version in each line. Release candidates only get their full version tag. The private ECR image built by the [deployment workflow](../../.github/workflows/relayer-deploy.yml) remains a separate deployment artifact.
 
-These options have been removed: `--worker-id`, `--lease-ttl-ms`, `--sqlite-path`, `--predicate-base-url`, and `--predicate-timeout-ms`. The relayer ignores their environment variables. If you used `--sqlite-path` or `OXIDE_RELAYER_SQLITE_PATH`, move the same path to `--state` or `OXIDE_RELAYER_STATE_PATH`, or the relayer opens a new database.
+Before the first tag, replace `ghcr.io/REPLACE_ME/oxide-relayer` in the workflow with a package under this repository's GHCR organization, and protect creation of `relayer/v*` tags with a repository ruleset. The GitHub `release` environment already permits only `relayer/v*` tags. The workflow uses this repository's `GITHUB_TOKEN` with `packages: write`, so no registry password is needed. Tag a reviewed commit on `main` and push the tag, for example `git tag relayer/v1.2.3 && git push origin relayer/v1.2.3`. GitHub makes a new GHCR package private by default. After the first image push, change that package's visibility to **Public** in the organization's package settings, then rerun the workflow. It checks anonymous pull access before moving floating tags or creating the GitHub release. Push one relayer release tag at a time; the workflow serializes releases and GitHub keeps only one pending run in a concurrency group.
 
-Mainnet submissions use Flashbots Protect. Sepolia submissions use the public mempool through the configured read RPC, which must accept transaction submission. Give `--read-l1-rpc` a normal RPC that supports `eth_simulateV1` with validation for L1 operations. `--flashbots-block-range` defaults to 5: it controls the Protect drop window on mainnet and the local transaction expiry on Sepolia. Expiry on Sepolia does not cancel a transaction or release its nonce.
+## Runtime inputs
 
-`--disable-submission` (`DISABLE_SUBMISSION=1`) runs all checks and simulations, but does not send L1 transactions. The relayer treats each transaction as mined, so it records metrics as a real relayer does. We use it to observe prod. If you do not configure a signer key, the relayer uses a random key. This setting does not support `epoch-proofs`. Restart the process to apply environment changes; this setting does not cancel transactions already submitted.
+Set `OXIDE_DEPLOYMENT_ENV_MANIFEST_URL`, `OXIDE_PORTAL`, `READ_L1_RPC_URL`, and `AZTEC_NODE_URL`. The CLI accepts equivalent `run` options; use `docker run --rm oxide-relayer:local run --help` to inspect them.
 
-## Docker image
+`OXIDE_DEPLOYMENT_ENV_MANIFEST_URL` (`--deployment-env-manifest`) names the releases list, `v<major>/<env>/releases.json`, a schema v4 deployment env manifest that lists every published deployment with a channel. It can be an `https://` URL, a `file://` URL, or a path. Each entry supplies the Portal, L2 token, rollup version, advertised payout token, enclave URL, Broadcaster, OperationExecutor, plain withdrawal executor, subsidies, and FPC funder. The relayer rejects a list with two entries for one Portal, or two entries for one label and one token. If the list cannot be read at startup, startup fails.
 
-The public image is [`azteclabs/oxide-relayer`](https://hub.docker.com/r/azteclabs/oxide-relayer). Mount `/data` to keep the SQLite state and the keystore:
+`OXIDE_PORTAL` (`--portal`) pins one entry of that list, which must be present; otherwise startup fails and the error names the available deployments. The pinned entry's rollup version selects the L2 the process serves: at startup the relayer compares it with the rollup version the Aztec node reports and refuses to start on a mismatch, so a wrong node URL cannot make a process serve another L2. `fpc-funding` and `epoch-proofs`, when enabled, run for the pinned entry only, and its label is the telemetry `service.version`.
 
-```bash
-docker run -v /srv/oxide-relayer:/data azteclabs/oxide-relayer:X.Y.Z run \
-  --deployment-env-manifest https://<oxide-deployment-env-manifest>/prod.v4.json \
-  ...
-```
+With `l1-operations`, the relayer runs a worker for every entry in the list that has `withdrawalProtocol: l1-operation` and the pinned entry's rollup version, subject to the policy below. The pinned entry's worker starts first and a failure there stops the process; every other worker starts in the background with bounded retries and never stops the process. Each worker logs `deployment worker started label=<label> portal=<portal>` when it is running. The relayer rereads the list every five minutes and adds workers for new entries; it never stops a worker, and a read that fails or that changes the pinned entry's rollup version is logged and ignored. The state path must contain `{portal}` when more than one worker may run. When two served entries share a Broadcaster, the relayer logs a `shared broadcaster` warning naming their Portals and keeps running; both workers then record every operation on it.
 
-Use an exact version (`X.Y.Z`) in production. The tags `X.Y`, `X`, and `latest` move to the newest stable release in their line. Release candidates (`X.Y.Z-rc.N`) do not move a tag. `oxide-relayer --version` prints the version of the image. A build that is not a release prints `dev`.
+One relayer ID has one signer, host and state volume. Multiple IDs may pin entries on the same L2 and serve the same Portal, but they may race to submit the same operation. A separate ID is needed for another L2 because one process uses one Aztec node. The deployment workflow takes the major version and pinned Portal, builds the manifest URL from the environment domain, and resolves the node for that entry's rollup version. Its verified receipt records the policy and the Portals seen at verification. App-entry composition uses that receipt and the current releases list to decide whether to run a funded-deposit smoke; an entry without a serving relayer can still publish with that step marked skipped.
 
-## Releases
+The policy decides which of those entries get a worker and is applied on every read:
 
-The relayer has its own semantic version, separate from the protocol labels. See [Releases](../../engineering-design-docs/relayer.md#releases) for the version rules.
+- `OXIDE_RELAYER_EXCLUDE_PORTALS` (`--exclude-portals`), optional: a comma-separated list of Portals that get no worker. A skipped entry is logged with reason `excluded`.
+- `OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS` (`--l1-operations-payout-tokens`), optional: a comma-separated list of 18-decimal USD tokens. When it is set, every worker accepts the listed tokens as L1-operation payout, and an entry whose advertised token is not listed gets no worker, logged with reason `payout-token`. When it is unset, each worker accepts only its own entry's advertised token. Each operation's own payout token is still checked against the worker's list.
 
-To release:
+The pinned entry follows the same policy: it can be excluded or skipped on its token, in which case the relayer logs that it gets no worker while `fpc-funding` and `epoch-proofs` still run for it. The watched deposit tokens come from each entry's advertised token: DAI, USDC, and USDT on mainnet and that token on other chains.
 
-1. Push the tag `relayer/vX.Y.Z` (or `relayer/vX.Y.Z-rc.N`) on a commit on `main`. Push one tag at a time. Releases run one after the other, and GitHub keeps only one waiting release, so a third tag cancels the waiting one. If a release shows as cancelled, re-run it.
-2. The `release` workflow builds the image, checks that it reports the version, pushes it to Docker Hub, and creates a GitHub release with the image digest.
-3. Edit the GitHub release notes to list the prod manifest entries that this release serves.
+Mount durable storage at `/data` for the default `oxide-relayer-{portal}.sqlite3` files. Supply either a keystore and password file under the mount or an L1 private key through the configured secret environment. Fund the L1 signer with ETH. The read RPC must support `eth_simulateV1` with validation; the Aztec node and each served entry's enclave must be reachable. The configured Chainlink feed and sanctions-list endpoint must be reachable.
+
+For a reader coming from upstream oxide: the inputs and flag names are upstream's. The two differences are the startup check of the pinned entry's rollup version against the node, and the policy, that is the exclude list and the token admission rule, which upstream does not have.
+
+Start the relayer before clients broadcast operations and check that its L2 cursor advances. Observe one transaction through discovery, simulation, screening, L1 execution, and receipt. Back up the SQLite state and monitor discovery lag, deferred operations, signer ETH, and the sanctions-list refresh. The L2 transaction payload is available only for a short window; an operation broadcast before discovery cannot be recovered after its payload is pruned.
 
 ## User flows
 
@@ -138,11 +124,3 @@ By default, the relayer collects prover tips from the pinned portal only. Set `-
 The prover tips and the subsidy are paid in the underlying of each portal, and the relayer values them in USD before it compares them with the gas. It reads no market price. A USD token, for example DAI, counts one whole token as one USD. An ERC-4626 vault share whose asset is a USD token, for example sUSDS over USDS, is valued at the assets that the vault converts it to, and each whole asset counts as one USD. The relayer decides which of the two the underlying is at startup: a token that answers `asset()` is a vault share. So a prover that is paid in sUSDS runs with `--prover-payout-tokens` set to sUSDS, or with `--portal` set to the sUSDS portal.
 
 The prover claim batch itself is priced the same way as every other batch: tips plus subsidy against `gasLimit * maxFeePerGas`, quoted with one gas price for the whole selection, with the lowest-tip claim dropped until the batch clears the floor.
-
-## L1 operations across deployments
-
-In `l1-operations` mode, the relayer watches the pinned portal and other entries in the same schema-4 manifest with the same `rollupVersion` and `withdrawalProtocol: "l1-operation"`. Historical entries with a missing or different protocol are ignored because older broadcasters can use incompatible condition values. The relayer reads only the pinned entry and these historical entries. If a historical entry does not have a field that the relayer uses, the relayer logs a warning and does not watch that entry. Labels are names; their spelling and order do not select deployments. A separate worker uses each deployment's broadcaster, token, portal, executor, and enclave. All workers share the node, L1 clients, L1 tx queue, price oracle, and operating policy. FPC-funding services remain attached to the pinned deployment. Epoch-proof services use the pinned deployment unless `--prover-payout-tokens` selects more entries. The relayer refreshes the manifest every 5 minutes in this mode to add compatible workers and keeps existing workers active.
-
-Use a state path with `{portal}` when multiple workers need state, for example `/data/oxide-relayer-{portal}.sqlite3`. A single deployment can use a literal path, but adding workers requires `{portal}`. Each worker retains the existing operation cursors, screening, retries, and submission behavior. A fresh database starts discovery at the proven tip, since broadcast payloads have a limited lifetime. Preserve the databases across restarts to resume stored work. Completed operations are not submitted again.
-
-A historical worker's startup failure does not stop the primary worker. Startup retries occur after 15 seconds, 60 seconds, and 300 seconds. After the fourth failure, the log reports that the portal is not watched until restart. Logs identify each deployment, and the existing backlog metrics count operations across all active workers. With submission disabled, workers continue discovery. Shutdown stops workers and cancels retries before it drains the shared L1 tx queue and closes the stores.

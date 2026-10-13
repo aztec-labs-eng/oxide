@@ -10,8 +10,6 @@
     "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest",
     "deploy:gen-eth-key": "yarn build && node ./dest/deploy/gen_eth_key.js",
     "deploy:create-l2-account": "yarn build && node ./dest/deploy/create_l2_account.js",
-    "deploy:dump-deployment-env": "yarn build && node ./dest/deploy/dump_deployment_env.js",
-    "deploy:seed-deployment-env-keys": "yarn build && node ./dest/deploy/seed_deployment_env_keys.js",
     "ops:mint-and-deposit": "yarn build && node ./dest/ops/mint_and_deposit.js",
     "ops:deposit-only": "yarn build && node ./dest/ops/deposit_only.js",
     "ops:transfer": "yarn build && node ./dest/ops/transfer.js",
@@ -32,23 +30,9 @@
     "ops:refund-unprocessed-deposit": "yarn build && node ./dest/ops/refund_unprocessed_deposit.js",
     "ops:broadcast-l1-operation": "yarn build && node ./dest/ops/broadcast_l1_operation.js",
     "ops:sponsored-fpc-address": "yarn build && node ./dest/ops/sponsored_fpc_address.js",
-    "ops:telemetry-e2e-verification": "yarn build && node ./dest/ops/telemetry_e2e_verification.js",
-    "tee-loadtest:generate": "yarn build && node ./dest/tee_loadtest/generate.js",
-    "tee-loadtest:run": "yarn build && node ./dest/tee_loadtest/run.js"
+    "ops:telemetry-e2e-verification": "yarn build && node ./dest/ops/telemetry_e2e_verification.js"
   },
   "dependencies": {
-    "@aws-sdk/client-auto-scaling": "^3.1045.0",
-    "@aws-sdk/client-cloudfront": "^3.1045.0",
-    "@aws-sdk/client-cloudwatch": "^3.1045.0",
-    "@aws-sdk/client-ec2": "^3.1045.0",
-    "@aws-sdk/client-ecs": "^3.1045.0",
-    "@aws-sdk/client-elastic-load-balancing-v2": "^3.1045.0",
-    "@aws-sdk/client-lambda": "^3.1045.0",
-    "@aws-sdk/client-s3": "^3.1045.0",
-    "@aws-sdk/client-secrets-manager": "^3.1045.0",
-    "@aws-sdk/client-servicediscovery": "^3.1045.0",
-    "@aws-sdk/client-ssm": "^3.1045.0",
-    "@aws-sdk/client-sts": "^3.1045.0",
     "@aztec-foundation/l1-artifacts": "6.0.0-rc.6",
     "@aztec-labs/accounts": "6.0.0-nightly.20261013",
     "@aztec-labs/aztec.js": "6.0.0-nightly.20261013",
@@ -67,7 +51,6 @@
     "@oxide/oxide-client": "workspace:^",
     "@oxide/oxide-lib": "workspace:^",
     "@oxide/resolver-lib": "workspace:^",
-    "@oxide/tee-enclave": "workspace:^",
     "@oxide/telemetry": "workspace:^",
     "ajv": "^8.17.1",
     "ajv-formats": "^3.0.1",
@@ -83,10 +66,5 @@
     "@types/node": "^22.15.17",
     "jest": "^30.0.0",
     "typescript": "^5.3.3"
-  },
-  "exports": {
-    "./deploy/desired/l2_tuple.js": "./dest/deploy/desired/l2_tuple.js",
-    "./deploy/desired/l1_resources.js": "./dest/deploy/desired/l1_resources.js",
-    "./deploy/desired/l1_tuple.js": "./dest/deploy/desired/l1_tuple.js"
   }
 }

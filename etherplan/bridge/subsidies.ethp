@@ -1,0 +1,129 @@
+resource "external" "withdrawalPriceFeed" {
+  # Mainnet's DAI funder needs the same pinned ETH/USD feed even without a withdrawal subsidy.
+  enabled = var.withdrawalSubsidyEnabled || (var.chainId == 1 && var.executorKind == "plain")
+  address = var.withdrawalPriceFeedAddress
+  code_hash = var.withdrawalPriceFeedCodeHash
+}
+
+resource "contract" "proverSubsidy" {
+  artifact = "../../dist/l1_contracts/artifacts/ProverSubsidy.sol/ProverSubsidy.json"
+  source = "src/periphery/ProverSubsidy.sol"
+  name = "ProverSubsidy"
+  salt = derive
+  args = [var.owner, contracts.oxidePortal.address]
+  after = [contracts.oxidePortal]
+}
+
+resource "check" "proverSubsidyState" {
+  target = contracts.proverSubsidy
+  owner = var.owner
+  PORTAL = contracts.oxidePortal.address
+  TOKEN = externals.underlying.address
+}
+
+resource "call" "setProverSubsidy" {
+  enabled = var.subsidyPolicyEnabled
+  target = contracts.proverSubsidy
+  method = "setSubsidy"
+  args = [var.subsidyPerProverClaim]
+  owner_only = true
+  after = [contracts.proverSubsidy]
+}
+
+resource "check" "setProverSubsidyResult" {
+  target = calls.setProverSubsidy
+  getter = "$subsidyPerProverClaim"
+  before = 0
+  equals = var.subsidyPerProverClaim
+}
+
+resource "contract" "withdrawalSubsidy" {
+  enabled = var.withdrawalSubsidyEnabled
+  artifact = "../../dist/l1_contracts/artifacts/WithdrawalSubsidy.sol/WithdrawalSubsidy.json"
+  source = "src/periphery/WithdrawalSubsidy.sol"
+  name = "WithdrawalSubsidy"
+  salt = derive
+  args = [
+    var.owner,
+    var.executorKind == "sky" ? externals.skyDaiPortal.address : contracts.oxidePortal.address,
+    contracts.plainWithdrawalExecutor.address,
+    externals.withdrawalPriceFeed.address,
+  ]
+  after = var.executorKind == "sky" ? [externals.skyDaiPortal, contracts.plainWithdrawalExecutor, externals.withdrawalPriceFeed] : [contracts.oxidePortal, contracts.plainWithdrawalExecutor, externals.withdrawalPriceFeed]
+}
+
+resource "check" "withdrawalSubsidyState" {
+  target = contracts.withdrawalSubsidy
+  owner = var.owner
+  EXECUTOR = contracts.plainWithdrawalExecutor.address
+  TOKEN = var.executorKind == "sky" ? externals.skyDai.address : externals.underlying.address
+  PRICE_FEED = externals.withdrawalPriceFeed.address
+}
+
+resource "call" "setWithdrawalPricing" {
+  enabled = var.withdrawalSubsidyEnabled
+  target = contracts.withdrawalSubsidy
+  method = "setFlowPricing"
+  args = [0, [var.withdrawalSubsidyStartPriceWei, var.maxSubsidyPerWithdrawal]]
+  owner_only = true
+  after = [contracts.withdrawalSubsidy]
+}
+
+resource "check" "setWithdrawalPricingResult" {
+  target = calls.setWithdrawalPricing
+  getter = "$flowPricing"
+  args = [0]
+  before = [0, 0]
+  equals = [var.withdrawalSubsidyStartPriceWei, var.maxSubsidyPerWithdrawal]
+}
+
+resource "call" "setFrozenNotesRefundPricing" {
+  enabled = var.withdrawalSubsidyEnabled
+  target = contracts.withdrawalSubsidy
+  method = "setFlowPricing"
+  args = [1, [var.refundSubsidyStartPriceWei, var.maxSubsidyPerRefund]]
+  owner_only = true
+  after = [calls.setWithdrawalPricing]
+}
+
+resource "check" "setFrozenNotesRefundPricingResult" {
+  target = calls.setFrozenNotesRefundPricing
+  getter = "$flowPricing"
+  args = [1]
+  before = [0, 0]
+  equals = [var.refundSubsidyStartPriceWei, var.maxSubsidyPerRefund]
+}
+
+resource "call" "setFrozenDepositRefundPricing" {
+  enabled = var.withdrawalSubsidyEnabled
+  target = contracts.withdrawalSubsidy
+  method = "setFlowPricing"
+  args = [2, [var.refundSubsidyStartPriceWei, var.maxSubsidyPerRefund]]
+  owner_only = true
+  after = [calls.setFrozenNotesRefundPricing]
+}
+
+resource "check" "setFrozenDepositRefundPricingResult" {
+  target = calls.setFrozenDepositRefundPricing
+  getter = "$flowPricing"
+  args = [2]
+  before = [0, 0]
+  equals = [var.refundSubsidyStartPriceWei, var.maxSubsidyPerRefund]
+}
+
+resource "call" "setUnprocessedDepositRefundPricing" {
+  enabled = var.withdrawalSubsidyEnabled
+  target = contracts.withdrawalSubsidy
+  method = "setFlowPricing"
+  args = [3, [var.refundSubsidyStartPriceWei, var.maxSubsidyPerRefund]]
+  owner_only = true
+  after = [calls.setFrozenDepositRefundPricing]
+}
+
+resource "check" "setUnprocessedDepositRefundPricingResult" {
+  target = calls.setUnprocessedDepositRefundPricing
+  getter = "$flowPricing"
+  args = [3]
+  before = [0, 0]
+  equals = [var.refundSubsidyStartPriceWei, var.maxSubsidyPerRefund]
+}

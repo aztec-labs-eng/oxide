@@ -10,7 +10,12 @@ export async function createStore(config: ResolverConfig): Promise<ResolverStore
     const { PgResolverStore } = await import('./pg_resolver_store.js');
     // The gateway holds one connection per instance (the fleet scales horizontally); the watcher a small handful.
     const poolMax = config.mode === 'gateway' ? 1 : 5;
-    return PgResolverStore.open(config.dbUrl, { poolMax, caPath: config.dbCaPath, schema: config.dbSchema });
+    return PgResolverStore.open(config.dbUrl, {
+      poolMax,
+      caPath: config.dbCaPath,
+      schema: config.dbSchema,
+      createSchema: config.mode === 'all',
+    });
   }
   if (!config.dataDir) {
     throw new Error('no OXIDE_RESOLVER_DB_URL and no OXIDE_RESOLVER_DATA_DIR — nowhere to put the store');

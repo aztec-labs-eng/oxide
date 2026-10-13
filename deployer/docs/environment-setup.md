@@ -1,0 +1,308 @@
+# Environment setup
+
+An environment is one AWS account and region, one L1 chain and one domain. You
+set it up once. Every deployment in it reuses what you create here.
+
+## Before you start
+
+```text
+Tools
+  aws              AWS CLI, signed in to the target account
+  terraform
+  jq
+  cast             Foundry; the seeder generates keys with it
+  gh               GitHub CLI, with admin rights on the repository
+  node, corepack
+
+Already in the AWS account
+  a public Route 53 hosted zone for the domain
+  the GitHub Actions OIDC provider (token.actions.githubusercontent.com)
+```
+
+Build the deployer CLI from the repository root:
+
+```sh
+corepack yarn install --immutable
+corepack yarn deploy:build
+```
+
+## 1. Write the profile
+
+Create `environments/profiles/<environment>.json`. Every tool reads the
+environment's facts from this file.
+
+```jsonc
+{
+  "accountId": "<account-id>",                    // 12-digit AWS account
+  "region": "<region>",
+  "profile": "<aws-cli-profile>",                 // used by local Terraform runs
+  "rootStateBucket": "<state-bucket>",            // created in step 3
+  "rootStateKey": "oxide/root/<environment>/terraform.tfstate",
+  "hostedZoneId": "<hosted-zone-id>",             // the existing public zone
+  "domain": "<domain>",                           // manifests and fleets are served under it
+  "ssmRoot": "/oxide",                            // settings live under <ssmRoot>/<environment>/
+  "catalogPrefix": "oxide-poc/<environment>/",    // records live under this prefix
+  "chain": {                                      // the L1 every unit deploys to
+    "chainId": 0,
+    "genesisHash": "0x…",
+    "registryAddress": "0x…",                     // the Aztec Registry on that L1
+    "registryCodeHash": "0x…"
+  },
+  "ciAllowedRefs": ["refs/heads/main"],           // optional: refs CI may deploy from
+  "allowUnprofitableRelayer": false,              // optional: test environments only
+  "teeFleet": {                                   // optional: the fleets' host shape
+    "instanceType": "m6i.xlarge",                 // default m6i.xlarge
+    "hosts": 1,                                   // default 1
+    "maxHosts": 2,                                // default hosts + 1
+    "enclaveCpuCount": 2,                         // default 2
+    "enclaveMemoryMiB": 12288                     // default 12288
+  }
+}
+```
+
+Read the chain values from the L1:
+
+```sh
+cast chain-id --rpc-url "$L1_RPC_URL"                         # chainId
+cast block 0 --field hash --rpc-url "$L1_RPC_URL"             # genesisHash
+cast codehash <registry-address> --rpc-url "$L1_RPC_URL"      # registryCodeHash
+```
+
+## 2. Pick the network
+
+Add the environment to `infra/root/network_config.tf`:
+
+```hcl
+<environment> = {
+  vpc_cidr = "10.<n>.0.0/16"        # a /16 no other entry uses
+  availability_zones = [
+    "<region>a",                    # two AZs in the profile's region
+    "<region>b",
+  ]
+}
+```
+
+## 3. Create the state bucket
+
+The root Terraform state lives in a bucket you create by hand:
+
+```sh
+bucket=<state-bucket>
+region=<region>
+
+aws s3api create-bucket --bucket "$bucket" --region "$region" \
+  --create-bucket-configuration LocationConstraint="$region"
+aws s3api put-bucket-versioning --bucket "$bucket" \
+  --versioning-configuration Status=Enabled
+aws s3api put-bucket-encryption --bucket "$bucket" \
+  --server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
+aws s3api put-bucket-ownership-controls --bucket "$bucket" \
+  --ownership-controls '{"Rules":[{"ObjectOwnership":"BucketOwnerEnforced"}]}'
+aws s3api put-public-access-block --bucket "$bucket" \
+  --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+aws s3api put-bucket-policy --bucket "$bucket" --policy "$(jq -nc --arg b "$bucket" '{
+  Version: "2012-10-17",
+  Statement: [{
+    Sid: "DenyInsecureTransport", Effect: "Deny", Principal: "*", Action: "s3:*",
+    Resource: ["arn:aws:s3:::\($b)", "arn:aws:s3:::\($b)/*"],
+    Condition: { Bool: { "aws:SecureTransport": "false" } }
+  }]
+}')"
+```
+
+## 4. Apply the root Terraform
+
+```sh
+infra/root/scripts/root_terraform.sh <environment> init
+infra/root/scripts/root_terraform.sh <environment> plan -out=/tmp/<environment>-root.tfplan
+# review the plan, then:
+infra/root/scripts/root_terraform.sh <environment> apply /tmp/<environment>-root.tfplan
+```
+
+What the root creates:
+
+```text
+VPC, subnets, NAT, endpoints        one network per environment
+state buckets                       relayer, resolver and TEE Terraform state
+Etherplan bucket, table, KMS key    contract deployment state
+releases bucket and KMS key         the catalog and the manifests
+ECR repositories                    relayer, resolver, registrar, router, build cache
+CloudFront, certificate, DNS        serves the manifests at https://<domain>/
+TEE wildcard certificate            for fleet hostnames <fleet-id>.<domain>
+TEE host AMI                        baked by Image Builder on the first apply
+SNS alerts topic
+CI deployment role                  assumed by GitHub Actions for this environment
+SSM settings, secret containers     filled in step 5
+```
+
+The first apply bakes the TEE host AMI; Terraform allows up to 90 minutes for
+it. The default parent AMI (`tee_host_parent_ami_id`) belongs to one region.
+In another region, pass a reviewed Amazon Linux 2023 x86_64 AMI from that
+region with `-var`.
+
+Check the AMI handoff:
+
+```sh
+TARGET_ENVIRONMENT=<environment> corepack yarn deploy resolve_tee_host_ami
+```
+
+## 5. Seed settings and secrets
+
+The seeder writes settings to SSM and secrets to Secrets Manager. It keeps
+existing values, so it is safe to rerun. Any input can also come from a file:
+set `<NAME>_FILE=<path>` instead of `<NAME>`.
+
+First the secrets. Supply the three inputs; the seeder generates the rest and
+prints their addresses:
+
+```sh
+export AWS_PROFILE=<aws-cli-profile>
+
+export L1_RPC_URL=<url>                 # L1 RPC for deployments and services
+export L1_VERIFICATION_RPC_URL=<url>    # a second RPC on the same chain, to verify deployments
+export AZTEC_NODE_API_KEY=<key>         # sent to the Aztec node as x-api-key
+
+corepack yarn deploy seed_aws_params <environment> --secrets-only
+
+# Generated:
+#   L1_DEPLOYER_PRIVATE_KEY         prints the L1 deployer address
+#   PORTAL_OWNER_KEYSTORE           prints the Portal owner address
+#   OPERATIONS_FUNDER_PRIVATE_KEY   prints the operations funder address
+#   L2_DEPLOYER_SECRET              prints the L2 deployer address
+#   BRIDGE_CLAIM_FPC_PASSWORD
+# Skipped:
+#   NAME_OWNER_KEYSTORE             uses the Portal owner keystore unless supplied
+```
+
+Then the settings, using the addresses printed above:
+
+```sh
+export AZTEC_NODE_URL=<url>                    # the default Aztec node
+export L1_DEPLOYERS=<l1-deployer-address>
+export PORTAL_OWNER=<portal-owner-address>
+export BRIDGE_CLAIM_FPC_CLASS_ID=<class-id>    # the wallet team's ClaimFPC class ID
+export BRIDGE_MAX_SPEND_WEI=<wei>              # spend cap for one bridge deployment
+export NAME_MAX_SPEND_WEI=<wei>                # spend cap for one name deployment
+export RESOLVER_SDN_URL=<url>                  # sanctions list the resolver checks
+
+corepack yarn deploy seed_aws_params <environment> --vars-only
+```
+
+Optional settings:
+
+```sh
+# A separate names owner (defaults to the Portal owner):
+corepack yarn deploy seed_aws_params <environment> --secrets-only --rotate NAME_OWNER_KEYSTORE
+NAME_OWNER=<printed-address> corepack yarn deploy seed_aws_params <environment> --vars-only
+
+# A different Aztec node for one L2 (defaults to AZTEC_NODE_URL):
+aws ssm put-parameter --type String \
+  --name <ssmRoot>/<environment>/deploy/l2/<rollup-version>/L2_AZTEC_NODE_URL \
+  --value <url>
+```
+
+## 6. Fund the environment keys
+
+```text
+Key                  Needs                    Used for
+L1 deployer          ETH                      every contract deployment
+Portal owner         ETH                      owner calls and enclave approvals
+Name owner           ETH and underlying       app smoke tests; the Portal owner unless set separately
+Operations funder    ETH and L1 fee asset     tops up unit keys during runs
+L2 deployer          fee juice on each L2     L2 token and broadcaster deployments
+```
+
+Fund the L2 deployer by hand: bridge fee juice from L1 to its address on each
+L2 it deploys to. No script does this yet.
+
+The operations funder tops these up during runs, so keep it funded:
+
+```text
+Fleet registrar L1 key          up to 0.5 ETH
+Fleet registrar L2 account      up to 100 fee asset, bridged
+Relayer L1 key                  up to 0.1 ETH
+Resolver watcher L2 account     up to 100 fee asset, bridged
+```
+
+## 7. Add the Etherplan backend
+
+```sh
+infra/root/scripts/root_terraform.sh <environment> output -json etherplan_backend \
+  > etherplan/.backend/<environment>.json
+```
+
+Then edit `confirmations` in that file. Terraform leaves it as a placeholder
+because it depends on the chain.
+
+## 8. Merge to main
+
+Open one pull request with the files from steps 1, 2 and 7:
+
+```text
+environments/profiles/<environment>.json
+infra/root/network_config.tf
+etherplan/.backend/<environment>.json
+```
+
+Deployments only run from the refs in `ciAllowedRefs`, which default to `main`.
+
+## 9. Create the GitHub environment
+
+```sh
+gh api -X PUT "repos/{owner}/{repo}/environments/<environment>"
+gh variable set AWS_DEPLOYMENT_ROLE_ARN --env <environment> \
+  --body "$(infra/root/scripts/root_terraform.sh <environment> output -raw ci_role_arn)"
+gh variable set AWS_REGION --env <environment> --body <region>
+```
+
+Every deployment also waits on the shared `operator-review` environment. It
+already exists. Check it has required reviewers and the gate is on:
+
+```sh
+gh variable list --env operator-review    # expect OXIDE_OPERATOR_REVIEW_GATE=enabled
+```
+
+## 10. Subscribe to alerts
+
+```sh
+aws sns subscribe --protocol email --notification-endpoint <email> \
+  --topic-arn "$(infra/root/scripts/root_terraform.sh <environment> output -raw alerts_topic_arn)"
+```
+
+## Optional: public TEE registry
+
+The public registry publishes enclave builds so anyone can check them. There is
+one per AWS account, shared by every environment that publishes to it. Apply
+it once:
+
+```sh
+terraform -chdir=infra/public_registry init \
+  -backend-config="bucket=<state-bucket>" -backend-config="region=<region>"
+terraform -chdir=infra/public_registry apply \
+  -var="account_id=<account-id>" -var="aws_region=<region>" \
+  -var='source_environments=["<environment>"]'
+```
+
+Then give each publishing environment the registry's outputs:
+
+```sh
+gh variable set TEE_PUBLIC_REGISTRY_ROLE_ARN   --env <environment> --body <publishing-role-arn>
+gh variable set TEE_PUBLIC_REGISTRY_ACCOUNT_ID --env <environment> --body <account-id>
+gh variable set TEE_PUBLIC_REGISTRY_BUCKET     --env <environment> --body <bucket>
+gh variable set TEE_PUBLIC_REGISTRY_REGION     --env <environment> --body <region>
+gh variable set TEE_PUBLIC_REGISTRY_BASE_URL   --env <environment> --body <cloudfront-url>   # optional
+```
+
+Publish a host release with the **Publish public TEE artifacts** workflow,
+after its Portal's owner has been renounced.
+
+## Next
+
+- [Deployment setup](deployment-setup.md): prepare the first deployment in this
+  environment.
+
+## Related
+
+- [Parameters and secrets](reference/parameters-and-secrets.md): every setting
+  and secret, and who sets it.
+- [Deployment model](deployment-model.md): how the units fit together.

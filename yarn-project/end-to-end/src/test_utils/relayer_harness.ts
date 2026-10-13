@@ -61,7 +61,10 @@ export interface RelayerHarnessStartArgs {
   deployment: RelayerHarnessDeployment;
   /** Earlier deployments on the same rollup. The relayer runs a worker for each and settles their withdrawals. */
   historical?: RelayerHarnessDeployment[];
-  config: Omit<RunConfig, 'deploymentEnvManifestUrl' | 'portal' | 'aztecNodeUrl' | 'state' | 'sdnUrl'>;
+  config: Omit<
+    RunConfig,
+    'deploymentEnvManifestUrl' | 'portal' | 'excludePortals' | 'aztecNodeUrl' | 'state' | 'sdnUrl'
+  >;
   teeSigner?: RegisteredTeeSigner;
   /** The signer of each deployment's portal, before `teeSigner`, for a relayer that settles withdrawals of several. */
   teeSignerFor?: (portal: EthAddress) => RegisteredTeeSigner | undefined;
@@ -135,6 +138,7 @@ export class RelayerHarness {
         ...args.config,
         deploymentEnvManifestUrl: deploymentEnvManifestPath,
         portal: EthAddress.fromString(args.deployment.portal),
+        excludePortals: [],
         aztecNodeUrl: nodeHttpServer.url,
         ...(proverNodeHttpServer
           ? { proverNodeUrl: proverNodeHttpServer.url, proverNodeApiKey: PROVER_NODE_API_KEY }

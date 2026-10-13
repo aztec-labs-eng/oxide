@@ -1,0 +1,92 @@
+#!/bin/bash
+set -euo pipefail
+dnf install -y docker awscli-2 xfsprogs nodejs24
+systemctl enable --now docker
+mkdir -p /etc/oxide /run/oxide-relayer /var/lib/oxide-relayer
+chmod 0700 /etc/oxide /run/oxide-relayer /var/lib/oxide-relayer
+
+# Nitro exposes an attached EBS volume under an NVMe name. Match its serial,
+# rather than assuming the requested /dev/sdf device name survives attachment.
+device=""
+for attempt in $(seq 1 180); do
+  device=$(lsblk -dn -o NAME,SERIAL | awk -v id='${volume_id}' '{ serial=$2; gsub("-", "", serial); if (serial == id) print "/dev/"$1 }')
+  if [ -n "$device" ]; then break; fi
+  sleep 5
+done
+test -n "$device"
+if ! blkid "$device" >/dev/null 2>&1; then mkfs.xfs -f "$device"; fi
+uuid=$(blkid -s UUID -o value "$device")
+echo "UUID=$uuid /var/lib/oxide-relayer xfs defaults,nofail 0 2" >> /etc/fstab
+mount /var/lib/oxide-relayer
+chmod 0700 /var/lib/oxide-relayer
+
+cat > /etc/oxide/relayer-bootstrap.json <<'JSON'
+${bootstrap}
+JSON
+chmod 0600 /etc/oxide/relayer-bootstrap.json
+cat > /usr/local/bin/oxide-relayer-prepare.mjs <<'JS'
+${prepare}
+JS
+cat > /usr/local/bin/oxide-relayer-probe.mjs <<'JS'
+${probe}
+JS
+cat > /usr/local/bin/oxide-relayer-run.sh <<'SH'
+#!/bin/bash
+set -euo pipefail
+image_uri=$(cat /run/oxide-relayer/image-uri)
+registry=$(printf '%s' "$image_uri" | cut -d/ -f1)
+aws ecr get-login-password --region ${region} | docker login --username AWS --password-stdin "$registry"
+docker pull "$image_uri"
+exec docker run --rm --name oxide-relayer --network host --env-file /run/oxide-relayer/runtime.env \
+  --volume /var/lib/oxide-relayer:/data \
+  --log-driver awslogs --log-opt awslogs-region=${region} \
+  --log-opt awslogs-group=${log_group} "$image_uri" run
+SH
+chmod 0755 /usr/local/bin/oxide-relayer-prepare.mjs /usr/local/bin/oxide-relayer-probe.mjs /usr/local/bin/oxide-relayer-run.sh
+
+cat > /etc/systemd/system/oxide-relayer.service <<'UNIT'
+[Unit]
+Description=Oxide singleton L1 relayer
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+RequiresMountsFor=/var/lib/oxide-relayer
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=10
+RuntimeDirectory=oxide-relayer
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/bin/node-24 /usr/local/bin/oxide-relayer-prepare.mjs
+ExecStart=/usr/local/bin/oxide-relayer-run.sh
+ExecStop=/usr/bin/docker stop oxide-relayer
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+cat > /etc/systemd/system/oxide-relayer-probe.service <<'UNIT'
+[Unit]
+Description=Publish Oxide relayer health
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/node-24 /usr/local/bin/oxide-relayer-probe.mjs
+UNIT
+cat > /etc/systemd/system/oxide-relayer-probe.timer <<'UNIT'
+[Unit]
+Description=Check Oxide relayer every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+Unit=oxide-relayer-probe.service
+
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now oxide-relayer-probe.timer
+# Deliberately leave the relayer disabled until the operator reviews release inputs.

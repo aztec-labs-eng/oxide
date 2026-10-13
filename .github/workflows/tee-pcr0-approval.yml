@@ -1,0 +1,131 @@
+name: Approve TEE PCR0
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      host_release_reference:
+        required: true
+        type: string
+      transaction_hash:
+        required: false
+        type: string
+      renounce_owner:
+        required: false
+        type: boolean
+        default: false
+      fleet_reference:
+        required: false
+        type: string
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment containing the Portal owner keystore and chain settings
+        required: true
+        type: environment
+      host_release_reference:
+        description: Host release {path,sha256} from the host build
+        required: true
+        type: string
+      transaction_hash:
+        description: Existing approval transaction hash to verify after an interrupted run
+        required: false
+        type: string
+      renounce_owner:
+        description: After approval, renounce Portal ownership so no further PCR0 can ever be approved (irreversible)
+        required: false
+        type: boolean
+        default: false
+      fleet_reference:
+        description: Verified fleet receipt {path,sha256} that is ready on this host release; required to renounce
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: tee-pcr0-approval-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  approve:
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      TEE_APPROVAL_CONFIRMATIONS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.7.1
+
+      - name: Select the AWS region of the environment
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 21600
+
+      - name: Install deployment tools
+        uses: ./.github/actions/setup-deployment-tools
+
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
+
+      - name: Load deployment settings
+        run: node deployer/dist/cli.js load_aws_params --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET L1_RPC_URL AZTEC_NODE_API_KEY
+
+      - name: Select the host release's L2
+        env:
+          HOST_RELEASE_REFERENCE: ${{ inputs.host_release_reference }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$HOST_RELEASE_REFERENCE" | jq -e '{path, sha256}' > "$RUNNER_TEMP/host-ref.json"
+          node deployer/dist/cli.js select_l2 --github-env "$ENCLAVE_RELEASE_BUCKET" "$RUNNER_TEMP/host-ref.json"
+
+      - name: Simulate and submit Portal approval
+        env:
+          HOST_RELEASE_REFERENCE: ${{ inputs.host_release_reference }}
+          EXISTING_TRANSACTION_HASH: ${{ inputs.transaction_hash }}
+        run: |
+          source deployer/bash/shared/load_deploy_env.sh \
+            OWNER_KEYSTORE_JSON=PORTAL_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=PORTAL_OWNER_KEYSTORE_PASSWORD
+          bash deployer/bash/tee/run_tee_pcr0_approval.sh
+
+      - name: Renounce Portal ownership
+        if: inputs.renounce_owner
+        env:
+          HOST_RELEASE_REFERENCE: ${{ inputs.host_release_reference }}
+          FLEET_REFERENCE: ${{ inputs.fleet_reference }}
+        run: |
+          source deployer/bash/shared/load_deploy_env.sh \
+            OWNER_KEYSTORE_JSON=PORTAL_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=PORTAL_OWNER_KEYSTORE_PASSWORD
+          bash deployer/bash/tee/run_tee_pcr0_approval.sh renounce
+
+      - name: Save approval record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tee-pcr0-approval-${{ github.run_id }}
+          path: ${{ runner.temp }}/tee-pcr0-approval/
+          if-no-files-found: warn

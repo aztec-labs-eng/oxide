@@ -1,0 +1,85 @@
+name: Publish deployment manifest
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      deployment_id:
+        required: true
+        type: string
+      major_version:
+        required: true
+        type: string
+      version_bump:
+        required: false
+        type: string
+        default: patch
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Deployment environment
+        required: true
+        type: environment
+      deployment_id:
+        description: Current composed deployment entry ID (lowercase DNS label, at most 32 characters)
+        required: true
+        type: string
+      major_version:
+        description: Positive major version selecting the public vX path
+        required: true
+        default: '1'
+        type: string
+      version_bump:
+        description: Version increment for a new deployment ID
+        required: true
+        default: patch
+        type: choice
+        options: [patch, minor]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deployment-manifest-${{ inputs.environment }}-${{ inputs.major_version }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 10
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+      MAJOR_VERSION: ${{ inputs.major_version }}
+      VERSION_BUMP: ${{ inputs.version_bump }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Select the AWS region of the environment
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 21600
+      - name: Install deployment tools
+        uses: ./.github/actions/setup-deployment-tools
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
+      - name: Load releases bucket
+        run: node deployer/dist/cli.js load_aws_params --github-env RELEASE_BUCKET
+      - name: Publish current entry
+        run: |
+          set -euo pipefail
+          corepack yarn deploy publish_deployment_manifest "$DEPLOYMENT_ID" "$MAJOR_VERSION" \
+            "$RELEASE_BUCKET" "$TARGET_ENVIRONMENT" --bump "$VERSION_BUMP" | tee -a "$GITHUB_STEP_SUMMARY"

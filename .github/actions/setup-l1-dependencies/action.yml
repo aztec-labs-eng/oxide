@@ -1,0 +1,31 @@
+name: Set up L1 dependencies
+description: Restore the L1 Yarn tree and pinned Solidity repositories used by deployment builds.
+
+inputs:
+  cache-scope:
+    description: Runner image or self-hosted runner group; keeps native modules on compatible machines.
+    default: ubuntu-24.04
+
+outputs:
+  cache-hit:
+    description: Whether the exact L1 dependency tree was restored.
+    value: ${{ steps.cache.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - name: Restore L1 dependencies
+      id: cache
+      uses: actions/cache@v4
+      with:
+        path: |
+          l1-contracts/node_modules
+          l1-contracts/.yarn/install-state.gz
+          l1-contracts/.deps/nitro-validator
+          l1-contracts/.deps/solidity-lib
+        key: deploy-l1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache-scope }}-node24-${{ hashFiles('l1-contracts/yarn.lock', 'l1-contracts/package.json', 'l1-contracts/solhint-plugin-oxide/package.json', 'l1-contracts/.yarnrc.yml', 'deployer/src/contracts/setup_l1_dependencies.ts', '.github/actions/setup-l1-dependencies/action.yml') }}
+
+    - name: Install L1 dependencies
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: corepack yarn deploy setup_l1_dependencies

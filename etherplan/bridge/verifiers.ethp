@@ -1,0 +1,55 @@
+resource "contract" "frozenNotesRelations" {
+  artifact = "../../dist/l1_contracts/artifacts/FrozenNotesRefundVerifier.sol/RelationsLib.json"
+  source = "src/generated/FrozenNotesRefundVerifier.sol"
+  name = "RelationsLib"
+  salt = derive
+  args = []
+}
+
+resource "contract" "frozenNotesVerifier" {
+  artifact = "../../dist/l1_contracts/artifacts/FrozenNotesRefundVerifier.sol/HonkVerifier.json"
+  source = "src/generated/FrozenNotesRefundVerifier.sol"
+  name = "HonkVerifier"
+  salt = derive
+  args = []
+  libraries = { "src/generated/FrozenNotesRefundVerifier.sol:RelationsLib" = contracts.frozenNotesRelations.address }
+  after = [contracts.frozenNotesRelations]
+}
+
+resource "contract" "frozenDepositRelations" {
+  artifact = "../../dist/l1_contracts/artifacts/FrozenDepositRefundVerifier.sol/RelationsLib.json"
+  source = "src/generated/FrozenDepositRefundVerifier.sol"
+  name = "RelationsLib"
+  # The three generated verifiers embed identical RelationsLib code, so each copy needs its own salt.
+  salt = derive("frozen-deposit-relations")
+  args = []
+}
+
+resource "contract" "frozenDepositVerifier" {
+  artifact = "../../dist/l1_contracts/artifacts/FrozenDepositRefundVerifier.sol/HonkVerifier.json"
+  source = "src/generated/FrozenDepositRefundVerifier.sol"
+  name = "HonkVerifier"
+  salt = derive
+  args = []
+  libraries = { "src/generated/FrozenDepositRefundVerifier.sol:RelationsLib" = contracts.frozenDepositRelations.address }
+  after = [contracts.frozenDepositRelations]
+}
+
+resource "contract" "unprocessedDepositRelations" {
+  artifact = "../../dist/l1_contracts/artifacts/UnprocessedDepositRefundVerifier.sol/RelationsLib.json"
+  source = "src/generated/UnprocessedDepositRefundVerifier.sol"
+  name = "RelationsLib"
+  # The three generated verifiers embed identical RelationsLib code, so each copy needs its own salt.
+  salt = derive("unprocessed-deposit-relations")
+  args = []
+}
+
+resource "contract" "unprocessedDepositVerifier" {
+  artifact = "../../dist/l1_contracts/artifacts/UnprocessedDepositRefundVerifier.sol/HonkVerifier.json"
+  source = "src/generated/UnprocessedDepositRefundVerifier.sol"
+  name = "HonkVerifier"
+  salt = derive
+  args = []
+  libraries = { "src/generated/UnprocessedDepositRefundVerifier.sol:RelationsLib" = contracts.unprocessedDepositRelations.address }
+  after = [contracts.unprocessedDepositRelations]
+}
