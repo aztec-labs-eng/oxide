@@ -8,6 +8,7 @@ import { TestDateProvider } from '@aztec/foundation/timer';
 import { TestERC20Abi, TestERC20Bytecode } from '@oxide/l1-contracts';
 import { RECOVERY_KINDS } from '@oxide/migration-lib/protocol.js';
 import { RunnerClient } from '@oxide/migration-lib/runner_client.js';
+import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import { execFileSync } from 'node:child_process';
@@ -81,12 +82,34 @@ describe('migration_source_runner', () => {
         args: ['USD Coin', 'USDC', l1.account.address],
       });
       const usdcAddress = (await l1.waitForTransactionReceipt({ hash: usdc })).contractAddress!;
+      // A TEE signer of the host, as a wallet's enclave holds one. Only its public keys cross.
+      const hostSigner = LocalTeeSigner.random({
+        l1Portal: EthAddress.ZERO,
+        l1ChainId: BigInt(foundry.id),
+        l2Portal: AztecAddress.ZERO,
+        rollupVersion: 0n,
+      });
+      const point = ({ x, y }: { x: { toString(): string }; y: { toString(): string } }) => ({
+        x: x.toString(),
+        y: y.toString(),
+      });
       const start = await runner.call(
         'start',
         {
           l1RpcUrl: anvil.rpcUrl,
           l1ChainId: String(foundry.id),
-          portals: [{ label: 'usdc', underlying: usdcAddress.toLowerCase() }],
+          portals: [
+            {
+              label: 'usdc',
+              underlying: usdcAddress.toLowerCase(),
+              teeSigners: [
+                {
+                  publicKey: point(hostSigner.publicKey),
+                  encryptionPublicKey: point(hostSigner.encryptionPublicKey),
+                },
+              ],
+            },
+          ],
         },
         CALL_TIMEOUT,
       );
@@ -94,6 +117,14 @@ describe('migration_source_runner', () => {
       const portal = start.portals[0].portal as Address;
       const underlying = start.portals[0].underlying as Address;
       expect(underlying).toBe(usdcAddress.toLowerCase());
+      expect(
+        await l1.readContract({
+          address: portal,
+          abi: parseAbi(['function isTeeActive(address tee) view returns (bool)']),
+          functionName: 'isTeeActive',
+          args: [hostSigner.ethAddress.toString() as Address],
+        }),
+      ).toBe(true);
       const node = createAztecNodeClient(start.nodeUrl!);
       expect(await node.getBlockNumber()).toBeGreaterThan(0);
 

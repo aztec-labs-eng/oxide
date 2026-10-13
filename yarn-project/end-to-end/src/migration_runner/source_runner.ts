@@ -27,6 +27,7 @@ import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import { computeSiloedWithdrawalTag, extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
 import type { NullificationEffectData } from '@oxide/oxide-client/token_operations_collector.js';
+import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
 import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
 import {
   buildPlainExecutorCall,
@@ -186,10 +187,20 @@ export class SourceRunner {
     this.nodeRpc = await startAztecNodeRpcServer(this.rollup);
     const factory = new PortalFactory(this.rollup);
     const entries = [];
-    for (const { label, underlying } of portals) {
+    for (const { label, underlying, teeSigners = [] } of portals) {
       logger.info(`Deploying source portal ${label}`);
       const token = underlying === undefined ? undefined : await this.becomeMinterOf(underlying);
       const portal = await factory.deployPortal({ mintAmount: PORTAL_MINT, token });
+      for (const keys of teeSigners) {
+        logger.info(`Registering a TEE signer of the host on source portal ${label}`);
+        await portal.registerPeerKeys({
+          publicKey: { x: Buffer32.fromString(keys.publicKey.x), y: Buffer32.fromString(keys.publicKey.y) },
+          encryptionPublicKey: P256PublicKey.fromCoordinates({
+            x: Buffer32.fromString(keys.encryptionPublicKey.x),
+            y: Buffer32.fromString(keys.encryptionPublicKey.y),
+          }),
+        });
+      }
       this.portals.set(label, portal);
       entries.push({
         label,
