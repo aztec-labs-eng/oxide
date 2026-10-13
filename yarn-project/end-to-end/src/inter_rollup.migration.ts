@@ -113,7 +113,7 @@ describe.each(SOURCES)('migration from $id', source => {
       runner.call('start', {
         l1RpcUrl: getL1RpcUrl(dest),
         l1ChainId: String(l1Client.chain.id),
-        portals: source.portals,
+        portals: source.portals.map(label => ({ label })),
       }),
     );
     expect(deployment.portals.map(p => p.label)).toEqual(source.portals);
