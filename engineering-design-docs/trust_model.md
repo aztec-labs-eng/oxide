@@ -16,6 +16,7 @@
 - The `PortalFactory` deployer is trusted to choose a `TeeRegistry` with the correct PCR0, and the factory owner is trusted to pair each portal with its L2 token. A portal's `TeeRegistry` and the registry's PCR0 cannot change after construction.
 - Anyone can freeze the portal once the registry makes another rollup canonical.
 - The portal has no owner.
+- The reviewers of a bridge factory deploy are trusted to approve only a PCR0 that a reproducible build of the reviewed enclave code gives. This approval is the only enclave approval.
 
 ## Authorization
 

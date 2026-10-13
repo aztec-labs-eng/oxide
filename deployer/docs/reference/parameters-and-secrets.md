@@ -19,10 +19,10 @@ secret    oxide/<environment>/shared/<secret-name>
 | `AZTEC_NODE_URL` | setting | you | Default Aztec node |
 | `L2_AZTEC_NODE_URL` | setting, per L2 | you, optional | Node for one rollup version |
 | `L1_DEPLOYERS` | setting | you | L1 deployer addresses |
-| `PORTAL_OWNER` | setting | you | Portal owner address |
+| `PORTAL_OWNER` | setting | you | Portal owner address: the PortalFactory owner of every bridge factory, and the owner of the bridge periphery |
 | `NAME_OWNER` | setting | you, optional | Names owner; defaults to the Portal owner |
 | `BRIDGE_CLAIM_FPC_CLASS_ID` | setting | you | Wallet team's ClaimFPC class ID |
-| `BRIDGE_MAX_SPEND_WEI` | setting | you | Spend cap for a bridge run |
+| `BRIDGE_MAX_SPEND_WEI` | setting | you | Spend cap for a bridge run or a bridge factory run |
 | `NAME_MAX_SPEND_WEI` | setting | you | Spend cap for a name run |
 | `RESOLVER_SDN_URL` | setting | you | Sanctions list for the resolver |
 | `RELAYER_ALLOW_UNPROFITABLE` | setting | you, optional | Test environments only |
@@ -31,7 +31,7 @@ secret    oxide/<environment>/shared/<secret-name>
 | `AZTEC_NODE_API_KEY` | secret | you | Aztec node API key |
 | `L1_DEPLOYER_PRIVATE_KEY` | secret | seeder | Signs contract deployments |
 | `L2_DEPLOYER_SECRET` | secret | seeder | Deploys L2 tokens and broadcasters |
-| `PORTAL_OWNER_KEYSTORE` | secret | seeder | Portal owner keystore and password |
+| `PORTAL_OWNER_KEYSTORE` | secret | seeder | Portal owner keystore and password; deploys each Portal through the PortalFactory |
 | `NAME_OWNER_KEYSTORE` | secret | seeder, optional | Names owner keystore |
 | `BRIDGE_CLAIM_FPC_PASSWORD` | secret | seeder | ClaimFPC password |
 | `OPERATIONS_FUNDER_PRIVATE_KEY` | secret | seeder | Tops up unit keys |
@@ -43,8 +43,7 @@ Each unit's workflow creates these and funds its keys.
 
 | Unit | Name | Kind | Purpose |
 | --- | --- | --- | --- |
-| Fleet | `REGISTRAR_L1_PRIVATE_KEY` | secret | Registrar L1 signer |
-| Fleet | `REGISTRAR_AZTEC_OPERATOR` | secret | Registrar L2 account |
+| Fleet | `REGISTRAR_L1_PRIVATE_KEY` | secret | Registrar L1 signer; registers enclaves on the TeeRegistry. The registrar has no L2 account |
 | Resolver operator | `RESOLVER_DB_APP` | secret | Database user |
 | Resolver operator | `RESOLVER_DB_URL` | secret | Database URL |
 | Resolver operator | `RESOLVER_VALKEY_URL` | secret | Cache URL |
@@ -53,6 +52,16 @@ Each unit's workflow creates these and funds its keys.
 | Relayer | `RELAYER_L1_PRIVATE_KEY` | secret | Relayer L1 signer |
 | Relayer | `RELAYER_PAYOUT_TOKENS` | setting, optional | Payout tokens to accept |
 | Relayer | `RELAYER_EXCLUDE_PORTALS` | setting, optional | Portals to skip |
+
+A bridge factory has no unit settings or secrets. It uses the environment's L1 deployer and Portal owner.
+
+## GitHub environments
+
+| Name | Used by | Purpose |
+| --- | --- | --- |
+| `<environment>` | every workflow | AWS role and region of the environment |
+| `<environment>-pcr0-review` | `bridge-factory-deploy.yml` | Required reviewers approve the PCR0 of a new bridge factory |
+| `operator-review` | `deploy-oxide.yml` | Required reviewers approve a deployment before it is saved |
 
 ## Seed and load
 

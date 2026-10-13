@@ -2,11 +2,11 @@
 
 One enclave image and one fleet that serve every Oxide token. Enclave trust moves out of each portal into a shared TEE registry. Portals come from an immutable factory. The only choice in the system is which version users follow.
 
-Status: Reviewed and waiting to be implemented.
+Status: Implemented in the L1 contracts, the token and the deployer, with the differences in [Implementation](#implementation).
 
 ---
 
-## Today
+## Before this design
 
 - The L1 portal and L2 token addresses are build arguments of the enclave image.
 - AWS Nitro measures the image into PCR0, so the measurement itself is specific to one portal.
@@ -135,3 +135,18 @@ Change one link and every identifier to its right changes. Every contract is imm
 | New rollup version                     | Everything, fleet included: portals pin the Outbox version, the image bakes the rollup version, and recompilation changes the class id anyway.                    | New L2 token addresses. Users migrate by moving funds to the new version's tokens. |
 
 The table has a sharp edge worth stating plainly: **every code change, on either layer, ends in new L2 token addresses.** The token address commits to its version, and the version commits to the code, so there is no such thing as an in-place fix, only a new version users migrate into. The rows that stay free are the ones we expect to be frequent (listings, fleet churn). The rows that force migration are the ones we plan to batch into rollup upgrades.
+
+## Implementation
+
+The implementation is different from the design above in these points:
+
+- `PortalFactory.deployPortal(underlying, l2Token, caps)` is `onlyOwner`. The factory owner pairs each portal with its L2 token, and the factory does not verify a derivation proof. The trust model lists this trust in the owner.
+- The portal constructor takes the underlying and the caps (`txAmountCap`, `rate`, `globalLimit`), and the CREATE2 salt is fixed. Thus the portal address is a function of the factory, the underlying and the caps, and a factory has one portal for each underlying and set of caps. `PortalFactory.predictPortalAddress(underlying, caps)` gives the address before deployment.
+- No contract records a per-account factory choice. An app selects its deployment from the deployment manifests.
+- The L2 token has no constructor. Its address commits to its immutables: the portal, the `TeeRegistry`, the name, the symbol, the decimals and the max note amount, which is equal to `txAmountCap`. The deploy publishes the token and locks its class-update delay before it deploys the portal.
+
+### Deployment
+
+The deployer deploys one version as a **bridge factory** unit (`bfc-`): the `TeeRegistry` for the PCR0 of one enclave build, the `PortalFactory` bound to it, the refund verifiers, and the `CertManager` and `NitroValidator`. Its deploy waits for a person to approve the PCR0. This replaces the PCR0 approval and the owner renounce on each portal.
+
+A **bridge** unit (`brg-`) is one portal of a bridge factory and its L2 token. A **fleet** unit (`flt-`) runs the enclave image of one bridge factory and serves every bridge of that factory. Each row of [What a change redeploys](#what-a-change-redeploys) that redeploys the `TeeRegistry` or the `PortalFactory` is a new bridge factory, with new bridges and a new fleet. A new asset is a new bridge on the current bridge factory. See [Changing a deployment](../deployer/docs/changing-a-deployment.md).

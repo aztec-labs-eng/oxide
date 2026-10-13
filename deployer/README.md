@@ -13,18 +13,15 @@ for what you need to do.
 
 - [Environment setup](docs/environment-setup.md): once per environment. AWS
   account, root Terraform, shared settings and secrets, GitHub environment.
-- [Deployment setup](docs/deployment-setup.md): once per deployment. Unit tag,
-  seed files, checks before the first run.
+- [Deployment setup](docs/deployment-setup.md): once per deployment. Unit tag, bridge factory, seed files, checks before the first run.
 
 ## Deploy
 
-- [Runbook: deploy Oxide](docs/runbook-deploy-oxide.md): run the deployment,
-  approve the gates, check the manifests, deploy a relayer.
+- [Runbook: deploy Oxide](docs/runbook-deploy-oxide.md): run the deployment, approve the PCR0 of a new bridge factory and the deployment, check the manifests, deploy a relayer.
 
 ## Change and fix
 
-- [Changing a deployment](docs/changing-a-deployment.md): a new bridge, new
-  fees or new images. Which units get a new revision and which need a new ID.
+- [Changing a deployment](docs/changing-a-deployment.md): a new bridge, a new bridge factory, new fees or new images. Which units get a new revision and which need a new ID.
 
 ## Reference
 

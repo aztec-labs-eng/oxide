@@ -9,6 +9,8 @@ deposit smoke test.
 
 ```text
 [ ] Deployment setup is done and the seeds are on main
+[ ] The bridge seed's bridge factory has a seed whose hostRelease is a published host release
+[ ] A reviewer in <environment>-pcr0-review is ready, when the bridge factory is new
 [ ] L1 deployer, Portal owner and operations funder hold enough ETH
 [ ] oxide-app: the name owner holds the underlying token for the smoke test
       registrationMin + registrationFee + registrationDepositFee   always
@@ -31,7 +33,7 @@ The inputs:
 
 ```yaml
 environment: <environment>          # the GitHub environment
-deployment_type: oxide-app          # oxide-bridge: bridge and fleet only
+deployment_type: oxide-app          # oxide-bridge: bridge factory, bridge and fleet only
 channel: false                      # oxide-bridge only: also add a channel; always on for oxide-app
 unit_tag: <tag>                     # every unit gets <prefix>-<tag> unless overridden
 publication: manifest|plan|entry    # plan:     deploy and check the units, save nothing
@@ -56,14 +58,16 @@ Each arrow points from a job to one that waits for it.
 
 ```mermaid
 flowchart LR
-  pre[Preflight] --> brg[Bridge]
+  pre[Preflight] --> host[Enclave build]
   pre --> img[Registrar and router images]
   pre --> acc[Accounts]
   pre --> rimg[Resolver image]
+  host --> bfc[Bridge factory]
+  pcr{{Approve PCR0}} --> bfc
+  bfc --> brg[Bridge]
   brg --> chn[Channel]
-  brg --> host[Enclave build]
-  host --> pcr{{Approve enclave}}
-  pcr --> flt[Fleet]
+  bfc --> flt[Fleet]
+  host --> flt
   img --> flt
   brg --> nc[Name-core]
   acc --> nc
@@ -72,7 +76,8 @@ flowchart LR
   chn --> rop
   rf --> rop
   rimg --> rop
-  flt --> cmp[Compose and check]
+  brg --> cmp[Compose and check]
+  flt --> cmp
   chn --> cmp
   rop --> cmp
   cmp --> rev{{Approve deployment}}
@@ -80,21 +85,22 @@ flowchart LR
   save --> pub[Publish manifests]
 ```
 
-An `oxide-bridge` run skips accounts, name-core and the resolver; measured
-fresh runs took 46 to 49 minutes.
+The bridge factory step deploys the factory that the bridge seed names. It is skipped, with its approval, when that factory already has a record. A new factory deploys its TeeRegistry with the PCR0 of the host release in its seed. The enclave build of the run must have the same PCR0, or the fleet step fails.
+
+An `oxide-bridge` run skips accounts, name-core and the resolver.
 
 ## 3. Approve the gates
 
-Both gates use the `operator-review` environment.
-
 ```text
-Approve enclave       Appears when the fleet's enclave image is new. Check the job summary
-                      names the host release built from the commit you dispatched.
-                      Approving submits the enclave's PCR0 to the Portal.
+Approve PCR0          Appears when the bridge factory is new, in the <environment>-pcr0-review
+                      environment. Compare the PCR0 of the factory seed's host release with a
+                      reproducible enclave build. Approving deploys the TeeRegistry: it then
+                      accepts that PCR0, and only that PCR0, for the life of the factory.
 
-Approve deployment    Appears after "Preview deployment entry". Read the entry JSON in that
-                      job's summary: unit IDs, Portal, token and warnings. Approving saves
-                      the record and, with publication=manifest, publishes it.
+Approve deployment    Appears after "Preview deployment entry", in the operator-review
+                      environment. Read the entry JSON in that job's summary: unit IDs, Portal,
+                      token and warnings. Approving saves the record and, with
+                      publication=manifest, publishes it.
 ```
 
 Approve in the run's page on GitHub ("Review deployments"), or:
@@ -103,6 +109,13 @@ Approve in the run's page on GitHub ("Review deployments"), or:
 gh api "repos/{owner}/{repo}/actions/runs/<run-id>/pending_deployments"    # find the environment ID
 gh api -X POST "repos/{owner}/{repo}/actions/runs/<run-id>/pending_deployments" \
   -F "environment_ids[]=<environment-id>" -f state=approved -f comment="<what you checked>"
+```
+
+To deploy only a bridge factory, for example before the bridges that use it:
+
+```sh
+gh workflow run bridge-factory-deploy.yml --ref main \
+  -f environment=<environment> -f bridge_factory_id=bfc-<name>
 ```
 
 ## 4. Check the manifests

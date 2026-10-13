@@ -63,7 +63,7 @@ Anything a user or developer can interact with, directly or indirectly.
 1. Secrets securely and consistently handled?
    1. **Value:** partially
    2. **Status:** YELLOW
-   3. **Justification:** Signing keys never leave the enclave, and we implemented security team changes to hardening. The key that approves enclaves is stored on AWS secrets manager, with no rotation.
+   3. **Justification:** Signing keys never leave the enclave, and we implemented security team changes to hardening. No key approves enclaves: the TeeRegistry of a bridge factory accepts one PCR0, which reviewers in a GitHub environment approve when the factory is deployed. The PortalFactory owner key, which deploys portals, is stored on AWS secrets manager, with no rotation.
 2. Who can touch prod? Least-privilege behind SSO+MFA?
    1. **Value:** unknown
    2. **Status:** RED

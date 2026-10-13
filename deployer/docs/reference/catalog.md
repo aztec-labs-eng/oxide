@@ -10,12 +10,17 @@ releases bucket (setting `RELEASE_BUCKET`) under the profile's
 │   ├── <sha256>.json      one record per revision
 │   └── current.json       points at the latest revision
 ├── host/<enc-id>/         enclave host releases
-└── service/<name>/        registrar and router images
+├── service/<name>/        registrar and router images
+└── seeds/
+    ├── bridges/<brg-id>/            published bridge seeds, by sha256
+    └── bridge-factories/<bfc-id>/   published bridge factory seeds, by sha256
 
 <catalogPrefix>artifacts/  enclave images, host bundles, L2 token artifacts
 
-<kind>  bridge, fleet, channel, accounts, name-core, resolver-operator, relayer, entry
+<kind>  bridge-factory, bridge, fleet, channel, accounts, name-core, resolver-operator, relayer, entry
 ```
+
+A bridge factory record names its host release and PCR0, and the addresses and deployment proofs of its TeeRegistry and PortalFactory. A bridge record and a fleet record name their bridge factory.
 
 Read a unit's latest record:
 

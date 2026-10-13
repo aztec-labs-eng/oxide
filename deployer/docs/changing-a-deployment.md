@@ -1,12 +1,8 @@
 # Changing a deployment
 
-Most changes start in git: a seed value or some code. Merge the change to
-`main`, then rerun Deploy Oxide with the same tag. Units that did not change
-are reused. Units that did change get a new record, and the deployment gets a
-new record that points at them.
+Most changes start in git: a seed value or some code. Merge the change to `main`, then rerun Deploy Oxide with the same tag. Units that did not change are reused. Units that did change get a new record, and the deployment gets a new record that points at them.
 
-A change that touches a value fixed for the life of an ID needs a new ID
-instead. The [deployment model](deployment-model.md#links) lists those values.
+A change that touches a value fixed for the life of an ID needs a new ID instead. The [deployment model](deployment-model.md#links) lists those values.
 
 ```text
 new record    same ID, a new revision of the unit
@@ -25,9 +21,9 @@ unchanged     reused as it is
 | Name-core fees or contracts | - | Name-core, operator, deployment | Smoke test |
 | Deposit policy | - | Name-core, operator, deployment | Smoke test |
 | Registrar or router code | - | Fleet, deployment | - |
-| Enclave code | - | Fleet, deployment | Approve the enclave |
-| Fixed bridge value | Bridge, fleet, deployment | Name-core, operator | Approve the enclave, smoke test |
-| New L2 | Bridge, fleet, channel, deployment | - | A relayer for the L2 |
+| New underlying token, or a fixed bridge value | Bridge, deployment | Name-core, operator | Smoke test |
+| Enclave code, Portal code or token code | Bridge factory, every bridge, fleet, deployments | Name-core, operator | Approve the PCR0, smoke test |
+| New L2 | Bridge factory, every bridge, fleet, channel, deployments | - | Approve the PCR0, a relayer for the L2 |
 | Add a channel or the names | The units it adds | Deployment | - |
 
 ## Relayer code, pin or policy
@@ -81,16 +77,14 @@ that set the new values on chain.
 
 ## Bridge periphery contract
 
-A new withdrawal executor, subsidy or proof submitter build.
+A new withdrawal executor, subsidy, FPC funder or proof submitter build.
 
 ```yaml
 new record: [bridge, deployment]
 unchanged: [fleet, channel, accounts, name-core, operator]
 ```
 
-Rerun Deploy Oxide with the same tag. The bridge stage deploys the new
-contract and keeps the Portal. A plan that would replace the Portal or any of
-its fixed contracts is refused; that change needs a new bridge.
+Rerun Deploy Oxide with the same tag. The bridge stage deploys the new contract and keeps the Portal. A plan that would replace the Portal or any contract that the Portal binds is refused; that change needs a new bridge, or a new bridge factory for new Portal code.
 
 ## Name-core fees or contracts
 
@@ -141,52 +135,67 @@ unchanged: everything else
 Rerun Deploy Oxide with the same tag. Every run rebuilds both images. An
 unchanged build reuses its image, so only a real change rolls out.
 
-## Enclave code
+## New underlying token, or a fixed bridge value
 
-```yaml
-new record: [fleet, deployment]
-new build: enclave                 # a new host release; its PCR0 needs approval
-unchanged: everything else
-```
-
-## Fixed bridge value
-
-For example a higher deposit limit in the bridge seed. The bridge, its fleet,
-its enclave build and its deployment are tied to the bridge's ID, so they all
-get new IDs. Name-core and the operator follow the new bridge; the channel,
-accounts and relayer stay as they are.
+A bridge is one Portal from its bridge factory. A new underlying token, or a new value in the bridge seed's `deployment` or `token` section, such as a higher deposit limit, needs a new bridge. When the code did not change, the new bridge uses the existing bridge factory, and the fleet of that factory serves it too.
 
 ```yaml
 new ID:
-  brg-dai001: brg-dai002           # new seed file with the new value
-  flt-dai001: flt-dai002
+  brg-dai001: brg-dai002           # new seed file; same "bridgeFactory": "bfc-v1"
   dep-dai001: dep-dai002
-  enclave: a new build             # needs approval on the new Portal
 new record: [nc-zkmon, rop-zkmon]  # they follow the new bridge
-unchanged: [chn-dai001, acc-zkmon, rly-dai]   # the relayer picks up the new Portal
-refused: moving flt-dai001 or dep-dai001 onto brg-dai002
+unchanged: [bfc-v1, flt-dai001, chn-dai001, acc-zkmon, rly-dai]   # the relayer picks up the new Portal
+refused: moving dep-dai001 onto brg-dai002
 ```
 
 ```sh
 gh workflow run deploy-oxide.yml --ref main \
   -f environment=<environment> -f deployment_type=oxide-app \
   -f unit_tag=dai002 \
-  -f channel_id=chn-dai001 \
+  -f fleet_id=flt-dai001 -f channel_id=chn-dai001 \
   -f accounts_id=acc-zkmon -f name_core_id=nc-zkmon -f operator_id=rop-zkmon \
   -f publication=manifest -f version_bump=patch
 ```
 
 `dep-dai001` stays in `releases.json`; `current.json` moves to `dep-dai002`.
 
-## New L2
+A bridge factory deploys one Portal for each underlying token and set of caps (`txAmountCap`, `rate`, `globalLimit`). The Portal address does not depend on the other seed values. Thus, under one bridge factory:
 
-A bridge's L2 and a channel's L2 are fixed, so a new L2 needs a new bridge,
-fleet, channel and deployment.
+- A new bridge for an underlying token that already has a Portal must use other caps. With the same caps it gets the existing Portal, and a Portal is listed under one deployment only.
+- When the factory deployed a Portal with another L2 token (other token metadata) for the same underlying token and caps, the bridge deploy fails. Use other caps or a new bridge factory.
+
+## Enclave code, Portal code or token code
+
+A bridge factory's TeeRegistry accepts one PCR0 for its full life. Its PortalFactory deploys one Portal code, and every L2 token address commits to its Portal and its TeeRegistry. Thus a change to the enclave code, the Portal code or the L2 token code needs a new bridge factory, and every bridge on it is new. A fleet is linked to one bridge factory, so the fleet is new too.
 
 ```yaml
-new ID: [bridge, fleet, channel, deployment]
+new ID:
+  bfc-v1: bfc-v2                   # new seed file; its hostRelease is the new enclave build
+  brg-dai001: brg-dai002           # new seed file; "bridgeFactory": "bfc-v2"
+  flt-dai001: flt-dai002
+  dep-dai001: dep-dai002
+new build: enclave                 # a new host release; a person approves its PCR0 on the bridge factory deploy
+new record: [nc-zkmon, rop-zkmon]  # they follow the new bridge
+unchanged: [chn-dai001, acc-zkmon, rly-dai]
+refused: moving flt-dai001 or dep-dai001 onto bfc-v2
+```
+
+1. Build the new enclave. Run `tee-release.yml` and read the host release ID (`enc-…`) in its summary.
+2. Write `environments/deployments/seeds/<environment>/bridge-factories/bfc-v2.json` with that `hostRelease`, and a bridge seed for each bridge with `"bridgeFactory": "bfc-v2"`. Merge them to `main`.
+3. Run Deploy Oxide with a new tag for each bridge. The first run deploys `bfc-v2` and waits for the PCR0 approval. The other runs reuse it.
+
+Users move their funds from the old bridges to the new ones. The old bridge factory, its bridges and its fleet stay live until you remove them from the manifests.
+
+A rebuild that does not change the enclave code keeps the same PCR0. A fleet runs such a host release without a new bridge factory.
+
+## New L2
+
+A bridge factory's L2 and a channel's L2 are fixed, so a new L2 needs a new bridge factory, bridges, fleet, channel and deployment.
+
+```yaml
+new ID: [bridge factory, bridge, fleet, channel, deployment]
 also:
-  - a bridge seed with the new rollupVersion
+  - a bridge factory seed and bridge seeds with the new rollupVersion
   - an Aztec node for the L2, if the default node serves another one
   - a relayer for the L2
 ```
@@ -197,9 +206,7 @@ aws ssm put-parameter --type String \
   --value <url>
 ```
 
-Accounts point at one name-core at a time. To keep an existing app's names
-where they are, deploy the new L2 as `oxide-bridge`, or give its app its own
-accounts.
+Accounts point at one name-core at a time. To keep an existing app's names where they are, deploy the new L2 as `oxide-bridge`, or give its app its own accounts.
 
 ## Add a channel or the names
 

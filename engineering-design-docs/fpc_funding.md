@@ -16,7 +16,7 @@ The `ForwardingTable` names the beneficiary of the deposit fees (see [l1_user_ac
 
 The `FPCFunder` contract holds the collected fees and converts them. It has no owner and no configuration after deployment. The rollup binding, the swap route, and the L2 beneficiary are all fixed at construction.
 
-The funder is pinned to one rollup version. It resolves the fee asset and the fee juice portal from the registry once, at construction, and keeps them. It does not follow the latest rollup: a new rollup version gets its own portal deployment, and a new funder needs to come with it.
+The funder is pinned to one rollup version. It resolves the fee asset and the fee juice portal from the registry once, at construction, and keeps them. It does not follow the latest rollup: a new rollup version gets its own portal deployment, and a new funder needs to come with it. The funder is a periphery contract of the bridge, so a new funder build is a new bridge revision and keeps the portal.
 
 The swap route is fixed in code.
 The hardcoded route is necessary for the contract to be safe against griefing and being permissionless at the same time.
@@ -45,4 +45,4 @@ The funder bridges the fee asset through the fee juice portal to its fixed L2 be
 
 This needs no new L2 contract. The beneficiary can be any FPC, and the claim is the standard fee juice claim protocol mechanism.
 
-The beneficiary is a counterfactual address. The deploy derives it from three deployment-env inputs (the ClaimFPC contract class id, the hash of the ClaimFPC password, and a salt) and records the address and the salt in the version manifest, so the FPC is deployed at that address after the funder exists. The FPC binds the `NameRegistry` and its domain owner once, at configuration. When the deploy finds that the address was already used with a registry or domain owner that has since changed, it refuses to continue, because that FPC can not be configured again. The operator seeds a new salt, and the deploy derives a new address.
+The beneficiary is a counterfactual address. The bridge deploy derives it from three inputs: the ClaimFPC contract class id and the hash of the ClaimFPC password, which are environment settings, and a salt that comes from the environment and the bridge ID. The bridge record and the deployment manifest entry keep the address and the salt, so the FPC is deployed at that address after the funder exists. The FPC binds the `NameRegistry` and its domain owner once, at configuration, so it can not be configured again. A new beneficiary address needs a new bridge ID.
