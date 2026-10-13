@@ -207,6 +207,7 @@ export class SourceRunner {
         portal: lower(portal.portal.address.toString()),
         underlying: lower(portal.token.address),
         l2Token: bytes32(portal.contract.address),
+        plainWithdrawalExecutor: lower(portal.plainWithdrawalExecutorAddress.toString()),
       });
     }
     return {

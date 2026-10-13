@@ -117,6 +117,7 @@ describe('migration_source_runner', () => {
       const portal = start.portals[0].portal as Address;
       const underlying = start.portals[0].underlying as Address;
       expect(underlying).toBe(usdcAddress.toLowerCase());
+      expect(start.portals[0].plainWithdrawalExecutor).toMatch(/^0x[0-9a-f]{40}$/);
       expect(
         await l1.readContract({
           address: portal,
