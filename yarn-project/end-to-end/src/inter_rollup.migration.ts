@@ -287,10 +287,9 @@ describe.each(SOURCES)('migration from $id', source => {
       operations.map(operation => broadcastL1Operation(destinations.deployment.broadcaster, operation)),
     ).send({ from });
     for (const operation of operations) {
-      await relayer!.waitForOperation(
-        computeL1OperationId(operation),
-        row => row.status === 'executed',
-        storeOf(destination),
+      // A blocked or dropped operation fails at once, with the relayer's reason.
+      expect(await relayer!.waitForDecision(computeL1OperationId(operation), { store: storeOf(destination) })).toBe(
+        'executed',
       );
     }
   }
