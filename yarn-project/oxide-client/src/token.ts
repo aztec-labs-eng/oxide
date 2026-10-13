@@ -4,10 +4,7 @@ import { BatchCall } from '@aztec-labs/aztec.js/contracts';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import type { Wallet } from '@aztec-labs/aztec.js/wallet';
 import { CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS } from '@aztec-labs/constants';
-import {
-  type ContractInstanceWithAddress,
-  getContractInstanceFromInstantiationParams,
-} from '@aztec-labs/stdlib/contract';
+import type { ContractInstanceWithAddress } from '@aztec-labs/stdlib/contract';
 import {
   DelayedPublicMutableValues,
   DelayedPublicMutableValuesWithHash,
@@ -22,14 +19,11 @@ import {
   tokenImmutablesAbiArg,
 } from '@oxide/oxide-lib/token_immutables.js';
 
+import { predictOxideTokenInstanceOf, registerOxideTokenOf } from './token_registration.js';
+
 /** The token instance that `immutables` commit to. */
-export async function predictOxideTokenInstance(
-  immutables: OxideTokenImmutables,
-): Promise<ContractInstanceWithAddress> {
-  return await getContractInstanceFromInstantiationParams(OxideTokenContract.artifact, {
-    salt: Fr.ZERO,
-    immutablesHash: await computeTokenImmutablesHash(immutables),
-  });
+export function predictOxideTokenInstance(immutables: OxideTokenImmutables): Promise<ContractInstanceWithAddress> {
+  return predictOxideTokenInstanceOf(OxideTokenContract.artifact, immutables);
 }
 
 /**
@@ -42,14 +36,8 @@ export async function registerOxideToken(
   immutables: OxideTokenImmutables,
   address: AztecAddress,
 ): Promise<OxideTokenContract> {
-  const instance = await predictOxideTokenInstance(immutables);
-  if (!instance.address.equals(address)) {
-    throw new Error(`Token immutables give ${instance.address.toString()}, not the token ${address.toString()}`);
-  }
-  await wallet.registerContract(instance, OxideTokenContract.artifact);
-  const token = OxideTokenContract.at(instance.address, wallet);
-  await token.methods.store_immutables(tokenImmutablesAbiArg(immutables)).simulate({ from: NO_FROM });
-  return token;
+  const token = await registerOxideTokenOf(wallet, OxideTokenContract.artifact, immutables, address);
+  return OxideTokenContract.at(token.address, wallet);
 }
 
 /**
