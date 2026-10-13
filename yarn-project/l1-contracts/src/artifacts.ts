@@ -36,7 +36,7 @@ export { FirstProverProofSubmitterAbi, FirstProverProofSubmitterBytecode } from 
 export { DepositSubsidyAbi, DepositSubsidyBytecode } from './abis/DepositSubsidy.js';
 export { IFPCFunderAbi } from './abis/IFPCFunder.js';
 export { ErrorsAbi } from './abis/Errors.js';
-export { WithdrawalSubsidyAbi, WithdrawalSubsidyBytecode } from './abis/WithdrawalSubsidy.js';
+export { PlainWithdrawalSubsidyAbi, PlainWithdrawalSubsidyBytecode } from './abis/PlainWithdrawalSubsidy.js';
 export { ProverSubsidyAbi, ProverSubsidyBytecode } from './abis/ProverSubsidy.js';
 export { OxidePortalAbi, OxidePortalBytecode } from './abis/OxidePortal.js';
 export { PortalFactoryAbi, PortalFactoryBytecode } from './abis/PortalFactory.js';

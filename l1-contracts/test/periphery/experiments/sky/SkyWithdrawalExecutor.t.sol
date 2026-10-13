@@ -478,14 +478,14 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
   function test_GivenTheSkyExecutor_WhenItNamesTheSubsidyOfAnotherExecutor_ThenReleaseRevertsAndStaysUnspent()
     external
   {
-    assertEq(withdrawalSubsidy.EXECUTOR(), address(plainWithdrawalExecutor));
-    dai.mint(address(withdrawalSubsidy), 100e18);
+    assertEq(plainWithdrawalSubsidy.EXECUTOR(), address(plainWithdrawalExecutor));
+    dai.mint(address(plainWithdrawalSubsidy), 100e18);
     _fundSUsdsPortal(10e18);
     IOxidePortal.WithdrawArgs memory args =
-      _skyWithdrawArgs(10e18, abi.encode(RECIPIENT, 1e18), abi.encode(RELAYER, address(withdrawalSubsidy)));
+      _skyWithdrawArgs(10e18, abi.encode(RECIPIENT, 1e18), abi.encode(RELAYER, address(plainWithdrawalSubsidy)));
 
     vm.prank(RELAYER);
-    vm.expectRevert(PeripheryErrors.WithdrawalSubsidy__UnauthorizedExecutor.selector);
+    vm.expectRevert(PeripheryErrors.PlainWithdrawalSubsidy__UnauthorizedExecutor.selector);
     sUsdsPortal.withdraw(args);
 
     assertFalse(sUsdsPortal.$isWithdrawalSpent(args.withdrawalId));

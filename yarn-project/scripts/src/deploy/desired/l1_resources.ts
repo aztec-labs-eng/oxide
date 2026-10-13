@@ -117,7 +117,7 @@ export function tupleImmutables(
       L2_TOKEN: l2Token,
     },
     depositSubsidy: { ...subsidy, SIPA_FACTORY: i.sipaFactory },
-    plainWithdrawalExecutor: { PORTAL: a.portal, ASSET: i.token, WITHDRAWAL_SUBSIDY: a.withdrawalSubsidy },
+    plainWithdrawalExecutor: { PORTAL: a.portal, ASSET: i.token, SUBSIDY: a.withdrawalSubsidy },
     withdrawalSubsidy: {
       EXECUTOR: a.plainWithdrawalExecutor,
       TOKEN: i.token,

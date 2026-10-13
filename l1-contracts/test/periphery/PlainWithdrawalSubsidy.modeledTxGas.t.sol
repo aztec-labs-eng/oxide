@@ -29,7 +29,7 @@ import {
 
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
-import {WithdrawalSubsidy} from "@periphery/WithdrawalSubsidy.sol";
+import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 
@@ -91,7 +91,7 @@ contract UnprocessedDepositRefundWorkload is UnprocessedDepositHonkVerifier {
   }
 }
 
-contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
+contract PlainWithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
   uint256 internal constant INTRINSIC_TX_GAS = 21_000;
   uint256 internal constant DRIFT_FLOOR_PERCENT = 90;
   uint256 internal constant CHEAPEST_PATH_DEPTH = 0;
@@ -108,19 +108,20 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
 
   function setUp() public virtual override {
     super.setUp();
-    underlying.mint(address(withdrawalSubsidy), 1_000_000 ether);
+    underlying.mint(address(plainWithdrawalSubsidy), 1_000_000 ether);
     vm.startPrank(OWNER);
-    withdrawalSubsidy.setFlowPricing(
-      IExecutor.Flow.Withdrawal, WithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
+    plainWithdrawalSubsidy.setFlowPricing(
+      IExecutor.Flow.Withdrawal, PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
     );
-    withdrawalSubsidy.setFlowPricing(
-      IExecutor.Flow.FrozenNotesRefund, WithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
+    plainWithdrawalSubsidy.setFlowPricing(
+      IExecutor.Flow.FrozenNotesRefund, PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
     );
-    withdrawalSubsidy.setFlowPricing(
-      IExecutor.Flow.FrozenDepositRefund, WithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
+    plainWithdrawalSubsidy.setFlowPricing(
+      IExecutor.Flow.FrozenDepositRefund, PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
     );
-    withdrawalSubsidy.setFlowPricing(
-      IExecutor.Flow.UnprocessedDepositRefund, WithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
+    plainWithdrawalSubsidy.setFlowPricing(
+      IExecutor.Flow.UnprocessedDepositRefund,
+      PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
     );
     vm.stopPrank();
     vm.fee(4 gwei);
@@ -179,7 +180,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
   }
 
   function _assertModels(IExecutor.Flow _flow, string memory _label, uint256 _measured) internal view {
-    uint256 priced = withdrawalSubsidy.modeledTxGas(_flow);
+    uint256 priced = plainWithdrawalSubsidy.modeledTxGas(_flow);
     console2.log(_label, "measured chain cost", _measured);
     console2.log(_label, "priced by the model", priced);
     assertLe(
@@ -382,7 +383,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
       address(wiredInbox),
       address(rollup),
       address(plainWithdrawalExecutor),
-      address(withdrawalSubsidy),
+      address(plainWithdrawalSubsidy),
       RELAYER,
       _recipient
     ];

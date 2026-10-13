@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 import {Ownable} from "@oz/access/Ownable.sol";
 
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
-import {WithdrawalSubsidy} from "@periphery/WithdrawalSubsidy.sol";
+import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
@@ -11,8 +11,8 @@ import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
-contract WithdrawalSubsidyTest is OxidePortalBase {
-  WithdrawalSubsidy internal fm;
+contract PlainWithdrawalSubsidyTest is OxidePortalBase {
+  PlainWithdrawalSubsidy internal fm;
   MockV3Aggregator internal priceFeed;
 
   uint256 internal constant START_WEI = 2 gwei;
@@ -33,7 +33,7 @@ contract WithdrawalSubsidyTest is OxidePortalBase {
   function setUp() public virtual override {
     super.setUp();
     priceFeed = new MockV3Aggregator(8, 3000e8);
-    fm = new WithdrawalSubsidy(OWNER, address(portal), EXECUTOR, AggregatorV3Interface(address(priceFeed)));
+    fm = new PlainWithdrawalSubsidy(OWNER, address(portal), EXECUTOR, AggregatorV3Interface(address(priceFeed)));
     underlying.mint(address(fm), 1_000_000 ether);
   }
 
@@ -47,21 +47,21 @@ contract WithdrawalSubsidyTest is OxidePortalBase {
 
   function test_GivenZeroOwner_WhenConstructed_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
-    new WithdrawalSubsidy(address(0), address(portal), EXECUTOR, AggregatorV3Interface(address(priceFeed)));
+    new PlainWithdrawalSubsidy(address(0), address(portal), EXECUTOR, AggregatorV3Interface(address(priceFeed)));
   }
 
   function test_GivenFeedWithoutCode_WhenConstructed_ThenReverts() external {
-    vm.expectRevert(Errors.WithdrawalSubsidy__FeedWithoutCode.selector);
-    new WithdrawalSubsidy(OWNER, address(portal), EXECUTOR, AggregatorV3Interface(address(0xFEED)));
+    vm.expectRevert(Errors.PlainWithdrawalSubsidy__FeedWithoutCode.selector);
+    new PlainWithdrawalSubsidy(OWNER, address(portal), EXECUTOR, AggregatorV3Interface(address(0xFEED)));
   }
 
   function test_GivenZeroExecutor_WhenConstructed_ThenReverts() external {
-    vm.expectRevert(Errors.WithdrawalSubsidy__ZeroExecutor.selector);
-    new WithdrawalSubsidy(OWNER, address(portal), address(0), AggregatorV3Interface(address(priceFeed)));
+    vm.expectRevert(Errors.PlainWithdrawalSubsidy__ZeroExecutor.selector);
+    new PlainWithdrawalSubsidy(OWNER, address(portal), address(0), AggregatorV3Interface(address(priceFeed)));
   }
 
   function test_GivenNonOwner_WhenSetFlowPricing_ThenReverts() external {
-    WithdrawalSubsidy.FlowPricing memory p;
+    PlainWithdrawalSubsidy.FlowPricing memory p;
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
     fm.setFlowPricing(WITHDRAWAL, p);
   }
@@ -227,11 +227,13 @@ contract WithdrawalSubsidyTest is OxidePortalBase {
 
   function test_GivenZeroFeedPrice_ThenZero() external {
     MockV3Aggregator zeroFeed = new MockV3Aggregator(8, 0);
-    WithdrawalSubsidy zfm =
-      new WithdrawalSubsidy(OWNER, address(portal), EXECUTOR, AggregatorV3Interface(address(zeroFeed)));
+    PlainWithdrawalSubsidy zfm =
+      new PlainWithdrawalSubsidy(OWNER, address(portal), EXECUTOR, AggregatorV3Interface(address(zeroFeed)));
     underlying.mint(address(zfm), 1_000_000 ether);
     vm.prank(OWNER);
-    zfm.setFlowPricing(WITHDRAWAL, WithdrawalSubsidy.FlowPricing({startPriceWei: START_WEI, maxSubsidy: UNBOUND_CAP}));
+    zfm.setFlowPricing(
+      WITHDRAWAL, PlainWithdrawalSubsidy.FlowPricing({startPriceWei: START_WEI, maxSubsidy: UNBOUND_CAP})
+    );
     _setGasPrice(GAS_PRICE_WEI);
     assertEq(zfm.quoteSubsidy(WITHDRAWAL), 0);
   }
@@ -269,11 +271,13 @@ contract WithdrawalSubsidyTest is OxidePortalBase {
 
   function test_GivenFeedDecimalsPastThePowerOfTen_WhenQuoted_ThenZero() external {
     MockV3Aggregator wideFeed = new MockV3Aggregator(78, 3000e8);
-    WithdrawalSubsidy wfm =
-      new WithdrawalSubsidy(OWNER, address(portal), EXECUTOR, AggregatorV3Interface(address(wideFeed)));
+    PlainWithdrawalSubsidy wfm =
+      new PlainWithdrawalSubsidy(OWNER, address(portal), EXECUTOR, AggregatorV3Interface(address(wideFeed)));
     underlying.mint(address(wfm), 1_000_000 ether);
     vm.prank(OWNER);
-    wfm.setFlowPricing(WITHDRAWAL, WithdrawalSubsidy.FlowPricing({startPriceWei: START_WEI, maxSubsidy: UNBOUND_CAP}));
+    wfm.setFlowPricing(
+      WITHDRAWAL, PlainWithdrawalSubsidy.FlowPricing({startPriceWei: START_WEI, maxSubsidy: UNBOUND_CAP})
+    );
     _setGasPrice(GAS_PRICE_WEI);
 
     assertEq(wfm.quoteSubsidy(WITHDRAWAL), 0);
@@ -283,14 +287,14 @@ contract WithdrawalSubsidyTest is OxidePortalBase {
     _setPricing(START_WEI);
     _setGasPrice(GAS_PRICE_WEI);
     vm.prank(OTHER_EXECUTOR);
-    vm.expectRevert(Errors.WithdrawalSubsidy__UnauthorizedExecutor.selector);
+    vm.expectRevert(Errors.PlainWithdrawalSubsidy__UnauthorizedExecutor.selector);
     fm.paySubsidy(WITHDRAWAL, TIP_RECIPIENT);
   }
 
   function test_GivenZeroTipRecipient_WhenPaySubsidy_ThenReverts() external {
     _setPricing(START_WEI);
     vm.prank(EXECUTOR);
-    vm.expectRevert(Errors.WithdrawalSubsidy__ZeroTipRecipient.selector);
+    vm.expectRevert(Errors.PlainWithdrawalSubsidy__ZeroTipRecipient.selector);
     fm.paySubsidy(WITHDRAWAL, address(0));
   }
 
@@ -332,7 +336,9 @@ contract WithdrawalSubsidyTest is OxidePortalBase {
 
   function _setFlowPricing(IExecutor.Flow _flow, uint256 _startPriceWei, uint256 _maxSubsidy) internal {
     vm.prank(OWNER);
-    fm.setFlowPricing(_flow, WithdrawalSubsidy.FlowPricing({startPriceWei: _startPriceWei, maxSubsidy: _maxSubsidy}));
+    fm.setFlowPricing(
+      _flow, PlainWithdrawalSubsidy.FlowPricing({startPriceWei: _startPriceWei, maxSubsidy: _maxSubsidy})
+    );
   }
 
   function _flowGas(IExecutor.Flow _flow) internal view returns (uint256) {

@@ -26,6 +26,8 @@ import {
   OxidePortalBytecode,
   PlainWithdrawalExecutorAbi,
   PlainWithdrawalExecutorBytecode,
+  PlainWithdrawalSubsidyAbi,
+  PlainWithdrawalSubsidyBytecode,
   PortalFactoryAbi,
   PortalFactoryBytecode,
   ProverSubsidyAbi,
@@ -40,8 +42,6 @@ import {
   UnprocessedDepositRelationsLibBytecode,
   UpdateMetadataSIPAAbi,
   UpdateMetadataSIPABytecode,
-  WithdrawalSubsidyAbi,
-  WithdrawalSubsidyBytecode,
 } from '@oxide/l1-contracts/artifacts.js';
 import { linkBytecode } from '@oxide/l1-contracts/deploy/link_bytecode.js';
 
@@ -288,7 +288,7 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
       ]);
     case 'withdrawalSubsidy':
       // The creation code that the executor's constructor runs.
-      return deployData(WithdrawalSubsidyAbi as Abi, WithdrawalSubsidyBytecode, [
+      return deployData(PlainWithdrawalSubsidyAbi as Abi, PlainWithdrawalSubsidyBytecode, [
         i.owner,
         need('portal'),
         need('plainWithdrawalExecutor'),
@@ -464,7 +464,7 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
     const [startPriceWei, maxSubsidy] = (await read(
       client,
       a.withdrawalSubsidy,
-      WithdrawalSubsidyAbi as Abi,
+      PlainWithdrawalSubsidyAbi as Abi,
       '$flowPricing',
       [flow],
     )) as [bigint, bigint];
@@ -570,7 +570,7 @@ export function tupleBindingCalls(i: TupleInputs, a: TupleAddresses): TupleBindi
     add(
       `withdrawalSubsidy.setFlowPricing(${EXECUTOR_FLOW[flow]})`,
       a.withdrawalSubsidy,
-      WithdrawalSubsidyAbi as Abi,
+      PlainWithdrawalSubsidyAbi as Abi,
       'setFlowPricing',
       [flow, pricing],
       ['withdrawalSubsidy'],

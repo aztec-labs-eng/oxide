@@ -14,7 +14,7 @@ import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
-contract WithdrawalSubsidy is IWithdrawalSubsidy, Ownable {
+contract PlainWithdrawalSubsidy is IWithdrawalSubsidy, Ownable {
   using SafeERC20 for IERC20;
 
   struct FlowPricing {
@@ -39,8 +39,8 @@ contract WithdrawalSubsidy is IWithdrawalSubsidy, Ownable {
   mapping(IExecutor.Flow flow => FlowPricing pricing) public $flowPricing;
 
   constructor(address _owner, address _portal, address _executor, AggregatorV3Interface _priceFeed) Ownable(_owner) {
-    require(address(_priceFeed).code.length > 0, Errors.WithdrawalSubsidy__FeedWithoutCode());
-    require(_executor != address(0), Errors.WithdrawalSubsidy__ZeroExecutor());
+    require(address(_priceFeed).code.length > 0, Errors.PlainWithdrawalSubsidy__FeedWithoutCode());
+    require(_executor != address(0), Errors.PlainWithdrawalSubsidy__ZeroExecutor());
     EXECUTOR = _executor;
     IERC20 token = IOxidePortal(_portal).UNDERLYING();
     TOKEN = token;
@@ -57,8 +57,8 @@ contract WithdrawalSubsidy is IWithdrawalSubsidy, Ownable {
     override(IWithdrawalSubsidy)
     returns (uint256 subsidy)
   {
-    require(msg.sender == EXECUTOR, Errors.WithdrawalSubsidy__UnauthorizedExecutor());
-    require(_tipRecipient != address(0), Errors.WithdrawalSubsidy__ZeroTipRecipient());
+    require(msg.sender == EXECUTOR, Errors.PlainWithdrawalSubsidy__UnauthorizedExecutor());
+    require(_tipRecipient != address(0), Errors.PlainWithdrawalSubsidy__ZeroTipRecipient());
 
     subsidy = quoteSubsidy(_flow);
     if (subsidy > 0) {

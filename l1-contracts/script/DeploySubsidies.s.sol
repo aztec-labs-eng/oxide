@@ -5,7 +5,7 @@ import {OxideScript} from "./OxideScript.sol";
 import {console} from "forge-std/console.sol";
 
 import {Ownable} from "@oz/access/Ownable.sol";
-import {WithdrawalSubsidy} from "@periphery/WithdrawalSubsidy.sol";
+import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {ProverSubsidy} from "@periphery/ProverSubsidy.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
@@ -15,40 +15,40 @@ contract DeploySubsidies is OxideScript {
     address postDeployOwner;
     address portal;
     address plainWithdrawalExecutor;
-    WithdrawalSubsidy.FlowPricing withdrawal;
-    WithdrawalSubsidy.FlowPricing refund;
+    PlainWithdrawalSubsidy.FlowPricing withdrawal;
+    PlainWithdrawalSubsidy.FlowPricing refund;
     uint256 subsidyPerProverClaim;
   }
 
-  function run() external returns (WithdrawalSubsidy withdrawalSubsidy, ProverSubsidy proverSubsidy) {
+  function run() external returns (PlainWithdrawalSubsidy plainWithdrawalSubsidy, ProverSubsidy proverSubsidy) {
     vm.startBroadcast();
 
     address deployer = msg.sender;
     BusinessParams memory p = _readBusinessParams(deployer);
 
-    withdrawalSubsidy = PlainWithdrawalExecutor(p.plainWithdrawalExecutor).WITHDRAWAL_SUBSIDY();
-    withdrawalSubsidy.setFlowPricing(IExecutor.Flow.Withdrawal, p.withdrawal);
-    withdrawalSubsidy.setFlowPricing(IExecutor.Flow.FrozenNotesRefund, p.refund);
-    withdrawalSubsidy.setFlowPricing(IExecutor.Flow.FrozenDepositRefund, p.refund);
-    withdrawalSubsidy.setFlowPricing(IExecutor.Flow.UnprocessedDepositRefund, p.refund);
+    plainWithdrawalSubsidy = PlainWithdrawalExecutor(p.plainWithdrawalExecutor).SUBSIDY();
+    plainWithdrawalSubsidy.setFlowPricing(IExecutor.Flow.Withdrawal, p.withdrawal);
+    plainWithdrawalSubsidy.setFlowPricing(IExecutor.Flow.FrozenNotesRefund, p.refund);
+    plainWithdrawalSubsidy.setFlowPricing(IExecutor.Flow.FrozenDepositRefund, p.refund);
+    plainWithdrawalSubsidy.setFlowPricing(IExecutor.Flow.UnprocessedDepositRefund, p.refund);
 
     proverSubsidy = new ProverSubsidy(deployer, p.portal);
     proverSubsidy.setSubsidy(p.subsidyPerProverClaim);
 
     if (p.postDeployOwner != deployer) {
-      Ownable(address(withdrawalSubsidy)).transferOwnership(p.postDeployOwner);
+      Ownable(address(plainWithdrawalSubsidy)).transferOwnership(p.postDeployOwner);
       Ownable(address(proverSubsidy)).transferOwnership(p.postDeployOwner);
     }
 
     vm.stopBroadcast();
 
-    console.log("WithdrawalSubsidy ", address(withdrawalSubsidy));
+    console.log("PlainWithdrawalSubsidy ", address(plainWithdrawalSubsidy));
     console.log("ProverSubsidy     ", address(proverSubsidy));
     console.log("  portal                           ", p.portal);
     console.log("  owner                            ", p.postDeployOwner);
     console.log("  executor                         ", p.plainWithdrawalExecutor);
 
-    _writeManifest(address(withdrawalSubsidy), address(proverSubsidy));
+    _writeManifest(address(plainWithdrawalSubsidy), address(proverSubsidy));
   }
 
   function _writeManifest(address _withdrawalSubsidy, address _proverSubsidy) internal {
@@ -64,11 +64,11 @@ contract DeploySubsidies is OxideScript {
     p.portal = _envAddress("OXIDE_PORTAL");
     p.plainWithdrawalExecutor = _envAddress("OXIDE_PLAIN_WITHDRAWAL_EXECUTOR");
 
-    p.withdrawal = WithdrawalSubsidy.FlowPricing({
+    p.withdrawal = PlainWithdrawalSubsidy.FlowPricing({
       startPriceWei: _envOr("OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI", uint256(0)),
       maxSubsidy: _envOr("OXIDE_MAX_SUBSIDY_PER_WITHDRAWAL", uint256(0))
     });
-    p.refund = WithdrawalSubsidy.FlowPricing({
+    p.refund = PlainWithdrawalSubsidy.FlowPricing({
       startPriceWei: _envOr("OXIDE_REFUND_SUBSIDY_START_PRICE_WEI", uint256(0)),
       maxSubsidy: _envOr("OXIDE_MAX_SUBSIDY_PER_REFUND", uint256(0))
     });

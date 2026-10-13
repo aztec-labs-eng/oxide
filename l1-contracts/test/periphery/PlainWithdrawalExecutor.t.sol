@@ -6,7 +6,7 @@ import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
-import {WithdrawalSubsidy} from "@periphery/WithdrawalSubsidy.sol";
+import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {IWithdrawalSubsidy} from "@periphery/interfaces/IWithdrawalSubsidy.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -16,7 +16,7 @@ contract PlainWithdrawalExecutorTest is Test {
   TestERC20 internal asset;
   AggregatorV3Interface internal priceFeed;
   PlainWithdrawalExecutor internal executor;
-  WithdrawalSubsidy internal subsidy;
+  PlainWithdrawalSubsidy internal subsidy;
   address internal constant PORTAL = address(0xA11CE);
   address internal constant OWNER = address(0x0B0B);
   address internal constant RECIPIENT = address(0xBEEF);
@@ -29,7 +29,7 @@ contract PlainWithdrawalExecutorTest is Test {
     _mockPortal(PORTAL, address(asset));
     priceFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
     executor = new PlainWithdrawalExecutor(PORTAL, OWNER, priceFeed);
-    subsidy = executor.WITHDRAWAL_SUBSIDY();
+    subsidy = executor.SUBSIDY();
   }
 
   function testExecutesCanonicalPayload() external {
@@ -117,7 +117,7 @@ contract PlainWithdrawalExecutorTest is Test {
 
   function testPaysTheWithdrawalSubsidyToTheTipRecipient() external {
     vm.prank(OWNER);
-    subsidy.setFlowPricing(WITHDRAWAL, WithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 100 ether}));
+    subsidy.setFlowPricing(WITHDRAWAL, PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 100 ether}));
     asset.mint(address(subsidy), 100 ether);
     asset.mint(address(executor), 10 ether);
     vm.fee(10 gwei);
