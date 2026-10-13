@@ -11,7 +11,14 @@ import { BatchCall } from '@aztec-labs/aztec.js/contracts';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { SipaIntent, deployOperationExecutor, getUserRecord, readMetadataStateHash } from '@oxide/l1-contracts';
+import {
+  SipaIntent,
+  TestERC20Abi,
+  deployOperationExecutor,
+  getUserRecord,
+  readMetadataStateHash,
+} from '@oxide/l1-contracts';
+import type { Result } from '@oxide/migration-lib/protocol.js';
 import { type RequiredScenario, ScenarioChecklist, requiredScenarios } from '@oxide/migration-lib/scenarios.js';
 import { parseSourceList, selectSources } from '@oxide/migration-lib/source_list.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
@@ -27,12 +34,25 @@ import { readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type Address, type Hex, type PublicClient, createPublicClient, getAddress, http, keccak256 } from 'viem';
+import {
+  type Address,
+  type Hex,
+  type PrivateKeyAccount,
+  type PublicClient,
+  createPublicClient,
+  createWalletClient,
+  getAddress,
+  http,
+  keccak256,
+} from 'viem';
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
 import {
+  REPLAY_ERROR,
   readCanonicalRollup,
   readPortalOwner,
   readPortalState,
+  replayErrorName,
   switchCanonicalRollup,
 } from './test_utils/inter_rollup/cutover.js';
 import {
@@ -65,8 +85,8 @@ if (SOURCES.length === 0) {
   throw new Error('The source list names no source, so the migration tests would test nothing');
 }
 
-/** The seed request of one scenario. */
-function seedParams(s: RequiredScenario) {
+/** The seed request of one scenario. A withdrawal burns to `recipient`. */
+function seedParams(s: RequiredScenario, recipient: () => Address) {
   const base = { id: s.id, portal: s.portal, amount: String(s.amount) };
   switch (s.recovery) {
     case 'frozen-notes':
@@ -75,7 +95,7 @@ function seedParams(s: RequiredScenario) {
     case 'unprocessed-deposit':
       return { ...base, recovery: s.recovery };
     case 'withdrawal':
-      throw new Error(`Scenario ${s.id}: the migration tests do not run withdrawals yet`);
+      return { ...base, recovery: s.recovery, recipient: recipient().toLowerCase(), relayerTip: String(s.relayerTip) };
   }
 }
 
@@ -83,11 +103,20 @@ describe.each(SOURCES)('migration from $id', source => {
   const required = requiredScenarios(source);
   const checklist = new ScenarioChecklist(required);
   const context: MigrationContext = { source: source.id, logDir: join(RUN_DIR, source.id) };
+  /**
+   * The L1 account that each withdrawal scenario's user burns to. The test holds the key, as the user's wallet does.
+   */
+  const withdrawalRecipients = new Map<string, PrivateKeyAccount>(
+    required.filter(s => s.recovery === 'withdrawal').map(s => [s.id, privateKeyToAccount(generatePrivateKey())]),
+  );
+  /** The recovery operations that ran, with their scenario, for the end-state checks. */
+  const executed: { scenario: RequiredScenario; operation: BroadcastL1Operation }[] = [];
 
   let dest: RollupSetup;
   let publicClient: PublicClient;
   let sourceProcess: SourceProcess | undefined;
   let sourcePortals: Map<string, { portal: Address; underlying: Address }>;
+  let detectedBeforeSettlement: Result<'detectWithdrawals'>['withdrawals'];
   let destinations: Destinations;
   /** The source user of each scenario, as the source derived it. */
   let sourceOwners: Map<string, string>;
@@ -138,7 +167,9 @@ describe.each(SOURCES)('migration from $id', source => {
     sourceRollupVersion = BigInt(deployment.rollupVersion);
 
     await step(context, 'seed the source funds', async () => {
-      const seeded = await runner.call('seed', { scenarios: required.map(seedParams) });
+      const seeded = await runner.call('seed', {
+        scenarios: required.map(s => seedParams(s, () => withdrawalRecipients.get(s.id)!.address)),
+      });
       sourceOwners = new Map(seeded.scenarios.map(s => [s.id, s.owner]));
     });
 
@@ -204,6 +235,17 @@ describe.each(SOURCES)('migration from $id', source => {
       }
     });
 
+    await step(context, 'detect every in-flight withdrawal in the frozen chain', async () => {
+      ({ withdrawals: detectedBeforeSettlement } = await runner.call('detectWithdrawals', {}));
+      expect(detectedBeforeSettlement.map(withdrawalKey).sort()).toEqual(
+        required
+          .filter(s => s.recovery === 'withdrawal')
+          .map(expectedWithdrawalKey)
+          .sort(),
+      );
+      expect(detectedBeforeSettlement.every(w => !w.settled)).toBe(true);
+    });
+
     await step(context, "start the destination's production relayer", async () => {
       operationExecutor = (await deployOperationExecutor(l1Client)).toString() as Address;
       // The source runner reinstalled the shared ETH/USD feed. At this price every production payout clears the floor.
@@ -253,6 +295,15 @@ describe.each(SOURCES)('migration from $id', source => {
       }
     }
   }, TIMEOUT);
+
+  function withdrawalKey(w: { portal: string; recipient: string; amount: string; relayerTip: string }): string {
+    return `${w.portal}:${getAddress(w.recipient)}:${w.amount}:${w.relayerTip}`;
+  }
+
+  function expectedWithdrawalKey(s: RequiredScenario): string {
+    const recipient = withdrawalRecipients.get(s.id)!.address;
+    return withdrawalKey({ portal: s.portal, recipient, amount: String(s.amount), relayerTip: String(s.relayerTip) });
+  }
 
   /** The store of every destination relayer worker, so a wait finds an operation whichever destination broadcast it. */
   function storeOf(destination: DestinationPortal) {
@@ -417,20 +468,43 @@ describe.each(SOURCES)('migration from $id', source => {
       const { deposit, sweepFee, migration } = await step(scenarioContext, 'derive the destination SIPA', () =>
         prepareDestSipa(scenario, destination, users[0]),
       );
-      const refunds = await buildRecovery(scenario, deposit.sipa, scenarioContext);
+      // A withdrawal pays the L1 recipient that the burn committed to: the user's own account. A refund pays the
+      // destination SIPA.
+      const userL1 = scenario.recovery === 'withdrawal' ? withdrawalRecipients.get(scenario.id)! : undefined;
+      const recipient = userL1 ? getAddress(userL1.address) : deposit.sipa;
+      const operations = await buildRecovery(scenario, recipient, scenarioContext);
       // Each proof pays the tip once, to the destination executor.
-      const tips = BigInt(refunds.length) * scenario.relayerTip;
-      await step(scenarioContext, 'the destination relayer runs the refunds on the frozen source portal', async () => {
+      const tips = BigInt(operations.length) * scenario.relayerTip;
+      const recovered = scenario.amount - tips;
+      await step(scenarioContext, 'the destination relayer runs the recovery on the frozen source portal', async () => {
         const tipsBefore = await destinations.receivedBy(destination.underlying, operationExecutor);
-        await relay(destination, users[0], refunds);
-        expect(await destinations.receivedBy(destination.underlying, deposit.sipa)).toBe(scenario.amount - tips);
+        // For a withdrawal this is a third party: no source relayer, no original broadcast, and not the user.
+        await relay(destination, userL1 ? accounts[0] : users[0], operations);
+        executed.push(...operations.map(operation => ({ scenario, operation })));
+        expect(await destinations.receivedBy(destination.underlying, recipient)).toBe(recovered);
         expect((await destinations.receivedBy(destination.underlying, operationExecutor)) - tipsBefore).toBe(tips);
       });
+      if (userL1) {
+        await step(scenarioContext, 'the user moves the settled funds on to the destination SIPA', async () => {
+          await dest.context.cheatCodes.eth.setBalance(EthAddress.fromString(userL1.address), 10n ** 18n);
+          const wallet = createWalletClient({
+            account: userL1,
+            chain: dest.context.deployL1ContractsValues.l1Client.chain,
+            transport: http(getL1RpcUrl(dest)),
+          });
+          const hash = await wallet.writeContract({
+            address: destination.underlying,
+            abi: TestERC20Abi,
+            functionName: 'transfer',
+            args: [deposit.sipa, recovered],
+          });
+          expect((await publicClient.waitForTransactionReceipt({ hash })).status).toBe('success');
+        });
+      }
       await step(scenarioContext, 'the destination relayer sweeps the SIPA into the destination portal', () =>
         relay(destination, users[0], [deposit.sweep]),
       );
-      const credited = scenario.amount - tips - sweepFee;
-      await claimAndSpend(scenarioContext, deposit, credited, users);
+      await claimAndSpend(scenarioContext, deposit, recovered - sweepFee, users);
       if (migration) {
         await step(scenarioContext, "check that the NamePortal rewrote the user's name record on the destination", () =>
           checkNameRecord(migration, users[0]),
@@ -443,5 +517,33 @@ describe.each(SOURCES)('migration from $id', source => {
 
   it('ran every required scenario', () => {
     checklist.assertComplete();
+  });
+
+  it('left nothing in the source portals and nothing for a third party to settle, and no recovery runs twice', async () => {
+    await step(context, 'check the source end state on L1', async () => {
+      for (const [label, { portal, underlying }] of sourcePortals) {
+        const balance = await publicClient.readContract({
+          address: underlying,
+          abi: TestERC20Abi,
+          functionName: 'balanceOf',
+          args: [portal],
+        });
+        expect({ label, balance }).toEqual({ label, balance: 0n });
+      }
+      const { withdrawals } = await sourceProcess!.call('detectWithdrawals', {});
+      expect(withdrawals.map(withdrawalKey).sort()).toEqual(detectedBeforeSettlement.map(withdrawalKey).sort());
+      expect(withdrawals.filter(w => !w.settled)).toEqual([]);
+      for (const { scenario, operation } of executed) {
+        const error = await replayErrorName(
+          publicClient,
+          operation.target.toString() as Address,
+          `0x${operation.calldata.toString('hex')}`,
+        );
+        expect({ scenario: scenario.id, error }).toEqual({
+          scenario: scenario.id,
+          error: REPLAY_ERROR[scenario.recovery],
+        });
+      }
+    });
   });
 });

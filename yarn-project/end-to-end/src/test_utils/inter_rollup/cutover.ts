@@ -5,13 +5,18 @@
 // read on every Oxide portal version, so a source whose portal drops one fails here by name.
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
+import { OxidePortalAbi } from '@oxide/l1-contracts';
+import type { RequiredScenario } from '@oxide/migration-lib/scenarios.js';
+
 import {
   type Address,
   BaseError,
+  type ContractErrorName,
   ContractFunctionRevertedError,
   type Hex,
   type PublicClient,
   createWalletClient,
+  decodeErrorResult,
   getAddress,
   http,
   parseAbi,
@@ -111,4 +116,40 @@ export async function switchCanonicalRollup(dest: RollupSetup, client: PublicCli
   } finally {
     await cheatCodes.eth.stopImpersonating(ownerAddress);
   }
+}
+
+/**
+ * The errors with which a source portal of any version refuses a second refund or a second settlement. They are part
+ * of the same cross-version L1 interface as the getters above.
+ */
+export const PORTAL_REPLAY_ERRORS_ABI = parseAbi([
+  'error OxidePortal__RefundNullifierAlreadySpent(bytes32 nullifier)',
+  'error OxidePortal__WithdrawalAlreadyClaimed()',
+]);
+
+/** The error with which a source portal refuses a second run of each recovery kind. */
+export const REPLAY_ERROR: Record<RequiredScenario['recovery'], ContractErrorName<typeof PORTAL_REPLAY_ERRORS_ABI>> = {
+  'frozen-notes': 'OxidePortal__RefundNullifierAlreadySpent',
+  'frozen-deposit': 'OxidePortal__RefundNullifierAlreadySpent',
+  'unprocessed-deposit': 'OxidePortal__RefundNullifierAlreadySpent',
+  withdrawal: 'OxidePortal__WithdrawalAlreadyClaimed',
+};
+
+/** Simulates `data` on `to`, and returns the name of the portal error with which it reverts. */
+export async function replayErrorName(client: PublicClient, to: Address, data: Hex): Promise<string> {
+  try {
+    await client.call({ account: EthAddress.random().toString() as Address, to, data });
+  } catch (err) {
+    const revert = err instanceof BaseError ? err.walk(e => typeof (e as { data?: unknown }).data === 'string') : null;
+    const revertData = (revert as { data?: Hex } | null)?.data;
+    if (!revertData) {
+      throw new Error(`The replay on ${to} reverted with no revert data: ${(err as Error).message}`);
+    }
+    try {
+      return decodeErrorResult({ abi: [...PORTAL_REPLAY_ERRORS_ABI, ...OxidePortalAbi], data: revertData }).errorName;
+    } catch {
+      throw new Error(`The replay on ${to} reverted with an unknown error: ${revertData}`);
+    }
+  }
+  throw new Error(`The replay on ${to} succeeded`);
 }
