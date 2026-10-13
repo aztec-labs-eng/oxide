@@ -137,6 +137,13 @@ const TARGETS = {
   SkyEscrowFactory: { root: FOUNDRY_OUT, rel: 'SkyEscrowFactory.sol/SkyEscrowFactory.json' },
   MockDaiUsds: { root: FOUNDRY_OUT, rel: 'MockDaiUsds.sol/MockDaiUsds.json' },
   MockSUsds: { root: FOUNDRY_OUT, rel: 'MockSUsds.sol/MockSUsds.json' },
+  // AI-planned call experiment. The AiCall* contracts are test-only stand-ins for the TypeScript simulation tests.
+  CallExecutor: { root: FOUNDRY_OUT, rel: 'CallExecutor.sol/CallExecutor.json' },
+  AiCallToken: { root: FOUNDRY_OUT, rel: 'AiCallMocks.sol/AiCallToken.json' },
+  AiCallVault: { root: FOUNDRY_OUT, rel: 'AiCallMocks.sol/AiCallVault.json' },
+  AiCallPortal: { root: FOUNDRY_OUT, rel: 'AiCallMocks.sol/AiCallPortal.json' },
+  AiCallRevertingTarget: { root: FOUNDRY_OUT, rel: 'AiCallMocks.sol/AiCallRevertingTarget.json' },
+  AiCallToggleSwap: { root: FOUNDRY_OUT, rel: 'AiCallMocks.sol/AiCallToggleSwap.json' },
   // ERC-4337 account that is a user's stable identity, plus the CREATE2 factory that deploys it.
   OxideAccount: { root: FOUNDRY_OUT, rel: 'OxideAccount.sol/OxideAccount.json' },
   OxideAccountFactory: { root: FOUNDRY_OUT, rel: 'OxideAccountFactory.sol/OxideAccountFactory.json' },
