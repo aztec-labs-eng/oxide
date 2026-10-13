@@ -8,7 +8,6 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import {
   OxidePortalAbi,
-  SIPAAbi,
   type SIPAImplementations,
   SipaIntent,
   TestERC20Abi,
@@ -16,6 +15,7 @@ import {
   deploySIPAImplementations,
   encodeDepositIntentData,
   predictSIPA,
+  readSipaPlumbing,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -160,15 +160,16 @@ export class Destinations {
   }
 
   /** The sweep fee that a SIPA of `intent` keeps for the relayer on `destination`. */
-  sweepFee(intent: SipaIntent, destination: DestinationPortal): Promise<bigint> {
-    if (intent !== SipaIntent.Deposit) {
-      throw new Error(`The destination has no sweep fee for SIPA intent ${intent}`);
+  async sweepFee(intent: SipaIntent, destination: DestinationPortal): Promise<bigint> {
+    const { depositSIPAImplementation, updateMetadataSIPAImplementation } = destination.implementations;
+    switch (intent) {
+      case SipaIntent.Deposit:
+        return (await readSipaPlumbing(this.publicClient, depositSIPAImplementation)).depositFee;
+      case SipaIntent.UpdateMetadata:
+        return (await readSipaPlumbing(this.publicClient, updateMetadataSIPAImplementation)).depositFee;
+      default:
+        throw new Error(`The destination has no sweep fee for SIPA intent ${intent}`);
     }
-    return this.publicClient.readContract({
-      address: destination.implementations.depositSIPAImplementation,
-      abi: SIPAAbi,
-      functionName: 'DEPOSIT_FEE',
-    });
   }
 
   /** The deploy arguments of a SIPA, and the address at which the destination SIPA factory deploys it. */
@@ -190,7 +191,9 @@ export class Destinations {
   /**
    * The deposit that the destination portal made for `deposit`'s recipient commitment. It throws unless there is one.
    */
-  async findDeposit(deposit: DestinationDeposit): Promise<{ amount: bigint; key: Fr; index: bigint }> {
+  async findDeposit(
+    deposit: Pick<DestinationDeposit, 'destination' | 'recipientCommitment' | 'sipa'>,
+  ): Promise<{ amount: bigint; key: Fr; index: bigint }> {
     const events = await getContract({
       address: deposit.destination.portal.portal.address.toString() as Address,
       abi: OxidePortalAbi,
