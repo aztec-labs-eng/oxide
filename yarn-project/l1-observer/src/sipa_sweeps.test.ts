@@ -261,7 +261,7 @@ describe('updateSipaSweeps', () => {
       [SIPA_B, TOKEN],
       [SIPA_D, TOKEN],
     ]);
-    expect(client.feeReads).toEqual([SIPA_B, FORWARDING_TABLE]);
+    expect(client.feeReads).toEqual([FORWARDING_TABLE, FORWARDING_TABLE]);
   });
 
   it('opens a row for a subsidized deploy-and-sweep of an entry, with the SIPA the deposit subsidy derives', async () => {
@@ -343,27 +343,69 @@ describe('updateSipaSweeps', () => {
     expect(store.state.rows.map(r => [r.sipa, r.token])).toEqual([[SIPA_A, TOKEN]]);
   });
 
-  it('charges a sweep of mainnet USDC or USDT that the table does not list the DAI tip in 6 decimals', async () => {
-    const [usdc, usdt] = [MAINNET_USDC, MAINNET_USDT].map(token => getAddress(token.toString()));
-    const tx = broadcast(105, NOW - 60, [sweepOf(SIPA_A, usdc), sweepOf(SIPA_B, usdt), sweepOf(SIPA_C, BAD_TOKEN)]);
-    const store = memoryStore();
+  describe('sweeps of mainnet USDC and USDT', () => {
+    const [dai, usdc, usdt] = [MAINNET_DAI, MAINNET_USDC, MAINNET_USDT].map(token => getAddress(token.toString()));
 
-    const { failures } = await run({
-      node: fakeNode({ logs: [tx.log], txs: { [tx.hash]: tx.tx } }),
-      store,
-      balances: { [SIPA_A]: 5n, [SIPA_B]: 5n, [SIPA_C]: 5n },
-      blessed: { [SIPA_FACTORY]: [SIPA_A, SIPA_B, SIPA_C] },
-      code: [usdc, usdt, BAD_TOKEN],
-      depositFee: 2n * 10n ** 18n,
-      listed: [getAddress(MAINNET_DAI.toString())],
+    async function chargesOf(args: { intent: SipaIntent; chainId: string; listed: Address[] }) {
+      const tx = broadcast(105, NOW - 60, [sweepOf(SIPA_A, usdc), sweepOf(SIPA_B, usdt), sweepOf(SIPA_C, BAD_TOKEN)]);
+      const store = memoryStore();
+      const { failures } = await run({
+        node: fakeNode({ logs: [tx.log], txs: { [tx.hash]: tx.tx } }),
+        store,
+        balances: { [SIPA_A]: 5n, [SIPA_B]: 5n, [SIPA_C]: 5n },
+        blessed: { [SIPA_FACTORY]: [SIPA_A, SIPA_B, SIPA_C] },
+        code: [usdc, usdt, BAD_TOKEN],
+        depositFee: 2n * 10n ** 18n,
+        listed: args.listed,
+        intent: args.intent,
+        label: 'v6',
+        entryOverrides: { chainId: args.chainId },
+      });
+      expect(failures).toEqual([]);
+      return store.state.rows.map(r => [r.token, r.depositFee]);
+    }
+
+    it('charges a mainnet registration the DAI row in 6 decimals, even when the table lists the sent token', async () => {
+      expect(await chargesOf({ intent: SipaIntent.Registration, chainId: '1', listed: [dai] })).toEqual([
+        [usdc, '2000000'],
+        [usdt, '2000000'],
+        [BAD_TOKEN, '0'],
+      ]);
+      expect(await chargesOf({ intent: SipaIntent.Registration, chainId: '1', listed: [usdc] })).toEqual([
+        [usdc, '0'],
+        [usdt, '0'],
+        [BAD_TOKEN, '0'],
+      ]);
     });
 
-    expect(failures).toEqual([]);
-    expect(store.state.rows.map(r => [r.token, r.depositFee])).toEqual([
-      [usdc, '2000000'],
-      [usdt, '2000000'],
-      [BAD_TOKEN, '0'],
-    ]);
+    it('charges a deposit, or a registration on another chain, the row of the sent token', async () => {
+      expect(await chargesOf({ intent: SipaIntent.Deposit, chainId: '1', listed: [dai] })).toEqual([
+        [usdc, '0'],
+        [usdt, '0'],
+        [BAD_TOKEN, '0'],
+      ]);
+      expect(await chargesOf({ intent: SipaIntent.Registration, chainId: '11155111', listed: [usdc] })).toEqual([
+        [usdc, '2000000000000000000'],
+        [usdt, '0'],
+        [BAD_TOKEN, '0'],
+      ]);
+    });
+  });
+
+  it('adds the beneficiary fee to the sweep tip, so a balance that only covers the tip is dust', async () => {
+    const tx = broadcast(105, NOW - 60, [sweepOf(SIPA_A)]);
+    const store = memoryStore();
+
+    const { value: stats } = await run({
+      node: fakeNode({ logs: [tx.log], txs: { [tx.hash]: tx.tx } }),
+      store,
+      balances: { [SIPA_A]: 5n },
+      depositFee: 2n,
+      beneficiaryFee: 3n,
+    });
+
+    expect(store.state.rows.map(r => [r.depositFee, r.status])).toEqual([['5', 'dust']]);
+    expect(stats.get('v1')).toMatchObject({ dust: 1 });
   });
 
   it('attributes a sweep on a shared broadcaster to the entry whose factory recognises the SIPA', async () => {
@@ -443,8 +485,10 @@ async function run(args: {
   entryOverrides?: Record<string, unknown>;
   code?: Address[];
   depositFee?: bigint;
+  beneficiaryFee?: bigint;
   sipas?: Record<string, SipaFlags>;
   listed?: Address[];
+  intent?: SipaIntent;
 }) {
   const client = fakeClient({
     balances: args.balances,
@@ -453,7 +497,9 @@ async function run(args: {
     predicted: args.predicted,
     code: args.code,
     depositFee: args.depositFee,
+    beneficiaryFee: args.beneficiaryFee,
     listed: args.listed,
+    intent: args.intent,
   });
   const manifest = manifestOf([
     entry({ l2Broadcaster: broadcasterA.toString(), label: args.label ?? 'v1', ...args.entryOverrides }),
@@ -571,7 +617,9 @@ function fakeClient(args: {
   predicted?: Record<Hex, Address>;
   code?: Address[];
   depositFee?: bigint;
+  beneficiaryFee?: bigint;
   listed?: Address[];
+  intent?: SipaIntent;
 }) {
   const feeReads: Address[] = [];
   const tipOf = (functionName: string, token: Address) =>
@@ -614,14 +662,18 @@ function fakeClient(args: {
           const balance = args.balances?.[`${sipa}:${call.address}`] ?? args.balances?.[sipa] ?? 0n;
           return balance instanceof Error ? Promise.reject(balance) : Promise.resolve(balance);
         }
-        case 'sweepTip':
-          feeReads.push(call.address);
-          return tipOf(call.functionName, call.args![0] as Address);
+        case 'forwardingTable':
+          return Promise.resolve(FORWARDING_TABLE);
         case 'rowFor':
           feeReads.push(call.address);
-          return tipOf(call.functionName, call.args![0] as Address).then(tip => [PORTAL_B, ZERO_ADDRESS, 0n, tip]);
+          return tipOf(call.functionName, call.args![0] as Address).then(tip => [
+            PORTAL_B,
+            ZERO_ADDRESS,
+            args.beneficiaryFee ?? 0n,
+            tip,
+          ]);
         case 'INTENT':
-          return Promise.resolve(SipaIntent.Deposit);
+          return Promise.resolve(args.intent ?? SipaIntent.Deposit);
         case 'isBlessed':
           return Promise.resolve((args.blessed?.[call.address] ?? []).includes(call.args![0] as Address));
         case 'implementationFor':

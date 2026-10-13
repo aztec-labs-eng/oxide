@@ -1,4 +1,5 @@
 import { BlockNumber } from '@aztec-labs/foundation/branded-types';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { type LogResult, type Tag, queryAllPublicLogsByTags } from '@aztec-labs/stdlib/logs';
@@ -6,7 +7,7 @@ import type { Tx } from '@aztec-labs/stdlib/tx';
 
 import { SIPAAbi } from '@oxide/l1-contracts/abis/SIPA.js';
 import { SIPAFactoryAbi } from '@oxide/l1-contracts/abis/SIPAFactory.js';
-import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from '@oxide/l1-contracts/deposit_tokens.js';
+import { depositPayoutTokenFor } from '@oxide/l1-contracts/deposit_tokens.js';
 import { readForwardingTableRow } from '@oxide/l1-contracts/forwarding_table.js';
 import { type SipaIntent, predictSIPA, readSIPAImplementation } from '@oxide/l1-contracts/sipa_factory.js';
 import {
@@ -66,6 +67,7 @@ interface EntryRef {
   sipaFactory: Address;
   depositSubsidy: Address;
   rollupVersion: bigint;
+  chainId: bigint;
 }
 
 interface BroadcastTarget {
@@ -152,6 +154,7 @@ function broadcastTargets(manifest: DeploymentManifest, nodes: NodesByLabel): Br
       sipaFactory: deployment.sipaFactory,
       depositSubsidy: deployment.depositSubsidy,
       rollupVersion: BigInt(deployment.rollupVersion),
+      chainId: BigInt(deployment.chainId),
     };
     const target = targets.find(candidate => candidate.broadcaster.equals(broadcaster));
     if (target === undefined) {
@@ -234,7 +237,7 @@ async function recordOperation(
     ignoreSweep(broadcast, sweep, { event: 'sipa_sweep_token_without_code', why: 'names a token without code' });
     return;
   }
-  const depositFee = await readSweepTip(client, sweep);
+  const depositFee = await readSweepCharges(client, sweep, entry.chainId);
   addRow(state, {
     label: entry.label,
     sipa: sweep.sipa,
@@ -335,32 +338,39 @@ async function hasCode(client: PublicClient, address: Address): Promise<boolean>
   return code !== undefined && code !== '0x';
 }
 
-async function readSweepTip(client: PublicClient, sweep: SipaSweepTarget): Promise<bigint> {
-  const tipOf = sweepTipReader(client, sweep);
-  const tip = await tipOf(sweep.token);
-  if (tip !== undefined) {
-    return tip;
+async function readSweepCharges(client: PublicClient, sweep: SipaSweepTarget, chainId: bigint): Promise<bigint> {
+  const routing = await sweepRouting(client, sweep);
+  if (routing === undefined) {
+    return 0n;
   }
-  if ([MAINNET_USDC, MAINNET_USDT].some(token => sameAddress(token.toString(), sweep.token))) {
-    const daiTip = await tipOf(getAddress(MAINNET_DAI.toString()));
-    if (daiTip !== undefined) {
-      return daiTip / 10n ** 12n;
-    }
+  const sent = EthAddress.fromString(sweep.token);
+  const payout = depositPayoutTokenFor(chainId, sent, routing.intent);
+  const row = await readForwardingTableRow(client, routing.table, getAddress(payout.toString()), routing.intent);
+  if (row === undefined) {
+    return 0n;
   }
-  return 0n;
+  const charges = row.sweepTip + row.beneficiaryFee;
+  return payout.equals(sent) ? charges : charges / 10n ** 12n;
 }
 
-function sweepTipReader(client: PublicClient, sweep: SipaSweepTarget): (token: Address) => Promise<bigint | undefined> {
+async function sweepRouting(
+  client: PublicClient,
+  sweep: SipaSweepTarget,
+): Promise<{ table: Address; intent: SipaIntent } | undefined> {
   const { deploy } = sweep;
-  if (deploy === undefined) {
-    return token =>
-      client
-        .readContract({ address: sweep.sipa, abi: SIPAAbi, functionName: 'sweepTip', args: [token] })
-        .catch(error => (isRevert(error) ? undefined : Promise.reject(error)));
+  try {
+    const [table, intent] = await Promise.all([
+      deploy?.args.forwardingTable ??
+        client.readContract({ address: sweep.sipa, abi: SIPAAbi, functionName: 'forwardingTable' }),
+      client.readContract({ address: deploy?.args.implementation ?? sweep.sipa, abi: SIPAAbi, functionName: 'INTENT' }),
+    ]);
+    return { table, intent: intent as SipaIntent };
+  } catch (error) {
+    if (isRevert(error)) {
+      return undefined;
+    }
+    throw error;
   }
-  const intent = client.readContract({ address: deploy.args.implementation, abi: SIPAAbi, functionName: 'INTENT' });
-  return async token =>
-    (await readForwardingTableRow(client, deploy.args.forwardingTable, token, (await intent) as SipaIntent))?.sweepTip;
 }
 
 function isRevert(error: unknown): boolean {
