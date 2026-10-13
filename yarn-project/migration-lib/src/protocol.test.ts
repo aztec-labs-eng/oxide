@@ -110,6 +110,15 @@ describe('protocol v1 rejects what it does not understand', () => {
     );
   });
 
+  it('rejects a TEE signer key that is not 32 bytes', () => {
+    const point = { x: `0x${'4'.repeat(64)}`, y: `0x${'5'.repeat(64)}` };
+    const portal = { label: 'dai', teeSigners: [{ publicKey: point, encryptionPublicKey: point }] };
+    const params = { l1RpcUrl: 'http://127.0.0.1:8545', l1ChainId: '31337', portals: [portal] };
+    expect(() => parseParams('start', params)).not.toThrow();
+    const bad = { ...portal, teeSigners: [{ publicKey: { ...point, x: '0x12' }, encryptionPublicKey: point }] };
+    expect(() => parseParams('start', { ...params, portals: [bad] })).toThrow(/publicKey/);
+  });
+
   it('rejects an outside owner that is not 32 bytes', () => {
     const params = { scenarios: [{ id: 'a', portal: 'dai', recovery: 'frozen-deposit', amount: '1', owner: '0x12' }] };
     expect(() => parseParams('seed', params)).toThrow(/owner/);
