@@ -224,7 +224,8 @@ Carol has a registered name. She migrates like Alice, but into an `UpdateMetadat
 ![Protocol](./migration_tests/d5-protocol.png)
 
 - One JSON object per line. The test writes requests to the runner's stdin. The runner writes responses to file descriptor 3, so its logs on stdout and stderr never corrupt the protocol.
-- Both sides decode every message with strict schemas. An unknown version, method or field fails the run. Each side also checks its own outgoing messages, so a bug fails on the side that has it.
+- Both sides decode every message with the protocol's schemas. An unknown version, method or params field fails the run. A result drops a field that the host does not know, so a newer runner can add an optional result field. Each side also checks its own outgoing messages, so a bug fails on the side that has it.
+- A host outside this repo, such as a wallet's tests, can supply its own user, underlying token and TEE signer public keys. The runner holds no keys for that user, so the host's wallet finds and recovers the funds.
 - A golden fixture holds representative messages for each protocol version, and every branch decodes it in its unit tests. A published schema must stay compatible with it.
 - The test keeps every protocol version that a listed source speaks. A new version is a new schema table, not an edit of the old one.
 - The test reads a source portal only through stable public getters: `REGISTRY`, `ROLLUP`, `UNDERLYING`, the frozen flag, the freeze archive and checkpoint, the owner where the portal has one, and token balances.
