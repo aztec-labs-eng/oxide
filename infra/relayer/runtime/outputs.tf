@@ -6,7 +6,6 @@ output "major_version" { value = var.major_version }
 output "rollup_version" { value = var.rollup_version }
 output "manifest_url" { value = var.manifest_url }
 output "policy" { value = var.policy }
-output "served_portals" { value = [for portal in var.served_portals : lower(portal)] }
 output "state_volume_id" { value = aws_ebs_volume.state.id }
 output "release_parameter_name" { value = aws_ssm_parameter.release.name }
 output "image_uri" { value = local.image_uri }

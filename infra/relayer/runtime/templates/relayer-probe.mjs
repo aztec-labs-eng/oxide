@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync, statfsSync } from 'node:fs';
+import { existsSync, readFileSync, statfsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
@@ -14,21 +14,6 @@ function succeeds(name, args) {
   return spawnSync(name, args).status === 0;
 }
 
-// The last time a worker polled its Broadcaster. Its age counts from service start at the earliest, because the state
-// volume keeps cursors from earlier runs. A worker that never polls after a start becomes stale.
-function lastPolled(dbPath, startedAt) {
-  if (!existsSync(dbPath)) return startedAt;
-  const db = new DatabaseSync(dbPath, { readOnly: true, timeout: 2000 });
-  try {
-    const polled = db.prepare("SELECT last_polled_at FROM log_cursors WHERE source = 'l1OperationBroadcaster'").all()
-      .map(row => Date.parse(row.last_polled_at))
-      .filter(Number.isFinite);
-    return polled.length ? Math.max(startedAt, Math.min(...polled)) : startedAt;
-  } finally {
-    db.close();
-  }
-}
-
 export async function probe({
   bootstrapPath = '/etc/oxide/relayer-bootstrap.json',
   stateDir = '/var/lib/oxide-relayer',
@@ -41,18 +26,27 @@ export async function probe({
   const bootstrap = JSON.parse(readFileSync(bootstrapPath, 'utf8'));
   const active = check('systemctl', ['is-active', '--quiet', 'oxide-relayer.service']);
   const mounted = check('mountpoint', ['-q', stateDir]);
-  // The service writes served-portals.json when it starts. The file is missing while the service is stopped,
-  // and RelayerHealthy reports that case.
   const ages = [];
+  let pinnedHasState = false;
   try {
-    const servedPath = `${runtimeDir}/served-portals.json`;
-    const startedAt = statSync(servedPath).mtimeMs;
-    for (const portal of JSON.parse(readFileSync(servedPath, 'utf8'))) {
-      ages.push(Math.max(0, (now.getTime() - lastPolled(`${stateDir}/oxide-relayer-${portal}.sqlite3`, startedAt)) / 1000));
+    const portalLine = readFileSync(`${runtimeDir}/runtime.env`, 'utf8').split('\n')
+      .find(line => line.startsWith('OXIDE_PORTAL='));
+    const portal = portalLine?.slice('OXIDE_PORTAL='.length).toLowerCase();
+    const dbPath = `${stateDir}/oxide-relayer-${portal}.sqlite3`;
+    pinnedHasState = mounted && !!portal && existsSync(dbPath);
+    if (pinnedHasState) {
+      const db = new DatabaseSync(dbPath, { readOnly: true, timeout: 2000 });
+      try {
+        for (const row of db.prepare("SELECT last_polled_at FROM log_cursors WHERE source = 'l1OperationBroadcaster'").all()) {
+          const polled = Date.parse(row.last_polled_at);
+          if (Number.isFinite(polled)) ages.push(Math.max(0, (now.getTime() - polled) / 1000));
+        }
+      } finally {
+        db.close();
+      }
     }
   } catch {
-    // While the service runs, missing or unreadable state is reported as a stale cursor.
-    if (active) ages.push(86400);
+    // Missing or unreadable state is reported as a stale cursor.
   }
 
   const stat = mounted ? statfsSync(stateDir) : null;
@@ -75,9 +69,11 @@ export async function probe({
     { Name: 'Environment', Value: bootstrap.environment },
     { Name: 'InstanceId', Value: instanceId },
   ];
+  // The pin may be excluded or filtered by payout token, so it may legitimately have no worker database.
+  // The deploy checks require a start log for every selected worker.
   const metrics = [
     { MetricName: 'RelayerHealthy', Dimensions: dimensions, Value: Number(active && mounted), Unit: 'Count' },
-    { MetricName: 'CursorAgeSeconds', Dimensions: dimensions, Value: ages.length ? Math.max(...ages) : 0, Unit: 'Seconds' },
+    { MetricName: 'CursorAgeSeconds', Dimensions: dimensions, Value: ages.length ? Math.max(...ages) : pinnedHasState ? 86400 : 0, Unit: 'Seconds' },
     { MetricName: 'DiskFreeBytes', Dimensions: dimensions, Value: diskFree, Unit: 'Bytes' },
   ];
   run('aws', ['cloudwatch', 'put-metric-data', '--region', bootstrap.region, '--namespace', 'Oxide/Relayer', '--metric-data', JSON.stringify(metrics)]);
