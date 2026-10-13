@@ -136,6 +136,18 @@ library Errors {
   error FPCFunder__NothingToDeposit();
   error FPCFunder__FeedWithoutCode();
 
+  error FeePool__WethWithoutCode();
+  error FeePool__ZeroSpender();
+  error FeePool__ActiveUntilNotInFuture(uint64 activeUntil);
+  error FeePool__ZeroPeriod();
+  error FeePool__RefillBelowOneWeiPerSecond(uint192 amountPerPeriod, uint64 period);
+  error FeePool__ZeroIdleTimeout();
+  error FeePool__NotALiveSpender(address spender);
+  error FeePool__AmountAboveAvailable(uint256 amount, uint256 available);
+  error FeePool__SpenderNotListed(address spender);
+  error FeePool__SpenderAlreadyListed(address spender);
+  error FeePool__SpenderNotReleasable(address spender);
+
   error EthUsdMinOut__InvalidPrice(int256 answer);
   error EthUsdMinOut__StalePrice(uint256 updatedAt);
 }
