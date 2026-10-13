@@ -100,6 +100,7 @@ jobs:
               { name: 'e2e: e2e_withdrawal_l1_operation_relayer/current_deployment' },
               { name: 'e2e: e2e_withdrawal_l1_operation_relayer/historical_deployment' },
               { name: 'e2e: e2e_relayer_floor' },
+              { name: 'e2e: e2e_portal_version_relayer' },
               { name: 'e2e: e2e_withdrawal_subsidy' },
               { name: 'e2e: e2e_epoch_proofs_relayer' },
               { name: 'e2e: e2e_proof_validation/refund_proofs' },
