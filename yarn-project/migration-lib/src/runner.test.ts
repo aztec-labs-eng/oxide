@@ -106,7 +106,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   if (mode === 'exit') { process.exit(3); }
   if (mode === 'hang') { return; }
   if (mode === 'wrong-id') { send({ protocol: 1, id: id + 1, ok: true, result: hello }); return; }
-  if (mode === 'bad-result') { send({ protocol: 1, id, ok: true, result: { ...hello, extra: 1 } }); return; }
+  if (mode === 'bad-result') { send({ protocol: 1, id, ok: true, result: { ...hello, oxideCommit: 'main' } }); return; }
   if (method === 'shutdown') {
     send({ protocol: 1, id, ok: true, result: {} });
     out.end(() => process.exit(mode === 'dirty-exit' ? 1 : 0));
