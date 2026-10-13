@@ -11,13 +11,23 @@ import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {IEntryPoint} from "@account-abstraction/contracts/interfaces/IEntryPoint.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
+import {ForwardingTableFixture, REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
+import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 
 contract RegisterTest is RegistrationTestBase {
   uint256 internal constant DEPOSIT = 100 ether;
+  uint128 internal constant TABLE_FEE = 1 ether;
 
   function _deadline() internal view returns (uint256) {
     return block.timestamp + 1 days;
+  }
+
+  function _setRegistrationBeneficiaryFee(uint128 beneficiaryFee) internal {
+    IForwardingTable.IntentFees[] memory intents = ForwardingTableFixture.standardIntents();
+    intents[1].beneficiaryFee = beneficiaryFee;
+    vm.prank(OWNER);
+    forwardingTable.setRow(address(underlying), IOxidePortal(address(portal)), intents);
   }
 
   function _sweepDefault() internal returns (SIPABase sipa, bytes memory registrationData) {
@@ -316,6 +326,7 @@ contract RegisterTest is RegistrationTestBase {
 
   function test_wrongFeeTokenReverts() external {
     TestERC20 other = new TestERC20("Other", "OTH", address(this));
+    _listInTable(address(other));
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployRegistrationSIPA(registrationData);
     other.mint(address(sipa), DEPOSIT);
@@ -393,6 +404,52 @@ contract RegisterTest is RegistrationTestBase {
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
 
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, REGISTRATION_MIN);
+  }
+
+  function test_tableFeeAtTheControllerFloorReverts() external {
+    _setRegistrationBeneficiaryFee(TABLE_FEE);
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    uint256 amount = REGISTRATION_MIN + REGISTRATION_FEE;
+    SIPABase sipa = _deployAndFund(registrationData, amount);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.RegistrationController__BalanceBelowFloor.selector, amount - TABLE_FEE, amount)
+    );
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
+  }
+
+  function test_tableFeeAboveTheControllerFloorBridgesTheFloor() external {
+    _setRegistrationBeneficiaryFee(TABLE_FEE);
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, REGISTRATION_MIN + REGISTRATION_FEE + TABLE_FEE);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
+
+    assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, REGISTRATION_MIN);
+    assertEq(underlying.balanceOf(TABLE_BENEFICIARY), TABLE_FEE);
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), REGISTRATION_FUNDER_CUT);
+    assertEq(underlying.balanceOf(relayer), REGISTRATION_SWEEP_TIP);
+    assertEq(underlying.balanceOf(address(sipa)), 0);
+  }
+
+  function test_balanceBelowTheTableFeeReverts() external {
+    _setRegistrationBeneficiaryFee(TABLE_FEE);
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    uint256 amount = TABLE_FEE - 1;
+    SIPABase sipa = _deployAndFund(registrationData, amount);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.RegistrationSIPA__BalanceBelowBeneficiaryFee.selector, amount, TABLE_FEE)
+    );
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
   function test_signedFullyWaivedTermsFloorAtTheRelayerFee() external {

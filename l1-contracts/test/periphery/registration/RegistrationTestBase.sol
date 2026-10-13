@@ -17,6 +17,8 @@ import {EntryPoint} from "@account-abstraction/contracts/core/EntryPoint.sol";
 import {PackedUserOperation} from "@account-abstraction/contracts/interfaces/PackedUserOperation.sol";
 import {ERC4337Utils} from "@openzeppelin/contracts/account/utils/draft-ERC4337Utils.sol";
 import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
+import {ForwardingTableFixture} from "@test/helpers/ForwardingTableFixture.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 
 abstract contract RegistrationTestBase is OxidePortalBase {
   uint256 internal constant G_X = 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798;
@@ -345,6 +347,12 @@ abstract contract RegistrationTestBase is OxidePortalBase {
       true,
       forwardingTable
     );
+  }
+
+  function _listInTable(address token) internal {
+    IOxidePortal tokenPortal = IOxidePortal(address(_buildPortal(token)));
+    vm.prank(OWNER);
+    forwardingTable.setRow(token, tokenPortal, ForwardingTableFixture.standardIntents());
   }
 
   function _deployAndFund(bytes memory registrationData, uint256 amount) internal returns (SIPABase sipa) {

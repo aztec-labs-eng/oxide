@@ -28,6 +28,7 @@ library Errors {
   error RegistrationRouter__ZeroAmount();
   error RegistrationRouter__ZeroNameRegistry();
   error RegistrationSIPA__ZeroNameRegistry();
+  error RegistrationSIPA__BalanceBelowBeneficiaryFee(uint256 balance, uint256 beneficiaryFee);
   error RegistrationRouter__NoImplementationForTable(address table);
 
   error SIPAFactory__ZeroImplementation();

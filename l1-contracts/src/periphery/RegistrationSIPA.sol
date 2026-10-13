@@ -28,8 +28,11 @@ contract RegistrationSIPA is SIPABase {
     address settledToken = ThreePoolLib.swapToDai(token);
     (, uint256 fee, address beneficiary, bytes32 recipientCommitment,) =
       abi.decode(intentData, (bytes, uint256, address, bytes32, bytes32));
+    (,, uint128 beneficiaryFee,) = _args().table.rowFor(settledToken, INTENT());
+    uint256 balance = IERC20(settledToken).balanceOf(address(this));
+    require(balance >= beneficiaryFee, Errors.RegistrationSIPA__BalanceBelowBeneficiaryFee(balance, beneficiaryFee));
     IRegistrationController controller = IRegistrationController(NAME_REGISTRY.registrationController());
-    controller.register(settledToken, IERC20(settledToken).balanceOf(address(this)), intentData, proofs);
+    controller.register(settledToken, balance - beneficiaryFee, intentData, proofs);
     return Routing({token: settledToken, feeRecipient: beneficiary, fee: fee, remainderRecipient: recipientCommitment});
   }
 }
