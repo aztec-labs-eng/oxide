@@ -176,6 +176,8 @@ export class SourceRunner {
         // Automine does not prove, so a narrow proof window would prune the unproven blocks that the seed adds.
         aztecProofSubmissionEpochs: 16,
       },
+      // The host's L1 can already have the ETH/USD feed that its own relayers read.
+      keepPriceFeed: true,
     });
     this.nodeRunning = true;
     const { deployL1ContractsValues } = this.rollup.context;
