@@ -86,8 +86,7 @@ describe('migration_source_runner', () => {
         {
           l1RpcUrl: anvil.rpcUrl,
           l1ChainId: String(foundry.id),
-          portals: ['usdc'],
-          underlyings: { usdc: usdcAddress.toLowerCase() },
+          portals: [{ label: 'usdc', underlying: usdcAddress.toLowerCase() }],
         },
         CALL_TIMEOUT,
       );

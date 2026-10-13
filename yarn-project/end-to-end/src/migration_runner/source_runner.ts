@@ -162,13 +162,9 @@ export class SourceRunner {
     });
   }
 
-  async start({ l1RpcUrl, l1ChainId, portals, underlyings = {} }: Params<'start'>): Promise<Result<'start'>> {
+  async start({ l1RpcUrl, l1ChainId, portals }: Params<'start'>): Promise<Result<'start'>> {
     if (this.rollup) {
       throw new Error('The source is already started');
-    }
-    const unknown = Object.keys(underlyings).filter(label => !portals.includes(label));
-    if (unknown.length > 0) {
-      throw new Error(`underlyings names ${unknown.join(', ')}, which start does not deploy`);
     }
     this.l1RpcUrl = l1RpcUrl;
     this.rollup = await RollupSetup.create({
@@ -190,9 +186,8 @@ export class SourceRunner {
     this.nodeRpc = await startAztecNodeRpcServer(this.rollup);
     const factory = new PortalFactory(this.rollup);
     const entries = [];
-    for (const label of portals) {
+    for (const { label, underlying } of portals) {
       logger.info(`Deploying source portal ${label}`);
-      const underlying = underlyings[label];
       const token = underlying === undefined ? undefined : await this.becomeMinterOf(underlying);
       const portal = await factory.deployPortal({ mintAmount: PORTAL_MINT, token });
       this.portals.set(label, portal);
