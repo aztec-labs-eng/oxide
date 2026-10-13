@@ -91,6 +91,12 @@ pub global MAX_NONCE: u32 = 1_000_000;
 /// RFC 9380 domain separation tag for the SIPA v2 resolution index hashed to BN254 G1.
 pub global DST_INDEX: [u8; 36] = "SIPA-V2-BN254G1_XMD:SHA-256_SVDW_RO_".as_bytes();
 
+/// RFC 9380 domain separation tag for the SIPA v2 DLEQ Fiat-Shamir challenge.
+pub global DST_DLEQ: [u8; 38] = "SIPA-V2-DLEQ-CHALLENGE_XMD:SHA-256_RO_".as_bytes();
+
+/// Label prefixed to the DLEQ proof context in the RFC 6979 nonce digest.
+pub global DLEQ_NONCE_LABEL: [u8; 21] = "SIPA-V2-DLEQ-NONCE-v1".as_bytes();
+
 // secp256k1 curve parameters, each split big-endian into two u128 limbs.
 // n (order) = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE BAAEDCE6AF48A03BBFD25E8CD0364141
 pub global K1_N_HI: u128 = 0xfffffffffffffffffffffffffffffffe;
