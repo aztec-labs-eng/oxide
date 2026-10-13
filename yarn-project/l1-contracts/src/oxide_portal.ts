@@ -239,7 +239,7 @@ export class OxidePortalContract {
     // inclusion runs the tx out of gas — pad the estimate by half.
     const args = [recipientCommitment.toString(), amount] as const;
     const contract = this.getWriteContract();
-    const gas = ((await contract.estimateGas.deposit(args, { account: this.writeClient().account })) * 3n) / 2n;
+    const gas = padded(await contract.estimateGas.deposit(args, { account: this.writeClient().account }));
     const base = await this.writeToPortal(cw => cw.deposit(args, { gas }), options);
     const event = base.receipt ? OxidePortalContract.parseDepositEvent(base.receipt, this.address) : undefined;
     return { ...base, event };
@@ -262,30 +262,28 @@ export class OxidePortalContract {
     teeSignature: Signature,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
-    return await this.writeToPortal(
-      cw =>
-        cw.withdraw([
-          {
-            content: {
-              executor: executor.toString(),
-              userPayloadHash: userPayloadHash.toString(),
-              amount,
-              proverTip,
-              randomness: randomness.toBigInt(),
-            },
-            userPayload: `0x${userPayload.toString('hex')}`,
-            relayerPayload: `0x${relayerPayload.toString('hex')}`,
-            epochNumber: BigInt(epochNumber),
-            numCheckpointsInEpoch,
-            leafIndex,
-            path: siblingPath.map(p => p.toString()),
-            checkpointNumber: BigInt(checkpointNumber),
-            withdrawalId: withdrawalId.toString(),
-            teeSignature: teeSignature.toString(),
-          },
-        ]),
-      options,
-    );
+    const args = [
+      {
+        content: {
+          executor: executor.toString(),
+          userPayloadHash: userPayloadHash.toString(),
+          amount,
+          proverTip,
+          randomness: randomness.toBigInt(),
+        },
+        userPayload: `0x${userPayload.toString('hex')}`,
+        relayerPayload: `0x${relayerPayload.toString('hex')}`,
+        epochNumber: BigInt(epochNumber),
+        numCheckpointsInEpoch,
+        leafIndex,
+        path: siblingPath.map(p => p.toString()),
+        checkpointNumber: BigInt(checkpointNumber),
+        withdrawalId: withdrawalId.toString(),
+        teeSignature: teeSignature.toString(),
+      },
+    ] as const;
+    const gas = await this.executorCallGas(c => c.estimateGas.withdraw(args, { account: this.writeClient().account }));
+    return await this.writeToPortal(cw => cw.withdraw(args, { gas }), options);
   }
 
   async refundFrozenNotes(
@@ -296,19 +294,19 @@ export class OxidePortalContract {
     teeSignature: Signature,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
-    return await this.writeToPortal(
-      cw =>
-        cw.refundFrozenNotes([
-          {
-            ...encodeExecutorCall(executorCall),
-            amount,
-            nullifiers: nullifiers.map(n => n.toString()),
-            proof: `0x${proof.toString('hex')}`,
-            teeSignature: teeSignature.toString(),
-          },
-        ]),
-      options,
+    const args = [
+      {
+        ...encodeExecutorCall(executorCall),
+        amount,
+        nullifiers: nullifiers.map(n => n.toString()),
+        proof: `0x${proof.toString('hex')}`,
+        teeSignature: teeSignature.toString(),
+      },
+    ] as const;
+    const gas = await this.executorCallGas(c =>
+      c.estimateGas.refundFrozenNotes(args, { account: this.writeClient().account }),
     );
+    return await this.writeToPortal(cw => cw.refundFrozenNotes(args, { gas }), options);
   }
 
   async refundFrozenDeposit(
@@ -319,19 +317,19 @@ export class OxidePortalContract {
     teeSignature: Signature,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
-    return await this.writeToPortal(
-      cw =>
-        cw.refundFrozenDeposit([
-          {
-            ...encodeExecutorCall(executorCall),
-            amount,
-            siloedNullifier: siloedNullifier.toString(),
-            proof: `0x${proof.toString('hex')}`,
-            teeSignature: teeSignature.toString(),
-          },
-        ]),
-      options,
+    const args = [
+      {
+        ...encodeExecutorCall(executorCall),
+        amount,
+        siloedNullifier: siloedNullifier.toString(),
+        proof: `0x${proof.toString('hex')}`,
+        teeSignature: teeSignature.toString(),
+      },
+    ] as const;
+    const gas = await this.executorCallGas(c =>
+      c.estimateGas.refundFrozenDeposit(args, { account: this.writeClient().account }),
     );
+    return await this.writeToPortal(cw => cw.refundFrozenDeposit(args, { gas }), options);
   }
 
   async refundUnprocessedDeposit(
@@ -344,21 +342,21 @@ export class OxidePortalContract {
     teeSignature: Signature,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
-    return await this.writeToPortal(
-      cw =>
-        cw.refundUnprocessedDeposit([
-          {
-            ...encodeExecutorCall(executorCall),
-            amount,
-            siloedNullifier: siloedNullifier.toString(),
-            messageHash: messageHash.toString(),
-            messageLeafIndex,
-            proof: `0x${proof.toString('hex')}`,
-            teeSignature: teeSignature.toString(),
-          },
-        ]),
-      options,
+    const args = [
+      {
+        ...encodeExecutorCall(executorCall),
+        amount,
+        siloedNullifier: siloedNullifier.toString(),
+        messageHash: messageHash.toString(),
+        messageLeafIndex,
+        proof: `0x${proof.toString('hex')}`,
+        teeSignature: teeSignature.toString(),
+      },
+    ] as const;
+    const gas = await this.executorCallGas(c =>
+      c.estimateGas.refundUnprocessedDeposit(args, { account: this.writeClient().account }),
     );
+    return await this.writeToPortal(cw => cw.refundUnprocessedDeposit(args, { gas }), options);
   }
 
   async claimProverTips(
@@ -420,6 +418,17 @@ export class OxidePortalContract {
     return this.client;
   }
 
+  /**
+   * The gas limit for a call that runs an executor. An executor can use more gas at a higher gas price: the withdrawal
+   * subsidy reads its price feed and pays only above its start price. A node can estimate at gas price 0, so the
+   * estimate can miss that gas. Pad it by half.
+   */
+  private async executorCallGas(
+    estimate: (contract: ReturnType<OxidePortalContract['getWriteContract']>) => Promise<bigint>,
+  ): Promise<bigint> {
+    return padded(await estimate(this.getWriteContract()));
+  }
+
   private async writeToPortal(
     func: (contractWrite: ReturnType<OxidePortalContract['getWriteContract']>['write']) => Promise<Hex>,
     options: WriteOptions = {},
@@ -427,6 +436,11 @@ export class OxidePortalContract {
     const txHash = await func(this.getWriteContract().write);
     return maybeWaitForReceipt(this.writeClient(), txHash, options);
   }
+}
+
+/** The gas estimate plus half. viem sends with its raw estimate, which cannot see gas that inclusion adds. */
+function padded(estimate: bigint): bigint {
+  return (estimate * 3n) / 2n;
 }
 
 function toProverClaimArgs(c: ProverClaimArgs) {
