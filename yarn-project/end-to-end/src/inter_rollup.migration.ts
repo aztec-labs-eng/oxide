@@ -208,12 +208,7 @@ describe.each(SOURCES)('migration from $id', source => {
       operationExecutor = (await deployOperationExecutor(l1Client)).toString() as Address;
       // The source runner reinstalled the shared ETH/USD feed. At this price every production payout clears the floor.
       await setEthUsdPrice(dest, FLOOR_CLEARING_ETH_USD);
-      // One worker for each destination portal. The portals are entries of one label and share one broadcaster. Each
-      // worker names its underlying as its manifest token: a worker watches only its manifest token's deposit tokens,
-      // so a worker that names DAI would not sweep a sUSDS SIPA. Each worker also accepts only operations that pay out
-      // in its manifest token. A recovery pays out in its portal's underlying, so only the worker of that underlying
-      // stores the recovery. If every worker accepted every underlying, each worker would store every recovery, one
-      // worker would run it, and the store of the other worker would never show it as executed.
+      // One worker for each destination portal. The portals are entries of one label and share one broadcaster.
       const { broadcaster, portals } = destinations.deployment;
       const [pinned, ...others] = portals.map(d =>
         relayerDeploymentFor(d.portal, dest, {
