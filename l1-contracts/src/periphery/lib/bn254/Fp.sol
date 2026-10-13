@@ -7,6 +7,11 @@ uint256 constant R = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f
 error ModExpFailed();
 error UnsupportedFrobeniusPower();
 error InverseOfZero();
+error NonCanonicalInput(uint256 value);
+
+function requireCanonicalFr(uint256 value) pure {
+  if (value >= R) revert NonCanonicalInput(value);
+}
 
 library Fp {
   function inv(uint256 a) internal view returns (uint256 result) {
