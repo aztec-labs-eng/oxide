@@ -27,6 +27,7 @@ A domain fixture takes a `RollupSetup` and gives handles. It does not extend `Ro
 | `resolver/` | `name_resolution.ts` (the resolver stack and its operator) |
 | `deposit/` | `deposit_l1.ts` (a portal with its deposit path, and SIPA helpers) |
 | `migration/` | `metadata_migration.ts` (two rollups on one anvil for the metadata migration suites) |
+| `inter_rollup/` | The destination side of the inter-rollup migration tests (`inter_rollup.migration.ts`): `source_process.ts` (a source runner from its pinned artifact), `cutover.ts` (the shared Registry switch and the portal reads), `destinations.ts` (the destination portal for each underlying), `migration_step.ts` (named steps for failures) |
 | `bench/` | `instrumented_node_client.ts` (node RPC counters for the benchmark) |
 | root | `relayer_harness.ts`, `aztec_node_rpc.ts`, `deposit_periphery.ts` (the relayer harness), `withdrawal_relayer.ts` (a production relayer that settles the withdrawals of one portal), `gas_ladder.ts` (the gas ladder), `l1_fee_env.ts` (the jest setup file), `fixtures/` |
 

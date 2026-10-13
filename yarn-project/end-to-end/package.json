@@ -8,6 +8,7 @@
     "lint": "../node_modules/.bin/eslint --cache ./src",
     "lint:fix": "../node_modules/.bin/eslint --cache --fix ./src",
     "test:e2e": "LOG_LEVEL=${LOG_LEVEL:-info} NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --testTimeout=300000 --runInBand --forceExit",
+    "test:migration": "LOG_LEVEL=${LOG_LEVEL:-info} NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --testRegex='./src/.*\\.migration\\.ts$' --testTimeout=2400000 --runInBand --verbose --forceExit",
     "test:bench": "LOG_LEVEL=${LOG_LEVEL:-info} NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --testRegex='./src/.*\\.bench\\.ts$' --testTimeout=10800000 --runInBand --forceExit"
   },
   "dependencies": {

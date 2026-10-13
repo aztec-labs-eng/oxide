@@ -247,6 +247,7 @@ export class PortalFactory {
     subsidyBudget = 0n,
     sipaFactory,
     priceFeed,
+    registry,
   }: {
     /** Index in the upstream `accounts[]` of the L2 account that deploys the portal contract. Defaults to 0. */
     deployerIndex?: number;
@@ -288,10 +289,20 @@ export class PortalFactory {
     sipaFactory?: EthAddress;
     /** ETH/USD feed the portal's subsidies price gas against. Defaults to the rollup setup's feed. */
     priceFeed?: EthAddress;
+    /**
+     * The Aztec Registry that the portal and its TeeRegistry bind to. Defaults to the rollup setup's registry. A
+     * migration suite names the Registry that an older rollup shares with this one.
+     */
+    registry?: EthAddress;
   } = {}): Promise<Portal> {
     if (versionPortal && existingSigner) {
       throw new Error(
         'A portal deployed into an existing version uses the signer of that version, so it takes no signer.',
+      );
+    }
+    if (versionPortal && registry) {
+      throw new Error(
+        'A portal deployed into an existing version uses the Registry of that version, so it takes no Registry.',
       );
     }
     const { context } = this.rollupSetup;
@@ -312,7 +323,9 @@ export class PortalFactory {
       token = await deployTestToken(l1Client, { mintAmount, logger });
     }
 
-    const version = versionPortal ? this.versions.get(versionPortal) : await this.deployVersion(existingSigner);
+    const version = versionPortal
+      ? this.versions.get(versionPortal)
+      : await this.deployVersion(existingSigner, registry);
     if (!version) {
       throw new Error('The version portal was not deployed by this PortalFactory.');
     }
@@ -423,11 +436,11 @@ export class PortalFactory {
   }
 
   /** Deploys what every portal of a new version shares, and keeps the TEE key unregistered for its first portal. */
-  private async deployVersion(existingSigner?: LocalEnclave): Promise<PortalVersion> {
+  private async deployVersion(existingSigner?: LocalEnclave, registry?: EthAddress): Promise<PortalVersion> {
     const { context } = this.rollupSetup;
     const { logger } = context;
     const { l1Client, rollupVersion } = context.deployL1ContractsValues;
-    const { registryAddress } = context.deployL1ContractsValues.l1ContractAddresses;
+    const registryAddress = registry ?? context.deployL1ContractsValues.l1ContractAddresses.registryAddress;
 
     // Build a draft signer first — we only need its keys to mint a fixture pinned to them; the
     // real portal domain isn't known until the portal + L2 contract exist. `withPortalLink`
