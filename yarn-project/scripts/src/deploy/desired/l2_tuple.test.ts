@@ -1,5 +1,5 @@
 import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
-import { BatchCall } from '@aztec-labs/aztec.js/contracts';
+import { BatchCall, Contract } from '@aztec-labs/aztec.js/contracts';
 import type { Wallet } from '@aztec-labs/aztec.js/wallet';
 import { UPDATES_VALUE_SIZE } from '@aztec-labs/constants';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
@@ -80,20 +80,6 @@ async function fixture(tuple?: L2Tuple) {
     getContract: address => Promise.resolve(live.get(address.toString())),
     getPublicStorageAt: (_block, _address, slot) => Promise.resolve(registryStorage.get(slot.toString()) ?? Fr.ZERO),
   };
-  jest.spyOn(OxideTokenContract, 'deploy').mockImplementation((...args) => {
-    const method = originalTokenDeploy(...args);
-    jest.spyOn(method, 'register').mockImplementation(() =>
-      Promise.resolve({
-        methods: {
-          // eslint-disable-next-line camelcase
-          lock_update_delay: () => ({}),
-          // eslint-disable-next-line camelcase
-          store_immutables: () => ({ simulate: () => Promise.resolve() }),
-        },
-      } as never),
-    );
-    return method;
-  });
   // The batch is the publish and the lock in one tx.
   jest.spyOn(BatchCall.prototype, 'send').mockImplementation(async function (this: BatchCall) {
     sends.token++;
@@ -106,9 +92,11 @@ async function fixture(tuple?: L2Tuple) {
     }
     return {} as never;
   });
-  jest.spyOn(OxideTokenContract, 'at').mockImplementation(
+  // The token handles of the deploy, the registration, and the bindings all come from `Contract.at`.
+  jest.spyOn(Contract, 'at').mockImplementation(
     address =>
       ({
+        address,
         methods: {
           // eslint-disable-next-line camelcase
           store_immutables: () => ({ simulate: () => Promise.resolve() }),
