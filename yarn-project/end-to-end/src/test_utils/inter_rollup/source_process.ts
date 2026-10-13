@@ -88,7 +88,7 @@ export class SourceProcess {
 
   private static async artifact(source: SourceEntry, opts: SourceProcessOptions): Promise<UnpackedArtifact> {
     if (isFromCheckout(source)) {
-      throw new Error(`Source ${source.id}: the migration tests cannot run the self-migration yet`);
+      throw new Error(`Source ${source.id}: the migration tests cannot run a source from the checkout yet`);
     }
     const archive = await fetchArtifact(source, { baseUrl: opts.artifactBaseUrl, cacheDir: opts.cacheDir });
     return await unpackArtifact(source, archive, { cacheDir: opts.cacheDir });
