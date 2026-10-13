@@ -15,6 +15,7 @@ const contracts = [
   'FrozenDepositRelationsLib',
   'UnprocessedDepositRelationsLib',
   'NitroValidator',
+  'TeeRegistry',
   'PlainWithdrawalExecutor',
   'FirstProverProofSubmitter',
   'DepositSubsidy',
@@ -23,6 +24,7 @@ const contracts = [
   'WithdrawalSubsidy',
   'ProverSubsidy',
   'OxidePortal',
+  'PortalFactory',
   'NameRegistry',
   'AccountMetadataRegistry',
   'RegistrationController',
@@ -33,6 +35,7 @@ const contracts = [
   'UpdateMetadataSIPA',
   'AccountMetadataController',
   'SIPAFactory',
+  'ForwardingTable',
   'SIPAResolver',
   'OperationExecutor',
   'FPCFunderTestnet',
@@ -54,6 +57,7 @@ const contracts = [
   // Test fixtures the barrel re-exports for end-to-end tests.
   'MockCertManager',
   'MockNitroValidator',
+  'MockRollup',
   'TestCertManager',
   'MockPortal',
   'MockLegacyDepositPool',
@@ -94,7 +98,7 @@ export function generateL1Abis(args: string[]): void {
   noArgs(args, 'generate_l1_abis');
   const l1 = path.join(root, 'l1-contracts');
   for (const dependency of [
-    'node_modules/@aztec/l1-artifacts/package.json',
+    'node_modules/@aztec-foundation/l1-artifacts/package.json',
     'node_modules/@openzeppelin/contracts/package.json',
     'node_modules/@account-abstraction/contracts/core/EntryPoint.sol',
     '.deps/nitro-validator/src/NitroValidator.sol',

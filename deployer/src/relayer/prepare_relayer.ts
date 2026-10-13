@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 
-import { AztecAddress } from '@aztec/aztec.js/addresses';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 
 import { address, bytes32, requireValue, root } from '../lib/commands.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';

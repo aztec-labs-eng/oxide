@@ -1,0 +1,16 @@
+{
+  "deployment": {
+    "rollupVersion": "4248422647",
+    "hostRelease": "PENDING_HOST_RELEASE_ID",
+    "teeAttestation": {
+      "certManager": {
+        "address": "0xdfe52FD98aa0Cc8Ce7778a2b00ac7B7Dc9595875",
+        "codeHash": "0xe23b3d90bcb469fdf386af43b4f92d6ce094548bbfe1d6e6175689b2739f5a64"
+      },
+      "nitroValidator": {
+        "address": "0x0119bC52a09Ac6e7998378BadC16D0e9A866Be56",
+        "codeHash": "0xc5ad057f0f0fab030d1bc48648556948b65ad2ab4155258b53c800f953a32c9c"
+      }
+    }
+  }
+}

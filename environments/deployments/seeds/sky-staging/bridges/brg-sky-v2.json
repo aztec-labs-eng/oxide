@@ -2,10 +2,11 @@
   "deployment": {
     "underlyingAddress": "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD",
     "underlyingCodeHash": "0xa55c01da656c715cec222ea8fbd63256eb3ca6cbb7236071f2bcbff927f6e35b",
+    "bridgeFactory": "bfc-v1",
     "rollupVersion": "4248422647",
+    "txAmountCap": "2583000000000000000000",
     "rate": "578703703703703703",
     "globalLimit": "50000000000000000000000",
-    "fpcFundingCut": "0",
     "withdrawalSubsidyEnabled": true,
     "withdrawalPriceFeedAddress": "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419",
     "withdrawalPriceFeedCodeHash": "0x4b79b5c8aee6da0f7b393e8b53e6265ef7320a1d16184c65bd3841b5aa3d700d",
@@ -34,16 +35,6 @@
       "fpcFunder": {
         "address": "0x37cD81C39Bf276ea7e1c6a416A254f688c70eAFb",
         "codeHash": "0xd70a53953047b2d01aa847f93f1c6ce1b4745d765519a6224f20d4cf56c4cbcd"
-      }
-    },
-    "teeAttestation": {
-      "certManager": {
-        "address": "0xdfe52FD98aa0Cc8Ce7778a2b00ac7B7Dc9595875",
-        "codeHash": "0xe23b3d90bcb469fdf386af43b4f92d6ce094548bbfe1d6e6175689b2739f5a64"
-      },
-      "nitroValidator": {
-        "address": "0x0119bC52a09Ac6e7998378BadC16D0e9A866Be56",
-        "codeHash": "0xc5ad057f0f0fab030d1bc48648556948b65ad2ab4155258b53c800f953a32c9c"
       }
     }
   },

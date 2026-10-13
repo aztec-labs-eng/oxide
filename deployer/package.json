@@ -16,14 +16,14 @@
     "typescript": "^5.9.0"
   },
   "dependencies": {
-    "@aztec/aztec.js": "5.2.0",
-    "@aztec/constants": "5.2.0",
-    "@aztec/ethereum": "5.2.0",
-    "@aztec/foundation": "5.2.0",
-    "@aztec/noir-contracts.js": "5.2.0",
-    "@aztec/stdlib": "5.2.0",
-    "@aztec/wallets": "5.2.0",
+    "@aztec-labs/aztec.js": "6.0.0-nightly.20261013",
+    "@aztec-labs/constants": "6.0.0-nightly.20261013",
+    "@aztec-labs/ethereum": "6.0.0-nightly.20261013",
+    "@aztec-labs/foundation": "6.0.0-nightly.20261013",
+    "@aztec-labs/noir-contracts.js": "6.0.0-nightly.20261013",
+    "@aztec-labs/stdlib": "6.0.0-nightly.20261013",
+    "@aztec-labs/wallets": "6.0.0-nightly.20261013",
     "tar": "7.5.22",
-    "viem": "npm:@aztec/viem@2.38.2"
+    "viem": "2.57.1"
   }
 }

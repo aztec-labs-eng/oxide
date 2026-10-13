@@ -1,22 +1,29 @@
-import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
-import { EthAddress } from '@aztec/aztec.js/addresses';
-import { Contract, getContractInstanceFromInstantiationParams } from '@aztec/aztec.js/contracts';
-import { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee';
-import { Fr } from '@aztec/aztec.js/fields';
-import { TxStatus } from '@aztec/aztec.js/tx';
-import { ContractInitializationStatus } from '@aztec/aztec.js/wallet';
-import { SPONSORED_FPC_SALT } from '@aztec/constants';
-import { SponsoredFPCContract } from '@aztec/noir-contracts.js/SponsoredFPC';
-import { type ContractInstanceWithAddress, getContractClassFromArtifact } from '@aztec/stdlib/contract';
-import { deriveMasterMessageSigningSecretKey } from '@aztec/stdlib/keys';
-import { EmbeddedWallet } from '@aztec/wallets/embedded';
+import { type NoirCompiledContract, loadContractArtifact } from '@aztec-labs/aztec.js/abi';
+import { BatchCall, Contract, getContractInstanceFromInstantiationParams } from '@aztec-labs/aztec.js/contracts';
+import { SponsoredFeePaymentMethod } from '@aztec-labs/aztec.js/fee';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { TxStatus } from '@aztec-labs/aztec.js/tx';
+import { SPONSORED_FPC_SALT } from '@aztec-labs/constants';
+import { SponsoredFPCContract } from '@aztec-labs/noir-contracts.js/SponsoredFPC';
+import { getContractClassFromArtifact } from '@aztec-labs/stdlib/contract';
+import { deriveMasterMessageSigningSecretKey } from '@aztec-labs/stdlib/keys';
+import { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 
 import { deploymentAztecNode } from '../lib/aztec_node.js';
 import { address, bytes32, noArgs, requireValue, root } from '../lib/commands.js';
+import { isTokenLocked } from './check_checkpointed_l2_token.js';
+import {
+  type TokenImmutables,
+  computeTokenImmutablesHash,
+  instanceRecord,
+  parseTokenImmutables,
+  predictTokenInstance,
+} from './token_immutables.js';
 
 function requiredEnv(name: string): string {
   const value = process.env[name];
@@ -30,38 +37,30 @@ function localNetwork(): boolean {
   return value === 'true' || value === '1';
 }
 
-function instanceRecord(instance: ContractInstanceWithAddress) {
-  return {
-    address: instance.address.toString(),
-    version: instance.version,
-    salt: instance.salt.toString(),
-    deployer: instance.deployer.toString(),
-    originalContractClassId: instance.originalContractClassId.toString(),
-    currentContractClassId: instance.currentContractClassId.toString(),
-    initializationHash: instance.initializationHash.toString(),
-    immutablesHash: instance.immutablesHash.toString(),
-    publicKeys: instance.publicKeys.toString(),
-  };
+// The token's immutables from the environment: the Portal the factory predicted, the factory's TeeRegistry, the
+// seed's token metadata, and the Portal's transaction cap as the note limit.
+function tokenImmutablesFromEnv(): TokenImmutables {
+  const decimals = requiredEnv('L2_TOKEN_DECIMALS');
+  requireValue(/^\d+$/.test(decimals), 'L2_TOKEN_DECIMALS must be an integer from 0 to 255');
+  return parseTokenImmutables({
+    portal: requiredEnv('L1_PORTAL_ADDRESS'),
+    teeRegistry: requiredEnv('TEE_REGISTRY_ADDRESS'),
+    name: requiredEnv('L2_TOKEN_NAME'),
+    symbol: requiredEnv('L2_TOKEN_SYMBOL'),
+    decimals: Number(decimals),
+    maxNoteAmount: requiredEnv('L2_TOKEN_MAX_NOTE_AMOUNT'),
+  });
 }
 
+// Publishes the bridge's OxideToken and locks its class-update delay, the port of publishOxideToken in
+// yarn-project/oxide-client/src/token.ts. The token's address commits to its immutables, so a rerun finds the same
+// token and only completes what an earlier run left out. It prints the token evidence once the published instance
+// and the locked delay are checkpointed.
 export async function deployL2Token(args: string[]): Promise<void> {
   noArgs(args, 'deploy_l2_token');
   const nodeUrl = requiredEnv('AZTEC_NODE_URL');
-  const portal = requiredEnv('L1_PORTAL_ADDRESS');
-  const name = requiredEnv('L2_TOKEN_NAME');
-  const symbol = requiredEnv('L2_TOKEN_SYMBOL');
-  const decimalText = requiredEnv('L2_TOKEN_DECIMALS');
-  const saltText = requiredEnv('L2_DEPLOYMENT_SALT');
+  const immutables = tokenImmutablesFromEnv();
   const local = localNetwork();
-
-  requireValue(address.test(portal), 'L1_PORTAL_ADDRESS must be a 20-byte hex address');
-  requireValue(bytes32.test(saltText), 'L2_DEPLOYMENT_SALT must be a 32-byte hex value');
-  requireValue(Buffer.byteLength(name, 'utf8') <= 31, 'L2_TOKEN_NAME must fit in 31 bytes');
-  requireValue(Buffer.byteLength(symbol, 'utf8') <= 31, 'L2_TOKEN_SYMBOL must fit in 31 bytes');
-  requireValue(
-    /^\d+$/.test(decimalText) && Number(decimalText) <= 255,
-    'L2_TOKEN_DECIMALS must be an integer from 0 to 255',
-  );
 
   const artifactFile = path.resolve(
     process.env.L2_TOKEN_ARTIFACT ?? path.join(root, 'dist/l2_token/artifacts/OxideToken.json'),
@@ -75,8 +74,9 @@ export async function deployL2Token(args: string[]): Promise<void> {
   const artifact = loadContractArtifact(compiled);
   requireValue(artifact.name === 'OxideToken', `Expected OxideToken artifact, found ${artifact.name}`);
   const classId = (await getContractClassFromArtifact(artifact)).id.toString();
-  const portalSlot = artifact.storageLayout.portal_address?.slot;
-  if (!portalSlot) throw new Error('OxideToken artifact has no portal_address storage slot');
+  const immutablesHash = await computeTokenImmutablesHash(immutables);
+  const predicted = await predictTokenInstance(classId, immutables);
+
   const node = deploymentAztecNode(nodeUrl);
   const nodeInfo = await node.getNodeInfo();
   requireValue(
@@ -98,110 +98,90 @@ export async function deployL2Token(args: string[]): Promise<void> {
       `Aztec node Rollup ${nodeInfo.l1ContractAddresses.rollupAddress} differs from ${expectedRollup}`,
     );
   }
-  // A checkpoint confirms the deployment on L1. Proving is a separate gate before
-  // irreversible bridge handoff, not a prerequisite for binding the Portal address.
+  // A checkpoint confirms the publication and the delay lock on L1. Proving is not a gate for the Portal.
   const requiredStatus = TxStatus.CHECKPOINTED;
-  const blockTag = 'checkpointed';
-  const requireExisting = process.env.AZTEC_REQUIRE_EXISTING_TOKEN ?? 'false';
-  requireValue(['true', 'false'].includes(requireExisting), 'AZTEC_REQUIRE_EXISTING_TOKEN must be true or false');
+  const timeoutSeconds = 1800;
 
-  async function verifyLiveToken(instance: ContractInstanceWithAddress, slot: Fr): Promise<void> {
-    const live = await node.getContract(instance.address, blockTag);
+  async function checkpointed(): Promise<boolean> {
+    const live = await node.getContract(predicted.address, 'checkpointed');
+    if (!live) return false;
     requireValue(
-      live && isDeepStrictEqual(instanceRecord(live), instanceRecord(instance)),
-      `Expected OxideToken instance is not published at ${requiredStatus} on this Aztec node`,
+      isDeepStrictEqual(instanceRecord(live), instanceRecord(predicted)),
+      `OxideToken at ${predicted.address} differs from the instance its immutables give`,
     );
-    const storedPortal = await node.getPublicStorageAt(blockTag, instance.address, slot);
-    requireValue(
-      storedPortal.equals(EthAddress.fromString(portal).toField()),
-      `OxideToken at ${instance.address} has a different Portal address at ${requiredStatus}`,
-    );
+    return await isTokenLocked(node, predicted.address, 'checkpointed');
   }
 
   const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: !local } });
   try {
-    const deploy = Contract.deploy(
-      wallet,
-      artifact,
-      [EthAddress.fromString(portal), name, symbol, Number(decimalText)],
-      'constructor',
-      { salt: Fr.fromString(saltText), universalDeploy: true },
-    );
-    const instance = await deploy.getInstance();
-    const expectedToken = process.env.AZTEC_EXPECTED_TOKEN_ADDRESS;
-    if (expectedToken) {
-      requireValue(bytes32.test(expectedToken), 'AZTEC_EXPECTED_TOKEN_ADDRESS must be a 32-byte hex address');
-      requireValue(
-        instance.address.toString().toLowerCase() === expectedToken.toLowerCase(),
-        `Derived token ${instance.address} differs from the Portal binding ${expectedToken}`,
-      );
-    }
-    await deploy.register();
-    const existing = await wallet.getContractMetadata(instance.address);
-    requireValue(!existing.isContractUpdated, `Contract at ${instance.address} has been updated`);
-    if (existing.isContractPublished) {
-      requireValue(
-        existing.initializationStatus === ContractInitializationStatus.INITIALIZED,
-        `Contract at ${instance.address} is published but its initializer is not confirmed`,
-      );
-      await verifyLiveToken(instance, portalSlot);
-      console.log(
-        JSON.stringify({
-          action: 'reused',
-          address: instance.address.toString(),
-          portal,
-          salt: instance.salt.toString(),
-          classId,
-          verifiedAt: requiredStatus,
-        }),
-      );
-      return;
-    }
-
-    console.error(`OxideToken is absent at ${instance.address}; preparing deployment`);
-    requireValue(
-      requireExisting !== 'true',
-      `Portal is already initialized, but token ${instance.address} is not published on this Aztec node`,
-    );
-    const secretText = requiredEnv('AZTEC_DEPLOYER_SECRET');
-    requireValue(bytes32.test(secretText), 'AZTEC_DEPLOYER_SECRET must be a 32-byte hex value');
-    const secret = Fr.fromString(secretText);
-    const account = await wallet.createSchnorrInitializerlessAccount(
-      secret,
-      Fr.ZERO,
-      deriveMasterMessageSigningSecretKey(secret),
-    );
-
-    let fee;
-    if (local) {
-      const fpc = await getContractInstanceFromInstantiationParams(SponsoredFPCContract.artifact, {
-        salt: new Fr(SPONSORED_FPC_SALT),
-      });
-      await wallet.registerContract(fpc, SponsoredFPCContract.artifact);
-      fee = { paymentMethod: new SponsoredFeePaymentMethod(fpc.address) };
-    }
-
-    const { receipt } = await deploy.send({
-      from: account.address,
-      fee,
-      wait: { waitForStatus: requiredStatus, timeout: 1800 },
+    const publish = Contract.deploy(wallet, artifact, [], undefined, {
+      salt: Fr.ZERO,
+      immutablesHash,
+      universalDeploy: true,
     });
-    const published = await wallet.getContractMetadata(instance.address);
+    const instance = await publish.getInstance();
     requireValue(
-      published.isContractPublished && published.initializationStatus === ContractInitializationStatus.INITIALIZED,
-      `Deployment ${receipt.txHash} has not confirmed an initialized contract at ${instance.address}`,
+      isDeepStrictEqual(instanceRecord(instance), instanceRecord(predicted)),
+      `Derived token ${instance.address} differs from the token its immutables give ${predicted.address}`,
     );
-    await verifyLiveToken(instance, portalSlot);
+    const token = await publish.register();
+    const lockUpdateDelay = token.methods.lock_update_delay;
+    requireValue(lockUpdateDelay, 'OxideToken artifact has no lock_update_delay function');
+    const metadata = await wallet.getContractMetadata(instance.address);
+    requireValue(!metadata.isContractUpdated, `Contract at ${instance.address} has been updated`);
+    const published = metadata.isContractPublished;
+    const locked = published && (await isTokenLocked(node, instance.address, 'latest'));
+
+    let action = 'reused';
+    let txHash: string | undefined;
+    if (!locked) {
+      console.error(
+        published
+          ? `OxideToken at ${instance.address} has no locked update delay; locking it`
+          : `OxideToken is absent at ${instance.address}; publishing it and locking its update delay`,
+      );
+      const secretText = requiredEnv('AZTEC_DEPLOYER_SECRET');
+      requireValue(bytes32.test(secretText), 'AZTEC_DEPLOYER_SECRET must be a 32-byte hex value');
+      const secret = Fr.fromString(secretText);
+      const account = await wallet.createSchnorrInitializerlessAccount(
+        secret,
+        Fr.ZERO,
+        deriveMasterMessageSigningSecretKey(secret),
+      );
+      let fee;
+      if (local) {
+        const fpc = await getContractInstanceFromInstantiationParams(SponsoredFPCContract.artifact, {
+          salt: new Fr(SPONSORED_FPC_SALT),
+        });
+        await wallet.registerContract(fpc, SponsoredFPCContract.artifact);
+        fee = { paymentMethod: new SponsoredFeePaymentMethod(fpc.address) };
+      }
+      const lock = lockUpdateDelay();
+      const { receipt } = await (published ? lock : new BatchCall(wallet, [publish, lock])).send({
+        from: account.address,
+        fee,
+        wait: { waitForStatus: requiredStatus, timeout: timeoutSeconds },
+      });
+      action = published ? 'locked' : 'published';
+      txHash = receipt.txHash.toString();
+    }
+
+    // A run after an earlier one sent the transactions can see them before they are checkpointed.
+    const deadline = Date.now() + timeoutSeconds * 1000;
+    while (!(await checkpointed())) {
+      requireValue(Date.now() < deadline, `OxideToken at ${instance.address} is not locked at ${requiredStatus}`);
+      await sleep(12_000);
+    }
     console.log(
       JSON.stringify({
-        action: 'deployed',
+        action,
         address: instance.address.toString(),
-        portal,
-        salt: instance.salt.toString(),
         classId,
-        txHash: receipt.txHash.toString(),
-        txStatus: receipt.status,
+        immutables,
+        immutablesHash: immutablesHash.toString(),
+        locked: true,
         verifiedAt: requiredStatus,
+        ...(txHash === undefined ? {} : { txHash }),
       }),
     );
   } finally {

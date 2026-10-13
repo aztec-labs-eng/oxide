@@ -91,6 +91,7 @@ export function s3Store(bucket: string, environment: string): Store {
 }
 
 const directories: Record<UnitKind, string> = {
+  bridgeFactory: 'bridge-factory',
   bridge: 'bridge',
   channel: 'channel',
   fleet: 'fleet',
@@ -101,6 +102,7 @@ const directories: Record<UnitKind, string> = {
   entry: 'entry',
 };
 const kindNames: Record<UnitKind, string> = {
+  bridgeFactory: 'bridge factory',
   bridge: 'bridge',
   channel: 'channel',
   fleet: 'fleet',

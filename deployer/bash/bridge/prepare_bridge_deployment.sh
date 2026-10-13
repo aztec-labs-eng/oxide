@@ -6,18 +6,20 @@ cd "$(dirname "$0")/../../.."
 
 : "${BRIDGE_ID:?BRIDGE_ID is required}"
 : "${TARGET_ENVIRONMENT:?TARGET_ENVIRONMENT is required}"
+: "${BRIDGE_RELEASE_BUCKET:?BRIDGE_RELEASE_BUCKET is required to read the bridge factory}"
 
 [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]{0,14}[a-z0-9]$ ]] || {
   echo 'TARGET_ENVIRONMENT must be a 2-16 character lowercase DNS label' >&2
   exit 2
 }
 
-# prepare_bridge_inputs checks the bridge ID and reads environments/deployments/seeds/<environment>/bridges/<bridge ID>.json.
+# prepare_bridge_inputs checks the bridge ID, reads environments/deployments/seeds/<environment>/bridges/<bridge ID>.json
+# and the current revision of the seed's bridge factory, and asks its PortalFactory for the Portal address.
 output_dir="dist/bridge-deployment/$TARGET_ENVIRONMENT/$BRIDGE_ID"
 mkdir -p "$output_dir"
 
 node deployer/dist/cli.js prepare_bridge_inputs \
-  "$BRIDGE_ID" "$TARGET_ENVIRONMENT" "$output_dir/main.ethpvars" \
+  "$BRIDGE_ID" "$TARGET_ENVIRONMENT" "$output_dir/main.ethpvars" "$BRIDGE_RELEASE_BUCKET" \
   > "$output_dir/inputs.json"
 
 if [[ -n ${GITHUB_ENV:-} ]]; then
@@ -34,7 +36,7 @@ if [[ -n ${GITHUB_ENV:-} ]]; then
       BRIDGE_FPC_BENEFICIARY: .fpcBeneficiary,
       BRIDGE_CLAIM_FPC_CLASS_ID: .claimFpcClassId,
       BRIDGE_CLAIM_FPC_SALT: .claimFpcSalt,
-      L2_DEPLOYMENT_SALT: .l2TokenSalt
+      BRIDGE_FACTORY_ID: .bridgeFactoryId
     }
     | to_entries[]
     | if (.value | type == "string" and (test("[\r\n]") | not))

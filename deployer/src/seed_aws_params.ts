@@ -3,11 +3,11 @@
 import {
   getSchnorrAccountContractAddress,
   getSchnorrInitializerlessAccountContractAddress,
-} from '@aztec/accounts/schnorr';
-import { Fr } from '@aztec/aztec.js/fields';
-import { sha256 } from '@aztec/foundation/crypto/sha256';
-import { sha512ToGrumpkinScalar } from '@aztec/foundation/crypto/sha512';
-import { deriveMasterMessageSigningSecretKey } from '@aztec/stdlib/keys';
+} from '@aztec-labs/accounts/schnorr';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
+import { sha512ToGrumpkinScalar } from '@aztec-labs/foundation/crypto/sha512';
+import { deriveMasterMessageSigningSecretKey } from '@aztec-labs/stdlib/keys';
 
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';

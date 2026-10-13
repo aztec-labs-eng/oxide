@@ -4,10 +4,20 @@ import { deployEnvironment, environmentName } from './environment.js';
 // One grammar for every unit ID: a lowercase DNS label, such as brg-v8 or brg-sky-v3.
 // The environment is not part of an ID; tooling combines the two wherever uniqueness needs both (see unitScope).
 // Terraform, shell and the registrar carry literal copies of this grammar, checked by test_unit_id.
-export type UnitKind = 'bridge' | 'channel' | 'fleet' | 'relayer' | 'accounts' | 'nameCore' | 'operator' | 'entry';
+export type UnitKind =
+  | 'bridgeFactory'
+  | 'bridge'
+  | 'channel'
+  | 'fleet'
+  | 'relayer'
+  | 'accounts'
+  | 'nameCore'
+  | 'operator'
+  | 'entry';
 
 // Default prefixes for the coordinated deployment workflow; callers may choose any valid ID.
 export const unitPrefix: Record<UnitKind, string> = {
+  bridgeFactory: 'bfc',
   bridge: 'brg',
   channel: 'chn',
   fleet: 'flt',

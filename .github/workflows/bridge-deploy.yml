@@ -75,9 +75,11 @@ jobs:
       - name: Build deployment tools
         run: corepack yarn deploy:build
 
+      # The seed's bridge factory must be published: the inputs read its record and ask its PortalFactory for the
+      # Portal address.
       - name: Prepare bridge inputs
         run: |
-          source deployer/bash/shared/load_deploy_env.sh \
+          source deployer/bash/shared/load_deploy_env.sh BRIDGE_RELEASE_BUCKET=RELEASE_BUCKET \
             PORTAL_OWNER BRIDGE_CLAIM_FPC_CLASS_ID BRIDGE_CLAIM_FPC_PASSWORD L1_RPC_URL
           bash deployer/bash/bridge/prepare_bridge_deployment.sh
 
@@ -109,7 +111,7 @@ jobs:
           corepack yarn deploy publish_seed "$BRIDGE_ID" "$BRIDGE_RELEASE_BUCKET" "$BRIDGE_SEED_SHA256" \
             > "$BRIDGE_OUTPUT_DIR/seed-ref.json"
 
-      - name: Deploy bridge and bind token
+      - name: Publish token, deploy Portal and periphery
         env:
           NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
         run: |
@@ -131,6 +133,7 @@ jobs:
             ${{ env.BRIDGE_OUTPUT_DIR }}/bridge.json
             ${{ env.BRIDGE_OUTPUT_DIR }}/bridge-ref.json
             ${{ env.BRIDGE_OUTPUT_DIR }}/seed-ref.json
+            ${{ env.BRIDGE_OUTPUT_DIR }}/bridge-factory-ref.json
             ${{ env.BRIDGE_OUTPUT_DIR }}/l2-artifact-ref.json
             ${{ env.BRIDGE_OUTPUT_DIR }}/portal-deployment.json
             ${{ env.BRIDGE_OUTPUT_DIR }}/deployment-plan.json

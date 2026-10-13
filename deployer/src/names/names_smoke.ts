@@ -1,8 +1,8 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { getPublicEvents } from '@aztec/aztec.js/events';
-import { BlockNumber } from '@aztec/foundation/branded-types';
-import { type EventMetadataDefinition, EventSelector, FunctionSelector } from '@aztec/stdlib/abi';
-import { type Tx, TxExecutionResult, TxHash, TxStatus } from '@aztec/stdlib/tx';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { getPublicEvents } from '@aztec-labs/aztec.js/events';
+import { BlockNumber } from '@aztec-labs/foundation/branded-types';
+import { type EventMetadataDefinition, EventSelector, FunctionSelector } from '@aztec-labs/stdlib/abi';
+import { type Tx, TxExecutionResult, TxHash, TxStatus } from '@aztec-labs/stdlib/tx';
 
 import { generateKeyPairSync } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';

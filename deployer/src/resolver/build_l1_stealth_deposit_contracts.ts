@@ -7,8 +7,8 @@ export function buildL1StealthDepositContracts(args: string[]): void {
   noArgs(args, 'build_l1_stealth_deposit_contracts');
   const l1 = path.join(root, 'l1-contracts');
   requireValue(
-    existsSync(path.join(l1, 'node_modules/@aztec/l1-artifacts/package.json')),
-    'Missing @aztec/l1-artifacts; run setup_l1_dependencies first',
+    existsSync(path.join(l1, 'node_modules/@aztec-foundation/l1-artifacts/package.json')),
+    'Missing @aztec-foundation/l1-artifacts; run setup_l1_dependencies first',
   );
   requireValue(
     existsSync(path.join(l1, 'node_modules/@openzeppelin/contracts/package.json')),

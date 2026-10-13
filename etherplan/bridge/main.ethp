@@ -15,52 +15,80 @@ resource "external" "underlying" {
   code_hash = var.underlyingCodeHash
 }
 
-resource "contract" "certManager" {
-  enabled = !var.teeAttestationPinned
-  artifact = "../../dist/l1_contracts/artifacts/CertManager.sol/CertManager.json"
-  source = "src/core/lib/CertManager.sol"
-  name = "CertManager"
-  salt = derive
-  args = []
+# Bridge factory: its contracts are deployed by the bridge factory project and pinned here by their recorded code.
+
+resource "external" "teeRegistry" {
+  address = var.teeRegistryAddress
+  code_hash = var.teeRegistryCodeHash
 }
 
-resource "contract" "nitroValidator" {
-  enabled = !var.teeAttestationPinned
-  artifact = "../../dist/l1_contracts/artifacts/NitroValidator.sol/NitroValidator.json"
-  source = "src/core/lib/NitroValidator.sol"
-  name = "NitroValidator"
-  salt = derive
-  args = [contracts.certManager.address]
-  after = [contracts.certManager]
-}
-
-resource "check" "nitroValidatorState" {
-  target = contracts.nitroValidator
-  certManager = contracts.certManager.address
-}
-
-# A seed can pin an already-deployed CertManager and NitroValidator; the Portal then uses them instead of its own.
-resource "external" "teeCertManager" {
-  enabled = var.teeAttestationPinned
-  address = var.teeCertManagerAddress
-  code_hash = var.teeCertManagerCodeHash
-}
-
-resource "external" "teeNitroValidator" {
-  enabled = var.teeAttestationPinned
-  address = var.teeNitroValidatorAddress
-  code_hash = var.teeNitroValidatorCodeHash
+resource "external" "portalFactory" {
+  address = var.portalFactoryAddress
+  code_hash = var.portalFactoryCodeHash
   abi = [
-    { type = "function", name = "certManager", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "TEE_REGISTRY", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "REGISTRY", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "ROLLUP_VERSION", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint256" }] },
+    { type = "function", name = "FROZEN_NOTES_REFUND_VERIFIER", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "FROZEN_DEPOSIT_REFUND_VERIFIER", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "UNPROCESSED_DEPOSIT_REFUND_VERIFIER", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
   ]
 }
 
-resource "check" "teeNitroValidatorState" {
-  target = externals.teeNitroValidator
-  certManager = externals.teeCertManager.address
+resource "check" "portalFactoryState" {
+  target = externals.portalFactory
+  TEE_REGISTRY = externals.teeRegistry.address
+  REGISTRY = externals.registry.address
+  ROLLUP_VERSION = var.rollupVersion
+  FROZEN_NOTES_REFUND_VERIFIER = var.frozenNotesRefundVerifier
+  FROZEN_DEPOSIT_REFUND_VERIFIER = var.frozenDepositRefundVerifier
+  UNPROCESSED_DEPOSIT_REFUND_VERIFIER = var.unprocessedDepositRefundVerifier
 }
 
-# Portal
+# Portal: the owner deploys it through the PortalFactory before this project applies (deploy_portal.sh), because a
+# call can target only a contract of this project. Its immutables differ for each bridge, so no code hash is pinned;
+# these checks read every immutable instead. The deploy script proves with the factory's PortalDeployed log that the
+# factory created it at the address that predictPortalAddress gives.
+
+resource "external" "oxidePortal" {
+  address = var.portal
+  abi = [
+    { type = "function", name = "UNDERLYING", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "REGISTRY", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "ROLLUP", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "INBOX", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "OUTBOX", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "ROLLUP_VERSION", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint256" }] },
+    { type = "function", name = "TEE_REGISTRY", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "FROZEN_NOTES_REFUND_VERIFIER", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "FROZEN_DEPOSIT_REFUND_VERIFIER", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "UNPROCESSED_DEPOSIT_REFUND_VERIFIER", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "L2_TOKEN", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "bytes32" }] },
+    { type = "function", name = "TX_AMOUNT_CAP", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint128" }] },
+    { type = "function", name = "RATE", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint256" }] },
+    { type = "function", name = "GLOBAL_LIMIT", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint256" }] },
+  ]
+}
+
+resource "check" "oxidePortalState" {
+  target = externals.oxidePortal
+  UNDERLYING = externals.underlying.address
+  REGISTRY = externals.registry.address
+  ROLLUP = var.rollup
+  INBOX = var.inbox
+  OUTBOX = var.outbox
+  ROLLUP_VERSION = var.rollupVersion
+  TEE_REGISTRY = externals.teeRegistry.address
+  FROZEN_NOTES_REFUND_VERIFIER = var.frozenNotesRefundVerifier
+  FROZEN_DEPOSIT_REFUND_VERIFIER = var.frozenDepositRefundVerifier
+  UNPROCESSED_DEPOSIT_REFUND_VERIFIER = var.unprocessedDepositRefundVerifier
+  L2_TOKEN = var.l2Token
+  TX_AMOUNT_CAP = var.txAmountCap
+  RATE = var.rate
+  GLOBAL_LIMIT = var.globalLimit
+}
+
+# FPC funding: the Portal does not bind the funder, so a new bridge revision may replace it.
 
 resource "contract" "fpcFunder" {
   enabled = var.executorKind == "plain"
@@ -90,53 +118,6 @@ resource "check" "fpcFunderDaiState" {
   ETH_USD_FEED = externals.withdrawalPriceFeed.address
 }
 
-resource "contract" "oxidePortal" {
-  artifact = "../../dist/l1_contracts/artifacts/OxidePortal.sol/OxidePortal.json"
-  source = "src/core/OxidePortal.sol"
-  name = "OxidePortal"
-  salt = derive
-  args = [
-    var.owner,
-    [var.executorKind == "sky" ? externals.skyFpcFunder.address : contracts.fpcFunder.address, var.fpcFundingCut],
-    var.teeAttestationPinned ? externals.teeCertManager.address : contracts.certManager.address,
-    var.teeAttestationPinned ? externals.teeNitroValidator.address : contracts.nitroValidator.address,
-    externals.underlying.address,
-    externals.registry.address,
-    var.rollupVersion,
-    [contracts.frozenNotesVerifier.address, contracts.frozenDepositVerifier.address, contracts.unprocessedDepositVerifier.address],
-    var.rate,
-    var.globalLimit,
-  ]
-  after = [
-    var.executorKind == "sky" ? externals.skyFpcFunder : contracts.fpcFunder,
-    var.teeAttestationPinned ? externals.teeCertManager : contracts.certManager,
-    var.teeAttestationPinned ? externals.teeNitroValidator : contracts.nitroValidator,
-    contracts.frozenNotesVerifier,
-    contracts.frozenDepositVerifier,
-    contracts.unprocessedDepositVerifier,
-  ]
-}
-
-resource "check" "oxidePortalState" {
-  target = contracts.oxidePortal
-  owner = var.portalOwnerRenounced ? "0x0000000000000000000000000000000000000000" : var.owner
-  UNDERLYING = externals.underlying.address
-  REGISTRY = externals.registry.address
-  ROLLUP = var.rollup
-  INBOX = var.inbox
-  OUTBOX = var.outbox
-  ROLLUP_VERSION = var.rollupVersion
-  TEE_CERT_MANAGER = var.teeAttestationPinned ? externals.teeCertManager.address : contracts.certManager.address
-  TEE_NITRO_VALIDATOR = var.teeAttestationPinned ? externals.teeNitroValidator.address : contracts.nitroValidator.address
-  FROZEN_NOTES_REFUND_VERIFIER = contracts.frozenNotesVerifier.address
-  FROZEN_DEPOSIT_REFUND_VERIFIER = contracts.frozenDepositVerifier.address
-  UNPROCESSED_DEPOSIT_REFUND_VERIFIER = contracts.unprocessedDepositVerifier.address
-  FPC_FUNDER = var.executorKind == "sky" ? externals.skyFpcFunder.address : contracts.fpcFunder.address
-  FPC_FUNDING_CUT = var.fpcFundingCut
-  RATE = var.rate
-  GLOBAL_LIMIT = var.globalLimit
-}
-
 # Proof submission
 
 resource "contract" "firstProverProofSubmitter" {
@@ -144,14 +125,12 @@ resource "contract" "firstProverProofSubmitter" {
   source = "src/periphery/FirstProverProofSubmitter.sol"
   name = "FirstProverProofSubmitter"
   salt = derive
-  args = [var.rollup, contracts.oxidePortal.address]
-  after = [contracts.oxidePortal]
+  args = [var.rollup]
 }
 
 resource "check" "firstProverProofSubmitterState" {
   target = contracts.firstProverProofSubmitter
   ROLLUP = var.rollup
-  PORTAL = contracts.oxidePortal.address
 }
 
 # Withdrawal executor
@@ -161,12 +140,12 @@ resource "contract" "plainWithdrawalExecutor" {
   source = var.executorKind == "sky" ? "src/periphery/experiments/sky/SkyWithdrawalExecutor.sol" : "src/periphery/PlainWithdrawalExecutor.sol"
   name = var.executorKind == "sky" ? "SkyWithdrawalExecutor" : "PlainWithdrawalExecutor"
   salt = derive
-  args = var.executorKind == "sky" ? [contracts.oxidePortal.address, [externals.skyDai.address, externals.skyUsds.address, externals.skySUsds.address, externals.skyDaiUsds.address]] : [contracts.oxidePortal.address]
-  after = var.executorKind == "sky" ? [contracts.oxidePortal, externals.skyDai, externals.skyUsds, externals.skySUsds, externals.skyDaiUsds] : [contracts.oxidePortal]
+  args = var.executorKind == "sky" ? [externals.oxidePortal.address, [externals.skyDai.address, externals.skyUsds.address, externals.skySUsds.address, externals.skyDaiUsds.address]] : [externals.oxidePortal.address]
+  after = var.executorKind == "sky" ? [externals.oxidePortal, externals.skyDai, externals.skyUsds, externals.skySUsds, externals.skyDaiUsds] : [externals.oxidePortal]
 }
 
 resource "check" "plainWithdrawalExecutorState" {
   target = contracts.plainWithdrawalExecutor
-  PORTAL = contracts.oxidePortal.address
+  PORTAL = externals.oxidePortal.address
   ASSET = var.executorKind == "sky" ? externals.skyDai.address : externals.underlying.address
 }

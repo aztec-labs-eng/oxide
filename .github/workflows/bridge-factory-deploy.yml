@@ -1,0 +1,160 @@
+name: Deploy bridge factory
+
+on:
+  workflow_call:
+    outputs:
+      ref:
+        value: ${{ jobs.deploy.outputs.ref }}
+    inputs:
+      environment:
+        required: true
+        type: string
+      bridge_factory_id:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub deployment environment
+        required: true
+        type: environment
+      bridge_factory_id:
+        description: Bridge factory ID, for example bfc-v1; its seed is environments/deployments/seeds/<environment>/bridge-factories/<bridge_factory_id>.json
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: bridge-factory-deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  # The TeeRegistry accepts only the PCR0 of the seed's host release, for the life of the factory. The GitHub
+  # environment <environment>-pcr0-review has required reviewers: they compare the PCR0 in the seed's host release
+  # with a reproducible enclave build before they approve. This gate replaces the PCR0 approval transaction.
+  review:
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}-pcr0-review
+    timeout-minutes: 5
+    steps:
+      - name: Record the reviewed bridge factory
+        env:
+          TARGET_ENVIRONMENT: ${{ inputs.environment }}
+          BRIDGE_FACTORY_ID: ${{ inputs.bridge_factory_id }}
+        run: |
+          {
+            echo '### Bridge factory PCR0 review'
+            echo "Approved $BRIDGE_FACTORY_ID in $TARGET_ENVIRONMENT at ${GITHUB_SHA}."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    needs: [review]
+    outputs:
+      ref: ${{ steps.receipt.outputs.ref }}
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 120
+    env:
+      ETHERPLAN_REQUIRE_BACKEND: '1'
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      BRIDGE_FACTORY_ID: ${{ inputs.bridge_factory_id }}
+      UNIT_ID: ${{ inputs.bridge_factory_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.7.1
+
+      - name: Select the AWS region of the environment
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 21600
+
+      - name: Install Yarn dependencies
+        uses: ./.github/actions/setup-deployment-tools
+        with:
+          install-mode: full
+
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
+
+      - name: Prepare bridge factory inputs
+        run: |
+          source deployer/bash/shared/load_deploy_env.sh BRIDGE_FACTORY_RELEASE_BUCKET=RELEASE_BUCKET \
+            PORTAL_OWNER L1_RPC_URL
+          bash deployer/bash/bridge_factory/prepare_bridge_factory_deployment.sh
+
+      - name: Check Etherplan backend
+        env:
+          BRIDGE_ID: ${{ inputs.bridge_factory_id }}
+        run: bash deployer/bash/bridge/select_bridge_backend.sh
+
+      - parallel:
+          - name: Restore Aztec toolchain
+            uses: ./.github/actions/setup-aztec-toolchain
+            with:
+              install-node: "false"
+          - name: Set up L1 dependencies
+            uses: ./.github/actions/setup-l1-dependencies
+
+      - name: Restore compiled Noir artifacts
+        id: noir-build-cache
+        uses: ./.github/actions/restore-noir-build-cache
+        with:
+          save: "false"
+
+      - name: Publish immutable seed
+        run: |
+          source deployer/bash/shared/load_deploy_env.sh BRIDGE_FACTORY_RELEASE_BUCKET=RELEASE_BUCKET
+          corepack yarn deploy publish_bridge_factory_seed "$BRIDGE_FACTORY_ID" "$BRIDGE_FACTORY_RELEASE_BUCKET" \
+            "$BRIDGE_FACTORY_SEED_SHA256" > "$BRIDGE_FACTORY_OUTPUT_DIR/seed-ref.json"
+
+      - name: Deploy verifiers, TeeRegistry and PortalFactory
+        env:
+          NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
+        run: |
+          source deployer/bash/shared/load_deploy_env.sh BRIDGE_FACTORY_RELEASE_BUCKET=RELEASE_BUCKET \
+            L1_RPC_URL ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL \
+            ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_MAX_SPEND_WEI=BRIDGE_MAX_SPEND_WEI \
+            DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY
+          bash deployer/bash/bridge_factory/deploy_bridge_factory.sh
+
+      - name: Export bridge factory record
+        id: receipt
+        run: bash deployer/bash/shared/write_ref_output.sh "$BRIDGE_FACTORY_OUTPUT_DIR/bridge-factory-ref.json" ref
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bridge-factory-deployment-${{ env.BRIDGE_FACTORY_ID }}-${{ github.run_id }}
+          path: |
+            ${{ env.BRIDGE_FACTORY_OUTPUT_DIR }}/inputs.json
+            ${{ env.BRIDGE_FACTORY_OUTPUT_DIR }}/bridge-factory.json
+            ${{ env.BRIDGE_FACTORY_OUTPUT_DIR }}/bridge-factory-ref.json
+            ${{ env.BRIDGE_FACTORY_OUTPUT_DIR }}/seed-ref.json
+            ${{ env.BRIDGE_FACTORY_OUTPUT_DIR }}/deployment-plan.json
+            ${{ env.BRIDGE_FACTORY_OUTPUT_DIR }}/verified-plan.json
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bridge-factory-etherplan-plan-${{ github.run_id }}
+          path: etherplan/bridge-factory/.etherplan/${{ env.WORKSPACE }}/plan.json
+          if-no-files-found: ignore
+          include-hidden-files: true

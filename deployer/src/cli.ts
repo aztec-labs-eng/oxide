@@ -15,6 +15,14 @@ import { prepareBridgeInputs } from './bridge/prepare_bridge_inputs.js';
 import { publishL2TokenArtifact } from './bridge/publish_l2_token_artifact.js';
 import { publishSeed } from './bridge/publish_seed.js';
 import { runCmdWithBridgeParams } from './bridge/run_cmd_with_bridge_params.js';
+import {
+  checkBridgeFactoryPlan,
+  fetchBridgeFactory,
+  publishBridgeFactory,
+  publishBridgeFactorySeed,
+  writeBridgeFactoryCurrent,
+} from './bridge_factory/bridge_factory_receipt.js';
+import { prepareBridgeFactoryInputs } from './bridge_factory/prepare_bridge_factory_inputs.js';
 import { buildL1OperationExecutorContract } from './channel/build_l1_operation_executor_contract.js';
 import { buildL2Broadcaster } from './channel/build_l2_broadcaster.js';
 import { publishChannel } from './channel/publish_channel.js';
@@ -78,6 +86,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   seed_aws_params: seedAwsParams,
   run_cmd_with_bridge_params: runCmdWithBridgeParams,
   prepare_bridge_inputs: prepareBridgeInputs,
+  prepare_bridge_factory_inputs: prepareBridgeFactoryInputs,
   resolve_tee_host_ami: resolveTeeHostAmiCommand,
   build_bridge_l1_contracts: buildBridgeL1Contracts,
   build_l1_contracts: buildBridgeL1Contracts,
@@ -96,18 +105,21 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   build_tee_service_image: buildTeeServiceImage,
   check_contract_constants: checkContractConstants,
   check_bridge_plan: checkBridgePlan,
+  check_bridge_factory_plan: checkBridgeFactoryPlan,
   check_checkpointed_l2_token: checkCheckpointedL2Token,
   check_resolver_bootstrap: checkResolverBootstrap,
   check_operator_runtime: checkOperatorRuntimeCommand,
   compose_deployment: composeDeployment,
   publish_deployment_manifest: publishDeploymentManifest,
   bridge_current: writeBridgeCurrent,
+  bridge_factory_current: writeBridgeFactoryCurrent,
   write_resolver_db_url: writeResolverDbUrl,
   deploy_l2_token: async args => (await import('./bridge/deploy_l2_token.js')).deployL2Token(args),
   deploy_l2_broadcaster: async args => (await import('./channel/deploy_l2_broadcaster.js')).deployL2Broadcaster(args),
   derive_claim_fpc_address: async args =>
     (await import('./bridge/derive_claim_fpc_address.js')).deriveClaimFpcAddressCommand(args),
   fetch_bridge_receipt: fetchBridgeReceipt,
+  fetch_bridge_factory: fetchBridgeFactory,
   names_plan_inputs: namesPlanInputs,
   names_smoke: namesSmoke,
   publish_tee_host_bundles: publishHostBundles,
@@ -146,6 +158,8 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   publish_tee_service_image: publishTeeServiceImage,
   publish_service_record: publishServiceRecord,
   publish_bridge_receipt: publishBridgeReceipt,
+  publish_bridge_factory: publishBridgeFactory,
+  publish_bridge_factory_seed: publishBridgeFactorySeed,
   publish_resolver_image: publishResolverImage,
   relayer_prepare: prepareRelayer,
   relayer_check_inputs: checkRelayerInputs,
@@ -169,14 +183,13 @@ const shellCommands: Record<string, { interpreter: 'bash' | 'sh'; group: string 
   build_enclave: { interpreter: 'bash', group: 'tee' },
   build_resolver_image: { interpreter: 'bash', group: 'resolver' },
   check_tee_eif: { interpreter: 'bash', group: 'tee' },
-  check_tee_pcr0: { interpreter: 'bash', group: 'tee' },
   deploy_bridge: { interpreter: 'bash', group: 'bridge' },
-  initialize_portal: { interpreter: 'sh', group: 'bridge' },
+  deploy_bridge_factory: { interpreter: 'bash', group: 'bridge_factory' },
+  deploy_portal: { interpreter: 'sh', group: 'bridge' },
   publish_enclave: { interpreter: 'bash', group: 'tee' },
   run_etherplan: { interpreter: 'bash', group: 'etherplan' },
   run_l1_operations: { interpreter: 'bash', group: 'etherplan' },
   start_resolver_watcher: { interpreter: 'bash', group: 'resolver' },
-  tee_pcr0_approval: { interpreter: 'bash', group: 'tee' },
 };
 
 const available = [...Object.keys(commands), ...Object.keys(shellCommands)].sort().join(', ');

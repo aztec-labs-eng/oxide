@@ -1,7 +1,17 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { cleanCommit, hex40, hex64, parseJson, record, requireValue, root, run, stringField } from '../lib/commands.js';
+import { type BridgeFactoryBody, readCurrentBridgeFactory } from '../bridge_factory/bridge_factory_receipt.js';
+import {
+  cleanCommit,
+  hex40,
+  hex64,
+  parseJson,
+  record,
+  requireIgnoredOutput as requireIgnored,
+  requireValue,
+  stringField,
+} from '../lib/commands.js';
 import { deployEnvironment, environmentChain, environmentName, requireL1Chain } from '../lib/environment.js';
 import { bucketPattern } from '../lib/release_schema.js';
 import {
@@ -16,13 +26,16 @@ import {
   type Store,
   type UnitRecord,
   type UnitSpec,
+  dependency,
   parseRevisionRef,
   publishRevision,
   readCurrent,
   readRecord,
+  requireDependency,
   s3Store,
 } from '../lib/unit_record.js';
 import { deploymentSeedBytes, parseSeed, parseSeedDocument, seedFile } from './parse_bridge_seed.js';
+import { type TokenImmutables, parseTokenImmutables } from './token_immutables.js';
 
 const address = /^0x[a-fA-F0-9]{40}$/;
 const bytes32 = /^0x[a-fA-F0-9]{64}$/;
@@ -38,6 +51,19 @@ export type RetiredExecutor = {
   revision: CatalogRef;
 };
 
+// The L2 token a bridge run published and locked. The token address commits to the immutables, and the class-update
+// delay was locked at the checkpointed tip. `action` and `txHash` are the first run's evidence.
+export type L2Deployment = {
+  address: string;
+  classId: string;
+  immutables: TokenImmutables;
+  immutablesHash: string;
+  locked: true;
+  verifiedAt: 'checkpointed';
+  action?: string;
+  txHash?: string;
+};
+
 // A bridge's own fields: what one bridge run verifies, without the record envelope.
 export type BridgeBody = {
   workspace: string;
@@ -47,16 +73,21 @@ export type BridgeBody = {
   l1GenesisHash: string;
   rollupVersion: string;
   rollup: string;
+  // The Portal its bridge factory's PortalFactory deployed, at the address predictPortalAddress gives.
   portal: string;
   token: string;
+  // The Portal's transaction cap, which is also the token's largest note.
+  txAmountCap: string;
+  // The bridge factory's contracts that the Portal and the token are bound to.
+  teeRegistry: string;
+  portalFactory: string;
   proverSubsidy: string;
   withdrawalSubsidy: string | null;
   withdrawalPriceFeed: string | null;
   plainWithdrawalExecutor: string;
   firstProverProofSubmitter: string;
   fpcFunder: string;
-  certManager: string;
-  nitroValidator: string;
+  // The bridge factory's refund verifiers, which the Portal reads from its PortalFactory.
   frozenNotesRefundVerifier: string;
   frozenDepositRefundVerifier: string;
   unprocessedDepositRefundVerifier: string;
@@ -64,13 +95,17 @@ export type BridgeBody = {
   frozenDepositRefundVkSha256: string;
   unprocessedDepositRefundVkSha256: string;
   claimFpc: { beneficiary: string; classId: string; salt: string };
+  // The deployPortal transaction: its PortalDeployed log proves that the PortalFactory created the Portal.
   portalDeployment: DeploymentProof;
   l2Artifact: CatalogRef & { classId: string };
+  l2Deployment: L2Deployment;
   peripheryDeployment: {
     plainWithdrawalExecutor: DeploymentProof;
     firstProverProofSubmitter: DeploymentProof;
     proverSubsidy: DeploymentProof;
     withdrawalSubsidy: DeploymentProof | null;
+    // Null when the seed pins an existing FPC funder.
+    fpcFunder: DeploymentProof | null;
   };
 };
 
@@ -80,8 +115,9 @@ export type BridgeFacts = BridgeBody & { stage: 'verified'; environment: string;
 export type BridgeReceipt = UnitRecord<BridgeBody & { retiredExecutors: RetiredExecutor[] }>;
 
 // A bridge's fixed values: its seed and chain, the Portal, everything constructed into it, and the token. Every
-// revision of a bridge has the same values, so they hash to the same anchorSha256. The token artifact counts by its
-// class ID: a rebuild can change the artifact's bytes without changing the token.
+// revision of a bridge has the same values, so they hash to the same anchorSha256. The bridge factory is fixed
+// through the anchor's requires.bridgeFactory. The token artifact counts by its class ID: a rebuild can change the
+// artifact's bytes without changing the token.
 const fixedFields = [
   'seed',
   'l1ChainId',
@@ -90,9 +126,9 @@ const fixedFields = [
   'rollup',
   'portal',
   'token',
-  'fpcFunder',
-  'certManager',
-  'nitroValidator',
+  'txAmountCap',
+  'teeRegistry',
+  'portalFactory',
   'frozenNotesRefundVerifier',
   'frozenDepositRefundVerifier',
   'unprocessedDepositRefundVerifier',
@@ -103,13 +139,14 @@ const fixedFields = [
   'portalDeployment',
 ] as const satisfies readonly (keyof BridgeBody)[];
 
-// The contracts that only point at the Portal. A new revision may redeploy them.
+// The contracts that the Portal does not bind. A new revision may redeploy them.
 const peripheryFields = [
   'plainWithdrawalExecutor',
   'firstProverProofSubmitter',
   'proverSubsidy',
   'withdrawalSubsidy',
   'withdrawalPriceFeed',
+  'fpcFunder',
   'peripheryDeployment',
 ] as const satisfies readonly (keyof BridgeBody)[];
 
@@ -136,16 +173,25 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
   const withdrawalPriceFeed =
     r.withdrawalPriceFeed === null ? null : stringField(r.withdrawalPriceFeed, 'withdrawalPriceFeed', address);
   requireValue((withdrawalSubsidy === null) === (withdrawalPriceFeed === null), 'withdrawal fields must be paired');
+  const txAmountCap = stringField(r.txAmountCap, 'txAmountCap', decimal);
+  const teeRegistry = stringField(r.teeRegistry, 'teeRegistry', address);
   const claim = record(r.claimFpc, 'claimFpc');
   const l2 = record(r.l2Deployment, 'l2Deployment');
   requireValue(
     stringField(l2.address, 'l2Deployment.address', bytes32).toLowerCase() === token.toLowerCase(),
     'L2 deployment address differs from token',
   );
+  const immutables = parseTokenImmutables(l2.immutables, 'l2Deployment.immutables');
   requireValue(
-    stringField(l2.portal, 'l2Deployment.portal', address).toLowerCase() === portal.toLowerCase(),
-    'L2 deployment Portal differs from bridge Portal',
+    immutables.portal.toLowerCase() === portal.toLowerCase(),
+    'L2 token immutables name another Portal than the bridge Portal',
   );
+  requireValue(
+    immutables.teeRegistry.toLowerCase() === teeRegistry.toLowerCase(),
+    'L2 token immutables name another TeeRegistry than the bridge',
+  );
+  requireValue(immutables.maxNoteAmount === txAmountCap, 'L2 token max note amount differs from the Portal cap');
+  requireValue(l2.locked === true, 'L2 token has not locked its class-update delay');
   requireValue(l2.verifiedAt === 'checkpointed', 'L2 token has not reached the checkpointed gate');
   const artifact = record(r.l2Artifact, 'l2Artifact');
   const artifactRef = parseCatalogRef(artifact, environment, 'artifacts/contracts/l2-token/');
@@ -157,11 +203,6 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
   requireValue(
     classId.toLowerCase() === stringField(l2.classId, 'l2Deployment.classId', bytes32).toLowerCase(),
     'L2 artifact class ID differs from deployed token',
-  );
-  const initialization = record(r.initialization, 'initialization');
-  requireValue(
-    initialization.action === 'initialized' || initialization.action === 'reused',
-    'Portal initialization was not verified',
   );
   requireValue(Number.isSafeInteger(r.l1ChainId) && (r.l1ChainId as number) > 0, 'invalid L1 chain ID');
   const seed = parseCatalogRef(r.seed, environment, `deployments/seeds/bridges/${bridgeId}/`);
@@ -186,14 +227,15 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
     rollup: stringField(r.rollup, 'rollup', address),
     portal,
     token,
+    txAmountCap,
+    teeRegistry,
+    portalFactory: stringField(r.portalFactory, 'portalFactory', address),
     proverSubsidy: stringField(r.proverSubsidy, 'proverSubsidy', address),
     withdrawalSubsidy,
     withdrawalPriceFeed,
     plainWithdrawalExecutor: stringField(r.plainWithdrawalExecutor, 'plainWithdrawalExecutor', address),
     firstProverProofSubmitter: stringField(r.firstProverProofSubmitter, 'firstProverProofSubmitter', address),
     fpcFunder: stringField(r.fpcFunder, 'fpcFunder', address),
-    certManager: stringField(r.certManager, 'certManager', address),
-    nitroValidator: stringField(r.nitroValidator, 'nitroValidator', address),
     frozenNotesRefundVerifier: stringField(r.frozenNotesRefundVerifier, 'frozenNotesRefundVerifier', address),
     frozenDepositRefundVerifier: stringField(r.frozenDepositRefundVerifier, 'frozenDepositRefundVerifier', address),
     unprocessedDepositRefundVerifier: stringField(
@@ -215,6 +257,16 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
     },
     portalDeployment: deploymentProof(r.portalDeployment, 'portalDeployment'),
     l2Artifact: { ...artifactRef, classId },
+    l2Deployment: {
+      address: token,
+      classId,
+      immutables,
+      immutablesHash: stringField(l2.immutablesHash, 'l2Deployment.immutablesHash', bytes32),
+      locked: true,
+      verifiedAt: 'checkpointed',
+      ...(l2.action === undefined ? {} : { action: stringField(l2.action, 'l2Deployment.action') }),
+      ...(l2.txHash === undefined ? {} : { txHash: stringField(l2.txHash, 'l2Deployment.txHash', bytes32) }),
+    },
     peripheryDeployment: {
       plainWithdrawalExecutor: deploymentProof(
         periphery.plainWithdrawalExecutor,
@@ -229,6 +281,8 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
         periphery.withdrawalSubsidy === null
           ? null
           : deploymentProof(periphery.withdrawalSubsidy, 'peripheryDeployment.withdrawalSubsidy'),
+      fpcFunder:
+        periphery.fpcFunder === null ? null : deploymentProof(periphery.fpcFunder, 'peripheryDeployment.fpcFunder'),
     },
   };
 }
@@ -244,11 +298,12 @@ export function parseBridgeFacts(value: unknown): BridgeFacts {
 export const bridgeUnit: UnitSpec<BridgeBody & { retiredExecutors: RetiredExecutor[] }> = {
   kind: 'bridge',
   stages: ['verified'],
-  anchoredBy: [],
+  anchoredBy: ['bridgeFactory'],
   fixed: body => ({ ...pick(body, fixedFields), l2Artifact: body.l2Artifact.classId }),
   facts: body => pick(body, peripheryFields),
-  parseBody: (r, { id, environment, previous }) => {
+  parseBody: (r, { id, environment, previous, requires }) => {
     requireL1Chain(environmentChain(environment), r, 'bridge receipt was deployed on another chain than its environment');
+    requireDependency(requires, 'bridgeFactory', 'bridgeFactory', 'identity');
     const body = parseBridgeBody(r, environment, id);
     requireValue(Array.isArray(r.retiredExecutors), 'retiredExecutors must be a list');
     const retiredExecutors = r.retiredExecutors.map((value, index) => {
@@ -284,11 +339,32 @@ export function readBridge(store: Store, ref: unknown): BridgeReceipt {
 }
 
 function requireIgnoredOutput(file: string): string {
-  const resolved = path.resolve(file);
-  requireValue(resolved.startsWith(`${root}${path.sep}`), 'bridge receipt output must be inside the repository');
-  const ignored = run('git', ['check-ignore', '-q', '--', resolved], { allowFailure: true });
-  requireValue(ignored.status === 0, 'bridge receipt output must be in a gitignored directory');
-  return resolved;
+  return requireIgnored(file, 'bridge receipt output');
+}
+
+// Fails unless a bridge uses the chain, L2, contracts and refund verifiers of `factory`.
+export function requireBridgeFactory(bridge: BridgeBody, factory: BridgeFactoryBody): void {
+  requireValue(
+    bridge.l1ChainId === factory.l1ChainId &&
+      bridge.l1GenesisHash.toLowerCase() === factory.l1GenesisHash.toLowerCase(),
+    'bridge and bridge factory are on different L1 chains',
+  );
+  requireValue(
+    bridge.rollupVersion === factory.rollupVersion && bridge.rollup.toLowerCase() === factory.rollup.toLowerCase(),
+    'bridge and bridge factory serve different L2s',
+  );
+  for (const field of [
+    'teeRegistry',
+    'portalFactory',
+    'frozenNotesRefundVerifier',
+    'frozenDepositRefundVerifier',
+    'unprocessedDepositRefundVerifier',
+    'frozenNotesRefundVkSha256',
+    'frozenDepositRefundVkSha256',
+    'unprocessedDepositRefundVkSha256',
+  ] as const) {
+    requireValue(bridge[field].toLowerCase() === factory[field].toLowerCase(), `bridge ${field} differs from its bridge factory`);
+  }
 }
 
 // Publishes the bridge's first bridge revision, or a new one when only the periphery changed. A rerun that verifies
@@ -313,15 +389,28 @@ export async function publishBridgeReceipt(args: string[]): Promise<void> {
   const seed = parseSeed(parseJson(remoteSeed, 'bridge seed'));
   requireL1Chain(env.chain, raw, 'bridge receipt chain differs from the environment chain');
   requireValue(raw.rollupVersion === seed.rollupVersion, 'bridge receipt rollup version differs from its seed');
-  // The facts file's other fields, such as the token and Portal initialization evidence, pass through. The record
-  // envelope takes the stage, environment and bridge ID.
+  requireValue(facts.txAmountCap === seed.txAmountCap, 'bridge receipt transaction cap differs from its seed');
+  const { immutables } = facts.l2Deployment;
+  requireValue(
+    immutables.name === checkedIn.token.name &&
+      immutables.symbol === checkedIn.token.symbol &&
+      immutables.decimals === checkedIn.token.decimals,
+    'L2 token metadata differs from the checked-in seed',
+  );
+  // The Portal, its verifiers and the token's TeeRegistry come from the seed's bridge factory.
+  const store = s3Store(bucket, environment);
+  const factory = readCurrentBridgeFactory(store, seed.bridgeFactory);
+  requireValue(factory, `bridge factory ${seed.bridgeFactory} has no revision`);
+  requireBridgeFactory(facts, factory.record);
+  const requires = { bridgeFactory: dependency('identity', factory.ref, factory.record) };
+  // The facts file's other fields pass through. The record envelope takes the stage, environment and bridge ID.
   const { stage: _stage, environment: _environment, bridgeId: _bridgeId, ...evidence } = raw;
   const { stage: _kind, environment: _scope, bridgeId, ...body } = facts;
   const { ref } = publishRevision(
-    s3Store(bucket, environment),
+    store,
     bridgeUnit,
     bridgeId,
-    { ...evidence, ...body, stage: 'verified', requires: {}, retiredExecutors: [] },
+    { ...evidence, ...body, stage: 'verified', requires, retiredExecutors: [] },
     {
       // A later revision keeps the first run's fixed values and token evidence, and takes only the new periphery.
       carry: (current, next) => {
@@ -342,7 +431,7 @@ export async function publishBridgeReceipt(args: string[]): Promise<void> {
           ...pick(next, peripheryFields),
           sourceCommit,
           stage: 'verified',
-          requires: {},
+          requires: next.requires,
           retiredExecutors: [...stored.retiredExecutors, ...retired].filter(item => executor(item) !== executor(next)),
         };
       },
@@ -372,20 +461,15 @@ export function writeBridgeCurrent(args: string[]): void {
   console.log(JSON.stringify(current.ref, null, 2));
 }
 
+// The Portal and the contracts it is bound to. The PortalFactory deploys the Portal outside Etherplan, so the bridge
+// project only verifies all of them.
 const portalResources = [
   'external:registry',
   'external:underlying',
-  'contract:oxidePortal',
-  'contract:frozenNotesRelations',
-  'contract:frozenNotesVerifier',
-  'contract:frozenDepositRelations',
-  'contract:frozenDepositVerifier',
-  'contract:unprocessedDepositRelations',
-  'contract:unprocessedDepositVerifier',
+  'external:teeRegistry',
+  'external:portalFactory',
+  'external:oxidePortal',
 ];
-// A seed can pin an existing CertManager and NitroValidator in place of the bridge's own.
-const deployedTeeResources = ['contract:certManager', 'contract:nitroValidator'];
-const pinnedTeeResources = ['external:teeCertManager', 'external:teeNitroValidator'];
 const skyResources = [
   'external:skyDai',
   'external:skyUsds',
@@ -395,6 +479,7 @@ const skyResources = [
   'external:skyFpcFunder',
 ];
 const peripheryResources = [
+  'contract:fpcFunder',
   'contract:plainWithdrawalExecutor',
   'contract:firstProverProofSubmitter',
   'contract:proverSubsidy',
@@ -407,7 +492,7 @@ const peripheryResources = [
   'call:setUnprocessedDepositRefundPricing',
 ];
 
-// Run between plan and apply once a bridge has a bridge revision: the Portal and everything constructed into it are
+// Run between plan and apply once a bridge has a bridge revision: the Portal and the contracts it is bound to are
 // reused, and only periphery contracts may deploy.
 export function checkBridgePlan(args: string[]): void {
   const [planFile, portal, ...extra] = args;
@@ -421,20 +506,15 @@ export function checkBridgePlan(args: string[]): void {
       return [stringField(resource.id, 'bridge plan resource ID'), resource];
     }),
   );
-  // Sky's seed-pinned externals replace the plain funder among this bridge's fixed resources.
+  // A Sky bridge's seed-pinned externals are fixed with its seed.
   const sky = skyResources.some(id => resources.has(id));
-  const pinnedTee = pinnedTeeResources.some(id => resources.has(id));
-  const fixedResources = [
-    ...portalResources,
-    ...(pinnedTee ? pinnedTeeResources : deployedTeeResources),
-    ...(sky ? skyResources : ['contract:fpcFunder']),
-  ];
+  const fixedResources = [...portalResources, ...(sky ? skyResources : [])];
   for (const [id, resource] of resources) {
     if (fixedResources.includes(id)) {
       requireValue(
         resource.action === 'reuse',
-        `${id} would ${String(resource.action)}; the Portal and its ` +
-          'constructor inputs are fixed for this bridge, so changing them needs a new bridge ID',
+        `${id} would ${String(resource.action)}; the Portal and the contracts it is bound to ` +
+          'are fixed for this bridge, so changing them needs a new bridge ID',
       );
     } else {
       requireValue(peripheryResources.includes(id), `unknown bridge resource ${id}`);
@@ -448,7 +528,7 @@ export function checkBridgePlan(args: string[]): void {
   }
   for (const id of fixedResources) requireValue(resources.has(id), `bridge plan has no ${id}`);
   requireValue(
-    String(resources.get('contract:oxidePortal')!.address).toLowerCase() === portal.toLowerCase(),
+    String(resources.get('external:oxidePortal')!.address).toLowerCase() === portal.toLowerCase(),
     'bridge plan reuses another Portal than the current bridge revision',
   );
   const deploying = [...resources].filter(([, resource]) => resource.action === 'deploy').map(([id]) => id);

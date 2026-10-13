@@ -37,14 +37,42 @@ variable "withdrawalPriceFeedCodeHash" {
   default = null
 }
 
+# The environment's Portal owner, which also owns the subsidy contracts.
 variable "owner" {
   type = address
 }
 
-# The Portal is constructed with `owner`; after renounceOwnership its owner() reads zero.
-variable "portalOwnerRenounced" {
-  type = bool
-  default = false
+# The bridge factory's contracts, from its record.
+variable "teeRegistryAddress" {
+  type = address
+}
+variable "teeRegistryCodeHash" {
+  type = bytes32
+}
+variable "portalFactoryAddress" {
+  type = address
+}
+variable "portalFactoryCodeHash" {
+  type = bytes32
+}
+variable "frozenNotesRefundVerifier" {
+  type = address
+}
+variable "frozenDepositRefundVerifier" {
+  type = address
+}
+variable "unprocessedDepositRefundVerifier" {
+  type = address
+}
+
+# The address the PortalFactory predicts for the underlying token and the caps.
+variable "portal" {
+  type = address
+}
+
+# The L2 token the Portal sends deposits to. deploy_bridge computes it from the token immutables.
+variable "l2Token" {
+  type = bytes32
 }
 
 variable "rollupVersion" {
@@ -63,6 +91,10 @@ variable "outbox" {
   type = address
 }
 
+variable "txAmountCap" {
+  type = string
+}
+
 variable "rate" {
   type = string
 }
@@ -73,10 +105,6 @@ variable "globalLimit" {
 
 variable "fpcBeneficiary" {
   type = bytes32
-}
-
-variable "fpcFundingCut" {
-  type = string
 }
 
 variable "subsidyPolicyEnabled" {
@@ -103,26 +131,4 @@ variable "maxSubsidyPerRefund" {
 variable "subsidyPerProverClaim" {
   type = string
   default = "0"
-}
-
-# Already-deployed TEE attestation contracts the Portal uses instead of deploying its own.
-variable "teeAttestationPinned" {
-  type = bool
-  default = false
-}
-variable "teeCertManagerAddress" {
-  type = address
-  default = null
-}
-variable "teeCertManagerCodeHash" {
-  type = bytes32
-  default = null
-}
-variable "teeNitroValidatorAddress" {
-  type = address
-  default = null
-}
-variable "teeNitroValidatorCodeHash" {
-  type = bytes32
-  default = null
 }

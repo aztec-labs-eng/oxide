@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 import { deploymentSeedBytes, parseSeedDocument } from '../bridge/parse_bridge_seed.js';
 import { root } from '../lib/commands.js';
-import { fakeAws, l2 } from './fixtures.js';
+import { addBridgeFactory, fakeAws, hostRelease, l2 } from './fixtures.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
 const chain = JSON.parse(readFileSync(path.join(root, 'environments/profiles/dev.json'), 'utf8')).chain;
@@ -55,6 +55,8 @@ function fixture(t: { after(fn: () => void): void }) {
     'deployments/seeds/bridges/brg-v1',
     deploymentSeedBytes(parseSeedDocument(JSON.parse(readFileSync(path.join(seedDirectory, 'example.json'), 'utf8')))),
   );
+  const hostRef = catalog.add('deployments/host/enc-test', hostRelease('enc-test'));
+  const factory = () => addBridgeFactory(catalog, 'bfc-v1', hostRef);
   const objects = () => catalog.keys();
   const stored = (key: string): Record<string, unknown> => catalog.read(key);
   const invoke = (command: string, args: string[], commit: string, dirty = false) =>
@@ -87,35 +89,46 @@ function fixture(t: { after(fn: () => void): void }) {
     rollup: l2.rollup,
     portal: `0x${'2'.repeat(40)}`,
     token: `0x${'3'.repeat(64)}`,
+    txAmountCap: '2583000000000000000000',
+    teeRegistry: `0x${'7'.repeat(40)}`,
+    portalFactory: `0x${'6'.repeat(40)}`,
     proverSubsidy: `0x${'4'.repeat(40)}`,
     withdrawalSubsidy: null,
     withdrawalPriceFeed: null,
     plainWithdrawalExecutor: `0x${'e'.repeat(40)}`,
     firstProverProofSubmitter: `0x${'8'.repeat(40)}`,
     fpcFunder: `0x${'f'.repeat(40)}`,
-    certManager: `0x${'a'.repeat(40)}`,
-    nitroValidator: `0x${'b'.repeat(40)}`,
-    frozenNotesRefundVerifier: `0x${'c'.repeat(40)}`,
-    frozenDepositRefundVerifier: `0x${'d'.repeat(40)}`,
-    unprocessedDepositRefundVerifier: `0x${'1'.repeat(40)}`,
-    frozenNotesRefundVkSha256: 'c'.repeat(64),
-    frozenDepositRefundVkSha256: 'd'.repeat(64),
-    unprocessedDepositRefundVkSha256: '1'.repeat(64),
+    // The refund verifiers and keys of the bridge factory fixture.
+    frozenNotesRefundVerifier: `0x${'e'.repeat(40)}`,
+    frozenDepositRefundVerifier: `0x${'f'.repeat(40)}`,
+    unprocessedDepositRefundVerifier: `0x${'A'.repeat(40)}`,
+    frozenNotesRefundVkSha256: '1'.repeat(64),
+    frozenDepositRefundVkSha256: '2'.repeat(64),
+    unprocessedDepositRefundVkSha256: '3'.repeat(64),
     l2Deployment: {
-      action: 'deployed',
+      action: 'published',
       address: `0x${'3'.repeat(64)}`,
-      portal: `0x${'2'.repeat(40)}`,
       txHash: `0x${'5'.repeat(64)}`,
       classId: `0x${'a'.repeat(64)}`,
+      immutables: {
+        portal: `0x${'2'.repeat(40)}`,
+        teeRegistry: `0x${'7'.repeat(40)}`,
+        name: 'Oxide Dev',
+        symbol: 'OXIDE',
+        decimals: 18,
+        maxNoteAmount: '2583000000000000000000',
+      },
+      immutablesHash: `0x${'6'.repeat(64)}`,
+      locked: true,
       verifiedAt: 'checkpointed',
     },
-    initialization: { action: 'initialized', txHash: `0x${'6'.repeat(64)}` },
     portalDeployment: proof('b'),
     peripheryDeployment: {
       plainWithdrawalExecutor: proof('e'),
       firstProverProofSubmitter: proof('8'),
       proverSubsidy: proof('4'),
       withdrawalSubsidy: null,
+      fpcFunder: proof('f'),
     },
     l2Artifact: {
       path: `oxide-poc/dev/artifacts/contracts/l2-token/${'e'.repeat(64)}/OxideToken.json`,
@@ -128,13 +141,16 @@ function fixture(t: { after(fn: () => void): void }) {
     ...receipt,
     sourceCommit: 'd'.repeat(40),
     l2Deployment: { ...receipt.l2Deployment, action: 'reused', txHash: undefined },
-    initialization: { action: 'reused', txHash: null },
   };
-  return { output, objects, stored, invoke, publish, receipt, rerun };
+  return { output, objects, stored, invoke, publish, receipt, rerun, factory };
 }
 
 test('a bridge publishes its first bridge revision once and reruns reuse it', t => {
-  const { output, objects, stored, invoke, publish, receipt, rerun } = fixture(t);
+  const { output, objects, stored, invoke, publish, receipt, rerun, factory } = fixture(t);
+  const orphan = publish(receipt, receipt.sourceCommit);
+  assert.notEqual(orphan.status, 0);
+  assert.match(orphan.stderr, /bridge factory bfc-v1 has no revision/);
+  const factoryRef = factory().ref;
   const first = publish(receipt, receipt.sourceCommit);
   assert.equal(first.status, 0, first.stderr);
   const ref = JSON.parse(first.stdout);
@@ -144,7 +160,12 @@ test('a bridge publishes its first bridge revision once and reruns reuse it', t 
   assert.equal(published.kind, 'bridge');
   assert.equal(published.id, 'brg-v1');
   assert.equal('bridgeId' in published, false);
-  assert.deepEqual(published.requires, {});
+  assert.deepEqual(Object.keys(published.requires as object), ['bridgeFactory']);
+  const requires = published.requires as Record<string, Record<string, unknown>>;
+  assert.equal(requires.bridgeFactory!.pin, 'identity');
+  assert.equal(requires.bridgeFactory!.id, 'bfc-v1');
+  assert.deepEqual(requires.bridgeFactory!.ref, factoryRef);
+  assert.equal('initialization' in published, false);
   assert.equal(published.previous, null);
   assert.deepEqual(published.retiredExecutors, []);
   assert.match(String(published.anchorSha256), /^[a-f0-9]{64}$/);
@@ -171,7 +192,8 @@ test('a bridge publishes its first bridge revision once and reruns reuse it', t 
   for (const field of [
     'plainWithdrawalExecutor',
     'firstProverProofSubmitter',
-    'certManager',
+    'teeRegistry',
+    'txAmountCap',
     'peripheryDeployment',
   ] as const) {
     const { [field]: _omitted, ...missing } = rerun;
@@ -183,7 +205,8 @@ test('a bridge publishes its first bridge revision once and reruns reuse it', t 
   for (const [field, value, message] of [
     ['l1ChainId', 1, /bridge receipt chain differs from the environment chain/],
     ['rollupVersion', '1', /bridge receipt rollup version differs from its seed/],
-    ['rollup', `0x${'9'.repeat(40)}`, /rollup is fixed for brg-v1/],
+    ['rollup', `0x${'9'.repeat(40)}`, /bridge and bridge factory serve different L2s/],
+    ['txAmountCap', '1', /L2 token max note amount differs from the Portal cap/],
   ] as const) {
     const elsewhere = publish({ ...rerun, [field]: value }, rerun.sourceCommit);
     assert.notEqual(elsewhere.status, 0);
@@ -195,6 +218,23 @@ test('a bridge publishes its first bridge revision once and reruns reuse it', t 
   );
   assert.notEqual(missingSeed.status, 0);
   assert.match(missingSeed.stderr, /NoSuchKey|get-object/);
+  // The Portal, its verifiers and the token come from the seed's bridge factory and the checked-in token metadata.
+  for (const [value, message] of [
+    [{ ...rerun, frozenNotesRefundVkSha256: '7'.repeat(64) }, /bridge frozenNotesRefundVkSha256 differs from its bridge factory/],
+    [{ ...rerun, portalFactory: `0x${'9'.repeat(40)}` }, /bridge portalFactory differs from its bridge factory/],
+    [
+      { ...rerun, l2Deployment: { ...rerun.l2Deployment, immutables: { ...rerun.l2Deployment.immutables, symbol: 'X' } } },
+      /L2 token metadata differs from the checked-in seed/,
+    ],
+    [
+      { ...rerun, l2Deployment: { ...rerun.l2Deployment, locked: false } },
+      /L2 token has not locked its class-update delay/,
+    ],
+  ] as const) {
+    const result = publish(value, rerun.sourceCommit);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, message);
+  }
   const dirty = publish(rerun, rerun.sourceCommit, true);
   assert.notEqual(dirty.status, 0);
   assert.match(dirty.stderr, /clean, committed source tree/);
@@ -213,7 +253,8 @@ test('a bridge publishes its first bridge revision once and reruns reuse it', t 
 });
 
 test('a periphery change publishes a revision that keeps the fixed facts and retires the old executor', t => {
-  const { output, stored, invoke, publish, receipt, rerun } = fixture(t);
+  const { output, stored, invoke, publish, receipt, rerun, factory } = fixture(t);
+  factory();
   const none = invoke('bridge_current', [bucket, 'brg-v1', output], receipt.sourceCommit);
   assert.equal(none.status, 0, none.stderr);
   assert.equal(existsSync(path.join(output, 'current-bridge-ref.json')), false);
@@ -240,38 +281,58 @@ test('a periphery change publishes a revision that keeps the fixed facts and ret
   ]);
   assert.equal(revision.anchorSha256, original.anchorSha256);
   assert.deepEqual(revision.l2Deployment, original.l2Deployment, 'the first run stays the token evidence');
+  assert.deepEqual(revision.requires, original.requires);
 
+  // The Portal does not bind the FPC funder, so a new funder is a periphery revision.
+  const funder = `0x${'7'.repeat(40)}`;
+  const refunded = publish(
+    {
+      ...revised,
+      fpcFunder: funder,
+      peripheryDeployment: { ...revised.peripheryDeployment, fpcFunder: proof('7') },
+    },
+    rerun.sourceCommit,
+  );
+  assert.equal(refunded.status, 0, refunded.stderr);
+  const funded = stored(JSON.parse(refunded.stdout).path);
+  assert.equal(funded.fpcFunder, funder);
+  assert.equal(funded.anchorSha256, original.anchorSha256);
+  const restored = publish(revised, rerun.sourceCommit);
+  assert.equal(restored.status, 0, restored.stderr);
+
+  const latest = JSON.parse(restored.stdout);
   const repeat = publish(revised, rerun.sourceCommit);
   assert.equal(repeat.status, 0, repeat.stderr);
-  assert.deepEqual(JSON.parse(repeat.stdout), ref);
+  assert.deepEqual(JSON.parse(repeat.stdout), latest);
   const current = invoke('bridge_current', [bucket, 'brg-v1', output], rerun.sourceCommit);
   assert.equal(current.status, 0, current.stderr);
-  assert.deepEqual(JSON.parse(readFileSync(path.join(output, 'current-bridge-ref.json'), 'utf8')), ref);
-  assert.deepEqual(JSON.parse(readFileSync(path.join(output, 'current-bridge.json'), 'utf8')), revision);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(output, 'current-bridge-ref.json'), 'utf8')), latest);
+  assert.deepEqual(
+    JSON.parse(readFileSync(path.join(output, 'current-bridge.json'), 'utf8')).plainWithdrawalExecutor,
+    revision.plainWithdrawalExecutor,
+  );
 
   // Returning to the retired executor takes it off the retired list.
   const reverted = publish(rerun, rerun.sourceCommit);
   assert.equal(reverted.status, 0, reverted.stderr);
   assert.deepEqual(stored(JSON.parse(reverted.stdout).path).retiredExecutors, [
-    { plainWithdrawalExecutor: executor, withdrawalSubsidy: null, revision: ref },
+    { plainWithdrawalExecutor: executor, withdrawalSubsidy: null, revision: latest },
   ]);
 
-  for (const [field, value] of [
-    ['portal', `0x${'9'.repeat(40)}`],
-    ['fpcFunder', `0x${'8'.repeat(40)}`],
-    ['frozenNotesRefundVkSha256', '7'.repeat(64)],
-  ] as const) {
-    const fixed = publish(
-      {
-        ...revised,
-        [field]: value,
-        l2Deployment: field === 'portal' ? { ...revised.l2Deployment, portal: value } : revised.l2Deployment,
+  const otherPortal = `0x${'9'.repeat(40)}`;
+  const moved = publish(
+    {
+      ...revised,
+      portal: otherPortal,
+      l2Deployment: {
+        ...revised.l2Deployment,
+        immutables: { ...revised.l2Deployment.immutables, portal: otherPortal },
       },
-      rerun.sourceCommit,
-    );
-    assert.notEqual(fixed.status, 0);
-    assert.match(fixed.stderr, new RegExp(`${field} is fixed for brg-v1`));
-  }
+    },
+    rerun.sourceCommit,
+  );
+  assert.notEqual(moved.status, 0);
+  assert.match(moved.stderr, /portal is fixed for brg-v1/);
   const newClass = publish(
     {
       ...revised,
@@ -290,21 +351,14 @@ test('a bridge plan for a deployed bridge may redeploy only periphery contracts'
   const fixed = [
     'external:registry',
     'external:underlying',
-    'contract:certManager',
-    'contract:nitroValidator',
-    'contract:fpcFunder',
-    'contract:oxidePortal',
-    'contract:frozenNotesRelations',
-    'contract:frozenNotesVerifier',
-    'contract:frozenDepositRelations',
-    'contract:frozenDepositVerifier',
-    'contract:unprocessedDepositRelations',
-    'contract:unprocessedDepositVerifier',
+    'external:teeRegistry',
+    'external:portalFactory',
+    'external:oxidePortal',
   ];
   const resource = (id: string, action = 'reuse') => ({
     id,
     action,
-    address: id === 'contract:oxidePortal' ? portal : `0x${'1'.repeat(40)}`,
+    address: id === 'external:oxidePortal' ? portal : `0x${'1'.repeat(40)}`,
   });
   const check = (resources: unknown[], current = portal) => {
     const file = path.join(output, 'plan.json');
@@ -317,39 +371,38 @@ test('a bridge plan for a deployed bridge may redeploy only periphery contracts'
   assert.match(kept.stdout, /deploying nothing/);
   const periphery = check([
     ...reuse,
+    resource('contract:fpcFunder', 'deploy'),
     resource('contract:plainWithdrawalExecutor', 'deploy'),
     resource('contract:withdrawalSubsidy', 'deploy'),
     resource('external:withdrawalPriceFeed'),
   ]);
   assert.equal(periphery.status, 0, periphery.stderr);
-  assert.match(periphery.stdout, /contract:plainWithdrawalExecutor, contract:withdrawalSubsidy/);
+  assert.match(periphery.stdout, /contract:fpcFunder, contract:plainWithdrawalExecutor, contract:withdrawalSubsidy/);
 
-  const redeployed = check(fixed.map(id => resource(id, id === 'contract:fpcFunder' ? 'deploy' : 'reuse')));
-  assert.notEqual(redeployed.status, 0);
-  assert.match(redeployed.stderr, /contract:fpcFunder would deploy; .*new bridge ID/);
-  const conflict = check([...reuse, resource('contract:proverSubsidy', 'conflict')]);
+  const conflict = check(fixed.map(id => resource(id, id === 'external:oxidePortal' ? 'conflict' : 'reuse')));
   assert.notEqual(conflict.status, 0);
-  assert.match(conflict.stderr, /contract:proverSubsidy would conflict/);
-  const unknown = check([...reuse, resource('contract:newPeriphery', 'deploy')]);
-  assert.notEqual(unknown.status, 0);
-  assert.match(unknown.stderr, /unknown bridge resource contract:newPeriphery/);
-  const missing = check(reuse.filter(item => item.id !== 'contract:nitroValidator'));
+  assert.match(conflict.stderr, /external:oxidePortal would conflict; .*new bridge ID/);
+  const peripheryConflict = check([...reuse, resource('contract:proverSubsidy', 'conflict')]);
+  assert.notEqual(peripheryConflict.status, 0);
+  assert.match(peripheryConflict.stderr, /contract:proverSubsidy would conflict/);
+  // The Portal and the bridge factory's contracts are not this project's to deploy.
+  for (const id of ['contract:oxidePortal', 'contract:certManager', 'contract:frozenNotesVerifier']) {
+    const unknown = check([...reuse, resource(id, 'deploy')]);
+    assert.notEqual(unknown.status, 0);
+    assert.match(unknown.stderr, new RegExp(`unknown bridge resource ${id}`));
+  }
+  const missing = check(reuse.filter(item => item.id !== 'external:portalFactory'));
   assert.notEqual(missing.status, 0);
-  assert.match(missing.stderr, /bridge plan has no contract:nitroValidator/);
+  assert.match(missing.stderr, /bridge plan has no external:portalFactory/);
   const otherPortal = check(reuse, `0x${'9'.repeat(40)}`);
   assert.notEqual(otherPortal.status, 0);
   assert.match(otherPortal.stderr, /another Portal/);
 
-  // A seed that pins an existing CertManager and NitroValidator keeps those pins fixed instead.
-  const pinned = fixed
-    .filter(id => id !== 'contract:certManager' && id !== 'contract:nitroValidator')
-    .concat('external:teeCertManager', 'external:teeNitroValidator');
-  const pinnedKept = check(pinned.map(id => resource(id)));
-  assert.equal(pinnedKept.status, 0, pinnedKept.stderr);
-  const pinnedMissing = check(pinned.filter(id => id !== 'external:teeNitroValidator').map(id => resource(id)));
-  assert.notEqual(pinnedMissing.status, 0);
-  assert.match(pinnedMissing.stderr, /bridge plan has no external:teeNitroValidator/);
-  const pinnedAndDeployed = check([...pinned, 'contract:certManager'].map(id => resource(id)));
-  assert.notEqual(pinnedAndDeployed.status, 0);
-  assert.match(pinnedAndDeployed.stderr, /unknown bridge resource contract:certManager/);
+  // A Sky bridge's seed-pinned externals are fixed with the rest.
+  const sky = ['external:skyDai', 'external:skyUsds', 'external:skySUsds', 'external:skyDaiUsds', 'external:skyDaiPortal', 'external:skyFpcFunder'];
+  const skyKept = check([...fixed, ...sky].map(id => resource(id)));
+  assert.equal(skyKept.status, 0, skyKept.stderr);
+  const skyMissing = check([...fixed, ...sky.filter(id => id !== 'external:skyFpcFunder')].map(id => resource(id)));
+  assert.notEqual(skyMissing.status, 0);
+  assert.match(skyMissing.stderr, /bridge plan has no external:skyFpcFunder/);
 });

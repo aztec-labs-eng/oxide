@@ -1,0 +1,314 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { bridgeFactoryUnit, readCurrentBridgeFactory } from '../bridge_factory/bridge_factory_receipt.js';
+import {
+  bridgeFactorySeedBytes,
+  bridgeFactorySeedSha256,
+  parseBridgeFactorySeedDocument,
+} from '../bridge_factory/parse_bridge_factory_seed.js';
+import { pcr0Hash } from '../bridge_factory/prepare_bridge_factory_inputs.js';
+import { root } from '../lib/commands.js';
+import { fakeAws, hostPcr0, hostRelease, l2, memoryStore, onChain, proof } from './fixtures.js';
+
+const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
+const bucket = 'oxide-releases-dev-test';
+const factoryPrefix = 'oxide-poc/dev/deployments/bridge-factory/bfc-test/';
+const seedsRoot = path.join(root, 'environments/deployments/seeds');
+const seedDocument = { deployment: { rollupVersion: l2.rollupVersion, hostRelease: 'enc-test' } };
+const fixtureSeed = path.join(seedsRoot, 'dev/bridge-factories/bfc-test.json');
+writeFileSync(fixtureSeed, `${JSON.stringify(seedDocument, null, 2)}\n`, { flag: 'wx' });
+after(() => unlinkSync(fixtureSeed));
+const fakeGit = `#!/usr/bin/env node
+const command = process.argv[2];
+if (command === 'rev-parse') console.log(process.env.FAKE_COMMIT);
+else if (command !== 'status' && command !== 'check-ignore') process.exit(2);
+`;
+const pin = (digit: string) => ({ address: `0x${digit.repeat(40)}`, codeHash: `0x${digit.repeat(64)}` });
+
+test('a bridge factory seed names its L2 and host release, and may pin the attestation contracts', () => {
+  const document = parseBridgeFactorySeedDocument(seedDocument);
+  assert.deepEqual(document, seedDocument);
+  assert.equal(bridgeFactorySeedBytes(document).toString(), `${JSON.stringify(seedDocument.deployment, null, 2)}\n`);
+  const teeAttestation = { certManager: pin('a'), nitroValidator: pin('b') };
+  const pinned = parseBridgeFactorySeedDocument({ deployment: { ...seedDocument.deployment, teeAttestation } });
+  assert.deepEqual(pinned.deployment.teeAttestation, teeAttestation);
+  assert.notEqual(bridgeFactorySeedSha256(pinned), bridgeFactorySeedSha256(document));
+
+  assert.throws(
+    () => parseBridgeFactorySeedDocument({ deployment: { ...seedDocument.deployment, owner: pin('a').address } }),
+    /bridge factory seed has fields it must not carry: owner/,
+  );
+  assert.throws(
+    () => parseBridgeFactorySeedDocument({ deployment: { ...seedDocument.deployment, hostRelease: 'PENDING' } }),
+    /invalid hostRelease/,
+  );
+  assert.throws(
+    () => parseBridgeFactorySeedDocument({ ...seedDocument, policies: {} }),
+    /must contain only deployment/,
+  );
+  assert.throws(
+    () =>
+      parseBridgeFactorySeedDocument({
+        deployment: { ...seedDocument.deployment, teeAttestation: { certManager: pin('a') } },
+      }),
+    /teeAttestation must contain certManager and nitroValidator/,
+  );
+});
+
+test('every checked-in bridge seed names a bridge factory seed of its environment', () => {
+  for (const environment of readdirSync(seedsRoot)) {
+    const bridges = path.join(seedsRoot, environment, 'bridges');
+    if (!existsSync(bridges)) continue;
+    for (const file of readdirSync(bridges)) {
+      const seed = JSON.parse(readFileSync(path.join(bridges, file), 'utf8'));
+      const factory = seed.deployment.bridgeFactory;
+      assert.ok(
+        existsSync(path.join(seedsRoot, environment, 'bridge-factories', `${factory}.json`)),
+        `${environment}/bridges/${file} names bridge factory ${factory}, which has no seed`,
+      );
+    }
+  }
+});
+
+test('the PCR0 hash is keccak256 of the PCR0 bytes and refuses a debug enclave', () => {
+  // The value of `cast keccak` on the same 48 bytes.
+  assert.equal(
+    pcr0Hash(`${'00'.repeat(47)}01`),
+    '0xce642b5e4d90d72039fd903b7a226462dfeac5f90d00a549582546217e4d4d93',
+  );
+  assert.match(pcr0Hash(hostPcr0), /^0x[0-9a-f]{64}$/);
+  assert.equal(pcr0Hash(hostPcr0), pcr0Hash(hostPcr0.toLowerCase()));
+  assert.throws(() => pcr0Hash('0'.repeat(96)), /debug mode/);
+  assert.throws(() => pcr0Hash('ab'), /invalid PCR0/);
+});
+
+function fixture(t: { after(fn: () => void): void }) {
+  mkdirSync(path.join(root, 'dist'), { recursive: true });
+  const output = mkdtempSync(path.join(root, 'dist/bridge-factory-test-'));
+  const fake = mkdtempSync(path.join(os.tmpdir(), 'oxide-bridge-factory-s3-test-'));
+  t.after(() => {
+    rmSync(output, { recursive: true, force: true });
+    rmSync(fake, { recursive: true, force: true });
+  });
+  const catalog = fakeAws(fake);
+  writeFileSync(path.join(fake, 'bin', 'git'), fakeGit, { mode: 0o755 });
+  const hostRef = catalog.add('deployments/host/enc-test', hostRelease('enc-test'));
+  catalog.setCurrent('deployments/host/enc-test', hostRef);
+  const seedRef = catalog.addBytes(
+    'deployments/seeds/bridge-factories/bfc-test',
+    bridgeFactorySeedBytes(parseBridgeFactorySeedDocument(seedDocument)),
+  );
+  const invoke = (command: string, args: string[], commit: string) =>
+    spawnSync(process.execPath, [cli, command, ...args], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        ...catalog.env,
+        FAKE_COMMIT: commit,
+        TARGET_ENVIRONMENT: 'dev',
+        AWS_REGION: 'eu-west-2',
+      },
+    });
+  const facts = {
+    stage: 'verified',
+    environment: 'dev',
+    bridgeFactoryId: 'bfc-test',
+    workspace: 'dev__bfc-test',
+    sourceCommit: 'a'.repeat(40),
+    seed: seedRef,
+    ...onChain,
+    hostRelease: hostRef,
+    pcr0: hostPcr0,
+    pcr0Hash: pcr0Hash(hostPcr0),
+    owner: `0x${'4'.repeat(40)}`,
+    teeRegistry: `0x${'7'.repeat(40)}`,
+    portalFactory: `0x${'6'.repeat(40)}`,
+    certManager: `0x${'c'.repeat(40)}`,
+    nitroValidator: `0x${'d'.repeat(40)}`,
+    frozenNotesRefundVerifier: `0x${'e'.repeat(40)}`,
+    frozenDepositRefundVerifier: `0x${'f'.repeat(40)}`,
+    unprocessedDepositRefundVerifier: `0x${'a'.repeat(40)}`,
+    frozenNotesRefundVkSha256: '1'.repeat(64),
+    frozenDepositRefundVkSha256: '2'.repeat(64),
+    unprocessedDepositRefundVkSha256: '3'.repeat(64),
+    teeRegistryDeployment: proof('7'),
+    portalFactoryDeployment: proof('6'),
+  };
+  const file = path.join(output, 'bridge-factory.json');
+  const publish = (value: unknown, commit: string) => {
+    writeFileSync(file, JSON.stringify(value));
+    return invoke('publish_bridge_factory', [file, bucket], commit);
+  };
+  return { catalog, output, invoke, publish, facts, hostRef };
+}
+
+test('a bridge factory publishes one revision, and every value of it is fixed', t => {
+  const { catalog, output, invoke, publish, facts } = fixture(t);
+  const none = invoke('bridge_factory_current', [bucket, 'bfc-test', output], facts.sourceCommit);
+  assert.equal(none.status, 0, none.stderr);
+  assert.equal(existsSync(path.join(output, 'current-bridge-factory-ref.json')), false);
+
+  const first = publish(facts, facts.sourceCommit);
+  assert.equal(first.status, 0, first.stderr);
+  const ref = JSON.parse(first.stdout);
+  assert.match(ref.path, new RegExp(`^${factoryPrefix}[a-f0-9]{64}\\.json$`));
+  const published = catalog.read(ref.path);
+  assert.equal(published.kind, 'bridgeFactory');
+  assert.equal(published.id, 'bfc-test');
+  assert.deepEqual(published.requires, {});
+  assert.equal('bridgeFactoryId' in published, false);
+  assert.equal(readCurrentBridgeFactory(catalog, 'bfc-test')?.record.portalFactory, facts.portalFactory);
+
+  const count = catalog.keys().length;
+  const rerun = { ...facts, sourceCommit: 'b'.repeat(40) };
+  const again = publish(rerun, rerun.sourceCommit);
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(JSON.parse(again.stdout), ref);
+  assert.equal(catalog.keys().length, count, 'a rerun publishes nothing');
+
+  for (const [field, value] of [
+    ['portalFactory', `0x${'9'.repeat(40)}`],
+    ['certManager', `0x${'9'.repeat(40)}`],
+    ['frozenNotesRefundVkSha256', '9'.repeat(64)],
+  ] as const) {
+    const changed = publish({ ...rerun, [field]: value }, rerun.sourceCommit);
+    assert.notEqual(changed.status, 0);
+    assert.match(changed.stderr, new RegExp(`${field} is fixed for bfc-test`));
+  }
+  const otherPcr0 = 'CD'.repeat(48);
+  for (const [value, message] of [
+    [{ ...rerun, pcr0: otherPcr0, pcr0Hash: pcr0Hash(otherPcr0) }, /PCR0 differs from its host release/],
+    [{ ...rerun, pcr0Hash: `0x${'5'.repeat(64)}` }, /PCR0 hash differs from its PCR0/],
+    [{ ...rerun, rollupVersion: '1' }, /rollup version differs from its seed/],
+    [{ ...rerun, l1ChainId: 1 }, /chain differs from the environment chain/],
+    [{ ...rerun, workspace: 'dev__bfc-other' }, /workspace differs from its identity/],
+    [{ ...rerun, sourceCommit: 'c'.repeat(40) }, /source commit differs from clean HEAD/],
+  ] as const) {
+    const result = publish(value, rerun.sourceCommit);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, message);
+  }
+
+  const current = invoke('bridge_factory_current', [bucket, 'bfc-test', output], rerun.sourceCommit);
+  assert.equal(current.status, 0, current.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(output, 'current-bridge-factory-ref.json'), 'utf8')), ref);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(output, 'current-bridge-factory.json'), 'utf8')), published);
+
+  const refFile = path.join(output, 'ref.json');
+  writeFileSync(refFile, first.stdout);
+  const fetched = path.join(output, 'fetched.json');
+  const download = invoke('fetch_bridge_factory', [refFile, fetched, bucket], rerun.sourceCommit);
+  assert.equal(download.status, 0, download.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(fetched, 'utf8')), published);
+});
+
+test('a host release with another PCR0 than the seed release is refused', t => {
+  const { catalog, publish, facts } = fixture(t);
+  const otherPcr0 = 'CD'.repeat(48);
+  const otherHost = catalog.add('deployments/host/enc-test', hostRelease('enc-test', { pcr0: otherPcr0 }));
+  const result = publish({ ...facts, hostRelease: otherHost }, facts.sourceCommit);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /names another host release than its seed/);
+});
+
+test('a bridge factory plan for a deployed factory must reuse everything', t => {
+  const { output, invoke, facts } = fixture(t);
+  const recordFile = path.join(output, 'current-bridge-factory.json');
+  writeFileSync(recordFile, JSON.stringify(facts));
+  const resources = [
+    'external:registry',
+    'contract:certManager',
+    'contract:nitroValidator',
+    'contract:teeRegistry',
+    'contract:portalFactory',
+    'contract:frozenNotesRelations',
+    'contract:frozenNotesVerifier',
+    'contract:frozenDepositRelations',
+    'contract:frozenDepositVerifier',
+    'contract:unprocessedDepositRelations',
+    'contract:unprocessedDepositVerifier',
+  ];
+  const resource = (id: string, action = 'reuse') => ({
+    id,
+    action,
+    address:
+      id === 'contract:teeRegistry'
+        ? facts.teeRegistry
+        : id === 'contract:portalFactory'
+          ? facts.portalFactory
+          : `0x${'1'.repeat(40)}`,
+  });
+  const check = (items: unknown[]) => {
+    const file = path.join(output, 'plan.json');
+    writeFileSync(file, JSON.stringify({ resources: items }));
+    return invoke('check_bridge_factory_plan', [file, recordFile], 'a'.repeat(40));
+  };
+  const kept = check(resources.map(id => resource(id)));
+  assert.equal(kept.status, 0, kept.stderr);
+  assert.match(kept.stdout, new RegExp(`keeps ${facts.portalFactory}`));
+  const redeployed = check(resources.map(id => resource(id, id === 'contract:portalFactory' ? 'deploy' : 'reuse')));
+  assert.notEqual(redeployed.status, 0);
+  assert.match(redeployed.stderr, /contract:portalFactory would deploy; .*new bridge factory ID/);
+  const missing = check(resources.filter(id => id !== 'contract:teeRegistry').map(id => resource(id)));
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /bridge factory plan has no contract:teeRegistry/);
+  const moved = check(
+    resources.map(id => (id === 'contract:teeRegistry' ? { ...resource(id), address: `0x${'9'.repeat(40)}` } : resource(id))),
+  );
+  assert.notEqual(moved.status, 0);
+  assert.match(moved.stderr, /reuses another teeRegistry/);
+  const pinned = resources
+    .filter(id => id !== 'contract:certManager' && id !== 'contract:nitroValidator')
+    .concat('external:teeCertManager', 'external:teeNitroValidator');
+  const pinnedKept = check(pinned.map(id => resource(id)));
+  assert.equal(pinnedKept.status, 0, pinnedKept.stderr);
+  const unknown = check([...resources, 'contract:oxidePortal'].map(id => resource(id)));
+  assert.notEqual(unknown.status, 0);
+  assert.match(unknown.stderr, /unknown bridge factory resource contract:oxidePortal/);
+});
+
+test('a bridge factory record pins its host release by reference and its PCR0 by value', () => {
+  const store = memoryStore();
+  const hostRef = store.add('deployments/host/enc-test', hostRelease('enc-test'));
+  const seedRef = store.add('deployments/seeds/bridge-factories/bfc-v1', seedDocument.deployment);
+  const candidate = {
+    stage: 'verified',
+    requires: {},
+    workspace: 'dev__bfc-v1',
+    sourceCommit: 'a'.repeat(40),
+    seed: seedRef,
+    ...onChain,
+    hostRelease: hostRef,
+    pcr0: hostPcr0,
+    pcr0Hash: pcr0Hash(hostPcr0),
+    owner: `0x${'4'.repeat(40)}`,
+    teeRegistry: `0x${'7'.repeat(40)}`,
+    portalFactory: `0x${'6'.repeat(40)}`,
+    certManager: `0x${'c'.repeat(40)}`,
+    nitroValidator: `0x${'d'.repeat(40)}`,
+    frozenNotesRefundVerifier: `0x${'e'.repeat(40)}`,
+    frozenDepositRefundVerifier: `0x${'f'.repeat(40)}`,
+    unprocessedDepositRefundVerifier: `0x${'a'.repeat(40)}`,
+    frozenNotesRefundVkSha256: '1'.repeat(64),
+    frozenDepositRefundVkSha256: '2'.repeat(64),
+    unprocessedDepositRefundVkSha256: '3'.repeat(64),
+    teeRegistryDeployment: proof('7'),
+    portalFactoryDeployment: proof('6'),
+  };
+  store.addRecord(bridgeFactoryUnit, 'bfc-v1', candidate);
+  const fixed = bridgeFactoryUnit.fixed(readCurrentBridgeFactory(store, 'bfc-v1')!.record);
+  assert.equal('workspace' in fixed || 'sourceCommit' in fixed, false);
+  for (const field of ['hostRelease', 'pcr0', 'pcr0Hash', 'owner', 'teeRegistry', 'portalFactory']) {
+    assert.ok(field in fixed, `${field} is fixed`);
+  }
+  assert.throws(
+    () => store.addRecord(bridgeFactoryUnit, 'bfc-v1', { ...candidate, pcr0: 'xyz' }, { current: false }),
+    /invalid pcr0/,
+  );
+});

@@ -10,14 +10,14 @@ resource "contract" "proverSubsidy" {
   source = "src/periphery/ProverSubsidy.sol"
   name = "ProverSubsidy"
   salt = derive
-  args = [var.owner, contracts.oxidePortal.address]
-  after = [contracts.oxidePortal]
+  args = [var.owner, externals.oxidePortal.address]
+  after = [externals.oxidePortal]
 }
 
 resource "check" "proverSubsidyState" {
   target = contracts.proverSubsidy
   owner = var.owner
-  PORTAL = contracts.oxidePortal.address
+  PORTAL = externals.oxidePortal.address
   TOKEN = externals.underlying.address
 }
 
@@ -45,11 +45,11 @@ resource "contract" "withdrawalSubsidy" {
   salt = derive
   args = [
     var.owner,
-    var.executorKind == "sky" ? externals.skyDaiPortal.address : contracts.oxidePortal.address,
+    var.executorKind == "sky" ? externals.skyDaiPortal.address : externals.oxidePortal.address,
     contracts.plainWithdrawalExecutor.address,
     externals.withdrawalPriceFeed.address,
   ]
-  after = var.executorKind == "sky" ? [externals.skyDaiPortal, contracts.plainWithdrawalExecutor, externals.withdrawalPriceFeed] : [contracts.oxidePortal, contracts.plainWithdrawalExecutor, externals.withdrawalPriceFeed]
+  after = var.executorKind == "sky" ? [externals.skyDaiPortal, contracts.plainWithdrawalExecutor, externals.withdrawalPriceFeed] : [externals.oxidePortal, contracts.plainWithdrawalExecutor, externals.withdrawalPriceFeed]
 }
 
 resource "check" "withdrawalSubsidyState" {

@@ -69,34 +69,35 @@ test('a pinned ETH/USD feed remains available when withdrawal subsidy is disable
   );
 });
 
-test('a seed can pin an existing CertManager and NitroValidator', () => {
+test('a seed names its bridge factory and the Portal transaction cap', () => {
   const file = path.join(root, 'environments/deployments/seeds/dev/bridges/example.json');
   const source = JSON.parse(readFileSync(file, 'utf8'));
-  const pin = (digit: string) => ({ address: `0x${digit.repeat(40)}`, codeHash: `0x${digit.repeat(64)}` });
-  const teeAttestation = { certManager: pin('a'), nitroValidator: pin('b') };
   const original = parseSeedDocument(source);
-  assert.equal(original.deployment.teeAttestation, undefined);
-  const pinned = parseSeedDocument({ ...source, deployment: { ...source.deployment, teeAttestation } });
-  assert.deepEqual(pinned.deployment.teeAttestation, teeAttestation);
-  assert.notEqual(deploymentSeedSha256(pinned), deploymentSeedSha256(original));
+  assert.equal(original.deployment.bridgeFactory, 'bfc-v1');
+  assert.equal(original.deployment.txAmountCap, '2583000000000000000000');
+
+  const refactored = parseSeedDocument({ ...source, deployment: { ...source.deployment, bridgeFactory: 'bfc-v2' } });
+  assert.notEqual(deploymentSeedSha256(refactored), deploymentSeedSha256(original));
+  const recapped = parseSeedDocument({ ...source, deployment: { ...source.deployment, txAmountCap: '1' } });
+  assert.notEqual(deploymentSeedSha256(recapped), deploymentSeedSha256(original));
 
   assert.throws(
-    () =>
-      parseSeedDocument({
-        ...source,
-        deployment: { ...source.deployment, teeAttestation: { certManager: pin('a') } },
-      }),
-    /teeAttestation must contain certManager and nitroValidator/,
+    () => parseSeedDocument({ ...source, deployment: { ...source.deployment, bridgeFactory: 'BFC_V1' } }),
+    /bridgeFactory must be a lowercase DNS label/,
   );
-  assert.throws(
-    () =>
-      parseSeedDocument({
-        ...source,
-        deployment: {
-          ...source.deployment,
-          teeAttestation: { ...teeAttestation, nitroValidator: { address: '0x1', codeHash: pin('b').codeHash } },
-        },
-      }),
-    /teeAttestation.nitroValidator.address/,
-  );
+  for (const txAmountCap of ['0', (2n ** 128n).toString()]) {
+    assert.throws(
+      () => parseSeedDocument({ ...source, deployment: { ...source.deployment, txAmountCap } }),
+      /txAmountCap must be a nonzero uint128/,
+    );
+  }
+  const { txAmountCap: _cap, ...uncapped } = source.deployment;
+  assert.throws(() => parseSeedDocument({ ...source, deployment: uncapped }), /invalid txAmountCap/);
+  // The TEE contracts and the FPC funding cut moved to the bridge factory or out of the Portal.
+  for (const field of ['fpcFundingCut', 'teeAttestation']) {
+    assert.throws(
+      () => parseSeedDocument({ ...source, deployment: { ...source.deployment, [field]: '0' } }),
+      new RegExp(`bridge seed has fields it must not carry: ${field}`),
+    );
+  }
 });

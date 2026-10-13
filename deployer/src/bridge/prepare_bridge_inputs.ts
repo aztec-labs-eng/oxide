@@ -2,20 +2,44 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { root } from '../lib/commands.js';
+import { readCurrentBridgeFactory } from '../bridge_factory/bridge_factory_receipt.js';
+import { root, run } from '../lib/commands.js';
 import { environmentChain, environmentName } from '../lib/environment.js';
-import { registryL2 } from '../lib/l2.js';
+import { l1Rpc, registryL2 } from '../lib/l2.js';
+import { bucketPattern } from '../lib/release_schema.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
+import { s3Store } from '../lib/unit_record.js';
 import { claimFpcPasswordHash, claimFpcSalt, deriveClaimFpcAddress } from './derive_claim_fpc_address.js';
-import { deriveL2TokenSalt } from './derive_l2_token_salt.js';
 import { deploymentSeedSha256, parseSeedDocument, seedFile } from './parse_bridge_seed.js';
 
+// The address PortalFactory.predictPortalAddress gives for an underlying token and the Portal caps. It does not
+// depend on the L2 token, so the token can commit to it before the Portal exists.
+export function predictPortalAddress(
+  portalFactory: string,
+  underlying: string,
+  caps: { txAmountCap: string; rate: string; globalLimit: string },
+  rpc = l1Rpc(),
+): string {
+  const result = run('cast', [
+    'call',
+    portalFactory,
+    'predictPortalAddress(address,(uint128,uint256,uint256))(address)',
+    underlying,
+    `(${caps.txAmountCap},${caps.rate},${caps.globalLimit})`,
+    '--rpc-url',
+    rpc,
+  ]).stdout.trim();
+  if (!/^0x[a-fA-F0-9]{40}$/.test(result)) throw new Error(`PortalFactory returned an invalid Portal: ${result}`);
+  return result;
+}
+
 // Bridge Etherplan inputs: the environment's L1 and Registry from environments/profiles/<environment>.json, the bridge's
-// seed, and the rollup the Registry knows for the seed's rollup version.
+// seed, the rollup the Registry knows for the seed's rollup version, the seed's bridge factory, and the Portal address
+// that factory predicts for the seed's underlying token and caps.
 export async function prepareBridgeInputs(args: string[]): Promise<void> {
-  const [bridgeIdArg, environment, outputFile, ...extra] = args;
-  if (!bridgeIdArg || !environment || !outputFile || extra.length) {
-    throw new Error('usage: prepare_bridge_inputs BRIDGE_ID ENVIRONMENT OUTPUT_FILE');
+  const [bridgeIdArg, environment, outputFile, bucket, ...extra] = args;
+  if (!bridgeIdArg || !environment || !outputFile || !bucket || extra.length) {
+    throw new Error('usage: prepare_bridge_inputs BRIDGE_ID ENVIRONMENT OUTPUT_FILE RELEASES_BUCKET');
   }
 
   function fail(message: string): never {
@@ -44,6 +68,7 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
       fail('Generated bridge variables must be in a gitignored directory');
     }
     if (!environmentName.test(environment)) fail('Invalid environment');
+    if (!bucketPattern.test(bucket)) fail('Invalid releases bucket');
 
     const bridgeId = parseUnitId('bridge', bridgeIdArg);
     const mixer = etherplanMixer(environment, 'bridge', bridgeId);
@@ -53,11 +78,16 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
     const seed = document.deployment;
     const chain = environmentChain(environment);
     const l2 = registryL2(chain.registryAddress, seed.rollupVersion);
+    const factoryRevision = readCurrentBridgeFactory(s3Store(bucket, environment), seed.bridgeFactory);
+    if (!factoryRevision) fail(`Bridge factory ${seed.bridgeFactory} has no revision; deploy it first`);
+    const factory = factoryRevision.record;
+    if (factory.rollupVersion !== seed.rollupVersion) fail('Bridge seed rollup version differs from its bridge factory');
+    if (factory.rollup.toLowerCase() !== l2.rollup.toLowerCase()) fail('Bridge factory Rollup differs from the Registry');
+    const portal = predictPortalAddress(factory.portalFactory, seed.underlyingAddress, seed);
     const owner = required(process.env.PORTAL_OWNER, 'PORTAL_OWNER', address);
     const claimFpcClassId = required(process.env.BRIDGE_CLAIM_FPC_CLASS_ID, 'BRIDGE_CLAIM_FPC_CLASS_ID', bytes32);
     const passwordHash = await claimFpcPasswordHash(process.env.BRIDGE_CLAIM_FPC_PASSWORD ?? '');
     const claimFpcSaltValue = claimFpcSalt(environment, bridgeId);
-    const l2TokenSalt = deriveL2TokenSalt(environment, bridgeId);
     const fpcBeneficiary = await deriveClaimFpcAddress({
       classId: claimFpcClassId,
       passwordHash,
@@ -76,10 +106,18 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
       ['rollup', l2.rollup],
       ['inbox', l2.inbox],
       ['outbox', l2.outbox],
+      ['teeRegistryAddress', factory.teeRegistry],
+      ['teeRegistryCodeHash', factory.teeRegistryDeployment.codeHash],
+      ['portalFactoryAddress', factory.portalFactory],
+      ['portalFactoryCodeHash', factory.portalFactoryDeployment.codeHash],
+      ['frozenNotesRefundVerifier', factory.frozenNotesRefundVerifier],
+      ['frozenDepositRefundVerifier', factory.frozenDepositRefundVerifier],
+      ['unprocessedDepositRefundVerifier', factory.unprocessedDepositRefundVerifier],
+      ['portal', portal],
+      ['txAmountCap', seed.txAmountCap],
       ['rate', seed.rate],
       ['globalLimit', seed.globalLimit],
       ['fpcBeneficiary', fpcBeneficiary],
-      ['fpcFundingCut', seed.fpcFundingCut],
       ['executorKind', seed.withdrawalExecutor?.kind ?? 'plain'],
       ['withdrawalSubsidyEnabled', seed.withdrawalSubsidyEnabled],
       ['subsidyPolicyEnabled', true],
@@ -93,15 +131,6 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
       fields.push(
         ['withdrawalPriceFeedAddress', seed.withdrawalPriceFeedAddress],
         ['withdrawalPriceFeedCodeHash', seed.withdrawalPriceFeedCodeHash],
-      );
-    }
-    if (seed.teeAttestation) {
-      fields.push(
-        ['teeAttestationPinned', true],
-        ['teeCertManagerAddress', seed.teeAttestation.certManager.address],
-        ['teeCertManagerCodeHash', seed.teeAttestation.certManager.codeHash],
-        ['teeNitroValidatorAddress', seed.teeAttestation.nitroValidator.address],
-        ['teeNitroValidatorCodeHash', seed.teeAttestation.nitroValidator.codeHash],
       );
     }
     if (seed.withdrawalExecutor?.kind === 'sky') {
@@ -124,12 +153,28 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
         owner,
         genesisHash: chain.genesisHash,
         rollupVersion: seed.rollupVersion,
+        rollup: l2.rollup,
+        bridgeFactoryId: seed.bridgeFactory,
+        bridgeFactoryRef: factoryRevision.ref,
+        portalFactory: factory.portalFactory,
+        portalFactoryDeploymentBlock: factory.portalFactoryDeployment.blockNumber,
+        teeRegistry: factory.teeRegistry,
+        frozenNotesRefundVerifier: factory.frozenNotesRefundVerifier,
+        frozenDepositRefundVerifier: factory.frozenDepositRefundVerifier,
+        unprocessedDepositRefundVerifier: factory.unprocessedDepositRefundVerifier,
+        frozenNotesRefundVkSha256: factory.frozenNotesRefundVkSha256,
+        frozenDepositRefundVkSha256: factory.frozenDepositRefundVkSha256,
+        unprocessedDepositRefundVkSha256: factory.unprocessedDepositRefundVkSha256,
+        portal,
+        underlying: seed.underlyingAddress,
+        txAmountCap: seed.txAmountCap,
+        rate: seed.rate,
+        globalLimit: seed.globalLimit,
         seedSha256,
         varFile: destination,
         fpcBeneficiary,
         claimFpcClassId,
         claimFpcSalt: claimFpcSaltValue,
-        l2TokenSalt,
         tokenName: document.token.name,
         tokenSymbol: document.token.symbol,
         tokenDecimals: document.token.decimals,

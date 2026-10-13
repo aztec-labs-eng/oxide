@@ -2,10 +2,11 @@
   "deployment": {
     "underlyingAddress": "0x6B9eF1A089feeFF90695Ac7Cf19be39f4b8a0334",
     "underlyingCodeHash": "0x148066df4bd41cb10a776ef1bd0917e34485b2321fc71acc61dcdd59be74d4fa",
+    "bridgeFactory": "bfc-v1",
     "rollupVersion": "1821665230",
+    "txAmountCap": "2583000000000000000000",
     "rate": "578703703703703703",
     "globalLimit": "50000000000000000000000",
-    "fpcFundingCut": "100000000000000000",
     "withdrawalSubsidyEnabled": true,
     "withdrawalPriceFeedAddress": "0x694AA1769357215DE4FAC081bf1f309aDC325306",
     "withdrawalPriceFeedCodeHash": "0x9190afba2a699a9627d64ed68c7cc60e4005a8830b33183c4413b4e1a93b9ccd"

@@ -7,7 +7,7 @@ export function buildL1NameRegistrationContracts(args: string[]): void {
   noArgs(args, 'build_l1_name_registration_contracts');
   const l1 = path.join(root, 'l1-contracts');
   for (const dependency of [
-    'node_modules/@aztec/l1-artifacts/package.json',
+    'node_modules/@aztec-foundation/l1-artifacts/package.json',
     'node_modules/@openzeppelin/contracts/package.json',
   ])
     requireValue(existsSync(path.join(l1, dependency)), `Missing ${dependency}; run setup_l1_dependencies first`);

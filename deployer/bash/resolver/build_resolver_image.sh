@@ -57,7 +57,7 @@ docker run --rm --platform linux/amd64 --entrypoint sh "$tag" -ec '
 
 docker run --rm -i --platform linux/amd64 --entrypoint node "$tag" \
   --input-type=module - <<'JS'
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 import { generateResolutionProof } from '@oxide/resolver-proof';

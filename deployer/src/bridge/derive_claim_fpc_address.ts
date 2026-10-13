@@ -1,9 +1,9 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
-import type { FunctionAbi } from '@aztec/stdlib/abi';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { computeContractAddressFromInstance, computeInitializationHash } from '@aztec/stdlib/contract';
-import { PublicKeys } from '@aztec/stdlib/keys';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { poseidon2Hash } from '@aztec-labs/foundation/crypto/poseidon';
+import type { FunctionAbi } from '@aztec-labs/stdlib/abi';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { computeContractAddressFromInstance, computeInitializationHash } from '@aztec-labs/stdlib/contract';
+import { PublicKeys } from '@aztec-labs/stdlib/keys';
 
 import { deployEnvironment } from '../lib/environment.js';
 import { unitSalt } from '../lib/unit_salt.js';

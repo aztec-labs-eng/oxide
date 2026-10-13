@@ -80,7 +80,7 @@ test('every literal copy of the ID and environment grammars matches the module',
     'deployer/bash/bridge/prepare_bridge_deployment.sh': { grammars: [environment] },
     'infra/tee/platform/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
     'infra/tee/services/variables.tf': {
-      grammars: [`"${anyUnit}"`, `"${environment}"`, 'deployments/bridge/', bridgeSuffix],
+      grammars: [`"${anyUnit}"`, `"${environment}"`, 'deployments/bridge-factory/', bridgeSuffix],
       length: true,
     },
     'infra/tee/releases/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
@@ -89,7 +89,6 @@ test('every literal copy of the ID and environment grammars matches the module',
     'infra/resolver/foundation/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
     'infra/resolver/runtime/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
     'tee-host/bin/boot-tee': { grammars: [anyUnit], length: true },
-    'yarn-project/tee-registrar/src/verification.ts': { grammars: ['deployments/bridge/', bridgeSuffix.replace('/', '\\/')] },
   };
   for (const [file, expected] of Object.entries(copies)) {
     const text = readFileSync(path.join(root, file), 'utf8');
