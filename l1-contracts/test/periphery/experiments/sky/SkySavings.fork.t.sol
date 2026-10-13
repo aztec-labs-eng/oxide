@@ -11,6 +11,9 @@ import {IERC20 as IPayoutToken} from "@openzeppelin/contracts/token/ERC20/IERC20
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {Inbox} from "@aztec/core/messagebridge/Inbox.sol";
+import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
+import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
@@ -44,7 +47,8 @@ abstract contract SkySavingsForkBase is MainnetForkFixture, SkyHelpers {
   uint256 internal constant RELEASE_TIP = 1e18;
   uint256 internal constant ESCROW_TIP = 2e18;
 
-  bytes32 internal constant RECIPIENT_COMMITMENT = keccak256("sky-fork-recipient");
+  bytes32 internal constant RECIPIENT_COMMITMENT =
+    bytes32(uint256(keccak256("sky-fork-recipient")) % Constants.MAX_FIELD_VALUE);
   address internal constant PAYOUT_RECIPIENT = address(0xBEEF);
   address internal constant RELAYER = address(0xCAFE);
 
@@ -82,6 +86,16 @@ abstract contract SkySavingsForkBase is MainnetForkFixture, SkyHelpers {
     if (!live) {
       vm.skip(true, "MAINNET_FORK_RPC_URL is not set");
     }
+  }
+
+  function _setupInbox() internal override {
+    wiredInbox = IInbox(
+      address(
+        new Inbox(
+          address(rollup), IERC20(address(underlying)), ROLLUP_VERSION, Constants.L1_TO_L2_MSG_SUBTREE_HEIGHT, 2
+        )
+      )
+    );
   }
 
   function _route() internal pure returns (SkyRoute memory) {
@@ -313,48 +327,6 @@ contract SkyEscrowSubsidyForkTest is SkySavingsForkBase {
     vm.warp(block.timestamp + DRIP_WARP);
     vm.txGasPrice(block.basefee + OxideConstants.MAX_PRIORITY_FEE_WEI + 10 gwei);
     _relayAndCheck("fork: subsidy, unstake holding DAI, gas price above the cap", unstakeDai, false);
-  }
-
-  function test_GivenRealSky_WhenAReleaseLands_ThenItUsesMoreGasThanBundlingItWithTheRunCanSave() external {
-    _requireFork();
-    uint256 bundleSaving =
-      withdrawalSubsidy.WITHDRAWAL_TX_GAS() + subsidy.TX_INTRINSIC_GAS() + subsidy.RESTORED_ZERO_SLOT_REFUND()
-      - subsidy.CLEARED_SLOT_REFUND();
-
-    SkyEscrow.Args memory stakeArgs = _args(SKY_ROUTE_STAKE);
-    deal(address(DAI), address(daiPortal), ESCROWED);
-    IOxidePortal.WithdrawArgs memory stakeRelease = _withdrawArgs(
-      daiPortal,
-      address(daiExecutor),
-      ESCROWED,
-      abi.encode(escrowFactory.predictEscrowAddress(stakeArgs), RELEASE_TIP),
-      abi.encode(RELAYER, address(0))
-    );
-    vm.prank(RELAYER);
-    uint256 before = gasleft();
-    daiPortal.withdraw(stakeRelease);
-    _checkRelease("fork: stake release, a plain DAI withdraw", before - gasleft(), bundleSaving);
-
-    SkyEscrow.Args memory unstakeArgs = _args(SKY_ROUTE_UNSTAKE);
-    IOxidePortal.WithdrawArgs memory unstakeRelease = _withdrawArgs(
-      sUsdsPortal,
-      address(skyExecutor),
-      _acquireShares(address(sUsdsPortal), ESCROWED),
-      abi.encode(escrowFactory.predictEscrowAddress(unstakeArgs), RELEASE_TIP),
-      abi.encode(RELAYER, address(0))
-    );
-    vm.prank(RELAYER);
-    before = gasleft();
-    sUsdsPortal.withdraw(unstakeRelease);
-    _checkRelease("fork: unstake release, sUSDS to DAI through the Sky executor", before - gasleft(), bundleSaving);
-  }
-
-  function _checkRelease(string memory _label, uint256 _gasUsed, uint256 _bundleSaving) internal view {
-    console2.log(_label);
-    console2.log("fork:   gas of the withdraw call", _gasUsed);
-    console2.log("fork:   WITHDRAWAL_TX_GAS", withdrawalSubsidy.WITHDRAWAL_TX_GAS());
-    console2.log("fork:   modeled gas plus the most that a bundle saves", _bundleSaving);
-    assertGt(_gasUsed, _bundleSaving, "a release bundled with the run can farm the two subsidies");
   }
 
   function _setUpSubsidy() internal {

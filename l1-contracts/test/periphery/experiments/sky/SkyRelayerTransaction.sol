@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {Vm} from "forge-std/Vm.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {SkyEscrow} from "@periphery/experiments/sky/SkyEscrow.sol";
 import {SkyEscrowSubsidy} from "@periphery/experiments/sky/SkyEscrowSubsidy.sol";
@@ -19,6 +20,7 @@ library SkyRelayerTransaction {
 
   Vm private constant VM = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
   uint256 internal constant TX_INTRINSIC_GAS = 21_000;
+  uint256 internal constant RELAYER_EXTRA_CALLDATA_GAS = 2 * 32 * (16 - 4);
 
   function executeCall(address _subsidy, SkyEscrow.Args memory _args, IERC20 _payoutToken)
     internal
@@ -41,7 +43,19 @@ library SkyRelayerTransaction {
       }
     }
     (receipt.txGas, receipt.refunded, receipt.gasTotalUsed) = lastTxGas(_calldata);
+    _readSubsidyEvent(receipt);
+  }
 
+  function relayerAccepts(uint256 _payout, uint256 _txGas, uint256 _gasPrice, uint256 _tokenWeiPerEth)
+    internal
+    pure
+    returns (bool)
+  {
+    uint256 gasToCover = _txGas + RELAYER_EXTRA_CALLDATA_GAS;
+    return _payout >= Math.mulDiv(gasToCover * _gasPrice, _tokenWeiPerEth, 1e18, Math.Rounding.Ceil);
+  }
+
+  function _readSubsidyEvent(Receipt memory receipt) private {
     Vm.Log[] memory logs = VM.getRecordedLogs();
     for (uint256 i = 0; i < logs.length; i++) {
       if (logs[i].topics.length > 0 && logs[i].topics[0] == SkyEscrowSubsidy.EscrowSubsidized.selector) {

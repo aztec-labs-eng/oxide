@@ -2,6 +2,10 @@
 pragma solidity >=0.8.27;
 
 import {console2} from "forge-std/console2.sol";
+import {Inbox} from "@aztec/core/messagebridge/Inbox.sol";
+import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
+import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
+import {IERC20 as IOzERC20} from "@oz/token/ERC20/IERC20.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {Math} from "@oz/utils/math/Math.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -81,7 +85,8 @@ abstract contract SkyEscrowSubsidyFixture is SkyTestBase {
     uint256 ceiling;
   }
 
-  bytes32 internal constant RECIPIENT_COMMITMENT = keccak256("sky-subsidy-recipient");
+  bytes32 internal constant RECIPIENT_COMMITMENT =
+    bytes32(uint256(keccak256("sky-subsidy-recipient")) % Constants.MAX_FIELD_VALUE);
   bytes32 internal constant RECOVERY_SALT = keccak256("sky-subsidy-recovery-salt");
   uint256 internal constant ESCROW_TIP = 1e18;
   uint256 internal constant ESCROWED = 100e18;
@@ -113,6 +118,16 @@ abstract contract SkyEscrowSubsidyFixture is SkyTestBase {
   Scenario internal deployedStake;
   Scenario internal deployedUnstake;
   Scenario internal zeroTip;
+
+  function _setupInbox() internal override {
+    wiredInbox = IInbox(
+      address(
+        new Inbox(
+          address(rollup), IOzERC20(address(underlying)), ROLLUP_VERSION, Constants.L1_TO_L2_MSG_SUBTREE_HEIGHT, 2
+        )
+      )
+    );
+  }
 
   function setUp() public virtual override {
     super.setUp();
@@ -655,5 +670,65 @@ contract SkyEscrowSubsidyHighSharePriceTest is SkyEscrowSubsidyFixture {
     _assertPricedAtTheTransactionGas(
       _calibrate("unstake holding only shares at 1.25 USDS per share", RELAYER, unstakeShares), UNDERPAY_TOLERANCE
     );
+  }
+}
+
+contract SkyEscrowSubsidyRelayerTest is SkyEscrowSubsidyFixture {
+  uint256 internal tightTip;
+  Scenario internal tightUnstake;
+  Scenario internal tightStake;
+
+  function setUp() public override {
+    super.setUp();
+    tightTip = Math.ceilDiv(
+      (SkyRelayerTransaction.RELAYER_EXTRA_CALLDATA_GAS + UNDERPAY_TOLERANCE) * BASEFEE * DAI_WEI_PER_ETH, 1e18
+    );
+    tightUnstake = _newScenario(SKY_ROUTE_UNSTAKE, tightTip, ESCROWED, 0, false);
+    tightStake = _newScenario(SKY_ROUTE_STAKE, tightTip, ESCROWED, 0, false);
+  }
+
+  function test_GivenATipThatCoversTheRelayerGap_WhenAnUnstakeIsRelayed_ThenTheRelayerAcceptsThePayout() external {
+    assertTrue(_relayerAccepts(tightUnstake), "the relayer would not send: the payout is below its gas cost");
+  }
+
+  function test_GivenATipThatCoversTheRelayerGap_WhenAStakeIsRelayed_ThenTheRelayerAcceptsThePayout() external {
+    assertTrue(_relayerAccepts(tightStake), "the relayer would not send: the payout is below its gas cost");
+  }
+
+  function test_GivenAZeroTip_WhenARunIsRelayed_ThenTheRelayerRejectsThePayout() external {
+    assertFalse(_relayerAccepts(zeroTip), "an untipped run cannot cover the gas that the subsidy does not price");
+  }
+
+  function test_GivenAFeedThatReverts_WhenARunIsRelayed_ThenItCompletesAndPaysTheTipOnly() external {
+    vm.mockCallRevert(
+      address(feed), abi.encodeWithSelector(AggregatorV3Interface.latestRoundData.selector), "feed is down"
+    );
+    SkyRelayerTransaction.Receipt memory receipt = _relay(unstakeDai);
+    assertEq(receipt.tip, ESCROW_TIP);
+    assertEq(receipt.subsidy, 0, "a failed price read pays the tip only");
+    assertEq(dai.balanceOf(address(subsidy)), FUNDING, "the pot pays nothing");
+  }
+
+  function test_GivenAZeroCap_WhenARunIsRelayed_ThenTheFeedIsNotRead() external {
+    vm.prank(OWNER);
+    subsidy.setConfig(TARGET_PROFIT, 0, MIN_CREDITED);
+    vm.expectCall(address(feed), abi.encodeWithSelector(AggregatorV3Interface.latestRoundData.selector), 0);
+    SkyRelayerTransaction.Receipt memory receipt = _relay(unstakeDai);
+    assertEq(receipt.subsidy, 0);
+  }
+
+  function test_GivenAnEmptyPot_WhenARunIsRelayed_ThenTheFeedIsNotRead() external {
+    vm.prank(OWNER);
+    subsidy.defund();
+    vm.expectCall(address(feed), abi.encodeWithSelector(AggregatorV3Interface.latestRoundData.selector), 0);
+    SkyRelayerTransaction.Receipt memory receipt = _relay(unstakeDai);
+    assertEq(receipt.subsidy, 0);
+  }
+
+  function _relayerAccepts(Scenario storage _scenario) internal returns (bool) {
+    _coolAll(_scenario.escrow, RELAYER);
+    SkyRelayerTransaction.Receipt memory receipt = _relay(_scenario);
+    assertGt(receipt.pricedGas, 0, "the run is priced");
+    return SkyRelayerTransaction.relayerAccepts(receipt.tip + receipt.subsidy, receipt.txGas, BASEFEE, DAI_WEI_PER_ETH);
   }
 }

@@ -65,7 +65,7 @@ contract SkyEscrowSubsidy is Ownable {
   uint256 internal constant ARGS_CALLDATA_SIZE = 164;
 
   uint256 public constant TX_INTRINSIC_GAS = 21_000;
-  uint256 public constant EXECUTOR_PATH_GAS = 52_300;
+  uint256 public constant EXECUTOR_PATH_GAS = 52_400;
   uint256 public constant NEW_BALANCE_EXTRA_GAS = 17_100;
   uint256 public constant UNTIPPED_POT_WRITE_GAS = 2800;
 
@@ -76,9 +76,9 @@ contract SkyEscrowSubsidy is Ownable {
   uint256 public constant STAKE_RESTORED_ZERO_SLOTS = 5;
   uint256 public constant REDEEM_RESTORED_ZERO_SLOTS = 4;
 
-  uint256 public constant PRICED_TX_GAS_STAKE_CEILING = 580_000;
-  uint256 public constant PRICED_TX_GAS_UNSTAKE_CEILING = 330_000;
-  uint256 public constant PRICED_TX_GAS_REDEEM_HOP = 250_000;
+  uint256 public constant PRICED_TX_GAS_STAKE_CEILING = 510_000;
+  uint256 public constant PRICED_TX_GAS_UNSTAKE_CEILING = 240_000;
+  uint256 public constant PRICED_TX_GAS_REDEEM_HOP = 260_000;
   uint256 public constant PRICED_TX_GAS_DEPLOY_ALLOWANCE = 90_000;
 
   Config public $config;
@@ -122,9 +122,7 @@ contract SkyEscrowSubsidy is Ownable {
   {
     uint256 startGas = gasleft();
     require(msg.sender == EXECUTOR, SkyErrors.SkyEscrowSubsidy__CallerNotExecutor(msg.sender));
-    TransientSlot.BooleanSlot ran = RAN_IN_TRANSACTION_SLOT.asBoolean();
-    require(!ran.tload(), SkyErrors.SkyEscrowSubsidy__AlreadyRunInTransaction());
-    ran.tstore(true);
+    _markRun();
 
     Meter memory meter;
     escrow = _openMeter(meter, _args);
@@ -136,7 +134,8 @@ contract SkyEscrowSubsidy is Ownable {
 
     Config memory cfg = $config;
     bool eligible = credited >= cfg.minCreditedAmount;
-    uint256 daiWeiPerEth = eligible ? _daiWeiPerEth() : 0;
+    bool canPay = eligible && cfg.maxSubsidyPerOperation > 0 && potBefore > 0;
+    uint256 daiWeiPerEth = canPay ? _daiWeiPerEth() : 0;
     meter.frameGas = startGas - gasleft();
     meter.tipped = tip > 0;
     uint256 pricedGas = eligible ? _priceTransaction(meter) : 0;
@@ -155,6 +154,12 @@ contract SkyEscrowSubsidy is Ownable {
 
   function defund() external onlyOwner {
     DAI.safeTransfer(owner(), DAI.balanceOf(address(this)));
+  }
+
+  function _markRun() internal {
+    TransientSlot.BooleanSlot ran = RAN_IN_TRANSACTION_SLOT.asBoolean();
+    require(!ran.tload(), SkyErrors.SkyEscrowSubsidy__AlreadyRunInTransaction());
+    ran.tstore(true);
   }
 
   function _openMeter(Meter memory _meter, SkyEscrow.Args calldata _args) internal view returns (address escrow) {
@@ -274,10 +279,13 @@ contract SkyEscrowSubsidy is Ownable {
   }
 
   function _daiWeiPerEth() internal view returns (uint256) {
-    (, int256 usdPerEth,, uint256 updatedAt,) = PRICE_FEED.latestRoundData();
-    if (usdPerEth < 0 || updatedAt > block.timestamp || block.timestamp - updatedAt > MAX_PRICE_AGE) {
+    try PRICE_FEED.latestRoundData() returns (uint80, int256 usdPerEth, uint256, uint256 updatedAt, uint80) {
+      if (usdPerEth < 0 || updatedAt > block.timestamp || block.timestamp - updatedAt > MAX_PRICE_AGE) {
+        return 0;
+      }
+      return Math.mulDiv(uint256(usdPerEth), DAI_SCALE, FEED_SCALE);
+    } catch {
       return 0;
     }
-    return Math.mulDiv(uint256(usdPerEth), DAI_SCALE, FEED_SCALE);
   }
 }
