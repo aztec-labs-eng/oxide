@@ -5,8 +5,9 @@
 #
 # Usage: migration/stage-source-artifact.sh [--from-checkout] <built checkout> <new stage directory>
 #
-# `--from-checkout` stages the code under test for the self-migration, in which the current code migrates from itself
-# to a second copy of itself. It allows uncommitted changes, because the checkout is not a release and nothing pins it.
+# `--from-checkout` stages the code under test for the current-code source, in which the current code migrates from
+# itself to a second copy of itself. It allows uncommitted changes, because the checkout is not a release and nothing
+# pins it.
 set -euo pipefail
 
 from_checkout=false
