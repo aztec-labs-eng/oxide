@@ -63,6 +63,7 @@
     "@aztec-labs/validator-ha-signer": "6.0.0-nightly.20261013",
     "@aztec-labs/wallet-sdk": "6.0.0-nightly.20261013",
     "@aztec-labs/wallets": "6.0.0-nightly.20261013",
-    "@aztec-labs/world-state": "6.0.0-nightly.20261013"
+    "@aztec-labs/world-state": "6.0.0-nightly.20261013",
+    "viem": "2.57.1"
   }
 }
