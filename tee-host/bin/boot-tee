@@ -39,22 +39,8 @@ function loadDescriptor() {
     fail('invalid host release identity');
   }
   matches(host.sourceCommit, /^[a-f0-9]{40}$/, 'sourceCommit');
-  const bridge = host.requires?.bridge;
-  // A release imported from the public TEE registry names the public release it runs instead of a bridge built here.
-  const imported = host.publicRelease?.manifest;
-  if (bridge === undefined && imported !== undefined) {
-    matches(imported.sha256, /^[a-f0-9]{64}$/, 'public release SHA256');
-    if (imported.path !== `tee/v1/releases/${imported.sha256}.json`) fail('invalid public release');
-  } else {
-    if (bridge?.kind !== 'bridge' || bridge.pin !== 'identity') fail('invalid bridge dependency');
-    matches(bridge.id, /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/, 'bridge id');
-    if (bridge.id.length > 32) fail('invalid bridge id');
-    matches(bridge.anchorSha256, /^[a-f0-9]{64}$/, 'bridge anchor SHA256');
-    checkRef(prefix, bridge.ref, 'deployments/bridge/');
-    if (!bridge.ref.path.startsWith(`${prefix}deployments/bridge/${bridge.id}/`)) {
-      fail('bridge dependency ID differs from catalog path');
-    }
-  }
+  // The enclave takes the bridge of each request from the client. A release built for one bridge cannot serve that.
+  if (host.requires !== undefined || host.bridgeContext !== undefined) fail('host release was built for one bridge');
   for (const [name, kind, filename] of [
     ['eif', 'artifacts/host/eif/', 'oxide.eif'],
     ['hostRuntimeBundle', 'artifacts/host/runtime/', 'host-runtime.tar.gz'],
@@ -66,10 +52,6 @@ function loadDescriptor() {
   for (const pcr of ['PCR0', 'PCR1', 'PCR2']) {
     matches(host.measurements?.[pcr], /^[A-Fa-f0-9]{96}$/, `measurements.${pcr}`);
   }
-  matches(host.bridgeContext?.PORTAL_ADDRESS, /^0x[a-fA-F0-9]{40}$/, 'PORTAL_ADDRESS');
-  matches(host.bridgeContext?.L1_CHAIN_ID, /^[1-9][0-9]*$/, 'L1_CHAIN_ID');
-  matches(host.bridgeContext?.L2_TOKEN_ADDRESS, /^0x[a-fA-F0-9]{64}$/, 'L2_TOKEN_ADDRESS');
-  matches(host.bridgeContext?.ROLLUP_VERSION, /^(0|[1-9][0-9]*)$/, 'ROLLUP_VERSION');
   for (const name of ['hostProxyPort', 'enclaveCpuCount', 'enclaveMemoryMiB']) {
     if (!Number.isSafeInteger(descriptor[name])) fail(`invalid ${name}`);
   }
