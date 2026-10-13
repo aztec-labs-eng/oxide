@@ -399,8 +399,8 @@ jobs:
     name: "inter-rollup migration: ${{ matrix.source }}"
     needs: build
     runs-on: ubuntu-latest
-    # ci-required waits 55 minutes in all, and the build job runs first, so a shard must finish well inside that.
-    timeout-minutes: 40
+    # ci-required waits 55 minutes in all, so the build job (30) and a shard (25) fit inside it.
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.build.outputs.migration-matrix) }}
