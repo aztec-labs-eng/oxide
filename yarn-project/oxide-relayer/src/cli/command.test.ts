@@ -56,7 +56,9 @@ describe('createCliProgram', () => {
   it('starts with the removed max retries env var of an older configuration, and uses the max pending age', async () => {
     const config = await parseRunConfig(REQUIRED_ARGS, { OXIDE_RELAYER_L1_OPERATIONS_MAX_RETRIES: '10' });
 
-    expect(config.l1OperationsSubmission).toEqual(expect.objectContaining({ maxPendingAgeMs: 7 * 24 * 60 * 60_000 }));
+    expect(config.l1OperationsSubmission).toEqual(
+      expect.objectContaining({ maxPendingAgeMs: 2 * 7 * 24 * 60 * 60_000 }),
+    );
     expect(config.l1OperationsSubmission).not.toHaveProperty('maxRetries');
   });
 
