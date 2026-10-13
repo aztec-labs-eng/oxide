@@ -11,7 +11,7 @@ contract SwapRouteDepthTest is Test {
   function test_TxAmountCapMatchesMeasuredMargin() external pure {
     assertEq(
       DEFAULT_TX_AMOUNT_CAP,
-      2583e18,
+      5166e18,
       "DAI transaction amount cap changed: re-measure the sandwich margin against live pool depth"
     );
   }

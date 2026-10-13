@@ -35,7 +35,7 @@ import {HonkVerifier as FrozenNotesRefundVerifier} from "@generated/FrozenNotesR
 import {HonkVerifier as FrozenDepositRefundVerifier} from "@generated/FrozenDepositRefundVerifier.sol";
 import {HonkVerifier as UnprocessedDepositRefundVerifier} from "@generated/UnprocessedDepositRefundVerifier.sol";
 
-uint256 constant DEFAULT_TX_AMOUNT_CAP = 2583e18;
+uint256 constant DEFAULT_TX_AMOUNT_CAP = 5166e18;
 
 contract DeployOxide is OxideScript {
   function deployVersionIndependentContracts()
