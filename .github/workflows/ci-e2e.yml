@@ -35,7 +35,9 @@ jobs:
       !github.event.pull_request.draft ||
       contains(github.event.pull_request.labels.*.name, 'ci-draft')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
+    outputs:
+      migration-matrix: ${{ steps.migration-matrix.outputs.matrix }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -106,6 +108,13 @@ jobs:
           NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
         run: ./bootstrap.sh
 
+      - name: List the migration test shards
+        # One shard for each source in the source list, so a new source gets its own shard with no change here.
+        id: migration-matrix
+        run: |
+          set -euo pipefail
+          echo "matrix=$(jq -c '{source: [.sources[].id]}' migration/sources.json)" >> "$GITHUB_OUTPUT"
+
       - name: Pack bootstrapped workspace
         # Capture the whole tree (source + every build output + node_modules)
         # so shards reproduce a byte-identical bootstrapped checkout without
@@ -139,6 +148,7 @@ jobs:
     name: lint @oxide/* workspaces
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Check out the composite action
         uses: actions/checkout@v5
@@ -170,6 +180,7 @@ jobs:
     name: jest @oxide/* workspaces with a `test` script
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     # resolver-service's store + rate-limiter contract suites run against every backend they ship. The Postgres and
     # Redis legs skip themselves when these URLs are absent, so a local `yarn test` needs no containers.
     services:
@@ -260,7 +271,7 @@ jobs:
     name: "deploy rehearsal: staging L1 on a Sepolia fork"
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - name: Check out the composite action
         uses: actions/checkout@v5
@@ -291,7 +302,7 @@ jobs:
     name: "e2e: ${{ matrix.suite }}"
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 28
     # resolver_service boots the real gateway, whose rate limiter is fleet-wide and so always backed by a shared
     # store. Only that shard sets matrix.valkey; an empty image does not start the service, which saves the
     # container start and its health checks on every other shard.
@@ -385,3 +396,90 @@ jobs:
         # shard's file. node_modules + artifacts came from the tarball, so
         # this neither installs nor rebuilds.
         run: yarn workspace @oxide/end-to-end run test:e2e "${{ matrix.suite }}"
+
+  migration-shard:
+    name: "inter-rollup migration: ${{ matrix.source }}"
+    needs: build
+    runs-on: ubuntu-latest
+    # The build job (25) and a shard (25) fit inside ci-required's wait.
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.build.outputs.migration-matrix) }}
+    steps:
+      - name: Check out the composite action
+        # The sparse checkout also gives the unpacked tree its `.git`, which the current-code source reads to stage its runner.
+        uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github
+
+      - name: Set up toolchain (node + aztec)
+        # This checkout's toolchain only. Each source artifact brings its own Node and its own old-toolchain binaries.
+        uses: ./.github/actions/setup-aztec-toolchain
+
+      - name: Download bootstrapped workspace
+        uses: actions/download-artifact@v8
+        with:
+          name: e2e-workspace
+          path: ${{ runner.temp }}
+
+      - name: Unpack bootstrapped workspace
+        run: tar --use-compress-program='zstd -d' -xf "$RUNNER_TEMP/e2e-workspace.tzst" -C .
+
+      - name: Restore source artifacts
+        # Artifacts are named by their digest, and the migration tests check the digest of every copy they use, so
+        # this cache only saves the download. A run from an empty cache gives the same result.
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/oxide-migration/*.tar.zst
+          key: migration-sources-${{ matrix.source }}-${{ hashFiles('migration/sources.json') }}
+
+      - name: Fetch source artifacts
+        # The release is private, so the tests cannot fetch it over plain HTTPS. This step downloads the shard's pinned
+        # artifact with the job's token into the cache, named by its digest. The tests check the digest of every copy.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ matrix.source }}
+        run: |
+          set -euo pipefail
+          dir="$HOME/.cache/oxide-migration"
+          mkdir -p "$dir"
+          jq -r --arg id "$SOURCE" '.sources[] | select(.id == $id and .artifact) | "\(.artifact.file) \(.artifact.sha256)"' \
+            migration/sources.json |
+            while read -r file sha256; do
+              if [ ! -f "$dir/$sha256.tar.zst" ]; then
+                gh release download migration-sources --repo "$GITHUB_REPOSITORY" --pattern "$file" --output "$dir/$sha256.tar.zst"
+              fi
+            done
+
+      - name: Run the inter-rollup migration tests
+        env:
+          LOG_LEVEL: warn
+          OXIDE_MIGRATION_LOG_DIR: ${{ runner.temp }}/migration-logs
+          SOURCE: ${{ matrix.source }}
+        run: ./migration/test.sh "$SOURCE"
+
+      - name: Upload the logs of every process
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: migration-logs-${{ matrix.source }}
+          path: ${{ runner.temp }}/migration-logs
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # The one required check of the migration tests. It fails unless every shard passed.
+  migration:
+    name: inter-rollup migration
+    needs: [build, migration-shard]
+    if: ${{ !cancelled() && needs.build.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check that every shard passed
+        env:
+          RESULT: ${{ needs.migration-shard.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error::The migration test shards did not all pass. The result is $RESULT."
+            exit 1
+          fi
