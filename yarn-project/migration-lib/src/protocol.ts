@@ -59,6 +59,17 @@ const portalEntry = z.strictObject({
   l2Token: bytes32,
 });
 
+/** A portal that `start` deploys, and what the host supplies for it. */
+const portalSpec = z.strictObject({
+  label,
+  /**
+   * An existing L1 token to use as the underlying in place of a new test token. The token's `owner()` must be able to
+   * add a minter, as with Aztec's `TestERC20`. The runner impersonates that owner on anvil and adds its own L1 account
+   * as a minter.
+   */
+  underlying: l1Address.optional(),
+});
+
 const operation = z.strictObject({
   target: l1Address,
   payoutToken: l1Address,
@@ -90,13 +101,7 @@ export const PROTOCOL_V1 = {
     params: z.strictObject({
       l1RpcUrl: z.url({ protocol: /^https?$/ }),
       l1ChainId: uint,
-      portals: z.array(label).min(1).max(8),
-      /**
-       * For a named portal, an existing L1 token to use as its underlying in place of a new test token. The token's
-       * `owner()` must be able to add a minter, as with Aztec's `TestERC20`. The runner impersonates that owner on
-       * anvil and adds its own L1 account as a minter.
-       */
-      underlyings: z.record(label, l1Address).optional(),
+      portals: z.array(portalSpec).min(1).max(8),
     }),
     result: z.strictObject({
       rollupVersion: uint,
