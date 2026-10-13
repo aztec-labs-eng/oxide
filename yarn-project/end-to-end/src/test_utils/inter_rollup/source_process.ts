@@ -1,6 +1,6 @@
-// One source's runner, started from the source's pinned artifact, or staged from the checkout for the self-migration.
-// The test talks to it only through the protocol of `@oxide/migration-lib`, so nothing here knows which Oxide or Aztec
-// version the source runs.
+// One source's runner, started from the source's pinned artifact, or staged from the checkout for the current-code
+// source. The test talks to it only through the protocol of `@oxide/migration-lib`, so nothing here knows which Oxide
+// or Aztec version the source runs.
 import {
   ARTIFACT_MANIFEST,
   type UnpackedArtifact,
@@ -95,8 +95,8 @@ export class SourceProcess {
 
   private static async artifact(source: SourceEntry, opts: SourceProcessOptions): Promise<UnpackedArtifact> {
     if (isFromCheckout(source)) {
-      // The self-migration stages the current code's runner with the same script that builds release artifacts, so
-      // every pull request runs the path that will publish this release as a source.
+      // The current-code source stages its runner with the same script that builds release artifacts, so every pull
+      // request runs the path that will publish this release as a source.
       const root = join(opts.cacheDir, `checkout-artifact-${source.id}`);
       await rm(root, { recursive: true, force: true });
       await promisify(execFile)(

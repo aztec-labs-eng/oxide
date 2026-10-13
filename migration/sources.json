@@ -15,7 +15,7 @@
       }
     },
     {
-      "id": "self-migration",
+      "id": "current-code",
       "kind": "inter-rollup",
       "fromCheckout": true,
       "portals": ["dai"]
