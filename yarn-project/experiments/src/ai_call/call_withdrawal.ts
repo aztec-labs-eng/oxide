@@ -39,7 +39,11 @@ export interface CallWithdrawal {
 }
 
 /** The release broadcast of a withdrawal through an executor whose user payload the burn does not publish. */
-export function payloadReleaseBroadcast(portal: EthAddress, asset: EthAddress, userPayload: Buffer): BroadcastL1Operation {
+export function payloadReleaseBroadcast(
+  portal: EthAddress,
+  asset: EthAddress,
+  userPayload: Buffer,
+): BroadcastL1Operation {
   return {
     target: portal,
     payoutToken: asset,

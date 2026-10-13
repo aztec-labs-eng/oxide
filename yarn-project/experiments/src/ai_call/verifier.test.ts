@@ -176,7 +176,7 @@ describe.each([
     };
   }, 60_000);
 
-  afterAll(async () => {
+  afterAll(() => {
     stopAnvil?.();
   });
 
