@@ -55,7 +55,7 @@ abstract contract OxidePortalBase is Test {
   Resolver internal resolver;
   DepositSubsidy internal depositSubsidy;
   AggregatorV3Interface internal ethUsdFeed;
-  PlainWithdrawalSubsidy internal withdrawalSubsidy;
+  PlainWithdrawalSubsidy internal plainWithdrawalSubsidy;
   ProverSubsidy internal proverSubsidy;
   PlainWithdrawalExecutor internal plainWithdrawalExecutor;
   TestERC20 internal underlying;
@@ -196,7 +196,7 @@ abstract contract OxidePortalBase is Test {
     ethUsdFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
     plainWithdrawalExecutor = new PlainWithdrawalExecutor(address(portal), OWNER, ethUsdFeed);
     depositSubsidy = new DepositSubsidy(OWNER, address(portal), ethUsdFeed, sipaFactory);
-    withdrawalSubsidy = plainWithdrawalExecutor.WITHDRAWAL_SUBSIDY();
+    plainWithdrawalSubsidy = plainWithdrawalExecutor.SUBSIDY();
     proverSubsidy = new ProverSubsidy(OWNER, address(portal));
 
     underlying.mint(USER, TX_AMOUNT_CAP * 10);

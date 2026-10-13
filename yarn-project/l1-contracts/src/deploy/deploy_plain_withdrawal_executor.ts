@@ -19,7 +19,7 @@ export async function deployPlainWithdrawalExecutor(
   const withdrawalSubsidy = await client.readContract({
     address: address.toString(),
     abi: PlainWithdrawalExecutorAbi,
-    functionName: 'WITHDRAWAL_SUBSIDY',
+    functionName: 'SUBSIDY',
   });
   return { executor: address, withdrawalSubsidy: EthAddress.fromString(withdrawalSubsidy) };
 }

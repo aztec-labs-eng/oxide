@@ -101,7 +101,7 @@ async function configureWithdrawalSubsidy(
   budget: bigint,
   logger?: Logger,
 ): Promise<void> {
-  const withdrawalSubsidy = getContract({
+  const plainWithdrawalSubsidy = getContract({
     address: withdrawalSubsidyAddress.toString() as Hex,
     abi: PlainWithdrawalSubsidyAbi,
     client: l1Client,
@@ -111,7 +111,7 @@ async function configureWithdrawalSubsidy(
   };
 
   await send(
-    withdrawalSubsidy.write.setFlowPricing([
+    plainWithdrawalSubsidy.write.setFlowPricing([
       FLOW_WITHDRAWAL,
       {
         startPriceWei: pricing.withdrawalSubsidyStartPriceWei ?? 0n,
@@ -121,7 +121,7 @@ async function configureWithdrawalSubsidy(
   );
   for (const flow of REFUND_FLOWS) {
     await send(
-      withdrawalSubsidy.write.setFlowPricing([
+      plainWithdrawalSubsidy.write.setFlowPricing([
         flow,
         {
           startPriceWei: pricing.refundSubsidyStartPriceWei ?? 0n,

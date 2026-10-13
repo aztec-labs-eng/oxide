@@ -20,35 +20,35 @@ contract DeploySubsidies is OxideScript {
     uint256 subsidyPerProverClaim;
   }
 
-  function run() external returns (PlainWithdrawalSubsidy withdrawalSubsidy, ProverSubsidy proverSubsidy) {
+  function run() external returns (PlainWithdrawalSubsidy plainWithdrawalSubsidy, ProverSubsidy proverSubsidy) {
     vm.startBroadcast();
 
     address deployer = msg.sender;
     BusinessParams memory p = _readBusinessParams(deployer);
 
-    withdrawalSubsidy = PlainWithdrawalExecutor(p.plainWithdrawalExecutor).WITHDRAWAL_SUBSIDY();
-    withdrawalSubsidy.setFlowPricing(IExecutor.Flow.Withdrawal, p.withdrawal);
-    withdrawalSubsidy.setFlowPricing(IExecutor.Flow.FrozenNotesRefund, p.refund);
-    withdrawalSubsidy.setFlowPricing(IExecutor.Flow.FrozenDepositRefund, p.refund);
-    withdrawalSubsidy.setFlowPricing(IExecutor.Flow.UnprocessedDepositRefund, p.refund);
+    plainWithdrawalSubsidy = PlainWithdrawalExecutor(p.plainWithdrawalExecutor).SUBSIDY();
+    plainWithdrawalSubsidy.setFlowPricing(IExecutor.Flow.Withdrawal, p.withdrawal);
+    plainWithdrawalSubsidy.setFlowPricing(IExecutor.Flow.FrozenNotesRefund, p.refund);
+    plainWithdrawalSubsidy.setFlowPricing(IExecutor.Flow.FrozenDepositRefund, p.refund);
+    plainWithdrawalSubsidy.setFlowPricing(IExecutor.Flow.UnprocessedDepositRefund, p.refund);
 
     proverSubsidy = new ProverSubsidy(deployer, p.portal);
     proverSubsidy.setSubsidy(p.subsidyPerProverClaim);
 
     if (p.postDeployOwner != deployer) {
-      Ownable(address(withdrawalSubsidy)).transferOwnership(p.postDeployOwner);
+      Ownable(address(plainWithdrawalSubsidy)).transferOwnership(p.postDeployOwner);
       Ownable(address(proverSubsidy)).transferOwnership(p.postDeployOwner);
     }
 
     vm.stopBroadcast();
 
-    console.log("PlainWithdrawalSubsidy ", address(withdrawalSubsidy));
+    console.log("PlainWithdrawalSubsidy ", address(plainWithdrawalSubsidy));
     console.log("ProverSubsidy     ", address(proverSubsidy));
     console.log("  portal                           ", p.portal);
     console.log("  owner                            ", p.postDeployOwner);
     console.log("  executor                         ", p.plainWithdrawalExecutor);
 
-    _writeManifest(address(withdrawalSubsidy), address(proverSubsidy));
+    _writeManifest(address(plainWithdrawalSubsidy), address(proverSubsidy));
   }
 
   function _writeManifest(address _withdrawalSubsidy, address _proverSubsidy) internal {

@@ -17,13 +17,13 @@ contract PlainWithdrawalExecutor is IExecutor {
 
   address public immutable PORTAL;
   IERC20 public immutable ASSET;
-  PlainWithdrawalSubsidy public immutable WITHDRAWAL_SUBSIDY;
+  PlainWithdrawalSubsidy public immutable SUBSIDY;
 
   constructor(address _portal, address _subsidyOwner, AggregatorV3Interface _priceFeed) {
     require(_portal.code.length > 0, Errors.PlainWithdrawalExecutor__InvalidPortal());
     PORTAL = _portal;
     ASSET = IOxidePortal(_portal).UNDERLYING();
-    WITHDRAWAL_SUBSIDY = new PlainWithdrawalSubsidy(_subsidyOwner, _portal, address(this), _priceFeed);
+    SUBSIDY = new PlainWithdrawalSubsidy(_subsidyOwner, _portal, address(this), _priceFeed);
   }
 
   // solhint-disable-next-line oxide/no-comments
@@ -49,7 +49,7 @@ contract PlainWithdrawalExecutor is IExecutor {
     }
 
     if (tipRecipient != address(0)) {
-      WITHDRAWAL_SUBSIDY.paySubsidy(_flow, tipRecipient);
+      SUBSIDY.paySubsidy(_flow, tipRecipient);
     }
   }
 

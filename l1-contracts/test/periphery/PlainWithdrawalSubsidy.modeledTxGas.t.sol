@@ -108,18 +108,18 @@ contract PlainWithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
 
   function setUp() public virtual override {
     super.setUp();
-    underlying.mint(address(withdrawalSubsidy), 1_000_000 ether);
+    underlying.mint(address(plainWithdrawalSubsidy), 1_000_000 ether);
     vm.startPrank(OWNER);
-    withdrawalSubsidy.setFlowPricing(
+    plainWithdrawalSubsidy.setFlowPricing(
       IExecutor.Flow.Withdrawal, PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
     );
-    withdrawalSubsidy.setFlowPricing(
+    plainWithdrawalSubsidy.setFlowPricing(
       IExecutor.Flow.FrozenNotesRefund, PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
     );
-    withdrawalSubsidy.setFlowPricing(
+    plainWithdrawalSubsidy.setFlowPricing(
       IExecutor.Flow.FrozenDepositRefund, PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
     );
-    withdrawalSubsidy.setFlowPricing(
+    plainWithdrawalSubsidy.setFlowPricing(
       IExecutor.Flow.UnprocessedDepositRefund,
       PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
     );
@@ -180,7 +180,7 @@ contract PlainWithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
   }
 
   function _assertModels(IExecutor.Flow _flow, string memory _label, uint256 _measured) internal view {
-    uint256 priced = withdrawalSubsidy.modeledTxGas(_flow);
+    uint256 priced = plainWithdrawalSubsidy.modeledTxGas(_flow);
     console2.log(_label, "measured chain cost", _measured);
     console2.log(_label, "priced by the model", priced);
     assertLe(
@@ -383,7 +383,7 @@ contract PlainWithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
       address(wiredInbox),
       address(rollup),
       address(plainWithdrawalExecutor),
-      address(withdrawalSubsidy),
+      address(plainWithdrawalSubsidy),
       RELAYER,
       _recipient
     ];

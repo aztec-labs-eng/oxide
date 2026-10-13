@@ -29,7 +29,7 @@ contract PlainWithdrawalExecutorTest is Test {
     _mockPortal(PORTAL, address(asset));
     priceFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
     executor = new PlainWithdrawalExecutor(PORTAL, OWNER, priceFeed);
-    subsidy = executor.WITHDRAWAL_SUBSIDY();
+    subsidy = executor.SUBSIDY();
   }
 
   function testExecutesCanonicalPayload() external {
