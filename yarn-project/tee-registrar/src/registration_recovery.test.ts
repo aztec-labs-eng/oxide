@@ -1,16 +1,33 @@
+import { Buffer32 } from '@aztec/foundation/buffer';
+
+import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+
+import {
+  ConditionalCheckFailedException,
+  DeleteItemCommand,
+  type DynamoDBClient,
+  PutItemCommand,
+  UpdateItemCommand,
+} from '@aws-sdk/client-dynamodb';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { ConditionalCheckFailedException, DeleteItemCommand, type DynamoDBClient, PutItemCommand, UpdateItemCommand } from '@aws-sdk/client-dynamodb';
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
-import { encodeAbiParameters, encodeEventTopics, keccak256, parseAbiItem, parseTransaction, TransactionNotFoundError, TransactionReceiptNotFoundError, type Hex, type TransactionReceipt } from 'viem';
+import {
+  type Hex,
+  TransactionNotFoundError,
+  type TransactionReceipt,
+  TransactionReceiptNotFoundError,
+  encodeAbiParameters,
+  encodeEventTopics,
+  keccak256,
+  parseAbiItem,
+  parseTransaction,
+} from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { L1LeaseLost, L1SenderLock } from './l1_lock.js';
 import { PortalAdapter } from './portal.js';
-import { registerHost, type JobRecord, type PortalBinding, type RegistrarPorts } from './registrar.js';
+import { type JobRecord, type PortalBinding, type RegistrarPorts, registerHost } from './registrar.js';
 import type { HostRelease } from './verification.js';
 
 const privateKey = `0x${'22'.repeat(32)}` as Hex;
@@ -19,7 +36,9 @@ const portalAddress = `0x${'11'.repeat(20)}` as Hex;
 const document = readFileSync(new URL('../fixtures/nitro-attestation.cose', import.meta.url));
 const key = (n: number) => new Buffer32(Buffer.alloc(32, n));
 const pcr0Hash = key(5);
-const teeAdded = parseAbiItem('event TEEAdded(address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 encPubKeyX, bytes32 encPubKeyY, bytes32 messageKey, uint256 index)');
+const teeAdded = parseAbiItem(
+  'event TEEAdded(address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 encPubKeyX, bytes32 encPubKeyY, bytes32 messageKey, uint256 index)',
+);
 
 /** The DynamoDB conditions are atomic; failed renewals and nonce mining are driven by the test clock. */
 function fleet() {
@@ -36,7 +55,9 @@ function fleet() {
     async send(command: PutItemCommand | UpdateItemCommand | DeleteItemCommand) {
       const i = command.input;
       const values = i.ExpressionAttributeValues!;
-      const fail = () => { throw new ConditionalCheckFailedException({ message: 'condition failed', $metadata: {} }); };
+      const fail = () => {
+        throw new ConditionalCheckFailedException({ message: 'condition failed', $metadata: {} });
+      };
       if (command instanceof PutItemCommand) {
         if (this.row && this.row.expiresAt >= Number(values[':now'].N)) fail();
         this.row = { token: command.input.Item!.LeaseToken.S!, expiresAt: Number(command.input.Item!.ExpiresAt.N) };
@@ -57,10 +78,17 @@ function fleet() {
     const userData = { publicKeyX: key(n), publicKeyY: key(n + 1), encPubKeyX: key(n + 2), encPubKeyY: key(n + 3) };
     const teeAddress = ethAddressFromSecpPublicKey({ x: userData.publicKeyX, y: userData.publicKeyY }).toString();
     const attestation = { attestation: document, userData };
-    const lock = new L1SenderLock(db as unknown as DynamoDBClient, 'fleet-lock', account.address, `task-${n}`,
-      {}, () => now);
-    const portal = new PortalAdapter('http://localhost', privateKey, portalAddress, 0n,
-      `0x${'33'.repeat(32)}`, () => lock.assertHeld());
+    const lock = new L1SenderLock(
+      db as unknown as DynamoDBClient,
+      'fleet-lock',
+      account.address,
+      `task-${n}`,
+      {},
+      () => now,
+    );
+    const portal = new PortalAdapter('http://localhost', privateKey, portalAddress, 0n, `0x${'33'.repeat(32)}`, () =>
+      lock.assertHeld(),
+    );
     Object.assign(portal, {
       assertTopology: async () => {},
       isPcr0Approved: async () => true,
@@ -90,10 +118,17 @@ function fleet() {
       },
       wallet: {
         prepareTransactionRequest: async ({ data }: { data: Hex }) => ({
-          type: 'legacy', chainId: 1, nonce: minedNonce, to: portalAddress,
-          gas: 1_000_000n, gasPrice: 1n, value: 0n, data,
+          type: 'legacy',
+          chainId: 1,
+          nonce: minedNonce,
+          to: portalAddress,
+          gas: 1_000_000n,
+          gasPrice: 1n,
+          value: 0n,
+          data,
         }),
-        signTransaction: async (request: Parameters<typeof account.signTransaction>[0]) => account.signTransaction(request),
+        signTransaction: async (request: Parameters<typeof account.signTransaction>[0]) =>
+          account.signTransaction(request),
         sendRawTransaction: async ({ serializedTransaction }: { serializedTransaction: Hex }) => {
           broadcasts++;
           const tx = parseTransaction(serializedTransaction);
@@ -102,28 +137,55 @@ function fleet() {
           minedNonce++;
           const hash = keccak256(serializedTransaction);
           bindings.set(teeAddress, { pcr0Hash: pcr0Hash.toString(), keys: userData });
-          receipts.set(hash, { status: 'success', logs: [{
-            address: portalAddress,
-            topics: encodeEventTopics({ abi: [teeAdded], eventName: 'TEEAdded', args: { tee: teeAddress } }),
-            data: encodeAbiParameters(
-              [{ type: 'bytes32' }, { type: 'bytes32' }, { type: 'bytes32' }, { type: 'bytes32' }, { type: 'bytes32' }, { type: 'uint256' }],
-              [userData.publicKeyX.toString(), userData.publicKeyY.toString(), userData.encPubKeyX.toString(),
-                userData.encPubKeyY.toString(), `0x${'44'.repeat(32)}`, 7n],
-            ),
-          }] } as TransactionReceipt);
+          receipts.set(hash, {
+            status: 'success',
+            logs: [
+              {
+                address: portalAddress,
+                topics: encodeEventTopics({ abi: [teeAdded], eventName: 'TEEAdded', args: { tee: teeAddress } }),
+                data: encodeAbiParameters(
+                  [
+                    { type: 'bytes32' },
+                    { type: 'bytes32' },
+                    { type: 'bytes32' },
+                    { type: 'bytes32' },
+                    { type: 'bytes32' },
+                    { type: 'uint256' },
+                  ],
+                  [
+                    userData.publicKeyX.toString(),
+                    userData.publicKeyY.toString(),
+                    userData.encPubKeyX.toString(),
+                    userData.encPubKeyY.toString(),
+                    `0x${'44'.repeat(32)}`,
+                    7n,
+                  ],
+                ),
+              },
+            ],
+          } as TransactionReceipt);
           return hash;
         },
       },
     });
-    const input = { instanceId: `i-${n}`, releaseId: 'release-one', hostReleaseSha256: 'a'.repeat(64), hostRelease: {} as HostRelease };
+    const input = {
+      instanceId: `i-${n}`,
+      releaseId: 'release-one',
+      hostReleaseSha256: 'a'.repeat(64),
+      hostRelease: {} as HostRelease,
+    };
     const ports: RegistrarPorts = {
       now: () => now,
       verify: () => ({ teeAddress, pcr0Hash, attestation, attestationTimeMs }),
       host: { fetchAttestation: async () => attestation, probeSealed: async () => {} },
-      portal, l1Lock: lock,
+      portal,
+      l1Lock: lock,
       token: {
-        assertTopology: async () => {}, isSignerCheckpointed: async () => true,
-        waitForMessage: async () => {}, consumeSigner: async () => '0xl2', waitForSubmittedConsume: async () => {},
+        assertTopology: async () => {},
+        isSignerCheckpointed: async () => true,
+        waitForMessage: async () => {},
+        consumeSigner: async () => '0xl2',
+        waitForSubmittedConsume: async () => {},
       },
       store: {
         load: async id => records.get(id),
@@ -136,10 +198,24 @@ function fleet() {
         },
       },
     };
-    return { input, ports, lapseDuringJournal: () => { lapseAfterJournal = true; } };
+    return {
+      input,
+      ports,
+      lapseDuringJournal: () => {
+        lapseAfterJournal = true;
+      },
+    };
   }
-  return { host, records, db, finalize: () => { finalizedNonce = minedNonce; },
-    broadcasts: () => broadcasts, waits: () => waits };
+  return {
+    host,
+    records,
+    db,
+    finalize: () => {
+      finalizedNonce = minedNonce;
+    },
+    broadcasts: () => broadcasts,
+    waits: () => waits,
+  };
 }
 
 test('real registrar and Portal recover a journal stranded by lease loss after a second host consumes its nonce', async () => {

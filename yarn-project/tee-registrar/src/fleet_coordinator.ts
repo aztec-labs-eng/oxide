@@ -1,13 +1,26 @@
-import { createHash } from 'node:crypto';
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
-import type { WorkerClaim, LeaseIdentity, Admission } from '@oxide/tee-router/registry-writer';
+import type { Admission, LeaseIdentity, WorkerClaim } from '@oxide/tee-router/registry-writer';
 import type { TeeTarget } from '@oxide/tee-router/registry-writer';
+
+import { createHash } from 'node:crypto';
 
 import type { FleetState, FleetStore } from './fleet_store.js';
 import type { HostPort, JobRecord, JobStore } from './registrar.js';
-import { RegistrationWindowExpired, registrationDeadline, type CertificateCheck, type HostRelease, type VerifiedHost } from './verification.js';
+import {
+  type CertificateCheck,
+  type HostRelease,
+  RegistrationWindowExpired,
+  type VerifiedHost,
+  registrationDeadline,
+} from './verification.js';
 
-export type Lifecycle = 'Pending:Wait' | 'Pending:Proceed' | 'InService' | 'Terminating:Wait' | 'Terminating:Proceed' | 'Terminated';
+export type Lifecycle =
+  | 'Pending:Wait'
+  | 'Pending:Proceed'
+  | 'InService'
+  | 'Terminating:Wait'
+  | 'Terminating:Proceed'
+  | 'Terminated';
 
 export interface ObservedInstance {
   instanceId: string;
@@ -21,7 +34,11 @@ export interface FleetCloud {
   list(): Promise<ObservedInstance[]>;
   describe(instanceId: string): Promise<ObservedInstance | undefined>;
   heartbeat(instance: ObservedInstance, hook: 'tee-admission' | 'tee-drain'): Promise<void>;
-  complete(instance: ObservedInstance, hook: 'tee-admission' | 'tee-drain', result: 'CONTINUE' | 'ABANDON'): Promise<void>;
+  complete(
+    instance: ObservedInstance,
+    hook: 'tee-admission' | 'tee-drain',
+    result: 'CONTINUE' | 'ABANDON',
+  ): Promise<void>;
   replace(instance: ObservedInstance): Promise<void>;
 }
 
@@ -50,7 +67,12 @@ export interface FleetPorts {
   host(url: string): HostPort;
   verify(attestation: AttestationData, release: ReviewedRelease, check: CertificateCheck): VerifiedHost;
   register(release: ReviewedRelease, instance: ObservedInstance, host: HostPort, jobs: JobStore): Promise<JobRecord>;
-  canResumeL1(release: ReviewedRelease, instance: ObservedInstance, verified: VerifiedHost, jobs: JobStore): Promise<boolean>;
+  canResumeL1(
+    release: ReviewedRelease,
+    instance: ObservedInstance,
+    verified: VerifiedHost,
+    jobs: JobStore,
+  ): Promise<boolean>;
   releases: ReadonlyMap<string, ReviewedRelease>;
   owner: string;
   proxyPort: number;
@@ -77,9 +99,14 @@ export class FleetCoordinator {
   constructor(private readonly ports: FleetPorts) {
     this.now = ports.now ?? Date.now;
     this.log = ports.log ?? (() => {});
-    if (ports.leaseMs < 5_000 || ports.leaseMs > 300_000 ||
-        ports.drainMs < 1_000 || ports.drainMs + ports.routerViewMs >= 300_000 ||
-        ports.proxyPort < 1 || ports.proxyPort > 65535) {
+    if (
+      ports.leaseMs < 5_000 ||
+      ports.leaseMs > 300_000 ||
+      ports.drainMs < 1_000 ||
+      ports.drainMs + ports.routerViewMs >= 300_000 ||
+      ports.proxyPort < 1 ||
+      ports.proxyPort > 65535
+    ) {
       throw new Error('invalid fleet lease, drain, view, or proxy configuration');
     }
   }
@@ -87,22 +114,27 @@ export class FleetCoordinator {
   async reconcile(): Promise<void> {
     const [instances, rows] = await Promise.all([this.ports.cloud.list(), this.ports.store.list()]);
     let leases: TeeTarget[] = [];
-    try { leases = await this.ports.registry.list(); }
-    catch (error) { this.log('registry scan failed; lease expiry remains the safety bound', { error: String(error) }); }
+    try {
+      leases = await this.ports.registry.list();
+    } catch (error) {
+      this.log('registry scan failed; lease expiry remains the safety bound', { error: String(error) });
+    }
     const byId = new Map(rows.map(row => [row.instanceId, row]));
     for (const lease of leases) {
       if (!this.ports.releases.has(lease.releaseId)) continue;
       const current = byId.get(lease.instanceId);
-      if (!current || current.bootGeneration !== lease.bootGeneration ||
-          current.teeAddress !== lease.teeAddress) {
+      if (!current || current.bootGeneration !== lease.bootGeneration || current.teeAddress !== lease.teeAddress) {
         void this.ports.registry.revokeStale(lease).catch(error => {
           this.log('stale identity cleanup failed', { instanceId: lease.instanceId, error: String(error) });
         });
       }
     }
-    const ids = new Set([...instances.map(instance => instance.instanceId),
-      ...rows.filter(row => row.phase !== 'DONE' && row.releaseId && this.ports.releases.has(row.releaseId))
-        .map(row => row.instanceId)]);
+    const ids = new Set([
+      ...instances.map(instance => instance.instanceId),
+      ...rows
+        .filter(row => row.phase !== 'DONE' && row.releaseId && this.ports.releases.has(row.releaseId))
+        .map(row => row.instanceId),
+    ]);
     for (const id of ids) {
       void this.process(id).catch(error => {
         this.log('reconciliation failed', { instanceId: id, error: String(error) });
@@ -128,7 +160,9 @@ export class FleetCoordinator {
       if (!state) return true; // Another worker owns it; reconciliation is still authoritative.
       const initial = state;
       claimTimer = setInterval(() => {
-        void this.ports.store.heartbeat(initial, 90_000).catch(error => { heartbeatError = error; });
+        void this.ports.store.heartbeat(initial, 90_000).catch(error => {
+          heartbeatError = error;
+        });
       }, 20_000);
       if (!instance || instance.lifecycle === 'Terminated') {
         await this.remove(state);
@@ -151,7 +185,9 @@ export class FleetCoordinator {
       if (instance.lifecycle === 'Pending:Wait' || instance.lifecycle === 'Terminating:Wait') {
         const hook = instance.lifecycle === 'Pending:Wait' ? 'tee-admission' : 'tee-drain';
         hookTimer = setInterval(() => {
-          void this.ports.cloud.heartbeat(instance, hook).catch(error => { heartbeatError = error; });
+          void this.ports.cloud.heartbeat(instance, hook).catch(error => {
+            heartbeatError = error;
+          });
         }, 60_000);
         await this.ports.cloud.heartbeat(instance, hook);
       }
@@ -174,7 +210,9 @@ export class FleetCoordinator {
     }
   }
 
-  private claim(state: FleetState): WorkerClaim { return { owner: state.owner, fence: state.fence }; }
+  private claim(state: FleetState): WorkerClaim {
+    return { owner: state.owner, fence: state.fence };
+  }
   private fingerprint(attestation: AttestationData): string {
     const hash = createHash('sha256');
     for (const key of ['publicKeyX', 'publicKeyY', 'encPubKeyX', 'encPubKeyY'] as const) {
@@ -190,31 +228,54 @@ export class FleetCoordinator {
     return this.ports.host(`http://${instance.privateIp}:${this.ports.proxyPort}/rpc`);
   }
 
-  private async checkedHost(instance: ObservedInstance, release: ReviewedRelease,
-    check: CertificateCheck): Promise<{ host: HostPort; verified: VerifiedHost }> {
+  private async checkedHost(
+    instance: ObservedInstance,
+    release: ReviewedRelease,
+    check: CertificateCheck,
+  ): Promise<{ host: HostPort; verified: VerifiedHost }> {
     const host = this.host(instance);
     const verified = this.ports.verify(await host.fetchAttestation(), release, check);
     return { host, verified };
   }
 
-  private async assertCurrent(state: FleetState, instance: ObservedInstance, release: ReviewedRelease,
-    expectedLifecycle: Lifecycle): Promise<HostPort> {
+  private async assertCurrent(
+    state: FleetState,
+    instance: ObservedInstance,
+    release: ReviewedRelease,
+    expectedLifecycle: Lifecycle,
+  ): Promise<HostPort> {
     const current = await this.ports.cloud.describe(instance.instanceId);
-    if (!current || current.lifecycle !== expectedLifecycle || current.asgName !== instance.asgName ||
-        current.releaseId !== release.id || current.privateIp !== instance.privateIp) {
+    if (
+      !current ||
+      current.lifecycle !== expectedLifecycle ||
+      current.asgName !== instance.asgName ||
+      current.releaseId !== release.id ||
+      current.privateIp !== instance.privateIp
+    ) {
       throw new Error('AWS instance changed during admission');
     }
-    const { host, verified } = await this.checkedHost(current, release,
-      expectedLifecycle === 'Pending:Wait' ? 'admission' : 'admitted');
-    if (verified.teeAddress.toLowerCase() !== state.teeAddress ||
-        this.fingerprint(verified.attestation) !== state.identityFingerprint) {
+    const { host, verified } = await this.checkedHost(
+      current,
+      release,
+      expectedLifecycle === 'Pending:Wait' ? 'admission' : 'admitted',
+    );
+    if (
+      verified.teeAddress.toLowerCase() !== state.teeAddress ||
+      this.fingerprint(verified.attestation) !== state.identityFingerprint
+    ) {
       throw new Error('host changed attested identity');
     }
     const claim = await this.ports.store.get(state.instanceId);
-    if (!claim || claim.owner !== state.owner || claim.fence !== state.fence ||
-        claim.bootGeneration !== state.bootGeneration || claim.teeAddress !== state.teeAddress ||
-        claim.identityFingerprint !== state.identityFingerprint || claim.releaseId !== state.releaseId ||
-        claim.claimExpiresAt <= this.now()) {
+    if (
+      !claim ||
+      claim.owner !== state.owner ||
+      claim.fence !== state.fence ||
+      claim.bootGeneration !== state.bootGeneration ||
+      claim.teeAddress !== state.teeAddress ||
+      claim.identityFingerprint !== state.identityFingerprint ||
+      claim.releaseId !== state.releaseId ||
+      claim.claimExpiresAt <= this.now()
+    ) {
       throw new Error('worker lost the current boot claim');
     }
     return host;
@@ -259,13 +320,19 @@ export class FleetCoordinator {
     });
   }
 
-  private async abandonExpired(state: FleetState, instance: ObservedInstance,
-    release: ReviewedRelease, verified: VerifiedHost, queuedAt: number): Promise<boolean> {
+  private async abandonExpired(
+    state: FleetState,
+    instance: ObservedInstance,
+    release: ReviewedRelease,
+    verified: VerifiedHost,
+    queuedAt: number,
+  ): Promise<boolean> {
     // Read the current hook and fenced identity before making an irreversible decision.
     await this.assertCurrent(state, instance, release, 'Pending:Wait');
     if (await this.ports.canResumeL1(release, instance, verified, this.ports.store.jobStore(state))) {
       this.log('aged attestation resumes existing L1 registration', {
-        instanceId: instance.instanceId, queueWaitMs: this.now() - queuedAt,
+        instanceId: instance.instanceId,
+        queueWaitMs: this.now() - queuedAt,
       });
       return false;
     }
@@ -274,7 +341,8 @@ export class FleetCoordinator {
     await this.assertCurrent(state, instance, release, 'Pending:Wait');
     await this.ports.cloud.complete(instance, 'tee-admission', 'ABANDON');
     this.log('launch abandoned after registration window expired', {
-      instanceId: instance.instanceId, deadlineMs: registrationDeadline(verified.attestationTimeMs),
+      instanceId: instance.instanceId,
+      deadlineMs: registrationDeadline(verified.attestationTimeMs),
       queueWaitMs: this.now() - queuedAt,
     });
     return true;
@@ -283,10 +351,18 @@ export class FleetCoordinator {
   private async launch(state: FleetState, instance: ObservedInstance, release: ReviewedRelease): Promise<void> {
     const { host, verified } = await this.checkedHost(instance, release, 'admission');
     const fingerprint = this.fingerprint(verified.attestation);
-    if (state.teeAddress && (state.teeAddress !== verified.teeAddress.toLowerCase() ||
-        state.identityFingerprint !== fingerprint || state.releaseId !== release.id)) await this.tryRevoke(state);
-    if (state.teeAddress !== verified.teeAddress.toLowerCase() ||
-        state.identityFingerprint !== fingerprint || state.releaseId !== release.id) {
+    if (
+      state.teeAddress &&
+      (state.teeAddress !== verified.teeAddress.toLowerCase() ||
+        state.identityFingerprint !== fingerprint ||
+        state.releaseId !== release.id)
+    )
+      await this.tryRevoke(state);
+    if (
+      state.teeAddress !== verified.teeAddress.toLowerCase() ||
+      state.identityFingerprint !== fingerprint ||
+      state.releaseId !== release.id
+    ) {
       state = await this.ports.store.setIdentity(state, verified.teeAddress, release.id, fingerprint);
     }
     // The single funded account retains one complete registration at a time.
@@ -309,13 +385,18 @@ export class FleetCoordinator {
       try {
         const currentHost = await this.assertCurrent(state, instance, release, 'Pending:Wait');
         if (!canResume && this.now() > deadlineMs) throw new RegistrationWindowExpired(deadlineMs);
-        this.log('registration slot acquired', { instanceId: instance.instanceId,
-          queueWaitMs: this.now() - queuedAt, deadlineMs });
+        this.log('registration slot acquired', {
+          instanceId: instance.instanceId,
+          queueWaitMs: this.now() - queuedAt,
+          deadlineMs,
+        });
         decision = await this.ports.register(release, instance, currentHost, this.ports.store.jobStore(state));
         break;
       } catch (error) {
         if (!(error instanceof RegistrationWindowExpired)) throw error;
-      } finally { releaseSlot(); }
+      } finally {
+        releaseSlot();
+      }
       if (await this.abandonExpired(state, instance, release, verified, queuedAt)) return;
       canResume = true;
     }
@@ -341,12 +422,17 @@ export class FleetCoordinator {
       host = await this.assertCurrent(state, instance, release, 'InService');
       attestation = await host.fetchAttestation();
       const verified = this.ports.verify(attestation, release, 'admitted');
-      if (verified.teeAddress.toLowerCase() !== state.teeAddress ||
-          this.fingerprint(attestation) !== state.identityFingerprint) throw new Error('serving identity changed');
+      if (
+        verified.teeAddress.toLowerCase() !== state.teeAddress ||
+        this.fingerprint(attestation) !== state.identityFingerprint
+      )
+        throw new Error('serving identity changed');
       await host.probeSealed(attestation);
       await this.assertCurrent(state, instance, release, 'InService');
-      this.log('sealed live probe passed', { instanceId: instance.instanceId,
-        durationMs: this.now() - probeStartedAt });
+      this.log('sealed live probe passed', {
+        instanceId: instance.instanceId,
+        durationMs: this.now() - probeStartedAt,
+      });
     } catch (error) {
       const currentClaim = await this.ports.store.get(state.instanceId);
       if (currentClaim?.owner !== state.owner || currentClaim.fence !== state.fence) throw error;
@@ -366,8 +452,12 @@ export class FleetCoordinator {
         await this.ports.cloud.replace(instance);
         throw new Error('no durable admitted registration for InService host');
       }
-      const admission: Admission = { ...identity, releaseId: release.id,
-        ip: instance.privateIp, port: this.ports.proxyPort };
+      const admission: Admission = {
+        ...identity,
+        releaseId: release.id,
+        ip: instance.privateIp,
+        port: this.ports.proxyPort,
+      };
       await this.ports.registry.admit(admission, this.claim(state), this.ports.leaseMs);
     }
     await this.ports.store.setPhase(state, 'READY', { lastProbeAt: this.now() });
@@ -403,8 +493,10 @@ export class FleetCoordinator {
         const release = this.ports.releases.get(instance.releaseId);
         if (!release) throw new Error('draining release is no longer reviewed');
         const { host, verified } = await this.checkedHost(instance, release, 'admitted');
-        if (verified.teeAddress.toLowerCase() !== state.teeAddress ||
-            this.fingerprint(verified.attestation) !== state.identityFingerprint) {
+        if (
+          verified.teeAddress.toLowerCase() !== state.teeAddress ||
+          this.fingerprint(verified.attestation) !== state.identityFingerprint
+        ) {
           throw new Error('draining identity changed');
         }
         await host.probeSealed(verified.attestation);

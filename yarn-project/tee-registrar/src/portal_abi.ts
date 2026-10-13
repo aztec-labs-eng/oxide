@@ -1,321 +1,321 @@
 // Minimal ABI extracted from the OxidePortal Forge artifact for the registrar.
 export const PortalAbi = [
   {
-    "type": "function",
-    "name": "$approvedTeePcr0",
-    "inputs": [
+    type: 'function',
+    name: '$approvedTeePcr0',
+    inputs: [
       {
-        "name": "pcr0Hash",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
+        name: 'pcr0Hash',
+        type: 'bytes32',
+        internalType: 'bytes32',
+      },
     ],
-    "outputs": [
+    outputs: [
       {
-        "name": "approved",
-        "type": "bool",
-        "internalType": "bool"
-      }
+        name: 'approved',
+        type: 'bool',
+        internalType: 'bool',
+      },
     ],
-    "stateMutability": "view"
+    stateMutability: 'view',
   },
   {
-    "type": "function",
-    "name": "$initialized",
-    "inputs": [],
-    "outputs": [
+    type: 'function',
+    name: '$initialized',
+    inputs: [],
+    outputs: [
       {
-        "name": "",
-        "type": "bool",
-        "internalType": "bool"
-      }
+        name: '',
+        type: 'bool',
+        internalType: 'bool',
+      },
     ],
-    "stateMutability": "view"
+    stateMutability: 'view',
   },
   {
-    "type": "function",
-    "name": "$l2Portal",
-    "inputs": [],
-    "outputs": [
+    type: 'function',
+    name: '$l2Portal',
+    inputs: [],
+    outputs: [
       {
-        "name": "",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
+        name: '',
+        type: 'bytes32',
+        internalType: 'bytes32',
+      },
     ],
-    "stateMutability": "view"
+    stateMutability: 'view',
   },
   {
-    "type": "function",
-    "name": "$teeBindings",
-    "inputs": [
+    type: 'function',
+    name: '$teeBindings',
+    inputs: [
       {
-        "name": "tee",
-        "type": "address",
-        "internalType": "address"
-      }
+        name: 'tee',
+        type: 'address',
+        internalType: 'address',
+      },
     ],
-    "outputs": [
+    outputs: [
       {
-        "name": "pcr0Hash",
-        "type": "bytes32",
-        "internalType": "bytes32"
+        name: 'pcr0Hash',
+        type: 'bytes32',
+        internalType: 'bytes32',
       },
       {
-        "name": "keys",
-        "type": "tuple",
-        "internalType": "struct TEERegistrationLib.TEEKeys",
-        "components": [
+        name: 'keys',
+        type: 'tuple',
+        internalType: 'struct TEERegistrationLib.TEEKeys',
+        components: [
           {
-            "name": "pubKeyX",
-            "type": "bytes32",
-            "internalType": "bytes32"
+            name: 'pubKeyX',
+            type: 'bytes32',
+            internalType: 'bytes32',
           },
           {
-            "name": "pubKeyY",
-            "type": "bytes32",
-            "internalType": "bytes32"
+            name: 'pubKeyY',
+            type: 'bytes32',
+            internalType: 'bytes32',
           },
           {
-            "name": "encPubKeyX",
-            "type": "bytes32",
-            "internalType": "bytes32"
+            name: 'encPubKeyX',
+            type: 'bytes32',
+            internalType: 'bytes32',
           },
           {
-            "name": "encPubKeyY",
-            "type": "bytes32",
-            "internalType": "bytes32"
-          }
-        ]
-      }
+            name: 'encPubKeyY',
+            type: 'bytes32',
+            internalType: 'bytes32',
+          },
+        ],
+      },
     ],
-    "stateMutability": "view"
+    stateMutability: 'view',
   },
   {
-    "type": "function",
-    "name": "ROLLUP_VERSION",
-    "inputs": [],
-    "outputs": [
+    type: 'function',
+    name: 'ROLLUP_VERSION',
+    inputs: [],
+    outputs: [
       {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
+        name: '',
+        type: 'uint256',
+        internalType: 'uint256',
+      },
     ],
-    "stateMutability": "view"
+    stateMutability: 'view',
   },
   {
-    "type": "function",
-    "name": "TEE_CERT_MANAGER",
-    "inputs": [],
-    "outputs": [
+    type: 'function',
+    name: 'TEE_CERT_MANAGER',
+    inputs: [],
+    outputs: [
       {
-        "name": "",
-        "type": "address",
-        "internalType": "contract ICertManager"
-      }
+        name: '',
+        type: 'address',
+        internalType: 'contract ICertManager',
+      },
     ],
-    "stateMutability": "view"
+    stateMutability: 'view',
   },
   {
-    "type": "function",
-    "name": "TEE_NITRO_VALIDATOR",
-    "inputs": [],
-    "outputs": [
+    type: 'function',
+    name: 'TEE_NITRO_VALIDATOR',
+    inputs: [],
+    outputs: [
       {
-        "name": "",
-        "type": "address",
-        "internalType": "contract INitroValidator"
-      }
+        name: '',
+        type: 'address',
+        internalType: 'contract INitroValidator',
+      },
     ],
-    "stateMutability": "view"
+    stateMutability: 'view',
   },
   {
-    "type": "function",
-    "name": "registerTee",
-    "inputs": [
+    type: 'function',
+    name: 'registerTee',
+    inputs: [
       {
-        "name": "_attestationTbs",
-        "type": "bytes",
-        "internalType": "bytes"
+        name: '_attestationTbs',
+        type: 'bytes',
+        internalType: 'bytes',
       },
       {
-        "name": "_signature",
-        "type": "bytes",
-        "internalType": "bytes"
+        name: '_signature',
+        type: 'bytes',
+        internalType: 'bytes',
       },
       {
-        "name": "_teePubKeyX",
-        "type": "bytes32",
-        "internalType": "bytes32"
+        name: '_teePubKeyX',
+        type: 'bytes32',
+        internalType: 'bytes32',
       },
       {
-        "name": "_teePubKeyY",
-        "type": "bytes32",
-        "internalType": "bytes32"
+        name: '_teePubKeyY',
+        type: 'bytes32',
+        internalType: 'bytes32',
       },
       {
-        "name": "_encPubKeyX",
-        "type": "bytes32",
-        "internalType": "bytes32"
+        name: '_encPubKeyX',
+        type: 'bytes32',
+        internalType: 'bytes32',
       },
       {
-        "name": "_encPubKeyY",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
+        name: '_encPubKeyY',
+        type: 'bytes32',
+        internalType: 'bytes32',
+      },
     ],
-    "outputs": [
+    outputs: [
       {
-        "name": "key",
-        "type": "bytes32",
-        "internalType": "bytes32"
+        name: 'key',
+        type: 'bytes32',
+        internalType: 'bytes32',
       },
       {
-        "name": "index",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
+        name: 'index',
+        type: 'uint256',
+        internalType: 'uint256',
+      },
     ],
-    "stateMutability": "nonpayable"
+    stateMutability: 'nonpayable',
   },
   {
-    "type": "function",
-    "name": "verifyTeeAttestationHash",
-    "inputs": [
+    type: 'function',
+    name: 'verifyTeeAttestationHash',
+    inputs: [
       {
-        "name": "_attestationTbs",
-        "type": "bytes",
-        "internalType": "bytes"
-      }
+        name: '_attestationTbs',
+        type: 'bytes',
+        internalType: 'bytes',
+      },
     ],
-    "outputs": [
+    outputs: [
       {
-        "name": "attestationTbsKeccak",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
+        name: 'attestationTbsKeccak',
+        type: 'bytes32',
+        internalType: 'bytes32',
+      },
     ],
-    "stateMutability": "nonpayable"
+    stateMutability: 'nonpayable',
   },
   {
-    "type": "function",
-    "name": "verifyTeeAttestationSig",
-    "inputs": [
+    type: 'function',
+    name: 'verifyTeeAttestationSig',
+    inputs: [
       {
-        "name": "_attestationTbsKeccak",
-        "type": "bytes32",
-        "internalType": "bytes32"
+        name: '_attestationTbsKeccak',
+        type: 'bytes32',
+        internalType: 'bytes32',
       },
       {
-        "name": "_signature",
-        "type": "bytes",
-        "internalType": "bytes"
+        name: '_signature',
+        type: 'bytes',
+        internalType: 'bytes',
       },
       {
-        "name": "_leafCertHash",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
+        name: '_leafCertHash',
+        type: 'bytes32',
+        internalType: 'bytes32',
+      },
     ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
+    outputs: [],
+    stateMutability: 'nonpayable',
   },
   {
-    "type": "function",
-    "name": "verifyTeeCACert",
-    "inputs": [
+    type: 'function',
+    name: 'verifyTeeCACert',
+    inputs: [
       {
-        "name": "_cert",
-        "type": "bytes",
-        "internalType": "bytes"
+        name: '_cert',
+        type: 'bytes',
+        internalType: 'bytes',
       },
       {
-        "name": "_parentCertHash",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
+        name: '_parentCertHash',
+        type: 'bytes32',
+        internalType: 'bytes32',
+      },
     ],
-    "outputs": [
+    outputs: [
       {
-        "name": "certHash",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
+        name: 'certHash',
+        type: 'bytes32',
+        internalType: 'bytes32',
+      },
     ],
-    "stateMutability": "nonpayable"
+    stateMutability: 'nonpayable',
   },
   {
-    "type": "function",
-    "name": "verifyTeeClientCert",
-    "inputs": [
+    type: 'function',
+    name: 'verifyTeeClientCert',
+    inputs: [
       {
-        "name": "_cert",
-        "type": "bytes",
-        "internalType": "bytes"
+        name: '_cert',
+        type: 'bytes',
+        internalType: 'bytes',
       },
       {
-        "name": "_parentCertHash",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
+        name: '_parentCertHash',
+        type: 'bytes32',
+        internalType: 'bytes32',
+      },
     ],
-    "outputs": [
+    outputs: [
       {
-        "name": "certHash",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
+        name: 'certHash',
+        type: 'bytes32',
+        internalType: 'bytes32',
+      },
     ],
-    "stateMutability": "nonpayable"
+    stateMutability: 'nonpayable',
   },
   {
-    "type": "event",
-    "name": "TEEAdded",
-    "inputs": [
+    type: 'event',
+    name: 'TEEAdded',
+    inputs: [
       {
-        "name": "tee",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
+        name: 'tee',
+        type: 'address',
+        indexed: true,
+        internalType: 'address',
       },
       {
-        "name": "pubKeyX",
-        "type": "bytes32",
-        "indexed": false,
-        "internalType": "bytes32"
+        name: 'pubKeyX',
+        type: 'bytes32',
+        indexed: false,
+        internalType: 'bytes32',
       },
       {
-        "name": "pubKeyY",
-        "type": "bytes32",
-        "indexed": false,
-        "internalType": "bytes32"
+        name: 'pubKeyY',
+        type: 'bytes32',
+        indexed: false,
+        internalType: 'bytes32',
       },
       {
-        "name": "encPubKeyX",
-        "type": "bytes32",
-        "indexed": false,
-        "internalType": "bytes32"
+        name: 'encPubKeyX',
+        type: 'bytes32',
+        indexed: false,
+        internalType: 'bytes32',
       },
       {
-        "name": "encPubKeyY",
-        "type": "bytes32",
-        "indexed": false,
-        "internalType": "bytes32"
+        name: 'encPubKeyY',
+        type: 'bytes32',
+        indexed: false,
+        internalType: 'bytes32',
       },
       {
-        "name": "messageKey",
-        "type": "bytes32",
-        "indexed": false,
-        "internalType": "bytes32"
+        name: 'messageKey',
+        type: 'bytes32',
+        indexed: false,
+        internalType: 'bytes32',
       },
       {
-        "name": "index",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      }
+        name: 'index',
+        type: 'uint256',
+        indexed: false,
+        internalType: 'uint256',
+      },
     ],
-    "anonymous": false
-  }
+    anonymous: false,
+  },
 ] as const;

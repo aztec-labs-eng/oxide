@@ -1,9 +1,12 @@
+import {
+  ConditionalCheckFailedException,
+  DeleteItemCommand,
+  type DynamoDBClient,
+  PutItemCommand,
+  UpdateItemCommand,
+} from '@aws-sdk/client-dynamodb';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-
-import {
-  ConditionalCheckFailedException, DeleteItemCommand, type DynamoDBClient, PutItemCommand, UpdateItemCommand,
-} from '@aws-sdk/client-dynamodb';
 
 import { L1LeaseLost, L1SenderLock } from './l1_lock.js';
 import { RegistrationWindowExpired } from './verification.js';
@@ -44,9 +47,15 @@ class FakeTable {
 }
 
 function lock(table: FakeTable, holder: string, clock: { now: number }, timings = {}) {
-  return new L1SenderLock(table as unknown as DynamoDBClient, 'l1-lock', SENDER, holder,
+  return new L1SenderLock(
+    table as unknown as DynamoDBClient,
+    'l1-lock',
+    SENDER,
+    holder,
     // Each read advances the fake clock, so polling reaches its deadline.
-    { leaseMs: 60_000, renewMs: 3_600_000, pollMs: 1, acquireTimeoutMs: 20, ...timings }, () => clock.now++);
+    { leaseMs: 60_000, renewMs: 3_600_000, pollMs: 1, acquireTimeoutMs: 20, ...timings },
+    () => clock.now++,
+  );
 }
 
 test('a second process waits for the lease and gets it once the holder releases', async () => {
@@ -101,10 +110,19 @@ test('a release that fails for another reason does not throw', async () => {
   const table = new FakeTable();
   const clock = { now: 1_000_000 };
   const logged: string[] = [];
-  const held = new L1SenderLock(table as unknown as DynamoDBClient, 'l1-lock', SENDER, 'task',
-    { renewMs: 3_600_000 }, () => clock.now, message => logged.push(message));
+  const held = new L1SenderLock(
+    table as unknown as DynamoDBClient,
+    'l1-lock',
+    SENDER,
+    'task',
+    { renewMs: 3_600_000 },
+    () => clock.now,
+    message => logged.push(message),
+  );
   await held.acquire();
-  table.send = async () => { throw new Error('throttled'); };
+  table.send = async () => {
+    throw new Error('throttled');
+  };
   await held.release();
   assert.deepEqual(logged, ['L1 sender lease release failed']);
 });

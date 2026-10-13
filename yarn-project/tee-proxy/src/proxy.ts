@@ -73,9 +73,11 @@ async function proxyRpc(req: IncomingMessage, res: ServerResponse): Promise<void
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   // AbortSignal.any is available in the Node 24 runtime but missing from this
   // workspace's older TypeScript/Node type declarations.
-  const signal = (AbortSignal as typeof AbortSignal & {
-    any(signals: AbortSignal[]): AbortSignal;
-  }).any([clientGone.signal, timeout]);
+  const signal = (
+    AbortSignal as typeof AbortSignal & {
+      any(signals: AbortSignal[]): AbortSignal;
+    }
+  ).any([clientGone.signal, timeout]);
   res.once('close', () => clientGone.abort());
 
   const enclave = await connectToEnclave();

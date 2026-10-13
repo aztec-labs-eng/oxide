@@ -1,4 +1,4 @@
-import { loadContractArtifact, type NoirCompiledContract } from '@aztec/aztec.js/abi';
+import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Contract, NO_WAIT } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
@@ -6,13 +6,14 @@ import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 import { createAztecNodeClient, waitForTx } from '@aztec/aztec.js/node';
 import { TxHash, TxStatus } from '@aztec/aztec.js/tx';
 import { ContractInitializationStatus } from '@aztec/aztec.js/wallet';
-import { makeFetch, type JsonRpcFetch } from '@aztec/foundation/json-rpc/client';
-import { deriveMasterMessageSigningSecretKey } from '@aztec/stdlib/keys';
+import { type JsonRpcFetch, makeFetch } from '@aztec/foundation/json-rpc/client';
 import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
+import { deriveMasterMessageSigningSecretKey } from '@aztec/stdlib/keys';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
+
+import type { UserData } from '@oxide/oxide-lib/attestation/user_data.js';
 import { computeSignerApprovalStorageSlot } from '@oxide/oxide-lib/hash.js';
 import { splitSecpCoord } from '@oxide/oxide-lib/types.js';
-import type { UserData } from '@oxide/oxide-lib/attestation/user_data.js';
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -57,22 +58,37 @@ export class TokenAdapter implements TokenPort {
   }
 
   static async create(input: {
-    nodeUrl: string; tokenAddress: string; artifactPath: string; artifactSha256: string;
-    operatorSecret: string; operatorSalt: string;
+    nodeUrl: string;
+    tokenAddress: string;
+    artifactPath: string;
+    artifactSha256: string;
+    operatorSecret: string;
+    operatorSalt: string;
   }): Promise<TokenAdapter> {
     const node = aztecNode(input.nodeUrl);
     const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: true } });
     try {
       const secret = Fr.fromString(input.operatorSecret);
       const account = await wallet.createSchnorrInitializerlessAccount(
-        secret, Fr.fromString(input.operatorSalt), deriveMasterMessageSigningSecretKey(secret),
+        secret,
+        Fr.fromString(input.operatorSalt),
+        deriveMasterMessageSigningSecretKey(secret),
       );
-      const adapter = new TokenAdapter(node, input.tokenAddress, wallet, account.address,
-        input.artifactPath, input.artifactSha256);
+      const adapter = new TokenAdapter(
+        node,
+        input.tokenAddress,
+        wallet,
+        account.address,
+        input.artifactPath,
+        input.artifactSha256,
+      );
       const deployed = await adapter.node.getContract(adapter.address);
       const contractClass = await getContractClassFromArtifact(adapter.artifact);
-      if (!deployed || !deployed.currentContractClassId.equals(contractClass.id) ||
-          !deployed.originalContractClassId.equals(contractClass.id)) {
+      if (
+        !deployed ||
+        !deployed.currentContractClassId.equals(contractClass.id) ||
+        !deployed.originalContractClassId.equals(contractClass.id)
+      ) {
         throw new Error('deployed L2 token class differs from the supplied artifact');
       }
       await wallet.registerContract(deployed, adapter.artifact);
@@ -83,7 +99,9 @@ export class TokenAdapter implements TokenPort {
     }
   }
 
-  async close(): Promise<void> { await this.wallet.stop(); }
+  async close(): Promise<void> {
+    await this.wallet.stop();
+  }
 
   async assertTopology(hostRelease: HostRelease): Promise<void> {
     if (this.address.toString().toLowerCase() !== hostRelease.bridgeContext.L2_TOKEN_ADDRESS.toLowerCase()) {
@@ -94,8 +112,11 @@ export class TokenAdapter implements TokenPort {
       throw new Error('reviewed L2 token is not published and initialized');
     }
     const contractClass = await getContractClassFromArtifact(this.artifact);
-    if (!metadata.instance || metadata.isContractUpdated ||
-        !metadata.instance.originalContractClassId.equals(contractClass.id)) {
+    if (
+      !metadata.instance ||
+      metadata.isContractUpdated ||
+      !metadata.instance.originalContractClassId.equals(contractClass.id)
+    ) {
       throw new Error('deployed L2 token class differs from the supplied artifact');
     }
   }
@@ -110,7 +131,11 @@ export class TokenAdapter implements TokenPort {
     await waitForL1ToL2MessageReady(this.node, Fr.fromHexString(messageKey), { timeoutSeconds: 10 * 60 });
   }
 
-  async consumeSigner(keys: UserData, leafIndex: string, onSubmitted: (hash: string) => Promise<void>): Promise<string> {
+  async consumeSigner(
+    keys: UserData,
+    leafIndex: string,
+    onSubmitted: (hash: string) => Promise<void>,
+  ): Promise<string> {
     const x = splitSecpCoord(keys.publicKeyX);
     const y = splitSecpCoord(keys.publicKeyY);
     const { txHash } = await this.token.methods
@@ -122,8 +147,10 @@ export class TokenAdapter implements TokenPort {
   }
 
   async waitForSubmittedConsume(hash: string): Promise<void> {
-    const receipt = await waitForTx(this.node, TxHash.fromString(hash),
-      { waitForStatus: TxStatus.CHECKPOINTED, timeout: 10 * 60 });
+    const receipt = await waitForTx(this.node, TxHash.fromString(hash), {
+      waitForStatus: TxStatus.CHECKPOINTED,
+      timeout: 10 * 60,
+    });
     if (receipt.status !== TxStatus.CHECKPOINTED) throw new Error('L2 consume was not checkpointed');
   }
 }

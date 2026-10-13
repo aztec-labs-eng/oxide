@@ -1,5 +1,5 @@
-import { mkdir, open, readFile, rename } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
+import { mkdir, open, readFile, rename } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { JobRecord, JobStore } from './registrar.js';
@@ -24,8 +24,11 @@ export class FileJobStore implements JobStore {
       throw error;
     }
     const record = JSON.parse(bytes) as JobRecord;
-    if (record.schemaVersion !== 1 || record.instanceId !== instanceId ||
-        record.teeAddress.toLowerCase() !== teeAddress.toLowerCase()) {
+    if (
+      record.schemaVersion !== 1 ||
+      record.instanceId !== instanceId ||
+      record.teeAddress.toLowerCase() !== teeAddress.toLowerCase()
+    ) {
       throw new Error('durable registration job identity mismatch');
     }
     return record;
@@ -44,6 +47,10 @@ export class FileJobStore implements JobStore {
     }
     await rename(temporary, file);
     const dir = await open(this.directory, 'r');
-    try { await dir.sync(); } finally { await dir.close(); }
+    try {
+      await dir.sync();
+    } finally {
+      await dir.close();
+    }
   }
 }

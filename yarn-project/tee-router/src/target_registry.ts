@@ -1,5 +1,6 @@
 // A bounded, polled view of the registrar-owned DynamoDB identity leases.
 import { createLogger } from '@aztec/foundation/log';
+
 import { type AttributeValue, type DynamoDBClient, ScanCommand } from '@aws-sdk/client-dynamodb';
 
 import type { RouterTelemetry } from './router_telemetry.js';
@@ -44,19 +45,39 @@ export function parseTarget(item: Record<string, AttributeValue>): TeeTarget | u
   const leaseExpiresAt = numberOf(item, 'LeaseExpiresAt');
   const drainDeadlineAt = numberOf(item, 'DrainDeadlineAt');
   const octets = ip && IPV4.test(ip) ? ip.split('.').map(Number) : [];
-  if (!teeAddress || !ADDRESS.test(teeAddress) || !instanceId || !INSTANCE.test(instanceId) ||
-      !bootGeneration || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(bootGeneration) ||
-      !releaseId || !/^[a-z0-9][a-z0-9-]{2,30}$/.test(releaseId) ||
-      octets.length !== 4 || octets.some(octet => octet > 255) ||
-      port === undefined || port < 1 || port > 65535 ||
-      (status !== 'READY' && status !== 'DRAINING') ||
-      leaseExpiresAt === undefined || leaseExpiresAt <= 0 ||
-      (status === 'DRAINING' && (drainDeadlineAt === undefined || drainDeadlineAt <= 0)) ||
-      (status === 'READY' && drainDeadlineAt !== undefined)) {
+  if (
+    !teeAddress ||
+    !ADDRESS.test(teeAddress) ||
+    !instanceId ||
+    !INSTANCE.test(instanceId) ||
+    !bootGeneration ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(bootGeneration) ||
+    !releaseId ||
+    !/^[a-z0-9][a-z0-9-]{2,30}$/.test(releaseId) ||
+    octets.length !== 4 ||
+    octets.some(octet => octet > 255) ||
+    port === undefined ||
+    port < 1 ||
+    port > 65535 ||
+    (status !== 'READY' && status !== 'DRAINING') ||
+    leaseExpiresAt === undefined ||
+    leaseExpiresAt <= 0 ||
+    (status === 'DRAINING' && (drainDeadlineAt === undefined || drainDeadlineAt <= 0)) ||
+    (status === 'READY' && drainDeadlineAt !== undefined)
+  ) {
     return undefined;
   }
-  return { teeAddress, instanceId, bootGeneration, releaseId, ip: ip!, port,
-    status, leaseExpiresAt, ...(drainDeadlineAt === undefined ? {} : { drainDeadlineAt }) };
+  return {
+    teeAddress,
+    instanceId,
+    bootGeneration,
+    releaseId,
+    ip: ip!,
+    port,
+    status,
+    leaseExpiresAt,
+    ...(drainDeadlineAt === undefined ? {} : { drainDeadlineAt }),
+  };
 }
 
 export class TargetRegistry {
@@ -79,17 +100,28 @@ export class TargetRegistry {
     this.createdAt = now();
   }
 
-  async start(): Promise<void> { await this.tick(); }
-  stop(): void { this.stopped = true; clearTimeout(this.timer); }
+  async start(): Promise<void> {
+    await this.tick();
+  }
+  stop(): void {
+    this.stopped = true;
+    clearTimeout(this.timer);
+  }
 
   /** Also gates /health and /rpc when polling has missed its freshness bound. */
   ready(): boolean {
     return this.lastSuccessAt !== undefined && this.now() - this.lastSuccessAt < this.maxViewAgeMs;
   }
 
-  ageMs(): number { return Math.max(0, this.now() - (this.lastSuccessAt ?? this.createdAt)); }
-  all(): TeeTarget[] { return this.ready() ? this.targets.filter(target => this.live(target)) : []; }
-  routable(): TeeTarget[] { return this.all().filter(target => target.status === 'READY'); }
+  ageMs(): number {
+    return Math.max(0, this.now() - (this.lastSuccessAt ?? this.createdAt));
+  }
+  all(): TeeTarget[] {
+    return this.ready() ? this.targets.filter(target => this.live(target)) : [];
+  }
+  routable(): TeeTarget[] {
+    return this.all().filter(target => target.status === 'READY');
+  }
 
   /** Pinned traffic may use the exact live identity while it is draining. */
   resolve(teeAddress: string): TeeTarget | undefined {
@@ -99,8 +131,10 @@ export class TargetRegistry {
 
   private live(target: TeeTarget): boolean {
     const now = this.now();
-    return target.leaseExpiresAt > now &&
-      (target.status === 'READY' || (target.drainDeadlineAt !== undefined && target.drainDeadlineAt > now));
+    return (
+      target.leaseExpiresAt > now &&
+      (target.status === 'READY' || (target.drainDeadlineAt !== undefined && target.drainDeadlineAt > now))
+    );
   }
 
   private async tick(): Promise<void> {
@@ -125,9 +159,13 @@ export class TargetRegistry {
     const targets: TeeTarget[] = [];
     let cursor: Record<string, AttributeValue> | undefined;
     do {
-      const page = await this.client.send(new ScanCommand({
-        TableName: this.table, ConsistentRead: true, ExclusiveStartKey: cursor,
-      }));
+      const page = await this.client.send(
+        new ScanCommand({
+          TableName: this.table,
+          ConsistentRead: true,
+          ExclusiveStartKey: cursor,
+        }),
+      );
       const items = page.Items ?? [];
       const parsed = items.flatMap(item => parseTarget(item) ?? []);
       this.telemetry?.discoveryFailed('invalid_instance', items.length - parsed.length);

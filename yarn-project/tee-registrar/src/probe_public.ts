@@ -1,4 +1,5 @@
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+
 import { fetchBootAttestation, probeSealedAttestation } from './rpc.js';
 
 const url = process.argv[2];

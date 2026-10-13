@@ -7,12 +7,16 @@ import {
   TransactWriteItemsCommand,
 } from '@aws-sdk/client-dynamodb';
 
-import { parseTarget, type TeeTarget } from './target_registry.js';
+import { type TeeTarget, parseTarget } from './target_registry.js';
+
 export type { TeeTarget } from './target_registry.js';
 
 export type Admission = Pick<TeeTarget, 'teeAddress' | 'instanceId' | 'bootGeneration' | 'releaseId' | 'ip' | 'port'>;
 export type LeaseIdentity = Pick<TeeTarget, 'teeAddress' | 'instanceId' | 'bootGeneration'>;
-export interface WorkerClaim { owner: string; fence: number }
+export interface WorkerClaim {
+  owner: string;
+  fence: number;
+}
 
 function leaseEnd(now: number, leaseMs: number): number {
   if (!Number.isSafeInteger(leaseMs) || leaseMs < 5_000 || leaseMs > 300_000) {
@@ -46,23 +50,31 @@ export class RegistryWriter {
     return {
       TableName: this.claimTable,
       Key: { InstanceId: { S: identity.instanceId } },
-      ConditionExpression: '#owner = :owner AND Fence = :fence AND BootGeneration = :generation AND TeeAddress = :tee AND ClaimExpiresAt > :now',
+      ConditionExpression:
+        '#owner = :owner AND Fence = :fence AND BootGeneration = :generation AND TeeAddress = :tee AND ClaimExpiresAt > :now',
       ExpressionAttributeNames: { '#owner': 'Owner' },
       ExpressionAttributeValues: {
-        ':owner': { S: claim.owner }, ':fence': { N: String(claim.fence) },
-        ':generation': { S: identity.bootGeneration }, ':tee': { S: identity.teeAddress },
+        ':owner': { S: claim.owner },
+        ':fence': { N: String(claim.fence) },
+        ':generation': { S: identity.bootGeneration },
+        ':tee': { S: identity.teeAddress },
         ':now': { N: String(now) },
       },
     };
   }
 
   async get(identity: LeaseIdentity): Promise<TeeTarget | undefined> {
-    const result = await this.client.send(new GetItemCommand({
-      TableName: this.table, Key: key(identity), ConsistentRead: true,
-    }));
+    const result = await this.client.send(
+      new GetItemCommand({
+        TableName: this.table,
+        Key: key(identity),
+        ConsistentRead: true,
+      }),
+    );
     const target = result.Item && parseTarget(result.Item);
-    return target && target.instanceId === identity.instanceId &&
-      target.bootGeneration === identity.bootGeneration ? target : undefined;
+    return target && target.instanceId === identity.instanceId && target.bootGeneration === identity.bootGeneration
+      ? target
+      : undefined;
   }
 
   /** Coordinator reconciliation reads every row; DynamoDB TTL is only a cleanup hint. */
@@ -70,9 +82,13 @@ export class RegistryWriter {
     const targets: TeeTarget[] = [];
     let cursor: Record<string, AttributeValue> | undefined;
     do {
-      const page = await this.client.send(new ScanCommand({
-        TableName: this.table, ConsistentRead: true, ExclusiveStartKey: cursor,
-      }));
+      const page = await this.client.send(
+        new ScanCommand({
+          TableName: this.table,
+          ConsistentRead: true,
+          ExclusiveStartKey: cursor,
+        }),
+      );
       for (const item of page.Items ?? []) {
         const target = parseTarget(item);
         if (target) targets.push(target);
@@ -98,31 +114,50 @@ export class RegistryWriter {
       ExpiresAt: { N: String(Math.ceil(expires / 1000)) },
     };
     if (!parseTarget(item)) throw new Error('invalid admission record');
-    await this.client.send(new TransactWriteItemsCommand({ TransactItems: [
-      { ConditionCheck: this.claimCheck(admission, claim, now) },
-      { Put: { TableName: this.table, Item: item,
-        ConditionExpression: 'attribute_not_exists(TeeAddress) OR LeaseExpiresAt <= :now',
-        ExpressionAttributeValues: { ':now': { N: String(now) } } } },
-    ] }));
+    await this.client.send(
+      new TransactWriteItemsCommand({
+        TransactItems: [
+          { ConditionCheck: this.claimCheck(admission, claim, now) },
+          {
+            Put: {
+              TableName: this.table,
+              Item: item,
+              ConditionExpression: 'attribute_not_exists(TeeAddress) OR LeaseExpiresAt <= :now',
+              ExpressionAttributeValues: { ':now': { N: String(now) } },
+            },
+          },
+        ],
+      }),
+    );
   }
 
   /** Renew only after a new sealed probe and a matching host boot generation. */
   async renewReady(identity: LeaseIdentity, claim: WorkerClaim, leaseMs: number): Promise<void> {
     const now = this.now();
     const expires = leaseEnd(now, leaseMs);
-    await this.client.send(new TransactWriteItemsCommand({ TransactItems: [
-      { ConditionCheck: this.claimCheck(identity, claim, now) },
-      { Update: {
-      TableName: this.table, Key: key(identity),
-      UpdateExpression: 'SET LeaseExpiresAt = :expires, ExpiresAt = :ttl',
-      ConditionExpression: `${OWNER} AND #status = :ready AND LeaseExpiresAt > :now`,
-      ExpressionAttributeNames: { '#status': 'Status' },
-      ExpressionAttributeValues: {
-        ...ownerValues(identity), ':ready': { S: 'READY' }, ':now': { N: String(now) },
-        ':expires': { N: String(expires) }, ':ttl': { N: String(Math.ceil(expires / 1000)) },
-      },
-      } },
-    ] }));
+    await this.client.send(
+      new TransactWriteItemsCommand({
+        TransactItems: [
+          { ConditionCheck: this.claimCheck(identity, claim, now) },
+          {
+            Update: {
+              TableName: this.table,
+              Key: key(identity),
+              UpdateExpression: 'SET LeaseExpiresAt = :expires, ExpiresAt = :ttl',
+              ConditionExpression: `${OWNER} AND #status = :ready AND LeaseExpiresAt > :now`,
+              ExpressionAttributeNames: { '#status': 'Status' },
+              ExpressionAttributeValues: {
+                ...ownerValues(identity),
+                ':ready': { S: 'READY' },
+                ':now': { N: String(now) },
+                ':expires': { N: String(expires) },
+                ':ttl': { N: String(Math.ceil(expires / 1000)) },
+              },
+            },
+          },
+        ],
+      }),
+    );
   }
 
   /** Stop handing out new attestations now; pinned requests remain until both lease and deadline end. */
@@ -132,20 +167,30 @@ export class RegistryWriter {
       throw new Error('drain must be between 1 and 3600 seconds');
     }
     const deadline = now + drainMs;
-    await this.client.send(new TransactWriteItemsCommand({ TransactItems: [
-      { ConditionCheck: this.claimCheck(identity, claim, now) },
-      { Update: {
-      TableName: this.table, Key: key(identity),
-      UpdateExpression: 'SET #status = :draining, DrainDeadlineAt = :deadline, ExpiresAt = :ttl',
-      ConditionExpression: `${OWNER} AND #status = :ready AND LeaseExpiresAt > :now`,
-      ExpressionAttributeNames: { '#status': 'Status' },
-      ExpressionAttributeValues: {
-        ...ownerValues(identity), ':ready': { S: 'READY' }, ':draining': { S: 'DRAINING' },
-        ':now': { N: String(now) }, ':deadline': { N: String(deadline) },
-        ':ttl': { N: String(Math.ceil(deadline / 1000)) },
-      },
-      } },
-    ] }));
+    await this.client.send(
+      new TransactWriteItemsCommand({
+        TransactItems: [
+          { ConditionCheck: this.claimCheck(identity, claim, now) },
+          {
+            Update: {
+              TableName: this.table,
+              Key: key(identity),
+              UpdateExpression: 'SET #status = :draining, DrainDeadlineAt = :deadline, ExpiresAt = :ttl',
+              ConditionExpression: `${OWNER} AND #status = :ready AND LeaseExpiresAt > :now`,
+              ExpressionAttributeNames: { '#status': 'Status' },
+              ExpressionAttributeValues: {
+                ...ownerValues(identity),
+                ':ready': { S: 'READY' },
+                ':draining': { S: 'DRAINING' },
+                ':now': { N: String(now) },
+                ':deadline': { N: String(deadline) },
+                ':ttl': { N: String(Math.ceil(deadline / 1000)) },
+              },
+            },
+          },
+        ],
+      }),
+    );
     return deadline;
   }
 
@@ -154,42 +199,77 @@ export class RegistryWriter {
     const now = this.now();
     if (!Number.isSafeInteger(deadline) || deadline <= now) throw new Error('drain deadline passed');
     const expires = Math.min(leaseEnd(now, leaseMs), deadline);
-    await this.client.send(new TransactWriteItemsCommand({ TransactItems: [
-      { ConditionCheck: this.claimCheck(identity, claim, now) },
-      { Update: {
-      TableName: this.table, Key: key(identity),
-      UpdateExpression: 'SET LeaseExpiresAt = :expires',
-      ConditionExpression: `${OWNER} AND #status = :draining AND DrainDeadlineAt = :deadline AND LeaseExpiresAt > :now`,
-      ExpressionAttributeNames: { '#status': 'Status' },
-      ExpressionAttributeValues: {
-        ...ownerValues(identity), ':draining': { S: 'DRAINING' }, ':deadline': { N: String(deadline) },
-        ':now': { N: String(now) }, ':expires': { N: String(expires) },
-      },
-      } },
-    ] }));
+    await this.client.send(
+      new TransactWriteItemsCommand({
+        TransactItems: [
+          { ConditionCheck: this.claimCheck(identity, claim, now) },
+          {
+            Update: {
+              TableName: this.table,
+              Key: key(identity),
+              UpdateExpression: 'SET LeaseExpiresAt = :expires',
+              ConditionExpression: `${OWNER} AND #status = :draining AND DrainDeadlineAt = :deadline AND LeaseExpiresAt > :now`,
+              ExpressionAttributeNames: { '#status': 'Status' },
+              ExpressionAttributeValues: {
+                ...ownerValues(identity),
+                ':draining': { S: 'DRAINING' },
+                ':deadline': { N: String(deadline) },
+                ':now': { N: String(now) },
+                ':expires': { N: String(expires) },
+              },
+            },
+          },
+        ],
+      }),
+    );
   }
 
   /** On failed probe or observed restart, remove the old identity before admitting a replacement. */
   async revoke(identity: LeaseIdentity, claim: WorkerClaim): Promise<void> {
-    await this.client.send(new TransactWriteItemsCommand({ TransactItems: [
-      { ConditionCheck: this.claimCheck(identity, claim, this.now()) },
-      { Delete: { TableName: this.table, Key: key(identity), ConditionExpression: OWNER,
-        ExpressionAttributeValues: ownerValues(identity) } },
-    ] }));
+    await this.client.send(
+      new TransactWriteItemsCommand({
+        TransactItems: [
+          { ConditionCheck: this.claimCheck(identity, claim, this.now()) },
+          {
+            Delete: {
+              TableName: this.table,
+              Key: key(identity),
+              ConditionExpression: OWNER,
+              ExpressionAttributeValues: ownerValues(identity),
+            },
+          },
+        ],
+      }),
+    );
   }
 
   /** Remove an orphan only while the current claim no longer names its generation. */
   async revokeStale(identity: LeaseIdentity): Promise<void> {
-    await this.client.send(new TransactWriteItemsCommand({ TransactItems: [
-      { ConditionCheck: {
-        TableName: this.claimTable, Key: { InstanceId: { S: identity.instanceId } },
-        ConditionExpression: 'attribute_not_exists(InstanceId) OR attribute_not_exists(BootGeneration) OR BootGeneration <> :generation OR TeeAddress <> :tee',
-        ExpressionAttributeValues: {
-          ':generation': { S: identity.bootGeneration }, ':tee': { S: identity.teeAddress },
-        },
-      } },
-      { Delete: { TableName: this.table, Key: key(identity), ConditionExpression: OWNER,
-        ExpressionAttributeValues: ownerValues(identity) } },
-    ] }));
+    await this.client.send(
+      new TransactWriteItemsCommand({
+        TransactItems: [
+          {
+            ConditionCheck: {
+              TableName: this.claimTable,
+              Key: { InstanceId: { S: identity.instanceId } },
+              ConditionExpression:
+                'attribute_not_exists(InstanceId) OR attribute_not_exists(BootGeneration) OR BootGeneration <> :generation OR TeeAddress <> :tee',
+              ExpressionAttributeValues: {
+                ':generation': { S: identity.bootGeneration },
+                ':tee': { S: identity.teeAddress },
+              },
+            },
+          },
+          {
+            Delete: {
+              TableName: this.table,
+              Key: key(identity),
+              ConditionExpression: OWNER,
+              ExpressionAttributeValues: ownerValues(identity),
+            },
+          },
+        ],
+      }),
+    );
   }
 }

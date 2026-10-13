@@ -1,7 +1,11 @@
-import { randomUUID } from 'node:crypto';
 import {
-  ConditionalCheckFailedException, DeleteItemCommand, type DynamoDBClient, PutItemCommand, UpdateItemCommand,
+  ConditionalCheckFailedException,
+  DeleteItemCommand,
+  type DynamoDBClient,
+  PutItemCommand,
+  UpdateItemCommand,
 } from '@aws-sdk/client-dynamodb';
+import { randomUUID } from 'node:crypto';
 
 import { RegistrationWindowExpired } from './verification.js';
 
@@ -50,7 +54,9 @@ export class L1SenderLock {
     this.timings = { ...DEFAULT_TIMINGS, ...timings };
   }
 
-  private key() { return { LockId: { S: this.sender.toLowerCase() } }; }
+  private key() {
+    return { LockId: { S: this.sender.toLowerCase() } };
+  }
 
   /** Polls until the lease is ours. With a deadline, gives up with RegistrationWindowExpired once it passes. */
   async acquire(deadlineMs?: number): Promise<void> {
@@ -60,15 +66,19 @@ export class L1SenderLock {
     for (;;) {
       const now = this.now();
       try {
-        await this.db.send(new PutItemCommand({
-          TableName: this.table,
-          Item: {
-            ...this.key(), HolderId: { S: this.holder }, LeaseToken: { S: token },
-            ExpiresAt: { N: String(now + this.timings.leaseMs) },
-          },
-          ConditionExpression: 'attribute_not_exists(LockId) OR ExpiresAt < :now',
-          ExpressionAttributeValues: { ':now': { N: String(now) } },
-        }));
+        await this.db.send(
+          new PutItemCommand({
+            TableName: this.table,
+            Item: {
+              ...this.key(),
+              HolderId: { S: this.holder },
+              LeaseToken: { S: token },
+              ExpiresAt: { N: String(now + this.timings.leaseMs) },
+            },
+            ConditionExpression: 'attribute_not_exists(LockId) OR ExpiresAt < :now',
+            ExpressionAttributeValues: { ':now': { N: String(now) } },
+          }),
+        );
         break;
       } catch (error) {
         if (!(error instanceof ConditionalCheckFailedException)) throw error;
@@ -94,15 +104,19 @@ export class L1SenderLock {
 
   private async extend(token: string): Promise<void> {
     try {
-      await this.db.send(new UpdateItemCommand({
-        TableName: this.table, Key: this.key(),
-        UpdateExpression: 'SET ExpiresAt = :expires',
-        ConditionExpression: 'LeaseToken = :token AND ExpiresAt >= :now',
-        ExpressionAttributeValues: {
-          ':token': { S: token }, ':now': { N: String(this.now()) },
-          ':expires': { N: String(this.now() + this.timings.leaseMs) },
-        },
-      }));
+      await this.db.send(
+        new UpdateItemCommand({
+          TableName: this.table,
+          Key: this.key(),
+          UpdateExpression: 'SET ExpiresAt = :expires',
+          ConditionExpression: 'LeaseToken = :token AND ExpiresAt >= :now',
+          ExpressionAttributeValues: {
+            ':token': { S: token },
+            ':now': { N: String(this.now()) },
+            ':expires': { N: String(this.now() + this.timings.leaseMs) },
+          },
+        }),
+      );
     } catch (error) {
       if (error instanceof ConditionalCheckFailedException) throw new L1LeaseLost(this.sender);
       throw error;
@@ -116,11 +130,14 @@ export class L1SenderLock {
     this.current = undefined;
     clearInterval(current.timer);
     try {
-      await this.db.send(new DeleteItemCommand({
-        TableName: this.table, Key: this.key(),
-        ConditionExpression: 'LeaseToken = :token',
-        ExpressionAttributeValues: { ':token': { S: current.token } },
-      }));
+      await this.db.send(
+        new DeleteItemCommand({
+          TableName: this.table,
+          Key: this.key(),
+          ConditionExpression: 'LeaseToken = :token',
+          ExpressionAttributeValues: { ':token': { S: current.token } },
+        }),
+      );
     } catch (error) {
       if (!(error instanceof ConditionalCheckFailedException)) {
         this.log('L1 sender lease release failed', { error: String(error) });

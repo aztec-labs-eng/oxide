@@ -1,10 +1,11 @@
 import { Buffer32 } from '@aztec/foundation/buffer';
+
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
-import { verifyTeeAttestation } from '@oxide/oxide-lib/attestation/verify_tee_attestation.js';
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { verifyTeeAttestation } from '@oxide/oxide-lib/attestation/verify_tee_attestation.js';
 
-import { createHash, X509Certificate } from 'node:crypto';
+import { X509Certificate, createHash } from 'node:crypto';
 
 export interface HostRelease {
   environment: string;
@@ -68,7 +69,12 @@ export function deploymentEnvironment(value = process.env.OXIDE_ENVIRONMENT): st
   return value;
 }
 
-export function parseHostRelease(raw: Buffer, expectedSha256: string, environment: string, catalogPrefix: string): HostRelease {
+export function parseHostRelease(
+  raw: Buffer,
+  expectedSha256: string,
+  environment: string,
+  catalogPrefix: string,
+): HostRelease {
   requireMatch(catalogPrefix, /^[A-Za-z0-9/._-]+\/$/, 'catalog prefix');
   if (catalogPrefix.includes('..')) throw new Error('invalid catalog prefix');
   requireMatch(expectedSha256, /^[a-f0-9]{64}$/, 'reviewed host release SHA256');
@@ -92,9 +98,11 @@ export function parseHostRelease(raw: Buffer, expectedSha256: string, environmen
     requireMatch(imported.portalDeployment?.blockNumber, /^[1-9][0-9]*$/, 'Portal deployment block');
     requireMatch(imported.portalDeployment.codeHash, /^0x[0-9a-fA-F]{64}$/, 'Portal code hash');
     requireMatch(imported.l2Artifact?.sha256, /^[a-f0-9]{64}$/, 'L2 artifact SHA256');
-    if (imported.manifest.path !== `tee/v1/releases/${imported.manifest.sha256}.json` ||
-        imported.l2Artifact.path !==
-          `${catalogPrefix}artifacts/contracts/l2-token/${imported.l2Artifact.sha256}/OxideToken.json`) {
+    if (
+      imported.manifest.path !== `tee/v1/releases/${imported.manifest.sha256}.json` ||
+      imported.l2Artifact.path !==
+        `${catalogPrefix}artifacts/contracts/l2-token/${imported.l2Artifact.sha256}/OxideToken.json`
+    ) {
       throw new Error('invalid public release');
     }
   } else {
@@ -102,11 +110,14 @@ export function parseHostRelease(raw: Buffer, expectedSha256: string, environmen
     requireMatch(bridge.anchorSha256, /^[a-f0-9]{64}$/, 'bridge anchor');
     // The bridge ID grammar of deployer/src/lib/unit_id.ts.
     const bridgePrefix = `${catalogPrefix}deployments/bridge/`;
-    if (bridge.kind !== 'bridge' || bridge.pin !== 'identity' ||
-        bridge.id.length > 32 ||
-        !bridge.ref.path.startsWith(bridgePrefix) ||
-        !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?\/[a-f0-9]{64}\.json$/.test(bridge.ref.path.slice(bridgePrefix.length)) ||
-        bridge.ref.path !== `${bridgePrefix}${bridge.id}/${bridge.ref.sha256}.json`) {
+    if (
+      bridge.kind !== 'bridge' ||
+      bridge.pin !== 'identity' ||
+      bridge.id.length > 32 ||
+      !bridge.ref.path.startsWith(bridgePrefix) ||
+      !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?\/[a-f0-9]{64}\.json$/.test(bridge.ref.path.slice(bridgePrefix.length)) ||
+      bridge.ref.path !== `${bridgePrefix}${bridge.id}/${bridge.ref.sha256}.json`
+    ) {
       throw new Error('invalid host bridge reference');
     }
   }
@@ -129,7 +140,8 @@ export function checkedNitroRoot(pem: Buffer): Buffer {
 
 export function assertRegistrationWindow(attestationTimeMs: number, nowMs = Date.now()): void {
   assertAttestationTimestamp(attestationTimeMs, nowMs);
-  if (nowMs > registrationDeadline(attestationTimeMs)) throw new RegistrationWindowExpired(registrationDeadline(attestationTimeMs));
+  if (nowMs > registrationDeadline(attestationTimeMs))
+    throw new RegistrationWindowExpired(registrationDeadline(attestationTimeMs));
 }
 
 export function assertAttestationTimestamp(attestationTimeMs: number, nowMs = Date.now()): void {
@@ -153,7 +165,9 @@ export function verifyHostAttestation(
     now: check === 'admission' ? new Date(nowMs) : undefined,
   });
   for (const [name, actual] of [
-    ['PCR0', parsed.pcr0], ['PCR1', parsed.pcr1], ['PCR2', parsed.pcr2],
+    ['PCR0', parsed.pcr0],
+    ['PCR1', parsed.pcr1],
+    ['PCR2', parsed.pcr2],
   ] as const) {
     if (actual.toString('hex').toLowerCase() !== hostRelease.measurements[name].toLowerCase()) {
       throw new Error(`attestation ${name} differs from reviewed host release`);
@@ -163,7 +177,8 @@ export function verifyHostAttestation(
   assertAttestationTimestamp(timestamp, nowMs);
   return {
     teeAddress: ethAddressFromSecpPublicKey({
-      x: attestation.userData.publicKeyX, y: attestation.userData.publicKeyY,
+      x: attestation.userData.publicKeyX,
+      y: attestation.userData.publicKeyY,
     }).toString(),
     pcr0Hash: hashPcr0(parsed.pcr0),
     attestation,

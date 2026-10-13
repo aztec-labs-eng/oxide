@@ -1,8 +1,7 @@
 import { Buffer32 } from '@aztec/foundation/buffer';
+
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
-import {
-  decodeRequest, encodeEncryptedResponse, encodeOkResponse,
-} from '@oxide/oxide-lib/codec.js';
+import { decodeRequest, encodeEncryptedResponse, encodeOkResponse } from '@oxide/oxide-lib/codec.js';
 import { generateEncryptionKeypair, openRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
 
@@ -56,6 +55,6 @@ test('a newly sealed getAttestation proves possession of the attested encryption
     await probeSealedAttestation(url, fetched, '0xselected');
     assert.equal(fetched.userData.encPubKeyX.toString(), keypair.publicKey.x.toString());
   } finally {
-    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())));
   }
 });

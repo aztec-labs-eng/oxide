@@ -1,7 +1,6 @@
+import { type AttributeValue, type DynamoDBClient, ScanCommand } from '@aws-sdk/client-dynamodb';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-
-import { type AttributeValue, type DynamoDBClient, ScanCommand } from '@aws-sdk/client-dynamodb';
 
 import { TargetRegistry } from './target_registry.js';
 
@@ -12,9 +11,13 @@ const GEN_B = '22222222-2222-4222-8222-222222222222';
 
 function item(address: string, generation: string, leaseEnd: number, status = 'READY', drainEnd?: number) {
   const value: Record<string, AttributeValue> = {
-    TeeAddress: { S: address }, InstanceId: { S: 'i-123abc' },
-    BootGeneration: { S: generation }, ReleaseId: { S: 'release-one' },
-    Ip: { S: '10.82.20.5' }, Port: { N: '3000' }, Status: { S: status },
+    TeeAddress: { S: address },
+    InstanceId: { S: 'i-123abc' },
+    BootGeneration: { S: generation },
+    ReleaseId: { S: 'release-one' },
+    Ip: { S: '10.82.20.5' },
+    Port: { N: '3000' },
+    Status: { S: status },
     LeaseExpiresAt: { N: String(leaseEnd) },
   };
   if (drainEnd !== undefined) value.DrainDeadlineAt = { N: String(drainEnd) };
@@ -33,8 +36,10 @@ class FakeDynamo {
     if (this.pages) {
       const second = command.input.ExclusiveStartKey !== undefined;
       if (second && this.failOnSecondPage) throw new Error('second page unavailable');
-      return { Items: this.pages[second ? 1 : 0],
-        LastEvaluatedKey: second ? undefined : { TeeAddress: { S: 'next' } } };
+      return {
+        Items: this.pages[second ? 1 : 0],
+        LastEvaluatedKey: second ? undefined : { TeeAddress: { S: 'next' } },
+      };
     }
     return { Items: this.items };
   }
@@ -43,9 +48,15 @@ class FakeDynamo {
 function setup() {
   let now = 1_000_000;
   const db = new FakeDynamo();
-  const registry = new TargetRegistry(db as unknown as DynamoDBClient, 'registry', 1_000, 3_000,
-    undefined, () => now);
-  return { db, registry, advance(ms: number) { now += ms; }, now: () => now };
+  const registry = new TargetRegistry(db as unknown as DynamoDBClient, 'registry', 1_000, 3_000, undefined, () => now);
+  return {
+    db,
+    registry,
+    advance(ms: number) {
+      now += ms;
+    },
+    now: () => now,
+  };
 }
 
 test('dead enclave stops routing when its lease expires even without a successful poll', async () => {
@@ -68,7 +79,10 @@ test('restart at the same IP replaces the identity rather than routing a pinned 
   await f.registry.refresh();
   assert.equal(f.registry.resolve(A), undefined);
   assert.equal(f.registry.resolve(B)?.ip, '10.82.20.5');
-  assert.deepEqual(f.registry.routable().map(t => t.teeAddress), [B]);
+  assert.deepEqual(
+    f.registry.routable().map(t => t.teeAddress),
+    [B],
+  );
 });
 
 test('missed polls cannot keep a stale fleet view routable', async () => {
@@ -103,8 +117,7 @@ test('draining excludes new attestation but serves pinned calls until deadline a
 
 test('partial, malformed, and expired DynamoDB rows never enter the fleet', async () => {
   const f = setup();
-  f.db.items = [item(A, GEN_A, f.now() - 1), { TeeAddress: { S: B } },
-    item(B, GEN_B, f.now() + 10_000, 'DRAINING')];
+  f.db.items = [item(A, GEN_A, f.now() - 1), { TeeAddress: { S: B } }, item(B, GEN_B, f.now() + 10_000, 'DRAINING')];
   await f.registry.refresh();
   assert.deepEqual(f.registry.all(), []);
   assert.equal(f.db.commands[0]?.input.ConsistentRead, true);
@@ -117,7 +130,10 @@ test('a failed later scan page cannot publish a partial fleet', async () => {
   f.db.pages = [[item(B, GEN_B, f.now() + 30_000)], []];
   f.db.failOnSecondPage = true;
   await assert.rejects(f.registry.refresh());
-  assert.deepEqual(f.registry.routable().map(target => target.teeAddress), [A]);
+  assert.deepEqual(
+    f.registry.routable().map(target => target.teeAddress),
+    [A],
+  );
   f.advance(3_000);
   assert.deepEqual(f.registry.routable(), []);
 });

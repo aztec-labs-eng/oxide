@@ -4,12 +4,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { describe, expect, it } from '@jest/globals';
 
 import type { ResolvedManifestDeployment } from './config/deployment_env_manifest.js';
-import {
-  assertNodeRollupVersion,
-  assertSimulateV1Supported,
-  recordBroadcaster,
-  selectPayoutTokens,
-} from './main.js';
+import { assertNodeRollupVersion, assertSimulateV1Supported, recordBroadcaster, selectPayoutTokens } from './main.js';
 
 const READ_RPC_URL = 'https://eth-mainnet.example.com/v2/secret-api-key';
 
@@ -98,7 +93,6 @@ describe('selectPayoutTokens', () => {
     );
   });
 });
-
 
 describe('assertNodeRollupVersion', () => {
   const portal = EthAddress.fromString('0x00000000000000000000000000000000000000a1');

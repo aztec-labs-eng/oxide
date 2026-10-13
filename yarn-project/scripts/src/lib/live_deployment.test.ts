@@ -2,9 +2,9 @@ import { describe, expect, it } from '@jest/globals';
 import { type Address, type PublicClient, getAddress } from 'viem';
 import { namehash } from 'viem/ens';
 
-import type { EnsRecord } from './ens.js';
 import { addr, deployment } from './deployment_env_manifest.fixtures.js';
 import type { Deployment, DeploymentEnvManifest } from './deployment_env_manifest.js';
+import type { EnsRecord } from './ens.js';
 import { byLabel, selectLive } from './live_deployment.js';
 
 const MODULE_A = addr(0xa1);

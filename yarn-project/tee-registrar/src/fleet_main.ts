@@ -1,17 +1,22 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { mkdtemp, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import path from 'node:path';
-import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { RegistryWriter } from '@oxide/tee-router/registry-writer';
 
 import { AutoScalingClient } from '@aws-sdk/client-auto-scaling';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { EC2Client } from '@aws-sdk/client-ec2';
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
-import { ChangeMessageVisibilityCommand, DeleteMessageCommand, ReceiveMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
-import { RegistryWriter } from '@oxide/tee-router/registry-writer';
+import {
+  ChangeMessageVisibilityCommand,
+  DeleteMessageCommand,
+  ReceiveMessageCommand,
+  SQSClient,
+} from '@aws-sdk/client-sqs';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Address, Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
@@ -25,13 +30,22 @@ import { fetchBootAttestation, probeSealedAttestation } from './rpc.js';
 import { TokenAdapter } from './token.js';
 import { checkedNitroRoot, deploymentEnvironment, parseHostRelease, verifyHostAttestation } from './verification.js';
 
-interface PinnedObject { path: string; sha256: string }
+interface PinnedObject {
+  path: string;
+  sha256: string;
+}
 interface ReleaseSource {
   // An imported release has no bridge receipt; its host release carries the Portal facts.
-  id: string; asgName: string; hostRelease: PinnedObject; bridge: PinnedObject | null;
+  id: string;
+  asgName: string;
+  hostRelease: PinnedObject;
+  bridge: PinnedObject | null;
 }
 interface RuntimeRelease extends ReviewedRelease {
-  portalDeploymentBlock: bigint; portalCodeHash: Hex; l2ArtifactPath: string; l2ArtifactSha256: string;
+  portalDeploymentBlock: bigint;
+  portalCodeHash: Hex;
+  l2ArtifactPath: string;
+  l2ArtifactSha256: string;
 }
 
 function required(name: string): string {
@@ -65,7 +79,9 @@ function eventInstanceId(body: string | undefined): string | undefined {
     const event = JSON.parse(body) as { detail?: { EC2InstanceId?: string } };
     const id = event.detail?.EC2InstanceId;
     return id && /^i-[0-9a-f]+$/.test(id) ? id : undefined;
-  } catch { return undefined; }
+  } catch {
+    return undefined;
+  }
 }
 
 async function main(): Promise<void> {
@@ -82,12 +98,20 @@ async function main(): Promise<void> {
   const releases = new Map<string, RuntimeRelease>();
   const groups = new Map<string, string>();
   for (const source of sources) {
-    if (!/^[a-z0-9][a-z0-9-]{2,30}$/.test(source.id) || !source.asgName ||
-        releases.has(source.id) || groups.has(source.asgName)) {
+    if (
+      !/^[a-z0-9][a-z0-9-]{2,30}$/.test(source.id) ||
+      !source.asgName ||
+      releases.has(source.id) ||
+      groups.has(source.asgName)
+    ) {
       throw new Error('invalid or duplicate reviewed fleet release');
     }
-    const hostRelease = parseHostRelease(await pinnedObject(s3, bucket, prefix, source.hostRelease),
-      source.hostRelease.sha256, environment, prefix);
+    const hostRelease = parseHostRelease(
+      await pinnedObject(s3, bucket, prefix, source.hostRelease),
+      source.hostRelease.sha256,
+      environment,
+      prefix,
+    );
     const hostBridge = hostRelease.requires.bridge;
     if (hostRelease.hostReleaseId !== source.id || !source.bridge !== !hostBridge) {
       throw new Error('host release and bridge receipt disagree');
@@ -97,28 +121,39 @@ async function main(): Promise<void> {
     let facts = hostRelease.publicRelease;
     if (source.bridge && hostBridge) {
       const bridge = JSON.parse((await pinnedObject(s3, bucket, prefix, source.bridge)).toString('utf8'));
-      if (hostBridge.ref.path !== source.bridge.path || hostBridge.ref.sha256 !== source.bridge.sha256 ||
-          bridge.kind !== 'bridge' || bridge.stage !== 'verified' || bridge.id !== hostBridge.id ||
-          bridge.anchorSha256 !== hostBridge.anchorSha256 ||
-          hostRelease.bridgeContext.PORTAL_ADDRESS.toLowerCase() !== bridge.portal.toLowerCase() ||
-          hostRelease.bridgeContext.L2_TOKEN_ADDRESS.toLowerCase() !== bridge.token.toLowerCase() ||
-          hostRelease.bridgeContext.L1_CHAIN_ID !== String(bridge.l1ChainId) ||
-          hostRelease.bridgeContext.ROLLUP_VERSION !== String(bridge.rollupVersion)) {
+      if (
+        hostBridge.ref.path !== source.bridge.path ||
+        hostBridge.ref.sha256 !== source.bridge.sha256 ||
+        bridge.kind !== 'bridge' ||
+        bridge.stage !== 'verified' ||
+        bridge.id !== hostBridge.id ||
+        bridge.anchorSha256 !== hostBridge.anchorSha256 ||
+        hostRelease.bridgeContext.PORTAL_ADDRESS.toLowerCase() !== bridge.portal.toLowerCase() ||
+        hostRelease.bridgeContext.L2_TOKEN_ADDRESS.toLowerCase() !== bridge.token.toLowerCase() ||
+        hostRelease.bridgeContext.L1_CHAIN_ID !== String(bridge.l1ChainId) ||
+        hostRelease.bridgeContext.ROLLUP_VERSION !== String(bridge.rollupVersion)
+      ) {
         throw new Error('host release and bridge receipt disagree');
       }
       facts = bridge;
     }
-    if (!facts || facts.l2Artifact?.path !==
-        `${prefix}artifacts/contracts/l2-token/${facts.l2Artifact?.sha256}/OxideToken.json`) {
+    if (
+      !facts ||
+      facts.l2Artifact?.path !== `${prefix}artifacts/contracts/l2-token/${facts.l2Artifact?.sha256}/OxideToken.json`
+    ) {
       throw new Error('release has an invalid L2 artifact path');
     }
     const artifact = await pinnedObject(s3, bucket, prefix, facts.l2Artifact);
     const l2ArtifactPath = path.join(artifactDir, `${source.id}-token.json`);
     await writeFile(l2ArtifactPath, artifact, { mode: 0o600, flag: 'wx' });
     releases.set(source.id, {
-      id: source.id, asgName: source.asgName, hostRelease, hostReleaseSha256: source.hostRelease.sha256,
+      id: source.id,
+      asgName: source.asgName,
+      hostRelease,
+      hostReleaseSha256: source.hostRelease.sha256,
       portalDeploymentBlock: BigInt(facts.portalDeployment.blockNumber),
-      portalCodeHash: facts.portalDeployment.codeHash as Hex, l2ArtifactPath,
+      portalCodeHash: facts.portalDeployment.codeHash as Hex,
+      l2ArtifactPath,
       l2ArtifactSha256: facts.l2Artifact.sha256,
     });
     groups.set(source.asgName, source.id);
@@ -138,46 +173,87 @@ async function main(): Promise<void> {
   const l1Sender = privateKeyToAccount(required('L1_PRIVATE_KEY') as Hex).address;
   const l1Lock = new L1SenderLock(db, required('OXIDE_FLEET_L1_LOCK_TABLE'), l1Sender, owner, {}, Date.now, log);
   const coordinator = new FleetCoordinator({
-    cloud, store, registry, releases, owner, proxyPort, leaseMs, drainMs, routerViewMs, log,
+    cloud,
+    store,
+    registry,
+    releases,
+    owner,
+    proxyPort,
+    leaseMs,
+    drainMs,
+    routerViewMs,
+    log,
     host: url => ({
       fetchAttestation: () => fetchBootAttestation(url),
       probeSealed: attestation => probeSealedAttestation(url, attestation),
     }),
-    verify: (attestation, release, check) => verifyHostAttestation(attestation, release.hostRelease, trustedRoot, check),
+    verify: (attestation, release, check) =>
+      verifyHostAttestation(attestation, release.hostRelease, trustedRoot, check),
     canResumeL1: async (release, instance, verified, jobs) => {
       const config = releases.get(release.id)!;
       const portal = new PortalAdapter(
-        required('L1_RPC_URL'), required('L1_PRIVATE_KEY') as Hex,
+        required('L1_RPC_URL'),
+        required('L1_PRIVATE_KEY') as Hex,
         release.hostRelease.bridgeContext.PORTAL_ADDRESS as Address,
-        config.portalDeploymentBlock, config.portalCodeHash,
+        config.portalDeploymentBlock,
+        config.portalCodeHash,
       );
       const [job, binding] = await Promise.all([
-        jobs.load(instance.instanceId, verified.teeAddress), portal.getBinding(verified.teeAddress),
+        jobs.load(instance.instanceId, verified.teeAddress),
+        portal.getBinding(verified.teeAddress),
       ]);
-      return canResumeL1(job, binding, verified, { instanceId: instance.instanceId,
-        releaseId: release.id, hostReleaseSha256: release.hostReleaseSha256, hostRelease: release.hostRelease });
+      return canResumeL1(job, binding, verified, {
+        instanceId: instance.instanceId,
+        releaseId: release.id,
+        hostReleaseSha256: release.hostReleaseSha256,
+        hostRelease: release.hostRelease,
+      });
     },
     register: async (release, instance, host, jobs) => {
       const config = releases.get(release.id)!;
       const portal = new PortalAdapter(
-        required('L1_RPC_URL'), required('L1_PRIVATE_KEY') as Hex,
+        required('L1_RPC_URL'),
+        required('L1_PRIVATE_KEY') as Hex,
         release.hostRelease.bridgeContext.PORTAL_ADDRESS as Address,
-        config.portalDeploymentBlock, config.portalCodeHash, () => l1Lock.assertHeld(),
+        config.portalDeploymentBlock,
+        config.portalCodeHash,
+        () => l1Lock.assertHeld(),
       );
       const token = await TokenAdapter.create({
-        nodeUrl: required('AZTEC_NODE_URL'), tokenAddress: release.hostRelease.bridgeContext.L2_TOKEN_ADDRESS,
-        artifactPath: config.l2ArtifactPath, artifactSha256: config.l2ArtifactSha256,
-        operatorSecret: required('AZTEC_OPERATOR_SECRET'), operatorSalt: required('AZTEC_OPERATOR_SALT'),
+        nodeUrl: required('AZTEC_NODE_URL'),
+        tokenAddress: release.hostRelease.bridgeContext.L2_TOKEN_ADDRESS,
+        artifactPath: config.l2ArtifactPath,
+        artifactSha256: config.l2ArtifactSha256,
+        operatorSecret: required('AZTEC_OPERATOR_SECRET'),
+        operatorSalt: required('AZTEC_OPERATOR_SALT'),
       });
       try {
-        return await registerHost({ instanceId: instance.instanceId, releaseId: release.id,
-          hostReleaseSha256: release.hostReleaseSha256, hostRelease: release.hostRelease },
-        { host, portal, token, store: jobs, l1Lock,
-          verify: attestation => verifyHostAttestation(attestation, release.hostRelease, trustedRoot),
-          onPhase: (phase, durationMs) => log('registration phase', {
-            instanceId: instance.instanceId, releaseId: release.id, phase, durationMs,
-          }) });
-      } finally { await token.close(); }
+        return await registerHost(
+          {
+            instanceId: instance.instanceId,
+            releaseId: release.id,
+            hostReleaseSha256: release.hostReleaseSha256,
+            hostRelease: release.hostRelease,
+          },
+          {
+            host,
+            portal,
+            token,
+            store: jobs,
+            l1Lock,
+            verify: attestation => verifyHostAttestation(attestation, release.hostRelease, trustedRoot),
+            onPhase: (phase, durationMs) =>
+              log('registration phase', {
+                instanceId: instance.instanceId,
+                releaseId: release.id,
+                phase,
+                durationMs,
+              }),
+          },
+        );
+      } finally {
+        await token.close();
+      }
     },
   });
 
@@ -187,7 +263,10 @@ async function main(): Promise<void> {
   const queue = new SQSClient({});
   const queueUrl = required('OXIDE_FLEET_QUEUE_URL');
   const health = createServer((req, res) => {
-    if (req.url !== '/health') { res.writeHead(404).end(); return; }
+    if (req.url !== '/health') {
+      res.writeHead(404).end();
+      return;
+    }
     const ready = Date.now() - lastScan < 90_000 && Date.now() - lastQueue < 90_000;
     res.writeHead(ready ? 200 : 503).end(ready ? 'ok' : 'stale');
   });
@@ -200,60 +279,110 @@ async function main(): Promise<void> {
       const [instances, rows] = await Promise.all([cloud.list(), store.list()]);
       const at = Date.now();
       const byId = new Map(rows.map(row => [row.instanceId, row]));
-      const StuckJobs = rows.filter(row =>
-        (row.phase === 'REGISTERING' && at - (row.phaseUpdatedAt ?? at) > 45 * 60_000) ||
-        (row.phase === 'HOOK_COMPLETE' && at - (row.phaseUpdatedAt ?? at) > 5 * 60_000) ||
-        (row.phase === 'DRAINING' && row.drainDeadlineAt !== undefined &&
-          at > row.drainDeadlineAt + routerViewMs + 60_000)).length;
-      const ExpiringLeases = rows.filter(row => row.phase === 'READY' &&
-        at - (row.lastProbeAt ?? 0) > leaseMs / 2).length;
+      const StuckJobs = rows.filter(
+        row =>
+          (row.phase === 'REGISTERING' && at - (row.phaseUpdatedAt ?? at) > 45 * 60_000) ||
+          (row.phase === 'HOOK_COMPLETE' && at - (row.phaseUpdatedAt ?? at) > 5 * 60_000) ||
+          (row.phase === 'DRAINING' &&
+            row.drainDeadlineAt !== undefined &&
+            at > row.drainDeadlineAt + routerViewMs + 60_000),
+      ).length;
+      const ExpiringLeases = rows.filter(
+        row => row.phase === 'READY' && at - (row.lastProbeAt ?? 0) > leaseMs / 2,
+      ).length;
       const HostsWithoutRoutableIdentity = instances.filter(instance => {
         if (instance.lifecycle !== 'InService') return false;
         const row = byId.get(instance.instanceId);
-        return row?.phase !== 'READY' || row.releaseId !== instance.releaseId ||
-          at - (row.lastProbeAt ?? 0) >= leaseMs;
+        return row?.phase !== 'READY' || row.releaseId !== instance.releaseId || at - (row.lastProbeAt ?? 0) >= leaseMs;
       }).length;
-      console.log(JSON.stringify({
-        _aws: { Timestamp: at, CloudWatchMetrics: [{ Namespace: 'Oxide/TeeFleet',
-          Dimensions: [['Service']], Metrics: ['StuckJobs', 'ExpiringLeases', 'HostsWithoutRoutableIdentity']
-            .map(Name => ({ Name, Unit: 'Count' })) }] },
-        Service: 'registrar', StuckJobs, ExpiringLeases, HostsWithoutRoutableIdentity,
-      }));
-      log('fleet scan complete', { durationMs: Date.now() - scanStartedAt,
-        hosts: instances.length, claims: rows.length });
+      console.log(
+        JSON.stringify({
+          _aws: {
+            Timestamp: at,
+            CloudWatchMetrics: [
+              {
+                Namespace: 'Oxide/TeeFleet',
+                Dimensions: [['Service']],
+                Metrics: ['StuckJobs', 'ExpiringLeases', 'HostsWithoutRoutableIdentity'].map(Name => ({
+                  Name,
+                  Unit: 'Count',
+                })),
+              },
+            ],
+          },
+          Service: 'registrar',
+          StuckJobs,
+          ExpiringLeases,
+          HostsWithoutRoutableIdentity,
+        }),
+      );
+      log('fleet scan complete', {
+        durationMs: Date.now() - scanStartedAt,
+        hosts: instances.length,
+        claims: rows.length,
+      });
+    } catch (error) {
+      log('fleet scan failed', { error: String(error) });
     }
-    catch (error) { log('fleet scan failed', { error: String(error) }); }
   };
   void scan();
   const scanTimer = setInterval(() => void scan(), 20_000);
-  const stop = () => { stopping = true; clearInterval(scanTimer); health.close(); };
+  const stop = () => {
+    stopping = true;
+    clearInterval(scanTimer);
+    health.close();
+  };
   process.once('SIGTERM', stop);
   process.once('SIGINT', stop);
 
   while (!stopping) {
     try {
-      const page = await queue.send(new ReceiveMessageCommand({
-        QueueUrl: queueUrl, MaxNumberOfMessages: 10, WaitTimeSeconds: 20, VisibilityTimeout: 120,
-      }));
+      const page = await queue.send(
+        new ReceiveMessageCommand({
+          QueueUrl: queueUrl,
+          MaxNumberOfMessages: 10,
+          WaitTimeSeconds: 20,
+          VisibilityTimeout: 120,
+        }),
+      );
       lastQueue = Date.now();
-      await Promise.all((page.Messages ?? []).map(async message => {
-        if (!message.ReceiptHandle) return;
-        const instanceId = eventInstanceId(message.Body);
-        if (!instanceId) { log('invalid lifecycle event', { messageId: message.MessageId }); return; }
-        const visibility = setInterval(() => {
-          void queue.send(new ChangeMessageVisibilityCommand({
-            QueueUrl: queueUrl, ReceiptHandle: message.ReceiptHandle, VisibilityTimeout: 120,
-          })).catch(error => log('event visibility extension failed', { error: String(error) }));
-        }, 60_000);
-        try {
-          if (await coordinator.process(instanceId)) {
-            await queue.send(new DeleteMessageCommand({ QueueUrl: queueUrl, ReceiptHandle: message.ReceiptHandle }));
+      await Promise.all(
+        (page.Messages ?? []).map(async message => {
+          if (!message.ReceiptHandle) return;
+          const instanceId = eventInstanceId(message.Body);
+          if (!instanceId) {
+            log('invalid lifecycle event', { messageId: message.MessageId });
+            return;
           }
-        } catch (error) { log('lifecycle event failed', { instanceId, error: String(error) }); }
-        finally { clearInterval(visibility); }
-      }));
-    } catch (error) { log('queue poll failed', { error: String(error) }); }
+          const visibility = setInterval(() => {
+            void queue
+              .send(
+                new ChangeMessageVisibilityCommand({
+                  QueueUrl: queueUrl,
+                  ReceiptHandle: message.ReceiptHandle,
+                  VisibilityTimeout: 120,
+                }),
+              )
+              .catch(error => log('event visibility extension failed', { error: String(error) }));
+          }, 60_000);
+          try {
+            if (await coordinator.process(instanceId)) {
+              await queue.send(new DeleteMessageCommand({ QueueUrl: queueUrl, ReceiptHandle: message.ReceiptHandle }));
+            }
+          } catch (error) {
+            log('lifecycle event failed', { instanceId, error: String(error) });
+          } finally {
+            clearInterval(visibility);
+          }
+        }),
+      );
+    } catch (error) {
+      log('queue poll failed', { error: String(error) });
+    }
   }
 }
 
-main().catch(error => { console.error(`tee-fleet: ${String(error)}`); process.exitCode = 1; });
+main().catch(error => {
+  console.error(`tee-fleet: ${String(error)}`);
+  process.exitCode = 1;
+});

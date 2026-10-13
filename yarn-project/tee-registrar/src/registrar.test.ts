@@ -1,10 +1,17 @@
 import { Buffer32 } from '@aztec/foundation/buffer';
+
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { canResumeL1, L1RegistrationNonceConsumed, registerHost, type JobRecord, type RegistrarPorts } from './registrar.js';
+import {
+  type JobRecord,
+  L1RegistrationNonceConsumed,
+  type RegistrarPorts,
+  canResumeL1,
+  registerHost,
+} from './registrar.js';
 import type { HostRelease } from './verification.js';
 
 const now = 1_800_000_000_000;
@@ -13,9 +20,13 @@ const userData = { publicKeyX: key(1), publicKeyY: key(2), encPubKeyX: key(3), e
 const attestation: AttestationData = { attestation: Buffer.of(1, 2, 3), userData };
 const pcr0Hash = key(5);
 const teeAddress = `0x${'ab'.repeat(20)}`;
-const hostRelease = { measurements: {
-  PCR0: '0'.repeat(96), PCR1: '0'.repeat(96), PCR2: '0'.repeat(96),
-} } as HostRelease;
+const hostRelease = {
+  measurements: {
+    PCR0: '0'.repeat(96),
+    PCR1: '0'.repeat(96),
+    PCR2: '0'.repeat(96),
+  },
+} as HostRelease;
 const input = { instanceId: 'i-abc123', releaseId: 'release-one', hostReleaseSha256: 'a'.repeat(64), hostRelease };
 
 function fixture() {
@@ -41,13 +52,23 @@ function fixture() {
       async fetchAttestation() {
         return changedIdentity ? { ...attestation, userData: { ...userData, encPubKeyX: key(9) } } : attestation;
       },
-      async probeSealed() { calls.probe++; if (probeFails) throw new Error('sealed response failed'); },
+      async probeSealed() {
+        calls.probe++;
+        if (probeFails) throw new Error('sealed response failed');
+      },
     },
     portal: {
       async assertTopology() {},
-      async isPcr0Approved() { return true; },
-      async getBinding() { return binding ? { pcr0Hash: pcr0Hash.toString(), keys: userData } : undefined; },
-      async stageAttestation() { calls.stage++; clock += stageDelayMs; },
+      async isPcr0Approved() {
+        return true;
+      },
+      async getBinding() {
+        return binding ? { pcr0Hash: pcr0Hash.toString(), keys: userData } : undefined;
+      },
+      async stageAttestation() {
+        calls.stage++;
+        clock += stageDelayMs;
+      },
       async registerTee(_attestation, onSubmitted) {
         calls.register++;
         clock += preparationDelayMs;
@@ -60,13 +81,19 @@ function fixture() {
         return l1;
       },
       async waitForSubmittedRegistration(_hash, _tee, signed) {
-        assert.equal(signed, '0xsigned'); binding = true; return l1;
+        assert.equal(signed, '0xsigned');
+        binding = true;
+        return l1;
       },
-      async recoverRegistration() { return l1; },
+      async recoverRegistration() {
+        return l1;
+      },
     },
     token: {
       async assertTopology() {},
-      async isSignerCheckpointed() { return approved; },
+      async isSignerCheckpointed() {
+        return approved;
+      },
       async waitForMessage() {},
       async consumeSigner(_keys, _leafIndex, onSubmitted) {
         calls.consume++;
@@ -82,26 +109,59 @@ function fixture() {
         if (consumeCheckpoints) approved = true;
         return '0xl2';
       },
-      async waitForSubmittedConsume() { if (consumeCheckpoints) approved = true; },
+      async waitForSubmittedConsume() {
+        if (consumeCheckpoints) approved = true;
+      },
     },
     store: {
-      async load(instanceId, tee) { return records.get(`${instanceId}/${tee}`); },
-      async save(record) { records.set(`${record.instanceId}/${record.teeAddress}`, record); },
+      async load(instanceId, tee) {
+        return records.get(`${instanceId}/${tee}`);
+      },
+      async save(record) {
+        records.set(`${record.instanceId}/${record.teeAddress}`, record);
+      },
     },
   };
-  return { ports, records, calls,
-    setAge: (ageMs: number) => { attestationTimeMs = clock - ageMs; },
-    advanceDuringStage: (delayMs: number) => { stageDelayMs = delayMs; },
-    advanceDuringPreparation: (delayMs: number) => { preparationDelayMs = delayMs; },
-    setChangedIdentity: () => { changedIdentity = true; },
-    setProbeFailure: () => { probeFails = true; },
-    setUncheckpointed: () => { consumeCheckpoints = false; },
-    setBinding: () => { binding = true; },
-    clearBinding: () => { binding = false; },
-    setApproved: () => { approved = true; },
-    interruptAfterL1Submission: () => { interruptAfterSubmission = true; },
-    interruptAfterL2Send: () => { interruptAfterL2Submission = true; },
-    interruptBeforeL2Hash: () => { interruptBeforeL2Hash = true; },
+  return {
+    ports,
+    records,
+    calls,
+    setAge: (ageMs: number) => {
+      attestationTimeMs = clock - ageMs;
+    },
+    advanceDuringStage: (delayMs: number) => {
+      stageDelayMs = delayMs;
+    },
+    advanceDuringPreparation: (delayMs: number) => {
+      preparationDelayMs = delayMs;
+    },
+    setChangedIdentity: () => {
+      changedIdentity = true;
+    },
+    setProbeFailure: () => {
+      probeFails = true;
+    },
+    setUncheckpointed: () => {
+      consumeCheckpoints = false;
+    },
+    setBinding: () => {
+      binding = true;
+    },
+    clearBinding: () => {
+      binding = false;
+    },
+    setApproved: () => {
+      approved = true;
+    },
+    interruptAfterL1Submission: () => {
+      interruptAfterSubmission = true;
+    },
+    interruptAfterL2Send: () => {
+      interruptAfterL2Submission = true;
+    },
+    interruptBeforeL2Hash: () => {
+      interruptBeforeL2Hash = true;
+    },
   };
 }
 
@@ -217,12 +277,23 @@ test('holds the L1 sender lease around the L1 sends only, with the attestation d
   const events: string[] = [];
   const stage = f.ports.portal.stageAttestation.bind(f.ports.portal);
   const consume = f.ports.token.consumeSigner.bind(f.ports.token);
-  f.ports.portal.stageAttestation = async doc => { events.push('stage'); await stage(doc); };
-  f.ports.token.consumeSigner = async (...args) => { events.push('consume'); return await consume(...args); };
+  f.ports.portal.stageAttestation = async doc => {
+    events.push('stage');
+    await stage(doc);
+  };
+  f.ports.token.consumeSigner = async (...args) => {
+    events.push('consume');
+    return await consume(...args);
+  };
   let deadline: number | undefined;
   f.ports.l1Lock = {
-    async acquire(deadlineMs) { deadline = deadlineMs; events.push('acquire'); },
-    async release() { events.push('release'); },
+    async acquire(deadlineMs) {
+      deadline = deadlineMs;
+      events.push('acquire');
+    },
+    async release() {
+      events.push('release');
+    },
   };
   assert.equal((await registerHost(input, f.ports)).phase, 'admitted');
   assert.deepEqual(events, ['acquire', 'stage', 'release', 'consume']);
@@ -233,8 +304,12 @@ test('releases the L1 sender lease when an L1 send fails, and resumes the journa
   const f = fixture();
   const events: (string | number | undefined)[] = [];
   f.ports.l1Lock = {
-    async acquire(deadlineMs) { events.push('acquire', deadlineMs); },
-    async release() { events.push('release'); },
+    async acquire(deadlineMs) {
+      events.push('acquire', deadlineMs);
+    },
+    async release() {
+      events.push('release');
+    },
   };
   f.interruptAfterL1Submission();
   await assert.rejects(registerHost(input, f.ports), /interrupted/);
@@ -246,7 +321,12 @@ test('takes no L1 sender lease when the Portal binding already exists', async ()
   const f = fixture();
   f.setBinding();
   let acquired = 0;
-  f.ports.l1Lock = { async acquire() { acquired++; }, async release() {} };
+  f.ports.l1Lock = {
+    async acquire() {
+      acquired++;
+    },
+    async release() {},
+  };
   assert.equal((await registerHost(input, f.ports)).phase, 'admitted');
   assert.equal(acquired, 0);
 });
@@ -257,17 +337,26 @@ test('retries with a fresh registration only after the journaled nonce is proven
   await assert.rejects(registerHost(input, f.ports), /interrupted/);
   const events: string[] = [];
   f.ports.l1Lock = {
-    async acquire() { events.push('acquire'); },
-    async release() { events.push('release'); },
+    async acquire() {
+      events.push('acquire');
+    },
+    async release() {
+      events.push('release');
+    },
   };
-  f.ports.portal.waitForSubmittedRegistration = async hash => { throw new L1RegistrationNonceConsumed(hash); };
+  f.ports.portal.waitForSubmittedRegistration = async hash => {
+    throw new L1RegistrationNonceConsumed(hash);
+  };
   const save = f.ports.store.save;
   f.ports.store.save = async record => {
     if (!record.pendingL1RegistrationHash && !record.l1) events.push('clear');
     await save(record);
   };
   const register = f.ports.portal.registerTee;
-  f.ports.portal.registerTee = async (...args) => { events.push('register'); return register(...args); };
+  f.ports.portal.registerTee = async (...args) => {
+    events.push('register');
+    return register(...args);
+  };
   assert.equal((await registerHost(input, f.ports)).phase, 'admitted');
   assert.deepEqual(events, ['acquire', 'clear', 'register', 'release']);
   assert.equal(f.calls.register, 2);
@@ -278,9 +367,16 @@ test('clears a consumed journal before expiry so the coordinator can abandon the
   f.interruptAfterL1Submission();
   await assert.rejects(registerHost(input, f.ports), /interrupted/);
   f.setAge(55 * 60_000);
-  f.ports.portal.waitForSubmittedRegistration = async hash => { throw new L1RegistrationNonceConsumed(hash); };
+  f.ports.portal.waitForSubmittedRegistration = async hash => {
+    throw new L1RegistrationNonceConsumed(hash);
+  };
   let releases = 0;
-  f.ports.l1Lock = { async acquire() {}, async release() { releases++; } };
+  f.ports.l1Lock = {
+    async acquire() {},
+    async release() {
+      releases++;
+    },
+  };
   await assert.rejects(registerHost(input, f.ports), { name: 'RegistrationWindowExpired' });
   const record = f.records.get(`${input.instanceId}/${teeAddress}`)!;
   assert.equal(record.pendingL1RegistrationHash, undefined);
@@ -308,9 +404,16 @@ test('an uncertain recovery error retains the exact journal and releases the lea
   const f = fixture();
   f.interruptAfterL1Submission();
   await assert.rejects(registerHost(input, f.ports), /interrupted/);
-  f.ports.portal.waitForSubmittedRegistration = async () => { throw new Error('RPC unavailable'); };
+  f.ports.portal.waitForSubmittedRegistration = async () => {
+    throw new Error('RPC unavailable');
+  };
   let releases = 0;
-  f.ports.l1Lock = { async acquire() {}, async release() { releases++; } };
+  f.ports.l1Lock = {
+    async acquire() {},
+    async release() {
+      releases++;
+    },
+  };
   await assert.rejects(registerHost(input, f.ports), /RPC unavailable/);
   const record = f.records.get(`${input.instanceId}/${teeAddress}`)!;
   assert.equal(record.pendingL1RegistrationHash, '0xl1');
@@ -323,7 +426,9 @@ test('a failed durable journal clear prevents a fresh registration', async () =>
   const f = fixture();
   f.interruptAfterL1Submission();
   await assert.rejects(registerHost(input, f.ports), /interrupted/);
-  f.ports.portal.waitForSubmittedRegistration = async hash => { throw new L1RegistrationNonceConsumed(hash); };
+  f.ports.portal.waitForSubmittedRegistration = async hash => {
+    throw new L1RegistrationNonceConsumed(hash);
+  };
   const save = f.ports.store.save;
   f.ports.store.save = async record => {
     if (!record.pendingL1RegistrationHash) throw new Error('journal write failed');

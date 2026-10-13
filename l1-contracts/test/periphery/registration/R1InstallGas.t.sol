@@ -10,10 +10,6 @@ import {PackedUserOperation} from "@account-abstraction/contracts/interfaces/Pac
 contract R1InstallGasTest is RegistrationTestBase {
   uint256 internal constant METADATA_WORDS = 8;
   uint256 internal constant GENEROUS_GAS = 5_000_000;
-  // The limits are sized for Glamsterdam, where a fresh storage slot costs about 110k gas instead of 22.1k. Foundry
-  // 1.8.5 with --evm-version amsterdam measures 133,654 for the validation phase, 340,495 for addAuthKey and 125,839
-  // per metadata word, which the limits clear by about 15%. This suite runs under osaka, which prices fresh slots
-  // the old way, so its ceiling allows up to six times the osaka measurement.
   uint256 internal constant HEADROOM_PERCENT = 600;
 
   function setUp() public override {

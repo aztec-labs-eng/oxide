@@ -1,7 +1,7 @@
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import type { UserData } from '@oxide/oxide-lib/attestation/user_data.js';
 
-import { assertRegistrationWindow, registrationDeadline, type HostRelease, type VerifiedHost } from './verification.js';
+import { type HostRelease, type VerifiedHost, assertRegistrationWindow, registrationDeadline } from './verification.js';
 
 export interface L1Registration {
   messageKey: string;
@@ -29,7 +29,10 @@ export interface PortalPort {
   /** Read cached staging state, submit missing steps, and wait for successful L1 receipts. */
   stageAttestation(attestation: AttestationData): Promise<void>;
   /** Submit only when no binding exists; return the successful TEEAdded receipt. */
-  registerTee(attestation: AttestationData, onPrepared: (hash: string, signedTransaction: string) => Promise<void>): Promise<L1Registration>;
+  registerTee(
+    attestation: AttestationData,
+    onPrepared: (hash: string, signedTransaction: string) => Promise<void>,
+  ): Promise<L1Registration>;
   /** Resume a submitted registration transaction whose hash was durably recorded. */
   waitForSubmittedRegistration(hash: string, teeAddress: string, signedTransaction?: string): Promise<L1Registration>;
   /** Recover a TEEAdded event after a crash or a prior registration. */
@@ -98,20 +101,26 @@ export interface RegistrarPorts {
 }
 
 function sameKeys(a: UserData, b: UserData): boolean {
-  return (['publicKeyX', 'publicKeyY', 'encPubKeyX', 'encPubKeyY'] as const)
-    .every(name => a[name].equals(b[name]));
+  return (['publicKeyX', 'publicKeyY', 'encPubKeyX', 'encPubKeyY'] as const).every(name => a[name].equals(b[name]));
 }
 
 function assertBinding(binding: PortalBinding | undefined, host: VerifiedHost): void {
-  if (!binding || !sameKeys(binding.keys, host.attestation.userData) ||
-      binding.pcr0Hash.toLowerCase() !== host.pcr0Hash.toString().toLowerCase()) {
+  if (
+    !binding ||
+    !sameKeys(binding.keys, host.attestation.userData) ||
+    binding.pcr0Hash.toLowerCase() !== host.pcr0Hash.toString().toLowerCase()
+  ) {
     throw new Error('Portal TEE binding differs from the attested release identity');
   }
 }
 
 /** A matching binding or a journaled exact transaction permits aged recovery. */
-export function canResumeL1(record: JobRecord | undefined, binding: PortalBinding | undefined,
-  host: VerifiedHost, input: RegistrarInput): boolean {
+export function canResumeL1(
+  record: JobRecord | undefined,
+  binding: PortalBinding | undefined,
+  host: VerifiedHost,
+  input: RegistrarInput,
+): boolean {
   if (record && (record.releaseId !== input.releaseId || record.hostReleaseSha256 !== input.hostReleaseSha256)) {
     throw new Error('durable registration job belongs to a different reviewed release');
   }
@@ -123,8 +132,13 @@ export function canResumeL1(record: JobRecord | undefined, binding: PortalBindin
 }
 
 /** The L1 sends, which run under the sender lease. Re-reads the binding, since another process may have registered. */
-async function submitL1(record: JobRecord, host: VerifiedHost, ports: RegistrarPorts, now: () => number,
-  onSaved: (record: JobRecord) => void): Promise<L1Registration> {
+async function submitL1(
+  record: JobRecord,
+  host: VerifiedHost,
+  ports: RegistrarPorts,
+  now: () => number,
+  onSaved: (record: JobRecord) => void,
+): Promise<L1Registration> {
   const binding = await ports.portal.getBinding(host.teeAddress);
   if (binding) {
     assertBinding(binding, host);
@@ -132,8 +146,11 @@ async function submitL1(record: JobRecord, host: VerifiedHost, ports: RegistrarP
   }
   if (record.pendingL1RegistrationHash) {
     try {
-      const l1 = await ports.portal.waitForSubmittedRegistration(record.pendingL1RegistrationHash, host.teeAddress,
-        record.pendingL1RawTransaction);
+      const l1 = await ports.portal.waitForSubmittedRegistration(
+        record.pendingL1RegistrationHash,
+        host.teeAddress,
+        record.pendingL1RawTransaction,
+      );
       assertBinding(await ports.portal.getBinding(host.teeAddress), host);
       return l1;
     } catch (error) {
@@ -144,8 +161,12 @@ async function submitL1(record: JobRecord, host: VerifiedHost, ports: RegistrarP
         assertBinding(recoveredBinding, host);
         return await ports.portal.recoverRegistration(host.teeAddress);
       }
-      record = { ...record, pendingL1RegistrationHash: undefined, pendingL1RawTransaction: undefined,
-        updatedAt: new Date(now()).toISOString() };
+      record = {
+        ...record,
+        pendingL1RegistrationHash: undefined,
+        pendingL1RawTransaction: undefined,
+        updatedAt: new Date(now()).toISOString(),
+      };
       await ports.store.save(record);
       onSaved(record);
       // Clear the dead journal before the age check so the coordinator can abandon an expired launch.
@@ -162,8 +183,12 @@ async function submitL1(record: JobRecord, host: VerifiedHost, ports: RegistrarP
   assertRegistrationWindow(host.attestationTimeMs, now());
   const l1 = await ports.portal.registerTee(host.attestation, async (hash, signedTransaction) => {
     assertRegistrationWindow(host.attestationTimeMs, now());
-    const saved: JobRecord = { ...record, pendingL1RegistrationHash: hash,
-      pendingL1RawTransaction: signedTransaction, updatedAt: new Date(now()).toISOString() };
+    const saved: JobRecord = {
+      ...record,
+      pendingL1RegistrationHash: hash,
+      pendingL1RawTransaction: signedTransaction,
+      updatedAt: new Date(now()).toISOString(),
+    };
     await ports.store.save(saved);
     onSaved(saved);
   });
@@ -210,13 +235,21 @@ export async function registerHost(input: RegistrarInput, ports: RegistrarPorts)
     const resuming = !!record.pendingL1RegistrationHash;
     await ports.l1Lock?.acquire(resuming ? undefined : registrationDeadline(host.attestationTimeMs));
     try {
-      l1 = await submitL1(record, host, ports, now, saved => { record = saved; });
+      l1 = await submitL1(record, host, ports, now, saved => {
+        record = saved;
+      });
     } finally {
       await ports.l1Lock?.release();
     }
   }
-  record = { ...record, l1, pendingL1RegistrationHash: undefined, pendingL1RawTransaction: undefined,
-    phase: 'l1-registered', updatedAt: new Date(now()).toISOString() };
+  record = {
+    ...record,
+    l1,
+    pendingL1RegistrationHash: undefined,
+    pendingL1RawTransaction: undefined,
+    phase: 'l1-registered',
+    updatedAt: new Date(now()).toISOString(),
+  };
   await ports.store.save(record);
   ports.onPhase?.('l1', now() - startedAt);
 
@@ -225,19 +258,30 @@ export async function registerHost(input: RegistrarInput, ports: RegistrarPorts)
     if (record.pendingL2TransactionHash) {
       await ports.token.waitForSubmittedConsume(record.pendingL2TransactionHash);
     } else if (record.l2BroadcastIntentAt) {
-      throw new Error('L2 broadcast outcome is uncertain; reconcile checkpointed signer or operator nonce before retry');
+      throw new Error(
+        'L2 broadcast outcome is uncertain; reconcile checkpointed signer or operator nonce before retry',
+      );
     } else {
       await ports.token.waitForMessage(l1.messageKey);
       // The message may have been consumed by an earlier attempt while we waited.
       if (!(await ports.token.isSignerCheckpointed(host.attestation.userData))) {
-        record = { ...record, l2BroadcastIntentAt: new Date(now()).toISOString(),
-          updatedAt: new Date(now()).toISOString() };
+        record = {
+          ...record,
+          l2BroadcastIntentAt: new Date(now()).toISOString(),
+          updatedAt: new Date(now()).toISOString(),
+        };
         await ports.store.save(record);
         const beforeSubmission: JobRecord = record;
         const l2TransactionHash = await ports.token.consumeSigner(
-          host.attestation.userData, l1.leafIndex, async hash => {
-            record = { ...beforeSubmission, pendingL2TransactionHash: hash, l2BroadcastIntentAt: undefined,
-              updatedAt: new Date(now()).toISOString() };
+          host.attestation.userData,
+          l1.leafIndex,
+          async hash => {
+            record = {
+              ...beforeSubmission,
+              pendingL2TransactionHash: hash,
+              l2BroadcastIntentAt: undefined,
+              updatedAt: new Date(now()).toISOString(),
+            };
             await ports.store.save(record);
           },
         );
@@ -249,9 +293,14 @@ export async function registerHost(input: RegistrarInput, ports: RegistrarPorts)
   if (!(await ports.token.isSignerCheckpointed(host.attestation.userData))) {
     throw new Error('L2 signer approval is not checkpointed');
   }
-  record = { ...record, l2TransactionHash: record.l2TransactionHash ?? record.pendingL2TransactionHash,
-    pendingL2TransactionHash: undefined, l2BroadcastIntentAt: undefined, phase: 'l2-checkpointed',
-    updatedAt: new Date(now()).toISOString() };
+  record = {
+    ...record,
+    l2TransactionHash: record.l2TransactionHash ?? record.pendingL2TransactionHash,
+    pendingL2TransactionHash: undefined,
+    l2BroadcastIntentAt: undefined,
+    phase: 'l2-checkpointed',
+    updatedAt: new Date(now()).toISOString(),
+  };
   await ports.store.save(record);
   ports.onPhase?.('l2', now() - l2StartedAt);
 

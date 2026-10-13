@@ -1,9 +1,6 @@
+import { type DynamoDBClient, TransactWriteItemsCommand } from '@aws-sdk/client-dynamodb';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-
-import {
-  type DynamoDBClient, TransactWriteItemsCommand,
-} from '@aws-sdk/client-dynamodb';
 
 import { RegistryWriter } from './registry_writer.js';
 

@@ -18,18 +18,21 @@ function requiredEnv(name: string): string {
 }
 
 async function main(): Promise<void> {
-  const { values } = parseArgs({ options: {
-    'host-release': { type: 'string' },
-    'host-release-sha256': { type: 'string' },
-    'release-id': { type: 'string' },
-    'instance-id': { type: 'string' },
-    'host-url': { type: 'string' },
-    'jobs-dir': { type: 'string' },
-    'portal-deployment-block': { type: 'string' },
-    'portal-code-hash': { type: 'string' },
-    'l2-artifact': { type: 'string' },
-    'l2-artifact-sha256': { type: 'string' },
-  }, strict: true });
+  const { values } = parseArgs({
+    options: {
+      'host-release': { type: 'string' },
+      'host-release-sha256': { type: 'string' },
+      'release-id': { type: 'string' },
+      'instance-id': { type: 'string' },
+      'host-url': { type: 'string' },
+      'jobs-dir': { type: 'string' },
+      'portal-deployment-block': { type: 'string' },
+      'portal-code-hash': { type: 'string' },
+      'l2-artifact': { type: 'string' },
+      'l2-artifact-sha256': { type: 'string' },
+    },
+    strict: true,
+  });
   const required = (name: keyof typeof values): string => {
     const value = values[name];
     if (!value) throw new Error(`--${name} is required`);
@@ -57,15 +60,19 @@ async function main(): Promise<void> {
   const l2ArtifactSha256 = required('l2-artifact-sha256');
   if (!/^[a-f0-9]{64}$/.test(l2ArtifactSha256)) throw new Error('invalid reviewed L2 artifact SHA256');
   const portal = new PortalAdapter(
-    requiredEnv('L1_RPC_URL'), requiredEnv('L1_PRIVATE_KEY') as Hex,
-    hostRelease.bridgeContext.PORTAL_ADDRESS as Address, BigInt(required('portal-deployment-block')),
+    requiredEnv('L1_RPC_URL'),
+    requiredEnv('L1_PRIVATE_KEY') as Hex,
+    hostRelease.bridgeContext.PORTAL_ADDRESS as Address,
+    BigInt(required('portal-deployment-block')),
     portalCodeHash as Hex,
   );
   const token = await TokenAdapter.create({
-    nodeUrl: requiredEnv('AZTEC_NODE_URL'), tokenAddress: hostRelease.bridgeContext.L2_TOKEN_ADDRESS,
+    nodeUrl: requiredEnv('AZTEC_NODE_URL'),
+    tokenAddress: hostRelease.bridgeContext.L2_TOKEN_ADDRESS,
     artifactPath: required('l2-artifact'),
     artifactSha256: l2ArtifactSha256,
-    operatorSecret: requiredEnv('AZTEC_OPERATOR_SECRET'), operatorSalt: requiredEnv('AZTEC_OPERATOR_SALT'),
+    operatorSecret: requiredEnv('AZTEC_OPERATOR_SECRET'),
+    operatorSalt: requiredEnv('AZTEC_OPERATOR_SALT'),
   });
   try {
     const decision = await registerHost(
@@ -75,18 +82,22 @@ async function main(): Promise<void> {
           fetchAttestation: () => fetchBootAttestation(hostUrl.toString()),
           probeSealed: attestation => probeSealedAttestation(hostUrl.toString(), attestation),
         },
-        portal, token, store: new FileJobStore(required('jobs-dir')),
+        portal,
+        token,
+        store: new FileJobStore(required('jobs-dir')),
         verify: attestation => verifyHostAttestation(attestation, hostRelease, trustedRoot),
       },
     );
-    console.log(JSON.stringify({
-      instanceId: decision.instanceId,
-      releaseId: decision.releaseId,
-      teeAddress: decision.teeAddress,
-      phase: decision.phase,
-      l1TransactionHash: decision.l1?.transactionHash,
-      l2TransactionHash: decision.l2TransactionHash,
-    }));
+    console.log(
+      JSON.stringify({
+        instanceId: decision.instanceId,
+        releaseId: decision.releaseId,
+        teeAddress: decision.teeAddress,
+        phase: decision.phase,
+        l1TransactionHash: decision.l1?.transactionHash,
+        l2TransactionHash: decision.l2TransactionHash,
+      }),
+    );
   } finally {
     await token.close();
   }

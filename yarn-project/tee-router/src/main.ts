@@ -61,13 +61,7 @@ void refreshLimit();
 setInterval(() => void refreshLimit(), IP_BUDGET_REFRESH_MS).unref();
 
 const telemetry = new RouterTelemetry(telemetryClient);
-const registry = new TargetRegistry(
-  dynamodb,
-  REGISTRY_TABLE,
-  DISCOVERY_INTERVAL_MS,
-  MAX_VIEW_AGE_MS,
-  telemetry,
-);
+const registry = new TargetRegistry(dynamodb, REGISTRY_TABLE, DISCOVERY_INTERVAL_MS, MAX_VIEW_AGE_MS, telemetry);
 telemetry.observeFleet(registry);
 const router = new Router(registry, {
   timeoutMs: TIMEOUT_MS,
