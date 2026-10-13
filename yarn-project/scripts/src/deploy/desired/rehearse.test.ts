@@ -234,7 +234,7 @@ describeFork('desired L1 graph on a Sepolia fork', () => {
   test('completes a tuple whose apply stopped partway, and deploys nothing twice', async () => {
     const { label, graph, apply, nonce } = await rehearse();
     const first = await graph();
-    const stop = first.ids.get(label)!.contracts.withdrawalSubsidy;
+    const stop = first.ids.get(label)!.contracts.proverSubsidy;
     first.resources.byId.get(stop)!.apply = () => Promise.reject(new Error('rehearsal: injected failure'));
     await expect(apply(first.resources)).rejects.toThrow('rehearsal: injected failure');
 

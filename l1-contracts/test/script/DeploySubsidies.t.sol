@@ -22,7 +22,6 @@ contract DeploySubsidiesTest is Test {
   function setUp() public {
     harness = new DeployHarness();
     harness.withEnv("OXIDE_PORTAL", vm.toString(address(0xdead)));
-    harness.withEnv("OXIDE_PRICE_FEED", vm.toString(address(0xfeed)));
     harness.withEnv("OXIDE_PLAIN_WITHDRAWAL_EXECUTOR", vm.toString(address(0xE5EC)));
   }
 
@@ -35,7 +34,7 @@ contract DeploySubsidiesTest is Test {
     assertEq(p.refund.maxSubsidy, 0, "an unset refund cap deploys refunds switched off");
     assertEq(p.subsidyPerProverClaim, 0, "an unset per-claim subsidy deploys prover claims switched off");
     assertEq(
-      p.plainWithdrawalExecutor, address(0xE5EC), "the executor the withdrawal subsidy binds to comes from the env"
+      p.plainWithdrawalExecutor, address(0xE5EC), "the executor that holds the withdrawal subsidy comes from the env"
     );
 
     harness.withEnv("OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI", "2000000000");

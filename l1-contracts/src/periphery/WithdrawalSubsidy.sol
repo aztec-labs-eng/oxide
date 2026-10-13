@@ -31,7 +31,7 @@ contract WithdrawalSubsidy is IWithdrawalSubsidy, Ownable {
 
   uint8 internal constant MAX_FEED_DECIMALS = 77;
 
-  uint256 public constant WITHDRAWAL_TX_GAS = 126_000;
+  uint256 public constant WITHDRAWAL_TX_GAS = 125_000;
   uint256 public constant FROZEN_NOTES_REFUND_TX_GAS = 2_350_000;
   uint256 public constant FROZEN_DEPOSIT_REFUND_TX_GAS = 2_245_000;
   uint256 public constant UNPROCESSED_DEPOSIT_REFUND_TX_GAS = 2_270_000;

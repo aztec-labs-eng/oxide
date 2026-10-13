@@ -344,7 +344,7 @@ describe('L1OperationSubmitter', () => {
       const feeCeiling = 3n;
       const quote = jest.fn((request: unknown) => {
         const args = request as { blocks: Array<{ calls: Array<FeeValuesEIP1559> }> };
-        // A zero-tip refund earns only the gas-price-dependent withdrawal subsidy. An unpriced quote returns zero.
+        // A zero-tip refund earns only a subsidy that depends on the gas price. An unpriced quote returns zero.
         const payout = args.blocks[0].calls[0].maxFeePerGas === feeCeiling ? PAYOUT : 0n;
         return Promise.resolve({ status: 'success' as const, result: payout });
       });

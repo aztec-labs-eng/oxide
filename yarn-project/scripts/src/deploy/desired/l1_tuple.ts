@@ -156,6 +156,14 @@ export const ENV_SCOPED: ReadonlySet<TupleNode> = new Set<TupleNode>([
   'fpcFunder',
 ]);
 
+/**
+ * Nodes that another node creates in its constructor, with its first `CREATE`. Such a node has no salt and no
+ * transaction of its own: it holds code as soon as its creator does.
+ */
+export const CREATED_BY: Partial<Record<TupleNode, TupleNode>> = {
+  withdrawalSubsidy: 'plainWithdrawalExecutor',
+};
+
 export function tupleSalt(i: Pick<TupleInputs, 'deploymentEnv' | 'version'>, node: TupleNode): Hex {
   const scope = ENV_SCOPED.has(node) ? i.deploymentEnv : `${i.deploymentEnv}/${i.version}`;
   return keccak256(stringToHex(`${scope}/${node}`));
@@ -266,7 +274,11 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
         i.globalLimit,
       ]);
     case 'plainWithdrawalExecutor':
-      return deployData(PlainWithdrawalExecutorAbi as Abi, PlainWithdrawalExecutorBytecode, [need('portal')]);
+      return deployData(PlainWithdrawalExecutorAbi as Abi, PlainWithdrawalExecutorBytecode, [
+        need('portal'),
+        i.owner,
+        i.priceFeed,
+      ]);
     case 'depositSubsidy':
       return deployData(DepositSubsidyAbi as Abi, DepositSubsidyBytecode, [
         i.owner,
@@ -275,6 +287,7 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
         i.sipaFactory,
       ]);
     case 'withdrawalSubsidy':
+      // The creation code that the executor's constructor runs.
       return deployData(WithdrawalSubsidyAbi as Abi, WithdrawalSubsidyBytecode, [
         i.owner,
         need('portal'),
@@ -328,6 +341,12 @@ export function predictTuple(i: TupleInputs, existing: Partial<TupleAddresses> =
       continue;
     }
     if (node === 'portalFactory' && existing.portal) {
+      continue;
+    }
+    const creator = CREATED_BY[node];
+    if (creator) {
+      initcodes[node] = tupleInitcode(node, i, addresses);
+      addresses[node] = getContractAddress({ opcode: 'CREATE', from: addresses[creator]!, nonce: 1n });
       continue;
     }
     const salt = node === 'portal' ? PORTAL_SALT : tupleSalt(i, node);
@@ -591,6 +610,15 @@ export async function applyTupleContract(
 ): Promise<boolean> {
   if (predicted.given.includes(node) && !(await hasCode(c.publicClient, predicted.addresses[node]))) {
     throw new Error(`External ${node} ${predicted.addresses[node]} holds no code.`);
+  }
+  const creator = CREATED_BY[node];
+  if (creator) {
+    if (await hasCode(c.publicClient, predicted.addresses[node])) {
+      return false;
+    }
+    throw new Error(
+      `${node} ${predicted.addresses[node]} holds no code. ${creator} ${predicted.addresses[creator]} creates it.`,
+    );
   }
   return await applyCreate2Contract(c, {
     name: node,

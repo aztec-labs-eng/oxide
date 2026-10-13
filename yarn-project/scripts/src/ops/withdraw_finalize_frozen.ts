@@ -17,10 +17,7 @@ async function main() {
   });
   const withdrawal = await loadSelectedWithdrawal(selection, { chain: node, portal, wallet, accounts });
   const initiationTxHash = withdrawal.txHash;
-  const relayerPayload = encodePlainRelayerPayload({
-    tipRecipient: EthAddress.fromString(l1Client.account.address),
-    withdrawalSubsidy: EthAddress.ZERO,
-  });
+  const relayerPayload = encodePlainRelayerPayload({ tipRecipient: EthAddress.fromString(l1Client.account.address) });
 
   if (!(await portal.isFrozen())) {
     throw new Error(

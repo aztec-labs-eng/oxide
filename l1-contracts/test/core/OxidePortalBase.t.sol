@@ -193,10 +193,10 @@ abstract contract OxidePortalBase is Test {
     sipaFactory.bless(address(depositSIPAImplementation));
     sipaFactory.bless(address(registrationSIPAImplementation));
     vm.stopPrank();
-    plainWithdrawalExecutor = new PlainWithdrawalExecutor(address(portal));
     ethUsdFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
+    plainWithdrawalExecutor = new PlainWithdrawalExecutor(address(portal), OWNER, ethUsdFeed);
     depositSubsidy = new DepositSubsidy(OWNER, address(portal), ethUsdFeed, sipaFactory);
-    withdrawalSubsidy = new WithdrawalSubsidy(OWNER, address(portal), address(plainWithdrawalExecutor), ethUsdFeed);
+    withdrawalSubsidy = plainWithdrawalExecutor.WITHDRAWAL_SUBSIDY();
     proverSubsidy = new ProverSubsidy(OWNER, address(portal));
 
     underlying.mint(USER, TX_AMOUNT_CAP * 10);
@@ -412,7 +412,7 @@ abstract contract OxidePortalBase is Test {
       IOxidePortal.WithdrawArgs({
         content: _content(p),
         userPayload: _userPayload(p),
-        relayerPayload: _relayerPayload(_tipRecipient, address(0)),
+        relayerPayload: _relayerPayload(_tipRecipient),
         epochNumber: p.epochNumber,
         numCheckpointsInEpoch: 1,
         leafIndex: p.leafIndex,
@@ -434,7 +434,7 @@ abstract contract OxidePortalBase is Test {
       IOxidePortal.WithdrawArgs({
         content: _content(p),
         userPayload: _userPayload(p),
-        relayerPayload: _relayerPayload(msg.sender, address(0)),
+        relayerPayload: _relayerPayload(msg.sender),
         epochNumber: p.epochNumber,
         numCheckpointsInEpoch: 1,
         leafIndex: p.leafIndex,
@@ -457,7 +457,7 @@ abstract contract OxidePortalBase is Test {
       IOxidePortal.WithdrawArgs({
         content: _content(p),
         userPayload: _userPayload(p),
-        relayerPayload: _relayerPayload(msg.sender, address(0)),
+        relayerPayload: _relayerPayload(msg.sender),
         epochNumber: p.epochNumber,
         numCheckpointsInEpoch: _numCheckpointsInEpoch,
         leafIndex: _leafIndex,
@@ -479,7 +479,7 @@ abstract contract OxidePortalBase is Test {
       IOxidePortal.RefundFrozenNotesArgs({
         executor: p.executor,
         userPayload: _userPayload(p),
-        relayerPayload: _relayerPayload(p.tipRecipient, address(0)),
+        relayerPayload: _relayerPayload(p.tipRecipient),
         amount: p.amount,
         nullifiers: _nullifiers,
         proof: _proof,
@@ -498,7 +498,7 @@ abstract contract OxidePortalBase is Test {
       IOxidePortal.RefundFrozenDepositArgs({
         executor: p.executor,
         userPayload: _userPayload(p),
-        relayerPayload: _relayerPayload(p.tipRecipient, address(0)),
+        relayerPayload: _relayerPayload(p.tipRecipient),
         amount: p.amount,
         siloedNullifier: _siloedNullifier,
         proof: _proof,
@@ -519,7 +519,7 @@ abstract contract OxidePortalBase is Test {
       IOxidePortal.RefundUnprocessedDepositArgs({
         executor: p.executor,
         userPayload: _userPayload(p),
-        relayerPayload: _relayerPayload(p.tipRecipient, address(0)),
+        relayerPayload: _relayerPayload(p.tipRecipient),
         amount: p.amount,
         siloedNullifier: _siloedNullifier,
         messageHash: _unprocessedMsgHash,
@@ -633,8 +633,8 @@ abstract contract OxidePortalBase is Test {
     return abi.encode(p.recipient, p.processorTip);
   }
 
-  function _relayerPayload(address _tipRecipient, address _withdrawalSubsidy) internal pure returns (bytes memory) {
-    return abi.encode(_tipRecipient, _withdrawalSubsidy);
+  function _relayerPayload(address _tipRecipient) internal pure returns (bytes memory) {
+    return abi.encode(_tipRecipient);
   }
 
   function _syncPayloadHash(WithdrawParams memory p) internal pure {

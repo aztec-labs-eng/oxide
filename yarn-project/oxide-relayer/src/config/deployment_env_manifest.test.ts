@@ -16,7 +16,6 @@ const BROADCASTER = '0x' + '22'.repeat(32);
 const OPERATION_EXECUTOR = '0x0000000000000000000000000000000000000004';
 const PLAIN_WITHDRAWAL_EXECUTOR = '0x0000000000000000000000000000000000000009';
 const ENCLAVE_URL = 'https://enclave.example/rpc';
-const WITHDRAWAL_SUBSIDY = '0x0000000000000000000000000000000000000005';
 const PROVER_SUBSIDY = '0x000000000000000000000000000000000000000a';
 const FPC_FUNDER = '0x0000000000000000000000000000000000000007';
 
@@ -30,7 +29,6 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
     rollupVersion: '4',
     enclaveUrl: ENCLAVE_URL,
     l2Broadcaster: BROADCASTER,
-    withdrawalSubsidy: WITHDRAWAL_SUBSIDY,
     proverSubsidy: PROVER_SUBSIDY,
     plainWithdrawalExecutor: PLAIN_WITHDRAWAL_EXECUTOR,
     operationExecutor: OPERATION_EXECUTOR,
@@ -68,7 +66,6 @@ describe('resolveDeploymentEnvManifest', () => {
     expect(publicConfig.rollupVersion).toBe(4n);
     expect(publicConfig.enclaveUrl).toBe(ENCLAVE_URL);
     expect(publicConfig.broadcaster.toString()).toBe(BROADCASTER);
-    expect(publicConfig.withdrawalSubsidy.toString()).toBe(WITHDRAWAL_SUBSIDY);
     expect(publicConfig.proverSubsidy.toString()).toBe(PROVER_SUBSIDY);
     expect(publicConfig.plainWithdrawalExecutor.toString()).toBe(PLAIN_WITHDRAWAL_EXECUTOR);
     expect(publicConfig.operationExecutor.toString()).toBe(OPERATION_EXECUTOR);

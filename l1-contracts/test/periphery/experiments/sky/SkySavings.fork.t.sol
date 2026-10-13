@@ -64,7 +64,7 @@ contract SkySavingsForkTest is MainnetForkFixture, SkyHelpers {
     daiPortal = _newPortal(address(DAI), L2_TOKEN);
     sUsdsPortal = _newPortal(address(SUSDS), SUSDS_L2_TOKEN);
 
-    daiExecutor = new PlainWithdrawalExecutor(address(daiPortal));
+    daiExecutor = new PlainWithdrawalExecutor(address(daiPortal), OWNER, ethUsdFeed);
     skyExecutor = new SkyWithdrawalExecutor(sUsdsPortal, _route());
     escrowFactory = new SkyEscrowFactory(_route(), daiPortal, sUsdsPortal, skyExecutor);
   }
@@ -110,9 +110,8 @@ contract SkySavingsForkTest is MainnetForkFixture, SkyHelpers {
     uint256 amount = 1000e18;
     deal(address(DAI), address(daiPortal), amount);
 
-    IOxidePortal.WithdrawArgs memory release = _withdrawArgs(
-      daiPortal, address(daiExecutor), amount, abi.encode(escrow, RELEASE_TIP), abi.encode(RELAYER, address(0))
-    );
+    IOxidePortal.WithdrawArgs memory release =
+      _withdrawArgs(daiPortal, address(daiExecutor), amount, abi.encode(escrow, RELEASE_TIP), abi.encode(RELAYER));
     vm.prank(RELAYER);
     uint256 before = gasleft();
     daiPortal.withdraw(release);

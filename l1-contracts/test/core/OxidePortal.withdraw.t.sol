@@ -194,7 +194,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
           randomness: p.randomness
         }),
         userPayload: _userPayload(p),
-        relayerPayload: _relayerPayload(address(this), address(0)),
+        relayerPayload: _relayerPayload(address(this)),
         epochNumber: p.epochNumber,
         numCheckpointsInEpoch: 1,
         leafIndex: p.leafIndex,
@@ -236,7 +236,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
           randomness: p.randomness
         }),
         userPayload: _userPayload(p),
-        relayerPayload: _relayerPayload(address(this), address(0)),
+        relayerPayload: _relayerPayload(address(this)),
         epochNumber: p.epochNumber,
         numCheckpointsInEpoch: 1,
         leafIndex: p.leafIndex,

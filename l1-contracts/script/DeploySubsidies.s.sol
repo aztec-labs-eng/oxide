@@ -7,14 +7,13 @@ import {console} from "forge-std/console.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {WithdrawalSubsidy} from "@periphery/WithdrawalSubsidy.sol";
 import {ProverSubsidy} from "@periphery/ProverSubsidy.sol";
-import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
+import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 
 contract DeploySubsidies is OxideScript {
   struct BusinessParams {
     address postDeployOwner;
     address portal;
-    address priceFeed;
     address plainWithdrawalExecutor;
     WithdrawalSubsidy.FlowPricing withdrawal;
     WithdrawalSubsidy.FlowPricing refund;
@@ -27,8 +26,7 @@ contract DeploySubsidies is OxideScript {
     address deployer = msg.sender;
     BusinessParams memory p = _readBusinessParams(deployer);
 
-    withdrawalSubsidy =
-      new WithdrawalSubsidy(deployer, p.portal, p.plainWithdrawalExecutor, AggregatorV3Interface(p.priceFeed));
+    withdrawalSubsidy = PlainWithdrawalExecutor(p.plainWithdrawalExecutor).WITHDRAWAL_SUBSIDY();
     withdrawalSubsidy.setFlowPricing(IExecutor.Flow.Withdrawal, p.withdrawal);
     withdrawalSubsidy.setFlowPricing(IExecutor.Flow.FrozenNotesRefund, p.refund);
     withdrawalSubsidy.setFlowPricing(IExecutor.Flow.FrozenDepositRefund, p.refund);
@@ -64,7 +62,6 @@ contract DeploySubsidies is OxideScript {
   function _readBusinessParams(address _deployer) internal view returns (BusinessParams memory p) {
     p.postDeployOwner = _envOr("OXIDE_POST_DEPLOY_OWNER", _envOr("OXIDE_OWNER", _deployer));
     p.portal = _envAddress("OXIDE_PORTAL");
-    p.priceFeed = _envAddress("OXIDE_PRICE_FEED");
     p.plainWithdrawalExecutor = _envAddress("OXIDE_PLAIN_WITHDRAWAL_EXECUTOR");
 
     p.withdrawal = WithdrawalSubsidy.FlowPricing({

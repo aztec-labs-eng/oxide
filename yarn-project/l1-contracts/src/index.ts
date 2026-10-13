@@ -47,7 +47,6 @@ export {
   deployTeeRegistry,
   deployFirstProverProofSubmitter,
   deployDepositSubsidy,
-  deployWithdrawalSubsidy,
   deployProverSubsidy,
   deployPlainWithdrawalExecutor,
   deployPortalFactory,
