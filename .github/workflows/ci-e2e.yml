@@ -414,7 +414,7 @@ jobs:
       matrix: ${{ fromJSON(needs.build.outputs.migration-matrix) }}
     steps:
       - name: Check out the composite action
-        # The sparse checkout also gives the unpacked tree its `.git`, which the self-migration reads to stage its runner.
+        # The sparse checkout also gives the unpacked tree its `.git`, which the current-code source reads to stage its runner.
         uses: actions/checkout@v5
         with:
           sparse-checkout: .github
