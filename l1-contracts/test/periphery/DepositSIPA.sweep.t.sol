@@ -16,7 +16,7 @@ import {OxidePortal} from "@core/OxidePortal.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {DEPOSIT_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
+import {ForwardingTableFixture, DEPOSIT_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 
 contract DepositSIPASweepTest is OxidePortalBase {
   address internal relayer = makeAddr("relayer");
@@ -200,7 +200,7 @@ contract DepositSIPASweepTest is OxidePortalBase {
 
   function test_aTableOnAnotherRollupVersionReverts() external {
     ForwardingTable otherVersion = new ForwardingTable(
-      OWNER, ROLLUP_VERSION + 1, TABLE_BENEFICIARY, abi.encode(new IForwardingTable.InitialRow[](0))
+      ForwardingTableFixture.args(OWNER, ROLLUP_VERSION + 1, TABLE_BENEFICIARY, new IForwardingTable.InitialRow[](0))
     );
     vm.prank(OWNER);
     sipaFactory.bless(address(depositSIPAImplementation), otherVersion);

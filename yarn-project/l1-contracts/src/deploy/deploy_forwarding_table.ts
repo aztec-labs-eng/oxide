@@ -1,4 +1,4 @@
-import { type Address, type Hex, type PublicClient, type WalletClient, encodeAbiParameters } from 'viem';
+import type { Address, PublicClient, WalletClient } from 'viem';
 
 import { ForwardingTableAbi, ForwardingTableBytecode } from '../artifacts.js';
 import { SipaIntent } from '../sipa_factory.js';
@@ -37,31 +37,6 @@ export const DEFAULT_FORWARDING_TABLE_INTENTS: ForwardingTableIntentFees[] = [
   { intent: SipaIntent.UpdateMetadata, beneficiaryFee: 0n, sweepTip: METADATA_UPDATE_SWEEP_FEE },
 ];
 
-/** `abi.encode(InitialRow[])`, the `initialRows` argument of the forwarding table constructor. */
-export function encodeInitialRows(rows: ForwardingTableInitialRow[]): Hex {
-  return encodeAbiParameters(
-    [
-      {
-        type: 'tuple[]',
-        components: [
-          { name: 'token', type: 'address' },
-          { name: 'portal', type: 'address' },
-          {
-            name: 'intents',
-            type: 'tuple[]',
-            components: [
-              { name: 'intent', type: 'uint8' },
-              { name: 'beneficiaryFee', type: 'uint128' },
-              { name: 'sweepTip', type: 'uint128' },
-            ],
-          },
-        ],
-      },
-    ],
-    [rows],
-  );
-}
-
 /**
  * Deploy a forwarding table for one rollup version. The constructor lists `rows`, so the table can route sweeps
  * without a later `setRow`. Each row's portal must hold the row's token and have the table's rollup version.
@@ -71,10 +46,5 @@ export function deployForwardingTable(
   publicClient: PublicClient,
   args: { owner: Address; rollupVersion: bigint; beneficiary: Address; rows: ForwardingTableInitialRow[] },
 ): Promise<Address> {
-  return deployContract(walletClient, publicClient, ForwardingTableAbi, ForwardingTableBytecode, [
-    args.owner,
-    args.rollupVersion,
-    args.beneficiary,
-    encodeInitialRows(args.rows),
-  ]);
+  return deployContract(walletClient, publicClient, ForwardingTableAbi, ForwardingTableBytecode, [args]);
 }

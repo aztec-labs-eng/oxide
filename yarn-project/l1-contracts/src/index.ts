@@ -131,7 +131,6 @@ export {
   DEPOSIT_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
   deployForwardingTable,
-  encodeInitialRows,
   deploySIPAImplementations,
   blessSIPAImplementation,
   deployNamePortal,

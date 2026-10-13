@@ -34,7 +34,6 @@ export {
   type ForwardingTableInitialRow,
   type ForwardingTableIntentFees,
   deployForwardingTable,
-  encodeInitialRows,
 } from './deploy_forwarding_table.js';
 export {
   type SIPAImplementations,

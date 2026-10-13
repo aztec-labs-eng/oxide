@@ -432,7 +432,9 @@ contract ResolutionTest is RegistriesTestBase {
 
   function _emptyTable(uint256 _rollupVersion) internal returns (ForwardingTable) {
     return new ForwardingTable(
-      registryOwner, _rollupVersion, makeAddr("tableBeneficiary"), abi.encode(new IForwardingTable.InitialRow[](0))
+      ForwardingTableFixture.args(
+        registryOwner, _rollupVersion, makeAddr("tableBeneficiary"), new IForwardingTable.InitialRow[](0)
+      )
     );
   }
 

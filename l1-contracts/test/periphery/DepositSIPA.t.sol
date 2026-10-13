@@ -102,10 +102,12 @@ contract DepositSIPATest is Test {
     token = new TestERC20("Test", "TST", address(this));
     portal = new MockDepositPortal(IERC20(address(token)), ROLLUP_VERSION);
     table = new ForwardingTable(
-      address(this),
-      ROLLUP_VERSION,
-      makeAddr("tableBeneficiary"),
-      ForwardingTableFixture.standardRows(IOxidePortal(address(portal)))
+      ForwardingTableFixture.args(
+        address(this),
+        ROLLUP_VERSION,
+        makeAddr("tableBeneficiary"),
+        ForwardingTableFixture.standardRows(IOxidePortal(address(portal)))
+      )
     );
     implementation = new DepositSIPA();
 
@@ -541,10 +543,12 @@ contract DepositSIPAStableTokenTest is Test {
 
     daiPortal = new MockDepositPortal(DAI, ROLLUP_VERSION);
     table = new ForwardingTable(
-      address(this),
-      ROLLUP_VERSION,
-      makeAddr("tableBeneficiary"),
-      ForwardingTableFixture.standardRows(IOxidePortal(address(daiPortal)))
+      ForwardingTableFixture.args(
+        address(this),
+        ROLLUP_VERSION,
+        makeAddr("tableBeneficiary"),
+        ForwardingTableFixture.standardRows(IOxidePortal(address(daiPortal)))
+      )
     );
     implementation = new DepositSIPA();
   }

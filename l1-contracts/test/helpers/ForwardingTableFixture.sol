@@ -23,14 +23,23 @@ library ForwardingTableFixture {
     });
   }
 
-  function standardRows(IOxidePortal portal) internal view returns (bytes memory) {
-    IForwardingTable.InitialRow[] memory rows = new IForwardingTable.InitialRow[](1);
+  function standardRows(IOxidePortal portal) internal view returns (IForwardingTable.InitialRow[] memory rows) {
+    rows = new IForwardingTable.InitialRow[](1);
     rows[0] =
       IForwardingTable.InitialRow({token: address(portal.UNDERLYING()), portal: portal, intents: standardIntents()});
-    return abi.encode(rows);
+  }
+
+  function args(address owner, uint256 rollupVersion, address beneficiary, IForwardingTable.InitialRow[] memory rows)
+    internal
+    pure
+    returns (IForwardingTable.ConstructorArgs memory)
+  {
+    return IForwardingTable.ConstructorArgs({
+      owner: owner, rollupVersion: rollupVersion, beneficiary: beneficiary, rows: rows
+    });
   }
 
   function deploy(address owner, IOxidePortal portal, address beneficiary) internal returns (ForwardingTable) {
-    return new ForwardingTable(owner, portal.ROLLUP_VERSION(), beneficiary, standardRows(portal));
+    return new ForwardingTable(args(owner, portal.ROLLUP_VERSION(), beneficiary, standardRows(portal)));
   }
 }
