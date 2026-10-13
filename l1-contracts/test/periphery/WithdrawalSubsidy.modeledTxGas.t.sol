@@ -141,8 +141,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     _freeze();
     _frozenNotesRefundChainCost(1, 10 ether);
     _frozenNotesRefundChainCost(2, 10 ether);
-    uint256 measured =
-      _cheaper(_frozenNotesRefundChainCost(3, 10 ether), _frozenNotesRefundChainCost(4, 0))
+    uint256 measured = _cheaper(_frozenNotesRefundChainCost(3, 10 ether), _frozenNotesRefundChainCost(4, 0))
       + _verificationGas(address(new FrozenNotesRefundWorkload()), "frozen_notes_refund", 18);
     _assertModels(IExecutor.Flow.FrozenNotesRefund, "frozenNotesRefund", measured);
   }
@@ -152,8 +151,7 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     _freeze();
     _frozenDepositRefundChainCost(1, 10 ether);
     _frozenDepositRefundChainCost(2, 10 ether);
-    uint256 measured =
-      _cheaper(_frozenDepositRefundChainCost(3, 10 ether), _frozenDepositRefundChainCost(4, 0))
+    uint256 measured = _cheaper(_frozenDepositRefundChainCost(3, 10 ether), _frozenDepositRefundChainCost(4, 0))
       + _verificationGas(address(new FrozenDepositRefundWorkload()), "frozen_deposit_refund", 17);
     _assertModels(IExecutor.Flow.FrozenDepositRefund, "frozenDepositRefund", measured);
   }
@@ -170,9 +168,9 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     _freeze();
     _unprocessedDepositRefundChainCost(1, 10 ether);
     _unprocessedDepositRefundChainCost(2, 10 ether);
-    uint256 measured =
-      _cheaper(_unprocessedDepositRefundChainCost(3, 10 ether), _unprocessedDepositRefundChainCost(4, 0))
-      + _verificationGas(address(new UnprocessedDepositRefundWorkload()), "unprocessed_deposit_refund", 17);
+    uint256 measured = _cheaper(
+      _unprocessedDepositRefundChainCost(3, 10 ether), _unprocessedDepositRefundChainCost(4, 0)
+    ) + _verificationGas(address(new UnprocessedDepositRefundWorkload()), "unprocessed_deposit_refund", 17);
     _assertModels(IExecutor.Flow.UnprocessedDepositRefund, "unprocessedDepositRefund", measured);
   }
 

@@ -13,13 +13,13 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@aztec-labs/foundation": "6.0.0-nightly.20261008",
+    "@aztec-labs/foundation": "6.0.0-nightly.20261013",
     "@oxide/l1-contracts": "workspace:^",
     "@oxide/oxide-client": "workspace:^",
-    "viem": "npm:@aztec/viem@2.38.3"
+    "viem": "2.57.1"
   },
   "devDependencies": {
-    "@aztec-labs/aztec.js": "6.0.0-nightly.20261008",
+    "@aztec-labs/aztec.js": "6.0.0-nightly.20261013",
     "@jest/globals": "^30.0.0",
     "@oxide/oxide-lib": "workspace:^",
     "@swc/core": "^1.10.12",

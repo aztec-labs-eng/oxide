@@ -337,7 +337,10 @@ describe('resolver service e2e', () => {
     expect(operation.target.toString().toLowerCase()).toBe(MULTICALL3_ADDRESS.toLowerCase());
     expect(operation.payoutToken.toString().toLowerCase()).toBe(depositToken.toLowerCase());
     const bundle = decodeFunctionData({ abi: multicall3Abi, data: `0x${operation.calldata.toString('hex')}` });
-    const [deploy, sweep] = bundle.args[0]!;
+    if (bundle.functionName !== 'aggregate3') {
+      throw new Error(`expected aggregate3, got ${bundle.functionName}`);
+    }
+    const [deploy, sweep] = bundle.args[0];
     expect(deploy.target.toLowerCase()).toBe(sipaFactoryAddress.toLowerCase());
     const deployArgs = decodeFunctionData({ abi: SIPAFactoryAbi, data: deploy.callData });
     expect(deployArgs.functionName).toBe('deploySIPA');
