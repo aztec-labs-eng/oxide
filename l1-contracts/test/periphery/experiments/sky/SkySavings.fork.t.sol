@@ -65,7 +65,7 @@ contract SkySavingsForkTest is MainnetForkFixture, SkyHelpers {
     sUsdsPortal = _newPortal(address(SUSDS), SUSDS_L2_TOKEN);
 
     daiExecutor = new PlainWithdrawalExecutor(address(daiPortal), OWNER, ethUsdFeed);
-    skyExecutor = new SkyWithdrawalExecutor(sUsdsPortal, _route());
+    skyExecutor = new SkyWithdrawalExecutor(sUsdsPortal, _route(), OWNER, ethUsdFeed);
     escrowFactory = new SkyEscrowFactory(_route(), daiPortal, sUsdsPortal, skyExecutor);
   }
 
@@ -85,11 +85,7 @@ contract SkySavingsForkTest is MainnetForkFixture, SkyHelpers {
     uint256 shares = _acquireShares(address(sUsdsPortal), 1000e18);
     uint256 assets = SUSDS.previewRedeem(shares);
     IOxidePortal.WithdrawArgs memory args = _withdrawArgs(
-      sUsdsPortal,
-      address(skyExecutor),
-      shares,
-      abi.encode(PAYOUT_RECIPIENT, RELEASE_TIP),
-      abi.encode(RELAYER, address(0))
+      sUsdsPortal, address(skyExecutor), shares, abi.encode(PAYOUT_RECIPIENT, RELEASE_TIP), abi.encode(RELAYER)
     );
 
     vm.prank(RELAYER);
@@ -140,9 +136,8 @@ contract SkySavingsForkTest is MainnetForkFixture, SkyHelpers {
     uint256 shares = _acquireShares(address(sUsdsPortal), 1000e18);
     uint256 assets = SUSDS.previewRedeem(shares);
 
-    IOxidePortal.WithdrawArgs memory release = _withdrawArgs(
-      sUsdsPortal, address(skyExecutor), shares, abi.encode(escrow, RELEASE_TIP), abi.encode(RELAYER, address(0))
-    );
+    IOxidePortal.WithdrawArgs memory release =
+      _withdrawArgs(sUsdsPortal, address(skyExecutor), shares, abi.encode(escrow, RELEASE_TIP), abi.encode(RELAYER));
     vm.prank(RELAYER);
     uint256 before = gasleft();
     sUsdsPortal.withdraw(release);
