@@ -463,7 +463,12 @@ function outcomeOf(
     };
   }
   if (fellBack && fellBack.eventName === 'FellBack') {
-    const reasons = ['the payload is invalid', 'the flow is not a withdrawal', 'the deadline passed', 'the call failed'];
+    const reasons = [
+      'the payload is invalid',
+      'the flow is not a withdrawal',
+      'the deadline passed',
+      'the call failed',
+    ];
     const why = reasons[fellBack.args.reason] ?? 'unknown';
     const detail =
       fellBack.args.revertData === '0x'
@@ -497,7 +502,9 @@ export function anvilSimulation(client: SimulationClient): SimulateExecute {
  * simulated block, the portal transfers `executorAmount` to the executor and calls `execute`, and then the block reads
  * the balance of each output check.
  */
-export function rpcSimulation(client: Pick<PublicClient, 'readContract' | 'getBalance' | 'simulateBlocks'>): SimulateExecute {
+export function rpcSimulation(
+  client: Pick<PublicClient, 'readContract' | 'getBalance' | 'simulateBlocks'>,
+): SimulateExecute {
   return async args => {
     const read = (functionName: 'PORTAL' | 'ASSET') =>
       client.readContract({ address: args.executor, abi: CallExecutorAbi, functionName });
@@ -505,7 +512,12 @@ export function rpcSimulation(client: Pick<PublicClient, 'readContract' | 'getBa
     const checks = args.payload.outputChecks;
     const before = await Promise.all(checks.map(c => readBalance(client, c.token, c.account)));
     if ((await readBalance(client, assetAddress, portal)) < args.executorAmount) {
-      return { status: 'reverted', detail: 'the portal holds too little for the simulation', deltas: [], strandedTokens: [] };
+      return {
+        status: 'reverted',
+        detail: 'the portal holds too little for the simulation',
+        deltas: [],
+        strandedTokens: [],
+      };
     }
     const balanceCall = (token: Address, account: Address) =>
       token === zeroAddress
@@ -541,7 +553,8 @@ export function rpcSimulation(client: Pick<PublicClient, 'readContract' | 'getBa
     }
     if (execute.status !== 'success') {
       const data = execute.data as Hex | undefined;
-      const detail = data && data !== '0x' ? describeRevert(data, args.targetAbi ?? []) : String(execute.error ?? 'no reason');
+      const detail =
+        data && data !== '0x' ? describeRevert(data, args.targetAbi ?? []) : String(execute.error ?? 'no reason');
       return { status: 'reverted', detail: `execute reverts: ${detail}`, deltas: [], strandedTokens: [] };
     }
     const after = reads.map(r => (r.status === 'success' ? BigInt(r.data) : 0n));
