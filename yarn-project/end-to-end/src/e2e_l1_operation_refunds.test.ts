@@ -73,7 +73,7 @@ describe.each([
     budget: SUBSIDY_BUDGET,
     executes: true,
   },
-  // `WithdrawalSubsidy` quotes a modeled per-flow gas, so a refund is funded on its own tip or subsidy alone. An
+  // `PlainWithdrawalSubsidy` quotes a modeled per-flow gas, so a refund is funded on its own tip or subsidy alone. An
   // exhausted subsidy and no tip is what leaves one unprofitable, and the relayer defers it rather than dropping it.
   { funding: 'exhausted-subsidy', refundTip: 0n, subsidyRequired: true, budget: 0n, executes: false },
 ])('e2e_l1_operation_refunds ($funding)', ({ refundTip, subsidyRequired, budget, executes }) => {

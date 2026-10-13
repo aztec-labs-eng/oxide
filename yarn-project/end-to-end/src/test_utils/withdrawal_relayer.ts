@@ -3,7 +3,7 @@ import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import type { TxReceipt } from '@aztec-labs/stdlib/tx';
 
-import { WithdrawalSubsidyAbi, deployOperationExecutor } from '@oxide/l1-contracts';
+import { PlainWithdrawalSubsidyAbi, deployOperationExecutor } from '@oxide/l1-contracts';
 import type { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type PendingL1Operation, type SqliteStateStore } from '@oxide/oxide-relayer';
@@ -109,7 +109,7 @@ export async function expectDeferred(relayer: WithdrawalRelayer, operationId: He
  * Expects the withdrawal subsidy of `portal` to have paid no more in `settlement` than the gas it prices: its modeled
  * gas, at the settlement's gas price capped at the base fee plus its priority allowance, less its start price. The
  * modeled gas must be no more than the gas the settlement used, so the subsidy pays for no more gas than the relayer
- * spent. The forge tests of `WithdrawalSubsidy` pin the formula. `ethUsdAnswer` is the feed answer of the settlement.
+ * spent. The forge tests of `PlainWithdrawalSubsidy` pin the formula. `ethUsdAnswer` is the feed answer of the settlement.
  */
 export async function expectWithdrawalSubsidyWithinGas(
   l1Client: ExtendedViemWalletClient,
@@ -119,7 +119,7 @@ export async function expectWithdrawalSubsidyWithinGas(
 ): Promise<void> {
   const subsidy = getContract({
     address: portal.withdrawalSubsidyAddress.toString() as Address,
-    abi: WithdrawalSubsidyAbi,
+    abi: PlainWithdrawalSubsidyAbi,
     client: l1Client,
   });
   const modeledGas = await subsidy.read.WITHDRAWAL_TX_GAS();

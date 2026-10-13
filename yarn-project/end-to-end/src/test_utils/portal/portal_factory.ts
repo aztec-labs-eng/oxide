@@ -6,12 +6,12 @@ import type { Logger } from '@aztec-labs/foundation/log';
 
 import {
   OxidePortalContract,
+  PlainWithdrawalSubsidyAbi,
   type PortalFactoryContract,
   ProverSubsidyAbi,
   type TeeRegistryContract,
   TestERC20Abi,
   TestERC20Bytecode,
-  WithdrawalSubsidyAbi,
   deployDepositSubsidy,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
@@ -103,7 +103,7 @@ async function configureWithdrawalSubsidy(
 ): Promise<void> {
   const withdrawalSubsidy = getContract({
     address: withdrawalSubsidyAddress.toString() as Hex,
-    abi: WithdrawalSubsidyAbi,
+    abi: PlainWithdrawalSubsidyAbi,
     client: l1Client,
   });
   const send = async (hash: Promise<Hex>): Promise<void> => {

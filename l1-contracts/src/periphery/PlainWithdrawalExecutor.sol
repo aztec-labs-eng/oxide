@@ -5,7 +5,7 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
-import {WithdrawalSubsidy} from "@periphery/WithdrawalSubsidy.sol";
+import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {Errors} from "@periphery/Errors.sol";
 
@@ -17,13 +17,13 @@ contract PlainWithdrawalExecutor is IExecutor {
 
   address public immutable PORTAL;
   IERC20 public immutable ASSET;
-  WithdrawalSubsidy public immutable WITHDRAWAL_SUBSIDY;
+  PlainWithdrawalSubsidy public immutable WITHDRAWAL_SUBSIDY;
 
   constructor(address _portal, address _subsidyOwner, AggregatorV3Interface _priceFeed) {
     require(_portal.code.length > 0, Errors.PlainWithdrawalExecutor__InvalidPortal());
     PORTAL = _portal;
     ASSET = IOxidePortal(_portal).UNDERLYING();
-    WITHDRAWAL_SUBSIDY = new WithdrawalSubsidy(_subsidyOwner, _portal, address(this), _priceFeed);
+    WITHDRAWAL_SUBSIDY = new PlainWithdrawalSubsidy(_subsidyOwner, _portal, address(this), _priceFeed);
   }
 
   // solhint-disable-next-line oxide/no-comments

@@ -14,7 +14,7 @@ import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IWithdrawalSubsidy} from "@periphery/interfaces/IWithdrawalSubsidy.sol";
-import {WithdrawalSubsidy} from "@periphery/WithdrawalSubsidy.sol";
+import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {SkyWithdrawalExecutor} from "@periphery/experiments/sky/SkyWithdrawalExecutor.sol";
 import {SkyEscrowFactory} from "@periphery/experiments/sky/SkyEscrowFactory.sol";
 import {SkyRoute} from "@periphery/experiments/sky/SkyTypes.sol";
@@ -133,7 +133,7 @@ abstract contract SkyTestBase is SkyHelpers {
 
   OxidePortal internal sUsdsPortal;
   SkyWithdrawalExecutor internal skyExecutor;
-  WithdrawalSubsidy internal skySubsidy;
+  PlainWithdrawalSubsidy internal skySubsidy;
   SkyEscrowFactory internal escrowFactory;
 
   function setUp() public virtual override {
@@ -152,7 +152,7 @@ abstract contract SkyTestBase is SkyHelpers {
     sUsdsPortal = _newPortal(address(sUsds), SUSDS_L2_TOKEN);
 
     skyExecutor = new SkyWithdrawalExecutor(sUsdsPortal, _skyRoute());
-    skySubsidy = new WithdrawalSubsidy(OWNER, address(portal), address(skyExecutor), ethUsdFeed);
+    skySubsidy = new PlainWithdrawalSubsidy(OWNER, address(portal), address(skyExecutor), ethUsdFeed);
     escrowFactory = new SkyEscrowFactory(_skyRoute(), portal, sUsdsPortal, skyExecutor);
   }
 
@@ -193,7 +193,7 @@ abstract contract SkyTestBase is SkyHelpers {
     vm.startPrank(OWNER);
     for (uint256 flow = 0; flow < 4; flow++) {
       skySubsidy.setFlowPricing(
-        IExecutor.Flow(flow), WithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: _maxSubsidy})
+        IExecutor.Flow(flow), PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: _maxSubsidy})
       );
     }
     vm.stopPrank();

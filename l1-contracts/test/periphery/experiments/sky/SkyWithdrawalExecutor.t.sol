@@ -485,7 +485,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
       _skyWithdrawArgs(10e18, abi.encode(RECIPIENT, 1e18), abi.encode(RELAYER, address(withdrawalSubsidy)));
 
     vm.prank(RELAYER);
-    vm.expectRevert(PeripheryErrors.WithdrawalSubsidy__UnauthorizedExecutor.selector);
+    vm.expectRevert(PeripheryErrors.PlainWithdrawalSubsidy__UnauthorizedExecutor.selector);
     sUsdsPortal.withdraw(args);
 
     assertFalse(sUsdsPortal.$isWithdrawalSpent(args.withdrawalId));

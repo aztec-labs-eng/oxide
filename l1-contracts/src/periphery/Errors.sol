@@ -121,10 +121,10 @@ library Errors {
   error DepositSubsidy__ProfitAboveFeeFloor(uint128 approximateMinProfit, uint128 minFee);
   error DepositSubsidy__NoImplementationForIntent(uint8 intent);
 
-  error WithdrawalSubsidy__UnauthorizedExecutor();
-  error WithdrawalSubsidy__ZeroTipRecipient();
-  error WithdrawalSubsidy__FeedWithoutCode();
-  error WithdrawalSubsidy__ZeroExecutor();
+  error PlainWithdrawalSubsidy__UnauthorizedExecutor();
+  error PlainWithdrawalSubsidy__ZeroTipRecipient();
+  error PlainWithdrawalSubsidy__FeedWithoutCode();
+  error PlainWithdrawalSubsidy__ZeroExecutor();
 
   error ProverSubsidy__UnauthorizedPortal();
 

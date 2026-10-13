@@ -1,7 +1,7 @@
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { TestERC20Abi, WithdrawalSubsidyAbi } from '@oxide/l1-contracts';
+import { PlainWithdrawalSubsidyAbi, TestERC20Abi } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -179,7 +179,7 @@ describe('e2e_withdrawal_subsidy', () => {
 
       const subsidy = getContract({
         address: portal.withdrawalSubsidyAddress.toString() as Address,
-        abi: WithdrawalSubsidyAbi,
+        abi: PlainWithdrawalSubsidyAbi,
         client: deployL1ContractsValues.l1Client,
       });
       expect(await subsidy.read.$flowPricing([WITHDRAWAL_FLOW])).toEqual([LADDER_START_PRICE_WEI, LADDER_POT]);
@@ -277,7 +277,7 @@ describe('e2e_withdrawal_subsidy', () => {
               l1Client,
               await l1Client.writeContract({
                 address: portal.withdrawalSubsidyAddress.toString() as Address,
-                abi: WithdrawalSubsidyAbi,
+                abi: PlainWithdrawalSubsidyAbi,
                 functionName: 'defund',
               }),
             );

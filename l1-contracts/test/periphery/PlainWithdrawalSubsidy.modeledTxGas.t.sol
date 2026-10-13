@@ -29,7 +29,7 @@ import {
 
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
-import {WithdrawalSubsidy} from "@periphery/WithdrawalSubsidy.sol";
+import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 
@@ -91,7 +91,7 @@ contract UnprocessedDepositRefundWorkload is UnprocessedDepositHonkVerifier {
   }
 }
 
-contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
+contract PlainWithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
   uint256 internal constant INTRINSIC_TX_GAS = 21_000;
   uint256 internal constant DRIFT_FLOOR_PERCENT = 90;
   uint256 internal constant CHEAPEST_PATH_DEPTH = 0;
@@ -111,16 +111,17 @@ contract WithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     underlying.mint(address(withdrawalSubsidy), 1_000_000 ether);
     vm.startPrank(OWNER);
     withdrawalSubsidy.setFlowPricing(
-      IExecutor.Flow.Withdrawal, WithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
+      IExecutor.Flow.Withdrawal, PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
     );
     withdrawalSubsidy.setFlowPricing(
-      IExecutor.Flow.FrozenNotesRefund, WithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
+      IExecutor.Flow.FrozenNotesRefund, PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
     );
     withdrawalSubsidy.setFlowPricing(
-      IExecutor.Flow.FrozenDepositRefund, WithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
+      IExecutor.Flow.FrozenDepositRefund, PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
     );
     withdrawalSubsidy.setFlowPricing(
-      IExecutor.Flow.UnprocessedDepositRefund, WithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
+      IExecutor.Flow.UnprocessedDepositRefund,
+      PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
     );
     vm.stopPrank();
     vm.fee(4 gwei);
