@@ -38,8 +38,8 @@ jobs:
       !github.event.pull_request.draft ||
       contains(github.event.pull_request.labels.*.name, 'ci-draft')
     runs-on: ubuntu-latest
-    # Long-enough for the slowest required check (ci-e2e's build → matrix
-    # chain, 30m + 30m max) plus margin.
+    # Long enough for the slowest required chain: ci-e2e's build (25m), then an
+    # e2e suite (28m), plus margin.
     timeout-minutes: 60
     steps:
       - name: Wait for all required PR-validation checks
