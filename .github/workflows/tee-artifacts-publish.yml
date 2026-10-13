@@ -1,0 +1,120 @@
+name: Publish public TEE artifacts
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      host_release_reference:
+        required: true
+        type: string
+    outputs:
+      manifest_reference:
+        description: Public, content-addressed TEE manifest {path,sha256}
+        value: ${{ jobs.publish.outputs.manifest_reference }}
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment containing the approved private host release
+        required: true
+        type: environment
+      host_release_reference:
+        description: Private host release {path,sha256}; its bridge reference is read from the release
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: tee-artifacts-publish-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: [self-hosted, linux, x64, gantry-oxide-builder]
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 90
+    outputs:
+      manifest_reference: ${{ steps.prepare.outputs.manifest_reference }}
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Select the source AWS region
+        run: |
+          set -euo pipefail
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          bash deployer/bash/shared/ci_ref_allowed.sh "$GITHUB_REF"
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 7200
+
+      - name: Install deployment tools
+        uses: ./.github/actions/setup-deployment-tools
+        with:
+          cache-scope: gantry-oxide-builder
+
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
+
+      - name: Load private release bucket and L1 RPC
+        run: node deployer/dist/cli.js load_aws_params --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET L1_RPC_URL
+
+      - name: Verify Portal and prepare public artifacts
+        id: prepare
+        env:
+          HOST_RELEASE_REFERENCE: ${{ inputs.host_release_reference }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$HOST_RELEASE_REFERENCE" | jq -e '{path, sha256}' > "$RUNNER_TEMP/host-ref.json"
+          node deployer/dist/cli.js prepare_public_tee_artifacts \
+            "$RUNNER_TEMP/host-ref.json" "$ENCLAVE_RELEASE_BUCKET" "$L1_RPC_URL" \
+            "$RUNNER_TEMP/tee-public-release"
+          echo "manifest_reference=$(jq -c .manifest "$RUNNER_TEMP/tee-public-release/release.json")" >> "$GITHUB_OUTPUT"
+
+      - name: Select the public registry account
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.TEE_PUBLIC_REGISTRY_ROLE_ARN }}
+          aws-region: ${{ vars.TEE_PUBLIC_REGISTRY_REGION }}
+          unset-current-credentials: true
+          role-duration-seconds: 7200
+
+      - name: Publish verified bytes and Portal release document
+        env:
+          PUBLIC_BUCKET: ${{ vars.TEE_PUBLIC_REGISTRY_BUCKET }}
+          PUBLIC_REGION: ${{ vars.TEE_PUBLIC_REGISTRY_REGION }}
+          PUBLIC_ACCOUNT_ID: ${{ vars.TEE_PUBLIC_REGISTRY_ACCOUNT_ID }}
+          PUBLIC_BASE_URL: ${{ vars.TEE_PUBLIC_REGISTRY_BASE_URL }}
+        run: |
+          set -euo pipefail
+          node deployer/dist/cli.js publish_public_tee_artifacts \
+            "$RUNNER_TEMP/tee-public-release" "$PUBLIC_BUCKET" "$PUBLIC_REGION" "$PUBLIC_ACCOUNT_ID" \
+            > "$RUNNER_TEMP/tee-public-result.json"
+          {
+            echo '### Public TEE release'
+            echo '```json'
+            cat "$RUNNER_TEMP/tee-public-result.json"
+            echo '```'
+            if [[ -n $PUBLIC_BASE_URL ]]; then
+              path=$(jq -r .discoveryPath "$RUNNER_TEMP/tee-public-result.json")
+              echo "Discovery: ${PUBLIC_BASE_URL%/}/$path"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

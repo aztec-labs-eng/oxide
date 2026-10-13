@@ -1,9 +1,9 @@
 # Build context = repo root.
 #
-# PREREQUISITE: build from a bootstrapped tree (noir-projects refund circuit targets must exist;
-# they are compile-time JSON imports of @oxide/refund-proof).
+# PREREQUISITE: run deployer/bash/relayer/prepare-relayer-image.sh (the refund circuit targets are
+# compile-time JSON imports of @oxide/refund-proof).
 #
-# Public operator image: `docker run <image> run --deployment-env-manifest ... --read-l1-rpc ...` (see
+# Public operator image: `docker run <image> run --bridge-receipt ... --read-l1-rpc ...` (see
 # yarn-project/oxide-relayer/README.md). Relayer state defaults to /data/oxide-relayer-{portal}.sqlite3;
 # operators mount /data to persist it.
 
@@ -32,17 +32,24 @@ COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml y
 COPY yarn-project/account-service/package.json /repo/yarn-project/account-service/package.json
 COPY yarn-project/deploy-lib/package.json /repo/yarn-project/deploy-lib/package.json
 COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
+COPY yarn-project/experiments/package.json /repo/yarn-project/experiments/package.json
+COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
+COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/package.json
 COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json
-COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
+COPY yarn-project/noir-contracts.js/package.json /repo/yarn-project/noir-contracts.js/package.json
+COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
+COPY yarn-project/oxide-lib/package.json /repo/yarn-project/oxide-lib/package.json
+COPY yarn-project/oxide-relayer/package.json /repo/yarn-project/oxide-relayer/package.json
+COPY yarn-project/refund-proof/package.json /repo/yarn-project/refund-proof/package.json
 COPY yarn-project/resolver-lib/package.json /repo/yarn-project/resolver-lib/package.json
 COPY yarn-project/resolver-proof/package.json /repo/yarn-project/resolver-proof/package.json
 COPY yarn-project/resolver-service/package.json /repo/yarn-project/resolver-service/package.json
-COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
 COPY yarn-project/snapshot-service/package.json /repo/yarn-project/snapshot-service/package.json
 COPY yarn-project/tee-enclave/package.json /repo/yarn-project/tee-enclave/package.json
 COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
 COPY yarn-project/tee-registrar/package.json /repo/yarn-project/tee-registrar/package.json
 COPY yarn-project/tee-router/package.json /repo/yarn-project/tee-router/package.json
+COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
 COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/package.json
 
 # Full source for the relayer's build graph only.
@@ -67,7 +74,7 @@ RUN cd yarn-project && \
     yarn install --immutable && \
     yarn workspace @oxide/telemetry build && \
     yarn workspace @oxide/oxide-lib build && \
-    yarn workspace @oxide/l1-contracts build && \
+    yarn workspace @oxide/l1-contracts build:release && \
     yarn workspace @oxide/refund-proof build && \
     (cd noir-contracts.js && ../node_modules/.bin/tsc -p tsconfig.json) && \
     yarn workspace @oxide/oxide-client build && \
@@ -91,7 +98,8 @@ COPY --from=builder /repo/yarn-project /repo/yarn-project
 RUN mkdir /data
 VOLUME /data
 
-# The release workflow sets these; other builds keep the defaults.
+# Formal release builds set these. Environment deployment builds intentionally keep the stable defaults so
+# commit provenance does not change otherwise identical runtime bytes; their ECR tags and receipts record it.
 ARG OXIDE_RELAYER_VERSION=dev
 ARG GIT_SHA=unknown
 ENV OXIDE_RELAYER_VERSION=${OXIDE_RELAYER_VERSION}

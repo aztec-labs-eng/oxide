@@ -1,0 +1,16 @@
+{
+  "name": "oxide-poc",
+  "private": true,
+  "packageManager": "yarn@4.5.2",
+  "workspaces": [
+    "deployer"
+  ],
+  "scripts": {
+    "deploy:build": "yarn workspace @oxide/deployer build",
+    "deploy:test": "yarn workspace @oxide/deployer test",
+    "deploy": "node deployer/dist/cli.js"
+  },
+  "devDependencies": {
+    "etherplan": "github:randyquaye/etherplan#v0.1.2-beta"
+  }
+}

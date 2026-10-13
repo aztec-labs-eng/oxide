@@ -1,4 +1,4 @@
-name: ci-noir
+name: CI - Noir
 
 on:
   pull_request:

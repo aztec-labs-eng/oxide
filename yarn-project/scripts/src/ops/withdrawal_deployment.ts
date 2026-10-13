@@ -1,9 +1,10 @@
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 
-import type { VersionState } from '@oxide/deploy-lib/state.js';
+import * as env from '@oxide/deploy-lib/env.js';
 import { PlainWithdrawalExecutorAbi } from '@oxide/l1-contracts/artifacts.js';
 
+/** The L1 and L2 contracts a plain withdrawal spans. */
 export interface WithdrawalDeployment {
   portal: EthAddress;
   token: EthAddress;
@@ -11,23 +12,17 @@ export interface WithdrawalDeployment {
   executor: EthAddress;
 }
 
-export async function loadWithdrawalDeployment(
-  state: Pick<VersionState, 'getPortal' | 'getL2Token' | 'getPlainWithdrawalExecutor' | 'token'>,
-): Promise<WithdrawalDeployment> {
-  const [portal, l2Token, executor, token] = await Promise.all([
-    state.getPortal(),
-    state.getL2Token(),
-    state.getPlainWithdrawalExecutor(),
-    state.token(),
-  ]);
-  if (!portal || !l2Token || !executor) {
-    throw new Error('the selected deployment version has no complete withdrawal tuple.');
-  }
+/**
+ * The tuple `scripts/.env` names: `PORTAL_ADDRESS`, `TOKEN_ADDRESS`, `L2_TOKEN_ADDRESS` and
+ * `PLAIN_WITHDRAWAL_EXECUTOR_ADDRESS`, copied from the environment's published manifest entry. A missing variable
+ * fails here, by name, before any L1 or L2 client is built.
+ */
+export function loadWithdrawalDeployment(): WithdrawalDeployment {
   return {
-    portal: EthAddress.fromString(portal),
-    token: EthAddress.fromString(token),
-    l2Token: AztecAddress.fromStringUnsafe(l2Token),
-    executor: EthAddress.fromString(executor),
+    portal: EthAddress.fromString(env.portalAddress()),
+    token: EthAddress.fromString(env.tokenAddress()),
+    l2Token: env.l2TokenAddress(),
+    executor: EthAddress.fromString(env.plainWithdrawalExecutorAddress()),
   };
 }
 

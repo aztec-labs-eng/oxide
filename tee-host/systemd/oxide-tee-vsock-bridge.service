@@ -1,0 +1,10 @@
+[Unit]
+Description=Oxide TEE loopback to VSOCK bridge
+BindsTo=oxide-tee-enclave.service
+After=oxide-tee-enclave.service
+
+[Service]
+Type=simple
+ExecStart=/opt/oxide/bin/boot-tee bridge
+TimeoutStopSec=15
+Restart=no

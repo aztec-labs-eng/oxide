@@ -3,19 +3,23 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "main": "./dest/registrar_handler.js",
   "scripts": {
     "build": "rm -rf dest && tsc -p tsconfig.json",
-    "lint": "../node_modules/.bin/eslint --cache ./src",
-    "lint:fix": "../node_modules/.bin/eslint --cache --fix ./src",
-    "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --passWithNoTests"
+    "test": "node --test dest/*.test.js"
   },
   "dependencies": {
     "@aws-sdk/client-auto-scaling": "^3.1045.0",
     "@aws-sdk/client-dynamodb": "^3.1045.0",
     "@aws-sdk/client-ec2": "^3.1045.0",
-    "@aws-sdk/client-servicediscovery": "^3.1045.0",
-    "@oxide/deploy-lib": "workspace:^"
+    "@aws-sdk/client-s3": "^3.1045.0",
+    "@aws-sdk/client-sqs": "^3.1045.0",
+    "@aztec/aztec.js": "5.2.0",
+    "@aztec/foundation": "5.2.0",
+    "@aztec/stdlib": "5.2.0",
+    "@aztec/wallets": "5.2.0",
+    "@oxide/oxide-lib": "workspace:^",
+    "@oxide/tee-router": "workspace:^",
+    "viem": "npm:@aztec/viem@2.38.2"
   },
   "devDependencies": {
     "@types/node": "^22.15.17",

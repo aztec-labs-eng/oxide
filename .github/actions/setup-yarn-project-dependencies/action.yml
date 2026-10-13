@@ -1,0 +1,31 @@
+name: Set up yarn-project dependencies
+description: Restore the Yarn workspace dependency tree used by deployment probes.
+
+inputs:
+  cache-scope:
+    description: Runner image or self-hosted runner group; keeps native modules on compatible machines.
+    default: ubuntu-24.04
+
+outputs:
+  cache-hit:
+    description: Whether the exact dependency tree was restored.
+    value: ${{ steps.cache.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - name: Restore yarn-project dependencies
+      id: cache
+      uses: actions/cache@v4
+      with:
+        path: |
+          yarn-project/node_modules
+          yarn-project/*/node_modules
+          yarn-project/.yarn/install-state.gz
+        key: deploy-yarn-project-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache-scope }}-node24-${{ hashFiles('yarn-project/yarn.lock', 'yarn-project/.yarnrc.yml', 'yarn-project/package.json', 'yarn-project/*/package.json', '.github/actions/setup-yarn-project-dependencies/action.yml') }}
+
+    - name: Install yarn-project dependencies
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: yarn-project
+      run: corepack yarn install --immutable

@@ -1,0 +1,79 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+
+install -d -m 0700 /etc/oxide /var/lib/oxide /var/lib/oxide/artifacts
+printf '%s' '${descriptor_base64}' | base64 -d > /etc/oxide/tee-release.json
+chmod 0600 /etc/oxide/tee-release.json
+
+staging_dir=$(mktemp -d /var/lib/oxide/bootstrap.XXXXXX)
+trap 'rm -rf "$staging_dir"' EXIT
+
+# Use only software already in the stable AMI. Verify the host record and both
+# bundles before installing or running any published code.
+node - "$staging_dir" <<'NODE'
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { spawnSync } = require('node:child_process');
+
+const descriptor = JSON.parse(fs.readFileSync('/etc/oxide/tee-release.json', 'utf8'));
+const staging = process.argv[2];
+
+function fetchAndVerify(label, object, filename) {
+  const output = path.join(staging, filename);
+  const result = spawnSync('aws', [
+    's3api', 'get-object', '--bucket', descriptor.catalogBucket, '--key', object.path,
+    '--region', descriptor.awsRegion,
+    '--no-cli-pager', output,
+  ], { stdio: ['ignore', 'ignore', 'inherit'] });
+  if (result.error || result.status !== 0) {
+    throw new Error(label + ' download failed');
+  }
+
+  const digest = crypto.createHash('sha256');
+  const buffer = Buffer.alloc(1024 * 1024);
+  const fd = fs.openSync(output, 'r');
+  try {
+    let bytes;
+    while ((bytes = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) {
+      digest.update(buffer.subarray(0, bytes));
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  if (digest.digest('hex') !== object.sha256) {
+    throw new Error(label + ' SHA256 mismatch');
+  }
+}
+
+fetchAndVerify('host release', descriptor.hostRelease, 'host-release.json');
+const host = JSON.parse(fs.readFileSync(path.join(staging, 'host-release.json'), 'utf8'));
+if (host.hostReleaseId !== descriptor.releaseId) {
+  throw new Error('host release identity mismatch');
+}
+fetchAndVerify('host runtime', host.hostRuntimeBundle, 'host-runtime.tar.gz');
+fetchAndVerify('proxy', host.proxyBundle, 'proxy.bundle');
+NODE
+
+install -m 0600 "$staging_dir/host-release.json" /etc/oxide/host-release.json
+install -d -m 0700 "$staging_dir/runtime"
+install -d -m 0755 /opt/oxide/bin
+tar --no-same-owner --no-same-permissions -xzf "$staging_dir/host-runtime.tar.gz" -C "$staging_dir/runtime"
+test -f "$staging_dir/runtime/bin/boot-tee"
+test ! -L "$staging_dir/runtime/bin/boot-tee"
+test -f "$staging_dir/runtime/systemd/oxide-tee-host.service"
+test ! -L "$staging_dir/runtime/systemd/oxide-tee-host.service"
+
+install -m 0755 "$staging_dir/runtime/bin/boot-tee" /opt/oxide/bin/boot-tee
+for unit in "$staging_dir/runtime/systemd/"oxide-tee-*.service; do
+  test -f "$unit"
+  test ! -L "$unit"
+  install -m 0644 "$unit" "/etc/systemd/system/$(basename "$unit")"
+done
+install -m 0600 "$staging_dir/proxy.bundle" /var/lib/oxide/artifacts/proxy.bundle
+
+systemctl daemon-reload
+# Every service start reruns boot-tee's host, EIF, and proxy verification.
+# Enable only after both bundle hashes and the runtime layout verify.
+systemctl enable --now oxide-tee-host.service

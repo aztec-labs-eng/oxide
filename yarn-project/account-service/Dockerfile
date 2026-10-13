@@ -22,23 +22,27 @@ RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 # Yarn workspace skeleton — every workspace's package.json must be visible so
 # `yarn install --immutable` resolves the same graph the lockfile was built from.
 COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml yarn-project/tsconfig.base.json /repo/yarn-project/
+COPY yarn-project/account-service/package.json /repo/yarn-project/account-service/package.json
 COPY yarn-project/deploy-lib/package.json /repo/yarn-project/deploy-lib/package.json
 COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
+COPY yarn-project/experiments/package.json /repo/yarn-project/experiments/package.json
+COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
+COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/package.json
 COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json
 COPY yarn-project/noir-contracts.js/package.json /repo/yarn-project/noir-contracts.js/package.json
 COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
+COPY yarn-project/oxide-lib/package.json /repo/yarn-project/oxide-lib/package.json
 COPY yarn-project/oxide-relayer/package.json /repo/yarn-project/oxide-relayer/package.json
-COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
 COPY yarn-project/refund-proof/package.json /repo/yarn-project/refund-proof/package.json
 COPY yarn-project/resolver-lib/package.json /repo/yarn-project/resolver-lib/package.json
 COPY yarn-project/resolver-proof/package.json /repo/yarn-project/resolver-proof/package.json
 COPY yarn-project/resolver-service/package.json /repo/yarn-project/resolver-service/package.json
-COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
 COPY yarn-project/snapshot-service/package.json /repo/yarn-project/snapshot-service/package.json
 COPY yarn-project/tee-enclave/package.json /repo/yarn-project/tee-enclave/package.json
 COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
 COPY yarn-project/tee-registrar/package.json /repo/yarn-project/tee-registrar/package.json
 COPY yarn-project/tee-router/package.json /repo/yarn-project/tee-router/package.json
+COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
 COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/package.json
 
 # Full source for the build graph only.
@@ -50,7 +54,7 @@ COPY yarn-project/account-service /repo/yarn-project/account-service
 RUN cd yarn-project && \
     yarn install --immutable && \
     yarn workspace @oxide/oxide-lib build && \
-    yarn workspace @oxide/l1-contracts build && \
+    yarn workspace @oxide/l1-contracts build:release && \
     yarn workspace @oxide/account-service build && \
     yarn workspaces focus @oxide/account-service --production
 

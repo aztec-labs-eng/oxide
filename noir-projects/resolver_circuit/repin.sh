@@ -26,7 +26,7 @@ PINNED_VERIFIER="$ROOT/l1-contracts/src/pinned/PinnedResolverVerifier.sol"
 # bb comes from @oxide/resolver-proof's @aztec/bb.js dependency — the version that proves at runtime — so a pin
 # that passes `--check` is guaranteed to match the prover. bb.js's exports map hides package.json, so resolve the
 # main entry and walk up to the package dir.
-BB_DIR="$(node -e "
+BB_DIR="${OXIDE_RESOLVER_BB_DIR:-$(node -e "
   const path = require('node:path');
   let dir = path.dirname(require.resolve('@aztec/bb.js', { paths: ['$ROOT/yarn-project/resolver-proof'] }));
   while (path.basename(path.dirname(dir)) + '/' + path.basename(dir) !== '@aztec/bb.js') {
@@ -35,12 +35,17 @@ BB_DIR="$(node -e "
     dir = up;
   }
   console.log(dir);
-" 2>/dev/null || true)"
+" 2>/dev/null || true)}"
 [ -n "$BB_DIR" ] || {
   echo "cannot resolve @aztec/bb.js from yarn-project/resolver-proof; run 'yarn install' in yarn-project/ first" >&2
   exit 1
 }
 BB_VERSION="$(node -p "JSON.parse(require('node:fs').readFileSync('$BB_DIR/package.json', 'utf8')).version")"
+EXPECTED_BB_VERSION="$(node -p "JSON.parse(require('node:fs').readFileSync('$ROOT/yarn-project/resolver-proof/package.json', 'utf8')).dependencies['@aztec/bb.js']")"
+[ "$BB_VERSION" = "$EXPECTED_BB_VERSION" ] || {
+  echo "@aztec/bb.js $BB_VERSION does not match @oxide/resolver-proof's $EXPECTED_BB_VERSION pin" >&2
+  exit 1
+}
 bb() { node --no-warnings "$BB_DIR/dest/node/bin/index.js" "$@"; }
 
 # ultra_honk + keccak Fiat-Shamir, zk on — must match resolver-proof's EVM proof settings and the flags

@@ -1,0 +1,120 @@
+name: Build TEE host release
+
+on:
+  workflow_call:
+    outputs:
+      ref:
+        value: ${{ jobs.release.outputs.ref }}
+      pcr0_approved:
+        description: Whether the Portal already approves this release's PCR0
+        value: ${{ jobs.release.outputs.pcr0_approved }}
+    inputs:
+      environment:
+        required: true
+        type: string
+      bridge_receipt_reference:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment whose release bucket, region and L1 RPC this release uses
+        required: true
+        type: environment
+      bridge_receipt_reference:
+        description: Bridge receipt {path,sha256} from the bridge deployment
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  release:
+    outputs:
+      ref: ${{ steps.receipt.outputs.ref }}
+      pcr0_approved: ${{ steps.approval.outputs.pcr0_approved }}
+    runs-on: [self-hosted, linux, x64, gantry-oxide-builder]
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      BRIDGE_RECEIPT_REFERENCE: ${{ inputs.bridge_receipt_reference }}
+      EXPECTED_DOCKER_VERSION: '29.8.2'
+      EXPECTED_BUILDX_VERSION: 'v0.36.1'
+      EXPECTED_BUILDKIT_VERSION: '0.32.2'
+      EXPECTED_NITRO_CLI_VERSION: '1.5.0'
+      EXPECTED_NITRO_BLOBS_SHA256: '9f2473748e0c953194d30d7a2708887875ac58ba1918406353b405909485772e'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.7.1
+
+      - name: Select the AWS region of the environment
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 21600
+
+      - name: Install deployment tools
+        uses: ./.github/actions/setup-deployment-tools
+        with:
+          cache-scope: gantry-oxide-builder
+
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
+
+      - name: Load deployment settings
+        run: node deployer/dist/cli.js load_aws_params --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET L1_RPC_URL IMAGE_BUILD_CACHE_REPOSITORY
+
+      - uses: aws-actions/amazon-ecr-login@v2
+      - uses: docker/setup-buildx-action@v3
+        with:
+          version: v0.36.1
+          driver-opts: image=moby/buildkit:v0.32.2
+
+      - name: Check bridge receipt and Portal
+        run: bash deployer/bash/tee/tee_release_prepare.sh
+
+      - name: Build and compare release artifacts
+        id: identity
+        run: bash deployer/bash/tee/tee_release_build.sh
+
+      - name: Publish release artifacts
+        run: bash deployer/bash/tee/tee_release_publish.sh
+
+      - name: Publish host release and simulate approval
+        id: approval
+        run: |
+          bash deployer/bash/tee/tee_release_finish.sh
+          echo "pcr0_approved=$(jq -r '.status == "alreadyApproved"' dist/tee-release/approval-simulation.json)" \
+            >> "$GITHUB_OUTPUT"
+
+      - name: Export host release receipt
+        id: receipt
+        run: bash deployer/bash/shared/write_ref_output.sh dist/tee-release/host-ref.json ref
+
+      - name: Save host release evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: tee-release-${{ steps.identity.outputs.enclave_id }}-${{ github.sha }}
+          path: |
+            dist/tee-release/*.json
+          if-no-files-found: error

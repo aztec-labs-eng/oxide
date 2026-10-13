@@ -1,4 +1,4 @@
-name: ci-format
+name: CI - Format
 
 # Mirrors `./bootstrap.sh format --check`, but split per-toolchain so each job
 # only pays for the dependency it needs (aztec-forge / aztec-nargo / yarn) and

@@ -1,168 +1,139 @@
-import type { HttpInstanceSummary, ServiceDiscoveryClient } from '@aws-sdk/client-servicediscovery';
-import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { type AttributeValue, type DynamoDBClient, ScanCommand } from '@aws-sdk/client-dynamodb';
+import assert from 'node:assert/strict';
+import test from 'node:test';
 
-import { ATTR_DRAINING, ATTR_TEE_ADDRESS, TargetRegistry } from './target_registry.js';
+import { TargetRegistry } from './target_registry.js';
 
-const ADDRESS = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
-const OTHER = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
-const INTERVAL_MS = 10_000;
+const A = `0x${'a'.repeat(40)}`;
+const B = `0x${'b'.repeat(40)}`;
+const GEN_A = '11111111-1111-4111-8111-111111111111';
+const GEN_B = '22222222-2222-4222-8222-222222222222';
 
-function instance(
-  teeAddress: string,
-  { ip = '10.0.0.1', port = '8080', healthy = true, draining = false } = {},
-): HttpInstanceSummary {
+function item(address: string, generation: string, leaseEnd: number, status = 'READY', drainEnd?: number) {
+  const value: Record<string, AttributeValue> = {
+    TeeAddress: { S: address },
+    InstanceId: { S: 'i-123abc' },
+    BootGeneration: { S: generation },
+    ReleaseId: { S: 'release-one' },
+    Ip: { S: '10.82.20.5' },
+    Port: { N: '3000' },
+    Status: { S: status },
+    LeaseExpiresAt: { N: String(leaseEnd) },
+  };
+  if (drainEnd !== undefined) value.DrainDeadlineAt = { N: String(drainEnd) };
+  return value;
+}
+
+class FakeDynamo {
+  items: Record<string, AttributeValue>[] = [];
+  fail = false;
+  failOnSecondPage = false;
+  pages?: Record<string, AttributeValue>[][];
+  commands: ScanCommand[] = [];
+  async send(command: ScanCommand) {
+    this.commands.push(command);
+    if (this.fail) throw new Error('DynamoDB unavailable');
+    if (this.pages) {
+      const second = command.input.ExclusiveStartKey !== undefined;
+      if (second && this.failOnSecondPage) throw new Error('second page unavailable');
+      return {
+        Items: this.pages[second ? 1 : 0],
+        LastEvaluatedKey: second ? undefined : { TeeAddress: { S: 'next' } },
+      };
+    }
+    return { Items: this.items };
+  }
+}
+
+function setup() {
+  let now = 1_000_000;
+  const db = new FakeDynamo();
+  const registry = new TargetRegistry(db as unknown as DynamoDBClient, 'registry', 1_000, 3_000, undefined, () => now);
   return {
-    InstanceId: teeAddress,
-    HealthStatus: healthy ? 'HEALTHY' : 'UNHEALTHY',
-    Attributes: {
-      [ATTR_TEE_ADDRESS]: teeAddress,
-      AWS_INSTANCE_IPV4: ip,
-      AWS_INSTANCE_PORT: port,
-      ...(draining ? { [ATTR_DRAINING]: 'true' } : {}),
+    db,
+    registry,
+    advance(ms: number) {
+      now += ms;
     },
+    now: () => now,
   };
 }
 
-/** Answers each DiscoverInstances with `replies[n]`, holding at the last entry, and counts calls. */
-class FakeCloudMap {
-  calls = 0;
-
-  constructor(private readonly replies: (HttpInstanceSummary[] | Error | Promise<HttpInstanceSummary[]>)[]) {}
-
-  send(): Promise<{ Instances: HttpInstanceSummary[] }> {
-    const reply = this.replies[Math.min(this.calls++, this.replies.length - 1)];
-    if (reply instanceof Error) {
-      return Promise.reject(reply);
-    }
-    return Promise.resolve(reply).then(Instances => ({ Instances }));
-  }
-}
-
-const registries: TargetRegistry[] = [];
-
-function registryOver(replies: (HttpInstanceSummary[] | Error | Promise<HttpInstanceSummary[]>)[]): {
-  registry: TargetRegistry;
-  fake: FakeCloudMap;
-} {
-  const fake = new FakeCloudMap(replies);
-  const registry = new TargetRegistry(fake as unknown as ServiceDiscoveryClient, 'ns', 'svc', INTERVAL_MS);
-  registries.push(registry);
-  return { registry, fake };
-}
-
-// Fake timers for every test, so the poll only advances where a test says so and no scheduled tick
-// outlives the case that created it. Failure paths log by design; keep the suite output readable.
-beforeEach(() => {
-  jest.useFakeTimers();
-  jest.spyOn(console, 'error').mockImplementation(() => {});
-  jest.spyOn(console, 'log').mockImplementation(() => {});
+test('dead enclave stops routing when its lease expires even without a successful poll', async () => {
+  const f = setup();
+  f.db.items = [item(A, GEN_A, f.now() + 2_000)];
+  await f.registry.refresh();
+  assert.equal(f.registry.routable().length, 1);
+  f.db.fail = true;
+  await assert.rejects(f.registry.refresh());
+  f.advance(2_000);
+  assert.deepEqual(f.registry.routable(), []);
+  assert.equal(f.registry.resolve(A), undefined);
 });
 
-afterEach(() => {
-  while (registries.length > 0) {
-    registries.pop()!.stop();
-  }
-  jest.useRealTimers();
-  jest.restoreAllMocks();
+test('restart at the same IP replaces the identity rather than routing a pinned old key', async () => {
+  const f = setup();
+  f.db.items = [item(A, GEN_A, f.now() + 30_000)];
+  await f.registry.refresh();
+  f.db.items = [item(B, GEN_B, f.now() + 30_000)];
+  await f.registry.refresh();
+  assert.equal(f.registry.resolve(A), undefined);
+  assert.equal(f.registry.resolve(B)?.ip, '10.82.20.5');
+  assert.deepEqual(
+    f.registry.routable().map(t => t.teeAddress),
+    [B],
+  );
 });
 
-describe('TargetRegistry', () => {
-  it('drops instances that lack an identity, an address or a usable port', async () => {
-    const { registry } = registryOver([
-      [
-        instance(ADDRESS),
-        { InstanceId: 'no-attrs', HealthStatus: 'HEALTHY' },
-        instance(OTHER, { ip: '' }),
-        instance(OTHER, { port: 'not-a-number' }),
-        instance(OTHER, { port: '0' }),
-        { InstanceId: 'no-identity', HealthStatus: 'HEALTHY', Attributes: { AWS_INSTANCE_IPV4: '10.0.0.9' } },
-      ],
-    ]);
-    await registry.start();
+test('missed polls cannot keep a stale fleet view routable', async () => {
+  const f = setup();
+  f.db.items = [item(A, GEN_A, f.now() + 30_000)];
+  await f.registry.refresh();
+  f.db.fail = true;
+  f.advance(2_999);
+  assert.equal(f.registry.ready(), true);
+  f.advance(1);
+  assert.equal(f.registry.ready(), false);
+  assert.deepEqual(f.registry.routable(), []);
+  assert.equal(f.registry.resolve(A), undefined);
+  f.db.fail = false;
+  await f.registry.refresh();
+  assert.equal(f.registry.ready(), true);
+});
 
-    expect(registry.all()).toEqual([
-      { teeAddress: ADDRESS, ip: '10.0.0.1', port: 8080, healthy: true, draining: false },
-    ]);
-  });
+test('draining excludes new attestation but serves pinned calls until deadline and live lease', async () => {
+  const f = setup();
+  f.db.items = [item(A, GEN_A, f.now() + 10_000, 'DRAINING', f.now() + 5_000)];
+  await f.registry.refresh();
+  assert.deepEqual(f.registry.routable(), []);
+  assert.equal(f.registry.resolve(A)?.teeAddress, A);
+  f.advance(5_000);
+  assert.equal(f.registry.resolve(A), undefined);
+  f.db.items = [item(A, GEN_A, f.now() + 1_000, 'DRAINING', f.now() + 10_000)];
+  await f.registry.refresh();
+  f.advance(1_000);
+  assert.equal(f.registry.resolve(A), undefined);
+});
 
-  it('keeps a draining enclave resolvable by identity but out of the selection pool', async () => {
-    const { registry } = registryOver([[instance(ADDRESS, { draining: true }), instance(OTHER)]]);
-    await registry.start();
+test('partial, malformed, and expired DynamoDB rows never enter the fleet', async () => {
+  const f = setup();
+  f.db.items = [item(A, GEN_A, f.now() - 1), { TeeAddress: { S: B } }, item(B, GEN_B, f.now() + 10_000, 'DRAINING')];
+  await f.registry.refresh();
+  assert.deepEqual(f.registry.all(), []);
+  assert.equal(f.db.commands[0]?.input.ConsistentRead, true);
+});
 
-    expect(registry.routable().map(t => t.teeAddress)).toEqual([OTHER]);
-    expect(registry.resolve(ADDRESS)).toMatchObject({ teeAddress: ADDRESS, draining: true });
-  });
-
-  it('keeps an unhealthy enclave out of the selection pool', async () => {
-    const { registry } = registryOver([[instance(ADDRESS, { healthy: false })]]);
-    await registry.start();
-
-    expect(registry.routable()).toEqual([]);
-    expect(registry.resolve(ADDRESS)).toMatchObject({ healthy: false });
-  });
-
-  it('resolves an identity regardless of the case it is asked for in', async () => {
-    const { registry } = registryOver([[instance(ADDRESS)]]);
-    await registry.start();
-
-    expect(registry.resolve(ADDRESS.toUpperCase())).toMatchObject({ teeAddress: ADDRESS });
-  });
-
-  it('answers reads from the snapshot, so no request can trigger a DiscoverInstances call', async () => {
-    const { registry, fake } = registryOver([[instance(ADDRESS)]]);
-    await registry.start();
-
-    for (let i = 0; i < 50; i++) {
-      registry.all();
-      registry.routable();
-      registry.resolve(OTHER); // a miss costs nothing either
-    }
-    expect(fake.calls).toBe(1);
-  });
-
-  it('reports an identity it has not polled yet as unknown rather than re-reading', async () => {
-    const { registry, fake } = registryOver([[]]);
-    await registry.start();
-
-    expect(registry.resolve(ADDRESS)).toBeUndefined();
-    expect(fake.calls).toBe(1);
-  });
-
-  it('is unready until a fetch succeeds, and stays ready afterwards', async () => {
-    const { registry } = registryOver([new Error('throttled'), [instance(ADDRESS)]]);
-    expect(registry.ready()).toBe(false);
-
-    await registry.start();
-    expect(registry.ready()).toBe(false);
-
-    await jest.advanceTimersByTimeAsync(INTERVAL_MS);
-    expect(registry.ready()).toBe(true);
-    expect(registry.routable()).toHaveLength(1);
-  });
-
-  it('keeps the last good snapshot, and stays ready, when a later poll fails', async () => {
-    const { registry, fake } = registryOver([[instance(ADDRESS)], new Error('throttled')]);
-    await registry.start();
-
-    await jest.advanceTimersByTimeAsync(INTERVAL_MS);
-    expect(fake.calls).toBe(2);
-
-    expect(registry.all().map(t => t.teeAddress)).toEqual([ADDRESS]);
-    expect(registry.ready()).toBe(true);
-  });
-
-  it('does not overlap polls when a fetch outlives the interval', async () => {
-    let release: (instances: HttpInstanceSummary[]) => void = () => {};
-    const slow = new Promise<HttpInstanceSummary[]>(resolve => (release = resolve));
-    const { registry, fake } = registryOver([slow, [instance(ADDRESS)]]);
-
-    const started = registry.start();
-    await jest.advanceTimersByTimeAsync(INTERVAL_MS * 3);
-    expect(fake.calls).toBe(1);
-
-    release([]);
-    await started;
-    await jest.advanceTimersByTimeAsync(INTERVAL_MS);
-    expect(fake.calls).toBe(2);
-  });
+test('a failed later scan page cannot publish a partial fleet', async () => {
+  const f = setup();
+  f.db.items = [item(A, GEN_A, f.now() + 30_000)];
+  await f.registry.refresh();
+  f.db.pages = [[item(B, GEN_B, f.now() + 30_000)], []];
+  f.db.failOnSecondPage = true;
+  await assert.rejects(f.registry.refresh());
+  assert.deepEqual(
+    f.registry.routable().map(target => target.teeAddress),
+    [A],
+  );
+  f.advance(3_000);
+  assert.deepEqual(f.registry.routable(), []);
 });

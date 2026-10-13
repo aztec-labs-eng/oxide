@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+[[ $# -eq 4 ]] || {
+  echo 'usage: bootstrap_resolver_foundation VAR_FILE BACKEND_FILE OUTPUT_JSON RUNTIME_VARS_JSON' >&2
+  exit 2
+}
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)
+source "$root/deployer/bash/lib/resolver_common.sh"
+resolver_load_namespace
+var_file=$(realpath "$1")
+backend_file=$(realpath "$2")
+output_file=$3
+runtime_vars=$(realpath "$4")
+project="$root/infra/resolver/foundation"
+umask 077
+tf_data_dir=$(mktemp -d)
+plan=$(mktemp)
+trap 'rm -rf -- "$tf_data_dir"; rm -f -- "$plan"' EXIT
+export TF_DATA_DIR="$tf_data_dir"
+
+terraform -chdir="$project" fmt -check
+terraform -chdir="$project" init -reconfigure -input=false \
+  -backend-config="$backend_file" -backend-config="key=$resolver_foundation_state_key"
+terraform -chdir="$project" validate
+if terraform -chdir="$project" output -json > "$output_file" 2>/dev/null && \
+  jq -e --arg environment "$TARGET_ENVIRONMENT" --arg id "$OPERATOR_ID" \
+    '.environment.value == $environment and .operator_id.value == $id and
+      .bootstrap_instance_id.value == null and .secret_arns.value["db-app"]' \
+    "$output_file" >/dev/null; then
+  if node "$root/deployer/dist/cli.js" check_resolver_bootstrap "$output_file" && \
+    node "$root/deployer/dist/cli.js" verify_operator_bootstrap \
+      "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$OPERATOR_ID" "$output_file" \
+      > "$(dirname "$output_file")/bootstrap-ref.json"; then
+    echo 'Resolver foundation is already bootstrapped'
+    exit 0
+  fi
+fi
+terraform -chdir="$project" plan -input=false -var-file="$var_file" \
+  -var="environment=$TARGET_ENVIRONMENT" -var="operator_id=$OPERATOR_ID" \
+  -var='bootstrap_enabled=true' -out="$plan"
+if [[ -n ${NAMES_PLAN_DIR:-} && -n ${NAMES_RELEASE_BUCKET:-} ]]; then
+  mkdir -p "$NAMES_PLAN_DIR"
+  cp "$plan" "$NAMES_PLAN_DIR/foundation-bootstrap.tfplan"
+  node "$root/deployer/dist/cli.js" publish_names_plan "$plan" "$NAMES_RELEASE_BUCKET" \
+    "$TARGET_ENVIRONMENT" operator "$OPERATOR_ID" foundation-bootstrap > "$NAMES_PLAN_DIR/foundation-bootstrap-plan-ref.json"
+fi
+terraform -chdir="$project" apply -input=false "$plan"
+mkdir -p "$(dirname "$output_file")"
+terraform -chdir="$project" output -json > "$output_file"
+node "$root/deployer/dist/cli.js" seed_aws_params "$TARGET_ENVIRONMENT" \
+  --unit "$OPERATOR_ID" --kind operator --secrets-only
+bootstrap_instance=$(jq -er '.bootstrap_instance_id.value' "$output_file")
+migration_command=$(bash "$root/deployer/bash/resolver/bootstrap_resolver_db.sh" "$output_file" "$runtime_vars")
+
+terraform -chdir="$project" plan -input=false -var-file="$var_file" \
+  -var="environment=$TARGET_ENVIRONMENT" -var="operator_id=$OPERATOR_ID" \
+  -var='bootstrap_enabled=false' -out="$plan"
+if [[ -n ${NAMES_PLAN_DIR:-} && -n ${NAMES_RELEASE_BUCKET:-} ]]; then
+  cp "$plan" "$NAMES_PLAN_DIR/foundation-retire.tfplan"
+  node "$root/deployer/dist/cli.js" publish_names_plan "$plan" "$NAMES_RELEASE_BUCKET" \
+    "$TARGET_ENVIRONMENT" operator "$OPERATOR_ID" foundation-retire > "$NAMES_PLAN_DIR/foundation-retire-plan-ref.json"
+fi
+terraform -chdir="$project" apply -input=false "$plan"
+terraform -chdir="$project" output -json > "$output_file"
+node "$root/deployer/dist/cli.js" check_resolver_bootstrap "$output_file"
+node "$root/deployer/dist/cli.js" publish_operator_bootstrap "$output_file" \
+  "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$OPERATOR_ID" \
+  "$bootstrap_instance" "$migration_command" > "$(dirname "$output_file")/bootstrap-ref.json"

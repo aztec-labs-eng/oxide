@@ -1,0 +1,228 @@
+name: Apply TEE infrastructure
+
+on:
+  workflow_call:
+    outputs:
+      ref:
+        value: ${{ jobs.apply.outputs.ref }}
+    inputs:
+      environment:
+        required: true
+        type: string
+      fleet_id:
+        required: true
+        type: string
+      bridge_reference:
+        required: false
+        type: string
+      host_reference:
+        required: false
+        type: string
+      registrar_reference:
+        required: false
+        type: string
+      router_reference:
+        required: false
+        type: string
+      stage:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: AWS environment for this fleet
+        required: true
+        type: environment
+      fleet_id:
+        description: Fleet ID, for example flt-v8
+        required: true
+        type: string
+      bridge_reference:
+        description: Bridge {path,sha256}; required for a first deployment of a release built here
+        required: false
+        type: string
+      host_reference:
+        description: Host {path,sha256}; required for a first deployment
+        required: false
+        type: string
+      registrar_reference:
+        description: Registrar {path,sha256}; required for a first deployment
+        required: false
+        type: string
+      router_reference:
+        description: Router {path,sha256}; required for a first deployment
+        required: false
+        type: string
+      stage:
+        description: Provision a fleet, verify and publish it, or update an existing fleet
+        required: true
+        type: choice
+        options:
+          - provision
+          - verify-publish
+          - update
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: tee-infra-${{ inputs.environment }}-${{ inputs.fleet_id }}
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    outputs:
+      ref: ${{ steps.receipt.outputs.ref }}
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: ${{ inputs.stage == 'provision' && 240 || 120 }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      UNIT_ID: ${{ inputs.fleet_id }}
+      TEE_FLEET_ID: ${{ inputs.fleet_id }}
+      TEE_BRIDGE_REFERENCE: ${{ inputs.bridge_reference }}
+      TEE_HOST_REFERENCE: ${{ inputs.host_reference }}
+      TEE_REGISTRAR_REFERENCE: ${{ inputs.registrar_reference }}
+      TEE_ROUTER_REFERENCE: ${{ inputs.router_reference }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Select the AWS region of the environment
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 21600
+
+      - name: Install deployment tools
+        uses: ./.github/actions/setup-deployment-tools
+
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
+
+      - name: Load deployment settings
+        run: >-
+          node deployer/dist/cli.js load_aws_params --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET
+          TEE_STATE_BUCKET ALERTS_TOPIC_ARN RELEASES_KMS_KEY_ARN
+
+      - name: Set up public sealed RPC probe dependencies
+        if: inputs.stage == 'verify-publish' || inputs.stage == 'update'
+        uses: ./.github/actions/setup-yarn-project-dependencies
+
+      - name: Build public sealed RPC probe
+        if: inputs.stage == 'verify-publish' || inputs.stage == 'update'
+        working-directory: yarn-project
+        run: |
+          corepack yarn workspace @oxide/oxide-lib build
+          corepack yarn workspace @oxide/telemetry build
+          corepack yarn workspace @oxide/tee-router build
+          corepack yarn workspace @oxide/tee-registrar build
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Apply TEE platform
+        if: inputs.stage == 'provision'
+        run: bash deployer/bash/tee/apply_tee.sh platform "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra"
+
+      - name: Check whether TEE services need bootstrap
+        id: services_state
+        if: inputs.stage == 'provision'
+        run: |
+          bootstrap_required=$(bash deployer/bash/tee/check_tee_services_bootstrap.sh \
+            "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra")
+          echo "bootstrap_required=$bootstrap_required" >> "$GITHUB_OUTPUT"
+
+      - name: Create TEE services and registrar secret
+        if: inputs.stage == 'provision' && steps.services_state.outputs.bootstrap_required == 'true'
+        run: bash deployer/bash/tee/apply_tee.sh services "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra" all 0
+
+      - name: Check whether the registrar L1 key needs generation
+        id: registrar_l1_key
+        if: inputs.stage == 'provision'
+        run: |
+          secret_arn=$(jq -er '.secret_arns.value["registrar/l1-private-key"]' "$RUNNER_TEMP/tee-infra/services-outputs.json")
+          error_file="$RUNNER_TEMP/registrar-l1-key-check.err"
+          if aws secretsmanager get-secret-value --secret-id "$secret_arn" --query VersionId --output text >/dev/null 2>"$error_file"; then
+            echo 'missing=false' >> "$GITHUB_OUTPUT"
+          elif grep -q 'ResourceNotFoundException' "$error_file"; then
+            echo 'missing=true' >> "$GITHUB_OUTPUT"
+          else
+            cat "$error_file" >&2
+            exit 1
+          fi
+
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.7.1
+        if: inputs.stage == 'provision' && steps.registrar_l1_key.outputs.missing == 'true'
+
+      - name: Seed registrar funded keys
+        if: inputs.stage == 'provision'
+        run: bash deployer/bash/tee/seed_registrar_funded_keys.sh "$RUNNER_TEMP/tee-infra/services-outputs.json"
+
+      - name: Restore Aztec toolchain for the registrar's L2 claim
+        if: inputs.stage == 'provision'
+        uses: ./.github/actions/setup-aztec-toolchain
+        with:
+          install-node: "false"
+
+      # The registrar signs L1 registrations and L2 token calls from keys the seeder just created. The environment's
+      # operations funder tops them up here, so the rollout does not wait for someone to fund them.
+      - name: Fund registrar keys from the operations funder
+        if: inputs.stage == 'provision'
+        run: |
+          set -euo pipefail
+          # The bridge names the L2; a fleet of imported releases has no bridge here and its host release names it.
+          printf '%s' "${TEE_BRIDGE_REFERENCE:-$TEE_HOST_REFERENCE}" | jq -e '{path, sha256}' > "$RUNNER_TEMP/tee-l2-ref.json"
+          source deployer/bash/shared/load_deploy_env.sh L1_RPC_URL AZTEC_NODE_API_KEY OPERATIONS_FUNDER_PRIVATE_KEY
+          eval "$(node deployer/dist/cli.js select_l2 "$ENCLAVE_RELEASE_BUCKET" "$RUNNER_TEMP/tee-l2-ref.json")"
+          export RELEASE_BUCKET=$ENCLAVE_RELEASE_BUCKET
+          outputs="$RUNNER_TEMP/tee-infra/services-outputs.json"
+          # The amounts depend on the environment's L1 chain; see deployer/src/tee/registrar_funding.ts.
+          node deployer/dist/cli.js fund_registrar \
+            "$(jq -er '.secret_arns.value["registrar/l1-private-key"]' "$outputs")" \
+            "$(jq -er '.secret_arns.value["registrar/operator"]' "$outputs")"
+
+      - name: Start TEE registrar
+        if: inputs.stage == 'provision'
+        run: bash deployer/bash/tee/apply_tee.sh services "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra" all 1
+
+      - name: Apply TEE host pool
+        if: inputs.stage == 'provision'
+        run: bash deployer/bash/tee/apply_tee.sh releases "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra"
+
+      - name: Verify and publish first fleet deployment
+        if: inputs.stage == 'verify-publish'
+        run: bash deployer/bash/tee/publish_verified_fleet.sh "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra"
+
+      - name: Apply selected component update and publish
+        if: inputs.stage == 'update'
+        run: bash deployer/bash/tee/update_tee_fleet.sh "$TEE_FLEET_ID" "$RUNNER_TEMP/tee-infra"
+
+      - name: Export verified fleet receipt
+        id: receipt
+        if: inputs.stage == 'verify-publish' || inputs.stage == 'update'
+        run: bash deployer/bash/shared/write_ref_output.sh "$RUNNER_TEMP/tee-infra/fleet-ref.json" ref
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tee-infra-${{ inputs.fleet_id }}-${{ inputs.stage }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/tee-infra/fleet-ref.json
+          if-no-files-found: ignore

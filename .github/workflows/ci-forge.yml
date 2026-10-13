@@ -1,4 +1,4 @@
-name: ci-forge
+name: CI - Forge
 
 # Two gates:
 #   1. `forge test -vvv` — correctness, no coverage instrumentation, all

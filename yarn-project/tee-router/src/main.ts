@@ -3,7 +3,6 @@ import { createLogger } from '@aztec/foundation/log';
 import { initTelemetry } from '@oxide/telemetry';
 
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { ServiceDiscoveryClient } from '@aws-sdk/client-servicediscovery';
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { createServer } from 'node:http';
 
@@ -16,11 +15,10 @@ import { TargetRegistry } from './target_registry.js';
 const log = createLogger('oxide:tee-router');
 
 const HTTP_PORT = intEnv('OXIDE_ROUTER_HTTP_PORT', 8080, 1, 65535);
-const NAMESPACE = requireEnv('OXIDE_ROUTER_CLOUDMAP_NAMESPACE');
-const SERVICE = requireEnv('OXIDE_ROUTER_CLOUDMAP_SERVICE');
-// How stale the fleet view can be. The fleet's drain settle (`deregisterSettleSeconds` in the deployment spec) must
-// outlast it, or a router can still hand out a host that has already begun terminating.
+const REGISTRY_TABLE = requireEnv('OXIDE_ROUTER_REGISTRY_TABLE');
 const DISCOVERY_INTERVAL_MS = intEnv('OXIDE_ROUTER_DISCOVERY_INTERVAL_MS', 10_000, 1000, 300_000);
+const MAX_VIEW_AGE_MS = intEnv('OXIDE_ROUTER_MAX_VIEW_AGE_MS', 25_000, 1000, 600_000);
+if (MAX_VIEW_AGE_MS < DISCOVERY_INTERVAL_MS) throw new Error('max registry view age must exceed poll interval');
 // Above the host proxy's 180s cap so the proxy times out first and its 502 flows through.
 const TIMEOUT_MS = intEnv('OXIDE_ROUTER_TIMEOUT_MS', 190_000, 1000, 600_000);
 // A terminated host's IP black-holes SYNs; fail fast instead of stalling until the kernel gives up.
@@ -44,7 +42,8 @@ const MB = 1024 * 1024;
 // is set and telemetry is a no-op. The collector inserts the deployment environment.
 const telemetryClient = await initTelemetry({ serviceName: 'oxide-tee-router' });
 
-const budget = new ByteBudget(new DynamoDBClient({}), IP_BUDGET_TABLE, IP_BUDGET_DEFAULT_MB * MB, IP_BUDGET_WINDOW_MS);
+const dynamodb = new DynamoDBClient({});
+const budget = new ByteBudget(dynamodb, IP_BUDGET_TABLE, IP_BUDGET_DEFAULT_MB * MB, IP_BUDGET_WINDOW_MS);
 
 const ssm = new SSMClient({});
 const refreshLimit = async (): Promise<void> => {
@@ -62,13 +61,7 @@ void refreshLimit();
 setInterval(() => void refreshLimit(), IP_BUDGET_REFRESH_MS).unref();
 
 const telemetry = new RouterTelemetry(telemetryClient);
-const registry = new TargetRegistry(
-  new ServiceDiscoveryClient({}),
-  NAMESPACE,
-  SERVICE,
-  DISCOVERY_INTERVAL_MS,
-  telemetry,
-);
+const registry = new TargetRegistry(dynamodb, REGISTRY_TABLE, DISCOVERY_INTERVAL_MS, MAX_VIEW_AGE_MS, telemetry);
 telemetry.observeFleet(registry);
 const router = new Router(registry, {
   timeoutMs: TIMEOUT_MS,
@@ -84,9 +77,10 @@ const server = createServer((req, res) => void router.handle(req, res));
 await registry.start();
 
 server.listen(HTTP_PORT, () => {
-  log.info(`listening on :${HTTP_PORT} → ${NAMESPACE}/${SERVICE}`, {
+  log.info(`listening on :${HTTP_PORT} → ${REGISTRY_TABLE}`, {
     routable: registry.routable().length,
     discoveryIntervalMs: DISCOVERY_INTERVAL_MS,
+    maxViewAgeMs: MAX_VIEW_AGE_MS,
   });
 });
 server.on('error', err => {

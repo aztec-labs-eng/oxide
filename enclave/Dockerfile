@@ -10,28 +10,20 @@
 #   3. runtime: slim image hosting the compiled JS, the NSM helper, and a socat
 #      bridge from VSOCK to TCP loopback. No KMS, no outbound network.
 
-# Debian snapshot for every apt install, so a rebuild resolves the same packages on any date.
-ARG DEBIAN_SNAPSHOT=20260928T000000Z
-
 # ---------- Stage 1: nsm-attest builder (Rust → static musl binary) ----------
-# Rust base image pinned by tag here (digest can be added the same way as the node
-# pin below — pull `rust:1.83-slim-bookworm`, copy the `Digest:` line, paste over
-# the tag). The toolchain channel is *also* pinned in enclave/nsm-attest/rust-toolchain.toml;
-# the tag is the floor and rustup may resolve to the toolchain file. Keep the two
-# in lockstep so `cargo` doesn't fetch an unexpected nightly mid-build.
+# The base image digest and the toolchain in rust-toolchain.toml are pinned.
+# Every apt-using stage shares the dated Debian snapshot in enclave/debian.sources;
+# rotate that file deliberately and remeasure PCR0 when updating packages.
 FROM rust:1.83-slim-bookworm@sha256:0f0dc99eb74e410d9420149cbb2b9be84abe00e8dbed6a4201a591a2c81844df AS nsm-attest-builder
-ARG DEBIAN_SNAPSHOT
 WORKDIR /build
+COPY enclave/debian.sources /etc/apt/sources.list.d/debian.sources
 ARG SOURCE_DATE_EPOCH=0
 ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
     CARGO_NET_OFFLINE=false \
     CARGO_TERM_COLOR=never
 
 # musl-tools provides the musl-gcc linker the x86_64-unknown-linux-musl target uses.
-RUN sed -i -e "s|http://deb.debian.org/debian-security|http://snapshot.debian.org/archive/debian-security/${DEBIAN_SNAPSHOT}|" \
-      -e "s|http://deb.debian.org/debian$|http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT}|" \
-      /etc/apt/sources.list.d/debian.sources \
-    && apt-get -o Acquire::Check-Valid-Until=false update && apt-get install -y --no-install-recommends musl-tools \
+RUN apt-get update && apt-get install -y --no-install-recommends musl-tools \
     && rm -rf /var/lib/apt/lists/* \
     && rustup target add x86_64-unknown-linux-musl
 
@@ -46,11 +38,11 @@ RUN cargo build --release --target x86_64-unknown-linux-musl --locked
 # ---------- Stage 2: workspace builder (Node) ----------
 # Base image pinned by manifest-list digest so a Hub re-tag of `node:24-slim` can't
 # silently re-flow the build. To rotate: pull `node:24-slim`, take the top-level
-# `Digest:` line, paste below, run enclave/test/reproduce.sh to confirm the EIF
-# sha256 (and PCR0, on a Nitro host) still match. Last rotated 2026-05-19.
+# `Digest:` line, paste below, and run the release build twice to compare the
+# Docker image ID and PCR measurements. Last rotated 2026-05-19.
 FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS builder
-ARG DEBIAN_SNAPSHOT
 WORKDIR /repo
+COPY enclave/debian.sources /etc/apt/sources.list.d/debian.sources
 
 # Reproducibility envelope. SOURCE_DATE_EPOCH is consumed by Debian's apt tooling
 # and Node's bundler outputs to stamp deterministic mtimes; the locale + TZ pins
@@ -63,67 +55,59 @@ ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
     LC_ALL=C.UTF-8 \
     TZ=UTC
 
-RUN sed -i -e "s|http://deb.debian.org/debian-security|http://snapshot.debian.org/archive/debian-security/${DEBIAN_SNAPSHOT}|" \
-      -e "s|http://deb.debian.org/debian$|http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT}|" \
-      /etc/apt/sources.list.d/debian.sources \
-    && apt-get -o Acquire::Check-Valid-Until=false update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get install -y --no-install-recommends \
       python3 make g++ git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Activate the pinned yarn version once, up front. All three `yarn install`s below depend on it.
+# Activate the pinned Yarn version once, up front.
 RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 
-# Copy yarn workspace skeleton. @aztec/* deps come from npm, not a submodule.
+# Copy every workspace manifest so the focused install matches the lockfile.
+# Only the two workspaces in the enclave's build graph need their source copied.
+# @aztec/* dependencies come from npm, not a submodule.
 # yarn itself comes from corepack (above); the repo commits no .yarn/ releases,
 # plugins, or file patches, so there is nothing under .yarn/ to copy.
 COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml yarn-project/tsconfig.base.json /repo/yarn-project/
-# Every workspace's package.json must be visible so `yarn install --immutable` sees a workspace
-# tree that matches the lockfile. Source for non-enclave workspaces is intentionally NOT copied —
-# only their deps are resolved, and only @oxide/oxide-lib + @oxide/tee-enclave actually get built.
 COPY yarn-project/account-service/package.json /repo/yarn-project/account-service/package.json
-COPY yarn-project/deploy-lib/package.json /repo/yarn-project/deploy-lib/package.json
-COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
-COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json
 COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/package.json
 COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json
 COPY yarn-project/noir-contracts.js/package.json /repo/yarn-project/noir-contracts.js/package.json
 COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
+COPY yarn-project/oxide-lib/package.json /repo/yarn-project/oxide-lib/package.json
 COPY yarn-project/oxide-relayer/package.json /repo/yarn-project/oxide-relayer/package.json
-COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
 COPY yarn-project/refund-proof/package.json /repo/yarn-project/refund-proof/package.json
 COPY yarn-project/resolver-lib/package.json /repo/yarn-project/resolver-lib/package.json
 COPY yarn-project/resolver-proof/package.json /repo/yarn-project/resolver-proof/package.json
 COPY yarn-project/resolver-service/package.json /repo/yarn-project/resolver-service/package.json
-COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
 COPY yarn-project/snapshot-service/package.json /repo/yarn-project/snapshot-service/package.json
+COPY yarn-project/tee-enclave/package.json /repo/yarn-project/tee-enclave/package.json
 COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
 COPY yarn-project/tee-registrar/package.json /repo/yarn-project/tee-registrar/package.json
 COPY yarn-project/tee-router/package.json /repo/yarn-project/tee-router/package.json
+COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
 COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/package.json
 COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib
 COPY yarn-project/tee-enclave /repo/yarn-project/tee-enclave
 
-# Install + build the workspace packages the enclave needs (oxide-lib → tee-enclave), then prune
-# `node_modules` down to the runtime closure of @oxide/oxide-lib + @oxide/tee-enclave. The runtime
-# stage just COPYs the pruned `node_modules` from here — no second `yarn install`, no workspace
-# skeleton to ship.
+# Focused install includes build-time devDependencies of oxide-lib and tee-enclave,
+# while leaving unrelated workspaces out. The second focus removes devDependencies
+# before node_modules is copied to the runtime image. Both installs retain the
+# committed lockfile unchanged.
 #
-# Order matters: full install first (TS toolchain needed for `yarn build`), then `focus
-# --production` removes devDependencies of the focused workspaces AND deps of every other
-# workspace. Resolved against the same yarn.lock so versions stay pinned identically.
 # node-gyp postinstalls run python; its implicit .pyc caches embed source mtimes, so keep them out
 # of node_modules entirely.
-ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    YARN_ENABLE_IMMUTABLE_INSTALLS=true
 RUN cd yarn-project && \
-    yarn install --immutable && \
+    yarn workspaces focus @oxide/oxide-lib @oxide/tee-enclave && \
     yarn workspace @oxide/oxide-lib build && \
     yarn workspace @oxide/tee-enclave build && \
     yarn workspaces focus @oxide/oxide-lib @oxide/tee-enclave --production
 
 # ---------- Stage 3: runtime ----------
 FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS runtime
-ARG DEBIAN_SNAPSHOT
 WORKDIR /app
+COPY enclave/debian.sources /etc/apt/sources.list.d/debian.sources
 
 ARG SOURCE_DATE_EPOCH=0
 ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
@@ -136,10 +120,7 @@ ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
 RUN echo 'log /dev/null' >> /etc/dpkg/dpkg.cfg && \
     printf 'Dir::Log::History "";\nDir::Log::Terminal "";\nDir::Log::Planner "";\n' > /etc/apt/apt.conf.d/no-log
 
-RUN sed -i -e "s|http://deb.debian.org/debian-security|http://snapshot.debian.org/archive/debian-security/${DEBIAN_SNAPSHOT}|" \
-      -e "s|http://deb.debian.org/debian$|http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT}|" \
-      /etc/apt/sources.list.d/debian.sources \
-    && apt-get -o Acquire::Check-Valid-Until=false update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get install -y --no-install-recommends \
       socat curl ca-certificates \
       iproute2 \
     && rm -rf /var/lib/apt/lists/* && rm -f /var/cache/ldconfig/aux-cache

@@ -1,0 +1,9 @@
+**/.terraform/
+**/.terraform.tfstate.lock.info
+**/*.tfstate
+**/*.tfstate.backup
+**/*.tfplan
+**/.origin-authorizer.zip
+backend.hcl
+*.tfvars
+*.auto.tfvars
