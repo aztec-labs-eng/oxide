@@ -23,7 +23,7 @@ contract PlainWithdrawalExecutor is IExecutor {
     require(_portal.code.length > 0, Errors.PlainWithdrawalExecutor__InvalidPortal());
     PORTAL = _portal;
     ASSET = IOxidePortal(_portal).UNDERLYING();
-    SUBSIDY = new PlainWithdrawalSubsidy(_subsidyOwner, _portal, address(this), _priceFeed);
+    SUBSIDY = new PlainWithdrawalSubsidy(_subsidyOwner, ASSET, address(this), _priceFeed);
   }
 
   // solhint-disable-next-line oxide/no-comments

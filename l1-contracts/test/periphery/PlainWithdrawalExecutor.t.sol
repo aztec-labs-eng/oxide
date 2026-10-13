@@ -7,7 +7,6 @@ import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
-import {IWithdrawalSubsidy} from "@periphery/interfaces/IWithdrawalSubsidy.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
@@ -75,7 +74,7 @@ contract PlainWithdrawalExecutorTest is Test {
 
   function testRevertingWithdrawalSubsidyRollsBack() external {
     asset.mint(address(executor), 10 ether);
-    vm.mockCallRevert(address(subsidy), abi.encodeWithSelector(IWithdrawalSubsidy.paySubsidy.selector), "");
+    vm.mockCallRevert(address(subsidy), abi.encodeWithSelector(PlainWithdrawalSubsidy.paySubsidy.selector), "");
     vm.prank(PORTAL);
     vm.expectRevert();
     executor.execute(WITHDRAWAL, 10 ether, abi.encode(RECIPIENT, 1 ether), abi.encode(TIP_RECIPIENT));
@@ -93,7 +92,7 @@ contract PlainWithdrawalExecutorTest is Test {
 
   function testClaimsNoSubsidyWithoutTipRecipient() external {
     asset.mint(address(executor), 10 ether);
-    vm.expectCall(address(subsidy), abi.encodeWithSelector(IWithdrawalSubsidy.paySubsidy.selector), 0);
+    vm.expectCall(address(subsidy), abi.encodeWithSelector(PlainWithdrawalSubsidy.paySubsidy.selector), 0);
     vm.prank(PORTAL);
     executor.execute(WITHDRAWAL, 10 ether, abi.encode(RECIPIENT, 0), abi.encode(address(0)));
     assertEq(asset.balanceOf(RECIPIENT), 10 ether);
@@ -107,7 +106,8 @@ contract PlainWithdrawalExecutorTest is Test {
   function testForwardsTheCallingFlowToTheWithdrawalSubsidy() external {
     asset.mint(address(executor), 10 ether);
     vm.expectCall(
-      address(subsidy), abi.encodeCall(IWithdrawalSubsidy.paySubsidy, (IExecutor.Flow.FrozenNotesRefund, TIP_RECIPIENT))
+      address(subsidy),
+      abi.encodeCall(PlainWithdrawalSubsidy.paySubsidy, (IExecutor.Flow.FrozenNotesRefund, TIP_RECIPIENT))
     );
     vm.prank(PORTAL);
     executor.execute(

@@ -290,7 +290,7 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
       // The creation code that the executor's constructor runs.
       return deployData(PlainWithdrawalSubsidyAbi as Abi, PlainWithdrawalSubsidyBytecode, [
         i.owner,
-        need('portal'),
+        i.token,
         need('plainWithdrawalExecutor'),
         i.priceFeed,
       ]);

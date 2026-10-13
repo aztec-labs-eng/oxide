@@ -33,7 +33,7 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
   function setUp() public virtual override {
     super.setUp();
     priceFeed = new MockV3Aggregator(8, 3000e8);
-    fm = new PlainWithdrawalSubsidy(OWNER, address(portal), EXECUTOR, AggregatorV3Interface(address(priceFeed)));
+    fm = new PlainWithdrawalSubsidy(OWNER, underlying, EXECUTOR, AggregatorV3Interface(address(priceFeed)));
     underlying.mint(address(fm), 1_000_000 ether);
   }
 
@@ -47,17 +47,17 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
 
   function test_GivenZeroOwner_WhenConstructed_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
-    new PlainWithdrawalSubsidy(address(0), address(portal), EXECUTOR, AggregatorV3Interface(address(priceFeed)));
+    new PlainWithdrawalSubsidy(address(0), underlying, EXECUTOR, AggregatorV3Interface(address(priceFeed)));
   }
 
   function test_GivenFeedWithoutCode_WhenConstructed_ThenReverts() external {
     vm.expectRevert(Errors.PlainWithdrawalSubsidy__FeedWithoutCode.selector);
-    new PlainWithdrawalSubsidy(OWNER, address(portal), EXECUTOR, AggregatorV3Interface(address(0xFEED)));
+    new PlainWithdrawalSubsidy(OWNER, underlying, EXECUTOR, AggregatorV3Interface(address(0xFEED)));
   }
 
   function test_GivenZeroExecutor_WhenConstructed_ThenReverts() external {
     vm.expectRevert(Errors.PlainWithdrawalSubsidy__ZeroExecutor.selector);
-    new PlainWithdrawalSubsidy(OWNER, address(portal), address(0), AggregatorV3Interface(address(priceFeed)));
+    new PlainWithdrawalSubsidy(OWNER, underlying, address(0), AggregatorV3Interface(address(priceFeed)));
   }
 
   function test_GivenNonOwner_WhenSetFlowPricing_ThenReverts() external {
@@ -228,7 +228,7 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
   function test_GivenZeroFeedPrice_ThenZero() external {
     MockV3Aggregator zeroFeed = new MockV3Aggregator(8, 0);
     PlainWithdrawalSubsidy zfm =
-      new PlainWithdrawalSubsidy(OWNER, address(portal), EXECUTOR, AggregatorV3Interface(address(zeroFeed)));
+      new PlainWithdrawalSubsidy(OWNER, underlying, EXECUTOR, AggregatorV3Interface(address(zeroFeed)));
     underlying.mint(address(zfm), 1_000_000 ether);
     vm.prank(OWNER);
     zfm.setFlowPricing(
@@ -272,7 +272,7 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
   function test_GivenFeedDecimalsPastThePowerOfTen_WhenQuoted_ThenZero() external {
     MockV3Aggregator wideFeed = new MockV3Aggregator(78, 3000e8);
     PlainWithdrawalSubsidy wfm =
-      new PlainWithdrawalSubsidy(OWNER, address(portal), EXECUTOR, AggregatorV3Interface(address(wideFeed)));
+      new PlainWithdrawalSubsidy(OWNER, underlying, EXECUTOR, AggregatorV3Interface(address(wideFeed)));
     underlying.mint(address(wfm), 1_000_000 ether);
     vm.prank(OWNER);
     wfm.setFlowPricing(
