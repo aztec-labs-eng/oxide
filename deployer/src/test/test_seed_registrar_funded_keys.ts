@@ -28,7 +28,6 @@ test('registrar seeding selects only this fleet’s unit secrets', () => {
         secret_arns: {
           value: {
             'registrar/l1-private-key': 'arn:test:key',
-            'registrar/operator': 'arn:test:operator',
           },
         },
       }),
@@ -46,7 +45,6 @@ test('registrar seeding selects only this fleet’s unit secrets', () => {
     const seeded = run(outputs);
     assert.equal(seeded.status, 0, seeded.stderr);
     assert.match(seeded.stdout, /skip REGISTRAR_L1_PRIVATE_KEY/);
-    assert.match(seeded.stdout, /skip REGISTRAR_AZTEC_OPERATOR/);
     const absent = path.join(directory, 'absent.json');
     writeFileSync(absent, JSON.stringify({ secret_arns: { value: {} } }));
     assert.notEqual(run(absent).status, 0);

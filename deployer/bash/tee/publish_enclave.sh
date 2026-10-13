@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../../.."
 first=$1 second=$2 bucket=$3 reference_file=$4
 : "${TARGET_ENVIRONMENT:?TARGET_ENVIRONMENT is required}"
 
-for file in source.commit context.json builder.json image.id measurements.json; do
+for file in source.commit builder.json image.id measurements.json; do
   cmp "$first/$file" "$second/$file"
 done
 [[ $(cat "$first/source.commit") == "$(git rev-parse HEAD)" ]] || {

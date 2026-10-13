@@ -5,7 +5,6 @@ set -euo pipefail
 outputs=$1
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 : "${TARGET_ENVIRONMENT:?}" "${TEE_FLEET_ID:?}"
-jq -e '.secret_arns.value["registrar/l1-private-key"] and
-  .secret_arns.value["registrar/operator"]' "$outputs" >/dev/null
+jq -e '.secret_arns.value["registrar/l1-private-key"]' "$outputs" >/dev/null
 node "$root/deployer/dist/cli.js" seed_aws_params "$TARGET_ENVIRONMENT" \
   --unit "$TEE_FLEET_ID" --kind fleet --secrets-only

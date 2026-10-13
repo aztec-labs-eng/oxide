@@ -1,4 +1,4 @@
-import { Buffer32 } from '@aztec/foundation/buffer';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_tbs.js';
@@ -25,9 +25,13 @@ import {
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
-import { PortalAbi } from './portal_abi.js';
-import { type L1Registration, L1RegistrationNonceConsumed, type PortalBinding, type PortalPort } from './registrar.js';
-import type { HostRelease } from './verification.js';
+import {
+  type L1Registration,
+  L1RegistrationNonceConsumed,
+  type RegistryBinding,
+  type RegistryPort,
+} from './registrar.js';
+import { TeeRegistryAbi } from './tee_registry_abi.js';
 import { NITRO_ROOT_CERT_KECCAK } from './verification.js';
 
 const CertManagerAbi = parseAbi([
@@ -43,31 +47,45 @@ const TeeAddedEvent = parseAbiItem(
 );
 const ZERO32 = `0x${'00'.repeat(32)}`;
 
+/** The TeeRegistry a fleet registers its enclaves on, from the fleet's bridge factory or imported release. */
+export interface TeeRegistryConfig {
+  address: Address;
+  /** The block that deployed the registry: no TEEAdded event is older. */
+  deploymentBlock: bigint;
+  /** keccak256 of the registry's runtime code, from its deployment proof. */
+  codeHash: Hex;
+  l1ChainId: number;
+  /** The L2 that receives the registration messages. */
+  rollupVersion: string;
+}
+
 function hex(bytes: Buffer): Hex {
   return `0x${bytes.toString('hex')}`;
 }
 
-export class PortalAdapter implements PortalPort {
+/** Registers enclaves on a TeeRegistry. Registration is permissionless: any funded L1 key can stage and register. */
+export class TeeRegistryAdapter implements RegistryPort {
   private readonly public: ReturnType<typeof createPublicClient>;
   private readonly account: ReturnType<typeof privateKeyToAccount>;
   private readonly wallet: ReturnType<typeof createWalletClient>;
 
+  private readonly address: Address;
+
   constructor(
-    private readonly rpcUrl: string,
-    private readonly privateKey: Hex,
-    private readonly address: Address,
-    private readonly deploymentBlock: bigint,
-    private readonly expectedCodeHash: Hex,
+    rpcUrl: string,
+    privateKey: Hex,
+    private readonly registry: TeeRegistryConfig,
     // Runs before every broadcast; the fleet passes its L1 sender lease check.
     private readonly beforeSend: () => Promise<void> = async () => {},
   ) {
+    this.address = registry.address;
     this.public = createPublicClient({ transport: http(rpcUrl) });
     this.account = privateKeyToAccount(privateKey);
     this.wallet = createWalletClient({ account: this.account, transport: http(rpcUrl) });
   }
 
   private async read(functionName: string, args: readonly unknown[] = []): Promise<unknown> {
-    return this.public.readContract({ address: this.address, abi: PortalAbi, functionName, args } as never);
+    return this.public.readContract({ address: this.address, abi: TeeRegistryAbi, functionName, args } as never);
   }
 
   private async send(
@@ -78,7 +96,7 @@ export class PortalAdapter implements PortalPort {
     await this.beforeSend();
     const hash = await this.wallet.writeContract({
       address: this.address,
-      abi: PortalAbi,
+      abi: TeeRegistryAbi,
       functionName,
       args,
     } as never);
@@ -91,28 +109,26 @@ export class PortalAdapter implements PortalPort {
     return { hash, logs: receipt.logs };
   }
 
-  async assertTopology(hostRelease: HostRelease): Promise<void> {
-    if (hostRelease.bridgeContext.PORTAL_ADDRESS.toLowerCase() !== this.address.toLowerCase()) {
-      throw new Error('Portal address differs from reviewed release');
-    }
-    const [chainId, initialized, l2Portal, rollupVersion, code, certManager] = await Promise.all([
+  /** Fails unless the registry is on the configured chain and L2, and accepts exactly the attested PCR0. */
+  async assertTopology(pcr0Hash: string): Promise<void> {
+    const [chainId, code, registryPcr0Hash, rollupVersion, certManager] = await Promise.all([
       this.public.getChainId(),
-      this.read('$initialized'),
-      this.read('$l2Portal'),
-      this.read('ROLLUP_VERSION'),
       this.public.getCode({ address: this.address }),
+      this.read('PCR0_HASH'),
+      this.read('ROLLUP_VERSION'),
       this.read('TEE_CERT_MANAGER'),
     ]);
     if (
-      chainId.toString() !== hostRelease.bridgeContext.L1_CHAIN_ID ||
-      initialized !== true ||
-      String(l2Portal).toLowerCase() !== hostRelease.bridgeContext.L2_TOKEN_ADDRESS.toLowerCase() ||
-      String(rollupVersion) !== hostRelease.bridgeContext.ROLLUP_VERSION ||
+      chainId !== this.registry.l1ChainId ||
       !code ||
       code === '0x' ||
-      keccak256(code).toLowerCase() !== this.expectedCodeHash.toLowerCase()
+      keccak256(code).toLowerCase() !== this.registry.codeHash.toLowerCase() ||
+      String(rollupVersion) !== this.registry.rollupVersion
     ) {
-      throw new Error('deployed Portal topology differs from reviewed release');
+      throw new Error('deployed TeeRegistry topology differs from the reviewed fleet');
+    }
+    if (String(registryPcr0Hash).toLowerCase() !== pcr0Hash.toLowerCase()) {
+      throw new Error('attested PCR0 is not the PCR0 the TeeRegistry accepts');
     }
     const onChainRoot = await this.public.readContract({
       address: certManager as Address,
@@ -120,32 +136,25 @@ export class PortalAdapter implements PortalPort {
       functionName: 'ROOT_CA_CERT_HASH',
     });
     if (onChainRoot.toLowerCase() !== NITRO_ROOT_CERT_KECCAK) {
-      throw new Error('Portal CertManager pins a different Nitro root');
+      throw new Error('TeeRegistry CertManager pins a different Nitro root');
     }
   }
 
-  async isPcr0Approved(pcr0Hash: string): Promise<boolean> {
-    return (await this.read('$approvedTeePcr0', [pcr0Hash])) === true;
-  }
-
-  async getBinding(teeAddress: string): Promise<PortalBinding | undefined> {
-    const result = (await this.read('$teeBindings', [teeAddress])) as readonly [
+  /** The keys the registry holds for this enclave address. The registry accepts one PCR0, so it needs no PCR0. */
+  async getBinding(teeAddress: string): Promise<RegistryBinding | undefined> {
+    const [pubKeyX, pubKeyY, encPubKeyX, encPubKeyY] = (await this.read('$teeKeys', [teeAddress])) as readonly [
       Hex,
-      {
-        pubKeyX: Hex;
-        pubKeyY: Hex;
-        encPubKeyX: Hex;
-        encPubKeyY: Hex;
-      },
+      Hex,
+      Hex,
+      Hex,
     ];
-    if (result[0].toLowerCase() === ZERO32) return undefined;
+    if (pubKeyX.toLowerCase() === ZERO32 && pubKeyY.toLowerCase() === ZERO32) return undefined;
     return {
-      pcr0Hash: result[0],
       keys: {
-        publicKeyX: Buffer32.fromString(result[1].pubKeyX),
-        publicKeyY: Buffer32.fromString(result[1].pubKeyY),
-        encPubKeyX: Buffer32.fromString(result[1].encPubKeyX),
-        encPubKeyY: Buffer32.fromString(result[1].encPubKeyY),
+        publicKeyX: Buffer32.fromString(pubKeyX),
+        publicKeyY: Buffer32.fromString(pubKeyY),
+        encPubKeyX: Buffer32.fromString(encPubKeyX),
+        encPubKeyY: Buffer32.fromString(encPubKeyY),
       },
     };
   }
@@ -199,7 +208,7 @@ export class PortalAdapter implements PortalPort {
     const u = attestation.userData;
     const teeAddress = ethAddressFromSecpPublicKey({ x: u.publicKeyX, y: u.publicKeyY }).toString();
     const data = encodeFunctionData({
-      abi: PortalAbi,
+      abi: TeeRegistryAbi,
       functionName: 'registerTee',
       args: [
         hex(attestationTbs),
@@ -303,7 +312,7 @@ export class PortalAdapter implements PortalPort {
       if (log.address.toLowerCase() !== this.address.toLowerCase()) continue;
       try {
         const decoded = decodeEventLog({
-          abi: PortalAbi,
+          abi: TeeRegistryAbi,
           eventName: 'TEEAdded',
           topics: log.topics as [Hex, ...Hex[]],
           data: log.data,
@@ -313,15 +322,19 @@ export class PortalAdapter implements PortalPort {
           return { messageKey: args.messageKey, leafIndex: args.index.toString() };
         }
       } catch {
-        /* another Portal event */
+        /* another TeeRegistry event */
       }
     }
     return undefined;
   }
 
+  /** The registration message the registry recorded, and the transaction that sent it. */
   async recoverRegistration(teeAddress: string): Promise<L1Registration> {
+    const [messageKey, index] = (await this.read('$registrationMessages', [teeAddress])) as readonly [Hex, bigint];
+    if (messageKey.toLowerCase() === ZERO32)
+      throw new Error(`TeeRegistry has no registration message for ${teeAddress}`);
     const head = await this.public.getBlockNumber();
-    for (let lo = this.deploymentBlock; lo <= head; lo += 2000n) {
+    for (let lo = this.registry.deploymentBlock; lo <= head; lo += 2000n) {
       const hi = lo + 1999n < head ? lo + 1999n : head;
       const logs = await this.public.getLogs({
         address: this.address,
@@ -330,13 +343,9 @@ export class PortalAdapter implements PortalPort {
         fromBlock: lo,
         toBlock: hi,
       });
-      if (logs.length > 0) {
-        const log = logs[0];
-        return {
-          messageKey: log.args.messageKey!,
-          leafIndex: log.args.index!.toString(),
-          transactionHash: log.transactionHash!,
-        };
+      const log = logs.find(item => item.args.messageKey?.toLowerCase() === messageKey.toLowerCase());
+      if (log) {
+        return { messageKey, leafIndex: index.toString(), transactionHash: log.transactionHash! };
       }
     }
     throw new Error(`L1 binding for ${teeAddress} exists, but TEEAdded was not found`);

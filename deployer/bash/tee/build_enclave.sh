@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build one Docker image and convert it to one EIF. No S3 or contract writes.
+# Build one Docker image and convert it to one EIF. No S3 or contract writes. The enclave takes no bridge: each
+# request names its own bridge.
 set -euo pipefail
 
 cd "$(dirname "$0")/../../.."
@@ -14,18 +15,11 @@ fail() { echo "enclave build: $*" >&2; exit 1; }
 require() { [[ -n ${!1:-} ]] || fail "$1 is required"; }
 expect() { [[ $2 == "$3" ]] || fail "$1: got '$2', expected '$3'"; }
 
-for name in PORTAL_ADDRESS L1_CHAIN_ID L2_TOKEN_ADDRESS ROLLUP_VERSION \
-            EXPECTED_DOCKER_VERSION EXPECTED_BUILDX_VERSION \
+for name in EXPECTED_DOCKER_VERSION EXPECTED_BUILDX_VERSION \
             EXPECTED_BUILDKIT_VERSION EXPECTED_NITRO_CLI_VERSION \
             EXPECTED_NITRO_BLOBS_SHA256; do
   require "$name"
 done
-[[ $PORTAL_ADDRESS =~ ^0x[[:xdigit:]]{40}$ ]] || fail 'PORTAL_ADDRESS must be 20 bytes'
-[[ $L2_TOKEN_ADDRESS =~ ^0x[[:xdigit:]]{64}$ ]] || fail 'L2_TOKEN_ADDRESS must be 32 bytes'
-[[ $L1_CHAIN_ID =~ ^[1-9][0-9]*$ ]] || fail 'L1_CHAIN_ID must be positive decimal'
-[[ $ROLLUP_VERSION =~ ^(0|[1-9][0-9]*)$ ]] || fail 'ROLLUP_VERSION must be nonnegative decimal'
-PORTAL_ADDRESS=${PORTAL_ADDRESS,,}
-L2_TOKEN_ADDRESS=${L2_TOKEN_ADDRESS,,}
 [[ -z $(git status --porcelain --untracked-files=all) ]] || fail 'source tree must be clean and committed'
 git rev-parse HEAD > "$output_dir/source.commit"
 expect 'host' "$(uname -s)/$(uname -m)" 'Linux/x86_64'
@@ -62,13 +56,6 @@ jq -n -S \
     nitroCli: $nitroCli, nitroBlobsSha256: $nitroBlobsSha256}' \
   > "$output_dir/builder.json"
 
-jq -n -S \
-  --arg portal "$PORTAL_ADDRESS" --arg chain "$L1_CHAIN_ID" \
-  --arg token "$L2_TOKEN_ADDRESS" --arg rollup "$ROLLUP_VERSION" \
-  '{PORTAL_ADDRESS: $portal, L1_CHAIN_ID: $chain,
-    L2_TOKEN_ADDRESS: $token, ROLLUP_VERSION: $rollup}' \
-  > "$output_dir/context.json"
-
 image_tag="oxide-enclave-release:build-$$"
 # Import cache only for the first build. The second build remains independent
 # and exports its freshly built layers for the next release run.
@@ -82,11 +69,7 @@ fi
 docker buildx build --platform linux/amd64 --output type=docker,rewrite-timestamp=true "${cache_args[@]}" --pull \
   --progress plain --file enclave/Dockerfile \
   --iidfile "$output_dir/image.id" --tag "$image_tag" \
-  --build-arg SOURCE_DATE_EPOCH=0 \
-  --build-arg "PORTAL_ADDRESS=$PORTAL_ADDRESS" \
-  --build-arg "L1_CHAIN_ID=$L1_CHAIN_ID" \
-  --build-arg "L2_TOKEN_ADDRESS=$L2_TOKEN_ADDRESS" \
-  --build-arg "ROLLUP_VERSION=$ROLLUP_VERSION" .
+  --build-arg SOURCE_DATE_EPOCH=0 .
 
 nitro-cli build-enclave --docker-uri "$image_tag" \
   --output-file "$output_dir/oxide.eif" > "$output_dir/build-output.txt"

@@ -12,7 +12,7 @@ on:
       fleet_id:
         required: true
         type: string
-      bridge_reference:
+      bridge_factory_reference:
         required: false
         type: string
       host_reference:
@@ -37,8 +37,8 @@ on:
         description: Fleet ID, for example flt-v8
         required: true
         type: string
-      bridge_reference:
-        description: Bridge {path,sha256}; required for a first deployment of a release built here
+      bridge_factory_reference:
+        description: Bridge factory {path,sha256}; required for a first deployment of a release built here
         required: false
         type: string
       host_reference:
@@ -84,7 +84,7 @@ jobs:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       UNIT_ID: ${{ inputs.fleet_id }}
       TEE_FLEET_ID: ${{ inputs.fleet_id }}
-      TEE_BRIDGE_REFERENCE: ${{ inputs.bridge_reference }}
+      TEE_BRIDGE_FACTORY_REFERENCE: ${{ inputs.bridge_factory_reference }}
       TEE_HOST_REFERENCE: ${{ inputs.host_reference }}
       TEE_REGISTRAR_REFERENCE: ${{ inputs.registrar_reference }}
       TEE_ROUTER_REFERENCE: ${{ inputs.router_reference }}
@@ -176,28 +176,17 @@ jobs:
         if: inputs.stage == 'provision'
         run: bash deployer/bash/tee/seed_registrar_funded_keys.sh "$RUNNER_TEMP/tee-infra/services-outputs.json"
 
-      - name: Restore Aztec toolchain for the registrar's L2 claim
-        if: inputs.stage == 'provision'
-        uses: ./.github/actions/setup-aztec-toolchain
-        with:
-          install-node: "false"
-
-      # The registrar signs L1 registrations and L2 token calls from keys the seeder just created. The environment's
-      # operations funder tops them up here, so the rollout does not wait for someone to fund them.
-      - name: Fund registrar keys from the operations funder
+      # The registrar signs L1 registrations on the TeeRegistry from the key the seeder just created. The environment's
+      # operations funder tops it up here, so the rollout does not wait for someone to fund it.
+      - name: Fund registrar key from the operations funder
         if: inputs.stage == 'provision'
         run: |
           set -euo pipefail
-          # The bridge names the L2; a fleet of imported releases has no bridge here and its host release names it.
-          printf '%s' "${TEE_BRIDGE_REFERENCE:-$TEE_HOST_REFERENCE}" | jq -e '{path, sha256}' > "$RUNNER_TEMP/tee-l2-ref.json"
-          source deployer/bash/shared/load_deploy_env.sh L1_RPC_URL AZTEC_NODE_API_KEY OPERATIONS_FUNDER_PRIVATE_KEY
-          eval "$(node deployer/dist/cli.js select_l2 "$ENCLAVE_RELEASE_BUCKET" "$RUNNER_TEMP/tee-l2-ref.json")"
-          export RELEASE_BUCKET=$ENCLAVE_RELEASE_BUCKET
+          source deployer/bash/shared/load_deploy_env.sh L1_RPC_URL OPERATIONS_FUNDER_PRIVATE_KEY
           outputs="$RUNNER_TEMP/tee-infra/services-outputs.json"
           # The amounts depend on the environment's L1 chain; see deployer/src/tee/registrar_funding.ts.
           node deployer/dist/cli.js fund_registrar \
-            "$(jq -er '.secret_arns.value["registrar/l1-private-key"]' "$outputs")" \
-            "$(jq -er '.secret_arns.value["registrar/operator"]' "$outputs")"
+            "$(jq -er '.secret_arns.value["registrar/l1-private-key"]' "$outputs")"
 
       - name: Start TEE registrar
         if: inputs.stage == 'provision'

@@ -9,7 +9,7 @@ on:
       environment:
         required: true
         type: string
-      portal:
+      tee_registry:
         required: true
         type: string
   workflow_dispatch:
@@ -18,8 +18,8 @@ on:
         description: Environment whose catalog receives the imported release
         required: true
         type: environment
-      portal:
-        description: Portal address on the environment's L1; its approved release is read from the public registry
+      tee_registry:
+        description: TeeRegistry address on the environment's L1; the release it accepts is read from the public registry
         required: true
         type: string
 
@@ -28,7 +28,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: tee-import-${{ inputs.environment }}-${{ inputs.portal }}
+  group: tee-import-${{ inputs.environment }}-${{ inputs.tee_registry }}
   cancel-in-progress: false
 
 jobs:
@@ -41,7 +41,7 @@ jobs:
       host_ref: ${{ steps.ref.outputs.ref }}
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
-      PORTAL: ${{ inputs.portal }}
+      TEE_REGISTRY: ${{ inputs.tee_registry }}
       REGISTRY_URL: ${{ vars.TEE_PUBLIC_REGISTRY_BASE_URL }}
     defaults:
       run:
@@ -61,7 +61,7 @@ jobs:
           [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
           # An import publishes a host release, so it runs only from the refs TEE releases run from.
           bash deployer/bash/shared/ci_ref_allowed.sh "$GITHUB_REF"
-          [[ $PORTAL =~ ^0x[[:xdigit:]]{40}$ ]] || { echo 'Invalid Portal address' >&2; exit 1; }
+          [[ $TEE_REGISTRY =~ ^0x[[:xdigit:]]{40}$ ]] || { echo 'Invalid TeeRegistry address' >&2; exit 1; }
           [[ -n $REGISTRY_URL ]] || { echo 'Set TEE_PUBLIC_REGISTRY_BASE_URL on the GitHub environment' >&2; exit 1; }
           echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
 
@@ -82,12 +82,12 @@ jobs:
       - name: Load release bucket and L1 RPC
         run: node deployer/dist/cli.js load_aws_params --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET L1_RPC_URL
 
-      - name: Stage and verify the Portal's public release
+      - name: Stage and verify the TeeRegistry's public release
         run: |
           node deployer/dist/cli.js import_tee_release \
-            "$PORTAL" "$REGISTRY_URL" "$L1_RPC_URL" "$RUNNER_TEMP/tee-import" | tee "$RUNNER_TEMP/tee-import-check.json"
+            "$TEE_REGISTRY" "$REGISTRY_URL" "$L1_RPC_URL" "$RUNNER_TEMP/tee-import" | tee "$RUNNER_TEMP/tee-import-check.json"
 
-      # The enclave is the Portal's; the host bundles around it are built from this commit.
+      # The enclave is the one the TeeRegistry accepts; the host bundles around it are built from this commit.
       - name: Build and publish host bundles
         run: |
           set -euo pipefail

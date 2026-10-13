@@ -15,8 +15,6 @@
     "@aws-sdk/client-sqs": "^3.1045.0",
     "@aztec-labs/aztec.js": "6.0.0-nightly.20261013",
     "@aztec-labs/foundation": "6.0.0-nightly.20261013",
-    "@aztec-labs/stdlib": "6.0.0-nightly.20261013",
-    "@aztec-labs/wallets": "6.0.0-nightly.20261013",
     "@oxide/oxide-lib": "workspace:^",
     "@oxide/tee-router": "workspace:^",
     "viem": "2.57.1"

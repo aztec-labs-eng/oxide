@@ -42,7 +42,6 @@ output_fleet=$(jq -r '.fleet_id.value // empty' "$outputs")
 if jq -e --arg fleet "$fleet_id" '
   .fleet_id.value == $fleet and
   (.secret_arns.value["registrar/l1-private-key"] | type == "string") and
-  (.secret_arns.value["registrar/operator"] | type == "string") and
   (.cluster_name.value | type == "string") and
   (.registrar_service_name.value | type == "string")
 ' "$outputs" >/dev/null; then

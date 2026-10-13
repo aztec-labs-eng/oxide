@@ -135,8 +135,6 @@ variable "releases" {
   type = list(object({
     id           = string
     host_release = object({ path = string, sha256 = string })
-    # Null for a release imported from the public TEE registry.
-    bridge = optional(object({ path = string, sha256 = string }))
   }))
   validation {
     condition = (
@@ -144,14 +142,44 @@ variable "releases" {
       length(distinct([for release in var.releases : release.id])) == length(var.releases) &&
       alltrue([for release in var.releases :
         can(regex("^enc-[a-z0-9-]{1,27}$", release.id)) &&
-        release.host_release.path == "${var.catalog_prefix}deployments/host/${release.id}/${release.host_release.sha256}.json" &&
-        (release.bridge == null || try(
-          startswith(release.bridge.path, "${var.catalog_prefix}deployments/bridge/") &&
-          can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?/[a-f0-9]{64}\\.json$", trimprefix(release.bridge.path, "${var.catalog_prefix}deployments/bridge/"))) &&
-          length(split("/", trimprefix(release.bridge.path, "${var.catalog_prefix}deployments/bridge/"))[0]) <= 32 &&
-        endswith(release.bridge.path, "/${release.bridge.sha256}.json"), false))
+        release.host_release.path == "${var.catalog_prefix}deployments/host/${release.id}/${release.host_release.sha256}.json"
       ])
     )
     error_message = "Select one host release, or two distinct releases during a host update."
+  }
+}
+
+# The bridge factory whose TeeRegistry the registrar registers enclaves on. Null for a fleet of releases imported from
+# the public TEE registry, which names its TeeRegistry itself.
+variable "bridge_factory" {
+  type    = object({ path = string, sha256 = string })
+  default = null
+  validation {
+    condition = var.bridge_factory == null || try(
+      startswith(var.bridge_factory.path, "${var.catalog_prefix}deployments/bridge-factory/") &&
+      can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?/[a-f0-9]{64}\\.json$", trimprefix(var.bridge_factory.path, "${var.catalog_prefix}deployments/bridge-factory/"))) &&
+      length(split("/", trimprefix(var.bridge_factory.path, "${var.catalog_prefix}deployments/bridge-factory/"))[0]) <= 32 &&
+    endswith(var.bridge_factory.path, "/${var.bridge_factory.sha256}.json"), false)
+    error_message = "bridge_factory must be a bridge factory revision in this catalog."
+  }
+}
+
+variable "tee_registry" {
+  type = object({
+    address          = string
+    deployment_block = string
+    code_hash        = string
+    l1_chain_id      = number
+    rollup_version   = string
+  })
+  validation {
+    condition = (
+      can(regex("^0x[0-9a-f]{40}$", var.tee_registry.address)) &&
+      can(regex("^[1-9][0-9]*$", var.tee_registry.deployment_block)) &&
+      can(regex("^0x[0-9a-f]{64}$", var.tee_registry.code_hash)) &&
+      var.tee_registry.l1_chain_id > 0 &&
+      can(regex("^(0|[1-9][0-9]*)$", var.tee_registry.rollup_version))
+    )
+    error_message = "tee_registry must name a lowercase address, its deployment block, its code hash, its L1 chain and its L2."
   }
 }

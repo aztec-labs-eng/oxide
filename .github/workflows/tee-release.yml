@@ -5,26 +5,19 @@ on:
     outputs:
       ref:
         value: ${{ jobs.release.outputs.ref }}
-      pcr0_approved:
-        description: Whether the Portal already approves this release's PCR0
-        value: ${{ jobs.release.outputs.pcr0_approved }}
+      pcr0:
+        description: The PCR0 of the release's enclave, which a bridge factory's TeeRegistry accepts
+        value: ${{ jobs.release.outputs.pcr0 }}
     inputs:
       environment:
-        required: true
-        type: string
-      bridge_receipt_reference:
         required: true
         type: string
   workflow_dispatch:
     inputs:
       environment:
-        description: Environment whose release bucket, region and L1 RPC this release uses
+        description: Environment whose release bucket and region this release uses
         required: true
         type: environment
-      bridge_receipt_reference:
-        description: Bridge receipt {path,sha256} from the bridge deployment
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -34,7 +27,7 @@ jobs:
   release:
     outputs:
       ref: ${{ steps.receipt.outputs.ref }}
-      pcr0_approved: ${{ steps.approval.outputs.pcr0_approved }}
+      pcr0: ${{ steps.publish.outputs.pcr0 }}
     runs-on: [self-hosted, linux, x64, gantry-oxide-builder]
     environment: ${{ inputs.environment }}
     timeout-minutes: 180
@@ -43,7 +36,6 @@ jobs:
         shell: bash
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
-      BRIDGE_RECEIPT_REFERENCE: ${{ inputs.bridge_receipt_reference }}
       EXPECTED_DOCKER_VERSION: '29.8.2'
       EXPECTED_BUILDX_VERSION: 'v0.36.1'
       EXPECTED_BUILDKIT_VERSION: '0.32.2'
@@ -57,10 +49,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-
-      - uses: foundry-rs/foundry-toolchain@v1
-        with:
-          version: v1.7.1
 
       - name: Select the AWS region of the environment
         run: |
@@ -82,7 +70,7 @@ jobs:
         run: corepack yarn deploy:build
 
       - name: Load deployment settings
-        run: node deployer/dist/cli.js load_aws_params --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET L1_RPC_URL IMAGE_BUILD_CACHE_REPOSITORY
+        run: node deployer/dist/cli.js load_aws_params --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET IMAGE_BUILD_CACHE_REPOSITORY
 
       - uses: aws-actions/amazon-ecr-login@v2
       - uses: docker/setup-buildx-action@v3
@@ -90,7 +78,7 @@ jobs:
           version: v0.36.1
           driver-opts: image=moby/buildkit:v0.32.2
 
-      - name: Check bridge receipt and Portal
+      - name: Check checkout and builder
         run: bash deployer/bash/tee/tee_release_prepare.sh
 
       - name: Build and compare release artifacts
@@ -100,11 +88,11 @@ jobs:
       - name: Publish release artifacts
         run: bash deployer/bash/tee/tee_release_publish.sh
 
-      - name: Publish host release and simulate approval
-        id: approval
+      - name: Publish host release
+        id: publish
         run: |
           bash deployer/bash/tee/tee_release_finish.sh
-          echo "pcr0_approved=$(jq -r '.status == "alreadyApproved"' dist/tee-release/approval-simulation.json)" \
+          echo "pcr0=$(jq -er '.PCR0 | select(test("^[0-9A-Fa-f]{96}$"))' dist/enclave-release/first/measurements.json)" \
             >> "$GITHUB_OUTPUT"
 
       - name: Export host release receipt

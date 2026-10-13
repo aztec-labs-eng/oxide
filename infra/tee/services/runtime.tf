@@ -11,29 +11,36 @@ data "aws_s3_object" "host" {
   }
 }
 
-data "aws_s3_object" "bridge" {
-  for_each      = { for release in var.releases : release.id => release if release.bridge != null }
+data "aws_s3_object" "bridge_factory" {
+  count         = var.bridge_factory == null ? 0 : 1
   bucket        = var.catalog_bucket
-  key           = each.value.bridge.path
+  key           = var.bridge_factory.path
   download_body = true
   lifecycle {
     postcondition {
-      condition     = sha256(base64decode(self.body_base64)) == each.value.bridge.sha256
-      error_message = "Selected bridge receipt bytes differ from SHA256."
+      condition     = sha256(base64decode(self.body_base64)) == var.bridge_factory.sha256
+      error_message = "Selected bridge factory record bytes differ from SHA256."
     }
   }
 }
 
 locals {
-  platform    = data.terraform_remote_state.platform.outputs
-  domain_name = "${var.fleet_id}.${var.domain}"
-  bridges     = { for id, object in data.aws_s3_object.bridge : id => jsondecode(base64decode(object.body_base64)) }
-  hosts       = { for id, object in data.aws_s3_object.host : id => jsondecode(base64decode(object.body_base64)) }
+  platform       = data.terraform_remote_state.platform.outputs
+  domain_name    = "${var.fleet_id}.${var.domain}"
+  bridge_factory = var.bridge_factory == null ? null : jsondecode(base64decode(data.aws_s3_object.bridge_factory[0].body_base64))
+  hosts          = { for id, object in data.aws_s3_object.host : id => jsondecode(base64decode(object.body_base64)) }
+  # Every release registers its enclaves on the fleet's one TeeRegistry.
   releases_json = jsonencode([for release in var.releases : {
     id          = release.id
     asgName     = local.asg_names[release.id]
     hostRelease = release.host_release
-    bridge      = release.bridge
+    teeRegistry = {
+      address         = var.tee_registry.address
+      deploymentBlock = var.tee_registry.deployment_block
+      codeHash        = var.tee_registry.code_hash
+      l1ChainId       = var.tee_registry.l1_chain_id
+      rollupVersion   = var.tee_registry.rollup_version
+    }
   }])
 }
 
@@ -205,8 +212,6 @@ resource "aws_ecs_task_definition" "registrar" {
       { name = "AZTEC_NODE_URL", valueFrom = "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter${var.aztec_node_url_parameter}" },
       { name = "AZTEC_NODE_API_KEY", valueFrom = data.aws_secretsmanager_secret.shared["aztec-node-api-key"].arn },
       { name = "L1_PRIVATE_KEY", valueFrom = aws_secretsmanager_secret.registrar["registrar/l1-private-key"].arn },
-      { name = "AZTEC_OPERATOR_SECRET", valueFrom = "${aws_secretsmanager_secret.registrar["registrar/operator"].arn}:secret::" },
-      { name = "AZTEC_OPERATOR_SALT", valueFrom = "${aws_secretsmanager_secret.registrar["registrar/operator"].arn}:salt::" },
     ]
     healthCheck = {
       command  = ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8081/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]

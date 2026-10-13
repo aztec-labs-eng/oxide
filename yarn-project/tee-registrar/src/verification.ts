@@ -1,4 +1,4 @@
-import { Buffer32 } from '@aztec/foundation/buffer';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
@@ -10,20 +10,15 @@ import { X509Certificate, createHash } from 'node:crypto';
 export interface HostRelease {
   environment: string;
   hostReleaseId: string;
-  // The bridge the enclave was built for, by identity, and the bridge revision it was built with. A release imported
-  // from the public TEE registry has no bridge here and carries the Portal facts in publicRelease instead.
-  requires: {
-    bridge?: { kind: string; id: string; pin: string; ref: { path: string; sha256: string }; anchorSha256: string };
-  };
+  // A release imported from the public TEE registry names the TeeRegistry it was published for. A release built here
+  // names none: the fleet's bridge factory names the TeeRegistry.
   publicRelease?: {
     manifest: { path: string; sha256: string };
-    portalDeployment: { blockNumber: string; codeHash: string };
-    l2Artifact: { path: string; sha256: string; classId: string };
+    teeRegistry: { l1ChainId: number; address: string; rollupVersion: string };
   };
   sourceCommit: string;
   eif: { path: string; sha256: string };
   measurements: { PCR0: string; PCR1: string; PCR2: string };
-  bridgeContext: { PORTAL_ADDRESS: string; L1_CHAIN_ID: string; L2_TOKEN_ADDRESS: string; ROLLUP_VERSION: string };
 }
 
 export interface VerifiedHost {
@@ -44,7 +39,8 @@ export type CertificateCheck = 'admission' | 'admitted';
 // this package; this fingerprint is published by AWS independently of the host.
 export const NITRO_ROOT_SHA256 = '641a0321a3e244efe456463195d606317ed7cdcc3c1756e09893f3c68f79bb5b';
 export const NITRO_ROOT_CERT_KECCAK = '0x311d96fcd5c5e0ccf72ef548e2ea7d4c0cd53ad7c4cc49e67471aed41d61f185';
-export const PORTAL_MAX_ATTESTATION_AGE_MS = 60 * 60 * 1000;
+// TeeRegistry.TEE_ATTESTATION_MAX_AGE.
+export const REGISTRY_MAX_ATTESTATION_AGE_MS = 60 * 60 * 1000;
 export const REGISTRATION_MARGIN_MS = 10 * 60 * 1000;
 export const MAX_CLOCK_SKEW_MS = 2 * 60 * 1000;
 
@@ -56,7 +52,7 @@ export class RegistrationWindowExpired extends Error {
 }
 
 export function registrationDeadline(attestationTimeMs: number): number {
-  return attestationTimeMs + PORTAL_MAX_ATTESTATION_AGE_MS - REGISTRATION_MARGIN_MS;
+  return attestationTimeMs + REGISTRY_MAX_ATTESTATION_AGE_MS - REGISTRATION_MARGIN_MS;
 }
 
 function requireMatch(value: unknown, pattern: RegExp, label: string): asserts value is string {
@@ -91,43 +87,25 @@ export function parseHostRelease(
   if (hostRelease.eif.path !== `${catalogPrefix}artifacts/host/eif/${hostRelease.eif.sha256}/oxide.eif`) {
     throw new Error('host EIF path is not content addressed');
   }
-  const bridge = hostRelease.requires?.bridge;
-  if (bridge === undefined) {
-    const imported = hostRelease.publicRelease;
-    requireMatch(imported?.manifest?.sha256, /^[a-f0-9]{64}$/, 'public release SHA256');
-    requireMatch(imported.portalDeployment?.blockNumber, /^[1-9][0-9]*$/, 'Portal deployment block');
-    requireMatch(imported.portalDeployment.codeHash, /^0x[0-9a-fA-F]{64}$/, 'Portal code hash');
-    requireMatch(imported.l2Artifact?.sha256, /^[a-f0-9]{64}$/, 'L2 artifact SHA256');
+  // An enclave built for one bridge cannot serve the bridge each request names.
+  const legacy = hostRelease as unknown as Record<string, unknown>;
+  if (legacy.requires !== undefined || legacy.bridgeContext !== undefined) {
+    throw new Error('host release was built for one bridge');
+  }
+  const imported = hostRelease.publicRelease;
+  if (imported !== undefined) {
+    requireMatch(imported.manifest?.sha256, /^[a-f0-9]{64}$/, 'public release SHA256');
+    requireMatch(imported.teeRegistry?.address, /^0x[0-9a-fA-F]{40}$/, 'public release TeeRegistry');
     if (
       imported.manifest.path !== `tee/v1/releases/${imported.manifest.sha256}.json` ||
-      imported.l2Artifact.path !==
-        `${catalogPrefix}artifacts/contracts/l2-token/${imported.l2Artifact.sha256}/OxideToken.json`
+      !Number.isSafeInteger(imported.teeRegistry.l1ChainId)
     ) {
       throw new Error('invalid public release');
-    }
-  } else {
-    requireMatch(bridge?.ref?.sha256, /^[a-f0-9]{64}$/, 'bridge SHA256');
-    requireMatch(bridge.anchorSha256, /^[a-f0-9]{64}$/, 'bridge anchor');
-    // The bridge ID grammar of deployer/src/lib/unit_id.ts.
-    const bridgePrefix = `${catalogPrefix}deployments/bridge/`;
-    if (
-      bridge.kind !== 'bridge' ||
-      bridge.pin !== 'identity' ||
-      bridge.id.length > 32 ||
-      !bridge.ref.path.startsWith(bridgePrefix) ||
-      !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?\/[a-f0-9]{64}\.json$/.test(bridge.ref.path.slice(bridgePrefix.length)) ||
-      bridge.ref.path !== `${bridgePrefix}${bridge.id}/${bridge.ref.sha256}.json`
-    ) {
-      throw new Error('invalid host bridge reference');
     }
   }
   for (const name of ['PCR0', 'PCR1', 'PCR2'] as const) {
     requireMatch(hostRelease.measurements?.[name], /^[0-9a-fA-F]{96}$/, name);
   }
-  requireMatch(hostRelease.bridgeContext?.PORTAL_ADDRESS, /^0x[0-9a-fA-F]{40}$/, 'Portal address');
-  requireMatch(hostRelease.bridgeContext?.L1_CHAIN_ID, /^[1-9][0-9]*$/, 'L1 chain ID');
-  requireMatch(hostRelease.bridgeContext?.L2_TOKEN_ADDRESS, /^0x[0-9a-fA-F]{64}$/, 'L2 token address');
-  requireMatch(hostRelease.bridgeContext?.ROLLUP_VERSION, /^(0|[1-9][0-9]*)$/, 'rollup version');
   return hostRelease;
 }
 

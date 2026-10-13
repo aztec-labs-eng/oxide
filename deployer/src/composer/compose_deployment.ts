@@ -1,5 +1,5 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { TxExecutionResult, TxHash, TxStatus } from '@aztec/stdlib/tx';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { TxExecutionResult, TxHash, TxStatus } from '@aztec-labs/stdlib/tx';
 
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -51,7 +51,7 @@ import { type AccountsReceipt, accountsUnit } from '../names/accounts.js';
 import { type NameCoreReceipt, nameCoreUnit } from '../names/name_core.js';
 import { type OperatorReceipt, operatorGatewayUrl, operatorUnit } from '../resolver/operator.js';
 import { type FleetReceipt, fleetUnit } from '../tee/fleet_record.js';
-import { type HostRelease, parseHostRelease, requireHostBridge } from '../tee/host_release.js';
+import { type HostRelease, parseHostRelease } from '../tee/host_release.js';
 import { type ServingRelayer, servingRelayer } from './serving_relayer.js';
 
 type Json = Record<string, unknown>;
@@ -227,7 +227,6 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
     "fleet reference is not the fleet's current revision",
   );
   const host = parseHostRelease(store.fetch(fleet.host), environment);
-  requireHostBridge(host, bridge, request.bridge);
   const services = fleet.outputs.services;
   stringField(services.router_url, 'fleet router URL', /^https:\/\/[^/@]+$/);
   for (const name of ['registrar', 'router'] as const) {

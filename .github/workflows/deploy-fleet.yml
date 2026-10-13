@@ -1,8 +1,8 @@
 name: Deploy fleet
-run-name: Deploy fleet / ${{ inputs.environment }} / ${{ inputs.fleet_id }} / ${{ inputs.portal }}
+run-name: Deploy fleet / ${{ inputs.environment }} / ${{ inputs.fleet_id }} / ${{ inputs.tee_registry }}
 
-# A TEE fleet for a Portal deployed in another environment. The Portal's approved enclave comes from the public TEE
-# registry instead of a bridge deployment and enclave build here; the fleet stages are the ones Deploy Oxide runs.
+# A TEE fleet for a TeeRegistry deployed in another environment. The enclave the registry accepts comes from the public
+# TEE registry instead of a bridge factory and enclave build here; the fleet stages are the ones Deploy Oxide runs.
 
 on:
   workflow_dispatch:
@@ -11,8 +11,8 @@ on:
         description: GitHub deployment environment that runs the fleet
         required: true
         type: environment
-      portal:
-        description: Portal address on the environment's L1, with a release in the public TEE registry
+      tee_registry:
+        description: TeeRegistry address on the environment's L1, with a release in the public TEE registry
         required: true
         type: string
       fleet_id:
@@ -42,7 +42,7 @@ jobs:
       - name: Check fleet request
         env:
           TARGET_ENVIRONMENT: ${{ inputs.environment }}
-          PORTAL: ${{ inputs.portal }}
+          TEE_REGISTRY: ${{ inputs.tee_registry }}
           FLEET_ID: ${{ inputs.fleet_id }}
           DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
           DEPLOY_AWS_REGION: ${{ vars.AWS_REGION }}
@@ -54,23 +54,23 @@ jobs:
           [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .accountId "$environment_file")":role/?* ]]
           [[ $DEPLOY_ROLE_ARN != *REPLACE_WITH* ]]
           [[ $DEPLOY_AWS_REGION == "$(jq -er .region "$environment_file")" ]]
-          [[ $PORTAL =~ ^0x[[:xdigit:]]{40}$ ]]
+          [[ $TEE_REGISTRY =~ ^0x[[:xdigit:]]{40}$ ]]
           [[ -n $REGISTRY_URL ]]
           [[ $FLEET_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#FLEET_ID} -le 32 ]]
           {
             echo "Source: $GITHUB_SHA"
-            echo "Portal: $PORTAL on chain $(jq -er .chain.chainId "$environment_file")"
+            echo "TeeRegistry: $TEE_REGISTRY on chain $(jq -er .chain.chainId "$environment_file")"
             echo "Fleet: $FLEET_ID"
             echo "Fleet shape: $(jq -c '.teeFleet // {}' "$environment_file")"
           } >> "$GITHUB_STEP_SUMMARY"
 
   import:
-    name: Import the Portal's public TEE release
+    name: Import the TeeRegistry's public TEE release
     needs: preflight
     uses: ./.github/workflows/tee-import.yml
     with:
       environment: ${{ inputs.environment }}
-      portal: ${{ inputs.portal }}
+      tee_registry: ${{ inputs.tee_registry }}
 
   registrar_image:
     name: Build and publish registrar image
@@ -124,17 +124,17 @@ jobs:
       - name: Save run report
         env:
           TARGET_ENVIRONMENT: ${{ inputs.environment }}
-          PORTAL: ${{ inputs.portal }}
+          TEE_REGISTRY: ${{ inputs.tee_registry }}
           FLEET_ID: ${{ inputs.fleet_id }}
         run: |
           set -euo pipefail
           mkdir -p dist/deploy-fleet
           printf '%s' "$NEEDS" | jq \
             --arg runUrl "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-            --arg sourceCommit "$GITHUB_SHA" --arg environment "$TARGET_ENVIRONMENT" --arg portal "$PORTAL" \
+            --arg sourceCommit "$GITHUB_SHA" --arg environment "$TARGET_ENVIRONMENT" --arg teeRegistry "$TEE_REGISTRY" \
             --arg fleetId "$FLEET_ID" '
               def ref($s): if ($s // "") == "" then null else ($s | fromjson) end;
-              {runUrl: $runUrl, sourceCommit: $sourceCommit, environment: $environment, portal: $portal,
+              {runUrl: $runUrl, sourceCommit: $sourceCommit, environment: $environment, teeRegistry: $teeRegistry,
                fleetId: $fleetId,
                references: {host: ref(.import.outputs.host_ref),
                  registrar: ref(.registrar_image.outputs.registrar_ref),

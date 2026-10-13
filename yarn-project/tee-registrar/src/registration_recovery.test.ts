@@ -1,4 +1,4 @@
-import { Buffer32 } from '@aztec/foundation/buffer';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 
@@ -26,13 +26,13 @@ import {
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { L1LeaseLost, L1SenderLock } from './l1_lock.js';
-import { PortalAdapter } from './portal.js';
-import { type JobRecord, type PortalBinding, type RegistrarPorts, registerHost } from './registrar.js';
+import { type JobRecord, type RegistrarPorts, type RegistryBinding, registerHost } from './registrar.js';
+import { TeeRegistryAdapter } from './tee_registry.js';
 import type { HostRelease } from './verification.js';
 
 const privateKey = `0x${'22'.repeat(32)}` as Hex;
 const account = privateKeyToAccount(privateKey);
-const portalAddress = `0x${'11'.repeat(20)}` as Hex;
+const registryAddress = `0x${'11'.repeat(20)}` as Hex;
 const document = readFileSync(new URL('../fixtures/nitro-attestation.cose', import.meta.url));
 const key = (n: number) => new Buffer32(Buffer.alloc(32, n));
 const pcr0Hash = key(5);
@@ -48,7 +48,7 @@ function fleet() {
   let broadcasts = 0;
   let waits = 0;
   const records = new Map<string, JobRecord>();
-  const bindings = new Map<string, PortalBinding>();
+  const bindings = new Map<string, RegistryBinding>();
   const receipts = new Map<Hex, TransactionReceipt>();
   const db = {
     row: undefined as { token: string; expiresAt: number } | undefined,
@@ -86,12 +86,20 @@ function fleet() {
       {},
       () => now,
     );
-    const portal = new PortalAdapter('http://localhost', privateKey, portalAddress, 0n, `0x${'33'.repeat(32)}`, () =>
-      lock.assertHeld(),
+    const registry = new TeeRegistryAdapter(
+      'http://localhost',
+      privateKey,
+      {
+        address: registryAddress,
+        deploymentBlock: 1n,
+        codeHash: `0x${'33'.repeat(32)}`,
+        l1ChainId: 1,
+        rollupVersion: '1',
+      },
+      () => lock.assertHeld(),
     );
-    Object.assign(portal, {
+    Object.assign(registry, {
       assertTopology: async () => {},
-      isPcr0Approved: async () => true,
       stageAttestation: async () => {},
       getBinding: async (tee: string) => bindings.get(tee),
       public: {
@@ -121,7 +129,7 @@ function fleet() {
           type: 'legacy',
           chainId: 1,
           nonce: minedNonce,
-          to: portalAddress,
+          to: registryAddress,
           gas: 1_000_000n,
           gasPrice: 1n,
           value: 0n,
@@ -136,12 +144,12 @@ function fleet() {
           assert.equal(tx.nonce, minedNonce);
           minedNonce++;
           const hash = keccak256(serializedTransaction);
-          bindings.set(teeAddress, { pcr0Hash: pcr0Hash.toString(), keys: userData });
+          bindings.set(teeAddress, { keys: userData });
           receipts.set(hash, {
             status: 'success',
             logs: [
               {
-                address: portalAddress,
+                address: registryAddress,
                 topics: encodeEventTopics({ abi: [teeAdded], eventName: 'TEEAdded', args: { tee: teeAddress } }),
                 data: encodeAbiParameters(
                   [
@@ -178,14 +186,11 @@ function fleet() {
       now: () => now,
       verify: () => ({ teeAddress, pcr0Hash, attestation, attestationTimeMs }),
       host: { fetchAttestation: async () => attestation, probeSealed: async () => {} },
-      portal,
+      registry,
       l1Lock: lock,
-      token: {
+      l2: {
         assertTopology: async () => {},
-        isSignerCheckpointed: async () => true,
-        waitForMessage: async () => {},
-        consumeSigner: async () => '0xl2',
-        waitForSubmittedConsume: async () => {},
+        waitForCheckpointedMessage: async () => {},
       },
       store: {
         load: async id => records.get(id),
@@ -218,7 +223,7 @@ function fleet() {
   };
 }
 
-test('real registrar and Portal recover a journal stranded by lease loss after a second host consumes its nonce', async () => {
+test('real registrar and TeeRegistry adapter recover a journal stranded by lease loss after a second host consumes its nonce', async () => {
   const f = fleet();
   const a = f.host(1);
   const b = f.host(7);

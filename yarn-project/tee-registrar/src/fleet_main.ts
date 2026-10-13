@@ -12,9 +12,7 @@ import {
 } from '@aws-sdk/client-sqs';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { mkdtemp, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Address, Hex } from 'viem';
@@ -24,28 +22,49 @@ import { AwsFleetCloud } from './fleet_aws.js';
 import { FleetCoordinator, type ReviewedRelease } from './fleet_coordinator.js';
 import { FleetStore } from './fleet_store.js';
 import { L1SenderLock } from './l1_lock.js';
-import { PortalAdapter } from './portal.js';
+import { L2MessageAdapter } from './l2.js';
 import { canResumeL1, registerHost } from './registrar.js';
 import { fetchBootAttestation, probeSealedAttestation } from './rpc.js';
-import { TokenAdapter } from './token.js';
+import { TeeRegistryAdapter, type TeeRegistryConfig } from './tee_registry.js';
 import { checkedNitroRoot, deploymentEnvironment, parseHostRelease, verifyHostAttestation } from './verification.js';
 
 interface PinnedObject {
   path: string;
   sha256: string;
 }
+// One host pool of the fleet. Every pool registers on the fleet's one TeeRegistry, which the deployer read from the
+// fleet's bridge factory, or from the imported host release.
 interface ReleaseSource {
-  // An imported release has no bridge receipt; its host release carries the Portal facts.
   id: string;
   asgName: string;
   hostRelease: PinnedObject;
-  bridge: PinnedObject | null;
+  teeRegistry: { address: string; deploymentBlock: string; codeHash: string; l1ChainId: number; rollupVersion: string };
 }
 interface RuntimeRelease extends ReviewedRelease {
-  portalDeploymentBlock: bigint;
-  portalCodeHash: Hex;
-  l2ArtifactPath: string;
-  l2ArtifactSha256: string;
+  teeRegistry: TeeRegistryConfig;
+}
+
+const registryKey = (r: TeeRegistryConfig) =>
+  `${r.l1ChainId}:${r.address}:${r.deploymentBlock}:${r.codeHash}:${r.rollupVersion}`;
+
+function registryConfig(value: ReleaseSource['teeRegistry']): TeeRegistryConfig {
+  if (
+    !/^0x[0-9a-fA-F]{40}$/.test(value?.address ?? '') ||
+    !/^[1-9][0-9]*$/.test(value.deploymentBlock ?? '') ||
+    !/^0x[0-9a-fA-F]{64}$/.test(value.codeHash ?? '') ||
+    !Number.isSafeInteger(value.l1ChainId) ||
+    value.l1ChainId <= 0 ||
+    !/^(0|[1-9][0-9]*)$/.test(value.rollupVersion ?? '')
+  ) {
+    throw new Error('invalid fleet TeeRegistry');
+  }
+  return {
+    address: value.address.toLowerCase() as Address,
+    deploymentBlock: BigInt(value.deploymentBlock),
+    codeHash: value.codeHash.toLowerCase() as Hex,
+    l1ChainId: value.l1ChainId,
+    rollupVersion: value.rollupVersion,
+  };
 }
 
 function required(name: string): string {
@@ -94,7 +113,6 @@ async function main(): Promise<void> {
   const trustedRoot = checkedNitroRoot(readFileSync(rootPath));
   const sources = JSON.parse(required('OXIDE_FLEET_RELEASES_JSON')) as ReleaseSource[];
   if (!Array.isArray(sources) || sources.length === 0) throw new Error('no reviewed fleet releases configured');
-  const artifactDir = await mkdtemp(path.join(tmpdir(), 'oxide-tee-artifacts-'));
   const releases = new Map<string, RuntimeRelease>();
   const groups = new Map<string, string>();
   for (const source of sources) {
@@ -112,49 +130,27 @@ async function main(): Promise<void> {
       environment,
       prefix,
     );
-    const hostBridge = hostRelease.requires.bridge;
-    if (hostRelease.hostReleaseId !== source.id || !source.bridge !== !hostBridge) {
-      throw new Error('host release and bridge receipt disagree');
-    }
-    // The Portal deployment and L2 artifact come from the bridge revision the release was built with, or from a release
-    // imported from the public TEE registry, which has no bridge here.
-    let facts = hostRelease.publicRelease;
-    if (source.bridge && hostBridge) {
-      const bridge = JSON.parse((await pinnedObject(s3, bucket, prefix, source.bridge)).toString('utf8'));
-      if (
-        hostBridge.ref.path !== source.bridge.path ||
-        hostBridge.ref.sha256 !== source.bridge.sha256 ||
-        bridge.kind !== 'bridge' ||
-        bridge.stage !== 'verified' ||
-        bridge.id !== hostBridge.id ||
-        bridge.anchorSha256 !== hostBridge.anchorSha256 ||
-        hostRelease.bridgeContext.PORTAL_ADDRESS.toLowerCase() !== bridge.portal.toLowerCase() ||
-        hostRelease.bridgeContext.L2_TOKEN_ADDRESS.toLowerCase() !== bridge.token.toLowerCase() ||
-        hostRelease.bridgeContext.L1_CHAIN_ID !== String(bridge.l1ChainId) ||
-        hostRelease.bridgeContext.ROLLUP_VERSION !== String(bridge.rollupVersion)
-      ) {
-        throw new Error('host release and bridge receipt disagree');
-      }
-      facts = bridge;
-    }
+    const teeRegistry = registryConfig(source.teeRegistry);
+    const imported = hostRelease.publicRelease?.teeRegistry;
     if (
-      !facts ||
-      facts.l2Artifact?.path !== `${prefix}artifacts/contracts/l2-token/${facts.l2Artifact?.sha256}/OxideToken.json`
+      hostRelease.hostReleaseId !== source.id ||
+      (imported &&
+        (imported.address.toLowerCase() !== teeRegistry.address ||
+          imported.l1ChainId !== teeRegistry.l1ChainId ||
+          imported.rollupVersion !== teeRegistry.rollupVersion))
     ) {
-      throw new Error('release has an invalid L2 artifact path');
+      throw new Error('host release and fleet TeeRegistry disagree');
     }
-    const artifact = await pinnedObject(s3, bucket, prefix, facts.l2Artifact);
-    const l2ArtifactPath = path.join(artifactDir, `${source.id}-token.json`);
-    await writeFile(l2ArtifactPath, artifact, { mode: 0o600, flag: 'wx' });
+    const first = [...releases.values()][0]?.teeRegistry;
+    if (first && registryKey(first) !== registryKey(teeRegistry)) {
+      throw new Error('fleet releases name different TeeRegistries');
+    }
     releases.set(source.id, {
       id: source.id,
       asgName: source.asgName,
       hostRelease,
       hostReleaseSha256: source.hostRelease.sha256,
-      portalDeploymentBlock: BigInt(facts.portalDeployment.blockNumber),
-      portalCodeHash: facts.portalDeployment.codeHash as Hex,
-      l2ArtifactPath,
-      l2ArtifactSha256: facts.l2Artifact.sha256,
+      teeRegistry,
     });
     groups.set(source.asgName, source.id);
   }
@@ -191,16 +187,14 @@ async function main(): Promise<void> {
       verifyHostAttestation(attestation, release.hostRelease, trustedRoot, check),
     canResumeL1: async (release, instance, verified, jobs) => {
       const config = releases.get(release.id)!;
-      const portal = new PortalAdapter(
+      const registry = new TeeRegistryAdapter(
         required('L1_RPC_URL'),
         required('L1_PRIVATE_KEY') as Hex,
-        release.hostRelease.bridgeContext.PORTAL_ADDRESS as Address,
-        config.portalDeploymentBlock,
-        config.portalCodeHash,
+        config.teeRegistry,
       );
       const [job, binding] = await Promise.all([
         jobs.load(instance.instanceId, verified.teeAddress),
-        portal.getBinding(verified.teeAddress),
+        registry.getBinding(verified.teeAddress),
       ]);
       return canResumeL1(job, binding, verified, {
         instanceId: instance.instanceId,
@@ -211,49 +205,40 @@ async function main(): Promise<void> {
     },
     register: async (release, instance, host, jobs) => {
       const config = releases.get(release.id)!;
-      const portal = new PortalAdapter(
+      const registry = new TeeRegistryAdapter(
         required('L1_RPC_URL'),
         required('L1_PRIVATE_KEY') as Hex,
-        release.hostRelease.bridgeContext.PORTAL_ADDRESS as Address,
-        config.portalDeploymentBlock,
-        config.portalCodeHash,
+        config.teeRegistry,
         () => l1Lock.assertHeld(),
       );
-      const token = await TokenAdapter.create({
-        nodeUrl: required('AZTEC_NODE_URL'),
-        tokenAddress: release.hostRelease.bridgeContext.L2_TOKEN_ADDRESS,
-        artifactPath: config.l2ArtifactPath,
-        artifactSha256: config.l2ArtifactSha256,
-        operatorSecret: required('AZTEC_OPERATOR_SECRET'),
-        operatorSalt: required('AZTEC_OPERATOR_SALT'),
-      });
-      try {
-        return await registerHost(
-          {
-            instanceId: instance.instanceId,
-            releaseId: release.id,
-            hostReleaseSha256: release.hostReleaseSha256,
-            hostRelease: release.hostRelease,
-          },
-          {
-            host,
-            portal,
-            token,
-            store: jobs,
-            l1Lock,
-            verify: attestation => verifyHostAttestation(attestation, release.hostRelease, trustedRoot),
-            onPhase: (phase, durationMs) =>
-              log('registration phase', {
-                instanceId: instance.instanceId,
-                releaseId: release.id,
-                phase,
-                durationMs,
-              }),
-          },
-        );
-      } finally {
-        await token.close();
-      }
+      const l2 = new L2MessageAdapter(
+        required('AZTEC_NODE_URL'),
+        config.teeRegistry.l1ChainId,
+        config.teeRegistry.rollupVersion,
+      );
+      return await registerHost(
+        {
+          instanceId: instance.instanceId,
+          releaseId: release.id,
+          hostReleaseSha256: release.hostReleaseSha256,
+          hostRelease: release.hostRelease,
+        },
+        {
+          host,
+          registry,
+          l2,
+          store: jobs,
+          l1Lock,
+          verify: attestation => verifyHostAttestation(attestation, release.hostRelease, trustedRoot),
+          onPhase: (phase, durationMs) =>
+            log('registration phase', {
+              instanceId: instance.instanceId,
+              releaseId: release.id,
+              phase,
+              durationMs,
+            }),
+        },
+      );
     },
   });
 

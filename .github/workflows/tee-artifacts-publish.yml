@@ -6,6 +6,9 @@ on:
       environment:
         required: true
         type: string
+      bridge_factory_reference:
+        required: true
+        type: string
       host_release_reference:
         required: true
         type: string
@@ -19,8 +22,12 @@ on:
         description: Environment containing the approved private host release
         required: true
         type: environment
+      bridge_factory_reference:
+        description: Bridge factory {path,sha256} whose TeeRegistry accepts the host release's PCR0
+        required: true
+        type: string
       host_release_reference:
-        description: Private host release {path,sha256}; its bridge reference is read from the release
+        description: Private host release {path,sha256} with the PCR0 of the bridge factory
         required: true
         type: string
 
@@ -77,15 +84,17 @@ jobs:
       - name: Load private release bucket and L1 RPC
         run: node deployer/dist/cli.js load_aws_params --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET L1_RPC_URL
 
-      - name: Verify Portal and prepare public artifacts
+      - name: Verify TeeRegistry and prepare public artifacts
         id: prepare
         env:
+          BRIDGE_FACTORY_REFERENCE: ${{ inputs.bridge_factory_reference }}
           HOST_RELEASE_REFERENCE: ${{ inputs.host_release_reference }}
         run: |
           set -euo pipefail
+          printf '%s' "$BRIDGE_FACTORY_REFERENCE" | jq -e '{path, sha256}' > "$RUNNER_TEMP/factory-ref.json"
           printf '%s' "$HOST_RELEASE_REFERENCE" | jq -e '{path, sha256}' > "$RUNNER_TEMP/host-ref.json"
           node deployer/dist/cli.js prepare_public_tee_artifacts \
-            "$RUNNER_TEMP/host-ref.json" "$ENCLAVE_RELEASE_BUCKET" "$L1_RPC_URL" \
+            "$RUNNER_TEMP/factory-ref.json" "$RUNNER_TEMP/host-ref.json" "$ENCLAVE_RELEASE_BUCKET" "$L1_RPC_URL" \
             "$RUNNER_TEMP/tee-public-release"
           echo "manifest_reference=$(jq -c .manifest "$RUNNER_TEMP/tee-public-release/release.json")" >> "$GITHUB_OUTPUT"
 
@@ -97,7 +106,7 @@ jobs:
           unset-current-credentials: true
           role-duration-seconds: 7200
 
-      - name: Publish verified bytes and Portal release document
+      - name: Publish verified bytes and TeeRegistry release document
         env:
           PUBLIC_BUCKET: ${{ vars.TEE_PUBLIC_REGISTRY_BUCKET }}
           PUBLIC_REGION: ${{ vars.TEE_PUBLIC_REGISTRY_REGION }}

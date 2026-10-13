@@ -13,7 +13,6 @@ const validOutputs = {
   secret_arns: {
     value: {
       'registrar/l1-private-key': 'arn:aws:secretsmanager:eu-west-2:123456789012:secret:key',
-      'registrar/operator': 'arn:aws:secretsmanager:eu-west-2:123456789012:secret:operator',
     },
   },
   cluster_name: { value: 'fleet-cluster' },

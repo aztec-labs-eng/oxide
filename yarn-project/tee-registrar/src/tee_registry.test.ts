@@ -1,4 +1,4 @@
-import { Buffer32 } from '@aztec/foundation/buffer';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
@@ -20,17 +20,18 @@ import {
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
-import { PortalAdapter } from './portal.js';
 import { L1RegistrationNonceConsumed } from './registrar.js';
+import { TeeRegistryAdapter } from './tee_registry.js';
 
 const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const attestation = readFileSync(path.join(packageDir, 'fixtures/nitro-attestation.cose'));
 const address = `0x${'11'.repeat(20)}` as Hex;
+const registry = { address, deploymentBlock: 1n, codeHash: keccak256('0x6000'), l1ChainId: 1, rollupVersion: '1' };
 
 test('staging waits for one receipt per dependent write', async () => {
   const sent: string[] = [];
   const waits: { hash: Hex; confirmations: number }[] = [];
-  const adapter = new PortalAdapter('http://localhost', `0x${'22'.repeat(32)}`, address, 0n, `0x${'33'.repeat(32)}`);
+  const adapter = new TeeRegistryAdapter('http://localhost', `0x${'22'.repeat(32)}`, registry);
   Object.assign(adapter, {
     public: {
       readContract: async ({ functionName }: { functionName: string }) => {
@@ -109,14 +110,7 @@ function successfulReceipt(): TransactionReceipt {
 }
 
 function recoveryAdapter(beforeSend = async () => {}) {
-  const adapter = new PortalAdapter(
-    'http://localhost',
-    `0x${'22'.repeat(32)}`,
-    address,
-    0n,
-    `0x${'33'.repeat(32)}`,
-    beforeSend,
-  );
+  const adapter = new TeeRegistryAdapter('http://localhost', `0x${'22'.repeat(32)}`, registry, beforeSend);
   const calls: string[] = [];
   const rpc = {
     getTransactionCount: async ({ address: sender, blockTag }: { address: string; blockTag: string }) => {
@@ -257,4 +251,64 @@ test('an already known exact transaction still waits for and validates its recei
   });
   assert.equal((await f.adapter.waitForSubmittedRegistration(hash, address, signed)).transactionHash, hash);
   assert.deepEqual(f.calls, ['nonce', 'broadcast', 'nonce', 'transaction', 'wait']);
+});
+
+test('topology requires the attested PCR0 to be the one the TeeRegistry accepts', async () => {
+  const pcr0Hash = `0x${'55'.repeat(32)}`;
+  const adapter = new TeeRegistryAdapter('http://localhost', `0x${'22'.repeat(32)}`, registry);
+  const reads: Record<string, unknown> = {
+    PCR0_HASH: pcr0Hash,
+    ROLLUP_VERSION: 1n,
+    TEE_CERT_MANAGER: address,
+    ROOT_CA_CERT_HASH: '0x311d96fcd5c5e0ccf72ef548e2ea7d4c0cd53ad7c4cc49e67471aed41d61f185',
+  };
+  let chainId = 1;
+  let code = '0x6000';
+  Object.assign(adapter, {
+    public: {
+      getChainId: async () => chainId,
+      getCode: async () => code,
+      readContract: async ({ functionName }: { functionName: string }) => reads[functionName],
+    },
+  });
+  await adapter.assertTopology(pcr0Hash);
+  await assert.rejects(adapter.assertTopology(`0x${'66'.repeat(32)}`), /not the PCR0 the TeeRegistry accepts/);
+  reads.ROLLUP_VERSION = 2n;
+  await assert.rejects(adapter.assertTopology(pcr0Hash), /topology differs/);
+  reads.ROLLUP_VERSION = 1n;
+  chainId = 2;
+  await assert.rejects(adapter.assertTopology(pcr0Hash), /topology differs/);
+  chainId = 1;
+  code = '0x6001';
+  await assert.rejects(adapter.assertTopology(pcr0Hash), /topology differs/);
+  code = '0x6000';
+  reads.ROOT_CA_CERT_HASH = `0x${'77'.repeat(32)}`;
+  await assert.rejects(adapter.assertTopology(pcr0Hash), /different Nitro root/);
+});
+
+test('a registration is recovered from the registry message and its TEEAdded transaction', async () => {
+  const adapter = new TeeRegistryAdapter('http://localhost', `0x${'22'.repeat(32)}`, registry);
+  const ranges: [bigint, bigint][] = [];
+  Object.assign(adapter, {
+    public: {
+      readContract: async ({ functionName }: { functionName: string }) => {
+        assert.equal(functionName, '$registrationMessages');
+        return [key(5).toString(), 7n];
+      },
+      getBlockNumber: async () => 2500n,
+      getLogs: async ({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) => {
+        ranges.push([fromBlock, toBlock]);
+        return fromBlock === 2001n ? [{ args: { messageKey: key(5).toString() }, transactionHash: hash }] : [];
+      },
+    },
+  });
+  assert.deepEqual(await adapter.recoverRegistration(address), {
+    messageKey: key(5).toString(),
+    leafIndex: '7',
+    transactionHash: hash,
+  });
+  assert.deepEqual(ranges, [
+    [1n, 2000n],
+    [2001n, 2500n],
+  ]);
 });
