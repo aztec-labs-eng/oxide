@@ -243,17 +243,13 @@ describe('classifyDepositRefund', () => {
         ),
       );
 
-      await expect(classifyDepositRefund(portal, chain, withOtherKey, archive)).rejects.toBeInstanceOf(
-        PermanentError,
-      );
+      await expect(classifyDepositRefund(portal, chain, withOtherKey, archive)).rejects.toBeInstanceOf(PermanentError);
     });
 
     it('for a deposit that the portal refunded', async () => {
       isRefundNullifierSpent.mockImplementation(n => Promise.resolve(n.equals(nullifier)));
 
-      await expect(classifyDepositRefund(portal, chain, withOtherKey, archive)).rejects.toBeInstanceOf(
-        PermanentError,
-      );
+      await expect(classifyDepositRefund(portal, chain, withOtherKey, archive)).rejects.toBeInstanceOf(PermanentError);
     });
   });
 

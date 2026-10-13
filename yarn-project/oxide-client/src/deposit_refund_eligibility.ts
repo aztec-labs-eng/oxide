@@ -26,12 +26,12 @@ export type DepositRefundPortal = Pick<
   OxidePortalContract,
   'getPortalDomain' | 'getFreezeArchive' | 'isRefundNullifierSpent'
 > & {
-    getContract(): {
-      read: {
-        $depositMessageIndex(args: readonly [Hex], options?: { blockTag?: 'latest' | 'finalized' }): Promise<bigint>;
-      };
+  getContract(): {
+    read: {
+      $depositMessageIndex(args: readonly [Hex], options?: { blockTag?: 'latest' | 'finalized' }): Promise<bigint>;
     };
   };
+};
 
 export interface DepositRefundCandidate {
   messageKey: Fr;

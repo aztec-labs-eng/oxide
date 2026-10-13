@@ -159,10 +159,7 @@ describe.each([
     deposits.set('unprocessed deposit', await depositCandidate(dave, unprocessedDepositSecret, unprocessedDeposit));
     freezeArchive = await resolveFreezeArchive(portal.portal, aztecNode);
     for (const [name, deposit] of deposits) {
-      eligibilityAfterFreeze.set(
-        name,
-        await classifyDepositRefund(portal.portal, aztecNode, deposit, freezeArchive),
-      );
+      eligibilityAfterFreeze.set(name, await classifyDepositRefund(portal.portal, aztecNode, deposit, freezeArchive));
     }
 
     const l1Context = {
@@ -372,12 +369,7 @@ describe.each([
     const kinds: Partial<Record<DepositName, DepositRefundKind>> = {};
     for (const [name, deposit] of deposits) {
       kinds[name] = (
-        await classifyDepositRefund(
-          portal.portal,
-          rollupSetup.context.aztecNode,
-          deposit,
-          freezeArchive,
-        )
+        await classifyDepositRefund(portal.portal, rollupSetup.context.aztecNode, deposit, freezeArchive)
       ).kind;
     }
     expect(kinds).toEqual({
