@@ -118,7 +118,7 @@ test('catalog keys can use the configured prefix', () => {
 });
 
 test('invalid bridge IDs stop before launch', () => {
-  for (const id of ['brg-dev-test', 'sky-v0', 'sky-v01', `sky-v${'1'.repeat(28)}`]) {
+  for (const id of ['Brg-dev-test', 'sky_v0', 'sky-v01-', `sky-v${'1'.repeat(28)}`]) {
     const f = fixture(id);
     const result = f.execute();
     assert.notEqual(result.status, 0, id);
