@@ -6,8 +6,12 @@ solc = "0.8.30"
 evm_version = 'osaka'
 optimizer = true
 optimizer_runs = 1
-# Forge 1.8 sets isolate by default. The gas tests and the gas ceilings they check were measured without isolation.
+# Forge 1.8 changed these defaults. Keep the forge 1.4 behavior:
+# - isolate: the gas tests and the gas ceilings they check were measured without isolation.
+# - dynamic_test_linking: it replaces `new X()` in tests with artifact lookups, which fail for
+#   the contracts that the CI coverage run excludes with `--skip`.
 isolate = false
+dynamic_test_linking = false
 libs = ['empty-lib']
 # The nitro-validator submodule ships its own same-named CertManager.sol / NitroValidator.sol;
 # skipping it from compilation leaves the forked versions under src/core/lib as the only ones built.
