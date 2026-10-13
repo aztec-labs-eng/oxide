@@ -78,6 +78,12 @@ export function prepare({
   };
   const payoutTokens = addressList(release.payout_tokens, 'payout tokens');
   const excludePortals = addressList(release.exclude_portals, 'exclude Portals');
+  // The deployer selected these Portals from the manifest and policy. The probe checks their cursors.
+  const servedPortals = release.served_portals;
+  if (!Array.isArray(servedPortals) ||
+      !servedPortals.every(item => typeof item === 'string' && /^0x[0-9a-fA-F]{40}$/.test(item))) {
+    throw new Error('Invalid served Portals');
+  }
   if (!isMount(stateDir)) throw new Error('Relayer state volume is not mounted');
 
   const secrets = bootstrap.secret_arns;
@@ -99,6 +105,7 @@ export function prepare({
   mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
   atomicWrite(`${runtimeDir}/runtime.env`, lines.join(''));
   atomicWrite(`${runtimeDir}/image-uri`, `${release.image_uri}\n`);
+  atomicWrite(`${runtimeDir}/served-portals.json`, JSON.stringify(servedPortals.map(portal => portal.toLowerCase())));
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

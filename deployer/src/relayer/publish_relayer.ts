@@ -23,6 +23,12 @@ import {
 } from './relayer_record.js';
 import { checkRelayer } from './relayer_runtime.js';
 
+// The host probe checks the Portals that Terraform gave it, so they must be the ones the relayer serves now.
+function runtimePortalsMatch(runtime: Json, servedPortals: string[]): boolean {
+  const applied = runtime.served_portals;
+  return Array.isArray(applied) && JSON.stringify([...applied].sort()) === JSON.stringify([...servedPortals].sort());
+}
+
 function runtimePolicyMatches(runtime: Json, config: Config): boolean {
   const policy = record(runtime.policy, 'runtime policy');
   return JSON.stringify(policy.payoutTokens ?? null) === JSON.stringify(config.policy.payoutTokens ?? null) &&
@@ -58,6 +64,10 @@ export async function publishVerifiedRelayer(args: string[]): Promise<void> {
       runtime.rollup_version === config.rollup_version &&
       runtimePolicyMatches(runtime, config),
     'relayer runtime differs from published image, manifest, Portal, L2, or policy',
+  );
+  requireValue(
+    runtimePortalsMatch(runtime, servedPortals),
+    'the Portals the relayer serves changed since the runtime was applied; deploy the relayer again',
   );
   publishRelayerReceipt(
     ctx,

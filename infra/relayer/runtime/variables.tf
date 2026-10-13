@@ -72,6 +72,15 @@ variable "policy" {
     error_message = "Policy entries must be Ethereum addresses."
   }
 }
+variable "served_portals" {
+  description = "The Portals the manifest and policy select at deploy time. The host probe checks only their cursors."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for address in var.served_portals : can(regex("^0x[0-9a-fA-F]{40}$", address))])
+    error_message = "served_portals entries must be Ethereum addresses."
+  }
+}
 variable "instance_type" {
   type    = string
   default = "t3.large"
