@@ -24,12 +24,11 @@ contract ForwardingTable is IForwardingTable, Ownable {
 
   mapping(address token => Row row) public $rows;
 
-  constructor(address _owner, uint256 _rollupVersion, address _beneficiary, bytes memory _initialRows) Ownable(_owner) {
-    ROLLUP_VERSION = _rollupVersion;
-    _setBeneficiary(_beneficiary);
-    InitialRow[] memory rows = abi.decode(_initialRows, (InitialRow[]));
-    for (uint256 i = 0; i < rows.length; i++) {
-      _setRow(rows[i].token, rows[i].portal, rows[i].intents);
+  constructor(ConstructorArgs memory _args) Ownable(_args.owner) {
+    ROLLUP_VERSION = _args.rollupVersion;
+    _setBeneficiary(_args.beneficiary);
+    for (uint256 i = 0; i < _args.rows.length; i++) {
+      _setRow(_args.rows[i].token, _args.rows[i].portal, _args.rows[i].intents);
     }
   }
 
@@ -39,10 +38,11 @@ contract ForwardingTable is IForwardingTable, Ownable {
     returns (IOxidePortal portal, address beneficiary, uint128 beneficiaryFee, uint128 sweepTip)
   {
     Row storage row = $rows[_token];
-    require(address(row.portal) != address(0), Errors.ForwardingTable__TokenNotListed(_token));
+    portal = row.portal;
+    require(address(portal) != address(0), Errors.ForwardingTable__TokenNotListed(_token));
     Fees memory fees = row.intents[_intent];
     require(fees.sweepTip > 0, Errors.ForwardingTable__IntentNotListed(_token, uint8(_intent)));
-    return (row.portal, $beneficiary, fees.beneficiaryFee, fees.sweepTip);
+    return (portal, $beneficiary, fees.beneficiaryFee, fees.sweepTip);
   }
 
   function setRow(address _token, IOxidePortal _portal, IntentFees[] calldata _intents) external onlyOwner {
@@ -79,6 +79,7 @@ contract ForwardingTable is IForwardingTable, Ownable {
   }
 
   function _writeIntents(address _token, IntentFees[] memory _intents) private {
+    require(_intents.length > 0, Errors.ForwardingTable__NoIntents());
     Row storage row = $rows[_token];
     bool[] memory seen = new bool[](uint256(type(SIPABase.Intent).max) + 1);
     for (uint256 i = 0; i < _intents.length; i++) {

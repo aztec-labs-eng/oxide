@@ -30,7 +30,7 @@ contract ForwardingTableTest is Test {
   IOxidePortal internal usdcPortal;
 
   function setUp() public {
-    table = new ForwardingTable(owner, ROLLUP_VERSION, funder, _noRows());
+    table = _deploy(owner, funder, _noRows());
     daiPortal = _portal(dai, ROLLUP_VERSION);
     usdcPortal = _portal(usdc, ROLLUP_VERSION);
   }
@@ -48,7 +48,7 @@ contract ForwardingTableTest is Test {
     emit IForwardingTable.RowSet(dai, address(daiPortal), daiIntents);
     vm.expectEmit();
     emit IForwardingTable.RowSet(usdc, address(usdcPortal), usdcIntents);
-    ForwardingTable listed = new ForwardingTable(owner, ROLLUP_VERSION, funder, abi.encode(rows));
+    ForwardingTable listed = _deploy(owner, funder, rows);
 
     (IOxidePortal portal, address beneficiary, uint128 beneficiaryFee, uint128 sweepTip) = listed.rowFor(dai, DEPOSIT);
     assertEq(address(portal), address(daiPortal));
@@ -73,7 +73,7 @@ contract ForwardingTableTest is Test {
       IForwardingTable.InitialRow({token: dai, portal: usdcPortal, intents: _one(DEPOSIT, BENEFICIARY_FEE, SWEEP_TIP)});
 
     vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__TokenNotPortalUnderlying.selector, dai, usdc));
-    new ForwardingTable(owner, ROLLUP_VERSION, funder, abi.encode(rows));
+    _deploy(owner, funder, rows);
   }
 
   function test_constructorRejectsAnInitialRowWithAnInvalidIntent() public {
@@ -81,7 +81,7 @@ contract ForwardingTableTest is Test {
     rows[0] = IForwardingTable.InitialRow({token: dai, portal: daiPortal, intents: _one(DEPOSIT, BENEFICIARY_FEE, 0)});
 
     vm.expectRevert(Errors.ForwardingTable__ZeroSweepTip.selector);
-    new ForwardingTable(owner, ROLLUP_VERSION, funder, abi.encode(rows));
+    _deploy(owner, funder, rows);
   }
 
   function test_constructorPinsRollupVersionOwnerAndBeneficiary() public view {
@@ -93,17 +93,17 @@ contract ForwardingTableTest is Test {
   function test_constructorEmitsBeneficiaryUpdated() public {
     vm.expectEmit();
     emit IForwardingTable.BeneficiaryUpdated(address(0), funder);
-    new ForwardingTable(owner, ROLLUP_VERSION, funder, _noRows());
+    _deploy(owner, funder, _noRows());
   }
 
   function test_constructorRejectsZeroBeneficiary() public {
     vm.expectRevert(Errors.ForwardingTable__ZeroBeneficiary.selector);
-    new ForwardingTable(owner, ROLLUP_VERSION, address(0), _noRows());
+    _deploy(owner, address(0), _noRows());
   }
 
   function test_constructorRejectsZeroOwner() public {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
-    new ForwardingTable(address(0), ROLLUP_VERSION, funder, _noRows());
+    _deploy(address(0), funder, _noRows());
   }
 
   function test_setRowListsAToken() public {
@@ -199,13 +199,20 @@ contract ForwardingTableTest is Test {
     table.setRow(dai, daiPortal, intents);
   }
 
-  function test_setRowAcceptsAnEmptyIntentList() public {
+  function test_setRowRejectsAnEmptyIntentList() public {
+    IForwardingTable.IntentFees[] memory intents = new IForwardingTable.IntentFees[](0);
+    vm.expectRevert(Errors.ForwardingTable__NoIntents.selector);
     vm.prank(owner);
-    table.setRow(dai, daiPortal, new IForwardingTable.IntentFees[](0));
+    table.setRow(dai, daiPortal, intents);
+  }
 
-    assertEq(address(table.$rows(dai)), address(daiPortal));
-    vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__IntentNotListed.selector, dai, uint8(DEPOSIT)));
-    table.rowFor(dai, DEPOSIT);
+  function test_constructorRejectsAnInitialRowWithNoIntents() public {
+    IForwardingTable.InitialRow[] memory rows = new IForwardingTable.InitialRow[](1);
+    rows[0] =
+      IForwardingTable.InitialRow({token: dai, portal: daiPortal, intents: new IForwardingTable.IntentFees[](0)});
+
+    vm.expectRevert(Errors.ForwardingTable__NoIntents.selector);
+    _deploy(owner, funder, rows);
   }
 
   function testFuzz_setRowStoresAnyAmounts(uint8 _intent, uint128 _beneficiaryFee, uint128 _sweepTip) public {
@@ -385,8 +392,19 @@ contract ForwardingTableTest is Test {
     assertEq(address(portal), address(daiPortal));
   }
 
-  function _noRows() internal pure returns (bytes memory) {
-    return abi.encode(new IForwardingTable.InitialRow[](0));
+  function _deploy(address _owner, address _beneficiary, IForwardingTable.InitialRow[] memory _rows)
+    internal
+    returns (ForwardingTable)
+  {
+    return new ForwardingTable(
+      IForwardingTable.ConstructorArgs({
+        owner: _owner, rollupVersion: ROLLUP_VERSION, beneficiary: _beneficiary, rows: _rows
+      })
+    );
+  }
+
+  function _noRows() internal pure returns (IForwardingTable.InitialRow[] memory) {
+    return new IForwardingTable.InitialRow[](0);
   }
 
   function _one(SIPABase.Intent _intent, uint128 _beneficiaryFee, uint128 _sweepTip)

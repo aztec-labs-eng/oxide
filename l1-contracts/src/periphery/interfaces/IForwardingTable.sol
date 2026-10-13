@@ -17,6 +17,13 @@ interface IForwardingTable {
     IntentFees[] intents;
   }
 
+  struct ConstructorArgs {
+    address owner;
+    uint256 rollupVersion;
+    address beneficiary;
+    InitialRow[] rows;
+  }
+
   event RowSet(address indexed token, address indexed portal, IntentFees[] intents);
 
   event RowRemoved(address indexed token);
