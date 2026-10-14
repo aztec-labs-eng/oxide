@@ -53,17 +53,22 @@ if [ -z "$solc_version" ]; then
   echo "$foundry_toml pins no solc_version." >&2
   exit 1
 fi
-# Forge installs the pinned solc on a fresh machine, for the host platform, without a build.
-"$toolchain/internal-bin/forge" compiler resolve --root "$(dirname "$foundry_toml")" >/dev/null
-solc_bin=""
-for svm in "$HOME/.svm" "${XDG_DATA_HOME:-$HOME/.local/share}/svm" "$HOME/Library/Application Support/svm"; do
-  if [ -x "$svm/$solc_version/solc-$solc_version" ]; then
-    solc_bin="$svm/$solc_version/solc-$solc_version"
+# Forge installs the pinned solc for the host platform, without a build. Its installer uses ~/.svm when that directory
+# exists, so the path is the same on every platform.
+mkdir -p "$HOME/.svm"
+for attempt in 1 2 3; do
+  if "$toolchain/internal-bin/forge" compiler resolve --root "$(dirname "$foundry_toml")" >/dev/null; then
     break
   fi
+  if [ "$attempt" = 3 ]; then
+    echo "Forge failed 3 times to install solc $solc_version." >&2
+    exit 1
+  fi
+  echo "Forge failed to install solc $solc_version. Trying again." >&2
 done
-if [ -z "$solc_bin" ]; then
-  echo "Forge installed no solc $solc_version in a known svm directory." >&2
+solc_bin="$HOME/.svm/$solc_version/solc-$solc_version"
+if [ ! -x "$solc_bin" ]; then
+  echo "Forge installed no solc $solc_version at $solc_bin." >&2
   exit 1
 fi
 
