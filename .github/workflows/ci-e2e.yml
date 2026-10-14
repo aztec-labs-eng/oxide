@@ -434,6 +434,13 @@ jobs:
           path: ~/.cache/oxide-migration/*.tar.zst
           key: migration-sources-${{ matrix.source }}-${{ hashFiles('migration/sources.json') }}
 
+      - name: Restore the CRS
+        # Only the current-code source stages a runner, and staging reads the CRS from this cache before it downloads.
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/oxide-migration/crs
+          key: migration-crs-${{ hashFiles('yarn-project/end-to-end/src/migration_runner/prepare_crs.ts') }}
+
       - name: Fetch source artifacts
         # The release is private, so the tests cannot fetch it over plain HTTPS. This step downloads the shard's pinned
         # artifact with the job's token into the cache, named by its digest. The tests check the digest of every copy.

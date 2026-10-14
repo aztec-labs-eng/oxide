@@ -19,7 +19,12 @@ import {
   readMetadataStateHash,
 } from '@oxide/l1-contracts';
 import type { Result } from '@oxide/migration-lib/protocol.js';
-import { type RequiredScenario, ScenarioChecklist, requiredScenarios } from '@oxide/migration-lib/scenarios.js';
+import {
+  type RequiredScenario,
+  ScenarioChecklist,
+  noteCount,
+  requiredScenarios,
+} from '@oxide/migration-lib/scenarios.js';
 import { parseSourceList, selectSources } from '@oxide/migration-lib/source_list.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import {
@@ -90,7 +95,7 @@ function seedParams(s: RequiredScenario, recipient: () => Address) {
   const base = { id: s.id, portal: s.portal, amount: String(s.amount) };
   switch (s.recovery) {
     case 'frozen-notes':
-      return { ...base, recovery: s.recovery, notes: s.notes ?? 1 };
+      return { ...base, recovery: s.recovery, notes: noteCount(s) };
     case 'frozen-deposit':
     case 'unprocessed-deposit':
       return { ...base, recovery: s.recovery };
@@ -130,15 +135,18 @@ describe.each(SOURCES)('migration from $id', source => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    // The artifact check does not need the destination, so a bad artifact fails before the destination starts.
-    sourceProcess = await step(context, 'start the source runner from its pinned artifact', () =>
+    // The runner starts without the destination, so a bad source fails before the destination starts.
+    sourceProcess = await step(context, 'start the source runner', () =>
       SourceProcess.open(source, required, {
         artifactBaseUrl: ARTIFACT_BASE_URL,
         cacheDir: CACHE_DIR,
         logDir: context.logDir,
+        repoRoot: REPO_ROOT,
       }),
     );
     const runner = sourceProcess;
+    // A scenario that names more notes than one proof holds must still need more than one proof for this source.
+    expect(Math.max(...required.map(noteCount))).toBeGreaterThan(runner.hello.maxNotesPerRefund);
 
     dest = await step(context, 'start the destination rollup', () =>
       RollupSetup.create({
@@ -230,7 +238,7 @@ describe.each(SOURCES)('migration from $id', source => {
       expect(captured.discovered.map(d => d.id).sort()).toEqual(noteScenarios.map(s => s.id).sort());
       for (const scenario of noteScenarios) {
         const found = captured.discovered.find(d => d.id === scenario.id)!;
-        expect(found.noteCount).toBe(scenario.notes ?? 1);
+        expect(found.noteCount).toBe(noteCount(scenario));
         expect(BigInt(found.amount)).toBe(scenario.amount);
       }
     });
@@ -335,6 +343,12 @@ describe.each(SOURCES)('migration from $id', source => {
     expect(BigInt(built.amount)).toBe(scenario.amount);
     expect(BigInt(built.relayerTip)).toBe(scenario.relayerTip);
     expect(getAddress(built.tipRecipient)).toBe(getAddress(operationExecutor));
+    // One operation for each proof: the source splits notes that one proof cannot hold.
+    const proofs =
+      scenario.recovery === 'frozen-notes'
+        ? Math.ceil(noteCount(scenario) / sourceProcess!.hello.maxNotesPerRefund)
+        : 1;
+    expect(built.operations).toHaveLength(proofs);
     return built.operations.map(operation => {
       expect(getAddress(operation.target)).toBe(sourcePortal.portal);
       expect(getAddress(operation.payoutToken)).toBe(sourcePortal.underlying);

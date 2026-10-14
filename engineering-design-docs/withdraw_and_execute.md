@@ -93,7 +93,6 @@ fn withdraw(
     user_payload_hash: Field, // sha256_to_field of the payload, computed off-circuit by the wallet
     amount: u128,
     prover_tip: u128,
-    recovery_chunk: [Field; MAX_EVENT_SERIALIZED_LEN], // first chunk of the withdrawal's recovery data
     authwit_nonce: Field,
 )
 ```
@@ -118,7 +117,7 @@ The wallet broadcasts a finalization request as a standard L1 operation (see [re
 ### Recovery
 
 The withdrawal owner must be able to finalize the withdrawal from onchain data alone, in case relayers fail to do so.
-For this reason the recovery data is delivered to the owner as a private log. `OxideToken::withdraw` emits one `WithdrawalRecoveryChunk` and in case that is not sufficient for a given app more chunks can be emitted by `BatchCall`ing to `OxideToken::emit_withdrawal_recovery_chunk`.
+For this reason the recovery data is delivered to the owner as a private log. `OxideToken::withdraw` emits one `WithdrawalRecoveryChunk`. If an app needs more chunks, `withdraw` calls the token-only `OxideToken::emit_withdrawal_recovery_chunk`, which emits the next chunk and calls itself while more chunks remain.
 
 The wallet then assembles these chunks in the order they were emitted within the given transaction.
 

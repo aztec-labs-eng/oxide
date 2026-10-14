@@ -2,6 +2,7 @@ use aztec::macros::aztec;
 
 mod k1_verify;
 mod randomness;
+mod recovery;
 mod asserted_note;
 mod effects;
 mod validation;
@@ -35,6 +36,7 @@ pub contract OxideToken {
         effects::{emit_deposit_effect, emit_nullification_effect, emit_withdrawal_effect},
         immutables::{get_immutables, OxideTokenImmutables},
         randomness::next_randomness,
+        recovery::{get_recovery_chunk, get_recovery_chunk_count, next_recovery_chunks_slot},
     };
     use aztec::{
         keys::getters::get_public_keys,
@@ -161,8 +163,9 @@ pub contract OxideToken {
     /// # On recovery
     /// If no relayer finalizes the withdrawal, its owner must be able to do it from chain data. L1 finalization
     /// requires the user payload, whose format and size depend on the application. Emit enough recovery data to
-    /// recover this payload. If one `recovery_chunk` is not enough do a `BatchCall` to
-    /// `emit_withdrawal_recovery_chunk`.
+    /// recover this payload. `withdraw` emits the first recovery chunk, and `emit_withdrawal_recovery_chunk` emits
+    /// each further chunk. The chunks come in capsules, not in arguments, so that an authwit for this call can be
+    /// signed before the TEE signs (see `recovery.nr`).
     #[authorize_once("from", "authwit_nonce")]
     #[external("private")]
     fn withdraw(
@@ -171,7 +174,6 @@ pub contract OxideToken {
         user_payload_hash: Field,
         amount: u128,
         prover_tip: u128,
-        recovery_chunk: [Field; MAX_EVENT_SERIALIZED_LEN],
         authwit_nonce: Field,
     ) {
         assert(executor != EthAddress::zero(), "withdraw executor zero");
@@ -206,22 +208,15 @@ pub contract OxideToken {
         // Safety: Offchain effects are by definition unconstrained.
         unsafe { emit_withdrawal_effect(executor, user_payload_hash, amount, prover_tip, randomness) };
 
-        self.emit(WithdrawalRecoveryChunk { fields: recovery_chunk }).deliver_to(
-            from,
-            MessageDelivery::onchain_unconstrained().with_sender(from),
-        );
+        // Safety: Recovery data is a hint for the owner. Nothing onchain reads it.
+        let recovery_chunks_slot = unsafe { next_recovery_chunks_slot() };
+        self.internal._emit_withdrawal_recovery_chunks(from, recovery_chunks_slot, 0);
     }
 
-    /// Emits an additional chunk of withdrawal recovery data to `from` onchain.
-    /// Use `BatchCall` to call it in the same tx, immediately after its `withdraw` call. Otherwise recovery fails.
     #[external("private")]
-    fn emit_withdrawal_recovery_chunk(from: AztecAddress, recovery_chunk: [Field; MAX_EVENT_SERIALIZED_LEN]) {
-        // Tags with `from` as the sender, so that `from` alone can find the event, also when another account sent the
-        // transaction.
-        self.emit(WithdrawalRecoveryChunk { fields: recovery_chunk }).deliver_to(
-            from,
-            MessageDelivery::onchain_unconstrained().with_sender(from),
-        );
+    #[only_self]
+    fn emit_withdrawal_recovery_chunk(from: AztecAddress, recovery_chunks_slot: Field, index: u32) {
+        self.internal._emit_withdrawal_recovery_chunks(from, recovery_chunks_slot, index);
     }
 
     /// Emits nullification effects for one page of `owner`'s notes from `offset`.
@@ -316,6 +311,27 @@ pub contract OxideToken {
             RECURSIVE_TRANSFER_CALL_MAX_DEPOSITS,
             immutables,
         )
+    }
+
+    /// Emits the recovery chunks at capsule array at `recovery_chunks_slot` starting at `index`.
+    #[internal("private")]
+    fn _emit_withdrawal_recovery_chunks(from: AztecAddress, recovery_chunks_slot: Field, index: u32) {
+        // Safety: Recovery data, which includes the number of chunks, is a hint for the owner. Nothing onchain reads it.
+        let (recovery_chunk, chunk_count) = unsafe {
+            (
+                get_recovery_chunk(self.address, recovery_chunks_slot, index),
+                get_recovery_chunk_count(self.address, recovery_chunks_slot),
+            )
+        };
+        // Tags with `from` as the sender, so that `from` alone can find the event, also when another account sent the
+        // transaction.
+        self.emit(WithdrawalRecoveryChunk { fields: recovery_chunk }).deliver_to(
+            from,
+            MessageDelivery::onchain_unconstrained().with_sender(from),
+        );
+        if index + 1 < chunk_count {
+            self.call_self.emit_withdrawal_recovery_chunk(from, recovery_chunks_slot, index + 1);
+        }
     }
 
     /// Spends notes and deposits until `amount` is reached and returns change amount that is to be credited to the
