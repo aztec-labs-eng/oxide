@@ -9,7 +9,7 @@ import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import { type WithdrawalInTx, verifyWithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
-import { decodePlainWithdrawalPayload, encodePlainRelayerPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
+import { encodeExecutorRelayerPayload } from '@oxide/oxide-lib/executor.js';
 import { decodeFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
 import type { Hex } from 'viem';
@@ -33,8 +33,6 @@ export class WithdrawalCompletion {
     private readonly portal: OxidePortalContract,
     private readonly l2Token: AztecAddress,
     private readonly signer: RegisteredTeeSigner,
-    /** The only executor this relayer finalizes withdrawals for. */
-    private readonly plainWithdrawalExecutor: EthAddress,
     /** Contract the executor pays the relayer tip to; it forwards the payout to the submitting relayer. */
     private readonly operationExecutor: EthAddress,
   ) {}
@@ -68,14 +66,14 @@ export class WithdrawalCompletion {
       {
         withdrawal,
         archiveRoot,
-        relayerPayload: encodePlainRelayerPayload({ tipRecipient: this.operationExecutor }),
+        relayerPayload: encodeExecutorRelayerPayload({ tipRecipient: this.operationExecutor }),
       },
     );
   }
 
   /**
-   * Decode the withdrawal that the operation requests. Rejects any request this relayer cannot finalize: a request for
-   * another portal, a malformed request, or an executor whose payload this relayer does not support.
+   * Decode a finalization request for this portal. The executor and user payload pass through unchanged;
+   * simulation checks whether execution succeeds and pays enough to relay.
    */
   #decodeRequest(operation: PendingL1Operation): WithdrawalInTx {
     if (!operation.target.equals(this.portal.address)) {
@@ -89,16 +87,6 @@ export class WithdrawalCompletion {
       };
     } catch (error) {
       throw new PermanentError(`Tx ${operation.l2TxHash} broadcast a malformed finalization request: ${error}`);
-    }
-    if (!withdrawal.finalizationData.executor.equals(this.plainWithdrawalExecutor)) {
-      throw new PermanentError(
-        `Tx ${operation.l2TxHash} withdraws through unknown executor ${withdrawal.finalizationData.executor}`,
-      );
-    }
-    try {
-      decodePlainWithdrawalPayload(withdrawal.finalizationData.userPayload);
-    } catch (error) {
-      throw new PermanentError(`Tx ${operation.l2TxHash} requests an invalid plain withdrawal payload: ${error}`);
     }
     return withdrawal;
   }

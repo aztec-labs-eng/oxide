@@ -4,8 +4,8 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import type { buildWithdrawalFinalizationCalldata as buildCalldata } from '@oxide/oxide-client/atlatl/withdrawal_finalization.js';
+import { encodeExecutorRelayerPayload } from '@oxide/oxide-lib/executor.js';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { encodePlainRelayerPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import {
   type WithdrawalFinalizationData,
@@ -52,14 +52,7 @@ async function completionFor(withdrawals: WithdrawalFinalizationData[], witness:
     address: portalDomain.l1Portal,
     getPortalDomain: () => Promise.resolve(portalDomain),
   } as any;
-  const completion = new WithdrawalCompletion(
-    chain,
-    portal,
-    portalDomain.l2Token,
-    {} as any,
-    plainWithdrawalExecutor,
-    operationExecutor,
-  );
+  const completion = new WithdrawalCompletion(chain, portal, portalDomain.l2Token, {} as any, operationExecutor);
   return { completion, fixture, getL2ToL1MembershipWitness };
 }
 
@@ -114,7 +107,7 @@ describe('WithdrawalCompletion.outboxStatus', () => {
     });
   });
 
-  it('is unrecoverable for a malformed request, another portal, an unknown executor, or an unattested withdrawal', async () => {
+  it('is unrecoverable for a malformed request, another portal, or an unattested withdrawal', async () => {
     const withdrawals = [plainWithdrawalFinalizationData(plainWithdrawalExecutor)];
     const { completion, fixture } = await completionFor(withdrawals, {});
     const txHash = fixture.txHash.toString();
@@ -124,7 +117,7 @@ describe('WithdrawalCompletion.outboxStatus', () => {
       [operation({ txHash, calldata: valid, target: EthAddress.random() }), 'not portal'],
       [
         operation({ txHash, calldata: encodeFinalizationData(plainWithdrawalFinalizationData(EthAddress.random())) }),
-        'unknown executor',
+        'did not attest',
       ],
       [
         operation({
@@ -153,8 +146,47 @@ describe('WithdrawalCompletion.resolveCalldata', () => {
     expect(buildWithdrawalFinalizationCalldata).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
-        relayerPayload: encodePlainRelayerPayload({ tipRecipient: operationExecutor }),
+        relayerPayload: encodeExecutorRelayerPayload({ tipRecipient: operationExecutor }),
       }),
     );
+  });
+});
+
+describe('WithdrawalCompletion with an arbitrary executor', () => {
+  it.each([Buffer.alloc(0), Buffer.from('opaque executor input'), Buffer.alloc(64), Buffer.alloc(101)])(
+    'passes an unlisted executor and its opaque payload through to simulation (%j)',
+    async userPayload => {
+      const withdrawal = { ...plainWithdrawalFinalizationData(EthAddress.random()), userPayload };
+      const { completion, fixture } = await completionFor([withdrawal], {});
+      const op = operation({ txHash: fixture.txHash.toString(), calldata: encodeFinalizationData(withdrawal) });
+
+      await expect(completion.outboxStatus(op)).resolves.toEqual({ status: 'ready' });
+      await completion.resolveCalldata(op);
+      expect(buildWithdrawalFinalizationCalldata).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          withdrawal: { txHash: fixture.txHash, finalizationData: withdrawal },
+          relayerPayload: encodeExecutorRelayerPayload({ tipRecipient: operationExecutor }),
+        }),
+      );
+    },
+  );
+
+  it('rejects changes to the attested executor or user payload', async () => {
+    const withdrawal = {
+      ...plainWithdrawalFinalizationData(EthAddress.random()),
+      userPayload: Buffer.from('opaque executor input'),
+    };
+    const { completion, fixture } = await completionFor([withdrawal], {});
+    for (const changed of [
+      { ...withdrawal, executor: EthAddress.random() },
+      { ...withdrawal, userPayload: Buffer.from('different input') },
+    ]) {
+      const op = operation({ txHash: fixture.txHash.toString(), calldata: encodeFinalizationData(changed) });
+      await expect(completion.outboxStatus(op)).resolves.toEqual({
+        status: 'unrecoverable',
+        reason: expect.stringContaining('did not attest'),
+      });
+    }
   });
 });

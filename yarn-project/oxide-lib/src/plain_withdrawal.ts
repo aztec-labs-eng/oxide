@@ -2,18 +2,20 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { type Hex, decodeAbiParameters, encodeAbiParameters } from 'viem';
 
+import { encodeExecutorRelayerPayload as encodePlainRelayerPayload } from './executor.js';
+
+export {
+  type ExecutorRelayerPayload as PlainRelayerPayload,
+  decodeExecutorRelayerPayload as decodePlainRelayerPayload,
+  encodeExecutorRelayerPayload as encodePlainRelayerPayload,
+} from './executor.js';
+
 const USER_PAYLOAD_PARAMETERS = [{ type: 'address' }, { type: 'uint256' }] as const;
-const RELAYER_PAYLOAD_PARAMETERS = [{ type: 'address' }] as const;
 const USER_PAYLOAD_BYTES = 64;
-const RELAYER_PAYLOAD_BYTES = 32;
 
 export interface PlainWithdrawalPayload {
   recipient: EthAddress;
   relayerTip: bigint;
-}
-
-export interface PlainRelayerPayload {
-  tipRecipient: EthAddress;
 }
 
 export function encodePlainWithdrawalPayload(payload: PlainWithdrawalPayload): Buffer {
@@ -31,20 +33,6 @@ export function decodePlainWithdrawalPayload(payload: Buffer): PlainWithdrawalPa
   const ethRecipient = EthAddress.fromString(recipient);
   assertPlainWithdrawalRecipient(ethRecipient);
   return { recipient: ethRecipient, relayerTip };
-}
-
-export function encodePlainRelayerPayload(payload: PlainRelayerPayload): Buffer {
-  return Buffer.from(
-    encodeAbiParameters(RELAYER_PAYLOAD_PARAMETERS, [payload.tipRecipient.toString() as Hex]).slice(2),
-    'hex',
-  );
-}
-
-export function decodePlainRelayerPayload(payload: Buffer): PlainRelayerPayload {
-  assertPayloadLength(payload, RELAYER_PAYLOAD_BYTES, 'Plain withdrawal relayer');
-  assertCanonicalAddressWord(payload, 0, 'Plain withdrawal tip recipient');
-  const [tipRecipient] = decodeAbiParameters(RELAYER_PAYLOAD_PARAMETERS, `0x${payload.toString('hex')}`);
-  return { tipRecipient: EthAddress.fromString(tipRecipient) };
 }
 
 export function assertPlainWithdrawalTip(
