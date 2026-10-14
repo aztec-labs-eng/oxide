@@ -264,9 +264,7 @@ gh variable list --env operator-review    # expect OXIDE_OPERATOR_REVIEW_GATE=en
 
 ## 10. Send alerts to Grafana OnCall
 
-Every alarm sends to the SNS topic `oxide-<environment>-alerts`. The topic has
-no subscriber until you give it the URL of a Grafana OnCall "Amazon SNS"
-integration. Seed the URL, then apply the root again:
+Every alarm sends to the SNS topic `oxide-<environment>-alerts`. The topic has no subscriber until you give it the URL of a Grafana OnCall "Amazon SNS" integration. Seed the URL, then apply the root again:
 
 ```sh
 ALERTS_ONCALL_SNS_URL=<oncall-integration-url> \
@@ -275,9 +273,9 @@ infra/root/scripts/root_terraform.sh <environment> plan -out=/tmp/<environment>-
 infra/root/scripts/root_terraform.sh <environment> apply /tmp/<environment>-root.tfplan
 ```
 
-To change the URL, add `--rotate ALERTS_ONCALL_SNS_URL` to the seed command.
-Keep the URL secret: anyone who has it can open alerts. Do not put it in git
-or in the profile.
+The seeder writes only into a secret container that the root created. If the environment existed before `ALERTS_ONCALL_SNS_URL` was added, apply the root once before you seed the URL.
+
+To change the URL, add `--rotate ALERTS_ONCALL_SNS_URL` to the seed command. Keep the URL secret: anyone who has it can open alerts. Do not put it in git or in the profile.
 
 Check that alerts arrive and resolve:
 
@@ -288,7 +286,7 @@ aws cloudwatch set-alarm-state --alarm-name <alarm> --state-value ALARM --state-
 aws cloudwatch set-alarm-state --alarm-name <alarm> --state-value OK --state-reason test
 ```
 
-The first command opens an alert group in OnCall. The second resolves it.
+The `ALARM` command opens an alert group in OnCall. The `OK` command resolves it.
 
 ## Optional: public TEE registry
 

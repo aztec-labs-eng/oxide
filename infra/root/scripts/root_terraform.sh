@@ -33,7 +33,9 @@ if [[ $command != validate && $command != fmt ]]; then
 fi
 if [[ $command == plan || $command == apply ]]; then
   export TARGET_ENVIRONMENT=$environment
+  unset ALERTS_ONCALL_SNS_URL
   # shellcheck source=deployer/bash/shared/load_deploy_env.sh
-  source "$root/../../deployer/bash/shared/load_deploy_env.sh" TF_VAR_alerts_oncall_sns_url=ALERTS_ONCALL_SNS_URL
+  source "$root/../../deployer/bash/shared/load_deploy_env.sh" ALERTS_ONCALL_SNS_URL
+  export TF_VAR_alerts_oncall_sns_url=${ALERTS_ONCALL_SNS_URL:-}
 fi
 exec terraform -chdir="$root" "$command" "$@"
