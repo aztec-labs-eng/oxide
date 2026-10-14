@@ -2,13 +2,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { type Hex, decodeAbiParameters, encodeAbiParameters } from 'viem';
 
-import { encodeExecutorRelayerPayload as encodePlainRelayerPayload } from './executor.js';
-
-export {
-  type ExecutorRelayerPayload as PlainRelayerPayload,
-  decodeExecutorRelayerPayload as decodePlainRelayerPayload,
-  encodeExecutorRelayerPayload as encodePlainRelayerPayload,
-} from './executor.js';
+import { encodeExecutorRelayerPayload } from './executor.js';
 
 const USER_PAYLOAD_PARAMETERS = [{ type: 'address' }, { type: 'uint256' }] as const;
 const USER_PAYLOAD_BYTES = 64;
@@ -93,6 +87,6 @@ export function buildPlainExecutorCall(args: {
 }): PlainExecutorCall {
   const relayerTip = args.relayerTip ?? 0n;
   const userPayload = encodePlainWithdrawalPayload({ recipient: args.recipient, relayerTip });
-  const relayerPayload = encodePlainRelayerPayload({ tipRecipient: args.tipRecipient ?? EthAddress.ZERO });
+  const relayerPayload = encodeExecutorRelayerPayload({ tipRecipient: args.tipRecipient ?? EthAddress.ZERO });
   return { executor: args.executor, userPayload, relayerPayload };
 }

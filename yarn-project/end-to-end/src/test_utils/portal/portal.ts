@@ -31,11 +31,11 @@ import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxid
 import type { VerifiedWithdrawalInTx, WithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
 import { recoverWithdrawals } from '@oxide/oxide-client/withdrawal_recovery.js';
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { encodeExecutorRelayerPayload } from '@oxide/oxide-lib/executor.js';
 import {
   type PlainExecutorCall,
   buildPlainExecutorCall,
   decodePlainWithdrawalPayload,
-  encodePlainRelayerPayload,
 } from '@oxide/oxide-lib/plain_withdrawal.js';
 import type { OxideTokenImmutables } from '@oxide/oxide-lib/token_immutables.js';
 import type { EnclaveIdentity, PortalDomain } from '@oxide/oxide-lib/types.js';
@@ -341,7 +341,7 @@ export class Portal {
         await this.rollupSetup.context.aztecNode.getTxReceipt(withdrawal.txHash),
       ));
     const { relayerTip } = decodePlainWithdrawalPayload(withdrawal.finalizationData.userPayload);
-    const relayerPayload = encodePlainRelayerPayload({
+    const relayerPayload = encodeExecutorRelayerPayload({
       tipRecipient:
         relayerTip === 0n
           ? EthAddress.ZERO

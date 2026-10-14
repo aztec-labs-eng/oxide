@@ -1,17 +1,14 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { decodeExecutorRelayerPayload, encodeExecutorRelayerPayload } from './executor.js';
-import { decodePlainRelayerPayload, encodePlainRelayerPayload } from './plain_withdrawal.js';
 
 describe('executor relayer payload', () => {
   const payload = { tipRecipient: EthAddress.fromString('0x1111111111111111111111111111111111111111') };
   const vector = Buffer.from('00'.repeat(12) + '11'.repeat(20), 'hex');
 
-  it('keeps the deployed plain executor ABI layout', () => {
+  it('encodes the tip recipient as one ABI-encoded address word', () => {
     expect(encodeExecutorRelayerPayload(payload)).toEqual(vector);
     expect(decodeExecutorRelayerPayload(vector)).toEqual(payload);
-    expect(encodePlainRelayerPayload(payload)).toEqual(vector);
-    expect(decodePlainRelayerPayload(vector)).toEqual(payload);
   });
 
   it.each([0, 31, 33, 64])('rejects a payload of %i bytes', length => {
