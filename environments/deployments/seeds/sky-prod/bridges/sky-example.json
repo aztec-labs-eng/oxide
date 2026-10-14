@@ -4,7 +4,7 @@
     "underlyingCodeHash": "PENDING_MAINNET_SUSDS_CODE_HASH",
     "bridgeFactory": "bfc-v1",
     "rollupVersion": "PENDING_MAINNET_ROLLUP_VERSION",
-    "txAmountCap": "PENDING_PROD_TX_AMOUNT_CAP",
+    "txAmountCap": "2583000000000000000000",
     "rate": "PENDING_SUSDS_SHARES_PER_SECOND",
     "globalLimit": "PENDING_SUSDS_SHARE_LIMIT",
     "withdrawalSubsidyEnabled": true,
