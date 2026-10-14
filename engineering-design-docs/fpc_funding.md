@@ -14,7 +14,7 @@ The `ForwardingTable` names the beneficiary of the deposit fees (see [l1_user_ac
 
 ### Withdrawal fee
 
-Periphery executors inherit `FeeChargingExecutorBase`, which pays a fixed fee to the funder from each withdrawal before the executor runs. Refunds pay no fee, and a withdrawal that names an executor of its own (see [withdraw_and_execute.md](./withdraw_and_execute.md)) pays no fee.
+The plain withdrawal executor inherits `FeeChargingExecutorBase`, which pays a fixed fee to the funder from each withdrawal before the executor runs. Refunds pay no fee, and a withdrawal that names an executor of its own (see [withdraw_and_execute.md](./withdraw_and_execute.md)) pays no fee.
 
 ## The funder contract
 
