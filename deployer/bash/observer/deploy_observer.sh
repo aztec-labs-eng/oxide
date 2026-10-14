@@ -60,7 +60,7 @@ if ! aws lambda get-function --function-name "$function_name" >/dev/null 2>"${wo
   adopt=false
 fi
 
-cp infra/observer/*.tf infra/observer/.terraform.lock.hcl "$work/"
+cp infra/observer/*.tf "$work/"
 tf() { terraform -chdir="$work" "$@"; }
 tf init -input=false -reconfigure \
   -backend-config="bucket=${state_bucket}" \
