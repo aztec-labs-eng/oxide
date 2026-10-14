@@ -1,17 +1,17 @@
 ---
 name: linear-issues
-description: Filing/Implementing Linear issues from the oxide repo. Pins the workspace, team, project, and labels to use so issues land in the right place without re-querying. Use whenever creating or updating Linear tickets that describe work in this repo.
+description: Filing/Implementing Linear issues from the oxide repo. Pins the workspace, team, and labels to use so issues land in the right place without re-querying. Use whenever creating or updating Linear tickets that describe work in this repo.
 ---
 
 # Filing Linear issues from oxide
 
-The oxide repo's work is tracked under one specific Linear project. Use these defaults silently when the user asks for an issue to be filed; only re-query when they name a different project or team explicitly.
+The oxide repo's work is tracked in the Oxide team. Use these defaults silently when the user asks for an issue to be filed; only re-query when they name a different project or team explicitly.
 
 ## Defaults
 
 - **Workspace**: `aztec-labs`
 - **Team**: `Oxide` (key `OX`, id `fc5e00c7-2170-40d9-a3af-6dd357f7bffa`). Issue IDs are `OX-<n>`.
-- **Project**: `Oxide Portal and Infra` (id `923366d6-d223-4c3c-9981-604faf0141ac`, slug `oxide-portal-and-infra-0898769ef0f1`). Live at https://linear.app/aztec-labs/project/oxide-portal-and-infra-0898769ef0f1. This is the catch-all for oxide core + infra. Launch automation work (stealth deposits, tipped withdrawals, name resolution, relayers) goes to `Portal Automation` (id `9bda2bf4-650a-491d-b172-42491afa89fa`, slug `portal-automation-9cbaf74fcaea`), both under the `zk.money Launch` initiative (id `03701a20-fdc2-4210-b00c-0e5ad68b89d3`).
+- **Project**: there is no default project. Use the project of a related issue, or ask the user.
 - **Default label**: `Infrastructure` for anything touching `terraform/`, `enclave/`, `.github/workflows/`, AWS provisioning, or CI. Use `Contract Development` for `l1-contracts/`, `noir-projects/`, or protocol-level work. Don't invent new labels — list with `mcp__linear-server__list_issue_labels` first if uncertain.
 - **Assignee**: ask, or use the active user's own Linear identity. There is no repo-wide default assignee.
 
