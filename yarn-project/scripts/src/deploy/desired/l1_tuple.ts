@@ -276,6 +276,8 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
     case 'plainWithdrawalExecutor':
       return deployData(PlainWithdrawalExecutorAbi as Abi, PlainWithdrawalExecutorBytecode, [
         need('portal'),
+        0n,
+        ZERO,
         i.owner,
         i.priceFeed,
       ]);

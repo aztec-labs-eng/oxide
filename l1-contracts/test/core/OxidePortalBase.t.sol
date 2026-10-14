@@ -194,7 +194,7 @@ abstract contract OxidePortalBase is Test {
     sipaFactory.bless(address(registrationSIPAImplementation));
     vm.stopPrank();
     ethUsdFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
-    plainWithdrawalExecutor = new PlainWithdrawalExecutor(address(portal), OWNER, ethUsdFeed);
+    plainWithdrawalExecutor = new PlainWithdrawalExecutor(address(portal), 0, address(0), OWNER, ethUsdFeed);
     depositSubsidy = new DepositSubsidy(OWNER, address(portal), ethUsdFeed, sipaFactory);
     plainWithdrawalSubsidy = plainWithdrawalExecutor.SUBSIDY();
     proverSubsidy = new ProverSubsidy(OWNER, address(portal));

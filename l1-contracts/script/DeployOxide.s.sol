@@ -160,7 +160,7 @@ contract DeployOxide is OxideScript {
     if (i.postDeployOwner != i.owner) {
       portalFactory.transferOwnership(i.postDeployOwner);
     }
-    d.plainWithdrawalExecutor = address(new PlainWithdrawalExecutor(d.portal, i.owner, i.priceFeed));
+    d.plainWithdrawalExecutor = address(new PlainWithdrawalExecutor(d.portal, 0, address(0), i.owner, i.priceFeed));
     {
       d.depositSIPAImplementation = address(new DepositSIPA(IOxidePortal(d.portal), DEPOSIT_FEE));
       d.registrationSIPAImplementation =

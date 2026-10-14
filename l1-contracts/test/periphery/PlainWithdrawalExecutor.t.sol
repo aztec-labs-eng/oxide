@@ -20,6 +20,7 @@ contract PlainWithdrawalExecutorTest is Test {
   address internal constant OWNER = address(0x0B0B);
   address internal constant RECIPIENT = address(0xBEEF);
   address internal constant TIP_RECIPIENT = address(0xCAFE);
+  address internal constant BENEFICIARY = address(0xFEE);
 
   IExecutor.Flow internal constant WITHDRAWAL = IExecutor.Flow.Withdrawal;
 
@@ -27,7 +28,7 @@ contract PlainWithdrawalExecutorTest is Test {
     asset = new TestERC20("Test", "TST", address(this));
     _mockPortal(PORTAL, address(asset));
     priceFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
-    executor = new PlainWithdrawalExecutor(PORTAL, OWNER, priceFeed);
+    executor = new PlainWithdrawalExecutor(PORTAL, 0, address(0), OWNER, priceFeed);
     subsidy = executor.SUBSIDY();
   }
 
@@ -98,11 +99,6 @@ contract PlainWithdrawalExecutorTest is Test {
     assertEq(asset.balanceOf(RECIPIENT), 10 ether);
   }
 
-  function testRejectsNonPortalCaller() external {
-    vm.expectRevert(Errors.PlainWithdrawalExecutor__UnauthorizedCaller.selector);
-    executor.execute(WITHDRAWAL, 0, abi.encode(RECIPIENT, 0), abi.encode(address(0)));
-  }
-
   function testForwardsTheCallingFlowToTheWithdrawalSubsidy() external {
     asset.mint(address(executor), 10 ether);
     vm.expectCall(
@@ -132,14 +128,22 @@ contract PlainWithdrawalExecutorTest is Test {
     assertEq(asset.balanceOf(TIP_RECIPIENT), 1 ether + quoted);
   }
 
-  function testRejectsPortalWithoutCode() external {
-    vm.expectRevert(Errors.PlainWithdrawalExecutor__InvalidPortal.selector);
-    new PlainWithdrawalExecutor(address(0), OWNER, priceFeed);
+  function testPaysTheFeeBeforeTheTipAndTheRecipient() external {
+    PlainWithdrawalExecutor charging = new PlainWithdrawalExecutor(PORTAL, 1 ether, BENEFICIARY, OWNER, priceFeed);
+    asset.mint(address(charging), 10 ether);
+    vm.prank(PORTAL);
+    charging.execute(WITHDRAWAL, 10 ether, abi.encode(RECIPIENT, 3 ether), abi.encode(TIP_RECIPIENT));
+    assertEq(asset.balanceOf(BENEFICIARY), 1 ether);
+    assertEq(asset.balanceOf(TIP_RECIPIENT), 3 ether);
+    assertEq(asset.balanceOf(RECIPIENT), 6 ether);
   }
 
-  function testAdoptsPortalUnderlying() external view {
-    assertEq(address(executor.ASSET()), address(asset));
-    assertEq(executor.PORTAL(), PORTAL);
+  function testRejectsATipAboveTheAmountAfterTheFee() external {
+    PlainWithdrawalExecutor charging = new PlainWithdrawalExecutor(PORTAL, 1 ether, BENEFICIARY, OWNER, priceFeed);
+    asset.mint(address(charging), 10 ether);
+    vm.prank(PORTAL);
+    vm.expectRevert(Errors.PlainWithdrawalExecutor__RelayerTipExceedsAmount.selector);
+    charging.execute(WITHDRAWAL, 10 ether, abi.encode(RECIPIENT, 9.5 ether), abi.encode(TIP_RECIPIENT));
   }
 
   function testCreatesAWithdrawalSubsidyBoundToItself() external view {

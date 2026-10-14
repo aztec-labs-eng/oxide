@@ -9,13 +9,15 @@ library Errors {
   error MetadataUpdate__InvalidConsent();
   error OperationExecutor__InsufficientPayout(uint256 payout, uint256 minPayout);
 
-  error PlainWithdrawalExecutor__UnauthorizedCaller();
-  error PlainWithdrawalExecutor__InvalidPortal();
   error PlainWithdrawalExecutor__InvalidUserPayload();
   error PlainWithdrawalExecutor__InvalidRelayerPayload();
   error PlainWithdrawalExecutor__ZeroRecipient();
   error PlainWithdrawalExecutor__ZeroTipRecipient();
   error PlainWithdrawalExecutor__RelayerTipExceedsAmount();
+
+  error FeeChargingExecutorBase__UnauthorizedCaller();
+  error FeeChargingExecutorBase__InvalidPortal();
+  error FeeChargingExecutorBase__ZeroBeneficiary();
 
   error OxideAccount__InvalidR1Key();
   error OxideAccount__AuthKeyIndexOutOfBounds();
