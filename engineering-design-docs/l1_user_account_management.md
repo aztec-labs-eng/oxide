@@ -61,7 +61,7 @@ The resolver answers only the Ethereum address record. `addr(node)` and `addr(no
 
 The resolver doesn't hold state: it holds the `NameRegistry` address as an immutable to go from `nameHash -> user`, and reads the current `AccountMetadataRegistry` pointer from the `NameRegistry` at call time to go from `user -> record` and `user -> resolver operator entry`.
 
-The resolver reads the forwarding table from the operator entry. It reverts when the table's `ROLLUP_VERSION` is not the rollup version of the user record. It predicts the deposit SIPA with the implementation that the `SIPAFactory` blessed for that table and the deposit intent, and with the table in the clone arguments.
+The resolver reads the forwarding table from the operator entry. It reverts when the table's `ROLLUP_VERSION` is not the rollup version of the user record. It reverts when the `SIPAFactory` did not approve the table. It predicts the deposit SIPA with the factory's current deposit implementation, and with the table in the clone arguments.
 
 ## RegistrationController
 
@@ -124,15 +124,31 @@ When a new controller uses a different SIPA factory, pending registration and me
 
 The `SIPAFactory` deploys each SIPA as a clone of an intent implementation. The clone arguments are the intent hash, the recovery commitment, the rollup version, the resweepable flag and the forwarding table. The implementations have no portal and no fee. A clone reads its portal and its tip from its table.
 
-The factory keeps one implementation for each table and intent, `implementationFor[table][intent]`. The owner writes each pointer one time with `bless(implementation, table)`. One implementation can serve more than one table. `sipaIntentOf` admits a clone only when the factory deployed it and its implementation is the implementation that the factory blessed for the table in the clone arguments. It returns `None` for a clone with arguments of a different length.
+The factory keeps implementations and tables separately:
 
-`DepositSubsidy.deployAndSweepForSubsidy` takes the table as an argument, because a SIPA keeps the table that it was created with. A sweep through the subsidy requires that the SIPA's row for the subsidy's token names the subsidy's portal. The subsidy reads the fee from the SIPA's `sweepTip` for that token.
+- `implementationFor[intent]` is the implementation that new SIPAs of an intent use. One implementation serves all approved tables. `blessImplementation(implementation)` reads the intent from the implementation, records it in `intentOf[implementation]`, and points the intent to the implementation. The owner can point an intent to a new implementation.
+- `approvedTable[table]` lists the tables that SIPAs can commit to. `blessTable(table)` approves a table. A new table does not need new implementations.
+
+The factory has no function that removes an implementation or a table. Thus `intentOf` keeps each earlier implementation.
+
+A new pointing changes the deposit address of every user at the same time, because the address of a SIPA comes from its implementation. A SIPA of an earlier implementation stays blessed, and it can still sweep. But `DepositSubsidy.deployAndSweepForSubsidy` deploys only with the current implementation. After a new pointing, a funded SIPA of an earlier implementation that has no code must be deployed with `deploySIPA`, and that deploy gets no subsidy ([OX-2101](https://linear.app/aztec-labs/issue/OX-2101/subsidized-deploy-of-a-sipa-that-uses-an-earlier-implementation)).
+
+`sipaIntentOf` admits a clone only when all these conditions are true:
+
+1. `intentOf` has an intent for the clone's implementation.
+2. The clone arguments have the correct length.
+3. The factory deployed the clone at its address with these arguments.
+4. The factory approved the table in the clone arguments.
+
+Otherwise it returns `None`.
+
+`DepositSubsidy.deployAndSweepForSubsidy` takes the table as an argument, because a SIPA keeps the table that it was created with. It reverts when the factory did not approve the table. A sweep through the subsidy requires that the SIPA's row for the subsidy's token names the subsidy's portal. The subsidy reads the portal and the fee from the SIPA's `route` for that token.
 
 ## ForwardingTable
 
 The `ForwardingTable` lists the tokens that a deposit address accepts. A row maps a token to the portal that holds the token. For each SIPA intent (deposit, registration, metadata update), the row also holds a `sweepTip` for the relayer that sweeps the token and a `beneficiaryFee` for the beneficiary. An intent with no `sweepTip` in the row is not configured, and `rowFor` reverts for it. The amounts are fixed amounts of the token, not percentages, because one sweep can move many transfers for the same work. The table also names one fee beneficiary for all rows. Until the fee pool exists, the beneficiary is the `FPCFunder`.
 
-A SIPA commits to a table, not to a portal, so that one address accepts every token in the table. A sweep reads the row of the swept token for the SIPA's intent. It pays the `beneficiaryFee` to the beneficiary and the `sweepTip` to the relayer, and it deposits the remainder in the row's portal. When the intent names a fee (a registration), the SIPA pays the fee minus the `sweepTip` to the fee recipient of the intent. A token that has no row for the intent makes the sweep revert, and the funds stay in the SIPA for the recovery path. On mainnet, every SIPA swaps a USDC or USDT funding into DAI, and then reads the DAI row. Thus a USDC or USDT row has no effect on mainnet. A SIPA does not swap other tokens. The registration SIPA gives the controller the balance after the row's `beneficiaryFee`. Thus the controller's minimum applies to the bridged amount plus the registration fee, and a nonzero `beneficiaryFee` in the registration row cannot push the bridged amount below the minimum. The SIPA views `forwardingTable()`, `portal(token)` and `sweepTip(token)` read the table.
+A SIPA commits to a table, not to a portal, so that one address accepts every token in the table. A sweep reads the row of the swept token for the SIPA's intent. It pays the `beneficiaryFee` to the beneficiary and the `sweepTip` to the relayer, and it deposits the remainder in the row's portal. When the intent names a fee (a registration), the SIPA pays the fee minus the `sweepTip` to the fee recipient of the intent. A token that has no row for the intent makes the sweep revert, and the funds stay in the SIPA for the recovery path. On mainnet, every SIPA swaps a USDC or USDT funding into DAI, and then reads the DAI row. Thus a USDC or USDT row has no effect on mainnet. A SIPA does not swap other tokens. The registration SIPA gives the controller the balance after the row's `beneficiaryFee`. Thus the controller's minimum applies to the bridged amount plus the registration fee, and a nonzero `beneficiaryFee` in the registration row cannot push the bridged amount below the minimum. The SIPA view `forwardingTable()` returns the table. The SIPA view `route(token)` reads the row one time and returns the portal, the `sweepTip` and the `beneficiaryFee` for the SIPA's intent.
 
 The table is pinned to one rollup version, because a SIPA commits to a rollup version. A new rollup version needs a new table.
 
