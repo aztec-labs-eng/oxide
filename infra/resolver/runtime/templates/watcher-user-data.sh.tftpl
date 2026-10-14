@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-dnf install -y docker awscli-2 postgresql15 xfsprogs nodejs24
+dnf install -y docker awscli-2 xfsprogs nodejs24
 systemctl enable --now docker
 mkdir -p /etc/oxide /run/oxide-resolver /var/lib/oxide-resolver
 chmod 0700 /etc/oxide /run/oxide-resolver /var/lib/oxide-resolver
@@ -15,9 +15,6 @@ uuid=$(blkid -s UUID -o value "$device")
 echo "UUID=$uuid /var/lib/oxide-resolver xfs defaults,nofail 0 2" >> /etc/fstab
 mount /var/lib/oxide-resolver
 chmod 0700 /var/lib/oxide-resolver
-curl -fsS -o /etc/oxide/rds-ca.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
-curl -fsS https://www.amazontrust.com/repository/AmazonRootCA1.pem >> /etc/oxide/rds-ca.pem
-curl -fsS https://www.amazontrust.com/repository/SFSRootCAG2.pem >> /etc/oxide/rds-ca.pem
 cat > /etc/oxide/resolver-bootstrap.json <<'JSON'
 ${bootstrap}
 JSON
@@ -69,7 +66,7 @@ WantedBy=multi-user.target
 UNIT
 cat > /etc/systemd/system/oxide-resolver-probe.service <<'UNIT'
 [Unit]
-Description=Publish resolver watcher health and scan lag
+Description=Publish resolver watcher health
 After=network-online.target
 
 [Service]

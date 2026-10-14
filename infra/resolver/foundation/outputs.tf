@@ -70,6 +70,7 @@ output "foundation_alarm_names" {
     aws_cloudwatch_metric_alarm.watcher_health.alarm_name,
     aws_cloudwatch_metric_alarm.watcher_age.alarm_name,
     aws_cloudwatch_metric_alarm.watcher_scan_lag.alarm_name,
-    aws_cloudwatch_metric_alarm.broadcast_failures.alarm_name
+    aws_cloudwatch_metric_alarm.broadcast_failures.alarm_name,
+    aws_cloudwatch_metric_alarm.broadcast_unscreenable.alarm_name
   ]
 }
