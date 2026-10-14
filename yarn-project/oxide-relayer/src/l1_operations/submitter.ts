@@ -9,10 +9,10 @@ import {
   type L1OperationQuoteBlock,
   NO_EXECUTE_GAS_COST,
   type OperationExecutorVersion,
-  SIMULATED_SENDER_BALANCE,
   type SimulateL1OperationArgs,
   encodeOperationExecute,
   estimateL1OperationFeeValues,
+  l1OperationGasLimit,
   relayerGasCost,
   simulateL1Operation,
 } from '@oxide/oxide-client/l1_operation_quote.js';
@@ -175,7 +175,7 @@ export class L1OperationSubmitter {
       return { kind: 'failed', reason: 'completion_error', error };
     }
 
-    // One block prices the whole quote: the fee values, both simulations and the gas estimate.
+    // One block prices the whole quote: the fee values and the three simulations.
     const quoteBlock = await this.deps.client.getBlock({ blockTag: 'latest' });
     const feeValues = await estimateL1OperationFeeValues(this.deps.client, quoteBlock);
     // The relayer does not send above the cap, so it does not simulate either. A revert at this fee must not charge
@@ -228,7 +228,8 @@ export class L1OperationSubmitter {
 
   /**
    * Returns the gas limit, the sent `minPayout` and gas cost arguments, and the gas cost that decides whether to send.
-   * Both calls require the quoted `payout`, so an inner failure cannot produce a cheaper run.
+   * Both simulations run in the block of the payout quote, because a payout can depend on the block, and both require
+   * the quoted `payout`, so an inner failure cannot produce a cheaper run. The second one runs at the gas limit.
    *
    * - A `gas-to-cover` executor prices `gasToCover`, the gas used after refunds, at the gas price the tx pays, so the
    *   sent `minPayout` is 0. The relayer decides at the price the tx pays if the base fee holds: the base fee of the
@@ -243,22 +244,22 @@ export class L1OperationSubmitter {
     quoteBlock: L1OperationQuoteBlock,
   ): Promise<{ gasLimit: bigint; minPayout: bigint; gasCostArgs: ExecuteGasCostArgs; quotedGasCost: bigint }> {
     const { executorVersion } = this.deps;
-    const estimatedGas = await this.deps.client.estimateGas({
-      blockNumber: quoteBlock.number,
-      account: quote.sender,
-      to: quote.executor,
-      data: encodeOperationExecute(executorVersion, quote.operation, payout),
-      maxFeePerGas: quote.feeValues.maxFeePerGas,
-      maxPriorityFeePerGas: quote.feeValues.maxPriorityFeePerGas,
-      stateOverride: [{ address: quote.sender, balance: SIMULATED_SENDER_BALANCE }],
-    });
-    const gasLimit = estimatedGas + GAS_COST_ARGS_CALLDATA_GAS;
-    if (this.deps.allowUnprofitable) {
-      return { gasLimit, minPayout: 0n, gasCostArgs: NO_EXECUTE_GAS_COST, quotedGasCost: 0n };
-    }
     const gasSimulation = await simulateL1Operation(this.deps.client, { ...quote, minPayout: payout });
     if (gasSimulation.status === 'failure') {
       throw new Error(`gas simulation failed: ${errMessage(gasSimulation.error)}`);
+    }
+    const simulatedGasLimit = l1OperationGasLimit(gasSimulation.gasUsed, quoteBlock);
+    const limitSimulation = await simulateL1Operation(this.deps.client, {
+      ...quote,
+      minPayout: payout,
+      gas: simulatedGasLimit,
+    });
+    if (limitSimulation.status === 'failure') {
+      throw new Error(`gas limit simulation failed: ${errMessage(limitSimulation.error)}`);
+    }
+    const gasLimit = simulatedGasLimit + GAS_COST_ARGS_CALLDATA_GAS;
+    if (this.deps.allowUnprofitable) {
+      return { gasLimit, minPayout: 0n, gasCostArgs: NO_EXECUTE_GAS_COST, quotedGasCost: 0n };
     }
     const { gasToCover } = gasSimulation;
     const tokenWeiPerEth = await readTokenUnitsPerEth(this.deps.priceOracle, payoutToken);

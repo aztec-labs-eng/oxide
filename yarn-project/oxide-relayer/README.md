@@ -101,9 +101,8 @@ The relayer pays for gas in ETH and gets paid in tokens, for example DAI or sUSD
 
 The payout model and its formulas are in [the relayer design doc](../../engineering-design-docs/relayer.md#payout-and-profit).
 
-The gas limit is estimated using `eth_estimateGas`.
+The gas limit is 3/2 of the gas that an `eth_simulateV1` run uses, and a second run at that limit confirms it. The relayer does not use `eth_estimateGas`, because it runs on a different block than `eth_simulateV1`, and because the target controls the limit that it returns.
 The gas limit is more than the gas the transaction pays for: it includes gas that is refunded at the end of the transaction, and gas that a call must hold but does not use (EIP-150).
-In prod transactions, the gas limit is 7% to 26% more than the gas used, by operation type.
 Thus the gas cost uses the gas that an `eth_simulateV1` run uses, not the gas limit.
 The transaction can never cost more than `gasLimit * maxFeePerGas`.
 
