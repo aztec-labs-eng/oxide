@@ -115,3 +115,21 @@ resource "aws_vpc_security_group_ingress_rule" "valkey_gateway" {
   to_port                      = 6379
   referenced_security_group_id = aws_security_group.gateway.id
 }
+
+# The env's OTel collector, published by the root.
+data "aws_ssm_parameter" "otel_collector_endpoint" {
+  name = "${local.ssm_prefix}/shared/otel/collector-endpoint"
+}
+
+data "aws_ssm_parameter" "otel_collector_security_group_id" {
+  name = "${local.ssm_prefix}/shared/otel/collector-security-group-id"
+}
+
+resource "aws_vpc_security_group_egress_rule" "otel_collector" {
+  for_each                     = { gateway = aws_security_group.gateway.id, watcher = aws_security_group.watcher.id }
+  security_group_id            = each.value
+  referenced_security_group_id = data.aws_ssm_parameter.otel_collector_security_group_id.insecure_value
+  ip_protocol                  = "tcp"
+  from_port                    = 4318
+  to_port                      = 4318
+}
