@@ -206,6 +206,7 @@ unconstrained fn withdraw_on_behalf_of_other_without_authwit() {
 //   creation tx's note hash is matched during nonce discovery.
 
 use crate::asserted_note::AssertedNote;
+use crate::delivery::ASSERTED_NOTE_MSG_TYPE_ID;
 use crate::randomness::OXIDE_TOKEN_SEED_CAPSULE_SLOT;
 use aztec::messages::{
     encryption::{aes128::AES128, message_encryption::MessageEncryption},
@@ -290,4 +291,46 @@ unconstrained fn built_in_note_route_bypass_is_rejected() {
         f"OX-1101 built-in-route: bob stored {stored} note(s) (fix => 0; a working test would show 1 when reverted)",
     );
     assert_eq(stored, 0);
+}
+
+#[test]
+unconstrained fn forged_note_message_for_another_owner_is_ignored() {
+    let mut env = TestEnvironment::new();
+    let alice = env.create_light_account();
+    let bob = env.create_contract_account();
+    let token = deploy_token(&mut env);
+
+    env.utility_context_at(token, |context| {
+        capsules::store(
+            context.this_address(),
+            OXIDE_TOKEN_SEED_CAPSULE_SLOT,
+            0x5eed,
+            AztecAddress::zero(),
+        );
+    });
+
+    // Create a real note for bob.
+    let _ = env.call_private(alice, OxideToken::at(token).transfer(alice, bob, 0, [0; TRANSFER_META_LEN], 0));
+    let creation = txe_oracles::get_last_call_context();
+    let (amount, randomness, storage_slot) = single_inserted_note();
+
+    // Send bob's note to alice, with bob still as the owner.
+    let note = AssertedNote { amount, randomness, signature: std::mem::zeroed() };
+    let plaintext = encode_private_note_message_with_msg_type_id(ASSERTED_NOTE_MSG_TYPE_ID, note, bob, storage_slot, 0);
+    let ciphertext = AES128::encrypt(plaintext, alice, token);
+    let message = OffchainMessage {
+        ciphertext: BoundedVec::from_array(ciphertext),
+        recipient: alice,
+        tx_hash: creation.tx_hash,
+        anchor_block_timestamp: creation.anchor_block_timestamp,
+    };
+    env.execute_utility(OxideToken::at(token).offchain_receive(BoundedVec::from_array([message])));
+
+    // Alice's sync runs before this call, so the call succeeds only if sync survives the message.
+    let _ = env.call_private_opts(
+        alice,
+        CallPrivateOptions::new().with_additional_scopes([alice]),
+        OxideToken::at(token).enumerate_owned_notes(alice, 0),
+    );
+    assert_eq(count_accounting_effects(NULLIFICATION_EFFECT_TYPE), 0);
 }
