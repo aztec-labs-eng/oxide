@@ -186,6 +186,8 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).ROLLUP()), address(rollup));
     assertEq(PlainWithdrawalExecutor(d.plainWithdrawalExecutor).PORTAL(), d.portal);
     assertEq(address(PlainWithdrawalExecutor(d.plainWithdrawalExecutor).ASSET()), address(underlying));
+    assertEq(PlainWithdrawalExecutor(d.plainWithdrawalExecutor).FEE(), 0.1 ether);
+    assertEq(PlainWithdrawalExecutor(d.plainWithdrawalExecutor).BENEFICIARY(), d.fpcFunder);
   }
 
   function test_versionIndependentDeploySkipsTokenWhenGatedOff() public {

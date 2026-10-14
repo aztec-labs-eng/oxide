@@ -93,6 +93,7 @@ export interface TupleInputs {
   txAmountCap: bigint;
   rate: bigint;
   globalLimit: bigint;
+  plainWithdrawalExecutorFee: bigint;
   depositConfig: {
     approximateMinProfit: bigint;
     max: bigint;
@@ -276,8 +277,8 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
     case 'plainWithdrawalExecutor':
       return deployData(PlainWithdrawalExecutorAbi as Abi, PlainWithdrawalExecutorBytecode, [
         need('portal'),
-        0n,
-        ZERO,
+        i.plainWithdrawalExecutorFee,
+        need('fpcFunder'),
         i.owner,
         i.priceFeed,
       ]);

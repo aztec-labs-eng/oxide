@@ -370,7 +370,7 @@ export function describeMetadataMigration(
         expect(transfers[0].args.from?.toLowerCase()).toBe(
           (funding === 'external'
             ? DOMAIN_OWNER.address
-            : source.plainWithdrawalExecutorAddress.toString()
+            : source.plainWithdrawalExecutor.address.toString()
           ).toLowerCase(),
         );
         expect(transfers[0].args.value).toBe(AMOUNT - sourceTip);

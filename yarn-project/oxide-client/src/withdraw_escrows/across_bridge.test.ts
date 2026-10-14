@@ -99,7 +99,7 @@ describe('buildAcrossBridgeOnWithdraw', () => {
     const args = await bridgeArgs();
 
     expect(() => buildAcrossBridgeOnWithdraw({ ...args, relayerTip: ESCROW_FUNDING })).toThrow(
-      `relayerTip (${ESCROW_FUNDING}) must be below the escrow funding of amount - proverTip - withdrawalRelayerTip (${ESCROW_FUNDING})`,
+      `relayerTip (${ESCROW_FUNDING}) must be below the escrow funding of amount - proverTip - withdrawalFee - withdrawalRelayerTip (${ESCROW_FUNDING})`,
     );
   });
 
@@ -204,7 +204,7 @@ async function bridgeArgs(): Promise<AcrossBridgeOnWithdrawArgs> {
     acrossBridgeEscrowFactory: EthAddress.random(),
     dai: EthAddress.random(),
     from: await AztecAddress.random(),
-    plainWithdrawalExecutor: EthAddress.random(),
+    plainWithdrawalExecutor: { address: EthAddress.random(), fee: 0n },
     amount: 100n * DAI,
     withdrawalRelayerTip: 1n * DAI,
     proverTip: 1n * DAI,
@@ -221,6 +221,7 @@ function quoteArgs(escrowFunding: bigint, relayerTip = 0n): AcrossBridgeQuoteArg
   return {
     amount: escrowFunding,
     withdrawalRelayerTip: 0n,
+    plainWithdrawalExecutor: { address: EthAddress.random(), fee: 0n },
     proverTip: 0n,
     relayerTip,
     route: ROUTE,

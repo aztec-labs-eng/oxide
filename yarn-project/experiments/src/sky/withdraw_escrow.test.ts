@@ -17,7 +17,7 @@ async function skyArgs(): Promise<SkyEscrowWithdrawalArgs> {
     skyEscrowFactory: EthAddress.random(),
     dai: EthAddress.random(),
     from: await AztecAddress.random(),
-    withdrawalExecutor: EthAddress.random(),
+    withdrawalExecutor: { address: EthAddress.random(), fee: 7n },
     amount: 1_000n,
     withdrawalRelayerTip: 10n,
     proverTip: 0n,
@@ -54,7 +54,7 @@ describe('buildSkyEscrowWithdrawal', () => {
 
     const { escrow, escrowArgs, operation, l1Operation } = buildSkyEscrowWithdrawal(args);
 
-    expect(operation.executor.equals(args.withdrawalExecutor)).toBe(true);
+    expect(operation.executor.equals(args.withdrawalExecutor.address)).toBe(true);
     const payload = decodePlainWithdrawalPayload(operation.userPayload);
     expect(payload.recipient.equals(escrow)).toBe(true);
     expect(payload.relayerTip).toBe(args.withdrawalRelayerTip);

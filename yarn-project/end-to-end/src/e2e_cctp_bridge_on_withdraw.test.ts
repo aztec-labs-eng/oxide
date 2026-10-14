@@ -166,7 +166,7 @@ describe('e2e_cctp_bridge_on_withdraw', () => {
           cctpBridgeEscrowFactory: EthAddress.fromString(cctpBridgeEscrowFactory),
           dai,
           from: alice,
-          plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress,
+          plainWithdrawalExecutor: portal.plainWithdrawalExecutor,
           amount: DEPOSIT_AMOUNT,
           withdrawalRelayerTip: WITHDRAWAL_RELAYER_TIP,
           proverTip: PROVER_TIP,

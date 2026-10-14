@@ -358,7 +358,7 @@ export function relayerDeploymentFor(
     nameRegistry: rollupSetup.nameRegistry.toString(),
     sipaFactory: rollupSetup.sipaFactory.toString(),
     proverSubsidy: portal.proverSubsidyAddress.toString(),
-    plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
+    plainWithdrawalExecutor: portal.plainWithdrawalExecutor.address.toString(),
     ...overrides,
   });
 }

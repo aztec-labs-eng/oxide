@@ -28,6 +28,7 @@ import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+import {IERC20Metadata} from "@oz/token/ERC20/extensions/IERC20Metadata.sol";
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
@@ -160,7 +161,9 @@ contract DeployOxide is OxideScript {
     if (i.postDeployOwner != i.owner) {
       portalFactory.transferOwnership(i.postDeployOwner);
     }
-    d.plainWithdrawalExecutor = address(new PlainWithdrawalExecutor(d.portal, 0, address(0), i.owner, i.priceFeed));
+    uint256 withdrawalFee = 10 ** IERC20Metadata(address(i.token)).decimals() / 10;
+    d.plainWithdrawalExecutor =
+      address(new PlainWithdrawalExecutor(d.portal, withdrawalFee, d.fpcFunder, i.owner, i.priceFeed));
     {
       d.depositSIPAImplementation = address(new DepositSIPA(IOxidePortal(d.portal), DEPOSIT_FEE));
       d.registrationSIPAImplementation =

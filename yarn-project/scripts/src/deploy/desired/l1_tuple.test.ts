@@ -21,6 +21,7 @@ const INPUTS: TupleInputs = {
   txAmountCap: 2583n * 10n ** 18n,
   rate: (50_000n * 10n ** 18n) / 86_400n,
   globalLimit: 50_000n * 10n ** 18n,
+  plainWithdrawalExecutorFee: 10n ** 17n,
   depositConfig: {
     approximateMinProfit: 10n ** 17n,
     max: 12n * 10n ** 18n,

@@ -175,7 +175,7 @@ describe('e2e_across_bridge_on_withdraw', () => {
           acrossBridgeEscrowFactory: EthAddress.fromString(acrossBridgeEscrowFactory),
           dai,
           from: alice,
-          plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress,
+          plainWithdrawalExecutor: portal.plainWithdrawalExecutor,
           amount: DEPOSIT_AMOUNT,
           withdrawalRelayerTip: WITHDRAWAL_RELAYER_TIP,
           proverTip: PROVER_TIP,

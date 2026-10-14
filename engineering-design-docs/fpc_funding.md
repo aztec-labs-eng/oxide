@@ -12,6 +12,10 @@ The funder accepts the input token from any sender. The registration controller 
 
 The `ForwardingTable` names the beneficiary of the deposit fees (see [l1_user_account_management.md](./l1_user_account_management.md)). Today the beneficiary is the funder, and no contract pays these fees yet.
 
+### Withdrawal fee
+
+Periphery executors inherit `FeeChargingExecutorBase`, which pays a fixed fee to the funder from each withdrawal before the executor runs. Refunds pay no fee, and a withdrawal that names an executor of its own (see [withdraw_and_execute.md](./withdraw_and_execute.md)) pays no fee.
+
 ## The funder contract
 
 The `FPCFunder` contract holds the collected fees and converts them. It has no owner and no configuration after deployment. The rollup binding, the swap route, and the L2 beneficiary are all fixed at construction.

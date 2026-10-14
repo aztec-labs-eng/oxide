@@ -93,6 +93,7 @@ export async function resolveLabel(
     txAmountCap: BigInt(config.caps.txAmountCap),
     rate: BigInt(config.caps.rate),
     globalLimit: BigInt(config.caps.globalLimit),
+    plainWithdrawalExecutorFee: 10n ** BigInt(decimals) / 10n,
     depositConfig: {
       approximateMinProfit: BigInt(config.deposits.approximateMinProfit),
       max: BigInt(config.deposits.max),

@@ -203,7 +203,7 @@ export class SourceRunner {
         portal: lower(portal.portal.address.toString()),
         underlying: lower(portal.token.address),
         l2Token: bytes32(portal.contract.address),
-        plainWithdrawalExecutor: lower(portal.plainWithdrawalExecutorAddress.toString()),
+        plainWithdrawalExecutor: lower(portal.plainWithdrawalExecutor.address.toString()),
       });
     }
     return {
@@ -506,7 +506,7 @@ export class SourceRunner {
     }
     const { portal } = scenario;
     const executorCall = buildPlainExecutorCall({
-      executor: portal.plainWithdrawalExecutorAddress,
+      executor: portal.plainWithdrawalExecutor.address,
       recipient: EthAddress.fromString(recipient),
       relayerTip: BigInt(relayerTip),
       tipRecipient: EthAddress.fromString(tipRecipient),
@@ -686,7 +686,7 @@ export class SourceRunner {
     }
     const [refund] = args as unknown as [{ executor: Hex; userPayload: Hex; relayerPayload: Hex; amount: bigint }];
     const executor = EthAddress.fromString(refund.executor);
-    if (!executor.equals(scenario.portal.plainWithdrawalExecutorAddress)) {
+    if (!executor.equals(scenario.portal.plainWithdrawalExecutor.address)) {
       throw new Error(`Scenario ${scenario.id} routes to executor ${executor}, not the plain withdrawal executor`);
     }
     const toBuffer = (hex: Hex) => Buffer.from(hex.slice(2), 'hex');

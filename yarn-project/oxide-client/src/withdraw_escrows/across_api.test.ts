@@ -115,6 +115,7 @@ function quoteArgs(escrowFunding: bigint, relayerTip = 0n): AcrossBridgeQuoteArg
   return {
     amount: escrowFunding,
     withdrawalRelayerTip: 0n,
+    plainWithdrawalExecutor: { address: EthAddress.random(), fee: 0n },
     proverTip: 0n,
     relayerTip,
     route: {
