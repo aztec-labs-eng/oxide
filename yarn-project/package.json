@@ -64,6 +64,6 @@
     "@aztec-labs/wallet-sdk": "6.0.0-nightly.20261014",
     "@aztec-labs/wallets": "6.0.0-nightly.20261014",
     "@aztec-labs/world-state": "6.0.0-nightly.20261014",
-    "viem": "2.57.1"
+    "@aztec-labs/end-to-end/viem": "2.57.1"
   }
 }
