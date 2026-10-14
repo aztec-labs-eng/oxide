@@ -23,7 +23,7 @@ pub global OXIDE_TOKEN_RECOVERY_CHUNKS_CAPSULE_SLOT: Field = sha256_to_field("OX
 
 global OXIDE_TOKEN_WITHDRAWAL_INDEX_TRANSIENT_SLOT: Field = sha256_to_field("OXIDE_TOKEN::WITHDRAWAL_INDEX".as_bytes());
 
-/// Returns the slot of the recovery chunks of the next withdrawal of the tx.
+/// Returns the slot of the recovery chunks capsule array of the next withdrawal of the tx.
 pub unconstrained fn next_recovery_chunks_slot() -> Field {
     let withdrawal_index = TransientValue::at(OXIDE_TOKEN_WITHDRAWAL_INDEX_TRANSIENT_SLOT);
     let current = withdrawal_index.read().unwrap_or(0);
@@ -31,7 +31,7 @@ pub unconstrained fn next_recovery_chunks_slot() -> Field {
     recovery_chunks_capsule_slot(current)
 }
 
-/// Returns chunk at `index` of the recovery chunks at `chunks_slot`. A missing chunk aborts.
+/// Returns chunk at `index` of the recovery chunks capsule array at `chunks_slot`.
 pub unconstrained fn get_recovery_chunk(
     contract_address: AztecAddress,
     chunks_slot: Field,
@@ -42,7 +42,7 @@ pub unconstrained fn get_recovery_chunk(
     chunks.get(index)
 }
 
-/// Returns the number of recovery chunks at `chunks_slot`.
+/// Returns the number of recovery chunks of capsule array at `chunks_slot`.
 pub unconstrained fn get_recovery_chunk_count(contract_address: AztecAddress, chunks_slot: Field) -> u32 {
     CapsuleArray::<[Field; MAX_EVENT_SERIALIZED_LEN]>::at(contract_address, chunks_slot, AztecAddress::zero()).len()
 }

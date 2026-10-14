@@ -313,7 +313,7 @@ pub contract OxideToken {
         )
     }
 
-    /// Emits the recovery chunks at `recovery_chunks_slot` from `index` on.
+    /// Emits the recovery chunks at capsule array at `recovery_chunks_slot` starting at `index`.
     #[internal("private")]
     fn _emit_withdrawal_recovery_chunks(from: AztecAddress, recovery_chunks_slot: Field, index: u32) {
         // Safety: Recovery data, which includes the number of chunks, is a hint for the owner. Nothing onchain reads it.
