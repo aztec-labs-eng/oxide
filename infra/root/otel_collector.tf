@@ -24,8 +24,7 @@ module "otel_collector" {
   global_otel_endpoint = try(local.env.globalOtelEndpoint, null)
 }
 
-# A copy of every CloudWatch log in the account goes through the collector to the global Aztec collector. It
-# needs the global logs pipeline, so it follows the same globalOtelEndpoint switch. See modules/log-forwarder.
+# Copies CloudWatch logs to the global collector. Follows the globalOtelEndpoint switch.
 module "log_forwarder" {
   source = "../modules/log-forwarder"
   count  = try(local.env.globalOtelEndpoint, null) == null ? 0 : 1

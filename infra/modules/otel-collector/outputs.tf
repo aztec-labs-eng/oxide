@@ -4,12 +4,12 @@ output "metrics_endpoint_url" {
 }
 
 output "logs_endpoint_url" {
-  description = "Full OTLP/HTTP logs URL. Only the global logs pipeline consumes logs, so a producer sends logs here only when global forwarding is on."
+  description = "Full OTLP/HTTP logs URL."
   value       = "http://${local.dns_name}:${var.otlp_port}/v1/logs"
 }
 
 output "log_group_names" {
-  description = "Log groups the collector writes: its process logs and the two EMF groups. The log forwarder must not forward them."
+  description = "Log groups the collector writes."
   value       = [local.log_group_name, local.emf_log_group_name, local.emf_internal_log_group_name]
 }
 

@@ -12,17 +12,7 @@ terraform {
   }
 }
 
-# Sends a copy of the account's CloudWatch logs to the env's OTel collector, which sends them to the global
-# Aztec collector behind Grafana. CloudWatch stays the record: an account-level subscription filter policy
-# pushes each log batch to this Lambda, and nothing in CloudWatch changes.
-#
-# Design choices, in brief:
-#   - one account-level policy, not a filter for each log group: every env is its own account, so the policy
-#     also covers the groups that the units create later. It is additive to log-group-level filters,
-#   - the excluded groups are the forwarder's own group (a loop) and the collector's groups, whose export
-#     errors and EMF documents must not go back into the collector,
-#   - a plain Node file with no dependencies, packaged by Terraform, so no image or build step exists,
-#   - delivery is at least once: a failed batch throws, and Lambda retries the asynchronous invocation.
+# Copies the account's CloudWatch logs to the env collector through an account-level subscription policy.
 
 locals {
   name      = "oxide-log-forwarder-${var.env_name}"
@@ -49,7 +39,7 @@ data "aws_iam_policy_document" "trust" {
 
 resource "aws_iam_role" "execution" {
   name               = local.name
-  description        = "Oxide log forwarder: its own log writes and VPC ENIs."
+  description        = "Oxide log forwarder."
   assume_role_policy = data.aws_iam_policy_document.trust.json
   tags               = var.tags
 }
@@ -82,10 +72,9 @@ resource "aws_iam_role_policy" "execution" {
 
 # ---------- Network ----------
 
-# The forwarder talks only to the collector. The collector's ingress already allows the service subnets.
 resource "aws_security_group" "forwarder" {
   name        = local.name
-  description = "Oxide log forwarder Lambda egress to the OTel collector."
+  description = "Oxide log forwarder."
   vpc_id      = var.vpc_id
   tags        = merge(var.tags, { Name = local.name })
 }
@@ -109,7 +98,7 @@ resource "aws_cloudwatch_log_group" "forwarder" {
 
 resource "aws_lambda_function" "forwarder" {
   function_name    = local.name
-  description      = "Sends a copy of the account's CloudWatch logs to the OTel collector."
+  description      = "Copies CloudWatch logs to the OTel collector."
   role             = aws_iam_role.execution.arn
   runtime          = "nodejs24.x"
   handler          = "log-forwarder.handler"
@@ -141,8 +130,7 @@ resource "aws_lambda_permission" "logs" {
   source_account = var.account_id
 }
 
-# CloudWatch Logs allows one account-level subscription filter policy for each Region, and the only selection
-# criteria it accepts is a list of exact log group names that it does not apply to.
+# One policy per account and Region. It can exclude only exact log group names.
 resource "aws_cloudwatch_log_account_policy" "forward" {
   policy_name = local.name
   policy_type = "SUBSCRIPTION_FILTER_POLICY"

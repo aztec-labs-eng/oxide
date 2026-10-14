@@ -20,8 +20,7 @@ receivers:
             - targets: ["127.0.0.1:8888"]
 
 processors:
-  # Sized against the 1024 MiB Fargate task: refuse new data before the task is OOM-killed. The limit is
-  # process-wide, so a log burst that reaches it also refuses metrics.
+  # Sized against the 1024 MiB Fargate task: refuse new data before the task is OOM-killed.
   memory_limiter:
     check_interval: 1s
     limit_mib: 800
@@ -103,7 +102,6 @@ processors:
     timeout: 5s
     send_batch_size: 1024
     send_batch_max_size: 1024
-  # Log records are larger than datapoints, so a log batch holds fewer of them.
   batch/logs:
     timeout: 5s
     send_batch_size: 512
@@ -129,7 +127,7 @@ exporters:
       initial_interval: 5s
       max_interval: 30s
       max_elapsed_time: 300s
-  # A separate exporter gives logs their own queue, so a log backlog cannot fill the metrics queue.
+  # Own queue, so a log backlog cannot fill the metrics queue.
   otlphttp/global_logs:
     endpoint: ${global_otel_endpoint}
     headers:
@@ -266,8 +264,7 @@ service:
       receivers: [otlp]
       processors: [memory_limiter, resource/env, resource/global, transform/cloud_platform, deltatocumulative/global, batch/global]
       exporters: [otlphttp/global]
-    # CloudWatch already holds these logs: the log forwarder sends a copy from CloudWatch Logs. There is
-    # no CloudWatch logs exporter, because it would write each record again.
+    # Copies of CloudWatch logs from the log forwarder.
     logs/global:
       receivers: [otlp]
       processors: [memory_limiter, resource/env, resource/global, batch/logs]

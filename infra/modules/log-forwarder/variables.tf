@@ -8,7 +8,7 @@ variable "env_name" {
 }
 
 variable "account_id" {
-  description = "AWS account id, used to scope the CloudWatch Logs invoke permission."
+  description = "AWS account id."
   type        = string
   validation {
     condition     = can(regex("^[0-9]{12}$", var.account_id))
@@ -17,17 +17,17 @@ variable "account_id" {
 }
 
 variable "region" {
-  description = "Region, used to scope the CloudWatch Logs invoke permission."
+  description = "AWS region."
   type        = string
 }
 
 variable "vpc_id" {
-  description = "VPC the forwarder's security group attaches to. It must be the collector's VPC."
+  description = "The collector's VPC."
   type        = string
 }
 
 variable "subnet_ids" {
-  description = "Private subnet ids the forwarder runs in. The collector's ingress must allow their CIDRs."
+  description = "Subnets the forwarder runs in."
   type        = list(string)
   validation {
     condition     = length(var.subnet_ids) > 0
@@ -36,23 +36,23 @@ variable "subnet_ids" {
 }
 
 variable "collector_security_group_id" {
-  description = "Security group of the OTel collector. The forwarder's only egress goes to it."
+  description = "Collector security group."
   type        = string
 }
 
 variable "collector_port" {
-  description = "OTLP/HTTP port of the OTel collector."
+  description = "Collector OTLP/HTTP port."
   type        = number
   default     = 4318
 }
 
 variable "collector_logs_url" {
-  description = "Full OTLP/HTTP logs URL of the OTel collector."
+  description = "Collector OTLP/HTTP logs URL."
   type        = string
 }
 
 variable "excluded_log_group_names" {
-  description = "Exact names of the log groups not to forward, in addition to the forwarder's own group."
+  description = "Log groups not to forward, besides the forwarder's own."
   type        = list(string)
   default     = []
 }

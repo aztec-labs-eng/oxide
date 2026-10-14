@@ -1,28 +1,23 @@
-// Receives CloudWatch Logs subscription batches and sends each batch to the env's OTel collector as one
-// OTLP/HTTP JSON logs request. The collector adds the project, environment, and cloud attributes, and sends
-// the records to the global Aztec collector. A thrown error makes Lambda retry the asynchronous invocation.
+// Forwards CloudWatch Logs subscription batches to the env collector as OTLP/HTTP JSON. A throw makes Lambda retry.
 import { gunzipSync } from 'node:zlib';
 
-// The services that write to CloudWatch, by the log group names that the infra roots create. A group that is
-// not in this list keeps its name as the service name, so the forwarder drops no record.
+// Unknown log groups keep their name as service.name.
 const SERVICES = [
   [/^\/oxide\/tee\/[^/]+\/router$/, 'oxide-tee-router', 'aws_ecs'],
   [/^\/oxide\/tee\/[^/]+\/registrar$/, 'oxide-tee-registrar', 'aws_ecs'],
   [/^\/oxide\/relayer\/[^/]+\/[^/]+$/, 'oxide-relayer', 'aws_ec2'],
   [/^\/oxide\/resolver\/[^/]+\/[^/]+\/watcher$/, 'oxide-resolver-watcher', 'aws_ec2'],
-  // Lambda writes to /aws/lambda/<function name>. The resolver function names can use a hashed short form
-  // of the unit name, so these match only the prefix and the suffix.
+  // Resolver function names can be hashed.
   [/^\/aws\/lambda\/oxide-resolver-.+-gateway$/, 'oxide-resolver-gateway', 'aws_lambda'],
   [/^\/aws\/lambda\/oxide-resolver-.+-origin-authorizer$/, 'oxide-resolver-origin-authorizer', 'aws_lambda'],
   [/^\/aws\/lambda\/oxide-l1-observer-[^/]+$/, 'oxide-l1-observer', 'aws_lambda'],
   [/^\/aws\/apigateway\/oxide-resolver-/, 'oxide-resolver-api', undefined],
 ];
 
-// ECS Container Insights writes performance EMF documents to these groups. They are metrics, not logs, and the
-// account policy cannot exclude them because it accepts only exact names.
+// Container Insights metric documents. The account policy excludes only exact names.
 const SKIPPED_PREFIXES = ['/aws/ecs/containerinsights/'];
 
-// Pino level numbers, including the @aztec/foundation `verbose` level, as OTLP severities.
+// Pino levels, with foundation's `verbose`, as OTLP severities.
 const SEVERITIES = {
   10: [1, 'TRACE'],
   20: [5, 'DEBUG'],
@@ -76,7 +71,6 @@ export function toOtlp({ logGroup, logStream, logEvents }) {
 export function createHandler({ url, fetch = globalThis.fetch, timeoutMs = 10_000 }) {
   return async event => {
     const batch = JSON.parse(gunzipSync(Buffer.from(event.awslogs.data, 'base64')).toString('utf8'));
-    // CloudWatch Logs sends a control message to check that the destination is reachable.
     if (batch.messageType !== 'DATA_MESSAGE') return;
     if (SKIPPED_PREFIXES.some(prefix => batch.logGroup.startsWith(prefix))) return;
     const response = await fetch(url, {
