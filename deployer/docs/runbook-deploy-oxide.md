@@ -63,13 +63,13 @@ flowchart LR
   pre --> rimg[Resolver image]
   host --> bfc[Bridge factory]
   bfc --> brg[Bridge]
-  brg --> chn[Channel]
+  bfc --> chn[Channel]
   bfc --> flt[Fleet]
   host --> flt
   img --> flt
   brg --> nc[Name-core]
   acc --> nc
-  brg --> rf[Resolver foundation]
+  bfc --> rf[Resolver foundation]
   nc --> rop[Resolver operator]
   chn --> rop
   rf --> rop

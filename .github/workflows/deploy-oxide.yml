@@ -276,15 +276,17 @@ jobs:
       environment: ${{ inputs.environment }}
       bridge_id: ${{ inputs.bridge_id || format('brg-{0}', inputs.unit_tag) }}
 
+  # A fleet serves every Portal of its bridge factory, so it does not wait for the bridge.
   fleet_provision:
     name: Provision TEE fleet
     if: >-
       ${{ !cancelled() &&
-          needs.bridge.result == 'success' &&
+          needs.bridge_factory_status.result == 'success' &&
+          (needs.bridge_factory_status.outputs.deploy == 'false' || needs.bridge_factory.result == 'success') &&
           needs.host_release.result == 'success' &&
           needs.registrar_image.result == 'success' &&
           needs.router_image.result == 'success' }}
-    needs: [bridge_factory_status, bridge_factory, bridge, host_release, registrar_image, router_image]
+    needs: [bridge_factory_status, bridge_factory, host_release, registrar_image, router_image]
     uses: ./.github/workflows/tee-infra.yml
     with:
       environment: ${{ inputs.environment }}
@@ -309,15 +311,20 @@ jobs:
       router_reference: ${{ needs.router_image.outputs.router_ref }}
       stage: verify-publish
 
+  # The channel takes its L2 from the bridge factory, so it does not wait for the bridge.
   channel:
     name: Set up L1 executor and L2 broadcaster
-    if: ${{ !cancelled() && needs.bridge.result == 'success' && (inputs.deployment_type == 'oxide-app' || inputs.channel) }}
-    needs: bridge
+    if: >-
+      ${{ !cancelled() &&
+          needs.bridge_factory_status.result == 'success' &&
+          (needs.bridge_factory_status.outputs.deploy == 'false' || needs.bridge_factory.result == 'success') &&
+          (inputs.deployment_type == 'oxide-app' || inputs.channel) }}
+    needs: [bridge_factory_status, bridge_factory]
     uses: ./.github/workflows/ensure-channel.yml
     with:
       environment: ${{ inputs.environment }}
       channel_id: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_tag) }}
-      bridge_reference: ${{ needs.bridge.outputs.ref }}
+      l2_reference: ${{ needs.bridge_factory.outputs.ref || needs.bridge_factory_status.outputs.ref }}
 
   accounts:
     name: Deploy accounts
@@ -343,16 +350,20 @@ jobs:
       bridge_reference: ${{ needs.bridge.outputs.ref }}
 
   # The operator's data stores, edge and image need no name unit, so they provision alongside name-core.
+  # The foundation funds the watcher on the bridge factory's L2, so it does not wait for the bridge.
   resolver_foundation:
     name: Provision resolver foundation
-    if: ${{ !cancelled() && inputs.deployment_type == 'oxide-app' && needs.bridge.result == 'success' }}
-    needs: [preflight, bridge]
+    if: >-
+      ${{ !cancelled() && inputs.deployment_type == 'oxide-app' &&
+          needs.bridge_factory_status.result == 'success' &&
+          (needs.bridge_factory_status.outputs.deploy == 'false' || needs.bridge_factory.result == 'success') }}
+    needs: [preflight, bridge_factory_status, bridge_factory]
     uses: ./.github/workflows/resolver-provision.yml
     with:
       environment: ${{ inputs.environment }}
       stage: foundation
       unit_id: ${{ inputs.operator_id || format('rop-{0}', inputs.unit_tag) }}
-      bridge_reference: ${{ needs.bridge.outputs.ref }}
+      l2_reference: ${{ needs.bridge_factory.outputs.ref || needs.bridge_factory_status.outputs.ref }}
 
   resolver_image:
     name: Build and publish resolver image

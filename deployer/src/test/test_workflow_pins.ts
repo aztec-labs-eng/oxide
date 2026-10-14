@@ -48,10 +48,11 @@ test('the coordinated workflow supports optional bridge channels and requires on
   const inputs = JSON.parse(readFileSync(fileURLToPath(new URL('../../../infra/root/env.json', import.meta.url)), 'utf8'));
   assert.match(pipeline, /options: \[oxide-bridge, oxide-app\]/);
   assert.match(pipeline, /channel:\n\s+description: Add an L1-operation channel[\s\S]*?type: boolean/);
-  // A reused bridge factory skips its deploy job, so the channel checks the bridge result itself.
+  // The channel takes its L2 from the bridge factory, so it runs beside the bridge. A reused bridge factory skips
+  // its deploy job, so the channel checks the factory status and the deploy result itself.
   assert.match(
     pipeline,
-    /if: \$\{\{ !cancelled\(\) && needs\.bridge\.result == 'success' && \(inputs\.deployment_type == 'oxide-app' \|\| inputs\.channel\) \}\}/,
+    /channel:\n\s+name: Set up L1 executor and L2 broadcaster\n\s+if: >-\n\s+\$\{\{ !cancelled\(\) &&\n\s+needs\.bridge_factory_status\.result == 'success' &&\n\s+\(needs\.bridge_factory_status\.outputs\.deploy == 'false' \|\| needs\.bridge_factory\.result == 'success'\) &&\n\s+\(inputs\.deployment_type == 'oxide-app' \|\| inputs\.channel\) \}\}\n\s+needs: \[bridge_factory_status, bridge_factory\]/,
   );
   assert.match(pipeline, /needs\.channel\.result == 'success' \|\| \(needs\.channel\.result == 'skipped'/);
   assert.match(pipeline, /CHANNEL_ENABLED: \$\{\{ inputs\.channel \|\| inputs\.deployment_type == 'oxide-app' \}\}/);
