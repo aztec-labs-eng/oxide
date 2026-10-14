@@ -57,7 +57,7 @@ resource "aws_instance" "watcher" {
     bootstrap    = jsonencode({ region = var.aws_region, release_parameter = aws_ssm_parameter.watcher_release.name })
     prepare      = file("${path.module}/templates/watcher-prepare.mjs")
     probe_source = file("${path.module}/templates/watcher-probe.mjs")
-    probe_config = jsonencode({ region = var.aws_region, environment = var.environment, db_url_secret = local.foundation.secret_arns["db-url"], l1_url_secret = local.foundation.secret_arns["l1-rpc-url"], db_schema = var.db_schema })
+    probe_config = jsonencode({ region = var.aws_region, environment = var.environment })
   })
   metadata_options { http_tokens = "required" }
   root_block_device {
