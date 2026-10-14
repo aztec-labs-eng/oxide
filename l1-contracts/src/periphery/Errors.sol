@@ -142,7 +142,6 @@ library Errors {
   error FeePool__ZeroPeriod();
   error FeePool__RefillBelowOneWeiPerSecond(uint192 amountPerPeriod, uint64 period);
   error FeePool__ZeroIdleTimeout();
-  error FeePool__IdleFromInPast(uint64 idleFrom);
   error FeePool__IdleFromNotBeforeActiveUntil(uint64 idleFrom, uint64 activeUntil);
   error FeePool__NotALiveSpender(address spender);
   error FeePool__AmountAboveAvailable(uint256 amount, uint256 available);

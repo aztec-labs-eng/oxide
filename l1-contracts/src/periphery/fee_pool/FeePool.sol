@@ -27,7 +27,7 @@ contract FeePool is IFeePool, Ownable {
 
   receive() external payable {}
 
-  function append(SpenderConfig calldata _config, uint64 _idleFrom) external override onlyOwner {
+  function append(SpenderConfig calldata _config, uint64 _idleDelay) external override onlyOwner {
     require(_config.spender != address(0), Errors.FeePool__ZeroSpender());
     require(_config.activeUntil > block.timestamp, Errors.FeePool__ActiveUntilNotInFuture(_config.activeUntil));
     require(_config.period > 0, Errors.FeePool__ZeroPeriod());
@@ -36,18 +36,16 @@ contract FeePool is IFeePool, Ownable {
       Errors.FeePool__RefillBelowOneWeiPerSecond(_config.amountPerPeriod, _config.period)
     );
     require(_config.idleTimeout > 0, Errors.FeePool__ZeroIdleTimeout());
-    require(_idleFrom >= block.timestamp, Errors.FeePool__IdleFromInPast(_idleFrom));
-    require(
-      _idleFrom < _config.activeUntil, Errors.FeePool__IdleFromNotBeforeActiveUntil(_idleFrom, _config.activeUntil)
-    );
+    uint64 idleFrom = uint64(block.timestamp) + _idleDelay;
+    require(idleFrom < _config.activeUntil, Errors.FeePool__IdleFromNotBeforeActiveUntil(idleFrom, _config.activeUntil));
     uint256 totalReserves = _cleanUp(address(0));
     require(!_isListed($spenders[_config.spender]), Errors.FeePool__SpenderAlreadyListed(_config.spender));
 
     $spenders[_config.spender] = Spender({
-      config: _config, rateCapLeft: _config.amountPerPeriod, lastPulledAt: _idleFrom, protectedReserves: totalReserves
+      config: _config, rateCapLeft: _config.amountPerPeriod, lastPulledAt: idleFrom, protectedReserves: totalReserves
     });
     $spenderList.push(_config.spender);
-    emit Appended(_config.spender, _config, _idleFrom);
+    emit Appended(_config.spender, _config, idleFrom);
   }
 
   // solhint-disable-next-line oxide/no-comments

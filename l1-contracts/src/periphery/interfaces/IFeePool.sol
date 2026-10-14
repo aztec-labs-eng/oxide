@@ -30,7 +30,7 @@ interface IFeePool {
 
   function WETH() external view returns (IWETH9);
 
-  function append(SpenderConfig calldata _config, uint64 _idleFrom) external;
+  function append(SpenderConfig calldata _config, uint64 _idleDelay) external;
 
   function pull(uint256 _amount) external returns (uint256 amount);
 

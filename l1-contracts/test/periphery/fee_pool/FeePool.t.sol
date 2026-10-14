@@ -37,7 +37,7 @@ contract FeePoolTest is Test {
   uint64 internal constant PERIOD = 7 days;
   uint64 internal constant IDLE_TIMEOUT = 90 days;
   uint64 internal constant ACTIVE_FOR = 30 days;
-  uint64 internal constant IDLE_FROM_DELAY = 10 days;
+  uint64 internal constant IDLE_DELAY = 10 days;
 
   address internal owner = makeAddr("owner");
   address internal fpcFunder = makeAddr("fpcFunder");
@@ -69,7 +69,7 @@ contract FeePoolTest is Test {
 
   function test_onlyTheOwnerAppends() public {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    pool.append(_config(fpcFunder, 0, NO_CAP, NO_EXPIRY), uint64(block.timestamp));
+    pool.append(_config(fpcFunder, 0, NO_CAP, NO_EXPIRY), 0);
   }
 
   function test_appendStoresTheSpender() public {
@@ -78,7 +78,7 @@ contract FeePoolTest is Test {
     vm.expectEmit();
     emit IFeePool.Appended(fpcFunder, config, uint64(block.timestamp));
     vm.prank(owner);
-    pool.append(config, uint64(block.timestamp));
+    pool.append(config, 0);
 
     IFeePool.Spender[] memory spenders = pool.spenders();
     assertEq(spenders.length, 1);
@@ -130,33 +130,24 @@ contract FeePoolTest is Test {
     _expectAppendRevert(config, abi.encodeWithSelector(Errors.FeePool__ZeroIdleTimeout.selector));
   }
 
-  function test_appendStoresTheIdleFrom() public {
+  function test_appendDelaysTheIdleTimer() public {
     IFeePool.SpenderConfig memory config = _config(fpcFunder, 0, 4 ether, NO_EXPIRY);
-    uint64 idleFrom = uint64(block.timestamp + IDLE_FROM_DELAY);
+    uint64 idleFrom = uint64(block.timestamp + IDLE_DELAY);
 
     vm.expectEmit();
     emit IFeePool.Appended(fpcFunder, config, idleFrom);
     vm.prank(owner);
-    pool.append(config, idleFrom);
+    pool.append(config, IDLE_DELAY);
 
     assertEq(_spender(0).lastPulledAt, idleFrom);
     assertEq(_spender(0).rateCapLeft, 4 ether, "the rate cap starts full");
   }
 
-  function test_appendRejectsAnIdleFromInThePast() public {
-    uint64 idleFrom = uint64(block.timestamp - 1);
-    _expectAppendRevert(
-      _config(fpcFunder, 0, NO_CAP, NO_EXPIRY),
-      idleFrom,
-      abi.encodeWithSelector(Errors.FeePool__IdleFromInPast.selector, idleFrom)
-    );
-  }
-
-  function test_appendRejectsAnIdleFromNotBeforeActiveUntil() public {
+  function test_appendRejectsAnIdleDelayThatEndsAtActiveUntil() public {
     uint64 activeUntil = uint64(block.timestamp + ACTIVE_FOR);
     _expectAppendRevert(
       _config(fpcFunder, 0, NO_CAP, activeUntil),
-      activeUntil,
+      ACTIVE_FOR,
       abi.encodeWithSelector(Errors.FeePool__IdleFromNotBeforeActiveUntil.selector, activeUntil, activeUntil)
     );
   }
@@ -495,7 +486,7 @@ contract FeePoolTest is Test {
     IFeePool.SpenderConfig memory config = _config(fpcFunder, 0, NO_CAP, NO_EXPIRY);
     config.idleTimeout = type(uint64).max;
     vm.prank(owner);
-    pool.append(config, uint64(block.timestamp));
+    pool.append(config, 0);
 
     skip(100 * 365 days);
     vm.expectRevert(abi.encodeWithSelector(Errors.FeePool__SpenderNotReleasable.selector, fpcFunder));
@@ -522,11 +513,11 @@ contract FeePoolTest is Test {
     assertEq(pool.available(subsidyManager), 10 ether);
   }
 
-  function test_theIdleTimerStartsAtIdleFrom() public {
+  function test_theIdleTimerStartsAfterTheIdleDelay() public {
     vm.prank(owner);
-    pool.append(_config(fpcFunder, 0, NO_CAP, NO_EXPIRY), uint64(block.timestamp + IDLE_FROM_DELAY));
+    pool.append(_config(fpcFunder, 0, NO_CAP, NO_EXPIRY), IDLE_DELAY);
 
-    skip(IDLE_FROM_DELAY + IDLE_TIMEOUT);
+    skip(IDLE_DELAY + IDLE_TIMEOUT);
     vm.expectRevert(abi.encodeWithSelector(Errors.FeePool__SpenderNotReleasable.selector, fpcFunder));
     pool.release(fpcFunder);
 
@@ -535,12 +526,12 @@ contract FeePoolTest is Test {
     _assertOrder(new address[](0));
   }
 
-  function test_aSpenderPullsBeforeIdleFrom() public {
+  function test_aSpenderPullsDuringTheIdleDelay() public {
     vm.prank(owner);
-    pool.append(_config(fpcFunder, 0, 4 ether, NO_EXPIRY), uint64(block.timestamp + IDLE_FROM_DELAY));
+    pool.append(_config(fpcFunder, 0, 4 ether, NO_EXPIRY), IDLE_DELAY);
     _fundWeth(10 ether);
 
-    assertEq(pool.available(fpcFunder), 4 ether, "the rate cap does not refill before idleFrom");
+    assertEq(pool.available(fpcFunder), 4 ether, "the rate cap does not refill during the idle delay");
     vm.prank(fpcFunder);
     pool.pull(1 ether);
     assertEq(_spender(0).lastPulledAt, block.timestamp, "the pull restarts the idle timer");
@@ -677,17 +668,17 @@ contract FeePoolTest is Test {
 
   function _appendUntil(address _spender, uint192 _reserve, uint192 _amountPerPeriod, uint64 _activeUntil) internal {
     vm.prank(owner);
-    pool.append(_config(_spender, _reserve, _amountPerPeriod, _activeUntil), uint64(block.timestamp));
+    pool.append(_config(_spender, _reserve, _amountPerPeriod, _activeUntil), 0);
   }
 
   function _expectAppendRevert(IFeePool.SpenderConfig memory _cfg, bytes memory _err) internal {
-    _expectAppendRevert(_cfg, uint64(block.timestamp), _err);
+    _expectAppendRevert(_cfg, 0, _err);
   }
 
-  function _expectAppendRevert(IFeePool.SpenderConfig memory _cfg, uint64 _idleFrom, bytes memory _err) internal {
+  function _expectAppendRevert(IFeePool.SpenderConfig memory _cfg, uint64 _idleDelay, bytes memory _err) internal {
     vm.expectRevert(_err);
     vm.prank(owner);
-    pool.append(_cfg, _idleFrom);
+    pool.append(_cfg, _idleDelay);
   }
 
   function _config(address _spender, uint192 _reserve, uint192 _amountPerPeriod, uint64 _activeUntil)
