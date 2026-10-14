@@ -32,7 +32,7 @@ locals {
 data "archive_file" "forwarder" {
   type        = "zip"
   source_file = "${path.module}/log-forwarder.mjs"
-  output_path = "${path.module}/.log-forwarder.zip"
+  output_path = "${path.root}/.terraform/log-forwarder.zip"
 }
 
 # ---------- Execution role ----------
