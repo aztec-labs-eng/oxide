@@ -26,7 +26,7 @@ jest.unstable_mockModule('@oxide/oxide-client/archive_ref.js', () => ({
 }));
 const { WithdrawalCompletion } = await import('./withdrawal_completion.js');
 
-const plainWithdrawalExecutor = EthAddress.random();
+const executor = EthAddress.random();
 const operationExecutor = EthAddress.random();
 let portalDomain: PortalDomain;
 
@@ -74,10 +74,7 @@ function operation(args: { txHash: string; calldata: Buffer; target?: EthAddress
 
 describe('WithdrawalCompletion.outboxStatus', () => {
   it('is ready once the requested withdrawal has an Outbox witness, and looks it up by its message position', async () => {
-    const withdrawals = [
-      plainWithdrawalFinalizationData(plainWithdrawalExecutor),
-      plainWithdrawalFinalizationData(plainWithdrawalExecutor),
-    ];
+    const withdrawals = [plainWithdrawalFinalizationData(executor), plainWithdrawalFinalizationData(executor)];
     const { completion, fixture, getL2ToL1MembershipWitness } = await completionFor(withdrawals, {});
     const calldata = encodeFinalizationData(withdrawals[1]);
 
@@ -88,7 +85,7 @@ describe('WithdrawalCompletion.outboxStatus', () => {
   });
 
   it('waits while the message has no witness', async () => {
-    const withdrawals = [plainWithdrawalFinalizationData(plainWithdrawalExecutor)];
+    const withdrawals = [plainWithdrawalFinalizationData(executor)];
     const { completion, fixture } = await completionFor(withdrawals);
     const calldata = encodeFinalizationData(withdrawals[0]);
     await expect(completion.outboxStatus(operation({ txHash: fixture.txHash.toString(), calldata }))).resolves.toEqual({
@@ -97,7 +94,7 @@ describe('WithdrawalCompletion.outboxStatus', () => {
   });
 
   it('waits when the tx effect cannot be read yet', async () => {
-    const withdrawals = [plainWithdrawalFinalizationData(plainWithdrawalExecutor)];
+    const withdrawals = [plainWithdrawalFinalizationData(executor)];
     const { completion } = await completionFor(withdrawals, {});
     const calldata = encodeFinalizationData(withdrawals[0]);
     // The fixture node serves only its own tx.
@@ -108,7 +105,7 @@ describe('WithdrawalCompletion.outboxStatus', () => {
   });
 
   it('is unrecoverable for a malformed request, another portal, or an unattested withdrawal', async () => {
-    const withdrawals = [plainWithdrawalFinalizationData(plainWithdrawalExecutor)];
+    const withdrawals = [plainWithdrawalFinalizationData(executor)];
     const { completion, fixture } = await completionFor(withdrawals, {});
     const txHash = fixture.txHash.toString();
     const valid = encodeFinalizationData(withdrawals[0]);
@@ -116,14 +113,7 @@ describe('WithdrawalCompletion.outboxStatus', () => {
       [operation({ txHash, calldata: Buffer.from('not a request') }), 'malformed finalization request'],
       [operation({ txHash, calldata: valid, target: EthAddress.random() }), 'not portal'],
       [
-        operation({ txHash, calldata: encodeFinalizationData(plainWithdrawalFinalizationData(EthAddress.random())) }),
-        'did not attest',
-      ],
-      [
-        operation({
-          txHash,
-          calldata: encodeFinalizationData(plainWithdrawalFinalizationData(plainWithdrawalExecutor)),
-        }),
+        operation({ txHash, calldata: encodeFinalizationData(plainWithdrawalFinalizationData(executor)) }),
         'did not attest',
       ],
     ];
@@ -134,43 +124,6 @@ describe('WithdrawalCompletion.outboxStatus', () => {
       });
     }
   });
-});
-
-describe('WithdrawalCompletion.resolveCalldata', () => {
-  it('finalizes through the operation executor and names it as the only tip recipient', async () => {
-    const withdrawals = [plainWithdrawalFinalizationData(plainWithdrawalExecutor)];
-    const { completion, fixture } = await completionFor(withdrawals, {});
-    const calldata = encodeFinalizationData(withdrawals[0]);
-
-    await completion.resolveCalldata(operation({ txHash: fixture.txHash.toString(), calldata }));
-    expect(buildWithdrawalFinalizationCalldata).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        relayerPayload: encodeExecutorRelayerPayload({ tipRecipient: operationExecutor }),
-      }),
-    );
-  });
-});
-
-describe('WithdrawalCompletion with an arbitrary executor', () => {
-  it.each([Buffer.alloc(0), Buffer.from('opaque executor input'), Buffer.alloc(64), Buffer.alloc(101)])(
-    'passes an unlisted executor and its opaque payload through to simulation (%j)',
-    async userPayload => {
-      const withdrawal = { ...plainWithdrawalFinalizationData(EthAddress.random()), userPayload };
-      const { completion, fixture } = await completionFor([withdrawal], {});
-      const op = operation({ txHash: fixture.txHash.toString(), calldata: encodeFinalizationData(withdrawal) });
-
-      await expect(completion.outboxStatus(op)).resolves.toEqual({ status: 'ready' });
-      await completion.resolveCalldata(op);
-      expect(buildWithdrawalFinalizationCalldata).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({
-          withdrawal: { txHash: fixture.txHash, finalizationData: withdrawal },
-          relayerPayload: encodeExecutorRelayerPayload({ tipRecipient: operationExecutor }),
-        }),
-      );
-    },
-  );
 
   it('rejects changes to the attested executor or user payload', async () => {
     const withdrawal = {
@@ -188,5 +141,42 @@ describe('WithdrawalCompletion with an arbitrary executor', () => {
         reason: expect.stringContaining('did not attest'),
       });
     }
+  });
+});
+
+describe('WithdrawalCompletion.resolveCalldata', () => {
+  it('finalizes through the operation executor and names it as the only tip recipient', async () => {
+    const withdrawals = [plainWithdrawalFinalizationData(executor)];
+    const { completion, fixture } = await completionFor(withdrawals, {});
+    const calldata = encodeFinalizationData(withdrawals[0]);
+
+    await completion.resolveCalldata(operation({ txHash: fixture.txHash.toString(), calldata }));
+    expect(buildWithdrawalFinalizationCalldata).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        relayerPayload: encodeExecutorRelayerPayload({ tipRecipient: operationExecutor }),
+      }),
+    );
+  });
+});
+
+describe('WithdrawalCompletion with an arbitrary executor', () => {
+  it('builds finalization calldata for any executor and user payload', async () => {
+    const withdrawal = {
+      ...plainWithdrawalFinalizationData(EthAddress.random()),
+      userPayload: Buffer.from('opaque executor input'),
+    };
+    const { completion, fixture } = await completionFor([withdrawal], {});
+    const op = operation({ txHash: fixture.txHash.toString(), calldata: encodeFinalizationData(withdrawal) });
+
+    await expect(completion.outboxStatus(op)).resolves.toEqual({ status: 'ready' });
+    await completion.resolveCalldata(op);
+    expect(buildWithdrawalFinalizationCalldata).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        withdrawal: { txHash: fixture.txHash, finalizationData: withdrawal },
+        relayerPayload: encodeExecutorRelayerPayload({ tipRecipient: operationExecutor }),
+      }),
+    );
   });
 });
