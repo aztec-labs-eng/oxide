@@ -11,6 +11,7 @@ resource "aws_cloudwatch_metric_alarm" "stuck_jobs" {
   treat_missing_data  = "breaching"
   dimensions          = { Service = "registrar" }
   alarm_actions       = [var.alarm_topic_arn]
+  ok_actions          = [var.alarm_topic_arn]
 }
 
 resource "aws_cloudwatch_metric_alarm" "expiring_leases" {
@@ -26,6 +27,7 @@ resource "aws_cloudwatch_metric_alarm" "expiring_leases" {
   treat_missing_data  = "breaching"
   dimensions          = { Service = "registrar" }
   alarm_actions       = [var.alarm_topic_arn]
+  ok_actions          = [var.alarm_topic_arn]
 }
 
 resource "aws_cloudwatch_metric_alarm" "unroutable_hosts" {
@@ -41,6 +43,7 @@ resource "aws_cloudwatch_metric_alarm" "unroutable_hosts" {
   treat_missing_data  = "breaching"
   dimensions          = { Service = "registrar" }
   alarm_actions       = [var.alarm_topic_arn]
+  ok_actions          = [var.alarm_topic_arn]
 }
 
 resource "aws_cloudwatch_metric_alarm" "registrar_tasks" {
@@ -59,6 +62,7 @@ resource "aws_cloudwatch_metric_alarm" "registrar_tasks" {
     ServiceName = aws_ecs_service.registrar.name
   }
   alarm_actions = [var.alarm_topic_arn]
+  ok_actions    = [var.alarm_topic_arn]
 }
 
 resource "aws_cloudwatch_metric_alarm" "router_tasks" {
@@ -76,4 +80,5 @@ resource "aws_cloudwatch_metric_alarm" "router_tasks" {
     ServiceName = aws_ecs_service.router.name
   }
   alarm_actions = [var.alarm_topic_arn]
+  ok_actions    = [var.alarm_topic_arn]
 }
