@@ -47,7 +47,7 @@ test('host prepare writes manifest, pin and optional policy without receipt file
   assert.equal(existsSync(path.join(runtimeDir, 'portal-address')), false);
   let metrics: Array<{ MetricName: string; Value: number }> = [];
   await probe({
-    bootstrapPath, runtimeDir, stateDir: work,
+    bootstrapPath, stateDir: work,
     check: () => true,
     request: async () => new Response('i-example'),
     run: (_name: string, args: string[]) => {
@@ -55,7 +55,7 @@ test('host prepare writes manifest, pin and optional policy without receipt file
       return Buffer.alloc(0);
     },
   });
-  assert.equal(metrics.find(metric => metric.MetricName === 'CursorAgeSeconds')?.Value, 0);
+  assert.deepEqual(metrics.map(metric => metric.MetricName), ['RelayerHealthy', 'DiskFreeBytes']);
   Object.assign(release, { payout_tokens: null, exclude_portals: null, otel_metrics_endpoint: null });
   prepare(options);
   const defaultEnv = readFileSync(path.join(runtimeDir, 'runtime.env'), 'utf8');
