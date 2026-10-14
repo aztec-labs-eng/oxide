@@ -890,21 +890,20 @@ export class MetadataMigrationHarness {
       EthAddress.fromString(this.sipaFactory),
     );
     // The deposit subsidy derives the SIPA itself, so it must match the funded one.
-    const readSubsidy = (functionName: 'SIPA_FACTORY' | 'PORTAL' | 'ROLLUP_VERSION') =>
+    const readSubsidy = (functionName: 'SIPA_FACTORY' | 'ROLLUP_VERSION') =>
       this.publicClient.readContract({
         address: depositSubsidy.toString() as Address,
         abi: DepositSubsidyAbi,
         functionName,
       });
-    const [subsidyFactory, subsidyPortal, subsidyRollupVersion] = await Promise.all([
+    const [subsidyFactory, subsidyRollupVersion] = await Promise.all([
       readSubsidy('SIPA_FACTORY') as Promise<Address>,
-      readSubsidy('PORTAL') as Promise<Address>,
       readSubsidy('ROLLUP_VERSION') as Promise<bigint>,
     ]);
     const derivedSipa = await predictSIPA(
       this.publicClient,
       subsidyFactory,
-      await readSIPAImplementation(this.publicClient, subsidyFactory, subsidyPortal, SipaIntent.UpdateMetadata),
+      await readSIPAImplementation(this.publicClient, subsidyFactory, SipaIntent.UpdateMetadata),
       deployArgs.intentHash,
       deployArgs.recoveryCommitment,
       subsidyRollupVersion,

@@ -281,7 +281,7 @@ async function subsidizedSweep(scan: Scan, operation: BroadcastL1Operation): Pro
   if (call === undefined || entry === undefined) {
     return undefined;
   }
-  const implementation = await readSIPAImplementation(scan.client, entry.sipaFactory, entry.portal, call.intent);
+  const implementation = await readSIPAImplementation(scan.client, entry.sipaFactory, call.intent);
   if (sameAddress(implementation, zeroAddress)) {
     return undefined;
   }

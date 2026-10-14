@@ -37,6 +37,7 @@ export {
 } from './deploy_forwarding_table.js';
 export {
   type SIPAImplementations,
+  blessForwardingTable,
   blessSIPAImplementation,
   deployDepositSIPA,
   deployRegistrationSIPA,

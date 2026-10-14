@@ -36,7 +36,7 @@ abstract contract UpdateMetadataSIPAFixture is SweepGasFixture {
     destination = AccountMetadataRegistry(nameRegistry.accountMetadataRegistry());
     updateImplementation = new UpdateMetadataSIPA(INameRegistry(address(nameRegistry)));
     vm.prank(OWNER);
-    sipaFactory.bless(address(updateImplementation), forwardingTable);
+    sipaFactory.blessImplementation(address(updateImplementation));
     vm.prank(address(registrationController));
     nameRegistry.claimName(
       NAME_HASH, defaultOwner, _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days)
@@ -196,7 +196,7 @@ contract UpdateMetadataSIPAStableSettleTest is UpdateMetadataSIPAFixture {
     daiPortal = _buildPortal(address(DAI));
     forwardingTable = ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(daiPortal)), TABLE_BENEFICIARY);
     vm.prank(OWNER);
-    sipaFactory.bless(address(updateImplementation), forwardingTable);
+    sipaFactory.blessTable(forwardingTable);
   }
 
   function test_usdcSweepUpdatesMetadataAndDepositsDai() public {

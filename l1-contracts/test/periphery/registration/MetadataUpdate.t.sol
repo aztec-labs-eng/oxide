@@ -38,7 +38,7 @@ contract MetadataUpdateTest is RegistrationTestBase {
     destination = AccountMetadataRegistry(nameRegistry.accountMetadataRegistry());
     updateImplementation = new MetadataUpdateCaller();
     vm.prank(OWNER);
-    sipaFactory.bless(address(updateImplementation), forwardingTable);
+    sipaFactory.blessImplementation(address(updateImplementation));
     vm.prank(address(registrationController));
     nameRegistry.claimName(
       NAME_HASH, defaultOwner, _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days)

@@ -57,7 +57,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
   uint256 public constant SWEEP_GAS_SWAP_USDC_HOP = 126_000;
   uint256 public constant SWEEP_GAS_SWAP_USDT_HOP = 129_000;
 
-  uint256 public constant SWEEP_GAS_DEPLOY_ALLOWANCE = 82_000;
+  uint256 public constant SWEEP_GAS_DEPLOY_ALLOWANCE = 84_000;
 
   Config public $depositConfig;
 
@@ -161,7 +161,8 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     bytes32 _recoveryCommitment,
     bool _resweepable
   ) internal returns (address sipa, bool deployed) {
-    address implementation = SIPA_FACTORY.implementationFor(address(_table), _intent);
+    require(SIPA_FACTORY.approvedTable(address(_table)), Errors.DepositSubsidy__TableNotApproved(address(_table)));
+    address implementation = SIPA_FACTORY.implementationFor(_intent);
     require(implementation != address(0), Errors.DepositSubsidy__NoImplementationForIntent(uint8(_intent)));
 
     sipa =

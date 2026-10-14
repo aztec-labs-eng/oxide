@@ -634,7 +634,7 @@ function fakeClient(args: {
         case 'isBlessed':
           return Promise.resolve((args.blessed?.[call.address] ?? []).includes(call.args![0] as Address));
         case 'implementationFor':
-          return Promise.resolve(call.args![1] === SipaIntent.Deposit ? IMPLEMENTATION : ZERO_ADDRESS);
+          return Promise.resolve(call.args![0] === SipaIntent.Deposit ? IMPLEMENTATION : ZERO_ADDRESS);
         default:
           expect(call.functionName).toBe('predictSIPA');
           return Promise.resolve(args.predicted?.[call.args![1] as Hex] ?? ZERO_ADDRESS);

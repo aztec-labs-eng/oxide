@@ -225,8 +225,10 @@ contract DepositSubsidyMinCreditedAmountUsdcTest is Test {
     table = ForwardingTableFixture.deploy(owner, IOxidePortal(address(daiPortal)), makeAddr("tableBeneficiary"));
     sipaFactory = new SIPAFactory(owner);
     DepositSIPA implementation = new DepositSIPA();
-    vm.prank(owner);
-    sipaFactory.bless(address(implementation), table);
+    vm.startPrank(owner);
+    sipaFactory.blessImplementation(address(implementation));
+    sipaFactory.blessTable(table);
+    vm.stopPrank();
 
     vm.fee(4e9);
     vm.txGasPrice(4e9);
@@ -258,12 +260,7 @@ contract DepositSubsidyMinCreditedAmountUsdcTest is Test {
   function _deployAndSweepUsdc() internal returns (uint256) {
     bytes memory intent = abi.encode(bytes32(uint256(2)));
     address sipa = sipaFactory.predictSIPA(
-      sipaFactory.implementationFor(address(table), SIPABase.Intent.Deposit),
-      keccak256(intent),
-      RECOVERY,
-      ROLLUP_VERSION,
-      true,
-      table
+      sipaFactory.implementationFor(SIPABase.Intent.Deposit), keccak256(intent), RECOVERY, ROLLUP_VERSION, true, table
     );
     MintableToken(address(USDC)).mint(sipa, AMOUNT_6DEC);
     return

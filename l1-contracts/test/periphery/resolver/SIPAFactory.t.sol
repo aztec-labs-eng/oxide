@@ -112,15 +112,15 @@ contract SIPAFactoryTest is RegistriesTestBase {
     );
   }
 
-  function test_aBlessedImplementationCloneOnAnUnblessedTableIsNotASIPA() public {
-    IForwardingTable unblessed = IForwardingTable(makeAddr("unblessedTable"));
+  function test_aBlessedImplementationCloneOnAnUnapprovedTableIsNotASIPA() public {
+    IForwardingTable unapproved = IForwardingTable(makeAddr("unapprovedTable"));
     address clone = sipaFactory.deploySIPA(
       address(depositSIPAImplementation),
       keccak256("intent"),
       RecoveryCommitmentLib.deriveRecoveryCommitment(keccak256("recovery"), address(0)),
       ROLLUP_VERSION,
       true,
-      unblessed
+      unapproved
     );
 
     assertTrue(sipaFactory.sipaIntentOf(clone) == SIPABase.Intent.None);
@@ -134,14 +134,37 @@ contract SIPAFactoryTest is RegistriesTestBase {
     assertTrue(sipaFactory.sipaIntentOf(clone) == SIPABase.Intent.None);
   }
 
-  function test_blessEmitsTheTableAndItsRollupVersion() public {
-    ForwardingTable nextTable =
-      ForwardingTableFixture.deploy(registryOwner, IOxidePortal(address(mockPortal)), makeAddr("tableBeneficiary"));
+  function test_aCloneThatTheFactoryDidNotDeployIsNotASIPA() public {
+    bytes memory args = abi.encode(
+      SIPABase.Args({
+        intentHash: keccak256("intent"),
+        recoveryCommitment: bytes32(0),
+        rollupVersion: ROLLUP_VERSION,
+        resweepable: true,
+        table: forwardingTable
+      })
+    );
+    address clone = Clones.cloneWithImmutableArgs(address(depositSIPAImplementation), args);
+
+    assertTrue(sipaFactory.sipaIntentOf(clone) == SIPABase.Intent.None);
+  }
+
+  function test_blessImplementationEmitsTheImplementationAndItsIntent() public {
     address nextDeposit = address(new DepositSIPA());
 
     vm.expectEmit(address(sipaFactory));
-    emit SIPAFactory.ImplementationBlessed(address(nextTable), nextDeposit, ROLLUP_VERSION, SIPABase.Intent.Deposit);
+    emit SIPAFactory.ImplementationBlessed(nextDeposit, SIPABase.Intent.Deposit);
     vm.prank(registryOwner);
-    sipaFactory.bless(nextDeposit, nextTable);
+    sipaFactory.blessImplementation(nextDeposit);
+  }
+
+  function test_blessTableEmitsTheTable() public {
+    ForwardingTable nextTable =
+      ForwardingTableFixture.deploy(registryOwner, IOxidePortal(address(mockPortal)), makeAddr("tableBeneficiary"));
+
+    vm.expectEmit(address(sipaFactory));
+    emit SIPAFactory.TableBlessed(address(nextTable));
+    vm.prank(registryOwner);
+    sipaFactory.blessTable(nextTable);
   }
 }

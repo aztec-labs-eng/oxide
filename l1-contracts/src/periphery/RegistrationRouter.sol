@@ -39,10 +39,12 @@ contract RegistrationRouter {
 
     IRegistrationController controller = IRegistrationController(NAME_REGISTRY.registrationController());
     SIPAFactory factory = SIPAFactory(controller.SIPA_FACTORY());
-    address implementation = factory.implementationFor(address(p.forwardingTable), SIPABase.Intent.Registration);
     require(
-      implementation != address(0), Errors.RegistrationRouter__NoImplementationForTable(address(p.forwardingTable))
+      factory.approvedTable(address(p.forwardingTable)),
+      Errors.RegistrationRouter__TableNotApproved(address(p.forwardingTable))
     );
+    address implementation = factory.implementationFor(SIPABase.Intent.Registration);
+    require(implementation != address(0), Errors.RegistrationRouter__NoRegistrationImplementation());
     sipa = factory.deploySIPA(
       implementation,
       keccak256(p.registrationData),

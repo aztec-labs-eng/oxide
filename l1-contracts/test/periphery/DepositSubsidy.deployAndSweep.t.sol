@@ -28,8 +28,12 @@ contract BurningSIPAFactory {
     BURN = _burn;
   }
 
-  function implementationFor(address, SIPABase.Intent) external view returns (address) {
+  function implementationFor(SIPABase.Intent) external view returns (address) {
     return address(this);
+  }
+
+  function approvedTable(address) external pure returns (bool) {
+    return true;
   }
 
   function sipaIntentOf(address) external pure returns (SIPABase.Intent) {
@@ -195,10 +199,13 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
       _depositIntent("none"),
       ""
     );
+  }
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidy__NoImplementationForIntent.selector, uint8(1)));
+  function test_GivenATableThatIsNotApproved_WhenDeployAndSweep_ThenReverts() external {
+    address unapproved = makeAddr("unapprovedTable");
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidy__TableNotApproved.selector, unapproved));
     sm.deployAndSweepForSubsidy(
-      IForwardingTable(makeAddr("unblessedTable")),
+      IForwardingTable(unapproved),
       SIPABase.Intent.Deposit,
       _recoveryCommitment("recovery"),
       true,

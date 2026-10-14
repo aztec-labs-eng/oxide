@@ -211,7 +211,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     underlying.mint(address(sipa), 100 ether);
 
     MockPortal nextPortal = new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION + 1);
-    _blessBothFor(_tableFor(address(nextPortal)));
+    _blessTable(_tableFor(address(nextPortal)));
 
     assertTrue(sipaFactory.isBlessed(address(sipa)), "the older table must stay blessed");
     vm.prank(relayer);
@@ -219,74 +219,42 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     assertEq(underlying.balanceOf(address(sipa)), 0, "a SIPA funded before the roll must still sweep");
   }
 
-  function test_GivenANewTable_ThenOneImplementationServesBothTables() external {
+  function test_GivenANewTable_ThenTheIntentPointersDoNotChange() external {
     ForwardingTable nextTable = _tableFor(address(new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION)));
-    _blessBothFor(nextTable);
+    _blessTable(nextTable);
 
-    assertEq(
-      sipaFactory.implementationFor(address(nextTable), SIPABase.Intent.Deposit), address(depositSIPAImplementation)
-    );
-    assertEq(
-      sipaFactory.implementationFor(address(nextTable), SIPABase.Intent.Registration),
-      address(registrationSIPAImplementation)
-    );
-    assertEq(
-      sipaFactory.implementationFor(address(forwardingTable), SIPABase.Intent.Deposit),
-      address(depositSIPAImplementation)
-    );
-    assertTrue(sipaFactory.intentOf(address(depositSIPAImplementation)) == SIPABase.Intent.Deposit);
+    assertTrue(sipaFactory.approvedTable(address(nextTable)));
+    assertTrue(sipaFactory.approvedTable(address(forwardingTable)), "the earlier table stays approved");
+    assertEq(sipaFactory.implementationFor(SIPABase.Intent.Deposit), address(depositSIPAImplementation));
+    assertEq(sipaFactory.implementationFor(SIPABase.Intent.Registration), address(registrationSIPAImplementation));
   }
 
-  function test_GivenANewTable_WhenBlessingANewImplementation_ThenTheOldTableKeepsItsPointer() external {
-    ForwardingTable nextTable = _tableFor(address(new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION)));
+  function test_GivenANewImplementation_ThenItsIntentIsPointedAgainAndOlderSIPAsStillSweep() external {
+    bytes memory intent = _depositIntent("repoint");
+    DepositSIPA older = _depositSIPA(intent);
+    underlying.mint(address(older), 100 ether);
     address nextDeposit = address(new DepositSIPA());
 
     vm.prank(OWNER);
-    sipaFactory.bless(nextDeposit, nextTable);
+    sipaFactory.blessImplementation(nextDeposit);
 
-    assertEq(sipaFactory.implementationFor(address(nextTable), SIPABase.Intent.Deposit), nextDeposit);
+    assertEq(sipaFactory.implementationFor(SIPABase.Intent.Deposit), nextDeposit);
     assertEq(
-      sipaFactory.implementationFor(address(forwardingTable), SIPABase.Intent.Deposit),
-      address(depositSIPAImplementation)
+      sipaFactory.implementationFor(SIPABase.Intent.Registration),
+      address(registrationSIPAImplementation),
+      "the other intents keep their pointers"
     );
-  }
-
-  function test_GivenAPointedTable_WhenBlessingASecondImplementation_ThenReverts() external {
-    address secondDeposit = address(new DepositSIPA());
-
-    vm.prank(OWNER);
-    vm.expectRevert(
-      abi.encodeWithSelector(
-        Errors.SIPAFactory__TableIntentAlreadyPointed.selector,
-        address(forwardingTable),
-        uint8(SIPABase.Intent.Deposit),
-        address(depositSIPAImplementation)
-      )
+    assertTrue(sipaFactory.intentOf(address(depositSIPAImplementation)) == SIPABase.Intent.Deposit);
+    address newer = sipaFactory.deploySIPA(
+      nextDeposit, keccak256(intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true, forwardingTable
     );
-    sipaFactory.bless(secondDeposit, forwardingTable);
+    assertNotEq(newer, address(older));
+    assertTrue(sipaFactory.isBlessed(newer));
 
-    assertEq(
-      sipaFactory.implementationFor(address(forwardingTable), SIPABase.Intent.Deposit),
-      address(depositSIPAImplementation)
-    );
-    assertTrue(sipaFactory.intentOf(secondDeposit) == SIPABase.Intent.None, "a refused bless admits nothing");
-  }
-
-  function test_GivenATablePointedForOneFamily_ThenTheOtherFamilyStillBlesses() external {
-    ForwardingTable freshTable = _tableFor(address(new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION)));
-
-    vm.startPrank(OWNER);
-    sipaFactory.bless(address(depositSIPAImplementation), freshTable);
-    sipaFactory.bless(address(registrationSIPAImplementation), freshTable);
-    vm.stopPrank();
-
-    assertEq(
-      sipaFactory.implementationFor(address(freshTable), SIPABase.Intent.Deposit), address(depositSIPAImplementation)
-    );
-    assertEq(
-      sipaFactory.implementationFor(address(freshTable), SIPABase.Intent.Registration),
-      address(registrationSIPAImplementation)
-    );
+    assertTrue(sipaFactory.isBlessed(address(older)), "a SIPA of the earlier implementation stays blessed");
+    vm.prank(relayer);
+    older.sweep(address(underlying), relayer, intent, "");
+    assertEq(underlying.balanceOf(address(older)), 0, "a SIPA funded before the new pointing must still sweep");
   }
 
   function test_GivenADepositImplementation_ThenItDoesNotAuthenticateARegistration() external {
@@ -297,19 +265,29 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
 
   function test_GivenANonOwner_WhenBlessing_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    sipaFactory.bless(address(depositSIPAImplementation), forwardingTable);
+    sipaFactory.blessImplementation(address(depositSIPAImplementation));
+    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
+    sipaFactory.blessTable(forwardingTable);
   }
 
-  function test_GivenANonImplementation_WhenBlessing_ThenReverts() external {
+  function test_GivenAZeroImplementation_WhenBlessing_ThenReverts() external {
     vm.prank(OWNER);
     vm.expectRevert(Errors.SIPAFactory__ZeroImplementation.selector);
-    sipaFactory.bless(address(0), forwardingTable);
+    sipaFactory.blessImplementation(address(0));
+  }
+
+  function test_GivenAnImplementationOfNoIntent_WhenBlessing_ThenReverts() external {
+    address noIntent = makeAddr("noIntent");
+    vm.mockCall(noIntent, abi.encodeCall(SIPABase.INTENT, ()), abi.encode(SIPABase.Intent.None));
+    vm.prank(OWNER);
+    vm.expectRevert(Errors.SIPAFactory__ZeroImplementation.selector);
+    sipaFactory.blessImplementation(noIntent);
   }
 
   function test_GivenAZeroTable_WhenBlessing_ThenReverts() external {
     vm.prank(OWNER);
     vm.expectRevert(Errors.SIPAFactory__ZeroTable.selector);
-    sipaFactory.bless(address(depositSIPAImplementation), IForwardingTable(address(0)));
+    sipaFactory.blessTable(IForwardingTable(address(0)));
   }
 
   function test_GivenAFactoryClone_ThenItsImplementationIsReadBackExactly() external {
@@ -335,8 +313,9 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
       address registration = address(new RegistrationSIPA(INameRegistry(address(nameRegistry))));
       ForwardingTable table = _tableFor(portalFor);
       vm.startPrank(OWNER);
-      sipaFactory.bless(deposit, table);
-      sipaFactory.bless(registration, table);
+      sipaFactory.blessImplementation(deposit);
+      sipaFactory.blessImplementation(registration);
+      sipaFactory.blessTable(table);
       vm.stopPrank();
       blessedCount++;
     }
@@ -348,11 +327,9 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     return ForwardingTableFixture.deploy(OWNER, IOxidePortal(_portal), TABLE_BENEFICIARY);
   }
 
-  function _blessBothFor(ForwardingTable _table) internal {
-    vm.startPrank(OWNER);
-    sipaFactory.bless(address(depositSIPAImplementation), _table);
-    sipaFactory.bless(address(registrationSIPAImplementation), _table);
-    vm.stopPrank();
+  function _blessTable(ForwardingTable _table) internal {
+    vm.prank(OWNER);
+    sipaFactory.blessTable(_table);
   }
 
   function _depositIntent(bytes32 _salt) internal pure returns (bytes memory) {

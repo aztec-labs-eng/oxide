@@ -132,6 +132,7 @@ export {
   REGISTRATION_SWEEP_FEE,
   deployForwardingTable,
   deploySIPAImplementations,
+  blessForwardingTable,
   blessSIPAImplementation,
   deployNamePortal,
   deploySIPAFactory,
@@ -189,6 +190,7 @@ export {
   SipaIntent,
   encodeDeploySIPA,
   predictSIPA,
+  readApprovedTable,
   readBlessedIntent,
   readSIPAImplementation,
 } from './sipa_factory.js';

@@ -136,12 +136,7 @@ describe('name resolution', () => {
     expect(generated.publicInputs[11]).toBe(bytes32(BigInt(day)));
 
     // The deposit intent is the recipient commitment alone; the SIPA address commits to its keccak.
-    const implementation = await readSIPAImplementation(
-      publicClient,
-      sipaFactoryAddress,
-      portalAddress,
-      SipaIntent.Deposit,
-    );
+    const implementation = await readSIPAImplementation(publicClient, sipaFactoryAddress, SipaIntent.Deposit);
     const intentHash = keccak256(encodeDepositIntentData(recipientCommitment));
     const predictedSipa = await predictSIPA(
       publicClient,

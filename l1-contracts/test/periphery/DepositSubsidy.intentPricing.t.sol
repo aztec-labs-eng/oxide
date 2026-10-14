@@ -108,7 +108,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     ForwardingTable foreignTable =
       ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(foreignPortal)), TABLE_BENEFICIARY);
     vm.prank(OWNER);
-    sipaFactory.bless(address(depositSIPAImplementation), foreignTable);
+    sipaFactory.blessTable(foreignTable);
 
     DepositSIPA sipa = DepositSIPA(
       sipaFactory.deploySIPA(

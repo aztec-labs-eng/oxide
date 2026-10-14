@@ -86,15 +86,29 @@ contract RegistrationRouterTest is RegistrationTestBase {
     router.register(p);
   }
 
-  function test_aTableWithoutARegistrationImplementationReverts() external {
+  function test_aTableThatIsNotApprovedReverts() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     RegistrationRouter.RegisterParams memory p = _params(registrationData, DEPOSIT);
-    p.forwardingTable = IForwardingTable(makeAddr("unblessedTable"));
+    p.forwardingTable = IForwardingTable(makeAddr("unapprovedTable"));
 
     vm.prank(caller);
     vm.expectRevert(
-      abi.encodeWithSelector(Errors.RegistrationRouter__NoImplementationForTable.selector, address(p.forwardingTable))
+      abi.encodeWithSelector(Errors.RegistrationRouter__TableNotApproved.selector, address(p.forwardingTable))
     );
+    router.register(p);
+  }
+
+  function test_noRegistrationImplementationReverts() external {
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    RegistrationRouter.RegisterParams memory p = _params(registrationData, DEPOSIT);
+    vm.mockCall(
+      address(sipaFactory),
+      abi.encodeWithSelector(sipaFactory.implementationFor.selector, SIPABase.Intent.Registration),
+      abi.encode(address(0))
+    );
+
+    vm.prank(caller);
+    vm.expectRevert(Errors.RegistrationRouter__NoRegistrationImplementation.selector);
     router.register(p);
   }
 

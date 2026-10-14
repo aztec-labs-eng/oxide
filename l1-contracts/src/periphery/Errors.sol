@@ -29,11 +29,11 @@ library Errors {
   error RegistrationRouter__ZeroNameRegistry();
   error RegistrationSIPA__ZeroNameRegistry();
   error RegistrationSIPA__BalanceBelowBeneficiaryFee(uint256 balance, uint256 beneficiaryFee);
-  error RegistrationRouter__NoImplementationForTable(address table);
+  error RegistrationRouter__TableNotApproved(address table);
+  error RegistrationRouter__NoRegistrationImplementation();
 
   error SIPAFactory__ZeroImplementation();
   error SIPAFactory__ZeroTable();
-  error SIPAFactory__TableIntentAlreadyPointed(address table, uint8 intent, address implementation);
   error SIPAFactory__RecoveryCommitmentTooLarge(bytes32 recoveryCommitment);
 
   error ForwardingTable__ZeroPortal();
@@ -48,7 +48,8 @@ library Errors {
   error ForwardingTable__RollupVersionMismatch(uint256 portalVersion, uint256 tableVersion);
 
   error Resolver__UnsupportedResolverFunction(bytes4 selector);
-  error Resolver__NoImplementationForTable(address table);
+  error Resolver__TableNotApproved(address table);
+  error Resolver__NoDepositImplementation();
   error Resolver__MalformedResolveData();
   error Resolver__RollupVersionMismatch(uint256 resolverOperatorVersion, uint256 userVersion);
   error Resolver__InvalidProof();
@@ -123,6 +124,7 @@ library Errors {
   error DepositSubsidy__FeedWithoutCode();
   error DepositSubsidy__ProfitAboveFeeFloor(uint128 approximateMinProfit, uint128 minFee);
   error DepositSubsidy__NoImplementationForIntent(uint8 intent);
+  error DepositSubsidy__TableNotApproved(address table);
 
   error PlainWithdrawalSubsidy__UnauthorizedExecutor();
   error PlainWithdrawalSubsidy__ZeroTipRecipient();

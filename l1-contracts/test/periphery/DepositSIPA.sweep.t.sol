@@ -203,7 +203,7 @@ contract DepositSIPASweepTest is OxidePortalBase {
       ForwardingTableFixture.args(OWNER, ROLLUP_VERSION + 1, TABLE_BENEFICIARY, new IForwardingTable.InitialRow[](0))
     );
     vm.prank(OWNER);
-    sipaFactory.bless(address(depositSIPAImplementation), otherVersion);
+    sipaFactory.blessTable(otherVersion);
     DepositSIPA sipa = DepositSIPA(
       sipaFactory.deploySIPA(
         address(depositSIPAImplementation),

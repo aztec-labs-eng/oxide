@@ -54,8 +54,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     daiPortal = _buildPortal(address(DAI));
     forwardingTable = ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(daiPortal)), TABLE_BENEFICIARY);
     vm.startPrank(OWNER);
-    sipaFactory.bless(address(depositSIPAImplementation), forwardingTable);
-    sipaFactory.bless(address(registrationSIPAImplementation), forwardingTable);
+    sipaFactory.blessTable(forwardingTable);
     vm.stopPrank();
 
     registrationController = new RegistrationController(

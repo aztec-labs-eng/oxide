@@ -35,28 +35,49 @@ export function deployRegistrationSIPA(
 }
 
 /**
- * Add one implementation to the factory's blessed set, and point new SIPAs on `forwardingTable` for its intent at it.
+ * Add one implementation to the factory's blessed set, and point new SIPAs of its intent to it.
  *
- * Add-only, so this never takes an earlier table's implementation out of the set and never strands a SIPA already
- * funded against one. One implementation can serve more than one table. `walletClient` must sign as the factory's
- * owner. The factory reads the intent from the implementation.
+ * The factory reads the intent from the implementation. A new pointing changes the address of every new SIPA of that
+ * intent. The blessed set is add-only, so a SIPA of an earlier implementation stays blessed and can still sweep.
+ * `walletClient` must sign as the factory's owner.
  */
 export async function blessSIPAImplementation(
   walletClient: WalletClient,
   publicClient: PublicClient,
   sipaFactory: Address,
   implementation: Address,
+): Promise<void> {
+  const hash = await walletClient.writeContract({
+    address: sipaFactory,
+    abi: SIPAFactoryAbi,
+    functionName: 'blessImplementation',
+    args: [implementation],
+  } as never);
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.status !== 'success') {
+    throw new Error(`SIPAFactory.blessImplementation(${implementation}) reverted in tx ${hash}`);
+  }
+}
+
+/**
+ * Approve `forwardingTable`, so the factory recognizes SIPAs on it. Approval is add-only. `walletClient` must sign as
+ * the factory's owner.
+ */
+export async function blessForwardingTable(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  sipaFactory: Address,
   forwardingTable: Address,
 ): Promise<void> {
   const hash = await walletClient.writeContract({
     address: sipaFactory,
     abi: SIPAFactoryAbi,
-    functionName: 'bless',
-    args: [implementation, forwardingTable],
+    functionName: 'blessTable',
+    args: [forwardingTable],
   } as never);
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
   if (receipt.status !== 'success') {
-    throw new Error(`SIPAFactory.bless(${implementation}, ${forwardingTable}) reverted in tx ${hash}`);
+    throw new Error(`SIPAFactory.blessTable(${forwardingTable}) reverted in tx ${hash}`);
   }
 }
 
@@ -69,7 +90,7 @@ export function deployUpdateMetadataSIPA(
   return deployContract(walletClient, publicClient, UpdateMetadataSIPAAbi, UpdateMetadataSIPABytecode, [nameRegistry]);
 }
 
-/** Deploy all three intent implementations and bless them for `forwardingTable`. */
+/** Deploy all three intent implementations, bless them, and approve `forwardingTable`. */
 export async function deploySIPAImplementations(
   walletClient: WalletClient,
   publicClient: PublicClient,
@@ -91,8 +112,9 @@ export async function deploySIPAImplementations(
     registrationSIPAImplementation,
     updateMetadataSIPAImplementation,
   ]) {
-    await blessSIPAImplementation(walletClient, publicClient, args.sipaFactory, implementation, args.forwardingTable);
+    await blessSIPAImplementation(walletClient, publicClient, args.sipaFactory, implementation);
   }
+  await blessForwardingTable(walletClient, publicClient, args.sipaFactory, args.forwardingTable);
 
   return { depositSIPAImplementation, registrationSIPAImplementation, updateMetadataSIPAImplementation };
 }

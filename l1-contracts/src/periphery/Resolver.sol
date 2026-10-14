@@ -145,8 +145,11 @@ contract Resolver is IExtendedResolver, SupportsInterface {
     uint256 rollupVersion,
     IForwardingTable table
   ) internal view returns (address) {
-    address implementation = SIPA_FACTORY.implementationFor(address(table), SIPABase.Intent.Deposit);
-    if (implementation == address(0)) revert Errors.Resolver__NoImplementationForTable(address(table));
+    if (!SIPA_FACTORY.approvedTable(address(table))) {
+      revert Errors.Resolver__TableNotApproved(address(table));
+    }
+    address implementation = SIPA_FACTORY.implementationFor(SIPABase.Intent.Deposit);
+    if (implementation == address(0)) revert Errors.Resolver__NoDepositImplementation();
 
     return SIPA_FACTORY.predictSIPA(
       implementation,

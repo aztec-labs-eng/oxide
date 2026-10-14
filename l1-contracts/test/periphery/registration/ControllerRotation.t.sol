@@ -20,7 +20,8 @@ contract ControllerRotationTest is RegistrationTestBase {
     registrationSIPAImplementation = new RegistrationSIPA(INameRegistry(address(nameRegistry)));
     next = _deployController(NEXT_MIN, NEXT_FEE, nextBeneficiary);
     vm.startPrank(OWNER);
-    sipaFactory.bless(address(registrationSIPAImplementation), forwardingTable);
+    sipaFactory.blessImplementation(address(registrationSIPAImplementation));
+    sipaFactory.blessTable(forwardingTable);
     nameRegistry.updateRegistrationController(address(next));
     vm.stopPrank();
   }

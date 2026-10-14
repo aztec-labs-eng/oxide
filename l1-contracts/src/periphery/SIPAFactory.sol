@@ -15,32 +15,31 @@ contract SIPAFactory is Ownable {
 
   mapping(address implementation => SIPABase.Intent intent) public intentOf;
 
-  mapping(address table => mapping(SIPABase.Intent intent => address implementation)) public implementationFor;
+  mapping(SIPABase.Intent intent => address implementation) public implementationFor;
 
-  event ImplementationBlessed(
-    address indexed table, address indexed implementation, uint256 rollupVersion, SIPABase.Intent intent
-  );
+  mapping(address table => bool approved) public approvedTable;
+
+  event ImplementationBlessed(address indexed implementation, SIPABase.Intent indexed intent);
+
+  event TableBlessed(address indexed table);
 
   constructor(address owner) Ownable(owner) {}
 
-  function bless(address implementation, IForwardingTable table) external onlyOwner {
+  function blessImplementation(address implementation) external onlyOwner {
     require(implementation != address(0), Errors.SIPAFactory__ZeroImplementation());
-    address tableAddress = address(table);
-    require(tableAddress != address(0), Errors.SIPAFactory__ZeroTable());
-
     SIPABase.Intent intent = SIPABase(implementation).INTENT();
     require(intent != SIPABase.Intent.None, Errors.SIPAFactory__ZeroImplementation());
 
-    require(
-      implementationFor[tableAddress][intent] == address(0),
-      Errors.SIPAFactory__TableIntentAlreadyPointed(
-        tableAddress, uint8(intent), implementationFor[tableAddress][intent]
-      )
-    );
-
     intentOf[implementation] = intent;
-    implementationFor[tableAddress][intent] = implementation;
-    emit ImplementationBlessed(tableAddress, implementation, table.ROLLUP_VERSION(), intent);
+    implementationFor[intent] = implementation;
+    emit ImplementationBlessed(implementation, intent);
+  }
+
+  function blessTable(IForwardingTable table) external onlyOwner {
+    require(address(table) != address(0), Errors.SIPAFactory__ZeroTable());
+
+    approvedTable[address(table)] = true;
+    emit TableBlessed(address(table));
   }
 
   function sipaIntentOf(address caller) public view returns (SIPABase.Intent) {
@@ -53,16 +52,13 @@ contract SIPAFactory is Ownable {
 
     bytes memory args = Clones.fetchCloneArgs(caller);
     if (args.length != ARGS_LENGTH) return SIPABase.Intent.None;
-    uint256 tableWord;
-    assembly ("memory-safe") {
-      tableWord := mload(add(args, ARGS_LENGTH))
-    }
-    if (tableWord > type(uint160).max) return SIPABase.Intent.None;
-    if (implementationFor[address(uint160(tableWord))][intent] != implementation) return SIPABase.Intent.None;
 
     bool derives =
       caller == Clones.predictDeterministicAddressWithImmutableArgs(implementation, args, bytes32(0), address(this));
-    return derives ? intent : SIPABase.Intent.None;
+    if (!derives) return SIPABase.Intent.None;
+
+    if (!approvedTable[address(abi.decode(args, (SIPABase.Args)).table)]) return SIPABase.Intent.None;
+    return intent;
   }
 
   function isBlessed(address caller) external view returns (bool) {

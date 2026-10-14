@@ -98,8 +98,9 @@ abstract contract RegistriesTestBase is Test {
     nameRegistry.updateAccountMetadataRegistry(address(metadataRegistry));
     nameRegistry.updateResolver(address(resolver));
     nameRegistry.updateRegistrationController(registrationControllerAddr);
-    sipaFactory.bless(address(depositSIPAImplementation), forwardingTable);
-    sipaFactory.bless(address(registrationSIPAImplementation), forwardingTable);
+    sipaFactory.blessImplementation(address(depositSIPAImplementation));
+    sipaFactory.blessImplementation(address(registrationSIPAImplementation));
+    sipaFactory.blessTable(forwardingTable);
     vm.stopPrank();
   }
 
