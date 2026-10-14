@@ -59,12 +59,11 @@ After an apply, verify the pipeline end to end before any service depends on it:
 
 ## Module checks
 
-Run the focused Terraform checks from this module directory. The tests use a mock AWS provider and do not create cloud resources. The test runner requires Terraform 1.7 or newer.
+Run the Terraform checks from this module directory:
 
 ```sh
 terraform init -backend=false
 terraform validate
-terraform test
 ```
 
 ## Upgrading the collector
