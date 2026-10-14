@@ -39,7 +39,8 @@ export type SendL1Tx = (request: TransactionRequestEIP1559) => Promise<SentL1Tx>
 /**
  * Shares one account across relayer flows. Each batch is a fixed snapshot of queued callbacks, with retries first.
  * Broadcasts use serial nonces, and each transaction settles independently. The next batch waits until Protect
- * drops the current batch or reports it terminal. On a public mempool, it waits until every nonce is consumed.
+ * drops the current batch or reports it terminal. On a public mempool, it waits until every nonce is consumed or the
+ * node drops the batch.
  */
 export class L1TxQueue {
   readonly address: Address;
@@ -180,8 +181,9 @@ export class L1TxQueue {
   /**
    * Holds the next snapshot while a tx in `sent` can still land. Through Protect a tx is dead once the relay reports
    * it terminal or the drop window has passed, and its nonce is free again, so the cached nonce is reset before the
-   * next batch. Through a public mempool nothing drops a tx and a local expiry does not kill it, so the hold lasts
-   * until the chain consumes every nonce the batch sent; the cached nonce then already points past them.
+   * next batch. Through a public mempool a local expiry does not kill a tx, so the hold lasts until the chain
+   * consumes every nonce the batch sent; the cached nonce then already points past them. Only a node drop frees a
+   * public nonce.
    */
   async #waitForBatchWindow(sent: SentL1Tx[]): Promise<void> {
     if (!this.protectTxStatusUrl) {
@@ -226,13 +228,35 @@ export class L1TxQueue {
     }
   }
 
+  /**
+   * Holds until the chain uses the last nonce of `sent` or the node drops the batch. Anvil drops a tx that the base
+   * fee prices out, and a full pool evicts. Once every tx is mined or expired, a pending count at or below the last
+   * nonce shows a drop (the count stops at a nonce gap), and the next batch reuses the nonces.
+   */
   async #waitForNoncesConsumed(sent: SentL1Tx[]): Promise<void> {
     const address = this.address;
     const lastNonce = Math.max(...sent.map(transaction => transaction.nonce));
+    // A read RPC can lag behind a broadcast, so a drop counts only after the expiry.
+    let monitorsEnded = false;
+    void Promise.allSettled(sent.map(transaction => transaction.settled)).then(() => {
+      monitorsEnded = true;
+    });
     let reportedNonceError = false;
     while (!this.stopped) {
       try {
         if ((await this.client.getTransactionCount({ address, blockTag: 'latest' })) > lastNonce) {
+          return;
+        }
+        const pendingNonce = monitorsEnded
+          ? await this.client.getTransactionCount({ address, blockTag: 'pending' })
+          : undefined;
+        if (pendingNonce !== undefined && pendingNonce <= lastNonce) {
+          this.log.warn('The L1 node dropped the submission batch; the next batch reuses its nonces', {
+            event: 'l1_submission_batch_dropped',
+            pendingNonce,
+            lastNonce,
+          });
+          this.resetBeforeNextBatch = true;
           return;
         }
       } catch (error) {

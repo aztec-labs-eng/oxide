@@ -11,6 +11,7 @@ import {
   createTestClient,
   createWalletClient,
   http,
+  parseGwei,
   publicActions,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -96,5 +97,31 @@ describe('L1 submission broadcasts against anvil', () => {
       expect.objectContaining({ status: 'success' }),
     ]);
     expect(await senderNonce()).toBe(before + 3);
+  }, 30_000);
+
+  it('sends the next batch at the nonce of a transaction that anvil dropped from its pool', async () => {
+    const before = await senderNonce();
+    await chain.setNextBlockBaseFeePerGas({ baseFeePerGas: parseGwei('1') });
+    await chain.mine({ blocks: 1 });
+    // Accepted at the 0.875 gwei pending base fee, then dropped when anvil mines a block above its fee cap.
+    const dropped = await l1TxQueue.enqueue(send =>
+      send({ ...REQUEST, gas: 21_000n, maxFeePerGas: parseGwei('2'), maxPriorityFeePerGas: 0n }),
+    );
+    sent.push(dropped);
+    await chain.setNextBlockBaseFeePerGas({ baseFeePerGas: parseGwei('5') });
+    await chain.mine({ blocks: 1 });
+    await expect(chain.getTransactionCount({ address: ACCOUNT.address, blockTag: 'pending' })).resolves.toBe(before);
+
+    const next = l1TxQueue.enqueue(send =>
+      send({ ...REQUEST, gas: 21_000n, maxFeePerGas: parseGwei('100'), maxPriorityFeePerGas: 0n }),
+    );
+    await chain.mine({ blocks: BLOCK_WINDOW + 2 });
+    await expect(dropped.settled).rejects.toThrow('is not in a block');
+    const resent = await next;
+    sent.push(resent);
+    expect(resent.nonce).toBe(before);
+    await chain.mine({ blocks: 1 });
+    await expect(resent.settled).resolves.toMatchObject({ status: 'success' });
+    expect(await senderNonce()).toBe(before + 1);
   }, 30_000);
 });

@@ -386,6 +386,35 @@ describe('L1TxQueue', () => {
     await expect(next).resolves.toMatchObject({ nonce: 2 });
   });
 
+  it('reuses the nonce of a public batch that the node dropped, once the batch expired', async () => {
+    const recorder = new LogRecorder();
+    const queue = makeQueue({ logger: recorder.logger('l1-tx-queue') });
+    const dropped = await send(queue);
+    const next = send(queue);
+    // Before the expiry, a missing tx can be a lagging read RPC, so the queue still holds.
+    chain.pendingNonce = 0;
+    await sleep(10);
+    expect(chain.broadcasts).toHaveLength(1);
+    chain.blockNumber = 200n;
+    await expect(dropped.settled).rejects.toThrow('is not in a block');
+    await expect(next).resolves.toMatchObject({ nonce: dropped.nonce });
+    expect(chain.broadcasts.map(tx => tx.nonce)).toEqual([0, 0]);
+    expect(recorder.lines.filter(line => line.event === 'l1_submission_batch_dropped')).toEqual([
+      expect.objectContaining({ level: 'warn', data: expect.objectContaining({ pendingNonce: 0, lastNonce: 0 }) }),
+    ]);
+  });
+
+  it('reuses the nonces from the first dropped tx of a partly mined public batch', async () => {
+    const queue = makeQueue();
+    const [mined, dropped] = await Promise.all([send(queue), send(queue)]);
+    const next = send(queue);
+    chain.mine(mined);
+    chain.pendingNonce = 1;
+    chain.blockNumber = 200n;
+    await expect(dropped.settled).rejects.toThrow('is not in a block');
+    await expect(next).resolves.toMatchObject({ nonce: 1 });
+  });
+
   it('opens the next public batch as soon as the nonce is consumed', async () => {
     const queue = makeQueue();
     const first = await send(queue);
