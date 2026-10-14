@@ -94,6 +94,7 @@ bridge_result_file="$BRIDGE_OUTPUT_DIR/deployment-result.json"
 tail -n 1 "$BRIDGE_OUTPUT_DIR/bridge-deployment.log" > "$bridge_result_file"
 token=$(jq -er .token "$bridge_result_file")
 token_class_id=$(jq -er .l2Deployment.classId "$bridge_result_file")
+portal_code_hash=$(jq -er .portalDeployment.codeHash "$bridge_result_file")
 
 corepack yarn deploy publish_l2_token_artifact \
   dist/l2_token/artifacts/OxideToken.json "$BRIDGE_RELEASE_BUCKET" "$token_class_id" \
@@ -104,7 +105,7 @@ corepack yarn deploy publish_l2_token_artifact \
 cp "etherplan/bridge/.etherplan/$WORKSPACE/plan.json" "$BRIDGE_OUTPUT_DIR/deployment-plan.json"
 ETH_RPC_URL=${ETH_RPC_URL:-$L1_RPC_URL} \
   corepack yarn deploy run_etherplan plan etherplan/bridge "$WORKSPACE" \
-    --pipeline "${bridge_var_args[@]}" --var "l2Token=$token" \
+    --pipeline "${bridge_var_args[@]}" --var "l2Token=$token" --var "portalCodeHash=$portal_code_hash" \
   > "$BRIDGE_OUTPUT_DIR/post-apply-plan.log"
 cp "etherplan/bridge/.etherplan/$WORKSPACE/plan.json" "$BRIDGE_OUTPUT_DIR/verified-plan.json"
 

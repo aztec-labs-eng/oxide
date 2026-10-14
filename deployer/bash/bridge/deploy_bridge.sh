@@ -222,7 +222,7 @@ portal_deployment_json=$(jq -cn --argjson proof "$portal_proof" --arg blockNumbe
     codeHash: $codeHash}')
 
 # 4. The Portal exists, so Etherplan can verify it and deploy the periphery that points at it.
-variable_args+=(--var "l2Token=$token")
+variable_args+=(--var "l2Token=$token" --var "portalCodeHash=$portal_code_hash")
 "${deploy_cli[@]}" run_etherplan plan etherplan/bridge "$workspace" --pipeline "${variable_args[@]}"
 # A bridge with a bridge revision keeps its Portal; only periphery contracts may deploy.
 if [[ -n ${BRIDGE_CURRENT_PORTAL:-} ]]; then

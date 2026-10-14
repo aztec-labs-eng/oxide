@@ -52,6 +52,7 @@ resource "check" "portalFactoryState" {
 
 resource "external" "oxidePortal" {
   address = var.portal
+  code_hash = var.portalCodeHash
   abi = [
     { type = "function", name = "UNDERLYING", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
     { type = "function", name = "REGISTRY", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
