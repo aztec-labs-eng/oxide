@@ -1,4 +1,5 @@
 import { RegistryWriter } from '@oxide/tee-router/registry-writer';
+import { initTelemetry } from '@oxide/telemetry';
 
 import { AutoScalingClient } from '@aws-sdk/client-auto-scaling';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
@@ -26,6 +27,7 @@ import { FleetStore } from './fleet_store.js';
 import { L1SenderLock } from './l1_lock.js';
 import { PortalAdapter } from './portal.js';
 import { canResumeL1, registerHost } from './registrar.js';
+import { RegistrarTelemetry } from './registrar_telemetry.js';
 import { fetchBootAttestation, probeSealedAttestation } from './rpc.js';
 import { TokenAdapter } from './token.js';
 import { checkedNitroRoot, deploymentEnvironment, parseHostRelease, verifyHostAttestation } from './verification.js';
@@ -84,7 +86,17 @@ function eventInstanceId(body: string | undefined): string | undefined {
   }
 }
 
+// The final telemetry flush on shutdown gets a short deadline, so a stalled exporter cannot block exit.
+const TELEMETRY_STOP_MS = 5_000;
+
 async function main(): Promise<void> {
+  // The endpoint arrives through OTEL_EXPORTER_OTLP_METRICS_ENDPOINT, set by the deploy. Locally nothing is set
+  // and telemetry is a no-op. The collector inserts the deployment environment.
+  const telemetryClient = await initTelemetry({
+    serviceName: 'oxide-tee-registrar',
+    serviceVersion: process.env.OXIDE_FLEET_VERSION,
+  });
+  const telemetry = new RegistrarTelemetry(telemetryClient);
   const s3 = new S3Client({});
   const environment = deploymentEnvironment();
   const bucket = required('OXIDE_CATALOG_BUCKET');
@@ -279,7 +291,7 @@ async function main(): Promise<void> {
       const [instances, rows] = await Promise.all([cloud.list(), store.list()]);
       const at = Date.now();
       const byId = new Map(rows.map(row => [row.instanceId, row]));
-      const StuckJobs = rows.filter(
+      const stuckJobs = rows.filter(
         row =>
           (row.phase === 'REGISTERING' && at - (row.phaseUpdatedAt ?? at) > 45 * 60_000) ||
           (row.phase === 'HOOK_COMPLETE' && at - (row.phaseUpdatedAt ?? at) > 5 * 60_000) ||
@@ -287,35 +299,15 @@ async function main(): Promise<void> {
             row.drainDeadlineAt !== undefined &&
             at > row.drainDeadlineAt + routerViewMs + 60_000),
       ).length;
-      const ExpiringLeases = rows.filter(
+      const expiringLeases = rows.filter(
         row => row.phase === 'READY' && at - (row.lastProbeAt ?? 0) > leaseMs / 2,
       ).length;
-      const HostsWithoutRoutableIdentity = instances.filter(instance => {
+      const hostsWithoutRoutableIdentity = instances.filter(instance => {
         if (instance.lifecycle !== 'InService') return false;
         const row = byId.get(instance.instanceId);
         return row?.phase !== 'READY' || row.releaseId !== instance.releaseId || at - (row.lastProbeAt ?? 0) >= leaseMs;
       }).length;
-      console.log(
-        JSON.stringify({
-          _aws: {
-            Timestamp: at,
-            CloudWatchMetrics: [
-              {
-                Namespace: 'Oxide/TeeFleet',
-                Dimensions: [['Service']],
-                Metrics: ['StuckJobs', 'ExpiringLeases', 'HostsWithoutRoutableIdentity'].map(Name => ({
-                  Name,
-                  Unit: 'Count',
-                })),
-              },
-            ],
-          },
-          Service: 'registrar',
-          StuckJobs,
-          ExpiringLeases,
-          HostsWithoutRoutableIdentity,
-        }),
-      );
+      telemetry.fleetScanned({ stuckJobs, expiringLeases, hostsWithoutRoutableIdentity });
       log('fleet scan complete', {
         durationMs: Date.now() - scanStartedAt,
         hosts: instances.length,
@@ -380,6 +372,10 @@ async function main(): Promise<void> {
       log('queue poll failed', { error: String(error) });
     }
   }
+  await Promise.race([
+    telemetryClient.stop(),
+    new Promise<void>(resolve => setTimeout(resolve, TELEMETRY_STOP_MS).unref()),
+  ]);
 }
 
 main().catch(error => {
