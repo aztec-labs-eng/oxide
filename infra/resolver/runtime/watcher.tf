@@ -5,6 +5,7 @@ data "aws_ssm_parameter" "al2023_ami" {
 locals {
   watcher_env = {
     OTEL_EXPORTER_OTLP_METRICS_ENDPOINT                = local.foundation.otel_metrics_endpoint_url
+    OTEL_RESOURCE_ATTRIBUTES                           = "service.version=${local.service_version}"
     AWS_REGION                                         = var.aws_region
     OXIDE_RESOLVER_MODE                                = "watcher"
     OXIDE_RESOLVER_DATA_DIR                            = "/var/lib/oxide-resolver"
