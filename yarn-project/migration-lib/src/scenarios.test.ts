@@ -16,6 +16,24 @@ describe('requiredScenarios', () => {
     expect(ids).toEqual(['dai-frozen-notes', 'dai-frozen-deposit', 'susds-frozen-notes', 'susds-frozen-deposit']);
   });
 
+  it('takes a first-portal-only row for the first portal only', () => {
+    const catalog: RecoveryCatalog = {
+      'inter-rollup': [
+        ...CATALOG['inter-rollup'],
+        { ...CATALOG['inter-rollup'][0], name: 'once', firstPortalOnly: true },
+      ],
+      'intra-rollup': [],
+    };
+    const ids = requiredScenarios({ kind: 'inter-rollup', portals: ['dai', 'susds'] }, catalog).map(s => s.id);
+    expect(ids).toEqual([
+      'dai-frozen-notes',
+      'dai-frozen-deposit',
+      'dai-once',
+      'susds-frozen-notes',
+      'susds-frozen-deposit',
+    ]);
+  });
+
   it('fails for a kind that has no rows', () => {
     expect(() => requiredScenarios({ kind: 'intra-rollup', portals: ['dai'] }, CATALOG)).toThrow(/intra-rollup/);
   });
