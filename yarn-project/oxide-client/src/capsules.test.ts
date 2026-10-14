@@ -24,28 +24,29 @@ function finalizationData(userPayload: Buffer): WithdrawalFinalizationData {
 }
 
 describe('buildRecoveryChunkCapsules', () => {
-  it('puts the chunks of all withdrawals at consecutive indexes, and flags the end of each withdrawal', async () => {
+  it('puts the chunks of each withdrawal in its own capsule array', async () => {
     const token = await AztecAddress.random();
     const large = finalizationData(Buffer.alloc(700, 1));
     const small = finalizationData(
       encodePlainWithdrawalPayload({ recipient: EthAddress.fromNumber(5), relayerTip: 3n }),
     );
-    const largeChunks = chunkRecoveryData(large);
-    expect(largeChunks.length).toBeGreaterThan(1);
-    // The flag ends each withdrawal's chunks, so the last chunk of `large` has no next chunk.
-    const expectedData = [
-      ...largeChunks.map((chunk, k) => [...chunk, k < largeChunks.length - 1 ? Fr.ONE : Fr.ZERO]),
-      ...chunkRecoveryData(small).map(chunk => [...chunk, Fr.ZERO]),
-    ];
+    expect(chunkRecoveryData(large).length).toBeGreaterThan(1);
 
     const capsules = await buildRecoveryChunkCapsules(token, [large, small]);
 
-    const baseSlot = sha256ToField([Buffer.from('OXIDE_TOKEN::RECOVERY_CHUNK')]);
-    expect(capsules).toHaveLength(expectedData.length);
+    const capsulesSlot = sha256ToField([Buffer.from('OXIDE_TOKEN::RECOVERY_CHUNKS')]);
+    const expected: { slot: Fr; data: Fr[] }[] = [];
+    for (const [k, data] of [large, small].entries()) {
+      const baseSlot = await poseidon2Hash([capsulesSlot, new Fr(k)]);
+      const chunks = chunkRecoveryData(data);
+      expected.push({ slot: baseSlot, data: [new Fr(chunks.length)] });
+      expected.push(...chunks.map((chunk, i) => ({ slot: baseSlot.add(new Fr(1 + i)), data: chunk })));
+    }
+    expect(capsules).toHaveLength(expected.length);
     for (const [i, capsule] of capsules.entries()) {
       expect(capsule.contractAddress.equals(token)).toBe(true);
-      expect(capsule.storageSlot.equals(await poseidon2Hash([baseSlot, new Fr(i)]))).toBe(true);
-      expect(capsule.data).toEqual(expectedData[i]);
+      expect(capsule.storageSlot.equals(expected[i].slot)).toBe(true);
+      expect(capsule.data).toEqual(expected[i].data);
     }
   });
 });

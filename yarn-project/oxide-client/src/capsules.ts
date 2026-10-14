@@ -17,7 +17,7 @@ import type { RegisteredSignTokenOperationOutput } from './types.js';
 const SEED_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::RANDOMNESS_SEED')]);
 const NOTE_SIGNATURE_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::NOTE_SIGNATURE')]);
 const STRICT_MODE_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::STRICT_MODE_CAPSULE_SLOT')]);
-const RECOVERY_CHUNK_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::RECOVERY_CHUNK')]);
+const RECOVERY_CHUNKS_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::RECOVERY_CHUNKS')]);
 const TEE_NOTES_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeNotesCapsuleKey')]);
 const TEE_REQUIRED_NULLIFIERS_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeRequiredNullifiersCapsuleKey')]);
 const TEE_METADATA_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeMetadataCapsuleKey')]);
@@ -64,22 +64,32 @@ export function buildStrictModeCapsule(contractAddress: AztecAddress): Capsule {
   return new Capsule(contractAddress, STRICT_MODE_CAPSULE_SLOT, [Fr.ONE]);
 }
 
-/** Builds the capsules of the recovery chunks of a tx's withdrawals. */
-export function buildRecoveryChunkCapsules(
+/**
+ * Builds the capsules of the recovery chunks of a tx's withdrawals. The chunks of the k-th withdrawal form a
+ * `CapsuleArray` at `poseidon2([RECOVERY_CHUNKS_CAPSULE_SLOT, k])`.
+ */
+export async function buildRecoveryChunkCapsules(
   contractAddress: AztecAddress,
   finalizationData: WithdrawalFinalizationData[],
 ): Promise<Capsule[]> {
-  return Promise.all(
-    finalizationData
-      .flatMap(data => chunkRecoveryData(data).map((chunk, k, chunks) => ({ chunk, hasNext: k < chunks.length - 1 })))
-      .map(
-        async ({ chunk, hasNext }, i) =>
-          new Capsule(contractAddress, await poseidon2Hash([RECOVERY_CHUNK_CAPSULE_SLOT, new Fr(i)]), [
-            ...chunk,
-            hasNext ? Fr.ONE : Fr.ZERO,
-          ]),
+  const capsules = await Promise.all(
+    finalizationData.map(async (data, k) =>
+      buildCapsuleArray(
+        contractAddress,
+        await poseidon2Hash([RECOVERY_CHUNKS_CAPSULE_SLOT, new Fr(k)]),
+        chunkRecoveryData(data),
       ),
+    ),
   );
+  return capsules.flat();
+}
+
+/** Lays out `elements` as aztec-nr's `CapsuleArray`: the length at `baseSlot`, and element `i` at `baseSlot + 1 + i`. */
+function buildCapsuleArray(contractAddress: AztecAddress, baseSlot: Fr, elements: Fr[][]): Capsule[] {
+  return [
+    new Capsule(contractAddress, baseSlot, [new Fr(elements.length)]),
+    ...elements.map((element, i) => new Capsule(contractAddress, baseSlot.add(new Fr(1 + i)), element)),
+  ];
 }
 
 export function buildTeeNotesCapsule(contractAddress: AztecAddress, teeNotes: Fr[]): Capsule {

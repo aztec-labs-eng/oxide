@@ -157,7 +157,7 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
         )
         .submit(bob);
       expect(withdrawals).toHaveLength(2);
-      // The token reads the chunks of both withdrawals from one sequence of capsules.
+      // Each withdrawal reads its chunks from its own capsule array.
       expect(chunkRecoveryData(withdrawals[0].finalizationData).length).toBeGreaterThan(1);
       expect(chunkRecoveryData(withdrawals[1].finalizationData)).toHaveLength(1);
 

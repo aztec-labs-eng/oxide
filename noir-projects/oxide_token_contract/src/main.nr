@@ -36,7 +36,7 @@ pub contract OxideToken {
         effects::{emit_deposit_effect, emit_nullification_effect, emit_withdrawal_effect},
         immutables::{get_immutables, OxideTokenImmutables},
         randomness::next_randomness,
-        recovery::next_recovery_chunk,
+        recovery::{get_recovery_chunk, get_recovery_chunk_count, next_recovery_chunks_slot},
     };
     use aztec::{
         keys::getters::get_public_keys,
@@ -208,13 +208,15 @@ pub contract OxideToken {
         // Safety: Offchain effects are by definition unconstrained.
         unsafe { emit_withdrawal_effect(executor, user_payload_hash, amount, prover_tip, randomness) };
 
-        self.internal._emit_withdrawal_recovery_chunks(from);
+        // Safety: Recovery data is a hint for the owner. Nothing onchain reads it.
+        let recovery_chunks_slot = unsafe { next_recovery_chunks_slot() };
+        self.internal._emit_withdrawal_recovery_chunks(from, recovery_chunks_slot, 0);
     }
 
     #[external("private")]
     #[only_self]
-    fn emit_withdrawal_recovery_chunk(from: AztecAddress) {
-        self.internal._emit_withdrawal_recovery_chunks(from);
+    fn emit_withdrawal_recovery_chunk(from: AztecAddress, recovery_chunks_slot: Field, index: u32) {
+        self.internal._emit_withdrawal_recovery_chunks(from, recovery_chunks_slot, index);
     }
 
     /// Emits nullification effects for one page of `owner`'s notes from `offset`.
@@ -311,18 +313,24 @@ pub contract OxideToken {
         )
     }
 
+    /// Emits the recovery chunks at `recovery_chunks_slot` from `index` on.
     #[internal("private")]
-    fn _emit_withdrawal_recovery_chunks(from: AztecAddress) {
+    fn _emit_withdrawal_recovery_chunks(from: AztecAddress, recovery_chunks_slot: Field, index: u32) {
         // Safety: Recovery data, which includes the number of chunks, is a hint for the owner. Nothing onchain reads it.
-        let recovery_chunk = unsafe { next_recovery_chunk(self.address) };
+        let (recovery_chunk, chunk_count) = unsafe {
+            (
+                get_recovery_chunk(self.address, recovery_chunks_slot, index),
+                get_recovery_chunk_count(self.address, recovery_chunks_slot),
+            )
+        };
         // Tags with `from` as the sender, so that `from` alone can find the event, also when another account sent the
         // transaction.
-        self.emit(WithdrawalRecoveryChunk { fields: recovery_chunk.fields }).deliver_to(
+        self.emit(WithdrawalRecoveryChunk { fields: recovery_chunk }).deliver_to(
             from,
             MessageDelivery::onchain_unconstrained().with_sender(from),
         );
-        if recovery_chunk.has_next {
-            self.call_self.emit_withdrawal_recovery_chunk(from);
+        if index + 1 < chunk_count {
+            self.call_self.emit_withdrawal_recovery_chunk(from, recovery_chunks_slot, index + 1);
         }
     }
 
