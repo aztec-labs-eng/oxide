@@ -152,7 +152,7 @@ The seeder writes settings to SSM and secrets to Secrets Manager. It keeps
 existing values, so it is safe to rerun. Any input can also come from a file:
 set `<NAME>_FILE=<path>` instead of `<NAME>`.
 
-First the secrets. Supply the three inputs; the seeder generates the rest and
+First the secrets. Supply the four inputs; the seeder generates the rest and
 prints their addresses:
 
 ```sh
@@ -160,6 +160,7 @@ export AWS_PROFILE=<aws-cli-profile>
 
 export L1_RPC_URL=<url>                 # L1 RPC for deployments and services
 export L1_VERIFICATION_RPC_URL=<url>    # a second RPC on the same chain, to verify deployments
+export L1_METRICS_RPC_URL=<url>         # L1 RPC for the L1 observer
 export AZTEC_NODE_API_KEY=<key>         # sent to the Aztec node as x-api-key
 
 corepack yarn deploy seed_aws_params <environment> --secrets-only

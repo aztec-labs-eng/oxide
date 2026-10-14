@@ -28,6 +28,7 @@ secret    oxide/<environment>/shared/<secret-name>
 | `RELAYER_ALLOW_UNPROFITABLE` | setting | you, optional | Test environments only |
 | `L1_RPC_URL` | secret | you | L1 RPC |
 | `L1_VERIFICATION_RPC_URL` | secret | you | Second L1 RPC for verification |
+| `L1_METRICS_RPC_URL` | secret | you | L1 RPC for the L1 observer |
 | `AZTEC_NODE_API_KEY` | secret | you | Aztec node API key |
 | `L1_DEPLOYER_PRIVATE_KEY` | secret | seeder | Signs contract deployments |
 | `L2_DEPLOYER_SECRET` | secret | seeder | Deploys L2 tokens and broadcasters |
