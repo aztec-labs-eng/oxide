@@ -19,7 +19,7 @@ contract SkyWithdrawalExecutor is IExecutor {
   using TransientSlot for TransientSlot.AddressSlot;
 
   uint256 internal constant USER_PAYLOAD_BYTES = 2 * 32;
-  uint256 internal constant RELAYER_PAYLOAD_BYTES = 32;
+  uint256 internal constant RELAYER_PAYLOAD_BYTES = 20;
 
   bytes32 internal constant SHARES_CALLER_SLOT = keccak256("oxide.SkyWithdrawalExecutor.sharesCaller");
 
@@ -64,7 +64,7 @@ contract SkyWithdrawalExecutor is IExecutor {
     require(_relayerPayload.length == RELAYER_PAYLOAD_BYTES, SkyErrors.SkyWithdrawalExecutor__InvalidRelayerPayload());
 
     (address recipient, uint256 relayerTip) = _decodeUserPayload(_userPayload);
-    address tipRecipient = _decodeRelayerPayload(_relayerPayload);
+    address tipRecipient = address(bytes20(_relayerPayload));
     require(recipient != address(0), SkyErrors.SkyWithdrawalExecutor__ZeroRecipient());
 
     address sharesCaller = SHARES_CALLER_SLOT.asAddress().tload();
@@ -125,14 +125,5 @@ contract SkyWithdrawalExecutor is IExecutor {
     }
     require(recipientWord == uint160(recipientWord), SkyErrors.SkyWithdrawalExecutor__InvalidUserPayload());
     recipient = address(uint160(recipientWord));
-  }
-
-  function _decodeRelayerPayload(bytes calldata _payload) private pure returns (address tipRecipient) {
-    uint256 tipRecipientWord;
-    assembly {
-      tipRecipientWord := calldataload(_payload.offset)
-    }
-    require(tipRecipientWord == uint160(tipRecipientWord), SkyErrors.SkyWithdrawalExecutor__InvalidRelayerPayload());
-    tipRecipient = address(uint160(tipRecipientWord));
   }
 }

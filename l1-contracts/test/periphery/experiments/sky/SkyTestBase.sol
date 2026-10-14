@@ -112,7 +112,7 @@ abstract contract SkyHelpers is OxidePortalBase {
     args = IOxidePortal.RefundFrozenNotesArgs({
       executor: _executor,
       userPayload: _userPayload,
-      relayerPayload: abi.encode(address(0)),
+      relayerPayload: abi.encodePacked(address(0)),
       amount: _amount,
       nullifiers: nullifiers,
       proof: hex"c0ffee",

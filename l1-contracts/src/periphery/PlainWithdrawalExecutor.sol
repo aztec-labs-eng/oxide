@@ -13,7 +13,7 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
   using SafeERC20 for IERC20;
 
   uint256 internal constant USER_PAYLOAD_BYTES = 2 * 32;
-  uint256 internal constant RELAYER_PAYLOAD_BYTES = 32;
+  uint256 internal constant RELAYER_PAYLOAD_BYTES = 20;
 
   PlainWithdrawalSubsidy public immutable SUBSIDY;
 
@@ -37,7 +37,7 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
     require(_relayerPayload.length == RELAYER_PAYLOAD_BYTES, Errors.PlainWithdrawalExecutor__InvalidRelayerPayload());
 
     (address recipient, uint256 relayerTip) = _decodeUserPayload(_userPayload);
-    address tipRecipient = _decodeRelayerPayload(_relayerPayload);
+    address tipRecipient = address(bytes20(_relayerPayload));
     require(recipient != address(0), Errors.PlainWithdrawalExecutor__ZeroRecipient());
     require(relayerTip <= _amount, Errors.PlainWithdrawalExecutor__RelayerTipExceedsAmount());
     // solhint-disable-next-line oxide/no-comments
@@ -62,14 +62,5 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
     }
     require(recipientWord == uint160(recipientWord), Errors.PlainWithdrawalExecutor__InvalidUserPayload());
     recipient = address(uint160(recipientWord));
-  }
-
-  function _decodeRelayerPayload(bytes calldata _payload) private pure returns (address tipRecipient) {
-    uint256 tipRecipientWord;
-    assembly {
-      tipRecipientWord := calldataload(_payload.offset)
-    }
-    require(tipRecipientWord == uint160(tipRecipientWord), Errors.PlainWithdrawalExecutor__InvalidRelayerPayload());
-    tipRecipient = address(uint160(tipRecipientWord));
   }
 }

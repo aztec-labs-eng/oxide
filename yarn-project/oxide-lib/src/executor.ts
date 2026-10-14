@@ -1,9 +1,6 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { type Hex, decodeAbiParameters, encodeAbiParameters } from 'viem';
-
-const RELAYER_PAYLOAD_PARAMETERS = [{ type: 'address' }] as const;
-const RELAYER_PAYLOAD_BYTES = 32;
+const RELAYER_PAYLOAD_BYTES = EthAddress.SIZE_IN_BYTES;
 
 /** Executor the portal hands a verified refund to, plus the payloads it runs. */
 export interface ExecutorCall {
@@ -33,17 +30,12 @@ export interface ExecutorRelayerPayload {
 }
 
 export function encodeExecutorRelayerPayload(payload: ExecutorRelayerPayload): Buffer {
-  return Buffer.from(
-    encodeAbiParameters(RELAYER_PAYLOAD_PARAMETERS, [payload.tipRecipient.toString() as Hex]).slice(2),
-    'hex',
-  );
+  return payload.tipRecipient.toBuffer();
 }
 
 export function decodeExecutorRelayerPayload(payload: Buffer): ExecutorRelayerPayload {
   assertPayloadLength(payload, RELAYER_PAYLOAD_BYTES, 'Executor relayer');
-  assertCanonicalAddressWord(payload, 0, 'Executor relayer payload');
-  const [tipRecipient] = decodeAbiParameters(RELAYER_PAYLOAD_PARAMETERS, `0x${payload.toString('hex')}`);
-  return { tipRecipient: EthAddress.fromString(tipRecipient) };
+  return { tipRecipient: EthAddress.fromBuffer(payload) };
 }
 
 export function assertPayloadLength(payload: Buffer, bytes: number, label: string): void {
