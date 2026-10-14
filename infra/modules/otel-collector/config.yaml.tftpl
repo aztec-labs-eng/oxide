@@ -20,11 +20,11 @@ receivers:
             - targets: ["127.0.0.1:8888"]
 
 processors:
-  # Sized against the 1024 MiB Fargate task: refuse new data before the task is OOM-killed.
+  # Sized against the 512 MiB Fargate task: refuse new data before the task is OOM-killed.
   memory_limiter:
     check_interval: 1s
-    limit_mib: 800
-    spike_limit_mib: 160
+    limit_mib: 400
+    spike_limit_mib: 80
   # The collector inserts the environment and the version only when the producer omits them: awsemf
   # silently skips metric extraction when a declared dimension is missing. A runtime generation's
   # resolver services send `<env>-<generation>` as the environment, which their alarms select.
