@@ -12,6 +12,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import {
+  DEFAULT_FORWARDING_TABLE_INTENTS,
   DepositSubsidyAbi,
   ErrorsAbi,
   NamePortalAbi,
@@ -29,6 +30,7 @@ import {
   deployAccount,
   deployAccountMetadataRegistry,
   deployDepositSubsidy,
+  deployForwardingTable,
   deployNamePortal,
   deployOperationExecutor,
   deployOxideAccountFactory,
@@ -174,6 +176,9 @@ export interface MigrationFixture {
   destinationRegistry: Address;
   namePortal: Address;
   controller: Address;
+  /** The forwarding table that the destination SIPAs commit to. It lists the destination portal. */
+  forwardingTable: Address;
+  /** The SIPA implementations that the SIPA factory blessed for `forwardingTable`. */
   implementations: SIPAImplementations;
   record: UserRecordArg;
   tag: Hex;
@@ -213,7 +218,13 @@ type SourceLayout = Pick<
   'bootstrap' | 'owner' | 'nameHash' | 'sourceRecipient' | 'sourceRegistry' | 'sourceRecord' | 'sourceOperator'
 >;
 
-type DestinationStack = Pick<MigrationFixture, 'namePortal' | 'destinationRegistry' | 'controller' | 'implementations'>;
+type DestinationStack = Pick<
+  MigrationFixture,
+  'namePortal' | 'destinationRegistry' | 'controller' | 'forwardingTable' | 'implementations'
+>;
+
+/** A forwarding table that lists the destination portal, and the SIPA implementations blessed for it. */
+type DestinationTable = Pick<DestinationStack, 'forwardingTable' | 'implementations'>;
 
 function encodeDestinationMetadata(schema: MigrationScenario['schema'], record: UserRecordArg, tag: Hex): Hex {
   return schema === 'v2'
@@ -470,12 +481,12 @@ export class MetadataMigrationHarness {
     token: Address;
     destination: Portal;
     recipient: AztecAddress;
-    implementations?: SIPAImplementations;
+    table?: DestinationTable;
     executor?: EthAddress;
   }): Promise<NameMigration> {
     const { schema, accountIndex, source, token, destination, recipient } = args;
     const sourceLayout = await this.deploySourceLayout({ schema, accountIndex }, source);
-    const stack = await this.deployDestinationStack(schema, sourceLayout, token, destination, args.implementations);
+    const stack = await this.deployDestinationStack(schema, sourceLayout, token, destination, args.table);
 
     const record: UserRecordArg = {
       ...sourceLayout.sourceRecord,
@@ -505,10 +516,13 @@ export class MetadataMigrationHarness {
       expectedStateHash,
       namePortal: stack.namePortal,
       namePortalRecipient: this.notification.address.toString() as Hex,
+      // PR 3b: `signMetadataUpdate` takes the table, predicts the SIPA with it, and puts it in `deployArgs`.
+      forwardingTable: stack.forwardingTable,
     });
     const operation = await this.buildMetadataOperation({
       token,
       destination,
+      forwardingTable: stack.forwardingTable,
       sipa: intent.sipa,
       deployArgs: intent.deployArgs,
       intentData: intent.intentData,
@@ -677,6 +691,7 @@ export class MetadataMigrationHarness {
       deriveRecoveryCommitment(event.sharedSecretSalt, EthAddress.fromString(fixture.owner)).toString() as Hex,
       this.rollupVersion,
       event.resweepable,
+      fixture.forwardingTable,
     );
     return { event, sipa, sweeps: await getSipaSweeps(this.publicClient, sipa) };
   }
@@ -713,7 +728,7 @@ export class MetadataMigrationHarness {
 
   /** The recipient commitment and the deposit SIPA that today's resolution for `nonce` must return. */
   async expectedResolution(fixture: MigrationFixture, nonce: number) {
-    const { recipient, owner, implementations } = fixture;
+    const { recipient, owner, forwardingTable, implementations } = fixture;
     const day = Number((await this.publicClient.getBlock()).timestamp / SECONDS_PER_DAY);
     const salt = computeSharedSecretSalt(USER_PUBLIC_KEY, CIRCUIT_RESOLVER_PRIVATE_KEY, day, nonce);
     const commitment = bytesToHex((await computeRecipientCommitment(salt, recipient)).toBuffer());
@@ -725,6 +740,7 @@ export class MetadataMigrationHarness {
       deriveRecoveryCommitment(salt, EthAddress.fromString(owner)).toString() as Hex,
       this.rollupVersion,
       true,
+      forwardingTable,
     );
     return { day, commitment, predicted };
   }
@@ -765,7 +781,9 @@ export class MetadataMigrationHarness {
       publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
       l2Address: source.operatorL2Address.toString() as Hex,
       url: RESOLVER_URL,
-      oxidePortal: source.portal,
+      // PR 3b: a source deployment without a forwarding table writes its portal in this field. The ABI encoding of
+      // the entry is the same. PR 3b decides if `NameSource` names a source table.
+      forwardingTable: source.portal,
     };
     await setResolverOperator(l1Client, this.publicClient, sourceRegistry, sourceOperator);
     expect(await getUserRecord(this.publicClient, sourceRegistry, owner)).toEqual(sourceRecord);
@@ -792,13 +810,16 @@ export class MetadataMigrationHarness {
     await claimName(l1Client, this.publicClient, this.nameRegistry, nameHash, owner, domainAuth);
   }
 
-  /** The controller, SIPA implementations, and resolver operator that the destination rollup settles through. */
+  /**
+   * The controller, forwarding table, SIPA implementations, and resolver operator that the destination rollup settles
+   * through.
+   */
   private async deployDestinationStack(
     schema: MigrationScenario['schema'],
     sourceLayout: SourceLayout,
     token: Address,
     destination: Portal,
-    existingImplementations?: SIPAImplementations,
+    existingTable?: DestinationTable,
   ): Promise<DestinationStack> {
     const { accounts, deployL1ContractsValues } = this.setup.context;
     const { l1Client } = deployL1ContractsValues;
@@ -810,17 +831,13 @@ export class MetadataMigrationHarness {
       token,
       sourceRegistry,
     );
-    const implementations =
-      existingImplementations ??
-      (await deploySIPAImplementations(l1Client, this.publicClient, {
-        sipaFactory: this.sipaFactory,
-        portal: destination.portal.address.toString() as Address,
-        nameRegistry: this.nameRegistry,
-      }));
+    const { forwardingTable, implementations } =
+      existingTable ?? (await this.deployDestinationTable(token, destination));
+    // The operator of the destination resolves to SIPAs on the forwarding table.
     const operator: ResolverOperatorArg = {
       ...sourceOperator,
       l2Address: accounts[0].toString() as Hex,
-      oxidePortal: destination.portal.address.toChecksumString() as Address,
+      forwardingTable,
     };
     await setResolverOperator(l1Client, this.publicClient, destinationRegistry, operator);
     expect(await readResolverOperator(this.publicClient, destinationRegistry, sourceRecord.resolverOperator)).toEqual(
@@ -829,7 +846,31 @@ export class MetadataMigrationHarness {
     expect(await readResolverOperator(this.publicClient, sourceRegistry, sourceRecord.resolverOperator)).toEqual(
       schema === 'v2' ? sourceOperator : operator,
     );
-    return { namePortal, destinationRegistry, controller, implementations };
+    return { namePortal, destinationRegistry, controller, forwardingTable, implementations };
+  }
+
+  /** Deploys a forwarding table with one row, `token` at `destination`, and blesses the SIPA implementations for it. */
+  private async deployDestinationTable(token: Address, destination: Portal): Promise<DestinationTable> {
+    const { l1Client } = this.setup.context.deployL1ContractsValues;
+    // PR 3b: the e2e helpers may deploy the table with the portal. Then use that table here.
+    const forwardingTable = await deployForwardingTable(l1Client, this.publicClient, {
+      owner: l1Client.account.address,
+      rollupVersion: this.rollupVersion,
+      beneficiary: l1Client.account.address,
+      rows: [
+        {
+          token,
+          portal: destination.portal.address.toString() as Address,
+          intents: DEFAULT_FORWARDING_TABLE_INTENTS,
+        },
+      ],
+    });
+    const implementations = await deploySIPAImplementations(l1Client, this.publicClient, {
+      sipaFactory: this.sipaFactory,
+      forwardingTable,
+      nameRegistry: this.nameRegistry,
+    });
+    return { forwardingTable, implementations };
   }
 
   /** Deploys and blesses the destination controller. The v2 schema also moves the NameRegistry to a new registry. */
@@ -870,6 +911,7 @@ export class MetadataMigrationHarness {
   private async buildMetadataOperation(args: {
     token: Address;
     destination: Portal;
+    forwardingTable: Address;
     sipa: Address;
     deployArgs: SipaDeployArgs;
     intentData: Hex;
@@ -878,7 +920,7 @@ export class MetadataMigrationHarness {
   }): Promise<
     Pick<MigrationFixture, 'depositSubsidy' | 'executor' | 'sweepArgs' | 'metadataOperation' | 'metadataOperationId'>
   > {
-    const { token, destination, sipa, deployArgs, intentData, signature } = args;
+    const { token, destination, forwardingTable, sipa, deployArgs, intentData, signature } = args;
     const { l1Client } = this.setup.context.deployL1ContractsValues;
     // The destination setup's DepositSubsidy accepts only SIPAs of that setup's SIPAFactory. The metadata SIPA comes
     // from the source SIPAFactory, which the NameRegistry and every controller share.
@@ -889,26 +931,26 @@ export class MetadataMigrationHarness {
       this.setup.priceFeed,
       EthAddress.fromString(this.sipaFactory),
     );
-    // The deposit subsidy derives the SIPA itself, so it must match the funded one.
-    const readSubsidy = (functionName: 'SIPA_FACTORY' | 'PORTAL' | 'ROLLUP_VERSION') =>
+    // The deposit subsidy derives the SIPA itself from the table in the call, so it must match the funded one.
+    const readSubsidy = (functionName: 'SIPA_FACTORY' | 'ROLLUP_VERSION') =>
       this.publicClient.readContract({
         address: depositSubsidy.toString() as Address,
         abi: DepositSubsidyAbi,
         functionName,
       });
-    const [subsidyFactory, subsidyPortal, subsidyRollupVersion] = await Promise.all([
+    const [subsidyFactory, subsidyRollupVersion] = await Promise.all([
       readSubsidy('SIPA_FACTORY') as Promise<Address>,
-      readSubsidy('PORTAL') as Promise<Address>,
       readSubsidy('ROLLUP_VERSION') as Promise<bigint>,
     ]);
     const derivedSipa = await predictSIPA(
       this.publicClient,
       subsidyFactory,
-      await readSIPAImplementation(this.publicClient, subsidyFactory, subsidyPortal, SipaIntent.UpdateMetadata),
+      await readSIPAImplementation(this.publicClient, subsidyFactory, forwardingTable, SipaIntent.UpdateMetadata),
       deployArgs.intentHash,
       deployArgs.recoveryCommitment,
       subsidyRollupVersion,
       deployArgs.resweepable,
+      forwardingTable,
     );
     expect(derivedSipa.toLowerCase()).toBe(sipa.toLowerCase());
     const executor = args.executor ?? (await deployOperationExecutor(l1Client));

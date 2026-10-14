@@ -108,7 +108,7 @@ flowchart TB
 | Source list | The supported sources. Each entry pins a commit and the digest of its artifact. The current-code source runs from the checkout under test, so it has no pin. |
 | Protocol library | The versioned protocol, runner client and server, artifact checks, source-list schema and scenario catalog. It has no Oxide dependencies, so every branch carries the same copy. |
 | Source runner | One release's source-side behavior. It reuses that release's e2e fixtures, clients and snapshot service. |
-| Test harness | Starts the runner, switches the Registry, deploys the destination portals, and names the step in each error. |
+| Test harness | Starts the runner, switches the Registry, deploys the destination portals and their forwarding table, and names the step in each error. |
 | Test suite | Runs every required scenario for each source and checks the end state. |
 | Artifact build | Builds an artifact from a clean checkout of a commit. |
 | CI workflows | Publish an artifact for each release tag and each test tag. Run the tests on pull requests. |
@@ -252,7 +252,9 @@ flowchart LR
 | Deposit after the frozen state | Unprocessed-deposit refund | Same |
 | Plain withdrawal burned before the freeze, not finalized | A third party settles it to the burn's recipient. The user moves the funds on to the destination. | The destination relayer, then the user |
 
-Every refund pays the destination SIPA the amount minus the relayer tip. The test checks this with the L1 transfer events, not with the runner's report. The SIPA sweep makes one deposit into the destination portal. The test checks the credited amount after the sweep fee.
+Every destination SIPA commits to one `ForwardingTable`, not to a portal. The destination deploys one table that has one row for each destination portal, DAI and sUSDS. Each row lists the deposit, registration and metadata-update intents. The SIPA factory blesses one implementation for each intent of the table. The resolver operator entry on the destination names the table.
+
+Every refund pays the destination SIPA the amount minus the relayer tip. The test checks this with the L1 transfer events, not with the runner's report. The SIPA sweep makes one deposit into the destination portal of the token. The sweep keeps the fee of the table row for the token and the intent: the sweep tip plus the beneficiary fee. The test reads that row and checks the credited amount after this fee.
 
 ## 6. Worked examples
 
@@ -419,6 +421,7 @@ A developer can run the same tests locally with one script.
 - A test key stands in for enclave hardware. The signing code, request format and signing domain are the source's own.
 - The tests replace the governance vote with a switch by the Registry owner.
 - The tests settle only plain withdrawals that were in flight at the freeze. Any caller can settle a Sky-executor withdrawal or run an escrow's second step, but only with data that the user keeps. A Sky escrow cannot run its second step after the freeze, because it deposits into the frozen portal. Only its recovery account can then recover the funds.
+- The test deploys one forwarding table that lists every destination portal. The desired-state deploy writes one table for each label, with the label's token only.
 - A balance below the migration fees stays in the source. The tests do not cover an externally funded refund of it.
 - Intra-rollup sources, on the destination's own rollup, are not covered. Adding one needs a protocol version with an attach mode and a live withdrawal through the source enclave interface.
 - The test tokens are plain ERC20s, and each relayer worker watches its own portal's underlying. On mainnet, the relayer watches only DAI, USDC and USDT deposits, so it does not sweep a sUSDS SIPA. The tests do not cover that.
