@@ -64,11 +64,12 @@ export class SourceProcess {
     // The runner's private home and temp directory. Native Aztec services put Unix sockets in it, and a socket path must
     // stay under about 100 bytes, so it lives directly in /tmp.
     const homeDir = await mkdtemp('/tmp/oxide-runner-');
-    const artifact = await SourceProcess.artifact(source, opts, homeDir);
-    const client = await RunnerClient.spawn(
-      runnerSpawnArgs(artifact, { label: source.id, logFile: join(opts.logDir, 'runner.log'), homeDir }),
-    );
+    let client: RunnerClient | undefined;
     try {
+      const artifact = await SourceProcess.artifact(source, opts, homeDir);
+      client = await RunnerClient.spawn(
+        runnerSpawnArgs(artifact, { label: source.id, logFile: join(opts.logDir, 'runner.log'), homeDir }),
+      );
       const hello = await client.call('hello', {}, { timeoutMs: CALL_TIMEOUT_MS.hello });
       const expected = artifact.manifest;
       if (hello.oxideCommit !== expected.oxideCommit || hello.aztecVersion !== expected.aztecVersion) {
@@ -88,7 +89,8 @@ export class SourceProcess {
       }
       return new SourceProcess(source, hello, client, homeDir);
     } catch (err) {
-      await client.kill();
+      await client?.kill();
+      await rm(homeDir, { recursive: true, force: true });
       throw err;
     }
   }
@@ -101,7 +103,7 @@ export class SourceProcess {
     if (isFromCheckout(source)) {
       // The current-code source stages its runner with the same script that builds release artifacts, so every pull
       // request runs the path that will publish this release as a source. Each run stages into its own home, so two
-      // runs never share a staged runner, and close() removes it.
+      // runs never share a staged runner.
       const root = join(homeDir, 'artifact');
       await promisify(execFile)(
         join(opts.repoRoot, 'migration/stage-source-artifact.sh'),

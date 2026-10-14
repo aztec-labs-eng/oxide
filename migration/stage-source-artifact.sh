@@ -53,28 +53,21 @@ if [ -z "$solc_version" ]; then
   echo "$foundry_toml pins no solc_version." >&2
   exit 1
 fi
-# Forge 1.8 keeps solc in ~/.local/share/svm, and older forge in ~/.svm.
+# Forge installs the pinned solc on a fresh machine, for the host platform, without a build.
+"$toolchain/internal-bin/forge" compiler resolve --root "$(dirname "$foundry_toml")" >/dev/null
 solc_bin=""
-for svm in "$HOME/.svm" "${XDG_DATA_HOME:-$HOME/.local/share}/svm"; do
+for svm in "$HOME/.svm" "${XDG_DATA_HOME:-$HOME/.local/share}/svm" "$HOME/Library/Application Support/svm"; do
   if [ -x "$svm/$solc_version/solc-$solc_version" ]; then
     solc_bin="$svm/$solc_version/solc-$solc_version"
     break
   fi
 done
-# On a fresh machine no forge run has fetched solc yet. Fetch the release and check its sha256 from the release list.
 if [ -z "$solc_bin" ]; then
-  solc_bin="${XDG_DATA_HOME:-$HOME/.local/share}/svm/$solc_version/solc-$solc_version"
-  release=$(curl -fsSL https://binaries.soliditylang.org/linux-amd64/list.json |
-    jq -r --arg v "$solc_version" '.builds[] | select(.version == $v) | "\(.path) \(.sha256)"')
-  read -r release_path release_sha256 <<<"$release"
-  mkdir -p "$(dirname "$solc_bin")"
-  curl -fsSL -o "$solc_bin.download" "https://binaries.soliditylang.org/linux-amd64/$release_path"
-  echo "${release_sha256#0x}  $solc_bin.download" | sha256sum --check --quiet
-  chmod +x "$solc_bin.download"
-  mv "$solc_bin.download" "$solc_bin"
+  echo "Forge installed no solc $solc_version in a known svm directory." >&2
+  exit 1
 fi
 
-node_bin=$(command -v node)
+node_bin=$(node -p process.execPath)
 if [ "$("$node_bin" -p 'process.versions.node.split(".")[0]')" != "24" ]; then
   echo "Stage with Node 24, the version that yarn-project targets. Found $("$node_bin" --version)." >&2
   exit 1
@@ -95,7 +88,19 @@ for target in "$checkout"/noir-projects/*/target; do
   mkdir -p "$stage/noir-projects/$package/target"
   cp "$target"/*.json "$stage/noir-projects/$package/target/"
 done
-CRS_PATH="$stage/crs" "$stage/bin/node" "$stage/yarn-project/end-to-end/dest/src/migration_runner/prepare_crs.js"
+# The CRS cache outlives the stage, so a later staging on this machine, or a CI cache restore, skips the download.
+crs_cache="$HOME/.cache/oxide-migration/crs"
+for attempt in 1 2 3; do
+  if CRS_PATH="$crs_cache" "$stage/bin/node" "$stage/yarn-project/end-to-end/dest/src/migration_runner/prepare_crs.js"; then
+    break
+  fi
+  if [ "$attempt" = 3 ]; then
+    echo "The CRS download failed 3 times." >&2
+    exit 1
+  fi
+  echo "The CRS download failed. Trying again." >&2
+done
+cp -R "$crs_cache" "$stage/crs"
 
 cat > "$stage/artifact.json" <<JSON
 {
