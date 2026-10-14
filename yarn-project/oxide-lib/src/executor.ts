@@ -5,7 +5,11 @@ import { type Hex, decodeAbiParameters, encodeAbiParameters } from 'viem';
 const RELAYER_PAYLOAD_PARAMETERS = [{ type: 'address' }] as const;
 const RELAYER_PAYLOAD_BYTES = 32;
 
-/** Shared relayer input for withdrawal executors: the address that receives the relayer tip. */
+/**
+ * Relayer currently supports only one type of relayer payload that contains only the tip recipient. Supporting
+ * different kinds of relayer payloads would require the relayer to be aware of different kinds of executors and that's
+ * not desirable and needed at this point.
+ */
 export interface ExecutorRelayerPayload {
   tipRecipient: EthAddress;
 }
