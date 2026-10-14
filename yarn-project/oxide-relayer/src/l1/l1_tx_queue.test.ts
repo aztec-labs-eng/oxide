@@ -386,6 +386,20 @@ describe('L1TxQueue', () => {
     await expect(next).resolves.toMatchObject({ nonce: 2 });
   });
 
+  it('reuses the nonce of a public transaction that the node dropped after expiry', async () => {
+    const queue = makeQueue();
+    const first = await send(queue);
+    const next = send(queue);
+    // The node drops the transaction from its pool, so the chain never consumes its nonce.
+    chain.pendingNonce = 0;
+    await sleep(10);
+    expect(chain.broadcasts).toHaveLength(1);
+    chain.blockNumber = 200n;
+    await expect(first.settled).rejects.toThrow('is not in a block');
+    await expect(next).resolves.toMatchObject({ nonce: 0 });
+    expect(chain.broadcasts.map(tx => tx.nonce)).toEqual([0, 0]);
+  });
+
   it('opens the next public batch as soon as the nonce is consumed', async () => {
     const queue = makeQueue();
     const first = await send(queue);

@@ -180,8 +180,9 @@ export class L1TxQueue {
   /**
    * Holds the next snapshot while a tx in `sent` can still land. Through Protect a tx is dead once the relay reports
    * it terminal or the drop window has passed, and its nonce is free again, so the cached nonce is reset before the
-   * next batch. Through a public mempool nothing drops a tx and a local expiry does not kill it, so the hold lasts
-   * until the chain consumes every nonce the batch sent; the cached nonce then already points past them.
+   * next batch. Through a public mempool a local expiry does not kill a tx, so the hold lasts until the chain consumes
+   * every nonce the batch sent; the cached nonce then already points past them. If the node drops a tx of the batch,
+   * the hold ends after every monitor settles, and the cached nonce is reset.
    */
   async #waitForBatchWindow(sent: SentL1Tx[]): Promise<void> {
     if (!this.protectTxStatusUrl) {
@@ -226,13 +227,26 @@ export class L1TxQueue {
     }
   }
 
+  /**
+   * A node can drop a tx from its pool. For example, anvil drops a tx when the base fee rises above its fee cap. The
+   * chain then never consumes its nonce. So after every monitor of the batch settles, a pending count at or below the
+   * last nonce also ends the hold, and the next batch reuses the free nonce.
+   */
   async #waitForNoncesConsumed(sent: SentL1Tx[]): Promise<void> {
     const address = this.address;
     const lastNonce = Math.max(...sent.map(transaction => transaction.nonce));
+    let monitorsSettled = false;
+    void Promise.allSettled(sent.map(transaction => transaction.settled)).then(() => {
+      monitorsSettled = true;
+    });
     let reportedNonceError = false;
     while (!this.stopped) {
       try {
         if ((await this.client.getTransactionCount({ address, blockTag: 'latest' })) > lastNonce) {
+          return;
+        }
+        if (monitorsSettled && (await this.client.getTransactionCount({ address, blockTag: 'pending' })) <= lastNonce) {
+          this.resetBeforeNextBatch = true;
           return;
         }
       } catch (error) {
