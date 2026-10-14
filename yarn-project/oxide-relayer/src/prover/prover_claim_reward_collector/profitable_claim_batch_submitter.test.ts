@@ -5,6 +5,8 @@ import { TxHash } from '@aztec/stdlib/tx';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
+import { L1TxQueueStoppedError } from '../../l1/l1_tx_queue.js';
+import { LogRecorder } from '../../log_recorder.js';
 import type { PriceOracle } from '../../price_oracle/price_oracle.js';
 import { DiscoveredClaim } from '../prover_claim_lib/index.js';
 import { portalId } from '../types.js';
@@ -261,6 +263,17 @@ describe('ProfitableClaimBatchSubmitter', () => {
     expect(backlogged).toHaveLength(1);
     // Back to pending, so the next poll re-prices it rather than the tip being lost to a reverted tx.
     expect(backlogged[0].status).toBe('pending');
+  });
+
+  it('returns the batch to the backlog without an error line when the L1 tx queue stopped', async () => {
+    const recorder = new LogRecorder();
+    seed([discovered(0, 500n)]);
+    publish.mockRejectedValue(new L1TxQueueStoppedError('L1 submission batcher is stopped'));
+
+    await build({ log: recorder.logger() }).pollPortal(PORTAL_ID);
+
+    expect(backlog.getPortalClaims(PORTAL_ID).map(claim => claim.status)).toEqual(['pending']);
+    expect(recorder.lines.filter(line => line.level === 'error')).toEqual([]);
   });
 
   it('sends the batch with the fee values it was priced at', async () => {

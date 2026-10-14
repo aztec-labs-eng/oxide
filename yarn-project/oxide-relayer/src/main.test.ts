@@ -2,10 +2,8 @@ import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { describe, expect, it } from '@jest/globals';
-import type { Chain, LocalAccount, PublicClient, Transport, WalletClient } from 'viem';
 
 import type { ResolvedManifestDeployment } from './config/deployment_env_manifest.js';
-import { L1TxQueue } from './l1/l1_tx_queue.js';
 import {
   assertNodeRollupVersion,
   assertSimulateV1Supported,
@@ -139,45 +137,11 @@ describe('recordBroadcaster', () => {
 });
 
 describe('stopWorkers', () => {
-  it('stops a worker whose run waits on a batch that the L1 tx queue holds', async () => {
-    // The first tx stays in the pool unmined, so the queue holds the next batch.
-    let blockNumber = 1n;
-    const client = {
-      account: { address: '0x00000000000000000000000000000000000000aa' },
-      getBlockNumber: () => Promise.resolve(blockNumber),
-      getTransactionCount: ({ blockTag }: { blockTag: 'pending' | 'latest' }) =>
-        Promise.resolve(blockTag === 'pending' ? 1 : 0),
-      sendTransaction: () => Promise.resolve(`0x${'11'.repeat(32)}`),
-    };
-    const l1TxQueue = new L1TxQueue({
-      client: client as unknown as PublicClient,
-      wallet: client as unknown as WalletClient<Transport, Chain, LocalAccount>,
-      blockWindow: 1,
-      pollIntervalMs: 1,
-    });
-    const held = await l1TxQueue.enqueue(send =>
-      send({
-        to: '0x0000000000000000000000000000000000000001',
-        gas: 21_000n,
-        maxFeePerGas: 10n,
-        maxPriorityFeePerGas: 1n,
-      }),
-    );
-    // Like a stopping worker, the stop waits for the run, which waits on the queue.
-    const run = l1TxQueue.enqueue(() => Promise.resolve());
-    const worker = {
-      stop: () =>
-        run.then(
-          () => {},
-          () => {},
-        ),
-    };
-
-    await stopWorkers([worker], l1TxQueue);
-    await expect(run).rejects.toThrow('stopped before queued work could run');
-
-    // Let the monitor of the held tx expire.
-    blockNumber += 10n;
-    await expect(held.settled).rejects.toThrow('is not in a block');
+  it('stops the L1 tx queue without waiting for the workers', async () => {
+    let stopQueue!: () => void;
+    const queueStopped = new Promise<void>(resolve => (stopQueue = () => resolve()));
+    // Like a worker whose run waits on a queue hold: its stop ends only when the queue stops.
+    const worker = { stop: () => queueStopped };
+    await stopWorkers([worker], { stop: () => Promise.resolve(stopQueue()) });
   });
 });

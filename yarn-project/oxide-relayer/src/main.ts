@@ -313,9 +313,7 @@ export async function stopWorkers(
   workers: Array<{ stop(): Promise<void> }>,
   l1TxQueue: Pick<L1TxQueue, 'stop'>,
 ): Promise<void> {
-  const workersStopped = Promise.allSettled(workers.map(worker => worker.stop()));
-  await Promise.allSettled([l1TxQueue.stop()]);
-  await workersStopped;
+  await Promise.allSettled([...workers, l1TxQueue].map(service => service.stop()));
 }
 
 /** The hostname of an L1 RPC URL, for logs that must not leak the provider API key the URL embeds. */

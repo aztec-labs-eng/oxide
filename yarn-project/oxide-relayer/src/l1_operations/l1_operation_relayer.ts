@@ -2,13 +2,14 @@ import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import { type Logger, createLogger } from '@aztec/foundation/log';
-import { RunningPromise } from '@aztec/foundation/running-promise';
+import { RunningPromise, makeLoggingErrorHandler } from '@aztec/foundation/running-promise';
 
 import type { SanctionsList } from '@oxide/watcher-lib/sanctions';
 
 import type { PublicClient } from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
+import { L1TxQueueStoppedError } from '../l1/l1_tx_queue.js';
 import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { StateStore } from '../state/types.js';
@@ -61,7 +62,13 @@ export class L1OperationRelayer {
     private readonly log: Logger,
     pollIntervalMs: number,
   ) {
-    this.runningPromise = new RunningPromise(() => this.runOnce(), this.log, pollIntervalMs);
+    // The L1 tx queue rejects a run at shutdown, which is not a fault.
+    this.runningPromise = new RunningPromise(
+      () => this.runOnce(),
+      this.log,
+      pollIntervalMs,
+      makeLoggingErrorHandler(this.log, L1TxQueueStoppedError),
+    );
     this.telemetry?.watcherStarted('l1_operation_broadcaster');
     this.telemetry?.watcherStarted('l1_operation_transfer_discovery');
   }

@@ -7,6 +7,7 @@ import {
   type Hex,
   type LocalAccount,
   type PublicClient,
+  TransactionNotFoundError,
   type TransactionReceipt,
   TransactionReceiptNotFoundError,
   type TransactionRequestEIP1559,
@@ -15,7 +16,7 @@ import {
 } from 'viem';
 
 import { LogRecorder } from '../log_recorder.js';
-import { L1TxQueue, type SendL1Tx, type SentL1Tx, isAboveMaxFeePerGas } from './l1_tx_queue.js';
+import { L1TxQueue, L1TxQueueStoppedError, type SendL1Tx, type SentL1Tx, isAboveMaxFeePerGas } from './l1_tx_queue.js';
 
 const ADDRESS: Address = '0x00000000000000000000000000000000000000aa';
 const REQUEST = { to: '0x0000000000000000000000000000000000000001', data: '0x' } satisfies TransactionRequestEIP1559;
@@ -34,6 +35,8 @@ class FakeChain {
   /** The transactions of each mined block. */
   readonly blocks = new Map<bigint, Array<{ hash: Hex; from: Address; nonce: number }>>();
   readonly broadcasts: Array<{ hash: Hex; nonce: number; to?: Hex }> = [];
+  /** Broadcast transactions that the node no longer knows. */
+  readonly dropped = new Set<Hex>();
   /** Errors for the next broadcasts, in order. */
   readonly broadcastFailures: Error[] = [];
   /** Errors for the next block number reads, in order. */
@@ -70,6 +73,11 @@ class FakeChain {
       const receipt = this.receipts.get(hash);
       return receipt ? Promise.resolve(receipt) : Promise.reject(new TransactionReceiptNotFoundError({ hash }));
     }),
+    getTransaction: jest.fn(({ hash }: { hash: Hex }) =>
+      this.broadcasts.some(tx => tx.hash === hash) && !this.dropped.has(hash)
+        ? Promise.resolve({ hash })
+        : Promise.reject(new TransactionNotFoundError({ hash })),
+    ),
     getBlock: jest.fn(({ blockNumber }: { blockNumber: bigint; includeTransactions?: boolean }) =>
       Promise.resolve({ transactions: this.blocks.get(blockNumber) ?? [] }),
     ),
@@ -81,6 +89,12 @@ class FakeChain {
     this.receipts.set(tx.txHash, receipt);
     this.mineHash(tx.txHash, tx.nonce);
     return receipt;
+  }
+
+  /** Removes `tx` from the node's pool. The pending count stops at the first nonce that the pool lacks. */
+  drop(tx: SentL1Tx): void {
+    this.dropped.add(tx.txHash);
+    this.pendingNonce = Math.min(this.pendingNonce, tx.nonce);
   }
 
   /** Mines a transaction with `hash` and `nonce` in a new block, without a receipt. */
@@ -392,7 +406,7 @@ describe('L1TxQueue', () => {
     const dropped = await send(queue);
     const next = send(queue);
     // Before the expiry, a missing tx can be a lagging read RPC, so the queue still holds.
-    chain.pendingNonce = 0;
+    chain.drop(dropped);
     await sleep(10);
     expect(chain.broadcasts).toHaveLength(1);
     chain.blockNumber = 200n;
@@ -400,7 +414,7 @@ describe('L1TxQueue', () => {
     await expect(next).resolves.toMatchObject({ nonce: dropped.nonce });
     expect(chain.broadcasts.map(tx => tx.nonce)).toEqual([0, 0]);
     expect(recorder.lines.filter(line => line.event === 'l1_submission_batch_dropped')).toEqual([
-      expect.objectContaining({ level: 'warn', data: expect.objectContaining({ pendingNonce: 0, lastNonce: 0 }) }),
+      expect.objectContaining({ level: 'warn', data: expect.objectContaining({ droppedNonces: [0], lastNonce: 0 }) }),
     ]);
   });
 
@@ -409,10 +423,40 @@ describe('L1TxQueue', () => {
     const [mined, dropped] = await Promise.all([send(queue), send(queue)]);
     const next = send(queue);
     chain.mine(mined);
-    chain.pendingNonce = 1;
+    chain.drop(dropped);
     chain.blockNumber = 200n;
     await expect(dropped.settled).rejects.toThrow('is not in a block');
     await expect(next).resolves.toMatchObject({ nonce: 1 });
+  });
+
+  it('holds a public batch while the node keeps an expired tx below a dropped one', async () => {
+    const queue = makeQueue();
+    const [kept, dropped] = await Promise.all([send(queue), send(queue)]);
+    const next = send(queue);
+    chain.drop(dropped);
+    chain.blockNumber = 200n;
+    await expect(kept.settled).rejects.toThrow('is not in a block');
+    await expect(dropped.settled).rejects.toThrow('is not in a block');
+    // The kept tx can still land. A retry of its work in the next batch would then land too.
+    await sleep(10);
+    expect(chain.broadcasts).toHaveLength(2);
+    chain.mine(kept);
+    await expect(next).resolves.toMatchObject({ nonce: dropped.nonce });
+  });
+
+  it('holds a public batch while the node keeps an expired tx above a dropped one', async () => {
+    const queue = makeQueue();
+    const [dropped, kept] = await Promise.all([send(queue), send(queue)]);
+    const next = send(queue);
+    chain.drop(dropped);
+    chain.blockNumber = 200n;
+    await expect(dropped.settled).rejects.toThrow('is not in a block');
+    await expect(kept.settled).rejects.toThrow('is not in a block');
+    // A tx at the free nonce would let the kept tx land after its caller saw the expiry.
+    await sleep(10);
+    expect(chain.broadcasts).toHaveLength(2);
+    chain.drop(kept);
+    await expect(next).resolves.toMatchObject({ nonce: dropped.nonce });
   });
 
   it('opens the next public batch as soon as the nonce is consumed', async () => {
@@ -440,7 +484,10 @@ describe('L1TxQueue', () => {
     const rejected = expect(pending).rejects.toThrow('stopped before queued work could run');
     await queue.stop();
     await rejected;
-    await expect(send(queue)).rejects.toThrow('is stopped');
+    await expect(pending).rejects.toBeInstanceOf(L1TxQueueStoppedError);
+    const late = send(queue);
+    await expect(late).rejects.toThrow('is stopped');
+    await expect(late).rejects.toBeInstanceOf(L1TxQueueStoppedError);
   });
 
   it('rejects an invalid block window', () => {

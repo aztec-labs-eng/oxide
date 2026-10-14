@@ -7,6 +7,7 @@ import { SIMULATED_SENDER_BALANCE, UINT256_EXTRA_CALLDATA_GAS } from '@oxide/oxi
 import { describe, expect, it, jest } from '@jest/globals';
 import { type Hex, type PublicClient, decodeFunctionData } from 'viem';
 
+import { L1TxQueueStoppedError } from '../l1/l1_tx_queue.js';
 import { LogRecorder } from '../log_recorder.js';
 import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
 import { FpcFunderCaller, type FpcFunderCallerConfig } from './fpc_funder_caller.js';
@@ -36,6 +37,8 @@ function buildCaller(
     allowUnprofitable?: boolean;
     gasLimit?: bigint;
     maxFeePerGasCap?: bigint;
+    /** Replaces the queue's `enqueue`, for example to model a stopped queue. */
+    enqueue?: () => Promise<unknown>;
     logger?: Logger;
   } = {},
 ) {
@@ -63,7 +66,7 @@ function buildCaller(
   } as unknown as PublicClient;
   const l1TxQueue = {
     address: SENDER.toString(),
-    enqueue: (submit: (send: unknown) => Promise<unknown>) => submit(sendTransaction),
+    enqueue: overrides.enqueue ?? ((submit: (send: unknown) => Promise<unknown>) => submit(sendTransaction)),
     maxFeePerGasCap: overrides.maxFeePerGasCap,
   } as unknown as FpcFunderCallerConfig['l1TxQueue'];
 
@@ -162,6 +165,19 @@ describe('FpcFunderCaller', () => {
     await caller.runOnce();
 
     expect(sendTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops without an error line when the L1 tx queue rejects the run at shutdown', async () => {
+    const recorder = new LogRecorder();
+    const { caller } = buildCaller({
+      enqueue: () => Promise.reject(new L1TxQueueStoppedError('L1 submission batcher is stopped')),
+      logger: recorder.logger('fpc-funder-caller'),
+    });
+
+    caller.start();
+    await caller.stop();
+
+    expect(recorder.lines.filter(line => line.level === 'error')).toEqual([]);
   });
 
   it('logs the balance and the minimum once, then at debug while both hold', async () => {

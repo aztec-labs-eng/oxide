@@ -8,6 +8,7 @@ import {
   type Hash,
   type LocalAccount,
   type PublicClient,
+  TransactionNotFoundError,
   type TransactionReceipt,
   TransactionReceiptNotFoundError,
   type TransactionRequestEIP1559,
@@ -35,6 +36,14 @@ export interface SentL1Tx {
 
 /** Broadcasts within the current submission batch. */
 export type SendL1Tx = (request: TransactionRequestEIP1559) => Promise<SentL1Tx>;
+
+/** Rejects work that the queue did not run because it stopped. Workers treat it as a shutdown, not as a fault. */
+export class L1TxQueueStoppedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'L1TxQueueStoppedError';
+  }
+}
 
 /**
  * Shares one account across relayer flows. Each batch is a fixed snapshot of queued callbacks, with retries first.
@@ -98,7 +107,7 @@ export class L1TxQueue {
 
   enqueue<T>(submit: (send: SendL1Tx) => Promise<T>, { retry = false } = {}): Promise<T> {
     if (this.stopped) {
-      return Promise.reject(new Error('L1 submission batcher is stopped'));
+      return Promise.reject(new L1TxQueueStoppedError('L1 submission batcher is stopped'));
     }
 
     const result = new Promise<T>((resolve, reject) => {
@@ -117,7 +126,7 @@ export class L1TxQueue {
     if (!this.stopped) {
       this.stopped = true;
       this.resolveStoppedSignal();
-      this.#rejectQueued(new Error('L1 submission batcher stopped before queued work could run'));
+      this.#rejectQueued(new L1TxQueueStoppedError('L1 submission batcher stopped before queued work could run'));
     }
     await this.worker;
   }
@@ -156,7 +165,7 @@ export class L1TxQueue {
       const sent: SentL1Tx[] = [];
       for (const submission of snapshot) {
         if (this.stopped) {
-          submission.reject(new Error('L1 submission batcher stopped before queued work could run'));
+          submission.reject(new L1TxQueueStoppedError('L1 submission batcher stopped before queued work could run'));
           continue;
         }
         try {
@@ -181,9 +190,7 @@ export class L1TxQueue {
   /**
    * Holds the next snapshot while a tx in `sent` can still land. Through Protect a tx is dead once the relay reports
    * it terminal or the drop window has passed, and its nonce is free again, so the cached nonce is reset before the
-   * next batch. Through a public mempool a local expiry does not kill a tx, so the hold lasts until the chain
-   * consumes every nonce the batch sent; the cached nonce then already points past them. Only a node drop frees a
-   * public nonce.
+   * next batch. Through a public mempool a local expiry does not kill a tx, so `#waitForNoncesConsumed` holds instead.
    */
   async #waitForBatchWindow(sent: SentL1Tx[]): Promise<void> {
     if (!this.protectTxStatusUrl) {
@@ -229,40 +236,43 @@ export class L1TxQueue {
   }
 
   /**
-   * Holds until the chain uses the last nonce of `sent` or the node drops the batch. Anvil drops a tx that the base
-   * fee prices out, and a full pool evicts. Once every tx is mined or expired, a pending count at or below the last
-   * nonce shows a drop (the count stops at a nonce gap), and the next batch reuses the nonces.
+   * Holds until the chain uses the last nonce of `sent`, or until the node drops the batch. A node drops a tx that the
+   * base fee prices out (anvil does), and a full pool evicts one. An expired tx can still land, and so can every later
+   * tx that waits on its nonce. So a drop counts only after every monitor has ended, and only when the node knows none
+   * of the txs that have no receipt and an unused nonce. The next batch then starts at the node's pending count.
    */
   async #waitForNoncesConsumed(sent: SentL1Tx[]): Promise<void> {
     const address = this.address;
     const lastNonce = Math.max(...sent.map(transaction => transaction.nonce));
-    // A read RPC can lag behind a broadcast, so a drop counts only after the expiry.
-    let monitorsEnded = false;
-    void Promise.allSettled(sent.map(transaction => transaction.settled)).then(() => {
-      monitorsEnded = true;
+    // Set when every monitor has ended. A read RPC can lag behind a broadcast, so the queue looks for a drop only
+    // after the expiry.
+    let unmined: SentL1Tx[] | undefined;
+    void Promise.allSettled(sent.map(transaction => transaction.settled)).then(results => {
+      unmined = sent.filter((_, index) => results[index].status === 'rejected');
     });
     let reportedNonceError = false;
     while (!this.stopped) {
       try {
-        if ((await this.client.getTransactionCount({ address, blockTag: 'latest' })) > lastNonce) {
+        const minedCount = await this.client.getTransactionCount({ address, blockTag: 'latest' });
+        if (minedCount > lastNonce) {
           return;
         }
-        const pendingNonce = monitorsEnded
-          ? await this.client.getTransactionCount({ address, blockTag: 'pending' })
-          : undefined;
-        if (pendingNonce !== undefined && pendingNonce <= lastNonce) {
-          this.log.warn('The L1 node dropped the submission batch; the next batch reuses its nonces', {
-            event: 'l1_submission_batch_dropped',
-            pendingNonce,
-            lastNonce,
-          });
-          this.resetBeforeNextBatch = true;
-          return;
+        if (unmined) {
+          const unused = unmined.filter(transaction => transaction.nonce >= minedCount);
+          if (unused.length > 0 && !(await this.#nodeKnowsAny(unused))) {
+            this.log.warn('The L1 node dropped the submission batch; the next batch reuses its nonces', {
+              event: 'l1_submission_batch_dropped',
+              droppedNonces: unused.map(transaction => transaction.nonce),
+              lastNonce,
+            });
+            this.resetBeforeNextBatch = true;
+            return;
+          }
         }
       } catch (error) {
         if (!reportedNonceError) {
           reportedNonceError = true;
-          this.log.warn('Failed to read the L1 nonce while waiting for the batch to land', {
+          this.log.warn('Failed to read the L1 nonce or a batch tx while waiting for the batch to land', {
             event: 'l1_submission_batch_nonce_read_failed',
             error: errMessage(error),
           });
@@ -270,6 +280,24 @@ export class L1TxQueue {
       }
       await Promise.race([sleep(this.pollIntervalMs), this.stoppedSignal]);
     }
+  }
+
+  /** True when the node holds one of `transactions` in its pool or serves it from a block. */
+  async #nodeKnowsAny(transactions: SentL1Tx[]): Promise<boolean> {
+    const known = await Promise.all(
+      transactions.map(async ({ txHash }) => {
+        try {
+          await this.client.getTransaction({ hash: txHash });
+          return true;
+        } catch (err) {
+          if (err instanceof TransactionNotFoundError) {
+            return false;
+          }
+          throw err;
+        }
+      }),
+    );
+    return known.includes(true);
   }
 
   #rejectQueued(error: Error): void {

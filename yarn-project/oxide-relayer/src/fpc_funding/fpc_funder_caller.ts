@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { type Logger, createLogger } from '@aztec/foundation/log';
-import { RunningPromise } from '@aztec/foundation/running-promise';
+import { RunningPromise, makeLoggingErrorHandler } from '@aztec/foundation/running-promise';
 
 import { ErrorsAbi, IFPCFunderAbi, OperationExecutorAbi } from '@oxide/l1-contracts';
 import { SIMULATED_SENDER_BALANCE, UINT256_EXTRA_CALLDATA_GAS } from '@oxide/oxide-client/l1_operation_quote.js';
@@ -8,7 +8,13 @@ import { SIMULATED_SENDER_BALANCE, UINT256_EXTRA_CALLDATA_GAS } from '@oxide/oxi
 import { type Hex, type PublicClient, encodeFunctionData } from 'viem';
 
 import { CauseTransitions } from '../cause_transitions.js';
-import { type L1TxQueue, type SendL1Tx, type SentL1Tx, isAboveMaxFeePerGas } from '../l1/l1_tx_queue.js';
+import {
+  type L1TxQueue,
+  L1TxQueueStoppedError,
+  type SendL1Tx,
+  type SentL1Tx,
+  isAboveMaxFeePerGas,
+} from '../l1/l1_tx_queue.js';
 import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
 
 export const DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS = 60_000;
@@ -42,7 +48,13 @@ export class FpcFunderCaller {
     private readonly log: Logger,
     pollIntervalMs: number,
   ) {
-    this.runningPromise = new RunningPromise(() => this.runOnce(), this.log, pollIntervalMs);
+    // The L1 tx queue rejects a run at shutdown, which is not a fault.
+    this.runningPromise = new RunningPromise(
+      () => this.runOnce(),
+      this.log,
+      pollIntervalMs,
+      makeLoggingErrorHandler(this.log, L1TxQueueStoppedError),
+    );
   }
 
   static create(config: FpcFunderCallerConfig): FpcFunderCaller {
