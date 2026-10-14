@@ -11,6 +11,7 @@ import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { GrumpkinScalar, type Point } from '@aztec-labs/foundation/curves/grumpkin';
 import { derivePublicKeyFromSecretKey } from '@aztec-labs/stdlib/keys';
 
+import { computePasskeyImmutablesHash } from '@oxide/oxide-lib/account_address.js';
 import { SCHNORR_CHALLENGE_DST } from '@oxide/oxide-lib/grumpkin_schnorr_signature.js';
 import { normalizeP256Signature } from '@oxide/oxide-lib/p256_signature.js';
 import type { RefundAuthorization, RefundAuthorizer } from '@oxide/oxide-lib/refund_authorization.js';
@@ -49,10 +50,21 @@ export async function buildRefundAuthorization(
       throw new PermanentError('passkey signature is not a P-256 signature, expected 64 bytes with r and s in [1, n)');
     }
 
+    const passkey = authorizer.signer.publicKey;
+    if (!authorizer.passkeySet) {
+      return { kind: 'passkey', passkey, webauthn: { ...webauthn, signature } };
+    }
+    const passkeyHash = await computePasskeyImmutablesHash(passkey);
+    const passkeyIndex = authorizer.passkeySet.findIndex(slot => slot.equals(passkeyHash));
+    if (passkeyIndex === -1) {
+      throw new PermanentError("the signing passkey is not in the account's passkey set");
+    }
     return {
       kind: 'passkey',
-      passkey: authorizer.signer.publicKey,
+      passkey,
       webauthn: { ...webauthn, signature },
+      passkeySet: authorizer.passkeySet,
+      passkeyIndex,
     };
   }
   return {

@@ -6,7 +6,9 @@ import {
   type PasskeyPublicKey,
   type WebAuthnAuth,
   computePasskeyImmutablesHash,
+  computePasskeySetImmutablesHash,
   computeWebAuthnChallenge,
+  passkeySetSlots,
   verifyWebAuthnAuth,
 } from './account_address.js';
 import { P256_CURVE_ORDER } from './p256_signature.js';
@@ -15,6 +17,16 @@ import { P256_CURVE_ORDER } from './p256_signature.js';
 // `deploy-lib/src/passkey_test_account/stub_passkey_signer.test.ts`. If one of these tests fails, the TS and the Noir
 // implementations disagree.
 const PINNED_IMMUTABLES_HASH = Fr.fromString('0x2ec7aa3dafb41e9b61288d8d83d3e22f82b044ac7ad4ad606f1bf7a110e3dc49');
+const PINNED_SET_IMMUTABLES_HASH = Fr.fromString('0x1357202767558ffb0bc6caec449a9c6bbb5dd0dc629eb2bcaeda1e8ef0757362');
+
+const PASSKEY_A: PasskeyPublicKey = {
+  x: Buffer.from(Array.from({ length: 32 }, (_, i) => i + 1)),
+  y: Buffer.from(Array.from({ length: 32 }, (_, i) => 0xff - i)),
+};
+const PASSKEY_B: PasskeyPublicKey = {
+  x: Buffer.from(Array.from({ length: 32 }, (_, i) => 0x41 + i)),
+  y: Buffer.from(Array.from({ length: 32 }, (_, i) => 0xa0 + i)),
+};
 
 const TEST_PASSKEY: PasskeyPublicKey = {
   x: Buffer.from('d8cd12ea5c67f2f8a00c1124893edcfa6754c4d6cede6be13bdf2295c810a97f', 'hex'),
@@ -35,9 +47,28 @@ const TEST_ASSERTION: WebAuthnAuth = {
 
 describe('computePasskeyImmutablesHash', () => {
   it('matches the vector pinned in oxide_lib::account_address', async () => {
-    const x = Buffer.from(Array.from({ length: 32 }, (_, i) => i + 1));
-    const y = Buffer.from(Array.from({ length: 32 }, (_, i) => 0xff - i));
-    expect(await computePasskeyImmutablesHash({ x, y })).toEqual(PINNED_IMMUTABLES_HASH);
+    expect(await computePasskeyImmutablesHash(PASSKEY_A)).toEqual(PINNED_IMMUTABLES_HASH);
+  });
+});
+
+describe('computePasskeySetImmutablesHash', () => {
+  it('gives the passkey immutables hash for a one-passkey set', async () => {
+    const slots = passkeySetSlots([await computePasskeyImmutablesHash(PASSKEY_A)]);
+    expect(await computePasskeySetImmutablesHash(slots)).toEqual(PINNED_IMMUTABLES_HASH);
+  });
+
+  it('matches the vector pinned in oxide_lib::account_address, in either input order', async () => {
+    const a = await computePasskeyImmutablesHash(PASSKEY_A);
+    const b = await computePasskeyImmutablesHash(PASSKEY_B);
+    expect(await computePasskeySetImmutablesHash(passkeySetSlots([a, b]))).toEqual(PINNED_SET_IMMUTABLES_HASH);
+    expect(await computePasskeySetImmutablesHash(passkeySetSlots([b, a]))).toEqual(PINNED_SET_IMMUTABLES_HASH);
+  });
+
+  it('rejects an empty, oversized or repeated set', async () => {
+    const a = await computePasskeyImmutablesHash(PASSKEY_A);
+    expect(() => passkeySetSlots([])).toThrow();
+    expect(() => passkeySetSlots(Array.from({ length: 9 }, (_, i) => new Fr(i + 1)))).toThrow();
+    expect(() => passkeySetSlots([a, a])).toThrow();
   });
 });
 

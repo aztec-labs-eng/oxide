@@ -37,6 +37,7 @@ import {
 } from './account_address.js';
 import { P256PublicKey } from './encryption.js';
 import {
+  MAX_ACCOUNT_PASSKEYS,
   MAX_FROZEN_NOTES_PER_REFUND,
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
   WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN,
@@ -197,6 +198,13 @@ const refundAuthorizationSchema = (field: string) =>
         kind: z.literal('passkey'),
         passkey: passkeyPublicKeySchema(`${field}.passkey`),
         webauthn: webAuthnAssertionSchema(`${field}.webauthn`),
+        passkeySet: boundedArray(schemas.Fr, MAX_ACCOUNT_PASSKEYS, `${field}.passkeySet`, { exact: true }).optional(),
+        passkeyIndex: z
+          .number()
+          .int()
+          .min(0)
+          .max(MAX_ACCOUNT_PASSKEYS - 1)
+          .optional(),
       }),
       z.object({
         kind: z.literal('fallbackKey'),

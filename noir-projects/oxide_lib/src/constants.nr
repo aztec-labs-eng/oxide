@@ -20,6 +20,13 @@ pub global DOM_SEP__FROZEN_DEPOSIT_AUTH: u32 = 0xF302E55A;
 // whose separator `DOM_SEP__ALPHA_KEY_ID` is "ALPHA_KEY" as bytes.
 pub global DOM_SEP__PASSKEY_IMMUTABLES: Field = 0x414c5048415f4b4559;
 
+// Passkey set. An account that accepts more than one passkey commits all of them in its `immutables_hash`: one slot for
+// each passkey immutables hash and zero in each unused slot, hashed under `DOM_SEP__PASSKEY_SET_IMMUTABLES` ("ALPHA_KEYS"
+// as bytes). Clients sort the nonzero slots in ascending order, so that one set has one hash. A set that has only the
+// first slot nonzero is that slot, so a one-passkey account keeps the recipe above.
+pub global MAX_ACCOUNT_PASSKEYS: u32 = 8;
+pub global DOM_SEP__PASSKEY_SET_IMMUTABLES: Field = 0x414c5048415f4b455953;
+
 // WebAuthn assertion layout. `authenticatorData` is rpIdHash (32) + flags (1) + signCount (4) with no extensions.
 // `clientDataJSON` starts with `{"type":"webauthn.get","challenge":"` (36 bytes) followed by the base64url challenge
 // (43 bytes for a 32-byte challenge) and a closing quote. The maximum JSON length matches the alpha account contract:

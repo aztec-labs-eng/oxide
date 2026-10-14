@@ -10,7 +10,7 @@ use aztec::protocol::{
     traits::{Empty, FromField, Hash},
 };
 use oxide_lib::account_address::{AccountInstancePreimage, PasskeyPublicKey};
-use oxide_lib::constants::WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN;
+use oxide_lib::constants::{MAX_ACCOUNT_PASSKEYS, WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN};
 use oxide_lib::webauthn::WebAuthnAuth;
 use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
 
@@ -66,6 +66,8 @@ pub fn unread_authorization() -> RefundAuthorization {
     RefundAuthorization {
         use_passkey: true,
         passkey: PasskeyPublicKey { x: [0; 32], y: [0; 32] },
+        passkey_set: [0; MAX_ACCOUNT_PASSKEYS],
+        passkey_index: 0,
         webauthn: WebAuthnAuth {
             authenticator_data: [0; 37],
             client_data_json: [0; WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN],
