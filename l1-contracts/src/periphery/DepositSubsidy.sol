@@ -213,9 +213,6 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     if (_token == address(TOKEN)) {
       return ceiling;
     }
-    if (_intent != SIPABase.Intent.Registration) {
-      return 0;
-    }
     if (_token == address(USDC)) {
       return ceiling + SWEEP_GAS_SWAP_USDC_HOP;
     }

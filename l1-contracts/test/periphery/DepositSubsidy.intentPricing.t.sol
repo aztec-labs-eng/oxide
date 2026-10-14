@@ -271,9 +271,12 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     _assertMetadataSubsidyCap(address(underlying), 0);
   }
 
-  function test_metadataSweepOfAStableGetsNoSwapAllowance() external {
-    assertEq(sm.sweepForSubsidy(ISIPA(address(metadataGasBurner)), address(USDC), relayer, "", ""), 0);
-    assertEq(sm.sweepForSubsidy(ISIPA(address(metadataGasBurner)), address(USDT), relayer, "", ""), 0);
+  function test_metadataSweepCapsUsdcSubsidy() external {
+    _assertMetadataSubsidyCap(address(USDC), sm.SWEEP_GAS_SWAP_USDC_HOP());
+  }
+
+  function test_metadataSweepCapsUsdtSubsidy() external {
+    _assertMetadataSubsidyCap(address(USDT), sm.SWEEP_GAS_SWAP_USDT_HOP());
   }
 
   function _assertMetadataSubsidyCap(address token, uint256 swapAllowance) internal {

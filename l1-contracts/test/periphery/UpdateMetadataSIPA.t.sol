@@ -9,16 +9,21 @@ import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
+import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
+import {StablecoinMocks} from "@test/helpers/StablecoinMocks.sol";
+import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
 import {console2} from "forge-std/console2.sol";
-import {METADATA_UPDATE_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
+import {ForwardingTableFixture, METADATA_UPDATE_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 
 abstract contract UpdateMetadataSIPAFixture is SweepGasFixture {
   UpdateMetadataSIPA internal updateImplementation;
@@ -171,6 +176,66 @@ contract UpdateMetadataSIPATest is UpdateMetadataSIPAFixture {
     vm.expectRevert(Errors.MetadataUpdate__WrongRegistry.selector);
     sipa.sweep(address(underlying), relayer, data, proofs);
     assertFalse(sipa.swept());
+  }
+}
+
+contract UpdateMetadataSIPAStableSettleTest is UpdateMetadataSIPAFixture {
+  uint256 internal constant AMOUNT_6DEC = 10e6;
+  uint256 internal constant STABLE_TO_DAI_DECIMAL_SCALE = 1e12;
+
+  MockCurve3Pool internal threePool;
+  OxidePortal internal daiPortal;
+
+  function setUp() public override {
+    vm.chainId(1);
+    super.setUp();
+    threePool = StablecoinMocks.install();
+    threePool.setRate(address(DAI), STABLE_TO_DAI_DECIMAL_SCALE * 1e18);
+    MintableToken(address(DAI)).mint(address(THREE_POOL), 1_000_000 ether);
+
+    daiPortal = _buildPortal(address(DAI));
+    forwardingTable = ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(daiPortal)), TABLE_BENEFICIARY);
+    vm.prank(OWNER);
+    sipaFactory.bless(address(updateImplementation), forwardingTable);
+  }
+
+  function test_usdcSweepUpdatesMetadataAndDepositsDai() public {
+    _sweepStable(USDC, 1);
+  }
+
+  function test_usdtSweepUpdatesMetadataAndDepositsDai() public {
+    _sweepStable(USDT, 2);
+  }
+
+  function _sweepStable(IERC20 token, int128 coinIndex) internal {
+    MetadataUpdateIntent memory intent = _intent();
+    (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) = _fund(intent, address(token), AMOUNT_6DEC);
+    uint256 settledAmount = AMOUNT_6DEC * STABLE_TO_DAI_DECIMAL_SCALE;
+    uint256 depositAmount = settledAmount - METADATA_UPDATE_SWEEP_TIP;
+    uint256 escrowBefore = DAI.balanceOf(address(daiPortal));
+    assertEq(DAI.balanceOf(address(sipa)), 0);
+
+    vm.expectCall(
+      address(namePortal),
+      abi.encodeCall(INamePortal.notify, (intent.owner, intent.namePortalRecipient, intent.rollupVersion))
+    );
+    vm.expectCall(address(daiPortal), abi.encodeCall(OxidePortal.deposit, (intent.recipientCommitment, depositAmount)));
+    sipa.sweep(address(token), relayer, data, proofs);
+
+    assertTrue(sipa.swept());
+    assertTrue(destination.hasUserRecord(defaultOwner));
+    assertEq(abi.encode(destination.getUserRecord(defaultOwner)), intent.metadata);
+    assertEq(nameRegistry.nameOf(defaultOwner), NAME_HASH);
+    assertEq(threePool.callCount(), 1);
+    assertEq(threePool.lastI(), coinIndex);
+    assertEq(threePool.lastJ(), 0);
+    assertEq(threePool.lastDx(), AMOUNT_6DEC);
+    assertEq(threePool.lastMinDy(), (settledAmount * 9900) / 10_000);
+    assertEq(token.balanceOf(address(THREE_POOL)), AMOUNT_6DEC);
+    assertEq(DAI.balanceOf(relayer), METADATA_UPDATE_SWEEP_TIP);
+    assertEq(DAI.balanceOf(address(daiPortal)) - escrowBefore, depositAmount);
+    assertEq(token.balanceOf(address(sipa)), 0);
+    assertEq(DAI.balanceOf(address(sipa)), 0);
   }
 }
 

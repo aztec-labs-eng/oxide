@@ -15,7 +15,7 @@ import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {DAI, USDC, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
 import {ForwardingTable} from "@periphery/ForwardingTable.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {StablecoinMocks} from "@test/helpers/StablecoinMocks.sol";
@@ -523,10 +523,12 @@ contract DepositSIPATest is Test {
   }
 }
 
-contract DepositSIPAStableTokenTest is Test {
+contract DepositSIPAStableSettleTest is Test {
   uint256 internal constant ROLLUP_VERSION = 7;
   bytes32 internal constant RECIPIENT_HASH = keccak256("recipient");
   uint256 internal constant AMOUNT_6DEC = 1000e6;
+  uint256 internal constant STABLE_TO_DAI_DECIMAL_SCALE = 1e12;
+  uint256 internal constant PAR_RATE = STABLE_TO_DAI_DECIMAL_SCALE * 1e18;
   uint128 internal constant USDC_SWEEP_TIP = 25e4;
 
   MockCurve3Pool internal threePool;
@@ -539,6 +541,7 @@ contract DepositSIPAStableTokenTest is Test {
   function setUp() public {
     vm.chainId(1);
     threePool = StablecoinMocks.install();
+    threePool.setRate(address(DAI), PAR_RATE);
     MintableToken(address(DAI)).mint(address(THREE_POOL), 1_000_000e18);
 
     daiPortal = new MockDepositPortal(DAI, ROLLUP_VERSION);
@@ -553,24 +556,102 @@ contract DepositSIPAStableTokenTest is Test {
     implementation = new DepositSIPA();
   }
 
-  function test_aStableWithoutARowIsNotSwappedAndStaysForRecovery() public {
+  function test_usdcSweepSwapsIntoDaiBeforeTheDeposit() public {
+    DepositSIPA sipa = _sipa();
+    MintableToken(address(USDC)).mint(address(sipa), AMOUNT_6DEC);
+
+    vm.expectEmit(true, true, true, true, address(sipa));
+    emit SIPABase.Sweep(0, AMOUNT_6DEC * STABLE_TO_DAI_DECIMAL_SCALE - DEPOSIT_SWEEP_TIP);
+    sipa.sweep(address(USDC), relayer, _intent(), "");
+
+    assertEq(DAI.balanceOf(relayer), DEPOSIT_SWEEP_TIP, "the relayer must be paid in DAI");
+    assertEq(daiPortal.escrowed(), AMOUNT_6DEC * STABLE_TO_DAI_DECIMAL_SCALE - DEPOSIT_SWEEP_TIP);
+    assertEq(threePool.lastI(), 1);
+    assertEq(threePool.lastJ(), 0);
+    assertEq(threePool.lastDx(), AMOUNT_6DEC);
+    assertEq(threePool.lastMinDy(), (AMOUNT_6DEC * STABLE_TO_DAI_DECIMAL_SCALE * 9900) / 10_000);
+    assertEq(USDC.balanceOf(address(sipa)), 0);
+    assertEq(DAI.balanceOf(address(sipa)), 0);
+  }
+
+  function test_usdtSweepSwapsIntoDaiBeforeTheDeposit() public {
+    DepositSIPA sipa = _sipa();
+    MintableToken(address(USDT)).mint(address(sipa), AMOUNT_6DEC);
+
+    sipa.sweep(address(USDT), relayer, _intent(), "");
+
+    assertEq(daiPortal.escrowed(), AMOUNT_6DEC * STABLE_TO_DAI_DECIMAL_SCALE - DEPOSIT_SWEEP_TIP);
+    assertEq(threePool.lastI(), 2);
+    assertEq(USDT.balanceOf(address(sipa)), 0);
+  }
+
+  function test_idleDaiIsSweptAlongWithTheSwapOutput() public {
+    DepositSIPA sipa = _sipa();
+    uint256 idleDai = 5e18;
+    MintableToken(address(DAI)).mint(address(sipa), idleDai);
+    MintableToken(address(USDC)).mint(address(sipa), AMOUNT_6DEC);
+
+    sipa.sweep(address(USDC), relayer, _intent(), "");
+
+    assertEq(daiPortal.escrowed(), AMOUNT_6DEC * STABLE_TO_DAI_DECIMAL_SCALE + idleDai - DEPOSIT_SWEEP_TIP);
+    assertEq(DAI.balanceOf(address(sipa)), 0, "the sweep settles the whole balance in the settled token");
+  }
+
+  function test_swapBelowTheMinOutReverts() public {
+    threePool.setRate(address(DAI), (PAR_RATE * 9899) / 10_000);
+    DepositSIPA sipa = _sipa();
+    MintableToken(address(USDC)).mint(address(sipa), AMOUNT_6DEC);
+
+    vm.expectRevert("Exchange resulted in fewer coins than expected");
+    sipa.sweep(address(USDC), relayer, _intent(), "");
+  }
+
+  function test_emptyStableBalanceReverts() public {
+    DepositSIPA sipa = _sipa();
+    vm.expectRevert(Errors.SIPA__EmptyBalance.selector);
+    sipa.sweep(address(USDC), relayer, _intent(), "");
+  }
+
+  function test_tokenWithoutARowIsNotSwappedAndStaysForRecovery() public {
+    DepositSIPA sipa = _sipa();
+    TestERC20 other = new TestERC20("Other", "OTH", address(this));
+    other.mint(address(sipa), AMOUNT_6DEC);
+    MintableToken(address(DAI)).mint(address(sipa), 100e18);
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__TokenNotListed.selector, address(other)));
+    sipa.sweep(address(other), relayer, _intent(), "");
+    assertEq(threePool.callCount(), 0);
+    assertEq(other.balanceOf(address(sipa)), AMOUNT_6DEC);
+    assertEq(DAI.balanceOf(address(sipa)), 100e18, "the stray token must not bridge the DAI in the SIPA");
+    assertEq(daiPortal.escrowed(), 0);
+  }
+
+  function test_onMainnetAUsdcRowIsBypassedByTheSwap() public {
+    MockDepositPortal usdcPortal = _listUsdc();
+    DepositSIPA sipa = _sipa();
+    MintableToken(address(USDC)).mint(address(sipa), AMOUNT_6DEC);
+
+    sipa.sweep(address(USDC), relayer, _intent(), "");
+
+    assertEq(daiPortal.escrowed(), AMOUNT_6DEC * STABLE_TO_DAI_DECIMAL_SCALE - DEPOSIT_SWEEP_TIP);
+    assertEq(usdcPortal.escrowed(), 0);
+    assertEq(threePool.callCount(), 1);
+  }
+
+  function test_offMainnetUsdcWithoutARowIsNotSwapped() public {
+    vm.chainId(31_337);
     DepositSIPA sipa = _sipa();
     MintableToken(address(USDC)).mint(address(sipa), AMOUNT_6DEC);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__TokenNotListed.selector, address(USDC)));
     sipa.sweep(address(USDC), relayer, _intent(), "");
-
-    assertEq(threePool.callCount(), 0, "a deposit never swaps");
+    assertEq(threePool.callCount(), 0);
     assertEq(USDC.balanceOf(address(sipa)), AMOUNT_6DEC);
-    assertEq(daiPortal.escrowed(), 0);
   }
 
-  function test_aStableWithARowGoesToItsOwnPortal() public {
-    MockDepositPortal usdcPortal = new MockDepositPortal(USDC, ROLLUP_VERSION);
-    IForwardingTable.IntentFees[] memory intents = new IForwardingTable.IntentFees[](1);
-    intents[0] =
-      IForwardingTable.IntentFees({intent: SIPABase.Intent.Deposit, beneficiaryFee: 0, sweepTip: USDC_SWEEP_TIP});
-    table.setRow(address(USDC), IOxidePortal(address(usdcPortal)), intents);
+  function test_offMainnetAUsdcRowTakesTheDirectPath() public {
+    vm.chainId(31_337);
+    MockDepositPortal usdcPortal = _listUsdc();
     DepositSIPA sipa = _sipa();
     MintableToken(address(USDC)).mint(address(sipa), AMOUNT_6DEC);
 
@@ -580,6 +661,14 @@ contract DepositSIPAStableTokenTest is Test {
     assertEq(USDC.balanceOf(relayer), USDC_SWEEP_TIP);
     assertEq(daiPortal.escrowed(), 0);
     assertEq(threePool.callCount(), 0);
+  }
+
+  function _listUsdc() internal returns (MockDepositPortal usdcPortal) {
+    usdcPortal = new MockDepositPortal(USDC, ROLLUP_VERSION);
+    IForwardingTable.IntentFees[] memory intents = new IForwardingTable.IntentFees[](1);
+    intents[0] =
+      IForwardingTable.IntentFees({intent: SIPABase.Intent.Deposit, beneficiaryFee: 0, sweepTip: USDC_SWEEP_TIP});
+    table.setRow(address(USDC), IOxidePortal(address(usdcPortal)), intents);
   }
 
   function _intent() internal pure returns (bytes memory) {
