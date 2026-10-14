@@ -14,10 +14,10 @@
   "dependencies": {
     "@aztec-foundation/bb.js": "6.0.0-rc.6",
     "@aztec-foundation/noir-noir_js": "6.0.0-rc.6",
-    "@aztec-labs/aztec.js": "6.0.0-nightly.20261013",
-    "@aztec-labs/constants": "6.0.0-nightly.20261013",
-    "@aztec-labs/foundation": "6.0.0-nightly.20261013",
-    "@aztec-labs/stdlib": "6.0.0-nightly.20261013",
+    "@aztec-labs/aztec.js": "6.0.0-nightly.20261014",
+    "@aztec-labs/constants": "6.0.0-nightly.20261014",
+    "@aztec-labs/foundation": "6.0.0-nightly.20261014",
+    "@aztec-labs/stdlib": "6.0.0-nightly.20261014",
     "@oxide/oxide-lib": "workspace:^"
   },
   "devDependencies": {
