@@ -4,6 +4,8 @@
 #
 # Usage: migration/test.sh [<source id>[,<source id>...]]
 #
+# To run only some read paths of the frozen chain, set OXIDE_MIGRATION_READ_PATHS, for example to `snapshot`.
+#
 # Run ./bootstrap.sh once before, as for any e2e suite. The suite takes each pinned source artifact from
 # ~/.cache/oxide-migration/<sha256>.tar.zst, or fetches it from the artifactBaseUrl of the source list, and checks its
 # digest. The release is private, so an unauthenticated fetch fails. Download each artifact into the cache first:

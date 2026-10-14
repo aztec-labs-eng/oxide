@@ -1,7 +1,7 @@
 // The scenarios that the migration tests require of every source. The list comes from the source entry alone (its
 // kind and its portals), never from what a runner reports or what a scenario produces, so a scenario that does not run
 // fails the migration tests instead of shrinking them.
-import type { MigrationKind, RecoveryKind } from './protocol.js';
+import type { MigrationKind, ReadPath, RecoveryKind } from './protocol.js';
 import type { SourceEntry } from './source_list.js';
 
 /** One recovery of one portal's funds, from seed to a spend of the recovered funds on the destination. */
@@ -23,11 +23,43 @@ export interface RequiredScenario {
   sipa?: 'update-metadata';
   /** Run the scenario only for the source's first portal. */
   firstPortalOnly?: boolean;
+  /** The read paths that run this scenario. All of them when it is not set. */
+  readPaths?: readonly ReadPath[];
 }
 
 /** How many notes hold the amount of `scenario`. One unless the scenario names a count. */
 export function noteCount(scenario: Pick<RequiredScenario, 'notes'>): number {
   return scenario.notes ?? 1;
+}
+
+/**
+ * The read paths of the frozen chain that the migration tests run for every source, each in its own run. The live
+ * node is the launch path, so it runs every scenario for every portal. The snapshot run checks the second read path
+ * with only the first portal.
+ */
+export const READ_PATH_RUNS: readonly { readFrom: ReadPath; portals: 'all' | 'first' }[] = [
+  { readFrom: 'live-node', portals: 'all' },
+  { readFrom: 'snapshot', portals: 'first' },
+];
+
+/**
+ * The read paths that a run tests. With no filter, a run tests every read path. A filter is for local runs and CI
+ * shards. A read path that the migration tests do not have fails, so a typo never turns into a run that tests nothing.
+ */
+export function selectReadPathRuns(filter: string | undefined): typeof READ_PATH_RUNS {
+  if (filter === undefined || filter === '') {
+    return READ_PATH_RUNS;
+  }
+  const readPaths = filter.split(',').map(readFrom => readFrom.trim());
+  return readPaths.map(readFrom => {
+    const run = READ_PATH_RUNS.find(r => r.readFrom === readFrom);
+    if (!run) {
+      throw new Error(
+        `The migration tests have no read path ${readFrom}. They have: ${READ_PATH_RUNS.map(r => r.readFrom).join(', ')}`,
+      );
+    }
+    return run;
+  });
 }
 
 /**
@@ -52,6 +84,7 @@ export const RECOVERIES: RecoveryCatalog = {
       relayerTip: 24n * E18,
       notes: 11,
       firstPortalOnly: true,
+      readPaths: ['live-node'],
     },
     { name: 'frozen-deposit', recovery: 'frozen-deposit', amount: 1_200n * E18, relayerTip: 21n * E18 },
     { name: 'unprocessed-deposit', recovery: 'unprocessed-deposit', amount: 900n * E18, relayerTip: 22n * E18 },
@@ -64,21 +97,29 @@ export const RECOVERIES: RecoveryCatalog = {
       notes: 1,
       sipa: 'update-metadata',
       firstPortalOnly: true,
+      readPaths: ['live-node'],
     },
   ],
   'intra-rollup': [],
 };
 
-/** Every catalog row for each portal of `source`. The catalog is a parameter only for tests. */
+/**
+ * The catalog rows of `readFrom` for the portals that its run covers. The catalog is a parameter only for tests.
+ */
 export function requiredScenarios(
   source: Pick<SourceEntry, 'kind' | 'portals'>,
+  readFrom: ReadPath,
   catalog: RecoveryCatalog = RECOVERIES,
 ): RequiredScenario[] {
-  const recoveries = catalog[source.kind];
+  const recoveries = catalog[source.kind].filter(r => r.readPaths?.includes(readFrom) ?? true);
   if (recoveries.length === 0) {
-    throw new Error(`The migration tests define no required scenarios for ${source.kind} sources yet`);
+    throw new Error(
+      `The migration tests define no required scenarios for ${source.kind} sources that read from ${readFrom}`,
+    );
   }
-  return source.portals.flatMap(portal =>
+  const run = READ_PATH_RUNS.find(r => r.readFrom === readFrom)!;
+  const portals = run.portals === 'all' ? source.portals : source.portals.slice(0, 1);
+  return portals.flatMap(portal =>
     recoveries
       .filter(r => !r.firstPortalOnly || portal === source.portals[0])
       .map(({ name, ...r }) => ({ id: `${portal}-${name}`, portal, ...r })),
