@@ -18,6 +18,10 @@ const SERVICES = [
   [/^\/aws\/apigateway\/oxide-resolver-/, 'oxide-resolver-api', undefined],
 ];
 
+// ECS Container Insights writes performance EMF documents to these groups. They are metrics, not logs, and the
+// account policy cannot exclude them because it accepts only exact names.
+const SKIPPED_PREFIXES = ['/aws/ecs/containerinsights/'];
+
 // Pino level numbers, including the @aztec/foundation `verbose` level, as OTLP severities.
 const SEVERITIES = {
   10: [1, 'TRACE'],
@@ -74,6 +78,7 @@ export function createHandler({ url, fetch = globalThis.fetch, timeoutMs = 10_00
     const batch = JSON.parse(gunzipSync(Buffer.from(event.awslogs.data, 'base64')).toString('utf8'));
     // CloudWatch Logs sends a control message to check that the destination is reachable.
     if (batch.messageType !== 'DATA_MESSAGE') return;
+    if (SKIPPED_PREFIXES.some(prefix => batch.logGroup.startsWith(prefix))) return;
     const response = await fetch(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

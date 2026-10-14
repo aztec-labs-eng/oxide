@@ -82,6 +82,14 @@ test('log forwarder ignores control messages', async () => {
   assert.equal(requests.length, 0);
 });
 
+test('log forwarder skips Container Insights performance documents', async () => {
+  const { requests, fetch } = recorder();
+  const logGroup = '/aws/ecs/containerinsights/oxide-tee-dev-main-fleet/performance';
+  const batch = { messageType: 'DATA_MESSAGE', logGroup, logStream: 's', logEvents: [{ id: '1', timestamp: 1, message: '{}' }] };
+  await createHandler({ url: 'http://collector', fetch })(event(batch));
+  assert.equal(requests.length, 0);
+});
+
 test('log forwarder throws when the collector rejects the batch', async () => {
   const { fetch } = recorder(503);
   const handler = createHandler({ url: 'http://collector', fetch });

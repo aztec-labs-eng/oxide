@@ -28,6 +28,8 @@ The policy does not forward these log groups:
 - The collector's process log group. When the global destination is down, the collector writes export errors, and these errors would go back into the collector.
 - The collector's two EMF log groups. They contain metric documents, not logs.
 
+The forwarder also drops the batches of the ECS Container Insights log groups (`/aws/ecs/containerinsights/`). They also contain metric documents, and the policy cannot exclude them because their names include the TEE fleet ID.
+
 Log delivery is best effort and at least once. When the collector refuses a batch, the forwarder fails and Lambda retries it, so Grafana can show a log line two times. A long outage of the collector or of the global destination can lose copies; CloudWatch keeps the record. Logs and metrics share one collector task and its memory limit, so a large log burst can also delay metrics. The CloudWatch heartbeat does not verify log delivery.
 
 The TEE host software and the enclave do not write to CloudWatch, so their logs are not forwarded. Each TEE host pool has a host log group, but no process writes to it now. If a later change writes TEE host logs to CloudWatch, the policy also forwards them.
