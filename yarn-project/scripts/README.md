@@ -8,7 +8,6 @@ Every L2 tx is paid by its sender from that account's own fee-juice balance, bri
 ## Prerequisites
 
 - A built workspace (`bootstrap.sh` at the repo root)
-- AWS credentials for the target env (SSO profile) — the deploy reads/writes `/oxide/<deployment-env>/…` SSM
 - A Sepolia RPC endpoint and a funded Sepolia EOA for the manual ops. `deploy:gen-eth-key` will mint one
   for you; top it up via a faucet (~0.1 ETH is plenty).
 - `cp .env.example .env` and fill in as you go. The ops scripts read their config from `.env`.
@@ -48,13 +47,11 @@ yarn workspace @oxide/scripts deploy:create-l2-account bob
 
 ## 3. Mint + deposit (L1 → L2)
 
-The stealth-deposit path: register the alias's name, then deposit to it. The deposit resolves
+The stealth-deposit path: deposit to a registered name. The deposit resolves
 the name to a fresh SIPA via CCIP-read, mints TST on Sepolia and transfers it there, and waits
 for a relayer to sweep it into the portal (the `Sweep` event carries the L1→L2 inbox leaf).
 
 ```bash
-yarn workspace @oxide/scripts ops:register-name --deployment-env dev --alias alice
-# → prints the registered name, e.g. alice.oxidedev.eth
 yarn workspace @oxide/scripts ops:mint-and-deposit alice.oxidedev.eth 1000
 yarn workspace @oxide/scripts ops:balance-of alice
 # → alice (0x…): 1000  (after the swept deposit's L1→L2 message lands — testnet: minutes)
@@ -89,7 +86,6 @@ After finalize, `<l1-recipient>` is up 100 TST on Sepolia.
 
 ## Layout
 
-- `src/deploy/` — one-shot setup scripts (account creation, env-key generation) and, under
-  `desired/`, the deployment-spec readers `ops:register-name` / `ops:upgrade-account` use.
+- `src/deploy/` — one-shot setup scripts (account creation, env-key generation).
 - `src/ops/` — the lifecycle ops above (`deposit-only`, `mint-and-deposit`, `transfer`,
   `balance-of`, `withdraw-initiate`, `withdraw-finalize`, `fund-l2-account`).
