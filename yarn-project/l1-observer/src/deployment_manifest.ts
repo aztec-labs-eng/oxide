@@ -20,9 +20,9 @@ export interface Deployment {
   label: string;
   chainId: string;
   token: Address;
-  sipaFactory: Address;
-  accountFactory: Address;
-  nameRegistry: Address;
+  sipaFactory?: Address;
+  accountFactory?: Address;
+  nameRegistry?: Address;
   depositSubsidy: Address;
   withdrawalSubsidy: Address;
   proverSubsidy: Address;
@@ -35,6 +35,10 @@ export interface Deployment {
 export type PortalTokens = Map<Address, Address>;
 
 type DeploymentAddressField = {
+  [K in keyof Deployment]-?: NonNullable<Deployment[K]> extends Address ? K : never;
+}[keyof Deployment];
+
+type RequiredAddressField = {
   [K in keyof Deployment]-?: Deployment[K] extends Address ? K : never;
 }[keyof Deployment];
 
@@ -126,12 +130,12 @@ export function manifestChainId(manifest: DeploymentManifest): number {
   return chainId;
 }
 
-export function singleAddress(manifest: DeploymentManifest, field: DeploymentAddressField): Address {
+export function singleAddress(manifest: DeploymentManifest, field: RequiredAddressField): Address {
   return agreedValue(manifest, field);
 }
 
 export function distinctAddresses(manifest: DeploymentManifest, field: DeploymentAddressField): Address[] {
-  const addresses = new Set(manifest.deployments.map(deployment => deployment[field]));
+  const addresses = new Set(manifest.deployments.flatMap(deployment => deployment[field] ?? []));
   addresses.delete(ZERO_ADDRESS);
   return [...addresses];
 }
@@ -166,9 +170,9 @@ function parseDeployment(value: unknown, where: string): Deployment {
     label: stringField(entry, 'label', where),
     chainId: stringField(entry, 'chainId', where),
     token: contractField(entry, 'token', where),
-    sipaFactory: contractField(entry, 'sipaFactory', where),
-    accountFactory: contractField(entry, 'accountFactory', where),
-    nameRegistry: contractField(entry, 'nameRegistry', where),
+    sipaFactory: optionalContractField(entry, 'sipaFactory', where),
+    accountFactory: optionalContractField(entry, 'accountFactory', where),
+    nameRegistry: optionalContractField(entry, 'nameRegistry', where),
     depositSubsidy: blankAddress(entry.depositSubsidy) ? ZERO_ADDRESS : addressField(entry, 'depositSubsidy', where),
     withdrawalSubsidy: addressField(entry, 'withdrawalSubsidy', where),
     proverSubsidy:
@@ -212,6 +216,10 @@ function contractField(entry: Record<string, unknown>, name: string, where: stri
     throw new Error(`${where}.${name} is the zero address`);
   }
   return address;
+}
+
+function optionalContractField(entry: Record<string, unknown>, name: string, where: string): Address | undefined {
+  return entry[name] === undefined ? undefined : contractField(entry, name, where);
 }
 
 function blankAddress(value: unknown): boolean {

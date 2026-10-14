@@ -152,7 +152,7 @@ The seeder writes settings to SSM and secrets to Secrets Manager. It keeps
 existing values, so it is safe to rerun. Any input can also come from a file:
 set `<NAME>_FILE=<path>` instead of `<NAME>`.
 
-First the secrets. Supply the three inputs; the seeder generates the rest and
+First the secrets. Supply the four inputs; the seeder generates the rest and
 prints their addresses:
 
 ```sh
@@ -160,6 +160,7 @@ export AWS_PROFILE=<aws-cli-profile>
 
 export L1_RPC_URL=<url>                 # L1 RPC for deployments and services
 export L1_VERIFICATION_RPC_URL=<url>    # a second RPC on the same chain, to verify deployments
+export L1_METRICS_RPC_URL=<url>         # L1 RPC for the L1 observer
 export AZTEC_NODE_API_KEY=<key>         # sent to the Aztec node as x-api-key
 
 corepack yarn deploy seed_aws_params <environment> --secrets-only
@@ -262,12 +263,31 @@ already exists. Check it has required reviewers and the gate is on:
 gh variable list --env operator-review    # expect OXIDE_OPERATOR_REVIEW_GATE=enabled
 ```
 
-## 10. Subscribe to alerts
+## 10. Send alerts to Grafana OnCall
+
+Every alarm sends to the SNS topic `oxide-<environment>-alerts`. The topic has no subscriber until you give it the URL of a Grafana OnCall "Amazon SNS" integration. Seed the URL, then apply the root again:
 
 ```sh
-aws sns subscribe --protocol email --notification-endpoint <email> \
-  --topic-arn "$(infra/root/scripts/root_terraform.sh <environment> output -raw alerts_topic_arn)"
+ALERTS_ONCALL_SNS_URL=<oncall-integration-url> \
+  corepack yarn deploy seed_aws_params <environment> --secrets-only
+infra/root/scripts/root_terraform.sh <environment> plan -out=/tmp/<environment>-root.tfplan
+infra/root/scripts/root_terraform.sh <environment> apply /tmp/<environment>-root.tfplan
 ```
+
+The seeder writes only into a secret container that the root created. If the environment existed before `ALERTS_ONCALL_SNS_URL` was added, apply the root once before you seed the URL.
+
+To change the URL, add `--rotate ALERTS_ONCALL_SNS_URL` to the seed command. Keep the URL secret: anyone who has it can open alerts. Do not put it in git or in the profile.
+
+Check that alerts arrive and resolve:
+
+```sh
+topic=$(infra/root/scripts/root_terraform.sh <environment> output -raw alerts_topic_arn)
+aws sns list-subscriptions-by-topic --topic-arn "$topic"   # SubscriptionArn is not PendingConfirmation
+aws cloudwatch set-alarm-state --alarm-name <alarm> --state-value ALARM --state-reason test
+aws cloudwatch set-alarm-state --alarm-name <alarm> --state-value OK --state-reason test
+```
+
+The `ALARM` command opens an alert group in OnCall. The `OK` command resolves it.
 
 ## Optional: public TEE registry
 

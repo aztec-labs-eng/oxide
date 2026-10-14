@@ -244,6 +244,27 @@ describe('parseManifest', () => {
     expect(distinctAddresses(manifest, 'depositSubsidy')).toEqual([DEPOSIT_SUBSIDY]);
   });
 
+  it('accepts a bridge-only entry without the account and name contracts', () => {
+    const bridge = entry({ portal: PORTAL_B, label: 'v2' });
+    delete bridge.sipaFactory;
+    delete bridge.accountFactory;
+    delete bridge.nameRegistry;
+    delete bridge.depositSubsidy;
+
+    const manifest = parseManifest(MANIFEST_URL, manifestDocument([entry({ portal: PORTAL_A }), bridge]));
+
+    expect(manifest.deployments[1]).toMatchObject({
+      sipaFactory: undefined,
+      accountFactory: undefined,
+      nameRegistry: undefined,
+      depositSubsidy: ZERO_ADDRESS,
+    });
+    expect(distinctAddresses(manifest, 'sipaFactory')).toEqual([SIPA_FACTORY]);
+    expect(distinctAddresses(manifest, 'accountFactory')).toEqual([ACCOUNT_FACTORY]);
+    expect(distinctAddresses(manifest, 'nameRegistry')).toEqual([NAME_REGISTRY]);
+    expect(distinctAddresses(manifest, 'depositSubsidy')).toEqual([DEPOSIT_SUBSIDY]);
+  });
+
   it('accepts the zero address for a subsidy contract or FPC funder', () => {
     const manifest = parseManifest(
       MANIFEST_URL,
@@ -267,7 +288,10 @@ describe('parseManifest', () => {
 describe('manifest handles', () => {
   const manifest = parseManifest(
     MANIFEST_URL,
-    manifestDocument([entry({ portal: PORTAL_A }), entry({ portal: PORTAL_B, label: 'v2', nameRegistry: REGISTRY_B })]),
+    manifestDocument([
+      entry({ portal: PORTAL_A }),
+      entry({ portal: PORTAL_B, label: 'v2', nameRegistry: REGISTRY_B, withdrawalSubsidy: OTHER }),
+    ]),
   );
 
   it('lists the portal of every entry', () => {
@@ -285,8 +309,8 @@ describe('manifest handles', () => {
   });
 
   it('rejects a handle the entries disagree on', () => {
-    expect(() => singleAddress(manifest, 'nameRegistry')).toThrow(
-      `disagree on nameRegistry: ${PORTAL_A} has ${NAME_REGISTRY}, ${PORTAL_B} has ${REGISTRY_B}`,
+    expect(() => singleAddress(manifest, 'withdrawalSubsidy')).toThrow(
+      `disagree on withdrawalSubsidy: ${PORTAL_A} has ${WITHDRAWAL_SUBSIDY}, ${PORTAL_B} has ${OTHER}`,
     );
   });
 });

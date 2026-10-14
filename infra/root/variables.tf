@@ -49,3 +49,15 @@ variable "tee_host_bake_revision" {
     error_message = "The TEE host bake revision must be a positive integer."
   }
 }
+
+variable "alerts_oncall_sns_url" {
+  type        = string
+  description = "Grafana OnCall Amazon SNS integration URL that receives the alerts topic; empty means no subscriber. root_terraform.sh loads it from ALERTS_ONCALL_SNS_URL."
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = var.alerts_oncall_sns_url == "" || startswith(var.alerts_oncall_sns_url, "https://")
+    error_message = "alerts_oncall_sns_url must be empty or an https:// URL."
+  }
+}

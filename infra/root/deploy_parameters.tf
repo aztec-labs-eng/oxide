@@ -9,6 +9,7 @@ locals {
     IMAGE_BUILD_CACHE_REPOSITORY = aws_ecr_repository.build_cache.repository_url
     TEE_REGISTRAR_ECR_REPOSITORY = aws_ecr_repository.tee_service["registrar"].repository_url
     TEE_ROUTER_ECR_REPOSITORY    = aws_ecr_repository.tee_service["router"].repository_url
+    L1_OBSERVER_ECR_REPOSITORY   = aws_ecr_repository.l1_observer.repository_url
     ALERTS_TOPIC_ARN             = aws_sns_topic.alerts.arn
   }
 }
