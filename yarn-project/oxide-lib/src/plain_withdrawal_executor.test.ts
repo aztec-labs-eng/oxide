@@ -6,7 +6,7 @@ import {
   decodePlainWithdrawalPayload,
   encodePlainWithdrawalPayload,
   plainWithdrawalNetAmount,
-} from './plain_withdrawal.js';
+} from './plain_withdrawal_executor.js';
 
 describe('plain withdrawal codec', () => {
   const recipient = EthAddress.fromString('0x0000000000000000000000000000000000000001');

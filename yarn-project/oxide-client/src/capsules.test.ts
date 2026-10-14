@@ -4,7 +4,7 @@ import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
-import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
+import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 import { chunkRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
 

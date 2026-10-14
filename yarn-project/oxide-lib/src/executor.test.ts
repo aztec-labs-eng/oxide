@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { decodeExecutorRelayerPayload, encodeExecutorRelayerPayload } from './executor.js';
+import { decodeExecutorRelayerPayload, encodeExecutorRelayerPayload, withdrawalExecutionAmount } from './executor.js';
 
 describe('executor relayer payload', () => {
   const payload = { tipRecipient: EthAddress.fromString('0x1111111111111111111111111111111111111111') };
@@ -19,5 +19,16 @@ describe('executor relayer payload', () => {
     const dirty = Buffer.from(vector);
     dirty[0] = 1;
     expect(() => decodeExecutorRelayerPayload(dirty)).toThrow(/padding/);
+  });
+});
+
+describe('withdrawal execution amount', () => {
+  it('subtracts the prover tip from the amount', () => {
+    expect(withdrawalExecutionAmount(100n, 10n)).toBe(90n);
+    expect(withdrawalExecutionAmount(100n, 100n)).toBe(0n);
+  });
+
+  it('rejects a prover tip above the amount', () => {
+    expect(() => withdrawalExecutionAmount(10n, 11n)).toThrow(/prover tip/);
   });
 });

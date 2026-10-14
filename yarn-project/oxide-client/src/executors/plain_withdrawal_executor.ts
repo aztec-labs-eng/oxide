@@ -2,7 +2,7 @@ import type { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import type { Fr } from '@aztec-labs/aztec.js/fields';
 
 import { PlainWithdrawalExecutorAbi } from '@oxide/l1-contracts/artifacts.js';
-import { assertPlainWithdrawalTip, encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
+import { assertPlainWithdrawalTip, encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 
 import type { PublicClient } from 'viem';
 

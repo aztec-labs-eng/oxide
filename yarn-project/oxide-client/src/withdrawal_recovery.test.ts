@@ -11,7 +11,7 @@ import { TxEffect, TxHash } from '@aztec-labs/stdlib/tx';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
 import { TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG } from '@oxide/oxide-lib/oxide_constants.gen.js';
-import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
+import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import { type WithdrawalFinalizationData, toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 import { chunkRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';

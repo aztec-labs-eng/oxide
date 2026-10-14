@@ -3,7 +3,7 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 
 import { fakeBroadcaster } from '@oxide/oxide-client/withdraw_escrows/test_helpers.js';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
+import { decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
 import { describe, expect, it } from '@jest/globals';
