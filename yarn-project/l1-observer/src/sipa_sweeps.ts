@@ -148,6 +148,10 @@ function broadcastTargets(
       log.info(`entry ${deployment.label} has no l2Broadcaster; the SIPA sweep check skips it`);
       continue;
     }
+    if (deployment.sipaFactory === undefined) {
+      log.info(`entry ${deployment.label} has no sipaFactory; the SIPA sweep check skips it`);
+      continue;
+    }
     if (node === undefined) {
       continue;
     }

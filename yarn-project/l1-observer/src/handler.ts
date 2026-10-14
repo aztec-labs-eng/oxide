@@ -135,7 +135,8 @@ function runNodesCheck(manifest: DeploymentManifest, env: NodeJS.ProcessEnv): Pr
       connectManifestNodes(manifest, {
         ssm,
         secrets: secretsManager,
-        versionsParameterPrefix: requiredEnv(env, 'OXIDE_L1_OBSERVER_VERSIONS_PARAMETER_PREFIX'),
+        deployParameterPrefix: requiredEnv(env, 'OXIDE_L1_OBSERVER_DEPLOY_PARAMETER_PREFIX'),
+        apiKeySecretId: requiredEnv(env, 'OXIDE_L1_OBSERVER_AZTEC_NODE_API_KEY_SECRET_ID'),
       }),
     NODES_TIMEOUT_MS,
   );
