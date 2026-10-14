@@ -13,8 +13,7 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
-import {IWithdrawalSubsidy} from "@periphery/interfaces/IWithdrawalSubsidy.sol";
-import {WithdrawalSubsidy} from "@periphery/WithdrawalSubsidy.sol";
+import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {SkyWithdrawalExecutor} from "@periphery/experiments/sky/SkyWithdrawalExecutor.sol";
 import {SkyEscrowFactory} from "@periphery/experiments/sky/SkyEscrowFactory.sol";
 import {SkyRoute} from "@periphery/experiments/sky/SkyTypes.sol";
@@ -113,7 +112,7 @@ abstract contract SkyHelpers is OxidePortalBase {
     args = IOxidePortal.RefundFrozenNotesArgs({
       executor: _executor,
       userPayload: _userPayload,
-      relayerPayload: abi.encode(address(0), address(0)),
+      relayerPayload: abi.encode(address(0)),
       amount: _amount,
       nullifiers: nullifiers,
       proof: hex"c0ffee",
@@ -133,7 +132,7 @@ abstract contract SkyTestBase is SkyHelpers {
 
   OxidePortal internal sUsdsPortal;
   SkyWithdrawalExecutor internal skyExecutor;
-  WithdrawalSubsidy internal skySubsidy;
+  PlainWithdrawalSubsidy internal skySubsidy;
   SkyEscrowFactory internal escrowFactory;
 
   function setUp() public virtual override {
@@ -151,8 +150,8 @@ abstract contract SkyTestBase is SkyHelpers {
 
     sUsdsPortal = _newPortal(address(sUsds), SUSDS_L2_TOKEN);
 
-    skyExecutor = new SkyWithdrawalExecutor(sUsdsPortal, _skyRoute());
-    skySubsidy = new WithdrawalSubsidy(OWNER, address(portal), address(skyExecutor), ethUsdFeed);
+    skyExecutor = new SkyWithdrawalExecutor(sUsdsPortal, _skyRoute(), OWNER, ethUsdFeed);
+    skySubsidy = skyExecutor.SUBSIDY();
     escrowFactory = new SkyEscrowFactory(_skyRoute(), portal, sUsdsPortal, skyExecutor);
   }
 
@@ -193,30 +192,13 @@ abstract contract SkyTestBase is SkyHelpers {
     vm.startPrank(OWNER);
     for (uint256 flow = 0; flow < 4; flow++) {
       skySubsidy.setFlowPricing(
-        IExecutor.Flow(flow), WithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: _maxSubsidy})
+        IExecutor.Flow(flow), PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: _maxSubsidy})
       );
     }
     vm.stopPrank();
     dai.mint(address(skySubsidy), 100 * _maxSubsidy);
     vm.fee(10 gwei);
     vm.txGasPrice(10 gwei);
-  }
-}
-
-contract RecordingWithdrawalSubsidy is IWithdrawalSubsidy {
-  IExecutor.Flow public lastFlow;
-  address public lastTipRecipient;
-  uint256 public calls;
-
-  function paySubsidy(IExecutor.Flow _flow, address _tipRecipient)
-    external
-    override(IWithdrawalSubsidy)
-    returns (uint256)
-  {
-    lastFlow = _flow;
-    lastTipRecipient = _tipRecipient;
-    calls++;
-    return 0;
   }
 }
 

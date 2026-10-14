@@ -7,14 +7,12 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@oz/token/ERC20/extensions/IERC20Metadata.sol";
 import {Math} from "@oz/utils/math/Math.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
-import {IWithdrawalSubsidy} from "./interfaces/IWithdrawalSubsidy.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
-import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
-contract WithdrawalSubsidy is IWithdrawalSubsidy, Ownable {
+contract PlainWithdrawalSubsidy is Ownable {
   using SafeERC20 for IERC20;
 
   struct FlowPricing {
@@ -31,20 +29,19 @@ contract WithdrawalSubsidy is IWithdrawalSubsidy, Ownable {
 
   uint8 internal constant MAX_FEED_DECIMALS = 77;
 
-  uint256 public constant WITHDRAWAL_TX_GAS = 126_000;
+  uint256 public constant WITHDRAWAL_TX_GAS = 125_000;
   uint256 public constant FROZEN_NOTES_REFUND_TX_GAS = 2_350_000;
   uint256 public constant FROZEN_DEPOSIT_REFUND_TX_GAS = 2_245_000;
   uint256 public constant UNPROCESSED_DEPOSIT_REFUND_TX_GAS = 2_270_000;
 
   mapping(IExecutor.Flow flow => FlowPricing pricing) public $flowPricing;
 
-  constructor(address _owner, address _portal, address _executor, AggregatorV3Interface _priceFeed) Ownable(_owner) {
-    require(address(_priceFeed).code.length > 0, Errors.WithdrawalSubsidy__FeedWithoutCode());
-    require(_executor != address(0), Errors.WithdrawalSubsidy__ZeroExecutor());
+  constructor(address _owner, IERC20 _token, address _executor, AggregatorV3Interface _priceFeed) Ownable(_owner) {
+    require(address(_priceFeed).code.length > 0, Errors.PlainWithdrawalSubsidy__FeedWithoutCode());
+    require(_executor != address(0), Errors.PlainWithdrawalSubsidy__ZeroExecutor());
     EXECUTOR = _executor;
-    IERC20 token = IOxidePortal(_portal).UNDERLYING();
-    TOKEN = token;
-    TOKEN_DECIMALS = IERC20Metadata(address(token)).decimals();
+    TOKEN = _token;
+    TOKEN_DECIMALS = IERC20Metadata(address(_token)).decimals();
     PRICE_FEED = _priceFeed;
   }
 
@@ -52,13 +49,9 @@ contract WithdrawalSubsidy is IWithdrawalSubsidy, Ownable {
     $flowPricing[_flow] = _pricing;
   }
 
-  function paySubsidy(IExecutor.Flow _flow, address _tipRecipient)
-    external
-    override(IWithdrawalSubsidy)
-    returns (uint256 subsidy)
-  {
-    require(msg.sender == EXECUTOR, Errors.WithdrawalSubsidy__UnauthorizedExecutor());
-    require(_tipRecipient != address(0), Errors.WithdrawalSubsidy__ZeroTipRecipient());
+  function paySubsidy(IExecutor.Flow _flow, address _tipRecipient) external returns (uint256 subsidy) {
+    require(msg.sender == EXECUTOR, Errors.PlainWithdrawalSubsidy__UnauthorizedExecutor());
+    require(_tipRecipient != address(0), Errors.PlainWithdrawalSubsidy__ZeroTipRecipient());
 
     subsidy = quoteSubsidy(_flow);
     if (subsidy > 0) {

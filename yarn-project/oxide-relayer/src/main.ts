@@ -215,7 +215,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
             withdrawalSigner,
             publicConfig.plainWithdrawalExecutor,
             publicConfig.operationExecutor,
-            publicConfig.withdrawalSubsidy,
           ),
           predicate: config.predicate,
           logScanWindow: config.logScanWindow,

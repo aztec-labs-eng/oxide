@@ -5,6 +5,7 @@ import {console2} from "forge-std/console2.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
+import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
@@ -62,15 +63,16 @@ contract SkyEscrowTest is SkyTestBase {
   }
 
   function test_GivenAnExecutorOfAnotherPortal_WhenTheFactoryIsBuilt_ThenReverts() external {
-    SkyWithdrawalExecutor other = new SkyWithdrawalExecutor(_newPortal(address(sUsds), SUSDS_L2_TOKEN), _skyRoute());
+    SkyWithdrawalExecutor other =
+      new SkyWithdrawalExecutor(_newPortal(address(sUsds), SUSDS_L2_TOKEN), _skyRoute(), OWNER, ethUsdFeed);
     vm.expectRevert(SkyErrors.SkyEscrow__ExecutorPortalMismatch.selector);
     new SkyEscrowFactory(_skyRoute(), portal, sUsdsPortal, other);
   }
 
   function test_GivenAnExecutorThatPaysAnotherToken_WhenTheFactoryIsBuilt_ThenReverts() external {
     SkyRoute memory otherRoute = _skyRoute();
-    otherRoute.dai = IERC20(makeAddr("otherDai"));
-    SkyWithdrawalExecutor other = new SkyWithdrawalExecutor(sUsdsPortal, otherRoute);
+    otherRoute.dai = new TestERC20("Other DAI", "ODAI", address(this));
+    SkyWithdrawalExecutor other = new SkyWithdrawalExecutor(sUsdsPortal, otherRoute, OWNER, ethUsdFeed);
     vm.expectRevert(SkyErrors.SkyEscrow__ExecutorAssetMismatch.selector);
     new SkyEscrowFactory(_skyRoute(), portal, sUsdsPortal, other);
   }
@@ -84,7 +86,7 @@ contract SkyEscrowTest is SkyTestBase {
     dai.mint(address(portal), amount);
 
     vm.prank(RELAYER);
-    portal.withdraw(_daiWithdrawArgs(amount, abi.encode(escrow, releaseTip), abi.encode(RELAYER, address(0))));
+    portal.withdraw(_daiWithdrawArgs(amount, abi.encode(escrow, releaseTip), abi.encode(RELAYER)));
 
     uint256 escrowed = amount - releaseTip;
     assertEq(dai.balanceOf(escrow), escrowed, "the release pays the escrow in dai");
@@ -116,7 +118,7 @@ contract SkyEscrowTest is SkyTestBase {
     _fundSUsdsPortal(shares);
 
     vm.prank(RELAYER);
-    sUsdsPortal.withdraw(_skyWithdrawArgs(shares, abi.encode(escrow, releaseTip), abi.encode(RELAYER, address(0))));
+    sUsdsPortal.withdraw(_skyWithdrawArgs(shares, abi.encode(escrow, releaseTip), abi.encode(RELAYER)));
 
     uint256 escrowed = 100e18 - releaseTip;
     assertEq(dai.balanceOf(escrow), escrowed, "the Sky executor pays the escrow in dai");
@@ -330,7 +332,7 @@ contract SkyEscrowTest is SkyTestBase {
 
     _fundSUsdsPortal(10e18);
     IOxidePortal.WithdrawArgs memory withdrawal =
-      _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encode(address(0), address(0)));
+      _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encode(address(0)));
     vm.expectRevert(EscrowBase.EscrowBase__InvalidSignature.selector);
     escrow.withdrawInShares(withdrawal, RECOVERY_SALT, escrowOwner, signature, REQUEST_NONCE, deadline);
   }
@@ -362,7 +364,7 @@ contract SkyEscrowTest is SkyTestBase {
     SkyEscrow escrow = SkyEscrow(escrowFactory.deploy(args));
     _fundSUsdsPortal(10e18);
     IOxidePortal.WithdrawArgs memory withdrawal =
-      _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encode(address(0), address(0)));
+      _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encode(address(0)));
     uint256 deadline = block.timestamp + 1 hours;
     bytes memory signature =
       _eoaSign(OWNER_KEY, _recoverERC20Digest(address(escrow), target, address(sUsds), REQUEST_NONCE, deadline));
@@ -375,7 +377,7 @@ contract SkyEscrowTest is SkyTestBase {
     SkyEscrow escrow = SkyEscrow(escrowFactory.deploy(_args(1)));
     _fundSUsdsPortal(10e18);
     IOxidePortal.WithdrawArgs memory withdrawal =
-      _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encode(address(0), address(0)));
+      _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encode(address(0)));
     uint256 deadline = block.timestamp + 1 hours;
     bytes memory signature =
       _eoaSign(OWNER_KEY, escrow.withdrawInSharesDigest(keccak256("another"), REQUEST_NONCE, deadline));
@@ -391,7 +393,7 @@ contract SkyEscrowTest is SkyTestBase {
     uint256 shares = 80e18;
     _fundSUsdsPortal(shares);
     IOxidePortal.WithdrawArgs memory withdrawal =
-      _skyWithdrawArgs(shares, abi.encode(address(escrow), 1e18), abi.encode(RELAYER, address(0)));
+      _skyWithdrawArgs(shares, abi.encode(address(escrow), 1e18), abi.encode(RELAYER));
 
     converter.setBroken(true);
     vm.expectRevert(MockDaiUsds.MockDaiUsds__Paused.selector);
@@ -473,7 +475,7 @@ contract SkyEscrowTest is SkyTestBase {
 
   function test_GivenAFullSUsdsPortalBucket_WhenAStakeRuns_ThenItRevertsUntilTheBucketRefills() external {
     OxidePortal cappedSUsdsPortal = _cappedPortal(address(sUsds), bytes32(uint256(0xCA95)));
-    SkyWithdrawalExecutor cappedExecutor = new SkyWithdrawalExecutor(cappedSUsdsPortal, _skyRoute());
+    SkyWithdrawalExecutor cappedExecutor = new SkyWithdrawalExecutor(cappedSUsdsPortal, _skyRoute(), OWNER, ethUsdFeed);
     SkyEscrowFactory factory = new SkyEscrowFactory(_skyRoute(), portal, cappedSUsdsPortal, cappedExecutor);
     uint256 filled = _mintShares(address(this), 90e18);
     sUsds.approve(address(cappedSUsdsPortal), filled);
@@ -550,7 +552,7 @@ contract SkyEscrowTest is SkyTestBase {
     SkyEscrow escrow = SkyEscrow(escrowFactory.deploy(args));
     _fundSUsdsPortal(10e18);
     IOxidePortal.WithdrawArgs memory withdrawal =
-      _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encode(address(0), address(0)));
+      _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encode(address(0)));
     converter.setBroken(true);
     uint256 deadline = block.timestamp + 1 hours;
     bytes memory signature =
@@ -571,7 +573,7 @@ contract SkyEscrowTest is SkyTestBase {
     SkyEscrow escrow = SkyEscrow(escrowFactory.deploy(args));
     _fundSUsdsPortal(10e18);
     IOxidePortal.WithdrawArgs memory withdrawal =
-      _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encode(address(0), address(0)));
+      _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encode(address(0)));
     uint256 deadline = block.timestamp + 1 hours;
     bytes memory signature =
       _rawSign(0x5162, escrow.withdrawInSharesDigest(withdrawal.withdrawalId, REQUEST_NONCE, deadline));
@@ -721,7 +723,7 @@ contract SkyEscrowTest is SkyTestBase {
     escrow = _deployFunded(_args(1), 10e18);
     vm.deal(address(escrow), 1 ether);
     _fundSUsdsPortal(10e18);
-    withdrawal = _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encode(address(0), address(0)));
+    withdrawal = _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encode(address(0)));
     deadline = block.timestamp + 1 hours;
   }
 

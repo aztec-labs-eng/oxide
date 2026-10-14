@@ -4,7 +4,7 @@ The `@oxide/oxide-relayer` workspace builds the long-running L1 operation relaye
 
 ## Build
 
-Use Node 24, Aztec 6.0.0-nightly.20261013, Docker Buildx, and the Foundry toolchain. From the repository root:
+Use Node 24, Aztec 6.0.0-nightly.20261014, Docker Buildx, and the Foundry toolchain. From the repository root:
 
 ```sh
 deployer/bash/relayer/prepare-relayer-image.sh

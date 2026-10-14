@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { type Hex, concatHex, keccak256, zeroHash } from 'viem';
+import { type Hex, concatHex, getContractAddress, keccak256, zeroHash } from 'viem';
 
 import { CREATE2_DEPLOYER, TUPLE_NODES, type TupleInputs, predictTuple, tupleSalt } from './l1_tuple.js';
 
@@ -59,6 +59,14 @@ describe('predictTuple', () => {
     expect(p.addresses.portal.toLowerCase()).toBe(manual);
   });
 
+  it('puts the withdrawal subsidy at the first CREATE address of the executor that creates it', () => {
+    const p = predictTuple(INPUTS);
+    expect(p.addresses.withdrawalSubsidy).toBe(
+      getContractAddress({ opcode: 'CREATE', from: p.addresses.plainWithdrawalExecutor, nonce: 1n }),
+    );
+    expect(p.salts.withdrawalSubsidy).toBeUndefined();
+  });
+
   it('leaves the factory out for an existing portal', () => {
     expect(predictTuple(INPUTS, { portal: A(0x5555) }).addresses.portalFactory).toBeUndefined();
   });
@@ -96,6 +104,8 @@ describe('predictTuple', () => {
     const otherFeed = predictTuple({ ...INPUTS, priceFeed: A(0x9999) }).addresses;
     expect(otherFeed.fpcFunder).toBe(base.fpcFunder);
     expect(otherFeed.depositSubsidy).not.toBe(base.depositSubsidy);
+    expect(otherFeed.plainWithdrawalExecutor).not.toBe(base.plainWithdrawalExecutor);
+    expect(otherFeed.withdrawalSubsidy).not.toBe(base.withdrawalSubsidy);
     expect(otherFeed.portal).toBe(base.portal);
     const otherToken = predictTuple({ ...INPUTS, token: A(0x1111) }).addresses;
     expect(otherToken.fpcFunder).not.toBe(base.fpcFunder);

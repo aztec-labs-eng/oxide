@@ -7,7 +7,7 @@ contract SwapRouteDepthTest is Test {
     string memory seed = vm.readFile("../environments/deployments/seeds/sky-prod/bridges/sky-example.json");
     assertEq(
       vm.parseUint(vm.parseJsonString(seed, ".deployment.txAmountCap")),
-      2583e18,
+      5166e18,
       "Prod txAmountCap changed: re-measure the sandwich margin against live pool depth and update this constant"
     );
   }

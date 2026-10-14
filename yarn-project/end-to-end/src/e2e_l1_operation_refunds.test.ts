@@ -83,7 +83,7 @@ describe.each([
     budget: SUBSIDY_BUDGET,
     executes: true,
   },
-  // `WithdrawalSubsidy` quotes a modeled per-flow gas, so a refund is funded on its own tip or subsidy alone. An
+  // `PlainWithdrawalSubsidy` quotes a modeled per-flow gas, so a refund is funded on its own tip or subsidy alone. An
   // exhausted subsidy and no tip is what leaves one unprofitable, and the relayer defers it rather than dropping it.
   { funding: 'exhausted-subsidy', refundTip: 0n, subsidyRequired: true, budget: 0n, executes: false },
 ])('e2e_l1_operation_refunds ($funding)', ({ refundTip, subsidyRequired, budget, executes }) => {
@@ -188,7 +188,6 @@ describe.each([
       plainExecutorCall(portal, recipient, {
         relayerTip: refundTip,
         tipRecipient: executor,
-        withdrawalSubsidy: portal.withdrawalSubsidyAddress,
       });
     const requests: Array<{ kind: RefundKind; recipient: EthAddress; calldata: Hex }> = [
       {
@@ -402,16 +401,6 @@ describe.each([
     },
     TIMEOUT,
   );
-
-  // The executor hands the tip recipient to WithdrawalSubsidy.paySubsidy, which refuses the zero address. There is no
-  // sensible payee to guess, so the helper refuses the call instead of the chain refusing it.
-  it('refuses a subsidy without a tip recipient', () => {
-    expect(() =>
-      plainExecutorCall(portal, EthAddress.fromString(relayerAddress), {
-        withdrawalSubsidy: portal.withdrawalSubsidyAddress,
-      }),
-    ).toThrow(/non-zero tip recipient/);
-  });
 
   it('accounts for relayer refund funding', async () => {
     if (!executes) {

@@ -50,11 +50,38 @@ import type { SpendMetadata } from '@oxide/oxide-client/token_operations_collect
 import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
 
 import path from 'node:path';
-import { type Hex, createPublicClient, createWalletClient, custom, parseAbiItem, publicActions } from 'viem';
+import {
+  type Chain,
+  type Hex,
+  createPublicClient,
+  createWalletClient,
+  custom,
+  parseAbiItem,
+  publicActions,
+} from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
+import { estimateFeesPerGas } from 'viem/actions';
 
 import { installPriceFeedStub } from '../l1/price_feed_stub.js';
 import { createFundedPasskeyTestAccounts, findPasskeyTestAccount, toGenesisFundedAccount } from './passkey_accounts.js';
+
+/**
+ * Anvil's `eth_fillTransaction` estimates the gas at gas price 0 unless the request names the fees. A call that uses
+ * more gas at a real gas price, such as one that pays the withdrawal subsidy, then runs out of gas. viem calls
+ * `eth_fillTransaction` first, so put the fees in the request before it does.
+ */
+function withFeesBeforeFill(chain: Chain): Chain {
+  return {
+    ...chain,
+    prepareTransactionRequest: [
+      async (request, { client }) =>
+        request.maxFeePerGas === undefined && request.gasPrice === undefined
+          ? ({ ...request, ...(await estimateFeesPerGas(client)) } as typeof request)
+          : request,
+      { runAt: ['beforeFillTransaction'] },
+    ],
+  };
+}
 
 /**
  * How often the test-side L1 clients poll for a receipt in automine mode. Anvil mines each test tx at once there, so
@@ -96,6 +123,8 @@ export interface RollupSetupCreateOptions {
    * node's publisher. A relayer that collects the prover tips must be this address, since the Portal pays only it.
    */
   proverId?: EthAddress;
+  /** Keeps an ETH/USD feed that is already at the feed address, for an L1 that another rollup shares. */
+  keepPriceFeed?: boolean;
 }
 
 export class RollupSetup {
@@ -181,7 +210,7 @@ export class RollupSetup {
     ctx.deployL1ContractsValues.l1Client = createExtendedL1Client(
       ctx.aztecNodeConfig.l1RpcUrls,
       privateKeyToAccount(`0x${directWriteKey.toString('hex')}`),
-      ctx.deployL1ContractsValues.l1Client.chain,
+      withFeesBeforeFill(ctx.deployL1ContractsValues.l1Client.chain),
       l1PollingIntervalMS,
     );
     if (pipelined) {
@@ -214,7 +243,9 @@ export class RollupSetup {
       5,
     );
     const { nameRegistry, sipaFactory } = await RollupSetup.deployNameRegistryStackFor(ctx, l1PollingIntervalMS);
-    const priceFeed = await installPriceFeedStub(ctx.deployL1ContractsValues.l1Client);
+    const priceFeed = await installPriceFeedStub(ctx.deployL1ContractsValues.l1Client, {
+      keepExisting: opts.keepPriceFeed,
+    });
     const rollupSetup = new RollupSetup(
       ctx,
       fundedAccounts,

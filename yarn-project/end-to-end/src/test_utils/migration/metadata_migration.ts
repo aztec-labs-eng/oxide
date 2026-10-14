@@ -192,6 +192,22 @@ export interface MigrationFixture {
   metadataOperationId: Hex;
 }
 
+/** The source deployment that a name's record points at before the migration. */
+export interface NameSource {
+  /** The user's L2 address in the source deployment. */
+  recipient: AztecAddress;
+  rollupVersion: bigint;
+  /** The L2 address of the source resolver operator. */
+  operatorL2Address: AztecAddress;
+  portal: Address;
+}
+
+/** A name registered in the source layout, with a signed metadata-update SIPA that moves it to the destination. */
+export type NameMigration = Omit<
+  MigrationFixture,
+  'funding' | 'userFundsAmount' | 'externalFundingAmount' | 'sourceRollup' | 'source' | 'sourceBroadcaster'
+>;
+
 type SourceLayout = Pick<
   MigrationFixture,
   'bootstrap' | 'owner' | 'nameHash' | 'sourceRecipient' | 'sourceRegistry' | 'sourceRecord' | 'sourceOperator'
@@ -294,6 +310,8 @@ export class MetadataMigrationHarness {
     readonly accountFactory: Address,
     readonly broadcaster: BroadcasterContract,
     readonly notification: NameNotificationTestContract,
+    /** The Aztec Registry that the NamePortal sends through: the one that names the canonical rollup. */
+    readonly aztecRegistry: Address,
   ) {}
 
   static async create(): Promise<MetadataMigrationHarness> {
@@ -320,12 +338,7 @@ export class MetadataMigrationHarness {
       expect(setup.context.deployL1ContractsValues.l1ContractAddresses.inboxAddress.toString()).not.toBe(
         sourceSetup.context.deployL1ContractsValues.l1ContractAddresses.inboxAddress.toString(),
       );
-      const { accounts, wallet, deployL1ContractsValues } = setup.context;
-      const publicClient = createPublicClient({
-        chain: deployL1ContractsValues.l1Client.chain,
-        transport: http(getL1RpcUrl(setup)),
-        ccipRead: false,
-      });
+      const publicClient = MetadataMigrationHarness.publicClientOf(setup);
       // Production has one Aztec Registry. Governance adds the destination rollup to it, so anyone can freeze a source portal.
       const aztecRegistry = new RegistryContract(
         publicClient as unknown as ViemClient,
@@ -334,25 +347,52 @@ export class MetadataMigrationHarness {
       expect(await aztecRegistry.getOwner()).toEqual((await aztecRegistry.getGovernanceAddresses()).governanceAddress);
       await addRollupAsGovernance(sourceSetup, EthAddress.fromString(setup.rollup.address));
       expect((await aztecRegistry.getCanonicalAddress()).toString()).toBe(setup.rollup.address.toLowerCase());
-      const broadcaster = (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
-      const notification = (await NameNotificationTestContract.deploy(wallet).send({ from: accounts[0] })).contract;
-      const accountFactory = await deployOxideAccountFactory(deployL1ContractsValues.l1Client, publicClient);
-      return new MetadataMigrationHarness(
-        sourceSetup,
-        setup,
-        publicClient,
-        BigInt(deployL1ContractsValues.l1Client.chain.id),
-        BigInt(deployL1ContractsValues.rollupVersion),
-        sourceSetup.nameRegistry.toString() as Address,
-        sourceSetup.sipaFactory.toString() as Address,
-        accountFactory,
-        broadcaster,
-        notification,
-      );
+      return await MetadataMigrationHarness.deploy(sourceSetup, setup, sourceAztecRegistry(sourceSetup));
     } catch (err) {
       await stopSetups(setup, sourceSetup);
       throw err;
     }
+  }
+
+  /**
+   * A harness whose destination rollup is `setup`, for a source that runs elsewhere.
+   */
+  static forDestination(setup: RollupSetup, aztecRegistry: Address): Promise<MetadataMigrationHarness> {
+    return MetadataMigrationHarness.deploy(setup, setup, aztecRegistry);
+  }
+
+  private static publicClientOf(setup: RollupSetup): PublicClient {
+    return createPublicClient({
+      chain: setup.context.deployL1ContractsValues.l1Client.chain,
+      transport: http(getL1RpcUrl(setup)),
+      ccipRead: false,
+    });
+  }
+
+  /** Deploys the L2 broadcaster, the name notification contract and the account factory on the destination. */
+  private static async deploy(
+    sourceSetup: RollupSetup,
+    setup: RollupSetup,
+    aztecRegistry: Address,
+  ): Promise<MetadataMigrationHarness> {
+    const { accounts, wallet, deployL1ContractsValues } = setup.context;
+    const publicClient = MetadataMigrationHarness.publicClientOf(setup);
+    const broadcaster = (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
+    const notification = (await NameNotificationTestContract.deploy(wallet).send({ from: accounts[0] })).contract;
+    const accountFactory = await deployOxideAccountFactory(deployL1ContractsValues.l1Client, publicClient);
+    return new MetadataMigrationHarness(
+      sourceSetup,
+      setup,
+      publicClient,
+      BigInt(deployL1ContractsValues.l1Client.chain.id),
+      BigInt(deployL1ContractsValues.rollupVersion),
+      sourceSetup.nameRegistry.toString() as Address,
+      sourceSetup.sipaFactory.toString() as Address,
+      accountFactory,
+      broadcaster,
+      notification,
+      aztecRegistry,
+    );
   }
 
   teardown(): Promise<void> {
@@ -390,8 +430,52 @@ export class MetadataMigrationHarness {
     const { accounts, wallet } = this.setup.context;
     const sourceBroadcaster =
       rollup === 'same' ? (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract : undefined;
-    const sourceLayout = await this.deploySourceLayout(scenario, sourceRollup, source);
-    const stack = await this.deployDestinationStack(schema, sourceLayout, source, destination);
+    const migration = await this.prepareNameMigration({
+      schema,
+      accountIndex,
+      source: {
+        recipient: sourceRollup.context.accounts[accountIndex],
+        rollupVersion: BigInt(sourceRollup.context.deployL1ContractsValues.rollupVersion),
+        operatorL2Address: sourceRollup.context.accounts[0],
+        portal: source.portal.address.toChecksumString() as Address,
+      },
+      token: source.token.address,
+      destination,
+      recipient,
+    });
+    if (rollup === 'same') {
+      // Only the deployment changes, so the account keeps its L2 address and rollup version.
+      expect(migration.record.l2Address).toBe(migration.sourceRecord.l2Address);
+      expect(migration.record.rollupVersion).toBe(migration.sourceRecord.rollupVersion);
+    }
+    return {
+      funding,
+      userFundsAmount,
+      externalFundingAmount,
+      sourceRollup,
+      source,
+      sourceBroadcaster,
+      ...migration,
+    };
+  }
+
+  /**
+   * Registers a name whose record points at `source`, deploys the destination controller stack, and signs a
+   * metadata-update SIPA that moves the record to `recipient` on `destination`.
+   */
+  async prepareNameMigration(args: {
+    schema: MigrationScenario['schema'];
+    accountIndex: number;
+    source: NameSource;
+    token: Address;
+    destination: Portal;
+    recipient: AztecAddress;
+    implementations?: SIPAImplementations;
+    executor?: EthAddress;
+  }): Promise<NameMigration> {
+    const { schema, accountIndex, source, token, destination, recipient } = args;
+    const sourceLayout = await this.deploySourceLayout({ schema, accountIndex }, source);
+    const stack = await this.deployDestinationStack(schema, sourceLayout, token, destination, args.implementations);
 
     const record: UserRecordArg = {
       ...sourceLayout.sourceRecord,
@@ -399,11 +483,6 @@ export class MetadataMigrationHarness {
       rollupVersion: this.rollupVersion,
       publicKey: USER_PUBLIC_KEY.toCoordinates(),
     };
-    if (rollup === 'same') {
-      // Only the deployment changes, so the account keeps its L2 address and rollup version.
-      expect(record.l2Address).toBe(sourceLayout.sourceRecord.l2Address);
-      expect(record.rollupVersion).toBe(sourceLayout.sourceRecord.rollupVersion);
-    }
     const tag = keccak256(toBytes(`destination-${accountIndex}`));
     const metadata = encodeDestinationMetadata(schema, record, tag);
     expect(await hasUserRecord(this.publicClient, stack.destinationRegistry, sourceLayout.owner)).toBe(
@@ -428,30 +507,15 @@ export class MetadataMigrationHarness {
       namePortalRecipient: this.notification.address.toString() as Hex,
     });
     const operation = await this.buildMetadataOperation({
-      source,
+      token,
       destination,
       sipa: intent.sipa,
       deployArgs: intent.deployArgs,
       intentData: intent.intentData,
       signature: intent.signature,
+      executor: args.executor,
     });
-    return {
-      recipient,
-      funding,
-      userFundsAmount,
-      externalFundingAmount,
-      sourceRollup,
-      source,
-      sourceBroadcaster,
-      destination,
-      record,
-      tag,
-      metadata,
-      ...sourceLayout,
-      ...stack,
-      ...intent,
-      ...operation,
-    };
+    return { recipient, destination, record, tag, metadata, ...sourceLayout, ...stack, ...intent, ...operation };
   }
 
   /** The recipient's SIPA notification and the metadata operation broadcast, in one mutable list of calls. */
@@ -562,7 +626,6 @@ export class MetadataMigrationHarness {
           recipient: EthAddress.fromString(sipa),
           relayerTip: SOURCE_TIP,
           tipRecipient: executor,
-          withdrawalSubsidy: source.withdrawalSubsidyAddress,
         }),
         notesToRefund,
         owner: sourceRollup.passkeyAccount(sourceRecipient),
@@ -619,7 +682,7 @@ export class MetadataMigrationHarness {
   }
 
   /** The NamePortal notifications for the fixture's owner. */
-  nameNotifications(fixture: MigrationFixture) {
+  nameNotifications(fixture: Pick<MigrationFixture, 'namePortal' | 'owner'>) {
     return getContract({
       address: fixture.namePortal,
       abi: NamePortalAbi,
@@ -669,12 +732,11 @@ export class MetadataMigrationHarness {
   /** The production layout before the migration: an owner account whose name has a record in the source registry. */
   private async deploySourceLayout(
     scenario: Pick<MigrationScenario, 'schema' | 'accountIndex'>,
-    sourceRollup: RollupSetup,
-    source: Portal,
+    source: NameSource,
   ): Promise<SourceLayout> {
     const { schema, accountIndex } = scenario;
     const { l1Client } = this.setup.context.deployL1ContractsValues;
-    const sourceRecipient = sourceRollup.context.accounts[accountIndex];
+    const sourceRecipient = source.recipient;
     const bootstrap = privateKeyToAccount(generatePrivateKey());
     const { account: owner } = await deployAccount(
       l1Client,
@@ -694,16 +756,16 @@ export class MetadataMigrationHarness {
     await this.claimNameAsDomainOwner(owner, nameHash, { nonce, deadline });
     const sourceRecord: UserRecordArg = {
       l2Address: sourceRecipient.toString() as Hex,
-      rollupVersion: BigInt(sourceRollup.context.deployL1ContractsValues.rollupVersion),
+      rollupVersion: source.rollupVersion,
       publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
       resolverOperator: DOMAIN_OWNER.address,
     };
     await setUserRecord(l1Client, this.publicClient, sourceRegistry, owner, sourceRecord);
     const sourceOperator: ResolverOperatorArg = {
       publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
-      l2Address: sourceRollup.context.accounts[0].toString() as Hex,
+      l2Address: source.operatorL2Address.toString() as Hex,
       url: RESOLVER_URL,
-      oxidePortal: source.portal.address.toChecksumString() as Address,
+      oxidePortal: source.portal,
     };
     await setResolverOperator(l1Client, this.publicClient, sourceRegistry, sourceOperator);
     expect(await getUserRecord(this.publicClient, sourceRegistry, owner)).toEqual(sourceRecord);
@@ -734,29 +796,27 @@ export class MetadataMigrationHarness {
   private async deployDestinationStack(
     schema: MigrationScenario['schema'],
     sourceLayout: SourceLayout,
-    source: Portal,
+    token: Address,
     destination: Portal,
+    existingImplementations?: SIPAImplementations,
   ): Promise<DestinationStack> {
     const { accounts, deployL1ContractsValues } = this.setup.context;
     const { l1Client } = deployL1ContractsValues;
     const { sourceRegistry, sourceRecord, sourceOperator } = sourceLayout;
-    const namePortal = await deployNamePortal(
-      l1Client,
-      this.publicClient,
-      this.nameRegistry,
-      sourceAztecRegistry(this.sourceSetup),
-    );
+    const namePortal = await deployNamePortal(l1Client, this.publicClient, this.nameRegistry, this.aztecRegistry);
     const { destinationRegistry, controller } = await this.deployMetadataController(
       schema,
       namePortal,
-      source.token.address,
+      token,
       sourceRegistry,
     );
-    const implementations = await deploySIPAImplementations(l1Client, this.publicClient, {
-      sipaFactory: this.sipaFactory,
-      portal: destination.portal.address.toString() as Address,
-      nameRegistry: this.nameRegistry,
-    });
+    const implementations =
+      existingImplementations ??
+      (await deploySIPAImplementations(l1Client, this.publicClient, {
+        sipaFactory: this.sipaFactory,
+        portal: destination.portal.address.toString() as Address,
+        nameRegistry: this.nameRegistry,
+      }));
     const operator: ResolverOperatorArg = {
       ...sourceOperator,
       l2Address: accounts[0].toString() as Hex,
@@ -808,16 +868,17 @@ export class MetadataMigrationHarness {
 
   /** The relayer operation that deploys the SIPA and sweeps it through the deposit subsidy once it holds tokens. */
   private async buildMetadataOperation(args: {
-    source: Portal;
+    token: Address;
     destination: Portal;
     sipa: Address;
     deployArgs: SipaDeployArgs;
     intentData: Hex;
     signature: Hex;
+    executor?: EthAddress;
   }): Promise<
     Pick<MigrationFixture, 'depositSubsidy' | 'executor' | 'sweepArgs' | 'metadataOperation' | 'metadataOperationId'>
   > {
-    const { source, destination, sipa, deployArgs, intentData, signature } = args;
+    const { token, destination, sipa, deployArgs, intentData, signature } = args;
     const { l1Client } = this.setup.context.deployL1ContractsValues;
     // The destination setup's DepositSubsidy accepts only SIPAs of that setup's SIPAFactory. The metadata SIPA comes
     // from the source SIPAFactory, which the NameRegistry and every controller share.
@@ -826,7 +887,7 @@ export class MetadataMigrationHarness {
       EthAddress.fromString(DOMAIN_OWNER.address),
       destination.portal.address,
       this.setup.priceFeed,
-      this.sourceSetup.sipaFactory,
+      EthAddress.fromString(this.sipaFactory),
     );
     // The deposit subsidy derives the SIPA itself, so it must match the funded one.
     const readSubsidy = (functionName: 'SIPA_FACTORY' | 'PORTAL' | 'ROLLUP_VERSION') =>
@@ -850,9 +911,9 @@ export class MetadataMigrationHarness {
       deployArgs.resweepable,
     );
     expect(derivedSipa.toLowerCase()).toBe(sipa.toLowerCase());
-    const executor = await deployOperationExecutor(l1Client);
+    const executor = args.executor ?? (await deployOperationExecutor(l1Client));
     const sweepArgs: SweepArgs = {
-      token: source.token.address,
+      token,
       relayer: executor.toString() as Address,
       intentData,
       proofs: encodeMetadataUpdateProofs(signature),
@@ -864,8 +925,8 @@ export class MetadataMigrationHarness {
       deployArgs,
       sweepArgs,
       depositSubsidy: depositSubsidy.toString() as Address,
-      payoutToken: source.token.address,
-      condition: L1OperationCondition.balance(EthAddress.fromString(source.token.address), EthAddress.fromString(sipa)),
+      payoutToken: token,
+      condition: L1OperationCondition.balance(EthAddress.fromString(token), EthAddress.fromString(sipa)),
     });
     return {
       depositSubsidy,

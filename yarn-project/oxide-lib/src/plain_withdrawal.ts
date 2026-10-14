@@ -3,8 +3,9 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { type Hex, decodeAbiParameters, encodeAbiParameters } from 'viem';
 
 const USER_PAYLOAD_PARAMETERS = [{ type: 'address' }, { type: 'uint256' }] as const;
-const RELAYER_PAYLOAD_PARAMETERS = [{ type: 'address' }, { type: 'address' }] as const;
-const ENCODED_PAYLOAD_BYTES = 64;
+const RELAYER_PAYLOAD_PARAMETERS = [{ type: 'address' }] as const;
+const USER_PAYLOAD_BYTES = 64;
+const RELAYER_PAYLOAD_BYTES = 32;
 
 export interface PlainWithdrawalPayload {
   recipient: EthAddress;
@@ -13,7 +14,6 @@ export interface PlainWithdrawalPayload {
 
 export interface PlainRelayerPayload {
   tipRecipient: EthAddress;
-  withdrawalSubsidy: EthAddress;
 }
 
 export function encodePlainWithdrawalPayload(payload: PlainWithdrawalPayload): Buffer {
@@ -25,7 +25,7 @@ export function encodePlainWithdrawalPayload(payload: PlainWithdrawalPayload): B
 }
 
 export function decodePlainWithdrawalPayload(payload: Buffer): PlainWithdrawalPayload {
-  assertPayloadLength(payload, 'Plain withdrawal user');
+  assertPayloadLength(payload, USER_PAYLOAD_BYTES, 'Plain withdrawal user');
   assertCanonicalAddressWord(payload, 0, 'Plain withdrawal recipient');
   const [recipient, relayerTip] = decodeAbiParameters(USER_PAYLOAD_PARAMETERS, `0x${payload.toString('hex')}`);
   const ethRecipient = EthAddress.fromString(recipient);
@@ -35,26 +35,16 @@ export function decodePlainWithdrawalPayload(payload: Buffer): PlainWithdrawalPa
 
 export function encodePlainRelayerPayload(payload: PlainRelayerPayload): Buffer {
   return Buffer.from(
-    encodeAbiParameters(RELAYER_PAYLOAD_PARAMETERS, [
-      payload.tipRecipient.toString() as Hex,
-      payload.withdrawalSubsidy.toString() as Hex,
-    ]).slice(2),
+    encodeAbiParameters(RELAYER_PAYLOAD_PARAMETERS, [payload.tipRecipient.toString() as Hex]).slice(2),
     'hex',
   );
 }
 
 export function decodePlainRelayerPayload(payload: Buffer): PlainRelayerPayload {
-  assertPayloadLength(payload, 'Plain withdrawal relayer');
+  assertPayloadLength(payload, RELAYER_PAYLOAD_BYTES, 'Plain withdrawal relayer');
   assertCanonicalAddressWord(payload, 0, 'Plain withdrawal tip recipient');
-  assertCanonicalAddressWord(payload, 32, 'Plain withdrawal subsidy');
-  const [tipRecipient, withdrawalSubsidy] = decodeAbiParameters(
-    RELAYER_PAYLOAD_PARAMETERS,
-    `0x${payload.toString('hex')}`,
-  );
-  return {
-    tipRecipient: EthAddress.fromString(tipRecipient),
-    withdrawalSubsidy: EthAddress.fromString(withdrawalSubsidy),
-  };
+  const [tipRecipient] = decodeAbiParameters(RELAYER_PAYLOAD_PARAMETERS, `0x${payload.toString('hex')}`);
+  return { tipRecipient: EthAddress.fromString(tipRecipient) };
 }
 
 export function assertPlainWithdrawalTip(amount: bigint, proverTip: bigint, relayerTip: bigint): void {
@@ -72,9 +62,9 @@ export function plainWithdrawalExecutorAmount(amount: bigint, proverTip: bigint)
   return amount - proverTip;
 }
 
-function assertPayloadLength(payload: Buffer, label: string): void {
-  if (payload.length !== ENCODED_PAYLOAD_BYTES) {
-    throw new Error(`${label} payload must contain exactly ${ENCODED_PAYLOAD_BYTES} bytes.`);
+function assertPayloadLength(payload: Buffer, bytes: number, label: string): void {
+  if (payload.length !== bytes) {
+    throw new Error(`${label} payload must contain exactly ${bytes} bytes.`);
   }
 }
 
@@ -106,13 +96,9 @@ export function buildPlainExecutorCall(args: {
   recipient: EthAddress;
   relayerTip?: bigint;
   tipRecipient?: EthAddress;
-  withdrawalSubsidy?: EthAddress;
 }): PlainExecutorCall {
   const relayerTip = args.relayerTip ?? 0n;
   const userPayload = encodePlainWithdrawalPayload({ recipient: args.recipient, relayerTip });
-  const relayerPayload = encodePlainRelayerPayload({
-    tipRecipient: args.tipRecipient ?? EthAddress.ZERO,
-    withdrawalSubsidy: args.withdrawalSubsidy ?? EthAddress.ZERO,
-  });
+  const relayerPayload = encodePlainRelayerPayload({ tipRecipient: args.tipRecipient ?? EthAddress.ZERO });
   return { executor: args.executor, userPayload, relayerPayload };
 }

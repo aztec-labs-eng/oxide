@@ -38,8 +38,8 @@ jobs:
       !github.event.pull_request.draft ||
       contains(github.event.pull_request.labels.*.name, 'ci-draft')
     runs-on: ubuntu-latest
-    # Long-enough for the slowest required check (ci-e2e's build → matrix
-    # chain, 30m + 30m max) plus margin.
+    # Long enough for the slowest required chain: ci-e2e's build (25m), then an
+    # e2e suite (28m), plus margin.
     timeout-minutes: 60
     steps:
       - name: Wait for all required PR-validation checks
@@ -108,6 +108,8 @@ jobs:
               { name: 'e2e: resolver_service' },
               { name: 'e2e: sipa_recovery' },
               { name: 'e2e: escrow_recovery' },
+              // ci-e2e: one shard for each listed source, and this check fails unless every shard passed.
+              { name: 'inter-rollup migration' },
               { name: 'gitleaks scan' },
               // Red on env-wide changes until the PR carries the `environment-breaking` label.
               { name: 'deployment-env-wide change guard' },
