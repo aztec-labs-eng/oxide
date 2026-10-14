@@ -159,11 +159,6 @@ exporters:
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.tee_router.upstream_failure.kind]
         metric_name_selectors: ["^oxide\\.tee_router\\.upstream\\.failure$"]
-      # Every version's registrar reports the same shared key, so the env-level ETH alarm needs a
-      # dimension set without service.version.
-      - dimensions:
-          - [service.name, deployment.environment.name]
-        metric_name_selectors: ["^oxide\\.tee_registrar\\.eth_balance$"]
       - dimensions:
           - [service.name, deployment.environment.name, oxide.l1_observer.token_symbol]
         metric_name_selectors: ["^oxide\\.l1_observer\\.(portal_escrow_balance|(deposit|withdrawal|prover)_subsidy\\.balance|fpc_funder\\.(balance|bounty)|portal\\.(deposit|withdrawal|refund|tip_released)\\.volume|registration\\.fees)$"]
@@ -194,10 +189,19 @@ exporters:
           - [service.name, deployment.environment.name, service.version, oxide.relayer.stream]
         metric_name_selectors: ["^oxide\\.relayer\\.watcher\\.age$"]
       - dimensions:
+          - [service.name, deployment.environment.name, oxide.relayer.stream]
+        metric_name_selectors: ["^oxide\\.relayer\\.watcher\\.age$"]
+      - dimensions:
+          - [service.name, deployment.environment.name]
+        metric_name_selectors: ["^oxide\\.resolver\\.(watcher\\.age|scan\\.lag)$"]
+      - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.resolver.outcome]
         metric_name_selectors: ["^oxide\\.resolver\\.resolve\\.(count|duration)$"]
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.resolver.broadcast_outcome]
+        metric_name_selectors: ["^oxide\\.resolver\\.broadcast\\.count$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.resolver.broadcast_outcome]
         metric_name_selectors: ["^oxide\\.resolver\\.broadcast\\.count$"]
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.resolver.sipa_state]
