@@ -9,6 +9,7 @@ output "repository_url" { value = data.aws_ecr_repository.relayer.repository_url
 output "repository_arn" { value = data.aws_ecr_repository.relayer.arn }
 output "log_group_name" { value = aws_cloudwatch_log_group.relayer.name }
 output "log_group_arn" { value = aws_cloudwatch_log_group.relayer.arn }
+output "otel_metrics_endpoint_url" { value = data.aws_ssm_parameter.otel_collector_endpoint.insecure_value }
 output "secret_arns" {
   value = merge(
     { for name, secret in aws_secretsmanager_secret.relayer : name => secret.arn },
