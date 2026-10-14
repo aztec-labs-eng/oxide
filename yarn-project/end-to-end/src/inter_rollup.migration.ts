@@ -135,12 +135,13 @@ describe.each(SOURCES)('migration from $id', source => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    // The artifact check does not need the destination, so a bad artifact fails before the destination starts.
-    sourceProcess = await step(context, 'start the source runner from its pinned artifact', () =>
+    // The runner starts without the destination, so a bad source fails before the destination starts.
+    sourceProcess = await step(context, 'start the source runner', () =>
       SourceProcess.open(source, required, {
         artifactBaseUrl: ARTIFACT_BASE_URL,
         cacheDir: CACHE_DIR,
         logDir: context.logDir,
+        repoRoot: REPO_ROOT,
       }),
     );
     const runner = sourceProcess;

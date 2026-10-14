@@ -1,8 +1,11 @@
-// One source's runner, started from the source's pinned artifact. Head talks to it only through the protocol of
-// `@oxide/migration-lib`, so nothing here knows which Oxide or Aztec version the source runs.
+// One source's runner, started from the source's pinned artifact, or staged from the checkout for the current-code
+// source. The test talks to it only through the protocol of `@oxide/migration-lib`, so nothing here knows which Oxide
+// or Aztec version the source runs.
 import {
+  ARTIFACT_MANIFEST,
   type UnpackedArtifact,
   fetchArtifact,
+  parseArtifactManifest,
   runnerSpawnArgs,
   unpackArtifact,
 } from '@oxide/migration-lib/artifact.js';
@@ -11,8 +14,10 @@ import { RunnerClient } from '@oxide/migration-lib/runner_client.js';
 import type { RequiredScenario } from '@oxide/migration-lib/scenarios.js';
 import { type SourceEntry, isFromCheckout } from '@oxide/migration-lib/source_list.js';
 
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 
 /** How long each call may take. A call that takes longer fails the run, and the runner is killed. */
 const CALL_TIMEOUT_MS: Record<MethodName, number> = {
@@ -33,6 +38,8 @@ export interface SourceProcessOptions {
   cacheDir: string;
   /** The runner log goes to `<logDir>/runner.log`. */
   logDir: string;
+  /** The checkout under test. A source from the checkout stages its runner from here. */
+  repoRoot: string;
 }
 
 export class SourceProcess {
@@ -52,16 +59,17 @@ export class SourceProcess {
     required: readonly RequiredScenario[],
     opts: SourceProcessOptions,
   ): Promise<SourceProcess> {
-    const artifact = await SourceProcess.artifact(source, opts);
     await mkdir(opts.logDir, { recursive: true });
     await mkdir(opts.cacheDir, { recursive: true });
     // The runner's private home and temp directory. Native Aztec services put Unix sockets in it, and a socket path must
     // stay under about 100 bytes, so it lives directly in /tmp.
     const homeDir = await mkdtemp('/tmp/oxide-runner-');
-    const client = await RunnerClient.spawn(
-      runnerSpawnArgs(artifact, { label: source.id, logFile: join(opts.logDir, 'runner.log'), homeDir }),
-    );
+    let client: RunnerClient | undefined;
     try {
+      const artifact = await SourceProcess.artifact(source, opts, homeDir);
+      client = await RunnerClient.spawn(
+        runnerSpawnArgs(artifact, { label: source.id, logFile: join(opts.logDir, 'runner.log'), homeDir }),
+      );
       const hello = await client.call('hello', {}, { timeoutMs: CALL_TIMEOUT_MS.hello });
       const expected = artifact.manifest;
       if (hello.oxideCommit !== expected.oxideCommit || hello.aztecVersion !== expected.aztecVersion) {
@@ -81,14 +89,29 @@ export class SourceProcess {
       }
       return new SourceProcess(source, hello, client, homeDir);
     } catch (err) {
-      await client.kill();
+      await client?.kill();
+      await rm(homeDir, { recursive: true, force: true });
       throw err;
     }
   }
 
-  private static async artifact(source: SourceEntry, opts: SourceProcessOptions): Promise<UnpackedArtifact> {
+  private static async artifact(
+    source: SourceEntry,
+    opts: SourceProcessOptions,
+    homeDir: string,
+  ): Promise<UnpackedArtifact> {
     if (isFromCheckout(source)) {
-      throw new Error(`Source ${source.id}: the migration tests cannot run a source from the checkout yet`);
+      // The current-code source stages its runner with the same script that builds release artifacts, so every pull
+      // request runs the path that will publish this release as a source. Each run stages into its own home, so two
+      // runs never share a staged runner.
+      const root = join(homeDir, 'artifact');
+      await promisify(execFile)(
+        join(opts.repoRoot, 'migration/stage-source-artifact.sh'),
+        ['--from-checkout', opts.repoRoot, root],
+        { maxBuffer: 64 * 1024 * 1024 },
+      );
+      const manifest = parseArtifactManifest(JSON.parse(await readFile(join(root, ARTIFACT_MANIFEST), 'utf8')));
+      return { root, manifest };
     }
     const archive = await fetchArtifact(source, { baseUrl: opts.artifactBaseUrl, cacheDir: opts.cacheDir });
     return await unpackArtifact(source, archive, { cacheDir: opts.cacheDir });
