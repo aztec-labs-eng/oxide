@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { bridgeUnit, readBridge } from '../bridge/bridge_receipt.js';
+import { bridgeUnit, createdWithdrawalSubsidy, readBridge } from '../bridge/bridge_receipt.js';
 import {
   type ComposeRequest,
   buildEntry,
@@ -265,7 +265,7 @@ test('an app entry has the ordered public field list', () => {
   assert.equal(entry.sipaRecoveryProtocol, 'account');
   assert.equal(entry.token, hex('5', 40));
   assert.equal(entry.underlying, hex('5', 40));
-  assert.equal(entry.withdrawalSubsidy, hex('0', 40));
+  assert.equal(entry.withdrawalSubsidy, records.bridge.withdrawalSubsidy);
   assert.equal(entry.pcr0, 'ab'.repeat(48));
   // The TEE contracts come from the bridge factory.
   assert.equal(entry.teeRegistry, hex('7', 40));
@@ -509,6 +509,7 @@ test('a bridge periphery revision composes with the same fleet, host, channel an
       ...bridge,
       sourceCommit: 'b'.repeat(40),
       plainWithdrawalExecutor: executor,
+      withdrawalSubsidy: createdWithdrawalSubsidy(executor),
       peripheryDeployment: {
         ...(bridge.peripheryDeployment as Json),
         plainWithdrawalExecutor: {
@@ -517,9 +518,19 @@ test('a bridge periphery revision composes with the same fleet, host, channel an
           blockHash: hex('9', 64),
           codeHash: hex('d', 64),
         },
+        withdrawalSubsidy: {
+          blockNumber: '1',
+          transactionHash: hex('8', 64),
+          blockHash: hex('9', 64),
+          codeHash: hex('3', 64),
+        },
       },
       retiredExecutors: [
-        { plainWithdrawalExecutor: bridge.plainWithdrawalExecutor, withdrawalSubsidy: null, revision: bridgeRef },
+        {
+          plainWithdrawalExecutor: bridge.plainWithdrawalExecutor,
+          withdrawalSubsidy: bridge.withdrawalSubsidy,
+          revision: bridgeRef,
+        },
       ],
     },
     { previous: bridgeRef },

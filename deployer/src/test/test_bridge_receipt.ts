@@ -15,6 +15,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { createdWithdrawalSubsidy } from '../bridge/bridge_receipt.js';
 import { deploymentSeedBytes, parseSeedDocument } from '../bridge/parse_bridge_seed.js';
 import { root } from '../lib/commands.js';
 import { addBridgeFactory, fakeAws, hostRelease, l2 } from './fixtures.js';
@@ -41,6 +42,8 @@ const proof = (digit: string) => ({
   blockHash: `0x${'c'.repeat(64)}`,
   codeHash: `0x${digit.repeat(64)}`,
 });
+// The withdrawal subsidy has no transaction of its own: its executor's creation transaction created it.
+const subsidyProof = (executorDigit: string) => ({ ...proof(executorDigit), codeHash: `0x${'d'.repeat(64)}` });
 
 function fixture(t: { after(fn: () => void): void }) {
   mkdirSync(path.join(root, 'dist'), { recursive: true });
@@ -91,12 +94,12 @@ function fixture(t: { after(fn: () => void): void }) {
     rollup: l2.rollup,
     portal: `0x${'2'.repeat(40)}`,
     token: `0x${'3'.repeat(64)}`,
-    txAmountCap: '2583000000000000000000',
+    txAmountCap: '5166000000000000000000',
     teeRegistry: `0x${'7'.repeat(40)}`,
     portalFactory: `0x${'6'.repeat(40)}`,
     proverSubsidy: `0x${'4'.repeat(40)}`,
-    withdrawalSubsidy: null,
-    withdrawalPriceFeed: null,
+    withdrawalSubsidy: createdWithdrawalSubsidy(`0x${'e'.repeat(40)}`),
+    withdrawalPriceFeed: `0x${'d'.repeat(40)}`,
     plainWithdrawalExecutor: `0x${'e'.repeat(40)}`,
     firstProverProofSubmitter: `0x${'8'.repeat(40)}`,
     fpcFunder: `0x${'f'.repeat(40)}`,
@@ -118,7 +121,7 @@ function fixture(t: { after(fn: () => void): void }) {
         name: 'Oxide Dev',
         symbol: 'OXIDE',
         decimals: 18,
-        maxNoteAmount: '2583000000000000000000',
+        maxNoteAmount: '5166000000000000000000',
       },
       immutablesHash: `0x${'6'.repeat(64)}`,
       locked: true,
@@ -129,7 +132,7 @@ function fixture(t: { after(fn: () => void): void }) {
       plainWithdrawalExecutor: proof('e'),
       firstProverProofSubmitter: proof('8'),
       proverSubsidy: proof('4'),
-      withdrawalSubsidy: null,
+      withdrawalSubsidy: subsidyProof('e'),
       fpcFunder: proof('f'),
     },
     l2Artifact: {
@@ -266,8 +269,26 @@ test('a periphery change publishes a revision that keeps the fixed facts and ret
   const revised = {
     ...rerun,
     plainWithdrawalExecutor: executor,
-    peripheryDeployment: { ...rerun.peripheryDeployment, plainWithdrawalExecutor: proof('5') },
+    withdrawalSubsidy: createdWithdrawalSubsidy(executor),
+    peripheryDeployment: {
+      ...rerun.peripheryDeployment,
+      plainWithdrawalExecutor: proof('5'),
+      withdrawalSubsidy: subsidyProof('5'),
+    },
   };
+  // The subsidy must be the one that the executor created, in the executor's creation transaction.
+  for (const [value, message] of [
+    [{ ...revised, withdrawalSubsidy: receipt.withdrawalSubsidy }, /withdrawalSubsidy is not the subsidy that its/],
+    [
+      { ...revised, peripheryDeployment: { ...revised.peripheryDeployment, withdrawalSubsidy: subsidyProof('e') } },
+      /withdrawal subsidy deployment proof is not the creation of its withdrawal executor/,
+    ],
+    [{ ...revised, withdrawalSubsidy: null }, /invalid withdrawalSubsidy/],
+  ] as const) {
+    const result = publish(value, rerun.sourceCommit);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, message);
+  }
   const second = publish(revised, rerun.sourceCommit);
   assert.equal(second.status, 0, second.stderr);
   const ref = JSON.parse(second.stdout);
@@ -279,7 +300,11 @@ test('a periphery change publishes a revision that keeps the fixed facts and ret
   assert.equal(revision.sourceCommit, rerun.sourceCommit);
   assert.deepEqual(revision.previous, first);
   assert.deepEqual(revision.retiredExecutors, [
-    { plainWithdrawalExecutor: receipt.plainWithdrawalExecutor, withdrawalSubsidy: null, revision: first },
+    {
+      plainWithdrawalExecutor: receipt.plainWithdrawalExecutor,
+      withdrawalSubsidy: receipt.withdrawalSubsidy,
+      revision: first,
+    },
   ]);
   assert.equal(revision.anchorSha256, original.anchorSha256);
   assert.deepEqual(revision.l2Deployment, original.l2Deployment, 'the first run stays the token evidence');
@@ -318,7 +343,7 @@ test('a periphery change publishes a revision that keeps the fixed facts and ret
   const reverted = publish(rerun, rerun.sourceCommit);
   assert.equal(reverted.status, 0, reverted.stderr);
   assert.deepEqual(stored(JSON.parse(reverted.stdout).path).retiredExecutors, [
-    { plainWithdrawalExecutor: executor, withdrawalSubsidy: null, revision: latest },
+    { plainWithdrawalExecutor: executor, withdrawalSubsidy: revised.withdrawalSubsidy, revision: latest },
   ]);
 
   const otherPortal = `0x${'9'.repeat(40)}`;
@@ -375,11 +400,14 @@ test('a bridge plan for a deployed bridge may redeploy only periphery contracts'
     ...reuse,
     resource('contract:fpcFunder', 'deploy'),
     resource('contract:plainWithdrawalExecutor', 'deploy'),
-    resource('contract:withdrawalSubsidy', 'deploy'),
     resource('external:withdrawalPriceFeed'),
   ]);
   assert.equal(periphery.status, 0, periphery.stderr);
-  assert.match(periphery.stdout, /contract:fpcFunder, contract:plainWithdrawalExecutor, contract:withdrawalSubsidy/);
+  assert.match(periphery.stdout, /deploying contract:fpcFunder, contract:plainWithdrawalExecutor$/m);
+  // The executor creates the withdrawal subsidy, so the project has no subsidy resource.
+  const subsidy = check([...reuse, resource('contract:withdrawalSubsidy', 'deploy')]);
+  assert.notEqual(subsidy.status, 0);
+  assert.match(subsidy.stderr, /unknown bridge resource contract:withdrawalSubsidy/);
 
   const conflict = check(fixed.map(id => resource(id, id === 'external:oxidePortal' ? 'conflict' : 'reuse')));
   assert.notEqual(conflict.status, 0);

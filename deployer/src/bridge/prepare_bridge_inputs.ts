@@ -18,7 +18,8 @@ import { bucketPattern } from '../lib/release_schema.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import { s3Store } from '../lib/unit_record.js';
 import { claimFpcPasswordHash, claimFpcSalt, deriveClaimFpcAddress } from './derive_claim_fpc_address.js';
-import { deploymentSeedSha256, parseSeedDocument, seedFile } from './parse_bridge_seed.js';
+import { deploymentSeedSha256, environmentToken, parseSeedDocument, seedFile } from './parse_bridge_seed.js';
+import type { WithdrawalExecutorInputs } from './withdrawal_executor_pins.js';
 
 // The address PortalFactory.predictPortalAddress gives for an underlying token and the Portal caps. It does not
 // depend on the L2 token, so the token can commit to it before the Portal exists.
@@ -112,20 +113,11 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
     ['globalLimit', seed.globalLimit],
     ['fpcBeneficiary', fpcBeneficiary],
     ['executorKind', seed.withdrawalExecutor?.kind ?? 'plain'],
-    ['withdrawalSubsidyEnabled', seed.withdrawalSubsidyEnabled],
+    ['withdrawalPriceFeedAddress', seed.withdrawalPriceFeedAddress],
+    ['withdrawalPriceFeedCodeHash', seed.withdrawalPriceFeedCodeHash],
     ['subsidyPolicyEnabled', true],
-    ['withdrawalSubsidyStartPriceWei', document.policies.pricing.withdrawalSubsidyStartPriceWei],
-    ['refundSubsidyStartPriceWei', document.policies.pricing.refundSubsidyStartPriceWei],
-    ['maxSubsidyPerWithdrawal', document.policies.pricing.maxSubsidyPerWithdrawal],
-    ['maxSubsidyPerRefund', document.policies.pricing.maxSubsidyPerRefund],
     ['subsidyPerProverClaim', document.policies.pricing.subsidyPerProverClaim],
   ];
-  if (seed.withdrawalPriceFeedAddress !== null) {
-    fields.push(
-      ['withdrawalPriceFeedAddress', seed.withdrawalPriceFeedAddress],
-      ['withdrawalPriceFeedCodeHash', seed.withdrawalPriceFeedCodeHash],
-    );
-  }
   if (seed.withdrawalExecutor?.kind === 'sky') {
     for (const [name, pin] of Object.entries(seed.withdrawalExecutor)) {
       if (name === 'kind' || typeof pin === 'string') continue;
@@ -133,6 +125,35 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
       fields.push([`sky${name[0]!.toUpperCase()}${name.slice(1)}CodeHash`, pin.codeHash]);
     }
   }
+
+  // The executor pays out the environment's token, and the subsidy it creates reads the token's decimals.
+  const asset = environmentToken(seed);
+  const assetDecimals = Number(
+    run('cast', ['call', asset, 'decimals()(uint8)', '--rpc-url', l1Rpc()]).stdout.trim().split(' ')[0],
+  );
+  const sky = seed.withdrawalExecutor;
+  const withdrawalExecutor: WithdrawalExecutorInputs = {
+    kind: sky?.kind ?? 'plain',
+    mixer,
+    portal,
+    owner,
+    priceFeed: seed.withdrawalPriceFeedAddress,
+    asset,
+    assetDecimals,
+    sky: sky
+      ? { dai: sky.dai.address, usds: sky.usds.address, sUsds: sky.sUsds.address, daiUsds: sky.daiUsds.address }
+      : null,
+  };
+  // The flow pricing that deploy_bridge sets on the subsidy, in IExecutor.Flow order: the withdrawal, then the three
+  // refunds. A seed without the withdrawal subsidy keeps zero pricing, so the subsidy pays nothing.
+  const { pricing } = document.policies;
+  const zero = { startPriceWei: '0', maxSubsidy: '0' };
+  const withdrawal = seed.withdrawalSubsidyEnabled
+    ? { startPriceWei: pricing.withdrawalSubsidyStartPriceWei, maxSubsidy: pricing.maxSubsidyPerWithdrawal }
+    : zero;
+  const refund = seed.withdrawalSubsidyEnabled
+    ? { startPriceWei: pricing.refundSubsidyStartPriceWei, maxSubsidy: pricing.maxSubsidyPerRefund }
+    : zero;
 
   const contents = fields.map(([name, value]) => `${name} = ${JSON.stringify(value)}`).join('\n') + '\n';
   mkdirSync(path.dirname(destination), { recursive: true });
@@ -171,6 +192,8 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
       tokenName: document.token.name,
       tokenSymbol: document.token.symbol,
       tokenDecimals: document.token.decimals,
+      withdrawalExecutor,
+      withdrawalFlowPricing: [withdrawal, refund, refund, refund],
     }),
   );
 }

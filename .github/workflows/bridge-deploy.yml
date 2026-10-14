@@ -138,6 +138,7 @@ jobs:
             ${{ env.BRIDGE_OUTPUT_DIR }}/portal-deployment.json
             ${{ env.BRIDGE_OUTPUT_DIR }}/deployment-plan.json
             ${{ env.BRIDGE_OUTPUT_DIR }}/verified-plan.json
+            ${{ env.BRIDGE_OUTPUT_DIR }}/withdrawal-executor-pins.json
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4

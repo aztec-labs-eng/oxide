@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { bridgeUnit } from '../bridge/bridge_receipt.js';
+import { bridgeUnit, createdWithdrawalSubsidy } from '../bridge/bridge_receipt.js';
 import { bridgeFactoryUnit } from '../bridge_factory/bridge_factory_receipt.js';
 import { channelUnit } from '../channel/channel_record.js';
 import { root } from '../lib/commands.js';
@@ -205,8 +205,8 @@ export const seed = {
   rate: '1',
   globalLimit: '1000',
   withdrawalSubsidyEnabled: false,
-  withdrawalPriceFeedAddress: null,
-  withdrawalPriceFeedCodeHash: null,
+  withdrawalPriceFeedAddress: hex('c', 40),
+  withdrawalPriceFeedCodeHash: hex('c', 64),
 };
 
 export const proof = (digit: string) => ({
@@ -245,8 +245,8 @@ export function bridgeCandidate(id: string, seedRef: CatalogRef, overrides: Json
     teeRegistry: hex('7', 40),
     portalFactory: hex('6', 40),
     proverSubsidy: hex('9', 40),
-    withdrawalSubsidy: null,
-    withdrawalPriceFeed: null,
+    withdrawalSubsidy: createdWithdrawalSubsidy(hex('a', 40)),
+    withdrawalPriceFeed: hex('c', 40),
     plainWithdrawalExecutor: hex('a', 40),
     firstProverProofSubmitter: hex('8', 40),
     fpcFunder: hex('b', 40),
@@ -270,7 +270,7 @@ export function bridgeCandidate(id: string, seedRef: CatalogRef, overrides: Json
       plainWithdrawalExecutor: proof('b'),
       firstProverProofSubmitter: proof('8'),
       proverSubsidy: proof('c'),
-      withdrawalSubsidy: null,
+      withdrawalSubsidy: { ...proof('b'), codeHash: hex('3', 64) },
       fpcFunder: proof('d'),
     },
     l2Artifact: {

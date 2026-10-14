@@ -5,8 +5,8 @@ registryAddress = "0x610178da211fef7d417bc0e6fed39f05609ad788"
 registryCodeHash = "0x167bb6972de4d1992d5d7687f6857c97bf44ad123d2877e9017305850e0d8e77"
 underlyingAddress = "0x0165878a594ca255338adfa4d48449f69242eb8f"
 underlyingCodeHash = "0x8737209271c7a6df5dc78bacb29c960c0c80b1c47a1731c51724c146941de299"
-# The local rehearsal has no reviewed ETH/USD feed. Enable withdrawal only with a live, pinned feed.
-withdrawalSubsidyEnabled = false
+withdrawalPriceFeedAddress = "0x8888888888888888888888888888888888888888"
+withdrawalPriceFeedCodeHash = "0x8888888888888888888888888888888888888888888888888888888888888888"
 
 owner = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"
 rollupVersion = "3685977955"
@@ -27,3 +27,6 @@ txAmountCap = "1000000000"
 rate = "1000000"
 globalLimit = "1000000000000"
 fpcBeneficiary = "0x000000000000000000000000000000000000000000000000000000000000d00d"
+# deployer/src/test/test_withdrawal_executor_pins.ts computes these pins from the values above, with 18 decimals.
+withdrawalExecutorCodeHash = "0xfc85a099d551030eee89a94884fadf15c46bedb5fd547a321622746349b42782"
+withdrawalSubsidyCodeHash = "0xcb631ab1fcf53bccef2f1bb44e13bd0648b68d3d53bab11e568bc20518b45774"

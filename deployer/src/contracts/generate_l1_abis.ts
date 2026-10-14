@@ -21,7 +21,7 @@ const contracts = [
   'DepositSubsidy',
   'IFPCFunder',
   'Errors',
-  'WithdrawalSubsidy',
+  'PlainWithdrawalSubsidy',
   'ProverSubsidy',
   'OxidePortal',
   'PortalFactory',

@@ -315,7 +315,7 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     fpcBeneficiary: bridge.claimFpc.beneficiary,
     fpcBeneficiarySalt: bridge.claimFpc.salt,
     proverSubsidy: bridge.proverSubsidy,
-    withdrawalSubsidy: bridge.withdrawalSubsidy ?? zeroAddress,
+    withdrawalSubsidy: bridge.withdrawalSubsidy,
     plainWithdrawalExecutor: bridge.plainWithdrawalExecutor,
     firstProverProofSubmitter: bridge.firstProverProofSubmitter,
     frozenNotesRefundVerifier: bridge.frozenNotesRefundVerifier,
@@ -557,18 +557,28 @@ async function liveBridge(
       'PORTAL()(address)',
       portal,
     ],
+    [
+      'PlainWithdrawalExecutor',
+      bridge.plainWithdrawalExecutor,
+      periphery.plainWithdrawalExecutor,
+      'SUBSIDY()(address)',
+      bridge.withdrawalSubsidy,
+    ],
     ['ProverSubsidy', bridge.proverSubsidy, periphery.proverSubsidy, 'PORTAL()(address)', portal],
-    ...(bridge.withdrawalSubsidy === null
-      ? []
-      : [
-          [
-            'WithdrawalSubsidy',
-            bridge.withdrawalSubsidy,
-            periphery.withdrawalSubsidy,
-            'EXECUTOR()(address)',
-            bridge.plainWithdrawalExecutor,
-          ],
-        ]),
+    [
+      'PlainWithdrawalSubsidy',
+      bridge.withdrawalSubsidy,
+      periphery.withdrawalSubsidy,
+      'EXECUTOR()(address)',
+      bridge.plainWithdrawalExecutor,
+    ],
+    [
+      'PlainWithdrawalSubsidy',
+      bridge.withdrawalSubsidy,
+      periphery.withdrawalSubsidy,
+      'PRICE_FEED()(address)',
+      bridge.withdrawalPriceFeed,
+    ],
   ] as [string, string, DeploymentProof, string, string][]) {
     requireEqual(cast(rpc, ['codehash', contract]), proof.codeHash, `${name} code hash`);
     requireEqual(call(rpc, contract, getter), expected, `${name} ${getter.slice(0, getter.indexOf('('))}`);

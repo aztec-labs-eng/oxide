@@ -83,8 +83,8 @@ Then review every value. Amounts are in the underlying token's base units.
     "txAmountCap": "…",                    // largest amount of one deposit or withdrawal; also the token's max note amount
     "rate": "…",                           // deposit capacity refilled per second
     "globalLimit": "…",                    // maximum deposit capacity
-    "withdrawalSubsidyEnabled": true,
-    "withdrawalPriceFeedAddress": "0x…",   // ETH/USD feed for the subsidies
+    "withdrawalSubsidyEnabled": true,      // false: the withdrawal and deposit subsidies pay nothing
+    "withdrawalPriceFeedAddress": "0x…",   // ETH/USD feed for the subsidies; always required
     "withdrawalPriceFeedCodeHash": "0x…"
     // "withdrawalExecutor": { … }         Sky bridges only; fill every PENDING_ value
   },

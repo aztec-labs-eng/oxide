@@ -134,15 +134,19 @@ resource "check" "firstProverProofSubmitterState" {
   ROLLUP = var.rollup
 }
 
-# Withdrawal executor
+# Withdrawal executor: its constructor creates its PlainWithdrawalSubsidy with its first CREATE. Etherplan pins both
+# runtimes before it signs, because receipt-block replay cannot prove a constructor that creates a contract.
 
 resource "contract" "plainWithdrawalExecutor" {
   artifact = var.executorKind == "sky" ? "../../dist/l1_contracts/artifacts/SkyWithdrawalExecutor.sol/SkyWithdrawalExecutor.json" : "../../dist/l1_contracts/artifacts/PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json"
   source = var.executorKind == "sky" ? "src/periphery/experiments/sky/SkyWithdrawalExecutor.sol" : "src/periphery/PlainWithdrawalExecutor.sol"
   name = var.executorKind == "sky" ? "SkyWithdrawalExecutor" : "PlainWithdrawalExecutor"
   salt = derive
-  args = var.executorKind == "sky" ? [externals.oxidePortal.address, [externals.skyDai.address, externals.skyUsds.address, externals.skySUsds.address, externals.skyDaiUsds.address]] : [externals.oxidePortal.address]
-  after = var.executorKind == "sky" ? [externals.oxidePortal, externals.skyDai, externals.skyUsds, externals.skySUsds, externals.skyDaiUsds] : [externals.oxidePortal]
+  code_hash = var.withdrawalExecutorCodeHash
+  creation_proof_mode = "pinned_runtime"
+  created_code = [{ getter = "SUBSIDY", create_nonce = 1, code_hash = var.withdrawalSubsidyCodeHash }]
+  args = var.executorKind == "sky" ? [externals.oxidePortal.address, [externals.skyDai.address, externals.skyUsds.address, externals.skySUsds.address, externals.skyDaiUsds.address], var.owner, externals.withdrawalPriceFeed.address] : [externals.oxidePortal.address, var.owner, externals.withdrawalPriceFeed.address]
+  after = var.executorKind == "sky" ? [externals.oxidePortal, externals.withdrawalPriceFeed, externals.skyDai, externals.skyUsds, externals.skySUsds, externals.skyDaiUsds] : [externals.oxidePortal, externals.withdrawalPriceFeed]
 }
 
 resource "check" "plainWithdrawalExecutorState" {

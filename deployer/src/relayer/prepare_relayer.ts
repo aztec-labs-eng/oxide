@@ -131,20 +131,14 @@ async function checkEntry(entry: Release, rollup: string, code: (address: string
   requireValue(call(portal, 'L2_TOKEN()(bytes32)') === String(entry.l2Token).toLowerCase(), `Portal ${portal} names another L2 token`);
   requireValue(call(portal, 'UNDERLYING()(address)') === underlying.toLowerCase(),
     `Portal ${portal} underlying differs from its release`);
-  for (const [name, target, expected] of [
-    ['prover', entry.proverSubsidy, portal], ['withdrawal', entry.withdrawalSubsidy, withdrawal],
-  ] as const) {
-    const subsidy = field(target, `${name} subsidy`, address);
-    if (/^0x0{40}$/.test(subsidy)) continue;
-    code(subsidy);
-    requireValue(call(subsidy, name === 'prover' ? 'PORTAL()(address)' : 'EXECUTOR()(address)') === expected,
-      `${name} subsidy serves another deployment`);
-    const asset = name === 'prover' ? underlying : call(withdrawal, 'ASSET()(address)');
-    requireValue(call(subsidy, 'TOKEN()(address)') === asset.toLowerCase(),
-      `${name} subsidy token differs from its deployment asset`);
-    if (name === 'withdrawal') {
-      code(field(call(subsidy, 'PRICE_FEED()(address)'), 'withdrawal price feed', address));
-    }
+  // The relayer pays from the prover subsidy. The withdrawal executor pays its own withdrawal subsidy, so the relayer
+  // does not use that subsidy.
+  const prover = field(entry.proverSubsidy, 'prover subsidy', address);
+  if (!/^0x0{40}$/.test(prover)) {
+    code(prover);
+    requireValue(call(prover, 'PORTAL()(address)') === portal, 'prover subsidy serves another deployment');
+    requireValue(call(prover, 'TOKEN()(address)') === underlying.toLowerCase(),
+      'prover subsidy token differs from its deployment asset');
   }
   const node = deploymentAztecNode(nodeUrl);
   requireValue(await node.getContract(AztecAddress.fromStringUnsafe(broadcaster), 'checkpointed'),

@@ -48,7 +48,7 @@ export function buildBridgeL1Contracts(args: string[]): void {
       'src/periphery/PlainWithdrawalExecutor.sol',
       'src/periphery/experiments/sky/SkyWithdrawalExecutor.sol',
       'src/periphery/FirstProverProofSubmitter.sol',
-      'src/periphery/WithdrawalSubsidy.sol',
+      'src/periphery/PlainWithdrawalSubsidy.sol',
       'src/periphery/ProverSubsidy.sol',
       'src/periphery/fpc_funder/FPCFunderTestnet.sol',
       'src/periphery/fpc_funder/FPCFunderDAI.sol',

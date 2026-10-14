@@ -49,7 +49,7 @@ test('bridge deployment identity ignores policy revisions', () => {
   );
 });
 
-test('a pinned ETH/USD feed remains available when withdrawal subsidy is disabled', () => {
+test('every seed pins an ETH/USD feed, also when withdrawal subsidy is disabled', () => {
   const file = path.join(root, 'environments/deployments/seeds/dev/bridges/example.json');
   const source = JSON.parse(readFileSync(file, 'utf8'));
   const deployment = { ...source.deployment, withdrawalSubsidyEnabled: false };
@@ -65,7 +65,11 @@ test('a pinned ETH/USD feed remains available when withdrawal subsidy is disable
           withdrawalPriceFeedCodeHash: null,
         },
       }),
-    /withdrawal price feed address and code hash must be paired/,
+    /invalid withdrawalPriceFeedCodeHash/,
+  );
+  assert.throws(
+    () => parseSeedDocument({ ...source, deployment: { ...deployment, withdrawalPriceFeedAddress: null } }),
+    /invalid withdrawalPriceFeedAddress/,
   );
 });
 
@@ -74,7 +78,7 @@ test('a seed names its bridge factory and the Portal transaction cap', () => {
   const source = JSON.parse(readFileSync(file, 'utf8'));
   const original = parseSeedDocument(source);
   assert.equal(original.deployment.bridgeFactory, 'bfc-v1');
-  assert.equal(original.deployment.txAmountCap, '2583000000000000000000');
+  assert.equal(original.deployment.txAmountCap, '5166000000000000000000');
 
   const refactored = parseSeedDocument({ ...source, deployment: { ...source.deployment, bridgeFactory: 'bfc-v2' } });
   assert.notEqual(deploymentSeedSha256(refactored), deploymentSeedSha256(original));

@@ -15,6 +15,7 @@ import { prepareBridgeInputs } from './bridge/prepare_bridge_inputs.js';
 import { publishL2TokenArtifact } from './bridge/publish_l2_token_artifact.js';
 import { publishSeed } from './bridge/publish_seed.js';
 import { runCmdWithBridgeParams } from './bridge/run_cmd_with_bridge_params.js';
+import { checkWithdrawalExecutorPlan, withdrawalExecutorPinsCommand } from './bridge/withdrawal_executor_pins.js';
 import {
   checkBridgeFactoryPlan,
   fetchBridgeFactory,
@@ -105,6 +106,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   check_contract_constants: checkContractConstants,
   check_bridge_plan: checkBridgePlan,
   check_bridge_factory_plan: checkBridgeFactoryPlan,
+  check_withdrawal_executor_plan: checkWithdrawalExecutorPlan,
   check_checkpointed_l2_token: checkCheckpointedL2Token,
   check_resolver_bootstrap: checkResolverBootstrap,
   check_operator_runtime: checkOperatorRuntimeCommand,
@@ -168,6 +170,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   select_l2: selectL2,
   setup_l1_dependencies: setupL1Dependencies,
   unit_id: unitIdCommand,
+  withdrawal_executor_pins: withdrawalExecutorPinsCommand,
 };
 
 const shellCommands: Record<string, { interpreter: 'bash' | 'sh'; group: string }> = {

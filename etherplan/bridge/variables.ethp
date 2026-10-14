@@ -22,19 +22,24 @@ variable "underlyingCodeHash" {
   type = bytes32
 }
 
-variable "withdrawalSubsidyEnabled" {
-  type = bool
-  default = true
-}
-
+# The ETH/USD feed of the withdrawal subsidy that the withdrawal executor creates. The mainnet DAI FPC funder also
+# uses it.
 variable "withdrawalPriceFeedAddress" {
   type = address
-  default = null
 }
 
 variable "withdrawalPriceFeedCodeHash" {
   type = bytes32
-  default = null
+}
+
+# The runtime hashes of the withdrawal executor and of the PlainWithdrawalSubsidy that its constructor creates.
+# deploy_bridge computes them offline from the built artifacts and the constructor inputs (withdrawal_executor_pins).
+variable "withdrawalExecutorCodeHash" {
+  type = bytes32
+}
+
+variable "withdrawalSubsidyCodeHash" {
+  type = bytes32
 }
 
 # The environment's Portal owner, which also owns the subsidy contracts.
@@ -118,22 +123,6 @@ variable "subsidyPolicyEnabled" {
   default = false
 }
 
-variable "withdrawalSubsidyStartPriceWei" {
-  type = string
-  default = "0"
-}
-variable "refundSubsidyStartPriceWei" {
-  type = string
-  default = "0"
-}
-variable "maxSubsidyPerWithdrawal" {
-  type = string
-  default = "0"
-}
-variable "maxSubsidyPerRefund" {
-  type = string
-  default = "0"
-}
 variable "subsidyPerProverClaim" {
   type = string
   default = "0"

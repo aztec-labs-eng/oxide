@@ -22,10 +22,12 @@ export type BridgeSeed = {
   txAmountCap: string;
   rate: string;
   globalLimit: string;
+  // The withdrawal executor always creates its withdrawal subsidy. When this is false, deploy_bridge leaves the
+  // subsidy's flow pricing at zero, so the subsidy pays nothing.
   withdrawalSubsidyEnabled: boolean;
-  // Also used by the chain ID 1 DAI FPC funder when the withdrawal subsidy is disabled.
-  withdrawalPriceFeedAddress: string | null;
-  withdrawalPriceFeedCodeHash: string | null;
+  // The ETH/USD feed of the withdrawal subsidy. The chain ID 1 DAI FPC funder also uses it.
+  withdrawalPriceFeedAddress: string;
+  withdrawalPriceFeedCodeHash: string;
   // Omitted in existing seeds; their published deployment bytes remain unchanged.
   withdrawalExecutor?: {
     kind: 'sky';
@@ -121,11 +123,6 @@ export function parseSeed(value: unknown): BridgeSeed {
   requireValue(typeof seed.withdrawalSubsidyEnabled === 'boolean', 'invalid or missing withdrawalSubsidyEnabled');
   const enabled = seed.withdrawalSubsidyEnabled as boolean;
   const withdrawalExecutor = seed.withdrawalExecutor === undefined ? undefined : skyExecutor(seed.withdrawalExecutor);
-  const hasFeed = seed.withdrawalPriceFeedAddress !== null && seed.withdrawalPriceFeedCodeHash !== null;
-  requireValue(
-    (seed.withdrawalPriceFeedAddress === null) === (seed.withdrawalPriceFeedCodeHash === null) && (!enabled || hasFeed),
-    'withdrawal price feed address and code hash must be paired and set when subsidy is enabled',
-  );
   if (withdrawalExecutor) {
     requireValue(
       String(seed.underlyingAddress).toLowerCase() === withdrawalExecutor.sUsds.address.toLowerCase() &&
@@ -144,12 +141,9 @@ export function parseSeed(value: unknown): BridgeSeed {
     rate: stringField(seed.rate, 'rate', decimal),
     globalLimit: stringField(seed.globalLimit, 'globalLimit', decimal),
     withdrawalSubsidyEnabled: enabled,
-    withdrawalPriceFeedAddress: hasFeed
-      ? stringField(seed.withdrawalPriceFeedAddress, 'withdrawalPriceFeedAddress', address)
-      : null,
-    withdrawalPriceFeedCodeHash: hasFeed
-      ? stringField(seed.withdrawalPriceFeedCodeHash, 'withdrawalPriceFeedCodeHash', bytes32)
-      : null,
+    // The withdrawal executor's constructor creates a subsidy that needs a feed with code.
+    withdrawalPriceFeedAddress: stringField(seed.withdrawalPriceFeedAddress, 'withdrawalPriceFeedAddress', address),
+    withdrawalPriceFeedCodeHash: stringField(seed.withdrawalPriceFeedCodeHash, 'withdrawalPriceFeedCodeHash', bytes32),
     ...(withdrawalExecutor === undefined ? {} : { withdrawalExecutor }),
   };
 }
