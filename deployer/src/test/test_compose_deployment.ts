@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { bridgeUnit, createdWithdrawalSubsidy, readBridge } from '../bridge/bridge_receipt.js';
+import { bridgeUnit, readBridge } from '../bridge/bridge_receipt.js';
 import {
   type ComposeRequest,
   buildEntry,
@@ -24,6 +24,7 @@ import {
   addBridge,
   addBridgeFactory,
   addChannel,
+  createdWithdrawalSubsidy,
   dependsOn,
   hex,
   hostRelease,

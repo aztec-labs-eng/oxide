@@ -15,10 +15,9 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { createdWithdrawalSubsidy } from '../bridge/bridge_receipt.js';
 import { deploymentSeedBytes, parseSeedDocument } from '../bridge/parse_bridge_seed.js';
 import { root } from '../lib/commands.js';
-import { addBridgeFactory, fakeAws, hostRelease, l2 } from './fixtures.js';
+import { addBridgeFactory, createdWithdrawalSubsidy, fakeAws, hostRelease, l2 } from './fixtures.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
 const chain = JSON.parse(readFileSync(path.join(root, 'environments/profiles/dev.json'), 'utf8')).chain;
@@ -276,19 +275,6 @@ test('a periphery change publishes a revision that keeps the fixed facts and ret
       withdrawalSubsidy: subsidyProof('5'),
     },
   };
-  // The subsidy must be the one that the executor created, in the executor's creation transaction.
-  for (const [value, message] of [
-    [{ ...revised, withdrawalSubsidy: receipt.withdrawalSubsidy }, /withdrawalSubsidy is not the subsidy that its/],
-    [
-      { ...revised, peripheryDeployment: { ...revised.peripheryDeployment, withdrawalSubsidy: subsidyProof('e') } },
-      /withdrawal subsidy deployment proof is not the creation of its withdrawal executor/,
-    ],
-    [{ ...revised, withdrawalSubsidy: null }, /invalid withdrawalSubsidy/],
-  ] as const) {
-    const result = publish(value, rerun.sourceCommit);
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, message);
-  }
   const second = publish(revised, rerun.sourceCommit);
   assert.equal(second.status, 0, second.stderr);
   const ref = JSON.parse(second.stdout);

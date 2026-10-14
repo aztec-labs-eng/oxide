@@ -1,8 +1,9 @@
+import { getContractAddress } from 'viem';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { bridgeUnit, createdWithdrawalSubsidy } from '../bridge/bridge_receipt.js';
+import { bridgeUnit } from '../bridge/bridge_receipt.js';
 import { bridgeFactoryUnit } from '../bridge_factory/bridge_factory_receipt.js';
 import { channelUnit } from '../channel/channel_record.js';
 import { root } from '../lib/commands.js';
@@ -392,4 +393,9 @@ export function addBridgeFactory(catalog: TestCatalog, id: string, hostRef: Cata
 // A dependency on the record at `ref` in `catalog`.
 export function dependsOn(catalog: TestCatalog, pin: 'exact' | 'identity', ref: CatalogRef) {
   return dependency(pin, ref, catalog.read(ref.path) as unknown as UnitIdentity);
+}
+
+// The address at which a withdrawal executor's constructor creates its subsidy: its first CREATE.
+export function createdWithdrawalSubsidy(executor: string): string {
+  return getContractAddress({ opcode: 'CREATE', from: executor as `0x${string}`, nonce: 1n });
 }

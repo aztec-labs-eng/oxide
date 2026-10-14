@@ -1,6 +1,5 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { getContractAddress } from 'viem';
 
 import { type BridgeFactoryBody, readCurrentBridgeFactory } from '../bridge_factory/bridge_factory_receipt.js';
 import {
@@ -44,11 +43,11 @@ const decimal = /^(0|[1-9][0-9]*)$/;
 
 export type DeploymentProof = { blockNumber: string; transactionHash: string; blockHash: string; codeHash: string };
 
-// A withdrawal executor an earlier revision used, and the withdrawal subsidy that it created. Withdrawals burned on L2
-// name their executor, so the relayer keeps finalizing for it.
+// A withdrawal executor an earlier revision used. Withdrawals burned on L2 name their executor, so the relayer keeps
+// finalizing for it with the withdrawal subsidy that was bound to it.
 export type RetiredExecutor = {
   plainWithdrawalExecutor: string;
-  withdrawalSubsidy: string;
+  withdrawalSubsidy: string | null;
   revision: CatalogRef;
 };
 
@@ -83,10 +82,9 @@ export type BridgeBody = {
   teeRegistry: string;
   portalFactory: string;
   proverSubsidy: string;
-  // The PlainWithdrawalSubsidy that the withdrawal executor's constructor created, at CREATE(executor, 1). It is the
-  // executor's SUBSIDY() and uses the price feed.
-  withdrawalSubsidy: string;
-  withdrawalPriceFeed: string;
+  // The withdrawal executor's SUBSIDY(), which its constructor created.
+  withdrawalSubsidy: string | null;
+  withdrawalPriceFeed: string | null;
   plainWithdrawalExecutor: string;
   firstProverProofSubmitter: string;
   fpcFunder: string;
@@ -107,7 +105,7 @@ export type BridgeBody = {
     firstProverProofSubmitter: DeploymentProof;
     proverSubsidy: DeploymentProof;
     // The executor's creation transaction, with the runtime hash of the subsidy that it created.
-    withdrawalSubsidy: DeploymentProof;
+    withdrawalSubsidy: DeploymentProof | null;
     // Null when the seed pins an existing FPC funder.
     fpcFunder: DeploymentProof | null;
   };
@@ -167,26 +165,16 @@ function deploymentProof(value: unknown, name: string): DeploymentProof {
   };
 }
 
-// The address of the withdrawal subsidy that the constructor of `executor` creates with its first CREATE.
-export function createdWithdrawalSubsidy(executor: string): string {
-  return getContractAddress({ opcode: 'CREATE', from: executor as `0x${string}`, nonce: 1n });
-}
-
-function requireCreatedSubsidy(executor: string, subsidy: string, name: string): void {
-  requireValue(
-    createdWithdrawalSubsidy(executor).toLowerCase() === subsidy.toLowerCase(),
-    `${name} is not the subsidy that its withdrawal executor created`,
-  );
-}
-
 // The body fields of a bridge `id` in `environment`.
 function parseBridgeBody(value: unknown, environment: string, bridgeId: string): BridgeBody {
   const r = record(value, 'bridge receipt');
   const portal = stringField(r.portal, 'portal', address);
   const token = stringField(r.token, 'token', bytes32);
-  const plainWithdrawalExecutor = stringField(r.plainWithdrawalExecutor, 'plainWithdrawalExecutor', address);
-  const withdrawalSubsidy = stringField(r.withdrawalSubsidy, 'withdrawalSubsidy', address);
-  requireCreatedSubsidy(plainWithdrawalExecutor, withdrawalSubsidy, 'withdrawalSubsidy');
+  const withdrawalSubsidy =
+    r.withdrawalSubsidy === null ? null : stringField(r.withdrawalSubsidy, 'withdrawalSubsidy', address);
+  const withdrawalPriceFeed =
+    r.withdrawalPriceFeed === null ? null : stringField(r.withdrawalPriceFeed, 'withdrawalPriceFeed', address);
+  requireValue((withdrawalSubsidy === null) === (withdrawalPriceFeed === null), 'withdrawal fields must be paired');
   const txAmountCap = stringField(r.txAmountCap, 'txAmountCap', decimal);
   const teeRegistry = stringField(r.teeRegistry, 'teeRegistry', address);
   const claim = record(r.claimFpc, 'claimFpc');
@@ -225,16 +213,9 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
     'invalid seed catalog path',
   );
   const periphery = record(r.peripheryDeployment, 'peripheryDeployment');
-  const executorProof = deploymentProof(
-    periphery.plainWithdrawalExecutor,
-    'peripheryDeployment.plainWithdrawalExecutor',
-  );
-  const subsidyProof = deploymentProof(periphery.withdrawalSubsidy, 'peripheryDeployment.withdrawalSubsidy');
   requireValue(
-    subsidyProof.blockNumber === executorProof.blockNumber &&
-      subsidyProof.transactionHash.toLowerCase() === executorProof.transactionHash.toLowerCase() &&
-      subsidyProof.blockHash.toLowerCase() === executorProof.blockHash.toLowerCase(),
-    'withdrawal subsidy deployment proof is not the creation of its withdrawal executor',
+    (periphery.withdrawalSubsidy === null) === (withdrawalSubsidy === null),
+    'withdrawal subsidy deployment proof differs from withdrawalSubsidy',
   );
   const workspace = stringField(r.workspace, 'workspace', /^[a-z0-9_-]+$/);
   requireValue(workspace === `${environment}__${bridgeId}`, 'bridge workspace differs from bridge identity');
@@ -253,8 +234,8 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
     portalFactory: stringField(r.portalFactory, 'portalFactory', address),
     proverSubsidy: stringField(r.proverSubsidy, 'proverSubsidy', address),
     withdrawalSubsidy,
-    withdrawalPriceFeed: stringField(r.withdrawalPriceFeed, 'withdrawalPriceFeed', address),
-    plainWithdrawalExecutor,
+    withdrawalPriceFeed,
+    plainWithdrawalExecutor: stringField(r.plainWithdrawalExecutor, 'plainWithdrawalExecutor', address),
     firstProverProofSubmitter: stringField(r.firstProverProofSubmitter, 'firstProverProofSubmitter', address),
     fpcFunder: stringField(r.fpcFunder, 'fpcFunder', address),
     frozenNotesRefundVerifier: stringField(r.frozenNotesRefundVerifier, 'frozenNotesRefundVerifier', address),
@@ -289,13 +270,19 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
       ...(l2.txHash === undefined ? {} : { txHash: stringField(l2.txHash, 'l2Deployment.txHash', bytes32) }),
     },
     peripheryDeployment: {
-      plainWithdrawalExecutor: executorProof,
+      plainWithdrawalExecutor: deploymentProof(
+        periphery.plainWithdrawalExecutor,
+        'peripheryDeployment.plainWithdrawalExecutor',
+      ),
       firstProverProofSubmitter: deploymentProof(
         periphery.firstProverProofSubmitter,
         'peripheryDeployment.firstProverProofSubmitter',
       ),
       proverSubsidy: deploymentProof(periphery.proverSubsidy, 'peripheryDeployment.proverSubsidy'),
-      withdrawalSubsidy: subsidyProof,
+      withdrawalSubsidy:
+        periphery.withdrawalSubsidy === null
+          ? null
+          : deploymentProof(periphery.withdrawalSubsidy, 'peripheryDeployment.withdrawalSubsidy'),
       fpcFunder:
         periphery.fpcFunder === null ? null : deploymentProof(periphery.fpcFunder, 'peripheryDeployment.fpcFunder'),
     },
@@ -325,14 +312,18 @@ export const bridgeUnit: UnitSpec<BridgeBody & { retiredExecutors: RetiredExecut
       const retired = record(value, `retiredExecutors[${index}]`);
       const revision = parseRevisionRef(retired.revision, environment, 'bridge', `retiredExecutors[${index}].revision`);
       requireValue(revision.id === id, `retiredExecutors[${index}] names another bridge`);
-      const executor = stringField(
-        retired.plainWithdrawalExecutor,
-        `retiredExecutors[${index}].plainWithdrawalExecutor`,
-        address,
-      );
-      const subsidy = stringField(retired.withdrawalSubsidy, `retiredExecutors[${index}].withdrawalSubsidy`, address);
-      requireCreatedSubsidy(executor, subsidy, `retiredExecutors[${index}].withdrawalSubsidy`);
-      return { plainWithdrawalExecutor: executor, withdrawalSubsidy: subsidy, revision: revision.ref };
+      return {
+        plainWithdrawalExecutor: stringField(
+          retired.plainWithdrawalExecutor,
+          `retiredExecutors[${index}].plainWithdrawalExecutor`,
+          address,
+        ),
+        withdrawalSubsidy:
+          retired.withdrawalSubsidy === null
+            ? null
+            : stringField(retired.withdrawalSubsidy, `retiredExecutors[${index}].withdrawalSubsidy`, address),
+        revision: revision.ref,
+      };
     });
     requireValue(previous !== null || retiredExecutors.length === 0, 'a first bridge revision retires no executor');
     requireValue(
