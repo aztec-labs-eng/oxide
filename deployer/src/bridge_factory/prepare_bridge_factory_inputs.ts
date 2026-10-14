@@ -75,7 +75,6 @@ export function prepareBridgeFactoryInputs(args: string[]): void {
     ['registryCodeHash', chain.registryCodeHash],
     ['owner', owner],
     ['rollupVersion', seed.rollupVersion],
-    ['rollup', l2.rollup],
     ['inbox', l2.inbox],
     ['pcr0Hash', host.pcr0Hash],
     ['teeRegistryL2Recipient', l2Recipient],
