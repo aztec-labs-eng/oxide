@@ -320,6 +320,7 @@ Carol has a registered name. She migrates like Alice, but into a metadata SIPA, 
 - The test and the runner exchange versioned messages between their processes. The runner's logs stay out of the message stream.
 - Both sides decode every message with the protocol's schemas. An unknown version, method or params field fails the run. A result drops a field that the host does not know, so a newer runner can add an optional result field. Each side also checks its own outgoing messages, so a bug fails on the side that has it.
 - A host outside this repo, such as a wallet's tests, can supply its own user, underlying token and TEE signer public keys. The runner holds no keys for that user, so the host's wallet finds and recovers the funds.
+- A v6 client that recovers v5 funds itself uses `@oxide/v5-source`. The package holds main's v5 refund path, its refund circuits compiled with Aztec 5.2.0, and the v5 portal ABI. It depends only on the Aztec 5.2.0 packages.
 - Saved example messages for each protocol version are decoded on every branch. A published version must stay compatible with them.
 - The test keeps every protocol version that a listed source speaks. A new version is a new schema table, not an edit of the old one.
 - The test reads a source portal only through public getters that every release keeps.

@@ -8,3 +8,5 @@
 noir-contracts.js/src/**
 # Constants mirror generated from noir-projects/oxide_lib/src/constants.nr.
 **/src/oxide_constants.gen.ts
+# @oxide/v5-source: the v5 refund circuits, compiled on oxide main by scripts/sync.mjs.
+v5-source/src/artifacts/**
