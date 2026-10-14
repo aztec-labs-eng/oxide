@@ -15,8 +15,7 @@ export const RECOVERY_CHUNK_BYTES = RECOVERY_CHUNK_FIELDS * BYTES_PER_FIELD;
 /**
  * Split the recovery data of a withdrawal into the chunks of its `WithdrawalRecoveryChunk` events. The recovery data
  * is the complete finalization data, encrypted to the owner: a fallback for when no relayer finalizes the withdrawal.
- * `withdraw` emits the first chunk, and each `emit_withdrawal_recovery_chunk` call right after it in the batch emits
- * one more. Zeros pad the last chunk.
+ * `withdraw` emits the first chunk, and the token emits each further chunk right after it. Zeros pad the last chunk.
  */
 export function chunkRecoveryData(finalizationData: WithdrawalFinalizationData): Fr[][] {
   const bytes = encodeFinalizationData(finalizationData);

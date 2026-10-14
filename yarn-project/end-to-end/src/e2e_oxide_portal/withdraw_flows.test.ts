@@ -33,7 +33,11 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
   const SINGLE_CHUNK_WITHDRAW = 250n;
   // Paid to an executor with an arbitrary payload too large for one recovery chunk. Never finalized on L1.
   const MULTI_CHUNK_WITHDRAW = 50n;
-  const FROZEN_WITHDRAW = DEPOSIT_AMOUNT - NORMAL_WITHDRAW - SINGLE_CHUNK_WITHDRAW - MULTI_CHUNK_WITHDRAW;
+  // Two withdrawals of one tx, paid to executors like the multi-chunk withdrawal. Never finalized on L1.
+  const BATCHED_MULTI_CHUNK_WITHDRAW = 30n;
+  const BATCHED_SINGLE_CHUNK_WITHDRAW = 20n;
+  const UNFINALIZED_WITHDRAWALS = MULTI_CHUNK_WITHDRAW + BATCHED_MULTI_CHUNK_WITHDRAW + BATCHED_SINGLE_CHUNK_WITHDRAW;
+  const FROZEN_WITHDRAW = DEPOSIT_AMOUNT - NORMAL_WITHDRAW - SINGLE_CHUNK_WITHDRAW - UNFINALIZED_WITHDRAWALS;
 
   beforeAll(async () => {
     rollupSetup = await RollupSetup.create();
@@ -137,6 +141,37 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
   );
 
   it(
+    'Bob recovers, in a fresh wallet, two withdrawals of one tx whose first withdrawal spans several chunks',
+    async () => {
+      const userPayloads = [randomBytes(700), randomBytes(16)];
+      const { receipt, withdrawals } = await portal
+        .prebuiltOps(
+          ...[BATCHED_MULTI_CHUNK_WITHDRAW, BATCHED_SINGLE_CHUNK_WITHDRAW].map((amount, k) => ({
+            kind: 'withdraw' as const,
+            from: bob,
+            executor: EthAddress.random(),
+            userPayload: userPayloads[k],
+            amount,
+            proverTip: 0n,
+          })),
+        )
+        .submit(bob);
+      expect(withdrawals).toHaveLength(2);
+      // Each withdrawal reads its chunks from its own capsule array.
+      expect(chunkRecoveryData(withdrawals[0].finalizationData).length).toBeGreaterThan(1);
+      expect(chunkRecoveryData(withdrawals[1].finalizationData)).toHaveLength(1);
+
+      const recovered = await portal.recoverWithdrawals(bob, receipt.txHash);
+      expect(recovered).toHaveLength(2);
+      for (const [k, withdrawal] of withdrawals.entries()) {
+        expect(recovered[k].finalizationData.userPayload.equals(userPayloads[k])).toBe(true);
+        expect(recovered[k].finalizationData.randomness.equals(withdrawal.finalizationData.randomness)).toBe(true);
+      }
+    },
+    TIMEOUT,
+  );
+
+  it(
     'Bob withdraws the remaining balance to L1 Bob and claims it after a freeze',
     async () => {
       const bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
@@ -151,9 +186,9 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
       await portal.finalizeWithdrawal(initiation, 0 /* withdrawal_index */);
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(FROZEN_WITHDRAW);
-      // Every slice is withdrawn on L2; only the multi-chunk withdrawal, which nobody finalizes, stays in the portal.
+      // Every slice is withdrawn on L2; only the withdrawals to executors, which nobody finalizes, stay in the portal.
       expect(await portal.getPrivateBalance(bob)).toBe(0n);
-      expect(await portal.getPortalBalance()).toBe(MULTI_CHUNK_WITHDRAW);
+      expect(await portal.getPortalBalance()).toBe(UNFINALIZED_WITHDRAWALS);
     },
     TIMEOUT,
   );
