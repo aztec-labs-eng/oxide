@@ -19,6 +19,7 @@
     "@aztec/wallets": "5.2.0",
     "@oxide/oxide-lib": "workspace:^",
     "@oxide/tee-router": "workspace:^",
+    "@oxide/telemetry": "workspace:^",
     "viem": "npm:@aztec/viem@2.38.2"
   },
   "devDependencies": {

@@ -200,6 +200,7 @@ resource "aws_ecs_task_definition" "registrar" {
       { name = "OXIDE_FLEET_DRAIN_MS", value = tostring(var.drain_ms) },
       { name = "OXIDE_FLEET_ROUTER_VIEW_MS", value = tostring(var.router_view_ms) },
       { name = "OXIDE_FLEET_VERSION", value = var.registrar_version },
+      { name = "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", value = local.platform.otel_metrics_endpoint_url },
     ]
     secrets = [
       { name = "L1_RPC_URL", valueFrom = data.aws_secretsmanager_secret.shared["l1-rpc-url"].arn },

@@ -5442,6 +5442,7 @@ __metadata:
     "@aztec/wallets": "npm:5.2.0"
     "@oxide/oxide-lib": "workspace:^"
     "@oxide/tee-router": "workspace:^"
+    "@oxide/telemetry": "workspace:^"
     "@types/node": "npm:^22.15.17"
     typescript: "npm:^5.3.3"
     viem: "npm:@aztec/viem@2.38.2"

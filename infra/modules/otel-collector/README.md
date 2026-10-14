@@ -19,7 +19,7 @@ The global pipeline fills a missing `cloud.platform` from the service's deployed
 | Service                  | Platform     | Deployment definition                                                 |
 | ------------------------ | ------------ | --------------------------------------------------------------------- |
 | `oxide-tee-router`       | `aws_ecs`    | `infra/tee/services/runtime.tf` (Fargate task)                        |
-| `oxide-tee-registrar`    | `aws_lambda` | Not exported: the registrar does not send metrics                     |
+| `oxide-tee-registrar`    | `aws_ecs`    | `infra/tee/services/runtime.tf` (Fargate task)                        |
 | `oxide-l1-observer`      | `aws_lambda` | Not deployed                                                          |
 | `oxide-resolver-gateway` | `aws_lambda` | `infra/resolver/runtime/gateway.tf`                                   |
 | `oxide-relayer`          | `aws_ec2`    | `infra/relayer/runtime/host.tf`                                       |

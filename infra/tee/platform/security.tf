@@ -102,6 +102,14 @@ resource "aws_vpc_security_group_egress_rule" "registrar_to_s3" {
   to_port           = 443
 }
 
+resource "aws_vpc_security_group_egress_rule" "registrar_to_otel_collector" {
+  security_group_id            = aws_security_group.registrar.id
+  referenced_security_group_id = data.aws_ssm_parameter.otel_collector_security_group_id.insecure_value
+  ip_protocol                  = "tcp"
+  from_port                    = 4318
+  to_port                      = 4318
+}
+
 resource "aws_security_group" "host" {
   name_prefix = "${local.name}-host-"
   vpc_id      = local.network.vpc_id
