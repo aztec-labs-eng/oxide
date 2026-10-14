@@ -25,7 +25,7 @@ import {
 } from './account_address.js';
 import { verifyGrumpkinPoseidonSignature } from './grumpkin_schnorr_signature.js';
 import { MAX_ACCOUNT_PASSKEYS } from './oxide_constants.gen.js';
-import type { GrumpkinPoseidonSignature } from './types.js';
+import { type GrumpkinPoseidonSignature, boundedArray } from './types.js';
 
 // ---------------------------------------------------------------------------
 // The authorization itself.
@@ -65,7 +65,7 @@ export const RefundAuthorizationSchema = zodFor<RefundAuthorization>()(
       kind: z.literal('passkey'),
       passkey: PasskeyPublicKeySchema,
       webauthn: WebAuthnAuthSchema,
-      passkeySet: z.array(schemas.Fr).max(MAX_ACCOUNT_PASSKEYS).optional(),
+      passkeySet: boundedArray(schemas.Fr, MAX_ACCOUNT_PASSKEYS, 'passkeySet', { exact: true }).optional(),
       passkeyIndex: z
         .number()
         .int()

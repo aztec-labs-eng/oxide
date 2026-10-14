@@ -51,7 +51,8 @@ export async function buildRefundAuthorization(
     }
 
     const passkey = authorizer.signer.publicKey;
-    if (!authorizer.passkeySet) {
+    // All-zero slots mean a one-passkey owner, as in the circuits.
+    if (!authorizer.passkeySet || authorizer.passkeySet.every(slot => slot.isZero())) {
       return { kind: 'passkey', passkey, webauthn: { ...webauthn, signature } };
     }
     const passkeyHash = await computePasskeyImmutablesHash(passkey);

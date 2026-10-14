@@ -66,7 +66,12 @@ const buffer32Schema = z
 //
 // Without this a crafted request with a huge array of invalid entries would otherwise make Zod build one issue per
 // element — an amplification vector that could crash the enclave.
-function boundedArray<T extends z.ZodTypeAny>(element: T, max: number, field: string, opts?: { exact?: boolean }) {
+export function boundedArray<T extends z.ZodTypeAny>(
+  element: T,
+  max: number,
+  field: string,
+  opts?: { exact?: boolean },
+) {
   return z.preprocess(
     value => {
       if (Array.isArray(value) && value.length > max) {

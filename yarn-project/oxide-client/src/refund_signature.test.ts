@@ -5,7 +5,14 @@
  */
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 
-import type { PasskeyPublicKey, PasskeySigner, WebAuthnAuth } from '@oxide/oxide-lib/account_address.js';
+import {
+  type PasskeyPublicKey,
+  type PasskeySigner,
+  type WebAuthnAuth,
+  computePasskeyImmutablesHash,
+  passkeySetSlots,
+} from '@oxide/oxide-lib/account_address.js';
+import { MAX_ACCOUNT_PASSKEYS } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { describe, expect, it } from '@jest/globals';
 
@@ -63,5 +70,39 @@ describe('buildRefundAuthorization', () => {
     const signer = fakeSigner(Buffer.alloc(32));
 
     await expect(buildRefundAuthorization({ kind: 'passkey', signer }, new Fr(7))).rejects.toThrow(PermanentError);
+  });
+
+  it('reads an all-zero passkey set as one passkey', async () => {
+    const passkeySet = Array.from({ length: MAX_ACCOUNT_PASSKEYS }, () => Fr.ZERO);
+    const auth = await buildRefundAuthorization(
+      { kind: 'passkey', signer: fakeSigner(LOW_S_SIGNATURE), passkeySet },
+      new Fr(7),
+    );
+
+    expect(auth.kind).toEqual('passkey');
+    expect('passkeySet' in auth).toBe(false);
+  });
+
+  it('names the slot that holds the signing passkey', async () => {
+    const passkeyHash = await computePasskeyImmutablesHash(PASSKEY);
+    const passkeySet = passkeySetSlots([new Fr(9), passkeyHash]);
+    const auth = await buildRefundAuthorization(
+      { kind: 'passkey', signer: fakeSigner(LOW_S_SIGNATURE), passkeySet },
+      new Fr(7),
+    );
+
+    if (auth.kind !== 'passkey') {
+      throw new Error('unreachable');
+    }
+    expect(auth.passkeySet).toEqual(passkeySet);
+    expect(auth.passkeyIndex).toEqual(passkeySet.findIndex(slot => slot.equals(passkeyHash)));
+  });
+
+  it('rejects a passkey set without the signing passkey permanently', async () => {
+    const passkeySet = passkeySetSlots([new Fr(9), new Fr(10)]);
+
+    await expect(
+      buildRefundAuthorization({ kind: 'passkey', signer: fakeSigner(LOW_S_SIGNATURE), passkeySet }, new Fr(7)),
+    ).rejects.toThrow(PermanentError);
   });
 });
