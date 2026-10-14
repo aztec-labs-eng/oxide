@@ -80,12 +80,12 @@ processors:
           - >-
             set(attributes["cloud.platform"], "aws_ecs")
             where attributes["cloud.platform"] == nil
-            and attributes["service.name"] == "oxide-tee-router"
+            and (attributes["service.name"] == "oxide-tee-router"
+              or attributes["service.name"] == "oxide-tee-registrar")
           - >-
             set(attributes["cloud.platform"], "aws_lambda")
             where attributes["cloud.platform"] == nil
-            and (attributes["service.name"] == "oxide-tee-registrar"
-              or attributes["service.name"] == "oxide-l1-observer"
+            and (attributes["service.name"] == "oxide-l1-observer"
               or attributes["service.name"] == "oxide-resolver-gateway")
           - >-
             set(attributes["cloud.platform"], "aws_ec2")
@@ -194,6 +194,9 @@ exporters:
       - dimensions:
           - [service.name, deployment.environment.name]
         metric_name_selectors: ["^oxide\\.resolver\\.(watcher\\.age|scan\\.lag)$"]
+      - dimensions:
+          - [service.name, deployment.environment.name]
+        metric_name_selectors: ["^oxide\\.tee_registrar\\.(stuck_jobs|expiring_leases|hosts_without_routable_identity)$"]
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.resolver.outcome]
         metric_name_selectors: ["^oxide\\.resolver\\.resolve\\.(count|duration)$"]
