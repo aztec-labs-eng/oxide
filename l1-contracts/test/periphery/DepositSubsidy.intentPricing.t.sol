@@ -39,12 +39,8 @@ contract ReentrantSIPA {
     FEE = _fee;
   }
 
-  function portal(address) external view returns (address) {
-    return PORTAL;
-  }
-
-  function sweepTip(address) external view returns (uint256) {
-    return FEE;
+  function route(address) external view returns (address, uint256, uint256) {
+    return (PORTAL, FEE, 0);
   }
 
   function sweep(address token, address relayer, bytes calldata intentData, bytes calldata proofs) external {

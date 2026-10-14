@@ -288,8 +288,10 @@ contract DepositSIPATest is Test {
   function test_theCloneReadsItsPlumbingFromItsTable() public {
     DepositSIPA deposit = _deploy(keccak256("recovery"));
     assertEq(address(deposit.forwardingTable()), address(table));
-    assertEq(address(deposit.portal(address(token))), address(portal));
-    assertEq(deposit.sweepTip(address(token)), fee);
+    (IOxidePortal portal_, uint256 sweepTip, uint256 beneficiaryFee) = deposit.route(address(token));
+    assertEq(address(portal_), address(portal));
+    assertEq(sweepTip, fee);
+    assertEq(beneficiaryFee, 0);
   }
 
   function test_aRoutedFeePaysTheTipToTheRelayerAndTheRestToTheFeeRecipient() public {

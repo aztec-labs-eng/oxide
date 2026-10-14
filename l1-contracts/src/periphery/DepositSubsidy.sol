@@ -138,11 +138,9 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
   ) internal returns (uint256 subsidy) {
     SIPABase.Intent intent = SIPA_FACTORY.sipaIntentOf(address(_sipa));
     require(intent != SIPABase.Intent.None, Errors.DepositSubsidy__NotASIPA(address(_sipa)));
-    require(
-      address(_sipa.portal(address(TOKEN))) == PORTAL, Errors.DepositSubsidy__SIPABoundToAnotherPortal(address(_sipa))
-    );
+    (IOxidePortal portal, uint256 fee,) = _sipa.route(address(TOKEN));
+    require(address(portal) == PORTAL, Errors.DepositSubsidy__SIPABoundToAnotherPortal(address(_sipa)));
 
-    uint256 fee = _sipa.sweepTip(address(TOKEN));
     uint256 credited = _sweepAndMeasureCredit(_sipa, _token, _relayer, _intentData, _proofs);
     uint256 sweepGas = credited >= $depositConfig.minCreditedAmount
       ? _pricedSweepGas(intent, _token, _deployed, _startGas - gasleft())

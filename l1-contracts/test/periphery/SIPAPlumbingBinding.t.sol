@@ -61,8 +61,9 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
       5 * 32
     );
     assertEq(address(sipa.forwardingTable()), address(forwardingTable));
-    assertEq(address(sipa.portal(address(underlying))), address(portal));
-    assertEq(sipa.sweepTip(address(underlying)), DEPOSIT_SWEEP_TIP);
+    (IOxidePortal portal_, uint256 sweepTip,) = sipa.route(address(underlying));
+    assertEq(address(portal_), address(portal));
+    assertEq(sweepTip, DEPOSIT_SWEEP_TIP);
   }
 
   function test_GivenARoguePortal_ThenNoSIPACanSettleAgainstIt() external {
@@ -70,8 +71,9 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, REGISTRATION_MIN + REGISTRATION_FEE);
 
-    assertEq(address(sipa.portal(address(underlying))), address(portal));
-    assertNotEq(address(sipa.portal(address(underlying))), address(rogue));
+    (IOxidePortal portal_,,) = sipa.route(address(underlying));
+    assertEq(address(portal_), address(portal));
+    assertNotEq(address(portal_), address(rogue));
 
     uint256 portalBefore = underlying.balanceOf(address(portal));
     _sweepRegistrationAsAttacker(sipa, registrationData);
@@ -89,7 +91,8 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     SIPABase sipa = _deployAndFund(registrationData, REGISTRATION_MIN + REGISTRATION_FEE);
 
     uint256 sweepFee = REGISTRATION_SWEEP_TIP;
-    assertEq(sipa.sweepTip(address(underlying)), sweepFee, "the clone charges its table's tip and no other");
+    (, uint256 sweepTip,) = sipa.route(address(underlying));
+    assertEq(sweepTip, sweepFee, "the clone charges its table's tip and no other");
 
     _sweepRegistrationAsAttacker(sipa, registrationData);
 
@@ -143,7 +146,8 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
 
     bytes memory intent = _depositIntent("drain");
     DepositSIPA sipa = _depositSIPA(intent);
-    assertEq(sipa.sweepTip(address(underlying)), DEPOSIT_SWEEP_TIP, "a SIPA has no fee of its own, only its table's");
+    (, uint256 sweepTip,) = sipa.route(address(underlying));
+    assertEq(sweepTip, DEPOSIT_SWEEP_TIP, "a SIPA has no fee of its own, only its table's");
 
     underlying.mint(address(sipa), 100 ether);
     vm.prank(relayer);

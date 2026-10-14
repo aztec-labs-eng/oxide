@@ -36,8 +36,9 @@ contract SIPAFactoryTest is RegistriesTestBase {
     assertEq(sipa.rollupVersion(), rollupVersion);
     assertEq(sipa.resweepable(), resweepable);
     assertEq(address(sipa.forwardingTable()), address(forwardingTable));
-    assertEq(address(sipa.portal(address(mockUnderlying))), address(mockPortal), "the portal is the table's row");
-    assertEq(sipa.sweepTip(address(mockUnderlying)), DEPOSIT_SWEEP_TIP, "the tip is the table's row");
+    (IOxidePortal portal_, uint256 sweepTip,) = sipa.route(address(mockUnderlying));
+    assertEq(address(portal_), address(mockPortal), "the portal is the table's row");
+    assertEq(sweepTip, DEPOSIT_SWEEP_TIP, "the tip is the table's row");
   }
 
   function test_recoveryCommitmentLargerThanAFieldReverts() public {

@@ -50,16 +50,20 @@ contract DepositSIPASweepTest is OxidePortalBase {
   function test_theCloneReportsItsTableAndTheRowOfAToken() external {
     DepositSIPA sipa = _sipa();
 
+    _setDepositRow(address(underlying), IOxidePortal(address(portal)), 1 ether);
+
     assertEq(address(sipa.forwardingTable()), address(forwardingTable));
-    assertEq(address(ISIPA(address(sipa)).portal(address(underlying))), address(portal));
-    assertEq(ISIPA(address(sipa)).sweepTip(address(underlying)), DEPOSIT_SWEEP_TIP);
+    (IOxidePortal portal_, uint256 sweepTip, uint256 beneficiaryFee) = ISIPA(address(sipa)).route(address(underlying));
+    assertEq(address(portal_), address(portal));
+    assertEq(sweepTip, DEPOSIT_SWEEP_TIP);
+    assertEq(beneficiaryFee, 1 ether);
   }
 
   function test_theTipChargedIsTheTipTheCloneReports() external {
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
 
-    uint256 quoted = ISIPA(address(sipa)).sweepTip(address(underlying));
+    (, uint256 quoted,) = ISIPA(address(sipa)).route(address(underlying));
 
     sipa.sweep(address(underlying), relayer, _depositIntent(), "");
 

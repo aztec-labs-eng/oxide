@@ -72,12 +72,8 @@ contract DeployAndSweepReentrantSIPA {
     PORTAL = _portal;
   }
 
-  function portal(address) external view returns (address) {
-    return PORTAL;
-  }
-
-  function sweepTip(address) external pure returns (uint256) {
-    return DEPOSIT_SWEEP_TIP;
+  function route(address) external view returns (address, uint256, uint256) {
+    return (PORTAL, DEPOSIT_SWEEP_TIP, 0);
   }
 
   function sweep(address token, address relayer, bytes calldata intentData, bytes calldata proofs) external {

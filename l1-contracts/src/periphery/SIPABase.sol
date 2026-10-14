@@ -63,12 +63,8 @@ abstract contract SIPABase {
     return _args().table;
   }
 
-  function portal(address token) external view returns (IOxidePortal portal_) {
-    (portal_,,,) = _args().table.rowFor(token, INTENT());
-  }
-
-  function sweepTip(address token) external view returns (uint256 tip) {
-    (,,, tip) = _args().table.rowFor(token, INTENT());
+  function route(address token) external view returns (IOxidePortal portal_, uint256 sweepTip, uint256 beneficiaryFee) {
+    (portal_,, beneficiaryFee, sweepTip) = _args().table.rowFor(token, INTENT());
   }
 
   function resweepable() external view returns (bool) {
