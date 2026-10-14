@@ -34,19 +34,19 @@ export async function createFundedPasskeyTestAccounts(
   wallet: EndToEndContext['wallet'],
   accounts: PasskeyTestAccountData[],
 ): Promise<void> {
-  for (const { secret, salt, signer, address } of accounts) {
+  for (const { secret, salt, signer, passkeySet, address } of accounts) {
     // The `ecdsasecp256r1` type picks the ECDSA stub for kernelless-override simulation; the stub's auth witnesses
     // have the same 64-byte shape as the passkey account's.
     const manager = await wallet.createAccount({
       secret,
       salt,
       type: 'ecdsasecp256r1',
-      contract: new PasskeyTestAccountContract(signer),
+      contract: new PasskeyTestAccountContract(signer, passkeySet),
     });
     if (!manager.address.equals(address)) {
       throw new Error(`Wallet derived ${manager.address} for passkey test account ${address}`);
     }
-    await storePasskeyInPxe(wallet, address, signer);
+    await storePasskeyInPxe(wallet, address, signer, passkeySet);
   }
 }
 

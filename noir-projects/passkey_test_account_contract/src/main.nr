@@ -1,9 +1,10 @@
 //! Test-only stand-in for the wallet's passkey account.
 //!
-//! The account has exactly one P-256 passkey and commits it in the `immutables_hash` of its address preimage with
-//! `oxide_lib::account_address::compute_passkey_immutables_hash`, the recipe the refund circuits open. This is the
-//! only property the refund tests need. The account is initializerless: no deployment transaction runs, the wallet
-//! stores the passkey in a PXE capsule with the utility `constructor`, and `is_valid_impl` checks the stored key
+//! The account commits its P-256 passkey in the `immutables_hash` of its address preimage with
+//! `oxide_lib::account_address::compute_passkey_immutables_hash`, or a set of passkeys with
+//! `compute_passkey_set_immutables_hash`, the recipes the refund circuits open. This is the only property the refund
+//! tests need. The account is initializerless: no deployment transaction runs, the wallet stores the passkey that
+//! signs and the slots of the set in a PXE capsule with the utility `constructor`, and `is_valid_impl` checks them
 //! against the `immutables_hash` on every use.
 //!
 //! Transactions are authorized with a plain ECDSA signature over `sha256(outer_hash)`, as in the upstream
@@ -23,12 +24,17 @@ pub contract PasskeyTestAccount {
         },
         protocol::hash::poseidon2_hash_bytes,
     };
-    use oxide_lib::account_address::{compute_passkey_immutables_hash, PasskeyPublicKey};
+    use oxide_lib::{
+        account_address::{compute_passkey_immutables_hash, compute_passkey_set_immutables_hash, PasskeyPublicKey},
+        constants::MAX_ACCOUNT_PASSKEYS,
+    };
 
     global PASSKEY_SLOT: Field = comptime { poseidon2_hash_bytes("PASSKEY_TEST_ACCOUNT_PASSKEY".as_bytes()) };
 
-    /// The capsule holds one field per byte: `x` in the first 32 slots, `y` in the last 32.
+    /// The capsule holds one field per byte of the passkey: `x` in the first 32 slots, `y` in the next 32. The slots
+    /// of the passkey set follow, all zero for an account that commits one passkey.
     global PASSKEY_FIELDS: u32 = 64;
+    global CAPSULE_FIELDS: u32 = PASSKEY_FIELDS + MAX_ACCOUNT_PASSKEYS;
 
     #[contract_library_method]
     fn passkey_to_fields(passkey: PasskeyPublicKey) -> [Field; PASSKEY_FIELDS] {
@@ -41,7 +47,7 @@ pub contract PasskeyTestAccount {
     }
 
     #[contract_library_method]
-    fn passkey_from_fields(fields: [Field; PASSKEY_FIELDS]) -> PasskeyPublicKey {
+    fn passkey_from_fields(fields: [Field; CAPSULE_FIELDS]) -> PasskeyPublicKey {
         let mut x: [u8; 32] = [0; 32];
         let mut y: [u8; 32] = [0; 32];
         for i in 0..32 {
@@ -51,22 +57,50 @@ pub contract PasskeyTestAccount {
         PasskeyPublicKey { x, y }
     }
 
-    /// Store the passkey in the PXE. Refuses a key that does not hash to this instance's `immutables_hash`.
+    #[contract_library_method]
+    fn passkey_set_from_fields(fields: [Field; CAPSULE_FIELDS]) -> [Field; MAX_ACCOUNT_PASSKEYS] {
+        let mut passkey_set = [0; MAX_ACCOUNT_PASSKEYS];
+        for i in 0..MAX_ACCOUNT_PASSKEYS {
+            passkey_set[i] = fields[PASSKEY_FIELDS + i];
+        }
+        passkey_set
+    }
+
+    /// Whether `passkey` is the passkey, or a passkey of the set, that `immutables_hash` commits to.
+    #[contract_library_method]
+    fn commits_to(
+        passkey: PasskeyPublicKey,
+        passkey_set: [Field; MAX_ACCOUNT_PASSKEYS],
+        immutables_hash: Field,
+    ) -> bool {
+        let passkey_hash = compute_passkey_immutables_hash(passkey);
+        if passkey_set.all(|slot| slot == 0) {
+            passkey_hash == immutables_hash
+        } else {
+            passkey_set.any(|slot| slot == passkey_hash)
+                & (compute_passkey_set_immutables_hash(passkey_set) == immutables_hash)
+        }
+    }
+
+    /// Store the passkey that signs and the slots of the passkey set in the PXE. An account that commits one passkey
+    /// passes zero slots. Refuses a passkey that this instance's `immutables_hash` does not commit to.
     #[external("utility")]
-    unconstrained fn constructor(pub_key_x: [u8; 32], pub_key_y: [u8; 32]) {
+    unconstrained fn constructor(pub_key_x: [u8; 32], pub_key_y: [u8; 32], passkey_set: [Field; MAX_ACCOUNT_PASSKEYS]) {
         let passkey = PasskeyPublicKey { x: pub_key_x, y: pub_key_y };
         let instance = get_contract_instance(self.address);
-        assert_eq(
-            compute_passkey_immutables_hash(passkey),
-            instance.immutables_hash,
+        assert(
+            commits_to(passkey, passkey_set, instance.immutables_hash),
             "Passkey does not match the immutables hash, refusing to store",
         );
-        store(
-            self.address,
-            PASSKEY_SLOT,
-            passkey_to_fields(passkey),
-            self.address,
-        );
+        let passkey_fields = passkey_to_fields(passkey);
+        let mut fields = [0; CAPSULE_FIELDS];
+        for i in 0..PASSKEY_FIELDS {
+            fields[i] = passkey_fields[i];
+        }
+        for i in 0..MAX_ACCOUNT_PASSKEYS {
+            fields[PASSKEY_FIELDS + i] = passkey_set[i];
+        }
+        store(self.address, PASSKEY_SLOT, fields, self.address);
     }
 
     #[external("private")]
@@ -86,16 +120,20 @@ pub contract PasskeyTestAccount {
     #[contract_library_method]
     fn is_valid_impl(context: &mut PrivateContext, outer_hash: Field) -> bool {
         // Safety: the passkey in the capsule is checked against the immutables_hash of this instance below.
-        let stored: Option<[Field; PASSKEY_FIELDS]> =
+        let stored: Option<[Field; CAPSULE_FIELDS]> =
             unsafe { load(context.this_address(), PASSKEY_SLOT, context.this_address()) };
-        let passkey = passkey_from_fields(stored.unwrap_or_else(|| panic(
+        let fields = stored.unwrap_or_else(|| panic(
             "Passkey was not stored in the Private eXecution Environment. Please call `constructor` first",
-        )));
+        ));
+        let passkey = passkey_from_fields(fields);
 
         let instance = get_contract_instance(context.this_address());
-        assert_eq(
-            compute_passkey_immutables_hash(passkey),
-            instance.immutables_hash,
+        assert(
+            commits_to(
+                passkey,
+                passkey_set_from_fields(fields),
+                instance.immutables_hash,
+            ),
             "Immutables do not match instance immutables_hash",
         );
 
