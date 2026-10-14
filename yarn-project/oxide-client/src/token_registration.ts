@@ -1,15 +1,23 @@
 import { NO_FROM } from '@aztec-labs/aztec.js/account';
-import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { BatchCall, Contract } from '@aztec-labs/aztec.js/contracts';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import type { Wallet } from '@aztec-labs/aztec.js/wallet';
+import { CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS } from '@aztec-labs/constants';
 import type { ContractArtifact } from '@aztec-labs/stdlib/abi';
 import {
   type ContractInstanceWithAddress,
+  getContractClassFromArtifact,
   getContractInstanceFromInstantiationParams,
 } from '@aztec-labs/stdlib/contract';
+import {
+  DelayedPublicMutableValues,
+  DelayedPublicMutableValuesWithHash,
+} from '@aztec-labs/stdlib/delayed-public-mutable';
+import type { AztecNode } from '@aztec-labs/stdlib/interfaces/client';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
+import { TOKEN_UPDATE_DELAY } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import {
   type OxideTokenImmutables,
   computeTokenImmutablesHash,
@@ -86,4 +94,33 @@ export async function readOxideTokenImmutables(portal: OxidePortalContract): Pro
     portal.client.readContract({ ...erc20, functionName: 'decimals' }),
   ]);
   return { portal: portal.address, teeRegistry, name, symbol, decimals, maxNoteAmount };
+}
+
+/**
+ * Whether the token at `token` is locked to the class of `artifact`, which holds when:
+ * - it is published with that class,
+ * - its class-update record names no other class, and
+ * - its class-update delay is `TOKEN_UPDATE_DELAY`.
+ */
+export async function isOxideTokenLockedOf(
+  node: Pick<AztecNode, 'getContract' | 'getPublicStorageAt'>,
+  artifact: ContractArtifact,
+  token: AztecAddress,
+): Promise<boolean> {
+  const registry = AztecAddress.fromNumberUnsafe(CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS);
+  const { delayedPublicMutableSlot } = await DelayedPublicMutableValuesWithHash.getContractUpdateSlots(token);
+  const [instance, contractClass, update] = await Promise.all([
+    node.getContract(token),
+    getContractClassFromArtifact(artifact),
+    DelayedPublicMutableValues.readFromTree(delayedPublicMutableSlot, slot =>
+      node.getPublicStorageAt('latest', registry, slot),
+    ),
+  ]);
+  if (!instance?.originalContractClassId.equals(contractClass.id)) {
+    return false;
+  }
+  const classIds = [...update.svc.previous, ...update.svc.post];
+  // A zero class id means no update, so the original class applies.
+  const onlyOwnClass = classIds.every(classId => classId.isZero() || classId.equals(contractClass.id));
+  return onlyOwnClass && update.sdc.post === BigInt(TOKEN_UPDATE_DELAY);
 }
