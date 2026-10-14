@@ -20,7 +20,7 @@ interface IFeePool {
     uint256 protectedReserves;
   }
 
-  event Appended(address indexed spender, SpenderConfig config);
+  event Appended(address indexed spender, SpenderConfig config, uint64 idleFrom);
 
   event Pulled(address indexed spender, uint256 amount);
 
@@ -30,7 +30,7 @@ interface IFeePool {
 
   function WETH() external view returns (IWETH9);
 
-  function append(SpenderConfig calldata _config) external;
+  function append(SpenderConfig calldata _config, uint64 _idleFrom) external;
 
   function pull(uint256 _amount) external returns (uint256 amount);
 

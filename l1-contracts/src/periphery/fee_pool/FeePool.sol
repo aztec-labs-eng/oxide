@@ -27,7 +27,7 @@ contract FeePool is IFeePool, Ownable {
 
   receive() external payable {}
 
-  function append(SpenderConfig calldata _config) external override onlyOwner {
+  function append(SpenderConfig calldata _config, uint64 _idleFrom) external override onlyOwner {
     require(_config.spender != address(0), Errors.FeePool__ZeroSpender());
     require(_config.activeUntil > block.timestamp, Errors.FeePool__ActiveUntilNotInFuture(_config.activeUntil));
     require(_config.period > 0, Errors.FeePool__ZeroPeriod());
@@ -36,17 +36,18 @@ contract FeePool is IFeePool, Ownable {
       Errors.FeePool__RefillBelowOneWeiPerSecond(_config.amountPerPeriod, _config.period)
     );
     require(_config.idleTimeout > 0, Errors.FeePool__ZeroIdleTimeout());
+    require(_idleFrom >= block.timestamp, Errors.FeePool__IdleFromInPast(_idleFrom));
+    require(
+      _idleFrom < _config.activeUntil, Errors.FeePool__IdleFromNotBeforeActiveUntil(_idleFrom, _config.activeUntil)
+    );
     uint256 totalReserves = _cleanUp(address(0));
     require(!_isListed($spenders[_config.spender]), Errors.FeePool__SpenderAlreadyListed(_config.spender));
 
     $spenders[_config.spender] = Spender({
-      config: _config,
-      rateCapLeft: _config.amountPerPeriod,
-      lastPulledAt: uint64(block.timestamp),
-      protectedReserves: totalReserves
+      config: _config, rateCapLeft: _config.amountPerPeriod, lastPulledAt: _idleFrom, protectedReserves: totalReserves
     });
     $spenderList.push(_config.spender);
-    emit Appended(_config.spender, _config);
+    emit Appended(_config.spender, _config, _idleFrom);
   }
 
   // solhint-disable-next-line oxide/no-comments
@@ -131,7 +132,8 @@ contract FeePool is IFeePool, Ownable {
   }
 
   function _pullLimits(Spender storage _spender) internal view returns (uint256 rateCapLeft, uint256 pullable) {
-    uint256 elapsed = block.timestamp - _spender.lastPulledAt;
+    uint256 lastPulledAt = _spender.lastPulledAt;
+    uint256 elapsed = block.timestamp > lastPulledAt ? block.timestamp - lastPulledAt : 0;
     uint256 amountPerPeriod = _spender.config.amountPerPeriod;
     uint256 refill = Math.mulDiv(elapsed, amountPerPeriod, _spender.config.period);
     rateCapLeft = Math.min(amountPerPeriod, _spender.rateCapLeft + refill);
