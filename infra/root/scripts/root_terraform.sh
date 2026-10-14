@@ -2,6 +2,7 @@
 # Run Terraform for infra/root against one profile from environments/profiles/.
 #   infra/root/scripts/root_terraform.sh ENVIRONMENT init|plan|apply|output [TERRAFORM_ARGS...]
 # init reads the state bucket, key, and region from the environment's facts; every command gets var.environment.
+# plan and apply also load env.json inputs through the deployer CLI, so build it first (corepack yarn deploy:build).
 set -euo pipefail
 
 [[ $# -ge 2 ]] || { echo 'usage: root_terraform.sh ENVIRONMENT COMMAND [TERRAFORM_ARGS...]' >&2; exit 2; }
@@ -29,5 +30,10 @@ if [[ $command != validate && $command != fmt ]]; then
     echo "Run root_terraform.sh $environment init before $command; the local backend is configured for another environment or is missing." >&2
     exit 2
   fi
+fi
+if [[ $command == plan || $command == apply ]]; then
+  export TARGET_ENVIRONMENT=$environment
+  # shellcheck source=deployer/bash/shared/load_deploy_env.sh
+  source "$root/../../deployer/bash/shared/load_deploy_env.sh" TF_VAR_alerts_oncall_sns_url=ALERTS_ONCALL_SNS_URL
 fi
 exec terraform -chdir="$root" "$command" "$@"

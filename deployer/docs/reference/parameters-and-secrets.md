@@ -35,6 +35,7 @@ secret    oxide/<environment>/shared/<secret-name>
 | `NAME_OWNER_KEYSTORE` | secret | seeder, optional | Names owner keystore |
 | `BRIDGE_CLAIM_FPC_PASSWORD` | secret | seeder | ClaimFPC password |
 | `OPERATIONS_FUNDER_PRIVATE_KEY` | secret | seeder | Tops up unit keys |
+| `ALERTS_ONCALL_SNS_URL` | secret | you, optional | Grafana OnCall integration that receives the alerts topic |
 | `RELEASE_BUCKET`, `*_STATE_BUCKET`, `*_ECR_REPOSITORY`, `ALERTS_TOPIC_ARN`, `RELEASES_KMS_KEY_ARN` | setting | root Terraform | Root outputs |
 
 ## Units

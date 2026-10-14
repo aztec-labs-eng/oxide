@@ -13,6 +13,7 @@ resource "aws_cloudwatch_metric_alarm" "api_5xx" {
   treat_missing_data  = "notBreaching"
   dimensions          = { ApiId = aws_apigatewayv2_api.resolver.id, Stage = aws_apigatewayv2_stage.live.name }
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }
 resource "aws_cloudwatch_log_metric_filter" "api_429" {
   name           = "${local.name}-api-429"
@@ -35,6 +36,7 @@ resource "aws_cloudwatch_metric_alarm" "api_429" {
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }
 resource "aws_cloudwatch_metric_alarm" "valkey_evictions" {
   alarm_name          = "${local.name}-valkey-evictions"
@@ -48,6 +50,7 @@ resource "aws_cloudwatch_metric_alarm" "valkey_evictions" {
   treat_missing_data  = "notBreaching"
   dimensions          = { CacheClusterId = "${local.short}-valkey-001" }
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }
 resource "aws_cloudwatch_metric_alarm" "valkey_cpu" {
   alarm_name          = "${local.name}-valkey-cpu-or-missing"
@@ -61,6 +64,7 @@ resource "aws_cloudwatch_metric_alarm" "valkey_cpu" {
   treat_missing_data  = "breaching"
   dimensions          = { CacheClusterId = "${local.short}-valkey-001" }
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }
 resource "aws_cloudwatch_metric_alarm" "db_storage" {
   alarm_name          = "${local.name}-db-storage"
@@ -74,6 +78,7 @@ resource "aws_cloudwatch_metric_alarm" "db_storage" {
   treat_missing_data  = "breaching"
   dimensions          = { DBInstanceIdentifier = aws_db_instance.resolver.identifier }
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }
 resource "aws_cloudwatch_metric_alarm" "db_connections" {
   alarm_name          = "${local.name}-db-connections"
@@ -87,6 +92,7 @@ resource "aws_cloudwatch_metric_alarm" "db_connections" {
   treat_missing_data  = "notBreaching"
   dimensions          = { DBInstanceIdentifier = aws_db_instance.resolver.identifier }
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }
 resource "aws_cloudwatch_metric_alarm" "watcher_health" {
   alarm_name          = "${local.name}-watcher-health"
@@ -100,6 +106,7 @@ resource "aws_cloudwatch_metric_alarm" "watcher_health" {
   treat_missing_data  = "breaching"
   dimensions          = { Environment = var.environment }
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }
 resource "aws_cloudwatch_metric_alarm" "watcher_age" {
   alarm_name          = "${local.name}-watcher-age"
@@ -113,6 +120,7 @@ resource "aws_cloudwatch_metric_alarm" "watcher_age" {
   treat_missing_data  = "breaching"
   dimensions          = { Environment = var.environment }
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }
 resource "aws_cloudwatch_metric_alarm" "watcher_scan_lag" {
   alarm_name          = "${local.name}-watcher-scan-lag"
@@ -126,6 +134,7 @@ resource "aws_cloudwatch_metric_alarm" "watcher_scan_lag" {
   treat_missing_data  = "breaching"
   dimensions          = { Environment = var.environment }
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }
 resource "aws_cloudwatch_log_metric_filter" "broadcast_failures" {
   name           = "${local.name}-broadcast-failures"
@@ -148,4 +157,5 @@ resource "aws_cloudwatch_metric_alarm" "broadcast_failures" {
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }

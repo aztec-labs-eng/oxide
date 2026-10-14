@@ -62,6 +62,7 @@ resource "aws_cloudwatch_metric_alarm" "lifecycle_backlog" {
   treat_missing_data  = "notBreaching"
   dimensions          = { QueueName = aws_sqs_queue.lifecycle.name }
   alarm_actions       = [var.alarm_topic_arn]
+  ok_actions          = [var.alarm_topic_arn]
 }
 
 resource "aws_cloudwatch_metric_alarm" "dead_letters" {
@@ -76,4 +77,5 @@ resource "aws_cloudwatch_metric_alarm" "dead_letters" {
   treat_missing_data  = "notBreaching"
   dimensions          = { QueueName = aws_sqs_queue.dead_letter.name }
   alarm_actions       = [var.alarm_topic_arn]
+  ok_actions          = [var.alarm_topic_arn]
 }
