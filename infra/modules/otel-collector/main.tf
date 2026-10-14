@@ -9,9 +9,11 @@ terraform {
 }
 
 # The env's private OpenTelemetry collector: one Fargate task that receives OTLP/HTTP metrics from Oxide
-# services and forwards them to CloudWatch and, per env, the global Aztec collector. The collector owns transport and
-# backend policy so services never hold metric-write permissions or import a backend SDK; they export to
-# the endpoint published in SSM (see the bootstrap's shared_config) with @oxide/telemetry.
+# services and forwards them to CloudWatch and, per env, the global Aztec collector. With global forwarding on,
+# it also receives OTLP/HTTP logs from the log forwarder and sends them only to the global collector. The
+# collector owns transport and backend policy so services never hold metric-write permissions or import a
+# backend SDK; they export to the endpoint published in SSM (see the bootstrap's shared_config) with
+# @oxide/telemetry.
 #
 # Design choices, in brief:
 #   - upstream Contrib image pinned by digest; the config is Terraform-rendered into an OTEL_CONFIG env
@@ -262,8 +264,8 @@ resource "aws_ecs_task_definition" "collector" {
   family                   = local.name
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 256
-  memory                   = 512
+  cpu                      = 512
+  memory                   = 1024
   task_role_arn            = aws_iam_role.task.arn
   execution_role_arn       = aws_iam_role.execution.arn
 

@@ -24,6 +24,23 @@ module "otel_collector" {
   global_otel_endpoint = try(local.env.globalOtelEndpoint, null)
 }
 
+# A copy of every CloudWatch log in the account goes through the collector to the global Aztec collector. It
+# needs the global logs pipeline, so it follows the same globalOtelEndpoint switch. See modules/log-forwarder.
+module "log_forwarder" {
+  source = "../modules/log-forwarder"
+  count  = try(local.env.globalOtelEndpoint, null) == null ? 0 : 1
+
+  env_name   = var.environment
+  account_id = local.expected_account_id
+  region     = local.aws_region
+
+  vpc_id                      = aws_vpc.shared.id
+  subnet_ids                  = local.network.service_subnet_ids
+  collector_security_group_id = module.otel_collector.security_group_id
+  collector_logs_url          = module.otel_collector.logs_endpoint_url
+  excluded_log_group_names    = module.otel_collector.log_group_names
+}
+
 resource "aws_ssm_parameter" "otel_collector_endpoint" {
   name        = "${local.ssm_prefix}/shared/otel/collector-endpoint"
   description = "Full OTLP/HTTP metrics URL of the env's private OTel collector. Set OTEL_EXPORTER_OTLP_METRICS_ENDPOINT to this verbatim. Resolvable only inside the env's VPC."

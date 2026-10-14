@@ -3,6 +3,16 @@ output "metrics_endpoint_url" {
   value       = "http://${local.dns_name}:${var.otlp_port}/v1/metrics"
 }
 
+output "logs_endpoint_url" {
+  description = "Full OTLP/HTTP logs URL. Only the global logs pipeline consumes logs, so a producer sends logs here only when global forwarding is on."
+  value       = "http://${local.dns_name}:${var.otlp_port}/v1/logs"
+}
+
+output "log_group_names" {
+  description = "Log groups the collector writes: its process logs and the two EMF groups. The log forwarder must not forward them."
+  value       = [local.log_group_name, local.emf_log_group_name, local.emf_internal_log_group_name]
+}
+
 output "dns_name" {
   description = "Private DNS name of the collector. Resolvable in the namespace's VPC and every associated peer VPC."
   value       = local.dns_name
