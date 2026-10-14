@@ -94,6 +94,40 @@ export const TEE_ROUTER_UPSTREAM_FAILURE = defineMetric({
   optionalAttributes: [],
 });
 
+// ── TEE registrar ─────────────────────────────────────────────────────────────
+// The registrar records these synchronous gauges after each successful fleet scan. When the scans fail, the
+// gauges get no datapoints and the missing-data alarms fire.
+
+export const TEE_REGISTRAR_STUCK_JOBS = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.tee_registrar.stuck_jobs',
+  description: 'Number of registration jobs that stay in one phase for longer than its limit.',
+  unit: '{job}',
+  valueType: 'int',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
+export const TEE_REGISTRAR_EXPIRING_LEASES = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.tee_registrar.expiring_leases',
+  description: 'Number of ready hosts whose last successful probe is older than half the identity lease.',
+  unit: '{lease}',
+  valueType: 'int',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
+export const TEE_REGISTRAR_HOSTS_WITHOUT_ROUTABLE_IDENTITY = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.tee_registrar.hosts_without_routable_identity',
+  description: 'Number of in-service hosts that do not have a ready, current, and unexpired identity.',
+  unit: '{host}',
+  valueType: 'int',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
 // ── Relayer ───────────────────────────────────────────────────────────────────
 // The relayer is a long-running service; levels are observable gauges read at each export.
 
@@ -631,6 +665,9 @@ export const METRIC_DEFINITIONS = [
   TEE_ROUTER_DISCOVERY_AGE,
   TEE_ROUTER_DISCOVERY_FAILURE,
   TEE_ROUTER_UPSTREAM_FAILURE,
+  TEE_REGISTRAR_STUCK_JOBS,
+  TEE_REGISTRAR_EXPIRING_LEASES,
+  TEE_REGISTRAR_HOSTS_WITHOUT_ROUTABLE_IDENTITY,
   RELAYER_L1_OPERATION_COUNT,
   RELAYER_L1_OPERATION_PENDING,
   RELAYER_L1_OPERATION_WAITING,
