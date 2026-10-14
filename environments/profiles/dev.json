@@ -8,6 +8,7 @@
   "domain": "oxide.dev.zk.money",
   "ssmRoot": "/oxide",
   "catalogPrefix": "oxide-poc/dev/",
+  "globalOtelEndpoint": "https://otel.aztec-labs.com",
   "chain": {
     "chainId": 11155111,
     "genesisHash": "0x25a5cc106eea7138acab33231d7160d69cb777ee0c2c553fcddf5138993e6dd9",
