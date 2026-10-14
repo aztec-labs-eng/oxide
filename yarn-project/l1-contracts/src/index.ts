@@ -115,6 +115,8 @@ export {
   MockOperationBytecode,
   MockCatchingOperationAbi,
   MockCatchingOperationBytecode,
+  MockOncePerBlockOperationAbi,
+  MockOncePerBlockOperationBytecode,
   FPCFunderTestnetAbi,
   FPCFunderTestnetBytecode,
   MockSwapRouterAbi,

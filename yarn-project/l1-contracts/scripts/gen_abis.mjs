@@ -109,6 +109,12 @@ const TARGETS = {
   MockCatchingOperation: { root: FOUNDRY_OUT, rel: 'MockCatchingOperation.sol/MockCatchingOperation.json' },
   // Test-only rollup stand-in — e2e adds it to the Aztec registry so the real rollup stops being canonical.
   MockRollup: { root: FOUNDRY_OUT, rel: 'MockRollup.sol/MockRollup.json' },
+  // Test-only operation target — pays more on its first call in a block, as a subsidy pays for the sUSDS drip; the
+  // relayer's anvil quote test runs it.
+  MockOncePerBlockOperation: {
+    root: FOUNDRY_OUT,
+    rel: 'MockOncePerBlockOperation.sol/MockOncePerBlockOperation.json',
+  },
   MockPortal: { root: FOUNDRY_OUT, rel: 'MockPortal.sol/MockPortal.json' },
   FPCFunderTestnet: { root: FOUNDRY_OUT, rel: 'FPCFunderTestnet.sol/FPCFunderTestnet.json' },
   FPCFunderDAI: { root: FOUNDRY_OUT, rel: 'FPCFunderDAI.sol/FPCFunderDAI.json' },
