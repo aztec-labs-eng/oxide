@@ -5,8 +5,9 @@
 //! before it simulates (for example, a passkey prompt at the user's click). If the chunk were an argument, the authwit
 //! would have to cover data that does not exist yet.
 //!
-//! So the tx sender supplies the chunks, and the owner's authwit does not cover them. This is safe because the purpose
-//! of authwits is to allow contract A to call contract B on behalf of contract C it is not to sign over capsules.
+//! So the tx sender supplies the chunks, and the owner's authwit does not cover them. Recovery assumes that the sender
+//! cooperates. An authwit over the chunks would not remove this assumption: the sender supplies the randomness seed of
+//! the withdrawal message, so the owner depends on the sender for the recovery data in any case.
 //!
 //! The client puts the chunks of the k-th withdrawal of the tx in a `CapsuleArray` at `recovery_chunks_capsule_slot(k)`.
 //! The token counts its withdrawals in a `TransientValue`, which all its call frames in the tx share. Each chunk that
