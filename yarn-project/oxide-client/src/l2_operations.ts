@@ -10,17 +10,17 @@ import type { FeePaymentMethod } from '@aztec-labs/aztec.js/fee';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import type { Wallet } from '@aztec-labs/aztec.js/wallet';
 import type { ContractArtifact } from '@aztec-labs/stdlib/abi';
-import type { Capsule, SimulationStats, TxReceipt } from '@aztec-labs/stdlib/tx';
+import type { SimulationStats, TxReceipt } from '@aztec-labs/stdlib/tx';
 
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { type BroadcastL1Operation, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import type { TokenOperation } from '@oxide/oxide-lib/types.js';
 import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
-import { chunkRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
 
 import {
   buildNoteSignatureCapsules,
   buildPublishDaCapsules,
+  buildRecoveryChunkCapsules,
   buildSeedCapsule,
   buildStrictModeCapsule,
 } from './capsules.js';
@@ -123,77 +123,49 @@ export function getTransferMetaLen(artifact: ContractArtifact): number {
   return meta.type.length;
 }
 
-/**
- * The token calls of one operation. Only `spendCall` spends the owner's notes, so only `spendCall` gets capsules and an
- * authwit.
- */
-interface TokenCalls {
-  spendCall: ContractFunctionInteraction;
-  followUps: ContractFunctionInteraction[];
-}
-
-function buildTransferCalls(contract: Contract, op: TransferOperation, authwitNonce: Fr): TokenCalls {
+function buildTransferCall(contract: Contract, op: TransferOperation, authwitNonce: Fr): ContractFunctionInteraction {
   const meta = op.meta ?? Array(getTransferMetaLen(contract.artifact)).fill(Fr.ZERO);
-  return { spendCall: contract.methods.transfer(op.from, op.to, op.amount, meta, authwitNonce), followUps: [] };
+  return contract.methods.transfer(op.from, op.to, op.amount, meta, authwitNonce);
+}
+
+function buildWithdrawCall(contract: Contract, op: WithdrawOperation, authwitNonce: Fr): ContractFunctionInteraction {
+  return contract.methods.withdraw(
+    op.from,
+    op.executor,
+    getUserPayloadHash(op.userPayload),
+    op.amount,
+    op.proverTip,
+    authwitNonce,
+  );
 }
 
 /**
- * The `withdraw` call carries the first chunk of the withdrawal's recovery data. One `emit_withdrawal_recovery_chunk`
- * call follows it for each further chunk, so that the chunks of one withdrawal stay consecutive.
- */
-function buildWithdrawCalls(
-  contract: Contract,
-  op: WithdrawOperation,
-  authwitNonce: Fr,
-  finalizationData: WithdrawalFinalizationData,
-): TokenCalls {
-  const [firstChunk, ...otherChunks] = chunkRecoveryData(finalizationData);
-  return {
-    spendCall: contract.methods.withdraw(
-      op.from,
-      op.executor,
-      getUserPayloadHash(op.userPayload),
-      op.amount,
-      op.proverTip,
-      firstChunk,
-      authwitNonce,
-    ),
-    followUps: otherChunks.map(chunk => contract.methods.emit_withdrawal_recovery_chunk(op.from, chunk)),
-  };
-}
-
-/**
- * The token calls of one pass, in operation order. A delegated operation gets the owner's authwit for its exact
- * arguments.
+ * The token calls of the operations, in operation order. A delegated call carries the owner's authwit. No call argument
+ * depends on the TEE, because the recovery data comes in capsules. So the calls and their authwits are made once,
+ * before the simulation, and both passes use them.
  */
 async function buildOperationCalls(args: {
   wallet: Wallet;
   contract: Contract;
   from: AztecAddress;
   operations: Operation[];
-  authwitNonces: Fr[];
-  capsules: Capsule[];
-  /** The finalization data of each withdrawal, in withdrawal index order. */
-  finalizationData: WithdrawalFinalizationData[];
 }): Promise<ContractFunctionInteraction[]> {
-  const { wallet, contract, from, operations, authwitNonces, capsules, finalizationData } = args;
-  let nextWithdrawalIndex = 0;
-  const tokenCalls = operations.map((op, i) => {
-    if (op.kind === 'transfer') {
-      return buildTransferCalls(contract, op, authwitNonces[i]);
-    }
-    return buildWithdrawCalls(contract, op, authwitNonces[i], finalizationData[nextWithdrawalIndex++]);
-  });
-  const calls = await Promise.all(
-    tokenCalls.map(async ({ spendCall, followUps }, i) => {
-      const owner = operations[i].from;
-      const authWitnesses = owner.equals(from)
-        ? []
-        : [await wallet.createAuthWit(owner, { caller: from, call: await spendCall.getFunctionCall() })];
-      return [spendCall.with({ capsules, authWitnesses }), ...followUps];
+  const { wallet, contract, from, operations } = args;
+  return await Promise.all(
+    operations.map(async op => {
+      const delegated = !op.from.equals(from);
+      const authwitNonce = delegated ? (op.authwitNonce ?? Fr.random()) : Fr.zero();
+      const call =
+        op.kind === 'transfer'
+          ? buildTransferCall(contract, op, authwitNonce)
+          : buildWithdrawCall(contract, op, authwitNonce);
+      if (!delegated) {
+        return call;
+      }
+      const authWitness = await wallet.createAuthWit(op.from, { caller: from, call: await call.getFunctionCall() });
+      return call.with({ authWitnesses: [authWitness] });
     }),
   );
-  return calls.flat();
 }
 
 /**
@@ -201,7 +173,8 @@ async function buildOperationCalls(args: {
  *
  * Every withdrawal emits its recovery data to its owner, and can broadcast its finalization request. Both carry the
  * finalization data, which is final only after the TEE signs. The simulation pass uses finalization data with zero
- * randomness and a zero signature, which has the final size, so both passes run the same calls.
+ * randomness and a zero signature, which has the final size, for the request and for the recovery chunk capsules. So
+ * both passes run the same calls and emit the same number of recovery chunks.
  */
 export async function submit(
   ctx: L2SubmitContext,
@@ -246,18 +219,16 @@ export async function submit(
   const withdrawOps = operations.filter(isWithdrawOperation);
   assertRecoveryChunksFitInTx(withdrawOps);
 
-  // Per-op authwit nonces are fixed up front, so that the sim and real passes run the same calls. The recovery data is
-  // final only after the TEE signs, so each pass has its own witnesses.
-  const authwitNonces = operations.map(op => (op.from.equals(from) ? Fr.zero() : (op.authwitNonce ?? Fr.random())));
+  const operationCalls = await buildOperationCalls({ wallet, contract, from, operations });
   // Delegated owners' private state (account keys, notes) must be accessible while their account contracts
   // validate the authwits and their notes are spent.
   const additionalScopes = [
     ...new Map(operations.filter(op => !op.from.equals(from)).map(op => [op.from.toString(), op.from])).values(),
   ];
 
-  /** The calls of one pass. `finalizationData[k]` belongs to withdrawal `k`. */
-  const buildBatchCalls = async (capsules: Capsule[], finalizationData: WithdrawalFinalizationData[]) => [
-    ...(await buildOperationCalls({ wallet, contract, from, operations, authwitNonces, capsules, finalizationData })),
+  /** The calls of one pass. `finalizationData[k]` belongs to withdrawal `k`. Each pass gives the batch its capsules. */
+  const buildBatchCalls = (finalizationData: WithdrawalFinalizationData[]) => [
+    ...operationCalls,
     ...teeUnsignedInteractions,
     ...withdrawOps.flatMap((op, k) =>
       op.finalizationRequestBroadcastParams
@@ -271,8 +242,10 @@ export async function submit(
 
   // 1. Simulate.
   onPhase?.('simulate');
-  const simCalls = await buildBatchCalls([seedCapsule], withdrawOps.map(buildSimulationFinalizationData));
-  const simPayload = await new BatchCall(wallet, simCalls).request();
+  const simFinalizationData = withdrawOps.map(buildSimulationFinalizationData);
+  const simPayload = await new BatchCall(wallet, buildBatchCalls(simFinalizationData)).request({
+    capsules: [seedCapsule, ...(await buildRecoveryChunkCapsules(contract.address, simFinalizationData))],
+  });
   const simResult = await wallet.simulateTx(
     simPayload,
     toSimulateOptions({ from, additionalScopes, includeMetadata: collectStats }),
@@ -302,9 +275,10 @@ export async function submit(
     seedCapsule,
     buildStrictModeCapsule(contract.address),
     ...(await buildNoteSignatureCapsules(contract.address, collected, signOutput.signatures)),
+    ...(await buildRecoveryChunkCapsules(contract.address, signedFinalizationData)),
   ];
   const realBatchCalls = [
-    ...(await buildBatchCalls(capsules, signedFinalizationData)),
+    ...buildBatchCalls(signedFinalizationData),
     contract.methods
       .publish_da()
       .with({ capsules: buildPublishDaCapsules(contract.address, signOutput, await anchorBlockHeader.hash()) }),
@@ -313,6 +287,7 @@ export async function submit(
   const { receipt } = await new BatchCall(wallet, realBatchCalls).send({
     from,
     additionalScopes,
+    capsules,
     fee: ctx.paymentMethod && { paymentMethod: ctx.paymentMethod },
     wait,
   });
