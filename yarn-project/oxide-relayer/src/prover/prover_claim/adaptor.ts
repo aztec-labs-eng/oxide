@@ -3,11 +3,11 @@ import { AztecNode } from '@aztec-labs/stdlib/interfaces/client';
 
 import { FrozenEvent, OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { buildProverClaim } from '@oxide/oxide-client/atlatl/prover_claim.js';
+import { FinalizationRequestSource } from '@oxide/oxide-client/finalization_request_source.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 
 import type { WatchContractEventReturnType } from 'viem';
 
-import { FinalizationRequestSource } from '../finalization_request_source.js';
 import {
   BuildProverClaimResult,
   ObservedTx,

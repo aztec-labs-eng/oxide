@@ -22,6 +22,7 @@ import {
   deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
 } from '@oxide/l1-contracts';
+import { LocalEnclave } from '@oxide/oxide-client/local_enclave.js';
 import { publishOxideToken } from '@oxide/oxide-client/token.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
@@ -32,7 +33,6 @@ import { type GetContractReturnType, type Hex, getContract } from 'viem';
 import type { RollupSetup } from '../rollup/rollup_setup.js';
 import { deployTestCertManager } from '../tee/deploy_test_cert_manager.js';
 import { LOCAL_DEV_PCR0, generateTestCertChain } from '../tee/gen_test_attestation.js';
-import { LocalEnclave } from '../tee/local_enclave.js';
 import { type TeeAttestationChain, registerTeeSigner } from '../tee/register_tee_signer.js';
 import { Portal } from './portal.js';
 
@@ -267,7 +267,7 @@ export class PortalFactory {
      * TEE signature is recognised across portals — letting tests isolate proof-verifier rejection
      * from `UnregisteredTEE` rejection in cross-portal replay scenarios.
      */
-    signer?: LocalEnclave;
+    signer?: LocalEnclave<LocalTeeSigner>;
     /**
      * Deploy the portal into the version of a portal that this factory deployed before: through its PortalFactory,
      * with its TeeRegistry and its registered TEE signer. The signer is not registered again. Omitted, the portal
@@ -436,7 +436,10 @@ export class PortalFactory {
   }
 
   /** Deploys what every portal of a new version shares, and keeps the TEE key unregistered for its first portal. */
-  private async deployVersion(existingSigner?: LocalEnclave, registry?: EthAddress): Promise<PortalVersion> {
+  private async deployVersion(
+    existingSigner?: LocalEnclave<LocalTeeSigner>,
+    registry?: EthAddress,
+  ): Promise<PortalVersion> {
     const { context } = this.rollupSetup;
     const { logger } = context;
     const { l1Client, rollupVersion } = context.deployL1ContractsValues;

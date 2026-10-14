@@ -7,7 +7,8 @@ import {
 } from '@aztec-labs/stdlib/block';
 import type { AztecNode } from '@aztec-labs/stdlib/interfaces/client';
 
-import type { FinalizationRequestSource } from './finalization_request_source.js';
+import type { FinalizationRequestSource } from '@oxide/oxide-client/finalization_request_source.js';
+
 import { blockStreamSourceFromAztecNode, getInitialBlockHash } from './node_block_stream_source.js';
 
 /** Wait between the polls for new L2 blocks of a {@link FinalizationRequestWatcher}. */

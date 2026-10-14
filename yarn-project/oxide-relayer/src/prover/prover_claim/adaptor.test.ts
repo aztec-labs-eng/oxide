@@ -5,12 +5,12 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { FrozenEvent } from '@oxide/l1-contracts/oxide_portal.js';
+import { FinalizationRequestSource } from '@oxide/oxide-client/finalization_request_source.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 
 import { beforeAll, describe, expect, it, jest } from '@jest/globals';
 
 import { initiationFixture, plainWithdrawalFinalizationData } from '../../l1_operations/initiation_fixture.js';
-import { FinalizationRequestSource } from '../finalization_request_source.js';
 import { ObservedTx, TxRef } from '../prover_claim_lib/index.js';
 import { ProverClaimAdaptor, ProverClaimAdaptorDeps, ProverClaimDiscoveryAdaptor } from './adaptor.js';
 

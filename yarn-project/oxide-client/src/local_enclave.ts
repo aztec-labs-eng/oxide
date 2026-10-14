@@ -1,6 +1,5 @@
 import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import type { RegisteredSignTokenOperationOutput, RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import type {
   EnclaveIdentity,
   FrozenDepositRefundFinalizationInput,
@@ -9,18 +8,26 @@ import type {
   FrozenNotesRefundFinalizationOutput,
   P256PublicKey,
   SecpPublicKey,
+  TeeSigner,
   TokenOperation,
   UnprocessedDepositRefundFinalizationInput,
   UnprocessedDepositRefundFinalizationOutput,
   WithdrawalFinalizationInput,
   WithdrawalFinalizationOutput,
 } from '@oxide/oxide-lib/types.js';
-import type { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
-/** An in-process enclave registered on a `TeeRegistry`: the test counterpart of `PinnedEnclave`. */
-export class LocalEnclave implements RegisteredTeeSigner, EnclaveIdentity {
+import type { RegisteredSignTokenOperationOutput, RegisteredTeeSigner } from './types.js';
+
+/** An in-process signer that knows its `TeeRegistry`, for example `LocalTeeSigner` from `@oxide/tee-enclave`. */
+export type LocalSigner = TeeSigner & EnclaveIdentity & { readonly teeRegistry: EthAddress };
+
+/**
+ * An in-process enclave registered on a `TeeRegistry`: the test counterpart of `PinnedEnclave`. Test harnesses outside
+ * this repository use it to sign with a local key.
+ */
+export class LocalEnclave<S extends LocalSigner = LocalSigner> implements RegisteredTeeSigner, EnclaveIdentity {
   constructor(
-    readonly signer: LocalTeeSigner,
+    readonly signer: S,
     readonly registrationLeafIndex: bigint,
   ) {}
 

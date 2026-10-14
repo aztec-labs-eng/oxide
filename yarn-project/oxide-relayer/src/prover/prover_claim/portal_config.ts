@@ -3,8 +3,8 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { ProverSubsidyAbi } from '@oxide/l1-contracts';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
+import { FinalizationRequestSource } from '@oxide/oxide-client/finalization_request_source.js';
 
-import { FinalizationRequestSource } from '../finalization_request_source.js';
 import { EarlySubmitPortalConfig } from '../profitable_partial_epoch_policy/index.js';
 import { ProverClaimPortalConfig, ProverClaimPortalContext } from '../prover_claim_lib/index.js';
 import { ProverClaimAdaptor, ProverClaimAdaptorDeps, ProverClaimDiscoveryAdaptor } from './adaptor.js';
