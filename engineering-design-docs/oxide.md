@@ -15,7 +15,6 @@
   - [Sealed RPC channel](#sealed-rpc-channel)
   - [TEE registration](#tee-registration)
   - [TEE signature verification on L1](#tee-signature-verification-on-l1)
-  - [Deployment manifests](#deployment-manifests)
 - [Deposit](#deposit)
 - [Transfer](#transfer)
   - [Signature domain separation](#signature-domain-separation)
@@ -208,28 +207,21 @@ The `domain` tag (`WITHDRAWAL_FINALIZED` for normal withdrawal finalisation, dis
 This recipe applies uniformly to every L1 co-signature the portal checks: the per-withdrawal `WITHDRAWAL_FINALIZED` signature at normal withdrawal finalisation, and the per-flow refund signatures the portal checks alongside each refund circuit's Noir proof.
 The per-flow diagrams later in this document show only how each flow rebuilds its digest preimage from its own public inputs.
 
-### Deployment manifests
+### Deployment-env manifest
 
-The deployer (`deployer/`) deploys Oxide in units: a bridge factory, a bridge, a fleet, a channel, the name units and relayers. Each unit deploy writes an immutable record to a private catalog. A **deployment** groups one exact record of each unit it needs. The deployer checks those records against each other and against the live chains, and then publishes the deployment as a manifest entry. See [Deployment model](../deployer/docs/deployment-model.md).
+Each deployment env publishes one JSON document behind CloudFront: `<deployment-env>.v4.json`, `{ "schemaVersion": "4", "deployments": [Deployment, …] }`, one self-contained entry per deployment. Its URL is the SSM parameter `/oxide/<env>/shared/deployment-env-manifest-url`, declared by the infra bootstrap.
 
-A **bridge factory** is one set of the contracts in [L1](#l1) that many portals share: the `TeeRegistry` for one PCR0, the `PortalFactory` bound to it, the refund verifiers, and the `CertManager` and `NitroValidator`. The deploy of a bridge factory waits for a person to approve its PCR0. That person compares it with a reproducible enclave build. This is the only enclave approval: after it, the registry accepts that PCR0 permanently and enclave registration is permissionless. A **bridge** is one portal from a bridge factory, with its L2 token and its periphery contracts. A **fleet** runs the enclave image of one bridge factory and serves all of the bridges of that factory.
-
-Each environment publishes its manifests behind CloudFront, under `https://<domain>/v<major>/<environment>/`:
-
-- `bridges/` and `apps/` each have a `releases.json` that lists the deployments of that type under `vX.Y.Z` labels, and a `current.json` that names the deployment to use now.
-- `releases.json` lists every deployment that has an L1 operation channel, by deployment ID. Relayers read this list.
-
-Each document is `{ "schemaVersion": "4", "deployments": [Deployment, …] }`. A `Deployment` is one portal and everything a consumer needs to use it: the on-chain tuple (portal, L2 token, `TeeRegistry`, `PortalFactory`, refund verifiers, the subsidy contracts, withdrawal executor, FPC funder, and, with a channel, the operation executor and the broadcaster), the name-system handles of an app deployment, the fleet fields (`enclaveUrl`, `pcr0`), the service endpoints, the ClaimFPC beneficiary pair, and provenance (`deploymentId`, `gitSha`, `rollupVersion`, `chainId`, `deployedAt`, `updatedAt`).
+A `Deployment` is one portal and everything a consumer needs to use it: the on-chain tuple (portal, L2 token, broadcaster, the blessed deposit and registration SIPA implementations, the three subsidy contracts (deposit, withdrawal, prover — each pays from its own reserve), operation executor, FPC funder, refund verifiers), the env handles it was built against (name registry, account metadata registry, name portal, SIPA factory, resolver, attestation contracts, account abstraction contracts, ENS), the two service endpoints, the ClaimFPC beneficiary pair, and provenance (`label`, `gitSha`, `rollupVersion`, `chainId`, `deployedAt`, `updatedAt`).
 
 The rules:
 
-- `portal` is the identity of an entry. A portal is listed under one deployment ID only, and a deployment ID stays on its portal.
-- A deployment can gain a channel, then the name units, but never lose them. Its bridge and its channel never change. A republish can change the fleet fields, the endpoints, the periphery contracts and the provenance. Any other change is a new deployment under a new ID.
-- Chain handles are frozen in the entry. A consumer pinned to an old entry keeps the old handles until it changes its pin.
-- Membership means supported. An entry is a valid consumer pin, a migration source and a relayer watch target.
-- A reader rejects any other `schemaVersion`. A breaking change to the entry is a new `schemaVersion`.
+- `portal` is the identity and the key of the list. It is unique and compared lowercase. `label` is the name of the deployment: the SSM scope `/oxide/<env>/versions/<label>/*`, the enclave fleet and its DNS name. Each label names one portal per token.
+- A publish is an upsert by portal. A republish can change `gitSha`, the fleet fields (`enclaveUrl`, `pcr0`), the endpoints, the relayer identity and `updatedAt`, and can set a field that was the zero address or empty. It cannot change any other field; that is a new deployment under a new label. `deployedAt` is the first publish of the portal and never changes.
+- Chain handles are frozen in the entry. A registry, ENS or factory redeploy in the env layer does not rewrite an old entry. A consumer pinned to an old entry keeps the old handles until it changes its pin.
+- Membership means supported. An entry is a valid consumer pin, a migration source and a relayer watch target. Retirement removes the entry. The deploy does not retire a label, so an operator removes the entry by hand.
+- The document has one shape. A reader rejects any other `schemaVersion`. A breaking change to the entry is a new document `schemaVersion` and a republish of every env.
 
-The deployer is the only writer. Its compose step builds each entry from the unit records, and its publish step writes the manifests.
+The desired-state deploy is the only writer. Its publish phase composes each managed label's entry from the deployment spec and the resolved graph, and upserts it.
 
 Consumers pin one entry by portal and derive the rest: the wallet pins `oxide.portal` and lists migration sources as the other entries with the same `rollupVersion`; the relayer pins `--portal` and watches L1 operations on the other same-rollup entries that declare `withdrawalProtocol: "l1-operation"`; the L1 observer reads every entry.
 
