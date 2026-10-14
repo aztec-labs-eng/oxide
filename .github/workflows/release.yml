@@ -39,7 +39,7 @@ jobs:
       tags: ${{ steps.version.outputs.tags }}
       digest: ${{ steps.push.outputs.digest }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0 # all branches and tags: the main guard and the version step read them
           persist-credentials: false
@@ -114,7 +114,7 @@ jobs:
           [[ "$reported" == "$VERSION" ]] || { echo "Image reports version '$reported', expected '$VERSION'." >&2; exit 1; }
 
       - name: Log in to GHCR
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
