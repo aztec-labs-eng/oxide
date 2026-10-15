@@ -24,10 +24,12 @@ data "aws_s3_object" "bridge_factory" {
 }
 
 locals {
-  platform       = data.terraform_remote_state.platform.outputs
-  domain_name    = "${var.fleet_id}.${var.domain}"
-  bridge_factory = jsondecode(base64decode(data.aws_s3_object.bridge_factory.body_base64))
-  hosts          = { for id, object in data.aws_s3_object.host : id => jsondecode(base64decode(object.body_base64)) }
+  platform = data.terraform_remote_state.platform.outputs
+  # Terraform does not save a null output, so the attribute is missing when the env has no forwarder.
+  log_forwarder_arn = try(local.platform.log_forwarder_arn, null)
+  domain_name       = "${var.fleet_id}.${var.domain}"
+  bridge_factory    = jsondecode(base64decode(data.aws_s3_object.bridge_factory.body_base64))
+  hosts             = { for id, object in data.aws_s3_object.host : id => jsondecode(base64decode(object.body_base64)) }
   # Every release registers its enclaves on the fleet's one TeeRegistry.
   releases_json = jsonencode([for release in var.releases : {
     id          = release.id
@@ -142,11 +144,11 @@ resource "aws_cloudwatch_log_group" "registrar" {
   retention_in_days = 30
 }
 resource "aws_cloudwatch_log_subscription_filter" "forwarder" {
-  for_each        = local.platform.log_forwarder_arn == null ? {} : { router = aws_cloudwatch_log_group.router.name, registrar = aws_cloudwatch_log_group.registrar.name }
+  for_each        = local.log_forwarder_arn == null ? {} : { router = aws_cloudwatch_log_group.router.name, registrar = aws_cloudwatch_log_group.registrar.name }
   name            = "oxide-log-forwarder"
   log_group_name  = each.value
   filter_pattern  = ""
-  destination_arn = local.platform.log_forwarder_arn
+  destination_arn = local.log_forwarder_arn
 }
 
 resource "aws_ecs_task_definition" "router" {
