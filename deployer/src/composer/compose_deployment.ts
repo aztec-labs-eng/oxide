@@ -67,7 +67,7 @@ import {
   sameRef,
 } from '../lib/unit_record.js';
 import { type AccountsReceipt, accountsUnit } from '../names/accounts.js';
-import { type NameCoreReceipt, nameCoreUnit } from '../names/name_core.js';
+import { type NameCoreReceipt, nameCoreSeed, nameCoreUnit } from '../names/name_core.js';
 import { type OperatorReceipt, operatorGatewayUrl, operatorUnit } from '../resolver/operator.js';
 import { type FleetReceipt, fleetUnit } from '../tee/fleet_record.js';
 import { type HostRelease, parseHostRelease } from '../tee/host_release.js';
@@ -249,8 +249,8 @@ export function requestRole(bridge: { key: string | null }): string {
 // The bridge that registrations and the funded smoke deposit use: the fee-token row of an app, or the one bridge of
 // a bridge deployment.
 export function smokeBridge(records: Records): BridgeRecords {
-  if (!records.forwardingTable) return records.bridges[0]!;
-  const key = feeTokenRow(records.forwardingTable, records.forwardingTable.feeToken);
+  if (!records.forwardingTable || !records.nameCore) return records.bridges[0]!;
+  const key = feeTokenRow(records.forwardingTable, nameCoreSeed(records.nameCore).feeTokenAddress);
   return records.bridges.find(item => item.key === key)!;
 }
 
@@ -399,9 +399,14 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
     "forwarding-table reference is not the forwarding table's current revision",
   );
   requireCurrentRevision(store, operatorUnit, operator.id, request.operator, "operator reference is not the operator's current revision");
-  // name-core is bound to its accounts, and the table to its name-core; any revision of either serves.
+  // name-core is bound to its accounts, and serves this exact table revision: it approved it and holds its subsidies.
   requireSatisfied(nameCore.requires.accounts, request.accounts, accounts, 'name-core is bound to other accounts');
-  requireSatisfied(forwardingTable.requires.nameCore, request.nameCore, nameCore, 'forwarding table is on another name-core');
+  requireSatisfied(
+    nameCore.requires.forwardingTable,
+    request.forwardingTable,
+    forwardingTable,
+    'name-core serves another forwarding-table revision',
+  );
   // The deployment's bridges are the table's rows.
   const keys = bridges.map(item => item.key!).sort();
   requireValue(
@@ -415,7 +420,7 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
     requireValue(equalHex(row.portal, bridge.portal), `row ${key} routes to another Portal than ${bridge.id}`);
     requireValue(equalHex(row.token, seed.underlyingAddress), `row ${key} lists another token than the Portal holds`);
   }
-  feeTokenRow(forwardingTable, forwardingTable.feeToken);
+  feeTokenRow(forwardingTable, nameCoreSeed(nameCore).feeTokenAddress);
   requireValue(equalHex(forwardingTable.rollupVersion, first.rollupVersion), 'the forwarding table is on another L2');
   // The operator configured its watcher from this exact name-core revision.
   requireSatisfied(operator.requires.nameCore, request.nameCore, nameCore, 'operator serves another name-core revision');
@@ -437,7 +442,7 @@ export type EntryMeta = { gitSha: string; deployedAt: string; updatedAt: string 
 
 function bridgeFields(records: Records, item: BridgeRecords): BridgeFields {
   const { bridge, seed, key } = item;
-  const row = key === null ? undefined : records.forwardingTable?.rows[key];
+  const depositSubsidy = key === null ? undefined : records.nameCore?.depositSubsidies[key];
   return {
     ...(key === null ? {} : { key }),
     bridgeId: bridge.id,
@@ -460,7 +465,7 @@ function bridgeFields(records: Records, item: BridgeRecords): BridgeFields {
     frozenNotesRefundVkSha256: bridge.frozenNotesRefundVkSha256,
     frozenDepositRefundVkSha256: bridge.frozenDepositRefundVkSha256,
     unprocessedDepositRefundVkSha256: bridge.unprocessedDepositRefundVkSha256,
-    ...(row?.depositSubsidy ? { depositSubsidy: row.depositSubsidy } : {}),
+    ...(depositSubsidy ? { depositSubsidy } : {}),
   };
 }
 
@@ -509,7 +514,7 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     registrationSIPAImplementation: nameCore.contracts.registrationSIPA,
     updateMetadataSIPAImplementation: nameCore.contracts.updateMetadataSIPA,
     forwardingTable: forwardingTable.table,
-    feeToken: forwardingTable.feeToken,
+    feeToken: nameCoreSeed(nameCore).feeTokenAddress,
     sipaResolver: nameCore.contracts.resolver,
     resolverProofVerifier: nameCore.contracts.resolverVerifier,
     zkTranscriptLib: nameCore.contracts.resolverTranscript,

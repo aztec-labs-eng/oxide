@@ -129,7 +129,12 @@ export function resolveOperator(
   const nameCore = readNameCore(store, nameCoreRef);
   requireSatisfied(nameCore.requires.accounts, accountsRef, accounts, 'name-core is bound to other accounts');
   const forwardingTable = readForwardingTable(store, forwardingTableRef);
-  requireSatisfied(forwardingTable.requires.nameCore, nameCoreRef, nameCore, 'forwarding table is on another name-core');
+  requireSatisfied(
+    nameCore.requires.forwardingTable,
+    forwardingTableRef,
+    forwardingTable,
+    'name-core serves another forwarding-table revision',
+  );
   const channel = readRecord(store, channelUnit, channelRef) as ChannelReceipt;
   const bridge = Object.values(forwardingTableBridges(store, forwardingTable))[0]!;
   requireSameL2(channel, bridge, 'channel is on another L2 than the forwarding table');
@@ -205,7 +210,7 @@ export function prepareOperator(args: string[]): void {
     alarm_topic_arn: stringField(process.env.RESOLVER_ALARM_TOPIC_ARN, 'RESOLVER_ALARM_TOPIC_ARN'),
     deposit_token_addresses: rows.map(row => row.token),
     deposit_subsidies: Object.fromEntries(
-      rows.filter(row => row.depositSubsidy !== null).map(row => [row.token, row.depositSubsidy]),
+      Object.entries(nameCore.depositSubsidies).map(([key, subsidy]) => [forwardingTable.rows[key]!.token, subsidy]),
     ),
     watcher_scan_floor_block: scanFloor,
     // bootstrap_resolver_db.sh creates this schema; keep it equal to the runtime root's default.

@@ -96,7 +96,7 @@ Then review every value. Amounts are in the underlying token's base units.
 
   // Can change later under the same bridge ID; the next run applies them.
   "policies": {
-    "deposits": { … },                     // deposit subsidy, used by the forwarding table
+    "deposits": { … },                     // deposit subsidy of the bridge's row, used by name-core
     "pricing": { … }                       // withdrawal, refund and prover subsidies
   },
 

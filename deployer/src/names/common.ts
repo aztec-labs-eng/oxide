@@ -242,12 +242,12 @@ export const repointableCalls: Record<NameProject, Record<string, string>> = {
   },
 };
 
-// The variable a repoint call expects its previous value in. A forwarding table has one deposit-config call for each
-// row, named after the row.
+// The variable a repoint call expects its previous value in. Name-core has one deposit-config call for each
+// forwarding-table row, named after the row.
 export function repointVariable(project: NameProject, id: string): string | undefined {
   const fixed = repointableCalls[project][id];
   if (fixed) return fixed;
-  const row = project === 'forwarding-table' ? /^call:setDepositConfig_([a-z][a-z0-9]*)$/.exec(id) : null;
+  const row = project === 'name-core' ? /^call:setDepositConfig_([a-z][a-z0-9]*)$/.exec(id) : null;
   return row ? `previousDepositConfig_${row[1]}` : undefined;
 }
 

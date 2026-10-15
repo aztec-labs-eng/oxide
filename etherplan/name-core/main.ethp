@@ -2,7 +2,9 @@
 # constructor inputs change gets a new address, and the NameRegistry calls below repoint the registry to it. The
 # deployer supplies each call's prior value from the current receipt. A bless repoints its intent to a new
 # implementation; the SIPAFactory keeps blessing the earlier one, so the SIPAs of that implementation still sweep.
-# The SIPAs route through a forwarding table, which the forwarding-table unit deploys and approves on this factory.
+# The SIPAs route through a forwarding table: this project approves it on the factory, adds the FPC funder of its fee
+# token row as a registration beneficiary, and deploys the deposit subsidy of each row. prepare_name_core writes the
+# resources of each row to rows.ethp, because Etherplan has no loops.
 
 chain_id = var.chainId
 mixer = var.mixer
@@ -149,6 +151,24 @@ resource "check" "blessUpdateMetadataSIPAResult" {
   equals = contracts.updateMetadataSIPA.address
 }
 
+# The forwarding table. Approval is add-only, so a SIPA on an earlier table stays recognised.
+
+resource "call" "blessTable" {
+  target = contracts.sipaFactory
+  method = "blessTable"
+  args = [var.forwardingTableAddress]
+  owner_only = true
+  after = [contracts.sipaFactory]
+}
+
+resource "check" "blessTableResult" {
+  target = calls.blessTable
+  getter = "approvedTable"
+  args = [var.forwardingTableAddress]
+  before = false
+  equals = true
+}
+
 # Registration
 
 resource "contract" "namePortal" {
@@ -199,6 +219,24 @@ resource "check" "registrationControllerState" {
   FEE_TOKEN = externals.feeToken.address
   REGISTRATION_MIN = var.registrationMin
   REGISTRATION_FEE = var.registrationFee
+}
+
+# Registration fees settle in the fee token, so the FPC funder of the fee token's bridge receives them. The allowlist
+# is add-only: a funder of an earlier bridge stays on it.
+resource "call" "addFeeTokenBeneficiary" {
+  target = contracts.registrationController
+  method = "addBeneficiary"
+  args = [var.feeTokenFunder]
+  owner_only = true
+  after = [contracts.registrationController]
+}
+
+resource "check" "addFeeTokenBeneficiaryResult" {
+  target = calls.addFeeTokenBeneficiary
+  getter = "isBeneficiary"
+  args = [var.feeTokenFunder]
+  before = false
+  equals = true
 }
 
 resource "call" "setRegistrationController" {

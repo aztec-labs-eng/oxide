@@ -1,10 +1,7 @@
-# forwarding-table deployment: one ForwardingTable for one rollup version and one deposit subsidy for each row. The
-# table's constructor takes only values fixed for the ID: it lists no rows, and its beneficiary is the first one. So a
-# row or beneficiary change never moves the table. set_forwarding_rows writes the rows after apply, approves the table
-# on the name-core SIPAFactory and adds the fee token's FPC funder as a registration beneficiary. Those two targets
-# move when name-core replaces them, and Etherplan does not move an adopted contract, so the deployer makes those
-# add-only calls itself. prepare_forwarding_table writes the resources of each row to rows.ethp, because Etherplan
-# has no loops.
+# forwarding-table deployment: one ForwardingTable for one rollup version. The table's constructor takes only values
+# fixed for the ID: it lists no rows, and its beneficiary is the first one. So a row or beneficiary change never moves
+# the table. set_forwarding_rows writes the rows after apply. Name-core approves the table and holds the deposit
+# subsidy of each row.
 
 chain_id = var.chainId
 mixer = var.mixer

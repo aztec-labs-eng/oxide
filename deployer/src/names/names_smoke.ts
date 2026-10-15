@@ -239,15 +239,15 @@ export async function namesSmoke(args: string[]): Promise<void> {
   const table = readForwardingTable(store, refs.forwardingTable);
   const operatorRecord = readOperator(store, refs.operator);
   requireValue(sameIdentity(nameCore.requires.accounts, accounts), 'name-core is bound to other accounts');
-  requireValue(sameIdentity(table.requires.nameCore, nameCore), 'the forwarding table is on another name-core');
+  requireValue(sameRef(nameCore.requires.forwardingTable?.ref, refs.forwardingTable), 'name-core serves another forwarding table');
   requireValue(
     sameRef(operatorRecord.requires.nameCore!.ref, refs.nameCore) &&
       sameIdentity(operatorRecord.requires.accounts, accounts) &&
-      sameIdentity(operatorRecord.requires.forwardingTable, table),
+      sameRef(operatorRecord.requires.forwardingTable?.ref, refs.forwardingTable),
     'the operator serves another name-core, other accounts or another forwarding table',
   );
   // Registration settles in the fee token, so the smoke registers and deposits through the fee token's row.
-  const feeKey = feeTokenRow(table, table.feeToken);
+  const feeKey = feeTokenRow(table, nameCoreSeed(nameCore).feeTokenAddress);
   const feeRow = table.rows[feeKey]!;
   const bridge = forwardingTableBridges(store, table)[feeKey]!;
   const seed = parseSeed(store.fetch(bridge.seed));

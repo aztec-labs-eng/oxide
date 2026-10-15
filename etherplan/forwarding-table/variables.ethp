@@ -21,6 +21,3 @@ variable "previousBeneficiary" {
   type = address
   default = "0x0000000000000000000000000000000000000000"
 }
-variable "sipaFactoryAddress" {
-  type = address
-}

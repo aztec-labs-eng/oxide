@@ -400,31 +400,31 @@ export function createdWithdrawalSubsidy(executor: string): string {
   return getContractAddress({ opcode: 'CREATE', from: executor as `0x${string}`, nonce: 1n });
 }
 
-// A forwarding-table revision on `nameCore` whose rows are `bridges`, each keyed by its row.
+// A forwarding-table revision whose rows are `bridges`, each keyed by its row.
 export function forwardingTableCandidate(
   catalog: TestCatalog,
-  nameCore: CatalogRef,
   bridges: Record<string, { ref: CatalogRef; id: string; portal?: string; token?: string }>,
   overrides: Json = {},
 ): TestCandidate {
-  const intents = { deposit: { sweepTip: '1', beneficiaryFee: '0' }, registration: { sweepTip: '2', beneficiaryFee: '0' } };
+  const intents = {
+    deposit: { sweepTip: '1', beneficiaryFee: '0' },
+    registration: { sweepTip: '2', beneficiaryFee: '0' },
+    updateMetadata: { sweepTip: '2', beneficiaryFee: '0' },
+  };
   return {
     stage: 'deployed',
-    requires: {
-      nameCore: dependsOn(catalog, 'identity', nameCore),
-      ...Object.fromEntries(Object.entries(bridges).map(([key, item]) => [`bridge:${key}`, dependsOn(catalog, 'identity', item.ref)])),
-    },
+    requires: Object.fromEntries(
+      Object.entries(bridges).map(([key, item]) => [`bridge:${key}`, dependsOn(catalog, 'identity', item.ref)]),
+    ),
     owner: hex('0', 39) + 'b',
     rollupVersion: l2.rollupVersion,
     table: hex('7', 39) + 'a',
     initialBeneficiary: hex('b', 40),
     beneficiary: hex('b', 40),
-    feeToken: seed.underlyingAddress,
-    feeTokenFunder: hex('f', 40),
     rows: Object.fromEntries(
       Object.entries(bridges).map(([key, item]) => [
         key,
-        { bridge: item.id, token: item.token ?? seed.underlyingAddress, portal: item.portal ?? portal, intents, depositSubsidy: null },
+        { bridge: item.id, token: item.token ?? seed.underlyingAddress, portal: item.portal ?? portal, intents },
       ]),
     ),
     calls: {},

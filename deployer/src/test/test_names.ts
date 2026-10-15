@@ -67,11 +67,22 @@ function units() {
   const accountsRef = store.addRecord(accountsUnit, 'acc-v1', accountsCandidate());
   const bridge = addBridge(store, 'brg-dai-v1');
   const channelRef = addChannel(store, 'chn-v1');
-  const nameCoreCandidate = (accounts = accountsRef, values: Json = {}) => ({
+  type Rows = Parameters<typeof forwardingTableCandidate>[1];
+  const tableCandidate = (rows: Rows = { dai: { ref: bridge.ref, id: 'brg-dai-v1' } }, values: Json = {}) =>
+    forwardingTableCandidate(store, rows, values) as never as ForwardingTableBody & {
+      stage: string;
+      requires: Requires;
+      rows: Record<string, Json>;
+    };
+  const tableRef = store.addRecord(forwardingTableUnit, 'ftb-v1', tableCandidate());
+  const nameCoreCandidate = (accounts = accountsRef, values: Json = {}, table = tableRef) => ({
     stage: 'deployed',
-    requires: { accounts: dependsOn(store, 'identity', accounts) },
+    requires: { accounts: dependsOn(store, 'identity', accounts), forwardingTable: dependsOn(store, 'exact', table) },
     owner,
     initialBeneficiary: owner,
+    forwardingTable: hex('7', 39) + 'a',
+    feeTokenFunder: hex('f', 40),
+    depositSubsidies: {},
     seed: fees,
     sipaFactoryGeneration: 0,
     contracts: {
@@ -90,14 +101,6 @@ function units() {
     ...values,
   });
   const nameCoreRef = store.addRecord(nameCoreUnit, 'nc-v1', nameCoreCandidate());
-  type Rows = Parameters<typeof forwardingTableCandidate>[2];
-  const tableCandidate = (rows: Rows = { dai: { ref: bridge.ref, id: 'brg-dai-v1' } }, values: Json = {}) =>
-    forwardingTableCandidate(store, nameCoreRef, rows, values) as never as ForwardingTableBody & {
-      stage: string;
-      requires: Requires;
-      rows: Record<string, Json>;
-    };
-  const tableRef = store.addRecord(forwardingTableUnit, 'ftb-v1', tableCandidate());
   return {
     store,
     accountsCandidate,
@@ -137,7 +140,7 @@ test('accounts keep their owner for life', () => {
   );
 });
 
-test('name-core stays on its accounts and initial beneficiary, and serves no bridge', () => {
+test('name-core stays on its accounts and initial beneficiary, and follows its forwarding table', () => {
   const f = units();
   const moved = publishRevision(
     f.store,
@@ -146,7 +149,20 @@ test('name-core stays on its accounts and initial beneficiary, and serves no bri
     f.nameCoreCandidate(f.accountsRef, { contracts: { ...f.nameCoreCandidate().contracts, depositSIPA: hex('3', 40) } }),
   );
   assert.equal(moved.published, true);
-  assert.deepEqual(Object.keys(moved.record.requires), ['accounts']);
+  assert.deepEqual(Object.keys(moved.record.requires), ['accounts', 'forwardingTable']);
+  assert.equal(moved.record.requires.forwardingTable?.pin, 'exact');
+  // A new table revision, for example a new row, is a new name-core revision under the same ID.
+  const susds = bridgeAt(f.store, 'brg-susds-v1', hex('3', 40));
+  const grown = f.store.addRecord(
+    forwardingTableUnit,
+    'ftb-v1',
+    f.tableCandidate({ dai: { ref: f.bridge.ref, id: 'brg-dai-v1' }, susds: { ref: susds.ref, id: 'brg-susds-v1', portal: hex('3', 40), token: hex('4', 40) } }),
+    { previous: f.tableRef },
+  );
+  assert.equal(
+    publishRevision(f.store, nameCoreUnit, 'nc-v1', f.nameCoreCandidate(f.accountsRef, { depositSubsidies: { susds: hex('6', 40) } }, grown)).published,
+    true,
+  );
 
   const otherAccounts = f.store.addRecord(accountsUnit, 'acc-v2', f.accountsCandidate());
   assert.throws(
@@ -216,7 +232,7 @@ test('a forwarding table keeps its address and gains or replaces rows as revisio
         'ftb-v1',
         f.tableCandidate(rows, { rows: { dai: { ...f.tableCandidate().rows.dai, bridge: 'brg-other' } } }),
       ),
-    /a forwarding table requires only its name-core and the bridges of its rows|is not the bridge of row dai/,
+    /a forwarding table requires only the bridges of its rows|is not the bridge of row dai/,
   );
 });
 
@@ -245,7 +261,15 @@ test('an operator stays on its accounts and operator address, and follows name-c
     f.tableCandidate({ dai: { ref: next.ref, id: 'brg-dai-v2', portal: hex('8', 40) } }),
     { previous: f.tableRef },
   );
-  const moved = resolveOperator(f.store, f.accountsRef, f.nameCoreRef, table, f.channelRef);
+  // Name-core follows the table revision first; the operator follows both.
+  assert.throws(
+    () => resolveOperator(f.store, f.accountsRef, f.nameCoreRef, table, f.channelRef),
+    /name-core serves another forwarding-table revision/,
+  );
+  const core = f.store.addRecord(nameCoreUnit, 'nc-v1', f.nameCoreCandidate(f.accountsRef, {}, table), {
+    previous: f.nameCoreRef,
+  });
+  const moved = resolveOperator(f.store, f.accountsRef, core, table, f.channelRef);
   assert.equal(publishRevision(f.store, operatorUnit, 'rop-v1', candidate(moved.requires)).published, true);
   assert.throws(
     () => publishRevision(f.store, operatorUnit, 'rop-v1', candidate(moved.requires, { operator: hex('2', 40) })),
@@ -257,11 +281,7 @@ test('an operator stays on its accounts and operator address, and follows name-c
     () => resolveOperator(f.store, otherAccounts, f.nameCoreRef, f.tableRef, f.channelRef),
     /name-core is bound to other accounts/,
   );
-  const otherCore = f.store.addRecord(nameCoreUnit, 'nc-v2', f.nameCoreCandidate());
-  assert.throws(
-    () => resolveOperator(f.store, f.accountsRef, otherCore, f.tableRef, f.channelRef),
-    /forwarding table is on another name-core/,
-  );
+
   const otherL2 = addChannel(f.store, 'chn-v2', { rollupVersion: '7', rollup: hex('3', 40) });
   assert.throws(
     () => resolveOperator(f.store, f.accountsRef, f.nameCoreRef, f.tableRef, otherL2),
@@ -317,18 +337,21 @@ test('a repoint call starts from the value the current receipt recorded, and not
     const fresh = () => rmSync(`${out}.json`, { force: true });
 
     fresh();
-    // A forwarding table has one deposit-config call for each row.
+    // Name-core has one deposit-config call for each forwarding-table row.
     const config = {
       id: 'call:setDepositConfig_dai',
       action: 'conflict',
       address: hex('A', 40),
       observation: { bindingChecks: [{ observed: 'other', actual: ['1', '2', '3', '4', '5'] }] },
     };
-    namesPlanInputs(['forwarding-table', planFile(directory, [config]), recorded, out]);
+    namesPlanInputs(['name-core', planFile(directory, [config]), recorded, out]);
     assert.equal(readFileSync(out, 'utf8'), 'previousDepositConfig_dai = ["1","2","3","4","5"]\n');
     // A later pass over the same release keeps what the earlier one found.
-    namesPlanInputs(['forwarding-table', planFile(directory, [repoint(resolver)]), recorded, out]);
-    assert.equal(readFileSync(out, 'utf8'), 'previousDepositConfig_dai = ["1","2","3","4","5"]\n');
+    namesPlanInputs(['name-core', planFile(directory, [repoint(resolver)]), recorded, out]);
+    assert.equal(
+      readFileSync(out, 'utf8'),
+      `previousDepositConfig_dai = ["1","2","3","4","5"]\npreviousResolver = "${resolver}"\n`,
+    );
     fresh();
 
     assert.throws(

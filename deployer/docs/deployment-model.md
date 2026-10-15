@@ -11,8 +11,8 @@ Oxide is deployed as nine separate units. Every deploy leaves an immutable recor
 | Fleet | `flt-` | The TEE enclaves that run the bridge factory's enclave image: host pool, registrar and router | `tee-release.yml`, `tee-services.yml`, `tee-infra.yml` |
 | Channel | `chn-` | An L1 operation executor and an L2 broadcaster, on one L2 | `ensure-channel.yml` |
 | Accounts | `acc-` | The permanent name contracts: name registry, account metadata registry, account factory | `names-deploy.yml` |
-| Name-core | `nc-` | The replaceable name contracts and the deposit address (SIPA) implementations | `names-deploy.yml` |
-| Forwarding table | `ftb-` | The table that routes each token of a SIPA to its bridge's Portal, and one deposit subsidy for each token | `names-deploy.yml` |
+| Forwarding table | `ftb-` | The table that routes each token of a SIPA to its bridge's Portal | `names-deploy.yml` |
+| Name-core | `nc-` | The replaceable name contracts, the deposit address (SIPA) implementations, and the deposit subsidy of each forwarding-table row | `names-deploy.yml` |
 | Resolver operator | `rop-` | The resolver gateway and watcher, and their AWS stack | `resolver-provision.yml`, `names-deploy.yml` |
 | Relayer | `rly-` | Processes L1 operations and FPC funding for the Portals it serves | `relayer-deploy.yml` |
 
@@ -29,6 +29,8 @@ A bridge is one Portal for one token. An app serves several tokens, so it has se
 - A new table, for new table code or a new L2, gives new deposit addresses.
 
 The table names each row's bridge by identity, so a new bridge for a row is a new revision of the same table. The rows come from the table seed and from the bridge records of the run: the seed holds the fees of each row, and the run gives the bridge of each row.
+
+Name-core serves the table. It approves the table on its SIPA factory, adds the FPC funder of the fee token's row as a registration beneficiary, and deploys the deposit subsidy of each row. These calls write to name-core's own contracts, so name-core follows each table revision. The table needs only its bridges.
 
 A **host release** (`enc-`) is one enclave build: its image, its host bundle and its PCR0. It is not a unit and it has no links. A new bridge factory takes the host release of its Deploy Oxide run, and its TeeRegistry accepts only that PCR0. A fleet can run any host release that has the same PCR0.
 
@@ -67,8 +69,8 @@ A record names the records it was built on. Those are its links.
 | Channel | L2 rollup version, L1 executor, L2 broadcaster | None |
 | Fleet | Its bridge factory | Bridge factory: any revision, fixed |
 | Accounts | Owner and domain owner | None |
-| Name-core | Its accounts, first registration beneficiary | Accounts: any revision, fixed |
-| Forwarding table | Owner, L2 rollup version, first beneficiary, table address | Name-core: any revision. The bridge of each row: any revision |
+| Forwarding table | Owner, L2 rollup version, first beneficiary, table address | The bridge of each row: any revision |
+| Name-core | Its accounts, first registration beneficiary | Accounts: any revision, fixed. Forwarding table: exact |
 | Resolver operator | Its accounts, operator address | Accounts: any revision, fixed. Name-core and forwarding table: exact. Channel: any revision |
 | Relayer | L1 chain, L2 rollup version | None |
 | Deployment | A bridge deployment: its bridge. An app: its forwarding table. Its bridges and its channel once added | Exact revision of every unit it groups |
@@ -96,8 +98,8 @@ oxide-app:             # published to apps/ and releases.json
   - fleet
   - channel
   - accounts
-  - name-core
   - forwarding-table
+  - name-core
   - resolver-operator
 relayer:               # its own run, not a deployment; reads releases.json
   - relayer
@@ -135,7 +137,7 @@ https://<domain>/v<major>/<environment>/
 The jobs and their order are in [Runbook: deploy Oxide](runbook-deploy-oxide.md#2-what-runs).
 
 - **Enclave build:** the run builds the enclave and publishes a host release. No bridge is necessary for it.
-- **Bridges:** an app deploys the bridge of each forwarding-table row, one at a time, then the forwarding table writes the rows. Name-core does not wait for the bridges.
+- **Bridges:** an app deploys the bridge of each forwarding-table row, one at a time. Then the forwarding table writes the rows, and name-core approves the table and deploys the subsidies.
 - **Bridge factory:** the run deploys the bridge factory that the bridge seeds name. It skips this step when that factory already has a record.
 - **Bridge factory:** a new bridge factory deploys the TeeRegistry with the PCR0 of the run's host release, with no approval step. The TeeRegistry accepts that PCR0 for the life of the factory, and enclave registration on it needs no approval. A PCR0 that no enclave gives shows at once: no enclave of the fleet can register.
 - **Approve deployment:** a person approves the deployment before it is saved.

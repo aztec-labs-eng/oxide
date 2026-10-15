@@ -12,3 +12,6 @@ aztecRegistryCodeHash = "0x167bb6972de4d1992d5d7687f6857c97bf44ad123d2877e901730
 registrationMin = "750000"
 registrationFee = "500000"
 initialBeneficiary = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"
+rollupVersion = "3685977955"
+forwardingTableAddress = "0x0000000000000000000000000000000000000002"
+feeTokenFunder = "0x0000000000000000000000000000000000000003"

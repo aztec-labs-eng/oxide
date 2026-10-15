@@ -47,7 +47,7 @@ const fees = {
   registrationMin: '100',
   registrationFee: '20',
 };
-const table = hex('7', 39) + 'a';
+const tableAddress = hex('7', 39) + 'a';
 const susdsToken = hex('4', 40);
 const susdsPortal = hex('3', 40);
 
@@ -108,11 +108,18 @@ function fixture(seedValue?: Json) {
       accountImplementation: hex('0', 39) + 'c',
     },
   });
-  const nameCoreCandidate = (values: Json = {}) => ({
+  type Rows = Parameters<typeof forwardingTableCandidate>[1];
+  const daiRow = { dai: { ref: bridgeRef, id: 'brg-dai-v7' } };
+  const tableCandidate = (rows: Rows = daiRow, values: Json = {}) => forwardingTableCandidate(store, rows, values);
+  const tableRef = store.addRecord(forwardingTableUnit, 'ftb-v7', tableCandidate());
+  const nameCoreCandidate = (values: Json = {}, table: Ref = tableRef) => ({
     stage: 'deployed',
-    requires: { accounts: dependsOn(store, 'identity', accountsRef) },
+    requires: { accounts: dependsOn(store, 'identity', accountsRef), forwardingTable: dependsOn(store, 'exact', table) },
     owner,
     initialBeneficiary: owner,
+    forwardingTable: tableAddress,
+    feeTokenFunder: hex('f', 40),
+    depositSubsidies: { dai: hex('0', 39) + 'a' },
     seed: fees,
     contracts: {
       sipaFactory: hex('0', 39) + '2',
@@ -130,16 +137,11 @@ function fixture(seedValue?: Json) {
     ...values,
   });
   const nameCoreRef = store.addRecord(nameCoreUnit, 'nc-v7', nameCoreCandidate());
-  type Rows = Parameters<typeof forwardingTableCandidate>[2];
-  const daiRow = { dai: { ref: bridgeRef, id: 'brg-dai-v7' } };
-  const tableCandidate = (rows: Rows = daiRow, values: Json = {}) =>
-    forwardingTableCandidate(store, nameCoreRef, rows, values);
-  const tableRef = store.addRecord(forwardingTableUnit, 'ftb-v7', tableCandidate());
-  const operatorCandidate = (forwardingTable: Ref, entryTable = table, channel = channelRef) => ({
+  const operatorCandidate = (forwardingTable: Ref, entryTable = tableAddress, channel = channelRef, nameCore: Ref = nameCoreRef) => ({
     stage: 'deployed',
     requires: {
       accounts: dependsOn(store, 'identity', accountsRef),
-      nameCore: dependsOn(store, 'exact', nameCoreRef),
+      nameCore: dependsOn(store, 'exact', nameCore),
       forwardingTable: dependsOn(store, 'exact', forwardingTable),
       channel: dependsOn(store, 'identity', channel),
     },
@@ -308,6 +310,7 @@ test('an app entry has the ordered public field list, with a list of bridges', (
     'frozenNotesRefundVkSha256',
     'frozenDepositRefundVkSha256',
     'unprocessedDepositRefundVkSha256',
+    'depositSubsidy',
   ]);
   assert.ok(Object.values(entry).every(value => typeof value === 'string' || Array.isArray(value)));
   assert.equal(entry.deploymentId, 'dep-v7');
@@ -318,7 +321,7 @@ test('an app entry has the ordered public field list, with a list of bridges', (
   assert.equal(bridge!.underlying, hex('5', 40));
   assert.equal(bridge!.withdrawalSubsidy, records.bridges[0]!.bridge.withdrawalSubsidy);
   assert.equal(entry.sipaRecoveryProtocol, 'account');
-  assert.equal(entry.forwardingTable, table);
+  assert.equal(entry.forwardingTable, tableAddress);
   assert.equal(entry.feeToken, seed.underlyingAddress);
   assert.equal(entry.pcr0, 'ab'.repeat(48));
   // The TEE contracts come from the bridge factory.
@@ -473,10 +476,20 @@ test('a second token joins an app deployment as a revision under the same ID', (
     susds: { ref: susds.ref, id: 'brg-susds-v7', portal: susdsPortal, token: susdsToken },
   };
   const grownTable = store.addRecord(forwardingTableUnit, 'ftb-v7', f.tableCandidate(rows), { previous: f.tableRef });
-  const operator = store.addRecord(operatorUnit, 'rop-v7', f.operatorCandidate(grownTable), { previous: f.operatorRef });
+  // Name-core follows the table to deploy the new row's subsidy, and the operator follows both.
+  const core = store.addRecord(
+    nameCoreUnit,
+    'nc-v7',
+    f.nameCoreCandidate({ depositSubsidies: { dai: hex('0', 39) + 'a', susds: hex('0', 39) + 'b' } }, grownTable),
+    { previous: f.nameCoreRef },
+  );
+  const operator = store.addRecord(operatorUnit, 'rop-v7', f.operatorCandidate(grownTable, tableAddress, f.channelRef, core), {
+    previous: f.operatorRef,
+  });
   const request = {
     ...f.request,
     bridges: [...f.request.bridges, { key: 'susds', ref: susds.ref }],
+    nameCore: core,
     forwardingTable: grownTable,
     operator,
   };
@@ -517,12 +530,22 @@ test('a new bridge for a row moves the table and the operator, and the deploymen
     f.tableCandidate({ dai: { ref: next.ref, id: 'brg-dai-v8', portal: otherPortal } }),
     { previous: f.tableRef },
   );
-  assert.throws(() => resolveRecords({ ...moved, forwardingTable: movedTable }, store), /operator serves another forwarding table/);
-  const operator = store.addRecord(operatorUnit, 'rop-v7', f.operatorCandidate(movedTable), { previous: f.operatorRef });
-  const records = resolveRecords({ ...moved, forwardingTable: movedTable, operator }, store);
+  assert.throws(
+    () => resolveRecords({ ...moved, forwardingTable: movedTable }, store),
+    /name-core serves another forwarding-table revision/,
+  );
+  const core = store.addRecord(nameCoreUnit, 'nc-v7', f.nameCoreCandidate({}, movedTable), { previous: f.nameCoreRef });
+  assert.throws(
+    () => resolveRecords({ ...moved, nameCore: core, forwardingTable: movedTable }, store),
+    /operator serves another name-core revision/,
+  );
+  const operator = store.addRecord(operatorUnit, 'rop-v7', f.operatorCandidate(movedTable, tableAddress, f.channelRef, core), {
+    previous: f.operatorRef,
+  });
+  const records = resolveRecords({ ...moved, nameCore: core, forwardingTable: movedTable, operator }, store);
   const entry = buildEntry(records, live, meta);
   assert.equal(entry.bridges[0]!.portal, otherPortal);
-  assert.equal((entry as Json).forwardingTable, table);
+  assert.equal((entry as Json).forwardingTable, tableAddress);
   assert.equal(publishEntry(store, planEntry(store, records, entry)).published, true);
   // The earlier deployment ID keeps its bridge.
   const reused = { ...records, request: { ...records.request, deploymentId: 'dep-v7' } };
