@@ -213,7 +213,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
             portal,
             publicConfig.l2Token,
             withdrawalSigner,
-            publicConfig.plainWithdrawalExecutor,
             publicConfig.operationExecutor,
           ),
           predicate: config.predicate,

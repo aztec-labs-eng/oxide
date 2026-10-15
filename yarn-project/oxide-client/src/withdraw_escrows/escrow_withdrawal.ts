@@ -6,7 +6,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { THREE_POOL_SWAP_MAX_SLIPPAGE_BPS } from '@oxide/l1-contracts/deposit_tokens.js';
 import { predictEscrowAddressLocally } from '@oxide/l1-contracts/escrow.js';
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { plainWithdrawalNetAmount } from '@oxide/oxide-lib/plain_withdrawal.js';
+import { plainWithdrawalNetAmount } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
 import type { Hex } from 'viem';

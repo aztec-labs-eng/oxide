@@ -3,7 +3,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
-import { encodePlainRelayerPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
+import { encodeExecutorRelayerPayload } from '@oxide/oxide-lib/executor.js';
 
 import { loadSelectedWithdrawal, parseWithdrawalSelection } from '../lib/withdrawal_selection.js';
 
@@ -17,7 +17,9 @@ async function main() {
   });
   const withdrawal = await loadSelectedWithdrawal(selection, { chain: node, portal, wallet, accounts });
   const initiationTxHash = withdrawal.txHash;
-  const relayerPayload = encodePlainRelayerPayload({ tipRecipient: EthAddress.fromString(l1Client.account.address) });
+  const relayerPayload = encodeExecutorRelayerPayload({
+    tipRecipient: EthAddress.fromString(l1Client.account.address),
+  });
 
   if (!(await portal.isFrozen())) {
     throw new Error(

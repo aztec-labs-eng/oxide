@@ -1,6 +1,6 @@
 import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 
-import { decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
+import { decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 
 import { describe, expect, it } from '@jest/globals';
 

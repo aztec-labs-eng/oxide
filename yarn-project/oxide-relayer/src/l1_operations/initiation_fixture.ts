@@ -14,7 +14,7 @@ import {
   encodeL1OperationCalldata,
   l1OperationEventSelector,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
+import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 import { type PortalDomain, ZERO_K1_NOTE_SIGNATURE } from '@oxide/oxide-lib/types.js';
 import {
   type WithdrawalFinalizationData,

@@ -639,7 +639,7 @@ abstract contract OxidePortalBase is Test {
   }
 
   function _relayerPayload(address _tipRecipient) internal pure returns (bytes memory) {
-    return abi.encode(_tipRecipient);
+    return abi.encodePacked(_tipRecipient);
   }
 
   function _syncPayloadHash(WithdrawParams memory p) internal pure {

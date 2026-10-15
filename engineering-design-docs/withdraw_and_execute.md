@@ -55,7 +55,7 @@ interface IExecutor {
 
 > **Note:** The refund flows use the same executor approach. The Portal gives the flow type to the executor because the subsidies are different for each flow.
 
-`_userPayload` is the message-committed payload. `_relayerPayload` is supplied by the relayer and forwarded uninterpreted — the Portal has no notion of what it encodes (see [Relayer compensation](#relayer-compensation) for its purpose).
+`_userPayload` is the message-committed payload. `_relayerPayload` is supplied by the relayer and forwarded without interpretation. The Portal does not decode it (see [Relayer compensation](#relayer-compensation) for its purpose).
 
 If the executor call reverts, the Portal reverts the whole transaction and the message stays pending.
 Fallback mechanism is up to the executor to handle.
@@ -64,18 +64,6 @@ Fallback mechanism is up to the executor to handle.
 
 The Portal knows nothing about relayer tips.
 The user payload commits a tip amount; the executor pays it to a recipient the relayer names in `_relayerPayload`.
-How the tip interacts with recovery is executor design.
-
-On mainnet, relayers use Flashbots Protect to protect themselves against paying for reverting transactions since they have no guarantee of being first to relay.
-The relayer will call the Portal through a thin wrapper contract and then `require` the tip recipient's asset-balance delta ≥ the expected tip, else revert (see [Thin relayer wrapper](#thin-relayer-wrapper)).
-With this pattern the relayer can treat the executor and payload as a black box.
-
-Revert protection is also what bounds the relayer's execution cost: the relayer prices the job by simulation and sets the transaction gas limit accordingly. If execution grows past that at inclusion time, the transaction runs out of gas, reverts, and is dropped unpaid — so a successful relay never costs more than the gas limit the relayer chose.
-
-Limits of this infrastructure, accepted for the MVP:
-
-- Ethereum mainnet only (Sepolia validators build blocks locally, so the relayer submits to its public mempool there, with no revert protection); revert protection is builder policy, not consensus — a reverting transaction can still land in rare cases (e.g. reorgs).
-- The private flow trusts builders not to leak or front-run it.
 
 ---
 
