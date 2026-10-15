@@ -29,9 +29,11 @@ runs:
   steps:
     - name: Set up Node ${{ inputs.node-version }}
       if: inputs.install-node == 'true'
-      uses: actions/setup-node@v5
+      uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
       with:
         node-version: ${{ inputs.node-version }}
+        # Corepack must select Yarn before setup-node can run yarn for caching.
+        package-manager-cache: false
 
     - name: Enable corepack
       if: inputs.install-node == 'true'
@@ -41,7 +43,7 @@ runs:
     - name: Restore aztec toolchain cache
       if: inputs.install-aztec == 'true'
       id: aztec-cache
-      uses: actions/cache@v5
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
         path: ~/.aztec
         key: aztec-toolchain-${{ runner.os }}-${{ inputs.aztec-version }}

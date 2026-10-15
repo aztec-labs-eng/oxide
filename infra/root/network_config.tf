@@ -1,0 +1,27 @@
+# One VPC per deployment environment. The first /20 is reserved for network
+# services and the second /20 contains that environment's four subnet tiers.
+locals {
+  network_configs = {
+    dev = {
+      vpc_cidr = "10.82.0.0/16"
+      availability_zones = [
+        "eu-west-2a",
+        "eu-west-2b",
+      ]
+    }
+    sky-staging = {
+      vpc_cidr = "10.85.0.0/16"
+      availability_zones = [
+        "eu-west-2a",
+        "eu-west-2b",
+      ]
+    }
+    sky-prod = {
+      vpc_cidr = "10.86.0.0/16"
+      availability_zones = [
+        "eu-west-2a",
+        "eu-west-2b",
+      ]
+    }
+  }
+}

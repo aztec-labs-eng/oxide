@@ -16,6 +16,11 @@ variable "account_id" {
   }
 }
 
+variable "ssm_prefix" {
+  description = "SSM path prefix of the env, for example /oxide/dev. The global OTLP token parameter is <ssm_prefix>/secrets/global-otel-api-key."
+  type        = string
+}
+
 variable "region" {
   description = "Region, used in constructed ARNs, the awslogs driver, and the awsemf exporter."
   type        = string
@@ -38,6 +43,12 @@ variable "subnet_ids" {
 variable "producer_security_group_ids" {
   description = "Security groups allowed to send OTLP/HTTP to the collector, keyed by a short producer name used in the rule description."
   type        = map(string)
+}
+
+variable "client_cidrs" {
+  description = "CIDRs in the collector's VPC allowed to send OTLP/HTTP, keyed by a short name used in the rule description."
+  type        = map(string)
+  default     = {}
 }
 
 variable "peer_vpcs" {

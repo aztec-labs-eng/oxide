@@ -9,8 +9,7 @@
 #   ./bootstrap.sh lint:fix        — eslint --fix across every @oxide workspace's `src/`
 #   ./bootstrap.sh test            — `yarn run test` in every @oxide workspace that defines one;
 #                                    excludes @oxide/end-to-end (those tests live behind `test:e2e`)
-#   ./bootstrap.sh clean           — `git clean -ffdx .` — nuke every untracked path under yarn-project/
-#                                    (incl. node_modules/, dest/, src/abis/)
+#   ./bootstrap.sh clean           — remove generated build outputs only
 #   ./bootstrap.sh clean-lite      — remove only what `build` produces (dest/, codegen, src/abis, relinks);
 #                                    keeps node_modules/ for fast iteration
 # Run `noir-projects/bootstrap.sh` first if the L2 contract source has changed.
@@ -35,7 +34,7 @@ function build {
   echo "→ Generating shared constants (oxide_constants.gen.ts + OxideConstants.gen.sol)"
   (cd oxide-lib && node scripts/gen_constants.mjs)
   # `@oxide/l1-contracts` has gitignored auto-generated `as const` ABI files (src/abis/*.ts)
-  # produced from foundry's `out/`. Run its `generate` step before tsc walks the workspaces so
+  # produced from `dist/l1_contracts/artifacts`. Run its `generate` step before tsc walks the workspaces so
   # those files exist on a fresh checkout.
   echo "→ Generating @oxide/l1-contracts ABI bindings"
   (cd l1-contracts && yarn generate)
@@ -88,8 +87,7 @@ function format {
 # Runs eslint across every scoped workspace's `src/`. Each workspace has its own
 # `eslint.config.js` that re-exports the shared root config; deps live at the workspace root.
 # eslint builds a type program over the whole workspace, so its peak is set by the type graph rather
-# than by the files linted. @oxide/scripts' AWS SDK types need ~2.8GB, past node's default heap on a
-# small CI runner.
+# than by the files linted. The largest type graphs can pass node's default heap on a small CI runner.
 LINT_NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=4096"
 
 function lint {
@@ -116,6 +114,10 @@ function lint {
   for package_dir in "${package_dirs[@]}"; do
     local pkg
     pkg=$(node -p "require('./$package_dir/package.json').name")
+    if ! node -e "process.exit(require('./$package_dir/package.json').scripts?.lint?0:1)"; then
+      echo "==> skip $pkg (no lint script)"
+      continue
+    fi
     echo "==> lint $pkg"
     if ! NODE_OPTIONS="$LINT_NODE_OPTIONS" yarn workspace "$pkg" run lint; then
       failed+=("$pkg")
@@ -172,14 +174,6 @@ function clean_lite {
   rm -rf noir-contracts.js/dest noir-contracts.js/src noir-contracts.js/artifacts noir-contracts.js/codegenCache.json
 }
 
-# Hard reset to a state equivalent to a fresh checkout of yarn-project/. Removes every untracked
-# path under here (including `node_modules/` and ignored files), scoped to this directory via the
-# `.` pathspec — leaves the rest of the repo alone.
-function clean {
-  echo "→ git clean -ffdx . (untracked + ignored, scoped to yarn-project/)"
-  git clean -ffdx .
-}
-
 cmd="${1:-}"
 shift || true
 
@@ -203,7 +197,7 @@ case "$cmd" in
     test_cmd
     ;;
   clean)
-    clean
+    clean_lite
     ;;
   clean-lite)
     clean_lite

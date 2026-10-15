@@ -30,14 +30,22 @@ const CONSTRUCTOR_SLOTS = [0n, 1n];
  * third slot (`updatedAtOverride`) stays zero, so the feed answers with `block.timestamp` and never reads as
  * stale.
  *
+ * With `keepExisting`, a feed that is already at the address stays, and nothing is installed.
+ *
  * Returns the feed address, for contracts that must be bound to the same feed as the relayer.
  */
-export async function installPriceFeedStub(l1Client: ExtendedViemWalletClient): Promise<EthAddress> {
+export async function installPriceFeedStub(
+  l1Client: ExtendedViemWalletClient,
+  { keepExisting = false }: { keepExisting?: boolean } = {},
+): Promise<EthAddress> {
   if (!l1Client.chain) {
     throw new Error('L1 client does not expose a chain, so the feed address cannot be resolved');
   }
   const feed = priceFeedForChainId(BigInt(l1Client.chain.id));
   const feedAddress = feed.toString() as Address;
+  if (keepExisting && (await l1Client.getCode({ address: feedAddress }))) {
+    return feed;
+  }
 
   const { address } = await deployL1Contract(l1Client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
     FEED_DECIMALS,

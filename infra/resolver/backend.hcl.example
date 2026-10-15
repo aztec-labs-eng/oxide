@@ -1,0 +1,5 @@
+bucket = "REPLACE_WITH_RESTRICTED_VERSIONED_STATE_BUCKET"
+region = "eu-west-2"
+# Supply the key separately for each root at terraform init:
+# resolver/<environment>/<operator_id>/foundation/terraform.tfstate
+# resolver/<environment>/<operator_id>/runtime/terraform.tfstate

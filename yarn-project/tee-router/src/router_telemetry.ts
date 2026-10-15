@@ -32,7 +32,7 @@ export class RouterTelemetry {
     this.meter.createObservableGauge(Metrics.TEE_ROUTER_REQUEST_ACTIVE, result => result.observe(this.activeRequests));
   }
 
-  /** Registers fleet-size and discovery-age gauges. Called after TargetRegistry exists because discovery failures are counted here. */
+  /** Registers fleet-size and discovery-age gauges. */
   observeFleet(fleet: { routable(): unknown[]; ageMs(): number }): void {
     this.meter.createObservableGauge(Metrics.TEE_ROUTER_TARGET_ROUTABLE, result =>
       result.observe(fleet.routable().length),

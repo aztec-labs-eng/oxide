@@ -1,0 +1,128 @@
+variable "mixer" {
+  type = string
+}
+
+variable "chainId" {
+  type = number
+}
+
+variable "registryAddress" {
+  type = address
+}
+
+variable "registryCodeHash" {
+  type = bytes32
+}
+
+variable "underlyingAddress" {
+  type = address
+}
+
+variable "underlyingCodeHash" {
+  type = bytes32
+}
+
+variable "withdrawalSubsidyEnabled" {
+  type = bool
+  default = true
+}
+
+variable "withdrawalPriceFeedAddress" {
+  type = address
+  default = null
+}
+
+variable "withdrawalPriceFeedCodeHash" {
+  type = bytes32
+  default = null
+}
+
+variable "owner" {
+  type = address
+}
+
+# The Portal is constructed with `owner`; after renounceOwnership its owner() reads zero.
+variable "portalOwnerRenounced" {
+  type = bool
+  default = false
+}
+
+variable "rollupVersion" {
+  type = string
+}
+
+variable "rollup" {
+  type = address
+}
+
+variable "inbox" {
+  type = address
+}
+
+variable "outbox" {
+  type = address
+}
+
+variable "rate" {
+  type = string
+}
+
+variable "globalLimit" {
+  type = string
+}
+
+variable "fpcBeneficiary" {
+  type = bytes32
+}
+
+variable "fpcFundingCut" {
+  type = string
+}
+
+variable "subsidyPolicyEnabled" {
+  type = bool
+  default = false
+}
+
+variable "withdrawalSubsidyStartPriceWei" {
+  type = string
+  default = "0"
+}
+variable "refundSubsidyStartPriceWei" {
+  type = string
+  default = "0"
+}
+variable "maxSubsidyPerWithdrawal" {
+  type = string
+  default = "0"
+}
+variable "maxSubsidyPerRefund" {
+  type = string
+  default = "0"
+}
+variable "subsidyPerProverClaim" {
+  type = string
+  default = "0"
+}
+
+# Already-deployed TEE attestation contracts the Portal uses instead of deploying its own.
+variable "teeAttestationPinned" {
+  type = bool
+  default = false
+}
+variable "teeCertManagerAddress" {
+  type = address
+  default = null
+}
+variable "teeCertManagerCodeHash" {
+  type = bytes32
+  default = null
+}
+variable "teeNitroValidatorAddress" {
+  type = address
+  default = null
+}
+variable "teeNitroValidatorCodeHash" {
+  type = bytes32
+  default = null
+}

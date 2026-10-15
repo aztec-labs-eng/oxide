@@ -325,15 +325,20 @@ export class Portal {
 
   async registerPeerSigner(): Promise<LocalTeeSigner> {
     const peer = LocalTeeSigner.random(this.portalContext);
+    await this.registerPeerKeys(peer);
+    return peer;
+  }
+
+  /** Registers the public keys of a signer that another party holds, against this portal's cert chain. */
+  async registerPeerKeys(signer: Pick<TeeSigner, 'publicKey' | 'encryptionPublicKey'>): Promise<void> {
     await registerTeeSigner({
       portal: this.portal,
       l2Token: this.contract,
       rollupSetup: this.rollupSetup,
       deployer: this.deployer,
       attestation: this.attestation,
-      signer: peer,
+      signer,
     });
-    return peer;
   }
 
   /**

@@ -61,7 +61,10 @@ export interface RelayerHarnessStartArgs {
   deployment: RelayerHarnessDeployment;
   /** Earlier deployments on the same rollup. The relayer runs a worker for each and settles their withdrawals. */
   historical?: RelayerHarnessDeployment[];
-  config: Omit<RunConfig, 'deploymentEnvManifestUrl' | 'portal' | 'aztecNodeUrl' | 'state' | 'sdnUrl'>;
+  config: Omit<
+    RunConfig,
+    'deploymentEnvManifestUrl' | 'portal' | 'excludePortals' | 'aztecNodeUrl' | 'state' | 'sdnUrl'
+  >;
   teeSigner?: TeeSigner;
   /**
    * Serve the suite's prover node on an admin server that requires an API key, and point the relayer's
@@ -133,6 +136,7 @@ export class RelayerHarness {
         ...args.config,
         deploymentEnvManifestUrl: deploymentEnvManifestPath,
         portal: EthAddress.fromString(args.deployment.portal),
+        excludePortals: [],
         aztecNodeUrl: nodeHttpServer.url,
         ...(proverNodeHttpServer
           ? { proverNodeUrl: proverNodeHttpServer.url, proverNodeApiKey: PROVER_NODE_API_KEY }

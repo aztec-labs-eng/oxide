@@ -208,8 +208,12 @@ async function updateRegistrationControllers(
   manifest: DeploymentManifest,
   args: { existing: Address[]; range: BlockRange },
 ): Promise<Address[]> {
+  const registries = distinctAddresses(manifest, 'nameRegistry');
+  if (registries.length === 0) {
+    return [...new Set(args.existing.map(getAddress))].sort();
+  }
   const updates = await client.getLogs({
-    address: distinctAddresses(manifest, 'nameRegistry'),
+    address: registries,
     event: CONTROLLER_UPDATED_EVENT,
     ...args.range,
     strict: true,

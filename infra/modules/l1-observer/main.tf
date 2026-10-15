@@ -12,7 +12,7 @@ terraform {
 locals {
   name                 = "oxide-l1-observer-${var.deployment_env_name}"
   log_group            = "/aws/lambda/${local.name}"
-  state_parameter_name = "/oxide/${var.deployment_env_name}/runtime/l1-observer/state"
+  state_parameter_name = "${var.ssm_prefix}/runtime/l1-observer/state"
 }
 
 data "aws_iam_policy_document" "trust" {
@@ -65,9 +65,12 @@ data "aws_iam_policy_document" "execution" {
   }
 
   statement {
-    sid       = "ReadVersionRuntime"
-    actions   = ["ssm:GetParameter"]
-    resources = ["arn:aws:ssm:${var.region}:${var.account_id}:parameter/oxide/${var.deployment_env_name}/versions/*/desired-runtime"]
+    sid     = "ReadAztecNodeUrl"
+    actions = ["ssm:GetParameter"]
+    resources = [
+      "arn:aws:ssm:${var.region}:${var.account_id}:parameter${var.ssm_prefix}/deploy/AZTEC_NODE_URL",
+      "arn:aws:ssm:${var.region}:${var.account_id}:parameter${var.ssm_prefix}/deploy/l2/*/L2_AZTEC_NODE_URL",
+    ]
   }
 
   statement {

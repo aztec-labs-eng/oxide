@@ -39,8 +39,8 @@ export type ProxyKind = 'none' | 'apigw' | 'cloudfront';
 export type ResolverConfig = {
   mode: ResolverMode;
   /** Circuit `resolverPrivateKey` (32 bytes). The matching public key must be registered on-chain. */
-  resolverPrivateKey: Uint8Array;
-  resolverPublicKey: Secp256k1Point;
+  resolverPrivateKey?: Uint8Array;
+  resolverPublicKey?: Secp256k1Point;
   /** NameRegistry — the root every record read goes through. */
   nameRegistryAddress: EthAddress;
   /** The Resolver module this gateway answers for, and the only `sender` an EIP-3668 callback may name. Configured
@@ -54,6 +54,8 @@ export type ResolverConfig = {
   depositTokens: EthAddress[];
   /** Max blocks per `eth_getLogs` request when scanning Transfer events. */
   logScanWindow: bigint;
+  /** Reviewed first block for a new watcher database; never rewinds an existing cursor. */
+  scanFloorBlock?: bigint;
   /** URL of the OFAC SDN to use to screen ethereum addresses. */
   sdnUrl: string;
   httpHost: string;
@@ -146,11 +148,13 @@ function loadProxyKind(mode: ResolverMode): ProxyKind {
 export function loadConfig(): ResolverConfig {
   const mode = loadMode();
 
-  const resolverPrivateKey = hexToBytes(requireHex32('OXIDE_RESOLVER_PRIVATE_KEY'));
-  if (!secp256k1.privateKeyVerify(resolverPrivateKey)) {
+  const resolverPrivateKey = mode === 'watcher' ? undefined : hexToBytes(requireHex32('OXIDE_RESOLVER_PRIVATE_KEY'));
+  if (resolverPrivateKey && !secp256k1.privateKeyVerify(resolverPrivateKey)) {
     throw new Error('OXIDE_RESOLVER_PRIVATE_KEY is not a valid secp256k1 scalar');
   }
-  const resolverPublicKey = Secp256k1Point.fromSec1(secp256k1.publicKeyCreate(resolverPrivateKey, false));
+  const resolverPublicKey = resolverPrivateKey
+    ? Secp256k1Point.fromSec1(secp256k1.publicKeyCreate(resolverPrivateKey, false))
+    : undefined;
 
   // Required: the watcher advances its scan cursor whether or not it has tokens to scan, so booting with an empty
   // list would silently skip every deposit made before one is configured.
@@ -176,6 +180,13 @@ export function loadConfig(): ResolverConfig {
   }
 
   const proverThreads = optionalEnv('OXIDE_RESOLVER_PROVER_THREADS');
+  const scanFloor = optionalEnv('OXIDE_RESOLVER_SCAN_FLOOR_BLOCK');
+  if (mode === 'watcher' && scanFloor === undefined) {
+    throw new Error('OXIDE_RESOLVER_SCAN_FLOOR_BLOCK is required in watcher mode');
+  }
+  if (scanFloor !== undefined && !/^[0-9]+$/.test(scanFloor)) {
+    throw new Error('OXIDE_RESOLVER_SCAN_FLOOR_BLOCK must be a nonnegative block number');
+  }
 
   return {
     mode,
@@ -187,6 +198,7 @@ export function loadConfig(): ResolverConfig {
     l1RpcUrl: requireEnv('OXIDE_RESOLVER_L1_RPC_URL'),
     depositTokens,
     logScanWindow: BigInt(optionalEnv('OXIDE_RESOLVER_LOG_SCAN_WINDOW') ?? '1000'),
+    scanFloorBlock: scanFloor === undefined ? undefined : BigInt(scanFloor),
     sdnUrl: optionalEnv('OXIDE_RESOLVER_SDN_URL') ?? OFAC_SDN_LIST_URL,
     httpHost: optionalEnv('OXIDE_RESOLVER_HTTP_HOST') ?? '127.0.0.1',
     httpPort: parseInt(optionalEnv('OXIDE_RESOLVER_HTTP_PORT') ?? '8081', 10),

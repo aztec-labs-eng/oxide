@@ -1,0 +1,12 @@
+[Unit]
+Description=Oxide TEE host HTTP proxy
+BindsTo=oxide-tee-vsock-bridge.service
+After=oxide-tee-vsock-bridge.service
+
+[Service]
+Type=simple
+EnvironmentFile=/run/oxide/proxy.env
+ExecStartPre=/opt/oxide/bin/boot-tee status
+ExecStart=/usr/bin/node /opt/oxide/proxy/dest/proxy.js
+NoNewPrivileges=yes
+Restart=no

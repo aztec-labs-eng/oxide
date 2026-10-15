@@ -1,18 +1,16 @@
 // Fleet-level HTTP router in front of the per-host tee-proxies. Like the host proxy it never
 // decrypts anything — it only decides which host receives the bytes:
 //
-//   POST /rpc with x-oxide-tee: <eth address>   → the named enclave, draining or not (a sealed
+//   POST /rpc with x-oxide-tee: <eth address>   → the named live enclave, including bounded drain (a sealed
 //                                                 request only decrypts on the enclave it was
 //                                                 sealed for). Unknown id → 404 tee-unknown.
-//   POST /rpc without the header                 → next healthy non-draining enclave, round-robin.
+//   POST /rpc without the header                 → next leased READY enclave, round-robin.
 //                                                 This is the load-balancing decision point: the
 //                                                 attestation a client fetches here determines
 //                                                 which enclave its sealed calls will name.
-//   GET  /health                                 → ALB target health: 200 once discovery has produced
-//                                                 a fleet view, 503 until then.
+//   GET  /health                                 → ALB target health: 200 while registry view is fresh.
 //
-// The fleet view is a snapshot polled on a fixed interval, so request handling never calls AWS and an
-// enclave registered within the last interval is not yet routable.
+// The fleet view is polled. Request handling checks both view age and each lease at request time.
 //
 // Every routable /rpc request spends its size from a per-client-IP ingress byte allowance
 // (byte_budget.ts): no Content-Length → 411, over the frame cap → 413, exhausted → 429.
@@ -113,8 +111,7 @@ export class Router {
       return { route, status: 204, outcome: 'success' };
     }
     if (route === '/health') {
-      // Gated on discovery so a task that cannot reach Cloud Map leaves the ALB instead of serving
-      // errors. Readiness is "has ever fetched", so a blip does not evict a task with a usable view.
+      // A stale view fails health so a DynamoDB outage cannot route old identities forever.
       if (this.registry.ready()) {
         send(res, 200, 'OK\n');
         return { route, status: 200, outcome: 'success' };
@@ -280,7 +277,7 @@ export class Router {
     }
   }
 
-  /** Uniform rotation. Cloud Map returns instances in varying order, so sort for a stable cycle. */
+  /** Uniform rotation across the current READY identities. */
   private pickRoundRobin(targets: TeeTarget[]): TeeTarget | undefined {
     if (targets.length === 0) {
       return undefined;

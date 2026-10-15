@@ -14,6 +14,8 @@ export type PgResolverStoreOptions = {
   /** Pool size. The gateway runs 1 connection per instance; the watcher a small handful. */
   poolMax: number;
   schema?: string;
+  /** Local combined mode may create its schema; split deployments bootstrap it with the app role. */
+  createSchema?: boolean;
   /** CA bundle for TLS to the server (the baked RDS bundle in prod). Absent → no TLS (local dev/CI). */
   caPath?: string;
 };
@@ -96,8 +98,13 @@ export class PgResolverStore implements ResolverStore {
         await connection.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
           `oxide-resolver:${options.schema ?? 'default'}`,
         ]);
-        if (options.schema) {
+        if (options.schema && options.createSchema) {
           await connection.query(`CREATE SCHEMA IF NOT EXISTS "${options.schema}"`);
+        } else if (options.schema) {
+          const existing = await connection.query('SELECT 1 FROM pg_namespace WHERE nspname = $1', [options.schema]);
+          if (existing.rowCount === 0) {
+            throw new Error(`resolver schema ${options.schema} must be created before the split service starts`);
+          }
         }
         await store.#migrate(connection);
         await connection.query('COMMIT');

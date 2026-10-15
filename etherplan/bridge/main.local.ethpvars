@@ -1,0 +1,19 @@
+# The local rehearsal keeps its original mixer so its pinned addresses stay put.
+mixer = "brg-local-test-001"
+chainId = 31337
+registryAddress = "0x610178da211fef7d417bc0e6fed39f05609ad788"
+registryCodeHash = "0x167bb6972de4d1992d5d7687f6857c97bf44ad123d2877e9017305850e0d8e77"
+underlyingAddress = "0x0165878a594ca255338adfa4d48449f69242eb8f"
+underlyingCodeHash = "0x8737209271c7a6df5dc78bacb29c960c0c80b1c47a1731c51724c146941de299"
+# The local rehearsal has no reviewed ETH/USD feed. Enable withdrawal only with a live, pinned feed.
+withdrawalSubsidyEnabled = false
+
+owner = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"
+rollupVersion = "3685977955"
+rollup = "0x4ed7c70f96b99c776995fb64377f0d4ab3b0e1c1"
+inbox = "0x0665fbb86a3aceca91df68388ec4bbe11556ddce"
+outbox = "0x9d63c831188174d95338a847bc027095a2442550"
+rate = "1000000"
+globalLimit = "1000000000000"
+fpcBeneficiary = "0x000000000000000000000000000000000000000000000000000000000000d00d"
+fpcFundingCut = "1"
