@@ -36,8 +36,9 @@ test('plan and publish hand off the channel, while smoke receives the selected s
     assert.match(block ?? '', /needs: \[[^\]]*channel/);
     assert.match(block ?? '', /channel_reference: \$\{\{ needs\.channel\.outputs\.ref \}\}/);
   }
-  assert.match(compose, /refs=\("\$RUNNER_TEMP\/compose\/refs\/bridge\.json" "\$RUNNER_TEMP\/compose\/refs\/fleet\.json"\)/);
-  assert.match(compose, /refs\+=\("\$RUNNER_TEMP\/compose\/refs\/channel\.json"\)/);
+  assert.match(compose, /flags=\(--fleet "\$refs_dir\/fleet\.json"\)/);
+  assert.match(compose, /flags\+=\(--channel "\$refs_dir\/channel\.json"\)/);
+  assert.match(compose, /flags\+=\(--bridges "\$refs_dir\/bridges\.json"\)/);
   assert.match(compose, /CHANNEL_REFERENCE is required for oxide-app/);
   assert.match(compose, /serving-relayer\.json/);
   assert.match(compose, /"\$RUNNER_TEMP\/compose\/smoke" "\$\{relayer\[@\]\}"/);

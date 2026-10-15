@@ -22,7 +22,7 @@ const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
 const bucket = 'oxide-releases-dev-test';
 
 const entry = (deploymentId: string, updatedAt = 'first') =>
-  ({ deploymentId, portal: `portal-${deploymentId}`, updatedAt }) as Entry;
+  ({ deploymentId, bridges: [{ portal: `portal-${deploymentId}` }], updatedAt }) as unknown as Entry;
 const release = (deploymentId: string, label: string, updatedAt = 'first') =>
   ({ ...entry(deploymentId, updatedAt), label }) as PublicRelease;
 
@@ -30,7 +30,7 @@ test('first release in a major path is vX.0.0 regardless of bump', () => {
   const first = entry('dep-v8');
   const result = upsertRelease([], first, '1');
   assert.deepEqual(result, {
-    releases: { schemaVersion: '4', deployments: [release('dep-v8', 'v1.0.0')] },
+    releases: { schemaVersion: '5', deployments: [release('dep-v8', 'v1.0.0')] },
     release: release('dep-v8', 'v1.0.0'),
   });
   assert.equal(upsertRelease({ deployments: [] }, first, '2', 'minor').release.label, 'v2.0.0');
@@ -38,11 +38,11 @@ test('first release in a major path is vX.0.0 regardless of bump', () => {
 
 test('patch advances the highest version and minor advances its minor number', () => {
   const existing = {
-    schemaVersion: '4',
+    schemaVersion: '5',
     deployments: [release('dep-v8', 'v1.0.0'), release('dep-v10', 'v1.1.4'), release('dep-v11', 'v1.0.9')],
   };
   const patch = upsertRelease(existing, entry('dep-v12'), '1');
-  assert.equal(patch.releases.schemaVersion, '4');
+  assert.equal(patch.releases.schemaVersion, '5');
   assert.equal(patch.release.label, 'v1.1.5');
   assert.deepEqual(patch.releases.deployments.slice(0, 3), existing.deployments);
   const minor = upsertRelease(patch.releases, entry('dep-v13'), '1', 'minor');
@@ -53,7 +53,7 @@ test('patch advances the highest version and minor advances its minor number', (
 test('republishing a deployment ID keeps its label and replaces its entry', () => {
   const first = release('dep-v8', 'v1.1.4');
   const second = release('dep-v10', 'v1.1.5');
-  const result = upsertRelease({ schemaVersion: '4', deployments: [first, second] }, entry('dep-v8', 'later'), '1', 'minor');
+  const result = upsertRelease({ schemaVersion: '5', deployments: [first, second] }, entry('dep-v8', 'later'), '1', 'minor');
   assert.deepEqual(result.release, release('dep-v8', 'v1.1.4', 'later'));
   assert.deepEqual(result.releases.deployments, [result.release, second]);
 });
@@ -61,13 +61,13 @@ test('republishing a deployment ID keeps its label and replaces its entry', () =
 test('public release lists omit warnings from new and previously published entries', () => {
   const input = { ...channelEntry('dep-v10', '0xBB'), warnings: ['funded-deposit-smoke-skipped'] };
   const oldCategory = { ...release('dep-v8', 'v1.0.0'), warnings: ['rollup-not-canonical'] };
-  const category = upsertRelease({ schemaVersion: '4', deployments: [oldCategory] }, input, '1');
+  const category = upsertRelease({ schemaVersion: '5', deployments: [oldCategory] }, input, '1');
   assert.ok(category.releases.deployments.every(item => !Object.hasOwn(item, 'warnings')));
   assert.ok(!Object.hasOwn(category.release, 'warnings'));
 
   const oldEnvironment = { ...listed('dep-v8', '0xAA'), warnings: ['portal-frozen'] };
   const environment = upsertEnvironmentRelease(
-    { schemaVersion: '4', deployments: [oldEnvironment] }, input,
+    { schemaVersion: '5', deployments: [oldEnvironment] }, input,
   );
   assert.ok(environment.releases.deployments.every(item => !Object.hasOwn(item, 'warnings')));
   assert.ok(!Object.hasOwn(environment.release, 'warnings'));
@@ -76,10 +76,10 @@ test('public release lists omit warnings from new and previously published entri
 
 test('legacy vX label becomes vX.0.0 when reading an existing flat array', () => {
   const result = upsertRelease([release('dep-v8', 'v1')], entry('dep-v10'), '1');
-  assert.equal(result.releases.schemaVersion, '4');
+  assert.equal(result.releases.schemaVersion, '5');
   assert.deepEqual(result.releases.deployments, [release('dep-v8', 'v1.0.0'), release('dep-v10', 'v1.0.1')]);
   const wrapped = upsertRelease({ deployments: [release('dep-v8', 'v1')] }, entry('dep-v10'), '1');
-  assert.equal(wrapped.releases.schemaVersion, '4');
+  assert.equal(wrapped.releases.schemaVersion, '5');
   assert.equal(wrapped.release.label, 'v1.0.1');
 });
 
@@ -104,16 +104,21 @@ test('deployment type and major version select the public release path', () => {
 });
 
 // An entry with a channel, as the composer builds it for a bridge or app deployment.
-const channelEntry = (deploymentId: string, portal: string, updatedAt = 'first') =>
-  ({ deploymentId, portal, withdrawalProtocol: 'l1-operation', updatedAt }) as Entry;
-const listed = (deploymentId: string, portal: string, updatedAt = 'first') =>
+const channelEntry = (deploymentId: string, portal: string | string[], updatedAt = 'first') =>
+  ({
+    deploymentId,
+    bridges: (Array.isArray(portal) ? portal : [portal]).map(item => ({ portal: item })),
+    withdrawalProtocol: 'l1-operation',
+    updatedAt,
+  }) as unknown as Entry;
+const listed = (deploymentId: string, portal: string | string[], updatedAt = 'first') =>
   ({ ...channelEntry(deploymentId, portal, updatedAt), label: deploymentId }) as PublicRelease;
-const empty = { schemaVersion: '4', deployments: [] };
+const empty = { schemaVersion: '5', deployments: [] };
 
-test('the environment list has one entry per Portal, labelled by deployment ID', () => {
+test('the environment list has one entry per deployment, labelled by deployment ID', () => {
   const first = upsertEnvironmentRelease(empty, channelEntry('dep-v8', '0xAA'));
   assert.deepEqual(first, {
-    releases: { schemaVersion: '4', deployments: [listed('dep-v8', '0xAA')] },
+    releases: { schemaVersion: '5', deployments: [listed('dep-v8', '0xAA')] },
     release: listed('dep-v8', '0xAA'),
   });
   // The same deployment on its Portal replaces its entry in place, whatever the hex case.
@@ -125,26 +130,30 @@ test('the environment list has one entry per Portal, labelled by deployment ID',
     second.releases.deployments.map(item => item.label),
     ['dep-v8', 'dep-v10'],
   );
+  // A deployment can gain a Portal.
+  const grown = upsertEnvironmentRelease(second.releases, channelEntry('dep-v8', ['0xAA', '0xCC'], 'later'));
+  assert.deepEqual(grown.releases.deployments[0], listed('dep-v8', ['0xAA', '0xCC'], 'later'));
 });
 
 test('the environment list rejects a Portal under another deployment and a deployment on another Portal', () => {
   const { releases } = upsertEnvironmentRelease(empty, channelEntry('dep-v8', '0xAA'));
   assert.throws(() => upsertEnvironmentRelease(releases, channelEntry('dep-v9', '0xaa')), /Portal 0xaa is already listed as dep-v8/);
-  assert.throws(() => upsertEnvironmentRelease(releases, channelEntry('dep-v8', '0xBB')), /dep-v8 is already listed for Portal 0xAA/);
+  assert.throws(() => upsertEnvironmentRelease(releases, channelEntry('dep-v8', '0xBB')), /dep-v8 is already listed for Portals 0xaa/);
+  assert.throws(() => upsertEnvironmentRelease(releases, channelEntry('dep-v9', ['0xBB', '0xAA'])), /Portal 0xaa is already listed as dep-v8/);
   assert.throws(() => upsertEnvironmentRelease(empty, entry('dep-v8')), /dep-v8 has no channel/);
 });
 
-test('the environment list must be a v4 envelope with deployment-ID labels and unique Portals', () => {
+test('the environment list must be a schema 5 envelope with deployment-ID labels and unique Portals', () => {
   const next = channelEntry('dep-v10', '0xCC');
   assert.throws(() => upsertEnvironmentRelease([], next), /environment releases must be an object/);
-  assert.throws(() => upsertEnvironmentRelease({ deployments: [] }, next), /unsupported schemaVersion/);
-  assert.throws(() => upsertEnvironmentRelease({ schemaVersion: '4' }, next), /deployments must be an array/);
+  assert.throws(() => upsertEnvironmentRelease({ schemaVersion: '3', deployments: [] }, next), /unsupported schemaVersion/);
+  assert.throws(() => upsertEnvironmentRelease({ schemaVersion: '5' }, next), /deployments must be an array/);
   assert.throws(
-    () => upsertEnvironmentRelease({ schemaVersion: '4', deployments: [{ ...listed('dep-v8', '0xAA'), label: 'v1.0.0' }] }, next),
+    () => upsertEnvironmentRelease({ schemaVersion: '5', deployments: [{ ...listed('dep-v8', '0xAA'), label: 'v1.0.0' }] }, next),
     /not labelled by its deployment ID/,
   );
   assert.throws(
-    () => upsertEnvironmentRelease({ schemaVersion: '4', deployments: [listed('dep-v8', '0xAA'), listed('dep-v9', '0xaa')] }, next),
+    () => upsertEnvironmentRelease({ schemaVersion: '5', deployments: [listed('dep-v8', '0xAA'), listed('dep-v9', '0xaa')] }, next),
     /duplicate Portal 0xaa/,
   );
 });
@@ -161,13 +170,12 @@ test('publishing writes the category files for every deployment and the environm
       requires: { bridge: dependsOn(catalog, 'exact', bridgeRef) },
       entry: {
         deploymentId,
-        bridgeId: 'brg-v7',
         deploymentType,
         warnings: ['rollup-not-canonical'],
         gitSha: 'a'.repeat(40),
         deployedAt: 'first',
         updatedAt: 'first',
-        portal,
+        bridges: [{ bridgeId: 'brg-v7', portal }],
         ...(channel ? { withdrawalProtocol: 'l1-operation' } : {}),
       },
     });
