@@ -17,7 +17,7 @@ test('mainnet has its own registrar amounts, which the top-ups accept', () => {
   const mainnet = registrarFunding(1);
   assert.notDeepEqual(mainnet, registrarFunding(dev.chain.chainId));
   assert.deepEqual(mainnet, {
-    l1: { minimumWei: ether(0.01), targetWei: ether(0.02) },
+    l1: { minimumWei: ether(0.05), targetWei: ether(0.1) },
     l2: { minimum: ether(5), amount: ether(10) },
   });
   for (const { l1, l2 } of [mainnet, registrarFunding(dev.chain.chainId)]) {

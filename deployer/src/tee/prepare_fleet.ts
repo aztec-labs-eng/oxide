@@ -8,6 +8,7 @@ import { bucketPattern } from '../lib/release_schema.js';
 import { type CatalogRef, catalogPrefix, sha256 } from '../lib/s3_catalog_store.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
 import { fleetId, fleetUnit, resolveAmi, selected, serviceVersion, validateSelection } from './fleet_record.js';
+import { registrarFunding } from './registrar_funding.js';
 
 function writeJson(file: string, value: unknown): void {
   writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
@@ -26,7 +27,7 @@ export function prepareFleet(args: string[]): void {
     'usage: prepare_fleet platform|services|releases FLEET_ID OUT_DIR BUCKET [REGISTRAR_COUNT]',
   );
   const id = fleetId(idArg);
-  const { name: environment, region, accountId, hostedZoneId, domain, teeFleet } = deployEnvironment();
+  const { name: environment, region, accountId, hostedZoneId, domain, teeFleet, chain } = deployEnvironment();
   const store = s3Store(bucket, environment);
   const current = readCurrent(store, fleetUnit, id);
   const selection = selected(environment, id, current);
@@ -77,6 +78,8 @@ export function prepareFleet(args: string[]): void {
       registrar_version: serviceVersion(records.services.registrar),
       router_version: serviceVersion(records.services.router),
       registrar_desired_count: Number(countArg),
+      // The alarm fires below the balance that a provision tops the key up from.
+      registrar_eth_low_threshold: Number(registrarFunding(chain.chainId).l1.minimumWei) / 1e18,
       releases,
     };
   } else {
