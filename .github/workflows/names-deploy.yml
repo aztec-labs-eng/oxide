@@ -18,10 +18,13 @@ on:
       accounts_reference:
         required: false
         type: string
-      bridge_reference:
+      bridge_references:
         required: false
         type: string
       name_core_reference:
+        required: false
+        type: string
+      forwarding_table_reference:
         required: false
         type: string
       channel_reference:
@@ -37,24 +40,28 @@ on:
         required: true
         type: environment
       stage:
-        description: accounts and name-core deploy contracts; operator deploys the resolver operator onto its provisioned foundation; operator-runtime updates a deployed operator's image and runtime
+        description: accounts, name-core and forwarding-table deploy contracts; operator deploys the resolver operator onto its provisioned foundation; operator-runtime updates a deployed operator's image and runtime
         required: true
         type: choice
-        options: [accounts, name-core, operator, operator-runtime]
+        options: [accounts, name-core, forwarding-table, operator, operator-runtime]
       unit_id:
-        description: ID of the unit this stage deploys (acc-*, nc-* or rop-*)
+        description: ID of the unit this stage deploys (acc-*, nc-*, ftb-* or rop-*)
         required: true
         type: string
       accounts_reference:
         description: Accounts receipt reference JSON (name-core and operator)
         required: false
         type: string
-      bridge_reference:
-        description: Bridge receipt reference JSON (name-core)
+      bridge_references:
+        description: JSON object of bridge receipt references by forwarding-table row (forwarding-table)
         required: false
         type: string
       name_core_reference:
-        description: Name-core receipt reference JSON (operator)
+        description: Name-core receipt reference JSON (forwarding-table and operator)
+        required: false
+        type: string
+      forwarding_table_reference:
+        description: Forwarding-table receipt reference JSON (operator)
         required: false
         type: string
       channel_reference:
@@ -76,7 +83,7 @@ concurrency:
 
 jobs:
   deploy:
-    name: ${{ fromJSON('{"accounts":"Deploy accounts","name-core":"Deploy name-core","operator":"Deploy resolver operator","operator-runtime":"Update resolver operator runtime"}')[inputs.stage] }}
+    name: ${{ fromJSON('{"accounts":"Deploy accounts","name-core":"Deploy name-core","forwarding-table":"Deploy forwarding table","operator":"Deploy resolver operator","operator-runtime":"Update resolver operator runtime"}')[inputs.stage] }}
     outputs:
       ref: ${{ steps.receipt.outputs.ref }}
     runs-on: ${{ startsWith(inputs.stage, 'operator') && fromJSON('["self-hosted", "linux", "x64", "gantry-oxide-builder"]') || fromJSON('["ubuntu-24.04"]') }}
@@ -91,8 +98,9 @@ jobs:
       UNIT_ID: ${{ inputs.unit_id }}
       ETHERPLAN_REQUIRE_BACKEND: '1'
       ACCOUNTS_REFERENCE: ${{ inputs.accounts_reference }}
-      BRIDGE_REFERENCE: ${{ inputs.bridge_reference }}
+      BRIDGE_REFERENCES: ${{ inputs.bridge_references }}
       NAME_CORE_REFERENCE: ${{ inputs.name_core_reference }}
+      FORWARDING_TABLE_REFERENCE: ${{ inputs.forwarding_table_reference }}
       CHANNEL_REFERENCE: ${{ inputs.channel_reference }}
       IMAGE_REFERENCE: ${{ inputs.image_reference }}
     steps:
@@ -143,9 +151,15 @@ jobs:
           }
           case $STAGE in
             accounts) ;;
-            name-core) write_ref accounts "$ACCOUNTS_REFERENCE"; write_ref bridge "$BRIDGE_REFERENCE" ;;
+            name-core) write_ref accounts "$ACCOUNTS_REFERENCE" ;;
+            forwarding-table)
+              write_ref name-core "$NAME_CORE_REFERENCE"
+              [[ -n $BRIDGE_REFERENCES ]] || { echo "bridge references are required for $STAGE" >&2; exit 1; }
+              printf '%s' "$BRIDGE_REFERENCES" | jq -e 'map_values({path, sha256})' > "$RUNNER_TEMP/names/bridge-refs.json"
+              ;;
             operator | operator-runtime)
               write_ref accounts "$ACCOUNTS_REFERENCE"; write_ref name-core "$NAME_CORE_REFERENCE"
+              write_ref forwarding-table "$FORWARDING_TABLE_REFERENCE"
               write_ref channel "$CHANNEL_REFERENCE"
               [[ -z $IMAGE_REFERENCE ]] || write_ref image "$IMAGE_REFERENCE"
               printf 'bucket = "%s"\nregion = "%s"\n' "$RESOLVER_STATE_BUCKET" "$AWS_REGION" \
@@ -154,10 +168,9 @@ jobs:
               ;;
             *) echo "Unknown stage: $STAGE" >&2; exit 1 ;;
           esac
-          # name-core and the operator talk to their bridge's L2.
+          # The operator talks to its forwarding table's L2.
           case $STAGE in
-            name-core) l2_ref="$RUNNER_TEMP/names/bridge-ref.json" ;;
-            operator | operator-runtime) l2_ref="$RUNNER_TEMP/names/name-core-ref.json" ;;
+            operator | operator-runtime) l2_ref="$RUNNER_TEMP/names/forwarding-table-ref.json" ;;
             *) l2_ref= ;;
           esac
           [[ -z $l2_ref ]] || node deployer/dist/cli.js select_l2 --github-env "$NAMES_RELEASE_BUCKET" "$l2_ref"
@@ -174,7 +187,7 @@ jobs:
         with:
           cache-scope: ${{ startsWith(inputs.stage, 'operator') && 'gantry-oxide-builder' || 'ubuntu-24.04' }}
       - name: Build name contracts
-        if: ${{ inputs.stage == 'accounts' || inputs.stage == 'name-core' }}
+        if: ${{ inputs.stage == 'accounts' || inputs.stage == 'name-core' || inputs.stage == 'forwarding-table' }}
         run: |
           corepack yarn deploy build_l1_stealth_deposit_contracts
           corepack yarn deploy build_l1_name_registration_contracts
@@ -198,8 +211,7 @@ jobs:
         run: |
           set -euo pipefail
           corepack yarn deploy prepare_name_core "$RUNNER_TEMP/names/accounts-ref.json" \
-            "$RUNNER_TEMP/names/bridge-ref.json" "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$UNIT_ID" \
-            "$RUNNER_TEMP/names"
+            "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$UNIT_ID" "$RUNNER_TEMP/names"
           source deployer/bash/shared/load_deploy_env.sh DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY \
             OWNER_KEYSTORE_JSON=NAME_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=NAME_OWNER_KEYSTORE_PASSWORD
           OWNER_PRIVATE_KEY=$(bash deployer/bash/shared/decrypt_keystore.sh)
@@ -209,6 +221,24 @@ jobs:
             "$RUNNER_TEMP/names/name-core.ethpvars" "$RUNNER_TEMP/names/name-core-calls.json"
           corepack yarn deploy publish_name_core "$RUNNER_TEMP/names" "$NAMES_RELEASE_BUCKET" \
             "$TARGET_ENVIRONMENT" "$UNIT_ID" > "$RUNNER_TEMP/names/unit-ref.json"
+      - name: Deploy forwarding table
+        if: ${{ inputs.stage == 'forwarding-table' }}
+        run: |
+          set -euo pipefail
+          corepack yarn deploy prepare_forwarding_table "$RUNNER_TEMP/names/name-core-ref.json" \
+            "$RUNNER_TEMP/names/bridge-refs.json" "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$UNIT_ID" \
+            "$RUNNER_TEMP/names"
+          source deployer/bash/shared/load_deploy_env.sh DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY \
+            OWNER_KEYSTORE_JSON=NAME_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=NAME_OWNER_KEYSTORE_PASSWORD
+          OWNER_PRIVATE_KEY=$(bash deployer/bash/shared/decrypt_keystore.sh)
+          echo "::add-mask::$OWNER_PRIVATE_KEY"
+          export OWNER_PRIVATE_KEY
+          corepack yarn deploy apply_names_release forwarding-table "$UNIT_ID" \
+            "$RUNNER_TEMP/names/forwarding-table.ethpvars" "$RUNNER_TEMP/names/forwarding-table-calls.json"
+          corepack yarn deploy set_forwarding_rows "$RUNNER_TEMP/names" "$NAMES_RELEASE_BUCKET" \
+            "$TARGET_ENVIRONMENT" "$UNIT_ID"
+          corepack yarn deploy publish_forwarding_table "$RUNNER_TEMP/names" "$NAMES_RELEASE_BUCKET" \
+            "$TARGET_ENVIRONMENT" "$UNIT_ID" > "$RUNNER_TEMP/names/unit-ref.json"
       - name: Prepare resolver operator inputs
         if: ${{ startsWith(inputs.stage, 'operator') }}
         run: |
@@ -216,7 +246,8 @@ jobs:
           runtime_only=()
           [[ $STAGE != operator-runtime ]] || runtime_only=(--runtime-only)
           corepack yarn deploy prepare_operator "$RUNNER_TEMP/names/accounts-ref.json" \
-            "$RUNNER_TEMP/names/name-core-ref.json" "$RUNNER_TEMP/names/channel-ref.json" \
+            "$RUNNER_TEMP/names/name-core-ref.json" "$RUNNER_TEMP/names/forwarding-table-ref.json" \
+            "$RUNNER_TEMP/names/channel-ref.json" \
             "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$UNIT_ID" "$RUNNER_TEMP/names" "${runtime_only[@]}"
       # resolver-provision.yml provisions and bootstraps the foundation alongside the name units.
       - name: Read the bootstrapped foundation
