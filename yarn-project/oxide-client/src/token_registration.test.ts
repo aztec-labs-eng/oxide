@@ -15,7 +15,7 @@ import { TOKEN_UPDATE_DELAY } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { isOxideTokenLockedOf, readOxideTokenImmutables } from './token_registration.js';
+import { isOxideTokenLockedToArtifact, readOxideTokenImmutables } from './token_registration.js';
 
 describe('readOxideTokenImmutables', () => {
   it('reads the portal handles and the underlying metadata', async () => {
@@ -55,17 +55,17 @@ const TOKEN_CLASS_ID = getContractClassFromArtifact(OxideTokenContract.artifact)
 const PAST_TIMESTAMP = 1n;
 const FUTURE_TIMESTAMP = 4_000_000_000n;
 
-describe('isOxideTokenLockedOf', () => {
+describe('isOxideTokenLockedToArtifact', () => {
   it('accepts a token with its own class and the locked delay', async () => {
     const node = await fakeNode({});
 
-    await expect(isOxideTokenLockedOf(node, OxideTokenContract.artifact, node.token)).resolves.toBe(true);
+    await expect(isOxideTokenLockedToArtifact(node, OxideTokenContract.artifact, node.token)).resolves.toBe(true);
   });
 
   it('rejects a token whose delay is not locked', async () => {
     const node = await fakeNode({ delay: ScheduledDelayChange.empty() });
 
-    await expect(isOxideTokenLockedOf(node, OxideTokenContract.artifact, node.token)).resolves.toBe(false);
+    await expect(isOxideTokenLockedToArtifact(node, OxideTokenContract.artifact, node.token)).resolves.toBe(false);
   });
 
   it('rejects a locked token with a class change scheduled before the lock', async () => {
@@ -73,7 +73,7 @@ describe('isOxideTokenLockedOf', () => {
       classChange: new ScheduledValueChange([Fr.ZERO], [Fr.random()], FUTURE_TIMESTAMP),
     });
 
-    await expect(isOxideTokenLockedOf(node, OxideTokenContract.artifact, node.token)).resolves.toBe(false);
+    await expect(isOxideTokenLockedToArtifact(node, OxideTokenContract.artifact, node.token)).resolves.toBe(false);
   });
 
   it('accepts a locked token with a class change scheduled to its own class', async () => {
@@ -81,7 +81,7 @@ describe('isOxideTokenLockedOf', () => {
       classChange: new ScheduledValueChange([Fr.ZERO], [await TOKEN_CLASS_ID], FUTURE_TIMESTAMP),
     });
 
-    await expect(isOxideTokenLockedOf(node, OxideTokenContract.artifact, node.token)).resolves.toBe(true);
+    await expect(isOxideTokenLockedToArtifact(node, OxideTokenContract.artifact, node.token)).resolves.toBe(true);
   });
 
   it('rejects a locked token whose current class is another class', async () => {
@@ -89,7 +89,7 @@ describe('isOxideTokenLockedOf', () => {
       classChange: new ScheduledValueChange([Fr.ZERO], [Fr.random()], PAST_TIMESTAMP),
     });
 
-    await expect(isOxideTokenLockedOf(node, OxideTokenContract.artifact, node.token)).resolves.toBe(false);
+    await expect(isOxideTokenLockedToArtifact(node, OxideTokenContract.artifact, node.token)).resolves.toBe(false);
   });
 
   it('rejects a locked token whose current class is another class with a change back scheduled', async () => {
@@ -97,19 +97,19 @@ describe('isOxideTokenLockedOf', () => {
       classChange: new ScheduledValueChange([Fr.random()], [await TOKEN_CLASS_ID], FUTURE_TIMESTAMP),
     });
 
-    await expect(isOxideTokenLockedOf(node, OxideTokenContract.artifact, node.token)).resolves.toBe(false);
+    await expect(isOxideTokenLockedToArtifact(node, OxideTokenContract.artifact, node.token)).resolves.toBe(false);
   });
 
   it('rejects a token published with another class', async () => {
     const node = await fakeNode({ originalClassId: Fr.random() });
 
-    await expect(isOxideTokenLockedOf(node, OxideTokenContract.artifact, node.token)).resolves.toBe(false);
+    await expect(isOxideTokenLockedToArtifact(node, OxideTokenContract.artifact, node.token)).resolves.toBe(false);
   });
 
   it('rejects a token that is not published', async () => {
     const node = { ...(await fakeNode({})), getContract: () => Promise.resolve(undefined) };
 
-    await expect(isOxideTokenLockedOf(node, OxideTokenContract.artifact, node.token)).resolves.toBe(false);
+    await expect(isOxideTokenLockedToArtifact(node, OxideTokenContract.artifact, node.token)).resolves.toBe(false);
   });
 });
 

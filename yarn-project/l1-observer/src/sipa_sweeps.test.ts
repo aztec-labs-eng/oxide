@@ -420,6 +420,36 @@ describe('updateSipaSweeps', () => {
     expect([...stats.keys()]).toEqual(['v1', 'v3']);
     expect(node.queries.map(query => query.contract)).toEqual([broadcasterA.toString()]);
   });
+
+  it('skips an entry without a SIPA factory on a shared broadcaster', async () => {
+    const manifest = manifestOf([
+      entry({ l2Broadcaster: broadcasterA.toString() }),
+      entry({ portal: PORTAL_B, label: 'v2', sipaFactory: undefined, l2Broadcaster: broadcasterA.toString() }),
+    ]);
+    const tx = broadcast(105, NOW - 60, [sweepOf(SIPA_A)]);
+    const node = fakeNode({ logs: [tx.log], txs: { [tx.hash]: tx.tx } });
+    const store = memoryStore();
+
+    const { value: stats, failures } = await updateSipaSweeps({
+      client: fakeClient({
+        balances: { [SIPA_A]: 1n },
+        blessed: { [SIPA_FACTORY]: [SIPA_A] },
+      }) as unknown as PublicClient,
+      manifest,
+      nodes: new Map([
+        ['v1', node],
+        ['v2', node],
+      ]),
+      store,
+      config: CONFIG,
+      nowSeconds: NOW,
+      extractOperations: extract,
+    });
+
+    expect(failures).toEqual([]);
+    expect(store.state.rows.map(r => [r.label, r.sipa])).toEqual([['v1', SIPA_A]]);
+    expect([...stats.keys()]).toEqual(['v1']);
+  });
 });
 
 async function run(args: {

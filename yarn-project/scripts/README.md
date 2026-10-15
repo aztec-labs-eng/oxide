@@ -8,7 +8,6 @@ Every L2 tx is paid by its sender from that account's own fee-juice balance, bri
 ## Prerequisites
 
 - A built workspace (`bootstrap.sh` at the repo root)
-- AWS credentials for the target env (SSO profile) — the deploy reads/writes `/oxide/<deployment-env>/…` SSM
 - A Sepolia RPC endpoint and a funded Sepolia EOA for the manual ops. `deploy:gen-eth-key` will mint one
   for you; top it up via a faucet (~0.1 ETH is plenty).
 - `cp .env.example .env` and fill in as you go. The ops scripts read their config from `.env`.
@@ -24,15 +23,15 @@ yarn workspace @oxide/scripts deploy:gen-eth-key
 
 ## 1. Deploy the portal
 
-Portal deployment is the desired-state deploy: `deployments/<env>.json` names each label, and
-`deploy/<env>-upgrade` converges the environment and its labels onto it. See
-[`deploy/UPGRADE.md`](../../deploy/UPGRADE.md).
+Portal deployment is the `deployer/` pipeline: the **Deploy Oxide** workflow deploys the bridge, fleet and
+channel, then publishes the manifest entry. See
+[`deployer/docs/runbook-deploy-oxide.md`](../../deployer/docs/runbook-deploy-oxide.md).
 
 The demo ops below read the tuple from `.env`. Copy the deployed
 `TOKEN_ADDRESS` / `FROZEN_NOTES_REFUND_VERIFIER_ADDRESS` /
-`FROZEN_DEPOSIT_REFUND_VERIFIER_ADDRESS` / `PORTAL_ADDRESS` / `FPC_FUNDER_ADDRESS` / `L2_TOKEN_ADDRESS` /
-`TEE_REGISTRY_ADDRESS` / `TEE_ENCLAVE_HTTP_URL` into `.env` (the values are in SSM after a deploy; the
-deployment-env manifest `<deployment-env>.v4.json` publishes the same tuple).
+`FROZEN_DEPOSIT_REFUND_VERIFIER_ADDRESS` / `PORTAL_ADDRESS` / `L2_TOKEN_ADDRESS` / `TEE_REGISTRY_ADDRESS` /
+`PLAIN_WITHDRAWAL_EXECUTOR_ADDRESS` / `TEE_ENCLAVE_HTTP_URL` into `.env` (the environment's
+published manifest entry, `apps/current.json`, lists them).
 
 ## 2. Create L2 accounts
 
@@ -48,13 +47,11 @@ yarn workspace @oxide/scripts deploy:create-l2-account bob
 
 ## 3. Mint + deposit (L1 → L2)
 
-The stealth-deposit path: register the alias's name, then deposit to it. The deposit resolves
+The stealth-deposit path: deposit to a registered name. The deposit resolves
 the name to a fresh SIPA via CCIP-read, mints TST on Sepolia and transfers it there, and waits
 for a relayer to sweep it into the portal (the `Sweep` event carries the L1→L2 inbox leaf).
 
 ```bash
-yarn workspace @oxide/scripts ops:register-name --deployment-env dev --alias alice
-# → prints the registered name, e.g. alice.oxidedev.eth
 yarn workspace @oxide/scripts ops:mint-and-deposit alice.oxidedev.eth 1000
 yarn workspace @oxide/scripts ops:balance-of alice
 # → alice (0x…): 1000  (after the swept deposit's L1→L2 message lands — testnet: minutes)
@@ -90,7 +87,6 @@ After finalize, `<l1-recipient>` is up 100 TST on Sepolia.
 
 ## Layout
 
-- `src/deploy/` — one-shot setup scripts (L1+L2 deploys, enclave registration, account
-  creation, env-key generation).
+- `src/deploy/` — one-shot setup scripts (account creation, env-key generation).
 - `src/ops/` — the lifecycle ops above (`deposit-only`, `mint-and-deposit`, `transfer`,
   `balance-of`, `withdraw-initiate`, `withdraw-finalize`, `fund-l2-account`).

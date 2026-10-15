@@ -1,7 +1,0 @@
-[Unit]
-Description=Oxide TEE fleet enclave watchdog (one probe run)
-After=oxide-tee-proxy.service
-
-[Service]
-Type=oneshot
-ExecStart=/opt/oxide-tee-fleet/fleet_probe.sh

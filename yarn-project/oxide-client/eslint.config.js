@@ -6,6 +6,7 @@ const BINDINGS_FREE_MODULES = [
   'src/atlatl/withdrawal_finalization.ts',
   'src/broadcaster_calls.ts',
   'src/capsules.ts',
+  'src/deposit_refund_eligibility.ts',
   'src/eth_usd_price_feed.ts',
   'src/executors/*',
   'src/l1_operation_quote.ts',

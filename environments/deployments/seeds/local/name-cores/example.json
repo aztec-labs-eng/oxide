@@ -1,0 +1,9 @@
+{
+  "deployment": {
+    "depositFee": "250000",
+    "registrationMin": "750000",
+    "registrationFee": "500000",
+    "registrationDepositFee": "250000",
+    "metadataUpdateFee": "500000"
+  }
+}

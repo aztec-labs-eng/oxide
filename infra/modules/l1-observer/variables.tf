@@ -10,6 +10,11 @@ variable "kms_key_arn" {
   type = string
 }
 
+variable "ssm_prefix" {
+  description = "SSM prefix of the environment, <ssmRoot>/<env>. The event state parameter and the Aztec node URL parameters are under it."
+  type        = string
+}
+
 variable "region" {
   type = string
 }
@@ -19,7 +24,7 @@ variable "vpc_id" {
 }
 
 variable "l1_rpc_secret_arn" {
-  description = "Secret that holds the L1 RPC URL for this observer. The bootstrap passes oxide/<env>/l1-metrics-rpc-url."
+  description = "Secret that holds the L1 RPC URL for this observer. The root passes oxide/<env>/shared/l1-metrics-rpc-url."
   type        = string
 }
 
@@ -34,7 +39,7 @@ variable "tags" {
 }
 
 variable "alarm_sns_topic_arn" {
-  description = "SNS topic the observer alarms notify. Slack delivery goes through the EventBridge rules in the bootstrap alerting file."
+  description = "SNS topic the observer alarms notify. The root passes its alerts topic."
   type        = string
   default     = ""
 }
@@ -64,10 +69,10 @@ variable "fpc_funder_bounty_minutes" {
   }
 }
 
-variable "token_symbol" {
-  description = "Environment payout-token symbol used by the observer balance alarms. Empty leaves Metrics Insights alarms unfiltered and skips the escrow-drop alarm."
-  type        = string
-  default     = ""
+variable "token_symbols" {
+  description = "Token symbols, as the observer publishes them, that get the token balance alarms. The module creates the token alarms once for each symbol. Empty creates the Metrics Insights token alarms once, unfiltered, and skips the escrow-drop alarm."
+  type        = list(string)
+  default     = []
 }
 
 variable "escrow_drop_alarm_tokens" {
@@ -86,7 +91,7 @@ variable "lambda_error_alarm_count" {
 }
 
 variable "aztec_node_api_key_secret_arn" {
-  description = "Secrets Manager ARN of the optional Aztec node API key the observer sends as x-api-key."
+  description = "Secrets Manager ARN of the Aztec node API key the observer sends as x-api-key."
   type        = string
 }
 

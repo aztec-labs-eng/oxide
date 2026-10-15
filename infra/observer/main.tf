@@ -7,6 +7,14 @@ provider "aws" {
 
 variable "account_id" { type = string }
 variable "deployment_env" { type = string }
+variable "ssm_root" {
+  description = "SSM root of the environment, from environments/profiles/<env>.json."
+  type        = string
+}
+variable "manifest_url" {
+  description = "Public deployment manifest, https://<domain>/v<major>/<env>/releases.json."
+  type        = string
+}
 variable "image" {
   description = "Observer image as a digest reference (<repository uri>@sha256:<digest>)."
   type        = string
@@ -61,20 +69,13 @@ data "aws_ssm_parameters_by_path" "observer" {
   path = "${local.shared}/l1-observer"
 }
 
-data "aws_ssm_parameter" "kms_key_arn" {
-  name = "${local.shared}/kms-key-arn"
-}
-
-data "aws_ssm_parameter" "manifest_url" {
-  name = "${local.shared}/deployment-env-manifest-url"
-}
-
 data "aws_ssm_parameter" "otel_endpoint" {
   name = "${local.shared}/otel/collector-endpoint"
 }
 
 locals {
-  shared   = "/oxide/${var.deployment_env}/shared"
+  prefix   = "${var.ssm_root}/${var.deployment_env}"
+  shared   = "${local.prefix}/shared"
   observer = zipmap([for name in data.aws_ssm_parameters_by_path.observer.names : basename(name)], nonsensitive(data.aws_ssm_parameters_by_path.observer.values))
   name     = local.observer["function-name"]
   adopt    = var.adopt_existing ? toset(["existing"]) : toset([])
@@ -86,7 +87,7 @@ resource "aws_lambda_function" "observer" {
   package_type                   = "Image"
   image_uri                      = var.image
   role                           = local.observer["execution-role-arn"]
-  kms_key_arn                    = data.aws_ssm_parameter.kms_key_arn.insecure_value
+  kms_key_arn                    = local.observer["kms-key-arn"]
   memory_size                    = 1024
   timeout                        = 120
   reserved_concurrent_executions = 1
@@ -98,11 +99,12 @@ resource "aws_lambda_function" "observer" {
 
   environment {
     variables = {
-      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL                = data.aws_ssm_parameter.manifest_url.insecure_value
-      OXIDE_L1_OBSERVER_L1_RPC_SECRET_ID               = "oxide/${var.deployment_env}/l1-metrics-rpc-url"
-      OXIDE_L1_OBSERVER_STATE_PARAMETER                = "/oxide/${var.deployment_env}/runtime/l1-observer/state"
+      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL                = var.manifest_url
+      OXIDE_L1_OBSERVER_L1_RPC_SECRET_ID               = "oxide/${var.deployment_env}/shared/l1-metrics-rpc-url"
+      OXIDE_L1_OBSERVER_STATE_PARAMETER                = "${local.prefix}/runtime/l1-observer/state"
       OXIDE_L1_OBSERVER_VERSION                        = substr(split("@sha256:", var.image)[1], 0, 12)
-      OXIDE_L1_OBSERVER_VERSIONS_PARAMETER_PREFIX      = "/oxide/${var.deployment_env}/versions"
+      OXIDE_L1_OBSERVER_DEPLOY_PARAMETER_PREFIX        = "${local.prefix}/deploy"
+      OXIDE_L1_OBSERVER_AZTEC_NODE_API_KEY_SECRET_ID   = "oxide/${var.deployment_env}/shared/aztec-node-api-key"
       OXIDE_L1_OBSERVER_WITHDRAWAL_LOOKBACK_BLOCKS     = tostring(var.withdrawal_lookback_blocks)
       OXIDE_L1_OBSERVER_WITHDRAWAL_STUCK_AFTER_SECONDS = tostring(var.withdrawal_stuck_after_seconds)
       OXIDE_L1_OBSERVER_SIPA_STATE_BUCKET              = local.observer["state-bucket"]

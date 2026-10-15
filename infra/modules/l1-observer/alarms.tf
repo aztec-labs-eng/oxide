@@ -1,14 +1,19 @@
 # ---------- L1 observer alarms ----------
 
 # These alarms read only metrics the observer already publishes. The observer runs every 5 minutes and records each
-# gauge once per run. Balance gauges are grouped by the token that each contract uses. The configured token symbol
-# keeps existing threshold alarms on the environment payout token when the manifest includes other portal tokens.
+# gauge once per run. Balance gauges are grouped by the token that each contract uses. The token alarms are created
+# once for each configured token symbol, so each one keeps its threshold on one token.
 #
 # The frozen and balance alarms ignore missing data: a late run leaves a window empty, and that must not clear a
 # state that holds until someone acts. The stopped alarm reports a lasting gap.
 locals {
   observer_where         = "WHERE \"service.name\" = 'oxide-l1-observer' AND \"deployment.environment.name\" = '${var.deployment_env_name}'"
-  observer_token_where   = var.token_symbol == "" ? local.observer_where : "${local.observer_where} AND \"oxide.l1_observer.token_symbol\" = '${var.token_symbol}'"
+  observer_token_symbols = length(var.token_symbols) == 0 ? [""] : var.token_symbols
+  observer_token_where = {
+    for symbol in local.observer_token_symbols :
+    symbol => symbol == "" ? local.observer_where : "${local.observer_where} AND \"oxide.l1_observer.token_symbol\" = '${symbol}'"
+  }
+  observer_token_suffix  = { for symbol in local.observer_token_symbols : symbol => symbol == "" ? "" : "-${symbol}" }
   observer_dims_base     = "\"deployment.environment.name\", \"service.name\", \"service.version\""
   observer_dims_token    = "\"deployment.environment.name\", \"oxide.l1_observer.token_symbol\", \"service.name\""
   observer_dims_label    = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"service.name\""
@@ -17,19 +22,26 @@ locals {
 
   observer_alarm_mi = {
     portal_frozen      = "SELECT MAX(\"oxide.l1_observer.portal.frozen\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_base}) ${local.observer_where}"
-    deposit_subsidy    = "SELECT MIN(\"oxide.l1_observer.deposit_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${local.observer_token_where}"
-    withdrawal_subsidy = "SELECT MIN(\"oxide.l1_observer.withdrawal_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${local.observer_token_where}"
-    escrow_balance     = "SELECT MAX(\"oxide.l1_observer.portal_escrow_balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${local.observer_token_where}"
-    fpc_funder_bounty  = "SELECT MIN(\"oxide.l1_observer.fpc_funder.bounty\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${local.observer_token_where}"
+    escrow_balance     = "SELECT MAX(\"oxide.l1_observer.portal_escrow_balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${local.observer_where}"
     proven_tip_overdue = "SELECT MAX(\"oxide.l1_observer.l2.proven_tip_overdue\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     check_failed       = "SELECT SUM(\"oxide.l1_observer.check.failed\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_check}) ${local.observer_where}"
     unclaimed          = "SELECT MAX(\"oxide.l1_observer.withdrawal.unclaimed\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     unswept            = "SELECT MAX(\"oxide.l1_observer.sipa_sweep.unswept\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
   }
+
+  observer_token_alarm_mi = {
+    for symbol, where in local.observer_token_where : symbol => {
+      deposit_subsidy    = "SELECT MIN(\"oxide.l1_observer.deposit_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${where}"
+      withdrawal_subsidy = "SELECT MIN(\"oxide.l1_observer.withdrawal_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${where}"
+      fpc_funder_bounty  = "SELECT MIN(\"oxide.l1_observer.fpc_funder.bounty\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${where}"
+    }
+  }
 }
 
 resource "aws_cloudwatch_metric_alarm" "deposit_subsidy_low" {
-  alarm_name        = "oxide-l1-observer-deposit-subsidy-low-${var.deployment_env_name}"
+  for_each = local.observer_token_alarm_mi
+
+  alarm_name        = "oxide-l1-observer-deposit-subsidy-low-${var.deployment_env_name}${local.observer_token_suffix[each.key]}"
   alarm_description = "The deposit subsidy holds less than ${var.deposit_subsidy_low_tokens} tokens. Relayers lose the deposit sweep subsidy when it runs out. First, fund the deposit subsidy contract."
 
   comparison_operator = "LessThanThreshold"
@@ -39,7 +51,7 @@ resource "aws_cloudwatch_metric_alarm" "deposit_subsidy_low" {
 
   metric_query {
     id          = "balance"
-    expression  = local.observer_alarm_mi.deposit_subsidy
+    expression  = each.value.deposit_subsidy
     period      = 300
     return_data = true
   }
@@ -50,7 +62,9 @@ resource "aws_cloudwatch_metric_alarm" "deposit_subsidy_low" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "withdrawal_subsidy_low" {
-  alarm_name        = "oxide-l1-observer-withdrawal-subsidy-low-${var.deployment_env_name}"
+  for_each = local.observer_token_alarm_mi
+
+  alarm_name        = "oxide-l1-observer-withdrawal-subsidy-low-${var.deployment_env_name}${local.observer_token_suffix[each.key]}"
   alarm_description = "The withdrawal subsidy holds less than ${var.withdrawal_subsidy_low_tokens} tokens. Relayers lose the withdrawal and refund subsidy when it runs out. First, fund the withdrawal subsidy contract."
 
   comparison_operator = "LessThanThreshold"
@@ -60,7 +74,7 @@ resource "aws_cloudwatch_metric_alarm" "withdrawal_subsidy_low" {
 
   metric_query {
     id          = "balance"
-    expression  = local.observer_alarm_mi.withdrawal_subsidy
+    expression  = each.value.withdrawal_subsidy
     period      = 300
     return_data = true
   }
@@ -76,7 +90,9 @@ resource "aws_cloudwatch_metric_alarm" "withdrawal_subsidy_low" {
 # level means nobody converts, so the ClaimFPC stops being refilled. The bounty only rises until a conversion resets
 # it, so the alarm stays in ALARM for the whole outage and recovers on the next conversion.
 resource "aws_cloudwatch_metric_alarm" "fpc_funder_stuck" {
-  alarm_name        = "oxide-l1-observer-fpc-funder-stuck-${var.deployment_env_name}"
+  for_each = local.observer_token_alarm_mi
+
+  alarm_name        = "oxide-l1-observer-fpc-funder-stuck-${var.deployment_env_name}${local.observer_token_suffix[each.key]}"
   alarm_description = "The FPC funder has offered a bounty of at least ${var.fpc_funder_bounty_tokens} tokens for ${var.fpc_funder_bounty_minutes} minutes, and nobody converted it to Fee Juice, so the L2 ClaimFPC is not refilled. First, call swapAndDepositAsFeeJuice() on the funder, then check the relayer that normally calls it and its ETH balance."
 
   comparison_operator = "GreaterThanOrEqualToThreshold"
@@ -87,7 +103,7 @@ resource "aws_cloudwatch_metric_alarm" "fpc_funder_stuck" {
 
   metric_query {
     id          = "bounty"
-    expression  = local.observer_alarm_mi.fpc_funder_bounty
+    expression  = each.value.fpc_funder_bounty
     period      = 300
     return_data = true
   }
@@ -99,7 +115,7 @@ resource "aws_cloudwatch_metric_alarm" "fpc_funder_stuck" {
 
 resource "aws_cloudwatch_metric_alarm" "portal_frozen" {
   alarm_name        = "oxide-l1-observer-portal-frozen-${var.deployment_env_name}"
-  alarm_description = "A portal in the manifest is frozen. Deposits and withdrawals stop, and users can only take refunds. A portal freezes only after the canonical rollup moves. First, read the portal's Frozen event on L1 and check the canonical rollup in the Aztec Registry."
+  alarm_description = "A portal in the manifest is frozen. Deposits and withdrawals stop, and users can only take refunds. The deploy renounces portal ownership, so a freeze means the canonical rollup moved. First, read the portal's Frozen event on L1 and check the canonical rollup in the Aztec Registry."
 
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = 1
@@ -119,12 +135,13 @@ resource "aws_cloudwatch_metric_alarm" "portal_frozen" {
 }
 
 # Metric math cannot read a Metrics Insights query, so this alarm names the gauge's exact dimensions, including the
-# token symbol the observer reads from the ERC-20 contract. Without a symbol, the alarm is not created.
+# token symbol the observer reads from the ERC-20 contract. It is created once for each configured symbol, and not at
+# all without one.
 resource "aws_cloudwatch_metric_alarm" "escrow_drop" {
-  count = var.token_symbol == "" ? 0 : 1
+  for_each = toset(var.token_symbols)
 
-  alarm_name        = "oxide-l1-observer-escrow-drop-${var.deployment_env_name}"
-  alarm_description = "Portal escrow fell by more than ${var.escrow_drop_alarm_tokens} ${var.token_symbol} from one hour to the next, net of deposits. Withdrawals have no L1 rate limit, so a drain shows here first. First, list the portal's recent WithdrawalOrRefund and token Transfer events on L1 and compare them with the TEE router logs."
+  alarm_name        = "oxide-l1-observer-escrow-drop-${var.deployment_env_name}-${each.key}"
+  alarm_description = "Portal escrow fell by more than ${var.escrow_drop_alarm_tokens} ${each.key} from one hour to the next, net of deposits. Withdrawals have no L1 rate limit, so a drain shows here first. First, list the portal's recent WithdrawalOrRefund and token Transfer events on L1 and compare them with the TEE router logs."
 
   comparison_operator = "GreaterThanThreshold"
   threshold           = var.escrow_drop_alarm_tokens
@@ -148,7 +165,7 @@ resource "aws_cloudwatch_metric_alarm" "escrow_drop" {
       dimensions = {
         "service.name"                   = "oxide-l1-observer"
         "deployment.environment.name"    = var.deployment_env_name
-        "oxide.l1_observer.token_symbol" = var.token_symbol
+        "oxide.l1_observer.token_symbol" = each.key
       }
       period = 3600
       stat   = "Minimum"

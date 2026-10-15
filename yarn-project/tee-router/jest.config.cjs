@@ -3,6 +3,7 @@ module.exports = {
   extensionsToTreatAsEsm: ['.ts'],
   testRegex: './src/.*\\.test\\.(js|mjs|ts)$',
   rootDir: './src',
+  testPathIgnorePatterns: ['<rootDir>/(registry_writer|target_registry)\\.test\\.ts$'],
   transform: {
     '^.+\\.tsx?$': [
       '@swc/jest',

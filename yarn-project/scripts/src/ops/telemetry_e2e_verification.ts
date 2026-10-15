@@ -4,7 +4,7 @@ import { Metrics, initTelemetry } from '@oxide/telemetry';
 // collector-to-CloudWatch pipeline end to end. The collector is not reachable from outside the VPC;
 // run this locally through an SSM port-forwarding session (see modules/otel-collector/README.md).
 //
-// The endpoint is the full metrics URL published at /oxide/<env>/shared/otel/collector-endpoint.
+// The endpoint is the full metrics URL published at <ssmRoot>/<env>/shared/otel/collector-endpoint.
 //
 // @oxide/telemetry logs export errors instead of throwing, so this script probes the collector with HTTP first.
 // A zero exit only means the collector accepted the datapoint; confirm delivery in CloudWatch under namespace

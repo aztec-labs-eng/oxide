@@ -177,6 +177,9 @@ export function decodeNameHash(callData: Hex): Hex {
  */
 export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): Promise<Hex> {
   const { config, store, publicClient } = deps;
+  if (!config.resolverPrivateKey || !config.resolverPublicKey) {
+    throw new Error('gateway mode requires a circuit private key');
+  }
 
   // TODO(OX-988): Cache both reads with short TTLs so resolves don't hit the L1 RPC per request. See
   // https://linear.app/aztec-labs/issue/OX-988
@@ -210,7 +213,10 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
       userL2Address,
       resolverPrivateKey: config.resolverPrivateKey,
     },
-    { threads: config.proverThreads, noirExecuteBinaryPath: config.noirExecuteBinaryPath },
+    {
+      threads: config.proverThreads,
+      noirExecuteBinaryPath: config.noirExecuteBinaryPath,
+    },
   ).then(
     result => {
       deps.telemetry?.proofGenerated((performance.now() - proofStart) / 1000);
@@ -303,7 +309,10 @@ export async function parseRequest(req: IncomingMessage): Promise<{ sender: Hex;
     if (segments.length !== 2) {
       throw new GatewayError(400, 'expected /{sender}/{data}.json');
     }
-    return { sender: segments[0] as Hex, data: segments[1].replace(/\.json$/, '') as Hex };
+    return {
+      sender: segments[0] as Hex,
+      data: segments[1].replace(/\.json$/, '') as Hex,
+    };
   }
   if (req.method === 'POST') {
     const chunks: Buffer[] = [];
@@ -424,7 +433,9 @@ export async function startGateway(
     void handle(deps, req, res).catch(err => {
       log.error(`gateway error: ${(err as Error).message}`);
       try {
-        sendJson(res, 500, { message: redactInfuraKeys((err as Error).message) });
+        sendJson(res, 500, {
+          message: redactInfuraKeys((err as Error).message),
+        });
       } catch {
         // response already sent
       }

@@ -1,0 +1,260 @@
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { parseJson, record, requireValue, run, stringField } from '../lib/commands.js';
+import { deployEnvironment } from '../lib/environment.js';
+import { parseUnitId } from '../lib/unit_id.js';
+import { readCurrent, s3Store } from '../lib/unit_record.js';
+import { type DeploymentType, type Entry, entryUnit, hasChannel } from './compose_deployment.js';
+
+// Every public file is written here, and nothing else writes one. A deployment's category file lists it under a
+// `vX.Y.Z` label for the clients of that category; the environment file lists every deployment that has a channel,
+// under its deployment ID, for relayers. Nothing writes the environment's `current.json`.
+export type PublicRelease = Omit<Entry, 'warnings'> & { label: string };
+export type PublicReleases = { schemaVersion: '4'; deployments: PublicRelease[] };
+export type ReleaseBump = 'minor' | 'patch';
+type PublicObject = { value: unknown; etag: string };
+
+const majorVersionPattern = /^[1-9][0-9]*$/;
+const releaseLabelPattern = /^v([1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+const categoryByType: Record<DeploymentType, string> = {
+  'oxide-bridge': 'bridges',
+  'oxide-app': 'apps',
+};
+
+// The environment's public path for a major version; the category files live one level below it.
+export function publicEnvironmentPrefix(majorVersion: string, environment: string): string {
+  requireValue(majorVersionPattern.test(majorVersion), 'major version must be a positive integer');
+  return `manifest/v${majorVersion}/${environment}`;
+}
+
+export function publicReleasePrefix(majorVersion: string, environment: string, type: DeploymentType): string {
+  const category = categoryByType[type];
+  requireValue(category !== undefined, 'unknown deployment type');
+  return `${publicEnvironmentPrefix(majorVersion, environment)}/${category}`;
+}
+
+function same(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function equalHex(a: unknown, b: unknown): boolean {
+  return String(a).toLowerCase() === String(b).toLowerCase();
+}
+
+function byDeploymentId(a: PublicRelease, b: PublicRelease): number {
+  return a.deploymentId.localeCompare(b.deploymentId, undefined, { numeric: true });
+}
+
+// Warnings describe the catalog entry's checks, not the public deployment configuration. Also remove them from
+// stored releases written by older publishers when a release list is updated.
+function withoutWarnings<T extends object>(value: T): Omit<T, 'warnings'> {
+  const { warnings: _warnings, ...publicValue } = value as T & { warnings?: unknown };
+  return publicValue;
+}
+
+// The environment file lists one entry per Portal, labelled by deployment ID. A deployment ID stays on its Portal,
+// so the same Portal under another label is another deployment claiming it, and the same label on another Portal
+// is a deployment that moved; both are rejected. Republishing a deployment replaces its entry.
+export function upsertEnvironmentRelease(value: unknown, entry: Entry): { releases: PublicReleases; release: PublicRelease } {
+  requireValue(hasChannel(entry), `${entry.deploymentId} has no channel; only deployments with one are listed for relayers`);
+  const document = record(value, 'environment releases');
+  requireValue(document.schemaVersion === '4', 'environment releases has unsupported schemaVersion');
+  const deployments = document.deployments;
+  requireValue(Array.isArray(deployments), 'environment releases.deployments must be an array');
+  const seenPortals = new Set<string>();
+  const releases = deployments.map((item, index) => {
+    const stored = record(item, `environment releases.deployments[${index}]`) as PublicRelease;
+    const id = parseUnitId('entry', stored.deploymentId);
+    requireValue(stored.label === id, `environment releases.deployments[${index}] is not labelled by its deployment ID`);
+    const portal = stringField(stored.portal, `environment releases.deployments[${index}] Portal`).toLowerCase();
+    requireValue(!seenPortals.has(portal), `environment releases has duplicate Portal ${portal}`);
+    seenPortals.add(portal);
+    return withoutWarnings(stored);
+  });
+  const samePortal = releases.find(stored => equalHex(stored.portal, entry.portal));
+  requireValue(
+    !samePortal || samePortal.deploymentId === entry.deploymentId,
+    `Portal ${entry.portal} is already listed as ${samePortal?.deploymentId}`,
+  );
+  const sameLabel = releases.find(stored => stored.deploymentId === entry.deploymentId);
+  requireValue(
+    !sameLabel || equalHex(sameLabel.portal, entry.portal),
+    `${entry.deploymentId} is already listed for Portal ${sameLabel?.portal}`,
+  );
+  const release: PublicRelease = { ...withoutWarnings(entry), label: entry.deploymentId };
+  const index = releases.findIndex(stored => stored.deploymentId === entry.deploymentId);
+  if (index === -1) releases.push(release);
+  else releases[index] = release;
+  return { releases: { schemaVersion: '4', deployments: releases.sort(byDeploymentId) }, release };
+}
+
+export function upsertRelease(
+  value: unknown,
+  entry: Entry,
+  majorVersion: string,
+  bump: ReleaseBump = 'patch',
+): { releases: PublicReleases; release: PublicRelease } {
+  requireValue(majorVersionPattern.test(majorVersion), 'major version must be a positive integer');
+  requireValue(bump === 'minor' || bump === 'patch', 'release bump must be minor or patch');
+  // Accept older arrays and unversioned objects, then write the v4 envelope.
+  const document: Record<string, unknown> = Array.isArray(value) ? { deployments: value } : record(value, 'public releases');
+  requireValue(
+    document.schemaVersion === undefined || document.schemaVersion === '4',
+    'public releases has unsupported schemaVersion',
+  );
+  const deployments = document.deployments;
+  requireValue(Array.isArray(deployments), 'public releases.deployments must be an array');
+  const seenIds = new Set<string>();
+  const seenLabels = new Set<string>();
+  let latest: { minor: bigint; patch: bigint } | undefined;
+  const releases = deployments.map((item, index) => {
+    const stored = record(item, `public releases.deployments[${index}]`) as PublicRelease;
+    const id = parseUnitId('entry', stored.deploymentId);
+    requireValue(!seenIds.has(id), `public releases has duplicate deployment ${id}`);
+    seenIds.add(id);
+    // The original vX label represents the first vX.0.0 release during migration.
+    const label = stored.label === `v${majorVersion}` ? `v${majorVersion}.0.0` : stored.label;
+    const parts = typeof label === 'string' ? releaseLabelPattern.exec(label) : null;
+    requireValue(parts && parts[1] === majorVersion, `public releases.deployments[${index}] has invalid label`);
+    requireValue(!seenLabels.has(label), `public releases has duplicate label ${label}`);
+    seenLabels.add(label);
+    const version = { minor: BigInt(parts[2]!), patch: BigInt(parts[3]!) };
+    if (!latest || version.minor > latest.minor || (version.minor === latest.minor && version.patch > latest.patch)) {
+      latest = version;
+    }
+    return { ...withoutWarnings(stored), label };
+  });
+  const index = releases.findIndex(release => release.deploymentId === entry.deploymentId);
+  let label: string;
+  if (index !== -1) label = releases[index]!.label;
+  else if (!latest) label = `v${majorVersion}.0.0`;
+  else if (bump === 'minor') label = `v${majorVersion}.${latest.minor + 1n}.0`;
+  else label = `v${majorVersion}.${latest.minor}.${latest.patch + 1n}`;
+  const release: PublicRelease = { ...withoutWarnings(entry), label };
+  if (index === -1) releases.push(release);
+  else releases[index] = release;
+  return { releases: { schemaVersion: '4', deployments: releases.sort(byDeploymentId) }, release };
+}
+
+function readPublic(bucket: string, key: string, region: string, file: string): PublicObject | undefined {
+  const result = run(
+    'aws',
+    [
+      's3api',
+      'get-object',
+      '--bucket',
+      bucket,
+      '--key',
+      key,
+      '--region',
+      region,
+      '--output',
+      'json',
+      '--no-cli-pager',
+      file,
+    ],
+    { allowFailure: true },
+  );
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    requireValue(/NoSuchKey|Not Found|404/.test(result.stderr), `cannot read ${key}: ${result.stderr}`);
+    return undefined;
+  }
+  const response = record(parseJson(result.stdout, `${key} S3 response`), `${key} S3 response`);
+  return { value: parseJson(readFileSync(file), key), etag: stringField(response.ETag, `${key} ETag`) };
+}
+
+function writePublic(
+  bucket: string,
+  key: string,
+  region: string,
+  value: unknown,
+  previous: PublicObject | undefined,
+  file: string,
+): void {
+  const bytes = Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
+  writeFileSync(file, bytes, { mode: 0o600 });
+  const checksum = createHash('sha256').update(bytes).digest('base64');
+  run('aws', [
+    's3api',
+    'put-object',
+    '--bucket',
+    bucket,
+    '--key',
+    key,
+    '--body',
+    file,
+    '--content-type',
+    'application/json',
+    '--cache-control',
+    'no-cache, max-age=0',
+    '--checksum-sha256',
+    checksum,
+    ...(previous ? ['--if-match', previous.etag] : ['--if-none-match', '*']),
+    '--region',
+    region,
+    '--no-cli-pager',
+  ]);
+}
+
+export function publishDeploymentManifest(args: string[]): void {
+  const [deploymentId, majorVersion, bucket, environment, ...extra] = args;
+  requireValue(
+    deploymentId && majorVersion && bucket && environment && extra.length <= 2 &&
+      (extra.length === 0 || (extra[0] === '--bump' && extra.length === 2)),
+    'usage: publish_deployment_manifest DEPLOYMENT_ID MAJOR_VERSION BUCKET ENVIRONMENT [--bump minor|patch]',
+  );
+  const bump = (extra[1] ?? 'patch') as ReleaseBump;
+  requireValue(bump === 'minor' || bump === 'patch', 'release bump must be minor or patch');
+  requireValue(majorVersionPattern.test(majorVersion), 'major version must be a positive integer');
+  parseUnitId('entry', deploymentId);
+  const site = deployEnvironment();
+  requireValue(environment === site.name, 'release environment differs from TARGET_ENVIRONMENT');
+  const currentEntry = readCurrent(s3Store(bucket, environment), entryUnit, deploymentId);
+  requireValue(currentEntry, `${deploymentId} has no composed entry`);
+  const entry = currentEntry.record.entry;
+  const prefix = publicReleasePrefix(majorVersion, environment, entry.deploymentType);
+  const temporary = mkdtempSync(path.join(os.tmpdir(), 'oxide-public-release-'));
+  try {
+    // Every file is read and its next value computed before anything is written, so a rejected entry changes no
+    // file. Each write then succeeds only if nobody changed that file since (ETag) and is read back. S3 replaces
+    // each object atomically, but the files are not one transaction.
+    const files: { key: string; name: string; before: PublicObject | undefined; value: unknown }[] = [];
+    const plan = (key: string, name: string, next: (before: unknown) => unknown) => {
+      const before = readPublic(bucket, key, site.region, path.join(temporary, `${name}-before`));
+      files.push({ key, name, before, value: next(before?.value) });
+    };
+    // The category files: the release list its clients choose from, and the current selection marker.
+    let release: PublicRelease | undefined;
+    plan(`${prefix}/releases.json`, 'releases', before => {
+      const result = upsertRelease(before ?? [], entry, majorVersion, bump);
+      release = result.release;
+      return result.releases;
+    });
+    plan(`${prefix}/current.json`, 'current', () => release);
+    // The environment file: every deployment with a channel, for relayers. It has no current marker.
+    if (hasChannel(entry)) {
+      plan(`${publicEnvironmentPrefix(majorVersion, environment)}/releases.json`, 'environment releases', before =>
+        upsertEnvironmentRelease(before ?? { schemaVersion: '4', deployments: [] }, entry).releases,
+      );
+    }
+    for (const { key, name, before, value } of files) {
+      const url = `https://${site.domain}/${key.slice('manifest/'.length)}`;
+      if (same(before?.value, value)) {
+        console.log(`Unchanged: ${url}`);
+        continue;
+      }
+      writePublic(bucket, key, site.region, value, before, path.join(temporary, `${name}-next`));
+      requireValue(
+        same(readPublic(bucket, key, site.region, path.join(temporary, `${name}-check`))?.value, value),
+        `public ${name} readback differs`,
+      );
+      console.log(`Published: ${url}`);
+    }
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}
