@@ -130,7 +130,9 @@ pub unconstrained fn note_handler(
 ) {
     let owner = AztecAddress::from_field(msg_content.get_unchecked(0));
 
-    // Skip unknown message kinds and notes of another owner: a forged log must not abort recipient sync.
+    // Skip unknown message kinds and notes whose owner is not the recipient. A forged log can name another account of
+    // the recipient's wallet as owner. Computing that note's nullifier needs the owner's key, which is outside the
+    // recipient's sync scope, so the key oracle throws and aborts sync.
     if (msg_type_id == ASSERTED_NOTE_MSG_TYPE_ID) & (owner == recipient) {
         let discovered_notes: EphemeralArray<DiscoveredNote> =
             EphemeralArray::at(NOTE_VALIDATION_REQUESTS_ARRAY_BASE_SLOT);
