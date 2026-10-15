@@ -4,13 +4,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { describe, expect, it } from '@jest/globals';
 
 import type { ResolvedManifestDeployment } from './config/deployment_env_manifest.js';
-import {
-  assertNodeRollupVersion,
-  assertSimulateV1Supported,
-  recordBroadcaster,
-  selectPayoutTokens,
-  stopWorkers,
-} from './main.js';
+import { assertNodeRollupVersion, assertSimulateV1Supported, recordBroadcaster, selectPayoutTokens } from './main.js';
 
 const READ_RPC_URL = 'https://eth-mainnet.example.com/v2/secret-api-key';
 
@@ -133,15 +127,5 @@ describe('recordBroadcaster', () => {
       recordBroadcaster(served, deployment(b, AztecAddress.fromStringUnsafe('0x' + '02'.repeat(32)))),
     ).toBeUndefined();
     expect(recordBroadcaster(served, deployment(c, shared))).toEqual([a, c]);
-  });
-});
-
-describe('stopWorkers', () => {
-  it('stops the L1 tx queue without waiting for the workers', async () => {
-    let stopQueue!: () => void;
-    const queueStopped = new Promise<void>(resolve => (stopQueue = () => resolve()));
-    // Like a worker whose run waits on a queue hold: its stop ends only when the queue stops.
-    const worker = { stop: () => queueStopped };
-    await stopWorkers([worker], { stop: () => Promise.resolve(stopQueue()) });
   });
 });

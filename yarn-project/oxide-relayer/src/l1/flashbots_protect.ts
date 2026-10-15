@@ -13,9 +13,9 @@
  * `blockNumber + 1 + blockRange` (`rpc-endpoint`'s `server/request_processor.go`, checked 2026-08).
  *
  * Only mainnet has a Protect route. Sepolia blocks are built locally (checked 2026-09), so a private submission is
- * not included there. Every other chain, Sepolia and a local anvil included, submits through its read RPC. An expiry
- * frees no nonce on that route, so the L1 tx queue holds until the chain consumes the batch's nonces or the node drops
- * the batch. There the transaction monitor's expiry only frees the caller's work item for a retry.
+ * not included there. Every other chain, Sepolia and a local anvil included, submits through its read RPC. Nothing
+ * drops a tx on that route and an expiry frees no nonce, so the L1 tx queue holds until the chain consumes the
+ * batch's nonces. There the transaction monitor's expiry only frees the caller's work item for a retry.
  */
 import { mainnet } from 'viem/chains';
 

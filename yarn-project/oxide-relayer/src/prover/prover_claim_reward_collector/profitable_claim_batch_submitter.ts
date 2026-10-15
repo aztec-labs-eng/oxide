@@ -8,7 +8,7 @@ import { SIMULATED_SENDER_BALANCE } from '@oxide/oxide-client/l1_operation_quote
 
 import type { FeeValuesEIP1559 } from 'viem';
 
-import { L1TxQueueStoppedError, isAboveMaxFeePerGas } from '../../l1/l1_tx_queue.js';
+import { isAboveMaxFeePerGas } from '../../l1/l1_tx_queue.js';
 import { type PriceOracle, tokenToUsd, weiToUsd } from '../../price_oracle/price_oracle.js';
 import { MAX_ITEMS_PER_BATCH, selectProfitableBatch, sortByTipDescending } from '../batch_selection.js';
 import { ProverClaimPortalConfig } from '../prover_claim_lib/index.js';
@@ -310,11 +310,8 @@ export class ProfitableClaimBatchSubmitter {
       this.options.backlog.resolve(ids);
     } catch (error) {
       // Return them to the backlog. A reverted or reorged batch must not cost the tips: the next poll re-prices
-      // them, and `dropAlreadyClaimed` covers the case where the tx did land after all. A stopped L1 tx queue is a
-      // shutdown, not a failure.
-      if (!(error instanceof L1TxQueueStoppedError)) {
-        this.log.error(`Prover claim batch failed, returning ${ids.length} claim(s) to the backlog: ${error}`);
-      }
+      // them, and `dropAlreadyClaimed` covers the case where the tx did land after all.
+      this.log.error(`Prover claim batch failed, returning ${ids.length} claim(s) to the backlog: ${error}`);
       this.options.backlog.update(claims.map(claim => ({ ...claim, status: 'pending' as const })));
     }
   }

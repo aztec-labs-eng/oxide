@@ -23,7 +23,7 @@ import { FpcFunderCaller } from './fpc_funding/fpc_funder_caller.js';
 import { HistoricalDeploymentSupervisor } from './historical_deployment_supervisor.js';
 import { getL1PublicClient } from './l1/client.js';
 import { assertNotFlashbots } from './l1/flashbots_protect.js';
-import { type L1TxQueue, createL1TxQueue } from './l1/l1_tx_queue.js';
+import { createL1TxQueue } from './l1/l1_tx_queue.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { WithdrawalCompletion } from './l1_operations/withdrawal_completion.js';
 import { ChainlinkPriceOracle } from './price_oracle/chainlink_price_oracle.js';
@@ -291,7 +291,9 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     await waitForShutdown(opts.shutdownSignal);
   } finally {
     await manifestRefresher?.stop();
-    await stopWorkers([...historicalSupervisors, ...currentServices], l1TxQueue);
+    // Stop the L1 tx queue together with the workers. A worker run can wait on a queue hold that only the queue stop
+    // ends.
+    await Promise.allSettled([...historicalSupervisors, ...currentServices, l1TxQueue].map(service => service.stop()));
     // stop() with a timeout so shutdown does not hang if the exporter stalls.
     await Promise.allSettled([
       Promise.race([
@@ -303,17 +305,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     await state?.close();
     sdn?.stop();
   }
-}
-
-/**
- * Stops `workers` together with the L1 tx queue that they share. A run of a worker can wait on a queue hold that only
- * the stop of the queue ends, so a queue stop after the workers can hang.
- */
-export async function stopWorkers(
-  workers: Array<{ stop(): Promise<void> }>,
-  l1TxQueue: Pick<L1TxQueue, 'stop'>,
-): Promise<void> {
-  await Promise.allSettled([...workers, l1TxQueue].map(service => service.stop()));
 }
 
 /** The hostname of an L1 RPC URL, for logs that must not leak the provider API key the URL embeds. */
