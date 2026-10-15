@@ -13,7 +13,7 @@ import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitmen
 import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
 import { toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
-import { resolveArchive, resolveTxCheckpointArchive } from './archive_ref.js';
+import { resolveArchive, resolveWithdrawalArchive } from './archive_ref.js';
 import { PermanentError } from './errors.js';
 import { buildFrozenDepositRefundProof } from './frozen_deposit.js';
 import { buildFrozenNotesRefundProof } from './frozen_notes.js';
@@ -52,16 +52,16 @@ export async function withdraw(
   ctx: L1SubmitContext,
   args: {
     withdrawal: WithdrawalInTx;
-    /** Archive the signature anchors. Defaults to the initiation's own checkpoint archive. Pass an explicit root only
-     *  to anchor elsewhere — any proven checkpoint whose archive contains the initiation works, and for a frozen portal
-     *  the anchor must be at or before the freeze. */
+    /** Archive the signature anchors. Defaults to the freeze archive on a frozen portal, else to the initiation's own
+     *  checkpoint archive. Pass an explicit root only to anchor elsewhere — any proven checkpoint whose archive contains
+     *  the initiation works, and for a frozen portal the anchor must be at or before the freeze. */
     archiveRoot?: Fr;
     relayerPayload: Buffer;
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   const resolved = await resolveWithdrawal(ctx, args.withdrawal);
-  const archiveRoot = args.archiveRoot ?? (await resolveTxCheckpointArchive(ctx.chain, resolved.txHash));
+  const archiveRoot = args.archiveRoot ?? (await resolveWithdrawalArchive(ctx.portal, ctx.chain, resolved.txHash));
   const archive = await resolveArchive(ctx.chain, archiveRoot);
   const finalization = await signWithdrawalFinalization(ctx, {
     txHash: resolved.txHash,

@@ -1,4 +1,5 @@
 import { Fr } from '@aztec-labs/aztec.js/fields';
+import { BlockNumber, SlotNumber } from '@aztec-labs/foundation/branded-types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { TxHash } from '@aztec-labs/stdlib/tx';
@@ -21,9 +22,6 @@ const buildWithdrawalFinalizationCalldata = jest.fn<typeof buildCalldata>(() => 
 jest.unstable_mockModule('@oxide/oxide-client/atlatl/withdrawal_finalization.js', () => ({
   buildWithdrawalFinalizationCalldata,
 }));
-jest.unstable_mockModule('@oxide/oxide-client/archive_ref.js', () => ({
-  resolveTxCheckpointArchive: () => Promise.resolve(Fr.random()),
-}));
 const { WithdrawalCompletion } = await import('./withdrawal_completion.js');
 
 const plainWithdrawalExecutor = EthAddress.random();
@@ -44,13 +42,28 @@ beforeEach(() => {
   buildWithdrawalFinalizationCalldata.mockClear();
 });
 
-async function completionFor(withdrawals: WithdrawalFinalizationData[], witness: unknown = undefined) {
+const checkpointArchive = Fr.random();
+const freezeArchive = Fr.random();
+
+async function completionFor(
+  withdrawals: WithdrawalFinalizationData[],
+  witness: unknown = undefined,
+  { frozen = false }: { frozen?: boolean } = {},
+) {
   const fixture = await initiationFixture(portalDomain, withdrawals);
   const getL2ToL1MembershipWitness = jest.fn((..._args: unknown[]) => Promise.resolve(witness));
-  const chain = { ...fixture.node, getL2ToL1MembershipWitness } as any;
+  const chain = {
+    ...fixture.node,
+    getL2ToL1MembershipWitness,
+    getTxReceipt: () => Promise.resolve({ slotNumber: SlotNumber(1), blockNumber: BlockNumber(1) }),
+    getCheckpointsData: () =>
+      Promise.resolve([{ startBlock: BlockNumber(1), blockCount: 1, archive: { root: checkpointArchive } }]),
+  } as any;
   const portal = {
     address: portalDomain.l1Portal,
     getPortalDomain: () => Promise.resolve(portalDomain),
+    isFrozen: () => Promise.resolve(frozen),
+    getFreezeArchive: () => Promise.resolve(freezeArchive),
   } as any;
   const completion = new WithdrawalCompletion(
     chain,
@@ -155,6 +168,21 @@ describe('WithdrawalCompletion.resolveCalldata', () => {
       expect.objectContaining({
         relayerPayload: encodePlainRelayerPayload({ tipRecipient: operationExecutor }),
       }),
+    );
+  });
+
+  it.each([
+    ['the initiation checkpoint archive on a live portal', false, checkpointArchive],
+    ['the freeze archive on a frozen portal', true, freezeArchive],
+  ])('anchors at %s', async (_name, frozen, archiveRoot) => {
+    const withdrawals = [plainWithdrawalFinalizationData(plainWithdrawalExecutor)];
+    const { completion, fixture } = await completionFor(withdrawals, {}, { frozen });
+    const calldata = encodeFinalizationData(withdrawals[0]);
+
+    await completion.resolveCalldata(operation({ txHash: fixture.txHash.toString(), calldata }));
+    expect(buildWithdrawalFinalizationCalldata).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ archiveRoot }),
     );
   });
 });

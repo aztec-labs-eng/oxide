@@ -1,5 +1,4 @@
 import { waitForProven } from '@aztec-labs/aztec.js/contracts';
-import { RollupContract } from '@aztec-labs/ethereum/contracts/rollup';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { setupContext } from '@oxide/deploy-lib/setup.js';
@@ -10,7 +9,7 @@ import { loadSelectedWithdrawal, parseWithdrawalSelection } from '../lib/withdra
 
 async function main() {
   const selection = parseWithdrawalSelection(process.argv.slice(2));
-  const { node, info, l1Client, teeSigner, portal, l2Token, wallet, accounts } = await setupContext({
+  const { node, l1Client, teeSigner, portal, l2Token, wallet, accounts } = await setupContext({
     aliases: selection.kind === 'recoveryData' ? [selection.ownerAlias] : [],
     tee: true,
     portal: true,
@@ -36,17 +35,11 @@ async function main() {
   );
   await waitForProven(node, initiationReceipt, { provenTimeout: 60 * 60 });
 
-  console.log(`Resolving archive for the initiation checkpoint ${initiationCheckpoint}...`);
-  const rollup = new RollupContract(l1Client, info.l1ContractAddresses.rollupAddress.toString());
-  const archiveRoot = await rollup.archiveAt(initiationCheckpoint);
-  if (archiveRoot.isZero()) {
-    throw new Error(`Archive for checkpoint ${initiationCheckpoint} not yet committed on L1`);
-  }
-
+  // `withdraw` anchors at the freeze archive on a frozen portal, else at the initiation checkpoint.
   console.log('Submitting Portal.withdraw on L1...');
   const { txHash } = await l1Ops.withdraw(
     { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
-    { withdrawal, archiveRoot, relayerPayload },
+    { withdrawal, relayerPayload },
     { waitForReceipt: true },
   );
   console.log(`Done. L1 withdraw tx: ${txHash}`);
