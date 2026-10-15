@@ -163,7 +163,7 @@ pub contract OxideToken {
     /// # On recovery
     /// The withdrawal owner must be able to recover the withdrawal from onchain data alone: to finalize it if relayers
     /// fail to do so, and to rebuild the activity history for UI purposes when a wallet is restored just from its keys.
-    /// 
+    ///
     /// `withdraw` emits the first recovery chunk, and if needed, calls `emit_withdrawal_recovery_chunk` that
     /// recursively emits the rest of the chunks. The chunks come in capsules, not in arguments, so that an authwit for
     /// this call can be signed before the TEE signs (see `recovery.nr`).
