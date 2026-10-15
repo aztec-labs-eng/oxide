@@ -1,0 +1,39 @@
+# forwarding-table deployment: one ForwardingTable for one rollup version and one deposit subsidy for each row. The
+# table's constructor takes only values fixed for the ID: it lists no rows, and its beneficiary is the first one. So a
+# row or beneficiary change never moves the table. set_forwarding_rows writes the rows after apply, approves the table
+# on the name-core SIPAFactory and adds the fee token's FPC funder as a registration beneficiary. Those two targets
+# move when name-core replaces them, and Etherplan does not move an adopted contract, so the deployer makes those
+# add-only calls itself. prepare_forwarding_table writes the resources of each row to rows.ethp, because Etherplan
+# has no loops.
+
+chain_id = var.chainId
+mixer = var.mixer
+
+resource "contract" "forwardingTable" {
+  artifact = "../../dist/l1_stealth_deposit/artifacts/ForwardingTable.sol/ForwardingTable.json"
+  source = "src/periphery/ForwardingTable.sol"
+  name = "ForwardingTable"
+  salt = derive("forwarding-table")
+  args = [[var.owner, var.rollupVersion, var.initialBeneficiary, []]]
+}
+
+resource "check" "forwardingTableState" {
+  target = contracts.forwardingTable
+  owner = var.owner
+  ROLLUP_VERSION = var.rollupVersion
+}
+
+resource "call" "setBeneficiary" {
+  target = contracts.forwardingTable
+  method = "setBeneficiary"
+  args = [var.beneficiary]
+  owner_only = true
+  after = [contracts.forwardingTable]
+}
+
+resource "check" "setBeneficiaryResult" {
+  target = calls.setBeneficiary
+  getter = "$beneficiary"
+  before = var.previousBeneficiary
+  equals = var.beneficiary
+}

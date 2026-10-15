@@ -12,6 +12,7 @@ export type UnitKind =
   | 'relayer'
   | 'accounts'
   | 'nameCore'
+  | 'forwardingTable'
   | 'operator'
   | 'entry';
 
@@ -24,6 +25,7 @@ export const unitPrefix: Record<UnitKind, string> = {
   relayer: 'rly',
   accounts: 'acc',
   nameCore: 'nc',
+  forwardingTable: 'ftb',
   operator: 'rop',
   entry: 'dep',
 };
