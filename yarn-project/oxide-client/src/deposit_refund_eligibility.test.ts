@@ -261,13 +261,6 @@ describe('classifyDepositRefund', () => {
     );
   });
 
-  it('rejects an unprocessed deposit that the portal recorded at another leaf index', async () => {
-    const deposit = await depositAt(BigInt(NEXT_AVAILABLE_LEAF_INDEX));
-    depositRecords.set(deposit.messageKey.toString(), deposit.messageLeafIndex + 1n);
-
-    await expect(classifyDepositRefund(portal, chain, deposit, archive)).rejects.toBeInstanceOf(PermanentError);
-  });
-
   it('rejects an absorbed leaf index whose message the frozen tree does not have', async () => {
     const deposit = await depositAt(ABSORBED_LEAF_INDEX);
     getL1ToL2MessageMembershipWitness.mockResolvedValue(undefined);

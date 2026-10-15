@@ -78,10 +78,7 @@ export async function computeDepositRefundNullifier(
   return { messageHash, siloedNullifier };
 }
 
-/**
- * The deposit refund circuits use the same rule. With the fast inbox, a message that only an unproven block inserted
- * is at or after this index, because the frozen tip is the last proven block.
- */
+/** The deposit refund circuits use the same rule. */
 export function isAbsorbedAtFrozenTip(frozenTip: BlockHeader, messageLeafIndex: bigint): boolean {
   return messageLeafIndex < BigInt(frozenTip.state.l1ToL2MessageTree.nextAvailableLeafIndex);
 }
