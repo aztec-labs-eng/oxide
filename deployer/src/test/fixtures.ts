@@ -208,6 +208,7 @@ export const seed = {
   withdrawalSubsidyEnabled: false,
   withdrawalPriceFeedAddress: hex('c', 40),
   withdrawalPriceFeedCodeHash: hex('c', 64),
+  withdrawalFee: '10',
 };
 
 export const proof = (digit: string) => ({

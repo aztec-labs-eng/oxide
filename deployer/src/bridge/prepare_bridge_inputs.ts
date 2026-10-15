@@ -150,7 +150,7 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
       sky: { dai: sky.dai.address, usds: sky.usds.address, sUsds: sky.sUsds.address, daiUsds: sky.daiUsds.address },
     };
   } else {
-    const fee = (10n ** BigInt(assetDecimals) / 10n).toString();
+    const fee = seed.withdrawalFee!;
     fields.push(['plainWithdrawalExecutorFee', fee]);
     withdrawalExecutor = { ...executor, kind: 'plain', plain: { fee }, sky: null };
   }
