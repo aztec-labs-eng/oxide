@@ -87,8 +87,7 @@ function format {
 # Runs eslint across every scoped workspace's `src/`. Each workspace has its own
 # `eslint.config.js` that re-exports the shared root config; deps live at the workspace root.
 # eslint builds a type program over the whole workspace, so its peak is set by the type graph rather
-# than by the files linted. @oxide/scripts' AWS SDK types need ~2.8GB, past node's default heap on a
-# small CI runner.
+# than by the files linted. The largest type graphs can pass node's default heap on a small CI runner.
 LINT_NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=4096"
 
 function lint {

@@ -29,3 +29,12 @@ data "aws_prefix_list" "s3" {
 data "aws_prefix_list" "dynamodb" {
   name = "com.amazonaws.${var.aws_region}.dynamodb"
 }
+
+# The env's OTel collector, published by the root.
+data "aws_ssm_parameter" "otel_collector_endpoint" {
+  name = "${local.ssm_prefix}/shared/otel/collector-endpoint"
+}
+
+data "aws_ssm_parameter" "otel_collector_security_group_id" {
+  name = "${local.ssm_prefix}/shared/otel/collector-security-group-id"
+}

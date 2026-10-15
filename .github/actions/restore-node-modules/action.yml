@@ -10,7 +10,7 @@ runs:
   using: composite
   steps:
     - id: cache
-      uses: actions/cache@v5
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
         # `yarn-project/*/node_modules` holds the workspace-local trees, for example the `@aztec/bb.js` that
         # `resolver-proof` pins apart from the root one.

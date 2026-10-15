@@ -29,7 +29,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Flag unacknowledged deployment-env-wide changes
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const LABEL = 'environment-breaking';
@@ -60,9 +60,6 @@ jobs:
               'l1-contracts/src/periphery/interfaces/IENSRegistry.sol',
               // Pinned resolver circuit artifacts
               'noir-projects/resolver_circuit/pinned/',
-              // Environment keys and discovery schema used outside the deployment tooling.
-              'yarn-project/scripts/src/generated/deployment-env-manifest.schema.json',
-              'yarn-project/scripts/src/lib/deployment_env_manifest.ts',
             ];
 
             const pr = context.payload.pull_request;

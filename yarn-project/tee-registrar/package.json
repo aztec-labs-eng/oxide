@@ -17,6 +17,7 @@
     "@aztec-labs/foundation": "6.0.0-nightly.20261014",
     "@oxide/oxide-lib": "workspace:^",
     "@oxide/tee-router": "workspace:^",
+    "@oxide/telemetry": "workspace:^",
     "viem": "2.57.1"
   },
   "devDependencies": {

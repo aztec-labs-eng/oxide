@@ -1,5 +1,6 @@
 locals {
-  alarm_actions = [var.alarm_topic_arn]
+  alarm_actions      = [var.alarm_topic_arn]
+  watcher_dimensions = { "service.name" = "oxide-resolver-watcher", "deployment.environment.name" = var.environment }
 }
 resource "aws_cloudwatch_metric_alarm" "api_5xx" {
   alarm_name          = "${local.name}-api-5xx"
@@ -13,6 +14,7 @@ resource "aws_cloudwatch_metric_alarm" "api_5xx" {
   treat_missing_data  = "notBreaching"
   dimensions          = { ApiId = aws_apigatewayv2_api.resolver.id, Stage = aws_apigatewayv2_stage.live.name }
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }
 resource "aws_cloudwatch_log_metric_filter" "api_429" {
   name           = "${local.name}-api-429"
@@ -35,6 +37,7 @@ resource "aws_cloudwatch_metric_alarm" "api_429" {
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }
 resource "aws_cloudwatch_metric_alarm" "valkey_evictions" {
   alarm_name          = "${local.name}-valkey-evictions"
@@ -48,6 +51,7 @@ resource "aws_cloudwatch_metric_alarm" "valkey_evictions" {
   treat_missing_data  = "notBreaching"
   dimensions          = { CacheClusterId = "${local.short}-valkey-001" }
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }
 resource "aws_cloudwatch_metric_alarm" "valkey_cpu" {
   alarm_name          = "${local.name}-valkey-cpu-or-missing"
@@ -61,6 +65,7 @@ resource "aws_cloudwatch_metric_alarm" "valkey_cpu" {
   treat_missing_data  = "breaching"
   dimensions          = { CacheClusterId = "${local.short}-valkey-001" }
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }
 resource "aws_cloudwatch_metric_alarm" "db_storage" {
   alarm_name          = "${local.name}-db-storage"
@@ -74,6 +79,7 @@ resource "aws_cloudwatch_metric_alarm" "db_storage" {
   treat_missing_data  = "breaching"
   dimensions          = { DBInstanceIdentifier = aws_db_instance.resolver.identifier }
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }
 resource "aws_cloudwatch_metric_alarm" "db_connections" {
   alarm_name          = "${local.name}-db-connections"
@@ -87,6 +93,7 @@ resource "aws_cloudwatch_metric_alarm" "db_connections" {
   treat_missing_data  = "notBreaching"
   dimensions          = { DBInstanceIdentifier = aws_db_instance.resolver.identifier }
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }
 resource "aws_cloudwatch_metric_alarm" "watcher_health" {
   alarm_name          = "${local.name}-watcher-health"
@@ -100,52 +107,60 @@ resource "aws_cloudwatch_metric_alarm" "watcher_health" {
   treat_missing_data  = "breaching"
   dimensions          = { Environment = var.environment }
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }
 resource "aws_cloudwatch_metric_alarm" "watcher_age" {
   alarm_name          = "${local.name}-watcher-age"
-  namespace           = "Oxide/Resolver"
-  metric_name         = "WatcherAgeSeconds"
+  namespace           = "Oxide"
+  metric_name         = "oxide.resolver.watcher.age"
   statistic           = "Maximum"
   period              = 60
   evaluation_periods  = 3
   threshold           = var.watcher_age_alarm_seconds
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "breaching"
-  dimensions          = { Environment = var.environment }
+  dimensions          = local.watcher_dimensions
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }
 resource "aws_cloudwatch_metric_alarm" "watcher_scan_lag" {
   alarm_name          = "${local.name}-watcher-scan-lag"
-  namespace           = "Oxide/Resolver"
-  metric_name         = "WatcherScanLagBlocks"
+  namespace           = "Oxide"
+  metric_name         = "oxide.resolver.scan.lag"
   statistic           = "Maximum"
   period              = 60
   evaluation_periods  = 3
   threshold           = var.watcher_scan_lag_alarm_blocks
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "breaching"
-  dimensions          = { Environment = var.environment }
+  dimensions          = local.watcher_dimensions
   alarm_actions       = local.alarm_actions
-}
-resource "aws_cloudwatch_log_metric_filter" "broadcast_failures" {
-  name           = "${local.name}-broadcast-failures"
-  log_group_name = aws_cloudwatch_log_group.watcher.name
-  pattern        = "\"processing failed for sipa\""
-  metric_transformation {
-    name      = "BroadcastFailures"
-    namespace = "Oxide/Resolver"
-    value     = "1"
-  }
+  ok_actions          = local.alarm_actions
 }
 resource "aws_cloudwatch_metric_alarm" "broadcast_failures" {
   alarm_name          = "${local.name}-broadcast-failures"
-  namespace           = "Oxide/Resolver"
-  metric_name         = "BroadcastFailures"
+  namespace           = "Oxide"
+  metric_name         = "oxide.resolver.broadcast.count"
   statistic           = "Sum"
   period              = 300
   evaluation_periods  = 1
   threshold           = 0
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
+  dimensions          = merge(local.watcher_dimensions, { "oxide.resolver.broadcast_outcome" = "failed" })
   alarm_actions       = local.alarm_actions
+}
+resource "aws_cloudwatch_metric_alarm" "broadcast_unscreenable" {
+  alarm_name          = "${local.name}-broadcast-unscreenable"
+  namespace           = "Oxide"
+  metric_name         = "oxide.resolver.broadcast.count"
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  dimensions          = merge(local.watcher_dimensions, { "oxide.resolver.broadcast_outcome" = "unscreenable" })
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }

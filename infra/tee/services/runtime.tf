@@ -162,6 +162,7 @@ resource "aws_ecs_task_definition" "router" {
       { name = "OXIDE_ROUTER_IP_BUDGET_MB_PARAM", value = aws_ssm_parameter.ip_budget_mb.name },
       { name = "OXIDE_ROUTER_MAX_VIEW_AGE_MS", value = tostring(var.router_view_ms) },
       { name = "OTEL_RESOURCE_ATTRIBUTES", value = "service.version=${var.router_version}" },
+      { name = "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", value = local.platform.otel_metrics_endpoint_url },
     ]
     healthCheck = {
       command  = ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
@@ -205,6 +206,7 @@ resource "aws_ecs_task_definition" "registrar" {
       { name = "OXIDE_FLEET_DRAIN_MS", value = tostring(var.drain_ms) },
       { name = "OXIDE_FLEET_ROUTER_VIEW_MS", value = tostring(var.router_view_ms) },
       { name = "OXIDE_FLEET_VERSION", value = var.registrar_version },
+      { name = "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", value = local.platform.otel_metrics_endpoint_url },
     ]
     secrets = [
       { name = "L1_RPC_URL", valueFrom = data.aws_secretsmanager_secret.shared["l1-rpc-url"].arn },

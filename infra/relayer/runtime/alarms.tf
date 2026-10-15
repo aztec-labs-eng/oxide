@@ -33,9 +33,9 @@ resource "aws_cloudwatch_metric_alarm" "healthy" {
 }
 resource "aws_cloudwatch_metric_alarm" "cursor_age" {
   alarm_name          = "${local.name}-cursor-stale"
-  namespace           = "Oxide/Relayer"
-  metric_name         = "CursorAgeSeconds"
-  dimensions          = local.dimensions
+  namespace           = "Oxide"
+  metric_name         = "oxide.relayer.watcher.age"
+  dimensions          = { "service.name" = "oxide-relayer", "deployment.environment.name" = var.environment, "oxide.relayer.stream" = "l1_operation_broadcaster" }
   statistic           = "Maximum"
   period              = 60
   evaluation_periods  = 3

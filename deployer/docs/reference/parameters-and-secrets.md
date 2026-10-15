@@ -28,6 +28,7 @@ secret    oxide/<environment>/shared/<secret-name>
 | `RELAYER_ALLOW_UNPROFITABLE` | setting | you, optional | Test environments only |
 | `L1_RPC_URL` | secret | you | L1 RPC |
 | `L1_VERIFICATION_RPC_URL` | secret | you | Second L1 RPC for verification |
+| `L1_METRICS_RPC_URL` | secret | you | L1 RPC for the L1 observer |
 | `AZTEC_NODE_API_KEY` | secret | you | Aztec node API key |
 | `L1_DEPLOYER_PRIVATE_KEY` | secret | seeder | Signs contract deployments |
 | `L2_DEPLOYER_SECRET` | secret | seeder | Deploys L2 tokens and broadcasters |
@@ -35,6 +36,7 @@ secret    oxide/<environment>/shared/<secret-name>
 | `NAME_OWNER_KEYSTORE` | secret | seeder, optional | Names owner keystore |
 | `BRIDGE_CLAIM_FPC_PASSWORD` | secret | seeder | ClaimFPC password |
 | `OPERATIONS_FUNDER_PRIVATE_KEY` | secret | seeder | Tops up unit keys |
+| `ALERTS_ONCALL_SNS_URL` | secret | you, optional | Grafana OnCall integration that receives the alerts topic |
 | `RELEASE_BUCKET`, `*_STATE_BUCKET`, `*_ECR_REPOSITORY`, `ALERTS_TOPIC_ARN`, `RELEASES_KMS_KEY_ARN` | setting | root Terraform | Root outputs |
 
 ## Units

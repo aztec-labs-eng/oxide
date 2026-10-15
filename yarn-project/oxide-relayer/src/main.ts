@@ -304,9 +304,9 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     await waitForShutdown(opts.shutdownSignal);
   } finally {
     await manifestRefresher?.stop();
-    await Promise.allSettled(historicalSupervisors.map(supervisor => supervisor.stop()));
-    await Promise.allSettled(currentServices.map(service => service.stop()));
-    await Promise.allSettled([l1TxQueue.stop()]);
+    // Stop the L1 tx queue together with the workers. A worker run can wait on a queue hold that only the queue stop
+    // ends.
+    await Promise.allSettled([...historicalSupervisors, ...currentServices, l1TxQueue].map(service => service.stop()));
     // stop() with a timeout so shutdown does not hang if the exporter stalls.
     await Promise.allSettled([
       Promise.race([

@@ -194,7 +194,6 @@ export type RelayerHost = {
   manifest_url: string;
   rollup_version: string;
   policy: Config['policy'];
-  cursor_age_alarm_seconds?: unknown;
 };
 
 // Requires the relayer host to run the recorded image against the recorded Portal and report fresh health metrics.
@@ -203,7 +202,7 @@ export async function requireRelayerRunning(
   config: RelayerHost,
   foundation: Json,
   runtime: Json,
-): Promise<{ instance: string; group: string; age: number; portals: string[] }> {
+): Promise<{ instance: string; group: string; portals: string[] }> {
   const instance = field(runtime.instance_id, 'instance ID', instancePattern);
   const image = field(runtime.image_uri, 'image URI', /^[A-Za-z0-9./_:@-]+$/);
   const group = field(foundation.log_group_name, 'log group');
@@ -220,19 +219,13 @@ export async function requireRelayerRunning(
     'date -d "$(systemctl show -p ActiveEnterTimestamp --value oxide-relayer.service)" +%s%3N']);
   field(running.trim().split('\n').at(-1), 'service start time', /^[0-9]{13}$/);
   const start = new Date(Date.now() - 120_000).toISOString();
-  const maxAge = typeof config.cursor_age_alarm_seconds === 'number' ? config.cursor_age_alarm_seconds : 600;
   let healthy: number | undefined;
-  let age: number | undefined;
   for (let attempt = 0; attempt < 24; attempt++) {
     healthy = metric(config, instance, 'RelayerHealthy', 'Minimum', start);
-    age = metric(config, instance, 'CursorAgeSeconds', 'Maximum', start);
-    if (healthy === 1 && age !== undefined && age >= 0 && age < maxAge) break;
+    if (healthy === 1) break;
     await sleep(10_000);
   }
-  requireValue(
-    healthy === 1 && age !== undefined && age >= 0 && age < maxAge,
-    'relayer health/cursor metrics are not ready',
-  );
+  requireValue(healthy === 1, 'relayer health metric is not ready');
   let streams = 0;
   for (let attempt = 0; attempt < 12; attempt++) {
     const logs = aws(config, ['logs', 'describe-log-streams', '--log-group-name', group]);
@@ -241,20 +234,20 @@ export async function requireRelayerRunning(
     await sleep(10_000);
   }
   requireValue(streams > 0, 'relayer has not written a CloudWatch log stream');
-  // Per-worker behaviour is left to the probe metrics above and to the app entry's funded-deposit smoke; the
+  // Per-worker behaviour is left to the cursor-stale alarm and to the app entry's funded-deposit smoke; the
   // receipt records the Portals the policy selected at verification, which the composer reads as its snapshot.
   const portals = await selectedPortals(config as Config);
-  return { instance, group, age, portals };
+  return { instance, group, portals };
 }
 
 export async function checkRelayer(args: string[]): Promise<string[]> {
   const ctx = context(args, 'relayer_check CONFIG_JSON OUT_DIR');
   state(ctx, 'both');
-  const { age, portals } = await requireRelayerRunning(
+  const { portals } = await requireRelayerRunning(
     ctx.config,
     outputValues(outputs(ctx, 'foundation')),
     outputValues(outputs(ctx, 'runtime')),
   );
-  console.error('Relayer ' + ctx.config.relayer_id + ' passed readiness checks (cursor age ' + age + 's)');
+  console.error('Relayer ' + ctx.config.relayer_id + ' passed readiness checks');
   return portals;
 }

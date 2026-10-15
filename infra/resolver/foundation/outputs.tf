@@ -7,6 +7,7 @@ output "service_subnet_ids" { value = local.network.service_subnet_ids }
 output "data_subnet_ids" { value = local.network.data_subnet_ids }
 output "gateway_security_group_id" { value = aws_security_group.gateway.id }
 output "watcher_security_group_id" { value = aws_security_group.watcher.id }
+output "otel_metrics_endpoint_url" { value = data.aws_ssm_parameter.otel_collector_endpoint.insecure_value }
 output "proxy_security_group_id" { value = aws_security_group.proxy.id }
 output "repository_url" { value = data.aws_ecr_repository.resolver.repository_url }
 output "repository_arn" { value = data.aws_ecr_repository.resolver.arn }
@@ -69,6 +70,7 @@ output "foundation_alarm_names" {
     aws_cloudwatch_metric_alarm.watcher_health.alarm_name,
     aws_cloudwatch_metric_alarm.watcher_age.alarm_name,
     aws_cloudwatch_metric_alarm.watcher_scan_lag.alarm_name,
-    aws_cloudwatch_metric_alarm.broadcast_failures.alarm_name
+    aws_cloudwatch_metric_alarm.broadcast_failures.alarm_name,
+    aws_cloudwatch_metric_alarm.broadcast_unscreenable.alarm_name
   ]
 }

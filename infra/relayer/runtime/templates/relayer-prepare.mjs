@@ -95,6 +95,7 @@ export function prepare({
   if (payoutTokens) lines.push(envLine('OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS', payoutTokens));
   if (excludePortals) lines.push(envLine('OXIDE_RELAYER_EXCLUDE_PORTALS', excludePortals));
   if (release.allow_unprofitable) lines.push(envLine('OXIDE_RELAYER_ALLOW_UNPROFITABLE', 'true'));
+  if (release.otel_metrics_endpoint) lines.push(envLine('OTEL_EXPORTER_OTLP_METRICS_ENDPOINT', release.otel_metrics_endpoint));
   lines.push(envLine('AZTEC_NODE_API_KEY', secret(run, secrets['aztec-node-api-key'], region)));
   mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
   atomicWrite(`${runtimeDir}/runtime.env`, lines.join(''));

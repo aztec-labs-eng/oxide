@@ -4,8 +4,8 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { readFile } from 'node:fs/promises';
 
 /**
- * Reader for the published `<deployment-env>.v4.json` deployment env manifest
- * (shape: scripts/src/generated/deployment-env-manifest.schema.json). The relayer pins one entry by portal and
+ * Reader for the published schema v4 `v<major>/<deployment-env>/releases.json` deployment env manifest
+ * (writer: deployer/src/composer/publish_deployment_manifest.ts). The relayer pins one entry by portal and
  * watches the other L1-operation entries on the same rollup version, minus the entries its policy skips.
  */
 
