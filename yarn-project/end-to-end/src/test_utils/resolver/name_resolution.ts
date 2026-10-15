@@ -3,8 +3,10 @@ import { toBufferBE } from '@aztec-labs/foundation/bigint-buffer';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
 import {
+  DEFAULT_FORWARDING_TABLE_INTENTS,
   type UserRecordArg,
   claimName,
+  deployForwardingTable,
   deployMockPortal,
   deployNameRegistryStack,
   deployResolverVerifierAndZkTranscriptLib,
@@ -62,6 +64,8 @@ export const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view ret
 export type ResolverStack = {
   verifierAddress: Address;
   portalAddress: Address;
+  /** The table that lists the portal's underlying at the portal. The factory approves it. */
+  forwardingTableAddress: Address;
   nameRegistryAddress: Address;
   accountMetadataRegistryAddress: Address;
   sipaFactoryAddress: Address;
@@ -72,21 +76,24 @@ export type ResolverStack = {
 };
 
 /** The underlying a {@link deployMockPortal} portal reports. Resolution-only e2e never sweeps, so no token is
- *  deployed for it; the implementations only read the address at construction. */
+ *  deployed for it; the forwarding table only compares the address with the portal's underlying. */
 export const MOCK_PORTAL_UNDERLYING = `0x${'ee'.repeat(20)}` as Address;
 
-/** Deploys the resolver verifier, a mock portal, the name-resolution stack
- * (SIPAFactory + NameRegistry + AccountMetadataRegistry + wired SIPAResolver), and the portal's intent
- * implementations, blessed on the factory. */
+/** Deploys the resolver verifier, a mock portal of `underlying`, the name-resolution stack
+ * (SIPAFactory + NameRegistry + AccountMetadataRegistry + wired SIPAResolver), a forwarding table that lists the
+ * portal, and the intent implementations. The factory blesses the implementations and approves the table. */
 export async function deployResolverStack(params: {
   deployerWallet: WalletClient;
   publicClient: PublicClient;
   deployer: PrivateKeyAccount;
   domainOwner: PrivateKeyAccount;
+  /** The token the portal holds. Defaults to {@link MOCK_PORTAL_UNDERLYING}. */
+  underlying?: Address;
 }): Promise<ResolverStack> {
-  const { deployerWallet, publicClient, domainOwner } = params;
+  const { deployerWallet, publicClient, deployer, domainOwner } = params;
+  const underlying = params.underlying ?? MOCK_PORTAL_UNDERLYING;
   const { verifier: verifierAddress } = await deployResolverVerifierAndZkTranscriptLib(deployerWallet, publicClient);
-  const portalAddress = await deployMockPortal(deployerWallet, publicClient, MOCK_PORTAL_UNDERLYING, ROLLUP_VERSION);
+  const portalAddress = await deployMockPortal(deployerWallet, publicClient, underlying, ROLLUP_VERSION);
   // Resolution-only e2e: registration-by-deposit is not exercised, so no real RegistrationController is deployed —
   // `registerResolverOperatorAndUser` blesses the deployer EOA as a stand-in controller instead.
   const { nameRegistry, accountMetadataRegistry, sipaFactory, sipaResolver } = await deployNameRegistryStack(
@@ -95,14 +102,21 @@ export async function deployResolverStack(params: {
     verifierAddress,
     domainOwner.address,
   );
+  const forwardingTableAddress = await deployForwardingTable(deployerWallet, publicClient, {
+    owner: deployer.address,
+    rollupVersion: ROLLUP_VERSION,
+    beneficiary: deployer.address,
+    rows: [{ token: underlying, portal: portalAddress, intents: DEFAULT_FORWARDING_TABLE_INTENTS }],
+  });
   const { depositSIPAImplementation } = await deploySIPAImplementations(deployerWallet, publicClient, {
     sipaFactory,
-    portal: portalAddress,
+    forwardingTable: forwardingTableAddress,
     nameRegistry,
   });
   return {
     verifierAddress,
     portalAddress,
+    forwardingTableAddress,
     nameRegistryAddress: nameRegistry,
     accountMetadataRegistryAddress: accountMetadataRegistry,
     sipaFactoryAddress: sipaFactory,
@@ -123,7 +137,7 @@ export async function registerResolverOperatorAndUser(params: {
   user: PrivateKeyAccount;
   nameRegistryAddress: Address;
   accountMetadataRegistryAddress: Address;
-  portalAddress: Address;
+  forwardingTableAddress: Address;
   resolverUrl: string;
 }): Promise<void> {
   const { deployerWallet, publicClient, deployer, domainOwner, user, nameRegistryAddress } = params;
@@ -133,7 +147,7 @@ export async function registerResolverOperatorAndUser(params: {
     publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
     l2Address: RESOLVER_OPERATOR_L2_ADDRESS.toString() as Hex,
     url: params.resolverUrl,
-    oxidePortal: params.portalAddress,
+    forwardingTable: params.forwardingTableAddress,
   });
 
   const record: UserRecordArg = {

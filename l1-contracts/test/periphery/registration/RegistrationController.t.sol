@@ -52,6 +52,7 @@ contract RegistrationControllerTest is RegistrationTestBase {
 
   function test_wrongFeeTokenReverts() external {
     TestERC20 other = new TestERC20("Other", "OTH", address(this));
+    _listInTable(address(other));
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployRegistrationSIPA(registrationData);
     other.mint(address(sipa), DEPOSIT);

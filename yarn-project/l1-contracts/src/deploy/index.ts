@@ -27,10 +27,17 @@ export { deployNamePortal } from './deploy_name_portal.js';
 export { deployResolverVerifierAndZkTranscriptLib } from './deploy_resolver_verifier.js';
 export { deploySIPAFactory } from './deploy_sipa_factory.js';
 export {
+  DEFAULT_FORWARDING_TABLE_INTENTS,
   DEPOSIT_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
   METADATA_UPDATE_SWEEP_FEE,
+  type ForwardingTableInitialRow,
+  type ForwardingTableIntentFees,
+  deployForwardingTable,
+} from './deploy_forwarding_table.js';
+export {
   type SIPAImplementations,
+  blessForwardingTable,
   blessSIPAImplementation,
   deployDepositSIPA,
   deployRegistrationSIPA,

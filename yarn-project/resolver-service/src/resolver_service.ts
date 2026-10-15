@@ -58,8 +58,7 @@ export class ResolverService {
     const broadcaster = new SipaBroadcaster(sipaBroadcaster, {
       publicClient,
       sipaFactory: config.sipaFactoryAddress,
-      depositSIPAImplementationFor: portal =>
-        depositImplementation(publicClient, config.sipaFactoryAddress.toString(), portal),
+      depositSIPAImplementationFor: () => depositImplementation(publicClient, config.sipaFactoryAddress.toString()),
     });
     const node = createNodeClient({ url: sipaBroadcaster.aztecNodeUrl, apiKey: sipaBroadcaster.aztecNodeApiKey });
 
@@ -146,27 +145,15 @@ export class ResolverService {
   }
 }
 
-/** The deposit implementation serving `portal`, memoized per process. The factory writes a portal's pointer once,
- *  so the cache can never go stale against it. A portal with none blessed yet has no address a sweep can reach, so
- *  this refuses rather than broadcasting against the zero address. */
-const depositImplementations = new Map<string, EthAddress>();
-async function depositImplementation(
-  publicClient: PublicClient,
-  sipaFactory: Address,
-  portal: EthAddress,
-): Promise<EthAddress> {
-  const portalKey = portal.toString().toLowerCase() as Address;
-  const key = `${sipaFactory}:${portalKey}`;
-  const cached = depositImplementations.get(key);
-  if (cached) {
-    return cached;
-  }
+/** The deposit implementation that the factory uses now. Not memoized, because the factory owner can point the deposit
+ *  intent to a new implementation. When the factory has none, no sweep can reach the address, so this refuses rather
+ *  than broadcasting against the zero address. */
+async function depositImplementation(publicClient: PublicClient, sipaFactory: Address): Promise<EthAddress> {
   const implementation = EthAddress.fromString(
-    await readSIPAImplementation(publicClient, sipaFactory, portalKey, SipaIntent.Deposit),
+    await readSIPAImplementation(publicClient, sipaFactory, SipaIntent.Deposit),
   );
   if (implementation.isZero()) {
-    throw new Error(`SIPAFactory ${sipaFactory} has no deposit implementation blessed for portal ${portalKey}`);
+    throw new Error(`SIPAFactory ${sipaFactory} has no deposit implementation blessed`);
   }
-  depositImplementations.set(key, implementation);
   return implementation;
 }

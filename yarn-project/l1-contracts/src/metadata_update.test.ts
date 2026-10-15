@@ -55,6 +55,7 @@ function metadataUpdateOperation(signature: Hex) {
         recoveryCommitment: toHex(1n, { size: 32 }),
         rollupVersion: INTENT.rollupVersion,
         resweepable: false,
+        forwardingTable: REGISTRY,
       },
       sweepArgs: { token: OWNER, relayer: NAME_REGISTRY, intentData, proofs },
       depositSubsidy: REGISTRY,

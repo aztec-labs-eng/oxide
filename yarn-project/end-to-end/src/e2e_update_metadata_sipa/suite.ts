@@ -145,7 +145,7 @@ export function describeMetadataMigration(
               functionName: 'sweep',
               args: sweep,
             }),
-          ).rejects.toThrow(/SIPA__SweepBelowDepositFee/);
+          ).rejects.toThrow(/SIPA__SweepBelowCharges/);
 
           logger.info('Sending the underfunded sweep on L1');
           const gas = 5_000_000n;

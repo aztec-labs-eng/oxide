@@ -66,14 +66,11 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   const sweepFromBlock = head > lookback ? head - lookback : 0n;
 
   // A received deposit's intent is the recipient commitment alone; the SIPA address commits to its keccak. The
-  // implementation is the one the operator's pool is pointed at — the same one the resolution derived against,
-  // because a pool's pointer is written once.
-  const implementation = await readSIPAImplementation(
-    publicClient,
-    sipaFactory,
-    resolverOperator.oxidePortal,
-    SipaIntent.Deposit,
-  );
+  // implementation is the deposit implementation that the factory uses now. A resolution from before a new pointing
+  // derived against the earlier implementation, so this does not find its SIPA. The table is the operator's forwarding
+  // table.
+  const { forwardingTable } = resolverOperator;
+  const implementation = await readSIPAImplementation(publicClient, sipaFactory, SipaIntent.Deposit);
   let recorded = 0;
   for (const event of events) {
     const recipientCommitment = await computeRecipientCommitment(event.sharedSecretSalt, recipient);
@@ -88,6 +85,7 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
       recoveryCommitment.toString() as Hex,
       rollupVersion,
       event.resweepable,
+      forwardingTable,
     );
 
     const sweeps = await getSipaSweeps(publicClient, sipa, sweepFromBlock);

@@ -283,4 +283,39 @@ const PG_URL = process.env.OXIDE_TEST_PG_URL;
       );
     },
   });
+
+  it('keeps a resolution written before the forwarding table, and writes new ones with the table', async () => {
+    const schema = 'oxide_forwarding_table_migration';
+    await pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+    await pool.query(`CREATE SCHEMA ${schema}`);
+    await pool.query(`
+      CREATE TABLE ${schema}.resolutions (
+        sipa TEXT PRIMARY KEY,
+        recipient_commitment TEXT NOT NULL,
+        shared_secret_salt TEXT NOT NULL,
+        recovery_commitment TEXT NOT NULL,
+        recipient_l2_address TEXT NOT NULL,
+        rollup_version BIGINT NOT NULL,
+        portal TEXT NOT NULL,
+        day INTEGER NOT NULL,
+        nonce INTEGER NOT NULL,
+        sipa_state TEXT NOT NULL,
+        broadcast_tx_hash TEXT
+      )`);
+    await pool.query(
+      `INSERT INTO ${schema}.resolutions VALUES ($1, '0x', '0x', '0x', '0x', 1, $2, 1, 0, 'funded', NULL)`,
+      [SIPA_A.toString(), EthAddress.random().toString()],
+    );
+
+    const store = await PgResolverStore.open(PG_URL!, { poolMax: 2, schema });
+    try {
+      expect((await store.getResolution(SIPA_A))?.forwardingTable).toBeUndefined();
+      const table = EthAddress.random();
+      await store.putResolution(record(SIPA_B, { forwardingTable: table }));
+      expect((await store.getResolution(SIPA_B))?.forwardingTable).toEqual(table);
+    } finally {
+      await store.close();
+      await pool.query(`DROP SCHEMA ${schema} CASCADE`);
+    }
+  });
 });

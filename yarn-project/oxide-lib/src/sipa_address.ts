@@ -10,6 +10,8 @@ export interface SipaAddressInputs {
   recoveryCommitment: Fr;
   rollupVersion: bigint;
   resweepable: boolean;
+  /** The forwarding table in the clone args. Absent for a SIPA of a factory before the forwarding table. */
+  forwardingTable?: EthAddress;
 }
 
 export function computeSIPAAddress(inputs: SipaAddressInputs): EthAddress {
@@ -24,6 +26,7 @@ export function computeSIPAAddress(inputs: SipaAddressInputs): EthAddress {
     inputs.recoveryCommitment.toBuffer(),
     toBufferBE(inputs.rollupVersion, 32),
     toBufferBE(inputs.resweepable ? 1n : 0n, 32),
+    ...(inputs.forwardingTable ? [inputs.forwardingTable.toBuffer32()] : []),
   ]);
   const runtimeLength = args.length + 0x2d;
   const initCode = Buffer.concat([

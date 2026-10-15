@@ -51,30 +51,20 @@ export type GatewayDeps = {
    * the response is sent, so a later flush may not run. Leave false for long-lived `all` mode, which exports on a timer.
    */
   flushAfterEachRequest: boolean;
-  /** Deposit SIPA implementations by portal, memoized. One per portal, and the factory writes a portal's pointer
-   *  once, so a memoized entry can never drift from what the on-chain resolver reads live. */
-  depositSIPAImplementations?: Map<string, Address>;
 };
 
-/** The deposit implementation serving `portal`, memoized. Zero means the portal has no implementation blessed
- *  yet — predicting against it would hand the payer an address no sweep can reach. */
-async function depositImplementation(deps: GatewayDeps, portal: Address): Promise<Address> {
-  const cache = (deps.depositSIPAImplementations ??= new Map());
-  const key = portal.toLowerCase();
-  const cached = cache.get(key);
-  if (cached) {
-    return cached;
-  }
+/** The deposit implementation that the on-chain resolver uses now. Read on each resolution, because the factory owner
+ *  can point the deposit intent to a new implementation. Zero means that the factory has no deposit implementation:
+ *  an address predicted from it would get no sweep. */
+async function depositImplementation(deps: GatewayDeps): Promise<Address> {
   const implementation = await readSIPAImplementation(
     deps.publicClient,
     deps.config.sipaFactoryAddress.toString(),
-    portal,
     SipaIntent.Deposit,
   );
   if (/^0x0{40}$/i.test(implementation)) {
-    throw new Error(`SIPAFactory has no deposit implementation blessed for portal ${portal}`);
+    throw new Error('SIPAFactory has no deposit implementation blessed');
   }
-  cache.set(key, implementation);
   return implementation;
 }
 
@@ -228,7 +218,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   );
   const [{ proof, publicInputs }, sipa] = await Promise.all([
     proofPromise,
-    depositImplementation(deps, resolverOperator.oxidePortal).then(implementation =>
+    depositImplementation(deps).then(implementation =>
       predictSIPA(
         publicClient,
         config.sipaFactoryAddress.toString(),
@@ -237,6 +227,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
         recoveryCommitment.toString(),
         user.rollupVersion,
         true, // CCIP resolutions always produce resweepable SIPAs.
+        resolverOperator.forwardingTable,
       ),
     ),
   ]);
@@ -248,7 +239,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
       recoveryCommitment: recoveryCommitment.toString(),
       recipientL2Address: user.l2Address,
       rollupVersion: user.rollupVersion,
-      portal: EthAddress.fromString(resolverOperator.oxidePortal),
+      forwardingTable: EthAddress.fromString(resolverOperator.forwardingTable),
       sipa: EthAddress.fromString(sipa),
       day,
       nonce,

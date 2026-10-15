@@ -28,10 +28,12 @@ library Errors {
   error RegistrationRouter__ZeroAmount();
   error RegistrationRouter__ZeroNameRegistry();
   error RegistrationSIPA__ZeroNameRegistry();
-  error RegistrationRouter__NoImplementationForPortal(address portal);
+  error RegistrationSIPA__BalanceBelowBeneficiaryFee(uint256 balance, uint256 beneficiaryFee);
+  error RegistrationRouter__TableNotApproved(address table);
+  error RegistrationRouter__NoRegistrationImplementation();
 
   error SIPAFactory__ZeroImplementation();
-  error SIPAFactory__PortalIntentAlreadyPointed(address portal, uint8 intent, address implementation);
+  error SIPAFactory__ZeroTable();
   error SIPAFactory__RecoveryCommitmentTooLarge(bytes32 recoveryCommitment);
 
   error ForwardingTable__ZeroPortal();
@@ -46,7 +48,8 @@ library Errors {
   error ForwardingTable__RollupVersionMismatch(uint256 portalVersion, uint256 tableVersion);
 
   error Resolver__UnsupportedResolverFunction(bytes4 selector);
-  error Resolver__NoImplementationForPortal(address portal);
+  error Resolver__TableNotApproved(address table);
+  error Resolver__NoDepositImplementation();
   error Resolver__MalformedResolveData();
   error Resolver__RollupVersionMismatch(uint256 resolverOperatorVersion, uint256 userVersion);
   error Resolver__InvalidProof();
@@ -75,7 +78,7 @@ library Errors {
   error AccountMetadataRegistry__ResolverOperatorNotFound(address resolverOperator);
   error AccountMetadataRegistry__InvalidPublicKey();
   error AccountMetadataRegistry__EmptyResolverOperatorURL();
-  error AccountMetadataRegistry__EmptyOxidePortal();
+  error AccountMetadataRegistry__EmptyForwardingTable();
   error AccountMetadataRegistry__EmptyResolverOperatorL2Address();
 
   error RegistrationController__ZeroNameRegistry();
@@ -106,8 +109,6 @@ library Errors {
 
   error SIPA__EmptyBalance();
   error SIPA__RollupVersionMismatch();
-  error SIPA__ZeroPortal();
-  error SIPA__ZeroDepositFee();
   error SIPA__NonceAlreadyUsed();
   error SIPA__InvalidSignature();
   error SIPA__RecoveryCommitmentMismatch();
@@ -115,15 +116,15 @@ library Errors {
   error SIPA__NotClone();
   error SIPA__AlreadySwept();
   error SIPA__IntentDataMismatch();
-  error SIPA__FeeBelowDepositFee(uint256 fee, uint256 depositFee);
-  error SIPA__SweepBelowDepositFee(uint256 balance, uint256 depositFee);
-  error SIPA__TokenNotPortalUnderlying(address token);
+  error SIPA__FeeBelowSweepTip(uint256 fee, uint256 sweepTip);
+  error SIPA__SweepBelowCharges(uint256 balance, uint256 charges);
 
   error DepositSubsidy__NotASIPA(address sipa);
   error DepositSubsidy__SIPABoundToAnotherPortal(address sipa);
   error DepositSubsidy__FeedWithoutCode();
   error DepositSubsidy__ProfitAboveFeeFloor(uint128 approximateMinProfit, uint128 minFee);
   error DepositSubsidy__NoImplementationForIntent(uint8 intent);
+  error DepositSubsidy__TableNotApproved(address table);
 
   error PlainWithdrawalSubsidy__UnauthorizedExecutor();
   error PlainWithdrawalSubsidy__ZeroTipRecipient();

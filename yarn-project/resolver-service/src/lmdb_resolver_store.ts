@@ -9,24 +9,28 @@ import type { Hex } from 'viem';
 
 import { EXPIRATION_TIME_DAYS, type ResolutionRecord, type ResolverStore, SIPAState } from './resolver_store.js';
 
-type StoredResolutionRecord = Omit<ResolutionRecord, 'sipa' | 'portal'> & {
+/** A record written before the forwarding table has `portal` and no `forwardingTable`. */
+type StoredResolutionRecord = Omit<ResolutionRecord, 'sipa' | 'forwardingTable'> & {
   sipa: string;
-  portal: string;
+  forwardingTable?: string;
+  portal?: string;
 };
 
 function resolutionFromStored(stored: StoredResolutionRecord): ResolutionRecord {
+  const { portal: _portal, forwardingTable, ...rest } = stored;
   return {
-    ...stored,
+    ...rest,
     sipa: EthAddress.fromString(stored.sipa),
-    portal: EthAddress.fromString(stored.portal),
+    ...(forwardingTable === undefined ? {} : { forwardingTable: EthAddress.fromString(forwardingTable) }),
   };
 }
 
 function resolutionToStored(record: ResolutionRecord): StoredResolutionRecord {
+  const { forwardingTable, ...rest } = record;
   return {
-    ...record,
+    ...rest,
     sipa: record.sipa.toString(),
-    portal: record.portal.toString(),
+    ...(forwardingTable === undefined ? {} : { forwardingTable: forwardingTable.toString() }),
   };
 }
 

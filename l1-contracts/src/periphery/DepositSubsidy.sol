@@ -11,6 +11,7 @@ import {Math} from "@oz/utils/math/Math.sol";
 import {ISIPA} from "./interfaces/ISIPA.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
+import {IForwardingTable} from "./interfaces/IForwardingTable.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {USDC, USDT} from "./ThreePoolLib.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
@@ -49,14 +50,14 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
 
   uint256 public constant REFUND_ALLOWANCE = 60_000;
 
-  uint256 public constant SWEEP_GAS_DEPOSIT_CEILING = 260_000;
+  uint256 public constant SWEEP_GAS_DEPOSIT_CEILING = 270_000;
   uint256 public constant SWEEP_GAS_REGISTRATION_CEILING = 810_000;
-  uint256 public constant SWEEP_GAS_METADATA_UPDATE_CEILING = 600_000;
+  uint256 public constant SWEEP_GAS_METADATA_UPDATE_CEILING = 610_000;
 
   uint256 public constant SWEEP_GAS_SWAP_USDC_HOP = 126_000;
   uint256 public constant SWEEP_GAS_SWAP_USDT_HOP = 129_000;
 
-  uint256 public constant SWEEP_GAS_DEPLOY_ALLOWANCE = 78_000;
+  uint256 public constant SWEEP_GAS_DEPLOY_ALLOWANCE = 84_000;
 
   Config public $depositConfig;
 
@@ -100,6 +101,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
   }
 
   function deployAndSweepForSubsidy(
+    IForwardingTable _table,
     SIPABase.Intent _intent,
     bytes32 _recoveryCommitment,
     bool _resweepable,
@@ -110,7 +112,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
   ) external nonReentrant returns (uint256 subsidy) {
     uint256 startGas = gasleft();
     (address sipa, bool deployed) =
-      _deploySIPAIfAbsent(_intent, keccak256(_intentData), _recoveryCommitment, _resweepable);
+      _deploySIPAIfAbsent(_table, _intent, keccak256(_intentData), _recoveryCommitment, _resweepable);
     subsidy = _sweepForSubsidy(ISIPA(sipa), _token, _relayer, _intentData, _proofs, startGas, deployed);
   }
 
@@ -136,9 +138,9 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
   ) internal returns (uint256 subsidy) {
     SIPABase.Intent intent = SIPA_FACTORY.sipaIntentOf(address(_sipa));
     require(intent != SIPABase.Intent.None, Errors.DepositSubsidy__NotASIPA(address(_sipa)));
-    require(address(_sipa.portal()) == PORTAL, Errors.DepositSubsidy__SIPABoundToAnotherPortal(address(_sipa)));
+    (IOxidePortal portal, uint256 fee,) = _sipa.route(address(TOKEN));
+    require(address(portal) == PORTAL, Errors.DepositSubsidy__SIPABoundToAnotherPortal(address(_sipa)));
 
-    uint256 fee = _sipa.depositFee();
     uint256 credited = _sweepAndMeasureCredit(_sipa, _token, _relayer, _intentData, _proofs);
     uint256 sweepGas = credited >= $depositConfig.minCreditedAmount
       ? _pricedSweepGas(intent, _token, _deployed, _startGas - gasleft())
@@ -151,19 +153,22 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
   }
 
   function _deploySIPAIfAbsent(
+    IForwardingTable _table,
     SIPABase.Intent _intent,
     bytes32 _intentHash,
     bytes32 _recoveryCommitment,
     bool _resweepable
   ) internal returns (address sipa, bool deployed) {
-    address implementation = SIPA_FACTORY.implementationFor(PORTAL, _intent);
+    require(SIPA_FACTORY.approvedTable(address(_table)), Errors.DepositSubsidy__TableNotApproved(address(_table)));
+    address implementation = SIPA_FACTORY.implementationFor(_intent);
     require(implementation != address(0), Errors.DepositSubsidy__NoImplementationForIntent(uint8(_intent)));
 
-    sipa = SIPA_FACTORY.predictSIPA(implementation, _intentHash, _recoveryCommitment, ROLLUP_VERSION, _resweepable);
+    sipa =
+      SIPA_FACTORY.predictSIPA(implementation, _intentHash, _recoveryCommitment, ROLLUP_VERSION, _resweepable, _table);
 
     deployed = sipa.code.length == 0;
     if (deployed) {
-      SIPA_FACTORY.deploySIPA(implementation, _intentHash, _recoveryCommitment, ROLLUP_VERSION, _resweepable);
+      SIPA_FACTORY.deploySIPA(implementation, _intentHash, _recoveryCommitment, ROLLUP_VERSION, _resweepable, _table);
     }
   }
 

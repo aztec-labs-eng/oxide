@@ -5,6 +5,7 @@ import { AccountMetadataRegistryAbi, NameRegistryAbi, deploySIPAImplementations 
 
 import type { Address, PublicClient } from 'viem';
 
+import { deployTestForwardingTable } from './deposit/forwarding_table.js';
 import { waitForL1 } from './l1/l1.js';
 
 // The registry only accepts on-curve public keys. Callers of this module never resolve a name, so the operator
@@ -17,7 +18,8 @@ const SECP256K1_G = {
 export interface DepositPeriphery {
   resolverOperator: EthAddress;
   accountMetadataRegistry: EthAddress;
-  /** The intent implementations serving `portal`'s rollup version, deployed against it and blessed. */
+  /** The table that lists `token` at `portal`. The factory approves it. */
+  forwardingTable: EthAddress;
   depositSIPAImplementation: EthAddress;
   registrationSIPAImplementation: EthAddress;
 }
@@ -28,17 +30,24 @@ export async function deployDepositPeriphery(
     nameRegistry: EthAddress;
     sipaFactory: EthAddress;
     portal: EthAddress;
+    token: Address;
+    rollupVersion: bigint;
     resolverUrl: string;
   },
 ): Promise<DepositPeriphery> {
-  // The portal reaches a SIPA as an implementation immutable, so the implementations are what puts it in the
-  // path — and they only sweep once blessed.
+  // A SIPA reaches the portal through the forwarding table in its args. It only sweeps after the factory blesses its
+  // implementation and approves that table.
+  const publicClient = l1Client as unknown as PublicClient;
+  const forwardingTable = await deployTestForwardingTable(l1Client, publicClient, {
+    rollupVersion: args.rollupVersion,
+    rows: [{ token: args.token, portal: args.portal.toString() as Address }],
+  });
   const { depositSIPAImplementation, registrationSIPAImplementation } = await deploySIPAImplementations(
     l1Client,
-    l1Client as unknown as PublicClient,
+    publicClient,
     {
       sipaFactory: args.sipaFactory.toString() as Address,
-      portal: args.portal.toString() as Address,
+      forwardingTable,
       nameRegistry: args.nameRegistry.toString() as Address,
     },
   );
@@ -60,7 +69,7 @@ export async function deployDepositPeriphery(
           publicKey: SECP256K1_G,
           l2Address: `0x${'11'.repeat(32)}`,
           url: args.resolverUrl,
-          oxidePortal: args.portal.toString() as Address,
+          forwardingTable,
         },
       ],
     }),
@@ -69,6 +78,7 @@ export async function deployDepositPeriphery(
   return {
     resolverOperator,
     accountMetadataRegistry: EthAddress.fromString(accountMetadataRegistry),
+    forwardingTable: EthAddress.fromString(forwardingTable),
     depositSIPAImplementation: EthAddress.fromString(depositSIPAImplementation),
     registrationSIPAImplementation: EthAddress.fromString(registrationSIPAImplementation),
   };

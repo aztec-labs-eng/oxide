@@ -27,7 +27,7 @@ type ResolutionRow = {
   recovery_commitment: string;
   recipient_l2_address: string;
   rollup_version: string;
-  portal: string;
+  forwarding_table: string | null;
   day: number;
   nonce: number;
   sipa_state: string;
@@ -41,7 +41,7 @@ function resolutionFromRow(row: ResolutionRow): ResolutionRecord {
     recoveryCommitment: row.recovery_commitment as Hex,
     recipientL2Address: row.recipient_l2_address as Hex,
     rollupVersion: BigInt(row.rollup_version),
-    portal: EthAddress.fromString(row.portal),
+    ...(row.forwarding_table === null ? {} : { forwardingTable: EthAddress.fromString(row.forwarding_table) }),
     sipa: EthAddress.fromString(row.sipa),
     day: row.day,
     nonce: row.nonce,
@@ -136,7 +136,8 @@ export class PgResolverStore implements ResolverStore {
         recovery_commitment TEXT NOT NULL,
         recipient_l2_address TEXT NOT NULL,
         rollup_version BIGINT NOT NULL,
-        portal TEXT NOT NULL,
+        portal TEXT,
+        forwarding_table TEXT,
         day INTEGER NOT NULL,
         nonce INTEGER NOT NULL,
         sipa_state TEXT NOT NULL CHECK (sipa_state IN ('unfunded', 'funded', 'broadcasted', 'blocked')),
@@ -155,6 +156,9 @@ export class PgResolverStore implements ResolverStore {
         ALTER TABLE ${this.#table('resolutions')} RENAME COLUMN deposit_pool TO portal;
       EXCEPTION WHEN undefined_column THEN NULL;
       END $$;
+      -- A record before the forwarding table names one portal. A newer record names the table and no portal.
+      ALTER TABLE ${this.#table('resolutions')} ALTER COLUMN portal DROP NOT NULL;
+      ALTER TABLE ${this.#table('resolutions')} ADD COLUMN IF NOT EXISTS forwarding_table TEXT;
       CREATE INDEX IF NOT EXISTS resolutions_sipa_state_day_idx ON ${this.#table('resolutions')} (sipa_state, day);
       CREATE TABLE IF NOT EXISTS ${this.#table('last_scanned_block')} (
         id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
@@ -194,15 +198,16 @@ export class PgResolverStore implements ResolverStore {
     await this.pool.query({
       text: `
         INSERT INTO ${this.#table('resolutions')} (sipa, recipient_commitment, shared_secret_salt, recovery_commitment, recipient_l2_address,
-          rollup_version, portal, day, nonce, sipa_state, broadcast_tx_hash)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'unfunded', NULL)
+          rollup_version, portal, forwarding_table, day, nonce, sipa_state, broadcast_tx_hash)
+        VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, $8, $9, 'unfunded', NULL)
         ON CONFLICT (sipa) DO UPDATE SET
           recipient_commitment = EXCLUDED.recipient_commitment,
           shared_secret_salt = EXCLUDED.shared_secret_salt,
           recovery_commitment = EXCLUDED.recovery_commitment,
           recipient_l2_address = EXCLUDED.recipient_l2_address,
           rollup_version = EXCLUDED.rollup_version,
-          portal = EXCLUDED.portal,
+          portal = NULL,
+          forwarding_table = EXCLUDED.forwarding_table,
           day = EXCLUDED.day,
           nonce = EXCLUDED.nonce,
           sipa_state = 'unfunded',
@@ -215,7 +220,7 @@ export class PgResolverStore implements ResolverStore {
         record.recoveryCommitment,
         record.recipientL2Address,
         record.rollupVersion.toString(),
-        record.portal.toString(),
+        record.forwardingTable?.toString() ?? null,
         record.day,
         record.nonce,
       ],

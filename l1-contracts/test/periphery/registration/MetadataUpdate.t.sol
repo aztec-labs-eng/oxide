@@ -6,7 +6,6 @@ import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {MetadataUpdateIntent} from "@periphery/interfaces/IAccountMetadataController.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
-import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
@@ -15,9 +14,7 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
 
 contract MetadataUpdateCaller is SIPABase {
-  constructor(IOxidePortal portal_) SIPABase(portal_, 1) {}
-
-  function INTENT() external pure override returns (Intent) {
+  function INTENT() public pure override returns (Intent) {
     return Intent.UpdateMetadata;
   }
 
@@ -39,9 +36,9 @@ contract MetadataUpdateTest is RegistrationTestBase {
     super.setUp();
     account = OxideAccount(payable(accountFactory.deploy(bootstrap)));
     destination = AccountMetadataRegistry(nameRegistry.accountMetadataRegistry());
-    updateImplementation = new MetadataUpdateCaller(IOxidePortal(address(portal)));
+    updateImplementation = new MetadataUpdateCaller();
     vm.prank(OWNER);
-    sipaFactory.bless(address(updateImplementation));
+    sipaFactory.blessImplementation(address(updateImplementation));
     vm.prank(address(registrationController));
     nameRegistry.claimName(
       NAME_HASH, defaultOwner, _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days)
@@ -65,7 +62,9 @@ contract MetadataUpdateTest is RegistrationTestBase {
 
   function _caller(bytes memory data, bool resweepable) internal returns (MetadataUpdateCaller) {
     return MetadataUpdateCaller(
-      sipaFactory.deploySIPA(address(updateImplementation), keccak256(data), regRecovery, ROLLUP_VERSION, resweepable)
+      sipaFactory.deploySIPA(
+        address(updateImplementation), keccak256(data), regRecovery, ROLLUP_VERSION, resweepable, forwardingTable
+      )
     );
   }
 
@@ -229,7 +228,9 @@ contract MetadataUpdateTest is RegistrationTestBase {
     MetadataUpdateIntent memory intent = _intent();
     bytes memory data = abi.encode(intent);
     MetadataUpdateCaller caller = MetadataUpdateCaller(
-      sipaFactory.deploySIPA(address(updateImplementation), keccak256(data), regRecovery, ROLLUP_VERSION + 1, false)
+      sipaFactory.deploySIPA(
+        address(updateImplementation), keccak256(data), regRecovery, ROLLUP_VERSION + 1, false, forwardingTable
+      )
     );
     bytes memory signature = _signature(data, address(caller));
     vm.expectRevert(Errors.SIPA__RollupVersionMismatch.selector);

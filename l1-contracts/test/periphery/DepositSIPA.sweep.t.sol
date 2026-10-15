@@ -2,33 +2,39 @@
 pragma solidity >=0.8.27;
 
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
-import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
+import {ForwardingTable} from "@periphery/ForwardingTable.sol";
+import {SIPABase} from "@periphery/SIPABase.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
+import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {OxidePortal} from "@core/OxidePortal.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {ForwardingTableFixture, DEPOSIT_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 
 contract DepositSIPASweepTest is OxidePortalBase {
   address internal relayer = makeAddr("relayer");
   bytes32 internal constant RECIPIENT_HASH = keccak256("recipient");
   uint256 internal constant DEPOSIT_AMOUNT = 100 ether;
+  uint128 internal constant BENEFICIARY_FEE = 1 ether;
   uint256 internal fee;
 
   function setUp() public override {
     super.setUp();
-    fee = DEPOSIT_FEE;
+    fee = DEPOSIT_SWEEP_TIP;
   }
 
-  function test_depositFeeIsFlatQuarterOfDai() external pure {
-    assertEq(DEPOSIT_FEE, 25e16);
+  function test_depositTipIsFlatQuarterOfDai() external pure {
+    assertEq(DEPOSIT_SWEEP_TIP, 25e16);
   }
 
-  function test_sweepPaysTheRelayerTheFeeAndBridgesTheRest() external {
+  function test_sweepPaysTheRelayerTheTipAndBridgesTheRest() external {
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
     uint256 portalBefore = underlying.balanceOf(address(portal));
@@ -38,22 +44,33 @@ contract DepositSIPASweepTest is OxidePortalBase {
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
     assertEq(underlying.balanceOf(relayer), fee);
     assertEq(underlying.balanceOf(address(sipa)), 0, "the SIPA must keep nothing");
-    assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
+    assertEq(underlying.balanceOf(TABLE_BENEFICIARY), 0, "a zero beneficiary fee pays the beneficiary nothing");
   }
 
-  function test_theFeeChargedIsTheFeeTheDepositSubsidyQuotes() external {
+  function test_theCloneReportsItsTableAndTheRowOfAToken() external {
+    DepositSIPA sipa = _sipa();
+
+    _setDepositRow(address(underlying), IOxidePortal(address(portal)), 1 ether);
+
+    assertEq(address(sipa.forwardingTable()), address(forwardingTable));
+    (IOxidePortal portal_, uint256 sweepTip, uint256 beneficiaryFee) = ISIPA(address(sipa)).route(address(underlying));
+    assertEq(address(portal_), address(portal));
+    assertEq(sweepTip, DEPOSIT_SWEEP_TIP);
+    assertEq(beneficiaryFee, 1 ether);
+  }
+
+  function test_theTipChargedIsTheTipTheCloneReports() external {
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
 
-    uint256 quoted = ISIPA(address(sipa)).depositFee();
-    assertEq(quoted, depositSIPAImplementation.DEPOSIT_FEE(), "the clone reports its implementation's fee");
+    (, uint256 quoted,) = ISIPA(address(sipa)).route(address(underlying));
 
     sipa.sweep(address(underlying), relayer, _depositIntent(), "");
 
     assertEq(underlying.balanceOf(relayer), quoted);
   }
 
-  function test_sweepPaysOnlyTheFeeWhateverDepositSubsidyIsNamed() external {
+  function test_sweepPaysOnlyTheTipWhateverDepositSubsidyIsNamed() external {
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
     address named = makeAddr("wellFundedDepositSubsidy");
@@ -67,7 +84,7 @@ contract DepositSIPASweepTest is OxidePortalBase {
     assertEq(underlying.balanceOf(named), 3 ether, "the named deposit subsidy is untouched");
   }
 
-  function test_bareSweepPaysTheFeeAndDrawsNoSubsidy() external {
+  function test_bareSweepPaysTheTipAndDrawsNoSubsidy() external {
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
     vm.fee(4e8);
@@ -81,38 +98,27 @@ contract DepositSIPASweepTest is OxidePortalBase {
     sipa.sweep(address(underlying), relayer, _depositIntent(), "");
 
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
-    assertEq(underlying.balanceOf(relayer), fee, "a bare sweep pays the fee and nothing more");
+    assertEq(underlying.balanceOf(relayer), fee, "a bare sweep pays the tip and nothing more");
     assertEq(underlying.balanceOf(address(sm)), 100 ether, "the budget is untouched");
   }
 
-  function test_sweepWithoutADepositSubsidyStillBridges() external {
-    DepositSIPA sipa = _sipa();
-    underlying.mint(address(sipa), DEPOSIT_AMOUNT);
-    uint256 portalBefore = underlying.balanceOf(address(portal));
-
-    sipa.sweep(address(underlying), relayer, _depositIntent(), "");
-
-    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
-    assertEq(underlying.balanceOf(relayer), fee);
-  }
-
-  function test_revertsWhenBalanceBelowFee() external {
+  function test_revertsWhenBalanceBelowTip() external {
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), fee - 1);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.SIPA__SweepBelowDepositFee.selector, fee - 1, fee));
+    vm.expectRevert(abi.encodeWithSelector(Errors.SIPA__SweepBelowCharges.selector, fee - 1, fee));
     sipa.sweep(address(underlying), relayer, _depositIntent(), "");
   }
 
-  function test_revertsWhenBalanceEqualsFee() external {
+  function test_revertsWhenBalanceEqualsTip() external {
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), fee);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.SIPA__SweepBelowDepositFee.selector, fee, fee));
+    vm.expectRevert(abi.encodeWithSelector(Errors.SIPA__SweepBelowCharges.selector, fee, fee));
     sipa.sweep(address(underlying), relayer, _depositIntent(), "");
   }
 
-  function test_aBalanceOneWeiAboveTheFeeBridgesOneWei() external {
+  function test_aBalanceOneWeiAboveTheTipBridgesOneWei() external {
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), fee + 1);
     uint256 portalBefore = underlying.balanceOf(address(portal));
@@ -123,37 +129,113 @@ contract DepositSIPASweepTest is OxidePortalBase {
     assertEq(underlying.balanceOf(relayer), fee);
   }
 
-  function test_anImplementationRefusesAZeroFee() external {
-    vm.expectRevert(Errors.SIPA__ZeroDepositFee.selector);
-    new DepositSIPA(IOxidePortal(address(portal)), 0);
+  function test_theBeneficiaryFeeGoesToTheTableBeneficiary() external {
+    _setDepositRow(address(underlying), IOxidePortal(address(portal)), BENEFICIARY_FEE);
+    DepositSIPA sipa = _sipa();
+    underlying.mint(address(sipa), DEPOSIT_AMOUNT);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
 
-    vm.expectRevert(Errors.SIPA__ZeroDepositFee.selector);
-    new RegistrationSIPA(IOxidePortal(address(portal)), INameRegistry(address(nameRegistry)), 0);
+    sipa.sweep(address(underlying), relayer, _depositIntent(), "");
+
+    assertEq(underlying.balanceOf(TABLE_BENEFICIARY), BENEFICIARY_FEE, "the beneficiary gets the row's fee");
+    assertEq(underlying.balanceOf(relayer), fee, "the relayer gets the row's tip");
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee - BENEFICIARY_FEE);
   }
 
-  function test_aRegistrationImplementationRefusesAZeroNameRegistry() external {
-    vm.expectRevert(Errors.RegistrationSIPA__ZeroNameRegistry.selector);
-    new RegistrationSIPA(IOxidePortal(address(portal)), INameRegistry(address(0)), fee);
+  function test_revertsWhenBalanceDoesNotCoverTheTipAndTheBeneficiaryFee() external {
+    _setDepositRow(address(underlying), IOxidePortal(address(portal)), BENEFICIARY_FEE);
+    DepositSIPA sipa = _sipa();
+    underlying.mint(address(sipa), fee + BENEFICIARY_FEE);
+
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.SIPA__SweepBelowCharges.selector, fee + BENEFICIARY_FEE, fee + BENEFICIARY_FEE)
+    );
+    sipa.sweep(address(underlying), relayer, _depositIntent(), "");
   }
 
-  function test_aStrayTokenNeitherBridgesNorTouchesTheUnderlying() external {
+  function test_anUnlistedTokenRevertsAndStaysForRecovery() external {
     DepositSIPA sipa = _sipa();
     TestERC20 other = new TestERC20("Other", "OTH", address(this));
     other.mint(address(sipa), DEPOSIT_AMOUNT);
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.SIPA__TokenNotPortalUnderlying.selector, address(other)));
+    vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__TokenNotListed.selector, address(other)));
     sipa.sweep(address(other), relayer, _depositIntent(), "");
 
     assertEq(underlying.balanceOf(address(portal)), portalBefore, "nothing bridged");
     assertEq(underlying.balanceOf(address(sipa)), DEPOSIT_AMOUNT, "the underlying is untouched");
+    assertEq(other.balanceOf(address(sipa)), DEPOSIT_AMOUNT, "the unlisted token stays for recovery");
   }
 
-  function test_theImplementationPinsThePortalsTokenAndVersion() external view {
-    assertEq(address(depositSIPAImplementation.PORTAL()), address(portal));
-    assertEq(address(depositSIPAImplementation.UNDERLYING()), address(underlying));
-    assertEq(portal.ROLLUP_VERSION(), ROLLUP_VERSION);
+  function test_aTokenWithoutADepositRowReverts() external {
+    IForwardingTable.IntentFees[] memory intents = new IForwardingTable.IntentFees[](1);
+    intents[0] = IForwardingTable.IntentFees({intent: SIPABase.Intent.Registration, beneficiaryFee: 0, sweepTip: 1});
+    vm.prank(OWNER);
+    forwardingTable.setRow(address(underlying), IOxidePortal(address(portal)), intents);
+    DepositSIPA sipa = _sipa();
+    underlying.mint(address(sipa), DEPOSIT_AMOUNT);
+
+    vm.expectRevert(
+      abi.encodeWithSelector(
+        Errors.ForwardingTable__IntentNotListed.selector, address(underlying), uint8(SIPABase.Intent.Deposit)
+      )
+    );
+    sipa.sweep(address(underlying), relayer, _depositIntent(), "");
+  }
+
+  function test_oneSIPARoutesEachListedTokenToItsOwnPortal() external {
+    TestERC20 second = new TestERC20("Second", "SND", address(this));
+    OxidePortal secondPortal = _buildPortal(address(second));
+    _setDepositRow(address(second), IOxidePortal(address(secondPortal)), 0);
+    DepositSIPA sipa = _sipa();
+    underlying.mint(address(sipa), DEPOSIT_AMOUNT);
+    second.mint(address(sipa), DEPOSIT_AMOUNT);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+
+    sipa.sweep(address(underlying), relayer, _depositIntent(), "");
+    sipa.sweep(address(second), relayer, _depositIntent(), "");
+
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee, "the first token");
+    assertEq(second.balanceOf(address(secondPortal)), DEPOSIT_AMOUNT - fee, "the second token goes to its portal");
+    assertEq(second.balanceOf(address(portal)), 0, "the second token does not reach the first portal");
+    assertEq(second.balanceOf(relayer), fee, "the tip is paid in the swept token");
+  }
+
+  function test_aTableOnAnotherRollupVersionReverts() external {
+    ForwardingTable otherVersion = new ForwardingTable(
+      ForwardingTableFixture.args(OWNER, ROLLUP_VERSION + 1, TABLE_BENEFICIARY, new IForwardingTable.InitialRow[](0))
+    );
+    vm.prank(OWNER);
+    sipaFactory.blessTable(otherVersion);
+    DepositSIPA sipa = DepositSIPA(
+      sipaFactory.deploySIPA(
+        address(depositSIPAImplementation),
+        keccak256(_depositIntent()),
+        _recoveryCommitment("recovery"),
+        ROLLUP_VERSION,
+        true,
+        otherVersion
+      )
+    );
+    underlying.mint(address(sipa), DEPOSIT_AMOUNT);
+
+    vm.expectRevert(Errors.SIPA__RollupVersionMismatch.selector);
+    sipa.sweep(address(underlying), relayer, _depositIntent(), "");
+  }
+
+  function test_aRegistrationImplementationRefusesAZeroNameRegistry() external {
+    vm.expectRevert(Errors.RegistrationSIPA__ZeroNameRegistry.selector);
+    new RegistrationSIPA(INameRegistry(address(0)));
+  }
+
+  function _setDepositRow(address _token, IOxidePortal _portal, uint128 _beneficiaryFee) internal {
+    IForwardingTable.IntentFees[] memory intents = new IForwardingTable.IntentFees[](1);
+    intents[0] = IForwardingTable.IntentFees({
+      intent: SIPABase.Intent.Deposit, beneficiaryFee: _beneficiaryFee, sweepTip: DEPOSIT_SWEEP_TIP
+    });
+    vm.prank(OWNER);
+    forwardingTable.setRow(_token, _portal, intents);
   }
 
   function _depositIntent() internal pure returns (bytes memory) {
@@ -167,7 +249,8 @@ contract DepositSIPASweepTest is OxidePortalBase {
         keccak256(_depositIntent()),
         _recoveryCommitment("recovery"),
         ROLLUP_VERSION,
-        true
+        true,
+        forwardingTable
       )
     );
   }

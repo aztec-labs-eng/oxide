@@ -94,6 +94,7 @@ export function buildSipaDeployAndSweepOperation(params: BuildSipaDeployAndSweep
   if (params.depositSubsidy && !('recoveryAddress' in params.deployArgs)) {
     const callData = encodeDeployAndSweepForSubsidy(
       {
+        forwardingTable: params.deployArgs.forwardingTable,
         intent: params.intent,
         recoveryCommitment: params.deployArgs.recoveryCommitment,
         resweepable: params.deployArgs.resweepable,
@@ -161,6 +162,7 @@ export function decodeSipaSweepOperation(operation: BroadcastL1Operation): SipaS
 /** A `deployAndSweepForSubsidy` operation. The call carries no SIPA address, so a reader derives it on chain. */
 export interface SubsidizedDeployAndSweep {
   depositSubsidy: Address;
+  forwardingTable: Address;
   token: Address;
   intent: SipaIntent;
   intentHash: Hex;
@@ -173,9 +175,10 @@ export function decodeSubsidizedDeployAndSweep(operation: BroadcastL1Operation):
   try {
     const decoded = decodeFunctionData({ abi: DepositSubsidyAbi, data: `0x${operation.calldata.toString('hex')}` });
     if (decoded.functionName === 'deployAndSweepForSubsidy') {
-      const [intent, recoveryCommitment, resweepable, token, , intentData] = decoded.args;
+      const [forwardingTable, intent, recoveryCommitment, resweepable, token, , intentData] = decoded.args;
       return {
         depositSubsidy: getAddress(operation.target.toString()),
+        forwardingTable: getAddress(forwardingTable),
         token: getAddress(token),
         intent: intent as SipaIntent,
         intentHash: keccak256(intentData),
@@ -193,7 +196,8 @@ function decodeDeployCall(factory: Address, data: Hex): SipaDeployCall | undefin
   try {
     const decoded = decodeFunctionData({ abi: SIPAFactoryAbi, data });
     if (decoded.functionName === 'deploySIPA') {
-      const [implementation, intentHash, recoveryCommitment, rollupVersion, resweepable] = decoded.args;
+      const [implementation, intentHash, recoveryCommitment, rollupVersion, resweepable, forwardingTable] =
+        decoded.args;
       return {
         factory,
         args: {
@@ -202,6 +206,7 @@ function decodeDeployCall(factory: Address, data: Hex): SipaDeployCall | undefin
           recoveryCommitment,
           rollupVersion,
           resweepable,
+          forwardingTable: getAddress(forwardingTable),
         },
       };
     }

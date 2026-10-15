@@ -101,6 +101,8 @@ export async function prepareRegistrationSipa(
     nonce: bigint;
     /** The blessed RegistrationSIPA implementation. */
     implementation: Address;
+    /** The table that the implementation is blessed for, and that lists `token`. */
+    forwardingTable: Address;
     resolverOperator: Address;
     depositSubsidy: Address;
     operationExecutor: Address;
@@ -153,6 +155,7 @@ export async function prepareRegistrationSipa(
     args.recoveryCommitment.toString() as Hex,
     rollupVersion,
     false,
+    args.forwardingTable,
   );
 
   // Consent covers the record slice, bound to this chain, this metadata registry, and the settling address. One
@@ -211,6 +214,7 @@ export async function prepareRegistrationSipa(
       recoveryCommitment: args.recoveryCommitment.toString() as Hex,
       rollupVersion,
       resweepable: false,
+      forwardingTable: args.forwardingTable,
     },
     sweepArgs: { token: args.token, relayer: args.operationExecutor, intentData, proofs },
     depositSubsidy: args.depositSubsidy,
@@ -245,6 +249,8 @@ export async function signMetadataUpdate(
     sipaFactory: Address;
     /** The blessed UpdateMetadataSIPA implementation. */
     implementation: Address;
+    /** The table that the implementation is blessed for. */
+    forwardingTable: Address;
     metadataRegistry: Address;
     rollupVersion: bigint;
     owner: Address;
@@ -280,6 +286,7 @@ export async function signMetadataUpdate(
     recoveryCommitment: recoveryCommitment.toString() as Hex,
     rollupVersion: args.rollupVersion,
     resweepable: false,
+    forwardingTable: args.forwardingTable,
   };
   const sipa = await predictSIPA(
     publicClient,
@@ -289,6 +296,7 @@ export async function signMetadataUpdate(
     deployArgs.recoveryCommitment,
     args.rollupVersion,
     deployArgs.resweepable,
+    deployArgs.forwardingTable,
   );
   const signature = await args.bootstrap.sign({
     hash: oxideAccountPersonalSignDigest({

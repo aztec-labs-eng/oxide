@@ -43,6 +43,7 @@ import { deployCanonicalEntryPoint } from '../l1/entry_point.js';
 import { deploy, waitForL1 } from '../l1/l1.js';
 import { TX_AMOUNT_CAP } from '../portal/portal_factory.js';
 import { deployLocalTeeRegistry } from '../tee/deploy_local_tee_registry.js';
+import { deployTestForwardingTable } from './forwarding_table.js';
 
 const MAX_UINT256 = (1n << 256n) - 1n;
 const RESOLVER_URL = 'http://resolver.local.invalid';
@@ -63,6 +64,8 @@ export interface DeployedDepositL1 {
   registrationSIPAImplementation: Address;
   updateMetadataSIPAImplementation: Address;
   portal: Address;
+  /** The table that lists `token` at `portal` for every intent. The factory approves it. */
+  forwardingTable: Address;
   resolverOperator: Address;
   depositSubsidy: Address;
   operationExecutor: Address;
@@ -183,14 +186,14 @@ export async function deployDepositL1(
   );
 
   const portalAddress = portal.address.toString() as Address;
-  // The portal reaches a SIPA as an implementation immutable, so deploying the implementations against it and
-  // blessing them is what puts it in the sweep path.
+  // A SIPA reaches the portal through the forwarding table in its args, so the table must list the token, and the
+  // factory must bless the implementations and approve the table.
+  const forwardingTable = await deployTestForwardingTable(l1Client, publicClient, {
+    rollupVersion: args.aztec.rollupVersion,
+    rows: [{ token, portal: portalAddress }],
+  });
   const { depositSIPAImplementation, registrationSIPAImplementation, updateMetadataSIPAImplementation } =
-    await deploySIPAImplementations(l1Client, publicClient, {
-      sipaFactory,
-      portal: portalAddress,
-      nameRegistry,
-    });
+    await deploySIPAImplementations(l1Client, publicClient, { sipaFactory, forwardingTable, nameRegistry });
   const depositSubsidy = (
     await deployDepositSubsidy(
       l1Client,
@@ -213,8 +216,8 @@ export async function deployDepositL1(
           publicKey: SECP256K1_G,
           l2Address: `0x${'11'.repeat(32)}`,
           url: RESOLVER_URL,
-          // The entry's `oxidePortal` names the Portal SIPAs sweep into.
-          oxidePortal: portalAddress,
+          // The entry names the forwarding table that resolved SIPAs route their sweeps through.
+          forwardingTable,
         },
       ],
     }),
@@ -231,6 +234,7 @@ export async function deployDepositL1(
     registrationSIPAImplementation,
     updateMetadataSIPAImplementation,
     portal: portalAddress,
+    forwardingTable,
     resolverOperator: l1Client.account.address,
     depositSubsidy,
     operationExecutor,
@@ -292,7 +296,7 @@ export async function deployIdentityL1(
  */
 export async function prepareSipa(
   publicClient: PublicClient,
-  l1: Pick<DeployedDepositL1, 'sipaFactory' | 'depositSIPAImplementation'>,
+  l1: Pick<DeployedDepositL1, 'sipaFactory' | 'depositSIPAImplementation' | 'forwardingTable'>,
   args: { recipient: AztecAddress; recoveryCommitment: Fr; rollupVersion: bigint },
 ): Promise<{ intentData: Hex; intentHash: Hex; sipa: Address }> {
   const sharedSecretSalt = Fr.random();
@@ -308,6 +312,7 @@ export async function prepareSipa(
     args.recoveryCommitment.toString() as Hex,
     args.rollupVersion,
     true,
+    l1.forwardingTable,
   );
   return { intentData, intentHash, sipa };
 }
@@ -319,7 +324,7 @@ export async function prepareSipa(
 export function buildDepositSweepOperation(
   l1: Pick<
     DeployedDepositL1,
-    'token' | 'sipaFactory' | 'depositSIPAImplementation' | 'depositSubsidy' | 'operationExecutor'
+    'token' | 'sipaFactory' | 'depositSIPAImplementation' | 'forwardingTable' | 'depositSubsidy' | 'operationExecutor'
   >,
   prepared: { sipa: Address; intentHash: Hex; intentData: Hex },
   args: { recoveryCommitment: Fr; rollupVersion: bigint },
@@ -334,6 +339,7 @@ export function buildDepositSweepOperation(
       recoveryCommitment: args.recoveryCommitment.toString() as Hex,
       rollupVersion: args.rollupVersion,
       resweepable: true,
+      forwardingTable: l1.forwardingTable,
     },
     sweepArgs: { token: l1.token, relayer: l1.operationExecutor, intentData: prepared.intentData, proofs: '0x' },
     depositSubsidy: l1.depositSubsidy,

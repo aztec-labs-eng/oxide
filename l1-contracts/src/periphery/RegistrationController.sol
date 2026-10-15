@@ -145,6 +145,7 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
 
     (bytes memory recordData, uint256 fee, address beneficiary,, bytes32 namePortalRecipient) =
       abi.decode(registrationData, (bytes, uint256, address, bytes32, bytes32));
+    (, uint256 relayerFee,) = SIPABase(msg.sender).route(token);
 
     _register(
       RegisterArgs({
@@ -153,7 +154,7 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
         beneficiary: beneficiary,
         namePortalRecipient: namePortalRecipient,
         balance: balance,
-        relayerFee: SIPABase(msg.sender).depositFee()
+        relayerFee: relayerFee
       }),
       proofs
     );

@@ -179,6 +179,7 @@ export function describeDepositSubsidy(
         recoveryCommitment: recoveryCommitment.toString() as Hex,
         rollupVersion,
         resweepable: true,
+        forwardingTable: l1.forwardingTable,
       };
       return { sipa, intentData, deployArgs };
     };
@@ -260,6 +261,7 @@ export function describeDepositSubsidy(
             domainOwner,
             nonce: domainNonces.take(),
             implementation: l1.registrationSIPAImplementation,
+            forwardingTable: l1.forwardingTable,
             resolverOperator: l1.resolverOperator,
             depositSubsidy: l1.depositSubsidy,
             operationExecutor: l1.operationExecutor,
@@ -287,6 +289,7 @@ export function describeDepositSubsidy(
             nameRegistry: l1.nameRegistry,
             sipaFactory: l1.sipaFactory,
             implementation: l1.updateMetadataSIPAImplementation,
+            forwardingTable: l1.forwardingTable,
             metadataRegistry: l1.accountMetadataRegistry,
             rollupVersion,
             owner,
