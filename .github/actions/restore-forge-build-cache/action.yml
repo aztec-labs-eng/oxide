@@ -14,7 +14,7 @@ runs:
           .github/actions/restore-forge-build-cache/action.yml | sha256sum | cut -d' ' -f1)
         echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
-    - uses: actions/cache@v5
+    - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
         # Exact key only, so a restore never brings back the artifact of a deleted or renamed source for
         # `gen_abis.mjs` to read from its fixed artifact paths. Forge still checks each source's content hash, so the

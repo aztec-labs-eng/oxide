@@ -136,6 +136,29 @@ describe('updateEventStats', () => {
     ]);
   });
 
+  it('skips the controller scan and keeps known controllers when no entry has a name registry', async () => {
+    const client = new FakeEventClient({ finalizedBlock: 105n });
+    const store = new FakeEventStore({
+      ...emptyState(),
+      lastFinalizedBlock: 100n,
+      registrationControllers: [CONTROLLER_A],
+    });
+
+    const result = await updateEventStats({
+      client: client as unknown as PublicClient,
+      manifest: manifestOf([entry({ nameRegistry: undefined })]),
+      store,
+    });
+
+    expect(result.registrationControllers).toEqual([CONTROLLER_A]);
+    expect(client.logRequests.map(request => request.eventName)).toEqual([
+      'Deposit',
+      'WithdrawalOrRefund',
+      'TipReleased',
+      'TermsApplied',
+    ]);
+  });
+
   it('returns the stored state when no new block is finalized', async () => {
     const client = new FakeEventClient({ finalizedBlock: 100n });
     const stored = { ...emptyState(), lastFinalizedBlock: 100n, depositCount: 7n };

@@ -13,3 +13,4 @@ output "identity_registry_table" { value = aws_dynamodb_table.identity_registry.
 output "identity_registry_table_arn" { value = aws_dynamodb_table.identity_registry.arn }
 output "router_registry_read_policy_arn" { value = aws_iam_policy.router_registry_read.arn }
 output "registrar_registry_write_policy_arn" { value = aws_iam_policy.registrar_registry_write.arn }
+output "otel_metrics_endpoint_url" { value = data.aws_ssm_parameter.otel_collector_endpoint.insecure_value }

@@ -4,6 +4,8 @@ data "aws_ssm_parameter" "al2023_ami" {
 
 locals {
   watcher_env = {
+    OTEL_EXPORTER_OTLP_METRICS_ENDPOINT                = local.foundation.otel_metrics_endpoint_url
+    OTEL_RESOURCE_ATTRIBUTES                           = "service.version=${local.service_version}"
     AWS_REGION                                         = var.aws_region
     OXIDE_RESOLVER_MODE                                = "watcher"
     OXIDE_RESOLVER_DATA_DIR                            = "/var/lib/oxide-resolver"
@@ -55,7 +57,7 @@ resource "aws_instance" "watcher" {
     bootstrap    = jsonencode({ region = var.aws_region, release_parameter = aws_ssm_parameter.watcher_release.name })
     prepare      = file("${path.module}/templates/watcher-prepare.mjs")
     probe_source = file("${path.module}/templates/watcher-probe.mjs")
-    probe_config = jsonencode({ region = var.aws_region, environment = var.environment, db_url_secret = local.foundation.secret_arns["db-url"], l1_url_secret = local.foundation.secret_arns["l1-rpc-url"], db_schema = var.db_schema })
+    probe_config = jsonencode({ region = var.aws_region, environment = var.environment })
   })
   metadata_options { http_tokens = "required" }
   root_block_device {

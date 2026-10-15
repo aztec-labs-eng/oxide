@@ -11,12 +11,13 @@ resource "aws_ssm_parameter" "release" {
   name = "/${local.name}/release"
   type = "String"
   value = jsonencode({
-    image_uri          = local.image_uri
-    manifest_url       = var.manifest_url
-    portal             = lower(var.portal)
-    payout_tokens      = var.policy.payoutTokens
-    exclude_portals    = var.policy.excludePortals
-    allow_unprofitable = var.allow_unprofitable
+    image_uri             = local.image_uri
+    manifest_url          = var.manifest_url
+    portal                = lower(var.portal)
+    payout_tokens         = var.policy.payoutTokens
+    exclude_portals       = var.policy.excludePortals
+    allow_unprofitable    = var.allow_unprofitable
+    otel_metrics_endpoint = local.foundation.otel_metrics_endpoint_url
   })
   description = "Nonsecret relayer release settings; never put credentials in this parameter"
 }

@@ -60,3 +60,40 @@ resource "aws_ecr_lifecycle_policy" "build_cache" {
 resource "aws_sns_topic" "alerts" {
   name = "oxide-${var.environment}-alerts"
 }
+
+resource "aws_sns_topic_policy" "alerts" {
+  arn    = aws_sns_topic.alerts.arn
+  policy = data.aws_iam_policy_document.alerts_topic.json
+}
+
+data "aws_iam_policy_document" "alerts_topic" {
+  statement {
+    sid       = "CloudWatchAlarmsPublish"
+    actions   = ["sns:Publish"]
+    resources = [aws_sns_topic.alerts.arn]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudwatch.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = ["arn:aws:cloudwatch:${local.aws_region}:${data.aws_caller_identity.current.account_id}:alarm:*"]
+    }
+  }
+}
+
+# OnCall confirms the subscription itself and reads the SNS envelope, so raw delivery stays off.
+resource "aws_sns_topic_subscription" "alerts_oncall" {
+  count                  = nonsensitive(var.alerts_oncall_sns_url == "") ? 0 : 1
+  topic_arn              = aws_sns_topic.alerts.arn
+  protocol               = "https"
+  endpoint               = var.alerts_oncall_sns_url
+  endpoint_auto_confirms = true
+  raw_message_delivery   = false
+}

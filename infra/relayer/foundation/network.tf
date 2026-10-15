@@ -36,3 +36,20 @@ resource "aws_security_group" "relayer" {
   }
   tags = { Name = "${local.name}-host" }
 }
+
+# The env's OTel collector, published by the root.
+data "aws_ssm_parameter" "otel_collector_endpoint" {
+  name = "${local.ssm_prefix}/shared/otel/collector-endpoint"
+}
+
+data "aws_ssm_parameter" "otel_collector_security_group_id" {
+  name = "${local.ssm_prefix}/shared/otel/collector-security-group-id"
+}
+
+resource "aws_vpc_security_group_egress_rule" "relayer_to_otel_collector" {
+  security_group_id            = aws_security_group.relayer.id
+  referenced_security_group_id = data.aws_ssm_parameter.otel_collector_security_group_id.insecure_value
+  ip_protocol                  = "tcp"
+  from_port                    = 4318
+  to_port                      = 4318
+}

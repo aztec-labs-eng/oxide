@@ -183,6 +183,20 @@ describe('readL1Stats', () => {
     expect(client.nonceReads).toEqual([SIPA_FACTORY, SIPA_FACTORY_B, ACCOUNT_FACTORY, ACCOUNT_FACTORY_B]);
   });
 
+  it('counts only the factories of entries that have them', async () => {
+    const client = new FakeL1Client();
+    const manifest = manifestOf([
+      entry(),
+      entry({ portal: PORTAL_B, label: 'v2', sipaFactory: undefined, accountFactory: undefined }),
+    ]);
+
+    await expect(readL1Stats(client as unknown as PublicClient, manifest)).resolves.toMatchObject({
+      deployedAccountCount: 2,
+      deployedSipaCount: 2,
+    });
+    expect(client.nonceReads).toEqual([SIPA_FACTORY, ACCOUNT_FACTORY]);
+  });
+
   it('rejects a factory address that holds no contract', async () => {
     const client = new FakeL1Client({ nonces: { [ACCOUNT_FACTORY]: 2 } });
 

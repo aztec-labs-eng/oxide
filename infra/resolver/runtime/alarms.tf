@@ -13,6 +13,7 @@ resource "aws_cloudwatch_metric_alarm" "gateway_errors" {
   treat_missing_data  = "notBreaching"
   dimensions          = { FunctionName = aws_lambda_function.gateway.function_name }
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }
 resource "aws_cloudwatch_metric_alarm" "gateway_duration" {
   alarm_name          = "${local.name}-gateway-duration"
@@ -26,6 +27,7 @@ resource "aws_cloudwatch_metric_alarm" "gateway_duration" {
   treat_missing_data  = "notBreaching"
   dimensions          = { FunctionName = aws_lambda_function.gateway.function_name }
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }
 resource "aws_cloudwatch_metric_alarm" "gateway_throttles" {
   alarm_name          = "${local.name}-gateway-throttles"
@@ -39,6 +41,7 @@ resource "aws_cloudwatch_metric_alarm" "gateway_throttles" {
   treat_missing_data  = "notBreaching"
   dimensions          = { FunctionName = aws_lambda_function.gateway.function_name }
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }
 resource "aws_cloudwatch_metric_alarm" "watcher_instance" {
   alarm_name          = "${local.name}-watcher-instance"
@@ -52,4 +55,5 @@ resource "aws_cloudwatch_metric_alarm" "watcher_instance" {
   treat_missing_data  = "breaching"
   dimensions          = { InstanceId = aws_instance.watcher.id }
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }

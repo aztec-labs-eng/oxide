@@ -16,7 +16,9 @@ test('every workflow installs one pinned Foundry release', () => {
   const versions = new Set<string>();
   for (const { file, text } of workflows) {
     const steps = text.match(/foundry-rs\/foundry-toolchain/g)?.length ?? 0;
-    const pinned = [...text.matchAll(/uses: foundry-rs\/foundry-toolchain@v1\n\s+with:\n\s+version: (\S+)\n/g)];
+    const pinned = [
+      ...text.matchAll(/uses: foundry-rs\/foundry-toolchain@[0-9a-f]{40} # v1\.\S+\n\s+with:\n\s+version: (\S+)\n/g),
+    ];
     assert.equal(pinned.length, steps, `${file} installs Foundry without a version`);
     for (const [, version] of pinned) {
       assert.match(version!, /^v[0-9]+\.[0-9]+\.[0-9]+$/, `${file} pins Foundry to a moving version`);
