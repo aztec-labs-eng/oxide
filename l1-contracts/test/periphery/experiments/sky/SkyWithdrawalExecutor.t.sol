@@ -356,7 +356,8 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
   }
 
   function test_GivenAWithdrawalForAnotherExecutor_WhenWithdrawnInShares_ThenReverts() external {
-    PlainWithdrawalExecutor sharesExecutor = new PlainWithdrawalExecutor(address(sUsdsPortal), OWNER, ethUsdFeed);
+    PlainWithdrawalExecutor sharesExecutor =
+      new PlainWithdrawalExecutor(address(sUsdsPortal), 0, address(0), OWNER, ethUsdFeed);
     _fundSUsdsPortal(10e18);
     IOxidePortal.WithdrawArgs memory other =
       _withdrawArgs(sUsdsPortal, address(sharesExecutor), 10e18, abi.encode(RECIPIENT, 1e18), abi.encode(RELAYER));

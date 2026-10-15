@@ -28,5 +28,5 @@ rate = "1000000"
 globalLimit = "1000000000000"
 fpcBeneficiary = "0x000000000000000000000000000000000000000000000000000000000000d00d"
 # deployer/src/test/test_withdrawal_executor_pins.ts computes these pins from the values above, with 18 decimals.
-withdrawalExecutorCodeHash = "0xfc85a099d551030eee89a94884fadf15c46bedb5fd547a321622746349b42782"
-withdrawalSubsidyCodeHash = "0xcb631ab1fcf53bccef2f1bb44e13bd0648b68d3d53bab11e568bc20518b45774"
+withdrawalExecutorCodeHash = "0x7ae50592c91b056809f5c3ba8066d7fcce3f441da85155eaf4d1488b72ddb842"
+withdrawalSubsidyCodeHash = "0xc03eb70814766b39888eac84a7c13663960779e9e21ae7b79ac889d53596c571"

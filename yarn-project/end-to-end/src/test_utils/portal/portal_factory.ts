@@ -365,7 +365,7 @@ export class PortalFactory {
       sipaFactory ?? this.rollupSetup.sipaFactory,
     );
     const { executor: plainWithdrawalExecutorAddress, withdrawalSubsidy: withdrawalSubsidyAddress } =
-      await deployPlainWithdrawalExecutor(l1Client, portal.address, owner, subsidyPriceFeed);
+      await deployPlainWithdrawalExecutor(l1Client, portal.address, 0n, EthAddress.ZERO, owner, subsidyPriceFeed);
     const proverSubsidyAddress = await deployProverSubsidy(l1Client, owner, portal.address);
 
     if (subsidyPricing) {

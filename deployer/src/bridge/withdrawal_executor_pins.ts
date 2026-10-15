@@ -9,6 +9,7 @@ import {
   pad,
   stringToHex,
   toHex,
+  zeroAddress,
 } from 'viem';
 
 import { address, bytes32, parseJson, record, requireValue, root, stringField } from '../lib/commands.js';
@@ -23,7 +24,7 @@ const artifacts = 'dist/l1_contracts/artifacts';
 const contracts = {
   plain: {
     artifact: 'PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json',
-    immutables: ['PORTAL', 'ASSET', 'SUBSIDY'],
+    immutables: ['PORTAL', 'ASSET', 'FEE', 'BENEFICIARY', 'SUBSIDY'],
   },
   sky: {
     artifact: 'SkyWithdrawalExecutor.sol/SkyWithdrawalExecutor.json',
@@ -126,7 +127,7 @@ export function withdrawalExecutorInitcode(inputs: WithdrawalExecutorInputs): He
   const artifact = readArtifact(contracts[inputs.kind].artifact);
   const args =
     inputs.sky === null
-      ? [inputs.portal, inputs.owner, inputs.priceFeed]
+      ? [inputs.portal, 0n, zeroAddress, inputs.owner, inputs.priceFeed]
       : [
           inputs.portal,
           { dai: inputs.sky.dai, usds: inputs.sky.usds, sUsds: inputs.sky.sUsds, daiUsds: inputs.sky.daiUsds },
@@ -152,7 +153,7 @@ export function computeWithdrawalExecutorPins(inputs: WithdrawalExecutorInputs):
     ASSET: word(inputs.asset),
     SUBSIDY: word(subsidy),
     ...(inputs.sky === null
-      ? {}
+      ? { FEE: word(0), BENEFICIARY: word(zeroAddress) }
       : { USDS: word(inputs.sky.usds), SUSDS: word(inputs.sky.sUsds), DAI_USDS: word(inputs.sky.daiUsds) }),
   };
   const subsidyValues: Record<string, Hex> = {
