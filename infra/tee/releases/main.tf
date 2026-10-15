@@ -60,6 +60,7 @@ module "host_pool" {
   subnet_ids        = data.terraform_remote_state.platform.outputs.host_subnet_ids
   security_group_id = data.terraform_remote_state.platform.outputs.host_security_group_id
   host_proxy_port   = data.terraform_remote_state.platform.outputs.host_proxy_port
+  log_forwarder_arn = data.terraform_remote_state.platform.outputs.log_forwarder_arn
   release = {
     id             = each.key
     bucket         = var.catalog_bucket

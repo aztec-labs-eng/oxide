@@ -14,9 +14,6 @@ const SERVICES = [
   [/^\/aws\/apigateway\/oxide-resolver-/, 'oxide-resolver-api', undefined],
 ];
 
-// Container Insights metric documents. The account policy excludes only exact names.
-const SKIPPED_PREFIXES = ['/aws/ecs/containerinsights/'];
-
 // Pino levels, with foundation's `verbose`, as OTLP severities.
 const SEVERITIES = {
   10: [1, 'TRACE'],
@@ -72,7 +69,6 @@ export function createHandler({ url, fetch = globalThis.fetch, timeoutMs = 10_00
   return async event => {
     const batch = JSON.parse(gunzipSync(Buffer.from(event.awslogs.data, 'base64')).toString('utf8'));
     if (batch.messageType !== 'DATA_MESSAGE') return;
-    if (SKIPPED_PREFIXES.some(prefix => batch.logGroup.startsWith(prefix))) return;
     const response = await fetch(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

@@ -76,4 +76,4 @@ Change the `collector_image` default (or override): pull the new tag, read its d
 
 ## Outputs
 
-`metrics_endpoint_url`, `logs_endpoint_url`, `log_group_names`, `dns_name`, `namespace_id`, `security_group_id`, `ecs_cluster_name`, `ecs_service_name`, `task_role_arn`.
+`metrics_endpoint_url`, `logs_endpoint_url`, `dns_name`, `namespace_id`, `security_group_id`, `ecs_cluster_name`, `ecs_service_name`, `task_role_arn`.

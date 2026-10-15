@@ -30,3 +30,17 @@ resource "aws_cloudwatch_log_group" "api" {
   name              = "/aws/apigateway/${local.name}"
   retention_in_days = var.log_retention_days
 }
+
+resource "aws_cloudwatch_log_subscription_filter" "forwarder" {
+  for_each = local.log_forwarder_arn == null ? {} : {
+    gateway    = aws_cloudwatch_log_group.gateway.name
+    authorizer = aws_cloudwatch_log_group.authorizer.name
+    watcher    = aws_cloudwatch_log_group.watcher.name
+    bootstrap  = aws_cloudwatch_log_group.bootstrap.name
+    api        = aws_cloudwatch_log_group.api.name
+  }
+  name            = "oxide-log-forwarder"
+  log_group_name  = each.value
+  filter_pattern  = ""
+  destination_arn = local.log_forwarder_arn
+}

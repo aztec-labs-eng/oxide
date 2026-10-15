@@ -12,7 +12,7 @@ terraform {
   }
 }
 
-# Copies the account's CloudWatch logs to the env collector through an account-level subscription policy.
+# Copies the env's CloudWatch logs to the env collector. Each unit subscribes its own log groups to the function.
 
 locals {
   name      = "oxide-log-forwarder-${var.env_name}"
@@ -128,17 +128,4 @@ resource "aws_lambda_permission" "logs" {
   principal      = "logs.amazonaws.com"
   source_arn     = "arn:aws:logs:${var.region}:${var.account_id}:log-group:*"
   source_account = var.account_id
-}
-
-# One policy per account and Region. It can exclude only exact log group names.
-resource "aws_cloudwatch_log_account_policy" "forward" {
-  policy_name = local.name
-  policy_type = "SUBSCRIPTION_FILTER_POLICY"
-  policy_document = jsonencode({
-    DestinationArn = aws_lambda_function.forwarder.arn
-    FilterPattern  = ""
-  })
-  selection_criteria = "LogGroupName NOT IN ${jsonencode(concat([local.log_group], var.excluded_log_group_names))}"
-
-  depends_on = [aws_lambda_permission.logs]
 }

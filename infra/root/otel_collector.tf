@@ -24,27 +24,18 @@ module "otel_collector" {
   global_otel_endpoint = try(local.env.globalOtelEndpoint, null)
 }
 
-# Copies CloudWatch logs to the global collector. Follows the globalOtelEndpoint switch.
-module "log_forwarder" {
-  source = "../modules/log-forwarder"
-  count  = try(local.env.globalOtelEndpoint, null) == null ? 0 : 1
-
-  env_name   = var.environment
-  account_id = local.expected_account_id
-  region     = local.aws_region
-
-  vpc_id                      = aws_vpc.shared.id
-  subnet_ids                  = local.network.service_subnet_ids
-  collector_security_group_id = module.otel_collector.security_group_id
-  collector_logs_url          = module.otel_collector.logs_endpoint_url
-  excluded_log_group_names    = module.otel_collector.log_group_names
-}
-
 resource "aws_ssm_parameter" "otel_collector_endpoint" {
   name        = "${local.ssm_prefix}/shared/otel/collector-endpoint"
   description = "Full OTLP/HTTP metrics URL of the env's private OTel collector. Set OTEL_EXPORTER_OTLP_METRICS_ENDPOINT to this verbatim. Resolvable only inside the env's VPC."
   type        = "String"
   value       = module.otel_collector.metrics_endpoint_url
+}
+
+resource "aws_ssm_parameter" "otel_collector_logs_endpoint" {
+  name        = "${local.ssm_prefix}/shared/otel/collector-logs-endpoint"
+  description = "Full OTLP/HTTP logs URL of the env's private OTel collector. Resolvable only inside the env's VPC."
+  type        = "String"
+  value       = module.otel_collector.logs_endpoint_url
 }
 
 resource "aws_ssm_parameter" "otel_collector_security_group_id" {

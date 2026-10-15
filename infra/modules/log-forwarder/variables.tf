@@ -51,12 +51,6 @@ variable "collector_logs_url" {
   type        = string
 }
 
-variable "excluded_log_group_names" {
-  description = "Log groups not to forward, besides the forwarder's own."
-  type        = list(string)
-  default     = []
-}
-
 variable "tags" {
   description = "Additional tags. Merged with provider-level default_tags."
   type        = map(string)

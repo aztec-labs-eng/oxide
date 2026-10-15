@@ -141,6 +141,13 @@ resource "aws_cloudwatch_log_group" "registrar" {
   name              = "/oxide/tee/${local.name}/registrar"
   retention_in_days = 30
 }
+resource "aws_cloudwatch_log_subscription_filter" "forwarder" {
+  for_each        = local.platform.log_forwarder_arn == null ? {} : { router = aws_cloudwatch_log_group.router.name, registrar = aws_cloudwatch_log_group.registrar.name }
+  name            = "oxide-log-forwarder"
+  log_group_name  = each.value
+  filter_pattern  = ""
+  destination_arn = local.platform.log_forwarder_arn
+}
 
 resource "aws_ecs_task_definition" "router" {
   family                   = "${local.name}-router"
