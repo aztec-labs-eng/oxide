@@ -106,13 +106,13 @@ variable "global_otel_endpoint" {
 }
 
 variable "aws_metrics_image" {
-  description = "YACE (yet-another-cloudwatch-exporter) image reference for the AWS metrics exporter. It runs only when global forwarding is on. Upstream image pinned by digest: the tag alone is mutable, and the digest freezes the exact reviewed bytes."
+  description = "YACE image, pinned by digest. Runs only when global forwarding is on."
   type        = string
   default     = "quay.io/prometheuscommunity/yet-another-cloudwatch-exporter:v0.68.0@sha256:651b4041d9c3289f7766fac755127fe610ed7857c6dec687dc66015b7ac987be"
 }
 
 variable "aws_metrics_interval_seconds" {
-  description = "CloudWatch statistic period of the AWS metrics exporter, and the interval at which it polls CloudWatch. GetMetricData bills each polled metric statistic, so a shorter interval costs proportionally more."
+  description = "CloudWatch period and poll interval of the AWS metrics exporter."
   type        = number
   default     = 300
 
@@ -123,7 +123,7 @@ variable "aws_metrics_interval_seconds" {
 }
 
 variable "aws_metrics_jobs" {
-  description = "AWS-native CloudWatch metrics the exporter sends to the global collector, keyed by CloudWatch namespace. Each namespace must be one that YACE discovers by tag. dimensions is the exact CloudWatch dimension set to read: it must identify one resource, because YACE does not scope a metric that matches no discovered resource (for example an account-wide aggregate) to the env. statistics are CloudWatch statistics (Sum, Average, Minimum, Maximum, SampleCount, pNN). nil_to_zero exports 0 instead of NaN for a period without data, for counts."
+  description = "AWS metrics to export, by CloudWatch namespace. dimensions must identify one resource, or account-wide totals leak in. nil_to_zero exports 0 for empty periods."
   type = map(object({
     dimensions = list(string)
     metrics = list(object({

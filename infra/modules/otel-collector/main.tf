@@ -22,9 +22,7 @@ terraform {
 #     dimensions to service.name / deployment.environment.name / service.version (see config.yaml.tftpl),
 #   - self-observability is one heartbeat metric (otelcol_process_uptime) in Oxide/Collector, watched by
 #     a missing-data alarm — a dead task, broken exporter, or delivery failure all stop the heartbeat,
-#   - with global forwarding on, a non-essential YACE container polls CloudWatch for the AWS-native
-#     metrics of this env's tagged resources; the collector scrapes it and sends them only to the global
-#     collector, so Grafana needs no AWS access and nothing is written back to CloudWatch.
+#   - with global forwarding on, a YACE sidecar exports this env's AWS-native metrics to the global collector.
 
 locals {
   name             = "oxide-otel-collector-${var.env_name}"
@@ -43,15 +41,9 @@ locals {
   global_otel_api_key_parameter_name = "${var.ssm_prefix}/secrets/global-otel-api-key"
   global_otel_api_key_parameter_arn  = "arn:aws:ssm:${var.region}:${var.account_id}:parameter${local.global_otel_api_key_parameter_name}"
 
-  # AWS-native CloudWatch metrics have one destination, the global collector, so the AWS metrics exporter
-  # (YACE), its read grant and the metrics/aws pipeline exist only when global forwarding is on. YACE
-  # serves on localhost only; the collector scrapes it inside the task.
   aws_metrics_port = 5000
-  # CloudWatch publishes most AWS metrics within two minutes. YACE reads only periods that ended at least
-  # this long ago, so a sum is not cut short by data that has not arrived yet.
+  # Skip periods CloudWatch may still be filling.
   aws_metrics_delay_seconds = 120
-  # Bounded unit tags that YACE copies onto every AWS metric as tag_<key> labels, so dashboards can split
-  # by fleet, relayer, resolver operator, or instance. Other tags are not exported.
   aws_metrics_exported_tags = ["Name", "FleetId", "RelayerId", "OperatorId"]
   aws_metrics_config = yamlencode({
     apiVersion   = "v1alpha1"
@@ -61,14 +53,12 @@ locals {
       jobs = [for namespace, job in var.aws_metrics_jobs : {
         type    = namespace
         regions = [var.region]
-        # Several envs can share one account. YACE matches the value as an unanchored regex, so the anchors
-        # stop dev from also matching devnext.
+        # Envs can share an account; anchored so dev does not match devnext.
         searchTags                = [{ key = "Environment", value = "^${var.env_name}$" }]
         dimensionNameRequirements = job.dimensions
         period                    = var.aws_metrics_interval_seconds
-        # Two periods, so a metric whose newest period has no data yet keeps its previous value.
-        length = 2 * var.aws_metrics_interval_seconds
-        delay  = local.aws_metrics_delay_seconds
+        length                    = 2 * var.aws_metrics_interval_seconds
+        delay                     = local.aws_metrics_delay_seconds
         metrics = [for metric in job.metrics : {
           name       = metric.name
           statistics = metric.statistics
@@ -261,9 +251,7 @@ resource "aws_iam_role_policy" "task" {
   policy = data.aws_iam_policy_document.task.json
 }
 
-# Read-only grants for YACE, which shares the task role: CloudWatch metric reads, tag discovery, and the
-# Auto Scaling and API Gateway list calls that YACE makes for those two namespaces. Of these calls, only
-# API Gateway supports resource-level permissions. No iam:ListAccountAliases: YACE runs with that lookup off.
+# Read-only grants for YACE.
 data "aws_iam_policy_document" "aws_metrics" {
   statement {
     sid = "ReadAwsMetrics"
@@ -330,9 +318,7 @@ resource "aws_iam_role_policy" "execution" {
 
 # ---------- Task definition + service ----------
 
-# Not essential: a YACE failure stops only the AWS metrics, never the collector, and ECS restarts it.
-# YACE reads its config only from a file. Its image is busybox-based, so a shell writes the
-# Terraform-rendered config from the environment to /tmp and then runs YACE in its place.
+# Non-essential, so a YACE failure never stops the collector. YACE reads config only from a file.
 locals {
   aws_metrics_container = {
     name       = "aws-metrics"
@@ -362,8 +348,7 @@ locals {
   }
 }
 
-# With global forwarding on, the task doubles its memory for YACE: the collector keeps the 512 MiB its
-# memory_limiter is sized against, and YACE has a hard limit far below the remainder.
+# The extra 512 MiB is for YACE; the collector keeps its memory_limiter budget.
 resource "aws_ecs_task_definition" "collector" {
   family                   = local.name
   requires_compatibilities = ["FARGATE"]
@@ -400,8 +385,7 @@ resource "aws_ecs_task_definition" "collector" {
   ], local.global_enabled ? [local.aws_metrics_container] : []))
 
   lifecycle {
-    # AWS metrics come from CloudWatch. Sending them back through awsemf would copy them into the Oxide
-    # namespace as paid custom metrics.
+    # Sending AWS metrics through awsemf would copy them back into CloudWatch.
     precondition {
       condition = alltrue([
         for pipeline in values(yamldecode(local.collector_config).service.pipelines) :
