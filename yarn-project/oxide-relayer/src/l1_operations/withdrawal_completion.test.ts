@@ -1,5 +1,6 @@
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
+import { BlockNumber, SlotNumber } from '@aztec/foundation/branded-types';
 import { TxHash } from '@aztec/stdlib/tx';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
@@ -26,9 +27,6 @@ jest.unstable_mockModule('@oxide/oxide-client/published_withdrawal.js', () => ({
 const buildWithdrawalPortalCalldata = jest.fn<typeof buildCalldata>(() => Promise.resolve('0x'));
 jest.unstable_mockModule('@oxide/oxide-client/atlatl/process_withdrawal_request.js', () => ({
   buildWithdrawalPortalCalldata,
-}));
-jest.unstable_mockModule('@oxide/oxide-client/archive_ref.js', () => ({
-  resolveBurnCheckpointArchive: () => Promise.resolve(Fr.random()),
 }));
 const { WithdrawalCompletion } = await import('./withdrawal_completion.js');
 
@@ -60,13 +58,23 @@ function publishedWithdrawal(overrides: Partial<PublishedWithdrawal> = {}): Publ
   };
 }
 
-function buildCompletion(witness?: object) {
+const CHECKPOINT_ARCHIVE = Fr.random();
+const FREEZE_ARCHIVE = Fr.random();
+
+function buildCompletion(witness?: object, { frozen = false }: { frozen?: boolean } = {}) {
   const getL2ToL1MembershipWitness = jest.fn((_txHash: TxHash, _messageHash: Fr) => Promise.resolve(witness));
-  const chain = { getL2ToL1MembershipWitness } as unknown as ChainDataSource;
+  const chain = {
+    getL2ToL1MembershipWitness,
+    getTxReceipt: () => Promise.resolve({ slotNumber: SlotNumber(1), blockNumber: BlockNumber(1) }),
+    getCheckpointsData: () =>
+      Promise.resolve([{ startBlock: BlockNumber(1), blockCount: 1, archive: { root: CHECKPOINT_ARCHIVE } }]),
+  } as unknown as ChainDataSource;
   const portal = {
     address: PORTAL,
     getRollupVersion: () => Promise.resolve(ROLLUP_VERSION),
     getChainId: () => CHAIN_ID,
+    isFrozen: () => Promise.resolve(frozen),
+    getFreezeArchive: () => Promise.resolve(FREEZE_ARCHIVE),
   } as unknown as OxidePortalContract;
   const completion = new WithdrawalCompletion(
     chain,
@@ -155,6 +163,20 @@ describe('WithdrawalCompletion', () => {
           withdrawalSubsidy: WITHDRAWAL_SUBSIDY,
         }),
       }),
+    );
+  });
+
+  it.each([
+    ['the burn checkpoint archive on a live portal', false, CHECKPOINT_ARCHIVE],
+    ['the freeze archive on a frozen portal', true, FREEZE_ARCHIVE],
+  ])('anchors at %s', async (_name, frozen, archiveRoot) => {
+    fetchPublishedWithdrawals.mockResolvedValue({ withdrawals: [publishedWithdrawal()] });
+    const { completion } = buildCompletion({}, { frozen });
+
+    await completion.resolveCalldata(OPERATION);
+    expect(buildWithdrawalPortalCalldata).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ archiveRoot }),
     );
   });
 });

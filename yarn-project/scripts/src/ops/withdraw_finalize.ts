@@ -1,5 +1,4 @@
 import { waitForProven } from '@aztec/aztec.js/contracts';
-import { RollupContract } from '@aztec/ethereum/contracts/rollup';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { TxHash } from '@aztec/stdlib/tx';
 
@@ -25,7 +24,7 @@ async function main() {
     throw new Error(`withdrawal-index must be a non-negative integer, got: ${withdrawalIndexStr}`);
   }
 
-  const { node, info, l1Client, teeSigner, portal, l2Token } = await setupContext({
+  const { node, l1Client, teeSigner, portal, l2Token } = await setupContext({
     tee: true,
     portal: true,
     l2Token: true,
@@ -61,17 +60,11 @@ async function main() {
   console.log(`Waiting for burn tx ${burnTxHashStr} to be proven on L1 (checkpoint ${burnCheckpoint})...`);
   await waitForProven(node, burnReceipt, { provenTimeout: 60 * 60 });
 
-  console.log(`Resolving archive for the burn checkpoint ${burnCheckpoint}...`);
-  const rollup = new RollupContract(l1Client, info.l1ContractAddresses.rollupAddress.toString());
-  const archiveRoot = await rollup.archiveAt(burnCheckpoint);
-  if (archiveRoot.isZero()) {
-    throw new Error(`Archive for checkpoint ${burnCheckpoint} not yet committed on L1`);
-  }
-
+  // `withdrawPublished` anchors at the freeze archive on a frozen portal, else at the burn checkpoint.
   console.log(`Submitting Portal.withdraw on L1 (withdrawal index ${withdrawalIndex})...`);
   const { txHash } = await l1Ops.withdrawPublished(
     { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
-    { txHash: burnTxHash, archiveRoot, withdrawalIndex, userPayload, relayerPayload },
+    { txHash: burnTxHash, withdrawalIndex, userPayload, relayerPayload },
     { waitForReceipt: true },
   );
   console.log(`Done. L1 withdraw tx: ${txHash}`);

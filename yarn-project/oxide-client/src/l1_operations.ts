@@ -14,7 +14,7 @@ import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
 
-import { resolveArchive, resolveBurnCheckpointArchive } from './archive_ref.js';
+import { resolveArchive, resolveWithdrawalArchive } from './archive_ref.js';
 import { buildFrozenDepositRefundProof } from './frozen_deposit.js';
 import { buildFrozenNotesRefundProof } from './frozen_notes.js';
 import { type InboxMessageSource, buildInboxSiblingPath } from './inbox_sibling_path.js';
@@ -59,9 +59,9 @@ export async function withdraw(
   ctx: L1SubmitContext,
   args: {
     initiation: WithdrawInitiation;
-    /** Archive the signature anchors. Defaults to the burn's own checkpoint archive. Pass an explicit root only to
-     *  anchor elsewhere — any proven checkpoint whose archive contains the burn works, and for a frozen portal the
-     *  anchor must be at or before the freeze. */
+    /** Archive the signature anchors. Defaults to the freeze archive on a frozen portal, else to the burn's own
+     *  checkpoint archive. Pass an explicit root only to anchor elsewhere — any proven checkpoint whose archive
+     *  contains the burn works, and for a frozen portal the anchor must be at or before the freeze. */
     archiveRoot?: Fr;
     /** Index of the withdrawal to finalize within `initiation.tokenOperation.withdrawals`. A burn tx may emit
      *  multiple withdrawals; the caller must pick one explicitly. */
@@ -92,9 +92,9 @@ export async function withdrawPublished(
   args: {
     /** Hash of the L2 transaction that published and burned the withdrawal. */
     txHash: TxHash;
-    /** Archive the signature anchors. Defaults to the burn's own checkpoint archive. Pass an explicit root only to
-     *  anchor elsewhere — any proven checkpoint whose archive contains the burn works, and for a frozen portal the
-     *  anchor must be at or before the freeze. */
+    /** Archive the signature anchors. Defaults to the freeze archive on a frozen portal, else to the burn's own
+     *  checkpoint archive. Pass an explicit root only to anchor elsewhere — any proven checkpoint whose archive
+     *  contains the burn works, and for a frozen portal the anchor must be at or before the freeze. */
     archiveRoot?: Fr;
     /** Index of the published withdrawal entry to finalize. A burn tx may emit multiple
      *  withdrawals; the caller must pick one explicitly. */
@@ -246,7 +246,7 @@ async function submitWithdrawal(
   args: WithdrawalInputs & { archiveRoot?: Fr; userPayload: Buffer; relayerPayload: Buffer },
   options: WriteOptions,
 ): Promise<ContractWriteResult> {
-  const archiveRoot = args.archiveRoot ?? (await resolveBurnCheckpointArchive(ctx.chain, args.txHash));
+  const archiveRoot = args.archiveRoot ?? (await resolveWithdrawalArchive(ctx.portal, ctx.chain, args.txHash));
   const archive = await resolveArchive(ctx.chain, archiveRoot);
   const messageHash = computeWithdrawMessageHash(
     {
