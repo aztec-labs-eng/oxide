@@ -44,6 +44,6 @@ The Lambda runs with 1024 MB and a 120-second timeout.
 
 ## State
 
-`s3://<rootStateBucket>/oxide/observer/terraform.tfstate`, with the S3 lockfile beside it. `rootStateBucket` is in the environment profile.
+`s3://<rootStateBucket>/oxide/<env>/observer/terraform.tfstate`, with the S3 lockfile beside it. `rootStateBucket` is in the environment profile.
 
 The Lambda keeps its own runtime state outside Terraform: the L1 event cursor in the SSM parameter `<ssmRoot>/<env>/runtime/l1-observer/state`, and the SIPA sweep rows at `l1-observer/sipa-sweeps.json` in the bucket `oxide-l1-observer-state-<env>-<account-id>`. Delete the object to reset the sweep check; the next run starts at the proven L2 tip.
