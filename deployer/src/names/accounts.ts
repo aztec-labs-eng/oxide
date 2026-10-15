@@ -94,7 +94,11 @@ export async function prepareAccounts(args: string[]): Promise<void> {
     sourceCommit: cleanCommit(),
     previous: current?.ref ?? null,
   });
-  writeJson(path.join(directory, 'accounts-calls.json'), {});
+  // The registry the NameRegistry points at now; a new registry repoints it from there.
+  writeJson(
+    path.join(directory, 'accounts-calls.json'),
+    current ? { setAccountMetadataRegistry: current.record.contracts.accountMetadataRegistry.toLowerCase() } : {},
+  );
   writeFileSync(
     path.join(directory, 'accounts.ethpvars'),
     ethpvars({

@@ -363,6 +363,12 @@ test('a repoint call starts from the value the current receipt recorded, and not
       () => namesPlanInputs(['name-core', planFile(directory, [repoint(resolver)]), recorded, out]),
       /no receipt recorded a value/,
     );
+    // A new AccountMetadataRegistry code repoints the NameRegistry from the registry the receipt recorded.
+    fresh();
+    const registry = hex('e', 40);
+    writeFileSync(recorded, JSON.stringify({ setAccountMetadataRegistry: registry }));
+    namesPlanInputs(['accounts', planFile(directory, [{ ...repoint(registry), id: 'call:setAccountMetadataRegistry' }]), recorded, out]);
+    assert.equal(readFileSync(out, 'utf8'), `previousAccountMetadataRegistry = "${registry}"\n`);
     // A bless repoints its intent from the implementation the receipt recorded.
     fresh();
     const implementation = (hex('0', 39) + '3').toLowerCase();

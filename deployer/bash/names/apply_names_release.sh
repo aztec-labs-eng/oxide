@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-usage='usage: apply_names_release {accounts|name-core|forwarding-table} UNIT_ID VAR_FILE {ACCOUNT_FACTORY_PINS_JSON|RECORDED_CALLS_JSON}'
-[[ $# -eq 4 ]] || { echo "$usage" >&2; exit 2; }
+usage='usage: apply_names_release {accounts UNIT_ID VAR_FILE ACCOUNT_FACTORY_PINS_JSON|name-core UNIT_ID VAR_FILE|forwarding-table UNIT_ID VAR_FILE} RECORDED_CALLS_JSON'
+[[ $# -eq 4 || ($# -eq 5 && $1 == accounts) ]] || { echo "$usage" >&2; exit 2; }
 
 project=$1
 unit_id=$2
 var_file=$(realpath "$3")
 extra_file=$(realpath "$4")
+calls_file=$(realpath "${5:-$4}")
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)
 : "${TARGET_ENVIRONMENT:?TARGET_ENVIRONMENT is required}"
 
@@ -25,7 +26,7 @@ plan_file="$root/etherplan/$project/.etherplan/$workspace/plan.json"
 
 # A repoint call conflicts while it expects the zero value; each plan shows what it reads now. Plan again until
 # the inputs settle.
-if [[ $project != accounts ]]; then
+if [[ $project != accounts || $# -eq 5 ]]; then
   previous_vars="$(dirname "$var_file")/$project-previous.ethpvars"
   rm -f "$previous_vars.json"
   printf '\n' > "$previous_vars"
@@ -35,7 +36,7 @@ if [[ $project != accounts ]]; then
       --var-file "$previous_vars" || status=$?
     [[ $status -le 1 && -f $plan_file ]] || exit "$status"
     settled=$(cat "$previous_vars")
-    corepack yarn deploy names_plan_inputs "$project" "$plan_file" "$extra_file" "$previous_vars"
+    corepack yarn deploy names_plan_inputs "$project" "$plan_file" "$calls_file" "$previous_vars"
     [[ $(cat "$previous_vars") != "$settled" ]] || break
   done
   variables+=(--var-file "$previous_vars")

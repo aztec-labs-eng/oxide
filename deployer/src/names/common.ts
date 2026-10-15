@@ -229,7 +229,8 @@ export function verifyNamesRepeatPlan(args: string[]): void {
 // The calls that repoint an existing binding, and the variable holding the value they expect before the call. A
 // bless repoints its intent to a new implementation; the factory keeps blessing the earlier one.
 export const repointableCalls: Record<NameProject, Record<string, string>> = {
-  accounts: {},
+  // A new AccountMetadataRegistry code repoints the NameRegistry to it. The records in the earlier registry stay there.
+  accounts: { 'call:setAccountMetadataRegistry': 'previousAccountMetadataRegistry' },
   'name-core': {
     'call:setRegistrationController': 'previousRegistrationController',
     'call:setResolver': 'previousResolver',

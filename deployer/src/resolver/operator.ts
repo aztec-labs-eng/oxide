@@ -355,10 +355,14 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
     forwardingTable: resolved.forwardingTable.table.toLowerCase(),
   };
   const current = readCurrent(store, operatorUnit, id);
-  const recorded = current?.record.entry ?? emptyEntry;
+  const metadata = resolved.accounts.contracts.accountMetadataRegistry.toLowerCase() as Address;
+  // A new AccountMetadataRegistry starts without the entry the current receipt recorded in the earlier one.
+  const moved =
+    current !== undefined &&
+    readAccounts(store, current.record.requires.accounts!.ref).contracts.accountMetadataRegistry.toLowerCase() !== metadata;
+  const recorded = current && !moved ? current.record.entry : emptyEntry;
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const client = createPublicClient({ transport: http(rpc) });
-  const metadata = resolved.accounts.contracts.accountMetadataRegistry.toLowerCase() as Address;
   const operator = stringField(selection.operator, 'operator', address).toLowerCase() as Address;
   const read = async (): Promise<OperatorEntry> => {
     let live;
@@ -370,7 +374,7 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
         args: [operator],
       });
     } catch (error) {
-      if (current === undefined && isMissingOperator(error, operator)) return emptyEntry;
+      if ((current === undefined || moved) && isMissingOperator(error, operator)) return emptyEntry;
       throw error;
     }
     return {

@@ -202,7 +202,8 @@ jobs:
           echo "::add-mask::$OWNER_PRIVATE_KEY"
           export OWNER_PRIVATE_KEY
           corepack yarn deploy apply_names_release accounts "$UNIT_ID" \
-            "$RUNNER_TEMP/names/accounts.ethpvars" "$RUNNER_TEMP/names/account-factory-pins.json"
+            "$RUNNER_TEMP/names/accounts.ethpvars" "$RUNNER_TEMP/names/account-factory-pins.json" \
+            "$RUNNER_TEMP/names/accounts-calls.json"
           corepack yarn deploy publish_accounts "$RUNNER_TEMP/names" "$NAMES_RELEASE_BUCKET" \
             "$TARGET_ENVIRONMENT" "$UNIT_ID" > "$RUNNER_TEMP/names/unit-ref.json"
       - name: Deploy name-core

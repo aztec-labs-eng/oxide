@@ -1,5 +1,6 @@
-# accounts deployment: the permanent name contracts. Registered names and user records live here, so these
-# contracts are never replaced; replaceable name contracts belong to name-core.
+# accounts deployment: the permanent name contracts. Registered names live in the NameRegistry, so it and the account
+# factory are never replaced; replaceable name contracts belong to name-core. A new AccountMetadataRegistry code
+# deploys a new registry and repoints the NameRegistry to it; the user records of the earlier registry stay there.
 
 chain_id = var.chainId
 mixer = var.mixer
@@ -54,7 +55,7 @@ resource "call" "setAccountMetadataRegistry" {
 resource "check" "setAccountMetadataRegistryResult" {
   target = calls.setAccountMetadataRegistry
   getter = "accountMetadataRegistry"
-  before = "0x0000000000000000000000000000000000000000"
+  before = var.previousAccountMetadataRegistry
   equals = contracts.accountMetadataRegistry.address
 }
 
@@ -82,4 +83,9 @@ variable "accountFactoryCodeHash" {
 
 variable "accountImplementationCodeHash" {
   type = bytes32
+}
+variable "previousAccountMetadataRegistry" {
+  type = address
+  default = "0x0000000000000000000000000000000000000000"
+  description = "The registry the NameRegistry points at before a new registry code repoints it."
 }
