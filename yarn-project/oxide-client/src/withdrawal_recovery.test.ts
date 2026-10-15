@@ -63,10 +63,10 @@ async function effectFor(withdrawals: WithdrawalFinalizationData[]): Promise<TxE
   return effect;
 }
 
-function eventsFor(txHash: TxHash, withdrawals: WithdrawalFinalizationData[]) {
+function eventsFor(txHash: TxHash, withdrawals: WithdrawalFinalizationData[], memos: Buffer[] = []) {
   const events = [];
-  for (const w of withdrawals) {
-    for (const chunk of chunkRecoveryData(w)) {
+  for (const [k, w] of withdrawals.entries()) {
+    for (const chunk of chunkRecoveryData({ finalizationData: w, memo: memos[k] ?? Buffer.alloc(0) })) {
       events.push({
         event: { fields: chunk.map(f => f.toBigInt()) },
         metadata: { txHash, l2BlockNumber: BlockNumber(1), l2BlockHash: BlockHash.ZERO },
@@ -128,6 +128,18 @@ describe('recoverWithdrawals', () => {
     ]);
     expect(withdrawals[0].finalizationData.userPayload.equals(big)).toBe(true);
     expect(withdrawals[2].finalizationData.randomness.equals(new Fr(3n))).toBe(true);
+  });
+
+  it('returns the memo of each withdrawal', async () => {
+    const txHash = TxHash.random();
+    const sent = [finalizationData(1n), finalizationData(2n), finalizationData(3n)];
+    const memos = [Buffer.alloc(400, 1), Buffer.alloc(0), Buffer.from('escrow args')];
+    const chain = chainWith(new Map([[txHash.toString(), await effectFor(sent)]]));
+    const wallet = walletWith(eventsFor(txHash, sent, memos));
+    const { withdrawals, failures } = await recoverWithdrawals({ wallet, chain, portal, owner, recoveryEventMetadata });
+    expect(failures).toEqual([]);
+    expect(withdrawals.map(w => w.withdrawalIndex)).toEqual([0, 1, 2]);
+    expect(withdrawals.map(w => w.memo)).toEqual(memos);
   });
 
   it('recovers a nonzero index when another owner holds the first withdrawal', async () => {

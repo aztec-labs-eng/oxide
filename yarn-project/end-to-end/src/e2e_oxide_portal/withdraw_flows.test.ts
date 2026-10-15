@@ -143,7 +143,7 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
         })
         .submit(bob);
       expect(withdrawals).toHaveLength(1);
-      expect(chunkRecoveryData(withdrawals[0].finalizationData).length).toBeGreaterThan(1);
+      expect(chunkRecoveryData({ ...withdrawals[0], memo: Buffer.alloc(0) }).length).toBeGreaterThan(1);
 
       const recovered = await portal.recoverWithdrawals(bob, receipt.txHash);
       expect(recovered).toHaveLength(1);
@@ -154,9 +154,10 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
   );
 
   it(
-    'Bob recovers, in a fresh wallet, two withdrawals of one tx whose first withdrawal spans several chunks',
+    'Bob recovers, in a fresh wallet, two withdrawals of one tx and their memos, the first over several chunks',
     async () => {
       const userPayloads = [randomBytes(700), randomBytes(16)];
+      const memos = [randomBytes(100), randomBytes(64)];
       const { receipt, withdrawals } = await portal
         .prebuiltOps(
           ...[BATCHED_MULTI_CHUNK_WITHDRAW, BATCHED_SINGLE_CHUNK_WITHDRAW].map((amount, k) => ({
@@ -166,19 +167,22 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
             userPayload: userPayloads[k],
             amount,
             proverTip: 0n,
+            recoveryMemo: memos[k],
           })),
         )
         .submit(bob);
       expect(withdrawals).toHaveLength(2);
       // Each withdrawal reads its chunks from its own capsule array.
-      expect(chunkRecoveryData(withdrawals[0].finalizationData).length).toBeGreaterThan(1);
-      expect(chunkRecoveryData(withdrawals[1].finalizationData)).toHaveLength(1);
+      const recoveryData = withdrawals.map((w, k) => ({ finalizationData: w.finalizationData, memo: memos[k] }));
+      expect(chunkRecoveryData(recoveryData[0]).length).toBeGreaterThan(1);
+      expect(chunkRecoveryData(recoveryData[1])).toHaveLength(1);
 
       const recovered = await portal.recoverWithdrawals(bob, receipt.txHash);
       expect(recovered).toHaveLength(2);
       for (const [k, withdrawal] of withdrawals.entries()) {
         expect(recovered[k].finalizationData.userPayload.equals(userPayloads[k])).toBe(true);
         expect(recovered[k].finalizationData.randomness.equals(withdrawal.finalizationData.randomness)).toBe(true);
+        expect(recovered[k].memo.equals(memos[k])).toBe(true);
       }
     },
     TIMEOUT,

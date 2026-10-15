@@ -104,7 +104,7 @@ The wallet broadcasts a finalization request as a standard L1 operation (see [re
 
 ### Recovery
 
-The withdrawal owner must be able to finalize the withdrawal from onchain data alone, in case relayers fail to do so.
+The withdrawal owner must be able to recover the withdrawal from onchain data alone: to finalize it if relayers fail to do so, and to rebuild the activity history for UI purposes when a wallet is restored just from its keys.
 For this reason the recovery data is delivered to the owner as a private log. `OxideToken::withdraw` emits one `WithdrawalRecoveryChunk`. If an app needs more chunks, `withdraw` calls the token-only `OxideToken::emit_withdrawal_recovery_chunk`, which emits the next chunk and calls itself while more chunks remain.
 
 The wallet then assembles these chunks in the order they were emitted within the given transaction.

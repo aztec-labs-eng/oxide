@@ -27,6 +27,7 @@ import {
 import type { ChainDataSource } from './chain_data_source.js';
 import {
   assertRecoveryChunksFitInTx,
+  buildRecoveryData,
   buildSignedFinalizationData,
   buildSimulationFinalizationData,
 } from './submitted_withdrawal.js';
@@ -79,6 +80,8 @@ export interface WithdrawOperation {
    * withdrawal. Without them, only the owner can finalize, from the recovery data.
    */
   finalizationRequestBroadcastParams?: FinalizationRequestBroadcastParams;
+  /** The memo of the withdrawal's recovery data (see `WithdrawalRecoveryData`). Empty if omitted. */
+  recoveryMemo?: Buffer;
   authwitNonce?: Fr;
 }
 
@@ -244,7 +247,10 @@ export async function submit(
   onPhase?.('simulate');
   const simFinalizationData = withdrawOps.map(buildSimulationFinalizationData);
   const simPayload = await new BatchCall(wallet, buildBatchCalls(simFinalizationData)).request({
-    capsules: [seedCapsule, ...(await buildRecoveryChunkCapsules(contract.address, simFinalizationData))],
+    capsules: [
+      seedCapsule,
+      ...(await buildRecoveryChunkCapsules(contract.address, buildRecoveryData(withdrawOps, simFinalizationData))),
+    ],
   });
   const simResult = await wallet.simulateTx(
     simPayload,
@@ -275,7 +281,7 @@ export async function submit(
     seedCapsule,
     buildStrictModeCapsule(contract.address),
     ...(await buildNoteSignatureCapsules(contract.address, collected, signOutput.signatures)),
-    ...(await buildRecoveryChunkCapsules(contract.address, signedFinalizationData)),
+    ...(await buildRecoveryChunkCapsules(contract.address, buildRecoveryData(withdrawOps, signedFinalizationData))),
   ];
   const realBatchCalls = [
     ...buildBatchCalls(signedFinalizationData),

@@ -9,7 +9,7 @@ import type { K1NoteSignature, OutboxWithdrawal } from './types.js';
  * The preimage of the withdrawal message and the TEE signature from the initiation. The L2 to L1 message content is
  * only the hash of the preimage (`getWithdrawContentHash`), so the client also sends the encoded values in:
  * - a finalization request: the calldata of an L1 operation in the initiation tx, public for relayers and provers;
- * - recovery data (`withdrawal_recovery_data.ts`): encrypted to the owner, a fallback for when no relayer finalizes.
+ * - recovery data (`withdrawal_recovery_data.ts`): encrypted to the owner.
  */
 export interface WithdrawalFinalizationData {
   executor: EthAddress;
@@ -46,7 +46,7 @@ export function encodeFinalizationData(data: WithdrawalFinalizationData): Buffer
     encodeUint128(data.proverTip),
     data.randomness.toBuffer(),
     ...[sLo, sHi, rLo, rHi].map(half => encodeUint128(half.toBigInt())),
-    encodeLengthPrefixed(data.userPayload),
+    encodeLengthPrefixed(data.userPayload, 'Withdrawal user payload'),
   ]);
 }
 
@@ -72,20 +72,25 @@ export function readFinalizationData(reader: BufferReader): WithdrawalFinalizati
       rLo: new Fr(reader.readUInt128()),
       rHi: new Fr(reader.readUInt128()),
     },
-    userPayload: reader.readBytes(reader.readUInt16()),
+    userPayload: readLengthPrefixed(reader),
   };
   assertFinalizationDataValues(data);
   return data;
 }
 
-/** Length-prefixed bytes, at most 65535. */
-function encodeLengthPrefixed(bytes: Buffer): Buffer {
+/** Length-prefixed bytes, at most 65535: a big-endian u16 length, then the bytes. `label` names them in the error. */
+export function encodeLengthPrefixed(bytes: Buffer, label: string): Buffer {
   if (bytes.length > 0xffff) {
-    throw new Error('Withdrawal data must fit in 65535 bytes.');
+    throw new Error(`${label} must fit in 65535 bytes.`);
   }
   const length = Buffer.alloc(2);
   length.writeUInt16BE(bytes.length);
   return Buffer.concat([length, bytes]);
+}
+
+/** Read the bytes that {@link encodeLengthPrefixed} writes. */
+export function readLengthPrefixed(reader: BufferReader): Buffer {
+  return reader.readBytes(reader.readUInt16());
 }
 
 function assertFinalizationDataValues(data: WithdrawalFinalizationData): void {
