@@ -2,7 +2,7 @@ import type { Address } from 'viem';
 
 import { type DeploymentManifest, type PortalTokens, parseManifest } from './deployment_manifest.js';
 
-export const MANIFEST_URL = 'https://manifests.example/dev.v4.json';
+export const MANIFEST_URL = 'https://manifests.example/v1/dev/releases.json';
 export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as Address;
 export const L2_TOKEN = '0x1111111111111111111111111111111111111111111111111111111111111111';
 export const PORTAL = '0x0000000000000000000000000000000000000101' as Address;
@@ -34,12 +34,38 @@ export function entry(overrides: Record<string, unknown> = {}): Record<string, u
   };
 }
 
-export function manifestDocument(deployments: unknown[]): unknown {
-  return { schemaVersion: '4', deployments };
+const BRIDGE_FIELDS = new Set([
+  'portal',
+  'token',
+  'depositSubsidy',
+  'depositSubsidyManager',
+  'withdrawalSubsidy',
+  'withdrawalSubsidyManager',
+  'proverSubsidy',
+  'fpcFunder',
+  'l2Token',
+]);
+
+export function deploymentOf(...entries: Record<string, unknown>[]): Record<string, unknown> {
+  const pick = (fields: Record<string, unknown>, bridge: boolean) =>
+    Object.fromEntries(Object.entries(fields).filter(([key]) => BRIDGE_FIELDS.has(key) === bridge));
+  return { ...pick(entries[0], false), bridges: entries.map(entry => pick(entry, true)) };
 }
 
-export function manifestOf(deployments: Record<string, unknown>[]): DeploymentManifest {
-  return parseManifest(MANIFEST_URL, manifestDocument(deployments));
+export function releasesDocument(deployments: unknown[]): unknown {
+  return { schemaVersion: '5', deployments };
+}
+
+export function manifestDocument(entries: unknown[]): unknown {
+  return releasesDocument(
+    entries.map(entry =>
+      typeof entry === 'object' && entry !== null ? deploymentOf(entry as Record<string, unknown>) : entry,
+    ),
+  );
+}
+
+export function manifestOf(entries: Record<string, unknown>[]): DeploymentManifest {
+  return parseManifest(MANIFEST_URL, manifestDocument(entries));
 }
 
 export function portalTokensOf(manifest: DeploymentManifest, overrides: Record<string, Address> = {}): PortalTokens {

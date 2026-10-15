@@ -69,7 +69,7 @@ async function readNodeUrls(
   const versions = [...new Set(deployments.map(deployment => deployment.rollupVersion))];
   const settled = await Promise.allSettled(versions.map(version => readNodeUrl(source, version)));
   const urls = new Map<string, string>();
-  for (const deployment of deployments) {
+  for (const deployment of new Map(deployments.map(item => [item.label, item])).values()) {
     const { label } = deployment;
     const result = settled[versions.indexOf(deployment.rollupVersion)];
     if (result.status === 'rejected') {

@@ -21,8 +21,10 @@ import {
   TOKEN,
   WITHDRAWAL_SUBSIDY,
   ZERO_ADDRESS,
+  deploymentOf,
   entry,
   manifestDocument,
+  releasesDocument,
 } from './test_helpers.js';
 
 const PORTAL_A = '0x00000000000000000000000000000000000000AA';
@@ -32,12 +34,12 @@ const SIPA_FACTORY_B = '0x0000000000000000000000000000000000000014' as Address;
 const ACCOUNT_FACTORY_B = '0x0000000000000000000000000000000000000015' as Address;
 const OTHER = '0x0000000000000000000000000000000000000021' as Address;
 describe('readManifest', () => {
-  it('parses a v4 document with a fetch it is given', async () => {
+  it('parses a schema 5 document with a fetch it is given', async () => {
     const fetchFn = fakeFetch({ ok: true, body: manifestDocument([entry({ portal: PORTAL_A })]) });
 
     const manifest = await readManifest(MANIFEST_URL, fetchFn as unknown as typeof fetch);
 
-    expect(manifest.schemaVersion).toBe('4');
+    expect(manifest.schemaVersion).toBe('5');
     expect(manifest.deployments).toHaveLength(1);
     expect(fetchFn.urls).toEqual([MANIFEST_URL]);
   });
@@ -68,33 +70,53 @@ describe('parseManifest', () => {
       { schemaVersion: '3', shared: {}, versions: {} },
       `${MANIFEST_URL} has unsupported schemaVersion "3"`,
     ],
-    ['a non-object document', 'text', `${MANIFEST_URL} has unsupported schemaVersion undefined`],
     [
-      'a missing deployments array',
-      { schemaVersion: '4', deployments: {} },
-      `${MANIFEST_URL} has no deployments array`,
+      'a schema 4 document',
+      { schemaVersion: '4', deployments: [entry()] },
+      `${MANIFEST_URL} has unsupported schemaVersion "4" (want "5")`,
     ],
-    ['an empty deployments array', { schemaVersion: '4', deployments: [] }, `${MANIFEST_URL} lists no deployments`],
-    ['a non-object entry', manifestDocument(['entry']), `${MANIFEST_URL} deployments[0].portal is missing: undefined`],
+    ['a non-object document', 'text', `${MANIFEST_URL} has unsupported schemaVersion undefined`],
+    ['a missing deployments array', releasesDocument({} as unknown[]), `${MANIFEST_URL} has no deployments array`],
+    ['an empty deployments array', releasesDocument([]), `${MANIFEST_URL} lists no deployments`],
+    [
+      'a non-object entry',
+      manifestDocument(['entry']),
+      `${MANIFEST_URL} deployments[0].bridges is missing or empty: undefined`,
+    ],
+    [
+      'a deployment without bridges',
+      releasesDocument([entry()]),
+      `${MANIFEST_URL} deployments[0].bridges is missing or empty: undefined`,
+    ],
+    [
+      'a deployment with an empty bridges array',
+      releasesDocument([{ ...entry(), bridges: [] }]),
+      `${MANIFEST_URL} deployments[0].bridges is missing or empty: []`,
+    ],
+    [
+      'a non-object bridge',
+      releasesDocument([{ ...deploymentOf(entry()), bridges: ['bridge'] }]),
+      `${MANIFEST_URL} deployments[0].bridges[0].portal is missing: undefined`,
+    ],
     [
       'a missing field',
       manifestDocument([entry({ label: undefined })]),
-      `${MANIFEST_URL} deployments[0].label is missing: undefined`,
+      `${MANIFEST_URL} deployments[0].bridges[0].label is missing: undefined`,
     ],
     [
       'an empty field',
       manifestDocument([entry({ chainId: '' })]),
-      `${MANIFEST_URL} deployments[0].chainId is missing: ""`,
+      `${MANIFEST_URL} deployments[0].bridges[0].chainId is missing: ""`,
     ],
     [
       'a malformed address',
       manifestDocument([entry({ token: '0x12' })]),
-      `${MANIFEST_URL} deployments[0].token is not an address: "0x12"`,
+      `${MANIFEST_URL} deployments[0].bridges[0].token is not an address: "0x12"`,
     ],
     [
       'a zero contract address',
       manifestDocument([entry({ sipaFactory: ZERO_ADDRESS })]),
-      `${MANIFEST_URL} deployments[0].sipaFactory is the zero address`,
+      `${MANIFEST_URL} deployments[0].bridges[0].sipaFactory is the zero address`,
     ],
     [
       'a non-numeric chain ID',
@@ -147,16 +169,62 @@ describe('parseManifest', () => {
     ]);
 
     expect(() => parseManifest(MANIFEST_URL, value)).toThrow(
-      `deployment env manifest ${MANIFEST_URL} lists portal ${PORTAL_A} twice: deployments[0] (v1) and deployments[2] (v3)`,
+      `deployment env manifest ${MANIFEST_URL} lists portal ${PORTAL_A} twice: deployments[0].bridges[0] (v1) and deployments[2].bridges[0] (v3)`,
     );
   });
 
-  it('rejects two entries with the same label', () => {
+  it('rejects two deployments with the same label', () => {
     const value = manifestDocument([entry({ portal: PORTAL_A }), entry({ portal: PORTAL_B })]);
 
     expect(() => parseManifest(MANIFEST_URL, value)).toThrow(
-      `deployment env manifest ${MANIFEST_URL} lists label v1 twice: deployments[0] (${PORTAL_A}) and deployments[1] (${PORTAL_B})`,
+      `deployment env manifest ${MANIFEST_URL} lists label v1 twice: deployments[0] and deployments[1]`,
     );
+  });
+
+  it('makes one entry for each bridge of a deployment, and the entries share its label', () => {
+    const subsidyB = '0x0000000000000000000000000000000000000016' as Address;
+    const manifest = parseManifest(
+      MANIFEST_URL,
+      releasesDocument([
+        deploymentOf(
+          entry({ portal: PORTAL_A }),
+          entry({ portal: PORTAL_B, l2Token: `0x${'22'.repeat(32)}`, depositSubsidy: subsidyB }),
+        ),
+        deploymentOf(entry({ portal: OTHER, label: 'v2' })),
+      ]),
+    );
+
+    expect(manifest.deployments.map(deployment => [deployment.label, deployment.portal])).toEqual([
+      ['v1', PORTAL_A],
+      ['v1', PORTAL_B],
+      ['v2', OTHER],
+    ]);
+    expect(manifest.deployments[1]).toMatchObject({
+      chainId: '11155111',
+      sipaFactory: SIPA_FACTORY,
+      nameRegistry: NAME_REGISTRY,
+      l2Token: `0x${'22'.repeat(32)}`,
+      depositSubsidy: subsidyB,
+    });
+    expect(manifest.deployments[0].depositSubsidy).toBe(DEPOSIT_SUBSIDY);
+    expect(distinctAddresses(manifest, 'depositSubsidy')).toEqual([DEPOSIT_SUBSIDY, subsidyB]);
+  });
+
+  it('rejects two bridges of one deployment with the same portal', () => {
+    const value = releasesDocument([
+      deploymentOf(entry({ portal: PORTAL_A }), entry({ portal: PORTAL_A.toLowerCase() })),
+    ]);
+
+    expect(() => parseManifest(MANIFEST_URL, value)).toThrow(
+      `deployment env manifest ${MANIFEST_URL} lists portal ${PORTAL_A} twice: deployments[0].bridges[0] (v1) and deployments[0].bridges[1] (v1)`,
+    );
+  });
+
+  it('takes the label of a bridge from its deployment', () => {
+    const deployment = deploymentOf(entry({ portal: PORTAL_A }));
+    const value = releasesDocument([{ ...deployment, bridges: [{ ...entry({ portal: PORTAL_A }), label: 'v9' }] }]);
+
+    expect(parseManifest(MANIFEST_URL, value).deployments.map(item => item.label)).toEqual(['v1']);
   });
 
   it('reads an entry published before the subsidy and broadcaster renames', () => {
