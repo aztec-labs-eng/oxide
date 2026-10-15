@@ -19,24 +19,25 @@ import {
   type WebAuthnAuth,
   WebAuthnAuthSchema,
   computeAccountAddress,
-  computePasskeyImmutablesHash,
+  computePasskeyHash,
+  computePasskeySetImmutablesHash,
   verifyWebAuthnAuth,
 } from './account_address.js';
 import { verifyGrumpkinPoseidonSignature } from './grumpkin_schnorr_signature.js';
-import type { GrumpkinPoseidonSignature } from './types.js';
+import { MAX_ACCOUNT_PASSKEYS } from './oxide_constants.gen.js';
+import { type GrumpkinPoseidonSignature, boundedArray } from './types.js';
 
 // ---------------------------------------------------------------------------
 // The authorization itself.
 // ---------------------------------------------------------------------------
 
-/**
- * Passkey mode: the account address commits to `passkey` through its `immutables_hash`, and the owner authorizes the
- * refund with a WebAuthn assertion.
- */
+/** Passkey mode: a WebAuthn assertion by `passkey`, a passkey of the owner's passkey set. */
 export interface PasskeyRefundAuthorization {
   kind: 'passkey';
   passkey: PasskeyPublicKey;
   webauthn: WebAuthnAuth;
+  /** The slots of the owner's passkey set (see `passkeySetSlots`). */
+  passkeySet: Fr[];
 }
 
 /**
@@ -59,6 +60,7 @@ export const RefundAuthorizationSchema = zodFor<RefundAuthorization>()(
       kind: z.literal('passkey'),
       passkey: PasskeyPublicKeySchema,
       webauthn: WebAuthnAuthSchema,
+      passkeySet: boundedArray(schemas.Fr, MAX_ACCOUNT_PASSKEYS, 'passkeySet', { exact: true }),
     }),
     z.object({
       kind: z.literal('fallbackKey'),
@@ -75,7 +77,7 @@ export const RefundAuthorizationSchema = zodFor<RefundAuthorization>()(
 
 /** The `immutables_hash` the owner's address preimage carries in `auth`'s mode. */
 export function computeRefundImmutablesHash(auth: RefundAuthorization): Promise<Fr> {
-  return auth.kind === 'passkey' ? computePasskeyImmutablesHash(auth.passkey) : Promise.resolve(Fr.ZERO);
+  return auth.kind === 'passkey' ? computePasskeySetImmutablesHash(auth.passkeySet) : Promise.resolve(Fr.ZERO);
 }
 
 /**
@@ -114,6 +116,14 @@ export async function verifyRefundAuthorization(
   }
 
   if (auth.kind === 'passkey') {
+    try {
+      const passkeyHash = await computePasskeyHash(auth.passkey);
+      if (!auth.passkeySet.some(slot => slot.equals(passkeyHash))) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
     return await verifyWebAuthnAuth(auth.passkey, authMessage, auth.webauthn);
   }
 
@@ -136,6 +146,8 @@ export async function verifyRefundAuthorization(
 export interface PasskeyRefundAuthorizer {
   kind: 'passkey';
   signer: PasskeySigner;
+  /** The slots of the account's passkey set. */
+  passkeySet: Fr[];
 }
 
 /**
@@ -167,8 +179,6 @@ export interface RefundOwner {
  */
 export async function deriveRefundOwnerAddress(owner: RefundOwner): Promise<AztecAddress> {
   const immutablesHash =
-    owner.authorizer.kind === 'passkey'
-      ? await computePasskeyImmutablesHash(owner.authorizer.signer.publicKey)
-      : Fr.ZERO;
+    owner.authorizer.kind === 'passkey' ? await computePasskeySetImmutablesHash(owner.authorizer.passkeySet) : Fr.ZERO;
   return computeAccountAddress(owner.publicKeys, owner.instance, immutablesHash);
 }

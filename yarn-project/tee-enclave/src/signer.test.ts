@@ -17,7 +17,8 @@ import {
   type PasskeyPublicKey,
   type WebAuthnAuth,
   computeAccountAddress,
-  computePasskeyAccountAddress,
+  computePasskeySetImmutablesHash,
+  computePasskeySetSlots,
   computeWebAuthnChallenge,
 } from '@oxide/oxide-lib/account_address.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
@@ -933,9 +934,11 @@ function randomInstance(): AccountInstancePreimage {
 async function makePasskeyAccount(): Promise<PasskeyAccountFixture> {
   const { masterNullifierHidingSecretKey, masterFallbackSecretKey, publicKeys } = await deriveKeys(Fr.random());
   const passkey = await makeTestPasskey();
+  const passkeySet = await computePasskeySetSlots([passkey.publicKey]);
+  const immutablesHash = await computePasskeySetImmutablesHash(passkeySet);
   const instance = randomInstance();
   return {
-    address: await computePasskeyAccountAddress(publicKeys, instance, passkey.publicKey),
+    address: await computeAccountAddress(publicKeys, instance, immutablesHash),
     publicKeys,
     instance,
     passkey,
@@ -945,6 +948,7 @@ async function makePasskeyAccount(): Promise<PasskeyAccountFixture> {
       kind: 'passkey',
       passkey: passkey.publicKey,
       webauthn: await passkey.sign(authMessage),
+      passkeySet,
     }),
   };
 }

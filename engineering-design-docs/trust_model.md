@@ -37,7 +37,7 @@
 
 - Frozen recovery trusts only proven archive state.
 - A freeze is terminal and does not make a stranded note recoverable.
-- The account passkey authorizes frozen-fund recovery.
+- Any passkey of the account's passkey set authorizes frozen-fund recovery. A passkey removed from the set keeps that authority over the old address.
 - Account whose address commits no passkey uses the master fallback key instead.
 - Refund entry points work only after a freeze.
 - Portal freeze is terminal and can follow each Aztec rollup upgrade. The old rollup can keep running, but the portal ignores L2 state after the freeze checkpoint.

@@ -50,6 +50,9 @@ const BOB_DEPOSIT_AMOUNT_B = 300n;
 
 const ALICE_L1_RECIPIENT = EthAddress.fromString(`0x${'a11ce'.padStart(40, '0')}`);
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
+const CAROL_DEPOSIT_AMOUNT = 700n;
+const CAROL_TRANSFER_AMOUNT = 200n;
+const CAROL_L1_RECIPIENT = EthAddress.fromString(`0x${'ca201'.padStart(40, '0')}`);
 
 // Two in-cap notes summing to just over the per-tx cap, for the over-cap discovery describe.
 const FIRST_NOTE = TX_AMOUNT_CAP - 1n;
@@ -62,10 +65,13 @@ describe('e2e_frozen_notes_refund', () => {
   let portalA: Portal;
   let portalB: Portal;
   let portalC: Portal;
+  // Holds a note of Carol, whose account commits a passkey set of two passkeys.
+  let portalD: Portal;
   let aztecNode: AztecNode;
   let accounts: AztecAddress[];
   let alice: AztecAddress;
   let bob: AztecAddress;
+  let carol: AztecAddress;
   let frozenArchive: ArchiveRef;
   // Alice's portal-A refund artifacts are built in the inner describe's `beforeAll` and used in
   // both the inner tests AND the cross-portal replay test that runs at the outer level after
@@ -163,7 +169,7 @@ describe('e2e_frozen_notes_refund', () => {
   }
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create();
+    rollupSetup = await RollupSetup.create({ numberOfAccounts: 3 });
     factory = new PortalFactory(rollupSetup);
     portalA = await factory.deployPortal({ mintAmount: ALICE_DEPOSIT_AMOUNT_A });
     // Portals B and C share portal A's TEE signer — i.e. the same `(ethAddress, grumpkin pubkey)`
@@ -185,8 +191,9 @@ describe('e2e_frozen_notes_refund', () => {
       token: portalA.token,
       signer: portalA.signer,
     });
+    portalD = await factory.deployPortal({ mintAmount: CAROL_DEPOSIT_AMOUNT });
     ({ accounts, aztecNode } = rollupSetup.context);
-    [alice, bob] = accounts;
+    [alice, bob, carol] = accounts;
 
     // To get the notes we deposit to one party and then we transfer to another (the transfer spends the deposit)
     logger.info("Deposits (each routed through the future note owner's counterparty)");
@@ -238,6 +245,11 @@ describe('e2e_frozen_notes_refund', () => {
 
     // The over-cap discovery describe's chain state is built here with the rest, so the snapshot captured below
     // covers every note any test reads.
+    logger.info('Materializing the portal D note for Carol');
+    await materializeNote(portalD, bob, carol, CAROL_DEPOSIT_AMOUNT);
+    // Carol's own transaction runs her account contract against her passkey set.
+    await portalD.transfer(carol, bob, CAROL_TRANSFER_AMOUNT);
+
     logger.info('Materializing the over-cap portal notes');
     overCapPortal = await factory.deployPortal({ mintAmount: OVER_CAP });
     let lastSetupReceipt;
@@ -253,6 +265,7 @@ describe('e2e_frozen_notes_refund', () => {
     expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT_A);
     expect(await portalB.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT_B + BOB_DEPOSIT_AMOUNT_B);
     expect(await overCapPortal.getPrivateBalance(alice)).toBe(OVER_CAP);
+    expect(await portalD.getPrivateBalance(carol)).toBe(CAROL_DEPOSIT_AMOUNT - CAROL_TRANSFER_AMOUNT);
 
     // Wait for the last setup tx to be proven so each test's `portal.freeze()` captures an archive that
     // includes all of the deposits, the materializing transfers, and the transfers above — the same archive the
@@ -428,15 +441,15 @@ describe('e2e_frozen_notes_refund', () => {
     it(
       "refund is refused when it is authorized with a passkey the owner's address does not commit to",
       async () => {
-        // Second authorization factor: the refund carries a WebAuthn assertion by the owner's passkey, and the
-        // owner's address commits to that passkey through the `immutables_hash` of its preimage. Signing with any
-        // other P-256 key gives a preimage that no longer hashes to `owner`, so the refund builder rejects the
-        // refund before the TEE or the circuit sees it; the TEE and the circuit make the same check. A leak of
-        // `nhk_m` alone is not enough to escape a note — the prover must additionally hold the passkey.
-        const otherPasskey = StubPasskeySigner.random();
+        // A leak of `nhk_m` alone does not escape a note: the prover must also hold a passkey of the owner's set. The
+        // refund builder rejects a foreign passkey before the TEE and the circuit, which make the same check.
         const tamperedOwner: RefundOwner = {
           ...rollupSetup.passkeyAccount(alice),
-          authorizer: { kind: 'passkey', signer: otherPasskey },
+          authorizer: {
+            kind: 'passkey',
+            signer: StubPasskeySigner.random(),
+            passkeySet: rollupSetup.fundedAccount(alice).passkeySet,
+          },
         };
 
         await expect(
@@ -445,7 +458,33 @@ describe('e2e_frozen_notes_refund', () => {
             notes: aliceNotesOnPortalA,
             ownerAccount: tamperedOwner,
           }),
-        ).rejects.toThrow(/authorization mode do not belong to this account/);
+        ).rejects.toThrow("the signing passkey is not in the account's passkey set");
+      },
+      TIMEOUT,
+    );
+  });
+
+  describe('refund by a passkey of a passkey set', () => {
+    it(
+      'Carol refunds her portal D note with her second passkey',
+      async () => {
+        // Carol's address commits a set of two passkeys. An assertion by the second one, with the slots of the set,
+        // authorizes the refund in the TEE and in the circuit.
+        await portalD.freeze();
+        const carolAccount = rollupSetup.fundedAccount(carol);
+        const secondPasskeyOwner: RefundOwner = {
+          ...carolAccount.account,
+          authorizer: { kind: 'passkey', signer: carolAccount.signers[1], passkeySet: carolAccount.passkeySet },
+        };
+        const refundAmount = CAROL_DEPOSIT_AMOUNT - CAROL_TRANSFER_AMOUNT;
+
+        const { proof, finalization } = await buildWithdrawalProof(portalD, carol, CAROL_L1_RECIPIENT, {
+          ownerAccount: secondPasskeyOwner,
+          expectedAmount: refundAmount,
+        });
+        await submitFrozenNotesRefund(portalD, CAROL_L1_RECIPIENT, refundAmount, finalization, proof);
+
+        expect(await portalD.getPublicTokenBalance(CAROL_L1_RECIPIENT)).toBe(refundAmount);
       },
       TIMEOUT,
     );
