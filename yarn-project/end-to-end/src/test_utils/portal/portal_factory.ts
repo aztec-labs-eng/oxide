@@ -22,6 +22,7 @@ import {
   deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
 } from '@oxide/l1-contracts';
+import type { WithdrawalExecutor } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
 import { publishAndLockOxideToken } from '@oxide/oxide-client/token.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
@@ -168,7 +169,7 @@ export interface DeployedPortalL1Contracts {
   depositSubsidyAddress: EthAddress;
   withdrawalSubsidyAddress: EthAddress;
   proverSubsidyAddress: EthAddress;
-  plainWithdrawalExecutorAddress: EthAddress;
+  plainWithdrawalExecutor: WithdrawalExecutor;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
 }
 
@@ -248,6 +249,7 @@ export class PortalFactory {
     sipaFactory,
     priceFeed,
     registry,
+    plainWithdrawalExecutorFee = { fee: 0n, beneficiary: EthAddress.ZERO },
   }: {
     /** Index in the upstream `accounts[]` of the L2 account that deploys the portal contract. Defaults to 0. */
     deployerIndex?: number;
@@ -294,6 +296,8 @@ export class PortalFactory {
      * migration suite names the Registry that an older rollup shares with this one.
      */
     registry?: EthAddress;
+    /** The fee that the portal's plain withdrawal executor takes from each withdrawal. Defaults to no fee. */
+    plainWithdrawalExecutorFee?: { fee: bigint; beneficiary: EthAddress };
   } = {}): Promise<Portal> {
     if (versionPortal && existingSigner) {
       throw new Error(
@@ -365,7 +369,14 @@ export class PortalFactory {
       sipaFactory ?? this.rollupSetup.sipaFactory,
     );
     const { executor: plainWithdrawalExecutorAddress, withdrawalSubsidy: withdrawalSubsidyAddress } =
-      await deployPlainWithdrawalExecutor(l1Client, portal.address, 0n, EthAddress.ZERO, owner, subsidyPriceFeed);
+      await deployPlainWithdrawalExecutor(
+        l1Client,
+        portal.address,
+        plainWithdrawalExecutorFee.fee,
+        plainWithdrawalExecutorFee.beneficiary,
+        owner,
+        subsidyPriceFeed,
+      );
     const proverSubsidyAddress = await deployProverSubsidy(l1Client, owner, portal.address);
 
     if (subsidyPricing) {
@@ -417,7 +428,7 @@ export class PortalFactory {
       depositSubsidyAddress,
       withdrawalSubsidyAddress,
       proverSubsidyAddress,
-      plainWithdrawalExecutorAddress,
+      plainWithdrawalExecutor: { address: plainWithdrawalExecutorAddress, fee: plainWithdrawalExecutorFee.fee },
       token,
     };
     const portalInstance = new Portal(

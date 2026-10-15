@@ -48,7 +48,7 @@ function proofContext(rollupSetup: RollupSetup, fixture: FrozenPortalFixture) {
   return {
     chain: rollupSetup.context.aztecNode,
     signer: portal.signer,
-    executor: portal.plainWithdrawalExecutorAddress,
+    executor: portal.plainWithdrawalExecutor.address,
     userPayloadHash: getUserPayloadHash(plainExecutorCall(portal, L1_RECIPIENT).userPayload),
   };
 }

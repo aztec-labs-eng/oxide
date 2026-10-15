@@ -632,7 +632,7 @@ export class MetadataMigrationHarness {
       },
       {
         executorCall: buildPlainExecutorCall({
-          executor: source.plainWithdrawalExecutorAddress,
+          executor: source.plainWithdrawalExecutor.address,
           recipient: EthAddress.fromString(sipa),
           relayerTip: SOURCE_TIP,
           tipRecipient: executor,

@@ -47,19 +47,25 @@ export function decodePlainRelayerPayload(payload: Buffer): PlainRelayerPayload 
   return { tipRecipient: EthAddress.fromString(tipRecipient) };
 }
 
-export function assertPlainWithdrawalTip(amount: bigint, proverTip: bigint, relayerTip: bigint): void {
+export function assertPlainWithdrawalTip(
+  amount: bigint,
+  proverTip: bigint,
+  relayerTip: bigint,
+  withdrawalFee: bigint,
+): void {
   if (proverTip > amount) {
     throw new Error('Withdrawal prover tip exceeds the withdrawal amount.');
   }
-  const executorAmount = plainWithdrawalExecutorAmount(amount, proverTip);
-  if (relayerTip > executorAmount) {
-    throw new Error(`Plain withdrawal relayer tip ${relayerTip} exceeds executor amount ${executorAmount}.`);
+  const netAmount = plainWithdrawalNetAmount(amount, proverTip, withdrawalFee);
+  if (relayerTip > netAmount) {
+    throw new Error(`Plain withdrawal relayer tip ${relayerTip} exceeds the amount after the fee ${netAmount}.`);
   }
 }
 
-/** The DAI the portal pays the executor: the amount less the prover tip. */
-export function plainWithdrawalExecutorAmount(amount: bigint, proverTip: bigint): bigint {
-  return amount - proverTip;
+/** The tokens the executor keeps after it pays the withdrawal fee, which is at most the executor amount. */
+export function plainWithdrawalNetAmount(amount: bigint, proverTip: bigint, withdrawalFee: bigint): bigint {
+  const executorAmount = amount - proverTip;
+  return withdrawalFee < executorAmount ? executorAmount - withdrawalFee : 0n;
 }
 
 function assertPayloadLength(payload: Buffer, bytes: number, label: string): void {

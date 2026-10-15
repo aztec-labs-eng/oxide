@@ -19,7 +19,10 @@ import { type OxidePortalContract, type TeeRegistryContract, TestERC20Abi } from
 import type { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
-import { buildPlainWithdrawal } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
+import {
+  type WithdrawalExecutor,
+  buildPlainWithdrawal,
+} from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
@@ -96,7 +99,7 @@ export class Portal {
   readonly depositSubsidyAddress: EthAddress;
   readonly withdrawalSubsidyAddress: EthAddress;
   readonly proverSubsidyAddress: EthAddress;
-  readonly plainWithdrawalExecutorAddress: EthAddress;
+  readonly plainWithdrawalExecutor: WithdrawalExecutor;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   readonly resolveSpendMetadata: SpendMetadataResolver;
   /**
@@ -129,7 +132,7 @@ export class Portal {
     this.depositSubsidyAddress = l1Contracts.depositSubsidyAddress;
     this.withdrawalSubsidyAddress = l1Contracts.withdrawalSubsidyAddress;
     this.proverSubsidyAddress = l1Contracts.proverSubsidyAddress;
-    this.plainWithdrawalExecutorAddress = l1Contracts.plainWithdrawalExecutorAddress;
+    this.plainWithdrawalExecutor = l1Contracts.plainWithdrawalExecutor;
     this.token = l1Contracts.token;
     this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.fundedAccounts);
   }
@@ -225,7 +228,7 @@ export class Portal {
     this.pendingOperations.push(
       buildPlainWithdrawal({
         from,
-        executor: this.plainWithdrawalExecutorAddress,
+        executor: this.plainWithdrawalExecutor,
         recipient: l1Recipient,
         relayerTip,
         amount,
@@ -560,7 +563,7 @@ export function plainExecutorCall(
   const relayerTip = opts.relayerTip ?? 0n;
   const tipRecipient = opts.tipRecipient ?? (relayerTip > 0n ? portal.l1Account() : EthAddress.ZERO);
   return buildPlainExecutorCall({
-    executor: portal.plainWithdrawalExecutorAddress,
+    executor: portal.plainWithdrawalExecutor.address,
     recipient: l1Recipient,
     relayerTip,
     tipRecipient,

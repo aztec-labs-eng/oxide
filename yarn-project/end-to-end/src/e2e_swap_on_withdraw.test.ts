@@ -206,7 +206,7 @@ describe('e2e_swap_on_withdraw', () => {
           swapEscrowFactoryV2: EthAddress.fromString(swapEscrowFactoryV2),
           dai,
           from: alice,
-          plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress,
+          plainWithdrawalExecutor: portal.plainWithdrawalExecutor,
           amount: DEPOSIT_AMOUNT,
           withdrawalRelayerTip: WITHDRAWAL_RELAYER_TIP,
           proverTip: PROVER_TIP,
