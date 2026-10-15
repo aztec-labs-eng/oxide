@@ -1,5 +1,4 @@
-# The env's log forwarder. Units subscribe their own log groups to the function in
-# <ssmRoot>/<env>/shared/otel/log-forwarder-arn. Apply infra/root first.
+# See README.md.
 
 variable "environment" {
   description = "Deployment env. Selects environments/profiles/<env>.json."
