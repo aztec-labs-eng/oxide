@@ -18,11 +18,15 @@ use aztec::{
     },
     note::{note_interface::{NoteHash, NoteType}, NoteMessage},
     oracle::{get_membership_witness::are_block_hashes_in_archive, message_processing::get_tx_effects},
-    protocol::{address::AztecAddress, hash::sha256_to_field, traits::{Deserialize, Hash, Packable, Serialize}},
+    protocol::{
+        address::AztecAddress,
+        hash::sha256_to_field,
+        traits::{Deserialize, FromField, Hash, Packable, Serialize},
+    },
     utils::array::subarray,
 };
 
-global ASSERTED_NOTE_MSG_TYPE_ID: u64 = custom_msg_type_id(0);
+pub(crate) global ASSERTED_NOTE_MSG_TYPE_ID: u64 = custom_msg_type_id(0);
 
 /// Serialization mirror of aztec-nr's crate-private `NoteValidationRequest`, which note discovery pushes and the
 /// `validateAndStoreEnqueuedNotesAndEvents` oracle reads. The fields and their order must match.
@@ -122,10 +126,14 @@ pub unconstrained fn note_handler(
     msg_metadata: u64,
     msg_content: BoundedVec<Field, MAX_MESSAGE_CONTENT_LEN>,
     resolved_tx: ResolvedTx,
-    _recipient: AztecAddress,
+    recipient: AztecAddress,
 ) {
-    // Ignore unknown custom message kinds: a forged log must be skipped, not abort recipient sync.
-    if msg_type_id == ASSERTED_NOTE_MSG_TYPE_ID {
+    let owner = AztecAddress::from_field(msg_content.get_unchecked(0));
+
+    // Skip unknown message kinds and notes whose owner is not the recipient. A forged log can name another account of
+    // the recipient's wallet as owner. Computing that note's nullifier needs the owner's key, which is outside the
+    // recipient's sync scope, so the key oracle throws and aborts sync.
+    if (msg_type_id == ASSERTED_NOTE_MSG_TYPE_ID) & (owner == recipient) {
         let discovered_notes: EphemeralArray<DiscoveredNote> =
             EphemeralArray::at(NOTE_VALIDATION_REQUESTS_ARRAY_BASE_SLOT);
         let len_before = discovered_notes.len();
@@ -158,10 +166,7 @@ pub unconstrained fn note_handler(
             pending.push(note_validation_request);
         }
     } else {
-        aztec::protocol::logging::warn_log_format(
-            "Ignoring message with unknown type id {0}",
-            [msg_type_id as Field],
-        );
+        aztec::protocol::logging::warn_log_format("Ignoring message with type id {0}", [msg_type_id as Field]);
     }
 }
 
