@@ -19,12 +19,15 @@ unchanged     reused as it is
 | Bridge pricing policy | - | None; values change on chain | - |
 | Bridge periphery contract | - | Bridge, deployment | Smoke test |
 | Name-core fees or contracts | - | Name-core, operator, deployment | Smoke test |
-| Deposit policy | - | Name-core, operator, deployment | Smoke test |
+| Sweep fees or beneficiary | - | Forwarding table, operator, deployment | Smoke test |
+| Deposit policy | - | Forwarding table, operator, deployment | Smoke test |
 | Registrar or router code | - | Fleet, deployment | - |
-| New underlying token, or a fixed bridge value | Bridge, deployment | Name-core, operator | Smoke test |
-| Enclave code, Portal code or token code | Bridge factory, every bridge, fleet, deployments | Name-core, operator | Approve the PCR0, smoke test |
-| New L2 | Bridge factory, every bridge, fleet, channel, deployments | - | Approve the PCR0, a relayer for the L2 |
-| Add a channel or the names | The units it adds | Deployment | - |
+| A new token | The token's bridge | Forwarding table, operator, deployment | Smoke test |
+| A fixed bridge value of a token | The token's bridge, deployment | Forwarding table, operator | Smoke test |
+| Enclave code, Portal code or token code | Bridge factory, every bridge, fleet, deployment | Forwarding table, operator | Approve the PCR0, smoke test |
+| Forwarding-table code | Forwarding table, deployment | Operator | New deposit addresses, smoke test |
+| New L2 | Bridge factory, every bridge, fleet, channel, forwarding table, deployment | Operator | Approve the PCR0, a relayer for the L2 |
+| Add a channel to a bridge | Channel | Deployment | - |
 
 ## Relayer code, pin or policy
 
@@ -91,36 +94,52 @@ Rerun Deploy Oxide with the same tag. The bridge stage deploys the new contract 
 ```jsonc
 // environments/deployments/seeds/<environment>/name-cores/nc-zkmon.json
 "deployment": {
-  "depositFee": "…",        // any fee change redeploys that contract
+  "registrationFee": "…",   // a change redeploys the registration controller
   …
 }
 ```
 
 ```yaml
 new record: [name-core, operator, deployment]   # the operator pins name-core exactly
-unchanged: [bridge, fleet, channel, accounts]
+unchanged: [bridges, fleet, channel, accounts, forwarding table]
 ```
 
 Rerun Deploy Oxide with the same tag. Name-core deploys the changed contract
-and points the registry at it.
+and points the registry at it. The forwarding-table step approves the table and
+adds the fee token's FPC funder on the new contracts.
 
-A change to a deposit address contract (its code, or `depositFee`,
-`registrationDepositFee` or `metadataUpdateFee`) also moves the deposit factory
-to a new generation. Deposit addresses from the old factory stop being
-recognised.
+A change to a deposit address implementation repoints its intent to the new
+implementation. Every new deposit address changes; the factory keeps
+recognising the addresses of the earlier implementation.
+
+## Sweep fees or beneficiary
+
+```jsonc
+// environments/deployments/seeds/<environment>/forwarding-tables/ftb-zkmon.json
+"beneficiary": "0x…",
+"rows": { "dai": { "intents": { "deposit": { "sweepTip": "…", "beneficiaryFee": "…" } } } }
+```
+
+```yaml
+new record: [forwarding table, operator, deployment]   # the operator pins the table exactly
+unchanged: [bridges, fleet, channel, accounts, name-core]
+```
+
+Rerun Deploy Oxide with the same tag. The table writes the changed rows and
+beneficiary in place. The table address and the deposit addresses stay.
 
 ## Deposit policy
 
 ```jsonc
-// environments/deployments/seeds/<environment>/bridges/brg-dai001.json
+// environments/deployments/seeds/<environment>/bridges/brg-dai-zkmon.json
 "policies": {
-  "deposits": { … }     // the deposit subsidy, set on name-core's contract
+  "deposits": { … }     // the deposit subsidy of the bridge's row, set on the forwarding table's contract
 }
 ```
 
 ```yaml
-new record: [name-core, operator, deployment]
-unchanged: [bridge, fleet, channel, accounts]
+new record: [forwarding table, operator, deployment]
+unchanged: [bridges, fleet, channel, accounts, name-core]
 ```
 
 Rerun Deploy Oxide with the same tag.
@@ -135,29 +154,41 @@ unchanged: everything else
 Rerun Deploy Oxide with the same tag. Every run rebuilds both images. An
 unchanged build reuses its image, so only a real change rolls out.
 
-## New underlying token, or a fixed bridge value
+## A new token
 
-A bridge is one Portal from its bridge factory. A new underlying token, or a new value in the bridge seed's `deployment` or `token` section, such as a higher deposit limit, needs a new bridge. When the code did not change, the new bridge uses the existing bridge factory, and the fleet of that factory serves it too.
+Add a row to the forwarding-table seed and a bridge seed for it. The new bridge uses the existing bridge factory, and the fleet of that factory serves it too.
+
+```yaml
+new ID: [brg-usdc-zkmon]                 # new seed file; same "bridgeFactory": "bfc-v1"
+new record: [ftb-zkmon, rop-zkmon, dep-zkmon]   # the row joins the table and the deployment
+unchanged: [bfc-v1, flt-zkmon, chn-zkmon, acc-zkmon, nc-zkmon, the other bridges]
+```
+
+Rerun Deploy Oxide with the same tag. The table address and every deposit address stay: an existing SIPA accepts the new token from its next sweep.
+
+## A fixed bridge value of a token
+
+A bridge is one Portal from its bridge factory. A new value in a bridge seed's `deployment` or `token` section, such as a higher deposit limit, needs a new bridge for that row. A bridge cannot leave a deployment, so this is a new deployment too.
 
 ```yaml
 new ID:
-  brg-dai001: brg-dai002           # new seed file; same "bridgeFactory": "bfc-v1"
-  dep-dai001: dep-dai002
-new record: [nc-zkmon, rop-zkmon]  # they follow the new bridge
-unchanged: [bfc-v1, flt-dai001, chn-dai001, acc-zkmon, rly-dai]   # the relayer picks up the new Portal
-refused: moving dep-dai001 onto brg-dai002
+  brg-dai-zkmon: brg-dai-zkmon2        # new seed file; same "bridgeFactory": "bfc-v1"
+  dep-zkmon: dep-zkmon2
+new record: [ftb-zkmon, rop-zkmon]     # the row moves to the new bridge
+unchanged: [bfc-v1, flt-zkmon, chn-zkmon, acc-zkmon, nc-zkmon, the other bridges]
+refused: moving dep-zkmon onto brg-dai-zkmon2
 ```
 
 ```sh
 gh workflow run deploy-oxide.yml --ref main \
   -f environment=<environment> -f deployment_type=oxide-app \
-  -f unit_tag=dai002 \
-  -f fleet_id=flt-dai001 -f channel_id=chn-dai001 \
-  -f accounts_id=acc-zkmon -f name_core_id=nc-zkmon -f operator_id=rop-zkmon \
+  -f unit_tag=zkmon2 -f bridge_ids=dai=brg-dai-zkmon2,susds=brg-susds-zkmon \
+  -f fleet_id=flt-zkmon -f channel_id=chn-zkmon -f accounts_id=acc-zkmon -f name_core_id=nc-zkmon \
+  -f forwarding_table_id=ftb-zkmon -f operator_id=rop-zkmon \
   -f publication=manifest -f version_bump=patch
 ```
 
-`dep-dai001` stays in `releases.json`; `current.json` moves to `dep-dai002`.
+The table and every deposit address stay. Funds that wait in SIPAs go to the new Portal. `dep-zkmon` stays in `releases.json` for withdrawals and refunds on the old Portal; `current.json` moves to `dep-zkmon2`.
 
 A bridge factory deploys one Portal for each underlying token and set of caps (`txAmountCap`, `rate`, `globalLimit`). The Portal address does not depend on the other seed values. Thus, under one bridge factory:
 
@@ -170,31 +201,46 @@ A bridge factory's TeeRegistry accepts one PCR0 for its full life. Its PortalFac
 
 ```yaml
 new ID:
-  bfc-v1: bfc-v2                   # new seed file; it takes the enclave build of its first run
-  brg-dai001: brg-dai002           # new seed file; "bridgeFactory": "bfc-v2"
-  flt-dai001: flt-dai002
-  dep-dai001: dep-dai002
-new build: enclave                 # a new host release; the new TeeRegistry accepts its PCR0
-new record: [nc-zkmon, rop-zkmon]  # they follow the new bridge
-unchanged: [chn-dai001, acc-zkmon, rly-dai]
-refused: moving flt-dai001 or dep-dai001 onto bfc-v2
+  bfc-v1: bfc-v2                       # new seed file; it takes the enclave build of its first run
+  brg-dai-v5: brg-dai-v6               # one new seed file for each row; "bridgeFactory": "bfc-v2"
+  brg-susds-v5: brg-susds-v6
+  flt-v5: flt-v6
+  dep-v5: dep-v6
+new build: enclave                     # a new host release; the new TeeRegistry accepts its PCR0
+new record: [ftb-v5, rop-v5]           # every row moves to its new bridge
+unchanged: [chn-v5, acc-v5, nc-v5, rly-dai]
+refused: moving flt-v5 or dep-v5 onto bfc-v2
 ```
 
-1. Write `environments/deployments/seeds/<environment>/bridge-factories/bfc-v2.json`, and a bridge seed for each bridge with `"bridgeFactory": "bfc-v2"`. Merge them to `main` with the new enclave code.
-2. Run Deploy Oxide with a new tag for each bridge. The first run builds the new enclave and deploys `bfc-v2` with its PCR0. The other runs reuse `bfc-v2` while their enclave build has the same PCR0.
+1. Write `environments/deployments/seeds/<environment>/bridge-factories/bfc-v2.json`, and a bridge seed for each row with `"bridgeFactory": "bfc-v2"`. Merge them to `main` with the new enclave code.
+2. Run Deploy Oxide with the new tag, and the existing forwarding table, name-core, accounts, operator and channel. The run builds the new enclave, deploys `bfc-v2` with its PCR0, deploys the bridges one at a time, and replaces each row.
 
-Users move their funds from the old bridges to the new ones. The old bridge factory, its bridges and its fleet stay live until you remove them from the manifests.
+The table and every deposit address stay; new deposits go to the new Portals. Users move the funds they hold on L2 from the old bridges to the new ones. The old bridge factory, its bridges and its fleet stay live until you remove them from the manifests.
 
 A rebuild that does not change the enclave code keeps the same PCR0. A fleet runs such a host release without a new bridge factory.
 
-## New L2
+## Forwarding-table code
 
-A bridge factory's L2 and a channel's L2 are fixed, so a new L2 needs a new bridge factory, bridges, fleet, channel and deployment.
+Every SIPA address commits to its table, and the table's code fixes its address. New table code is a new forwarding-table ID, and so a new deployment.
 
 ```yaml
-new ID: [bridge factory, bridge, fleet, channel, deployment]
+new ID: [ftb-zkmon2, dep-zkmon2]
+new record: [rop-zkmon]                # the operator entry points at the new table
+unchanged: [bridges, fleet, channel, accounts, nc-zkmon]
+```
+
+Every user gets new deposit addresses. The old table stays approved on the factory, so the SIPAs on it still sweep through its rows.
+
+## New L2
+
+A bridge factory's L2, a channel's L2 and a forwarding table's L2 are fixed, so a new L2 needs a new bridge factory, bridges, fleet, channel, forwarding table and deployment.
+
+```yaml
+new ID: [bridge factory, every bridge, fleet, channel, forwarding table, deployment]
+new record: [operator]                 # the operator entry points at the new table
+unchanged: [accounts, name-core]
 also:
-  - a bridge factory seed and bridge seeds with the new rollupVersion
+  - a bridge factory seed, bridge seeds and a forwarding-table seed with the new rollupVersion
   - an Aztec node for the L2, if the default node serves another one
   - a relayer for the L2
 ```
@@ -205,22 +251,22 @@ aws ssm put-parameter --type String \
   --value <url>
 ```
 
-Accounts point at one name-core at a time. To keep an existing app's names where they are, deploy the new L2 as `oxide-bridge`, or give its app its own accounts.
+The name contracts serve any L2. A user's record names one L2, and the operator serves the L2 of its table: users who stay on the old L2 stop resolving until they move to the new one.
 
-## Add a channel or the names
+## Add a channel to a bridge
 
-A deployment can grow but never shrink. Rerun with the same tag and the larger
-shape:
+A deployment can grow but never shrink. Rerun with the same tag and a channel:
 
 ```yaml
 oxide-bridge → oxide-bridge + channel:   channel=true          # then listed for relayers
-oxide-bridge → oxide-app:                deployment_type=oxide-app
 ```
 
 ```yaml
 new record: [deployment]
-new ID: the units it adds (channel, accounts, name-core, operator)
+new ID: [channel]
 ```
+
+An app is a deployment of its own: a bridge deployment does not become an app.
 
 ## Next
 

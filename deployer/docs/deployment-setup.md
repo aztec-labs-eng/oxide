@@ -7,8 +7,8 @@ Do this once for each new deployment, in an environment that is already set up. 
 ```yaml
 oxide-bridge:          # a Portal and its enclaves; no names
   seeds: [bridge factory, bridge]
-oxide-app:             # a bridge plus the name system
-  seeds: [bridge factory, bridge, name-core]
+oxide-app:             # one bridge for each token, plus the name system
+  seeds: [bridge factory, one bridge for each token, name-core, forwarding table]
 ```
 
 ## 2. Choose a tag
@@ -16,16 +16,20 @@ oxide-app:             # a bridge plus the name system
 The tag names every unit in the deployment, except the bridge factory. It is 1 to 15 characters: lowercase letters, digits and inner hyphens.
 
 ```text
-<tag> = dai001
+<tag> = v5
 
-brg-dai001    bridge
-flt-dai001    fleet
-chn-dai001    channel
-acc-dai001    accounts            oxide-app only
-nc-dai001     name-core           oxide-app only
-rop-dai001    resolver operator   oxide-app only
-dep-dai001    deployment
+brg-v5            bridge                   oxide-bridge only
+brg-<row>-v5      the bridge of each row   oxide-app only, for example brg-dai-v5 and brg-susds-v5
+flt-v5            fleet
+chn-v5            channel
+acc-v5            accounts                 oxide-app only
+nc-v5             name-core                oxide-app only
+ftb-v5            forwarding table         oxide-app only; its seed lists the rows
+rop-v5            resolver operator        oxide-app only
+dep-v5            deployment
 ```
+
+An app's rows come from its forwarding-table seed. Override the bridge of a row with `bridge_ids`, for example `bridge_ids=susds=brg-susds-v4` to keep an existing sUSDS bridge.
 
 Any ID can be overridden when you dispatch the run, for example to reuse the environment's existing accounts, or the fleet of the bridge factory. List the IDs already in use:
 
@@ -63,11 +67,12 @@ The owner of the PortalFactory is the environment's Portal owner (`PORTAL_OWNER`
 
 ## 4. Write the bridge seed
 
-Copy the example to the bridge's ID:
+Copy the example to the bridge's ID. An app has one bridge seed for each forwarding-table row:
 
 ```sh
 cd environments/deployments/seeds/<environment>/bridges
-cp example.json brg-<tag>.json         # or sky-example.json for a Sky bridge
+cp example.json brg-<tag>.json         # oxide-bridge; or sky-example.json for a Sky bridge
+cp example.json brg-<row>-<tag>.json   # oxide-app, once for each row
 ```
 
 Then review every value. Amounts are in the underlying token's base units.
@@ -91,7 +96,7 @@ Then review every value. Amounts are in the underlying token's base units.
 
   // Can change later under the same bridge ID; the next run applies them.
   "policies": {
-    "deposits": { … },                     // deposit subsidy, used by name-core
+    "deposits": { … },                     // deposit subsidy, used by the forwarding table
     "pricing": { … }                       // withdrawal, refund and prover subsidies
   },
 
@@ -116,31 +121,59 @@ cp example.json nc-<tag>.json
 ```jsonc
 {
   "deployment": {
-    "depositFee": "…",               // taken by a deposit address on each deposit
+    "feeTokenAddress": "0x…",        // the token registrations settle in; the forwarding table must list it
+    "feeTokenCodeHash": "0x…",
     "registrationMin": "…",          // the least a name registration must deposit
-    "registrationFee": "…",          // charged for a name registration
-    "registrationDepositFee": "…",   // taken by a registration deposit address
-    "metadataUpdateFee": "…"         // taken by a metadata-update deposit address
+    "registrationFee": "…"           // charged for a name registration
   }
 }
-// Amounts are in the bridge token's base units.
-// Changing a fee later redeploys that contract under the same name-core ID.
+// Amounts are in the fee token's base units.
+// Changing a value later redeploys the registration controller under the same name-core ID.
+```
+
+## 6. Write the forwarding-table seed (oxide-app only)
+
+The table lists one row for each token. Each row gets a bridge from the run, and a bridge seed for each row must exist (step 4).
+
+```sh
+cd environments/deployments/seeds/<environment>/forwarding-tables
+cp example.json ftb-<tag>.json
+```
+
+```jsonc
+{
+  "beneficiary": "0x…",              // receives each row's beneficiary fee; can change later
+  "rows": {
+    "dai": {                          // the row key: 1 to 12 lowercase letters and digits
+      "intents": {                    // the intents the row serves, and their fees in the row token's base units
+        "deposit": { "sweepTip": "…", "beneficiaryFee": "0" },
+        "registration": { "sweepTip": "…", "beneficiaryFee": "0" },
+        "updateMetadata": { "sweepTip": "…", "beneficiaryFee": "0" }
+      }
+    }
+  }
+}
+// The relayer gets the sweep tip of each sweep.
+// The fee token's row must list registration and updateMetadata.
+// A row can be added or changed later under the same forwarding-table ID, but not removed.
 ```
 
 Accounts and the resolver operator need no seed. Their owner is the
 environment's name owner.
 
-## 6. Merge to main
+## 7. Merge to main
 
 ```text
 environments/deployments/seeds/<environment>/bridge-factories/bfc-<name>.json   a new bridge factory only
-environments/deployments/seeds/<environment>/bridges/brg-<tag>.json
-environments/deployments/seeds/<environment>/name-cores/nc-<tag>.json    oxide-app only
+environments/deployments/seeds/<environment>/bridges/brg-<tag>.json                  oxide-bridge
+environments/deployments/seeds/<environment>/bridges/brg-<row>-<tag>.json            oxide-app, one for each row
+environments/deployments/seeds/<environment>/name-cores/nc-<tag>.json                oxide-app only
+environments/deployments/seeds/<environment>/forwarding-tables/ftb-<tag>.json        oxide-app only
 ```
 
 Open a pull request with the seeds and merge it. Runs only deploy from the refs in the profile's `ciAllowedRefs`, which default to `main`.
 
-## 7. Check before the first run
+## 8. Check before the first run
 
 Check the Aztec node serves the bridge's L2:
 
@@ -168,9 +201,9 @@ For an app, the name owner (the Portal owner unless set separately) pays the
 smoke test in the underlying token:
 
 ```sh
-cast balance <name-owner-address> --erc20 <underlying-address> --rpc-url "$L1_RPC_URL"
-# at least registrationMin + registrationFee + registrationDepositFee,
-# plus 1 token once a relayer serves the Portal
+cast balance <name-owner-address> --erc20 <fee-token-address> --rpc-url "$L1_RPC_URL"
+# at least registrationMin + registrationFee + the registration beneficiary fee of the fee token's row,
+# plus 1 token once a relayer serves the fee token's Portal
 ```
 
 The operations funder tops up the fleet's and resolver's keys during the run;
