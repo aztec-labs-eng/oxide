@@ -61,6 +61,11 @@ regexes = [
   '''0x228c6e38025dec30f8a4bf6971f00e3b50ba6a604cca1dfcdeb8cb18ae2e4701''', # sandbox
   '''0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c''', # staging, reused by mainnet
 
+  # Passkey domain separators, sha256_to_field("ALPHA_KEY") and sha256_to_field("ALPHA_KEYS"), generated from
+  # noir-projects/oxide_lib/src/constants.nr into oxide_constants.gen.ts. Public hashes of fixed strings.
+  '''0xd8495d95c87d89027e5766fbedd796b4e6da2d3a6f13b99b55bc182177530c''',
+  '''0x2b4d0c08148783033eb8ecf21f84cd7a0855df337cae09709fb65b46efdbdf''',
+
   # Hardhat / anvil dev mnemonics + their derived addresses are public.
   '''test test test test test test test test test test test junk''',
 
