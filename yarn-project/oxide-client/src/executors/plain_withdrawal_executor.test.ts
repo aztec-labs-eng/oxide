@@ -22,6 +22,20 @@ describe('buildPlainWithdrawal', () => {
     expect(decodePlainWithdrawalPayload(operation.userPayload)).toEqual({ recipient, relayerTip: 7n });
   });
 
+  it('passes the recovery memo to the operation', async () => {
+    const recoveryMemo = Buffer.from('escrow args');
+    const operation = buildPlainWithdrawal({
+      from: await AztecAddress.random(),
+      executor: { address: EthAddress.random(), fee: 0n },
+      recipient: EthAddress.random(),
+      relayerTip: 0n,
+      amount: 100n,
+      proverTip: 0n,
+      recoveryMemo,
+    });
+    expect(operation.recoveryMemo).toEqual(recoveryMemo);
+  });
+
   it('rejects a zero recipient', async () => {
     const from = await AztecAddress.random();
     expect(() =>

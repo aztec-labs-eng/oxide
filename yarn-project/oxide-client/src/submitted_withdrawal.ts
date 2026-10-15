@@ -4,7 +4,7 @@ import { MAX_PRIVATE_LOGS_PER_TX } from '@aztec-labs/constants';
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { type SignTokenOperationOutput, type TokenOperation, ZERO_K1_NOTE_SIGNATURE } from '@oxide/oxide-lib/types.js';
 import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
-import { chunkRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
+import { type WithdrawalRecoveryData, chunkRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
 
 import type { WithdrawOperation } from './l2_operations.js';
 
@@ -23,18 +23,28 @@ export function buildSimulationFinalizationData(op: WithdrawOperation): Withdraw
   };
 }
 
+/** The recovery data of each withdraw operation: its finalization data `finalizationData[k]` and its memo. */
+export function buildRecoveryData(
+  withdrawOps: WithdrawOperation[],
+  finalizationData: WithdrawalFinalizationData[],
+): WithdrawalRecoveryData[] {
+  return withdrawOps.map((op, k) => ({
+    finalizationData: finalizationData[k],
+    memo: op.recoveryMemo ?? Buffer.alloc(0),
+  }));
+}
+
 /**
  * Throw if the recovery events of the withdrawals do not fit in the private logs of one tx. Only the recovery events
  * are counted: the note logs use the same limit, and proving fails if they push the tx over it.
  */
 export function assertRecoveryChunksFitInTx(withdrawOps: WithdrawOperation[]): void {
-  const chunkCount = withdrawOps.reduce((sum, op) => {
-    return sum + chunkRecoveryData(buildSimulationFinalizationData(op)).length;
-  }, 0);
+  const recoveryData = buildRecoveryData(withdrawOps, withdrawOps.map(buildSimulationFinalizationData));
+  const chunkCount = recoveryData.reduce((sum, data) => sum + chunkRecoveryData(data).length, 0);
   if (chunkCount > MAX_PRIVATE_LOGS_PER_TX) {
     throw new Error(
       `Withdrawal recovery needs ${chunkCount} private logs, over the ${MAX_PRIVATE_LOGS_PER_TX}-log tx limit. ` +
-        'Reduce the batch or the payloads.',
+        'Reduce the batch, the payloads, or the memos.',
     );
   }
 }
