@@ -42,7 +42,7 @@ The global exporter has a 16 MiB in-memory queue and retries transient failures 
 
 ## AWS metrics forwarding
 
-When global forwarding is on, an `aws-metrics` container runs [YACE](https://github.com/prometheus-community/yet-another-cloudwatch-exporter). YACE reads the CloudWatch metrics in `aws_metrics_jobs` for resources tagged `Environment=<env>` and serves them on `127.0.0.1:5000`. The `metrics/aws` pipeline scrapes it and sends the series (`service.name=aws-cloudwatch`) only to the global exporter. Each job must set the exact dimensions of one resource, or YACE also exports account-wide totals. CloudWatch bills each requested statistic, so keep the list short.
+With global forwarding on, a [YACE](https://github.com/prometheus-community/yet-another-cloudwatch-exporter) sidecar sends the CloudWatch metrics of resources tagged `Environment=<env>` to the global collector only.
 
 ## Verification runbook
 
@@ -73,10 +73,6 @@ terraform validate
 ## Upgrading the collector
 
 Change the `collector_image` default (or override): pull the new tag, read its digest with `docker inspect --format='{{index .RepoDigests 0}}' otel/opentelemetry-collector-contrib:<tag>`, and validate the rendered config against the new binary before the apply: `docker run --rm -e OTEL_CONFIG="$(cat <rendered-config>)" otel/opentelemetry-collector-contrib:<tag> validate --config=env:OTEL_CONFIG`. The heartbeat metric name (`otelcol_process_uptime`) is pinned in `main.tf`; confirm it still exists on the new version's `:8888` Prometheus endpoint.
-
-## Upgrading the AWS metrics exporter
-
-Pin the new `aws_metrics_image` by its multi-arch index digest, and check the config with `yace verify-config --config.file=<rendered-config>`.
 
 ## Inputs
 
