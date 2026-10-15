@@ -47,7 +47,7 @@ export interface DestinationPortal {
   underlying: Address;
   portal: Portal;
   depositSubsidy: Address;
-  /** The table that lists the underlying at the destination portal. */
+  /** The table that every destination portal shares. It routes each underlying to its portal. */
   forwardingTable: Address;
   /** The SIPA implementations on the destination SIPA factory. */
   implementations: SIPAImplementations;
@@ -74,8 +74,9 @@ export class Destinations {
   ) {}
 
   /**
-   * Deploys one destination portal for each underlying, all in one portal-factory version bound to `registry`, each with
-   * its deposit SIPA implementation on the destination SIPA factory.
+   * Deploys one destination portal for each underlying, all in one portal-factory version bound to `registry`, and one
+   * forwarding table that routes each underlying to its portal. The SIPA implementations on the destination SIPA
+   * factory use this table.
    */
   static async deploy(
     dest: RollupSetup,
@@ -86,7 +87,7 @@ export class Destinations {
     const factory = new PortalFactory(dest);
     const sipaFactory = dest.sipaFactory.toString() as Address;
     let version: Portal | undefined;
-    const portals: DestinationPortal[] = [];
+    const deployed: { underlying: Address; portal: Portal }[] = [];
     for (const underlying of new Set(underlyings.map(u => getAddress(u)))) {
       const token = getContract({
         address: underlying,
@@ -97,26 +98,31 @@ export class Destinations {
         version ? { token, version } : { token, registry: EthAddress.fromString(registry) },
       );
       version ??= portal;
-      const forwardingTable = await deployTestForwardingTable(l1Client, publicClient, {
-        rollupVersion: BigInt(dest.context.deployL1ContractsValues.rollupVersion),
-        rows: [{ token: underlying, portal: portal.portal.address.toString() as Address }],
-      });
-      const implementations = await deploySIPAImplementations(l1Client, publicClient, {
-        sipaFactory,
-        forwardingTable,
-        nameRegistry: dest.nameRegistry.toString() as Address,
-      });
-      portals.push({
-        underlying,
-        portal,
-        depositSubsidy: portal.depositSubsidyAddress.toString() as Address,
-        forwardingTable,
-        implementations,
-      });
+      deployed.push({ underlying, portal });
     }
     if (!version) {
       throw new Error('The destination needs at least one underlying');
     }
+    // The factory has one implementation for each intent, so every portal shares one table and one implementation set.
+    const forwardingTable = await deployTestForwardingTable(l1Client, publicClient, {
+      rollupVersion: BigInt(dest.context.deployL1ContractsValues.rollupVersion),
+      rows: deployed.map(({ underlying, portal }) => ({
+        token: underlying,
+        portal: portal.portal.address.toString() as Address,
+      })),
+    });
+    const implementations = await deploySIPAImplementations(l1Client, publicClient, {
+      sipaFactory,
+      forwardingTable,
+      nameRegistry: dest.nameRegistry.toString() as Address,
+    });
+    const portals: DestinationPortal[] = deployed.map(({ underlying, portal }) => ({
+      underlying,
+      portal,
+      depositSubsidy: portal.depositSubsidyAddress.toString() as Address,
+      forwardingTable,
+      implementations,
+    }));
     const { contract: broadcaster } = await BroadcasterContract.deploy(dest.context.wallet).send({
       from: dest.context.accounts[0],
     });
