@@ -21,7 +21,7 @@ import {
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
-import { publishOxideToken } from '@oxide/oxide-client/token.js';
+import { publishAndLockOxideToken } from '@oxide/oxide-client/token.js';
 import {
   type BroadcastL1Operation,
   extractL1Operations,
@@ -164,7 +164,7 @@ describe('resolver service e2e', () => {
       }));
 
     // The resolver emits the private SIPA event from the portal's L2 token in the sweep broadcast transaction.
-    const l2Token = await publishOxideToken(
+    const l2Token = await publishAndLockOxideToken(
       ctx.wallet,
       {
         portal: EthAddress.fromString(portalAddress),

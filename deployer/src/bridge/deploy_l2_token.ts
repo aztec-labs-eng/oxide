@@ -52,7 +52,7 @@ function tokenImmutablesFromEnv(): TokenImmutables {
   });
 }
 
-// Publishes the bridge's OxideToken and locks its class-update delay, the port of publishOxideToken in
+// Publishes the bridge's OxideToken and locks its class-update delay, the port of publishAndLockOxideToken in
 // yarn-project/oxide-client/src/token.ts. The token's address commits to its immutables, so a rerun finds the same
 // token and only completes what an earlier run left out. It prints the token evidence once the published instance
 // and the locked delay are checkpointed. When BRIDGE_CURRENT_RECORD names the bridge's current revision, the token is

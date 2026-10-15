@@ -7,15 +7,15 @@ import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import type { OxideTokenImmutables } from '@oxide/oxide-lib/token_immutables.js';
 
 import {
-  isOxideTokenLockedOf,
-  predictOxideTokenInstanceOf,
-  publishOxideTokenOf,
-  registerOxideTokenOf,
+  isOxideTokenLockedToArtifact,
+  predictOxideTokenInstanceWithArtifact,
+  publishAndLockOxideTokenWithArtifact,
+  registerOxideTokenWithArtifact,
 } from './token_registration.js';
 
 /** The token instance that `immutables` commit to. */
 export function predictOxideTokenInstance(immutables: OxideTokenImmutables): Promise<ContractInstanceWithAddress> {
-  return predictOxideTokenInstanceOf(OxideTokenContract.artifact, immutables);
+  return predictOxideTokenInstanceWithArtifact(OxideTokenContract.artifact, immutables);
 }
 
 /**
@@ -28,28 +28,28 @@ export async function registerOxideToken(
   immutables: OxideTokenImmutables,
   address: AztecAddress,
 ): Promise<OxideTokenContract> {
-  const token = await registerOxideTokenOf(wallet, OxideTokenContract.artifact, immutables, address);
+  const token = await registerOxideTokenWithArtifact(wallet, OxideTokenContract.artifact, immutables, address);
   return OxideTokenContract.at(token.address, wallet);
 }
 
 /**
- * Publishes the token and locks its class-update delay.
+ * Publishes the token's instance, and its class if the class is not published yet. Then locks its class-update delay.
  *
  * It then stores the immutables, like {@link registerOxideToken}.
  */
-export async function publishOxideToken(
+export async function publishAndLockOxideToken(
   wallet: Wallet,
   immutables: OxideTokenImmutables,
   from: AztecAddress,
 ): Promise<OxideTokenContract> {
-  const token = await publishOxideTokenOf(wallet, OxideTokenContract.artifact, immutables, from);
+  const token = await publishAndLockOxideTokenWithArtifact(wallet, OxideTokenContract.artifact, immutables, from);
   return OxideTokenContract.at(token.address, wallet);
 }
 
-/** Whether the token is locked to the `OxideToken` class. See {@link isOxideTokenLockedOf}. */
+/** Whether the token is locked to the `OxideToken` class. See {@link isOxideTokenLockedToArtifact}. */
 export function isOxideTokenLocked(
   node: Pick<AztecNode, 'getContract' | 'getPublicStorageAt'>,
   token: AztecAddress,
 ): Promise<boolean> {
-  return isOxideTokenLockedOf(node, OxideTokenContract.artifact, token);
+  return isOxideTokenLockedToArtifact(node, OxideTokenContract.artifact, token);
 }
