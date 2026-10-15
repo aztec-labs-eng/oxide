@@ -222,6 +222,11 @@ export class OxidePortalContract {
   isRefundNullifierSpent(nullifier: Fr): Promise<boolean> {
     return this.portal.read.$isRefundNullifierSpent([nullifier.toString()]);
   }
+  /** The Inbox leaf index of deposit message `messageHash`, or `undefined` if this portal did not send it. */
+  async getDepositMessageIndex(messageHash: Fr): Promise<bigint | undefined> {
+    const indexPlusOne = await this.portal.read.$depositMessageIndex([messageHash.toString()]);
+    return indexPlusOne === 0n ? undefined : indexPlusOne - 1n;
+  }
 
   // ─── writes ────────────────────────────────────────────────────────────────────────────────
 
