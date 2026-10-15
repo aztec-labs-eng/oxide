@@ -35,9 +35,13 @@ library Errors {
   error SIPAFactory__RecoveryCommitmentTooLarge(bytes32 recoveryCommitment);
 
   error ForwardingTable__ZeroPortal();
-  error ForwardingTable__ZeroTip();
+  error ForwardingTable__NoIntents();
+  error ForwardingTable__NoneIntent();
+  error ForwardingTable__DuplicateIntent(uint8 intent);
+  error ForwardingTable__ZeroSweepTip();
   error ForwardingTable__ZeroBeneficiary();
   error ForwardingTable__TokenNotListed(address token);
+  error ForwardingTable__IntentNotListed(address token, uint8 intent);
   error ForwardingTable__TokenNotPortalUnderlying(address token, address underlying);
   error ForwardingTable__RollupVersionMismatch(uint256 portalVersion, uint256 tableVersion);
 
