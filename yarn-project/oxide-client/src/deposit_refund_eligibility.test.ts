@@ -1,7 +1,7 @@
 import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr, type GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
 import { L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec-labs/constants';
-import { BlockNumber, CheckpointNumber } from '@aztec-labs/foundation/branded-types';
+import { BlockNumber, CheckpointNumber, TreeLeafIndex } from '@aztec-labs/foundation/branded-types';
 import { SiblingPath } from '@aztec-labs/foundation/trees';
 import { CompleteAddress } from '@aztec-labs/stdlib/contract';
 import { deriveKeys } from '@aztec-labs/stdlib/keys';
@@ -44,7 +44,7 @@ async function account(): Promise<Account> {
 function frozenTipWith(nextAvailableLeafIndex: number): BlockHeader {
   return BlockHeader.empty({
     state: new StateReference(
-      new AppendOnlyTreeSnapshot(Fr.random(), nextAvailableLeafIndex),
+      new AppendOnlyTreeSnapshot(Fr.random(), TreeLeafIndex(nextAvailableLeafIndex)),
       PartialStateReference.empty(),
     ),
   });

@@ -1,6 +1,6 @@
 import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr, type GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
-import { CheckpointNumber } from '@aztec-labs/foundation/branded-types';
+import { CheckpointNumber, TreeLeafIndex } from '@aztec-labs/foundation/branded-types';
 import { deriveKeys } from '@aztec-labs/stdlib/keys';
 import { AppendOnlyTreeSnapshot } from '@aztec-labs/stdlib/trees';
 import { BlockHeader, PartialStateReference, StateReference } from '@aztec-labs/stdlib/tx';
@@ -78,7 +78,7 @@ describe('deposit refund proof builders', () => {
     portal = { getPortalDomain: () => Promise.resolve(portalDomain) } as unknown as OxidePortalContract;
     frozenTip = BlockHeader.empty({
       state: new StateReference(
-        new AppendOnlyTreeSnapshot(Fr.random(), Number(NEXT_AVAILABLE_LEAF_INDEX)),
+        new AppendOnlyTreeSnapshot(Fr.random(), TreeLeafIndex(Number(NEXT_AVAILABLE_LEAF_INDEX))),
         PartialStateReference.empty(),
       ),
     });
