@@ -2,7 +2,10 @@ import { EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { setupContext } from '@oxide/deploy-lib/setup.js';
-import { buildPlainWithdrawal, readPlainWithdrawalFee } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
+import {
+  buildPlainWithdrawal,
+  readPlainWithdrawalFee,
+} from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
 import * as ops from '@oxide/oxide-client/l2_operations.js';
 
 import { writeFile } from 'node:fs/promises';
