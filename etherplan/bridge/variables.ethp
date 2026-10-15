@@ -114,6 +114,11 @@ variable "globalLimit" {
   type = string
 }
 
+variable "plainWithdrawalExecutorFee" {
+  type = string
+  default = null
+}
+
 variable "fpcBeneficiary" {
   type = bytes32
 }

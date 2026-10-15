@@ -85,7 +85,8 @@ Then review every value. Amounts are in the underlying token's base units.
     "globalLimit": "…",                    // maximum deposit capacity
     "withdrawalSubsidyEnabled": true,      // false: the withdrawal and deposit subsidies pay nothing
     "withdrawalPriceFeedAddress": "0x…",   // ETH/USD feed for the subsidies; always required
-    "withdrawalPriceFeedCodeHash": "0x…"
+    "withdrawalPriceFeedCodeHash": "0x…",
+    "withdrawalFee": "…",                  // token base units taken from each withdrawal
     // "withdrawalExecutor": { … }         Sky bridges only; fill every PENDING_ value
   },
 

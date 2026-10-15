@@ -28,6 +28,8 @@ export type BridgeSeed = {
   // The ETH/USD feed of the withdrawal subsidy. The chain ID 1 DAI FPC funder also uses it.
   withdrawalPriceFeedAddress: string;
   withdrawalPriceFeedCodeHash: string;
+  // The fee, in token base units, that the plain withdrawal executor takes from each withdrawal.
+  withdrawalFee?: string;
   // Omitted in existing seeds; their published deployment bytes remain unchanged.
   withdrawalExecutor?: {
     kind: 'sky';
@@ -73,6 +75,7 @@ const seedFields: readonly string[] = [
   'withdrawalSubsidyEnabled',
   'withdrawalPriceFeedAddress',
   'withdrawalPriceFeedCodeHash',
+  'withdrawalFee',
   'withdrawalExecutor',
 ] satisfies (keyof BridgeSeed)[];
 
@@ -130,6 +133,10 @@ export function parseSeed(value: unknown): BridgeSeed {
       'Sky Portal underlying must match the pinned sUSDS contract',
     );
   }
+  requireValue(
+    (seed.withdrawalFee === undefined) === (withdrawalExecutor !== undefined),
+    'a plain bridge seed needs a withdrawalFee, and a Sky seed has none',
+  );
   const txAmountCap = stringField(seed.txAmountCap, 'txAmountCap', decimal);
   requireValue(BigInt(txAmountCap) > 0n && BigInt(txAmountCap) < 2n ** 128n, 'txAmountCap must be a nonzero uint128');
   return {
@@ -144,6 +151,9 @@ export function parseSeed(value: unknown): BridgeSeed {
     // The withdrawal executor's constructor creates a subsidy that needs a feed with code.
     withdrawalPriceFeedAddress: stringField(seed.withdrawalPriceFeedAddress, 'withdrawalPriceFeedAddress', address),
     withdrawalPriceFeedCodeHash: stringField(seed.withdrawalPriceFeedCodeHash, 'withdrawalPriceFeedCodeHash', bytes32),
+    ...(seed.withdrawalFee === undefined
+      ? {}
+      : { withdrawalFee: stringField(seed.withdrawalFee, 'withdrawalFee', decimal) }),
     ...(withdrawalExecutor === undefined ? {} : { withdrawalExecutor }),
   };
 }
