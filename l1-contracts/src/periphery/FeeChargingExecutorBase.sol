@@ -13,7 +13,14 @@ abstract contract FeeChargingExecutorBase is IExecutor {
 
   address public immutable PORTAL;
   IERC20 public immutable ASSET;
+  // solhint-disable-next-line oxide/no-comments
+  /**
+   * @notice The protocol fee, in `ASSET`, that the executor takes from each withdrawal. It funds the protocol, for
+   * example the FPC and the subsidies.
+   */
   uint256 public immutable FEE;
+  // solhint-disable-next-line oxide/no-comments
+  /// @notice The contract that receives the fee, for example the FPC funder or a fee pool that splits it.
   address public immutable BENEFICIARY;
 
   constructor(address _portal, uint256 _fee, address _beneficiary) {
@@ -29,21 +36,18 @@ abstract contract FeeChargingExecutorBase is IExecutor {
     external
   {
     require(msg.sender == PORTAL, Errors.FeeChargingExecutorBase__UnauthorizedCaller());
-    uint256 fee = _feeOn(_flow, _amount);
-    if (fee > 0) {
-      ASSET.safeTransfer(BENEFICIARY, fee);
+    if (_flow == IExecutor.Flow.Withdrawal) {
+      uint256 fee = Math.min(FEE, _amount);
+      if (fee > 0) {
+        ASSET.safeTransfer(BENEFICIARY, fee);
+      }
+      _execute(_flow, _amount - fee, _userPayload, _relayerPayload);
+    } else {
+      _execute(_flow, _amount, _userPayload, _relayerPayload);
     }
-    _execute(_flow, _amount - fee, _userPayload, _relayerPayload);
   }
 
   function _execute(IExecutor.Flow _flow, uint256 _amount, bytes calldata _userPayload, bytes calldata _relayerPayload)
     internal
     virtual;
-
-  function _feeOn(IExecutor.Flow _flow, uint256 _amount) internal view returns (uint256) {
-    if (_flow != IExecutor.Flow.Withdrawal) {
-      return 0;
-    }
-    return Math.min(FEE, _amount);
-  }
 }
