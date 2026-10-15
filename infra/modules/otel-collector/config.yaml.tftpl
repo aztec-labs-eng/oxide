@@ -18,6 +18,24 @@ receivers:
           scrape_interval: 60s
           static_configs:
             - targets: ["127.0.0.1:8888"]
+%{ if global_enabled ~}
+  # AWS-native CloudWatch metrics of this env's resources, from the YACE container in this task (see
+  # main.tf). YACE polls CloudWatch on its own interval and serves the last values on localhost; this
+  # scrape costs no AWS calls, and its 60s interval keeps each series inside Prometheus's 5-minute
+  # staleness window. The aws_*_info series carry every resource tag, so they are dropped; the data
+  # series carry only the exported tag set.
+  prometheus/aws:
+    config:
+      scrape_configs:
+        - job_name: aws-cloudwatch
+          scrape_interval: 60s
+          static_configs:
+            - targets: ["127.0.0.1:${aws_metrics_port}"]
+          metric_relabel_configs:
+            - source_labels: [__name__]
+              regex: aws_.+_info
+              action: drop
+%{ endif ~}
 
 processors:
   # Sized against the 512 MiB Fargate task: refuse new data before the task is OOM-killed.
@@ -270,6 +288,14 @@ service:
       processors: [memory_limiter, resource/env, resource/global, batch/logs]
       exporters: [otlphttp/global_logs]
 %{ endif }
+%{ if global_enabled ~}
+    # AWS metrics go only to the global collector: they are already in CloudWatch. YACE exports gauges
+    # and cumulative counters, so no delta conversion. service.name is the scrape job, aws-cloudwatch.
+    metrics/aws:
+      receivers: [prometheus/aws]
+      processors: [memory_limiter, resource/env, resource/global, batch/global]
+      exporters: [otlphttp/global]
+%{ endif ~}
     metrics/internal:
       receivers: [prometheus/internal]
       processors: [memory_limiter, filter/heartbeat, resource/env, batch]

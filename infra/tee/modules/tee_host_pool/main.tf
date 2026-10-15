@@ -132,6 +132,11 @@ resource "aws_autoscaling_group" "host" {
     value               = "terraform"
     propagate_at_launch = true
   }
+  tag {
+    key                 = "Environment"
+    value               = var.environment
+    propagate_at_launch = true
+  }
 }
 
 resource "aws_cloudwatch_metric_alarm" "missing_host" {
