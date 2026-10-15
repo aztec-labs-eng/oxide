@@ -21,22 +21,28 @@ export function addressList(value: unknown, name: string): string[] | undefined 
   return result;
 }
 
+// One release for each Portal: a schema 5 deployment lists its bridges, and each bridge is served on its own, with
+// the fields its deployment shares.
 export function parseReleases(value: unknown): Release[] {
   const doc = record(value, 'deployment manifest');
-  requireValue(doc.schemaVersion === '4' && Array.isArray(doc.deployments), 'deployment manifest must use schema version 4');
+  requireValue(doc.schemaVersion === '5' && Array.isArray(doc.deployments), 'deployment manifest must use schema version 5');
   const portals = new Set<string>();
   const labels = new Set<string>();
-  return doc.deployments.map((raw: unknown) => {
-    const entry = record(raw, 'deployment');
-    const label = field(entry.label, 'deployment label');
-    const portal = field(entry.portal, 'deployment portal', address).toLowerCase();
-    const rollupVersion = field(entry.rollupVersion, 'rollup version', rollupVersionPattern);
-    const token = field(entry.token, 'deployment payout token', address).toLowerCase();
-    requireValue(!portals.has(portal), `duplicate Portal ${portal} in deployment manifest`);
+  return doc.deployments.flatMap((raw: unknown) => {
+    const { bridges, ...shared } = record(raw, 'deployment');
+    const label = field(shared.label, 'deployment label');
     requireValue(!labels.has(label), `duplicate label ${label} in deployment manifest`);
-    portals.add(portal);
     labels.add(label);
-    return { ...entry, label, portal, rollupVersion, token };
+    requireValue(Array.isArray(bridges) && bridges.length > 0, `deployment ${label} lists no bridges`);
+    const rollupVersion = field(shared.rollupVersion, 'rollup version', rollupVersionPattern);
+    return bridges.map((item: unknown) => {
+      const bridge = record(item, `deployment ${label} bridge`);
+      const portal = field(bridge.portal, 'deployment portal', address).toLowerCase();
+      const token = field(bridge.token, 'deployment payout token', address).toLowerCase();
+      requireValue(!portals.has(portal), `duplicate Portal ${portal} in deployment manifest`);
+      portals.add(portal);
+      return { ...shared, ...bridge, label, portal, rollupVersion, token };
+    });
   });
 }
 
