@@ -30,6 +30,7 @@ import {
   requireDependency,
   requireSatisfied,
   s3Store,
+  sameIdentity,
   sameRef,
   unitDirectory,
 } from '../lib/unit_record.js';
@@ -405,6 +406,41 @@ function rowsEthp(rows: Record<string, TableRow>): string {
     .join('\n');
 }
 
+// The registry values that a first revision of a name-core ID repoints from. A new name-core ID on existing accounts
+// takes over the NameRegistry from the name-core it points at now. That name-core must be on the same accounts and
+// its receipt must record those contracts; any other value changed outside the deployer.
+export function handoverCalls(store: Store, accounts: AccountsReceipt, rpc: string): Json {
+  const registry = accounts.contracts.nameRegistry;
+  const controller = cast(rpc, registry, 'registrationController()(address)').toLowerCase();
+  const resolver = cast(rpc, registry, 'resolver()(address)').toLowerCase();
+  const zero = `0x${'0'.repeat(40)}`;
+  if (controller === zero && resolver === zero) return {};
+  const ids = [
+    ...new Set(
+      store
+        .list('deployments/name-core/')
+        .map(key => /^deployments\/name-core\/([^/]+)\/current\.json$/.exec(key)?.[1])
+        .filter((id): id is string => id !== undefined),
+    ),
+  ];
+  const owner = ids
+    .map(id => readCurrent(store, nameCoreUnit, id)?.record)
+    .find(
+      record =>
+        record !== undefined &&
+        sameIdentity(record.requires.accounts, accounts) &&
+        record.contracts.registrationController.toLowerCase() === controller &&
+        record.contracts.resolver.toLowerCase() === resolver,
+    );
+  requireValue(
+    owner,
+    `the NameRegistry points at controller ${controller} and resolver ${resolver}, which no name-core of ` +
+      `${accounts.id} recorded; it changed outside the deployer`,
+  );
+  console.error(`Taking over the NameRegistry from ${owner.id}`);
+  return { setRegistrationController: controller, setResolver: resolver };
+}
+
 // prepare_name_core ACCOUNTS_REF FORWARDING_TABLE_REF BUCKET ENVIRONMENT NAME_CORE_ID OUTPUT_DIR
 export function prepareNameCore(args: string[]): void {
   const [accountsFile, tableFile, bucket, environment, id, directory, ...extra] = args;
@@ -461,7 +497,10 @@ export function prepareNameCore(args: string[]): void {
   );
   writeFileSync(rowsFile, rowsEthp(resolved.rows));
   // The values the repoint calls left at the last publish; a repoint must start from them.
-  writeJson(path.join(directory, 'name-core-calls.json'), current?.record.calls ?? {});
+  writeJson(
+    path.join(directory, 'name-core-calls.json'),
+    current?.record.calls ?? handoverCalls(store, accounts, rpc),
+  );
   writeJson(path.join(directory, 'name-core-selection.json'), {
     accounts: resolved.accountsRef,
     forwardingTable: resolved.tableRef,
