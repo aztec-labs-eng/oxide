@@ -32,6 +32,8 @@ runs:
       uses: actions/setup-node@v5
       with:
         node-version: ${{ inputs.node-version }}
+        # Corepack must select Yarn before setup-node can run yarn for caching.
+        package-manager-cache: false
 
     - name: Enable corepack
       if: inputs.install-node == 'true'

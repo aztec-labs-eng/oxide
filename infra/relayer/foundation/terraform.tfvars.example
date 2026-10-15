@@ -1,0 +1,5 @@
+aws_region         = "eu-west-2"
+environment        = "dev"
+relayer_id           = "rly-example"
+egress_tcp_ports   = [443] # Add reviewed RPC/node ports if their endpoints do not use 443.
+log_retention_days = 30

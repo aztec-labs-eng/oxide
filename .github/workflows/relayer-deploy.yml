@@ -1,0 +1,145 @@
+name: Deploy relayer
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub environment with the deployment AWS role and relayer secrets
+        required: true
+        type: environment
+      relayer_id:
+        description: Stable ID for this relayer deployment
+        required: true
+        type: string
+      major_version:
+        description: Major release version containing the public releases list
+        required: true
+        type: string
+      portal:
+        description: Portal to pin this relayer to
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: relayer-${{ inputs.environment }}-${{ inputs.relayer_id }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy and verify relayer
+    outputs:
+      ref: ${{ steps.receipt.outputs.ref }}
+    runs-on: [self-hosted, linux, x64, gantry-oxide-builder]
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 360
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      RELAYER_ID: ${{ inputs.relayer_id }}
+      UNIT_ID: ${{ inputs.relayer_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.7.1
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: Select the AWS region of the environment
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 21600
+      - name: Install deployment dependencies
+        uses: ./.github/actions/setup-deployment-tools
+        with:
+          cache-scope: gantry-oxide-builder
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
+      - name: Load deployment settings
+        run: >-
+          node deployer/dist/cli.js load_aws_params --github-env
+          RELEASE_BUCKET RELAYER_STATE_BUCKET RELAYER_ALARM_TOPIC_ARN=ALERTS_TOPIC_ARN
+          IMAGE_BUILD_CACHE_REPOSITORY
+          RELAYER_ALLOW_UNPROFITABLE RELAYER_PAYOUT_TOKENS RELAYER_EXCLUDE_PORTALS
+      - uses: aws-actions/amazon-ecr-login@v2
+      - uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=moby/buildkit:v0.32.2
+      - name: Install Aztec toolchain
+        run: bash deployer/bash/shared/install_aztec.sh
+      - name: Set up L1 dependencies
+        uses: ./.github/actions/setup-l1-dependencies
+        with:
+          cache-scope: gantry-oxide-builder
+      - name: Set up relayer image dependencies
+        uses: ./.github/actions/setup-yarn-project-dependencies
+        with:
+          cache-scope: gantry-oxide-builder
+      - name: Restore compiled Noir artifacts
+        id: noir-build-cache
+        uses: ./.github/actions/restore-noir-build-cache
+        with:
+          save: "false"
+      - name: Prepare relayer from public releases
+        env:
+          MAJOR_VERSION: ${{ inputs.major_version }}
+          PORTAL: ${{ inputs.portal }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/relayer"
+          corepack yarn deploy relayer_prepare "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" "$MAJOR_VERSION" "$PORTAL"
+      - name: Check inputs and existing identity
+        run: |
+          source deployer/bash/shared/load_deploy_env.sh RELAYER_L1_RPC_URL=L1_RPC_URL RELAYER_AZTEC_NODE_API_KEY=AZTEC_NODE_API_KEY
+          export AZTEC_NODE_API_KEY="$RELAYER_AZTEC_NODE_API_KEY"
+          corepack yarn deploy relayer_check_inputs "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
+      - name: Build relayer image
+        env:
+          NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
+        run: bash deployer/bash/relayer/build_relayer_image.sh "$RUNNER_TEMP/relayer" --dependencies-ready
+      - name: Apply relayer foundation
+        run: bash deployer/bash/relayer/apply_relayer_foundation.sh "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
+      - name: Seed runtime secrets
+        run: |
+          set -euo pipefail
+          corepack yarn deploy seed_aws_params "$TARGET_ENVIRONMENT" \
+            --unit "$RELAYER_ID" --kind relayer --secrets-only
+          corepack yarn deploy relayer_check_secrets "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
+          # The environment's operations funder tops up the relayer's L1 key, which pays for its submissions.
+          source deployer/bash/shared/load_deploy_env.sh L1_RPC_URL OPERATIONS_FUNDER_PRIVATE_KEY
+          node deployer/dist/cli.js fund_l1_key \
+            "$(jq -er '.secret_arns.value["l1-private-key"]' "$RUNNER_TEMP/relayer/foundation-outputs.json")" \
+            50000000000000000 100000000000000000
+      - name: Publish relayer image
+        run: corepack yarn deploy relayer_publish_image "$RUNNER_TEMP/relayer"
+      - name: Apply relayer runtime
+        run: bash deployer/bash/relayer/apply_relayer_runtime.sh "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
+      - name: Start relayer
+        run: corepack yarn deploy relayer_start "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer"
+      - name: Check readiness and publish verified relayer receipt
+        run: |
+          corepack yarn deploy relayer_publish_verified "$RUNNER_TEMP/relayer-config.json" "$RUNNER_TEMP/relayer" \
+            > "$RUNNER_TEMP/relayer/verified-ref.json"
+      - name: Export verified relayer receipt
+        id: receipt
+        run: bash deployer/bash/shared/write_ref_output.sh "$RUNNER_TEMP/relayer/verified-ref.json" ref
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: relayer-deploy-${{ inputs.relayer_id }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/relayer/*.json
+          if-no-files-found: ignore

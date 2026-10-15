@@ -1,0 +1,24 @@
+# Channel L1 deployment
+
+chain_id = var.chainId
+mixer = var.mixer
+
+# Inputs
+
+variable "chainId" {
+  type = number
+}
+
+variable "mixer" {
+  type = string
+}
+
+# Operation executor
+
+resource "contract" "operationExecutor" {
+  artifact = "../../dist/l1_operation_executor/artifacts/OperationExecutor.sol/OperationExecutor.json"
+  source = "src/periphery/OperationExecutor.sol"
+  name = "OperationExecutor"
+  salt = derive
+  args = []
+}

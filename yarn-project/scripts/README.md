@@ -24,15 +24,15 @@ yarn workspace @oxide/scripts deploy:gen-eth-key
 
 ## 1. Deploy the portal
 
-Portal deployment is the desired-state deploy: `deployments/<env>.json` names each label, and
-`deploy/<env>-upgrade` converges the environment and its labels onto it. See
-[`deploy/UPGRADE.md`](../../deploy/UPGRADE.md).
+Portal deployment is the `deployer/` pipeline: the **Deploy Oxide** workflow deploys the bridge, fleet and
+channel, then publishes the manifest entry. See
+[`deployer/docs/runbook-deploy-oxide.md`](../../deployer/docs/runbook-deploy-oxide.md).
 
 The demo ops below read the tuple from `.env`. Copy the deployed
 `TOKEN_ADDRESS` / `FROZEN_NOTES_REFUND_VERIFIER_ADDRESS` /
-`FROZEN_DEPOSIT_REFUND_VERIFIER_ADDRESS` / `PORTAL_ADDRESS` / `FPC_FUNDER_ADDRESS` / `L2_TOKEN_ADDRESS` /
-`TEE_REGISTRY_ADDRESS` / `TEE_ENCLAVE_HTTP_URL` into `.env` (the values are in SSM after a deploy; the
-deployment-env manifest `<deployment-env>.v4.json` publishes the same tuple).
+`FROZEN_DEPOSIT_REFUND_VERIFIER_ADDRESS` / `PORTAL_ADDRESS` / `L2_TOKEN_ADDRESS` / `TEE_REGISTRY_ADDRESS` /
+`PLAIN_WITHDRAWAL_EXECUTOR_ADDRESS` / `TEE_ENCLAVE_HTTP_URL` into `.env` (the environment's
+published manifest entry, `apps/current.json`, lists them).
 
 ## 2. Create L2 accounts
 
@@ -90,7 +90,7 @@ After finalize, `<l1-recipient>` is up 100 TST on Sepolia.
 
 ## Layout
 
-- `src/deploy/` — one-shot setup scripts (L1+L2 deploys, enclave registration, account
-  creation, env-key generation).
+- `src/deploy/` — one-shot setup scripts (account creation, env-key generation) and, under
+  `desired/`, the deployment-spec readers `ops:register-name` / `ops:upgrade-account` use.
 - `src/ops/` — the lifecycle ops above (`deposit-only`, `mint-and-deposit`, `transfer`,
   `balance-of`, `withdraw-initiate`, `withdraw-finalize`, `fund-l2-account`).

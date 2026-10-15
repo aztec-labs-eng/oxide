@@ -17,9 +17,9 @@ runs:
     - uses: actions/cache@v5
       with:
         # Exact key only, so a restore never brings back the artifact of a deleted or renamed source for
-        # `gen_abis.mjs` to read from its fixed `out/` paths. Forge still checks each source's content hash, so the
+        # `gen_abis.mjs` to read from its fixed artifact paths. Forge still checks each source's content hash, so the
         # verifiers that `generate` rewrites from new vks recompile.
         path: |
-          l1-contracts/out
-          l1-contracts/cache/solidity-files-cache.json
+          dist/l1_contracts/artifacts
+          l1-contracts/.cache/solidity-files-cache.json
         key: forge-build-${{ runner.os }}-${{ steps.key.outputs.digest }}

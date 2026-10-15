@@ -167,7 +167,7 @@
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
           "withdrawalSubsidy": {
-            "description": "PlainWithdrawalSubsidy paired with this version's portal — the gas-priced budget consulted while processing tipped-withdrawal and refund batches. Not required, so entries that predate the split of the withdrawal subsidy manager stay valid; every new publish carries it.",
+            "description": "PlainWithdrawalSubsidy that this version's withdrawal executor created in its constructor (the executor's `SUBSIDY()`). The executor pays it to the tip recipient of each tipped withdrawal and refund, so the relayer does not read it. Not required, so entries that predate the split of the withdrawal subsidy manager stay valid; every new publish carries it.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
@@ -301,13 +301,23 @@
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
+          "teeRegistry": {
+            "description": "L1 TeeRegistry that the Portal and the L2 token are bound to. It accepts enclaves with one PCR0 and registers their keys. Absent on entries published before the bridge factory.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "portalFactory": {
+            "description": "L1 PortalFactory that deployed the Portal. Absent on entries published before the bridge factory.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
           "certManager": {
-            "description": "Shared L1 CertManager backing enclave attestation.",
+            "description": "L1 CertManager that the TeeRegistry uses to verify enclave attestations.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
           "nitroValidator": {
-            "description": "Shared L1 NitroValidator backing enclave attestation.",
+            "description": "L1 NitroValidator that the TeeRegistry uses to verify enclave attestations.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },

@@ -1,0 +1,57 @@
+name: OxideTeeHost
+description: Stable tools for the Oxide TEE parent host
+schemaVersion: 1.0
+phases:
+  - name: build
+    steps:
+      - name: InstallHostTools
+        action: ExecuteBash
+        inputs:
+          commands:
+            - |
+              set -euo pipefail
+              dnf install -y awscli-2 aws-nitro-enclaves-cli socat tar curl-minimal
+              # The t3 build and image-test instances cannot run an enclave.
+              # boot-tee starts this unit on the real host before launch.
+              systemctl disable nitro-enclaves-allocator.service
+              curl --fail --silent --show-error --location \
+                --output /tmp/oxide-node.tar.gz \
+                https://nodejs.org/dist/v${node_version}/node-v${node_version}-linux-x64.tar.gz
+              printf '%s  %s\n' '${node_sha256}' /tmp/oxide-node.tar.gz | sha256sum --check -
+              tar -xzf /tmp/oxide-node.tar.gz -C /tmp
+              install -m 0755 /tmp/node-v${node_version}-linux-x64/bin/node /usr/bin/node
+              rm -rf /tmp/oxide-node.tar.gz /tmp/node-v${node_version}-linux-x64
+  - name: validate
+    steps:
+      - name: ValidateHostTools
+        action: ExecuteBash
+        inputs:
+          commands:
+            - |
+              set -euo pipefail
+              test "$(/usr/bin/node --version)" = "v${node_version}"
+              command -v aws
+              command -v nitro-cli
+              command -v socat
+              command -v tar
+              command -v systemd-notify
+              test -f /etc/nitro_enclaves/allocator.yaml
+              systemctl cat nitro-enclaves-allocator.service >/dev/null
+              ! systemctl is-enabled --quiet nitro-enclaves-allocator.service
+  - name: test
+    steps:
+      - name: TestBakedHostTools
+        action: ExecuteBash
+        inputs:
+          commands:
+            - |
+              set -euo pipefail
+              test "$(/usr/bin/node --version)" = "v${node_version}"
+              aws --version
+              nitro-cli --version
+              socat -V
+              tar --version
+              command -v systemd-notify
+              test -f /etc/nitro_enclaves/allocator.yaml
+              systemctl cat nitro-enclaves-allocator.service >/dev/null
+              ! systemctl is-enabled --quiet nitro-enclaves-allocator.service

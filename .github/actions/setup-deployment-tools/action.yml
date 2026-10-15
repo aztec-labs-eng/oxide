@@ -1,0 +1,38 @@
+name: Set up deployment tools
+description: Restore the root Yarn dependency tree, installing it only when its inputs change.
+
+inputs:
+  install-mode:
+    description: Use full for workflows that need the root Etherplan dependency, or focus for deployer-only jobs.
+    default: focus
+  cache-scope:
+    description: Runner image or self-hosted runner group; keeps native modules on compatible machines.
+    default: ubuntu-24.04
+
+outputs:
+  cache-hit:
+    description: Whether the exact dependency tree was restored.
+    value: ${{ steps.cache.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - name: Restore deployment dependencies
+      id: cache
+      uses: actions/cache@v4
+      with:
+        path: |
+          node_modules
+          deployer/node_modules
+          .yarn/install-state.gz
+        key: deploy-tools-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache-scope }}-node24-${{ inputs.install-mode }}-${{ hashFiles('yarn.lock', 'package.json', 'deployer/package.json', '.yarnrc.yml', '.github/actions/setup-deployment-tools/action.yml') }}
+
+    - name: Install focused deployment dependencies
+      if: inputs.install-mode == 'focus' && steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: YARN_ENABLE_IMMUTABLE_INSTALLS=1 YARN_ENABLE_SCRIPTS=false corepack yarn workspaces focus @oxide/deployer
+
+    - name: Install full root dependencies
+      if: inputs.install-mode == 'full' && steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: corepack yarn install --immutable

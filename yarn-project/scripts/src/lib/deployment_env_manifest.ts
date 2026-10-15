@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
  * The `<deployment-env>.v4.json` document: `{ schemaVersion: "4", deployments: [Deployment…] }`, one self-contained
  * entry per portal. Entries are frozen facts: a republish can change provenance, the fleet fields, the endpoints and
  * the relayer identity, never a chain handle; a new deployment appends one entry and changes no other entry;
- * membership means supported. The desired-state deploy is the only writer (`deploy/desired/manifest.ts`).
+ * membership means supported. The deployer's manifest publisher is the only writer
+ * (`deployer/src/composer/publish_deployment_manifest.ts`).
  */
 
 type AjvCtor = new (opts?: { allErrors?: boolean; strict?: boolean }) => {
@@ -74,6 +75,10 @@ export type Deployment = SharedConfig & {
   fpcBeneficiary: string;
   fpcBeneficiarySalt: string;
   firstProverProofSubmitter?: string;
+  /** The TeeRegistry and the PortalFactory of the bridge factory that deployed the Portal. Absent on entries
+   *  published before the bridge factory. */
+  teeRegistry?: string;
+  portalFactory?: string;
   /** The rollup version's blessed intent implementations. Absent on entries published before the implementations
    *  became version-scoped. */
   depositSIPAImplementation?: string;

@@ -1,10 +1,13 @@
 name: release
 
-# Publish the public oxide-relayer image to Docker Hub on relayer/vX.Y.Z tag pushes. The relayer has its own
-# version, separate from the protocol labels (staging/vN, prod/vN). The "release" environment holds the Docker Hub
-# credentials and MUST restrict its deployments to relayer/v* tags; without that policy, a workflow on any branch
-# can read the secrets. Login runs only after all repo-controlled build code. The build job has a read-only token;
-# only the release job, which runs no repository code, can write.
+# Publish this repository's public oxide-relayer image to GHCR on relayer/vX.Y.Z tag pushes. The relayer has its own
+# version, separate from the protocol labels (staging/vN, prod/vN). Replace IMAGE with this repository's GHCR path
+# before pushing a release tag. The "release" environment restricts deployments to relayer/v* tags.
+# GHCR packages are private at first; make the package public after
+# its first push and rerun that workflow to finish the GitHub release.
+# Protect creation of relayer/v* tags with a repository ruleset so a tag cannot point to an unreviewed workflow.
+# The build job can write packages but only read contents; the release job runs no repository code and can write
+# GitHub releases.
 
 on:
   push:
@@ -20,12 +23,15 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE: azteclabs/oxide-relayer
+  IMAGE: ghcr.io/REPLACE_ME/oxide-relayer
 
 jobs:
   image:
     runs-on: ubuntu-latest
     environment: release
+    permissions:
+      contents: read
+      packages: write
     outputs:
       version: ${{ steps.version.outputs.version }}
       prerelease: ${{ steps.version.outputs.prerelease }}
@@ -35,12 +41,23 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          submodules: recursive
           fetch-depth: 0 # all branches and tags: the main guard and the version step read them
           persist-credentials: false
 
       - name: Require the tagged commit to be on main
         run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - name: Require a configured GHCR image
+        run: |
+          if [[ "$IMAGE" == 'ghcr.io/REPLACE_ME/oxide-relayer' ]]; then
+            echo 'Replace the IMAGE placeholder in release.yml before pushing a relayer tag.' >&2
+            exit 1
+          fi
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          if [[ "$IMAGE" != "ghcr.io/$owner/"* ]]; then
+            echo "IMAGE must be a GHCR package owned by $owner for this repository's token to publish it." >&2
+            exit 1
+          fi
 
       - name: Resolve version and image tags
         id: version
@@ -79,26 +96,29 @@ jobs:
       - name: Restore Node modules
         uses: ./.github/actions/restore-node-modules
 
-      - name: Bootstrap (yarn install + noir + l1 codegen + tsc)
-        run: ./bootstrap.sh
+      - name: Prepare relayer image inputs
+        run: bash deployer/bash/relayer/prepare-relayer-image.sh
 
       - name: Build image
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          # Source-epoch stamps deterministic mtimes, same convention as the deploy scripts.
-          docker build --build-arg "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)" \
+          # Match the documented operator image build and the private deployment's x86_64 runtime.
+          docker buildx build --platform linux/amd64 --provenance=false --sbom=false --load \
+            --build-arg "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)" \
             --build-arg "OXIDE_RELAYER_VERSION=$VERSION" \
             --build-arg "GIT_SHA=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             -f yarn-project/oxide-relayer/Dockerfile -t "$IMAGE:$VERSION" .
           reported="$(docker run --rm "$IMAGE:$VERSION" --version)"
           [[ "$reported" == "$VERSION" ]] || { echo "Image reports version '$reported', expected '$VERSION'." >&2; exit 1; }
 
-      - name: Log in to Docker Hub
+      - name: Log in to GHCR
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_PASSWORD }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Push image
         id: push
@@ -106,7 +126,19 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           TAGS: ${{ steps.version.outputs.tags }}
         run: |
+          docker push "$IMAGE:$VERSION"
+
+          # A public release must be anonymously pullable. A new GHCR package starts private;
+          # set it public in package settings, then rerun this workflow before floating tags move.
+          anonymous_config="$RUNNER_TEMP/anonymous-docker-config"
+          mkdir -p "$anonymous_config"
+          if ! docker --config "$anonymous_config" manifest inspect "$IMAGE:$VERSION" >/dev/null; then
+            echo "Make $IMAGE public in GitHub Packages and rerun this workflow." >&2
+            exit 1
+          fi
+
           for tag in $TAGS; do
+            [[ "$tag" == "$VERSION" ]] && continue
             docker tag "$IMAGE:$VERSION" "$IMAGE:$tag"
             docker push "$IMAGE:$tag"
           done

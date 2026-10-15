@@ -1,0 +1,2 @@
+bucket = "REPLACE_WITH_RESTRICTED_VERSIONED_STATE_BUCKET"
+region = "eu-west-2"

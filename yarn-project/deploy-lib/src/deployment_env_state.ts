@@ -2,12 +2,11 @@ import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-sec
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 
 import { cliCredentialProvider } from './credentials.js';
-import { type DeploymentEnv, isParameterNotFound, isSecretNotFound } from './state.js';
+import type { DeploymentEnv } from './deployment_env.js';
 
 /**
  * Reader of the deployment env's version-independent handles the ops scripts need: the L1 chain id the infra bootstrap
- * records under `/oxide/<deployment-env>/l1/*`, and the L1 RPC URL secret under `oxide/<deployment-env>/*`. The
- * sibling of {@link VersionState}.
+ * records under `/oxide/<deployment-env>/l1/*`, and the L1 RPC URL secret under `oxide/<deployment-env>/*`.
  */
 
 /** The EIP-3668 CCIP gateway URL template the resolver module hands back verbatim, derived from the resolver
@@ -17,6 +16,14 @@ export function ccipGatewayUrl(base: string): string {
 }
 
 const DEFAULT_REGION = 'us-east-1';
+
+function isParameterNotFound(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && (err as { name?: string }).name === 'ParameterNotFound';
+}
+
+function isSecretNotFound(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && (err as { name?: string }).name === 'ResourceNotFoundException';
+}
 
 export class DeploymentEnvState {
   readonly deploymentEnv: DeploymentEnv;

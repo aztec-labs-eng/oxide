@@ -2,9 +2,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Address, PublicClient } from 'viem';
 
-import { type EnsRecord, readEnsResolver } from '../deploy/desired/ens.js';
 import { type DesiredEnvironment, readDesiredEnvironment } from '../deploy/desired/spec.js';
 import { type Deployment, type DeploymentEnvManifest, validateManifest } from './deployment_env_manifest.js';
+import { type EnsRecord, readEnsResolver } from './ens.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 

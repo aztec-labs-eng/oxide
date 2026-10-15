@@ -222,3 +222,44 @@ describe('SipaBroadcaster sweep operations', () => {
     expect(sweep.functionName).toBe('sweepForSubsidy');
   });
 });
+
+describe('SipaBroadcaster sweep operations', () => {
+  it('deploys and sweeps an undeployed SIPA in one deposit subsidy call', async () => {
+    const broadcaster = createBroadcaster(depositSubsidy, '0x');
+    await broadcaster.broadcast(resolution(portalA), [depositToken]);
+    const [sweep] = subsidizedSweeps();
+    expect(sweep.target).toEqual(depositSubsidy);
+    expect(sweep.functionName).toBe('deployAndSweepForSubsidy');
+    expect(sweep.args?.[0]).toBe(SipaIntent.Deposit);
+  });
+
+  it.each([
+    ['an undeployed', '0x' as Hex],
+    ['a deployed', '0x01' as Hex],
+  ])(
+    'broadcasts the sweep of %s SIPA with a Balance condition in the encoding that older relayers decode',
+    async (_state, sipaCode) => {
+      const broadcaster = createBroadcaster(depositSubsidy, sipaCode);
+      const funded = resolution(portalA);
+      await broadcaster.broadcast(funded, [depositToken]);
+
+      const [[payload]] = sendTx.mock.calls;
+      const [kind, token, recipient] = payload.calls[1].args.slice(-3);
+      const condition = L1OperationCondition.decode(
+        Number(kind.toBigInt()),
+        EthAddress.fromField(token),
+        EthAddress.fromField(recipient),
+      );
+      expect(condition).toEqual(L1OperationCondition.balance(depositToken, funded.sipa));
+      expect(condition.kind).toBe(L1OperationConditionKind.Balance);
+    },
+  );
+
+  it('sweeps a deployed SIPA through the deposit subsidy without a deploy', async () => {
+    const broadcaster = createBroadcaster(depositSubsidy);
+    await broadcaster.broadcast(resolution(portalA), [depositToken]);
+    const [sweep] = subsidizedSweeps();
+    expect(sweep.target).toEqual(depositSubsidy);
+    expect(sweep.functionName).toBe('sweepForSubsidy');
+  });
+});

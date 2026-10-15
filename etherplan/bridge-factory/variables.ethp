@@ -1,0 +1,60 @@
+variable "mixer" {
+  type = string
+}
+
+variable "chainId" {
+  type = number
+}
+
+variable "registryAddress" {
+  type = address
+}
+
+variable "registryCodeHash" {
+  type = bytes32
+}
+
+# The environment's Portal owner: the only account that can deploy a Portal through the PortalFactory.
+variable "owner" {
+  type = address
+}
+
+variable "rollupVersion" {
+  type = string
+}
+
+variable "inbox" {
+  type = address
+}
+
+# keccak256 of the PCR0 of the seed's host release.
+variable "pcr0Hash" {
+  type = bytes32
+}
+
+# TEE_REGISTRY_L2_RECIPIENT from the Oxide protocol constants.
+variable "teeRegistryL2Recipient" {
+  type = bytes32
+}
+
+# Already-deployed TEE attestation contracts the TeeRegistry uses instead of deploying its own.
+variable "teeAttestationPinned" {
+  type = bool
+  default = false
+}
+variable "teeCertManagerAddress" {
+  type = address
+  default = null
+}
+variable "teeCertManagerCodeHash" {
+  type = bytes32
+  default = null
+}
+variable "teeNitroValidatorAddress" {
+  type = address
+  default = null
+}
+variable "teeNitroValidatorCodeHash" {
+  type = bytes32
+  default = null
+}

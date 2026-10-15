@@ -1,3 +1,0 @@
-[submodule "l1-contracts/lib/nitro-validator"]
-	path = l1-contracts/lib/nitro-validator
-	url = https://github.com/base/nitro-validator

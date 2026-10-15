@@ -55,8 +55,14 @@ export class SIPAWatcher {
     if (await store.getLastScannedBlock()) {
       return;
     }
-    const { number: chainTip } = await publicClient.getBlock({ blockTag: 'latest' });
-    const floor = chainTip > DEFAULT_MAX_REORG_DEPTH ? chainTip - DEFAULT_MAX_REORG_DEPTH : 0n;
+    const { number: chainTip } = await publicClient.getBlock({
+      blockTag: 'latest',
+    });
+    const floor =
+      this.deps.config.scanFloorBlock ?? (chainTip > DEFAULT_MAX_REORG_DEPTH ? chainTip - DEFAULT_MAX_REORG_DEPTH : 0n);
+    if (floor > chainTip) {
+      throw new Error(`configured watcher scan floor ${floor} exceeds chain tip ${chainTip}`);
+    }
     // Finalized, so the hash cannot be reorged out from under the first poll's reorg check.
     const { hash } = await publicClient.getBlock({ blockNumber: floor });
 

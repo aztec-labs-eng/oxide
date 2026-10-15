@@ -12,15 +12,15 @@
 
 ## Component Description
 
-A JSON document per environment (`<deployment-env>.json`) served through CloudFront that tells clients what is deployed where: the shared contract handles plus, per version, the portal / token / pool / enclave tuple with provenance (git sha, refund VK hashes). Published as a schema-validated step of the deploy pipeline; read by the app and the relayer to configure themselves.
+The JSON manifests per environment (`v<major>/<environment>/releases.json`, and `releases.json` and `current.json` under `bridges/` and `apps/`) served through CloudFront that tell clients what is deployed where: per deployment, the portal / token / TeeRegistry / enclave tuple, the shared contract handles, and provenance (git sha, refund VK hashes). The deployer publishes them from checked deployment records; the app and the relayer read them to configure themselves.
 
 ## Interfaces
 
 Anything a user or developer can interact with, directly or indirectly.
 
 1. **Direct:**
-   - `<deployment-env>.json` behind CloudFront, read by the app and the relayer to pick portal, pool, enclave and service addresses
-   - The registry publish step of the deploy pipeline (schema-validated read-modify-write + CloudFront invalidation)
+   - The manifests behind CloudFront, read by the app and the relayer to pick portal, pool, enclave and service addresses
+   - The manifest publish step of the deployer (read-modify-write + CloudFront invalidation)
 
 ## Relevant User Journeys
 
@@ -112,7 +112,7 @@ Anything a user or developer can interact with, directly or indirectly.
 2. Last tested RTO / RPO
    1. **Value:** RTO: never tested, RPO: never tested
    2. **Status:** RED
-   3. **Justification:** The document is regenerable from SSM state by re-running the registry step and the bucket is versioned, but backup restore never tested.
+   3. **Justification:** The manifests are regenerable from the deployment records in the catalog by re-running the manifest publish, and the bucket is versioned, but backup restore never tested.
    4. **Objectives**
       - **Recovery time objective**: Minutes (restore the object version or re-publish)
       - **Recovery point objective**: All recoverable
@@ -126,6 +126,6 @@ Anything a user or developer can interact with, directly or indirectly.
 Every component or component group this one depends on. Both external and internal dependencies.
 
 1. AWS (S3 + CloudFront + KMS) - external - when it fails: new client sessions can't start; cached copies keep working
-2. Deploy pipeline + SSM state - internal - when it fails: the registry goes stale or cannot be regenerated from source data
+2. Deployer + catalog records - internal - when it fails: the manifests go stale or cannot be regenerated from source data
 
 [← All scorecards](README.md#component-groupings)
