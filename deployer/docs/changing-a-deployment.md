@@ -121,7 +121,7 @@ recognising the addresses of the earlier implementation.
 ```
 
 ```yaml
-new record: [forwarding table, name-core, operator, deployment]   # name-core and the operator pin the table exactly
+new record: [forwarding table, name-core, operator, deployment]   # name-core pins the table exactly; the operator pins name-core
 unchanged: [bridges, fleet, channel, accounts]
 ```
 

@@ -90,7 +90,7 @@ export const operatorUnit: UnitSpec<OperatorBody> = {
     requireDependency(requires, 'accounts', 'accounts', 'identity');
     requireDependency(requires, 'nameCore', 'nameCore', 'exact');
     if (requires.bridge) requireDependency(requires, 'bridge', 'bridge', 'identity');
-    else requireDependency(requires, 'forwardingTable', 'forwardingTable', 'exact');
+    else requireDependency(requires, 'forwardingTable', 'forwardingTable', 'identity');
     requireDependency(requires, 'channel', 'channel', 'identity');
     return {
       ...r,
@@ -146,8 +146,9 @@ export function resolveOperator(
     requires: {
       accounts: dependency('identity', accountsRef, accounts),
       nameCore: dependency('exact', nameCoreRef, nameCore),
-      // The watcher's tokens and subsidies come from the table's rows, so the operator follows each table revision.
-      forwardingTable: dependency('exact', forwardingTableRef, forwardingTable),
+      // The entry names the table, which is fixed for its ID. The operator follows each table revision through the
+      // exact name-core revision, which pins the table exactly.
+      forwardingTable: dependency('identity', forwardingTableRef, forwardingTable),
       channel: dependency('identity', channelRef, channel),
     },
   };

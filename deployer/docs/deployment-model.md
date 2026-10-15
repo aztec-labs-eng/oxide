@@ -71,7 +71,7 @@ A record names the records it was built on. Those are its links.
 | Accounts | Owner and domain owner | None |
 | Forwarding table | Owner, L2 rollup version, first beneficiary, table address | The bridge of each row: any revision |
 | Name-core | Its accounts, first registration beneficiary | Accounts: any revision, fixed. Forwarding table: exact |
-| Resolver operator | Its accounts, operator address | Accounts: any revision, fixed. Name-core and forwarding table: exact. Channel: any revision |
+| Resolver operator | Its accounts, operator address | Accounts: any revision, fixed. Name-core: exact. Forwarding table and channel: any revision |
 | Relayer | L1 chain, L2 rollup version | None |
 | Deployment | A bridge deployment: its bridge. An app: its forwarding table. Its bridges and its channel once added | Exact revision of every unit it groups |
 

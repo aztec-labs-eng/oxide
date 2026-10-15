@@ -243,7 +243,7 @@ export async function namesSmoke(args: string[]): Promise<void> {
   requireValue(
     sameRef(operatorRecord.requires.nameCore!.ref, refs.nameCore) &&
       sameIdentity(operatorRecord.requires.accounts, accounts) &&
-      sameRef(operatorRecord.requires.forwardingTable?.ref, refs.forwardingTable),
+      sameIdentity(operatorRecord.requires.forwardingTable, table),
     'the operator serves another name-core, other accounts or another forwarding table',
   );
   // Registration settles in the fee token, so the smoke registers and deposits through the fee token's row.

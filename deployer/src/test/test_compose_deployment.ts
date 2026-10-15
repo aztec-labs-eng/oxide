@@ -142,7 +142,7 @@ function fixture(seedValue?: Json) {
     requires: {
       accounts: dependsOn(store, 'identity', accountsRef),
       nameCore: dependsOn(store, 'exact', nameCore),
-      forwardingTable: dependsOn(store, 'exact', forwardingTable),
+      forwardingTable: dependsOn(store, 'identity', forwardingTable),
       channel: dependsOn(store, 'identity', channel),
     },
     operator: owner,
