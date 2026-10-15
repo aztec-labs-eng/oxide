@@ -1,0 +1,6 @@
+chainId = 31337
+mixer = "ns-local-001"
+owner = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"
+domainOwner = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"
+accountFactoryCodeHash = "0x74794369448b495d6a64e585edb428018f7d5b18b8fc6dbec38f6e48f8d2507a"
+accountImplementationCodeHash = "0x0d45efb138be7b5225658cc13d84b05b4c8915a3d92ef11e0ed5b60e82d4a672"

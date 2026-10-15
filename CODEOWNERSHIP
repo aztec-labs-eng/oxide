@@ -13,17 +13,18 @@
 /bootstrap.sh @sirasistant @just-mitch
 /aztec-toolchain.sh @sirasistant @just-mitch
 /aws/ @sirasistant @just-mitch
-/deploy/ @sirasistant @just-mitch
-/deployments/ @sirasistant @just-mitch
 /infra/ @sirasistant @just-mitch
 /yarn-project/deploy-lib/ @sirasistant @just-mitch
-# Hosting for the relayer, resolver, and account services
-/infra/modules/relayer-host/ @randyquaye @just-mitch
-/infra/modules/resolver-cache/ @randyquaye @just-mitch
-/infra/modules/resolver-db/ @randyquaye @just-mitch
-/infra/modules/resolver-gateway/ @randyquaye @just-mitch
-/infra/modules/oxide-account/ @randyquaye @just-mitch
-/deploy/services/systemd/ @randyquaye @just-mitch
+# Deployer and the root workspace that holds it
+/package.json @sirasistant @randyquaye
+/yarn.lock @sirasistant @randyquaye
+/deployer/ @sirasistant @randyquaye
+/etherplan/ @sirasistant @randyquaye
+/environments/ @sirasistant @randyquaye
+/infra/root/ @sirasistant @randyquaye
+# Hosting for the relayer and resolver services
+/infra/relayer/ @sirasistant @randyquaye
+/infra/resolver/ @sirasistant @randyquaye
 #####################################################
 
 #####################################################
@@ -59,9 +60,10 @@
 /yarn-project/tee-proxy/ @sirasistant @LeilaWang
 /yarn-project/tee-registrar/ @sirasistant @LeilaWang
 /yarn-project/tee-router/ @sirasistant @LeilaWang
-/infra/modules/tee-fleet/ @sirasistant @LeilaWang
-/infra/modules/tee-host-role/ @sirasistant @LeilaWang
-/l1-contracts/lib/nitro-validator @sirasistant @LeilaWang
+/tee-host/ @sirasistant @LeilaWang
+/infra/tee/ @sirasistant @LeilaWang
+/infra/public_registry/ @sirasistant @LeilaWang
+/deployer/src/contracts/setup_l1_dependencies.ts @sirasistant @LeilaWang
 #####################################################
 
 #####################################################

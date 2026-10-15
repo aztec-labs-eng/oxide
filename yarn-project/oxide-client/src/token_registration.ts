@@ -27,7 +27,7 @@ import {
 import { erc20Abi } from 'viem';
 
 /** The instance of the token `artifact` that `immutables` commit to. */
-export async function predictOxideTokenInstanceOf(
+export async function predictOxideTokenInstanceWithArtifact(
   artifact: ContractArtifact,
   immutables: OxideTokenImmutables,
 ): Promise<ContractInstanceWithAddress> {
@@ -43,13 +43,13 @@ export async function predictOxideTokenInstanceOf(
  *
  * Throws if the immutables do not give `address`.
  */
-export async function registerOxideTokenOf(
+export async function registerOxideTokenWithArtifact(
   wallet: Wallet,
   artifact: ContractArtifact,
   immutables: OxideTokenImmutables,
   address: AztecAddress,
 ): Promise<Contract> {
-  const instance = await predictOxideTokenInstanceOf(artifact, immutables);
+  const instance = await predictOxideTokenInstanceWithArtifact(artifact, immutables);
   if (!instance.address.equals(address)) {
     throw new Error(`Token immutables give ${instance.address.toString()}, not the token ${address.toString()}`);
   }
@@ -60,10 +60,11 @@ export async function registerOxideTokenOf(
 }
 
 /**
- * Publishes the token, locks its class-update delay, and stores its immutables, like {@link registerOxideTokenOf}.
- * Pass the `OxideToken` artifact of the caller's bindings.
+ * Publishes the token's instance, and its class if the class is not published yet. Then locks its class-update delay
+ * and stores its immutables, like {@link registerOxideTokenWithArtifact}. Pass the `OxideToken` artifact of the
+ * caller's bindings.
  */
-export async function publishOxideTokenOf(
+export async function publishAndLockOxideTokenWithArtifact(
   wallet: Wallet,
   artifact: ContractArtifact,
   immutables: OxideTokenImmutables,
@@ -75,6 +76,8 @@ export async function publishOxideTokenOf(
     universalDeploy: true,
   });
   const token = await publish.register();
+  // The token has no public functions, so it does not need a published instance to run. The instance registry accepts
+  // `set_update_delay` only from a published contract, so the lock needs the instance publication.
   await new BatchCall(wallet, [publish, token.methods.lock_update_delay()]).send({ from });
   await token.methods.store_immutables(tokenImmutablesAbiArg(immutables)).simulate({ from: NO_FROM });
   return token;
@@ -102,7 +105,7 @@ export async function readOxideTokenImmutables(portal: OxidePortalContract): Pro
  * - its class-update record names no other class, and
  * - its class-update delay is `TOKEN_UPDATE_DELAY`.
  */
-export async function isOxideTokenLockedOf(
+export async function isOxideTokenLockedToArtifact(
   node: Pick<AztecNode, 'getContract' | 'getPublicStorageAt'>,
   artifact: ContractArtifact,
   token: AztecAddress,

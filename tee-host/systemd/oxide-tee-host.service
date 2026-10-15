@@ -1,0 +1,16 @@
+[Unit]
+Description=Verify and start Oxide TEE host release
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/oxide/bin/boot-tee prepare
+ExecStartPost=/usr/bin/systemctl start oxide-tee-enclave.service oxide-tee-vsock-bridge.service oxide-tee-proxy.service
+ExecStopPost=-/usr/bin/systemctl stop oxide-tee-proxy.service oxide-tee-vsock-bridge.service oxide-tee-enclave.service
+TimeoutStartSec=300
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

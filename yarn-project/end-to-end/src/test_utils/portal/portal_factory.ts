@@ -22,7 +22,7 @@ import {
   deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
 } from '@oxide/l1-contracts';
-import { publishOxideToken } from '@oxide/oxide-client/token.js';
+import { publishAndLockOxideToken } from '@oxide/oxide-client/token.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
@@ -348,7 +348,7 @@ export class PortalFactory {
       decimals: 18,
       maxNoteAmount: TX_AMOUNT_CAP,
     };
-    const contract = await publishOxideToken(context.wallet, immutables, deployer);
+    const contract = await publishAndLockOxideToken(context.wallet, immutables, deployer);
     logger.info(`OxideTokenContract published at ${contract.address}`);
 
     const { portal } = await portalFactory.deployPortal(portalArgs, contract.address, {

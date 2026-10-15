@@ -37,7 +37,7 @@ locals {
   # token parameter cannot stop the task and take the CloudWatch path down with it.
   global_enabled = var.global_otel_endpoint != null
   # The operator creates this SecureString outside Terraform. ECS reads it at task startup.
-  global_otel_api_key_parameter_name = "/oxide/${var.env_name}/secrets/global-otel-api-key"
+  global_otel_api_key_parameter_name = "${var.ssm_prefix}/secrets/global-otel-api-key"
   global_otel_api_key_parameter_arn  = "arn:aws:ssm:${var.region}:${var.account_id}:parameter${local.global_otel_api_key_parameter_name}"
 
   collector_config = templatefile("${path.module}/config.yaml.tftpl", {
@@ -106,9 +106,9 @@ resource "aws_route53_zone_association" "peer" {
 
 # ---------- Security group ----------
 
-# Ingress is the producer allowlist: OTLP from the named producer security groups and the peered VPCs'
-# CIDRs, nothing else. Egress stays open for the Docker Hub image pull and the CloudWatch Logs API,
-# and the global HTTPS OTLP endpoint, via the subnets' NAT.
+# Ingress is the producer allowlist: OTLP from the named producer security groups, the peered VPCs'
+# CIDRs, and the client CIDRs, nothing else. Egress stays open for the Docker Hub image pull and the
+# CloudWatch Logs API, and the global HTTPS OTLP endpoint, via the subnets' NAT.
 resource "aws_security_group" "collector" {
   name        = local.name
   description = "Oxide OTel collector task"
@@ -136,6 +136,17 @@ resource "aws_vpc_security_group_ingress_rule" "otlp_from_peer" {
   from_port         = var.otlp_port
   to_port           = var.otlp_port
   cidr_ipv4         = each.value.cidr_block
+}
+
+resource "aws_vpc_security_group_ingress_rule" "otlp_from_client_cidr" {
+  for_each = var.client_cidrs
+
+  security_group_id = aws_security_group.collector.id
+  description       = "OTLP/HTTP from ${each.key}."
+  ip_protocol       = "tcp"
+  from_port         = var.otlp_port
+  to_port           = var.otlp_port
+  cidr_ipv4         = each.value
 }
 
 resource "aws_vpc_security_group_egress_rule" "collector_all" {

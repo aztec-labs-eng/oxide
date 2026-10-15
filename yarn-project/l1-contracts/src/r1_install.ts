@@ -4,9 +4,9 @@ import { type R1PublicKeyArg, encodeAddAuthKey } from './account.js';
 import { type PackedUserOperation, packU128LimbsToBytes32 } from './entrypoint.js';
 
 // Mirror `RegistrationController.R1_INSTALL_*`.
-export const R1_INSTALL_VERIFICATION_GAS = 50_000n;
-export const R1_INSTALL_CALL_GAS_BASE = 85_000n;
-export const R1_INSTALL_CALL_GAS_PER_WORD = 30_000n;
+export const R1_INSTALL_VERIFICATION_GAS = 155_000n;
+export const R1_INSTALL_CALL_GAS_BASE = 390_000n;
+export const R1_INSTALL_CALL_GAS_PER_WORD = 145_000n;
 
 // Metadata of 32 bytes or more also writes a length word.
 export function r1InstallCallGas(metadata: Hex): bigint {

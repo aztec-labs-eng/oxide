@@ -86,6 +86,11 @@ export function teeRegistryAddress(): Hex {
   return requireEnv('TEE_REGISTRY_ADDRESS') as Hex;
 }
 
+/** PlainWithdrawalExecutor bound to the Portal and token above; `ops:withdraw-initiate` checks the binding on chain. */
+export function plainWithdrawalExecutorAddress(): Hex {
+  return requireEnv('PLAIN_WITHDRAWAL_EXECUTOR_ADDRESS') as Hex;
+}
+
 export function broadcasterAddress(): AztecAddress {
   return AztecAddress.fromStringUnsafe(requireEnv('L2_BROADCASTER_ADDRESS'));
 }

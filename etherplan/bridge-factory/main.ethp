@@ -1,0 +1,121 @@
+# bridge factory deployment
+
+chain_id = var.chainId
+mixer = var.mixer
+
+# Foundation
+
+resource "external" "registry" {
+  address = var.registryAddress
+  code_hash = var.registryCodeHash
+}
+
+resource "contract" "certManager" {
+  enabled = !var.teeAttestationPinned
+  artifact = "../../dist/l1_contracts/artifacts/CertManager.sol/CertManager.json"
+  source = "src/core/lib/CertManager.sol"
+  name = "CertManager"
+  salt = derive
+  args = []
+}
+
+resource "contract" "nitroValidator" {
+  enabled = !var.teeAttestationPinned
+  artifact = "../../dist/l1_contracts/artifacts/NitroValidator.sol/NitroValidator.json"
+  source = "src/core/lib/NitroValidator.sol"
+  name = "NitroValidator"
+  salt = derive
+  args = [contracts.certManager.address]
+  after = [contracts.certManager]
+}
+
+resource "check" "nitroValidatorState" {
+  target = contracts.nitroValidator
+  certManager = contracts.certManager.address
+}
+
+# A seed can pin an already-deployed CertManager and NitroValidator; the TeeRegistry then uses them instead of its own.
+resource "external" "teeCertManager" {
+  enabled = var.teeAttestationPinned
+  address = var.teeCertManagerAddress
+  code_hash = var.teeCertManagerCodeHash
+}
+
+resource "external" "teeNitroValidator" {
+  enabled = var.teeAttestationPinned
+  address = var.teeNitroValidatorAddress
+  code_hash = var.teeNitroValidatorCodeHash
+  abi = [
+    { type = "function", name = "certManager", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+  ]
+}
+
+resource "check" "teeNitroValidatorState" {
+  target = externals.teeNitroValidator
+  certManager = externals.teeCertManager.address
+}
+
+# TEE registry: accepts enclaves with the host release's PCR0 and sends their keys to L2.
+
+resource "contract" "teeRegistry" {
+  artifact = "../../dist/l1_contracts/artifacts/TeeRegistry.sol/TeeRegistry.json"
+  source = "src/core/TeeRegistry.sol"
+  name = "TeeRegistry"
+  salt = derive
+  args = [
+    var.pcr0Hash,
+    var.teeAttestationPinned ? externals.teeCertManager.address : contracts.certManager.address,
+    var.teeAttestationPinned ? externals.teeNitroValidator.address : contracts.nitroValidator.address,
+    externals.registry.address,
+    var.rollupVersion,
+    var.teeRegistryL2Recipient,
+  ]
+  after = [
+    externals.registry,
+    var.teeAttestationPinned ? externals.teeCertManager : contracts.certManager,
+    var.teeAttestationPinned ? externals.teeNitroValidator : contracts.nitroValidator,
+  ]
+}
+
+resource "check" "teeRegistryState" {
+  target = contracts.teeRegistry
+  PCR0_HASH = var.pcr0Hash
+  TEE_CERT_MANAGER = var.teeAttestationPinned ? externals.teeCertManager.address : contracts.certManager.address
+  TEE_NITRO_VALIDATOR = var.teeAttestationPinned ? externals.teeNitroValidator.address : contracts.nitroValidator.address
+  INBOX = var.inbox
+  ROLLUP_VERSION = var.rollupVersion
+  L2_RECIPIENT = var.teeRegistryL2Recipient
+}
+
+# Portal factory: the owner deploys each bridge's Portal through it.
+
+resource "contract" "portalFactory" {
+  artifact = "../../dist/l1_contracts/artifacts/PortalFactory.sol/PortalFactory.json"
+  source = "src/core/PortalFactory.sol"
+  name = "PortalFactory"
+  salt = derive
+  args = [
+    var.owner,
+    contracts.teeRegistry.address,
+    externals.registry.address,
+    var.rollupVersion,
+    [contracts.frozenNotesVerifier.address, contracts.frozenDepositVerifier.address, contracts.unprocessedDepositVerifier.address],
+  ]
+  after = [
+    contracts.teeRegistry,
+    contracts.frozenNotesVerifier,
+    contracts.frozenDepositVerifier,
+    contracts.unprocessedDepositVerifier,
+  ]
+}
+
+resource "check" "portalFactoryState" {
+  target = contracts.portalFactory
+  owner = var.owner
+  TEE_REGISTRY = contracts.teeRegistry.address
+  REGISTRY = externals.registry.address
+  ROLLUP_VERSION = var.rollupVersion
+  FROZEN_NOTES_REFUND_VERIFIER = contracts.frozenNotesVerifier.address
+  FROZEN_DEPOSIT_REFUND_VERIFIER = contracts.frozenDepositVerifier.address
+  UNPROCESSED_DEPOSIT_REFUND_VERIFIER = contracts.unprocessedDepositVerifier.address
+}
