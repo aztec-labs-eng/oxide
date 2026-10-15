@@ -19,7 +19,7 @@ import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import { s3Store } from '../lib/unit_record.js';
 import { claimFpcPasswordHash, claimFpcSalt, deriveClaimFpcAddress } from './derive_claim_fpc_address.js';
 import { deploymentSeedSha256, environmentToken, parseSeedDocument, seedFile } from './parse_bridge_seed.js';
-import type { WithdrawalExecutorInputs } from './withdrawal_executor_pins.js';
+import type { BridgeWithdrawalExecutorInputs, FpcFunderInputs } from './withdrawal_executor_pins.js';
 
 // The address PortalFactory.predictPortalAddress gives for an underlying token and the Portal caps. It does not
 // depend on the L2 token, so the token can commit to it before the Portal exists.
@@ -132,18 +132,28 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
     run('cast', ['call', asset, 'decimals()(uint8)', '--rpc-url', l1Rpc()]).stdout.trim().split(' ')[0],
   );
   const sky = seed.withdrawalExecutor;
-  const withdrawalExecutor: WithdrawalExecutorInputs = {
-    kind: sky?.kind ?? 'plain',
-    mixer,
-    portal,
-    owner,
-    priceFeed: seed.withdrawalPriceFeedAddress,
-    asset,
-    assetDecimals,
-    sky: sky
-      ? { dai: sky.dai.address, usds: sky.usds.address, sUsds: sky.sUsds.address, daiUsds: sky.daiUsds.address }
-      : null,
-  };
+  const executor = { mixer, portal, owner, priceFeed: seed.withdrawalPriceFeedAddress, asset, assetDecimals };
+  const fpcFunder: FpcFunderInputs | null = sky
+    ? null
+    : {
+        chainId: chain.chainId,
+        registry: chain.registryAddress,
+        rollupVersion: seed.rollupVersion,
+        l2Beneficiary: fpcBeneficiary,
+      };
+  let withdrawalExecutor: BridgeWithdrawalExecutorInputs;
+  if (sky) {
+    withdrawalExecutor = {
+      ...executor,
+      kind: 'sky',
+      plain: null,
+      sky: { dai: sky.dai.address, usds: sky.usds.address, sUsds: sky.sUsds.address, daiUsds: sky.daiUsds.address },
+    };
+  } else {
+    const fee = (10n ** BigInt(assetDecimals) / 10n).toString();
+    fields.push(['plainWithdrawalExecutorFee', fee]);
+    withdrawalExecutor = { ...executor, kind: 'plain', plain: { fee }, sky: null };
+  }
   // The flow pricing that deploy_bridge sets on the subsidy, in IExecutor.Flow order: the withdrawal, then the three
   // refunds. A seed without the withdrawal subsidy keeps zero pricing, so the subsidy pays nothing.
   const { pricing } = document.policies;
@@ -193,6 +203,7 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
       tokenSymbol: document.token.symbol,
       tokenDecimals: document.token.decimals,
       withdrawalExecutor,
+      fpcFunder,
       withdrawalFlowPricing: [withdrawal, refund, refund, refund],
     }),
   );

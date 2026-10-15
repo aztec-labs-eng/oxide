@@ -7,15 +7,23 @@ import { test } from 'node:test';
 
 import { root, run } from '../lib/commands.js';
 import {
+  type BridgeWithdrawalExecutorInputs,
   type WithdrawalExecutorInputs,
   type WithdrawalExecutorPins,
   computeWithdrawalExecutorPins,
   create2Factory,
+  fpcFunderAddress,
   requireBridgePlanMatchesPins,
+  resolveWithdrawalExecutorInputs,
   withdrawalExecutorInitcode,
 } from '../bridge/withdrawal_executor_pins.js';
 
-const artifacts = ['PlainWithdrawalExecutor', 'SkyWithdrawalExecutor', 'PlainWithdrawalSubsidy'].map(name =>
+const artifacts = [
+  'PlainWithdrawalExecutor',
+  'SkyWithdrawalExecutor',
+  'PlainWithdrawalSubsidy',
+  'FPCFunderTestnet',
+].map(name =>
   path.join(root, `dist/l1_contracts/artifacts/${name}.sol/${name}.json`),
 );
 const built = () => artifacts.every(file => existsSync(file));
@@ -31,7 +39,7 @@ test('computed withdrawal executor pins reproduce the local overlay pins', t => 
   }
   const overlay = readFileSync(path.join(root, 'etherplan/bridge/main.local.ethpvars'), 'utf8');
   const value = (name: string) => new RegExp(`^${name} = "(0x[0-9a-f]+)"$`, 'm').exec(overlay)![1]!;
-  const pins = computeWithdrawalExecutorPins({
+  const prepared: BridgeWithdrawalExecutorInputs = {
     kind: 'plain',
     mixer: /^mixer = "(.+)"$/m.exec(overlay)![1]!,
     portal: value('portal'),
@@ -39,8 +47,17 @@ test('computed withdrawal executor pins reproduce the local overlay pins', t => 
     priceFeed: value('withdrawalPriceFeedAddress'),
     asset: value('underlyingAddress'),
     assetDecimals: 18,
+    plain: { fee: /^plainWithdrawalExecutorFee = "([0-9]+)"$/m.exec(overlay)![1]! },
     sky: null,
+  };
+  const fpcFunder = fpcFunderAddress(prepared, {
+    chainId: Number(/^chainId = ([0-9]+)$/m.exec(overlay)![1]!),
+    registry: value('registryAddress'),
+    rollupVersion: /^rollupVersion = "([0-9]+)"$/m.exec(overlay)![1]!,
+    l2Beneficiary: value('fpcBeneficiary'),
   });
+  const inputs = resolveWithdrawalExecutorInputs(prepared, fpcFunder);
+  const pins = computeWithdrawalExecutorPins(inputs);
   assert.equal(pins.executorCodeHash, value('withdrawalExecutorCodeHash'));
   assert.equal(pins.subsidyCodeHash, value('withdrawalSubsidyCodeHash'));
 });
@@ -105,6 +122,7 @@ test('computed plain executor pins match a local deployment', async t => {
     priceFeed: a('8'),
     asset: a('1'),
     assetDecimals: 6,
+    plain: { fee: '100000', beneficiary: a('9') },
     sky: null,
   };
   // The Portal returns its underlying, the token returns its decimals, and the feed only needs code.
@@ -133,6 +151,7 @@ test('computed Sky executor pins match a local deployment', async t => {
     priceFeed: a('8'),
     asset: sky.dai,
     assetDecimals: 18,
+    plain: null,
     sky,
   };
   // The Portal holds sUSDS, DAI returns its decimals, and USDS accepts the approval.
@@ -187,5 +206,26 @@ test('bridge plan must deploy the withdrawal executor with the computed pins', (
   assert.throws(
     () => requireBridgePlanMatchesPins(plan({ ...resource, address: a('8') }), pins),
     /places the withdrawal executor elsewhere/,
+  );
+});
+
+const base = { mixer: 'oxide/test/brg-pins', portal: a('6'), owner, priceFeed: a('8'), asset: a('1'), assetDecimals: 6 };
+const plain = { fee: '0', beneficiary: a('9') };
+
+test('withdrawal executor inputs reject a fee on a Sky executor', () => {
+  const sky = { dai: a('1'), usds: a('2'), sUsds: a('3'), daiUsds: a('4') };
+  const inputs = { ...base, kind: 'sky', plain, sky } as unknown as WithdrawalExecutorInputs;
+  assert.throws(() => computeWithdrawalExecutorPins(inputs), /only a plain executor has a fee/);
+});
+
+test('withdrawal executor inputs reject a plain executor without a fee', () => {
+  const inputs = { ...base, kind: 'plain', plain: null, sky: null } as unknown as WithdrawalExecutorInputs;
+  assert.throws(() => computeWithdrawalExecutorPins(inputs), /only a plain executor has a fee/);
+});
+
+test('withdrawal executor inputs reject a non-decimal fee', () => {
+  assert.throws(
+    () => computeWithdrawalExecutorPins({ ...base, kind: 'plain', plain: { ...plain, fee: '0x10' }, sky: null }),
+    /invalid withdrawal fee/,
   );
 });
