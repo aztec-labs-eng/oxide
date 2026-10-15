@@ -37,7 +37,9 @@ resource "aws_ssm_parameter" "watcher_release" {
     image_uri = local.image_uri
     watcher_env = merge(
       local.watcher_env,
-      var.deposit_subsidy_address == null ? {} : { OXIDE_RESOLVER_DEPOSIT_SUBSIDY = var.deposit_subsidy_address }
+      length(var.deposit_subsidies) == 0 ? {} : {
+        OXIDE_RESOLVER_DEPOSIT_SUBSIDIES = join(",", [for token, subsidy in var.deposit_subsidies : "${token}=${subsidy}"])
+      }
     )
   })
   description = "Nonsecret resolver watcher release; never put credentials in this parameter"
