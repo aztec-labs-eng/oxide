@@ -359,7 +359,7 @@ export async function deployNamedAccount(
   return { bootstrap, owner, nameHash };
 }
 
-/** A stand-in 20-byte passkey credential ID, which keys the encrypted wallet key. */
+/** A stand-in 20-byte passkey credential ID. */
 export const CREDENTIAL_ID = bytesToHex(new Uint8Array(20).fill(0x11));
 /** A stand-in encrypted wallet key of the real size: 62 bytes. */
 export const ENCRYPTED_WALLET_KEY = bytesToHex(new Uint8Array(62).fill(0xee));
