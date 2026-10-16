@@ -23,11 +23,16 @@ contract RegisterTest is RegistrationTestBase {
     return block.timestamp + 1 days;
   }
 
-  function _setRegistrationBeneficiaryFee(uint128 beneficiaryFee) internal {
+  function _switchToNewTableWithRegistrationBeneficiaryFee(uint128 beneficiaryFee) internal {
     IForwardingTable.IntentFees[] memory intents = ForwardingTableFixture.standardIntents();
     intents[1].beneficiaryFee = beneficiaryFee;
+    _switchToNewTable(intents);
+  }
+
+  function _switchToNewTable(IForwardingTable.IntentFees[] memory _intents) internal {
+    forwardingTable = ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(portal)), TABLE_BENEFICIARY, _intents);
     vm.prank(OWNER);
-    forwardingTable.setRow(address(underlying), IOxidePortal(address(portal)), intents);
+    sipaFactory.blessTable(forwardingTable);
   }
 
   function _sweepDefault() internal returns (SIPABase sipa, bytes memory registrationData) {
@@ -407,7 +412,7 @@ contract RegisterTest is RegistrationTestBase {
   }
 
   function test_tableFeeAtTheControllerFloorReverts() external {
-    _setRegistrationBeneficiaryFee(TABLE_FEE);
+    _switchToNewTableWithRegistrationBeneficiaryFee(TABLE_FEE);
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     uint256 amount = REGISTRATION_MIN + REGISTRATION_FEE;
     SIPABase sipa = _deployAndFund(registrationData, amount);
@@ -421,7 +426,7 @@ contract RegisterTest is RegistrationTestBase {
   }
 
   function test_tableFeeAboveTheControllerFloorBridgesTheFloor() external {
-    _setRegistrationBeneficiaryFee(TABLE_FEE);
+    _switchToNewTableWithRegistrationBeneficiaryFee(TABLE_FEE);
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, REGISTRATION_MIN + REGISTRATION_FEE + TABLE_FEE);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
@@ -439,7 +444,7 @@ contract RegisterTest is RegistrationTestBase {
   }
 
   function test_balanceBelowTheTableFeeReverts() external {
-    _setRegistrationBeneficiaryFee(TABLE_FEE);
+    _switchToNewTableWithRegistrationBeneficiaryFee(TABLE_FEE);
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     uint256 amount = TABLE_FEE - 1;
     SIPABase sipa = _deployAndFund(registrationData, amount);

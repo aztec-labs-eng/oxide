@@ -670,7 +670,7 @@ contract DepositSIPAStableSettleTest is Test {
     IForwardingTable.IntentFees[] memory intents = new IForwardingTable.IntentFees[](1);
     intents[0] =
       IForwardingTable.IntentFees({intent: SIPABase.Intent.Deposit, beneficiaryFee: 0, sweepTip: USDC_SWEEP_TIP});
-    table.setRow(address(USDC), IOxidePortal(address(usdcPortal)), intents);
+    table.addRow(address(USDC), IOxidePortal(address(usdcPortal)), intents);
   }
 
   function _intent() internal pure returns (bytes memory) {

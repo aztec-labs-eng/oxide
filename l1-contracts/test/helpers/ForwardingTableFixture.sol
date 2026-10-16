@@ -42,4 +42,13 @@ library ForwardingTableFixture {
   function deploy(address owner, IOxidePortal portal, address beneficiary) internal returns (ForwardingTable) {
     return new ForwardingTable(args(owner, portal.ROLLUP_VERSION(), beneficiary, standardRows(portal)));
   }
+
+  function deploy(address owner, IOxidePortal portal, address beneficiary, IForwardingTable.IntentFees[] memory intents)
+    internal
+    returns (ForwardingTable)
+  {
+    IForwardingTable.InitialRow[] memory rows = new IForwardingTable.InitialRow[](1);
+    rows[0] = IForwardingTable.InitialRow({token: address(portal.UNDERLYING()), portal: portal, intents: intents});
+    return new ForwardingTable(args(owner, portal.ROLLUP_VERSION(), beneficiary, rows));
+  }
 }

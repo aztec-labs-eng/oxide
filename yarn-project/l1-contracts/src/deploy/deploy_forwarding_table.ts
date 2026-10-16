@@ -39,7 +39,7 @@ export const DEFAULT_FORWARDING_TABLE_INTENTS: ForwardingTableIntentFees[] = [
 
 /**
  * Deploy a forwarding table for one rollup version. The constructor lists `rows`, so the table can route sweeps
- * without a later `setRow`. Each row's portal must hold the row's token and have the table's rollup version.
+ * without a later `addRow`. Each row's portal must hold the row's token and have the table's rollup version.
  */
 export function deployForwardingTable(
   walletClient: WalletClient,

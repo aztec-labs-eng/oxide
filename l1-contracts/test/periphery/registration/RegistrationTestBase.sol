@@ -352,7 +352,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   function _listInTable(address token) internal {
     IOxidePortal tokenPortal = IOxidePortal(address(_buildPortal(token)));
     vm.prank(OWNER);
-    forwardingTable.setRow(token, tokenPortal, ForwardingTableFixture.standardIntents());
+    forwardingTable.addRow(token, tokenPortal, ForwardingTableFixture.standardIntents());
   }
 
   function _deployAndFund(bytes memory registrationData, uint256 amount) internal returns (SIPABase sipa) {
