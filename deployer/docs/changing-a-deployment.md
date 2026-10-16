@@ -104,13 +104,9 @@ new record: [name-core, operator, deployment]   # the operator pins name-core ex
 unchanged: [bridges, fleet, channel, accounts, forwarding table]
 ```
 
-Rerun Deploy Oxide with the same tag. Name-core deploys the changed contract
-and points the registry at it, then approves the table and adds the fee
-token's FPC funder on the new contracts.
+Rerun Deploy Oxide with the same tag. Name-core deploys the changed contract and points the registry at it, then approves the table and adds the fee token's FPC funder on the new contracts.
 
-A change to a deposit address implementation repoints its intent to the new
-implementation. Every new deposit address changes; the factory keeps
-recognising the addresses of the earlier implementation.
+A change to a deposit address implementation repoints its intent to the new implementation. Every new deposit address changes; the factory keeps recognising the addresses of the earlier implementation.
 
 ## Sweep fees or beneficiary
 
@@ -125,8 +121,7 @@ new record: [forwarding table, name-core, operator, deployment]   # name-core pi
 unchanged: [bridges, fleet, channel, accounts]
 ```
 
-Rerun Deploy Oxide with the same tag. The table writes the changed rows and
-beneficiary in place. The table address and the deposit addresses stay.
+Rerun Deploy Oxide with the same tag. The table writes the changed rows and beneficiary in place. The table address and the deposit addresses stay.
 
 ## Deposit policy
 
