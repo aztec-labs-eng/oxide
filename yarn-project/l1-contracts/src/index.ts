@@ -278,7 +278,9 @@ export * from './swap_on_withdraw.js';
 export * from './cctp_bridge_on_withdraw.js';
 export * from './across_bridge_on_withdraw.js';
 export * from './metadata_update.js';
+export * from './user_op_intent.js';
 export { UpdateMetadataSIPAAbi, UpdateMetadataSIPABytecode, AccountMetadataControllerAbi } from './artifacts.js';
+export { UserOpSIPAAbi, UserOpSIPABytecode } from './artifacts.js';
 export {
   EMPTY_SIGNED_TERMS,
   encodeDepositIntentData,
@@ -308,5 +310,5 @@ export {
   depositTokensFor,
 } from './deposit_tokens.js';
 
-export { deployUpdateMetadataSIPA } from './deploy/deploy_sipa_implementations.js';
-export { METADATA_UPDATE_SWEEP_FEE } from './deploy/deploy_forwarding_table.js';
+export { deployUpdateMetadataSIPA, deployUserOpSIPA } from './deploy/deploy_sipa_implementations.js';
+export { METADATA_UPDATE_SWEEP_FEE, USER_OP_SWEEP_FEE } from './deploy/deploy_forwarding_table.js';

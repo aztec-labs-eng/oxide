@@ -366,7 +366,12 @@ describe('updateSipaSweeps', () => {
     }
 
     it('charges every mainnet SIPA the DAI row in 6 decimals, even when the table lists the sent token', async () => {
-      for (const intent of [SipaIntent.Deposit, SipaIntent.Registration, SipaIntent.UpdateMetadata]) {
+      for (const intent of [
+        SipaIntent.Deposit,
+        SipaIntent.Registration,
+        SipaIntent.UpdateMetadata,
+        SipaIntent.UserOp,
+      ]) {
         expect(await chargesOf({ intent, chainId: '1', listed: [dai] })).toEqual([
           [usdc, '2000000'],
           [usdt, '2000000'],

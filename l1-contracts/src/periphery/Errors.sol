@@ -7,6 +7,11 @@ library Errors {
   error MetadataUpdate__WrongNamePortal();
   error MetadataUpdate__StaleRecord();
   error MetadataUpdate__InvalidConsent();
+  error UserOpSIPA__Resweepable();
+  error UserOpSIPA__PreconditionFailed();
+  error UserOpSIPA__PostconditionFailed();
+  error UserOpSIPA__ConditionReverted();
+  error UserOpSIPA__ConditionTargetHasNoCode();
   error OperationExecutor__InsufficientPayout(uint256 payout, uint256 minPayout);
 
   error PlainWithdrawalExecutor__InvalidUserPayload();

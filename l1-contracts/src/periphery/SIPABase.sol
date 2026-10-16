@@ -17,7 +17,8 @@ abstract contract SIPABase {
     None,
     Deposit,
     Registration,
-    UpdateMetadata
+    UpdateMetadata,
+    UserOp
   }
 
   function INTENT() public pure virtual returns (Intent);
