@@ -161,6 +161,8 @@ unchanged: [bfc-v1, flt-zkmon, chn-zkmon, acc-zkmon, the other bridges]
 
 Rerun Deploy Oxide with the same tag. The table address and every deposit address stay: an existing SIPA accepts the new token from its next sweep.
 
+The operator's resolver adds the new token to its deposit tokens and indexes its transfers from its scan cursor on. A deposit of the new token into a SIPA before the row exists cannot be swept, and the resolver does not see it.
+
 ## A fixed bridge value of a token
 
 A bridge is one Portal from its bridge factory. A new value in a bridge seed's `deployment` or `token` section, such as a higher deposit limit, needs a new bridge for that row. A bridge cannot leave a deployment, so this is a new deployment too.
