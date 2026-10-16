@@ -77,7 +77,7 @@ describe('tipped refunds', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create({ numberOfAccounts: 4 });
+    rollupSetup = await RollupSetup.create({ accounts: { amount: 4 } });
     fixture = await FrozenPortalFixture.create(rollupSetup, {
       amounts: { frozenNote: DEPOSIT_AMOUNT, frozenDeposit: DEPOSIT_AMOUNT, unprocessedDeposit: DEPOSIT_AMOUNT },
     });

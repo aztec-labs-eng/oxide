@@ -37,9 +37,10 @@ abstract contract UserOpSIPAFixture is SweepGasFixture {
   uint256 internal constant CURRENT_PASSKEY = 12_345;
   uint256 internal constant NEW_PASSKEY = 67_890;
   bytes32 internal constant NEW_L2_ADDRESS = bytes32(uint256(0xB0B));
-  bytes32 internal constant WALLET_KEY_SLOT = keccak256("wallet key");
-  bytes internal constant WALLET_KEY_ENVELOPE =
-    hex"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f";
+  bytes internal constant CREDENTIAL_ID = hex"0102030405060708090a0b0c0d0e0f1011121314";
+  bytes32 internal constant WALLET_KEY_SLOT = keccak256(abi.encodePacked("obsidion.msk.envelope.v1", CREDENTIAL_ID));
+  bytes internal constant ENCRYPTED_WALLET_KEY =
+    hex"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d";
   uint256 internal constant VERIFICATION_GAS = 400_000;
   uint256 internal constant CALL_GAS = 400_000;
 
@@ -80,7 +81,7 @@ abstract contract UserOpSIPAFixture is SweepGasFixture {
   function _addPasskeyBatch() internal view returns (Execution[] memory batch) {
     batch = new Execution[](4);
     batch[0] = _selfCall(abi.encodeCall(OxideAccount.addAuthKey, (_passkey(NEW_PASSKEY), "")));
-    batch[1] = _selfCall(abi.encodeCall(OxideAccount.setData, (WALLET_KEY_SLOT, WALLET_KEY_ENVELOPE)));
+    batch[1] = _selfCall(abi.encodeCall(OxideAccount.setData, (WALLET_KEY_SLOT, ENCRYPTED_WALLET_KEY)));
     batch[2] = Execution(
       address(destination), 0, abi.encodeCall(AccountMetadataRegistry.setUserRecord, (address(account), _newRecord()))
     );
@@ -185,7 +186,7 @@ contract UserOpSIPATest is UserOpSIPAFixture {
     assertTrue(sipa.swept());
     assertEq(account.authKeyCount(), 2);
     assertEq(account.getAuthKey(1).key.qx, _passkey(NEW_PASSKEY).qx);
-    assertEq(account.getData(WALLET_KEY_SLOT), WALLET_KEY_ENVELOPE);
+    assertEq(account.getData(WALLET_KEY_SLOT), ENCRYPTED_WALLET_KEY);
     assertEq(destination.getUserRecord(address(account)).l2Address, NEW_L2_ADDRESS);
     assertEq(entryPoint.getNonce(address(account), 0), intent.nonce + 1);
     assertEq(underlying.balanceOf(relayer), USER_OP_SWEEP_TIP);
