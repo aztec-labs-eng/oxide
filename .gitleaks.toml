@@ -37,6 +37,10 @@ regexes = [
   # Aztec contract addresses under an `l2Token` key in deployment manifests and snapshots.
   '''l2Token["']?\s*:\s*["']0x[0-9a-fA-F]{64}''',
 
+  # The public registration fee token and its code hash in name-core seeds and Etherplan variables.
+  # generic-api-key reads `feeToken...` as a key name and flags the address or hash beside it.
+  '''feeToken(Address|CodeHash)["']?\s*[:=]\s*["']0x[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?''',
+
   # Public token contract addresses retained in the staging deployment snapshots.
   '''0x0ae52caf03c6781b649286ea438790c11bde9b85326482fd670dbf1e62b4f15f''',
   '''0x1ec5f444408db914e9e452b7319ee33c802ed774c19c18d632aaf822c62decc0''',

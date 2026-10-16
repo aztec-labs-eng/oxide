@@ -18,6 +18,21 @@ receivers:
           scrape_interval: 60s
           static_configs:
             - targets: ["127.0.0.1:8888"]
+%{ if global_enabled ~}
+  # YACE serves cached values; 60s keeps series inside the Prometheus staleness window.
+  # aws_*_info series carry every resource tag, so they are dropped.
+  prometheus/aws:
+    config:
+      scrape_configs:
+        - job_name: aws-cloudwatch
+          scrape_interval: 60s
+          static_configs:
+            - targets: ["127.0.0.1:${aws_metrics_port}"]
+          metric_relabel_configs:
+            - source_labels: [__name__]
+              regex: aws_.+_info
+              action: drop
+%{ endif ~}
 
 processors:
   # Sized against the 512 MiB Fargate task: refuse new data before the task is OOM-killed.
@@ -102,6 +117,10 @@ processors:
     timeout: 5s
     send_batch_size: 1024
     send_batch_max_size: 1024
+  batch/logs:
+    timeout: 5s
+    send_batch_size: 512
+    send_batch_max_size: 512
 %{ endif }
 
 exporters:
@@ -116,6 +135,23 @@ exporters:
       enabled: true
       sizer: bytes
       queue_size: 16777216
+      num_consumers: 2
+      block_on_overflow: false
+    retry_on_failure:
+      enabled: true
+      initial_interval: 5s
+      max_interval: 30s
+      max_elapsed_time: 300s
+  # Own queue, so a log backlog cannot fill the metrics queue.
+  otlphttp/global_logs:
+    endpoint: ${global_otel_endpoint}
+    headers:
+      Authorization: "Bearer $${env:GLOBAL_OTEL_API_KEY}"
+    timeout: 10s
+    sending_queue:
+      enabled: true
+      sizer: bytes
+      queue_size: 33554432
       num_consumers: 2
       block_on_overflow: false
     retry_on_failure:
@@ -243,7 +279,19 @@ service:
       receivers: [otlp]
       processors: [memory_limiter, resource/env, resource/global, transform/cloud_platform, deltatocumulative/global, batch/global]
       exporters: [otlphttp/global]
+    # Copies of CloudWatch logs from the log forwarder.
+    logs/global:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/env, resource/global, batch/logs]
+      exporters: [otlphttp/global_logs]
 %{ endif }
+%{ if global_enabled ~}
+    # Global only: these metrics are already in CloudWatch.
+    metrics/aws:
+      receivers: [prometheus/aws]
+      processors: [memory_limiter, resource/env, resource/global, batch/global]
+      exporters: [otlphttp/global]
+%{ endif ~}
     metrics/internal:
       receivers: [prometheus/internal]
       processors: [memory_limiter, filter/heartbeat, resource/env, batch]

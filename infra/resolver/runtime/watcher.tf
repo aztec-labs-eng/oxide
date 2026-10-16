@@ -7,6 +7,7 @@ locals {
     OTEL_EXPORTER_OTLP_METRICS_ENDPOINT                = local.foundation.otel_metrics_endpoint_url
     OTEL_RESOURCE_ATTRIBUTES                           = "service.version=${local.service_version}"
     AWS_REGION                                         = var.aws_region
+    LOG_JSON                                           = "1"
     OXIDE_RESOLVER_MODE                                = "watcher"
     OXIDE_RESOLVER_DATA_DIR                            = "/var/lib/oxide-resolver"
     OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS               = var.name_registry_address
@@ -37,7 +38,9 @@ resource "aws_ssm_parameter" "watcher_release" {
     image_uri = local.image_uri
     watcher_env = merge(
       local.watcher_env,
-      var.deposit_subsidy_address == null ? {} : { OXIDE_RESOLVER_DEPOSIT_SUBSIDY = var.deposit_subsidy_address }
+      length(var.deposit_subsidies) == 0 ? {} : {
+        OXIDE_RESOLVER_DEPOSIT_SUBSIDIES = join(",", [for token, subsidy in var.deposit_subsidies : "${token}=${subsidy}"])
+      }
     )
   })
   description = "Nonsecret resolver watcher release; never put credentials in this parameter"

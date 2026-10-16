@@ -32,8 +32,8 @@ import {
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { namehash, packetToBytes } from 'viem/ens';
 
-import { bridgeUnit } from '../bridge/bridge_receipt.js';
 import { parseSeed } from '../bridge/parse_bridge_seed.js';
+import { feeTokenRow, forwardingTableBridges, readForwardingTable } from '../forwarding_table/forwarding_table.js';
 import { channelUnit } from '../channel/channel_record.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
 import { address, bytes32, parseJson, record, requireValue, root, stringField } from '../lib/commands.js';
@@ -42,7 +42,7 @@ import { parseRevisionRef, readRecord, readRequired, s3Store, sameIdentity, same
 import { relayerUnit } from '../relayer/relayer_record.js';
 import { readOperator } from '../resolver/operator.js';
 import { readAccounts } from './accounts.js';
-import { type NameCoreSeed, readNameCore } from './name_core.js';
+import { nameCoreSeed, readNameCore } from './name_core.js';
 import { waitForReceipt } from '../lib/l1_receipt.js';
 
 // The end-to-end smoke flow of a deployment entry. It produces the evidence the composer checks: a registered test
@@ -191,7 +191,7 @@ export function reserveSmokeSipa(
   return [...used, sipa];
 }
 
-export type SmokeRefs = { accounts: CatalogRef; nameCore: CatalogRef; operator: CatalogRef };
+export type SmokeRefs = { accounts: CatalogRef; nameCore: CatalogRef; forwardingTable: CatalogRef; operator: CatalogRef };
 export const relayerRefreshMs = 5 * 60_000;
 
 export function discoveryWaitMs(relayerRef: CatalogRef | undefined, inSnapshot: boolean): number {
@@ -200,13 +200,13 @@ export function discoveryWaitMs(relayerRef: CatalogRef | undefined, inSnapshot: 
 
 // names_smoke BUCKET ENVIRONMENT ACCOUNTS_REF NAME_CORE_REF OPERATOR_REF OUT_DIR [--relayer REF [--wait-for-discovery]]
 export async function namesSmoke(args: string[]): Promise<void> {
-  const [bucket, environment, accountsFile, nameCoreFile, operatorFile, out, ...extra] = args;
+  const [bucket, environment, accountsFile, nameCoreFile, tableFile, operatorFile, out, ...extra] = args;
   const relayerFile = extra[0] === '--relayer' ? extra[1] : undefined;
   const waitForDiscovery = extra[2] === '--wait-for-discovery';
   requireValue(
-    bucket && environment && accountsFile && nameCoreFile && operatorFile && out &&
+    bucket && environment && accountsFile && nameCoreFile && tableFile && operatorFile && out &&
       (extra.length === 0 || (relayerFile && (extra.length === 2 || (extra.length === 3 && waitForDiscovery)))),
-    'usage: names_smoke BUCKET ENVIRONMENT ACCOUNTS_REF NAME_CORE_REF OPERATOR_REF OUT_DIR ' +
+    'usage: names_smoke BUCKET ENVIRONMENT ACCOUNTS_REF NAME_CORE_REF FORWARDING_TABLE_REF OPERATOR_REF OUT_DIR ' +
       '[--relayer RELAYER_REF [--wait-for-discovery]]',
   );
   mkdirSync(out, { recursive: true, mode: 0o700 });
@@ -216,11 +216,12 @@ export async function namesSmoke(args: string[]): Promise<void> {
 
   // Everything the smoke touches comes from the unit receipts it names.
   const store = s3Store(bucket, environment);
-  const ref = (file: string, kind: 'accounts' | 'nameCore' | 'operator' | 'relayer') =>
+  const ref = (file: string, kind: 'accounts' | 'nameCore' | 'forwardingTable' | 'operator' | 'relayer') =>
     parseRevisionRef(parseJson(readFileSync(file), file), environment, kind).ref;
   const refs: SmokeRefs = {
     accounts: ref(accountsFile, 'accounts'),
     nameCore: ref(nameCoreFile, 'nameCore'),
+    forwardingTable: ref(tableFile, 'forwardingTable'),
     operator: ref(operatorFile, 'operator'),
   };
   const relayerRef = relayerFile ? ref(relayerFile, 'relayer') : undefined;
@@ -235,13 +236,20 @@ export async function namesSmoke(args: string[]): Promise<void> {
   }
   const accounts = readAccounts(store, refs.accounts);
   const nameCore = readNameCore(store, refs.nameCore);
+  const table = readForwardingTable(store, refs.forwardingTable);
   const operatorRecord = readOperator(store, refs.operator);
   requireValue(sameIdentity(nameCore.requires.accounts, accounts), 'name-core is bound to other accounts');
+  requireValue(sameRef(nameCore.requires.forwardingTable?.ref, refs.forwardingTable), 'name-core serves another forwarding table');
   requireValue(
-    sameRef(operatorRecord.requires.nameCore!.ref, refs.nameCore) && sameIdentity(operatorRecord.requires.accounts, accounts),
-    'the operator serves another name-core or other accounts',
+    sameRef(operatorRecord.requires.nameCore!.ref, refs.nameCore) &&
+      sameIdentity(operatorRecord.requires.accounts, accounts) &&
+      sameIdentity(operatorRecord.requires.forwardingTable, table),
+    'the operator serves another name-core, other accounts or another forwarding table',
   );
-  const bridge = readRequired(store, bridgeUnit, nameCore.requires, 'bridge');
+  // Registration settles in the fee token, so the smoke registers and deposits through the fee token's row.
+  const feeKey = feeTokenRow(table, nameCoreSeed(nameCore).feeTokenAddress);
+  const feeRow = table.rows[feeKey]!;
+  const bridge = forwardingTableBridges(store, table)[feeKey]!;
   const seed = parseSeed(store.fetch(bridge.seed));
   const channel = readRequired(store, channelUnit, operatorRecord.requires, 'channel');
   if (relayerRef) {
@@ -250,7 +258,7 @@ export async function namesSmoke(args: string[]): Promise<void> {
       'the serving relayer is not verified on this L2');
   }
   const contracts = nameCore.contracts;
-  const choices = { ...(nameCore.seed as unknown as NameCoreSeed), initialBeneficiary: nameCore.initialBeneficiary };
+  const choices = { ...nameCoreSeed(nameCore), initialBeneficiary: nameCore.initialBeneficiary };
   const a = {
     token: seed.underlyingAddress as Address,
     portal: bridge.portal as Address,
@@ -272,16 +280,21 @@ export async function namesSmoke(args: string[]): Promise<void> {
     bytes32,
   ) as Hex;
   requireValue(
-    operatorRecord.entry.oxidePortal.toLowerCase() === a.portal.toLowerCase() &&
+    operatorRecord.entry.forwardingTable.toLowerCase() === table.table.toLowerCase() &&
       operatorRecord.entry.l2Address.toLowerCase() === watcherL2.toLowerCase(),
-    "the operator entry does not point at name-core's bridge and the watcher",
+    'the operator entry does not point at the forwarding table and the watcher',
   );
   const rollupVersion = BigInt(bridge.rollupVersion);
+  // The registration SIPA keeps the row's beneficiary fee before the controller checks the balance floor.
   const registrationFunding =
-    BigInt(choices.registrationMin) + BigInt(choices.registrationFee) + BigInt(choices.registrationDepositFee);
+    BigInt(choices.registrationMin) +
+    BigInt(choices.registrationFee) +
+    BigInt(feeRow.intents.registration!.beneficiaryFee);
+  const depositFees = feeRow.intents.deposit;
+  requireValue(depositFees, `row ${feeKey} lists no deposit intent`);
   requireValue(
-    depositAmount > BigInt(choices.depositFee),
-    'the smoke deposit does not cover the deposit fee',
+    depositAmount > BigInt(depositFees.sweepTip) + BigInt(depositFees.beneficiaryFee),
+    'the smoke deposit does not cover the deposit sweep tip and beneficiary fee',
   );
 
   const rpc = env('ETH_RPC_URL');
@@ -407,7 +420,7 @@ export async function namesSmoke(args: string[]): Promise<void> {
       [recordData, BigInt(choices.registrationFee), choices.initialBeneficiary as Address, recoveryCommitment, watcherL2],
     );
     const intentHash = keccak256(registrationData);
-    const sipaArgs = [a.registrationSipa, intentHash, recoveryCommitment, rollupVersion, true];
+    const sipaArgs = [a.registrationSipa, intentHash, recoveryCommitment, rollupVersion, true, table.table];
     const sipa = await read<Address>(a.factory, abis.factory, 'predictSIPA', sipaArgs);
     const code = await publicClient.getCode({ address: sipa });
     if (!code || code === '0x') await send(owner, a.factory, abis.factory, 'deploySIPA', sipaArgs);

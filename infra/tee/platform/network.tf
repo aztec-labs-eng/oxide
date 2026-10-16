@@ -38,3 +38,12 @@ data "aws_ssm_parameter" "otel_collector_endpoint" {
 data "aws_ssm_parameter" "otel_collector_security_group_id" {
   name = "${local.ssm_prefix}/shared/otel/collector-security-group-id"
 }
+
+# The env's log forwarder from infra/log-forwarder, or null when the env has none.
+data "aws_ssm_parameters_by_path" "otel" {
+  path = "${local.ssm_prefix}/shared/otel"
+}
+
+locals {
+  log_forwarder_arn = lookup(zipmap(data.aws_ssm_parameters_by_path.otel.names, nonsensitive(data.aws_ssm_parameters_by_path.otel.values)), "${local.ssm_prefix}/shared/otel/log-forwarder-arn", null)
+}

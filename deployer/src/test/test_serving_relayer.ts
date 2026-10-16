@@ -9,7 +9,17 @@ const token = seed.underlyingAddress;
 const entry: ServingEntry = { deploymentId: 'dep-v7', portal, rollupVersion: l2.rollupVersion, token };
 const release = { label: entry.deploymentId, portal, rollupVersion: l2.rollupVersion, token,
   withdrawalProtocol: 'l1-operation' };
-const manifest = (entries: unknown[]) => ({ schemaVersion: '4', deployments: entries });
+
+// A schema 5 deployment of one flat release: its Portal fields move into its one bridge.
+const bridgeFields = ['portal', 'token', 'l2Token', 'underlying', 'proverSubsidy', 'plainWithdrawalExecutor', 'fpcFunder'];
+const deployment = (value: unknown) => {
+  const entry = value as Record<string, unknown>;
+  return {
+    ...Object.fromEntries(Object.entries(entry).filter(([key]) => !bridgeFields.includes(key))),
+    bridges: [Object.fromEntries(Object.entries(entry).filter(([key]) => bridgeFields.includes(key)))],
+  };
+};
+const manifest = (entries: unknown[]) => ({ schemaVersion: '5', deployments: entries.map(deployment) });
 
 function addRelayer(store: TestCatalog, id: string, values: Record<string, unknown> = {}) {
   const base = {

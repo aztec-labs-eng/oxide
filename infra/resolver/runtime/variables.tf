@@ -42,9 +42,10 @@ variable "resolver_address" { type = string }
 variable "sipa_factory_address" { type = string }
 variable "operation_executor_address" { type = string }
 variable "broadcaster_address" { type = string }
-variable "deposit_subsidy_address" {
-  type    = string
-  default = null
+variable "deposit_subsidies" {
+  description = "The deposit subsidy of each deposit token that has one, by token address."
+  type        = map(string)
+  default     = {}
 }
 variable "deposit_token_addresses" {
   type = list(string)

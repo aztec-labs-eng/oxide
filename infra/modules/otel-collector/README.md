@@ -1,6 +1,6 @@
 # otel-collector
 
-The env's private OpenTelemetry collector: one Fargate task that receives OTLP/HTTP metrics from Oxide services and forwards them to CloudWatch metrics through the `awsemf` exporter and, when the env opts in, to the global Aztec collector through OTLP/HTTP. Services export with `@oxide/telemetry` to the endpoint published at `<ssmRoot>/<env>/shared/otel/collector-endpoint`; the collector's task role is the account's only metric-write identity, so services hold no metric permissions.
+The env's private OpenTelemetry collector: one Fargate task that receives OTLP/HTTP metrics from Oxide services and forwards them to CloudWatch metrics through the `awsemf` exporter and, when the env opts in, to the global Aztec collector through OTLP/HTTP. It also forwards CloudWatch logs from the [log forwarder](../log-forwarder/) to the global collector. Services export with `@oxide/telemetry` to the endpoint published at `<ssmRoot>/<env>/shared/otel/collector-endpoint`; the collector's task role is the account's only metric-write identity, so services hold no metric permissions.
 
 The image is the upstream Contrib release, pinned by digest. Terraform renders the whole config ([config.yaml.tftpl](./config.yaml.tftpl)) into the task's `OTEL_CONFIG` variable, so a config change is a plain Terraform diff and no image is built. The collector adds `deployment.environment.name` when a service leaves it out, and sets `service.version=unknown` when the version is missing, because awsemf silently drops a metric that lacks a declared dimension. CloudWatch dimensions are limited to the sets in `metric_declarations`: every metric gets the service, environment and version, and some metrics also get a breakdown or a set without the version, so alarms keep working across releases. Units are converted for CloudWatch in the same config: plain UCUM units map directly, and `{annotation}` units become `Count`.
 
@@ -40,6 +40,10 @@ aws ecs wait services-stable --cluster oxide-otel-collector-<env> --services oxi
 
 The global exporter has a 16 MiB in-memory queue and retries transient failures for up to five minutes. A full queue, a permanent rejection such as HTTP 401, or a task replacement can lose global copies. The separate batch processor and non-blocking queue limit coupling to CloudWatch, but both pipelines share the task's CPU and memory. The CloudWatch heartbeat does not prove global delivery; check collector export errors and confirm the verification metric at the global backend.
 
+## AWS metrics forwarding
+
+With global forwarding on, a [YACE](https://github.com/prometheus-community/yet-another-cloudwatch-exporter) sidecar sends the CloudWatch metrics of resources tagged `Environment=<env>` to the global collector only.
+
 ## Verification runbook
 
 After an apply, verify the pipeline end to end before any service depends on it:
@@ -72,8 +76,8 @@ Change the `collector_image` default (or override): pull the new tag, read its d
 
 ## Inputs
 
-`env_name`, `account_id`, `ssm_prefix`, `region`, `vpc_id`, `subnet_ids`, `producer_security_group_ids`, `alarm_sns_topic_arn` (required); `client_cidrs`, `peer_vpcs`, `collector_image`, `otlp_port` (default 4318), `desired_count` (default 1), `global_otel_endpoint` (default null, disables global forwarding), `tags`.
+`env_name`, `account_id`, `ssm_prefix`, `region`, `vpc_id`, `subnet_ids`, `producer_security_group_ids`, `alarm_sns_topic_arn` (required); `client_cidrs`, `peer_vpcs`, `collector_image`, `otlp_port` (default 4318), `desired_count` (default 1), `global_otel_endpoint` (default null, disables global forwarding), `aws_metrics_image`, `aws_metrics_interval_seconds` (default 300), `aws_metrics_jobs`, `tags`.
 
 ## Outputs
 
-`metrics_endpoint_url`, `dns_name`, `namespace_id`, `security_group_id`, `ecs_cluster_name`, `ecs_service_name`, `task_role_arn`.
+`metrics_endpoint_url`, `logs_endpoint_url`, `dns_name`, `namespace_id`, `security_group_id`, `ecs_cluster_name`, `ecs_service_name`, `task_role_arn`.

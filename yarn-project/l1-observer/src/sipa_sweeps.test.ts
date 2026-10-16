@@ -365,25 +365,22 @@ describe('updateSipaSweeps', () => {
       return store.state.rows.map(r => [r.token, r.depositFee]);
     }
 
-    it('charges a mainnet registration the DAI row in 6 decimals, even when the table lists the sent token', async () => {
-      expect(await chargesOf({ intent: SipaIntent.Registration, chainId: '1', listed: [dai] })).toEqual([
-        [usdc, '2000000'],
-        [usdt, '2000000'],
-        [BAD_TOKEN, '0'],
-      ]);
-      expect(await chargesOf({ intent: SipaIntent.Registration, chainId: '1', listed: [usdc] })).toEqual([
-        [usdc, '0'],
-        [usdt, '0'],
-        [BAD_TOKEN, '0'],
-      ]);
+    it('charges every mainnet SIPA the DAI row in 6 decimals, even when the table lists the sent token', async () => {
+      for (const intent of [SipaIntent.Deposit, SipaIntent.Registration, SipaIntent.UpdateMetadata]) {
+        expect(await chargesOf({ intent, chainId: '1', listed: [dai] })).toEqual([
+          [usdc, '2000000'],
+          [usdt, '2000000'],
+          [BAD_TOKEN, '0'],
+        ]);
+        expect(await chargesOf({ intent, chainId: '1', listed: [usdc] })).toEqual([
+          [usdc, '0'],
+          [usdt, '0'],
+          [BAD_TOKEN, '0'],
+        ]);
+      }
     });
 
-    it('charges a deposit, or a registration on another chain, the row of the sent token', async () => {
-      expect(await chargesOf({ intent: SipaIntent.Deposit, chainId: '1', listed: [dai] })).toEqual([
-        [usdc, '0'],
-        [usdt, '0'],
-        [BAD_TOKEN, '0'],
-      ]);
+    it('charges a SIPA on another chain the row of the sent token', async () => {
       expect(await chargesOf({ intent: SipaIntent.Registration, chainId: '11155111', listed: [usdc] })).toEqual([
         [usdc, '2000000000000000000'],
         [usdt, '0'],

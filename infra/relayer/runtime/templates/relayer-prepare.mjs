@@ -83,6 +83,7 @@ export function prepare({
   const secrets = bootstrap.secret_arns;
   const lines = [
     envLine('AWS_REGION', region),
+    envLine('LOG_JSON', '1'),
     envLine('READ_L1_RPC_URL', secret(run, secrets['l1-rpc-url'], region)),
     envLine('AZTEC_NODE_URL', variable(run, bootstrap.aztec_node_url_parameter, region)),
     envLine('OXIDE_RELAYER_MODES', 'l1-operations,fpc-funding'),

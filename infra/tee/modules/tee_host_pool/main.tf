@@ -19,6 +19,14 @@ resource "aws_cloudwatch_log_group" "host" {
   retention_in_days = var.log_retention_days
 }
 
+resource "aws_cloudwatch_log_subscription_filter" "host" {
+  count           = var.log_forwarder_arn == null ? 0 : 1
+  name            = "oxide-log-forwarder"
+  log_group_name  = aws_cloudwatch_log_group.host.name
+  filter_pattern  = ""
+  destination_arn = var.log_forwarder_arn
+}
+
 resource "aws_launch_template" "host" {
   name_prefix   = "${local.pool_name}-"
   image_id      = var.release.ami_id
@@ -122,6 +130,11 @@ resource "aws_autoscaling_group" "host" {
   tag {
     key                 = "ManagedBy"
     value               = "terraform"
+    propagate_at_launch = true
+  }
+  tag {
+    key                 = "Environment"
+    value               = var.environment
     propagate_at_launch = true
   }
 }

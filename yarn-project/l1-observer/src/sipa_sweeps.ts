@@ -117,7 +117,7 @@ export async function updateSipaSweeps(args: {
     try {
       await discoverSweeps({ client: args.client, target, tag, extract }, state);
     } catch (error) {
-      failures.push(...target.entries.map(entry => labelFailure(entry.label, error)));
+      failures.push(...labelsOf([target]).map(label => labelFailure(label, error)));
     }
   }
   pruneProcessedTxs(state);
@@ -125,8 +125,11 @@ export async function updateSipaSweeps(args: {
     ...(await settleRows({ client: args.client, state, config: args.config, nowSeconds: args.nowSeconds })),
   );
   await args.store.save(state);
-  const labels = targets.flatMap(target => target.entries.map(entry => entry.label));
-  return { value: summarize(state, labels, args), failures };
+  return { value: summarize(state, labelsOf(targets), args), failures };
+}
+
+function labelsOf(targets: BroadcastTarget[]): string[] {
+  return [...new Set(targets.flatMap(target => target.entries.map(entry => entry.label)))];
 }
 
 async function extractBroadcastOperations(tx: Tx, broadcaster: AztecAddress): Promise<BroadcastL1Operation[]> {
@@ -344,7 +347,7 @@ async function readSweepCharges(client: PublicClient, sweep: SipaSweepTarget, ch
     return 0n;
   }
   const sent = EthAddress.fromString(sweep.token);
-  const payout = depositPayoutTokenFor(chainId, sent, routing.intent);
+  const payout = depositPayoutTokenFor(chainId, sent);
   const row = await readForwardingTableRow(client, routing.table, getAddress(payout.toString()), routing.intent);
   if (row === undefined) {
     return 0n;

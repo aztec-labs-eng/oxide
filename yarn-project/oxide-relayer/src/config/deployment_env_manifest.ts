@@ -4,9 +4,12 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { readFile } from 'node:fs/promises';
 
 /**
- * Reader for the published schema v4 `v<major>/<deployment-env>/releases.json` deployment env manifest
- * (writer: deployer/src/composer/publish_deployment_manifest.ts). The relayer pins one entry by portal and
- * watches the other L1-operation entries on the same rollup version, minus the entries its policy skips.
+ * Reader for the published schema v5 `v<major>/<deployment-env>/releases.json` deployment env manifest
+ * (writer: deployer/src/composer/publish_deployment_manifest.ts). Each deployment lists its bridges, and the reader
+ * makes one entry for each bridge: the deployment's shared fields and the bridge's fields. A bridge that stays in a
+ * later deployment is listed under both, so one portal can have several entries; they must agree on the fields the
+ * relayer reads. The relayer pins one entry by portal and watches one entry for each other portal among the
+ * L1-operation entries on the same rollup version, minus the entries its policy skips.
  */
 
 /** The deployment-env-manifest fields the relayer uses for one deployment. */
@@ -24,7 +27,7 @@ export interface DeploymentEnvManifestPublicConfig {
   fpcFunder: EthAddress;
 }
 
-/** One manifest deployment and the label that names it. */
+/** One manifest entry (one bridge of a deployment) and the label of its deployment. */
 export interface ResolvedManifestDeployment {
   label: string;
   publicConfig: DeploymentEnvManifestPublicConfig;
@@ -76,13 +79,18 @@ interface RawDeployment {
   fpcFunder?: unknown;
 }
 
+/** A schema v5 deployment: the shared fields and one item for each bridge. */
+interface RawDeploymentGroup extends RawDeployment {
+  bridges?: unknown;
+}
+
 interface DeploymentEnvManifestDocument {
   schemaVersion?: unknown;
   deployments?: unknown;
 }
 
 /**
- * Fetch `<deployment-env>.v4.json`, pin one entry by portal and select the historical entries to watch: the other
+ * Fetch the releases list, pin one entry by portal and select the historical entries to watch: the other
  * L1-operation entries on the pinned entry's rollup, minus the entries that the policy skips. Only these entries
  * are parsed. An older entry can lack a field that this relayer reads, and it stays a supported deployment for
  * other consumers.
@@ -109,13 +117,19 @@ export async function resolveDeploymentEnvManifest(
   if (pinnedSkip) {
     skipped.push(skippedOf(pinned, pinnedSkip));
   }
+  // A portal listed under several deployments gets one worker.
+  const seen = new Set([portal]);
   for (const entry of entries) {
+    const entryPortal = typeof entry.portal === 'string' ? entry.portal.toLowerCase() : undefined;
     if (
-      entry === pinned ||
+      (entryPortal !== undefined && seen.has(entryPortal)) ||
       entry.withdrawalProtocol !== 'l1-operation' ||
       entry.rollupVersion !== pinned.rollupVersion
     ) {
       continue;
+    }
+    if (entryPortal !== undefined) {
+      seen.add(entryPortal);
     }
     const reason = skipReason(entry);
     if (reason) {
@@ -220,17 +234,42 @@ async function readDocument(url: string, fetchFn: typeof fetch): Promise<RawDepl
   } catch (err: unknown) {
     throw new Error(`deployment env manifest ${url} is not valid JSON: ${message(err)}`);
   }
-  if (doc?.schemaVersion !== '4') {
+  if (doc?.schemaVersion !== '5') {
     throw new Error(
-      `deployment env manifest ${url} has unsupported schemaVersion ${JSON.stringify(doc?.schemaVersion)} (want "4"; the relayer reads <env>.v4.json).`,
+      `deployment env manifest ${url} has unsupported schemaVersion ${JSON.stringify(doc?.schemaVersion)} (want "5").`,
     );
   }
   if (!Array.isArray(doc.deployments)) {
     throw new Error(`deployment env manifest ${url} has no deployments array.`);
   }
-  const entries = doc.deployments as RawDeployment[];
+  const deployments = doc.deployments as RawDeploymentGroup[];
+  rejectDuplicateLabels(url, deployments);
+  const entries = deployments.flatMap((deployment, index) => bridgesOf(url, deployment, index));
   rejectDuplicates(url, entries);
   return entries;
+}
+
+/** One entry for each bridge of a deployment. The bridges of one deployment share its label. */
+function bridgesOf(url: string, deployment: RawDeploymentGroup, index: number): RawDeployment[] {
+  if (!Array.isArray(deployment?.bridges)) {
+    throw new Error(`deployment env manifest ${url}: deployments[${index}] has no bridges array.`);
+  }
+  const { bridges, ...shared } = deployment;
+  return (bridges as unknown[]).map(bridge => ({ ...shared, ...(bridge as RawDeployment), label: shared.label }));
+}
+
+function rejectDuplicateLabels(url: string, deployments: RawDeploymentGroup[]): void {
+  const labels = new Set<string>();
+  for (const deployment of deployments) {
+    const label = deployment?.label;
+    if (typeof label !== 'string') {
+      continue;
+    }
+    if (labels.has(label)) {
+      throw new Error(`deployment env manifest ${url} has two deployments with label ${label}.`);
+    }
+    labels.add(label);
+  }
 }
 
 function rejectDuplicates(url: string, entries: RawDeployment[]): void {
@@ -243,15 +282,17 @@ function rejectDuplicates(url: string, entries: RawDeployment[]): void {
         ? `${entry.label}/${typeof entry.token === 'string' ? entry.token.toLowerCase() : ''}`
         : undefined;
     const samePortal = portal === undefined ? undefined : byPortal.get(portal);
-    if (samePortal) {
+    const differs = samePortal && SERVED_FIELDS.find(key => !sameValue(samePortal[key], entry[key]));
+    if (samePortal && (samePortal.label === entry.label || differs)) {
+      const reason = differs ? `disagree on ${differs}` : 'share a label';
       throw new Error(
-        `deployment env manifest ${url} has two deployments with portal ${portal}: ${nameOf(samePortal)} and ${nameOf(entry)}.`,
+        `deployment env manifest ${url} has two bridges with portal ${portal} that ${reason}: ${nameOf(samePortal)} and ${nameOf(entry)}.`,
       );
     }
     const sameLabelToken = labelToken === undefined ? undefined : byLabelToken.get(labelToken);
     if (sameLabelToken) {
       throw new Error(
-        `deployment env manifest ${url} has two deployments with label ${entry.label} and token ${entry.token}: ${nameOf(sameLabelToken)} and ${nameOf(entry)}.`,
+        `deployment env manifest ${url} has two bridges with label ${entry.label} and token ${entry.token}: ${nameOf(sameLabelToken)} and ${nameOf(entry)}.`,
       );
     }
     if (portal !== undefined) {
@@ -261,6 +302,23 @@ function rejectDuplicates(url: string, entries: RawDeployment[]): void {
       byLabelToken.set(labelToken, entry);
     }
   }
+}
+
+/** The fields the relayer reads, besides the portal and the label. */
+const SERVED_FIELDS = [
+  'withdrawalProtocol',
+  'rollupVersion',
+  'l2Token',
+  'token',
+  'enclaveUrl',
+  'l2Broadcaster',
+  'proverSubsidy',
+  'operationExecutor',
+  'fpcFunder',
+] as const satisfies readonly (keyof RawDeployment)[];
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return typeof a === 'string' && typeof b === 'string' ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 
 async function fetchRaw(url: string, fetchFn: typeof fetch): Promise<string> {

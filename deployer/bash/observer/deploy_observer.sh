@@ -64,7 +64,7 @@ cp infra/observer/*.tf "$work/"
 tf() { terraform -chdir="$work" "$@"; }
 tf init -input=false -reconfigure \
   -backend-config="bucket=${state_bucket}" \
-  -backend-config="key=oxide/observer/terraform.tfstate" \
+  -backend-config="key=oxide/${TARGET_ENVIRONMENT}/observer/terraform.tfstate" \
   -backend-config="region=${region}" >&2
 
 status=0

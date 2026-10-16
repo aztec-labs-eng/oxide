@@ -1,8 +1,8 @@
 import { describe, expect, it } from '@jest/globals';
 
 import { type ObserverNode, connectManifestNodes } from './aztec_node.js';
-import type { DeploymentManifest } from './deployment_manifest.js';
-import { entry, manifestOf } from './test_helpers.js';
+import { type DeploymentManifest, parseManifest } from './deployment_manifest.js';
+import { MANIFEST_URL, deploymentOf, entry, manifestOf, releasesDocument } from './test_helpers.js';
 
 const PREFIX = '/oxide/dev/deploy';
 const NODE_A = 'https://node-a.example';
@@ -113,6 +113,42 @@ describe('connectManifestNodes', () => {
       },
     );
 
+    expect([...value.keys()]).toEqual(['v2']);
+    expect(failures.map(failure => [failure.label, failure.error.message])).toEqual([
+      ['v1', `${PREFIX}/l2/3/L2_AZTEC_NODE_URL is not an HTTP(S) URL`],
+    ]);
+  });
+
+  it('connects and fails a label with two bridges once', async () => {
+    const ssm = fakeSsm({
+      [`${PREFIX}/l2/3/L2_AZTEC_NODE_URL`]: 'node-a',
+      [`${PREFIX}/l2/4/L2_AZTEC_NODE_URL`]: NODE_B,
+    });
+    const twoBridges = (label: string, rollupVersion: string, portals: string[]) =>
+      deploymentOf(...portals.map(portal => entry({ label, rollupVersion, portal })));
+    const manifest = parseManifest(
+      MANIFEST_URL,
+      releasesDocument([
+        twoBridges('v1', '3', [
+          '0x0000000000000000000000000000000000000a01',
+          '0x0000000000000000000000000000000000000a02',
+        ]),
+        twoBridges('v2', '4', [
+          '0x0000000000000000000000000000000000000b01',
+          '0x0000000000000000000000000000000000000b02',
+        ]),
+      ]),
+    );
+
+    const { value, failures } = await connectManifestNodes(manifest, {
+      ssm,
+      secrets: fakeSecrets({ [KEY_SECRET]: '' }),
+      deployParameterPrefix: PREFIX,
+      apiKeySecretId: KEY_SECRET,
+      create: () => fakeNode(4),
+    });
+
+    expect(manifest.deployments).toHaveLength(4);
     expect([...value.keys()]).toEqual(['v2']);
     expect(failures.map(failure => [failure.label, failure.error.message])).toEqual([
       ['v1', `${PREFIX}/l2/3/L2_AZTEC_NODE_URL is not an HTTP(S) URL`],

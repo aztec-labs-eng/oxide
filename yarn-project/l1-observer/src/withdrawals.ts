@@ -48,18 +48,36 @@ export function readUnclaimedWithdrawals(args: {
   config: WithdrawalCheckConfig;
   nowSeconds: number;
 }): Promise<CheckResult<UnclaimedWithdrawalsByLabel>> {
-  const deployments = args.manifest.deployments.filter(deployment => args.nodes.has(deployment.label));
+  const byLabel = new Map<string, Deployment[]>();
+  for (const deployment of args.manifest.deployments) {
+    if (args.nodes.has(deployment.label)) {
+      byLabel.set(deployment.label, [...(byLabel.get(deployment.label) ?? []), deployment]);
+    }
+  }
   return settleLabels(
-    deployments.map(deployment => ({
-      labels: [deployment.label],
-      run: () =>
-        readEntry(
-          { client: args.client, node: args.nodes.get(deployment.label)!, deployment },
-          args.config,
-          args.nowSeconds,
+    [...byLabel].map(([label, deployments]) => ({
+      labels: [label],
+      run: async () =>
+        combine(
+          await Promise.all(
+            deployments.map(deployment =>
+              readEntry(
+                { client: args.client, node: args.nodes.get(label)!, deployment },
+                args.config,
+                args.nowSeconds,
+              ),
+            ),
+          ),
         ),
     })),
   );
+}
+
+function combine(entries: UnclaimedWithdrawals[]): UnclaimedWithdrawals {
+  return {
+    count: entries.reduce((total, entry) => total + entry.count, 0),
+    oldestAgeSeconds: entries.reduce((oldest, entry) => Math.max(oldest, entry.oldestAgeSeconds), 0),
+  };
 }
 
 async function readEntry(
