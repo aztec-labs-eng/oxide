@@ -1,0 +1,12 @@
+{
+  "beneficiary": "0x0000000000000000000000000000000000000001",
+  "rows": {
+    "dai": {
+      "intents": {
+        "deposit": { "sweepTip": "250000000000000000", "beneficiaryFee": "0" },
+        "registration": { "sweepTip": "500000000000000000", "beneficiaryFee": "0" },
+        "updateMetadata": { "sweepTip": "500000000000000000", "beneficiaryFee": "0" }
+      }
+    }
+  }
+}

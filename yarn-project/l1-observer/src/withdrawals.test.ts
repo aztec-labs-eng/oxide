@@ -9,13 +9,23 @@ import { describe, expect, it } from '@jest/globals';
 import type { Hex, PublicClient } from 'viem';
 
 import type { ObserverNode } from './aztec_node.js';
-import { L2_TOKEN, blockData, entry, manifestOf } from './test_helpers.js';
+import { parseManifest } from './deployment_manifest.js';
+import {
+  L2_TOKEN,
+  MANIFEST_URL,
+  blockData,
+  deploymentOf,
+  entry,
+  manifestOf,
+  releasesDocument,
+} from './test_helpers.js';
 import { readUnclaimedWithdrawals } from './withdrawals.js';
 
 const NOW = 1_700_000_000;
 const PROVEN_TIP = 100;
 const CONFIG = { lookbackBlocks: 20_000, stuckAfterSeconds: 7_200 };
 const l2Token = AztecAddress.fromStringUnsafe(L2_TOKEN);
+const OTHER_L2_TOKEN = `0x${'22'.repeat(32)}`;
 
 describe('readUnclaimedWithdrawals', () => {
   it('counts the proven withdrawals that are unspent on the portal and older than the threshold', async () => {
@@ -35,6 +45,30 @@ describe('readUnclaimedWithdrawals', () => {
 
     expect([...result]).toEqual([['v1', { count: 2, oldestAgeSeconds: 12_000 }]]);
     expect(node.queries).toEqual([{ fromBlock: 1, toBlock: PROVEN_TIP + 1, tag: await tagOf(l2Token) }]);
+  });
+
+  it('adds the withdrawals of every bridge of a label', async () => {
+    const otherToken = AztecAddress.fromStringUnsafe(OTHER_L2_TOKEN);
+    const first = await initiation({ withdrawalCount: 1, age: 8_000 });
+    const second = await initiation({ withdrawalCount: 2, age: 11_000, token: otherToken });
+    const node = fakeNode([first.log, second.log]);
+    const manifest = parseManifest(
+      MANIFEST_URL,
+      releasesDocument([
+        deploymentOf(entry(), entry({ portal: '0x0000000000000000000000000000000000000201', l2Token: OTHER_L2_TOKEN })),
+      ]),
+    );
+
+    const { value: result } = await readUnclaimedWithdrawals({
+      client: fakeClient({ spent: [] }) as unknown as PublicClient,
+      manifest,
+      nodes: new Map([['v1', node]]),
+      config: CONFIG,
+      nowSeconds: NOW,
+    });
+
+    expect([...result]).toEqual([['v1', { count: 3, oldestAgeSeconds: 11_000 }]]);
+    expect(node.queries.map(query => query.tag)).toEqual([await tagOf(l2Token), await tagOf(otherToken)]);
   });
 
   it('scans a frozen portal only up to the last block of its freeze checkpoint', async () => {
@@ -57,12 +91,16 @@ function tagOf(token: AztecAddress): Promise<Fr> {
   return computeSiloedWithdrawalMessageHashesTag(token);
 }
 
-async function initiation(args: { withdrawalCount: number; age: number }) {
+async function initiation(args: { withdrawalCount: number; age: number; token?: AztecAddress }) {
   const txHash = TxHash.random();
   const messageHashes = Array.from({ length: args.withdrawalCount }, () => Fr.random());
   return {
     withdrawalIds: messageHashes.map(hash => computeWithdrawalId(txHash, hash).toString() as Hex),
-    log: { logData: [await tagOf(l2Token), ...messageHashes], blockTimestamp: BigInt(NOW - args.age), txHash },
+    log: {
+      logData: [await tagOf(args.token ?? l2Token), ...messageHashes],
+      blockTimestamp: BigInt(NOW - args.age),
+      txHash,
+    },
   };
 }
 

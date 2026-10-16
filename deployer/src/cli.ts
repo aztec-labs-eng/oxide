@@ -53,6 +53,12 @@ import {
   verifyNamesRepeatPlan,
 } from './names/common.js';
 import { prepareNameCore, publishNameCore } from './names/name_core.js';
+import {
+  currentBridgeRefs,
+  prepareForwardingTable,
+  publishForwardingTable,
+  setForwardingRows,
+} from './forwarding_table/forwarding_table.js';
 import { namesSmoke } from './names/names_smoke.js';
 import { checkOperatorRuntimeCommand } from './resolver/check_operator_runtime.js';
 import { checkResolverWatcherAccount } from './resolver/check_resolver_watcher_account.js';
@@ -136,6 +142,10 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   publish_accounts: publishAccounts,
   prepare_name_core: prepareNameCore,
   publish_name_core: publishNameCore,
+  current_bridge_refs: currentBridgeRefs,
+  prepare_forwarding_table: prepareForwardingTable,
+  set_forwarding_rows: setForwardingRows,
+  publish_forwarding_table: publishForwardingTable,
   prepare_operator: prepareOperator,
   prepare_foundation: prepareFoundation,
   read_operator_image: readOperatorImage,

@@ -367,47 +367,58 @@ export function relayerDeploymentFor(
   });
 }
 
-/** Write a v4 manifest for a local relayer run: the pinned entry, then one entry for each historical deployment. */
+/**
+ * Write a schema 5 manifest for a local relayer run: the pinned entry, then one entry for each historical deployment.
+ * Entries with one label are the bridges of one deployment.
+ */
 async function writeRelayerDeploymentEnvManifest(
   deploymentEnvManifestPath: string,
   entry: RelayerManifestInput,
   historical: RelayerManifestInput[] = [],
 ): Promise<void> {
-  await writeFile(
-    deploymentEnvManifestPath,
-    JSON.stringify(
-      {
-        schemaVersion: '4',
-        deployments: [
-          manifestDeployment(entry),
-          // The relayer runs a worker only for a historical deployment that settles withdrawals as L1 operations.
-          ...historical.map(deployment => ({ ...manifestDeployment(deployment), withdrawalProtocol: 'l1-operation' })),
-        ],
-      },
-      null,
-      2,
-    ),
-  );
+  const deployments: ReturnType<typeof manifestDeployment>[] = [];
+  for (const deployment of [
+    manifestDeployment(entry),
+    // The relayer runs a worker only for a historical deployment that settles withdrawals as L1 operations.
+    ...historical.map(item => ({ ...manifestDeployment(item), withdrawalProtocol: 'l1-operation' })),
+  ]) {
+    const sameLabel = deployments.find(item => item.label === deployment.label);
+    if (sameLabel) {
+      sameLabel.bridges.push(...deployment.bridges);
+      Object.assign(
+        sameLabel,
+        'withdrawalProtocol' in deployment ? { withdrawalProtocol: deployment.withdrawalProtocol } : {},
+      );
+    } else {
+      deployments.push(deployment);
+    }
+  }
+  await writeFile(deploymentEnvManifestPath, JSON.stringify({ schemaVersion: '5', deployments }, null, 2));
 }
 
+/** One deployment with one bridge. The bridge holds the fields of its Portal; the deployment holds the shared ones. */
 function manifestDeployment(entry: RelayerManifestInput) {
   const deployment: RelayerManifestEntry = { ...RELAYER_MANIFEST_FILLER, ...entry };
   return {
     label: deployment.label,
-    portal: deployment.portal,
-    l2Token: deployment.l2Token,
-    token: deployment.token,
     rollupVersion: String(deployment.rollupVersion),
     enclaveUrl: deployment.enclaveUrl,
     nameRegistry: deployment.nameRegistry,
     accountMetadataRegistry: deployment.accountMetadataRegistry,
     sipaFactory: deployment.sipaFactory,
     l2Broadcaster: deployment.broadcaster,
-    depositSubsidy: deployment.depositSubsidy,
-    proverSubsidy: deployment.proverSubsidy,
-    plainWithdrawalExecutor: deployment.plainWithdrawalExecutor,
     operationExecutor: deployment.operationExecutor,
-    fpcFunder: deployment.fpcFunder,
+    bridges: [
+      {
+        portal: deployment.portal,
+        l2Token: deployment.l2Token,
+        token: deployment.token,
+        depositSubsidy: deployment.depositSubsidy,
+        proverSubsidy: deployment.proverSubsidy,
+        plainWithdrawalExecutor: deployment.plainWithdrawalExecutor,
+        fpcFunder: deployment.fpcFunder,
+      },
+    ],
   };
 }
 

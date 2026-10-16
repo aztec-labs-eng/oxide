@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# Rehearses the accounts and name-core Etherplan projects on Anvil against mock bridge contracts: a first deployment,
-# a new bridge under the same IDs, a fee change that replaces and repoints the controller, a deposit-config change,
-# a SIPA fee change that raises the SIPAFactory generation,
-# and state that moved outside the deployer. It needs Foundry, the built deployer (corepack yarn deploy:build), and
-# the name contract artifacts (build_l1_stealth_deposit_contracts, build_l1_name_registration_contracts,
+# Rehearses the accounts, forwarding-table and name-core Etherplan projects on Anvil against mock bridge contracts:
+# a first deployment with one token, a second token on the same table, a new bridge for a token (a new PCR0), a
+# deposit-config and a beneficiary change, a registration fee change that replaces and repoints the controller, and
+# state that moved outside the deployer. It needs Foundry, the built deployer (corepack yarn deploy:build), and the
+# name contract artifacts (build_l1_stealth_deposit_contracts, build_l1_name_registration_contracts,
 # build_l1_resolver_contracts). It uses the local Etherplan workspace "rehearsal".
 set -euo pipefail
 S=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$S/../../.." && pwd)
 W=rehearsal
 cd "$ROOT"
-rm -rf etherplan/accounts/.etherplan/$W etherplan/name-core/.etherplan/$W
+rm -rf etherplan/accounts/.etherplan/$W etherplan/name-core/.etherplan/$W etherplan/forwarding-table/.etherplan/$W
 OUT=$(mktemp -d)
-trap 'rm -rf "$OUT"' EXIT
+trap 'rm -rf "$OUT" etherplan/name-core/rows.ethp' EXIT
 port=8547
 anvil --chain-id 31337 --port $port --silent &
 anvil_pid=$!
-trap 'kill $anvil_pid; rm -rf "$OUT"' EXIT
+trap 'kill $anvil_pid; rm -rf "$OUT" etherplan/name-core/rows.ethp' EXIT
 sleep 2
 export ETH_RPC_URL=http://127.0.0.1:$port
 K0=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
@@ -32,9 +32,9 @@ deploy() {
 code() { cast codehash "$1" --rpc-url "$ETH_RPC_URL"; }
 call() { cast call "$1" "$2" "${@:3}" --rpc-url "$ETH_RPC_URL"; }
 say() { printf '\n=== %s\n' "$*"; }
-token=$(deploy MockToken); registry=$(deploy MockRegistry); feed=$(deploy MockFeed)
-portalA=$(deploy MockPortal "$token" 7); portalB=$(deploy MockPortal "$token" 7)
-fpcA=0x000000000000000000000000000000000000f0a1; fpcB=0x000000000000000000000000000000000000f0b2
+dai=$(deploy MockToken); susds=$(deploy MockToken); registry=$(deploy MockRegistry); feed=$(deploy MockFeed)
+portalDai1=$(deploy MockPortal "$dai" 7); portalDai2=$(deploy MockPortal "$dai" 7); portalSusds=$(deploy MockPortal "$susds" 7)
+fpcDai1=0x000000000000000000000000000000000000f0a1; fpcDai2=0x000000000000000000000000000000000000f0a2
 
 say accounts: first deployment
 node -e "import('$ROOT/deployer/dist/resolver/account_factory_pins.js').then(async m => console.log(JSON.stringify(await m.computeAccountFactoryPins(31337, 'oxide/rehearsal/acc-r1'))))" > "$OUT/pins.json"
@@ -55,9 +55,77 @@ outputs() { (cd "etherplan/$1" && node "$ROOT/node_modules/etherplan/dist/cli.js
 nameRegistry=$(outputs accounts nameRegistry); accountFactory=$(outputs accounts accountFactory)
 echo "NameRegistry $nameRegistry"
 
-generation=0
-core_vars() { # portal fpcFunder registrationFee maxSubsidy [registrationDepositFee]
-  local add=false; [[ $2 == "$fpcA" ]] || add=true
+check() { [[ ${1,,} == "${2,,}" ]] && echo "ok: $3" || { echo "FAIL: $3 ($1 != $2)"; exit 1; }; }
+apply_project() { # project mixer vars calls; mirrors deployer/bash/names/apply_names_release.sh
+  local project=$1 mixer=$2 vars=$3 calls=$4
+  local pvars=(--var-file "$vars" --var "mixer=$mixer")
+  local plan=etherplan/$project/.etherplan/$W/plan.json status settled
+  rm -f "$OUT/previous.ethpvars.json"; printf '\n' > "$OUT/previous.ethpvars"
+  for _ in 1 2 3; do
+    status=0
+    node deployer/dist/cli.js run_etherplan plan etherplan/$project $W "${pvars[@]}" --var-file "$OUT/previous.ethpvars" > /dev/null || status=$?
+    [[ $status -le 1 ]] || return $status
+    settled=$(cat "$OUT/previous.ethpvars")
+    node deployer/dist/cli.js names_plan_inputs $project $plan "$calls" "$OUT/previous.ethpvars" | jq -c .
+    [[ $(cat "$OUT/previous.ethpvars") != "$settled" ]] || break
+  done
+  node deployer/dist/cli.js run_etherplan plan etherplan/$project $W "${pvars[@]}" --var-file "$OUT/previous.ethpvars" > /dev/null
+  node deployer/dist/cli.js review_names_plan $project $plan | jq -c '.changes | map("\(.action) \(.id)")'
+  node deployer/dist/cli.js run_etherplan apply etherplan/$project $W "${pvars[@]}" --var-file "$OUT/previous.ethpvars" > /dev/null
+  node deployer/dist/cli.js run_etherplan plan etherplan/$project $W "${pvars[@]}" > /dev/null
+  node deployer/dist/cli.js verify_names_repeat_plan $project $plan
+}
+
+table_vars() { # beneficiary
+  cat > "$OUT/forwarding-table.ethpvars" <<VARS
+chainId = 31337
+owner = "$A0"
+rollupVersion = "7"
+initialBeneficiary = "$A0"
+beneficiary = "$1"
+VARS
+}
+fees='{"deposit":{"sweepTip":"250000","beneficiaryFee":"0"},"registration":{"sweepTip":"500000","beneficiaryFee":"0"},"updateMetadata":{"sweepTip":"500000","beneficiaryFee":"0"}}'
+write_rows() { # recorded.json key=token:portal... ; the code that set_forwarding_rows runs
+  local recorded=$1; shift
+  node --input-type=module -e "
+    import { readFileSync } from 'node:fs';
+    import { createPublicClient, createWalletClient, http } from 'viem';
+    import { privateKeyToAccount } from 'viem/accounts';
+    import { foundry } from 'viem/chains';
+    import { writeRows } from '$ROOT/deployer/dist/forwarding_table/forwarding_table.js';
+    const recorded = JSON.parse(readFileSync(process.argv[1], 'utf8'));
+    const intents = JSON.parse(process.argv[2]);
+    const transport = http('$ETH_RPC_URL');
+    const client = createPublicClient({ chain: foundry, transport });
+    const wallet = createWalletClient({ account: privateKeyToAccount('$K0'), chain: foundry, transport });
+    const rows = process.argv.slice(3).map(arg => {
+      const [key, rest] = arg.split('=');
+      const [token, portal] = rest.split(':');
+      return { key, token, target: { portal: portal.toLowerCase(), intents }, recorded: recorded[key] };
+    });
+    console.log(JSON.stringify(await writeRows(client, wallet, '$(outputs forwarding-table forwardingTable)', rows)));
+  " "$recorded" "$fees" "$@"
+}
+record_rows() { # key=token:portal...
+  local rows='{}'
+  for arg in "$@"; do
+    key=${arg%%=*}; portal=${arg##*:}
+    rows=$(jq -c --arg key "$key" --arg portal "${portal,,}" --argjson intents "$fees" '. + {($key): {portal: $portal, intents: $intents}}' <<< "$rows")
+  done
+  echo "$rows" > "$OUT/rows.json"
+}
+apply_table() { # beneficiary key=token:portal...
+  table_vars "$1"; shift
+  apply_project forwarding-table oxide/rehearsal/ftb-r1 "$OUT/forwarding-table.ethpvars" "$OUT/table-calls.json"
+  write_rows "$OUT/rows.json" "$@"
+  record_rows "$@"
+  jq -n --arg beneficiary "$(call "$(outputs forwarding-table forwardingTable)" '$beneficiary()(address)' | tr A-F a-f)" \
+    '{setBeneficiary: $beneficiary}' > "$OUT/table-calls.json"
+}
+row_portal() { call "$table" '$rows(address)(address)' "$1"; }
+
+core_vars() { # registrationFee feeTokenFunder
   cat > "$OUT/name-core.ethpvars" <<VARS
 chainId = 31337
 owner = "$A0"
@@ -65,127 +133,125 @@ nameRegistryAddress = "$nameRegistry"
 nameRegistryCodeHash = "$(code "$nameRegistry")"
 accountFactoryAddress = "$accountFactory"
 accountFactoryCodeHash = "$(code "$accountFactory")"
-underlyingAddress = "$token"
-underlyingCodeHash = "$(code "$token")"
+feeTokenAddress = "$dai"
+feeTokenCodeHash = "$(code "$dai")"
 aztecRegistryAddress = "$registry"
 aztecRegistryCodeHash = "$(code "$registry")"
-portalAddress = "$1"
-portalCodeHash = "$(code "$1")"
-rollupVersion = "7"
-depositFee = "250000"
 registrationMin = "750000"
-registrationFee = "$3"
-registrationDepositFee = "${5:-250000}"
-metadataUpdateFee = "500000"
-sipaFactoryGeneration = $generation
-initialBeneficiary = "$fpcA"
-addBridgeBeneficiary = $add
-$( [[ $add == true ]] && echo "bridgeBeneficiary = \"$2\"" )
-depositSubsidyEnabled = true
-depositPriceFeedAddress = "$feed"
-depositPriceFeedCodeHash = "$(code "$feed")"
-depositApproximateMinProfit = "1"
-depositMaxSubsidy = "$4"
-depositMinFee = "2"
-depositMinCreditedAmount = "3"
-depositOverheadGas = "4"
+registrationFee = "$1"
+initialBeneficiary = "$A0"
+rollupVersion = "7"
+forwardingTableAddress = "$table"
+feeTokenFunder = "$2"
 VARS
 }
-record_calls() {
-  local subsidy; subsidy=$(outputs name-core depositSubsidy)
+rows_ethp() { # key=portal:token:maxSubsidy..., the subsidies of the rows; the code that prepare_name_core runs
+  node --input-type=module -e "
+    import { rowResources } from '$ROOT/deployer/dist/names/name_core.js';
+    const lines = process.argv.slice(1).map(arg => {
+      const [key, rest] = arg.split('=');
+      const [portal, codeHash, token, max] = rest.split(':');
+      return rowResources(key, { portal, portalCodeHash: codeHash, token, priceFeed: '$feed',
+        priceFeedCodeHash: '$(code "$feed")', config: ['1', max, '2', '3', '4'] });
+    });
+    process.stdout.write(lines.join('\n'));
+  " "$@" > etherplan/name-core/rows.ethp
+}
+record_core_calls() { # keys...
+  local subsidies='{}'
+  for key in "$@"; do
+    subsidies=$(jq -c --arg key "setDepositConfig_$key" \
+      --argjson config "$(call "$(outputs name-core depositSubsidy_$key)" '$depositConfig()(uint128,uint128,uint128,uint128,uint128)' | awk '{print $1}' | jq -R . | jq -sc .)" \
+      '. + {($key): $config}' <<< "$subsidies")
+  done
   jq -n --arg controller "$(call "$nameRegistry" 'registrationController()(address)' | tr A-F a-f)" \
     --arg resolver "$(call "$nameRegistry" 'resolver()(address)' | tr A-F a-f)" \
-    --argjson config "$(call "$subsidy" '$depositConfig()(uint128,uint128,uint128,uint128,uint128)' | awk '{print $1}' | jq -R . | jq -sc .)" \
-    '{setRegistrationController: $controller, setResolver: $resolver, setDepositConfig: $config}' > "$OUT/calls.json"
+    --arg deposit "$(outputs name-core depositSIPA | tr A-F a-f)" \
+    --arg registration "$(outputs name-core registrationSIPA | tr A-F a-f)" \
+    --arg metadata "$(outputs name-core updateMetadataSIPA | tr A-F a-f)" \
+    --argjson subsidies "$subsidies" \
+    '{setRegistrationController: $controller, setResolver: $resolver, blessDepositSIPA: $deposit,
+      blessRegistrationSIPA: $registration, blessUpdateMetadataSIPA: $metadata} + $subsidies' > "$OUT/core-calls.json"
 }
-record_factory() { # the factory generation and what the current receipt would record it blessed
-  jq -n --argjson generation "$generation" --arg portal "$1" --arg deposit "$(outputs name-core depositSIPA)" \
-    --arg registration "$(outputs name-core registrationSIPA)" --arg metadata "$(outputs name-core updateMetadataSIPA)" \
-    '{generation: $generation, portal: $portal, blessed: {"call:blessDepositSIPA": $deposit,
-      "call:blessRegistrationSIPA": $registration, "call:blessUpdateMetadataSIPA": $metadata}}' > "$OUT/factory.json"
-}
-apply_core() { # portal; mirrors deployer/bash/names/apply_names_release.sh
-  local cvars=(--var-file "$OUT/name-core.ethpvars" --var mixer=oxide/rehearsal/nc-r1)
-  local plan=etherplan/name-core/.etherplan/$W/plan.json status settled
-  rm -f "$OUT/previous.ethpvars.json"; printf '\n' > "$OUT/previous.ethpvars"
-  for _ in 1 2 3; do
-    status=0
-    node deployer/dist/cli.js run_etherplan plan etherplan/name-core $W "${cvars[@]}" --var-file "$OUT/previous.ethpvars" > /dev/null || status=$?
-    [[ $status -le 1 ]] || return $status
-    settled=$(cat "$OUT/previous.ethpvars")
-    node deployer/dist/cli.js names_plan_inputs name-core $plan "$OUT/calls.json" "$OUT/previous.ethpvars" "$OUT/factory.json" | jq -c .
-    [[ $(cat "$OUT/previous.ethpvars") != "$settled" ]] || break
+apply_core() { # registrationFee feeTokenFunder rows... (key:portal:token:maxSubsidy)
+  core_vars "$1" "$2"; shift 2
+  local specs=() keys=()
+  for row in "$@"; do
+    IFS=: read -r key portal token max <<< "$row"
+    specs+=("$key=$portal:$(code "$portal"):$token:$max"); keys+=("$key")
   done
-  node deployer/dist/cli.js run_etherplan plan etherplan/name-core $W "${cvars[@]}" --var-file "$OUT/previous.ethpvars" > /dev/null
-  node deployer/dist/cli.js review_names_plan name-core $plan | jq -c '.changes | map("\(.action) \(.id)")'
-  node deployer/dist/cli.js run_etherplan apply etherplan/name-core $W "${cvars[@]}" --var-file "$OUT/previous.ethpvars" > /dev/null
-  generation=$(jq -r ".sipaFactoryGeneration // $generation" "$OUT/previous.ethpvars.json")
-  node deployer/dist/cli.js run_etherplan plan etherplan/name-core $W "${cvars[@]}" --var "sipaFactoryGeneration=$generation" > /dev/null
-  node deployer/dist/cli.js verify_names_repeat_plan name-core $plan
-  record_calls
-  record_factory "$1"
+  rows_ethp "${specs[@]}"
+  apply_project name-core oxide/rehearsal/nc-r1 "$OUT/name-core.ethpvars" "$OUT/core-calls.json"
+  record_core_calls "${keys[@]}"
 }
-check() { [[ ${1,,} == "${2,,}" ]] && echo "ok: $3" || { echo "FAIL: $3 ($1 != $2)"; exit 1; }; }
 
-say name-core: first deployment on bridge A
-echo '{}' > "$OUT/calls.json"
-echo '{"generation": 0, "portal": null, "blessed": {}}' > "$OUT/factory.json"
-core_vars "$portalA" "$fpcA" 500000 100; apply_core "$portalA"
+say forwarding table: first deployment with DAI
+echo '{}' > "$OUT/table-calls.json"; echo '{}' > "$OUT/rows.json"; echo '{}' > "$OUT/core-calls.json"
+apply_table "$A0" "dai=$dai:$portalDai1"
+table=$(outputs forwarding-table forwardingTable)
+check "$(row_portal "$dai")" "$portalDai1" 'DAI row routes to the first DAI Portal'
+check "$(call "$table" 'rowFor(address,uint8)(address,address,uint128,uint128)' "$dai" 1 | sed -n 4p | awk '{print $1}')" 250000 'DAI deposit tip set'
+
+say name-core: first deployment on the table
+apply_core 500000 "$fpcDai1" "dai:$portalDai1:$dai:100"
 controller1=$(outputs name-core registrationController); resolver=$(outputs name-core resolver); factory=$(outputs name-core sipaFactory)
 check "$(call "$nameRegistry" 'registrationController()(address)')" "$controller1" 'registry points at the controller'
 check "$(call "$nameRegistry" 'resolver()(address)')" "$resolver" 'registry points at the Resolver'
-registrationA=$(outputs name-core registrationSIPA)
-check "$(call "$factory" 'implementationFor(address,uint8)(address)' "$portalA" 2)" "$registrationA" 'bridge A registration SIPA blessed'
+check "$(call "$controller1" 'FEE_TOKEN()(address)')" "$dai" 'controller settles registrations in the fee token'
+for intent in 1 2 3; do
+  name=$(case $intent in 1) echo depositSIPA ;; 2) echo registrationSIPA ;; 3) echo updateMetadataSIPA ;; esac)
+  check "$(call "$factory" 'implementationFor(uint8)(address)' $intent)" "$(outputs name-core $name)" "intent $intent blessed"
+done
+check "$(call "$factory" 'approvedTable(address)(bool)' "$table")" true 'factory approves the table'
+check "$(call "$controller1" 'isBeneficiary(address)(bool)' "$fpcDai1")" true 'DAI FPC funder is a registration beneficiary'
+check "$(call "$(outputs name-core depositSubsidy_dai)" 'PORTAL()(address)')" "$portalDai1" 'DAI subsidy serves the DAI Portal'
 
-say name-core: new bridge B, same IDs
-core_vars "$portalB" "$fpcB" 500000 100; apply_core "$portalB"
+say a second token joins the same table
+apply_table "$A0" "dai=$dai:$portalDai1" "susds=$susds:$portalSusds"
+check "$(outputs forwarding-table forwardingTable)" "$table" 'table kept'
+check "$(row_portal "$susds")" "$portalSusds" 'sUSDS row routes to the sUSDS Portal'
+check "$(row_portal "$dai")" "$portalDai1" 'DAI row kept'
+apply_core 500000 "$fpcDai1" "dai:$portalDai1:$dai:100" "susds:$portalSusds:$susds:100"
 check "$(outputs name-core registrationController)" "$controller1" 'controller kept'
-check "$(outputs name-core resolver)" "$resolver" 'Resolver kept'
-check "$(call "$factory" 'implementationFor(address,uint8)(address)' "$portalB" 2)" "$(outputs name-core registrationSIPA)" 'bridge B registration SIPA blessed'
-check "$(call "$factory" 'implementationFor(address,uint8)(address)' "$portalA" 2)" "$registrationA" 'bridge A blessing stays'
-check "$(call "$controller1" 'isBeneficiary(address)(bool)' "$fpcB")" true 'bridge B FPC funder added as beneficiary'
-check "$(call "$(outputs name-core depositSubsidy)" 'PORTAL()(address)')" "$portalB" 'new deposit subsidy serves bridge B'
+check "$(call "$(outputs name-core depositSubsidy_susds)" 'PORTAL()(address)')" "$portalSusds" 'sUSDS subsidy serves the sUSDS Portal'
+
+say a new DAI bridge replaces its row
+oldDaiSubsidy=$(outputs name-core depositSubsidy_dai)
+apply_table "$A0" "dai=$dai:$portalDai2" "susds=$susds:$portalSusds"
+check "$(outputs forwarding-table forwardingTable)" "$table" 'table kept'
+check "$(row_portal "$dai")" "$portalDai2" 'DAI row routes to the new DAI Portal'
+check "$(row_portal "$susds")" "$portalSusds" 'sUSDS row kept'
+apply_core 500000 "$fpcDai2" "dai:$portalDai2:$dai:100" "susds:$portalSusds:$susds:100"
+[[ $(outputs name-core depositSubsidy_dai | tr A-F a-f) != "${oldDaiSubsidy,,}" ]] && echo 'ok: DAI subsidy replaced' || { echo 'FAIL: DAI subsidy kept'; exit 1; }
+check "$(call "$(outputs name-core depositSubsidy_dai)" 'PORTAL()(address)')" "$portalDai2" 'new DAI subsidy serves the new Portal'
+check "$(call "$controller1" 'isBeneficiary(address)(bool)' "$fpcDai2")" true 'new DAI FPC funder added'
+check "$(call "$controller1" 'isBeneficiary(address)(bool)' "$fpcDai1")" true 'earlier DAI FPC funder stays'
+
+say deposit config and beneficiary change in place
+apply_table "$A1" "dai=$dai:$portalDai2" "susds=$susds:$portalSusds"
+check "$(call "$table" '$beneficiary()(address)')" "$A1" 'beneficiary repointed'
+apply_core 500000 "$fpcDai2" "dai:$portalDai2:$dai:200" "susds:$portalSusds:$susds:100"
+check "$(call "$(outputs name-core depositSubsidy_dai)" '$depositConfig()(uint128,uint128,uint128,uint128,uint128)' | sed -n 2p | awk '{print $1}')" 200 'DAI deposit config updated in place'
 
 say name-core: registration fee change replaces and repoints the controller
-core_vars "$portalB" "$fpcB" 600000 100; apply_core "$portalB"
+apply_core 600000 "$fpcDai2" "dai:$portalDai2:$dai:200" "susds:$portalSusds:$susds:100"
 controller2=$(outputs name-core registrationController)
 [[ ${controller2,,} != "${controller1,,}" ]] && echo 'ok: controller replaced'
 check "$(call "$nameRegistry" 'registrationController()(address)')" "$controller2" 'registry repointed to the new controller'
-check "$(call "$controller2" 'isBeneficiary(address)(bool)' "$fpcB")" true 'new controller has the bridge B funder'
+check "$(outputs name-core sipaFactory)" "$factory" 'factory kept'
+check "$(call "$controller2" 'isBeneficiary(address)(bool)' "$fpcDai2")" true 'the new controller has the DAI funder'
 
-say name-core: deposit policy change on the same subsidy
-core_vars "$portalB" "$fpcB" 600000 200; apply_core "$portalB"
-check "$(call "$(outputs name-core depositSubsidy)" '$depositConfig()(uint128,uint128,uint128,uint128,uint128)' | sed -n 2p | awk '{print $1}')" 200 'deposit config updated in place'
-
-say name-core: a registration SIPA fee change on the same bridge moves the SIPAFactory
-oldFactory=$(outputs name-core sipaFactory); oldRegistrationController=$(outputs name-core registrationController)
-oldResolver=$(outputs name-core resolver); oldDepositSubsidy=$(outputs name-core depositSubsidy); oldRegistration=$(outputs name-core registrationSIPA)
-core_vars "$portalB" "$fpcB" 600000 200 300000; apply_core "$portalB"
-check "$generation" 1 'SIPAFactory generation raised to 1'
-newFactory=$(outputs name-core sipaFactory); newRegistration=$(outputs name-core registrationSIPA)
-[[ ${newFactory,,} != "${oldFactory,,}" ]] && echo 'ok: SIPAFactory replaced' || { echo 'FAIL: factory kept'; exit 1; }
-[[ ${newRegistration,,} != "${oldRegistration,,}" ]] && echo 'ok: registration SIPA replaced' || { echo 'FAIL: SIPA kept'; exit 1; }
-check "$(call "$newFactory" 'implementationFor(address,uint8)(address)' "$portalB" 2)" "$newRegistration" 'new factory blesses the new registration SIPA'
-check "$(call "$newFactory" 'implementationFor(address,uint8)(address)' "$portalB" 1)" "$(outputs name-core depositSIPA)" 'new factory blesses the deposit SIPA again'
-check "$(call "$oldFactory" 'implementationFor(address,uint8)(address)' "$portalB" 2)" "$oldRegistration" 'old factory keeps its blessing'
-for contract in registrationController resolver depositSubsidy; do
-  [[ $(outputs name-core $contract | tr A-F a-f) != $(eval echo "\$old${contract^}" | tr A-F a-f) ]] \
-    && echo "ok: $contract replaced" || { echo "FAIL: $contract kept"; exit 1; }
-done
-check "$(call "$nameRegistry" 'registrationController()(address)')" "$(outputs name-core registrationController)" 'registry repointed to the new controller'
-check "$(call "$nameRegistry" 'resolver()(address)')" "$(outputs name-core resolver)" 'registry repointed to the new Resolver'
-check "$(call "$(outputs name-core registrationController)" 'SIPA_FACTORY()(address)')" "$newFactory" 'new controller uses the new factory'
-
-say name-core: a rerun keeps the raised generation
-core_vars "$portalB" "$fpcB" 600000 200 300000; apply_core "$portalB"
-check "$(outputs name-core sipaFactory)" "$newFactory" 'factory reused'
-check "$generation" 1 'generation unchanged'
+say forwarding table: a row changed outside the deployer stops the run
+cast send "$table" 'setRow(address,address,(uint8,uint128,uint128)[])' "$susds" "$portalSusds" '[(1,0,1)]' --private-key $K0 --rpc-url "$ETH_RPC_URL" > /dev/null
+status=0
+write_rows "$OUT/rows.json" "susds=$susds:$portalSusds" > "$OUT/row-drift.log" 2>&1 || status=$?
+[[ $status -ne 0 ]] || { echo 'FAIL: row drift was not detected'; exit 1; }
+grep -o 'changed outside the deployer' "$OUT/row-drift.log" | head -1 && echo 'ok: row drift detected'
 
 say name-core: a resolver change made outside the deployer stops the plan
 cast send "$nameRegistry" 'updateResolver(address)' 0x000000000000000000000000000000000000dEaD --private-key $K0 --rpc-url "$ETH_RPC_URL" > /dev/null
-core_vars "$portalB" "$fpcB" 650000 200
 status=0
-apply_core "$portalB" > "$OUT/drift.log" 2>&1 &
+apply_core 650000 "$fpcDai2" "dai:$portalDai2:$dai:200" "susds:$portalSusds:$susds:100" > "$OUT/drift.log" 2>&1 &
 wait $! || status=$?
 [[ $status -ne 0 ]] || { echo 'FAIL: drift was not detected'; exit 1; }
 grep -o 'changed outside the deployer' "$OUT/drift.log" | head -1 && echo 'ok: drift detected'

@@ -11,9 +11,9 @@ deposit smoke test.
 [ ] Deployment setup is done and the seeds are on main
 [ ] The bridge seed's bridge factory has a seed
 [ ] L1 deployer, Portal owner and operations funder hold enough ETH
-[ ] oxide-app: the name owner holds the underlying token for the smoke test
-      registrationMin + registrationFee + registrationDepositFee   always
-      + 1 token                                                    when a relayer serves the Portal
+[ ] oxide-app: the name owner holds the fee token for the smoke test
+      registrationMin + registrationFee + registration beneficiary fee   always
+      + 1 token                                  when a relayer serves the fee token's Portal
 [ ] No other Deploy Oxide run in this environment; runs queue per environment
 ```
 
@@ -35,6 +35,7 @@ environment: <environment>          # the GitHub environment
 deployment_type: oxide-app          # oxide-bridge: bridge factory, bridge and fleet only
 channel: false                      # oxide-bridge only: also add a channel; always on for oxide-app
 unit_tag: <tag>                     # every unit gets <prefix>-<tag> unless overridden
+bridge_ids: dai=brg-dai-v4          # oxide-app only: keep an existing bridge for a row; a row defaults to brg-<row>-<tag>
 publication: manifest|plan|entry    # plan:     deploy and check the units, save nothing
                                     # entry:    also save the deployment record
                                     # manifest: also publish the manifests
@@ -62,15 +63,17 @@ flowchart LR
   pre --> acc[Accounts]
   pre --> rimg[Resolver image]
   host --> bfc[Bridge factory]
-  bfc --> brg[Bridge]
+  bfc --> brg[Bridges, one at a time]
   bfc --> chn[Channel]
   bfc --> flt[Fleet]
   host --> flt
   img --> flt
-  brg --> nc[Name-core]
-  acc --> nc
+  brg --> ftb[Forwarding table]
+  acc --> nc[Name-core]
+  ftb --> nc
   bfc --> rf[Resolver foundation]
   nc --> rop[Resolver operator]
+  ftb --> rop
   chn --> rop
   rf --> rop
   rimg --> rop
@@ -83,9 +86,9 @@ flowchart LR
   save --> pub[Publish manifests]
 ```
 
-The bridge factory step deploys the factory that the bridge seed names. It is skipped when that factory already has a record with the PCR0 of the run's enclave build; a record with another PCR0 stops the run. A new factory deploys its TeeRegistry with the PCR0 of the host release that the run built.
+An app deploys the bridge of each forwarding-table row, then the forwarding table writes the rows. Name-core then approves the table on its SIPA factory, adds the fee token's FPC funder as a registration beneficiary and deploys the deposit subsidy of each row. The bridge factory step deploys the factory that the bridge seeds name. It is skipped when that factory already has a record with the PCR0 of the run's enclave build; a record with another PCR0 stops the run. A new factory deploys its TeeRegistry with the PCR0 of the host release that the run built.
 
-An `oxide-bridge` run skips accounts, name-core and the resolver.
+An `oxide-bridge` run deploys one bridge and skips accounts, name-core, the forwarding table and the resolver.
 
 ## 3. Approve the gates
 
@@ -117,14 +120,14 @@ gh workflow run bridge-factory-deploy.yml --ref main \
 base=https://<domain>/v<major>/<environment>
 
 # oxide-app
-curl -s "$base/apps/current.json" | jq '{label, deploymentId, portal}'
+curl -s "$base/apps/current.json" | jq '{label, deploymentId, portals: [.bridges[].portal]}'
 curl -s "$base/apps/releases.json" | jq '.deployments[] | {label, deploymentId}'
 
 # oxide-bridge
-curl -s "$base/bridges/current.json" | jq '{label, deploymentId, portal}'
+curl -s "$base/bridges/current.json" | jq '{label, deploymentId, portals: [.bridges[].portal]}'
 
 # deployments with a channel, for relayers
-curl -s "$base/releases.json" | jq '.deployments[] | {label, portal}'
+curl -s "$base/releases.json" | jq '.deployments[] | {label, portals: [.bridges[].portal]}'
 ```
 
 Expect the new deployment ID in `current.json` with a new `v<major>.<minor>.<patch>`

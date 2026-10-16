@@ -10,8 +10,8 @@ import { type AccountFactoryPins, requirePlanMatchesPins } from '../resolver/acc
 
 type Json = Record<string, unknown>;
 
-// The Etherplan projects of the name units.
-export const nameProjects = ['accounts', 'name-core'] as const;
+// The Etherplan projects of the name units and of the forwarding table.
+export const nameProjects = ['accounts', 'name-core', 'forwarding-table'] as const;
 export type NameProject = (typeof nameProjects)[number];
 
 export const zeroAddress = `0x${'0'.repeat(40)}`;
@@ -103,14 +103,19 @@ export function replacedContracts(previous: Json | undefined, next: Record<strin
   );
 }
 
-const unitKindsByName: Record<string, UnitKind> = { accounts: 'accounts', 'name-core': 'nameCore', operator: 'operator' };
+const unitKindsByName: Record<string, UnitKind> = {
+  accounts: 'accounts',
+  'name-core': 'nameCore',
+  'forwarding-table': 'forwardingTable',
+  operator: 'operator',
+};
 
 // publish_names_plan PLAN_FILE BUCKET ENVIRONMENT UNIT ID STAGE: keeps a reviewed plan beside the unit's revisions.
 export function publishNamesPlan(args: string[]): void {
   const [file, bucket, environment, unit, id, stage, ...extra] = args;
   requireValue(
     file && bucket && environment && unit && id && stage && extra.length === 0,
-    'usage: publish_names_plan PLAN_FILE BUCKET ENVIRONMENT {accounts|name-core|operator} ID STAGE',
+    'usage: publish_names_plan PLAN_FILE BUCKET ENVIRONMENT {accounts|name-core|forwarding-table|operator} ID STAGE',
   );
   const kind = unitKindsByName[unit];
   requireValue(kind, `unknown name unit: ${unit}`);
@@ -132,22 +137,37 @@ function planResources(file: string): Json[] {
   return plan.resources.map(value => record(value, 'planned resource'));
 }
 
-// The accounts contracts that names and accounts live in. A plan may deploy them once; after that a new address
-// would orphan every name and account, so a change to them needs a new accounts ID.
-const permanentAccountsContracts = ['contract:nameRegistry', 'contract:accountFactory'];
+// The contracts a plan may deploy once. After that a new address would orphan what lives in them: every name and
+// account in the accounts contracts, and every SIPA address in the forwarding table. A change to them needs a new ID.
+const permanentContracts: Partial<Record<NameProject, { ids: string[]; reason: string }>> = {
+  accounts: {
+    ids: ['contract:nameRegistry', 'contract:accountFactory'],
+    reason: 'the NameRegistry and account factory are fixed for this accounts ID, so changing them needs a new accounts ID',
+  },
+  'forwarding-table': {
+    ids: ['contract:forwardingTable'],
+    reason: 'every SIPA address commits to the table, so a new table needs a new forwarding-table ID',
+  },
+};
 
-// Fails when an accounts plan would replace a permanent contract that an earlier apply deployed.
-export function requirePermanentAccountsContracts(resources: Json[]): void {
+// Fails when a plan would replace a permanent contract that an earlier apply deployed.
+export function requirePermanentContracts(project: NameProject, resources: Json[]): void {
+  const permanent = permanentContracts[project];
+  if (!permanent) return;
   for (const resource of resources) {
-    if (!permanentAccountsContracts.includes(String(resource.id)) || resource.action === 'reuse') continue;
+    if (!permanent.ids.includes(String(resource.id)) || resource.action === 'reuse') continue;
     const observation = record(resource.observation ?? {}, 'observation');
     const comparison = record(observation.stateComparison ?? {}, 'state comparison');
     requireValue(
       comparison.previousAddress === undefined || comparison.previousAddress === null,
       `${String(resource.id)} would move from ${String(comparison.previousAddress)} to ${String(resource.address)}; ` +
-        'the NameRegistry and account factory are fixed for this accounts ID, so changing them needs a new accounts ID',
+        permanent.reason,
     );
   }
+}
+
+export function requirePermanentAccountsContracts(resources: Json[]): void {
+  requirePermanentContracts('accounts', resources);
 }
 
 // review_names_plan PROJECT PLAN_JSON [ACCOUNT_FACTORY_PINS_JSON]: a plan may deploy, replace and call anything except
@@ -158,12 +178,12 @@ export function reviewNamesPlan(args: string[]): void {
   requireValue(
     project && file && extra.length === 0 && (nameProjects as readonly string[]).includes(project) &&
       (project === 'accounts') === Boolean(pinsFile),
-    'usage: review_names_plan {accounts|name-core} PLAN_JSON [ACCOUNT_FACTORY_PINS_JSON]',
+    'usage: review_names_plan {accounts|name-core|forwarding-table} PLAN_JSON [ACCOUNT_FACTORY_PINS_JSON]',
   );
   const plan = readJson(file, 'Etherplan plan');
   if (pinsFile) requirePlanMatchesPins(plan, readJson(pinsFile, 'account factory pins') as AccountFactoryPins);
   const resources = planResources(file);
-  if (project === 'accounts') requirePermanentAccountsContracts(resources);
+  requirePermanentContracts(project as NameProject, resources);
   const blocked = resources.filter(value => ['conflict', 'unverified'].includes(String(value.action)));
   requireValue(
     blocked.length === 0,
@@ -206,68 +226,53 @@ export function verifyNamesRepeatPlan(args: string[]): void {
   console.log(`${project} repeat plan reuses every contract and call`);
 }
 
-// The calls that repoint an existing binding, and the variable holding the value they expect before the call.
+// The calls that repoint an existing binding, and the variable holding the value they expect before the call. A
+// bless repoints its intent to a new implementation; the factory keeps blessing the earlier one.
 export const repointableCalls: Record<NameProject, Record<string, string>> = {
-  accounts: {},
+  // A new AccountMetadataRegistry code repoints the NameRegistry to it. The records in the earlier registry stay there.
+  accounts: { 'call:setAccountMetadataRegistry': 'previousAccountMetadataRegistry' },
   'name-core': {
     'call:setRegistrationController': 'previousRegistrationController',
     'call:setResolver': 'previousResolver',
-    'call:setDepositConfig': 'previousDepositConfig',
+    'call:blessDepositSIPA': 'previousDepositSIPA',
+    'call:blessRegistrationSIPA': 'previousRegistrationSIPA',
+    'call:blessUpdateMetadataSIPA': 'previousUpdateMetadataSIPA',
+  },
+  'forwarding-table': {
+    'call:setBeneficiary': 'previousBeneficiary',
   },
 };
+
+// The variable a repoint call expects its previous value in. Name-core has one deposit-config call for each
+// forwarding-table row, named after the row.
+export function repointVariable(project: NameProject, id: string): string | undefined {
+  const fixed = repointableCalls[project][id];
+  if (fixed) return fixed;
+  const row = project === 'name-core' ? /^call:setDepositConfig_([a-z][a-z0-9]*)$/.exec(id) : null;
+  return row ? `previousDepositConfig_${row[1]}` : undefined;
+}
 
 function lower(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(lower);
   return typeof value === 'string' ? value.toLowerCase() : value;
 }
 
-// Name-core's bless calls and the contract each one blesses.
-export const blessCalls: Record<string, 'depositSIPA' | 'registrationSIPA' | 'updateMetadataSIPA'> = {
-  'call:blessDepositSIPA': 'depositSIPA',
-  'call:blessRegistrationSIPA': 'registrationSIPA',
-  'call:blessUpdateMetadataSIPA': 'updateMetadataSIPA',
-};
-
-// names_plan_inputs PROJECT PLAN_JSON RECORDED_CALLS_JSON OUTPUT_VARS [FACTORY_JSON]: a repoint call conflicts when
-// its getter holds an earlier value instead of the zero value. When that value is the one the current receipt
-// recorded, the call may repoint it, and the next plan expects it. A bless conflicts when its Portal and intent
-// already point at an implementation; when that is the one the receipt recorded, a new SIPA implementation needs
-// a new SIPAFactory, so the next plan raises sipaFactoryGeneration. Any other value means state moved outside the
-// deployer. Values found by earlier passes over the same release (OUTPUT_VARS.json) are kept.
+// names_plan_inputs PROJECT PLAN_JSON RECORDED_CALLS_JSON OUTPUT_VARS: a repoint call conflicts when its getter holds
+// an earlier value instead of the zero value. When that value is the one the current receipt recorded, the call may
+// repoint it, and the next plan expects it. Any other value means state moved outside the deployer. Values found by
+// earlier passes over the same release (OUTPUT_VARS.json) are kept.
 export function namesPlanInputs(args: string[]): void {
-  const [project, file, recordedFile, out, factoryFile, ...extra] = args;
+  const [project, file, recordedFile, out, ...extra] = args;
   requireValue(
     project && file && recordedFile && out && extra.length === 0 && (nameProjects as readonly string[]).includes(project),
-    'usage: names_plan_inputs {accounts|name-core} PLAN_JSON RECORDED_CALLS_JSON OUTPUT_VARS [FACTORY_JSON]',
+    'usage: names_plan_inputs {accounts|name-core|forwarding-table} PLAN_JSON RECORDED_CALLS_JSON OUTPUT_VARS',
   );
-  const calls = repointableCalls[project as NameProject];
   const recorded = readJson(recordedFile, 'recorded call values');
-  const factory = factoryFile ? readJson(factoryFile, 'SIPAFactory state') : undefined;
   const earlier = `${out}.json`;
   const values: Json = existsSync(earlier) ? readJson(earlier, 'earlier plan inputs') : {};
   for (const resource of planResources(file)) {
-    const blessed = blessCalls[String(resource.id)];
-    if (blessed && factory && resource.action === 'conflict') {
-      const observation = record(resource.observation ?? {}, `${String(resource.id)} observation`);
-      const binding = Array.isArray(observation.bindingChecks)
-        ? record(observation.bindingChecks[0] ?? {}, `${String(resource.id)} binding`)
-        : {};
-      if (binding.observed !== 'other') continue;
-      const implementations = record(factory.blessed ?? {}, 'blessed implementations');
-      requireValue(
-        typeof binding.actual === 'string' &&
-          typeof implementations[String(resource.id)] === 'string' &&
-          binding.actual.toLowerCase() === String(implementations[String(resource.id)]).toLowerCase(),
-        `${String(resource.id)} finds ${blessed}'s slot holding ${JSON.stringify(binding.actual)}, not the ` +
-          `implementation the current receipt recorded; it changed outside the deployer`,
-      );
-      const generation = Number(factory.generation ?? 0) + 1;
-      values.sipaFactoryGeneration = Math.max(Number(values.sipaFactoryGeneration ?? 0), generation);
-      continue;
-    }
-    if (!(String(resource.id) in calls)) continue;
-    const variable = calls[String(resource.id)]!;
-    if (resource.action !== 'conflict') continue;
+    const variable = repointVariable(project as NameProject, String(resource.id));
+    if (!variable || resource.action !== 'conflict') continue;
     const observation = record(resource.observation ?? {}, `${String(resource.id)} observation`);
     const binding = Array.isArray(observation.bindingChecks)
       ? record(observation.bindingChecks[0] ?? {}, `${String(resource.id)} binding`)
