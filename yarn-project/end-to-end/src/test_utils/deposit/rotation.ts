@@ -15,10 +15,11 @@ import {
   conditionHash,
   encodeAddAuthKey,
   encodeExecuteBatch,
-  encodeSetData,
+  encodeRemoveAuthKey,
   encodeUserOpIntentData,
   encodeUserOpProofs,
   getAccountNonce,
+  getAuthKeys,
   getUserOpHash,
   packU128LimbsToBytes32,
   predictSIPA,
@@ -38,12 +39,15 @@ import {
   encodeFunctionData,
   encodeFunctionResult,
   keccak256,
-  toBytes,
+  stringToHex,
 } from 'viem';
 
-/** The data slot of a passkey's encrypted wallet key on the Oxide account. */
-export function walletKeySlot(credentialId: Hex): Hex {
-  return keccak256(concat([toBytes('obsidion.msk.envelope.v1'), credentialId]));
+/**
+ * A passkey's auth key metadata: version (1 byte) ‖ keccak256(tag ‖ credential ID) ‖ encrypted wallet key. The
+ * account's original passkey has empty metadata.
+ */
+export function passkeyMetadata(credentialId: Hex, encryptedWalletKey: Hex): Hex {
+  return concat([PASSKEY_METADATA_VERSION, keccak256(concat([CREDENTIAL_ID_TAG, credentialId])), encryptedWalletKey]);
 }
 
 /** A rotation's intent, its SIPA, and the user operation hash that the account's signer signs. */
@@ -56,7 +60,7 @@ export interface RotationIntent {
   userOpHash: Hex;
 }
 
-/** A rotation of `owner` to `recipient`: one user operation adds `passkey` and stores its encrypted wallet key. */
+/** A rotation of `owner` to `recipient`: one user operation adds the `add` passkeys and removes the `remove` ones. */
 export async function buildRotationIntent(
   publicClient: PublicClient,
   args: {
@@ -70,10 +74,8 @@ export async function buildRotationIntent(
     /** The owner's record before the rotation. */
     record: UserRecordArg;
     recipient: AztecAddress;
-    passkey: R1PublicKeyArg;
-    /** The credential ID of `passkey`, which keys its encrypted wallet key. */
-    credentialId: Hex;
-    encryptedWalletKey: Hex;
+    add: { passkey: R1PublicKeyArg; credentialId: Hex; encryptedWalletKey: Hex }[];
+    remove: R1PublicKeyArg[];
   },
 ): Promise<RotationIntent> {
   const { owner, metadataRegistry, rollupVersion } = args;
@@ -84,17 +86,34 @@ export async function buildRotationIntent(
     functionName: 'getUserRecord',
     args: [owner],
   });
-  const [nonce, preconditionHash, recipientCommitment] = await Promise.all([
+  const [nonce, preconditionHash, recipientCommitment, authKeys] = await Promise.all([
     getAccountNonce(publicClient, CANONICAL_ENTRY_POINT_V08, owner),
     readConditionHash(publicClient, metadataRegistry, readRecord),
     computeRecipientCommitment(sharedSecretSalt, args.recipient),
+    getAuthKeys(publicClient, owner),
   ]);
+  // The batch adds first, so a removal never takes the account's last key. Removal swaps the last key into the removed
+  // slot, so the batch removes from the highest index down.
+  const removals = args.remove
+    .map(passkey => ({
+      index: BigInt(authKeys.findIndex(({ key }) => key.qx === passkey.qx && key.qy === passkey.qy)),
+      passkey,
+    }))
+    .sort((a, b) => Number(b.index - a.index));
   const intent: UserOpIntent = {
     owner,
     nonce,
     callData: encodeExecuteBatch([
-      { target: owner, value: 0n, data: encodeAddAuthKey(args.passkey, '0x' /* metadata */) },
-      { target: owner, value: 0n, data: encodeSetData(walletKeySlot(args.credentialId), args.encryptedWalletKey) },
+      ...args.add.map(({ passkey, credentialId, encryptedWalletKey }) => ({
+        target: owner,
+        value: 0n,
+        data: encodeAddAuthKey(passkey, passkeyMetadata(credentialId, encryptedWalletKey)),
+      })),
+      ...removals.map(({ index, passkey }) => ({
+        target: owner,
+        value: 0n,
+        data: encodeRemoveAuthKey(index, passkey),
+      })),
       {
         target: metadataRegistry,
         value: 0n,
@@ -184,3 +203,8 @@ export function buildRotationSweep(
 // The verification covers a P-256 check in Solidity, because the rollup's L1 has no P-256 precompile.
 const ROTATION_VERIFICATION_GAS = 400_000n;
 const ROTATION_CALL_GAS = 400_000n;
+
+/** The version of the passkey metadata format. */
+const PASSKEY_METADATA_VERSION: Hex = '0x01';
+/** The domain tag of a credential ID hash in passkey metadata. */
+const CREDENTIAL_ID_TAG = stringToHex('oxide.passkey.credential-id.v1');

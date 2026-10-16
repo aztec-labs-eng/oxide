@@ -334,9 +334,14 @@ export function describeDepositSubsidy(
             owner,
             record: rotationRecord,
             recipient,
-            passkey: privateR1KeyToPublicKey(StubPasskeySigner.random().privateScalar),
-            credentialId: CREDENTIAL_ID,
-            encryptedWalletKey: ENCRYPTED_WALLET_KEY,
+            add: [
+              {
+                passkey: privateR1KeyToPublicKey(StubPasskeySigner.random().privateScalar),
+                credentialId: CREDENTIAL_ID,
+                encryptedWalletKey: ENCRYPTED_WALLET_KEY,
+              },
+            ],
+            remove: [],
           });
           await waitForL1(l1Client, await token.write.transfer([rotation.sipa, DEPOSIT_AMOUNT]));
           const signature = await signK1UserOpHash(bootstrap, rotation.userOpHash);

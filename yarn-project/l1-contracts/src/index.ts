@@ -211,6 +211,7 @@ export {
   encodeAddAuthKey,
   encodeExecuteBatch,
   encodeR1UserOpSignature,
+  encodeRemoveAuthKey,
   encodeSetData,
   getAccountData,
   getAuthKeys,
