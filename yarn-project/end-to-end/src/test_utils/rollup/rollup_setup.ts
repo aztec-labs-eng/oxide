@@ -34,8 +34,10 @@ import { ExecutionPayload, type TxHash, type TxReceipt } from '@aztec-labs/stdli
 
 import {
   type PasskeyTestAccountData,
+  StubPasskeySigner,
   buildPasskeyTestSpendMetadata,
   generatePasskeyTestAccounts,
+  getPasskeyTestAccountData,
 } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import {
   MockVerifierAbi,
@@ -111,6 +113,8 @@ export type SequencerMode =
 export interface RollupSetupCreateOptions {
   /** Forwarded to upstream `setup(numberOfAccounts, opts)`. Defaults to 2. */
   numberOfAccounts?: number;
+  /** Funded accounts that commit a passkey set of their own passkey and one co-signer, after the others. */
+  coSignedAccounts?: number;
   /**
    * Merged over the mode's preset and forwarded to upstream `setup(numberOfAccounts, opts)`. May not set
    * `startProverNode` — pick a `mode` instead.
@@ -169,7 +173,14 @@ export class RollupSetup {
    * accounts it creates.
    */
   static async create(opts: RollupSetupCreateOptions = {}): Promise<RollupSetup> {
-    const fundedAccounts = await generatePasskeyTestAccounts(opts.numberOfAccounts ?? 2);
+    const fundedAccounts = [
+      ...(await generatePasskeyTestAccounts(opts.numberOfAccounts ?? 2)),
+      ...(await Promise.all(
+        Array.from({ length: opts.coSignedAccounts ?? 0 }, () =>
+          getPasskeyTestAccountData(Fr.random(), Fr.random(), [StubPasskeySigner.random()]),
+        ),
+      )),
+    ];
     // The constructor-based flavour keeps the signing key in a private note, so the address preimage has a zero
     // immutables hash. The initializerless flavour would commit the key in the immutables hash instead, and then the
     // fallback-key refund mode would not apply.

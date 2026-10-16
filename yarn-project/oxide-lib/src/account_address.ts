@@ -17,6 +17,8 @@ import { z } from 'zod';
 
 import {
   DOM_SEP__PASSKEY_IMMUTABLES,
+  DOM_SEP__PASSKEY_SET_IMMUTABLES,
+  MAX_ACCOUNT_PASSKEYS,
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
   WEBAUTHN_CHALLENGE_LEN,
   WEBAUTHN_CHALLENGE_OFFSET,
@@ -129,6 +131,38 @@ export function computePasskeyImmutablesHash(passkey: PasskeyPublicKey): Promise
     limb(passkey.y, 0),
     limb(passkey.y, 16),
   ]);
+}
+
+/**
+ * The slots of a passkey set: the passkey immutables hashes in ascending order, then zero up to `MAX_ACCOUNT_PASSKEYS`.
+ * The order gives one set one `immutables_hash`.
+ */
+export function passkeySetSlots(passkeyHashes: Fr[]): Fr[] {
+  if (passkeyHashes.length === 0 || passkeyHashes.length > MAX_ACCOUNT_PASSKEYS) {
+    throw new Error(`A passkey set holds 1 to ${MAX_ACCOUNT_PASSKEYS} passkeys, not ${passkeyHashes.length}`);
+  }
+  const sorted = [...passkeyHashes].sort((a, b) =>
+    a.toBigInt() < b.toBigInt() ? -1 : a.toBigInt() > b.toBigInt() ? 1 : 0,
+  );
+  if (sorted.some((hash, i) => hash.isZero() || (i > 0 && hash.equals(sorted[i - 1])))) {
+    throw new Error('A passkey set holds distinct nonzero passkey immutables hashes');
+  }
+  return [...sorted, ...Array.from({ length: MAX_ACCOUNT_PASSKEYS - sorted.length }, () => Fr.ZERO)];
+}
+
+/**
+ * The `immutables_hash` of an account that commits the passkey set `slots`.
+ *
+ * Mirrors `oxide_lib::account_address::compute_passkey_set_immutables_hash`.
+ */
+export function computePasskeySetImmutablesHash(slots: Fr[]): Promise<Fr> {
+  if (slots.length !== MAX_ACCOUNT_PASSKEYS) {
+    throw new Error(`A passkey set has ${MAX_ACCOUNT_PASSKEYS} slots, not ${slots.length}`);
+  }
+  if (slots.slice(1).every(slot => slot.isZero())) {
+    return Promise.resolve(slots[0]);
+  }
+  return poseidon2Hash([new Fr(DOM_SEP__PASSKEY_SET_IMMUTABLES), ...slots]);
 }
 
 export async function computePasskeyPartialAddress(

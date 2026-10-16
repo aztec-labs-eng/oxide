@@ -4,7 +4,7 @@
  * The account derives its P-256 passkey from the account secret ({@link StubPasskeySigner.fromSecret}), so a
  * `(secret, salt)` pair is all that has to be persisted. The passkey is committed in the `immutables_hash` of the
  * address preimage with the recipe the refund circuits open, so notes and deposits of this account can be refunded
- * with a passkey authorization.
+ * with a passkey authorization. An account with co-signers commits the set of its passkey and theirs instead.
  */
 import { DefaultAccountContract } from '@aztec-labs/accounts/defaults';
 import type { AuthWitnessProvider } from '@aztec-labs/aztec.js/account';
@@ -25,7 +25,12 @@ import { type AccountType, EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
 import { PasskeyTestAccountContractArtifact } from '@oxide/noir-contracts.js/PasskeyTestAccount';
 import type { SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
-import { computePasskeyImmutablesHash } from '@oxide/oxide-lib/account_address.js';
+import {
+  computePasskeyImmutablesHash,
+  computePasskeySetImmutablesHash,
+  passkeySetSlots,
+} from '@oxide/oxide-lib/account_address.js';
+import { MAX_ACCOUNT_PASSKEYS } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
 
 import { StubPasskeySigner } from './stub_passkey_signer.js';
@@ -33,6 +38,11 @@ import { StubPasskeySigner } from './stub_passkey_signer.js';
 /** The passkey of the test account with `secret`. Deterministic, so nothing but the secret has to be persisted. */
 export function derivePasskeyTestSigner(secret: Fr): StubPasskeySigner {
   return StubPasskeySigner.fromSecret(secret);
+}
+
+/** The `immutables_hash` of an account with `signer` alone, or with the passkey set `passkeySet`. */
+function computeTestAccountImmutablesHash(signer: StubPasskeySigner, passkeySet: Fr[] | undefined): Promise<Fr> {
+  return passkeySet ? computePasskeySetImmutablesHash(passkeySet) : computePasskeyImmutablesHash(signer.publicKey);
 }
 
 /** The P-256 private scalar as the 32-byte buffer `Ecdsa` consumes. */
@@ -45,7 +55,11 @@ function privateKeyBytes(signer: StubPasskeySigner): Buffer {
  * {@link storePasskeyInPxe} puts it in the PXE capsule the contract reads.
  */
 export class PasskeyTestAccountContract extends DefaultAccountContract {
-  constructor(private readonly signer: StubPasskeySigner) {
+  /** `passkeySet` holds the slots of the account's passkey set; absent for an account with one passkey. */
+  constructor(
+    private readonly signer: StubPasskeySigner,
+    private readonly passkeySet?: Fr[],
+  ) {
     super();
   }
 
@@ -58,7 +72,7 @@ export class PasskeyTestAccountContract extends DefaultAccountContract {
   }
 
   override getImmutablesHash(): Promise<Fr> {
-    return computePasskeyImmutablesHash(this.signer.publicKey);
+    return computeTestAccountImmutablesHash(this.signer, this.passkeySet);
   }
 
   getAuthWitnessProvider(_address: CompleteAddress): AuthWitnessProvider {
@@ -88,26 +102,42 @@ export interface PasskeyTestAccountData {
   salt: Fr;
   address: AztecAddress;
   signer: StubPasskeySigner;
+  /** The other passkeys the account commits. Empty for an account with one passkey. */
+  coSigners: StubPasskeySigner[];
+  /** The slots of the account's passkey set, when it has co-signers. */
+  passkeySet?: Fr[];
   /** The contract instance the address derives from. */
   instance: ContractInstanceWithAddress;
   /** The handle the refund flows take. */
   account: RefundOwner;
 }
 
-/** Derive the passkey test account with `secret` and `salt`, without touching a wallet. */
-export async function getPasskeyTestAccountData(secret: Fr, salt: Fr): Promise<PasskeyTestAccountData> {
+/**
+ * Derive the passkey test account with `secret` and `salt`, without touching a wallet. With `coSigners`, the account
+ * commits the set of its own passkey and theirs.
+ */
+export async function getPasskeyTestAccountData(
+  secret: Fr,
+  salt: Fr,
+  coSigners: StubPasskeySigner[] = [],
+): Promise<PasskeyTestAccountData> {
   const signer = derivePasskeyTestSigner(secret);
+  const passkeySet = coSigners.length
+    ? passkeySetSlots(await Promise.all([signer, ...coSigners].map(s => computePasskeyImmutablesHash(s.publicKey))))
+    : undefined;
   const { publicKeys } = await deriveKeys(secret);
   const instance = await getContractInstanceFromInstantiationParams(PasskeyTestAccountContractArtifact, {
     salt,
     publicKeys,
-    immutablesHash: await computePasskeyImmutablesHash(signer.publicKey),
+    immutablesHash: await computeTestAccountImmutablesHash(signer, passkeySet),
   });
   return {
     secret,
     salt,
     address: instance.address,
     signer,
+    coSigners,
+    passkeySet,
     instance,
     account: {
       address: instance.address,
@@ -118,7 +148,7 @@ export async function getPasskeyTestAccountData(secret: Fr, salt: Fr): Promise<P
         initializationHash: instance.initializationHash,
         deployer: instance.deployer,
       },
-      authorizer: { kind: 'passkey', signer },
+      authorizer: { kind: 'passkey', signer, passkeySet },
     },
   };
 }
@@ -129,20 +159,24 @@ export function generatePasskeyTestAccounts(count: number): Promise<PasskeyTestA
 }
 
 /**
- * Run the utility `constructor` so the PXE holds the passkey in the capsule `is_valid_impl` reads. The contract
- * refuses a passkey that does not hash to the instance's `immutables_hash`.
+ * Run the utility `constructor` so the PXE holds the passkey and the slots of the passkey set in the capsule
+ * `is_valid_impl` reads. The contract refuses a passkey that the instance's `immutables_hash` does not commit to.
  */
 export async function storePasskeyInPxe(
   wallet: Wallet,
   address: AztecAddress,
   signer: StubPasskeySigner,
+  passkeySet?: Fr[],
 ): Promise<void> {
   const constructorAbi = PasskeyTestAccountContractArtifact.functions.find(f => f.name === 'constructor');
   if (!constructorAbi) {
     throw new Error('PasskeyTestAccount artifact has no `constructor` function');
   }
   const { x, y } = signer.publicKey;
-  await new ContractFunctionInteraction(wallet, address, constructorAbi, [[...x], [...y]]).simulate({ from: address });
+  const slots = passkeySet ?? Array.from({ length: MAX_ACCOUNT_PASSKEYS }, () => Fr.ZERO);
+  await new ContractFunctionInteraction(wallet, address, constructorAbi, [[...x], [...y], slots]).simulate({
+    from: address,
+  });
 }
 
 /**

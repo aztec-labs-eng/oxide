@@ -20,23 +20,29 @@ import {
   WebAuthnAuthSchema,
   computeAccountAddress,
   computePasskeyImmutablesHash,
+  computePasskeySetImmutablesHash,
   verifyWebAuthnAuth,
 } from './account_address.js';
 import { verifyGrumpkinPoseidonSignature } from './grumpkin_schnorr_signature.js';
-import type { GrumpkinPoseidonSignature } from './types.js';
+import { MAX_ACCOUNT_PASSKEYS } from './oxide_constants.gen.js';
+import { type GrumpkinPoseidonSignature, boundedArray } from './types.js';
 
 // ---------------------------------------------------------------------------
 // The authorization itself.
 // ---------------------------------------------------------------------------
 
 /**
- * Passkey mode: the account address commits to `passkey` through its `immutables_hash`, and the owner authorizes the
- * refund with a WebAuthn assertion.
+ * Passkey mode: the account address commits to `passkey`, or to a passkey set that holds it, through its
+ * `immutables_hash`, and the owner authorizes the refund with a WebAuthn assertion by `passkey`.
  */
 export interface PasskeyRefundAuthorization {
   kind: 'passkey';
   passkey: PasskeyPublicKey;
   webauthn: WebAuthnAuth;
+  /** For an owner that commits a passkey set: the slots of the set (see `passkeySetSlots`). */
+  passkeySet?: Fr[];
+  /** For an owner that commits a passkey set: the index of the slot that holds the hash of `passkey`. */
+  passkeyIndex?: number;
 }
 
 /**
@@ -59,6 +65,13 @@ export const RefundAuthorizationSchema = zodFor<RefundAuthorization>()(
       kind: z.literal('passkey'),
       passkey: PasskeyPublicKeySchema,
       webauthn: WebAuthnAuthSchema,
+      passkeySet: boundedArray(schemas.Fr, MAX_ACCOUNT_PASSKEYS, 'passkeySet', { exact: true }).optional(),
+      passkeyIndex: z
+        .number()
+        .int()
+        .min(0)
+        .max(MAX_ACCOUNT_PASSKEYS - 1)
+        .optional(),
     }),
     z.object({
       kind: z.literal('fallbackKey'),
@@ -73,9 +86,23 @@ export const RefundAuthorizationSchema = zodFor<RefundAuthorization>()(
   ]),
 );
 
+/** Whether `passkeySet` names a passkey set. Like the refund circuits, an absent or all-zero set means one passkey. */
+function hasPasskeySet(passkeySet: Fr[] | undefined): passkeySet is Fr[] {
+  return passkeySet !== undefined && passkeySet.some(slot => !slot.isZero());
+}
+
+/** The `immutables_hash` of an owner that commits `passkey` alone, or the passkey set `passkeySet`. */
+function computeOwnerPasskeyImmutablesHash(passkey: PasskeyPublicKey, passkeySet: Fr[] | undefined): Promise<Fr> {
+  return hasPasskeySet(passkeySet)
+    ? computePasskeySetImmutablesHash(passkeySet)
+    : computePasskeyImmutablesHash(passkey);
+}
+
 /** The `immutables_hash` the owner's address preimage carries in `auth`'s mode. */
 export function computeRefundImmutablesHash(auth: RefundAuthorization): Promise<Fr> {
-  return auth.kind === 'passkey' ? computePasskeyImmutablesHash(auth.passkey) : Promise.resolve(Fr.ZERO);
+  return auth.kind === 'passkey'
+    ? computeOwnerPasskeyImmutablesHash(auth.passkey, auth.passkeySet)
+    : Promise.resolve(Fr.ZERO);
 }
 
 /**
@@ -114,6 +141,12 @@ export async function verifyRefundAuthorization(
   }
 
   if (auth.kind === 'passkey') {
+    if (hasPasskeySet(auth.passkeySet)) {
+      const slot = auth.passkeySet[auth.passkeyIndex ?? 0];
+      if (!slot?.equals(await computePasskeyImmutablesHash(auth.passkey))) {
+        return false;
+      }
+    }
     return await verifyWebAuthnAuth(auth.passkey, authMessage, auth.webauthn);
   }
 
@@ -136,6 +169,8 @@ export async function verifyRefundAuthorization(
 export interface PasskeyRefundAuthorizer {
   kind: 'passkey';
   signer: PasskeySigner;
+  /** For an account that commits a passkey set: the slots of the set (see `passkeySetSlots`). */
+  passkeySet?: Fr[];
 }
 
 /**
@@ -168,7 +203,7 @@ export interface RefundOwner {
 export async function deriveRefundOwnerAddress(owner: RefundOwner): Promise<AztecAddress> {
   const immutablesHash =
     owner.authorizer.kind === 'passkey'
-      ? await computePasskeyImmutablesHash(owner.authorizer.signer.publicKey)
+      ? await computeOwnerPasskeyImmutablesHash(owner.authorizer.signer.publicKey, owner.authorizer.passkeySet)
       : Fr.ZERO;
   return computeAccountAddress(owner.publicKeys, owner.instance, immutablesHash);
 }
