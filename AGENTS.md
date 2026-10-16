@@ -18,6 +18,7 @@ Treat `AGENTS.md` as the canonical guidance file. Update it instead of `CLAUDE.m
 
 Keep the documentation in engineering-design-docs in sync with code.
 This applies only to conceptual changes - don't modify the docs because of implementation details.
+Write `trust_model.md` at a high level. State behavior and guarantees. Do not name functions, addresses, or call sequences unless the concept needs them.
 
 ## Development commands
 
