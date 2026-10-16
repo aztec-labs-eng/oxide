@@ -86,10 +86,10 @@ jobs:
       - name: Assert verifiers and generated constants are up-to-date
         run: |
           set -euo pipefail
-          if ! git diff --quiet -- l1-contracts/src/generated/ yarn-project/oxide-lib/src/oxide_constants.gen.ts; then
+          if ! git diff --quiet -- l1-contracts/src/generated/ yarn-project/oxide-core/src/oxide_constants.gen.ts; then
             echo "::error::Generated file(s) are stale. Run ./l1-contracts/bootstrap.sh generate and commit." >&2
-            git --no-pager diff --stat -- l1-contracts/src/generated/ yarn-project/oxide-lib/src/oxide_constants.gen.ts >&2
-            git --no-pager diff -- l1-contracts/src/generated/ yarn-project/oxide-lib/src/oxide_constants.gen.ts >&2
+            git --no-pager diff --stat -- l1-contracts/src/generated/ yarn-project/oxide-core/src/oxide_constants.gen.ts >&2
+            git --no-pager diff -- l1-contracts/src/generated/ yarn-project/oxide-core/src/oxide_constants.gen.ts >&2
             exit 1
           fi
           echo "Generated verifiers + constants are in sync with their sources."

@@ -16,6 +16,7 @@ module.exports = {
     // to its TS sources (transformed on the fly by @swc/jest) instead of the unbuilt ./dest/* exports.
     '^@oxide/resolver-lib/(.*)\\.js$': '<rootDir>/../../resolver-lib/src/$1.ts',
     '^@oxide/oxide-lib/(.*)\\.js$': '<rootDir>/../../oxide-lib/src/$1.ts',
+    '^@oxide/oxide-core/(.*)\\.js$': '<rootDir>/../../oxide-core/src/$1.ts',
     '^@oxide/watcher-lib/event-store$': '<rootDir>/../../watcher-lib/src/event_store.ts',
     '^@oxide/watcher-lib/cursor$': '<rootDir>/../../watcher-lib/src/cursor.ts',
     '^@oxide/watcher-lib/ingester$': '<rootDir>/../../watcher-lib/src/ingester.ts',

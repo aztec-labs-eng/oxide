@@ -17,30 +17,26 @@ import {
   type PasskeyPublicKey,
   type WebAuthnAuth,
   computeAccountAddress,
-  computePasskeyAccountAddress,
   computeWebAuthnChallenge,
-} from '@oxide/oxide-lib/account_address.js';
-import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
+} from '@oxide/oxide-core/account_address.js';
+import { getWithdrawContentHash } from '@oxide/oxide-core/content_hash.js';
 import {
   computeDepositMessageHash,
   computeSiloedDepositMessageNullifier,
-} from '@oxide/oxide-lib/deposit_message_hashing.js';
-import { SCHNORR_CHALLENGE_DST } from '@oxide/oxide-lib/grumpkin_schnorr_signature.js';
-import { computeSiloedNoteHash } from '@oxide/oxide-lib/hash.js';
+} from '@oxide/oxide-core/deposit_message_hashing.js';
+import { SCHNORR_CHALLENGE_DST } from '@oxide/oxide-core/grumpkin_schnorr_signature.js';
+import { computeSiloedNoteHash } from '@oxide/oxide-core/hash.js';
 import {
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
   WEBAUTHN_FLAGS_OFFSET,
   WEBAUTHN_FLAG_USER_PRESENT,
   WEBAUTHN_FLAG_USER_VERIFIED,
-} from '@oxide/oxide-lib/oxide_constants.gen.js';
+} from '@oxide/oxide-core/oxide_constants.gen.js';
 import {
   computeFrozenDepositRefundAuthMessage,
   computeUnprocessedDepositRefundAuthMessage,
-} from '@oxide/oxide-lib/refund_auth_message.js';
-import type { RefundAuthorization } from '@oxide/oxide-lib/refund_authorization.js';
-import { frozenTipFixture } from '@oxide/oxide-lib/testing/frozen_tip.js';
-import { nullifierTreeFixture } from '@oxide/oxide-lib/testing/nullifier_tree.js';
-import { SparseTree } from '@oxide/oxide-lib/testing/sparse_tree.js';
+} from '@oxide/oxide-core/refund_auth_message.js';
+import type { RefundAuthorization } from '@oxide/oxide-core/refund_authorization.js';
 import {
   type FrozenDepositRefundFinalizationInput,
   type FrozenNotesRefundFinalizationInput,
@@ -54,7 +50,11 @@ import {
   type SpentDeposit,
   type TokenOperation,
   type UnprocessedDepositRefundFinalizationInput,
-} from '@oxide/oxide-lib/types.js';
+} from '@oxide/oxide-core/types.js';
+import { computePasskeyAccountAddress } from '@oxide/oxide-lib/account_address.js';
+import { frozenTipFixture } from '@oxide/oxide-lib/testing/frozen_tip.js';
+import { nullifierTreeFixture } from '@oxide/oxide-lib/testing/nullifier_tree.js';
+import { SparseTree } from '@oxide/oxide-lib/testing/sparse_tree.js';
 
 import { describe, expect, it, jest } from '@jest/globals';
 

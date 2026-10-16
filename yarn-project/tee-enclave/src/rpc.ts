@@ -8,10 +8,10 @@ import {
   encodeErrorResponse,
   encodeOkResponse,
   parseParams,
-} from '@oxide/oxide-lib/codec.js';
-import { openRequest } from '@oxide/oxide-lib/encryption.js';
-import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
-import { type PortalDomain, PortalLink } from '@oxide/oxide-lib/types.js';
+} from '@oxide/oxide-core/codec.js';
+import { openRequest } from '@oxide/oxide-core/encryption.js';
+import { FrameReader, frame } from '@oxide/oxide-core/framing.js';
+import { type PortalDomain, PortalLink } from '@oxide/oxide-core/types.js';
 
 import * as net from 'node:net';
 

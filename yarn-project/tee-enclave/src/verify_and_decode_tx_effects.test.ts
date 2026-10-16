@@ -9,9 +9,10 @@ import { RevertCode } from '@aztec-labs/stdlib/avm';
 import { AppendOnlyTreeSnapshot } from '@aztec-labs/stdlib/trees';
 import { BlockHeader, GlobalVariables, TxEffect, computeTxEffectMembershipWitness } from '@aztec-labs/stdlib/tx';
 
+import type { TeeTxEffect } from '@oxide/oxide-core/tx_effect_hint.js';
+import { type TxEffectHintData, type TxEffectsHints, TxEffectsHintsSchema } from '@oxide/oxide-core/types.js';
 import { testConstrained } from '@oxide/oxide-lib/constrained.js';
-import { type TeeTxEffect, toTxEffectHintData } from '@oxide/oxide-lib/tx_effect_hint.js';
-import { type TxEffectHintData, type TxEffectsHints, TxEffectsHintsSchema } from '@oxide/oxide-lib/types.js';
+import { toTxEffectHintData } from '@oxide/oxide-lib/tx_effect_hint.js';
 
 import { describe, expect, it } from '@jest/globals';
 

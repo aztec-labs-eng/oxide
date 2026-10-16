@@ -1,10 +1,10 @@
 import type { Fr } from '@aztec-labs/foundation/curves/bn254';
 import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
-import { type Constrained, derive, markConstrained } from '@oxide/oxide-lib/constrained.js';
-import { verifyBlockHeaderInArchive, verifyTxEffectsTreeMembership } from '@oxide/oxide-lib/membership.js';
-import { type TeeTxEffect, computeTxEffectLeafFromHint, decodeTxEffectHint } from '@oxide/oxide-lib/tx_effect_hint.js';
-import type { ArchivedTxEffectsHints, TxEffectsAtAnchorHints, TxEffectsHints } from '@oxide/oxide-lib/types.js';
+import { type Constrained, derive, markConstrained } from '@oxide/oxide-core/constrained.js';
+import { verifyBlockHeaderInArchive, verifyTxEffectsTreeMembership } from '@oxide/oxide-core/membership.js';
+import { type TeeTxEffect, computeTxEffectLeafFromHint, decodeTxEffectHint } from '@oxide/oxide-core/tx_effect_hint.js';
+import type { ArchivedTxEffectsHints, TxEffectsAtAnchorHints, TxEffectsHints } from '@oxide/oxide-core/types.js';
 
 /**
  * Verifies that the tx is in the anchor block or in an ancestor of the anchor block, and returns its verified effects.

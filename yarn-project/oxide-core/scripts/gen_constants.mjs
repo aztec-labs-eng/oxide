@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO = join(__dirname, '..', '..', '..');
 const SRC = join(REPO, 'noir-projects', 'oxide_lib', 'src', 'constants.nr');
-const TS_OUT = join(REPO, 'yarn-project', 'oxide-lib', 'src', 'oxide_constants.gen.ts');
+const TS_OUT = join(REPO, 'yarn-project', 'oxide-core', 'src', 'oxide_constants.gen.ts');
 const SOL_OUT = join(REPO, 'l1-contracts', 'src', 'generated', 'OxideConstants.gen.sol');
 const SOL_LIB = 'OxideConstants';
 // Solidity trees scanned for `OxideConstants.NAME` references. `src/generated` is skipped: it holds the output.
@@ -109,7 +109,7 @@ if (consts.length === 0) throw new Error(`No constants parsed from ${SRC}`);
 
 const tsBody = consts.map(c => `export const ${c.name} = ${tsValue(c)};`).join('\n');
 const ts = `/* eslint-disable */
-// GENERATED from noir-projects/oxide_lib/src/constants.nr by yarn-project/oxide-lib/scripts/gen_constants.mjs.
+// GENERATED from noir-projects/oxide_lib/src/constants.nr by yarn-project/oxide-core/scripts/gen_constants.mjs.
 // Do not edit by hand. Field-valued constants are emitted as bigint; wrap with \`new Fr(...)\` at use sites.
 
 ${tsBody}
@@ -148,7 +148,7 @@ const solBody = solConsts.map(solDecl).filter(Boolean).join('\n');
 const sol = `// SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-// GENERATED from noir-projects/oxide_lib/src/constants.nr by yarn-project/oxide-lib/scripts/gen_constants.mjs.
+// GENERATED from noir-projects/oxide_lib/src/constants.nr by yarn-project/oxide-core/scripts/gen_constants.mjs.
 // Do not edit by hand. Only the constants the Solidity sources reference are mirrored here.
 library ${SOL_LIB} {
 ${solBody}

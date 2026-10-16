@@ -15,6 +15,7 @@ COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/pack
 COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json
 COPY yarn-project/noir-contracts.js/package.json /repo/yarn-project/noir-contracts.js/package.json
 COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
+COPY yarn-project/oxide-core/package.json /repo/yarn-project/oxide-core/package.json
 COPY yarn-project/oxide-lib/package.json /repo/yarn-project/oxide-lib/package.json
 COPY yarn-project/oxide-relayer/package.json /repo/yarn-project/oxide-relayer/package.json
 COPY yarn-project/refund-proof/package.json /repo/yarn-project/refund-proof/package.json
@@ -30,11 +31,12 @@ COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.js
 COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/package.json
 
 COPY yarn-project/telemetry /repo/yarn-project/telemetry
+COPY yarn-project/oxide-core /repo/yarn-project/oxide-core
 COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib
 COPY yarn-project/l1-contracts /repo/yarn-project/l1-contracts
 COPY yarn-project/l1-observer /repo/yarn-project/l1-observer
 
-RUN cd yarn-project && yarn install --immutable && yarn workspace @oxide/telemetry build && yarn workspace @oxide/oxide-lib build && yarn workspace @oxide/l1-contracts build:release && yarn workspace @oxide/l1-observer build && yarn workspaces focus @oxide/l1-observer --production
+RUN cd yarn-project && yarn install --immutable && yarn workspace @oxide/telemetry build && yarn workspace @oxide/oxide-core build && yarn workspace @oxide/oxide-lib build && yarn workspace @oxide/l1-contracts build:release && yarn workspace @oxide/l1-observer build && yarn workspaces focus @oxide/l1-observer --production
 
 RUN mkdir -p /ric && cd /ric && npm install --no-save aws-lambda-ric@3
 

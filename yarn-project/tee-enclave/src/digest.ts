@@ -15,8 +15,8 @@ import {
   TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND,
   TEE_SIG_DOMAIN_WITHDRAWAL,
   TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED,
-} from '@oxide/oxide-lib/oxide_constants.gen.js';
-import { type PortalDomain, TeeSignedData } from '@oxide/oxide-lib/types.js';
+} from '@oxide/oxide-core/oxide_constants.gen.js';
+import { type PortalDomain, TeeSignedData } from '@oxide/oxide-core/types.js';
 
 type OperationDigestInput = {
   anchorBlockHash: BlockHash;
