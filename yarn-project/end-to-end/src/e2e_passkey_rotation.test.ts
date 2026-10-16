@@ -36,7 +36,7 @@ import {
   type RotationIntent,
   buildRotationIntent,
   buildRotationSweep,
-  passkeyMetadata,
+  findPasskey,
 } from '@oxide/oxide-client/passkey_rotation.js';
 import { fetchSipaEvents, notifySipaRecipient } from '@oxide/oxide-client/sipa_events.js';
 import {
@@ -51,7 +51,7 @@ import { type Address, type Hex, type PublicClient, bytesToHex, createPublicClie
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
 import { deployTestForwardingTable } from './test_utils/deposit/forwarding_table.js';
-import { ENCRYPTED_WALLET_KEY, ROTATION_GAS_LIMITS, deployNamedAccount } from './test_utils/deposit/identity_sweeps.js';
+import { ENCRYPTED_WALLET_KEY, deployNamedAccount } from './test_utils/deposit/identity_sweeps.js';
 import { deployCanonicalEntryPoint } from './test_utils/l1/entry_point.js';
 import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice } from './test_utils/l1/gas.js';
 import { getL1PrivateKey, getL1RpcUrl } from './test_utils/l1/l1.js';
@@ -249,7 +249,6 @@ describe('e2e_passkey_rotation', () => {
         },
       ],
       remove: remove.map(signer => privateR1KeyToPublicKey(signer.privateScalar)),
-      gasLimits: ROTATION_GAS_LIMITS,
     });
   }
 
@@ -358,9 +357,12 @@ describe('e2e_passkey_rotation', () => {
     expect(authKeys.map(({ key }) => key)).toEqual(
       change.keysAfter.map(signer => privateR1KeyToPublicKey(signer.privateScalar)),
     );
-    // The added passkey carries the hash of its credential ID and the wallet key encrypted to it.
-    const added = authKeys.find(({ key }) => key.qx === privateR1KeyToPublicKey(change.add.signer.privateScalar).qx);
-    expect(added?.metadata).toBe(passkeyMetadata(change.add.credentialId, ENCRYPTED_WALLET_KEY));
+    // A new device finds the added passkey and the wallet key encrypted to it by the passkey's credential ID.
+    expect(await findPasskey(publicClient, owner, change.add.credentialId)).toEqual({
+      index: BigInt(change.keysAfter.indexOf(change.add.signer)),
+      passkey: privateR1KeyToPublicKey(change.add.signer.privateScalar),
+      encryptedWalletKey: ENCRYPTED_WALLET_KEY,
+    });
     // Passkey A keeps the metadata it was installed with.
     expect(authKeys[0].metadata).toBe('0x');
     expect(await getUserRecord(publicClient, accountMetadataRegistry, owner)).toEqual(rotation.newRecord);

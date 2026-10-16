@@ -54,7 +54,6 @@ import {
   DomainNonces,
   ENCRYPTED_WALLET_KEY,
   type IdentityContracts,
-  ROTATION_GAS_LIMITS,
   SECP256K1_G,
   buildMetadataUpdateSweep,
   deployNamedAccount,
@@ -343,7 +342,6 @@ export function describeDepositSubsidy(
               },
             ],
             remove: [],
-            gasLimits: ROTATION_GAS_LIMITS,
           });
           await waitForL1(l1Client, await token.write.transfer([rotation.sipa, DEPOSIT_AMOUNT]));
           const signature = await signK1UserOpHash(bootstrap, rotation.userOpHash);
