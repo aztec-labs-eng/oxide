@@ -7,6 +7,7 @@ locals {
     OTEL_EXPORTER_OTLP_METRICS_ENDPOINT                = local.foundation.otel_metrics_endpoint_url
     OTEL_RESOURCE_ATTRIBUTES                           = "service.version=${local.service_version}"
     AWS_REGION                                         = var.aws_region
+    LOG_JSON                                           = "1"
     OXIDE_RESOLVER_MODE                                = "watcher"
     OXIDE_RESOLVER_DATA_DIR                            = "/var/lib/oxide-resolver"
     OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS               = var.name_registry_address

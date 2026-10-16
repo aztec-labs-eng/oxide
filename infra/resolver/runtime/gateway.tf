@@ -16,6 +16,7 @@ resource "aws_lambda_function" "gateway" {
     variables = {
       OTEL_EXPORTER_OTLP_METRICS_ENDPOINT   = local.foundation.otel_metrics_endpoint_url
       OTEL_RESOURCE_ATTRIBUTES              = "service.version=${local.service_version}"
+      LOG_JSON                              = "1"
       OXIDE_RESOLVER_MODE                   = "gateway"
       OXIDE_RESOLVER_HTTP_HOST              = "0.0.0.0"
       OXIDE_RESOLVER_PROXY_KIND             = "cloudfront"

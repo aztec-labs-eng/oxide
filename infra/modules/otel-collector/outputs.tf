@@ -3,6 +3,11 @@ output "metrics_endpoint_url" {
   value       = "http://${local.dns_name}:${var.otlp_port}/v1/metrics"
 }
 
+output "logs_endpoint_url" {
+  description = "Full OTLP/HTTP logs URL."
+  value       = "http://${local.dns_name}:${var.otlp_port}/v1/logs"
+}
+
 output "dns_name" {
   description = "Private DNS name of the collector. Resolvable in the namespace's VPC and every associated peer VPC."
   value       = local.dns_name

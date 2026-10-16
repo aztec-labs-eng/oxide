@@ -24,10 +24,12 @@ data "aws_s3_object" "bridge_factory" {
 }
 
 locals {
-  platform       = data.terraform_remote_state.platform.outputs
-  domain_name    = "${var.fleet_id}.${var.domain}"
-  bridge_factory = jsondecode(base64decode(data.aws_s3_object.bridge_factory.body_base64))
-  hosts          = { for id, object in data.aws_s3_object.host : id => jsondecode(base64decode(object.body_base64)) }
+  platform = data.terraform_remote_state.platform.outputs
+  # Terraform does not save a null output, so the attribute is missing when the env has no forwarder.
+  log_forwarder_arn = try(local.platform.log_forwarder_arn, null)
+  domain_name       = "${var.fleet_id}.${var.domain}"
+  bridge_factory    = jsondecode(base64decode(data.aws_s3_object.bridge_factory.body_base64))
+  hosts             = { for id, object in data.aws_s3_object.host : id => jsondecode(base64decode(object.body_base64)) }
   # Every release registers its enclaves on the fleet's one TeeRegistry.
   releases_json = jsonencode([for release in var.releases : {
     id          = release.id
@@ -141,6 +143,13 @@ resource "aws_cloudwatch_log_group" "registrar" {
   name              = "/oxide/tee/${local.name}/registrar"
   retention_in_days = 30
 }
+resource "aws_cloudwatch_log_subscription_filter" "forwarder" {
+  for_each        = local.log_forwarder_arn == null ? {} : { router = aws_cloudwatch_log_group.router.name, registrar = aws_cloudwatch_log_group.registrar.name }
+  name            = "oxide-log-forwarder"
+  log_group_name  = each.value
+  filter_pattern  = ""
+  destination_arn = local.log_forwarder_arn
+}
 
 resource "aws_ecs_task_definition" "router" {
   family                   = "${local.name}-router"
@@ -163,6 +172,7 @@ resource "aws_ecs_task_definition" "router" {
       { name = "OXIDE_ROUTER_MAX_VIEW_AGE_MS", value = tostring(var.router_view_ms) },
       { name = "OTEL_RESOURCE_ATTRIBUTES", value = "service.version=${var.router_version}" },
       { name = "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", value = local.platform.otel_metrics_endpoint_url },
+      { name = "LOG_JSON", value = "1" },
     ]
     healthCheck = {
       command  = ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
@@ -207,6 +217,7 @@ resource "aws_ecs_task_definition" "registrar" {
       { name = "OXIDE_FLEET_ROUTER_VIEW_MS", value = tostring(var.router_view_ms) },
       { name = "OXIDE_FLEET_VERSION", value = var.registrar_version },
       { name = "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", value = local.platform.otel_metrics_endpoint_url },
+      { name = "LOG_JSON", value = "1" },
     ]
     secrets = [
       { name = "L1_RPC_URL", valueFrom = data.aws_secretsmanager_secret.shared["l1-rpc-url"].arn },

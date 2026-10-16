@@ -31,6 +31,13 @@ resource "aws_ssm_parameter" "otel_collector_endpoint" {
   value       = module.otel_collector.metrics_endpoint_url
 }
 
+resource "aws_ssm_parameter" "otel_collector_logs_endpoint" {
+  name        = "${local.ssm_prefix}/shared/otel/collector-logs-endpoint"
+  description = "Full OTLP/HTTP logs URL of the env's private OTel collector. Resolvable only inside the env's VPC."
+  type        = "String"
+  value       = module.otel_collector.logs_endpoint_url
+}
+
 resource "aws_ssm_parameter" "otel_collector_security_group_id" {
   name        = "${local.ssm_prefix}/shared/otel/collector-security-group-id"
   description = "Security group of the env's OTel collector. Producers allow egress to it on the OTLP/HTTP port."

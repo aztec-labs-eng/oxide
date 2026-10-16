@@ -1,6 +1,6 @@
 # otel-collector
 
-The env's private OpenTelemetry collector: one Fargate task that receives OTLP/HTTP metrics from Oxide services and forwards them to CloudWatch metrics through the `awsemf` exporter and, when the env opts in, to the global Aztec collector through OTLP/HTTP. Services export with `@oxide/telemetry` to the endpoint published at `<ssmRoot>/<env>/shared/otel/collector-endpoint`; the collector's task role is the account's only metric-write identity, so services hold no metric permissions.
+The env's private OpenTelemetry collector: one Fargate task that receives OTLP/HTTP metrics from Oxide services and forwards them to CloudWatch metrics through the `awsemf` exporter and, when the env opts in, to the global Aztec collector through OTLP/HTTP. It also forwards CloudWatch logs from the [log forwarder](../log-forwarder/) to the global collector. Services export with `@oxide/telemetry` to the endpoint published at `<ssmRoot>/<env>/shared/otel/collector-endpoint`; the collector's task role is the account's only metric-write identity, so services hold no metric permissions.
 
 The image is the upstream Contrib release, pinned by digest. Terraform renders the whole config ([config.yaml.tftpl](./config.yaml.tftpl)) into the task's `OTEL_CONFIG` variable, so a config change is a plain Terraform diff and no image is built. The collector adds `deployment.environment.name` when a service leaves it out, and sets `service.version=unknown` when the version is missing, because awsemf silently drops a metric that lacks a declared dimension. CloudWatch dimensions are limited to the sets in `metric_declarations`: every metric gets the service, environment and version, and some metrics also get a breakdown or a set without the version, so alarms keep working across releases. Units are converted for CloudWatch in the same config: plain UCUM units map directly, and `{annotation}` units become `Count`.
 
@@ -76,4 +76,4 @@ Change the `collector_image` default (or override): pull the new tag, read its d
 
 ## Outputs
 
-`metrics_endpoint_url`, `dns_name`, `namespace_id`, `security_group_id`, `ecs_cluster_name`, `ecs_service_name`, `task_role_arn`.
+`metrics_endpoint_url`, `logs_endpoint_url`, `dns_name`, `namespace_id`, `security_group_id`, `ecs_cluster_name`, `ecs_service_name`, `task_role_arn`.
