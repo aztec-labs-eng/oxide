@@ -16,7 +16,6 @@ import {
   encodeAddAuthKey,
   encodeExecuteBatch,
   encodeRemoveAuthKey,
-  encodeSetData,
   encodeUserOpIntentData,
   encodeUserOpProofs,
   getAccountNonce,
@@ -40,18 +39,22 @@ import {
   encodeFunctionData,
   encodeFunctionResult,
   keccak256,
-  toBytes,
+  stringToHex,
 } from 'viem';
 
-/** The data slot of a passkey's encrypted wallet key on the Oxide account. */
-export function walletKeySlot(credentialId: Hex): Hex {
-  return keccak256(concat([toBytes('obsidion.msk.envelope.v1'), credentialId]));
+/**
+ * A passkey's auth key metadata: version (1 byte) ‖ keccak256(tag ‖ credential ID) ‖ encrypted wallet key. The
+ * account's original passkey has empty metadata.
+ */
+export function passkeyMetadata(credentialId: Hex, encryptedWalletKey: Hex): Hex {
+  return concat([PASSKEY_METADATA_VERSION, keccak256(concat([CREDENTIAL_ID_TAG, credentialId])), encryptedWalletKey]);
 }
 
-/** A passkey and its WebAuthn credential ID, which keys its encrypted wallet key. */
+/** A passkey that a rotation adds, with its WebAuthn credential ID and the wallet key encrypted to it. */
 export interface RotationPasskey {
   passkey: R1PublicKeyArg;
   credentialId: Hex;
+  encryptedWalletKey: Hex;
 }
 
 /** A rotation's intent, its SIPA, and the user operation hash that the account's signer signs. */
@@ -65,8 +68,8 @@ export interface RotationIntent {
 }
 
 /**
- * A rotation of `owner` to `recipient`: one user operation adds the `add` passkeys with their encrypted wallet keys,
- * removes the `remove` passkeys and their encrypted wallet keys, and points the record to `recipient`.
+ * A rotation of `owner` to `recipient`: one user operation adds the `add` passkeys, removes the `remove` ones, and
+ * points the record to `recipient`.
  */
 export async function buildRotationIntent(
   publicClient: PublicClient,
@@ -81,8 +84,8 @@ export async function buildRotationIntent(
     /** The owner's record before the rotation. */
     record: UserRecordArg;
     recipient: AztecAddress;
-    add: (RotationPasskey & { encryptedWalletKey: Hex })[];
-    remove: RotationPasskey[];
+    add: RotationPasskey[];
+    remove: R1PublicKeyArg[];
     /** The user operation's verification and call gas limits. */
     gasLimits: { verification: bigint; call: bigint };
   },
@@ -101,35 +104,38 @@ export async function buildRotationIntent(
     computeRecipientCommitment(sharedSecretSalt, args.recipient),
     args.remove.length > 0 ? getAuthKeys(publicClient, owner) : [],
   ]);
-  const changed = [...args.add, ...args.remove];
-  if (changed.some((a, i) => changed.findIndex(b => sameKey(a.passkey, b.passkey)) !== i)) {
+  const changed = [...args.add.map(({ passkey }) => passkey), ...args.remove];
+  if (changed.some((a, i) => changed.findIndex(b => sameKey(a, b)) !== i)) {
     throw new Error('A rotation changes each passkey once');
   }
-  if (authKeys.length + args.add.length - args.remove.length < 1) {
+  if (args.remove.length > 0 && authKeys.length + args.add.length - args.remove.length < 1) {
     throw new Error('A rotation must leave the account at least one passkey');
   }
-  // Removal swaps the last key into the removed slot, so the batch adds first and removes from the highest index down.
+  // The batch adds first, so a removal never takes the account's last key. Removal swaps the last key into the removed
+  // slot, so the batch removes from the highest index down.
   const removals = args.remove
-    .map(({ passkey, credentialId }) => {
+    .map(passkey => {
       const index = authKeys.findIndex(({ key }) => sameKey(key, passkey));
       if (index < 0) {
         throw new Error(`The account ${owner} has no passkey ${passkey.qx}`);
       }
-      return { index: BigInt(index), passkey, credentialId };
+      return { index: BigInt(index), passkey };
     })
     .sort((a, b) => Number(b.index - a.index));
   const intent: UserOpIntent = {
     owner,
     nonce,
     callData: encodeExecuteBatch([
-      ...args.add.flatMap(({ passkey, credentialId, encryptedWalletKey }) => [
-        { target: owner, value: 0n, data: encodeAddAuthKey(passkey, '0x' /* metadata */) },
-        { target: owner, value: 0n, data: encodeSetData(walletKeySlot(credentialId), encryptedWalletKey) },
-      ]),
-      ...removals.flatMap(({ index, passkey, credentialId }) => [
-        { target: owner, value: 0n, data: encodeRemoveAuthKey(index, passkey) },
-        { target: owner, value: 0n, data: encodeSetData(walletKeySlot(credentialId), '0x') },
-      ]),
+      ...args.add.map(({ passkey, credentialId, encryptedWalletKey }) => ({
+        target: owner,
+        value: 0n,
+        data: encodeAddAuthKey(passkey, passkeyMetadata(credentialId, encryptedWalletKey)),
+      })),
+      ...removals.map(({ index, passkey }) => ({
+        target: owner,
+        value: 0n,
+        data: encodeRemoveAuthKey(index, passkey),
+      })),
       {
         target: metadataRegistry,
         value: 0n,
@@ -219,3 +225,8 @@ export function buildRotationSweep(
 function sameKey(a: R1PublicKeyArg, b: R1PublicKeyArg): boolean {
   return BigInt(a.qx) === BigInt(b.qx) && BigInt(a.qy) === BigInt(b.qy);
 }
+
+/** The version of the passkey metadata format. */
+const PASSKEY_METADATA_VERSION: Hex = '0x01';
+/** The domain tag of a credential ID hash in passkey metadata. */
+const CREDENTIAL_ID_TAG = stringToHex('oxide.passkey.credential-id.v1');
