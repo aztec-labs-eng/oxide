@@ -15,10 +15,12 @@ import {
   conditionHash,
   encodeAddAuthKey,
   encodeExecuteBatch,
+  encodeRemoveAuthKey,
   encodeSetData,
   encodeUserOpIntentData,
   encodeUserOpProofs,
   getAccountNonce,
+  getAuthKeys,
   getUserOpHash,
   packU128LimbsToBytes32,
   predictSIPA,
@@ -27,7 +29,7 @@ import {
 } from '@oxide/l1-contracts';
 import type { BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
-import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
+import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
 import {
   type Address,
@@ -46,6 +48,12 @@ export function walletKeySlot(credentialId: Hex): Hex {
   return keccak256(concat([toBytes('obsidion.msk.envelope.v1'), credentialId]));
 }
 
+/** A passkey and its WebAuthn credential ID, which keys its encrypted wallet key. */
+export interface RotationPasskey {
+  passkey: R1PublicKeyArg;
+  credentialId: Hex;
+}
+
 /** A rotation's intent, its SIPA, and the user operation hash that the account's signer signs. */
 export interface RotationIntent {
   sharedSecretSalt: Fr;
@@ -56,7 +64,10 @@ export interface RotationIntent {
   userOpHash: Hex;
 }
 
-/** A rotation of `owner` to `recipient`: one user operation adds `passkey` and stores its encrypted wallet key. */
+/**
+ * A rotation of `owner` to `recipient`: one user operation adds the `add` passkeys with their encrypted wallet keys,
+ * removes the `remove` passkeys and their encrypted wallet keys, and points the record to `recipient`.
+ */
 export async function buildRotationIntent(
   publicClient: PublicClient,
   args: {
@@ -70,10 +81,10 @@ export async function buildRotationIntent(
     /** The owner's record before the rotation. */
     record: UserRecordArg;
     recipient: AztecAddress;
-    passkey: R1PublicKeyArg;
-    /** The credential ID of `passkey`, which keys its encrypted wallet key. */
-    credentialId: Hex;
-    encryptedWalletKey: Hex;
+    add: (RotationPasskey & { encryptedWalletKey: Hex })[];
+    remove: RotationPasskey[];
+    /** The user operation's verification and call gas limits. */
+    gasLimits: { verification: bigint; call: bigint };
   },
 ): Promise<RotationIntent> {
   const { owner, metadataRegistry, rollupVersion } = args;
@@ -84,17 +95,41 @@ export async function buildRotationIntent(
     functionName: 'getUserRecord',
     args: [owner],
   });
-  const [nonce, preconditionHash, recipientCommitment] = await Promise.all([
+  const [nonce, preconditionHash, recipientCommitment, authKeys] = await Promise.all([
     getAccountNonce(publicClient, CANONICAL_ENTRY_POINT_V08, owner),
     readConditionHash(publicClient, metadataRegistry, readRecord),
     computeRecipientCommitment(sharedSecretSalt, args.recipient),
+    args.remove.length > 0 ? getAuthKeys(publicClient, owner) : [],
   ]);
+  const changed = [...args.add, ...args.remove];
+  if (changed.some((a, i) => changed.findIndex(b => sameKey(a.passkey, b.passkey)) !== i)) {
+    throw new Error('A rotation changes each passkey once');
+  }
+  if (authKeys.length + args.add.length - args.remove.length < 1) {
+    throw new Error('A rotation must leave the account at least one passkey');
+  }
+  // Removal swaps the last key into the removed slot, so the batch adds first and removes from the highest index down.
+  const removals = args.remove
+    .map(({ passkey, credentialId }) => {
+      const index = authKeys.findIndex(({ key }) => sameKey(key, passkey));
+      if (index < 0) {
+        throw new Error(`The account ${owner} has no passkey ${passkey.qx}`);
+      }
+      return { index: BigInt(index), passkey, credentialId };
+    })
+    .sort((a, b) => Number(b.index - a.index));
   const intent: UserOpIntent = {
     owner,
     nonce,
     callData: encodeExecuteBatch([
-      { target: owner, value: 0n, data: encodeAddAuthKey(args.passkey, '0x' /* metadata */) },
-      { target: owner, value: 0n, data: encodeSetData(walletKeySlot(args.credentialId), args.encryptedWalletKey) },
+      ...args.add.flatMap(({ passkey, credentialId, encryptedWalletKey }) => [
+        { target: owner, value: 0n, data: encodeAddAuthKey(passkey, '0x' /* metadata */) },
+        { target: owner, value: 0n, data: encodeSetData(walletKeySlot(credentialId), encryptedWalletKey) },
+      ]),
+      ...removals.flatMap(({ index, passkey, credentialId }) => [
+        { target: owner, value: 0n, data: encodeRemoveAuthKey(index, passkey) },
+        { target: owner, value: 0n, data: encodeSetData(walletKeySlot(credentialId), '0x') },
+      ]),
       {
         target: metadataRegistry,
         value: 0n,
@@ -114,7 +149,7 @@ export async function buildRotationIntent(
         }),
       },
     ]),
-    accountGasLimits: packU128LimbsToBytes32(ROTATION_VERIFICATION_GAS, ROTATION_CALL_GAS),
+    accountGasLimits: packU128LimbsToBytes32(args.gasLimits.verification, args.gasLimits.call),
     precondition: {
       target: metadataRegistry,
       data: readRecord,
@@ -181,6 +216,6 @@ export function buildRotationSweep(
   });
 }
 
-// The verification covers a P-256 check in Solidity, because the rollup's L1 has no P-256 precompile.
-const ROTATION_VERIFICATION_GAS = 400_000n;
-const ROTATION_CALL_GAS = 400_000n;
+function sameKey(a: R1PublicKeyArg, b: R1PublicKeyArg): boolean {
+  return BigInt(a.qx) === BigInt(b.qx) && BigInt(a.qy) === BigInt(b.qy);
+}

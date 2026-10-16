@@ -24,6 +24,7 @@ import {
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
+import { buildRotationIntent, buildRotationSweep } from '@oxide/oxide-client/passkey_rotation.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import {
   type BroadcastL1Operation,
@@ -53,13 +54,13 @@ import {
   DomainNonces,
   ENCRYPTED_WALLET_KEY,
   type IdentityContracts,
+  ROTATION_GAS_LIMITS,
   SECP256K1_G,
   buildMetadataUpdateSweep,
   deployNamedAccount,
   prepareRegistrationSipa,
   signMetadataUpdate,
 } from '../test_utils/deposit/identity_sweeps.js';
-import { buildRotationIntent, buildRotationSweep } from '../test_utils/deposit/rotation.js';
 import {
   GAS_LADDER,
   type LadderFlow,
@@ -334,9 +335,15 @@ export function describeDepositSubsidy(
             owner,
             record: rotationRecord,
             recipient,
-            passkey: privateR1KeyToPublicKey(StubPasskeySigner.random().privateScalar),
-            credentialId: CREDENTIAL_ID,
-            encryptedWalletKey: ENCRYPTED_WALLET_KEY,
+            add: [
+              {
+                passkey: privateR1KeyToPublicKey(StubPasskeySigner.random().privateScalar),
+                credentialId: CREDENTIAL_ID,
+                encryptedWalletKey: ENCRYPTED_WALLET_KEY,
+              },
+            ],
+            remove: [],
+            gasLimits: ROTATION_GAS_LIMITS,
           });
           await waitForL1(l1Client, await token.write.transfer([rotation.sipa, DEPOSIT_AMOUNT]));
           const signature = await signK1UserOpHash(bootstrap, rotation.userOpHash);

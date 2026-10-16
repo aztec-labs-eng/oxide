@@ -32,6 +32,12 @@ import {
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
+import {
+  type RotationIntent,
+  buildRotationIntent,
+  buildRotationSweep,
+  walletKeySlot,
+} from '@oxide/oxide-client/passkey_rotation.js';
 import { fetchSipaEvents, notifySipaRecipient } from '@oxide/oxide-client/sipa_events.js';
 import {
   type BroadcastL1Operation,
@@ -45,13 +51,12 @@ import { type Address, type Hex, type PublicClient, createPublicClient, getContr
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
 import { deployTestForwardingTable } from './test_utils/deposit/forwarding_table.js';
-import { CREDENTIAL_ID, ENCRYPTED_WALLET_KEY, deployNamedAccount } from './test_utils/deposit/identity_sweeps.js';
 import {
-  type RotationIntent,
-  buildRotationIntent,
-  buildRotationSweep,
-  walletKeySlot,
-} from './test_utils/deposit/rotation.js';
+  CREDENTIAL_ID,
+  ENCRYPTED_WALLET_KEY,
+  ROTATION_GAS_LIMITS,
+  deployNamedAccount,
+} from './test_utils/deposit/identity_sweeps.js';
 import { deployCanonicalEntryPoint } from './test_utils/l1/entry_point.js';
 import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice } from './test_utils/l1/gas.js';
 import { getL1PrivateKey, getL1RpcUrl } from './test_utils/l1/l1.js';
@@ -227,9 +232,15 @@ describe('e2e_passkey_rotation', () => {
       owner,
       record,
       recipient: newAccount.address,
-      passkey: privateR1KeyToPublicKey(passkeyB.privateScalar),
-      credentialId: CREDENTIAL_ID,
-      encryptedWalletKey: ENCRYPTED_WALLET_KEY,
+      add: [
+        {
+          passkey: privateR1KeyToPublicKey(passkeyB.privateScalar),
+          credentialId: CREDENTIAL_ID,
+          encryptedWalletKey: ENCRYPTED_WALLET_KEY,
+        },
+      ],
+      remove: [],
+      gasLimits: ROTATION_GAS_LIMITS,
     });
   }
 

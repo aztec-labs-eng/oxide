@@ -363,3 +363,6 @@ export async function deployNamedAccount(
 export const CREDENTIAL_ID = bytesToHex(new Uint8Array(20).fill(0x11));
 /** A stand-in encrypted wallet key of the real size: 62 bytes. */
 export const ENCRYPTED_WALLET_KEY = bytesToHex(new Uint8Array(62).fill(0xee));
+/** The rotation's gas limits. The verification covers a P-256 check in Solidity, because the rollup's L1 has no P-256
+ * precompile. */
+export const ROTATION_GAS_LIMITS = { verification: 400_000n, call: 400_000n };
