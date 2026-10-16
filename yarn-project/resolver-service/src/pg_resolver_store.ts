@@ -8,7 +8,13 @@ import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 import type { Hex } from 'viem';
 
-import { EXPIRATION_TIME_DAYS, type ResolutionRecord, type ResolverStore, SIPAState } from './resolver_store.js';
+import {
+  EXPIRATION_TIME_DAYS,
+  type ResolutionRecord,
+  type ResolverStore,
+  SIPAState,
+  grownDepositTokens,
+} from './resolver_store.js';
 
 export type PgResolverStoreOptions = {
   /** Pool size. The gateway runs 1 connection per instance; the watcher a small handful. */
@@ -346,25 +352,33 @@ export class PgResolverStore implements ResolverStore {
     return res.rows[0]?.last_successful_poll_at;
   }
 
-  async assertDepositTokensUnchanged(tokens: EthAddress[]): Promise<void> {
-    const configured = tokens
-      .map(t => t.toString())
-      .sort()
-      .join(',');
-    // Insert-if-absent then read back: whichever concurrent caller wins the insert, both compare against the same
-    // pinned row.
-    await this.pool.query({
+  async pinDepositTokens(tokens: EthAddress[]): Promise<EthAddress[]> {
+    const configured = tokens.map(t => t.toString()).sort();
+    // Insert-if-absent, then grow the pinned row only from the value just read: a concurrent caller that changed it
+    // first makes the update match no row, and this caller reads again.
+    const inserted = await this.pool.query({
       text: `INSERT INTO ${this.#table('deposit_tokens')} (id, tokens) VALUES (TRUE, $1) ON CONFLICT (id) DO NOTHING`,
-      values: [configured],
+      values: [configured.join(',')],
     });
-    const res = await this.pool.query<{ tokens: string }>({
-      text: `SELECT tokens FROM ${this.#table('deposit_tokens')}`,
-    });
-    const pinned = res.rows[0].tokens;
-    if (pinned !== configured) {
-      throw new Error(
-        `deposit tokens changed from [${pinned.split(',').join(', ')}] to [${configured.split(',').join(', ')}]`,
-      );
+    if (inserted.rowCount === 1) {
+      return [];
+    }
+    for (;;) {
+      const res = await this.pool.query<{ tokens: string }>({
+        text: `SELECT tokens FROM ${this.#table('deposit_tokens')}`,
+      });
+      const pinned = res.rows[0].tokens;
+      const added = grownDepositTokens(pinned.split(','), configured);
+      if (added.length === 0) {
+        return [];
+      }
+      const updated = await this.pool.query({
+        text: `UPDATE ${this.#table('deposit_tokens')} SET tokens = $1 WHERE tokens = $2`,
+        values: [configured.join(','), pinned],
+      });
+      if (updated.rowCount === 1) {
+        return added.map(EthAddress.fromString);
+      }
     }
   }
 

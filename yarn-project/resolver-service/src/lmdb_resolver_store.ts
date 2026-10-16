@@ -7,7 +7,13 @@ import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import type { Hex } from 'viem';
 
-import { EXPIRATION_TIME_DAYS, type ResolutionRecord, type ResolverStore, SIPAState } from './resolver_store.js';
+import {
+  EXPIRATION_TIME_DAYS,
+  type ResolutionRecord,
+  type ResolverStore,
+  SIPAState,
+  grownDepositTokens,
+} from './resolver_store.js';
 
 /** A record written before the forwarding table has `portal` and no `forwardingTable`. */
 type StoredResolutionRecord = Omit<ResolutionRecord, 'sipa' | 'forwardingTable'> & {
@@ -186,16 +192,14 @@ export class LmdbResolverStore implements ResolverStore {
     return timestamp === undefined ? undefined : new Date(timestamp);
   }
 
-  async assertDepositTokensUnchanged(tokens: EthAddress[]): Promise<void> {
+  async pinDepositTokens(tokens: EthAddress[]): Promise<EthAddress[]> {
     const configured = tokens.map(t => t.toString()).sort();
     const pinned = await this.depositTokens.getAsync();
-    if (!pinned) {
+    const added = grownDepositTokens(pinned, configured);
+    if (added.length > 0 || !pinned) {
       await this.depositTokens.set(configured);
-      return;
     }
-    if (pinned.join(',') !== configured.join(',')) {
-      throw new Error(`deposit tokens changed from [${pinned.join(', ')}] to [${configured.join(', ')}]`);
-    }
+    return pinned ? added.map(EthAddress.fromString) : [];
   }
 
   async close(): Promise<void> {

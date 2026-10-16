@@ -38,6 +38,21 @@ export const EXPIRATION_TIME_DAYS = 1;
 
 const WATCHER_HEARTBEAT_MAX_AGE_POLLS = 10;
 
+/**
+ * The tokens of `configured` that `pinned` lacks, both as sorted address strings. Throws when `configured` drops a
+ * pinned token: the watcher would stop seeing deposits of it.
+ */
+export function grownDepositTokens(pinned: string[] | undefined, configured: string[]): string[] {
+  if (!pinned) {
+    return configured;
+  }
+  const removed = pinned.filter(token => !configured.includes(token));
+  if (removed.length > 0) {
+    throw new Error(`deposit tokens ${removed.join(', ')} were removed from [${pinned.join(', ')}]`);
+  }
+  return configured.filter(token => !pinned.includes(token));
+}
+
 export function isWatcherReady(heartbeat: Date | undefined, pollIntervalMs: number, now = new Date()): boolean {
   return (
     heartbeat !== undefined && now.getTime() - heartbeat.getTime() <= WATCHER_HEARTBEAT_MAX_AGE_POLLS * pollIntervalMs
@@ -88,10 +103,11 @@ export interface ResolverStore {
   getWatcherHeartbeat(): Promise<Date | undefined>;
 
   /**
-   * Pins the deposit token set on first use and rejects any later change: blocks below the scan cursor were only
-   * scanned for the initial tokens, and without a re-scan a newly added token's deposits would be missed.
+   * Pins the deposit token set on first use. A later set may add tokens but not remove one, and the pin grows to it.
+   * Returns the tokens that this call added. Blocks below the scan cursor were only scanned for the earlier tokens, so
+   * a transfer of an added token below the cursor is not in the transfer index.
    */
-  assertDepositTokensUnchanged(tokens: EthAddress[]): Promise<void>;
+  pinDepositTokens(tokens: EthAddress[]): Promise<EthAddress[]>;
 
   close(): Promise<void>;
 
