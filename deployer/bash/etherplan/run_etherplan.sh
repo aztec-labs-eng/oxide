@@ -124,14 +124,10 @@ run_apply() {
   # holds it. Wait for that apply to finish, then apply the same plan: its nonces are read under the lock.
   local wait=${ETHERPLAN_LOCK_WAIT_SECONDS:-3600} started=$SECONDS errors status
   [[ $wait =~ ^[0-9]+$ ]] || { echo 'ETHERPLAN_LOCK_WAIT_SECONDS must be an unsigned integer' >&2; exit 2; }
-  # A receipt timeout stops apply, and the next run plans afresh (see the TODO above), so wait long enough for a slow
-  # block rather than strand a sent deployment.
-  local receipt_timeout=${ETHERPLAN_RECEIPT_TIMEOUT_MS:-600000}
-  [[ $receipt_timeout =~ ^[0-9]+$ ]] || { echo 'ETHERPLAN_RECEIPT_TIMEOUT_MS must be an unsigned integer' >&2; exit 2; }
   errors=$(mktemp)
   while :; do
     status=0
-    node "$etherplan" apply --workspace "$workspace" --plan "$plan" --receipt-timeout-ms "$receipt_timeout" \
+    node "$etherplan" apply --workspace "$workspace" --plan "$plan" \
       "${parallel_args[@]}" "${pipeline_args[@]}" \
       "${backend_args[@]}" "${signer_args[@]}" "${variable_args[@]}" 2> "$errors" || status=$?
     cat "$errors" >&2
