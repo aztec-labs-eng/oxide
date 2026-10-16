@@ -40,7 +40,7 @@
 - The account passkey authorizes frozen-fund recovery.
 - Account whose address commits no passkey uses the master fallback key instead.
 - Refund entry points work only after a freeze.
-- The L2 token's largest possible note must stay at or below every withdrawal and refund limit, because a frozen portal refunds only whole notes.
+- The L2 token contract must enforce a maximum note size at or below every withdrawal and refund limit, because a frozen portal refunds only whole notes.
 - Portal freeze is terminal and can follow each Aztec rollup upgrade. The old rollup can keep running, but the portal ignores L2 state after the freeze checkpoint.
 - Recovery-kit builds refund proofs locally.
 - Raw refund witnesses stay with the user.

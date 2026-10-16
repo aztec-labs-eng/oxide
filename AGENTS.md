@@ -63,7 +63,7 @@ Some `@oxide/oxide-client` modules do not use the generated bindings (`@oxide/no
 
 ## Note size
 
-The L2 token's largest possible note must stay at or below every withdrawal and refund limit (per-tx, daily, or global), because a frozen portal refunds only whole notes.
+The L2 token contract must enforce a maximum note size at or below every withdrawal and refund limit (per-tx, daily, or global), because a frozen portal refunds only whole notes.
 
 ## Experiments
 
