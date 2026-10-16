@@ -53,7 +53,7 @@ describe('e2e_epoch_proofs_relayer', () => {
   beforeAll(async () => {
     // The prover node proves under the relayer's address, so the Portal records the relayer as first prover and pays
     // it the tips its key claims. The prover node still publishes from its own key.
-    rollupSetup = await RollupSetup.create({ numberOfAccounts: 1, mode: 'prover', proverId: relayerAddress });
+    rollupSetup = await RollupSetup.create({ accounts: { amount: 1 }, mode: 'prover', proverId: relayerAddress });
     [alice] = rollupSetup.context.accounts;
     portal = await new PortalFactory(rollupSetup).deployPortal({
       mintAmount: DEPOSIT_AMOUNT,

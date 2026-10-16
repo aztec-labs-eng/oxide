@@ -150,7 +150,7 @@ describe.each(SOURCES)('migration from $id', source => {
 
     dest = await step(context, 'start the destination rollup', () =>
       RollupSetup.create({
-        numberOfAccounts: 1 + 2 * required.length,
+        accounts: { amount: 1 + 2 * required.length },
         // Automine does not prove. While the source rollup works on the shared L1, a narrow proof window would let
         // L1 time prune the destination's unproven blocks.
         setupOptions: { aztecProofSubmissionEpochs: 16 },

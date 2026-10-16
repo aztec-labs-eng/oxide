@@ -251,7 +251,7 @@ describe('transfer flow benchmark', () => {
     // enough; `waitForReceiptProven` settles epochs synthetically when asked.
     cellAccounts = await generatePasskeyTestAccounts(CELLS.length);
     rollupSetup = await RollupSetup.create({
-      numberOfAccounts: 1,
+      accounts: { amount: 1 },
       setupOptions: { additionallyFundedAccounts: cellAccounts.map(toGenesisFundedAccount) },
     });
     [master] = rollupSetup.context.accounts;

@@ -100,7 +100,7 @@ describe.each([
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create({ numberOfAccounts: 4 });
+    rollupSetup = await RollupSetup.create({ accounts: { amount: 4 } });
     logger.info('Rollup setup complete');
     const { accounts, aztecNode, deployL1ContractsValues, wallet } = rollupSetup.context;
     const [alice, bob, carol, dave] = accounts;

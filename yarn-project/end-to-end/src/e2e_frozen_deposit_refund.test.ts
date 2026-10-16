@@ -47,7 +47,7 @@ describe('e2e_frozen_deposit_refund', () => {
 
   beforeAll(async () => {
     // 3 funded accounts: Alice (spends), Bob (leaves unspent on portal A), Carol (leaves unspent on portal B).
-    rollupSetup = await RollupSetup.create({ numberOfAccounts: 3 });
+    rollupSetup = await RollupSetup.create({ accounts: { amount: 3 } });
     factory = new PortalFactory(rollupSetup);
 
     // Portal A holds Alice + Bob; portal B is independent and holds Carol. The two portals share

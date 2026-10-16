@@ -169,7 +169,7 @@ describe('e2e_frozen_notes_refund', () => {
   }
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create({ numberOfAccounts: 3 });
+    rollupSetup = await RollupSetup.create({ accounts: { amount: 3 } });
     factory = new PortalFactory(rollupSetup);
     portalA = await factory.deployPortal({ mintAmount: ALICE_DEPOSIT_AMOUNT_A });
     // Portals B and C share portal A's TEE signer — i.e. the same `(ethAddress, grumpkin pubkey)`
