@@ -75,7 +75,7 @@ export class TeeRegistryContract {
 
   verifyTeeCACert(cert: Buffer, parentCertHash: Buffer32, options: WriteOptions = {}): Promise<ContractWriteResult> {
     return this.write(
-      cw => cw.verifyTeeCACert([`0x${cert.toString('hex')}`, parentCertHash.toString() as Hex]),
+      (cw, tx) => cw.verifyTeeCACert([`0x${cert.toString('hex')}`, parentCertHash.toString() as Hex], tx),
       options,
     );
   }
@@ -86,13 +86,13 @@ export class TeeRegistryContract {
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return this.write(
-      cw => cw.verifyTeeClientCert([`0x${cert.toString('hex')}`, parentCertHash.toString() as Hex]),
+      (cw, tx) => cw.verifyTeeClientCert([`0x${cert.toString('hex')}`, parentCertHash.toString() as Hex], tx),
       options,
     );
   }
 
   verifyTeeAttestationHash(attestationTbs: Buffer, options: WriteOptions = {}): Promise<ContractWriteResult> {
-    return this.write(cw => cw.verifyTeeAttestationHash([`0x${attestationTbs.toString('hex')}`]), options);
+    return this.write((cw, tx) => cw.verifyTeeAttestationHash([`0x${attestationTbs.toString('hex')}`], tx), options);
   }
 
   verifyTeeAttestationSig(
@@ -102,12 +102,11 @@ export class TeeRegistryContract {
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return this.write(
-      cw =>
-        cw.verifyTeeAttestationSig([
-          attestationTbsKeccak.toString() as Hex,
-          `0x${signature.toString('hex')}`,
-          leafCertHash.toString() as Hex,
-        ]),
+      (cw, tx) =>
+        cw.verifyTeeAttestationSig(
+          [attestationTbsKeccak.toString() as Hex, `0x${signature.toString('hex')}`, leafCertHash.toString() as Hex],
+          tx,
+        ),
       options,
     );
   }
@@ -139,15 +138,18 @@ export class TeeRegistryContract {
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return this.write(
-      cw =>
-        cw.registerTee([
-          `0x${attestationTbs.toString('hex')}`,
-          `0x${signature.toString('hex')}`,
-          pubKeyX.toString() as Hex,
-          pubKeyY.toString() as Hex,
-          encPubKeyX.toString() as Hex,
-          encPubKeyY.toString() as Hex,
-        ]),
+      (cw, tx) =>
+        cw.registerTee(
+          [
+            `0x${attestationTbs.toString('hex')}`,
+            `0x${signature.toString('hex')}`,
+            pubKeyX.toString() as Hex,
+            pubKeyY.toString() as Hex,
+            encPubKeyX.toString() as Hex,
+            encPubKeyY.toString() as Hex,
+          ],
+          tx,
+        ),
       options,
     );
   }
@@ -177,6 +179,7 @@ export class TeeRegistryContract {
   private async write(
     func: (
       contractWrite: GetContractReturnType<typeof TeeRegistryAbi, WalletClient<Transport, Chain, Account>>['write'],
+      tx: { gas?: bigint },
     ) => Promise<Hex>,
     options: WriteOptions,
   ): Promise<ContractWriteResult> {
@@ -185,7 +188,7 @@ export class TeeRegistryContract {
     }
     const client = this.client;
     const { write } = getContract({ address: this.address.toString(), abi: TeeRegistryAbi, client });
-    const txHash = await func(write);
+    const txHash = await func(write, options.gas === undefined ? {} : { gas: options.gas });
     return await maybeWaitForReceipt(client, txHash, options);
   }
 }
