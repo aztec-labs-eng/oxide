@@ -72,6 +72,8 @@ export {
   MockVerifierBytecode,
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
+  MintableTokenAbi,
+  MintableTokenBytecode,
   OxideAccountAbi,
   OxideAccountFactoryAbi,
   OxideAccountFactoryBytecode,
