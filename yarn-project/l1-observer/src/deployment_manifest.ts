@@ -23,6 +23,7 @@ export interface Deployment {
   sipaFactory?: Address;
   accountFactory?: Address;
   nameRegistry?: Address;
+  feeToken?: Address;
   depositSubsidy: Address;
   withdrawalSubsidy: Address;
   proverSubsidy: Address;
@@ -77,7 +78,7 @@ export function parseManifest(url: string, value: unknown): DeploymentManifest {
   const deployments = entries.map(entry => entry.deployment);
   const manifest: DeploymentManifest = { schemaVersion: MANIFEST_SCHEMA_VERSION, deployments };
   manifestChainId(manifest);
-  singleAddress(manifest, 'token');
+  defaultToken(manifest);
   return manifest;
 }
 
@@ -179,6 +180,15 @@ export function singleAddress(manifest: DeploymentManifest, field: RequiredAddre
   return agreedValue(manifest, field);
 }
 
+export function defaultToken(manifest: DeploymentManifest): Address {
+  const feeTokens = new Set(manifest.deployments.flatMap(deployment => deployment.feeToken ?? []));
+  if (feeTokens.size > 1) {
+    throw new Error(`deployment env manifest entries disagree on feeToken: ${[...feeTokens].join(', ')}`);
+  }
+  const [feeToken] = feeTokens;
+  return feeToken ?? singleAddress(manifest, 'token');
+}
+
 export function distinctAddresses(manifest: DeploymentManifest, field: DeploymentAddressField): Address[] {
   const addresses = new Set(manifest.deployments.flatMap(deployment => deployment[field] ?? []));
   addresses.delete(ZERO_ADDRESS);
@@ -218,6 +228,7 @@ function parseDeployment(value: unknown, where: string): Deployment {
     sipaFactory: optionalContractField(entry, 'sipaFactory', where),
     accountFactory: optionalContractField(entry, 'accountFactory', where),
     nameRegistry: optionalContractField(entry, 'nameRegistry', where),
+    feeToken: optionalContractField(entry, 'feeToken', where),
     depositSubsidy: blankAddress(entry.depositSubsidy) ? ZERO_ADDRESS : addressField(entry, 'depositSubsidy', where),
     withdrawalSubsidy: addressField(entry, 'withdrawalSubsidy', where),
     proverSubsidy:

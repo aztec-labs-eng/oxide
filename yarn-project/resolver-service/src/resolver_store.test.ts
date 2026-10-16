@@ -228,23 +228,25 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCount 
     });
 
     it('pins the set on first use and accepts it again', async () => {
-      await store.assertDepositTokensUnchanged([TOKEN_A, TOKEN_B]);
-      await expect(store.assertDepositTokensUnchanged([TOKEN_A, TOKEN_B])).resolves.toBeUndefined();
+      await expect(store.pinDepositTokens([TOKEN_A, TOKEN_B])).resolves.toEqual([]);
+      await expect(store.pinDepositTokens([TOKEN_A, TOKEN_B])).resolves.toEqual([]);
     });
 
     it('ignores ordering', async () => {
-      await store.assertDepositTokensUnchanged([TOKEN_A, TOKEN_B]);
-      await expect(store.assertDepositTokensUnchanged([TOKEN_B, TOKEN_A])).resolves.toBeUndefined();
+      await store.pinDepositTokens([TOKEN_A, TOKEN_B]);
+      await expect(store.pinDepositTokens([TOKEN_B, TOKEN_A])).resolves.toEqual([]);
     });
 
-    it('rejects an added token', async () => {
-      await store.assertDepositTokensUnchanged([TOKEN_A]);
-      await expect(store.assertDepositTokensUnchanged([TOKEN_A, TOKEN_B])).rejects.toThrow(/deposit tokens changed/);
+    it('grows the pin by an added token and returns it once', async () => {
+      await store.pinDepositTokens([TOKEN_A]);
+      await expect(store.pinDepositTokens([TOKEN_A, TOKEN_B])).resolves.toEqual([TOKEN_B]);
+      await expect(store.pinDepositTokens([TOKEN_A, TOKEN_B])).resolves.toEqual([]);
+      await expect(store.pinDepositTokens([TOKEN_A])).rejects.toThrow(/were removed/);
     });
 
     it('rejects a removed token', async () => {
-      await store.assertDepositTokensUnchanged([TOKEN_A, TOKEN_B]);
-      await expect(store.assertDepositTokensUnchanged([TOKEN_A])).rejects.toThrow(/deposit tokens changed/);
+      await store.pinDepositTokens([TOKEN_A, TOKEN_B]);
+      await expect(store.pinDepositTokens([TOKEN_A])).rejects.toThrow(/were removed/);
     });
   });
 }

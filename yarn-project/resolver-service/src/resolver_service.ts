@@ -100,7 +100,13 @@ export class ResolverService {
     telemetry?.observeSdnListAge(() => sdn.lastRefreshedAt);
 
     try {
-      await store.assertDepositTokensUnchanged(config.depositTokens);
+      const added = await store.pinDepositTokens(config.depositTokens);
+      if (added.length > 0) {
+        // The transfer index holds no transfer of these tokens below the scan cursor.
+        createLogger('oxide:resolver:service').warn(
+          `deposit tokens added: ${added.join(', ')}; they are indexed from the scan cursor on`,
+        );
+      }
       // Initialize scan cursor before handing out SIPAs to prevent undetected deposits.
       await watcher.initScanCursor();
       if (config.mode === 'watcher') {

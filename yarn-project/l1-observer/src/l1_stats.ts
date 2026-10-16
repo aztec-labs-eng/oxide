@@ -3,11 +3,11 @@ import { type Address, type PublicClient, erc20Abi, getAddress, getContractAddre
 import {
   type DeploymentManifest,
   type PortalTokens,
+  defaultToken,
   distinctAddresses,
   manifestChainId,
   portalAddresses,
   portalToken,
-  singleAddress,
 } from './deployment_manifest.js';
 
 const TOKEN_DUST_DECIMAL_PLACES = 6;
@@ -53,7 +53,7 @@ export async function readL1Stats(
   const portals = portalAddresses(manifest);
   const snapshot = await readSnapshot({ client, manifest, portalTokens, portals, blockNumber });
   const addresses = distinctTokens(
-    singleAddress(manifest, 'token'),
+    defaultToken(manifest),
     snapshot.portalBalances,
     snapshot.reserves.deposit,
     snapshot.reserves.withdrawal,

@@ -8,7 +8,7 @@ import { type Address, type PublicClient, createPublicClient, formatUnits } from
 
 import { type NodesByLabel, connectManifestNodes } from './aztec_node.js';
 import { type CheckOutcome, runCheck } from './checks.js';
-import { type DeploymentManifest, readManifest, readPortalTokens, singleAddress } from './deployment_manifest.js';
+import { type DeploymentManifest, defaultToken, readManifest, readPortalTokens } from './deployment_manifest.js';
 import { type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
 import { type L1Stats, type L1TokenStats, readL1Stats } from './l1_stats.js';
 import { type L2TipAgesByLabel, readL2Tips } from './l2_tips.js';
@@ -42,7 +42,7 @@ export async function handler(): Promise<void> {
     events,
     l2,
     serviceVersion: config.serviceVersion,
-    defaultToken: singleAddress(manifest, 'token'),
+    defaultToken: defaultToken(manifest),
   });
 }
 

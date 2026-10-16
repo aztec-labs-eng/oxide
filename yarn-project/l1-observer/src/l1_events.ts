@@ -4,9 +4,9 @@ import { type Address, type PublicClient, getAddress, parseAbi, parseAbiItem } f
 import {
   type DeploymentManifest,
   type PortalTokens,
+  defaultToken,
   distinctAddresses,
   portalToken,
-  singleAddress,
 } from './deployment_manifest.js';
 
 const STATE_SCHEMA_VERSION = 2;
@@ -140,7 +140,7 @@ async function scanEventRange(
     scanRegistrationEvents(client, controllers, range),
   ]);
   const delta = emptyEventState();
-  const defaultToken = singleAddress(manifest, 'token');
+  const feeToken = defaultToken(manifest);
   for (const entry of portal) {
     delta.depositCount += entry.depositCount;
     delta.withdrawalCount += entry.withdrawalCount;
@@ -148,7 +148,7 @@ async function scanEventRange(
     delta.tipReleasedCount += entry.tipReleasedCount;
     addTokenVolumes(delta, {
       token: entry.token,
-      defaultToken,
+      defaultToken: feeToken,
       delta: {
         deposit: entry.depositVolume,
         withdrawal: entry.withdrawalVolume,

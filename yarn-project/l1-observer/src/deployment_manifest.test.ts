@@ -2,6 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 import type { Address } from 'viem';
 
 import {
+  defaultToken,
   distinctAddresses,
   manifestChainId,
   parseManifest,
@@ -389,6 +390,38 @@ describe('manifest handles', () => {
   it('returns the one value of a handle every entry shares', () => {
     expect(singleAddress(manifest, 'token')).toBe(TOKEN);
     expect(manifestChainId(manifest)).toBe(11155111);
+  });
+
+  it('takes the fee token as the default token of entries with several tokens', () => {
+    const twoTokens = parseManifest(
+      MANIFEST_URL,
+      manifestDocument([
+        entry({ portal: PORTAL_A, feeToken: TOKEN }),
+        entry({ portal: PORTAL_B, label: 'v2', token: OTHER, feeToken: TOKEN }),
+      ]),
+    );
+
+    expect(defaultToken(twoTokens)).toBe(TOKEN);
+    expect(distinctAddresses(twoTokens, 'token')).toEqual([TOKEN, OTHER]);
+  });
+
+  it('takes the shared token as the default token without a fee token, and rejects other tokens', () => {
+    expect(defaultToken(manifest)).toBe(TOKEN);
+    const value = manifestDocument([
+      entry({ portal: PORTAL_A }),
+      entry({ portal: PORTAL_B, label: 'v2', token: OTHER }),
+    ]);
+
+    expect(() => parseManifest(MANIFEST_URL, value)).toThrow(`disagree on token: ${PORTAL_A} has ${TOKEN}`);
+  });
+
+  it('rejects entries that disagree on the fee token', () => {
+    const value = manifestDocument([
+      entry({ portal: PORTAL_A, feeToken: TOKEN }),
+      entry({ portal: PORTAL_B, label: 'v2', token: OTHER, feeToken: OTHER }),
+    ]);
+
+    expect(() => parseManifest(MANIFEST_URL, value)).toThrow(`disagree on feeToken: ${TOKEN}, ${OTHER}`);
   });
 
   it('rejects a handle the entries disagree on', () => {
