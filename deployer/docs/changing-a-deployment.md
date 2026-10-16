@@ -187,7 +187,7 @@ The table and every deposit address stay. Funds that wait in SIPAs go to the new
 
 A bridge factory deploys one Portal for each underlying token and set of caps (`txAmountCap`, `rate`, `globalLimit`). The Portal address does not depend on the other seed values. Thus, under one bridge factory:
 
-- A new bridge for an underlying token that already has a Portal must use other caps. With the same caps it gets the existing Portal, and a Portal is listed under one deployment only.
+- A new bridge for an underlying token that already has a Portal must use other caps. With the same caps it gets the existing Portal.
 - When the factory deployed a Portal with another L2 token (other token metadata) for the same underlying token and caps, the bridge deploy fails. Use other caps or a new bridge factory.
 
 ## Enclave code, Portal code or token code

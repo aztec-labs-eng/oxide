@@ -135,15 +135,15 @@ test('the environment list has one entry per deployment, labelled by deployment 
   assert.deepEqual(grown.releases.deployments[0], listed('dep-v8', ['0xAA', '0xCC'], 'later'));
 });
 
-test('the environment list rejects a Portal under another deployment and a deployment on another Portal', () => {
+test('the environment list lists a kept bridge under every deployment, and rejects a deployment that drops a Portal', () => {
   const { releases } = upsertEnvironmentRelease(empty, channelEntry('dep-v8', '0xAA'));
-  assert.throws(() => upsertEnvironmentRelease(releases, channelEntry('dep-v9', '0xaa')), /Portal 0xaa is already listed as dep-v8/);
+  const kept = upsertEnvironmentRelease(releases, channelEntry('dep-v9', ['0xBB', '0xaa']));
+  assert.deepEqual(kept.releases.deployments, [listed('dep-v8', '0xAA'), listed('dep-v9', ['0xBB', '0xaa'])]);
   assert.throws(() => upsertEnvironmentRelease(releases, channelEntry('dep-v8', '0xBB')), /dep-v8 is already listed for Portals 0xaa/);
-  assert.throws(() => upsertEnvironmentRelease(releases, channelEntry('dep-v9', ['0xBB', '0xAA'])), /Portal 0xaa is already listed as dep-v8/);
   assert.throws(() => upsertEnvironmentRelease(empty, entry('dep-v8')), /dep-v8 has no channel/);
 });
 
-test('the environment list must be a schema 5 envelope with deployment-ID labels and unique Portals', () => {
+test('the environment list must be a schema 5 envelope with deployment-ID labels', () => {
   const next = channelEntry('dep-v10', '0xCC');
   assert.throws(() => upsertEnvironmentRelease([], next), /environment releases must be an object/);
   assert.throws(() => upsertEnvironmentRelease({ schemaVersion: '3', deployments: [] }, next), /unsupported schemaVersion/);
@@ -151,10 +151,6 @@ test('the environment list must be a schema 5 envelope with deployment-ID labels
   assert.throws(
     () => upsertEnvironmentRelease({ schemaVersion: '5', deployments: [{ ...listed('dep-v8', '0xAA'), label: 'v1.0.0' }] }, next),
     /not labelled by its deployment ID/,
-  );
-  assert.throws(
-    () => upsertEnvironmentRelease({ schemaVersion: '5', deployments: [listed('dep-v8', '0xAA'), listed('dep-v9', '0xaa')] }, next),
-    /duplicate Portal 0xaa/,
   );
 });
 
@@ -232,12 +228,18 @@ test('publishing writes the category files for every deployment and the environm
   assert.match(result.stdout, /Unchanged: https:\/\/oxide\.dev\.zk\.money\/v1\/dev\/releases\.json/);
   assert.doesNotMatch(result.stdout, /Published/);
 
-  // Another deployment claiming dep-v8's Portal is rejected before any file changes.
+  // A later deployment that keeps dep-v8's bridge lists its Portal too.
   compose('dep-v10', 'oxide-bridge', hex('2', 40), true);
-  const before = publicKeys().map(key => [key, JSON.stringify(read(key))]);
   result = publish('dep-v10');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(labels(environment), ['dep-v8', 'dep-v9', 'dep-v10']);
+
+  // A deployment that drops a Portal it listed is rejected before any file changes.
+  compose('dep-v8', 'oxide-bridge', hex('4', 40), true);
+  const before = publicKeys().map(key => [key, JSON.stringify(read(key))]);
+  result = publish('dep-v8');
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /already listed as dep-v8/);
+  assert.match(result.stderr, /dep-v8 is already listed for Portals/);
   assert.deepEqual(
     publicKeys().map(key => [key, JSON.stringify(read(key))]),
     before,

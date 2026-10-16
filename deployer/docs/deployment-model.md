@@ -125,7 +125,7 @@ https://<domain>/v<major>/<environment>/
 ```
 
 - Schema 5: each deployment lists its bridges, one for each Portal. The bridge holds the Portal's fields; the deployment holds the fields its bridges share.
-- A Portal is listed under one deployment ID only.
+- A bridge that stays in a later deployment is listed under each of them. Readers serve each Portal once.
 - A bridge deployment can gain a channel but never lose it. Its bridge and its channel never change.
 - An app can gain bridges, one for each new forwarding-table row, but never lose one or change one. A new bridge for a row is a new deployment. Wallets use the latest deployment for deposits; the earlier ones stay listed for withdrawals and refunds.
 - Apps are meant to read `apps/current.json`; that is not wired up yet.

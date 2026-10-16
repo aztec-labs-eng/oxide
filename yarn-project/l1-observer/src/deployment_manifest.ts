@@ -70,8 +70,10 @@ export function parseManifest(url: string, value: unknown): DeploymentManifest {
     throw new Error(`deployment env manifest ${url} lists only pre-launch deployments`);
   }
   assertUniqueLabels(url, groups);
-  const entries = groups.flatMap(group => group.entries);
-  assertUniquePortals(url, entries);
+  const entries = onePerPortal(
+    url,
+    groups.flatMap(group => group.entries),
+  );
   const deployments = entries.map(entry => entry.deployment);
   const manifest: DeploymentManifest = { schemaVersion: MANIFEST_SCHEMA_VERSION, deployments };
   manifestChainId(manifest);
@@ -121,16 +123,27 @@ function assertUniqueLabels(url: string, groups: ParsedDeployment[]): void {
   });
 }
 
-function assertUniquePortals(url: string, entries: ParsedEntry[]): void {
-  entries.forEach(({ where, deployment }, index) => {
+function onePerPortal(url: string, entries: ParsedEntry[]): ParsedEntry[] {
+  const byPortal = new Map<string, ParsedEntry>();
+  for (const parsed of entries) {
+    const { where, deployment } = parsed;
     const portal = deployment.portal.toLowerCase();
-    const earlier = entries.slice(0, index).find(other => other.deployment.portal.toLowerCase() === portal);
-    if (earlier !== undefined) {
+    const earlier = byPortal.get(portal);
+    if (earlier === undefined) {
+      byPortal.set(portal, parsed);
+      continue;
+    }
+    const differs = (Object.keys(deployment) as (keyof Deployment)[]).find(
+      field => field !== 'label' && earlier.deployment[field] !== deployment[field],
+    );
+    if (earlier.deployment.label === deployment.label || differs !== undefined) {
+      const reason = differs === undefined ? 'in one deployment' : `with another ${differs}`;
       throw new Error(
-        `deployment env manifest ${url} lists portal ${deployment.portal} twice: ${earlier.where} (${earlier.deployment.label}) and ${where} (${deployment.label})`,
+        `deployment env manifest ${url} lists portal ${deployment.portal} twice ${reason}: ${earlier.where} (${earlier.deployment.label}) and ${where} (${deployment.label})`,
       );
     }
-  });
+  }
+  return [...byPortal.values()];
 }
 
 export async function readPortalTokens(

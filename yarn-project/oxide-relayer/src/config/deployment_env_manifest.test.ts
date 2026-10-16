@@ -149,12 +149,26 @@ describe('resolveDeploymentEnvManifest', () => {
     expect(manifest.unreadable).toEqual([]);
   });
 
-  it('rejects a document with two entries that share a portal, whatever its case, naming both', async () => {
+  it('watches a portal listed under two deployments once, whatever its case', async () => {
+    const upper = OTHER_PORTAL.toUpperCase().replace('0X', '0x');
+    const manifest = await resolve(
+      document(entry(), entry({ label: 'v5', portal: OTHER_PORTAL }), entry({ label: 'v6', portal: upper })),
+    );
+    expect(manifest.historical.map(d => [d.label, d.publicConfig.portal.toString()])).toEqual([['v5', OTHER_PORTAL]]);
+  });
+
+  it('does not watch the pinned portal again under another deployment', async () => {
+    const manifest = await resolve(document(entry(), entry({ label: 'v5' })));
+    expect(manifest.current.label).toBe('v4');
+    expect(manifest.historical).toEqual([]);
+  });
+
+  it('rejects two entries for one portal that disagree on a field the relayer reads, naming both', async () => {
     const upper = OTHER_PORTAL.toUpperCase().replace('0X', '0x');
     const other = entry({ label: 'v5', portal: OTHER_PORTAL });
     const otherUpper = entry({ label: 'v6', portal: upper, rollupVersion: '9' });
     await expect(resolve(document(entry(), other, otherUpper))).rejects.toThrow(
-      `deployment env manifest ${URL} has two bridges with portal ${OTHER_PORTAL}: v5:${OTHER_PORTAL} and v6:${upper}.`,
+      `deployment env manifest ${URL} has two bridges with portal ${OTHER_PORTAL} that disagree on rollupVersion: v5:${OTHER_PORTAL} and v6:${upper}.`,
     );
   });
 

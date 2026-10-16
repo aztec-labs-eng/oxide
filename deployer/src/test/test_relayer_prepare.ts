@@ -38,8 +38,12 @@ test('deployer selection follows the app policy on the pinned L2', () => {
     [['A', 'excluded']]);
   assert.deepEqual(selectReleases(entries, pinned, { payoutTokens: [tokenA, tokenB] }).selected.map(e => e.label), ['A', 'B']);
   assert.deepEqual(addressList(`${tokenA},${tokenB}`, 'tokens'), [tokenA, tokenB]);
-  assert.throws(() => parseReleases(releases(entry('A', a, tokenA), entry('B', a.toUpperCase().replace('0X', '0x'), tokenB))),
-    /duplicate Portal/);
+  // A Portal listed under two deployments gets one worker, and both must serve it the same way.
+  const kept = parseReleases(releases(entry('A', a, tokenA), entry('E', a.toUpperCase().replace('0X', '0x'), tokenA)));
+  assert.deepEqual(kept.map(e => e.label), ['A', 'E']);
+  assert.deepEqual(selectReleases(kept, pinnedRelease(kept, a), {}).selected.map(e => e.label), ['A']);
+  assert.throws(() => parseReleases(releases(entry('A', a, tokenA), entry('B', a, tokenB))),
+    /Portal 0x[0-9a-f]+ has another token in B than in A/);
   assert.throws(() => pinnedRelease(entries, hex('f', 40)), /available: A:/);
 });
 

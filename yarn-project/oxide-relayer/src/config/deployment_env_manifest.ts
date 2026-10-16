@@ -6,8 +6,10 @@ import { readFile } from 'node:fs/promises';
 /**
  * Reader for the published schema v5 `v<major>/<deployment-env>/releases.json` deployment env manifest
  * (writer: deployer/src/composer/publish_deployment_manifest.ts). Each deployment lists its bridges, and the reader
- * makes one entry for each bridge: the deployment's shared fields and the bridge's fields. The relayer pins one entry
- * by portal and watches the other L1-operation entries on the same rollup version, minus the entries its policy skips.
+ * makes one entry for each bridge: the deployment's shared fields and the bridge's fields. A bridge that stays in a
+ * later deployment is listed under both, so one portal can have several entries; they must agree on the fields the
+ * relayer reads. The relayer pins one entry by portal and watches one entry for each other portal among the
+ * L1-operation entries on the same rollup version, minus the entries its policy skips.
  */
 
 /** The deployment-env-manifest fields the relayer uses for one deployment. */
@@ -117,13 +119,19 @@ export async function resolveDeploymentEnvManifest(
   if (pinnedSkip) {
     skipped.push(skippedOf(pinned, pinnedSkip));
   }
+  // A portal listed under several deployments gets one worker.
+  const seen = new Set([portal]);
   for (const entry of entries) {
+    const entryPortal = typeof entry.portal === 'string' ? entry.portal.toLowerCase() : undefined;
     if (
-      entry === pinned ||
+      (entryPortal !== undefined && seen.has(entryPortal)) ||
       entry.withdrawalProtocol !== 'l1-operation' ||
       entry.rollupVersion !== pinned.rollupVersion
     ) {
       continue;
+    }
+    if (entryPortal !== undefined) {
+      seen.add(entryPortal);
     }
     const reason = skipReason(entry);
     if (reason) {
@@ -277,9 +285,11 @@ function rejectDuplicates(url: string, entries: RawDeployment[]): void {
         ? `${entry.label}/${typeof entry.token === 'string' ? entry.token.toLowerCase() : ''}`
         : undefined;
     const samePortal = portal === undefined ? undefined : byPortal.get(portal);
-    if (samePortal) {
+    const differs = samePortal && SERVED_FIELDS.find(key => !sameValue(samePortal[key], entry[key]));
+    if (samePortal && (samePortal.label === entry.label || differs)) {
+      const reason = differs ? `disagree on ${differs}` : 'share a label';
       throw new Error(
-        `deployment env manifest ${url} has two bridges with portal ${portal}: ${nameOf(samePortal)} and ${nameOf(entry)}.`,
+        `deployment env manifest ${url} has two bridges with portal ${portal} that ${reason}: ${nameOf(samePortal)} and ${nameOf(entry)}.`,
       );
     }
     const sameLabelToken = labelToken === undefined ? undefined : byLabelToken.get(labelToken);
@@ -295,6 +305,24 @@ function rejectDuplicates(url: string, entries: RawDeployment[]): void {
       byLabelToken.set(labelToken, entry);
     }
   }
+}
+
+/** The fields the relayer reads, besides the portal and the label. */
+const SERVED_FIELDS = [
+  'withdrawalProtocol',
+  'rollupVersion',
+  'l2Token',
+  'token',
+  'enclaveUrl',
+  'l2Broadcaster',
+  'proverSubsidy',
+  'plainWithdrawalExecutor',
+  'operationExecutor',
+  'fpcFunder',
+] as const satisfies readonly (keyof RawDeployment)[];
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return typeof a === 'string' && typeof b === 'string' ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 
 async function fetchRaw(url: string, fetchFn: typeof fetch): Promise<string> {

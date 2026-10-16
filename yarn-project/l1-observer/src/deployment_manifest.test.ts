@@ -161,15 +161,30 @@ describe('parseManifest', () => {
     expect(distinctAddresses(manifest, 'accountFactory')).toEqual([ACCOUNT_FACTORY, ACCOUNT_FACTORY_B]);
   });
 
-  it('rejects two entries with the same portal in different case', () => {
+  it('keeps one entry for a portal that two deployments list, in any case', () => {
+    const manifest = parseManifest(
+      MANIFEST_URL,
+      manifestDocument([
+        entry({ portal: PORTAL_A }),
+        entry({ portal: PORTAL_B, label: 'v2' }),
+        entry({ portal: PORTAL_A.toLowerCase(), label: 'v3' }),
+      ]),
+    );
+
+    expect(manifest.deployments.map(deployment => [deployment.label, deployment.portal])).toEqual([
+      ['v1', PORTAL_A],
+      ['v2', PORTAL_B],
+    ]);
+  });
+
+  it('rejects two deployments that list one portal with other fields', () => {
     const value = manifestDocument([
       entry({ portal: PORTAL_A }),
-      entry({ portal: PORTAL_B, label: 'v2' }),
-      entry({ portal: PORTAL_A.toLowerCase(), label: 'v3' }),
+      entry({ portal: PORTAL_A, label: 'v2', nameRegistry: REGISTRY_B }),
     ]);
 
     expect(() => parseManifest(MANIFEST_URL, value)).toThrow(
-      `deployment env manifest ${MANIFEST_URL} lists portal ${PORTAL_A} twice: deployments[0].bridges[0] (v1) and deployments[2].bridges[0] (v3)`,
+      `deployment env manifest ${MANIFEST_URL} lists portal ${PORTAL_A} twice with another nameRegistry: deployments[0].bridges[0] (v1) and deployments[1].bridges[0] (v2)`,
     );
   });
 
@@ -216,7 +231,7 @@ describe('parseManifest', () => {
     ]);
 
     expect(() => parseManifest(MANIFEST_URL, value)).toThrow(
-      `deployment env manifest ${MANIFEST_URL} lists portal ${PORTAL_A} twice: deployments[0].bridges[0] (v1) and deployments[0].bridges[1] (v1)`,
+      `deployment env manifest ${MANIFEST_URL} lists portal ${PORTAL_A} twice in one deployment: deployments[0].bridges[0] (v1) and deployments[0].bridges[1] (v1)`,
     );
   });
 

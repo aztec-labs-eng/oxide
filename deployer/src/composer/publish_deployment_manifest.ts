@@ -63,34 +63,22 @@ function storedSchema(document: Record<string, unknown>, what: string): void {
   );
 }
 
-// The environment file lists each deployment with its Portals, labelled by deployment ID. A Portal belongs to one
-// deployment, so the same Portal under another label is another deployment claiming it, and a deployment that drops
-// a Portal it listed has moved; both are rejected. Republishing a deployment replaces its entry.
+// The environment file lists each deployment with its Portals, labelled by deployment ID. A bridge that stays in a
+// later deployment is listed under both. A deployment that drops a Portal it listed has moved, and is rejected.
+// Republishing a deployment replaces its entry.
 export function upsertEnvironmentRelease(value: unknown, entry: Entry): { releases: PublicReleases; release: PublicRelease } {
   requireValue(hasChannel(entry), `${entry.deploymentId} has no channel; only deployments with one are listed for relayers`);
   const document = record(value, 'environment releases');
   storedSchema(document, 'environment releases');
   const deployments = document.deployments;
   requireValue(Array.isArray(deployments), 'environment releases.deployments must be an array');
-  const seenPortals = new Set<string>();
   const releases = deployments.map((item, index) => {
     const stored = upgradeEntry(record(item, `environment releases.deployments[${index}]`)) as unknown as PublicRelease;
     const id = parseUnitId('entry', stored.deploymentId);
     requireValue(stored.label === id, `environment releases.deployments[${index}] is not labelled by its deployment ID`);
-    for (const portal of portalsOf(stored)) {
-      stringField(portal, `environment releases.deployments[${index}] Portal`);
-      requireValue(!seenPortals.has(portal), `environment releases has duplicate Portal ${portal}`);
-      seenPortals.add(portal);
-    }
+    for (const portal of portalsOf(stored)) stringField(portal, `environment releases.deployments[${index}] Portal`);
     return withoutWarnings(stored);
   });
-  for (const portal of portalsOf(entry)) {
-    const owner = releases.find(stored => portalsOf(stored).includes(portal));
-    requireValue(
-      !owner || owner.deploymentId === entry.deploymentId,
-      `Portal ${portal} is already listed as ${owner?.deploymentId}`,
-    );
-  }
   const sameLabel = releases.find(stored => stored.deploymentId === entry.deploymentId);
   const dropped = sameLabel ? portalsOf(sameLabel).filter(portal => !portalsOf(entry).includes(portal)) : [];
   requireValue(dropped.length === 0, `${entry.deploymentId} is already listed for Portals ${dropped.join(', ')}`);
