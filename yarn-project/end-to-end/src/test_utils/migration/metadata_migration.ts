@@ -72,7 +72,7 @@ import {
   L1OperationCondition,
   computeL1OperationId,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { buildPlainExecutorCall } from '@oxide/oxide-lib/plain_withdrawal.js';
+import { buildPlainExecutorCall } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type SqliteStateStore } from '@oxide/oxide-relayer';
 import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
@@ -632,7 +632,7 @@ export class MetadataMigrationHarness {
       },
       {
         executorCall: buildPlainExecutorCall({
-          executor: source.plainWithdrawalExecutorAddress,
+          executor: source.plainWithdrawalExecutor.address,
           recipient: EthAddress.fromString(sipa),
           relayerTip: SOURCE_TIP,
           tipRecipient: executor,

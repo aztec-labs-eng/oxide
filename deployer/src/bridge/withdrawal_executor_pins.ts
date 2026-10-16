@@ -17,13 +17,14 @@ import { address, bytes32, parseJson, record, requireValue, root, stringField } 
 export const create2Factory = '0x4e59b44847b379578588920cA78FbF26c0B4956C';
 
 const artifacts = 'dist/l1_contracts/artifacts';
+const decimal = /^(0|[1-9][0-9]*)$/;
 
 // The immutables of each contract in the order of their declarations. The compiler gives the AST IDs in source
 // order, so the sorted IDs of `immutableReferences` match these names.
 const contracts = {
   plain: {
     artifact: 'PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json',
-    immutables: ['PORTAL', 'ASSET', 'SUBSIDY'],
+    immutables: ['PORTAL', 'ASSET', 'FEE', 'BENEFICIARY', 'SUBSIDY'],
   },
   sky: {
     artifact: 'SkyWithdrawalExecutor.sol/SkyWithdrawalExecutor.json',
@@ -37,18 +38,32 @@ const contracts = {
 
 export type SkyRoute = { dai: string; usds: string; sUsds: string; daiUsds: string };
 
+export type FpcFunderInputs = {
+  chainId: number;
+  registry: string;
+  rollupVersion: string;
+  l2Beneficiary: string;
+};
+
+export type PlainExecutorFee = { fee: string; beneficiary: string };
+
 // The constructor inputs of the withdrawal executor and the state that its constructor reads. `asset` is the token
 // that the executor pays out and that its subsidy holds: the Portal underlying for a plain bridge, DAI for Sky.
-export type WithdrawalExecutorInputs = {
-  kind: 'plain' | 'sky';
+export type WithdrawalExecutorInputs = PlainExecutorInputs<PlainExecutorFee> | SkyExecutorInputs;
+
+// The fee beneficiary is unknown until the bridge L1 contracts are built.
+export type BridgeWithdrawalExecutorInputs = PlainExecutorInputs<{ fee: string }> | SkyExecutorInputs;
+
+type ExecutorFields = {
   mixer: string;
   portal: string;
   owner: string;
   priceFeed: string;
   asset: string;
   assetDecimals: number;
-  sky: SkyRoute | null;
 };
+type PlainExecutorInputs<TFee> = ExecutorFields & { kind: 'plain'; plain: TFee; sky: null };
+type SkyExecutorInputs = ExecutorFields & { kind: 'sky'; plain: null; sky: SkyRoute };
 
 // The pins that Etherplan commits to before it signs the executor deployment.
 export type WithdrawalExecutorPins = {
@@ -103,7 +118,7 @@ function runtimeCodeHash(artifact: Artifact, names: readonly string[], values: R
   return keccak256(code);
 }
 
-const word = (value: string | number) => (typeof value === 'number' ? pad(toHex(value)) : pad(value as Hex));
+const word = (value: string | number | bigint) => (typeof value === 'string' ? pad(value as Hex) : pad(toHex(value)));
 
 function validateInputs(inputs: WithdrawalExecutorInputs): void {
   requireValue(inputs.kind === 'plain' || inputs.kind === 'sky', 'invalid withdrawal executor kind');
@@ -113,11 +128,41 @@ function validateInputs(inputs: WithdrawalExecutorInputs): void {
     Number.isInteger(inputs.assetDecimals) && inputs.assetDecimals >= 0 && inputs.assetDecimals <= 255,
     'invalid asset decimals',
   );
+  requireValue((inputs.kind === 'plain') === (inputs.plain !== null), 'only a plain executor has a fee');
   for (const value of [inputs.portal, inputs.owner, inputs.priceFeed, inputs.asset, ...Object.values(inputs.sky ?? {})])
     stringField(value, 'withdrawal executor input address', address);
+  if (inputs.plain) {
+    requireValue(decimal.test(inputs.plain.fee), 'invalid withdrawal fee');
+    stringField(inputs.plain.beneficiary, 'withdrawal fee beneficiary', address);
+  }
   if (inputs.sky) {
     requireValue(inputs.asset.toLowerCase() === inputs.sky.dai.toLowerCase(), 'a Sky executor pays out DAI');
   }
+}
+
+export function fpcFunderAddress(inputs: BridgeWithdrawalExecutorInputs, funder: FpcFunderInputs): string {
+  const name = funder.chainId === 1 ? 'FPCFunderDAI' : 'FPCFunderTestnet';
+  const artifact = readArtifact(`${name}.sol/${name}.json`);
+  const initcode = encodeDeployData({
+    abi: artifact.abi,
+    bytecode: artifact.bytecode,
+    args: [
+      funder.registry,
+      BigInt(funder.rollupVersion),
+      funder.l2Beneficiary,
+      funder.chainId === 1 ? inputs.priceFeed : inputs.asset,
+    ],
+  });
+  const salt = keccak256(stringToHex(inputs.mixer));
+  return getContractAddress({ opcode: 'CREATE2', from: create2Factory, salt, bytecode: initcode });
+}
+
+export function resolveWithdrawalExecutorInputs(
+  inputs: BridgeWithdrawalExecutorInputs,
+  beneficiary: string,
+): WithdrawalExecutorInputs {
+  if (inputs.kind === 'sky') return inputs;
+  return { ...inputs, plain: { fee: inputs.plain.fee, beneficiary } };
 }
 
 // The executor initcode with its constructor arguments, as Etherplan sends it to the CREATE2 factory.
@@ -125,8 +170,8 @@ export function withdrawalExecutorInitcode(inputs: WithdrawalExecutorInputs): He
   validateInputs(inputs);
   const artifact = readArtifact(contracts[inputs.kind].artifact);
   const args =
-    inputs.sky === null
-      ? [inputs.portal, inputs.owner, inputs.priceFeed]
+    inputs.kind === 'plain'
+      ? [inputs.portal, BigInt(inputs.plain.fee), inputs.plain.beneficiary, inputs.owner, inputs.priceFeed]
       : [
           inputs.portal,
           { dai: inputs.sky.dai, usds: inputs.sky.usds, sUsds: inputs.sky.sUsds, daiUsds: inputs.sky.daiUsds },
@@ -151,8 +196,8 @@ export function computeWithdrawalExecutorPins(inputs: WithdrawalExecutorInputs):
     PORTAL: word(inputs.portal),
     ASSET: word(inputs.asset),
     SUBSIDY: word(subsidy),
-    ...(inputs.sky === null
-      ? {}
+    ...(inputs.kind === 'plain'
+      ? { FEE: word(BigInt(inputs.plain.fee)), BENEFICIARY: word(inputs.plain.beneficiary) }
       : { USDS: word(inputs.sky.usds), SUSDS: word(inputs.sky.sUsds), DAI_USDS: word(inputs.sky.daiUsds) }),
   };
   const subsidyValues: Record<string, Hex> = {
@@ -172,9 +217,9 @@ export function computeWithdrawalExecutorPins(inputs: WithdrawalExecutorInputs):
   };
 }
 
-export function parseWithdrawalExecutorInputs(value: unknown): WithdrawalExecutorInputs {
+export function parseBridgeWithdrawalExecutorInputs(value: unknown): BridgeWithdrawalExecutorInputs {
   const inputs = record(value, 'withdrawal executor inputs');
-  const fields = ['kind', 'mixer', 'portal', 'owner', 'priceFeed', 'asset', 'assetDecimals', 'sky'];
+  const fields = ['kind', 'mixer', 'portal', 'owner', 'priceFeed', 'asset', 'assetDecimals', 'plain', 'sky'];
   requireValue(
     Object.keys(inputs).length === fields.length && fields.every(field => field in inputs),
     'withdrawal executor inputs have missing or unexpected fields',
@@ -186,6 +231,11 @@ export function parseWithdrawalExecutorInputs(value: unknown): WithdrawalExecuto
     route === null || (Object.keys(route).length === 4 && routeFields.every(key => key in route)),
     'Sky route has missing or unexpected fields',
   );
+  const plain = inputs.plain === null ? null : record(inputs.plain, 'plain executor fee');
+  requireValue(
+    plain === null || (Object.keys(plain).length === 1 && 'fee' in plain),
+    'plain executor fee has missing or unexpected fields',
+  );
   return {
     kind: inputs.kind,
     mixer: stringField(inputs.mixer, 'mixer'),
@@ -194,6 +244,7 @@ export function parseWithdrawalExecutorInputs(value: unknown): WithdrawalExecuto
     priceFeed: stringField(inputs.priceFeed, 'price feed', address),
     asset: stringField(inputs.asset, 'asset', address),
     assetDecimals: inputs.assetDecimals as number,
+    plain: plain === null ? null : { fee: stringField(plain.fee, 'withdrawal fee', decimal) },
     sky:
       route === null
         ? null
@@ -203,6 +254,22 @@ export function parseWithdrawalExecutorInputs(value: unknown): WithdrawalExecuto
             sUsds: stringField(route.sUsds, 'Sky sUSDS', address),
             daiUsds: stringField(route.daiUsds, 'Sky DaiUsds', address),
           },
+  } as BridgeWithdrawalExecutorInputs;
+}
+
+export function parseFpcFunderInputs(value: unknown): FpcFunderInputs {
+  const funder = record(value, 'FPC funder inputs');
+  const fields = ['chainId', 'registry', 'rollupVersion', 'l2Beneficiary'];
+  requireValue(
+    Object.keys(funder).length === fields.length && fields.every(field => field in funder),
+    'FPC funder inputs have missing or unexpected fields',
+  );
+  requireValue(Number.isSafeInteger(funder.chainId) && (funder.chainId as number) > 0, 'invalid FPC funder chain ID');
+  return {
+    chainId: funder.chainId as number,
+    registry: stringField(funder.registry, 'FPC funder registry', address),
+    rollupVersion: stringField(funder.rollupVersion, 'FPC funder rollup version', decimal),
+    l2Beneficiary: stringField(funder.l2Beneficiary, 'FPC funder L2 beneficiary', bytes32),
   };
 }
 
@@ -226,7 +293,12 @@ export function withdrawalExecutorPinsCommand(args: string[]): void {
   const [file, ...extra] = args;
   requireValue(file && extra.length === 0, 'usage: withdrawal_executor_pins INPUTS_JSON');
   const inputs = record(parseJson(readFileSync(file), 'bridge inputs'), 'bridge inputs');
-  console.log(JSON.stringify(computeWithdrawalExecutorPins(parseWithdrawalExecutorInputs(inputs.withdrawalExecutor))));
+  const prepared = parseBridgeWithdrawalExecutorInputs(inputs.withdrawalExecutor);
+  const executor =
+    prepared.kind === 'plain'
+      ? resolveWithdrawalExecutorInputs(prepared, fpcFunderAddress(prepared, parseFpcFunderInputs(inputs.fpcFunder)))
+      : prepared;
+  console.log(JSON.stringify(computeWithdrawalExecutorPins(executor)));
 }
 
 // Requires the saved bridge plan to deploy the withdrawal executor exactly where, and as, the pins expect.

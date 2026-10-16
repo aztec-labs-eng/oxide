@@ -9,8 +9,7 @@ import { Capsule } from '@aztec-labs/stdlib/tx';
 
 import type { K1NoteSignature } from '@oxide/oxide-lib/types.js';
 import { TEEMetadata, ZERO_K1_NOTE_SIGNATURE } from '@oxide/oxide-lib/types.js';
-import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
-import { chunkRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
+import { type WithdrawalRecoveryData, chunkRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
 
 import type { RegisteredSignTokenOperationOutput } from './types.js';
 
@@ -70,10 +69,10 @@ export function buildStrictModeCapsule(contractAddress: AztecAddress): Capsule {
  */
 export async function buildRecoveryChunkCapsules(
   contractAddress: AztecAddress,
-  finalizationData: WithdrawalFinalizationData[],
+  recoveryData: WithdrawalRecoveryData[],
 ): Promise<Capsule[]> {
   const capsules = await Promise.all(
-    finalizationData.map(async (data, k) =>
+    recoveryData.map(async (data, k) =>
       buildCapsuleArray(
         contractAddress,
         await poseidon2Hash([RECOVERY_CHUNKS_CAPSULE_SLOT, new Fr(k)]),

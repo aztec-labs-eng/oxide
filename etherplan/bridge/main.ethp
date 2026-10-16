@@ -145,12 +145,19 @@ resource "contract" "plainWithdrawalExecutor" {
   code_hash = var.withdrawalExecutorCodeHash
   creation_proof_mode = "pinned_runtime"
   created_code = [{ getter = "SUBSIDY", create_nonce = 1, code_hash = var.withdrawalSubsidyCodeHash }]
-  args = var.executorKind == "sky" ? [externals.oxidePortal.address, [externals.skyDai.address, externals.skyUsds.address, externals.skySUsds.address, externals.skyDaiUsds.address], var.owner, externals.withdrawalPriceFeed.address] : [externals.oxidePortal.address, var.owner, externals.withdrawalPriceFeed.address]
-  after = var.executorKind == "sky" ? [externals.oxidePortal, externals.withdrawalPriceFeed, externals.skyDai, externals.skyUsds, externals.skySUsds, externals.skyDaiUsds] : [externals.oxidePortal, externals.withdrawalPriceFeed]
+  args = var.executorKind == "sky" ? [externals.oxidePortal.address, [externals.skyDai.address, externals.skyUsds.address, externals.skySUsds.address, externals.skyDaiUsds.address], var.owner, externals.withdrawalPriceFeed.address] : [externals.oxidePortal.address, var.plainWithdrawalExecutorFee, contracts.fpcFunder.address, var.owner, externals.withdrawalPriceFeed.address]
+  after = var.executorKind == "sky" ? [externals.oxidePortal, externals.withdrawalPriceFeed, externals.skyDai, externals.skyUsds, externals.skySUsds, externals.skyDaiUsds] : [externals.oxidePortal, externals.withdrawalPriceFeed, contracts.fpcFunder]
 }
 
 resource "check" "plainWithdrawalExecutorState" {
   target = contracts.plainWithdrawalExecutor
   PORTAL = externals.oxidePortal.address
   ASSET = var.executorKind == "sky" ? externals.skyDai.address : externals.underlying.address
+}
+
+resource "check" "plainWithdrawalExecutorFee" {
+  enabled = var.executorKind == "plain"
+  target = contracts.plainWithdrawalExecutor
+  FEE = var.plainWithdrawalExecutorFee
+  BENEFICIARY = contracts.fpcFunder.address
 }

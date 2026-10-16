@@ -4,7 +4,7 @@ import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
-import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
+import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 import { chunkRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
 
@@ -26,10 +26,13 @@ function finalizationData(userPayload: Buffer): WithdrawalFinalizationData {
 describe('buildRecoveryChunkCapsules', () => {
   it('puts the chunks of each withdrawal in its own capsule array', async () => {
     const token = await AztecAddress.random();
-    const large = finalizationData(Buffer.alloc(700, 1));
-    const small = finalizationData(
-      encodePlainWithdrawalPayload({ recipient: EthAddress.fromNumber(5), relayerTip: 3n }),
-    );
+    const large = { finalizationData: finalizationData(Buffer.alloc(700, 1)), memo: Buffer.alloc(0) };
+    const small = {
+      finalizationData: finalizationData(
+        encodePlainWithdrawalPayload({ recipient: EthAddress.fromNumber(5), relayerTip: 3n }),
+      ),
+      memo: Buffer.from('memo'),
+    };
     expect(chunkRecoveryData(large).length).toBeGreaterThan(1);
 
     const capsules = await buildRecoveryChunkCapsules(token, [large, small]);

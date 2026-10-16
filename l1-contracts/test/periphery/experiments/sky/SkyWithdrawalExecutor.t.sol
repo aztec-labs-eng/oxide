@@ -20,7 +20,7 @@ import {ReenteringSUsds} from "@test/periphery/experiments/sky/mocks/ReenteringS
 contract SkyWithdrawalExecutorTest is SkyTestBase {
   IExecutor.Flow internal constant WITHDRAWAL = IExecutor.Flow.Withdrawal;
 
-  bytes internal constant NO_RELAYER = abi.encode(address(0));
+  bytes internal constant NO_RELAYER = abi.encodePacked(address(0));
 
   event SharesSettlement(IExecutor.Flow indexed flow, address indexed recipient, uint256 shares);
 
@@ -68,7 +68,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     assertGt(subsidy, 0, "the subsidy is configured");
 
     vm.prank(RELAYER);
-    sUsdsPortal.withdraw(_skyWithdrawArgs(shares, abi.encode(RECIPIENT, tip), abi.encode(RELAYER)));
+    sUsdsPortal.withdraw(_skyWithdrawArgs(shares, abi.encode(RECIPIENT, tip), abi.encodePacked(RELAYER)));
 
     assertEq(dai.balanceOf(RELAYER), tip + subsidy, "the tip and the subsidy are paid in dai");
     assertEq(dai.balanceOf(RECIPIENT), 125e18 - tip, "the rest is paid in dai at the share price");
@@ -82,7 +82,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     vm.expectCall(address(skySubsidy), abi.encodeCall(PlainWithdrawalSubsidy.paySubsidy, (WITHDRAWAL, RELAYER)), 1);
 
     vm.prank(RELAYER);
-    sUsdsPortal.withdraw(_skyWithdrawArgs(10e18, abi.encode(RECIPIENT, 0), abi.encode(RELAYER)));
+    sUsdsPortal.withdraw(_skyWithdrawArgs(10e18, abi.encode(RECIPIENT, 0), abi.encodePacked(RELAYER)));
   }
 
   function test_GivenNoTipRecipient_WhenReleased_ThenNoSubsidyIsClaimed() external {
@@ -98,7 +98,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     _mintShares(address(skyExecutor), 10e18);
     vm.prank(address(sUsdsPortal));
     vm.expectRevert(SkyErrors.SkyWithdrawalExecutor__RelayerTipExceedsAmount.selector);
-    skyExecutor.execute(WITHDRAWAL, 10e18, abi.encode(RECIPIENT, 10e18 + 1), abi.encode(RELAYER));
+    skyExecutor.execute(WITHDRAWAL, 10e18, abi.encode(RECIPIENT, 10e18 + 1), abi.encodePacked(RELAYER));
   }
 
   function test_GivenATipEqualToTheShareAmount_WhenReleased_ThenTheTipIsPayable() external {
@@ -107,7 +107,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     _fundSUsdsPortal(shares);
 
     vm.prank(RELAYER);
-    sUsdsPortal.withdraw(_skyWithdrawArgs(shares, abi.encode(RECIPIENT, shares), abi.encode(RELAYER)));
+    sUsdsPortal.withdraw(_skyWithdrawArgs(shares, abi.encode(RECIPIENT, shares), abi.encodePacked(RELAYER)));
 
     assertEq(dai.balanceOf(RELAYER), shares, "a tip the app accepted in shares is payable in dai");
     assertEq(dai.balanceOf(RECIPIENT), 0.1e18, "the recipient gets what the share price adds");
@@ -147,14 +147,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
   function test_GivenARelayerPayloadThatNamesASubsidy_WhenExecuted_ThenReverts() external {
     vm.prank(address(sUsdsPortal));
     vm.expectRevert(SkyErrors.SkyWithdrawalExecutor__InvalidRelayerPayload.selector);
-    skyExecutor.execute(WITHDRAWAL, 0, abi.encode(RECIPIENT, 0), abi.encode(RELAYER, address(skySubsidy)));
-  }
-
-  function test_GivenDirtyRelayerPadding_WhenExecuted_ThenReverts() external {
-    bytes memory relayerPayload = abi.encode(bytes32(uint256(uint160(RELAYER)) | (uint256(1) << 160)));
-    vm.prank(address(sUsdsPortal));
-    vm.expectRevert(SkyErrors.SkyWithdrawalExecutor__InvalidRelayerPayload.selector);
-    skyExecutor.execute(WITHDRAWAL, 0, abi.encode(RECIPIENT, 0), relayerPayload);
+    skyExecutor.execute(WITHDRAWAL, 0, abi.encode(RECIPIENT, 0), abi.encodePacked(RELAYER, address(skySubsidy)));
   }
 
   function test_GivenAZeroRecipient_WhenExecuted_ThenReverts() external {
@@ -165,7 +158,8 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
 
   function test_GivenABrokenConverter_WhenReleased_ThenTheWholeWithdrawRevertsAndStaysUnspent() external {
     _fundSUsdsPortal(10e18);
-    IOxidePortal.WithdrawArgs memory args = _skyWithdrawArgs(10e18, abi.encode(RECIPIENT, 1e18), abi.encode(RELAYER));
+    IOxidePortal.WithdrawArgs memory args =
+      _skyWithdrawArgs(10e18, abi.encode(RECIPIENT, 1e18), abi.encodePacked(RELAYER));
     converter.setBroken(true);
 
     vm.prank(RELAYER);
@@ -197,7 +191,8 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     uint256 shares = 100e18;
     _fundSUsdsPortal(shares);
     converter.setBroken(true);
-    IOxidePortal.WithdrawArgs memory args = _skyWithdrawArgs(shares, abi.encode(RECIPIENT, 5e18), abi.encode(RELAYER));
+    IOxidePortal.WithdrawArgs memory args =
+      _skyWithdrawArgs(shares, abi.encode(RECIPIENT, 5e18), abi.encodePacked(RELAYER));
 
     vm.expectCall(address(skySubsidy), abi.encodeWithSelector(PlainWithdrawalSubsidy.paySubsidy.selector), 0);
     vm.expectEmit(true, true, false, true, address(skyExecutor));
@@ -280,7 +275,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
 
   function test_GivenAWithdrawal_ThenTheReleaseGasIsMeasured() external {
     bytes memory userPayload = abi.encode(RECIPIENT, uint256(1e18));
-    bytes memory relayerPayload = abi.encode(RELAYER);
+    bytes memory relayerPayload = abi.encodePacked(RELAYER);
 
     dai.mint(address(portal), 30e18);
     _fundSUsdsPortal(30e18);
@@ -312,7 +307,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     frozenNotesRefundVerifier.setAcceptAll(true);
     IOxidePortal.RefundFrozenNotesArgs memory args =
       _frozenNotesRefundArgs(sUsdsPortal, address(skyExecutor), 10e18, abi.encode(RECIPIENT, 1e18));
-    args.relayerPayload = abi.encode(RELAYER);
+    args.relayerPayload = abi.encodePacked(RELAYER);
     uint256 subsidy = skySubsidy.quoteSubsidy(IExecutor.Flow.FrozenNotesRefund);
     assertGt(subsidy, 0, "the subsidy is configured");
     uint256 subsidyBalance = dai.balanceOf(address(skySubsidy));
@@ -333,7 +328,8 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     external
   {
     _fundSUsdsPortal(10e18);
-    IOxidePortal.WithdrawArgs memory args = _skyWithdrawArgs(10e18, abi.encode(RECIPIENT, 1e18), abi.encode(RELAYER));
+    IOxidePortal.WithdrawArgs memory args =
+      _skyWithdrawArgs(10e18, abi.encode(RECIPIENT, 1e18), abi.encodePacked(RELAYER));
     rollup.setCheckpoint(DEFAULT_CHECKPOINT_NUMBER + 1, bytes32(uint256(0xA12)), 3);
     rollup.setProvenCheckpointNumber(DEFAULT_CHECKPOINT_NUMBER + 1);
     _freezePortal(sUsdsPortal);
@@ -356,10 +352,12 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
   }
 
   function test_GivenAWithdrawalForAnotherExecutor_WhenWithdrawnInShares_ThenReverts() external {
-    PlainWithdrawalExecutor sharesExecutor = new PlainWithdrawalExecutor(address(sUsdsPortal), OWNER, ethUsdFeed);
+    PlainWithdrawalExecutor sharesExecutor =
+      new PlainWithdrawalExecutor(address(sUsdsPortal), 0, address(0), OWNER, ethUsdFeed);
     _fundSUsdsPortal(10e18);
-    IOxidePortal.WithdrawArgs memory other =
-      _withdrawArgs(sUsdsPortal, address(sharesExecutor), 10e18, abi.encode(RECIPIENT, 1e18), abi.encode(RELAYER));
+    IOxidePortal.WithdrawArgs memory other = _withdrawArgs(
+      sUsdsPortal, address(sharesExecutor), 10e18, abi.encode(RECIPIENT, 1e18), abi.encodePacked(RELAYER)
+    );
 
     vm.prank(RECIPIENT);
     vm.expectRevert(SkyErrors.SkyWithdrawalExecutor__NotThisExecutor.selector);

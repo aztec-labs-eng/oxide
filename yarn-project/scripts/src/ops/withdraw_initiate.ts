@@ -2,7 +2,10 @@ import { EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { setupContext } from '@oxide/deploy-lib/setup.js';
-import { buildPlainWithdrawal } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
+import {
+  buildPlainWithdrawal,
+  readPlainWithdrawalFee,
+} from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
 import * as ops from '@oxide/oxide-client/l2_operations.js';
 
 import { writeFile } from 'node:fs/promises';
@@ -48,8 +51,11 @@ async function main() {
   });
   await syncDeposits(ctx, fromAlias);
   const { accounts, wallet, node, teeSigner, l2Token } = ctx;
-  await assertPlainWithdrawalExecutorBinding(ctx.l1Client, deployment);
-  await assertPortalTakesNoFundingCut(ctx.l1Client, deployment);
+  const [, , withdrawalFee] = await Promise.all([
+    assertPlainWithdrawalExecutorBinding(ctx.l1Client, deployment),
+    assertPortalTakesNoFundingCut(ctx.l1Client, deployment),
+    readPlainWithdrawalFee(ctx.l1Client, deployment.executor),
+  ]);
   const from = accounts[fromAlias];
 
   console.log(`Initiating withdraw of ${amount} from ${fromAlias} → L1 ${l1Recipient.toString()}`);
@@ -63,7 +69,7 @@ async function main() {
     operations: [
       buildPlainWithdrawal({
         from: from.address,
-        executor: deployment.executor,
+        executor: { address: deployment.executor, fee: withdrawalFee },
         recipient: l1Recipient,
         relayerTip: 0n,
         amount,

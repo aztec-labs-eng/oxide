@@ -8,11 +8,15 @@ import { PlainWithdrawalExecutorAbi, PlainWithdrawalExecutorBytecode } from '../
 export async function deployPlainWithdrawalExecutor(
   client: ExtendedViemWalletClient,
   portal: EthAddress,
+  fee: bigint,
+  feeBeneficiary: EthAddress,
   subsidyOwner: EthAddress,
   priceFeed: EthAddress,
 ): Promise<{ executor: EthAddress; withdrawalSubsidy: EthAddress }> {
   const { address } = await deployL1Contract(client, PlainWithdrawalExecutorAbi, PlainWithdrawalExecutorBytecode, [
     portal.toString(),
+    fee,
+    feeBeneficiary.toString(),
     subsidyOwner.toString(),
     priceFeed.toString(),
   ]);

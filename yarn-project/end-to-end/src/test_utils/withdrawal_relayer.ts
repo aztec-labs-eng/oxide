@@ -53,7 +53,6 @@ export async function startWithdrawalRelayer(
 ): Promise<WithdrawalRelayer> {
   const relayerPrivateKey = getL1PrivateKey(9);
   const executor = await deployOperationExecutor(rollupSetup.context.deployL1ContractsValues.l1Client);
-  // The relayer rebuilds the payloads itself, so it settles only withdrawals through the executor it knows.
   const deploymentOf = (deploymentPortal: Portal, deploymentBroadcaster: BroadcasterContract, label: string) =>
     relayerDeploymentFor(deploymentPortal, rollupSetup, {
       label,

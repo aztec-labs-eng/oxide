@@ -86,7 +86,7 @@ contract SkyEscrowTest is SkyTestBase {
     dai.mint(address(portal), amount);
 
     vm.prank(RELAYER);
-    portal.withdraw(_daiWithdrawArgs(amount, abi.encode(escrow, releaseTip), abi.encode(RELAYER)));
+    portal.withdraw(_daiWithdrawArgs(amount, abi.encode(escrow, releaseTip), abi.encodePacked(RELAYER)));
 
     uint256 escrowed = amount - releaseTip;
     assertEq(dai.balanceOf(escrow), escrowed, "the release pays the escrow in dai");
@@ -118,7 +118,7 @@ contract SkyEscrowTest is SkyTestBase {
     _fundSUsdsPortal(shares);
 
     vm.prank(RELAYER);
-    sUsdsPortal.withdraw(_skyWithdrawArgs(shares, abi.encode(escrow, releaseTip), abi.encode(RELAYER)));
+    sUsdsPortal.withdraw(_skyWithdrawArgs(shares, abi.encode(escrow, releaseTip), abi.encodePacked(RELAYER)));
 
     uint256 escrowed = 100e18 - releaseTip;
     assertEq(dai.balanceOf(escrow), escrowed, "the Sky executor pays the escrow in dai");
@@ -332,7 +332,7 @@ contract SkyEscrowTest is SkyTestBase {
 
     _fundSUsdsPortal(10e18);
     IOxidePortal.WithdrawArgs memory withdrawal =
-      _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encode(address(0)));
+      _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encodePacked(address(0)));
     vm.expectRevert(EscrowBase.EscrowBase__InvalidSignature.selector);
     escrow.withdrawInShares(withdrawal, RECOVERY_SALT, escrowOwner, signature, REQUEST_NONCE, deadline);
   }
@@ -364,7 +364,7 @@ contract SkyEscrowTest is SkyTestBase {
     SkyEscrow escrow = SkyEscrow(escrowFactory.deploy(args));
     _fundSUsdsPortal(10e18);
     IOxidePortal.WithdrawArgs memory withdrawal =
-      _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encode(address(0)));
+      _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encodePacked(address(0)));
     uint256 deadline = block.timestamp + 1 hours;
     bytes memory signature =
       _eoaSign(OWNER_KEY, _recoverERC20Digest(address(escrow), target, address(sUsds), REQUEST_NONCE, deadline));
@@ -377,7 +377,7 @@ contract SkyEscrowTest is SkyTestBase {
     SkyEscrow escrow = SkyEscrow(escrowFactory.deploy(_args(1)));
     _fundSUsdsPortal(10e18);
     IOxidePortal.WithdrawArgs memory withdrawal =
-      _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encode(address(0)));
+      _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encodePacked(address(0)));
     uint256 deadline = block.timestamp + 1 hours;
     bytes memory signature =
       _eoaSign(OWNER_KEY, escrow.withdrawInSharesDigest(keccak256("another"), REQUEST_NONCE, deadline));
@@ -393,7 +393,7 @@ contract SkyEscrowTest is SkyTestBase {
     uint256 shares = 80e18;
     _fundSUsdsPortal(shares);
     IOxidePortal.WithdrawArgs memory withdrawal =
-      _skyWithdrawArgs(shares, abi.encode(address(escrow), 1e18), abi.encode(RELAYER));
+      _skyWithdrawArgs(shares, abi.encode(address(escrow), 1e18), abi.encodePacked(RELAYER));
 
     converter.setBroken(true);
     vm.expectRevert(MockDaiUsds.MockDaiUsds__Paused.selector);
@@ -552,7 +552,7 @@ contract SkyEscrowTest is SkyTestBase {
     SkyEscrow escrow = SkyEscrow(escrowFactory.deploy(args));
     _fundSUsdsPortal(10e18);
     IOxidePortal.WithdrawArgs memory withdrawal =
-      _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encode(address(0)));
+      _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encodePacked(address(0)));
     converter.setBroken(true);
     uint256 deadline = block.timestamp + 1 hours;
     bytes memory signature =
@@ -573,7 +573,7 @@ contract SkyEscrowTest is SkyTestBase {
     SkyEscrow escrow = SkyEscrow(escrowFactory.deploy(args));
     _fundSUsdsPortal(10e18);
     IOxidePortal.WithdrawArgs memory withdrawal =
-      _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encode(address(0)));
+      _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encodePacked(address(0)));
     uint256 deadline = block.timestamp + 1 hours;
     bytes memory signature =
       _rawSign(0x5162, escrow.withdrawInSharesDigest(withdrawal.withdrawalId, REQUEST_NONCE, deadline));
@@ -723,7 +723,7 @@ contract SkyEscrowTest is SkyTestBase {
     escrow = _deployFunded(_args(1), 10e18);
     vm.deal(address(escrow), 1 ether);
     _fundSUsdsPortal(10e18);
-    withdrawal = _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encode(address(0)));
+    withdrawal = _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encodePacked(address(0)));
     deadline = block.timestamp + 1 hours;
   }
 

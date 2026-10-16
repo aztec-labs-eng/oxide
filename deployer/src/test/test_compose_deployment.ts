@@ -361,8 +361,9 @@ test('a schema 4 entry reads as one bridge', () => {
 
 test('a Sky bridge publishes the pinned DAI as its token and sUSDS as its underlying', () => {
   const pin = (digit: string) => ({ address: hex(digit, 40), codeHash: hex(digit, 64) });
+  const { withdrawalFee: _fee, ...skySeed } = seed;
   const { store, request } = fixture({
-    ...seed,
+    ...skySeed,
     withdrawalExecutor: {
       kind: 'sky',
       dai: pin('D'),

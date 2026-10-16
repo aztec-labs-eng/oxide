@@ -125,7 +125,7 @@ describe('e2e_frozen_notes_refund', () => {
       chain: snapshot,
       signer: opts.signer ?? portal.signer,
       archive,
-      executor: portal.plainWithdrawalExecutorAddress,
+      executor: portal.plainWithdrawalExecutor.address,
       userPayloadHash: getUserPayloadHash(plainExecutorCall(portal, l1Recipient).userPayload),
       notes,
       resolveSpendMetadata,

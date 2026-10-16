@@ -27,12 +27,8 @@ import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import type { NullificationEffectData } from '@oxide/oxide-client/token_operations_collector.js';
 import { type VerifiedWithdrawalInTx, verifyWithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
 import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
-import {
-  buildPlainExecutorCall,
-  decodePlainRelayerPayload,
-  decodePlainWithdrawalPayload,
-  encodePlainRelayerPayload,
-} from '@oxide/oxide-lib/plain_withdrawal.js';
+import { decodeExecutorRelayerPayload, encodeExecutorRelayerPayload } from '@oxide/oxide-lib/executor.js';
+import { buildPlainExecutorCall, decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 import { toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/refund-proof/frozen_notes_refund/types.js';
 import { captureSnapshot } from '@oxide/snapshot-service/capture.js';
@@ -203,7 +199,7 @@ export class SourceRunner {
         portal: lower(portal.portal.address.toString()),
         underlying: lower(portal.token.address),
         l2Token: bytes32(portal.contract.address),
-        plainWithdrawalExecutor: lower(portal.plainWithdrawalExecutorAddress.toString()),
+        plainWithdrawalExecutor: lower(portal.plainWithdrawalExecutor.address.toString()),
       });
     }
     return {
@@ -506,7 +502,7 @@ export class SourceRunner {
     }
     const { portal } = scenario;
     const executorCall = buildPlainExecutorCall({
-      executor: portal.plainWithdrawalExecutorAddress,
+      executor: portal.plainWithdrawalExecutor.address,
       recipient: EthAddress.fromString(recipient),
       relayerTip: BigInt(relayerTip),
       tipRecipient: EthAddress.fromString(tipRecipient),
@@ -586,7 +582,7 @@ export class SourceRunner {
         const calldata = await buildWithdrawalFinalizationCalldata(ctx, {
           withdrawal: found.withdrawal,
           archiveRoot: await portal.portal.getFreezeArchive(),
-          relayerPayload: encodePlainRelayerPayload({
+          relayerPayload: encodeExecutorRelayerPayload({
             tipRecipient: EthAddress.fromString(tipRecipient),
           }),
         });
@@ -686,12 +682,12 @@ export class SourceRunner {
     }
     const [refund] = args as unknown as [{ executor: Hex; userPayload: Hex; relayerPayload: Hex; amount: bigint }];
     const executor = EthAddress.fromString(refund.executor);
-    if (!executor.equals(scenario.portal.plainWithdrawalExecutorAddress)) {
+    if (!executor.equals(scenario.portal.plainWithdrawalExecutor.address)) {
       throw new Error(`Scenario ${scenario.id} routes to executor ${executor}, not the plain withdrawal executor`);
     }
     const toBuffer = (hex: Hex) => Buffer.from(hex.slice(2), 'hex');
     const { recipient, relayerTip } = decodePlainWithdrawalPayload(toBuffer(refund.userPayload));
-    const { tipRecipient } = decodePlainRelayerPayload(toBuffer(refund.relayerPayload));
+    const { tipRecipient } = decodeExecutorRelayerPayload(toBuffer(refund.relayerPayload));
     return {
       recovery: scenario.recovery,
       amount: String(refund.amount),

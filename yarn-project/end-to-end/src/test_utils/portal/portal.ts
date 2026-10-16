@@ -19,21 +19,20 @@ import { type OxidePortalContract, type TeeRegistryContract, TestERC20Abi } from
 import type { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
-import { buildPlainWithdrawal } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
+import {
+  type WithdrawalExecutor,
+  buildPlainWithdrawal,
+} from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 import { registerOxideToken } from '@oxide/oxide-client/token.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
-import type { VerifiedWithdrawalInTx, WithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
-import { recoverWithdrawals } from '@oxide/oxide-client/withdrawal_recovery.js';
+import type { WithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
+import { type RecoveredWithdrawal, recoverWithdrawals } from '@oxide/oxide-client/withdrawal_recovery.js';
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
-import {
-  type PlainExecutorCall,
-  buildPlainExecutorCall,
-  decodePlainWithdrawalPayload,
-  encodePlainRelayerPayload,
-} from '@oxide/oxide-lib/plain_withdrawal.js';
+import { type ExecutorCall, encodeExecutorRelayerPayload } from '@oxide/oxide-lib/executor.js';
+import { buildPlainExecutorCall, decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 import type { OxideTokenImmutables } from '@oxide/oxide-lib/token_immutables.js';
 import type { EnclaveIdentity, PortalDomain } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
@@ -96,7 +95,7 @@ export class Portal {
   readonly depositSubsidyAddress: EthAddress;
   readonly withdrawalSubsidyAddress: EthAddress;
   readonly proverSubsidyAddress: EthAddress;
-  readonly plainWithdrawalExecutorAddress: EthAddress;
+  readonly plainWithdrawalExecutor: WithdrawalExecutor;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   readonly resolveSpendMetadata: SpendMetadataResolver;
   /**
@@ -129,7 +128,7 @@ export class Portal {
     this.depositSubsidyAddress = l1Contracts.depositSubsidyAddress;
     this.withdrawalSubsidyAddress = l1Contracts.withdrawalSubsidyAddress;
     this.proverSubsidyAddress = l1Contracts.proverSubsidyAddress;
-    this.plainWithdrawalExecutorAddress = l1Contracts.plainWithdrawalExecutorAddress;
+    this.plainWithdrawalExecutor = l1Contracts.plainWithdrawalExecutor;
     this.token = l1Contracts.token;
     this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.fundedAccounts);
   }
@@ -225,7 +224,7 @@ export class Portal {
     this.pendingOperations.push(
       buildPlainWithdrawal({
         from,
-        executor: this.plainWithdrawalExecutorAddress,
+        executor: this.plainWithdrawalExecutor,
         recipient: l1Recipient,
         relayerTip,
         amount,
@@ -302,7 +301,7 @@ export class Portal {
   }
 
   /** Restore `owner` into a fresh PXE and reconstruct its withdrawals of one tx. */
-  async recoverWithdrawals(owner: AztecAddress, txHash: TxHash): Promise<VerifiedWithdrawalInTx[]> {
+  async recoverWithdrawals(owner: AztecAddress, txHash: TxHash): Promise<RecoveredWithdrawal[]> {
     const { aztecNode } = this.rollupSetup.context;
     const wallet = await TestWallet.create(aztecNode, {
       dataDirectory: path.join(tmpdir(), `oxide-recovery-${randomBytes(8).toString('hex')}`),
@@ -338,7 +337,7 @@ export class Portal {
         await this.rollupSetup.context.aztecNode.getTxReceipt(withdrawal.txHash),
       ));
     const { relayerTip } = decodePlainWithdrawalPayload(withdrawal.finalizationData.userPayload);
-    const relayerPayload = encodePlainRelayerPayload({
+    const relayerPayload = encodeExecutorRelayerPayload({
       tipRecipient:
         relayerTip === 0n
           ? EthAddress.ZERO
@@ -459,7 +458,7 @@ export class Portal {
     l1Recipient: EthAddress;
     processorTip?: bigint;
     tipRecipient?: EthAddress;
-  }): PlainExecutorCall {
+  }): ExecutorCall {
     return plainExecutorCall(this, args.l1Recipient, {
       relayerTip: args.processorTip,
       tipRecipient: args.tipRecipient,
@@ -556,11 +555,11 @@ export function plainExecutorCall(
   portal: Portal,
   l1Recipient: EthAddress,
   opts: { relayerTip?: bigint; tipRecipient?: EthAddress } = {},
-): PlainExecutorCall {
+): ExecutorCall {
   const relayerTip = opts.relayerTip ?? 0n;
   const tipRecipient = opts.tipRecipient ?? (relayerTip > 0n ? portal.l1Account() : EthAddress.ZERO);
   return buildPlainExecutorCall({
-    executor: portal.plainWithdrawalExecutorAddress,
+    executor: portal.plainWithdrawalExecutor.address,
     recipient: l1Recipient,
     relayerTip,
     tipRecipient,

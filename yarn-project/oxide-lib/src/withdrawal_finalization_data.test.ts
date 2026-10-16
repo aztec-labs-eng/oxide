@@ -3,7 +3,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { encodePlainWithdrawalPayload } from './plain_withdrawal.js';
+import { encodePlainWithdrawalPayload } from './plain_withdrawal_executor.js';
 import {
   type WithdrawalFinalizationData,
   decodeFinalizationData,

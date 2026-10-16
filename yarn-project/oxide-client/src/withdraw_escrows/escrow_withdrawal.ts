@@ -6,13 +6,13 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { THREE_POOL_SWAP_MAX_SLIPPAGE_BPS } from '@oxide/l1-contracts/deposit_tokens.js';
 import { predictEscrowAddressLocally } from '@oxide/l1-contracts/escrow.js';
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { plainWithdrawalExecutorAmount } from '@oxide/oxide-lib/plain_withdrawal.js';
+import { plainWithdrawalNetAmount } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
 import type { Hex } from 'viem';
 
 import { type L1OperationBroadcaster, broadcastL1Operation } from '../broadcaster_calls.js';
-import { buildPlainWithdrawal } from '../executors/plain_withdrawal_executor.js';
+import { type WithdrawalExecutor, buildPlainWithdrawal } from '../executors/plain_withdrawal_executor.js';
 import type { WithdrawOperation } from '../l2_operations.js';
 
 /** What every withdrawal into a counterfactual escrow needs. */
@@ -20,8 +20,11 @@ export interface EscrowWithdrawalArgs {
   broadcaster: L1OperationBroadcaster;
   dai: EthAddress;
   from: AztecAddress;
-  /** PlainWithdrawalExecutor the withdrawal settles into. It pays the tip and forwards the rest to the escrow. */
-  plainWithdrawalExecutor: EthAddress;
+  /**
+   * PlainWithdrawalExecutor the withdrawal settles into. It pays the fee and the tip, and forwards the rest to the
+   * escrow.
+   */
+  plainWithdrawalExecutor: WithdrawalExecutor;
   amount: bigint;
   /** DAI the executor pays the relayer that finalizes the withdrawal on L1. */
   withdrawalRelayerTip: bigint;
@@ -70,18 +73,18 @@ type EscrowDeployment<TEscrowArgs> = {
 
 export type EscrowFundingArgs = Pick<
   EscrowWithdrawalArgs,
-  'amount' | 'withdrawalRelayerTip' | 'proverTip' | 'relayerTip'
+  'amount' | 'withdrawalRelayerTip' | 'proverTip' | 'relayerTip' | 'plainWithdrawalExecutor'
 >;
 
 /** The DAI the withdrawal leaves at the escrow. Throws if `relayerTip` is not below it. */
 export function checkedEscrowFunding(args: EscrowFundingArgs): bigint {
   // The factory only executes above the tip, so a tip at or above the funding would leave the operation deferring.
-  const executorAmount = plainWithdrawalExecutorAmount(args.amount, args.proverTip);
-  const funding = executorAmount - args.withdrawalRelayerTip;
+  const netAmount = plainWithdrawalNetAmount(args.amount, args.proverTip, args.plainWithdrawalExecutor.fee);
+  const funding = netAmount - args.withdrawalRelayerTip;
   if (args.relayerTip >= funding) {
     throw new Error(
       `relayerTip (${args.relayerTip}) must be below the escrow funding of ` +
-        `amount - proverTip - withdrawalRelayerTip (${funding})`,
+        `amount - proverTip - withdrawalFee - withdrawalRelayerTip (${funding})`,
     );
   }
   return funding;

@@ -87,10 +87,18 @@ describe('resolveDeploymentEnvManifest', () => {
     expect(publicConfig.enclaveUrl).toBe(ENCLAVE_URL);
     expect(publicConfig.broadcaster.toString()).toBe(BROADCASTER);
     expect(publicConfig.proverSubsidy.toString()).toBe(PROVER_SUBSIDY);
-    expect(publicConfig.plainWithdrawalExecutor.toString()).toBe(PLAIN_WITHDRAWAL_EXECUTOR);
     expect(publicConfig.operationExecutor.toString()).toBe(OPERATION_EXECUTOR);
     expect(publicConfig.fpcFunder.toString()).toBe(FPC_FUNDER);
   });
+
+  it.each([undefined, 'not an address'])(
+    'does not require or interpret withdrawal executor addresses (%s)',
+    async executor => {
+      const result = await resolve(document(entry({ plainWithdrawalExecutor: executor })));
+      expect(result.current.publicConfig.portal.toString()).toBe(PORTAL);
+      expect(result.current.publicConfig).not.toHaveProperty('plainWithdrawalExecutor');
+    },
+  );
 
   it('throws when the pinned portal is absent, listing the available deployments', async () => {
     await expect(resolve(document(entry()), OTHER_PORTAL)).rejects.toThrow(

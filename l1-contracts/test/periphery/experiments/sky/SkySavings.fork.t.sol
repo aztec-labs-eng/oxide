@@ -64,7 +64,7 @@ contract SkySavingsForkTest is MainnetForkFixture, SkyHelpers {
     daiPortal = _newPortal(address(DAI), L2_TOKEN);
     sUsdsPortal = _newPortal(address(SUSDS), SUSDS_L2_TOKEN);
 
-    daiExecutor = new PlainWithdrawalExecutor(address(daiPortal), OWNER, ethUsdFeed);
+    daiExecutor = new PlainWithdrawalExecutor(address(daiPortal), 0, address(0), OWNER, ethUsdFeed);
     skyExecutor = new SkyWithdrawalExecutor(sUsdsPortal, _route(), OWNER, ethUsdFeed);
     escrowFactory = new SkyEscrowFactory(_route(), daiPortal, sUsdsPortal, skyExecutor);
   }
@@ -85,7 +85,7 @@ contract SkySavingsForkTest is MainnetForkFixture, SkyHelpers {
     uint256 shares = _acquireShares(address(sUsdsPortal), 1000e18);
     uint256 assets = SUSDS.previewRedeem(shares);
     IOxidePortal.WithdrawArgs memory args = _withdrawArgs(
-      sUsdsPortal, address(skyExecutor), shares, abi.encode(PAYOUT_RECIPIENT, RELEASE_TIP), abi.encode(RELAYER)
+      sUsdsPortal, address(skyExecutor), shares, abi.encode(PAYOUT_RECIPIENT, RELEASE_TIP), abi.encodePacked(RELAYER)
     );
 
     vm.prank(RELAYER);
@@ -106,8 +106,9 @@ contract SkySavingsForkTest is MainnetForkFixture, SkyHelpers {
     uint256 amount = 1000e18;
     deal(address(DAI), address(daiPortal), amount);
 
-    IOxidePortal.WithdrawArgs memory release =
-      _withdrawArgs(daiPortal, address(daiExecutor), amount, abi.encode(escrow, RELEASE_TIP), abi.encode(RELAYER));
+    IOxidePortal.WithdrawArgs memory release = _withdrawArgs(
+      daiPortal, address(daiExecutor), amount, abi.encode(escrow, RELEASE_TIP), abi.encodePacked(RELAYER)
+    );
     vm.prank(RELAYER);
     uint256 before = gasleft();
     daiPortal.withdraw(release);
@@ -136,8 +137,9 @@ contract SkySavingsForkTest is MainnetForkFixture, SkyHelpers {
     uint256 shares = _acquireShares(address(sUsdsPortal), 1000e18);
     uint256 assets = SUSDS.previewRedeem(shares);
 
-    IOxidePortal.WithdrawArgs memory release =
-      _withdrawArgs(sUsdsPortal, address(skyExecutor), shares, abi.encode(escrow, RELEASE_TIP), abi.encode(RELAYER));
+    IOxidePortal.WithdrawArgs memory release = _withdrawArgs(
+      sUsdsPortal, address(skyExecutor), shares, abi.encode(escrow, RELEASE_TIP), abi.encodePacked(RELAYER)
+    );
     vm.prank(RELAYER);
     uint256 before = gasleft();
     sUsdsPortal.withdraw(release);

@@ -381,7 +381,7 @@ When processing a withdrawal, the L1 portal performs four checks:
 
 All must pass. The portal then transfers `amount - proverTip` to the `executor` and calls it with both payloads. The `proverTip` stays in the portal's escrow for the prover whose proof first made the message consumable.
 
-The portal pays no recipient and no relayer fee itself. The executor does both, from the amount it receives, as the user payload tells it to. For the payload layout the plain executor uses, see [withdraw_and_execute.md](./withdraw_and_execute.md).
+The portal pays no recipient, relayer tip or withdrawal fee itself. The executor pays them from the amount it receives. For the plain executor's payload layout, see [withdraw_and_execute.md](./withdraw_and_execute.md). For the withdrawal fee, see [fpc_funding.md](./fpc_funding.md#withdrawal-fee).
 
 ## Forced Rollup Migration
 

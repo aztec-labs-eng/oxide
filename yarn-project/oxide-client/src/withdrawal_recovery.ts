@@ -5,7 +5,7 @@ import type { EventMetadataDefinition } from '@aztec-labs/stdlib/abi';
 import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
-import { assembleRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
+import { type WithdrawalRecoveryData, assembleRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
 
 import type { ChainDataSource } from './chain_data_source.js';
 import { type VerifiedWithdrawalInTx, verifyWithdrawalInTx } from './withdrawal_in_tx.js';
@@ -15,9 +15,15 @@ export interface WithdrawalRecoveryFailure {
   reason: string;
 }
 
+/**
+ * A withdrawal from its recovery data. Its finalization data matches a withdrawal message that the tx attested and
+ * sent. Its memo has nothing to match: the token emits it as the tx sender gave it.
+ */
+export type RecoveredWithdrawal = VerifiedWithdrawalInTx & Pick<WithdrawalRecoveryData, 'memo'>;
+
 export interface WithdrawalRecoveryResult {
   /** The withdrawals that the recovery data gives, each verified against its transaction. */
-  withdrawals: VerifiedWithdrawalInTx[];
+  withdrawals: RecoveredWithdrawal[];
   /** Transactions whose recovery data could not be reconstructed or did not match the transaction. */
   failures: WithdrawalRecoveryFailure[];
 }
@@ -64,20 +70,20 @@ async function recoverWithdrawalsInTx(
   args: { chain: Pick<ChainDataSource, 'getTxEffect'>; portal: PortalDomain },
   txHash: TxHash,
   events: WithdrawalRecoveryChunkEvent[],
-): Promise<VerifiedWithdrawalInTx[]> {
+): Promise<RecoveredWithdrawal[]> {
   const assembled = assembleRecoveryData(events.map(({ event }) => event.fields.map(value => new Fr(value))));
   const effect = (await args.chain.getTxEffect(txHash))?.data;
   if (!effect) {
     throw new Error(`Tx effect not found for hash ${txHash}`);
   }
-  const recovered: VerifiedWithdrawalInTx[] = [];
-  for (const finalizationData of assembled) {
+  const recovered: RecoveredWithdrawal[] = [];
+  for (const { finalizationData, memo } of assembled) {
     const withdrawal = { txHash, finalizationData };
     const message = await verifyWithdrawalInTx(args.chain, args.portal, withdrawal, effect);
     if (recovered.some(other => other.withdrawalIndex === message.withdrawalIndex)) {
       continue;
     }
-    recovered.push({ ...withdrawal, ...message });
+    recovered.push({ ...withdrawal, ...message, memo });
   }
   return recovered;
 }

@@ -68,7 +68,7 @@ describe('delegated (authwit) operations', () => {
         .prebuiltOps(
           buildPlainWithdrawal({
             from: alice,
-            executor: portal.plainWithdrawalExecutorAddress,
+            executor: portal.plainWithdrawalExecutor,
             recipient: ALICE_L1_RECIPIENT,
             relayerTip: 0n,
             amount: WITHDRAW_AMOUNT,

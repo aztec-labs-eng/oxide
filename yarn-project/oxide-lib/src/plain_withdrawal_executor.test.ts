@@ -5,7 +5,8 @@ import {
   assertPlainWithdrawalTip,
   decodePlainWithdrawalPayload,
   encodePlainWithdrawalPayload,
-} from './plain_withdrawal.js';
+  plainWithdrawalNetAmount,
+} from './plain_withdrawal_executor.js';
 
 describe('plain withdrawal codec', () => {
   const recipient = EthAddress.fromString('0x0000000000000000000000000000000000000001');
@@ -49,14 +50,30 @@ describe('plain withdrawal codec', () => {
   });
 
   it('accepts a tip equal to the executor amount', () => {
-    expect(() => assertPlainWithdrawalTip(100n, 10n, 90n)).not.toThrow();
+    expect(() => assertPlainWithdrawalTip(100n, 10n, 90n, 0n)).not.toThrow();
   });
 
   it('rejects a tip above the executor amount', () => {
-    expect(() => assertPlainWithdrawalTip(100n, 10n, 91n)).toThrow(/exceeds/);
+    expect(() => assertPlainWithdrawalTip(100n, 10n, 91n, 0n)).toThrow(/exceeds/);
+  });
+
+  it('accepts a tip equal to the amount after the fee', () => {
+    expect(() => assertPlainWithdrawalTip(100n, 10n, 85n, 5n)).not.toThrow();
+  });
+
+  it('rejects a tip above the amount after the fee', () => {
+    expect(() => assertPlainWithdrawalTip(100n, 10n, 86n, 5n)).toThrow(/exceeds/);
   });
 
   it('rejects a prover tip above the amount', () => {
-    expect(() => assertPlainWithdrawalTip(10n, 11n, 0n)).toThrow(/prover tip/);
+    expect(() => assertPlainWithdrawalTip(10n, 11n, 0n, 0n)).toThrow(/prover tip/);
+  });
+
+  it('subtracts the fee from the executor amount', () => {
+    expect(plainWithdrawalNetAmount(100n, 10n, 5n)).toBe(85n);
+  });
+
+  it('caps the fee at the executor amount', () => {
+    expect(plainWithdrawalNetAmount(100n, 10n, 95n)).toBe(0n);
   });
 });

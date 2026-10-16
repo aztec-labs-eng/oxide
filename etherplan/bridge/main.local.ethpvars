@@ -26,7 +26,8 @@ portalCodeHash = "0x666666666666666666666666666666666666666666666666666666666666
 txAmountCap = "1000000000"
 rate = "1000000"
 globalLimit = "1000000000000"
+plainWithdrawalExecutorFee = "100000000000000000"
 fpcBeneficiary = "0x000000000000000000000000000000000000000000000000000000000000d00d"
 # deployer/src/test/test_withdrawal_executor_pins.ts computes these pins from the values above, with 18 decimals.
-withdrawalExecutorCodeHash = "0xfc85a099d551030eee89a94884fadf15c46bedb5fd547a321622746349b42782"
-withdrawalSubsidyCodeHash = "0xcb631ab1fcf53bccef2f1bb44e13bd0648b68d3d53bab11e568bc20518b45774"
+withdrawalExecutorCodeHash = "0xf6a43fd0c3d61aa5e7c8ac7aa707f3059f5e2ea290dcd96ce47e5e2cdda0c6b4"
+withdrawalSubsidyCodeHash = "0x46060dbb5e79efe0ca157eef9e661ca9bef2e7cfb9825230ffc11317a9f6916c"

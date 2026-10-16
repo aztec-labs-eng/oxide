@@ -23,7 +23,6 @@ export interface DeploymentEnvManifestPublicConfig {
   enclaveUrl: string;
   broadcaster: AztecAddress;
   proverSubsidy: EthAddress;
-  plainWithdrawalExecutor: EthAddress;
   operationExecutor: EthAddress;
   fpcFunder: EthAddress;
 }
@@ -76,7 +75,6 @@ interface RawDeployment {
   enclaveUrl?: unknown;
   l2Broadcaster?: unknown;
   proverSubsidy?: unknown;
-  plainWithdrawalExecutor?: unknown;
   operationExecutor?: unknown;
   fpcFunder?: unknown;
 }
@@ -197,7 +195,6 @@ function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment 
         enclaveUrl: field(entry, 'enclaveUrl', v => v),
         broadcaster: field(entry, 'l2Broadcaster', v => AztecAddress.fromStringUnsafe(v)),
         proverSubsidy: field(entry, 'proverSubsidy', v => EthAddress.fromString(v)),
-        plainWithdrawalExecutor: field(entry, 'plainWithdrawalExecutor', v => EthAddress.fromString(v)),
         operationExecutor: field(entry, 'operationExecutor', v => EthAddress.fromString(v)),
         fpcFunder: field(entry, 'fpcFunder', v => EthAddress.fromString(v)),
       },
@@ -316,7 +313,6 @@ const SERVED_FIELDS = [
   'enclaveUrl',
   'l2Broadcaster',
   'proverSubsidy',
-  'plainWithdrawalExecutor',
   'operationExecutor',
   'fpcFunder',
 ] as const satisfies readonly (keyof RawDeployment)[];

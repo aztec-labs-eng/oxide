@@ -18,6 +18,10 @@ const DEPOSIT_AMOUNT = 1_000n;
 // (Anvil's default account funded the deposits).
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 
+// The plain withdrawal executor pays this fee of every withdrawal to the beneficiary.
+const WITHDRAWAL_FEE = 10n;
+const FEE_BENEFICIARY = EthAddress.fromString(`0x${'fee'.padStart(40, '0')}`);
+
 // Interdependent cases sharing one portal, run in declaration order: each spends the notes the
 // previous one left behind. The frozen withdraw runs last because `freeze()` is terminal.
 describe('deposit -> transfer (spending a deposit) -> transfer (spending a note) -> withdraw', () => {
@@ -42,7 +46,10 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
   beforeAll(async () => {
     rollupSetup = await RollupSetup.create();
     [alice, bob] = rollupSetup.context.accounts;
-    portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
+    portal = await new PortalFactory(rollupSetup).deployPortal({
+      mintAmount: DEPOSIT_AMOUNT,
+      plainWithdrawalExecutorFee: { fee: WITHDRAWAL_FEE, beneficiary: FEE_BENEFICIARY },
+    });
 
     logger.info('Alice deposits');
     await portal.depositAndStore(alice, DEPOSIT_AMOUNT);
@@ -84,9 +91,10 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
   );
 
   it(
-    'Bob withdraws via a normal withdrawal',
+    'Bob withdraws via a normal withdrawal, and the executor pays the fee',
     async () => {
       const bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
+      const beneficiaryBalanceBefore = await portal.getPublicTokenBalance(FEE_BENEFICIARY);
 
       const initiation = await portal.withdraw(bob, BOB_L1_RECIPIENT, NORMAL_WITHDRAW);
       // The outbox witness lookup inside `finalizeWithdrawal` spins until the initiation block is proven.
@@ -94,7 +102,10 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
       await portal.finalizeWithdrawal(initiation, 0 /* withdrawal_index */);
       await expect(portal.finalizeWithdrawal(initiation, 0)).rejects.toThrow(/already finalized/);
 
-      expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(NORMAL_WITHDRAW);
+      expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(
+        NORMAL_WITHDRAW - WITHDRAWAL_FEE,
+      );
+      expect((await portal.getPublicTokenBalance(FEE_BENEFICIARY)) - beneficiaryBalanceBefore).toBe(WITHDRAWAL_FEE);
     },
     TIMEOUT,
   );
@@ -110,7 +121,9 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
       // its exact payload and withdrawal signature, from Bob's encrypted `WithdrawalRecoveryChunk` event.
       await portal.finalizeRecoveredWithdrawal(bob, initiation.receipt.txHash);
 
-      expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(SINGLE_CHUNK_WITHDRAW);
+      expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(
+        SINGLE_CHUNK_WITHDRAW - WITHDRAWAL_FEE,
+      );
     },
     TIMEOUT,
   );
@@ -130,7 +143,7 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
         })
         .submit(bob);
       expect(withdrawals).toHaveLength(1);
-      expect(chunkRecoveryData(withdrawals[0].finalizationData).length).toBeGreaterThan(1);
+      expect(chunkRecoveryData({ ...withdrawals[0], memo: Buffer.alloc(0) }).length).toBeGreaterThan(1);
 
       const recovered = await portal.recoverWithdrawals(bob, receipt.txHash);
       expect(recovered).toHaveLength(1);
@@ -141,9 +154,10 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
   );
 
   it(
-    'Bob recovers, in a fresh wallet, two withdrawals of one tx whose first withdrawal spans several chunks',
+    'Bob recovers, in a fresh wallet, two withdrawals of one tx and their memos, the first over several chunks',
     async () => {
       const userPayloads = [randomBytes(700), randomBytes(16)];
+      const memos = [randomBytes(100), randomBytes(64)];
       const { receipt, withdrawals } = await portal
         .prebuiltOps(
           ...[BATCHED_MULTI_CHUNK_WITHDRAW, BATCHED_SINGLE_CHUNK_WITHDRAW].map((amount, k) => ({
@@ -153,19 +167,22 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
             userPayload: userPayloads[k],
             amount,
             proverTip: 0n,
+            recoveryMemo: memos[k],
           })),
         )
         .submit(bob);
       expect(withdrawals).toHaveLength(2);
       // Each withdrawal reads its chunks from its own capsule array.
-      expect(chunkRecoveryData(withdrawals[0].finalizationData).length).toBeGreaterThan(1);
-      expect(chunkRecoveryData(withdrawals[1].finalizationData)).toHaveLength(1);
+      const recoveryData = withdrawals.map((w, k) => ({ finalizationData: w.finalizationData, memo: memos[k] }));
+      expect(chunkRecoveryData(recoveryData[0]).length).toBeGreaterThan(1);
+      expect(chunkRecoveryData(recoveryData[1])).toHaveLength(1);
 
       const recovered = await portal.recoverWithdrawals(bob, receipt.txHash);
       expect(recovered).toHaveLength(2);
       for (const [k, withdrawal] of withdrawals.entries()) {
         expect(recovered[k].finalizationData.userPayload.equals(userPayloads[k])).toBe(true);
         expect(recovered[k].finalizationData.randomness.equals(withdrawal.finalizationData.randomness)).toBe(true);
+        expect(recovered[k].memo.equals(memos[k])).toBe(true);
       }
     },
     TIMEOUT,
@@ -185,7 +202,9 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
       await portal.freeze();
       await portal.finalizeWithdrawal(initiation, 0 /* withdrawal_index */);
 
-      expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(FROZEN_WITHDRAW);
+      expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(
+        FROZEN_WITHDRAW - WITHDRAWAL_FEE,
+      );
       // Every slice is withdrawn on L2; only the withdrawals to executors, which nobody finalizes, stay in the portal.
       expect(await portal.getPrivateBalance(bob)).toBe(0n);
       expect(await portal.getPortalBalance()).toBe(UNFINALIZED_WITHDRAWALS);

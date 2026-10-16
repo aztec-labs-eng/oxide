@@ -5,20 +5,27 @@ import { BYTES_PER_FIELD, packBytesToFields, unpackFieldsToBytesStrict } from '.
 import {
   type WithdrawalFinalizationData,
   encodeFinalizationData,
+  encodeLengthPrefixed,
   readFinalizationData,
+  readLengthPrefixed,
 } from './withdrawal_finalization_data.js';
 
 /** Application fields in a private event for the pinned Aztec release. */
 export const RECOVERY_CHUNK_FIELDS = 10;
 export const RECOVERY_CHUNK_BYTES = RECOVERY_CHUNK_FIELDS * BYTES_PER_FIELD;
 
-/**
- * Split the recovery data of a withdrawal into the chunks of its `WithdrawalRecoveryChunk` events. The recovery data
- * is the complete finalization data, encrypted to the owner: a fallback for when no relayer finalizes the withdrawal.
- * `withdraw` emits the first chunk, and the token emits each further chunk right after it. Zeros pad the last chunk.
- */
-export function chunkRecoveryData(finalizationData: WithdrawalFinalizationData): Fr[][] {
-  const bytes = encodeFinalizationData(finalizationData);
+/** The data that a withdrawal emits, encrypted, to its owner. */
+export interface WithdrawalRecoveryData {
+  finalizationData: WithdrawalFinalizationData;
+  memo: Buffer;
+}
+
+/** Split the recovery data of a withdrawal into the chunks of its `WithdrawalRecoveryChunk` events. */
+export function chunkRecoveryData({ finalizationData, memo }: WithdrawalRecoveryData): Fr[][] {
+  const bytes = Buffer.concat([
+    encodeFinalizationData(finalizationData),
+    encodeLengthPrefixed(memo, 'Withdrawal recovery memo'),
+  ]);
   const chunks: Fr[][] = [];
   for (let offset = 0; offset < bytes.length; offset += RECOVERY_CHUNK_BYTES) {
     chunks.push(packBytesToFields(bytes.subarray(offset, offset + RECOVERY_CHUNK_BYTES), RECOVERY_CHUNK_FIELDS));
@@ -26,15 +33,12 @@ export function chunkRecoveryData(finalizationData: WithdrawalFinalizationData):
   return chunks;
 }
 
-/**
- * Read all chunks of one transaction, token, and owner, in event order. Returns the finalization data of each
- * withdrawal. Each withdrawal starts a new chunk, and its encoding gives its own length.
- */
-export function assembleRecoveryData(chunks: Fr[][]): WithdrawalFinalizationData[] {
+export function assembleRecoveryData(chunks: Fr[][]): WithdrawalRecoveryData[] {
   const reader = new BufferReader(Buffer.concat(chunks.map(unpackChunk)));
-  const assembled: WithdrawalFinalizationData[] = [];
+  const assembled: WithdrawalRecoveryData[] = [];
   while (!reader.isEmpty()) {
-    assembled.push(readFinalizationData(reader));
+    const finalizationData = readFinalizationData(reader);
+    assembled.push({ finalizationData, memo: readLengthPrefixed(reader) });
     // All chunks have the same length, so the remainder is the padding to the end of this chunk.
     const padding = reader.readBytes(reader.remainingBytes() % RECOVERY_CHUNK_BYTES);
     if (padding.some(byte => byte !== 0)) {
