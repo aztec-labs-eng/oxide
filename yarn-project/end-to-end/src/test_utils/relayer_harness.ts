@@ -367,27 +367,33 @@ export function relayerDeploymentFor(
   });
 }
 
-/** Write a schema 5 manifest for a local relayer run: the pinned entry, then one entry for each historical deployment. */
+/**
+ * Write a schema 5 manifest for a local relayer run: the pinned entry, then one entry for each historical deployment.
+ * Entries with one label are the bridges of one deployment.
+ */
 async function writeRelayerDeploymentEnvManifest(
   deploymentEnvManifestPath: string,
   entry: RelayerManifestInput,
   historical: RelayerManifestInput[] = [],
 ): Promise<void> {
-  await writeFile(
-    deploymentEnvManifestPath,
-    JSON.stringify(
-      {
-        schemaVersion: '5',
-        deployments: [
-          manifestDeployment(entry),
-          // The relayer runs a worker only for a historical deployment that settles withdrawals as L1 operations.
-          ...historical.map(deployment => ({ ...manifestDeployment(deployment), withdrawalProtocol: 'l1-operation' })),
-        ],
-      },
-      null,
-      2,
-    ),
-  );
+  const deployments: ReturnType<typeof manifestDeployment>[] = [];
+  for (const deployment of [
+    manifestDeployment(entry),
+    // The relayer runs a worker only for a historical deployment that settles withdrawals as L1 operations.
+    ...historical.map(item => ({ ...manifestDeployment(item), withdrawalProtocol: 'l1-operation' })),
+  ]) {
+    const sameLabel = deployments.find(item => item.label === deployment.label);
+    if (sameLabel) {
+      sameLabel.bridges.push(...deployment.bridges);
+      Object.assign(
+        sameLabel,
+        'withdrawalProtocol' in deployment ? { withdrawalProtocol: deployment.withdrawalProtocol } : {},
+      );
+    } else {
+      deployments.push(deployment);
+    }
+  }
+  await writeFile(deploymentEnvManifestPath, JSON.stringify({ schemaVersion: '5', deployments }, null, 2));
 }
 
 /** One deployment with one bridge. The bridge holds the fields of its Portal; the deployment holds the shared ones. */
