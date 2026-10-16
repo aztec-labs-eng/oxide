@@ -51,7 +51,7 @@
 - Resolver operators are trusted only for broadcast liveness.
 - A depositor accepts the resolver-selected SIPA configuration of an otherwise valid resolution by funding the address. The address commits to the pool, the pinned fee, and the routing. Proof, identity, recovery-key, and address-binding checks in the resolver are not part of that acceptance.
 - Resolver deposits retain a recovery path.
-- The recovery path also holds on another EVM chain with the `0x4e59` CREATE2 proxy and the EVM version of the contracts. Recovery there needs `SIPAFactory`, `OxideAccountFactory` and the SIPA implementation, but not the forwarding table or the name registry. Their constructors make no external calls, so anyone can replay their mainnet CREATE2 deploys at the same addresses. The recoverer needs the same inputs as on mainnet and signs with the account bootstrap key, because the mainnet passkeys are only in mainnet storage.
+- A deposit sent to a SIPA address on another EVM chain stays recoverable with the account bootstrap key.
 - Current CCIP deposit addresses are resweepable.
 - Owners are trusted to set subsidy fees safely.
 - Operators must set safe log-scan windows.
