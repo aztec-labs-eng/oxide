@@ -18,6 +18,21 @@ receivers:
           scrape_interval: 60s
           static_configs:
             - targets: ["127.0.0.1:8888"]
+%{ if global_enabled ~}
+  # YACE serves cached values; 60s keeps series inside the Prometheus staleness window.
+  # aws_*_info series carry every resource tag, so they are dropped.
+  prometheus/aws:
+    config:
+      scrape_configs:
+        - job_name: aws-cloudwatch
+          scrape_interval: 60s
+          static_configs:
+            - targets: ["127.0.0.1:${aws_metrics_port}"]
+          metric_relabel_configs:
+            - source_labels: [__name__]
+              regex: aws_.+_info
+              action: drop
+%{ endif ~}
 
 processors:
   # Sized against the 512 MiB Fargate task: refuse new data before the task is OOM-killed.
@@ -270,6 +285,13 @@ service:
       processors: [memory_limiter, resource/env, resource/global, batch/logs]
       exporters: [otlphttp/global_logs]
 %{ endif }
+%{ if global_enabled ~}
+    # Global only: these metrics are already in CloudWatch.
+    metrics/aws:
+      receivers: [prometheus/aws]
+      processors: [memory_limiter, resource/env, resource/global, batch/global]
+      exporters: [otlphttp/global]
+%{ endif ~}
     metrics/internal:
       receivers: [prometheus/internal]
       processors: [memory_limiter, filter/heartbeat, resource/env, batch]

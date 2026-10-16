@@ -1,7 +1,7 @@
 provider "aws" {
   allowed_account_ids = [var.account_id]
   default_tags {
-    tags = { "oxide:deployment-env" = var.deployment_env }
+    tags = { "oxide:deployment-env" = var.deployment_env, Environment = var.deployment_env }
   }
 }
 

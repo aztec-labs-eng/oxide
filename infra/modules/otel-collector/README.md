@@ -40,6 +40,10 @@ aws ecs wait services-stable --cluster oxide-otel-collector-<env> --services oxi
 
 The global exporter has a 16 MiB in-memory queue and retries transient failures for up to five minutes. A full queue, a permanent rejection such as HTTP 401, or a task replacement can lose global copies. The separate batch processor and non-blocking queue limit coupling to CloudWatch, but both pipelines share the task's CPU and memory. The CloudWatch heartbeat does not prove global delivery; check collector export errors and confirm the verification metric at the global backend.
 
+## AWS metrics forwarding
+
+With global forwarding on, a [YACE](https://github.com/prometheus-community/yet-another-cloudwatch-exporter) sidecar sends the CloudWatch metrics of resources tagged `Environment=<env>` to the global collector only.
+
 ## Verification runbook
 
 After an apply, verify the pipeline end to end before any service depends on it:
@@ -72,7 +76,7 @@ Change the `collector_image` default (or override): pull the new tag, read its d
 
 ## Inputs
 
-`env_name`, `account_id`, `ssm_prefix`, `region`, `vpc_id`, `subnet_ids`, `producer_security_group_ids`, `alarm_sns_topic_arn` (required); `client_cidrs`, `peer_vpcs`, `collector_image`, `otlp_port` (default 4318), `desired_count` (default 1), `global_otel_endpoint` (default null, disables global forwarding), `tags`.
+`env_name`, `account_id`, `ssm_prefix`, `region`, `vpc_id`, `subnet_ids`, `producer_security_group_ids`, `alarm_sns_topic_arn` (required); `client_cidrs`, `peer_vpcs`, `collector_image`, `otlp_port` (default 4318), `desired_count` (default 1), `global_otel_endpoint` (default null, disables global forwarding), `aws_metrics_image`, `aws_metrics_interval_seconds` (default 300), `aws_metrics_jobs`, `tags`.
 
 ## Outputs
 
