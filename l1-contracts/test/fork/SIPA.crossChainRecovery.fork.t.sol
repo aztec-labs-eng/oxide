@@ -52,12 +52,14 @@ contract SIPACrossChainRecoveryForkTest is Test {
     _selectChain(chainId, rpcEnv);
     assertEq(MAINNET_FORWARDING_TABLE.code.length, 0, "the forwarding table must not exist on this chain");
     assertEq(MAINNET_NAME_REGISTRY.code.length, 0, "the name registry must not exist on this chain");
+    assertEq(mainnetSIPA.code.length, 0, "the SIPA must not exist on this chain");
+
+    TestERC20 token = new TestERC20("Stuck", "STK", address(this));
+    token.mint(mainnetSIPA, AMOUNT);
+
     (address account, address sipa) = _deploy();
     assertEq(account, mainnetAccount, "the account must have its mainnet address");
     assertEq(sipa, mainnetSIPA, "the SIPA must have its mainnet address");
-
-    TestERC20 token = new TestERC20("Stuck", "STK", address(this));
-    token.mint(sipa, AMOUNT);
 
     address target = makeAddr("target");
     bytes32 nonce = keccak256("nonce");
