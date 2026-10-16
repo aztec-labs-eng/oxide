@@ -51,6 +51,7 @@
 - Resolver operators are trusted only for broadcast liveness.
 - A depositor accepts the resolver-selected SIPA configuration of an otherwise valid resolution by funding the address. The address commits to the pool, the pinned fee, and the routing. Proof, identity, recovery-key, and address-binding checks in the resolver are not part of that acceptance.
 - Resolver deposits retain a recovery path.
+- The recovery path also holds on another EVM chain. Every contract that a SIPA address commits to deploys through the `0x4e59` CREATE2 proxy and makes no external calls in its constructor. Anyone can deploy the same contracts at the same addresses on a chain that has the proxy.
 - Current CCIP deposit addresses are resweepable.
 - Owners are trusted to set subsidy fees safely.
 - Operators must set safe log-scan windows.
