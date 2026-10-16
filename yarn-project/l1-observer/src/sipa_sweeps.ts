@@ -347,7 +347,7 @@ async function readSweepCharges(client: PublicClient, sweep: SipaSweepTarget, ch
     return 0n;
   }
   const sent = EthAddress.fromString(sweep.token);
-  const payout = depositPayoutTokenFor(chainId, sent, routing.intent);
+  const payout = depositPayoutTokenFor(chainId, sent);
   const row = await readForwardingTableRow(client, routing.table, getAddress(payout.toString()), routing.intent);
   if (row === undefined) {
     return 0n;
