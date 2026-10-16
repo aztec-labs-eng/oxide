@@ -48,9 +48,11 @@ contract UserOpSIPA is SIPABase {
     UserOpIntent memory intent = abi.decode(intentData, (UserOpIntent));
     require(intent.rollupVersion == args.rollupVersion, Errors.SIPA__RollupVersionMismatch());
 
+    uint256 nonce = ENTRY_POINT.getNonce(intent.owner, 0);
+    require(nonce >= intent.nonce, Errors.UserOpSIPA__NonceNotReached());
     // solhint-disable-next-line oxide/no-comments
     // Skip, don't revert, when the operation already ran: anyone can submit it first, and the postcondition covers it.
-    if (ENTRY_POINT.getNonce(intent.owner, 0) == intent.nonce) {
+    if (nonce == intent.nonce) {
       require(_conditionHolds(intent.precondition), Errors.UserOpSIPA__PreconditionFailed());
       _handleOp(intent, abi.decode(proofs, (bytes)));
     }

@@ -273,6 +273,19 @@ contract UserOpSIPATest is UserOpSIPAFixture {
     _expectNotRun(intent, Errors.UserOpSIPA__ConditionTargetHasNoCode.selector);
   }
 
+  function test_anIntentAheadOfTheAccountNonceReverts() public {
+    UserOpIntent memory intent = _intent(_addPasskeyBatch());
+    intent.nonce += 1;
+    intent.postcondition.resultHash = bytes32(0);
+    (UserOpSIPA sipa, bytes memory data, bytes memory proofs) = _fund(intent, 10 ether);
+
+    vm.expectRevert(Errors.UserOpSIPA__NonceNotReached.selector);
+    sipa.sweep(address(underlying), relayer, data, proofs);
+
+    assertFalse(sipa.swept());
+    assertEq(entryPoint.getNonce(address(account), 0), intent.nonce - 1);
+  }
+
   function test_aSecondSweepReverts() public {
     (UserOpSIPA sipa, bytes memory data, bytes memory proofs) = _fund(_intent(_addPasskeyBatch()), 10 ether);
     sipa.sweep(address(underlying), relayer, data, proofs);
