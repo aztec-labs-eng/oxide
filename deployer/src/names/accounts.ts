@@ -1,9 +1,19 @@
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { address, cleanCommit, record, requireValue, stringField } from '../lib/commands.js';
-import { environmentChain } from '../lib/environment.js';
-import { type CatalogRef, fetchCatalogBytes, parseCatalogRef } from '../lib/s3_catalog_store.js';
+import {
+  address,
+  bytes32,
+  cleanCommit,
+  output,
+  parseJson,
+  record,
+  requireValue,
+  root,
+  stringField,
+} from '../lib/commands.js';
+import { accountsAdoptionAllowed, environmentChain, environmentName } from '../lib/environment.js';
+import { type CatalogRef, fetchCatalogBytes, parseCatalogRef, sha256 } from '../lib/s3_catalog_store.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import {
   type Store,
@@ -18,7 +28,7 @@ import {
   sameRef,
   unitDirectory,
 } from '../lib/unit_record.js';
-import { computeAccountFactoryPins } from '../resolver/account_factory_pins.js';
+import { type AdoptedAccountFactory, computeAccountFactoryPins } from '../resolver/account_factory_pins.js';
 import {
   contractAddress,
   ethpvars,
@@ -39,8 +49,117 @@ export type AccountsContracts = {
   accountFactory: string;
   accountImplementation: string;
 };
-export type AccountsBody = Json & { owner: string; domainOwner: string; contracts: AccountsContracts };
+// The name contracts of an earlier pipeline, which a new name-core takes the NameRegistry over from.
+export type LegacyNameCore = { registrationController: string; resolver: string };
+// What an adopted accounts revision records about its seed.
+export type AccountsAdopted = { source: string; seedSha256: string; legacyNameCore: LegacyNameCore };
+export type AccountsBody = Json & {
+  owner: string;
+  domainOwner: string;
+  contracts: AccountsContracts;
+  adopted?: AccountsAdopted;
+};
 export type AccountsReceipt = UnitRecord<AccountsBody>;
+
+type AdoptedContract = { address: string; codeHash: string };
+// An accounts seed adopts the three accounts contracts that an earlier pipeline deployed, in place of deploying them.
+export type AccountsAdoption = {
+  source: string;
+  domainOwner: string;
+  nameRegistry: AdoptedContract;
+  accountMetadataRegistry: AdoptedContract;
+  accountFactory: AdoptedContract;
+  accountImplementationCodeHash: string;
+  legacyNameCore: LegacyNameCore;
+};
+
+const adoptionFields = [
+  'source',
+  'domainOwner',
+  'nameRegistry',
+  'accountMetadataRegistry',
+  'accountFactory',
+  'accountImplementationCodeHash',
+  'legacyNameCore',
+];
+
+function exactFields(value: Json, fields: string[], what: string): void {
+  requireValue(
+    Object.keys(value).every(key => fields.includes(key)) && fields.every(key => key in value),
+    `${what} has missing or unexpected fields`,
+  );
+}
+
+function adoptedContract(value: unknown, what: string): AdoptedContract {
+  const c = record(value, what);
+  exactFields(c, ['address', 'codeHash'], what);
+  return {
+    address: stringField(c.address, `${what} address`, address).toLowerCase(),
+    codeHash: stringField(c.codeHash, `${what} code hash`, bytes32).toLowerCase(),
+  };
+}
+
+function legacyNameCore(value: unknown, what: string): LegacyNameCore {
+  const c = record(value, what);
+  exactFields(c, ['registrationController', 'resolver'], what);
+  return {
+    registrationController: stringField(c.registrationController, `${what} controller`, address).toLowerCase(),
+    resolver: stringField(c.resolver, `${what} resolver`, address).toLowerCase(),
+  };
+}
+
+export function parseAccountsSeedDocument(value: unknown): AccountsAdoption {
+  const document = record(value, 'accounts seed');
+  requireValue(Object.keys(document).length === 1 && 'adopt' in document, 'accounts seed must contain only adopt');
+  const a = record(document.adopt, 'accounts seed adopt');
+  exactFields(a, adoptionFields, 'accounts seed adopt');
+  const adoption: AccountsAdoption = {
+    source: stringField(a.source, 'adoption source', /^\S.{0,199}$/),
+    domainOwner: stringField(a.domainOwner, 'adopted domain owner', address).toLowerCase(),
+    nameRegistry: adoptedContract(a.nameRegistry, 'adopted NameRegistry'),
+    accountMetadataRegistry: adoptedContract(a.accountMetadataRegistry, 'adopted AccountMetadataRegistry'),
+    accountFactory: adoptedContract(a.accountFactory, 'adopted account factory'),
+    accountImplementationCodeHash: stringField(
+      a.accountImplementationCodeHash,
+      'adopted account implementation code hash',
+      bytes32,
+    ).toLowerCase(),
+    legacyNameCore: legacyNameCore(a.legacyNameCore, 'adopted legacy name-core'),
+  };
+  const addresses = [adoption.nameRegistry, adoption.accountMetadataRegistry, adoption.accountFactory].map(
+    c => c.address,
+  );
+  requireValue(new Set(addresses).size === addresses.length, 'adopted accounts contracts share an address');
+  return adoption;
+}
+
+// The checked-in accounts seed of an ID, if it has one. Only an environment whose profile allows adoption may have one.
+export function readAccountsSeed(
+  environment: string,
+  id: string,
+): { adoption: AccountsAdoption; sha256: string } | undefined {
+  stringField(environment, 'environment', environmentName);
+  parseUnitId('accounts', id);
+  const file = path.join(root, 'environments/deployments/seeds', environment, 'accounts', `${id}.json`);
+  if (!existsSync(file)) return undefined;
+  requireValue(
+    accountsAdoptionAllowed(environment),
+    `${file} adopts accounts contracts, but the ${environment} profile does not set allowAccountsAdoption`,
+  );
+  const bytes = readFileSync(file);
+  return { adoption: parseAccountsSeedDocument(parseJson(bytes, 'accounts seed')), sha256: sha256(bytes) };
+}
+
+function parseAdopted(value: unknown): AccountsAdopted | undefined {
+  if (value === undefined) return undefined;
+  const a = record(value, 'accounts adopted');
+  exactFields(a, ['source', 'seedSha256', 'legacyNameCore'], 'accounts adopted');
+  return {
+    source: stringField(a.source, 'adoption source'),
+    seedSha256: stringField(a.seedSha256, 'adoption seed SHA-256', /^[a-f0-9]{64}$/),
+    legacyNameCore: legacyNameCore(a.legacyNameCore, 'adopted legacy name-core'),
+  };
+}
 
 function parseContracts(value: unknown): AccountsContracts {
   const c = record(value, 'accounts contracts');
@@ -64,6 +183,7 @@ export const accountsUnit: UnitSpec<AccountsBody> = {
     owner: stringField(r.owner, 'accounts owner', address),
     domainOwner: stringField(r.domainOwner, 'accounts domain owner', address),
     contracts: parseContracts(r.contracts),
+    ...(r.adopted === undefined ? {} : { adopted: parseAdopted(r.adopted) }),
   }),
 };
 
@@ -81,16 +201,28 @@ export async function prepareAccounts(args: string[]): Promise<void> {
   parseUnitId('accounts', id);
   const store = s3Store(bucket, environment);
   const owner = nameOwner(environment);
-  // The pipeline signs name-claim approvals with the owner keystore. The owner can move the role later.
-  const domainOwner = owner;
+  const seed = readAccountsSeed(environment, id);
+  const adoption = seed?.adoption;
+  // The pipeline signs name-claim approvals with the owner keystore. The owner can move the role later. Adopted
+  // contracts keep the domain owner that the earlier pipeline set.
+  const domainOwner = adoption?.domainOwner ?? owner;
   const current = readCurrent(store, accountsUnit, id);
   requireAnchor(accountsUnit, current, { owner, domainOwner } as AccountsBody, {});
   const chainId = environmentChain(environment).chainId;
-  const pins = await computeAccountFactoryPins(chainId, etherplanMixer(environment, 'accounts', id));
+  const pins = adoption
+    ? ({
+        chainId,
+        adopted: true,
+        factory: adoption.accountFactory.address,
+        accountFactoryCodeHash: adoption.accountFactory.codeHash,
+        accountImplementationCodeHash: adoption.accountImplementationCodeHash,
+      } satisfies AdoptedAccountFactory)
+    : await computeAccountFactoryPins(chainId, etherplanMixer(environment, 'accounts', id));
   writeJson(path.join(directory, 'account-factory-pins.json'), pins);
   writeJson(path.join(directory, 'accounts-selection.json'), {
     owner,
     domainOwner,
+    adoption: seed ? { seedSha256: seed.sha256 } : null,
     sourceCommit: cleanCommit(),
     previous: current?.ref ?? null,
   });
@@ -107,10 +239,17 @@ export async function prepareAccounts(args: string[]): Promise<void> {
       domainOwner,
       accountFactoryCodeHash: pins.accountFactoryCodeHash,
       accountImplementationCodeHash: pins.accountImplementationCodeHash,
+      ...(adoption && {
+        existingNameRegistry: adoption.nameRegistry.address,
+        existingNameRegistryCodeHash: adoption.nameRegistry.codeHash,
+        existingAccountMetadataRegistry: adoption.accountMetadataRegistry.address,
+        existingAccountMetadataRegistryCodeHash: adoption.accountMetadataRegistry.codeHash,
+        existingAccountFactory: adoption.accountFactory.address,
+      }),
     }),
     { mode: 0o600 },
   );
-  console.log(JSON.stringify({ workspace: `${environment}__${id}`, owner }, null, 2));
+  console.log(JSON.stringify({ workspace: `${environment}__${id}`, owner, adopted: Boolean(adoption) }, null, 2));
 }
 
 // publish_accounts OUTPUT_DIR BUCKET ENVIRONMENT ACCOUNTS_ID
@@ -132,12 +271,23 @@ export function publishAccounts(args: string[]): void {
   const chain = environmentChain(environment);
   requireValue(release.chainId === chain.chainId, 'accounts state is on another chain than the environment');
   const pins = readJson(path.join(directory, 'account-factory-pins.json'), 'account factory pins');
+  const adoption = adoptionAtPublish(selection, environment, id);
+  const accountFactory = contractAddress(release, 'accountFactory');
   const contracts: AccountsContracts = {
     nameRegistry: contractAddress(release, 'nameRegistry'),
     accountMetadataRegistry: contractAddress(release, 'accountMetadataRegistry'),
-    accountFactory: contractAddress(release, 'accountFactory'),
-    accountImplementation: stringField(pins.implementation, 'account implementation', address),
+    accountFactory,
+    accountImplementation: adoption
+      ? adoptedImplementation(rpc, accountFactory)
+      : stringField(pins.implementation, 'account implementation', address),
   };
+  if (adoption) {
+    for (const name of ['nameRegistry', 'accountMetadataRegistry', 'accountFactory'] as const)
+      requireValue(
+        contracts[name].toLowerCase() === adoption.adoption[name].address,
+        `Etherplan state holds another ${name} than the accounts seed adopts`,
+      );
+  }
   const owner = stringField(selection.owner, 'owner', address);
   const same = (actual: string, expectedValue: string, what: string) =>
     requireValue(actual.toLowerCase() === expectedValue.toLowerCase(), `${what} differs from the deployed contracts`);
@@ -164,13 +314,50 @@ export function publishAccounts(args: string[]): void {
     l1ChainId: release.chainId,
     l1GenesisHash: release.genesisHash,
     contracts,
-    accountFactoryPins: pins,
+    accountFactoryPins: adoption ? { ...pins, implementation: contracts.accountImplementation } : pins,
     replaced: replacedContracts(current?.record.contracts, contracts),
     plans,
+    ...(adoption && {
+      adopted: {
+        source: adoption.adoption.source,
+        seedSha256: adoption.sha256,
+        legacyNameCore: adoption.adoption.legacyNameCore,
+      } satisfies AccountsAdopted,
+    }),
   };
   const { ref, record: published } = publishRevision(store, accountsUnit, id, receipt, { expected });
   writeJson(path.join(directory, 'accounts-output.json'), published);
   console.log(JSON.stringify(ref, null, 2));
+}
+
+// The seed that prepare adopted, unchanged since then, or undefined when prepare deployed the contracts.
+function adoptionAtPublish(
+  selection: Json,
+  environment: string,
+  id: string,
+): { adoption: AccountsAdoption; sha256: string } | undefined {
+  const seed = readAccountsSeed(environment, id);
+  const prepared = (selection.adoption ?? null) === null ? undefined : record(selection.adoption, 'prepared adoption');
+  requireValue(
+    (seed === undefined) === (prepared === undefined) && (!seed || seed.sha256 === prepared!.seedSha256),
+    'accounts seed changed since preparation',
+  );
+  return seed;
+}
+
+// The adopted factory's implementation, which its constructor created as its first contract.
+function adoptedImplementation(rpc: string, factory: string): string {
+  const implementation = stringField(
+    liveCall(rpc, factory, 'implementation()(address)'),
+    'account implementation',
+    address,
+  );
+  const first = output('cast', ['compute-address', factory, '--nonce', '1']).split(/\s+/).at(-1)!;
+  requireValue(
+    implementation.toLowerCase() === first.toLowerCase(),
+    'adopted account implementation is not the first contract its factory created',
+  );
+  return implementation;
 }
 
 function planRef(directory: string, bucket: string, environment: string, id: string): CatalogRef {

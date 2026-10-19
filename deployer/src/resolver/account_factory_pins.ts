@@ -23,6 +23,15 @@ export type AccountFactoryPins = {
   accountImplementationCodeHash: string;
 };
 
+// An account factory that an accounts seed adopts. The seed pins its code; publish reads its implementation live.
+export type AdoptedAccountFactory = {
+  chainId: number;
+  adopted: true;
+  factory: string;
+  accountFactoryCodeHash: string;
+  accountImplementationCodeHash: string;
+};
+
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
@@ -108,8 +117,12 @@ export async function computeAccountFactoryPins(chainId: number, mixer: string):
   }
 }
 
-// Requires the saved accounts plan to deploy the account factory exactly where, and as, the pins expect.
-export function requirePlanMatchesPins(plan: Record<string, unknown>, pins: AccountFactoryPins): void {
+// Requires the saved accounts plan to deploy the account factory exactly where, and as, the pins expect. An adopted
+// factory must keep its address and is never deployed.
+export function requirePlanMatchesPins(
+  plan: Record<string, unknown>,
+  pins: AccountFactoryPins | AdoptedAccountFactory,
+): void {
   requireValue(Array.isArray(plan.resources), 'Etherplan plan has no resource list');
   const resource = plan.resources
     .map(value => record(value, 'planned resource'))
@@ -120,6 +133,10 @@ export function requirePlanMatchesPins(plan: Record<string, unknown>, pins: Acco
     : [];
   const same = (value: unknown, expected: string) => String(value).toLowerCase() === expected.toLowerCase();
   requireValue(same(resource.address, pins.factory), 'accounts plan places the account factory elsewhere');
+  if ('adopted' in pins) {
+    requireValue(resource.action !== 'deploy', 'accounts plan deploys the adopted account factory');
+    return;
+  }
   if (resource.action !== 'deploy') return;
   requireValue(
     resource.creationProofMode === 'pinned-runtime' &&

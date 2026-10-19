@@ -9,7 +9,8 @@
 chain_id = var.chainId
 mixer = var.mixer
 
-# Accounts
+# Accounts. Another build, or an earlier pipeline, may have deployed them, so their metadata tails may differ from this
+# build's; the code hashes from the accounts receipt pin their exact code.
 
 resource "contract" "nameRegistry" {
   artifact = "../../dist/l1_name_registration/artifacts/NameRegistry.sol/NameRegistry.json"
@@ -17,6 +18,7 @@ resource "contract" "nameRegistry" {
   name = "NameRegistry"
   address = var.nameRegistryAddress
   code_hash = var.nameRegistryCodeHash
+  ignore_metadata = true
 }
 
 resource "check" "nameRegistryState" {
@@ -30,6 +32,7 @@ resource "contract" "accountFactory" {
   name = "OxideAccountFactory"
   address = var.accountFactoryAddress
   code_hash = var.accountFactoryCodeHash
+  ignore_metadata = true
 }
 
 # Fee token and L2 registry
