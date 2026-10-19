@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Rehearses the accounts, forwarding-table and name-core Etherplan projects on Anvil against mock bridge contracts:
-# a first deployment with one token, a second token on the same table, a new bridge for a token (a new PCR0), a
-# deposit-config and a beneficiary change, a registration fee change that replaces and repoints the controller, and
-# state that moved outside the deployer. It needs Foundry, the built deployer (corepack yarn deploy:build), and the
-# name contract artifacts (build_l1_stealth_deposit_contracts, build_l1_name_registration_contracts,
-# build_l1_resolver_contracts). It uses the local Etherplan workspace "rehearsal".
+# a first deployment with one token, a second token on the same table, a refused new bridge for a listed token, a
+# deposit-config and a beneficiary change, a registration fee change that replaces and repoints the controller, a new
+# intent for a listed token, and state that moved outside the deployer. It needs Foundry, the built deployer
+# (corepack yarn deploy:build), and the name contract artifacts (build_l1_stealth_deposit_contracts,
+# build_l1_name_registration_contracts, build_l1_resolver_contracts). It uses the local Etherplan workspace
+# "rehearsal".
 set -euo pipefail
 S=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$S/../../.." && pwd)
@@ -34,6 +35,7 @@ call() { cast call "$1" "$2" "${@:3}" --rpc-url "$ETH_RPC_URL"; }
 say() { printf '\n=== %s\n' "$*"; }
 dai=$(deploy MockToken); susds=$(deploy MockToken); registry=$(deploy MockRegistry); feed=$(deploy MockFeed)
 portalDai1=$(deploy MockPortal "$dai" 7); portalDai2=$(deploy MockPortal "$dai" 7); portalSusds=$(deploy MockPortal "$susds" 7)
+usdc=$(deploy MockToken); portalUsdc=$(deploy MockPortal "$usdc" 7)
 fpcDai1=0x000000000000000000000000000000000000f0a1; fpcDai2=0x000000000000000000000000000000000000f0a2
 
 say accounts: first deployment
@@ -105,7 +107,7 @@ write_rows() { # recorded.json key=token:portal... ; the code that set_forwardin
       return { key, token, target: { portal: portal.toLowerCase(), intents }, recorded: recorded[key] };
     });
     console.log(JSON.stringify(await writeRows(client, wallet, '$(outputs forwarding-table forwardingTable)', rows)));
-  " "$recorded" "$fees" "$@"
+  " "$recorded" "${row_fees:-$fees}" "$@"
 }
 record_rows() { # key=token:portal...
   local rows='{}'
@@ -169,9 +171,10 @@ record_core_calls() { # keys...
     --arg deposit "$(outputs name-core depositSIPA | tr A-F a-f)" \
     --arg registration "$(outputs name-core registrationSIPA | tr A-F a-f)" \
     --arg metadata "$(outputs name-core updateMetadataSIPA | tr A-F a-f)" \
+    --arg userOp "$(outputs name-core userOpSIPA | tr A-F a-f)" \
     --argjson subsidies "$subsidies" \
     '{setRegistrationController: $controller, setResolver: $resolver, blessDepositSIPA: $deposit,
-      blessRegistrationSIPA: $registration, blessUpdateMetadataSIPA: $metadata} + $subsidies' > "$OUT/core-calls.json"
+      blessRegistrationSIPA: $registration, blessUpdateMetadataSIPA: $metadata, blessUserOpSIPA: $userOp} + $subsidies' > "$OUT/core-calls.json"
 }
 apply_core() { # registrationFee feeTokenFunder rows... (key:portal:token:maxSubsidy)
   core_vars "$1" "$2"; shift 2
@@ -198,8 +201,8 @@ controller1=$(outputs name-core registrationController); resolver=$(outputs name
 check "$(call "$nameRegistry" 'registrationController()(address)')" "$controller1" 'registry points at the controller'
 check "$(call "$nameRegistry" 'resolver()(address)')" "$resolver" 'registry points at the Resolver'
 check "$(call "$controller1" 'FEE_TOKEN()(address)')" "$dai" 'controller settles registrations in the fee token'
-for intent in 1 2 3; do
-  name=$(case $intent in 1) echo depositSIPA ;; 2) echo registrationSIPA ;; 3) echo updateMetadataSIPA ;; esac)
+for intent in 1 2 3 4; do
+  name=$(case $intent in 1) echo depositSIPA ;; 2) echo registrationSIPA ;; 3) echo updateMetadataSIPA ;; 4) echo userOpSIPA ;; esac)
   check "$(call "$factory" 'implementationFor(uint8)(address)' $intent)" "$(outputs name-core $name)" "intent $intent blessed"
 done
 check "$(call "$factory" 'approvedTable(address)(bool)' "$table")" true 'factory approves the table'
@@ -215,43 +218,57 @@ apply_core 500000 "$fpcDai1" "dai:$portalDai1:$dai:100" "susds:$portalSusds:$sus
 check "$(outputs name-core registrationController)" "$controller1" 'controller kept'
 check "$(call "$(outputs name-core depositSubsidy_susds)" 'PORTAL()(address)')" "$portalSusds" 'sUSDS subsidy serves the sUSDS Portal'
 
-say a new DAI bridge replaces its row
-oldDaiSubsidy=$(outputs name-core depositSubsidy_dai)
-apply_table "$A0" "dai=$dai:$portalDai2" "susds=$susds:$portalSusds"
-check "$(outputs forwarding-table forwardingTable)" "$table" 'table kept'
-check "$(row_portal "$dai")" "$portalDai2" 'DAI row routes to the new DAI Portal'
-check "$(row_portal "$susds")" "$portalSusds" 'sUSDS row kept'
-apply_core 500000 "$fpcDai2" "dai:$portalDai2:$dai:100" "susds:$portalSusds:$susds:100"
-[[ $(outputs name-core depositSubsidy_dai | tr A-F a-f) != "${oldDaiSubsidy,,}" ]] && echo 'ok: DAI subsidy replaced' || { echo 'FAIL: DAI subsidy kept'; exit 1; }
-check "$(call "$(outputs name-core depositSubsidy_dai)" 'PORTAL()(address)')" "$portalDai2" 'new DAI subsidy serves the new Portal'
+say forwarding table: a new DAI bridge on the same table is refused
+status=0
+write_rows "$OUT/rows.json" "dai=$dai:$portalDai2" "susds=$susds:$portalSusds" > "$OUT/replace.log" 2>&1 || status=$?
+[[ $status -ne 0 ]] || { echo 'FAIL: a row replacement was not refused'; exit 1; }
+grep -q 'a new bridge needs a new forwarding table ID' "$OUT/replace.log" || { echo 'FAIL: the row replacement failed for another reason'; exit 1; }
+echo 'ok: row replacement refused'
+check "$(row_portal "$dai")" "$portalDai1" 'DAI row kept'
+status=0
+cast send "$table" 'addRow(address,address,(uint8,uint128,uint128)[])' "$dai" "$portalDai2" '[(1,0,1)]' --private-key $K0 --rpc-url "$ETH_RPC_URL" > "$OUT/move.log" 2>&1 || status=$?
+[[ $status -ne 0 ]] || { echo 'FAIL: the table moved a listed row'; exit 1; }
+grep -qi "$(cast sig 'ForwardingTable__TokenAlreadyListed(address)')" "$OUT/move.log" || { echo 'FAIL: the table did not refuse the move as TokenAlreadyListed'; exit 1; }
+check "$(row_portal "$dai")" "$portalDai1" 'the table keeps the DAI row'
+
+say deposit config, funder and beneficiary change in place
+apply_table "$A1" "dai=$dai:$portalDai1" "susds=$susds:$portalSusds"
+check "$(call "$table" '$beneficiary()(address)')" "$A1" 'beneficiary repointed'
+apply_core 500000 "$fpcDai2" "dai:$portalDai1:$dai:200" "susds:$portalSusds:$susds:100"
 check "$(call "$controller1" 'isBeneficiary(address)(bool)' "$fpcDai2")" true 'new DAI FPC funder added'
 check "$(call "$controller1" 'isBeneficiary(address)(bool)' "$fpcDai1")" true 'earlier DAI FPC funder stays'
-
-say deposit config and beneficiary change in place
-apply_table "$A1" "dai=$dai:$portalDai2" "susds=$susds:$portalSusds"
-check "$(call "$table" '$beneficiary()(address)')" "$A1" 'beneficiary repointed'
-apply_core 500000 "$fpcDai2" "dai:$portalDai2:$dai:200" "susds:$portalSusds:$susds:100"
 check "$(call "$(outputs name-core depositSubsidy_dai)" '$depositConfig()(uint128,uint128,uint128,uint128,uint128)' | sed -n 2p | awk '{print $1}')" 200 'DAI deposit config updated in place'
 
 say name-core: registration fee change replaces and repoints the controller
-apply_core 600000 "$fpcDai2" "dai:$portalDai2:$dai:200" "susds:$portalSusds:$susds:100"
+apply_core 600000 "$fpcDai2" "dai:$portalDai1:$dai:200" "susds:$portalSusds:$susds:100"
 controller2=$(outputs name-core registrationController)
 [[ ${controller2,,} != "${controller1,,}" ]] && echo 'ok: controller replaced'
 check "$(call "$nameRegistry" 'registrationController()(address)')" "$controller2" 'registry repointed to the new controller'
 check "$(outputs name-core sipaFactory)" "$factory" 'factory kept'
 check "$(call "$controller2" 'isBeneficiary(address)(bool)' "$fpcDai2")" true 'the new controller has the DAI funder'
 
+say forwarding table: a listed token gains an intent
+deposit_fees='{"deposit":{"sweepTip":"250000","beneficiaryFee":"0"}}'
+usdc_fees='{"deposit":{"sweepTip":"250000","beneficiaryFee":"0"},"registration":{"sweepTip":"500000","beneficiaryFee":"0"}}'
+echo '{}' > "$OUT/usdc-none.json"
+row_fees=$deposit_fees write_rows "$OUT/usdc-none.json" "usdc=$usdc:$portalUsdc" > /dev/null
+jq -n --arg portal "${portalUsdc,,}" --argjson intents "$deposit_fees" '{usdc: {portal: $portal, intents: $intents}}' > "$OUT/usdc-deposit.json"
+row_fees=$usdc_fees write_rows "$OUT/usdc-deposit.json" "usdc=$usdc:$portalUsdc" > /dev/null
+check "$(call "$table" 'rowFor(address,uint8)(address,address,uint128,uint128)' "$usdc" 2 | sed -n 4p | awk '{print $1}')" 500000 'USDC row gained the registration intent'
+check "$(row_portal "$usdc")" "$portalUsdc" 'USDC row kept its Portal'
+
 say forwarding table: a row changed outside the deployer stops the run
-cast send "$table" 'setRow(address,address,(uint8,uint128,uint128)[])' "$susds" "$portalSusds" '[(1,0,1)]' --private-key $K0 --rpc-url "$ETH_RPC_URL" > /dev/null
+cast send "$table" 'addIntents(address,(uint8,uint128,uint128)[])' "$usdc" '[(3,0,1)]' --private-key $K0 --rpc-url "$ETH_RPC_URL" > /dev/null
+jq -n --arg portal "${portalUsdc,,}" --argjson intents "$usdc_fees" '{usdc: {portal: $portal, intents: $intents}}' > "$OUT/usdc-recorded.json"
 status=0
-write_rows "$OUT/rows.json" "susds=$susds:$portalSusds" > "$OUT/row-drift.log" 2>&1 || status=$?
+write_rows "$OUT/usdc-recorded.json" "usdc=$usdc:$portalUsdc" > "$OUT/row-drift.log" 2>&1 || status=$?
 [[ $status -ne 0 ]] || { echo 'FAIL: row drift was not detected'; exit 1; }
 grep -o 'changed outside the deployer' "$OUT/row-drift.log" | head -1 && echo 'ok: row drift detected'
 
 say name-core: a resolver change made outside the deployer stops the plan
 cast send "$nameRegistry" 'updateResolver(address)' 0x000000000000000000000000000000000000dEaD --private-key $K0 --rpc-url "$ETH_RPC_URL" > /dev/null
 status=0
-apply_core 650000 "$fpcDai2" "dai:$portalDai2:$dai:200" "susds:$portalSusds:$susds:100" > "$OUT/drift.log" 2>&1 &
+apply_core 650000 "$fpcDai2" "dai:$portalDai1:$dai:200" "susds:$portalSusds:$susds:100" > "$OUT/drift.log" 2>&1 &
 wait $! || status=$?
 [[ $status -ne 0 ]] || { echo 'FAIL: drift was not detected'; exit 1; }
 grep -o 'changed outside the deployer' "$OUT/drift.log" | head -1 && echo 'ok: drift detected'

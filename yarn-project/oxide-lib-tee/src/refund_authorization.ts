@@ -13,7 +13,8 @@ import {
   type PasskeyPublicKey,
   type WebAuthnAuth,
   computeAccountAddress,
-  computePasskeyImmutablesHash,
+  computePasskeyHash,
+  computePasskeySetImmutablesHash,
   verifyWebAuthnAuth,
 } from './account_address.js';
 import { verifyGrumpkinPoseidonSignature } from './grumpkin_schnorr_signature.js';
@@ -23,14 +24,13 @@ import type { GrumpkinPoseidonSignature } from './types.js';
 // The authorization itself.
 // ---------------------------------------------------------------------------
 
-/**
- * Passkey mode: the account address commits to `passkey` through its `immutables_hash`, and the owner authorizes the
- * refund with a WebAuthn assertion.
- */
+/** Passkey mode: a WebAuthn assertion by `passkey`, a passkey of the owner's passkey set. */
 export interface PasskeyRefundAuthorization {
   kind: 'passkey';
   passkey: PasskeyPublicKey;
   webauthn: WebAuthnAuth;
+  /** The slots of the owner's passkey set (see `passkeySetSlots`). */
+  passkeySet: Fr[];
 }
 
 /**
@@ -48,7 +48,7 @@ export type RefundAuthorization = PasskeyRefundAuthorization | FallbackKeyRefund
 
 /** The `immutables_hash` the owner's address preimage carries in `auth`'s mode. */
 export function computeRefundImmutablesHash(auth: RefundAuthorization): Promise<Fr> {
-  return auth.kind === 'passkey' ? computePasskeyImmutablesHash(auth.passkey) : Promise.resolve(Fr.ZERO);
+  return auth.kind === 'passkey' ? computePasskeySetImmutablesHash(auth.passkeySet) : Promise.resolve(Fr.ZERO);
 }
 
 /**
@@ -87,6 +87,14 @@ export async function verifyRefundAuthorization(
   }
 
   if (auth.kind === 'passkey') {
+    try {
+      const passkeyHash = await computePasskeyHash(auth.passkey);
+      if (!auth.passkeySet.some(slot => slot.equals(passkeyHash))) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
     return await verifyWebAuthnAuth(auth.passkey, authMessage, auth.webauthn);
   }
 

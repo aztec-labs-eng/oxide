@@ -211,7 +211,7 @@ The per-flow diagrams later in this document show only how each flow rebuilds it
 
 Each deployment env publishes one JSON document behind CloudFront: `<deployment-env>.v4.json`, `{ "schemaVersion": "4", "deployments": [Deployment, …] }`, one self-contained entry per deployment. Its URL is the SSM parameter `/oxide/<env>/shared/deployment-env-manifest-url`, declared by the infra bootstrap.
 
-A `Deployment` is one portal and everything a consumer needs to use it: the on-chain tuple (portal, L2 token, broadcaster, the blessed deposit and registration SIPA implementations, the three subsidy contracts (deposit, withdrawal, prover — each pays from its own reserve), operation executor, FPC funder, refund verifiers), the env handles it was built against (name registry, account metadata registry, name portal, SIPA factory, resolver, attestation contracts, account abstraction contracts, ENS), the two service endpoints, the ClaimFPC beneficiary pair, and provenance (`label`, `gitSha`, `rollupVersion`, `chainId`, `deployedAt`, `updatedAt`).
+A `Deployment` is one portal and everything a consumer needs to use it: the on-chain tuple (portal, L2 token, broadcaster, the blessed SIPA implementations, the three subsidy contracts (deposit, withdrawal, prover — each pays from its own reserve), operation executor, FPC funder, refund verifiers), the env handles it was built against (name registry, account metadata registry, name portal, SIPA factory, resolver, attestation contracts, account abstraction contracts, ENS), the two service endpoints, the ClaimFPC beneficiary pair, and provenance (`label`, `gitSha`, `rollupVersion`, `chainId`, `deployedAt`, `updatedAt`).
 
 The rules:
 
@@ -418,7 +418,7 @@ Each refund requires a second authorization factor on top of the proof of stuck 
 
 There are two authorization modes, and the owner's address indicates which one applies. The circuit recomputes the address from the mode's `immutablesHash`, so an account cannot use the mode its address does not pin:
 
-- **Passkey mode**, for an account that commits a passkey. The address preimage commits to the account's P-256 passkey through `immutablesHash = H(passkey)`, and the owner authorizes with a WebAuthn assertion by that passkey.
+- **Passkey mode**, for an account that commits passkeys. The address preimage commits to a set of up to 8 P-256 passkeys through `immutablesHash = H_set(slots)`. The owner authorizes with a WebAuthn assertion by any passkey of the set. A change to the set gives a new address.
 - **Fallback-key mode**, for a **fallback-key owner**: an owner whose address preimage has `immutablesHash = 0`, so the address commits to no passkey. An escrow contract whose keys derive from a shared secret is of this kind. The owner authorizes with a Grumpkin-Schnorr signature under the master fallback key `fbsk_m` that the address commits to through its `publicKeys`, so whoever knows the secret can recover the funds.
 
 Every key derived from the account's master secret key is a hot software key. In passkey mode the passkey is hardware-bound, and the authenticator releases an assertion only after a biometric or PIN check, so recovery to an arbitrary L1 address needs the same authority as ordinary spending. In fallback-key mode `fbsk_m` is the one address-preimage key the key store and the TEE never hold, so it is still a factor neither of them can supply. The Noir circuit verifies the authorization, and the TEE mirrors the check. Verification stays inside the proof because it would otherwise link a private note to the user's public L1 identity.
@@ -507,7 +507,7 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
     npkMHash              ▼
         ▲           immutablesHash
         ║                 ║
-        ║  H(derive(NHK)) ║  H(passkey)
+        ║  H(derive(NHK)) ║  H_set(slots), with H(passkey) in a slot
         ║                 ▼
        NHK             passkey
                           │
@@ -600,7 +600,7 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
         npkMHash              ▼
             ▲           immutablesHash
             ║                 ║
-            ║  H(derive(NHK)) ║  H(passkey)
+            ║  H(derive(NHK)) ║  H_set(slots), with H(passkey) in a slot
             ║                 ▼
            NHK             passkey
                               │
@@ -612,7 +612,7 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
 
 > _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
 
-The two parallel chains (left: the message sits in the L1→L2 message tree at `messageLeafIndex`; right: its derived nullifier is absent from the nullifier tree). The passkey branch is the same as in the unprocessed deposit refund: `recipient` opens to `partialAddress`, `partialAddress` opens to `immutablesHash`, and `immutablesHash` opens to the passkey that verifies the assertion. In fallback-key mode the passkey branch is replaced by the fallback-key branch: `immutablesHash` is zero and `publicKeys` commits to the `fbpk_m` that verifies the signature.
+The two parallel chains (left: the message sits in the L1→L2 message tree at `messageLeafIndex`; right: its derived nullifier is absent from the nullifier tree). The passkey branch is the same as in the unprocessed deposit refund: `recipient` opens to `partialAddress`, `partialAddress` opens to `immutablesHash`, and `immutablesHash` opens to the passkey set that holds the passkey that verifies the assertion. In fallback-key mode the passkey branch is replaced by the fallback-key branch: `immutablesHash` is zero and `publicKeys` commits to the `fbpk_m` that verifies the signature.
 
 #### 3. Frozen Notes Refund
 
@@ -686,8 +686,9 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
         npkMHash              ▼                 ║
             ▲           immutablesHash          ║
             ║                 ║                 ║
-            ║  H(derive(NHK)) ║  H(passkey)     ║
-            ║                 ▼                 ║
+            ║  H(derive(NHK)) ║  H_set(slots),  ║
+            ║                 ║  H(passkey) in  ║
+            ║                 ▼  a slot         ║
            NHK             passkey              ║
             ║                 │                 ║
             ╚═════════════════╪═════════════════╝
@@ -705,7 +706,7 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
 
 `amount` is additionally constrained to equal the sum of the input notes' amounts. `chainId` and `rollupVersion` are bound to the proof only for cross-chain / cross-rollup replay protection and do not feed any derivation, so they do not appear in the chain above.
 
-The two parallel chains (left: the note is in the note hash tree; right: its nullifier is not in the nullifier tree) both descend from `blockHeader`. The right chain is only meaningful because `NHK` is forced to be the owner's key, which the circuit checks once before it loops over the notes. The authorization branch reuses the same `owner` binding through `partialAddress`, `immutablesHash`, and the passkey, with `executor` and `userPayloadHash` pinned as public inputs. In fallback-key mode the passkey branch is replaced by the fallback-key branch: `immutablesHash` is zero and `publicKeys` commits to the `fbpk_m` that verifies the signature.
+The two parallel chains (left: the note is in the note hash tree; right: its nullifier is not in the nullifier tree) both descend from `blockHeader`. The right chain is only meaningful because `NHK` is forced to be the owner's key, which the circuit checks once before it loops over the notes. The authorization branch reuses the same `owner` binding through `partialAddress`, `immutablesHash`, the passkey set, and the passkey, with `executor` and `userPayloadHash` pinned as public inputs. In fallback-key mode the passkey branch is replaced by the fallback-key branch: `immutablesHash` is zero and `publicKeys` commits to the `fbpk_m` that verifies the signature.
 
 ### Reading the frozen chain
 

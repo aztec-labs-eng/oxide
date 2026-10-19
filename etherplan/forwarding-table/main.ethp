@@ -1,6 +1,7 @@
 # forwarding-table deployment: one ForwardingTable for one rollup version. The table's constructor takes only values
-# fixed for the ID: it lists no rows, and its beneficiary is the first one. So a row or beneficiary change never moves
-# the table. set_forwarding_rows writes the rows after apply. Name-core approves the table and holds the deposit
+# fixed for the ID: it lists no rows, and its beneficiary is the first one. So a new row, a new intent or a beneficiary
+# change never moves the table. set_forwarding_rows adds the rows and intents after apply. The table is append-only, so
+# a new Portal or a new fee for a listed row needs a new table ID. Name-core approves the table and holds the deposit
 # subsidy of each row.
 
 chain_id = var.chainId

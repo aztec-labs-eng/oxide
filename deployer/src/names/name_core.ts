@@ -115,6 +115,7 @@ export type NameCoreContracts = {
   depositSIPA: string;
   registrationSIPA: string;
   updateMetadataSIPA: string;
+  userOpSIPA: string;
   namePortal: string;
   registrationController: string;
   entryPoint: string;
@@ -124,7 +125,7 @@ export type NameCoreContracts = {
 };
 
 // The SIPA implementations. A new one repoints its intent; the factory keeps blessing the earlier one.
-const implementations = ['depositSIPA', 'registrationSIPA', 'updateMetadataSIPA'] as const;
+const implementations = ['depositSIPA', 'registrationSIPA', 'updateMetadataSIPA', 'userOpSIPA'] as const;
 
 export type NameCoreBody = Json & {
   owner: string;
@@ -156,6 +157,7 @@ function parseContracts(value: unknown): NameCoreContracts {
     depositSIPA: at('depositSIPA'),
     registrationSIPA: at('registrationSIPA'),
     updateMetadataSIPA: at('updateMetadataSIPA'),
+    userOpSIPA: at('userOpSIPA'),
     namePortal: at('namePortal'),
     registrationController: at('registrationController'),
     entryPoint: at('entryPoint'),
@@ -567,6 +569,7 @@ export async function publishNameCore(args: string[]): Promise<void> {
     depositSIPA: contractAddress(release, 'depositSIPA'),
     registrationSIPA: contractAddress(release, 'registrationSIPA'),
     updateMetadataSIPA: contractAddress(release, 'updateMetadataSIPA'),
+    userOpSIPA: contractAddress(release, 'userOpSIPA'),
     namePortal: contractAddress(release, 'namePortal'),
     registrationController: controller,
     // A compile-time constant of RegistrationController, not a deployment output.
@@ -581,6 +584,7 @@ export async function publishNameCore(args: string[]): Promise<void> {
   linked(cast(rpc, registry, 'resolver()(address)'), contracts.resolver, 'NameRegistry resolver');
   linked(cast(rpc, controller, 'NAME_PORTAL()(address)'), contracts.namePortal, 'NamePortal');
   linked(cast(rpc, controller, 'SIPA_FACTORY()(address)'), contracts.sipaFactory, 'controller factory');
+  linked(cast(rpc, contracts.userOpSIPA, 'ENTRY_POINT()(address)'), contracts.entryPoint, 'UserOpSIPA EntryPoint');
   linked(cast(rpc, controller, 'FEE_TOKEN()(address)'), seed.seed.feeTokenAddress, 'controller fee token');
   for (const [intent, name] of implementations.map((name, index) => [String(index + 1), name] as const))
     linked(
@@ -624,6 +628,7 @@ export async function publishNameCore(args: string[]): Promise<void> {
     blessDepositSIPA: contracts.depositSIPA.toLowerCase(),
     blessRegistrationSIPA: contracts.registrationSIPA.toLowerCase(),
     blessUpdateMetadataSIPA: contracts.updateMetadataSIPA.toLowerCase(),
+    blessUserOpSIPA: contracts.userOpSIPA.toLowerCase(),
   };
   const previous = current?.record;
   const sipaFactoryGeneration = parseGeneration(selection.sipaFactoryGeneration, 'SIPAFactory generation');

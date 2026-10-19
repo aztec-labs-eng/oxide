@@ -37,6 +37,7 @@ import {
 } from './account_address.js';
 import { P256PublicKey } from './encryption.js';
 import {
+  MAX_ACCOUNT_PASSKEYS,
   MAX_FROZEN_NOTES_PER_REFUND,
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
   WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN,
@@ -65,7 +66,12 @@ const buffer32Schema = z
 //
 // Without this a crafted request with a huge array of invalid entries would otherwise make Zod build one issue per
 // element — an amplification vector that could crash the enclave.
-function boundedArray<T extends z.ZodTypeAny>(element: T, max: number, field: string, opts?: { exact?: boolean }) {
+export function boundedArray<T extends z.ZodTypeAny>(
+  element: T,
+  max: number,
+  field: string,
+  opts?: { exact?: boolean },
+) {
   return z.preprocess(
     value => {
       if (Array.isArray(value) && value.length > max) {
@@ -188,8 +194,8 @@ const grumpkinPointSchema = (field: string): ZodFor<GrumpkinPoint> =>
     GrumpkinPoint.schema,
   );
 
-// The owner authorizes a refund either with the passkey its address commits to, or - when the address commits to no
-// passkey - with its master fallback key. See `refund_authorization.ts`.
+// A refund is authorized by a passkey of the owner's passkey set, or by its master fallback key. See
+// `refund_authorization.ts`.
 const refundAuthorizationSchema = (field: string) =>
   zodFor<RefundAuthorization>()(
     z.discriminatedUnion('kind', [
@@ -197,6 +203,7 @@ const refundAuthorizationSchema = (field: string) =>
         kind: z.literal('passkey'),
         passkey: passkeyPublicKeySchema(`${field}.passkey`),
         webauthn: webAuthnAssertionSchema(`${field}.webauthn`),
+        passkeySet: boundedArray(schemas.Fr, MAX_ACCOUNT_PASSKEYS, `${field}.passkeySet`, { exact: true }),
       }),
       z.object({
         kind: z.literal('fallbackKey'),

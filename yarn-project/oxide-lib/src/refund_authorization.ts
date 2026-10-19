@@ -7,9 +7,11 @@ import { schemas, zodFor } from '@aztec-labs/foundation/schemas';
 import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import type { PublicKeys } from '@aztec-labs/stdlib/keys';
 
-import { computeAccountAddress, computePasskeyImmutablesHash } from '@oxide/oxide-lib-tee/account_address.js';
+import { computeAccountAddress, computePasskeySetImmutablesHash } from '@oxide/oxide-lib-tee/account_address.js';
 import type { AccountInstancePreimage } from '@oxide/oxide-lib-tee/account_address.js';
+import { MAX_ACCOUNT_PASSKEYS } from '@oxide/oxide-lib-tee/oxide_constants.gen.js';
 import type { RefundAuthorization } from '@oxide/oxide-lib-tee/refund_authorization.js';
+import { boundedArray } from '@oxide/oxide-lib-tee/types.js';
 
 import { z } from 'zod';
 
@@ -24,6 +26,7 @@ export const RefundAuthorizationSchema = zodFor<RefundAuthorization>()(
       kind: z.literal('passkey'),
       passkey: PasskeyPublicKeySchema,
       webauthn: WebAuthnAuthSchema,
+      passkeySet: boundedArray(schemas.Fr, MAX_ACCOUNT_PASSKEYS, 'passkeySet', { exact: true }),
     }),
     z.object({
       kind: z.literal('fallbackKey'),
@@ -46,6 +49,8 @@ export const RefundAuthorizationSchema = zodFor<RefundAuthorization>()(
 export interface PasskeyRefundAuthorizer {
   kind: 'passkey';
   signer: PasskeySigner;
+  /** The slots of the account's passkey set. */
+  passkeySet: Fr[];
 }
 
 /**
@@ -77,8 +82,6 @@ export interface RefundOwner {
  */
 export async function deriveRefundOwnerAddress(owner: RefundOwner): Promise<AztecAddress> {
   const immutablesHash =
-    owner.authorizer.kind === 'passkey'
-      ? await computePasskeyImmutablesHash(owner.authorizer.signer.publicKey)
-      : Fr.ZERO;
+    owner.authorizer.kind === 'passkey' ? await computePasskeySetImmutablesHash(owner.authorizer.passkeySet) : Fr.ZERO;
   return computeAccountAddress(owner.publicKeys, owner.instance, immutablesHash);
 }

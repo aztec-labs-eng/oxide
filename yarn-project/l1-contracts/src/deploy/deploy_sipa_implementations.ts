@@ -8,6 +8,8 @@ import {
   SIPAFactoryAbi,
   UpdateMetadataSIPAAbi,
   UpdateMetadataSIPABytecode,
+  UserOpSIPAAbi,
+  UserOpSIPABytecode,
 } from '../artifacts.js';
 import { deployContract } from './deploy_contract.js';
 
@@ -16,6 +18,7 @@ export interface SIPAImplementations {
   depositSIPAImplementation: Address;
   registrationSIPAImplementation: Address;
   updateMetadataSIPAImplementation: Address;
+  userOpSIPAImplementation: Address;
 }
 
 /** The deposit-intent implementation. It has no immutables: each clone reads its portal and its tip from the
@@ -90,7 +93,11 @@ export function deployUpdateMetadataSIPA(
   return deployContract(walletClient, publicClient, UpdateMetadataSIPAAbi, UpdateMetadataSIPABytecode, [nameRegistry]);
 }
 
-/** Deploy all three intent implementations, bless them, and approve `forwardingTable`. */
+export function deployUserOpSIPA(walletClient: WalletClient, publicClient: PublicClient): Promise<Address> {
+  return deployContract(walletClient, publicClient, UserOpSIPAAbi, UserOpSIPABytecode, []);
+}
+
+/** Deploy all four intent implementations, bless them, and approve `forwardingTable`. */
 export async function deploySIPAImplementations(
   walletClient: WalletClient,
   publicClient: PublicClient,
@@ -107,14 +114,21 @@ export async function deploySIPAImplementations(
     publicClient,
     args.nameRegistry,
   );
+  const userOpSIPAImplementation = await deployUserOpSIPA(walletClient, publicClient);
   for (const implementation of [
     depositSIPAImplementation,
     registrationSIPAImplementation,
     updateMetadataSIPAImplementation,
+    userOpSIPAImplementation,
   ]) {
     await blessSIPAImplementation(walletClient, publicClient, args.sipaFactory, implementation);
   }
   await blessForwardingTable(walletClient, publicClient, args.sipaFactory, args.forwardingTable);
 
-  return { depositSIPAImplementation, registrationSIPAImplementation, updateMetadataSIPAImplementation };
+  return {
+    depositSIPAImplementation,
+    registrationSIPAImplementation,
+    updateMetadataSIPAImplementation,
+    userOpSIPAImplementation,
+  };
 }

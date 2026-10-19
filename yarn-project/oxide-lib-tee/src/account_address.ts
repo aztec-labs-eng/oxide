@@ -17,6 +17,8 @@ import { z } from 'zod';
 
 import {
   DOM_SEP__PASSKEY_IMMUTABLES,
+  DOM_SEP__PASSKEY_SET_IMMUTABLES,
+  MAX_ACCOUNT_PASSKEYS,
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
   WEBAUTHN_CHALLENGE_LEN,
   WEBAUTHN_CHALLENGE_OFFSET,
@@ -57,8 +59,7 @@ export interface WebAuthnAuth {
 }
 
 /**
- * The address preimage fields of an account's contract instance, less the immutables hash that the passkey provides
- * (see {@link computePasskeyImmutablesHash}).
+ * The address preimage fields of an account's contract instance, less the immutables hash.
  */
 export interface AccountInstancePreimage {
   contractClassId: Fr;
@@ -85,11 +86,11 @@ function limb(bytes: Buffer, offset: number): Fr {
 }
 
 /**
- * The `immutables_hash` a passkey account commits in its address preimage.
+ * The hash of one passkey, which fills one slot of a passkey set.
  *
- * Mirrors `oxide_lib::account_address::compute_passkey_immutables_hash`.
+ * Mirrors `oxide_lib::account_address::compute_passkey_hash`.
  */
-export function computePasskeyImmutablesHash(passkey: PasskeyPublicKey): Promise<Fr> {
+export function computePasskeyHash(passkey: PasskeyPublicKey): Promise<Fr> {
   assertPasskeyShape(passkey);
   return poseidon2Hash([
     new Fr(DOM_SEP__PASSKEY_IMMUTABLES),
@@ -98,6 +99,18 @@ export function computePasskeyImmutablesHash(passkey: PasskeyPublicKey): Promise
     limb(passkey.y, 0),
     limb(passkey.y, 16),
   ]);
+}
+
+/**
+ * The `immutables_hash` of an account with the passkey set `slots`.
+ *
+ * Mirrors `oxide_lib::account_address::compute_passkey_set_immutables_hash`.
+ */
+export function computePasskeySetImmutablesHash(slots: Fr[]): Promise<Fr> {
+  if (slots.length !== MAX_ACCOUNT_PASSKEYS) {
+    throw new Error(`A passkey set has ${MAX_ACCOUNT_PASSKEYS} slots, not ${slots.length}`);
+  }
+  return poseidon2Hash([new Fr(DOM_SEP__PASSKEY_SET_IMMUTABLES), ...slots]);
 }
 
 /**

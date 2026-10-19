@@ -159,7 +159,7 @@ export class SourceRunner {
     }
     this.l1RpcUrl = l1RpcUrl;
     this.rollup = await RollupSetup.create({
-      numberOfAccounts: 1 + MAX_SCENARIOS,
+      accounts: { amount: 1 + MAX_SCENARIOS },
       setupOptions: {
         l1RpcUrls: [l1RpcUrl],
         sequencerPublisherPrivateKeys: [new SecretValue(getL1PrivateKey(PUBLISHER_KEY_INDEX))],

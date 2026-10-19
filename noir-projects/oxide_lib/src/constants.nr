@@ -13,12 +13,11 @@ pub global DOM_SEP__UNPROCESSED_DEPOSIT_AUTH: u32 = 0xF40C5D55;
 pub global DOM_SEP__FROZEN_NOTES_AUTH: u32 = 0xF0E1AC72;
 pub global DOM_SEP__FROZEN_DEPOSIT_AUTH: u32 = 0xF302E55A;
 
-// Passkey binding. A zk.money account commits its single P-256 passkey in the `immutables_hash` of its address
-// preimage: `immutables_hash = poseidon2_hash_with_separator([x_hi, x_lo, y_hi, y_lo], DOM_SEP__PASSKEY_IMMUTABLES)`,
-// where `x_hi, x_lo, y_hi, y_lo` are the 128-bit big-endian limbs of the key coordinates. The recipe is meant to equal
-// `compute_key_commitment` in the wallet's alpha account library (obsidion-wallet, `contracts/alpha/lib/src/keys.nr`),
-// whose separator `DOM_SEP__ALPHA_KEY_ID` is "ALPHA_KEY" as bytes.
-pub global DOM_SEP__PASSKEY_IMMUTABLES: Field = 0x414c5048415f4b4559;
+pub global DOM_SEP__PASSKEY_IMMUTABLES: Field = sha256_to_field("ALPHA_KEY".as_bytes());
+
+// Passkey set: up to 8 sorted passkey hashes, zero-padded.
+pub global MAX_ACCOUNT_PASSKEYS: u32 = 8;
+pub global DOM_SEP__PASSKEY_SET_IMMUTABLES: Field = sha256_to_field("ALPHA_KEYS".as_bytes());
 
 // WebAuthn assertion layout. `authenticatorData` is rpIdHash (32) + flags (1) + signCount (4) with no extensions.
 // `clientDataJSON` starts with `{"type":"webauthn.get","challenge":"` (36 bytes) followed by the base64url challenge

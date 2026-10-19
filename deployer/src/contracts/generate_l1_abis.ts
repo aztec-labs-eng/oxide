@@ -33,6 +33,7 @@ const contracts = [
   'DepositSIPA',
   'RegistrationSIPA',
   'UpdateMetadataSIPA',
+  'UserOpSIPA',
   'AccountMetadataController',
   'SIPAFactory',
   'ForwardingTable',

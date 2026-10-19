@@ -1,21 +1,17 @@
 // The passkey account helpers that clients use. The other account address helpers are in
 // `@oxide/oxide-lib-tee/account_address.js`, which this module re-exports. The enclave does not use this code, so a change
 // here does not change the enclave PCR0.
-import type { Fr } from '@aztec-labs/aztec.js/fields';
+import { Fr } from '@aztec-labs/aztec.js/fields';
 import { schemas, zodFor } from '@aztec-labs/foundation/schemas';
-import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
-import { computePartialAddress } from '@aztec-labs/stdlib/contract';
-import type { PublicKeys } from '@aztec-labs/stdlib/keys';
 
 import {
-  type AccountInstancePreimage,
   type PasskeyPublicKey,
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
   WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN,
   type WebAuthnAuth,
-  computeAccountAddress,
-  computePasskeyImmutablesHash,
+  computePasskeyHash,
 } from '@oxide/oxide-lib-tee/account_address.js';
+import { MAX_ACCOUNT_PASSKEYS } from '@oxide/oxide-lib-tee/oxide_constants.gen.js';
 
 import { z } from 'zod';
 
@@ -52,23 +48,24 @@ export interface PasskeySigner {
   sign(message: Fr): Promise<WebAuthnAuth>;
 }
 
-export async function computePasskeyPartialAddress(
-  instance: AccountInstancePreimage,
-  passkey: PasskeyPublicKey,
-): Promise<Fr> {
-  return computePartialAddress({
-    originalContractClassId: instance.contractClassId,
-    salt: instance.salt,
-    initializationHash: instance.initializationHash,
-    deployer: instance.deployer,
-    immutablesHash: await computePasskeyImmutablesHash(passkey),
-  });
+/**
+ * The slots of a passkey set: the passkey hashes in ascending order, then zero up to `MAX_ACCOUNT_PASSKEYS`.
+ */
+export function passkeySetSlots(passkeyHashes: Fr[]): Fr[] {
+  if (passkeyHashes.length === 0 || passkeyHashes.length > MAX_ACCOUNT_PASSKEYS) {
+    throw new Error(`A passkey set holds 1 to ${MAX_ACCOUNT_PASSKEYS} passkeys, not ${passkeyHashes.length}`);
+  }
+  const sorted = [...passkeyHashes].sort((a, b) =>
+    a.toBigInt() < b.toBigInt() ? -1 : a.toBigInt() === b.toBigInt() ? 0 : 1,
+  );
+  if (sorted.some((hash, i) => hash.isZero() || (i > 0 && hash.equals(sorted[i - 1])))) {
+    throw new Error('A passkey set holds distinct nonzero passkey hashes');
+  }
+  return [...sorted, ...Array.from({ length: MAX_ACCOUNT_PASSKEYS - sorted.length }, () => Fr.ZERO)];
 }
 
-export async function computePasskeyAccountAddress(
-  publicKeys: PublicKeys,
-  instance: AccountInstancePreimage,
-  passkey: PasskeyPublicKey,
-): Promise<AztecAddress> {
-  return computeAccountAddress(publicKeys, instance, await computePasskeyImmutablesHash(passkey));
+/** The slots of the passkey set of `passkeys`. */
+export async function computePasskeySetSlots(passkeys: PasskeyPublicKey[]): Promise<Fr[]> {
+  const passkeyHashes = await Promise.all(passkeys.map(computePasskeyHash));
+  return passkeySetSlots(passkeyHashes);
 }

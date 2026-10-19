@@ -15,6 +15,7 @@ import {
   WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN,
   type WebAuthnAuth,
 } from '@oxide/oxide-lib/account_address.js';
+import { MAX_ACCOUNT_PASSKEYS } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type { RefundAuthorization } from '@oxide/oxide-lib/refund_authorization.js';
 import type { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
 
@@ -156,6 +157,7 @@ const ZERO_WEBAUTHN: WebAuthnAuth = {
   signature: Buffer.alloc(64),
 };
 
+const ZERO_PASSKEY_SET = Array.from({ length: MAX_ACCOUNT_PASSKEYS }, () => Fr.ZERO);
 const ZERO_SIGNATURE: GrumpkinPoseidonSignature = { sLo: Fr.ZERO, sHi: Fr.ZERO, eLo: Fr.ZERO, eHi: Fr.ZERO };
 
 export function mapRefundAuthorization(auth: RefundAuthorization): Record<string, unknown> {
@@ -165,6 +167,7 @@ export function mapRefundAuthorization(auth: RefundAuthorization): Record<string
   return {
     use_passkey: usePasskey,
     passkey: mapPasskeyPublicKey(auth.kind === 'passkey' ? auth.passkey : ZERO_PASSKEY),
+    passkey_set: (auth.kind === 'passkey' ? auth.passkeySet : ZERO_PASSKEY_SET).map(slot => slot.toString()),
     webauthn: mapWebAuthnAuth(auth.kind === 'passkey' ? auth.webauthn : ZERO_WEBAUTHN),
     fbpk_m: mapPoint(fbpkM),
     // Noir `(EmbeddedCurveScalar, EmbeddedCurveScalar)` deserializes from a 2-element array of `{ lo, hi }` objects.

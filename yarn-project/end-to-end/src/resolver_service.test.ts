@@ -6,6 +6,7 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import { BlockNumber } from '@aztec-labs/foundation/branded-types';
 import { retryUntil } from '@aztec-labs/foundation/retry';
 import type { TxHash } from '@aztec-labs/stdlib/tx';
+import { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
 import {
   MULTICALL3_ADDRESS,
@@ -18,9 +19,11 @@ import {
   TestERC20Bytecode,
   deployContract,
   predictSIPA,
+  readResolverOperator,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
+import { fetchSipaEvents } from '@oxide/oxide-client/sipa_events.js';
 import { publishAndLockOxideToken } from '@oxide/oxide-client/token.js';
 import {
   type BroadcastL1Operation,
@@ -113,6 +116,9 @@ describe('resolver service e2e', () => {
   let nodeServer: AztecNodeRpcServer;
   let sdnServer: Server;
   let broadcasterAddress: AztecAddress;
+  let resolverL2Address: AztecAddress;
+  let recipient: AztecAddress;
+  let l2TokenAddress: AztecAddress;
 
   jest.setTimeout(TIMEOUT);
 
@@ -129,6 +135,7 @@ describe('resolver service e2e', () => {
       broadcasterSalt,
       broadcasterSecret,
     );
+    resolverL2Address = broadcasterAccountAddress;
 
     // Boot an in-process L2 sandbox for the broadcast leg and deploy the Broadcaster. The resolver stack and the
     // deposit token below go on the sandbox's anvil, so the service watches the same L1 the broadcaster settles to.
@@ -191,6 +198,9 @@ describe('resolver service e2e', () => {
       },
       ctx.accounts[0],
     );
+    l2TokenAddress = l2Token.address;
+    // A real account in this test's PXE, so the test can read what the resolver sends to it.
+    recipient = ctx.accounts[0];
     const setL2TokenHash = await deployerWallet.writeContract({
       account: deployer,
       chain: foundry,
@@ -211,8 +221,17 @@ describe('resolver service e2e', () => {
       [],
     );
 
-    // Deploy the broadcaster account the service will use, paid from the fee juice genesis credited it above.
-    const account = await ctx.wallet.createSchnorrAccount(broadcasterSecret, broadcasterSalt, broadcasterSigningKey);
+    // Deploy the broadcaster account the service will use, paid from the fee juice genesis credited it above. Deploy
+    // it from its own wallet: a PXE reads the tags of its own accounts, so the recipient PXE must not hold it.
+    const resolverWallet = await EmbeddedWallet.create(ctx.aztecNode, {
+      ephemeral: true,
+      pxe: { proverEnabled: false },
+    });
+    const account = await resolverWallet.createSchnorrAccount(
+      broadcasterSecret,
+      broadcasterSalt,
+      broadcasterSigningKey,
+    );
     expect(account.address).toEqual(broadcasterAccountAddress);
     const deployMethod = await account.getDeployMethod();
     await deployMethod.send({ from: NO_FROM });
@@ -255,6 +274,8 @@ describe('resolver service e2e', () => {
       accountMetadataRegistryAddress,
       forwardingTableAddress,
       resolverUrl: `http://127.0.0.1:${service.gatewayPort}/{sender}/{data}.json`,
+      resolverL2Address,
+      userL2Address: recipient,
     });
 
     await service.start();
@@ -411,9 +432,13 @@ describe('resolver service e2e', () => {
       // resolution. A relayer never decodes the bundle; the SIPA commits to the intent's keccak.
       expect(await decodeSweep(operation)).toBe(resolvedSipa.toLowerCase());
 
-      // The recipient's SIPA event was emitted in the broadcasting tx.
-      const txEffect = await node.getTxEffect(txHash);
-      expect(txEffect?.data.privateLogs.length).toBeGreaterThan(0);
+      // The event is tagged from the resolver and recipient address keys, not by a handshake that names the
+      // recipient. So the recipient finds it only after it registers the resolver from the operator record.
+      const { wallet } = rollupSetup.context;
+      const operator = await readResolverOperator(publicClient, accountMetadataRegistryAddress, deployer.address);
+      expect(await fetchSipaEvents(wallet, l2TokenAddress, recipient, { txHash })).toEqual([]);
+      await wallet.registerSender(AztecAddress.fromStringUnsafe(operator.l2Address), 'resolver');
+      expect(await fetchSipaEvents(wallet, l2TokenAddress, recipient, { txHash })).toHaveLength(1);
     },
     TIMEOUT,
   );
