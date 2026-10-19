@@ -27,6 +27,9 @@ import { prepareBridgeFactoryInputs } from './bridge_factory/prepare_bridge_fact
 import { buildL1OperationExecutorContract } from './channel/build_l1_operation_executor_contract.js';
 import { buildL2Broadcaster } from './channel/build_l2_broadcaster.js';
 import { publishChannel } from './channel/publish_channel.js';
+import { buildFeatureL1Contracts, checkFeaturePlan, featurePinsCommand } from './feature/feature_pins.js';
+import { currentFeatureRefs, publishFeature } from './feature/feature_record.js';
+import { prepareFeatureInputs } from './feature/prepare_feature_inputs.js';
 import { composeDeployment } from './composer/compose_deployment.js';
 import { publishDeploymentManifest } from './composer/publish_deployment_manifest.js';
 import { checkContractConstants } from './contracts/check_contract_constants.js';
@@ -95,6 +98,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   prepare_bridge_factory_inputs: prepareBridgeFactoryInputs,
   resolve_tee_host_ami: resolveTeeHostAmiCommand,
   build_bridge_l1_contracts: buildBridgeL1Contracts,
+  build_feature_l1_contracts: buildFeatureL1Contracts,
   build_l1_contracts: buildBridgeL1Contracts,
   build_l1_name_registration_contracts: buildL1NameRegistrationContracts,
   build_l1_operation_executor_contract: buildL1OperationExecutorContract,
@@ -111,6 +115,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   build_tee_service_image: buildTeeServiceImage,
   check_contract_constants: checkContractConstants,
   check_bridge_plan: checkBridgePlan,
+  check_feature_plan: checkFeaturePlan,
   check_bridge_factory_plan: checkBridgeFactoryPlan,
   check_withdrawal_executor_plan: checkWithdrawalExecutorPlan,
   check_checkpointed_l2_token: checkCheckpointedL2Token,
@@ -143,6 +148,10 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   prepare_name_core: prepareNameCore,
   publish_name_core: publishNameCore,
   current_bridge_refs: currentBridgeRefs,
+  current_feature_refs: currentFeatureRefs,
+  feature_pins: featurePinsCommand,
+  prepare_feature_inputs: prepareFeatureInputs,
+  publish_feature: publishFeature,
   prepare_forwarding_table: prepareForwardingTable,
   set_forwarding_rows: setForwardingRows,
   publish_forwarding_table: publishForwardingTable,
@@ -195,6 +204,7 @@ const shellCommands: Record<string, { interpreter: 'bash' | 'sh'; group: string 
   check_tee_eif: { interpreter: 'bash', group: 'tee' },
   deploy_bridge: { interpreter: 'bash', group: 'bridge' },
   deploy_bridge_factory: { interpreter: 'bash', group: 'bridge_factory' },
+  deploy_feature: { interpreter: 'bash', group: 'feature' },
   deploy_portal: { interpreter: 'sh', group: 'bridge' },
   publish_enclave: { interpreter: 'bash', group: 'tee' },
   run_etherplan: { interpreter: 'bash', group: 'etherplan' },

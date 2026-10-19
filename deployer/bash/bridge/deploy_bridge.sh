@@ -252,13 +252,7 @@ etherplan_portal=$(jq -er '.addresses["external:oxidePortal"]' "$etherplan_outpu
 prover_subsidy=$(jq -er '.addresses["contract:proverSubsidy"]' "$etherplan_output_file")
 plain_withdrawal_executor=$(jq -er '.addresses["contract:plainWithdrawalExecutor"]' "$etherplan_output_file")
 first_prover_proof_submitter=$(jq -er '.addresses["contract:firstProverProofSubmitter"]' "$etherplan_output_file")
-# Sky pins an existing funder; plain bridges deploy one here.
-fpc_funder=$(jq -er '
-  if .addresses["external:skyFpcFunder"] then
-    if .addresses["contract:fpcFunder"] then error("both Sky and plain FPC funders are present")
-    else .addresses["external:skyFpcFunder"] end
-  else .addresses["contract:fpcFunder"] end
-' "$etherplan_output_file")
+fpc_funder=$(jq -er '.addresses["contract:fpcFunder"]' "$etherplan_output_file")
 withdrawal_price_feed=$(jq -er '.addresses["external:withdrawalPriceFeed"]' "$etherplan_output_file")
 etherplan_chain_id=$(jq -er '.chain.id' "$etherplan_output_file")
 [[ ${etherplan_portal,,} == "${portal,,}" && $prover_subsidy =~ ^0x[[:xdigit:]]{40}$ &&

@@ -100,6 +100,7 @@ const directories: Record<UnitKind, string> = {
   nameCore: 'name-core',
   forwardingTable: 'forwarding-table',
   operator: 'resolver-operator',
+  feature: 'feature',
   entry: 'entry',
 };
 const kindNames: Record<UnitKind, string> = {
@@ -112,6 +113,7 @@ const kindNames: Record<UnitKind, string> = {
   nameCore: 'name core',
   forwardingTable: 'forwarding table',
   operator: 'resolver operator',
+  feature: 'feature',
   entry: 'deployment',
 };
 

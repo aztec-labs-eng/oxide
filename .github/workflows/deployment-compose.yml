@@ -46,6 +46,9 @@ on:
       operator_reference:
         required: false
         type: string
+      feature_references:
+        required: false
+        type: string
       expected_plan_sha256:
         required: false
         type: string
@@ -104,6 +107,10 @@ on:
         description: Resolver operator receipt reference JSON (oxide-app)
         required: false
         type: string
+      feature_references:
+        description: JSON object of feature receipt references by feature ID; each feature binds only bridges of this deployment
+        required: false
+        type: string
       expected_plan_sha256:
         description: Digest emitted by the plan job; publish stops if entry facts changed
         required: false
@@ -144,6 +151,7 @@ jobs:
       NAME_CORE_REFERENCE: ${{ inputs.name_core_reference }}
       FORWARDING_TABLE_REFERENCE: ${{ inputs.forwarding_table_reference }}
       OPERATOR_REFERENCE: ${{ inputs.operator_reference }}
+      FEATURE_REFERENCES: ${{ inputs.feature_references }}
       EXPECTED_ENTRY_PLAN_SHA256: ${{ inputs.expected_plan_sha256 }}
       SMOKE_EVIDENCE: ${{ inputs.smoke_evidence }}
     steps:
@@ -177,6 +185,7 @@ jobs:
       - name: Build public sealed RPC probe
         working-directory: yarn-project
         run: |
+          corepack yarn workspace @oxide/oxide-lib-tee build
           corepack yarn workspace @oxide/oxide-lib build
           corepack yarn workspace @oxide/telemetry build
           corepack yarn workspace @oxide/tee-router build
@@ -216,6 +225,10 @@ jobs:
             }
             printf '%s' "$BRIDGE_REFERENCE" > "$refs_dir/bridge.json"
             flags+=(--bridge "$refs_dir/bridge.json")
+          fi
+          if [[ -n $FEATURE_REFERENCES ]]; then
+            printf '%s' "$FEATURE_REFERENCES" | jq -e 'map_values({path, sha256})' > "$refs_dir/features.json"
+            flags+=(--features "$refs_dir/features.json")
           fi
           if [[ -n $SMOKE_EVIDENCE ]]; then
             printf '%s' "$SMOKE_EVIDENCE" | jq -e . > "$RUNNER_TEMP/compose/smoke.json"

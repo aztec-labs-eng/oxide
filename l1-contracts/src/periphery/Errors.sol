@@ -7,6 +7,12 @@ library Errors {
   error MetadataUpdate__WrongNamePortal();
   error MetadataUpdate__StaleRecord();
   error MetadataUpdate__InvalidConsent();
+  error UserOpSIPA__Resweepable();
+  error UserOpSIPA__PreconditionFailed();
+  error UserOpSIPA__PostconditionFailed();
+  error UserOpSIPA__ConditionReverted();
+  error UserOpSIPA__ConditionTargetHasNoCode();
+  error UserOpSIPA__NonceNotReached();
   error OperationExecutor__InsufficientPayout(uint256 payout, uint256 minPayout);
 
   error PlainWithdrawalExecutor__InvalidUserPayload();
@@ -41,7 +47,8 @@ library Errors {
   error ForwardingTable__ZeroPortal();
   error ForwardingTable__NoIntents();
   error ForwardingTable__NoneIntent();
-  error ForwardingTable__DuplicateIntent(uint8 intent);
+  error ForwardingTable__IntentAlreadyListed(address token, uint8 intent);
+  error ForwardingTable__TokenAlreadyListed(address token);
   error ForwardingTable__ZeroSweepTip();
   error ForwardingTable__ZeroBeneficiary();
   error ForwardingTable__TokenNotListed(address token);

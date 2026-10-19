@@ -148,7 +148,7 @@ export async function loadAliasAccount(alias: string, wallet: PasskeyTestEmbedde
   if (!account.address.equals(stored.address)) {
     throw new Error(
       `Alias '${alias}' is stored at ${stored.address.toString()} but its secret derives the passkey test account ` +
-        `${account.address.toString()}. The alias predates the passkey test account; re-create it with ` +
+        `${account.address.toString()}. The alias predates the current passkey test account address; re-create it with ` +
         `\`yarn workspace @oxide/scripts deploy:create-l2-account\`.`,
     );
   }

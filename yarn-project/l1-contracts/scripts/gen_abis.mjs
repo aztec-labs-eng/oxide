@@ -92,6 +92,7 @@ const TARGETS = {
   DepositSIPA: { root: FOUNDRY_OUT, rel: 'DepositSIPA.sol/DepositSIPA.json' },
   RegistrationSIPA: { root: FOUNDRY_OUT, rel: 'RegistrationSIPA.sol/RegistrationSIPA.json' },
   UpdateMetadataSIPA: { root: FOUNDRY_OUT, rel: 'UpdateMetadataSIPA.sol/UpdateMetadataSIPA.json' },
+  UserOpSIPA: { root: FOUNDRY_OUT, rel: 'UserOpSIPA.sol/UserOpSIPA.json' },
   AccountMetadataController: {
     root: FOUNDRY_OUT,
     rel: 'IAccountMetadataController.sol/IAccountMetadataController.json',

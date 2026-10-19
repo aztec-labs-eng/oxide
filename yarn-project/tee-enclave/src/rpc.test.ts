@@ -3,15 +3,16 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { BlockHeader, GlobalVariables } from '@aztec-labs/stdlib/tx';
 
-import { type RpcMethod, type RpcParams, encodeEncryptedRequest, encodeRequest } from '@oxide/oxide-lib/codec.js';
-import { sealRequest } from '@oxide/oxide-lib/encryption.js';
-import { FrameReader, MAX_MESSAGE_SIZE, frame } from '@oxide/oxide-lib/framing.js';
+import type { RpcMethod, RpcParams } from '@oxide/oxide-lib-tee/codec.js';
+import { sealRequest } from '@oxide/oxide-lib-tee/encryption.js';
+import { FrameReader, MAX_MESSAGE_SIZE, frame } from '@oxide/oxide-lib-tee/framing.js';
 import {
   type PortalDomain,
   PortalLink,
   type TokenOperation,
   type WithdrawalFinalizationInput,
-} from '@oxide/oxide-lib/types.js';
+} from '@oxide/oxide-lib-tee/types.js';
+import { encodeEncryptedRequest, encodeRequest } from '@oxide/oxide-lib/codec.js';
 
 import { afterEach, describe, expect, it } from '@jest/globals';
 import * as net from 'node:net';

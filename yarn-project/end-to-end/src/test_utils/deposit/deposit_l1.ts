@@ -63,6 +63,7 @@ export interface DeployedDepositL1 {
   depositSIPAImplementation: Address;
   registrationSIPAImplementation: Address;
   updateMetadataSIPAImplementation: Address;
+  userOpSIPAImplementation: Address;
   portal: Address;
   /** The table that lists `token` at `portal` for every intent. The factory approves it. */
   forwardingTable: Address;
@@ -192,8 +193,12 @@ export async function deployDepositL1(
     rollupVersion: args.aztec.rollupVersion,
     rows: [{ token, portal: portalAddress }],
   });
-  const { depositSIPAImplementation, registrationSIPAImplementation, updateMetadataSIPAImplementation } =
-    await deploySIPAImplementations(l1Client, publicClient, { sipaFactory, forwardingTable, nameRegistry });
+  const {
+    depositSIPAImplementation,
+    registrationSIPAImplementation,
+    updateMetadataSIPAImplementation,
+    userOpSIPAImplementation,
+  } = await deploySIPAImplementations(l1Client, publicClient, { sipaFactory, forwardingTable, nameRegistry });
   const depositSubsidy = (
     await deployDepositSubsidy(
       l1Client,
@@ -233,6 +238,7 @@ export async function deployDepositL1(
     depositSIPAImplementation,
     registrationSIPAImplementation,
     updateMetadataSIPAImplementation,
+    userOpSIPAImplementation,
     portal: portalAddress,
     forwardingTable,
     resolverOperator: l1Client.account.address,

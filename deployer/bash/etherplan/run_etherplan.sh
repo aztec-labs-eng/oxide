@@ -68,7 +68,12 @@ etherplan="$repo_root/node_modules/etherplan/dist/cli.js"
 [[ -f $etherplan ]] || { echo 'Install root Yarn dependencies before running Etherplan' >&2; exit 2; }
 : "${ETH_RPC_URL:?ETH_RPC_URL is required}"
 backend_args=()
-backend=$(bash "$repo_root/deployer/bash/etherplan/etherplan_backend_config.sh" "$(basename "$spec_dir")" "$workspace")
+# The project is the spec directory below etherplan/, such as bridge or features/sky.
+project=$(basename "$spec_dir")
+if [[ $spec_dir == "$repo_root/etherplan/features/"* ]]; then
+  project=${spec_dir#"$repo_root/etherplan/"}
+fi
+backend=$(bash "$repo_root/deployer/bash/etherplan/etherplan_backend_config.sh" "$project" "$workspace")
 if [[ -n $backend ]]; then
   backend_args=(--backend "$backend")
   AWS_REGION=$(jq -er '.region' "$backend")

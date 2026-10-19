@@ -4,7 +4,7 @@ import {Test} from "forge-std/Test.sol";
 
 contract SwapRouteDepthTest is Test {
   function test_ProdTxAmountCapMatchesMeasuredMargin() external {
-    string memory seed = vm.readFile("../environments/deployments/seeds/sky-prod/bridges/sky-example.json");
+    string memory seed = vm.readFile("../environments/deployments/seeds/sky-prod/bridges/susds-example.json");
     assertEq(
       vm.parseUint(vm.parseJsonString(seed, ".deployment.txAmountCap")),
       5166e18,

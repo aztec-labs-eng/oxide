@@ -6,6 +6,7 @@ import path from 'node:path';
 import { bridgeUnit } from '../bridge/bridge_receipt.js';
 import { bridgeFactoryUnit } from '../bridge_factory/bridge_factory_receipt.js';
 import { channelUnit } from '../channel/channel_record.js';
+import { featureUnit } from '../feature/feature_record.js';
 import { root } from '../lib/commands.js';
 import type { CatalogRef } from '../lib/s3_catalog_store.js';
 import {
@@ -431,4 +432,56 @@ export function forwardingTableCandidate(
     calls: {},
     ...overrides,
   };
+}
+
+// The seed of a Sky feature that binds the bridges of `bridges` by role.
+export function featureSeed(bridges: Record<string, string>, variables: Json = {}): Json {
+  return {
+    project: 'sky',
+    rollupVersion: l2.rollupVersion,
+    bridges,
+    variables: {
+      skyDaiAddress: hex('d', 40),
+      skyDaiCodeHash: hex('d', 64),
+      ...variables,
+    },
+  };
+}
+
+// A first revision of a feature that binds the bridges of `bridges` by role, and deployed one contract.
+export function featureCandidate(
+  catalog: TestCatalog,
+  id: string,
+  bridges: Record<string, { id: string; ref: CatalogRef }>,
+  overrides: Json = {},
+): TestCandidate {
+  return {
+    stage: 'verified',
+    requires: Object.fromEntries(
+      Object.entries(bridges).map(([role, item]) => [`bridge:${role}`, dependsOn(catalog, 'identity', item.ref)]),
+    ),
+    workspace: `dev__${id}`,
+    sourceCommit: 'a'.repeat(40),
+    project: 'sky',
+    ...onChain,
+    seed: featureSeed(Object.fromEntries(Object.entries(bridges).map(([role, item]) => [role, item.id]))),
+    contracts: {
+      skyWithdrawalExecutor: {
+        address: hex('5', 40),
+        codeHash: hex('5', 64),
+        deployment: { ...proof('5'), codeHash: hex('5', 64) },
+        created: [{ getter: 'SUBSIDY', address: createdWithdrawalSubsidy(hex('5', 40)), codeHash: hex('6', 64) }],
+      },
+    },
+    ...overrides,
+  };
+}
+
+export function addFeature(
+  catalog: TestCatalog,
+  id: string,
+  bridges: Record<string, { id: string; ref: CatalogRef }>,
+  overrides: Json = {},
+) {
+  return catalog.addRecord(featureUnit, id, featureCandidate(catalog, id, bridges, overrides));
 }

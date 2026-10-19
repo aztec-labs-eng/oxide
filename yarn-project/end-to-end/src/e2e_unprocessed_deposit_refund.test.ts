@@ -39,7 +39,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create({ numberOfAccounts: 2 });
+    rollupSetup = await RollupSetup.create({ accounts: { amount: 2 } });
     factory = new PortalFactory(rollupSetup);
 
     portal = await factory.deployPortal({

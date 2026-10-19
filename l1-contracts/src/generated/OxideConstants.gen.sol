@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-// GENERATED from noir-projects/oxide_lib/src/constants.nr by yarn-project/oxide-lib/scripts/gen_constants.mjs.
+// GENERATED from noir-projects/oxide_lib/src/constants.nr by yarn-project/oxide-lib-tee/scripts/gen_constants.mjs.
 // Do not edit by hand. Only the constants the Solidity sources reference are mirrored here.
 library OxideConstants {
   uint8 internal constant TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED = 2;

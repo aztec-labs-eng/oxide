@@ -11,9 +11,15 @@ import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { GrumpkinScalar, type Point } from '@aztec-labs/foundation/curves/grumpkin';
 import { derivePublicKeyFromSecretKey } from '@aztec-labs/stdlib/keys';
 
+import { computePasskeyHash } from '@oxide/oxide-lib/account_address.js';
 import { SCHNORR_CHALLENGE_DST } from '@oxide/oxide-lib/grumpkin_schnorr_signature.js';
 import { normalizeP256Signature } from '@oxide/oxide-lib/p256_signature.js';
-import type { RefundAuthorization, RefundAuthorizer } from '@oxide/oxide-lib/refund_authorization.js';
+import {
+  type RefundAuthorization,
+  type RefundAuthorizer,
+  type RefundOwner,
+  deriveRefundOwnerAddress,
+} from '@oxide/oxide-lib/refund_authorization.js';
 import type { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
 
 import { PermanentError } from './errors.js';
@@ -32,6 +38,22 @@ export async function signRefundAuthMessageWithFallbackKey(
 ): Promise<GrumpkinPoseidonSignature> {
   const publicKey = await derivePublicKeyFromSecretKey(masterFallbackSecretKey);
   return signGrumpkinSchnorrPoseidon(masterFallbackSecretKey, publicKey, authMessage);
+}
+
+/** Throw unless `owner`'s preimage hashes to its address and, in passkey mode, its signer is in its passkey set. */
+export async function assertRefundOwner(owner: RefundOwner): Promise<void> {
+  const derived = await deriveRefundOwnerAddress(owner);
+  if (!derived.equals(owner.address)) {
+    throw new PermanentError(
+      `Refund owner preimage hashes to ${derived}, expected ${owner.address}: the public keys, instance or authorization mode do not belong to this account`,
+    );
+  }
+  if (owner.authorizer.kind === 'passkey') {
+    const passkeyHash = await computePasskeyHash(owner.authorizer.signer.publicKey);
+    if (!owner.authorizer.passkeySet.some(slot => slot.equals(passkeyHash))) {
+      throw new PermanentError("the signing passkey is not in the account's passkey set");
+    }
+  }
 }
 
 /** The authorization `authorizer` produces over `authMessage`, in the mode the owner's address selects. */
@@ -53,6 +75,7 @@ export async function buildRefundAuthorization(
       kind: 'passkey',
       passkey: authorizer.signer.publicKey,
       webauthn: { ...webauthn, signature },
+      passkeySet: authorizer.passkeySet,
     };
   }
   return {

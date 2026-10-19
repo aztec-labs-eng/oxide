@@ -34,8 +34,9 @@ import { ExecutionPayload, type TxHash, type TxReceipt } from '@aztec-labs/stdli
 
 import {
   type PasskeyTestAccountData,
+  StubPasskeySigner,
   buildPasskeyTestSpendMetadata,
-  generatePasskeyTestAccounts,
+  getPasskeyTestAccountData,
 } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import {
   MockVerifierAbi,
@@ -109,8 +110,11 @@ export type SequencerMode =
   | 'prover';
 
 export interface RollupSetupCreateOptions {
-  /** Forwarded to upstream `setup(numberOfAccounts, opts)`. Defaults to 2. */
-  numberOfAccounts?: number;
+  /**
+   * The funded passkey test accounts: `amount` generated ones, each with a second passkey in its passkey set, or the
+   * given `passkey` accounts. Defaults to 2 generated accounts.
+   */
+  accounts?: { amount: number } | { passkey: PasskeyTestAccountData[] };
   /**
    * Merged over the mode's preset and forwarded to upstream `setup(numberOfAccounts, opts)`. May not set
    * `startProverNode` — pick a `mode` instead.
@@ -164,12 +168,20 @@ export class RollupSetup {
    * marks pre-test blocks as proven, so the real prover only has to handle the test's own blocks, and
    * stubs the chain's ETH/USD feed so anything that prices gas finds an answer. Run this once per test suite.
    *
-   * The accounts are passkey test accounts generated here rather than Schnorr accounts from upstream `setup`: the
-   * refund flows need the passkey their address commits to, and `EndToEndContext` does not expose the data of
-   * accounts it creates.
+   * The accounts are passkey test accounts, generated here or given by the caller, rather than Schnorr accounts from
+   * upstream `setup`: the refund flows need the passkey their address commits to, and `EndToEndContext` does not expose
+   * the data of accounts it creates.
    */
   static async create(opts: RollupSetupCreateOptions = {}): Promise<RollupSetup> {
-    const fundedAccounts = await generatePasskeyTestAccounts(opts.numberOfAccounts ?? 2);
+    const accounts = opts.accounts ?? { amount: 2 };
+    const fundedAccounts =
+      'passkey' in accounts
+        ? accounts.passkey
+        : await Promise.all(
+            Array.from({ length: accounts.amount }, () =>
+              getPasskeyTestAccountData(Fr.random(), Fr.random(), [StubPasskeySigner.random()]),
+            ),
+          );
     // The constructor-based flavour keeps the signing key in a private note, so the address preimage has a zero
     // immutables hash. The initializerless flavour would commit the key in the immutables hash instead, and then the
     // fallback-key refund mode would not apply.

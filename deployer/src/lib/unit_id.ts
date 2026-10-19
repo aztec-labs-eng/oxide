@@ -14,6 +14,7 @@ export type UnitKind =
   | 'nameCore'
   | 'forwardingTable'
   | 'operator'
+  | 'feature'
   | 'entry';
 
 // Default prefixes for the coordinated deployment workflow; callers may choose any valid ID.
@@ -27,6 +28,7 @@ export const unitPrefix: Record<UnitKind, string> = {
   nameCore: 'nc',
   forwardingTable: 'ftb',
   operator: 'rop',
+  feature: 'fea',
   entry: 'dep',
 };
 

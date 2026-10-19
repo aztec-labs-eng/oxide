@@ -90,6 +90,7 @@ function units() {
       depositSIPA: hex('0', 39) + '3',
       registrationSIPA: hex('0', 39) + '4',
       updateMetadataSIPA: hex('0', 39) + '9',
+      userOpSIPA: hex('0', 38) + '1d',
       namePortal: hex('0', 39) + '1',
       registrationController: hex('F', 40),
       entryPoint: hex('0', 39) + 'e',
@@ -185,7 +186,7 @@ test('name-core stays on its accounts and initial beneficiary, and follows its f
   assert.equal(f.store.read(legacy.path).id, 'nc-v0');
 });
 
-test('a forwarding table keeps its address and gains or replaces rows as revisions', () => {
+test('a forwarding table keeps its address and gains rows as revisions', () => {
   const f = units();
   // A second token joins the same table.
   const susds = bridgeAt(f.store, 'brg-susds-v1', hex('3', 40));
@@ -196,16 +197,6 @@ test('a forwarding table keeps its address and gains or replaces rows as revisio
   const grown = publishRevision(f.store, forwardingTableUnit, 'ftb-v1', f.tableCandidate(rows));
   assert.equal(grown.published, true);
   assert.equal(grown.record.requires['bridge:susds']?.id, 'brg-susds-v1');
-  // A new bridge for a token replaces its row under the same ID.
-  const dai2 = bridgeAt(f.store, 'brg-dai-v2', hex('8', 40));
-  const replaced = publishRevision(
-    f.store,
-    forwardingTableUnit,
-    'ftb-v1',
-    f.tableCandidate({ ...rows, dai: { ref: dai2.ref, id: 'brg-dai-v2', portal: hex('8', 40) } }),
-  );
-  assert.equal(replaced.published, true);
-  assert.equal(replaced.record.rows.dai?.portal, hex('8', 40));
   // The constructor inputs and the table address are fixed for the ID.
   for (const [field, value] of [
     ['owner', hex('2', 40)],

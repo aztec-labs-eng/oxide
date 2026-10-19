@@ -325,13 +325,13 @@ export class MetadataMigrationHarness {
   static async create(): Promise<MetadataMigrationHarness> {
     // Automine does not prove, so with the default one-epoch proof window the archiver prunes each chain mid-suite.
     const sourceSetup = await RollupSetup.create({
-      numberOfAccounts: 8,
+      accounts: { amount: 8 },
       setupOptions: { aztecProofSubmissionEpochs: 16 },
     });
     let setup: RollupSetup | undefined;
     try {
       setup = await RollupSetup.create({
-        numberOfAccounts: 10,
+        accounts: { amount: 10 },
         setupOptions: {
           l1RpcUrls: [getL1RpcUrl(sourceSetup)],
           // Both rollups share one Anvil. Without its own key, this publisher also uses account 0 and races on nonces.

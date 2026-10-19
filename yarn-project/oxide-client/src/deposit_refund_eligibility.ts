@@ -81,7 +81,7 @@ export function computePortalDepositMessageHash(
 
 /**
  * `recipient.publicKeys` must hash to `recipient.address`. A `CompleteAddress` does, and so does a `RefundOwner` that
- * `deriveRefundOwnerAddress` checked.
+ * `assertRefundOwner` checked.
  */
 export async function computeDepositRefundNullifier(
   portalDomain: PortalDomain,

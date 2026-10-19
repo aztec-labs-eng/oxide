@@ -48,9 +48,8 @@ contract DepositSIPASweepTest is OxidePortalBase {
   }
 
   function test_theCloneReportsItsTableAndTheRowOfAToken() external {
+    _switchToNewTableWithDepositFee(1 ether);
     DepositSIPA sipa = _sipa();
-
-    _setDepositRow(address(underlying), IOxidePortal(address(portal)), 1 ether);
 
     assertEq(address(sipa.forwardingTable()), address(forwardingTable));
     (IOxidePortal portal_, uint256 sweepTip, uint256 beneficiaryFee) = ISIPA(address(sipa)).route(address(underlying));
@@ -130,7 +129,7 @@ contract DepositSIPASweepTest is OxidePortalBase {
   }
 
   function test_theBeneficiaryFeeGoesToTheTableBeneficiary() external {
-    _setDepositRow(address(underlying), IOxidePortal(address(portal)), BENEFICIARY_FEE);
+    _switchToNewTableWithDepositFee(BENEFICIARY_FEE);
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
     uint256 portalBefore = underlying.balanceOf(address(portal));
@@ -143,7 +142,7 @@ contract DepositSIPASweepTest is OxidePortalBase {
   }
 
   function test_revertsWhenBalanceDoesNotCoverTheTipAndTheBeneficiaryFee() external {
-    _setDepositRow(address(underlying), IOxidePortal(address(portal)), BENEFICIARY_FEE);
+    _switchToNewTableWithDepositFee(BENEFICIARY_FEE);
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), fee + BENEFICIARY_FEE);
 
@@ -171,8 +170,7 @@ contract DepositSIPASweepTest is OxidePortalBase {
   function test_aTokenWithoutADepositRowReverts() external {
     IForwardingTable.IntentFees[] memory intents = new IForwardingTable.IntentFees[](1);
     intents[0] = IForwardingTable.IntentFees({intent: SIPABase.Intent.Registration, beneficiaryFee: 0, sweepTip: 1});
-    vm.prank(OWNER);
-    forwardingTable.setRow(address(underlying), IOxidePortal(address(portal)), intents);
+    _switchToNewTable(intents);
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
 
@@ -187,7 +185,7 @@ contract DepositSIPASweepTest is OxidePortalBase {
   function test_oneSIPARoutesEachListedTokenToItsOwnPortal() external {
     TestERC20 second = new TestERC20("Second", "SND", address(this));
     OxidePortal secondPortal = _buildPortal(address(second));
-    _setDepositRow(address(second), IOxidePortal(address(secondPortal)), 0);
+    _addDepositRow(address(second), IOxidePortal(address(secondPortal)), 0);
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
     second.mint(address(sipa), DEPOSIT_AMOUNT);
@@ -229,13 +227,26 @@ contract DepositSIPASweepTest is OxidePortalBase {
     new RegistrationSIPA(INameRegistry(address(0)));
   }
 
-  function _setDepositRow(address _token, IOxidePortal _portal, uint128 _beneficiaryFee) internal {
-    IForwardingTable.IntentFees[] memory intents = new IForwardingTable.IntentFees[](1);
+  function _addDepositRow(address _token, IOxidePortal _portal, uint128 _beneficiaryFee) internal {
+    vm.prank(OWNER);
+    forwardingTable.addRow(_token, _portal, _depositFees(_beneficiaryFee));
+  }
+
+  function _switchToNewTableWithDepositFee(uint128 _beneficiaryFee) internal {
+    _switchToNewTable(_depositFees(_beneficiaryFee));
+  }
+
+  function _switchToNewTable(IForwardingTable.IntentFees[] memory _intents) internal {
+    forwardingTable = ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(portal)), TABLE_BENEFICIARY, _intents);
+    vm.prank(OWNER);
+    sipaFactory.blessTable(forwardingTable);
+  }
+
+  function _depositFees(uint128 _beneficiaryFee) internal pure returns (IForwardingTable.IntentFees[] memory intents) {
+    intents = new IForwardingTable.IntentFees[](1);
     intents[0] = IForwardingTable.IntentFees({
       intent: SIPABase.Intent.Deposit, beneficiaryFee: _beneficiaryFee, sweepTip: DEPOSIT_SWEEP_TIP
     });
-    vm.prank(OWNER);
-    forwardingTable.setRow(_token, _portal, intents);
   }
 
   function _depositIntent() internal pure returns (bytes memory) {

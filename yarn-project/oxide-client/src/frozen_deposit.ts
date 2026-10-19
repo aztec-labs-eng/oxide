@@ -16,15 +16,14 @@ import { MembershipWitness } from '@aztec-labs/foundation/trees';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { computeFrozenDepositRefundAuthMessage } from '@oxide/oxide-lib/refund_auth_message.js';
-import { type RefundOwner, deriveRefundOwnerAddress } from '@oxide/oxide-lib/refund_authorization.js';
+import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
 import type { FrozenDepositRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { generateFrozenDepositRefundProof } from '@oxide/refund-proof/index.js';
 
 import type { ArchiveRef } from './archive_ref.js';
 import type { ChainDataSource } from './chain_data_source.js';
 import { computeDepositRefundNullifier, getFrozenDepositMessageSiblingPath } from './deposit_refund_eligibility.js';
-import { PermanentError } from './errors.js';
-import { buildRefundAuthorization } from './refund_signature.js';
+import { assertRefundOwner, buildRefundAuthorization } from './refund_signature.js';
 
 const logger = createLogger('oxide-client:frozen_deposit');
 
@@ -45,12 +44,7 @@ export async function buildFrozenDepositRefundProof(
   },
 ): Promise<{ proof: Buffer; finalization: FrozenDepositRefundFinalizationOutput; publicInputs: Fr[] }> {
   const l2Recipient: AztecAddress = args.l2Recipient.address;
-  const derived = await deriveRefundOwnerAddress(args.l2Recipient);
-  if (!derived.equals(l2Recipient)) {
-    throw new PermanentError(
-      `Refund owner preimage hashes to ${derived}, expected ${l2Recipient}: the public keys, instance or authorization mode do not belong to this account`,
-    );
-  }
+  await assertRefundOwner(args.l2Recipient);
 
   const frozenTip = args.archive.checkpointEndBlockHeader;
   const frozenTipHash = await frozenTip.hash();

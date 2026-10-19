@@ -3,7 +3,7 @@
 # Three stages:
 #   1. nsm-attest-builder: compiles the Rust NSM attestation helper to a static
 #      musl binary that the runtime stage COPYs into /usr/bin/nsm-attest.
-#   2. builder: runs yarn install + oxide-lib/tee-enclave build under Linux/glibc
+#   2. builder: runs yarn install + oxide-lib-tee/tee-enclave build under Linux/glibc
 #      (Debian-slim — Alpine/musl breaks @crate-crypto/node-eth-kzg, which is
 #      pulled in transitively via @aztec-labs/stdlib → @aztec-labs/blob-lib and only ships
 #      glibc binaries).
@@ -73,6 +73,7 @@ COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/pack
 COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json
 COPY yarn-project/noir-contracts.js/package.json /repo/yarn-project/noir-contracts.js/package.json
 COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
+COPY yarn-project/oxide-lib-tee/package.json /repo/yarn-project/oxide-lib-tee/package.json
 COPY yarn-project/oxide-lib/package.json /repo/yarn-project/oxide-lib/package.json
 COPY yarn-project/oxide-relayer/package.json /repo/yarn-project/oxide-relayer/package.json
 COPY yarn-project/refund-proof/package.json /repo/yarn-project/refund-proof/package.json
@@ -86,10 +87,10 @@ COPY yarn-project/tee-registrar/package.json /repo/yarn-project/tee-registrar/pa
 COPY yarn-project/tee-router/package.json /repo/yarn-project/tee-router/package.json
 COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
 COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/package.json
-COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib
+COPY yarn-project/oxide-lib-tee /repo/yarn-project/oxide-lib-tee
 COPY yarn-project/tee-enclave /repo/yarn-project/tee-enclave
 
-# Focused install includes build-time devDependencies of oxide-lib and tee-enclave,
+# Focused install includes build-time devDependencies of oxide-lib-tee and tee-enclave,
 # while leaving unrelated workspaces out. The second focus removes devDependencies
 # before node_modules is copied to the runtime image. Both installs retain the
 # committed lockfile unchanged.
@@ -99,10 +100,10 @@ COPY yarn-project/tee-enclave /repo/yarn-project/tee-enclave
 ENV PYTHONDONTWRITEBYTECODE=1 \
     YARN_ENABLE_IMMUTABLE_INSTALLS=true
 RUN cd yarn-project && \
-    yarn workspaces focus @oxide/oxide-lib @oxide/tee-enclave && \
-    yarn workspace @oxide/oxide-lib build && \
+    yarn workspaces focus @oxide/oxide-lib-tee @oxide/tee-enclave && \
+    yarn workspace @oxide/oxide-lib-tee build && \
     yarn workspace @oxide/tee-enclave build && \
-    yarn workspaces focus @oxide/oxide-lib @oxide/tee-enclave --production
+    yarn workspaces focus @oxide/oxide-lib-tee @oxide/tee-enclave --production
 
 # ---------- Stage 3: runtime ----------
 FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS runtime
@@ -154,12 +155,12 @@ ENV CRS_PATH=/app/.bb-crs
 
 # Bring in the pruned dep tree + compiled JS from the builder. `node_modules` here is the
 # output of `yarn workspaces focus --production` in the builder, so it contains only the
-# runtime closure of @oxide/oxide-lib + @oxide/tee-enclave. The two workspace dirs are then
+# runtime closure of @oxide/oxide-lib-tee + @oxide/tee-enclave. The two workspace dirs are then
 # copied alongside so the workspace symlinks inside `node_modules/@oxide/*` resolve at runtime.
 # No yarn, no skeleton — just what Node needs.
 COPY --from=builder /repo/yarn-project/node_modules /app/yarn-project/node_modules
-COPY --from=builder /repo/yarn-project/oxide-lib/package.json /app/yarn-project/oxide-lib/package.json
-COPY --from=builder /repo/yarn-project/oxide-lib/dest /app/yarn-project/oxide-lib/dest
+COPY --from=builder /repo/yarn-project/oxide-lib-tee/package.json /app/yarn-project/oxide-lib-tee/package.json
+COPY --from=builder /repo/yarn-project/oxide-lib-tee/dest /app/yarn-project/oxide-lib-tee/dest
 COPY --from=builder /repo/yarn-project/tee-enclave/package.json /app/yarn-project/tee-enclave/package.json
 COPY --from=builder /repo/yarn-project/tee-enclave/dest /app/yarn-project/tee-enclave/dest
 

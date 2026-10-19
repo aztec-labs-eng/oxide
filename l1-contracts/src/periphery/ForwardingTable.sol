@@ -28,7 +28,7 @@ contract ForwardingTable is IForwardingTable, Ownable {
     ROLLUP_VERSION = _args.rollupVersion;
     _setBeneficiary(_args.beneficiary);
     for (uint256 i = 0; i < _args.rows.length; i++) {
-      _setRow(_args.rows[i].token, _args.rows[i].portal, _args.rows[i].intents);
+      _addRow(_args.rows[i].token, _args.rows[i].portal, _args.rows[i].intents);
     }
   }
 
@@ -45,27 +45,26 @@ contract ForwardingTable is IForwardingTable, Ownable {
     return (portal, $beneficiary, fees.beneficiaryFee, fees.sweepTip);
   }
 
-  function setRow(address _token, IOxidePortal _portal, IntentFees[] calldata _intents) external onlyOwner {
-    _setRow(_token, _portal, _intents);
+  function addRow(address _token, IOxidePortal _portal, IntentFees[] calldata _intents) external onlyOwner {
+    _addRow(_token, _portal, _intents);
   }
 
-  function removeRow(address _token) external onlyOwner {
+  function addIntents(address _token, IntentFees[] calldata _intents) external onlyOwner {
     require(address($rows[_token].portal) != address(0), Errors.ForwardingTable__TokenNotListed(_token));
-    _clearIntents(_token);
-    delete $rows[_token];
-    emit RowRemoved(_token);
+    _writeIntents(_token, _intents);
+    emit IntentsAdded(_token, _intents);
   }
 
   function setBeneficiary(address _beneficiary) external onlyOwner {
     _setBeneficiary(_beneficiary);
   }
 
-  function _setRow(address _token, IOxidePortal _portal, IntentFees[] memory _intents) private {
+  function _addRow(address _token, IOxidePortal _portal, IntentFees[] memory _intents) private {
+    require(address($rows[_token].portal) == address(0), Errors.ForwardingTable__TokenAlreadyListed(_token));
     _checkPortal(_token, _portal);
-    _clearIntents(_token);
     $rows[_token].portal = _portal;
     _writeIntents(_token, _intents);
-    emit RowSet(_token, address(_portal), _intents);
+    emit RowAdded(_token, address(_portal), _intents);
   }
 
   function _checkPortal(address _token, IOxidePortal _portal) private view {
@@ -80,22 +79,15 @@ contract ForwardingTable is IForwardingTable, Ownable {
 
   function _writeIntents(address _token, IntentFees[] memory _intents) private {
     require(_intents.length > 0, Errors.ForwardingTable__NoIntents());
-    Row storage row = $rows[_token];
-    bool[] memory seen = new bool[](uint256(type(SIPABase.Intent).max) + 1);
+    mapping(SIPABase.Intent intent => Fees fees) storage intents = $rows[_token].intents;
     for (uint256 i = 0; i < _intents.length; i++) {
       IntentFees memory entry = _intents[i];
       require(entry.intent != SIPABase.Intent.None, Errors.ForwardingTable__NoneIntent());
-      require(!seen[uint8(entry.intent)], Errors.ForwardingTable__DuplicateIntent(uint8(entry.intent)));
+      require(
+        intents[entry.intent].sweepTip == 0, Errors.ForwardingTable__IntentAlreadyListed(_token, uint8(entry.intent))
+      );
       require(entry.sweepTip > 0, Errors.ForwardingTable__ZeroSweepTip());
-      seen[uint8(entry.intent)] = true;
-      row.intents[entry.intent] = Fees({beneficiaryFee: entry.beneficiaryFee, sweepTip: entry.sweepTip});
-    }
-  }
-
-  function _clearIntents(address _token) private {
-    Row storage row = $rows[_token];
-    for (uint256 i = 0; i <= uint256(type(SIPABase.Intent).max); i++) {
-      delete row.intents[SIPABase.Intent(i)];
+      intents[entry.intent] = Fees({beneficiaryFee: entry.beneficiaryFee, sweepTip: entry.sweepTip});
     }
   }
 

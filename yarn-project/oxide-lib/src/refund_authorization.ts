@@ -1,56 +1,23 @@
-/**
- * The owner's authorization of a refund, in either of the two modes the refund circuits accept.
- *
- * This module mirrors `noir-projects/refund_lib/src/authorization.nr` exactly.
- */
+// The refund authorization schema and the account handle that clients use. The verification is in
+// `@oxide/oxide-lib-tee/refund_authorization.js`, which this module re-exports. The enclave does not use this code, so a
+// change here does not change the enclave PCR0.
 import { Fr, type GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
-import { Point as GrumpkinPoint, type Point } from '@aztec-labs/foundation/curves/grumpkin';
+import { Point as GrumpkinPoint } from '@aztec-labs/foundation/curves/grumpkin';
 import { schemas, zodFor } from '@aztec-labs/foundation/schemas';
 import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
-import { type PublicKeys, hashPublicKey } from '@aztec-labs/stdlib/keys';
+import type { PublicKeys } from '@aztec-labs/stdlib/keys';
+
+import { computeAccountAddress, computePasskeySetImmutablesHash } from '@oxide/oxide-lib-tee/account_address.js';
+import type { AccountInstancePreimage } from '@oxide/oxide-lib-tee/account_address.js';
+import { MAX_ACCOUNT_PASSKEYS } from '@oxide/oxide-lib-tee/oxide_constants.gen.js';
+import type { RefundAuthorization } from '@oxide/oxide-lib-tee/refund_authorization.js';
+import { boundedArray } from '@oxide/oxide-lib-tee/types.js';
 
 import { z } from 'zod';
 
-import {
-  type AccountInstancePreimage,
-  type PasskeyPublicKey,
-  PasskeyPublicKeySchema,
-  type PasskeySigner,
-  type WebAuthnAuth,
-  WebAuthnAuthSchema,
-  computeAccountAddress,
-  computePasskeyImmutablesHash,
-  verifyWebAuthnAuth,
-} from './account_address.js';
-import { verifyGrumpkinPoseidonSignature } from './grumpkin_schnorr_signature.js';
-import type { GrumpkinPoseidonSignature } from './types.js';
+import { PasskeyPublicKeySchema, type PasskeySigner, WebAuthnAuthSchema } from './account_address.js';
 
-// ---------------------------------------------------------------------------
-// The authorization itself.
-// ---------------------------------------------------------------------------
-
-/**
- * Passkey mode: the account address commits to `passkey` through its `immutables_hash`, and the owner authorizes the
- * refund with a WebAuthn assertion.
- */
-export interface PasskeyRefundAuthorization {
-  kind: 'passkey';
-  passkey: PasskeyPublicKey;
-  webauthn: WebAuthnAuth;
-}
-
-/**
- * Fallback-key mode: the account address commits to no passkey (`immutables_hash` is zero), and the owner authorizes
- * the refund with a Grumpkin-Schnorr signature under the master fallback key the address commits to through its public
- * keys. A fallback-key owner, such as an escrow contract whose keys derive from a shared secret, uses this mode.
- */
-export interface FallbackKeyRefundAuthorization {
-  kind: 'fallbackKey';
-  fbpkM: Point;
-  signature: GrumpkinPoseidonSignature;
-}
-
-export type RefundAuthorization = PasskeyRefundAuthorization | FallbackKeyRefundAuthorization;
+export * from '@oxide/oxide-lib-tee/refund_authorization.js';
 
 /** Hex-buffer schema of a {@link RefundAuthorization}. `types.ts` carries the base64 transport variant. */
 export const RefundAuthorizationSchema = zodFor<RefundAuthorization>()(
@@ -59,6 +26,7 @@ export const RefundAuthorizationSchema = zodFor<RefundAuthorization>()(
       kind: z.literal('passkey'),
       passkey: PasskeyPublicKeySchema,
       webauthn: WebAuthnAuthSchema,
+      passkeySet: boundedArray(schemas.Fr, MAX_ACCOUNT_PASSKEYS, 'passkeySet', { exact: true }),
     }),
     z.object({
       kind: z.literal('fallbackKey'),
@@ -73,61 +41,6 @@ export const RefundAuthorizationSchema = zodFor<RefundAuthorization>()(
   ]),
 );
 
-/** The `immutables_hash` the owner's address preimage carries in `auth`'s mode. */
-export function computeRefundImmutablesHash(auth: RefundAuthorization): Promise<Fr> {
-  return auth.kind === 'passkey' ? computePasskeyImmutablesHash(auth.passkey) : Promise.resolve(Fr.ZERO);
-}
-
-/**
- * The address the refund circuits derive for an owner that authorizes with `auth`.
- *
- * Mirrors the address check of `refund_lib::assert_refund_authorized`.
- */
-export async function computeRefundOwnerAddress(
-  publicKeys: PublicKeys,
-  instance: AccountInstancePreimage,
-  auth: RefundAuthorization,
-): Promise<AztecAddress> {
-  return computeAccountAddress(publicKeys, instance, await computeRefundImmutablesHash(auth));
-}
-
-/**
- * Check that `auth` authorizes `authMessage` for `owner`, with the same rules as
- * `refund_lib::assert_refund_authorized`: `publicKeys` and `instance` must hash to `owner` under the mode's immutables
- * hash, and the mode's authorization must verify. Never throws on malformed input; returns false instead.
- */
-export async function verifyRefundAuthorization(
-  publicKeys: PublicKeys,
-  instance: AccountInstancePreimage,
-  owner: AztecAddress,
-  authMessage: Fr,
-  auth: RefundAuthorization,
-): Promise<boolean> {
-  let derived: AztecAddress;
-  try {
-    derived = await computeRefundOwnerAddress(publicKeys, instance, auth);
-  } catch {
-    return false;
-  }
-  if (!derived.equals(owner)) {
-    return false;
-  }
-
-  if (auth.kind === 'passkey') {
-    return await verifyWebAuthnAuth(auth.passkey, authMessage, auth.webauthn);
-  }
-
-  try {
-    const fbpkMHash = await hashPublicKey(auth.fbpkM);
-    if (!fbpkMHash.equals(publicKeys.fbpkMHash)) {
-      return false;
-    }
-    return await verifyGrumpkinPoseidonSignature(auth.fbpkM, auth.signature, authMessage);
-  } catch {
-    return false;
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Account handle.
 // ---------------------------------------------------------------------------
@@ -136,6 +49,8 @@ export async function verifyRefundAuthorization(
 export interface PasskeyRefundAuthorizer {
   kind: 'passkey';
   signer: PasskeySigner;
+  /** The slots of the account's passkey set. */
+  passkeySet: Fr[];
 }
 
 /**
@@ -167,8 +82,6 @@ export interface RefundOwner {
  */
 export async function deriveRefundOwnerAddress(owner: RefundOwner): Promise<AztecAddress> {
   const immutablesHash =
-    owner.authorizer.kind === 'passkey'
-      ? await computePasskeyImmutablesHash(owner.authorizer.signer.publicKey)
-      : Fr.ZERO;
+    owner.authorizer.kind === 'passkey' ? await computePasskeySetImmutablesHash(owner.authorizer.passkeySet) : Fr.ZERO;
   return computeAccountAddress(owner.publicKeys, owner.instance, immutablesHash);
 }
