@@ -10,6 +10,13 @@ const PORTAL_B = '0x0000000000000000000000000000000000000012' as Address;
 const CONTROLLER_A = '0x0000000000000000000000000000000000000003' as Address;
 const CONTROLLER_B = '0x0000000000000000000000000000000000000004' as Address;
 const OTHER_TOKEN = '0x0000000000000000000000000000000000000021' as Address;
+const OWNER_A = '0x0000000000000000000000000000000000000031' as Address;
+const OWNER_B = '0x0000000000000000000000000000000000000032' as Address;
+const OWNER_C = '0x0000000000000000000000000000000000000033' as Address;
+const NAME_A = `0x${'a1'.repeat(32)}`;
+const NAME_B = `0x${'b1'.repeat(32)}`;
+const NAME_C = `0x${'c1'.repeat(32)}`;
+const NAME_D = `0x${'d1'.repeat(32)}`;
 
 describe('updateEventStats', () => {
   it('starts at the finalized block with the controller of every registry', async () => {
@@ -58,9 +65,23 @@ describe('updateEventStats', () => {
           { args: { flow: 2, executionAmount: 7n } },
         ],
         TipReleased: [{ args: { amount: 2n } }],
-        RegistrationControllerUpdated: [{ args: { oldController: CONTROLLER_A, newController: CONTROLLER_B } }],
-        TermsApplied: [{ args: { fee: 3n } }, { args: { fee: 4n } }],
+        RegistrationControllerUpdated: [
+          {
+            address: NAME_REGISTRY,
+            blockNumber: 103n,
+            args: { oldController: CONTROLLER_A, newController: CONTROLLER_B },
+          },
+        ],
+        NameClaimed: [
+          { address: NAME_REGISTRY, blockNumber: 102n, args: { owner: OWNER_A, nameHash: NAME_A } },
+          { address: NAME_REGISTRY, blockNumber: 104n, args: { owner: OWNER_B, nameHash: NAME_B } },
+          { address: NAME_REGISTRY, blockNumber: 104n, args: { owner: OWNER_C, nameHash: NAME_C } },
+          { address: NAME_REGISTRY, blockNumber: 105n, args: { owner: OWNER_A, nameHash: NAME_D } },
+        ],
+        NameChanged: [{ args: { owner: OWNER_A, oldNameHash: NAME_A, newNameHash: NAME_D } }],
+        TermsApplied: [{ args: { owner: OWNER_B, nameHash: NAME_B, fee: 3n } }],
       },
+      registrationFees: { [CONTROLLER_A]: 5n, [CONTROLLER_B]: 9n },
     });
     const store = new FakeEventStore({
       ...emptyState(),
@@ -78,8 +99,8 @@ describe('updateEventStats', () => {
       withdrawalVolume: 11n,
       refundCount: 1n,
       refundVolume: 7n,
-      registrationCount: 2n,
-      registrationFees: 7n,
+      registrationCount: 3n,
+      registrationFees: 17n,
       tipReleasedCount: 1n,
       tipReleasedVolume: 2n,
       registrationControllers: [CONTROLLER_A, CONTROLLER_B],
@@ -95,8 +116,33 @@ describe('updateEventStats', () => {
       { address: [PORTAL, PORTAL_B], eventName: 'Deposit', fromBlock: 101n, toBlock: 105n },
       { address: [PORTAL, PORTAL_B], eventName: 'WithdrawalOrRefund', fromBlock: 101n, toBlock: 105n },
       { address: [PORTAL, PORTAL_B], eventName: 'TipReleased', fromBlock: 101n, toBlock: 105n },
+      { address: [NAME_REGISTRY, NAME_REGISTRY_B], eventName: 'NameClaimed', fromBlock: 101n, toBlock: 105n },
+      { address: [NAME_REGISTRY, NAME_REGISTRY_B], eventName: 'NameChanged', fromBlock: 101n, toBlock: 105n },
       { address: [CONTROLLER_A, CONTROLLER_B], eventName: 'TermsApplied', fromBlock: 101n, toBlock: 105n },
     ]);
+  });
+
+  it('prices a default-terms registration at the fee of the current controller', async () => {
+    const client = new FakeEventClient({
+      finalizedBlock: 105n,
+      controllers: { [NAME_REGISTRY]: CONTROLLER_B },
+      events: { NameClaimed: [{ address: NAME_REGISTRY, args: { owner: OWNER_A, nameHash: NAME_A } }] },
+      registrationFees: { [CONTROLLER_B]: 9n },
+    });
+    const store = new FakeEventStore({
+      ...emptyState(),
+      lastFinalizedBlock: 100n,
+      registrationControllers: [CONTROLLER_B],
+    });
+
+    const result = await updateEventStats({
+      client: client as unknown as PublicClient,
+      manifest: singleEntryManifest(),
+      store,
+    });
+
+    expect(result).toMatchObject({ registrationCount: 1n, registrationFees: 9n });
+    expect(client.controllerReads).toEqual([NAME_REGISTRY, CONTROLLER_B]);
   });
 
   it('ignores the zero address in a controller update', async () => {
@@ -117,7 +163,7 @@ describe('updateEventStats', () => {
     expect(result.registrationControllers).toEqual([CONTROLLER_A]);
   });
 
-  it('skips the registration scan when no controller is known', async () => {
+  it('skips the terms scan when no controller is known', async () => {
     const client = new FakeEventClient({ finalizedBlock: 105n });
     const store = new FakeEventStore({ ...emptyState(), lastFinalizedBlock: 100n });
 
@@ -133,10 +179,12 @@ describe('updateEventStats', () => {
       'Deposit',
       'WithdrawalOrRefund',
       'TipReleased',
+      'NameClaimed',
+      'NameChanged',
     ]);
   });
 
-  it('skips the controller scan and keeps known controllers when no entry has a name registry', async () => {
+  it('skips the registration scans and keeps known controllers when no entry has a name registry', async () => {
     const client = new FakeEventClient({ finalizedBlock: 105n });
     const store = new FakeEventStore({
       ...emptyState(),
@@ -155,7 +203,6 @@ describe('updateEventStats', () => {
       'Deposit',
       'WithdrawalOrRefund',
       'TipReleased',
-      'TermsApplied',
     ]);
   });
 
@@ -281,24 +328,33 @@ class FakeEventStore implements EventStateStore {
   }
 }
 
+interface FakeLog {
+  address?: Address;
+  blockNumber?: bigint;
+  args: Record<string, unknown>;
+}
+
 class FakeEventClient {
   readonly controllerReads: Address[] = [];
   readonly logRequests: Array<{ address: Address | Address[]; eventName: string; fromBlock: bigint; toBlock: bigint }> =
     [];
   private readonly controllers: Record<Address, Address>;
+  private readonly registrationFees: Record<Address, bigint>;
   private readonly errorEvent?: string;
-  private readonly events: Record<string, Array<{ args: Record<string, unknown> }>>;
+  private readonly events: Record<string, FakeLog[]>;
   private readonly finalizedBlock?: bigint;
 
-  private readonly eventsByAddress: Record<string, Record<string, Array<{ args: Record<string, unknown> }>>>;
+  private readonly eventsByAddress: Record<string, Record<string, FakeLog[]>>;
   constructor(options: {
     finalizedBlock?: bigint;
     controllers?: Record<Address, Address>;
+    registrationFees?: Record<Address, bigint>;
     errorEvent?: string;
-    events?: Record<string, Array<{ args: Record<string, unknown> }>>;
-    eventsByAddress?: Record<string, Record<string, Array<{ args: Record<string, unknown> }>>>;
+    events?: Record<string, FakeLog[]>;
+    eventsByAddress?: Record<string, Record<string, FakeLog[]>>;
   }) {
     this.controllers = options.controllers ?? { [NAME_REGISTRY]: CONTROLLER_A };
+    this.registrationFees = options.registrationFees ?? {};
     this.errorEvent = options.errorEvent;
     this.events = options.events ?? {};
     this.eventsByAddress = options.eventsByAddress ?? {};
@@ -309,8 +365,11 @@ class FakeEventClient {
     return Promise.resolve({ number: this.finalizedBlock });
   }
 
-  readContract(args: { address: Address; functionName: string }): Promise<Address> {
+  readContract(args: { address: Address; functionName: string }): Promise<Address | bigint> {
     this.controllerReads.push(args.address);
+    if (args.functionName === 'REGISTRATION_FEE') {
+      return Promise.resolve(this.registrationFees[args.address] ?? 0n);
+    }
     return Promise.resolve(this.controllers[args.address] ?? ZERO_ADDRESS);
   }
 
@@ -319,17 +378,25 @@ class FakeEventClient {
     event: { name: string };
     fromBlock: bigint;
     toBlock: bigint;
-  }): Promise<Array<{ args: Record<string, unknown> }>> {
+  }): Promise<Array<Required<FakeLog> & { logIndex: number }>> {
     const eventName = args.event.name;
     this.logRequests.push({ address: args.address, eventName, fromBlock: args.fromBlock, toBlock: args.toBlock });
     if (eventName === this.errorEvent) {
       return Promise.reject(new Error('log query failed'));
     }
     const addresses = Array.isArray(args.address) ? args.address : [args.address];
-    if (addresses.length === 1) {
-      return Promise.resolve(this.eventsByAddress[addresses[0]]?.[eventName] ?? this.events[eventName] ?? []);
-    }
-    return Promise.resolve(this.events[eventName] ?? []);
+    const logs =
+      addresses.length === 1
+        ? (this.eventsByAddress[addresses[0]]?.[eventName] ?? this.events[eventName] ?? [])
+        : (this.events[eventName] ?? []);
+    return Promise.resolve(
+      logs.map((log, logIndex) => ({
+        address: log.address ?? addresses[0],
+        blockNumber: log.blockNumber ?? args.toBlock,
+        logIndex,
+        args: log.args,
+      })),
+    );
   }
 }
 
