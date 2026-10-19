@@ -24,6 +24,7 @@ import {
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
+import { buildRotationIntent, buildRotationSweep } from '@oxide/oxide-client/passkey_rotation.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import {
   type BroadcastL1Operation,
@@ -59,7 +60,6 @@ import {
   prepareRegistrationSipa,
   signMetadataUpdate,
 } from '../test_utils/deposit/identity_sweeps.js';
-import { buildRotationIntent, buildRotationSweep } from '../test_utils/deposit/rotation.js';
 import {
   GAS_LADDER,
   type LadderFlow,
