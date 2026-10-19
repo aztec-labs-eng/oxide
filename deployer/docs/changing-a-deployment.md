@@ -19,12 +19,13 @@ unchanged     reused as it is
 | Bridge pricing policy | - | None; values change on chain | - |
 | Bridge periphery contract | - | Bridge, deployment | Smoke test |
 | Name-core fees or contracts | - | Name-core, operator, deployment | Smoke test |
-| Sweep fees or beneficiary | - | Forwarding table, name-core, operator, deployment | Smoke test |
+| Beneficiary or a new intent | - | Forwarding table, name-core, operator, deployment | Smoke test |
+| Fees of a listed intent | Forwarding table, deployment | Name-core, operator | New deposit addresses, smoke test |
 | Deposit policy | - | Name-core, operator, deployment | Smoke test |
 | Registrar or router code | - | Fleet, deployment | - |
 | A new token | The token's bridge | Forwarding table, name-core, operator, deployment | Smoke test |
-| A fixed bridge value of a token | The token's bridge, deployment | Forwarding table, name-core, operator | Smoke test |
-| Enclave code, Portal code or token code | Bridge factory, every bridge, fleet, deployment | Forwarding table, name-core, operator | Approve the PCR0, smoke test |
+| A fixed bridge value of a token | The token's bridge, forwarding table, deployment | Name-core, operator | New deposit addresses, smoke test |
+| Enclave code, Portal code or token code | Bridge factory, every bridge, fleet, forwarding table, deployment | Name-core, operator | Approve the PCR0, new deposit addresses, smoke test |
 | Forwarding-table code | Forwarding table, deployment | Name-core, operator | New deposit addresses, smoke test |
 | New L2 | Bridge factory, every bridge, fleet, channel, forwarding table, deployment | Name-core, operator | Approve the PCR0, a relayer for the L2 |
 | Add a channel to a bridge | Channel | Deployment | - |
@@ -108,7 +109,7 @@ Rerun Deploy Oxide with the same tag. Name-core deploys the changed contract and
 
 A change to a deposit address implementation repoints its intent to the new implementation. Every new deposit address changes; the factory keeps recognising the addresses of the earlier implementation.
 
-## Sweep fees or beneficiary
+## Beneficiary or a new intent
 
 ```jsonc
 // environments/deployments/seeds/<environment>/forwarding-tables/ftb-zkmon.json
@@ -121,7 +122,7 @@ new record: [forwarding table, name-core, operator, deployment]   # name-core pi
 unchanged: [bridges, fleet, channel, accounts]
 ```
 
-Rerun Deploy Oxide with the same tag. The table writes the changed rows and beneficiary in place. The table address and the deposit addresses stay.
+Rerun Deploy Oxide with the same tag. The table adds the new intents and changes the beneficiary in place. The table address and the deposit addresses stay.
 
 ## Deposit policy
 
@@ -170,8 +171,9 @@ A bridge is one Portal from its bridge factory. A new value in a bridge seed's `
 ```yaml
 new ID:
   brg-dai-zkmon: brg-dai-zkmon2        # new seed file; same "bridgeFactory": "bfc-v1"
+  ftb-zkmon: ftb-zkmon2                # a copy of the table seed; a listed row cannot move
   dep-zkmon: dep-zkmon2
-new record: [ftb-zkmon, nc-zkmon, rop-zkmon]   # the row moves; name-core deploys its new subsidy
+new record: [nc-zkmon, rop-zkmon]      # name-core approves the new table and deploys its new subsidy
 unchanged: [bfc-v1, flt-zkmon, chn-zkmon, acc-zkmon, the other bridges]
 refused: moving dep-zkmon onto brg-dai-zkmon2
 ```
@@ -181,11 +183,11 @@ gh workflow run deploy-oxide.yml --ref main \
   -f environment=<environment> -f deployment_type=oxide-app \
   -f unit_tag=zkmon2 -f bridge_ids=dai=brg-dai-zkmon2,susds=brg-susds-zkmon \
   -f fleet_id=flt-zkmon -f channel_id=chn-zkmon -f accounts_id=acc-zkmon -f name_core_id=nc-zkmon \
-  -f forwarding_table_id=ftb-zkmon -f operator_id=rop-zkmon \
+  -f forwarding_table_id=ftb-zkmon2 -f operator_id=rop-zkmon \
   -f publication=manifest -f version_bump=patch
 ```
 
-The table and every deposit address stay. Funds that wait in SIPAs go to the new Portal. `dep-zkmon` stays in `releases.json` for withdrawals and refunds on the old Portal; `current.json` moves to `dep-zkmon2`.
+Users get new deposit addresses. The old table stays approved, so a SIPA on it sweeps to the old Portal at any time. Keep the old bridge live for as long as users can still send funds to old deposit addresses. `dep-zkmon` stays in `releases.json` for withdrawals and refunds on the old Portal; `current.json` moves to `dep-zkmon2`.
 
 A bridge factory deploys one Portal for each underlying token and set of caps (`txAmountCap`, `rate`, `globalLimit`). The Portal address does not depend on the other seed values. Thus, under one bridge factory:
 
@@ -202,17 +204,18 @@ new ID:
   brg-dai-v5: brg-dai-v6               # one new seed file for each row; "bridgeFactory": "bfc-v2"
   brg-susds-v5: brg-susds-v6
   flt-v5: flt-v6
+  ftb-v5: ftb-v6                       # a copy of the table seed; a listed row cannot move
   dep-v5: dep-v6
 new build: enclave                     # a new host release; the new TeeRegistry accepts its PCR0
-new record: [ftb-v5, nc-v5, rop-v5]    # every row moves to its new bridge; name-core deploys the new subsidies
+new record: [nc-v5, rop-v5]            # name-core approves the new table and deploys the new subsidies
 unchanged: [chn-v5, acc-v5, rly-dai]
 refused: moving flt-v5 or dep-v5 onto bfc-v2
 ```
 
-1. Write `environments/deployments/seeds/<environment>/bridge-factories/bfc-v2.json`, and a bridge seed for each row with `"bridgeFactory": "bfc-v2"`. Merge them to `main` with the new enclave code.
-2. Run Deploy Oxide with the new tag, and the existing forwarding table, name-core, accounts, operator and channel. The run builds the new enclave, deploys `bfc-v2` with its PCR0, deploys the bridges one at a time, and replaces each row.
+1. Write `environments/deployments/seeds/<environment>/bridge-factories/bfc-v2.json`, a bridge seed for each row with `"bridgeFactory": "bfc-v2"`, and the seed of the new forwarding table. Merge them to `main` with the new enclave code.
+2. Run Deploy Oxide with the new tag, and the existing name-core, accounts, operator and channel. The run builds the new enclave, deploys `bfc-v2` with its PCR0, deploys the bridges one at a time, and deploys the new table with a row for each new bridge.
 
-The table and every deposit address stay; new deposits go to the new Portals. Users move the funds they hold on L2 from the old bridges to the new ones. The old bridge factory, its bridges and its fleet stay live until you remove them from the manifests.
+Users get new deposit addresses, and new deposits go to the new Portals. Users move the funds they hold on L2 from the old bridges to the new ones. The old table stays approved, so a SIPA on it sweeps to the old Portals at any time. The old bridge factory, its bridges and its fleet stay live until you remove them from the manifests. Keep them for as long as users can still send funds to old deposit addresses.
 
 A rebuild that does not change the enclave code keeps the same PCR0. A fleet runs such a host release without a new bridge factory.
 

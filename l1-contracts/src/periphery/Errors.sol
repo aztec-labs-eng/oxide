@@ -47,7 +47,8 @@ library Errors {
   error ForwardingTable__ZeroPortal();
   error ForwardingTable__NoIntents();
   error ForwardingTable__NoneIntent();
-  error ForwardingTable__DuplicateIntent(uint8 intent);
+  error ForwardingTable__IntentAlreadyListed(address token, uint8 intent);
+  error ForwardingTable__TokenAlreadyListed(address token);
   error ForwardingTable__ZeroSweepTip();
   error ForwardingTable__ZeroBeneficiary();
   error ForwardingTable__TokenNotListed(address token);

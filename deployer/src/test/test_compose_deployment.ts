@@ -515,7 +515,7 @@ test('a second token joins an app deployment as a revision under the same ID', (
   );
 });
 
-test('a new bridge for a row moves the table and the operator, and the deployment needs a new ID', () => {
+test('a new bridge for a row needs a new table, which moves name-core and the operator, and a new deployment ID', () => {
   const f = fixture();
   const { store } = f;
   const first = resolveRecords(f.request, store);
@@ -527,28 +527,31 @@ test('a new bridge for a row moves the table and the operator, and the deploymen
   // Until the table lists the new bridge, the old revisions do not compose with it.
   const moved = { ...f.request, deploymentId: 'dep-v8', bridges: [{ key: 'dai', ref: next.ref }], fleet: nextFleet };
   assert.throws(() => resolveRecords(moved, store), /row dai serves another bridge than brg-dai-v8/);
+  // The table is append-only, so the row cannot move; the new bridge needs a new table.
+  const otherTable = hex('7', 39) + 'b';
   const movedTable = store.addRecord(
     forwardingTableUnit,
-    'ftb-v7',
-    f.tableCandidate({ dai: { ref: next.ref, id: 'brg-dai-v8', portal: otherPortal } }),
-    { previous: f.tableRef },
+    'ftb-v8',
+    f.tableCandidate({ dai: { ref: next.ref, id: 'brg-dai-v8', portal: otherPortal } }, { table: otherTable }),
   );
   assert.throws(
     () => resolveRecords({ ...moved, forwardingTable: movedTable }, store),
     /name-core serves another forwarding-table revision/,
   );
-  const core = store.addRecord(nameCoreUnit, 'nc-v7', f.nameCoreCandidate({}, movedTable), { previous: f.nameCoreRef });
+  const core = store.addRecord(nameCoreUnit, 'nc-v7', f.nameCoreCandidate({ forwardingTable: otherTable }, movedTable), {
+    previous: f.nameCoreRef,
+  });
   assert.throws(
     () => resolveRecords({ ...moved, nameCore: core, forwardingTable: movedTable }, store),
     /operator serves another name-core revision/,
   );
-  const operator = store.addRecord(operatorUnit, 'rop-v7', f.operatorCandidate(movedTable, tableAddress, f.channelRef, core), {
+  const operator = store.addRecord(operatorUnit, 'rop-v7', f.operatorCandidate(movedTable, otherTable, f.channelRef, core), {
     previous: f.operatorRef,
   });
   const records = resolveRecords({ ...moved, nameCore: core, forwardingTable: movedTable, operator }, store);
   const entry = buildEntry(records, live, meta);
   assert.equal(entry.bridges[0]!.portal, otherPortal);
-  assert.equal((entry as Json).forwardingTable, tableAddress);
+  assert.equal((entry as Json).forwardingTable, otherTable);
   assert.equal(publishEntry(store, planEntry(store, records, entry)).published, true);
   // The earlier deployment ID keeps its bridge.
   const reused = { ...records, request: { ...records.request, deploymentId: 'dep-v7' } };

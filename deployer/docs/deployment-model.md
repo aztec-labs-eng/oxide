@@ -22,15 +22,16 @@ Every unit has an ID: a prefix for its kind, then a tag, such as `brg-<tag>`. An
 
 ## Bridges and the forwarding table
 
-A bridge is one Portal for one token. An app serves several tokens, so it has several bridges. Each user's deposit address (SIPA) commits to a forwarding table, not to a Portal. The table lists one row for each token: the row names the bridge whose Portal receives that token, and the fees of each intent. A SIPA reads its row when it sweeps.
+A bridge is one Portal for one token, so an app with several tokens has several bridges. A user's deposit address (SIPA) commits to a forwarding table, not to a Portal. The table has one row for each token: the bridge that receives the token, and the fees of each intent. A SIPA reads the row when it sweeps.
 
-- A new token is a new row. The table and every deposit address stay the same.
-- A new bridge for a token, for example after a new PCR0, replaces the row. The table and every deposit address stay the same, and the funds that wait in SIPAs go to the new Portal.
-- A new table, for new table code or a new L2, gives new deposit addresses.
+The table is append-only:
+- A revision can add a row, add an intent to a row, or change the beneficiary. The table and every deposit address stay the same.
+- A listed row keeps its Portal and the fees of its listed intents. The deployer stops a run that would change them.
+- A new bridge for a listed token (for example after a new PCR0), a new fee for a listed intent, new table code, or a new L2 needs a new table. Users then get new deposit addresses. The old table stays approved, so its SIPAs still sweep to the old Portals.
 
-The table names each row's bridge by identity, so a new bridge for a row is a new revision of the same table. The rows come from the table seed and from the bridge records of the run: the seed holds the fees of each row, and the run gives the bridge of each row.
+The rows come from the table seed, which holds the fees, and from the bridge records of the run, which name the bridge of each row.
 
-Name-core serves the table. It approves the table on its SIPA factory, adds the FPC funder of the fee token's row as a registration beneficiary, and deploys the deposit subsidy of each row. These calls write to name-core's own contracts, so name-core follows each table revision. The table needs only its bridges.
+Name-core serves the table. It approves the table on its SIPA factory, adds the FPC funder of the fee token's row as a registration beneficiary, and deploys the deposit subsidy of each row. These calls write to name-core's own contracts, so name-core follows each table revision.
 
 A **host release** (`enc-`) is one enclave build: its image, its host bundle and its PCR0. It is not a unit and it has no links. A new bridge factory takes the host release of its Deploy Oxide run, and its TeeRegistry accepts only that PCR0. A fleet can run any host release that has the same PCR0.
 
@@ -69,7 +70,7 @@ A record names the records it was built on. Those are its links.
 | Channel | L2 rollup version, L1 executor, L2 broadcaster | None |
 | Fleet | Its bridge factory | Bridge factory: any revision, fixed |
 | Accounts | Owner and domain owner | None |
-| Forwarding table | Owner, L2 rollup version, first beneficiary, table address | The bridge of each row: any revision |
+| Forwarding table | Owner, L2 rollup version, first beneficiary, table address, the Portal and listed fees of each row | The bridge of each row: any revision |
 | Name-core | Its accounts, first registration beneficiary | Accounts: any revision, fixed. Forwarding table: exact |
 | Resolver operator | Its accounts, operator address | Accounts: any revision, fixed. Name-core: exact. Forwarding table and channel: any revision |
 | Relayer | L1 chain, L2 rollup version | None |

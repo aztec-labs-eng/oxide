@@ -368,7 +368,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     intents[0] =
       IForwardingTable.IntentFees({intent: SIPABase.Intent.Deposit, beneficiaryFee: 0, sweepTip: USDC_SWEEP_TIP});
     vm.prank(OWNER);
-    forwardingTable.setRow(address(USDC), IOxidePortal(address(usdcPortal)), intents);
+    forwardingTable.addRow(address(USDC), IOxidePortal(address(usdcPortal)), intents);
   }
 
   function _depositSubsidy(uint256 _fee) internal returns (DepositSubsidy sm) {

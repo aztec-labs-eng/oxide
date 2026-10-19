@@ -131,7 +131,7 @@ export type ForwardingRow = { bridge: string; token: string; portal: string; int
 export type ForwardingTableBody = Json & {
   owner: string;
   rollupVersion: string;
-  // The table address. A row change keeps it, so the deposit addresses of the users do not move.
+  // The table address. A new row keeps it, so the deposit addresses of the users do not move.
   table: string;
   // The constructor's beneficiary, so it is fixed for the ID; `beneficiary` is the current one.
   initialBeneficiary: string;
@@ -167,10 +167,10 @@ function parseRows(value: unknown): Record<string, ForwardingRow> {
 }
 
 // The table that routes the sweeps of every SIPA on it, for one rollup version. The owner, the rollup version and the
-// first beneficiary are constructor inputs, so they are fixed for the ID, and so is the table address. The rows and
-// the beneficiary can change under the same ID: each row names its bridge by identity, so a new bridge for a token is
-// a new revision of the same table. The table needs only its bridges; name-core approves it and holds the deposit
-// subsidy of each row.
+// first beneficiary are constructor inputs, so they are fixed for the ID, and so is the table address. A revision can
+// add a row, add an intent to a row, or change the beneficiary. The table is append-only, so a listed row keeps its
+// Portal and the fees of its intents; a new Portal or a new fee for a listed token needs a new table ID. The table
+// needs only its bridges; name-core approves it and holds the deposit subsidy of each row.
 export const forwardingTableUnit: UnitSpec<ForwardingTableBody> = {
   kind: 'forwardingTable',
   stages: ['deployed'],
@@ -308,11 +308,11 @@ export function prepareForwardingTable(args: string[]): void {
     { owner, rollupVersion, initialBeneficiary, table: current?.record.table ?? zeroAddress } as ForwardingTableBody,
     resolved.requires,
   );
-  // A SIPA on this table can hold any listed token, so a row stays once it is listed.
-  const dropped = Object.keys(current?.record.rows ?? {}).filter(key => !(key in seed.rows));
-  requireValue(
-    dropped.length === 0,
-    `the forwarding-table seed drops rows ${dropped.join(', ')}; removing a row is not supported`,
+  requireAppendOnly(
+    current?.record.rows ?? {},
+    Object.fromEntries(
+      Object.entries(seed.rows).map(([key, row]) => [key, { portal: bridges[key]!.bridge.portal, intents: row.intents }]),
+    ),
   );
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   requireLive(run('cast', ['chain-id', '--rpc-url', rpc]).stdout.trim(), resolved.l1ChainId, 'L1 chain ID');
@@ -356,7 +356,8 @@ const tableAbi = parseAbi([
   'struct IntentFees { uint8 intent; uint128 beneficiaryFee; uint128 sweepTip; }',
   'function $rows(address token) view returns (address portal)',
   'function rowFor(address token, uint8 intent) view returns (address portal, address beneficiary, uint128 beneficiaryFee, uint128 sweepTip)',
-  'function setRow(address token, address portal, IntentFees[] intents)',
+  'function addRow(address token, address portal, IntentFees[] intents)',
+  'function addIntents(address token, IntentFees[] intents)',
 ]);
 
 type LiveRow = { portal: string; intents: RowIntents };
@@ -397,10 +398,48 @@ export function sameRow(a: LiveRow, b: LiveRow): boolean {
 
 const emptyRow: LiveRow = { portal: zeroAddress, intents: {} };
 
+// A SIPA on the table can hold any listed token, so the table is append-only: every row stays, and keeps its Portal
+// and the fees of each listed intent. Any other change needs a new table ID.
+function requireAppendOnly(current: Record<string, LiveRow>, next: Record<string, LiveRow>): void {
+  const dropped = Object.keys(current).filter(key => !(key in next));
+  requireValue(
+    dropped.length === 0,
+    `the forwarding table drops rows ${dropped.join(', ')}; removing a row is not supported`,
+  );
+  for (const [key, row] of Object.entries(current)) requireRowKept(key, row, next[key]!);
+}
+
+// The intents that `to` adds to the row `from`, which `to` must keep.
+function addedIntents(key: string, from: LiveRow, to: LiveRow): RowIntents {
+  if (from.portal.toLowerCase() === zeroAddress) return to.intents;
+  requireRowKept(key, from, to);
+  return Object.fromEntries(
+    intentNames.filter(name => to.intents[name] && !from.intents[name]).map(name => [name, to.intents[name]!]),
+  ) as RowIntents;
+}
+
+function requireRowKept(key: string, from: LiveRow, to: LiveRow): void {
+  requireValue(
+    from.portal.toLowerCase() === to.portal.toLowerCase(),
+    `row ${key} moves from Portal ${from.portal} to ${to.portal}; a listed row keeps its Portal, so a new bridge ` +
+      'needs a new forwarding table ID',
+  );
+  for (const name of intentNames.filter(name => from.intents[name])) {
+    const listed = from.intents[name]!;
+    const next = to.intents[name];
+    requireValue(
+      next?.sweepTip === listed.sweepTip && next.beneficiaryFee === listed.beneficiaryFee,
+      `row ${key} changes or drops intent ${name} (listed ${JSON.stringify(listed)}, now ` +
+        `${JSON.stringify(next ?? null)}); a listed intent keeps its fees, so a new fee needs a new forwarding table ID`,
+    );
+  }
+}
+
 export type RowWrite = { key: string; token: string; target: LiveRow; recorded: LiveRow | undefined };
 
-// Writes each row that differs from its target. A row must still hold what the current receipt recorded (or
-// nothing, for a new row); anything else changed outside the deployer. Returns the transaction of each written row.
+// Adds each row or intent that the target has and the table does not. A row must still hold what the current receipt
+// recorded (or nothing, for a new row); anything else changed outside the deployer. Returns the transaction of each
+// written row.
 export async function writeRows(
   client: PublicClient,
   wallet: WalletClient,
@@ -418,23 +457,33 @@ export async function writeRows(
       `row ${key} holds ${JSON.stringify(live)}, not the ${JSON.stringify(expected)} the current receipt recorded; ` +
         'it changed outside the deployer',
     );
+    const added = addedIntents(key, live, target);
     const intents = intentNames
-      .filter(name => target.intents[name])
+      .filter(name => added[name])
       .map(name => ({
         intent: intentNumbers[name],
-        beneficiaryFee: BigInt(target.intents[name]!.beneficiaryFee),
-        sweepTip: BigInt(target.intents[name]!.sweepTip),
+        beneficiaryFee: BigInt(added[name]!.beneficiaryFee),
+        sweepTip: BigInt(added[name]!.sweepTip),
       }));
-    const request = {
-      address: table,
-      abi: tableAbi,
-      functionName: 'setRow',
-      args: [token as Address, target.portal as Address, intents],
-    } as const;
-    await client.simulateContract({ ...request, account });
-    const hash = await wallet.writeContract({ ...request, chain: wallet.chain, account });
+    // A new token gets its row; a listed token gets only the intents it lacks.
+    const listed = live.portal.toLowerCase() !== zeroAddress;
+    let hash: Hex;
+    if (listed) {
+      const request = { address: table, abi: tableAbi, functionName: 'addIntents', args: [token as Address, intents] } as const;
+      await client.simulateContract({ ...request, account });
+      hash = await wallet.writeContract({ ...request, chain: wallet.chain, account });
+    } else {
+      const request = {
+        address: table,
+        abi: tableAbi,
+        functionName: 'addRow',
+        args: [token as Address, target.portal as Address, intents],
+      } as const;
+      await client.simulateContract({ ...request, account });
+      hash = await wallet.writeContract({ ...request, chain: wallet.chain, account });
+    }
     const receipt = await waitForReceipt(client, hash);
-    requireValue(receipt.status === 'success', `setRow for row ${key} failed: ${hash}`);
+    requireValue(receipt.status === 'success', `${listed ? 'addIntents' : 'addRow'} for row ${key} failed: ${hash}`);
     requireValue(sameRow(await readLiveRow(client, table, token as Address), target), `row ${key} did not update`);
     txHashes[key] = hash;
     console.error(`Row ${key}: ${token} -> ${target.portal} (${hash})`);
@@ -443,7 +492,8 @@ export async function writeRows(
 }
 
 
-// set_forwarding_rows OUTPUT_DIR BUCKET ENVIRONMENT FORWARDING_TABLE_ID: writes each row that differs from the seed.
+// set_forwarding_rows OUTPUT_DIR BUCKET ENVIRONMENT FORWARDING_TABLE_ID: adds each row or intent of the seed that the
+// table lacks.
 export async function setForwardingRows(args: string[]): Promise<void> {
   const [directory, bucket, environment, id, ...extra] = args;
   requireValue(

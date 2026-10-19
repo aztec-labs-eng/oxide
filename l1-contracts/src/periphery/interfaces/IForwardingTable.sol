@@ -24,9 +24,9 @@ interface IForwardingTable {
     InitialRow[] rows;
   }
 
-  event RowSet(address indexed token, address indexed portal, IntentFees[] intents);
+  event RowAdded(address indexed token, address indexed portal, IntentFees[] intents);
 
-  event RowRemoved(address indexed token);
+  event IntentsAdded(address indexed token, IntentFees[] intents);
 
   event BeneficiaryUpdated(address indexed previous, address indexed current);
 
@@ -39,9 +39,9 @@ interface IForwardingTable {
     view
     returns (IOxidePortal portal, address beneficiary, uint128 beneficiaryFee, uint128 sweepTip);
 
-  function setRow(address _token, IOxidePortal _portal, IntentFees[] calldata _intents) external;
+  function addRow(address _token, IOxidePortal _portal, IntentFees[] calldata _intents) external;
 
-  function removeRow(address _token) external;
+  function addIntents(address _token, IntentFees[] calldata _intents) external;
 
   function setBeneficiary(address _beneficiary) external;
 }

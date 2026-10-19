@@ -158,19 +158,19 @@ A SIPA commits to a table, not to a portal, so that one address accepts every to
 
 The table is pinned to one rollup version, because a SIPA commits to a rollup version. A new rollup version needs a new table.
 
-The constructor takes the owner, the rollup version, the beneficiary, and the initial rows, so that one transaction deploys a complete table. It applies the same checks to the initial rows as `setRow`.
+The constructor takes the owner, the rollup version, the beneficiary, and the initial rows, so that one transaction deploys a complete table. Each initial row passes the same checks as `addRow`.
 
 One sweep moves one token. A client that broadcasts a sweep before the funds arrive broadcasts one sweep for each token that it accepts. The resolver broadcasts one sweep for each token that it sees in a SIPA, and each sweep goes through the deposit subsidy of that token's portal. The relayer settles each sweep as it is broadcast, and it does not change the token of a sweep.
 
-The owner writes the table:
+The owner has three writes:
 
-- `setRow` lists a token or changes its row. It replaces all the intents of the row with the intents that it gets. The list must contain one or more intents. To delist a token, use `removeRow`. The portal must hold the token as `UNDERLYING`, and the portal's rollup version must be the table's `ROLLUP_VERSION`. The intent must not be `None`, an intent must not occur two times, and the `sweepTip` of each intent must not be zero.
-- `removeRow` removes a row. Funds of a token that has no row stay in the SIPA for the recovery path.
+- `addRow` lists a new token with its portal and intents. The portal must hold the token as `UNDERLYING` and have the table's `ROLLUP_VERSION`.
+- `addIntents` adds intents to a listed token.
 - `setBeneficiary` changes the beneficiary.
 
-Every write applies at once. A change of a row or of the beneficiary also applies to funds that wait in a SIPA.
+Each intent that `addRow` or `addIntents` gets must be new for the token, must not be `None`, and must have a `sweepTip` that is not zero.
 
-The portal checks prevent mistakes. They do not prevent a malicious owner, because a contract that is not a portal can return the same values. The owner can send a token's deposits to such a contract, or increase the fees.
+The table is append-only: a token keeps its portal, and an intent keeps its fees. Thus, for a listed token and intent, the owner cannot send funds that wait in a SIPA to another portal, or raise the fees on them.
 
 ## Other contracts
 
