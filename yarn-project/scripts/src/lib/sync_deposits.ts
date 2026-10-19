@@ -69,7 +69,7 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   // implementation is the deposit implementation that the factory uses now. A resolution from before a new pointing
   // derived against the earlier implementation, so this does not find its SIPA. The table is the operator's forwarding
   // table.
-  const { forwardingTable } = resolverOperator;
+  const { oxidePortal: forwardingTable } = resolverOperator;
   const implementation = await readSIPAImplementation(publicClient, sipaFactory, SipaIntent.Deposit);
   let recorded = 0;
   for (const event of events) {
