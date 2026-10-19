@@ -18,6 +18,7 @@ Treat `AGENTS.md` as the canonical guidance file. Update it instead of `CLAUDE.m
 
 Keep the documentation in engineering-design-docs in sync with code.
 This applies only to conceptual changes - don't modify the docs because of implementation details.
+Write `trust_model.md` at a high level. State behavior and guarantees. Do not name functions, addresses, or call sequences unless the concept needs them.
 
 ## Development commands
 
@@ -67,6 +68,10 @@ Some `@oxide/oxide-client` modules do not use the generated bindings (`@oxide/no
 - Add a module to `oxide-core` only if `@oxide/tee-enclave` imports it. Put all other shared code in `@oxide/oxide-lib`.
 - Keep tests and test helpers in `oxide-lib`, not in `oxide-core`.
 - `oxide-lib` re-exports each `oxide-core` module at the same path. When you add a module to `oxide-core`, add its re-export to `oxide-lib`.
+
+## Note size
+
+The L2 token contract must enforce a maximum note size at or below every withdrawal and refund limit (per-tx, daily, or global), because a frozen portal refunds only whole notes.
 
 ## Experiments
 

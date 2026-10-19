@@ -23,7 +23,7 @@ runs:
           l1-contracts/.yarn/install-state.gz
           l1-contracts/.deps/nitro-validator
           l1-contracts/.deps/solidity-lib
-        key: deploy-l1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache-scope }}-node24-${{ hashFiles('l1-contracts/yarn.lock', 'l1-contracts/package.json', 'l1-contracts/solhint-plugin-oxide/package.json', 'l1-contracts/.yarnrc.yml', 'deployer/src/contracts/setup_l1_dependencies.ts', '.github/actions/setup-l1-dependencies/action.yml') }}
+        key: deploy-l1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache-scope }}-node24-${{ hashFiles('l1-contracts/yarn.lock', 'l1-contracts/package.json', 'l1-contracts/solhint-plugin-oxide/package.json', 'l1-contracts/.yarnrc.yml', 'deployer/src/contracts/setup_l1_dependencies.ts', 'l1-contracts/fetch_solidity_deps.sh', '.github/actions/setup-l1-dependencies/action.yml') }}
 
     - name: Install L1 dependencies
       if: steps.cache.outputs.cache-hit != 'true'

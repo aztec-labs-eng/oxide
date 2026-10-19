@@ -1,11 +1,11 @@
-import { TestERC20Abi } from '@aztec-foundation/l1-artifacts/TestERC20Abi';
-import { TestERC20Bytecode } from '@aztec-foundation/l1-artifacts/TestERC20Bytecode';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { sleep } from '@aztec-labs/foundation/sleep';
 
 import {
   MAX_DAI_FOR_GAS,
+  MintableTokenAbi,
+  MintableTokenBytecode,
   MockCurve3PoolAbi,
   MockCurve3PoolBytecode,
   MockUniswapV2PairAbi,
@@ -62,8 +62,11 @@ const ESCROW_FUNDING = DEPOSIT_AMOUNT - WITHDRAWAL_RELAYER_TIP - PROVER_TIP;
  * the withdrawal also runs the swap in the same tx.
  */
 const SWAP_TIP = 100n * 10n ** 18n;
-const USDT_RATE = 99n * 10n ** 16n;
-const POOL_LIQUIDITY = 1_000_000n * 10n ** 18n;
+/** USDT and USDC have 6 decimals, as on mainnet. */
+const STABLE_DECIMALS = 6;
+/** 0.99 USDT per DAI, scaled from DAI's 18 decimals to USDT's 6. */
+const USDT_RATE = 99n * 10n ** 4n;
+const POOL_LIQUIDITY = 1_000_000n * 10n ** 6n;
 /** The DAI the escrow swaps to ETH for Bob's gas, on a pair priced at the stubbed 2000 USD/ETH. */
 const DAI_FOR_GAS = 20n * 10n ** 18n;
 const PAIR_DAI_RESERVE = 100_000n * 10n ** 18n;
@@ -105,15 +108,15 @@ describe('e2e_swap_on_withdraw', () => {
       // The swap side: the USDT route is one hop through a pre-funded MockCurve3Pool, and the DAI for gas is one swap
       // on a pre-funded MockUniswapV2Pair that pays out MockWETH9. The router only serves the ETH route, and USDC only
       // marks that route's hop, so a bare router and a plain token do.
-      const usdt = await deploy(l1Client, TestERC20Abi, TestERC20Bytecode, [
+      const usdt = await deploy(l1Client, MintableTokenAbi, MintableTokenBytecode, [
         'Mock USDT',
         'mUSDT',
-        l1Client.account.address,
+        STABLE_DECIMALS,
       ]);
-      const usdc = await deploy(l1Client, TestERC20Abi, TestERC20Bytecode, [
+      const usdc = await deploy(l1Client, MintableTokenAbi, MintableTokenBytecode, [
         'Mock USDC',
         'mUSDC',
-        l1Client.account.address,
+        STABLE_DECIMALS,
       ]);
       const weth = await deploy(l1Client, MockWETH9Abi, MockWETH9Bytecode);
       const pair = await deploy(l1Client, MockUniswapV2PairAbi, MockUniswapV2PairBytecode, [dai.toString(), weth]);
@@ -142,7 +145,7 @@ describe('e2e_swap_on_withdraw', () => {
       );
       const router = await deploy(l1Client, MockUniversalRouterAbi, MockUniversalRouterBytecode);
       const threePool = await deploy(l1Client, MockCurve3PoolAbi, MockCurve3PoolBytecode);
-      const usdtContract = getContract({ address: usdt, abi: TestERC20Abi, client: l1Client });
+      const usdtContract = getContract({ address: usdt, abi: MintableTokenAbi, client: l1Client });
       await waitForL1(l1Client, await usdtContract.write.mint([threePool, POOL_LIQUIDITY]));
       await waitForL1(
         l1Client,
