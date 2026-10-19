@@ -44,7 +44,7 @@ contract SwapExecutor is FeeChargingExecutorBase {
   uint8 public constant ROUTE_ETH = 2;
   uint8 public constant ROUTE_DAI = 3;
 
-  uint256 internal constant USER_PAYLOAD_BYTES = 1 + 20 + 16 + 16 + 32 + 16;
+  uint256 internal constant USER_PAYLOAD_BYTES = 101;
   uint256 internal constant RELAYER_PAYLOAD_BYTES = 20;
 
   uint24 internal constant USDC_WETH_POOL_FEE = 500;
@@ -88,6 +88,11 @@ contract SwapExecutor is FeeChargingExecutorBase {
   }
 
   receive() external payable {
+    // solhint-disable oxide/no-comments
+    // Only WETH sends ETH to this contract, when _swapDaiToEth unwraps the gas ETH. The ETH route unwraps in the
+    // router, which sends the ETH directly to the recipient. Thus ETH from a different sender is a mistake and would
+    // stay locked here.
+    // solhint-enable oxide/no-comments
     require(msg.sender == WETH, Errors.SwapExecutor__EthNotFromWeth());
   }
 
