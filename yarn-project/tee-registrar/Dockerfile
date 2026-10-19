@@ -16,6 +16,7 @@ COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/pack
 COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json
 COPY yarn-project/noir-contracts.js/package.json /repo/yarn-project/noir-contracts.js/package.json
 COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
+COPY yarn-project/oxide-lib-tee/package.json /repo/yarn-project/oxide-lib-tee/package.json
 COPY yarn-project/oxide-lib/package.json /repo/yarn-project/oxide-lib/package.json
 COPY yarn-project/oxide-relayer/package.json /repo/yarn-project/oxide-relayer/package.json
 COPY yarn-project/refund-proof/package.json /repo/yarn-project/refund-proof/package.json
@@ -29,11 +30,13 @@ COPY yarn-project/tee-registrar/package.json /repo/yarn-project/tee-registrar/pa
 COPY yarn-project/tee-router/package.json /repo/yarn-project/tee-router/package.json
 COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
 COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/package.json
+COPY yarn-project/oxide-lib-tee /repo/yarn-project/oxide-lib-tee
 COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib
 COPY yarn-project/telemetry /repo/yarn-project/telemetry
 COPY yarn-project/tee-router /repo/yarn-project/tee-router
 COPY yarn-project/tee-registrar /repo/yarn-project/tee-registrar
 RUN cd yarn-project && yarn install --immutable && \
+    yarn workspace @oxide/oxide-lib-tee build && \
     yarn workspace @oxide/oxide-lib build && \
     yarn workspace @oxide/telemetry build && \
     yarn workspace @oxide/tee-router build && \

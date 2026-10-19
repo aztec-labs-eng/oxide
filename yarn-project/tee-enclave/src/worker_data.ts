@@ -1,13 +1,13 @@
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
-import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
-import { computeAttestationUserData } from '@oxide/oxide-lib/attestation/user_data.js';
-import type { AttestationProvider } from '@oxide/oxide-lib/attestation_provider.js';
+import type { AttestationData } from '@oxide/oxide-lib-tee/attestation/attestation_data.js';
+import { computeAttestationUserData } from '@oxide/oxide-lib-tee/attestation/user_data.js';
+import type { AttestationProvider } from '@oxide/oxide-lib-tee/attestation_provider.js';
 import {
   type EnclaveEncryptionKeypair,
   P256PublicKey,
   generateEncryptionKeypair,
-} from '@oxide/oxide-lib/encryption.js';
+} from '@oxide/oxide-lib-tee/encryption.js';
 
 import { secpPublicKeyFromPrivateKey } from './libsecp256k1_signer.js';
 import { SignatureBudget, type SignatureBudgetWorkerData } from './signature_budget.js';
