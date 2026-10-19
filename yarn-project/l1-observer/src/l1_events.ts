@@ -14,6 +14,7 @@ const MAX_BLOCKS_PER_RUN = 2_000n;
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
 const REGISTRY_ABI = parseAbi(['function registrationController() view returns (address)']);
+const CONTROLLER_ABI = parseAbi(['function REGISTRATION_FEE() view returns (uint256)']);
 const DEPOSIT_EVENT = parseAbiItem(
   'event Deposit(bytes32 indexed recipientCommitment, uint256 amount, bytes32 key, uint256 index)',
 );
@@ -27,6 +28,12 @@ const CONTROLLER_UPDATED_EVENT = parseAbiItem(
 );
 const TERMS_APPLIED_EVENT = parseAbiItem(
   'event TermsApplied(address indexed owner, bytes32 indexed nameHash, uint256 fee, uint256 minDeposit, uint256 nonce, uint256 deadline)',
+);
+const NAME_CLAIMED_EVENT = parseAbiItem(
+  'event NameClaimed(address indexed owner, bytes32 indexed nameHash, uint256 nonce, uint256 deadline, bytes signature)',
+);
+const NAME_CHANGED_EVENT = parseAbiItem(
+  'event NameChanged(address indexed owner, bytes32 indexed oldNameHash, bytes32 indexed newNameHash)',
 );
 
 export interface L1TokenEventVolumes {
@@ -131,13 +138,13 @@ async function scanEventRange(
   },
 ): Promise<L1EventStats> {
   const { manifest, portalTokens, state, range } = args;
-  const controllers = await updateRegistrationControllers(client, manifest, {
+  const { controllers, updates } = await updateRegistrationControllers(client, manifest, {
     existing: state.registrationControllers,
     range,
   });
   const [portal, registration] = await Promise.all([
     scanPortalEventsByToken(client, { manifest, portalTokens, range }),
-    scanRegistrationEvents(client, controllers, range),
+    scanRegistrationEvents(client, { manifest, controllers, updates, range }),
   ]);
   const delta = emptyEventState();
   const feeToken = defaultToken(manifest);
@@ -187,47 +194,163 @@ async function scanPortalEvents(client: PublicClient, portals: Address[], range:
   };
 }
 
-async function scanRegistrationEvents(client: PublicClient, controllers: Address[], range: BlockRange) {
-  if (controllers.length === 0) {
+interface LogPosition {
+  blockNumber: bigint;
+  logIndex: number;
+}
+
+interface ControllerUpdate extends LogPosition {
+  registry: Address;
+  oldController: Address;
+  newController: Address;
+}
+
+async function scanRegistrationEvents(
+  client: PublicClient,
+  args: { manifest: DeploymentManifest; controllers: Address[]; updates: ControllerUpdate[]; range: BlockRange },
+) {
+  const { controllers, updates, range } = args;
+  const registries = distinctAddresses(args.manifest, 'nameRegistry');
+  if (registries.length === 0) {
     return {};
   }
-  const registrations = await client.getLogs({
-    address: controllers,
-    event: TERMS_APPLIED_EVENT,
-    ...range,
-    strict: true,
-  });
+  const [claims, changes, terms] = await Promise.all([
+    client.getLogs({ address: registries, event: NAME_CLAIMED_EVENT, ...range, strict: true }),
+    client.getLogs({ address: registries, event: NAME_CHANGED_EVENT, ...range, strict: true }),
+    controllers.length === 0
+      ? []
+      : client.getLogs({ address: controllers, event: TERMS_APPLIED_EVENT, ...range, strict: true }),
+  ]);
+  const changed = new Set(changes.map(log => nameKey(log.args.owner, log.args.newNameHash)));
+  const signedFees = new Map(terms.map(log => [nameKey(log.args.owner, log.args.nameHash), log.args.fee]));
+  const registrations = claims.filter(log => !changed.has(nameKey(log.args.owner, log.args.nameHash)));
+  const fees = await registrationFees(client, { registrations, signedFees, updates, blockNumber: range.toBlock });
   return {
     registrationCount: BigInt(registrations.length),
-    registrationFees: sum(registrations.map(log => log.args.fee)),
+    registrationFees: sum(fees),
   };
+}
+
+interface RegistrationLog {
+  address: Address;
+  blockNumber: bigint | null;
+  logIndex: number | null;
+  args: { owner: Address; nameHash: string };
+}
+
+function registrationFees(
+  client: PublicClient,
+  args: {
+    registrations: RegistrationLog[];
+    signedFees: Map<string, bigint>;
+    updates: ControllerUpdate[];
+    blockNumber: bigint;
+  },
+): Promise<bigint[]> {
+  const { registrations, signedFees, updates, blockNumber } = args;
+  const defaultFee = defaultFeeReader(client, blockNumber);
+  return Promise.all(
+    registrations.map(async log => {
+      const signedFee = signedFees.get(nameKey(log.args.owner, log.args.nameHash));
+      if (signedFee !== undefined) {
+        return signedFee;
+      }
+      const controller = await controllerAt(client, {
+        registry: getAddress(log.address),
+        position: logPosition(log),
+        updates,
+        blockNumber,
+      });
+      return defaultFee(controller);
+    }),
+  );
+}
+
+function defaultFeeReader(client: PublicClient, blockNumber: bigint): (controller: Address) => Promise<bigint> {
+  const fees = new Map<Address, Promise<bigint>>();
+  return controller => {
+    let fee = fees.get(controller);
+    if (!fee) {
+      fee = client.readContract({
+        address: controller,
+        abi: CONTROLLER_ABI,
+        functionName: 'REGISTRATION_FEE',
+        blockNumber,
+      });
+      fees.set(controller, fee);
+    }
+    return fee;
+  };
+}
+
+async function controllerAt(
+  client: PublicClient,
+  args: { registry: Address; position: LogPosition; updates: ControllerUpdate[]; blockNumber: bigint },
+): Promise<Address> {
+  const updates = args.updates.filter(update => update.registry === args.registry);
+  const before = updates.filter(update => isBefore(update, args.position)).at(-1);
+  if (before) {
+    return before.newController;
+  }
+  const after = updates.find(update => !isBefore(update, args.position));
+  if (after) {
+    return after.oldController;
+  }
+  return getAddress(
+    await client.readContract({
+      address: args.registry,
+      abi: REGISTRY_ABI,
+      functionName: 'registrationController',
+      blockNumber: args.blockNumber,
+    }),
+  );
 }
 
 async function updateRegistrationControllers(
   client: PublicClient,
   manifest: DeploymentManifest,
   args: { existing: Address[]; range: BlockRange },
-): Promise<Address[]> {
+): Promise<{ controllers: Address[]; updates: ControllerUpdate[] }> {
   const registries = distinctAddresses(manifest, 'nameRegistry');
   if (registries.length === 0) {
-    return [...new Set(args.existing.map(getAddress))].sort();
+    return { controllers: [...new Set(args.existing.map(getAddress))].sort(), updates: [] };
   }
-  const updates = await client.getLogs({
+  const logs = await client.getLogs({
     address: registries,
     event: CONTROLLER_UPDATED_EVENT,
     ...args.range,
     strict: true,
   });
+  const updates = logs
+    .map(log => ({
+      ...logPosition(log),
+      registry: getAddress(log.address),
+      oldController: getAddress(log.args.oldController),
+      newController: getAddress(log.args.newController),
+    }))
+    .sort((a, b) => (isBefore(a, b) ? -1 : 1));
   const controllers = new Set(args.existing.map(getAddress));
   for (const update of updates) {
-    if (update.args.oldController !== ZERO_ADDRESS) {
-      controllers.add(getAddress(update.args.oldController));
-    }
-    if (update.args.newController !== ZERO_ADDRESS) {
-      controllers.add(getAddress(update.args.newController));
-    }
+    controllers.add(update.oldController);
+    controllers.add(update.newController);
   }
-  return [...controllers].sort();
+  controllers.delete(ZERO_ADDRESS);
+  return { controllers: [...controllers].sort(), updates };
+}
+
+function logPosition(log: { blockNumber: bigint | null; logIndex: number | null }): LogPosition {
+  if (log.blockNumber === null || log.logIndex === null) {
+    throw new Error('finalized L1 log has no position');
+  }
+  return { blockNumber: log.blockNumber, logIndex: log.logIndex };
+}
+
+function isBefore(a: LogPosition, b: LogPosition): boolean {
+  return a.blockNumber < b.blockNumber || (a.blockNumber === b.blockNumber && a.logIndex < b.logIndex);
+}
+
+function nameKey(owner: Address, nameHash: string): string {
+  return `${getAddress(owner)}:${nameHash.toLowerCase()}`;
 }
 
 async function readRegistrationControllers(
