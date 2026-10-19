@@ -37,9 +37,11 @@ abstract contract UserOpSIPAFixture is SweepGasFixture {
   uint256 internal constant CURRENT_PASSKEY = 12_345;
   uint256 internal constant NEW_PASSKEY = 67_890;
   bytes32 internal constant NEW_L2_ADDRESS = bytes32(uint256(0xB0B));
-  bytes32 internal constant WALLET_KEY_SLOT = keccak256("wallet key");
-  bytes internal constant WALLET_KEY_ENVELOPE =
-    hex"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f";
+  bytes1 internal constant PASSKEY_METADATA_VERSION = 0x01;
+  string internal constant CREDENTIAL_ID_TAG = "oxide.passkey.credential-id.v1";
+  bytes internal constant CREDENTIAL_ID = hex"0102030405060708090a0b0c0d0e0f1011121314";
+  bytes internal constant ENCRYPTED_WALLET_KEY =
+    hex"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d";
   uint256 internal constant VERIFICATION_GAS = 400_000;
   uint256 internal constant CALL_GAS = 400_000;
 
@@ -78,13 +80,12 @@ abstract contract UserOpSIPAFixture is SweepGasFixture {
   }
 
   function _addPasskeyBatch() internal view returns (Execution[] memory batch) {
-    batch = new Execution[](4);
-    batch[0] = _selfCall(abi.encodeCall(OxideAccount.addAuthKey, (_passkey(NEW_PASSKEY), "")));
-    batch[1] = _selfCall(abi.encodeCall(OxideAccount.setData, (WALLET_KEY_SLOT, WALLET_KEY_ENVELOPE)));
-    batch[2] = Execution(
+    batch = new Execution[](3);
+    batch[0] = _selfCall(abi.encodeCall(OxideAccount.addAuthKey, (_passkey(NEW_PASSKEY), _passkeyMetadata())));
+    batch[1] = Execution(
       address(destination), 0, abi.encodeCall(AccountMetadataRegistry.setUserRecord, (address(account), _newRecord()))
     );
-    batch[3] = Execution(
+    batch[2] = Execution(
       address(namePortal),
       0,
       abi.encodeCall(INamePortal.notify, (address(account), NAME_PORTAL_RECIPIENT, ROLLUP_VERSION))
@@ -98,6 +99,12 @@ abstract contract UserOpSIPAFixture is SweepGasFixture {
       batch[i] = add[i];
     }
     batch[add.length] = _selfCall(abi.encodeCall(OxideAccount.removeAuthKey, (0, _passkey(CURRENT_PASSKEY))));
+  }
+
+  function _passkeyMetadata() internal pure returns (bytes memory) {
+    return abi.encodePacked(
+      PASSKEY_METADATA_VERSION, keccak256(abi.encodePacked(CREDENTIAL_ID_TAG, CREDENTIAL_ID)), ENCRYPTED_WALLET_KEY
+    );
   }
 
   function _selfCall(bytes memory callData) internal view returns (Execution memory) {
@@ -185,7 +192,7 @@ contract UserOpSIPATest is UserOpSIPAFixture {
     assertTrue(sipa.swept());
     assertEq(account.authKeyCount(), 2);
     assertEq(account.getAuthKey(1).key.qx, _passkey(NEW_PASSKEY).qx);
-    assertEq(account.getData(WALLET_KEY_SLOT), WALLET_KEY_ENVELOPE);
+    assertEq(account.getAuthKey(1).metadata, _passkeyMetadata());
     assertEq(destination.getUserRecord(address(account)).l2Address, NEW_L2_ADDRESS);
     assertEq(entryPoint.getNonce(address(account), 0), intent.nonce + 1);
     assertEq(underlying.balanceOf(relayer), USER_OP_SWEEP_TIP);
@@ -199,6 +206,7 @@ contract UserOpSIPATest is UserOpSIPAFixture {
 
     assertEq(account.authKeyCount(), 1);
     assertEq(account.getAuthKey(0).key.qx, _passkey(NEW_PASSKEY).qx);
+    assertEq(account.getAuthKey(0).metadata, _passkeyMetadata());
   }
 
   function test_aSignatureByAPasskeyOutsideTheAccountReverts() public {
@@ -212,9 +220,8 @@ contract UserOpSIPATest is UserOpSIPAFixture {
 
   function test_aBatchThatMissesThePostconditionReverts() public {
     Execution[] memory batch = _addPasskeyBatch();
-    Execution[] memory keepRecord = new Execution[](2);
+    Execution[] memory keepRecord = new Execution[](1);
     keepRecord[0] = batch[0];
-    keepRecord[1] = batch[1];
     _expectNotRun(_intent(keepRecord), Errors.UserOpSIPA__PostconditionFailed.selector);
   }
 
@@ -254,7 +261,7 @@ contract UserOpSIPATest is UserOpSIPAFixture {
     UserOpIntent memory intent = _intent(_addPasskeyBatch());
     (UserOpSIPA sipa, bytes memory data, bytes memory proofs) = _fund(intent, 10 ether);
     Execution[] memory other = new Execution[](1);
-    other[0] = _selfCall(abi.encodeCall(OxideAccount.setData, (WALLET_KEY_SLOT, hex"01")));
+    other[0] = _selfCall(abi.encodeCall(OxideAccount.setData, (bytes32(0), hex"01")));
     _runDirectly(_intent(other));
 
     vm.expectRevert(Errors.UserOpSIPA__PostconditionFailed.selector);

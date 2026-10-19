@@ -358,3 +358,8 @@ export async function deployNamedAccount(
   await claimName(l1Client, publicClient, contracts.nameRegistry, nameHash, owner, domainAuth);
   return { bootstrap, owner, nameHash };
 }
+
+/** A stand-in 20-byte passkey credential ID. */
+export const CREDENTIAL_ID = bytesToHex(new Uint8Array(20).fill(0x11));
+/** A stand-in encrypted wallet key of the real size: 62 bytes. */
+export const ENCRYPTED_WALLET_KEY = bytesToHex(new Uint8Array(62).fill(0xee));
