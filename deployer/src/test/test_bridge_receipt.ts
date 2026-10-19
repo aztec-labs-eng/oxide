@@ -414,11 +414,4 @@ test('a bridge plan for a deployed bridge may redeploy only periphery contracts'
   assert.notEqual(otherPortal.status, 0);
   assert.match(otherPortal.stderr, /another Portal/);
 
-  // A Sky bridge's seed-pinned externals are fixed with the rest.
-  const sky = ['external:skyDai', 'external:skyUsds', 'external:skySUsds', 'external:skyDaiUsds', 'external:skyDaiPortal', 'external:skyFpcFunder'];
-  const skyKept = check([...fixed, ...sky].map(id => resource(id)));
-  assert.equal(skyKept.status, 0, skyKept.stderr);
-  const skyMissing = check([...fixed, ...sky.filter(id => id !== 'external:skyFpcFunder')].map(id => resource(id)));
-  assert.notEqual(skyMissing.status, 0);
-  assert.match(skyMissing.stderr, /bridge plan has no external:skyFpcFunder/);
 });

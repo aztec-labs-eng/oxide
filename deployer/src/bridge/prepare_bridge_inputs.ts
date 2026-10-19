@@ -18,7 +18,7 @@ import { bucketPattern } from '../lib/release_schema.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import { s3Store } from '../lib/unit_record.js';
 import { claimFpcPasswordHash, claimFpcSalt, deriveClaimFpcAddress } from './derive_claim_fpc_address.js';
-import { deploymentSeedSha256, environmentToken, parseSeedDocument, seedFile } from './parse_bridge_seed.js';
+import { deploymentSeedSha256, parseSeedDocument, seedFile } from './parse_bridge_seed.js';
 import type { BridgeWithdrawalExecutorInputs, FpcFunderInputs } from './withdrawal_executor_pins.js';
 
 // The address PortalFactory.predictPortalAddress gives for an underlying token and the Portal caps. It does not
@@ -112,48 +112,33 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
     ['rate', seed.rate],
     ['globalLimit', seed.globalLimit],
     ['fpcBeneficiary', fpcBeneficiary],
-    ['executorKind', seed.withdrawalExecutor?.kind ?? 'plain'],
     ['withdrawalPriceFeedAddress', seed.withdrawalPriceFeedAddress],
     ['withdrawalPriceFeedCodeHash', seed.withdrawalPriceFeedCodeHash],
+    ['plainWithdrawalExecutorFee', seed.withdrawalFee],
     ['subsidyPolicyEnabled', true],
     ['subsidyPerProverClaim', document.policies.pricing.subsidyPerProverClaim],
   ];
-  if (seed.withdrawalExecutor?.kind === 'sky') {
-    for (const [name, pin] of Object.entries(seed.withdrawalExecutor)) {
-      if (name === 'kind' || typeof pin === 'string') continue;
-      fields.push([`sky${name[0]!.toUpperCase()}${name.slice(1)}Address`, pin.address]);
-      fields.push([`sky${name[0]!.toUpperCase()}${name.slice(1)}CodeHash`, pin.codeHash]);
-    }
-  }
 
-  // The executor pays out the environment's token, and the subsidy it creates reads the token's decimals.
-  const asset = environmentToken(seed);
+  // The executor pays out the Portal underlying, and the subsidy it creates reads the token's decimals.
+  const asset = seed.underlyingAddress;
   const assetDecimals = Number(
     run('cast', ['call', asset, 'decimals()(uint8)', '--rpc-url', l1Rpc()]).stdout.trim().split(' ')[0],
   );
-  const sky = seed.withdrawalExecutor;
-  const executor = { mixer, portal, owner, priceFeed: seed.withdrawalPriceFeedAddress, asset, assetDecimals };
-  const fpcFunder: FpcFunderInputs | null = sky
-    ? null
-    : {
-        chainId: chain.chainId,
-        registry: chain.registryAddress,
-        rollupVersion: seed.rollupVersion,
-        l2Beneficiary: fpcBeneficiary,
-      };
-  let withdrawalExecutor: BridgeWithdrawalExecutorInputs;
-  if (sky) {
-    withdrawalExecutor = {
-      ...executor,
-      kind: 'sky',
-      plain: null,
-      sky: { dai: sky.dai.address, usds: sky.usds.address, sUsds: sky.sUsds.address, daiUsds: sky.daiUsds.address },
-    };
-  } else {
-    const fee = seed.withdrawalFee!;
-    fields.push(['plainWithdrawalExecutorFee', fee]);
-    withdrawalExecutor = { ...executor, kind: 'plain', plain: { fee }, sky: null };
-  }
+  const withdrawalExecutor: BridgeWithdrawalExecutorInputs = {
+    mixer,
+    portal,
+    owner,
+    priceFeed: seed.withdrawalPriceFeedAddress,
+    asset,
+    assetDecimals,
+    fee: seed.withdrawalFee,
+  };
+  const fpcFunder: FpcFunderInputs = {
+    chainId: chain.chainId,
+    registry: chain.registryAddress,
+    rollupVersion: seed.rollupVersion,
+    l2Beneficiary: fpcBeneficiary,
+  };
   // The flow pricing that deploy_bridge sets on the subsidy, in IExecutor.Flow order: the withdrawal, then the three
   // refunds. A seed without the withdrawal subsidy keeps zero pricing, so the subsidy pays nothing.
   const { pricing } = document.policies;

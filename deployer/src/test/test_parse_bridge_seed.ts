@@ -111,15 +111,15 @@ test('a plain seed needs a withdrawal fee', () => {
     readFileSync(path.join(root, 'environments/deployments/seeds/dev/bridges/example.json'), 'utf8'),
   );
   const { withdrawalFee: _fee, ...feeless } = source.deployment;
-  assert.throws(() => parseSeedDocument({ ...source, deployment: feeless }), /a plain bridge seed needs a withdrawalFee/);
+  assert.throws(() => parseSeedDocument({ ...source, deployment: feeless }), /withdrawalFee/);
 });
 
-test('a Sky seed has no withdrawal fee', () => {
+test('a bridge seed carries no withdrawal executor of its own', () => {
   const source = JSON.parse(
-    readFileSync(path.join(root, 'environments/deployments/seeds/dev/bridges/brg-sky.json'), 'utf8'),
+    readFileSync(path.join(root, 'environments/deployments/seeds/dev/bridges/example.json'), 'utf8'),
   );
   assert.throws(
-    () => parseSeedDocument({ ...source, deployment: { ...source.deployment, withdrawalFee: '0' } }),
-    /a Sky seed has none/,
+    () => parseSeedDocument({ ...source, deployment: { ...source.deployment, withdrawalExecutor: { kind: 'sky' } } }),
+    /bridge seed has fields it must not carry: withdrawalExecutor/,
   );
 });

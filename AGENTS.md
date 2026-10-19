@@ -40,6 +40,8 @@ Do not symlink dependencies, submodules, generated files, or build outputs betwe
 
 Build, test, and deploy scripts use the aztec-up release pinned in `aztec-toolchain.sh` and call only its prefixed binaries (`aztec`, `aztec-nargo`, `aztec-bb`, `aztec-txe`, `aztec-forge`, `aztec-cast`, `aztec-anvil`). Install with `aztec-up install <version> && aztec-up use <version>`.
 
+The deployer (`deployer/`) is the exception for `cast` and `anvil`: it calls the unprefixed binaries of the Foundry release that every deploy workflow installs with `foundry-rs/foundry-toolchain`. `deployer/src/test/test_workflow_pins.ts` makes sure that all workflows pin the same release. Do not mix the two toolchains in the deployer.
+
 ## GitHub workflows
 
 All new GitHub workflows must use only pinned GitHub Actions: `uses: owner/repo@<full commit SHA> # vX.Y.Z`.
@@ -67,11 +69,11 @@ The L2 token contract must enforce a maximum note size at or below every withdra
 
 ## Experiments
 
-An experiment is a feature that can be removed by deleting its folders. Its Solidity lives in `l1-contracts/src/periphery/experiments/<name>/` with tests in `l1-contracts/test/periphery/experiments/<name>/`, and its TypeScript lives in `yarn-project/experiments/src/<name>/`, one folder per experiment in the `@oxide/experiments` package.
+An experiment is a feature that can be removed by deleting its folders. Its Solidity lives in `l1-contracts/src/periphery/experiments/<name>/` with tests in `l1-contracts/test/periphery/experiments/<name>/`, its TypeScript lives in `yarn-project/experiments/src/<name>/`, one folder per experiment in the `@oxide/experiments` package, and its Etherplan project lives in `etherplan/features/<name>/`.
 
 - An experiment touches shared code only through one-line hooks: ABI generator targets and the package index line.
 - An experiment must not change core contracts, the enclave, the Noir circuits, or the generic deploy pipeline.
-- It deploys its own contracts and binds them into an ordinary managed label as `existing` contracts with `checks`. The pipeline builds and runs everything else for that label as it does for any other.
+- It deploys its own contracts as a feature unit (`deployer/docs/deployment-model.md#features`), which binds the bridges it serves. The pipeline deploys and composes everything else as it does for any other deployment.
 - A change that an experiment needs in shared code must be general and correct on its own for the existing system. If it only makes sense for the experiment, it belongs in the experiment.
 
 ## Documentation style

@@ -29,6 +29,8 @@ unchanged     reused as it is
 | Forwarding-table code | Forwarding table, deployment | Name-core, operator | New deposit addresses, smoke test |
 | New L2 | Bridge factory, every bridge, fleet, channel, forwarding table, deployment | Name-core, operator | Approve the PCR0, a relayer for the L2 |
 | Add a channel to a bridge | Channel | Deployment | - |
+| Feature contract or variable | - | Feature, deployment | - |
+| Add a feature to a deployment | Feature | Deployment | - |
 
 ## Relayer code, pin or policy
 
@@ -267,6 +269,32 @@ new ID: [channel]
 ```
 
 An app is a deployment of its own: a bridge deployment does not become an app.
+
+## Feature contract or variable
+
+A new build of a feature contract, or a new value of a variable in its seed.
+
+```yaml
+new record: [feature, deployment]
+unchanged: everything else
+```
+
+Rerun Deploy Oxide with the same tag and the same `features`. The feature deploys the changed contracts and keeps the others. Another Etherplan project, another L2 or another bridge for a role needs a new feature ID.
+
+## Add a feature to a deployment
+
+Write the feature seed, then rerun with the same tag and the feature:
+
+```yaml
+features: sky                              # fea-sky-<tag>; or sky=fea-sky-v4 to name the ID
+```
+
+```yaml
+new record: [deployment]
+new ID: [feature]
+```
+
+The feature must bind only bridges of the deployment.
 
 ## Next
 

@@ -26,6 +26,7 @@ acc-v5            accounts                 oxide-app only
 nc-v5             name-core                oxide-app only
 ftb-v5            forwarding table         oxide-app only; its seed lists the rows
 rop-v5            resolver operator        oxide-app only
+fea-<key>-v5      a feature                optional; selected with features, for example fea-sky-v5
 dep-v5            deployment
 ```
 
@@ -71,7 +72,7 @@ Copy the example to the bridge's ID. An app has one bridge seed for each forward
 
 ```sh
 cd environments/deployments/seeds/<environment>/bridges
-cp example.json brg-<tag>.json         # oxide-bridge; or sky-example.json for a Sky bridge
+cp example.json brg-<tag>.json         # oxide-bridge
 cp example.json brg-<row>-<tag>.json   # oxide-app, once for each row
 ```
 
@@ -91,8 +92,7 @@ Then review every value. Amounts are in the underlying token's base units.
     "withdrawalSubsidyEnabled": true,      // false: the withdrawal and deposit subsidies pay nothing
     "withdrawalPriceFeedAddress": "0x…",   // ETH/USD feed for the subsidies; always required
     "withdrawalPriceFeedCodeHash": "0x…",
-    "withdrawalFee": "…",                  // token base units taken from each withdrawal
-    // "withdrawalExecutor": { … }         Sky bridges only; fill every PENDING_ value
+    "withdrawalFee": "…"                   // token base units taken from each withdrawal
   },
 
   // Can change later under the same bridge ID; the next run applies them.
@@ -111,6 +111,17 @@ Then review every value. Amounts are in the underlying token's base units.
 ```
 
 The bridge factory deploys one Portal for each underlying token and set of caps (`txAmountCap`, `rate`, `globalLimit`). Two bridges with the same underlying token on one factory must have different caps.
+
+Every bridge deploys a `PlainWithdrawalExecutor`. Another executor, such as the Sky executor of an sUSDS bridge, is a feature.
+
+## 4a. Write a feature seed (optional)
+
+A feature deploys contracts that serve bridges of the deployment; see [Features](deployment-model.md#features). Copy the example of the project to the feature's ID and fill every `PENDING_` value:
+
+```sh
+cd environments/deployments/seeds/<environment>/features
+cp sky-example.json fea-sky-<tag>.json
+```
 
 ## 5. Write the name-core seed (oxide-app only)
 

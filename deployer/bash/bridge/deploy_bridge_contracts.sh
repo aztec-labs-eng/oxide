@@ -142,8 +142,7 @@ jq -e --slurpfile result "$bridge_result_file" '
    firstProverProofSubmitter: proof("contract:firstProverProofSubmitter"; $bridge.firstProverProofSubmitter),
    proverSubsidy: proof("contract:proverSubsidy"; $bridge.proverSubsidy),
    withdrawalSubsidy: ($executor | {blockNumber, transactionHash, blockHash, codeHash: $subsidy[0].codeHash}),
-   fpcFunder: (if any(.resources[]; .id == "contract:fpcFunder") then proof("contract:fpcFunder"; $bridge.fpcFunder)
-     else null end)}
+   fpcFunder: proof("contract:fpcFunder"; $bridge.fpcFunder)}
 ' "$BRIDGE_OUTPUT_DIR/verified-plan.json" > "$BRIDGE_OUTPUT_DIR/periphery-deployment.json"
 
 jq -e --arg bridgeId "$BRIDGE_ID" --arg environment "$TARGET_ENVIRONMENT" \
