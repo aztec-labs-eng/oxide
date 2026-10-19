@@ -17,6 +17,8 @@ import { z } from 'zod';
 
 import {
   DOM_SEP__PASSKEY_IMMUTABLES,
+  DOM_SEP__PASSKEY_SET_IMMUTABLES,
+  MAX_ACCOUNT_PASSKEYS,
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
   WEBAUTHN_CHALLENGE_LEN,
   WEBAUTHN_CHALLENGE_OFFSET,
@@ -79,8 +81,7 @@ export const WebAuthnAuthSchema = zodFor<WebAuthnAuth>()(
 );
 
 /**
- * The address preimage fields of an account's contract instance, less the immutables hash that the passkey provides
- * (see {@link computePasskeyImmutablesHash}).
+ * The address preimage fields of an account's contract instance, less the immutables hash.
  */
 export interface AccountInstancePreimage {
   contractClassId: Fr;
@@ -116,11 +117,11 @@ function limb(bytes: Buffer, offset: number): Fr {
 }
 
 /**
- * The `immutables_hash` a passkey account commits in its address preimage.
+ * The hash of one passkey, which fills one slot of a passkey set.
  *
- * Mirrors `oxide_lib::account_address::compute_passkey_immutables_hash`.
+ * Mirrors `oxide_lib::account_address::compute_passkey_hash`.
  */
-export function computePasskeyImmutablesHash(passkey: PasskeyPublicKey): Promise<Fr> {
+export function computePasskeyHash(passkey: PasskeyPublicKey): Promise<Fr> {
   assertPasskeyShape(passkey);
   return poseidon2Hash([
     new Fr(DOM_SEP__PASSKEY_IMMUTABLES),
@@ -131,17 +132,38 @@ export function computePasskeyImmutablesHash(passkey: PasskeyPublicKey): Promise
   ]);
 }
 
-export async function computePasskeyPartialAddress(
-  instance: AccountInstancePreimage,
-  passkey: PasskeyPublicKey,
-): Promise<Fr> {
-  return computePartialAddress({
-    originalContractClassId: instance.contractClassId,
-    salt: instance.salt,
-    initializationHash: instance.initializationHash,
-    deployer: instance.deployer,
-    immutablesHash: await computePasskeyImmutablesHash(passkey),
-  });
+/**
+ * The slots of a passkey set: the passkey hashes in ascending order, then zero up to `MAX_ACCOUNT_PASSKEYS`.
+ */
+export function passkeySetSlots(passkeyHashes: Fr[]): Fr[] {
+  if (passkeyHashes.length === 0 || passkeyHashes.length > MAX_ACCOUNT_PASSKEYS) {
+    throw new Error(`A passkey set holds 1 to ${MAX_ACCOUNT_PASSKEYS} passkeys, not ${passkeyHashes.length}`);
+  }
+  const sorted = [...passkeyHashes].sort((a, b) =>
+    a.toBigInt() < b.toBigInt() ? -1 : a.toBigInt() === b.toBigInt() ? 0 : 1,
+  );
+  if (sorted.some((hash, i) => hash.isZero() || (i > 0 && hash.equals(sorted[i - 1])))) {
+    throw new Error('A passkey set holds distinct nonzero passkey hashes');
+  }
+  return [...sorted, ...Array.from({ length: MAX_ACCOUNT_PASSKEYS - sorted.length }, () => Fr.ZERO)];
+}
+
+/** The slots of the passkey set of `passkeys`. */
+export async function computePasskeySetSlots(passkeys: PasskeyPublicKey[]): Promise<Fr[]> {
+  const passkeyHashes = await Promise.all(passkeys.map(computePasskeyHash));
+  return passkeySetSlots(passkeyHashes);
+}
+
+/**
+ * The `immutables_hash` of an account with the passkey set `slots`.
+ *
+ * Mirrors `oxide_lib::account_address::compute_passkey_set_immutables_hash`.
+ */
+export function computePasskeySetImmutablesHash(slots: Fr[]): Promise<Fr> {
+  if (slots.length !== MAX_ACCOUNT_PASSKEYS) {
+    throw new Error(`A passkey set has ${MAX_ACCOUNT_PASSKEYS} slots, not ${slots.length}`);
+  }
+  return poseidon2Hash([new Fr(DOM_SEP__PASSKEY_SET_IMMUTABLES), ...slots]);
 }
 
 /**
@@ -162,14 +184,6 @@ export async function computeAccountAddress(
     immutablesHash,
   });
   return computeAddress(publicKeys, partialAddress);
-}
-
-export async function computePasskeyAccountAddress(
-  publicKeys: PublicKeys,
-  instance: AccountInstancePreimage,
-  passkey: PasskeyPublicKey,
-): Promise<AztecAddress> {
-  return computeAccountAddress(publicKeys, instance, await computePasskeyImmutablesHash(passkey));
 }
 
 // ---------------------------------------------------------------------------

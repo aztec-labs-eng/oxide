@@ -37,7 +37,7 @@
 
 - Frozen recovery trusts only proven archive state.
 - A freeze is terminal and does not make a stranded note recoverable.
-- The account passkey authorizes frozen-fund recovery.
+- Any passkey of the account's passkey set authorizes frozen-fund recovery. A passkey removed from the set keeps that authority over the old address.
 - Account whose address commits no passkey uses the master fallback key instead.
 - Refund entry points work only after a freeze.
 - The L2 token contract must enforce a maximum note size at or below every withdrawal and refund limit, because a frozen portal refunds only whole notes.

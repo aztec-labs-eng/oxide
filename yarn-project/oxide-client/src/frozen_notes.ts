@@ -11,7 +11,7 @@ import { MerkleTreeId, type NullifierMembershipWitness } from '@aztec-labs/stdli
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { computeNoteNullifier } from '@oxide/oxide-lib/hash.js';
 import { computeFrozenNotesRefundAuthMessage } from '@oxide/oxide-lib/refund_auth_message.js';
-import { type RefundOwner, deriveRefundOwnerAddress } from '@oxide/oxide-lib/refund_authorization.js';
+import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
 import type { FrozenNotesRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/refund-proof/frozen_notes_refund/types.js';
 import { RefundInputNote, generateFrozenNotesRefundProof } from '@oxide/refund-proof/index.js';
@@ -19,7 +19,7 @@ import { RefundInputNote, generateFrozenNotesRefundProof } from '@oxide/refund-p
 import { type ArchiveRef, resolveFreezeArchive } from './archive_ref.js';
 import type { ChainDataSource } from './chain_data_source.js';
 import { PermanentError } from './errors.js';
-import { buildRefundAuthorization } from './refund_signature.js';
+import { assertRefundOwner, buildRefundAuthorization } from './refund_signature.js';
 import {
   type NullificationEffectData,
   type SpendMetadataResolver,
@@ -121,12 +121,7 @@ export async function buildFrozenNotesRefundProof(
 
   const portalDomain = await portal.getPortalDomain();
 
-  const derived = await deriveRefundOwnerAddress(args.owner);
-  if (!derived.equals(args.owner.address)) {
-    throw new PermanentError(
-      `Refund owner preimage hashes to ${derived}, expected ${args.owner.address}: the public keys, instance or authorization mode do not belong to this account`,
-    );
-  }
+  await assertRefundOwner(args.owner);
 
   const amount = args.notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
 

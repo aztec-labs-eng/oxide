@@ -2,8 +2,8 @@
 //!
 //! A refund has two authorization modes, and the owner's address selects which one applies:
 //!
-//! - **Passkey mode.** The address preimage commits to a P-256 passkey through
-//!   `immutables_hash = compute_passkey_immutables_hash(passkey)`. The owner authorizes with a WebAuthn assertion.
+//! - **Passkey mode.** The address preimage commits to a passkey set through `immutables_hash`. The owner authorizes
+//!   with a WebAuthn assertion by any passkey of the set.
 //! - **Fallback-key mode.** The address preimage has `immutables_hash = 0`, so the address commits to no passkey. We
 //!   call such an owner a **fallback-key owner**. The owner authorizes with a Grumpkin-Schnorr signature under the
 //!   master fallback key `fbpk_m` that the address does commit to through `public_keys`. This mode keeps the funds of
@@ -13,8 +13,8 @@
 //!
 //! The prover picks the mode with a boolean, and that is safe because the address check pins it: the circuit
 //! recomputes the owner's address from the mode's immutables hash, so a passkey account presented in fallback mode
-//! hashes to a different address (immutables 0 instead of `H(passkey)`) and fails, and a fallback-key owner presented
-//! in passkey mode fails the same way.
+//! hashes to a different address (immutables 0 instead of `H_set(passkey_set)`) and fails, and a fallback-key owner
+//! presented in passkey mode fails the same way.
 //!
 //! Neither verifier aborts on them: the zeroed `fbpk_m` is the point at infinity, which `multi_scalar_mul` accepts,
 //! and `std::ecdsa_secp256r1::verify_signature` returns false for a zeroed key and signature instead of panicking.
@@ -23,16 +23,20 @@ use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
 
 use aztec::protocol::{address::AztecAddress, public_keys::{hash_public_key, PublicKeys}};
 use oxide_lib::account_address::{
-    AccountInstancePreimage, compute_account_address, compute_passkey_immutables_hash, PasskeyPublicKey,
+    AccountInstancePreimage, compute_account_address, compute_passkey_hash, compute_passkey_set_immutables_hash,
+    PasskeyPublicKey,
 };
+use oxide_lib::constants::MAX_ACCOUNT_PASSKEYS;
 use oxide_lib::webauthn::{assert_valid_webauthn_signature, WebAuthnAuth};
 
 /// The owner's authorization of a refund. `use_passkey` selects the mode; the fields of the other mode are ignored
 /// and may be zero.
 pub struct RefundAuthorization {
     pub use_passkey: bool,
-    /// Passkey mode: the P-256 passkey the owner's `immutables_hash` commits to.
+    /// Passkey mode: the P-256 passkey that signs.
     pub passkey: PasskeyPublicKey,
+    /// Passkey mode: the owner's passkey set, which holds the hash of `passkey`.
+    pub passkey_set: [Field; MAX_ACCOUNT_PASSKEYS],
     /// Passkey mode: the WebAuthn assertion by `passkey` over the auth message.
     pub webauthn: WebAuthnAuth,
     /// Fallback-key mode: the master fallback public key the owner's `public_keys` commit to.
@@ -53,7 +57,7 @@ pub fn assert_refund_authorized(
     auth: RefundAuthorization,
 ) {
     let immutables_hash = if auth.use_passkey {
-        compute_passkey_immutables_hash(auth.passkey)
+        compute_passkey_set_immutables_hash(auth.passkey_set)
     } else {
         0
     };
@@ -64,6 +68,8 @@ pub fn assert_refund_authorized(
     );
 
     if auth.use_passkey {
+        let passkey_hash = compute_passkey_hash(auth.passkey);
+        assert(auth.passkey_set.any(|slot| slot == passkey_hash), "passkey is not in the owner's passkey set");
         assert_valid_webauthn_signature(auth.passkey, auth_message, auth.webauthn);
     } else {
         assert_eq(hash_public_key(auth.fbpk_m), public_keys.fbpk_m_hash, "fbpk_m does not match owner's fbpk_m_hash");
@@ -82,9 +88,10 @@ mod tests {
         traits::FromField,
     };
     use oxide_lib::account_address::{
-        AccountInstancePreimage, compute_account_address, compute_passkey_immutables_hash, PasskeyPublicKey,
+        AccountInstancePreimage, compute_account_address, compute_passkey_hash, compute_passkey_set_immutables_hash,
+        PasskeyPublicKey,
     };
-    use oxide_lib::constants::WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN;
+    use oxide_lib::constants::{MAX_ACCOUNT_PASSKEYS, WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN};
     use oxide_lib::webauthn::WebAuthnAuth;
 
     // Pinned regression vector produced by `signGrumpkinSchnorrPoseidon` (see
@@ -188,11 +195,28 @@ mod tests {
         }
     }
 
+    fn one_passkey_set() -> [Field; MAX_ACCOUNT_PASSKEYS] {
+        let mut set = [0; MAX_ACCOUNT_PASSKEYS];
+        set[0] = compute_passkey_hash(TEST_PASSKEY);
+        set
+    }
+
+    /// A two-passkey set that holds `TEST_PASSKEY` in slot 1.
+    fn two_passkey_set() -> [Field; MAX_ACCOUNT_PASSKEYS] {
+        let mut set = [0; MAX_ACCOUNT_PASSKEYS];
+        set[0] = OTHER_PASSKEY_HASH;
+        set[1] = compute_passkey_hash(TEST_PASSKEY);
+        set
+    }
+
+    global OTHER_PASSKEY_HASH: Field = 0x0689c6b6a28fe596ddfef7e415ffdfab45aca28a67d442ee9f59aa0952788e9c;
+
     /// A fallback-key authorization with the passkey fields zeroed, as the prover supplies them.
     fn fallback_authorization() -> RefundAuthorization {
         RefundAuthorization {
             use_passkey: false,
             passkey: PasskeyPublicKey { x: [0; 32], y: [0; 32] },
+            passkey_set: [0; MAX_ACCOUNT_PASSKEYS],
             webauthn: zero_webauthn(),
             fbpk_m: TEST_FBPK_M,
             fallback_signature: test_fallback_signature(),
@@ -204,6 +228,7 @@ mod tests {
         RefundAuthorization {
             use_passkey: true,
             passkey: TEST_PASSKEY,
+            passkey_set: one_passkey_set(),
             webauthn: test_webauthn(),
             fbpk_m: EmbeddedCurvePoint { x: 0, y: 0 },
             fallback_signature: (EmbeddedCurveScalar::new(0, 0), EmbeddedCurveScalar::new(0, 0)),
@@ -217,7 +242,59 @@ mod tests {
         let owner = compute_account_address(
             public_keys,
             instance,
-            compute_passkey_immutables_hash(TEST_PASSKEY),
+            compute_passkey_set_immutables_hash(one_passkey_set()),
+        );
+
+        assert_refund_authorized(
+            owner,
+            public_keys,
+            instance,
+            TEST_AUTH_MESSAGE,
+            passkey_authorization(),
+        );
+    }
+
+    #[test]
+    fn passkey_of_a_set_authorizes_its_owner() {
+        let public_keys = test_public_keys();
+        let instance = test_instance();
+        let set = two_passkey_set();
+        let owner = compute_account_address(
+            public_keys,
+            instance,
+            compute_passkey_set_immutables_hash(set),
+        );
+        let mut auth = passkey_authorization();
+        auth.passkey_set = set;
+
+        assert_refund_authorized(owner, public_keys, instance, TEST_AUTH_MESSAGE, auth);
+    }
+
+    #[test(should_fail_with = "passkey is not in the owner's passkey set")]
+    fn rejects_a_passkey_outside_the_set() {
+        let public_keys = test_public_keys();
+        let instance = test_instance();
+        let mut set = [0; MAX_ACCOUNT_PASSKEYS];
+        set[0] = OTHER_PASSKEY_HASH;
+        let owner = compute_account_address(
+            public_keys,
+            instance,
+            compute_passkey_set_immutables_hash(set),
+        );
+        let mut auth = passkey_authorization();
+        auth.passkey_set = set;
+
+        assert_refund_authorized(owner, public_keys, instance, TEST_AUTH_MESSAGE, auth);
+    }
+
+    #[test(should_fail_with = "refund authorization does not match owner address")]
+    fn rejects_a_passkey_set_the_owner_does_not_commit_to() {
+        let public_keys = test_public_keys();
+        let instance = test_instance();
+        let owner = compute_account_address(
+            public_keys,
+            instance,
+            compute_passkey_set_immutables_hash(two_passkey_set()),
         );
 
         assert_refund_authorized(
@@ -252,7 +329,7 @@ mod tests {
         let owner = compute_account_address(
             public_keys,
             instance,
-            compute_passkey_immutables_hash(TEST_PASSKEY),
+            compute_passkey_set_immutables_hash(one_passkey_set()),
         );
 
         assert_refund_authorized(

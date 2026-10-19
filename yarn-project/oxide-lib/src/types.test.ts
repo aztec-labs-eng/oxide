@@ -21,6 +21,7 @@ import { NullifierMembershipWitness } from '@aztec-labs/stdlib/trees';
 import { describe, expect, it } from '@jest/globals';
 
 import {
+  MAX_ACCOUNT_PASSKEYS,
   MAX_FROZEN_NOTES_PER_REFUND,
   TEE_SIG_DOMAIN_NOTE,
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
@@ -319,6 +320,7 @@ describe('attacker-controlled authorization material', () => {
         clientDataJSON: Buffer.from('{"type":"webauthn.get","challenge":"x"}', 'utf8'),
         signature: Buffer.alloc(64, 4),
       },
+      passkeySet: Array.from({ length: MAX_ACCOUNT_PASSKEYS }, (_, i) => new Fr(i + 1)),
     };
     const result = await FrozenDepositRefundFinalizationInputSchema.safeParseAsync(JSON.parse(jsonStringify({ auth })));
     // Every other field is missing, so the parse fails; the authorization fields must not be among the issues.
