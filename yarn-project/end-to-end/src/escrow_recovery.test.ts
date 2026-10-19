@@ -41,6 +41,7 @@ const ETH_RECOVERY_TARGET: Address = '0x4444444444444444444444444444444444444444
 const L1_RECIPIENT: Address = '0x5555555555555555555555555555555555555555';
 
 // Recovery is `EscrowBase` code, so the swap escrow stands in for every escrow.
+// TODO(OX-1991): Use a bridge escrow here when the swap escrow goes.
 describe('escrow recovery', () => {
   let chain: L1Chain;
 

@@ -1,6 +1,6 @@
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
-import { sleep } from '@aztec-labs/foundation/sleep';
 
 import {
   MAX_DAI_FOR_GAS,
@@ -14,159 +14,148 @@ import {
   MockUniversalRouterBytecode,
   MockWETH9Abi,
   MockWETH9Bytecode,
-  SwapEscrowAbi,
-  SwapEscrowFactoryAbi,
+  OxidePortalAbi,
+  SwapExecutorAbi,
   SwapRoute,
-  deploySwapEscrowFactory,
-  encodeSwapEscrowDeploy,
-  predictSwapEscrowAddress,
+  decodeSwapWithdrawalPayload,
+  deploySwapExecutor,
+  encodeSwapRelayerPayload,
+  encodeWithdrawInDai,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
+import { prepareWithdrawInDai } from '@oxide/oxide-client/atlatl/withdraw_in_dai.js';
+import { buildPortalWithdrawArgs } from '@oxide/oxide-client/atlatl/withdrawal_finalization.js';
 import {
-  type SwapOnWithdrawArgs,
-  assertSwapEscrowDeployable,
-  buildSwapOnWithdraw,
-} from '@oxide/oxide-client/withdraw_escrows/swap.js';
-import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
+  buildSwapWithdrawal,
+  deriveSwapRecoverySalt,
+  swapRecoverySaltFields,
+} from '@oxide/oxide-client/executors/swap_executor.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { type Address, createPublicClient, getContract, http } from 'viem';
+import { type Abi, type Address, type PublicClient, createPublicClient, getContract, http } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 
-import { deploy, expectContractCode, expectNoContractCode, getL1RpcUrl, waitForL1 } from './test_utils/l1/l1.js';
+import { deploy, getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1/l1.js';
+import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
-import {
-  WITHDRAWAL_RELAYER_POLL_INTERVAL_MS,
-  depositToAlice,
-  startWithdrawalRelayer,
-} from './test_utils/withdrawal_relayer.js';
+import { depositToAlice, startWithdrawalRelayer } from './test_utils/withdrawal_relayer.js';
 
 const TIMEOUT = 600_000;
 
 const DEPOSIT_AMOUNT = 1_000n * 10n ** 18n;
-// Both withdrawal tips are nonzero, like SWAP_TIP, so every deduction stage changes the amount — a tip that is
-// dropped or applied at the wrong stage shows in the balance assertions. The relayer tip is the relayer's payout for
-// the withdrawal and clears its gas-priced `minPayout` (about 37 DAI at the stubbed 2000 USD/ETH feed answer).
-const WITHDRAWAL_RELAYER_TIP = 100n * 10n ** 18n;
 const PROVER_TIP = 70n * 10n ** 18n;
-/** What the escrow receives once the withdrawal is processed on L1. */
-const ESCROW_FUNDING = DEPOSIT_AMOUNT - WITHDRAWAL_RELAYER_TIP - PROVER_TIP;
-/**
- * The relayer's DAI payout. Its profit check prices the deploy-and-execute tx at the stubbed 2000 USD/ETH feed
- * answer and anvil gas prices — a break-even of about 70 DAI with the DAI-for-gas swap — so 100 DAI clears
- * `minPayout`.
- *
- * TODO(benesjan): This tip only exists because the deploy-and-swap is not atomic with withdrawal processing that funds
- * the escrow. To make it atomic (and drop this second tip), we need a withdraw-and-execute flow where processing
- * the withdrawal also runs the swap in the same tx.
- */
-const SWAP_TIP = 100n * 10n ** 18n;
+// The relayer tip is the relayer's only payout: the withdrawal and the swap settle in one L1 transaction. It clears the
+// gas-priced `minPayout` of that transaction at the stubbed 2000 USD/ETH feed answer.
+const RELAYER_TIP = 200n * 10n ** 18n;
 /** USDT and USDC have 6 decimals, as on mainnet. */
 const STABLE_DECIMALS = 6;
 /** 0.99 USDT per DAI, scaled from DAI's 18 decimals to USDT's 6. */
 const USDT_RATE = 99n * 10n ** 4n;
 const POOL_LIQUIDITY = 1_000_000n * 10n ** 6n;
-/** The DAI the escrow swaps to ETH for Bob's gas, on a pair priced at the stubbed 2000 USD/ETH. */
+/** The DAI the executor swaps to ETH for Bob's gas, on a pair priced at the stubbed 2000 USD/ETH. */
 const DAI_FOR_GAS = 20n * 10n ** 18n;
 const PAIR_DAI_RESERVE = 100_000n * 10n ** 18n;
 const PAIR_WETH_RESERVE = 50n * 10n ** 18n;
 const GAS_ETH_OUT = (DAI_FOR_GAS * 997n * PAIR_WETH_RESERVE) / (PAIR_DAI_RESERVE * 1000n + DAI_FOR_GAS * 997n);
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
-/** Committed in the escrow address; never exercised here (the swap succeeds), so any address does. */
-const RECOVERY_ACCOUNT = EthAddress.fromString(`0x${'5afe'.padStart(40, '0')}`);
+const RECOVERY_TARGET = EthAddress.fromString(`0x${'7a76e7'.padStart(40, '0')}`);
+
+/** The errors that `OxidePortal.withdraw` can bubble up from the swap executor, so that viem decodes them. */
+const PORTAL_WITH_EXECUTOR_ERRORS_ABI = [
+  ...OxidePortalAbi,
+  ...SwapExecutorAbi.filter(item => item.type === 'error'),
+] as Abi;
 
 describe('e2e_swap_on_withdraw', () => {
   let rollupSetup: RollupSetup;
+  let portal: Portal;
+  let broadcaster: BroadcasterContract;
+  let dai: EthAddress;
+  let usdt: Address;
+  let swapExecutor: EthAddress;
+  let publicClient: PublicClient;
   const logger = getLogger();
 
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
     rollupSetup = await RollupSetup.create();
-  }, TIMEOUT);
+    const { accounts, deployL1ContractsValues, wallet } = rollupSetup.context;
+    const { l1Client } = deployL1ContractsValues;
+    publicClient = createPublicClient({
+      chain: l1Client.chain,
+      transport: http(getL1RpcUrl(rollupSetup)),
+      ccipRead: false,
+    });
 
-  afterAll(() => rollupSetup.teardown());
+    // The portal's TestERC20 plays DAI: the withdrawn asset, the swap input, and the relayer payout.
+    portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: 2n * DEPOSIT_AMOUNT });
+    dai = EthAddress.fromString(portal.token.address);
+    ({ contract: broadcaster } = await BroadcasterContract.deploy(wallet).send({ from: accounts[0] }));
 
-  it(
-    'defers the broadcast swap while the escrow is unfunded and completes it through the stock relayer once the withdrawal lands',
-    async () => {
-      const { accounts, deployL1ContractsValues, wallet } = rollupSetup.context;
-      const { l1Client } = deployL1ContractsValues;
-      const publicClient = createPublicClient({
-        chain: l1Client.chain,
-        transport: http(getL1RpcUrl(rollupSetup)),
-        ccipRead: false,
-      });
-
-      // The portal's TestERC20 plays DAI: the withdrawn asset, the escrow's swap input, and the relayer payout.
-      const portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
-      const dai = EthAddress.fromString(portal.token.address);
-      const { contract: broadcaster } = await BroadcasterContract.deploy(wallet).send({ from: accounts[0] });
-
-      // The swap side: the USDT route is one hop through a pre-funded MockCurve3Pool, and the DAI for gas is one swap
-      // on a pre-funded MockUniswapV2Pair that pays out MockWETH9. The router only serves the ETH route, and USDC only
-      // marks that route's hop, so a bare router and a plain token do.
-      const usdt = await deploy(l1Client, MintableTokenAbi, MintableTokenBytecode, [
-        'Mock USDT',
-        'mUSDT',
-        STABLE_DECIMALS,
-      ]);
-      const usdc = await deploy(l1Client, MintableTokenAbi, MintableTokenBytecode, [
-        'Mock USDC',
-        'mUSDC',
-        STABLE_DECIMALS,
-      ]);
-      const weth = await deploy(l1Client, MockWETH9Abi, MockWETH9Bytecode);
-      const pair = await deploy(l1Client, MockUniswapV2PairAbi, MockUniswapV2PairBytecode, [dai.toString(), weth]);
-      await waitForL1(l1Client, await portal.token.write.mint([pair, PAIR_DAI_RESERVE]));
-      await waitForL1(
-        l1Client,
-        await l1Client.writeContract({
-          address: weth,
-          abi: MockWETH9Abi,
-          functionName: 'deposit',
-          value: PAIR_WETH_RESERVE,
-        }),
-      );
-      await waitForL1(
-        l1Client,
-        await l1Client.writeContract({
-          address: weth,
-          abi: MockWETH9Abi,
-          functionName: 'transfer',
-          args: [pair, PAIR_WETH_RESERVE],
-        }),
-      );
-      await waitForL1(
-        l1Client,
-        await l1Client.writeContract({ address: pair, abi: MockUniswapV2PairAbi, functionName: 'sync' }),
-      );
-      const router = await deploy(l1Client, MockUniversalRouterAbi, MockUniversalRouterBytecode);
-      const threePool = await deploy(l1Client, MockCurve3PoolAbi, MockCurve3PoolBytecode);
-      const usdtContract = getContract({ address: usdt, abi: MintableTokenAbi, client: l1Client });
-      await waitForL1(l1Client, await usdtContract.write.mint([threePool, POOL_LIQUIDITY]));
-      await waitForL1(
-        l1Client,
-        await l1Client.writeContract({
-          address: threePool,
-          abi: MockCurve3PoolAbi,
-          functionName: 'setCoins',
-          args: [dai.toString(), usdc, usdt],
-        }),
-      );
-      await waitForL1(
-        l1Client,
-        await l1Client.writeContract({
-          address: threePool,
-          abi: MockCurve3PoolAbi,
-          functionName: 'setRate',
-          args: [usdt, USDT_RATE],
-        }),
-      );
-      // The ETH/USD feed stub RollupSetup installs prices the escrow's ETH-route minOut (unused on the USDT route).
-      const swapEscrowFactoryV2 = await deploySwapEscrowFactory(l1Client, publicClient, {
+    // The swap side: the USDT route is one hop through a pre-funded MockCurve3Pool, and the DAI for gas is one swap
+    // on a pre-funded MockUniswapV2Pair that pays out MockWETH9. The router only serves the ETH route, and USDC only
+    // marks that route's hop, so a bare router and a plain token do.
+    usdt = await deploy(l1Client, MintableTokenAbi, MintableTokenBytecode, ['Mock USDT', 'mUSDT', STABLE_DECIMALS]);
+    const usdc = await deploy(l1Client, MintableTokenAbi, MintableTokenBytecode, [
+      'Mock USDC',
+      'mUSDC',
+      STABLE_DECIMALS,
+    ]);
+    const weth = await deploy(l1Client, MockWETH9Abi, MockWETH9Bytecode);
+    const pair = await deploy(l1Client, MockUniswapV2PairAbi, MockUniswapV2PairBytecode, [dai.toString(), weth]);
+    await waitForL1(l1Client, await portal.token.write.mint([pair, PAIR_DAI_RESERVE]));
+    await waitForL1(
+      l1Client,
+      await l1Client.writeContract({
+        address: weth,
+        abi: MockWETH9Abi,
+        functionName: 'deposit',
+        value: PAIR_WETH_RESERVE,
+      }),
+    );
+    await waitForL1(
+      l1Client,
+      await l1Client.writeContract({
+        address: weth,
+        abi: MockWETH9Abi,
+        functionName: 'transfer',
+        args: [pair, PAIR_WETH_RESERVE],
+      }),
+    );
+    await waitForL1(
+      l1Client,
+      await l1Client.writeContract({ address: pair, abi: MockUniswapV2PairAbi, functionName: 'sync' }),
+    );
+    const router = await deploy(l1Client, MockUniversalRouterAbi, MockUniversalRouterBytecode);
+    const threePool = await deploy(l1Client, MockCurve3PoolAbi, MockCurve3PoolBytecode);
+    const usdtContract = getContract({ address: usdt, abi: MintableTokenAbi, client: l1Client });
+    await waitForL1(l1Client, await usdtContract.write.mint([threePool, POOL_LIQUIDITY]));
+    await waitForL1(
+      l1Client,
+      await l1Client.writeContract({
+        address: threePool,
+        abi: MockCurve3PoolAbi,
+        functionName: 'setCoins',
+        args: [dai.toString(), usdc, usdt],
+      }),
+    );
+    await waitForL1(
+      l1Client,
+      await l1Client.writeContract({
+        address: threePool,
+        abi: MockCurve3PoolAbi,
+        functionName: 'setRate',
+        args: [usdt, USDT_RATE],
+      }),
+    );
+    // One executor serves every swap withdrawal of the portal. The ETH/USD feed stub that RollupSetup installs prices
+    // the executor's ETH-route min-out (unused on the USDT route).
+    swapExecutor = EthAddress.fromString(
+      await deploySwapExecutor(l1Client, publicClient, {
+        portal: portal.portal.address.toString(),
         dai: dai.toString(),
         usdc,
         usdt,
@@ -175,135 +164,171 @@ describe('e2e_swap_on_withdraw', () => {
         threePool,
         ethUsdFeed: rollupSetup.priceFeed.toString(),
         daiWethPair: pair,
-      });
-      // The client caps daiForGas with its own copy of the contract constant.
-      const escrowImplementation = await publicClient.readContract({
-        address: swapEscrowFactoryV2,
-        abi: SwapEscrowFactoryAbi,
-        functionName: 'IMPLEMENTATION',
-      });
-      expect(
-        await publicClient.readContract({
-          address: escrowImplementation,
-          abi: SwapEscrowAbi,
-          functionName: 'MAX_DAI_FOR_GAS',
-        }),
-      ).toBe(MAX_DAI_FOR_GAS);
+      }),
+    );
+  }, TIMEOUT);
 
-      // The waiting mechanism under test depends on the production profit policy: the unfunded escrow quotes payout
-      // 0, below the gas-priced `minPayout` (the ETH/USD feed stub is installed by RollupSetup), so the relayer
-      // defers instead of submitting a no-op.
-      const { store, relayer, executor, waitForOperation, stop } = await startWithdrawalRelayer(
+  afterAll(() => rollupSetup.teardown());
+
+  it('caps daiForGas in the client at the executor MAX_DAI_FOR_GAS', async () => {
+    expect(
+      await publicClient.readContract({
+        address: swapExecutor.toString(),
+        abi: SwapExecutorAbi,
+        functionName: 'MAX_DAI_FOR_GAS',
+      }),
+    ).toBe(MAX_DAI_FOR_GAS);
+  });
+
+  it(
+    'relays an unlisted swap executor and pays one relayer tip',
+    async () => {
+      const { relayer, executor, waitForOperation, stop } = await startWithdrawalRelayer(
         rollupSetup,
         portal,
         broadcaster,
       );
       try {
+        const [alice] = rollupSetup.context.accounts;
         logger.info('Alice deposits');
-        const [alice] = accounts;
         await depositToAlice(rollupSetup, portal, DEPOSIT_AMOUNT);
 
-        logger.info('Alice submits the withdraw + broadcast as one L2 tx');
-        const swapArgs: SwapOnWithdrawArgs = {
-          broadcaster,
-          swapEscrowFactoryV2: EthAddress.fromString(swapEscrowFactoryV2),
-          dai,
+        logger.info('Alice withdraws through the swap executor and broadcasts the finalization request');
+        const swap = buildSwapWithdrawal({
           from: alice,
-          plainWithdrawalExecutor: portal.plainWithdrawalExecutor,
-          amount: DEPOSIT_AMOUNT,
-          withdrawalRelayerTip: WITHDRAWAL_RELAYER_TIP,
-          proverTip: PROVER_TIP,
+          executor: swapExecutor,
           route: SwapRoute.USDT,
           l1Recipient: BOB_L1_RECIPIENT,
           daiForGas: DAI_FOR_GAS,
           minEthForGas: GAS_ETH_OUT,
-          recoveryAccount: RECOVERY_ACCOUNT,
-          relayerTip: SWAP_TIP,
-          portal: portal.portal.address,
-        };
-        const swap = buildSwapOnWithdraw(swapArgs);
-
-        // The RPC-free prediction must match the factory's CREATE2 rule exactly.
-        const escrowArgs = {
-          route: SwapRoute.USDT,
-          recipient: BOB_L1_RECIPIENT.toString(),
-          daiForGas: DAI_FOR_GAS,
-          minEthForGas: GAS_ETH_OUT,
-          recoveryCommitment: deriveRecoveryCommitment(swap.recoverySalt, RECOVERY_ACCOUNT).toString(),
-          relayerTip: SWAP_TIP,
-          nonce: swap.nonce,
-        };
-        const escrow = swap.escrow.toString() as Address;
-        expect(escrow.toLowerCase()).toBe(
-          (await predictSwapEscrowAddress(publicClient, swapEscrowFactoryV2, escrowArgs)).toLowerCase(),
-        );
-        // The wallet's check before the withdrawal initiation. A contract without this `Args` layout reverts it, as the
-        // old factory would; the router stands in for one here.
-        await assertSwapEscrowDeployable(publicClient, swap);
-        const swapOnWrongFactory = buildSwapOnWithdraw({
-          ...swapArgs,
-          swapEscrowFactoryV2: EthAddress.fromString(router),
+          relayerTip: RELAYER_TIP,
+          amount: DEPOSIT_AMOUNT,
+          proverTip: PROVER_TIP,
+          recoveryAccount: EthAddress.random(),
+          finalizationRequestBroadcastParams: { broadcaster, portal: portal.portal.address, payoutToken: dai },
         });
-        await expect(assertSwapEscrowDeployable(publicClient, swapOnWrongFactory)).rejects.toThrow(/did not confirm/);
-
-        const deployCalldata = Buffer.from(encodeSwapEscrowDeploy(escrowArgs).slice(2), 'hex');
-        // The escrow only holds anything once the withdrawal that funds it settles.
-        const swapCondition: L1OperationCondition = L1OperationCondition.balance(dai, swap.escrow);
-        const swapOperation = {
-          target: EthAddress.fromString(swapEscrowFactoryV2),
-          payoutToken: dai,
-          calldata: deployCalldata,
-          condition: swapCondition,
-        };
-        // The withdrawal broadcasts its own request, built after TEE signing; the swap broadcast rides along.
-        const { receipt, withdrawals } = await portal.prebuiltOps(swap.operation).submit(alice, [swap.broadcast]);
-        const operationId = computeL1OperationId(swapOperation);
+        const { receipt, withdrawals } = await portal.prebuiltOps(swap.operation).submit(alice);
         const withdrawalId = withdrawals[0].finalizationRequest!.operationId;
-        const discovered = await waitForOperation(operationId);
-        const withdrawal = (await store.getPendingL1Operation(withdrawalId))!;
-        expect(withdrawal.l2TxHash).toBe(receipt.txHash.toString());
-        expect(discovered.l2TxHash).toBe(withdrawal.l2TxHash);
-        expect(withdrawal.status).toBe('waiting');
-        expect(discovered.target.equals(EthAddress.fromString(swapEscrowFactoryV2))).toBe(true);
-        expect(discovered.payoutToken.equals(dai)).toBe(true);
-        expect(discovered.calldata.equals(deployCalldata)).toBe(true);
-
-        // The condition mechanism, end-to-end with the stock relayer. The escrow is empty until the withdrawal
-        // settles, so the operation is held `waiting` and is never simulated: no quote, no retry budget spent,
-        // no RPC cost per poll.
-        expect(discovered.condition).toEqual(swapCondition);
-        expect(discovered.status).toBe('waiting');
-        await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
-        await sleep(2 * WITHDRAWAL_RELAYER_POLL_INTERVAL_MS);
-        const stillWaiting = (await store.getPendingL1Operation(operationId))!;
-        expect(stillWaiting.status).toBe('waiting');
-        expect(stillWaiting.lastCheckedAt).toBeUndefined();
-        expect(stillWaiting.lastReason).toBeUndefined();
-        expect(stillWaiting.attempts).toBe(0);
-        // Nothing was deployed and nothing moved: a waiting operation is a database row and no more.
-        await expectNoContractCode(l1Client, escrow);
-        expect(await portal.getPublicTokenBalance(swap.escrow)).toBe(0n);
 
         await rollupSetup.waitForReceiptProven(receipt);
         await waitForOperation(withdrawalId, row => row.status === 'executed');
 
-        // The escrow is funded: the condition fires and the operation joins the quote loop.
-        await waitForOperation(operationId, row => row.status === 'executed');
-
-        // The funded escrow paid Bob ETH for gas and USDT for the rest, and paid the relayer key its DAI tip through
-        // the executor's sweep.
+        // One L1 transaction paid Bob ETH for gas and USDT for the rest, and paid the relayer its only tip.
+        const usdtContract = getContract({ address: usdt, abi: MintableTokenAbi, client: publicClient });
         expect(await publicClient.getBalance({ address: BOB_L1_RECIPIENT.toString() })).toBe(GAS_ETH_OUT);
         expect((await usdtContract.read.balanceOf([BOB_L1_RECIPIENT.toString()])) as bigint).toBe(
-          ((ESCROW_FUNDING - SWAP_TIP - DAI_FOR_GAS) * USDT_RATE) / 10n ** 18n,
+          ((DEPOSIT_AMOUNT - PROVER_TIP - RELAYER_TIP - DAI_FOR_GAS) * USDT_RATE) / 10n ** 18n,
         );
-        expect(await portal.getPublicTokenBalance(relayer)).toBe(WITHDRAWAL_RELAYER_TIP + SWAP_TIP);
+        expect(await portal.getPublicTokenBalance(relayer)).toBe(RELAYER_TIP);
         expect(await portal.getPublicTokenBalance(executor)).toBe(0n);
-        expect(await portal.getPublicTokenBalance(swap.escrow)).toBe(0n);
-        await expectContractCode(l1Client, escrow);
-        logger.info(`Swap executed; relayer ${relayer} earned ${SWAP_TIP}`);
+        expect(await portal.getPublicTokenBalance(swapExecutor)).toBe(0n);
       } finally {
         await stop();
       }
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'pays the DAI to the recovery target when the swap cannot run, from the owner recovery chunk alone',
+    async () => {
+      const { aztecNode, accounts, deployL1ContractsValues } = rollupSetup.context;
+      const { l1Client } = deployL1ContractsValues;
+      const [alice] = accounts;
+      const recoveryAccount = privateKeyToAccount(getL1PrivateKey(8));
+      const walletSecret = Fr.random();
+
+      logger.info('Alice deposits');
+      await depositToAlice(rollupSetup, portal, DEPOSIT_AMOUNT);
+
+      // The pair can never pay its whole WETH reserve, so the gas swap of this withdrawal always reverts.
+      const fields = {
+        route: SwapRoute.USDT,
+        recipient: BOB_L1_RECIPIENT,
+        daiForGas: DAI_FOR_GAS,
+        minEthForGas: PAIR_WETH_RESERVE,
+        relayerTip: 0n,
+        amount: DEPOSIT_AMOUNT,
+        proverTip: PROVER_TIP,
+      };
+      const recoverySalt = deriveSwapRecoverySalt(walletSecret, fields);
+      const swap = buildSwapWithdrawal({
+        from: alice,
+        executor: swapExecutor,
+        route: fields.route,
+        l1Recipient: fields.recipient,
+        daiForGas: fields.daiForGas,
+        minEthForGas: fields.minEthForGas,
+        relayerTip: fields.relayerTip,
+        amount: fields.amount,
+        proverTip: fields.proverTip,
+        recoveryAccount: EthAddress.fromString(recoveryAccount.address),
+        recoverySalt,
+      });
+
+      logger.info('Alice withdraws through the swap executor and broadcasts no finalization request');
+      const { receipt } = await portal.prebuiltOps(swap.operation).submit(alice);
+      await rollupSetup.waitForReceiptProven(receipt);
+
+      logger.info('A fresh PXE recovers the withdrawal and derives the recovery salt again');
+      const [withdrawal] = await portal.recoverWithdrawals(alice, receipt.txHash);
+      expect(withdrawal.finalizationData.executor.equals(swapExecutor)).toBe(true);
+      expect(decodeSwapWithdrawalPayload(withdrawal.finalizationData.userPayload)).toEqual(
+        decodeSwapWithdrawalPayload(swap.operation.userPayload),
+      );
+      const recoveredSalt = deriveSwapRecoverySalt(walletSecret, swapRecoverySaltFields(withdrawal.finalizationData));
+      expect(recoveredSalt).toEqual(recoverySalt);
+
+      const archiveRoot = await rollupSetup.getArchiveRootForReceipt(await aztecNode.getTxReceipt(withdrawal.txHash));
+      const selfRelay = await buildPortalWithdrawArgs(portal.l1Context(), {
+        withdrawal,
+        archiveRoot,
+        relayerPayload: encodeSwapRelayerPayload({ tipRecipient: l1Client.account.address }),
+      });
+      await expect(
+        publicClient.simulateContract({
+          account: l1Client.account.address,
+          address: portal.portal.address.toString(),
+          abi: PORTAL_WITH_EXECUTOR_ERRORS_ABI,
+          functionName: 'withdraw',
+          args: [selfRelay],
+        }),
+      ).rejects.toThrow(/SwapExecutor__EthForGasBelowMin/);
+
+      logger.info('The recovery account signs withdrawInDai, and another account submits it');
+      const deadline = (await publicClient.getBlock()).timestamp + 3600n;
+      const { withdrawArgs, digest } = await prepareWithdrawInDai(portal.l1Context(), {
+        withdrawal,
+        archiveRoot,
+        target: RECOVERY_TARGET,
+        deadline,
+      });
+      const signature = await recoveryAccount.signMessage({ message: { raw: digest } });
+      await waitForL1(
+        l1Client,
+        await l1Client.sendTransaction({
+          to: swapExecutor.toString(),
+          data: encodeWithdrawInDai({
+            withdrawArgs,
+            recoverySalt: recoveredSalt.toString(),
+            account: recoveryAccount.address,
+            signature,
+            target: RECOVERY_TARGET.toString(),
+            deadline,
+          }),
+        }),
+      );
+
+      expect(await portal.getPublicTokenBalance(RECOVERY_TARGET)).toBe(DEPOSIT_AMOUNT - PROVER_TIP);
+      expect(await portal.getPublicTokenBalance(swapExecutor)).toBe(0n);
+      expect(
+        await publicClient.readContract({
+          address: portal.portal.address.toString(),
+          abi: OxidePortalAbi,
+          functionName: '$isWithdrawalSpent',
+          args: [withdrawArgs.withdrawalId],
+        }),
+      ).toBe(true);
     },
     TIMEOUT,
   );

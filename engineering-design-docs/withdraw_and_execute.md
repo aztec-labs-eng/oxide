@@ -1,7 +1,5 @@
 # Withdraw-and-Execute: Executor Approach
 
-> Withdraw-and-swap, row 1 of [Aztec Actions coverage](#aztec-actions-coverage), still uses a different mechanism: the user withdraws to the counterfactual address of a `SwapEscrow` clone, and then a relayer deploys that clone and calls its `execute`, which does the swap. On a route other than ETH, the escrow can also swap up to 50 DAI to ETH for the recipient's gas. See [swap_on_withdraw_feature](../l1-contracts/src/periphery/swap_on_withdraw_feature). That mechanism pays two tips, because the withdrawal and the swap are not atomic (to be re-implemented on top of this spec).
-
 The committed call runs through an **executor** contract the message names.
 
 The protocol has no gas field: gas policy (such as `minGas`) lives in the user payload, which the message commits to only through `userPayloadHash`. A relayer bounds its own worst-case cost through the transaction gas limit it sets, and private submission makes a reverting attempt free. The Portal has no processor-tip concept: the relayer tip lives in the user payload, and the relayer guarantees its own payment through atomic private submission (see [Relayer compensation](#relayer-compensation)).

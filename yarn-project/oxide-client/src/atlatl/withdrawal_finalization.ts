@@ -3,7 +3,7 @@ import type { Fr } from '@aztec-labs/aztec.js/fields';
 import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
 import { toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
-import { type Hex, encodeFunctionData } from 'viem';
+import { type ContractFunctionArgs, type Hex, encodeFunctionData } from 'viem';
 
 import { resolveArchive } from '../archive_ref.js';
 import {
@@ -13,6 +13,9 @@ import {
   signWithdrawalFinalization,
 } from '../utils/withdrawal.js';
 import type { WithdrawalInTx } from '../withdrawal_in_tx.js';
+
+/** The arguments of `OxidePortal.withdraw`. */
+export type PortalWithdrawArgs = ContractFunctionArgs<typeof OxidePortalAbi, 'nonpayable', 'withdraw'>[0];
 
 /** Build direct Portal calldata for one withdrawal (for example a finalization request, or a withdrawal the owner
  *  recovered), verified against its initiation tx. The relayer uses it, and external clients use it too: the zk.money
@@ -26,6 +29,23 @@ export async function buildWithdrawalFinalizationCalldata(
     relayerPayload: Buffer;
   },
 ): Promise<Hex> {
+  return encodeFunctionData({
+    abi: OxidePortalAbi,
+    functionName: 'withdraw',
+    args: [await buildPortalWithdrawArgs(ctx, args)],
+  });
+}
+
+/** The `OxidePortal.withdraw` arguments of {@link buildWithdrawalFinalizationCalldata}, for a caller that passes them
+ *  on to another contract, such as `SwapExecutor.withdrawInDai`. */
+export async function buildPortalWithdrawArgs(
+  ctx: WithdrawalPortalContext,
+  args: {
+    withdrawal: WithdrawalInTx;
+    archiveRoot: Fr;
+    relayerPayload: Buffer;
+  },
+): Promise<PortalWithdrawArgs> {
   const resolved = await resolveWithdrawal(ctx, args.withdrawal);
   const archive = await resolveArchive(ctx.chain, args.archiveRoot);
   const witness = await computeWithdrawalWitness({
@@ -43,28 +63,22 @@ export async function buildWithdrawalFinalizationCalldata(
   });
 
   const content = toOutboxWithdrawal(resolved.finalizationData);
-  return encodeFunctionData({
-    abi: OxidePortalAbi,
-    functionName: 'withdraw',
-    args: [
-      {
-        content: {
-          executor: content.executor.toString() as Hex,
-          userPayloadHash: content.userPayloadHash.toString() as Hex,
-          amount: content.amount,
-          proverTip: content.proverTip,
-          randomness: content.randomness.toBigInt(),
-        },
-        userPayload: `0x${resolved.finalizationData.userPayload.toString('hex')}` as Hex,
-        relayerPayload: `0x${args.relayerPayload.toString('hex')}` as Hex,
-        epochNumber: BigInt(witness.epochNumber),
-        numCheckpointsInEpoch: witness.numCheckpointsInEpoch,
-        leafIndex: witness.leafIndex,
-        path: witness.siblingPath.map(p => p.toString() as Hex),
-        checkpointNumber: BigInt(archive.checkpointNumber),
-        withdrawalId: finalization.withdrawalId.toString() as Hex,
-        teeSignature: finalization.signature.toString() as Hex,
-      },
-    ],
-  });
+  return {
+    content: {
+      executor: content.executor.toString() as Hex,
+      userPayloadHash: content.userPayloadHash.toString() as Hex,
+      amount: content.amount,
+      proverTip: content.proverTip,
+      randomness: content.randomness.toBigInt(),
+    },
+    userPayload: `0x${resolved.finalizationData.userPayload.toString('hex')}` as Hex,
+    relayerPayload: `0x${args.relayerPayload.toString('hex')}` as Hex,
+    epochNumber: BigInt(witness.epochNumber),
+    numCheckpointsInEpoch: witness.numCheckpointsInEpoch,
+    leafIndex: witness.leafIndex,
+    path: witness.siblingPath.map(p => p.toString() as Hex),
+    checkpointNumber: BigInt(archive.checkpointNumber),
+    withdrawalId: finalization.withdrawalId.toString() as Hex,
+    teeSignature: finalization.signature.toString() as Hex,
+  };
 }

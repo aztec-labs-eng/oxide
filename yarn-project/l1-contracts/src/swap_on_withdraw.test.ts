@@ -4,9 +4,13 @@ import { type Hex, encodeFunctionData } from 'viem';
 import {
   type LegacySwapEscrowArgs,
   LegacySwapEscrowFactoryAbi,
+  SWAP_WITHDRAWAL_PAYLOAD_BYTES,
   SwapRoute,
+  type SwapWithdrawalPayload,
+  decodeSwapWithdrawalPayload,
   encodeLegacySwapEscrowArgs,
   encodeLegacySwapEscrowDeploy,
+  encodeSwapWithdrawalPayload,
   predictLegacySwapEscrowAddressLocally,
   predictSwapEscrowAddressLocally,
 } from './swap_on_withdraw.js';
@@ -54,5 +58,51 @@ describe('legacy swap escrow layout', () => {
       minEthForGas: 0n,
     });
     expect(current).not.toBe(LEGACY_ESCROW);
+  });
+});
+
+const SWAP_PAYLOAD: SwapWithdrawalPayload = {
+  route: SwapRoute.ETH,
+  recipient: '0x1111111111111111111111111111111111111111',
+  daiForGas: 1n,
+  minEthForGas: 2n,
+  recoveryCommitment: `0x${'22'.repeat(32)}`,
+  relayerTip: 3n,
+};
+// The fields of SWAP_PAYLOAD packed at the offsets that `SwapExecutor._decodeUserPayload` reads.
+const SWAP_PAYLOAD_BYTES =
+  '02' + '11'.repeat(20) + '1'.padStart(32, '0') + '2'.padStart(32, '0') + '22'.repeat(32) + '3'.padStart(32, '0');
+const MAX_UINT128 = (1n << 128n) - 1n;
+
+describe('swap executor payloads', () => {
+  test('packs the user payload at the offsets the executor decodes', () => {
+    const encoded = encodeSwapWithdrawalPayload(SWAP_PAYLOAD);
+
+    expect(encoded.length).toBe(SWAP_WITHDRAWAL_PAYLOAD_BYTES);
+    expect(encoded.toString('hex')).toBe(SWAP_PAYLOAD_BYTES);
+  });
+
+  test('round-trips the user payload with the largest amounts', () => {
+    const payload = { ...SWAP_PAYLOAD, daiForGas: MAX_UINT128, minEthForGas: MAX_UINT128, relayerTip: MAX_UINT128 };
+
+    expect(decodeSwapWithdrawalPayload(encodeSwapWithdrawalPayload(payload))).toEqual(payload);
+  });
+
+  test('rejects a user payload of the wrong length', () => {
+    const encoded = encodeSwapWithdrawalPayload(SWAP_PAYLOAD);
+
+    expect(() => decodeSwapWithdrawalPayload(encoded.subarray(1))).toThrow(/exactly 101 bytes/);
+    expect(() => decodeSwapWithdrawalPayload(Buffer.concat([encoded, Buffer.alloc(1)]))).toThrow(/exactly 101 bytes/);
+  });
+
+  test('rejects invalid payload values', () => {
+    expect(() => encodeSwapWithdrawalPayload({ ...SWAP_PAYLOAD, route: 4 as SwapRoute })).toThrow(/Unknown swap route/);
+    expect(() =>
+      encodeSwapWithdrawalPayload({ ...SWAP_PAYLOAD, recipient: '0x0000000000000000000000000000000000000000' }),
+    ).toThrow(/must not be zero/);
+    expect(() => encodeSwapWithdrawalPayload({ ...SWAP_PAYLOAD, relayerTip: MAX_UINT128 + 1n })).toThrow(/uint128/);
+    expect(() => encodeSwapWithdrawalPayload({ ...SWAP_PAYLOAD, recoveryCommitment: `0x${'00'.repeat(32)}` })).toThrow(
+      /nonzero/,
+    );
   });
 });

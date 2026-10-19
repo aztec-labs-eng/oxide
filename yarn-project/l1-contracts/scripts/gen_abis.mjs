@@ -117,6 +117,8 @@ const TARGETS = {
   // Swap-on-withdraw feature (disposable — purge these with `src/swap_on_withdraw.ts`). MockUniversalRouter is the
   // feature's route-honoring test router; MockCurve3Pool stands in for the 3pool the DAI hops go through;
   // MockUniswapV2Pair and MockWETH9 stand in for the DAI/WETH pair and WETH of the DAI-for-gas swap.
+  SwapExecutor: { root: FOUNDRY_OUT, rel: 'SwapExecutor.sol/SwapExecutor.json' },
+  // TODO(OX-1991): Remove the escrow and its factory when old swap escrows no longer need recovery.
   SwapEscrow: { root: FOUNDRY_OUT, rel: 'SwapEscrow.sol/SwapEscrow.json' },
   SwapEscrowFactory: { root: FOUNDRY_OUT, rel: 'SwapEscrowFactory.sol/SwapEscrowFactory.json' },
   MockUniversalRouter: { root: FOUNDRY_OUT, rel: 'MockUniversalRouter.sol/MockUniversalRouter.json' },

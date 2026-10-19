@@ -6,10 +6,11 @@ import {console} from "forge-std/console.sol";
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {IUniswapV2Pair} from "@uniswap/v2-core/contracts/interfaces/IUniswapV2Pair.sol";
-import {SwapEscrowFactory} from "@periphery/swap_on_withdraw_feature/SwapEscrowFactory.sol";
+import {SwapExecutor} from "@periphery/swap_on_withdraw_feature/SwapExecutor.sol";
 
 contract DeploySwapOnWithdraw is Script {
   IERC20 internal constant DAI = IERC20(0x6B175474E89094C44Da98b954EedeAC495271d0F);
@@ -24,14 +25,14 @@ contract DeploySwapOnWithdraw is Script {
   IUniswapV2Pair internal constant UNISWAP_V2_DAI_WETH_PAIR =
     IUniswapV2Pair(0xA478c2975Ab1Ea89e8196811F51A7B7Ade33eB11);
 
-  function run() external returns (SwapEscrowFactory factory) {
+  function run(IOxidePortal portal) external returns (SwapExecutor executor) {
     vm.startBroadcast();
-    factory = new SwapEscrowFactory(
-      DAI, USDC, USDT, WETH, UNISWAP_UNIVERSAL_ROUTER, THREE_POOL, ETH_USD_FEED, UNISWAP_V2_DAI_WETH_PAIR
+    executor = new SwapExecutor(
+      portal, DAI, USDC, USDT, WETH, UNISWAP_UNIVERSAL_ROUTER, THREE_POOL, ETH_USD_FEED, UNISWAP_V2_DAI_WETH_PAIR
     );
     vm.stopBroadcast();
 
-    console.log("SwapEscrowFactory        ", address(factory));
-    console.log("  SwapEscrow implementation", factory.IMPLEMENTATION());
+    console.log("SwapExecutor", address(executor));
+    console.log("  portal    ", address(portal));
   }
 }
