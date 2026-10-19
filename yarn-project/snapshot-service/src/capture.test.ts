@@ -1,7 +1,11 @@
+import { CONTRACT_CLASS_LOG_SIZE_IN_FIELDS, CONTRACT_CLASS_PUBLISHED_MAGIC_VALUE } from '@aztec/constants';
 import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { type Logger, createLogger } from '@aztec/foundation/log';
-import { SiloedTag } from '@aztec/stdlib/logs';
+import { CONTRACT_INSTANCE_PUBLISHED_EVENT_TAG, ProtocolContractAddress } from '@aztec/protocol-contracts';
+import { bufferAsFields } from '@aztec/stdlib/abi';
+import { ContractClassLog, ContractClassLogFields, PrivateLog, SiloedTag } from '@aztec/stdlib/logs';
+import { makeContractClassPublic, makeContractInstanceFromClassId } from '@aztec/stdlib/testing';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'fs/promises';
@@ -77,6 +81,64 @@ describe('captureSnapshot', () => {
       expect(await snapshot.getNoteHashMembershipWitness(block.number, noteHash)).toBeDefined();
       expect(await snapshot.getL1ToL2MessageCheckpoint(fixture.messages.get(2)![0])).toEqual(CheckpointNumber(2));
       expect(await snapshot.getL2ToL1Messages(EpochNumber(0))).toHaveLength(CHECKPOINT_COUNT);
+    } finally {
+      await snapshot.close();
+    }
+  });
+
+  it('indexes published contract classes and instances from captured logs', async () => {
+    const contractClass = await makeContractClassPublic(42);
+    const instance = await makeContractInstanceFromClassId(contractClass.id, 43);
+    const fields = [
+      CONTRACT_INSTANCE_PUBLISHED_EVENT_TAG,
+      instance.address.toField(),
+      new Fr(instance.version),
+      instance.salt,
+      instance.originalContractClassId,
+      instance.initializationHash,
+      instance.immutablesHash,
+      ...instance.publicKeys.toFields(),
+      instance.deployer.toField(),
+    ];
+    const effect = fixture.blocks[0].body.txEffects[0];
+    effect.privateLogs.push(PrivateLog.fromBlobFields(fields.length, fields));
+    const classFields = [
+      new Fr(CONTRACT_CLASS_PUBLISHED_MAGIC_VALUE),
+      contractClass.id,
+      new Fr(contractClass.version),
+      contractClass.artifactHash,
+      contractClass.privateFunctionsRoot,
+      ...bufferAsFields(contractClass.packedBytecode, CONTRACT_CLASS_LOG_SIZE_IN_FIELDS - 5),
+    ];
+    effect.contractClassLogs.push(
+      new ContractClassLog(
+        ProtocolContractAddress.ContractClassRegistry,
+        new ContractClassLogFields(classFields),
+        classFields.length,
+      ),
+    );
+    await captureSnapshot(sources, { dataDir });
+    const snapshot = await SnapshotReader.open({ dataDir });
+    try {
+      expect(await snapshot.getContractClass(contractClass.id)).toEqual(expect.objectContaining(contractClass));
+      expect(await snapshot.getContract(instance.address)).toEqual(instance);
+    } finally {
+      await snapshot.close();
+    }
+  });
+
+  it('preserves a legacy capture when a recapture needs contract indexes', async () => {
+    await captureSnapshot(sources, { dataDir });
+    const database = await openSnapshotDatabase({ dataDir });
+    const meta = await database.meta.require();
+    delete meta.contractDataCaptured;
+    await database.meta.set(meta);
+    await database.close();
+    await expect(captureSnapshot(sources, { dataDir })).rejects.toThrow('empty directory');
+    const snapshot = await SnapshotReader.open({ dataDir });
+    try {
+      expect(await snapshot.getBlockNumber()).toEqual(meta.pinnedBlockNumber);
+      expect(() => snapshot.getContractClass(Fr.ONE)).toThrow('contract indexes');
     } finally {
       await snapshot.close();
     }

@@ -708,3 +708,5 @@ The two parallel chains (left: the note is in the note hash tree; right: its nul
 ### Reading the frozen chain
 
 Every recovery flow above reads the L2 chain, and a live node answers those reads. After the freeze the rollup stops, and nobody will keep an archival node of a dead rollup running for as long as users have funds to recover. The snapshot service takes that role: a user captures the chain into a directory on their own machine, from an archival node and an L1 RPC, while an archival node still exists. The user can then serve that directory for all recovery routes.
+
+A wallet uses the snapshot to synchronize its private state and obtain refund witnesses. The snapshot serves encrypted logs and contract metadata. The wallet supplies keys and decodes the events. Historical resolver sender metadata remains a deployment input when the shared L1 operator entry changes. A snapshot does not capture that L1 registry.

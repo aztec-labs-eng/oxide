@@ -121,6 +121,7 @@ export async function makeTestSnapshot(options: TestSnapshotOptions = {}): Promi
       });
       // `mockCheckpoint` fills in the block state after it makes the checkpoint, so the checkpoint's own archive is
       // still the random one it was built with. On a real chain it is the archive of its last block.
+      built.checkpoint.header.lastArchiveRoot = built.checkpoint.blocks[0].header.lastArchive.root;
       built.checkpoint.archive = built.checkpoint.blocks[built.checkpoint.blocks.length - 1].archive;
       blocks.push(...built.checkpoint.blocks);
       messages.set(number, built.messages);
@@ -143,6 +144,7 @@ export async function makeTestSnapshot(options: TestSnapshotOptions = {}): Promi
       worldStateDbVersion: WORLD_STATE_DB_VERSION,
       aztecVersion: AZTEC_VERSION,
       nodeInfo: makeNodeInfo(options.nodeEnr),
+      contractDataCaptured: true,
       pinnedBlockNumber: BlockNumber(blocks.length),
       pinnedCheckpointNumber,
       l1Constants: TEST_L1_CONSTANTS,
