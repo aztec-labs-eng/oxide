@@ -22,21 +22,15 @@ const decimal = /^(0|[1-9][0-9]*)$/;
 // The immutables of each contract in the order of their declarations. The compiler gives the AST IDs in source
 // order, so the sorted IDs of `immutableReferences` match these names.
 const contracts = {
-  plain: {
+  executor: {
     artifact: 'PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json',
     immutables: ['PORTAL', 'ASSET', 'FEE', 'BENEFICIARY', 'SUBSIDY'],
-  },
-  sky: {
-    artifact: 'SkyWithdrawalExecutor.sol/SkyWithdrawalExecutor.json',
-    immutables: ['PORTAL', 'ASSET', 'USDS', 'SUSDS', 'DAI_USDS', 'SUBSIDY'],
   },
   subsidy: {
     artifact: 'PlainWithdrawalSubsidy.sol/PlainWithdrawalSubsidy.json',
     immutables: ['EXECUTOR', 'TOKEN', 'TOKEN_DECIMALS', 'PRICE_FEED'],
   },
 } as const;
-
-export type SkyRoute = { dai: string; usds: string; sUsds: string; daiUsds: string };
 
 export type FpcFunderInputs = {
   chainId: number;
@@ -45,29 +39,23 @@ export type FpcFunderInputs = {
   l2Beneficiary: string;
 };
 
-export type PlainExecutorFee = { fee: string; beneficiary: string };
-
-// The constructor inputs of the withdrawal executor and the state that its constructor reads. `asset` is the token
-// that the executor pays out and that its subsidy holds: the Portal underlying for a plain bridge, DAI for Sky.
-export type WithdrawalExecutorInputs = PlainExecutorInputs<PlainExecutorFee> | SkyExecutorInputs;
+// The constructor inputs of the withdrawal executor and the state that its constructor reads. `asset` is the Portal
+// underlying: the token that the executor pays out and that its subsidy holds. `beneficiary` receives the fee.
+export type WithdrawalExecutorInputs = BridgeWithdrawalExecutorInputs & { beneficiary: string };
 
 // The fee beneficiary is unknown until the bridge L1 contracts are built.
-export type BridgeWithdrawalExecutorInputs = PlainExecutorInputs<{ fee: string }> | SkyExecutorInputs;
-
-type ExecutorFields = {
+export type BridgeWithdrawalExecutorInputs = {
   mixer: string;
   portal: string;
   owner: string;
   priceFeed: string;
   asset: string;
   assetDecimals: number;
+  fee: string;
 };
-type PlainExecutorInputs<TFee> = ExecutorFields & { kind: 'plain'; plain: TFee; sky: null };
-type SkyExecutorInputs = ExecutorFields & { kind: 'sky'; plain: null; sky: SkyRoute };
 
 // The pins that Etherplan commits to before it signs the executor deployment.
 export type WithdrawalExecutorPins = {
-  kind: 'plain' | 'sky';
   salt: string;
   initcodeHash: string;
   executor: string;
@@ -121,23 +109,14 @@ function runtimeCodeHash(artifact: Artifact, names: readonly string[], values: R
 const word = (value: string | number | bigint) => (typeof value === 'string' ? pad(value as Hex) : pad(toHex(value)));
 
 function validateInputs(inputs: WithdrawalExecutorInputs): void {
-  requireValue(inputs.kind === 'plain' || inputs.kind === 'sky', 'invalid withdrawal executor kind');
-  requireValue((inputs.kind === 'sky') === (inputs.sky !== null), 'only a Sky executor has a Sky route');
   requireValue(/^[!-~]+$/.test(inputs.mixer), 'invalid Etherplan mixer');
   requireValue(
     Number.isInteger(inputs.assetDecimals) && inputs.assetDecimals >= 0 && inputs.assetDecimals <= 255,
     'invalid asset decimals',
   );
-  requireValue((inputs.kind === 'plain') === (inputs.plain !== null), 'only a plain executor has a fee');
-  for (const value of [inputs.portal, inputs.owner, inputs.priceFeed, inputs.asset, ...Object.values(inputs.sky ?? {})])
+  for (const value of [inputs.portal, inputs.owner, inputs.priceFeed, inputs.asset, inputs.beneficiary])
     stringField(value, 'withdrawal executor input address', address);
-  if (inputs.plain) {
-    requireValue(decimal.test(inputs.plain.fee), 'invalid withdrawal fee');
-    stringField(inputs.plain.beneficiary, 'withdrawal fee beneficiary', address);
-  }
-  if (inputs.sky) {
-    requireValue(inputs.asset.toLowerCase() === inputs.sky.dai.toLowerCase(), 'a Sky executor pays out DAI');
-  }
+  requireValue(decimal.test(inputs.fee), 'invalid withdrawal fee');
 }
 
 export function fpcFunderAddress(inputs: BridgeWithdrawalExecutorInputs, funder: FpcFunderInputs): string {
@@ -161,23 +140,14 @@ export function resolveWithdrawalExecutorInputs(
   inputs: BridgeWithdrawalExecutorInputs,
   beneficiary: string,
 ): WithdrawalExecutorInputs {
-  if (inputs.kind === 'sky') return inputs;
-  return { ...inputs, plain: { fee: inputs.plain.fee, beneficiary } };
+  return { ...inputs, beneficiary };
 }
 
 // The executor initcode with its constructor arguments, as Etherplan sends it to the CREATE2 factory.
 export function withdrawalExecutorInitcode(inputs: WithdrawalExecutorInputs): Hex {
   validateInputs(inputs);
-  const artifact = readArtifact(contracts[inputs.kind].artifact);
-  const args =
-    inputs.kind === 'plain'
-      ? [inputs.portal, BigInt(inputs.plain.fee), inputs.plain.beneficiary, inputs.owner, inputs.priceFeed]
-      : [
-          inputs.portal,
-          { dai: inputs.sky.dai, usds: inputs.sky.usds, sUsds: inputs.sky.sUsds, daiUsds: inputs.sky.daiUsds },
-          inputs.owner,
-          inputs.priceFeed,
-        ];
+  const artifact = readArtifact(contracts.executor.artifact);
+  const args = [inputs.portal, BigInt(inputs.fee), inputs.beneficiary, inputs.owner, inputs.priceFeed];
   return encodeDeployData({ abi: artifact.abi, bytecode: artifact.bytecode, args });
 }
 
@@ -186,7 +156,7 @@ export function withdrawalExecutorInitcode(inputs: WithdrawalExecutorInputs): He
 // subsidy with its first CREATE, so the subsidy is at CREATE(executor, 1).
 export function computeWithdrawalExecutorPins(inputs: WithdrawalExecutorInputs): WithdrawalExecutorPins {
   const initcode = withdrawalExecutorInitcode(inputs);
-  const executorContract = contracts[inputs.kind];
+  const executorContract = contracts.executor;
   const executorArtifact = readArtifact(executorContract.artifact);
   const subsidyArtifact = readArtifact(contracts.subsidy.artifact);
   const salt = keccak256(stringToHex(inputs.mixer));
@@ -196,9 +166,8 @@ export function computeWithdrawalExecutorPins(inputs: WithdrawalExecutorInputs):
     PORTAL: word(inputs.portal),
     ASSET: word(inputs.asset),
     SUBSIDY: word(subsidy),
-    ...(inputs.kind === 'plain'
-      ? { FEE: word(BigInt(inputs.plain.fee)), BENEFICIARY: word(inputs.plain.beneficiary) }
-      : { USDS: word(inputs.sky.usds), SUSDS: word(inputs.sky.sUsds), DAI_USDS: word(inputs.sky.daiUsds) }),
+    FEE: word(BigInt(inputs.fee)),
+    BENEFICIARY: word(inputs.beneficiary),
   };
   const subsidyValues: Record<string, Hex> = {
     EXECUTOR: word(executor),
@@ -207,7 +176,6 @@ export function computeWithdrawalExecutorPins(inputs: WithdrawalExecutorInputs):
     PRICE_FEED: word(inputs.priceFeed),
   };
   return {
-    kind: inputs.kind,
     salt,
     initcodeHash: keccak256(initcode),
     executor,
@@ -219,42 +187,20 @@ export function computeWithdrawalExecutorPins(inputs: WithdrawalExecutorInputs):
 
 export function parseBridgeWithdrawalExecutorInputs(value: unknown): BridgeWithdrawalExecutorInputs {
   const inputs = record(value, 'withdrawal executor inputs');
-  const fields = ['kind', 'mixer', 'portal', 'owner', 'priceFeed', 'asset', 'assetDecimals', 'plain', 'sky'];
+  const fields = ['mixer', 'portal', 'owner', 'priceFeed', 'asset', 'assetDecimals', 'fee'];
   requireValue(
     Object.keys(inputs).length === fields.length && fields.every(field => field in inputs),
     'withdrawal executor inputs have missing or unexpected fields',
   );
-  requireValue(inputs.kind === 'plain' || inputs.kind === 'sky', 'invalid withdrawal executor kind');
-  const route = inputs.sky === null ? null : record(inputs.sky, 'Sky route');
-  const routeFields = ['dai', 'usds', 'sUsds', 'daiUsds'];
-  requireValue(
-    route === null || (Object.keys(route).length === 4 && routeFields.every(key => key in route)),
-    'Sky route has missing or unexpected fields',
-  );
-  const plain = inputs.plain === null ? null : record(inputs.plain, 'plain executor fee');
-  requireValue(
-    plain === null || (Object.keys(plain).length === 1 && 'fee' in plain),
-    'plain executor fee has missing or unexpected fields',
-  );
   return {
-    kind: inputs.kind,
     mixer: stringField(inputs.mixer, 'mixer'),
     portal: stringField(inputs.portal, 'portal', address),
     owner: stringField(inputs.owner, 'owner', address),
     priceFeed: stringField(inputs.priceFeed, 'price feed', address),
     asset: stringField(inputs.asset, 'asset', address),
     assetDecimals: inputs.assetDecimals as number,
-    plain: plain === null ? null : { fee: stringField(plain.fee, 'withdrawal fee', decimal) },
-    sky:
-      route === null
-        ? null
-        : {
-            dai: stringField(route.dai, 'Sky DAI', address),
-            usds: stringField(route.usds, 'Sky USDS', address),
-            sUsds: stringField(route.sUsds, 'Sky sUSDS', address),
-            daiUsds: stringField(route.daiUsds, 'Sky DaiUsds', address),
-          },
-  } as BridgeWithdrawalExecutorInputs;
+    fee: stringField(inputs.fee, 'withdrawal fee', decimal),
+  };
 }
 
 export function parseFpcFunderInputs(value: unknown): FpcFunderInputs {
@@ -275,9 +221,7 @@ export function parseFpcFunderInputs(value: unknown): FpcFunderInputs {
 
 export function parseWithdrawalExecutorPins(value: unknown): WithdrawalExecutorPins {
   const pins = record(value, 'withdrawal executor pins');
-  requireValue(pins.kind === 'plain' || pins.kind === 'sky', 'invalid withdrawal executor kind');
   return {
-    kind: pins.kind,
     salt: stringField(pins.salt, 'executor salt', bytes32),
     initcodeHash: stringField(pins.initcodeHash, 'executor initcode hash', bytes32),
     executor: stringField(pins.executor, 'executor address', address),
@@ -294,10 +238,10 @@ export function withdrawalExecutorPinsCommand(args: string[]): void {
   requireValue(file && extra.length === 0, 'usage: withdrawal_executor_pins INPUTS_JSON');
   const inputs = record(parseJson(readFileSync(file), 'bridge inputs'), 'bridge inputs');
   const prepared = parseBridgeWithdrawalExecutorInputs(inputs.withdrawalExecutor);
-  const executor =
-    prepared.kind === 'plain'
-      ? resolveWithdrawalExecutorInputs(prepared, fpcFunderAddress(prepared, parseFpcFunderInputs(inputs.fpcFunder)))
-      : prepared;
+  const executor = resolveWithdrawalExecutorInputs(
+    prepared,
+    fpcFunderAddress(prepared, parseFpcFunderInputs(inputs.fpcFunder)),
+  );
   console.log(JSON.stringify(computeWithdrawalExecutorPins(executor)));
 }
 

@@ -18,12 +18,7 @@ import {
   withdrawalExecutorInitcode,
 } from '../bridge/withdrawal_executor_pins.js';
 
-const artifacts = [
-  'PlainWithdrawalExecutor',
-  'SkyWithdrawalExecutor',
-  'PlainWithdrawalSubsidy',
-  'FPCFunderTestnet',
-].map(name =>
+const artifacts = ['PlainWithdrawalExecutor', 'PlainWithdrawalSubsidy', 'FPCFunderTestnet'].map(name =>
   path.join(root, `dist/l1_contracts/artifacts/${name}.sol/${name}.json`),
 );
 const built = () => artifacts.every(file => existsSync(file));
@@ -40,15 +35,13 @@ test('computed withdrawal executor pins reproduce the local overlay pins', t => 
   const overlay = readFileSync(path.join(root, 'etherplan/bridge/main.local.ethpvars'), 'utf8');
   const value = (name: string) => new RegExp(`^${name} = "(0x[0-9a-f]+)"$`, 'm').exec(overlay)![1]!;
   const prepared: BridgeWithdrawalExecutorInputs = {
-    kind: 'plain',
     mixer: /^mixer = "(.+)"$/m.exec(overlay)![1]!,
     portal: value('portal'),
     owner: value('owner'),
     priceFeed: value('withdrawalPriceFeedAddress'),
     asset: value('underlyingAddress'),
     assetDecimals: 18,
-    plain: { fee: /^plainWithdrawalExecutorFee = "([0-9]+)"$/m.exec(overlay)![1]! },
-    sky: null,
+    fee: /^plainWithdrawalExecutorFee = "([0-9]+)"$/m.exec(overlay)![1]!,
   };
   const fpcFunder = fpcFunderAddress(prepared, {
     chainId: Number(/^chainId = ([0-9]+)$/m.exec(overlay)![1]!),
@@ -115,15 +108,14 @@ test('computed plain executor pins match a local deployment', async t => {
     return;
   }
   const inputs: WithdrawalExecutorInputs = {
-    kind: 'plain',
     mixer: 'oxide/test/brg-pins',
     portal: a('6'),
     owner,
     priceFeed: a('8'),
     asset: a('1'),
     assetDecimals: 6,
-    plain: { fee: '100000', beneficiary: a('9') },
-    sky: null,
+    fee: '100000',
+    beneficiary: a('9'),
   };
   // The Portal returns its underlying, the token returns its decimals, and the feed only needs code.
   const deployed = await deployOnAnvil(inputs, {
@@ -137,40 +129,7 @@ test('computed plain executor pins match a local deployment', async t => {
   assert.equal(deployed.subsidyCodeHash, pins.subsidyCodeHash);
 });
 
-test('computed Sky executor pins match a local deployment', async t => {
-  if (!built() || anvilMissing()) {
-    t.skip('needs the bridge L1 build and Anvil');
-    return;
-  }
-  const sky = { dai: a('1'), usds: a('2'), sUsds: a('3'), daiUsds: a('4') };
-  const inputs: WithdrawalExecutorInputs = {
-    kind: 'sky',
-    mixer: 'oxide/test/brg-sky-pins',
-    portal: a('6'),
-    owner,
-    priceFeed: a('8'),
-    asset: sky.dai,
-    assetDecimals: 18,
-    plain: null,
-    sky,
-  };
-  // The Portal holds sUSDS, DAI returns its decimals, and USDS accepts the approval.
-  const deployed = await deployOnAnvil(inputs, {
-    [inputs.portal]: returns(sky.sUsds),
-    [sky.dai]: returns(18),
-    [sky.usds]: returns(1),
-    [sky.sUsds]: returns(0),
-    [sky.daiUsds]: returns(0),
-    [inputs.priceFeed]: returns(0),
-  });
-  const pins = computeWithdrawalExecutorPins(inputs);
-  assert.equal(deployed.executorCodeHash, pins.executorCodeHash);
-  assert.equal(deployed.subsidy.toLowerCase(), pins.subsidy.toLowerCase());
-  assert.equal(deployed.subsidyCodeHash, pins.subsidyCodeHash);
-});
-
 const pins: WithdrawalExecutorPins = {
-  kind: 'plain',
   salt: `0x${'1'.repeat(64)}`,
   initcodeHash: `0x${'2'.repeat(64)}`,
   executor: a('3'),
@@ -209,23 +168,17 @@ test('bridge plan must deploy the withdrawal executor with the computed pins', (
   );
 });
 
-const base = { mixer: 'oxide/test/brg-pins', portal: a('6'), owner, priceFeed: a('8'), asset: a('1'), assetDecimals: 6 };
-const plain = { fee: '0', beneficiary: a('9') };
-
-test('withdrawal executor inputs reject a fee on a Sky executor', () => {
-  const sky = { dai: a('1'), usds: a('2'), sUsds: a('3'), daiUsds: a('4') };
-  const inputs = { ...base, kind: 'sky', plain, sky } as unknown as WithdrawalExecutorInputs;
-  assert.throws(() => computeWithdrawalExecutorPins(inputs), /only a plain executor has a fee/);
-});
-
-test('withdrawal executor inputs reject a plain executor without a fee', () => {
-  const inputs = { ...base, kind: 'plain', plain: null, sky: null } as unknown as WithdrawalExecutorInputs;
-  assert.throws(() => computeWithdrawalExecutorPins(inputs), /only a plain executor has a fee/);
-});
+const base: WithdrawalExecutorInputs = {
+  mixer: 'oxide/test/brg-pins',
+  portal: a('6'),
+  owner,
+  priceFeed: a('8'),
+  asset: a('1'),
+  assetDecimals: 6,
+  fee: '0',
+  beneficiary: a('9'),
+};
 
 test('withdrawal executor inputs reject a non-decimal fee', () => {
-  assert.throws(
-    () => computeWithdrawalExecutorPins({ ...base, kind: 'plain', plain: { ...plain, fee: '0x10' }, sky: null }),
-    /invalid withdrawal fee/,
-  );
+  assert.throws(() => computeWithdrawalExecutorPins({ ...base, fee: '0x10' }), /invalid withdrawal fee/);
 });

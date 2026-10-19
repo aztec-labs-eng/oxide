@@ -36,6 +36,7 @@ deployment_type: oxide-app          # oxide-bridge: bridge factory, bridge and f
 channel: false                      # oxide-bridge only: also add a channel; always on for oxide-app
 unit_tag: <tag>                     # every unit gets <prefix>-<tag> unless overridden
 bridge_ids: dai=brg-dai-v4          # oxide-app only: keep an existing bridge for a row; a row defaults to brg-<row>-<tag>
+features: sky                       # optional: deploy and list features; a key defaults to fea-<key>-<tag>
 publication: manifest|plan|entry    # plan:     deploy and check the units, save nothing
                                     # entry:    also save the deployment record
                                     # manifest: also publish the manifests
@@ -77,6 +78,8 @@ flowchart LR
   chn --> rop
   rf --> rop
   rimg --> rop
+  brg --> fea[Features, one at a time]
+  fea --> cmp
   brg --> cmp[Compose and check]
   flt --> cmp
   chn --> cmp
@@ -89,6 +92,8 @@ flowchart LR
 An app deploys the bridge of each forwarding-table row, then the forwarding table writes the rows. Name-core then approves the table on its SIPA factory, adds the fee token's FPC funder as a registration beneficiary and deploys the deposit subsidy of each row. The bridge factory step deploys the factory that the bridge seeds name. It is skipped when that factory already has a record with the PCR0 of the run's enclave build; a record with another PCR0 stops the run. A new factory deploys its TeeRegistry with the PCR0 of the host release that the run built.
 
 An `oxide-bridge` run deploys one bridge and skips accounts, name-core, the forwarding table and the resolver.
+
+A feature binds the current revisions of its bridges, so the features deploy after the bridges. A run without `features` skips them.
 
 ## 3. Approve the gates
 

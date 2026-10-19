@@ -1,6 +1,6 @@
 # Deployment model
 
-Oxide is deployed as nine separate units. Every deploy leaves an immutable record. A deployment groups one record from each unit it needs, checks them together, and publishes them in manifests. Apps and relayers read those manifests to find the Portals to use and serve.
+Oxide is deployed as ten separate units. Every deploy leaves an immutable record. A deployment groups one record from each unit it needs, checks them together, and publishes them in manifests. Apps and relayers read those manifests to find the Portals to use and serve.
 
 ## The units
 
@@ -15,8 +15,9 @@ Oxide is deployed as nine separate units. Every deploy leaves an immutable recor
 | Name-core | `nc-` | The replaceable name contracts, the deposit address (SIPA) implementations, and the deposit subsidy of each forwarding-table row | `names-deploy.yml` |
 | Resolver operator | `rop-` | The resolver gateway and watcher, and their AWS stack | `resolver-provision.yml`, `names-deploy.yml` |
 | Relayer | `rly-` | Processes L1 operations and FPC funding for the Portals it serves | `relayer-deploy.yml` |
+| Feature | `fea-` | Contracts that serve bridges and that are not part of a bridge, such as another withdrawal executor or an escrow factory | `feature-deploy.yml` |
 
-A tenth kind, the **deployment** (`dep-`), ties the others together.
+An eleventh kind, the **deployment** (`dep-`), ties the others together.
 
 Every unit has an ID: a prefix for its kind, then a tag, such as `brg-<tag>`. An ID is a lowercase DNS label of at most 32 characters. A deployment run takes one tag of 1 to 15 characters and gives every unit the default ID `<prefix>-<tag>`; each ID can be overridden. The bridge factory ID comes from the bridge seed, because many bridges share one factory. An app deploys one bridge for each row of its forwarding table, with the default ID `brg-<row>-<tag>`. Relayers get their own IDs.
 
@@ -33,6 +34,40 @@ The table names each row's bridge by identity, so a new bridge for a row is a ne
 Name-core serves the table. It approves the table on its SIPA factory, adds the FPC funder of the fee token's row as a registration beneficiary, and deploys the deposit subsidy of each row. These calls write to name-core's own contracts, so name-core follows each table revision. The table needs only its bridges.
 
 A **host release** (`enc-`) is one enclave build: its image, its host bundle and its PCR0. It is not a unit and it has no links. A new bridge factory takes the host release of its Deploy Oxide run, and its TeeRegistry accepts only that PCR0. A fleet can run any host release that has the same PCR0.
+
+## Features
+
+A bridge always deploys one `PlainWithdrawalExecutor`. It is the default executor of the Portal: withdrawals, the refund flows and the withdrawal fee use it. The Portal does not bind an executor, so other executors can serve the same Portal. A feature deploys those contracts, and other contracts that serve bridges, such as escrow factories. A contract that serves more than one Portal, such as an escrow factory that moves funds from one Portal to another, is a feature.
+
+A feature seed names an Etherplan project under `etherplan/features/<project>/`, the L2, the bridges that the contracts bind, and the other variables of the project:
+
+```jsonc
+// environments/deployments/seeds/<environment>/features/fea-<key>-<tag>.json
+{
+  "project": "sky",                        // etherplan/features/sky
+  "rollupVersion": "<rollup-version>",     // the L2 of the bridges
+  "bridges": { "sUsds": "brg-susds-v5" },  // role → bridge ID
+  "variables": { "skyDaiAddress": "0x…" }  // the other variables that the project declares
+}
+```
+
+For each role, the deploy writes the variables `<role>Portal`, `<role>PortalCodeHash`, `<role>Underlying`, `<role>PlainWithdrawalExecutor` and `<role>FpcFunder` from the current revision of the bridge, when the project declares them. It also writes `chainId`, `mixer`, `owner` (the Portal owner) and `rollupVersion`. A seed can set a variable such as `daiPortal` itself, for a Portal of another environment.
+
+A constructor that creates a contract cannot be proved by receipt-block replay. For each contract with `creation_proof_mode = "pinned_runtime"`, the deploy computes the runtime hashes on a fork of the L1 before it signs, and passes them as `<contract>CodeHash` and `<contract><Getter>CodeHash`. A getter in capitals, such as `SUBSIDY`, becomes `Subsidy`.
+
+A feature binds each bridge by identity: any revision of the bridge serves. A deployment lists a feature only when every bridge it binds is a bridge of the deployment. The entry lists the feature's project, its bridges by role and its contract addresses:
+
+```jsonc
+"features": {
+  "fea-sky-v5": {
+    "project": "sky",
+    "bridges": { "sUsds": "brg-susds-v5" },
+    "contracts": { "skyWithdrawalExecutor": "0x…", "skyEscrowFactory": "0x…" }
+  }
+}
+```
+
+An experiment's feature project is one of the experiment's folders (see `AGENTS.md`).
 
 ## Records
 
@@ -73,7 +108,8 @@ A record names the records it was built on. Those are its links.
 | Name-core | Its accounts, first registration beneficiary | Accounts: any revision, fixed. Forwarding table: exact |
 | Resolver operator | Its accounts, operator address | Accounts: any revision, fixed. Name-core: exact. Forwarding table and channel: any revision |
 | Relayer | L1 chain, L2 rollup version | None |
-| Deployment | A bridge deployment: its bridge. An app: its forwarding table. Its bridges and its channel once added | Exact revision of every unit it groups |
+| Feature | Etherplan project, L1 chain, L2 rollup version | The bridge of each role: any revision, fixed |
+| Deployment | A bridge deployment: its bridge. An app: its forwarding table. Its bridges, its channel and its features once added | Exact revision of every unit it groups |
 
 A bridge factory has only fixed values, so it has one revision. Its PortalFactory owner is the environment's Portal owner, and only that owner can deploy a Portal through it. The factory makes at most one Portal for each underlying token and set of caps.
 
@@ -93,6 +129,7 @@ oxide-bridge:          # published to bridges/
   - bridge             # and, through it, its bridge factory
   - fleet
   - channel            # optional; with one, also listed in releases.json
+  - features           # optional; each binds only bridges of the deployment
 oxide-app:             # published to apps/ and releases.json
   - bridges            # one for each forwarding-table row, all on one bridge factory
   - fleet
@@ -101,6 +138,7 @@ oxide-app:             # published to apps/ and releases.json
   - forwarding-table
   - name-core
   - resolver-operator
+  - features           # optional; each binds only bridges of the deployment
 relayer:               # its own run, not a deployment; reads releases.json
   - relayer
   - pinned-portal
@@ -127,6 +165,7 @@ https://<domain>/v<major>/<environment>/
 - Schema 5: each deployment lists its bridges, one for each Portal. The bridge holds the Portal's fields; the deployment holds the fields its bridges share.
 - A bridge that stays in a later deployment is listed under each of them. Readers serve each Portal once.
 - A bridge deployment can gain a channel but never lose it. Its bridge and its channel never change.
+- A deployment can gain features but never lose one: withdrawals and escrows name their contracts. A deployment with features lists them under `features`.
 - An app can gain bridges, one for each new forwarding-table row, but never lose one or change one. A new bridge for a row is a new deployment. Wallets use the latest deployment for deposits; the earlier ones stay listed for withdrawals and refunds.
 - Apps are meant to read `apps/current.json`; that is not wired up yet.
 
@@ -138,6 +177,7 @@ The jobs and their order are in [Runbook: deploy Oxide](runbook-deploy-oxide.md#
 
 - **Enclave build:** the run builds the enclave and publishes a host release. No bridge is necessary for it.
 - **Bridges:** an app deploys the bridge of each forwarding-table row, one at a time. Then the forwarding table writes the rows, and name-core approves the table and deploys the subsidies.
+- **Features:** the run deploys each feature that the `features` input selects, one at a time, after the bridges.
 - **Bridge factory:** the run deploys the bridge factory that the bridge seeds name. It skips this step when that factory already has a record.
 - **Bridge factory:** a new bridge factory deploys the TeeRegistry with the PCR0 of the run's host release, with no approval step. The TeeRegistry accepts that PCR0 for the life of the factory, and enclave registration on it needs no approval. A PCR0 that no enclave gives shows at once: no enclave of the fleet can register.
 - **Approve deployment:** a person approves the deployment before it is saved.

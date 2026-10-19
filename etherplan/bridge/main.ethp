@@ -92,7 +92,6 @@ resource "check" "oxidePortalState" {
 # FPC funding: the Portal does not bind the funder, so a new bridge revision may replace it.
 
 resource "contract" "fpcFunder" {
-  enabled = var.executorKind == "plain"
   artifact = var.chainId == 1 ? "../../dist/l1_contracts/artifacts/FPCFunderDAI.sol/FPCFunderDAI.json" : "../../dist/l1_contracts/artifacts/FPCFunderTestnet.sol/FPCFunderTestnet.json"
   source = var.chainId == 1 ? "src/periphery/fpc_funder/FPCFunderDAI.sol" : "src/periphery/fpc_funder/FPCFunderTestnet.sol"
   name = var.chainId == 1 ? "FPCFunderDAI" : "FPCFunderTestnet"
@@ -106,14 +105,14 @@ resource "contract" "fpcFunder" {
 }
 
 resource "check" "fpcFunderState" {
-  enabled = var.executorKind == "plain" && var.chainId != 1
+  enabled = var.chainId != 1
   target = contracts.fpcFunder
   L2_BENEFICIARY = var.fpcBeneficiary
   TESTNET_TOKEN = externals.underlying.address
 }
 
 resource "check" "fpcFunderDaiState" {
-  enabled = var.executorKind == "plain" && var.chainId == 1
+  enabled = var.chainId == 1
   target = contracts.fpcFunder
   L2_BENEFICIARY = var.fpcBeneficiary
   ETH_USD_FEED = externals.withdrawalPriceFeed.address
@@ -138,25 +137,24 @@ resource "check" "firstProverProofSubmitterState" {
 # runtimes before it signs, because receipt-block replay cannot prove a constructor that creates a contract.
 
 resource "contract" "plainWithdrawalExecutor" {
-  artifact = var.executorKind == "sky" ? "../../dist/l1_contracts/artifacts/SkyWithdrawalExecutor.sol/SkyWithdrawalExecutor.json" : "../../dist/l1_contracts/artifacts/PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json"
-  source = var.executorKind == "sky" ? "src/periphery/experiments/sky/SkyWithdrawalExecutor.sol" : "src/periphery/PlainWithdrawalExecutor.sol"
-  name = var.executorKind == "sky" ? "SkyWithdrawalExecutor" : "PlainWithdrawalExecutor"
+  artifact = "../../dist/l1_contracts/artifacts/PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json"
+  source = "src/periphery/PlainWithdrawalExecutor.sol"
+  name = "PlainWithdrawalExecutor"
   salt = derive
   code_hash = var.withdrawalExecutorCodeHash
   creation_proof_mode = "pinned_runtime"
   created_code = [{ getter = "SUBSIDY", create_nonce = 1, code_hash = var.withdrawalSubsidyCodeHash }]
-  args = var.executorKind == "sky" ? [externals.oxidePortal.address, [externals.skyDai.address, externals.skyUsds.address, externals.skySUsds.address, externals.skyDaiUsds.address], var.owner, externals.withdrawalPriceFeed.address] : [externals.oxidePortal.address, var.plainWithdrawalExecutorFee, contracts.fpcFunder.address, var.owner, externals.withdrawalPriceFeed.address]
-  after = var.executorKind == "sky" ? [externals.oxidePortal, externals.withdrawalPriceFeed, externals.skyDai, externals.skyUsds, externals.skySUsds, externals.skyDaiUsds] : [externals.oxidePortal, externals.withdrawalPriceFeed, contracts.fpcFunder]
+  args = [externals.oxidePortal.address, var.plainWithdrawalExecutorFee, contracts.fpcFunder.address, var.owner, externals.withdrawalPriceFeed.address]
+  after = [externals.oxidePortal, externals.withdrawalPriceFeed, contracts.fpcFunder]
 }
 
 resource "check" "plainWithdrawalExecutorState" {
   target = contracts.plainWithdrawalExecutor
   PORTAL = externals.oxidePortal.address
-  ASSET = var.executorKind == "sky" ? externals.skyDai.address : externals.underlying.address
+  ASSET = externals.underlying.address
 }
 
 resource "check" "plainWithdrawalExecutorFee" {
-  enabled = var.executorKind == "plain"
   target = contracts.plainWithdrawalExecutor
   FEE = var.plainWithdrawalExecutorFee
   BENEFICIARY = contracts.fpcFunder.address

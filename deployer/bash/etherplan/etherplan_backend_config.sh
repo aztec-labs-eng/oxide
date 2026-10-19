@@ -5,7 +5,8 @@ set -euo pipefail
 project=$1
 workspace=$2
 backend_environment=${TARGET_ENVIRONMENT:-$workspace}
-[[ $project =~ ^[a-z][a-z0-9-]*$ && $workspace =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ &&
+# A feature project lives at etherplan/features/<name>; the other projects sit directly under etherplan/.
+[[ $project =~ ^(features/)?[a-z][a-z0-9-]*$ && $workspace =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ &&
    $backend_environment =~ ^[a-z][a-z0-9-]*$ ]] || {
   echo 'Invalid Etherplan project, workspace, or backend environment' >&2
   exit 2
@@ -16,6 +17,8 @@ config="$root/etherplan/.backend/$backend_environment.json"
 scope_project=$project
 if [[ $project == channel ]]; then
   scope_project=l1-operations
+elif [[ $project == features/* ]]; then
+  scope_project=feature-${project#features/}
 fi
 if [[ ! -f $config ]]; then
   [[ ${ETHERPLAN_REQUIRE_BACKEND:-0} != 1 ]] || {

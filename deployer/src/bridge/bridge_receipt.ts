@@ -106,8 +106,7 @@ export type BridgeBody = {
     proverSubsidy: DeploymentProof;
     // The executor's creation transaction, with the runtime hash of the subsidy that it created.
     withdrawalSubsidy: DeploymentProof | null;
-    // Null when the seed pins an existing FPC funder.
-    fpcFunder: DeploymentProof | null;
+    fpcFunder: DeploymentProof;
   };
 };
 
@@ -283,8 +282,7 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
         periphery.withdrawalSubsidy === null
           ? null
           : deploymentProof(periphery.withdrawalSubsidy, 'peripheryDeployment.withdrawalSubsidy'),
-      fpcFunder:
-        periphery.fpcFunder === null ? null : deploymentProof(periphery.fpcFunder, 'peripheryDeployment.fpcFunder'),
+      fpcFunder: deploymentProof(periphery.fpcFunder, 'peripheryDeployment.fpcFunder'),
     },
   };
 }
@@ -472,14 +470,6 @@ const portalResources = [
   'external:portalFactory',
   'external:oxidePortal',
 ];
-const skyResources = [
-  'external:skyDai',
-  'external:skyUsds',
-  'external:skySUsds',
-  'external:skyDaiUsds',
-  'external:skyDaiPortal',
-  'external:skyFpcFunder',
-];
 const peripheryResources = [
   'contract:fpcFunder',
   'contract:plainWithdrawalExecutor',
@@ -503,11 +493,8 @@ export function checkBridgePlan(args: string[]): void {
       return [stringField(resource.id, 'bridge plan resource ID'), resource];
     }),
   );
-  // A Sky bridge's seed-pinned externals are fixed with its seed.
-  const sky = skyResources.some(id => resources.has(id));
-  const fixedResources = [...portalResources, ...(sky ? skyResources : [])];
   for (const [id, resource] of resources) {
-    if (fixedResources.includes(id)) {
+    if (portalResources.includes(id)) {
       requireValue(
         resource.action === 'reuse',
         `${id} would ${String(resource.action)}; the Portal and the contracts it is bound to ` +
@@ -523,7 +510,7 @@ export function checkBridgePlan(args: string[]): void {
       );
     }
   }
-  for (const id of fixedResources) requireValue(resources.has(id), `bridge plan has no ${id}`);
+  for (const id of portalResources) requireValue(resources.has(id), `bridge plan has no ${id}`);
   requireValue(
     String(resources.get('external:oxidePortal')!.address).toLowerCase() === portal.toLowerCase(),
     'bridge plan reuses another Portal than the current bridge revision',

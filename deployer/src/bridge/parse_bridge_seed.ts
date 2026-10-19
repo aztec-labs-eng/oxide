@@ -29,20 +29,8 @@ export type BridgeSeed = {
   withdrawalPriceFeedAddress: string;
   withdrawalPriceFeedCodeHash: string;
   // The fee, in token base units, that the plain withdrawal executor takes from each withdrawal.
-  withdrawalFee?: string;
-  // Omitted in existing seeds; their published deployment bytes remain unchanged.
-  withdrawalExecutor?: {
-    kind: 'sky';
-    dai: PinnedContract;
-    usds: PinnedContract;
-    sUsds: PinnedContract;
-    daiUsds: PinnedContract;
-    daiPortal: PinnedContract;
-    fpcFunder: PinnedContract;
-  };
+  withdrawalFee: string;
 };
-
-export type PinnedContract = { address: string; codeHash: string };
 
 export type BridgePolicies = {
   deposits: {
@@ -76,8 +64,9 @@ const seedFields: readonly string[] = [
   'withdrawalPriceFeedAddress',
   'withdrawalPriceFeedCodeHash',
   'withdrawalFee',
-  'withdrawalExecutor',
 ] satisfies (keyof BridgeSeed)[];
+
+export type PinnedContract = { address: string; codeHash: string };
 
 export function pinnedContract(value: unknown, name: string): PinnedContract {
   const pin = record(value, name);
@@ -91,32 +80,6 @@ export function pinnedContract(value: unknown, name: string): PinnedContract {
   };
 }
 
-function skyExecutor(value: unknown): NonNullable<BridgeSeed['withdrawalExecutor']> {
-  const executor = record(value, 'withdrawalExecutor');
-  const fields = ['kind', 'dai', 'usds', 'sUsds', 'daiUsds', 'daiPortal', 'fpcFunder'];
-  requireValue(
-    Object.keys(executor).length === fields.length && fields.every(field => field in executor),
-    'Sky withdrawalExecutor has missing or unexpected fields',
-  );
-  requireValue(executor.kind === 'sky', 'withdrawalExecutor.kind must be sky');
-  return {
-    kind: 'sky',
-    dai: pinnedContract(executor.dai, 'withdrawalExecutor.dai'),
-    usds: pinnedContract(executor.usds, 'withdrawalExecutor.usds'),
-    sUsds: pinnedContract(executor.sUsds, 'withdrawalExecutor.sUsds'),
-    daiUsds: pinnedContract(executor.daiUsds, 'withdrawalExecutor.daiUsds'),
-    daiPortal: pinnedContract(executor.daiPortal, 'withdrawalExecutor.daiPortal'),
-    fpcFunder: pinnedContract(executor.fpcFunder, 'withdrawalExecutor.fpcFunder'),
-  };
-}
-
-// The environment's token: what users hold, deposit and are paid in, and the token the relayer takes its payout in.
-// A plain bridge's token is its Portal's underlying. A Sky bridge holds sUSDS shares but its users and its executor
-// deal in the pinned DAI, so the entry's `token` and the relayer's payout token are DAI.
-export function environmentToken(seed: BridgeSeed): string {
-  return seed.withdrawalExecutor?.dai.address ?? seed.underlyingAddress;
-}
-
 export function parseSeed(value: unknown): BridgeSeed {
   const seed = record(value, 'bridge seed');
   const unknown = Object.keys(seed).filter(key => !seedFields.includes(key));
@@ -125,18 +88,6 @@ export function parseSeed(value: unknown): BridgeSeed {
   requireValue(unknown.length === 0, `bridge seed has fields it must not carry: ${unknown.join(', ')}`);
   requireValue(typeof seed.withdrawalSubsidyEnabled === 'boolean', 'invalid or missing withdrawalSubsidyEnabled');
   const enabled = seed.withdrawalSubsidyEnabled as boolean;
-  const withdrawalExecutor = seed.withdrawalExecutor === undefined ? undefined : skyExecutor(seed.withdrawalExecutor);
-  if (withdrawalExecutor) {
-    requireValue(
-      String(seed.underlyingAddress).toLowerCase() === withdrawalExecutor.sUsds.address.toLowerCase() &&
-        String(seed.underlyingCodeHash).toLowerCase() === withdrawalExecutor.sUsds.codeHash.toLowerCase(),
-      'Sky Portal underlying must match the pinned sUSDS contract',
-    );
-  }
-  requireValue(
-    (seed.withdrawalFee === undefined) === (withdrawalExecutor !== undefined),
-    'a plain bridge seed needs a withdrawalFee, and a Sky seed has none',
-  );
   const txAmountCap = stringField(seed.txAmountCap, 'txAmountCap', decimal);
   requireValue(BigInt(txAmountCap) > 0n && BigInt(txAmountCap) < 2n ** 128n, 'txAmountCap must be a nonzero uint128');
   return {
@@ -151,10 +102,7 @@ export function parseSeed(value: unknown): BridgeSeed {
     // The withdrawal executor's constructor creates a subsidy that needs a feed with code.
     withdrawalPriceFeedAddress: stringField(seed.withdrawalPriceFeedAddress, 'withdrawalPriceFeedAddress', address),
     withdrawalPriceFeedCodeHash: stringField(seed.withdrawalPriceFeedCodeHash, 'withdrawalPriceFeedCodeHash', bytes32),
-    ...(seed.withdrawalFee === undefined
-      ? {}
-      : { withdrawalFee: stringField(seed.withdrawalFee, 'withdrawalFee', decimal) }),
-    ...(withdrawalExecutor === undefined ? {} : { withdrawalExecutor }),
+    withdrawalFee: stringField(seed.withdrawalFee, 'withdrawalFee', decimal),
   };
 }
 

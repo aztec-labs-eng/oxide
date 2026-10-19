@@ -22,7 +22,7 @@ secret    oxide/<environment>/shared/<secret-name>
 | `PORTAL_OWNER` | setting | you | Portal owner address: the PortalFactory owner of every bridge factory, and the owner of the bridge periphery |
 | `NAME_OWNER` | setting | you, optional | Names owner; defaults to the Portal owner |
 | `BRIDGE_CLAIM_FPC_CLASS_ID` | setting | you | Wallet team's ClaimFPC class ID |
-| `BRIDGE_MAX_SPEND_WEI` | setting | you | Spend cap for a bridge run or a bridge factory run |
+| `BRIDGE_MAX_SPEND_WEI` | setting | you | Spend cap for a bridge run, a bridge factory run or a feature run |
 | `NAME_MAX_SPEND_WEI` | setting | you | Spend cap for a name run |
 | `RESOLVER_SDN_URL` | setting | you | Sanctions list for the resolver |
 | `RELAYER_ALLOW_UNPROFITABLE` | setting | you, optional | Test environments only |
@@ -32,7 +32,7 @@ secret    oxide/<environment>/shared/<secret-name>
 | `AZTEC_NODE_API_KEY` | secret | you | Aztec node API key |
 | `L1_DEPLOYER_PRIVATE_KEY` | secret | seeder | Signs contract deployments |
 | `L2_DEPLOYER_SECRET` | secret | seeder | Deploys L2 tokens and broadcasters |
-| `PORTAL_OWNER_KEYSTORE` | secret | seeder | Portal owner keystore and password; deploys each Portal through the PortalFactory |
+| `PORTAL_OWNER_KEYSTORE` | secret | seeder | Portal owner keystore and password; deploys each Portal through the PortalFactory and signs the owner calls of a feature |
 | `NAME_OWNER_KEYSTORE` | secret | seeder, optional | Names owner keystore |
 | `BRIDGE_CLAIM_FPC_PASSWORD` | secret | seeder | ClaimFPC password |
 | `OPERATIONS_FUNDER_PRIVATE_KEY` | secret | seeder | Tops up unit keys |

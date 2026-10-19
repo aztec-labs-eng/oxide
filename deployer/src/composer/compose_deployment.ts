@@ -16,10 +16,11 @@ import {
   requireBridgeFactory,
 } from '../bridge/bridge_receipt.js';
 import { expectedL2Token, verifyCheckpointedL2Token } from '../bridge/check_checkpointed_l2_token.js';
-import { type BridgeSeed, environmentToken, parseSeed } from '../bridge/parse_bridge_seed.js';
+import { type BridgeSeed, parseSeed } from '../bridge/parse_bridge_seed.js';
 import { predictPortalAddress } from '../bridge/prepare_bridge_inputs.js';
 import { type BridgeFactoryRecord, bridgeFactoryUnit } from '../bridge_factory/bridge_factory_receipt.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
+import { type FeatureRecord, featureUnit } from '../feature/feature_record.js';
 import {
   type ForwardingTableReceipt,
   bridgeRole,
@@ -111,6 +112,14 @@ export type BridgeFields = {
   depositSubsidy?: string;
 };
 
+// The fields of one feature of a deployment: its Etherplan project, the bridges it binds by role, and the
+// addresses of the contracts it deployed.
+export type FeatureFields = {
+  project: string;
+  bridges: Record<string, string>;
+  contracts: Record<string, string>;
+};
+
 // The fields every bridge of a deployment shares: the bridge factory, its L2 and the fleet that serves it.
 export type BridgeEntry = {
   deploymentId: string;
@@ -128,6 +137,8 @@ export type BridgeEntry = {
   pcr0: string;
   enclaveUrl: string;
   bridges: BridgeFields[];
+  // Present only when the deployment has features, keyed by feature ID.
+  features?: Record<string, FeatureFields>;
 };
 
 export type ChannelEntry = BridgeEntry & {
@@ -218,7 +229,11 @@ export type ComposeRequest = {
   nameCore?: CatalogRef;
   forwardingTable?: CatalogRef;
   operator?: CatalogRef;
+  // By feature ID.
+  features?: Record<string, CatalogRef>;
 };
+
+export type FeatureRecords = { ref: CatalogRef; feature: FeatureRecord };
 
 export type BridgeRecords = { key: string | null; ref: CatalogRef; bridge: BridgeReceipt; seed: BridgeSeed };
 
@@ -236,6 +251,7 @@ export type Records = {
   nameCore?: NameCoreReceipt;
   forwardingTable?: ForwardingTableReceipt;
   operator?: OperatorReceipt;
+  features: FeatureRecords[];
 };
 
 function equalHex(actual: unknown, expected: unknown): boolean {
@@ -263,6 +279,7 @@ export type ComposeRefs = {
   nameCore?: unknown;
   forwardingTable?: unknown;
   operator?: unknown;
+  features?: Record<string, unknown>;
 };
 
 // A bridge is composed from one bridge and a fleet, with an optional channel; an app deployment from the bridges of
@@ -304,11 +321,19 @@ export function parseRequest(deploymentId: string, type: string, refs: ComposeRe
     forwardingTable: unit(refs.forwardingTable, 'forwardingTable'),
     operator: unit(refs.operator, 'operator'),
   };
+  const features = Object.entries(refs.features ?? {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([id, ref]) => {
+      const parsed = parseRevisionRef(ref, environment, 'feature');
+      requireValue(parsed.id === parseUnitId('feature', id), `feature reference ${id} is a revision of ${parsed.id}`);
+      return parsed;
+    });
   const ids = [
     deploymentId,
     ...bridges.map(item => item.id),
     fleet.id,
     ...Object.values(others).flatMap(item => (item ? [item.id] : [])),
+    ...features.map(item => item.id),
   ];
   requireValue(new Set(ids).size === ids.length, 'unit IDs must be distinct across kinds');
   return {
@@ -317,6 +342,7 @@ export function parseRequest(deploymentId: string, type: string, refs: ComposeRe
     bridges: bridges.map(({ key, ref }) => ({ key, ref })),
     fleet: fleet.ref,
     ...Object.fromEntries(Object.entries(others).flatMap(([role, item]) => (item ? [[role, item.ref]] : []))),
+    ...(features.length ? { features: Object.fromEntries(features.map(item => [item.id, item.ref])) } : {}),
   };
 }
 
@@ -375,7 +401,21 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
       `${name} record differs from the image the fleet applied`,
     );
   }
-  const records: Records = { request, environment, bridges, bridgeFactory, chain, fleetId, fleet, host };
+  // A feature serves bridges of this deployment on their L2; it binds each by identity, so any revision serves.
+  const features: FeatureRecords[] = Object.entries(request.features ?? {}).map(([id, ref]) => {
+    const feature = readRecord(store, featureUnit, ref);
+    requireCurrentRevision(store, featureUnit, id, ref, `feature ${id} reference is not its current revision`);
+    requireSameL2(feature, first, `feature ${id} is on another L2 than the bridges`);
+    for (const [role, upstream] of Object.entries(feature.requires)) {
+      const as = role.replace(/^bridge:/, '');
+      requireValue(
+        bridges.some(item => sameIdentity(item.bridge, upstream)),
+        `feature ${id} binds ${upstream.id} as ${as}, which is not a bridge of this deployment`,
+      );
+    }
+    return { ref, feature };
+  });
+  const records: Records = { request, environment, bridges, bridgeFactory, chain, fleetId, fleet, host, features };
   if (!request.channel) return records;
 
   // A channel serves one L2 and has one revision per ID; it must be the bridges' L2. Its parser already requires
@@ -447,8 +487,7 @@ function bridgeFields(records: Records, item: BridgeRecords): BridgeFields {
     ...(key === null ? {} : { key }),
     bridgeId: bridge.id,
     deployedAtBlock: bridge.portalDeployment.blockNumber,
-    // The environment's token (DAI for a Sky bridge); `underlying` names the Portal's own asset.
-    token: environmentToken(seed),
+    token: seed.underlyingAddress,
     underlying: seed.underlyingAddress,
     portal: bridge.portal,
     l2Token: bridge.token,
@@ -466,6 +505,16 @@ function bridgeFields(records: Records, item: BridgeRecords): BridgeFields {
     frozenDepositRefundVkSha256: bridge.frozenDepositRefundVkSha256,
     unprocessedDepositRefundVkSha256: bridge.unprocessedDepositRefundVkSha256,
     ...(depositSubsidy ? { depositSubsidy } : {}),
+  };
+}
+
+function featureFields(feature: FeatureRecord): FeatureFields {
+  return {
+    project: feature.project,
+    bridges: Object.fromEntries(
+      Object.entries(feature.requires).map(([role, upstream]) => [role.replace(/^bridge:/, ''), upstream.id]),
+    ),
+    contracts: Object.fromEntries(Object.entries(feature.contracts).map(([id, contract]) => [id, contract.address])),
   };
 }
 
@@ -491,6 +540,9 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     // The relayer reads this URL from the public entry.
     enclaveUrl: new URL('/rpc', stringField(services.router_url, 'fleet router URL')).href,
     bridges: bridges.map(item => bridgeFields(records, item)),
+    ...(records.features.length
+      ? { features: Object.fromEntries(records.features.map(({ feature }) => [feature.id, featureFields(feature)])) }
+      : {}),
   };
   if (!records.channel) return bridgeEntry;
   const channelEntry: ChannelEntry = {
@@ -571,6 +623,9 @@ function entryRequires(records: Records): Requires {
   return {
     ...Object.fromEntries(records.bridges.map(item => [requestRole(item), dependency('exact', item.ref, item.bridge)])),
     fleet: dependency('exact', request.fleet, records.fleet),
+    ...Object.fromEntries(
+      records.features.map(({ ref, feature }) => [featureRole(feature.id), dependency('exact', ref, feature)]),
+    ),
     ...(request.channel && records.channel ? { channel: dependency('exact', request.channel, records.channel) } : {}),
     ...(request.accounts && records.accounts && request.nameCore && records.nameCore && request.forwardingTable &&
     records.forwardingTable && request.operator && records.operator
@@ -582,6 +637,11 @@ function entryRequires(records: Records): Requires {
         }
       : {}),
   };
+}
+
+// The requires role of a deployment's feature.
+function featureRole(id: string): string {
+  return `feature:${id}`;
 }
 
 // The bridge roles of a deployment's requires.
@@ -621,6 +681,13 @@ export function planEntry(store: Store, records: Records, entry: Entry, smoke?: 
       requireValue(
         sameIdentity(current.record.requires[role], requires[role]),
         `${current.record.requires[role]!.id} is fixed for ${id} as ${role}; a new bridge for it needs a new deployment ID`,
+      );
+    }
+    // Withdrawals and escrows name a feature's contracts, so a feature cannot leave a deployment once listed.
+    for (const role of Object.keys(current.record.requires).filter(name => name.startsWith('feature:'))) {
+      requireValue(
+        sameIdentity(current.record.requires[role], requires[role]),
+        `${current.record.requires[role]!.id} is a feature of ${id}; a deployment cannot drop a feature`,
       );
     }
   } else {
@@ -781,6 +848,20 @@ async function liveBridge(
   if (call(rpc, portal, '$frozen()(bool)') === 'true') warnings.push(`portal-frozen:${bridge.id}`);
   const canonical = call(rpc, chain.registryAddress, 'getCanonicalRollup()(address)');
   if (!equalHex(canonical, bridge.rollup) && !warnings.includes('rollup-not-canonical')) warnings.push('rollup-not-canonical');
+}
+
+// Every feature contract, and every contract that its constructor created, runs the code its revision recorded.
+function liveFeatures(records: Records, rpc: string): void {
+  for (const { feature } of records.features) {
+    for (const [id, contract] of Object.entries(feature.contracts)) {
+      requireEqual(cast(rpc, ['codehash', contract.address]), contract.codeHash, `${feature.id} ${id} code hash`);
+      for (const child of contract.created) {
+        const name = `${feature.id} ${id}.${child.getter}()`;
+        requireEqual(call(rpc, contract.address, `${child.getter}()(address)`), child.address, name);
+        requireEqual(cast(rpc, ['codehash', child.address]), child.codeHash, `${name} code hash`);
+      }
+    }
+  }
 }
 
 // The bridge factory's TeeRegistry accepts only the enclaves that the fleet runs, and they are not in debug mode.
@@ -1023,6 +1104,7 @@ export async function liveChecks(records: Records, store: Store, smoke?: Json, n
   const node = deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL'));
   const warnings: string[] = [];
   for (const item of records.bridges) await liveBridge(records, item, rpc, node, warnings);
+  liveFeatures(records, rpc);
   await liveFleet(records, rpc);
   if (records.channel) await liveChannel(records, rpc, node);
   if (records.nameCore) {
@@ -1052,13 +1134,14 @@ const refFlags = {
   '--name-core': 'nameCore',
   '--forwarding-table': 'forwardingTable',
   '--operator': 'operator',
+  '--features': 'features',
 } as const;
 
 const composeUsage =
   'usage: compose_deployment plan|publish DEPLOYMENT_ID TYPE OUT_DIR BUCKET --fleet FLEET_REF ' +
   '{--bridge BRIDGE_REF | --bridges BRIDGE_REFS_JSON} [--channel CHANNEL_REF] [--accounts ACCOUNTS_REF ' +
   '--name-core NAME_CORE_REF --forwarding-table FORWARDING_TABLE_REF --operator OPERATOR_REF] ' +
-  '[--smoke SMOKE_EVIDENCE_JSON]';
+  '[--features FEATURE_REFS_JSON] [--smoke SMOKE_EVIDENCE_JSON]';
 
 export async function composeDeployment(args: string[]): Promise<void> {
   const [mode, deploymentId, type, directory, bucket, ...flags] = args;
@@ -1087,6 +1170,7 @@ export async function composeDeployment(args: string[]): Promise<void> {
       nameCore: read(files.nameCore),
       forwardingTable: read(files.forwardingTable),
       operator: read(files.operator),
+      features: files.features === undefined ? undefined : record(read(files.features), 'feature references'),
     },
     environment,
   );
@@ -1098,7 +1182,7 @@ export async function composeDeployment(args: string[]): Promise<void> {
     deploymentId,
     portal: served.bridge.portal,
     rollupVersion: served.bridge.rollupVersion,
-    token: environmentToken(served.seed),
+    token: served.seed.underlyingAddress,
   });
   const needsSmoke = smokeRequired(store, records, serving);
   const smoke = smokeFile ? record(parseJson(readFileSync(smokeFile), smokeFile), 'smoke evidence') : undefined;

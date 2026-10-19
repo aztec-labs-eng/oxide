@@ -359,26 +359,6 @@ test('a schema 4 entry reads as one bridge', () => {
   assert.equal(upgradeEntry(upgraded), upgraded);
 });
 
-test('a Sky bridge publishes the pinned DAI as its token and sUSDS as its underlying', () => {
-  const pin = (digit: string) => ({ address: hex(digit, 40), codeHash: hex(digit, 64) });
-  const { withdrawalFee: _fee, ...skySeed } = seed;
-  const { store, request } = fixture({
-    ...skySeed,
-    withdrawalExecutor: {
-      kind: 'sky',
-      dai: pin('D'),
-      usds: pin('E'),
-      sUsds: { address: seed.underlyingAddress, codeHash: seed.underlyingCodeHash },
-      daiUsds: pin('F'),
-      daiPortal: pin('A'),
-      fpcFunder: pin('B'),
-    },
-  });
-  const entry = buildEntry(resolveRecords(bridgeRequest(request, request.channel), store), live, meta);
-  assert.equal(entry.bridges[0]!.token, hex('D', 40));
-  assert.equal(entry.bridges[0]!.underlying, hex('5', 40));
-});
-
 test('catalog checks reject records that do not form one deployment', () => {
   const stale = fixture();
   stale.store.addRecord(
