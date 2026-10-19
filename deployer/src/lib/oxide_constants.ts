@@ -5,7 +5,7 @@ import { requireValue, root } from './commands.js';
 
 // The deployer does not depend on the yarn-project packages. It reads the protocol constants from the generated
 // TypeScript file instead; check_contract_constants keeps that file in step with Noir and Solidity.
-const constantsFile = path.join(root, 'yarn-project/oxide-core/src/oxide_constants.gen.ts');
+const constantsFile = path.join(root, 'yarn-project/oxide-lib-tee/src/oxide_constants.gen.ts');
 
 let constants: Map<string, bigint> | undefined;
 

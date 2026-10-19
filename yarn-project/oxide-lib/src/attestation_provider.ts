@@ -1,2 +1,2 @@
-// Moved to @oxide/oxide-core. Re-exported here so existing imports keep working.
-export * from '@oxide/oxide-core/attestation_provider.js';
+// Moved to @oxide/oxide-lib-tee. Re-exported here so existing imports keep working.
+export * from '@oxide/oxide-lib-tee/attestation_provider.js';

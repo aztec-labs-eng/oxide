@@ -13,8 +13,8 @@ module.exports = {
     ],
   },
   moduleNameMapper: {
-    // ci-jest never builds sibling workspaces' dest/, so resolve @oxide/oxide-core subpath imports to its TS sources.
-    '^@oxide/oxide-core/(.*)\\.js$': '<rootDir>/../../oxide-core/src/$1.ts',
+    // ci-jest never builds sibling workspaces' dest/, so resolve @oxide/oxide-lib-tee subpath imports to its TS sources.
+    '^@oxide/oxide-lib-tee/(.*)\\.js$': '<rootDir>/../../oxide-lib-tee/src/$1.ts',
     '^(\\.{1,2}/.*)\\.[cm]?js$': '$1',
   },
   moduleDirectories: ['node_modules', '<rootDir>/../../node_modules'],

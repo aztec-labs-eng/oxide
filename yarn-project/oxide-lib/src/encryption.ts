@@ -1,2 +1,2 @@
-// Moved to @oxide/oxide-core. Re-exported here so existing imports keep working.
-export * from '@oxide/oxide-core/encryption.js';
+// Moved to @oxide/oxide-lib-tee. Re-exported here so existing imports keep working.
+export * from '@oxide/oxide-lib-tee/encryption.js';

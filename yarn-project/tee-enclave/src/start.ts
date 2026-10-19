@@ -1,5 +1,5 @@
 // Enclave-runtime entry point. `main.ts` wires `NsmAttestationProvider` and calls `startEnclave(provider)`.
-import type { AttestationProvider } from '@oxide/oxide-core/attestation_provider.js';
+import type { AttestationProvider } from '@oxide/oxide-lib-tee/attestation_provider.js';
 
 import { availableParallelism } from 'node:os';
 

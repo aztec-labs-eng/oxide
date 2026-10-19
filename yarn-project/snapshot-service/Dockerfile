@@ -38,7 +38,7 @@ COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/pack
 COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json
 COPY yarn-project/noir-contracts.js/package.json /repo/yarn-project/noir-contracts.js/package.json
 COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
-COPY yarn-project/oxide-core/package.json /repo/yarn-project/oxide-core/package.json
+COPY yarn-project/oxide-lib-tee/package.json /repo/yarn-project/oxide-lib-tee/package.json
 COPY yarn-project/oxide-lib/package.json /repo/yarn-project/oxide-lib/package.json
 COPY yarn-project/oxide-relayer/package.json /repo/yarn-project/oxide-relayer/package.json
 COPY yarn-project/refund-proof/package.json /repo/yarn-project/refund-proof/package.json
@@ -55,8 +55,8 @@ COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/packag
 
 # Full source for the snapshot service's build graph only. The service itself runs on @aztec packages alone;
 # @oxide/oxide-lib and @oxide/oxide-client are devDependencies its tests use, so tsc needs them and
-# @oxide/oxide-core (which @oxide/oxide-lib re-exports) built.
-COPY yarn-project/oxide-core /repo/yarn-project/oxide-core
+# @oxide/oxide-lib-tee (which @oxide/oxide-lib re-exports) built.
+COPY yarn-project/oxide-lib-tee /repo/yarn-project/oxide-lib-tee
 COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib
 COPY yarn-project/l1-contracts /repo/yarn-project/l1-contracts
 COPY yarn-project/refund-proof /repo/yarn-project/refund-proof
@@ -73,7 +73,7 @@ COPY noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.
 # `src/` + `artifacts/` are copied in (only `dest/` is .dockerignored), so we just tsc-compile them here.
 RUN cd yarn-project && \
     yarn install --immutable && \
-    yarn workspace @oxide/oxide-core build && \
+    yarn workspace @oxide/oxide-lib-tee build && \
     yarn workspace @oxide/oxide-lib build && \
     yarn workspace @oxide/l1-contracts build:release && \
     yarn workspace @oxide/refund-proof build && \

@@ -1,5 +1,5 @@
 // The refund authorization schema and the account handle that clients use. The verification is in
-// `@oxide/oxide-core/refund_authorization.js`, which this module re-exports. The enclave does not use this code, so a
+// `@oxide/oxide-lib-tee/refund_authorization.js`, which this module re-exports. The enclave does not use this code, so a
 // change here does not change the enclave PCR0.
 import { Fr, type GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
 import { Point as GrumpkinPoint } from '@aztec-labs/foundation/curves/grumpkin';
@@ -7,15 +7,15 @@ import { schemas, zodFor } from '@aztec-labs/foundation/schemas';
 import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import type { PublicKeys } from '@aztec-labs/stdlib/keys';
 
-import { computeAccountAddress, computePasskeyImmutablesHash } from '@oxide/oxide-core/account_address.js';
-import type { AccountInstancePreimage } from '@oxide/oxide-core/account_address.js';
-import type { RefundAuthorization } from '@oxide/oxide-core/refund_authorization.js';
+import { computeAccountAddress, computePasskeyImmutablesHash } from '@oxide/oxide-lib-tee/account_address.js';
+import type { AccountInstancePreimage } from '@oxide/oxide-lib-tee/account_address.js';
+import type { RefundAuthorization } from '@oxide/oxide-lib-tee/refund_authorization.js';
 
 import { z } from 'zod';
 
 import { PasskeyPublicKeySchema, type PasskeySigner, WebAuthnAuthSchema } from './account_address.js';
 
-export * from '@oxide/oxide-core/refund_authorization.js';
+export * from '@oxide/oxide-lib-tee/refund_authorization.js';
 
 /** Hex-buffer schema of a {@link RefundAuthorization}. `types.ts` carries the base64 transport variant. */
 export const RefundAuthorizationSchema = zodFor<RefundAuthorization>()(

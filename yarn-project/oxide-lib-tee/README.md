@@ -1,4 +1,4 @@
-# @oxide/oxide-core
+# @oxide/oxide-lib-tee
 
 This package contains only the code that the enclave (`@oxide/tee-enclave`) needs. The enclave image includes this package, so a change here changes the enclave PCR0.
 

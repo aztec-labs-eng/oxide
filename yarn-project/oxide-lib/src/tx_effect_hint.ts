@@ -1,12 +1,12 @@
-// The conversion from a tx effect to its hint, which the wallet uses. The rest of this module is in `@oxide/oxide-core/tx_effect_hint.js`, which this module re-exports.
+// The conversion from a tx effect to its hint, which the wallet uses. The rest of this module is in `@oxide/oxide-lib-tee/tx_effect_hint.js`, which this module re-exports.
 // The enclave does not use this code, so a change here does not change the enclave PCR0.
 import { encodePublicDataWritesBlobFields, encodeTxStartMarker } from '@aztec-labs/blob-lib/encoding';
 import type { TxEffect } from '@aztec-labs/stdlib/tx';
 
-import { computeTxEffectCategoryHash } from '@oxide/oxide-core/tx_effect_hint.js';
-import type { TxEffectHintData } from '@oxide/oxide-core/types.js';
+import { computeTxEffectCategoryHash } from '@oxide/oxide-lib-tee/tx_effect_hint.js';
+import type { TxEffectHintData } from '@oxide/oxide-lib-tee/types.js';
 
-export * from '@oxide/oxide-core/tx_effect_hint.js';
+export * from '@oxide/oxide-lib-tee/tx_effect_hint.js';
 
 /**
  * Converts a tx effect to the hint that the wallet sends. The public data writes, the public logs and the contract

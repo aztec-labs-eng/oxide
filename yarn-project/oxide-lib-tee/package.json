@@ -1,5 +1,5 @@
 {
-  "name": "@oxide/oxide-core",
+  "name": "@oxide/oxide-lib-tee",
   "version": "0.0.0",
   "private": true,
   "type": "module",

@@ -1,4 +1,4 @@
-import { sealRequest } from '@oxide/oxide-core/encryption.js';
+import { sealRequest } from '@oxide/oxide-lib-tee/encryption.js';
 
 import { describe, expect, it } from '@jest/globals';
 

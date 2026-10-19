@@ -1,7 +1,7 @@
 //! Single source of truth for constants shared across Noir, TypeScript, and Solidity.
 //!
-//! `yarn-project/oxide-core/scripts/gen_constants.mjs` parses this file and regenerates
-//! `yarn-project/oxide-core/src/oxide_constants.gen.ts` and `l1-contracts/src/generated/OxideConstants.gen.sol`.
+//! `yarn-project/oxide-lib-tee/scripts/gen_constants.mjs` parses this file and regenerates
+//! `yarn-project/oxide-lib-tee/src/oxide_constants.gen.ts` and `l1-contracts/src/generated/OxideConstants.gen.sol`.
 //! Edit values here only; never hand-edit the generated files.
 
 use aztec::hash::compute_secret_hash;

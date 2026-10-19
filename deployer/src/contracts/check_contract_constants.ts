@@ -7,7 +7,7 @@ export function checkContractConstants(args: string[]): void {
   noArgs(args, 'check_contract_constants');
   const noir = readFileSync(path.join(root, 'noir-projects/oxide_lib/src/constants.nr'), 'utf8');
   const solidity = readFileSync(path.join(root, 'l1-contracts/src/generated/OxideConstants.gen.sol'), 'utf8');
-  const typescript = readFileSync(path.join(root, 'yarn-project/oxide-core/src/oxide_constants.gen.ts'), 'utf8');
+  const typescript = readFileSync(path.join(root, 'yarn-project/oxide-lib-tee/src/oxide_constants.gen.ts'), 'utf8');
   const noirExpressions = new Map(
     [...noir.matchAll(/pub global (\w+): \w+ = ([^;]+);/g)].map(
       ([, name, expression]) => [name!, expression!.trim()] as const,

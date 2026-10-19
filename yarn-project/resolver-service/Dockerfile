@@ -53,7 +53,7 @@ RUN test -f yarn-project/noir-contracts.js/src/Broadcaster.ts && \
 RUN cd yarn-project && \
     yarn install --immutable && \
     yarn workspace @oxide/telemetry build && \
-    yarn workspace @oxide/oxide-core build && \
+    yarn workspace @oxide/oxide-lib-tee build && \
     yarn workspace @oxide/oxide-lib build && \
     yarn workspace @oxide/l1-contracts build:release && \
     yarn workspace @oxide/refund-proof build && \
