@@ -9,11 +9,6 @@ import type { WithdrawalPortalContext } from '../utils/withdrawal.js';
 import type { WithdrawalInTx } from '../withdrawal_in_tx.js';
 import { buildPortalWithdrawArgs } from './withdrawal_finalization.js';
 
-/**
- * Prepare `SwapExecutor.recover` for a swap withdrawal whose swap cannot run, for example one that the owner
- * recovered from its recovery chunk. Returns the portal arguments and the digest that the recovery account signs.
- * Encode the call with `encodeSwapExecutorRecover`. `archiveRoot` is as for {@link buildPortalWithdrawArgs}.
- */
 export async function prepareSwapExecutorRecover(
   ctx: WithdrawalPortalContext,
   args: {

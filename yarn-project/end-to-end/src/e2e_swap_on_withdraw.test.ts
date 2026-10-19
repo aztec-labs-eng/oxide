@@ -16,11 +16,10 @@ import {
   MockWETH9Bytecode,
   OxidePortalAbi,
   SwapExecutorAbi,
+  SwapExecutorBytecode,
   SwapRoute,
   decodeSwapWithdrawalPayload,
-  deploySwapExecutor,
   encodeSwapExecutorRecover,
-  encodeSwapRelayerPayload,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { prepareSwapExecutorRecover } from '@oxide/oxide-client/atlatl/swap_executor_recover.js';
@@ -31,6 +30,7 @@ import {
   deriveSwapRecoverySalt,
   swapRecoverySaltFields,
 } from '@oxide/oxide-client/executors/swap_executor.js';
+import { encodeExecutorRelayerPayload } from '@oxide/oxide-lib/executor.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { type Abi, type Address, type PublicClient, createPublicClient, getContract, http } from 'viem';
@@ -158,18 +158,18 @@ describe('e2e_swap_on_withdraw', () => {
     // One executor serves every swap withdrawal of the portal. The ETH/USD feed stub that RollupSetup installs prices
     // the executor's ETH-route min-out (unused on the USDT route).
     const swapExecutorAddress = EthAddress.fromString(
-      await deploySwapExecutor(l1Client, publicClient, {
-        portal: portal.portal.address.toString(),
-        fee: SWAP_FEE,
-        feeBeneficiary: FEE_BENEFICIARY.toString(),
+      await deploy(l1Client, SwapExecutorAbi, SwapExecutorBytecode, [
+        portal.portal.address.toString(),
+        SWAP_FEE,
+        FEE_BENEFICIARY.toString(),
         usdc,
         usdt,
         weth,
         router,
         threePool,
-        ethUsdFeed: rollupSetup.priceFeed.toString(),
-        daiWethPair: pair,
-      }),
+        rollupSetup.priceFeed.toString(),
+        pair,
+      ]),
     );
     swapExecutor = { address: swapExecutorAddress, fee: SWAP_FEE };
   }, TIMEOUT);
@@ -292,7 +292,7 @@ describe('e2e_swap_on_withdraw', () => {
       const selfRelay = await buildPortalWithdrawArgs(portal.l1Context(), {
         withdrawal,
         archiveRoot,
-        relayerPayload: encodeSwapRelayerPayload({ tipRecipient: l1Client.account.address }),
+        relayerPayload: encodeExecutorRelayerPayload({ tipRecipient: EthAddress.fromString(l1Client.account.address) }),
       });
       await expect(
         publicClient.simulateContract({

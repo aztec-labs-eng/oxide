@@ -1,7 +1,3 @@
-import { EthAddress } from '@aztec-labs/foundation/eth-address';
-
-import { encodeExecutorRelayerPayload } from '@oxide/oxide-lib/executor.js';
-
 import {
   type Address,
   type ContractFunctionArgs,
@@ -22,7 +18,7 @@ import {
   zeroAddress,
 } from 'viem';
 
-import { SwapEscrowFactoryAbi, SwapEscrowFactoryBytecode, SwapExecutorAbi, SwapExecutorBytecode } from './artifacts.js';
+import { SwapEscrowFactoryAbi, SwapEscrowFactoryBytecode, SwapExecutorAbi } from './artifacts.js';
 import { deployContract } from './deploy/deploy_contract.js';
 import { assertRecoveryCommitment, predictEscrowAddressLocally } from './escrow.js';
 
@@ -113,11 +109,6 @@ export function decodeSwapWithdrawalPayload(payload: Buffer): SwapWithdrawalPayl
   return decoded;
 }
 
-/** The shared executor relayer payload: the 20 bytes of the tip recipient address. */
-export function encodeSwapRelayerPayload(payload: { tipRecipient: Address }): Buffer {
-  return encodeExecutorRelayerPayload({ tipRecipient: EthAddress.fromString(payload.tipRecipient) });
-}
-
 function assertSwapWithdrawalPayload(payload: SwapWithdrawalPayload): void {
   if (!Object.values(SwapRoute).includes(payload.route)) {
     throw new Error(`Unknown swap route ${payload.route}.`);
@@ -180,37 +171,6 @@ export function encodeSwapExecutorRecover(args: {
     functionName: 'recover',
     args: [args.withdrawArgs, args.recoverySalt, args.account, args.signature, args.target, args.deadline],
   });
-}
-
-export async function deploySwapExecutor(
-  walletClient: WalletClient,
-  publicClient: PublicClient,
-  args: {
-    portal: Address;
-    /** The DAI that the executor pays to `feeBeneficiary` from each withdrawal. Refunds pay no fee. */
-    fee: bigint;
-    feeBeneficiary: Address;
-    usdc: Address;
-    usdt: Address;
-    weth: Address;
-    router: Address;
-    threePool: Address;
-    ethUsdFeed: Address;
-    daiWethPair: Address;
-  },
-): Promise<Address> {
-  return await deployContract(walletClient, publicClient, SwapExecutorAbi, SwapExecutorBytecode, [
-    args.portal,
-    args.fee,
-    args.feeBeneficiary,
-    args.usdc,
-    args.usdt,
-    args.weth,
-    args.router,
-    args.threePool,
-    args.ethUsdFeed,
-    args.daiWethPair,
-  ]);
 }
 
 // TODO(OX-1991): Remove the escrow code below when old swap escrows no longer need recovery. New swap withdrawals go
