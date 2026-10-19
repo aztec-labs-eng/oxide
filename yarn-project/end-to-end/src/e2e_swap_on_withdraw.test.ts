@@ -187,7 +187,7 @@ describe('e2e_swap_on_withdraw', () => {
   });
 
   it(
-    'relays an unlisted swap executor and pays one relayer tip',
+    'relays a swap withdrawal in one L1 tx and pays the relayer its tip',
     async () => {
       const { relayer, executor, waitForOperation, stop } = await startWithdrawalRelayer(
         rollupSetup,
@@ -239,7 +239,7 @@ describe('e2e_swap_on_withdraw', () => {
   );
 
   it(
-    'pays the DAI to the recovery target when the swap cannot run, from the owner recovery chunk alone',
+    'pays the DAI to the recovery target when the swap cannot run',
     async () => {
       const { aztecNode, accounts, deployL1ContractsValues } = rollupSetup.context;
       const { l1Client } = deployL1ContractsValues;
