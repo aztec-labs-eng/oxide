@@ -4,8 +4,9 @@ import { type Address, createPublicClient, http, parseAbi } from 'viem';
 
 import { type BridgeReceipt, readBridge } from '../bridge/bridge_receipt.js';
 import { type BridgeSeed, deploymentSeedSha256, parseSeed, parseSeedDocument, seedFile } from '../bridge/parse_bridge_seed.js';
+import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { address, cleanCommit, parseJson, record, requireValue, root, run, stringField } from '../lib/commands.js';
-import { type ChainIdentity, environmentChain, environmentName } from '../lib/environment.js';
+import { type ChainIdentity, environmentChain, environmentName, requireSameL2 } from '../lib/environment.js';
 import { type CatalogRef, fetchCatalogBytes, parseCatalogRef, sha256 } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import {
@@ -169,6 +170,8 @@ export const nameCoreUnit: UnitSpec<NameCoreBody> = {
   parseBody: (r, { requires }) => {
     requireDependency(requires, 'accounts', 'accounts', 'identity');
     requireDependency(requires, 'bridge', 'bridge', 'identity');
+    // A name-core published before the deposit subsidy took the executor as a constructor input has no channel.
+    if (requires.channel) requireDependency(requires, 'channel', 'channel', 'identity');
     return {
       ...r,
       owner: stringField(r.owner, 'name-core owner', address),
@@ -190,30 +193,44 @@ type Resolved = {
   accountsRef: CatalogRef;
   bridge: BridgeReceipt;
   bridgeRef: CatalogRef;
+  channel: ChannelReceipt;
+  channelRef: CatalogRef;
   seed: BridgeSeed;
   chain: ChainIdentity;
   requires: Requires;
 };
 
-export function resolveNameCore(store: Store, accountsRef: CatalogRef, bridgeRef: CatalogRef): Resolved {
+// The deposit subsidy pays only the sweeps that the channel's OperationExecutor relays, so a name-core binds a
+// channel on its bridge's L2. The executor is a constructor input: a new channel is a new subsidy.
+export function resolveNameCore(
+  store: Store,
+  accountsRef: CatalogRef,
+  bridgeRef: CatalogRef,
+  channelRef: CatalogRef,
+): Resolved {
   const accounts = readAccounts(store, accountsRef);
   const bridge = readBridge(store, bridgeRef);
+  const channel = readRecord(store, channelUnit, channelRef) as ChannelReceipt;
   const chain = environmentChain(store.environment);
   requireValue(
     accounts.l1ChainId === bridge.l1ChainId &&
       String(accounts.l1GenesisHash).toLowerCase() === bridge.l1GenesisHash.toLowerCase(),
     'accounts and bridge are on different L1 chains',
   );
+  requireSameL2(channel, bridge, 'channel is on another L2 than the bridge');
   return {
     accounts,
     accountsRef,
     bridge,
     bridgeRef,
+    channel,
+    channelRef,
     seed: parseSeed(store.fetch(bridge.seed)),
     chain,
     requires: {
       accounts: dependency('identity', accountsRef, accounts),
       bridge: dependency('identity', bridgeRef, bridge),
+      channel: dependency('identity', channelRef, channel),
     },
   };
 }
@@ -287,19 +304,20 @@ async function bridgePreflight(resolved: Resolved, seedFees: NameCoreSeed, benef
   };
 }
 
-// prepare_name_core ACCOUNTS_REF BRIDGE_REF BUCKET ENVIRONMENT NAME_CORE_ID OUTPUT_DIR
+// prepare_name_core ACCOUNTS_REF BRIDGE_REF CHANNEL_REF BUCKET ENVIRONMENT NAME_CORE_ID OUTPUT_DIR
 export async function prepareNameCore(args: string[]): Promise<void> {
-  const [accountsFile, bridgeFile, bucket, environment, id, directory, ...extra] = args;
+  const [accountsFile, bridgeFile, channelFile, bucket, environment, id, directory, ...extra] = args;
   requireValue(
-    accountsFile && bridgeFile && bucket && environment && id && directory && extra.length === 0,
-    'usage: prepare_name_core ACCOUNTS_REF BRIDGE_REF BUCKET ENVIRONMENT NAME_CORE_ID OUTPUT_DIR',
+    accountsFile && bridgeFile && channelFile && bucket && environment && id && directory && extra.length === 0,
+    'usage: prepare_name_core ACCOUNTS_REF BRIDGE_REF CHANNEL_REF BUCKET ENVIRONMENT NAME_CORE_ID OUTPUT_DIR',
   );
   parseUnitId('nameCore', id);
   const store = s3Store(bucket, environment);
   const accountsRef = parseRevisionRef(parseJson(readFileSync(accountsFile), accountsFile), environment, 'accounts').ref;
   const bridgeRef = parseRevisionRef(parseJson(readFileSync(bridgeFile), bridgeFile), environment, 'bridge').ref;
-  const resolved = resolveNameCore(store, accountsRef, bridgeRef);
-  const { accounts, bridge, seed, chain } = resolved;
+  const channelRef = parseRevisionRef(parseJson(readFileSync(channelFile), channelFile), environment, 'channel').ref;
+  const resolved = resolveNameCore(store, accountsRef, bridgeRef, channelRef);
+  const { accounts, bridge, channel, seed, chain } = resolved;
   const owner = nameOwner(environment);
   requireValue(owner.toLowerCase() === accounts.owner.toLowerCase(), 'NAME_OWNER is not the accounts owner');
   const fees = readNameCoreSeed(environment, id);
@@ -347,11 +365,11 @@ export async function prepareNameCore(args: string[]): Promise<void> {
         ? {
             depositPriceFeedAddress: seed.withdrawalPriceFeedAddress,
             depositPriceFeedCodeHash: seed.withdrawalPriceFeedCodeHash,
-            depositApproximateMinProfit: deposits.approximateMinProfit,
-            depositMaxSubsidy: deposits.max,
-            depositMinFee: deposits.minFee,
+            operationExecutorAddress: channel.executor.address,
+            operationExecutorCodeHash: channel.executor.codeHash,
+            depositTargetRelayerProfit: deposits.targetRelayerProfit,
+            depositMaxSubsidyPerOperation: deposits.maxSubsidyPerOperation,
             depositMinCreditedAmount: deposits.minCreditedAmount,
-            depositOverheadGas: deposits.overheadGas,
           }
         : {}),
     }),
@@ -371,6 +389,7 @@ export async function prepareNameCore(args: string[]): Promise<void> {
   writeJson(path.join(directory, 'name-core-selection.json'), {
     accounts: accountsRef,
     bridge: bridgeRef,
+    channel: channelRef,
     requires: resolved.requires,
     owner,
     initialBeneficiary,
@@ -382,12 +401,16 @@ export async function prepareNameCore(args: string[]): Promise<void> {
     previous: current?.ref ?? null,
     observed,
   });
-  console.log(JSON.stringify({ workspace: `${environment}__${id}`, accounts: accountsRef, bridge: bridgeRef }, null, 2));
+  console.log(
+    JSON.stringify(
+      { workspace: `${environment}__${id}`, accounts: accountsRef, bridge: bridgeRef, channel: channelRef },
+      null,
+      2,
+    ),
+  );
 }
 
-const depositConfigAbi = parseAbi([
-  'function $depositConfig() view returns (uint256, uint256, uint256, uint256, uint256)',
-]);
+const depositConfigAbi = parseAbi(['function $depositConfig() view returns (uint256, uint256, uint256)']);
 
 // publish_name_core OUTPUT_DIR BUCKET ENVIRONMENT NAME_CORE_ID
 export async function publishNameCore(args: string[]): Promise<void> {
@@ -404,6 +427,7 @@ export async function publishNameCore(args: string[]): Promise<void> {
     store,
     parseRevisionRef(selection.accounts, environment, 'accounts').ref,
     parseRevisionRef(selection.bridge, environment, 'bridge').ref,
+    parseRevisionRef(selection.channel, environment, 'channel').ref,
   );
   const fees = readNameCoreSeed(environment, id);
   requireValue(
@@ -460,6 +484,7 @@ export async function publishNameCore(args: string[]): Promise<void> {
   if (contracts.depositSubsidy) {
     linked(cast(rpc, contracts.depositSubsidy, 'PORTAL()(address)'), portal, 'deposit subsidy Portal');
     linked(cast(rpc, contracts.depositSubsidy, 'SIPA_FACTORY()(address)'), contracts.sipaFactory, 'deposit subsidy factory');
+    linked(cast(rpc, contracts.depositSubsidy, 'EXECUTOR()(address)'), resolved.channel.executor.address, 'deposit subsidy executor');
     const config = await createPublicClient({ transport: http(rpc) }).readContract({
       address: contracts.depositSubsidy.toLowerCase() as Address,
       abi: depositConfigAbi,

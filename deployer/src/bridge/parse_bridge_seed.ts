@@ -43,11 +43,9 @@ type PinnedContract = { address: string; codeHash: string };
 
 export type BridgePolicies = {
   deposits: {
-    approximateMinProfit: string;
-    max: string;
-    minFee: string;
+    targetRelayerProfit: string;
+    maxSubsidyPerOperation: string;
     minCreditedAmount: string;
-    overheadGas: string;
   };
   pricing: {
     withdrawalSubsidyStartPriceWei: string;
@@ -210,11 +208,9 @@ export function parseSeedDocument(value: unknown): BridgeSeedDocument {
     'policies must contain only deposits and pricing',
   );
   const deposits = policyFields(policies.deposits, 'policies.deposits', [
-    'approximateMinProfit',
-    'max',
-    'minFee',
+    'targetRelayerProfit',
+    'maxSubsidyPerOperation',
     'minCreditedAmount',
-    'overheadGas',
   ]);
   requireValue(
     Object.values(deposits).every(value => BigInt(value) < 2n ** 128n),
@@ -227,10 +223,6 @@ export function parseSeedDocument(value: unknown): BridgeSeedDocument {
     'maxSubsidyPerRefund',
     'subsidyPerProverClaim',
   ]);
-  requireValue(
-    BigInt(deposits.approximateMinProfit!) <= BigInt(deposits.minFee!),
-    'deposit minimum profit exceeds minimum fee',
-  );
   return {
     deployment: parseSeed(document.deployment),
     policies: { deposits: deposits as BridgePolicies['deposits'], pricing: pricing as BridgePolicies['pricing'] },

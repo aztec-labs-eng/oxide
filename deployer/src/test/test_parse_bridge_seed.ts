@@ -43,7 +43,7 @@ test('bridge deployment identity ignores policy revisions', () => {
     () =>
       parseSeedDocument({
         ...source,
-        policies: { ...source.policies, deposits: { ...source.policies.deposits, max: (2n ** 128n).toString() } },
+        policies: { ...source.policies, deposits: { ...source.policies.deposits, maxSubsidyPerOperation: (2n ** 128n).toString() } },
       }),
     /deposit policy fields must fit uint128/,
   );

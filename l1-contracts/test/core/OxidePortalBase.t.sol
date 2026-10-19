@@ -13,6 +13,8 @@ import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {Resolver} from "@periphery/Resolver.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
+import {OperationExecutor} from "@periphery/OperationExecutor.sol";
+import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {WithdrawalSubsidy} from "@periphery/WithdrawalSubsidy.sol";
 import {ProverSubsidy} from "@periphery/ProverSubsidy.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
@@ -51,6 +53,7 @@ abstract contract OxidePortalBase is Test {
   RegistrationSIPA internal registrationSIPAImplementation;
   Resolver internal resolver;
   DepositSubsidy internal depositSubsidy;
+  OperationExecutor internal operationExecutor;
   AggregatorV3Interface internal ethUsdFeed;
   WithdrawalSubsidy internal withdrawalSubsidy;
   ProverSubsidy internal proverSubsidy;
@@ -194,7 +197,10 @@ abstract contract OxidePortalBase is Test {
     vm.stopPrank();
     plainWithdrawalExecutor = new PlainWithdrawalExecutor(address(portal));
     ethUsdFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
-    depositSubsidy = new DepositSubsidy(OWNER, address(portal), ethUsdFeed, sipaFactory);
+    operationExecutor = new OperationExecutor();
+    depositSubsidy = new DepositSubsidy(
+      OWNER, address(portal), IOperationExecutor(address(operationExecutor)), ethUsdFeed, sipaFactory
+    );
     withdrawalSubsidy = new WithdrawalSubsidy(OWNER, address(portal), address(plainWithdrawalExecutor), ethUsdFeed);
     proverSubsidy = new ProverSubsidy(OWNER, address(portal));
 

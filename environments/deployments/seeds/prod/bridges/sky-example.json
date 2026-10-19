@@ -39,11 +39,9 @@
   },
   "policies": {
     "deposits": {
-      "approximateMinProfit": "PENDING_PROD_APPROXIMATE_MIN_PROFIT",
-      "max": "PENDING_PROD_DEPOSIT_MAX",
-      "minFee": "PENDING_PROD_DEPOSIT_MIN_FEE",
-      "minCreditedAmount": "PENDING_PROD_MIN_CREDITED_AMOUNT",
-      "overheadGas": "PENDING_PROD_DEPOSIT_OVERHEAD_GAS"
+      "targetRelayerProfit": "PENDING_PROD_TARGET_RELAYER_PROFIT",
+      "maxSubsidyPerOperation": "PENDING_PROD_MAX_SUBSIDY_PER_OPERATION",
+      "minCreditedAmount": "PENDING_PROD_MIN_CREDITED_AMOUNT"
     },
     "pricing": {
       "withdrawalSubsidyStartPriceWei": "PENDING_PROD_WITHDRAWAL_START_PRICE_WEI",

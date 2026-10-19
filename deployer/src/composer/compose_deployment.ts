@@ -256,6 +256,8 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
   // name-core is bound to its accounts and serves this bridge; any revision of either serves it.
   requireSatisfied(nameCore.requires.accounts, request.accounts, accounts, 'name-core is bound to other accounts');
   requireSatisfied(nameCore.requires.bridge, request.bridge, bridge, 'name-core serves another bridge');
+  if (nameCore.requires.channel)
+    requireSatisfied(nameCore.requires.channel, request.channel, channel, 'name-core is bound to another channel');
   requireValue(equalHex(nameCore.portal, bridge.portal), 'name-core SIPAs serve another Portal');
   // The operator configured its watcher from this exact name-core revision.
   requireSatisfied(operator.requires.nameCore, request.nameCore, nameCore, 'operator serves another name-core revision');

@@ -40,10 +40,9 @@ import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 const TIMEOUT = 600_000;
 const TOKEN_MINT_AMOUNT = 10n * 10n ** 18n;
 const DEPOSIT_AMOUNT = 10n ** 18n;
-// SUBSIDY_MIN_PROFIT equals the store fee — the largest value the deposit subsidy's farming gate quotes for — so the
-// profit and fee legs cancel and the subsidy is exactly the priced gas leg. The max cap and budget are generous
-// so neither binds.
-const SUBSIDY_MIN_PROFIT = 25n * 10n ** 16n;
+// SUBSIDY_PROFIT equals the store fee, so the profit and fee legs cancel and the subsidy is exactly the priced gas leg.
+// The max cap and budget are generous so neither binds.
+const SUBSIDY_PROFIT = 25n * 10n ** 16n;
 const SUBSIDY_MAX = 100n * 10n ** 18n;
 /**
  * The base fee the sweep is priced at. Anvil lowers the base fee towards zero across this suite's near-empty blocks,
@@ -100,11 +99,9 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       },
       mintAmount: TOKEN_MINT_AMOUNT,
       subsidy: {
-        approximateMinProfit: SUBSIDY_MIN_PROFIT,
-        max: SUBSIDY_MAX,
-        minFee: SUBSIDY_MIN_PROFIT,
+        targetRelayerProfit: SUBSIDY_PROFIT,
+        maxSubsidyPerOperation: SUBSIDY_MAX,
         minCreditedAmount: 0n,
-        overheadGas: 0n,
       },
       subsidyBudget: SUBSIDY_BUDGET,
     });

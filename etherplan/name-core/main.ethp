@@ -196,14 +196,27 @@ resource "external" "depositPriceFeed" {
   code_hash = var.depositPriceFeedCodeHash
 }
 
+# The channel's OperationExecutor. The subsidy pays only the sweeps that this executor relays.
+resource "external" "operationExecutor" {
+  enabled = var.depositSubsidyEnabled
+  address = var.operationExecutorAddress
+  code_hash = var.operationExecutorCodeHash
+}
+
 resource "contract" "depositSubsidy" {
   enabled = var.depositSubsidyEnabled
   artifact = "../../dist/l1_stealth_deposit/artifacts/DepositSubsidy.sol/DepositSubsidy.json"
   source = "src/periphery/DepositSubsidy.sol"
   name = "DepositSubsidy"
   salt = derive
-  args = [var.owner, externals.portal.address, externals.depositPriceFeed.address, contracts.sipaFactory.address]
-  after = [externals.portal, externals.depositPriceFeed, contracts.sipaFactory]
+  args = [
+    var.owner,
+    externals.portal.address,
+    externals.operationExecutor.address,
+    externals.depositPriceFeed.address,
+    contracts.sipaFactory.address,
+  ]
+  after = [externals.portal, externals.operationExecutor, externals.depositPriceFeed, contracts.sipaFactory]
 }
 
 resource "check" "depositSubsidyState" {
@@ -212,6 +225,7 @@ resource "check" "depositSubsidyState" {
   PORTAL = externals.portal.address
   TOKEN = externals.underlying.address
   ROLLUP_VERSION = var.rollupVersion
+  EXECUTOR = externals.operationExecutor.address
   SIPA_FACTORY = contracts.sipaFactory.address
   PRICE_FEED = externals.depositPriceFeed.address
 }
@@ -220,7 +234,7 @@ resource "call" "setDepositConfig" {
   enabled = var.depositSubsidyEnabled
   target = contracts.depositSubsidy
   method = "setDepositConfig"
-  args = [var.depositApproximateMinProfit, var.depositMaxSubsidy, var.depositMinFee, var.depositMinCreditedAmount, var.depositOverheadGas]
+  args = [var.depositTargetRelayerProfit, var.depositMaxSubsidyPerOperation, var.depositMinCreditedAmount]
   owner_only = true
   after = [contracts.depositSubsidy]
 }
@@ -229,7 +243,7 @@ resource "check" "setDepositConfigResult" {
   target = calls.setDepositConfig
   getter = "$depositConfig"
   before = var.previousDepositConfig
-  equals = [var.depositApproximateMinProfit, var.depositMaxSubsidy, var.depositMinFee, var.depositMinCreditedAmount, var.depositOverheadGas]
+  equals = [var.depositTargetRelayerProfit, var.depositMaxSubsidyPerOperation, var.depositMinCreditedAmount]
 }
 
 # Registration

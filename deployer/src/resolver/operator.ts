@@ -119,6 +119,9 @@ export function resolveOperator(store: Store, accountsRef: CatalogRef, nameCoreR
   const bridge = readRequired(store, bridgeUnit, nameCore.requires, 'bridge') as BridgeReceipt;
   const channel = readRecord(store, channelUnit, channelRef) as ChannelReceipt;
   requireSameL2(channel, bridge, 'channel is on another L2 than the name-core bridge');
+  // The name-core's deposit subsidy pays only the sweeps its channel's executor relays.
+  if (nameCore.requires.channel)
+    requireSatisfied(nameCore.requires.channel, channelRef, channel, 'name-core is bound to another channel');
   return {
     accounts,
     nameCore,

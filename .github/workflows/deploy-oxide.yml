@@ -266,7 +266,7 @@ jobs:
 
   name_core:
     name: Deploy name-core
-    needs: [bridge, accounts]
+    needs: [bridge, channel, accounts]
     uses: ./.github/workflows/names-deploy.yml
     with:
       environment: ${{ inputs.environment }}
@@ -274,6 +274,7 @@ jobs:
       unit_id: ${{ inputs.name_core_id || format('nc-{0}', inputs.unit_tag) }}
       accounts_reference: ${{ needs.accounts.outputs.ref }}
       bridge_reference: ${{ needs.bridge.outputs.ref }}
+      channel_reference: ${{ needs.channel.outputs.ref }}
 
   # The operator's data stores, edge and image need no name unit, so they provision alongside name-core.
   resolver_foundation:

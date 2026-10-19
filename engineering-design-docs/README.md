@@ -8,7 +8,8 @@ This index lists the canonical design documents. Read only the document that you
 | [l1_user_account_management.md](./l1_user_account_management.md) | L1 user accounts: NameRegistry, AccountMetadataRegistry, Resolver, RegistrationController, and NamePortal | 9KB |
 | [withdraw_and_execute.md](./withdraw_and_execute.md) | Withdrawals and refunds that commit to an L1 action run by an executor contract | 12KB |
 | [fpc_funding.md](./fpc_funding.md) | FPC fee-juice funding from flat cuts on deposits and withdrawals | 5KB |
-| [relayer.md](./relayer.md) | Relayer: the L1 operations users broadcast on L2, and how the relayer finds, prices, and executes them | 8KB |
+| [relayer.md](./relayer.md) | Relayer: the L1 operations users broadcast on L2, and how the relayer finds, prices, and executes them | 11KB |
+| [subsidy.md](./subsidy.md) | Subsidies: the relayer transaction they pay for, and why liveness and no farming hold | 5KB |
 | [multi_token_enclave.md](./multi_token_enclave.md) | **NOT IMPLEMENTED.** One enclave image and one TEE registry for every Oxide token | 16KB |
 | [trust_model.md](./trust_model.md) | The trust boundary between attacker-controlled and trusted execution | 2KB |
 | [resolver_gateway.md](./resolver_gateway.md) | Resolver gateway: the versioned gateway deployment, the live alias and the native bb backend | 4KB |

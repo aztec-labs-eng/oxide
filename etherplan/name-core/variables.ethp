@@ -121,17 +121,22 @@ variable "depositPriceFeedCodeHash" {
   default = null
 }
 
-variable "depositApproximateMinProfit" {
+variable "operationExecutorAddress" {
+  type = address
+  default = null
+}
+
+variable "operationExecutorCodeHash" {
+  type = bytes32
+  default = null
+}
+
+variable "depositTargetRelayerProfit" {
   type = string
   default = "0"
 }
 
-variable "depositMaxSubsidy" {
-  type = string
-  default = "0"
-}
-
-variable "depositMinFee" {
+variable "depositMaxSubsidyPerOperation" {
   type = string
   default = "0"
 }
@@ -141,12 +146,7 @@ variable "depositMinCreditedAmount" {
   default = "0"
 }
 
-variable "depositOverheadGas" {
-  type = string
-  default = "0"
-}
-
 variable "previousDepositConfig" {
   type = list(string)
-  default = ["0", "0", "0", "0", "0"]
+  default = ["0", "0", "0"]
 }

@@ -59,7 +59,7 @@ A record names the records it was built on. Those are its links.
 | Channel | L2 rollup version, L1 executor, L2 broadcaster | None |
 | Fleet | Its bridge | Bridge: any revision, fixed |
 | Accounts | Owner and domain owner | None |
-| Name-core | Its accounts, first fee beneficiary | Accounts: any revision, fixed. Bridge: any revision |
+| Name-core | Its accounts, first fee beneficiary | Accounts: any revision, fixed. Bridge and channel: any revision |
 | Resolver operator | Its accounts, operator address | Accounts: any revision, fixed. Name-core: exact. Bridge and channel: any revision |
 | Relayer | L1 chain, L2 rollup version | None |
 | Deployment | Its bridge, and its channel once added | Exact revision of every unit it groups |

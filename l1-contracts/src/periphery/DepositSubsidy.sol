@@ -9,28 +9,46 @@ import {IERC20Metadata} from "@oz/token/ERC20/extensions/IERC20Metadata.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@oz/utils/math/Math.sol";
 import {ISIPA} from "./interfaces/ISIPA.sol";
+import {IOperationExecutor} from "./interfaces/IOperationExecutor.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {USDC, USDT} from "./ThreePoolLib.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
 contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
   using SafeERC20 for IERC20;
 
   // solhint-disable oxide/no-comments
   struct Config {
-    // Relayer profit on top of the priced gas, in token units. Must not be more than minFee.
-    uint128 approximateMinProfit;
+    // Relayer profit on top of the priced gas, in token units.
+    uint128 targetRelayerProfit;
     // Maximum subsidy for one sweep, in token units.
-    uint128 max;
-    // Minimum SIPA fee for a sweep to get a subsidy, in token units.
-    uint128 minFee;
+    uint128 maxSubsidyPerOperation;
     // Minimum amount the portal credits on L2 for a sweep to get a subsidy, in token units.
     uint128 minCreditedAmount;
-    // Gas added to each subsidized sweep for the costs that the meter does not see.
-    uint128 overheadGas;
+  }
+
+  // What the subsidy reads during one call. _pricedGas prices the call from it.
+  struct Meter {
+    // Gas left when the call starts.
+    uint256 startGas;
+    // Gas that the call used from its start to the end of the sweep, the eligibility check and, for an eligible sweep,
+    // the price feed read.
+    uint256 frameGas;
+    // The call deployed the SIPA, so the ceiling includes SWEEP_GAS_DEPLOY_ALLOWANCE.
+    bool deployed;
+    // The call is a relayer transaction: a code-free EOA sent the sweep through EXECUTOR, with the payout in TOKEN.
+    // The subsidy pays only a relayer transaction, for all of its gas.
+    bool relayerTransaction;
+    // The executor held no TOKEN before the sweep. This selects the refund of the executor's TOKEN balance.
+    bool executorStartedEmpty;
+    // Gas that the executor used before it called the subsidy.
+    uint256 executorHeadGas;
+    // Gas of the calldata of this call. The transaction carries this calldata inside the executor call.
+    uint256 calldataGas;
   }
   // solhint-enable oxide/no-comments
 
@@ -38,6 +56,8 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
   IERC20 public immutable TOKEN;
   uint8 public immutable TOKEN_DECIMALS;
   uint256 public immutable ROLLUP_VERSION;
+
+  IOperationExecutor public immutable EXECUTOR;
 
   SIPAFactory public immutable SIPA_FACTORY;
 
@@ -47,29 +67,52 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
 
   uint8 internal constant MAX_FEED_DECIMALS = 77;
 
-  uint256 public constant REFUND_ALLOWANCE = 60_000;
-
-  uint256 public constant SWEEP_GAS_DEPOSIT_CEILING = 202_000;
+  uint256 public constant SWEEP_GAS_DEPOSIT_CEILING = 212_000;
   uint256 public constant SWEEP_GAS_REGISTRATION_CEILING = 740_000;
   uint256 public constant SWEEP_GAS_METADATA_UPDATE_CEILING = 600_000;
 
-  uint256 public constant SWEEP_GAS_SWAP_USDC_HOP = 126_000;
-  uint256 public constant SWEEP_GAS_SWAP_USDT_HOP = 129_000;
+  uint256 public constant SWEEP_GAS_SWAP_USDC_HOP = 132_000;
+  uint256 public constant SWEEP_GAS_SWAP_USDT_HOP = 136_000;
 
-  uint256 public constant SWEEP_GAS_DEPLOY_ALLOWANCE = 66_000;
+  uint256 public constant SWEEP_GAS_DEPLOY_ALLOWANCE = 77_000;
+
+  // solhint-disable oxide/no-comments
+  // Gas of a relayer transaction that no meter reads.
+  // The base gas of every transaction.
+  uint256 public constant TX_INTRINSIC_GAS = 21_000;
+  // The executor's entry, the executor's calldata outside the sweep call, the call to the subsidy, the subsidy's
+  // pricing and payment after frameGas, and the executor's payout to the relayer. DepositSubsidy.executorPath.t.sol
+  // calibrates it against relayer transactions to a relayer that already holds TOKEN.
+  uint256 public constant EXECUTOR_PATH_GAS = 32_500;
+  // The executor's payout to a relayer that holds no TOKEN writes a new balance (20,000 gas) instead of changing one
+  // (2,900 gas). EXECUTOR_PATH_GAS does not include this difference.
+  uint256 public constant FRESH_BALANCE_GAS = 17_100;
+
+  // EIP-3529 gas refunds for one storage slot. The EVM gives them back at the end of the transaction, and no contract
+  // can read them, so the subsidy subtracts them from the gas that it measures. See "Gas refunds" in README.md.
+  // A slot that held a value at the start of the transaction is zero at the end.
+  uint256 public constant CLEARED_SLOT_REFUND = 4800;
+  // A slot that was zero at the start of the transaction gets a value and goes back to zero: 20,000 - 100.
+  uint256 public constant RESTORED_ZERO_SLOT_REFUND = 19_900;
+  // A slot that held a value at the start of the transaction changes and goes back to that value: 5,000 - 2,100 - 100.
+  uint256 public constant RESTORED_SLOT_REFUND = 2800;
+  // solhint-enable oxide/no-comments
 
   Config public $depositConfig;
 
-  event DepositConfigSet(
-    uint128 approximateMinProfit, uint128 max, uint128 minFee, uint128 minCreditedAmount, uint128 overheadGas
-  );
+  event DepositConfigSet(uint128 targetRelayerProfit, uint128 maxSubsidyPerOperation, uint128 minCreditedAmount);
 
-  constructor(address _owner, address _portal, AggregatorV3Interface _priceFeed, SIPAFactory _sipaFactory)
-    Ownable(_owner)
-  {
+  constructor(
+    address _owner,
+    address _portal,
+    IOperationExecutor _executor,
+    AggregatorV3Interface _priceFeed,
+    SIPAFactory _sipaFactory
+  ) Ownable(_owner) {
     require(address(_priceFeed).code.length > 0, Errors.DepositSubsidy__FeedWithoutCode());
 
     PORTAL = _portal;
+    EXECUTOR = _executor;
     SIPA_FACTORY = _sipaFactory;
     IERC20 token = IOxidePortal(_portal).UNDERLYING();
     TOKEN = token;
@@ -78,25 +121,16 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     PRICE_FEED = _priceFeed;
   }
 
-  function setDepositConfig(
-    uint128 _approximateMinProfit,
-    uint128 _max,
-    uint128 _minFee,
-    uint128 _minCreditedAmount,
-    uint128 _overheadGas
-  ) external onlyOwner {
-    require(
-      _approximateMinProfit <= _minFee, Errors.DepositSubsidy__ProfitAboveFeeFloor(_approximateMinProfit, _minFee)
-    );
-
+  function setDepositConfig(uint128 _targetRelayerProfit, uint128 _maxSubsidyPerOperation, uint128 _minCreditedAmount)
+    external
+    onlyOwner
+  {
     $depositConfig = Config({
-      approximateMinProfit: _approximateMinProfit,
-      max: _max,
-      minFee: _minFee,
-      minCreditedAmount: _minCreditedAmount,
-      overheadGas: _overheadGas
+      targetRelayerProfit: _targetRelayerProfit,
+      maxSubsidyPerOperation: _maxSubsidyPerOperation,
+      minCreditedAmount: _minCreditedAmount
     });
-    emit DepositConfigSet(_approximateMinProfit, _max, _minFee, _minCreditedAmount, _overheadGas);
+    emit DepositConfigSet(_targetRelayerProfit, _maxSubsidyPerOperation, _minCreditedAmount);
   }
 
   function deployAndSweepForSubsidy(
@@ -108,10 +142,10 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     bytes calldata _intentData,
     bytes calldata _proofs
   ) external nonReentrant returns (uint256 subsidy) {
-    uint256 startGas = gasleft();
-    (address sipa, bool deployed) =
-      _deploySIPAIfAbsent(_intent, keccak256(_intentData), _recoveryCommitment, _resweepable);
-    subsidy = _sweepForSubsidy(ISIPA(sipa), _token, _relayer, _intentData, _proofs, startGas, deployed);
+    Meter memory meter = _openMeter(gasleft(), _relayer);
+    address sipa;
+    (sipa, meter.deployed) = _deploySIPAIfAbsent(_intent, keccak256(_intentData), _recoveryCommitment, _resweepable);
+    subsidy = _sweepForSubsidy(ISIPA(sipa), _token, _relayer, _intentData, _proofs, meter);
   }
 
   function sweepForSubsidy(
@@ -121,8 +155,23 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     bytes calldata _intentData,
     bytes calldata _proofs
   ) external nonReentrant returns (uint256 subsidy) {
-    uint256 startGas = gasleft();
-    subsidy = _sweepForSubsidy(_sipa, _token, _relayer, _intentData, _proofs, startGas, false);
+    Meter memory meter = _openMeter(gasleft(), _relayer);
+    subsidy = _sweepForSubsidy(_sipa, _token, _relayer, _intentData, _proofs, meter);
+  }
+
+  function _openMeter(uint256 _startGas, address _relayer) internal view returns (Meter memory meter) {
+    meter.startGas = _startGas;
+    if (msg.sender != address(EXECUTOR) || _relayer != address(EXECUTOR)) {
+      return meter;
+    }
+    IOperationExecutor.ExecutionContext memory context = EXECUTOR.executionContext();
+    if (!context.direct || address(context.payoutToken) != address(TOKEN)) {
+      return meter;
+    }
+    meter.relayerTransaction = true;
+    meter.executorStartedEmpty = context.startedEmpty;
+    meter.executorHeadGas = context.headGas;
+    meter.calldataGas = _calldataGas();
   }
 
   function _sweepForSubsidy(
@@ -131,8 +180,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     address _relayer,
     bytes calldata _intentData,
     bytes calldata _proofs,
-    uint256 _startGas,
-    bool _deployed
+    Meter memory _meter
   ) internal returns (uint256 subsidy) {
     SIPABase.Intent intent = SIPA_FACTORY.sipaIntentOf(address(_sipa));
     require(intent != SIPABase.Intent.None, Errors.DepositSubsidy__NotASIPA(address(_sipa)));
@@ -140,10 +188,13 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
 
     uint256 fee = _sipa.depositFee();
     uint256 credited = _sweepAndMeasureCredit(_sipa, _token, _relayer, _intentData, _proofs);
-    uint256 sweepGas = credited >= $depositConfig.minCreditedAmount
-      ? _pricedSweepGas(intent, _token, _deployed, _startGas - gasleft())
-      : 0;
-    subsidy = quoteSubsidy(fee, sweepGas);
+    bool eligible =
+      credited >= $depositConfig.minCreditedAmount && _meter.relayerTransaction
+      && _sweepGasCeilingFor(intent, _token, _meter.deployed) != 0;
+    uint256 tokenWeiPerEth = eligible ? _tokenWeiPerEth() : 0;
+    _meter.frameGas = _meter.startGas - gasleft();
+    uint256 pricedGas = eligible ? _pricedGas(intent, _token, _meter) : 0;
+    subsidy = _quoteSubsidy(fee, pricedGas, tokenWeiPerEth);
 
     if (subsidy > 0) {
       TOKEN.safeTransfer(_relayer, subsidy);
@@ -180,16 +231,41 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     return portalAfter > portalBefore ? portalAfter - portalBefore : 0;
   }
 
-  function _pricedSweepGas(SIPABase.Intent _intent, address _token, bool _deployed, uint256 _measured)
-    internal
-    view
-    returns (uint256)
-  {
-    uint256 ceiling = _sweepGasCeilingFor(_intent, _token, _deployed);
-    if (ceiling == 0) {
+  function _pricedGas(SIPABase.Intent _intent, address _token, Meter memory _meter) internal view returns (uint256) {
+    uint256 ceiling = _sweepGasCeilingFor(_intent, _token, _meter.deployed);
+    if (!_meter.relayerTransaction || ceiling == 0) {
       return 0;
     }
-    return Math.min(_measured - Math.min(REFUND_ALLOWANCE, _measured / 5), ceiling) + $depositConfig.overheadGas;
+    // solhint-disable-next-line oxide/no-comments
+    // A relayer transaction is paid its whole gas, so add the gas outside this call.
+    uint256 gross = _meter.frameGas + TX_INTRINSIC_GAS + _meter.calldataGas + _meter.executorHeadGas + EXECUTOR_PATH_GAS;
+    if (TOKEN.balanceOf(tx.origin) == 0) {
+      // solhint-disable-next-line oxide/no-comments
+      // The payout writes a new balance for a relayer with no TOKEN, outside the sweep, so the ceiling grows too.
+      gross += FRESH_BALANCE_GAS;
+      ceiling += FRESH_BALANCE_GAS;
+    }
+    // solhint-disable-next-line oxide/no-comments
+    // The refunds of the sweep, and of the executor's TOKEN balance, which pays the fee and the subsidy out.
+    uint256 refund =
+      _sweepRefund(_token) + (_meter.executorStartedEmpty ? RESTORED_ZERO_SLOT_REFUND : RESTORED_SLOT_REFUND);
+    // solhint-disable-next-line oxide/no-comments
+    // The EVM gives back at most one fifth of the gas that the transaction used.
+    refund = Math.min(refund, gross / 5);
+    return Math.min(gross - refund, ceiling);
+  }
+
+  function _sweepRefund(address _token) internal view returns (uint256 refund) {
+    // solhint-disable oxide/no-comments
+    // The SIPA's TOKEN balance: cleared if the SIPA held TOKEN, or zero again if the swap brought TOKEN in.
+    // The SIPA's allowance to the portal, which the portal spends in full.
+    // solhint-enable oxide/no-comments
+    refund = (_token == address(TOKEN) ? CLEARED_SLOT_REFUND : RESTORED_ZERO_SLOT_REFUND) + RESTORED_ZERO_SLOT_REFUND;
+    if (_token != address(TOKEN)) {
+      // solhint-disable-next-line oxide/no-comments
+      // The SIPA's balance of the swapped token is cleared, and the 3pool spends the SIPA's allowance in full.
+      refund += CLEARED_SLOT_REFUND + RESTORED_ZERO_SLOT_REFUND + RESTORED_ZERO_SLOT_REFUND;
+    }
   }
 
   function _sweepGasCeilingFor(SIPABase.Intent _intent, address _token, bool _deployed)
@@ -216,23 +292,51 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     return 0;
   }
 
-  function quoteSubsidy(uint256 _fee, uint256 _sweepGas) public view returns (uint256) {
+  function _calldataGas() internal pure returns (uint256) {
+    uint256 size = msg.data.length;
+    uint256 nonZero;
+    assembly ("memory-safe") {
+      let lowBits := 0x0101010101010101010101010101010101010101010101010101010101010101
+      for { let offset := 0 } lt(offset, size) { offset := add(offset, 32) } {
+        let word := calldataload(offset)
+        word := or(word, shr(4, word))
+        word := or(word, shr(2, word))
+        word := or(word, shr(1, word))
+        nonZero := add(nonZero, shr(248, mul(and(word, lowBits), lowBits)))
+      }
+    }
+    return nonZero * 16 + (size - nonZero) * 4;
+  }
+
+  function quoteSubsidy(uint256 _fee, uint256 _reimbursableGas) public view returns (uint256) {
+    if (_reimbursableGas == 0) {
+      return 0;
+    }
+    return _quoteSubsidy(_fee, _reimbursableGas, _tokenWeiPerEth());
+  }
+
+  function _quoteSubsidy(uint256 _fee, uint256 _reimbursableGas, uint256 _tokenPerEth) internal view returns (uint256) {
     Config memory cfg = $depositConfig;
 
-    if (_sweepGas == 0 || _fee < cfg.minFee) {
+    if (_reimbursableGas == 0) {
       return 0;
     }
 
-    uint256 gasPrice = Math.min(tx.gasprice, block.basefee);
+    uint256 gasPrice = Math.min(tx.gasprice, block.basefee + OxideConstants.MAX_PRIORITY_FEE_WEI);
 
-    uint256 depositGasCostUsd = Math.mulDiv(_sweepGas * gasPrice, _tokenWeiPerEth(), 1e18);
+    uint256 gasCost = Math.mulDiv(_reimbursableGas * gasPrice, _tokenPerEth, 1e18);
 
-    uint256 minRelayerPayout = depositGasCostUsd + cfg.approximateMinProfit;
-    if (minRelayerPayout <= _fee) {
+    // solhint-disable oxide/no-comments
+    // The fee caps the profit, so a farmer who relays their own sweep gains nothing. One targetRelayerProfit
+    // applies to every SIPA implementation, and each implementation has its own DEPOSIT_FEE. Thus the cap is
+    // here, for each sweep, and not in setDepositConfig.
+    // solhint-enable oxide/no-comments
+    uint256 targetPayout = gasCost + Math.min(cfg.targetRelayerProfit, _fee);
+    if (targetPayout <= _fee) {
       return 0;
     }
 
-    uint256 subsidy = Math.min(minRelayerPayout - _fee, cfg.max);
+    uint256 subsidy = Math.min(targetPayout - _fee, cfg.maxSubsidyPerOperation);
     return Math.min(subsidy, TOKEN.balanceOf(address(this)));
   }
 

@@ -32,7 +32,7 @@ deploy() {
 code() { cast codehash "$1" --rpc-url "$ETH_RPC_URL"; }
 call() { cast call "$1" "$2" "${@:3}" --rpc-url "$ETH_RPC_URL"; }
 say() { printf '\n=== %s\n' "$*"; }
-token=$(deploy MockToken); registry=$(deploy MockRegistry); feed=$(deploy MockFeed)
+token=$(deploy MockToken); registry=$(deploy MockRegistry); feed=$(deploy MockFeed); executor=$(deploy MockExecutor)
 portalA=$(deploy MockPortal "$token" 7); portalB=$(deploy MockPortal "$token" 7)
 fpcA=0x000000000000000000000000000000000000f0a1; fpcB=0x000000000000000000000000000000000000f0b2
 
@@ -84,18 +84,18 @@ $( [[ $add == true ]] && echo "bridgeBeneficiary = \"$2\"" )
 depositSubsidyEnabled = true
 depositPriceFeedAddress = "$feed"
 depositPriceFeedCodeHash = "$(code "$feed")"
-depositApproximateMinProfit = "1"
-depositMaxSubsidy = "$4"
-depositMinFee = "2"
+operationExecutorAddress = "$executor"
+operationExecutorCodeHash = "$(code "$executor")"
+depositTargetRelayerProfit = "1"
+depositMaxSubsidyPerOperation = "$4"
 depositMinCreditedAmount = "3"
-depositOverheadGas = "4"
 VARS
 }
 record_calls() {
   local subsidy; subsidy=$(outputs name-core depositSubsidy)
   jq -n --arg controller "$(call "$nameRegistry" 'registrationController()(address)' | tr A-F a-f)" \
     --arg resolver "$(call "$nameRegistry" 'resolver()(address)' | tr A-F a-f)" \
-    --argjson config "$(call "$subsidy" '$depositConfig()(uint128,uint128,uint128,uint128,uint128)' | awk '{print $1}' | jq -R . | jq -sc .)" \
+    --argjson config "$(call "$subsidy" '$depositConfig()(uint128,uint128,uint128)' | awk '{print $1}' | jq -R . | jq -sc .)" \
     '{setRegistrationController: $controller, setResolver: $resolver, setDepositConfig: $config}' > "$OUT/calls.json"
 }
 record_factory() { # the factory generation and what the current receipt would record it blessed
@@ -155,7 +155,7 @@ check "$(call "$controller2" 'isBeneficiary(address)(bool)' "$fpcB")" true 'new 
 
 say name-core: deposit policy change on the same subsidy
 core_vars "$portalB" "$fpcB" 600000 200; apply_core "$portalB"
-check "$(call "$(outputs name-core depositSubsidy)" '$depositConfig()(uint128,uint128,uint128,uint128,uint128)' | sed -n 2p | awk '{print $1}')" 200 'deposit config updated in place'
+check "$(call "$(outputs name-core depositSubsidy)" '$depositConfig()(uint128,uint128,uint128)' | sed -n 2p | awk '{print $1}')" 200 'deposit config updated in place'
 
 say name-core: a registration SIPA fee change on the same bridge moves the SIPAFactory
 oldFactory=$(outputs name-core sipaFactory); oldRegistrationController=$(outputs name-core registrationController)

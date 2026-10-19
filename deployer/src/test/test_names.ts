@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { publishRevision, requireAnchor } from '../lib/unit_record.js';
 import { type AccountsBody, accountsUnit } from '../names/accounts.js';
 import { namesPlanInputs, requirePermanentAccountsContracts, reviewNamesPlan } from '../names/common.js';
-import { nameCoreUnit, parseNameCoreSeedDocument } from '../names/name_core.js';
+import { nameCoreUnit, parseNameCoreSeedDocument, resolveNameCore } from '../names/name_core.js';
 import { operatorUnit, resolveOperator } from '../resolver/operator.js';
 import { channelUnit } from '../channel/channel_record.js';
 import { addBridge, addChannel, chain, channelCandidate, dependsOn, hex, memoryStore, portal } from './fixtures.js';
@@ -44,7 +44,11 @@ function units() {
   const channelRef = addChannel(store, 'chn-v1');
   const nameCoreCandidate = (accounts = accountsRef, bridgeRef = bridge.ref, values: Json = {}) => ({
     stage: 'deployed',
-    requires: { accounts: dependsOn(store, 'identity', accounts), bridge: dependsOn(store, 'identity', bridgeRef) },
+    requires: {
+      accounts: dependsOn(store, 'identity', accounts),
+      bridge: dependsOn(store, 'identity', bridgeRef),
+      channel: dependsOn(store, 'identity', channelRef),
+    },
     owner,
     initialBeneficiary: hex('b', 40),
     seed: fees,
@@ -154,6 +158,24 @@ test('an operator stays on its accounts and operator address, and follows name-c
   assert.throws(() => resolveOperator(f.store, f.accountsRef, f.nameCoreRef, otherL2), /channel is on another L2/);
 });
 
+test('name-core binds a channel on its bridge L2, and the operator serves that channel', () => {
+  const f = units();
+  const resolved = resolveNameCore(f.store, f.accountsRef, f.bridge.ref, f.channelRef);
+  assert.equal(resolved.requires.channel?.id, 'chn-v1');
+  assert.equal(resolved.requires.channel?.pin, 'identity');
+  assert.equal(resolved.channel.executor.address, hex('B', 40));
+  const otherL2 = addChannel(f.store, 'chn-v2', { rollupVersion: '7', rollup: hex('3', 40) });
+  assert.throws(
+    () => resolveNameCore(f.store, f.accountsRef, f.bridge.ref, otherL2),
+    /channel is on another L2 than the bridge/,
+  );
+  const sameL2 = addChannel(f.store, 'chn-v3');
+  assert.throws(
+    () => resolveOperator(f.store, f.accountsRef, f.nameCoreRef, sameL2),
+    /name-core is bound to another channel/,
+  );
+});
+
 test('a channel ID stays on one L2', () => {
   const f = units();
   assert.throws(
@@ -184,7 +206,7 @@ test('a repoint call starts from the value the current receipt recorded, and not
     const recorded = path.join(directory, 'calls.json');
     const out = path.join(directory, 'previous.ethpvars');
     const resolver = (hex('0', 39) + '5').toLowerCase();
-    writeFileSync(recorded, JSON.stringify({ setResolver: resolver, setDepositConfig: ['1', '2', '3', '4', '5'] }));
+    writeFileSync(recorded, JSON.stringify({ setResolver: resolver, setDepositConfig: ['1', '2', '3'] }));
     namesPlanInputs(['name-core', planFile(directory, [repoint(resolver)]), recorded, out]);
     assert.equal(readFileSync(out, 'utf8'), `previousResolver = "${resolver}"\n`);
     // Each case below is a separate release, so none starts from the values an earlier pass found.
@@ -195,15 +217,15 @@ test('a repoint call starts from the value the current receipt recorded, and not
       id: 'call:setDepositConfig',
       action: 'conflict',
       address: hex('A', 40),
-      observation: { bindingChecks: [{ observed: 'other', actual: ['1', '2', '3', '4', '5'] }] },
+      observation: { bindingChecks: [{ observed: 'other', actual: ['1', '2', '3'] }] },
     };
     namesPlanInputs(['name-core', planFile(directory, [config]), recorded, out]);
-    assert.equal(readFileSync(out, 'utf8'), 'previousDepositConfig = ["1","2","3","4","5"]\n');
+    assert.equal(readFileSync(out, 'utf8'), 'previousDepositConfig = ["1","2","3"]\n');
     // A later pass over the same release keeps what the earlier one found.
     namesPlanInputs(['name-core', planFile(directory, [repoint(resolver)]), recorded, out]);
     assert.equal(
       readFileSync(out, 'utf8'),
-      `previousDepositConfig = ["1","2","3","4","5"]\npreviousResolver = "${resolver}"\n`,
+      `previousDepositConfig = ["1","2","3"]\npreviousResolver = "${resolver}"\n`,
     );
     fresh();
 

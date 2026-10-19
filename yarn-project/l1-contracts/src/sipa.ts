@@ -24,9 +24,9 @@ export function encodeSweep(args: SweepArgs): Hex {
 }
 
 /**
- * `DepositSubsidy.sweepForSubsidy(sipa, ...)` calldata: the same sweep, driven by the deposit subsidy so it is
- * clocked and paid for the gas it burns. A bare `encodeSweep` still bridges the deposit; it just earns nothing on
- * top of the fee.
+ * `DepositSubsidy.sweepForSubsidy(sipa, ...)` calldata: the same sweep, driven by the deposit subsidy. The subsidy
+ * pays for the gas of the sweep when a code-free EOA sends it through the bound executor. A bare `encodeSweep` still
+ * bridges the deposit; it just earns nothing on top of the fee.
  */
 export function encodeSweepForSubsidy(sipa: Address, args: SweepArgs): Hex {
   return encodeFunctionData({
