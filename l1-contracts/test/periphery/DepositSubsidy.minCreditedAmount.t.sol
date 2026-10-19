@@ -171,12 +171,6 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
   }
 }
 
-contract DecimalMintableToken is MintableToken {
-  function decimals() external pure returns (uint8) {
-    return 18;
-  }
-}
-
 contract EscrowPortal {
   IERC20 public immutable UNDERLYING;
   uint256 public immutable ROLLUP_VERSION;
@@ -215,7 +209,7 @@ contract DepositSubsidyMinCreditedAmountUsdcTest is Test {
   function setUp() public {
     vm.chainId(1);
     MockCurve3Pool threePool = StablecoinMocks.install();
-    vm.etch(address(DAI), address(new DecimalMintableToken()).code);
+    vm.etch(address(DAI), address(new MintableToken("Dai Stablecoin", "DAI", 18)).code);
     threePool.setRate(address(DAI), 1e30);
     MintableToken(address(DAI)).mint(address(THREE_POOL), 1_000_000e18);
 
