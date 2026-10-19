@@ -1,5 +1,3 @@
-// TS surface of the disposable swap-on-withdraw feature: everything the clients and tests need lives in this one
-// purgeable file (plus the gen_abis / artifacts entries and the one-line index export).
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { encodeExecutorRelayerPayload } from '@oxide/oxide-lib/executor.js';

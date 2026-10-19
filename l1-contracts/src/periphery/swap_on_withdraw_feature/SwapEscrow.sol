@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// TODO(OX-1991): Remove this escrow and its factory when old swap escrows no longer need recovery.
 pragma solidity >=0.8.27;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
