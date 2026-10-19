@@ -29,6 +29,7 @@ export function buildL1NameRegistrationContracts(args: string[]): void {
       'src/periphery/RegistrationController.sol',
       'src/periphery/RegistrationSIPA.sol',
       'src/periphery/UpdateMetadataSIPA.sol',
+      'src/periphery/UserOpSIPA.sol',
     ],
     l1,
   );

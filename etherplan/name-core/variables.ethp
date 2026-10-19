@@ -99,6 +99,10 @@ variable "previousUpdateMetadataSIPA" {
   type = address
   default = "0x0000000000000000000000000000000000000000"
 }
+variable "previousUserOpSIPA" {
+  type = address
+  default = "0x0000000000000000000000000000000000000000"
+}
 variable "rollupVersion" {
   type = string
   description = "The forwarding table's rollup version; every row's Portal is on it."
