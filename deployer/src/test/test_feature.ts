@@ -19,10 +19,10 @@ import {
 } from '../composer/compose_deployment.js';
 import { SpecResolver, compileSpec } from '../feature/etherplan_spec.js';
 import { type FeaturePins, computeFeaturePins, requireFeaturePlanMatchesPins } from '../feature/feature_pins.js';
-import { featureUnit, verifiedContracts } from '../feature/feature_record.js';
+import { featureBridgeRole, featureUnit, requireFeatureAnchor, verifiedContracts } from '../feature/feature_record.js';
 import { declaredVariables, featureProjectDirectory, parseFeatureSeed, pinVariable } from '../feature/feature_seed.js';
 import { root, run } from '../lib/commands.js';
-import { planRevision, readCurrent, requireAnchor } from '../lib/unit_record.js';
+import { dependency, planRevision, readCurrent, requireAnchor } from '../lib/unit_record.js';
 import { fleetUnit } from '../tee/fleet_record.js';
 import {
   addBridge,
@@ -34,6 +34,7 @@ import {
   hostRelease,
   l2,
   memoryStore,
+  onChain,
   testBridgeFactory,
 } from './fixtures.js';
 
@@ -134,6 +135,28 @@ test('a feature ID stays on its project, its L2 and the bridges it binds', () =>
     () => store.addRecord(featureUnit, 'fea-sky-v2', featureCandidate(store, 'fea-sky-v2', bridges, { requires: {} })),
     /exactly the bridges its seed binds/,
   );
+});
+
+test('preparation refuses a change to a fixed feature value before anything deploys', () => {
+  const store = memoryStore();
+  const susds = addBridge(store, 'brg-susds-v1');
+  const other = addBridge(store, 'brg-susds-v2');
+  addFeature(store, 'fea-sky-v1', { sUsds: { id: 'brg-susds-v1', ref: susds.ref } });
+  const anchor = { project: 'sky', ...onChain };
+  const binding = (ref: typeof susds.ref) => ({
+    [featureBridgeRole('sUsds')]: dependency('identity', ref, store.read(ref.path) as never),
+  });
+  requireFeatureAnchor(store, 'fea-sky-v1', anchor, binding(susds.ref));
+  assert.throws(
+    () => requireFeatureAnchor(store, 'fea-sky-v1', anchor, binding(other.ref)),
+    /bridge:sUsds is fixed for fea-sky-v1/,
+  );
+  assert.throws(
+    () => requireFeatureAnchor(store, 'fea-sky-v1', { ...anchor, project: 'swap' }, binding(susds.ref)),
+    /project is fixed for fea-sky-v1/,
+  );
+  // A feature ID without a revision has nothing to keep.
+  requireFeatureAnchor(store, 'fea-sky-v2', anchor, binding(other.ref));
 });
 
 test('a verified feature plan reuses every resource and proves every contract', () => {

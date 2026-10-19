@@ -8,7 +8,8 @@ import { deployEnvironment } from '../lib/environment.js';
 import { registryL2 } from '../lib/l2.js';
 import { bucketPattern } from '../lib/release_schema.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
-import { readCurrent, s3Store } from '../lib/unit_record.js';
+import { type Requires, dependency, readCurrent, s3Store } from '../lib/unit_record.js';
+import { featureBridgeRole, requireFeatureAnchor } from './feature_record.js';
 import { declaredVariables, featureSeedFile, parseFeatureSeed, requireFeatureProject } from './feature_seed.js';
 
 // prepare_feature_inputs FEATURE_ID OUT_DIR RELEASES_BUCKET: writes the feature's Etherplan variables
@@ -43,6 +44,7 @@ export function prepareFeatureInputs(args: string[]): void {
     ['rollup', l2.rollup],
   ];
   const bridges: Record<string, { id: string; ref: unknown; portal: string }> = {};
+  const requires: Requires = {};
   for (const [role, bridgeId] of Object.entries(seed.bridges)) {
     const current = readCurrent(store, bridgeUnit, bridgeId);
     requireValue(current, `bridge ${bridgeId} has no revision; deploy it before feature ${featureId}`);
@@ -60,7 +62,22 @@ export function prepareFeatureInputs(args: string[]): void {
       [`${role}FpcFunder`, bridge.fpcFunder],
     );
     bridges[role] = { id: bridgeId, ref: current.ref, portal: bridge.portal };
+    requires[featureBridgeRole(role)] = dependency('identity', current.ref, bridge);
   }
+  // A feature ID keeps its project, its L2 and its bridges for life. Check before anything deploys, so a changed seed
+  // stops here and not after apply has sent transactions.
+  requireFeatureAnchor(
+    store,
+    featureId,
+    {
+      project: seed.project,
+      l1ChainId: chain.chainId,
+      l1GenesisHash: chain.genesisHash,
+      rollupVersion: seed.rollupVersion,
+      rollup: l2.rollup,
+    },
+    requires,
+  );
   // The deployer writes what the project declares; every seed variable must be declared.
   const undeclared = Object.keys(seed.variables).filter(name => !declared.has(name));
   requireValue(undeclared.length === 0, `feature project ${seed.project} declares no ${undeclared.join(', ')}`);
