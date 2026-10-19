@@ -28,7 +28,7 @@ contract AccountMetadataRegistry {
     K1Point publicKey;
     bytes32 l2Address;
     string url;
-    address forwardingTable;
+    address oxidePortal;
   }
 
   INameRegistry public immutable NAME_REGISTRY;
@@ -93,7 +93,7 @@ contract AccountMetadataRegistry {
 
   function setResolverOperator(ResolverOperator calldata entry) external {
     if (bytes(entry.url).length == 0) revert Errors.AccountMetadataRegistry__EmptyResolverOperatorURL();
-    if (entry.forwardingTable == address(0)) revert Errors.AccountMetadataRegistry__EmptyForwardingTable();
+    if (entry.oxidePortal == address(0)) revert Errors.AccountMetadataRegistry__EmptyOxidePortal();
     if (entry.l2Address == bytes32(0)) revert Errors.AccountMetadataRegistry__EmptyResolverOperatorL2Address();
     _isValidPublicKey(entry.publicKey);
 

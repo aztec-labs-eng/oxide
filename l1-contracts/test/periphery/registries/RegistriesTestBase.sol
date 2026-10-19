@@ -186,7 +186,7 @@ abstract contract RegistriesTestBase is Test {
       AccountMetadataRegistry.K1Point(RESOLVER_OPERATOR_PUBLIC_KEY_X, RESOLVER_OPERATOR_PUBLIC_KEY_Y);
     resolverOperator.l2Address = RESOLVER_OPERATOR_L2_ADDRESS;
     resolverOperator.url = RESOLVER_OPERATOR_URL;
-    resolverOperator.forwardingTable = address(forwardingTable);
+    resolverOperator.oxidePortal = address(forwardingTable);
   }
 
   function _registerDefaultResolverOperator() internal {

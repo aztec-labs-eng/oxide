@@ -80,7 +80,7 @@ library Errors {
   error AccountMetadataRegistry__ResolverOperatorNotFound(address resolverOperator);
   error AccountMetadataRegistry__InvalidPublicKey();
   error AccountMetadataRegistry__EmptyResolverOperatorURL();
-  error AccountMetadataRegistry__EmptyForwardingTable();
+  error AccountMetadataRegistry__EmptyOxidePortal();
   error AccountMetadataRegistry__EmptyResolverOperatorL2Address();
 
   error RegistrationController__ZeroNameRegistry();

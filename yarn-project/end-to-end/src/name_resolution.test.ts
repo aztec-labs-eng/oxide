@@ -176,7 +176,7 @@ describe('name resolution', () => {
     const operatorRecord = await readResolverOperator(publicClient, accountMetadataRegistryAddress, deployer.address);
     await setResolverOperator(deployerWallet, publicClient, accountMetadataRegistryAddress, {
       ...operatorRecord,
-      forwardingTable: rotatedTable,
+      oxidePortal: rotatedTable,
     });
     await expect(
       resolveWithProof(publicClient, sipaResolverAddress, response, offchainLookup.extraData),

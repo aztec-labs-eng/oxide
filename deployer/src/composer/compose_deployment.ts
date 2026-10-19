@@ -864,7 +864,7 @@ export function smokeRequired(store: Store, records: Records, serving: ServingRe
 
 const metadataAbi = parseAbi([
   'struct K1Point { uint256 x; uint256 y; }',
-  'struct ResolverOperator { K1Point publicKey; bytes32 l2Address; string url; address forwardingTable; }',
+  'struct ResolverOperator { K1Point publicKey; bytes32 l2Address; string url; address oxidePortal; }',
   'function getResolverOperator(address resolverOperator) view returns (ResolverOperator)',
   'function balanceOf(address account) view returns (uint256)',
   'function ownerOf(bytes32 nameHash) view returns (address)',
@@ -986,7 +986,7 @@ async function liveFull(records: Records, rpc: string, smoke: Json | undefined, 
   });
   requireValue(
     live.url === operator!.entry.url &&
-      equalHex(live.forwardingTable, operator!.entry.forwardingTable) &&
+      equalHex(live.oxidePortal, operator!.entry.forwardingTable) &&
       equalHex(live.l2Address, operator!.entry.l2Address) &&
       live.publicKey.x.toString() === operator!.entry.publicKey.x &&
       live.publicKey.y.toString() === operator!.entry.publicKey.y,

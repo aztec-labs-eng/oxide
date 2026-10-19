@@ -10,7 +10,7 @@ contract ResolverOperatorsTest is RegistriesTestBase {
 
     AccountMetadataRegistry.ResolverOperator memory stored = metadataRegistry.getResolverOperator(resolverOperatorAddr);
     assertEq(stored.url, RESOLVER_OPERATOR_URL);
-    assertEq(stored.forwardingTable, address(forwardingTable));
+    assertEq(stored.oxidePortal, address(forwardingTable));
     assertEq(stored.publicKey.x, RESOLVER_OPERATOR_PUBLIC_KEY_X);
     assertEq(stored.publicKey.y, RESOLVER_OPERATOR_PUBLIC_KEY_Y);
     assertEq(stored.l2Address, RESOLVER_OPERATOR_L2_ADDRESS);
@@ -47,7 +47,7 @@ contract ResolverOperatorsTest is RegistriesTestBase {
     AccountMetadataRegistry.ResolverOperator memory updated = _resolverOperatorFixture();
     updated.url = "https://new.example.com";
     updated.l2Address = keccak256("resolverOperator-l2-address-2");
-    updated.forwardingTable = makeAddr("nextForwardingTable");
+    updated.oxidePortal = makeAddr("nextForwardingTable");
     updated.publicKey = AccountMetadataRegistry.K1Point(G_X, G_Y);
 
     vm.expectEmit(address(metadataRegistry));
@@ -58,7 +58,7 @@ contract ResolverOperatorsTest is RegistriesTestBase {
     AccountMetadataRegistry.ResolverOperator memory stored = metadataRegistry.getResolverOperator(resolverOperatorAddr);
     assertEq(stored.url, updated.url);
     assertEq(stored.l2Address, updated.l2Address);
-    assertEq(stored.forwardingTable, updated.forwardingTable);
+    assertEq(stored.oxidePortal, updated.oxidePortal);
     assertEq(stored.publicKey.x, updated.publicKey.x);
     assertEq(stored.publicKey.y, updated.publicKey.y);
   }
@@ -79,11 +79,11 @@ contract ResolverOperatorsTest is RegistriesTestBase {
     metadataRegistry.setResolverOperator(entry);
   }
 
-  function test_revertsOnEmptyForwardingTable() public {
+  function test_revertsOnEmptyOxidePortal() public {
     AccountMetadataRegistry.ResolverOperator memory entry = _resolverOperatorFixture();
-    entry.forwardingTable = address(0);
+    entry.oxidePortal = address(0);
     vm.prank(resolverOperatorAddr);
-    vm.expectRevert(Errors.AccountMetadataRegistry__EmptyForwardingTable.selector);
+    vm.expectRevert(Errors.AccountMetadataRegistry__EmptyOxidePortal.selector);
     metadataRegistry.setResolverOperator(entry);
   }
 

@@ -63,7 +63,7 @@ contract Resolver is IExtendedResolver, SupportsInterface {
     user = registry.getUserRecord(userAddress);
     resolverOperator = registry.getResolverOperator(user.resolverOperator);
 
-    uint256 resolverOperatorVersion = IForwardingTable(resolverOperator.forwardingTable).ROLLUP_VERSION();
+    uint256 resolverOperatorVersion = IForwardingTable(resolverOperator.oxidePortal).ROLLUP_VERSION();
     if (resolverOperatorVersion != user.rollupVersion) {
       revert Errors.Resolver__RollupVersionMismatch(resolverOperatorVersion, user.rollupVersion);
     }
@@ -131,7 +131,7 @@ contract Resolver is IExtendedResolver, SupportsInterface {
     }
 
     address sipa =
-      _predictSIPA(resolution, userAddress, user.rollupVersion, IForwardingTable(resolverOperator.forwardingTable));
+      _predictSIPA(resolution, userAddress, user.rollupVersion, IForwardingTable(resolverOperator.oxidePortal));
 
     if (sipa != expectedSIPA) revert Errors.Resolver__SIPAMismatch(expectedSIPA, sipa);
 

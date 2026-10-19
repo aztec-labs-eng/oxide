@@ -69,7 +69,7 @@ export async function deployDepositPeriphery(
           publicKey: SECP256K1_G,
           l2Address: `0x${'11'.repeat(32)}`,
           url: args.resolverUrl,
-          forwardingTable,
+          oxidePortal: forwardingTable,
         },
       ],
     }),

@@ -283,7 +283,7 @@ export function readOperatorImage(args: string[]): void {
 
 const metadataAbi = parseAbi([
   'struct K1Point { uint256 x; uint256 y; }',
-  'struct ResolverOperator { K1Point publicKey; bytes32 l2Address; string url; address forwardingTable; }',
+  'struct ResolverOperator { K1Point publicKey; bytes32 l2Address; string url; address oxidePortal; }',
   'error AccountMetadataRegistry__ResolverOperatorNotFound(address resolverOperator)',
   'function getResolverOperator(address resolverOperator) view returns (ResolverOperator)',
   'function setResolverOperator(ResolverOperator entry)',
@@ -381,7 +381,7 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
       publicKey: { x: live.publicKey.x.toString(), y: live.publicKey.y.toString() },
       l2Address: live.l2Address.toLowerCase(),
       url: live.url,
-      forwardingTable: live.forwardingTable.toLowerCase(),
+      forwardingTable: live.oxidePortal.toLowerCase(),
     };
   };
   const live = await read();
@@ -405,7 +405,7 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
       publicKey: { x: BigInt(target.publicKey.x), y: BigInt(target.publicKey.y) },
       l2Address: target.l2Address as Hex,
       url: target.url,
-      forwardingTable: target.forwardingTable as Address,
+      oxidePortal: target.forwardingTable as Address,
     };
     await client.simulateContract({ account, address: metadata, abi: metadataAbi, functionName: 'setResolverOperator', args: [entry] });
     const hash = await createWalletClient({ account, chain, transport: http(rpc) }).writeContract({

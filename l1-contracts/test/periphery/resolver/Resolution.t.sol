@@ -476,7 +476,7 @@ contract ResolutionTest is RegistriesTestBase {
 
   function _pointOperatorAt(address _table) internal {
     AccountMetadataRegistry.ResolverOperator memory updated = _resolverOperatorFixture();
-    updated.forwardingTable = _table;
+    updated.oxidePortal = _table;
     vm.prank(resolverOperatorAddr);
     metadataRegistry.setResolverOperator(updated);
   }

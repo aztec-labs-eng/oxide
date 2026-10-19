@@ -147,7 +147,7 @@ export async function registerResolverOperatorAndUser(params: {
     publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
     l2Address: RESOLVER_OPERATOR_L2_ADDRESS.toString() as Hex,
     url: params.resolverUrl,
-    forwardingTable: params.forwardingTableAddress,
+    oxidePortal: params.forwardingTableAddress,
   });
 
   const record: UserRecordArg = {
