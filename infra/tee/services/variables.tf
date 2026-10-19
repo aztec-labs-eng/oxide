@@ -114,6 +114,14 @@ variable "registrar_desired_count" {
     error_message = "The first release supports zero or one registrar task."
   }
 }
+# The deployer passes the balance below which it tops up the registrar L1 key, in ETH.
+variable "registrar_eth_low_threshold" {
+  type = number
+  validation {
+    condition     = var.registrar_eth_low_threshold > 0
+    error_message = "registrar_eth_low_threshold must be a positive ETH amount."
+  }
+}
 
 variable "catalog_bucket" { type = string }
 variable "catalog_prefix" {

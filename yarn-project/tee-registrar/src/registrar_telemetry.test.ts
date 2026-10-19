@@ -5,14 +5,20 @@ import test from 'node:test';
 
 import { RegistrarTelemetry } from './registrar_telemetry.js';
 
-/** Records each gauge value under its metric name. */
+type ObservableCallback = (result: { observe: (value: number) => void }) => Promise<void>;
+
+/** Records each gauge value under its metric name, and keeps each observable gauge callback. */
 function fakeClient() {
   const scopes: string[] = [];
   const recorded = new Map<string, number[]>();
+  const observers = new Map<string, ObservableCallback>();
   const meter = {
     createGauge: (definition: { name: string }) => {
       recorded.set(definition.name, []);
       return { record: (value: number) => recorded.get(definition.name)!.push(value) };
+    },
+    createObservableGauge: (definition: { name: string }, callback: ObservableCallback) => {
+      observers.set(definition.name, callback);
     },
   } as unknown as Meter;
   const client = {
@@ -21,7 +27,7 @@ function fakeClient() {
       return meter;
     },
   } as unknown as TelemetryClient;
-  return { client, scopes, recorded };
+  return { client, scopes, recorded, observers };
 }
 
 test('records the fleet scan counts on the registrar gauges', () => {
@@ -47,4 +53,19 @@ test('records nothing until a scan completes', () => {
     assert.deepEqual(values, []);
   }
   assert.equal(recorded.size, 3);
+});
+
+test('exports the L1 key balance in whole ETH at each read', async () => {
+  const { client, observers } = fakeClient();
+  const telemetry = new RegistrarTelemetry(client);
+  let wei = 1_500_000_000_000_000_000n;
+  telemetry.observeL1Balance(() => Promise.resolve(wei));
+
+  const observed: number[] = [];
+  const observe = observers.get(Metrics.TEE_REGISTRAR_ETH_BALANCE.name)!;
+  await observe({ observe: value => observed.push(value) });
+  wei = 40_000_000_000_000_000n;
+  await observe({ observe: value => observed.push(value) });
+
+  assert.deepEqual(observed, [1.5, 0.04]);
 });

@@ -59,6 +59,7 @@ test('first fleet uses exact records and only advances current after readiness',
   assert.equal(vars.registrar_version, `sha256:${'1'.repeat(64)}`);
   assert.equal(vars.router_version, `sha256:${'2'.repeat(64)}`);
   assert.equal(vars.expected_account_id, dev.accountId);
+  assert.equal(vars.registrar_eth_low_threshold, 0.2);
 
   env.TEE_ROUTER_REFERENCE = JSON.stringify(registrar);
   assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr, /wrong component/);

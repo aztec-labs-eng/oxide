@@ -232,7 +232,7 @@ exporters:
         metric_name_selectors: ["^oxide\\.resolver\\.(watcher\\.age|scan\\.lag)$"]
       - dimensions:
           - [service.name, deployment.environment.name]
-        metric_name_selectors: ["^oxide\\.tee_registrar\\.(stuck_jobs|expiring_leases|hosts_without_routable_identity)$"]
+        metric_name_selectors: ["^oxide\\.tee_registrar\\.(stuck_jobs|expiring_leases|hosts_without_routable_identity|eth_balance)$"]
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.resolver.outcome]
         metric_name_selectors: ["^oxide\\.resolver\\.resolve\\.(count|duration)$"]

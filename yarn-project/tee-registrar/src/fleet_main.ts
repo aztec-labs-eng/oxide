@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Address, Hex } from 'viem';
+import { type Address, type Hex, createPublicClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { AwsFleetCloud } from './fleet_aws.js';
@@ -172,6 +172,8 @@ async function main(): Promise<void> {
     console.log(JSON.stringify({ at: new Date().toISOString(), message, ...fields }));
   const owner = randomUUID();
   const l1Sender = privateKeyToAccount(required('L1_PRIVATE_KEY') as Hex).address;
+  const l1 = createPublicClient({ transport: http(required('L1_RPC_URL')) });
+  telemetry.observeL1Balance(() => l1.getBalance({ address: l1Sender }));
   const l1Lock = new L1SenderLock(db, required('OXIDE_FLEET_L1_LOCK_TABLE'), l1Sender, owner, {}, Date.now, log);
   const coordinator = new FleetCoordinator({
     cloud,
