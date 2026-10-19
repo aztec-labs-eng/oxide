@@ -1,9 +1,10 @@
 import type { Fr } from '@aztec-labs/aztec.js/fields';
 
 import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
+import type { PortalWithdrawArgs } from '@oxide/l1-contracts/oxide_portal.js';
 import { toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
-import { type ContractFunctionArgs, type Hex, encodeFunctionData } from 'viem';
+import { type Hex, encodeFunctionData } from 'viem';
 
 import { resolveArchive } from '../archive_ref.js';
 import {
@@ -14,37 +15,20 @@ import {
 } from '../utils/withdrawal.js';
 import type { WithdrawalInTx } from '../withdrawal_in_tx.js';
 
-/** The arguments of `OxidePortal.withdraw`. */
-export type PortalWithdrawArgs = ContractFunctionArgs<typeof OxidePortalAbi, 'nonpayable', 'withdraw'>[0];
-
-/** Build direct Portal calldata for one withdrawal (for example a finalization request, or a withdrawal the owner
- *  recovered), verified against its initiation tx. The relayer uses it, and external clients use it too: the zk.money
- *  wallet self-finalizes with it. `archiveRoot` names the archive the TEE signature anchors: any proven checkpoint
- *  whose archive covers the initiation, or the freeze archive for a freeze-epoch withdrawal on a frozen portal. */
-export async function buildWithdrawalFinalizationCalldata(
-  ctx: WithdrawalPortalContext,
-  args: {
-    withdrawal: WithdrawalInTx;
-    archiveRoot: Fr;
-    relayerPayload: Buffer;
-  },
-): Promise<Hex> {
-  return encodeFunctionData({
-    abi: OxidePortalAbi,
-    functionName: 'withdraw',
-    args: [await buildPortalWithdrawArgs(ctx, args)],
-  });
+/** A withdrawal to finalize directly on the portal. */
+export interface WithdrawalFinalizationInput {
+  withdrawal: WithdrawalInTx;
+  /** The archive the TEE signature anchors: any proven checkpoint whose archive covers the initiation, or the freeze
+   *  archive for a freeze-epoch withdrawal on a frozen portal. */
+  archiveRoot: Fr;
+  relayerPayload: Buffer;
 }
 
-/** The `OxidePortal.withdraw` arguments of {@link buildWithdrawalFinalizationCalldata}, for a caller that passes them
- *  on to another contract, such as `SwapExecutor.recover`. */
-export async function buildPortalWithdrawArgs(
+/** Build the `OxidePortal.withdraw` arguments for one withdrawal (for example a finalization request, or a withdrawal
+ *  the owner recovered), verified against its initiation tx. */
+export async function buildWithdrawalFinalizationArgs(
   ctx: WithdrawalPortalContext,
-  args: {
-    withdrawal: WithdrawalInTx;
-    archiveRoot: Fr;
-    relayerPayload: Buffer;
-  },
+  args: WithdrawalFinalizationInput,
 ): Promise<PortalWithdrawArgs> {
   const resolved = await resolveWithdrawal(ctx, args.withdrawal);
   const archive = await resolveArchive(ctx.chain, args.archiveRoot);
@@ -81,4 +65,17 @@ export async function buildPortalWithdrawArgs(
     withdrawalId: finalization.withdrawalId.toString() as Hex,
     teeSignature: finalization.signature.toString() as Hex,
   };
+}
+
+/** {@link buildWithdrawalFinalizationArgs}, encoded as direct Portal calldata. The relayer uses it, and external
+ *  clients use it too: the zk.money wallet self-finalizes with it. */
+export async function buildWithdrawalFinalizationCalldata(
+  ctx: WithdrawalPortalContext,
+  args: WithdrawalFinalizationInput,
+): Promise<Hex> {
+  return encodeFunctionData({
+    abi: OxidePortalAbi,
+    functionName: 'withdraw',
+    args: [await buildWithdrawalFinalizationArgs(ctx, args)],
+  });
 }

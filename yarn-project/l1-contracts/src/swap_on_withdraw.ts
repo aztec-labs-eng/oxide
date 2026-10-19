@@ -1,6 +1,5 @@
 import {
   type Address,
-  type ContractFunctionArgs,
   type Hex,
   type PublicClient,
   type WalletClient,
@@ -21,6 +20,7 @@ import {
 import { SwapEscrowFactoryAbi, SwapEscrowFactoryBytecode, SwapExecutorAbi } from './artifacts.js';
 import { deployContract } from './deploy/deploy_contract.js';
 import { assertRecoveryCommitment, predictEscrowAddressLocally } from './escrow.js';
+import type { PortalWithdrawArgs } from './oxide_portal.js';
 
 // Re-exported here (not from index.ts) so purging the feature stays a single-line index revert.
 export { SwapExecutorAbi, SwapExecutorBytecode } from './artifacts.js';
@@ -150,12 +150,9 @@ export function swapExecutorRecoveryDigest(
   );
 }
 
-/** The `OxidePortal.withdraw` arguments that `recover` passes to the portal. */
-export type SwapExecutorWithdrawArgs = ContractFunctionArgs<typeof SwapExecutorAbi, 'nonpayable', 'recover'>[0];
-
 /** `SwapExecutor.recover` calldata. Anybody can send it. */
 export function encodeSwapExecutorRecover(args: {
-  withdrawArgs: SwapExecutorWithdrawArgs;
+  withdrawArgs: PortalWithdrawArgs;
   recoverySalt: Hex;
   account: Address;
   /**

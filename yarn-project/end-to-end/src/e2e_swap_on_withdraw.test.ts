@@ -23,7 +23,7 @@ import {
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { prepareSwapExecutorRecover } from '@oxide/oxide-client/atlatl/swap_executor_recover.js';
-import { buildPortalWithdrawArgs } from '@oxide/oxide-client/atlatl/withdrawal_finalization.js';
+import { buildWithdrawalFinalizationArgs } from '@oxide/oxide-client/atlatl/withdrawal_finalization.js';
 import type { WithdrawalExecutor } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
 import {
   buildSwapWithdrawal,
@@ -289,7 +289,7 @@ describe('e2e_swap_on_withdraw', () => {
       expect(recoveredSalt).toEqual(recoverySalt);
 
       const archiveRoot = await rollupSetup.getArchiveRootForReceipt(await aztecNode.getTxReceipt(withdrawal.txHash));
-      const selfRelay = await buildPortalWithdrawArgs(portal.l1Context(), {
+      const selfRelay = await buildWithdrawalFinalizationArgs(portal.l1Context(), {
         withdrawal,
         archiveRoot,
         relayerPayload: encodeExecutorRelayerPayload({ tipRecipient: EthAddress.fromString(l1Client.account.address) }),
