@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {IERC1271} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@oz/utils/math/Math.sol";
@@ -20,7 +23,6 @@ import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {EthUsdMinOutLib} from "@periphery/EthUsdMinOutLib.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
-import {RecoverySignatureLib} from "@periphery/RecoverySignatureLib.sol";
 import {ThreePoolLib, POOL3_USDC_IDX, POOL3_USDT_IDX} from "@periphery/ThreePoolLib.sol";
 
 contract SwapExecutor is FeeChargingExecutorBase {
@@ -113,9 +115,7 @@ contract SwapExecutor is FeeChargingExecutorBase {
       Errors.SwapExecutor__RecoveryCommitmentMismatch()
     );
     bytes32 digest = keccak256(abi.encode(address(this), block.chainid, _args.withdrawalId, _target, _deadline));
-    require(
-      RecoverySignatureLib.isValidSignature(_account, digest, _signature), Errors.SwapExecutor__InvalidSignature()
-    );
+    require(_isValidSignature(_account, digest, _signature), Errors.SwapExecutor__InvalidSignature());
 
     TransientSlot.AddressSlot slot = RECOVERY_TARGET_SLOT.asAddress();
     slot.tstore(_target);
@@ -215,6 +215,15 @@ contract SwapExecutor is FeeChargingExecutorBase {
 
   function _ethMinOut(uint256 _amountIn) private view returns (uint256) {
     return EthUsdMinOutLib.ethMinOut(ETH_USD_FEED, _amountIn, ETH_MAX_SLIPPAGE_BPS);
+  }
+
+  function _isValidSignature(address _account, bytes32 _digest, bytes calldata _signature) private view returns (bool) {
+    if (_account.code.length == 0) {
+      (address recovered, ECDSA.RecoverError err,) =
+        ECDSA.tryRecoverCalldata(MessageHashUtils.toEthSignedMessageHash(_digest), _signature);
+      return err == ECDSA.RecoverError.NoError && recovered == _account;
+    }
+    return IERC1271(_account).isValidSignature(_digest, _signature) == IERC1271.isValidSignature.selector;
   }
 
   function _decodeUserPayload(bytes calldata _payload) private pure returns (UserPayload memory payload) {

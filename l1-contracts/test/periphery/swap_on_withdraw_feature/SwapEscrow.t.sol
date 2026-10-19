@@ -4,7 +4,6 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {UniswapV2Library} from "@uniswap/universal-router/contracts/modules/uniswap/v2/UniswapV2Library.sol";
 import {EscrowBase} from "@periphery/EscrowBase.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {EthUsdMinOutLib} from "@periphery/EthUsdMinOutLib.sol";
 import {SwapEscrow} from "@periphery/swap_on_withdraw_feature/SwapEscrow.sol";
 import {SwapEscrowFactory} from "@periphery/swap_on_withdraw_feature/SwapEscrowFactory.sol";
 import {NonPayableRecipient} from "@test/periphery/EscrowRecoveryTestBase.sol";
@@ -179,7 +178,7 @@ contract SwapEscrowTest is SwapEscrowTestBase {
 
   function test_EthRouteAcceptsAnswerExactlyAtMaxAge() external {
     vm.warp(10 days);
-    ethUsdFeed.setUpdatedAt(block.timestamp - EthUsdMinOutLib.MAX_PRICE_AGE);
+    ethUsdFeed.setUpdatedAt(block.timestamp - implementation.MAX_PRICE_AGE());
     _fundAndDeploy(_args(2), AMOUNT);
 
     assertEq(alice.balance, _ethOut(SWAPPED));
@@ -187,7 +186,7 @@ contract SwapEscrowTest is SwapEscrowTestBase {
 
   function test_EthRouteRevertsOnStaleFeed() external {
     vm.warp(10 days);
-    uint256 updatedAt = block.timestamp - EthUsdMinOutLib.MAX_PRICE_AGE - 1;
+    uint256 updatedAt = block.timestamp - implementation.MAX_PRICE_AGE() - 1;
     ethUsdFeed.setUpdatedAt(updatedAt);
     SwapEscrow.Args memory args = _args(2);
     dai.mint(factory.predictEscrowAddress(args), AMOUNT);
