@@ -18,6 +18,7 @@ import type {
 import type { CheckpointData } from '@aztec/stdlib/checkpoint';
 import type { ContractClassPublic, ContractInstanceWithAddress, NodeInfo } from '@aztec/stdlib/contract';
 import { getEpochAtSlot } from '@aztec/stdlib/epoch-helpers';
+import type { GasFees } from '@aztec/stdlib/gas';
 import {
   type BlockIncludeOptions,
   type BlockResponse,
@@ -145,6 +146,12 @@ export class SnapshotReader implements SnapshotService {
 
   getL1ContractAddresses(): Promise<L1ContractAddresses> {
     return Promise.resolve(this.meta.nodeInfo.l1ContractAddresses);
+  }
+
+  /** Frozen fee defaults for local wallet simulation. A snapshot cannot accept transactions. */
+  async getCurrentMinFees(): Promise<GasFees> {
+    const block = await this.getBlockData(this.meta.pinnedBlockNumber);
+    return block!.header.globalVariables.gasFees;
   }
 
   getChainTips(): Promise<L2Tips> {

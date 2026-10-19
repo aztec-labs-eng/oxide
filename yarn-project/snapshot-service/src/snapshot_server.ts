@@ -15,6 +15,7 @@ export const SnapshotServiceApiSchema: ApiSchemaFor<SnapshotService> = {
   getNodeInfo: AztecNodeApiSchema.getNodeInfo,
   getL1ContractAddresses: AztecNodeApiSchema.getL1ContractAddresses,
   getChainTips: AztecNodeApiSchema.getChainTips,
+  getCurrentMinFees: AztecNodeApiSchema.getCurrentMinFees,
   getContract: AztecNodeApiSchema.getContract,
   getContractClass: AztecNodeApiSchema.getContractClass,
   getPublicStorageAt: AztecNodeApiSchema.getPublicStorageAt,

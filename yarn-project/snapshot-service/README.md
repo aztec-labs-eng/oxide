@@ -91,3 +91,5 @@ Treat a snapshot service like any RPC provider: a convenience, not an authority.
 ## From code
 
 Everything the CLI does is exported per module: `captureSnapshot` (`capture.ts`), `SnapshotReader.open` (`snapshot_reader.ts`), `startSnapshotServer` (`snapshot_server.ts`) and `verifySnapshot` (`verify.ts`). All of those are node-only. The one browser-safe module is `snapshot_service.ts`, which holds the `SnapshotService` type and `createSnapshotClient(url)`.
+
+`getCurrentMinFees` returns the pinned block’s fees for local wallet simulation. A snapshot cannot accept transactions.

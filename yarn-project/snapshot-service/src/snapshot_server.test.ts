@@ -57,6 +57,7 @@ describe('startSnapshotServer', () => {
     expect((await client.getBlock(block.number, { includeTransactions: true }))!.body.txEffects).toHaveLength(
       block.body.txEffects.length,
     );
+    expect(await client.getCurrentMinFees()).toEqual(fixture.blocks.at(-1)!.header.globalVariables.gasFees);
     expect((await client.getNodeInfo()).l1ChainId).toEqual(fixture.meta.nodeInfo.l1ChainId);
   });
 
@@ -146,6 +147,7 @@ async function makeWireCases(fixture: TestSnapshot): Promise<WireCase[]> {
     { method: 'getNodeInfo', name: 'node info', args: [] },
     { method: 'getL1ContractAddresses', name: 'L1 contract addresses', args: [] },
     { method: 'getChainTips', name: 'chain tips', args: [] },
+    { method: 'getCurrentMinFees', name: 'frozen fee defaults', args: [] },
     { method: 'getContract', name: 'absent contract instance', args: [await AztecAddress.random(), block.number] },
     { method: 'getContractClass', name: 'absent contract class', args: [Fr.random()] },
     {
