@@ -39,6 +39,14 @@ export interface SipaBroadcasterDeps {
   depositSIPAImplementationFor: (portal: EthAddress) => Promise<EthAddress>;
 }
 
+/**
+ * Tag every notification with a secret from the resolver and recipient address keys. The default handshake announces
+ * the recipient in a log tagged with the recipient address, in the same transaction as the sweep, so it links the
+ * SIPA to the recipient in public. Recipients find these notifications only after they register the resolver L2
+ * address as a sender.
+ */
+const addressDerivedTagging = () => Promise.resolve({ type: 'address-derived' as const });
+
 /** Broadcasts a funded SIPA to L2 such that both the relayers and the recipient are able to find it. */
 export class SipaBroadcaster {
   private readonly log = createLogger('oxide:resolver:sipa-broadcaster');
@@ -63,7 +71,10 @@ export class SipaBroadcaster {
     const node = createNodeClient({ url: this.config.aztecNodeUrl, apiKey: this.config.aztecNodeApiKey });
     await waitForNode(node);
     const info = await node.getNodeInfo();
-    const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: info.realProofs } });
+    const wallet = await EmbeddedWallet.create(node, {
+      ephemeral: true,
+      pxe: { proverEnabled: info.realProofs, hooks: { resolveTaggingSecretStrategy: addressDerivedTagging } },
+    });
 
     const accountSecret = Fr.fromString(this.config.accountSecret);
     const account = await wallet.createSchnorrAccount(

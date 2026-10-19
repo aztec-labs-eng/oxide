@@ -125,19 +125,22 @@ export async function registerResolverOperatorAndUser(params: {
   accountMetadataRegistryAddress: Address;
   portalAddress: Address;
   resolverUrl: string;
+  /** The L2 account the resolver sends notifications from. Recipients register it as a sender. */
+  resolverL2Address?: AztecAddress;
+  userL2Address?: AztecAddress;
 }): Promise<void> {
   const { deployerWallet, publicClient, deployer, domainOwner, user, nameRegistryAddress } = params;
   const { accountMetadataRegistryAddress } = params;
 
   await setResolverOperator(deployerWallet, publicClient, accountMetadataRegistryAddress, {
     publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
-    l2Address: RESOLVER_OPERATOR_L2_ADDRESS.toString() as Hex,
+    l2Address: (params.resolverL2Address ?? RESOLVER_OPERATOR_L2_ADDRESS).toString() as Hex,
     url: params.resolverUrl,
     oxidePortal: params.portalAddress,
   });
 
   const record: UserRecordArg = {
-    l2Address: USER_L2_ADDRESS.toString() as Hex,
+    l2Address: (params.userL2Address ?? USER_L2_ADDRESS).toString() as Hex,
     rollupVersion: ROLLUP_VERSION,
     publicKey: USER_PUBLIC_KEY.toCoordinates(),
     resolverOperator: deployer.address,

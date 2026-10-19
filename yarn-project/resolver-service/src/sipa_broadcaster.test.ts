@@ -182,6 +182,15 @@ describe('SipaBroadcaster portal tokens', () => {
   });
 });
 
+describe('SipaBroadcaster tagging', () => {
+  it('tags notifications from address keys, so no handshake log names the recipient', async () => {
+    await createBroadcaster().broadcast(resolution(portalA), [depositToken]);
+    const [[, options]] = jest.mocked(EmbeddedWallet.create).mock.calls;
+    const resolve = options?.pxe?.hooks?.resolveTaggingSecretStrategy;
+    await expect(resolve?.({ recipient } as never)).resolves.toEqual({ type: 'address-derived' });
+  });
+});
+
 describe('SipaBroadcaster sweep operations', () => {
   it('deploys and sweeps an undeployed SIPA in one deposit subsidy call', async () => {
     const broadcaster = createBroadcaster(depositSubsidy, '0x');
