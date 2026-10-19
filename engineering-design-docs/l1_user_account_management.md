@@ -120,6 +120,12 @@ Later deposits do not require another metadata update.
 
 When a new controller uses a different SIPA factory, pending registration and metadata update SIPAs from the old factory can no longer settle. Claimed names remain valid. Funds at retired SIPAs remain recoverable, so their recovery data and dependencies must remain available. A replacement `AccountMetadataRegistry` needs a new update authorized by the account; consent for the old `AccountMetadataRegistry` does not transfer.
 
+## User operations
+
+A `UserOp` SIPA runs one ERC-4337 user operation for an account through the EntryPoint, and then deposits the funds.
+
+The intent can name a precondition and a postcondition: the expected hashes of a view call result before and after the operation. A zero hash skips that condition. If a condition fails, the sweep reverts and the funds stay in the SIPA. If someone already submitted the operation, the SIPA does not run it again.
+
 ## SIPAFactory
 
 The `SIPAFactory` deploys each SIPA as a clone of an intent implementation. The clone arguments are the intent hash, the recovery commitment, the rollup version, the resweepable flag and the forwarding table. The implementations have no portal and no fee. A clone reads its portal and its tip from its table.
@@ -146,7 +152,7 @@ Otherwise it returns `None`.
 
 ## ForwardingTable
 
-The `ForwardingTable` lists the tokens that a deposit address accepts. A row maps a token to the portal that holds the token. For each SIPA intent (deposit, registration, metadata update), the row also holds a `sweepTip` for the relayer that sweeps the token and a `beneficiaryFee` for the beneficiary. An intent with no `sweepTip` in the row is not configured, and `rowFor` reverts for it. The amounts are fixed amounts of the token, not percentages, because one sweep can move many transfers for the same work. The table also names one fee beneficiary for all rows. Until the fee pool exists, the beneficiary is the `FPCFunder`.
+The `ForwardingTable` lists the tokens that a deposit address accepts. A row maps a token to the portal that holds the token. For each SIPA intent (deposit, registration, metadata update, user operation), the row also holds a `sweepTip` for the relayer that sweeps the token and a `beneficiaryFee` for the beneficiary. An intent with no `sweepTip` in the row is not configured, and `rowFor` reverts for it. The amounts are fixed amounts of the token, not percentages, because one sweep can move many transfers for the same work. The table also names one fee beneficiary for all rows. Until the fee pool exists, the beneficiary is the `FPCFunder`.
 
 A SIPA commits to a table, not to a portal, so that one address accepts every token in the table. A sweep reads the row of the swept token for the SIPA's intent. It pays the `beneficiaryFee` to the beneficiary and the `sweepTip` to the relayer, and it deposits the remainder in the row's portal. When the intent names a fee (a registration), the SIPA pays the fee minus the `sweepTip` to the fee recipient of the intent. A token that has no row for the intent makes the sweep revert, and the funds stay in the SIPA for the recovery path. On mainnet, every SIPA swaps a USDC or USDT funding into DAI, and then reads the DAI row. Thus a USDC or USDT row has no effect on mainnet. A SIPA does not swap other tokens. The registration SIPA gives the controller the balance after the row's `beneficiaryFee`. Thus the controller's minimum applies to the bridged amount plus the registration fee, and a nonzero `beneficiaryFee` in the registration row cannot push the bridged amount below the minimum. The SIPA view `forwardingTable()` returns the table. The SIPA view `route(token)` reads the row one time and returns the portal, the `sweepTip` and the `beneficiaryFee` for the SIPA's intent.
 
