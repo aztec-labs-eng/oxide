@@ -86,6 +86,10 @@ regexes = [
   # Manifest field names listed as string literals (`'l2Token', 'l2Broadcaster'`): generic-api-key reads the
   # first as a key and the second as its value.
   '''(?i)l2Broadcaster''',
+
+  # Secret names in the `secret_arns` map of the deployer relayer-host test. generic-api-key reads `api` in `'/api'` as a
+  # key name, the comma after it as an assignment, and the next secret name `l1-private-key` as its value.
+  '''api', 'l1-private-key''',
 ]
 
 # Stopwords for entropy rules: don't fire on the literal `PORTAL_CONSTANT_SECRET_HASH`
