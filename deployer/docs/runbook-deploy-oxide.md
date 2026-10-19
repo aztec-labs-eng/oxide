@@ -62,6 +62,9 @@ flowchart LR
   pre --> img[Registrar and router images]
   pre --> acc[Accounts]
   pre --> rimg[Resolver image]
+  pre --> lf[Log forwarder]
+  lf --> flt
+  lf --> rf
   host --> bfc[Bridge factory]
   bfc --> brg[Bridges, one at a time]
   bfc --> chn[Channel]

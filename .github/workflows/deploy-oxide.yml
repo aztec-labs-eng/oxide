@@ -211,6 +211,33 @@ jobs:
             echo "Channel: $([[ $DEPLOYMENT_TYPE == oxide-app || $CHANNEL_REQUESTED == true ]] && echo enabled || echo disabled)"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # Units subscribe their log groups to the forwarder when they apply, so it applies first.
+  log_forwarder:
+    name: Apply log forwarder
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 20
+    needs: preflight
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_wrapper: false
+      - name: Select the AWS region of the environment
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Apply infra/log-forwarder
+        run: bash deployer/bash/log-forwarder/apply_log_forwarder.sh
+
   registrar_image:
     name: Build and publish registrar image
     needs: preflight
@@ -401,8 +428,9 @@ jobs:
           (needs.bridge_factory_status.outputs.deploy == 'false' || needs.bridge_factory.result == 'success') &&
           needs.host_release.result == 'success' &&
           needs.registrar_image.result == 'success' &&
-          needs.router_image.result == 'success' }}
-    needs: [bridge_factory_status, bridge_factory, host_release, registrar_image, router_image]
+          needs.router_image.result == 'success' &&
+          needs.log_forwarder.result == 'success' }}
+    needs: [bridge_factory_status, bridge_factory, host_release, registrar_image, router_image, log_forwarder]
     uses: ./.github/workflows/tee-infra.yml
     with:
       environment: ${{ inputs.environment }}
@@ -484,8 +512,9 @@ jobs:
     if: >-
       ${{ !cancelled() && inputs.deployment_type == 'oxide-app' &&
           needs.bridge_factory_status.result == 'success' &&
-          (needs.bridge_factory_status.outputs.deploy == 'false' || needs.bridge_factory.result == 'success') }}
-    needs: [preflight, bridge_factory_status, bridge_factory]
+          (needs.bridge_factory_status.outputs.deploy == 'false' || needs.bridge_factory.result == 'success') &&
+          needs.log_forwarder.result == 'success' }}
+    needs: [preflight, bridge_factory_status, bridge_factory, log_forwarder]
     uses: ./.github/workflows/resolver-provision.yml
     with:
       environment: ${{ inputs.environment }}
