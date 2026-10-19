@@ -39,6 +39,8 @@ Do not symlink dependencies, submodules, generated files, or build outputs betwe
 
 Build, test, and deploy scripts use the aztec-up release pinned in `aztec-toolchain.sh` and call only its prefixed binaries (`aztec`, `aztec-nargo`, `aztec-bb`, `aztec-txe`, `aztec-forge`, `aztec-cast`, `aztec-anvil`). Install with `aztec-up install <version> && aztec-up use <version>`.
 
+The deployer (`deployer/`) is the exception for `cast` and `anvil`: it calls the unprefixed binaries of the Foundry release that every deploy workflow installs with `foundry-rs/foundry-toolchain`. `deployer/src/test/test_workflow_pins.ts` makes sure that all workflows pin the same release. Do not mix the two toolchains in the deployer.
+
 ## GitHub workflows
 
 All new GitHub workflows must use only pinned GitHub Actions: `uses: owner/repo@<full commit SHA> # vX.Y.Z`.
