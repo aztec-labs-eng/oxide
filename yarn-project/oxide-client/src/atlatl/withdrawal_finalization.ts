@@ -37,7 +37,7 @@ export async function buildWithdrawalFinalizationCalldata(
 }
 
 /** The `OxidePortal.withdraw` arguments of {@link buildWithdrawalFinalizationCalldata}, for a caller that passes them
- *  on to another contract, such as `SwapExecutor.withdrawInDai`. */
+ *  on to another contract, such as `SwapExecutor.recover`. */
 export async function buildPortalWithdrawArgs(
   ctx: WithdrawalPortalContext,
   args: {

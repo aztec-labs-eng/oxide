@@ -7,6 +7,7 @@ import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {Errors as CoreErrors} from "@core/lib/Errors.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {EthUsdMinOutLib} from "@periphery/EthUsdMinOutLib.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {SwapExecutor} from "@periphery/swap_on_withdraw_feature/SwapExecutor.sol";
 import {NonPayableRecipient} from "@test/periphery/EscrowRecoveryTestBase.sol";
@@ -121,11 +122,11 @@ contract SwapExecutorTest is SwapExecutorTestBase {
 
     _assertRelayReverts(
       _withdrawArgs(address(swapExecutor), AMOUNT, 0, longer, abi.encodePacked(relayer)),
-      abi.encodeWithSelector(SwapExecutor.SwapExecutor__InvalidUserPayload.selector)
+      abi.encodeWithSelector(Errors.SwapExecutor__InvalidUserPayload.selector)
     );
     _assertRelayReverts(
       _withdrawArgs(address(swapExecutor), AMOUNT, 0, shorter, abi.encodePacked(relayer)),
-      abi.encodeWithSelector(SwapExecutor.SwapExecutor__InvalidUserPayload.selector)
+      abi.encodeWithSelector(Errors.SwapExecutor__InvalidUserPayload.selector)
     );
   }
 
@@ -134,7 +135,7 @@ contract SwapExecutorTest is SwapExecutorTestBase {
     for (uint256 i = 0; i < payloads.length; i++) {
       _assertRelayReverts(
         _withdrawArgs(address(swapExecutor), AMOUNT, 0, _encode(_swapPayload(0)), payloads[i]),
-        abi.encodeWithSelector(SwapExecutor.SwapExecutor__InvalidRelayerPayload.selector)
+        abi.encodeWithSelector(Errors.SwapExecutor__InvalidRelayerPayload.selector)
       );
     }
   }
@@ -143,13 +144,13 @@ contract SwapExecutorTest is SwapExecutorTestBase {
     SwapExecutor.UserPayload memory payload = _swapPayload(0);
     payload.recipient = address(0);
 
-    _assertRelayReverts(payload, AMOUNT, abi.encodeWithSelector(SwapExecutor.SwapExecutor__ZeroRecipient.selector));
+    _assertRelayReverts(payload, AMOUNT, abi.encodeWithSelector(Errors.SwapExecutor__ZeroRecipient.selector));
   }
 
   function test_TipWithAZeroTipRecipientReverts() external {
     _assertRelayReverts(
       _withdrawArgs(address(swapExecutor), AMOUNT, 0, _encode(_swapPayload(0)), abi.encodePacked(address(0))),
-      abi.encodeWithSelector(SwapExecutor.SwapExecutor__ZeroTipRecipient.selector)
+      abi.encodeWithSelector(Errors.SwapExecutor__ZeroTipRecipient.selector)
     );
   }
 
@@ -170,7 +171,7 @@ contract SwapExecutorTest is SwapExecutorTestBase {
     _assertRelayReverts(
       _swapPayload(0),
       FEE + TIP - 1,
-      abi.encodeWithSelector(SwapExecutor.SwapExecutor__TipAndDaiForGasExceedAmount.selector, TIP, 0, TIP - 1)
+      abi.encodeWithSelector(Errors.SwapExecutor__RelayerTipAndDaiForGasExceedAmount.selector, TIP, 0, TIP - 1)
     );
   }
 
@@ -224,7 +225,7 @@ contract SwapExecutorTest is SwapExecutorTestBase {
 
   function test_EthRouteAcceptsAnswerExactlyAtMaxAge() external {
     vm.warp(10 days);
-    swapFeed.setUpdatedAt(block.timestamp - swapExecutor.MAX_PRICE_AGE());
+    swapFeed.setUpdatedAt(block.timestamp - EthUsdMinOutLib.MAX_PRICE_AGE);
     _relay(_swapPayload(2), AMOUNT);
 
     assertEq(alice.balance, _ethOut(SWAPPED));
@@ -232,7 +233,7 @@ contract SwapExecutorTest is SwapExecutorTestBase {
 
   function test_EthRouteRevertsOnStaleFeed() external {
     vm.warp(10 days);
-    uint256 updatedAt = block.timestamp - swapExecutor.MAX_PRICE_AGE() - 1;
+    uint256 updatedAt = block.timestamp - EthUsdMinOutLib.MAX_PRICE_AGE - 1;
     swapFeed.setUpdatedAt(updatedAt);
 
     _assertRelayReverts(
@@ -269,9 +270,7 @@ contract SwapExecutorTest is SwapExecutorTestBase {
   }
 
   function test_UnknownRouteReverts() external {
-    _assertRelayReverts(
-      _swapPayload(4), AMOUNT, abi.encodeWithSelector(SwapExecutor.SwapExecutor__UnknownRoute.selector, 4)
-    );
+    _assertRelayReverts(_swapPayload(4), AMOUNT, abi.encodeWithSelector(Errors.SwapExecutor__UnknownRoute.selector, 4));
   }
 
   function test_DaiForGasPaysPairPricedEthWithTheRoute() external {
@@ -285,9 +284,7 @@ contract SwapExecutorTest is SwapExecutorTestBase {
 
   function test_DaiForGasOnTheEthRouteReverts() external {
     _assertRelayReverts(
-      _gasSwapPayload(2, GAS_DAI),
-      AMOUNT,
-      abi.encodeWithSelector(SwapExecutor.SwapExecutor__DaiForGasOnEthRoute.selector)
+      _gasSwapPayload(2, GAS_DAI), AMOUNT, abi.encodeWithSelector(Errors.SwapExecutor__DaiForGasOnEthRoute.selector)
     );
   }
 
@@ -316,7 +313,7 @@ contract SwapExecutorTest is SwapExecutorTestBase {
     _assertRelayReverts(
       _gasSwapPayload(3, daiForGas),
       AMOUNT,
-      abi.encodeWithSelector(SwapExecutor.SwapExecutor__DaiForGasExceedsMax.selector, daiForGas)
+      abi.encodeWithSelector(Errors.SwapExecutor__DaiForGasExceedsMax.selector, daiForGas)
     );
   }
 
@@ -334,7 +331,7 @@ contract SwapExecutorTest is SwapExecutorTestBase {
       _gasSwapPayload(0, GAS_DAI),
       FEE + TIP + GAS_DAI - 1,
       abi.encodeWithSelector(
-        SwapExecutor.SwapExecutor__TipAndDaiForGasExceedAmount.selector, TIP, GAS_DAI, TIP + GAS_DAI - 1
+        Errors.SwapExecutor__RelayerTipAndDaiForGasExceedAmount.selector, TIP, GAS_DAI, TIP + GAS_DAI - 1
       )
     );
   }
@@ -358,7 +355,7 @@ contract SwapExecutorTest is SwapExecutorTestBase {
       payload,
       AMOUNT,
       abi.encodeWithSelector(
-        SwapExecutor.SwapExecutor__EthForGasBelowMin.selector, _pairEthOut(GAS_DAI), _pairEthOut(GAS_DAI) + 1
+        Errors.SwapExecutor__EthForGasBelowMin.selector, _pairEthOut(GAS_DAI), _pairEthOut(GAS_DAI) + 1
       )
     );
   }
@@ -400,27 +397,27 @@ contract SwapExecutorTest is SwapExecutorTestBase {
     SwapExecutor.UserPayload memory payload = _gasSwapPayload(3, GAS_DAI);
     payload.recipient = address(new NonPayableRecipient());
 
-    _assertRelayReverts(payload, AMOUNT, abi.encodeWithSelector(SwapExecutor.SwapExecutor__EthTransferFailed.selector));
+    _assertRelayReverts(payload, AMOUNT, abi.encodeWithSelector(Errors.SwapExecutor__EthTransferFailed.selector));
   }
 
   function test_ExecutorAcceptsEthOnlyFromWeth() external {
     (bool success, bytes memory reason) = payable(address(swapExecutor)).call{value: 1 ether}("");
 
     assertFalse(success);
-    assertEq(reason, abi.encodeWithSelector(SwapExecutor.SwapExecutor__EthNotFromWeth.selector));
+    assertEq(reason, abi.encodeWithSelector(Errors.SwapExecutor__EthNotFromWeth.selector));
     assertEq(address(swapExecutor).balance, 0);
   }
 
-  function test_WhenTheSwapCannotRun_ThenWithdrawInDaiPaysTheDaiAfterTheFeeToTheTarget() external {
+  function test_WhenTheSwapCannotRun_ThenRecoverPaysTheDaiAfterTheFeeToTheTarget() external {
     threePool.setRate(address(usdc), 5e5);
     IOxidePortal.WithdrawArgs memory args = _swapArgs(_swapPayload(0), AMOUNT);
     _assertRelayReverts(args, bytes("Exchange resulted in fewer coins than expected"));
 
     bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, target, deadline));
     vm.expectEmit(true, true, true, true, address(swapExecutor));
-    emit SwapExecutor.WithdrawnInDai(args.withdrawalId, target, AMOUNT - FEE);
+    emit SwapExecutor.Recovered(args.withdrawalId, target, AMOUNT - FEE);
     vm.prank(makeAddr("anyone"));
-    swapExecutor.withdrawInDai(args, RECOVERY_SALT, address(recoveryAccount), signature, target, deadline);
+    swapExecutor.recover(args, RECOVERY_SALT, address(recoveryAccount), signature, target, deadline);
 
     assertEq(dai.balanceOf(target), AMOUNT - FEE);
     assertEq(dai.balanceOf(feeBeneficiary), FEE);
@@ -429,160 +426,160 @@ contract SwapExecutorTest is SwapExecutorTestBase {
     _assertExecutorHoldsNothing();
   }
 
-  function test_WithdrawInDaiAcceptsAnEoaSignature() external {
+  function test_RecoverAcceptsAnEoaSignature() external {
     address eoa = vm.addr(EOA_KEY);
     IOxidePortal.WithdrawArgs memory args = _swapArgs(_payloadRecoverableBy(eoa), AMOUNT);
     bytes memory signature = _signWithEoa(EOA_KEY, _recoveryDigest(args.withdrawalId, target, deadline));
 
-    swapExecutor.withdrawInDai(args, RECOVERY_SALT, eoa, signature, target, deadline);
+    swapExecutor.recover(args, RECOVERY_SALT, eoa, signature, target, deadline);
 
     assertEq(dai.balanceOf(target), AMOUNT - FEE);
     _assertExecutorHoldsNothing();
   }
 
-  function test_WithdrawInDaiPaysTheAmountLessTheProverTipAndTheFee() external {
+  function test_RecoverPaysTheAmountLessTheProverTipAndTheFee() external {
     IOxidePortal.WithdrawArgs memory args =
       _withdrawArgs(address(swapExecutor), AMOUNT, PROVER_TIP, _encode(_swapPayload(0)), abi.encodePacked(relayer));
     bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, target, deadline));
 
     vm.expectEmit(true, true, true, true, address(swapExecutor));
-    emit SwapExecutor.WithdrawnInDai(args.withdrawalId, target, AMOUNT - PROVER_TIP - FEE);
-    swapExecutor.withdrawInDai(args, RECOVERY_SALT, address(recoveryAccount), signature, target, deadline);
+    emit SwapExecutor.Recovered(args.withdrawalId, target, AMOUNT - PROVER_TIP - FEE);
+    swapExecutor.recover(args, RECOVERY_SALT, address(recoveryAccount), signature, target, deadline);
 
     assertEq(dai.balanceOf(target), AMOUNT - PROVER_TIP - FEE);
     assertEq(dai.balanceOf(address(portal)), PROVER_TIP);
     _assertExecutorHoldsNothing();
   }
 
-  function test_WithdrawInDaiIgnoresTheRelayerPayload() external {
+  function test_RecoverIgnoresTheRelayerPayload() external {
     IOxidePortal.WithdrawArgs memory args =
       _withdrawArgs(address(swapExecutor), AMOUNT, 0, _encode(_swapPayload(0)), "");
 
-    _withdrawInDai(args, target, deadline);
+    _recover(args, target, deadline);
 
     assertEq(dai.balanceOf(target), AMOUNT - FEE);
   }
 
-  function test_WithdrawInDaiPaysNothingWhenTheFeeTakesTheWholeAmount() external {
+  function test_RecoverPaysNothingWhenTheFeeTakesTheWholeAmount() external {
     IOxidePortal.WithdrawArgs memory args = _swapArgs(_swapPayload(0), FEE - 1);
     bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, target, deadline));
 
     vm.expectEmit(true, true, true, true, address(swapExecutor));
-    emit SwapExecutor.WithdrawnInDai(args.withdrawalId, target, 0);
-    swapExecutor.withdrawInDai(args, RECOVERY_SALT, address(recoveryAccount), signature, target, deadline);
+    emit SwapExecutor.Recovered(args.withdrawalId, target, 0);
+    swapExecutor.recover(args, RECOVERY_SALT, address(recoveryAccount), signature, target, deadline);
 
     assertEq(dai.balanceOf(feeBeneficiary), FEE - 1);
     assertEq(dai.balanceOf(target), 0);
     _assertExecutorHoldsNothing();
   }
 
-  function test_WithdrawInDaiAcceptsTheDeadlineItself() external {
+  function test_RecoverAcceptsTheDeadlineItself() external {
     IOxidePortal.WithdrawArgs memory args = _swapArgs(_swapPayload(0), AMOUNT);
     vm.warp(deadline);
 
-    _withdrawInDai(args, target, deadline);
+    _recover(args, target, deadline);
 
     assertEq(dai.balanceOf(target), AMOUNT - FEE);
   }
 
-  function test_WithdrawInDaiRevertsAfterTheDeadline() external {
+  function test_RecoverRevertsAfterTheDeadline() external {
     IOxidePortal.WithdrawArgs memory args = _swapArgs(_swapPayload(0), AMOUNT);
     bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, target, deadline));
     vm.warp(deadline + 1);
 
-    vm.expectRevert(abi.encodeWithSelector(SwapExecutor.SwapExecutor__RecoveryExpired.selector, deadline));
-    swapExecutor.withdrawInDai(args, RECOVERY_SALT, address(recoveryAccount), signature, target, deadline);
+    vm.expectRevert(abi.encodeWithSelector(Errors.SwapExecutor__RecoveryExpired.selector, deadline));
+    swapExecutor.recover(args, RECOVERY_SALT, address(recoveryAccount), signature, target, deadline);
   }
 
-  function test_WithdrawInDaiRevertsForAZeroTarget() external {
+  function test_RecoverRevertsForAZeroTarget() external {
     IOxidePortal.WithdrawArgs memory args = _swapArgs(_swapPayload(0), AMOUNT);
     bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, address(0), deadline));
 
-    vm.expectRevert(SwapExecutor.SwapExecutor__ZeroTarget.selector);
-    swapExecutor.withdrawInDai(args, RECOVERY_SALT, address(recoveryAccount), signature, address(0), deadline);
+    vm.expectRevert(Errors.SwapExecutor__ZeroTarget.selector);
+    swapExecutor.recover(args, RECOVERY_SALT, address(recoveryAccount), signature, address(0), deadline);
   }
 
-  function test_WithdrawInDaiRevertsWithAWrongSalt() external {
+  function test_RecoverRevertsWithAWrongSalt() external {
     IOxidePortal.WithdrawArgs memory args = _swapArgs(_swapPayload(0), AMOUNT);
     bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, target, deadline));
 
-    vm.expectRevert(SwapExecutor.SwapExecutor__RecoveryCommitmentMismatch.selector);
-    swapExecutor.withdrawInDai(args, keccak256("wrong-salt"), address(recoveryAccount), signature, target, deadline);
+    vm.expectRevert(Errors.SwapExecutor__RecoveryCommitmentMismatch.selector);
+    swapExecutor.recover(args, keccak256("wrong-salt"), address(recoveryAccount), signature, target, deadline);
   }
 
-  function test_WithdrawInDaiRevertsWithAnotherAccount() external {
+  function test_RecoverRevertsWithAnotherAccount() external {
     IOxidePortal.WithdrawArgs memory args = _swapArgs(_swapPayload(0), AMOUNT);
     address eoa = vm.addr(EOA_KEY);
     bytes memory signature = _signWithEoa(EOA_KEY, _recoveryDigest(args.withdrawalId, target, deadline));
 
-    vm.expectRevert(SwapExecutor.SwapExecutor__RecoveryCommitmentMismatch.selector);
-    swapExecutor.withdrawInDai(args, RECOVERY_SALT, eoa, signature, target, deadline);
+    vm.expectRevert(Errors.SwapExecutor__RecoveryCommitmentMismatch.selector);
+    swapExecutor.recover(args, RECOVERY_SALT, eoa, signature, target, deadline);
   }
 
-  function test_WithdrawInDaiRevertsWithASignatureOfAnotherKey() external {
+  function test_RecoverRevertsWithASignatureOfAnotherKey() external {
     IOxidePortal.WithdrawArgs memory args = _swapArgs(_payloadRecoverableBy(vm.addr(EOA_KEY)), AMOUNT);
     bytes memory signature = _signWithEoa(EOA_KEY + 1, _recoveryDigest(args.withdrawalId, target, deadline));
 
-    vm.expectRevert(SwapExecutor.SwapExecutor__InvalidSignature.selector);
-    swapExecutor.withdrawInDai(args, RECOVERY_SALT, vm.addr(EOA_KEY), signature, target, deadline);
+    vm.expectRevert(Errors.SwapExecutor__InvalidSignature.selector);
+    swapExecutor.recover(args, RECOVERY_SALT, vm.addr(EOA_KEY), signature, target, deadline);
   }
 
-  function test_WithdrawInDaiRevertsWithASignatureForAnotherTarget() external {
+  function test_RecoverRevertsWithASignatureForAnotherTarget() external {
     IOxidePortal.WithdrawArgs memory args = _swapArgs(_swapPayload(0), AMOUNT);
     bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, target, deadline));
 
-    vm.expectRevert(SwapExecutor.SwapExecutor__InvalidSignature.selector);
-    swapExecutor.withdrawInDai(args, RECOVERY_SALT, address(recoveryAccount), signature, makeAddr("thief"), deadline);
+    vm.expectRevert(Errors.SwapExecutor__InvalidSignature.selector);
+    swapExecutor.recover(args, RECOVERY_SALT, address(recoveryAccount), signature, makeAddr("thief"), deadline);
   }
 
-  function test_WithdrawInDaiRevertsWithASignatureForAnotherWithdrawal() external {
+  function test_RecoverRevertsWithASignatureForAnotherWithdrawal() external {
     IOxidePortal.WithdrawArgs memory signed = _swapArgs(_swapPayload(0), AMOUNT);
     IOxidePortal.WithdrawArgs memory other = _swapArgs(_swapPayload(0), AMOUNT);
     bytes memory signature = _signWithPasskey(_recoveryDigest(signed.withdrawalId, target, deadline));
 
-    vm.expectRevert(SwapExecutor.SwapExecutor__InvalidSignature.selector);
-    swapExecutor.withdrawInDai(other, RECOVERY_SALT, address(recoveryAccount), signature, target, deadline);
+    vm.expectRevert(Errors.SwapExecutor__InvalidSignature.selector);
+    swapExecutor.recover(other, RECOVERY_SALT, address(recoveryAccount), signature, target, deadline);
   }
 
-  function test_WithdrawInDaiRevertsForAWithdrawalToAnotherExecutor() external {
+  function test_RecoverRevertsForAWithdrawalToAnotherExecutor() external {
     IOxidePortal.WithdrawArgs memory args = _withdrawArgs(
       address(plainWithdrawalExecutor), AMOUNT, 0, _encode(_swapPayload(0)), abi.encode(relayer, address(0))
     );
     bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, target, deadline));
 
-    vm.expectRevert(SwapExecutor.SwapExecutor__NotThisExecutor.selector);
-    swapExecutor.withdrawInDai(args, RECOVERY_SALT, address(recoveryAccount), signature, target, deadline);
+    vm.expectRevert(Errors.SwapExecutor__NotThisExecutor.selector);
+    swapExecutor.recover(args, RECOVERY_SALT, address(recoveryAccount), signature, target, deadline);
   }
 
-  function test_WithdrawInDaiRevertsForAPayloadOfTheWrongLength() external {
+  function test_RecoverRevertsForAPayloadOfTheWrongLength() external {
     IOxidePortal.WithdrawArgs memory args = _withdrawArgs(
       address(swapExecutor), AMOUNT, 0, bytes.concat(_encode(_swapPayload(0)), hex"00"), abi.encodePacked(relayer)
     );
     bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, target, deadline));
 
-    vm.expectRevert(SwapExecutor.SwapExecutor__InvalidUserPayload.selector);
-    swapExecutor.withdrawInDai(args, RECOVERY_SALT, address(recoveryAccount), signature, target, deadline);
+    vm.expectRevert(Errors.SwapExecutor__InvalidUserPayload.selector);
+    swapExecutor.recover(args, RECOVERY_SALT, address(recoveryAccount), signature, target, deadline);
   }
 
-  function test_WithdrawInDaiCannotFinalizeAWithdrawalTwice() external {
+  function test_RecoverCannotFinalizeAWithdrawalTwice() external {
     IOxidePortal.WithdrawArgs memory args = _swapArgs(_swapPayload(0), AMOUNT);
-    _withdrawInDai(args, target, deadline);
+    _recover(args, target, deadline);
     bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, target, deadline));
 
     vm.expectRevert(CoreErrors.OxidePortal__WithdrawalAlreadyClaimed.selector);
-    swapExecutor.withdrawInDai(args, RECOVERY_SALT, address(recoveryAccount), signature, target, deadline);
+    swapExecutor.recover(args, RECOVERY_SALT, address(recoveryAccount), signature, target, deadline);
   }
 
-  function test_WithdrawInDaiCannotFinalizeARelayedWithdrawal() external {
+  function test_RecoverCannotFinalizeARelayedWithdrawal() external {
     IOxidePortal.WithdrawArgs memory args = _relay(_swapPayload(0), AMOUNT);
     bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, target, deadline));
 
     vm.expectRevert(CoreErrors.OxidePortal__WithdrawalAlreadyClaimed.selector);
-    swapExecutor.withdrawInDai(args, RECOVERY_SALT, address(recoveryAccount), signature, target, deadline);
+    swapExecutor.recover(args, RECOVERY_SALT, address(recoveryAccount), signature, target, deadline);
   }
 
-  function test_ARelayAfterWithdrawInDaiInTheSameTransactionSwaps() external {
-    _withdrawInDai(_swapArgs(_swapPayload(0), AMOUNT), target, deadline);
+  function test_ARelayAfterARecoverInTheSameTransactionSwaps() external {
+    _recover(_swapArgs(_swapPayload(0), AMOUNT), target, deadline);
 
     _relay(_swapPayload(0), AMOUNT);
 
@@ -598,8 +595,8 @@ contract SwapExecutorTest is SwapExecutorTestBase {
     payload.recoveryCommitment = RecoveryCommitmentLib.deriveRecoveryCommitment(RECOVERY_SALT, _account);
   }
 
-  function _withdrawInDai(IOxidePortal.WithdrawArgs memory _args, address _target, uint256 _deadline) internal {
+  function _recover(IOxidePortal.WithdrawArgs memory _args, address _target, uint256 _deadline) internal {
     bytes memory signature = _signWithPasskey(_recoveryDigest(_args.withdrawalId, _target, _deadline));
-    swapExecutor.withdrawInDai(_args, RECOVERY_SALT, address(recoveryAccount), signature, _target, _deadline);
+    swapExecutor.recover(_args, RECOVERY_SALT, address(recoveryAccount), signature, _target, _deadline);
   }
 }

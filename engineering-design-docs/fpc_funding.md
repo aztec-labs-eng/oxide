@@ -14,7 +14,7 @@ The `ForwardingTable` names the beneficiary of the deposit fees (see [l1_user_ac
 
 ### Withdrawal fee
 
-The plain withdrawal executor and the swap executor inherit `FeeChargingExecutorBase`, which pays a fixed fee to the funder from each withdrawal before the executor runs. The swap executor also pays the fee when the user recovers the withdrawal in DAI. Refunds pay no fee, and a withdrawal that names an executor of its own (see [withdraw_and_execute.md](./withdraw_and_execute.md)) pays no fee.
+The plain withdrawal executor and the swap executor inherit `FeeChargingExecutorBase`, which pays a fixed fee to the funder from each withdrawal before the executor runs. The swap executor also pays the fee when the recovery account takes the DAI of a withdrawal whose swap cannot run. Refunds pay no fee, and a withdrawal that names an executor of its own (see [withdraw_and_execute.md](./withdraw_and_execute.md)) pays no fee.
 
 ## The funder contract
 

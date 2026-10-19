@@ -17,6 +17,7 @@ import {FeeChargingExecutorBase} from "@periphery/FeeChargingExecutorBase.sol";
 import {UniversalRouterLib} from "@periphery/fpc_funder/UniversalRouterLib.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
+import {Errors} from "@periphery/Errors.sol";
 import {EthUsdMinOutLib} from "@periphery/EthUsdMinOutLib.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {RecoverySignatureLib} from "@periphery/RecoverySignatureLib.sol";
@@ -36,40 +37,20 @@ contract SwapExecutor is FeeChargingExecutorBase {
     uint256 relayerTip;
   }
 
-  error SwapExecutor__FeedWithoutCode();
-  error SwapExecutor__InvalidUserPayload();
-  error SwapExecutor__InvalidRelayerPayload();
-  error SwapExecutor__ZeroRecipient();
-  error SwapExecutor__ZeroTipRecipient();
-  error SwapExecutor__UnknownRoute(uint8 route);
-  error SwapExecutor__EthNotFromWeth();
-  error SwapExecutor__EthTransferFailed();
-  error SwapExecutor__DaiForGasOnEthRoute();
-  error SwapExecutor__DaiForGasExceedsMax(uint256 daiForGas);
-  error SwapExecutor__TipAndDaiForGasExceedAmount(uint256 relayerTip, uint256 daiForGas, uint256 amount);
-  error SwapExecutor__EthForGasBelowMin(uint256 ethOut, uint256 minEthForGas);
-  error SwapExecutor__NotThisExecutor();
-  error SwapExecutor__ZeroTarget();
-  error SwapExecutor__RecoveryExpired(uint256 deadline);
-  error SwapExecutor__RecoveryCommitmentMismatch();
-  error SwapExecutor__InvalidSignature();
-
-  event WithdrawnInDai(bytes32 indexed withdrawalId, address indexed target, uint256 amount);
+  event Recovered(bytes32 indexed withdrawalId, address indexed target, uint256 amount);
 
   uint8 public constant ROUTE_USDC = 0;
   uint8 public constant ROUTE_USDT = 1;
   uint8 public constant ROUTE_ETH = 2;
   uint8 public constant ROUTE_DAI = 3;
 
-  uint256 internal constant USER_PAYLOAD_BYTES = 101;
+  uint256 internal constant USER_PAYLOAD_BYTES = 1 + 20 + 16 + 16 + 32 + 16;
   uint256 internal constant RELAYER_PAYLOAD_BYTES = 20;
 
   uint24 internal constant USDC_WETH_POOL_FEE = 500;
 
-  uint256 public constant BPS_DENOMINATOR = ThreePoolLib.BPS_DENOMINATOR;
   uint256 public constant STABLE_MAX_SLIPPAGE_BPS = 100;
   uint256 public constant ETH_MAX_SLIPPAGE_BPS = 200;
-  uint256 public constant MAX_PRICE_AGE = EthUsdMinOutLib.MAX_PRICE_AGE;
   uint256 public constant MAX_DAI_FOR_GAS = 50e18;
 
   bytes32 internal constant RECOVERY_TARGET_SLOT = keccak256("oxide.SwapExecutor.recoveryTarget");
@@ -95,7 +76,7 @@ contract SwapExecutor is FeeChargingExecutorBase {
     AggregatorV3Interface _ethUsdFeed,
     IUniswapV2Pair _daiWethPair
   ) FeeChargingExecutorBase(_portal, _fee, _feeBeneficiary) {
-    require(address(_ethUsdFeed).code.length > 0, SwapExecutor__FeedWithoutCode());
+    require(address(_ethUsdFeed).code.length > 0, Errors.SwapExecutor__FeedWithoutCode());
     USDC = _usdc;
     USDT = _usdt;
     WETH = _weth;
@@ -107,7 +88,37 @@ contract SwapExecutor is FeeChargingExecutorBase {
   }
 
   receive() external payable {
-    require(msg.sender == WETH, SwapExecutor__EthNotFromWeth());
+    require(msg.sender == WETH, Errors.SwapExecutor__EthNotFromWeth());
+  }
+
+  function recover(
+    IOxidePortal.WithdrawArgs calldata _args,
+    bytes32 _recoverySalt,
+    address _account,
+    bytes calldata _signature,
+    address _target,
+    uint256 _deadline
+  ) external {
+    require(_args.content.executor == address(this), Errors.SwapExecutor__NotThisExecutor());
+    require(block.timestamp <= _deadline, Errors.SwapExecutor__RecoveryExpired(_deadline));
+    require(_target != address(0), Errors.SwapExecutor__ZeroTarget());
+    require(
+      RecoveryCommitmentLib.deriveRecoveryCommitment(_recoverySalt, _account)
+        == _decodeUserPayload(_args.userPayload).recoveryCommitment,
+      Errors.SwapExecutor__RecoveryCommitmentMismatch()
+    );
+    bytes32 digest = keccak256(abi.encode(address(this), block.chainid, _args.withdrawalId, _target, _deadline));
+    require(
+      RecoverySignatureLib.isValidSignature(_account, digest, _signature), Errors.SwapExecutor__InvalidSignature()
+    );
+
+    TransientSlot.AddressSlot slot = RECOVERY_TARGET_SLOT.asAddress();
+    slot.tstore(_target);
+    IOxidePortal(PORTAL).withdraw(_args);
+    slot.tstore(address(0));
+
+    uint256 executorAmount = _args.content.amount - _args.content.proverTip;
+    emit Recovered(_args.withdrawalId, _target, executorAmount - Math.min(FEE, executorAmount));
   }
 
   function _execute(IExecutor.Flow, uint256 _amount, bytes calldata _userPayload, bytes calldata _relayerPayload)
@@ -120,16 +131,18 @@ contract SwapExecutor is FeeChargingExecutorBase {
       return;
     }
 
+    require(_relayerPayload.length == RELAYER_PAYLOAD_BYTES, Errors.SwapExecutor__InvalidRelayerPayload());
+
     UserPayload memory payload = _decodeUserPayload(_userPayload);
-    address tipRecipient = _decodeRelayerPayload(_relayerPayload);
-    require(payload.recipient != address(0), SwapExecutor__ZeroRecipient());
-    require(payload.relayerTip == 0 || tipRecipient != address(0), SwapExecutor__ZeroTipRecipient());
-    require(payload.route != ROUTE_ETH || payload.daiForGas == 0, SwapExecutor__DaiForGasOnEthRoute());
-    require(payload.daiForGas <= MAX_DAI_FOR_GAS, SwapExecutor__DaiForGasExceedsMax(payload.daiForGas));
+    address tipRecipient = address(bytes20(_relayerPayload));
+    require(payload.recipient != address(0), Errors.SwapExecutor__ZeroRecipient());
+    require(payload.route != ROUTE_ETH || payload.daiForGas == 0, Errors.SwapExecutor__DaiForGasOnEthRoute());
+    require(payload.daiForGas <= MAX_DAI_FOR_GAS, Errors.SwapExecutor__DaiForGasExceedsMax(payload.daiForGas));
     require(
       payload.relayerTip + payload.daiForGas <= _amount,
-      SwapExecutor__TipAndDaiForGasExceedAmount(payload.relayerTip, payload.daiForGas, _amount)
+      Errors.SwapExecutor__RelayerTipAndDaiForGasExceedAmount(payload.relayerTip, payload.daiForGas, _amount)
     );
+    require(!(payload.relayerTip > 0 && tipRecipient == address(0)), Errors.SwapExecutor__ZeroTipRecipient());
 
     uint256 amountIn = _amount - payload.relayerTip;
     uint256 ethOut = payload.daiForGas > 0 ? _swapDaiToEth(payload.daiForGas, payload.minEthForGas) : 0;
@@ -145,34 +158,6 @@ contract SwapExecutor is FeeChargingExecutorBase {
     if (ethOut > 0) {
       _sendEth(payload.recipient, ethOut);
     }
-  }
-
-  function withdrawInDai(
-    IOxidePortal.WithdrawArgs calldata _args,
-    bytes32 _recoverySalt,
-    address _account,
-    bytes calldata _signature,
-    address _target,
-    uint256 _deadline
-  ) external {
-    require(_args.content.executor == address(this), SwapExecutor__NotThisExecutor());
-    require(block.timestamp <= _deadline, SwapExecutor__RecoveryExpired(_deadline));
-    require(_target != address(0), SwapExecutor__ZeroTarget());
-    require(
-      RecoveryCommitmentLib.deriveRecoveryCommitment(_recoverySalt, _account)
-        == _decodeUserPayload(_args.userPayload).recoveryCommitment,
-      SwapExecutor__RecoveryCommitmentMismatch()
-    );
-    bytes32 digest = keccak256(abi.encode(address(this), block.chainid, _args.withdrawalId, _target, _deadline));
-    require(RecoverySignatureLib.isValidSignature(_account, digest, _signature), SwapExecutor__InvalidSignature());
-
-    TransientSlot.AddressSlot slot = RECOVERY_TARGET_SLOT.asAddress();
-    slot.tstore(_target);
-    IOxidePortal(PORTAL).withdraw(_args);
-    slot.tstore(address(0));
-
-    uint256 executorAmount = _args.content.amount - _args.content.proverTip;
-    emit WithdrawnInDai(_args.withdrawalId, _target, executorAmount - Math.min(FEE, executorAmount));
   }
 
   function _swap(uint8 _route, address _recipient, uint256 _amountIn) private {
@@ -195,7 +180,7 @@ contract SwapExecutor is FeeChargingExecutorBase {
     } else if (_route == ROUTE_DAI) {
       ASSET.safeTransfer(_recipient, _amountIn);
     } else {
-      revert SwapExecutor__UnknownRoute(_route);
+      revert Errors.SwapExecutor__UnknownRoute(_route);
     }
   }
 
@@ -203,7 +188,7 @@ contract SwapExecutor is FeeChargingExecutorBase {
     (uint256 reserve0, uint256 reserve1,) = DAI_WETH_PAIR.getReserves();
     (uint256 daiReserve, uint256 wethReserve) = DAI_IS_TOKEN0 ? (reserve0, reserve1) : (reserve1, reserve0);
     ethOut = UniswapV2Library.getAmountOut(_amountIn, daiReserve, wethReserve);
-    require(ethOut >= _minEthOut, SwapExecutor__EthForGasBelowMin(ethOut, _minEthOut));
+    require(ethOut >= _minEthOut, Errors.SwapExecutor__EthForGasBelowMin(ethOut, _minEthOut));
     if (ethOut == 0) {
       return 0;
     }
@@ -216,7 +201,7 @@ contract SwapExecutor is FeeChargingExecutorBase {
 
   function _sendEth(address _recipient, uint256 _amount) private {
     (bool success,) = _recipient.call{value: _amount}("");
-    require(success, SwapExecutor__EthTransferFailed());
+    require(success, Errors.SwapExecutor__EthTransferFailed());
   }
 
   function _exchangeDai(int128 _idxOut, address _tokenOut, uint256 _amountIn) private returns (uint256) {
@@ -228,17 +213,12 @@ contract SwapExecutor is FeeChargingExecutorBase {
   }
 
   function _decodeUserPayload(bytes calldata _payload) private pure returns (UserPayload memory payload) {
-    require(_payload.length == USER_PAYLOAD_BYTES, SwapExecutor__InvalidUserPayload());
+    require(_payload.length == USER_PAYLOAD_BYTES, Errors.SwapExecutor__InvalidUserPayload());
     payload.route = uint8(_payload[0]);
     payload.recipient = address(bytes20(_payload[1:21]));
     payload.daiForGas = uint128(bytes16(_payload[21:37]));
     payload.minEthForGas = uint128(bytes16(_payload[37:53]));
     payload.recoveryCommitment = bytes32(_payload[53:85]);
     payload.relayerTip = uint128(bytes16(_payload[85:101]));
-  }
-
-  function _decodeRelayerPayload(bytes calldata _payload) private pure returns (address) {
-    require(_payload.length == RELAYER_PAYLOAD_BYTES, SwapExecutor__InvalidRelayerPayload());
-    return address(bytes20(_payload));
   }
 }

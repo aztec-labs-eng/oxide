@@ -5,7 +5,8 @@ import {Vm} from "forge-std/Vm.sol";
 import {IERC20 as OzIERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 
-import {DAI, USDC, USDT} from "@periphery/ThreePoolLib.sol";
+import {ThreePoolLib, DAI, USDC, USDT} from "@periphery/ThreePoolLib.sol";
+import {EthUsdMinOutLib} from "@periphery/EthUsdMinOutLib.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {IUniswapV2Pair} from "@uniswap/v2-core/contracts/interfaces/IUniswapV2Pair.sol";
@@ -166,16 +167,17 @@ contract SwapEscrowRoutesForkTest is MainnetForkFixture {
 
   function _stableMinOut(uint256 _daiIn) internal view returns (uint256) {
     SwapEscrow escrow = SwapEscrow(payable(factory.IMPLEMENTATION()));
-    return (_daiIn * (escrow.BPS_DENOMINATOR() - escrow.STABLE_MAX_SLIPPAGE_BPS())) / escrow.BPS_DENOMINATOR() / 1e12;
+    return
+      (_daiIn * (ThreePoolLib.BPS_DENOMINATOR - escrow.STABLE_MAX_SLIPPAGE_BPS())) / ThreePoolLib.BPS_DENOMINATOR / 1e12;
   }
 
   function _ethMinOut() internal view returns (uint256) {
     SwapEscrow escrow = SwapEscrow(payable(factory.IMPLEMENTATION()));
     (, int256 answer,, uint256 updatedAt,) = ETH_USD_FEED.latestRoundData();
     assertGt(answer, 0);
-    assertLe(block.timestamp - updatedAt, escrow.MAX_PRICE_AGE());
-    return (SWAPPED * 10 ** ETH_USD_FEED.decimals() * (escrow.BPS_DENOMINATOR() - escrow.ETH_MAX_SLIPPAGE_BPS()))
-      / (uint256(answer) * escrow.BPS_DENOMINATOR());
+    assertLe(block.timestamp - updatedAt, EthUsdMinOutLib.MAX_PRICE_AGE);
+    return (SWAPPED * 10 ** ETH_USD_FEED.decimals() * (EthUsdMinOutLib.BPS_DENOMINATOR - escrow.ETH_MAX_SLIPPAGE_BPS()))
+      / (uint256(answer) * EthUsdMinOutLib.BPS_DENOMINATOR);
   }
 
   function _assertTipPaidAndNothingSticks(address _escrow) internal view {

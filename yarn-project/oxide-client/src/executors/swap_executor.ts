@@ -39,7 +39,7 @@ export interface SwapWithdrawalArgs {
   relayerTip: bigint;
   amount: bigint;
   proverTip: bigint;
-  /** Signs `withdrawInDai` if the swap cannot run: ERC-1271 if it has code, else an EOA `personal_sign`. */
+  /** Signs `recover` if the swap cannot run: ERC-1271 if it has code, else an EOA `personal_sign`. */
   recoveryAccount: EthAddress;
   /**
    * Secret that hides `recoveryAccount` in the user payload. Derive it with {@link deriveSwapRecoverySalt}, so that a
@@ -53,7 +53,7 @@ export interface SwapWithdrawalArgs {
 export interface SwapWithdrawal {
   /** Pass in `submit`'s `operations`: the withdrawal through the `SwapExecutor`. */
   operation: WithdrawOperation;
-  /** `withdrawInDai` needs it, and nothing on chain reveals it. */
+  /** `recover` needs it, and nothing on chain reveals it. */
   recoverySalt: Fr;
 }
 

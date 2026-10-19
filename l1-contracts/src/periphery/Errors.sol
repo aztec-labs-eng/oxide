@@ -25,6 +25,24 @@ library Errors {
   error FeeChargingExecutorBase__InvalidPortal();
   error FeeChargingExecutorBase__ZeroBeneficiary();
 
+  error SwapExecutor__FeedWithoutCode();
+  error SwapExecutor__InvalidUserPayload();
+  error SwapExecutor__InvalidRelayerPayload();
+  error SwapExecutor__ZeroRecipient();
+  error SwapExecutor__ZeroTipRecipient();
+  error SwapExecutor__UnknownRoute(uint8 route);
+  error SwapExecutor__EthNotFromWeth();
+  error SwapExecutor__EthTransferFailed();
+  error SwapExecutor__DaiForGasOnEthRoute();
+  error SwapExecutor__DaiForGasExceedsMax(uint256 daiForGas);
+  error SwapExecutor__RelayerTipAndDaiForGasExceedAmount(uint256 relayerTip, uint256 daiForGas, uint256 amount);
+  error SwapExecutor__EthForGasBelowMin(uint256 ethOut, uint256 minEthForGas);
+  error SwapExecutor__NotThisExecutor();
+  error SwapExecutor__ZeroTarget();
+  error SwapExecutor__RecoveryExpired(uint256 deadline);
+  error SwapExecutor__RecoveryCommitmentMismatch();
+  error SwapExecutor__InvalidSignature();
+
   error OxideAccount__InvalidR1Key();
   error OxideAccount__AuthKeyIndexOutOfBounds();
   error OxideAccount__CannotRemoveLastKey();

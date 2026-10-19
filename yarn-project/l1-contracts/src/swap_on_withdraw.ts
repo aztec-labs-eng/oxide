@@ -66,7 +66,7 @@ export interface SwapWithdrawalPayload {
   daiForGas: bigint;
   /** The least ETH that the `daiForGas` swap must pay. Zero accepts any amount. */
   minEthForGas: bigint;
-  /** `deriveRecoveryCommitment(recoverySalt, account)`. The account signs `withdrawInDai` if the swap cannot run. */
+  /** `deriveRecoveryCommitment(recoverySalt, account)`. The account signs `recover` if the swap cannot run. */
   recoveryCommitment: Hex;
   /** DAI that the executor pays to the tip recipient of the relayer payload. */
   relayerTip: bigint;
@@ -140,7 +140,7 @@ function assertSwapWithdrawalPayload(payload: SwapWithdrawalPayload): void {
 }
 
 /**
- * The digest that the recovery account signs to let `withdrawInDai` finalize the withdrawal `withdrawalId` and pay its
+ * The digest that the recovery account signs to let `recover` finalize the withdrawal `withdrawalId` and pay its
  * DAI to `target`. The portal finalizes a withdrawal once, so a signature works only once.
  */
 export function swapExecutorRecoveryDigest(
@@ -161,11 +161,11 @@ export function swapExecutorRecoveryDigest(
   );
 }
 
-/** The `OxidePortal.withdraw` arguments that `withdrawInDai` passes to the portal. */
-export type SwapExecutorWithdrawArgs = ContractFunctionArgs<typeof SwapExecutorAbi, 'nonpayable', 'withdrawInDai'>[0];
+/** The `OxidePortal.withdraw` arguments that `recover` passes to the portal. */
+export type SwapExecutorWithdrawArgs = ContractFunctionArgs<typeof SwapExecutorAbi, 'nonpayable', 'recover'>[0];
 
-/** `SwapExecutor.withdrawInDai` calldata. Anybody can send it. */
-export function encodeWithdrawInDai(args: {
+/** `SwapExecutor.recover` calldata. Anybody can send it. */
+export function encodeSwapExecutorRecover(args: {
   withdrawArgs: SwapExecutorWithdrawArgs;
   recoverySalt: Hex;
   account: Address;
@@ -179,7 +179,7 @@ export function encodeWithdrawInDai(args: {
 }): Hex {
   return encodeFunctionData({
     abi: SwapExecutorAbi,
-    functionName: 'withdrawInDai',
+    functionName: 'recover',
     args: [args.withdrawArgs, args.recoverySalt, args.account, args.signature, args.target, args.deadline],
   });
 }

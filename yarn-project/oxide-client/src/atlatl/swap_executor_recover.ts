@@ -10,22 +10,22 @@ import type { WithdrawalInTx } from '../withdrawal_in_tx.js';
 import { buildPortalWithdrawArgs } from './withdrawal_finalization.js';
 
 /**
- * Prepare `SwapExecutor.withdrawInDai` for a swap withdrawal whose swap cannot run, for example one that the owner
+ * Prepare `SwapExecutor.recover` for a swap withdrawal whose swap cannot run, for example one that the owner
  * recovered from its recovery chunk. Returns the portal arguments and the digest that the recovery account signs.
- * Encode the call with `encodeWithdrawInDai`. `archiveRoot` is as for {@link buildPortalWithdrawArgs}.
+ * Encode the call with `encodeSwapExecutorRecover`. `archiveRoot` is as for {@link buildPortalWithdrawArgs}.
  */
-export async function prepareWithdrawInDai(
+export async function prepareSwapExecutorRecover(
   ctx: WithdrawalPortalContext,
   args: {
     withdrawal: WithdrawalInTx;
     archiveRoot: Fr;
-    /** Gets all the DAI that the portal pays the executor. */
+    /** Gets the DAI that the portal pays the executor, less the executor fee. */
     target: EthAddress;
     /** The last timestamp at which the signature is valid. */
     deadline: bigint;
   },
 ): Promise<{ withdrawArgs: SwapExecutorWithdrawArgs; digest: Hex }> {
-  // `withdrawInDai` pays no tip, so the executor ignores the relayer payload.
+  // `recover` pays no tip, so the executor ignores the relayer payload.
   const withdrawArgs = await buildPortalWithdrawArgs(ctx, {
     withdrawal: args.withdrawal,
     archiveRoot: args.archiveRoot,

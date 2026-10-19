@@ -44,10 +44,8 @@ contract SwapEscrow is EscrowBase {
 
   uint24 internal constant USDC_WETH_POOL_FEE = 500;
 
-  uint256 public constant BPS_DENOMINATOR = ThreePoolLib.BPS_DENOMINATOR;
   uint256 public constant STABLE_MAX_SLIPPAGE_BPS = 100;
   uint256 public constant ETH_MAX_SLIPPAGE_BPS = 200;
-  uint256 public constant MAX_PRICE_AGE = EthUsdMinOutLib.MAX_PRICE_AGE;
   uint256 public constant MAX_DAI_FOR_GAS = 50e18;
 
   IERC20 public immutable DAI;

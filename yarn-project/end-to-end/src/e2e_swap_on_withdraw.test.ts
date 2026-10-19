@@ -19,11 +19,11 @@ import {
   SwapRoute,
   decodeSwapWithdrawalPayload,
   deploySwapExecutor,
+  encodeSwapExecutorRecover,
   encodeSwapRelayerPayload,
-  encodeWithdrawInDai,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
-import { prepareWithdrawInDai } from '@oxide/oxide-client/atlatl/withdraw_in_dai.js';
+import { prepareSwapExecutorRecover } from '@oxide/oxide-client/atlatl/swap_executor_recover.js';
 import { buildPortalWithdrawArgs } from '@oxide/oxide-client/atlatl/withdrawal_finalization.js';
 import type { WithdrawalExecutor } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
 import {
@@ -304,9 +304,9 @@ describe('e2e_swap_on_withdraw', () => {
         }),
       ).rejects.toThrow(/SwapExecutor__EthForGasBelowMin/);
 
-      logger.info('The recovery account signs withdrawInDai, and another account submits it');
+      logger.info('The recovery account signs the recover call, and another account submits it');
       const deadline = (await publicClient.getBlock()).timestamp + 3600n;
-      const { withdrawArgs, digest } = await prepareWithdrawInDai(portal.l1Context(), {
+      const { withdrawArgs, digest } = await prepareSwapExecutorRecover(portal.l1Context(), {
         withdrawal,
         archiveRoot,
         target: RECOVERY_TARGET,
@@ -317,7 +317,7 @@ describe('e2e_swap_on_withdraw', () => {
         l1Client,
         await l1Client.sendTransaction({
           to: swapExecutor.address.toString(),
-          data: encodeWithdrawInDai({
+          data: encodeSwapExecutorRecover({
             withdrawArgs,
             recoverySalt: recoveredSalt.toString(),
             account: recoveryAccount.address,
