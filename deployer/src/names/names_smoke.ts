@@ -306,10 +306,12 @@ export async function namesSmoke(args: string[]): Promise<void> {
   });
   const transport = http(rpc);
   const publicClient = createPublicClient({ chain, transport });
+  // The owner key pays for the smoke transactions; the domain owner key signs the name claim.
   const owner = privateKeyToAccount(env('OWNER_PRIVATE_KEY') as Hex);
+  const domainOwner = privateKeyToAccount(env('DOMAIN_OWNER_PRIVATE_KEY') as Hex);
   requireValue(
-    owner.address.toLowerCase() === accounts.domainOwner.toLowerCase(),
-    'OWNER_PRIVATE_KEY is not the accounts domain owner',
+    domainOwner.address.toLowerCase() === accounts.domainOwner.toLowerCase(),
+    'DOMAIN_OWNER_PRIVATE_KEY is not the accounts domain owner',
   );
   const ownerWallet = createWalletClient({ account: owner, chain, transport });
   const node = deploymentAztecNode(env('AZTEC_NODE_URL'));
@@ -431,7 +433,7 @@ export async function namesSmoke(args: string[]): Promise<void> {
     const deadline = (await publicClient.getBlock()).timestamp + 86_400n;
     let nonce = BigInt(Date.now());
     while (await read<boolean>(a.nameRegistry, abis.name, 'usedDomainOwnerNonces', [nonce])) nonce += 1n;
-    const domainSignature = await owner.signTypedData({
+    const domainSignature = await domainOwner.signTypedData({
       domain: {
         name: 'Oxide NameRegistry',
         version: '1',

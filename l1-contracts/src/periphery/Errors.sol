@@ -98,7 +98,7 @@ library Errors {
   error RegistrationController__InvalidConsent(address owner);
   error RegistrationController__AccountMismatch(address account, address owner);
   error RegistrationController__ZeroBeneficiary();
-  error RegistrationController__NotDomainOwner();
+  error RegistrationController__NotRegistryOwner();
   error RegistrationController__CallerNotSIPA(address caller);
   error RegistrationController__RegistrationDataMismatch();
   error RegistrationController__FeeTokenMismatch(address token, address feeToken);

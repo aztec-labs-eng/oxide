@@ -664,7 +664,7 @@ contract RegisterTest is RegistrationTestBase {
 
   function test_signedTermsFeeRoutesToSelectedBeneficiary() external {
     address funder2 = makeAddr("funder2");
-    vm.prank(regDomainOwner);
+    vm.prank(OWNER);
     registrationController.addBeneficiary(funder2);
 
     bytes memory registrationData = _registrationDataFor(REGISTRATION_FEE, funder2, NAME_HASH, defaultOwner);
@@ -712,7 +712,7 @@ contract RegisterTest is RegistrationTestBase {
 
   function test_feeRoutesToSelectedBeneficiary() external {
     address funder2 = makeAddr("funder2");
-    vm.prank(regDomainOwner);
+    vm.prank(OWNER);
     registrationController.addBeneficiary(funder2);
 
     bytes memory registrationData = _registrationDataFor(REGISTRATION_FEE, funder2, NAME_HASH, defaultOwner);
@@ -742,7 +742,7 @@ contract RegisterTest is RegistrationTestBase {
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
 
     address funder2 = makeAddr("funder2");
-    vm.prank(regDomainOwner);
+    vm.prank(OWNER);
     registrationController.addBeneficiary(funder2);
     bytes memory swapped = _registrationDataFor(REGISTRATION_FEE, funder2, NAME_HASH, defaultOwner);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
@@ -850,8 +850,11 @@ contract RegisterTest is RegistrationTestBase {
     assertEq(underlying.balanceOf(address(sipa)), 0);
   }
 
-  function test_addBeneficiaryOnlyDomainOwner() external {
-    vm.expectRevert(Errors.RegistrationController__NotDomainOwner.selector);
+  function test_addBeneficiaryOnlyRegistryOwner() external {
+    vm.expectRevert(Errors.RegistrationController__NotRegistryOwner.selector);
+    registrationController.addBeneficiary(makeAddr("funder2"));
+    vm.prank(regDomainOwner);
+    vm.expectRevert(Errors.RegistrationController__NotRegistryOwner.selector);
     registrationController.addBeneficiary(makeAddr("funder2"));
   }
 }

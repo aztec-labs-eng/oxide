@@ -119,7 +119,7 @@ contract SettlingAddressTest is RegistrationTestBase {
 
   function test_reEncodedBeneficiaryCannotDivertTheFeeToAnotherAllowlistedFunder() external {
     address rival = makeAddr("rivalFunder");
-    vm.prank(regDomainOwner);
+    vm.prank(OWNER);
     registrationController.addBeneficiary(rival);
 
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
