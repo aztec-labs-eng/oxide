@@ -782,7 +782,7 @@ export class MetadataMigrationHarness {
       publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
       l2Address: source.operatorL2Address.toString() as Hex,
       url: RESOLVER_URL,
-      forwardingTable: getAddress(sourceTable),
+      oxidePortal: getAddress(sourceTable),
     };
     await setResolverOperator(l1Client, this.publicClient, sourceRegistry, sourceOperator);
     expect(await getUserRecord(this.publicClient, sourceRegistry, owner)).toEqual(sourceRecord);
@@ -844,7 +844,7 @@ export class MetadataMigrationHarness {
     const operator: ResolverOperatorArg = {
       ...sourceOperator,
       l2Address: accounts[0].toString() as Hex,
-      forwardingTable: getAddress(forwardingTable),
+      oxidePortal: getAddress(forwardingTable),
     };
     await setResolverOperator(l1Client, this.publicClient, destinationRegistry, operator);
     expect(await readResolverOperator(this.publicClient, destinationRegistry, sourceRecord.resolverOperator)).toEqual(

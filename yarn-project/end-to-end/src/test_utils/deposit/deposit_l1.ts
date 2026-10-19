@@ -222,7 +222,7 @@ export async function deployDepositL1(
           l2Address: `0x${'11'.repeat(32)}`,
           url: RESOLVER_URL,
           // The entry names the forwarding table that resolved SIPAs route their sweeps through.
-          forwardingTable,
+          oxidePortal: forwardingTable,
         },
       ],
     }),
