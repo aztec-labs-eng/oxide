@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {TransientSlot} from "@openzeppelin/contracts/utils/TransientSlot.sol";
+import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
+import {Math} from "@oz/utils/math/Math.sol";
+import {TransientSlot} from "@oz/utils/TransientSlot.sol";
 import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 import {Commands} from "@uniswap/universal-router/contracts/libraries/Commands.sol";
 import {UniswapV2Library} from "@uniswap/universal-router/contracts/modules/uniswap/v2/UniswapV2Library.sol";
@@ -12,6 +13,7 @@ import {IWETH9} from "@uniswap/v4-periphery/src/interfaces/external/IWETH9.sol";
 import {ActionConstants} from "@uniswap/v4-periphery/src/libraries/ActionConstants.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {FeeChargingExecutorBase} from "@periphery/FeeChargingExecutorBase.sol";
 import {UniversalRouterLib} from "@periphery/fpc_funder/UniversalRouterLib.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
@@ -20,7 +22,7 @@ import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {RecoverySignatureLib} from "@periphery/RecoverySignatureLib.sol";
 import {ThreePoolLib, POOL3_USDC_IDX, POOL3_USDT_IDX} from "@periphery/ThreePoolLib.sol";
 
-contract SwapExecutor is IExecutor {
+contract SwapExecutor is FeeChargingExecutorBase {
   using SafeERC20 for IERC20;
   using TransientSlot for bytes32;
   using TransientSlot for TransientSlot.AddressSlot;
@@ -34,10 +36,7 @@ contract SwapExecutor is IExecutor {
     uint256 relayerTip;
   }
 
-  error SwapExecutor__InvalidPortal();
-  error SwapExecutor__PortalUnderlyingMismatch();
   error SwapExecutor__FeedWithoutCode();
-  error SwapExecutor__UnauthorizedCaller();
   error SwapExecutor__InvalidUserPayload();
   error SwapExecutor__InvalidRelayerPayload();
   error SwapExecutor__ZeroRecipient();
@@ -75,8 +74,6 @@ contract SwapExecutor is IExecutor {
 
   bytes32 internal constant RECOVERY_TARGET_SLOT = keccak256("oxide.SwapExecutor.recoveryTarget");
 
-  address public immutable PORTAL;
-  IERC20 public immutable DAI;
   address public immutable USDC;
   address public immutable USDT;
   address public immutable WETH;
@@ -87,8 +84,9 @@ contract SwapExecutor is IExecutor {
   bool internal immutable DAI_IS_TOKEN0;
 
   constructor(
-    IOxidePortal _portal,
-    IERC20 _dai,
+    address _portal,
+    uint256 _fee,
+    address _feeBeneficiary,
     address _usdc,
     address _usdt,
     address _weth,
@@ -96,12 +94,8 @@ contract SwapExecutor is IExecutor {
     ICurve3Pool _threePool,
     AggregatorV3Interface _ethUsdFeed,
     IUniswapV2Pair _daiWethPair
-  ) {
-    require(address(_portal).code.length > 0, SwapExecutor__InvalidPortal());
-    require(address(_portal.UNDERLYING()) == address(_dai), SwapExecutor__PortalUnderlyingMismatch());
+  ) FeeChargingExecutorBase(_portal, _fee, _feeBeneficiary) {
     require(address(_ethUsdFeed).code.length > 0, SwapExecutor__FeedWithoutCode());
-    PORTAL = address(_portal);
-    DAI = _dai;
     USDC = _usdc;
     USDT = _usdt;
     WETH = _weth;
@@ -109,21 +103,20 @@ contract SwapExecutor is IExecutor {
     THREE_POOL = _threePool;
     ETH_USD_FEED = _ethUsdFeed;
     DAI_WETH_PAIR = _daiWethPair;
-    DAI_IS_TOKEN0 = address(_dai) < _weth;
+    DAI_IS_TOKEN0 = address(ASSET) < _weth;
   }
 
   receive() external payable {
     require(msg.sender == WETH, SwapExecutor__EthNotFromWeth());
   }
 
-  function execute(IExecutor.Flow, uint256 _amount, bytes calldata _userPayload, bytes calldata _relayerPayload)
-    external
+  function _execute(IExecutor.Flow, uint256 _amount, bytes calldata _userPayload, bytes calldata _relayerPayload)
+    internal
+    override
   {
-    require(msg.sender == PORTAL, SwapExecutor__UnauthorizedCaller());
-
     address recoveryTarget = RECOVERY_TARGET_SLOT.asAddress().tload();
     if (recoveryTarget != address(0)) {
-      DAI.safeTransfer(recoveryTarget, _amount);
+      ASSET.safeTransfer(recoveryTarget, _amount);
       return;
     }
 
@@ -147,7 +140,7 @@ contract SwapExecutor is IExecutor {
       _swap(payload.route, payload.recipient, amountIn);
     }
     if (payload.relayerTip > 0) {
-      DAI.safeTransfer(tipRecipient, payload.relayerTip);
+      ASSET.safeTransfer(tipRecipient, payload.relayerTip);
     }
     if (ethOut > 0) {
       _sendEth(payload.recipient, ethOut);
@@ -178,7 +171,8 @@ contract SwapExecutor is IExecutor {
     IOxidePortal(PORTAL).withdraw(_args);
     slot.tstore(address(0));
 
-    emit WithdrawnInDai(_args.withdrawalId, _target, _args.content.amount - _args.content.proverTip);
+    uint256 executorAmount = _args.content.amount - _args.content.proverTip;
+    emit WithdrawnInDai(_args.withdrawalId, _target, executorAmount - Math.min(FEE, executorAmount));
   }
 
   function _swap(uint8 _route, address _recipient, uint256 _amountIn) private {
@@ -199,7 +193,7 @@ contract SwapExecutor is IExecutor {
       inputs[1] = UniversalRouterLib.unwrapWethInput(_recipient, ethMinOut);
       UNISWAP_UNIVERSAL_ROUTER.execute(commands, inputs, block.timestamp);
     } else if (_route == ROUTE_DAI) {
-      DAI.safeTransfer(_recipient, _amountIn);
+      ASSET.safeTransfer(_recipient, _amountIn);
     } else {
       revert SwapExecutor__UnknownRoute(_route);
     }
@@ -214,7 +208,7 @@ contract SwapExecutor is IExecutor {
       return 0;
     }
 
-    DAI.safeTransfer(address(DAI_WETH_PAIR), _amountIn);
+    ASSET.safeTransfer(address(DAI_WETH_PAIR), _amountIn);
     (uint256 amount0Out, uint256 amount1Out) = DAI_IS_TOKEN0 ? (uint256(0), ethOut) : (ethOut, uint256(0));
     DAI_WETH_PAIR.swap(amount0Out, amount1Out, address(this), "");
     IWETH9(WETH).withdraw(ethOut);
@@ -226,7 +220,7 @@ contract SwapExecutor is IExecutor {
   }
 
   function _exchangeDai(int128 _idxOut, address _tokenOut, uint256 _amountIn) private returns (uint256) {
-    return ThreePoolLib.swapDaiTo(THREE_POOL, address(DAI), _idxOut, _tokenOut, _amountIn, STABLE_MAX_SLIPPAGE_BPS);
+    return ThreePoolLib.swapDaiTo(THREE_POOL, address(ASSET), _idxOut, _tokenOut, _amountIn, STABLE_MAX_SLIPPAGE_BPS);
   }
 
   function _ethMinOut(uint256 _amountIn) private view returns (uint256) {

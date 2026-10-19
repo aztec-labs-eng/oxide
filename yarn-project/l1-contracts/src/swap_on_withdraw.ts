@@ -189,7 +189,9 @@ export async function deploySwapExecutor(
   publicClient: PublicClient,
   args: {
     portal: Address;
-    dai: Address;
+    /** The DAI that the executor pays to `feeBeneficiary` from each withdrawal. Refunds pay no fee. */
+    fee: bigint;
+    feeBeneficiary: Address;
     usdc: Address;
     usdt: Address;
     weth: Address;
@@ -201,7 +203,8 @@ export async function deploySwapExecutor(
 ): Promise<Address> {
   return await deployContract(walletClient, publicClient, SwapExecutorAbi, SwapExecutorBytecode, [
     args.portal,
-    args.dai,
+    args.fee,
+    args.feeBeneficiary,
     args.usdc,
     args.usdt,
     args.weth,

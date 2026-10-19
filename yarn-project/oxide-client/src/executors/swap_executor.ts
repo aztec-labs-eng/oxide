@@ -8,7 +8,7 @@ import {
   decodeSwapWithdrawalPayload,
   encodeSwapWithdrawalPayload,
 } from '@oxide/l1-contracts/swap_on_withdraw.js';
-import { withdrawalExecutionAmount } from '@oxide/oxide-lib/executor.js';
+import { withdrawalNetAmount } from '@oxide/oxide-lib/executor.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
@@ -16,11 +16,12 @@ import { type Hex, encodeAbiParameters, hexToBytes, keccak256, parseAbiParameter
 
 import type { WithdrawOperation } from '../l2_operations.js';
 import type { FinalizationRequestBroadcastParams } from '../withdrawal_finalization_request.js';
+import type { WithdrawalExecutor } from './plain_withdrawal_executor.js';
 
 export interface SwapWithdrawalArgs {
   from: AztecAddress;
   /** The deployment's `SwapExecutor`. */
-  executor: EthAddress;
+  executor: WithdrawalExecutor;
   route: SwapRoute;
   /** Final L1 recipient of the swap output. It must accept ETH on the ETH route, and when `daiForGas` is above 0. */
   l1Recipient: EthAddress;
@@ -58,8 +59,8 @@ export interface SwapWithdrawal {
 
 /**
  * A withdrawal through the shared `SwapExecutor`. In the transaction that finalizes the withdrawal, the executor pays
- * `relayerTip` to the relayer, swaps `daiForGas` to ETH, and swaps the rest along `route` for `l1Recipient`. Throws on
- * a value that makes the executor revert.
+ * its fee to its beneficiary, `relayerTip` to the relayer, swaps `daiForGas` to ETH, and swaps the rest along `route`
+ * for `l1Recipient`. Throws on a value that makes the executor revert.
  */
 export function buildSwapWithdrawal(args: SwapWithdrawalArgs): SwapWithdrawal {
   const { daiForGas = 0n, minEthForGas = 0n, recoverySalt = Fr.random() } = args;
@@ -76,7 +77,7 @@ export function buildSwapWithdrawal(args: SwapWithdrawalArgs): SwapWithdrawal {
     operation: {
       kind: 'withdraw',
       from: args.from,
-      executor: args.executor,
+      executor: args.executor.address,
       userPayload,
       amount: args.amount,
       proverTip: args.proverTip,
@@ -141,7 +142,7 @@ export function swapRecoverySaltFields(finalizationData: WithdrawalFinalizationD
 }
 
 function assertSwapWithdrawal(
-  args: Pick<SwapWithdrawalArgs, 'route' | 'l1Recipient' | 'relayerTip' | 'amount' | 'proverTip'> & {
+  args: Pick<SwapWithdrawalArgs, 'executor' | 'route' | 'l1Recipient' | 'relayerTip' | 'amount' | 'proverTip'> & {
     daiForGas: bigint;
     minEthForGas: bigint;
   },
@@ -167,11 +168,11 @@ function assertSwapWithdrawal(
   if (args.proverTip < 0n) {
     throw new Error(`proverTip (${args.proverTip}) must not be negative`);
   }
-  const executorAmount = withdrawalExecutionAmount(args.amount, args.proverTip);
-  if (args.relayerTip + args.daiForGas > executorAmount) {
+  const netAmount = withdrawalNetAmount(args.amount, args.proverTip, args.executor.fee);
+  if (args.relayerTip + args.daiForGas > netAmount) {
     throw new Error(
       `relayerTip (${args.relayerTip}) plus daiForGas (${args.daiForGas}) must not exceed ` +
-        `amount - proverTip (${executorAmount})`,
+        `amount - proverTip - withdrawalFee (${netAmount})`,
     );
   }
 }

@@ -26,6 +26,7 @@ import {MockWETH9} from "./MockWETH9.sol";
 abstract contract SwapExecutorTestBase is OxidePortalBase {
   uint256 internal constant AMOUNT = 2500e18;
   uint256 internal constant TIP = 25e18;
+  uint256 internal constant FEE = 3e18;
 
   uint256 internal constant USDC_RATE = 99e16;
   uint256 internal constant USDT_RATE = 98e16;
@@ -55,6 +56,7 @@ abstract contract SwapExecutorTestBase is OxidePortalBase {
   uint256 internal passkey;
 
   address internal relayer = makeAddr("relayer");
+  address internal feeBeneficiary = makeAddr("fee-beneficiary");
   address internal alice = makeAddr("alice");
   uint256 internal withdrawalCount;
 
@@ -108,8 +110,9 @@ abstract contract SwapExecutorTestBase is OxidePortalBase {
 
   function _deployExecutor(address _weth, MockUniswapV2Pair _pair) internal returns (SwapExecutor) {
     return new SwapExecutor(
-      IOxidePortal(address(portal)),
-      IERC20(address(dai)),
+      address(portal),
+      FEE,
+      feeBeneficiary,
       address(usdc),
       address(usdt),
       _weth,

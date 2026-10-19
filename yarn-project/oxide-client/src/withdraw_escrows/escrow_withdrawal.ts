@@ -5,8 +5,8 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { THREE_POOL_SWAP_MAX_SLIPPAGE_BPS } from '@oxide/l1-contracts/deposit_tokens.js';
 import { predictEscrowAddressLocally } from '@oxide/l1-contracts/escrow.js';
+import { withdrawalNetAmount } from '@oxide/oxide-lib/executor.js';
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { plainWithdrawalNetAmount } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
 import type { Hex } from 'viem';
@@ -79,7 +79,7 @@ export type EscrowFundingArgs = Pick<
 /** The DAI the withdrawal leaves at the escrow. Throws if `relayerTip` is not below it. */
 export function checkedEscrowFunding(args: EscrowFundingArgs): bigint {
   // The factory only executes above the tip, so a tip at or above the funding would leave the operation deferring.
-  const netAmount = plainWithdrawalNetAmount(args.amount, args.proverTip, args.plainWithdrawalExecutor.fee);
+  const netAmount = withdrawalNetAmount(args.amount, args.proverTip, args.plainWithdrawalExecutor.fee);
   const funding = netAmount - args.withdrawalRelayerTip;
   if (args.relayerTip >= funding) {
     throw new Error(

@@ -14,9 +14,9 @@ import {MockUniswapV2Pair} from "./MockUniswapV2Pair.sol";
 import {SwapExecutorTestBase} from "./SwapExecutorTestBase.sol";
 
 contract SwapExecutorTest is SwapExecutorTestBase {
-  uint256 internal constant SWAPPED = AMOUNT - TIP;
+  uint256 internal constant SWAPPED = AMOUNT - FEE - TIP;
   uint256 internal constant GAS_DAI = 20e18;
-  uint256 internal constant STABLE_MIN_OUT = 2_450_250_000;
+  uint256 internal constant STABLE_MIN_OUT = 2_447_280_000;
   uint256 internal constant STABLE_MIN_OUT_RATE = 99e4;
   uint256 internal constant LOW_WETH_RATE = 3e14;
   uint256 internal constant PROVER_TIP = 100e18;
@@ -35,6 +35,7 @@ contract SwapExecutorTest is SwapExecutorTestBase {
 
     assertEq(usdc.balanceOf(alice), (SWAPPED * USDC_RATE) / 1e18);
     assertEq(dai.balanceOf(relayer), TIP);
+    assertEq(dai.balanceOf(feeBeneficiary), FEE);
     _assertExecutorHoldsNothing();
   }
 
@@ -43,6 +44,7 @@ contract SwapExecutorTest is SwapExecutorTestBase {
 
     assertEq(usdt.balanceOf(alice), (SWAPPED * USDT_RATE) / 1e18);
     assertEq(dai.balanceOf(relayer), TIP);
+    assertEq(dai.balanceOf(feeBeneficiary), FEE);
     _assertExecutorHoldsNothing();
   }
 
@@ -51,6 +53,7 @@ contract SwapExecutorTest is SwapExecutorTestBase {
 
     assertEq(alice.balance, _ethOut(SWAPPED));
     assertEq(dai.balanceOf(relayer), TIP);
+    assertEq(dai.balanceOf(feeBeneficiary), FEE);
     _assertExecutorHoldsNothing();
   }
 
@@ -60,6 +63,7 @@ contract SwapExecutorTest is SwapExecutorTestBase {
     assertEq(dai.balanceOf(alice), SWAPPED);
     assertEq(alice.balance, 0);
     assertEq(dai.balanceOf(relayer), TIP);
+    assertEq(dai.balanceOf(feeBeneficiary), FEE);
     _assertExecutorHoldsNothing();
   }
 
@@ -70,7 +74,7 @@ contract SwapExecutorTest is SwapExecutorTestBase {
     vm.prank(relayer);
     portal.withdraw(args);
 
-    assertEq(usdc.balanceOf(alice), ((AMOUNT - PROVER_TIP - TIP) * USDC_RATE) / 1e18);
+    assertEq(usdc.balanceOf(alice), ((AMOUNT - PROVER_TIP - FEE - TIP) * USDC_RATE) / 1e18);
     assertEq(dai.balanceOf(relayer), TIP);
     assertEq(dai.balanceOf(address(portal)), PROVER_TIP);
     _assertExecutorHoldsNothing();
@@ -86,15 +90,16 @@ contract SwapExecutorTest is SwapExecutorTestBase {
     assertEq(dai.balanceOf(address(swapExecutor)), 7e18);
   }
 
-  function test_ExecuteSwapsForEveryFlow() external {
+  function test_ExecuteSwapsForEveryFlowAndChargesTheFeeOnlyOnAWithdrawal() external {
     for (uint256 flow = 0; flow < 4; flow++) {
       dai.mint(address(swapExecutor), AMOUNT);
       vm.prank(address(portal));
       swapExecutor.execute(IExecutor.Flow(flow), AMOUNT, _encode(_swapPayload(3)), abi.encodePacked(relayer));
     }
 
-    assertEq(dai.balanceOf(alice), 4 * SWAPPED);
+    assertEq(dai.balanceOf(alice), SWAPPED + 3 * (AMOUNT - TIP));
     assertEq(dai.balanceOf(relayer), 4 * TIP);
+    assertEq(dai.balanceOf(feeBeneficiary), FEE);
     _assertExecutorHoldsNothing();
   }
 
@@ -102,7 +107,7 @@ contract SwapExecutorTest is SwapExecutorTestBase {
     dai.mint(address(swapExecutor), AMOUNT);
 
     vm.prank(relayer);
-    vm.expectRevert(SwapExecutor.SwapExecutor__UnauthorizedCaller.selector);
+    vm.expectRevert(Errors.FeeChargingExecutorBase__UnauthorizedCaller.selector);
     swapExecutor.execute(IExecutor.Flow.Withdrawal, AMOUNT, _encode(_swapPayload(3)), abi.encodePacked(relayer));
   }
 
@@ -157,21 +162,22 @@ contract SwapExecutorTest is SwapExecutorTestBase {
     vm.prank(alice);
     portal.withdraw(args);
 
-    assertEq(dai.balanceOf(alice), AMOUNT);
+    assertEq(dai.balanceOf(alice), AMOUNT - FEE);
     _assertExecutorHoldsNothing();
   }
 
-  function test_TipLargerThanTheAmountReverts() external {
+  function test_TipLargerThanTheAmountAfterTheFeeReverts() external {
     _assertRelayReverts(
       _swapPayload(0),
-      TIP - 1,
+      FEE + TIP - 1,
       abi.encodeWithSelector(SwapExecutor.SwapExecutor__TipAndDaiForGasExceedAmount.selector, TIP, 0, TIP - 1)
     );
   }
 
-  function test_TipEqualToTheAmountPaysOnlyTheTip() external {
-    _relay(_swapPayload(0), TIP);
+  function test_TipEqualToTheAmountAfterTheFeePaysOnlyTheFeeAndTheTip() external {
+    _relay(_swapPayload(0), FEE + TIP);
 
+    assertEq(dai.balanceOf(feeBeneficiary), FEE);
     assertEq(dai.balanceOf(relayer), TIP);
     assertEq(usdc.balanceOf(alice), 0);
     _assertExecutorHoldsNothing();
@@ -314,8 +320,8 @@ contract SwapExecutorTest is SwapExecutorTestBase {
     );
   }
 
-  function test_DaiForGasEqualToTheAmountAfterTheTipPaysOnlyEth() external {
-    _relay(_gasSwapPayload(0, GAS_DAI), TIP + GAS_DAI);
+  function test_DaiForGasEqualToTheAmountAfterTheFeeAndTheTipPaysOnlyEth() external {
+    _relay(_gasSwapPayload(0, GAS_DAI), FEE + TIP + GAS_DAI);
 
     assertEq(alice.balance, _pairEthOut(GAS_DAI));
     assertEq(usdc.balanceOf(alice), 0);
@@ -323,10 +329,10 @@ contract SwapExecutorTest is SwapExecutorTestBase {
     _assertExecutorHoldsNothing();
   }
 
-  function test_DaiForGasAboveTheAmountAfterTheTipReverts() external {
+  function test_DaiForGasAboveTheAmountAfterTheFeeAndTheTipReverts() external {
     _assertRelayReverts(
       _gasSwapPayload(0, GAS_DAI),
-      TIP + GAS_DAI - 1,
+      FEE + TIP + GAS_DAI - 1,
       abi.encodeWithSelector(
         SwapExecutor.SwapExecutor__TipAndDaiForGasExceedAmount.selector, TIP, GAS_DAI, TIP + GAS_DAI - 1
       )
@@ -405,18 +411,19 @@ contract SwapExecutorTest is SwapExecutorTestBase {
     assertEq(address(swapExecutor).balance, 0);
   }
 
-  function test_WhenTheSwapCannotRun_ThenWithdrawInDaiPaysAllTheDaiToTheTarget() external {
+  function test_WhenTheSwapCannotRun_ThenWithdrawInDaiPaysTheDaiAfterTheFeeToTheTarget() external {
     threePool.setRate(address(usdc), 5e5);
     IOxidePortal.WithdrawArgs memory args = _swapArgs(_swapPayload(0), AMOUNT);
     _assertRelayReverts(args, bytes("Exchange resulted in fewer coins than expected"));
 
     bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, target, deadline));
     vm.expectEmit(true, true, true, true, address(swapExecutor));
-    emit SwapExecutor.WithdrawnInDai(args.withdrawalId, target, AMOUNT);
+    emit SwapExecutor.WithdrawnInDai(args.withdrawalId, target, AMOUNT - FEE);
     vm.prank(makeAddr("anyone"));
     swapExecutor.withdrawInDai(args, RECOVERY_SALT, address(recoveryAccount), signature, target, deadline);
 
-    assertEq(dai.balanceOf(target), AMOUNT);
+    assertEq(dai.balanceOf(target), AMOUNT - FEE);
+    assertEq(dai.balanceOf(feeBeneficiary), FEE);
     assertEq(dai.balanceOf(relayer), 0);
     assertTrue(portal.$isWithdrawalSpent(args.withdrawalId));
     _assertExecutorHoldsNothing();
@@ -429,20 +436,20 @@ contract SwapExecutorTest is SwapExecutorTestBase {
 
     swapExecutor.withdrawInDai(args, RECOVERY_SALT, eoa, signature, target, deadline);
 
-    assertEq(dai.balanceOf(target), AMOUNT);
+    assertEq(dai.balanceOf(target), AMOUNT - FEE);
     _assertExecutorHoldsNothing();
   }
 
-  function test_WithdrawInDaiPaysTheAmountLessTheProverTip() external {
+  function test_WithdrawInDaiPaysTheAmountLessTheProverTipAndTheFee() external {
     IOxidePortal.WithdrawArgs memory args =
       _withdrawArgs(address(swapExecutor), AMOUNT, PROVER_TIP, _encode(_swapPayload(0)), abi.encodePacked(relayer));
     bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, target, deadline));
 
     vm.expectEmit(true, true, true, true, address(swapExecutor));
-    emit SwapExecutor.WithdrawnInDai(args.withdrawalId, target, AMOUNT - PROVER_TIP);
+    emit SwapExecutor.WithdrawnInDai(args.withdrawalId, target, AMOUNT - PROVER_TIP - FEE);
     swapExecutor.withdrawInDai(args, RECOVERY_SALT, address(recoveryAccount), signature, target, deadline);
 
-    assertEq(dai.balanceOf(target), AMOUNT - PROVER_TIP);
+    assertEq(dai.balanceOf(target), AMOUNT - PROVER_TIP - FEE);
     assertEq(dai.balanceOf(address(portal)), PROVER_TIP);
     _assertExecutorHoldsNothing();
   }
@@ -453,7 +460,20 @@ contract SwapExecutorTest is SwapExecutorTestBase {
 
     _withdrawInDai(args, target, deadline);
 
-    assertEq(dai.balanceOf(target), AMOUNT);
+    assertEq(dai.balanceOf(target), AMOUNT - FEE);
+  }
+
+  function test_WithdrawInDaiPaysNothingWhenTheFeeTakesTheWholeAmount() external {
+    IOxidePortal.WithdrawArgs memory args = _swapArgs(_swapPayload(0), FEE - 1);
+    bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, target, deadline));
+
+    vm.expectEmit(true, true, true, true, address(swapExecutor));
+    emit SwapExecutor.WithdrawnInDai(args.withdrawalId, target, 0);
+    swapExecutor.withdrawInDai(args, RECOVERY_SALT, address(recoveryAccount), signature, target, deadline);
+
+    assertEq(dai.balanceOf(feeBeneficiary), FEE - 1);
+    assertEq(dai.balanceOf(target), 0);
+    _assertExecutorHoldsNothing();
   }
 
   function test_WithdrawInDaiAcceptsTheDeadlineItself() external {
@@ -462,7 +482,7 @@ contract SwapExecutorTest is SwapExecutorTestBase {
 
     _withdrawInDai(args, target, deadline);
 
-    assertEq(dai.balanceOf(target), AMOUNT);
+    assertEq(dai.balanceOf(target), AMOUNT - FEE);
   }
 
   function test_WithdrawInDaiRevertsAfterTheDeadline() external {
@@ -566,7 +586,7 @@ contract SwapExecutorTest is SwapExecutorTestBase {
 
     _relay(_swapPayload(0), AMOUNT);
 
-    assertEq(dai.balanceOf(target), AMOUNT);
+    assertEq(dai.balanceOf(target), AMOUNT - FEE);
     assertEq(threePool.lastDx(), SWAPPED);
     assertEq(usdc.balanceOf(alice), (SWAPPED * USDC_RATE) / 1e18);
     assertEq(dai.balanceOf(relayer), TIP);

@@ -7,7 +7,7 @@ import {
   assertCanonicalAddressWord,
   assertPayloadLength,
   encodeExecutorRelayerPayload,
-  withdrawalExecutionAmount,
+  withdrawalNetAmount,
 } from './executor.js';
 
 const USER_PAYLOAD_PARAMETERS = [{ type: 'address' }, { type: 'uint256' }] as const;
@@ -41,16 +41,10 @@ export function assertPlainWithdrawalTip(
   relayerTip: bigint,
   withdrawalFee: bigint,
 ): void {
-  const netAmount = plainWithdrawalNetAmount(amount, proverTip, withdrawalFee);
+  const netAmount = withdrawalNetAmount(amount, proverTip, withdrawalFee);
   if (relayerTip > netAmount) {
     throw new Error(`Plain withdrawal relayer tip ${relayerTip} exceeds the amount after the fee ${netAmount}.`);
   }
-}
-
-/** The tokens the executor keeps after it pays the withdrawal fee, which is at most the executor amount. */
-export function plainWithdrawalNetAmount(amount: bigint, proverTip: bigint, withdrawalFee: bigint): bigint {
-  const executorAmount = withdrawalExecutionAmount(amount, proverTip);
-  return withdrawalFee < executorAmount ? executorAmount - withdrawalFee : 0n;
 }
 
 function assertPlainWithdrawalRecipient(recipient: EthAddress): void {

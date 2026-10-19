@@ -21,6 +21,15 @@ export function withdrawalExecutionAmount(amount: bigint, proverTip: bigint): bi
 }
 
 /**
+ * The tokens that a fee-charging executor keeps after it pays the withdrawal fee from the executor amount. The fee is at
+ * most the executor amount.
+ */
+export function withdrawalNetAmount(amount: bigint, proverTip: bigint, withdrawalFee: bigint): bigint {
+  const executorAmount = withdrawalExecutionAmount(amount, proverTip);
+  return withdrawalFee < executorAmount ? executorAmount - withdrawalFee : 0n;
+}
+
+/**
  * Relayer currently supports only one type of relayer payload that contains only the tip recipient. Supporting
  * different kinds of relayer payloads would require the relayer to be aware of different kinds of executors and that's
  * not desirable and needed at this point.

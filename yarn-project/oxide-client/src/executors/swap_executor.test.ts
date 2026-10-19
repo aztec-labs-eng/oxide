@@ -20,7 +20,7 @@ const MAX_UINT128 = (1n << 128n) - 1n;
 async function swapArgs(): Promise<SwapWithdrawalArgs> {
   return {
     from: await AztecAddress.random(),
-    executor: EthAddress.random(),
+    executor: { address: EthAddress.random(), fee: 15n },
     route: SwapRoute.USDC,
     l1Recipient: EthAddress.random(),
     relayerTip: 20n,
@@ -32,7 +32,7 @@ async function swapArgs(): Promise<SwapWithdrawalArgs> {
 
 function finalizationDataOf(args: SwapWithdrawalArgs, userPayload: Buffer): WithdrawalFinalizationData {
   return {
-    executor: args.executor,
+    executor: args.executor.address,
     amount: args.amount,
     proverTip: args.proverTip,
     randomness: Fr.random(),
@@ -49,7 +49,7 @@ describe('buildSwapWithdrawal', () => {
     const { operation } = buildSwapWithdrawal({ ...args, daiForGas: 10n, minEthForGas: 3n, recoverySalt });
 
     expect(operation.kind).toBe('withdraw');
-    expect(operation.executor.equals(args.executor)).toBe(true);
+    expect(operation.executor.equals(args.executor.address)).toBe(true);
     expect(operation.amount).toBe(args.amount);
     expect(operation.proverTip).toBe(args.proverTip);
     expect(decodeSwapWithdrawalPayload(operation.userPayload)).toEqual({
@@ -88,18 +88,26 @@ describe('buildSwapWithdrawal', () => {
     expect(chunkRecoveryData({ finalizationData, memo: Buffer.alloc(0) })).toHaveLength(1);
   });
 
-  it('accepts a relayer tip and gas swap equal to the executor amount', async () => {
+  it('accepts a relayer tip and gas swap equal to the executor amount after the fee', async () => {
     const args = await swapArgs();
 
-    expect(() => buildSwapWithdrawal({ ...args, relayerTip: 985n, daiForGas: 10n })).not.toThrow();
+    expect(() => buildSwapWithdrawal({ ...args, relayerTip: 970n, daiForGas: 10n })).not.toThrow();
   });
 
-  it('rejects a relayer tip and gas swap above the executor amount', async () => {
+  it('rejects a relayer tip and gas swap above the executor amount after the fee', async () => {
     const args = await swapArgs();
 
-    expect(() => buildSwapWithdrawal({ ...args, relayerTip: 986n, daiForGas: 10n })).toThrow(
-      /must not exceed amount - proverTip \(995\)/,
+    expect(() => buildSwapWithdrawal({ ...args, relayerTip: 971n, daiForGas: 10n })).toThrow(
+      /must not exceed amount - proverTip - withdrawalFee \(980\)/,
     );
+  });
+
+  it('rejects any relayer tip or gas swap when the fee takes the whole executor amount', async () => {
+    const args = await swapArgs();
+    const executor = { ...args.executor, fee: 995n };
+
+    expect(() => buildSwapWithdrawal({ ...args, executor, relayerTip: 0n })).not.toThrow();
+    expect(() => buildSwapWithdrawal({ ...args, executor, relayerTip: 1n })).toThrow(/withdrawalFee \(0\)/);
   });
 
   it('rejects the values that make the executor revert', async () => {

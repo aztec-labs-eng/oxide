@@ -25,14 +25,26 @@ contract DeploySwapOnWithdraw is Script {
   IUniswapV2Pair internal constant UNISWAP_V2_DAI_WETH_PAIR =
     IUniswapV2Pair(0xA478c2975Ab1Ea89e8196811F51A7B7Ade33eB11);
 
-  function run(IOxidePortal portal) external returns (SwapExecutor executor) {
+  function run(IOxidePortal portal, uint256 fee, address feeBeneficiary) external returns (SwapExecutor executor) {
+    require(address(portal.UNDERLYING()) == address(DAI), "portal underlying is not DAI");
     vm.startBroadcast();
     executor = new SwapExecutor(
-      portal, DAI, USDC, USDT, WETH, UNISWAP_UNIVERSAL_ROUTER, THREE_POOL, ETH_USD_FEED, UNISWAP_V2_DAI_WETH_PAIR
+      address(portal),
+      fee,
+      feeBeneficiary,
+      USDC,
+      USDT,
+      WETH,
+      UNISWAP_UNIVERSAL_ROUTER,
+      THREE_POOL,
+      ETH_USD_FEED,
+      UNISWAP_V2_DAI_WETH_PAIR
     );
     vm.stopBroadcast();
 
     console.log("SwapExecutor", address(executor));
     console.log("  portal    ", address(portal));
+    console.log("  fee       ", fee);
+    console.log("  fee beneficiary", feeBeneficiary);
   }
 }

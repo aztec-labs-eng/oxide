@@ -25,6 +25,7 @@ import {
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { prepareWithdrawInDai } from '@oxide/oxide-client/atlatl/withdraw_in_dai.js';
 import { buildPortalWithdrawArgs } from '@oxide/oxide-client/atlatl/withdrawal_finalization.js';
+import type { WithdrawalExecutor } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
 import {
   buildSwapWithdrawal,
   deriveSwapRecoverySalt,
@@ -48,6 +49,8 @@ const PROVER_TIP = 70n * 10n ** 18n;
 // The relayer tip is the relayer's only payout: the withdrawal and the swap settle in one L1 transaction. It clears the
 // gas-priced `minPayout` of that transaction at the stubbed 2000 USD/ETH feed answer.
 const RELAYER_TIP = 200n * 10n ** 18n;
+/** The fee that the swap executor pays to FEE_BENEFICIARY from each withdrawal. */
+const SWAP_FEE = 5n * 10n ** 18n;
 /** USDT and USDC have 6 decimals, as on mainnet. */
 const STABLE_DECIMALS = 6;
 /** 0.99 USDT per DAI, scaled from DAI's 18 decimals to USDT's 6. */
@@ -61,6 +64,7 @@ const GAS_ETH_OUT = (DAI_FOR_GAS * 997n * PAIR_WETH_RESERVE) / (PAIR_DAI_RESERVE
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 const RECOVERY_TARGET = EthAddress.fromString(`0x${'7a76e7'.padStart(40, '0')}`);
+const FEE_BENEFICIARY = EthAddress.fromString(`0x${'fee'.padStart(40, '0')}`);
 
 /** The errors that `OxidePortal.withdraw` can bubble up from the swap executor, so that viem decodes them. */
 const PORTAL_WITH_EXECUTOR_ERRORS_ABI = [
@@ -74,7 +78,7 @@ describe('e2e_swap_on_withdraw', () => {
   let broadcaster: BroadcasterContract;
   let dai: EthAddress;
   let usdt: Address;
-  let swapExecutor: EthAddress;
+  let swapExecutor: WithdrawalExecutor;
   let publicClient: PublicClient;
   const logger = getLogger();
 
@@ -153,10 +157,11 @@ describe('e2e_swap_on_withdraw', () => {
     );
     // One executor serves every swap withdrawal of the portal. The ETH/USD feed stub that RollupSetup installs prices
     // the executor's ETH-route min-out (unused on the USDT route).
-    swapExecutor = EthAddress.fromString(
+    const swapExecutorAddress = EthAddress.fromString(
       await deploySwapExecutor(l1Client, publicClient, {
         portal: portal.portal.address.toString(),
-        dai: dai.toString(),
+        fee: SWAP_FEE,
+        feeBeneficiary: FEE_BENEFICIARY.toString(),
         usdc,
         usdt,
         weth,
@@ -166,6 +171,7 @@ describe('e2e_swap_on_withdraw', () => {
         daiWethPair: pair,
       }),
     );
+    swapExecutor = { address: swapExecutorAddress, fee: SWAP_FEE };
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());
@@ -173,7 +179,7 @@ describe('e2e_swap_on_withdraw', () => {
   it('caps daiForGas in the client at the executor MAX_DAI_FOR_GAS', async () => {
     expect(
       await publicClient.readContract({
-        address: swapExecutor.toString(),
+        address: swapExecutor.address.toString(),
         abi: SwapExecutorAbi,
         functionName: 'MAX_DAI_FOR_GAS',
       }),
@@ -192,6 +198,8 @@ describe('e2e_swap_on_withdraw', () => {
         const [alice] = rollupSetup.context.accounts;
         logger.info('Alice deposits');
         await depositToAlice(rollupSetup, portal, DEPOSIT_AMOUNT);
+
+        const feeBeneficiaryBalance = await portal.getPublicTokenBalance(FEE_BENEFICIARY);
 
         logger.info('Alice withdraws through the swap executor and broadcasts the finalization request');
         const swap = buildSwapWithdrawal({
@@ -213,15 +221,16 @@ describe('e2e_swap_on_withdraw', () => {
         await rollupSetup.waitForReceiptProven(receipt);
         await waitForOperation(withdrawalId, row => row.status === 'executed');
 
-        // One L1 transaction paid Bob ETH for gas and USDT for the rest, and paid the relayer its only tip.
+        // One L1 transaction paid the fee, Bob ETH for gas and USDT for the rest, and the relayer its only tip.
         const usdtContract = getContract({ address: usdt, abi: MintableTokenAbi, client: publicClient });
         expect(await publicClient.getBalance({ address: BOB_L1_RECIPIENT.toString() })).toBe(GAS_ETH_OUT);
         expect((await usdtContract.read.balanceOf([BOB_L1_RECIPIENT.toString()])) as bigint).toBe(
-          ((DEPOSIT_AMOUNT - PROVER_TIP - RELAYER_TIP - DAI_FOR_GAS) * USDT_RATE) / 10n ** 18n,
+          ((DEPOSIT_AMOUNT - PROVER_TIP - SWAP_FEE - RELAYER_TIP - DAI_FOR_GAS) * USDT_RATE) / 10n ** 18n,
         );
+        expect(await portal.getPublicTokenBalance(FEE_BENEFICIARY)).toBe(feeBeneficiaryBalance + SWAP_FEE);
         expect(await portal.getPublicTokenBalance(relayer)).toBe(RELAYER_TIP);
         expect(await portal.getPublicTokenBalance(executor)).toBe(0n);
-        expect(await portal.getPublicTokenBalance(swapExecutor)).toBe(0n);
+        expect(await portal.getPublicTokenBalance(swapExecutor.address)).toBe(0n);
       } finally {
         await stop();
       }
@@ -272,7 +281,7 @@ describe('e2e_swap_on_withdraw', () => {
 
       logger.info('A fresh PXE recovers the withdrawal and derives the recovery salt again');
       const [withdrawal] = await portal.recoverWithdrawals(alice, receipt.txHash);
-      expect(withdrawal.finalizationData.executor.equals(swapExecutor)).toBe(true);
+      expect(withdrawal.finalizationData.executor.equals(swapExecutor.address)).toBe(true);
       expect(decodeSwapWithdrawalPayload(withdrawal.finalizationData.userPayload)).toEqual(
         decodeSwapWithdrawalPayload(swap.operation.userPayload),
       );
@@ -307,7 +316,7 @@ describe('e2e_swap_on_withdraw', () => {
       await waitForL1(
         l1Client,
         await l1Client.sendTransaction({
-          to: swapExecutor.toString(),
+          to: swapExecutor.address.toString(),
           data: encodeWithdrawInDai({
             withdrawArgs,
             recoverySalt: recoveredSalt.toString(),
@@ -319,8 +328,8 @@ describe('e2e_swap_on_withdraw', () => {
         }),
       );
 
-      expect(await portal.getPublicTokenBalance(RECOVERY_TARGET)).toBe(DEPOSIT_AMOUNT - PROVER_TIP);
-      expect(await portal.getPublicTokenBalance(swapExecutor)).toBe(0n);
+      expect(await portal.getPublicTokenBalance(RECOVERY_TARGET)).toBe(DEPOSIT_AMOUNT - PROVER_TIP - SWAP_FEE);
+      expect(await portal.getPublicTokenBalance(swapExecutor.address)).toBe(0n);
       expect(
         await publicClient.readContract({
           address: portal.portal.address.toString(),

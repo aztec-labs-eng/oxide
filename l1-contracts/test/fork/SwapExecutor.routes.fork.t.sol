@@ -4,7 +4,6 @@ import {IERC20 as OzIERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol
 import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
-import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {DAI, USDC, USDT} from "@periphery/ThreePoolLib.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
@@ -51,8 +50,9 @@ contract SwapExecutorRoutesForkTest is MainnetForkFixture {
     _selectMainnetFork();
     forkPortal = new SwapExecutorForkPortal(address(DAI));
     executor = new SwapExecutor{salt: keccak256("swap-executor-routes-fork")}(
-      IOxidePortal(address(forkPortal)),
-      OzIERC20(address(DAI)),
+      address(forkPortal),
+      0,
+      address(0),
       address(USDC),
       address(USDT),
       WETH,
