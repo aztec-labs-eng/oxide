@@ -1,6 +1,7 @@
+import { type UserData, computeAttestationUserData } from '@oxide/enclave-lib/attestation/user_data.js';
+
 import type { ParsedNitroAttestation } from './nitro_attestation/parsers.js';
 import { verifyNitroAttestation } from './nitro_attestation/verify_nitro_attestation.js';
-import { type UserData, computeAttestationUserData } from './user_data.js';
 
 export interface TeeAttestationVerificationInput {
   /** Raw AWS Nitro attestation document: COSE_Sign1 CBOR bytes. */

@@ -3,7 +3,7 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
 import type { SubmitResult } from '@oxide/oxide-client/l2_operations.js';
-import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
+import { computeWithdrawMessageHash } from '@oxide/oxide-lib/withdrawal_hash.js';
 
 import { jest } from '@jest/globals';
 

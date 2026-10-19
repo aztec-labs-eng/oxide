@@ -6,6 +6,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import * as env from '@oxide/deploy-lib/env.js';
 import type { ScriptContext } from '@oxide/deploy-lib/setup.js';
+import { computeRecipientCommitment } from '@oxide/enclave-lib/recipient_commitment.js';
 import {
   SipaIntent,
   encodeDepositIntentData,
@@ -19,7 +20,6 @@ import {
   readSIPAImplementation,
 } from '@oxide/l1-contracts';
 import { fetchSipaEvents } from '@oxide/oxide-client/sipa_events.js';
-import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 
 import { type Hex, createPublicClient, http, keccak256 } from 'viem';

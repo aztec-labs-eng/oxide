@@ -3,6 +3,7 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { retryUntil } from '@aztec-labs/foundation/retry';
 
+import { MAX_PRIORITY_FEE_WEI } from '@oxide/enclave-lib/oxide_constants.gen.js';
 import {
   OperationExecutorAbi,
   OxidePortalAbi,
@@ -30,7 +31,6 @@ import {
   L1OperationCondition,
   computeL1OperationId,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';

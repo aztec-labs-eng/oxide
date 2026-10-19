@@ -1,17 +1,9 @@
 import { EthAddress } from '@aztec-labs/stdlib/block';
 import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
-import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
-import {
-  type RpcMethod,
-  type RpcParams,
-  type RpcResult,
-  decodeResponseEnvelope,
-  parseInnerResult,
-  sealEncryptedRequest,
-} from '@oxide/oxide-lib/codec.js';
-import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
+import type { AttestationData } from '@oxide/enclave-lib/attestation/attestation_data.js';
+import { type RpcMethod, type RpcParams } from '@oxide/enclave-lib/codec.js';
+import { P256PublicKey } from '@oxide/enclave-lib/encryption.js';
 import type {
   EnclaveIdentity,
   FrozenDepositRefundFinalizationInput,
@@ -25,7 +17,14 @@ import type {
   UnprocessedDepositRefundFinalizationOutput,
   WithdrawalFinalizationInput,
   WithdrawalFinalizationOutput,
-} from '@oxide/oxide-lib/types.js';
+} from '@oxide/enclave-lib/types.js';
+import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/enclave_eth_address.js';
+import {
+  type RpcResult,
+  decodeResponseEnvelope,
+  parseInnerResult,
+  sealEncryptedRequest,
+} from '@oxide/oxide-lib/client_codec.js';
 
 import { type Timeouts, postFrame } from './enclave_transport.js';
 import { EnclaveRejected, EnclaveUnavailable, PermanentError } from './errors.js';

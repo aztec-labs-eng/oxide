@@ -15,6 +15,7 @@
   "dependencies": {
     "@aztec-labs/foundation": "6.0.0-nightly.20261014",
     "@aztec-labs/stdlib": "6.0.0-nightly.20261014",
+    "@oxide/enclave-lib": "workspace:^",
     "@oxide/oxide-lib": "workspace:^",
     "secp256k1": "^5.0.1"
   },

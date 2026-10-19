@@ -11,10 +11,10 @@ import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
 
 import {
   type PasskeyPublicKey,
-  type PasskeySigner,
   type WebAuthnAuth,
   computeWebAuthnChallenge,
-} from '@oxide/oxide-lib/account_address.js';
+} from '@oxide/enclave-lib/account_address.js';
+import { type PasskeySigner } from '@oxide/oxide-lib/passkey_account.js';
 
 import { p256 } from '@noble/curves/nist.js';
 

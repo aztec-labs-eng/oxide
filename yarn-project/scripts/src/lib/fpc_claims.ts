@@ -9,8 +9,8 @@ import { createEthereumChain } from '@aztec-labs/ethereum/chain';
 import type { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
 import * as env from '@oxide/deploy-lib/env.js';
+import { PORTAL_CONSTANT_SECRET } from '@oxide/enclave-lib/oxide_constants.gen.js';
 import { IFPCFunderAbi } from '@oxide/l1-contracts';
-import { PORTAL_CONSTANT_SECRET } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { createPublicClient, http } from 'viem';
 

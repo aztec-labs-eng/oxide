@@ -17,7 +17,7 @@ import {
 import { buildFrozenDepositRefundProof } from '@oxide/oxide-client/frozen_deposit.js';
 import { buildFrozenNotesRefundProof } from '@oxide/oxide-client/frozen_notes.js';
 import { buildUnprocessedDepositRefundProof } from '@oxide/oxide-client/unprocessed_deposit.js';
-import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
+import { getUserPayloadHash } from '@oxide/oxide-lib/user_payload_hash.js';
 
 import { jest } from '@jest/globals';
 import type { Abi } from 'viem';

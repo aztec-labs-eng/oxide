@@ -33,7 +33,7 @@ generate() {
   require_aztec_toolchain aztec-bb
   [ -d "$ROOT/yarn-project/node_modules/@aztec-labs/foundation" ] ||
     (cd "$ROOT/yarn-project" && corepack yarn install --immutable)
-  node "$ROOT/yarn-project/oxide-core/scripts/gen_constants.mjs"
+  node "$ROOT/yarn-project/enclave-lib/scripts/gen_constants.mjs"
 
   # Current deployment tooling reproduces the committed refund verifiers under
   # dist/refund_verifiers and checks their bytes without changing tracked sources.

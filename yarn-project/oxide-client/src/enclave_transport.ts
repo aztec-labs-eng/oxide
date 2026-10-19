@@ -1,6 +1,6 @@
-import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
-import { decodeResponse, encodeRequest } from '@oxide/oxide-lib/codec.js';
-import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
+import type { AttestationData } from '@oxide/enclave-lib/attestation/attestation_data.js';
+import { FrameReader, frame } from '@oxide/enclave-lib/framing.js';
+import { decodeResponse, encodeRequest } from '@oxide/oxide-lib/client_codec.js';
 
 import { EnclaveUnavailable, type RouterErrorCode } from './errors.js';
 

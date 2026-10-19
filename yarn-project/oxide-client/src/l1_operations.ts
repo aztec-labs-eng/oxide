@@ -1,6 +1,7 @@
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import type { Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
 
+import { computeRecipientCommitment } from '@oxide/enclave-lib/recipient_commitment.js';
 import type {
   ContractWriteResult,
   DepositEvent,
@@ -8,9 +9,8 @@ import type {
   OxidePortalContract,
   WriteOptions,
 } from '@oxide/l1-contracts';
-import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
-import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
-import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
+import type { RefundOwner } from '@oxide/oxide-lib/refund_owner.js';
+import { getUserPayloadHash } from '@oxide/oxide-lib/user_payload_hash.js';
 import { toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
 import { resolveArchive, resolveTxCheckpointArchive } from './archive_ref.js';

@@ -5,11 +5,11 @@ import { deriveKeys } from '@aztec-labs/stdlib/keys';
 import { AppendOnlyTreeSnapshot } from '@aztec-labs/stdlib/trees';
 import { BlockHeader, PartialStateReference, StateReference } from '@aztec-labs/stdlib/tx';
 
+import { computeAccountAddress } from '@oxide/enclave-lib/account_address.js';
+import { computeDepositMessageHash } from '@oxide/enclave-lib/deposit_message_hashing.js';
+import type { PortalDomain, TeeSigner } from '@oxide/enclave-lib/types.js';
 import type { OxidePortalContract } from '@oxide/l1-contracts';
-import { computeAccountAddress } from '@oxide/oxide-lib/account_address.js';
-import { computeDepositMessageHash } from '@oxide/oxide-lib/deposit_message_hashing.js';
-import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
-import type { PortalDomain, TeeSigner } from '@oxide/oxide-lib/types.js';
+import type { RefundOwner } from '@oxide/oxide-lib/refund_owner.js';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 

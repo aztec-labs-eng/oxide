@@ -4,16 +4,20 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { BlockHeader, GlobalVariables } from '@aztec-labs/stdlib/tx';
 
-import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
+import type { AttestationData } from '@oxide/enclave-lib/attestation/attestation_data.js';
 import {
   decodeRequest,
   encodeEncryptedResponse,
   encodeErrorResponse,
   encodeOkResponse,
-} from '@oxide/oxide-lib/codec.js';
-import { type EnclaveEncryptionKeypair, generateEncryptionKeypair, openRequest } from '@oxide/oxide-lib/encryption.js';
-import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
-import type { PortalDomain, TokenOperation, WithdrawalFinalizationInput } from '@oxide/oxide-lib/types.js';
+} from '@oxide/enclave-lib/codec.js';
+import {
+  type EnclaveEncryptionKeypair,
+  generateEncryptionKeypair,
+  openRequest,
+} from '@oxide/enclave-lib/encryption.js';
+import { FrameReader, frame } from '@oxide/enclave-lib/framing.js';
+import type { PortalDomain, TokenOperation, WithdrawalFinalizationInput } from '@oxide/enclave-lib/types.js';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 

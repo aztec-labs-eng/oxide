@@ -8,12 +8,12 @@ import { derivePublicKeyFromSecretKey, hashPublicKey } from '@aztec-labs/stdlib/
 import { MerkleTreeId } from '@aztec-labs/stdlib/trees';
 import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
-import type { OxidePortalContract } from '@oxide/l1-contracts';
 import {
   computeDepositMessageHash,
   computeSiloedDepositMessageNullifier,
-} from '@oxide/oxide-lib/deposit_message_hashing.js';
-import type { PortalDomain } from '@oxide/oxide-lib/types.js';
+} from '@oxide/enclave-lib/deposit_message_hashing.js';
+import type { PortalDomain } from '@oxide/enclave-lib/types.js';
+import type { OxidePortalContract } from '@oxide/l1-contracts';
 
 import type { Hex } from 'viem';
 

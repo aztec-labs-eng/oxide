@@ -20,6 +20,7 @@
     "@aztec-labs/stdlib": "6.0.0-nightly.20261014",
     "@aztec-labs/wallets": "6.0.0-nightly.20261014",
     "@noble/curves": "^1.9.0",
+    "@oxide/enclave-lib": "workspace:^",
     "@oxide/l1-contracts": "workspace:^",
     "@oxide/noir-contracts.js": "workspace:^",
     "@oxide/oxide-client": "workspace:^",

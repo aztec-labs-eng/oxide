@@ -32,7 +32,7 @@ function build {
     return 1
   fi
   echo "→ Generating shared constants (oxide_constants.gen.ts + OxideConstants.gen.sol)"
-  (cd oxide-core && node scripts/gen_constants.mjs)
+  (cd enclave-lib && node scripts/gen_constants.mjs)
   # `@oxide/l1-contracts` has gitignored auto-generated `as const` ABI files (src/abis/*.ts)
   # produced from `dist/l1_contracts/artifacts`. Run its `generate` step before tsc walks the workspaces so
   # those files exist on a fresh checkout.

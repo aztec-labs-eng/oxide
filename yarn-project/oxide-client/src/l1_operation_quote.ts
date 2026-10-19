@@ -1,9 +1,9 @@
 import { minBigint } from '@aztec-labs/foundation/bigint';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
+import { MAX_PRIORITY_FEE_WEI } from '@oxide/enclave-lib/oxide_constants.gen.js';
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import { LegacyOperationExecutorAbi } from '@oxide/l1-contracts/legacy_operation_executor.js';
-import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import {
   type Address,

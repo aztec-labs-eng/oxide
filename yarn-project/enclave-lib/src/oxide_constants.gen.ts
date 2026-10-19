@@ -1,5 +1,5 @@
 /* eslint-disable */
-// GENERATED from noir-projects/oxide_lib/src/constants.nr by yarn-project/oxide-core/scripts/gen_constants.mjs.
+// GENERATED from noir-projects/oxide_lib/src/constants.nr by yarn-project/enclave-lib/scripts/gen_constants.mjs.
 // Do not edit by hand. Field-valued constants are emitted as bigint; wrap with `new Fr(...)` at use sites.
 
 export const DOM_SEP__UNPROCESSED_DEPOSIT_AUTH = 0xf40c5d55;

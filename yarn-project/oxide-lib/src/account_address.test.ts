@@ -1,14 +1,15 @@
 import { Fr } from '@aztec-labs/aztec.js/fields';
 
-import { describe, expect, it } from '@jest/globals';
-
 import {
   type PasskeyPublicKey,
   type WebAuthnAuth,
   computePasskeyImmutablesHash,
   computeWebAuthnChallenge,
   verifyWebAuthnAuth,
-} from './account_address.js';
+} from '@oxide/enclave-lib/account_address.js';
+
+import { describe, expect, it } from '@jest/globals';
+
 import { P256_CURVE_ORDER } from './p256_signature.js';
 
 // Vectors pinned in `noir-projects/oxide_lib/src/account_address.nr` and `webauthn.nr`, and in

@@ -5,6 +5,7 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
+import { computeRecipientCommitment } from '@oxide/enclave-lib/recipient_commitment.js';
 import {
   AccountMetadataRegistryAbi,
   DepositSubsidyAbi,
@@ -24,7 +25,6 @@ import {
   predictSIPA,
 } from '@oxide/l1-contracts';
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
 import { expect } from '@jest/globals';
 import {

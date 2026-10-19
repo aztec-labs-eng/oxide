@@ -1,14 +1,11 @@
-// The client side of the enclave RPC codec. The enclave side is in `@oxide/oxide-core/codec.js`, which this module
-// re-exports. The enclave does not use this code, so a change here does not change the enclave PCR0.
+// The client side of the enclave RPC codec. The enclave side is in `@oxide/enclave-lib/codec.js`.
 import { jsonStringify } from '@aztec-labs/foundation/json-rpc';
 
-import { ENCRYPTED_OUTER_METHOD, RPC_METHODS, type RpcMethod, type RpcParams } from '@oxide/oxide-core/codec.js';
-import { type P256PublicKey, sealRequest } from '@oxide/oxide-core/encryption.js';
-import { type PortalDomain, PortalLink } from '@oxide/oxide-core/types.js';
+import { ENCRYPTED_OUTER_METHOD, RPC_METHODS, type RpcMethod, type RpcParams } from '@oxide/enclave-lib/codec.js';
+import { type P256PublicKey, sealRequest } from '@oxide/enclave-lib/encryption.js';
+import { type PortalDomain, PortalLink } from '@oxide/enclave-lib/types.js';
 
 import { z } from 'zod';
-
-export * from '@oxide/oxide-core/codec.js';
 
 export type RpcResult<M extends RpcMethod> = z.output<(typeof RPC_METHODS)[M]['result']>;
 const RpcResponseEnvelopeSchema = z.union([

@@ -8,7 +8,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { Signature } from '@aztec-labs/foundation/eth-signature';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
-import type { PortalDomain } from '@oxide/oxide-lib/types.js';
+import type { PortalDomain } from '@oxide/enclave-lib/types.js';
 
 import {
   type Account,

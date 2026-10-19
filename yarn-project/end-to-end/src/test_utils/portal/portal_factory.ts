@@ -4,6 +4,7 @@ import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import type { Logger } from '@aztec-labs/foundation/log';
 
+import type { PortalDomain } from '@oxide/enclave-lib/types.js';
 import {
   OxidePortalContract,
   PlainWithdrawalSubsidyAbi,
@@ -25,7 +26,6 @@ import {
 import type { WithdrawalExecutor } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
 import { publishAndLockOxideToken } from '@oxide/oxide-client/token.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
-import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { type GetContractReturnType, type Hex, getContract } from 'viem';

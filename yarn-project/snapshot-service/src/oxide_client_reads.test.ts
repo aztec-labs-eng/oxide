@@ -2,12 +2,13 @@
 // pinned at its tip, so there is no block after the frozen tip, as on a chain that stopped at the freeze.
 import { BlockNumber } from '@aztec-labs/foundation/branded-types';
 
+import { markConstrained } from '@oxide/enclave-lib/constrained.js';
+import { verifyArchiveMembership, verifyTxEffectsTreeMembership } from '@oxide/enclave-lib/membership.js';
+import { computeTxEffectLeafFromHint } from '@oxide/enclave-lib/tx_effect_hint.js';
 import { resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import { memoizeNodeReads } from '@oxide/oxide-client/node_read_memo.js';
 import { produceArchivedTxEffectsHints } from '@oxide/oxide-client/produce_tx_effects_hints.js';
-import { markConstrained } from '@oxide/oxide-lib/constrained.js';
-import { verifyArchiveMembership, verifyTxEffectsTreeMembership } from '@oxide/oxide-lib/membership.js';
-import { computeTxEffectLeafFromHint, toTxEffectHintData } from '@oxide/oxide-lib/tx_effect_hint.js';
+import { toTxEffectHintData } from '@oxide/oxide-lib/tx_effect_to_hint.js';
 
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 

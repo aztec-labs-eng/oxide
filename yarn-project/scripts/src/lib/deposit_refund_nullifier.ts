@@ -4,8 +4,8 @@ import { Fr, type GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
 import {
   computeDepositMessageHash,
   computeSiloedDepositMessageNullifier,
-} from '@oxide/oxide-lib/deposit_message_hashing.js';
-import type { PortalDomain } from '@oxide/oxide-lib/types.js';
+} from '@oxide/enclave-lib/deposit_message_hashing.js';
+import type { PortalDomain } from '@oxide/enclave-lib/types.js';
 
 /** Deposit facts a recovery run recovers from chain events, enough to re-derive the deposit's refund nullifier. */
 export interface DepositRefundRef {

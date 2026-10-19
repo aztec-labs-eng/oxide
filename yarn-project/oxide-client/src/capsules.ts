@@ -7,9 +7,10 @@ import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
 import type { BlockHash } from '@aztec-labs/stdlib/block';
 import { Capsule } from '@aztec-labs/stdlib/tx';
 
-import type { K1NoteSignature } from '@oxide/oxide-lib/types.js';
-import { TEEMetadata, ZERO_K1_NOTE_SIGNATURE } from '@oxide/oxide-lib/types.js';
+import type { K1NoteSignature } from '@oxide/enclave-lib/types.js';
+import { TEEMetadata } from '@oxide/enclave-lib/types.js';
 import { type WithdrawalRecoveryData, chunkRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
+import { ZERO_K1_NOTE_SIGNATURE } from '@oxide/oxide-lib/zero_k1_note_signature.js';
 
 import type { RegisteredSignTokenOperationOutput } from './types.js';
 

@@ -47,7 +47,7 @@ import {
 } from '@oxide/l1-contracts';
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
 import type { SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
-import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
+import type { RefundOwner } from '@oxide/oxide-lib/refund_owner.js';
 
 import path from 'node:path';
 import {

@@ -5,10 +5,10 @@ import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 import type { Tuple } from '@aztec-labs/foundation/serialize';
 
+import { computeUnprocessedDepositRefundAuthMessage } from '@oxide/enclave-lib/refund_auth_message.js';
+import type { TeeSigner, UnprocessedDepositRefundFinalizationOutput } from '@oxide/enclave-lib/types.js';
 import type { OxidePortalContract } from '@oxide/l1-contracts';
-import { computeUnprocessedDepositRefundAuthMessage } from '@oxide/oxide-lib/refund_auth_message.js';
-import { type RefundOwner, deriveRefundOwnerAddress } from '@oxide/oxide-lib/refund_authorization.js';
-import type { TeeSigner, UnprocessedDepositRefundFinalizationOutput } from '@oxide/oxide-lib/types.js';
+import { type RefundOwner, deriveRefundOwnerAddress } from '@oxide/oxide-lib/refund_owner.js';
 import { generateUnprocessedDepositRefundProof } from '@oxide/refund-proof/index.js';
 
 import type { ArchiveRef } from './archive_ref.js';

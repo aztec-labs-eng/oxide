@@ -7,19 +7,23 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { promiseWithResolvers } from '@aztec-labs/foundation/promise';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
-import type { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
-import type { TEEKeys } from '@oxide/l1-contracts/tee_registry.js';
-import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import type { AttestationData } from '@oxide/enclave-lib/attestation/attestation_data.js';
 import {
   decodeRequest,
   encodeEncryptedResponse,
   encodeErrorResponse,
   encodeOkResponse,
-} from '@oxide/oxide-lib/codec.js';
-import { type EnclaveEncryptionKeypair, generateEncryptionKeypair, openRequest } from '@oxide/oxide-lib/encryption.js';
-import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
-import type { SignTokenOperationOutput, TokenOperation } from '@oxide/oxide-lib/types.js';
+} from '@oxide/enclave-lib/codec.js';
+import {
+  type EnclaveEncryptionKeypair,
+  generateEncryptionKeypair,
+  openRequest,
+} from '@oxide/enclave-lib/encryption.js';
+import { FrameReader, frame } from '@oxide/enclave-lib/framing.js';
+import type { SignTokenOperationOutput, TokenOperation } from '@oxide/enclave-lib/types.js';
+import type { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
+import type { TEEKeys } from '@oxide/l1-contracts/tee_registry.js';
+import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/enclave_eth_address.js';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
 import * as http from 'node:http';

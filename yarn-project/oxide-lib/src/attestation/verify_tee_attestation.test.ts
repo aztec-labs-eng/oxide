@@ -5,9 +5,10 @@
 // attestation byte-for-byte.
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
+import type { UserData } from '@oxide/enclave-lib/attestation/user_data.js';
+
 import { readFileSync } from 'node:fs';
 
-import type { UserData } from './user_data.js';
 import { verifyTeeAttestation } from './verify_tee_attestation.js';
 
 const FIXTURES = new URL('./fixtures/generated/', import.meta.url);

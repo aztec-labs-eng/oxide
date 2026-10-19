@@ -1,9 +1,9 @@
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
-import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
+import type { AttestationData } from '@oxide/enclave-lib/attestation/attestation_data.js';
 import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_tbs.js';
 import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/enclave_eth_address.js';
 
 import {
   type Address,

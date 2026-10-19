@@ -12,6 +12,7 @@ import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import type { TxHash, TxReceipt } from '@aztec-labs/stdlib/tx';
 
+import { P256PublicKey } from '@oxide/enclave-lib/encryption.js';
 import { OxidePortalAbi, OxidePortalContract, TestERC20Abi } from '@oxide/l1-contracts';
 import type { Params, RecoveryKind, Result } from '@oxide/migration-lib/protocol.js';
 import type { RunnerHandlers } from '@oxide/migration-lib/runner_server.js';
@@ -26,7 +27,6 @@ import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import type { NullificationEffectData } from '@oxide/oxide-client/token_operations_collector.js';
 import { type VerifiedWithdrawalInTx, verifyWithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
-import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
 import { decodeExecutorRelayerPayload, encodeExecutorRelayerPayload } from '@oxide/oxide-lib/executor.js';
 import { buildPlainExecutorCall, decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 import { toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';

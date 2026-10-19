@@ -11,10 +11,11 @@ import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { GrumpkinScalar, type Point } from '@aztec-labs/foundation/curves/grumpkin';
 import { derivePublicKeyFromSecretKey } from '@aztec-labs/stdlib/keys';
 
-import { SCHNORR_CHALLENGE_DST } from '@oxide/oxide-lib/grumpkin_schnorr_signature.js';
+import { SCHNORR_CHALLENGE_DST } from '@oxide/enclave-lib/grumpkin_schnorr_signature.js';
+import type { RefundAuthorization } from '@oxide/enclave-lib/refund_authorization.js';
+import type { GrumpkinPoseidonSignature } from '@oxide/enclave-lib/types.js';
 import { normalizeP256Signature } from '@oxide/oxide-lib/p256_signature.js';
-import type { RefundAuthorization, RefundAuthorizer } from '@oxide/oxide-lib/refund_authorization.js';
-import type { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
+import type { RefundAuthorizer } from '@oxide/oxide-lib/refund_owner.js';
 
 import { PermanentError } from './errors.js';
 

@@ -23,10 +23,10 @@ import {
 import type { TxHash } from '@aztec-labs/stdlib/tx';
 import { type AccountType, EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
+import { computePasskeyImmutablesHash } from '@oxide/enclave-lib/account_address.js';
 import { PasskeyTestAccountContractArtifact } from '@oxide/noir-contracts.js/PasskeyTestAccount';
 import type { SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
-import { computePasskeyImmutablesHash } from '@oxide/oxide-lib/account_address.js';
-import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
+import type { RefundOwner } from '@oxide/oxide-lib/refund_owner.js';
 
 import { StubPasskeySigner } from './stub_passkey_signer.js';
 

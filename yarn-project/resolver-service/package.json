@@ -26,6 +26,7 @@
     "@aztec-labs/noir-contracts.js": "6.0.0-nightly.20261014",
     "@aztec-labs/stdlib": "6.0.0-nightly.20261014",
     "@aztec-labs/wallets": "6.0.0-nightly.20261014",
+    "@oxide/enclave-lib": "workspace:^",
     "@oxide/l1-contracts": "workspace:^",
     "@oxide/noir-contracts.js": "workspace:^",
     "@oxide/oxide-client": "workspace:^",

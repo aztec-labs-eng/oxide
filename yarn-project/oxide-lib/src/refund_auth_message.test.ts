@@ -2,10 +2,10 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import { poseidon2HashWithSeparator } from '@aztec-labs/foundation/crypto/poseidon';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { describe, expect, it } from '@jest/globals';
+import { DOM_SEP__FROZEN_NOTES_AUTH, MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/enclave-lib/oxide_constants.gen.js';
+import { computeFrozenNotesRefundAuthMessage } from '@oxide/enclave-lib/refund_auth_message.js';
 
-import { DOM_SEP__FROZEN_NOTES_AUTH, MAX_FROZEN_NOTES_PER_REFUND } from './oxide_constants.gen.js';
-import { computeFrozenNotesRefundAuthMessage } from './refund_auth_message.js';
+import { describe, expect, it } from '@jest/globals';
 
 describe('computeFrozenNotesRefundAuthMessage', () => {
   const executor = EthAddress.fromField(new Fr(0xabcd));

@@ -4,6 +4,7 @@ import type { FunctionSelector } from '@aztec-labs/stdlib/abi';
 import type { AztecNode } from '@aztec-labs/stdlib/interfaces/client';
 import type { TxEffect, TxHash } from '@aztec-labs/stdlib/tx';
 
+import type { PortalDomain } from '@oxide/enclave-lib/types.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
 import {
   type VerifiedWithdrawalInTx,
@@ -15,7 +16,6 @@ import {
   extractL1Operations,
   l1OperationEventSelector,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import { decodeFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
 /** Upper bound on the transactions whose requests stay in memory. */

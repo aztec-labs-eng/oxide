@@ -2,8 +2,8 @@ import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
-import { computeSiloedWithdrawalMessageHashesTag } from '@oxide/oxide-lib/da_extractors.js';
-import { computeWithdrawalId } from '@oxide/oxide-lib/hash.js';
+import { computeWithdrawalId } from '@oxide/oxide-lib/withdrawal_hash.js';
+import { computeSiloedWithdrawalMessageHashesTag } from '@oxide/oxide-lib/withdrawal_message_hashes_log.js';
 
 import { describe, expect, it } from '@jest/globals';
 import type { Hex, PublicClient } from 'viem';

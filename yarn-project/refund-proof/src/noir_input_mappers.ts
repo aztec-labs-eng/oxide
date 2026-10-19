@@ -14,9 +14,9 @@ import {
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
   WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN,
   type WebAuthnAuth,
-} from '@oxide/oxide-lib/account_address.js';
-import type { RefundAuthorization } from '@oxide/oxide-lib/refund_authorization.js';
-import type { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
+} from '@oxide/enclave-lib/account_address.js';
+import type { RefundAuthorization } from '@oxide/enclave-lib/refund_authorization.js';
+import type { GrumpkinPoseidonSignature } from '@oxide/enclave-lib/types.js';
 
 /* eslint-disable camelcase */
 

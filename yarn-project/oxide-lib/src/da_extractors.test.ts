@@ -4,14 +4,18 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { PrivateLog, SiloedTag, Tag } from '@aztec-labs/stdlib/logs';
 import { TxEffect } from '@aztec-labs/stdlib/tx';
 
-import { beforeAll, describe, expect, it } from '@jest/globals';
-
-import { extractMetadata, extractRequiredNullifiers, extractWithdrawalMessageHashes } from './da_extractors.js';
+import {
+  extractMetadata,
+  extractRequiredNullifiers,
+  extractWithdrawalMessageHashes,
+} from '@oxide/enclave-lib/da_extractors.js';
 import {
   TEE_METADATA_DA_TAG,
   TEE_REQUIRED_NULLIFIERS_DA_TAG,
   TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG,
-} from './oxide_constants.gen.js';
+} from '@oxide/enclave-lib/oxide_constants.gen.js';
+
+import { beforeAll, describe, expect, it } from '@jest/globals';
 
 // These tests are mirrored in noir-projects/oxide_token_contract/src/da.nr: every case here has a same-named test there
 // with equivalent behavior. This helps ensure the enclave and the client perform equivalent validation checks.

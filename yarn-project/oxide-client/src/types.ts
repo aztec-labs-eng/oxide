@@ -1,8 +1,8 @@
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
+import type { SecpPublicKey, SignTokenOperationOutput, TeeSigner, TokenOperation } from '@oxide/enclave-lib/types.js';
 import type { OxidePortalContract } from '@oxide/l1-contracts';
-import type { SecpPublicKey, SignTokenOperationOutput, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
 
 import type { ChainDataSource } from './chain_data_source.js';
 

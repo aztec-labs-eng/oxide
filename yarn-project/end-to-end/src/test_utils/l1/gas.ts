@@ -1,8 +1,8 @@
 import { HISTORICAL_BLOCK_COUNT } from '@aztec-labs/ethereum/l1-tx-utils';
 import { sleep } from '@aztec-labs/foundation/sleep';
 
+import { MAX_PRIORITY_FEE_WEI } from '@oxide/enclave-lib/oxide_constants.gen.js';
 import { MockV3AggregatorAbi } from '@oxide/l1-contracts';
-import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import type { Address } from 'viem';
 

@@ -1,11 +1,13 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
+import { decodeRequest, encodeErrorResponse } from '@oxide/enclave-lib/codec.js';
+import { generateEncryptionKeypair } from '@oxide/enclave-lib/encryption.js';
+import type { PortalDomain } from '@oxide/enclave-lib/types.js';
+
 import { describe, expect, it } from '@jest/globals';
 
-import { decodeRequest, encodeEncryptedRequest, encodeErrorResponse, sealEncryptedRequest } from './codec.js';
-import { generateEncryptionKeypair } from './encryption.js';
-import type { PortalDomain } from './types.js';
+import { encodeEncryptedRequest, sealEncryptedRequest } from './client_codec.js';
 
 describe('encrypted request envelope', () => {
   const payload = Buffer.from('sealed bytes');

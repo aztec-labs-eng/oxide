@@ -1,4 +1,4 @@
-// Minimal jest config, patterned on yarn-project/oxide-core/jest.config.cjs.
+// Minimal jest config, patterned on yarn-project/oxide-lib/jest.config.cjs.
 module.exports = {
   extensionsToTreatAsEsm: ['.ts'],
   testRegex: './src/.*\\.test\\.(js|mjs|ts)$',
@@ -12,8 +12,8 @@ module.exports = {
     ],
   },
   moduleNameMapper: {
-    // ci-jest never builds sibling workspaces' dest/, so resolve @oxide/oxide-core and @oxide/oxide-lib subpath imports to their TS sources
-    '^@oxide/oxide-core/(.*)\\.js$': '<rootDir>/../../oxide-core/src/$1.ts',
+    // ci-jest never builds sibling workspaces' dest/, so resolve @oxide/enclave-lib and @oxide/oxide-lib subpath imports to their TS sources
+    '^@oxide/enclave-lib/(.*)\\.js$': '<rootDir>/../../enclave-lib/src/$1.ts',
     '^@oxide/oxide-lib/(.*)\\.js$': '<rootDir>/../../oxide-lib/src/$1.ts',
     '^(\\.{1,2}/.*)\\.[cm]?js$': '$1',
   },

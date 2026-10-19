@@ -18,15 +18,12 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { BlockHash } from '@aztec-labs/stdlib/block';
 import { NullifierMembershipWitness } from '@aztec-labs/stdlib/trees';
 
-import { describe, expect, it } from '@jest/globals';
-
 import {
   MAX_FROZEN_NOTES_PER_REFUND,
   TEE_SIG_DOMAIN_NOTE,
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
   WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN,
-} from './oxide_constants.gen.js';
-import { updateInlineTestData } from './testing/files.js';
+} from '@oxide/enclave-lib/oxide_constants.gen.js';
 import {
   FrozenDepositRefundFinalizationInputSchema,
   FrozenNotesRefundFinalizationInputSchema,
@@ -41,7 +38,11 @@ import {
   WithdrawalFinalizationInputSchema,
   archiveMembershipWitnessSchema,
   nullifierMembershipWitnessSchema,
-} from './types.js';
+} from '@oxide/enclave-lib/types.js';
+
+import { describe, expect, it } from '@jest/globals';
+
+import { updateInlineTestData } from './testing/files.js';
 
 const LEAF_INDEX_BYTES = 32;
 const VECTOR_COUNT_BYTES = 4;

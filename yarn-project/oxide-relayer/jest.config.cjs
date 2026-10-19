@@ -13,7 +13,7 @@ module.exports = {
   moduleNameMapper: {
     // ci-jest never builds sibling workspaces' dest/, so resolve their subpath imports to TS sources
     '^@oxide/oxide-lib/(.*)\\.js$': '<rootDir>/../../oxide-lib/src/$1.ts',
-    '^@oxide/oxide-core/(.*)\\.js$': '<rootDir>/../../oxide-core/src/$1.ts',
+    '^@oxide/enclave-lib/(.*)\\.js$': '<rootDir>/../../enclave-lib/src/$1.ts',
     '^@oxide/watcher-lib/event-store$': '<rootDir>/../../watcher-lib/src/event_store.ts',
     '^@oxide/watcher-lib/cursor$': '<rootDir>/../../watcher-lib/src/cursor.ts',
     '^@oxide/watcher-lib/ingester$': '<rootDir>/../../watcher-lib/src/ingester.ts',

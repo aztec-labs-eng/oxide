@@ -1,15 +1,11 @@
-// The withdrawal hashes that clients and the L1 observer use. The rest of this module is in `@oxide/oxide-core/hash.js`, which this module re-exports.
-// The enclave does not use this code, so a change here does not change the enclave PCR0.
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
 import { computeL2ToL1MessageHash } from '@aztec-labs/stdlib/hash';
 import type { TxHash } from '@aztec-labs/stdlib/tx';
 
-import { getWithdrawContentHash } from '@oxide/oxide-core/content_hash.js';
-import type { OutboxWithdrawal, PortalDomain } from '@oxide/oxide-core/types.js';
-
-export * from '@oxide/oxide-core/hash.js';
+import { getWithdrawContentHash } from '@oxide/enclave-lib/content_hash.js';
+import type { OutboxWithdrawal, PortalDomain } from '@oxide/enclave-lib/types.js';
 
 export function computeWithdrawMessageHash(portalDomain: PortalDomain, withdrawal: OutboxWithdrawal): Fr {
   return computeL2ToL1MessageHash({

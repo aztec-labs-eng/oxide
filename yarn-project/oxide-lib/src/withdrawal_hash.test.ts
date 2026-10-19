@@ -4,7 +4,7 @@ import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { computeWithdrawalId } from './hash.js';
+import { computeWithdrawalId } from './withdrawal_hash.js';
 
 describe('computeWithdrawalId', () => {
   it('is sha256 of the creation tx hash followed by the message hash, as the TEE signer computes it', () => {

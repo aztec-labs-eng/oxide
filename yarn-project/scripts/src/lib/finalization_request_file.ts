@@ -1,9 +1,9 @@
 import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
+import type { PortalDomain } from '@oxide/enclave-lib/types.js';
 import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 import { type WithdrawalInTx, verifyWithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
-import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import {
   type WithdrawalFinalizationData,
   decodeFinalizationData,

@@ -1,5 +1,6 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
+import { computeRecipientCommitment } from '@oxide/enclave-lib/recipient_commitment.js';
 import {
   DEFAULT_FORWARDING_TABLE_INTENTS,
   SipaIntent,
@@ -13,7 +14,6 @@ import {
   resolveWithProof,
   setResolverOperator,
 } from '@oxide/l1-contracts';
-import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 import { generateResolutionProof } from '@oxide/resolver-proof';
 

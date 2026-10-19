@@ -16,8 +16,8 @@ import {
 } from '@aztec-labs/stdlib/delayed-public-mutable';
 import type { AztecNode } from '@aztec-labs/stdlib/interfaces/client';
 
+import { TOKEN_UPDATE_DELAY } from '@oxide/enclave-lib/oxide_constants.gen.js';
 import type { OxidePortalContract } from '@oxide/l1-contracts';
-import { TOKEN_UPDATE_DELAY } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import {
   type OxideTokenImmutables,
   computeTokenImmutablesHash,

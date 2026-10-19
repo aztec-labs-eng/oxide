@@ -8,7 +8,6 @@ import { computeLogTag } from '@aztec-labs/stdlib/hash';
 import { Tag } from '@aztec-labs/stdlib/logs';
 import type { Tx, TxHash } from '@aztec-labs/stdlib/tx';
 
-import { BYTES_PER_FIELD, packBytesToFields, unpackFieldsToBytes } from './field_bytes.js';
 import {
   L1_OPERATION_CALLDATA_FIELDS_2K,
   L1_OPERATION_CALLDATA_FIELDS_4K,
@@ -17,7 +16,9 @@ import {
   L1_OPERATION_CALLDATA_FIELDS_64K,
   L1_OPERATION_CALLDATA_FIELDS_128K,
   L1_OPERATION_METADATA_FIELDS,
-} from './oxide_constants.gen.js';
+} from '@oxide/enclave-lib/oxide_constants.gen.js';
+
+import { BYTES_PER_FIELD, packBytesToFields, unpackFieldsToBytes } from './field_bytes.js';
 
 /** Mirrors `Condition` in `noir-projects/broadcaster_contract/src/condition.nr`. */
 export enum L1OperationConditionKind {

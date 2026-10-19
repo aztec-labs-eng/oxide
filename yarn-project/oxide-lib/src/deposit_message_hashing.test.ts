@@ -12,13 +12,14 @@ import { GrumpkinScalar } from '@aztec-labs/foundation/curves/grumpkin';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
-import { describe, expect, it } from '@jest/globals';
-
 import {
   computeDepositMessageHash,
   computeSiloedDepositMessageNullifier,
   getDepositMessageContentHash,
-} from './deposit_message_hashing.js';
+} from '@oxide/enclave-lib/deposit_message_hashing.js';
+
+import { describe, expect, it } from '@jest/globals';
+
 import { updateInlineTestData } from './testing/files.js';
 
 const NOIR_TEST_FILE = 'noir-projects/oxide_token_lib/src/deposit_message_hashing.nr';

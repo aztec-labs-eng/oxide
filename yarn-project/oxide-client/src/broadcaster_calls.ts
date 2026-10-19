@@ -4,6 +4,7 @@ import type { EthAddress } from '@aztec-labs/aztec.js/addresses';
 import type { ContractFunctionInteraction } from '@aztec-labs/aztec.js/contracts';
 import type { Fr } from '@aztec-labs/aztec.js/fields';
 
+import { L1_OPERATION_CALLDATA_FIELDS_2K } from '@oxide/enclave-lib/oxide_constants.gen.js';
 import { packBytesToFields } from '@oxide/oxide-lib/field_bytes.js';
 import {
   type BroadcastL1Operation,
@@ -11,7 +12,6 @@ import {
   type L1OperationCondition,
   encodeL1OperationCalldata,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { L1_OPERATION_CALLDATA_FIELDS_2K } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 /** The slice of the Broadcaster bindings that {@link broadcastL1Operation} uses: one method per size tier. */
 export interface L1OperationBroadcaster {

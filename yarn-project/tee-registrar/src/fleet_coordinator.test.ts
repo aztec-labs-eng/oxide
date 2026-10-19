@@ -1,6 +1,6 @@
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
-import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
+import type { AttestationData } from '@oxide/enclave-lib/attestation/attestation_data.js';
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

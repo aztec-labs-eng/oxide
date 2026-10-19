@@ -5,7 +5,8 @@
  */
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 
-import type { PasskeyPublicKey, PasskeySigner, WebAuthnAuth } from '@oxide/oxide-lib/account_address.js';
+import type { PasskeyPublicKey, WebAuthnAuth } from '@oxide/enclave-lib/account_address.js';
+import type { PasskeySigner } from '@oxide/oxide-lib/passkey_account.js';
 
 import { describe, expect, it } from '@jest/globals';
 

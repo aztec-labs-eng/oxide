@@ -1,13 +1,13 @@
 import type { BlockHash, L2Block } from '@aztec-labs/stdlib/block';
 import { type TxEffect, type TxHash, computeTxEffectMembershipWitness } from '@aztec-labs/stdlib/tx';
 
-import { toTxEffectHintData } from '@oxide/oxide-lib/tx_effect_hint.js';
 import type {
   ArchivedTxEffectsHints,
   TxBlockAnchorRelation,
   TxEffectsAtAnchorHints,
   TxEffectsHints,
-} from '@oxide/oxide-lib/types.js';
+} from '@oxide/enclave-lib/types.js';
+import { toTxEffectHintData } from '@oxide/oxide-lib/tx_effect_to_hint.js';
 
 import { type ArchiveRef, blockResponseToL2Block } from './archive_ref.js';
 import type { AnchoredNodeReads } from './node_read_memo.js';

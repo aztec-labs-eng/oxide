@@ -1,4 +1,4 @@
-import type { AttestationProvider } from '@oxide/oxide-core/attestation_provider.js';
+import type { AttestationProvider } from '@oxide/enclave-lib/attestation_provider.js';
 
 import { spawn } from 'node:child_process';
 

@@ -13,7 +13,7 @@ import {
   INSERTION_EFFECT_TYPE,
   NULLIFICATION_EFFECT_TYPE,
   WITHDRAWAL_EFFECT_TYPE,
-} from '@oxide/oxide-lib/oxide_constants.gen.js';
+} from '@oxide/enclave-lib/oxide_constants.gen.js';
 
 import { beforeAll, describe, expect, it } from '@jest/globals';
 

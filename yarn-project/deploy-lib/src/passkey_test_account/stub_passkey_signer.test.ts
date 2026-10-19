@@ -1,6 +1,6 @@
 import { Fr } from '@aztec-labs/aztec.js/fields';
 
-import { verifyWebAuthnAuth } from '@oxide/oxide-lib/account_address.js';
+import { verifyWebAuthnAuth } from '@oxide/enclave-lib/account_address.js';
 
 import { describe, expect, it } from '@jest/globals';
 

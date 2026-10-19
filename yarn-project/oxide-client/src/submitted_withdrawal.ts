@@ -1,10 +1,11 @@
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { MAX_PRIVATE_LOGS_PER_TX } from '@aztec-labs/constants';
 
-import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
-import { type SignTokenOperationOutput, type TokenOperation, ZERO_K1_NOTE_SIGNATURE } from '@oxide/oxide-lib/types.js';
+import { type SignTokenOperationOutput, type TokenOperation } from '@oxide/enclave-lib/types.js';
+import { getUserPayloadHash } from '@oxide/oxide-lib/user_payload_hash.js';
 import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 import { type WithdrawalRecoveryData, chunkRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
+import { ZERO_K1_NOTE_SIGNATURE } from '@oxide/oxide-lib/zero_k1_note_signature.js';
 
 import type { WithdrawOperation } from './l2_operations.js';
 

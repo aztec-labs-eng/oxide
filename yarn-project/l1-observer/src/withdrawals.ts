@@ -4,11 +4,11 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { type LogResult, SiloedTag, queryAllPrivateLogsByTags } from '@aztec-labs/stdlib/logs';
 
 import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
+import { computeWithdrawalId } from '@oxide/oxide-lib/withdrawal_hash.js';
 import {
   computeSiloedWithdrawalMessageHashesTag,
   decodeWithdrawalMessageHashesLog,
-} from '@oxide/oxide-lib/da_extractors.js';
-import { computeWithdrawalId } from '@oxide/oxide-lib/hash.js';
+} from '@oxide/oxide-lib/withdrawal_message_hashes_log.js';
 
 import type { Hex, PublicClient } from 'viem';
 

@@ -11,6 +11,7 @@ import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { retryUntil } from '@aztec-labs/foundation/retry';
 
+import { computeRecipientCommitment } from '@oxide/enclave-lib/recipient_commitment.js';
 import {
   DepositSubsidyAbi,
   ErrorsAbi,
@@ -73,7 +74,6 @@ import {
   computeL1OperationId,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { buildPlainExecutorCall } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
-import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type SqliteStateStore } from '@oxide/oxide-relayer';
 import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 

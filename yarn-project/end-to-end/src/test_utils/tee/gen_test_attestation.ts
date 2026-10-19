@@ -39,8 +39,8 @@ import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { keccak256 } from '@aztec-labs/foundation/crypto/keccak';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
+import { computeAttestationUserData } from '@oxide/enclave-lib/attestation/user_data.js';
 import { cborArray, cborBytes, cborText, cborUint } from '@oxide/oxide-lib/attestation/nitro_attestation/parsers.js';
-import { computeAttestationUserData } from '@oxide/oxide-lib/attestation/user_data.js';
 
 import { execFileSync } from 'node:child_process';
 import { createHash, createSign } from 'node:crypto';

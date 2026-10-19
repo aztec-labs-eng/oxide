@@ -19,7 +19,7 @@
     "@aztec-labs/constants": "6.0.0-nightly.20261014",
     "@aztec-labs/foundation": "6.0.0-nightly.20261014",
     "@aztec-labs/stdlib": "6.0.0-nightly.20261014",
-    "@oxide/oxide-core": "workspace:^",
+    "@oxide/enclave-lib": "workspace:^",
     "secp256k1": "=5.0.1"
   },
   "devDependencies": {

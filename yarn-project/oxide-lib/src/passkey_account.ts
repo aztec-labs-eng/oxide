@@ -1,6 +1,3 @@
-// The passkey account helpers that clients use. The other account address helpers are in
-// `@oxide/oxide-core/account_address.js`, which this module re-exports. The enclave does not use this code, so a change
-// here does not change the enclave PCR0.
 import type { Fr } from '@aztec-labs/aztec.js/fields';
 import { schemas, zodFor } from '@aztec-labs/foundation/schemas';
 import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
@@ -15,11 +12,9 @@ import {
   type WebAuthnAuth,
   computeAccountAddress,
   computePasskeyImmutablesHash,
-} from '@oxide/oxide-core/account_address.js';
+} from '@oxide/enclave-lib/account_address.js';
 
 import { z } from 'zod';
-
-export * from '@oxide/oxide-core/account_address.js';
 
 function fixedBufferHexSchema(length: number, name: string) {
   return schemas.BufferHex.refine(b => b.length === length, `${name} must be ${length} bytes`);

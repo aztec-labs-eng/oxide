@@ -4,7 +4,7 @@ import type { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { TEE_REGISTRY_L2_RECIPIENT } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import { TEE_REGISTRY_L2_RECIPIENT } from '@oxide/enclave-lib/oxide_constants.gen.js';
 
 import { TeeRegistryAbi, TeeRegistryBytecode } from '../artifacts.js';
 import { TeeRegistryContract } from '../tee_registry.js';

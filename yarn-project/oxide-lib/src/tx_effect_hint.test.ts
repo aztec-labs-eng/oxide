@@ -5,10 +5,12 @@ import { jsonStringify } from '@aztec-labs/foundation/json-rpc';
 import { RevertCode } from '@aztec-labs/stdlib/avm';
 import { TxEffect } from '@aztec-labs/stdlib/tx';
 
+import { computeTxEffectLeafFromHint, decodeTxEffectHint } from '@oxide/enclave-lib/tx_effect_hint.js';
+import { TxEffectHintDataSchema } from '@oxide/enclave-lib/types.js';
+
 import { describe, expect, it } from '@jest/globals';
 
-import { computeTxEffectLeafFromHint, decodeTxEffectHint, toTxEffectHintData } from './tx_effect_hint.js';
-import { TxEffectHintDataSchema } from './types.js';
+import { toTxEffectHintData } from './tx_effect_to_hint.js';
 
 const SHAPES = {
   minimal: {

@@ -18,7 +18,7 @@
     "@aztec-labs/constants": "6.0.0-nightly.20261014",
     "@aztec-labs/foundation": "6.0.0-nightly.20261014",
     "@aztec-labs/stdlib": "6.0.0-nightly.20261014",
-    "@oxide/oxide-lib": "workspace:^"
+    "@oxide/enclave-lib": "workspace:^"
   },
   "devDependencies": {
     "@types/node": "^22.15.17",

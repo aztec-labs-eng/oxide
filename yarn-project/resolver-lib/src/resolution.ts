@@ -4,7 +4,7 @@ import { toBufferBE } from '@aztec-labs/foundation/bigint-buffer';
 import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 
-import { DOM_SEP__STEALTH_K, MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import { DOM_SEP__STEALTH_K, MAX_NONCE } from '@oxide/enclave-lib/oxide_constants.gen.js';
 
 import { secp256k1 } from './libsecp256k1.js';
 import { Secp256k1Point } from './secp256k1_point.js';

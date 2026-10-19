@@ -1,4 +1,4 @@
-import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
+import type { AttestationData } from '@oxide/enclave-lib/attestation/attestation_data.js';
 import type { Admission, LeaseIdentity, WorkerClaim } from '@oxide/tee-router/registry-writer';
 import type { TeeTarget } from '@oxide/tee-router/registry-writer';
 

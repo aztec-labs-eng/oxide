@@ -11,8 +11,8 @@ import { BlockHeader, PartialStateReference, StateReference } from '@aztec-labs/
 import {
   computeDepositMessageHash,
   computeSiloedDepositMessageNullifier,
-} from '@oxide/oxide-lib/deposit_message_hashing.js';
-import type { PortalDomain } from '@oxide/oxide-lib/types.js';
+} from '@oxide/enclave-lib/deposit_message_hashing.js';
+import type { PortalDomain } from '@oxide/enclave-lib/types.js';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { Hex } from 'viem';

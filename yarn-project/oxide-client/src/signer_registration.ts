@@ -3,8 +3,8 @@ import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { MembershipWitness } from '@aztec-labs/foundation/trees';
 import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
-import { computeSignerRegistrationMessageHash } from '@oxide/oxide-lib/hash.js';
-import type { TEEMetadata } from '@oxide/oxide-lib/types.js';
+import { computeSignerRegistrationMessageHash } from '@oxide/enclave-lib/hash.js';
+import type { TEEMetadata } from '@oxide/enclave-lib/types.js';
 
 import type { ChainDataSource } from './chain_data_source.js';
 

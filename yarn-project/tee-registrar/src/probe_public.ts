@@ -1,4 +1,4 @@
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/enclave_eth_address.js';
 
 import { fetchBootAttestation, probeSealedAttestation } from './rpc.js';
 

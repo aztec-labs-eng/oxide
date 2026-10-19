@@ -3,8 +3,8 @@ import type { BlockHash } from '@aztec-labs/stdlib/block';
 import { computeL2ToL1MembershipWitnessFromMessagesInEpoch } from '@aztec-labs/stdlib/messaging';
 import type { TxHash } from '@aztec-labs/stdlib/tx';
 
-import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
-import type { K1NoteSignature, WithdrawalFinalizationOutput } from '@oxide/oxide-lib/types.js';
+import { extractMetadata } from '@oxide/enclave-lib/da_extractors.js';
+import type { K1NoteSignature, WithdrawalFinalizationOutput } from '@oxide/enclave-lib/types.js';
 
 import { type ArchiveRef, checkpointContainsBlock } from '../archive_ref.js';
 import type { ChainDataSource } from '../chain_data_source.js';

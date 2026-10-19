@@ -2,6 +2,7 @@ import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { TimeoutError } from '@aztec-labs/foundation/error';
 import { type DateProvider, TestDateProvider } from '@aztec-labs/foundation/timer';
 
+import { MAX_PRIORITY_FEE_WEI } from '@oxide/enclave-lib/oxide_constants.gen.js';
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import {
   LEGACY_OPERATION_EXECUTOR_ABI,
@@ -11,7 +12,6 @@ import {
   WEI_PER_ETH,
 } from '@oxide/oxide-client/l1_operation_quote.js';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';

@@ -1,9 +1,10 @@
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
 
+import { ATTESTATION_USER_DATA_DOMAIN, computeAttestationUserData } from '@oxide/enclave-lib/attestation/user_data.js';
+
 import { readFileSync } from 'node:fs';
 
-import { ATTESTATION_USER_DATA_DOMAIN, computeAttestationUserData } from '../user_data.js';
 import { parseCoseSign1, parseNitroPayload } from './parsers.js';
 import { verifyNitroAttestation } from './verify_nitro_attestation.js';
 

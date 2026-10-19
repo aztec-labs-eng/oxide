@@ -1,9 +1,6 @@
 import { EthAddress } from '@aztec-labs/stdlib/block';
 
-import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
-import { TeeRegistryContract } from '@oxide/l1-contracts/tee_registry.js';
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
-import type { RpcMethod, RpcParams, RpcResult } from '@oxide/oxide-lib/codec.js';
+import type { RpcMethod, RpcParams } from '@oxide/enclave-lib/codec.js';
 import type {
   FrozenDepositRefundFinalizationInput,
   FrozenDepositRefundFinalizationOutput,
@@ -14,7 +11,11 @@ import type {
   UnprocessedDepositRefundFinalizationOutput,
   WithdrawalFinalizationInput,
   WithdrawalFinalizationOutput,
-} from '@oxide/oxide-lib/types.js';
+} from '@oxide/enclave-lib/types.js';
+import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
+import { TeeRegistryContract } from '@oxide/l1-contracts/tee_registry.js';
+import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/enclave_eth_address.js';
+import type { RpcResult } from '@oxide/oxide-lib/client_codec.js';
 
 import { DEFAULT_TIMEOUTS, type Timeouts, fetchUnverifiedAttestation } from './enclave_transport.js';
 import { EnclaveUnavailable } from './errors.js';

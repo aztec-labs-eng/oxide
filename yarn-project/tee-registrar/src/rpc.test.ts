@@ -1,9 +1,9 @@
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
-import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
-import { decodeRequest, encodeEncryptedResponse, encodeOkResponse } from '@oxide/oxide-lib/codec.js';
-import { generateEncryptionKeypair, openRequest } from '@oxide/oxide-lib/encryption.js';
-import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
+import type { AttestationData } from '@oxide/enclave-lib/attestation/attestation_data.js';
+import { decodeRequest, encodeEncryptedResponse, encodeOkResponse } from '@oxide/enclave-lib/codec.js';
+import { generateEncryptionKeypair, openRequest } from '@oxide/enclave-lib/encryption.js';
+import { FrameReader, frame } from '@oxide/enclave-lib/framing.js';
 
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';

@@ -7,13 +7,13 @@ import { BlockHash } from '@aztec-labs/stdlib/block';
 import { PrivateLog, SiloedTag, Tag } from '@aztec-labs/stdlib/logs';
 import { TxEffect, TxHash } from '@aztec-labs/stdlib/tx';
 
+import { TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG } from '@oxide/enclave-lib/oxide_constants.gen.js';
+import type { PortalDomain } from '@oxide/enclave-lib/types.js';
 import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 import type { WithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
-import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
-import { TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
-import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import { toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
+import { computeWithdrawMessageHash } from '@oxide/oxide-lib/withdrawal_hash.js';
 
 import { beforeAll, describe, expect, it } from '@jest/globals';
 

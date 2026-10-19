@@ -1,5 +1,5 @@
 // Length-prefixed framing for the enclave RPC wire. Wire: [4-byte BE length][JSON payload].
-// Standalone copy of yarn-project/oxide-lib/src/framing.ts so this proxy package has zero
+// Standalone copy of yarn-project/enclave-lib/src/framing.ts so this proxy package has zero
 // runtime dependencies and can be scp'd to the operator host as a self-contained tree.
 
 // Sized to admit the largest legal signTokenOperation — 64 spends whose tx effect hints each carry the maximum

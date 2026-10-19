@@ -1,5 +1,5 @@
-import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
-import type { UserData } from '@oxide/oxide-lib/attestation/user_data.js';
+import type { AttestationData } from '@oxide/enclave-lib/attestation/attestation_data.js';
+import type { UserData } from '@oxide/enclave-lib/attestation/user_data.js';
 
 import { type HostRelease, type VerifiedHost, assertRegistrationWindow, registrationDeadline } from './verification.js';
 

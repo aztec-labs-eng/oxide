@@ -6,13 +6,13 @@ import type { L1ToL2MessageSource } from '@aztec-labs/stdlib/messaging';
 import { MerkleTreeId } from '@aztec-labs/stdlib/trees';
 import { type MinedTxReceipt, TxHash, TxStatus } from '@aztec-labs/stdlib/tx';
 
-import { markConstrained } from '@oxide/oxide-lib/constrained.js';
+import { markConstrained } from '@oxide/enclave-lib/constrained.js';
 import {
   verifyArchiveMembership,
   verifyL1ToL2MessageMembership,
   verifyNullifierNonMembership,
-  verifyPublicDataMembership,
-} from '@oxide/oxide-lib/membership.js';
+} from '@oxide/enclave-lib/membership.js';
+import { verifyPublicDataMembership } from '@oxide/oxide-lib/public_data_membership.js';
 
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 

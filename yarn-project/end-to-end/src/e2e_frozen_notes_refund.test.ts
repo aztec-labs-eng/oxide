@@ -17,12 +17,12 @@ import type { AztecNode } from '@aztec-labs/aztec.js/node';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
 import { StubPasskeySigner } from '@oxide/deploy-lib/passkey_test_account/index.js';
+import type { FrozenNotesRefundFinalizationOutput, TeeSigner } from '@oxide/enclave-lib/types.js';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import { buildFrozenNotesRefundProof, getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
-import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
-import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
-import type { FrozenNotesRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
+import type { RefundOwner } from '@oxide/oxide-lib/refund_owner.js';
+import { getUserPayloadHash } from '@oxide/oxide-lib/user_payload_hash.js';
 import { captureSnapshot } from '@oxide/snapshot-service/capture.js';
 import { createCaptureSources } from '@oxide/snapshot-service/capture_sources.js';
 import { SnapshotReader } from '@oxide/snapshot-service/snapshot_reader.js';

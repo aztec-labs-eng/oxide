@@ -9,9 +9,9 @@ import type { PublicKeys } from '@aztec-labs/stdlib/keys';
 import { NullifierLeafPreimage } from '@aztec-labs/stdlib/trees';
 import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
-import type { AccountInstancePreimage } from '@oxide/oxide-lib/account_address.js';
-import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/oxide_constants.gen.js';
-import type { RefundAuthorization } from '@oxide/oxide-lib/refund_authorization.js';
+import type { AccountInstancePreimage } from '@oxide/enclave-lib/account_address.js';
+import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/enclave-lib/oxide_constants.gen.js';
+import type { RefundAuthorization } from '@oxide/enclave-lib/refund_authorization.js';
 
 export { MAX_FROZEN_NOTES_PER_REFUND };
 

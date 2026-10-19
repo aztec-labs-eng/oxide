@@ -12,38 +12,38 @@ import { type PublicKeys, computeAddress, derivePublicKeyFromSecretKey, hashPubl
 import type { NullifierMembershipWitness } from '@aztec-labs/stdlib/trees';
 import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
-import type { AccountInstancePreimage } from '@oxide/oxide-core/account_address.js';
-import { type Constrained, derive, publicInput } from '@oxide/oxide-core/constrained.js';
-import { getWithdrawContentHash } from '@oxide/oxide-core/content_hash.js';
+import type { AccountInstancePreimage } from '@oxide/enclave-lib/account_address.js';
+import { type Constrained, derive, publicInput } from '@oxide/enclave-lib/constrained.js';
+import { getWithdrawContentHash } from '@oxide/enclave-lib/content_hash.js';
 import {
   extractMetadata,
   extractRequiredNullifiers,
   extractTeeNotes,
   extractWithdrawalMessageHashes,
-} from '@oxide/oxide-core/da_extractors.js';
+} from '@oxide/enclave-lib/da_extractors.js';
 import {
   computeDepositMessageHash,
   computeSiloedDepositMessageNullifier,
-} from '@oxide/oxide-core/deposit_message_hashing.js';
+} from '@oxide/enclave-lib/deposit_message_hashing.js';
 import {
   computeNoteNullifier,
   computeSignerRegistrationMessageHash,
   computeSiloedNoteHash,
-} from '@oxide/oxide-core/hash.js';
+} from '@oxide/enclave-lib/hash.js';
 import {
   assertIsFrozenTip,
   verifyArchiveMembership,
   verifyL1ToL2MessageMembership,
   verifyNullifierNonMembership,
-} from '@oxide/oxide-core/membership.js';
-import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-core/oxide_constants.gen.js';
+} from '@oxide/enclave-lib/membership.js';
+import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/enclave-lib/oxide_constants.gen.js';
 import {
   computeFrozenDepositRefundAuthMessage,
   computeFrozenNotesRefundAuthMessage,
   computeUnprocessedDepositRefundAuthMessage,
-} from '@oxide/oxide-core/refund_auth_message.js';
-import { type RefundAuthorization, verifyRefundAuthorization } from '@oxide/oxide-core/refund_authorization.js';
-import type { TeeTxEffect } from '@oxide/oxide-core/tx_effect_hint.js';
+} from '@oxide/enclave-lib/refund_auth_message.js';
+import { type RefundAuthorization, verifyRefundAuthorization } from '@oxide/enclave-lib/refund_authorization.js';
+import type { TeeTxEffect } from '@oxide/enclave-lib/tx_effect_hint.js';
 import {
   type EnclaveIdentity,
   FrozenDepositRefundFinalizationInput,
@@ -67,7 +67,7 @@ import {
   WithdrawalFinalizationInput,
   WithdrawalFinalizationOutput,
   splitSecpCoord,
-} from '@oxide/oxide-core/types.js';
+} from '@oxide/enclave-lib/types.js';
 
 import {
   buildFrozenDepositRefundFinalDigest,

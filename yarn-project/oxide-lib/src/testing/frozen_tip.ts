@@ -4,7 +4,8 @@ import { BlockNumber, TreeLeafIndex } from '@aztec-labs/foundation/branded-types
 import { AppendOnlyTreeSnapshot } from '@aztec-labs/stdlib/trees';
 import { BlockHeader, GlobalVariables, type StateReference } from '@aztec-labs/stdlib/tx';
 
-import type { PortalDomain } from '../types.js';
+import type { PortalDomain } from '@oxide/enclave-lib/types.js';
+
 import { SparseTree } from './sparse_tree.js';
 
 /** The block number of the frozen tip. Earlier blocks come before it, so its sibling path has left siblings. */

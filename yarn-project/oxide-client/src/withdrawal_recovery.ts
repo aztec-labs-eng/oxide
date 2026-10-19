@@ -4,7 +4,7 @@ import type { PrivateEvent, PrivateEventFilter, Wallet } from '@aztec-labs/aztec
 import type { EventMetadataDefinition } from '@aztec-labs/stdlib/abi';
 import type { TxHash } from '@aztec-labs/stdlib/tx';
 
-import type { PortalDomain } from '@oxide/oxide-lib/types.js';
+import type { PortalDomain } from '@oxide/enclave-lib/types.js';
 import { type WithdrawalRecoveryData, assembleRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
 
 import type { ChainDataSource } from './chain_data_source.js';

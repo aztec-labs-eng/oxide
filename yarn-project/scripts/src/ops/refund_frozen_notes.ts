@@ -3,9 +3,9 @@ import { EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { load as loadAccount } from '@oxide/deploy-lib/account_store.js';
 import { getPasskeyTestAccountData } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
+import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/enclave-lib/oxide_constants.gen.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
-import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
 import { parseExecutorCall } from './executor_call.js';

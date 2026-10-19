@@ -5,6 +5,7 @@ import { createEthereumChain } from '@aztec-labs/ethereum/chain';
 import { load as loadAccount } from '@oxide/deploy-lib/account_store.js';
 import * as env from '@oxide/deploy-lib/env.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
+import { computeRecipientCommitment } from '@oxide/enclave-lib/recipient_commitment.js';
 import {
   OxidePortalEventsAbi,
   getUserRecord,
@@ -15,7 +16,6 @@ import {
 } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import { fetchSipaEvents } from '@oxide/oxide-client/sipa_events.js';
-import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
 import { type Address, type Hex, createPublicClient, http } from 'viem';
 

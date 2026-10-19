@@ -28,6 +28,7 @@
   },
   "devDependencies": {
     "@jest/globals": "^30.0.0",
+    "@oxide/enclave-lib": "workspace:^",
     "@oxide/oxide-client": "workspace:^",
     "@oxide/oxide-lib": "workspace:^",
     "@swc/core": "^1.10.12",

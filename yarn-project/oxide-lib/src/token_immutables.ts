@@ -2,7 +2,7 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import { poseidon2HashWithSeparator } from '@aztec-labs/foundation/crypto/poseidon';
 import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { DOM_SEP__TOKEN_IMMUTABLES } from './oxide_constants.gen.js';
+import { DOM_SEP__TOKEN_IMMUTABLES } from '@oxide/enclave-lib/oxide_constants.gen.js';
 
 export interface OxideTokenImmutables {
   portal: EthAddress;

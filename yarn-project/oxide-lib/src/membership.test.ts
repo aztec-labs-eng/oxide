@@ -2,12 +2,13 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import { AppendOnlyTreeSnapshot, NullifierLeaf, NullifierLeafPreimage } from '@aztec-labs/stdlib/trees';
 import { PartialStateReference, StateReference } from '@aztec-labs/stdlib/tx';
 
+import { assertIsFrozenTip, verifyNullifierNonMembership } from '@oxide/enclave-lib/membership.js';
+
 import { describe, expect, it } from '@jest/globals';
 
-import { testConstrained } from './constrained.js';
-import { assertIsFrozenTip, verifyNullifierNonMembership } from './membership.js';
 import { frozenTipFixture } from './testing/frozen_tip.js';
 import { nullifierTreeFixture } from './testing/nullifier_tree.js';
+import { testConstrained } from './testing/test_constrained.js';
 
 const NULLIFIER = new Fr(1000);
 

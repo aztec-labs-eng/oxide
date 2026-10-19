@@ -1,12 +1,12 @@
-import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
+import type { AttestationData } from '@oxide/enclave-lib/attestation/attestation_data.js';
+import { P256PublicKey, sealRequest } from '@oxide/enclave-lib/encryption.js';
+import { FrameReader, frame } from '@oxide/enclave-lib/framing.js';
 import {
   decodeResponse,
   decodeResponseEnvelope,
   encodeEncryptedRequest,
   encodeRequest,
-} from '@oxide/oxide-lib/codec.js';
-import { P256PublicKey, sealRequest } from '@oxide/oxide-lib/encryption.js';
-import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
+} from '@oxide/oxide-lib/client_codec.js';
 
 const MAX_PROBE_BYTES = 1024 * 1024;
 const PROBE_TIMEOUT_MS = 30_000;

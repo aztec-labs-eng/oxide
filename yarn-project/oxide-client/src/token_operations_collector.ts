@@ -7,14 +7,14 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import type { CompleteAddress } from '@aztec-labs/stdlib/contract';
 import { type BlockHeader, type OffchainEffect, TxHash } from '@aztec-labs/stdlib/tx';
 
-import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
+import { extractMetadata } from '@oxide/enclave-lib/da_extractors.js';
 import {
   ACCOUNTING_EFFECT_IDENTIFIER,
   DEPOSIT_EFFECT_TYPE,
   INSERTION_EFFECT_TYPE,
   NULLIFICATION_EFFECT_TYPE,
   WITHDRAWAL_EFFECT_TYPE,
-} from '@oxide/oxide-lib/oxide_constants.gen.js';
+} from '@oxide/enclave-lib/oxide_constants.gen.js';
 import type {
   K1NoteSignature,
   NoteData,
@@ -22,7 +22,7 @@ import type {
   SpendValidationData,
   SpentDeposit,
   TokenOperation,
-} from '@oxide/oxide-lib/types.js';
+} from '@oxide/enclave-lib/types.js';
 
 import { PermanentError } from './errors.js';
 import { type AnchoredNodeReads, memoizeNodeReads } from './node_read_memo.js';

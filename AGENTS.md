@@ -61,13 +61,13 @@ Some `@oxide/oxide-client` modules do not use the generated bindings (`@oxide/no
 - Do not import the bindings, or a module that does, into a bindings-free module. Type each contract handle structurally, as a slice of the bindings with only the methods the module calls.
 - Do not delete a bindings-free module or merge it into one that needs the bindings. Update it alongside any contract rename or move that changes a call.
 
-## Enclave code in oxide-core
+## Enclave code in enclave-lib
 
-`@oxide/oxide-core` holds only the code that the enclave imports. The enclave image includes it, so each change to it changes the enclave PCR0.
+`@oxide/enclave-lib` holds only the code that the enclave imports. The enclave image includes it, so each change to it changes the enclave PCR0.
 
-- Add a module to `oxide-core` only if `@oxide/tee-enclave` imports it. Put all other shared code in `@oxide/oxide-lib`.
-- Keep tests and test helpers in `oxide-lib`, not in `oxide-core`.
-- `oxide-lib` re-exports each `oxide-core` module at the same path. When you add a module to `oxide-core`, add its re-export to `oxide-lib`.
+- Add a module to `enclave-lib` only if `@oxide/tee-enclave` imports it. Put all other shared code in `@oxide/oxide-lib`.
+- Do not give an `oxide-lib` module the same path as an `enclave-lib` module, and do not re-export `enclave-lib` from `oxide-lib`. Import each symbol from the package that defines it.
+- Keep the tests and test helpers for `enclave-lib` in `oxide-lib`. Most of these tests also use `oxide-lib` code, and `enclave-lib` must not depend on `oxide-lib`.
 
 ## Note size
 

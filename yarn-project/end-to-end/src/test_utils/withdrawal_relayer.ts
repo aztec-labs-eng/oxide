@@ -3,9 +3,9 @@ import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import type { TxReceipt } from '@aztec-labs/stdlib/tx';
 
+import { MAX_PRIORITY_FEE_WEI } from '@oxide/enclave-lib/oxide_constants.gen.js';
 import { PlainWithdrawalSubsidyAbi, deployOperationExecutor } from '@oxide/l1-contracts';
 import type { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
-import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type PendingL1Operation, type SqliteStateStore } from '@oxide/oxide-relayer';
 
 import { expect } from '@jest/globals';

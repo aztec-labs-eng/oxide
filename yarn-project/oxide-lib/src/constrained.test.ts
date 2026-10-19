@@ -1,8 +1,10 @@
 import { Fr } from '@aztec-labs/aztec.js/fields';
 
+import { type Constrained, derive, markConstrained, publicInput } from '@oxide/enclave-lib/constrained.js';
+
 import { describe, expect, it } from '@jest/globals';
 
-import { type Constrained, derive, markConstrained, publicInput, testConstrained } from './constrained.js';
+import { testConstrained } from './testing/test_constrained.js';
 
 describe('Constrained', () => {
   it('marking functions return the same reference', () => {

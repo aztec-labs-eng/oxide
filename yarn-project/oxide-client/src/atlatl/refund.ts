@@ -2,8 +2,8 @@ import type { Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
 
 import { type ExecutorCall, encodeExecutorCall } from '@oxide/l1-contracts';
 import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
-import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
-import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
+import type { RefundOwner } from '@oxide/oxide-lib/refund_owner.js';
+import { getUserPayloadHash } from '@oxide/oxide-lib/user_payload_hash.js';
 
 import { type Hex, encodeFunctionData } from 'viem';
 

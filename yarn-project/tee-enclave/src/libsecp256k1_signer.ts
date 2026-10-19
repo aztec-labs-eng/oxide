@@ -3,7 +3,7 @@ import { keccak256 } from '@aztec-labs/foundation/crypto/keccak';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { Signature } from '@aztec-labs/foundation/eth-signature';
 
-import type { SecpPublicKey } from '@oxide/oxide-core/types.js';
+import type { SecpPublicKey } from '@oxide/enclave-lib/types.js';
 
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';

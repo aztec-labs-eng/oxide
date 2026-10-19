@@ -2,7 +2,7 @@ import type { Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
 import { deriveKeys } from '@aztec-labs/aztec.js/keys';
 
 import { getPasskeyTestAccountData } from '@oxide/deploy-lib/passkey_test_account/index.js';
-import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
+import type { RefundOwner } from '@oxide/oxide-lib/refund_owner.js';
 
 /**
  * The L2 recipient arguments of a deposit refund for a stored alias: the passkey handle of its passkey test account

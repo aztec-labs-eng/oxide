@@ -4,8 +4,8 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
+import type { PortalDomain } from '@oxide/enclave-lib/types.js';
 import { FrozenEvent } from '@oxide/l1-contracts/oxide_portal.js';
-import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 
 import { beforeAll, describe, expect, it, jest } from '@jest/globals';
 

@@ -12,11 +12,13 @@ import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
+import { getRegisterSignerContentHash, getWithdrawContentHash } from '@oxide/enclave-lib/content_hash.js';
+import { computeRecipientCommitment } from '@oxide/enclave-lib/recipient_commitment.js';
+
 import { describe, expect, it } from '@jest/globals';
 
-import { getRegisterSignerContentHash, getUserPayloadHash, getWithdrawContentHash } from './content_hash.js';
-import { computeRecipientCommitment } from './recipient_commitment.js';
 import { updateInlineTestData } from './testing/files.js';
+import { getUserPayloadHash } from './user_payload_hash.js';
 
 const NOIR_TEST_FILE = 'noir-projects/oxide_token_lib/src/content_hash.nr';
 

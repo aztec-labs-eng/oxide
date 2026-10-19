@@ -1,14 +1,14 @@
 import type { Fr } from '@aztec-labs/aztec.js/fields';
 import type { TxEffect, TxHash } from '@aztec-labs/stdlib/tx';
 
-import { extractWithdrawalMessageHashes } from '@oxide/oxide-lib/da_extractors.js';
-import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
-import type { PortalDomain } from '@oxide/oxide-lib/types.js';
+import { extractWithdrawalMessageHashes } from '@oxide/enclave-lib/da_extractors.js';
+import type { PortalDomain } from '@oxide/enclave-lib/types.js';
 import {
   type WithdrawalFinalizationData,
   getFinalizationDataContentHash,
   toOutboxWithdrawal,
 } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
+import { computeWithdrawMessageHash } from '@oxide/oxide-lib/withdrawal_hash.js';
 
 import type { ChainDataSource } from './chain_data_source.js';
 import { PermanentError } from './errors.js';

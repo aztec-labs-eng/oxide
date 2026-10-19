@@ -15,12 +15,8 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { CompleteAddress } from '@aztec-labs/stdlib/contract';
 import { BlockHeader, TxEffect } from '@aztec-labs/stdlib/tx';
 
-import { describe, expect, it } from '@jest/globals';
-
-import { sealEncryptedRequest } from './codec.js';
-import { generateEncryptionKeypair } from './encryption.js';
-import { MAX_MESSAGE_SIZE, frame } from './framing.js';
-import { toTxEffectHintData } from './tx_effect_hint.js';
+import { generateEncryptionKeypair } from '@oxide/enclave-lib/encryption.js';
+import { MAX_MESSAGE_SIZE, frame } from '@oxide/enclave-lib/framing.js';
 import {
   MAX_TX_EFFECTS_TREE_DEPTH,
   type NoteData,
@@ -28,7 +24,12 @@ import {
   type TokenOperation,
   TokenOperationSchema,
   type TxEffectHintData,
-} from './types.js';
+} from '@oxide/enclave-lib/types.js';
+
+import { describe, expect, it } from '@jest/globals';
+
+import { sealEncryptedRequest } from './client_codec.js';
+import { toTxEffectHintData } from './tx_effect_to_hint.js';
 
 // we expect msg.len() * MAX_HEADROOM < MAX_MESSAGE_SIZE
 const MAX_HEADROOM = 1.2;

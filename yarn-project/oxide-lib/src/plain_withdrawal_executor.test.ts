@@ -1,12 +1,12 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { getUserPayloadHash } from './content_hash.js';
 import {
   assertPlainWithdrawalTip,
   decodePlainWithdrawalPayload,
   encodePlainWithdrawalPayload,
   plainWithdrawalNetAmount,
 } from './plain_withdrawal_executor.js';
+import { getUserPayloadHash } from './user_payload_hash.js';
 
 describe('plain withdrawal codec', () => {
   const recipient = EthAddress.fromString('0x0000000000000000000000000000000000000001');

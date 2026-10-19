@@ -9,9 +9,9 @@ import {
   ScheduledValueChange,
 } from '@aztec-labs/stdlib/delayed-public-mutable';
 
+import { TOKEN_UPDATE_DELAY } from '@oxide/enclave-lib/oxide_constants.gen.js';
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
-import { TOKEN_UPDATE_DELAY } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { describe, expect, it } from '@jest/globals';
 

@@ -2,8 +2,10 @@ import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { BufferReader } from '@aztec-labs/foundation/serialize';
 
-import { getUserPayloadHash, getWithdrawContentHash } from './content_hash.js';
-import type { K1NoteSignature, OutboxWithdrawal } from './types.js';
+import { getWithdrawContentHash } from '@oxide/enclave-lib/content_hash.js';
+import type { K1NoteSignature, OutboxWithdrawal } from '@oxide/enclave-lib/types.js';
+
+import { getUserPayloadHash } from './user_payload_hash.js';
 
 /**
  * The preimage of the withdrawal message and the TEE signature from the initiation. The L2 to L1 message content is

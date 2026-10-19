@@ -2,10 +2,10 @@ import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
-import { describe, expect, it } from '@jest/globals';
+import { P256PublicKey, generateEncryptionKeypair, openRequest, sealRequest } from '@oxide/enclave-lib/encryption.js';
+import type { PortalDomain } from '@oxide/enclave-lib/types.js';
 
-import { P256PublicKey, generateEncryptionKeypair, openRequest, sealRequest } from './encryption.js';
-import type { PortalDomain } from './types.js';
+import { describe, expect, it } from '@jest/globals';
 
 describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
   it('round-trips request and response plaintexts', async () => {

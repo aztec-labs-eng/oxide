@@ -177,7 +177,7 @@ jobs:
       - name: Build public sealed RPC probe
         working-directory: yarn-project
         run: |
-          corepack yarn workspace @oxide/oxide-core build
+          corepack yarn workspace @oxide/enclave-lib build
           corepack yarn workspace @oxide/oxide-lib build
           corepack yarn workspace @oxide/telemetry build
           corepack yarn workspace @oxide/tee-router build

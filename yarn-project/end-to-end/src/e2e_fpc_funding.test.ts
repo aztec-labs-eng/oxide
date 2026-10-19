@@ -8,6 +8,7 @@ import { getFeeJuiceBalance } from '@aztec-labs/aztec.js/utils';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { retryUntil } from '@aztec-labs/foundation/retry';
 
+import { PORTAL_CONSTANT_SECRET } from '@oxide/enclave-lib/oxide_constants.gen.js';
 import {
   FPCFunderTestnetAbi,
   FPCFunderTestnetBytecode,
@@ -16,7 +17,6 @@ import {
   MockSwapRouterBytecode,
   deployOperationExecutor,
 } from '@oxide/l1-contracts';
-import { PORTAL_CONSTANT_SECRET } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';

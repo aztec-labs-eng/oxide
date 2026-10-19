@@ -12,9 +12,9 @@ import type { Wallet } from '@aztec-labs/aztec.js/wallet';
 import type { ContractArtifact } from '@aztec-labs/stdlib/abi';
 import type { SimulationStats, TxReceipt } from '@aztec-labs/stdlib/tx';
 
-import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
+import type { TokenOperation } from '@oxide/enclave-lib/types.js';
 import { type BroadcastL1Operation, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import type { TokenOperation } from '@oxide/oxide-lib/types.js';
+import { getUserPayloadHash } from '@oxide/oxide-lib/user_payload_hash.js';
 import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
 import {

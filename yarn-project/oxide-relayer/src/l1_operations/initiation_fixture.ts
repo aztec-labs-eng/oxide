@@ -7,20 +7,21 @@ import { BlockHash } from '@aztec-labs/stdlib/block';
 import { PrivateLog } from '@aztec-labs/stdlib/logs';
 import { type Tx, TxEffect, TxHash } from '@aztec-labs/stdlib/tx';
 
-import { computeSiloedWithdrawalMessageHashesTag } from '@oxide/oxide-lib/da_extractors.js';
-import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
+import { type PortalDomain } from '@oxide/enclave-lib/types.js';
 import {
   L1OperationCondition,
   encodeL1OperationCalldata,
   l1OperationEventSelector,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
-import { type PortalDomain, ZERO_K1_NOTE_SIGNATURE } from '@oxide/oxide-lib/types.js';
 import {
   type WithdrawalFinalizationData,
   encodeFinalizationData,
   toOutboxWithdrawal,
 } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
+import { computeWithdrawMessageHash } from '@oxide/oxide-lib/withdrawal_hash.js';
+import { computeSiloedWithdrawalMessageHashesTag } from '@oxide/oxide-lib/withdrawal_message_hashes_log.js';
+import { ZERO_K1_NOTE_SIGNATURE } from '@oxide/oxide-lib/zero_k1_note_signature.js';
 
 /** The finalization data of a plain withdrawal, for tests. */
 export function plainWithdrawalFinalizationData(executor: EthAddress): WithdrawalFinalizationData {

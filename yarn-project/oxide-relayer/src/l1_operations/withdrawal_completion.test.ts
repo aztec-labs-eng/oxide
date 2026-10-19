@@ -3,10 +3,10 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
+import type { PortalDomain } from '@oxide/enclave-lib/types.js';
 import type { buildWithdrawalFinalizationCalldata as buildCalldata } from '@oxide/oxide-client/atlatl/withdrawal_finalization.js';
 import { encodeExecutorRelayerPayload } from '@oxide/oxide-lib/executor.js';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import {
   type WithdrawalFinalizationData,
   encodeFinalizationData,

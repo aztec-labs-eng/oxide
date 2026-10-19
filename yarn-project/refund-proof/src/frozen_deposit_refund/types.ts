@@ -10,8 +10,8 @@ import type { PublicKeys } from '@aztec-labs/stdlib/keys';
 import type { NullifierLeafPreimage } from '@aztec-labs/stdlib/trees';
 import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
-import type { AccountInstancePreimage } from '@oxide/oxide-lib/account_address.js';
-import type { RefundAuthorization } from '@oxide/oxide-lib/refund_authorization.js';
+import type { AccountInstancePreimage } from '@oxide/enclave-lib/account_address.js';
+import type { RefundAuthorization } from '@oxide/enclave-lib/refund_authorization.js';
 
 /**
  * Witnesses + public inputs the `frozen_deposit_refund` Noir circuit needs to refund a

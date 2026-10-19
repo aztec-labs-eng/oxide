@@ -8,11 +8,11 @@ import type { Tuple } from '@aztec-labs/foundation/serialize';
 import type { BlockHash } from '@aztec-labs/stdlib/block';
 import { MerkleTreeId, type NullifierMembershipWitness } from '@aztec-labs/stdlib/trees';
 
+import { computeNoteNullifier } from '@oxide/enclave-lib/hash.js';
+import { computeFrozenNotesRefundAuthMessage } from '@oxide/enclave-lib/refund_auth_message.js';
+import type { FrozenNotesRefundFinalizationOutput, TeeSigner } from '@oxide/enclave-lib/types.js';
 import type { OxidePortalContract } from '@oxide/l1-contracts';
-import { computeNoteNullifier } from '@oxide/oxide-lib/hash.js';
-import { computeFrozenNotesRefundAuthMessage } from '@oxide/oxide-lib/refund_auth_message.js';
-import { type RefundOwner, deriveRefundOwnerAddress } from '@oxide/oxide-lib/refund_authorization.js';
-import type { FrozenNotesRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
+import { type RefundOwner, deriveRefundOwnerAddress } from '@oxide/oxide-lib/refund_owner.js';
 import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/refund-proof/frozen_notes_refund/types.js';
 import { RefundInputNote, generateFrozenNotesRefundProof } from '@oxide/refund-proof/index.js';
 

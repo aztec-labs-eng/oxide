@@ -14,7 +14,7 @@ module.exports = {
   },
   moduleNameMapper: {
     '^@oxide/oxide-lib/(.*)\\.js$': '<rootDir>/../../oxide-lib/src/$1.ts',
-    '^@oxide/oxide-core/(.*)\\.js$': '<rootDir>/../../oxide-core/src/$1.ts',
+    '^@oxide/enclave-lib/(.*)\\.js$': '<rootDir>/../../enclave-lib/src/$1.ts',
     '^(\\.{1,2}/.*)\\.[cm]?js$': '$1',
   },
   moduleDirectories: ['node_modules', '<rootDir>/../../node_modules'],

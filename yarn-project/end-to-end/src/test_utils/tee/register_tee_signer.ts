@@ -1,10 +1,10 @@
 import type { Logger } from '@aztec-labs/foundation/log';
 
+import { computeAttestationUserData } from '@oxide/enclave-lib/attestation/user_data.js';
+import type { EnclaveIdentity } from '@oxide/enclave-lib/types.js';
 import type { TeeRegistryContract } from '@oxide/l1-contracts';
 import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_tbs.js';
 import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
-import { computeAttestationUserData } from '@oxide/oxide-lib/attestation/user_data.js';
-import type { EnclaveIdentity } from '@oxide/oxide-lib/types.js';
 
 import type { RollupSetup } from '../rollup/rollup_setup.js';
 import { type TestCertChain, signCoseAttestation } from './gen_test_attestation.js';
