@@ -155,6 +155,8 @@ const TARGETS = {
   MockVerifier: { root: FOUNDRY_OUT, rel: 'MockVerifier.sol/MockVerifier.json' },
   // Chainlink feed stub — the subsidy contracts require a feed with code, so tests deploy this.
   MockV3Aggregator: { root: FOUNDRY_OUT, rel: 'MockV3Aggregator.sol/MockV3Aggregator.json' },
+  // Mintable ERC20 with set decimals, for example a 6-decimal stand-in for USDC or USDT.
+  MintableToken: { root: FOUNDRY_OUT, rel: 'MintableToken.sol/MintableToken.json' },
 };
 
 mkdirSync(OUT_DIR, { recursive: true });
