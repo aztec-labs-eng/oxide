@@ -7,6 +7,21 @@ import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {Errors} from "@periphery/Errors.sol";
 
+/**
+ * @notice Routes SIPA funds to the correct token portal. With multi-token support, a SIPA commits to a table instead
+ * of a portal, allowing the SIPA address to accept any token on that table's list. Each row on ForwardingTable maps to
+ * the portal that holds it. Each token row also sets a sweep tip for relayers and a fee for a 'beneficiary', as fixed
+ * amounts of the token. When a SIPA is swept, it reads the row. If the token or the intent are don't have a row,
+ * the sweep reverts and the funds stay in the SIPA to be recovered.
+ *
+ * @notice The table owner can list a new token, an intent to a listed token, and change the fee beneficiary. The table
+ * is append-only, meaning the values of a row that already exists cannot change after a SIPA has already been funded
+ * and is waiting to be swept. A new portal or a change in fees for a listed row would need a new table, and therefore
+ * new SIPA addresses would be generated.
+ * NOTE: The owner fully controls the beneficiary address and fee terms for new tokens that don't yet have a row
+ * on the table. Anyone can deploy a table, but a SIPA can commit only to a table that the SIPAFactory approves.
+ */
+
 contract ForwardingTable is IForwardingTable, Ownable {
   struct Fees {
     uint128 beneficiaryFee;

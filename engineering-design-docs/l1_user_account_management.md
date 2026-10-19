@@ -81,7 +81,7 @@ The registration controller is permissioned in both the `NameRegistry` and the `
 
 The registration controller checks the payment but never sets it. A registration SIPA commits the exact fee, the beneficiary and the L2 recipient in its intent; the SIPA base pays exactly those values, and the controller only verifies them against its schedule or the operator-signed terms. The `NameRegistry` owner can swap the controller at any time, and a swapped controller can refuse a funded registration, but it cannot re-price it or redirect its funds.
 
-On mainnet a registration SIPA accepts DAI, USDC and USDT. The deposit and registration SIPAs settle a USDC or USDT funding into DAI before the controller runs, and the controller checks its schedule against that settled balance minus the table's `beneficiaryFee` (see [ForwardingTable](#forwardingtable)). The controller does not learn which token the payer sent. The quoted figure sits above the floor by more than the swap's maximum slippage of 1 percent, so one quote covers all three tokens. The fee is paid in full from the settled balance, and the conversion loss comes out of the bridged remainder. The swap's min-out rejects a depegged funding before the controller sees it. A domain owner who signs terms for a payer who funds in a stablecoin has to leave the same 1 percent of headroom under the figure they quote.
+On mainnet a registration SIPA accepts DAI, USDC and USDT. The deposit and registration SIPAs settle a USDC or USDT funding into DAI before the controller runs, and the controller checks its schedule against that settled balance minus the table's `beneficiaryFee` (see [ForwardingTable](#forwardingtable)). Thus a nonzero `beneficiaryFee` in the registration row cannot push the bridged amount below the controller's minimum. The controller does not learn which token the payer sent. The quoted figure sits above the floor by more than the swap's maximum slippage of 1 percent, so one quote covers all three tokens. The fee is paid in full from the settled balance, and the conversion loss comes out of the bridged remainder. The swap's min-out rejects a depegged funding before the controller sees it. A domain owner who signs terms for a payer who funds in a stablecoin has to leave the same 1 percent of headroom under the figure they quote.
 
 The registration fee pays only a beneficiary the controller allowlists. The allowlist is add-only, keyed by a sequential id, and only the `NameRegistry` owner can add to it. The allowlist is registry configuration, as the controller and resolver pointers are, so the `domainOwner` key only signs name claims and terms. The constructor seeds an initial beneficiary as id 0. Each `FPCFunder` exists only after its deployment, so the deployment adds it with the `NameRegistry` owner key. The manifest publish refuses a version whose funder is not on the allowlist of the controller the `NameRegistry` names, because the wallet asks for id 1 and falls back to the newest allowlisted id when that id is empty.
 
@@ -162,25 +162,13 @@ Otherwise it returns `None`.
 
 ## ForwardingTable
 
-The `ForwardingTable` lists the tokens that a deposit address accepts. A row maps a token to the portal that holds the token. For each SIPA intent (deposit, registration, metadata update, user operation), the row also holds a `sweepTip` for the relayer that sweeps the token and a `beneficiaryFee` for the beneficiary. An intent with no `sweepTip` in the row is not configured, and `rowFor` reverts for it. The amounts are fixed amounts of the token, not percentages, because one sweep can move many transfers for the same work. The table also names one fee beneficiary for all rows. Until the fee pool exists, the beneficiary is the `FPCFunder`.
+The `ForwardingTable` routes the funds at a SIPA to the portal of each token. The contract comment in `ForwardingTable.sol` describes the rows and what the owner can change. [trust_model.md](./trust_model.md) states what the owner is trusted with.
 
-A SIPA commits to a table, not to a portal, so that one address accepts every token in the table. A sweep reads the row of the swept token for the SIPA's intent. It pays the `beneficiaryFee` to the beneficiary and the `sweepTip` to the relayer, and it deposits the remainder in the row's portal. When the intent names a fee (a registration), the SIPA pays the fee minus the `sweepTip` to the fee recipient of the intent. A token that has no row for the intent makes the sweep revert, and the funds stay in the SIPA for the recovery path. On mainnet, every SIPA swaps a USDC or USDT funding into DAI, and then reads the DAI row. Thus a USDC or USDT row has no effect on mainnet. A SIPA does not swap other tokens. The registration SIPA gives the controller the balance after the row's `beneficiaryFee`. Thus the controller's minimum applies to the bridged amount plus the registration fee, and a nonzero `beneficiaryFee` in the registration row cannot push the bridged amount below the minimum. The SIPA view `forwardingTable()` returns the table. The SIPA view `route(token)` reads the row one time and returns the portal, the `sweepTip` and the `beneficiaryFee` for the SIPA's intent.
+A sweep reads the row of the swept token for the SIPA's intent. It pays the `beneficiaryFee` to the beneficiary and the `sweepTip` to the relayer, and it deposits the remainder in the row's portal. When the intent names a fee, the SIPA pays the fee minus the `sweepTip` to the fee recipient of the intent. On mainnet, every SIPA swaps a USDC or USDT funding into DAI, and then reads the DAI row.
 
 The table is pinned to one rollup version, because a SIPA commits to a rollup version. A new rollup version needs a new table.
 
-The constructor takes the owner, the rollup version, the beneficiary, and the initial rows, so that one transaction deploys a complete table. Each initial row passes the same checks as `addRow`.
-
 One sweep moves one token. A client that broadcasts a sweep before the funds arrive broadcasts one sweep for each token that it accepts. The resolver broadcasts one sweep for each token that it sees in a SIPA, and each sweep goes through the deposit subsidy of that token's portal. The relayer settles each sweep as it is broadcast, and it does not change the token of a sweep.
-
-The owner has three writes:
-
-- `addRow` lists a new token with its portal and intents. The portal must hold the token as `UNDERLYING` and have the table's `ROLLUP_VERSION`.
-- `addIntents` adds intents to a listed token.
-- `setBeneficiary` changes the beneficiary.
-
-Each intent that `addRow` or `addIntents` gets must be new for the token, must not be `None`, and must have a `sweepTip` that is not zero.
-
-The table is append-only: a token keeps its portal, and an intent keeps its fees. Thus, for a listed token and intent, the owner cannot send funds that wait in a SIPA to another portal, or raise the fees on them.
 
 ## Other contracts
 
