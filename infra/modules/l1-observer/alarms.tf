@@ -28,7 +28,6 @@ locals {
     proven_tip_overdue = "SELECT MAX(\"oxide.l1_observer.l2.proven_tip_overdue\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     check_failed       = "SELECT SUM(\"oxide.l1_observer.check.failed\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_check}) ${local.observer_where}"
     claimable          = "SELECT MAX(\"oxide.l1_observer.withdrawal.claimable_unclaimed\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
-    unproven_age       = "SELECT MAX(\"oxide.l1_observer.withdrawal.unproven_oldest_age\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     unswept            = "SELECT MAX(\"oxide.l1_observer.sipa_sweep.unswept\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     fee_headroom       = "SELECT MIN(\"oxide.l1_observer.claim_fpc.fee_headroom\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
   }
@@ -272,7 +271,7 @@ resource "aws_cloudwatch_metric_alarm" "check_failed" {
 
 resource "aws_cloudwatch_metric_alarm" "withdrawals_unclaimed" {
   alarm_name        = "oxide-l1-observer-withdrawals-unclaimed-${var.deployment_env_name}"
-  alarm_description = "A deployment in this environment has a proven L2 burn whose withdrawal is not claimed on L1 after the observer's stuck threshold (OXIDE_L1_OBSERVER_WITHDRAWAL_STUCK_AFTER_SECONDS, 2 hours by default), for 15 minutes. A user's funds are burned on L2 and not paid on L1. On a frozen portal, only burns at or before the freeze checkpoint count, because the portal still pays them. First check the relayers that serve the label: the observer dashboard shows the count, the volume and the oldest age per label. Then check the withdrawal subsidy balance and the L1 gas price, and finalize the withdrawal by hand with the ops script if no relayer picks it up. Is the fisherman deferring withdrawal_finalization for gas_price_above_max or unprofitable? If yes, the cause is L1 gas."
+  alarm_description = "A deployment in this environment has a proven L2 burn whose withdrawal is not claimed on L1 for longer than the observer's stuck threshold (OXIDE_L1_OBSERVER_WITHDRAWAL_STUCK_AFTER_SECONDS, 2 hours by default) after the first L1 proof of its checkpoint, for 15 minutes. A user's funds are burned on L2 and not paid on L1. On a frozen portal, only burns at or before the freeze checkpoint count, because the portal still pays them. First check the relayers that serve the label: the observer dashboard shows the count and the oldest age per label. Then check the withdrawal subsidy balance and the L1 gas price, and finalize the withdrawal by hand with the ops script if no relayer picks it up. Is the fisherman deferring withdrawal_finalization for gas_price_above_max or unprofitable? If yes, the cause is L1 gas."
 
   comparison_operator = "GreaterThanThreshold"
   threshold           = 0
@@ -283,28 +282,6 @@ resource "aws_cloudwatch_metric_alarm" "withdrawals_unclaimed" {
   metric_query {
     id          = "claimable"
     expression  = local.observer_alarm_mi.claimable
-    period      = 300
-    return_data = true
-  }
-
-  alarm_actions = local.observer_alarm_actions
-  ok_actions    = local.observer_alarm_actions
-  tags          = var.tags
-}
-
-resource "aws_cloudwatch_metric_alarm" "withdrawals_unproven" {
-  alarm_name        = "oxide-l1-observer-withdrawals-unproven-${var.deployment_env_name}"
-  alarm_description = "A withdrawal burn is not proven in time. If l2.proven_tip_overdue > 0, Aztec proving is slow."
-
-  comparison_operator = "GreaterThanThreshold"
-  threshold           = var.withdrawal_unproven_age_seconds
-  evaluation_periods  = 3
-  datapoints_to_alarm = 3
-  treat_missing_data  = "ignore"
-
-  metric_query {
-    id          = "unproven_age"
-    expression  = local.observer_alarm_mi.unproven_age
     period      = 300
     return_data = true
   }
