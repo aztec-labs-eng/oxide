@@ -35,7 +35,7 @@ One relayer ID has one signer, host and state volume. Multiple IDs may pin entri
 The policy decides which of those entries get a worker and is applied on every read:
 
 - `OXIDE_RELAYER_EXCLUDE_PORTALS` (`--exclude-portals`), optional: a comma-separated list of Portals that get no worker. A skipped entry is logged with reason `excluded`.
-- `OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS` (`--l1-operations-payout-tokens`), optional: a comma-separated list of 18-decimal USD tokens. When it is set, every worker accepts the listed tokens as L1-operation payout, and an entry whose advertised token is not listed gets no worker, logged with reason `payout-token`. When it is unset, each worker accepts only its own entry's advertised token. Each operation's own payout token is still checked against the worker's list.
+- `OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS` (`--l1-operations-payout-tokens`), optional: a comma-separated list of 18-decimal USD tokens. When it is set, every worker accepts the listed tokens as L1-operation payout, and an entry whose advertised token is not listed gets no worker, logged with reason `payout-token`. When it is unset, every worker accepts the advertised token of each served entry and the tokens that their deposit sweeps pay out in (DAI on mainnet), because an operation of one deployment can pay out in the token of another. Each operation's own payout token is still checked against the worker's list.
 
 The pinned entry follows the same policy: it can be excluded or skipped on its token, in which case the relayer logs that it gets no worker while `fpc-funding` and `epoch-proofs` still run for it. The watched deposit tokens come from each entry's advertised token: DAI, USDC, and USDT on mainnet and that token on other chains.
 
@@ -78,7 +78,7 @@ The relayer:
 
 The `OperationExecutor` transfers the whole resulting `payoutToken` balance to the relayer and reverts when the payout is below the gas cost. Mainnet uses Protect to avoid including reverting transactions. Sepolia uses the public mempool, where an included revert consumes gas.
 
-The caller of `broadcast` chooses the `payoutToken` of each operation. Thus the relayer accepts only operations whose `payoutToken` is in its list of payout tokens, and does not store other operations. `--l1-operations-payout-tokens` (`OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS`) sets the list, as comma-separated addresses. When it is not set, a deployment accepts only the `token` of its manifest entry.
+The caller of `broadcast` chooses the `payoutToken` of each operation. Thus the relayer accepts only operations whose `payoutToken` is in its list of payout tokens, and does not store other operations. `--l1-operations-payout-tokens` (`OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS`) sets the list, as comma-separated addresses. When it is not set, a deployment accepts the `token` of every served manifest entry and the tokens that their deposit sweeps pay out in.
 
 The read RPC must answer `eth_simulateV1` with validation on; the mode probes `eth_simulateV1` at startup. Without validation, the simulated block can run at a base fee of 0, and the subsidies, which price the base fee and the gas price, then quote less than they pay on chain. The screen sees only what the simulation logs: a contract that emits nothing, a non-standard token, or a recipient that state changes before inclusion is not seen.
 

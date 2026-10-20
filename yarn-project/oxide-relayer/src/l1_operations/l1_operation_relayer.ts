@@ -17,6 +17,7 @@ import { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';
 import type { L1OperationOwnership } from './l1_operation_router.js';
 import { L1OperationScreener } from './l1_operation_screener.js';
 import { L1OperationSyncer } from './l1_operation_syncer.js';
+import type { PayoutTokenFilter } from './payout_token_registry.js';
 import { PredicateScreener, type PredicateScreenerConfig } from './predicate_screener.js';
 import { L1OperationSubmitter, type L1OperationSubmitterDeps } from './submitter.js';
 import type { WithdrawalCompletion } from './withdrawal_completion.js';
@@ -32,7 +33,7 @@ export interface L1OperationRelayerConfig {
   store: StateStore;
   broadcaster: AztecAddress;
   ownership: L1OperationOwnership;
-  payoutTokens: EthAddress[];
+  payoutTokens: PayoutTokenFilter;
   watchedTokens: EthAddress[];
   logScanWindow?: bigint;
   l1OperationsSubmission: L1OperationsSubmissionConfig;

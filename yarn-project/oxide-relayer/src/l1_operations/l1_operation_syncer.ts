@@ -27,6 +27,7 @@ import {
 } from '../state/types.js';
 import type { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';
 import type { L1OperationOwnership } from './l1_operation_router.js';
+import type { PayoutTokenFilter } from './payout_token_registry.js';
 
 /** Per-poll counts: operations first seen on L2, and waiting operations whose condition fired. */
 export interface L1OperationSyncSummary {
@@ -39,7 +40,7 @@ export interface L1OperationSyncerDeps {
   store: StateStore;
   broadcaster: AztecAddress;
   ownership: L1OperationOwnership;
-  payoutTokens: EthAddress[];
+  payoutTokens: PayoutTokenFilter;
   watchedTokens: EthAddress[];
   /** Marks waiting `Balance` operations pending. Undefined leaves them waiting forever. */
   balanceWatcher?: BalanceWatcher;
@@ -165,7 +166,7 @@ export class L1OperationSyncer {
         });
         continue;
       }
-      if (!this.deps.payoutTokens.some(token => token.equals(operation.payoutToken))) {
+      if (!this.deps.payoutTokens.accepts(operation.payoutToken)) {
         if (this.recordSkip(operation, operationId, l2BlockNumber, 'payout_token')) {
           this.log.info('Skipping L1 operation that pays out in a token this relayer does not accept', {
             event: 'l1_operation_skipped',
