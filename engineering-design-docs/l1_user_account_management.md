@@ -57,7 +57,7 @@ Write methods for users:
 
 They are authorized as: `msg.sender` must be either the `user` itself or the current `registrationController`. That way our registration contract can set up accounts or update them, or the users individually can on migration using the 4337 account.
 
-Retired deployments recover resolver senders from `ResolverOperatorUpdated` events. Each event contains the complete entry, including the sender and forwarding table. Later writes replace current storage but preserve this history. Recovery registers every trusted sender for the retired table, including senders from rotations. It does not substitute the current deployment's sender. The `@oxide/l1-contracts/resolver_operator_history.js` module reads these entries over an explicit block range. Callers select the deployment and apply their operator trust policy.
+Retired deployments recover resolver senders from `ResolverOperatorUpdated` events. Each event contains the complete entry, including the sender and forwarding table. Later writes replace current storage but preserve this history. Recovery registers senders recorded for the retired forwarding table, including senders from rotations. It does not substitute the current deployment's sender. The `@oxide/l1-contracts/resolver_operator_history.js` module reads these entries over an explicit block range. Callers select the retired deployment.
 
 Write methods for resolver operators:
 
