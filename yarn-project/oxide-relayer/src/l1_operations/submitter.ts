@@ -359,10 +359,14 @@ export class L1OperationSubmitter {
       nonce,
       payout: payout.toString(),
       gasLimit: gasLimit.toString(),
+      ...(sent.simulated ? { simulated: true } : {}),
       ...operationLogFields(operation),
     });
     summary.submitted++;
-    this.deps.telemetry?.l1OperationOutcome('submitted', classifyL1Operation(operation));
+    // A simulated tx was not sent, so no outcome or gas metric counts it.
+    if (!sent.simulated) {
+      this.deps.telemetry?.l1OperationOutcome('submitted', classifyL1Operation(operation));
+    }
 
     const pendingMarker = Symbol('pending');
     let pending = false;
@@ -420,12 +424,15 @@ export class L1OperationSubmitter {
     await this.deps.store.setL1OperationStatus(operation.operationId, 'executed');
     this.deferrals.forget(operation.operationId);
     summary.confirmed++;
-    this.deps.telemetry?.l1OperationOutcome('confirmed', classifyL1Operation(operation));
-    this.deps.telemetry?.gasSpentWei('l1_operation', receipt.gasUsed * receipt.effectiveGasPrice);
+    if (!sent.simulated) {
+      this.deps.telemetry?.l1OperationOutcome('confirmed', classifyL1Operation(operation));
+      this.deps.telemetry?.gasSpentWei('l1_operation', receipt.gasUsed * receipt.effectiveGasPrice);
+    }
     this.log.info('L1 operation executed on L1', {
       event: 'l1_operation_executed',
       txHash,
       nonce,
+      ...(sent.simulated ? { simulated: true } : {}),
       ...operationLogFields(operation),
     });
   }

@@ -94,6 +94,8 @@ interface FakeSenderOpts {
   maxFeePerGasCap?: bigint;
   /** Terminal outcome each send's `settled` monitor reports; a mined success when omitted. */
   outcome?: 'success' | 'reverted' | 'timeout';
+  /** Each send is simulated, as with submission disabled. */
+  simulated?: boolean;
 }
 
 function fakeSender(opts: FakeSenderOpts = {}) {
@@ -107,10 +109,14 @@ function fakeSender(opts: FakeSenderOpts = {}) {
     const settled =
       outcome === 'timeout'
         ? Promise.reject(new TimeoutError(`L1 transaction with nonce ${id} expired without a receipt`))
-        : Promise.resolve({ status: outcome } as unknown as TransactionReceipt);
+        : Promise.resolve({
+            status: outcome,
+            gasUsed: 50_000n,
+            effectiveGasPrice: 3n,
+          } as unknown as TransactionReceipt);
     // Pre-handled branch, like the real L1 tx queue provides.
     settled.catch(() => undefined);
-    return Promise.resolve({ txHash, nonce: id, settled });
+    return Promise.resolve({ txHash, nonce: id, settled, simulated: opts.simulated });
   });
 
   const blockNumbers = [...(opts.blockNumbers ?? [])];
@@ -158,6 +164,7 @@ function buildSubmitter(
     priceOracle?: ChainlinkPriceOracle;
     maxFeePerGasCap?: bigint;
     outcome?: FakeSenderOpts['outcome'];
+    simulated?: boolean;
     allowUnprofitable?: boolean;
     dateProvider?: DateProvider;
     /** The `balanceOf` read of a `Balance` condition; a nonzero balance when omitted. */
@@ -172,6 +179,7 @@ function buildSubmitter(
     blockNumbers: overrides.blockNumbers,
     maxFeePerGasCap: overrides.maxFeePerGasCap,
     outcome: overrides.outcome,
+    simulated: overrides.simulated,
   });
   const quote = overrides.quote ?? (() => Promise.resolve({ status: 'success' as const, result: PAYOUT }));
   const simulateBlocks = jest.fn(async (args: unknown) => [
@@ -474,6 +482,39 @@ describe('L1OperationSubmitter', () => {
       expect(summary).toMatchObject({ submitted: 1, confirmed: 1 });
       await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'executed' });
       await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
+    });
+  });
+
+  describe('telemetry of an executed operation', () => {
+    const telemetry = () => ({ l1OperationOutcome: jest.fn(), gasSpentWei: jest.fn() });
+
+    it('records submitted, confirmed and the gas spent', async () => {
+      await withStore(async store => {
+        const fake = telemetry();
+        const { submitter } = buildSubmitter(store, { telemetry: fake as unknown as RelayerTelemetry });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, confirmed: 1 });
+        expect(fake.l1OperationOutcome.mock.calls).toEqual([
+          ['submitted', 'other'],
+          ['confirmed', 'other'],
+        ]);
+        expect(fake.gasSpentWei).toHaveBeenCalledWith('l1_operation', 150_000n);
+      });
+    });
+
+    it('records no outcome and no gas when the tx is simulated', async () => {
+      await withStore(async store => {
+        const fake = telemetry();
+        const { submitter } = buildSubmitter(store, {
+          simulated: true,
+          telemetry: fake as unknown as RelayerTelemetry,
+        });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, confirmed: 1 });
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'executed' });
+        expect(fake.l1OperationOutcome).not.toHaveBeenCalled();
+        expect(fake.gasSpentWei).not.toHaveBeenCalled();
+      });
     });
   });
 
