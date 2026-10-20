@@ -34,6 +34,8 @@ type Holdings = Map<Address, { token: Address; amount: bigint }>;
 type HoldingsByField = Record<BalanceField, Holdings>;
 type TokenMetadata = { address: Address; decimals: number; symbol: string };
 
+const BALANCE_FIELDS = Object.keys(BALANCE_HOLDERS) as BalanceField[];
+
 export type L1TokenBalances = Partial<Record<BalanceField, bigint>>;
 
 export type L1TokenStats = TokenMetadata & L1TokenBalances;
@@ -130,11 +132,7 @@ async function readFrozenPortals(client: PublicClient, portals: Address[], block
   return new Set(portals.filter((_, index) => statuses[index]));
 }
 
-async function readSubsidyReserves(args: {
-  client: PublicClient;
-  manifest: DeploymentManifest;
-  blockNumber: bigint;
-}): Promise<Pick<HoldingsByField, 'depositSubsidyBalance' | 'withdrawalSubsidyBalance' | 'proverSubsidyBalance'>> {
+async function readSubsidyReserves(args: { client: PublicClient; manifest: DeploymentManifest; blockNumber: bigint }) {
   const [depositSubsidyBalance, withdrawalSubsidyBalance, proverSubsidyBalance] = await Promise.all([
     readContractHoldings({ ...args, holders: distinctAddresses(args.manifest, 'depositSubsidy') }),
     readContractHoldings({ ...args, holders: distinctAddresses(args.manifest, 'withdrawalSubsidy') }),
@@ -185,11 +183,7 @@ async function readHoldings(args: {
   );
 }
 
-async function readFpcFunding(args: {
-  client: PublicClient;
-  funders: Address[];
-  blockNumber: bigint;
-}): Promise<Pick<HoldingsByField, 'fpcFunderBalance' | 'fpcFunderBounty'>> {
+async function readFpcFunding(args: { client: PublicClient; funders: Address[]; blockNumber: bigint }) {
   const tokens = await Promise.all(
     args.funders.map(funder =>
       args.client.readContract({
@@ -205,7 +199,7 @@ async function readFpcFunding(args: {
     readHoldings({ ...args, holders }),
     Promise.all(args.funders.map(funder => readFpcBounty(args.client, funder, args.blockNumber))),
   ]);
-  const fpcFunderBounty: Holdings = new Map(
+  const fpcFunderBounty = new Map(
     holders.map((source, index) => [source.holder, { token: source.token, amount: bounties[index] }]),
   );
   return { fpcFunderBalance, fpcFunderBounty };
@@ -225,12 +219,8 @@ async function readFpcBounty(client: PublicClient, funder: Address, blockNumber:
   }
 }
 
-function balanceFields(): BalanceField[] {
-  return Object.keys(BALANCE_HOLDERS) as BalanceField[];
-}
-
 function heldTokens(holdings: HoldingsByField): Set<Address> {
-  return new Set(balanceFields().flatMap(field => [...holdings[field].values()].map(held => held.token)));
+  return new Set(BALANCE_FIELDS.flatMap(field => [...holdings[field].values()].map(held => held.token)));
 }
 
 function labelStats(
@@ -260,29 +250,28 @@ function labelHoldings(holdings: HoldingsByField, deployments: Deployment[]): Ho
         return held === undefined ? [] : [[holder, held] as const];
       }),
     );
-  return Object.fromEntries(balanceFields().map(field => [field, select(field)])) as HoldingsByField;
+  return Object.fromEntries(BALANCE_FIELDS.map(field => [field, select(field)])) as HoldingsByField;
 }
 
 function tokenBalances(holdings: HoldingsByField, token: TokenMetadata): L1TokenBalances {
-  return Object.fromEntries(balanceFields().map(field => [field, tokenAmount(holdings[field], token)]));
+  return Object.fromEntries(BALANCE_FIELDS.map(field => [field, tokenAmount(holdings[field], token)]));
 }
 
 function tokenAmount(holdings: Holdings, token: TokenMetadata): bigint | undefined {
   const amounts = [...holdings.values()].filter(held => held.token === token.address).map(held => held.amount);
-  if (amounts.length === 0) {
-    return undefined;
-  }
-  return excludeTokenDust(
-    amounts.reduce((total, amount) => total + amount, 0n),
-    token.decimals,
-  );
+  return amounts.length === 0
+    ? undefined
+    : excludeTokenDust(
+        amounts.reduce((total, amount) => total + amount, 0n),
+        token.decimals,
+      );
 }
 
 async function readTokenMetadata(args: {
   client: PublicClient;
   token: Address;
   blockNumber: bigint;
-}): Promise<{ address: Address; decimals: number; symbol: string }> {
+}): Promise<TokenMetadata> {
   const [decimals, symbol] = await Promise.all([
     args.client.readContract({
       address: args.token,

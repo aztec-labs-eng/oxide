@@ -3,7 +3,7 @@
 # These alarms read only metrics the observer already publishes. The observer runs every 5 minutes and records each
 # gauge once per run. Balance gauges are grouped by the token that each contract uses. The token alarms are created
 # once for each configured token symbol, so each one keeps its threshold on one token. The subsidy alarms take the MIN
-# over the per-label gauges, so one empty subsidy of a label is active although another label holds the token.
+# over the per-label gauges, so an empty subsidy of one label fires.
 #
 # The frozen and balance alarms ignore missing data: a late run leaves a window empty, and that must not clear a
 # state that holds until someone acts. The stopped alarm reports a lasting gap.
@@ -45,7 +45,7 @@ resource "aws_cloudwatch_metric_alarm" "deposit_subsidy_low" {
   for_each = local.observer_token_alarm_mi
 
   alarm_name        = "oxide-l1-observer-deposit-subsidy-low-${var.deployment_env_name}${local.observer_token_suffix[each.key]}"
-  alarm_description = "The deposit subsidy of a deployment holds less than ${var.deposit_subsidy_low_tokens} tokens. Relayers lose the deposit sweep subsidy when it runs out. The observer leaves out labels whose portals are all frozen. First, find the label in the oxide.l1_observer.label.deposit_subsidy.balance metric, then fund its deposit subsidy contract."
+  alarm_description = "The deposit subsidy of a label holds less than ${var.deposit_subsidy_low_tokens} tokens. Relayers lose the deposit sweep subsidy when it runs out. Labels with all portals frozen are left out. Find the label in oxide.l1_observer.label.deposit_subsidy.balance and fund its deposit subsidy contract."
 
   comparison_operator = "LessThanThreshold"
   threshold           = var.deposit_subsidy_low_tokens
@@ -68,7 +68,7 @@ resource "aws_cloudwatch_metric_alarm" "withdrawal_subsidy_low" {
   for_each = local.observer_token_alarm_mi
 
   alarm_name        = "oxide-l1-observer-withdrawal-subsidy-low-${var.deployment_env_name}${local.observer_token_suffix[each.key]}"
-  alarm_description = "The withdrawal subsidy of a deployment holds less than ${var.withdrawal_subsidy_low_tokens} tokens. Relayers lose the withdrawal and refund subsidy when it runs out. First, find the label in the oxide.l1_observer.label.withdrawal_subsidy.balance metric, then fund its withdrawal subsidy contract."
+  alarm_description = "The withdrawal subsidy of a label holds less than ${var.withdrawal_subsidy_low_tokens} tokens. Relayers lose the withdrawal and refund subsidy when it runs out. Find the label in oxide.l1_observer.label.withdrawal_subsidy.balance and fund its withdrawal subsidy contract."
 
   comparison_operator = "LessThanThreshold"
   threshold           = var.withdrawal_subsidy_low_tokens
