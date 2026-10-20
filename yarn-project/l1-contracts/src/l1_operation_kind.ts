@@ -12,16 +12,14 @@ import { SipaIntent } from './sipa_factory.js';
 import { decodeSipaSweepOperation, decodeSubsidizedDeployAndSweep } from './sipa_sweep_operation.js';
 import { LegacySwapEscrowFactoryAbi } from './swap_on_withdraw.js';
 
-export const L1_OPERATION_KINDS = [
-  'withdrawal_finalization',
-  'refund',
-  'metadata_sweep',
-  'sweep',
-  'swap',
-  'bridge',
-  'other',
-] as const;
-export type L1OperationKind = (typeof L1_OPERATION_KINDS)[number];
+export type L1OperationKind =
+  | 'withdrawal_finalization'
+  | 'refund'
+  | 'metadata_sweep'
+  | 'sweep'
+  | 'swap'
+  | 'bridge'
+  | 'other';
 
 function selectors(abi: Abi, names: string[]): Set<Hex> {
   return new Set(names.map(name => toFunctionSelector(getAbiItem({ abi, name }) as never)));
