@@ -45,7 +45,7 @@ interface EntryTarget {
   failures: LabelFailure[];
 }
 
-interface InitiatedWithdrawal {
+export interface InitiatedWithdrawal {
   withdrawalId: Hex;
   blockNumber: number;
   ageSeconds: number;
@@ -165,7 +165,7 @@ async function readFreezeLastBlock(target: EntryTarget, checkpoint: bigint): Pro
   return lastBlock;
 }
 
-async function readInitiationLogs(
+export async function readInitiationLogs(
   node: ObserverNode,
   l2Token: AztecAddress,
   range: { fromBlock: number; toBlock: number },
@@ -179,7 +179,7 @@ async function readInitiationLogs(
   return logs;
 }
 
-function toInitiatedWithdrawals(entry: LogResult, nowSeconds: number): InitiatedWithdrawal[] {
+export function toInitiatedWithdrawals(entry: LogResult, nowSeconds: number): InitiatedWithdrawal[] {
   const ageSeconds = Math.max(nowSeconds - Number(entry.blockTimestamp), 0);
   return decodeWithdrawalMessageHashesLog(entry.logData).map(messageHash => ({
     withdrawalId: computeWithdrawalId(entry.txHash, messageHash).toString() as Hex,

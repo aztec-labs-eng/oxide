@@ -21,6 +21,7 @@ import {
   type TrackedOperationStatsByLabel,
   updateTrackedOperations,
 } from './tracked_operations.js';
+import { S3WithdrawalMatchStore, updateWithdrawalMatches } from './withdrawal_matches.js';
 import {
   type UnclaimedWithdrawalsByLabel,
   type WithdrawalCheckConfig,
@@ -30,6 +31,7 @@ import {
 const SERVICE_NAME = 'oxide-l1-observer';
 const NODES_TIMEOUT_MS = 30_000;
 const CHECK_TIMEOUT_MS = 60_000;
+const WITHDRAWAL_MATCH_STATE_KEY = 'l1-observer/withdrawal-matches.json';
 const secretsManager = new SecretsManagerClient({});
 const ssm = new SSMClient({});
 const s3 = new S3Client({});
@@ -76,6 +78,7 @@ export interface L2Checks {
   sipaSweeps: CheckOutcome<SipaSweepStatsByLabel>;
   trackedOperations: CheckOutcome<TrackedOperationStatsByLabel>;
   fees: CheckOutcome<L2FeesByLabel>;
+  withdrawalMatches: CheckOutcome<Map<string, number>>;
 }
 
 async function runL2Checks(args: {
@@ -87,7 +90,7 @@ async function runL2Checks(args: {
   const nowSeconds = Math.floor(Date.now() / 1000);
   const nodes = await runNodesCheck(manifest, env);
   const connected = nodes.value ?? new Map();
-  const [tips, withdrawals, sipaSweeps, trackedOperations, fees] = await Promise.all([
+  const [tips, withdrawals, sipaSweeps, trackedOperations, fees, withdrawalMatches] = await Promise.all([
     runCheck('l2_tips', () => readL2Tips(connected, nowSeconds), CHECK_TIMEOUT_MS),
     runCheck(
       'withdrawals',
@@ -110,8 +113,31 @@ async function runL2Checks(args: {
     ),
     runTrackedOperationCheck({ client, manifest, nodes: connected, env, nowSeconds }),
     runCheck('l2_fees', () => readL2Fees({ nodes: connected, claimFpc: claimFpcFeeCap(env) }), CHECK_TIMEOUT_MS),
+    runWithdrawalMatchCheck({ client, manifest, nodes: connected, env, nowSeconds }),
   ]);
-  return { nodes, tips, withdrawals, sipaSweeps, trackedOperations, fees };
+  return { nodes, tips, withdrawals, sipaSweeps, trackedOperations, fees, withdrawalMatches };
+}
+
+function runWithdrawalMatchCheck(args: {
+  client: PublicClient;
+  manifest: DeploymentManifest;
+  nodes: NodesByLabel;
+  env: NodeJS.ProcessEnv;
+  nowSeconds: number;
+}): Promise<CheckOutcome<Map<string, number>>> {
+  const { env, ...rest } = args;
+  const location = { bucket: requiredEnv(env, 'OXIDE_L1_OBSERVER_SIPA_STATE_BUCKET'), key: WITHDRAWAL_MATCH_STATE_KEY };
+  return runCheck(
+    'withdrawal_matches',
+    deadline =>
+      updateWithdrawalMatches({
+        ...rest,
+        deadline,
+        store: new S3WithdrawalMatchStore(location, s3),
+        lookbackBlocks: withdrawalConfig(env).lookbackBlocks,
+      }),
+    CHECK_TIMEOUT_MS,
+  );
 }
 
 function claimFpcFeeCap(env: NodeJS.ProcessEnv): ClaimFpcFeeCap | undefined {
@@ -300,6 +326,15 @@ function recordEventMetrics(meter: Meter, args: { events: L1EventStats; stats: L
   for (const [address, volumes] of Object.entries(events.tokenVolumes)) {
     recordTokenEventVolumes(meter, tokenStats(stats, address as Address), volumes);
   }
+  for (const { label, token: address, amount } of events.escrowUnexplained) {
+    const escrowToken = tokenStats(stats, address);
+    meter
+      .createGauge(Metrics.L1_OBSERVER_PORTAL_ESCROW_UNEXPLAINED)
+      .record(formatTokenAmount(amount, escrowToken.decimals), {
+        ...tokenMetricAttributes(escrowToken.symbol),
+        ...labelAttributes(label),
+      });
+  }
 }
 
 function recordL2Metrics(meter: Meter, l2: L2Checks): void {
@@ -314,6 +349,9 @@ function recordL2Metrics(meter: Meter, l2: L2Checks): void {
     meter.createGauge(Metrics.L1_OBSERVER_L2_PROVEN_TIP_BLOCK).record(tips.provenBlock, labelAttributes(label));
   }
   recordWithdrawalMetrics(meter, l2);
+  for (const [label, unmatched] of l2.withdrawalMatches.value ?? []) {
+    meter.createGauge(Metrics.L1_OBSERVER_WITHDRAWAL_UNMATCHED).record(unmatched, labelAttributes(label));
+  }
   recordL2FeeMetrics(meter, l2);
   recordSipaSweepMetrics(meter, l2);
   recordTrackedOperationMetrics(meter, l2);
@@ -423,7 +461,8 @@ function recordTrackedOperationMetrics(meter: Meter, l2: L2Checks): void {
 
 function recordCheckFailures(meter: Meter, l2: L2Checks): void {
   const failed = meter.createCounter(Metrics.L1_OBSERVER_CHECK_FAILED);
-  for (const outcome of [l2.nodes, l2.tips, l2.withdrawals, l2.sipaSweeps, l2.trackedOperations, l2.fees]) {
+  const outcomes = [l2.nodes, l2.tips, l2.withdrawals, l2.sipaSweeps, l2.trackedOperations, l2.fees];
+  for (const outcome of [...outcomes, l2.withdrawalMatches]) {
     if (outcome.failed) {
       failed.add(1, { [Attributes.L1_OBSERVER_CHECK_NAME.name]: outcome.name });
     }

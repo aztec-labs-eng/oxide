@@ -1,8 +1,15 @@
+import type { SSMClient } from '@aws-sdk/client-ssm';
 import { describe, expect, it } from '@jest/globals';
 import type { Address, PublicClient } from 'viem';
 
 import type { DeploymentManifest } from './deployment_manifest.js';
-import { type EventStateStore, type L1EventStats, parseEventState, updateEventStats } from './l1_events.js';
+import {
+  type EventStateStore,
+  type L1EventStats,
+  SsmEventStateStore,
+  parseEventState,
+  updateEventStats,
+} from './l1_events.js';
 import { NAME_REGISTRY, PORTAL, TOKEN, ZERO_ADDRESS, entry, manifestOf, portalTokensOf } from './test_helpers.js';
 
 const NAME_REGISTRY_B = '0x0000000000000000000000000000000000000011' as Address;
@@ -84,6 +91,8 @@ describe('updateEventStats', () => {
       tipReleasedVolume: 2n,
       registrationControllers: [CONTROLLER_A, CONTROLLER_B],
       tokenVolumes: {},
+      escrowBalances: { [PORTAL]: 0n, [PORTAL_B]: 0n },
+      escrowUnexplained: [],
     });
     expect(client.logRequests).toEqual([
       {
@@ -201,6 +210,62 @@ describe('updateEventStats', () => {
     expect(store.state).toEqual(initial);
   });
 
+  it('reconciles a balanced escrow window to zero', async () => {
+    const client = new FakeEventClient({
+      finalizedBlock: 105n,
+      balances: { [PORTAL]: 108n },
+      eventsByAddress: {
+        [PORTAL]: {
+          Deposit: [{ args: { amount: 20n } }],
+          WithdrawalOrRefund: [{ args: { flow: 0, executionAmount: 9n } }],
+          TipReleased: [{ args: { amount: 3n } }],
+        },
+      },
+    });
+    const store = new FakeEventStore({ ...emptyState(), lastFinalizedBlock: 100n, escrowBalances: { [PORTAL]: 100n } });
+
+    const result = await updateEventStats({
+      client: client as unknown as PublicClient,
+      manifest: singleEntryManifest(),
+      store,
+    });
+
+    expect(result.escrowUnexplained).toEqual([{ label: 'v1', token: TOKEN, amount: 0n }]);
+    expect(result.escrowBalances).toEqual({ [PORTAL]: 108n });
+    expect(client.balanceReads).toEqual([{ portal: PORTAL, blockNumber: 105n }]);
+  });
+
+  it('reports an escrow drop that no event explains', async () => {
+    const client = new FakeEventClient({
+      finalizedBlock: 105n,
+      balances: { [PORTAL]: 60n },
+      eventsByAddress: { [PORTAL]: { WithdrawalOrRefund: [{ args: { flow: 2, executionAmount: 10n } }] } },
+    });
+    const store = new FakeEventStore({ ...emptyState(), lastFinalizedBlock: 100n, escrowBalances: { [PORTAL]: 100n } });
+
+    const result = await updateEventStats({
+      client: client as unknown as PublicClient,
+      manifest: singleEntryManifest(),
+      store,
+    });
+
+    expect(result.escrowUnexplained).toEqual([{ label: 'v1', token: TOKEN, amount: -30n }]);
+  });
+
+  it('stores a first escrow balance without a reconciliation', async () => {
+    const client = new FakeEventClient({ finalizedBlock: 105n, balances: { [PORTAL]: 60n } });
+    const store = new FakeEventStore({ ...emptyState(), lastFinalizedBlock: 100n });
+
+    const result = await updateEventStats({
+      client: client as unknown as PublicClient,
+      manifest: singleEntryManifest(),
+      store,
+    });
+
+    expect(result.escrowUnexplained).toEqual([]);
+    expect(store.state.escrowBalances).toEqual({ [PORTAL]: 60n });
+  });
+
   it('rejects a finalized block without a number', async () => {
     const client = new FakeEventClient({ finalizedBlock: undefined });
     const store = new FakeEventStore(emptyState());
@@ -248,6 +313,16 @@ describe('parseEventState', () => {
     });
   });
 
+  it('round-trips the escrow balances through SSM', async () => {
+    const sent: Array<{ input: { Value?: string } }> = [];
+    const ssm = { send: (command: { input: { Value?: string } }) => Promise.resolve(sent.push(command)) };
+    const store = new SsmEventStateStore('state', ssm as unknown as SSMClient);
+
+    await store.save({ ...emptyState(), escrowBalances: { [PORTAL]: 12n }, escrowUnexplained: [] });
+
+    expect(parseEventState(sent[0].input.Value!).escrowBalances).toEqual({ [PORTAL]: 12n });
+  });
+
   it('rejects an unsupported schema', () => {
     expect(() => parseEventState('{"schemaVersion":3}')).toThrow('unsupported L1 observer state schema');
   });
@@ -291,7 +366,10 @@ class FakeEventClient {
   private readonly finalizedBlock?: bigint;
 
   private readonly eventsByAddress: Record<string, Record<string, Array<{ args: Record<string, unknown> }>>>;
+  private readonly balances: Record<string, bigint>;
+  readonly balanceReads: Array<{ portal: Address; blockNumber: bigint }> = [];
   constructor(options: {
+    balances?: Record<string, bigint>;
     finalizedBlock?: bigint;
     controllers?: Record<Address, Address>;
     errorEvent?: string;
@@ -303,13 +381,23 @@ class FakeEventClient {
     this.events = options.events ?? {};
     this.eventsByAddress = options.eventsByAddress ?? {};
     this.finalizedBlock = options.finalizedBlock;
+    this.balances = options.balances ?? {};
   }
 
   getBlock(): Promise<{ number?: bigint }> {
     return Promise.resolve({ number: this.finalizedBlock });
   }
 
-  readContract(args: { address: Address; functionName: string }): Promise<Address> {
+  readContract(args: {
+    address: Address;
+    functionName: string;
+    args?: Address[];
+    blockNumber: bigint;
+  }): Promise<Address | bigint> {
+    if (args.functionName === 'balanceOf') {
+      this.balanceReads.push({ portal: args.args![0], blockNumber: args.blockNumber });
+      return Promise.resolve(this.balances[args.args![0]] ?? 0n);
+    }
     this.controllerReads.push(args.address);
     return Promise.resolve(this.controllers[args.address] ?? ZERO_ADDRESS);
   }
@@ -326,10 +414,11 @@ class FakeEventClient {
       return Promise.reject(new Error('log query failed'));
     }
     const addresses = Array.isArray(args.address) ? args.address : [args.address];
-    if (addresses.length === 1) {
-      return Promise.resolve(this.eventsByAddress[addresses[0]]?.[eventName] ?? this.events[eventName] ?? []);
-    }
-    return Promise.resolve(this.events[eventName] ?? []);
+    const byAddress = addresses.flatMap(address =>
+      (this.eventsByAddress[address]?.[eventName] ?? []).map(log => ({ address, ...log })),
+    );
+    const shared = (this.events[eventName] ?? []).map(log => ({ address: addresses[0], ...log }));
+    return Promise.resolve(byAddress.length > 0 ? byAddress : shared);
   }
 }
 
@@ -347,6 +436,8 @@ function emptyState(): L1EventStats {
     tipReleasedVolume: 0n,
     registrationControllers: [],
     tokenVolumes: {},
+    escrowBalances: {},
+    escrowUnexplained: [],
   };
 }
 

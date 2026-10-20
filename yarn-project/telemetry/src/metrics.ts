@@ -444,6 +444,17 @@ export const L1_OBSERVER_LABEL_PORTAL_ESCROW_BALANCE = defineMetric({
   optionalAttributes: [],
 });
 
+export const L1_OBSERVER_PORTAL_ESCROW_UNEXPLAINED = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.portal.escrow_unexplained',
+  description:
+    'Escrow change of the portals of one manifest label in the last finalized event window, less deposits, plus withdrawals, refunds and released tips. Zero when the escrow balances.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
 export const L1_OBSERVER_LABEL_DEPOSIT_SUBSIDY_BALANCE = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.label.deposit_subsidy.balance',
@@ -652,6 +663,17 @@ export const L1_OBSERVER_WITHDRAWAL_UNCLAIMED_OLDEST_AGE = defineMetric({
   description: 'Age of the oldest unclaimed withdrawal of a manifest entry, from its initiation block timestamp.',
   unit: 's',
   valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_WITHDRAWAL_UNMATCHED = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.withdrawal.unmatched',
+  description:
+    'Number of withdrawals on the portals of one manifest label, in the last finalized event window, that have no L2 burn.',
+  unit: '{withdrawal}',
+  valueType: 'int',
   requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
   optionalAttributes: [],
 });
@@ -941,6 +963,7 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_FPC_FUNDER_BALANCE,
   L1_OBSERVER_FPC_FUNDER_BOUNTY,
   L1_OBSERVER_LABEL_PORTAL_ESCROW_BALANCE,
+  L1_OBSERVER_PORTAL_ESCROW_UNEXPLAINED,
   L1_OBSERVER_LABEL_DEPOSIT_SUBSIDY_BALANCE,
   L1_OBSERVER_LABEL_WITHDRAWAL_SUBSIDY_BALANCE,
   L1_OBSERVER_LABEL_PROVER_SUBSIDY_BALANCE,
@@ -962,6 +985,7 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_L2_PROVEN_TIP_BLOCK,
   L1_OBSERVER_WITHDRAWAL_UNCLAIMED,
   L1_OBSERVER_WITHDRAWAL_UNCLAIMED_OLDEST_AGE,
+  L1_OBSERVER_WITHDRAWAL_UNMATCHED,
   L1_OBSERVER_WITHDRAWAL_UNPROVEN,
   L1_OBSERVER_WITHDRAWAL_UNPROVEN_OLDEST_AGE,
   L1_OBSERVER_WITHDRAWAL_CLAIMABLE_UNCLAIMED,

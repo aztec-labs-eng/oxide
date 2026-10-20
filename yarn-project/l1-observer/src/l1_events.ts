@@ -1,5 +1,5 @@
 import { GetParameterCommand, PutParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
-import { type Address, type PublicClient, getAddress, parseAbi, parseAbiItem } from 'viem';
+import { type Address, type PublicClient, erc20Abi, getAddress, parseAbi, parseAbiItem } from 'viem';
 
 import {
   type DeploymentManifest,
@@ -17,10 +17,10 @@ const REGISTRY_ABI = parseAbi(['function registrationController() view returns (
 const DEPOSIT_EVENT = parseAbiItem(
   'event Deposit(bytes32 indexed recipientCommitment, uint256 amount, bytes32 key, uint256 index)',
 );
-const WITHDRAWAL_OR_REFUND_EVENT = parseAbiItem(
+export const WITHDRAWAL_OR_REFUND_EVENT = parseAbiItem(
   'event WithdrawalOrRefund(uint8 indexed flow, bytes32 indexed nullifier, address indexed executor, uint256 executionAmount)',
 );
-const WITHDRAWAL_FLOW = 0;
+export const WITHDRAWAL_FLOW = 0;
 const TIP_RELEASED_EVENT = parseAbiItem('event TipReleased(address indexed to, uint256 amount)');
 const CONTROLLER_UPDATED_EVENT = parseAbiItem(
   'event RegistrationControllerUpdated(address indexed oldController, address indexed newController)',
@@ -34,6 +34,12 @@ export interface L1TokenEventVolumes {
   withdrawal: bigint;
   refund: bigint;
   tipReleased: bigint;
+}
+
+export interface EscrowUnexplained {
+  label: string;
+  token: Address;
+  amount: bigint;
 }
 
 export interface L1EventStats {
@@ -50,6 +56,8 @@ export interface L1EventStats {
   tipReleasedVolume: bigint;
   registrationControllers: Address[];
   tokenVolumes: Record<string, L1TokenEventVolumes>;
+  escrowBalances: Record<string, bigint>;
+  escrowUnexplained: EscrowUnexplained[];
 }
 
 export interface EventStateStore {
@@ -93,30 +101,34 @@ export async function updateEventStats(args: {
   const tokens =
     args.portalTokens ?? new Map(args.manifest.deployments.map(deployment => [deployment.portal, deployment.token]));
   if (state.lastFinalizedBlock === undefined) {
-    return initializeEventState(args, state, finalizedBlock);
+    return initializeEventState({ ...args, portalTokens: tokens }, state, finalizedBlock);
   }
   if (state.lastFinalizedBlock >= finalizedBlock) {
     return state;
   }
   const toBlock = min(state.lastFinalizedBlock + MAX_BLOCKS_PER_RUN, finalizedBlock);
-  const delta = await scanEventRange(args.client, {
-    manifest: args.manifest,
-    portalTokens: tokens,
-    state,
+  const scan = { manifest: args.manifest, portalTokens: tokens, state };
+  const { delta, flows } = await scanEventRange(args.client, {
+    ...scan,
     range: { fromBlock: state.lastFinalizedBlock + 1n, toBlock },
   });
+  delta.escrowBalances = await readEscrowBalances(args.client, tokens, toBlock);
+  delta.escrowUnexplained = reconcileEscrows(scan, { after: delta.escrowBalances, flows });
   const updated = addDelta(state, delta, toBlock);
   await args.store.save(updated);
   return updated;
 }
 
 async function initializeEventState(
-  args: { client: PublicClient; manifest: DeploymentManifest; store: EventStateStore },
+  args: { client: PublicClient; manifest: DeploymentManifest; store: EventStateStore; portalTokens: PortalTokens },
   state: L1EventStats,
   finalizedBlock: bigint,
 ): Promise<L1EventStats> {
-  const registrationControllers = await readRegistrationControllers(args.client, args.manifest, finalizedBlock);
-  const initialized = { ...state, lastFinalizedBlock: finalizedBlock, registrationControllers };
+  const [registrationControllers, escrowBalances] = await Promise.all([
+    readRegistrationControllers(args.client, args.manifest, finalizedBlock),
+    readEscrowBalances(args.client, args.portalTokens, finalizedBlock),
+  ]);
+  const initialized = { ...state, lastFinalizedBlock: finalizedBlock, registrationControllers, escrowBalances };
   await args.store.save(initialized);
   return initialized;
 }
@@ -129,7 +141,7 @@ async function scanEventRange(
     state: L1EventStats;
     range: BlockRange;
   },
-): Promise<L1EventStats> {
+): Promise<{ delta: L1EventStats; flows: Record<string, bigint> }> {
   const { manifest, portalTokens, state, range } = args;
   const controllers = await updateRegistrationControllers(client, manifest, {
     existing: state.registrationControllers,
@@ -159,7 +171,47 @@ async function scanEventRange(
   }
   Object.assign(delta, registration);
   delta.registrationControllers = controllers;
-  return delta;
+  return { delta, flows: Object.assign({}, ...portal.map(entry => entry.escrowFlows)) };
+}
+
+async function readEscrowBalances(
+  client: PublicClient,
+  portalTokens: PortalTokens,
+  blockNumber: bigint,
+): Promise<Record<string, bigint>> {
+  const portals = [...portalTokens.keys()];
+  const balances = await Promise.all(
+    portals.map(portal =>
+      client.readContract({
+        address: portalTokens.get(portal)!,
+        abi: erc20Abi,
+        functionName: 'balanceOf',
+        args: [portal],
+        blockNumber,
+      }),
+    ),
+  );
+  return Object.fromEntries(portals.map((portal, index) => [portal, balances[index]]));
+}
+
+function reconcileEscrows(
+  scan: { manifest: DeploymentManifest; portalTokens: PortalTokens; state: L1EventStats },
+  args: { after: Record<string, bigint>; flows: Record<string, bigint> },
+): EscrowUnexplained[] {
+  const totals = new Map<string, EscrowUnexplained>();
+  for (const { portal, label } of scan.manifest.deployments) {
+    const before = scan.state.escrowBalances[portal];
+    const after = args.after[portal];
+    if (before === undefined || after === undefined) {
+      continue;
+    }
+    const token = portalToken(scan.portalTokens, portal);
+    const key = `${label}/${token}`;
+    const total = totals.get(key) ?? { label, token, amount: 0n };
+    total.amount += after - before - (args.flows[portal] ?? 0n);
+    totals.set(key, total);
+  }
+  return [...totals.values()];
 }
 
 interface BlockRange {
@@ -175,7 +227,15 @@ async function scanPortalEvents(client: PublicClient, portals: Address[], range:
   ]);
   const withdrawals = exits.filter(log => log.args.flow === WITHDRAWAL_FLOW);
   const refunds = exits.filter(log => log.args.flow !== WITHDRAWAL_FLOW);
+  const escrowFlows: Record<string, bigint> = {};
+  const flow = (address: Address, amount: bigint) => {
+    escrowFlows[getAddress(address)] = (escrowFlows[getAddress(address)] ?? 0n) + amount;
+  };
+  deposits.forEach(log => flow(log.address, log.args.amount));
+  exits.forEach(log => flow(log.address, -log.args.executionAmount));
+  tips.forEach(log => flow(log.address, -log.args.amount));
   return {
+    escrowFlows,
     depositCount: BigInt(deposits.length),
     depositVolume: sum(deposits.map(log => log.args.amount)),
     withdrawalCount: BigInt(withdrawals.length),
@@ -273,6 +333,8 @@ function addDelta(state: L1EventStats, delta: L1EventStats, lastFinalizedBlock: 
     tipReleasedVolume: state.tipReleasedVolume + delta.tipReleasedVolume,
     registrationControllers: delta.registrationControllers,
     tokenVolumes: mergeTokenVolumes(state.tokenVolumes, delta.tokenVolumes),
+    escrowBalances: delta.escrowBalances,
+    escrowUnexplained: delta.escrowUnexplained,
   };
 }
 
@@ -295,6 +357,8 @@ export function parseEventState(value: string): L1EventStats {
     tipReleasedVolume: stateBigInt(parsed, 'tipReleasedVolume'),
     registrationControllers: stateAddresses(parsed.registrationControllers),
     tokenVolumes: parsed.schemaVersion === 1 ? {} : stateTokenVolumes(parsed.tokenVolumes),
+    escrowBalances: stateBalances(parsed.escrowBalances),
+    escrowUnexplained: [],
   };
 }
 
@@ -314,6 +378,9 @@ function serializeEventState(state: L1EventStats): string {
     tipReleasedVolume: state.tipReleasedVolume.toString(),
     registrationControllers: state.registrationControllers,
     tokenVolumes: serializeTokenVolumes(state.tokenVolumes),
+    escrowBalances: Object.fromEntries(
+      Object.entries(state.escrowBalances).map(([portal, balance]) => [portal, balance.toString()]),
+    ),
   });
 }
 
@@ -331,7 +398,19 @@ function emptyEventState(): L1EventStats {
     tipReleasedVolume: 0n,
     registrationControllers: [],
     tokenVolumes: {},
+    escrowBalances: {},
+    escrowUnexplained: [],
   };
+}
+
+function stateBalances(value: unknown): Record<string, bigint> {
+  if (value === undefined) {
+    return {};
+  }
+  if (!isRecord(value)) {
+    throw new Error('invalid L1 observer state escrowBalances');
+  }
+  return Object.fromEntries(Object.keys(value).map(portal => [getAddress(portal), stateBigInt(value, portal)]));
 }
 
 function stateBigInt(state: Record<string, unknown>, name: string): bigint {

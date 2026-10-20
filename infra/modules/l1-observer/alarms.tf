@@ -32,6 +32,7 @@ locals {
     unexecuted_escrows = "SELECT MAX(\"oxide.l1_observer.swap_escrow.unexecuted\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     refund_pending     = "SELECT MAX(\"oxide.l1_observer.migration.refund_pending\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     fee_headroom       = "SELECT MIN(\"oxide.l1_observer.claim_fpc.fee_headroom\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
+    unmatched          = "SELECT MAX(\"oxide.l1_observer.withdrawal.unmatched\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
   }
 
   observer_token_alarm_mi = {
@@ -372,6 +373,50 @@ resource "aws_cloudwatch_metric_alarm" "claim_fpc_fee_headroom" {
   metric_query {
     id          = "headroom"
     expression  = local.observer_alarm_mi.fee_headroom
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "escrow_unexplained" {
+  for_each = { above = ["MAX", "GreaterThanThreshold"], below = ["MIN", "LessThanThreshold"] }
+
+  alarm_name        = "oxide-l1-observer-escrow-unexplained-${each.key}-${var.deployment_env_name}"
+  alarm_description = "Funds left the portal outside a known operation. Treat this as a possible exploit: check the portal's L1 transactions in the window."
+
+  comparison_operator = each.value[1]
+  threshold           = 0
+  evaluation_periods  = 1
+  treat_missing_data  = "ignore"
+
+  metric_query {
+    id          = "unexplained"
+    expression  = "SELECT ${each.value[0]}(\"oxide.l1_observer.portal.escrow_unexplained\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_balance}) ${local.observer_where}"
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "withdrawal_unmatched" {
+  alarm_name        = "oxide-l1-observer-withdrawal-unmatched-${var.deployment_env_name}"
+  alarm_description = "Funds left the portal outside a known operation. Treat this as a possible exploit: check the portal's L1 transactions in the window."
+
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  evaluation_periods  = 1
+  treat_missing_data  = "ignore"
+
+  metric_query {
+    id          = "unmatched"
+    expression  = local.observer_alarm_mi.unmatched
     period      = 300
     return_data = true
   }
