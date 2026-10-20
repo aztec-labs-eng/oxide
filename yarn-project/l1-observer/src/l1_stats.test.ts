@@ -69,7 +69,32 @@ describe('readL1Stats', () => {
           fpcFunderBounty: 6_600_000n,
         },
       ],
-      labels: expect.any(Array),
+      labels: [
+        {
+          label: 'v1',
+          address: TOKEN,
+          decimals: 6,
+          symbol: 'TST',
+          portalBalance: 2_000_000n,
+          depositSubsidyBalance: 4_000_000n,
+          withdrawalSubsidyBalance: 5_000_000n,
+          proverSubsidyBalance: 7_000_000n,
+          fpcFunderBalance: 6_000_000n,
+          fpcFunderBounty: 600_000n,
+        },
+        {
+          label: 'v2',
+          address: TOKEN,
+          decimals: 6,
+          symbol: 'TST',
+          portalBalance: 3_000_000n,
+          depositSubsidyBalance: 40_000_000n,
+          withdrawalSubsidyBalance: 50_000_000n,
+          proverSubsidyBalance: 70_000_000n,
+          fpcFunderBalance: 60_000_000n,
+          fpcFunderBounty: 6_000_000n,
+        },
+      ],
     });
     expect(client.blockNumbers.length).toBeGreaterThan(0);
     expect(client.blockNumbers.every(blockNumber => blockNumber === 123n)).toBe(true);
