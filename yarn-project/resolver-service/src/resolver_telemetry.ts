@@ -99,6 +99,13 @@ export class ResolverTelemetry {
     });
   }
 
+  observeOldestFunded(oldestFundedAt: () => Promise<Date | undefined>): void {
+    this.meter.createObservableGauge(Metrics.RESOLVER_SIPA_FUNDED_OLDEST_AGE, async result => {
+      const oldest = await oldestFundedAt();
+      result.observe(oldest === undefined ? 0 : Math.max(0, (this.clock() - oldest.getTime()) / 1000));
+    });
+  }
+
   observeSdnListAge(lastRefreshedAt: () => Date): void {
     this.meter.createObservableGauge(Metrics.RESOLVER_SDN_LIST_AGE, result => {
       result.observe((this.clock() - lastRefreshedAt().getTime()) / 1000);

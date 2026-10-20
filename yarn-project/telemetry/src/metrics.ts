@@ -304,6 +304,16 @@ export const RESOLVER_RESOLUTIONS = defineMetric({
   optionalAttributes: [],
 });
 
+export const RESOLVER_SIPA_FUNDED_OLDEST_AGE = defineMetric({
+  kind: 'observable-gauge',
+  name: 'oxide.resolver.sipa.funded_oldest_age',
+  description: 'Time since the oldest funded resolution that is not broadcast was funded. 0 when there is none.',
+  unit: 's',
+  valueType: 'double',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
 export const RESOLVER_SIPA_EXPIRED = defineMetric({
   kind: 'counter',
   name: 'oxide.resolver.sipa.expired',
@@ -830,6 +840,7 @@ export const METRIC_DEFINITIONS = [
   RESOLVER_SIPA_FUNDED,
   RESOLVER_BROADCAST_COUNT,
   RESOLVER_RESOLUTIONS,
+  RESOLVER_SIPA_FUNDED_OLDEST_AGE,
   RESOLVER_SIPA_EXPIRED,
   RESOLVER_FEE_JUICE_BALANCE,
   RESOLVER_SDN_LIST_AGE,

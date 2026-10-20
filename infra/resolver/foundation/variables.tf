@@ -86,6 +86,10 @@ variable "watcher_scan_lag_alarm_blocks" {
   type    = number
   default = 1000
 }
+variable "funded_oldest_age_alarm_seconds" {
+  type    = number
+  default = 3600
+}
 variable "db_connection_alarm_threshold" {
   type    = number
   default = 50

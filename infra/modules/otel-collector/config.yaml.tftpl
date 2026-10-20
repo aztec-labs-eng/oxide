@@ -242,7 +242,7 @@ exporters:
       # Each resolver operator alarms on its own series.
       - dimensions:
           - [service.name, deployment.environment.name, oxide.resolver.operator_id]
-        metric_name_selectors: ["^oxide\\.resolver\\.(watcher\\.age|scan\\.lag)$"]
+        metric_name_selectors: ["^oxide\\.resolver\\.(watcher\\.age|scan\\.lag|sipa\\.funded_oldest_age)$"]
       - dimensions:
           - [service.name, deployment.environment.name]
         metric_name_selectors: ["^oxide\\.tee_registrar\\.(stuck_jobs|expiring_leases|hosts_without_routable_identity)$"]

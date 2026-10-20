@@ -26,7 +26,7 @@ export async function seed(store: ResolverStore, rec: ResolutionRecord): Promise
   if (rec.sipaState === SIPAState.UNFUNDED) {
     return;
   }
-  await store.flipToFunded([rec.sipa]);
+  await store.flipToFunded([rec.sipa], rec.fundedAt ?? new Date());
   if (rec.sipaState === SIPAState.FUNDED) {
     return;
   }
