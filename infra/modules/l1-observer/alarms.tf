@@ -341,7 +341,7 @@ resource "aws_cloudwatch_metric_alarm" "swap_escrows_unexecuted" {
 
 resource "aws_cloudwatch_metric_alarm" "migration_refund_pending" {
   alarm_name        = "oxide-l1-observer-migration-refund-pending-${var.deployment_env_name}"
-  alarm_description = "A migration refund is broadcast but not run after 1 hour. First check: is the fisherman deferring refund operations for gas_price_above_max or unprofitable? Today expect unprofitable: the v5 subsidies pay only for gas above 0.1 gwei, and the 0.1-token tip does not cover 2.3M gas below that. Fix with setFlowPricing or the wallet tip. Rebroadcast does not help."
+  alarm_description = "A migration refund is broadcast but not run after 1 hour. First check: is the fisherman deferring refund operations for gas_price_above_max or unprofitable? Unprofitable means that the refund tip and the withdrawal subsidy do not cover the refund gas. Fix it with setFlowPricing or a higher wallet tip. A rebroadcast does not help."
 
   comparison_operator = "GreaterThanThreshold"
   threshold           = 0
