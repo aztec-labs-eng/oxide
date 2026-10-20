@@ -64,8 +64,7 @@ export function parseRowState<R, V extends number>(
   expected: { schemaVersion: V; what: string },
   where: string,
 ): RowState<R, V> {
-  const value: unknown = JSON.parse(raw);
-  const state = value as Partial<RowState<R, V>> | null;
+  const state = JSON.parse(raw) as Partial<RowState<R, V>> | null;
   if (
     state === null ||
     typeof state !== 'object' ||
