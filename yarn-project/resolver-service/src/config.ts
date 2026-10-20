@@ -68,8 +68,6 @@ export type ResolverConfig = {
    */
   proxyKind: ProxyKind;
   pollIntervalMs: number;
-  /** A funded resolution older than this without a broadcast counts as stuck. */
-  fundedStuckSeconds: number;
   /** Local state dir: LMDB store (when no dbUrl) + the watcher's SQLite transfer cache. Absent in gateway mode. */
   dataDir?: string;
   /** Per-(client IP, resolved name) cap: at most this many resolves an hour for one IP+name pair. */
@@ -229,7 +227,6 @@ export function loadConfig(): ResolverConfig {
     proxyKind: loadProxyKind(mode),
     // Default to one Ethereum slot; polling faster than blocks land just re-scans the same chain tip.
     pollIntervalMs: parseInt(optionalEnv('OXIDE_RESOLVER_POLL_INTERVAL_MS') ?? '12000', 10),
-    fundedStuckSeconds: parseInt(optionalEnv('OXIDE_RESOLVER_FUNDED_STUCK_SECONDS') ?? '3600', 10),
     dataDir: mode === 'gateway' ? undefined : requireEnv('OXIDE_RESOLVER_DATA_DIR'),
     requestsPerHour: parseInt(optionalEnv('OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR') ?? '100', 10),
     dbUrl,

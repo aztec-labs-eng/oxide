@@ -1,7 +1,5 @@
 import { Attributes, type Counter, type Histogram, type Meter, Metrics, type TelemetryClient } from '@oxide/telemetry';
 
-import type { FundedBacklog } from './resolver_store.js';
-
 export type ResolveOutcome = NonNullable<(typeof Attributes.RESOLVER_OUTCOME)['_value']>;
 export type BroadcastOutcome = NonNullable<(typeof Attributes.RESOLVER_BROADCAST_OUTCOME)['_value']>;
 export type SipaStateAttribute = NonNullable<(typeof Attributes.RESOLVER_SIPA_STATE)['_value']>;
@@ -101,15 +99,10 @@ export class ResolverTelemetry {
     });
   }
 
-  /** Funded resolutions older than `stuckAfterSeconds` count as stuck. */
-  observeFundedBacklog(readBacklog: (stuckBefore: Date) => Promise<FundedBacklog>, stuckAfterSeconds: number): void {
-    const read = () => readBacklog(new Date(this.clock() - stuckAfterSeconds * 1000));
+  observeOldestFunded(oldestFundedAt: () => Promise<Date | undefined>): void {
     this.meter.createObservableGauge(Metrics.RESOLVER_SIPA_FUNDED_OLDEST_AGE, async result => {
-      const { oldestFundedAt } = await read();
-      result.observe(oldestFundedAt === undefined ? 0 : Math.max(0, (this.clock() - oldestFundedAt.getTime()) / 1000));
-    });
-    this.meter.createObservableGauge(Metrics.RESOLVER_SIPA_FUNDED_STUCK, async result => {
-      result.observe((await read()).stuck);
+      const oldest = await oldestFundedAt();
+      result.observe(oldest === undefined ? 0 : Math.max(0, (this.clock() - oldest.getTime()) / 1000));
     });
   }
 

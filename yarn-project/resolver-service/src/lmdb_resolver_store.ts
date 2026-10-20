@@ -9,7 +9,6 @@ import type { Hex } from 'viem';
 
 import {
   EXPIRATION_TIME_DAYS,
-  type FundedBacklog,
   MAX_BROADCAST_ERROR_LENGTH,
   type ResolutionRecord,
   type ResolverStore,
@@ -69,13 +68,17 @@ export class LmdbResolverStore implements ResolverStore {
     return wrapped;
   }
 
-  /** Records funded before `fundedAt` existed get the migration time, so the funded age gauges still see them. */
+  /** Records funded before `fundedAt` existed get the migration time, so the funded age gauge still sees them. */
   async #migrate(): Promise<void> {
-    const now = Date.now();
+    const backfill: StoredResolutionRecord[] = [];
     for await (const stored of this.resolutions.valuesAsync()) {
       if (stored.fundedAt === undefined && stored.sipaState !== SIPAState.UNFUNDED) {
-        await this.resolutions.set(stored.sipa, { ...stored, fundedAt: now });
+        backfill.push(stored);
       }
+    }
+    const now = Date.now();
+    for (const stored of backfill) {
+      await this.resolutions.set(stored.sipa, { ...stored, fundedAt: now });
     }
   }
 
@@ -194,21 +197,14 @@ export class LmdbResolverStore implements ResolverStore {
     return counts;
   }
 
-  async getFundedBacklog(stuckBefore: Date): Promise<FundedBacklog> {
-    let oldestFundedAt: Date | undefined;
-    let stuck = 0;
+  async getOldestFundedAt(): Promise<Date | undefined> {
+    let oldest: Date | undefined;
     for (const { fundedAt } of await this.#resolutionsInState(SIPAState.FUNDED)) {
-      if (fundedAt === undefined) {
-        continue;
-      }
-      if (oldestFundedAt === undefined || fundedAt < oldestFundedAt) {
-        oldestFundedAt = fundedAt;
-      }
-      if (fundedAt < stuckBefore) {
-        stuck++;
+      if (fundedAt !== undefined && (oldest === undefined || fundedAt < oldest)) {
+        oldest = fundedAt;
       }
     }
-    return { ...(oldestFundedAt === undefined ? {} : { oldestFundedAt }), stuck };
+    return oldest;
   }
 
   getFundedResolutions(): Promise<ResolutionRecord[]> {

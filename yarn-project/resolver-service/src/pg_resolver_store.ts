@@ -10,7 +10,6 @@ import type { Hex } from 'viem';
 
 import {
   EXPIRATION_TIME_DAYS,
-  type FundedBacklog,
   MAX_BROADCAST_ERROR_LENGTH,
   type ResolutionRecord,
   type ResolverStore,
@@ -179,7 +178,7 @@ export class PgResolverStore implements ResolverStore {
       ALTER TABLE ${this.#table('resolutions')} ADD COLUMN IF NOT EXISTS funded_at TIMESTAMPTZ;
       ALTER TABLE ${this.#table('resolutions')} ADD COLUMN IF NOT EXISTS broadcast_attempts INTEGER NOT NULL DEFAULT 0;
       ALTER TABLE ${this.#table('resolutions')} ADD COLUMN IF NOT EXISTS last_broadcast_error TEXT;
-      -- Rows funded before funded_at existed get the migration time, so the funded age gauges still see them.
+      -- Rows funded before funded_at existed get the migration time, so the funded age gauge still sees them.
       UPDATE ${this.#table('resolutions')} SET funded_at = now() WHERE funded_at IS NULL AND sipa_state <> 'unfunded';
       CREATE INDEX IF NOT EXISTS resolutions_sipa_state_day_idx ON ${this.#table('resolutions')} (sipa_state, day);
       CREATE TABLE IF NOT EXISTS ${this.#table('last_scanned_block')} (
@@ -350,16 +349,11 @@ export class PgResolverStore implements ResolverStore {
     return Object.fromEntries(res.rows.map(row => [row.sipa_state, Number(row.n)]));
   }
 
-  async getFundedBacklog(stuckBefore: Date): Promise<FundedBacklog> {
-    const res = await this.pool.query<{ oldest: Date | null; stuck: string }>({
-      text: `
-        SELECT min(funded_at) AS oldest, count(*) FILTER (WHERE funded_at < $1) AS stuck
-        FROM ${this.#table('resolutions')} WHERE sipa_state = 'funded'
-      `,
-      values: [stuckBefore],
-    });
-    const { oldest, stuck } = res.rows[0];
-    return { ...(oldest === null ? {} : { oldestFundedAt: oldest }), stuck: Number(stuck) };
+  async getOldestFundedAt(): Promise<Date | undefined> {
+    const res = await this.pool.query<{ oldest: Date | null }>(
+      `SELECT min(funded_at) AS oldest FROM ${this.#table('resolutions')} WHERE sipa_state = 'funded'`,
+    );
+    return res.rows[0].oldest ?? undefined;
   }
 
   async setLastScannedBlock(block: bigint, hash: Hex): Promise<void> {

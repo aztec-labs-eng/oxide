@@ -38,13 +38,6 @@ export type ResolutionRecord = {
   lastBroadcastError?: string;
 };
 
-/** The funded resolutions that wait for a broadcast. */
-export type FundedBacklog = {
-  oldestFundedAt?: Date;
-  /** Funded resolutions with `fundedAt` before the cutoff. */
-  stuck: number;
-};
-
 /** The longest broadcast error that the store keeps. */
 export const MAX_BROADCAST_ERROR_LENGTH = 1000;
 
@@ -111,8 +104,8 @@ export interface ResolverStore {
   /** Counts resolutions per lifecycle state; states with no rows are absent. Feeds the resolutions gauge. */
   countResolutionsByState(): Promise<Partial<Record<SIPAState, number>>>;
 
-  /** The FUNDED resolutions and how many were funded before `stuckBefore`. Feeds the funded age gauges. */
-  getFundedBacklog(stuckBefore: Date): Promise<FundedBacklog>;
+  /** The earliest `fundedAt` of the FUNDED resolutions, or undefined when there is none. Feeds the funded age gauge. */
+  getOldestFundedAt(): Promise<Date | undefined>;
 
   setLastScannedBlock(block: bigint, hash: Hex): Promise<void>;
 

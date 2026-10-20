@@ -96,7 +96,7 @@ export class ResolverService {
     // Store-backed gauges live on the watcher process; the gateway fleet's single-connection pools
     // must not spend their capacity on periodic counts.
     telemetry?.observeResolutions(() => store.countResolutionsByState());
-    telemetry?.observeFundedBacklog(stuckBefore => store.getFundedBacklog(stuckBefore), config.fundedStuckSeconds);
+    telemetry?.observeOldestFunded(() => store.getOldestFundedAt());
     telemetry?.observeFeeJuice(() => broadcaster.feeJuiceBalance());
     telemetry?.observeSdnListAge(() => sdn.lastRefreshedAt);
 

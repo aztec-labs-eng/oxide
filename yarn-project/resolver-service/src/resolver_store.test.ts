@@ -5,6 +5,9 @@ import { TxHash } from '@aztec-labs/stdlib/tx';
 import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import pg from 'pg';
 import type { Hex } from 'viem';
 
@@ -210,8 +213,8 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCount 
       expect(await store.getResolution(SIPA_A)).toEqual(record(SIPA_A));
     });
 
-    it('reports the funded backlog without blocked or broadcast resolutions', async () => {
-      expect(await store.getFundedBacklog(new Date())).toEqual({ stuck: 0 });
+    it('reports the oldest fundedAt without blocked or broadcast resolutions', async () => {
+      expect(await store.getOldestFundedAt()).toBeUndefined();
 
       const at = (minutes: number) => new Date(FUNDED_AT.getTime() + minutes * 60_000);
       const sipa = (n: number) => EthAddress.fromString(`0x${n.toString(16).padStart(40, '0')}`);
@@ -223,7 +226,7 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCount 
       await seed(store, record(sipa(5), { sipaState: SIPAState.BROADCASTED, fundedAt: at(-60) }));
       await seed(store, record(sipa(6)));
 
-      expect(await store.getFundedBacklog(at(60))).toEqual({ oldestFundedAt: at(0), stuck: 2 });
+      expect(await store.getOldestFundedAt()).toEqual(at(0));
     });
   });
 
@@ -301,6 +304,38 @@ describeResolverStoreContract('LmdbResolverStore', {
   },
 });
 
+describe('LmdbResolverStore migration', () => {
+  let dataDir: string;
+
+  beforeEach(async () => {
+    dataDir = await mkdtemp(join(tmpdir(), 'resolver-store-'));
+  });
+  afterEach(async () => {
+    await rm(dataDir, { recursive: true, force: true });
+  });
+
+  it('backfills fundedAt on a funded record that has none when the store reopens', async () => {
+    const first = await LmdbResolverStore.open(dataDir);
+    await seed(first, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
+    await seed(first, record(SIPA_B));
+    const resolutions = (first as unknown as { resolutions: AztecAsyncMap<string, { fundedAt?: number }> }).resolutions;
+    const { fundedAt: _fundedAt, ...legacy } = (await resolutions.getAsync(SIPA_A.toString()))!;
+    await resolutions.set(SIPA_A.toString(), legacy);
+    await first.close();
+
+    const before = Date.now();
+    const reopened = await LmdbResolverStore.open(dataDir);
+    try {
+      const fundedAt = (await reopened.getResolution(SIPA_A))!.fundedAt!;
+      expect(fundedAt.getTime()).toBeGreaterThanOrEqual(before);
+      expect(fundedAt.getTime()).toBeLessThanOrEqual(Date.now());
+      expect((await reopened.getResolution(SIPA_B))!.fundedAt).toBeUndefined();
+    } finally {
+      await reopened.close();
+    }
+  });
+});
+
 // Needs a live Postgres (docker run -p 5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine and
 // OXIDE_TEST_PG_URL=postgres://postgres@localhost:5432/postgres). Skipped when unset.
 const PG_URL = process.env.OXIDE_TEST_PG_URL;
@@ -356,7 +391,7 @@ const PG_URL = process.env.OXIDE_TEST_PG_URL;
       expect((await store.getResolution(SIPA_A))?.forwardingTable).toBeUndefined();
       // The funded row is backfilled with the migration time.
       expect((await store.getResolution(SIPA_A))?.fundedAt).toBeInstanceOf(Date);
-      expect((await store.getFundedBacklog(new Date(Date.now() + 60_000))).stuck).toBe(1);
+      expect(await store.getOldestFundedAt()).toEqual((await store.getResolution(SIPA_A))?.fundedAt);
       const table = EthAddress.random();
       await store.putResolution(record(SIPA_B, { forwardingTable: table }));
       expect((await store.getResolution(SIPA_B))?.forwardingTable).toEqual(table);

@@ -25,26 +25,22 @@ async function observe(gauges: Map<string, Callback>, name: string): Promise<num
   return observe.mock.calls.map(([value]) => value);
 }
 
-describe('ResolverTelemetry funded backlog', () => {
+describe('ResolverTelemetry oldest funded', () => {
   const NOW = Date.parse('2026-08-22T12:00:00Z');
 
-  it('reports the age of the oldest funded resolution and the stuck count', async () => {
+  it('reports the age of the oldest funded resolution with one store read', async () => {
     const { client, gauges } = fakeClient();
-    const readBacklog = jest.fn((_stuckBefore: Date) =>
-      Promise.resolve({ oldestFundedAt: new Date(NOW - 5_400_000), stuck: 2 }),
-    );
-    new ResolverTelemetry(client, () => NOW).observeFundedBacklog(readBacklog, 3600);
+    const oldestFundedAt = jest.fn(() => Promise.resolve<Date | undefined>(new Date(NOW - 5_400_000)));
+    new ResolverTelemetry(client, () => NOW).observeOldestFunded(oldestFundedAt);
 
     expect(await observe(gauges, 'oxide.resolver.sipa.funded_oldest_age')).toEqual([5400]);
-    expect(await observe(gauges, 'oxide.resolver.sipa.funded_stuck')).toEqual([2]);
-    expect(readBacklog).toHaveBeenCalledWith(new Date(NOW - 3_600_000));
+    expect(oldestFundedAt).toHaveBeenCalledTimes(1);
   });
 
   it('reports 0 when no resolution is funded', async () => {
     const { client, gauges } = fakeClient();
-    new ResolverTelemetry(client, () => NOW).observeFundedBacklog(() => Promise.resolve({ stuck: 0 }), 3600);
+    new ResolverTelemetry(client, () => NOW).observeOldestFunded(() => Promise.resolve(undefined));
 
     expect(await observe(gauges, 'oxide.resolver.sipa.funded_oldest_age')).toEqual([0]);
-    expect(await observe(gauges, 'oxide.resolver.sipa.funded_stuck')).toEqual([0]);
   });
 });
