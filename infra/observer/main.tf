@@ -60,12 +60,21 @@ variable "sipa_row_ttl_seconds" {
   }
 }
 variable "claim_fpc_max_fee_per_l2_gas" {
-  description = "ClaimFPC max fee per L2 gas. The observer publishes the L2 fee headroom under it. Empty disables the headroom metric."
+  description = "ClaimFPC max fee per L2 gas and per DA gas. The observer publishes the fee headroom under it. Empty disables the headroom metric."
   type        = string
   default     = "10000000000000"
   validation {
     condition     = can(regex("^([1-9][0-9]*)?$", var.claim_fpc_max_fee_per_l2_gas))
     error_message = "claim_fpc_max_fee_per_l2_gas must be a positive integer or empty."
+  }
+}
+variable "claim_fpc_fee_padding" {
+  description = "Multiplier that the wallet applies to the min fee of a sponsored transaction. The observer divides the ClaimFPC headroom by it."
+  type        = number
+  default     = 1.5
+  validation {
+    condition     = var.claim_fpc_fee_padding > 0
+    error_message = "claim_fpc_fee_padding must be positive."
   }
 }
 variable "adopt_existing" {
@@ -121,6 +130,7 @@ resource "aws_lambda_function" "observer" {
       OXIDE_L1_OBSERVER_SIPA_STUCK_AFTER_SECONDS       = tostring(var.sipa_stuck_after_seconds)
       OXIDE_L1_OBSERVER_SIPA_ROW_TTL_SECONDS           = tostring(var.sipa_row_ttl_seconds)
       OXIDE_L1_OBSERVER_CLAIM_FPC_MAX_FEE_PER_L2_GAS   = var.claim_fpc_max_fee_per_l2_gas
+      OXIDE_L1_OBSERVER_CLAIM_FPC_FEE_PADDING          = tostring(var.claim_fpc_fee_padding)
       OTEL_EXPORTER_OTLP_METRICS_ENDPOINT              = data.aws_ssm_parameter.otel_endpoint.insecure_value
       LOG_JSON                                         = "1"
     }

@@ -38,7 +38,8 @@ locals {
     sweeps_stranded    = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.stranded\" ${local.l1_observer_filter}', 'Maximum', 300)"
     sweeps_oldest      = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.unswept_oldest_age\" ${local.l1_observer_filter}', 'Maximum', 300)"
     l1_base_fee        = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.l1.base_fee_gwei\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    l2_min_fee         = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.l2.min_fee_per_mana\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    l1_priority_fee    = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.l1.priority_fee_gwei\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    fee_headroom       = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.claim_fpc.fee_headroom\" ${local.l1_observer_filter}', 'Minimum', 300)"
   }
 }
 
@@ -314,7 +315,9 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
           metrics = [
             [{ expression = local.l1_observer_search.l1_base_fee, id = "l1_base_fee_raw", visible = false }],
             [{ expression = "MAX(l1_base_fee_raw)", id = "l1_base_fee", label = "L1 base fee, gwei" }],
-            [{ expression = local.l1_observer_search.l2_min_fee, id = "l2_min_fee", label = "L2 fee per mana ($${PROP('Dim.oxide.l1_observer.deployment_label')})", yAxis = "right" }],
+            [{ expression = local.l1_observer_search.l1_priority_fee, id = "l1_priority_fee_raw", visible = false }],
+            [{ expression = "MAX(l1_priority_fee_raw)", id = "l1_priority_fee", label = "L1 priority fee, gwei" }],
+            [{ expression = local.l1_observer_search.fee_headroom, id = "fee_headroom", label = "ClaimFPC fee headroom ($${PROP('Dim.oxide.l1_observer.deployment_label')})", yAxis = "right" }],
           ]
           yAxis = { left = { min = 0, showUnits = false }, right = { min = 0, showUnits = false } }
         }

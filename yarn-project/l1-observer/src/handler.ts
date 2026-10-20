@@ -11,7 +11,7 @@ import { type CheckOutcome, runCheck } from './checks.js';
 import { type DeploymentManifest, defaultToken, readManifest, readPortalTokens } from './deployment_manifest.js';
 import { type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
 import { type L1Stats, type L1TokenStats, readL1Stats } from './l1_stats.js';
-import { type L2FeesByLabel, readL2Fees } from './l2_fees.js';
+import { type ClaimFpcFeeCap, type L2FeesByLabel, readL2Fees } from './l2_fees.js';
 import { type L2TipAgesByLabel, readL2Tips } from './l2_tips.js';
 import { S3SipaSweepStore } from './sipa_sweep_store.js';
 import { type SipaSweepCheckConfig, type SipaSweepStatsByLabel, updateSipaSweeps } from './sipa_sweeps.js';
@@ -100,16 +100,12 @@ async function runL2Checks(args: {
         }),
       CHECK_TIMEOUT_MS,
     ),
-    runCheck(
-      'l2_fees',
-      () => readL2Fees({ nodes: connected, claimFpcMaxFeePerL2Gas: claimFpcMaxFeePerL2Gas(env) }),
-      CHECK_TIMEOUT_MS,
-    ),
+    runCheck('l2_fees', () => readL2Fees({ nodes: connected, claimFpc: claimFpcFeeCap(env) }), CHECK_TIMEOUT_MS),
   ]);
   return { nodes, tips, withdrawals, sipaSweeps, fees };
 }
 
-function claimFpcMaxFeePerL2Gas(env: NodeJS.ProcessEnv): bigint | undefined {
+function claimFpcFeeCap(env: NodeJS.ProcessEnv): ClaimFpcFeeCap | undefined {
   const name = 'OXIDE_L1_OBSERVER_CLAIM_FPC_MAX_FEE_PER_L2_GAS';
   const raw = env[name]?.trim();
   if (!raw) {
@@ -118,7 +114,20 @@ function claimFpcMaxFeePerL2Gas(env: NodeJS.ProcessEnv): bigint | undefined {
   if (!/^[1-9][0-9]*$/.test(raw)) {
     throw new Error(`${name} is not a positive integer: ${raw}`);
   }
-  return BigInt(raw);
+  return { maxFeePerGas: BigInt(raw), feePadding: claimFpcFeePadding(env) };
+}
+
+function claimFpcFeePadding(env: NodeJS.ProcessEnv): number {
+  const name = 'OXIDE_L1_OBSERVER_CLAIM_FPC_FEE_PADDING';
+  const raw = env[name]?.trim();
+  if (!raw) {
+    return 1.5;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new Error(`${name} is not a positive number: ${raw}`);
+  }
+  return value;
 }
 
 function sipaSweepConfig(env: NodeJS.ProcessEnv): SipaSweepCheckConfig {
@@ -184,7 +193,9 @@ function recordSnapshotMetrics(meter: Meter, stats: L1Stats): void {
   if (stats.baseFeePerGas !== undefined) {
     meter.createGauge(Metrics.L1_OBSERVER_L1_BASE_FEE).record(Number(formatGwei(stats.baseFeePerGas)));
   }
-  meter.createGauge(Metrics.L1_OBSERVER_L1_PRIORITY_FEE).record(Number(formatGwei(stats.maxPriorityFeePerGas)));
+  if (stats.maxPriorityFeePerGas !== undefined) {
+    meter.createGauge(Metrics.L1_OBSERVER_L1_PRIORITY_FEE).record(Number(formatGwei(stats.maxPriorityFeePerGas)));
+  }
   for (const token of stats.tokens) {
     const tokenAttributes = tokenMetricAttributes(token.symbol);
     const record = (metric: Parameters<Meter['createGauge']>[0], amount: bigint | undefined): void => {

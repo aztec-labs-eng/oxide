@@ -673,7 +673,7 @@ export const L1_OBSERVER_CLAIM_FPC_FEE_HEADROOM = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.claim_fpc.fee_headroom',
   description:
-    'ClaimFPC max fee per L2 gas divided by the min fee per mana of the rollup a manifest entry is bound to.',
+    'ClaimFPC max fee per gas divided by the padded min fee per gas of the rollup a manifest entry is bound to. It is the lower of the L2 and DA values.',
   unit: '1',
   valueType: 'double',
   requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,

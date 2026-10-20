@@ -251,13 +251,14 @@ describe('readL1Stats', () => {
     });
   });
 
-  it('omits the base fee when the latest L1 block has none', async () => {
-    const client = new FakeL1Client({ baseFeePerGas: null });
+  it('omits the L1 fees when their reads fail', async () => {
+    const client = new FakeL1Client({ feeReadError: true });
 
     const stats = await readL1Stats(client as unknown as PublicClient, singleEntryManifest());
 
-    expect(stats).not.toHaveProperty('baseFeePerGas');
-    expect(stats.maxPriorityFeePerGas).toBe(1_500_000_000n);
+    expect(stats.baseFeePerGas).toBeUndefined();
+    expect(stats.maxPriorityFeePerGas).toBeUndefined();
+    expect(stats.portalCount).toBe(1);
   });
 });
 
@@ -265,10 +266,10 @@ class FakeL1Client {
   readonly blockNumbers: bigint[] = [];
   readonly nonceReads: Address[] = [];
   private readonly balances: Record<Address, bigint>;
-  private readonly baseFeePerGas: bigint | null;
   private readonly chainId: number;
   private readonly contractTokens: Record<Address, Address>;
   private readonly decimals: number;
+  private readonly feeReadError: boolean;
   private readonly fpcQuoteError: boolean;
   private readonly fpcQuotes: Record<Address, readonly [bigint, bigint]>;
   private readonly frozenPortals: Address[];
@@ -280,10 +281,10 @@ class FakeL1Client {
   constructor(
     options: {
       balances?: Record<Address, bigint>;
-      baseFeePerGas?: bigint | null;
       chainId?: number;
       contractTokens?: Record<Address, Address>;
       decimals?: number;
+      feeReadError?: boolean;
       fpcQuoteError?: boolean;
       fpcQuotes?: Record<Address, readonly [bigint, bigint]>;
       frozenPortals?: Address[];
@@ -294,10 +295,10 @@ class FakeL1Client {
     } = {},
   ) {
     this.balances = options.balances ?? {};
-    this.baseFeePerGas = options.baseFeePerGas === undefined ? 7_000_000_000n : options.baseFeePerGas;
     this.chainId = options.chainId ?? 11155111;
     this.contractTokens = options.contractTokens ?? {};
     this.decimals = options.decimals ?? 6;
+    this.feeReadError = options.feeReadError ?? false;
     this.fpcQuoteError = options.fpcQuoteError ?? false;
     this.fpcQuotes = options.fpcQuotes ?? {};
     this.frozenPortals = options.frozenPortals ?? [];
@@ -327,13 +328,15 @@ class FakeL1Client {
     return Promise.resolve(123n);
   }
 
-  getBlock(args: { blockNumber: bigint }): Promise<{ baseFeePerGas: bigint | null }> {
+  getBlock(args: { blockNumber: bigint }): Promise<{ baseFeePerGas: bigint }> {
     this.blockNumbers.push(args.blockNumber);
-    return Promise.resolve({ baseFeePerGas: this.baseFeePerGas });
+    return this.feeReadError
+      ? Promise.reject(new Error('fee read failed'))
+      : Promise.resolve({ baseFeePerGas: 7_000_000_000n });
   }
 
   estimateMaxPriorityFeePerGas(): Promise<bigint> {
-    return Promise.resolve(1_500_000_000n);
+    return this.feeReadError ? Promise.reject(new Error('fee read failed')) : Promise.resolve(1_500_000_000n);
   }
 
   getTransactionCount(args: { address: Address; blockNumber: bigint }): Promise<number> {

@@ -8,26 +8,39 @@ export interface L2Fees {
 
 export type L2FeesByLabel = Map<string, L2Fees>;
 
+export interface ClaimFpcFeeCap {
+  maxFeePerGas: bigint;
+  feePadding: number;
+}
+
 export function readL2Fees(args: {
   nodes: NodesByLabel;
-  claimFpcMaxFeePerL2Gas?: bigint;
+  claimFpc?: ClaimFpcFeeCap;
 }): Promise<CheckResult<L2FeesByLabel>> {
   return settleLabels(
     labelsByNode(args.nodes).map(({ node, labels }) => ({
       labels,
-      run: () => readNodeFees(node, args.claimFpcMaxFeePerL2Gas),
+      run: () => readNodeFees(node, args.claimFpc),
     })),
   );
 }
 
-async function readNodeFees(node: ObserverNode, claimFpcMaxFeePerL2Gas: bigint | undefined): Promise<L2Fees> {
+async function readNodeFees(node: ObserverNode, claimFpc: ClaimFpcFeeCap | undefined): Promise<L2Fees> {
   const [current, predicted] = await Promise.all([node.getCurrentMinFees(), node.getPredictedMinFees()]);
-  const minFeePerMana = [current, ...predicted].reduce(
-    (worst, fees) => (fees.feePerL2Gas > worst ? fees.feePerL2Gas : worst),
-    0n,
-  );
-  if (claimFpcMaxFeePerL2Gas === undefined || minFeePerMana === 0n) {
-    return { minFeePerMana };
-  }
-  return { minFeePerMana, claimFpcFeeHeadroom: Number(claimFpcMaxFeePerL2Gas) / Number(minFeePerMana) };
+  const fees = [current, ...predicted];
+  const minFeePerMana = highest(fees.map(fee => fee.feePerL2Gas));
+  const feePerDaGas = highest(fees.map(fee => fee.feePerDaGas));
+  const claimFpcFeeHeadroom = claimFpc && feeHeadroom(claimFpc, [minFeePerMana, feePerDaGas]);
+  return claimFpcFeeHeadroom === undefined ? { minFeePerMana } : { minFeePerMana, claimFpcFeeHeadroom };
+}
+
+function highest(values: bigint[]): bigint {
+  return values.reduce((worst, value) => (value > worst ? value : worst), 0n);
+}
+
+function feeHeadroom(claimFpc: ClaimFpcFeeCap, fees: bigint[]): number | undefined {
+  const ratios = fees
+    .filter(fee => fee > 0n)
+    .map(fee => Number(claimFpc.maxFeePerGas) / (claimFpc.feePadding * Number(fee)));
+  return ratios.length === 0 ? undefined : Math.min(...ratios);
 }

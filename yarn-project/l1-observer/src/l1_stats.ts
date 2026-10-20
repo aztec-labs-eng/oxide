@@ -36,7 +36,7 @@ export interface L1TokenStats {
 export interface L1Stats {
   blockNumber: bigint;
   baseFeePerGas?: bigint;
-  maxPriorityFeePerGas: bigint;
+  maxPriorityFeePerGas?: bigint;
   deployedAccountCount: number;
   deployedSipaCount: number;
   frozenPortalCount: number;
@@ -113,14 +113,15 @@ async function readSnapshot(args: {
 async function readNetworkFees(
   client: PublicClient,
   blockNumber: bigint,
-): Promise<{ baseFeePerGas?: bigint; maxPriorityFeePerGas: bigint }> {
-  const [block, maxPriorityFeePerGas] = await Promise.all([
-    client.getBlock({ blockNumber }),
-    client.estimateMaxPriorityFeePerGas(),
+): Promise<{ baseFeePerGas?: bigint; maxPriorityFeePerGas?: bigint }> {
+  const [baseFeePerGas, maxPriorityFeePerGas] = await Promise.all([
+    client.getBlock({ blockNumber }).then(
+      block => block.baseFeePerGas ?? undefined,
+      () => undefined,
+    ),
+    client.estimateMaxPriorityFeePerGas().catch(() => undefined),
   ]);
-  return block.baseFeePerGas === null
-    ? { maxPriorityFeePerGas }
-    : { baseFeePerGas: block.baseFeePerGas, maxPriorityFeePerGas };
+  return { baseFeePerGas, maxPriorityFeePerGas };
 }
 
 function assertChainId(actualChainId: number, expectedChainId: number): void {
