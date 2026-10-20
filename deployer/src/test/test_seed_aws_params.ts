@@ -131,6 +131,44 @@ test('relayer policy inputs are seeded per relayer ID', () => {
   }
 });
 
+test('--only seeds the named inputs and creates no others', () => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'seed-env-only-'));
+  try {
+    writeFileSync(path.join(directory, 'aws'), fakeAws);
+    chmodSync(path.join(directory, 'aws'), 0o755);
+    const log = path.join(directory, 'writes');
+    const written = path.join(directory, 'secret');
+    const supplied = path.join(directory, 'name-owner.json');
+    writeFileSync(supplied, JSON.stringify({ keystore: '{"version":3}', password: 'password' }));
+    const env = {
+      PATH: `${directory}:${process.env.PATH}`,
+      HOME: directory,
+      FAKE_LOG: log,
+      FAKE_WRITTEN: written,
+      AWS_ACCESS_KEY_ID: 'test-access-key',
+      AWS_SECRET_ACCESS_KEY: 'fakefakefakefakefakefakefakefakefakefake',
+      NAME_OWNER_KEYSTORE_FILE: supplied,
+    };
+    // Without --only, the seeder would also generate the missing ClaimFPC password.
+    const run = spawnSync(
+      'node',
+      [script, 'seed_aws_params', 'dev', '--secrets-only', '--only', 'NAME_OWNER_KEYSTORE'],
+      { encoding: 'utf8', env },
+    );
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(readFileSync(log, 'utf8'), 'oxide/dev/shared/name-owner-keystore\n');
+    const wrong = spawnSync(
+      'node',
+      [script, 'seed_aws_params', 'dev', '--vars-only', '--only', 'NAME_OWNER_KEYSTORE'],
+      { encoding: 'utf8', env },
+    );
+    assert.notEqual(wrong.status, 0);
+    assert.match(wrong.stderr, /NAME_OWNER_KEYSTORE cannot be seeded here/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('environment seeder generates a ClaimFPC password, not a hash', () => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'seed-env-claim-fpc-'));
   try {

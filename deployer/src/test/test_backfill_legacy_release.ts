@@ -105,4 +105,7 @@ test('a backfill is the first release, and the next deployment of this pipeline 
   const published = upsertRelease(releases, next, '1');
   assert.equal(published.release.label, 'v1.0.1');
   assert.deepEqual(published.releases.deployments[0], release);
+  // A deployment with the backfill's ID would replace the earlier Portals, so the publisher refuses it.
+  const reused = { deploymentId: 'dep-legacy', bridges: [{ portal: hex('8', 40) }] } as unknown as Entry;
+  assert.throws(() => upsertRelease(published.releases, reused, '1'), /dep-legacy is a backfilled earlier release/);
 });

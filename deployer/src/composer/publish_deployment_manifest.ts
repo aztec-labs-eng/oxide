@@ -123,6 +123,11 @@ export function upsertRelease(
     return { ...withoutWarnings(stored), label };
   });
   const index = releases.findIndex(release => release.deploymentId === entry.deploymentId);
+  // A backfilled release lists an earlier pipeline's Portals; a deployment with its ID would replace them.
+  requireValue(
+    index === -1 || (releases[index] as Record<string, unknown>).legacySource === undefined,
+    `${entry.deploymentId} is a backfilled earlier release; give the deployment another ID`,
+  );
   let label: string;
   if (index !== -1) label = releases[index]!.label;
   else if (!latest) label = `v${majorVersion}.0.0`;

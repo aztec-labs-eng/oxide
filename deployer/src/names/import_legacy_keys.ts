@@ -171,8 +171,8 @@ function presentState(environment: string): Present {
   return present;
 }
 
-// Runs the seeder with the given values. It visits every input of the environment and exits with an error when an
-// unrelated input has no value, so the caller checks what it wrote rather than its exit status.
+// Runs the seeder on exactly the given values, so it creates no other input of the environment. The caller checks
+// what it wrote by reading it back.
 function seed(
   environment: string,
   section: '--secrets-only' | '--vars-only',
@@ -186,6 +186,10 @@ function seed(
       'seed_aws_params',
       environment,
       section,
+      '--only',
+      Object.keys(values)
+        .map(name => name.replace(/_FILE$/, ''))
+        .join(','),
       ...rotate.flatMap(name => ['--rotate', name]),
     ],
     { encoding: 'utf8', env: { ...process.env, ...values }, stdio: ['ignore', 'pipe', 'pipe'] },
@@ -193,6 +197,7 @@ function seed(
   if (result.error) throw result.error;
   process.stdout.write(result.stdout);
   process.stderr.write(result.stderr);
+  requireValue(result.status === 0, `seed_aws_params ${section} failed`);
 }
 
 // import_legacy_keys ENVIRONMENT ACCOUNTS_ID --source-profile PROFILE [--source-region REGION]
@@ -326,7 +331,7 @@ export function importLegacyKeys(args: string[]): void {
     }
     if (Object.keys(keystores).length > 0) seed(environment, '--secrets-only', keystores, rotateSecrets);
     if (Object.keys(settings).length > 0) seed(environment, '--vars-only', settings, rotateSettings);
-    // The seeder visits every input of the environment and stops on unrelated missing ones, so check what it wrote.
+    // Each value must be there, as written.
     const after = presentState(environment);
     for (const action of actions) {
       if (action.writeSetting)
