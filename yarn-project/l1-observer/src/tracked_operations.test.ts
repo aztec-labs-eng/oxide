@@ -27,7 +27,7 @@ import {
 
 import type { ObserverNode } from './aztec_node.js';
 import type { Deadline } from './checks.js';
-import { PORTAL, TOKEN, ZERO_ADDRESS, blockData, entry, manifestOf } from './test_helpers.js';
+import { PORTAL, TOKEN, blockData, entry, manifestOf } from './test_helpers.js';
 import {
   type TrackedOperationRow,
   type TrackedOperationState,
@@ -54,6 +54,9 @@ const FACTORY = '0x4444444444444444444444444444444444444444' as Address;
 const BRIDGE_FACTORY = '0x6666666666666666666666666666666666666666' as Address;
 const FOREIGN_FACTORY = '0x7777777777777777777777777777777777777777' as Address;
 const RECOVERY = `0x${'88'.repeat(32)}` as Hex;
+const SENDER = '0x000000000000000000000000000000000000dEaD';
+const REVERTS = '0xbad0' as Hex;
+const OUTAGE = '0xdead' as Hex;
 const OLD_PORTAL = '0x0000000000000000000000000000000000000201' as Address;
 const NULLIFIER_A = `0x${'a1'.repeat(32)}` as Hex;
 const NULLIFIER_B = `0x${'b2'.repeat(32)}` as Hex;
@@ -91,6 +94,8 @@ describe('updateTrackedOperations', () => {
       {
         label: 'v1',
         kind: 'swap',
+        target: FACTORY,
+        calldata: swapCall(1),
         recipient: swapEscrow,
         token: TOKEN,
         threshold: TIP.toString(),
@@ -102,6 +107,8 @@ describe('updateTrackedOperations', () => {
       {
         label: 'v1',
         kind: 'bridge',
+        target: BRIDGE_FACTORY,
+        calldata: bridgeCall(2),
         recipient: bridgeEscrow,
         token: TOKEN,
         threshold: TIP.toString(),
@@ -191,6 +198,31 @@ describe('updateTrackedOperations', () => {
     ]);
   });
 
+  it('counts a stuck escrow only if it would run, and drops one that reverts after the row TTL', async () => {
+    const outage = new Error('rpc down');
+    const store = memoryStore({
+      rows: [
+        { ...row(ESCROW_A), calldata: REVERTS, fundedAt: NOW - 4_000 },
+        { ...row(ESCROW_B), calldata: REVERTS, fundedAt: NOW - CONFIG.rowTtlSeconds - 1 },
+        { ...row(ESCROW_C), calldata: OUTAGE, fundedAt: NOW - 4_000, simulation: 'runs' },
+      ],
+    });
+
+    const { value: stats, failures } = await run({
+      node: fakeNode({ logs: [], txs: {} }),
+      store,
+      balances: { [ESCROW_A]: 100n, [ESCROW_B]: 100n, [ESCROW_C]: 100n },
+      simulations: { [REVERTS]: portalRevert('OxidePortal__NotFrozen'), [OUTAGE]: outage },
+    });
+
+    expect(failures).toEqual([{ label: 'v1', error: outage }]);
+    expect(stats.get('v1')).toEqual({ ...IDLE, unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000 });
+    expect(store.state.rows.map(r => [r.recipient, r.simulation])).toEqual([
+      [ESCROW_A, 'OxidePortal__NotFrozen'],
+      [ESCROW_C, 'runs'],
+    ]);
+  });
+
   it('drops a funded escrow once its balance is at or below the relayer tip, because it ran', async () => {
     const store = memoryStore({
       rows: [{ ...row(ESCROW_A), fundedAt: NOW - 4_000 }, { ...row(ESCROW_B), fundedAt: NOW - 4_000 }, row(ESCROW_C)],
@@ -244,7 +276,7 @@ describe('updateTrackedOperations', () => {
 
   it('keeps a row whose balance read fails and reports the label', async () => {
     const failure = new Error('balance read failed');
-    const store = memoryStore({ rows: [{ ...row(ESCROW_A), fundedAt: NOW - 4_000 }] });
+    const store = memoryStore({ rows: [{ ...row(ESCROW_A), fundedAt: NOW - 4_000, simulation: 'runs' }] });
 
     const { value: stats, failures } = await run({
       node: fakeNode({ logs: [], txs: {} }),
@@ -521,8 +553,8 @@ describe('updateTrackedOperations', () => {
       [[NULLIFIER_A], 'OxidePortal__NotFrozen'],
     ]);
     expect(client.calls).toEqual([
-      { account: ZERO_ADDRESS, to: PORTAL, data: refundCalldata([NULLIFIER_A]) },
-      { account: ZERO_ADDRESS, to: PORTAL, data: refundCalldata([NULLIFIER_B]) },
+      { account: SENDER, to: PORTAL, data: refundCalldata([NULLIFIER_A]) },
+      { account: SENDER, to: PORTAL, data: refundCalldata([NULLIFIER_B]) },
     ]);
   });
 
@@ -705,7 +737,7 @@ function refundOf(portal: Address, nullifiers: Hex[]): BroadcastL1Operation {
 }
 
 function refundRow(nullifiers: Hex[]): TrackedOperationRow {
-  return { ...row(PORTAL, 'refund'), threshold: '0', nullifiers, calldata: refundCalldata(nullifiers) };
+  return { ...row(PORTAL, 'refund'), target: PORTAL, threshold: '0', nullifiers, calldata: refundCalldata(nullifiers) };
 }
 
 function portalRevert(errorName: string, args: Hex[] = []): Error {
@@ -727,6 +759,8 @@ function row(recipient: Address, kind: TrackedOperationRow['kind'] = 'swap'): Tr
   return {
     label: 'v1',
     kind,
+    target: FACTORY,
+    calldata: '0x',
     recipient,
     token: TOKEN,
     threshold: TIP.toString(),

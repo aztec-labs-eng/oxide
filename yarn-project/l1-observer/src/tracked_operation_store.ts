@@ -16,14 +16,12 @@ export interface TrackedOperationRow {
   token: Address;
   threshold: string;
   nullifiers?: Hex[];
-  calldata?: Hex;
   simulation?: string;
   l2TxHash: string;
   broadcastAt: number;
   firstSeen: number;
   fundedAt?: number;
   failingSince?: number;
-  simulation?: string;
 }
 
 export type TrackedOperationState = RowState<TrackedOperationRow, typeof STATE_SCHEMA_VERSION>;
