@@ -149,7 +149,7 @@ export const L1_OBSERVER_TOKEN_SYMBOL = defineAttribute({
   valueType: 'string',
   validate: value =>
     typeof value === 'string' && (/^[A-Za-z0-9._-]{1,16}$/.test(value) || /^0x[0-9a-fA-F]{40}$/.test(value)),
-  cardinalityLimit: 1,
+  cardinalityLimit: 100,
   privacy: 'The value is public ERC-20 contract metadata or a public contract address; it contains no user data.',
 });
 
