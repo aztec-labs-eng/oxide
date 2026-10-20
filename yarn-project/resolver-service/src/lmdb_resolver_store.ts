@@ -198,13 +198,8 @@ export class LmdbResolverStore implements ResolverStore {
   }
 
   async getOldestFundedAt(): Promise<Date | undefined> {
-    let oldest: Date | undefined;
-    for (const { fundedAt } of await this.#resolutionsInState(SIPAState.FUNDED)) {
-      if (fundedAt !== undefined && (oldest === undefined || fundedAt < oldest)) {
-        oldest = fundedAt;
-      }
-    }
-    return oldest;
+    const times = (await this.#resolutionsInState(SIPAState.FUNDED)).flatMap(r => r.fundedAt?.getTime() ?? []);
+    return times.length === 0 ? undefined : new Date(Math.min(...times));
   }
 
   getFundedResolutions(): Promise<ResolutionRecord[]> {

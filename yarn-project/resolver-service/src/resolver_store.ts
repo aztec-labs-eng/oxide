@@ -104,7 +104,7 @@ export interface ResolverStore {
   /** Counts resolutions per lifecycle state; states with no rows are absent. Feeds the resolutions gauge. */
   countResolutionsByState(): Promise<Partial<Record<SIPAState, number>>>;
 
-  /** The earliest `fundedAt` of the FUNDED resolutions, or undefined when there is none. Feeds the funded age gauge. */
+  /** The earliest `fundedAt` of the FUNDED resolutions. Feeds the funded age gauge. */
   getOldestFundedAt(): Promise<Date | undefined>;
 
   setLastScannedBlock(block: bigint, hash: Hex): Promise<void>;

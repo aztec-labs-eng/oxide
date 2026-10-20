@@ -28,19 +28,15 @@ async function observe(gauges: Map<string, Callback>, name: string): Promise<num
 describe('ResolverTelemetry oldest funded', () => {
   const NOW = Date.parse('2026-08-22T12:00:00Z');
 
-  it('reports the age of the oldest funded resolution with one store read', async () => {
+  it.each([
+    [new Date(NOW - 5_400_000), 5400],
+    [undefined, 0],
+  ])('reports the age of the oldest funded resolution %s as %s with one store read', async (oldest, age) => {
     const { client, gauges } = fakeClient();
-    const oldestFundedAt = jest.fn(() => Promise.resolve<Date | undefined>(new Date(NOW - 5_400_000)));
+    const oldestFundedAt = jest.fn(() => Promise.resolve(oldest));
     new ResolverTelemetry(client, () => NOW).observeOldestFunded(oldestFundedAt);
 
-    expect(await observe(gauges, 'oxide.resolver.sipa.funded_oldest_age')).toEqual([5400]);
+    expect(await observe(gauges, 'oxide.resolver.sipa.funded_oldest_age')).toEqual([age]);
     expect(oldestFundedAt).toHaveBeenCalledTimes(1);
-  });
-
-  it('reports 0 when no resolution is funded', async () => {
-    const { client, gauges } = fakeClient();
-    new ResolverTelemetry(client, () => NOW).observeOldestFunded(() => Promise.resolve(undefined));
-
-    expect(await observe(gauges, 'oxide.resolver.sipa.funded_oldest_age')).toEqual([0]);
   });
 });
