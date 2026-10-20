@@ -49,6 +49,7 @@ import { buildL1ResolverContracts } from './resolver/build_l1_resolver_contracts
 import { buildL1StealthDepositContracts } from './resolver/build_l1_stealth_deposit_contracts.js';
 import { checkResolverBootstrap } from './resolver/check_resolver_bootstrap.js';
 import { prepareAccounts, publishAccounts } from './names/accounts.js';
+import { importLegacyKeys } from './names/import_legacy_keys.js';
 import {
   namesPlanInputs,
   publishNamesPlan,
@@ -145,6 +146,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   publish_names_plan: publishNamesPlan,
   prepare_accounts: prepareAccounts,
   publish_accounts: publishAccounts,
+  import_legacy_keys: importLegacyKeys,
   prepare_name_core: prepareNameCore,
   publish_name_core: publishNameCore,
   current_bridge_refs: currentBridgeRefs,

@@ -196,11 +196,21 @@ An environment can already have accounts contracts that an earlier pipeline depl
 }
 ```
 
-The accounts stage then deploys nothing. Etherplan verifies each contract at its address against this build, without the metadata tail of the build that deployed it, and the code hashes pin the exact code. The accounts receipt records the seed. The NameRegistry owner must be the environment's `NAME_OWNER`, and its domain owner must be the environment's `DOMAIN_OWNER`. Before the run, import the two keys into `NAME_OWNER_KEYSTORE` and `DOMAIN_OWNER_KEYSTORE`, and set the two addresses.
+The accounts stage then deploys nothing. Etherplan verifies each contract at its address against this build, without the metadata tail of the build that deployed it, and the code hashes pin the exact code. The accounts receipt records the seed. The NameRegistry owner must be the environment's `NAME_OWNER`, and its domain owner must be the environment's `DOMAIN_OWNER`. Before the run, import the keys as the end of this step shows.
 
 The first name-core on these accounts takes over the NameRegistry from the `legacyNameCore` contracts. From then on, the earlier pipeline's controller cannot register names or write user records.
 
 The records of existing users name the earlier pipeline's resolver operator. To serve them, set `RESOLVER_OPERATOR` to that operator's address and import its key into `RESOLVER_OPERATOR_KEYSTORE`. The resolver operator then replaces the entry under that address, so existing users and new users resolve through the new gateway and forwarding table. The resolver operator writes its entry whatever the entry holds, so two resolver operator IDs with the same operator address overwrite each other's entry. A user whose record names another operator does not resolve until that operator's entry changes.
+
+Import the earlier pipeline's keys with `import_legacy_keys`, after the seed is merged and before the run:
+
+```sh
+export TARGET_ENVIRONMENT=<environment> ETH_RPC_URL=<l1-rpc>
+corepack yarn deploy import_legacy_keys <environment> acc-<tag> --source-profile <earlier-aws-profile> \
+  --name-owner <earlier-owner-secret> --resolver-operator <earlier-operator-secret> [--domain-owner <earlier-secret>]
+```
+
+The command reads each raw key from the earlier account, and checks it against the adopted contracts: the name owner must be the NameRegistry `owner()`, the domain owner its `domainOwner()`, and the resolver operator must have an entry in the AccountMetadataRegistry. It sets `DOMAIN_OWNER` to the NameRegistry's domain owner in every case. Give `--domain-owner` only when the earlier account holds that key; a domain owner key in KMS cannot leave it, and without the key the environment cannot sign name claims. The command shows what it would write; run it again with `--write` to write it. When the environment already holds another value, it stops; `--rotate` replaces the value after it backs it up to `oxide/<environment>/backup/legacy-key-import-<time>`.
 
 ## 8. Merge to main
 
