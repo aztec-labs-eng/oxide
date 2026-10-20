@@ -30,6 +30,8 @@ locals {
     claimable          = "SELECT MAX(\"oxide.l1_observer.withdrawal.claimable_unclaimed\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     unswept            = "SELECT MAX(\"oxide.l1_observer.sipa_sweep.unswept\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     unexecuted_escrows = "SELECT MAX(\"oxide.l1_observer.swap_escrow.unexecuted\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
+    refund_pending     = "SELECT MAX(\"oxide.l1_observer.migration.refund_pending\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
+    sweep_pending      = "SELECT MAX(\"oxide.l1_observer.migration.sweep_pending\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     fee_headroom       = "SELECT MIN(\"oxide.l1_observer.claim_fpc.fee_headroom\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
   }
 
@@ -329,6 +331,48 @@ resource "aws_cloudwatch_metric_alarm" "swap_escrows_unexecuted" {
   metric_query {
     id          = "unexecuted"
     expression  = local.observer_alarm_mi.unexecuted_escrows
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "migration_refund_pending" {
+  alarm_name        = "oxide-l1-observer-migration-refund-pending-${var.deployment_env_name}"
+  alarm_description = "A migration refund is broadcast but not run after 1 hour. First check: is the fisherman deferring refund operations for gas_price_above_max or unprofitable? Today expect unprofitable: the v5 subsidies pay only for gas above 0.1 gwei, and the 0.1-token tip does not cover 2.3M gas below that. Fix with setFlowPricing or the wallet tip. Rebroadcast does not help."
+
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  evaluation_periods  = 1
+  treat_missing_data  = "ignore"
+
+  metric_query {
+    id          = "pending"
+    expression  = local.observer_alarm_mi.refund_pending
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "migration_sweep_pending" {
+  alarm_name        = "oxide-l1-observer-migration-sweep-pending-${var.deployment_env_name}"
+  alarm_description = "A migration metadata sweep is broadcast but not run after 1 hour. First check the fisherman's defer reason for metadata_sweep. Rebroadcast from sipa-status if the operation itself fails."
+
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  evaluation_periods  = 1
+  treat_missing_data  = "ignore"
+
+  metric_query {
+    id          = "pending"
+    expression  = local.observer_alarm_mi.sweep_pending
     period      = 300
     return_data = true
   }

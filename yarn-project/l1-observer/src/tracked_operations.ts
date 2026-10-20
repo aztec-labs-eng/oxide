@@ -1,19 +1,20 @@
 import { createLogger } from '@aztec-labs/foundation/log';
 
-import { DepositSubsidyAbi } from '@oxide/l1-contracts/abis/DepositSubsidy.js';
-import { MAX_ESCROW_ARGS_SIZE, predictEscrowAddressLocally } from '@oxide/l1-contracts/escrow.js';
+import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
+import { predictEscrowAddressLocally } from '@oxide/l1-contracts/escrow.js';
 import {
   BRIDGE_ESCROW_FACTORY_ABIS,
   SWAP_ESCROW_FACTORY_ABIS,
   classifyL1Operation,
 } from '@oxide/l1-contracts/l1_operation_kind.js';
+import { decodeSubsidizedDeployAndSweep } from '@oxide/l1-contracts/sipa_sweep_operation.js';
 import { type BroadcastL1Operation, L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import {
+  type Abi,
   type Address,
-  BaseError,
-  ExecutionRevertedError,
+  type ContractFunctionParameters,
   type Hex,
   type PublicClient,
   decodeFunctionData,
@@ -49,27 +50,30 @@ const log = createLogger('oxide:l1-observer:tracked-operations');
 
 export interface TrackedOperationCheckConfig {
   stuckAfterSeconds: number;
+  migrationPendingAfterSeconds: number;
   rowTtlSeconds: number;
   unfundedRowTtlSeconds: number;
   lookbackBlocks: number;
 }
 
-export interface SwapEscrowStats {
+export interface TrackedOperationStats {
   unexecuted: number;
   oldestUnexecutedAgeSeconds: number;
-  capped: number;
-  factories: number;
+  refundPending: number;
+  refundPendingOldestAgeSeconds: number;
+  sweepPending: number;
+  sweepPendingOldestAgeSeconds: number;
 }
 
-export type SwapEscrowStatsByLabel = Map<string, SwapEscrowStats>;
+export type TrackedOperationStatsByLabel = Map<string, TrackedOperationStats>;
 
 interface Watch {
-  target: Address;
-  calldata: Hex;
   recipient: Address;
   token: Address;
   threshold: bigint;
+  nullifiers?: Hex[];
   owns: (deployment: Deployment) => boolean;
+  acrossEntries?: boolean;
 }
 
 const ESCROW_FACTORY_FIELDS = [
@@ -96,32 +100,21 @@ interface Pricing {
   tokenWeiPerEthByLabel: Map<string, bigint>;
 }
 
-const RUNS = 'runs';
-
-const TIP_BELOW_COST = 'tip below gas cost';
-
-const MAX_ROWS_PER_LABEL = 100;
-
-const UNFUNDED_RANK = 1;
-
-const MAX_PRICE_AGE_SECONDS = 3_600n;
-
-const WEI_PER_ETH = 10n ** 18n;
-
-const PRICE_FEED_ABI = parseAbi([
-  'function latestRoundData() view returns (uint80, int256, uint256, uint256, uint80)',
-  'function decimals() view returns (uint8)',
-]);
-
-const SIMULATION_SENDER = '0x000000000000000000000000000000000000dEaD';
-
 const ESCROW_FACTORY_ABI = [...SWAP_ESCROW_FACTORY_ABIS, ...BRIDGE_ESCROW_FACTORY_ABIS].flatMap(abi =>
   abi.filter(item => item.type === 'function' && item.name === 'deployAndExecute'),
+);
+
+const REFUND_FUNCTIONS = ['refundFrozenNotes', 'refundFrozenDeposit', 'refundUnprocessedDeposit'];
+
+const REFUND_ABI = (OxidePortalAbi as Abi).filter(
+  item => item.type === 'function' && REFUND_FUNCTIONS.includes(item.name),
 );
 
 const WATCHES: Record<TrackedKind, (operation: BroadcastL1Operation) => Watch | undefined> = {
   swap: operation => escrowWatch(operation, ['swapEscrowFactory', 'swapEscrowFactoryV2']),
   bridge: operation => escrowWatch(operation, ['cctpBridgeEscrowFactory', 'acrossBridgeEscrowFactory']),
+  refund: refundWatch,
+  ['metadata_sweep']: metadataSweepWatch,
 };
 
 const SWAP_ESCROW_KINDS: TrackedKind[] = ['swap', 'bridge'];
@@ -135,21 +128,30 @@ export async function updateTrackedOperations(args: {
   nowSeconds: number;
   extractOperations?: OperationExtractor;
   deadline?: Deadline;
-}): Promise<CheckResult<SwapEscrowStatsByLabel>> {
+}): Promise<CheckResult<TrackedOperationStatsByLabel>> {
   const state = await args.store.load();
   const targets = broadcastTargets(args.manifest, args.nodes, deployment => deployment);
-  const failures = await scanTargets(args, state, targets);
-  pruneProcessedTxs(state, manifestBroadcasters(args.manifest));
-  const labels = new Set(args.manifest.deployments.map(deployment => deployment.label));
-  state.rows = state.rows.filter(row => labels.has(row.label));
-  const context = { ...args.config, nowSeconds: args.nowSeconds, deployments: args.manifest.deployments };
-  failures.push(...(await settleRows(args.client, state, context)));
-  const capped = capRows(state);
+  const failures: LabelFailure[] = [];
+  for (const target of targets) {
+    try {
+      const scan = { target, manifest: args.manifest, state, nowSeconds: args.nowSeconds };
+      await scanBroadcasts(target, state, {
+        extract,
+        visit: scanned => Promise.resolve(track(scan, scanned)),
+        seedLookbackBlocks: args.config.lookbackBlocks,
+      });
+    } catch (error) {
+      failures.push(...labelsOf([target]).map(label => labelFailure(label, error)));
+    }
+  }
+  pruneProcessedTxs(state);
+  failures.push(...(await settleRows(args.client, state, { ...args.config, nowSeconds: args.nowSeconds })));
   if (args.deadline?.expired) {
     throw new Error('check deadline passed before save');
   }
   await args.store.save(state);
-  return { value: summarize(state, labelsOf(targets), { ...args, capped }), failures };
+  const labels = [...new Set([...labelsOf(targets), ...state.rows.map(row => row.label)])];
+  return { value: summarize(state, labels, args), failures };
 }
 
 async function scanTargets(
@@ -181,6 +183,7 @@ async function scanTargets(
 
 interface Scan {
   target: BroadcastTarget<Deployment>;
+  manifest: DeploymentManifest;
   state: TrackedOperationState;
   nowSeconds: number;
 }
@@ -202,7 +205,7 @@ function track(scan: Scan, scanned: ScannedOperation): void {
   if (!isTracked(kind) || watch === undefined) {
     return;
   }
-  const entry = scan.target.entries.find(watch.owns);
+  const entry = (watch.acrossEntries ? scan.manifest.deployments : scan.target.entries).find(watch.owns);
   if (entry === undefined) {
     log.warn(`${kind} operation for ${watch.recipient} belongs to no manifest entry; the check ignores it`, {
       event: 'tracked_operation_foreign',
@@ -215,11 +218,10 @@ function track(scan: Scan, scanned: ScannedOperation): void {
   addRow(scan.state, {
     label: entry.label,
     kind,
-    target: watch.target,
-    calldata: watch.calldata,
     recipient: watch.recipient,
     token: watch.token,
     threshold: watch.threshold.toString(),
+    ...(watch.nullifiers === undefined ? {} : { nullifiers: watch.nullifiers }),
     l2TxHash: scanned.l2TxHash,
     broadcastAt: scanned.broadcastAt,
     firstSeen: scan.nowSeconds,
@@ -249,8 +251,6 @@ function escrowWatch(operation: BroadcastL1Operation, factories: EscrowFactoryFi
   const token = getAddress(condition.token.toString());
   const payoutToken = operation.payoutToken.toString();
   return {
-    target: factory,
-    calldata: calldataOf(operation),
     recipient,
     token,
     threshold,
@@ -259,6 +259,47 @@ function escrowWatch(operation: BroadcastL1Operation, factories: EscrowFactoryFi
       sameAddress(deployment.token, payoutToken) &&
       factories.some(field => sameAddress(deployment[field] ?? '', factory)),
   };
+}
+
+function metadataSweepWatch(operation: BroadcastL1Operation): Watch | undefined {
+  const { condition } = operation;
+  const call = decodeSubsidizedDeployAndSweep(operation);
+  if (call === undefined || condition.kind !== L1OperationConditionKind.Balance) {
+    return undefined;
+  }
+  return {
+    recipient: getAddress(condition.recipient.toString()),
+    token: getAddress(condition.token.toString()),
+    threshold: 0n,
+    owns: deployment => sameAddress(deployment.depositSubsidy, call.depositSubsidy),
+  };
+}
+
+function refundWatch(operation: BroadcastL1Operation): Watch | undefined {
+  const nullifiers = refundNullifiersOf(operation);
+  if (nullifiers === undefined) {
+    return undefined;
+  }
+  const portal = getAddress(operation.target.toString());
+  return {
+    recipient: portal,
+    token: getAddress(operation.payoutToken.toString()),
+    threshold: 0n,
+    nullifiers,
+    owns: deployment => sameAddress(deployment.portal, portal),
+    acrossEntries: true,
+  };
+}
+
+function refundNullifiersOf(operation: BroadcastL1Operation): Hex[] | undefined {
+  try {
+    const { args } = decodeFunctionData({ abi: REFUND_ABI, data: `0x${operation.calldata.toString('hex')}` });
+    const call = args?.[0] as { nullifiers?: readonly Hex[]; siloedNullifier?: Hex } | undefined;
+    const nullifiers = call?.nullifiers ?? (call?.siloedNullifier === undefined ? [] : [call.siloedNullifier]);
+    return nullifiers.length === 0 ? undefined : [...nullifiers];
+  } catch {
+    return undefined;
+  }
 }
 
 function predictsEscrow(operation: BroadcastL1Operation, factory: Address, recipient: Address): boolean {
@@ -272,16 +313,15 @@ function predictsEscrow(operation: BroadcastL1Operation, factory: Address, recip
 
 function relayerTipOf(operation: BroadcastL1Operation): bigint | undefined {
   try {
-    const { args } = decodeFunctionData({ abi: ESCROW_FACTORY_ABI, data: calldataOf(operation) });
+    const { args } = decodeFunctionData({
+      abi: ESCROW_FACTORY_ABI,
+      data: `0x${operation.calldata.toString('hex')}`,
+    });
     const tip = (args?.[0] as { relayerTip?: unknown } | undefined)?.relayerTip;
     return typeof tip === 'bigint' ? tip : undefined;
   } catch {
     return undefined;
   }
-}
-
-function calldataOf(operation: BroadcastL1Operation): Hex {
-  return `0x${operation.calldata.toString('hex')}`;
 }
 
 function addRow(state: TrackedOperationState, row: TrackedOperationRow): void {
@@ -292,7 +332,19 @@ function addRow(state: TrackedOperationState, row: TrackedOperationRow): void {
 }
 
 function rowKey(row: TrackedOperationRow): string {
-  return `${row.recipient}:${row.token}`.toLowerCase();
+  return (row.nullifiers === undefined ? `${row.recipient}:${row.token}` : row.nullifiers.join(':')).toLowerCase();
+}
+
+function readsOf(row: TrackedOperationRow): ContractFunctionParameters[] {
+  if (row.kind === 'refund') {
+    return (row.nullifiers ?? []).map(nullifier => ({
+      address: row.recipient,
+      abi: OxidePortalAbi,
+      functionName: '$isRefundNullifierSpent',
+      args: [nullifier],
+    }));
+  }
+  return [{ address: row.token, abi: erc20Abi, functionName: 'balanceOf', args: [row.recipient] }];
 }
 
 async function settleRows(
@@ -300,163 +352,25 @@ async function settleRows(
   state: TrackedOperationState,
   context: SettleContext,
 ): Promise<LabelFailure[]> {
-  const balances = await multicallInChunks<bigint>(
-    client,
-    state.rows.map(row => ({ address: row.token, abi: erc20Abi, functionName: 'balanceOf', args: [row.recipient] })),
-  );
+  const reads = state.rows.map(readsOf);
+  const results = await multicallInChunks<unknown>(client, reads.flat());
   const failures: LabelFailure[] = [];
+  let offset = 0;
   state.rows = state.rows.filter((row, index) => {
-    const balance = balances[index];
-    if (balance.status === 'failure') {
-      failures.push(labelFailure(row.label, balance.error));
+    const rowResults = results.slice(offset, (offset += reads[index].length));
+    const failure = rowResults.find(result => result.status === 'failure');
+    if (failure !== undefined) {
+      failures.push(labelFailure(row.label, failure.error));
       row.failingSince ??= context.nowSeconds;
       return !expired(row, context.nowSeconds - row.failingSince, context.rowTtlSeconds);
     }
     delete row.failingSince;
-    return keepRow(row, balance.result, context);
+    const values = rowResults.map(result => (result.status === 'success' ? result.result : undefined));
+    return row.kind === 'refund'
+      ? !values.every(Boolean) && !expired(row, row.firstSeen, context)
+      : keepRow(row, values[0] as bigint, context);
   });
-  failures.push(...(await simulateStuck(client, state.rows, context)));
-  state.rows = state.rows.filter(
-    row => row.fundedAt === undefined || !expired(row, context.nowSeconds - row.fundedAt, context.rowTtlSeconds),
-  );
   return failures;
-}
-
-async function simulateStuck(
-  client: PublicClient,
-  rows: TrackedOperationRow[],
-  context: SettleContext,
-): Promise<LabelFailure[]> {
-  const stuck = rows.filter(row => isStuck(row, context));
-  if (stuck.length === 0) {
-    return [];
-  }
-  const [pricing, results] = await Promise.all([
-    readPricing(client, pricedDeployments(context.deployments, stuck)),
-    Promise.allSettled(stuck.map(row => simulate(client, row))),
-  ]);
-  return stuck.flatMap((row, index) => {
-    const result = results[index];
-    if (result.status === 'rejected') {
-      return [labelFailure(row.label, result.reason)];
-    }
-    noteSimulation(row, outcomeOf(row, result.value, pricing));
-    return [];
-  });
-}
-
-async function simulate(client: PublicClient, row: TrackedOperationRow): Promise<Simulation> {
-  try {
-    const gas = await client.estimateGas({ account: SIMULATION_SENDER, to: row.target, data: row.calldata });
-    return { outcome: RUNS, gas };
-  } catch (error) {
-    const reverted = error instanceof BaseError ? error.walk(isRevert) : null;
-    if (reverted === null) {
-      throw error;
-    }
-    return { outcome: revertName((reverted as { data?: unknown }).data) };
-  }
-}
-
-function outcomeOf(row: TrackedOperationRow, simulation: Simulation, pricing: Pricing | undefined): string {
-  if (simulation.gas === undefined) {
-    return simulation.outcome;
-  }
-  if (BigInt(row.threshold) === 0n && simulation.gas > 0n) {
-    return TIP_BELOW_COST;
-  }
-  const tokenWeiPerEth = pricing?.tokenWeiPerEthByLabel.get(row.label);
-  if (pricing === undefined || tokenWeiPerEth === undefined) {
-    return simulation.outcome;
-  }
-  const cost = (simulation.gas * pricing.gasPrice * tokenWeiPerEth + WEI_PER_ETH - 1n) / WEI_PER_ETH;
-  return BigInt(row.threshold) >= cost ? RUNS : TIP_BELOW_COST;
-}
-
-function pricedDeployments(deployments: Deployment[], stuck: TrackedOperationRow[]): Deployment[] {
-  const labels = new Set(stuck.map(row => row.label));
-  return deployments.filter(entry => labels.has(entry.label) && !sameAddress(entry.depositSubsidy, zeroAddress));
-}
-
-async function readPricing(client: PublicClient, deployments: Deployment[]): Promise<Pricing | undefined> {
-  if (deployments.length === 0) {
-    return undefined;
-  }
-  try {
-    const [block, priorityFee] = await Promise.all([
-      client.getBlock({ blockTag: 'latest' }),
-      client.estimateMaxPriorityFeePerGas(),
-    ]);
-    const prices = await Promise.all(deployments.map(entry => readTokenWeiPerEth(client, entry, block.timestamp)));
-    const tokenWeiPerEthByLabel = new Map(
-      deployments.flatMap((entry, index) =>
-        prices[index] === undefined ? [] : [[entry.label, prices[index]] as const],
-      ),
-    );
-    const cappedPriorityFee = priorityFee < MAX_PRIORITY_FEE_WEI ? priorityFee : MAX_PRIORITY_FEE_WEI;
-    return { gasPrice: (block.baseFeePerGas ?? 0n) + cappedPriorityFee, tokenWeiPerEthByLabel };
-  } catch (error) {
-    log.warn(`L1 fee read failed; every stuck escrow that runs counts: ${(error as Error).message}`, {
-      event: 'tracked_operation_pricing_failed',
-    });
-    return undefined;
-  }
-}
-
-async function readTokenWeiPerEth(
-  client: PublicClient,
-  entry: Deployment,
-  nowSeconds: bigint,
-): Promise<bigint | undefined> {
-  try {
-    const subsidy = { address: entry.depositSubsidy, abi: DepositSubsidyAbi } as const;
-    const [feed, tokenDecimals] = await Promise.all([
-      client.readContract({ ...subsidy, functionName: 'PRICE_FEED' }),
-      client.readContract({ ...subsidy, functionName: 'TOKEN_DECIMALS' }),
-    ]);
-    const [[, answer, , updatedAt], feedDecimals] = await Promise.all([
-      client.readContract({ address: feed, abi: PRICE_FEED_ABI, functionName: 'latestRoundData' }),
-      client.readContract({ address: feed, abi: PRICE_FEED_ABI, functionName: 'decimals' }),
-    ]);
-    if (answer <= 0n || updatedAt > nowSeconds || nowSeconds - updatedAt > MAX_PRICE_AGE_SECONDS) {
-      throw new Error(`the price feed ${feed} answer is not positive or is stale`);
-    }
-    return (answer * 10n ** BigInt(tokenDecimals)) / 10n ** BigInt(feedDecimals);
-  } catch (error) {
-    log.warn(`no token price for ${entry.label}; its stuck escrows with a nonzero tip count without a gas cost check`, {
-      event: 'tracked_operation_price_unavailable',
-      label: entry.label,
-      error: (error as Error).message,
-    });
-    return undefined;
-  }
-}
-
-function isRevert(error: unknown): boolean {
-  return error instanceof ExecutionRevertedError || typeof (error as { data?: unknown }).data === 'string';
-}
-
-function revertName(data: unknown): string {
-  return typeof data === 'string' ? data.slice(0, 10) : 'execution reverted';
-}
-
-function noteSimulation(row: TrackedOperationRow, simulation: string): void {
-  if (simulation !== RUNS && simulation !== row.simulation) {
-    log.warn(
-      `${row.kind} operation for ${row.recipient} of ${row.label} does not run (${simulation}); it does not count`,
-      {
-        event: 'tracked_operation_reverts',
-        recipient: row.recipient,
-        revert: simulation,
-        l2TxHash: row.l2TxHash,
-      },
-    );
-  }
-  row.simulation = simulation;
-}
-
-function isStuck(row: TrackedOperationRow, context: SettleContext): boolean {
-  return row.fundedAt !== undefined && context.nowSeconds - row.fundedAt > context.stuckAfterSeconds;
 }
 
 function keepRow(row: TrackedOperationRow, balance: bigint, context: SettleContext): boolean {
@@ -471,7 +385,7 @@ function expired(row: TrackedOperationRow, ageSeconds: number, ttlSeconds: numbe
   if (ageSeconds <= ttlSeconds) {
     return false;
   }
-  log.warn(`${row.kind} recipient ${row.recipient} of ${row.label} did not settle within the row TTL; dropping it`, {
+  log.warn(`${row.kind} operation for ${row.recipient} of ${row.label} did not settle within the row TTL; dropping it`, {
     event: 'tracked_operation_row_expired',
     recipient: row.recipient,
     token: row.token,
@@ -519,35 +433,40 @@ function rankOf(row: TrackedOperationRow): number {
 function summarize(
   state: TrackedOperationState,
   labels: string[],
-  args: {
-    config: TrackedOperationCheckConfig;
-    nowSeconds: number;
-    capped: Map<string, number>;
-    manifest: DeploymentManifest;
-  },
-): SwapEscrowStatsByLabel {
-  const stats: SwapEscrowStatsByLabel = new Map();
+  args: { config: TrackedOperationCheckConfig; nowSeconds: number },
+): TrackedOperationStatsByLabel {
+  const { config, nowSeconds } = args;
+  const ageSince = (time: number | undefined) => (time === undefined ? [] : [Math.max(nowSeconds - time, 0)]);
+  const stats: TrackedOperationStatsByLabel = new Map();
   for (const label of labels) {
-    const ages = state.rows
-      .filter(row => row.label === label && SWAP_ESCROW_KINDS.includes(row.kind) && row.simulation === RUNS)
-      .flatMap(row => (row.fundedAt === undefined ? [] : [Math.max(args.nowSeconds - row.fundedAt, 0)]))
-      .filter(age => age > args.config.stuckAfterSeconds);
+    const rows = state.rows.filter(row => row.label === label);
+    const escrows = pending(
+      rows.filter(row => SWAP_ESCROW_KINDS.includes(row.kind)).flatMap(row => ageSince(row.fundedAt)),
+      config.stuckAfterSeconds,
+    );
+    const refunds = pending(
+      rows.filter(row => row.kind === 'refund').flatMap(row => ageSince(row.broadcastAt)),
+      config.migrationPendingAfterSeconds,
+    );
+    const sweeps = pending(
+      rows.filter(row => row.kind === 'metadata_sweep').flatMap(row => ageSince(row.fundedAt)),
+      config.migrationPendingAfterSeconds,
+    );
     stats.set(label, {
-      unexecuted: ages.length,
-      oldestUnexecutedAgeSeconds: ages.reduce((oldest, age) => Math.max(oldest, age), 0),
-      capped: args.capped.get(label) ?? 0,
-      factories: escrowFactoryCount(args.manifest, label),
+      unexecuted: escrows.count,
+      oldestUnexecutedAgeSeconds: escrows.oldest,
+      refundPending: refunds.count,
+      refundPendingOldestAgeSeconds: refunds.oldest,
+      sweepPending: sweeps.count,
+      sweepPendingOldestAgeSeconds: sweeps.oldest,
     });
   }
   return stats;
 }
 
-function escrowFactoryCount(manifest: DeploymentManifest, label: string): number {
-  const factories = manifest.deployments
-    .filter(entry => entry.label === label)
-    .flatMap(entry => ESCROW_FACTORY_FIELDS.map(field => entry[field]?.toLowerCase()))
-    .filter(factory => factory !== undefined && factory !== zeroAddress);
-  return new Set(factories).size;
+function pending(ages: number[], afterSeconds: number): { count: number; oldest: number } {
+  const late = ages.filter(age => age > afterSeconds);
+  return { count: late.length, oldest: late.reduce((oldest, age) => Math.max(oldest, age), 0) };
 }
 
 function sameAddress(a: string, b: string): boolean {

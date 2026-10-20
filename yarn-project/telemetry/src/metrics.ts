@@ -772,24 +772,45 @@ export const L1_OBSERVER_SWAP_ESCROW_UNEXECUTED_OLDEST_AGE = defineMetric({
   optionalAttributes: [],
 });
 
-export const L1_OBSERVER_SWAP_ESCROW_CAPPED = defineMetric({
+export const L1_OBSERVER_MIGRATION_REFUND_PENDING = defineMetric({
   kind: 'gauge',
-  name: 'oxide.l1_observer.swap_escrow.capped',
+  name: 'oxide.l1_observer.migration.refund_pending',
   description:
-    'Number of tracked swap and bridge escrow rows of a manifest entry that the observer dropped in the last run because the entry has more rows than the cap.',
-  unit: '{escrow}',
+    'Number of refund operations on the portal of a manifest entry that are broadcast but not run after the pending threshold.',
+  unit: '{operation}',
   valueType: 'int',
   requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
   optionalAttributes: [],
 });
 
-export const L1_OBSERVER_SWAP_ESCROW_FACTORIES = defineMetric({
+export const L1_OBSERVER_MIGRATION_REFUND_PENDING_OLDEST_AGE = defineMetric({
   kind: 'gauge',
-  name: 'oxide.l1_observer.swap_escrow.factories',
+  name: 'oxide.l1_observer.migration.refund_pending_oldest_age',
   description:
-    'Number of swap and bridge escrow factories that the deployment manifest lists for a manifest entry. Zero means that the escrow check tracks no escrows for the entry.',
-  unit: '{factory}',
+    'Age of the oldest pending refund operation of a manifest entry, from the block timestamp of its broadcast.',
+  unit: 's',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_MIGRATION_SWEEP_PENDING = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.migration.sweep_pending',
+  description:
+    'Number of metadata SIPAs of a manifest entry that are funded but not swept after the pending threshold.',
+  unit: '{operation}',
   valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_MIGRATION_SWEEP_PENDING_OLDEST_AGE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.migration.sweep_pending_oldest_age',
+  description: 'Age of the oldest pending metadata sweep of a manifest entry, from when its SIPA was first funded.',
+  unit: 's',
+  valueType: 'double',
   requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
   optionalAttributes: [],
 });
@@ -929,8 +950,10 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_SIPA_SWEEP_UNSWEPT_OLDEST_AGE,
   L1_OBSERVER_SWAP_ESCROW_UNEXECUTED,
   L1_OBSERVER_SWAP_ESCROW_UNEXECUTED_OLDEST_AGE,
-  L1_OBSERVER_SWAP_ESCROW_CAPPED,
-  L1_OBSERVER_SWAP_ESCROW_FACTORIES,
+  L1_OBSERVER_MIGRATION_REFUND_PENDING,
+  L1_OBSERVER_MIGRATION_REFUND_PENDING_OLDEST_AGE,
+  L1_OBSERVER_MIGRATION_SWEEP_PENDING,
+  L1_OBSERVER_MIGRATION_SWEEP_PENDING_OLDEST_AGE,
   L1_OBSERVER_L1_BASE_FEE,
   L1_OBSERVER_L1_PRIORITY_FEE,
   L1_OBSERVER_L2_MIN_FEE_PER_MANA,

@@ -2,22 +2,28 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
+import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
 import {
   CctpBridgeRoute,
   CctpFinality,
   encodeCctpBridgeEscrowDeploy,
 } from '@oxide/l1-contracts/cctp_bridge_on_withdraw.js';
 import { predictEscrowAddressLocally } from '@oxide/l1-contracts/escrow.js';
-import { MULTICALL3_ADDRESS, buildSipaSweepOperation } from '@oxide/l1-contracts/sipa_sweep_operation.js';
+import { SipaIntent } from '@oxide/l1-contracts/sipa_factory.js';
+import {
+  MULTICALL3_ADDRESS,
+  buildSipaDeployAndSweepOperation,
+  buildSipaSweepOperation,
+} from '@oxide/l1-contracts/sipa_sweep_operation.js';
 import { SwapRoute, encodeSwapEscrowDeploy } from '@oxide/l1-contracts/swap_on_withdraw.js';
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { beforeAll, describe, expect, it } from '@jest/globals';
-import { type Address, BaseError, type Hex, type PublicClient, getAddress, slice } from 'viem';
+import { type Address, type Hex, type PublicClient, encodeFunctionData, getAddress, slice } from 'viem';
 
 import type { ObserverNode } from './aztec_node.js';
 import type { Deadline } from './checks.js';
-import { TOKEN, ZERO_ADDRESS, blockData, entry, manifestOf } from './test_helpers.js';
+import { DEPOSIT_SUBSIDY, PORTAL, TOKEN, blockData, entry, manifestOf } from './test_helpers.js';
 import {
   type TrackedOperationRow,
   type TrackedOperationState,
@@ -29,10 +35,12 @@ import { updateTrackedOperations } from './tracked_operations.js';
 const NOW = 1_700_000_000;
 const HEAD = 110;
 const PROVEN = 100;
-const CONFIG = { stuckAfterSeconds: 1_800, rowTtlSeconds: 1_209_600, unfundedRowTtlSeconds: 14_400, lookbackBlocks: 0 };
-const GAS = 100_000n;
-const USD_PER_ETH = 2_000n * 10n ** 8n;
-const FEED = '0x9999999999999999999999999999999999999999' as Address;
+const CONFIG = {
+  stuckAfterSeconds: 1_800,
+  migrationPendingAfterSeconds: 3_600,
+  rowTtlSeconds: 1_209_600,
+  lookbackBlocks: 0,
+};
 const TIP = 7n;
 const ESCROW_A = '0x1111111111111111111111111111111111111111' as Address;
 const ESCROW_B = '0x2222222222222222222222222222222222222222' as Address;
@@ -42,8 +50,18 @@ const FACTORY = '0x4444444444444444444444444444444444444444' as Address;
 const BRIDGE_FACTORY = '0x6666666666666666666666666666666666666666' as Address;
 const FOREIGN_FACTORY = '0x7777777777777777777777777777777777777777' as Address;
 const RECOVERY = `0x${'88'.repeat(32)}` as Hex;
-const REVERTS = '0xbad0' as Hex;
-const OUTAGE = '0xdead' as Hex;
+const NONCE = `0x${'01'.repeat(32)}` as Hex;
+const OLD_PORTAL = '0x0000000000000000000000000000000000000201' as Address;
+const NULLIFIER_A = `0x${'a1'.repeat(32)}` as Hex;
+const NULLIFIER_B = `0x${'b2'.repeat(32)}` as Hex;
+const IDLE = {
+  unexecuted: 0,
+  oldestUnexecutedAgeSeconds: 0,
+  refundPending: 0,
+  refundPendingOldestAgeSeconds: 0,
+  sweepPending: 0,
+  sweepPendingOldestAgeSeconds: 0,
+};
 
 let broadcasterA: AztecAddress;
 
@@ -52,6 +70,7 @@ beforeAll(async () => {
 });
 
 type FakeTx = { operations: BroadcastL1Operation[] };
+type Reads = Record<string, bigint | boolean | Error>;
 type FakeLog = { txHash: TxHash; blockNumber: number; blockTimestamp: bigint };
 
 describe('updateTrackedOperations', () => {
@@ -66,13 +85,11 @@ describe('updateTrackedOperations', () => {
     const { value: stats, failures } = await run({ node, store, balances: { [swapEscrow]: TIP + 1n } });
 
     expect(failures).toEqual([]);
-    expect(stats.get('v1')).toEqual({ unexecuted: 0, oldestUnexecutedAgeSeconds: 0, capped: 0, factories: 2 });
+    expect(stats.get('v1')).toEqual(IDLE);
     expect(store.state.rows).toEqual([
       {
         label: 'v1',
         kind: 'swap',
-        target: FACTORY,
-        calldata: swapCall(1),
         recipient: swapEscrow,
         token: TOKEN,
         threshold: TIP.toString(),
@@ -84,8 +101,6 @@ describe('updateTrackedOperations', () => {
       {
         label: 'v1',
         kind: 'bridge',
-        target: BRIDGE_FACTORY,
-        calldata: bridgeCall(2),
         recipient: bridgeEscrow,
         token: TOKEN,
         threshold: TIP.toString(),
@@ -166,37 +181,12 @@ describe('updateTrackedOperations', () => {
     });
 
     expect(failures).toEqual([]);
-    expect(stats.get('v1')).toEqual({ unexecuted: 2, oldestUnexecutedAgeSeconds: 4_000, capped: 0, factories: 2 });
+    expect(stats.get('v1')).toEqual({ ...IDLE, unexecuted: 2, oldestUnexecutedAgeSeconds: 4_000 });
     expect(store.state.rows.map(r => [r.recipient, r.fundedAt])).toEqual([
       [ESCROW_A, NOW - 4_000],
       [ESCROW_B, NOW - 2_000],
       [ESCROW_C, NOW - 60],
       [ESCROW_D, NOW],
-    ]);
-  });
-
-  it('counts a stuck escrow only if it would run, and drops one that reverts after the row TTL', async () => {
-    const outage = new Error('rpc down');
-    const store = memoryStore({
-      rows: [
-        { ...row(ESCROW_A), calldata: REVERTS, fundedAt: NOW - 4_000 },
-        { ...row(ESCROW_B), calldata: REVERTS, fundedAt: NOW - CONFIG.rowTtlSeconds - 1 },
-        { ...row(ESCROW_C), calldata: OUTAGE, fundedAt: NOW - 4_000, simulation: 'runs' },
-      ],
-    });
-
-    const { value: stats, failures } = await run({
-      node: fakeNode({ logs: [], txs: {} }),
-      store,
-      balances: { [ESCROW_A]: 100n, [ESCROW_B]: 100n, [ESCROW_C]: 100n },
-      outage,
-    });
-
-    expect(failures).toEqual([{ label: 'v1', error: outage }]);
-    expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000, capped: 0, factories: 2 });
-    expect(store.state.rows.map(r => [r.recipient, r.simulation])).toEqual([
-      [ESCROW_A, '0x12345678'],
-      [ESCROW_C, 'runs'],
     ]);
   });
 
@@ -211,7 +201,7 @@ describe('updateTrackedOperations', () => {
       balances: { [ESCROW_A]: 0n, [ESCROW_B]: TIP, [ESCROW_C]: TIP },
     });
 
-    expect(stats.get('v1')).toEqual({ unexecuted: 0, oldestUnexecutedAgeSeconds: 0, capped: 0, factories: 2 });
+    expect(stats.get('v1')).toEqual(IDLE);
     expect(store.state.rows.map(r => r.recipient)).toEqual([ESCROW_C]);
   });
 
@@ -262,7 +252,7 @@ describe('updateTrackedOperations', () => {
     });
 
     expect(failures).toEqual([{ label: 'v1', error: failure }]);
-    expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000, capped: 0, factories: 2 });
+    expect(stats.get('v1')).toEqual({ ...IDLE, unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000 });
     expect(store.state.rows).toHaveLength(1);
     expect(store.state.rows[0].failingSince).toBe(NOW);
   });
@@ -468,18 +458,93 @@ describe('updateTrackedOperations', () => {
 
     expect(store.state.rows.map(r => r.recipient)).toEqual([ESCROW_A]);
   });
+
+  it('counts a refund as pending after the threshold and drops it once all its nullifiers are spent', async () => {
+    const refund = broadcast(103, NOW - 4_000, [refundOf(PORTAL, [NULLIFIER_A, NULLIFIER_B])]);
+    const node = fakeNode({ logs: [refund.log], txs: { [refund.hash]: refund.tx } });
+    const store = memoryStore();
+
+    const first = await run({ node, store, balances: { [NULLIFIER_A]: true, [NULLIFIER_B]: false } });
+
+    expect(first.failures).toEqual([]);
+    expect(first.value.get('v1')).toEqual({ ...IDLE, refundPending: 1, refundPendingOldestAgeSeconds: 4_000 });
+    expect(store.state.rows).toEqual([
+      expect.objectContaining({
+        label: 'v1',
+        kind: 'refund',
+        recipient: PORTAL,
+        nullifiers: [NULLIFIER_A, NULLIFIER_B],
+      }),
+    ]);
+
+    const second = await run({ node, store, balances: { [NULLIFIER_A]: true, [NULLIFIER_B]: true } });
+
+    expect(second.value.get('v1')).toEqual(IDLE);
+    expect(store.state.rows).toEqual([]);
+  });
+
+  it('labels a refund with the entry of its target portal, across all manifest entries', async () => {
+    const refund = broadcast(103, NOW - 4_000, [
+      refundOf(OLD_PORTAL, [NULLIFIER_A]),
+      refundOf('0x0000000000000000000000000000000000000999', [NULLIFIER_B]),
+    ]);
+    const node = fakeNode({ logs: [refund.log], txs: { [refund.hash]: refund.tx } });
+    const store = memoryStore();
+    const manifest = [entry({ l2Broadcaster: broadcasterA.toString() }), entry({ label: 'v0', portal: OLD_PORTAL })];
+
+    const { value: stats } = await run({ node, store, balances: {}, manifest });
+
+    expect(store.state.rows.map(r => [r.label, r.recipient])).toEqual([['v0', OLD_PORTAL]]);
+    expect(stats.get('v0')).toEqual({ ...IDLE, refundPending: 1, refundPendingOldestAgeSeconds: 4_000 });
+    expect(stats.get('v1')).toEqual(IDLE);
+  });
+
+  it('counts a metadata sweep as pending once its SIPA is funded past the threshold, and drops it once swept', async () => {
+    const sweep = broadcast(103, NOW - 600, [metadataSweepOf(ESCROW_A)]);
+    const node = fakeNode({ logs: [sweep.log], txs: { [sweep.hash]: sweep.tx } });
+    const store = memoryStore();
+
+    await run({ node, store, balances: { [ESCROW_A]: 100n } });
+    expect(store.state.rows).toEqual([
+      expect.objectContaining({ label: 'v1', kind: 'metadata_sweep', recipient: ESCROW_A, fundedAt: NOW }),
+    ]);
+    store.state.rows[0].fundedAt = NOW - 4_000;
+
+    const funded = await run({ node, store, balances: { [ESCROW_A]: 100n } });
+    expect(funded.value.get('v1')).toEqual({ ...IDLE, sweepPending: 1, sweepPendingOldestAgeSeconds: 4_000 });
+
+    const swept = await run({ node, store, balances: { [ESCROW_A]: 0n } });
+    expect(swept.value.get('v1')).toEqual(IDLE);
+    expect(store.state.rows).toEqual([]);
+  });
+
+  it('does not count refunds or metadata sweeps below the threshold', async () => {
+    const store = memoryStore({
+      rows: [
+        { ...row(PORTAL, 'refund'), nullifiers: [NULLIFIER_A], broadcastAt: NOW - 3_000 },
+        { ...row(ESCROW_A, 'metadata_sweep'), fundedAt: NOW - 3_000 },
+        row(ESCROW_B, 'metadata_sweep'),
+      ],
+    });
+
+    const { value: stats } = await run({
+      node: fakeNode({ logs: [], txs: {} }),
+      store,
+      balances: { [ESCROW_A]: 100n },
+    });
+
+    expect(stats.get('v1')).toEqual(IDLE);
+    expect(store.state.rows).toHaveLength(3);
+  });
 });
 
 async function run(args: {
   node: ReturnType<typeof fakeNode>;
   store: ReturnType<typeof memoryStore>;
-  balances: Record<string, bigint | Error>;
+  balances: Reads;
   config?: typeof CONFIG;
   deadline?: Deadline;
-  outage?: Error;
-  usdPerEth?: bigint;
-  extract?: (tx: unknown) => Promise<BroadcastL1Operation[]>;
-  entryOverrides?: Record<string, unknown>;
+  manifest?: Record<string, unknown>[];
 }) {
   const manifestEntry = entry({
     l2Broadcaster: broadcasterA.toString(),
@@ -489,8 +554,8 @@ async function run(args: {
   });
   const client = fakeClient(args.balances, args);
   const result = await updateTrackedOperations({
-    client: client as unknown as PublicClient,
-    manifest: manifestOf([manifestEntry]),
+    client: fakeClient(args.balances) as unknown as PublicClient,
+    manifest: manifestOf(args.manifest ?? [manifestEntry]),
     nodes: new Map([['v1', args.node]]),
     store: args.store,
     config: args.config ?? CONFIG,
@@ -560,6 +625,50 @@ function sweepOf(sipa: Address): BroadcastL1Operation {
   });
 }
 
+function refundOf(portal: Address, nullifiers: Hex[]): BroadcastL1Operation {
+  const calldata = encodeFunctionData({
+    abi: OxidePortalAbi,
+    functionName: 'refundFrozenNotes',
+    args: [
+      {
+        executor: FACTORY,
+        userPayload: '0x',
+        relayerPayload: '0x',
+        amount: 1n,
+        nullifiers,
+        proof: '0x',
+        teeSignature: '0x',
+      },
+    ],
+  });
+  return {
+    target: EthAddress.fromString(portal),
+    payoutToken: EthAddress.fromString(TOKEN),
+    calldata: Buffer.from(calldata.slice(2), 'hex'),
+    condition: L1OperationCondition.immediate(),
+  };
+}
+
+function metadataSweepOf(sipa: Address): BroadcastL1Operation {
+  return buildSipaDeployAndSweepOperation({
+    sipa,
+    sipaFactory: FACTORY,
+    intent: SipaIntent.UpdateMetadata,
+    deployArgs: {
+      implementation: FACTORY,
+      intentHash: NONCE,
+      recoveryCommitment: RECOVERY,
+      rollupVersion: 3n,
+      resweepable: false,
+      forwardingTable: FACTORY,
+    },
+    sweepArgs: { token: TOKEN, relayer: FACTORY, intentData: '0x1234', proofs: '0x' },
+    depositSubsidy: DEPOSIT_SUBSIDY,
+    payoutToken: TOKEN,
+    condition: L1OperationCondition.balance(EthAddress.fromString(TOKEN), EthAddress.fromString(sipa)),
+  });
+}
+
 function broadcast(blockNumber: number, timestamp: number, operations: BroadcastL1Operation[]) {
   const txHash = TxHash.random();
   return {
@@ -573,8 +682,6 @@ function row(recipient: Address, kind: TrackedOperationRow['kind'] = 'swap'): Tr
   return {
     label: 'v1',
     kind,
-    target: FACTORY,
-    calldata: '0x',
     recipient,
     token: TOKEN,
     threshold: TIP.toString(),
@@ -594,30 +701,8 @@ function fakeNode(args: { logs: FakeLog[]; txs: Record<string, FakeTx> }) {
   return node as typeof node & ObserverNode;
 }
 
-function fakeClient(balances: Record<string, bigint | Error>, prices: { outage?: Error; usdPerEth?: bigint }) {
-  const feed: Record<string, unknown> = {
-    PRICE_FEED: FEED,
-    TOKEN_DECIMALS: 18,
-    latestRoundData: [1n, prices.usdPerEth, 0n, BigInt(NOW - 60), 1n],
-    decimals: 8,
-  };
-  const client = {
-    priceReads: 0,
-    estimateGas: ({ data }: { data: Hex }) => {
-      if (data === OUTAGE) {
-        return Promise.reject(prices.outage);
-      }
-      const revert = new BaseError('reverted', { cause: Object.assign(new Error('revert'), { data: '0x12345678' }) });
-      return data === REVERTS ? Promise.reject(revert) : Promise.resolve(GAS);
-    },
-    getBlock: () => Promise.resolve({ timestamp: BigInt(NOW), baseFeePerGas: 10n ** 9n }),
-    estimateMaxPriorityFeePerGas: () => Promise.resolve(10n ** 9n),
-    readContract: ({ functionName }: { functionName: string }) => {
-      client.priceReads += 1;
-      return prices.usdPerEth === undefined
-        ? Promise.reject(new Error('no price feed'))
-        : Promise.resolve(feed[functionName]);
-    },
+function fakeClient(balances: Reads) {
+  return {
     multicall: (call: { contracts: { args: readonly unknown[] }[]; multicallAddress: Address }) => {
       expect(call.multicallAddress).toBe(MULTICALL3_ADDRESS);
       return Promise.resolve(

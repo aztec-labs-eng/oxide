@@ -5,7 +5,7 @@ import { type RowState, type S3Location, S3StateStore, type StateStore, parseRow
 
 const STATE_SCHEMA_VERSION = 1;
 
-export type TrackedKind = 'swap' | 'bridge';
+export type TrackedKind = 'swap' | 'bridge' | 'refund' | 'metadata_sweep';
 
 export interface TrackedOperationRow {
   label: string;
@@ -15,6 +15,7 @@ export interface TrackedOperationRow {
   recipient: Address;
   token: Address;
   threshold: string;
+  nullifiers?: Hex[];
   l2TxHash: string;
   broadcastAt: number;
   firstSeen: number;
