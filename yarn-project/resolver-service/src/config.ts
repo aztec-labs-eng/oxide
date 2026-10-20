@@ -85,6 +85,8 @@ export type ResolverConfig = {
   noirExecuteBinaryPath?: string;
   /** Absent in gateway mode — only the watcher broadcasts. */
   sipaBroadcaster?: SipaBroadcasterConfig;
+  /** The resolver operator this process runs for. Absent in dev and e2e runs. */
+  operatorId?: string;
 };
 
 function requireEnv(name: string): string {
@@ -234,5 +236,6 @@ export function loadConfig(): ResolverConfig {
     proverThreads: proverThreads ? parseInt(proverThreads, 10) : undefined,
     noirExecuteBinaryPath: optionalEnv('OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH'),
     sipaBroadcaster: mode === 'gateway' ? undefined : loadSipaBroadcasterConfig(),
+    operatorId: optionalEnv('OXIDE_RESOLVER_OPERATOR_ID'),
   };
 }
