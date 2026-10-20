@@ -245,6 +245,9 @@ exporters:
         metric_name_selectors: ["^oxide\\.resolver\\.(watcher\\.age|scan\\.lag)$"]
       - dimensions:
           - [service.name, deployment.environment.name]
+        metric_name_selectors: ["^oxide\\.resolver\\.sipa\\.funded_(oldest_age|stuck)$"]
+      - dimensions:
+          - [service.name, deployment.environment.name]
         metric_name_selectors: ["^oxide\\.tee_registrar\\.(stuck_jobs|expiring_leases|hosts_without_routable_identity)$"]
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.resolver.outcome]

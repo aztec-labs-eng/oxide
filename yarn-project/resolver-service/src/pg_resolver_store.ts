@@ -10,6 +10,8 @@ import type { Hex } from 'viem';
 
 import {
   EXPIRATION_TIME_DAYS,
+  type FundedBacklog,
+  MAX_BROADCAST_ERROR_LENGTH,
   type ResolutionRecord,
   type ResolverStore,
   SIPAState,
@@ -38,6 +40,9 @@ type ResolutionRow = {
   nonce: number;
   sipa_state: string;
   broadcast_tx_hash: string | null;
+  funded_at: Date | null;
+  broadcast_attempts: number;
+  last_broadcast_error: string | null;
 };
 
 function resolutionFromRow(row: ResolutionRow): ResolutionRecord {
@@ -53,6 +58,9 @@ function resolutionFromRow(row: ResolutionRow): ResolutionRecord {
     nonce: row.nonce,
     sipaState: row.sipa_state as SIPAState,
     ...(row.broadcast_tx_hash === null ? {} : { broadcastTxHash: row.broadcast_tx_hash }),
+    ...(row.funded_at === null ? {} : { fundedAt: row.funded_at }),
+    ...(row.broadcast_attempts === 0 ? {} : { broadcastAttempts: row.broadcast_attempts }),
+    ...(row.last_broadcast_error === null ? {} : { lastBroadcastError: row.last_broadcast_error }),
   };
 }
 
@@ -147,7 +155,10 @@ export class PgResolverStore implements ResolverStore {
         day INTEGER NOT NULL,
         nonce INTEGER NOT NULL,
         sipa_state TEXT NOT NULL CHECK (sipa_state IN ('unfunded', 'funded', 'broadcasted', 'blocked')),
-        broadcast_tx_hash TEXT
+        broadcast_tx_hash TEXT,
+        funded_at TIMESTAMPTZ,
+        broadcast_attempts INTEGER NOT NULL DEFAULT 0,
+        last_broadcast_error TEXT
       );
       -- Databases already in service carry a NOT NULL deposit_fee_store, which nothing supplies any more.
       ALTER TABLE ${this.#table('resolutions')} DROP COLUMN IF EXISTS deposit_fee_store;
@@ -165,6 +176,11 @@ export class PgResolverStore implements ResolverStore {
       -- A record before the forwarding table names one portal. A newer record names the table and no portal.
       ALTER TABLE ${this.#table('resolutions')} ALTER COLUMN portal DROP NOT NULL;
       ALTER TABLE ${this.#table('resolutions')} ADD COLUMN IF NOT EXISTS forwarding_table TEXT;
+      ALTER TABLE ${this.#table('resolutions')} ADD COLUMN IF NOT EXISTS funded_at TIMESTAMPTZ;
+      ALTER TABLE ${this.#table('resolutions')} ADD COLUMN IF NOT EXISTS broadcast_attempts INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE ${this.#table('resolutions')} ADD COLUMN IF NOT EXISTS last_broadcast_error TEXT;
+      -- Rows funded before funded_at existed get the migration time, so the funded age gauges still see them.
+      UPDATE ${this.#table('resolutions')} SET funded_at = now() WHERE funded_at IS NULL AND sipa_state <> 'unfunded';
       CREATE INDEX IF NOT EXISTS resolutions_sipa_state_day_idx ON ${this.#table('resolutions')} (sipa_state, day);
       CREATE TABLE IF NOT EXISTS ${this.#table('last_scanned_block')} (
         id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
@@ -217,7 +233,10 @@ export class PgResolverStore implements ResolverStore {
           day = EXCLUDED.day,
           nonce = EXCLUDED.nonce,
           sipa_state = 'unfunded',
-          broadcast_tx_hash = NULL
+          broadcast_tx_hash = NULL,
+          funded_at = NULL,
+          broadcast_attempts = 0,
+          last_broadcast_error = NULL
       `,
       values: [
         record.sipa.toString(),
@@ -233,13 +252,16 @@ export class PgResolverStore implements ResolverStore {
     });
   }
 
-  async flipToFunded(sipas: EthAddress[]): Promise<void> {
+  async flipToFunded(sipas: EthAddress[], fundedAt: Date): Promise<void> {
     if (sipas.length === 0) {
       return;
     }
     await this.pool.query({
-      text: `UPDATE ${this.#table('resolutions')} SET sipa_state = 'funded' WHERE sipa = ANY($1) AND sipa_state = 'unfunded'`,
-      values: [sipas.map(s => s.toString())],
+      text: `
+        UPDATE ${this.#table('resolutions')} SET sipa_state = 'funded', funded_at = $2
+        WHERE sipa = ANY($1) AND sipa_state = 'unfunded'
+      `,
+      values: [sipas.map(s => s.toString()), fundedAt],
     });
   }
 
@@ -288,6 +310,16 @@ export class PgResolverStore implements ResolverStore {
     }
   }
 
+  async recordBroadcastFailure(sipa: EthAddress, error: string): Promise<void> {
+    await this.pool.query({
+      text: `
+        UPDATE ${this.#table('resolutions')} SET broadcast_attempts = broadcast_attempts + 1, last_broadcast_error = $2
+        WHERE sipa = $1
+      `,
+      values: [sipa.toString(), error.slice(0, MAX_BROADCAST_ERROR_LENGTH)],
+    });
+  }
+
   async #resolutionsInState(state: SIPAState): Promise<ResolutionRecord[]> {
     const res = await this.pool.query<ResolutionRow>({
       text: `SELECT * FROM ${this.#table('resolutions')} WHERE sipa_state = $1`,
@@ -316,6 +348,18 @@ export class PgResolverStore implements ResolverStore {
       text: `SELECT sipa_state, count(*) AS n FROM ${this.#table('resolutions')} GROUP BY sipa_state`,
     });
     return Object.fromEntries(res.rows.map(row => [row.sipa_state, Number(row.n)]));
+  }
+
+  async getFundedBacklog(stuckBefore: Date): Promise<FundedBacklog> {
+    const res = await this.pool.query<{ oldest: Date | null; stuck: string }>({
+      text: `
+        SELECT min(funded_at) AS oldest, count(*) FILTER (WHERE funded_at < $1) AS stuck
+        FROM ${this.#table('resolutions')} WHERE sipa_state = 'funded'
+      `,
+      values: [stuckBefore],
+    });
+    const { oldest, stuck } = res.rows[0];
+    return { ...(oldest === null ? {} : { oldestFundedAt: oldest }), stuck: Number(stuck) };
   }
 
   async setLastScannedBlock(block: bigint, hash: Hex): Promise<void> {

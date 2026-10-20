@@ -153,6 +153,22 @@ resource "aws_cloudwatch_metric_alarm" "broadcast_failures" {
   treat_missing_data  = "notBreaching"
   dimensions          = merge(local.watcher_dimensions, { "oxide.resolver.broadcast_outcome" = "failed" })
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+}
+resource "aws_cloudwatch_metric_alarm" "funded_oldest_age" {
+  alarm_name          = "${local.name}-funded-oldest-age"
+  alarm_description   = "A funded resolver SIPA is not broadcast. Check the resolver watcher logs for the broadcast error (last_broadcast_error) and the broadcaster's fee juice."
+  namespace           = "Oxide"
+  metric_name         = "oxide.resolver.sipa.funded_oldest_age"
+  statistic           = "Maximum"
+  period              = 60
+  evaluation_periods  = 3
+  threshold           = var.funded_oldest_age_alarm_seconds
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  dimensions          = local.watcher_dimensions
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }
 resource "aws_cloudwatch_metric_alarm" "broadcast_unscreenable" {
   alarm_name          = "${local.name}-broadcast-unscreenable"

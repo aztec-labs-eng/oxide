@@ -9,34 +9,39 @@ import type { Hex } from 'viem';
 
 import {
   EXPIRATION_TIME_DAYS,
+  type FundedBacklog,
+  MAX_BROADCAST_ERROR_LENGTH,
   type ResolutionRecord,
   type ResolverStore,
   SIPAState,
   grownDepositTokens,
 } from './resolver_store.js';
 
-/** A record written before the forwarding table has `portal` and no `forwardingTable`. */
-type StoredResolutionRecord = Omit<ResolutionRecord, 'sipa' | 'forwardingTable'> & {
+/** A record written before the forwarding table has `portal` and no `forwardingTable`. `fundedAt` is in epoch ms. */
+type StoredResolutionRecord = Omit<ResolutionRecord, 'sipa' | 'forwardingTable' | 'fundedAt'> & {
   sipa: string;
   forwardingTable?: string;
   portal?: string;
+  fundedAt?: number;
 };
 
 function resolutionFromStored(stored: StoredResolutionRecord): ResolutionRecord {
-  const { portal: _portal, forwardingTable, ...rest } = stored;
+  const { portal: _portal, forwardingTable, fundedAt, ...rest } = stored;
   return {
     ...rest,
     sipa: EthAddress.fromString(stored.sipa),
     ...(forwardingTable === undefined ? {} : { forwardingTable: EthAddress.fromString(forwardingTable) }),
+    ...(fundedAt === undefined ? {} : { fundedAt: new Date(fundedAt) }),
   };
 }
 
 function resolutionToStored(record: ResolutionRecord): StoredResolutionRecord {
-  const { forwardingTable, ...rest } = record;
+  const { forwardingTable, fundedAt, ...rest } = record;
   return {
     ...rest,
     sipa: record.sipa.toString(),
     ...(forwardingTable === undefined ? {} : { forwardingTable: forwardingTable.toString() }),
+    ...(fundedAt === undefined ? {} : { fundedAt: fundedAt.getTime() }),
   };
 }
 
@@ -51,8 +56,8 @@ export class LmdbResolverStore implements ResolverStore {
     private readonly depositTokens: AztecAsyncSingleton<string[]>,
   ) {}
 
-  static #wrap(store: AztecLMDBStoreV2): LmdbResolverStore {
-    return new LmdbResolverStore(
+  static async #wrap(store: AztecLMDBStoreV2): Promise<LmdbResolverStore> {
+    const wrapped = new LmdbResolverStore(
       store,
       store.openMap('nonces'),
       store.openMap('resolutions'),
@@ -60,6 +65,18 @@ export class LmdbResolverStore implements ResolverStore {
       store.openSingleton('watcher_heartbeat'),
       store.openSingleton('deposit_tokens'),
     );
+    await wrapped.#migrate();
+    return wrapped;
+  }
+
+  /** Records funded before `fundedAt` existed get the migration time, so the funded age gauges still see them. */
+  async #migrate(): Promise<void> {
+    const now = Date.now();
+    for await (const stored of this.resolutions.valuesAsync()) {
+      if (stored.fundedAt === undefined && stored.sipaState !== SIPAState.UNFUNDED) {
+        await this.resolutions.set(stored.sipa, { ...stored, fundedAt: now });
+      }
+    }
   }
 
   static async open(dataDir: string): Promise<LmdbResolverStore> {
@@ -95,11 +112,11 @@ export class LmdbResolverStore implements ResolverStore {
     await this.resolutions.set(stored.sipa, stored);
   }
 
-  async flipToFunded(sipas: EthAddress[]): Promise<void> {
+  async flipToFunded(sipas: EthAddress[], fundedAt: Date): Promise<void> {
     for (const sipa of sipas) {
       const record = await this.getResolution(sipa);
       if (record?.sipaState === SIPAState.UNFUNDED) {
-        await this.#writeResolution({ ...record, sipaState: SIPAState.FUNDED });
+        await this.#writeResolution({ ...record, sipaState: SIPAState.FUNDED, fundedAt });
       }
     }
   }
@@ -140,6 +157,17 @@ export class LmdbResolverStore implements ResolverStore {
     await this.#writeResolution({ ...record, sipaState: SIPAState.BLOCKED });
   }
 
+  async recordBroadcastFailure(sipa: EthAddress, error: string): Promise<void> {
+    const record = await this.getResolution(sipa);
+    if (record) {
+      await this.#writeResolution({
+        ...record,
+        broadcastAttempts: (record.broadcastAttempts ?? 0) + 1,
+        lastBroadcastError: error.slice(0, MAX_BROADCAST_ERROR_LENGTH),
+      });
+    }
+  }
+
   async #deleteResolution(sipa: EthAddress): Promise<void> {
     await this.resolutions.delete(sipa.toString());
   }
@@ -164,6 +192,23 @@ export class LmdbResolverStore implements ResolverStore {
       counts[stored.sipaState as SIPAState] = (counts[stored.sipaState as SIPAState] ?? 0) + 1;
     }
     return counts;
+  }
+
+  async getFundedBacklog(stuckBefore: Date): Promise<FundedBacklog> {
+    let oldestFundedAt: Date | undefined;
+    let stuck = 0;
+    for (const { fundedAt } of await this.#resolutionsInState(SIPAState.FUNDED)) {
+      if (fundedAt === undefined) {
+        continue;
+      }
+      if (oldestFundedAt === undefined || fundedAt < oldestFundedAt) {
+        oldestFundedAt = fundedAt;
+      }
+      if (fundedAt < stuckBefore) {
+        stuck++;
+      }
+    }
+    return { ...(oldestFundedAt === undefined ? {} : { oldestFundedAt }), stuck };
   }
 
   getFundedResolutions(): Promise<ResolutionRecord[]> {

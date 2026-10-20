@@ -93,7 +93,7 @@ export class SIPAWatcher {
     if (unfunded.length > 0) {
       const funded = await transferStore.findRecipients(config.depositTokens, unfunded);
       if (funded.length > 0) {
-        await store.flipToFunded(funded);
+        await store.flipToFunded(funded, this.deps.now?.() ?? new Date());
         funded.forEach(sipa => log.info(`sipa ${sipa} funded`));
         telemetry?.sipasFunded(funded.length);
       }
@@ -182,7 +182,11 @@ export class SIPAWatcher {
           log.error(`${err.message}; will retry every poll until the index holds its funders`);
         } else {
           telemetry?.broadcastOutcome('failed');
-          log.error(`processing failed for sipa ${record.sipa}, will retry: ${(err as Error).message}`);
+          const message = (err as Error).message;
+          log.error(`processing failed for sipa ${record.sipa}, will retry: ${message}`);
+          await store
+            .recordBroadcastFailure(record.sipa, message)
+            .catch(e => log.warn(`could not record the broadcast failure of sipa ${record.sipa}: ${e.message}`));
         }
       }
     }

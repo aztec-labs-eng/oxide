@@ -197,7 +197,9 @@ describe('SIPAWatcher', () => {
       transferIngester: ingester,
     }).pollOnce();
 
-    expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.BROADCASTED);
+    const stored = (await store.getResolution(SIPA_A))!;
+    expect(stored.sipaState).toBe(SIPAState.BROADCASTED);
+    expect(stored.fundedAt).toEqual(NOW);
     expect(broadcaster.broadcasted.map(r => r.sipa)).toEqual([SIPA_A]);
   });
 
@@ -517,7 +519,10 @@ describe('SIPAWatcher', () => {
     const w = watcher({ publicClient: fakeClient({ tip: () => 42n }), transferStore, transferIngester: ingester });
 
     await w.pollOnce();
-    expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.FUNDED);
+    const failed = (await store.getResolution(SIPA_A))!;
+    expect(failed.sipaState).toBe(SIPAState.FUNDED);
+    expect(failed.broadcastAttempts).toBe(1);
+    expect(failed.lastBroadcastError).toBe('node down');
 
     await w.pollOnce();
     expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.BROADCASTED);
@@ -527,7 +532,11 @@ describe('SIPAWatcher', () => {
   it('reverts a dropped broadcast to funded and re-broadcasts it in the same poll', async () => {
     await seed(
       store,
-      record(SIPA_A, { sipaState: SIPAState.BROADCASTED, broadcastTxHash: TxHash.fromString('0xdead').toString() }),
+      record(SIPA_A, {
+        sipaState: SIPAState.BROADCASTED,
+        broadcastTxHash: TxHash.fromString('0xdead').toString(),
+        fundedAt: new Date(NOW.getTime() - 60_000),
+      }),
     );
     const dropped = (txHash: TxHash) =>
       Promise.resolve(txHash.equals(TxHash.fromString('0xdead')) ? TxStatus.DROPPED : TxStatus.PENDING);
@@ -544,6 +553,7 @@ describe('SIPAWatcher', () => {
     const stored = (await store.getResolution(SIPA_A))!;
     expect(stored.sipaState).toBe(SIPAState.BROADCASTED);
     expect(stored.broadcastTxHash).toBe(TxHash.fromString('0xfeed').toString()); // fresh hash from the re-broadcast
+    expect(stored.fundedAt).toEqual(new Date(NOW.getTime() - 60_000));
     expect(broadcaster.broadcasted.map(r => r.sipa)).toEqual([SIPA_A]);
   });
 

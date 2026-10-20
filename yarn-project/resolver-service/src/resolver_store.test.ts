@@ -10,13 +10,14 @@ import type { Hex } from 'viem';
 
 import { LmdbResolverStore } from './lmdb_resolver_store.js';
 import { PgResolverStore } from './pg_resolver_store.js';
-import { type ResolverStore, SIPAState } from './resolver_store.js';
+import { MAX_BROADCAST_ERROR_LENGTH, type ResolverStore, SIPAState } from './resolver_store.js';
 import { record, seed } from './test_helpers.js';
 
 const USER = '0x00000000000000000000000000000000000000000000000000000000000a11ce' as Hex;
 
 const SIPA_A = EthAddress.fromString('0x0000000000000000000000000000000000000001');
 const SIPA_B = EthAddress.fromString('0x0000000000000000000000000000000000000002');
+const FUNDED_AT = new Date('2026-08-22T12:00:00.000Z');
 
 type ContractHooks = {
   openStore: () => Promise<ResolverStore>;
@@ -167,7 +168,7 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCount 
       expect(await store.getResolution(SIPA_A)).toEqual(rec);
       expect((await store.getUnfundedSIPAs()).map(s => s.toString())).toEqual([SIPA_A.toString()]);
 
-      await store.flipToFunded([SIPA_A, SIPA_B]); // unknown SIPA_B is skipped
+      await store.flipToFunded([SIPA_A, SIPA_B], FUNDED_AT); // unknown SIPA_B is skipped
       expect(await store.getUnfundedSIPAs()).toEqual([]);
       expect((await store.getFundedResolutions()).map(r => r.sipa.toString())).toEqual([SIPA_A.toString()]);
     });
@@ -180,8 +181,49 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCount 
       expect(stored.broadcastTxHash).toBe(txHash);
       expect((await store.getBroadcastedResolutions()).map(r => r.sipa.toString())).toEqual([SIPA_A.toString()]);
 
-      await store.flipToFunded([SIPA_A]); // already past UNFUNDED: skipped
+      await store.flipToFunded([SIPA_A], new Date()); // already past UNFUNDED: skipped
       expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.BROADCASTED);
+    });
+
+    it('records fundedAt on the first funding and keeps it through a dropped broadcast', async () => {
+      await store.putResolution(record(SIPA_A));
+      await store.flipToFunded([SIPA_A], FUNDED_AT);
+      expect((await store.getResolution(SIPA_A))!.fundedAt).toEqual(FUNDED_AT);
+
+      await store.flipToBroadcasted(SIPA_A, TxHash.fromString('0xbeef'));
+      await store.revertToFunded(SIPA_A);
+      await store.flipToFunded([SIPA_A], new Date()); // already funded: skipped
+      expect((await store.getResolution(SIPA_A))!.fundedAt).toEqual(FUNDED_AT);
+    });
+
+    it('counts broadcast failures, keeps the truncated last error, and clears both on a new resolution', async () => {
+      await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
+      expect((await store.getResolution(SIPA_A))!.broadcastAttempts).toBeUndefined();
+
+      await store.recordBroadcastFailure(SIPA_A, 'first');
+      await store.recordBroadcastFailure(SIPA_A, 'x'.repeat(MAX_BROADCAST_ERROR_LENGTH + 10));
+      const stored = (await store.getResolution(SIPA_A))!;
+      expect(stored.broadcastAttempts).toBe(2);
+      expect(stored.lastBroadcastError).toBe('x'.repeat(MAX_BROADCAST_ERROR_LENGTH));
+
+      await store.putResolution(record(SIPA_A));
+      expect(await store.getResolution(SIPA_A)).toEqual(record(SIPA_A));
+    });
+
+    it('reports the funded backlog without blocked or broadcast resolutions', async () => {
+      expect(await store.getFundedBacklog(new Date())).toEqual({ stuck: 0 });
+
+      const at = (minutes: number) => new Date(FUNDED_AT.getTime() + minutes * 60_000);
+      const sipa = (n: number) => EthAddress.fromString(`0x${n.toString(16).padStart(40, '0')}`);
+      await seed(store, record(sipa(1), { sipaState: SIPAState.FUNDED, fundedAt: at(0) }));
+      await seed(store, record(sipa(2), { sipaState: SIPAState.FUNDED, fundedAt: at(30) }));
+      await seed(store, record(sipa(3), { sipaState: SIPAState.FUNDED, fundedAt: at(90) }));
+      await seed(store, record(sipa(4), { sipaState: SIPAState.FUNDED, fundedAt: at(-60) }));
+      await store.blockResolution(sipa(4));
+      await seed(store, record(sipa(5), { sipaState: SIPAState.BROADCASTED, fundedAt: at(-60) }));
+      await seed(store, record(sipa(6)));
+
+      expect(await store.getFundedBacklog(at(60))).toEqual({ oldestFundedAt: at(0), stuck: 2 });
     });
   });
 
@@ -312,6 +354,9 @@ const PG_URL = process.env.OXIDE_TEST_PG_URL;
     const store = await PgResolverStore.open(PG_URL!, { poolMax: 2, schema });
     try {
       expect((await store.getResolution(SIPA_A))?.forwardingTable).toBeUndefined();
+      // The funded row is backfilled with the migration time.
+      expect((await store.getResolution(SIPA_A))?.fundedAt).toBeInstanceOf(Date);
+      expect((await store.getFundedBacklog(new Date(Date.now() + 60_000))).stuck).toBe(1);
       const table = EthAddress.random();
       await store.putResolution(record(SIPA_B, { forwardingTable: table }));
       expect((await store.getResolution(SIPA_B))?.forwardingTable).toEqual(table);
