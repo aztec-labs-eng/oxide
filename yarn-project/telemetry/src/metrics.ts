@@ -755,7 +755,7 @@ export const L1_OBSERVER_SWAP_ESCROW_UNEXECUTED = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.swap_escrow.unexecuted',
   description:
-    'Number of swap and bridge escrows of a manifest entry that are funded but not executed after the stuck threshold.',
+    'Number of swap and bridge escrows of a manifest entry that are funded, would run, and are not executed after the stuck threshold.',
   unit: '{escrow}',
   valueType: 'int',
   requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,

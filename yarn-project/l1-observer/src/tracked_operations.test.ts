@@ -13,7 +13,7 @@ import { SwapRoute, encodeSwapEscrowDeploy } from '@oxide/l1-contracts/swap_on_w
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { beforeAll, describe, expect, it } from '@jest/globals';
-import { type Address, type Hex, type PublicClient, getAddress, slice } from 'viem';
+import { type Address, BaseError, type Hex, type PublicClient, getAddress, slice } from 'viem';
 
 import type { ObserverNode } from './aztec_node.js';
 import type { Deadline } from './checks.js';
@@ -39,6 +39,8 @@ const FACTORY = '0x4444444444444444444444444444444444444444' as Address;
 const BRIDGE_FACTORY = '0x6666666666666666666666666666666666666666' as Address;
 const FOREIGN_FACTORY = '0x7777777777777777777777777777777777777777' as Address;
 const RECOVERY = `0x${'88'.repeat(32)}` as Hex;
+const REVERTS = '0xbad0' as Hex;
+const OUTAGE = '0xdead' as Hex;
 
 let broadcasterA: AztecAddress;
 
@@ -66,6 +68,8 @@ describe('updateTrackedOperations', () => {
       {
         label: 'v1',
         kind: 'swap',
+        target: FACTORY,
+        calldata: swapCall(1),
         recipient: swapEscrow,
         token: TOKEN,
         threshold: TIP.toString(),
@@ -78,6 +82,8 @@ describe('updateTrackedOperations', () => {
       {
         label: 'v1',
         kind: 'bridge',
+        target: BRIDGE_FACTORY,
+        calldata: bridgeCall(2),
         recipient: bridgeEscrow,
         token: TOKEN,
         threshold: TIP.toString(),
@@ -158,6 +164,31 @@ describe('updateTrackedOperations', () => {
       [ESCROW_B, NOW - 2_000],
       [ESCROW_C, NOW - 60],
       [ESCROW_D, NOW],
+    ]);
+  });
+
+  it('counts a stuck escrow only if it would run, and drops one that reverts after the row TTL', async () => {
+    const outage = new Error('rpc down');
+    const store = memoryStore({
+      rows: [
+        { ...row(ESCROW_A), calldata: REVERTS, fundedAt: NOW - 4_000 },
+        { ...row(ESCROW_B), calldata: REVERTS, fundedAt: NOW - CONFIG.rowTtlSeconds - 1 },
+        { ...row(ESCROW_C), calldata: OUTAGE, fundedAt: NOW - 4_000, simulation: 'runs' },
+      ],
+    });
+
+    const { value: stats, failures } = await run({
+      node: fakeNode({ logs: [], txs: {} }),
+      store,
+      balances: { [ESCROW_A]: 100n, [ESCROW_B]: 100n, [ESCROW_C]: 100n },
+      outage,
+    });
+
+    expect(failures).toEqual([{ label: 'v1', error: outage }]);
+    expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000 });
+    expect(store.state.rows.map(r => [r.recipient, r.simulation])).toEqual([
+      [ESCROW_A, '0x12345678'],
+      [ESCROW_C, 'runs'],
     ]);
   });
 
@@ -245,6 +276,7 @@ async function run(args: {
   balances: Record<string, bigint | Error>;
   config?: typeof CONFIG;
   deadline?: Deadline;
+  outage?: Error;
 }) {
   const manifestEntry = entry({
     l2Broadcaster: broadcasterA.toString(),
@@ -252,7 +284,7 @@ async function run(args: {
     cctpBridgeEscrowFactory: BRIDGE_FACTORY,
   });
   const result = await updateTrackedOperations({
-    client: fakeClient(args.balances) as unknown as PublicClient,
+    client: fakeClient(args.balances, args.outage) as unknown as PublicClient,
     manifest: manifestOf([manifestEntry]),
     nodes: new Map([['v1', args.node]]),
     store: args.store,
@@ -328,6 +360,8 @@ function row(recipient: Address, kind: TrackedOperationRow['kind'] = 'swap'): Tr
   return {
     label: 'v1',
     kind,
+    target: FACTORY,
+    calldata: '0x',
     recipient,
     token: TOKEN,
     threshold: TIP.toString(),
@@ -348,8 +382,15 @@ function fakeNode(args: { logs: FakeLog[]; txs: Record<string, FakeTx> }) {
   return node as typeof node & ObserverNode;
 }
 
-function fakeClient(balances: Record<string, bigint | Error>) {
+function fakeClient(balances: Record<string, bigint | Error>, outage?: Error) {
   return {
+    call: ({ data }: { data: Hex }) => {
+      if (data === OUTAGE) {
+        return Promise.reject(outage);
+      }
+      const revert = new BaseError('reverted', { cause: Object.assign(new Error('revert'), { data: '0x12345678' }) });
+      return data === REVERTS ? Promise.reject(revert) : Promise.resolve({ data: '0x' });
+    },
     multicall: (call: { contracts: { args: readonly unknown[] }[]; multicallAddress: Address }) => {
       expect(call.multicallAddress).toBe(MULTICALL3_ADDRESS);
       return Promise.resolve(

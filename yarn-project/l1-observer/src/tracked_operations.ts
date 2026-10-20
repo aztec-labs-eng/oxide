@@ -8,7 +8,16 @@ import {
 } from '@oxide/l1-contracts/l1_operation_kind.js';
 import { type BroadcastL1Operation, L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import { type Address, type PublicClient, decodeFunctionData, erc20Abi, getAddress } from 'viem';
+import {
+  type Address,
+  BaseError,
+  ExecutionRevertedError,
+  type Hex,
+  type PublicClient,
+  decodeFunctionData,
+  erc20Abi,
+  getAddress,
+} from 'viem';
 
 import type { NodesByLabel } from './aztec_node.js';
 import {
@@ -47,6 +56,8 @@ export interface SwapEscrowStats {
 export type SwapEscrowStatsByLabel = Map<string, SwapEscrowStats>;
 
 interface Watch {
+  target: Address;
+  calldata: Hex;
   recipient: Address;
   token: Address;
   threshold: bigint;
@@ -62,6 +73,10 @@ type EscrowFactoryField =
 interface SettleContext extends TrackedOperationCheckConfig {
   nowSeconds: number;
 }
+
+const RUNS = 'runs';
+
+const SIMULATION_SENDER = '0x000000000000000000000000000000000000dEaD';
 
 const ESCROW_FACTORY_ABI = [...SWAP_ESCROW_FACTORY_ABIS, ...BRIDGE_ESCROW_FACTORY_ABIS].flatMap(abi =>
   abi.filter(item => item.type === 'function' && item.name === 'deployAndExecute'),
@@ -134,6 +149,8 @@ function track(scan: Scan, scanned: ScannedOperation): void {
   addRow(scan.state, {
     label: entry.label,
     kind,
+    target: watch.target,
+    calldata: watch.calldata,
     recipient: watch.recipient,
     token: watch.token,
     threshold: watch.threshold.toString(),
@@ -165,6 +182,8 @@ function escrowWatch(operation: BroadcastL1Operation, factories: EscrowFactoryFi
     return undefined;
   }
   return {
+    target: factory,
+    calldata: calldataOf(operation),
     recipient,
     token: getAddress(condition.token.toString()),
     threshold,
@@ -179,15 +198,16 @@ function predictsEscrow(operation: BroadcastL1Operation, factory: Address, recip
 
 function relayerTipOf(operation: BroadcastL1Operation): bigint | undefined {
   try {
-    const { args } = decodeFunctionData({
-      abi: ESCROW_FACTORY_ABI,
-      data: `0x${operation.calldata.toString('hex')}`,
-    });
+    const { args } = decodeFunctionData({ abi: ESCROW_FACTORY_ABI, data: calldataOf(operation) });
     const tip = (args?.[0] as { relayerTip?: unknown } | undefined)?.relayerTip;
     return typeof tip === 'bigint' ? tip : undefined;
   } catch {
     return undefined;
   }
+}
+
+function calldataOf(operation: BroadcastL1Operation): Hex {
+  return `0x${operation.calldata.toString('hex')}`;
 }
 
 function addRow(state: TrackedOperationState, row: TrackedOperationRow): void {
@@ -221,7 +241,70 @@ async function settleRows(
     delete row.failingSince;
     return keepRow(row, balance.result, context);
   });
+  failures.push(...(await simulateStuck(client, state.rows, context)));
+  state.rows = state.rows.filter(row => !reverts(row) || !expired(row, row.fundedAt ?? row.firstSeen, context));
   return failures;
+}
+
+async function simulateStuck(
+  client: PublicClient,
+  rows: TrackedOperationRow[],
+  context: SettleContext,
+): Promise<LabelFailure[]> {
+  const stuck = rows.filter(row => isStuck(row, context));
+  const results = await Promise.allSettled(stuck.map(row => simulate(client, row)));
+  return stuck.flatMap((row, index) => {
+    const result = results[index];
+    if (result.status === 'rejected') {
+      return [labelFailure(row.label, result.reason)];
+    }
+    noteSimulation(row, result.value);
+    return [];
+  });
+}
+
+async function simulate(client: PublicClient, row: TrackedOperationRow): Promise<string> {
+  try {
+    await client.call({ account: SIMULATION_SENDER, to: row.target, data: row.calldata });
+    return RUNS;
+  } catch (error) {
+    const reverted = error instanceof BaseError ? error.walk(isRevert) : null;
+    if (reverted === null) {
+      throw error;
+    }
+    return revertName((reverted as { data?: unknown }).data);
+  }
+}
+
+function isRevert(error: unknown): boolean {
+  return error instanceof ExecutionRevertedError || typeof (error as { data?: unknown }).data === 'string';
+}
+
+function revertName(data: unknown): string {
+  return typeof data === 'string' ? data.slice(0, 10) : 'execution reverted';
+}
+
+function noteSimulation(row: TrackedOperationRow, simulation: string): void {
+  if (simulation !== RUNS && simulation !== row.simulation) {
+    log.warn(
+      `${row.kind} operation for ${row.recipient} of ${row.label} reverts with ${simulation}; it does not count`,
+      {
+        event: 'tracked_operation_reverts',
+        recipient: row.recipient,
+        revert: simulation,
+        l2TxHash: row.l2TxHash,
+      },
+    );
+  }
+  row.simulation = simulation;
+}
+
+function isStuck(row: TrackedOperationRow, context: SettleContext): boolean {
+  return row.fundedAt !== undefined && context.nowSeconds - row.fundedAt > context.stuckAfterSeconds;
+}
+
+function reverts(row: TrackedOperationRow): boolean {
+  return row.simulation !== undefined && row.simulation !== RUNS;
 }
 
 function keepRow(row: TrackedOperationRow, balance: bigint, context: SettleContext): boolean {
@@ -253,7 +336,7 @@ function summarize(
   const stats: SwapEscrowStatsByLabel = new Map();
   for (const label of labels) {
     const ages = state.rows
-      .filter(row => row.label === label && SWAP_ESCROW_KINDS.includes(row.kind))
+      .filter(row => row.label === label && SWAP_ESCROW_KINDS.includes(row.kind) && row.simulation === RUNS)
       .flatMap(row => (row.fundedAt === undefined ? [] : [Math.max(args.nowSeconds - row.fundedAt, 0)]))
       .filter(age => age > args.config.stuckAfterSeconds);
     stats.set(label, {

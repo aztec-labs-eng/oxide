@@ -28,6 +28,8 @@ describe('S3TrackedOperationStore', () => {
         {
           label: 'v1',
           kind: 'bridge',
+          target: '0x3' as Address,
+          calldata: '0x04',
           recipient: '0x1' as Address,
           token: '0x2' as Address,
           threshold: '7',

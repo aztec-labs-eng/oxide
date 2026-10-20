@@ -1,5 +1,5 @@
 import type { S3Client } from '@aws-sdk/client-s3';
-import type { Address } from 'viem';
+import type { Address, Hex } from 'viem';
 
 import { type RowState, type S3Location, S3StateStore, type StateStore, parseRowState } from './s3_state_store.js';
 
@@ -10,6 +10,8 @@ export type TrackedKind = 'swap' | 'bridge';
 export interface TrackedOperationRow {
   label: string;
   kind: TrackedKind;
+  target: Address;
+  calldata: Hex;
   recipient: Address;
   token: Address;
   threshold: string;
@@ -19,6 +21,7 @@ export interface TrackedOperationRow {
   firstSeen: number;
   fundedAt?: number;
   failingSince?: number;
+  simulation?: string;
 }
 
 export type TrackedOperationState = RowState<TrackedOperationRow, typeof STATE_SCHEMA_VERSION>;
