@@ -15,6 +15,12 @@ import { type ClaimFpcFeeCap, type L2FeesByLabel, readL2Fees } from './l2_fees.j
 import { type L2TipAgesByLabel, readL2Tips } from './l2_tips.js';
 import { S3SipaSweepStore } from './sipa_sweep_store.js';
 import { type SipaSweepCheckConfig, type SipaSweepStatsByLabel, updateSipaSweeps } from './sipa_sweeps.js';
+import { S3TrackedOperationStore } from './tracked_operation_store.js';
+import {
+  type SwapEscrowStatsByLabel,
+  type TrackedOperationCheckConfig,
+  updateTrackedOperations,
+} from './tracked_operations.js';
 import {
   type UnclaimedWithdrawalsByLabel,
   type WithdrawalCheckConfig,
@@ -68,6 +74,7 @@ export interface L2Checks {
   tips: CheckOutcome<L2TipAgesByLabel>;
   withdrawals: CheckOutcome<UnclaimedWithdrawalsByLabel>;
   sipaSweeps: CheckOutcome<SipaSweepStatsByLabel>;
+  swapEscrows: CheckOutcome<SwapEscrowStatsByLabel>;
   fees: CheckOutcome<L2FeesByLabel>;
 }
 
@@ -80,7 +87,7 @@ async function runL2Checks(args: {
   const nowSeconds = Math.floor(Date.now() / 1000);
   const nodes = await runNodesCheck(manifest, env);
   const connected = nodes.value ?? new Map();
-  const [tips, withdrawals, sipaSweeps, fees] = await Promise.all([
+  const [tips, withdrawals, sipaSweeps, swapEscrows, fees] = await Promise.all([
     runCheck('l2_tips', () => readL2Tips(connected, nowSeconds), CHECK_TIMEOUT_MS),
     runCheck(
       'withdrawals',
@@ -100,9 +107,10 @@ async function runL2Checks(args: {
         }),
       CHECK_TIMEOUT_MS,
     ),
+    runSwapEscrowCheck({ client, manifest, nodes: connected, env, nowSeconds }),
     runCheck('l2_fees', () => readL2Fees({ nodes: connected, claimFpc: claimFpcFeeCap(env) }), CHECK_TIMEOUT_MS),
   ]);
-  return { nodes, tips, withdrawals, sipaSweeps, fees };
+  return { nodes, tips, withdrawals, sipaSweeps, swapEscrows, fees };
 }
 
 function claimFpcFeeCap(env: NodeJS.ProcessEnv): ClaimFpcFeeCap | undefined {
@@ -141,6 +149,40 @@ function sipaStateLocation(env: NodeJS.ProcessEnv): { bucket: string; key: strin
   return {
     bucket: requiredEnv(env, 'OXIDE_L1_OBSERVER_SIPA_STATE_BUCKET'),
     key: env.OXIDE_L1_OBSERVER_SIPA_STATE_KEY?.trim() || 'l1-observer/sipa-sweeps.json',
+  };
+}
+
+function runSwapEscrowCheck(args: {
+  client: PublicClient;
+  manifest: DeploymentManifest;
+  nodes: NodesByLabel;
+  env: NodeJS.ProcessEnv;
+  nowSeconds: number;
+}): Promise<CheckOutcome<SwapEscrowStatsByLabel>> {
+  const { env, ...rest } = args;
+  return runCheck(
+    'swap_escrows',
+    () =>
+      updateTrackedOperations({
+        ...rest,
+        store: new S3TrackedOperationStore(trackedOperationStateLocation(env), s3),
+        config: trackedOperationConfig(env),
+      }),
+    CHECK_TIMEOUT_MS,
+  );
+}
+
+function trackedOperationConfig(env: NodeJS.ProcessEnv): TrackedOperationCheckConfig {
+  return {
+    stuckAfterSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_SWAP_ESCROW_STUCK_AFTER_SECONDS', 1_800),
+    rowTtlSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_TRACKED_OPERATION_ROW_TTL_SECONDS', 1_209_600),
+  };
+}
+
+function trackedOperationStateLocation(env: NodeJS.ProcessEnv): { bucket: string; key: string } {
+  return {
+    bucket: requiredEnv(env, 'OXIDE_L1_OBSERVER_SIPA_STATE_BUCKET'),
+    key: env.OXIDE_L1_OBSERVER_TRACKED_OPERATION_STATE_KEY?.trim() || 'l1-observer/tracked-operations.json',
   };
 }
 
@@ -269,6 +311,8 @@ function recordL2Metrics(meter: Meter, l2: L2Checks): void {
   recordWithdrawalMetrics(meter, l2);
   recordL2FeeMetrics(meter, l2);
   recordSipaSweepMetrics(meter, l2);
+  recordSwapEscrowMetrics(meter, l2);
+  recordCheckFailures(meter, l2);
 }
 
 function recordWithdrawalMetrics(meter: Meter, l2: L2Checks): void {
@@ -347,8 +391,20 @@ function recordSipaSweepMetrics(meter: Meter, l2: L2Checks): void {
       .createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_UNSWEPT_OLDEST_AGE)
       .record(sweeps.oldestUnsweptAgeSeconds, labelAttributes(label));
   }
+}
+
+function recordSwapEscrowMetrics(meter: Meter, l2: L2Checks): void {
+  for (const [label, escrows] of l2.swapEscrows.value ?? []) {
+    meter.createGauge(Metrics.L1_OBSERVER_SWAP_ESCROW_UNEXECUTED).record(escrows.unexecuted, labelAttributes(label));
+    meter
+      .createGauge(Metrics.L1_OBSERVER_SWAP_ESCROW_UNEXECUTED_OLDEST_AGE)
+      .record(escrows.oldestUnexecutedAgeSeconds, labelAttributes(label));
+  }
+}
+
+function recordCheckFailures(meter: Meter, l2: L2Checks): void {
   const failed = meter.createCounter(Metrics.L1_OBSERVER_CHECK_FAILED);
-  for (const outcome of [l2.nodes, l2.tips, l2.withdrawals, l2.sipaSweeps, l2.fees]) {
+  for (const outcome of [l2.nodes, l2.tips, l2.withdrawals, l2.sipaSweeps, l2.swapEscrows, l2.fees]) {
     if (outcome.failed) {
       failed.add(1, { [Attributes.L1_OBSERVER_CHECK_NAME.name]: outcome.name });
     }

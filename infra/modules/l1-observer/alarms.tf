@@ -29,6 +29,7 @@ locals {
     check_failed       = "SELECT SUM(\"oxide.l1_observer.check.failed\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_check}) ${local.observer_where}"
     claimable          = "SELECT MAX(\"oxide.l1_observer.withdrawal.claimable_unclaimed\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     unswept            = "SELECT MAX(\"oxide.l1_observer.sipa_sweep.unswept\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
+    unexecuted_escrows = "SELECT MAX(\"oxide.l1_observer.swap_escrow.unexecuted\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     fee_headroom       = "SELECT MIN(\"oxide.l1_observer.claim_fpc.fee_headroom\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
   }
 
@@ -306,6 +307,27 @@ resource "aws_cloudwatch_metric_alarm" "sipa_sweeps_unswept" {
   metric_query {
     id          = "unswept"
     expression  = local.observer_alarm_mi.unswept
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "swap_escrows_unexecuted" {
+  alarm_name        = "oxide-l1-observer-swap-escrows-unexecuted-${var.deployment_env_name}"
+  alarm_description = "A withdrawal escrow is funded but its swap or bridge did not run. First check: is the fisherman deferring swap operations for gas_price_above_max or unprofitable? If yes, the cause is L1 gas."
+
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  evaluation_periods  = 1
+  treat_missing_data  = "ignore"
+
+  metric_query {
+    id          = "unexecuted"
+    expression  = local.observer_alarm_mi.unexecuted_escrows
     period      = 300
     return_data = true
   }
