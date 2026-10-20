@@ -60,8 +60,8 @@ describe('updateEventStats', () => {
       events: {
         Deposit: [{ args: { amount: 10n } }, { args: { amount: 20n } }],
         WithdrawalOrRefund: [
-          { args: { flow: 0, executionAmount: 5n } },
-          { args: { flow: 0, executionAmount: 6n } },
+          { args: { flow: 0, nullifier: '0x05', executionAmount: 5n } },
+          { args: { flow: 0, nullifier: '0x06', executionAmount: 6n } },
           { args: { flow: 2, executionAmount: 7n } },
         ],
         TipReleased: [{ args: { amount: 2n } }],
@@ -93,6 +93,10 @@ describe('updateEventStats', () => {
       tokenVolumes: {},
       escrowBalances: { [PORTAL]: 0n, [PORTAL_B]: 0n },
       escrowUnexplained: [],
+      claimedWithdrawals: [
+        { portal: PORTAL, id: '0x05' },
+        { portal: PORTAL, id: '0x06' },
+      ],
     });
     expect(client.logRequests).toEqual([
       {
@@ -235,6 +239,32 @@ describe('updateEventStats', () => {
     expect(client.balanceReads).toEqual([{ portal: PORTAL, blockNumber: 105n }]);
   });
 
+  it('counts the FPC funding cuts of a portal that has an FPC funder', async () => {
+    const funder = '0x00000000000000000000000000000000000000f1' as Address;
+    const client = new FakeEventClient({
+      finalizedBlock: 105n,
+      balances: { [PORTAL]: 112n },
+      fpc: { [PORTAL]: { FPC_FUNDER: funder, FPC_FUNDING_CUT: 1n } },
+      eventsByAddress: {
+        [PORTAL]: {
+          Deposit: [{ args: { amount: 20n } }],
+          WithdrawalOrRefund: [{ args: { flow: 0, nullifier: '0x01', executionAmount: 7n } }],
+        },
+        [TOKEN]: { Transfer: [{ args: { from: PORTAL, value: 1n } }, { args: { from: PORTAL, value: 1n } }] },
+      },
+    });
+    const store = new FakeEventStore({ ...emptyState(), lastFinalizedBlock: 100n, escrowBalances: { [PORTAL]: 100n } });
+
+    const result = await updateEventStats({
+      client: client as unknown as PublicClient,
+      manifest: singleEntryManifest(),
+      store,
+    });
+
+    expect(result.escrowUnexplained).toEqual([{ label: 'v1', token: TOKEN, amount: 0n }]);
+    expect(result.claimedWithdrawals).toEqual([{ portal: PORTAL, id: '0x01' }]);
+  });
+
   it('reports an escrow drop that no event explains', async () => {
     const client = new FakeEventClient({
       finalizedBlock: 105n,
@@ -367,9 +397,11 @@ class FakeEventClient {
 
   private readonly eventsByAddress: Record<string, Record<string, Array<{ args: Record<string, unknown> }>>>;
   private readonly balances: Record<string, bigint>;
+  private readonly fpc: Record<string, { FPC_FUNDER: Address; FPC_FUNDING_CUT: bigint }>;
   readonly balanceReads: Array<{ portal: Address; blockNumber: bigint }> = [];
   constructor(options: {
     balances?: Record<string, bigint>;
+    fpc?: Record<string, { FPC_FUNDER: Address; FPC_FUNDING_CUT: bigint }>;
     finalizedBlock?: bigint;
     controllers?: Record<Address, Address>;
     errorEvent?: string;
@@ -382,6 +414,7 @@ class FakeEventClient {
     this.eventsByAddress = options.eventsByAddress ?? {};
     this.finalizedBlock = options.finalizedBlock;
     this.balances = options.balances ?? {};
+    this.fpc = options.fpc ?? {};
   }
 
   getBlock(): Promise<{ number?: bigint }> {
@@ -397,6 +430,10 @@ class FakeEventClient {
     if (args.functionName === 'balanceOf') {
       this.balanceReads.push({ portal: args.args![0], blockNumber: args.blockNumber });
       return Promise.resolve(this.balances[args.args![0]] ?? 0n);
+    }
+    if (args.functionName === 'FPC_FUNDER' || args.functionName === 'FPC_FUNDING_CUT') {
+      const fpc = this.fpc[args.address];
+      return fpc ? Promise.resolve(fpc[args.functionName]) : Promise.reject(new Error('execution reverted'));
     }
     this.controllerReads.push(args.address);
     return Promise.resolve(this.controllers[args.address] ?? ZERO_ADDRESS);
@@ -438,6 +475,7 @@ function emptyState(): L1EventStats {
     tokenVolumes: {},
     escrowBalances: {},
     escrowUnexplained: [],
+    claimedWithdrawals: [],
   };
 }
 

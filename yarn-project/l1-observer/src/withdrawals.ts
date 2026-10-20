@@ -10,12 +10,13 @@ import {
 } from '@oxide/oxide-lib/da_extractors.js';
 import { computeWithdrawalId } from '@oxide/oxide-lib/hash.js';
 
-import type { Address, Hex, PublicClient } from 'viem';
+import { type Address, type Hex, type PublicClient, getAddress } from 'viem';
 
 import { type NodesByLabel, type ObserverNode, readBlock } from './aztec_node.js';
 import { readClaimableUnclaimed } from './checkpoint_proofs.js';
 import { type CheckResult, type LabelFailure, labelFailure, settleLabels } from './checks.js';
 import type { Deployment, DeploymentManifest } from './deployment_manifest.js';
+import type { ClaimedWithdrawal } from './l1_events.js';
 import { multicallInChunks, resultOf } from './multicall.js';
 
 const log = createLogger('oxide:l1-observer:withdrawals');
@@ -34,6 +35,7 @@ export interface UnclaimedWithdrawals {
   unclaimed: WithdrawalBacklog;
   claimableUnclaimed?: WithdrawalBacklog;
   unproven: WithdrawalBacklog;
+  initiated: Set<string>;
 }
 
 export type UnclaimedWithdrawalsByLabel = Map<string, UnclaimedWithdrawals>;
@@ -95,6 +97,7 @@ function combine(entries: UnclaimedWithdrawals[]): UnclaimedWithdrawals {
     unclaimed: sum(entry => entry.unclaimed),
     claimableUnclaimed: claimable.includes(undefined) ? undefined : sum(entry => entry.claimableUnclaimed!),
     unproven: sum(entry => entry.unproven),
+    initiated: new Set(entries.flatMap(entry => [...entry.initiated])),
   };
 }
 
@@ -126,7 +129,24 @@ async function readEntry(
     unproven: backlog(
       initiated.filter(withdrawal => withdrawal.blockNumber > range.provenEnd).map(withdrawal => withdrawal.ageSeconds),
     ),
+    initiated: new Set(initiated.map(withdrawal => withdrawal.withdrawalId.toLowerCase())),
   };
+}
+
+export function countUnmatched(
+  manifest: DeploymentManifest,
+  claimed: ClaimedWithdrawal[],
+  withdrawals: UnclaimedWithdrawalsByLabel,
+): Map<string, number> {
+  const labels = new Map(manifest.deployments.map(deployment => [getAddress(deployment.portal), deployment.label]));
+  const counts = new Map([...withdrawals.keys()].map(label => [label, 0]));
+  for (const { portal, id } of claimed) {
+    const label = labels.get(portal) ?? '';
+    if (withdrawals.get(label)?.initiated.has(id.toLowerCase()) === false) {
+      counts.set(label, counts.get(label)! + 1);
+    }
+  }
+  return counts;
 }
 
 function backlog(ages: number[]): WithdrawalBacklog {

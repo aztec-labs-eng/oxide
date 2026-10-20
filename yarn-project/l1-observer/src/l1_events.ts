@@ -1,5 +1,5 @@
 import { GetParameterCommand, PutParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
-import { type Address, type PublicClient, erc20Abi, getAddress, parseAbi, parseAbiItem } from 'viem';
+import { type Address, type Hex, type PublicClient, erc20Abi, getAddress, parseAbi, parseAbiItem } from 'viem';
 
 import {
   type DeploymentManifest,
@@ -17,11 +17,16 @@ const REGISTRY_ABI = parseAbi(['function registrationController() view returns (
 const DEPOSIT_EVENT = parseAbiItem(
   'event Deposit(bytes32 indexed recipientCommitment, uint256 amount, bytes32 key, uint256 index)',
 );
-export const WITHDRAWAL_OR_REFUND_EVENT = parseAbiItem(
+const WITHDRAWAL_OR_REFUND_EVENT = parseAbiItem(
   'event WithdrawalOrRefund(uint8 indexed flow, bytes32 indexed nullifier, address indexed executor, uint256 executionAmount)',
 );
-export const WITHDRAWAL_FLOW = 0;
+const WITHDRAWAL_FLOW = 0;
 const TIP_RELEASED_EVENT = parseAbiItem('event TipReleased(address indexed to, uint256 amount)');
+const TRANSFER_EVENT = parseAbiItem('event Transfer(address indexed from, address indexed to, uint256 value)');
+const FPC_FUNDING_ABI = parseAbi([
+  'function FPC_FUNDER() view returns (address)',
+  'function FPC_FUNDING_CUT() view returns (uint256)',
+]);
 const CONTROLLER_UPDATED_EVENT = parseAbiItem(
   'event RegistrationControllerUpdated(address indexed oldController, address indexed newController)',
 );
@@ -42,6 +47,16 @@ export interface EscrowUnexplained {
   amount: bigint;
 }
 
+export interface ClaimedWithdrawal {
+  portal: Address;
+  id: Hex;
+}
+
+interface FpcFunding {
+  funder: Address;
+  cut: bigint;
+}
+
 export interface L1EventStats {
   lastFinalizedBlock?: bigint;
   depositCount: bigint;
@@ -58,6 +73,7 @@ export interface L1EventStats {
   tokenVolumes: Record<string, L1TokenEventVolumes>;
   escrowBalances: Record<string, bigint>;
   escrowUnexplained: EscrowUnexplained[];
+  claimedWithdrawals: ClaimedWithdrawal[];
 }
 
 export interface EventStateStore {
@@ -107,7 +123,8 @@ export async function updateEventStats(args: {
     return state;
   }
   const toBlock = min(state.lastFinalizedBlock + MAX_BLOCKS_PER_RUN, finalizedBlock);
-  const scan = { manifest: args.manifest, portalTokens: tokens, state };
+  const fpc = await readFpcFundings(args.client, [...tokens.keys()], toBlock);
+  const scan = { manifest: args.manifest, portalTokens: tokens, state, fpc };
   const { delta, flows } = await scanEventRange(args.client, {
     ...scan,
     range: { fromBlock: state.lastFinalizedBlock + 1n, toBlock },
@@ -133,22 +150,25 @@ async function initializeEventState(
   return initialized;
 }
 
+interface EventScan {
+  manifest: DeploymentManifest;
+  portalTokens: PortalTokens;
+  state: L1EventStats;
+  fpc: Map<Address, FpcFunding>;
+  range: BlockRange;
+}
+
 async function scanEventRange(
   client: PublicClient,
-  args: {
-    manifest: DeploymentManifest;
-    portalTokens: PortalTokens;
-    state: L1EventStats;
-    range: BlockRange;
-  },
+  args: EventScan,
 ): Promise<{ delta: L1EventStats; flows: Record<string, bigint> }> {
-  const { manifest, portalTokens, state, range } = args;
+  const { manifest, portalTokens, state, fpc, range } = args;
   const controllers = await updateRegistrationControllers(client, manifest, {
     existing: state.registrationControllers,
     range,
   });
   const [portal, registration] = await Promise.all([
-    scanPortalEventsByToken(client, { manifest, portalTokens, range }),
+    scanPortalEventsByToken(client, { manifest, portalTokens, fpc, range }),
     scanRegistrationEvents(client, controllers, range),
   ]);
   const delta = emptyEventState();
@@ -171,6 +191,7 @@ async function scanEventRange(
   }
   Object.assign(delta, registration);
   delta.registrationControllers = controllers;
+  delta.claimedWithdrawals = portal.flatMap(entry => entry.claimedWithdrawals);
   return { delta, flows: Object.assign({}, ...portal.map(entry => entry.escrowFlows)) };
 }
 
@@ -219,11 +240,20 @@ interface BlockRange {
   toBlock: bigint;
 }
 
-async function scanPortalEvents(client: PublicClient, portals: Address[], range: BlockRange) {
-  const [deposits, exits, tips] = await Promise.all([
+interface PortalScan {
+  token: Address;
+  portals: Address[];
+  fpc: Map<Address, FpcFunding>;
+  range: BlockRange;
+}
+
+async function scanPortalEvents(client: PublicClient, scan: PortalScan) {
+  const { portals, fpc, range } = scan;
+  const [deposits, exits, tips, fpcCuts] = await Promise.all([
     client.getLogs({ address: portals, event: DEPOSIT_EVENT, ...range, strict: true }),
     client.getLogs({ address: portals, event: WITHDRAWAL_OR_REFUND_EVENT, ...range, strict: true }),
     client.getLogs({ address: portals, event: TIP_RELEASED_EVENT, ...range, strict: true }),
+    readFpcCuts(client, scan),
   ]);
   const withdrawals = exits.filter(log => log.args.flow === WITHDRAWAL_FLOW);
   const refunds = exits.filter(log => log.args.flow !== WITHDRAWAL_FLOW);
@@ -231,11 +261,13 @@ async function scanPortalEvents(client: PublicClient, portals: Address[], range:
   const flow = (address: Address, amount: bigint) => {
     escrowFlows[getAddress(address)] = (escrowFlows[getAddress(address)] ?? 0n) + amount;
   };
-  deposits.forEach(log => flow(log.address, log.args.amount));
+  deposits.forEach(log => flow(log.address, log.args.amount + (fpc.get(getAddress(log.address))?.cut ?? 0n)));
   exits.forEach(log => flow(log.address, -log.args.executionAmount));
   tips.forEach(log => flow(log.address, -log.args.amount));
+  fpcCuts.forEach(log => flow(log.args.from, -log.args.value));
   return {
     escrowFlows,
+    claimedWithdrawals: withdrawals.map(log => ({ portal: getAddress(log.address), id: log.args.nullifier })),
     depositCount: BigInt(deposits.length),
     depositVolume: sum(deposits.map(log => log.args.amount)),
     withdrawalCount: BigInt(withdrawals.length),
@@ -245,6 +277,37 @@ async function scanPortalEvents(client: PublicClient, portals: Address[], range:
     tipReleasedCount: BigInt(tips.length),
     tipReleasedVolume: sum(tips.map(log => log.args.amount)),
   };
+}
+
+async function readFpcCuts(client: PublicClient, scan: PortalScan) {
+  const funded = scan.portals.flatMap(portal => {
+    const funding = scan.fpc.get(getAddress(portal));
+    return funding ? [{ from: portal, to: funding.funder }] : [];
+  });
+  const logs = await Promise.all(
+    funded.map(args =>
+      client.getLogs({ address: scan.token, event: TRANSFER_EVENT, args, ...scan.range, strict: true }),
+    ),
+  );
+  return logs.flat();
+}
+
+async function readFpcFundings(
+  client: PublicClient,
+  portals: Address[],
+  blockNumber: bigint,
+): Promise<Map<Address, FpcFunding>> {
+  const read = (address: Address) => {
+    const call = { address, abi: FPC_FUNDING_ABI, blockNumber } as const;
+    return Promise.all([
+      client.readContract({ ...call, functionName: 'FPC_FUNDER' }),
+      client.readContract({ ...call, functionName: 'FPC_FUNDING_CUT' }),
+    ]).then(
+      ([funder, cut]) => [[getAddress(address), { funder, cut }] as const],
+      () => [],
+    );
+  };
+  return new Map((await Promise.all(portals.map(read))).flat());
 }
 
 async function scanRegistrationEvents(client: PublicClient, controllers: Address[], range: BlockRange) {
@@ -335,6 +398,7 @@ function addDelta(state: L1EventStats, delta: L1EventStats, lastFinalizedBlock: 
     tokenVolumes: mergeTokenVolumes(state.tokenVolumes, delta.tokenVolumes),
     escrowBalances: delta.escrowBalances,
     escrowUnexplained: delta.escrowUnexplained,
+    claimedWithdrawals: delta.claimedWithdrawals,
   };
 }
 
@@ -359,6 +423,7 @@ export function parseEventState(value: string): L1EventStats {
     tokenVolumes: parsed.schemaVersion === 1 ? {} : stateTokenVolumes(parsed.tokenVolumes),
     escrowBalances: stateBalances(parsed.escrowBalances),
     escrowUnexplained: [],
+    claimedWithdrawals: [],
   };
 }
 
@@ -400,6 +465,7 @@ function emptyEventState(): L1EventStats {
     tokenVolumes: {},
     escrowBalances: {},
     escrowUnexplained: [],
+    claimedWithdrawals: [],
   };
 }
 
@@ -450,17 +516,21 @@ function scanPortalEventsByToken(
   args: {
     manifest: DeploymentManifest;
     portalTokens: PortalTokens;
+    fpc: Map<Address, FpcFunding>;
     range: BlockRange;
   },
 ) {
-  const { manifest, portalTokens, range } = args;
+  const { manifest, portalTokens, fpc, range } = args;
   const groups = new Map<Address, Address[]>();
   for (const deployment of manifest.deployments) {
     const token = portalToken(portalTokens, deployment.portal);
     groups.set(token, [...(groups.get(token) ?? []), deployment.portal]);
   }
   return Promise.all(
-    [...groups].map(async ([token, portals]) => ({ token, ...(await scanPortalEvents(client, portals, range)) })),
+    [...groups].map(async ([token, portals]) => ({
+      token,
+      ...(await scanPortalEvents(client, { token, portals, fpc, range })),
+    })),
   );
 }
 
