@@ -18,6 +18,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC1271} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 contract RegistrationController is IRegistrationController, IAccountMetadataController, EIP712 {
@@ -76,7 +77,7 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
   }
 
   function addBeneficiary(address beneficiary) external returns (uint256 beneficiaryId) {
-    require(msg.sender == NAME_REGISTRY.domainOwner(), Errors.RegistrationController__NotDomainOwner());
+    require(msg.sender == Ownable(address(NAME_REGISTRY)).owner(), Errors.RegistrationController__NotRegistryOwner());
     beneficiaryId = _addBeneficiary(beneficiary);
   }
 

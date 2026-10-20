@@ -31,6 +31,7 @@ import {
 import { type AdoptedAccountFactory, computeAccountFactoryPins } from '../resolver/account_factory_pins.js';
 import {
   contractAddress,
+  domainOwner as domainOwnerSetting,
   ethpvars,
   liveCall,
   liveCodeHash,
@@ -203,9 +204,13 @@ export async function prepareAccounts(args: string[]): Promise<void> {
   const owner = nameOwner(environment);
   const seed = readAccountsSeed(environment, id);
   const adoption = seed?.adoption;
-  // The pipeline signs name-claim approvals with the owner keystore. The owner can move the role later. Adopted
-  // contracts keep the domain owner that the earlier pipeline set.
-  const domainOwner = adoption?.domainOwner ?? owner;
+  // The domain owner signs name claims and registration terms with the DOMAIN_OWNER keystore. Adopted contracts keep
+  // the domain owner that the earlier pipeline set, so the environment must hold that key.
+  const domainOwner = domainOwnerSetting(environment);
+  requireValue(
+    !adoption || adoption.domainOwner === domainOwner.toLowerCase(),
+    `DOMAIN_OWNER is not the domain owner ${adoption?.domainOwner} of the adopted NameRegistry`,
+  );
   const current = readCurrent(store, accountsUnit, id);
   requireAnchor(accountsUnit, current, { owner, domainOwner } as AccountsBody, {});
   const chainId = environmentChain(environment).chainId;

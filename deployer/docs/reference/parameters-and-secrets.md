@@ -21,6 +21,7 @@ secret    oxide/<environment>/shared/<secret-name>
 | `L1_DEPLOYERS` | setting | you | L1 deployer addresses |
 | `PORTAL_OWNER` | setting | you | Portal owner address: the PortalFactory owner of every bridge factory, and the owner of the bridge periphery |
 | `NAME_OWNER` | setting | you, optional | Names owner; defaults to the Portal owner |
+| `DOMAIN_OWNER` | setting | you, optional | NameRegistry domain owner, which signs name claims and registration terms; defaults to the names owner |
 | `BRIDGE_CLAIM_FPC_CLASS_ID` | setting | you | Wallet team's ClaimFPC class ID |
 | `BRIDGE_MAX_SPEND_WEI` | setting | you | Spend cap for a bridge run, a bridge factory run or a feature run |
 | `NAME_MAX_SPEND_WEI` | setting | you | Spend cap for a name run |
@@ -34,6 +35,7 @@ secret    oxide/<environment>/shared/<secret-name>
 | `L2_DEPLOYER_SECRET` | secret | seeder | Deploys L2 tokens and broadcasters |
 | `PORTAL_OWNER_KEYSTORE` | secret | seeder | Portal owner keystore and password; deploys each Portal through the PortalFactory and signs the owner calls of a feature |
 | `NAME_OWNER_KEYSTORE` | secret | seeder, optional | Names owner keystore |
+| `DOMAIN_OWNER_KEYSTORE` | secret | seeder, optional | Domain owner keystore; signs the name claim of the names smoke test |
 | `BRIDGE_CLAIM_FPC_PASSWORD` | secret | seeder | ClaimFPC password |
 | `OPERATIONS_FUNDER_PRIVATE_KEY` | secret | seeder | Tops up unit keys |
 | `ALERTS_ONCALL_SNS_URL` | secret | you, optional | Grafana OnCall integration that receives the alerts topic |

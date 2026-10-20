@@ -45,6 +45,15 @@ export function nameOwner(environment: string): string {
   return stringField(resolve(environment, undefined, ['NAME_OWNER']).get('NAME_OWNER')!.value, 'NAME_OWNER', address);
 }
 
+// The NameRegistry's domain owner, which signs name claims and registration terms. It defaults to the name owner.
+export function domainOwner(environment: string): string {
+  return stringField(
+    resolve(environment, undefined, ['DOMAIN_OWNER']).get('DOMAIN_OWNER')!.value,
+    'DOMAIN_OWNER',
+    address,
+  );
+}
+
 export type ReleaseOutput = { chainId: number; genesisHash: string; addresses: Record<string, string> };
 
 // The addresses an Etherplan project's state records, checked against the live chain.

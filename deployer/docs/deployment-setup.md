@@ -184,7 +184,7 @@ An environment can already have accounts contracts that an earlier pipeline depl
 {
   "adopt": {
     "source": "<where the contracts come from>",
-    "domainOwner": "0x…",                         // the NameRegistry's current domain owner
+    "domainOwner": "0x…",                         // the NameRegistry's current domain owner, equal to DOMAIN_OWNER
     "nameRegistry": { "address": "0x…", "codeHash": "0x…" },
     "accountMetadataRegistry": { "address": "0x…", "codeHash": "0x…" },
     "accountFactory": { "address": "0x…", "codeHash": "0x…" },
@@ -197,7 +197,7 @@ An environment can already have accounts contracts that an earlier pipeline depl
 }
 ```
 
-The accounts stage then deploys nothing. Etherplan verifies each contract at its address against this build, without the metadata tail of the build that deployed it, and the code hashes pin the exact code. The accounts receipt records the seed. The NameRegistry owner must be the environment's `NAME_OWNER`, so import its key into `NAME_OWNER_KEYSTORE` first.
+The accounts stage then deploys nothing. Etherplan verifies each contract at its address against this build, without the metadata tail of the build that deployed it, and the code hashes pin the exact code. The accounts receipt records the seed. The NameRegistry owner must be the environment's `NAME_OWNER`, and its domain owner must be the environment's `DOMAIN_OWNER`. Before the run, import the two keys into `NAME_OWNER_KEYSTORE` and `DOMAIN_OWNER_KEYSTORE`, and set the two addresses.
 
 The first name-core on these accounts takes over the NameRegistry from the `legacyNameCore` contracts. From then on, the earlier pipeline's controller cannot register names or write user records.
 

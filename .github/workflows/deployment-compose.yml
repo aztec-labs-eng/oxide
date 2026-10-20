@@ -269,10 +269,15 @@ jobs:
           corepack yarn deploy build_l1_name_registration_contracts
           corepack yarn deploy build_l1_resolver_contracts
           source deployer/bash/shared/load_deploy_env.sh ETH_RPC_URL=L1_RPC_URL AZTEC_NODE_API_KEY \
-            OWNER_KEYSTORE_JSON=NAME_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=NAME_OWNER_KEYSTORE_PASSWORD
+            OWNER_KEYSTORE_JSON=NAME_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=NAME_OWNER_KEYSTORE_PASSWORD \
+            DOMAIN_OWNER_KEYSTORE_JSON DOMAIN_OWNER_KEYSTORE_PASSWORD
           OWNER_PRIVATE_KEY=$(bash deployer/bash/shared/decrypt_keystore.sh)
           echo "::add-mask::$OWNER_PRIVATE_KEY"
           export OWNER_PRIVATE_KEY
+          DOMAIN_OWNER_PRIVATE_KEY=$(OWNER_KEYSTORE_JSON=$DOMAIN_OWNER_KEYSTORE_JSON \
+            OWNER_KEYSTORE_PASSWORD=$DOMAIN_OWNER_KEYSTORE_PASSWORD bash deployer/bash/shared/decrypt_keystore.sh)
+          echo "::add-mask::$DOMAIN_OWNER_PRIVATE_KEY"
+          export DOMAIN_OWNER_PRIVATE_KEY
           refs="$RUNNER_TEMP/compose/refs"
           relayer=()
           if jq -e '.ref' "$RUNNER_TEMP/compose/out/serving-relayer.json" > "$refs/serving-relayer.json"; then

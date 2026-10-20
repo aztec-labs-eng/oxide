@@ -103,7 +103,7 @@ contract RegistrationControllerTest is RegistrationTestBase {
 
   function test_addBeneficiaryAssignsSequentialIds() external {
     address funder2 = makeAddr("funder2");
-    vm.prank(regDomainOwner);
+    vm.prank(OWNER);
     uint256 id = registrationController.addBeneficiary(funder2);
     assertEq(id, 1);
     assertEq(registrationController.beneficiaries(1), funder2);
@@ -112,7 +112,7 @@ contract RegistrationControllerTest is RegistrationTestBase {
   }
 
   function test_addBeneficiaryRejectsZeroAddress() external {
-    vm.prank(regDomainOwner);
+    vm.prank(OWNER);
     vm.expectRevert(Errors.RegistrationController__ZeroBeneficiary.selector);
     registrationController.addBeneficiary(address(0));
   }
@@ -140,7 +140,7 @@ contract RegistrationControllerTest is RegistrationTestBase {
 
   function test_feeRoutesToAllowlistedBeneficiary() external {
     address funder2 = makeAddr("funder2");
-    vm.prank(regDomainOwner);
+    vm.prank(OWNER);
     registrationController.addBeneficiary(funder2);
 
     bytes memory registrationData = _registrationDataFull(

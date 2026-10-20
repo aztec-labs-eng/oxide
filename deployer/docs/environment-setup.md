@@ -174,6 +174,7 @@ corepack yarn deploy seed_aws_params <environment> --secrets-only
 #   BRIDGE_CLAIM_FPC_PASSWORD
 # Skipped:
 #   NAME_OWNER_KEYSTORE             uses the Portal owner keystore unless supplied
+#   DOMAIN_OWNER_KEYSTORE           uses the names owner keystore unless supplied
 ```
 
 Then the settings, using the addresses printed above:
@@ -196,6 +197,10 @@ Optional settings:
 # A separate names owner (defaults to the Portal owner):
 corepack yarn deploy seed_aws_params <environment> --secrets-only --rotate NAME_OWNER_KEYSTORE
 NAME_OWNER=<printed-address> corepack yarn deploy seed_aws_params <environment> --vars-only
+
+# A separate domain owner, which signs name claims and registration terms (defaults to the names owner):
+corepack yarn deploy seed_aws_params <environment> --secrets-only --rotate DOMAIN_OWNER_KEYSTORE
+DOMAIN_OWNER=<printed-address> corepack yarn deploy seed_aws_params <environment> --vars-only
 
 # A different Aztec node for one L2 (defaults to AZTEC_NODE_URL):
 aws ssm put-parameter --type String \
