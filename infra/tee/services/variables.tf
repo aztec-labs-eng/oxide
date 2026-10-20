@@ -116,7 +116,7 @@ variable "router_view_ms" {
   }
 }
 variable "registrar_desired_count" {
-  description = "Registrar tasks: 0 before the fleet has hosts, 1 when the fleet is in service. The fleet alarms exist only at 1."
+  description = "Registrar tasks: 0 before the fleet has hosts, 1 when it is in service. The fleet alarms exist only at 1."
   type        = number
   default     = 0
   validation {

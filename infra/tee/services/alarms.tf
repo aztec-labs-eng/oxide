@@ -1,14 +1,7 @@
 locals {
-  registrar_dimensions = {
-    "service.name"                = "oxide-tee-registrar"
-    "deployment.environment.name" = var.environment
-    "oxide.tee.fleet_id"          = var.fleet_id
-  }
-  router_dimensions = {
-    "service.name"                = "oxide-tee-router"
-    "deployment.environment.name" = var.environment
-    "oxide.tee.fleet_id"          = var.fleet_id
-  }
+  fleet_dimensions     = { "deployment.environment.name" = var.environment, "oxide.tee.fleet_id" = var.fleet_id }
+  registrar_dimensions = merge(local.fleet_dimensions, { "service.name" = "oxide-tee-registrar" })
+  router_dimensions    = merge(local.fleet_dimensions, { "service.name" = "oxide-tee-router" })
 }
 
 resource "aws_cloudwatch_metric_alarm" "stuck_jobs" {
