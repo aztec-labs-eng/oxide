@@ -7,11 +7,13 @@ import {IERC4626} from "@oz/interfaces/IERC4626.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {EscrowBase} from "@periphery/EscrowBase.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
+import {FixedRatePriceOracle} from "@periphery/experiments/stake/FixedRatePriceOracle.sol";
 import {FixedRateSwapper} from "@periphery/experiments/stake/FixedRateSwapper.sol";
 import {StakeErrors} from "@periphery/experiments/stake/StakeErrors.sol";
 import {StakeEscrow} from "@periphery/experiments/stake/StakeEscrow.sol";
 import {StakeEscrowFactory} from "@periphery/experiments/stake/StakeEscrowFactory.sol";
 import {StakeRoute} from "@periphery/experiments/stake/StakeTypes.sol";
+import {IStakePriceOracle} from "@periphery/experiments/stake/interfaces/IStakePriceOracle.sol";
 import {IStakeSwapper} from "@periphery/experiments/stake/interfaces/IStakeSwapper.sol";
 import {EscrowRecoveryTestBase} from "@test/periphery/EscrowRecoveryTestBase.sol";
 import {MockDaiPortal} from "@test/periphery/experiments/stake/mocks/MockDaiPortal.sol";
@@ -32,6 +34,7 @@ contract StakeEscrowTest is EscrowRecoveryTestBase {
   FixedRateSwapper internal buySwapper;
   FixedRateSwapper internal sellSwapper;
   MockDaiPortal internal portal;
+  FixedRatePriceOracle internal oracle;
   StakeEscrowFactory internal factory;
 
   address internal relayer = makeAddr("relayer");
@@ -46,6 +49,7 @@ contract StakeEscrowTest is EscrowRecoveryTestBase {
     buySwapper = new FixedRateSwapper(IERC20(address(dai)), IERC20(address(aztec)), BUY_RATE, address(this));
     sellSwapper = new FixedRateSwapper(IERC20(address(aztec)), IERC20(address(dai)), SELL_RATE, address(this));
     portal = new MockDaiPortal(IERC20(address(dai)));
+    oracle = new FixedRatePriceOracle(SELL_RATE, 3000e18, address(this));
     aztec.mint(address(buySwapper), 1_000_000_000e18);
     dai.mint(address(sellSwapper), 1_000_000_000e18);
 
@@ -245,7 +249,11 @@ contract StakeEscrowTest is EscrowRecoveryTestBase {
       vault: IERC4626(address(vault)),
       buySwapper: IStakeSwapper(address(buySwapper)),
       sellSwapper: IStakeSwapper(address(sellSwapper)),
-      daiPortal: IOxidePortal(address(portal))
+      daiPortal: IOxidePortal(address(portal)),
+      priceOracle: IStakePriceOracle(address(oracle)),
+      finishGas: 500_000,
+      finishTipMarginBps: 2000,
+      finishMaxSlippageBps: 200
     });
   }
 

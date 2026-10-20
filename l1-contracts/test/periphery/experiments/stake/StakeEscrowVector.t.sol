@@ -10,6 +10,7 @@ import {FixedRateSwapper} from "@periphery/experiments/stake/FixedRateSwapper.so
 import {StakeEscrow} from "@periphery/experiments/stake/StakeEscrow.sol";
 import {StakeEscrowFactory} from "@periphery/experiments/stake/StakeEscrowFactory.sol";
 import {StakeRoute} from "@periphery/experiments/stake/StakeTypes.sol";
+import {IStakePriceOracle} from "@periphery/experiments/stake/interfaces/IStakePriceOracle.sol";
 import {IStakeSwapper} from "@periphery/experiments/stake/interfaces/IStakeSwapper.sol";
 import {MockDaiPortal} from "@test/periphery/experiments/stake/mocks/MockDaiPortal.sol";
 import {MockStakeVault} from "@test/periphery/experiments/stake/mocks/MockStakeVault.sol";
@@ -28,7 +29,11 @@ contract StakeEscrowVectorTest is Test {
         vault: IERC4626(address(vault)),
         buySwapper: IStakeSwapper(address(buy)),
         sellSwapper: IStakeSwapper(address(sell)),
-        daiPortal: IOxidePortal(address(portal))
+        daiPortal: IOxidePortal(address(portal)),
+        priceOracle: IStakePriceOracle(address(0xdead)),
+        finishGas: 500_000,
+        finishTipMarginBps: 2000,
+        finishMaxSlippageBps: 200
       })
     );
     StakeEscrow.Args memory args = StakeEscrow.Args({

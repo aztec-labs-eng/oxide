@@ -8,8 +8,19 @@ import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { StakeEscrowRoute, encodeStakeEscrowDeploy, predictStakeEscrowAddressLocally } from './stake_escrow.js';
-import { type StakeOnWithdrawArgs, buildStakeOnWithdraw } from './withdraw_escrow.js';
+import {
+  type PackedUserOperation,
+  StakeEscrowRoute,
+  encodeRunWithUserOp,
+  encodeStakeEscrowDeploy,
+  predictStakeEscrowAddressLocally,
+} from './stake_escrow.js';
+import {
+  type StakeOnWithdrawArgs,
+  buildPaidCallOnWithdraw,
+  buildStakeOnWithdraw,
+  paidCallEscrowFor,
+} from './withdraw_escrow.js';
 
 async function stakeArgs(): Promise<StakeOnWithdrawArgs> {
   return {
@@ -56,7 +67,9 @@ describe('buildStakeOnWithdraw', () => {
     const stake = buildStakeOnWithdraw(args);
 
     expect(stake.operation.kind).toBe('withdraw');
-    if (stake.operation.kind !== 'withdraw') {throw new Error('unreachable');}
+    if (stake.operation.kind !== 'withdraw') {
+      throw new Error('unreachable');
+    }
     expect(decodePlainWithdrawalPayload(stake.operation.userPayload).recipient.equals(stake.escrow)).toBe(true);
 
     expect(stake.l1Operation.target).toEqual(args.stakeEscrowFactory);
@@ -79,5 +92,43 @@ describe('buildStakeOnWithdraw', () => {
   it('rejects a relayer tip the escrow funding cannot cover', async () => {
     const args = await stakeArgs();
     expect(() => buildStakeOnWithdraw({ ...args, relayerTip: 10_000n })).toThrow(/relayerTip/);
+  });
+});
+
+describe('buildPaidCallOnWithdraw', () => {
+  it('withdraws to the escrow that paidCallEscrowFor predicts and runs the UserOp once it holds DAI', async () => {
+    const base = await stakeArgs();
+    const receiver = EthAddress.random();
+    const nonce = Fr.random().toString();
+    const recoverySalt = Fr.random();
+    const recipientCommitment = Fr.random().toString();
+    const { escrow, escrowArgs } = paidCallEscrowFor({
+      stakeEscrowFactory: base.stakeEscrowFactory,
+      receiver,
+      recipientCommitment,
+      recoveryAccount: base.recoveryAccount,
+      relayerTip: base.relayerTip,
+      nonce,
+      recoverySalt,
+    });
+    const userOp: PackedUserOperation = {
+      sender: receiver.toString(),
+      nonce: 1n << 64n,
+      initCode: '0x',
+      callData: '0x',
+      accountGasLimits: `0x${'0'.repeat(64)}`,
+      preVerificationGas: 0n,
+      gasFees: `0x${'0'.repeat(64)}`,
+      paymasterAndData: '0x',
+      signature: '0x',
+    };
+
+    const paid = buildPaidCallOnWithdraw({ ...base, receiver, recipientCommitment, nonce, recoverySalt, userOp });
+
+    expect(paid.escrow).toEqual(escrow);
+    expect(paid.escrowArgs).toEqual(escrowArgs);
+    expect(paid.escrowArgs.route).toBe(StakeEscrowRoute.PAID_CALL);
+    expect(`0x${paid.l1Operation.calldata.toString('hex')}`).toBe(encodeRunWithUserOp(userOp, escrowArgs));
+    expect(paid.l1Operation.condition).toEqual(L1OperationCondition.balance(base.dai, escrow));
   });
 });

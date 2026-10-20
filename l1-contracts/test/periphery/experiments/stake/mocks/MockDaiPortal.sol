@@ -8,9 +8,12 @@ contract MockDaiPortal {
   using SafeERC20 for IERC20;
 
   IERC20 public immutable UNDERLYING;
+  uint256 public FPC_FUNDING_CUT = 1e17;
 
   bytes32 public lastRecipientCommitment;
   uint256 public lastAmount;
+  uint256 public depositCount;
+  uint256[] public amounts;
 
   constructor(IERC20 _underlying) {
     UNDERLYING = _underlying;
@@ -23,6 +26,8 @@ contract MockDaiPortal {
     UNDERLYING.safeTransferFrom(msg.sender, address(this), _amount);
     lastRecipientCommitment = _recipientCommitment;
     lastAmount = _amount;
+    depositCount++;
+    amounts.push(_amount);
     return (bytes32(0), 0, _amount);
   }
 }

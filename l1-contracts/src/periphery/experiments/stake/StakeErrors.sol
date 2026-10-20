@@ -7,10 +7,21 @@ library StakeErrors {
   error StakeEscrow__PortalUnderlyingMismatch();
   error StakeEscrow__BuySwapperMismatch();
   error StakeEscrow__SellSwapperMismatch();
+  error StakeEscrow__InvalidFinishSettings();
   error StakeEscrow__NothingToMove();
   error StakeEscrow__InsufficientSharesOut(uint256 shares, uint256 minOut);
   error StakeEscrow__InsufficientDaiOut(uint256 daiAmount, uint256 minOut);
 
+  error StakeEscrowFactory__RouteNeedsUserOp(uint8 route);
+  error StakeEscrowFactory__RouteTakesNoUserOp(uint8 route);
+  error StakeEscrowFactory__NotAFinishRoute(uint8 route);
+  error StakeEscrowFactory__WrongAccount(address sender, address receiver);
+  error StakeEscrowFactory__LegInProgress();
+  error StakeEscrowFactory__NotCurrentLeg(address escrow, address caller);
+  error StakeEscrowFactory__LegNotConfirmed(address escrow);
+
   error FixedRateSwapper__TestnetOnly();
   error FixedRateSwapper__InsufficientOutput(uint256 amountOut, uint256 minAmountOut);
+
+  error FixedRatePriceOracle__TestnetOnly();
 }
