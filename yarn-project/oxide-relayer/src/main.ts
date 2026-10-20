@@ -109,6 +109,8 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   const telemetryClient = await initTelemetry({
     serviceName: 'oxide-relayer',
     serviceVersion: manifest.current.label,
+    // Lets dashboards tell the fisherman, which runs with submission disabled, from a relayer that sends txs.
+    resourceAttributes: { 'oxide.relayer.submission': config.disableSubmission ? 'disabled' : 'enabled' },
   });
   const telemetry = new RelayerTelemetry(telemetryClient);
 

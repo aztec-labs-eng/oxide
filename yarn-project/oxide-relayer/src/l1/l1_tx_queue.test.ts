@@ -423,6 +423,7 @@ describe('L1TxQueue', () => {
     const tx = await send(makeQueue({ disableSubmission: true }), { gas: 60_000n, maxFeePerGas: 100n });
     expect(chain.client.sendTransaction).not.toHaveBeenCalled();
     expect(chain.client.getTransactionCount).not.toHaveBeenCalled();
+    expect(tx.simulated).toBe(true);
     await expect(tx.settled).resolves.toMatchObject({
       status: 'success',
       transactionHash: tx.txHash,
