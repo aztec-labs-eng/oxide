@@ -82,6 +82,15 @@ variable "router_ip_budget_mb" {
     error_message = "router_ip_budget_mb must be a positive integer."
   }
 }
+# Requests per 5 minutes that end with no routable or reachable TEE.
+variable "router_unroutable_request_threshold" {
+  type    = number
+  default = 10
+  validation {
+    condition     = var.router_unroutable_request_threshold >= 0 && var.router_unroutable_request_threshold == floor(var.router_unroutable_request_threshold)
+    error_message = "router_unroutable_request_threshold must be a non-negative integer."
+  }
+}
 variable "lease_ms" {
   type    = number
   default = 90000
@@ -107,8 +116,9 @@ variable "router_view_ms" {
   }
 }
 variable "registrar_desired_count" {
-  type    = number
-  default = 0
+  description = "Registrar tasks: 0 before the fleet has hosts, 1 when it is in service. The fleet alarms exist only at 1."
+  type        = number
+  default     = 0
   validation {
     condition     = contains([0, 1], var.registrar_desired_count)
     error_message = "The first release supports zero or one registrar task."

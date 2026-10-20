@@ -195,6 +195,14 @@ exporters:
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.tee_router.upstream_failure.kind]
         metric_name_selectors: ["^oxide\\.tee_router\\.upstream\\.failure$"]
+      # Each TEE fleet's alarms select the series of their fleet by oxide.tee.fleet_id. The sets have no
+      # service.version, so the alarms keep working across releases.
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.tee.fleet_id, oxide.tee_router.outcome]
+        metric_name_selectors: ["^oxide\\.tee_router\\.request\\.count$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.tee.fleet_id]
+        metric_name_selectors: ["^oxide\\.tee_router\\.target\\.routable$"]
       - dimensions:
           - [service.name, deployment.environment.name, oxide.l1_observer.token_symbol]
         metric_name_selectors: ["^oxide\\.l1_observer\\.(portal_escrow_balance|(deposit|withdrawal|prover)_subsidy\\.balance|fpc_funder\\.(balance|bounty)|portal\\.(deposit|withdrawal|refund|tip_released)\\.volume|registration\\.fees)$"]
@@ -245,6 +253,7 @@ exporters:
         metric_name_selectors: ["^oxide\\.resolver\\.(watcher\\.age|scan\\.lag|sipa\\.funded_oldest_age)$"]
       - dimensions:
           - [service.name, deployment.environment.name]
+          - [service.name, deployment.environment.name, oxide.tee.fleet_id]
         metric_name_selectors: ["^oxide\\.tee_registrar\\.(stuck_jobs|expiring_leases|hosts_without_routable_identity)$"]
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.resolver.outcome]
