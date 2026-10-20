@@ -15,7 +15,7 @@ export async function probe({ configPath = '/etc/oxide/probe.json', run = comman
   const metric = (name, value) => aws(
     'cloudwatch', 'put-metric-data', '--namespace', 'Oxide/Resolver',
     '--metric-name', name, '--value', String(value),
-    '--dimensions', `Name=Environment,Value=${config.environment}`,
+    '--dimensions', `Name=Environment,Value=${config.environment}`, `Name=OperatorId,Value=${config.operator_id}`,
   );
 
   let healthy = 0;

@@ -25,7 +25,7 @@ resource "aws_cloudwatch_log_metric_filter" "api_429" {
   log_group_name = aws_cloudwatch_log_group.api.name
   pattern        = "{ $.status = \"429\" }"
   metric_transformation {
-    name      = "Api429"
+    name      = "Api429-${var.operator_id}"
     namespace = "Oxide/Resolver"
     value     = "1"
   }
@@ -33,7 +33,7 @@ resource "aws_cloudwatch_log_metric_filter" "api_429" {
 resource "aws_cloudwatch_metric_alarm" "api_429" {
   alarm_name          = "${local.name}-api-429"
   namespace           = "Oxide/Resolver"
-  metric_name         = "Api429"
+  metric_name         = "Api429-${var.operator_id}"
   statistic           = "Sum"
   period              = 300
   evaluation_periods  = 1
@@ -109,7 +109,7 @@ resource "aws_cloudwatch_metric_alarm" "watcher_health" {
   threshold           = 1
   comparison_operator = "LessThanThreshold"
   treat_missing_data  = "breaching"
-  dimensions          = { Environment = var.environment }
+  dimensions          = { Environment = var.environment, OperatorId = var.operator_id }
   alarm_actions       = local.alarm_actions
   ok_actions          = local.alarm_actions
 }
