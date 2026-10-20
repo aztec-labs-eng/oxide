@@ -155,7 +155,7 @@ export const L1_OBSERVER_TOKEN_SYMBOL = defineAttribute({
 
 export const L1_OBSERVER_DEPLOYMENT_LABEL = defineAttribute({
   name: 'oxide.l1_observer.deployment_label',
-  description: 'Label of the deployment-env manifest entry an observed L2 value belongs to.',
+  description: 'Label of the deployment-env manifest entry an observed value belongs to.',
   valueType: 'string',
   validate: value => typeof value === 'string' && /^[A-Za-z0-9._-]{1,32}$/.test(value),
   cardinalityLimit: 100,

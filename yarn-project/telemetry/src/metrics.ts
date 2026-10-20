@@ -412,6 +412,66 @@ export const L1_OBSERVER_FPC_FUNDER_BOUNTY = defineMetric({
   optionalAttributes: [],
 });
 
+export const L1_OBSERVER_LABEL_PORTAL_ESCROW_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.label.portal_escrow_balance',
+  description: 'Balance held by the portals of one manifest label, in underlying token units.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_LABEL_DEPOSIT_SUBSIDY_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.label.deposit_subsidy.balance',
+  description: 'Token balance of the deposit subsidy contracts of one manifest label.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_LABEL_WITHDRAWAL_SUBSIDY_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.label.withdrawal_subsidy.balance',
+  description: 'Token balance of the withdrawal subsidy contracts of one manifest label.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_LABEL_PROVER_SUBSIDY_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.label.prover_subsidy.balance',
+  description: 'Token balance of the prover subsidy contracts of one manifest label.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_LABEL_FPC_FUNDER_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.label.fpc_funder.balance',
+  description: 'Input-token balance of the FPC funders of one manifest label.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_LABEL_FPC_FUNDER_BOUNTY = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.label.fpc_funder.bounty',
+  description: 'Caller bounty that the FPC funders of one manifest label offer.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
 export const L1_OBSERVER_DEPOSIT_COUNT = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.portal.deposit.count',
@@ -737,6 +797,12 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_PROVER_SUBSIDY_BALANCE,
   L1_OBSERVER_FPC_FUNDER_BALANCE,
   L1_OBSERVER_FPC_FUNDER_BOUNTY,
+  L1_OBSERVER_LABEL_PORTAL_ESCROW_BALANCE,
+  L1_OBSERVER_LABEL_DEPOSIT_SUBSIDY_BALANCE,
+  L1_OBSERVER_LABEL_WITHDRAWAL_SUBSIDY_BALANCE,
+  L1_OBSERVER_LABEL_PROVER_SUBSIDY_BALANCE,
+  L1_OBSERVER_LABEL_FPC_FUNDER_BALANCE,
+  L1_OBSERVER_LABEL_FPC_FUNDER_BOUNTY,
   L1_OBSERVER_DEPOSIT_COUNT,
   L1_OBSERVER_DEPOSIT_VOLUME,
   L1_OBSERVER_WITHDRAWAL_COUNT,
