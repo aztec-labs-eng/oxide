@@ -18,6 +18,7 @@ export interface TrackedOperationRow {
   broadcastAt: number;
   firstSeen: number;
   fundedAt?: number;
+  failingSince?: number;
 }
 
 export type TrackedOperationState = RowState<TrackedOperationRow, typeof STATE_SCHEMA_VERSION>;

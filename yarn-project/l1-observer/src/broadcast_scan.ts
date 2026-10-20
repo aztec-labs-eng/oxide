@@ -38,10 +38,14 @@ export interface ScannedOperation {
 
 export type OperationVisitor = (scanned: ScannedOperation) => Promise<void>;
 
-interface Scan {
-  target: BroadcastTarget<unknown>;
+export interface ScanHandlers {
   extract: OperationExtractor;
   visit: OperationVisitor;
+  seedLookbackBlocks?: number;
+}
+
+interface Scan extends ScanHandlers {
+  target: BroadcastTarget<unknown>;
   proven: number;
 }
 
@@ -84,7 +88,7 @@ export async function extractBroadcastOperations(tx: Tx, broadcaster: AztecAddre
 export async function scanBroadcasts(
   target: BroadcastTarget<unknown>,
   cursor: BroadcastCursor,
-  handlers: { extract: OperationExtractor; visit: OperationVisitor },
+  handlers: ScanHandlers,
 ): Promise<void> {
   const { node, broadcaster } = target;
   const key = broadcaster.toString();
@@ -92,7 +96,8 @@ export async function scanBroadcasts(
     block => block.blockNumber,
   );
   const scan: Scan = { target, ...handlers, proven };
-  const fromBlock = (cursor.cursorByBroadcaster[key] ?? Math.min(proven, head)) + 1;
+  const seed = Math.max(Math.min(proven, head) - (handlers.seedLookbackBlocks ?? 0), 0);
+  const fromBlock = (cursor.cursorByBroadcaster[key] ?? seed) + 1;
   if (head >= fromBlock) {
     const [logs] = await queryAllPublicLogsByTags(node, {
       contractAddress: broadcaster,

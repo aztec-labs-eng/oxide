@@ -328,6 +328,23 @@ describe('parseManifest', () => {
     expect(distinctAddresses(manifest, 'depositSubsidy')).toEqual([DEPOSIT_SUBSIDY]);
   });
 
+  it('reads the escrow factories of an entry', () => {
+    const factories = {
+      swapEscrowFactory: '0x0000000000000000000000000000000000000021',
+      swapEscrowFactoryV2: '0x0000000000000000000000000000000000000022',
+      cctpBridgeEscrowFactory: '0x0000000000000000000000000000000000000023',
+      acrossBridgeEscrowFactory: '0x0000000000000000000000000000000000000024',
+    };
+
+    const manifest = parseManifest(
+      MANIFEST_URL,
+      manifestDocument([entry(factories), entry({ portal: PORTAL_B, label: 'v2' })]),
+    );
+
+    expect(manifest.deployments[0]).toMatchObject(factories);
+    expect(manifest.deployments[1].swapEscrowFactoryV2).toBeUndefined();
+  });
+
   it('accepts a bridge-only entry without the account and name contracts', () => {
     const bridge = entry({ portal: PORTAL_B, label: 'v2' });
     delete bridge.sipaFactory;

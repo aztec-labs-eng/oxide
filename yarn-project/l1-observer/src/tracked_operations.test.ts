@@ -7,12 +7,13 @@ import {
   CctpFinality,
   encodeCctpBridgeEscrowDeploy,
 } from '@oxide/l1-contracts/cctp_bridge_on_withdraw.js';
+import { predictEscrowAddressLocally } from '@oxide/l1-contracts/escrow.js';
 import { MULTICALL3_ADDRESS, buildSipaSweepOperation } from '@oxide/l1-contracts/sipa_sweep_operation.js';
 import { SwapRoute, encodeSwapEscrowDeploy } from '@oxide/l1-contracts/swap_on_withdraw.js';
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { beforeAll, describe, expect, it } from '@jest/globals';
-import type { Address, Hex, PublicClient } from 'viem';
+import { type Address, type Hex, type PublicClient, getAddress, slice } from 'viem';
 
 import type { ObserverNode } from './aztec_node.js';
 import { TOKEN, blockData, entry, manifestOf } from './test_helpers.js';
@@ -27,16 +28,16 @@ import { updateTrackedOperations } from './tracked_operations.js';
 const NOW = 1_700_000_000;
 const HEAD = 110;
 const PROVEN = 100;
-const CONFIG = { stuckAfterSeconds: 1_800, rowTtlSeconds: 1_209_600 };
+const CONFIG = { stuckAfterSeconds: 1_800, rowTtlSeconds: 1_209_600, lookbackBlocks: 0 };
 const TIP = 7n;
 const ESCROW_A = '0x1111111111111111111111111111111111111111' as Address;
 const ESCROW_B = '0x2222222222222222222222222222222222222222' as Address;
 const ESCROW_C = '0x3333333333333333333333333333333333333333' as Address;
 const ESCROW_D = '0x5555555555555555555555555555555555555555' as Address;
 const FACTORY = '0x4444444444444444444444444444444444444444' as Address;
-const OTHER_TOKEN = '0x0000000000000000000000000000000000000222' as Address;
+const BRIDGE_FACTORY = '0x6666666666666666666666666666666666666666' as Address;
+const FOREIGN_FACTORY = '0x7777777777777777777777777777777777777777' as Address;
 const RECOVERY = `0x${'88'.repeat(32)}` as Hex;
-const NONCE = `0x${'01'.repeat(32)}` as Hex;
 
 let broadcasterA: AztecAddress;
 
@@ -49,12 +50,14 @@ type FakeLog = { txHash: TxHash; blockNumber: number; blockTimestamp: bigint };
 
 describe('updateTrackedOperations', () => {
   it('opens a row per swap or bridge escrow broadcast and ignores other operations', async () => {
-    const swap = broadcast(103, NOW - 600, [swapOf(ESCROW_A), sweepOf(ESCROW_C)]);
-    const bridge = broadcast(105, NOW - 60, [bridgeOf(ESCROW_B), swapOf(ESCROW_D, OTHER_TOKEN)]);
+    const swapEscrow = escrowOf(FACTORY, swapCall(1));
+    const bridgeEscrow = escrowOf(BRIDGE_FACTORY, bridgeCall(2));
+    const swap = broadcast(103, NOW - 600, [escrowOperation(FACTORY, swapCall(1)), sweepOf(ESCROW_C)]);
+    const bridge = broadcast(105, NOW - 60, [escrowOperation(BRIDGE_FACTORY, bridgeCall(2))]);
     const node = fakeNode({ logs: [swap.log, bridge.log], txs: { [swap.hash]: swap.tx, [bridge.hash]: bridge.tx } });
     const store = memoryStore();
 
-    const { value: stats, failures } = await run({ node, store, balances: { [ESCROW_A]: TIP + 1n } });
+    const { value: stats, failures } = await run({ node, store, balances: { [swapEscrow]: TIP + 1n } });
 
     expect(failures).toEqual([]);
     expect(stats.get('v1')).toEqual({ unexecuted: 0, oldestUnexecutedAgeSeconds: 0 });
@@ -62,7 +65,7 @@ describe('updateTrackedOperations', () => {
       {
         label: 'v1',
         kind: 'swap',
-        recipient: ESCROW_A,
+        recipient: swapEscrow,
         token: TOKEN,
         threshold: TIP.toString(),
         l2TxHash: swap.hash,
@@ -74,7 +77,7 @@ describe('updateTrackedOperations', () => {
       {
         label: 'v1',
         kind: 'bridge',
-        recipient: ESCROW_B,
+        recipient: bridgeEscrow,
         token: TOKEN,
         threshold: TIP.toString(),
         l2TxHash: bridge.hash,
@@ -85,6 +88,50 @@ describe('updateTrackedOperations', () => {
     ]);
     expect(store.state.cursorByBroadcaster).toEqual({ [broadcasterA.toString()]: PROVEN });
     expect(store.state.processedTxs).toEqual({ [swap.hash]: 103, [bridge.hash]: 105 });
+  });
+
+  it('ignores an escrow operation that targets no factory of the entry or funds an address the factory does not predict', async () => {
+    const spoofs = broadcast(103, NOW - 600, [
+      escrowOperation(FOREIGN_FACTORY, swapCall(1)),
+      escrowOperation(FACTORY, swapCall(2), ESCROW_A),
+      escrowOperation(BRIDGE_FACTORY, swapCall(3)),
+      escrowOperation(FACTORY, bridgeCall(4)),
+    ]);
+    const node = fakeNode({ logs: [spoofs.log], txs: { [spoofs.hash]: spoofs.tx } });
+    const store = memoryStore();
+
+    const { failures } = await run({ node, store, balances: { [ESCROW_A]: 10n ** 24n } });
+
+    expect(failures).toEqual([]);
+    expect(store.state.rows).toEqual([]);
+    expect(store.state.processedTxs).toEqual({ [spoofs.hash]: 103 });
+  });
+
+  it('skips an escrow operation whose relayer tip does not decode', async () => {
+    const truncated = slice(swapCall(1), 0, 40);
+    const skipped = broadcast(103, NOW - 600, [escrowOperation(FACTORY, truncated)]);
+    const node = fakeNode({ logs: [skipped.log], txs: { [skipped.hash]: skipped.tx } });
+    const store = memoryStore();
+
+    const { failures } = await run({ node, store, balances: {} });
+
+    expect(failures).toEqual([]);
+    expect(store.state.rows).toEqual([]);
+  });
+
+  it('seeds a new state from the lookback below the proven tip', async () => {
+    const inside = broadcast(PROVEN - 20, NOW - 600, [escrowOperation(FACTORY, swapCall(1))]);
+    const outside = broadcast(PROVEN - 21, NOW - 700, [escrowOperation(FACTORY, swapCall(2))]);
+    const node = fakeNode({
+      logs: [outside.log, inside.log],
+      txs: { [inside.hash]: inside.tx, [outside.hash]: outside.tx },
+    });
+    const store = memoryStore();
+
+    await run({ node, store, balances: {}, config: { ...CONFIG, lookbackBlocks: 21 } });
+
+    expect(store.state.rows.map(r => r.l2TxHash)).toEqual([inside.hash]);
+    expect(store.state.cursorByBroadcaster).toEqual({ [broadcasterA.toString()]: PROVEN });
   });
 
   it('counts an escrow funded above the relayer tip for longer than the threshold as unexecuted', async () => {
@@ -138,6 +185,32 @@ describe('updateTrackedOperations', () => {
     expect(store.state.rows.map(r => r.recipient)).toEqual([ESCROW_B]);
   });
 
+  it('drops a row whose balance read fails for longer than the row TTL', async () => {
+    const failure = new Error('balance read failed');
+    const store = memoryStore({
+      rows: [
+        { ...row(ESCROW_A), fundedAt: NOW - 4_000, failingSince: NOW - CONFIG.rowTtlSeconds - 1 },
+        { ...row(ESCROW_B), failingSince: NOW - 60 },
+        { ...row(ESCROW_C), failingSince: NOW - CONFIG.rowTtlSeconds - 1 },
+      ],
+    });
+
+    const { failures } = await run({
+      node: fakeNode({ logs: [], txs: {} }),
+      store,
+      balances: { [ESCROW_A]: failure, [ESCROW_B]: failure, [ESCROW_C]: TIP },
+    });
+
+    expect(failures).toEqual([
+      { label: 'v1', error: failure },
+      { label: 'v1', error: failure },
+    ]);
+    expect(store.state.rows.map(r => [r.recipient, r.failingSince])).toEqual([
+      [ESCROW_B, NOW - 60],
+      [ESCROW_C, undefined],
+    ]);
+  });
+
   it('keeps a row whose balance read fails and reports the label', async () => {
     const failure = new Error('balance read failed');
     const store = memoryStore({ rows: [{ ...row(ESCROW_A), fundedAt: NOW - 4_000 }] });
@@ -151,6 +224,7 @@ describe('updateTrackedOperations', () => {
     expect(failures).toEqual([{ label: 'v1', error: failure }]);
     expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000 });
     expect(store.state.rows).toHaveLength(1);
+    expect(store.state.rows[0].failingSince).toBe(NOW);
   });
 });
 
@@ -158,34 +232,39 @@ async function run(args: {
   node: ReturnType<typeof fakeNode>;
   store: ReturnType<typeof memoryStore>;
   balances: Record<string, bigint | Error>;
+  config?: typeof CONFIG;
 }) {
+  const manifestEntry = entry({
+    l2Broadcaster: broadcasterA.toString(),
+    swapEscrowFactoryV2: FACTORY,
+    cctpBridgeEscrowFactory: BRIDGE_FACTORY,
+  });
   const result = await updateTrackedOperations({
     client: fakeClient(args.balances) as unknown as PublicClient,
-    manifest: manifestOf([entry({ l2Broadcaster: broadcasterA.toString() })]),
+    manifest: manifestOf([manifestEntry]),
     nodes: new Map([['v1', args.node]]),
     store: args.store,
-    config: CONFIG,
+    config: args.config ?? CONFIG,
     nowSeconds: NOW,
     extractOperations: tx => Promise.resolve((tx as unknown as FakeTx).operations),
   });
   return result;
 }
 
-function swapOf(escrow: Address, token: Address = TOKEN): BroadcastL1Operation {
-  const calldata = encodeSwapEscrowDeploy({
+function swapCall(nonce: number): Hex {
+  return encodeSwapEscrowDeploy({
     route: SwapRoute.USDC,
     recipient: ESCROW_C,
     daiForGas: 0n,
     minEthForGas: 0n,
     recoveryCommitment: RECOVERY,
     relayerTip: TIP,
-    nonce: NONCE,
+    nonce: nonceOf(nonce),
   });
-  return operationOf(calldata, token, escrow);
 }
 
-function bridgeOf(escrow: Address): BroadcastL1Operation {
-  const calldata = encodeCctpBridgeEscrowDeploy({
+function bridgeCall(nonce: number): Hex {
+  return encodeCctpBridgeEscrowDeploy({
     route: CctpBridgeRoute.Direct,
     destinationDomain: 6,
     recipient: ESCROW_C,
@@ -193,17 +272,24 @@ function bridgeOf(escrow: Address): BroadcastL1Operation {
     maxFee: 0n,
     recoveryCommitment: RECOVERY,
     relayerTip: TIP,
-    nonce: NONCE,
+    nonce: nonceOf(nonce),
   });
-  return operationOf(calldata, TOKEN, escrow);
 }
 
-function operationOf(calldata: Hex, token: Address, escrow: Address): BroadcastL1Operation {
+function nonceOf(nonce: number): Hex {
+  return `0x${nonce.toString(16).padStart(64, '0')}`;
+}
+
+function escrowOf(factory: Address, calldata: Hex): Address {
+  return getAddress(predictEscrowAddressLocally(factory, slice(calldata, 4)));
+}
+
+function escrowOperation(factory: Address, calldata: Hex, escrow = escrowOf(factory, calldata)): BroadcastL1Operation {
   return {
-    target: EthAddress.fromString(FACTORY),
-    payoutToken: EthAddress.fromString(token),
+    target: EthAddress.fromString(factory),
+    payoutToken: EthAddress.fromString(TOKEN),
     calldata: Buffer.from(calldata.slice(2), 'hex'),
-    condition: L1OperationCondition.balance(EthAddress.fromString(token), EthAddress.fromString(escrow)),
+    condition: L1OperationCondition.balance(EthAddress.fromString(TOKEN), EthAddress.fromString(escrow)),
   };
 }
 

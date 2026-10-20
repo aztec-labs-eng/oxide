@@ -3,6 +3,7 @@ import { createLogger } from '@aztec-labs/foundation/log';
 import { AcrossBridgeEscrowFactoryAbi } from '@oxide/l1-contracts/abis/AcrossBridgeEscrowFactory.js';
 import { CCTPBridgeEscrowFactoryAbi } from '@oxide/l1-contracts/abis/CCTPBridgeEscrowFactory.js';
 import { SwapEscrowFactoryAbi } from '@oxide/l1-contracts/abis/SwapEscrowFactory.js';
+import { predictEscrowAddressLocally } from '@oxide/l1-contracts/escrow.js';
 import { classifyL1Operation } from '@oxide/l1-contracts/l1_operation_kind.js';
 import { LegacySwapEscrowFactoryAbi } from '@oxide/l1-contracts/swap_on_withdraw.js';
 import { type BroadcastL1Operation, L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -21,7 +22,7 @@ import {
   scanBroadcasts,
 } from './broadcast_scan.js';
 import { type CheckResult, type LabelFailure, labelFailure } from './checks.js';
-import type { DeploymentManifest } from './deployment_manifest.js';
+import type { Deployment, DeploymentManifest } from './deployment_manifest.js';
 import { multicallInChunks } from './multicall.js';
 import type {
   TrackedKind,
@@ -35,6 +36,7 @@ const log = createLogger('oxide:l1-observer:tracked-operations');
 export interface TrackedOperationCheckConfig {
   stuckAfterSeconds: number;
   rowTtlSeconds: number;
+  lookbackBlocks: number;
 }
 
 export interface SwapEscrowStats {
@@ -48,11 +50,17 @@ interface Watch {
   recipient: Address;
   token: Address;
   threshold: bigint;
+  owns: (deployment: Deployment) => boolean;
 }
 
-interface TrackedEntry {
-  label: string;
-  token: Address;
+type EscrowFactoryField =
+  | 'swapEscrowFactory'
+  | 'swapEscrowFactoryV2'
+  | 'cctpBridgeEscrowFactory'
+  | 'acrossBridgeEscrowFactory';
+
+interface SettleContext extends TrackedOperationCheckConfig {
+  nowSeconds: number;
 }
 
 const ESCROW_FACTORY_ABI = [
@@ -63,8 +71,8 @@ const ESCROW_FACTORY_ABI = [
 ].flatMap(abi => (abi as Abi).filter(item => item.type === 'function' && item.name === 'deployAndExecute'));
 
 const WATCHES: Record<TrackedKind, (operation: BroadcastL1Operation) => Watch | undefined> = {
-  swap: escrowWatch,
-  bridge: escrowWatch,
+  swap: operation => escrowWatch(operation, ['swapEscrowFactory', 'swapEscrowFactoryV2']),
+  bridge: operation => escrowWatch(operation, ['cctpBridgeEscrowFactory', 'acrossBridgeEscrowFactory']),
 };
 
 const SWAP_ESCROW_KINDS: TrackedKind[] = ['swap', 'bridge'];
@@ -80,12 +88,16 @@ export async function updateTrackedOperations(args: {
 }): Promise<CheckResult<SwapEscrowStatsByLabel>> {
   const state = await args.store.load();
   const extract = args.extractOperations ?? extractBroadcastOperations;
-  const targets = broadcastTargets(args.manifest, args.nodes, ({ label, token }) => ({ label, token }));
+  const targets = broadcastTargets(args.manifest, args.nodes, deployment => deployment);
   const failures: LabelFailure[] = [];
   for (const target of targets) {
     try {
       const scan = { target, state, nowSeconds: args.nowSeconds };
-      await scanBroadcasts(target, state, { extract, visit: scanned => Promise.resolve(track(scan, scanned)) });
+      await scanBroadcasts(target, state, {
+        extract,
+        visit: scanned => Promise.resolve(track(scan, scanned)),
+        seedLookbackBlocks: args.config.lookbackBlocks,
+      });
     } catch (error) {
       failures.push(...labelsOf([target]).map(label => labelFailure(label, error)));
     }
@@ -97,7 +109,7 @@ export async function updateTrackedOperations(args: {
 }
 
 interface Scan {
-  target: BroadcastTarget<TrackedEntry>;
+  target: BroadcastTarget<Deployment>;
   state: TrackedOperationState;
   nowSeconds: number;
 }
@@ -108,9 +120,9 @@ function track(scan: Scan, scanned: ScannedOperation): void {
   if (!isTracked(kind) || watch === undefined) {
     return;
   }
-  const entry = scan.target.entries.find(candidate => sameAddress(candidate.token, watch.token));
+  const entry = scan.target.entries.find(watch.owns);
   if (entry === undefined) {
-    log.warn(`${kind} operation funds ${watch.recipient} with a token of no manifest entry; the check ignores it`, {
+    log.warn(`${kind} operation for ${watch.recipient} belongs to no manifest entry; the check ignores it`, {
       event: 'tracked_operation_foreign',
       recipient: watch.recipient,
       token: watch.token,
@@ -135,28 +147,45 @@ function isTracked(kind: string): kind is TrackedKind {
   return Object.hasOwn(WATCHES, kind);
 }
 
-function escrowWatch(operation: BroadcastL1Operation): Watch | undefined {
+function escrowWatch(operation: BroadcastL1Operation, factories: EscrowFactoryField[]): Watch | undefined {
   const { condition } = operation;
   if (condition.kind !== L1OperationConditionKind.Balance) {
     return undefined;
   }
+  const recipient = getAddress(condition.recipient.toString());
+  const factory = getAddress(operation.target.toString());
+  const threshold = relayerTipOf(operation);
+  if (threshold === undefined || !predictsEscrow(operation, factory, recipient)) {
+    log.warn(`escrow operation for ${recipient} on ${factory} is not a valid escrow deploy; the check ignores it`, {
+      event: 'tracked_operation_invalid',
+      recipient,
+      factory,
+    });
+    return undefined;
+  }
   return {
-    recipient: getAddress(condition.recipient.toString()),
+    recipient,
     token: getAddress(condition.token.toString()),
-    threshold: relayerTipOf(operation),
+    threshold,
+    owns: deployment => factories.some(field => sameAddress(deployment[field] ?? '', factory)),
   };
 }
 
-function relayerTipOf(operation: BroadcastL1Operation): bigint {
+function predictsEscrow(operation: BroadcastL1Operation, factory: Address, recipient: Address): boolean {
+  const encodedArgs = `0x${operation.calldata.subarray(4).toString('hex')}` as const;
+  return sameAddress(predictEscrowAddressLocally(factory, encodedArgs), recipient);
+}
+
+function relayerTipOf(operation: BroadcastL1Operation): bigint | undefined {
   try {
     const { args } = decodeFunctionData({
       abi: ESCROW_FACTORY_ABI,
       data: `0x${operation.calldata.toString('hex')}`,
     });
     const tip = (args?.[0] as { relayerTip?: unknown } | undefined)?.relayerTip;
-    return typeof tip === 'bigint' ? tip : 0n;
+    return typeof tip === 'bigint' ? tip : undefined;
   } catch {
-    return 0n;
+    return undefined;
   }
 }
 
@@ -174,7 +203,7 @@ function rowKey(row: TrackedOperationRow): string {
 async function settleRows(
   client: PublicClient,
   state: TrackedOperationState,
-  context: TrackedOperationCheckConfig & { nowSeconds: number },
+  context: SettleContext,
 ): Promise<LabelFailure[]> {
   const balances = await multicallInChunks<bigint>(
     client,
@@ -185,35 +214,34 @@ async function settleRows(
     const balance = balances[index];
     if (balance.status === 'failure') {
       failures.push(labelFailure(row.label, balance.error));
-      return true;
+      row.failingSince ??= context.nowSeconds;
+      return !expired(row, row.failingSince, context);
     }
+    delete row.failingSince;
     return keepRow(row, balance.result, context);
   });
   return failures;
 }
 
-function keepRow(
-  row: TrackedOperationRow,
-  balance: bigint,
-  context: TrackedOperationCheckConfig & { nowSeconds: number },
-): boolean {
+function keepRow(row: TrackedOperationRow, balance: bigint, context: SettleContext): boolean {
   if (balance > BigInt(row.threshold)) {
     row.fundedAt ??= context.nowSeconds;
     return true;
   }
-  if (row.fundedAt !== undefined) {
+  return row.fundedAt === undefined && !expired(row, row.firstSeen, context);
+}
+
+function expired(row: TrackedOperationRow, since: number, context: SettleContext): boolean {
+  if (context.nowSeconds - since <= context.rowTtlSeconds) {
     return false;
   }
-  if (context.nowSeconds - row.firstSeen <= context.rowTtlSeconds) {
-    return true;
-  }
-  log.warn(`${row.kind} recipient ${row.recipient} of ${row.label} was not funded within the row TTL; dropping it`, {
+  log.warn(`${row.kind} recipient ${row.recipient} of ${row.label} did not settle within the row TTL; dropping it`, {
     event: 'tracked_operation_row_expired',
     recipient: row.recipient,
     token: row.token,
     l2TxHash: row.l2TxHash,
   });
-  return false;
+  return true;
 }
 
 function summarize(

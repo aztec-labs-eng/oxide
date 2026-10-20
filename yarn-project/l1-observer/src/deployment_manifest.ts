@@ -24,6 +24,10 @@ export interface Deployment {
   accountFactory?: Address;
   nameRegistry?: Address;
   feeToken?: Address;
+  swapEscrowFactory?: Address;
+  swapEscrowFactoryV2?: Address;
+  cctpBridgeEscrowFactory?: Address;
+  acrossBridgeEscrowFactory?: Address;
   depositSubsidy: Address;
   withdrawalSubsidy: Address;
   proverSubsidy: Address;
@@ -229,6 +233,10 @@ function parseDeployment(value: unknown, where: string): Deployment {
     accountFactory: optionalContractField(entry, 'accountFactory', where),
     nameRegistry: optionalContractField(entry, 'nameRegistry', where),
     feeToken: optionalContractField(entry, 'feeToken', where),
+    swapEscrowFactory: optionalContractField(entry, 'swapEscrowFactory', where),
+    swapEscrowFactoryV2: optionalContractField(entry, 'swapEscrowFactoryV2', where),
+    cctpBridgeEscrowFactory: optionalContractField(entry, 'cctpBridgeEscrowFactory', where),
+    acrossBridgeEscrowFactory: optionalContractField(entry, 'acrossBridgeEscrowFactory', where),
     depositSubsidy: blankAddress(entry.depositSubsidy) ? ZERO_ADDRESS : addressField(entry, 'depositSubsidy', where),
     withdrawalSubsidy: addressField(entry, 'withdrawalSubsidy', where),
     proverSubsidy:
