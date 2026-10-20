@@ -395,6 +395,12 @@ function recordSipaSweepMetrics(meter: Meter, l2: L2Checks): void {
     meter
       .createGauge(Metrics.L1_OBSERVER_SIPA_SWEEP_UNSWEPT_OLDEST_AGE)
       .record(sweeps.oldestUnsweptAgeSeconds, labelAttributes(label));
+    meter
+      .createGauge(Metrics.L1_OBSERVER_MIGRATION_SWEEP_PENDING)
+      .record(sweeps.metadataUnswept, labelAttributes(label));
+    meter
+      .createGauge(Metrics.L1_OBSERVER_MIGRATION_SWEEP_PENDING_OLDEST_AGE)
+      .record(sweeps.metadataOldestUnsweptAgeSeconds, labelAttributes(label));
   }
 }
 
@@ -403,8 +409,6 @@ const TRACKED_OPERATION_METRICS = {
   oldestUnexecutedAgeSeconds: Metrics.L1_OBSERVER_SWAP_ESCROW_UNEXECUTED_OLDEST_AGE,
   refundPending: Metrics.L1_OBSERVER_MIGRATION_REFUND_PENDING,
   refundPendingOldestAgeSeconds: Metrics.L1_OBSERVER_MIGRATION_REFUND_PENDING_OLDEST_AGE,
-  sweepPending: Metrics.L1_OBSERVER_MIGRATION_SWEEP_PENDING,
-  sweepPendingOldestAgeSeconds: Metrics.L1_OBSERVER_MIGRATION_SWEEP_PENDING_OLDEST_AGE,
 };
 
 function recordTrackedOperationMetrics(meter: Meter, l2: L2Checks): void {

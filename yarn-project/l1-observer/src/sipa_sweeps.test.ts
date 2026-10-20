@@ -73,7 +73,20 @@ describe('updateSipaSweeps', () => {
     const { value: stats, failures } = await run({ node, store, balances: { [SIPA_A]: 5n, [SIPA_B]: 5n } });
 
     expect(failures).toEqual([]);
-    expect([...stats]).toEqual([['v1', { open: 2, dust: 0, stranded: 0, unswept: 1, oldestUnsweptAgeSeconds: 4_000 }]]);
+    expect([...stats]).toEqual([
+      [
+        'v1',
+        {
+          open: 2,
+          dust: 0,
+          stranded: 0,
+          unswept: 1,
+          oldestUnsweptAgeSeconds: 4_000,
+          metadataUnswept: 0,
+          metadataOldestUnsweptAgeSeconds: 0,
+        },
+      ],
+    ]);
     expect(store.state.rows).toEqual([
       {
         label: 'v1',
@@ -129,6 +142,8 @@ describe('updateSipaSweeps', () => {
       stranded: 0,
       unswept: 1,
       oldestUnsweptAgeSeconds: CONFIG.rowTtlSeconds + 1,
+      metadataUnswept: 0,
+      metadataOldestUnsweptAgeSeconds: 0,
     });
   });
 
@@ -153,7 +168,15 @@ describe('updateSipaSweeps', () => {
       [SIPA_B, 'sweepable'],
       [SIPA_C, 'sweepable'],
     ]);
-    expect(stats.get('v1')).toEqual({ open: 3, dust: 1, stranded: 0, unswept: 2, oldestUnsweptAgeSeconds: 4_000 });
+    expect(stats.get('v1')).toEqual({
+      open: 3,
+      dust: 1,
+      stranded: 0,
+      unswept: 2,
+      oldestUnsweptAgeSeconds: 4_000,
+      metadataUnswept: 0,
+      metadataOldestUnsweptAgeSeconds: 0,
+    });
     expect(failures).toEqual([
       { label: 'v1', error: failure },
       { label: 'v1', error: failure },
@@ -201,6 +224,8 @@ describe('updateSipaSweeps', () => {
       stranded: 2,
       unswept: 1,
       oldestUnsweptAgeSeconds: 4_000,
+      metadataUnswept: 0,
+      metadataOldestUnsweptAgeSeconds: 0,
     });
     expect(first.client.strandedReads).toEqual([SIPA_A, SIPA_B, SIPA_C]);
 
@@ -212,7 +237,15 @@ describe('updateSipaSweeps', () => {
     });
 
     expect(store.state.rows.map(r => [r.sipa, r.status])).toEqual([[SIPA_C, 'stranded']]);
-    expect(later.value.get('v1')).toEqual({ open: 1, dust: 0, stranded: 1, unswept: 0, oldestUnsweptAgeSeconds: 0 });
+    expect(later.value.get('v1')).toEqual({
+      open: 1,
+      dust: 0,
+      stranded: 1,
+      unswept: 0,
+      oldestUnsweptAgeSeconds: 0,
+      metadataUnswept: 0,
+      metadataOldestUnsweptAgeSeconds: 0,
+    });
     expect(later.client.strandedReads).toEqual([]);
   });
 
@@ -295,6 +328,35 @@ describe('updateSipaSweeps', () => {
     expect(client.feeReads).toEqual([FORWARDING_TABLE]);
   });
 
+  it('records the intent of a subsidized deploy-and-sweep and counts unswept UpdateMetadata SIPAs from the funding', async () => {
+    const funding = L1OperationCondition.balance(EthAddress.fromString(TOKEN), EthAddress.fromString(SIPA_E));
+    const tx = broadcast(105, NOW - 7_200, [
+      subsidizedDeployAndSweepOf(DEPOSIT_SUBSIDY, SipaIntent.UpdateMetadata, funding),
+    ]);
+    const node = fakeNode({ logs: [tx.log], txs: { [tx.hash]: tx.tx } });
+    const store = memoryStore({ rows: [row(SIPA_A, NOW - 4_000)] });
+    const predicted = { [keccak256('0x')]: SIPA_E };
+
+    const waiting = await run({ node, store, predicted, balances: { [SIPA_A]: 5n } });
+    expect(store.state.rows[1]).toMatchObject({ sipa: SIPA_E, intent: SipaIntent.UpdateMetadata, status: 'unfunded' });
+    expect(waiting.value.get('v1')).toMatchObject({ unswept: 1, metadataUnswept: 0 });
+
+    const balances = { [SIPA_A]: 5n, [SIPA_E]: 5n };
+    const funded = await run({ node, store, predicted, balances, nowSeconds: NOW + 100 });
+    expect(funded.value.get('v1')).toMatchObject({ unswept: 1, metadataUnswept: 0 });
+
+    const stuck = await run({ node, store, predicted, balances, nowSeconds: NOW + 4_100 });
+    expect(stuck.value.get('v1')).toEqual({
+      open: 2,
+      dust: 0,
+      stranded: 0,
+      unswept: 2,
+      oldestUnsweptAgeSeconds: 8_100,
+      metadataUnswept: 1,
+      metadataOldestUnsweptAgeSeconds: 4_000,
+    });
+  });
+
   it('keeps a balance-conditioned sweep unfunded until the SIPA holds a balance, then ages it from the funding', async () => {
     const conditional = buildSipaSweepOperation({
       ...sweepParams(SIPA_A),
@@ -316,7 +378,15 @@ describe('updateSipaSweeps', () => {
         status: 'unfunded',
       },
     ]);
-    expect(waiting.value.get('v1')).toEqual({ open: 0, dust: 0, stranded: 0, unswept: 0, oldestUnsweptAgeSeconds: 0 });
+    expect(waiting.value.get('v1')).toEqual({
+      open: 0,
+      dust: 0,
+      stranded: 0,
+      unswept: 0,
+      oldestUnsweptAgeSeconds: 0,
+      metadataUnswept: 0,
+      metadataOldestUnsweptAgeSeconds: 0,
+    });
 
     const funded = await run({ node, store, balances: { [SIPA_A]: 5n }, nowSeconds: NOW + 100 });
     expect(store.state.rows).toEqual([
@@ -330,7 +400,15 @@ describe('updateSipaSweeps', () => {
         status: 'sweepable',
       },
     ]);
-    expect(funded.value.get('v1')).toEqual({ open: 1, dust: 0, stranded: 0, unswept: 0, oldestUnsweptAgeSeconds: 0 });
+    expect(funded.value.get('v1')).toEqual({
+      open: 1,
+      dust: 0,
+      stranded: 0,
+      unswept: 0,
+      oldestUnsweptAgeSeconds: 0,
+      metadataUnswept: 0,
+      metadataOldestUnsweptAgeSeconds: 0,
+    });
 
     const stuck = await run({ node, store, balances: { [SIPA_A]: 5n }, nowSeconds: NOW + 4_100 });
     expect(stuck.value.get('v1')).toEqual({
@@ -339,6 +417,8 @@ describe('updateSipaSweeps', () => {
       stranded: 0,
       unswept: 1,
       oldestUnsweptAgeSeconds: 4_000,
+      metadataUnswept: 0,
+      metadataOldestUnsweptAgeSeconds: 0,
     });
   });
 
@@ -601,9 +681,14 @@ function deployAndSweepOf(sipa: Address, factory: Address, intentHash: Hex): Bro
   });
 }
 
-function subsidizedDeployAndSweepOf(depositSubsidy: Address, intent: SipaIntent): BroadcastL1Operation {
+function subsidizedDeployAndSweepOf(
+  depositSubsidy: Address,
+  intent: SipaIntent,
+  condition = L1OperationCondition.immediate(),
+): BroadcastL1Operation {
   return buildSipaDeployAndSweepOperation({
     ...sweepParams(SIPA_E),
+    condition,
     depositSubsidy,
     sipaFactory: SIPA_FACTORY,
     intent,
@@ -735,7 +820,11 @@ function fakeClient(args: {
         case 'isBlessed':
           return Promise.resolve((args.blessed?.[call.address] ?? []).includes(call.args![0] as Address));
         case 'implementationFor':
-          return Promise.resolve(call.args![0] === SipaIntent.Deposit ? IMPLEMENTATION : ZERO_ADDRESS);
+          return Promise.resolve(
+            [SipaIntent.Deposit, SipaIntent.UpdateMetadata].includes(call.args![0] as SipaIntent)
+              ? IMPLEMENTATION
+              : ZERO_ADDRESS,
+          );
         default:
           expect(call.functionName).toBe('predictSIPA');
           return Promise.resolve(args.predicted?.[call.args![1] as Hex] ?? ZERO_ADDRESS);

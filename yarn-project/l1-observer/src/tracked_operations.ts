@@ -7,20 +7,21 @@ import {
   SWAP_ESCROW_FACTORY_ABIS,
   classifyL1Operation,
 } from '@oxide/l1-contracts/l1_operation_kind.js';
-import { decodeSubsidizedDeployAndSweep } from '@oxide/l1-contracts/sipa_sweep_operation.js';
 import { type BroadcastL1Operation, L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import {
   type Abi,
   type Address,
+  BaseError,
   type ContractFunctionParameters,
+  ExecutionRevertedError,
   type Hex,
   type PublicClient,
+  decodeErrorResult,
   decodeFunctionData,
   erc20Abi,
   getAddress,
-  parseAbi,
   zeroAddress,
 } from 'viem';
 
@@ -38,7 +39,7 @@ import {
 } from './broadcast_scan.js';
 import { type CheckResult, type Deadline, type LabelFailure, labelFailure } from './checks.js';
 import type { Deployment, DeploymentManifest } from './deployment_manifest.js';
-import { multicallInChunks } from './multicall.js';
+import { type ReadResult, multicallInChunks, resultOf } from './multicall.js';
 import type {
   TrackedKind,
   TrackedOperationRow,
@@ -61,8 +62,6 @@ export interface TrackedOperationStats {
   oldestUnexecutedAgeSeconds: number;
   refundPending: number;
   refundPendingOldestAgeSeconds: number;
-  sweepPending: number;
-  sweepPendingOldestAgeSeconds: number;
 }
 
 export type TrackedOperationStatsByLabel = Map<string, TrackedOperationStats>;
@@ -72,6 +71,7 @@ interface Watch {
   token: Address;
   threshold: bigint;
   nullifiers?: Hex[];
+  calldata?: Hex;
   owns: (deployment: Deployment) => boolean;
   acrossEntries?: boolean;
 }
@@ -100,6 +100,14 @@ interface Pricing {
   tokenWeiPerEthByLabel: Map<string, bigint>;
 }
 
+type RowRead = { status: 'failure'; error: Error } | { status: 'success'; values: unknown[]; simulation?: string };
+
+const MAX_REFUND_ROWS_PER_LABEL = 100;
+
+const REFUND_RUNS = 'runs';
+
+const REFUND_DONE_ERROR = 'OxidePortal__RefundNullifierAlreadySpent';
+
 const ESCROW_FACTORY_ABI = [...SWAP_ESCROW_FACTORY_ABIS, ...BRIDGE_ESCROW_FACTORY_ABIS].flatMap(abi =>
   abi.filter(item => item.type === 'function' && item.name === 'deployAndExecute'),
 );
@@ -114,7 +122,6 @@ const WATCHES: Record<TrackedKind, (operation: BroadcastL1Operation) => Watch | 
   swap: operation => escrowWatch(operation, ['swapEscrowFactory', 'swapEscrowFactoryV2']),
   bridge: operation => escrowWatch(operation, ['cctpBridgeEscrowFactory', 'acrossBridgeEscrowFactory']),
   refund: refundWatch,
-  ['metadata_sweep']: metadataSweepWatch,
 };
 
 const SWAP_ESCROW_KINDS: TrackedKind[] = ['swap', 'bridge'];
@@ -221,7 +228,7 @@ function track(scan: Scan, scanned: ScannedOperation): void {
     recipient: watch.recipient,
     token: watch.token,
     threshold: watch.threshold.toString(),
-    ...(watch.nullifiers === undefined ? {} : { nullifiers: watch.nullifiers }),
+    ...(watch.nullifiers === undefined ? {} : { nullifiers: watch.nullifiers, calldata: watch.calldata }),
     l2TxHash: scanned.l2TxHash,
     broadcastAt: scanned.broadcastAt,
     firstSeen: scan.nowSeconds,
@@ -261,20 +268,6 @@ function escrowWatch(operation: BroadcastL1Operation, factories: EscrowFactoryFi
   };
 }
 
-function metadataSweepWatch(operation: BroadcastL1Operation): Watch | undefined {
-  const { condition } = operation;
-  const call = decodeSubsidizedDeployAndSweep(operation);
-  if (call === undefined || condition.kind !== L1OperationConditionKind.Balance) {
-    return undefined;
-  }
-  return {
-    recipient: getAddress(condition.recipient.toString()),
-    token: getAddress(condition.token.toString()),
-    threshold: 0n,
-    owns: deployment => sameAddress(deployment.depositSubsidy, call.depositSubsidy),
-  };
-}
-
 function refundWatch(operation: BroadcastL1Operation): Watch | undefined {
   const nullifiers = refundNullifiersOf(operation);
   if (nullifiers === undefined) {
@@ -286,6 +279,7 @@ function refundWatch(operation: BroadcastL1Operation): Watch | undefined {
     token: getAddress(operation.payoutToken.toString()),
     threshold: 0n,
     nullifiers,
+    calldata: `0x${operation.calldata.toString('hex')}`,
     owns: deployment => sameAddress(deployment.portal, portal),
     acrossEntries: true,
   };
@@ -326,9 +320,33 @@ function relayerTipOf(operation: BroadcastL1Operation): bigint | undefined {
 
 function addRow(state: TrackedOperationState, row: TrackedOperationRow): void {
   const key = rowKey(row);
-  if (!state.rows.some(existing => rowKey(existing) === key)) {
+  if (state.rows.some(existing => rowKey(existing) === key)) {
+    return;
+  }
+  if (row.kind !== 'refund' || hasRefundRoom(state, row)) {
     state.rows.push(row);
   }
+}
+
+function hasRefundRoom(state: TrackedOperationState, row: TrackedOperationRow): boolean {
+  const refunds = state.rows.filter(existing => existing.kind === 'refund' && existing.label === row.label);
+  if (refunds.length < MAX_REFUND_ROWS_PER_LABEL) {
+    return true;
+  }
+  const reverting = refunds.find(existing => existing.simulation !== undefined && existing.simulation !== REFUND_RUNS);
+  if (reverting !== undefined) {
+    state.rows.splice(state.rows.indexOf(reverting), 1);
+    return true;
+  }
+  log.warn(
+    `${row.label} tracks ${MAX_REFUND_ROWS_PER_LABEL} refunds; the check ignores the refund in ${row.l2TxHash}`,
+    {
+      event: 'tracked_operation_refund_cap',
+      label: row.label,
+      l2TxHash: row.l2TxHash,
+    },
+  );
+  return false;
 }
 
 function rowKey(row: TrackedOperationRow): string {
@@ -352,25 +370,94 @@ async function settleRows(
   state: TrackedOperationState,
   context: SettleContext,
 ): Promise<LabelFailure[]> {
-  const reads = state.rows.map(readsOf);
-  const results = await multicallInChunks<unknown>(client, reads.flat());
+  const reads = await readRows(client, state.rows);
   const failures: LabelFailure[] = [];
-  let offset = 0;
   state.rows = state.rows.filter((row, index) => {
-    const rowResults = results.slice(offset, (offset += reads[index].length));
-    const failure = rowResults.find(result => result.status === 'failure');
-    if (failure !== undefined) {
-      failures.push(labelFailure(row.label, failure.error));
+    const read = reads[index];
+    if (read.status === 'failure') {
+      failures.push(labelFailure(row.label, read.error));
       row.failingSince ??= context.nowSeconds;
       return !expired(row, context.nowSeconds - row.failingSince, context.rowTtlSeconds);
     }
     delete row.failingSince;
-    const values = rowResults.map(result => (result.status === 'success' ? result.result : undefined));
-    return row.kind === 'refund'
-      ? !values.every(Boolean) && !expired(row, row.firstSeen, context)
-      : keepRow(row, values[0] as bigint, context);
+    return row.kind === 'refund' ? keepRefund(row, read, context) : keepRow(row, read.values[0] as bigint, context);
   });
   return failures;
+}
+
+async function readRows(client: PublicClient, rows: TrackedOperationRow[]): Promise<RowRead[]> {
+  const reads = rows.map(readsOf);
+  const results = await multicallInChunks<unknown>(client, reads.flat());
+  let offset = 0;
+  const grouped = reads.map(rowReads => results.slice(offset, (offset += rowReads.length)));
+  return Promise.all(rows.map((row, index) => readRow(client, row, grouped[index])));
+}
+
+async function readRow(
+  client: PublicClient,
+  row: TrackedOperationRow,
+  results: ReadResult<unknown>[],
+): Promise<RowRead> {
+  try {
+    const values = results.map(resultOf);
+    if (row.kind !== 'refund' || values.some(Boolean) || row.calldata === undefined) {
+      return { status: 'success', values };
+    }
+    return { status: 'success', values, simulation: await simulateRefund(client, row.recipient, row.calldata) };
+  } catch (error) {
+    return { status: 'failure', error: error as Error };
+  }
+}
+
+async function simulateRefund(client: PublicClient, portal: Address, data: Hex): Promise<string> {
+  try {
+    await client.call({ account: zeroAddress, to: portal, data });
+    return REFUND_RUNS;
+  } catch (error) {
+    const reverted = error instanceof BaseError ? error.walk(isRevert) : null;
+    if (reverted === null) {
+      throw error;
+    }
+    return revertName((reverted as { data?: unknown }).data);
+  }
+}
+
+function isRevert(error: unknown): boolean {
+  return error instanceof ExecutionRevertedError || typeof (error as { data?: unknown }).data === 'string';
+}
+
+function revertName(data: unknown): string {
+  if (typeof data !== 'string') {
+    return 'execution reverted';
+  }
+  try {
+    return decodeErrorResult({ abi: OxidePortalAbi, data: data as Hex }).errorName;
+  } catch {
+    return data.slice(0, 10);
+  }
+}
+
+function keepRefund(
+  row: TrackedOperationRow,
+  read: { values: unknown[]; simulation?: string },
+  context: SettleContext,
+): boolean {
+  if (read.values.some(Boolean) || read.simulation === REFUND_DONE_ERROR) {
+    return false;
+  }
+  if (read.simulation !== undefined && read.simulation !== REFUND_RUNS && read.simulation !== row.simulation) {
+    log.warn(
+      `refund ${row.l2TxHash} on ${row.recipient} of ${row.label} reverts with ${read.simulation}; the check does not count it`,
+      {
+        event: 'tracked_operation_refund_reverts',
+        portal: row.recipient,
+        revert: read.simulation,
+        l2TxHash: row.l2TxHash,
+      },
+    );
+  }
+  row.simulation = read.simulation;
+  return !expired(row, row.firstSeen, context);
 }
 
 function keepRow(row: TrackedOperationRow, balance: bigint, context: SettleContext): boolean {
@@ -385,12 +472,15 @@ function expired(row: TrackedOperationRow, ageSeconds: number, ttlSeconds: numbe
   if (ageSeconds <= ttlSeconds) {
     return false;
   }
-  log.warn(`${row.kind} operation for ${row.recipient} of ${row.label} did not settle within the row TTL; dropping it`, {
-    event: 'tracked_operation_row_expired',
-    recipient: row.recipient,
-    token: row.token,
-    l2TxHash: row.l2TxHash,
-  });
+  log.warn(
+    `${row.kind} operation for ${row.recipient} of ${row.label} did not settle within the row TTL; dropping it`,
+    {
+      event: 'tracked_operation_row_expired',
+      recipient: row.recipient,
+      token: row.token,
+      l2TxHash: row.l2TxHash,
+    },
+  );
   return true;
 }
 
@@ -445,11 +535,9 @@ function summarize(
       config.stuckAfterSeconds,
     );
     const refunds = pending(
-      rows.filter(row => row.kind === 'refund').flatMap(row => ageSince(row.broadcastAt)),
-      config.migrationPendingAfterSeconds,
-    );
-    const sweeps = pending(
-      rows.filter(row => row.kind === 'metadata_sweep').flatMap(row => ageSince(row.fundedAt)),
+      rows
+        .filter(row => row.kind === 'refund' && row.simulation === REFUND_RUNS)
+        .flatMap(row => ageSince(row.broadcastAt)),
       config.migrationPendingAfterSeconds,
     );
     stats.set(label, {
@@ -457,8 +545,6 @@ function summarize(
       oldestUnexecutedAgeSeconds: escrows.oldest,
       refundPending: refunds.count,
       refundPendingOldestAgeSeconds: refunds.oldest,
-      sweepPending: sweeps.count,
-      sweepPendingOldestAgeSeconds: sweeps.oldest,
     });
   }
   return stats;
