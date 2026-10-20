@@ -359,6 +359,7 @@ export class L1OperationSubmitter {
       nonce,
       payout: payout.toString(),
       gasLimit: gasLimit.toString(),
+      ...(sent.simulated ? { simulated: true } : {}),
       ...operationLogFields(operation),
     });
     summary.submitted++;
@@ -431,6 +432,7 @@ export class L1OperationSubmitter {
       event: 'l1_operation_executed',
       txHash,
       nonce,
+      ...(sent.simulated ? { simulated: true } : {}),
       ...operationLogFields(operation),
     });
   }
