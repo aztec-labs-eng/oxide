@@ -324,10 +324,10 @@ jobs:
           set -euo pipefail
           export UNIT_ID
           source deployer/bash/shared/load_deploy_env.sh RESOLVER_PRIVATE_KEY \
-            OWNER_KEYSTORE_JSON=NAME_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=NAME_OWNER_KEYSTORE_PASSWORD
-          OWNER_PRIVATE_KEY=$(bash deployer/bash/shared/decrypt_keystore.sh)
-          echo "::add-mask::$OWNER_PRIVATE_KEY"
-          export OWNER_PRIVATE_KEY
+            OWNER_KEYSTORE_JSON=RESOLVER_OPERATOR_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=RESOLVER_OPERATOR_KEYSTORE_PASSWORD
+          OPERATOR_PRIVATE_KEY=$(bash deployer/bash/shared/decrypt_keystore.sh)
+          echo "::add-mask::$OPERATOR_PRIVATE_KEY"
+          export OPERATOR_PRIVATE_KEY
           corepack yarn deploy set_operator_entry "$RUNNER_TEMP/names" "$NAMES_RELEASE_BUCKET" \
             "$TARGET_ENVIRONMENT" "$UNIT_ID"
       - name: Publish the operator

@@ -50,7 +50,7 @@ import {
   unitDirectory,
 } from '../lib/unit_record.js';
 import { type AccountsReceipt, readAccounts } from '../names/accounts.js';
-import { nameOwner, readJson, writeJson } from '../names/common.js';
+import { readJson, resolverOperator, writeJson } from '../names/common.js';
 import { type NameCoreReceipt, readNameCore, resolverPins } from '../names/name_core.js';
 import { checkOperatorRuntime } from './check_operator_runtime.js';
 import { waitForReceipt } from '../lib/l1_receipt.js';
@@ -187,7 +187,7 @@ export function prepareOperator(args: string[]): void {
   };
   const resolved = resolveOperator(store, refs.accounts, refs.nameCore, refs.forwardingTable, refs.channel);
   const { forwardingTable, nameCore, accounts, channel } = resolved;
-  const operator = nameOwner(environment);
+  const operator = resolverOperator(environment);
   const current = readCurrent(store, operatorUnit, id);
   // A runtime update changes the image or runtime of a deployed operator; its entry stays.
   requireValue(!runtimeOnly || current, 'a runtime update needs a deployed operator');
@@ -392,8 +392,10 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
       `the operator entry holds ${JSON.stringify(live)}, not the ${JSON.stringify(recorded)} the current receipt ` +
         'recorded; it changed outside the deployer',
     );
-    const account = privateKeyToAccount(stringField(process.env.OWNER_PRIVATE_KEY, 'OWNER_PRIVATE_KEY', bytes32) as Hex);
-    requireValue(account.address.toLowerCase() === operator, 'OWNER_PRIVATE_KEY is not the operator');
+    const account = privateKeyToAccount(
+      stringField(process.env.OPERATOR_PRIVATE_KEY, 'OPERATOR_PRIVATE_KEY', bytes32) as Hex,
+    );
+    requireValue(account.address.toLowerCase() === operator, 'OPERATOR_PRIVATE_KEY is not the operator');
     const chainId = await client.getChainId();
     const chain = {
       id: chainId,
@@ -683,10 +685,12 @@ function secretEvidence(environment: string, arns: Json): Json {
       return [name, current];
     }),
   );
-  // The operator signs its entry with the name owner keystore, which can fall back to the Portal owner's.
-  const owner = resolve(environment, undefined, ['NAME_OWNER_KEYSTORE_JSON']).get('NAME_OWNER_KEYSTORE_JSON');
-  requireValue(owner?.secret, 'name owner keystore is missing');
-  return { ...versions, 'name-owner-keystore': secretVersion(owner.path) };
+  // The operator signs its entry with the resolver operator keystore, which falls back to the name owner's.
+  const keystore = resolve(environment, undefined, ['RESOLVER_OPERATOR_KEYSTORE_JSON']).get(
+    'RESOLVER_OPERATOR_KEYSTORE_JSON',
+  );
+  requireValue(keystore?.secret, 'resolver operator keystore is missing');
+  return { ...versions, 'resolver-operator-keystore': secretVersion(keystore.path) };
 }
 
 // publish_operator OUTPUT_DIR BUCKET ENVIRONMENT OPERATOR_ID

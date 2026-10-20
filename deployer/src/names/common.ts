@@ -45,6 +45,16 @@ export function nameOwner(environment: string): string {
   return stringField(resolve(environment, undefined, ['NAME_OWNER']).get('NAME_OWNER')!.value, 'NAME_OWNER', address);
 }
 
+// The address that owns the resolver operator entry. Users' records name it, so an environment that takes over an
+// earlier pipeline's users sets it to that pipeline's operator. It defaults to the name owner.
+export function resolverOperator(environment: string): string {
+  return stringField(
+    resolve(environment, undefined, ['RESOLVER_OPERATOR']).get('RESOLVER_OPERATOR')!.value,
+    'RESOLVER_OPERATOR',
+    address,
+  );
+}
+
 // The NameRegistry's domain owner, which signs name claims and registration terms. It defaults to the name owner.
 export function domainOwner(environment: string): string {
   return stringField(

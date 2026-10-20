@@ -175,6 +175,7 @@ corepack yarn deploy seed_aws_params <environment> --secrets-only
 # Skipped:
 #   NAME_OWNER_KEYSTORE             uses the Portal owner keystore unless supplied
 #   DOMAIN_OWNER_KEYSTORE           uses the names owner keystore unless supplied
+#   RESOLVER_OPERATOR_KEYSTORE      uses the names owner keystore unless supplied
 ```
 
 Then the settings, using the addresses printed above:
@@ -202,6 +203,10 @@ NAME_OWNER=<printed-address> corepack yarn deploy seed_aws_params <environment> 
 corepack yarn deploy seed_aws_params <environment> --secrets-only --rotate DOMAIN_OWNER_KEYSTORE
 DOMAIN_OWNER=<printed-address> corepack yarn deploy seed_aws_params <environment> --vars-only
 
+# A separate resolver operator, which writes the entry that users' records name (defaults to the names owner):
+corepack yarn deploy seed_aws_params <environment> --secrets-only --rotate RESOLVER_OPERATOR_KEYSTORE
+RESOLVER_OPERATOR=<printed-address> corepack yarn deploy seed_aws_params <environment> --vars-only
+
 # A different Aztec node for one L2 (defaults to AZTEC_NODE_URL):
 aws ssm put-parameter --type String \
   --name <ssmRoot>/<environment>/deploy/l2/<rollup-version>/L2_AZTEC_NODE_URL \
@@ -215,6 +220,7 @@ Key                  Needs                    Used for
 L1 deployer          ETH                      every contract deployment
 Portal owner         ETH                      Portal deployments and bridge owner calls
 Name owner           ETH and underlying       app smoke tests; the Portal owner unless set separately
+Resolver operator    ETH                      the operator entry; the name owner unless set separately
 Operations funder    ETH and L1 fee asset     tops up unit keys during runs
 L2 deployer          fee juice on each L2     L2 token and broadcaster deployments
 ```
