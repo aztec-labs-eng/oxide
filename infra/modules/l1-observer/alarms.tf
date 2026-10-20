@@ -315,7 +315,7 @@ resource "aws_cloudwatch_metric_alarm" "sipa_sweeps_unswept" {
 
 resource "aws_cloudwatch_metric_alarm" "claim_fpc_fee_headroom" {
   alarm_name        = "oxide-l1-observer-claim-fpc-fee-headroom-${var.deployment_env_name}"
-  alarm_description = "Sponsored zk.money transactions will fail soon: the padded L2 or DA fee is at 90% of the ClaimFPC cap or more. zk.money must change the ClaimFPC cap. Tell them by hand."
+  alarm_description = "Sponsored zk.money transactions will fail soon: the padded L2 or DA fee is at least 90% of the ClaimFPC cap. Tell zk.money by hand to change the cap."
 
   comparison_operator = "LessThanOrEqualToThreshold"
   threshold           = 1 / 0.9

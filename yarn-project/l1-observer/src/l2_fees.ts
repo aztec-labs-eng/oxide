@@ -29,18 +29,12 @@ async function readNodeFees(node: ObserverNode, claimFpc: ClaimFpcFeeCap | undef
   const [current, predicted] = await Promise.all([node.getCurrentMinFees(), node.getPredictedMinFees()]);
   const fees = [current, ...predicted];
   const minFeePerMana = highest(fees.map(fee => fee.feePerL2Gas));
-  const feePerDaGas = highest(fees.map(fee => fee.feePerDaGas));
-  const claimFpcFeeHeadroom = claimFpc && feeHeadroom(claimFpc, [minFeePerMana, feePerDaGas]);
-  return claimFpcFeeHeadroom === undefined ? { minFeePerMana } : { minFeePerMana, claimFpcFeeHeadroom };
+  const worst = highest([minFeePerMana, ...fees.map(fee => fee.feePerDaGas)]);
+  const claimFpcFeeHeadroom =
+    claimFpc && worst > 0n ? Number(claimFpc.maxFeePerGas) / (claimFpc.feePadding * Number(worst)) : undefined;
+  return { minFeePerMana, claimFpcFeeHeadroom };
 }
 
 function highest(values: bigint[]): bigint {
   return values.reduce((worst, value) => (value > worst ? value : worst), 0n);
-}
-
-function feeHeadroom(claimFpc: ClaimFpcFeeCap, fees: bigint[]): number | undefined {
-  const ratios = fees
-    .filter(fee => fee > 0n)
-    .map(fee => Number(claimFpc.maxFeePerGas) / (claimFpc.feePadding * Number(fee)));
-  return ratios.length === 0 ? undefined : Math.min(...ratios);
 }

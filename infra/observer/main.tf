@@ -60,7 +60,7 @@ variable "sipa_row_ttl_seconds" {
   }
 }
 variable "claim_fpc_max_fee_per_l2_gas" {
-  description = "ClaimFPC max fee per L2 gas and per DA gas. The observer publishes the fee headroom under it. Empty disables the headroom metric."
+  description = "ClaimFPC max fee per L2 and DA gas. Empty disables the fee headroom metric."
   type        = string
   default     = "10000000000000"
   validation {
@@ -69,7 +69,7 @@ variable "claim_fpc_max_fee_per_l2_gas" {
   }
 }
 variable "claim_fpc_fee_padding" {
-  description = "Multiplier that the wallet applies to the min fee of a sponsored transaction. The observer divides the ClaimFPC headroom by it."
+  description = "Multiplier that the wallet applies to the min fee of a sponsored transaction."
   type        = number
   default     = 1.5
   validation {

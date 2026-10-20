@@ -24,23 +24,20 @@ describe('readL2Fees', () => {
     expect(node.reads).toBe(1);
   });
 
-  it('uses the current fee when the node predicts no fees', async () => {
-    const { value } = await readL2Fees({
-      nodes: new Map([['v1', fakeNode({ current: 8_000_000_000_000n, predicted: [] })]]),
-      claimFpc: CLAIM_FPC,
-    });
+  it.each([
+    [1, 8_000_000_000_000n, 1.25],
+    [1.5, 4_000_000_000_000n, 10 / 6],
+  ])(
+    'divides the cap by the current fee times %s when the node predicts no fees',
+    async (feePadding, current, ratio) => {
+      const { value } = await readL2Fees({
+        nodes: new Map([['v1', fakeNode({ current, predicted: [] })]]),
+        claimFpc: { maxFeePerGas: CAP, feePadding },
+      });
 
-    expect(value.get('v1')).toEqual({ minFeePerMana: 8_000_000_000_000n, claimFpcFeeHeadroom: 1.25 });
-  });
-
-  it('divides the cap by the padded fee', async () => {
-    const { value } = await readL2Fees({
-      nodes: new Map([['v1', fakeNode({ current: 4_000_000_000_000n, predicted: [] })]]),
-      claimFpc: { maxFeePerGas: CAP, feePadding: 1.5 },
-    });
-
-    expect(value.get('v1')?.claimFpcFeeHeadroom).toBeCloseTo(10 / 6);
-  });
+      expect(value.get('v1')).toEqual({ minFeePerMana: current, claimFpcFeeHeadroom: expect.closeTo(ratio) });
+    },
+  );
 
   it('reports the lower of the L2 and DA headroom and ignores a zero fee', async () => {
     const { value } = await readL2Fees({

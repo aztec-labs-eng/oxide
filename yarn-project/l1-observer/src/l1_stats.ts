@@ -110,10 +110,7 @@ async function readSnapshot(args: {
   return { portalBalances, deployedSipaCount, deployedAccountCount, frozenPortalCount, reserves, fpc, fees };
 }
 
-async function readNetworkFees(
-  client: PublicClient,
-  blockNumber: bigint,
-): Promise<{ baseFeePerGas?: bigint; maxPriorityFeePerGas?: bigint }> {
+async function readNetworkFees(client: PublicClient, blockNumber: bigint) {
   const [baseFeePerGas, maxPriorityFeePerGas] = await Promise.all([
     client.getBlock({ blockNumber }).then(
       block => block.baseFeePerGas ?? undefined,

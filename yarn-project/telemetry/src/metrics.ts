@@ -662,7 +662,7 @@ export const L1_OBSERVER_L2_MIN_FEE_PER_MANA = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.l2.min_fee_per_mana',
   description:
-    'Highest of the current and predicted min fees per mana of the rollup a manifest entry is bound to, in fee juice base units.',
+    'Highest current or predicted min fee per mana of the rollup of a manifest entry, in fee juice base units.',
   unit: '{fee_juice_base_unit}',
   valueType: 'double',
   requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
@@ -673,7 +673,7 @@ export const L1_OBSERVER_CLAIM_FPC_FEE_HEADROOM = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.claim_fpc.fee_headroom',
   description:
-    'ClaimFPC max fee per gas divided by the padded min fee per gas of the rollup a manifest entry is bound to. It is the lower of the L2 and DA values.',
+    'ClaimFPC max fee per gas divided by the padded highest L2 or DA min fee of the rollup of a manifest entry.',
   unit: '1',
   valueType: 'double',
   requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
