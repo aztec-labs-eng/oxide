@@ -174,7 +174,7 @@ export const L1_OBSERVER_CHECK_NAME = defineAttribute({
   name: 'oxide.l1_observer.check_name',
   description: 'The L2 check of the L1 observer that a failure belongs to.',
   valueType: 'string',
-  allowedValues: ['nodes', 'l2_tips', 'withdrawals', 'sipa_sweeps'] as const,
+  allowedValues: ['nodes', 'l2_tips', 'withdrawals', 'sipa_sweeps', 'l2_fees'] as const,
   privacy: 'A fixed enum of check names; it contains no user data.',
 });
 

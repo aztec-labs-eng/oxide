@@ -1,0 +1,85 @@
+import { describe, expect, it } from '@jest/globals';
+
+import type { ObserverNode } from './aztec_node.js';
+import { readL2Fees } from './l2_fees.js';
+
+const CAP = 10_000_000_000_000n;
+
+describe('readL2Fees', () => {
+  it('reports the highest current or predicted fee per mana and the headroom under the cap', async () => {
+    const node = fakeNode({ current: 2_000_000_000n, predicted: [3_000_000_000n, 5_000_000_000n, 4_000_000_000n] });
+
+    const { value, failures } = await readL2Fees({
+      nodes: new Map([
+        ['v1', node],
+        ['v2', node],
+      ]),
+      claimFpcMaxFeePerL2Gas: CAP,
+    });
+
+    expect(failures).toEqual([]);
+    expect(value.get('v1')).toEqual({ minFeePerMana: 5_000_000_000n, claimFpcFeeHeadroom: 2_000 });
+    expect(value.get('v2')).toEqual(value.get('v1'));
+    expect(node.reads).toBe(1);
+  });
+
+  it('uses the current fee when the node predicts no fees', async () => {
+    const { value } = await readL2Fees({
+      nodes: new Map([['v1', fakeNode({ current: 8_000_000_000_000n, predicted: [] })]]),
+      claimFpcMaxFeePerL2Gas: CAP,
+    });
+
+    expect(value.get('v1')).toEqual({ minFeePerMana: 8_000_000_000_000n, claimFpcFeeHeadroom: 1.25 });
+  });
+
+  it('omits the headroom when no cap is configured or the fee is zero', async () => {
+    const { value } = await readL2Fees({
+      nodes: new Map([
+        ['v1', fakeNode({ current: 1n, predicted: [] })],
+        ['v2', fakeNode({ current: 0n, predicted: [] })],
+      ]),
+    });
+    const capped = await readL2Fees({
+      nodes: new Map([['v2', fakeNode({ current: 0n, predicted: [0n] })]]),
+      claimFpcMaxFeePerL2Gas: CAP,
+    });
+
+    expect(value.get('v1')).toEqual({ minFeePerMana: 1n });
+    expect(value.get('v2')).toEqual({ minFeePerMana: 0n });
+    expect(capped.value.get('v2')).toEqual({ minFeePerMana: 0n });
+  });
+
+  it('reports a failure for every label of a node that does not answer', async () => {
+    const node = fakeNode({ current: 1n, predicted: [], error: new Error('node is down') });
+
+    const { value, failures } = await readL2Fees({
+      nodes: new Map([
+        ['v1', node],
+        ['v2', node],
+      ]),
+      claimFpcMaxFeePerL2Gas: CAP,
+    });
+
+    expect(value.size).toBe(0);
+    expect(failures.map(failure => [failure.label, failure.error.message])).toEqual([
+      ['v1', 'node is down'],
+      ['v2', 'node is down'],
+    ]);
+  });
+});
+
+function fakeNode(fees: { current: bigint; predicted: bigint[]; error?: Error }) {
+  const node = {
+    reads: 0,
+    getCurrentMinFees: () => {
+      node.reads += 1;
+      return fees.error ? Promise.reject(fees.error) : Promise.resolve(gasFees(fees.current));
+    },
+    getPredictedMinFees: () => Promise.resolve(fees.predicted.map(gasFees)),
+  };
+  return node as typeof node & ObserverNode;
+}
+
+function gasFees(feePerL2Gas: bigint) {
+  return { feePerDaGas: 0n, feePerL2Gas };
+}

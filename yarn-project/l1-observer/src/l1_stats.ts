@@ -35,6 +35,8 @@ export interface L1TokenStats {
 
 export interface L1Stats {
   blockNumber: bigint;
+  baseFeePerGas?: bigint;
+  maxPriorityFeePerGas: bigint;
   deployedAccountCount: number;
   deployedSipaCount: number;
   frozenPortalCount: number;
@@ -66,6 +68,7 @@ export async function readL1Stats(
   );
   return {
     blockNumber,
+    ...snapshot.fees,
     deployedAccountCount: snapshot.deployedAccountCount,
     deployedSipaCount: snapshot.deployedSipaCount,
     frozenPortalCount: snapshot.frozenPortalCount,
@@ -90,8 +93,8 @@ async function readSnapshot(args: {
   blockNumber: bigint;
 }) {
   const { client, manifest, portalTokens, portals, blockNumber } = args;
-  const [portalBalances, deployedSipaCount, deployedAccountCount, frozenPortalCount, reserves, fpc] = await Promise.all(
-    [
+  const [portalBalances, deployedSipaCount, deployedAccountCount, frozenPortalCount, reserves, fpc, fees] =
+    await Promise.all([
       readBalancesByToken({
         client,
         holders: portals.map(portal => ({ holder: portal, token: portalToken(portalTokens, portal) })),
@@ -102,9 +105,22 @@ async function readSnapshot(args: {
       readFrozenPortalCount(client, portals, blockNumber),
       readSubsidyReserves({ client, manifest, blockNumber }),
       readFpcFunding({ client, funders: distinctAddresses(manifest, 'fpcFunder'), blockNumber }),
-    ],
-  );
-  return { portalBalances, deployedSipaCount, deployedAccountCount, frozenPortalCount, reserves, fpc };
+      readNetworkFees(client, blockNumber),
+    ]);
+  return { portalBalances, deployedSipaCount, deployedAccountCount, frozenPortalCount, reserves, fpc, fees };
+}
+
+async function readNetworkFees(
+  client: PublicClient,
+  blockNumber: bigint,
+): Promise<{ baseFeePerGas?: bigint; maxPriorityFeePerGas: bigint }> {
+  const [block, maxPriorityFeePerGas] = await Promise.all([
+    client.getBlock({ blockNumber }),
+    client.estimateMaxPriorityFeePerGas(),
+  ]);
+  return block.baseFeePerGas === null
+    ? { maxPriorityFeePerGas }
+    : { baseFeePerGas: block.baseFeePerGas, maxPriorityFeePerGas };
 }
 
 function assertChainId(actualChainId: number, expectedChainId: number): void {

@@ -4,13 +4,14 @@ import { Attributes, Metrics, initTelemetry } from '@oxide/telemetry';
 import { S3Client } from '@aws-sdk/client-s3';
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { SSMClient } from '@aws-sdk/client-ssm';
-import { type Address, type PublicClient, createPublicClient, formatUnits } from 'viem';
+import { type Address, type PublicClient, createPublicClient, formatGwei, formatUnits } from 'viem';
 
 import { type NodesByLabel, connectManifestNodes } from './aztec_node.js';
 import { type CheckOutcome, runCheck } from './checks.js';
 import { type DeploymentManifest, defaultToken, readManifest, readPortalTokens } from './deployment_manifest.js';
 import { type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
 import { type L1Stats, type L1TokenStats, readL1Stats } from './l1_stats.js';
+import { type L2FeesByLabel, readL2Fees } from './l2_fees.js';
 import { type L2TipAgesByLabel, readL2Tips } from './l2_tips.js';
 import { S3SipaSweepStore } from './sipa_sweep_store.js';
 import { type SipaSweepCheckConfig, type SipaSweepStatsByLabel, updateSipaSweeps } from './sipa_sweeps.js';
@@ -67,6 +68,7 @@ export interface L2Checks {
   tips: CheckOutcome<L2TipAgesByLabel>;
   withdrawals: CheckOutcome<UnclaimedWithdrawalsByLabel>;
   sipaSweeps: CheckOutcome<SipaSweepStatsByLabel>;
+  fees: CheckOutcome<L2FeesByLabel>;
 }
 
 async function runL2Checks(args: {
@@ -78,7 +80,7 @@ async function runL2Checks(args: {
   const nowSeconds = Math.floor(Date.now() / 1000);
   const nodes = await runNodesCheck(manifest, env);
   const connected = nodes.value ?? new Map();
-  const [tips, withdrawals, sipaSweeps] = await Promise.all([
+  const [tips, withdrawals, sipaSweeps, fees] = await Promise.all([
     runCheck('l2_tips', () => readL2Tips(connected, nowSeconds), CHECK_TIMEOUT_MS),
     runCheck(
       'withdrawals',
@@ -98,8 +100,25 @@ async function runL2Checks(args: {
         }),
       CHECK_TIMEOUT_MS,
     ),
+    runCheck(
+      'l2_fees',
+      () => readL2Fees({ nodes: connected, claimFpcMaxFeePerL2Gas: claimFpcMaxFeePerL2Gas(env) }),
+      CHECK_TIMEOUT_MS,
+    ),
   ]);
-  return { nodes, tips, withdrawals, sipaSweeps };
+  return { nodes, tips, withdrawals, sipaSweeps, fees };
+}
+
+function claimFpcMaxFeePerL2Gas(env: NodeJS.ProcessEnv): bigint | undefined {
+  const name = 'OXIDE_L1_OBSERVER_CLAIM_FPC_MAX_FEE_PER_L2_GAS';
+  const raw = env[name]?.trim();
+  if (!raw) {
+    return undefined;
+  }
+  if (!/^[1-9][0-9]*$/.test(raw)) {
+    throw new Error(`${name} is not a positive integer: ${raw}`);
+  }
+  return BigInt(raw);
 }
 
 function sipaSweepConfig(env: NodeJS.ProcessEnv): SipaSweepCheckConfig {
@@ -162,6 +181,10 @@ function recordSnapshotMetrics(meter: Meter, stats: L1Stats): void {
   meter.createGauge(Metrics.L1_OBSERVER_SIPA_DEPLOYED).record(stats.deployedSipaCount);
   meter.createGauge(Metrics.L1_OBSERVER_ACCOUNT_DEPLOYED).record(stats.deployedAccountCount);
   meter.createGauge(Metrics.L1_OBSERVER_PORTAL_FROZEN).record(stats.frozenPortalCount);
+  if (stats.baseFeePerGas !== undefined) {
+    meter.createGauge(Metrics.L1_OBSERVER_L1_BASE_FEE).record(Number(formatGwei(stats.baseFeePerGas)));
+  }
+  meter.createGauge(Metrics.L1_OBSERVER_L1_PRIORITY_FEE).record(Number(formatGwei(stats.maxPriorityFeePerGas)));
   for (const token of stats.tokens) {
     const tokenAttributes = tokenMetricAttributes(token.symbol);
     const record = (metric: Parameters<Meter['createGauge']>[0], amount: bigint | undefined): void => {
@@ -217,7 +240,21 @@ function recordL2Metrics(meter: Meter, l2: L2Checks): void {
       .createGauge(Metrics.L1_OBSERVER_WITHDRAWAL_UNCLAIMED_OLDEST_AGE)
       .record(withdrawals.oldestAgeSeconds, labelAttributes(label));
   }
+  recordL2FeeMetrics(meter, l2);
   recordSipaSweepMetrics(meter, l2);
+}
+
+function recordL2FeeMetrics(meter: Meter, l2: L2Checks): void {
+  for (const [label, fees] of l2.fees.value ?? []) {
+    meter
+      .createGauge(Metrics.L1_OBSERVER_L2_MIN_FEE_PER_MANA)
+      .record(Number(fees.minFeePerMana), labelAttributes(label));
+    if (fees.claimFpcFeeHeadroom !== undefined) {
+      meter
+        .createGauge(Metrics.L1_OBSERVER_CLAIM_FPC_FEE_HEADROOM)
+        .record(fees.claimFpcFeeHeadroom, labelAttributes(label));
+    }
+  }
 }
 
 function recordTokenEventVolumes(
@@ -263,7 +300,7 @@ function recordSipaSweepMetrics(meter: Meter, l2: L2Checks): void {
       .record(sweeps.oldestUnsweptAgeSeconds, labelAttributes(label));
   }
   const failed = meter.createCounter(Metrics.L1_OBSERVER_CHECK_FAILED);
-  for (const outcome of [l2.nodes, l2.tips, l2.withdrawals, l2.sipaSweeps]) {
+  for (const outcome of [l2.nodes, l2.tips, l2.withdrawals, l2.sipaSweeps, l2.fees]) {
     if (outcome.failed) {
       failed.add(1, { [Attributes.L1_OBSERVER_CHECK_NAME.name]: outcome.name });
     }

@@ -37,6 +37,8 @@ locals {
     sweeps_dust        = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.dust\" ${local.l1_observer_filter}', 'Maximum', 300)"
     sweeps_stranded    = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.stranded\" ${local.l1_observer_filter}', 'Maximum', 300)"
     sweeps_oldest      = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.unswept_oldest_age\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    l1_base_fee        = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.l1.base_fee_gwei\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    l2_min_fee         = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.l2.min_fee_per_mana\" ${local.l1_observer_filter}', 'Maximum', 300)"
   }
 }
 
@@ -296,6 +298,25 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
             [{ expression = local.l1_observer_search.sweeps_oldest, id = "sweeps_oldest", label = "Oldest unswept, s ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
           ]
           yAxis = { left = { min = 0, showUnits = false } }
+        }
+      },
+      {
+        type   = "metric"
+        x      = 12
+        y      = 37
+        width  = 12
+        height = 6
+        properties = {
+          title  = "Network fees"
+          region = var.region
+          period = 300
+          view   = "timeSeries"
+          metrics = [
+            [{ expression = local.l1_observer_search.l1_base_fee, id = "l1_base_fee_raw", visible = false }],
+            [{ expression = "MAX(l1_base_fee_raw)", id = "l1_base_fee", label = "L1 base fee, gwei" }],
+            [{ expression = local.l1_observer_search.l2_min_fee, id = "l2_min_fee", label = "L2 fee per mana ($${PROP('Dim.oxide.l1_observer.deployment_label')})", yAxis = "right" }],
+          ]
+          yAxis = { left = { min = 0, showUnits = false }, right = { min = 0, showUnits = false } }
         }
       },
     ]

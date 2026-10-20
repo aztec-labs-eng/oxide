@@ -27,6 +27,7 @@ locals {
     check_failed       = "SELECT SUM(\"oxide.l1_observer.check.failed\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_check}) ${local.observer_where}"
     unclaimed          = "SELECT MAX(\"oxide.l1_observer.withdrawal.unclaimed\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     unswept            = "SELECT MAX(\"oxide.l1_observer.sipa_sweep.unswept\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
+    fee_headroom       = "SELECT MIN(\"oxide.l1_observer.claim_fpc.fee_headroom\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
   }
 
   observer_token_alarm_mi = {
@@ -303,6 +304,27 @@ resource "aws_cloudwatch_metric_alarm" "sipa_sweeps_unswept" {
   metric_query {
     id          = "unswept"
     expression  = local.observer_alarm_mi.unswept
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "claim_fpc_fee_headroom" {
+  alarm_name        = "oxide-l1-observer-claim-fpc-fee-headroom-${var.deployment_env_name}"
+  alarm_description = "Sponsored zk.money transactions will fail soon: the L2 fee is near the ClaimFPC cap. zk.money must change the ClaimFPC cap. Tell them by hand."
+
+  comparison_operator = "LessThanOrEqualToThreshold"
+  threshold           = 1 / 0.9
+  evaluation_periods  = 1
+  treat_missing_data  = "ignore"
+
+  metric_query {
+    id          = "headroom"
+    expression  = local.observer_alarm_mi.fee_headroom
     period      = 300
     return_data = true
   }

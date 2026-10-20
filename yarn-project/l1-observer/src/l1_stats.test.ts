@@ -50,6 +50,8 @@ describe('readL1Stats', () => {
 
     await expect(readL1Stats(client as unknown as PublicClient, twoEntryManifest())).resolves.toEqual({
       blockNumber: 123n,
+      baseFeePerGas: 7_000_000_000n,
+      maxPriorityFeePerGas: 1_500_000_000n,
       deployedAccountCount: 3,
       deployedSipaCount: 5,
       frozenPortalCount: 1,
@@ -248,12 +250,22 @@ describe('readL1Stats', () => {
       tokens: [{ fpcFunderBalance: 6_000_000n, fpcFunderBounty: 0n }],
     });
   });
+
+  it('omits the base fee when the latest L1 block has none', async () => {
+    const client = new FakeL1Client({ baseFeePerGas: null });
+
+    const stats = await readL1Stats(client as unknown as PublicClient, singleEntryManifest());
+
+    expect(stats).not.toHaveProperty('baseFeePerGas');
+    expect(stats.maxPriorityFeePerGas).toBe(1_500_000_000n);
+  });
 });
 
 class FakeL1Client {
   readonly blockNumbers: bigint[] = [];
   readonly nonceReads: Address[] = [];
   private readonly balances: Record<Address, bigint>;
+  private readonly baseFeePerGas: bigint | null;
   private readonly chainId: number;
   private readonly contractTokens: Record<Address, Address>;
   private readonly decimals: number;
@@ -268,6 +280,7 @@ class FakeL1Client {
   constructor(
     options: {
       balances?: Record<Address, bigint>;
+      baseFeePerGas?: bigint | null;
       chainId?: number;
       contractTokens?: Record<Address, Address>;
       decimals?: number;
@@ -281,6 +294,7 @@ class FakeL1Client {
     } = {},
   ) {
     this.balances = options.balances ?? {};
+    this.baseFeePerGas = options.baseFeePerGas === undefined ? 7_000_000_000n : options.baseFeePerGas;
     this.chainId = options.chainId ?? 11155111;
     this.contractTokens = options.contractTokens ?? {};
     this.decimals = options.decimals ?? 6;
@@ -311,6 +325,15 @@ class FakeL1Client {
 
   getBlockNumber(): Promise<bigint> {
     return Promise.resolve(123n);
+  }
+
+  getBlock(args: { blockNumber: bigint }): Promise<{ baseFeePerGas: bigint | null }> {
+    this.blockNumbers.push(args.blockNumber);
+    return Promise.resolve({ baseFeePerGas: this.baseFeePerGas });
+  }
+
+  estimateMaxPriorityFeePerGas(): Promise<bigint> {
+    return Promise.resolve(1_500_000_000n);
   }
 
   getTransactionCount(args: { address: Address; blockNumber: bigint }): Promise<number> {
