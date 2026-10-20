@@ -170,8 +170,7 @@ cp example.json ftb-<tag>.json
 // A row can be added or changed later under the same forwarding-table ID, but not removed.
 ```
 
-Accounts and the resolver operator need no seed. Their owner is the
-environment's name owner.
+Accounts and the resolver operator need no seed. The accounts owner is the environment's name owner. The resolver operator is `RESOLVER_OPERATOR`, which defaults to the name owner.
 
 ## 7. Adopt existing accounts contracts (optional)
 
@@ -200,6 +199,8 @@ An environment can already have accounts contracts that an earlier pipeline depl
 The accounts stage then deploys nothing. Etherplan verifies each contract at its address against this build, without the metadata tail of the build that deployed it, and the code hashes pin the exact code. The accounts receipt records the seed. The NameRegistry owner must be the environment's `NAME_OWNER`, and its domain owner must be the environment's `DOMAIN_OWNER`. Before the run, import the two keys into `NAME_OWNER_KEYSTORE` and `DOMAIN_OWNER_KEYSTORE`, and set the two addresses.
 
 The first name-core on these accounts takes over the NameRegistry from the `legacyNameCore` contracts. From then on, the earlier pipeline's controller cannot register names or write user records.
+
+The records of existing users name the earlier pipeline's resolver operator. To serve them, set `RESOLVER_OPERATOR` to that operator's address and import its key into `RESOLVER_OPERATOR_KEYSTORE`. The resolver operator then replaces the entry under that address, so existing users and new users resolve through the new gateway and forwarding table. The resolver operator writes its entry whatever the entry holds, so two resolver operator IDs with the same operator address overwrite each other's entry. A user whose record names another operator does not resolve until that operator's entry changes.
 
 ## 8. Merge to main
 

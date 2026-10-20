@@ -50,7 +50,7 @@ import {
   unitDirectory,
 } from '../lib/unit_record.js';
 import { type AccountsReceipt, readAccounts } from '../names/accounts.js';
-import { nameOwner, readJson, writeJson } from '../names/common.js';
+import { readJson, resolverOperator, writeJson } from '../names/common.js';
 import { type NameCoreReceipt, readNameCore, resolverPins } from '../names/name_core.js';
 import { checkOperatorRuntime } from './check_operator_runtime.js';
 import { waitForReceipt } from '../lib/l1_receipt.js';
@@ -187,7 +187,7 @@ export function prepareOperator(args: string[]): void {
   };
   const resolved = resolveOperator(store, refs.accounts, refs.nameCore, refs.forwardingTable, refs.channel);
   const { forwardingTable, nameCore, accounts, channel } = resolved;
-  const operator = nameOwner(environment);
+  const operator = resolverOperator(environment);
   const current = readCurrent(store, operatorUnit, id);
   // A runtime update changes the image or runtime of a deployed operator; its entry stays.
   requireValue(!runtimeOnly || current, 'a runtime update needs a deployed operator');
@@ -329,8 +329,9 @@ function circuitPublicKey(): { x: string; y: string } {
 }
 
 // set_operator_entry OUTPUT_DIR BUCKET ENVIRONMENT OPERATOR_ID: points the operator's entry at the gateway, the
-// watcher's L2 account and the forwarding table. The entry must still hold what the current receipt
-// recorded (or nothing, before the first revision); anything else changed outside the deployer.
+// watcher's L2 account and the forwarding table. Only the operator key can write the entry, and the users' records
+// name the operator, so the run writes its entry whatever the entry holds, also an entry that an earlier pipeline
+// wrote. It keeps the entry it replaced as `previous` in operator-entry.json.
 export async function setOperatorEntry(args: string[]): Promise<void> {
   const [directory, bucket, environment, id, ...extra] = args;
   requireValue(
@@ -354,13 +355,7 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
     url: operatorGatewayUrl(stringField(runtime.public_url, 'public gateway URL', /^https:\/\/[^@]+$/)),
     forwardingTable: resolved.forwardingTable.table.toLowerCase(),
   };
-  const current = readCurrent(store, operatorUnit, id);
   const metadata = resolved.accounts.contracts.accountMetadataRegistry.toLowerCase() as Address;
-  // A new AccountMetadataRegistry starts without the entry the current receipt recorded in the earlier one.
-  const moved =
-    current !== undefined &&
-    readAccounts(store, current.record.requires.accounts!.ref).contracts.accountMetadataRegistry.toLowerCase() !== metadata;
-  const recorded = current && !moved ? current.record.entry : emptyEntry;
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const client = createPublicClient({ transport: http(rpc) });
   const operator = stringField(selection.operator, 'operator', address).toLowerCase() as Address;
@@ -374,7 +369,7 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
         args: [operator],
       });
     } catch (error) {
-      if ((current === undefined || moved) && isMissingOperator(error, operator)) return emptyEntry;
+      if (isMissingOperator(error, operator)) return emptyEntry;
       throw error;
     }
     return {
@@ -387,13 +382,11 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
   const live = await read();
   let txHash: string | null = null;
   if (!sameEntry(live, target)) {
-    requireValue(
-      sameEntry(live, recorded),
-      `the operator entry holds ${JSON.stringify(live)}, not the ${JSON.stringify(recorded)} the current receipt ` +
-        'recorded; it changed outside the deployer',
+    console.error(`Replacing the operator entry ${JSON.stringify(live)}`);
+    const account = privateKeyToAccount(
+      stringField(process.env.OPERATOR_PRIVATE_KEY, 'OPERATOR_PRIVATE_KEY', bytes32) as Hex,
     );
-    const account = privateKeyToAccount(stringField(process.env.OWNER_PRIVATE_KEY, 'OWNER_PRIVATE_KEY', bytes32) as Hex);
-    requireValue(account.address.toLowerCase() === operator, 'OWNER_PRIVATE_KEY is not the operator');
+    requireValue(account.address.toLowerCase() === operator, 'OPERATOR_PRIVATE_KEY is not the operator');
     const chainId = await client.getChainId();
     const chain = {
       id: chainId,
@@ -683,10 +676,12 @@ function secretEvidence(environment: string, arns: Json): Json {
       return [name, current];
     }),
   );
-  // The operator signs its entry with the name owner keystore, which can fall back to the Portal owner's.
-  const owner = resolve(environment, undefined, ['NAME_OWNER_KEYSTORE_JSON']).get('NAME_OWNER_KEYSTORE_JSON');
-  requireValue(owner?.secret, 'name owner keystore is missing');
-  return { ...versions, 'name-owner-keystore': secretVersion(owner.path) };
+  // The operator signs its entry with the resolver operator keystore, which falls back to the name owner's.
+  const keystore = resolve(environment, undefined, ['RESOLVER_OPERATOR_KEYSTORE_JSON']).get(
+    'RESOLVER_OPERATOR_KEYSTORE_JSON',
+  );
+  requireValue(keystore?.secret, 'resolver operator keystore is missing');
+  return { ...versions, 'resolver-operator-keystore': secretVersion(keystore.path) };
 }
 
 // publish_operator OUTPUT_DIR BUCKET ENVIRONMENT OPERATOR_ID
