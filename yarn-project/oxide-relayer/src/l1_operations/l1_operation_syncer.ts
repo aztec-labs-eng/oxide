@@ -15,7 +15,7 @@ import {
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { addressKey } from '@oxide/watcher-lib/address-key';
 
-import type { RelayerTelemetry } from '../relayer_telemetry.js';
+import type { RelayerSkipReason, RelayerTelemetry } from '../relayer_telemetry.js';
 import {
   type L1OperationStatus,
   type L2LogCursor,
@@ -54,6 +54,8 @@ export interface L1OperationSyncerDeps {
 export class L1OperationSyncer {
   private readonly log: Logger;
   private selector?: FunctionSelector;
+  /** Skipped operation IDs by L2 block. The unproven window is re-scanned every poll, so report each skip once. */
+  private readonly skipped = new Map<string, bigint>();
 
   constructor(private readonly deps: L1OperationSyncerDeps) {
     this.log = deps.logger ?? createLogger('oxide-relayer:l1-operation-syncer');
@@ -151,22 +153,28 @@ export class L1OperationSyncer {
     const pending: PendingL1Operation[] = [];
     for (const [operationId, operation] of byId) {
       if (!this.deps.payoutTokens.some(token => token.equals(operation.payoutToken))) {
-        this.log.debug('Skipping L1 operation that pays out in a token this relayer does not accept', {
-          operationId,
-          payoutToken: operation.payoutToken.toString().toLowerCase(),
-          l2TxHash,
-        });
+        if (this.recordSkip(operationId, l2BlockNumber, 'payout_token')) {
+          this.log.info('Skipping L1 operation that pays out in a token this relayer does not accept', {
+            event: 'l1_operation_skipped',
+            operationId,
+            payoutToken: operation.payoutToken.toString().toLowerCase(),
+            l2TxHash,
+          });
+        }
         continue;
       }
       if (
         operation.condition.kind === L1OperationConditionKind.Balance &&
         !this.watchesToken(operation.condition.token)
       ) {
-        this.log.debug('Skipping L1 operation that waits on a token this relayer does not watch', {
-          operationId,
-          token: operation.condition.token.toString().toLowerCase(),
-          l2TxHash,
-        });
+        if (this.recordSkip(operationId, l2BlockNumber, 'unwatched_balance_token')) {
+          this.log.info('Skipping L1 operation that waits on a token this relayer does not watch', {
+            event: 'l1_operation_skipped',
+            operationId,
+            token: operation.condition.token.toString().toLowerCase(),
+            l2TxHash,
+          });
+        }
         continue;
       }
       const status: L1OperationStatus =
@@ -206,6 +214,16 @@ export class L1OperationSyncer {
     return pending.length;
   }
 
+  /** Counts the skip and returns true only the first time this operation is skipped. */
+  private recordSkip(operationId: string, l2BlockNumber: bigint, reason: RelayerSkipReason): boolean {
+    if (this.skipped.has(operationId)) {
+      return false;
+    }
+    this.skipped.set(operationId, l2BlockNumber);
+    this.deps.telemetry?.l1OperationSkippedFor(reason);
+    return true;
+  }
+
   private watchesToken(token: EthAddress): boolean {
     const key = addressKey(token);
     return this.deps.watchedTokens.some(watched => addressKey(watched) === key);
@@ -225,5 +243,10 @@ export class L1OperationSyncer {
 
   private async advanceCursor(blockNumber: bigint): Promise<void> {
     await this.deps.store.upsertL2Cursor({ ...this.cursorKey(), blockNumber, lastPolledAt: new Date() });
+    for (const [operationId, l2BlockNumber] of this.skipped) {
+      if (l2BlockNumber <= blockNumber) {
+        this.skipped.delete(operationId);
+      }
+    }
   }
 }

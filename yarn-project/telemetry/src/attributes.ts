@@ -105,6 +105,14 @@ export const RELAYER_STREAM = defineAttribute({
   privacy: 'A fixed stream enum matching the persisted cursor sources; addresses are excluded.',
 });
 
+export const RELAYER_SKIP_REASON = defineAttribute({
+  name: 'oxide.relayer.skip_reason',
+  description: 'Reason the relayer did not store an L1 operation it found on L2.',
+  valueType: 'string',
+  allowedValues: ['payout_token', 'unwatched_balance_token'] as const,
+  privacy: 'A fixed reason enum; token addresses and operation identifiers are excluded.',
+});
+
 export const RESOLVER_OUTCOME = defineAttribute({
   name: 'oxide.resolver.outcome',
   description: 'Normalized outcome of one CCIP resolve request.',
@@ -181,6 +189,7 @@ export const ATTRIBUTE_DEFINITIONS = [
   RELAYER_OUTCOME,
   RELAYER_DEFER_REASON,
   RELAYER_STREAM,
+  RELAYER_SKIP_REASON,
   RESOLVER_OUTCOME,
   RESOLVER_BROADCAST_OUTCOME,
   RESOLVER_SIPA_STATE,

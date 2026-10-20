@@ -375,6 +375,20 @@ describe('L1OperationSyncer', () => {
     });
   });
 
+  it.each([
+    ['payout_token', { payoutToken: EthAddress.random() }],
+    ['unwatched_balance_token', { condition: L1OperationCondition.balance(UNWATCHED_TOKEN, SIPA) }],
+  ] as const)('counts a %s skip once across re-scans of the unproven window', async (reason, opts) => {
+    await withStore(async store => {
+      const skipped = jest.fn();
+      const telemetry = { l1OperationSkippedFor: skipped } as unknown as L1OperationSyncerDeps['telemetry'];
+      const syncer = buildSyncer(store, fakeNode(10, 4, opts), { telemetry });
+      await syncer.runOnce();
+      await syncer.runOnce();
+      expect(skipped.mock.calls).toEqual([[reason]]);
+    });
+  });
+
   it('re-anchors a known broadcast that came back in another block', async () => {
     await withStore(async store => {
       await buildSyncer(store, fakeNode(10, 4)).runOnce();
