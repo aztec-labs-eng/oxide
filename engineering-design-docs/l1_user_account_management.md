@@ -30,6 +30,14 @@ The `NameRegistry` also holds the pointers to the relevant contract of the syste
 
 The requirement of the signature by the domain owner can be disabled by the owner by setting the domain owner address to zero.
 
+## OxideAccount
+
+The owner of a name is an `OxideAccount`, an ERC-4337 smart account that holds the user's passkeys. `OxideAccountFactory` deploys one clone for each user. Its address follows from the user's bootstrap key, which follows from the user's master secret (MSK) - this allows for recovery just from the MSK.
+
+Registration installs the first passkey. After that, only the passkeys control the account and the lower-security bootstrap key is deprecated.
+
+The account is a convenience. The contracts could use a hash of the passkey as the owner, move the name when the passkeys change, and emit an event at registration that links the bootstrap key to the owner. The account gives this in one place: the wallet computes its address from the MSK, the address does not change across rollups or passkey changes, and contracts can check its consent with ERC-1271.
+
 ## AccountMetadataRegistry
 
 Contract that stores, keyed by user address, everything we know about a user that is not their domain name:
