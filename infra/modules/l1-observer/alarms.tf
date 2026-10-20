@@ -45,7 +45,7 @@ resource "aws_cloudwatch_metric_alarm" "deposit_subsidy_low" {
   for_each = local.observer_token_alarm_mi
 
   alarm_name        = "oxide-l1-observer-deposit-subsidy-low-${var.deployment_env_name}${local.observer_token_suffix[each.key]}"
-  alarm_description = "The deposit subsidy of a deployment holds less than ${var.deposit_subsidy_low_tokens} tokens. Relayers lose the deposit sweep subsidy when it runs out. First, find the label in the oxide.l1_observer.label.deposit_subsidy.balance metric, then fund its deposit subsidy contract."
+  alarm_description = "The deposit subsidy of a deployment holds less than ${var.deposit_subsidy_low_tokens} tokens. Relayers lose the deposit sweep subsidy when it runs out. The observer leaves out labels whose portals are all frozen. First, find the label in the oxide.l1_observer.label.deposit_subsidy.balance metric, then fund its deposit subsidy contract."
 
   comparison_operator = "LessThanThreshold"
   threshold           = var.deposit_subsidy_low_tokens

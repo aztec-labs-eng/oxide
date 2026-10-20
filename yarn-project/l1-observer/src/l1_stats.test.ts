@@ -1,25 +1,29 @@
 import { describe, expect, it } from '@jest/globals';
 import { type Address, type PublicClient, getContractAddress } from 'viem';
 
-import type { DeploymentManifest } from './deployment_manifest.js';
+import { type DeploymentManifest, parseManifest } from './deployment_manifest.js';
 import { readL1Stats } from './l1_stats.js';
 import {
   ACCOUNT_FACTORY,
   DEPOSIT_SUBSIDY,
   FPC_FUNDER,
+  MANIFEST_URL,
   PORTAL,
   PROVER_SUBSIDY,
   SIPA_FACTORY,
   TOKEN,
   WITHDRAWAL_SUBSIDY,
   ZERO_ADDRESS,
+  deploymentOf,
   entry,
   manifestOf,
   portalTokensOf,
+  releasesDocument,
 } from './test_helpers.js';
 
 const PORTAL_B = '0x0000000000000000000000000000000000000003' as Address;
 const PORTAL_C = '0x0000000000000000000000000000000000000013' as Address;
+const PORTAL_D = '0x0000000000000000000000000000000000000023' as Address;
 const SIPA_FACTORY_B = '0x0000000000000000000000000000000000000014' as Address;
 const ACCOUNT_FACTORY_B = '0x0000000000000000000000000000000000000015' as Address;
 const NAME_REGISTRY_B = '0x0000000000000000000000000000000000000016' as Address;
@@ -76,7 +80,6 @@ describe('readL1Stats', () => {
           decimals: 6,
           symbol: 'TST',
           portalBalance: 2_000_000n,
-          depositSubsidyBalance: 4_000_000n,
           withdrawalSubsidyBalance: 5_000_000n,
           proverSubsidyBalance: 7_000_000n,
           fpcFunderBalance: 6_000_000n,
@@ -212,6 +215,31 @@ describe('readL1Stats', () => {
       { label: 'v6', symbol: 'DAI', portalBalance: 2_000_000n, withdrawalSubsidyBalance: 1_029_000_000n },
       { label: 'v6-sky', symbol: 'DAI', portalBalance: undefined, withdrawalSubsidyBalance: undefined },
       { label: 'v6-sky', symbol: 'sUSDS', portalBalance: 0n, withdrawalSubsidyBalance: 0n },
+    ]);
+  });
+
+  it('leaves out the deposit subsidy of a label only when all of its portals are frozen', async () => {
+    const manifest = parseManifest(
+      MANIFEST_URL,
+      releasesDocument([
+        deploymentOf(entry({ label: 'v5' }), entry({ label: 'v5', portal: PORTAL_C })),
+        deploymentOf(
+          entry({ label: 'v6', portal: PORTAL_B, depositSubsidy: DEPOSIT_SUBSIDY_B }),
+          entry({ label: 'v6', portal: PORTAL_D, depositSubsidy: DEPOSIT_SUBSIDY_B }),
+        ),
+      ]),
+    );
+    const client = new FakeL1Client({
+      balances: { [DEPOSIT_SUBSIDY]: 4_000_000n, [DEPOSIT_SUBSIDY_B]: 40_000_000n, [WITHDRAWAL_SUBSIDY]: 5_000_000n },
+      frozenPortals: [PORTAL, PORTAL_C, PORTAL_D],
+    });
+
+    const result = await readL1Stats(client as unknown as PublicClient, manifest);
+
+    expect(result.tokens).toMatchObject([{ depositSubsidyBalance: 44_000_000n }]);
+    expect(result.labels).toMatchObject([
+      { label: 'v5', depositSubsidyBalance: undefined, withdrawalSubsidyBalance: 5_000_000n },
+      { label: 'v6', depositSubsidyBalance: 40_000_000n, withdrawalSubsidyBalance: 5_000_000n },
     ]);
   });
 
