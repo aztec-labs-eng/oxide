@@ -360,7 +360,6 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
   const moved =
     current !== undefined &&
     readAccounts(store, current.record.requires.accounts!.ref).contracts.accountMetadataRegistry.toLowerCase() !== metadata;
-  const recorded = current && !moved ? current.record.entry : emptyEntry;
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const client = createPublicClient({ transport: http(rpc) });
   const operator = stringField(selection.operator, 'operator', address).toLowerCase() as Address;
@@ -385,6 +384,7 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
     };
   };
   const live = await read();
+  const recorded = previousEntry(current?.record.entry, moved, resolved.accounts, operator, live);
   let txHash: string | null = null;
   if (!sameEntry(live, target)) {
     requireValue(
@@ -425,6 +425,25 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
   }
   writeJson(path.join(directory, 'operator-entry.json'), { entry: target, txHash, previous: live });
   console.log(JSON.stringify({ entry: target, txHash }, null, 2));
+}
+
+// The entry that the operator may replace. After the first revision it is the entry the current receipt recorded. On
+// the first revision it is empty, except for the legacy resolver operator of adopted accounts: the earlier pipeline
+// wrote that entry, and the users of the earlier pipeline name it, so the operator takes it over. A move to a new
+// AccountMetadataRegistry starts from an empty entry too.
+export function previousEntry(
+  current: OperatorEntry | undefined,
+  moved: boolean,
+  accounts: AccountsReceipt,
+  operator: string,
+  live: OperatorEntry,
+): OperatorEntry {
+  if (current && !moved) return current;
+  if (!current && accounts.adopted?.legacyResolverOperator === operator.toLowerCase()) {
+    console.error(`Taking over the entry of ${operator}, which ${accounts.id} adopted: ${JSON.stringify(live)}`);
+    return live;
+  }
+  return emptyEntry;
 }
 
 function bootstrapPrefix(environment: string, id: string): string {

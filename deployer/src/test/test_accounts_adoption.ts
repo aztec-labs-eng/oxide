@@ -5,6 +5,7 @@ import { accountsAdoptionAllowed } from '../lib/environment.js';
 import { readRecord } from '../lib/unit_record.js';
 import { type AccountsReceipt, accountsUnit, parseAccountsSeedDocument, readAccountsSeed } from '../names/accounts.js';
 import { handoverFrom } from '../names/name_core.js';
+import { type OperatorEntry, previousEntry } from '../resolver/operator.js';
 import { type AdoptedAccountFactory, requirePlanMatchesPins } from '../resolver/account_factory_pins.js';
 import { chain, hex, memoryStore } from './fixtures.js';
 
@@ -37,6 +38,16 @@ test('an accounts seed adopts the three accounts contracts and names the earlier
   assert.throws(
     () => parseAccountsSeedDocument({ adopt: { ...adopt, accountFactory: adopt.nameRegistry } }),
     /share an address/,
+  );
+  // The legacy resolver operator is optional.
+  assert.equal(parsed.legacyResolverOperator, undefined);
+  assert.equal(
+    parseAccountsSeedDocument({ adopt: { ...adopt, legacyResolverOperator: hex('B', 40) } }).legacyResolverOperator,
+    hex('b', 40),
+  );
+  assert.throws(
+    () => parseAccountsSeedDocument({ adopt: { ...adopt, legacyResolverOperator: 'nope' } }),
+    /adopted legacy resolver operator/,
   );
 });
 
@@ -142,4 +153,33 @@ test('a first name-core takes the NameRegistry over from the name contracts that
     () => handoverFrom(store, deployed, registrationController, resolver),
     /which no name-core of acc-v2 recorded/,
   );
+});
+
+test('a first resolver operator replaces only the entry of the legacy operator that adopted accounts name', () => {
+  const accounts = (values: Json = {}) =>
+    ({
+      id: 'acc-v1',
+      contracts: {},
+      ...values,
+    }) as unknown as AccountsReceipt;
+  const entry = (url: string): OperatorEntry => ({
+    publicKey: { x: '1', y: '2' },
+    l2Address: hex('a', 64),
+    url,
+    forwardingTable: hex('7', 40),
+  });
+  const empty = previousEntry(undefined, false, accounts(), hex('9', 40), entry('https://live.example'));
+  assert.equal(empty.url, '');
+  const legacy = hex('9', 40);
+  const adopted = accounts({
+    adopted: { source: 'x', seedSha256: hex('7', 64).slice(2), legacyNameCore, legacyResolverOperator: legacy },
+  });
+  const live = entry('https://earlier.example');
+  assert.deepEqual(previousEntry(undefined, false, adopted, legacy.toUpperCase().replace('0X', '0x'), live), live);
+  // Another operator of the same adopted accounts starts from an empty entry.
+  assert.equal(previousEntry(undefined, false, adopted, hex('8', 40), live).url, '');
+  // After the first revision the entry must be the one the current receipt recorded.
+  const recorded = entry('https://recorded.example');
+  assert.deepEqual(previousEntry(recorded, false, adopted, legacy, live), recorded);
+  assert.equal(previousEntry(recorded, true, adopted, legacy, live).url, '');
 });
