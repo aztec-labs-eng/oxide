@@ -1,6 +1,10 @@
 locals {
-  alarm_actions      = [var.alarm_topic_arn]
-  watcher_dimensions = { "service.name" = "oxide-resolver-watcher", "deployment.environment.name" = var.environment }
+  alarm_actions = [var.alarm_topic_arn]
+  watcher_dimensions = {
+    "service.name"                = "oxide-resolver-watcher"
+    "deployment.environment.name" = var.environment
+    "oxide.resolver.operator_id"  = var.operator_id
+  }
 }
 resource "aws_cloudwatch_metric_alarm" "api_5xx" {
   alarm_name          = "${local.name}-api-5xx"

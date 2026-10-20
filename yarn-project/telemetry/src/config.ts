@@ -2,6 +2,7 @@ export const RESOURCE_ATTRIBUTE_NAMES = [
   'deployment.environment.name',
   'service.instance.id',
   'oxide.relayer.submission',
+  'oxide.resolver.operator_id',
 ] as const;
 
 export type AdditionalResourceAttribute = (typeof RESOURCE_ATTRIBUTE_NAMES)[number];

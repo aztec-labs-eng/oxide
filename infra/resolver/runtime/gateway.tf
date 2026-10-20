@@ -18,6 +18,7 @@ resource "aws_lambda_function" "gateway" {
       OTEL_RESOURCE_ATTRIBUTES              = "service.version=${local.service_version}"
       LOG_JSON                              = "1"
       OXIDE_RESOLVER_MODE                   = "gateway"
+      OXIDE_RESOLVER_OPERATOR_ID            = var.operator_id
       OXIDE_RESOLVER_HTTP_HOST              = "0.0.0.0"
       OXIDE_RESOLVER_PROXY_KIND             = "cloudfront"
       OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS  = var.name_registry_address
