@@ -248,7 +248,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
       throw new ResolveStageError('store', err);
     });
 
-  deps.log.info(`resolved ${nameHash} → sipa ${sipa} (day ${day}, nonce ${nonce})`);
+  deps.log.info(`resolved sipa ${sipa} (day ${day}, nonce ${nonce})`);
   return encodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), [bytesToHex(proof), publicInputs, sipa]);
 }
 
