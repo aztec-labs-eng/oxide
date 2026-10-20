@@ -157,7 +157,7 @@ resource "aws_cloudwatch_metric_alarm" "broadcast_failures" {
 }
 resource "aws_cloudwatch_metric_alarm" "funded_oldest_age" {
   alarm_name          = "${local.name}-funded-oldest-age"
-  alarm_description   = "A funded resolver SIPA is not broadcast. Check the resolver watcher logs for the broadcast error (last_broadcast_error) and the broadcaster's fee juice."
+  alarm_description   = "A funded resolver SIPA is not broadcast. Check the resolver watcher logs for the broadcast error (last_broadcast_error) and the broadcaster's fee juice. It also fires for SIPAs that broadcast_failures or broadcast_unscreenable report, because those SIPAs stay funded. It is an escalation."
   namespace           = "Oxide"
   metric_name         = "oxide.resolver.sipa.funded_oldest_age"
   statistic           = "Maximum"
