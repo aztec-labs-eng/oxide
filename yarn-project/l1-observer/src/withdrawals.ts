@@ -10,11 +10,13 @@ import {
 } from '@oxide/oxide-lib/da_extractors.js';
 import { computeWithdrawalId } from '@oxide/oxide-lib/hash.js';
 
-import type { Hex, PublicClient } from 'viem';
+import type { Address, Hex, PublicClient } from 'viem';
 
 import { type NodesByLabel, type ObserverNode, readBlock } from './aztec_node.js';
+import { readClaimableUnclaimed } from './checkpoint_proofs.js';
 import { type CheckResult, settleLabels } from './checks.js';
 import type { Deployment, DeploymentManifest } from './deployment_manifest.js';
+import { multicallInChunks, resultOf } from './multicall.js';
 
 const log = createLogger('oxide:l1-observer:withdrawals');
 
@@ -23,9 +25,15 @@ export interface WithdrawalCheckConfig {
   stuckAfterSeconds: number;
 }
 
-export interface UnclaimedWithdrawals {
+export interface WithdrawalBacklog {
   count: number;
   oldestAgeSeconds: number;
+}
+
+export interface UnclaimedWithdrawals {
+  unclaimed: WithdrawalBacklog;
+  claimableUnclaimed: WithdrawalBacklog;
+  unproven: WithdrawalBacklog;
 }
 
 export type UnclaimedWithdrawalsByLabel = Map<string, UnclaimedWithdrawals>;
@@ -36,8 +44,15 @@ interface EntryTarget {
   deployment: Deployment;
 }
 
+interface ScanRange {
+  provenEnd: number;
+  scanEnd: number;
+  rollup: Address;
+}
+
 interface InitiatedWithdrawal {
   withdrawalId: Hex;
+  blockNumber: number;
   ageSeconds: number;
 }
 
@@ -74,9 +89,14 @@ export function readUnclaimedWithdrawals(args: {
 }
 
 function combine(entries: UnclaimedWithdrawals[]): UnclaimedWithdrawals {
+  const sum = (pick: (entry: UnclaimedWithdrawals) => WithdrawalBacklog): WithdrawalBacklog => ({
+    count: entries.reduce((total, entry) => total + pick(entry).count, 0),
+    oldestAgeSeconds: entries.reduce((oldest, entry) => Math.max(oldest, pick(entry).oldestAgeSeconds), 0),
+  });
   return {
-    count: entries.reduce((total, entry) => total + entry.count, 0),
-    oldestAgeSeconds: entries.reduce((oldest, entry) => Math.max(oldest, entry.oldestAgeSeconds), 0),
+    unclaimed: sum(entry => entry.unclaimed),
+    claimableUnclaimed: sum(entry => entry.claimableUnclaimed),
+    unproven: sum(entry => entry.unproven),
   };
 }
 
@@ -86,42 +106,65 @@ async function readEntry(
   nowSeconds: number,
 ): Promise<UnclaimedWithdrawals> {
   const { client, node, deployment } = target;
-  const scanEnd = await readScanEnd(target);
+  const range = await readScanRange(target);
   const logs = await readInitiationLogs(node, AztecAddress.fromStringUnsafe(deployment.l2Token), {
-    fromBlock: Math.max(scanEnd - config.lookbackBlocks + 1, 1),
-    toBlock: scanEnd + 1,
+    fromBlock: Math.max(range.provenEnd - config.lookbackBlocks + 1, 1),
+    toBlock: range.scanEnd + 1,
   });
   const initiated = logs.flatMap(entry => toInitiatedWithdrawals(entry, nowSeconds));
-  const spent = await readSpent(client, deployment, initiated);
-  const unclaimed = initiated.filter(
-    (withdrawal, index) => !spent[index] && withdrawal.ageSeconds > config.stuckAfterSeconds,
-  );
+  const proven = initiated.filter(withdrawal => withdrawal.blockNumber <= range.provenEnd);
+  const spent = await readSpent(client, deployment, proven);
+  const unspent = proven.filter((_, index) => !spent[index]);
   return {
-    count: unclaimed.length,
-    oldestAgeSeconds: unclaimed.reduce((oldest, withdrawal) => Math.max(oldest, withdrawal.ageSeconds), 0),
+    unclaimed: backlog(unspent.map(withdrawal => withdrawal.ageSeconds).filter(age => age > config.stuckAfterSeconds)),
+    claimableUnclaimed: await readClaimableUnclaimed(
+      { client, node, rollup: range.rollup, nowSeconds },
+      unspent.map(withdrawal => withdrawal.blockNumber),
+      config.stuckAfterSeconds,
+    ),
+    unproven: backlog(
+      initiated.filter(withdrawal => withdrawal.blockNumber > range.provenEnd).map(withdrawal => withdrawal.ageSeconds),
+    ),
   };
 }
 
-async function readScanEnd(target: EntryTarget): Promise<number> {
+function backlog(ages: number[]): WithdrawalBacklog {
+  return { count: ages.length, oldestAgeSeconds: ages.reduce((oldest, age) => Math.max(oldest, age), 0) };
+}
+
+async function readScanRange(target: EntryTarget): Promise<ScanRange> {
   const { client, node, deployment } = target;
-  const [proven, frozen] = await Promise.all([readBlock(node, 'proven'), readFrozen(client, deployment)]);
-  if (!frozen) {
-    return proven.blockNumber;
-  }
-  const checkpoint = await client.readContract({
-    address: deployment.portal,
-    abi: OxidePortalAbi,
-    functionName: '$freezeCheckpointNumber',
-  });
-  const data = await node.getCheckpoint(CheckpointNumber(Number(checkpoint)));
+  const [proven, checkpointed, portal] = await Promise.all([
+    readBlock(node, 'proven'),
+    readBlock(node, 'checkpointed'),
+    multicallInChunks<unknown>(
+      client,
+      (['$frozen', '$freezeCheckpointNumber', 'ROLLUP'] as const).map(functionName => ({
+        address: deployment.portal,
+        abi: OxidePortalAbi,
+        functionName,
+      })),
+    ),
+  ]);
+  const [frozen, freezeCheckpoint, rollup] = portal.map(resultOf) as [boolean, bigint, Address];
+  const cap = frozen ? await readFreezeLastBlock(target, freezeCheckpoint) : Infinity;
+  return {
+    provenEnd: Math.min(proven.blockNumber, cap),
+    scanEnd: Math.min(checkpointed.blockNumber, cap),
+    rollup,
+  };
+}
+
+async function readFreezeLastBlock(target: EntryTarget, checkpoint: bigint): Promise<number> {
+  const data = await target.node.getCheckpoint(CheckpointNumber(Number(checkpoint)));
   if (data === undefined) {
     throw new Error(`the node has no checkpoint ${checkpoint}`);
   }
   const lastBlock = data.startBlock + data.blockCount - 1;
   log.info(
-    `portal ${deployment.portal} of ${deployment.label} is frozen at checkpoint ${checkpoint}; the withdrawal check scans up to block ${lastBlock}`,
+    `portal ${target.deployment.portal} of ${target.deployment.label} is frozen at checkpoint ${checkpoint}; the withdrawal check scans up to block ${lastBlock}`,
   );
-  return Math.min(proven.blockNumber, lastBlock);
+  return lastBlock;
 }
 
 async function readInitiationLogs(
@@ -142,27 +185,24 @@ function toInitiatedWithdrawals(entry: LogResult, nowSeconds: number): Initiated
   const ageSeconds = Math.max(nowSeconds - Number(entry.blockTimestamp), 0);
   return decodeWithdrawalMessageHashesLog(entry.logData).map(messageHash => ({
     withdrawalId: computeWithdrawalId(entry.txHash, messageHash).toString() as Hex,
+    blockNumber: entry.blockNumber,
     ageSeconds,
   }));
 }
 
-function readFrozen(client: PublicClient, deployment: Deployment): Promise<boolean> {
-  return client.readContract({ address: deployment.portal, abi: OxidePortalAbi, functionName: '$frozen' });
-}
-
-function readSpent(
+async function readSpent(
   client: PublicClient,
   deployment: Deployment,
   withdrawals: InitiatedWithdrawal[],
 ): Promise<boolean[]> {
-  return Promise.all(
-    withdrawals.map(withdrawal =>
-      client.readContract({
-        address: deployment.portal,
-        abi: OxidePortalAbi,
-        functionName: '$isWithdrawalSpent',
-        args: [withdrawal.withdrawalId],
-      }),
-    ),
+  const reads = await multicallInChunks<boolean>(
+    client,
+    withdrawals.map(withdrawal => ({
+      address: deployment.portal,
+      abi: OxidePortalAbi,
+      functionName: '$isWithdrawalSpent',
+      args: [withdrawal.withdrawalId],
+    })),
   );
+  return reads.map(resultOf);
 }

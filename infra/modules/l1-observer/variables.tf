@@ -106,3 +106,9 @@ variable "check_failure_minutes" {
   type        = number
   default     = 30
 }
+
+variable "withdrawal_unproven_age_seconds" {
+  description = "Age, in seconds, of the oldest unproven withdrawal burn above which the unproven alarm is active."
+  type        = number
+  default     = 7200
+}

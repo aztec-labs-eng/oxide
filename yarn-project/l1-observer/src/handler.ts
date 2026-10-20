@@ -266,14 +266,27 @@ function recordL2Metrics(meter: Meter, l2: L2Checks): void {
       .record(tips.finalizedAgeSeconds, labelAttributes(label));
     meter.createGauge(Metrics.L1_OBSERVER_L2_PROVEN_TIP_BLOCK).record(tips.provenBlock, labelAttributes(label));
   }
-  for (const [label, withdrawals] of l2.withdrawals.value ?? []) {
-    meter.createGauge(Metrics.L1_OBSERVER_WITHDRAWAL_UNCLAIMED).record(withdrawals.count, labelAttributes(label));
-    meter
-      .createGauge(Metrics.L1_OBSERVER_WITHDRAWAL_UNCLAIMED_OLDEST_AGE)
-      .record(withdrawals.oldestAgeSeconds, labelAttributes(label));
-  }
+  recordWithdrawalMetrics(meter, l2);
   recordL2FeeMetrics(meter, l2);
   recordSipaSweepMetrics(meter, l2);
+}
+
+function recordWithdrawalMetrics(meter: Meter, l2: L2Checks): void {
+  const gauges = [
+    ['unclaimed', Metrics.L1_OBSERVER_WITHDRAWAL_UNCLAIMED, Metrics.L1_OBSERVER_WITHDRAWAL_UNCLAIMED_OLDEST_AGE],
+    [
+      'claimableUnclaimed',
+      Metrics.L1_OBSERVER_WITHDRAWAL_CLAIMABLE_UNCLAIMED,
+      Metrics.L1_OBSERVER_WITHDRAWAL_CLAIMABLE_UNCLAIMED_OLDEST_AGE,
+    ],
+    ['unproven', Metrics.L1_OBSERVER_WITHDRAWAL_UNPROVEN, Metrics.L1_OBSERVER_WITHDRAWAL_UNPROVEN_OLDEST_AGE],
+  ] as const;
+  for (const [label, withdrawals] of l2.withdrawals.value ?? []) {
+    for (const [key, count, oldestAge] of gauges) {
+      meter.createGauge(count).record(withdrawals[key].count, labelAttributes(label));
+      meter.createGauge(oldestAge).record(withdrawals[key].oldestAgeSeconds, labelAttributes(label));
+    }
+  }
 }
 
 function recordL2FeeMetrics(meter: Meter, l2: L2Checks): void {
