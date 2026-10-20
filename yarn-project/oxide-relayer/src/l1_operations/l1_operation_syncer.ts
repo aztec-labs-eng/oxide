@@ -54,7 +54,7 @@ export interface L1OperationSyncerDeps {
 export class L1OperationSyncer {
   private readonly log: Logger;
   private selector?: FunctionSelector;
-  /** Skipped operation IDs by L2 block. The unproven window is re-scanned every poll, so report each skip once. */
+  /** Skipped operation IDs by L2 block, so a skip in the re-scanned unproven window counts once. */
   private readonly skipped = new Map<string, bigint>();
 
   constructor(private readonly deps: L1OperationSyncerDeps) {
@@ -214,18 +214,14 @@ export class L1OperationSyncer {
     return pending.length;
   }
 
-  /**
-   * Counts the skip and returns true only the first time this operation is skipped. It always stores the current
-   * block, so a re-included tx stays in the map until the proven cursor passes its new block.
-   */
+  /** Returns true on the first skip. Keeps the latest block, so a re-included tx stays until the cursor passes it. */
   private recordSkip(operationId: string, l2BlockNumber: bigint, reason: RelayerSkipReason): boolean {
-    const seen = this.skipped.has(operationId);
+    const first = !this.skipped.has(operationId);
     this.skipped.set(operationId, l2BlockNumber);
-    if (seen) {
-      return false;
+    if (first) {
+      this.deps.telemetry?.l1OperationSkippedFor(reason);
     }
-    this.deps.telemetry?.l1OperationSkippedFor(reason);
-    return true;
+    return first;
   }
 
   private watchesToken(token: EthAddress): boolean {
