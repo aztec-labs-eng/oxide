@@ -376,7 +376,13 @@ export function describeDepositSubsidy(
       prepare: async () => {
         const { sipa, operation } = await prepareSweep(flow);
         const operationId = computeL1OperationId(operation);
-        await broadcastL1Operation(broadcaster, operation).send({ from: recipient });
+        const call = broadcastL1Operation(broadcaster, operation);
+        // Explicit gas limits keep the fee within the account's balance when an earlier rung leaves the L2 fee high.
+        const { gasUsed } = await call.simulate({ from: recipient, includeMetadata: true });
+        await call.send({
+          from: recipient,
+          fee: { gasSettings: { gasLimits: gasUsed!.totalGas.mul(2), teardownGasLimits: gasUsed!.teardownGas } },
+        });
         // The gate defers the sweep once the relayer stores it.
         await relayer.waitForOperation(operationId);
         return {
