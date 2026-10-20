@@ -31,7 +31,7 @@ import {
   type SipaSweepStore,
   emptySipaSweepState,
 } from './sipa_sweep_store.js';
-import { updateSipaSweeps } from './sipa_sweeps.js';
+import { type SipaSweepStats, updateSipaSweeps } from './sipa_sweeps.js';
 import { DEPOSIT_SUBSIDY, SIPA_FACTORY, TOKEN, ZERO_ADDRESS, blockData, entry, manifestOf } from './test_helpers.js';
 
 const NOW = 1_700_000_000;
@@ -73,20 +73,7 @@ describe('updateSipaSweeps', () => {
     const { value: stats, failures } = await run({ node, store, balances: { [SIPA_A]: 5n, [SIPA_B]: 5n } });
 
     expect(failures).toEqual([]);
-    expect([...stats]).toEqual([
-      [
-        'v1',
-        {
-          open: 2,
-          dust: 0,
-          stranded: 0,
-          unswept: 1,
-          oldestUnsweptAgeSeconds: 4_000,
-          metadataUnswept: 0,
-          metadataOldestUnsweptAgeSeconds: 0,
-        },
-      ],
-    ]);
+    expect([...stats]).toEqual([['v1', sweepStats({ open: 2, unswept: 1, oldestUnsweptAgeSeconds: 4_000 })]]);
     expect(store.state.rows).toEqual([
       {
         label: 'v1',
@@ -136,15 +123,9 @@ describe('updateSipaSweeps', () => {
 
     expect(failures).toEqual([]);
     expect(store.state.rows.map(r => r.sipa)).toEqual([SIPA_B, SIPA_E, SIPA_F]);
-    expect(stats.get('v1')).toEqual({
-      open: 2,
-      dust: 1,
-      stranded: 0,
-      unswept: 1,
-      oldestUnsweptAgeSeconds: CONFIG.rowTtlSeconds + 1,
-      metadataUnswept: 0,
-      metadataOldestUnsweptAgeSeconds: 0,
-    });
+    expect(stats.get('v1')).toEqual(
+      sweepStats({ open: 2, dust: 1, unswept: 1, oldestUnsweptAgeSeconds: CONFIG.rowTtlSeconds + 1 }),
+    );
   });
 
   it('keeps a row whose balance read fails with its last status, even past the TTL, and still counts the label', async () => {
@@ -168,15 +149,7 @@ describe('updateSipaSweeps', () => {
       [SIPA_B, 'sweepable'],
       [SIPA_C, 'sweepable'],
     ]);
-    expect(stats.get('v1')).toEqual({
-      open: 3,
-      dust: 1,
-      stranded: 0,
-      unswept: 2,
-      oldestUnsweptAgeSeconds: 4_000,
-      metadataUnswept: 0,
-      metadataOldestUnsweptAgeSeconds: 0,
-    });
+    expect(stats.get('v1')).toEqual(sweepStats({ open: 3, dust: 1, unswept: 2, oldestUnsweptAgeSeconds: 4_000 }));
     expect(failures).toEqual([
       { label: 'v1', error: failure },
       { label: 'v1', error: failure },
@@ -218,15 +191,9 @@ describe('updateSipaSweeps', () => {
       [SIPA_B, 'sweepable', NOW - 4_000],
       [SIPA_C, 'stranded', NOW],
     ]);
-    expect(first.value.get('v1')).toEqual({
-      open: 3,
-      dust: 0,
-      stranded: 2,
-      unswept: 1,
-      oldestUnsweptAgeSeconds: 4_000,
-      metadataUnswept: 0,
-      metadataOldestUnsweptAgeSeconds: 0,
-    });
+    expect(first.value.get('v1')).toEqual(
+      sweepStats({ open: 3, stranded: 2, unswept: 1, oldestUnsweptAgeSeconds: 4_000 }),
+    );
     expect(first.client.strandedReads).toEqual([SIPA_A, SIPA_B, SIPA_C]);
 
     const later = await run({
@@ -237,15 +204,7 @@ describe('updateSipaSweeps', () => {
     });
 
     expect(store.state.rows.map(r => [r.sipa, r.status])).toEqual([[SIPA_C, 'stranded']]);
-    expect(later.value.get('v1')).toEqual({
-      open: 1,
-      dust: 0,
-      stranded: 1,
-      unswept: 0,
-      oldestUnsweptAgeSeconds: 0,
-      metadataUnswept: 0,
-      metadataOldestUnsweptAgeSeconds: 0,
-    });
+    expect(later.value.get('v1')).toEqual(sweepStats({ open: 1, stranded: 1 }));
     expect(later.client.strandedReads).toEqual([]);
   });
 
@@ -346,15 +305,15 @@ describe('updateSipaSweeps', () => {
     expect(funded.value.get('v1')).toMatchObject({ unswept: 1, metadataUnswept: 0 });
 
     const stuck = await run({ node, store, predicted, balances, nowSeconds: NOW + 4_100 });
-    expect(stuck.value.get('v1')).toEqual({
-      open: 2,
-      dust: 0,
-      stranded: 0,
-      unswept: 2,
-      oldestUnsweptAgeSeconds: 8_100,
-      metadataUnswept: 1,
-      metadataOldestUnsweptAgeSeconds: 4_000,
-    });
+    expect(stuck.value.get('v1')).toEqual(
+      sweepStats({
+        open: 2,
+        unswept: 2,
+        oldestUnsweptAgeSeconds: 8_100,
+        metadataUnswept: 1,
+        metadataOldestUnsweptAgeSeconds: 4_000,
+      }),
+    );
   });
 
   it('keeps a balance-conditioned sweep unfunded until the SIPA holds a balance, then ages it from the funding', async () => {
@@ -378,15 +337,7 @@ describe('updateSipaSweeps', () => {
         status: 'unfunded',
       },
     ]);
-    expect(waiting.value.get('v1')).toEqual({
-      open: 0,
-      dust: 0,
-      stranded: 0,
-      unswept: 0,
-      oldestUnsweptAgeSeconds: 0,
-      metadataUnswept: 0,
-      metadataOldestUnsweptAgeSeconds: 0,
-    });
+    expect(waiting.value.get('v1')).toEqual(sweepStats({}));
 
     const funded = await run({ node, store, balances: { [SIPA_A]: 5n }, nowSeconds: NOW + 100 });
     expect(store.state.rows).toEqual([
@@ -400,26 +351,10 @@ describe('updateSipaSweeps', () => {
         status: 'sweepable',
       },
     ]);
-    expect(funded.value.get('v1')).toEqual({
-      open: 1,
-      dust: 0,
-      stranded: 0,
-      unswept: 0,
-      oldestUnsweptAgeSeconds: 0,
-      metadataUnswept: 0,
-      metadataOldestUnsweptAgeSeconds: 0,
-    });
+    expect(funded.value.get('v1')).toEqual(sweepStats({ open: 1 }));
 
     const stuck = await run({ node, store, balances: { [SIPA_A]: 5n }, nowSeconds: NOW + 4_100 });
-    expect(stuck.value.get('v1')).toEqual({
-      open: 1,
-      dust: 0,
-      stranded: 0,
-      unswept: 1,
-      oldestUnsweptAgeSeconds: 4_000,
-      metadataUnswept: 0,
-      metadataOldestUnsweptAgeSeconds: 0,
-    });
+    expect(stuck.value.get('v1')).toEqual(sweepStats({ open: 1, unswept: 1, oldestUnsweptAgeSeconds: 4_000 }));
   });
 
   it('opens one row for a balance-conditioned sweep, for the token that it names only', async () => {
@@ -679,6 +614,11 @@ function deployAndSweepOf(sipa: Address, factory: Address, intentHash: Hex): Bro
       forwardingTable: FORWARDING_TABLE,
     },
   });
+}
+
+function sweepStats(counts: Partial<SipaSweepStats>): SipaSweepStats {
+  const zero = { open: 0, dust: 0, stranded: 0, unswept: 0, oldestUnsweptAgeSeconds: 0 };
+  return { ...zero, metadataUnswept: 0, metadataOldestUnsweptAgeSeconds: 0, ...counts };
 }
 
 function subsidizedDeployAndSweepOf(

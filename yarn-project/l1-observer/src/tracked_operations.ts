@@ -279,7 +279,7 @@ function refundWatch(operation: BroadcastL1Operation): Watch | undefined {
     token: getAddress(operation.payoutToken.toString()),
     threshold: 0n,
     nullifiers,
-    calldata: `0x${operation.calldata.toString('hex')}`,
+    calldata: calldataOf(operation),
     owns: deployment => sameAddress(deployment.portal, portal),
     acrossEntries: true,
   };
@@ -287,13 +287,17 @@ function refundWatch(operation: BroadcastL1Operation): Watch | undefined {
 
 function refundNullifiersOf(operation: BroadcastL1Operation): Hex[] | undefined {
   try {
-    const { args } = decodeFunctionData({ abi: REFUND_ABI, data: `0x${operation.calldata.toString('hex')}` });
+    const { args } = decodeFunctionData({ abi: REFUND_ABI, data: calldataOf(operation) });
     const call = args?.[0] as { nullifiers?: readonly Hex[]; siloedNullifier?: Hex } | undefined;
     const nullifiers = call?.nullifiers ?? (call?.siloedNullifier === undefined ? [] : [call.siloedNullifier]);
     return nullifiers.length === 0 ? undefined : [...nullifiers];
   } catch {
     return undefined;
   }
+}
+
+function calldataOf(operation: BroadcastL1Operation): Hex {
+  return `0x${operation.calldata.toString('hex')}`;
 }
 
 function predictsEscrow(operation: BroadcastL1Operation, factory: Address, recipient: Address): boolean {
@@ -307,10 +311,7 @@ function predictsEscrow(operation: BroadcastL1Operation, factory: Address, recip
 
 function relayerTipOf(operation: BroadcastL1Operation): bigint | undefined {
   try {
-    const { args } = decodeFunctionData({
-      abi: ESCROW_FACTORY_ABI,
-      data: `0x${operation.calldata.toString('hex')}`,
-    });
+    const { args } = decodeFunctionData({ abi: ESCROW_FACTORY_ABI, data: calldataOf(operation) });
     const tip = (args?.[0] as { relayerTip?: unknown } | undefined)?.relayerTip;
     return typeof tip === 'bigint' ? tip : undefined;
   } catch {
