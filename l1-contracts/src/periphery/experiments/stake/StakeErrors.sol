@@ -24,4 +24,12 @@ library StakeErrors {
   error FixedRateSwapper__InsufficientOutput(uint256 amountOut, uint256 minAmountOut);
 
   error FixedRatePriceOracle__TestnetOnly();
+
+  error RollupPriceOracle__ZeroAddress();
+  error RollupPriceOracle__FeedDecimals(uint8 decimals);
+  error RollupPriceOracle__BadAnswer(int256 answer);
+  error RollupPriceOracle__StaleFeed(uint256 updatedAt);
+
+  error OracleRateSwapper__TestnetOnly();
+  error OracleRateSwapper__InsufficientOutput(uint256 amountOut, uint256 minAmountOut);
 }

@@ -7,10 +7,12 @@ import {console} from "forge-std/console.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IERC4626} from "@oz/interfaces/IERC4626.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {FixedRatePriceOracle} from "@periphery/experiments/stake/FixedRatePriceOracle.sol";
-import {FixedRateSwapper} from "@periphery/experiments/stake/FixedRateSwapper.sol";
+import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
+import {OracleRateSwapper} from "@periphery/experiments/stake/OracleRateSwapper.sol";
+import {RollupPriceOracle} from "@periphery/experiments/stake/RollupPriceOracle.sol";
 import {StakeEscrowFactory} from "@periphery/experiments/stake/StakeEscrowFactory.sol";
 import {StakeRoute} from "@periphery/experiments/stake/StakeTypes.sol";
+import {IFeeAssetPriced} from "@periphery/experiments/stake/interfaces/IFeeAssetPriced.sol";
 import {IStakePriceOracle} from "@periphery/experiments/stake/interfaces/IStakePriceOracle.sol";
 import {IStakeSwapper} from "@periphery/experiments/stake/interfaces/IStakeSwapper.sol";
 
@@ -22,16 +24,16 @@ contract DeployStakeOnWithdrawTestnet is Script {
   function run(
     IOxidePortal portal,
     IERC4626 vault,
-    uint256 buyRate,
-    uint256 sellRate,
-    uint256 ethDaiRate,
+    IFeeAssetPriced rollup,
+    AggregatorV3Interface ethUsdFeed,
+    uint256 maxFeedAge,
     address swapperOwner
   )
     external
     returns (
-      FixedRateSwapper buySwapper,
-      FixedRateSwapper sellSwapper,
-      FixedRatePriceOracle oracle,
+      OracleRateSwapper buySwapper,
+      OracleRateSwapper sellSwapper,
+      RollupPriceOracle oracle,
       StakeEscrowFactory factory
     )
   {
@@ -39,9 +41,9 @@ contract DeployStakeOnWithdrawTestnet is Script {
     IERC20 dai = IERC20(address(portal.UNDERLYING()));
     IERC20 asset = IERC20(vault.asset());
 
-    buySwapper = new FixedRateSwapper(dai, asset, buyRate, swapperOwner);
-    sellSwapper = new FixedRateSwapper(asset, dai, sellRate, swapperOwner);
-    oracle = new FixedRatePriceOracle(sellRate, ethDaiRate, swapperOwner);
+    oracle = new RollupPriceOracle(rollup, ethUsdFeed, maxFeedAge);
+    buySwapper = new OracleRateSwapper(dai, asset, IStakePriceOracle(address(oracle)), false, swapperOwner);
+    sellSwapper = new OracleRateSwapper(asset, dai, IStakePriceOracle(address(oracle)), true, swapperOwner);
     factory = new StakeEscrowFactory(
       StakeRoute({
         dai: dai,

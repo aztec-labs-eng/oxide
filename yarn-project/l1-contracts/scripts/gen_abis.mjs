@@ -137,6 +137,8 @@ const TARGETS = {
   StakeEscrowFactory: { root: FOUNDRY_OUT, rel: 'StakeEscrowFactory.sol/StakeEscrowFactory.json' },
   FixedRateSwapper: { root: FOUNDRY_OUT, rel: 'FixedRateSwapper.sol/FixedRateSwapper.json' },
   FixedRatePriceOracle: { root: FOUNDRY_OUT, rel: 'FixedRatePriceOracle.sol/FixedRatePriceOracle.json' },
+  RollupPriceOracle: { root: FOUNDRY_OUT, rel: 'RollupPriceOracle.sol/RollupPriceOracle.json' },
+  OracleRateSwapper: { root: FOUNDRY_OUT, rel: 'OracleRateSwapper.sol/OracleRateSwapper.json' },
   // ERC-4337 account that is a user's stable identity, plus the CREATE2 factory that deploys it.
   OxideAccount: { root: FOUNDRY_OUT, rel: 'OxideAccount.sol/OxideAccount.json' },
   OxideAccountFactory: { root: FOUNDRY_OUT, rel: 'OxideAccountFactory.sol/OxideAccountFactory.json' },
