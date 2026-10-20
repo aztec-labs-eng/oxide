@@ -26,7 +26,9 @@ describe('readResolverOperatorHistory', () => {
       ...event(2n, 2),
       args: { resolverOperator: owner, entry: { ...entry, oxidePortal: registry } },
     };
-    const getContractEvents = jest.fn((_request: unknown) => Promise.resolve([replacement, old, rotated]));
+    const getContractEvents = jest.fn((_request: unknown) =>
+      Promise.resolve([replacement, { ...old, removed: true }, old, rotated]),
+    );
     const records = await readResolverOperatorHistory({ getContractEvents } as unknown as PublicClient, registry, {
       fromBlock: 1n,
       toBlock: 2n,
@@ -62,23 +64,16 @@ describe('readResolverOperatorHistory', () => {
     ]);
   });
 
-  it('propagates RPC errors instead of returning incomplete history', async () => {
-    const getContractEvents = jest.fn((_request: unknown) => Promise.reject(new Error('RPC unavailable')));
+  it('rejects a failed later chunk instead of returning partial history', async () => {
+    const getContractEvents = jest
+      .fn<(_request: unknown) => Promise<ReturnType<typeof event>[]>>()
+      .mockResolvedValueOnce([event(1n, 0)])
+      .mockRejectedValueOnce(new Error('RPC unavailable'));
     await expect(
       readResolverOperatorHistory({ getContractEvents } as unknown as PublicClient, registry, {
         fromBlock: 1n,
-        toBlock: 2n,
+        toBlock: 10_001n,
       }),
     ).rejects.toThrow('RPC unavailable');
-  });
-
-  it('ignores removed logs', async () => {
-    const getContractEvents = jest.fn((_request: unknown) => Promise.resolve([{ ...event(1n, 0), removed: true }]));
-    await expect(
-      readResolverOperatorHistory({ getContractEvents } as unknown as PublicClient, registry, {
-        fromBlock: 1n,
-        toBlock: 2n,
-      }),
-    ).resolves.toEqual([]);
   });
 });
