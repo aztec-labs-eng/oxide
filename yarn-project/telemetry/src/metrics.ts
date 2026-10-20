@@ -644,6 +644,48 @@ export const L1_OBSERVER_WITHDRAWAL_UNCLAIMED_OLDEST_AGE = defineMetric({
   optionalAttributes: [],
 });
 
+export const L1_OBSERVER_WITHDRAWAL_UNPROVEN = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.withdrawal.unproven',
+  description: 'Number of withdrawals of a manifest entry whose initiation is above the proven L2 tip.',
+  unit: '{withdrawal}',
+  valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_WITHDRAWAL_UNPROVEN_OLDEST_AGE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.withdrawal.unproven_oldest_age',
+  description: 'Age of the oldest unproven withdrawal of a manifest entry, from its initiation block timestamp.',
+  unit: 's',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_WITHDRAWAL_CLAIMABLE_UNCLAIMED = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.withdrawal.claimable_unclaimed',
+  description:
+    'Number of proven withdrawals of a manifest entry that are not claimed on L1 after the stuck threshold from their proof.',
+  unit: '{withdrawal}',
+  valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_WITHDRAWAL_CLAIMABLE_UNCLAIMED_OLDEST_AGE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.withdrawal.claimable_unclaimed_oldest_age',
+  description:
+    'Age of the oldest claimable unclaimed withdrawal of a manifest entry, from the L1 proof of its checkpoint.',
+  unit: 's',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
 export const L1_OBSERVER_SIPA_SWEEP_OPEN = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.sipa_sweep.open',
@@ -820,6 +862,10 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_WITHDRAWAL_UNCLAIMED,
   L1_OBSERVER_WITHDRAWAL_UNCLAIMED_VOLUME,
   L1_OBSERVER_WITHDRAWAL_UNCLAIMED_OLDEST_AGE,
+  L1_OBSERVER_WITHDRAWAL_UNPROVEN,
+  L1_OBSERVER_WITHDRAWAL_UNPROVEN_OLDEST_AGE,
+  L1_OBSERVER_WITHDRAWAL_CLAIMABLE_UNCLAIMED,
+  L1_OBSERVER_WITHDRAWAL_CLAIMABLE_UNCLAIMED_OLDEST_AGE,
   L1_OBSERVER_SIPA_SWEEP_OPEN,
   L1_OBSERVER_SIPA_SWEEP_UNSWEPT,
   L1_OBSERVER_SIPA_SWEEP_DUST,

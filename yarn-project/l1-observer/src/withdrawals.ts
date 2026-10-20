@@ -12,11 +12,13 @@ import {
   decodePublishedWithdrawal,
 } from '@oxide/oxide-lib/published_withdrawal.js';
 
-import type { Hex, PublicClient } from 'viem';
+import type { Address, Hex, PublicClient } from 'viem';
 
 import { type NodesByLabel, type ObserverNode, readBlock } from './aztec_node.js';
-import { type CheckResult, settleLabels } from './checks.js';
+import { readClaimableUnclaimed } from './checkpoint_proofs.js';
+import { type CheckResult, type LabelFailure, labelFailure, settleLabels } from './checks.js';
 import type { Deployment, DeploymentManifest } from './deployment_manifest.js';
+import { multicallInChunks, resultOf } from './multicall.js';
 
 const log = createLogger('oxide:l1-observer:withdrawals');
 
@@ -25,10 +27,15 @@ export interface WithdrawalCheckConfig {
   stuckAfterSeconds: number;
 }
 
-export interface UnclaimedWithdrawals {
+export interface WithdrawalBacklog {
   count: number;
-  volume: bigint;
   oldestAgeSeconds: number;
+}
+
+export interface UnclaimedWithdrawals {
+  unclaimed: WithdrawalBacklog & { volume: bigint };
+  claimableUnclaimed?: WithdrawalBacklog;
+  unproven: WithdrawalBacklog;
 }
 
 export type UnclaimedWithdrawalsByLabel = Map<string, UnclaimedWithdrawals>;
@@ -37,6 +44,7 @@ interface EntryTarget {
   client: PublicClient;
   node: ObserverNode;
   deployment: Deployment;
+  failures: LabelFailure[];
 }
 
 interface MessageContext {
@@ -49,28 +57,31 @@ interface MessageContext {
 interface Burn {
   withdrawalId: Hex;
   amount: bigint;
+  blockNumber: number;
   ageSeconds: number;
 }
 
-export function readUnclaimedWithdrawals(args: {
+export async function readUnclaimedWithdrawals(args: {
   client: PublicClient;
   manifest: DeploymentManifest;
   nodes: NodesByLabel;
   config: WithdrawalCheckConfig;
   nowSeconds: number;
 }): Promise<CheckResult<UnclaimedWithdrawalsByLabel>> {
+  const failures: LabelFailure[] = [];
   const deployments = args.manifest.deployments.filter(deployment => args.nodes.has(deployment.label));
-  return settleLabels(
+  const result = await settleLabels(
     deployments.map(deployment => ({
       labels: [deployment.label],
       run: () =>
         readEntry(
-          { client: args.client, node: args.nodes.get(deployment.label)!, deployment },
+          { client: args.client, node: args.nodes.get(deployment.label)!, deployment, failures },
           args.config,
           args.nowSeconds,
         ),
     })),
   );
+  return { value: result.value, failures: [...result.failures, ...failures] };
 }
 
 async function readEntry(
@@ -78,21 +89,36 @@ async function readEntry(
   config: WithdrawalCheckConfig,
   nowSeconds: number,
 ): Promise<UnclaimedWithdrawals> {
-  const { client, node, deployment } = target;
+  const { node, deployment } = target;
   const context = messageContext(deployment);
-  const scanEnd = await readScanEnd(target);
+  const range = await readScanRange(target);
   const logs = await readBurnLogs(node, context.l2Token, {
-    fromBlock: Math.max(scanEnd - config.lookbackBlocks + 1, 1),
-    toBlock: scanEnd + 1,
+    fromBlock: Math.max(range.provenEnd - config.lookbackBlocks + 1, 1),
+    toBlock: range.scanEnd + 1,
   });
   const burns = logs.map(entry => toBurn(entry, context, nowSeconds));
-  const spent = await readSpent(client, deployment, burns);
-  const unclaimed = burns.filter((burn, index) => !spent[index] && burn.ageSeconds > config.stuckAfterSeconds);
+  const proven = burns.filter(burn => burn.blockNumber <= range.provenEnd);
+  const spent = await readSpent(target.client, deployment, proven);
+  const stuck = proven.filter((burn, index) => !spent[index] && burn.ageSeconds > config.stuckAfterSeconds);
   return {
-    count: unclaimed.length,
-    volume: unclaimed.reduce((total, burn) => total + burn.amount, 0n),
-    oldestAgeSeconds: unclaimed.reduce((oldest, burn) => Math.max(oldest, burn.ageSeconds), 0),
+    unclaimed: {
+      ...backlog(stuck.map(burn => burn.ageSeconds)),
+      volume: stuck.reduce((total, burn) => total + burn.amount, 0n),
+    },
+    claimableUnclaimed: await readClaimableUnclaimed(
+      { client: target.client, node, rollup: range.rollup, nowSeconds },
+      stuck.map(burn => burn.blockNumber),
+      config.stuckAfterSeconds,
+    ).catch(error => {
+      target.failures.push(labelFailure(deployment.label, error));
+      return undefined;
+    }),
+    unproven: backlog(burns.filter(burn => burn.blockNumber > range.provenEnd).map(burn => burn.ageSeconds)),
   };
+}
+
+function backlog(ages: number[]): WithdrawalBacklog {
+  return { count: ages.length, oldestAgeSeconds: ages.reduce((oldest, age) => Math.max(oldest, age), 0) };
 }
 
 function messageContext(deployment: Deployment): MessageContext {
@@ -104,26 +130,36 @@ function messageContext(deployment: Deployment): MessageContext {
   };
 }
 
-async function readScanEnd(target: EntryTarget): Promise<number> {
+async function readScanRange(target: EntryTarget) {
   const { client, node, deployment } = target;
-  const [proven, frozen] = await Promise.all([readBlock(node, 'proven'), readFrozen(client, deployment)]);
-  if (!frozen) {
-    return proven.blockNumber;
-  }
-  const checkpoint = await client.readContract({
-    address: deployment.portal,
-    abi: OxidePortalAbi,
-    functionName: '$freezeCheckpointNumber',
-  });
-  const data = await node.getCheckpoint(CheckpointNumber(Number(checkpoint)));
+  const [proven, checkpointed, portal] = await Promise.all([
+    readBlock(node, 'proven'),
+    readBlock(node, 'checkpointed'),
+    multicallInChunks<unknown>(
+      client,
+      (['$frozen', '$freezeCheckpointNumber', 'ROLLUP'] as const).map(functionName => ({
+        address: deployment.portal,
+        abi: OxidePortalAbi,
+        functionName,
+      })),
+    ),
+  ]);
+  const [frozen, freezeCheckpoint, rollup] = portal.map(resultOf) as [boolean, bigint, Address];
+  const cap = frozen ? await readFreezeLastBlock(target, freezeCheckpoint) : Infinity;
+  const provenEnd = Math.min(proven.blockNumber, cap);
+  return { provenEnd, scanEnd: Math.max(Math.min(checkpointed.blockNumber, cap), provenEnd), rollup };
+}
+
+async function readFreezeLastBlock(target: EntryTarget, checkpoint: bigint): Promise<number> {
+  const data = await target.node.getCheckpoint(CheckpointNumber(Number(checkpoint)));
   if (data === undefined) {
     throw new Error(`the node has no checkpoint ${checkpoint}`);
   }
   const lastBlock = data.startBlock + data.blockCount - 1;
   log.info(
-    `portal ${deployment.portal} of ${deployment.label} is frozen at checkpoint ${checkpoint}; the withdrawal check scans up to block ${lastBlock}`,
+    `portal ${target.deployment.portal} of ${target.deployment.label} is frozen at checkpoint ${checkpoint}; the withdrawal check scans up to block ${lastBlock}`,
   );
-  return Math.min(proven.blockNumber, lastBlock);
+  return lastBlock;
 }
 
 async function readBurnLogs(
@@ -146,23 +182,20 @@ function toBurn(entry: LogResult, context: MessageContext, nowSeconds: number): 
   return {
     withdrawalId: computeWithdrawalId(entry.txHash, messageHash).toString() as Hex,
     amount: withdrawal.amount,
+    blockNumber: entry.blockNumber,
     ageSeconds: Math.max(nowSeconds - Number(entry.blockTimestamp), 0),
   };
 }
 
-function readFrozen(client: PublicClient, deployment: Deployment): Promise<boolean> {
-  return client.readContract({ address: deployment.portal, abi: OxidePortalAbi, functionName: '$frozen' });
-}
-
-function readSpent(client: PublicClient, deployment: Deployment, burns: Burn[]): Promise<boolean[]> {
-  return Promise.all(
-    burns.map(burn =>
-      client.readContract({
-        address: deployment.portal,
-        abi: OxidePortalAbi,
-        functionName: '$isWithdrawalSpent',
-        args: [burn.withdrawalId],
-      }),
-    ),
+async function readSpent(client: PublicClient, deployment: Deployment, burns: Burn[]): Promise<boolean[]> {
+  const reads = await multicallInChunks<boolean>(
+    client,
+    burns.map(burn => ({
+      address: deployment.portal,
+      abi: OxidePortalAbi,
+      functionName: '$isWithdrawalSpent',
+      args: [burn.withdrawalId],
+    })),
   );
+  return reads.map(resultOf);
 }

@@ -37,7 +37,7 @@ export function labelsByNode(nodes: NodesByLabel): Array<{ node: ObserverNode; l
   return [...grouped].map(([node, labels]) => ({ node, labels }));
 }
 
-export type BlockTag = 'proposed' | 'proven' | 'finalized';
+export type BlockTag = 'proposed' | 'checkpointed' | 'proven' | 'finalized';
 
 export async function readBlock(
   node: ObserverNode,
