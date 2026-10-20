@@ -389,6 +389,39 @@ describe('L1OperationSyncer', () => {
     });
   });
 
+  it('counts a skip again after the proven cursor passes its block', async () => {
+    await withStore(async store => {
+      const skipped = jest.fn();
+      const telemetry = { l1OperationSkippedFor: skipped } as unknown as L1OperationSyncerDeps['telemetry'];
+      const payoutToken = EthAddress.random();
+      const node = fakeNode(10, 4, { payoutToken });
+      const syncer = buildSyncer(store, node, { telemetry });
+      await syncer.runOnce();
+      Object.assign(node, fakeNode(10, 6, { payoutToken }));
+      await syncer.runOnce();
+      Object.assign(node, fakeNode(10, 6, { payoutToken, broadcastBlock: 8 }));
+      await syncer.runOnce();
+      expect(skipped.mock.calls).toEqual([['payout_token'], ['payout_token']]);
+    });
+  });
+
+  it('counts a skip once when its broadcast is re-included in a later block', async () => {
+    await withStore(async store => {
+      const skipped = jest.fn();
+      const telemetry = { l1OperationSkippedFor: skipped } as unknown as L1OperationSyncerDeps['telemetry'];
+      const payoutToken = EthAddress.random();
+      const node = fakeNode(10, 4, { payoutToken });
+      const syncer = buildSyncer(store, node, { telemetry });
+      await syncer.runOnce();
+      Object.assign(node, fakeNode(10, 4, { payoutToken, broadcastBlock: 8 }));
+      await syncer.runOnce();
+      Object.assign(node, fakeNode(10, 6, { payoutToken, broadcastBlock: 8 }));
+      await syncer.runOnce();
+      await syncer.runOnce();
+      expect(skipped.mock.calls).toEqual([['payout_token']]);
+    });
+  });
+
   it('re-anchors a known broadcast that came back in another block', async () => {
     await withStore(async store => {
       await buildSyncer(store, fakeNode(10, 4)).runOnce();

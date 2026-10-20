@@ -214,12 +214,16 @@ export class L1OperationSyncer {
     return pending.length;
   }
 
-  /** Counts the skip and returns true only the first time this operation is skipped. */
+  /**
+   * Counts the skip and returns true only the first time this operation is skipped. It always stores the current
+   * block, so a re-included tx stays in the map until the proven cursor passes its new block.
+   */
   private recordSkip(operationId: string, l2BlockNumber: bigint, reason: RelayerSkipReason): boolean {
-    if (this.skipped.has(operationId)) {
+    const seen = this.skipped.has(operationId);
+    this.skipped.set(operationId, l2BlockNumber);
+    if (seen) {
       return false;
     }
-    this.skipped.set(operationId, l2BlockNumber);
     this.deps.telemetry?.l1OperationSkippedFor(reason);
     return true;
   }
