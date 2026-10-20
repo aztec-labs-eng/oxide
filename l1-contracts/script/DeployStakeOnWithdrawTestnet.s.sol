@@ -17,7 +17,7 @@ import {IStakePriceOracle} from "@periphery/experiments/stake/interfaces/IStakeP
 import {IStakeSwapper} from "@periphery/experiments/stake/interfaces/IStakeSwapper.sol";
 
 contract DeployStakeOnWithdrawTestnet is Script {
-  uint256 internal constant FINISH_GAS = 600_000;
+  uint256 internal constant FINISH_GAS = 1_500_000;
   uint16 internal constant FINISH_TIP_MARGIN_BPS = 2000;
   uint16 internal constant FINISH_MAX_SLIPPAGE_BPS = 200;
 
