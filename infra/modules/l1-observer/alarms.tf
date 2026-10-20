@@ -2,7 +2,8 @@
 
 # These alarms read only metrics the observer already publishes. The observer runs every 5 minutes and records each
 # gauge once per run. Balance gauges are grouped by the token that each contract uses. The token alarms are created
-# once for each configured token symbol, so each one keeps its threshold on one token.
+# once for each configured token symbol, so each one keeps its threshold on one token. The subsidy alarms take the MIN
+# over the per-label gauges, so one empty subsidy of a label is active although another label holds the token.
 #
 # The frozen and balance alarms ignore missing data: a late run leaves a window empty, and that must not clear a
 # state that holds until someone acts. The stopped alarm reports a lasting gap.
@@ -17,6 +18,7 @@ locals {
   observer_dims_base     = "\"deployment.environment.name\", \"service.name\", \"service.version\""
   observer_dims_token    = "\"deployment.environment.name\", \"oxide.l1_observer.token_symbol\", \"service.name\""
   observer_dims_label    = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"service.name\""
+  observer_dims_balance  = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.token_symbol\", \"service.name\""
   observer_dims_check    = "\"deployment.environment.name\", \"oxide.l1_observer.check_name\", \"service.name\""
   observer_alarm_actions = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
 
@@ -32,8 +34,8 @@ locals {
 
   observer_token_alarm_mi = {
     for symbol, where in local.observer_token_where : symbol => {
-      deposit_subsidy    = "SELECT MIN(\"oxide.l1_observer.deposit_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${where}"
-      withdrawal_subsidy = "SELECT MIN(\"oxide.l1_observer.withdrawal_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${where}"
+      deposit_subsidy    = "SELECT MIN(\"oxide.l1_observer.label.deposit_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_balance}) ${where}"
+      withdrawal_subsidy = "SELECT MIN(\"oxide.l1_observer.label.withdrawal_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_balance}) ${where}"
       fpc_funder_bounty  = "SELECT MIN(\"oxide.l1_observer.fpc_funder.bounty\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${where}"
     }
   }
@@ -43,7 +45,7 @@ resource "aws_cloudwatch_metric_alarm" "deposit_subsidy_low" {
   for_each = local.observer_token_alarm_mi
 
   alarm_name        = "oxide-l1-observer-deposit-subsidy-low-${var.deployment_env_name}${local.observer_token_suffix[each.key]}"
-  alarm_description = "The deposit subsidy holds less than ${var.deposit_subsidy_low_tokens} tokens. Relayers lose the deposit sweep subsidy when it runs out. First, fund the deposit subsidy contract."
+  alarm_description = "The deposit subsidy of a deployment holds less than ${var.deposit_subsidy_low_tokens} tokens. Relayers lose the deposit sweep subsidy when it runs out. First, find the label in the oxide.l1_observer.label.deposit_subsidy.balance metric, then fund its deposit subsidy contract."
 
   comparison_operator = "LessThanThreshold"
   threshold           = var.deposit_subsidy_low_tokens
@@ -66,7 +68,7 @@ resource "aws_cloudwatch_metric_alarm" "withdrawal_subsidy_low" {
   for_each = local.observer_token_alarm_mi
 
   alarm_name        = "oxide-l1-observer-withdrawal-subsidy-low-${var.deployment_env_name}${local.observer_token_suffix[each.key]}"
-  alarm_description = "The withdrawal subsidy holds less than ${var.withdrawal_subsidy_low_tokens} tokens. Relayers lose the withdrawal and refund subsidy when it runs out. First, fund the withdrawal subsidy contract."
+  alarm_description = "The withdrawal subsidy of a deployment holds less than ${var.withdrawal_subsidy_low_tokens} tokens. Relayers lose the withdrawal and refund subsidy when it runs out. First, find the label in the oxide.l1_observer.label.withdrawal_subsidy.balance metric, then fund its withdrawal subsidy contract."
 
   comparison_operator = "LessThanThreshold"
   threshold           = var.withdrawal_subsidy_low_tokens

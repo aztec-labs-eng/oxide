@@ -10,7 +10,7 @@ import { type NodesByLabel, connectManifestNodes } from './aztec_node.js';
 import { type CheckOutcome, runCheck } from './checks.js';
 import { type DeploymentManifest, defaultToken, readManifest, readPortalTokens } from './deployment_manifest.js';
 import { type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
-import { type L1Stats, type L1TokenStats, readL1Stats } from './l1_stats.js';
+import { type L1Stats, type L1TokenBalances, type L1TokenStats, readL1Stats } from './l1_stats.js';
 import { type ClaimFpcFeeCap, type L2FeesByLabel, readL2Fees } from './l2_fees.js';
 import { type L2TipAgesByLabel, readL2Tips } from './l2_tips.js';
 import { S3SipaSweepStore } from './sipa_sweep_store.js';
@@ -197,18 +197,39 @@ function recordSnapshotMetrics(meter: Meter, stats: L1Stats): void {
     meter.createGauge(Metrics.L1_OBSERVER_L1_PRIORITY_FEE).record(Number(formatGwei(stats.maxPriorityFeePerGas)));
   }
   for (const token of stats.tokens) {
-    const tokenAttributes = tokenMetricAttributes(token.symbol);
-    const record = (metric: Parameters<Meter['createGauge']>[0], amount: bigint | undefined): void => {
-      if (amount !== undefined) {
-        meter.createGauge(metric).record(formatTokenAmount(amount, token.decimals), tokenAttributes);
-      }
-    };
-    record(Metrics.L1_OBSERVER_PORTAL_ESCROW_BALANCE, token.portalBalance);
-    record(Metrics.L1_OBSERVER_DEPOSIT_SUBSIDY_BALANCE, token.depositSubsidyBalance);
-    record(Metrics.L1_OBSERVER_WITHDRAWAL_SUBSIDY_BALANCE, token.withdrawalSubsidyBalance);
-    record(Metrics.L1_OBSERVER_PROVER_SUBSIDY_BALANCE, token.proverSubsidyBalance);
-    record(Metrics.L1_OBSERVER_FPC_FUNDER_BALANCE, token.fpcFunderBalance);
-    record(Metrics.L1_OBSERVER_FPC_FUNDER_BOUNTY, token.fpcFunderBounty);
+    const attributes = tokenMetricAttributes(token.symbol);
+    recordBalances(token, (field, value) => meter.createGauge(TOKEN_BALANCE_METRICS[field]).record(value, attributes));
+  }
+  for (const token of stats.labels) {
+    const attributes = { ...tokenMetricAttributes(token.symbol), ...labelAttributes(token.label) };
+    recordBalances(token, (field, value) => meter.createGauge(LABEL_BALANCE_METRICS[field]).record(value, attributes));
+  }
+}
+
+const TOKEN_BALANCE_METRICS = {
+  portalBalance: Metrics.L1_OBSERVER_PORTAL_ESCROW_BALANCE,
+  depositSubsidyBalance: Metrics.L1_OBSERVER_DEPOSIT_SUBSIDY_BALANCE,
+  withdrawalSubsidyBalance: Metrics.L1_OBSERVER_WITHDRAWAL_SUBSIDY_BALANCE,
+  proverSubsidyBalance: Metrics.L1_OBSERVER_PROVER_SUBSIDY_BALANCE,
+  fpcFunderBalance: Metrics.L1_OBSERVER_FPC_FUNDER_BALANCE,
+  fpcFunderBounty: Metrics.L1_OBSERVER_FPC_FUNDER_BOUNTY,
+};
+
+const LABEL_BALANCE_METRICS = {
+  portalBalance: Metrics.L1_OBSERVER_LABEL_PORTAL_ESCROW_BALANCE,
+  depositSubsidyBalance: Metrics.L1_OBSERVER_LABEL_DEPOSIT_SUBSIDY_BALANCE,
+  withdrawalSubsidyBalance: Metrics.L1_OBSERVER_LABEL_WITHDRAWAL_SUBSIDY_BALANCE,
+  proverSubsidyBalance: Metrics.L1_OBSERVER_LABEL_PROVER_SUBSIDY_BALANCE,
+  fpcFunderBalance: Metrics.L1_OBSERVER_LABEL_FPC_FUNDER_BALANCE,
+  fpcFunderBounty: Metrics.L1_OBSERVER_LABEL_FPC_FUNDER_BOUNTY,
+};
+
+function recordBalances(token: L1TokenStats, record: (field: keyof L1TokenBalances, value: number) => void): void {
+  for (const field of Object.keys(TOKEN_BALANCE_METRICS) as (keyof L1TokenBalances)[]) {
+    const amount = token[field];
+    if (amount !== undefined) {
+      record(field, formatTokenAmount(amount, token.decimals));
+    }
   }
 }
 
