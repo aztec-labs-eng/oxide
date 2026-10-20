@@ -34,7 +34,7 @@ import {
   pruneProcessedTxs,
   scanBroadcasts,
 } from './broadcast_scan.js';
-import { type CheckResult, type LabelFailure, labelFailure } from './checks.js';
+import { type CheckResult, type Deadline, type LabelFailure, labelFailure } from './checks.js';
 import type { Deployment, DeploymentManifest } from './deployment_manifest.js';
 import { type ReadResult, multicallInChunks } from './multicall.js';
 import type { SipaSweepRow, SipaSweepState, SipaSweepStatus, SipaSweepStore } from './sipa_sweep_store.js';
@@ -90,6 +90,7 @@ export async function updateSipaSweeps(args: {
   config: SipaSweepCheckConfig;
   nowSeconds: number;
   extractOperations?: OperationExtractor;
+  deadline?: Deadline;
 }): Promise<CheckResult<SipaSweepStatsByLabel>> {
   const state = await args.store.load();
   const extract = args.extractOperations ?? extractBroadcastOperations;
@@ -111,6 +112,9 @@ export async function updateSipaSweeps(args: {
   failures.push(
     ...(await settleRows({ client: args.client, state, config: args.config, nowSeconds: args.nowSeconds })),
   );
+  if (args.deadline?.expired) {
+    throw new Error('check deadline passed before save');
+  }
   await args.store.save(state);
   return { value: summarize(state, labelsOf(targets), args), failures };
 }

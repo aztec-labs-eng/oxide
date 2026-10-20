@@ -1,14 +1,14 @@
 import { createLogger } from '@aztec-labs/foundation/log';
 
-import { AcrossBridgeEscrowFactoryAbi } from '@oxide/l1-contracts/abis/AcrossBridgeEscrowFactory.js';
-import { CCTPBridgeEscrowFactoryAbi } from '@oxide/l1-contracts/abis/CCTPBridgeEscrowFactory.js';
-import { SwapEscrowFactoryAbi } from '@oxide/l1-contracts/abis/SwapEscrowFactory.js';
 import { predictEscrowAddressLocally } from '@oxide/l1-contracts/escrow.js';
-import { classifyL1Operation } from '@oxide/l1-contracts/l1_operation_kind.js';
-import { LegacySwapEscrowFactoryAbi } from '@oxide/l1-contracts/swap_on_withdraw.js';
+import {
+  BRIDGE_ESCROW_FACTORY_ABIS,
+  SWAP_ESCROW_FACTORY_ABIS,
+  classifyL1Operation,
+} from '@oxide/l1-contracts/l1_operation_kind.js';
 import { type BroadcastL1Operation, L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import { type Abi, type Address, type PublicClient, decodeFunctionData, erc20Abi, getAddress } from 'viem';
+import { type Address, type PublicClient, decodeFunctionData, erc20Abi, getAddress } from 'viem';
 
 import type { NodesByLabel } from './aztec_node.js';
 import {
@@ -21,7 +21,7 @@ import {
   pruneProcessedTxs,
   scanBroadcasts,
 } from './broadcast_scan.js';
-import { type CheckResult, type LabelFailure, labelFailure } from './checks.js';
+import { type CheckResult, type Deadline, type LabelFailure, labelFailure } from './checks.js';
 import type { Deployment, DeploymentManifest } from './deployment_manifest.js';
 import { multicallInChunks } from './multicall.js';
 import type {
@@ -63,12 +63,9 @@ interface SettleContext extends TrackedOperationCheckConfig {
   nowSeconds: number;
 }
 
-const ESCROW_FACTORY_ABI = [
-  SwapEscrowFactoryAbi,
-  LegacySwapEscrowFactoryAbi,
-  CCTPBridgeEscrowFactoryAbi,
-  AcrossBridgeEscrowFactoryAbi,
-].flatMap(abi => (abi as Abi).filter(item => item.type === 'function' && item.name === 'deployAndExecute'));
+const ESCROW_FACTORY_ABI = [...SWAP_ESCROW_FACTORY_ABIS, ...BRIDGE_ESCROW_FACTORY_ABIS].flatMap(abi =>
+  abi.filter(item => item.type === 'function' && item.name === 'deployAndExecute'),
+);
 
 const WATCHES: Record<TrackedKind, (operation: BroadcastL1Operation) => Watch | undefined> = {
   swap: operation => escrowWatch(operation, ['swapEscrowFactory', 'swapEscrowFactoryV2']),
@@ -85,6 +82,7 @@ export async function updateTrackedOperations(args: {
   config: TrackedOperationCheckConfig;
   nowSeconds: number;
   extractOperations?: OperationExtractor;
+  deadline?: Deadline;
 }): Promise<CheckResult<SwapEscrowStatsByLabel>> {
   const state = await args.store.load();
   const extract = args.extractOperations ?? extractBroadcastOperations;
@@ -104,6 +102,9 @@ export async function updateTrackedOperations(args: {
   }
   pruneProcessedTxs(state);
   failures.push(...(await settleRows(args.client, state, { ...args.config, nowSeconds: args.nowSeconds })));
+  if (args.deadline?.expired) {
+    throw new Error('check deadline passed before save');
+  }
   await args.store.save(state);
   return { value: summarize(state, labelsOf(targets), args), failures };
 }

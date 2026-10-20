@@ -30,14 +30,13 @@ const REFUND_SELECTORS = selectors(OxidePortalAbi, [
   'refundFrozenDeposit',
   'refundUnprocessedDeposit',
 ]);
-const SWAP_SELECTORS = new Set([
-  ...selectors(SwapEscrowFactoryAbi, ['deployAndExecute']),
-  ...selectors(LegacySwapEscrowFactoryAbi, ['deployAndExecute']),
-]);
-const BRIDGE_SELECTORS = new Set([
-  ...selectors(CCTPBridgeEscrowFactoryAbi, ['deployAndExecute']),
-  ...selectors(AcrossBridgeEscrowFactoryAbi, ['deployAndExecute']),
-]);
+/** The escrow factories whose `deployAndExecute` calls classify as `swap`. */
+export const SWAP_ESCROW_FACTORY_ABIS: Abi[] = [SwapEscrowFactoryAbi, LegacySwapEscrowFactoryAbi];
+/** The escrow factories whose `deployAndExecute` calls classify as `bridge`. */
+export const BRIDGE_ESCROW_FACTORY_ABIS: Abi[] = [CCTPBridgeEscrowFactoryAbi, AcrossBridgeEscrowFactoryAbi];
+
+const SWAP_SELECTORS = new Set(SWAP_ESCROW_FACTORY_ABIS.flatMap(abi => [...selectors(abi, ['deployAndExecute'])]));
+const BRIDGE_SELECTORS = new Set(BRIDGE_ESCROW_FACTORY_ABIS.flatMap(abi => [...selectors(abi, ['deployAndExecute'])]));
 
 /**
  * The kind of a broadcast L1 operation, from its condition and calldata only. A sweep is a `metadata_sweep` only when

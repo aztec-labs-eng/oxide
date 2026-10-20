@@ -16,6 +16,7 @@ import { beforeAll, describe, expect, it } from '@jest/globals';
 import { type Address, type Hex, type PublicClient, getAddress, slice } from 'viem';
 
 import type { ObserverNode } from './aztec_node.js';
+import type { Deadline } from './checks.js';
 import { TOKEN, blockData, entry, manifestOf } from './test_helpers.js';
 import {
   type TrackedOperationRow,
@@ -226,6 +227,16 @@ describe('updateTrackedOperations', () => {
     expect(store.state.rows).toHaveLength(1);
     expect(store.state.rows[0].failingSince).toBe(NOW);
   });
+
+  it('does not save the state after the check deadline passes', async () => {
+    const store = memoryStore({ rows: [{ ...row(ESCROW_A), firstSeen: NOW - CONFIG.rowTtlSeconds - 1 }] });
+
+    await expect(
+      run({ node: fakeNode({ logs: [], txs: {} }), store, balances: {}, deadline: { expired: true } }),
+    ).rejects.toThrow('check deadline passed before save');
+
+    expect(store.state.rows.map(r => r.recipient)).toEqual([ESCROW_A]);
+  });
 });
 
 async function run(args: {
@@ -233,6 +244,7 @@ async function run(args: {
   store: ReturnType<typeof memoryStore>;
   balances: Record<string, bigint | Error>;
   config?: typeof CONFIG;
+  deadline?: Deadline;
 }) {
   const manifestEntry = entry({
     l2Broadcaster: broadcasterA.toString(),
@@ -247,6 +259,7 @@ async function run(args: {
     config: args.config ?? CONFIG,
     nowSeconds: NOW,
     extractOperations: tx => Promise.resolve((tx as unknown as FakeTx).operations),
+    deadline: args.deadline,
   });
   return result;
 }

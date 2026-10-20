@@ -96,7 +96,7 @@ async function runL2Checks(args: {
     ),
     runCheck(
       'sipa_sweeps',
-      () =>
+      deadline =>
         updateSipaSweeps({
           client,
           manifest,
@@ -104,6 +104,7 @@ async function runL2Checks(args: {
           store: new S3SipaSweepStore(sipaStateLocation(env), s3),
           config: sipaSweepConfig(env),
           nowSeconds,
+          deadline,
         }),
       CHECK_TIMEOUT_MS,
     ),
@@ -162,9 +163,10 @@ function runSwapEscrowCheck(args: {
   const { env, ...rest } = args;
   return runCheck(
     'swap_escrows',
-    () =>
+    deadline =>
       updateTrackedOperations({
         ...rest,
+        deadline,
         store: new S3TrackedOperationStore(trackedOperationStateLocation(env), s3),
         config: trackedOperationConfig(env),
       }),
