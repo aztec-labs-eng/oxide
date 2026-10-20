@@ -116,7 +116,7 @@ function fakeSender(opts: FakeSenderOpts = {}) {
           } as unknown as TransactionReceipt);
     // Pre-handled branch, like the real L1 tx queue provides.
     settled.catch(() => undefined);
-    return Promise.resolve({ txHash, nonce: id, settled, ...(opts.simulated ? { simulated: true } : {}) });
+    return Promise.resolve({ txHash, nonce: id, settled, simulated: opts.simulated });
   });
 
   const blockNumbers = [...(opts.blockNumbers ?? [])];

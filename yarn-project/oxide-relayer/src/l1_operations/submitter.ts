@@ -363,7 +363,7 @@ export class L1OperationSubmitter {
       ...operationLogFields(operation),
     });
     summary.submitted++;
-    // A simulated tx was not sent, so the metrics do not count it as submitted or confirmed, or record its gas.
+    // A simulated tx was not sent, so no outcome or gas metric counts it.
     if (!sent.simulated) {
       this.deps.telemetry?.l1OperationOutcome('submitted', classifyL1Operation(operation));
     }
