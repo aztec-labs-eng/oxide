@@ -18,7 +18,6 @@
     "legacyNameCore": {
       "registrationController": "0x10eb6fecd2dce6da55d25c355374c970d5d11e23",
       "resolver": "0x3e9bcf7cca4b94885abeb9bbf0005aa99dc6307f"
-    },
-    "legacyResolverOperator": "0x4748f1359c4dff0cfb7a36968c05cc314016b664"
+    }
   }
 }

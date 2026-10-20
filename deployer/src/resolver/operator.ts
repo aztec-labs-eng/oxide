@@ -329,8 +329,9 @@ function circuitPublicKey(): { x: string; y: string } {
 }
 
 // set_operator_entry OUTPUT_DIR BUCKET ENVIRONMENT OPERATOR_ID: points the operator's entry at the gateway, the
-// watcher's L2 account and the forwarding table. The entry must still hold what the current receipt
-// recorded (or nothing, before the first revision); anything else changed outside the deployer.
+// watcher's L2 account and the forwarding table. Only the operator key can write the entry, and the users' records
+// name the operator, so the run writes its entry whatever the entry holds, also an entry that an earlier pipeline
+// wrote. It keeps the entry it replaced as `previous` in operator-entry.json.
 export async function setOperatorEntry(args: string[]): Promise<void> {
   const [directory, bucket, environment, id, ...extra] = args;
   requireValue(
@@ -354,12 +355,7 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
     url: operatorGatewayUrl(stringField(runtime.public_url, 'public gateway URL', /^https:\/\/[^@]+$/)),
     forwardingTable: resolved.forwardingTable.table.toLowerCase(),
   };
-  const current = readCurrent(store, operatorUnit, id);
   const metadata = resolved.accounts.contracts.accountMetadataRegistry.toLowerCase() as Address;
-  // A new AccountMetadataRegistry starts without the entry the current receipt recorded in the earlier one.
-  const moved =
-    current !== undefined &&
-    readAccounts(store, current.record.requires.accounts!.ref).contracts.accountMetadataRegistry.toLowerCase() !== metadata;
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const client = createPublicClient({ transport: http(rpc) });
   const operator = stringField(selection.operator, 'operator', address).toLowerCase() as Address;
@@ -373,7 +369,7 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
         args: [operator],
       });
     } catch (error) {
-      if ((current === undefined || moved) && isMissingOperator(error, operator)) return emptyEntry;
+      if (isMissingOperator(error, operator)) return emptyEntry;
       throw error;
     }
     return {
@@ -384,14 +380,9 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
     };
   };
   const live = await read();
-  const recorded = previousEntry(current?.record.entry, moved, resolved.accounts, operator, live);
   let txHash: string | null = null;
   if (!sameEntry(live, target)) {
-    requireValue(
-      sameEntry(live, recorded),
-      `the operator entry holds ${JSON.stringify(live)}, not the ${JSON.stringify(recorded)} the current receipt ` +
-        'recorded; it changed outside the deployer',
-    );
+    console.error(`Replacing the operator entry ${JSON.stringify(live)}`);
     const account = privateKeyToAccount(
       stringField(process.env.OPERATOR_PRIVATE_KEY, 'OPERATOR_PRIVATE_KEY', bytes32) as Hex,
     );
@@ -425,25 +416,6 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
   }
   writeJson(path.join(directory, 'operator-entry.json'), { entry: target, txHash, previous: live });
   console.log(JSON.stringify({ entry: target, txHash }, null, 2));
-}
-
-// The entry that the operator may replace. After the first revision it is the entry the current receipt recorded. On
-// the first revision it is empty, except for the legacy resolver operator of adopted accounts: the earlier pipeline
-// wrote that entry, and the users of the earlier pipeline name it, so the operator takes it over. A move to a new
-// AccountMetadataRegistry starts from an empty entry too.
-export function previousEntry(
-  current: OperatorEntry | undefined,
-  moved: boolean,
-  accounts: AccountsReceipt,
-  operator: string,
-  live: OperatorEntry,
-): OperatorEntry {
-  if (current && !moved) return current;
-  if (!current && accounts.adopted?.legacyResolverOperator === operator.toLowerCase()) {
-    console.error(`Taking over the entry of ${operator}, which ${accounts.id} adopted: ${JSON.stringify(live)}`);
-    return live;
-  }
-  return emptyEntry;
 }
 
 function bootstrapPrefix(environment: string, id: string): string {

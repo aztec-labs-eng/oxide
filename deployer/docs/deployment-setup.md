@@ -191,8 +191,7 @@ An environment can already have accounts contracts that an earlier pipeline depl
     "legacyNameCore": {                           // what the NameRegistry points at now
       "registrationController": "0x…",
       "resolver": "0x…"
-    },
-    "legacyResolverOperator": "0x…"               // optional: the operator that the users' records name
+    }
   }
 }
 ```
@@ -201,7 +200,7 @@ The accounts stage then deploys nothing. Etherplan verifies each contract at its
 
 The first name-core on these accounts takes over the NameRegistry from the `legacyNameCore` contracts. From then on, the earlier pipeline's controller cannot register names or write user records.
 
-The records of existing users name the earlier pipeline's resolver operator. To serve them, set `legacyResolverOperator` in the seed and `RESOLVER_OPERATOR` to that operator's address, and import its key into `RESOLVER_OPERATOR_KEYSTORE`. On its first revision, the resolver operator then replaces the earlier entry under that address, so existing users and new users resolve through the new gateway and forwarding table. Without `legacyResolverOperator`, the resolver operator stops, because an entry that it did not write is already there. A user whose record names another operator does not resolve until that operator's entry changes.
+The records of existing users name the earlier pipeline's resolver operator. To serve them, set `RESOLVER_OPERATOR` to that operator's address and import its key into `RESOLVER_OPERATOR_KEYSTORE`. The resolver operator then replaces the entry under that address, so existing users and new users resolve through the new gateway and forwarding table. The resolver operator writes its entry whatever the entry holds, so two resolver operator IDs with the same operator address overwrite each other's entry. A user whose record names another operator does not resolve until that operator's entry changes.
 
 ## 8. Merge to main
 

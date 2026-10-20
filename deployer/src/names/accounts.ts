@@ -52,14 +52,8 @@ export type AccountsContracts = {
 };
 // The name contracts of an earlier pipeline, which a new name-core takes the NameRegistry over from.
 export type LegacyNameCore = { registrationController: string; resolver: string };
-// What an adopted accounts revision records about its seed. The legacy resolver operator is the operator that the
-// earlier users' records name; a resolver operator with that address replaces its entry on its first revision.
-export type AccountsAdopted = {
-  source: string;
-  seedSha256: string;
-  legacyNameCore: LegacyNameCore;
-  legacyResolverOperator?: string;
-};
+// What an adopted accounts revision records about its seed.
+export type AccountsAdopted = { source: string; seedSha256: string; legacyNameCore: LegacyNameCore };
 export type AccountsBody = Json & {
   owner: string;
   domainOwner: string;
@@ -78,7 +72,6 @@ export type AccountsAdoption = {
   accountFactory: AdoptedContract;
   accountImplementationCodeHash: string;
   legacyNameCore: LegacyNameCore;
-  legacyResolverOperator?: string;
 };
 
 const adoptionFields = [
@@ -91,10 +84,9 @@ const adoptionFields = [
   'legacyNameCore',
 ];
 
-function exactFields(value: Json, fields: string[], what: string, optional: string[] = []): void {
+function exactFields(value: Json, fields: string[], what: string): void {
   requireValue(
-    Object.keys(value).every(key => fields.includes(key) || optional.includes(key)) &&
-      fields.every(key => key in value),
+    Object.keys(value).every(key => fields.includes(key)) && fields.every(key => key in value),
     `${what} has missing or unexpected fields`,
   );
 }
@@ -121,7 +113,7 @@ export function parseAccountsSeedDocument(value: unknown): AccountsAdoption {
   const document = record(value, 'accounts seed');
   requireValue(Object.keys(document).length === 1 && 'adopt' in document, 'accounts seed must contain only adopt');
   const a = record(document.adopt, 'accounts seed adopt');
-  exactFields(a, adoptionFields, 'accounts seed adopt', ['legacyResolverOperator']);
+  exactFields(a, adoptionFields, 'accounts seed adopt');
   const adoption: AccountsAdoption = {
     source: stringField(a.source, 'adoption source', /^\S.{0,199}$/),
     domainOwner: stringField(a.domainOwner, 'adopted domain owner', address).toLowerCase(),
@@ -134,15 +126,6 @@ export function parseAccountsSeedDocument(value: unknown): AccountsAdoption {
       bytes32,
     ).toLowerCase(),
     legacyNameCore: legacyNameCore(a.legacyNameCore, 'adopted legacy name-core'),
-    ...(a.legacyResolverOperator === undefined
-      ? {}
-      : {
-          legacyResolverOperator: stringField(
-            a.legacyResolverOperator,
-            'adopted legacy resolver operator',
-            address,
-          ).toLowerCase(),
-        }),
   };
   const addresses = [adoption.nameRegistry, adoption.accountMetadataRegistry, adoption.accountFactory].map(
     c => c.address,
@@ -171,20 +154,11 @@ export function readAccountsSeed(
 function parseAdopted(value: unknown): AccountsAdopted | undefined {
   if (value === undefined) return undefined;
   const a = record(value, 'accounts adopted');
-  exactFields(a, ['source', 'seedSha256', 'legacyNameCore'], 'accounts adopted', ['legacyResolverOperator']);
+  exactFields(a, ['source', 'seedSha256', 'legacyNameCore'], 'accounts adopted');
   return {
     source: stringField(a.source, 'adoption source'),
     seedSha256: stringField(a.seedSha256, 'adoption seed SHA-256', /^[a-f0-9]{64}$/),
     legacyNameCore: legacyNameCore(a.legacyNameCore, 'adopted legacy name-core'),
-    ...(a.legacyResolverOperator === undefined
-      ? {}
-      : {
-          legacyResolverOperator: stringField(
-            a.legacyResolverOperator,
-            'adopted legacy resolver operator',
-            address,
-          ).toLowerCase(),
-        }),
   };
 }
 
@@ -353,9 +327,6 @@ export function publishAccounts(args: string[]): void {
         source: adoption.adoption.source,
         seedSha256: adoption.sha256,
         legacyNameCore: adoption.adoption.legacyNameCore,
-        ...(adoption.adoption.legacyResolverOperator
-          ? { legacyResolverOperator: adoption.adoption.legacyResolverOperator }
-          : {}),
       } satisfies AccountsAdopted,
     }),
   };
