@@ -98,6 +98,5 @@ async function readProvenAt(context: WindowedContext, checkpoint: bigint, publis
   if (proof === undefined) {
     throw new Error(`no proof covers checkpoint ${checkpoint} in L1 blocks ${publishedAt} to ${toBlock}`);
   }
-  const { timestamp } = await context.client.getBlock({ blockNumber: proof.blockNumber });
-  return timestamp;
+  return (await context.client.getBlock({ blockNumber: proof.blockNumber })).timestamp;
 }

@@ -45,12 +45,6 @@ interface EntryTarget {
   failures: LabelFailure[];
 }
 
-interface ScanRange {
-  provenEnd: number;
-  scanEnd: number;
-  rollup: Address;
-}
-
 interface InitiatedWithdrawal {
   withdrawalId: Hex;
   blockNumber: number;
@@ -121,34 +115,25 @@ async function readEntry(
   const stuck = proven.filter((withdrawal, index) => !spent[index] && withdrawal.ageSeconds > config.stuckAfterSeconds);
   return {
     unclaimed: backlog(stuck.map(withdrawal => withdrawal.ageSeconds)),
-    claimableUnclaimed: await readClaimable(target, { rollup: range.rollup, stuck, config, nowSeconds }),
+    claimableUnclaimed: await readClaimableUnclaimed(
+      { client: target.client, node, rollup: range.rollup, nowSeconds },
+      stuck.map(withdrawal => withdrawal.blockNumber),
+      config.stuckAfterSeconds,
+    ).catch(error => {
+      target.failures.push(labelFailure(deployment.label, error));
+      return undefined;
+    }),
     unproven: backlog(
       initiated.filter(withdrawal => withdrawal.blockNumber > range.provenEnd).map(withdrawal => withdrawal.ageSeconds),
     ),
   };
 }
 
-async function readClaimable(
-  target: EntryTarget,
-  args: { rollup: Address; stuck: InitiatedWithdrawal[]; config: WithdrawalCheckConfig; nowSeconds: number },
-): Promise<WithdrawalBacklog | undefined> {
-  try {
-    return await readClaimableUnclaimed(
-      { client: target.client, node: target.node, rollup: args.rollup, nowSeconds: args.nowSeconds },
-      args.stuck.map(withdrawal => withdrawal.blockNumber),
-      args.config.stuckAfterSeconds,
-    );
-  } catch (error) {
-    target.failures.push(labelFailure(target.deployment.label, error));
-    return undefined;
-  }
-}
-
 function backlog(ages: number[]): WithdrawalBacklog {
   return { count: ages.length, oldestAgeSeconds: ages.reduce((oldest, age) => Math.max(oldest, age), 0) };
 }
 
-async function readScanRange(target: EntryTarget): Promise<ScanRange> {
+async function readScanRange(target: EntryTarget) {
   const { client, node, deployment } = target;
   const [proven, checkpointed, portal] = await Promise.all([
     readBlock(node, 'proven'),

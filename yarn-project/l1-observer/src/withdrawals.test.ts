@@ -123,12 +123,14 @@ describe('readUnclaimedWithdrawals', () => {
     expect(failures).toHaveLength(1);
   });
 
-  it('does not search for proofs when no unspent proven burn is older than the threshold', async () => {
-    const young = await initiation({ withdrawalCount: 2, age: 600, block: 90 });
-    const node = fakeNode([young.log]);
-    const client = fakeClient({ spent: [] });
+  it.each([
+    ['younger than the threshold', 600, false],
+    ['spent', 20_000, true],
+  ])('does not search for proofs when the only proven burn is %s', async (_, age, isSpent) => {
+    const burn = await initiation({ withdrawalCount: 2, age, block: 50 });
+    const client = fakeClient({ spent: isSpent ? burn.withdrawalIds : [] });
 
-    const { value: result, failures } = await read({ node, client });
+    const { value: result, failures } = await read({ node: fakeNode([burn.log]), client });
 
     expect(result.get('v1')).toEqual({ unclaimed: NONE, claimableUnclaimed: NONE, unproven: NONE });
     expect(client.logQueries).toEqual([]);
@@ -143,17 +145,6 @@ describe('readUnclaimedWithdrawals', () => {
 
     expect(result.get('v1')!.unclaimed).toEqual({ count: 1, oldestAgeSeconds: 9_000 });
     expect(node.queries).toEqual([{ fromBlock: 1, toBlock: CHECKPOINTED_TIP + 11, tag: await tagOf(l2Token) }]);
-  });
-
-  it('does not age or count a spent withdrawal as claimable', async () => {
-    const spent = await initiation({ withdrawalCount: 1, age: 20_000, block: 50 });
-    const node = fakeNode([spent.log]);
-    const client = fakeClient({ spent: spent.withdrawalIds });
-
-    const { value: result } = await read({ node, client });
-
-    expect(result.get('v1')).toEqual({ unclaimed: NONE, claimableUnclaimed: NONE, unproven: NONE });
-    expect(client.logQueries).toEqual([]);
   });
 
   it('adds the withdrawals of every bridge of a label', async () => {
