@@ -4,6 +4,7 @@ import {
   HTTP_ROUTE,
   L1_OBSERVER_CHECK_NAME,
   L1_OBSERVER_DEPLOYMENT_LABEL,
+  L1_OBSERVER_OPERATION_KIND,
   L1_OBSERVER_PORTAL,
   L1_OBSERVER_TOKEN_SYMBOL,
   RELAYER_DEFER_REASON,
@@ -881,6 +882,16 @@ export const L1_OBSERVER_L1_PRIORITY_FEE = defineMetric({
   optionalAttributes: [],
 });
 
+export const L1_OBSERVER_RELAYER_BREAK_EVEN = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.relayer.break_even_gwei',
+  description: 'Highest L1 base fee at which the tip and the subsidy of an operation kind pay the relayer gas.',
+  unit: '{gwei}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL, L1_OBSERVER_OPERATION_KIND] as const,
+  optionalAttributes: [],
+});
+
 export const L1_OBSERVER_L2_MIN_FEE_PER_MANA = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.l2.min_fee_per_mana',
@@ -1006,6 +1017,7 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_MIGRATION_SWEEP_PENDING_OLDEST_AGE,
   L1_OBSERVER_L1_BASE_FEE,
   L1_OBSERVER_L1_PRIORITY_FEE,
+  L1_OBSERVER_RELAYER_BREAK_EVEN,
   L1_OBSERVER_L2_MIN_FEE_PER_MANA,
   L1_OBSERVER_CLAIM_FPC_FEE_HEADROOM,
   L1_OBSERVER_CHECK_FAILED,

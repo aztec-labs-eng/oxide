@@ -8,11 +8,18 @@ import { type Address, type PublicClient, createPublicClient, formatGwei, format
 
 import { type NodesByLabel, connectManifestNodes } from './aztec_node.js';
 import { type CheckOutcome, runCheck } from './checks.js';
-import { type DeploymentManifest, defaultToken, readManifest, readPortalTokens } from './deployment_manifest.js';
+import {
+  type DeploymentManifest,
+  type PortalTokens,
+  defaultToken,
+  readManifest,
+  readPortalTokens,
+} from './deployment_manifest.js';
 import { type EventStateStore, type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
 import { type L1Stats, type L1TokenBalances, type L1TokenStats, readL1Stats } from './l1_stats.js';
 import { type ClaimFpcFeeCap, type L2FeesByLabel, readL2Fees } from './l2_fees.js';
 import { type L2TipAgesByLabel, readL2Tips } from './l2_tips.js';
+import { type BreakEvenByLabel, type RelayerTips, readBreakEvenBaseFees } from './relayer_break_even.js';
 import { S3SipaSweepStore } from './sipa_sweep_store.js';
 import { type SipaSweepCheckConfig, type SipaSweepStatsByLabel, updateSipaSweeps } from './sipa_sweeps.js';
 import { S3TrackedOperationStore } from './tracked_operation_store.js';
@@ -45,7 +52,7 @@ export async function handler(): Promise<void> {
   const [stats, events, l2] = await Promise.all([
     readL1Stats(client, manifest, portalTokens),
     updateEventStats({ client, manifest, portalTokens, store }),
-    runL2Checks({ client, manifest, env: process.env }),
+    runL2Checks({ client, manifest, portalTokens, env: process.env }),
   ]);
   await publishAndSaveEvents({ manifest, events, l2, store }, unmatched =>
     publishMetrics({
@@ -103,18 +110,20 @@ export interface L2Checks {
   sipaSweeps: CheckOutcome<SipaSweepStatsByLabel>;
   trackedOperations: CheckOutcome<TrackedOperationStatsByLabel>;
   fees: CheckOutcome<L2FeesByLabel>;
+  breakEven: CheckOutcome<BreakEvenByLabel>;
 }
 
 async function runL2Checks(args: {
   client: PublicClient;
   manifest: DeploymentManifest;
+  portalTokens: PortalTokens;
   env: NodeJS.ProcessEnv;
 }): Promise<L2Checks> {
-  const { client, manifest, env } = args;
+  const { client, manifest, portalTokens, env } = args;
   const nowSeconds = Math.floor(Date.now() / 1000);
   const nodes = await runNodesCheck(manifest, env);
   const connected = nodes.value ?? new Map();
-  const [tips, withdrawals, sipaSweeps, trackedOperations, fees] = await Promise.all([
+  const [tips, withdrawals, sipaSweeps, trackedOperations, fees, breakEven] = await Promise.all([
     runCheck('l2_tips', () => readL2Tips(connected, nowSeconds), CHECK_TIMEOUT_MS),
     runCheck(
       'withdrawals',
@@ -137,8 +146,38 @@ async function runL2Checks(args: {
     ),
     runTrackedOperationCheck({ client, manifest, nodes: connected, env, nowSeconds }),
     runCheck('l2_fees', () => readL2Fees({ nodes: connected, claimFpc: claimFpcFeeCap(env) }), CHECK_TIMEOUT_MS),
+    runBreakEvenCheck({ client, manifest, portalTokens, env }),
   ]);
-  return { nodes, tips, withdrawals, sipaSweeps, trackedOperations, fees };
+  return { nodes, tips, withdrawals, sipaSweeps, trackedOperations, fees, breakEven };
+}
+
+function runBreakEvenCheck(args: {
+  client: PublicClient;
+  manifest: DeploymentManifest;
+  portalTokens: PortalTokens;
+  env: NodeJS.ProcessEnv;
+}): Promise<CheckOutcome<BreakEvenByLabel>> {
+  const { env, ...rest } = args;
+  return runCheck(
+    'relayer_break_even',
+    () => readBreakEvenBaseFees({ ...rest, tips: relayerTips(env) }),
+    CHECK_TIMEOUT_MS,
+  );
+}
+
+function relayerTips(env: NodeJS.ProcessEnv): RelayerTips {
+  return {
+    withdrawal: tokenAmountEnv(env, 'OXIDE_L1_OBSERVER_WITHDRAWAL_RELAYER_TIP'),
+    refund: tokenAmountEnv(env, 'OXIDE_L1_OBSERVER_REFUND_RELAYER_TIP'),
+  };
+}
+
+function tokenAmountEnv(env: NodeJS.ProcessEnv, name: string): bigint {
+  const raw = env[name]?.trim() || '0';
+  if (!/^[0-9]+$/.test(raw)) {
+    throw new Error(`${name} is not a non-negative integer: ${raw}`);
+  }
+  return BigInt(raw);
 }
 
 function claimFpcFeeCap(env: NodeJS.ProcessEnv): ClaimFpcFeeCap | undefined {
@@ -356,6 +395,7 @@ function recordL2Metrics(meter: Meter, l2: L2Checks): void {
   }
   recordWithdrawalMetrics(meter, l2);
   recordL2FeeMetrics(meter, l2);
+  recordBreakEvenMetrics(meter, l2);
   recordSipaSweepMetrics(meter, l2);
   recordTrackedOperationMetrics(meter, l2);
   recordCheckFailures(meter, l2);
@@ -391,6 +431,17 @@ function recordL2FeeMetrics(meter: Meter, l2: L2Checks): void {
       meter
         .createGauge(Metrics.L1_OBSERVER_CLAIM_FPC_FEE_HEADROOM)
         .record(fees.claimFpcFeeHeadroom, labelAttributes(label));
+    }
+  }
+}
+
+function recordBreakEvenMetrics(meter: Meter, l2: L2Checks): void {
+  for (const [label, kinds] of l2.breakEven.value ?? []) {
+    for (const [kind, baseFee] of kinds) {
+      meter.createGauge(Metrics.L1_OBSERVER_RELAYER_BREAK_EVEN).record(Number(formatGwei(baseFee)), {
+        ...labelAttributes(label),
+        [Attributes.L1_OBSERVER_OPERATION_KIND.name]: kind,
+      });
     }
   }
 }
@@ -464,7 +515,8 @@ function recordTrackedOperationMetrics(meter: Meter, l2: L2Checks): void {
 
 function recordCheckFailures(meter: Meter, l2: L2Checks): void {
   const failed = meter.createCounter(Metrics.L1_OBSERVER_CHECK_FAILED);
-  for (const outcome of [l2.nodes, l2.tips, l2.withdrawals, l2.sipaSweeps, l2.trackedOperations, l2.fees]) {
+  const outcomes = [l2.nodes, l2.tips, l2.withdrawals, l2.sipaSweeps, l2.trackedOperations, l2.fees, l2.breakEven];
+  for (const outcome of outcomes) {
     if (outcome.failed) {
       failed.add(1, { [Attributes.L1_OBSERVER_CHECK_NAME.name]: outcome.name });
     }
