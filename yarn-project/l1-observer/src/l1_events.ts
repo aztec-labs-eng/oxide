@@ -1,5 +1,16 @@
 import { GetParameterCommand, PutParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
-import { type Address, type Hex, type PublicClient, erc20Abi, getAddress, parseAbi, parseAbiItem } from 'viem';
+import {
+  type Address,
+  BaseError,
+  ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
+  type Hex,
+  type PublicClient,
+  erc20Abi,
+  getAddress,
+  parseAbi,
+  parseAbiItem,
+} from 'viem';
 
 import {
   type DeploymentManifest,
@@ -304,10 +315,21 @@ async function readFpcFundings(
       client.readContract({ ...call, functionName: 'FPC_FUNDING_CUT' }),
     ]).then(
       ([funder, cut]) => [[getAddress(address), { funder, cut }] as const],
-      () => [],
+      error => {
+        if (hasNoFpcFunder(error)) {
+          return [];
+        }
+        throw error;
+      },
     );
   };
   return new Map((await Promise.all(portals.map(read))).flat());
+}
+
+function hasNoFpcFunder(error: unknown): boolean {
+  const noFunction = (cause: unknown) =>
+    cause instanceof ContractFunctionZeroDataError || cause instanceof ContractFunctionRevertedError;
+  return error instanceof BaseError && error.walk(noFunction) !== null;
 }
 
 async function scanRegistrationEvents(client: PublicClient, controllers: Address[], range: BlockRange) {

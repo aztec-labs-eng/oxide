@@ -1,6 +1,6 @@
 import type { SSMClient } from '@aws-sdk/client-ssm';
 import { describe, expect, it } from '@jest/globals';
-import type { Address, PublicClient } from 'viem';
+import { type Address, ContractFunctionZeroDataError, type PublicClient } from 'viem';
 
 import type { DeploymentManifest } from './deployment_manifest.js';
 import {
@@ -265,6 +265,16 @@ describe('updateEventStats', () => {
     expect(result.claimedWithdrawals).toEqual([{ portal: PORTAL, id: '0x01' }]);
   });
 
+  it('fails when the FPC funder read of a portal fails without a revert', async () => {
+    const outage = new Error('rpc down');
+    const client = new FakeEventClient({ finalizedBlock: 105n, fpc: { [PORTAL]: outage } });
+    const store = new FakeEventStore({ ...emptyState(), lastFinalizedBlock: 100n, escrowBalances: { [PORTAL]: 100n } });
+
+    await expect(
+      updateEventStats({ client: client as unknown as PublicClient, manifest: singleEntryManifest(), store }),
+    ).rejects.toBe(outage);
+  });
+
   it('reports an escrow drop that no event explains', async () => {
     const client = new FakeEventClient({
       finalizedBlock: 105n,
@@ -397,11 +407,11 @@ class FakeEventClient {
 
   private readonly eventsByAddress: Record<string, Record<string, Array<{ args: Record<string, unknown> }>>>;
   private readonly balances: Record<string, bigint>;
-  private readonly fpc: Record<string, { FPC_FUNDER: Address; FPC_FUNDING_CUT: bigint }>;
+  private readonly fpc: Record<string, { FPC_FUNDER: Address; FPC_FUNDING_CUT: bigint } | Error>;
   readonly balanceReads: Array<{ portal: Address; blockNumber: bigint }> = [];
   constructor(options: {
     balances?: Record<string, bigint>;
-    fpc?: Record<string, { FPC_FUNDER: Address; FPC_FUNDING_CUT: bigint }>;
+    fpc?: Record<string, { FPC_FUNDER: Address; FPC_FUNDING_CUT: bigint } | Error>;
     finalizedBlock?: bigint;
     controllers?: Record<Address, Address>;
     errorEvent?: string;
@@ -433,7 +443,10 @@ class FakeEventClient {
     }
     if (args.functionName === 'FPC_FUNDER' || args.functionName === 'FPC_FUNDING_CUT') {
       const fpc = this.fpc[args.address];
-      return fpc ? Promise.resolve(fpc[args.functionName]) : Promise.reject(new Error('execution reverted'));
+      if (fpc === undefined || fpc instanceof Error) {
+        return Promise.reject(fpc ?? new ContractFunctionZeroDataError({ functionName: args.functionName }));
+      }
+      return Promise.resolve(fpc[args.functionName]);
     }
     this.controllerReads.push(args.address);
     return Promise.resolve(this.controllers[args.address] ?? ZERO_ADDRESS);

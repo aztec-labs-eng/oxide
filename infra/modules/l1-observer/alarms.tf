@@ -405,7 +405,7 @@ resource "aws_cloudwatch_metric_alarm" "escrow_unexplained" {
 
 resource "aws_cloudwatch_metric_alarm" "withdrawal_unmatched" {
   alarm_name        = "oxide-l1-observer-withdrawal-unmatched-${var.deployment_env_name}"
-  alarm_description = "Funds left the portal outside a known operation. Treat this as a possible exploit: check the portal's L1 transactions in the window."
+  alarm_description = "A withdrawal was claimed on L1 with no L2 burn in the withdrawal lookback. Treat this as a possible exploit: check the portal's L1 transactions in the window."
 
   comparison_operator = "GreaterThanThreshold"
   threshold           = 0
