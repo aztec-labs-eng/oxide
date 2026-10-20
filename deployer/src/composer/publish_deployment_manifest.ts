@@ -134,7 +134,7 @@ export function upsertRelease(
   return { releases: { schemaVersion: '5', deployments: releases.sort(byDeploymentId) }, release };
 }
 
-function readPublic(bucket: string, key: string, region: string, file: string): PublicObject | undefined {
+export function readPublic(bucket: string, key: string, region: string, file: string): PublicObject | undefined {
   const result = run(
     'aws',
     [
@@ -162,7 +162,7 @@ function readPublic(bucket: string, key: string, region: string, file: string): 
   return { value: parseJson(readFileSync(file), key), etag: stringField(response.ETag, `${key} ETag`) };
 }
 
-function writePublic(
+export function writePublic(
   bucket: string,
   key: string,
   region: string,

@@ -309,10 +309,21 @@ export async function namesSmoke(args: string[]): Promise<void> {
   // The owner key pays for the smoke transactions; the domain owner key signs the name claim.
   const owner = privateKeyToAccount(env('OWNER_PRIVATE_KEY') as Hex);
   const domainOwner = privateKeyToAccount(env('DOMAIN_OWNER_PRIVATE_KEY') as Hex);
-  requireValue(
-    domainOwner.address.toLowerCase() === accounts.domainOwner.toLowerCase(),
-    'DOMAIN_OWNER_PRIVATE_KEY is not the accounts domain owner',
-  );
+  // The domain owner of adopted accounts can be a key that never leaves its signer, so the environment holds no key
+  // for it, and DOMAIN_OWNER_KEYSTORE falls back to the name owner's. Without the key the smoke cannot register its
+  // test name, and every later step needs that name: it records the whole names smoke as skipped.
+  if (domainOwner.address.toLowerCase() !== accounts.domainOwner.toLowerCase()) {
+    requireValue(!state.name, 'the smoke already started with another domain owner key; start from an empty OUT_DIR');
+    log('names smoke skipped: the environment holds no key of the accounts domain owner', {
+      domainOwner: accounts.domainOwner,
+      key: domainOwner.address,
+    });
+    const skipped = { status: 'skipped', reason: 'no-domain-owner-key' };
+    const evidence = { ...refs, names: skipped, fundedDeposit: skipped };
+    write(path.join(out, 'smoke-evidence.json'), evidence);
+    console.log(JSON.stringify(evidence, null, 2));
+    return;
+  }
   const ownerWallet = createWalletClient({ account: owner, chain, transport });
   const node = deploymentAztecNode(env('AZTEC_NODE_URL'));
   const abis = {
