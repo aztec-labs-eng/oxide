@@ -1,9 +1,5 @@
-import { BlockNumber } from '@aztec-labs/foundation/branded-types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
-import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
-import { type LogResult, type Tag, queryAllPublicLogsByTags } from '@aztec-labs/stdlib/logs';
-import type { Tx } from '@aztec-labs/stdlib/tx';
 
 import { SIPAAbi } from '@oxide/l1-contracts/abis/SIPA.js';
 import { SIPAFactoryAbi } from '@oxide/l1-contracts/abis/SIPAFactory.js';
@@ -16,13 +12,7 @@ import {
   decodeSipaSweepOperation,
   decodeSubsidizedDeployAndSweep,
 } from '@oxide/l1-contracts/sipa_sweep_operation.js';
-import {
-  type BroadcastL1Operation,
-  L1OperationConditionKind,
-  extractL1Operations,
-  l1OperationEventSelector,
-  l1OperationLogTag,
-} from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { type BroadcastL1Operation, L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import {
   type Address,
@@ -34,9 +24,18 @@ import {
   zeroAddress,
 } from 'viem';
 
-import { type NodesByLabel, type ObserverNode, readBlock } from './aztec_node.js';
+import type { NodesByLabel } from './aztec_node.js';
+import {
+  type BroadcastTarget,
+  type OperationExtractor,
+  broadcastTargets,
+  extractBroadcastOperations,
+  labelsOf,
+  pruneProcessedTxs,
+  scanBroadcasts,
+} from './broadcast_scan.js';
 import { type CheckResult, type LabelFailure, labelFailure } from './checks.js';
-import type { DeploymentManifest } from './deployment_manifest.js';
+import type { Deployment, DeploymentManifest } from './deployment_manifest.js';
 import { type ReadResult, multicallInChunks } from './multicall.js';
 import type { SipaSweepRow, SipaSweepState, SipaSweepStatus, SipaSweepStore } from './sipa_sweep_store.js';
 
@@ -57,8 +56,6 @@ export interface SipaSweepStats {
 
 export type SipaSweepStatsByLabel = Map<string, SipaSweepStats>;
 
-export type OperationExtractor = (tx: Tx, broadcaster: AztecAddress) => Promise<BroadcastL1Operation[]>;
-
 interface EntryRef {
   label: string;
   sipaFactory: Address;
@@ -67,18 +64,9 @@ interface EntryRef {
   chainId: bigint;
 }
 
-interface BroadcastTarget {
-  broadcaster: AztecAddress;
-  node: ObserverNode;
-  entries: EntryRef[];
-}
-
 interface Scan {
   client: PublicClient;
-  target: BroadcastTarget;
-  tag: Tag;
-  extract: OperationExtractor;
-  proven: number;
+  target: BroadcastTarget<EntryRef>;
 }
 
 interface Broadcast {
@@ -104,13 +92,17 @@ export async function updateSipaSweeps(args: {
   extractOperations?: OperationExtractor;
 }): Promise<CheckResult<SipaSweepStatsByLabel>> {
   const state = await args.store.load();
-  const tag = await l1OperationLogTag();
   const extract = args.extractOperations ?? extractBroadcastOperations;
-  const targets = broadcastTargets(args.manifest, args.nodes);
+  const targets = broadcastTargets(args.manifest, args.nodes, entryRefOf);
   const failures: LabelFailure[] = [];
   for (const target of targets) {
+    const scan = { client: args.client, target };
     try {
-      await discoverSweeps({ client: args.client, target, tag, extract }, state);
+      await scanBroadcasts(target, state, {
+        extract,
+        visit: ({ operation, l2TxHash, broadcastAt }) =>
+          recordOperation({ scan, l2TxHash, firstSeen: broadcastAt }, operation, state),
+      });
     } catch (error) {
       failures.push(...labelsOf([target]).map(label => labelFailure(label, error)));
     }
@@ -123,93 +115,18 @@ export async function updateSipaSweeps(args: {
   return { value: summarize(state, labelsOf(targets), args), failures };
 }
 
-function labelsOf(targets: BroadcastTarget[]): string[] {
-  return [...new Set(targets.flatMap(target => target.entries.map(entry => entry.label)))];
-}
-
-async function extractBroadcastOperations(tx: Tx, broadcaster: AztecAddress): Promise<BroadcastL1Operation[]> {
-  return extractL1Operations(tx, await l1OperationEventSelector(), broadcaster);
-}
-
-function broadcastTargets(manifest: DeploymentManifest, nodes: NodesByLabel): BroadcastTarget[] {
-  const targets: BroadcastTarget[] = [];
-  for (const deployment of manifest.deployments) {
-    const node = nodes.get(deployment.label);
-    if (deployment.l2Broadcaster === undefined) {
-      log.info(`entry ${deployment.label} has no l2Broadcaster; the SIPA sweep check skips it`);
-      continue;
-    }
-    if (deployment.sipaFactory === undefined) {
-      log.info(`entry ${deployment.label} has no sipaFactory; the SIPA sweep check skips it`);
-      continue;
-    }
-    if (node === undefined) {
-      continue;
-    }
-    const broadcaster = AztecAddress.fromStringUnsafe(deployment.l2Broadcaster);
-    const entry = {
-      label: deployment.label,
-      sipaFactory: deployment.sipaFactory,
-      depositSubsidy: deployment.depositSubsidy,
-      rollupVersion: BigInt(deployment.rollupVersion),
-      chainId: BigInt(deployment.chainId),
-    };
-    const target = targets.find(candidate => candidate.broadcaster.equals(broadcaster));
-    if (target === undefined) {
-      targets.push({ broadcaster, node, entries: [entry] });
-    } else {
-      target.entries.push(entry);
-    }
+function entryRefOf(deployment: Deployment): EntryRef | undefined {
+  if (deployment.sipaFactory === undefined) {
+    log.info(`entry ${deployment.label} has no sipaFactory; the SIPA sweep check skips it`);
+    return undefined;
   }
-  return targets;
-}
-
-async function discoverSweeps(base: Omit<Scan, 'proven'>, state: SipaSweepState): Promise<void> {
-  const { node, broadcaster } = base.target;
-  const key = broadcaster.toString();
-  const [head, proven] = (await Promise.all([readBlock(node, 'proposed'), readBlock(node, 'proven')])).map(
-    block => block.blockNumber,
-  );
-  const scan: Scan = { ...base, proven };
-  const fromBlock = (state.cursorByBroadcaster[key] ?? Math.min(proven, head)) + 1;
-  if (head >= fromBlock) {
-    const [logs] = await queryAllPublicLogsByTags(node, {
-      contractAddress: broadcaster,
-      tags: [scan.tag],
-      fromBlock: BlockNumber(fromBlock),
-      toBlock: BlockNumber(head + 1),
-    });
-    for (const entry of logs) {
-      await recordBroadcast(scan, entry, state);
-    }
-  }
-  state.cursorByBroadcaster[key] = Math.min(proven, head);
-}
-
-async function recordBroadcast(scan: Scan, entry: LogResult, state: SipaSweepState): Promise<void> {
-  const l2TxHash = entry.txHash.toString();
-  if (state.processedTxs[l2TxHash] !== undefined) {
-    return;
-  }
-  const { broadcaster, node } = scan.target;
-  const tx = await node.getTxByHash(entry.txHash);
-  if (tx === undefined && entry.blockNumber > scan.proven) {
-    log.info(`broadcast tx ${l2TxHash} is not available yet; the next run reads it again`);
-    return;
-  }
-  if (tx === undefined) {
-    log.warn('broadcast tx no longer held by the node; its sweep payload is unrecoverable', {
-      event: 'l1_operation_tx_unavailable',
-      l2TxHash,
-      l2BlockNumber: entry.blockNumber,
-    });
-  } else {
-    const broadcast = { scan, l2TxHash, firstSeen: Number(entry.blockTimestamp) };
-    for (const operation of await scan.extract(tx, broadcaster)) {
-      await recordOperation(broadcast, operation, state);
-    }
-  }
-  state.processedTxs[l2TxHash] = entry.blockNumber;
+  return {
+    label: deployment.label,
+    sipaFactory: deployment.sipaFactory,
+    depositSubsidy: deployment.depositSubsidy,
+    rollupVersion: BigInt(deployment.rollupVersion),
+    chainId: BigInt(deployment.chainId),
+  };
 }
 
 async function recordOperation(
@@ -384,19 +301,6 @@ function addRow(state: SipaSweepState, row: SipaSweepRow): void {
 
 function rowKey(row: SipaSweepRow): string {
   return `${row.sipa}:${row.token}`.toLowerCase();
-}
-
-function pruneProcessedTxs(state: SipaSweepState): void {
-  const cursors = Object.values(state.cursorByBroadcaster);
-  if (cursors.length === 0) {
-    return;
-  }
-  const floor = Math.min(...cursors);
-  for (const [l2TxHash, blockNumber] of Object.entries(state.processedTxs)) {
-    if (blockNumber <= floor) {
-      delete state.processedTxs[l2TxHash];
-    }
-  }
 }
 
 async function settleRows(args: {
