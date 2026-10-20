@@ -84,6 +84,9 @@ export type DeploymentType = (typeof deploymentTypes)[number];
 const zeroAddress = `0x${'0'.repeat(40)}`;
 // The warning an app entry carries while its funded-deposit smoke step has not run, because no relayer served it.
 export const skippedDepositWarning = 'funded-deposit-smoke-skipped';
+// The warning an app entry carries while its names smoke did not run, because the environment holds no key of the
+// accounts' domain owner, so the smoke could not register its test name.
+export const skippedNamesWarning = 'names-smoke-skipped';
 
 // The fields of one bridge of a deployment: its Portal, its token and the periphery bound to that Portal.
 export type BridgeFields = {
@@ -925,9 +928,21 @@ export function depositStatus(smoke: Json): DepositStatus {
   return status;
 }
 
+// Whether the whole names smoke was skipped: the environment held no key of the accounts' domain owner, so the
+// smoke registered no test name, and it has no CCIP proof and no funded deposit either.
+export function namesSkipped(smoke: Json): boolean {
+  if (smoke.names === undefined) return false;
+  const names = record(smoke.names, 'names exercise');
+  requireValue(names.status === 'skipped', 'names status must be skipped');
+  stringField(names.reason, 'skipped names reason');
+  return true;
+}
+
 // The warnings an entry carries for its smoke evidence.
 export function smokeWarnings(smoke: Json | undefined): string[] {
-  return smoke && depositStatus(smoke) === 'skipped' ? [skippedDepositWarning] : [];
+  if (!smoke) return [];
+  if (namesSkipped(smoke)) return [skippedNamesWarning];
+  return depositStatus(smoke) === 'skipped' ? [skippedDepositWarning] : [];
 }
 
 // Whether an app entry needs fresh smoke evidence: it has none yet, a deposit-path unit moved since it ran, or its
@@ -938,7 +953,8 @@ export function smokeRequired(store: Store, records: Records, serving: ServingRe
   const current = readCurrent(store, entryUnit, records.request.deploymentId);
   if (!current?.record.smoke) return true;
   const smoke = record(current.record.smoke, 'entry smoke');
-  if (depositStatus(smoke) === 'skipped' && serving) return true;
+  // A relayer cannot help a skipped names smoke; it runs again when a deposit-path unit moves.
+  if (depositStatus(smoke) === 'skipped' && serving && !namesSkipped(smoke)) return true;
   return smokeRoles.some(role => {
     const ref = records.request[role];
     return !ref || !sameRef(smoke[role] as CatalogRef | undefined, ref);
@@ -972,6 +988,10 @@ export async function verifySmokeEvidence(records: Records, evidence: Json, rpc:
   const { bridge, seed } = smokeBridge(records);
   for (const role of smokeRoles)
     requireValue(sameRef(evidence[role] as CatalogRef, records.request[role]!), `smoke evidence is for another ${role} revision`);
+  if (namesSkipped(evidence)) {
+    requireValue(depositStatus(evidence) === 'skipped', 'a skipped names smoke cannot have funded a deposit');
+    return;
+  }
   const client = createPublicClient({ transport: http(rpc) });
   const registration = record(evidence.registration, 'smoke registration');
   const name = stringField(registration.name, 'smoke name');
@@ -1089,6 +1109,8 @@ async function liveFull(records: Records, rpc: string, smoke: Json | undefined, 
   }
   if (!smoke) return;
   warnings.push(...smokeWarnings(smoke));
+  // A skipped names smoke has no CCIP request to send again.
+  if (namesSkipped(smoke)) return;
   const ccip = record(smoke.ccip, 'smoke CCIP request');
   const response = await fetch(stringField(ccip.url, 'CCIP URL'), { signal: AbortSignal.timeout(30_000) });
   requireValue(response.ok, `resolver gateway returned HTTP ${response.status}`);

@@ -141,6 +141,8 @@ label, and in the environment `releases.json` under its deployment ID.
 An app published before any relayer serves its Portal carries the warning
 `funded-deposit-smoke-skipped` in its catalog record. Steps 5 and 6 clear it.
 
+An app whose environment holds no key of the accounts' domain owner, for example a domain owner in KMS, carries the warning `names-smoke-skipped` instead. The smoke could not register its test name, so it checked no registration, CCIP proof or funded deposit. A relayer does not clear it; the smoke runs again when a deposit-path unit moves.
+
 ## 5. Deploy a relayer
 
 Skip this when a relayer already serves the deployment's L2. Relayers re-read

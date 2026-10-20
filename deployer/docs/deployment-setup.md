@@ -196,11 +196,32 @@ An environment can already have accounts contracts that an earlier pipeline depl
 }
 ```
 
-The accounts stage then deploys nothing. Etherplan verifies each contract at its address against this build, without the metadata tail of the build that deployed it, and the code hashes pin the exact code. The accounts receipt records the seed. The NameRegistry owner must be the environment's `NAME_OWNER`, and its domain owner must be the environment's `DOMAIN_OWNER`. Before the run, import the two keys into `NAME_OWNER_KEYSTORE` and `DOMAIN_OWNER_KEYSTORE`, and set the two addresses.
+The accounts stage then deploys nothing. Etherplan verifies each contract at its address against this build, without the metadata tail of the build that deployed it, and the code hashes pin the exact code. The accounts receipt records the seed. The NameRegistry owner must be the environment's `NAME_OWNER`, and its domain owner must be the environment's `DOMAIN_OWNER`. Before the run, import the keys as the end of this step shows.
 
 The first name-core on these accounts takes over the NameRegistry from the `legacyNameCore` contracts. From then on, the earlier pipeline's controller cannot register names or write user records.
 
 The records of existing users name the earlier pipeline's resolver operator. To serve them, set `RESOLVER_OPERATOR` to that operator's address and import its key into `RESOLVER_OPERATOR_KEYSTORE`. The resolver operator then replaces the entry under that address, so existing users and new users resolve through the new gateway and forwarding table. The resolver operator writes its entry whatever the entry holds, so two resolver operator IDs with the same operator address overwrite each other's entry. A user whose record names another operator does not resolve until that operator's entry changes.
+
+Import the earlier pipeline's keys with `import_legacy_keys`, after the seed is merged and before the run:
+
+```sh
+export TARGET_ENVIRONMENT=<environment> ETH_RPC_URL=<l1-rpc>
+corepack yarn deploy import_legacy_keys <environment> acc-<tag> --source-profile <earlier-aws-profile> \
+  --name-owner <earlier-owner-secret> --resolver-operator <earlier-operator-secret> [--domain-owner <earlier-secret>]
+```
+
+The command reads each raw key from the earlier account, and checks it against the adopted contracts: the name owner must be the NameRegistry `owner()`, the domain owner its `domainOwner()`, and the resolver operator must have an entry in the AccountMetadataRegistry. It sets `DOMAIN_OWNER` to the NameRegistry's domain owner in every case. Give `--domain-owner` only when the earlier account holds that key; a domain owner key in KMS cannot leave it. Without the key, the environment cannot sign name claims, so the names smoke of the deployment is skipped and its entry carries the warning `names-smoke-skipped`. The command shows what it would write; run it again with `--write` to write it. When the environment already holds another value, it stops; `--rotate` replaces the value after it backs it up to `oxide/<environment>/backup/legacy-key-import-<time>`.
+
+### List the earlier Portals for clients
+
+Clients move users from the earlier pipeline's Portals only when the app release list names those Portals. Before the first deployment of the environment, list them as one earlier release:
+
+```sh
+TARGET_ENVIRONMENT=<environment> corepack yarn deploy backfill_legacy_release <major> "$RELEASE_BUCKET" <environment> \
+  https://<earlier-manifest-domain>/<earlier-manifest>.json <label> <label>...
+```
+
+The command reads the schema 4 entries with the given labels, and shows the `apps/releases.json` that lists them as the release `v<major>.0.0` of the deployment `dep-legacy`. Each entry becomes one bridge: the fields that every entry shares go on the deployment, and the other fields go on its bridge, with the earlier label as `legacyLabel`. Run it again with `--write` to publish the list. It stops when the list already has a release, or when the catalog has a deployment with the same ID; give another ID with `--deployment-id`. The first deployment then publishes as `v<major>.0.1`, and every later publish keeps the earlier release. Relayers do not read the app release list, so they do not serve the earlier Portals.
 
 ## 8. Merge to main
 

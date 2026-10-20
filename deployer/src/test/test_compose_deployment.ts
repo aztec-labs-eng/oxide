@@ -7,14 +7,17 @@ import {
   buildEntry,
   depositStatus,
   entryPlanSha256,
+  namesSkipped,
   parseRequest,
   planEntry,
   publishEntry,
   resolveRecords,
   skippedDepositWarning,
+  skippedNamesWarning,
   smokeRequired,
   smokeWarnings,
   upgradeEntry,
+  verifySmokeEvidence,
 } from '../composer/compose_deployment.js';
 import { forwardingTableUnit } from '../forwarding_table/forwarding_table.js';
 import { unitDirectory } from '../lib/unit_record.js';
@@ -607,6 +610,31 @@ test('a skipped deposit is reused until a relayer serves it, then a pass publish
   assert.deepEqual(second.record.entry.warnings, []);
   assert.deepEqual(second.record.smoke, passed);
   assert.equal(smokeRequired(f.store, records), false);
+});
+
+test('a names smoke skipped without the domain owner key warns until a deposit-path unit moves', async () => {
+  const f = fixture();
+  const records = resolveRecords(f.request, f.store);
+  const reason = { status: 'skipped', reason: 'no-domain-owner-key' };
+  const skipped = { ...smokeEvidence(f, 'skipped'), names: reason, fundedDeposit: reason };
+  assert.equal(namesSkipped(skipped), true);
+  assert.equal(namesSkipped(smokeEvidence(f, 'passed')), false);
+  assert.deepEqual(smokeWarnings(skipped), [skippedNamesWarning]);
+  assert.throws(() => namesSkipped({ ...skipped, names: { status: 'passed' } }), /names status must be skipped/);
+  assert.throws(() => namesSkipped({ ...skipped, names: { status: 'skipped' } }), /skipped names reason/);
+  // The evidence is checked against the units only; it has no name, proof or deposit to check on chain.
+  await verifySmokeEvidence(records, skipped, 'http://unused.invalid');
+  await assert.rejects(
+    verifySmokeEvidence(records, { ...skipped, fundedDeposit: { status: 'passed' } }, 'http://unused.invalid'),
+    /cannot have funded a deposit/,
+  );
+
+  const warned = { ...live, warnings: [skippedNamesWarning] };
+  const first = publishEntry(f.store, planEntry(f.store, records, buildEntry(records, warned, meta), skipped));
+  assert.deepEqual(first.record.entry.warnings, [skippedNamesWarning]);
+  // A serving relayer cannot help it, so the skip is reused until a deposit-path unit moves.
+  assert.equal(smokeRequired(f.store, records), false);
+  assert.equal(smokeRequired(f.store, records, { ref: f.bridgeRef, inSnapshot: false }), false);
 });
 
 test('a bridge periphery revision composes with the same fleet, host, channel and name units', () => {

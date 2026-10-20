@@ -32,6 +32,7 @@ import { currentFeatureRefs, publishFeature } from './feature/feature_record.js'
 import { prepareFeatureInputs } from './feature/prepare_feature_inputs.js';
 import { composeDeployment } from './composer/compose_deployment.js';
 import { publishDeploymentManifest } from './composer/publish_deployment_manifest.js';
+import { backfillLegacyRelease } from './composer/backfill_legacy_release.js';
 import { checkContractConstants } from './contracts/check_contract_constants.js';
 import { generateL1Abis } from './contracts/generate_l1_abis.js';
 import { setupL1Dependencies } from './contracts/setup_l1_dependencies.js';
@@ -49,6 +50,7 @@ import { buildL1ResolverContracts } from './resolver/build_l1_resolver_contracts
 import { buildL1StealthDepositContracts } from './resolver/build_l1_stealth_deposit_contracts.js';
 import { checkResolverBootstrap } from './resolver/check_resolver_bootstrap.js';
 import { prepareAccounts, publishAccounts } from './names/accounts.js';
+import { importLegacyKeys } from './names/import_legacy_keys.js';
 import {
   namesPlanInputs,
   publishNamesPlan,
@@ -123,6 +125,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   check_operator_runtime: checkOperatorRuntimeCommand,
   compose_deployment: composeDeployment,
   publish_deployment_manifest: publishDeploymentManifest,
+  backfill_legacy_release: backfillLegacyRelease,
   bridge_current: writeBridgeCurrent,
   bridge_factory_current: writeBridgeFactoryCurrent,
   write_resolver_db_url: writeResolverDbUrl,
@@ -145,6 +148,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   publish_names_plan: publishNamesPlan,
   prepare_accounts: prepareAccounts,
   publish_accounts: publishAccounts,
+  import_legacy_keys: importLegacyKeys,
   prepare_name_core: prepareNameCore,
   publish_name_core: publishNameCore,
   current_bridge_refs: currentBridgeRefs,

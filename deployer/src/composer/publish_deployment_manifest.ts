@@ -123,6 +123,11 @@ export function upsertRelease(
     return { ...withoutWarnings(stored), label };
   });
   const index = releases.findIndex(release => release.deploymentId === entry.deploymentId);
+  // A backfilled release lists an earlier pipeline's Portals; a deployment with its ID would replace them.
+  requireValue(
+    index === -1 || (releases[index] as Record<string, unknown>).legacySource === undefined,
+    `${entry.deploymentId} is a backfilled earlier release; give the deployment another ID`,
+  );
   let label: string;
   if (index !== -1) label = releases[index]!.label;
   else if (!latest) label = `v${majorVersion}.0.0`;
@@ -134,7 +139,7 @@ export function upsertRelease(
   return { releases: { schemaVersion: '5', deployments: releases.sort(byDeploymentId) }, release };
 }
 
-function readPublic(bucket: string, key: string, region: string, file: string): PublicObject | undefined {
+export function readPublic(bucket: string, key: string, region: string, file: string): PublicObject | undefined {
   const result = run(
     'aws',
     [
@@ -162,7 +167,7 @@ function readPublic(bucket: string, key: string, region: string, file: string): 
   return { value: parseJson(readFileSync(file), key), etag: stringField(response.ETag, `${key} ETag`) };
 }
 
-function writePublic(
+export function writePublic(
   bucket: string,
   key: string,
   region: string,

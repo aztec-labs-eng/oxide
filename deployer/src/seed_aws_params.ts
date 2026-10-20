@@ -32,7 +32,8 @@ import {
 } from './lib/aws_param_helpers.js';
 
 const usage =
-  'usage: seed_aws_params ENVIRONMENT [--unit UNIT_ID [--kind fleet|operator|relayer]] [--vars-only|--secrets-only] [--rotate NAME]...';
+  'usage: seed_aws_params ENVIRONMENT [--unit UNIT_ID [--kind fleet|operator|relayer]] [--vars-only|--secrets-only] ' +
+  '[--only NAME[,NAME]...] [--rotate NAME]...';
 
 export async function seedAwsParams(args: string[]): Promise<void> {
   args = [...args];
@@ -41,6 +42,8 @@ export async function seedAwsParams(args: string[]): Promise<void> {
   let kindArg: string | undefined;
   let section: Section | undefined;
   const rotated = new Set<Entry>();
+  // With --only, the seeder visits only the named inputs, so a caller that writes some values creates no others.
+  let only: Set<Entry> | undefined;
   while (args.length) {
     if (args[0] === '--vars-only' || args[0] === '--secrets-only') {
       const next = args.shift() === '--vars-only' ? 'vars' : 'secrets';
@@ -52,6 +55,7 @@ export async function seedAwsParams(args: string[]): Promise<void> {
     if (flag === '--unit' && value && !unitId) unitId = checkUnitId(value);
     else if (flag === '--kind' && value && !kindArg) kindArg = value;
     else if (flag === '--rotate' && value) rotated.add(entryFor(value));
+    else if (flag === '--only' && value && !only) only = new Set(value.split(',').map(name => entryFor(name)));
     else throw new Error(usage);
   }
   if (!environmentInput || environmentInput.startsWith('--') || (kindArg && !unitId)) throw new Error(usage);
@@ -64,8 +68,12 @@ export async function seedAwsParams(args: string[]): Promise<void> {
       !entry.ref &&
       !entry.managedBy &&
       (unitId ? entry.scope === 'unit' && entry.unit === unit : entry.scope === 'environment') &&
-      (!section || entry.section === section),
+      (!section || entry.section === section) &&
+      (!only || only.has(entry)),
   );
+  for (const entry of only ?? []) {
+    if (!selected.includes(entry)) throw new Error(`${entry.name} cannot be seeded here`);
+  }
   for (const entry of rotated) {
     if (!selected.includes(entry)) throw new Error(`${entry.name} cannot be rotated here`);
   }
