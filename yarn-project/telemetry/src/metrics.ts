@@ -638,6 +638,48 @@ export const L1_OBSERVER_SIPA_SWEEP_UNSWEPT_OLDEST_AGE = defineMetric({
   optionalAttributes: [],
 });
 
+export const L1_OBSERVER_L1_BASE_FEE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.l1.base_fee_gwei',
+  description: 'Base fee per gas of the latest L1 block.',
+  unit: '{gwei}',
+  valueType: 'double',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_L1_PRIORITY_FEE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.l1.priority_fee_gwei',
+  description: 'Max priority fee per gas that the L1 RPC estimates.',
+  unit: '{gwei}',
+  valueType: 'double',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_L2_MIN_FEE_PER_MANA = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.l2.min_fee_per_mana',
+  description:
+    'Highest current or predicted min fee per mana of the rollup of a manifest entry, in fee juice base units.',
+  unit: '{fee_juice_base_unit}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_CLAIM_FPC_FEE_HEADROOM = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.claim_fpc.fee_headroom',
+  description:
+    'ClaimFPC max fee per gas divided by the padded highest L2 or DA min fee of the rollup of a manifest entry.',
+  unit: '1',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
 export const L1_OBSERVER_CHECK_FAILED = defineMetric({
   kind: 'counter',
   name: 'oxide.l1_observer.check.failed',
@@ -718,6 +760,10 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_SIPA_SWEEP_DUST,
   L1_OBSERVER_SIPA_SWEEP_STRANDED,
   L1_OBSERVER_SIPA_SWEEP_UNSWEPT_OLDEST_AGE,
+  L1_OBSERVER_L1_BASE_FEE,
+  L1_OBSERVER_L1_PRIORITY_FEE,
+  L1_OBSERVER_L2_MIN_FEE_PER_MANA,
+  L1_OBSERVER_CLAIM_FPC_FEE_HEADROOM,
   L1_OBSERVER_CHECK_FAILED,
   TELEMETRY_E2E_VERIFICATION,
 ] as const;
