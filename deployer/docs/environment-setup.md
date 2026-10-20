@@ -50,6 +50,7 @@ environment's facts from this file.
   },
   "ciAllowedRefs": ["refs/heads/main"],           // optional: refs CI may deploy from
   "allowUnprofitableRelayer": false,              // optional: test environments only
+  "allowAccountsAdoption": false,                 // optional: an accounts seed may adopt existing contracts
   "teeFleet": {                                   // optional: the fleets' host shape
     "instanceType": "m6i.xlarge",                 // default m6i.xlarge
     "hosts": 1,                                   // default 1

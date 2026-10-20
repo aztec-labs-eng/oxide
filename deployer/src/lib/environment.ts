@@ -38,6 +38,9 @@ export type DeployEnvironment = {
   chain: ChainIdentity;
   // Relayers may execute operations that pay less than their gas cost. Only test environments set it.
   allowUnprofitableRelayer: boolean;
+  // An accounts seed may adopt contracts that an earlier pipeline deployed. Only environments that have such contracts
+  // set it.
+  allowAccountsAdoption: boolean;
   teeFleet: TeeFleetShape;
 };
 
@@ -112,8 +115,16 @@ export function deployEnvironment(name: unknown = process.env.TARGET_ENVIRONMENT
     catalogPrefix: stringField(facts.catalogPrefix, `${environment} catalog prefix`, /^[A-Za-z0-9/._-]+\/$/),
     chain: environmentChain(environment),
     allowUnprofitableRelayer: optionalBoolean(facts.allowUnprofitableRelayer, `${environment} allowUnprofitableRelayer`),
+    allowAccountsAdoption: accountsAdoptionAllowed(environment),
     teeFleet: parseTeeFleet(facts.teeFleet, `${environment} teeFleet`),
   };
+}
+
+// Whether an accounts seed of the environment may adopt existing contracts. It reads only the profile, so the names
+// stages can check it without the AWS settings that deployEnvironment checks.
+export function accountsAdoptionAllowed(name: unknown): boolean {
+  const environment = stringField(name, 'environment', environmentName);
+  return optionalBoolean(environmentFacts(environment).allowAccountsAdoption, `${environment} allowAccountsAdoption`);
 }
 
 // Minimums match the releases root's validations; an unknown field is refused rather than silently defaulted.

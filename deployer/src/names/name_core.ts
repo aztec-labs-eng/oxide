@@ -410,13 +410,27 @@ function rowsEthp(rows: Record<string, TableRow>): string {
 
 // The registry values that a first revision of a name-core ID repoints from. A new name-core ID on existing accounts
 // takes over the NameRegistry from the name-core it points at now. That name-core must be on the same accounts and
-// its receipt must record those contracts; any other value changed outside the deployer.
+// its receipt must record those contracts, or adopted accounts must name them as the earlier pipeline's; any other
+// value changed outside the deployer.
 export function handoverCalls(store: Store, accounts: AccountsReceipt, rpc: string): Json {
   const registry = accounts.contracts.nameRegistry;
-  const controller = cast(rpc, registry, 'registrationController()(address)').toLowerCase();
-  const resolver = cast(rpc, registry, 'resolver()(address)').toLowerCase();
+  return handoverFrom(
+    store,
+    accounts,
+    cast(rpc, registry, 'registrationController()(address)').toLowerCase(),
+    cast(rpc, registry, 'resolver()(address)').toLowerCase(),
+  );
+}
+
+// The handover calls for the controller and resolver the NameRegistry points at now.
+export function handoverFrom(store: Store, accounts: AccountsReceipt, controller: string, resolver: string): Json {
   const zero = `0x${'0'.repeat(40)}`;
   if (controller === zero && resolver === zero) return {};
+  const legacy = accounts.adopted?.legacyNameCore;
+  if (legacy?.registrationController === controller && legacy.resolver === resolver) {
+    console.error(`Taking over the NameRegistry from the earlier pipeline that ${accounts.id} adopted`);
+    return { setRegistrationController: controller, setResolver: resolver };
+  }
   const ids = [
     ...new Set(
       store

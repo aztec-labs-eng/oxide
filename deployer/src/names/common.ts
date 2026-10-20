@@ -6,7 +6,11 @@ import { address, bytes32, output, parseJson, record, requireValue, root, string
 import { catalogPath, publishCatalogFile } from '../lib/s3_catalog_store.js';
 import { type UnitKind, parseUnitId } from '../lib/unit_id.js';
 import { unitDirectory } from '../lib/unit_record.js';
-import { type AccountFactoryPins, requirePlanMatchesPins } from '../resolver/account_factory_pins.js';
+import {
+  type AccountFactoryPins,
+  type AdoptedAccountFactory,
+  requirePlanMatchesPins,
+} from '../resolver/account_factory_pins.js';
 
 type Json = Record<string, unknown>;
 
@@ -181,7 +185,11 @@ export function reviewNamesPlan(args: string[]): void {
     'usage: review_names_plan {accounts|name-core|forwarding-table} PLAN_JSON [ACCOUNT_FACTORY_PINS_JSON]',
   );
   const plan = readJson(file, 'Etherplan plan');
-  if (pinsFile) requirePlanMatchesPins(plan, readJson(pinsFile, 'account factory pins') as AccountFactoryPins);
+  if (pinsFile)
+    requirePlanMatchesPins(
+      plan,
+      readJson(pinsFile, 'account factory pins') as AccountFactoryPins | AdoptedAccountFactory,
+    );
   const resources = planResources(file);
   requirePermanentContracts(project as NameProject, resources);
   const blocked = resources.filter(value => ['conflict', 'unverified'].includes(String(value.action)));

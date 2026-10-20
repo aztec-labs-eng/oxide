@@ -173,7 +173,35 @@ cp example.json ftb-<tag>.json
 Accounts and the resolver operator need no seed. Their owner is the
 environment's name owner.
 
-## 7. Merge to main
+## 7. Adopt existing accounts contracts (optional)
+
+An environment can already have accounts contracts that an earlier pipeline deployed: a NameRegistry, an AccountMetadataRegistry and an account factory. Registered names and user records live in them, so a new accounts ID can adopt them in place of deploying new ones.
+
+1. Set `"allowAccountsAdoption": true` in the environment profile. Without it, the accounts stage refuses an accounts seed.
+2. Write `environments/deployments/seeds/<environment>/accounts/acc-<tag>.json`:
+
+```json
+{
+  "adopt": {
+    "source": "<where the contracts come from>",
+    "domainOwner": "0x…",                         // the NameRegistry's current domain owner
+    "nameRegistry": { "address": "0x…", "codeHash": "0x…" },
+    "accountMetadataRegistry": { "address": "0x…", "codeHash": "0x…" },
+    "accountFactory": { "address": "0x…", "codeHash": "0x…" },
+    "accountImplementationCodeHash": "0x…",       // the code of the factory's implementation
+    "legacyNameCore": {                           // what the NameRegistry points at now
+      "registrationController": "0x…",
+      "resolver": "0x…"
+    }
+  }
+}
+```
+
+The accounts stage then deploys nothing. Etherplan verifies each contract at its address against this build, without the metadata tail of the build that deployed it, and the code hashes pin the exact code. The accounts receipt records the seed. The NameRegistry owner must be the environment's `NAME_OWNER`, so import its key into `NAME_OWNER_KEYSTORE` first.
+
+The first name-core on these accounts takes over the NameRegistry from the `legacyNameCore` contracts. From then on, the earlier pipeline's controller cannot register names or write user records.
+
+## 8. Merge to main
 
 ```text
 environments/deployments/seeds/<environment>/bridge-factories/bfc-<name>.json   a new bridge factory only
@@ -181,11 +209,12 @@ environments/deployments/seeds/<environment>/bridges/brg-<tag>.json             
 environments/deployments/seeds/<environment>/bridges/brg-<row>-<tag>.json            oxide-app, one for each row
 environments/deployments/seeds/<environment>/name-cores/nc-<tag>.json                oxide-app only
 environments/deployments/seeds/<environment>/forwarding-tables/ftb-<tag>.json        oxide-app only
+environments/deployments/seeds/<environment>/accounts/acc-<tag>.json                 adopted accounts only
 ```
 
 Open a pull request with the seeds and merge it. Runs only deploy from the refs in the profile's `ciAllowedRefs`, which default to `main`.
 
-## 8. Check before the first run
+## 9. Check before the first run
 
 Check the Aztec node serves the bridge's L2:
 

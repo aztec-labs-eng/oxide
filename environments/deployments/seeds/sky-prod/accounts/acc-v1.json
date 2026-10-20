@@ -1,0 +1,23 @@
+{
+  "adopt": {
+    "source": "prod.v4.json deployments v6 and v6-sky, deployed from a534df2ff35b22d11bf38ed06c0c22ed6b3a2cd9",
+    "domainOwner": "0x768001056e4d89fd45bf74df3d91809f9beb1ee1",
+    "nameRegistry": {
+      "address": "0xa9863b8f573d62377d987ccb9af6e0000f99d14a",
+      "codeHash": "0xdf8da4e169878f394f518e1bab8a2eb495eb6b263a33bc78d4d685d0b3745dfe"
+    },
+    "accountMetadataRegistry": {
+      "address": "0xda79bae4485c40291363d885aae5b543d2d0efa9",
+      "codeHash": "0x4a934e36d794d24951d93aa0700f4d50a071d1abb8e6ca4d0aae53294cf7000c"
+    },
+    "accountFactory": {
+      "address": "0x187d19eccbf2909ad3d71b798a8704d950b9c3ee",
+      "codeHash": "0x98ca98291846c98d9ce9944c760d1a0310165671ab85fe5a674d0d135ac73c24"
+    },
+    "accountImplementationCodeHash": "0xa034e533225d962a793b333b33910693378bf30ebde36000139c069205482fd5",
+    "legacyNameCore": {
+      "registrationController": "0x10eb6fecd2dce6da55d25c355374c970d5d11e23",
+      "resolver": "0x3e9bcf7cca4b94885abeb9bbf0005aa99dc6307f"
+    }
+  }
+}
