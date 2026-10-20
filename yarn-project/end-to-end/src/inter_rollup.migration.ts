@@ -456,7 +456,7 @@ describe.each(SOURCES)('migration from $id', source => {
    * Checks that the sweep rewrote the user's name record on the destination, and consumes the NamePortal message on L2.
    */
   async function checkNameRecord(migration: NameMigration, user: AztecAddress) {
-    const { owner, nameHash, namePortal, controller, destinationRegistry, record, metadata } = migration;
+    const { bootstrap, owner, nameHash, namePortal, controller, destinationRegistry, record, metadata } = migration;
     expect(await getUserRecord(publicClient, destinationRegistry, owner)).toEqual(record);
     expect(await readMetadataStateHash(publicClient, controller, owner)).toBe(keccak256(metadata));
     const notifications = await names!.nameNotifications(migration);
@@ -466,7 +466,7 @@ describe.each(SOURCES)('migration from $id', source => {
     expect(args.l2Recipient).toBe(names!.notification.address.toString());
     expect(args.rollupVersion).toBe(BigInt(dest.context.deployL1ContractsValues.rollupVersion));
     await dest.makeInboxMessageConsumable(Fr.fromString(args.key!));
-    const contentHash = nameNotificationContentHash(owner, nameHash);
+    const contentHash = nameNotificationContentHash(bootstrap.address, nameHash);
     await names!.notification.methods
       .consume(contentHash, EthAddress.fromString(namePortal), args.index!)
       .send({ from: user });

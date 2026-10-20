@@ -112,10 +112,7 @@ contract MetadataUpdateTest is RegistrationTestBase {
     (bytes32 actor, uint256 version, bytes32 content, bytes32 secretHash) = inbox.calls(0);
     assertEq(actor, intent.namePortalRecipient);
     assertEq(version, intent.rollupVersion);
-    assertEq(
-      content,
-      Hash.sha256ToField(abi.encodeWithSignature("name_ownership_verified(address,bytes32)", defaultOwner, NAME_HASH))
-    );
+    assertEq(content, Hash.sha256ToField(abi.encodePacked(bootstrap, NAME_HASH)));
     assertEq(secretHash, OxideConstants.PORTAL_CONSTANT_SECRET_HASH);
     assertEq(abi.encode(destination.getUserRecord(defaultOwner)), intent.metadata);
   }

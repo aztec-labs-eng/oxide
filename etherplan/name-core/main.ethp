@@ -205,14 +205,15 @@ resource "contract" "namePortal" {
   source = "src/periphery/NamePortal.sol"
   name = "NamePortal"
   salt = derive
-  args = [contracts.nameRegistry.address, externals.aztecRegistry.address]
-  after = [contracts.nameRegistry, externals.aztecRegistry]
+  args = [contracts.nameRegistry.address, externals.aztecRegistry.address, contracts.accountFactory.address]
+  after = [contracts.nameRegistry, externals.aztecRegistry, contracts.accountFactory]
 }
 
 resource "check" "namePortalState" {
   target = contracts.namePortal
   NAME_REGISTRY = contracts.nameRegistry.address
   AZTEC_REGISTRY = externals.aztecRegistry.address
+  ACCOUNT_FACTORY = contracts.accountFactory.address
 }
 
 resource "contract" "registrationController" {

@@ -583,6 +583,11 @@ export async function publishNameCore(args: string[]): Promise<void> {
   linked(cast(rpc, registry, 'registrationController()(address)'), controller, 'NameRegistry controller');
   linked(cast(rpc, registry, 'resolver()(address)'), contracts.resolver, 'NameRegistry resolver');
   linked(cast(rpc, controller, 'NAME_PORTAL()(address)'), contracts.namePortal, 'NamePortal');
+  linked(
+    cast(rpc, contracts.namePortal, 'ACCOUNT_FACTORY()(address)'),
+    resolved.accounts.contracts.accountFactory,
+    'NamePortal account factory',
+  );
   linked(cast(rpc, controller, 'SIPA_FACTORY()(address)'), contracts.sipaFactory, 'controller factory');
   linked(cast(rpc, contracts.userOpSIPA, 'ENTRY_POINT()(address)'), contracts.entryPoint, 'UserOpSIPA EntryPoint');
   linked(cast(rpc, controller, 'FEE_TOKEN()(address)'), seed.seed.feeTokenAddress, 'controller fee token');

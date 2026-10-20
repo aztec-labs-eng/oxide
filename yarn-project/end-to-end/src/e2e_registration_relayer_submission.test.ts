@@ -159,6 +159,7 @@ describe('e2e_registration_relayer_submission', () => {
       publicClient,
       nameRegistry,
       deployL1ContractsValues.l1ContractAddresses.registryAddress.toString() as Address,
+      accountFactory,
     );
     registrationController = await deployRegistrationController(
       l1Client,

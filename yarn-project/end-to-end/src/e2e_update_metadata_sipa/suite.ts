@@ -386,7 +386,7 @@ export function describeMetadataMigration(
         expect(notified.args.l2Recipient).toBe(notification.address.toString());
         expect(notified.args.rollupVersion).toBe(rollupVersion);
         await setup.makeInboxMessageConsumable(Fr.fromString(deposit.args.key!), Fr.fromString(notified.args.key!));
-        const contentHash = nameNotificationContentHash(owner, nameHash);
+        const contentHash = nameNotificationContentHash(fixture.bootstrap.address, nameHash);
         const consume = () =>
           notification.methods.consume(contentHash, EthAddress.fromString(namePortal), notified.args.index!);
         logger.info('Consuming the name notification');

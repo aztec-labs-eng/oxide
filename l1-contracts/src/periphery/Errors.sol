@@ -115,6 +115,8 @@ library Errors {
   error NamePortal__ZeroAztecRegistry();
   error NamePortal__ZeroRecipient();
   error NamePortal__NameNotFound(address user);
+  error NamePortal__ZeroAccountFactory();
+  error NamePortal__NotFactoryAccount(address user);
 
   error SIPA__EmptyBalance();
   error SIPA__RollupVersionMismatch();
