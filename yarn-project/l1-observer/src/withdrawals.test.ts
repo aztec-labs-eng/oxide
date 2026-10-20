@@ -90,6 +90,61 @@ describe('readUnclaimedWithdrawals', () => {
     ]);
   });
 
+  it('still publishes unclaimed and unproven when no L1 proof covers a stuck burn', async () => {
+    const stuck = await initiation({ withdrawalCount: 1, age: 20_000, block: 50 });
+    const unproven = await initiation({ withdrawalCount: 1, age: 3_000, block: PROVEN_TIP + 5 });
+    const node = fakeNode([stuck.log, unproven.log]);
+    const client = fakeClient({ spent: [], proofs: [] });
+
+    const { value: result, failures } = await read({ node, client });
+
+    expect(result.get('v1')).toEqual({
+      unclaimed: { count: 1, oldestAgeSeconds: 20_000 },
+      claimableUnclaimed: undefined,
+      unproven: { count: 1, oldestAgeSeconds: 3_000 },
+    });
+    expect(failures.map(failure => failure.label)).toEqual(['v1']);
+  });
+
+  it('fails only the claimable value when the proof is above the L1 RPC head', async () => {
+    const stuck = await initiation({ withdrawalCount: 1, age: 20_000, block: 50 });
+    const node = fakeNode([stuck.log], { publishedAt: { 50: 1_000n } });
+    const client = fakeClient({
+      spent: [],
+      l1Head: 1_100n,
+      proofs: [{ l1Block: 1_200n, checkpoint: 50n, timestamp: NOW - 9_000 }],
+    });
+
+    const { value: result, failures } = await read({ node, client });
+
+    expect(result.get('v1')!.unclaimed).toEqual({ count: 1, oldestAgeSeconds: 20_000 });
+    expect(result.get('v1')!.claimableUnclaimed).toBeUndefined();
+    expect(client.logQueries).toEqual([{ fromBlock: 1_000n, toBlock: 1_100n }]);
+    expect(failures).toHaveLength(1);
+  });
+
+  it('does not search for proofs when no unspent proven burn is older than the threshold', async () => {
+    const young = await initiation({ withdrawalCount: 2, age: 600, block: 90 });
+    const node = fakeNode([young.log]);
+    const client = fakeClient({ spent: [] });
+
+    const { value: result, failures } = await read({ node, client });
+
+    expect(result.get('v1')).toEqual({ unclaimed: NONE, claimableUnclaimed: NONE, unproven: NONE });
+    expect(client.logQueries).toEqual([]);
+    expect(failures).toEqual([]);
+  });
+
+  it('scans up to the proven tip when the node reads it above the checkpointed tip', async () => {
+    const stuck = await initiation({ withdrawalCount: 1, age: 9_000, block: CHECKPOINTED_TIP + 5 });
+    const node = fakeNode([stuck.log], { provenTip: CHECKPOINTED_TIP + 10 });
+
+    const { value: result } = await read({ node, client: fakeClient({ spent: [] }) });
+
+    expect(result.get('v1')!.unclaimed).toEqual({ count: 1, oldestAgeSeconds: 9_000 });
+    expect(node.queries).toEqual([{ fromBlock: 1, toBlock: CHECKPOINTED_TIP + 11, tag: await tagOf(l2Token) }]);
+  });
+
   it('does not age or count a spent withdrawal as claimable', async () => {
     const spent = await initiation({ withdrawalCount: 1, age: 20_000, block: 50 });
     const node = fakeNode([spent.log]);
@@ -175,9 +230,12 @@ type FakeLog = { logData: Fr[]; blockNumber: number; blockTimestamp: bigint; txH
 
 type FakeCheckpoint = { number: number; startBlock: number; blockCount: number };
 
-function fakeNode(logs: FakeLog[], args: { freeze?: FakeCheckpoint; publishedAt?: Record<number, bigint> } = {}) {
+function fakeNode(
+  logs: FakeLog[],
+  args: { freeze?: FakeCheckpoint; publishedAt?: Record<number, bigint>; provenTip?: number } = {},
+) {
   const queries: { fromBlock: number; toBlock: number; tag: Fr }[] = [];
-  const tips: Record<string, number> = { proven: PROVEN_TIP, checkpointed: CHECKPOINTED_TIP };
+  const tips: Record<string, number> = { proven: args.provenTip ?? PROVEN_TIP, checkpointed: CHECKPOINTED_TIP };
   const node = {
     queries,
     getBlockData: (block: string | number) =>
@@ -207,7 +265,7 @@ type FakeProof = { l1Block: bigint; checkpoint: bigint; timestamp: number };
 
 type ContractCall = { address: Address; functionName: string; args?: unknown[] };
 
-function fakeClient(args: { spent: Hex[]; frozenAtCheckpoint?: number; proofs?: FakeProof[] }) {
+function fakeClient(args: { spent: Hex[]; frozenAtCheckpoint?: number; proofs?: FakeProof[]; l1Head?: bigint }) {
   const spentReads: number[] = [];
   const logQueries: { fromBlock: bigint; toBlock: bigint }[] = [];
   const proofs = args.proofs ?? [{ l1Block: 1_000n, checkpoint: 1_000n, timestamp: NOW }];
@@ -233,7 +291,7 @@ function fakeClient(args: { spent: Hex[]; frozenAtCheckpoint?: number; proofs?: 
       }
       return Promise.resolve(call.contracts.map(contract => ({ status: 'success', result: readOne(contract) })));
     },
-    getBlockNumber: () => Promise.resolve(L1_HEAD),
+    getBlockNumber: () => Promise.resolve(args.l1Head ?? L1_HEAD),
     getLogs: (query: { address: Address; fromBlock: bigint; toBlock: bigint }) => {
       expect(query.address).toBe(ROLLUP);
       logQueries.push({ fromBlock: query.fromBlock, toBlock: query.toBlock });

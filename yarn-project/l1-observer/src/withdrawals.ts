@@ -14,7 +14,7 @@ import type { Address, Hex, PublicClient } from 'viem';
 
 import { type NodesByLabel, type ObserverNode, readBlock } from './aztec_node.js';
 import { readClaimableUnclaimed } from './checkpoint_proofs.js';
-import { type CheckResult, settleLabels } from './checks.js';
+import { type CheckResult, type LabelFailure, labelFailure, settleLabels } from './checks.js';
 import type { Deployment, DeploymentManifest } from './deployment_manifest.js';
 import { multicallInChunks, resultOf } from './multicall.js';
 
@@ -32,7 +32,7 @@ export interface WithdrawalBacklog {
 
 export interface UnclaimedWithdrawals {
   unclaimed: WithdrawalBacklog;
-  claimableUnclaimed: WithdrawalBacklog;
+  claimableUnclaimed?: WithdrawalBacklog;
   unproven: WithdrawalBacklog;
 }
 
@@ -42,6 +42,7 @@ interface EntryTarget {
   client: PublicClient;
   node: ObserverNode;
   deployment: Deployment;
+  failures: LabelFailure[];
 }
 
 interface ScanRange {
@@ -56,20 +57,21 @@ interface InitiatedWithdrawal {
   ageSeconds: number;
 }
 
-export function readUnclaimedWithdrawals(args: {
+export async function readUnclaimedWithdrawals(args: {
   client: PublicClient;
   manifest: DeploymentManifest;
   nodes: NodesByLabel;
   config: WithdrawalCheckConfig;
   nowSeconds: number;
 }): Promise<CheckResult<UnclaimedWithdrawalsByLabel>> {
+  const failures: LabelFailure[] = [];
   const byLabel = new Map<string, Deployment[]>();
   for (const deployment of args.manifest.deployments) {
     if (args.nodes.has(deployment.label)) {
       byLabel.set(deployment.label, [...(byLabel.get(deployment.label) ?? []), deployment]);
     }
   }
-  return settleLabels(
+  const result = await settleLabels(
     [...byLabel].map(([label, deployments]) => ({
       labels: [label],
       run: async () =>
@@ -77,7 +79,7 @@ export function readUnclaimedWithdrawals(args: {
           await Promise.all(
             deployments.map(deployment =>
               readEntry(
-                { client: args.client, node: args.nodes.get(label)!, deployment },
+                { client: args.client, node: args.nodes.get(label)!, deployment, failures },
                 args.config,
                 args.nowSeconds,
               ),
@@ -86,6 +88,7 @@ export function readUnclaimedWithdrawals(args: {
         ),
     })),
   );
+  return { value: result.value, failures: [...result.failures, ...failures] };
 }
 
 function combine(entries: UnclaimedWithdrawals[]): UnclaimedWithdrawals {
@@ -93,9 +96,10 @@ function combine(entries: UnclaimedWithdrawals[]): UnclaimedWithdrawals {
     count: entries.reduce((total, entry) => total + pick(entry).count, 0),
     oldestAgeSeconds: entries.reduce((oldest, entry) => Math.max(oldest, pick(entry).oldestAgeSeconds), 0),
   });
+  const claimable = entries.map(entry => entry.claimableUnclaimed);
   return {
     unclaimed: sum(entry => entry.unclaimed),
-    claimableUnclaimed: sum(entry => entry.claimableUnclaimed),
+    claimableUnclaimed: claimable.includes(undefined) ? undefined : sum(entry => entry.claimableUnclaimed!),
     unproven: sum(entry => entry.unproven),
   };
 }
@@ -105,7 +109,7 @@ async function readEntry(
   config: WithdrawalCheckConfig,
   nowSeconds: number,
 ): Promise<UnclaimedWithdrawals> {
-  const { client, node, deployment } = target;
+  const { node, deployment } = target;
   const range = await readScanRange(target);
   const logs = await readInitiationLogs(node, AztecAddress.fromStringUnsafe(deployment.l2Token), {
     fromBlock: Math.max(range.provenEnd - config.lookbackBlocks + 1, 1),
@@ -113,19 +117,31 @@ async function readEntry(
   });
   const initiated = logs.flatMap(entry => toInitiatedWithdrawals(entry, nowSeconds));
   const proven = initiated.filter(withdrawal => withdrawal.blockNumber <= range.provenEnd);
-  const spent = await readSpent(client, deployment, proven);
-  const unspent = proven.filter((_, index) => !spent[index]);
+  const spent = await readSpent(target.client, deployment, proven);
+  const stuck = proven.filter((withdrawal, index) => !spent[index] && withdrawal.ageSeconds > config.stuckAfterSeconds);
   return {
-    unclaimed: backlog(unspent.map(withdrawal => withdrawal.ageSeconds).filter(age => age > config.stuckAfterSeconds)),
-    claimableUnclaimed: await readClaimableUnclaimed(
-      { client, node, rollup: range.rollup, nowSeconds },
-      unspent.map(withdrawal => withdrawal.blockNumber),
-      config.stuckAfterSeconds,
-    ),
+    unclaimed: backlog(stuck.map(withdrawal => withdrawal.ageSeconds)),
+    claimableUnclaimed: await readClaimable(target, { rollup: range.rollup, stuck, config, nowSeconds }),
     unproven: backlog(
       initiated.filter(withdrawal => withdrawal.blockNumber > range.provenEnd).map(withdrawal => withdrawal.ageSeconds),
     ),
   };
+}
+
+async function readClaimable(
+  target: EntryTarget,
+  args: { rollup: Address; stuck: InitiatedWithdrawal[]; config: WithdrawalCheckConfig; nowSeconds: number },
+): Promise<WithdrawalBacklog | undefined> {
+  try {
+    return await readClaimableUnclaimed(
+      { client: target.client, node: target.node, rollup: args.rollup, nowSeconds: args.nowSeconds },
+      args.stuck.map(withdrawal => withdrawal.blockNumber),
+      args.config.stuckAfterSeconds,
+    );
+  } catch (error) {
+    target.failures.push(labelFailure(target.deployment.label, error));
+    return undefined;
+  }
 }
 
 function backlog(ages: number[]): WithdrawalBacklog {
@@ -148,11 +164,8 @@ async function readScanRange(target: EntryTarget): Promise<ScanRange> {
   ]);
   const [frozen, freezeCheckpoint, rollup] = portal.map(resultOf) as [boolean, bigint, Address];
   const cap = frozen ? await readFreezeLastBlock(target, freezeCheckpoint) : Infinity;
-  return {
-    provenEnd: Math.min(proven.blockNumber, cap),
-    scanEnd: Math.min(checkpointed.blockNumber, cap),
-    rollup,
-  };
+  const provenEnd = Math.min(proven.blockNumber, cap);
+  return { provenEnd, scanEnd: Math.max(Math.min(checkpointed.blockNumber, cap), provenEnd), rollup };
 }
 
 async function readFreezeLastBlock(target: EntryTarget, checkpoint: bigint): Promise<number> {

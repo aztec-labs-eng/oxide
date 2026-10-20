@@ -283,8 +283,11 @@ function recordWithdrawalMetrics(meter: Meter, l2: L2Checks): void {
   ] as const;
   for (const [label, withdrawals] of l2.withdrawals.value ?? []) {
     for (const [key, count, oldestAge] of gauges) {
-      meter.createGauge(count).record(withdrawals[key].count, labelAttributes(label));
-      meter.createGauge(oldestAge).record(withdrawals[key].oldestAgeSeconds, labelAttributes(label));
+      const value = withdrawals[key];
+      if (value !== undefined) {
+        meter.createGauge(count).record(value.count, labelAttributes(label));
+        meter.createGauge(oldestAge).record(value.oldestAgeSeconds, labelAttributes(label));
+      }
     }
   }
 }

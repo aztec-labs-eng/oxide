@@ -272,7 +272,7 @@ resource "aws_cloudwatch_metric_alarm" "check_failed" {
 
 resource "aws_cloudwatch_metric_alarm" "withdrawals_unclaimed" {
   alarm_name        = "oxide-l1-observer-withdrawals-unclaimed-${var.deployment_env_name}"
-  alarm_description = "A proven withdrawal is not paid on L1. First check: is the fisherman deferring withdrawal_finalization for gas_price_above_max or unprofitable? If yes, the cause is L1 gas."
+  alarm_description = "A deployment in this environment has a proven L2 burn whose withdrawal is not claimed on L1 after the observer's stuck threshold (OXIDE_L1_OBSERVER_WITHDRAWAL_STUCK_AFTER_SECONDS, 2 hours by default), for 15 minutes. A user's funds are burned on L2 and not paid on L1. On a frozen portal, only burns at or before the freeze checkpoint count, because the portal still pays them. First check the relayers that serve the label: the observer dashboard shows the count, the volume and the oldest age per label. Then check the withdrawal subsidy balance and the L1 gas price, and finalize the withdrawal by hand with the ops script if no relayer picks it up. Is the fisherman deferring withdrawal_finalization for gas_price_above_max or unprofitable? If yes, the cause is L1 gas."
 
   comparison_operator = "GreaterThanThreshold"
   threshold           = 0
