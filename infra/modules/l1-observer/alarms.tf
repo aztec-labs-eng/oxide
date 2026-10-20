@@ -383,19 +383,17 @@ resource "aws_cloudwatch_metric_alarm" "claim_fpc_fee_headroom" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "escrow_unexplained" {
-  for_each = { above = ["MAX", "GreaterThanThreshold"], below = ["MIN", "LessThanThreshold"] }
-
-  alarm_name        = "oxide-l1-observer-escrow-unexplained-${each.key}-${var.deployment_env_name}"
+  alarm_name        = "oxide-l1-observer-escrow-unexplained-${var.deployment_env_name}"
   alarm_description = "Funds left the portal outside a known operation. Treat this as a possible exploit: check the portal's L1 transactions in the window."
 
-  comparison_operator = each.value[1]
+  comparison_operator = "LessThanThreshold"
   threshold           = 0
   evaluation_periods  = 1
   treat_missing_data  = "ignore"
 
   metric_query {
     id          = "unexplained"
-    expression  = "SELECT ${each.value[0]}(\"oxide.l1_observer.portal.escrow_unexplained\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_balance}) ${local.observer_where}"
+    expression  = "SELECT MIN(\"oxide.l1_observer.portal.escrow_unexplained\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_balance}) ${local.observer_where}"
     period      = 300
     return_data = true
   }
