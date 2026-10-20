@@ -219,7 +219,17 @@ exporters:
              oxide.relayer.outcome, oxide.relayer.defer_reason]
         metric_name_selectors: ["^oxide\\.relayer\\.l1_operation\\.count$"]
       - dimensions:
+          - [service.name, deployment.environment.name, service.version,
+             oxide.relayer.outcome, oxide.relayer.operation_kind]
+          - [service.name, deployment.environment.name, service.version,
+             oxide.relayer.outcome, oxide.relayer.defer_reason, oxide.relayer.operation_kind]
+        metric_name_selectors: ["^oxide\\.relayer\\.l1_operation\\.count$"]
+      - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.relayer.skip_reason]
+        metric_name_selectors: ["^oxide\\.relayer\\.l1_operation\\.skipped$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, service.version,
+             oxide.relayer.skip_reason, oxide.relayer.operation_kind]
         metric_name_selectors: ["^oxide\\.relayer\\.l1_operation\\.skipped$"]
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.relayer.subsystem]

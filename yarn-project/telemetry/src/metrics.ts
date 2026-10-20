@@ -6,6 +6,7 @@ import {
   L1_OBSERVER_DEPLOYMENT_LABEL,
   L1_OBSERVER_TOKEN_SYMBOL,
   RELAYER_DEFER_REASON,
+  RELAYER_OPERATION_KIND,
   RELAYER_OUTCOME,
   RELAYER_SKIP_REASON,
   RELAYER_STREAM,
@@ -135,20 +136,20 @@ export const TEE_REGISTRAR_HOSTS_WITHOUT_ROUTABLE_IDENTITY = defineMetric({
 export const RELAYER_L1_OPERATION_COUNT = defineMetric({
   kind: 'counter',
   name: 'oxide.relayer.l1_operation.count',
-  description: 'L1 operation work item checks, by outcome.',
+  description: 'L1 operation work item checks, by outcome and operation kind.',
   unit: '{operation}',
   valueType: 'int',
-  requiredAttributes: [RELAYER_OUTCOME] as const,
+  requiredAttributes: [RELAYER_OUTCOME, RELAYER_OPERATION_KIND] as const,
   optionalAttributes: [RELAYER_DEFER_REASON] as const,
 });
 
 export const RELAYER_L1_OPERATION_SKIPPED = defineMetric({
   kind: 'counter',
   name: 'oxide.relayer.l1_operation.skipped',
-  description: 'L1 operations found on L2 that the relayer did not store, by reason.',
+  description: 'L1 operations found on L2 that the relayer did not store, by reason and operation kind.',
   unit: '{operation}',
   valueType: 'int',
-  requiredAttributes: [RELAYER_SKIP_REASON] as const,
+  requiredAttributes: [RELAYER_SKIP_REASON, RELAYER_OPERATION_KIND] as const,
   optionalAttributes: [],
 });
 

@@ -332,7 +332,7 @@ describe('L1OperationSyncer', () => {
         info.mock.calls.filter(call => (call[1] as { event?: string })?.event === 'l1_operation_discovered'),
       ).toHaveLength(0);
       await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1 });
-      expect(outcome).toHaveBeenCalledWith('waiting');
+      expect(outcome).toHaveBeenCalledWith('waiting', 'withdrawal_finalization');
     });
   });
 
@@ -385,7 +385,7 @@ describe('L1OperationSyncer', () => {
       const syncer = buildSyncer(store, fakeNode(10, 4, opts), { telemetry });
       await syncer.runOnce();
       await syncer.runOnce();
-      expect(skipped.mock.calls).toEqual([[reason]]);
+      expect(skipped.mock.calls).toEqual([[reason, 'other']]);
     });
   });
 
@@ -401,7 +401,10 @@ describe('L1OperationSyncer', () => {
       await syncer.runOnce();
       Object.assign(node, fakeNode(10, 6, { payoutToken, broadcastBlock: 8 }));
       await syncer.runOnce();
-      expect(skipped.mock.calls).toEqual([['payout_token'], ['payout_token']]);
+      expect(skipped.mock.calls).toEqual([
+        ['payout_token', 'other'],
+        ['payout_token', 'other'],
+      ]);
     });
   });
 
@@ -418,7 +421,7 @@ describe('L1OperationSyncer', () => {
       Object.assign(node, fakeNode(10, 6, { payoutToken, broadcastBlock: 8 }));
       await syncer.runOnce();
       await syncer.runOnce();
-      expect(skipped.mock.calls).toEqual([['payout_token']]);
+      expect(skipped.mock.calls).toEqual([['payout_token', 'other']]);
     });
   });
 
