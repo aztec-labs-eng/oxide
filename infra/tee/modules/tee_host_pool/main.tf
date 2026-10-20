@@ -1,5 +1,7 @@
 locals {
-  pool_name = "${var.name}-${var.release.id}"
+  pool_name                 = "${var.name}-${var.release.id}"
+  admission_timeout_seconds = 3600
+  missing_host_period       = 300
   bootstrap = {
     schemaVersion    = 3
     environment      = var.environment
@@ -106,7 +108,7 @@ resource "aws_autoscaling_group" "host" {
   initial_lifecycle_hook {
     name                 = "tee-admission"
     lifecycle_transition = "autoscaling:EC2_INSTANCE_LAUNCHING"
-    heartbeat_timeout    = 3600
+    heartbeat_timeout    = local.admission_timeout_seconds
     default_result       = "ABANDON"
   }
 
@@ -142,14 +144,14 @@ resource "aws_autoscaling_group" "host" {
 resource "aws_cloudwatch_metric_alarm" "missing_host" {
   alarm_name          = "${local.pool_name}-no-inservice-host"
   comparison_operator = "LessThanThreshold"
-  evaluation_periods  = 2
+  evaluation_periods  = local.admission_timeout_seconds / local.missing_host_period + 1
   metric_name         = "GroupInServiceInstances"
   namespace           = "AWS/AutoScaling"
-  period              = 60
-  statistic           = "Minimum"
+  period              = local.missing_host_period
+  statistic           = "Maximum"
   threshold           = var.desired_capacity
   treat_missing_data  = "breaching"
-  alarm_description   = "ASG has fewer InService hosts than requested; registry admission is a separate gate."
+  alarm_description   = "ASG had fewer InService hosts than requested for longer than the admission hook timeout."
   dimensions          = { AutoScalingGroupName = aws_autoscaling_group.host.name }
   alarm_actions       = [var.alarm_topic_arn]
   ok_actions          = [var.alarm_topic_arn]
