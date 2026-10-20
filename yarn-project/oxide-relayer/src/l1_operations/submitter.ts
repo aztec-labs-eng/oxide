@@ -2,6 +2,7 @@ import type { EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { type Logger, createLogger } from '@aztec-labs/foundation/log';
 import { DateProvider } from '@aztec-labs/foundation/timer';
 
+import { classifyL1Operation } from '@oxide/l1-contracts';
 import {
   type ExecuteGasCostArgs,
   GAS_COST_ARGS_CALLDATA_GAS,
@@ -321,7 +322,7 @@ export class L1OperationSubmitter {
     await this.deps.store.setL1OperationStatus(operation.operationId, 'blocked');
     this.deferrals.forget(operation.operationId);
     summary.blocked++;
-    this.deps.telemetry?.l1OperationOutcome('blocked');
+    this.deps.telemetry?.l1OperationOutcome('blocked', classifyL1Operation(operation));
     this.log.warn('L1 operation blocked by sanctions screening', {
       event: 'l1_operation_blocked',
       listed: listed.map(address => address.toString().toLowerCase()),
@@ -361,7 +362,7 @@ export class L1OperationSubmitter {
       ...operationLogFields(operation),
     });
     summary.submitted++;
-    this.deps.telemetry?.l1OperationOutcome('submitted');
+    this.deps.telemetry?.l1OperationOutcome('submitted', classifyL1Operation(operation));
 
     const pendingMarker = Symbol('pending');
     let pending = false;
@@ -396,7 +397,7 @@ export class L1OperationSubmitter {
         ...operationLogFields(operation),
       });
       // No receipt, so there is no gas to record here.
-      this.deps.telemetry?.l1OperationOutcome('failed');
+      this.deps.telemetry?.l1OperationOutcome('failed', classifyL1Operation(operation));
       this.retryNextBatch = true;
       await this.#defer(operation, undefined, summary, { cause: 'tx_unsuccessful', countDeferred: false });
       return;
@@ -411,7 +412,7 @@ export class L1OperationSubmitter {
         ...operationLogFields(operation),
       });
       this.deps.telemetry?.gasSpentWei('l1_operation', receipt.gasUsed * receipt.effectiveGasPrice);
-      this.deps.telemetry?.l1OperationOutcome('failed');
+      this.deps.telemetry?.l1OperationOutcome('failed', classifyL1Operation(operation));
       await this.#defer(operation, undefined, summary, { cause: 'tx_reverted', countDeferred: false });
       return;
     }
@@ -419,7 +420,7 @@ export class L1OperationSubmitter {
     await this.deps.store.setL1OperationStatus(operation.operationId, 'executed');
     this.deferrals.forget(operation.operationId);
     summary.confirmed++;
-    this.deps.telemetry?.l1OperationOutcome('confirmed');
+    this.deps.telemetry?.l1OperationOutcome('confirmed', classifyL1Operation(operation));
     this.deps.telemetry?.gasSpentWei('l1_operation', receipt.gasUsed * receipt.effectiveGasPrice);
     this.log.info('L1 operation executed on L1', {
       event: 'l1_operation_executed',
@@ -548,7 +549,11 @@ export class L1OperationSubmitter {
     summary.deferred++;
     // A terminal-failure retry (countDeferred: false) is already counted as 'failed'; only count genuine defers.
     if (opts.countDeferred !== false) {
-      this.deps.telemetry?.l1OperationOutcome('deferred', opts.deferReason ?? reason ?? 'other');
+      this.deps.telemetry?.l1OperationOutcome(
+        'deferred',
+        classifyL1Operation(operation),
+        opts.deferReason ?? reason ?? 'other',
+      );
     }
     const changed = this.deferrals.changed(operation.operationId, opts.cause);
     if (changed) {
@@ -574,7 +579,7 @@ export class L1OperationSubmitter {
     await this.deps.store.setL1OperationStatus(operation.operationId, 'dropped');
     this.deferrals.forget(operation.operationId);
     summary.dropped++;
-    this.deps.telemetry?.l1OperationOutcome('dropped');
+    this.deps.telemetry?.l1OperationOutcome('dropped', classifyL1Operation(operation));
     this.log.warn(message, { event: 'l1_operation_dropped', ...fields, ...operationLogFields(operation) });
   }
 

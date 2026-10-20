@@ -212,14 +212,20 @@ exporters:
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.relayer.outcome]
         metric_name_selectors: ["^oxide\\.relayer\\.l1_operation\\.count$"]
-      # The defer-reason set emits only for deferred datapoints; other outcomes lack the attribute and
-      # awsemf skips the set for them.
+      # The defer-reason sets emit only for deferred datapoints; other outcomes lack the attribute and
+      # awsemf skips the sets for them.
       - dimensions:
           - [service.name, deployment.environment.name, service.version,
              oxide.relayer.outcome, oxide.relayer.defer_reason]
+          - [service.name, deployment.environment.name, service.version,
+             oxide.relayer.outcome, oxide.relayer.operation_kind]
+          - [service.name, deployment.environment.name, service.version,
+             oxide.relayer.outcome, oxide.relayer.defer_reason, oxide.relayer.operation_kind]
         metric_name_selectors: ["^oxide\\.relayer\\.l1_operation\\.count$"]
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.relayer.skip_reason]
+          - [service.name, deployment.environment.name, service.version,
+             oxide.relayer.skip_reason, oxide.relayer.operation_kind]
         metric_name_selectors: ["^oxide\\.relayer\\.l1_operation\\.skipped$"]
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.relayer.subsystem]

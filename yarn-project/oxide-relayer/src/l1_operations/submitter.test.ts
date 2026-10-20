@@ -2,7 +2,7 @@ import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { TimeoutError } from '@aztec-labs/foundation/error';
 import { type DateProvider, TestDateProvider } from '@aztec-labs/foundation/timer';
 
-import { OperationExecutorAbi } from '@oxide/l1-contracts';
+import { OperationExecutorAbi, buildSipaSweepOperation } from '@oxide/l1-contracts';
 import {
   LEGACY_OPERATION_EXECUTOR_ABI,
   type OperationExecutorVersion,
@@ -760,12 +760,35 @@ describe('L1OperationSubmitter', () => {
       await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 0, deferred: 1 });
       expect(simulateBlocks).not.toHaveBeenCalled();
       expect(sendTransaction).not.toHaveBeenCalled();
-      expect(l1OperationOutcome).toHaveBeenCalledWith('deferred', 'gas_price_above_max');
+      expect(l1OperationOutcome).toHaveBeenCalledWith('deferred', 'other', 'gas_price_above_max');
       await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
         status: 'pending',
         attempts: 0,
       });
     });
+  });
+
+  it('records the operation kind with the defer reason', async () => {
+    const sweep = buildSipaSweepOperation({
+      sipa: TARGET.toString(),
+      sweepArgs: { token: PAYOUT_TOKEN.toString(), relayer: EXECUTOR.toString(), intentData: '0x', proofs: '0x' },
+      payoutToken: PAYOUT_TOKEN.toString(),
+      condition: L1OperationCondition.immediate(),
+    });
+    await withStore(
+      async store => {
+        const l1OperationOutcome = jest.fn();
+        const { submitter } = buildSubmitter(store, {
+          feeValues: { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n },
+          maxFeePerGasCap: 13n,
+          telemetry: { l1OperationOutcome } as unknown as RelayerTelemetry,
+        });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1 });
+        expect(l1OperationOutcome).toHaveBeenCalledWith('deferred', 'sweep', 'gas_price_above_max');
+      },
+      { ...OPERATION, ...sweep },
+    );
   });
 
   it('submits when the fee ceiling equals the max fee per gas', async () => {

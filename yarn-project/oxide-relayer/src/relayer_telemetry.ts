@@ -6,6 +6,7 @@ export type RelayerSubsystem = NonNullable<(typeof Attributes.RELAYER_SUBSYSTEM)
 export type RelayerOutcome = NonNullable<(typeof Attributes.RELAYER_OUTCOME)['_value']>;
 export type RelayerDeferReason = NonNullable<(typeof Attributes.RELAYER_DEFER_REASON)['_value']>;
 export type RelayerSkipReason = NonNullable<(typeof Attributes.RELAYER_SKIP_REASON)['_value']>;
+export type RelayerOperationKind = NonNullable<(typeof Attributes.RELAYER_OPERATION_KIND)['_value']>;
 export type RelayerStream = NonNullable<(typeof Attributes.RELAYER_STREAM)['_value']>;
 
 export class RelayerTelemetry {
@@ -41,12 +42,15 @@ export class RelayerTelemetry {
     this.watcherPolls.set(stream, this.clock());
   }
 
-  l1OperationOutcome(outcome: RelayerOutcome, deferReason?: RelayerDeferReason): void {
-    this.l1OperationCount.add(1, outcomeAttributes(outcome, deferReason));
+  l1OperationOutcome(outcome: RelayerOutcome, kind: RelayerOperationKind, deferReason?: RelayerDeferReason): void {
+    this.l1OperationCount.add(1, outcomeAttributes(outcome, kind, deferReason));
   }
 
-  l1OperationSkippedFor(reason: RelayerSkipReason): void {
-    this.l1OperationSkipped.add(1, { [Attributes.RELAYER_SKIP_REASON.name]: reason });
+  l1OperationSkippedFor(reason: RelayerSkipReason, kind: RelayerOperationKind): void {
+    this.l1OperationSkipped.add(1, {
+      [Attributes.RELAYER_SKIP_REASON.name]: reason,
+      [Attributes.RELAYER_OPERATION_KIND.name]: kind,
+    });
   }
 
   gasSpentWei(subsystem: RelayerSubsystem, wei: bigint): void {
@@ -81,9 +85,10 @@ export class RelayerTelemetry {
   }
 }
 
-function outcomeAttributes(outcome: RelayerOutcome, deferReason?: RelayerDeferReason) {
+function outcomeAttributes(outcome: RelayerOutcome, kind: RelayerOperationKind, deferReason?: RelayerDeferReason) {
   return {
     [Attributes.RELAYER_OUTCOME.name]: outcome,
+    [Attributes.RELAYER_OPERATION_KIND.name]: kind,
     ...(deferReason !== undefined ? { [Attributes.RELAYER_DEFER_REASON.name]: deferReason } : {}),
   };
 }

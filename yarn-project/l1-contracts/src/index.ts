@@ -271,6 +271,8 @@ export type {
   SipaSweepTarget,
   SubsidizedDeployAndSweep,
 } from './sipa_sweep_operation.js';
+export { classifyL1Operation } from './l1_operation_kind.js';
+export type { L1OperationKind } from './l1_operation_kind.js';
 export {
   encodeEscrowRecoverERC20,
   encodeEscrowRecoverETH,

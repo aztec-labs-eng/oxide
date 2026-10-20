@@ -113,6 +113,14 @@ export const RELAYER_SKIP_REASON = defineAttribute({
   privacy: 'A fixed reason enum; token addresses and operation identifiers are excluded.',
 });
 
+export const RELAYER_OPERATION_KIND = defineAttribute({
+  name: 'oxide.relayer.operation_kind',
+  description: 'Kind of an L1 operation, derived from its condition and calldata.',
+  valueType: 'string',
+  allowedValues: ['withdrawal_finalization', 'refund', 'metadata_sweep', 'sweep', 'swap', 'bridge', 'other'] as const,
+  privacy: 'A fixed kind enum; addresses, calldata, and operation identifiers are excluded.',
+});
+
 export const RESOLVER_OUTCOME = defineAttribute({
   name: 'oxide.resolver.outcome',
   description: 'Normalized outcome of one CCIP resolve request.',
@@ -190,6 +198,7 @@ export const ATTRIBUTE_DEFINITIONS = [
   RELAYER_DEFER_REASON,
   RELAYER_STREAM,
   RELAYER_SKIP_REASON,
+  RELAYER_OPERATION_KIND,
   RESOLVER_OUTCOME,
   RESOLVER_BROADCAST_OUTCOME,
   RESOLVER_SIPA_STATE,

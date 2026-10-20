@@ -6,8 +6,10 @@ import { type Logger, createLogger } from '@aztec-labs/foundation/log';
 import type { FunctionSelector } from '@aztec-labs/stdlib/abi';
 import type { TxHash } from '@aztec-labs/stdlib/tx';
 
+import { classifyL1Operation } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import {
+  type BroadcastL1Operation,
   L1OperationConditionKind,
   computeL1OperationId,
   extractL1Operations,
@@ -153,7 +155,7 @@ export class L1OperationSyncer {
     const pending: PendingL1Operation[] = [];
     for (const [operationId, operation] of byId) {
       if (!this.deps.payoutTokens.some(token => token.equals(operation.payoutToken))) {
-        if (this.recordSkip(operationId, l2BlockNumber, 'payout_token')) {
+        if (this.recordSkip(operation, operationId, l2BlockNumber, 'payout_token')) {
           this.log.info('Skipping L1 operation that pays out in a token this relayer does not accept', {
             event: 'l1_operation_skipped',
             operationId,
@@ -167,7 +169,7 @@ export class L1OperationSyncer {
         operation.condition.kind === L1OperationConditionKind.Balance &&
         !this.watchesToken(operation.condition.token)
       ) {
-        if (this.recordSkip(operationId, l2BlockNumber, 'unwatched_balance_token')) {
+        if (this.recordSkip(operation, operationId, l2BlockNumber, 'unwatched_balance_token')) {
           this.log.info('Skipping L1 operation that waits on a token this relayer does not watch', {
             event: 'l1_operation_skipped',
             operationId,
@@ -208,18 +210,23 @@ export class L1OperationSyncer {
         l2BlockNumber: l2BlockNumber.toString(),
       });
       if (status === 'waiting') {
-        this.deps.telemetry?.l1OperationOutcome('waiting');
+        this.deps.telemetry?.l1OperationOutcome('waiting', classifyL1Operation(operation));
       }
     }
     return pending.length;
   }
 
   /** Returns true on the first skip. Keeps the latest block, so a re-included tx stays until the cursor passes it. */
-  private recordSkip(operationId: string, l2BlockNumber: bigint, reason: RelayerSkipReason): boolean {
+  private recordSkip(
+    operation: BroadcastL1Operation,
+    operationId: string,
+    l2BlockNumber: bigint,
+    reason: RelayerSkipReason,
+  ): boolean {
     const first = !this.skipped.has(operationId);
     this.skipped.set(operationId, l2BlockNumber);
     if (first) {
-      this.deps.telemetry?.l1OperationSkippedFor(reason);
+      this.deps.telemetry?.l1OperationSkippedFor(reason, classifyL1Operation(operation));
     }
     return first;
   }
