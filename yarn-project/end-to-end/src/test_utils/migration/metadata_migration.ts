@@ -83,17 +83,15 @@ import {
   type Hex,
   type PublicClient,
   bytesToHex,
-  concatHex,
   createPublicClient,
   encodeAbiParameters,
+  encodePacked,
   getAbiItem,
   getAddress,
   getContract,
   http,
   keccak256,
-  parseAbiParameters,
   toBytes,
-  toFunctionSelector,
   zeroHash,
 } from 'viem';
 import { type PrivateKeyAccount, generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
@@ -229,18 +227,9 @@ function encodeDestinationMetadata(schema: MigrationScenario['schema'], record: 
     : encodeUserRecordMetadata(record);
 }
 
-/** The content of the NamePortal message that proves `owner` holds `nameHash`. */
-export function nameNotificationContentHash(owner: Address, nameHash: Hex): Fr {
-  return sha256ToField([
-    Buffer.from(
-      toBytes(
-        concatHex([
-          toFunctionSelector('name_ownership_verified(address,bytes32)'),
-          encodeAbiParameters(parseAbiParameters('address,bytes32'), [owner, nameHash]),
-        ]),
-      ),
-    ),
-  ]);
+/** The content of the NamePortal message that proves the account of `bootstrap` holds `nameHash`. */
+export function nameNotificationContentHash(bootstrap: Address, nameHash: Hex): Fr {
+  return sha256ToField([Buffer.from(toBytes(encodePacked(['address', 'bytes32'], [bootstrap, nameHash])))]);
 }
 
 /** Waits until the relayer stores the operation, in any status. */
@@ -820,7 +809,13 @@ export class MetadataMigrationHarness {
     const { accounts, deployL1ContractsValues } = this.setup.context;
     const { l1Client } = deployL1ContractsValues;
     const { sourceRegistry, sourceRecord, sourceOperator } = sourceLayout;
-    const namePortal = await deployNamePortal(l1Client, this.publicClient, this.nameRegistry, this.aztecRegistry);
+    const namePortal = await deployNamePortal(
+      l1Client,
+      this.publicClient,
+      this.nameRegistry,
+      this.aztecRegistry,
+      this.accountFactory,
+    );
     const { destinationRegistry, controller } = await this.deployMetadataController(
       schema,
       namePortal,

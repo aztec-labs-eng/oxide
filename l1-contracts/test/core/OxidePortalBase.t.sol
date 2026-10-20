@@ -163,7 +163,7 @@ abstract contract OxidePortalBase is Test {
     nameRegistry = new NameRegistry(OWNER, OWNER);
     sipaFactory = new SIPAFactory(OWNER);
     metadataRegistry = new AccountMetadataRegistry(nameRegistry);
-    namePortal = new NamePortal(INameRegistry(address(nameRegistry)), IRegistry(address(registry)));
+    namePortal = new NamePortal(INameRegistry(address(nameRegistry)), IRegistry(address(registry)), accountFactory);
     resolver = new Resolver(nameRegistry, sipaFactory, mockResolverVerifier);
     registrationController = new RegistrationController(
       INameRegistry(address(nameRegistry)),

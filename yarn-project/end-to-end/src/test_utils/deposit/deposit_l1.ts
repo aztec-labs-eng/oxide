@@ -279,7 +279,7 @@ export async function deployIdentityL1(
 ): Promise<DeployedIdentityL1> {
   await deployCanonicalEntryPoint(l1Client, publicClient);
   const accountFactory = await deployOxideAccountFactory(l1Client, publicClient);
-  const namePortal = await deployNamePortal(l1Client, publicClient, l1.nameRegistry, aztecRegistry);
+  const namePortal = await deployNamePortal(l1Client, publicClient, l1.nameRegistry, aztecRegistry, accountFactory);
   const registrationController = await deployRegistrationController(
     l1Client,
     publicClient,

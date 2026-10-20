@@ -90,6 +90,7 @@ describe('e2e_passkey_rotation', () => {
   let owner: Address;
   let accountMetadataRegistry: Address;
   let namePortal: Address;
+  let accountFactory: Address;
   let forwardingTable: Address;
   let userOpImplementation: Address;
   let executor: EthAddress;
@@ -131,11 +132,13 @@ describe('e2e_passkey_rotation', () => {
       nameRegistry,
     }));
     executor = await deployOperationExecutor(l1Client);
+    accountFactory = await deployOxideAccountFactory(l1Client, publicClient);
     namePortal = await deployNamePortal(
       l1Client,
       publicClient,
       nameRegistry,
       l1ContractAddresses.registryAddress.toString() as Address,
+      accountFactory,
     );
 
     accountMetadataRegistry = await publicClient.readContract({
@@ -178,7 +181,6 @@ describe('e2e_passkey_rotation', () => {
   /** Deploys `owner` with passkey A, claims a name and points its record to the first L2 address. */
   async function createAccountWithPasskeyA(): Promise<void> {
     const { l1Client, rollupVersion } = setup.context.deployL1ContractsValues;
-    const accountFactory = await deployOxideAccountFactory(l1Client, publicClient);
     const named = await deployNamedAccount(l1Client, publicClient, {
       contracts: {
         nameRegistry: setup.nameRegistry.toString() as Address,
