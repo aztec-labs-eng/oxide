@@ -198,6 +198,7 @@ test('first fleet uses exact records and only advances current after readiness',
   const releaseVars = JSON.parse(readFileSync(path.join(output, 'releases.tfvars.json'), 'utf8'));
   assert.equal(releaseVars.host_id, hostId);
   assert.equal(releaseVars.expected_account_id, dev.accountId);
+  assert.equal(releaseVars.alarm_topic_arn, env.ALERTS_TOPIC_ARN);
   assert.deepEqual(releaseVars.hosts, { [hostId]: { ref: host, ami_id: 'ami-1234abcd' } });
   // dev has no teeFleet, so the releases root keeps its default host shape.
   for (const name of ['instance_type', 'desired_capacity', 'max_size', 'enclave_cpu_count', 'enclave_memory_mib']) {

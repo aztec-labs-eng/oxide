@@ -114,6 +114,8 @@ async function main(): Promise<void> {
   const telemetryClient = await initTelemetry({
     serviceName: 'oxide-tee-registrar',
     serviceVersion: process.env.OXIDE_FLEET_VERSION,
+    // The fleet ID keeps the series of each fleet apart.
+    resourceAttributes: process.env.OXIDE_FLEET_ID ? { 'oxide.tee.fleet_id': process.env.OXIDE_FLEET_ID } : {},
   });
   const telemetry = new RegistrarTelemetry(telemetryClient);
   const s3 = new S3Client({});

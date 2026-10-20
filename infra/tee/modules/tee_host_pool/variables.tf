@@ -104,3 +104,7 @@ variable "log_forwarder_arn" {
   type        = string
   default     = null
 }
+
+variable "alarm_topic_arn" {
+  type = string
+}

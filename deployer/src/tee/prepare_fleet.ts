@@ -47,6 +47,7 @@ export function prepareFleet(args: string[]): void {
   // Root outputs the TEE roots consume; the workflow loads them from SSM.
   const stateBucket = () => stringField(process.env.TEE_STATE_BUCKET, 'TEE_STATE_BUCKET', bucketPattern);
   const kmsKeyArn = () => stringField(process.env.RELEASES_KMS_KEY_ARN, 'RELEASES_KMS_KEY_ARN', /^arn:aws:kms:/);
+  const alarmTopicArn = () => stringField(process.env.ALERTS_TOPIC_ARN, 'ALERTS_TOPIC_ARN', /^arn:aws:sns:/);
   mkdirSync(output, { recursive: true });
   if (stage === 'releases' && process.env.TEE_OUTPUTS_ONLY !== '1') selection.amiId = resolveAmi(selection);
   writeJson(path.join(output, 'selection.json'), selection);
@@ -81,7 +82,7 @@ export function prepareFleet(args: string[]): void {
       platform_state_bucket: stateBucket(),
       public_zone_id: hostedZoneId,
       domain,
-      alarm_topic_arn: stringField(process.env.ALERTS_TOPIC_ARN, 'ALERTS_TOPIC_ARN', /^arn:aws:sns:/),
+      alarm_topic_arn: alarmTopicArn(),
       release_artifact_kms_key_arns: [kmsKeyArn()],
       registrar_image: records.services.registrar.image,
       router_image: records.services.router.image,
@@ -106,6 +107,7 @@ export function prepareFleet(args: string[]): void {
       catalog_prefix: catalogPrefix(environment),
       platform_state_bucket: stateBucket(),
       artifact_kms_key_arn: kmsKeyArn(),
+      alarm_topic_arn: alarmTopicArn(),
       host_id: records.host.hostReleaseId,
       hosts,
       // The profile's host shape. JSON drops an undefined field, so one the profile omits keeps the root's default.

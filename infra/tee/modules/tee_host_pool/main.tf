@@ -151,4 +151,6 @@ resource "aws_cloudwatch_metric_alarm" "missing_host" {
   treat_missing_data  = "breaching"
   alarm_description   = "ASG has fewer InService hosts than requested; registry admission is a separate gate."
   dimensions          = { AutoScalingGroupName = aws_autoscaling_group.host.name }
+  alarm_actions       = [var.alarm_topic_arn]
+  ok_actions          = [var.alarm_topic_arn]
 }

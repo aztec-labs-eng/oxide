@@ -30,6 +30,13 @@ variable "catalog_prefix" {
     error_message = "catalog_prefix must be a safe S3 key prefix ending in /."
   }
 }
+variable "alarm_topic_arn" {
+  type = string
+  validation {
+    condition     = startswith(var.alarm_topic_arn, "arn:aws:sns:")
+    error_message = "alarm_topic_arn must be an SNS topic ARN."
+  }
+}
 variable "host_id" { type = string }
 variable "hosts" {
   type = map(object({
