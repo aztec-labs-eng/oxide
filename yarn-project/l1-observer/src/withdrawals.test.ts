@@ -49,7 +49,7 @@ describe('readUnclaimedWithdrawals', () => {
     expect(client.spentReads).toEqual([5]);
   });
 
-  it('counts a burn above the proven tip as unproven, from its block timestamp', async () => {
+  it('counts an initiation above the proven tip as unproven, from its block timestamp', async () => {
     const proven = await initiation({ withdrawalCount: 1, age: 9_000, block: PROVEN_TIP });
     const unproven = await initiation({ withdrawalCount: 2, age: 3_000, block: PROVEN_TIP + 1 });
     const newer = await initiation({ withdrawalCount: 1, age: 100, block: CHECKPOINTED_TIP });
@@ -90,7 +90,7 @@ describe('readUnclaimedWithdrawals', () => {
     ]);
   });
 
-  it('still publishes unclaimed and unproven when no L1 proof covers a stuck burn', async () => {
+  it('still publishes unclaimed and unproven when no L1 proof covers a stuck initiation', async () => {
     const stuck = await initiation({ withdrawalCount: 1, age: 20_000, block: 50 });
     const unproven = await initiation({ withdrawalCount: 1, age: 3_000, block: PROVEN_TIP + 5 });
     const node = fakeNode([stuck.log, unproven.log]);
@@ -126,11 +126,11 @@ describe('readUnclaimedWithdrawals', () => {
   it.each([
     ['younger than the threshold', 600, false],
     ['spent', 20_000, true],
-  ])('does not search for proofs when the only proven burn is %s', async (_, age, isSpent) => {
-    const burn = await initiation({ withdrawalCount: 2, age, block: 50 });
-    const client = fakeClient({ spent: isSpent ? burn.withdrawalIds : [] });
+  ])('does not search for proofs when the only proven initiation is %s', async (_, age, isSpent) => {
+    const initiated = await initiation({ withdrawalCount: 2, age, block: 50 });
+    const client = fakeClient({ spent: isSpent ? initiated.withdrawalIds : [] });
 
-    const { value: result, failures } = await read({ node: fakeNode([burn.log]), client });
+    const { value: result, failures } = await read({ node: fakeNode([initiated.log]), client });
 
     expect(result.get('v1')).toEqual({ unclaimed: NONE, claimableUnclaimed: NONE, unproven: NONE });
     expect(client.logQueries).toEqual([]);
@@ -174,7 +174,7 @@ describe('readUnclaimedWithdrawals', () => {
     expect(node.queries).toEqual([{ fromBlock: 1, toBlock: 61, tag: await tagOf(l2Token) }]);
   });
 
-  it('counts a burn below a freeze checkpoint above the proven tip as unproven', async () => {
+  it('counts an initiation below a freeze checkpoint above the proven tip as unproven', async () => {
     const unproven = await initiation({ withdrawalCount: 1, age: 4_000, block: 105 });
     const node = fakeNode([unproven.log], { freeze: { number: 9, startBlock: 101, blockCount: 10 } });
 

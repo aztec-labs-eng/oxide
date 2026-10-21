@@ -247,7 +247,7 @@ describe('e2e_swap_on_withdraw', () => {
         await expect(assertSwapEscrowDeployable(publicClient, swapOnWrongFactory)).rejects.toThrow(/did not confirm/);
 
         const deployCalldata = Buffer.from(encodeSwapEscrowDeploy(escrowArgs).slice(2), 'hex');
-        // The escrow only holds anything once the withdrawal that funds it settles.
+        // The escrow only holds anything once the withdrawal that funds it is finalized.
         const swapCondition: L1OperationCondition = L1OperationCondition.balance(dai, swap.escrow);
         const swapOperation = {
           target: EthAddress.fromString(swapEscrowFactoryV2),
@@ -269,7 +269,7 @@ describe('e2e_swap_on_withdraw', () => {
         expect(discovered.calldata.equals(deployCalldata)).toBe(true);
 
         // The condition mechanism, end-to-end with the stock relayer. The escrow is empty until the withdrawal
-        // settles, so the operation is held `waiting` and is never simulated: no quote, no retry budget spent,
+        // is finalized, so the operation is held `waiting` and is never simulated: no quote, no retry budget spent,
         // no RPC cost per poll.
         expect(discovered.condition).toEqual(swapCondition);
         expect(discovered.status).toBe('waiting');

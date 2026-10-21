@@ -210,7 +210,7 @@ export async function signWithdrawalFinalization(
   return await signer.signWithdrawalFinalization({
     archiveRoot: args.archive.root,
     hints,
-    signature: args.withdrawalSignature,
+    withdrawalSignature: args.withdrawalSignature,
     messageHash: args.messageHash,
     anchorBlockHashMembershipWitness,
     signerRegistrationWitness,

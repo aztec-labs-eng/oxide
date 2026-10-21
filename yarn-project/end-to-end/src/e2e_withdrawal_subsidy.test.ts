@@ -12,14 +12,18 @@ import {
   type GasRung,
   type LadderFlow,
   closeGate,
-  expectSettledOnTheSubsidy,
-  settleAfterRefill,
-  settleAtRung,
+  executeAfterRefill,
+  executeAtRung,
+  expectExecutedOnTheSubsidy,
 } from './test_utils/gas_ladder.js';
 import { PINNED_BASE_FEE_TX_FEES, setEthUsdPrice, setNextL1BaseFee } from './test_utils/l1/gas.js';
 import { waitForL1 } from './test_utils/l1/l1.js';
 import { FEED_ANSWER } from './test_utils/l1/price_feed_stub.js';
-import { expectSettlementPaysItsGas, findSettlementHashes, readSettlement } from './test_utils/l1/settlement.js';
+import {
+  expectRelayerTransactionPaysItsGas,
+  findRelayerTransactionHashes,
+  readRelayerTransaction,
+} from './test_utils/l1/relayer_transaction.js';
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
@@ -60,7 +64,7 @@ const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 
 /**
  * What the withdrawal subsidy pays the relayer: the subsidy comes on top of the processor tip, and it pays for no more
- * gas than the settlement used.
+ * gas than the relayer transaction used.
  */
 describe('e2e_withdrawal_subsidy', () => {
   let rollupSetup: RollupSetup;
@@ -122,32 +126,32 @@ describe('e2e_withdrawal_subsidy', () => {
         await rollupSetup.waitForReceiptProven(receipt);
         await relayer.waitForOperation(operationId, row => row.status === 'executed');
 
-        const hashes = await findSettlementHashes(l1Client, {
+        const hashes = await findRelayerTransactionHashes(l1Client, {
           token: portal.token.address,
           executor: relayer.executor,
           relayer: relayer.relayer,
           fromBlock: startBlock + 1n,
         });
         expect(hashes).toHaveLength(1);
-        const settlement = await readSettlement(l1Client, hashes[0], {
+        const relayerTx = await readRelayerTransaction(l1Client, hashes[0], {
           token: portal.token.address,
           executor: relayer.executor,
           relayer: relayer.relayer,
           subsidy: portal.withdrawalSubsidyAddress,
         });
         logger.info(
-          `Settled at base fee ${settlement.baseFeePerGas} wei, gas used ${settlement.receipt.gasUsed}; payout ` +
-            `${settlement.payout}, of which the subsidy paid ${settlement.subsidyPaid}`,
+          `Finalized at base fee ${relayerTx.baseFeePerGas} wei, gas used ${relayerTx.receipt.gasUsed}; payout ` +
+            `${relayerTx.payout}, of which the subsidy paid ${relayerTx.subsidyPaid}`,
         );
 
-        expectSettlementPaysItsGas(settlement, relayer.relayer, FEED_ANSWER);
+        expectRelayerTransactionPaysItsGas(relayerTx, relayer.relayer, FEED_ANSWER);
         // The executor forwards the processor tip and the subsidy to the relayer.
-        expect(settlement.subsidyPaid).toBeGreaterThan(0n);
-        expect(settlement.payout).toBe(PROCESSOR_TIP + settlement.subsidyPaid);
-        await expectWithdrawalSubsidyWithinGas(l1Client, portal, settlement, FEED_ANSWER);
+        expect(relayerTx.subsidyPaid).toBeGreaterThan(0n);
+        expect(relayerTx.payout).toBe(PROCESSOR_TIP + relayerTx.subsidyPaid);
+        await expectWithdrawalSubsidyWithinGas(l1Client, portal, relayerTx, FEED_ANSWER);
 
         const after = await balances();
-        expect(after.relayer - before.relayer).toBe(PROCESSOR_TIP + settlement.subsidyPaid);
+        expect(after.relayer - before.relayer).toBe(PROCESSOR_TIP + relayerTx.subsidyPaid);
         expect(after.recipient - before.recipient).toBe(DEPOSIT_AMOUNT - PROCESSOR_TIP - PROVER_TIP);
         // The prover tip stays in the portal for the prover claim.
         expect(before.portal - after.portal).toBe(DEPOSIT_AMOUNT - PROVER_TIP);
@@ -157,7 +161,7 @@ describe('e2e_withdrawal_subsidy', () => {
   });
 
   /**
-   * With a sufficient withdrawal subsidy, a profitable relayer settles a user's withdrawal at every rung of the gas
+   * With a sufficient withdrawal subsidy, a profitable relayer finalizes a user's withdrawal at every rung of the gas
    * ladder. The pot is funded and the cap never binds, so the rungs check how the subsidy prices gas, not how much it
    * may pay. The tip is the wallet's: it covers the gas below the subsidy's start price.
    */
@@ -197,10 +201,13 @@ describe('e2e_withdrawal_subsidy', () => {
     });
 
     // The gate defers every operation between rungs. A failed rung's withdrawal stays pending, and a later rung can
-    // settle it too, so each rung finds its settlement by its own recipient.
+    // finalize it too, so each rung finds its relayer transaction by its own recipient.
     afterEach(() => closeGate(rollupSetup));
 
-    /** A withdrawal from `portal` that tips the relayer `tip`. Each one pays a new recipient, which finds its settlement. */
+    /**
+     * A withdrawal from `portal` that tips the relayer `tip`. Each one pays a new recipient, which finds its relayer
+     * transaction.
+     */
     const withdrawalFlow = (name: string, tip: bigint): LadderFlow => {
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
       return {
@@ -223,7 +230,7 @@ describe('e2e_withdrawal_subsidy', () => {
           await rollupSetup.waitForReceiptProven(receipt);
           return {
             operationId,
-            settlementHash: async () => {
+            relayerTransactionHash: async () => {
               const [paid] = await l1Client.getContractEvents({
                 address: portal.token.address,
                 abi: TestERC20Abi,
@@ -236,30 +243,30 @@ describe('e2e_withdrawal_subsidy', () => {
             },
           };
         },
-        expectSubsidyBound: (settlement, ethUsdAnswer) =>
-          expectWithdrawalSubsidyWithinGas(l1Client, portal, settlement, ethUsdAnswer),
+        expectSubsidyBound: (relayerTx, ethUsdAnswer) =>
+          expectWithdrawalSubsidyWithinGas(l1Client, portal, relayerTx, ethUsdAnswer),
       };
     };
 
-    // A tip below the relayer's floor that the subsidy lifts over it. It settles only if the relayer counts the
-    // subsidy in the payout it quotes.
+    // A tip below the relayer's floor that the subsidy lifts over it. The relayer finalizes the withdrawal only if it
+    // counts the subsidy in the payout it quotes.
     it(
       `${SUBSIDY_CASE_RUNG.name}: the relayer counts the subsidy toward its floor`,
       async () => {
         const flow = withdrawalFlow('withdrawal with a tip below the floor', SUBSIDY_DECIDES_TIP);
-        const settlement = await settleAtRung(rollupSetup, relayer, flow, SUBSIDY_CASE_RUNG);
-        expectSettledOnTheSubsidy(settlement, SUBSIDY_DECIDES_TIP);
+        const relayerTx = await executeAtRung(rollupSetup, relayer, flow, SUBSIDY_CASE_RUNG);
+        expectExecutedOnTheSubsidy(relayerTx, SUBSIDY_DECIDES_TIP);
       },
       TIMEOUT,
     );
 
-    // The withdrawal subsidy is priced below the gas of a settlement, so a rung where it pays is red until its pricing
-    // is fixed. `it.failing` passes while that rung fails.
+    // The withdrawal subsidy is priced below the gas of a relayer transaction, so a rung where it pays is red until its
+    // pricing is fixed. `it.failing` passes while that rung fails.
     for (const rung of GAS_LADDER) {
       (rung.belowSubsidyRange ? it : it.failing)(
-        `${rung.name}: a profitable relayer settles the withdrawal`,
+        `${rung.name}: a profitable relayer finalizes the withdrawal`,
         async () => {
-          await settleAtRung(rollupSetup, relayer, withdrawalFlow('withdrawal', WALLET_TIP), rung);
+          await executeAtRung(rollupSetup, relayer, withdrawalFlow('withdrawal', WALLET_TIP), rung);
         },
         TIMEOUT,
       );
@@ -267,11 +274,11 @@ describe('e2e_withdrawal_subsidy', () => {
 
     // It empties the pot, so it runs after the rungs.
     it(
-      `${SUBSIDY_CASE_RUNG.name}: the relayer defers on an empty pot and settles once the pot is funded`,
+      `${SUBSIDY_CASE_RUNG.name}: the relayer defers on an empty pot and finalizes once the pot is funded`,
       async () => {
         const { l1Client } = rollupSetup.context.deployL1ContractsValues;
         const flow = withdrawalFlow('withdrawal after the pot is funded', SUBSIDY_DECIDES_TIP);
-        const settlement = await settleAfterRefill(rollupSetup, relayer, flow, SUBSIDY_CASE_RUNG, {
+        const relayerTx = await executeAfterRefill(rollupSetup, relayer, flow, SUBSIDY_CASE_RUNG, {
           emptyPot: async () => {
             await waitForL1(
               l1Client,
@@ -292,7 +299,7 @@ describe('e2e_withdrawal_subsidy', () => {
             );
           },
         });
-        expectSettledOnTheSubsidy(settlement, SUBSIDY_DECIDES_TIP);
+        expectExecutedOnTheSubsidy(relayerTx, SUBSIDY_DECIDES_TIP);
       },
       TIMEOUT,
     );

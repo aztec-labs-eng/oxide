@@ -217,7 +217,7 @@ describe('e2e_registration_relayer_submission', () => {
     await rollupSetup?.teardown();
   });
 
-  /** A registration of `name` under this suite's controller terms, settled through its deposit subsidy. */
+  /** A registration of `name` under this suite's controller terms, swept through its deposit subsidy. */
   const prepareRegistration = (args: { name: string }): Promise<RegistrationFixture> =>
     prepareRegistrationSipa(publicClient, {
       chainId: rollupSetup.context.deployL1ContractsValues.l1Client.chain.id,
@@ -351,7 +351,7 @@ describe('e2e_registration_relayer_submission', () => {
   );
 
   it(
-    'settles at the committed fee even after the registry swaps the controller',
+    'sweeps a registration at the committed fee even after the registry swaps the controller',
     async () => {
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
       const fixture = await prepareRegistration({ name: 'namehash(carol.oxide.eth)' });
@@ -410,8 +410,8 @@ describe('e2e_registration_relayer_submission', () => {
       expect(await portal.token.read.balanceOf([fixture.sipa])).toBe(REGISTRATION_DEPOSIT);
       expect(await readUserAddress(publicClient, nameRegistry, fixture.nameHash)).toBe(zeroAddress);
 
-      // A controller back on the quoted schedule accepts the same intent. The SIPA now has code, so the settling
-      // operation is a bare sweep. Its rebroadcast lets the relayer settle at the committed fee, and the funder
+      // A controller back on the quoted schedule accepts the same intent. The SIPA now has code, so the relayer's
+      // operation is a bare sweep. Its rebroadcast lets the relayer sweep it at the committed fee, and the funder
       // receives exactly its share.
       await setController(REGISTRATION_FEE);
       const sweepOnly = buildSipaSweepOperation({

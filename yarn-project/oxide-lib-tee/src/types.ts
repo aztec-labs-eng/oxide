@@ -563,7 +563,7 @@ export const SignTokenOperationOutputSchema = zodFor<SignTokenOperationOutput>()
 export interface WithdrawalFinalizationInput {
   archiveRoot: Fr;
   hints: ArchivedTxEffectsHints;
-  signature: K1NoteSignature;
+  withdrawalSignature: K1NoteSignature;
   /** L2->L1 message hash of the withdrawal being finalized. */
   messageHash: Fr;
   // Path to check that the tx.anchorBlockHash in metadata is a member of archive root
@@ -579,7 +579,7 @@ export const WithdrawalFinalizationInputSchema = zodFor<WithdrawalFinalizationIn
   z.object({
     archiveRoot: schemas.Fr,
     hints: ArchivedTxEffectsHintsSchema,
-    signature: K1NoteSignatureSchema,
+    withdrawalSignature: K1NoteSignatureSchema,
     messageHash: schemas.Fr,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
     signerRegistrationWitness: signerRegistrationWitnessSchema,

@@ -119,7 +119,7 @@ export async function switchCanonicalRollup(dest: RollupSetup, client: PublicCli
 }
 
 /**
- * The errors with which a source portal of any version refuses a second refund or a second settlement. They are part
+ * The errors with which a source portal of any version refuses a second refund or a second finalization. They are part
  * of the same cross-version L1 interface as the getters above.
  */
 export const PORTAL_REPLAY_ERRORS_ABI = parseAbi([

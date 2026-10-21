@@ -138,7 +138,8 @@ describe('resolver service e2e', () => {
     resolverL2Address = broadcasterAccountAddress;
 
     // Boot an in-process L2 sandbox for the broadcast leg and deploy the Broadcaster. The resolver stack and the
-    // deposit token below go on the sandbox's anvil, so the service watches the same L1 the broadcaster settles to.
+    // deposit token below go on the sandbox's anvil, so the service watches the same L1 that the broadcast operations
+    // execute on.
     rollupSetup = await RollupSetup.create({
       setupOptions: {
         additionallyFundedAccounts: [

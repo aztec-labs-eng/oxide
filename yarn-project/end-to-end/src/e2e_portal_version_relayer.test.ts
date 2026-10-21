@@ -26,7 +26,11 @@ import { deployTestForwardingTable } from './test_utils/deposit/forwarding_table
 import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice, setNextL1BaseFee } from './test_utils/l1/gas.js';
 import { getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1/l1.js';
 import { FEED_ANSWER } from './test_utils/l1/price_feed_stub.js';
-import { expectSettlementPaysItsGas, findSettlementHashes, readSettlement } from './test_utils/l1/settlement.js';
+import {
+  expectRelayerTransactionPaysItsGas,
+  findRelayerTransactionHashes,
+  readRelayerTransaction,
+} from './test_utils/l1/relayer_transaction.js';
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
@@ -72,8 +76,9 @@ interface VersionPortal {
  * One version with a portal for each of two tokens, as `multi_token_enclave.md` describes: one TeeRegistry, one
  * PortalFactory and one registered TEE signer. One relayer is pinned to the first portal and finds the second as another
  * deployment on the same rollup. Both portals are entries of one label, share one broadcaster and are rows of one
- * forwarding table. The relayer settles a SIPA deposit and a withdrawal on each portal, and each portal's subsidies pay
- * in its own token. One SIPA that receives both tokens sweeps each token to its own portal through its own subsidy.
+ * forwarding table. The relayer executes a SIPA deposit and finalizes a withdrawal on each portal, and each portal's
+ * subsidies pay in its own token. One SIPA that receives both tokens sweeps each token to its own portal through its
+ * own subsidy.
  */
 describe('e2e_portal_version_relayer', () => {
   const logger = getLogger();
@@ -216,7 +221,7 @@ describe('e2e_portal_version_relayer', () => {
     return { recipient, recoveryCommitment, prepared };
   };
 
-  /** Funds a SIPA of `entry`'s portal, broadcasts its sweep, and waits until that portal's worker settles it. */
+  /** Funds a SIPA of `entry`'s portal, broadcasts its sweep, and waits until that portal's worker executes it. */
   const sweepDeposit = async (entry: VersionPortal): Promise<{ operationId: Hex; sipa: Address }> => {
     // At this price the production fee and subsidy clear the floor, as in `e2e_deposit_l1_operation_relayer`.
     await setEthUsdPrice(rollupSetup, FLOOR_CLEARING_ETH_USD);
@@ -270,7 +275,7 @@ describe('e2e_portal_version_relayer', () => {
   );
 
   it.each([0, 1])(
-    'settles a withdrawal from portal %i and pays the relayer its tip plus that portal withdrawal subsidy',
+    'finalizes a withdrawal from portal %i and pays the relayer its tip plus that portal withdrawal subsidy',
     async index => {
       const entry = portals[index];
       // The withdrawal flow runs at the stub price, as `e2e_withdrawal_subsidy` does.
@@ -284,7 +289,8 @@ describe('e2e_portal_version_relayer', () => {
         proverTip: PROVER_TIP,
       });
       entry.withdrawalOperation = operationId;
-      // The relayer stores the operation from the unproven L2 head, and it waits until the Outbox carries the burn.
+      // The relayer stores the operation from the unproven L2 head, and it waits until the Outbox carries the
+      // withdrawal message.
       await relayer.waitForOperation(operationId, row => row.status === 'waiting', entry.store);
       const before = {
         recipient: await tokenBalance(portal, BOB_L1_RECIPIENT),
@@ -296,22 +302,20 @@ describe('e2e_portal_version_relayer', () => {
       await rollupSetup.waitForReceiptProven(receipt);
       await relayer.waitForOperation(operationId, row => row.status === 'executed', entry.store);
 
-      const settlementOf = { token: portal.token.address, executor, relayer: relayerAddress };
-      const hashes = await findSettlementHashes(l1Client, { ...settlementOf, fromBlock: startBlock + 1n });
+      const relayerTxOf = { token: portal.token.address, executor, relayer: relayerAddress };
+      const hashes = await findRelayerTransactionHashes(l1Client, { ...relayerTxOf, fromBlock: startBlock + 1n });
       expect(hashes).toHaveLength(1);
-      const settlement = await readSettlement(l1Client, hashes[0], {
-        ...settlementOf,
+      const relayerTx = await readRelayerTransaction(l1Client, hashes[0], {
+        ...relayerTxOf,
         subsidy: portal.withdrawalSubsidyAddress,
       });
-      logger.info(`Portal ${index} withdrawal: payout ${settlement.payout}, subsidy ${settlement.subsidyPaid}`);
+      logger.info(`Portal ${index} withdrawal: payout ${relayerTx.payout}, subsidy ${relayerTx.subsidyPaid}`);
 
-      expectSettlementPaysItsGas(settlement, relayerAddress, FEED_ANSWER);
-      expect(settlement.subsidyPaid).toBeGreaterThan(0n);
-      expect(settlement.payout).toBe(PROCESSOR_TIP + settlement.subsidyPaid);
-      await expectWithdrawalSubsidyWithinGas(l1Client, portal, settlement, FEED_ANSWER);
-      expect((await tokenBalance(portal, relayerAddress)) - before.relayer).toBe(
-        PROCESSOR_TIP + settlement.subsidyPaid,
-      );
+      expectRelayerTransactionPaysItsGas(relayerTx, relayerAddress, FEED_ANSWER);
+      expect(relayerTx.subsidyPaid).toBeGreaterThan(0n);
+      expect(relayerTx.payout).toBe(PROCESSOR_TIP + relayerTx.subsidyPaid);
+      await expectWithdrawalSubsidyWithinGas(l1Client, portal, relayerTx, FEED_ANSWER);
+      expect((await tokenBalance(portal, relayerAddress)) - before.relayer).toBe(PROCESSOR_TIP + relayerTx.subsidyPaid);
       expect((await tokenBalance(portal, BOB_L1_RECIPIENT)) - before.recipient).toBe(
         WITHDRAWAL_AMOUNT - PROCESSOR_TIP - PROVER_TIP,
       );
@@ -321,7 +325,7 @@ describe('e2e_portal_version_relayer', () => {
 
   it('keeps each portal operations out of the other portal worker', async () => {
     const [first, second] = portals;
-    // A worker reads L2 blocks in order, so once it settles a later operation, an absent row is its decision.
+    // A worker reads L2 blocks in order, so once it executes a later operation, an absent row is its decision.
     await relayer.expectNeverStored(first.depositOperation!, second.withdrawalOperation!, second.store);
     await relayer.expectNeverStored(first.withdrawalOperation!, second.withdrawalOperation!, second.store);
     // The first portal's last operation is earlier than the second's withdrawal, so a new sweep is its marker.
@@ -344,7 +348,7 @@ describe('e2e_portal_version_relayer', () => {
       );
 
       // The payer sends both tokens to the one SIPA. The resolver broadcasts one sweep for each funded token, each
-      // through the deposit subsidy of that token's portal, and each portal's worker settles the sweep it pays out in.
+      // through the deposit subsidy of that token's portal, and each portal's worker executes the sweep it pays out in.
       await setNextL1BaseFee(rollupSetup, GWEI);
       for (const { portal } of portals) {
         await waitForL1(l1Client, await portal.token.write.transfer([prepared.sipa, SIPA_DEPOSIT]));

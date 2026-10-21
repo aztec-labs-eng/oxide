@@ -670,7 +670,7 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
       messageHash,
     });
     const publicKey = creationMetadata.publicKey();
-    if (!verifyK1NoteSignature(input.signature, digest, publicKey)) {
+    if (!verifyK1NoteSignature(input.withdrawalSignature, digest, publicKey)) {
       throw new Error(`Signature verification failed for withdrawal ${messageHash}`);
     }
 

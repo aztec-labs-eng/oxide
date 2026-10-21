@@ -83,9 +83,9 @@ interface SeededScenario {
   noteCount?: number;
   /** The owner's refundable notes, found with the source wallet before the node stops. */
   notes?: NullificationEffectData[];
-  /** The burn of a withdrawal scenario, and what it committed to. */
+  /** The initiation of a withdrawal scenario, and what it committed to. */
   withdrawal?: { recipient: EthAddress; relayerTip: bigint; txHash?: TxHash };
-  /** The withdrawals of the burn, recovered with the owner's keys before the node stops. */
+  /** The withdrawals of the initiation, recovered with the owner's keys before the node stops. */
   recovered?: VerifiedWithdrawalInTx[];
 }
 
@@ -96,7 +96,7 @@ interface FoundWithdrawal {
   amount: bigint;
   recipient: EthAddress;
   relayerTip: bigint;
-  settled: boolean;
+  finalized: boolean;
 }
 
 const logger = getLogger();
@@ -323,7 +323,7 @@ export class SourceRunner {
     }
     for (const scenario of seeded.filter(s => s.recovery === 'withdrawal')) {
       const { recipient, relayerTip } = scenario.withdrawal!;
-      logger.info(`Burning ${scenario.id} to ${recipient}. Nobody finalizes it before the freeze.`);
+      logger.info(`Initiating ${scenario.id}'s withdrawal to ${recipient}. Nobody finalizes it before the freeze.`);
       await scenario.portal.store(noteDeposits.get(scenario.id)!);
       const { receipt } = await scenario.portal.withdraw(scenario.owner, recipient, scenario.amount, relayerTip);
       scenario.withdrawal!.txHash = receipt.txHash;
@@ -571,8 +571,8 @@ export class SourceRunner {
           withdrawal.relayerTip !== BigInt(relayerTip)
         ) {
           throw new Error(
-            `Scenario ${id} burned to ${withdrawal.recipient} with tip ${withdrawal.relayerTip}. A settlement cannot ` +
-              `change them.`,
+            `Scenario ${id} initiated its withdrawal to ${withdrawal.recipient} with tip ${withdrawal.relayerTip}. ` +
+              `A finalization cannot change them.`,
           );
         }
         const found = (await this.findWithdrawals()).find(w => w.withdrawal.txHash.equals(withdrawal.txHash!));
@@ -619,13 +619,13 @@ export class SourceRunner {
         amount: String(w.amount),
         recipient: lower(w.recipient.toString()),
         relayerTip: String(w.relayerTip),
-        settled: w.settled,
+        settled: w.finalized,
       })),
     };
   }
 
   /**
-   * Checks each withdrawal that an owner recovered against the frozen chain, and asks L1 whether it is settled. It
+   * Checks each withdrawal that an owner recovered against the frozen chain, and asks L1 whether it is finalized. It
    * reads only the frozen chain and L1, as a third party would after the cutover.
    */
   private async findWithdrawals(): Promise<FoundWithdrawal[]> {
@@ -650,7 +650,7 @@ export class SourceRunner {
             amount: toOutboxWithdrawal(withdrawal.finalizationData).amount,
             recipient,
             relayerTip,
-            settled: await portal.portal.isWithdrawalSpent(withdrawalId),
+            finalized: await portal.portal.isWithdrawalSpent(withdrawalId),
           });
         }
       }

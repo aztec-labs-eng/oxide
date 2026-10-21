@@ -269,7 +269,7 @@ This is the order placement flow:
 5. at this point cow.swap notices the order as no longer pending and we are waiting for the solvers to do their thing and settle the order.
 
 Note 1: If the offchain order was never posted to the orderbook — the app crashed, or the wallet never implemented it — anyone can still post it after the relay has landed as all the info is onchain.
-Note 2: Identical payloads share a salt: a byte-identical duplicate withdrawal finds the address occupied and can only settle through the late-relay refund, so wallets keep every payload unique (e.g. a fresh `appData`).
+Note 2: Identical payloads share a salt: a byte-identical duplicate withdrawal finds the address occupied and can be finalized only through the late-relay refund, so wallets keep every payload unique (e.g. a fresh `appData`).
 Note 3: There is no `minGas` here: the only branch in `execute` keys on `validTo`, never on gas, so an undergassed placement reverts as a whole and the message stays pending — gas starvation cannot force a cheaper path.
 
 ### Settlement or refund

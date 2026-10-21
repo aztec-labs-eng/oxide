@@ -90,7 +90,7 @@ if (SOURCES.length === 0) {
   throw new Error('The source list names no source, so the migration tests would test nothing');
 }
 
-/** The seed request of one scenario. A withdrawal burns to `recipient`. */
+/** The seed request of one scenario. A withdrawal scenario initiates a withdrawal to `recipient`. */
 function seedParams(s: RequiredScenario, recipient: () => Address) {
   const base = { id: s.id, portal: s.portal, amount: String(s.amount) };
   switch (s.recovery) {
@@ -109,7 +109,8 @@ describe.each(SOURCES)('migration from $id', source => {
   const checklist = new ScenarioChecklist(required);
   const context: MigrationContext = { source: source.id, logDir: join(RUN_DIR, source.id) };
   /**
-   * The L1 account that each withdrawal scenario's user burns to. The test holds the key, as the user's wallet does.
+   * The L1 account that each withdrawal scenario's user withdraws to. The test holds the key, as the user's wallet
+   * does.
    */
   const withdrawalRecipients = new Map<string, PrivateKeyAccount>(
     required.filter(s => s.recovery === 'withdrawal').map(s => [s.id, privateKeyToAccount(generatePrivateKey())]),
@@ -121,7 +122,7 @@ describe.each(SOURCES)('migration from $id', source => {
   let publicClient: PublicClient;
   let sourceProcess: SourceProcess | undefined;
   let sourcePortals: Map<string, { portal: Address; underlying: Address }>;
-  let detectedBeforeSettlement: Result<'detectWithdrawals'>['withdrawals'];
+  let detectedBeforeFinalization: Result<'detectWithdrawals'>['withdrawals'];
   let destinations: Destinations;
   /** The source user of each scenario, as the source derived it. */
   let sourceOwners: Map<string, string>;
@@ -244,14 +245,14 @@ describe.each(SOURCES)('migration from $id', source => {
     });
 
     await step(context, 'detect every in-flight withdrawal in the frozen chain', async () => {
-      ({ withdrawals: detectedBeforeSettlement } = await runner.call('detectWithdrawals', {}));
-      expect(detectedBeforeSettlement.map(withdrawalKey).sort()).toEqual(
+      ({ withdrawals: detectedBeforeFinalization } = await runner.call('detectWithdrawals', {}));
+      expect(detectedBeforeFinalization.map(withdrawalKey).sort()).toEqual(
         required
           .filter(s => s.recovery === 'withdrawal')
           .map(expectedWithdrawalKey)
           .sort(),
       );
-      expect(detectedBeforeSettlement.every(w => !w.settled)).toBe(true);
+      expect(detectedBeforeFinalization.every(w => !w.settled)).toBe(true);
     });
 
     await step(context, "start the destination's production relayer", async () => {
@@ -482,7 +483,7 @@ describe.each(SOURCES)('migration from $id', source => {
       const { deposit, sweepFee, migration } = await step(scenarioContext, 'derive the destination SIPA', () =>
         prepareDestSipa(scenario, destination, users[0]),
       );
-      // A withdrawal pays the L1 recipient that the burn committed to: the user's own account. A refund pays the
+      // A withdrawal pays the L1 recipient that the initiation committed to: the user's own account. A refund pays the
       // destination SIPA.
       const userL1 = scenario.recovery === 'withdrawal' ? withdrawalRecipients.get(scenario.id)! : undefined;
       const recipient = userL1 ? getAddress(userL1.address) : deposit.sipa;
@@ -499,7 +500,7 @@ describe.each(SOURCES)('migration from $id', source => {
         expect((await destinations.receivedBy(destination.underlying, operationExecutor)) - tipsBefore).toBe(tips);
       });
       if (userL1) {
-        await step(scenarioContext, 'the user moves the settled funds on to the destination SIPA', async () => {
+        await step(scenarioContext, 'the user moves the withdrawn funds on to the destination SIPA', async () => {
           await dest.context.cheatCodes.eth.setBalance(EthAddress.fromString(userL1.address), 10n ** 18n);
           const wallet = createWalletClient({
             account: userL1,
@@ -533,7 +534,7 @@ describe.each(SOURCES)('migration from $id', source => {
     checklist.assertComplete();
   });
 
-  it('left nothing in the source portals and nothing for a third party to settle, and no recovery runs twice', async () => {
+  it('left nothing in the source portals and nothing for a third party to finalize, and no recovery runs twice', async () => {
     await step(context, 'check the source end state on L1', async () => {
       for (const [label, { portal, underlying }] of sourcePortals) {
         const balance = await publicClient.readContract({
@@ -545,7 +546,7 @@ describe.each(SOURCES)('migration from $id', source => {
         expect({ label, balance }).toEqual({ label, balance: 0n });
       }
       const { withdrawals } = await sourceProcess!.call('detectWithdrawals', {});
-      expect(withdrawals.map(withdrawalKey).sort()).toEqual(detectedBeforeSettlement.map(withdrawalKey).sort());
+      expect(withdrawals.map(withdrawalKey).sort()).toEqual(detectedBeforeFinalization.map(withdrawalKey).sort());
       expect(withdrawals.filter(w => !w.settled)).toEqual([]);
       for (const { scenario, operation } of executed) {
         const error = await replayErrorName(

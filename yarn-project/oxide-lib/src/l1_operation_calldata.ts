@@ -135,7 +135,7 @@ export async function l1OperationLogTag(): Promise<Tag> {
 
 /**
  * The L1 operations that `broadcaster` enqueued in the tx. One tx can also carry the broadcasts of another deployment,
- * and that deployment's relayer settles them. Malformed candidates (e.g. a garbage byte length) are skipped.
+ * and that deployment's relayer executes them. Malformed candidates (e.g. a garbage byte length) are skipped.
  */
 export function extractL1Operations(
   tx: Tx,

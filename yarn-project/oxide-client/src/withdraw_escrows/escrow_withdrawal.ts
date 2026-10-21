@@ -21,8 +21,8 @@ export interface EscrowWithdrawalArgs {
   dai: EthAddress;
   from: AztecAddress;
   /**
-   * PlainWithdrawalExecutor the withdrawal settles into. It pays the fee and the tip, and forwards the rest to the
-   * escrow.
+   * PlainWithdrawalExecutor that the finalized withdrawal pays. It pays the fee and the tip, and forwards the rest to
+   * the escrow.
    */
   plainWithdrawalExecutor: WithdrawalExecutor;
   amount: bigint;

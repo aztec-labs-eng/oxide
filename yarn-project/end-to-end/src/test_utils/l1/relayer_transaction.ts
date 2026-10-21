@@ -23,14 +23,14 @@ export const MAX_FEE_HEADROOM_BPS = MAX_FEE_HEADROOM_PERCENT * 100n;
 export const INTRINSIC_TX_GAS = 21_000n;
 
 /**
- * A relayer's settlement of an L1 operation through the OperationExecutor. Amounts are in the payout token, an
- * 18-decimal token pegged 1:1 to USD.
+ * A relayer transaction: one call to `OperationExecutor.execute` that executes an L1 operation. Amounts are in the
+ * payout token, an 18-decimal token pegged 1:1 to USD.
  */
-export interface Settlement {
+export interface RelayerTransaction {
   receipt: TransactionReceipt;
-  /** The settlement tx. It carries the fee ceiling and the priority fee that the relayer bid. */
+  /** The transaction. It carries the fee ceiling and the priority fee that the relayer bid. */
   tx: Transaction;
-  /** The base fee of the block that included the settlement. */
+  /** The base fee of the block that included the transaction. */
   baseFeePerGas: bigint;
   /** What the executor forwarded to the relayer: the user's share and the subsidy. */
   payout: bigint;
@@ -39,8 +39,8 @@ export interface Settlement {
   requiredPayout: bigint;
 }
 
-/** The settlements in which `executor` paid `relayer` in `token`, from block `fromBlock` on. */
-export async function findSettlementHashes(
+/** The relayer transactions in which `executor` paid `relayer` in `token`, from block `fromBlock` on. */
+export async function findRelayerTransactionHashes(
   l1Client: ExtendedViemWalletClient,
   {
     token,
@@ -59,8 +59,11 @@ export async function findSettlementHashes(
   return payouts.map(({ transactionHash }) => transactionHash);
 }
 
-/** Reads the settlement `hash`: its receipt, its fees, the payout to `relayer`, and the share that `subsidy` paid. */
-export async function readSettlement(
+/**
+ * Reads the relayer transaction `hash`: its receipt, its fees, the payout to `relayer`, and the share that `subsidy`
+ * paid.
+ */
+export async function readRelayerTransaction(
   l1Client: ExtendedViemWalletClient,
   hash: Hex,
   {
@@ -69,14 +72,14 @@ export async function readSettlement(
     relayer,
     subsidy,
   }: { token: Address; executor: EthAddress; relayer: EthAddress; subsidy?: EthAddress },
-): Promise<Settlement> {
+): Promise<RelayerTransaction> {
   const receipt = await l1Client.getTransactionReceipt({ hash });
   const tx = await l1Client.getTransaction({ hash });
   const { baseFeePerGas } = await l1Client.getBlock({ blockNumber: receipt.blockNumber });
 
   const { functionName, args } = decodeFunctionData({ abi: OperationExecutorAbi, data: tx.input });
   if (functionName !== 'execute') {
-    throw new Error(`settlement ${hash} calls ${functionName}, not execute`);
+    throw new Error(`relayer transaction ${hash} calls ${functionName}, not execute`);
   }
   const [, , , minPayout, gasToCover, tokenWeiPerEth] = args;
   const gasCost = gasCostInToken(gasToCover, receipt.effectiveGasPrice, tokenWeiPerEth);
@@ -103,17 +106,21 @@ export async function readSettlement(
   };
 }
 
-/** What the gas of `settlement` cost the relayer, in the payout token, at the feed answer `ethUsdAnswer`. */
-export function gasCostOf({ receipt }: Settlement, ethUsdAnswer: bigint): bigint {
+/** What the gas of `relayerTx` cost the relayer, in the payout token, at the feed answer `ethUsdAnswer`. */
+export function gasCostOf({ receipt }: RelayerTransaction, ethUsdAnswer: bigint): bigint {
   return (receipt.gasUsed * receipt.effectiveGasPrice * ethUsdAnswer) / 10n ** BigInt(FEED_DECIMALS);
 }
 
-/** Expects `relayer` to have sent `settlement`, and its required payout to cover the gas that it paid. */
-export function expectSettlementPaysItsGas(settlement: Settlement, relayer: EthAddress, ethUsdAnswer: bigint): void {
-  expect(settlement.receipt.status).toBe('success');
-  expect(settlement.receipt.from.toLowerCase()).toBe(relayer.toString().toLowerCase());
-  expect(settlement.requiredPayout).toBeGreaterThanOrEqual(gasCostOf(settlement, ethUsdAnswer));
-  expect(settlement.payout).toBeGreaterThanOrEqual(settlement.requiredPayout);
+/** Expects `relayer` to have sent `relayerTx`, and its required payout to cover the gas that it paid. */
+export function expectRelayerTransactionPaysItsGas(
+  relayerTx: RelayerTransaction,
+  relayer: EthAddress,
+  ethUsdAnswer: bigint,
+): void {
+  expect(relayerTx.receipt.status).toBe('success');
+  expect(relayerTx.receipt.from.toLowerCase()).toBe(relayer.toString().toLowerCase());
+  expect(relayerTx.requiredPayout).toBeGreaterThanOrEqual(gasCostOf(relayerTx, ethUsdAnswer));
+  expect(relayerTx.payout).toBeGreaterThanOrEqual(relayerTx.requiredPayout);
 }
 
 /** The cost of `gas` at `baseFeePerGas`, in DAI at the feed answer `ethUsdAnswer`. */

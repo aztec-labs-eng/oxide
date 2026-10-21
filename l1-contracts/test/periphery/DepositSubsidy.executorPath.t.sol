@@ -259,15 +259,17 @@ contract DepositSubsidyExecutorPathTest is DepositSubsidyExecutorPathFixture {
     _assertPricedAtTheTransactionGas(txGas, priced);
   }
 
-  function test_GivenAPayerThatHoldsTheToken_WhenGasIsAtTheGuaranteedPrice_ThenTheRelayerTransactionSettles() external {
-    _assertSettlesAtTheGuaranteedPrice(payer);
+  function test_GivenAPayerThatHoldsTheToken_WhenGasIsAtTheGuaranteedPrice_ThenTheRelayerTransactionExecutes()
+    external
+  {
+    _assertExecutesAtTheGuaranteedPrice(payer);
   }
 
-  function test_GivenAPayerWithNoBalance_WhenGasIsAtTheGuaranteedPrice_ThenTheRelayerTransactionSettles() external {
-    _assertSettlesAtTheGuaranteedPrice(freshPayer);
+  function test_GivenAPayerWithNoBalance_WhenGasIsAtTheGuaranteedPrice_ThenTheRelayerTransactionExecutes() external {
+    _assertExecutesAtTheGuaranteedPrice(freshPayer);
   }
 
-  function _assertSettlesAtTheGuaranteedPrice(address _payer) internal {
+  function _assertExecutesAtTheGuaranteedPrice(address _payer) internal {
     uint256 tokenWeiPerEth = uint256(PRICED_FEED_ANSWER) * 1e10;
     uint256 profit = Math.min(PRICED_MIN_PROFIT, DEPOSIT_SWEEP_TIP);
     uint256 gasPrice = (profit * 1e18) / ((UNDERPAY_TOLERANCE + RELAYER_CALLDATA_PADDING) * tokenWeiPerEth);

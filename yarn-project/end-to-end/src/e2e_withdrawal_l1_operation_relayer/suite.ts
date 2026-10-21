@@ -46,7 +46,7 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
     afterAll(() => rollupSetup.teardown());
 
     it.each(modes)(
-      'settles a %s withdrawal while pinned to the current deployment',
+      'finalizes a %s withdrawal while pinned to the current deployment',
       async mode => {
         const { accounts, wallet } = rollupSetup.context;
         const portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
@@ -107,7 +107,7 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
           expect(await portal.getPublicTokenBalance(relayer)).toBe(PROCESSOR_TIP);
           expect(await portal.getPublicTokenBalance(executor)).toBe(0n);
           expect(await portal.getPublicTokenBalance(portal.portal.address)).toBe(PROVER_TIP);
-          logger.info(`Withdrawal settled; relayer ${relayer} earned ${PROCESSOR_TIP}`);
+          logger.info(`Withdrawal finalized; relayer ${relayer} earned ${PROCESSOR_TIP}`);
         } finally {
           await stop();
         }

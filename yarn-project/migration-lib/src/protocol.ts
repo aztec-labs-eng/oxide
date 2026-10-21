@@ -28,8 +28,8 @@ export const MIGRATION_KINDS = ['inter-rollup', 'intra-rollup'] as const;
 export type MigrationKind = (typeof MIGRATION_KINDS)[number];
 
 /**
- * The recovery flows that move funds out of a source deployment. A `withdrawal` is one that the user burned before
- * the freeze and that nobody finalized: a third party settles it to the recipient that the burn committed to.
+ * The recovery flows that move funds out of a source deployment. A `withdrawal` is one that the user initiated before
+ * the freeze and that nobody finalized: a third party finalizes it to the recipient that the initiation committed to.
  */
 export const RECOVERY_KINDS = ['frozen-notes', 'frozen-deposit', 'unprocessed-deposit', 'withdrawal'] as const;
 export type RecoveryKind = (typeof RECOVERY_KINDS)[number];
@@ -126,12 +126,13 @@ export const PROTOCOL_V1 = {
   },
   /**
    * Gives each scenario's owner funds in the state that its recovery flow recovers from. A frozen-notes scenario gives
-   * its owner settled notes, more than one proof can hold if the host asks. A withdrawal scenario burns
-   * the funds to `recipient` with `relayerTip` for whoever settles it, and nobody finalizes it.
+   * its owner settled notes, more than one proof can hold if the host asks. A withdrawal scenario initiates a
+   * withdrawal of the funds to `recipient` with `relayerTip` for whoever finalizes it, and nobody finalizes it before
+   * the freeze.
    *
    * A scenario that names an `owner` gives the funds to that Aztec address, which the runner holds no keys for. Its
    * owner finds and recovers the funds with its own wallet, so the runner does not discover or recover them. A
-   * withdrawal scenario cannot name an owner: only its owner can burn the funds.
+   * withdrawal scenario cannot name an owner: only its owner can initiate a withdrawal of the funds.
    */
   seed: {
     params: z.strictObject({
@@ -211,7 +212,8 @@ export const PROTOCOL_V1 = {
   },
   /**
    * Lists every withdrawal that the frozen chain holds for the source portals, read as `capture` set up, and whether
-   * L1 already settled it. A withdrawal that is not settled is one that a third party can still settle.
+   * L1 already finalized it (`settled`). A withdrawal that is not finalized is one that a third party can still
+   * finalize.
    */
   detectWithdrawals: {
     params: z.strictObject({}),
@@ -233,7 +235,7 @@ export const PROTOCOL_V1 = {
   /**
    * Builds the L1 operations that recover one scenario's funds to `recipient`: one for each proof, when the funds need
    * more than one. Each operation pays `relayerTip` to `tipRecipient`. For a withdrawal, `recipient` and
-   * `relayerTip` must be what the burn committed to. The runner proves with real proofs and reports what it
+   * `relayerTip` must be what the initiation committed to. The runner proves with real proofs and reports what it
    * encoded, so the host can check that both sides agree on the destination. The runner refuses a scenario that
    * names an outside owner.
    */

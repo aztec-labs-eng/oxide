@@ -208,7 +208,8 @@ describe('e2e_cctp_bridge_on_withdraw', () => {
         expect(discovered.payoutToken.equals(dai)).toBe(true);
         expect(discovered.calldata.equals(bridgeOperation.calldata)).toBe(true);
 
-        // The escrow is empty until the withdrawal settles, so the relayer holds the operation without simulating it.
+        // The escrow is empty until the withdrawal is finalized, so the relayer holds the operation without simulating
+        // it.
         expect(discovered.condition).toEqual(bridgeOperation.condition);
         expect(discovered.status).toBe('waiting');
         await expect(relayer.store.listPendingL1Operations()).resolves.toHaveLength(0);
@@ -228,7 +229,7 @@ describe('e2e_cctp_bridge_on_withdraw', () => {
             relayer.assertHealthy();
             return (await relayer.store.getPendingL1Operation(withdrawalId))?.status === 'executed' ? true : undefined;
           },
-          'automatic withdrawal completion through the OperationExecutor',
+          'automatic withdrawal finalization through the OperationExecutor',
           180,
           1,
         );
