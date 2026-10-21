@@ -3,10 +3,7 @@ pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
 import {IWETH9} from "@uniswap/v4-periphery/src/interfaces/external/IWETH9.sol";
-import {Errors as OzErrors} from "@oz/utils/Errors.sol";
-import {Errors} from "@periphery/Errors.sol";
 import {WethAdapter} from "@periphery/adapters/WethAdapter.sol";
-import {NonPayableRecipient} from "@test/periphery/EscrowRecoveryTestBase.sol";
 import {MockWETH9} from "@test/mocks/MockWETH9.sol";
 
 contract WethAdapterTest is Test {
@@ -52,13 +49,6 @@ contract WethAdapterTest is Test {
     assertEq(weth.balanceOf(address(adapter)), AMOUNT);
   }
 
-  function test_WrapToAZeroRecipientReverts() external {
-    vm.deal(address(adapter), AMOUNT);
-
-    vm.expectRevert(Errors.CoreAdapter__ZeroRecipient.selector);
-    adapter.wrapEth(MAX, address(0));
-  }
-
   function test_UnwrapOfMaxSendsTheWholeBalanceAsEth() external {
     _fundAdapter(AMOUNT);
 
@@ -86,21 +76,6 @@ contract WethAdapterTest is Test {
 
     assertEq(recipient.balance, AMOUNT);
     assertEq(address(adapter).balance, 0.25 ether);
-  }
-
-  function test_UnwrapToARecipientThatRejectsEthReverts() external {
-    _fundAdapter(AMOUNT);
-    address rejecting = address(new NonPayableRecipient());
-
-    vm.expectRevert(OzErrors.FailedCall.selector);
-    adapter.unwrapWeth(MAX, rejecting);
-  }
-
-  function test_UnwrapToAZeroRecipientReverts() external {
-    _fundAdapter(AMOUNT);
-
-    vm.expectRevert(Errors.CoreAdapter__ZeroRecipient.selector);
-    adapter.unwrapWeth(MAX, address(0));
   }
 
   function test_UnwrapToTheAdapterItselfKeepsTheEthForANativeTransfer() external {

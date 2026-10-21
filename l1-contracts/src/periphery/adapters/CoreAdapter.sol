@@ -19,6 +19,10 @@ abstract contract CoreAdapter {
     _transferNative(_resolveNativeAmount(_amount), _recipient);
   }
 
+  function _requireRecipient(address _recipient) internal pure {
+    require(_recipient != address(0), Errors.CoreAdapter__ZeroRecipient());
+  }
+
   function _resolveAmount(IERC20 _token, uint256 _amount) internal view returns (uint256) {
     return _amount == type(uint256).max ? _token.balanceOf(address(this)) : _amount;
   }
@@ -28,12 +32,12 @@ abstract contract CoreAdapter {
   }
 
   function _transferERC20(IERC20 _token, uint256 _amount, address _recipient) internal {
-    require(_recipient != address(0), Errors.CoreAdapter__ZeroRecipient());
+    _requireRecipient(_recipient);
     _token.safeTransfer(_recipient, _amount);
   }
 
   function _transferNative(uint256 _amount, address _recipient) internal {
-    require(_recipient != address(0), Errors.CoreAdapter__ZeroRecipient());
+    _requireRecipient(_recipient);
     Address.sendValue(payable(_recipient), _amount);
   }
 }

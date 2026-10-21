@@ -12,10 +12,6 @@ contract MockCallTarget {
 
   Record[] internal $records;
 
-  function record(uint256 _id, IERC20 _token) external {
-    $records.push(Record({id: _id, caller: msg.sender, balance: _token.balanceOf(address(this))}));
-  }
-
   function revertWith(bytes calldata _data) external pure {
     bytes memory data = _data;
     assembly {
@@ -29,5 +25,9 @@ contract MockCallTarget {
 
   function recordAt(uint256 _i) external view returns (Record memory) {
     return $records[_i];
+  }
+
+  function record(uint256 _id, IERC20 _token) external {
+    $records.push(Record({id: _id, caller: msg.sender, balance: _token.balanceOf(address(this))}));
   }
 }

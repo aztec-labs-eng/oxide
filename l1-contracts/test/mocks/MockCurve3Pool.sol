@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 
 contract MockCurve3Pool is ICurve3Pool {
-  using SafeERC20 for IERC20;
-
   address[3] internal $coins;
   mapping(address tokenOut => uint256 outPerInputWad) public rate;
 
@@ -35,9 +32,9 @@ contract MockCurve3Pool is ICurve3Pool {
     lastDx = _dx;
     lastMinDy = _minDy;
     address tokenOut = $coins[uint256(int256(_j))];
-    IERC20($coins[uint256(int256(_i))]).safeTransferFrom(msg.sender, address(this), _dx);
+    IERC20($coins[uint256(int256(_i))]).transferFrom(msg.sender, address(this), _dx);
     uint256 dy = (_dx * rate[tokenOut]) / 1e18;
     require(dy >= _minDy, "Exchange resulted in fewer coins than expected");
-    IERC20(tokenOut).safeTransfer(msg.sender, dy);
+    IERC20(tokenOut).transfer(msg.sender, dy);
   }
 }

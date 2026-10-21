@@ -107,10 +107,6 @@ abstract contract MultiStepExecutorHelpers is OxidePortalBase {
     });
   }
 
-  function _encode(MultiStepExecutor.UserPayload memory _userPayload) internal pure returns (bytes memory) {
-    return abi.encode(_userPayload);
-  }
-
   function _curveStep(
     CurveAdapter _adapter,
     ICurve3Pool _pool,
@@ -129,14 +125,12 @@ abstract contract MultiStepExecutorHelpers is OxidePortalBase {
   function _psmBuyGemStep(
     MakerPsmAdapter _adapter,
     IMakerPsm _psm,
-    IERC20 _tokenIn,
     uint256 _amountIn,
     uint256 _minOut,
     address _recipient
   ) internal pure returns (MultiStepExecutor.Step memory) {
     return MultiStepExecutor.Step({
-      target: address(_adapter),
-      data: abi.encodeCall(MakerPsmAdapter.psmBuyGem, (_psm, _tokenIn, _amountIn, _minOut, _recipient))
+      target: address(_adapter), data: abi.encodeCall(MakerPsmAdapter.psmBuyGem, (_psm, _amountIn, _minOut, _recipient))
     });
   }
 
@@ -369,49 +363,6 @@ abstract contract MultiStepExecutorTestBase is MultiStepExecutorHelpers {
     );
   }
 
-  function _withdrawArgs(uint256 _amount, uint256 _proverTip, bytes memory _userPayload, bytes memory _relayerPayload)
-    internal
-    returns (IOxidePortal.WithdrawArgs memory args)
-  {
-    args = _withdrawArgsFor(portal, address(executor), _amount, _proverTip, _userPayload, _relayerPayload);
-    dai.mint(address(portal), _amount);
-  }
-
-  function _relayArgs(MultiStepExecutor.UserPayload memory _userPayload, uint256 _amount)
-    internal
-    returns (IOxidePortal.WithdrawArgs memory)
-  {
-    return _withdrawArgs(_amount, 0, _encode(_userPayload), abi.encodePacked(relayer));
-  }
-
-  function _relay(MultiStepExecutor.UserPayload memory _userPayload, uint256 _amount)
-    internal
-    returns (IOxidePortal.WithdrawArgs memory args)
-  {
-    args = _relayArgs(_userPayload, _amount);
-    vm.prank(relayer);
-    portal.withdraw(args);
-  }
-
-  function _assertRelayReverts(
-    MultiStepExecutor.UserPayload memory _userPayload,
-    uint256 _amount,
-    bytes memory _revertData
-  ) internal {
-    _assertRelayReverts(_relayArgs(_userPayload, _amount), _revertData);
-  }
-
-  function _assertRelayReverts(IOxidePortal.WithdrawArgs memory _args, bytes memory _revertData) internal {
-    uint256 portalBalance = dai.balanceOf(address(portal));
-
-    vm.prank(relayer);
-    vm.expectRevert(_revertData);
-    portal.withdraw(_args);
-
-    assertFalse(portal.$isWithdrawalSpent(_args.withdrawalId), "the withdrawal stays pending");
-    assertEq(dai.balanceOf(address(portal)), portalBalance, "the portal keeps the funds");
-  }
-
   function _recoveryDigest(bytes32 _withdrawalId, address _recipient, uint256 _deadline)
     internal
     view
@@ -448,5 +399,48 @@ abstract contract MultiStepExecutorTestBase is MultiStepExecutorHelpers {
       assertEq(weth.balanceOf(holders[i]), 0, "no WETH sticks");
       assertEq(holders[i].balance, 0, "no ETH sticks");
     }
+  }
+
+  function _withdrawArgs(uint256 _amount, uint256 _proverTip, bytes memory _userPayload, bytes memory _relayerPayload)
+    internal
+    returns (IOxidePortal.WithdrawArgs memory args)
+  {
+    args = _withdrawArgsFor(portal, address(executor), _amount, _proverTip, _userPayload, _relayerPayload);
+    dai.mint(address(portal), _amount);
+  }
+
+  function _relayArgs(MultiStepExecutor.UserPayload memory _userPayload, uint256 _amount)
+    internal
+    returns (IOxidePortal.WithdrawArgs memory)
+  {
+    return _withdrawArgs(_amount, 0, abi.encode(_userPayload), abi.encodePacked(relayer));
+  }
+
+  function _relay(MultiStepExecutor.UserPayload memory _userPayload, uint256 _amount)
+    internal
+    returns (IOxidePortal.WithdrawArgs memory args)
+  {
+    args = _relayArgs(_userPayload, _amount);
+    vm.prank(relayer);
+    portal.withdraw(args);
+  }
+
+  function _assertRelayReverts(
+    MultiStepExecutor.UserPayload memory _userPayload,
+    uint256 _amount,
+    bytes memory _revertData
+  ) internal {
+    _assertRelayReverts(_relayArgs(_userPayload, _amount), _revertData);
+  }
+
+  function _assertRelayReverts(IOxidePortal.WithdrawArgs memory _args, bytes memory _revertData) internal {
+    uint256 portalBalance = dai.balanceOf(address(portal));
+
+    vm.prank(relayer);
+    vm.expectRevert(_revertData);
+    portal.withdraw(_args);
+
+    assertFalse(portal.$isWithdrawalSpent(_args.withdrawalId), "the withdrawal stays pending");
+    assertEq(dai.balanceOf(address(portal)), portalBalance, "the portal keeps the funds");
   }
 }

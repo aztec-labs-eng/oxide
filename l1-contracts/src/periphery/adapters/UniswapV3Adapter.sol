@@ -9,7 +9,6 @@ import {Constants} from "@uniswap/universal-router/contracts/libraries/Constants
 import {BytesLib} from "@uniswap/universal-router/contracts/modules/uniswap/v3/BytesLib.sol";
 import {V3Path} from "@uniswap/universal-router/contracts/modules/uniswap/v3/V3Path.sol";
 import {UniversalRouterLib} from "@periphery/fpc_funder/UniversalRouterLib.sol";
-import {Errors} from "@periphery/Errors.sol";
 import {CoreAdapter} from "@periphery/adapters/CoreAdapter.sol";
 
 contract UniswapV3Adapter is CoreAdapter {
@@ -22,7 +21,7 @@ contract UniswapV3Adapter is CoreAdapter {
   }
 
   function uniswapV3ExactIn(bytes calldata _path, uint256 _amountIn, uint256 _minOut, address _recipient) external {
-    require(_recipient != address(0), Errors.CoreAdapter__ZeroRecipient());
+    _requireRecipient(_recipient);
     IERC20 tokenIn = IERC20(V3Path.decodeFirstToken(_path));
     uint256 amountIn = _resolveAmount(tokenIn, _amountIn);
 
@@ -34,7 +33,7 @@ contract UniswapV3Adapter is CoreAdapter {
   }
 
   function uniswapV3ExactOut(bytes calldata _path, uint256 _amountOut, uint256 _maxIn, address _recipient) external {
-    require(_recipient != address(0), Errors.CoreAdapter__ZeroRecipient());
+    _requireRecipient(_recipient);
     IERC20 tokenIn = IERC20(BytesLib.toAddress(_path[_path.length - Constants.ADDR_SIZE:]));
     uint256 maxIn = _resolveAmount(tokenIn, _maxIn);
 

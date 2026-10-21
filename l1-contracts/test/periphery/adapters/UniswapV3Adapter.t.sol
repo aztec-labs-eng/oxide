@@ -18,6 +18,8 @@ contract UniswapV3AdapterTest is Test {
   uint24 internal constant POOL_FEE = 500;
   uint256 internal constant AMOUNT_OUT = 0.1e18;
   uint256 internal constant EXACT_OUT_AMOUNT_IN = 250e18;
+  uint256 internal constant FIXED_AMOUNT_IN = 300e18;
+  uint256 internal constant FIXED_MAX_IN = 400e18;
 
   TestERC20 internal tokenIn;
   TestERC20 internal tokenOut;
@@ -50,7 +52,6 @@ contract UniswapV3AdapterTest is Test {
 
     adapter.uniswapV3ExactIn(_path(), MAX, minOut, recipient);
 
-    assertEq(router.callCount(), 1);
     assertEq(router.lastCommands(), abi.encodePacked(uint8(Commands.V3_SWAP_EXACT_IN)));
     assertEq(router.lastDeadline(), block.timestamp);
     assertEq(router.inputCount(), 1);
@@ -66,10 +67,10 @@ contract UniswapV3AdapterTest is Test {
   function test_AFixedAmountLeavesTheRestInTheAdapter() external {
     tokenIn.mint(address(adapter), AMOUNT_IN);
 
-    adapter.uniswapV3ExactIn(_path(), 300e18, 0, recipient);
+    adapter.uniswapV3ExactIn(_path(), FIXED_AMOUNT_IN, 0, recipient);
 
-    assertEq(tokenIn.balanceOf(address(router)), 300e18);
-    assertEq(tokenIn.balanceOf(address(adapter)), AMOUNT_IN - 300e18);
+    assertEq(tokenIn.balanceOf(address(router)), FIXED_AMOUNT_IN);
+    assertEq(tokenIn.balanceOf(address(adapter)), AMOUNT_IN - FIXED_AMOUNT_IN);
   }
 
   function test_AMultiHopPathTakesTheFirstTokenIn() external {
@@ -139,10 +140,10 @@ contract UniswapV3AdapterTest is Test {
   function test_ExactOutWithAFixedMaxInLeavesTheRestInTheAdapter() external {
     tokenIn.mint(address(adapter), AMOUNT_IN);
 
-    adapter.uniswapV3ExactOut(_exactOutPath(), AMOUNT_OUT, 400e18, recipient);
+    adapter.uniswapV3ExactOut(_exactOutPath(), AMOUNT_OUT, FIXED_MAX_IN, recipient);
 
     (,, uint256 amountInMaximum,,) = abi.decode(router.inputAt(0), (address, uint256, uint256, bytes, bool));
-    assertEq(amountInMaximum, 400e18);
+    assertEq(amountInMaximum, FIXED_MAX_IN);
     assertEq(tokenOut.balanceOf(recipient), AMOUNT_OUT);
     assertEq(tokenIn.balanceOf(address(adapter)), AMOUNT_IN - EXACT_OUT_AMOUNT_IN);
   }

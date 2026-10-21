@@ -33,6 +33,7 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
   uint256 internal constant USDT_MIN_OUT = 2460e6;
   uint256 internal constant ETH_ROUTE_USDC_MIN_OUT = 2470e6;
   uint256 internal constant ETH_MIN_OUT = 1.3e18;
+  uint256 internal constant ETH_MIN_OUT_TOO_HIGH = 1.5e18;
   uint256 internal constant GAS_ETH_MIN_OUT = 0.025e18;
   uint256 internal constant GAS_TOP_UP_ROUTE_USDC_MIN_OUT = 2420e6;
   uint256 internal constant GAS_TOP_UP_ROUTE_ETH_MIN_OUT = 1.27e18;
@@ -143,7 +144,7 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
   }
 
   function test_GivenTheEthRoute_WhenTheMinOutIsTooHigh_ThenTheWithdrawalStaysPending() external {
-    _assertRelayReverts(_ethPayload(1.5e18), abi.encodeWithSignature("V3TooLittleReceived()"));
+    _assertRelayReverts(_ethPayload(ETH_MIN_OUT_TOO_HIGH), abi.encodeWithSignature("V3TooLittleReceived()"));
     assertEq(recipient.balance, 0);
   }
 
@@ -158,7 +159,7 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
   function _usdcPayload(uint256 _minOut) internal view returns (MultiStepExecutor.UserPayload memory) {
     return _routePayload(
       _transfers(MAX, address(psmAdapter)),
-      _steps(_psmBuyGemStep(psmAdapter, IMakerPsm(LITE_PSM_USDC), DAI, MAX, _minOut, recipient))
+      _steps(_psmBuyGemStep(psmAdapter, IMakerPsm(LITE_PSM_USDC), MAX, _minOut, recipient))
     );
   }
 
@@ -173,12 +174,10 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
     return _routePayload(
       _transfers(MAX, address(psmAdapter)),
       _steps(
-        _psmBuyGemStep(
-          psmAdapter, IMakerPsm(LITE_PSM_USDC), DAI, MAX, ETH_ROUTE_USDC_MIN_OUT, address(uniswapV3Adapter)
-        ),
+        _psmBuyGemStep(psmAdapter, IMakerPsm(LITE_PSM_USDC), MAX, ETH_ROUTE_USDC_MIN_OUT, address(uniswapV3Adapter)),
         _uniswapV3ExactInStep(
-            uniswapV3Adapter, _v3Path(address(USDC), POOL_FEE_500, WETH), MAX, _ethMinOut, address(wethAdapter)
-          ),
+          uniswapV3Adapter, _v3Path(address(USDC), POOL_FEE_500, WETH), MAX, _ethMinOut, address(wethAdapter)
+        ),
         _unwrapStep(wethAdapter, MAX, recipient)
       )
     );
@@ -192,7 +191,7 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
           uniswapV3Adapter, _v3Path(address(DAI), POOL_FEE_500, WETH), MAX, GAS_ETH_MIN_OUT, address(wethAdapter)
         ),
         _psmBuyGemStep(
-          psmAdapter, IMakerPsm(LITE_PSM_USDC), DAI, MAX, GAS_TOP_UP_ROUTE_USDC_MIN_OUT, address(uniswapV3Adapter)
+          psmAdapter, IMakerPsm(LITE_PSM_USDC), MAX, GAS_TOP_UP_ROUTE_USDC_MIN_OUT, address(uniswapV3Adapter)
         ),
         _uniswapV3ExactInStep(
           uniswapV3Adapter,
@@ -206,37 +205,8 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
     );
   }
 
-  function _relayArgs(MultiStepExecutor.UserPayload memory _userPayload)
-    internal
-    returns (IOxidePortal.WithdrawArgs memory args)
-  {
-    args = _withdrawArgsFor(daiPortal, address(executor), AMOUNT, 0, _encode(_userPayload), abi.encodePacked(relayer));
-    deal(address(DAI), address(daiPortal), AMOUNT);
-  }
-
-  function _relay(MultiStepExecutor.UserPayload memory _userPayload) internal returns (uint256 gasUsed) {
-    IOxidePortal.WithdrawArgs memory args = _relayArgs(_userPayload);
-    vm.prank(relayer);
-    uint256 before = gasleft();
-    daiPortal.withdraw(args);
-    gasUsed = before - gasleft();
-    assertTrue(daiPortal.$isWithdrawalSpent(args.withdrawalId));
-  }
-
-  function _assertRelayReverts(MultiStepExecutor.UserPayload memory _userPayload, bytes memory _revertData) internal {
-    IOxidePortal.WithdrawArgs memory args = _relayArgs(_userPayload);
-
-    vm.prank(relayer);
-    vm.expectRevert(_revertData);
-    daiPortal.withdraw(args);
-
-    assertFalse(daiPortal.$isWithdrawalSpent(args.withdrawalId), "the withdrawal stays pending");
-    assertEq(DAI.balanceOf(address(daiPortal)), AMOUNT, "the portal keeps the funds");
-    assertEq(DAI.balanceOf(relayer), 0);
-  }
-
   function _logPayloadBytes(string memory _route, MultiStepExecutor.UserPayload memory _userPayload) internal pure {
-    console2.log(string.concat("fork: ", _route, " route, user payload bytes:"), _encode(_userPayload).length);
+    console2.log(string.concat("fork: ", _route, " route, user payload bytes:"), abi.encode(_userPayload).length);
   }
 
   function _assertTipPaidAndNothingSticks() internal view {
@@ -259,5 +229,36 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
       assertEq(IERC20(WETH).balanceOf(holders[i]), 0, "no WETH sticks");
       assertEq(holders[i].balance, 0, "no ETH sticks");
     }
+  }
+
+  function _relayArgs(MultiStepExecutor.UserPayload memory _userPayload)
+    internal
+    returns (IOxidePortal.WithdrawArgs memory args)
+  {
+    args = _withdrawArgsFor(
+      daiPortal, address(executor), AMOUNT, 0, abi.encode(_userPayload), abi.encodePacked(relayer)
+    );
+    deal(address(DAI), address(daiPortal), AMOUNT);
+  }
+
+  function _relay(MultiStepExecutor.UserPayload memory _userPayload) internal returns (uint256 gasUsed) {
+    IOxidePortal.WithdrawArgs memory args = _relayArgs(_userPayload);
+    vm.prank(relayer);
+    uint256 before = gasleft();
+    daiPortal.withdraw(args);
+    gasUsed = before - gasleft();
+    assertTrue(daiPortal.$isWithdrawalSpent(args.withdrawalId));
+  }
+
+  function _assertRelayReverts(MultiStepExecutor.UserPayload memory _userPayload, bytes memory _revertData) internal {
+    IOxidePortal.WithdrawArgs memory args = _relayArgs(_userPayload);
+
+    vm.prank(relayer);
+    vm.expectRevert(_revertData);
+    daiPortal.withdraw(args);
+
+    assertFalse(daiPortal.$isWithdrawalSpent(args.withdrawalId), "the withdrawal stays pending");
+    assertEq(DAI.balanceOf(address(daiPortal)), AMOUNT, "the portal keeps the funds");
+    assertEq(DAI.balanceOf(relayer), 0);
   }
 }

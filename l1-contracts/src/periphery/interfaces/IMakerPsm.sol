@@ -6,8 +6,8 @@ pragma solidity >=0.8.27;
 // Maker's LitePSM and the USDS PSM wrapper: a 1:1 swap between a stablecoin and its gem (USDC), with a fee in WAD.
 interface IMakerPsm {
   // solhint-disable-next-line oxide/no-comments
-  // The token the PSM sells, USDC on mainnet.
-  function gem() external view returns (address);
+  // The stablecoin the PSM pulls on buyGem: DAI on the LitePSM, USDS on the USDS wrapper.
+  function dai() external view returns (address);
 
   // solhint-disable-next-line oxide/no-comments
   // The fee on buyGem as a WAD fraction of the gem amount.

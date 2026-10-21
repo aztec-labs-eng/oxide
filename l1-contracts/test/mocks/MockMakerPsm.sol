@@ -12,22 +12,14 @@ contract MockMakerPsm is IMakerPsm {
   uint256 internal $to18ConversionFactor;
   uint256 internal $tout;
 
-  uint256 public callCount;
-  address public lastUsr;
-  uint256 public lastGemAmt;
-
   constructor(address _dai, address _gem, uint8 _gemDecimals) {
     $dai = IERC20(_dai);
     $gem = IERC20(_gem);
     $to18ConversionFactor = 10 ** (18 - _gemDecimals);
   }
 
-  function setTout(uint256 _tout) external {
-    $tout = _tout;
-  }
-
-  function gem() external view returns (address) {
-    return address($gem);
+  function dai() external view returns (address) {
+    return address($dai);
   }
 
   function tout() external view returns (uint256) {
@@ -38,10 +30,11 @@ contract MockMakerPsm is IMakerPsm {
     return $to18ConversionFactor;
   }
 
+  function setTout(uint256 _tout) external {
+    $tout = _tout;
+  }
+
   function buyGem(address _usr, uint256 _gemAmt) external returns (uint256 daiInWad) {
-    callCount++;
-    lastUsr = _usr;
-    lastGemAmt = _gemAmt;
     daiInWad = _gemAmt * $to18ConversionFactor;
     if ($tout > 0) {
       daiInWad += (daiInWad * $tout) / 1e18;

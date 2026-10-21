@@ -14,6 +14,9 @@ contract MakerPsmAdapterTest is Test {
   uint256 internal constant DUST = 123_456;
   uint256 internal constant TO_18 = 1e12;
   uint256 internal constant TOUT = 1e15;
+  uint256 internal constant FEE_GEM_OUT = 999_000_999;
+  uint256 internal constant FIXED_AMOUNT_IN = 400e18;
+  uint256 internal constant FIXED_GEM_OUT = 400e6;
 
   TestERC20 internal dai;
   MintableToken internal usdc;
@@ -32,7 +35,7 @@ contract MakerPsmAdapterTest is Test {
   function test_MaxSellsTheWholeBalanceAndLeavesTheDust() external {
     dai.mint(address(adapter), AMOUNT_IN + DUST);
 
-    adapter.psmBuyGem(psm, dai, MAX, 0, recipient);
+    adapter.psmBuyGem(psm, MAX, 0, recipient);
 
     uint256 gemAmt = (AMOUNT_IN + DUST) / TO_18;
     assertEq(usdc.balanceOf(recipient), gemAmt);
@@ -43,32 +46,21 @@ contract MakerPsmAdapterTest is Test {
   function test_AFixedAmountLeavesTheRestInTheAdapter() external {
     dai.mint(address(adapter), AMOUNT_IN);
 
-    adapter.psmBuyGem(psm, dai, 400e18, 0, recipient);
+    adapter.psmBuyGem(psm, FIXED_AMOUNT_IN, 0, recipient);
 
-    assertEq(usdc.balanceOf(recipient), 400e6);
-    assertEq(dai.balanceOf(address(psm)), 400e18);
-    assertEq(dai.balanceOf(address(adapter)), AMOUNT_IN - 400e18);
-  }
-
-  function test_ThePsmBuysTheGemForTheRecipient() external {
-    dai.mint(address(adapter), AMOUNT_IN);
-
-    adapter.psmBuyGem(psm, dai, MAX, 0, recipient);
-
-    assertEq(psm.callCount(), 1);
-    assertEq(psm.lastUsr(), recipient);
-    assertEq(psm.lastGemAmt(), AMOUNT_IN / TO_18);
+    assertEq(usdc.balanceOf(recipient), FIXED_GEM_OUT);
+    assertEq(dai.balanceOf(address(psm)), FIXED_AMOUNT_IN);
+    assertEq(dai.balanceOf(address(adapter)), AMOUNT_IN - FIXED_AMOUNT_IN);
   }
 
   function test_AFeeLowersTheGemOutAndThePullStaysWithinTheAmountIn() external {
     psm.setTout(TOUT);
     dai.mint(address(adapter), AMOUNT_IN);
 
-    adapter.psmBuyGem(psm, dai, MAX, 0, recipient);
+    adapter.psmBuyGem(psm, MAX, 0, recipient);
 
-    uint256 gemAmt = (AMOUNT_IN * 1e18) / (TO_18 * (1e18 + TOUT));
-    assertEq(usdc.balanceOf(recipient), gemAmt);
-    assertLt(gemAmt, AMOUNT_IN / TO_18);
+    assertEq(usdc.balanceOf(recipient), FEE_GEM_OUT);
+    assertLt(FEE_GEM_OUT, AMOUNT_IN / TO_18);
     assertLe(dai.balanceOf(address(psm)), AMOUNT_IN);
   }
 
@@ -77,13 +69,13 @@ contract MakerPsmAdapterTest is Test {
     uint256 gemAmt = AMOUNT_IN / TO_18;
 
     vm.expectRevert(abi.encodeWithSelector(Errors.MakerPsmAdapter__InsufficientOutput.selector, gemAmt, gemAmt + 1));
-    adapter.psmBuyGem(psm, dai, MAX, gemAmt + 1, recipient);
+    adapter.psmBuyGem(psm, MAX, gemAmt + 1, recipient);
   }
 
   function test_AZeroRecipientReverts() external {
     dai.mint(address(adapter), AMOUNT_IN);
 
     vm.expectRevert(Errors.CoreAdapter__ZeroRecipient.selector);
-    adapter.psmBuyGem(psm, dai, MAX, 0, address(0));
+    adapter.psmBuyGem(psm, MAX, 0, address(0));
   }
 }

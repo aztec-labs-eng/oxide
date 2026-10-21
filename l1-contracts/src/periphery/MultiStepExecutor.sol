@@ -4,7 +4,6 @@ pragma solidity >=0.8.27;
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {Address} from "@oz/utils/Address.sol";
-import {Math} from "@oz/utils/math/Math.sol";
 import {TransientSlot} from "@oz/utils/TransientSlot.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
@@ -64,8 +63,7 @@ contract MultiStepExecutor is FeeChargingExecutorBase {
     slot.tstore(address(0));
 
     uint256 executorAmount = _args.content.amount - _args.content.proverTip;
-    uint256 fee = Math.min(FEE, executorAmount);
-    emit Recovered(_args.withdrawalId, _recipient, executorAmount - fee);
+    emit Recovered(_args.withdrawalId, _recipient, executorAmount - FEE);
   }
 
   function _execute(IExecutor.Flow, uint256 _amount, bytes calldata _userPayload, bytes calldata _relayerPayload)

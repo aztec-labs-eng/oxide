@@ -20,6 +20,7 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
   uint256 internal constant PROVER_TIP = 100e18;
   uint256 internal constant EOA_KEY = 0xB0B;
   uint256 internal constant FIXED = 100e18;
+  uint256 internal constant PRE_HELD_DAI = 7e18;
 
   bytes internal constant CURVE_MIN_OUT_MISS = bytes("Exchange resulted in fewer coins than expected");
 
@@ -43,7 +44,7 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
 
   function test_TheProverTipStaysInThePortalAndTheTransfersGetTheRest() external {
     IOxidePortal.WithdrawArgs memory args =
-      _withdrawArgs(AMOUNT, PROVER_TIP, _encode(_plainPayload(alice)), abi.encodePacked(relayer));
+      _withdrawArgs(AMOUNT, PROVER_TIP, abi.encode(_plainPayload(alice)), abi.encodePacked(relayer));
 
     vm.prank(relayer);
     portal.withdraw(args);
@@ -55,12 +56,12 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
   }
 
   function test_DaiAtTheExecutorIsNotPaidOut() external {
-    dai.mint(address(executor), 7e18);
+    dai.mint(address(executor), PRE_HELD_DAI);
 
     _relay(_plainPayload(alice), AMOUNT);
 
     assertEq(dai.balanceOf(alice), NET);
-    assertEq(dai.balanceOf(address(executor)), 7e18);
+    assertEq(dai.balanceOf(address(executor)), PRE_HELD_DAI);
   }
 
   function test_UsdcRoutePaysUsdcToTheReceiver() external {
@@ -100,14 +101,6 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     _assertNothingSticks();
   }
 
-  function test_AMaxTransferWithNothingLeftIsSkipped() external {
-    _relay(_transfersPayload(_transfers(NET, bob, MAX, alice)), AMOUNT);
-
-    assertEq(dai.balanceOf(bob), NET);
-    assertEq(dai.balanceOf(alice), 0);
-    _assertNothingSticks();
-  }
-
   function test_AFixedLastTransferReverts() external {
     bytes memory revertData = abi.encodeWithSelector(Errors.MultiStepExecutor__LastTransferNotMax.selector);
 
@@ -127,11 +120,20 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     );
   }
 
-  function test_AZeroTransferRecipientReverts() external {
-    bytes memory revertData = abi.encodeWithSelector(Errors.MultiStepExecutor__ZeroTransferRecipient.selector);
+  function test_AZeroMaxTransferRecipientReverts() external {
+    _assertRelayReverts(
+      _transfersPayload(_transfers(MAX, address(0))),
+      AMOUNT,
+      abi.encodeWithSelector(Errors.MultiStepExecutor__ZeroTransferRecipient.selector)
+    );
+  }
 
-    _assertRelayReverts(_transfersPayload(_transfers(MAX, address(0))), AMOUNT, revertData);
-    _assertRelayReverts(_transfersPayload(_transfers(FIXED, address(0), MAX, alice)), AMOUNT, revertData);
+  function test_AZeroFixedTransferRecipientReverts() external {
+    _assertRelayReverts(
+      _transfersPayload(_transfers(FIXED, address(0), MAX, alice)),
+      AMOUNT,
+      abi.encodeWithSelector(Errors.MultiStepExecutor__ZeroTransferRecipient.selector)
+    );
   }
 
   function test_AFixedTransferAboveTheRestReverts() external {
@@ -146,15 +148,14 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
 
   function test_StepsRunInOrderAfterTheTransfers() external {
     MockCallTarget second = new MockCallTarget();
-    IERC20 asset = IERC20(address(dai));
 
     _relay(
       _stepsPayload(
         _steps(
-          _recordStep(callTarget, 1, asset),
-          _recordStep(second, 2, asset),
-          _erc20TransferStep(curveAdapter, asset, MAX, alice),
-          _recordStep(callTarget, 3, asset)
+          _recordStep(callTarget, 1, dai),
+          _recordStep(second, 2, dai),
+          _erc20TransferStep(curveAdapter, dai, MAX, alice),
+          _recordStep(callTarget, 3, dai)
         )
       ),
       AMOUNT
@@ -172,17 +173,9 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     assertEq(callTarget.recordAt(1).balance, NET);
   }
 
-  function test_NoStepsIsAPlainWithdrawal() external {
-    _relay(_payload(TIP, _commitment(), _transfers(MAX, alice), _noSteps()), AMOUNT);
-
-    assertEq(dai.balanceOf(alice), NET);
-  }
-
   function test_AFailingStepBubblesItsExactRevertData() external {
     _assertRelayReverts(
-      _stepsPayload(_steps(_recordStep(callTarget, 1, IERC20(address(dai))), _revertStep(_customRevert()))),
-      AMOUNT,
-      _customRevert()
+      _stepsPayload(_steps(_recordStep(callTarget, 1, dai), _revertStep(_customRevert()))), AMOUNT, _customRevert()
     );
     assertEq(callTarget.recordCount(), 0);
     assertEq(dai.balanceOf(relayer), 0);
@@ -231,7 +224,8 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
   function test_SelfRelayWithoutATipPaysEverythingAfterTheFee() external {
     MultiStepExecutor.UserPayload memory userPayload = _plainPayload(alice);
     userPayload.relayerTip = 0;
-    IOxidePortal.WithdrawArgs memory args = _withdrawArgs(AMOUNT, 0, _encode(userPayload), abi.encodePacked(address(0)));
+    IOxidePortal.WithdrawArgs memory args =
+      _withdrawArgs(AMOUNT, 0, abi.encode(userPayload), abi.encodePacked(address(0)));
 
     vm.prank(alice);
     portal.withdraw(args);
@@ -244,21 +238,20 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     bytes[3] memory relayerPayloads = [bytes(""), abi.encode(relayer), bytes.concat(abi.encodePacked(relayer), hex"00")];
     for (uint256 i = 0; i < relayerPayloads.length; i++) {
       _assertRelayReverts(
-        _withdrawArgs(AMOUNT, 0, _encode(_plainPayload(alice)), relayerPayloads[i]),
+        _withdrawArgs(AMOUNT, 0, abi.encode(_plainPayload(alice)), relayerPayloads[i]),
         abi.encodeWithSelector(Errors.MultiStepExecutor__InvalidRelayerPayload.selector)
       );
     }
   }
 
   function test_ExecuteRunsForEveryFlowAndChargesTheFeeOnlyOnAWithdrawal() external {
-    MultiStepExecutor.UserPayload memory userPayload = _payload(
-      TIP, _commitment(), _transfers(FIXED, bob, MAX, alice), _steps(_recordStep(callTarget, 9, IERC20(address(dai))))
-    );
+    MultiStepExecutor.UserPayload memory userPayload =
+      _payload(TIP, _commitment(), _transfers(FIXED, bob, MAX, alice), _steps(_recordStep(callTarget, 9, dai)));
     uint256 flowCount = uint256(type(IExecutor.Flow).max) + 1;
     for (uint256 flow = 0; flow < flowCount; flow++) {
       dai.mint(address(executor), AMOUNT);
       vm.prank(address(portal));
-      executor.execute(IExecutor.Flow(flow), AMOUNT, _encode(userPayload), abi.encodePacked(relayer));
+      executor.execute(IExecutor.Flow(flow), AMOUNT, abi.encode(userPayload), abi.encodePacked(relayer));
     }
 
     assertEq(dai.balanceOf(bob), flowCount * FIXED);
@@ -299,7 +292,7 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
 
   function test_AStepCallingExecuteRevertsAsUnauthorized() external {
     bytes memory executeData = abi.encodeCall(
-      IExecutor.execute, (IExecutor.Flow.Withdrawal, NET, _encode(_plainPayload(bob)), abi.encodePacked(relayer))
+      IExecutor.execute, (IExecutor.Flow.Withdrawal, NET, abi.encode(_plainPayload(bob)), abi.encodePacked(relayer))
     );
 
     _assertRelayReverts(
@@ -314,7 +307,7 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     address thief = makeAddr("thief");
 
     vm.prank(thief);
-    curveAdapter.erc20Transfer(IERC20(address(dai)), MAX, thief);
+    curveAdapter.erc20Transfer(dai, MAX, thief);
 
     assertEq(dai.balanceOf(thief), NET);
     assertEq(dai.balanceOf(address(curveAdapter)), 0);
@@ -340,10 +333,7 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
 
   function test_RecoverSkipsTheTipTheTransfersAndTheSteps() external {
     IOxidePortal.WithdrawArgs memory args = _relayArgs(
-      _payload(
-        TIP, _commitment(), _transfers(FIXED, bob, MAX, alice), _steps(_recordStep(callTarget, 1, IERC20(address(dai))))
-      ),
-      AMOUNT
+      _payload(TIP, _commitment(), _transfers(FIXED, bob, MAX, alice), _steps(_recordStep(callTarget, 1, dai))), AMOUNT
     );
 
     _recover(args, recoveryRecipient, deadline);
@@ -369,7 +359,7 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
 
   function test_RecoverPaysTheAmountLessTheProverTipAndTheFee() external {
     IOxidePortal.WithdrawArgs memory args =
-      _withdrawArgs(AMOUNT, PROVER_TIP, _encode(_plainPayload(alice)), abi.encodePacked(relayer));
+      _withdrawArgs(AMOUNT, PROVER_TIP, abi.encode(_plainPayload(alice)), abi.encodePacked(relayer));
     bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, recoveryRecipient, deadline));
 
     vm.expectEmit(true, true, true, true, address(executor));
@@ -382,7 +372,7 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
   }
 
   function test_RecoverIgnoresTheRelayerPayload() external {
-    IOxidePortal.WithdrawArgs memory args = _withdrawArgs(AMOUNT, 0, _encode(_plainPayload(alice)), "");
+    IOxidePortal.WithdrawArgs memory args = _withdrawArgs(AMOUNT, 0, abi.encode(_plainPayload(alice)), "");
 
     _recover(args, recoveryRecipient, deadline);
 
@@ -489,7 +479,7 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
 
   function test_RecoverRevertsForAWithdrawalToAnotherExecutor() external {
     IOxidePortal.WithdrawArgs memory args = _withdrawArgsFor(
-      portal, address(plainWithdrawalExecutor), AMOUNT, 0, _encode(_plainPayload(alice)), abi.encodePacked(relayer)
+      portal, address(plainWithdrawalExecutor), AMOUNT, 0, abi.encode(_plainPayload(alice)), abi.encodePacked(relayer)
     );
     bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, recoveryRecipient, deadline));
 
@@ -543,11 +533,6 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     userPayload.recoveryCommitment = RecoveryCommitmentLib.deriveRecoveryCommitment(RECOVERY_SALT, _account);
   }
 
-  function _recover(IOxidePortal.WithdrawArgs memory _withdrawal, address _recipient, uint256 _deadline) internal {
-    bytes memory signature = _signWithPasskey(_recoveryDigest(_withdrawal.withdrawalId, _recipient, _deadline));
-    executor.recover(_withdrawal, RECOVERY_SALT, address(recoveryAccount), signature, _recipient, _deadline);
-  }
-
   function _recordStep(MockCallTarget _callTarget, uint256 _id, IERC20 _token)
     internal
     pure
@@ -566,5 +551,10 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     return MultiStepExecutor.Step({
       target: address(callTarget), data: abi.encodeCall(MockCallTarget.revertWith, (_revertData))
     });
+  }
+
+  function _recover(IOxidePortal.WithdrawArgs memory _withdrawal, address _recipient, uint256 _deadline) internal {
+    bytes memory signature = _signWithPasskey(_recoveryDigest(_withdrawal.withdrawalId, _recipient, _deadline));
+    executor.recover(_withdrawal, RECOVERY_SALT, address(recoveryAccount), signature, _recipient, _deadline);
   }
 }

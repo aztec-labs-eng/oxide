@@ -10,13 +10,18 @@ import {CoreAdapter} from "@periphery/adapters/CoreAdapter.sol";
 contract MakerPsmAdapter is CoreAdapter {
   using SafeERC20 for IERC20;
 
-  function psmBuyGem(IMakerPsm _psm, IERC20 _tokenIn, uint256 _amountIn, uint256 _minOut, address _recipient) external {
-    require(_recipient != address(0), Errors.CoreAdapter__ZeroRecipient());
-    uint256 amountIn = _resolveAmount(_tokenIn, _amountIn);
-    uint256 gemAmt = (amountIn * 1e18) / (_psm.to18ConversionFactor() * (1e18 + _psm.tout()));
+  uint256 internal constant WAD = 1e18;
+
+  function psmBuyGem(IMakerPsm _psm, uint256 _amountIn, uint256 _minOut, address _recipient) external {
+    _requireRecipient(_recipient);
+    IERC20 tokenIn = IERC20(_psm.dai());
+    uint256 amountIn = _resolveAmount(tokenIn, _amountIn);
+    uint256 to18ConversionFactor = _psm.to18ConversionFactor();
+    uint256 tout = _psm.tout();
+    uint256 gemAmt = (amountIn * WAD) / (to18ConversionFactor * (WAD + tout));
     require(gemAmt >= _minOut, Errors.MakerPsmAdapter__InsufficientOutput(gemAmt, _minOut));
 
-    _tokenIn.forceApprove(address(_psm), amountIn);
+    tokenIn.forceApprove(address(_psm), amountIn);
     _psm.buyGem(_recipient, gemAmt);
   }
 }
