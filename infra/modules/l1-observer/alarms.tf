@@ -322,7 +322,8 @@ resource "aws_cloudwatch_metric_alarm" "swap_escrows_unexecuted" {
 
   comparison_operator = "GreaterThanThreshold"
   threshold           = 0
-  evaluation_periods  = 1
+  evaluation_periods  = 6
+  datapoints_to_alarm = 3
   treat_missing_data  = "ignore"
 
   metric_query {
