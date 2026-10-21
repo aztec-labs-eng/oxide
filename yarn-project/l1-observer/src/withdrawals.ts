@@ -135,10 +135,15 @@ async function readEntry(
   };
 }
 
+export interface NodeLabels {
+  connected?: ReadonlySet<string>;
+  failed: ReadonlySet<string>;
+}
+
 export function countUnmatched<T extends ClaimedWithdrawal>(
   manifest: DeploymentManifest,
   claimed: T[],
-  l2: { connected: ReadonlySet<string>; withdrawals: UnclaimedWithdrawalsByLabel },
+  l2: { nodes: NodeLabels; withdrawals: UnclaimedWithdrawalsByLabel },
 ): { counts: Map<string, number>; deferred: T[] } {
   const labels = new Map(manifest.deployments.map(deployment => [getAddress(deployment.portal), deployment.label]));
   const counts = new Map([...l2.withdrawals.keys()].map(label => [label, 0]));
@@ -147,18 +152,26 @@ export function countUnmatched<T extends ClaimedWithdrawal>(
   for (const claim of claimed) {
     const label = labels.get(claim.portal) ?? '';
     const initiated = l2.withdrawals.get(label)?.initiated;
-    if (!l2.connected.has(label)) {
+    const node = nodeState(l2.nodes, label);
+    if (node === 'absent') {
       skipped.add(label);
-    } else if (initiated === undefined) {
+    } else if (node === 'failed' || initiated === undefined) {
       deferred.push(claim);
     } else if (!initiated.has(claim.id.toLowerCase())) {
       counts.set(label, counts.get(label)! + 1);
     }
   }
   skipped.forEach(label =>
-    log.info(`label ${label} has no connected Aztec node; the unmatched withdrawal count skips its claims`),
+    log.info(`label ${label} has no Aztec node URL parameter; the unmatched withdrawal count skips its claims`),
   );
   return { counts, deferred };
+}
+
+function nodeState(nodes: NodeLabels, label: string): 'connected' | 'failed' | 'absent' {
+  if (nodes.connected === undefined || nodes.failed.has(label)) {
+    return 'failed';
+  }
+  return nodes.connected.has(label) ? 'connected' : 'absent';
 }
 
 export function deferClaims(claims: DeferredClaim[]): DeferredClaim[] {
@@ -167,7 +180,7 @@ export function deferClaims(claims: DeferredClaim[]): DeferredClaim[] {
   retried.forEach(claim =>
     log.warn(
       kept.includes(claim)
-        ? `the withdrawal check of portal ${claim.portal} failed; the unmatched withdrawal count checks claim ${claim.id} again on the next run`
+        ? `the Aztec node or the withdrawal check of portal ${claim.portal} failed; the unmatched withdrawal count checks claim ${claim.id} again on the next run`
         : `the unmatched withdrawal count drops claim ${claim.id} of portal ${claim.portal}; it keeps at most ${MAX_DEFERRED_CLAIMS} claims for ${MAX_CLAIM_ATTEMPTS} failed checks`,
     ),
   );

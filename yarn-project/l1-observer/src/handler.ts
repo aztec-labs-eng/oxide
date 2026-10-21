@@ -68,7 +68,10 @@ export async function publishAndSaveEvents(
     ...run.events.claimedWithdrawals.map(claim => ({ ...claim, attempts: 0 })),
   ];
   const { counts, deferred } = countUnmatched(run.manifest, claims, {
-    connected: new Set(run.l2.nodes.value?.keys()),
+    nodes: {
+      connected: run.l2.nodes.value && new Set(run.l2.nodes.value.keys()),
+      failed: new Set(run.l2.nodes.failedLabels),
+    },
     withdrawals: run.l2.withdrawals.value ?? new Map(),
   });
   await publish(counts);

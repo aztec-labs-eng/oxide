@@ -20,6 +20,7 @@ export interface CheckOutcome<T> {
   name: CheckName;
   value?: T;
   failed: boolean;
+  failedLabels?: string[];
 }
 
 export interface Deadline {
@@ -40,7 +41,12 @@ export async function runCheck<T>(
         label: failure.label,
       });
     }
-    return { name, value: result.value, failed: result.failures.length > 0 };
+    return {
+      name,
+      value: result.value,
+      failed: result.failures.length > 0,
+      failedLabels: result.failures.map(failure => failure.label),
+    };
   } catch (error) {
     log.error(`check ${name} failed: ${(error as Error).message}`, error, { check: name });
     return { name, failed: true };

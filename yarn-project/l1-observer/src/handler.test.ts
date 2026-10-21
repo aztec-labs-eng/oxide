@@ -22,6 +22,22 @@ describe('publishAndSaveEvents', () => {
     expect(saved?.deferredClaims).toEqual([{ portal: PORTAL, id: '0xaa', attempts: 1 }]);
   });
 
+  it.each([
+    ['the whole nodes check fails', { name: 'nodes', failed: true }],
+    ['the node of the label fails', { name: 'nodes', value: new Map(), failed: true, failedLabels: ['v1'] }],
+  ])('saves the events and defers the claims when %s', async (_, nodes) => {
+    const calls: string[] = [];
+    const saved: L1EventStats[] = [];
+    const l2 = { ...l2Checks(undefined), nodes } as L2Checks;
+
+    await publishAndSaveEvents(
+      { manifest: manifestOf([entry()]), events: events('finalized'), l2, store: recordingStore(calls, saved) },
+      () => Promise.resolve(),
+    );
+
+    expect(saved[0]?.deferredClaims).toEqual([{ portal: PORTAL, id: '0xaa', attempts: 1 }]);
+  });
+
   it('counts a deferred claim on the next run, also when the scan did not move the cursor', async () => {
     const stats = { ...events('none', []), deferredClaims: [{ portal: PORTAL, id: '0xbb' as Hex, attempts: 1 }] };
 
