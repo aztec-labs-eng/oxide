@@ -162,7 +162,7 @@ function runSwapEscrowCheck(args: {
 }): Promise<CheckOutcome<SwapEscrowStatsByLabel>> {
   const { env, ...rest } = args;
   return runCheck(
-    'swap_escrows',
+    'tracked_operations',
     deadline =>
       updateTrackedOperations({
         ...rest,
