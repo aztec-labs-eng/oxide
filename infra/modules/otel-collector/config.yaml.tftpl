@@ -256,7 +256,7 @@ exporters:
       # Each resolver operator alarms on its own series.
       - dimensions:
           - [service.name, deployment.environment.name, oxide.resolver.operator_id]
-        metric_name_selectors: ["^oxide\\.resolver\\.(watcher\\.age|scan\\.lag|sipa\\.funded_oldest_age)$"]
+        metric_name_selectors: ["^oxide\\.resolver\\.(watcher\\.age|scan\\.lag|sipa\\.funded_oldest_age|fee_juice_balance|sdn_list\\.age)$"]
       - dimensions:
           - [service.name, deployment.environment.name]
           - [service.name, deployment.environment.name, oxide.tee.fleet_id]
@@ -273,6 +273,7 @@ exporters:
         metric_name_selectors: ["^oxide\\.resolver\\.broadcast\\.count$"]
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.resolver.sipa_state]
+          - [service.name, deployment.environment.name, oxide.resolver.operator_id, oxide.resolver.sipa_state]
         metric_name_selectors: ["^oxide\\.resolver\\.resolutions$"]
       - dimensions: [[service.name, deployment.environment.name, service.version]]
         metric_name_selectors: [".*"]
