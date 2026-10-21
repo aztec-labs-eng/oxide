@@ -25,6 +25,7 @@ import {
   type UnclaimedWithdrawalsByLabel,
   type WithdrawalCheckConfig,
   countUnmatched,
+  deferClaims,
   readUnclaimedWithdrawals,
 } from './withdrawals.js';
 
@@ -62,13 +63,17 @@ export async function publishAndSaveEvents(
   run: { manifest: DeploymentManifest; events: L1EventStats; l2: L2Checks; store: EventStateStore },
   publish: (unmatched: Map<string, number>) => Promise<void>,
 ): Promise<void> {
-  const { counts, complete } = countUnmatched(run.manifest, run.events.claimedWithdrawals, {
+  const claims = [
+    ...run.events.deferredClaims,
+    ...run.events.claimedWithdrawals.map(claim => ({ ...claim, attempts: 0 })),
+  ];
+  const { counts, deferred } = countUnmatched(run.manifest, claims, {
     connected: new Set(run.l2.nodes.value?.keys()),
     withdrawals: run.l2.withdrawals.value ?? new Map(),
   });
   await publish(counts);
-  if (run.events.scanned === 'capped' || (run.events.scanned === 'finalized' && complete)) {
-    await run.store.save(run.events);
+  if (run.events.scanned !== 'none' || run.events.deferredClaims.length > 0) {
+    await run.store.save({ ...run.events, deferredClaims: deferClaims(deferred) });
   }
 }
 

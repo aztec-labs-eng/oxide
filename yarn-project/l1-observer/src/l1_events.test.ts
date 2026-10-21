@@ -2,7 +2,9 @@ import type { SSMClient } from '@aws-sdk/client-ssm';
 import { describe, expect, it } from '@jest/globals';
 import { type Address, ContractFunctionZeroDataError, type PublicClient } from 'viem';
 
+import type { ObserverNode } from './aztec_node.js';
 import type { DeploymentManifest } from './deployment_manifest.js';
+import { type L2Checks, publishAndSaveEvents } from './handler.js';
 import {
   type EventStateStore,
   type L1EventStats,
@@ -98,6 +100,7 @@ describe('updateEventStats', () => {
         { portal: PORTAL, id: '0x05' },
         { portal: PORTAL, id: '0x06' },
       ],
+      deferredClaims: [],
       scanned: 'finalized',
     });
     expect(client.logRequests).toEqual([
@@ -390,6 +393,23 @@ describe('parseEventState', () => {
     expect(parseEventState(sent[0].input.Value!).escrowBalances).toEqual({ [PORTAL]: 12n });
   });
 
+  it('round-trips the deferred claims through SSM', async () => {
+    const sent: Array<{ input: { Value?: string } }> = [];
+    const ssm = { send: (command: { input: { Value?: string } }) => Promise.resolve(sent.push(command)) };
+    const store = new SsmEventStateStore('state', ssm as unknown as SSMClient);
+    const deferredClaims = [{ portal: PORTAL, id: '0x0a' as const, attempts: 2 }];
+
+    await store.save({ ...emptyState(), deferredClaims });
+
+    expect(parseEventState(sent[0].input.Value!).deferredClaims).toEqual(deferredClaims);
+  });
+
+  it('rejects a malformed deferred claim', () => {
+    expect(() => parseEventState('{"schemaVersion":2,"tokenVolumes":{},"deferredClaims":[{"id":"0x0a"}]}')).toThrow(
+      'invalid L1 observer state deferredClaims',
+    );
+  });
+
   it('rejects an unsupported schema', () => {
     expect(() => parseEventState('{"schemaVersion":3}')).toThrow('unsupported L1 observer state schema');
   });
@@ -406,6 +426,60 @@ describe('parseEventState', () => {
     );
   });
 });
+
+describe('event scan with a failing withdrawal check', () => {
+  it('saves the counters and reconciles the escrow while the withdrawal check of a label keeps failing', async () => {
+    const store = new FakeEventStore({ ...emptyState(), lastFinalizedBlock: 100n, escrowBalances: { [PORTAL]: 100n } });
+    const published: Array<Pick<L1EventStats, 'withdrawalCount' | 'escrowUnexplained'>> = [];
+    const runs = [
+      { finalizedBlock: 3_000n, balance: 90n },
+      { finalizedBlock: 3_000n, balance: 60n },
+      { finalizedBlock: 3_005n, balance: 20n },
+    ];
+    for (const [index, { finalizedBlock, balance }] of runs.entries()) {
+      const nullifier = `0x0${index}`;
+      const client = new FakeEventClient({
+        finalizedBlock,
+        balances: { [PORTAL]: balance },
+        events: { WithdrawalOrRefund: [{ args: { flow: 0, nullifier, executionAmount: 10n } }] },
+      });
+      const events = await updateEventStats({
+        client: client as unknown as PublicClient,
+        manifest: singleEntryManifest(),
+        store,
+      });
+      await publishAndSaveEvents(
+        { manifest: singleEntryManifest(), events, l2: failedWithdrawalCheck(), store },
+        () => {
+          published.push({ withdrawalCount: events.withdrawalCount, escrowUnexplained: events.escrowUnexplained });
+          return Promise.resolve();
+        },
+      );
+    }
+
+    expect(published).toEqual([
+      { withdrawalCount: 1n, escrowUnexplained: [] },
+      { withdrawalCount: 2n, escrowUnexplained: [] },
+      { withdrawalCount: 3n, escrowUnexplained: [{ label: 'v1', token: TOKEN, amount: -30n }] },
+    ]);
+    expect(store.state).toMatchObject({
+      lastFinalizedBlock: 3_005n,
+      escrowBalances: { [PORTAL]: 20n },
+      deferredClaims: [
+        { portal: PORTAL, id: '0x00', attempts: 3 },
+        { portal: PORTAL, id: '0x01', attempts: 2 },
+        { portal: PORTAL, id: '0x02', attempts: 1 },
+      ],
+    });
+  });
+});
+
+function failedWithdrawalCheck(): L2Checks {
+  return {
+    nodes: { name: 'nodes', value: new Map([['v1', {} as ObserverNode]]), failed: false },
+    withdrawals: { name: 'withdrawals', value: undefined, failed: true },
+  } as L2Checks;
+}
 
 class FakeEventStore implements EventStateStore {
   readonly saved: L1EventStats[] = [];
@@ -516,6 +590,7 @@ function emptyState(): L1EventStats {
     escrowBalances: {},
     escrowUnexplained: [],
     claimedWithdrawals: [],
+    deferredClaims: [],
     scanned: 'none',
   };
 }

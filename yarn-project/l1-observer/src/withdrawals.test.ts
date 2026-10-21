@@ -36,7 +36,7 @@ const NONE = { count: 0, oldestAgeSeconds: 0 };
 const OTHER_PORTAL = '0x0000000000000000000000000000000000000201' as Address;
 
 describe('countUnmatched', () => {
-  it('counts the claimed withdrawals of a label that have no initiation', () => {
+  it('counts the claimed withdrawals of a label that have no initiation and defers those of a failed label', () => {
     const initiated = { initiated: new Set(['0xaa']) } as UnclaimedWithdrawals;
     const claimed = [
       { portal: PORTAL, id: '0xAA' as Hex },
@@ -49,7 +49,7 @@ describe('countUnmatched', () => {
       withdrawals: new Map([['v1', initiated]]),
     });
 
-    expect(result).toEqual({ counts: new Map([['v1', 1]]), complete: false });
+    expect(result).toEqual({ counts: new Map([['v1', 1]]), deferred: [claimed[2]] });
   });
 
   it('skips the claimed withdrawals of a label that has no connected node', () => {
@@ -64,10 +64,10 @@ describe('countUnmatched', () => {
       withdrawals: new Map([['v1', initiated]]),
     });
 
-    expect(result).toEqual({ counts: new Map([['v1', 1]]), complete: true });
+    expect(result).toEqual({ counts: new Map([['v1', 1]]), deferred: [] });
   });
 
-  it('is complete when every claimed withdrawal has a label result', () => {
+  it('defers no claim when every claimed withdrawal has a label result', () => {
     const initiated = { initiated: new Set(['0xaa']) } as UnclaimedWithdrawals;
 
     const result = countUnmatched(manifestOf([entry()]), [{ portal: PORTAL, id: '0xaa' as Hex }], {
@@ -75,7 +75,7 @@ describe('countUnmatched', () => {
       withdrawals: new Map([['v1', initiated]]),
     });
 
-    expect(result).toEqual({ counts: new Map([['v1', 0]]), complete: true });
+    expect(result).toEqual({ counts: new Map([['v1', 0]]), deferred: [] });
   });
 });
 

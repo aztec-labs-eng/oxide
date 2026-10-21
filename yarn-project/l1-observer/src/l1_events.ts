@@ -63,6 +63,10 @@ export interface ClaimedWithdrawal {
   id: Hex;
 }
 
+export interface DeferredClaim extends ClaimedWithdrawal {
+  attempts: number;
+}
+
 export type EventScanEnd = 'none' | 'capped' | 'finalized';
 
 interface FpcFunding {
@@ -87,6 +91,7 @@ export interface L1EventStats {
   escrowBalances: Record<string, bigint>;
   escrowUnexplained: EscrowUnexplained[];
   claimedWithdrawals: ClaimedWithdrawal[];
+  deferredClaims: DeferredClaim[];
   scanned: EventScanEnd;
 }
 
@@ -431,6 +436,7 @@ function addDelta(state: L1EventStats, delta: L1EventStats, lastFinalizedBlock: 
     escrowBalances: delta.escrowBalances,
     escrowUnexplained: delta.escrowUnexplained,
     claimedWithdrawals: delta.claimedWithdrawals,
+    deferredClaims: state.deferredClaims,
     scanned: delta.scanned,
   };
 }
@@ -457,6 +463,7 @@ export function parseEventState(value: string): L1EventStats {
     escrowBalances: stateBalances(parsed.escrowBalances),
     escrowUnexplained: [],
     claimedWithdrawals: [],
+    deferredClaims: stateDeferredClaims(parsed.deferredClaims),
     scanned: 'none',
   };
 }
@@ -480,6 +487,7 @@ function serializeEventState(state: L1EventStats): string {
     escrowBalances: Object.fromEntries(
       Object.entries(state.escrowBalances).map(([portal, balance]) => [portal, balance.toString()]),
     ),
+    deferredClaims: state.deferredClaims,
   });
 }
 
@@ -500,8 +508,25 @@ function emptyEventState(): L1EventStats {
     escrowBalances: {},
     escrowUnexplained: [],
     claimedWithdrawals: [],
+    deferredClaims: [],
     scanned: 'none',
   };
+}
+
+function stateDeferredClaims(value: unknown): DeferredClaim[] {
+  if (value === undefined) {
+    return [];
+  }
+  const valid = (claim: unknown) =>
+    isRecord(claim) &&
+    typeof claim.portal === 'string' &&
+    typeof claim.id === 'string' &&
+    /^0x[0-9a-fA-F]+$/.test(claim.id) &&
+    Number.isInteger(claim.attempts);
+  if (!Array.isArray(value) || !value.every(valid)) {
+    throw new Error('invalid L1 observer state deferredClaims');
+  }
+  return value.map(claim => ({ portal: getAddress(claim.portal), id: claim.id, attempts: claim.attempts }));
 }
 
 function stateBalances(value: unknown): Record<string, bigint> {
