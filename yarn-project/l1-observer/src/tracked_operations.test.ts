@@ -592,13 +592,32 @@ describe('updateTrackedOperations', () => {
     expect(stats.get('v1')).toEqual(IDLE);
   });
 
-  it('does not count a refund below the threshold', async () => {
+  it('does not simulate or count a refund below the threshold', async () => {
     const store = memoryStore({ rows: [{ ...refundRow([NULLIFIER_A]), broadcastAt: NOW - 3_000 }] });
 
-    const { value: stats } = await run({ node: fakeNode({ logs: [], txs: {} }), store, balances: {} });
+    const { value: stats, client } = await run({ node: fakeNode({ logs: [], txs: {} }), store, balances: {} });
 
     expect(stats.get('v1')).toEqual(IDLE);
     expect(store.state.rows).toHaveLength(1);
+    expect(client.calls).toEqual([]);
+  });
+
+  it('does not simulate again a refund with an invalid proof, and drops it once a nullifier is spent', async () => {
+    const store = memoryStore({ rows: [refundRow([NULLIFIER_A])] });
+    const node = fakeNode({ logs: [], txs: {} });
+    const simulations = { [NULLIFIER_A]: portalRevert('OxidePortal__InvalidFrozenNotesRefundProof') };
+
+    const first = await run({ node, store, balances: {}, simulations });
+    const second = await run({ node, store, balances: {}, simulations });
+
+    expect(first.client.calls).toHaveLength(1);
+    expect(second.client.calls).toEqual([]);
+    expect(second.value.get('v1')).toEqual(IDLE);
+    expect(store.state.rows.map(r => r.simulation)).toEqual(['OxidePortal__InvalidFrozenNotesRefundProof']);
+
+    await run({ node, store, balances: { [NULLIFIER_A]: true } });
+
+    expect(store.state.rows).toEqual([]);
   });
 
   it('keeps a corrected refund for the same nullifiers as a new refund', async () => {

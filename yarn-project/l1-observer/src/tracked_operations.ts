@@ -114,6 +114,19 @@ const ESCROW_FACTORY_ABI = [...SWAP_ESCROW_FACTORY_ABIS, ...BRIDGE_ESCROW_FACTOR
   abi.filter(item => item.type === 'function' && item.name === 'deployAndExecute'),
 );
 
+const PERMANENT_REFUND_ERRORS = [
+  'OxidePortal__InvalidFrozenNotesRefundProof',
+  'OxidePortal__InvalidFrozenDepositRefundProof',
+  'OxidePortal__InvalidUnprocessedDepositRefundProof',
+  'ECDSAInvalidSignature',
+  'ECDSAInvalidSignatureLength',
+  'ECDSAInvalidSignatureS',
+];
+
+const REVERT_ABI = [OxidePortalAbi as Abi, ...SWAP_ESCROW_FACTORY_ABIS, ...BRIDGE_ESCROW_FACTORY_ABIS].flatMap(abi =>
+  abi.filter(item => item.type === 'error'),
+);
+
 const REFUND_FUNCTIONS = ['refundFrozenNotes', 'refundFrozenDeposit', 'refundUnprocessedDeposit'];
 
 const REFUND_ABI = (OxidePortalAbi as Abi).filter(
@@ -419,10 +432,18 @@ async function readRow(env: ReadEnv, row: TrackedOperationRow, results: ReadResu
 
 function shouldSimulate(row: TrackedOperationRow, values: unknown[], context: SettleContext): boolean {
   if (row.kind === 'refund') {
-    return !values.some(Boolean);
+    return (
+      !values.some(Boolean) &&
+      !permanentlyReverts(row) &&
+      context.nowSeconds - row.broadcastAt > context.migrationPendingAfterSeconds
+    );
   }
   const funded = (values[0] as bigint) > BigInt(row.threshold);
   return funded && row.fundedAt !== undefined && context.nowSeconds - row.fundedAt > context.stuckAfterSeconds;
+}
+
+function permanentlyReverts(row: TrackedOperationRow): boolean {
+  return PERMANENT_REFUND_ERRORS.includes(row.simulation ?? '');
 }
 
 async function simulate(client: PublicClient, row: TrackedOperationRow): Promise<string> {
@@ -447,7 +468,7 @@ function revertName(data: unknown): string {
     return 'execution reverted';
   }
   try {
-    return decodeErrorResult({ abi: OxidePortalAbi, data: data as Hex }).errorName;
+    return decodeErrorResult({ abi: REVERT_ABI, data: data as Hex }).errorName;
   } catch {
     return data.slice(0, 10);
   }
