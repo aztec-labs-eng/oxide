@@ -167,11 +167,11 @@ jq -e --arg portal "$portal" --arg teeRegistry "$tee_registry" --arg cap "$tx_am
 
 # 3. Only the factory owner can deploy the Portal. A Portal that the factory did not create is never used: the
 # PortalDeployed log of a factory transaction must name it, with this token and these caps.
-portal_topic0=$(cast keccak 'PortalDeployed(address,address,bytes32,(uint128,uint256,uint256))')
+portal_topic0=$(cast keccak 'PortalDeployed(address,address,bytes32,(uint128,uint256,uint256,uint256))')
 pad_address() { printf '0x%064s' "${1#0x}" | tr ' ' 0 | tr '[:upper:]' '[:lower:]'; }
 portal_topic=$(pad_address "$portal")
 underlying_topic=$(pad_address "$underlying")
-portal_log_data=$(cast abi-encode 'f(bytes32,(uint128,uint256,uint256))' "$token" "$caps" | tr '[:upper:]' '[:lower:]')
+portal_log_data=$(cast abi-encode 'f(bytes32,(uint128,uint256,uint256,uint256))' "$token" "$caps" | tr '[:upper:]' '[:lower:]')
 
 # Prints the deployment proof of the Portal from the receipt of factory transaction $1, or fails.
 portal_deployment() {
