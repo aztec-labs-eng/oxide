@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {IERC1271} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
-import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
-import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {Address} from "@oz/utils/Address.sol";
@@ -12,7 +9,7 @@ import {TransientSlot} from "@oz/utils/TransientSlot.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {FeeChargingExecutorBase} from "@periphery/FeeChargingExecutorBase.sol";
-import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
+import {RecoveryAuthLib} from "@periphery/RecoveryAuthLib.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 contract MultiStepExecutor is FeeChargingExecutorBase {
@@ -56,13 +53,10 @@ contract MultiStepExecutor is FeeChargingExecutorBase {
     uint256 _deadline
   ) external {
     require(_args.content.executor == address(this), Errors.MultiStepExecutor__NotThisExecutor());
-    require(block.timestamp <= _deadline, Errors.MultiStepExecutor__RecoveryExpired(_deadline));
     require(_recipient != address(0), Errors.MultiStepExecutor__ZeroRecoveryRecipient());
-    bytes32 derivedCommitment = RecoveryCommitmentLib.deriveRecoveryCommitment(_recoverySalt, _account);
-    bytes32 payloadCommitment = abi.decode(_args.userPayload, (UserPayload)).recoveryCommitment;
-    require(derivedCommitment == payloadCommitment, Errors.MultiStepExecutor__RecoveryCommitmentMismatch());
+    bytes32 commitment = abi.decode(_args.userPayload, (UserPayload)).recoveryCommitment;
     bytes32 digest = keccak256(abi.encode(address(this), block.chainid, _args.withdrawalId, _recipient, _deadline));
-    require(_isValidSignature(_account, digest, _signature), Errors.MultiStepExecutor__InvalidSignature());
+    RecoveryAuthLib.authorize(commitment, _recoverySalt, _account, digest, _signature, _deadline);
 
     TransientSlot.AddressSlot slot = RECOVERY_RECIPIENT_SLOT.asAddress();
     slot.tstore(_recipient);
@@ -98,15 +92,6 @@ contract MultiStepExecutor is FeeChargingExecutorBase {
     for (uint256 i = 0; i < payload.steps.length; i++) {
       Address.functionCall(payload.steps[i].target, payload.steps[i].data);
     }
-  }
-
-  function _isValidSignature(address _account, bytes32 _digest, bytes calldata _signature) private view returns (bool) {
-    if (_account.code.length == 0) {
-      (address recovered, ECDSA.RecoverError err,) =
-        ECDSA.tryRecoverCalldata(MessageHashUtils.toEthSignedMessageHash(_digest), _signature);
-      return err == ECDSA.RecoverError.NoError && recovered == _account;
-    }
-    return IERC1271(_account).isValidSignature(_digest, _signature) == IERC1271.isValidSignature.selector;
   }
 
   function _distribute(Transfer[] memory _transfers, uint256 _total) private {

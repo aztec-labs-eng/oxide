@@ -26,10 +26,7 @@ library Errors {
   error MultiStepExecutor__ZeroTransferRecipient();
   error MultiStepExecutor__LastTransferNotMax();
   error MultiStepExecutor__NotThisExecutor();
-  error MultiStepExecutor__RecoveryExpired(uint256 deadline);
   error MultiStepExecutor__ZeroRecoveryRecipient();
-  error MultiStepExecutor__RecoveryCommitmentMismatch();
-  error MultiStepExecutor__InvalidSignature();
 
   error CoreAdapter__ZeroRecipient();
   error MakerPsmAdapter__InsufficientOutput(uint256 amountOut, uint256 minOut);

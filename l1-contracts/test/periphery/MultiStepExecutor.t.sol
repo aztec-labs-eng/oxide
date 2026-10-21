@@ -11,6 +11,7 @@ import {Errors as CoreErrors} from "@core/lib/Errors.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {MultiStepExecutor} from "@periphery/MultiStepExecutor.sol";
+import {RecoveryAuthLib} from "@periphery/RecoveryAuthLib.sol";
 import {CoreAdapter} from "@periphery/adapters/CoreAdapter.sol";
 import {MockCallTarget} from "@test/mocks/MockCallTarget.sol";
 import {MultiStepExecutorTestBase} from "@test/periphery/MultiStepExecutorTestBase.sol";
@@ -415,7 +416,7 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, recoveryRecipient, deadline));
     vm.warp(deadline + 1);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.MultiStepExecutor__RecoveryExpired.selector, deadline));
+    vm.expectRevert(abi.encodeWithSelector(RecoveryAuthLib.RecoveryAuthLib__RecoveryExpired.selector, deadline));
     executor.recover(args, RECOVERY_SALT, address(recoveryAccount), signature, recoveryRecipient, deadline);
   }
 
@@ -431,7 +432,7 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     IOxidePortal.WithdrawArgs memory args = _relayArgs(_plainPayload(alice), AMOUNT);
     bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, recoveryRecipient, deadline));
 
-    vm.expectRevert(Errors.MultiStepExecutor__RecoveryCommitmentMismatch.selector);
+    vm.expectRevert(RecoveryAuthLib.RecoveryAuthLib__RecoveryCommitmentMismatch.selector);
     executor.recover(args, keccak256("wrong-salt"), address(recoveryAccount), signature, recoveryRecipient, deadline);
   }
 
@@ -440,7 +441,7 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     address eoa = vm.addr(EOA_KEY);
     bytes memory signature = _signWithEoa(EOA_KEY, _recoveryDigest(args.withdrawalId, recoveryRecipient, deadline));
 
-    vm.expectRevert(Errors.MultiStepExecutor__RecoveryCommitmentMismatch.selector);
+    vm.expectRevert(RecoveryAuthLib.RecoveryAuthLib__RecoveryCommitmentMismatch.selector);
     executor.recover(args, RECOVERY_SALT, eoa, signature, recoveryRecipient, deadline);
   }
 
@@ -448,7 +449,7 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     IOxidePortal.WithdrawArgs memory args = _relayArgs(_payloadRecoverableBy(vm.addr(EOA_KEY)), AMOUNT);
     bytes memory signature = _signWithEoa(EOA_KEY + 1, _recoveryDigest(args.withdrawalId, recoveryRecipient, deadline));
 
-    vm.expectRevert(Errors.MultiStepExecutor__InvalidSignature.selector);
+    vm.expectRevert(RecoveryAuthLib.RecoveryAuthLib__InvalidSignature.selector);
     executor.recover(args, RECOVERY_SALT, vm.addr(EOA_KEY), signature, recoveryRecipient, deadline);
   }
 
@@ -456,7 +457,7 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     IOxidePortal.WithdrawArgs memory args = _relayArgs(_plainPayload(alice), AMOUNT);
     bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, recoveryRecipient, deadline));
 
-    vm.expectRevert(Errors.MultiStepExecutor__InvalidSignature.selector);
+    vm.expectRevert(RecoveryAuthLib.RecoveryAuthLib__InvalidSignature.selector);
     executor.recover(args, RECOVERY_SALT, address(recoveryAccount), signature, makeAddr("thief"), deadline);
   }
 
@@ -465,7 +466,7 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     IOxidePortal.WithdrawArgs memory other = _relayArgs(_plainPayload(alice), AMOUNT);
     bytes memory signature = _signWithPasskey(_recoveryDigest(signed.withdrawalId, recoveryRecipient, deadline));
 
-    vm.expectRevert(Errors.MultiStepExecutor__InvalidSignature.selector);
+    vm.expectRevert(RecoveryAuthLib.RecoveryAuthLib__InvalidSignature.selector);
     executor.recover(other, RECOVERY_SALT, address(recoveryAccount), signature, recoveryRecipient, deadline);
   }
 
@@ -473,7 +474,7 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     IOxidePortal.WithdrawArgs memory args = _relayArgs(_plainPayload(alice), AMOUNT);
     bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, recoveryRecipient, deadline));
 
-    vm.expectRevert(Errors.MultiStepExecutor__InvalidSignature.selector);
+    vm.expectRevert(RecoveryAuthLib.RecoveryAuthLib__InvalidSignature.selector);
     executor.recover(args, RECOVERY_SALT, address(recoveryAccount), signature, recoveryRecipient, deadline + 1);
   }
 
@@ -482,7 +483,7 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     bytes memory signature = _signWithEoa(EOA_KEY, _recoveryDigest(args.withdrawalId, recoveryRecipient, deadline));
     vm.chainId(block.chainid + 1);
 
-    vm.expectRevert(Errors.MultiStepExecutor__InvalidSignature.selector);
+    vm.expectRevert(RecoveryAuthLib.RecoveryAuthLib__InvalidSignature.selector);
     executor.recover(args, RECOVERY_SALT, vm.addr(EOA_KEY), signature, recoveryRecipient, deadline);
   }
 
