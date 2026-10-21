@@ -36,7 +36,7 @@ export interface WithdrawalBacklog {
 export interface UnclaimedWithdrawals {
   unclaimed: WithdrawalBacklog;
   claimableUnclaimed?: WithdrawalBacklog;
-  unproven: WithdrawalBacklog;
+  unproven?: WithdrawalBacklog;
   initiated: Set<string>;
 }
 
@@ -94,11 +94,12 @@ function combine(entries: UnclaimedWithdrawals[]): UnclaimedWithdrawals {
     count: entries.reduce((total, entry) => total + pick(entry).count, 0),
     oldestAgeSeconds: entries.reduce((oldest, entry) => Math.max(oldest, pick(entry).oldestAgeSeconds), 0),
   });
-  const claimable = entries.map(entry => entry.claimableUnclaimed);
+  const sumAll = (pick: (entry: UnclaimedWithdrawals) => WithdrawalBacklog | undefined) =>
+    entries.some(entry => pick(entry) === undefined) ? undefined : sum(entry => pick(entry)!);
   return {
     unclaimed: sum(entry => entry.unclaimed),
-    claimableUnclaimed: claimable.includes(undefined) ? undefined : sum(entry => entry.claimableUnclaimed!),
-    unproven: sum(entry => entry.unproven),
+    claimableUnclaimed: sumAll(entry => entry.claimableUnclaimed),
+    unproven: sumAll(entry => entry.unproven),
     initiated: new Set(entries.flatMap(entry => [...entry.initiated])),
   };
 }
@@ -128,9 +129,13 @@ async function readEntry(
       target.failures.push(labelFailure(deployment.label, error));
       return undefined;
     }),
-    unproven: backlog(
-      initiated.filter(withdrawal => withdrawal.blockNumber > range.provenEnd).map(withdrawal => withdrawal.ageSeconds),
-    ),
+    unproven: range.hasCheckpointed
+      ? backlog(
+          initiated
+            .filter(withdrawal => withdrawal.blockNumber > range.provenEnd)
+            .map(withdrawal => withdrawal.ageSeconds),
+        )
+      : undefined,
     initiated: new Set(initiated.map(withdrawal => withdrawal.withdrawalId.toLowerCase())),
   };
 }
@@ -195,7 +200,10 @@ async function readScanRange(target: EntryTarget) {
   const { client, node, deployment } = target;
   const [proven, checkpointed, portal] = await Promise.all([
     readBlock(node, 'proven'),
-    readBlock(node, 'checkpointed'),
+    readBlock(node, 'checkpointed').catch(error => {
+      target.failures.push(labelFailure(deployment.label, error));
+      return undefined;
+    }),
     multicallInChunks<unknown>(
       client,
       (['$frozen', '$freezeCheckpointNumber', 'ROLLUP'] as const).map(functionName => ({
@@ -208,7 +216,8 @@ async function readScanRange(target: EntryTarget) {
   const [frozen, freezeCheckpoint, rollup] = portal.map(resultOf) as [boolean, bigint, Address];
   const cap = frozen ? await readFreezeLastBlock(target, freezeCheckpoint) : Infinity;
   const provenEnd = Math.min(proven.blockNumber, cap);
-  return { provenEnd, scanEnd: Math.max(Math.min(checkpointed.blockNumber, cap), provenEnd), rollup };
+  const scanEnd = checkpointed ? Math.max(Math.min(checkpointed.blockNumber, cap), provenEnd) : provenEnd;
+  return { provenEnd, scanEnd, hasCheckpointed: checkpointed !== undefined, rollup };
 }
 
 async function readFreezeLastBlock(target: EntryTarget, checkpoint: bigint): Promise<number> {
