@@ -15,9 +15,13 @@ import {
 import { type BroadcastL1Operation, L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import {
+  AbiDecodingDataSizeTooSmallError,
+  AbiDecodingZeroDataError,
   type Address,
   BaseError,
   ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
+  ExecutionRevertedError,
   type PublicClient,
   erc20Abi,
   getAddress,
@@ -143,6 +147,9 @@ async function recordSafely(
   try {
     await recordOperation(broadcast, operation, state);
   } catch (error) {
+    if (!isRevertOrJunk(error)) {
+      throw error;
+    }
     log.error(`recording a sweep of broadcast tx ${broadcast.l2TxHash} failed; the check skips it`, error, {
       event: 'sipa_sweep_record_failed',
       l2TxHash: broadcast.l2TxHash,
@@ -311,6 +318,21 @@ async function sweepRouting(
 
 function isRevert(error: unknown): boolean {
   return error instanceof BaseError && error.walk(e => e instanceof ContractFunctionRevertedError) !== null;
+}
+
+function isRevertOrJunk(error: unknown): boolean {
+  return error instanceof BaseError && error.walk(isRevertOrJunkCause) !== null;
+}
+
+function isRevertOrJunkCause(error: unknown): boolean {
+  return (
+    error instanceof ContractFunctionRevertedError ||
+    error instanceof ExecutionRevertedError ||
+    error instanceof ContractFunctionZeroDataError ||
+    error instanceof AbiDecodingZeroDataError ||
+    error instanceof AbiDecodingDataSizeTooSmallError ||
+    typeof (error as { data?: unknown }).data === 'string'
+  );
 }
 
 function addRow(state: SipaSweepState, row: SipaSweepRow): void {
