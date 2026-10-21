@@ -1,5 +1,5 @@
 # Build context: repository root. Images are deployed by immutable digest.
-FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS builder
+FROM node:24.22.1-bookworm-slim@sha256:55fb5f5a527ea2c5c4a95f963e48ef90aa38c7b346054fdc8ee9957a2b55d205 AS builder
 WORKDIR /repo
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 make g++ git ca-certificates && rm -rf /var/lib/apt/lists/*
@@ -40,7 +40,7 @@ RUN cd yarn-project && yarn install --immutable && \
     yarn workspace @oxide/tee-registrar build && \
     yarn workspaces focus @oxide/tee-registrar --production
 
-FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS runtime
+FROM node:24.22.1-bookworm-slim@sha256:55fb5f5a527ea2c5c4a95f963e48ef90aa38c7b346054fdc8ee9957a2b55d205 AS runtime
 WORKDIR /repo/yarn-project
 ENV NODE_ENV=production LANG=C.UTF-8 LC_ALL=C.UTF-8 TZ=UTC
 COPY --from=builder /repo/yarn-project /repo/yarn-project
