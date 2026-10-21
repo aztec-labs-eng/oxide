@@ -26,6 +26,7 @@ import { getL1PublicClient } from './l1/client.js';
 import { assertNotFlashbots } from './l1/flashbots_protect.js';
 import { createL1TxQueue } from './l1/l1_tx_queue.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
+import { L1OperationRouter } from './l1_operations/l1_operation_router.js';
 import { WithdrawalCompletion } from './l1_operations/withdrawal_completion.js';
 import { ChainlinkPriceOracle } from './price_oracle/chainlink_price_oracle.js';
 import { startEpochProofs } from './prover/index.js';
@@ -175,14 +176,14 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         ),
       );
       await assertSimulateV1Supported(publicClient, config.readL1RpcUrl);
-      // Two served entries on one Broadcaster both record and may both submit every operation on it.
-      const broadcasters = new Map<string, string[]>();
-      const noteServed = (deployment: ResolvedManifestDeployment) => {
-        const shared = recordBroadcaster(broadcasters, deployment);
-        if (shared) {
-          log.warn(`shared broadcaster ${deployment.publicConfig.broadcaster} portals=${shared.join(',')}`);
-        }
-      };
+      // Assigns each operation on a shared Broadcaster to a single worker. All startup deployments are added to the
+      // router before any worker is started, so the owner of an operation doesn't change after a worker has stored it.
+      // The pinned deployment is added first and is always active, so it takes priority in case of ties.
+      const router = new L1OperationRouter(log);
+      const startupDeployments = [...(pinnedSkip ? [] : [manifest.current]), ...historical];
+      for (const deployment of startupDeployments) {
+        router.addWorker(deployment);
+      }
       const start = async (deployment: ResolvedManifestDeployment, store: SqliteStateStore) => {
         const { publicConfig, label } = deployment;
         const portal = new OxidePortalContract(publicClient, publicConfig.portal);
@@ -202,6 +203,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           publicClient,
           store,
           broadcaster: publicConfig.broadcaster,
+          ownership: router.ownershipFor(deployment),
           payoutTokens,
           watchedTokens: depositTokensFor(chainId, publicConfig.token),
           l1OperationsSubmission,
@@ -236,11 +238,11 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
             `(${pinnedSkip.reason}); fpc-funding and epoch proofs still run for it when enabled`,
         );
       } else {
-        noteServed(manifest.current);
         currentServices.push(await start(manifest.current, state));
       }
       const discover = (deployment: ResolvedManifestDeployment, path: string) => {
-        noteServed(deployment);
+        // A deployment that the manifest refresher finds is added here; a startup deployment is added already.
+        router.addWorker(deployment);
         const supervisor = new HistoricalDeploymentSupervisor({
           label: deployment.label,
           portal: deployment.publicConfig.portal.toString(),
@@ -338,21 +340,6 @@ export function assertNodeRollupVersion(nodeRollupVersion: bigint, current: Reso
         `${current.label}:${current.publicConfig.portal} is on ${expected}`,
     );
   }
-}
-
-/**
- * Record a served deployment's Broadcaster. Returns every served Portal on that Broadcaster once there is more than
- * one, and `undefined` otherwise.
- */
-export function recordBroadcaster(
-  served: Map<string, string[]>,
-  deployment: ResolvedManifestDeployment,
-): string[] | undefined {
-  const broadcaster = deployment.publicConfig.broadcaster.toString();
-  const portals = served.get(broadcaster) ?? [];
-  portals.push(deployment.publicConfig.portal.toString());
-  served.set(broadcaster, portals);
-  return portals.length > 1 ? [...portals] : undefined;
 }
 
 /**
