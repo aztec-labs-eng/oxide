@@ -592,7 +592,7 @@ function capRows(rows: TrackedOperationRow[]): TrackedOperationRow[] {
     ),
     ...keepFirst(
       rows.filter(row => row.kind === 'refund'),
-      (a, b) => Number(reverts(a)) - Number(reverts(b)) || a.firstSeen - b.firstSeen,
+      refundRank,
     ),
   ]);
   for (const row of rows.filter(dropped => !kept.has(dropped))) {
@@ -612,6 +612,18 @@ function rankOf(row: TrackedOperationRow): number {
   }
   const untested = row.simulation === undefined && BigInt(row.threshold) > 0n;
   return row.simulation === RUNS || untested ? 0 : UNFUNDED_RANK + 1;
+}
+
+function unsimulated(row: TrackedOperationRow): boolean {
+  return row.simulation === undefined;
+}
+
+function refundTier(row: TrackedOperationRow): number {
+  return reverts(row) ? 2 : Number(unsimulated(row));
+}
+
+function refundRank(a: TrackedOperationRow, b: TrackedOperationRow): number {
+  return refundTier(a) - refundTier(b) || (unsimulated(a) ? b.broadcastAt - a.broadcastAt : a.firstSeen - b.firstSeen);
 }
 
 function keepFirst(

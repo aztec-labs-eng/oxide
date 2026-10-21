@@ -664,6 +664,25 @@ describe('updateTrackedOperations', () => {
     expect(kept).not.toEqual(expect.arrayContaining([NULLIFIER_C]));
     expect(kept).not.toEqual(expect.arrayContaining([NULLIFIER_REVERTS]));
   });
+
+  it('keeps a new refund over older refunds below the threshold when it caps the rows, and drops the oldest', async () => {
+    const junk = Array.from({ length: 100 }, (_, index) => ({
+      ...refundRow([nonceOf(index + 1)]),
+      broadcastAt: NOW - 1_200 - index,
+      firstSeen: NOW - 1_200 - index,
+    }));
+    const refund = broadcast(103, NOW - 600, [refundOf(PORTAL, [NULLIFIER_A])]);
+    const node = fakeNode({ logs: [refund.log], txs: { [refund.hash]: refund.tx } });
+    const store = memoryStore({ rows: junk });
+
+    const { client } = await run({ node, store, balances: {} });
+
+    const kept = store.state.rows.map(r => r.nullifiers![0]);
+    expect(client.calls).toEqual([]);
+    expect(kept).toHaveLength(100);
+    expect(kept).toContain(NULLIFIER_A);
+    expect(kept).not.toContain(nonceOf(100));
+  });
 });
 
 async function run(args: {
