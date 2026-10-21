@@ -44,7 +44,7 @@ const decimal = /^(0|[1-9][0-9]*)$/;
 
 export type DeploymentProof = { blockNumber: string; transactionHash: string; blockHash: string; codeHash: string };
 
-// A withdrawal executor an earlier revision used. Withdrawals initiated on L2 name their executor, so the relayer keeps
+// A withdrawal executor an earlier revision used. Withdrawals burned on L2 name their executor, so the relayer keeps
 // finalizing for it with the withdrawal subsidy that was bound to it.
 export type RetiredExecutor = {
   plainWithdrawalExecutor: string;
