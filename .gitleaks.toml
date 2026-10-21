@@ -64,6 +64,7 @@ regexes = [
   # generic-api-key flags any high-entropy value beside a `passwordHash` key.
   '''0x228c6e38025dec30f8a4bf6971f00e3b50ba6a604cca1dfcdeb8cb18ae2e4701''', # sandbox
   '''0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c''', # staging, reused by mainnet
+  '''0x1700e9d45337e4385641b17ae5c3e2c871100cae9e28c4ea8e7f2024978061f5''', # devnext, in its bridge seeds
 
   # Passkey domain separators, sha256_to_field("ALPHA_KEY") and sha256_to_field("ALPHA_KEYS"), generated from
   # noir-projects/oxide_lib/src/constants.nr into oxide_constants.gen.ts. Public hashes of fixed strings.
