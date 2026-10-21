@@ -225,7 +225,8 @@ export function forwardingTableBridges(store: Store, table: ForwardingTableRecei
   );
 }
 
-// The row whose token is the registration fee token. Registration and metadata updates settle in that token.
+// The row whose token is the registration fee token. Registrations settle in that token. Another row may also list
+// metadata updates, so an account can pay for its update in that row's token.
 export function feeTokenRow(table: { rows: Record<string, { token: string }> }, feeToken: string): string {
   const keys = Object.entries(table.rows)
     .filter(([, row]) => row.token.toLowerCase() === feeToken.toLowerCase())
