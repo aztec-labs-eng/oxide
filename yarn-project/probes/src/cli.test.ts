@@ -2,7 +2,7 @@ import type { Meter, TelemetryClient } from '@oxide/telemetry';
 
 import { describe, expect, it, jest } from '@jest/globals';
 
-import { TELEMETRY_GRACE_MS, main } from './cli.js';
+import { TELEMETRY_GRACE_MS, main, runAndExit } from './cli.js';
 import { type Probe, ProbeSkipped } from './runner.js';
 
 function deps(run: Probe['run'], events: string[]) {
@@ -57,5 +57,21 @@ describe('main', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe('runAndExit', () => {
+  it.each([
+    ['the probe passes', ['refund_dry_run'], () => Promise.resolve(), 0],
+    ['the probe skips', ['refund_dry_run'], () => Promise.reject(new ProbeSkipped('not frozen')), 0],
+    ['the probe fails', ['refund_dry_run'], () => Promise.reject(new Error('boom')), 1],
+    ['the probe is unknown', ['nope'], () => Promise.resolve(), 1],
+  ])('exits with the code when %s', async (_, argv, run, code) => {
+    const exit = jest.fn<(code: number) => void>();
+    const logError = jest.fn<(message: string) => void>();
+    await runAndExit(argv, deps(run, []), exit, logError);
+    expect(exit).toHaveBeenCalledWith(code);
+    expect(exit).toHaveBeenCalledTimes(1);
+    expect(logError).toHaveBeenCalledTimes(argv[0] === 'nope' ? 1 : 0);
   });
 });

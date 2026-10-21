@@ -43,3 +43,20 @@ export async function main(argv: string[], deps: MainDeps): Promise<number> {
     clearTimeout(timer);
   }
 }
+
+/** Runs `main` and exits with its code, or with 1 when it throws, for example on an unknown probe or the timeout. */
+export async function runAndExit(
+  argv: string[],
+  deps: MainDeps,
+  exit: (code: number) => void,
+  logError: (message: string) => void,
+): Promise<void> {
+  let code: number;
+  try {
+    code = await main(argv, deps);
+  } catch (err) {
+    logError(String(err));
+    code = 1;
+  }
+  exit(code);
+}

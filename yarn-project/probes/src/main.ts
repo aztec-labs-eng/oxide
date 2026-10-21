@@ -2,7 +2,7 @@ import { createLogger } from '@aztec-labs/foundation/log';
 
 import { initTelemetry } from '@oxide/telemetry';
 
-import { main } from './cli.js';
+import { runAndExit } from './cli.js';
 import { readConfig } from './refund_dry_run/config.js';
 import { refundDryRunProbe } from './refund_dry_run/probe.js';
 
@@ -19,10 +19,9 @@ const probes = new Map([
   ],
 ]);
 
-main(process.argv.slice(2), { probes, initTelemetry, env: process.env }).then(
+void runAndExit(
+  process.argv.slice(2),
+  { probes, initTelemetry, env: process.env },
   code => process.exit(code),
-  err => {
-    log.error(String(err));
-    process.exit(1);
-  },
+  message => log.error(message),
 );
