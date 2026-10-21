@@ -62,6 +62,14 @@ describe('withdrawalBreakEvenBaseFee', () => {
     const input = { ...withdrawal, ...change };
     expectBreakEven(b => withdrawalProfitable(input, b), withdrawalBreakEvenBaseFee(input), expected);
   });
+  it('frozen notes refund at a fractional price: the payout is at most 1 base unit short', () => {
+    const input = { ...withdrawal, ...refund, modeledTxGas: 2_350_000n, tokenWeiPerEth: 3_000n * E18 + 10n ** 10n };
+    const breakEven = withdrawalBreakEvenBaseFee(input);
+    expect(breakEven).toBe(233_687_943n);
+    expect(withdrawalProfitable(input, breakEven)).toBe(false);
+    expect(withdrawalProfitable({ ...input, relayerTip: 1n }, breakEven)).toBe(true);
+    expect(withdrawalProfitable(input, breakEven + 1n)).toBe(false);
+  });
 });
 
 describe('depositBreakEvenBaseFee', () => {

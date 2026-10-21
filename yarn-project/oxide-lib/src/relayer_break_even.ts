@@ -33,6 +33,7 @@ export interface DepositBreakEvenInput extends RelayerGasPrices {
  * The highest base fee, in wei, at which the tip plus the subsidy pays the relayer's gas, if the relayer uses
  * `modeledTxGas`. Above the start price, the subsidy grows at the same rate as the gas cost until its cap, so it adds
  * its cap only when the tip covers the gas at the start price. Zero when the payout does not cover the priority fee.
+ * The result ignores the contract rounding, so at that fee the payout can be 1 token base unit less than the gas cost.
  */
 export function withdrawalBreakEvenBaseFee(input: WithdrawalBreakEvenInput): bigint {
   const { modeledTxGas, startPriceWei, relayerTip, tokenWeiPerEth } = input;
@@ -45,7 +46,8 @@ export function withdrawalBreakEvenBaseFee(input: WithdrawalBreakEvenInput): big
  * The highest base fee, in wei, at which the sweep tip plus the subsidy pays the relayer's gas, if the relayer uses the
  * priced `sweepGas`. The subsidy pays that gas at the base fee plus the minimum profit until its cap, so it adds its cap
  * only when that profit covers the priority fee. A tip below `minFee` gets no subsidy. Zero when the payout does not
- * cover the priority fee.
+ * cover the priority fee. The result ignores the contract rounding, so at that fee the payout can be 1 token base unit
+ * less than the gas cost.
  */
 export function depositBreakEvenBaseFee(input: DepositBreakEvenInput): bigint {
   const { sweepGas, sweepTip, tokenWeiPerEth } = input;
