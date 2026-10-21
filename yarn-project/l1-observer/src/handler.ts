@@ -121,9 +121,10 @@ async function runL2Checks(args: {
 }): Promise<L2Checks> {
   const { client, manifest, portalTokens, env } = args;
   const nowSeconds = Math.floor(Date.now() / 1000);
+  const breakEven = runBreakEvenCheck({ client, manifest, portalTokens, env });
   const nodes = await runNodesCheck(manifest, env);
   const connected = nodes.value ?? new Map();
-  const [tips, withdrawals, sipaSweeps, trackedOperations, fees, breakEven] = await Promise.all([
+  const [tips, withdrawals, sipaSweeps, trackedOperations, fees] = await Promise.all([
     runCheck('l2_tips', () => readL2Tips(connected, nowSeconds), CHECK_TIMEOUT_MS),
     runCheck(
       'withdrawals',
@@ -146,9 +147,8 @@ async function runL2Checks(args: {
     ),
     runTrackedOperationCheck({ client, manifest, nodes: connected, env, nowSeconds }),
     runCheck('l2_fees', () => readL2Fees({ nodes: connected, claimFpc: claimFpcFeeCap(env) }), CHECK_TIMEOUT_MS),
-    runBreakEvenCheck({ client, manifest, portalTokens, env }),
   ]);
-  return { nodes, tips, withdrawals, sipaSweeps, trackedOperations, fees, breakEven };
+  return { nodes, tips, withdrawals, sipaSweeps, trackedOperations, fees, breakEven: await breakEven };
 }
 
 function runBreakEvenCheck(args: {
