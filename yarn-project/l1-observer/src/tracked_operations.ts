@@ -57,6 +57,8 @@ export interface TrackedOperationCheckConfig {
 export interface SwapEscrowStats {
   unexecuted: number;
   oldestUnexecutedAgeSeconds: number;
+  capped: number;
+  factories: number;
 }
 
 export type SwapEscrowStatsByLabel = Map<string, SwapEscrowStats>;
@@ -70,11 +72,14 @@ interface Watch {
   owns: (deployment: Deployment) => boolean;
 }
 
-type EscrowFactoryField =
-  | 'swapEscrowFactory'
-  | 'swapEscrowFactoryV2'
-  | 'cctpBridgeEscrowFactory'
-  | 'acrossBridgeEscrowFactory';
+const ESCROW_FACTORY_FIELDS = [
+  'swapEscrowFactory',
+  'swapEscrowFactoryV2',
+  'cctpBridgeEscrowFactory',
+  'acrossBridgeEscrowFactory',
+] as const;
+
+type EscrowFactoryField = (typeof ESCROW_FACTORY_FIELDS)[number];
 
 interface SettleContext extends TrackedOperationCheckConfig {
   nowSeconds: number;
@@ -96,6 +101,8 @@ const RUNS = 'runs';
 const TIP_BELOW_COST = 'tip below gas cost';
 
 const MAX_ROWS_PER_LABEL = 100;
+
+const UNFUNDED_RANK = 1;
 
 const MAX_PRICE_AGE_SECONDS = 3_600n;
 
@@ -137,12 +144,12 @@ export async function updateTrackedOperations(args: {
   state.rows = state.rows.filter(row => labels.has(row.label));
   const context = { ...args.config, nowSeconds: args.nowSeconds, deployments: args.manifest.deployments };
   failures.push(...(await settleRows(args.client, state, context)));
-  state.rows = capRows(state.rows);
+  const capped = capRows(state);
   if (args.deadline?.expired) {
     throw new Error('check deadline passed before save');
   }
   await args.store.save(state);
-  return { value: summarize(state, labelsOf(targets), args), failures };
+  return { value: summarize(state, labelsOf(targets), { ...args, capped }), failures };
 }
 
 async function scanTargets(
@@ -473,37 +480,51 @@ function expired(row: TrackedOperationRow, ageSeconds: number, ttlSeconds: numbe
   return true;
 }
 
-function capRows(rows: TrackedOperationRow[]): TrackedOperationRow[] {
-  const ranked = [...rows].sort(
+function capRows(state: TrackedOperationState): Map<string, number> {
+  const ranked = [...state.rows].sort(
     (a, b) =>
-      Number(a.simulation !== RUNS) - Number(b.simulation !== RUNS) ||
-      Number(a.fundedAt === undefined) - Number(b.fundedAt === undefined) ||
-      a.firstSeen - b.firstSeen,
+      rankOf(a) - rankOf(b) || (rankOf(a) === UNFUNDED_RANK ? b.firstSeen - a.firstSeen : a.firstSeen - b.firstSeen),
   );
   const counts = new Map<string, number>();
+  const capped = new Map<string, number>();
   const kept = new Set<TrackedOperationRow>();
   for (const row of ranked) {
     const count = counts.get(row.label) ?? 0;
     if (count < MAX_ROWS_PER_LABEL) {
       kept.add(row);
       counts.set(row.label, count + 1);
+    } else {
+      capped.set(row.label, (capped.get(row.label) ?? 0) + 1);
     }
   }
-  if (kept.size < rows.length) {
-    log.warn(
-      `${rows.length - kept.size} tracked rows are above the cap of ${MAX_ROWS_PER_LABEL} per label; dropping them`,
-      {
-        event: 'tracked_operation_rows_capped',
-      },
-    );
+  for (const [label, count] of capped) {
+    log.warn(`${count} tracked rows of ${label} are above the cap of ${MAX_ROWS_PER_LABEL} per label; dropping them`, {
+      event: 'tracked_operation_rows_capped',
+      label,
+      count,
+    });
   }
-  return rows.filter(row => kept.has(row));
+  state.rows = state.rows.filter(row => kept.has(row));
+  return capped;
+}
+
+function rankOf(row: TrackedOperationRow): number {
+  if (row.fundedAt === undefined) {
+    return UNFUNDED_RANK;
+  }
+  const untested = row.simulation === undefined && BigInt(row.threshold) > 0n;
+  return row.simulation === RUNS || untested ? 0 : UNFUNDED_RANK + 1;
 }
 
 function summarize(
   state: TrackedOperationState,
   labels: string[],
-  args: { config: TrackedOperationCheckConfig; nowSeconds: number },
+  args: {
+    config: TrackedOperationCheckConfig;
+    nowSeconds: number;
+    capped: Map<string, number>;
+    manifest: DeploymentManifest;
+  },
 ): SwapEscrowStatsByLabel {
   const stats: SwapEscrowStatsByLabel = new Map();
   for (const label of labels) {
@@ -514,9 +535,19 @@ function summarize(
     stats.set(label, {
       unexecuted: ages.length,
       oldestUnexecutedAgeSeconds: ages.reduce((oldest, age) => Math.max(oldest, age), 0),
+      capped: args.capped.get(label) ?? 0,
+      factories: escrowFactoryCount(args.manifest, label),
     });
   }
   return stats;
+}
+
+function escrowFactoryCount(manifest: DeploymentManifest, label: string): number {
+  const factories = manifest.deployments
+    .filter(entry => entry.label === label)
+    .flatMap(entry => ESCROW_FACTORY_FIELDS.map(field => entry[field]?.toLowerCase()))
+    .filter(factory => factory !== undefined && factory !== zeroAddress);
+  return new Set(factories).size;
 }
 
 function sameAddress(a: string, b: string): boolean {

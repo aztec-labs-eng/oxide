@@ -29,7 +29,7 @@ import { updateTrackedOperations } from './tracked_operations.js';
 const NOW = 1_700_000_000;
 const HEAD = 110;
 const PROVEN = 100;
-const CONFIG = { stuckAfterSeconds: 1_800, rowTtlSeconds: 1_209_600, unfundedRowTtlSeconds: 86_400, lookbackBlocks: 0 };
+const CONFIG = { stuckAfterSeconds: 1_800, rowTtlSeconds: 1_209_600, unfundedRowTtlSeconds: 14_400, lookbackBlocks: 0 };
 const GAS = 100_000n;
 const USD_PER_ETH = 2_000n * 10n ** 8n;
 const FEED = '0x9999999999999999999999999999999999999999' as Address;
@@ -66,7 +66,7 @@ describe('updateTrackedOperations', () => {
     const { value: stats, failures } = await run({ node, store, balances: { [swapEscrow]: TIP + 1n } });
 
     expect(failures).toEqual([]);
-    expect(stats.get('v1')).toEqual({ unexecuted: 0, oldestUnexecutedAgeSeconds: 0 });
+    expect(stats.get('v1')).toEqual({ unexecuted: 0, oldestUnexecutedAgeSeconds: 0, capped: 0, factories: 2 });
     expect(store.state.rows).toEqual([
       {
         label: 'v1',
@@ -166,7 +166,7 @@ describe('updateTrackedOperations', () => {
     });
 
     expect(failures).toEqual([]);
-    expect(stats.get('v1')).toEqual({ unexecuted: 2, oldestUnexecutedAgeSeconds: 4_000 });
+    expect(stats.get('v1')).toEqual({ unexecuted: 2, oldestUnexecutedAgeSeconds: 4_000, capped: 0, factories: 2 });
     expect(store.state.rows.map(r => [r.recipient, r.fundedAt])).toEqual([
       [ESCROW_A, NOW - 4_000],
       [ESCROW_B, NOW - 2_000],
@@ -193,7 +193,7 @@ describe('updateTrackedOperations', () => {
     });
 
     expect(failures).toEqual([{ label: 'v1', error: outage }]);
-    expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000 });
+    expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000, capped: 0, factories: 2 });
     expect(store.state.rows.map(r => [r.recipient, r.simulation])).toEqual([
       [ESCROW_A, '0x12345678'],
       [ESCROW_C, 'runs'],
@@ -211,7 +211,7 @@ describe('updateTrackedOperations', () => {
       balances: { [ESCROW_A]: 0n, [ESCROW_B]: TIP, [ESCROW_C]: TIP },
     });
 
-    expect(stats.get('v1')).toEqual({ unexecuted: 0, oldestUnexecutedAgeSeconds: 0 });
+    expect(stats.get('v1')).toEqual({ unexecuted: 0, oldestUnexecutedAgeSeconds: 0, capped: 0, factories: 2 });
     expect(store.state.rows.map(r => r.recipient)).toEqual([ESCROW_C]);
   });
 
@@ -262,7 +262,7 @@ describe('updateTrackedOperations', () => {
     });
 
     expect(failures).toEqual([{ label: 'v1', error: failure }]);
-    expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000 });
+    expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000, capped: 0, factories: 2 });
     expect(store.state.rows).toHaveLength(1);
     expect(store.state.rows[0].failingSince).toBe(NOW);
   });
@@ -282,7 +282,7 @@ describe('updateTrackedOperations', () => {
       usdPerEth: USD_PER_ETH,
     });
 
-    expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 3_000 });
+    expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 3_000, capped: 0, factories: 2 });
     expect(store.state.rows.map(r => [r.recipient, r.simulation])).toEqual([
       [ESCROW_A, 'tip below gas cost'],
       [ESCROW_B, 'runs'],
@@ -303,7 +303,7 @@ describe('updateTrackedOperations', () => {
       balances: { [ESCROW_A]: 100n, [ESCROW_B]: 100n },
     });
 
-    expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 3_000 });
+    expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 3_000, capped: 0, factories: 2 });
     expect(store.state.rows.map(r => [r.recipient, r.simulation])).toEqual([
       [ESCROW_A, 'tip below gas cost'],
       [ESCROW_B, 'runs'],
@@ -321,7 +321,7 @@ describe('updateTrackedOperations', () => {
       entryOverrides: { depositSubsidy: ZERO_ADDRESS },
     });
 
-    expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000 });
+    expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000, capped: 0, factories: 2 });
     expect(client.priceReads).toBe(0);
   });
 
@@ -334,7 +334,7 @@ describe('updateTrackedOperations', () => {
       balances: { [ESCROW_A]: 100n },
     });
 
-    expect(stats.get('v1')).toEqual({ unexecuted: 0, oldestUnexecutedAgeSeconds: 0 });
+    expect(stats.get('v1')).toEqual({ unexecuted: 0, oldestUnexecutedAgeSeconds: 0, capped: 0, factories: 2 });
     expect(store.state.rows).toEqual([]);
   });
 
@@ -385,7 +385,7 @@ describe('updateTrackedOperations', () => {
 
   it('caps the rows of a label and keeps the rows that run first', async () => {
     const reverting = Array.from({ length: 100 }, (_, index) => ({
-      ...row(getAddress(`0x${(index + 1).toString(16).padStart(40, '0')}`)),
+      ...row(numbered(index)),
       calldata: REVERTS,
       fundedAt: NOW - 4_000,
     }));
@@ -398,22 +398,50 @@ describe('updateTrackedOperations', () => {
 
     expect(store.state.rows).toHaveLength(100);
     expect(store.state.rows.map(r => r.recipient)).toContain(ESCROW_A);
-    expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000 });
+    expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000, capped: 1, factories: 2 });
   });
 
-  it('caps the rows of a label and drops the newest unfunded rows first', async () => {
+  it('caps the rows of a label and keeps the newest unfunded rows', async () => {
     const unfunded = Array.from({ length: 100 }, (_, index) => ({
-      ...row(getAddress(`0x${(index + 1).toString(16).padStart(40, '0')}`)),
+      ...row(numbered(index)),
       firstSeen: NOW - 1_000 + index,
     }));
-    const store = memoryStore({ rows: [...unfunded, { ...row(ESCROW_A), fundedAt: NOW - 60 }] });
+    const store = memoryStore({ rows: [...unfunded, { ...row(ESCROW_A), firstSeen: NOW }] });
 
-    await run({ node: fakeNode({ logs: [], txs: {} }), store, balances: { [ESCROW_A]: 100n } });
+    const { value: stats } = await run({ node: fakeNode({ logs: [], txs: {} }), store, balances: {} });
 
     expect(store.state.rows).toHaveLength(100);
-    expect(store.state.rows.map(r => r.recipient)).not.toContain(unfunded[99].recipient);
-    expect(store.state.rows.map(r => r.recipient)).toContain(unfunded[0].recipient);
+    expect(store.state.rows.map(r => r.recipient)).not.toContain(unfunded[0].recipient);
+    expect(store.state.rows.map(r => r.recipient)).toContain(unfunded[99].recipient);
     expect(store.state.rows.map(r => r.recipient)).toContain(ESCROW_A);
+    expect(stats.get('v1')?.capped).toBe(1);
+  });
+
+  it('caps the rows of a label and drops funded rows with a zero tip before unfunded rows', async () => {
+    const junk = Array.from({ length: 100 }, (_, index) => ({
+      ...row(numbered(index)),
+      threshold: '0',
+      fundedAt: NOW - 60,
+    }));
+    const store = memoryStore({ rows: [...junk, { ...row(ESCROW_A), firstSeen: NOW - 6_000 }] });
+    const balances = Object.fromEntries(junk.map(r => [r.recipient, 1n]));
+
+    const { value: stats } = await run({ node: fakeNode({ logs: [], txs: {} }), store, balances });
+
+    expect(store.state.rows).toHaveLength(100);
+    expect(store.state.rows.map(r => r.recipient)).toContain(ESCROW_A);
+    expect(stats.get('v1')?.capped).toBe(1);
+  });
+
+  it('reports zero escrow factories when the manifest entry lists none', async () => {
+    const { value: stats } = await run({
+      node: fakeNode({ logs: [], txs: {} }),
+      store: memoryStore(),
+      balances: {},
+      entryOverrides: { swapEscrowFactoryV2: undefined, cctpBridgeEscrowFactory: undefined },
+    });
+
+    expect(stats.get('v1')).toEqual({ unexecuted: 0, oldestUnexecutedAgeSeconds: 0, capped: 0, factories: 0 });
   });
 
   it('drops the rows of a removed label and the cursor of a removed broadcaster', async () => {
@@ -471,6 +499,10 @@ async function run(args: {
     deadline: args.deadline,
   });
   return { ...result, client };
+}
+
+function numbered(index: number): Address {
+  return getAddress(`0x${(index + 1).toString(16).padStart(40, '0')}`);
 }
 
 function processed(l2TxHash: string): string {

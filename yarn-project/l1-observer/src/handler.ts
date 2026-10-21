@@ -178,7 +178,7 @@ function trackedOperationConfig(env: NodeJS.ProcessEnv): TrackedOperationCheckCo
   return {
     stuckAfterSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_SWAP_ESCROW_STUCK_AFTER_SECONDS', 1_800),
     rowTtlSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_TRACKED_OPERATION_ROW_TTL_SECONDS', 1_209_600),
-    unfundedRowTtlSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_TRACKED_OPERATION_UNFUNDED_ROW_TTL_SECONDS', 86_400),
+    unfundedRowTtlSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_TRACKED_OPERATION_UNFUNDED_ROW_TTL_SECONDS', 14_400),
     lookbackBlocks: integerEnv(env, 'OXIDE_L1_OBSERVER_TRACKED_OPERATION_LOOKBACK_BLOCKS', 300),
   };
 }
@@ -403,6 +403,8 @@ function recordSwapEscrowMetrics(meter: Meter, l2: L2Checks): void {
     meter
       .createGauge(Metrics.L1_OBSERVER_SWAP_ESCROW_UNEXECUTED_OLDEST_AGE)
       .record(escrows.oldestUnexecutedAgeSeconds, labelAttributes(label));
+    meter.createGauge(Metrics.L1_OBSERVER_SWAP_ESCROW_CAPPED).record(escrows.capped, labelAttributes(label));
+    meter.createGauge(Metrics.L1_OBSERVER_SWAP_ESCROW_FACTORIES).record(escrows.factories, labelAttributes(label));
   }
 }
 
