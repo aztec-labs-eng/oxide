@@ -24,6 +24,7 @@ import {
   erc20Abi,
   getAddress,
   parseAbi,
+  zeroAddress,
 } from 'viem';
 
 import type { NodesByLabel } from './aztec_node.js';
@@ -373,9 +374,7 @@ async function settleRows(
   state: TrackedOperationState,
   context: SettleContext,
 ): Promise<LabelFailure[]> {
-  let pricing: Promise<Pricing | undefined> | undefined;
-  const env = { client, context, pricing: () => (pricing ??= readPricing(client, context.deployments)) };
-  const reads = await readRows(env, state.rows);
+  const reads = await readRows(client, state.rows, context);
   const failures: LabelFailure[] = [];
   state.rows = state.rows.filter((row, index) => {
     const read = reads[index];
@@ -399,17 +398,38 @@ interface ReadEnv {
   pricing: () => Promise<Pricing | undefined>;
 }
 
-async function readRows(env: ReadEnv, rows: TrackedOperationRow[]): Promise<RowRead[]> {
+async function readRows(client: PublicClient, rows: TrackedOperationRow[], context: SettleContext): Promise<RowRead[]> {
   const reads = rows.map(readsOf);
-  const results = await multicallInChunks<unknown>(env.client, reads.flat());
+  const results = await multicallInChunks<unknown>(client, reads.flat());
   let offset = 0;
-  const grouped = reads.map(rowReads => results.slice(offset, (offset += rowReads.length)));
-  return Promise.all(rows.map((row, index) => readRow(env, row, grouped[index])));
+  const values = reads.map(rowReads => valuesOf(results.slice(offset, (offset += rowReads.length))));
+  const stuck = rows.filter((row, index) => row.kind !== 'refund' && simulates(row, values[index], context));
+  let pricing: Promise<Pricing | undefined> | undefined;
+  const env: ReadEnv = {
+    client,
+    context,
+    pricing: () => (pricing ??= readPricing(client, pricedDeployments(context.deployments, stuck))),
+  };
+  return Promise.all(rows.map((row, index) => readRow(env, row, values[index])));
 }
 
-async function readRow(env: ReadEnv, row: TrackedOperationRow, results: ReadResult<unknown>[]): Promise<RowRead> {
+function valuesOf(results: ReadResult<unknown>[]): unknown[] | Error {
   try {
-    const values = results.map(resultOf);
+    return results.map(resultOf);
+  } catch (error) {
+    return error as Error;
+  }
+}
+
+function simulates(row: TrackedOperationRow, values: unknown[] | Error, context: SettleContext): boolean {
+  return Array.isArray(values) && shouldSimulate(row, values, context);
+}
+
+async function readRow(env: ReadEnv, row: TrackedOperationRow, values: unknown[] | Error): Promise<RowRead> {
+  if (!Array.isArray(values)) {
+    return { status: 'failure', error: values };
+  }
+  try {
     if (!shouldSimulate(row, values, env.context)) {
       return { status: 'success', values };
     }
@@ -454,15 +474,29 @@ async function simulate(client: PublicClient, row: TrackedOperationRow): Promise
 }
 
 function outcomeOf(row: TrackedOperationRow, simulation: Simulation, pricing: Pricing | undefined): string {
+  if (simulation.gas === undefined) {
+    return simulation.outcome;
+  }
+  if (BigInt(row.threshold) === 0n && simulation.gas > 0n) {
+    return TIP_BELOW_COST;
+  }
   const tokenWeiPerEth = pricing?.tokenWeiPerEthByLabel.get(row.label);
-  if (simulation.gas === undefined || pricing === undefined || tokenWeiPerEth === undefined) {
+  if (pricing === undefined || tokenWeiPerEth === undefined) {
     return simulation.outcome;
   }
   const cost = (simulation.gas * pricing.gasPrice * tokenWeiPerEth + WEI_PER_ETH - 1n) / WEI_PER_ETH;
   return BigInt(row.threshold) >= cost ? RUNS : TIP_BELOW_COST;
 }
 
+function pricedDeployments(deployments: Deployment[], stuck: TrackedOperationRow[]): Deployment[] {
+  const labels = new Set(stuck.map(row => row.label));
+  return deployments.filter(entry => labels.has(entry.label) && !sameAddress(entry.depositSubsidy, zeroAddress));
+}
+
 async function readPricing(client: PublicClient, deployments: Deployment[]): Promise<Pricing | undefined> {
+  if (deployments.length === 0) {
+    return undefined;
+  }
   try {
     const [block, priorityFee] = await Promise.all([
       client.getBlock({ blockTag: 'latest' }),
@@ -588,7 +622,7 @@ function capRows(rows: TrackedOperationRow[]): TrackedOperationRow[] {
   const kept = new Set([
     ...keepFirst(
       rows.filter(row => row.kind !== 'refund'),
-      (a, b) => Number(a.fundedAt === undefined) - Number(b.fundedAt === undefined) || b.firstSeen - a.firstSeen,
+      escrowRank,
     ),
     ...keepFirst(
       rows.filter(row => row.kind === 'refund'),
@@ -612,6 +646,14 @@ function rankOf(row: TrackedOperationRow): number {
   }
   const untested = row.simulation === undefined && BigInt(row.threshold) > 0n;
   return row.simulation === RUNS || untested ? 0 : UNFUNDED_RANK + 1;
+}
+
+function escrowRank(a: TrackedOperationRow, b: TrackedOperationRow): number {
+  return (
+    Number(a.simulation !== RUNS) - Number(b.simulation !== RUNS) ||
+    Number(a.fundedAt === undefined) - Number(b.fundedAt === undefined) ||
+    b.firstSeen - a.firstSeen
+  );
 }
 
 function unsimulated(row: TrackedOperationRow): boolean {

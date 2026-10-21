@@ -27,7 +27,7 @@ import {
 
 import type { ObserverNode } from './aztec_node.js';
 import type { Deadline } from './checks.js';
-import { PORTAL, TOKEN, blockData, entry, manifestOf } from './test_helpers.js';
+import { PORTAL, TOKEN, ZERO_ADDRESS, blockData, entry, manifestOf } from './test_helpers.js';
 import {
   type TrackedOperationRow,
   type TrackedOperationState,
@@ -332,7 +332,7 @@ describe('updateTrackedOperations', () => {
       balances: { [ESCROW_A]: 100n, [ESCROW_B]: 100n },
     });
 
-    expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 3_000, capped: 0, factories: 2 });
+    expect(stats.get('v1')).toEqual({ ...IDLE, unexecuted: 1, oldestUnexecutedAgeSeconds: 3_000 });
     expect(store.state.rows.map(r => [r.recipient, r.simulation])).toEqual([
       [ESCROW_A, 'tip below gas cost'],
       [ESCROW_B, 'runs'],
@@ -350,7 +350,7 @@ describe('updateTrackedOperations', () => {
       entryOverrides: { depositSubsidy: ZERO_ADDRESS },
     });
 
-    expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000, capped: 0, factories: 2 });
+    expect(stats.get('v1')).toEqual({ ...IDLE, unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000 });
     expect(client.priceReads).toBe(0);
   });
 
@@ -423,11 +423,16 @@ describe('updateTrackedOperations', () => {
     });
     const balances = Object.fromEntries([...reverting, row(ESCROW_A)].map(r => [r.recipient, 100n]));
 
-    const { value: stats } = await run({ node: fakeNode({ logs: [], txs: {} }), store, balances });
+    const { value: stats } = await run({
+      node: fakeNode({ logs: [], txs: {} }),
+      store,
+      balances,
+      simulations: { [REVERTS]: portalRevert('OxidePortal__NotFrozen') },
+    });
 
     expect(store.state.rows).toHaveLength(100);
     expect(store.state.rows.map(r => r.recipient)).toContain(ESCROW_A);
-    expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000, capped: 1, factories: 2 });
+    expect(stats.get('v1')).toEqual({ ...IDLE, unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000 });
   });
 
   it('caps the rows of a label and keeps the newest unfunded rows', async () => {
@@ -695,6 +700,7 @@ async function run(args: {
   manifest?: Record<string, unknown>[];
   usdPerEth?: bigint;
   extract?: (tx: unknown) => Promise<BroadcastL1Operation[]>;
+  entryOverrides?: Record<string, unknown>;
 }) {
   const manifestEntry = entry({
     l2Broadcaster: broadcasterA.toString(),
@@ -856,12 +862,15 @@ function fakeClient(balances: Reads, simulations: Record<Hex, Error>, usdPerEth?
     latestRoundData: [1n, usdPerEth, 0n, BigInt(NOW - 60), 1n],
     decimals: 8,
   };
-  return {
+  const client = {
     calls,
+    priceReads: 0,
     getBlock: () => Promise.resolve({ timestamp: BigInt(NOW), baseFeePerGas: 10n ** 9n }),
     estimateMaxPriorityFeePerGas: () => Promise.resolve(10n ** 9n),
-    readContract: ({ functionName }: { functionName: string }) =>
-      usdPerEth === undefined ? Promise.reject(new Error('no price feed')) : Promise.resolve(feed[functionName]),
+    readContract: ({ functionName }: { functionName: string }) => {
+      client.priceReads += 1;
+      return usdPerEth === undefined ? Promise.reject(new Error('no price feed')) : Promise.resolve(feed[functionName]);
+    },
     multicall: (call: { contracts: ContractCall[]; multicallAddress: Address }) => {
       expect(call.multicallAddress).toBe(MULTICALL3_ADDRESS);
       return Promise.resolve(
