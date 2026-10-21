@@ -60,6 +60,8 @@ const OUTAGE = '0xdead' as Hex;
 const OLD_PORTAL = '0x0000000000000000000000000000000000000201' as Address;
 const NULLIFIER_A = `0x${'a1'.repeat(32)}` as Hex;
 const NULLIFIER_B = `0x${'b2'.repeat(32)}` as Hex;
+const NULLIFIER_C = `0x${'c3'.repeat(32)}` as Hex;
+const NULLIFIER_REVERTS = `0x${'d4'.repeat(32)}` as Hex;
 const IDLE = {
   unexecuted: 0,
   oldestUnexecutedAgeSeconds: 0,
@@ -599,25 +601,45 @@ describe('updateTrackedOperations', () => {
     expect(store.state.rows).toHaveLength(1);
   });
 
-  it('caps the refund rows of a label, and makes room by dropping a reverting refund', async () => {
-    const full = Array.from({ length: 100 }, (_, index) => ({
-      ...refundRow([nonceOf(index + 1)]),
-      simulation: index === 0 ? 'OxidePortal__NotFrozen' : 'runs',
-    }));
-    const first = broadcast(103, NOW - 600, [refundOf(PORTAL, [NULLIFIER_A])]);
-    const second = broadcast(104, NOW - 600, [refundOf(PORTAL, [NULLIFIER_B])]);
+  it('keeps a corrected refund for the same nullifiers as a new refund', async () => {
+    const store = memoryStore({ rows: [{ ...refundRow([NULLIFIER_A]), simulation: 'OxidePortal__NotFrozen' }] });
+    const corrected = broadcast(103, NOW - 4_000, [refundOf(PORTAL, [NULLIFIER_A], 2n)]);
+    const node = fakeNode({ logs: [corrected.log], txs: { [corrected.hash]: corrected.tx } });
+
+    const { value: stats } = await run({ node, store, balances: {} });
+
+    expect(store.state.rows.map(r => r.calldata)).toEqual([
+      refundCalldata([NULLIFIER_A]),
+      refundCalldata([NULLIFIER_A], 2n),
+    ]);
+    expect(stats.get('v1')).toEqual({ ...IDLE, refundPending: 2, refundPendingOldestAgeSeconds: 5_000 });
+  });
+
+  it('caps the refund rows of a label after it drops done and reverting refunds, then drops the newest', async () => {
+    const full = Array.from({ length: 100 }, (_, index) =>
+      refundRow([index === 0 ? NULLIFIER_REVERTS : nonceOf(index + 1)]),
+    );
+    const scans = [NULLIFIER_A, NULLIFIER_B, NULLIFIER_C].map((nullifier, index) =>
+      broadcast(103 + index, NOW - 600, [refundOf(PORTAL, [nullifier])]),
+    );
     const node = fakeNode({
-      logs: [first.log, second.log],
-      txs: { [first.hash]: first.tx, [second.hash]: second.tx },
+      logs: scans.map(scan => scan.log),
+      txs: Object.fromEntries(scans.map(scan => [scan.hash, scan.tx])),
     });
     const store = memoryStore({ rows: full });
 
-    await run({ node, store, balances: {} });
+    await run({
+      node,
+      store,
+      balances: { [nonceOf(2)]: true },
+      simulations: { [NULLIFIER_REVERTS]: portalRevert('OxidePortal__NotFrozen') },
+    });
 
-    expect(store.state.rows).toHaveLength(100);
-    expect(store.state.rows.map(r => r.nullifiers![0])).toContain(NULLIFIER_A);
-    expect(store.state.rows.map(r => r.nullifiers![0])).not.toContain(NULLIFIER_B);
-    expect(store.state.rows.map(r => r.nullifiers![0])).not.toContain(nonceOf(1));
+    const kept = store.state.rows.map(r => r.nullifiers![0]);
+    expect(kept).toHaveLength(100);
+    expect(kept).toEqual(expect.arrayContaining([NULLIFIER_A, NULLIFIER_B]));
+    expect(kept).not.toEqual(expect.arrayContaining([NULLIFIER_C]));
+    expect(kept).not.toEqual(expect.arrayContaining([NULLIFIER_REVERTS]));
   });
 });
 
@@ -709,7 +731,7 @@ function sweepOf(sipa: Address): BroadcastL1Operation {
   });
 }
 
-function refundCalldata(nullifiers: Hex[]): Hex {
+function refundCalldata(nullifiers: Hex[], amount = 1n): Hex {
   return encodeFunctionData({
     abi: OxidePortalAbi,
     functionName: 'refundFrozenNotes',
@@ -718,7 +740,7 @@ function refundCalldata(nullifiers: Hex[]): Hex {
         executor: FACTORY,
         userPayload: '0x',
         relayerPayload: '0x',
-        amount: 1n,
+        amount,
         nullifiers,
         proof: '0x',
         teeSignature: '0x',
@@ -727,11 +749,11 @@ function refundCalldata(nullifiers: Hex[]): Hex {
   });
 }
 
-function refundOf(portal: Address, nullifiers: Hex[]): BroadcastL1Operation {
+function refundOf(portal: Address, nullifiers: Hex[], amount = 1n): BroadcastL1Operation {
   return {
     target: EthAddress.fromString(portal),
     payoutToken: EthAddress.fromString(TOKEN),
-    calldata: Buffer.from(refundCalldata(nullifiers).slice(2), 'hex'),
+    calldata: Buffer.from(refundCalldata(nullifiers, amount).slice(2), 'hex'),
     condition: L1OperationCondition.immediate(),
   };
 }

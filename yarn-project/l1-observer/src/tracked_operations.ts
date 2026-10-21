@@ -155,6 +155,7 @@ export async function updateTrackedOperations(args: {
   }
   pruneProcessedTxs(state);
   failures.push(...(await settleRows(args.client, state, { ...args.config, nowSeconds: args.nowSeconds })));
+  capRefunds(state);
   if (args.deadline?.expired) {
     throw new Error('check deadline passed before save');
   }
@@ -328,37 +329,35 @@ function relayerTipOf(operation: BroadcastL1Operation): bigint | undefined {
 
 function addRow(state: TrackedOperationState, row: TrackedOperationRow): void {
   const key = rowKey(row);
-  if (state.rows.some(existing => rowKey(existing) === key)) {
-    return;
-  }
-  if (row.kind !== 'refund' || hasRefundRoom(state, row)) {
+  if (!state.rows.some(existing => rowKey(existing) === key)) {
     state.rows.push(row);
   }
 }
 
-function hasRefundRoom(state: TrackedOperationState, row: TrackedOperationRow): boolean {
-  const refunds = state.rows.filter(existing => existing.kind === 'refund' && existing.label === row.label);
-  if (refunds.length < MAX_REFUND_ROWS_PER_LABEL) {
-    return true;
+function capRefunds(state: TrackedOperationState): void {
+  for (const label of new Set(state.rows.map(row => row.label))) {
+    const refunds = state.rows.filter(row => row.kind === 'refund' && row.label === label);
+    const excess = refunds.length - MAX_REFUND_ROWS_PER_LABEL;
+    if (excess <= 0) {
+      continue;
+    }
+    const dropped = [...refunds.filter(reverts), ...refunds.filter(row => !reverts(row)).reverse()].slice(0, excess);
+    for (const row of dropped.filter(row => !reverts(row))) {
+      log.warn(
+        `${label} tracks ${MAX_REFUND_ROWS_PER_LABEL} refunds; the check ignores the refund in ${row.l2TxHash}`,
+        {
+          event: 'tracked_operation_refund_cap',
+          label,
+          l2TxHash: row.l2TxHash,
+        },
+      );
+    }
+    state.rows = state.rows.filter(row => !dropped.includes(row));
   }
-  const reverting = refunds.find(reverts);
-  if (reverting !== undefined) {
-    state.rows.splice(state.rows.indexOf(reverting), 1);
-    return true;
-  }
-  log.warn(
-    `${row.label} tracks ${MAX_REFUND_ROWS_PER_LABEL} refunds; the check ignores the refund in ${row.l2TxHash}`,
-    {
-      event: 'tracked_operation_refund_cap',
-      label: row.label,
-      l2TxHash: row.l2TxHash,
-    },
-  );
-  return false;
 }
 
 function rowKey(row: TrackedOperationRow): string {
-  return (row.nullifiers === undefined ? `${row.recipient}:${row.token}` : row.nullifiers.join(':')).toLowerCase();
+  return (row.kind === 'refund' ? row.calldata : `${row.recipient}:${row.token}`).toLowerCase();
 }
 
 function readsOf(row: TrackedOperationRow): ContractFunctionParameters[] {
