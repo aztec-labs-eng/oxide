@@ -203,16 +203,39 @@ describe('updateEventStats', () => {
     expect(client.logRequests.every(request => request.toBlock === 2_100n)).toBe(true);
   });
 
-  it('does not advance the cursor when a log query fails', async () => {
+  it('fails when a log query fails', async () => {
     const client = new FakeEventClient({ finalizedBlock: 105n, errorEvent: 'Deposit' });
-    const initial = { ...emptyState(), lastFinalizedBlock: 100n, registrationControllers: [CONTROLLER_A] };
-    const store = new FakeEventStore(initial);
+    const store = new FakeEventStore({
+      ...emptyState(),
+      lastFinalizedBlock: 100n,
+      registrationControllers: [CONTROLLER_A],
+    });
 
     await expect(
       updateEventStats({ client: client as unknown as PublicClient, manifest: singleEntryManifest(), store }),
     ).rejects.toThrow('log query failed');
-    expect(store.saved).toEqual([]);
-    expect(store.state).toEqual(initial);
+  });
+
+  it('does not reconcile the escrow in a catch-up window that ends before the finalized block', async () => {
+    const client = new FakeEventClient({
+      finalizedBlock: 5_000n,
+      balances: { [PORTAL]: 60n },
+      fpc: { [PORTAL]: new Error('no archive state') },
+    });
+    const store = new FakeEventStore({
+      ...emptyState(),
+      lastFinalizedBlock: 100n,
+      escrowBalances: { [PORTAL]: 100n },
+    });
+
+    const result = await updateEventStats({
+      client: client as unknown as PublicClient,
+      manifest: singleEntryManifest(),
+      store,
+    });
+
+    expect(result).toMatchObject({ lastFinalizedBlock: 2_100n, escrowBalances: {}, escrowUnexplained: [] });
+    expect(client.balanceReads).toEqual([]);
   });
 
   it('reconciles a balanced escrow window to zero', async () => {

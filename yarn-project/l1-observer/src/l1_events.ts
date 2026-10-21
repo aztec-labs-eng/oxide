@@ -112,6 +112,7 @@ export class SsmEventStateStore implements EventStateStore {
         Name: this.parameterName,
         Overwrite: true,
         Type: 'String',
+        Tier: 'Intelligent-Tiering',
         Value: serializeEventState(state),
       }),
     );
@@ -134,14 +135,17 @@ export async function updateEventStats(args: {
     return state;
   }
   const toBlock = min(state.lastFinalizedBlock + MAX_BLOCKS_PER_RUN, finalizedBlock);
-  const fpc = await readFpcFundings(args.client, [...tokens.keys()], toBlock);
+  const reconcile = toBlock === finalizedBlock;
+  const fpc = reconcile ? await readFpcFundings(args.client, [...tokens.keys()], toBlock) : new Map();
   const scan = { manifest: args.manifest, portalTokens: tokens, state, fpc };
   const { delta, flows } = await scanEventRange(args.client, {
     ...scan,
     range: { fromBlock: state.lastFinalizedBlock + 1n, toBlock },
   });
-  delta.escrowBalances = await readEscrowBalances(args.client, tokens, toBlock);
-  delta.escrowUnexplained = reconcileEscrows(scan, { after: delta.escrowBalances, flows });
+  if (reconcile) {
+    delta.escrowBalances = await readEscrowBalances(args.client, tokens, toBlock);
+    delta.escrowUnexplained = reconcileEscrows(scan, { after: delta.escrowBalances, flows });
+  }
   return addDelta(state, delta, toBlock);
 }
 
