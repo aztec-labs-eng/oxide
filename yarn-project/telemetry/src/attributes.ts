@@ -205,7 +205,7 @@ export const L1_OBSERVER_CHECK_NAME = defineAttribute({
 
 export const L1_OBSERVER_OPERATION_KIND = defineAttribute({
   name: 'oxide.l1_observer.operation_kind',
-  description: 'The withdrawal flow or SIPA intent that a relayer break-even gas price belongs to.',
+  description: 'The withdrawal flow or SIPA intent that a relayer break-even base fee belongs to.',
   valueType: 'string',
   allowedValues: [
     'withdrawal',

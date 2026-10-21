@@ -10,7 +10,7 @@ export interface RelayerGasPrices {
   priorityFeeWei: bigint;
 }
 
-/** A `PlainWithdrawalSubsidy` flow: its `modeledTxGas`, its `$flowPricing`, the pot, and the tip from the user. */
+/** A `PlainWithdrawalSubsidy` flow: its `modeledTxGas`, its `$flowPricing`, the subsidy balance, and the user's tip. */
 export interface WithdrawalBreakEvenInput extends RelayerGasPrices {
   modeledTxGas: bigint;
   startPriceWei: bigint;
@@ -19,7 +19,7 @@ export interface WithdrawalBreakEvenInput extends RelayerGasPrices {
   relayerTip: bigint;
 }
 
-/** A `DepositSubsidy` sweep: its priced gas, its `$depositConfig` values, the pot, and the sweep tip of the SIPA. */
+/** A `DepositSubsidy` sweep: its priced gas, its `$depositConfig` values, the subsidy balance, and the SIPA's sweep tip. */
 export interface DepositBreakEvenInput extends RelayerGasPrices {
   sweepGas: bigint;
   sweepTip: bigint;
