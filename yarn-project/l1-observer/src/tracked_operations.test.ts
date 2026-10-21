@@ -43,8 +43,12 @@ const CONFIG = {
   stuckAfterSeconds: 1_800,
   migrationPendingAfterSeconds: 3_600,
   rowTtlSeconds: 1_209_600,
+  unfundedRowTtlSeconds: 86_400,
   lookbackBlocks: 0,
 };
+const GAS = 100_000n;
+const USD_PER_ETH = 2_000n * 10n ** 8n;
+const FEED = '0x9999999999999999999999999999999999999999' as Address;
 const TIP = 7n;
 const ESCROW_A = '0x1111111111111111111111111111111111111111' as Address;
 const ESCROW_B = '0x2222222222222222222222222222222222222222' as Address;
@@ -307,7 +311,7 @@ describe('updateTrackedOperations', () => {
       usdPerEth: USD_PER_ETH,
     });
 
-    expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 3_000, capped: 0, factories: 2 });
+    expect(stats.get('v1')).toEqual({ ...IDLE, unexecuted: 1, oldestUnexecutedAgeSeconds: 3_000 });
     expect(store.state.rows.map(r => [r.recipient, r.simulation])).toEqual([
       [ESCROW_A, 'tip below gas cost'],
       [ESCROW_B, 'runs'],
@@ -359,7 +363,7 @@ describe('updateTrackedOperations', () => {
       balances: { [ESCROW_A]: 100n },
     });
 
-    expect(stats.get('v1')).toEqual({ unexecuted: 0, oldestUnexecutedAgeSeconds: 0, capped: 0, factories: 2 });
+    expect(stats.get('v1')).toEqual(IDLE);
     expect(store.state.rows).toEqual([]);
   });
 
@@ -474,7 +478,7 @@ describe('updateTrackedOperations', () => {
     const store = memoryStore({
       cursorByBroadcaster: { [removed]: 50 },
       processedTxs: { [`${removed}:0x01`]: 120, '0x02': 120, '0x03': 90 },
-      rows: [{ ...row(ESCROW_A), label: 'gone' }, row(ESCROW_B)],
+      rows: [{ ...row(ESCROW_A), label: 'gone' }, { ...refundRow([NULLIFIER_A]), label: 'gone' }, row(ESCROW_B)],
     });
 
     await run({ node: fakeNode({ logs: [], txs: {} }), store, balances: {} });
@@ -670,6 +674,8 @@ async function run(args: {
   config?: typeof CONFIG;
   deadline?: Deadline;
   manifest?: Record<string, unknown>[];
+  usdPerEth?: bigint;
+  extract?: (tx: unknown) => Promise<BroadcastL1Operation[]>;
 }) {
   const manifestEntry = entry({
     l2Broadcaster: broadcasterA.toString(),
@@ -677,7 +683,7 @@ async function run(args: {
     cctpBridgeEscrowFactory: BRIDGE_FACTORY,
     ...args.entryOverrides,
   });
-  const client = fakeClient(args.balances, args.simulations ?? {});
+  const client = fakeClient(args.balances, args.simulations ?? {}, args.usdPerEth);
   const result = await updateTrackedOperations({
     client: client as unknown as PublicClient,
     manifest: manifestOf(args.manifest ?? [manifestEntry]),
@@ -823,10 +829,20 @@ function fakeNode(args: { logs: FakeLog[]; txs: Record<string, FakeTx> }) {
 
 type ContractCall = { functionName: string; args: readonly unknown[] };
 
-function fakeClient(balances: Reads, simulations: Record<Hex, Error>) {
+function fakeClient(balances: Reads, simulations: Record<Hex, Error>, usdPerEth?: bigint) {
   const calls: { account: unknown; to: Address; data: Hex }[] = [];
+  const feed: Record<string, unknown> = {
+    PRICE_FEED: FEED,
+    TOKEN_DECIMALS: 18,
+    latestRoundData: [1n, usdPerEth, 0n, BigInt(NOW - 60), 1n],
+    decimals: 8,
+  };
   return {
     calls,
+    getBlock: () => Promise.resolve({ timestamp: BigInt(NOW), baseFeePerGas: 10n ** 9n }),
+    estimateMaxPriorityFeePerGas: () => Promise.resolve(10n ** 9n),
+    readContract: ({ functionName }: { functionName: string }) =>
+      usdPerEth === undefined ? Promise.reject(new Error('no price feed')) : Promise.resolve(feed[functionName]),
     multicall: (call: { contracts: ContractCall[]; multicallAddress: Address }) => {
       expect(call.multicallAddress).toBe(MULTICALL3_ADDRESS);
       return Promise.resolve(
@@ -837,10 +853,10 @@ function fakeClient(balances: Reads, simulations: Record<Hex, Error>) {
         }),
       );
     },
-    call: (call: { account: unknown; to: Address; data: Hex }) => {
+    estimateGas: (call: { account: unknown; to: Address; data: Hex }) => {
       calls.push(call);
       const outcome = Object.entries(simulations).find(([nullifier]) => call.data.includes(nullifier.slice(2)));
-      return outcome === undefined ? Promise.resolve({ data: undefined }) : Promise.reject(outcome[1]);
+      return outcome === undefined ? Promise.resolve(GAS) : Promise.reject(outcome[1]);
     },
   };
   return client;

@@ -2,6 +2,8 @@ import { createLogger } from '@aztec-labs/foundation/log';
 
 const log = createLogger('oxide:l1-observer:checks');
 
+const SCAN_SHARE_OF_TIMEOUT = 0.5;
+
 export type CheckName = 'nodes' | 'l2_tips' | 'withdrawals' | 'sipa_sweeps' | 'tracked_operations' | 'l2_fees';
 
 export interface LabelFailure {
