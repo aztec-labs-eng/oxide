@@ -59,6 +59,7 @@ const contracts = [
   'MockLegacyDepositPool',
   'MockVerifier',
   'MockV3Aggregator',
+  'MintableToken',
   'MockOperation',
   'MockCatchingOperation',
   'MockSwapRouter',
