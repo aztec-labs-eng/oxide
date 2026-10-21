@@ -10,11 +10,10 @@ import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata
 import { initTelemetry } from '@oxide/telemetry';
 import { OFAC_SDN_LIST_URL, OfacSdnList } from '@oxide/watcher-lib/sanctions';
 
-import { type PublicClient, erc20Abi, zeroAddress } from 'viem';
+import { type PublicClient, zeroAddress } from 'viem';
 
 import { type RunConfig, redactRunConfig } from './cli/config.js';
 import {
-  type DeploymentEnvManifestPublicConfig,
   type ResolvedManifestDeployment,
   describeSkip,
   resolveDeploymentEnvManifest,
@@ -27,6 +26,7 @@ import { assertNotFlashbots } from './l1/flashbots_protect.js';
 import { createL1TxQueue } from './l1/l1_tx_queue.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { L1OperationRouter } from './l1_operations/l1_operation_router.js';
+import { PayoutTokenRegistry } from './l1_operations/payout_token_registry.js';
 import { WithdrawalCompletion } from './l1_operations/withdrawal_completion.js';
 import { ChainlinkPriceOracle } from './price_oracle/chainlink_price_oracle.js';
 import { startEpochProofs } from './prover/index.js';
@@ -180,14 +180,22 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       // the pinned deployment first, which is always running, then the manifest order. The owner of an operation can
       // change; a worker that saved the operation then gives way to the new owner before it submits.
       const router = new L1OperationRouter(log);
+      const payoutTokenRegistry = await PayoutTokenRegistry.create(publicClient, config.l1OperationsPayoutTokens, {
+        chainId,
+        log,
+      });
+      // Every startup deployment is also registered for its payout tokens before any worker starts, so each worker
+      // accepts their tokens from its first poll.
       const startupDeployments = [...(pinnedSkip ? [] : [manifest.current]), ...historical];
       for (const deployment of startupDeployments) {
         router.addWorker(deployment);
+        await payoutTokenRegistry.addDeployment({ label: deployment.label, token: deployment.publicConfig.token });
       }
+      log.info(`L1 operations accept payout in ${payoutTokenRegistry.list().join(', ')}`);
       const start = async (deployment: ResolvedManifestDeployment, store: SqliteStateStore) => {
         const { publicConfig, label } = deployment;
         const portal = new OxidePortalContract(publicClient, publicConfig.portal);
-        const payoutTokens = await selectPayoutTokens(publicClient, config.l1OperationsPayoutTokens, publicConfig);
+        await payoutTokenRegistry.addDeployment({ label, token: publicConfig.token });
         const teeSigner = opts.teeSignerFor?.(publicConfig.portal) ?? opts.teeSigner;
         if (!teeSigner && !publicConfig.enclaveUrl) {
           throw new Error(`no enclave is published for deployment ${label}:${publicConfig.portal}`);
@@ -204,7 +212,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           store,
           broadcaster: publicConfig.broadcaster,
           ownership: router.ownershipFor(deployment),
-          payoutTokens,
+          payoutTokens: payoutTokenRegistry,
           watchedTokens: depositTokensFor(chainId, publicConfig.token),
           l1OperationsSubmission,
           allowUnprofitable: config.allowUnprofitable,
@@ -343,37 +351,6 @@ export function assertNodeRollupVersion(nodeRollupVersion: bigint, current: Reso
         `${current.label}:${current.publicConfig.portal} is on ${expected}`,
     );
   }
-}
-
-/**
- * The tokens an L1-operations worker accepts as payout: the configured list, or else the token of the manifest entry.
- */
-export async function selectPayoutTokens(
-  client: Pick<PublicClient, 'readContract'>,
-  configured: EthAddress[] | undefined,
-  deployment: Pick<DeploymentEnvManifestPublicConfig, 'token'>,
-): Promise<EthAddress[]> {
-  const tokens = configured ?? [deployment.token];
-  await Promise.all(tokens.map(token => assertPriceable(client, token, 'payout token')));
-  return tokens;
-}
-
-/**
- * Each profit floor is `weiToUSD`, an 18-decimal USD amount, so the relayer can price only an 18-decimal USD
- * stablecoin.
- */
-async function assertPriceable(
-  client: Pick<PublicClient, 'readContract'>,
-  token: EthAddress,
-  what: string,
-): Promise<EthAddress> {
-  const decimals = await client.readContract({ address: token.toString(), abi: erc20Abi, functionName: 'decimals' });
-  if (decimals !== 18) {
-    throw new Error(
-      `${what} ${token.toString()} has ${decimals} decimals; the relayer prices payouts as 18-decimal USD`,
-    );
-  }
-  return token;
 }
 
 /**

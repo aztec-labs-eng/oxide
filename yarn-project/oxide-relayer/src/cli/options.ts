@@ -208,7 +208,8 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   {
     flags: '--l1-operations-payout-tokens <addresses>',
     description:
-      "comma-separated 18-decimal USD tokens that L1 operations can pay out in; default: the manifest entry's token",
+      'comma-separated 18-decimal USD tokens that L1 operations can pay out in; default: the tokens of the served ' +
+      'deployments and the tokens that their deposit sweeps pay out in',
     env: 'OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS',
   },
   {
