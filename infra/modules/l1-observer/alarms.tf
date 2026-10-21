@@ -318,7 +318,7 @@ resource "aws_cloudwatch_metric_alarm" "sipa_sweeps_unswept" {
 
 resource "aws_cloudwatch_metric_alarm" "swap_escrows_unexecuted" {
   alarm_name        = "oxide-l1-observer-swap-escrows-unexecuted-${var.deployment_env_name}"
-  alarm_description = "A withdrawal escrow is funded and its swap or bridge would run, but it did not run. If the fisherman defers swap operations for gas_price_above_max or unprofitable, the cause is L1 gas."
+  alarm_description = "A swap or bridge escrow holds more than its relayer tip for longer than OXIDE_L1_OBSERVER_SWAP_ESCROW_STUCK_AFTER_SECONDS (30 minutes by default), and its deployAndExecute runs in a simulation, but no relayer runs it. If the fisherman defers swap or bridge operations for gas_price_above_max or unprofitable, the cause is L1 gas."
 
   comparison_operator = "GreaterThanThreshold"
   threshold           = 0
