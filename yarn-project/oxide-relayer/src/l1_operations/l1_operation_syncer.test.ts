@@ -29,7 +29,7 @@ import { L1OperationSyncer, type L1OperationSyncerDeps } from './l1_operation_sy
 import type { OutboxStatus, WithdrawalCompletion } from './withdrawal_completion.js';
 
 /** A worker that is alone on its Broadcaster, so it handles every operation. */
-const OWNS_ALL: L1OperationOwnership = { owns: () => true };
+const OWNS_ALL: L1OperationOwnership = { owns: () => true, givesWayTo: () => Promise.resolve(undefined) };
 
 const BROADCASTER = AztecAddress.fromBigIntUnsafe(7n);
 const TARGET = EthAddress.random();
@@ -251,7 +251,7 @@ describe('L1OperationSyncer', () => {
     await withStore(async store => {
       const skipped = jest.fn();
       const telemetry = { l1OperationSkippedFor: skipped } as unknown as L1OperationSyncerDeps['telemetry'];
-      const ownership: L1OperationOwnership = { owns: () => false };
+      const ownership: L1OperationOwnership = { owns: () => false, givesWayTo: () => Promise.resolve(undefined) };
       await expect(buildSyncer(store, fakeNode(10, 4), { ownership, telemetry }).runOnce()).resolves.toMatchObject({
         discovered: 0,
       });

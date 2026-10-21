@@ -226,6 +226,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           pollIntervalMs: config.l1OperationsPollIntervalMs,
           logger: createLogger(`oxide-relayer:${label}:${publicConfig.portal.toString().toLowerCase()}`),
         });
+        router.attachStore(deployment, store);
         worker.start();
         operationStores.add(store);
         // One line per worker, the pinned one included, for deploy checks.
@@ -253,6 +254,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
               return {
                 stop: () => worker.stop(),
                 close: async () => {
+                  router.detachStore(deployment);
                   operationStores.delete(historicalState);
                   await historicalState.close();
                 },

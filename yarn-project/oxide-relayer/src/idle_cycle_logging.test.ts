@@ -21,7 +21,7 @@ import { TEST_RELAYER_DEPLOYMENT } from './state/test_fixtures.js';
 import type { StateStore } from './state/types.js';
 
 /** A worker that is alone on its Broadcaster, so it handles every operation. */
-const OWNS_ALL: L1OperationOwnership = { owns: () => true };
+const OWNS_ALL: L1OperationOwnership = { owns: () => true, givesWayTo: () => Promise.resolve(undefined) };
 
 /** Idle poll cycles the measurement drives, after one warm-up cycle settles the start-up work. */
 const CYCLES = 10;

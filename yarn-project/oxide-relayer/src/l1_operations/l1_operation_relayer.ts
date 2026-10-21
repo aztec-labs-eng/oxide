@@ -113,6 +113,7 @@ export class L1OperationRelayer {
       ),
       config: config.l1OperationsSubmission,
       withdrawalCompletion: config.withdrawalCompletion,
+      ownership: config.ownership,
       allowUnprofitable: config.allowUnprofitable,
       telemetry: config.telemetry,
       logger: log.createChild('l1-operation-submitter'),

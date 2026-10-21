@@ -8,10 +8,21 @@ import type {
   DeploymentEnvManifestPublicConfig,
   ResolvedManifestDeployment,
 } from '../config/deployment_env_manifest.js';
+import type { PendingL1Operation, StateStore } from '../state/types.js';
 
-/** What a worker needs: whether an operation that it read from its Broadcaster is its to handle. */
+/** What a worker needs: which operations on its Broadcaster are its to handle. */
 export interface L1OperationOwnership {
+  /** Whether the worker owns an operation that it reads from its Broadcaster. */
   owns(operation: Pick<BroadcastL1Operation, 'target' | 'payoutToken' | 'condition'>): boolean;
+  /**
+   * Returns the deployment that currently has ownership of a pending operation this worker holds, if any. If undefined,
+   * either this worker is the owner, or the owner does not currently hold the operation. Because operation ownership
+   * can change over time, a worker should call this before processing an operation to ensure it doesn't conflict with
+   * another worker.
+   */
+  givesWayTo(
+    operation: Pick<PendingL1Operation, 'operationId' | 'target' | 'payoutToken' | 'condition'>,
+  ): Promise<string | undefined>;
 }
 
 /** The parts of a manifest entry that the router reads. The router has one worker for each entry. */
@@ -29,13 +40,12 @@ export type RoutedDeployment = Pick<ResolvedManifestDeployment, 'label'> & {
  *   targets, because only that worker can complete it;
  * - for any other operation, the first worker whose token is the payout token, and else the first worker on the
  *   Broadcaster.
- *
- * A worker added later never takes an operation from a worker added before it, except that it becomes the first
- * worker for its own token when no earlier worker had that token.
  */
 export class L1OperationRouter {
   /** The deployments of the workers on each Broadcaster, by `broadcaster.toString()`, in the order they were added. */
   private readonly workers = new Map<string, RoutedDeployment[]>();
+  /** The store of each running worker, by `addressKey` of its Portal. */
+  private readonly stores = new Map<string, Pick<StateStore, 'getPendingL1Operation'>>();
 
   constructor(private readonly log: Logger) {}
 
@@ -57,13 +67,29 @@ export class L1OperationRouter {
     }
   }
 
-  /** Which operations the worker of `deployment` owns. */
+  attachStore(deployment: RoutedDeployment, store: Pick<StateStore, 'getPendingL1Operation'>): void {
+    this.stores.set(addressKey(deployment.publicConfig.portal), store);
+  }
+
+  detachStore(deployment: RoutedDeployment): void {
+    this.stores.delete(addressKey(deployment.publicConfig.portal));
+  }
+
   ownershipFor(deployment: RoutedDeployment): L1OperationOwnership {
     const { portal, broadcaster } = deployment.publicConfig;
     return {
       owns: operation => {
         const handler = this.handlerOf(broadcaster, operation);
         return handler !== undefined && handler.publicConfig.portal.equals(portal);
+      },
+      givesWayTo: async operation => {
+        const owner = this.handlerOf(broadcaster, operation);
+        if (owner === undefined || owner.publicConfig.portal.equals(portal)) {
+          return undefined;
+        }
+        const store = this.stores.get(addressKey(owner.publicConfig.portal));
+        const held = store && (await store.getPendingL1Operation(operation.operationId));
+        return held ? owner.label : undefined;
       },
     };
   }

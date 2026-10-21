@@ -78,27 +78,101 @@ describe('L1OperationRouter', () => {
     expect(router.ownershipFor(workers[0]!).owns(immediate(dai))).toBe(true);
   });
 
-  it('never moves an operation to a worker added later, and adds a known worker once', () => {
+  it('never gives an operation to a worker added later', () => {
+    const router = new L1OperationRouter(recordingLog().log);
+    const first = worker('dai-v5', dai);
+    router.addWorker(first);
+    const later = worker('dai-v6', dai);
+    router.addWorker(later);
+    expect(router.ownershipFor(first).owns(immediate(dai))).toBe(true);
+    expect(router.ownershipFor(later).owns(immediate(dai))).toBe(false);
+  });
+
+  it('makes a worker added later the owner of its own token when no earlier worker has that token', () => {
+    const router = new L1OperationRouter(recordingLog().log);
+    const first = worker('dai', dai);
+    router.addWorker(first);
+    // Before the sUSDS worker is added, the first worker owns sUSDS-paid operations through the fallback rule.
+    expect(router.ownershipFor(first).owns(immediate(sUsds))).toBe(true);
+
+    const later = worker('susds', sUsds);
+    router.addWorker(later);
+    expect(router.ownershipFor(first).owns(immediate(sUsds))).toBe(false);
+    expect(router.ownershipFor(later).owns(immediate(sUsds))).toBe(true);
+  });
+
+  it('adds a known worker once, and logs once that deployments share the broadcaster', () => {
     const { info, log } = recordingLog();
     const router = new L1OperationRouter(log);
     const first = worker('dai-v5', dai);
-    router.addWorker(first);
-    const ownership = router.ownershipFor(first);
-    expect(ownership.owns(immediate(sUsds))).toBe(true);
-
     const later = worker('dai-v6', dai);
+    router.addWorker(first);
     router.addWorker(later);
     router.addWorker(later);
-    expect(ownership.owns(immediate(dai))).toBe(true);
     expect(router.ownershipFor(later).owns(immediate(dai))).toBe(false);
     expect(info).toEqual([
       `deployments dai-v5, dai-v6 share broadcaster ${shared.toString()}; each of their L1 operations goes to one worker`,
     ]);
+  });
 
-    // A later worker becomes the handler of its own token when no earlier worker had it.
-    const susds = worker('susds', sUsds);
-    router.addWorker(susds);
-    expect(ownership.owns(immediate(sUsds))).toBe(false);
-    expect(router.ownershipFor(susds).owns(immediate(sUsds))).toBe(true);
+  describe('saved operations', () => {
+    /** A store that holds the operations with the IDs in `held`. */
+    const storeHolding = (...held: string[]) => ({
+      getPendingL1Operation: (operationId: string) =>
+        Promise.resolve(held.includes(operationId) ? ({ operationId } as never) : undefined),
+    });
+    const saved = (payoutToken: EthAddress) => ({
+      operationId: `0x${'ab'.repeat(32)}` as const,
+      ...immediate(payoutToken),
+    });
+
+    it('lets the old owner give way when a refresh adds a new owner that holds the same pending operation', async () => {
+      const router = new L1OperationRouter(recordingLog().log);
+      // Only a DAI worker runs, so it saved an sUSDS-paid operation through the fallback rule.
+      const daiWorker = worker('dai', dai);
+      router.addWorker(daiWorker);
+      const operation = saved(sUsds);
+      router.attachStore(daiWorker, storeHolding(operation.operationId));
+      await expect(router.ownershipFor(daiWorker).givesWayTo(operation)).resolves.toBeUndefined();
+
+      // The manifest refresher adds an sUSDS worker, which read the broadcast while it was unproven.
+      const susdsWorker = worker('susds', sUsds);
+      router.addWorker(susdsWorker);
+      router.attachStore(susdsWorker, storeHolding(operation.operationId));
+      await expect(router.ownershipFor(daiWorker).givesWayTo(operation)).resolves.toBe('susds');
+      // The new owner never gives way for its own operation.
+      await expect(router.ownershipFor(susdsWorker).givesWayTo(operation)).resolves.toBeUndefined();
+    });
+
+    it('keeps the operation with the worker that saved it when the owner does not hold it or is not running', async () => {
+      const router = new L1OperationRouter(recordingLog().log);
+      const daiWorker = worker('dai', dai);
+      const susdsWorker = worker('susds', sUsds);
+      router.addWorker(daiWorker);
+      router.addWorker(susdsWorker);
+      const operation = saved(sUsds);
+      const ownership = router.ownershipFor(daiWorker);
+
+      // The owner started after the broadcast was proven, so it never read the operation.
+      router.attachStore(susdsWorker, storeHolding());
+      await expect(ownership.givesWayTo(operation)).resolves.toBeUndefined();
+
+      // The owner is not running.
+      router.attachStore(susdsWorker, storeHolding(operation.operationId));
+      router.detachStore(susdsWorker);
+      await expect(ownership.givesWayTo(operation)).resolves.toBeUndefined();
+    });
+
+    it('settles copies that workers of one token saved before routing: each gives way to the first worker', async () => {
+      const router = new L1OperationRouter(recordingLog().log);
+      const workers = [worker('dai-v4', dai), worker('dai-v5', dai), worker('dai-v6', dai)];
+      const operation = saved(dai);
+      for (const item of workers) {
+        router.addWorker(item);
+        router.attachStore(item, storeHolding(operation.operationId));
+      }
+      const owners = await Promise.all(workers.map(item => router.ownershipFor(item).givesWayTo(operation)));
+      expect(owners).toEqual([undefined, 'dai-v4', 'dai-v4']);
+    });
   });
 });
