@@ -449,6 +449,26 @@ jobs:
               fi
             done
 
+      - name: Read the Aztec release of the base branch
+        # A pull request compares with its base commit. A push compares with the commit before it. A dispatch (the
+        # ci-draft rule) compares with the base commit of the branch's open pull request.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          base="$BASE_SHA"
+          if [ -z "$base" ]; then
+            base="$(gh pr view "$GITHUB_REF_NAME" --json baseRefOid --jq .baseRefOid)"
+          fi
+          git fetch --no-tags --depth=1 origin "$base"
+          version="$(git show "$base:aztec-toolchain.sh" | sed -n 's/^AZTEC_TOOLCHAIN_VERSION="\(.*\)"$/\1/p')"
+          if [ -z "$version" ]; then
+            echo "::error::aztec-toolchain.sh at the base commit $base names no AZTEC_TOOLCHAIN_VERSION."
+            exit 1
+          fi
+          echo "OXIDE_MIGRATION_BASE_AZTEC_VERSION=$version" >> "$GITHUB_ENV"
+
       - name: Run the inter-rollup migration tests
         env:
           LOG_LEVEL: warn

@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { parseSourceList, selectSources } from './source_list.js';
+import { checkAztecVersionBump, checkProdLabelsListed, parseSourceList, selectSources } from './source_list.js';
 
 const SOURCE = {
   id: 'oxide-v1-aztec-v5',
@@ -79,5 +79,45 @@ describe('selectSources', () => {
 
   it('fails on an id that the list does not have', () => {
     expect(() => selectSources(parsed, 'typo')).toThrow(/no source typo/);
+  });
+});
+
+describe('checkProdLabelsListed', () => {
+  const parsed = parseSourceList(list({ ...SOURCE, prodLabels: ['v6'] }));
+
+  it('passes when every supported prod label is listed', () => {
+    expect(() => checkProdLabelsListed(parsed, [{ label: 'v6', retired: false }])).not.toThrow();
+  });
+
+  it('allows the pre-launch labels and retired labels', () => {
+    const labels = [
+      { label: 'v3', retired: false },
+      { label: 'v5', retired: true },
+    ];
+    expect(() => checkProdLabelsListed(parsed, labels)).not.toThrow();
+  });
+
+  it('fails on a supported prod label that no source lists', () => {
+    expect(() => checkProdLabelsListed(parsed, [{ label: 'v7', retired: false }])).toThrow(
+      /labels that no source lists: v7/,
+    );
+  });
+});
+
+describe('checkAztecVersionBump', () => {
+  const parsed = parseSourceList(list(SOURCE));
+
+  it('passes a bump inside one major version, such as a nightly', () => {
+    expect(() => checkAztecVersionBump(parsed, '6.0.0-nightly.20261007', '6.0.0-nightly.20261008')).not.toThrow();
+    expect(() => checkAztecVersionBump(parsed, '6.0.0', '6.1.0')).not.toThrow();
+  });
+
+  it('passes a major bump when a source runs on the base major version', () => {
+    expect(() => checkAztecVersionBump(parsed, '5.2.0', '6.0.0-nightly.20261007')).not.toThrow();
+    expect(() => checkAztecVersionBump(parsed, '5.3.1', '6.0.0')).not.toThrow();
+  });
+
+  it('fails a major bump when no source runs on the base major version', () => {
+    expect(() => checkAztecVersionBump(parsed, '6.0.0-nightly.20261007', '7.0.0')).toThrow(/no source on Aztec 6\./);
   });
 });
