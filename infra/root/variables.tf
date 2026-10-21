@@ -42,7 +42,7 @@ variable "tee_host_node_sha256" {
 variable "tee_host_bake_revision" {
   type        = number
   description = "Bump for every parent, package, Node, or component change; creates a new image recipe and AMI."
-  default     = 2
+  default     = 3
 
   validation {
     condition     = var.tee_host_bake_revision >= 1 && var.tee_host_bake_revision == floor(var.tee_host_bake_revision)
