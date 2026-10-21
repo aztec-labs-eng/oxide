@@ -1,0 +1,5 @@
+chainId = 1
+mixer = "oxide/prod/v5-sky-refund-executor"
+sUsdsPortal = "0xd7ae00b91ba0b8e0240b22cd75fe447d177c260f"
+sUsdsPortalCodeHash = "0xc7dcc0a087218fd61f7a0fe7446b62e13eced2ef99537869be7ba5d9ab5c7ae5"
+sUsds = "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD"

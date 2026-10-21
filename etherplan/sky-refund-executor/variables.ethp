@@ -1,0 +1,19 @@
+variable "chainId" {
+  type = number
+}
+
+variable "mixer" {
+  type = string
+}
+
+variable "sUsdsPortal" {
+  type = address
+}
+
+variable "sUsdsPortalCodeHash" {
+  type = bytes32
+}
+
+variable "sUsds" {
+  type = address
+}
