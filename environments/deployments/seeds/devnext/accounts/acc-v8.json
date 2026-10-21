@@ -1,0 +1,23 @@
+{
+  "adopt": {
+    "source": "the old dev (oxide-tee account 694559095512, dev.v4.json deployments v1 and v2), deployed from f693c5ae9",
+    "domainOwner": "0xcb8314f0b9136d5e719fb75fc0130927d0369dee",
+    "nameRegistry": {
+      "address": "0x846d1f87ac78448ac07e005514da746a720ce7b3",
+      "codeHash": "0x2a40d444be14ec92613f838b24bbfa190f318e67a35752694fc432f185f324e6"
+    },
+    "accountMetadataRegistry": {
+      "address": "0x198cf5e63d632aa20dc5f5d5c142c5693290f790",
+      "codeHash": "0xad644bb7091e6dbff7df1b300b715be666a7226bfdd6b40f657d087e55a25ce8"
+    },
+    "accountFactory": {
+      "address": "0x03086b2706c34f4c0ce490438a86ce3c3cab7161",
+      "codeHash": "0xcdc7772fe5ec6dd62b6524fb702bbf82fb815adfeaa9f4e9dce592832ddb793e"
+    },
+    "accountImplementationCodeHash": "0x90b00b6f9e1e959ffce4aecb55a7b34baf40fb7f8798d9482e28938e70ab5446",
+    "legacyNameCore": {
+      "registrationController": "0x9a4afc816fa2718bc45163c840936b6382e9d3a3",
+      "resolver": "0x1992629c466f949ed07d2230aaef6968922d7b0f"
+    }
+  }
+}

@@ -32,5 +32,10 @@
     "name": "Oxide sUSDS",
     "symbol": "OXSUSDS",
     "decimals": 18
+  },
+  "claimFpc": {
+    "classId": "PENDING_CLAIM_FPC_CLASS_ID",
+    "salt": "PENDING_CLAIM_FPC_SALT",
+    "passwordHash": "PENDING_CLAIM_FPC_PASSWORD_HASH"
   }
 }

@@ -34,6 +34,7 @@ import {
   requireDependency,
   s3Store,
 } from '../lib/unit_record.js';
+import { deriveClaimFpcAddress } from './derive_claim_fpc_address.js';
 import { deploymentSeedBytes, parseSeed, parseSeedDocument, seedFile } from './parse_bridge_seed.js';
 import { type TokenImmutables, parseTokenImmutables } from './token_immutables.js';
 
@@ -95,7 +96,12 @@ export type BridgeBody = {
   frozenNotesRefundVkSha256: string;
   frozenDepositRefundVkSha256: string;
   unprocessedDepositRefundVkSha256: string;
-  claimFpc: { beneficiary: string; classId: string; salt: string };
+  // The ClaimFPC that the FPC funder pays. Each revision takes it from the seed. Records from before the seed named it
+  // have no password hash.
+  claimFpc: ClaimFpc & { passwordHash?: string };
+  // The first ClaimFPC of a bridge that was published while the ClaimFPC was fixed. It stays in the anchor of that
+  // bridge, so the bridge keeps its identity. It is null for a later bridge.
+  legacyClaimFpc: ClaimFpc | null;
   // The deployPortal transaction: its PortalDeployed log proves that the PortalFactory created the Portal.
   portalDeployment: DeploymentProof;
   l2Artifact: CatalogRef & { classId: string };
@@ -112,6 +118,8 @@ export type BridgeBody = {
 
 // The facts file one bridge run writes (deploy_bridge_contracts.sh): the body, its bridge ID and environment.
 export type BridgeFacts = BridgeBody & { stage: 'verified'; environment: string; bridgeId: string };
+
+type ClaimFpc = { beneficiary: string; classId: string; salt: string };
 
 export type BridgeReceipt = UnitRecord<BridgeBody & { retiredExecutors: RetiredExecutor[] }>;
 
@@ -136,7 +144,6 @@ const fixedFields = [
   'frozenNotesRefundVkSha256',
   'frozenDepositRefundVkSha256',
   'unprocessedDepositRefundVkSha256',
-  'claimFpc',
   'portalDeployment',
 ] as const satisfies readonly (keyof BridgeBody)[];
 
@@ -148,8 +155,26 @@ const peripheryFields = [
   'withdrawalSubsidy',
   'withdrawalPriceFeed',
   'fpcFunder',
+  'claimFpc',
   'peripheryDeployment',
 ] as const satisfies readonly (keyof BridgeBody)[];
+
+// A record from before the seed named the ClaimFPC has no legacyClaimFpc and no password hash: its ClaimFPC is the
+// legacy one. The anchor reads this from the raw candidate too, so both agree.
+function legacyClaimFpcOf(body: Pick<BridgeBody, 'claimFpc' | 'legacyClaimFpc'>): ClaimFpc | null {
+  if (body.legacyClaimFpc !== undefined) return body.legacyClaimFpc;
+  if (body.claimFpc.passwordHash !== undefined) return null;
+  const { beneficiary, classId, salt } = body.claimFpc;
+  return { beneficiary, classId, salt };
+}
+
+function parseClaimFpc(claim: Record<string, unknown>, name: string): ClaimFpc {
+  return {
+    beneficiary: stringField(claim.beneficiary, `${name}.beneficiary`, bytes32),
+    classId: stringField(claim.classId, `${name}.classId`, bytes32),
+    salt: stringField(claim.salt, `${name}.salt`, bytes32),
+  };
+}
 
 const pick = (body: BridgeBody, fields: readonly (keyof BridgeBody)[]) =>
   Object.fromEntries(fields.map(field => [field, body[field]]));
@@ -177,6 +202,9 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
   const txAmountCap = stringField(r.txAmountCap, 'txAmountCap', decimal);
   const teeRegistry = stringField(r.teeRegistry, 'teeRegistry', address);
   const claim = record(r.claimFpc, 'claimFpc');
+  const claimFpc = parseClaimFpc(claim, 'claimFpc');
+  const legacy = legacyClaimFpcOf(r as Pick<BridgeBody, 'claimFpc' | 'legacyClaimFpc'>);
+  const legacyClaimFpc = legacy === null ? null : parseClaimFpc(record(legacy, 'legacyClaimFpc'), 'legacyClaimFpc');
   const l2 = record(r.l2Deployment, 'l2Deployment');
   requireValue(
     stringField(l2.address, 'l2Deployment.address', bytes32).toLowerCase() === token.toLowerCase(),
@@ -252,10 +280,12 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
       hex64,
     ),
     claimFpc: {
-      beneficiary: stringField(claim.beneficiary, 'claimFpc.beneficiary', bytes32),
-      classId: stringField(claim.classId, 'claimFpc.classId', bytes32),
-      salt: stringField(claim.salt, 'claimFpc.salt', bytes32),
+      ...claimFpc,
+      ...(claim.passwordHash === undefined
+        ? {}
+        : { passwordHash: stringField(claim.passwordHash, 'claimFpc.passwordHash', bytes32) }),
     },
+    legacyClaimFpc,
     portalDeployment: deploymentProof(r.portalDeployment, 'portalDeployment'),
     l2Artifact: { ...artifactRef, classId },
     l2Deployment: {
@@ -299,7 +329,10 @@ export const bridgeUnit: UnitSpec<BridgeBody & { retiredExecutors: RetiredExecut
   kind: 'bridge',
   stages: ['verified'],
   anchoredBy: ['bridgeFactory'],
-  fixed: body => ({ ...pick(body, fixedFields), l2Artifact: body.l2Artifact.classId }),
+  fixed: body => {
+    const legacy = legacyClaimFpcOf(body);
+    return { ...pick(body, fixedFields), l2Artifact: body.l2Artifact.classId, ...(legacy ? { claimFpc: legacy } : {}) };
+  },
   facts: body => pick(body, peripheryFields),
   parseBody: (r, { id, environment, previous, requires }) => {
     requireL1Chain(environmentChain(environment), r, 'bridge receipt was deployed on another chain than its environment');
@@ -403,6 +436,17 @@ export async function publishBridgeReceipt(args: string[]): Promise<void> {
   requireValue(factory, `bridge factory ${seed.bridgeFactory} has no revision`);
   requireBridgeFactory(facts, factory.record);
   const requires = { bridgeFactory: dependency('identity', factory.ref, factory.record) };
+  // The ClaimFPC is the one the checked-in seed names. A bridge that was published while the ClaimFPC was fixed keeps
+  // its first ClaimFPC in its anchor.
+  const { claimFpc } = facts;
+  requireValue(
+    claimFpc.classId.toLowerCase() === checkedIn.claimFpc.classId &&
+      claimFpc.salt.toLowerCase() === checkedIn.claimFpc.salt &&
+      claimFpc.passwordHash?.toLowerCase() === checkedIn.claimFpc.passwordHash &&
+      claimFpc.beneficiary.toLowerCase() === (await deriveClaimFpcAddress(checkedIn.claimFpc)).toLowerCase(),
+    'bridge receipt ClaimFPC differs from the checked-in seed',
+  );
+  const legacyClaimFpc = readCurrent(store, bridgeUnit, facts.bridgeId)?.record.legacyClaimFpc ?? null;
   // The facts file's other fields pass through. The record envelope takes the stage, environment and bridge ID.
   const { stage: _stage, environment: _environment, bridgeId: _bridgeId, ...evidence } = raw;
   const { stage: _kind, environment: _scope, bridgeId, ...body } = facts;
@@ -410,7 +454,7 @@ export async function publishBridgeReceipt(args: string[]): Promise<void> {
     store,
     bridgeUnit,
     bridgeId,
-    { ...evidence, ...body, stage: 'verified', requires, retiredExecutors: [] },
+    { ...evidence, ...body, legacyClaimFpc, stage: 'verified', requires, retiredExecutors: [] },
     {
       // A later revision keeps the first run's fixed values and token evidence, and takes only the new periphery.
       carry: (current, next) => {

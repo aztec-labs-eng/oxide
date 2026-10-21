@@ -106,8 +106,24 @@ Then review every value. Amounts are in the underlying token's base units.
     "name": "…",
     "symbol": "…",
     "decimals": 18
+  },
+
+  // The ClaimFPC that the FPC funder pays Fee Juice to. The wallet team deploys it at the address these values give.
+  // Can change later under the same bridge ID; the next run deploys a new FPC funder for it.
+  "claimFpc": {
+    "classId": "0x…",                      // the wallet team's ClaimFPC class ID
+    "salt": "0x…",                         // a field element; use a new value for each ClaimFPC
+    "passwordHash": "0x…"                  // the hash of the ClaimFPC password, not the password
   }
 }
+```
+
+The password hash is public in the seed, so use a long random password, for example the `BRIDGE_CLAIM_FPC_PASSWORD` that the seeder makes. Get the hash and a salt, and after you write the seed, get the ClaimFPC address to give to the wallet team:
+
+```sh
+BRIDGE_CLAIM_FPC_PASSWORD=<password> node deployer/dist/cli.js claim_fpc_password_hash
+echo "0x00$(openssl rand -hex 31)"     # a salt that is less than the field modulus
+node deployer/dist/cli.js derive_claim_fpc_address <environment> brg-<tag>
 ```
 
 The bridge factory deploys one Portal for each underlying token and set of caps (`txAmountCap`, `rate`, `globalLimit`). Two bridges with the same underlying token on one factory must have different caps.

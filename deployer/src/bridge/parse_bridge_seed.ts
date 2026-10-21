@@ -50,7 +50,15 @@ export type BridgePolicies = {
 };
 
 export type BridgeToken = { name: string; symbol: string; decimals: number };
-export type BridgeSeedDocument = { deployment: BridgeSeed; policies: BridgePolicies; token: BridgeToken };
+// The ClaimFPC that the bridge's FPC funder pays Fee Juice to: the inputs of its L2 address. The wallet team deploys
+// it, so the bridge only derives the address.
+export type BridgeClaimFpc = { classId: string; salt: string; passwordHash: string };
+export type BridgeSeedDocument = {
+  deployment: BridgeSeed;
+  policies: BridgePolicies;
+  token: BridgeToken;
+  claimFpc: BridgeClaimFpc;
+};
 
 const seedFields: readonly string[] = [
   'underlyingAddress',
@@ -84,7 +92,7 @@ export function parseSeed(value: unknown): BridgeSeed {
   const seed = record(value, 'bridge seed');
   const unknown = Object.keys(seed).filter(key => !seedFields.includes(key));
   // The L1 and Registry belong to the environment, the rollup comes from the Registry, the TEE contracts and the
-  // refund verifiers come from the bridge factory, and salts and the FPC beneficiary are derived.
+  // refund verifiers come from the bridge factory, salts are derived, and the ClaimFPC has its own section.
   requireValue(unknown.length === 0, `bridge seed has fields it must not carry: ${unknown.join(', ')}`);
   requireValue(typeof seed.withdrawalSubsidyEnabled === 'boolean', 'invalid or missing withdrawalSubsidyEnabled');
   const enabled = seed.withdrawalSubsidyEnabled as boolean;
@@ -106,6 +114,20 @@ export function parseSeed(value: unknown): BridgeSeed {
   };
 }
 
+export function parseClaimFpc(value: unknown): BridgeClaimFpc {
+  const claimFpc = record(value, 'claimFpc');
+  const fields = ['classId', 'salt', 'passwordHash'];
+  requireValue(
+    Object.keys(claimFpc).length === fields.length && fields.every(field => field in claimFpc),
+    'claimFpc must contain only classId, salt, and passwordHash',
+  );
+  const [classId, salt, passwordHash] = fields.map(field =>
+    stringField(claimFpc[field], `claimFpc.${field}`, bytes32).toLowerCase(),
+  );
+  requireValue(!/^0x0{64}$/.test(classId!), 'claimFpc.classId must be nonzero');
+  return { classId: classId!, salt: salt!, passwordHash: passwordHash! };
+}
+
 function policyFields(value: unknown, name: string, fields: readonly string[]): Record<string, string> {
   const policy = record(value, name);
   requireValue(
@@ -118,8 +140,9 @@ function policyFields(value: unknown, name: string, fields: readonly string[]): 
 export function parseSeedDocument(value: unknown): BridgeSeedDocument {
   const document = record(value, 'bridge seed document');
   requireValue(
-    Object.keys(document).length === 3 && 'deployment' in document && 'policies' in document && 'token' in document,
-    'bridge seed document must contain deployment, policies, and token',
+    Object.keys(document).length === 4 &&
+      ['deployment', 'policies', 'token', 'claimFpc'].every(section => section in document),
+    'bridge seed document must contain deployment, policies, token, and claimFpc',
   );
   const token = record(document.token, 'bridge token');
   requireValue(
@@ -171,11 +194,12 @@ export function parseSeedDocument(value: unknown): BridgeSeedDocument {
     deployment: parseSeed(document.deployment),
     policies: { deposits: deposits as BridgePolicies['deposits'], pricing: pricing as BridgePolicies['pricing'] },
     token: { name, symbol, decimals: token.decimals as number },
+    claimFpc: parseClaimFpc(document.claimFpc),
   };
 }
 
-// Published seed bytes contain only deployment inputs. Token metadata and policy stay in the checked-in document;
-// the deployed token address is fixed in the bridge receipt.
+// Published seed bytes contain only deployment inputs. Token metadata, policy and the ClaimFPC stay in the checked-in
+// document; the deployed token address is fixed in the bridge receipt.
 export function deploymentSeedBytes(document: BridgeSeedDocument): Buffer {
   return Buffer.from(`${JSON.stringify(document.deployment, null, 2)}\n`);
 }

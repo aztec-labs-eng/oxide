@@ -1,8 +1,8 @@
 {
   "deployment": {
-    "underlyingAddress": "0x6B9eF1A089feeFF90695Ac7Cf19be39f4b8a0334",
-    "underlyingCodeHash": "0x148066df4bd41cb10a776ef1bd0917e34485b2321fc71acc61dcdd59be74d4fa",
-    "bridgeFactory": "bfc-v5",
+    "underlyingAddress": "0x70C115bDBD2cff60eF935592EC4C35C39b0993CB",
+    "underlyingCodeHash": "0xe5b4ced01cc2374c9d21f95d04fcdb3705bfc40a99bee1fcb4c21e9bb439872e",
+    "bridgeFactory": "bfc-v8",
     "rollupVersion": "3409706519",
     "txAmountCap": "5166000000000000000000",
     "rate": "1157407407407407407",
@@ -29,8 +29,13 @@
     }
   },
   "token": {
-    "name": "Oxide Devnext",
-    "symbol": "OXIDE",
+    "name": "Oxide sUSDS",
+    "symbol": "OXSUSDS",
     "decimals": 18
+  },
+  "claimFpc": {
+    "classId": "0x217b80f37dbee39f0baaa77fe1a1fcfd984c148ceccbf51474b4fcbe9e20e35e",
+    "salt": "0x0ed2d90d4cd435d1cf9bb711af6dc1835138993ca7310d11b4d096452032a1ca",
+    "passwordHash": "0x1700e9d45337e4385641b17ae5c3e2c871100cae9e28c4ea8e7f2024978061f5"
   }
 }

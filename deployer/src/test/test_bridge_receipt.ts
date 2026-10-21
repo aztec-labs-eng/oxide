@@ -15,9 +15,11 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { deploymentSeedBytes, parseSeedDocument } from '../bridge/parse_bridge_seed.js';
+import { bridgeUnit } from '../bridge/bridge_receipt.js';
+import { deriveClaimFpcAddress } from '../bridge/derive_claim_fpc_address.js';
+import { type BridgeClaimFpc, deploymentSeedBytes, parseSeedDocument } from '../bridge/parse_bridge_seed.js';
 import { root } from '../lib/commands.js';
-import { addBridgeFactory, createdWithdrawalSubsidy, fakeAws, hostRelease, l2 } from './fixtures.js';
+import { addBridgeFactory, createdWithdrawalSubsidy, dependsOn, fakeAws, hostRelease, l2 } from './fixtures.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
 const chain = JSON.parse(readFileSync(path.join(root, 'environments/profiles/dev.json'), 'utf8')).chain;
@@ -29,6 +31,21 @@ const fixtureSeeds = mkdtempSync(path.join(os.tmpdir(), 'oxide-bridge-receipt-se
 cpSync(path.join(root, 'environments/deployments/seeds'), fixtureSeeds, { recursive: true });
 copyFileSync(path.join(seedDirectory, 'example.json'), path.join(fixtureSeeds, 'dev/bridges/brg-v1.json'));
 after(() => rmSync(fixtureSeeds, { recursive: true, force: true }));
+const fixtureSeed = path.join(fixtureSeeds, 'dev/bridges/brg-v1.json');
+const exampleSeed = JSON.parse(readFileSync(fixtureSeed, 'utf8'));
+// The ClaimFPC that a bridge run records for a seed.
+const recordedClaimFpc = async (claimFpc: BridgeClaimFpc) => ({
+  ...claimFpc,
+  beneficiary: await deriveClaimFpcAddress(claimFpc),
+});
+const exampleClaimFpc = await recordedClaimFpc(exampleSeed.claimFpc);
+// Names another ClaimFPC in the checked-in seed until the test ends.
+async function moveClaimFpc(t: { after(fn: () => void): void }, salt: string) {
+  const claimFpc = { ...exampleSeed.claimFpc, salt };
+  writeFileSync(fixtureSeed, JSON.stringify({ ...exampleSeed, claimFpc }));
+  t.after(() => writeFileSync(fixtureSeed, JSON.stringify(exampleSeed)));
+  return recordedClaimFpc(claimFpc);
+}
 const fakeGit = `#!/usr/bin/env node
 const command = process.argv[2];
 if (command === 'rev-parse') console.log(process.env.FAKE_COMMIT);
@@ -139,14 +156,14 @@ function fixture(t: { after(fn: () => void): void }) {
       sha256: 'e'.repeat(64),
       classId: `0x${'a'.repeat(64)}`,
     },
-    claimFpc: { beneficiary: `0x${'7'.repeat(64)}`, classId: `0x${'8'.repeat(64)}`, salt: `0x${'9'.repeat(64)}` },
+    claimFpc: exampleClaimFpc,
   };
   const rerun = {
     ...receipt,
     sourceCommit: 'd'.repeat(40),
     l2Deployment: { ...receipt.l2Deployment, action: 'reused', txHash: undefined },
   };
-  return { output, objects, stored, invoke, publish, receipt, rerun, factory };
+  return { catalog, output, objects, stored, invoke, publish, receipt, rerun, factory };
 }
 
 test('a bridge publishes its first bridge revision once and reruns reuse it', t => {
@@ -414,4 +431,73 @@ test('a bridge plan for a deployed bridge may redeploy only periphery contracts'
   assert.notEqual(otherPortal.status, 0);
   assert.match(otherPortal.stderr, /another Portal/);
 
+});
+
+test('a new ClaimFPC is a periphery revision with a new FPC funder', async t => {
+  const { stored, publish, receipt, rerun, factory } = fixture(t);
+  factory();
+  const first = JSON.parse(publish(receipt, receipt.sourceCommit).stdout);
+  const original = stored(first.path);
+  assert.equal(original.legacyClaimFpc, null);
+
+  const claimFpc = await moveClaimFpc(t, `0x${'1'.repeat(64)}`);
+  const stale = publish(rerun, rerun.sourceCommit);
+  assert.notEqual(stale.status, 0);
+  assert.match(stale.stderr, /bridge receipt ClaimFPC differs from the checked-in seed/);
+  const forged = publish({ ...rerun, claimFpc: { ...claimFpc, beneficiary: `0x${'7'.repeat(64)}` } }, rerun.sourceCommit);
+  assert.notEqual(forged.status, 0);
+  assert.match(forged.stderr, /bridge receipt ClaimFPC differs from the checked-in seed/);
+
+  const funder = `0x${'7'.repeat(40)}`;
+  const moved = publish(
+    {
+      ...rerun,
+      claimFpc,
+      fpcFunder: funder,
+      peripheryDeployment: { ...rerun.peripheryDeployment, fpcFunder: proof('7') },
+    },
+    rerun.sourceCommit,
+  );
+  assert.equal(moved.status, 0, moved.stderr);
+  const ref = JSON.parse(moved.stdout);
+  const revision = stored(ref.path);
+  assert.deepEqual(revision.previous, first);
+  assert.deepEqual(revision.claimFpc, claimFpc);
+  assert.equal(revision.fpcFunder, funder);
+  assert.equal(revision.legacyClaimFpc, null);
+  assert.equal(revision.anchorSha256, original.anchorSha256);
+});
+
+test('a bridge published while the ClaimFPC was fixed keeps its first ClaimFPC in its anchor', async t => {
+  const { catalog, stored, publish, receipt, rerun, factory } = fixture(t);
+  const factoryRef = factory().ref;
+  const legacyClaimFpc = { beneficiary: `0x${'7'.repeat(64)}`, classId: `0x${'8'.repeat(64)}`, salt: `0x${'9'.repeat(64)}` };
+  const { stage: _stage, environment: _environment, bridgeId: _bridgeId, ...body } = receipt;
+  // A record as the earlier code wrote it: no password hash, no legacyClaimFpc.
+  const first = catalog.addRecord(bridgeUnit, 'brg-v1', {
+    ...body,
+    claimFpc: legacyClaimFpc,
+    stage: 'verified',
+    requires: { bridgeFactory: dependsOn(catalog, 'identity', factoryRef) },
+    retiredExecutors: [],
+  });
+  const original = stored(first.path);
+  assert.equal('legacyClaimFpc' in original, false);
+  assert.deepEqual((bridgeUnit.fixed(original as never) as { claimFpc: unknown }).claimFpc, legacyClaimFpc);
+
+  const result = publish(rerun, rerun.sourceCommit);
+  assert.equal(result.status, 0, result.stderr);
+  const revision = stored(JSON.parse(result.stdout).path);
+  assert.deepEqual(revision.previous, first);
+  assert.deepEqual(revision.claimFpc, exampleClaimFpc);
+  assert.deepEqual(revision.legacyClaimFpc, legacyClaimFpc);
+  assert.equal(revision.anchorSha256, original.anchorSha256);
+
+  const claimFpc = await moveClaimFpc(t, `0x${'1'.repeat(64)}`);
+  const again = publish({ ...rerun, claimFpc }, rerun.sourceCommit);
+  assert.equal(again.status, 0, again.stderr);
+  const latest = stored(JSON.parse(again.stdout).path);
+  assert.deepEqual(latest.claimFpc, claimFpc);
+  assert.deepEqual(latest.legacyClaimFpc, legacyClaimFpc);
+  assert.equal(latest.anchorSha256, original.anchorSha256);
 });

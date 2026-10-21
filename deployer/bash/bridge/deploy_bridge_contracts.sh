@@ -3,7 +3,8 @@ set -euo pipefail
 
 for name in WORKSPACE TARGET_ENVIRONMENT BRIDGE_ID BRIDGE_VARS_FILE BRIDGE_OUTPUT_DIR \
   BRIDGE_RELEASE_BUCKET BRIDGE_SEED_SHA256 BRIDGE_ROLLUP_VERSION EXPECTED_L1_GENESIS_HASH \
-  BRIDGE_FPC_BENEFICIARY BRIDGE_CLAIM_FPC_CLASS_ID BRIDGE_CLAIM_FPC_SALT ETHERPLAN_DEPLOYERS ETHERPLAN_OWNER \
+  BRIDGE_FPC_BENEFICIARY BRIDGE_CLAIM_FPC_CLASS_ID BRIDGE_CLAIM_FPC_SALT BRIDGE_CLAIM_FPC_PASSWORD_HASH \
+  ETHERPLAN_DEPLOYERS ETHERPLAN_OWNER \
   ETHERPLAN_MAX_SPEND_WEI; do
   [[ -n ${!name:-} ]] || { echo "Missing required environment variable: $name" >&2; exit 2; }
 done
@@ -54,7 +55,7 @@ bridge_inputs="$BRIDGE_OUTPUT_DIR/inputs.json"
 export BRIDGE_INPUTS="$bridge_inputs"
 jq -e '.bridgeFactoryRef | {path, sha256}' "$bridge_inputs" > "$BRIDGE_OUTPUT_DIR/bridge-factory-ref.json"
 [[ $EXPECTED_L1_GENESIS_HASH =~ ^0x[[:xdigit:]]{64}$ ]] || { echo 'Invalid expected L1 genesis hash' >&2; exit 2; }
-for name in BRIDGE_FPC_BENEFICIARY BRIDGE_CLAIM_FPC_CLASS_ID BRIDGE_CLAIM_FPC_SALT; do
+for name in BRIDGE_FPC_BENEFICIARY BRIDGE_CLAIM_FPC_CLASS_ID BRIDGE_CLAIM_FPC_SALT BRIDGE_CLAIM_FPC_PASSWORD_HASH; do
   [[ ${!name} =~ ^0x[[:xdigit:]]{64}$ ]] || { echo "Invalid $name" >&2; exit 2; }
 done
 actual_genesis_hash=$(cast block 0 --field hash --rpc-url "$L1_RPC_URL")
@@ -150,6 +151,7 @@ jq -e --arg bridgeId "$BRIDGE_ID" --arg environment "$TARGET_ENVIRONMENT" \
     --arg rollupVersion "$BRIDGE_ROLLUP_VERSION" --arg genesisHash "$EXPECTED_L1_GENESIS_HASH" \
     --arg beneficiary "$BRIDGE_FPC_BENEFICIARY" \
     --arg classId "$BRIDGE_CLAIM_FPC_CLASS_ID" --arg salt "$BRIDGE_CLAIM_FPC_SALT" \
+    --arg passwordHash "$BRIDGE_CLAIM_FPC_PASSWORD_HASH" \
     --slurpfile peripheryDeployment "$BRIDGE_OUTPUT_DIR/periphery-deployment.json" \
     --slurpfile l2Artifact "$BRIDGE_OUTPUT_DIR/l2-artifact-ref.json" \
     --slurpfile seed "$BRIDGE_OUTPUT_DIR/seed-ref.json" \
@@ -161,7 +163,7 @@ jq -e --arg bridgeId "$BRIDGE_ID" --arg environment "$TARGET_ENVIRONMENT" \
       sourceCommit: $sourceCommit, seed: $seed[0],
       rollupVersion: $rollupVersion, l1GenesisHash: $genesisHash,
       peripheryDeployment: $peripheryDeployment[0], l2Artifact: $l2Artifact[0],
-      claimFpc: {beneficiary: $beneficiary, classId: $classId, salt: $salt}}' \
+      claimFpc: {beneficiary: $beneficiary, classId: $classId, salt: $salt, passwordHash: $passwordHash}}' \
     "$bridge_result_file" \
     > "$BRIDGE_OUTPUT_DIR/bridge.json"
 corepack yarn deploy publish_bridge_receipt "$BRIDGE_OUTPUT_DIR/bridge.json" \

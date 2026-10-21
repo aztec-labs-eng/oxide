@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { poseidon2Hash } from '@aztec-labs/foundation/crypto/poseidon';
 import type { FunctionAbi } from '@aztec-labs/stdlib/abi';
@@ -5,8 +7,9 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { computeContractAddressFromInstance, computeInitializationHash } from '@aztec-labs/stdlib/contract';
 import { PublicKeys } from '@aztec-labs/stdlib/keys';
 
-import { deployEnvironment } from '../lib/environment.js';
+import { parseJson } from '../lib/commands.js';
 import { unitSalt } from '../lib/unit_salt.js';
+import { parseSeedDocument, seedFile } from './parse_bridge_seed.js';
 
 // ClaimFPC is deployed by the wallet team; its artifact is not in this repository.
 // Match the constructor ABI used by their counterfactual address calculation.
@@ -68,12 +71,18 @@ export async function deriveClaimFpcAddress(inputs: {
   return address.toString();
 }
 
+// Prints the ClaimFPC address that a bridge's checked-in seed names, for the wallet team to deploy.
 export async function deriveClaimFpcAddressCommand(args: string[]): Promise<void> {
-  if (args.length !== 1) throw new Error('usage: derive_claim_fpc_address BRIDGE_ID');
-  const bridgeId = args[0]!;
-  const classId = process.env.BRIDGE_CLAIM_FPC_CLASS_ID ?? '';
-  const passwordHash = await claimFpcPasswordHash(process.env.BRIDGE_CLAIM_FPC_PASSWORD ?? '');
-  const salt = claimFpcSalt(deployEnvironment().name, bridgeId);
-  const beneficiary = await deriveClaimFpcAddress({ classId, passwordHash, salt });
-  console.log(JSON.stringify({ bridgeId, beneficiary, classId, salt }));
+  if (args.length !== 2) throw new Error('usage: derive_claim_fpc_address ENVIRONMENT BRIDGE_ID');
+  const [environment, bridgeId] = args;
+  const { claimFpc } = parseSeedDocument(parseJson(readFileSync(seedFile(environment, bridgeId)), 'bridge seed'));
+  const beneficiary = await deriveClaimFpcAddress(claimFpc);
+  console.log(JSON.stringify({ bridgeId, beneficiary, ...claimFpc }));
+}
+
+// Prints the password hash for a bridge seed. It reads the password from BRIDGE_CLAIM_FPC_PASSWORD, so the password
+// stays out of the shell history.
+export async function claimFpcPasswordHashCommand(args: string[]): Promise<void> {
+  if (args.length !== 0) throw new Error('usage: BRIDGE_CLAIM_FPC_PASSWORD=... claim_fpc_password_hash');
+  console.log(await claimFpcPasswordHash(process.env.BRIDGE_CLAIM_FPC_PASSWORD ?? ''));
 }

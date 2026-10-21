@@ -184,7 +184,6 @@ Then the settings, using the addresses printed above:
 export AZTEC_NODE_URL=<url>                    # the default Aztec node
 export L1_DEPLOYERS=<l1-deployer-address>
 export PORTAL_OWNER=<portal-owner-address>     # the PortalFactory owner of every bridge factory
-export BRIDGE_CLAIM_FPC_CLASS_ID=<class-id>    # the wallet team's ClaimFPC class ID
 export BRIDGE_MAX_SPEND_WEI=<wei>              # spend cap for one bridge deployment
 export NAME_MAX_SPEND_WEI=<wei>                # spend cap for one name deployment
 export RESOLVER_SDN_URL=<url>                  # sanctions list the resolver checks

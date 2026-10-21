@@ -36,6 +36,7 @@ if [[ -n ${GITHUB_ENV:-} ]]; then
       BRIDGE_FPC_BENEFICIARY: .fpcBeneficiary,
       BRIDGE_CLAIM_FPC_CLASS_ID: .claimFpcClassId,
       BRIDGE_CLAIM_FPC_SALT: .claimFpcSalt,
+      BRIDGE_CLAIM_FPC_PASSWORD_HASH: .claimFpcPasswordHash,
       BRIDGE_FACTORY_ID: .bridgeFactoryId
     }
     | to_entries[]
