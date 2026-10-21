@@ -63,6 +63,8 @@ export interface ClaimedWithdrawal {
   id: Hex;
 }
 
+export type EventScanEnd = 'none' | 'capped' | 'finalized';
+
 interface FpcFunding {
   funder: Address;
   cut: bigint;
@@ -85,6 +87,7 @@ export interface L1EventStats {
   escrowBalances: Record<string, bigint>;
   escrowUnexplained: EscrowUnexplained[];
   claimedWithdrawals: ClaimedWithdrawal[];
+  scanned: EventScanEnd;
 }
 
 export interface EventStateStore {
@@ -146,11 +149,12 @@ export async function updateEventStats(args: {
     delta.escrowBalances = await readEscrowBalances(args.client, tokens, toBlock);
     delta.escrowUnexplained = reconcileEscrows(scan, { after: delta.escrowBalances, flows });
   }
+  delta.scanned = reconcile ? 'finalized' : 'capped';
   return addDelta(state, delta, toBlock);
 }
 
 async function initializeEventState(
-  args: { client: PublicClient; manifest: DeploymentManifest; store: EventStateStore; portalTokens: PortalTokens },
+  args: { client: PublicClient; manifest: DeploymentManifest; portalTokens: PortalTokens },
   state: L1EventStats,
   finalizedBlock: bigint,
 ): Promise<L1EventStats> {
@@ -158,9 +162,13 @@ async function initializeEventState(
     readRegistrationControllers(args.client, args.manifest, finalizedBlock),
     readEscrowBalances(args.client, args.portalTokens, finalizedBlock),
   ]);
-  const initialized = { ...state, lastFinalizedBlock: finalizedBlock, registrationControllers, escrowBalances };
-  await args.store.save(initialized);
-  return initialized;
+  return {
+    ...state,
+    lastFinalizedBlock: finalizedBlock,
+    registrationControllers,
+    escrowBalances,
+    scanned: 'finalized',
+  };
 }
 
 interface EventScan {
@@ -423,6 +431,7 @@ function addDelta(state: L1EventStats, delta: L1EventStats, lastFinalizedBlock: 
     escrowBalances: delta.escrowBalances,
     escrowUnexplained: delta.escrowUnexplained,
     claimedWithdrawals: delta.claimedWithdrawals,
+    scanned: delta.scanned,
   };
 }
 
@@ -448,6 +457,7 @@ export function parseEventState(value: string): L1EventStats {
     escrowBalances: stateBalances(parsed.escrowBalances),
     escrowUnexplained: [],
     claimedWithdrawals: [],
+    scanned: 'none',
   };
 }
 
@@ -490,6 +500,7 @@ function emptyEventState(): L1EventStats {
     escrowBalances: {},
     escrowUnexplained: [],
     claimedWithdrawals: [],
+    scanned: 'none',
   };
 }
 

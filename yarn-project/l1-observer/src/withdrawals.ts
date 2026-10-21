@@ -141,23 +141,25 @@ export function countUnmatched(
   const labels = new Map(manifest.deployments.map(deployment => [getAddress(deployment.portal), deployment.label]));
   const counts = new Map([...l2.withdrawals.keys()].map(label => [label, 0]));
   const skipped = new Set<string>();
-  let complete = true;
+  const failed = new Set<string>();
   for (const { portal, id } of claimed) {
     const label = labels.get(portal) ?? '';
+    const initiated = l2.withdrawals.get(label)?.initiated;
     if (!l2.connected.has(label)) {
       skipped.add(label);
-      continue;
-    }
-    const initiated = l2.withdrawals.get(label)?.initiated;
-    complete &&= initiated !== undefined;
-    if (initiated?.has(id.toLowerCase()) === false) {
+    } else if (initiated === undefined) {
+      failed.add(label);
+    } else if (!initiated.has(id.toLowerCase())) {
       counts.set(label, counts.get(label)! + 1);
     }
   }
   skipped.forEach(label =>
     log.info(`label ${label} has no connected Aztec node; the unmatched withdrawal count skips its claims`),
   );
-  return { counts, complete };
+  failed.forEach(label =>
+    log.warn(`the withdrawal check of label ${label} failed; the unmatched withdrawal count skips its claims`),
+  );
+  return { counts, complete: failed.size === 0 };
 }
 
 function backlog(ages: number[]): WithdrawalBacklog {

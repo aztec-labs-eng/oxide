@@ -35,10 +35,11 @@ describe('updateEventStats', () => {
     expect(result).toMatchObject({
       lastFinalizedBlock: 100n,
       registrationControllers: [CONTROLLER_A, CONTROLLER_B],
+      scanned: 'finalized',
     });
     expect(client.controllerReads).toEqual([NAME_REGISTRY, NAME_REGISTRY_B]);
     expect(client.logRequests).toEqual([]);
-    expect(store.saved).toHaveLength(1);
+    expect(store.saved).toEqual([]);
   });
 
   it('starts with no controller when the registry has none', async () => {
@@ -97,6 +98,7 @@ describe('updateEventStats', () => {
         { portal: PORTAL, id: '0x05' },
         { portal: PORTAL, id: '0x06' },
       ],
+      scanned: 'finalized',
     });
     expect(client.logRequests).toEqual([
       {
@@ -201,6 +203,7 @@ describe('updateEventStats', () => {
 
     expect(result.lastFinalizedBlock).toBe(2_100n);
     expect(client.logRequests.every(request => request.toBlock === 2_100n)).toBe(true);
+    expect(result.scanned).toBe('capped');
   });
 
   it('fails when a log query fails', async () => {
@@ -513,6 +516,7 @@ function emptyState(): L1EventStats {
     escrowBalances: {},
     escrowUnexplained: [],
     claimedWithdrawals: [],
+    scanned: 'none',
   };
 }
 

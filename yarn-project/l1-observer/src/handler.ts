@@ -67,7 +67,7 @@ export async function publishAndSaveEvents(
     withdrawals: run.l2.withdrawals.value ?? new Map(),
   });
   await publish(counts);
-  if (complete) {
+  if (run.events.scanned === 'capped' || (run.events.scanned === 'finalized' && complete)) {
     await run.store.save(run.events);
   }
 }
