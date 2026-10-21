@@ -14,8 +14,10 @@ import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracl
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { StateStore } from '../state/types.js';
 import { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';
+import type { L1OperationOwnership } from './l1_operation_router.js';
 import { L1OperationScreener } from './l1_operation_screener.js';
 import { L1OperationSyncer } from './l1_operation_syncer.js';
+import type { PayoutTokenFilter } from './payout_token_registry.js';
 import { PredicateScreener, type PredicateScreenerConfig } from './predicate_screener.js';
 import { L1OperationSubmitter, type L1OperationSubmitterDeps } from './submitter.js';
 import type { WithdrawalCompletion } from './withdrawal_completion.js';
@@ -30,7 +32,8 @@ export interface L1OperationRelayerConfig {
   publicClient: PublicClient;
   store: StateStore;
   broadcaster: AztecAddress;
-  payoutTokens: EthAddress[];
+  ownership: L1OperationOwnership;
+  payoutTokens: PayoutTokenFilter;
   watchedTokens: EthAddress[];
   logScanWindow?: bigint;
   l1OperationsSubmission: L1OperationsSubmissionConfig;
@@ -76,6 +79,7 @@ export class L1OperationRelayer {
       node: config.node,
       store: config.store,
       broadcaster: config.broadcaster,
+      ownership: config.ownership,
       payoutTokens: config.payoutTokens,
       watchedTokens: config.watchedTokens,
       balanceWatcher: new BalanceWatcher({
@@ -110,6 +114,7 @@ export class L1OperationRelayer {
       ),
       config: config.l1OperationsSubmission,
       withdrawalCompletion: config.withdrawalCompletion,
+      ownership: config.ownership,
       allowUnprofitable: config.allowUnprofitable,
       telemetry: config.telemetry,
       logger: log.createChild('l1-operation-submitter'),

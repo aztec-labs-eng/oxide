@@ -24,8 +24,17 @@ import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import { LogCursorSources, type StateStore } from '../state/types.js';
 import { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';
+import type { L1OperationOwnership } from './l1_operation_router.js';
 import { L1OperationSyncer, type L1OperationSyncerDeps } from './l1_operation_syncer.js';
+import type { PayoutTokenFilter } from './payout_token_registry.js';
 import type { OutboxStatus, WithdrawalCompletion } from './withdrawal_completion.js';
+
+/** A worker that is alone on its Broadcaster, so it handles every operation. */
+const OWNS_ALL: L1OperationOwnership = { owns: () => true, givesWayTo: () => Promise.resolve(undefined) };
+/** A payout-token filter that accepts exactly `tokens`. */
+function acceptsOnly(...tokens: EthAddress[]): PayoutTokenFilter {
+  return { accepts: token => tokens.some(accepted => accepted.equals(token)) };
+}
 
 const BROADCASTER = AztecAddress.fromBigIntUnsafe(7n);
 const TARGET = EthAddress.random();
@@ -128,6 +137,7 @@ function buildSyncer(
     balance?: bigint;
     watchedTokens?: EthAddress[];
     outboxStatus?: OutboxStatus;
+    ownership?: L1OperationOwnership;
     telemetry?: L1OperationSyncerDeps['telemetry'];
     logger?: L1OperationSyncerDeps['logger'];
   } = {},
@@ -136,7 +146,8 @@ function buildSyncer(
     node,
     store,
     broadcaster: BROADCASTER,
-    payoutTokens: [PAYOUT_TOKEN],
+    ownership: opts.ownership ?? OWNS_ALL,
+    payoutTokens: acceptsOnly(PAYOUT_TOKEN),
     watchedTokens: opts.watchedTokens ?? [WATCHED_TOKEN],
     telemetry: opts.telemetry,
     logger: opts.logger,
@@ -241,13 +252,30 @@ describe('L1OperationSyncer', () => {
     },
   );
 
+  it('never stores an operation that another worker on the broadcaster handles, and counts no skip', async () => {
+    await withStore(async store => {
+      const skipped = jest.fn();
+      const telemetry = { l1OperationSkippedFor: skipped } as unknown as L1OperationSyncerDeps['telemetry'];
+      const ownership: L1OperationOwnership = { owns: () => false, givesWayTo: () => Promise.resolve(undefined) };
+      await expect(buildSyncer(store, fakeNode(10, 4), { ownership, telemetry }).runOnce()).resolves.toMatchObject({
+        discovered: 0,
+      });
+
+      await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
+      expect(skipped).not.toHaveBeenCalled();
+      // The broadcast is still consumed: the cursor moves past it.
+      await expect(store.getL2Cursor(CURSOR_KEY)).resolves.toMatchObject({ blockNumber: 4n });
+    });
+  });
+
   it('stores an operation that pays out in any accepted token', async () => {
     await withStore(async store => {
       const syncer = new L1OperationSyncer({
         node: fakeNode(10, 4),
         store,
         broadcaster: BROADCASTER,
-        payoutTokens: [EthAddress.random(), PAYOUT_TOKEN],
+        ownership: OWNS_ALL,
+        payoutTokens: acceptsOnly(EthAddress.random(), PAYOUT_TOKEN),
         watchedTokens: [WATCHED_TOKEN],
       });
       await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1 });
@@ -261,7 +289,8 @@ describe('L1OperationSyncer', () => {
         node,
         store,
         broadcaster: BROADCASTER,
-        payoutTokens: [PAYOUT_TOKEN],
+        ownership: OWNS_ALL,
+        payoutTokens: acceptsOnly(PAYOUT_TOKEN),
         watchedTokens: [WATCHED_TOKEN],
       });
       await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1, markedPending: 0 });

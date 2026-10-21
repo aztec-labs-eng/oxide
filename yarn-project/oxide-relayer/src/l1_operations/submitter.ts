@@ -27,6 +27,7 @@ import { type L1TxQueue, type SendL1Tx, type SentL1Tx, isAboveMaxFeePerGas } fro
 import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
 import type { RelayerDeferReason, RelayerTelemetry } from '../relayer_telemetry.js';
 import type { PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
+import type { L1OperationOwnership } from './l1_operation_router.js';
 import type { L1OperationScreener } from './l1_operation_screener.js';
 import type { WithdrawalCompletion } from './withdrawal_completion.js';
 
@@ -45,6 +46,7 @@ export interface L1OperationSubmitterDeps {
   screener: L1OperationScreener;
   config: L1OperationsSubmissionConfig;
   withdrawalCompletion: WithdrawalCompletion;
+  ownership: L1OperationOwnership;
   allowUnprofitable?: boolean;
   telemetry?: RelayerTelemetry;
   logger?: Logger;
@@ -134,6 +136,11 @@ export class L1OperationSubmitter {
     operation: PendingL1Operation,
     summary: L1OperationRunSummary,
   ): Promise<void> {
+    const owner = await this.deps.ownership.givesWayTo(operation).catch(() => undefined);
+    if (owner !== undefined) {
+      await this.#giveWay(operation, owner);
+      return;
+    }
     const evaluation = await this.#evaluate(operation).catch((error): Evaluation => ({ kind: 'failed', error }));
     switch (evaluation.kind) {
       case 'send':
@@ -575,6 +582,20 @@ export class L1OperationSubmitter {
    */
   #isStale(operation: PendingL1Operation, now: Date): boolean {
     return now.getTime() - operation.createdAt.getTime() >= this.deps.config.maxPendingAgeMs;
+  }
+
+  /**
+   * Settles this worker's copy of an operation that another worker owns and holds. The owner submits it, so this is
+   * not a failure: it records no outcome and is not counted as dropped.
+   */
+  async #giveWay(operation: PendingL1Operation, owner: string): Promise<void> {
+    await this.deps.store.setL1OperationStatus(operation.operationId, 'dropped');
+    this.deferrals.forget(operation.operationId);
+    this.log.info('L1 operation left to the worker that owns it', {
+      event: 'l1_operation_given_way',
+      owner,
+      ...operationLogFields(operation),
+    });
   }
 
   async #drop(

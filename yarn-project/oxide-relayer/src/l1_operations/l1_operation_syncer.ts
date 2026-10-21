@@ -26,6 +26,8 @@ import {
   type StateStore,
 } from '../state/types.js';
 import type { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';
+import type { L1OperationOwnership } from './l1_operation_router.js';
+import type { PayoutTokenFilter } from './payout_token_registry.js';
 
 /** Per-poll counts: operations first seen on L2, and waiting operations whose condition fired. */
 export interface L1OperationSyncSummary {
@@ -37,7 +39,8 @@ export interface L1OperationSyncerDeps {
   node: AztecNode;
   store: StateStore;
   broadcaster: AztecAddress;
-  payoutTokens: EthAddress[];
+  ownership: L1OperationOwnership;
+  payoutTokens: PayoutTokenFilter;
   watchedTokens: EthAddress[];
   /** Marks waiting `Balance` operations pending. Undefined leaves them waiting forever. */
   balanceWatcher?: BalanceWatcher;
@@ -154,7 +157,16 @@ export class L1OperationSyncer {
     const byId = new Map(operations.map(operation => [computeL1OperationId(operation, txHash), operation] as const));
     const pending: PendingL1Operation[] = [];
     for (const [operationId, operation] of byId) {
-      if (!this.deps.payoutTokens.some(token => token.equals(operation.payoutToken))) {
+      if (!this.deps.ownership.owns(operation)) {
+        this.log.debug('Leaving L1 operation to another worker on this broadcaster', {
+          operationId,
+          target: operation.target.toString().toLowerCase(),
+          payoutToken: operation.payoutToken.toString().toLowerCase(),
+          l2TxHash,
+        });
+        continue;
+      }
+      if (!this.deps.payoutTokens.accepts(operation.payoutToken)) {
         if (this.recordSkip(operation, operationId, l2BlockNumber, 'payout_token')) {
           this.log.info('Skipping L1 operation that pays out in a token this relayer does not accept', {
             event: 'l1_operation_skipped',

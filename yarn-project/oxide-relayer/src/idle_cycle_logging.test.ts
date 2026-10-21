@@ -12,12 +12,21 @@ import type { PublicClient } from 'viem';
 
 import { FpcFunderCaller, type FpcFunderCallerConfig } from './fpc_funding/fpc_funder_caller.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
+import type { L1OperationOwnership } from './l1_operations/l1_operation_router.js';
+import type { PayoutTokenFilter } from './l1_operations/payout_token_registry.js';
 import type { WithdrawalCompletion } from './l1_operations/withdrawal_completion.js';
 import { LogRecorder, OPERATOR_LEVELS } from './log_recorder.js';
 import type { ChainlinkPriceOracle } from './price_oracle/chainlink_price_oracle.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from './state/test_fixtures.js';
 import type { StateStore } from './state/types.js';
+
+/** A worker that is alone on its Broadcaster, so it handles every operation. */
+const OWNS_ALL: L1OperationOwnership = { owns: () => true, givesWayTo: () => Promise.resolve(undefined) };
+/** A payout-token filter that accepts exactly `tokens`. */
+function acceptsOnly(...tokens: EthAddress[]): PayoutTokenFilter {
+  return { accepts: token => tokens.some(accepted => accepted.equals(token)) };
+}
 
 /** Idle poll cycles the measurement drives, after one warm-up cycle settles the start-up work. */
 const CYCLES = 10;
@@ -143,7 +152,8 @@ describe('idle-cycle logging', () => {
         publicClient: unprofitableOperationClient(),
         store,
         broadcaster: BROADCASTER,
-        payoutTokens: [TOKEN],
+        ownership: OWNS_ALL,
+        payoutTokens: acceptsOnly(TOKEN),
         watchedTokens: [TOKEN],
         l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
         executor: EXECUTOR,

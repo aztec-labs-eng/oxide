@@ -36,6 +36,7 @@ import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import type { PendingL1Operation, StateStore } from '../state/types.js';
+import type { L1OperationOwnership } from './l1_operation_router.js';
 import { L1OperationScreener } from './l1_operation_screener.js';
 import { L1OperationSubmitter, type L1OperationSubmitterDeps } from './submitter.js';
 import type { WithdrawalCompletion } from './withdrawal_completion.js';
@@ -172,6 +173,8 @@ function buildSubmitter(
     telemetry?: RelayerTelemetry;
     withdrawalCompletion?: WithdrawalCompletion;
     executorVersion?: OperationExecutorVersion;
+    /** Which saved operations another worker owns and holds; none when omitted. */
+    givesWayTo?: L1OperationOwnership['givesWayTo'];
   } = {},
 ) {
   const l1 = fakeSender({
@@ -207,6 +210,7 @@ function buildSubmitter(
       ...overrides.config,
     },
     withdrawalCompletion: overrides.withdrawalCompletion ?? NO_WITHDRAWALS,
+    ownership: { owns: () => true, givesWayTo: overrides.givesWayTo ?? (() => Promise.resolve(undefined)) },
     allowUnprofitable: overrides.allowUnprofitable,
     dateProvider: overrides.dateProvider,
     telemetry: overrides.telemetry,
@@ -470,6 +474,34 @@ describe('L1OperationSubmitter', () => {
         GAS_TO_COVER,
         WEI_PER_ETH,
       ]);
+    });
+  });
+
+  it('gives way to another worker that owns and holds the saved operation, without simulating or sending', async () => {
+    await withStore(async store => {
+      const telemetry = { l1OperationOutcome: jest.fn() } as unknown as RelayerTelemetry;
+      const givesWayTo = jest.fn((_operation: unknown) => Promise.resolve<string | undefined>('dep-v6'));
+      const { submitter, simulateBlocks, sendTransaction } = buildSubmitter(store, { givesWayTo, telemetry });
+
+      const summary = await submitter.runOnce();
+
+      expect(givesWayTo).toHaveBeenCalledWith(expect.objectContaining({ operationId: OPERATION_ID }));
+      expect(summary).toMatchObject({ submitted: 0, dropped: 0 });
+      expect(simulateBlocks).not.toHaveBeenCalled();
+      expect(sendTransaction).not.toHaveBeenCalled();
+      await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'dropped' });
+      // The owner submits it, so giving way is not a failure outcome.
+      expect((telemetry as unknown as { l1OperationOutcome: jest.Mock }).l1OperationOutcome).not.toHaveBeenCalled();
+    });
+  });
+
+  it('keeps and submits the saved operation when the ownership lookup fails', async () => {
+    await withStore(async store => {
+      const givesWayTo = () => Promise.reject(new Error('store closed'));
+      const { submitter } = buildSubmitter(store, { givesWayTo });
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, confirmed: 1 });
+      await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'executed' });
     });
   });
 
