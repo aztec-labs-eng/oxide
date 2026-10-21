@@ -29,7 +29,7 @@ import {
 import type { Portal } from './portal/portal.js';
 import type { RollupSetup } from './rollup/rollup_setup.js';
 
-/** What the relayer decided about an operation it evaluated: settled it, or deferred it below its profit floor. */
+/** What the relayer decided about an operation it evaluated: executed it, or deferred it below its profit floor. */
 export type RelayerDecision = 'executed' | 'unprofitable';
 
 export interface RelayerHarnessDeployment {
@@ -58,14 +58,17 @@ export interface RelayerHarnessStartArgs {
   relayerPrivateKey: Hex;
   /** The deployment that the relayer is pinned to. `store` reads its state. */
   deployment: RelayerHarnessDeployment;
-  /** Earlier deployments on the same rollup. The relayer runs a worker for each and settles their withdrawals. */
+  /** Earlier deployments on the same rollup. The relayer runs a worker for each and finalizes their withdrawals. */
   historical?: RelayerHarnessDeployment[];
   config: Omit<
     RunConfig,
     'deploymentEnvManifestUrl' | 'portal' | 'excludePortals' | 'aztecNodeUrl' | 'state' | 'sdnUrl'
   >;
   teeSigner?: RegisteredTeeSigner;
-  /** The signer of each deployment's portal, before `teeSigner`, for a relayer that settles withdrawals of several. */
+  /**
+   * The signer of each deployment's portal, before `teeSigner`, for a relayer that finalizes the withdrawals of
+   * several.
+   */
   teeSignerFor?: (portal: EthAddress) => RegisteredTeeSigner | undefined;
   /**
    * Serve the suite's prover node on an admin server that requires an API key, and point the relayer's
@@ -223,8 +226,8 @@ export class RelayerHarness {
    * `executed`, or `unprofitable` once two consecutive evaluations defer the operation. The second evaluation starts
    * after the first one is written, so it reads only inputs from after `after`, even when the first one was already
    * running. An evaluation that fails, for example because an input changed while it ran, only makes this wait. So
-   * does a charged attempt: the relayer can quote an operation again after its settlement lands and before it records
-   * the operation as executed, and that quote reverts. A dropped or blocked operation throws.
+   * does a charged attempt: the relayer can quote an operation again after its relayer transaction lands and before it
+   * records the operation as executed, and that quote reverts. A dropped or blocked operation throws.
    */
   async waitForDecision(
     operationId: Hex,
@@ -379,7 +382,7 @@ async function writeRelayerDeploymentEnvManifest(
   const deployments: ReturnType<typeof manifestDeployment>[] = [];
   for (const deployment of [
     manifestDeployment(entry),
-    // The relayer runs a worker only for a historical deployment that settles withdrawals as L1 operations.
+    // The relayer runs a worker only for a historical deployment that finalizes withdrawals through L1 operations.
     ...historical.map(item => ({ ...manifestDeployment(item), withdrawalProtocol: 'l1-operation' })),
   ]) {
     const sameLabel = deployments.find(item => item.label === deployment.label);

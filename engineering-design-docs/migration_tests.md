@@ -200,7 +200,7 @@ sequenceDiagram
 4. The runner freezes each source portal from a fresh account.
 5. While its node runs, the runner finds each user's frozen notes with its own PXE. On the current code, it also recovers each owner's withdrawals. It then sets up the read path that the run tests (section 8). Every later read of the source chain goes through that path.
 6. The test checks on L1 that both portals bind the shared Registry, each source portal is frozen, and its freeze archive matches the frozen chain that recovery reads.
-7. For each scenario, the destination wallet derives the user's destination SIPA. The runner builds the recovery calldata with real refund proofs. A refund pays the SIPA. A withdrawal pays the L1 address that its burn committed to.
+7. For each scenario, the destination wallet derives the user's destination SIPA. The runner builds the recovery calldata with real refund proofs. A refund pays the SIPA. A withdrawal pays the L1 address that its initiation committed to.
 8. The user broadcasts the calldata as an L1 operation on the destination. For a withdrawal, a third party broadcasts it. The destination relayer runs it with its production policy.
 9. For a withdrawal, the user moves the funds to the SIPA. The user broadcasts the SIPA sweep as an L1 operation on the destination. The destination relayer runs the sweep into the destination portal. The user claims on the destination and spends a settled note.
 10. The test checks the exact amounts, the empty source portals, and that every required scenario completed.
@@ -250,7 +250,7 @@ flowchart LR
 | Private notes | Frozen-notes refund. Many notes need more than one proof. | The user broadcasts. The destination relayer runs it. |
 | Deposit in the frozen state, not claimed | Frozen-deposit refund | Same |
 | Deposit after the frozen state | Unprocessed-deposit refund | Same |
-| Plain withdrawal burned before the freeze, not finalized | A third party settles it to the burn's recipient. The user moves the funds on to the destination. | The destination relayer, then the user |
+| Plain withdrawal initiated before the freeze, not finalized | A third party finalizes it to the recipient that the initiation committed to. The user moves the funds on to the destination. | The destination relayer, then the user |
 
 Every refund pays the destination SIPA the amount minus the relayer tip. The test checks this with the L1 transfer events, not with the runner's report. The SIPA sweep makes one deposit into the destination portal. The test checks the credited amount after the sweep fee.
 
@@ -294,7 +294,7 @@ sequenceDiagram
     participant V5 as v5 rollup (frozen)<br/>test: the runner's<br/>live v5 node
     participant L as L1<br/>test: a local L1, run by the test<br/>v5 portal · v6 portal · SIPA
     participant V6 as v6 rollup<br/>test: the destination rollup
-    Note over V5: Bob burned 700 DAI to his<br/>L1 address before the freeze.<br/>Nobody finalized it.
+    Note over V5: Bob initiated a withdrawal of<br/>700 DAI to his L1 address<br/>before the freeze.<br/>Nobody finalized it.
     Note over L: v5 portal frozen<br/>at archive A
     R->>V5: 1 scan the v5 chain: find Bob's<br/>published plain withdrawal
     Note over R: 2 v5 code builds the<br/>withdraw call. No user,<br/>no source relayer.
@@ -307,7 +307,7 @@ sequenceDiagram
     Note over V6: 9 Bob claims<br/>676.75 DAI and<br/>spends a settled note
 ```
 
-Before the freeze, Bob burned 700 DAI on v5 to his L1 address, and nobody finalized the withdrawal. On v5, the burn transaction publishes the data that rebuilds a plain withdrawal. So a third party settles it on the frozen portal with no help from Bob: 677 DAI to Bob and a 23 DAI tip. Bob then migrates the 677 DAI like Alice and claims 676.75 DAI on v6. A second scan of the v5 chain must find nothing left to settle.
+Before the freeze, Bob initiated a withdrawal of 700 DAI on v5 to his L1 address, and nobody finalized it. On v5, the initiation transaction publishes the data that rebuilds a plain withdrawal. So a third party finalizes it on the frozen portal with no help from Bob: 677 DAI to Bob and a 23 DAI tip. Bob then migrates the 677 DAI like Alice and claims 676.75 DAI on v6. A second scan of the v5 chain must find nothing left to finalize.
 
 The current code does not publish this data. Only the owner can decrypt it from the withdrawal's recovery events. So for the current-code source, the runner recovers each owner's withdrawals with the owner's keys before the node stops, and checks them against the frozen chain. The destination relayer still runs the call as the third party.
 
@@ -418,7 +418,7 @@ A developer can run the same tests locally with one script.
 - L2 transaction proofs and epoch proofs are synthetic. Refund proofs are real and checked by the deployed verifiers.
 - A test key stands in for enclave hardware. The signing code, request format and signing domain are the source's own.
 - The tests replace the governance vote with a switch by the Registry owner.
-- The tests settle only plain withdrawals that were in flight at the freeze. Any caller can settle a Sky-executor withdrawal or run an escrow's second step, but only with data that the user keeps. A Sky escrow cannot run its second step after the freeze, because it deposits into the frozen portal. Only its recovery account can then recover the funds.
+- The tests finalize only plain withdrawals that were in flight at the freeze. Any caller can finalize a Sky-executor withdrawal or run an escrow's second step, but only with data that the user keeps. A Sky escrow cannot run its second step after the freeze, because it deposits into the frozen portal. Only its recovery account can then recover the funds.
 - A balance below the migration fees stays in the source. The tests do not cover an externally funded refund of it.
 - Intra-rollup sources, on the destination's own rollup, are not covered. Adding one needs a protocol version with an attach mode and a live withdrawal through the source enclave interface.
 - The test tokens are plain ERC20s, and each relayer worker watches its own portal's underlying. On mainnet, the relayer watches only DAI, USDC and USDT deposits, so it does not sweep a sUSDS SIPA. The tests do not cover that.

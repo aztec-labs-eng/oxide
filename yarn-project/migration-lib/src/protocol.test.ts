@@ -87,7 +87,7 @@ describe('protocol v1 rejects what it does not understand', () => {
     expect(() => parseParams('seed', params)).toThrow(/recovery/);
   });
 
-  it('rejects an outside owner for a withdrawal, which only its owner can burn', () => {
+  it('rejects an outside owner for a withdrawal, which only its owner can initiate', () => {
     const scenario = {
       id: 'a',
       portal: 'dai',

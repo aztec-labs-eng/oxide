@@ -330,7 +330,7 @@ This L2 withdrawal is similar to transfers; in fact, it shares the same signing 
 
 For each input note, the enclave performs **the same verification as transfers**.
 
-The enclave checks value conservation: `sum(input amounts) == change amount + sum(withdrawal amounts)`. `proverTip` is a user-funded amount the L1 portal deducts from `amount` at settlement to pay the prover; it lives inside `amount`, so value conservation is checked against the gross figure. The portal does not read the relayer's fee: that fee lives in the user payload, and the executor pays it.
+The enclave checks value conservation: `sum(input amounts) == change amount + sum(withdrawal amounts)`. `proverTip` is a user-funded amount the L1 portal deducts from `amount` at finalization to pay the prover; it lives inside `amount`, so value conservation is checked against the gross figure. The portal does not read the relayer's fee: that fee lives in the user payload, and the executor pays it.
 
 For each withdrawal, the L2 contract folds a per-withdrawal `randomness` field into the withdraw content hash, alongside `(executor, userPayloadHash, amount, proverTip)`. The value is prover-chosen and unconstrained by the circuit — the protocol only requires that two withdrawals in the same tx sharing the other four fields carry different `randomness`, so that each gets its own L2→L1 message hash and the L1 portal can release every payout. A prover who picks colliding `randomness` for two such withdrawals loses one of the payouts. The enclave receives `(executor, userPayloadHash, amount, proverTip, randomness)` per withdrawal, computes the message hash, and adds it to `withdrawalMessageHashes`. Change notes' siloed note hashes go in `teeNotes`.
 
@@ -404,13 +404,13 @@ So when the portal freezes, it snapshots the old rollup's last proven checkpoint
 
 The archive root and these numbers are the only pinned state. This frozen archive becomes the trust anchor for recovery.
 
-After the portal is frozen, `deposit` is closed. Withdrawals from any checkpoint up to and including the freeze checkpoint settle through the ordinary `withdraw` flow — the L2 already processed them, so they need no recovery circuit. Withdrawals that postdate the freeze are rejected, since their state was never covered by the frozen archive. The other recovery flows below (unprocessed deposits, frozen deposits, frozen notes) handle funds the L2 never turned into a consumable withdrawal message.
+After the portal is frozen, `deposit` is closed. Withdrawals from any checkpoint up to and including the freeze checkpoint are finalized through the ordinary `withdraw` flow — the L2 already processed them, so they need no recovery circuit. Withdrawals that postdate the freeze are rejected, since their state was never covered by the frozen archive. The other recovery flows below (unprocessed deposits, frozen deposits, frozen notes) handle funds the L2 never turned into a consumable withdrawal message.
 
 Freezing is permissionless **once the registry has switched to a new canonical rollup**: anyone can call it. Freeze is one-shot — there is no unfreeze.
 
 ### Recovering stuck funds
 
-There are three refund paths for the stuck funds, shown in the following graphic. The graphic's fourth flow, a freeze-epoch withdrawal, settles through the ordinary `withdraw` flow described above rather than a refund circuit.
+There are three refund paths for the stuck funds, shown in the following graphic. The graphic's fourth flow, a freeze-epoch withdrawal, is finalized through the ordinary `withdraw` flow described above rather than a refund circuit.
 
 ![Flows of funds](./flows_of_funds.svg)
 

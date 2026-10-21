@@ -30,7 +30,7 @@ import { recipientKeysFor } from './recipient_keys.js';
  * (`ops:refund-unprocessed-deposit`) replays a file; here the deposit facts are re-derived from chain state
  * like `ops:refund-swept-deposit`: the token contract's SIPA events carry each deposit's `shared_secret_salt`, and the
  * portal's `Deposit` event (emitted at sweep time) carries the inbox leaf index. The TEE-signed finalisation +
- * `unprocessed_deposit_refund` Noir proof settle through `OxidePortal.refundUnprocessedDeposit`, returning
+ * `unprocessed_deposit_refund` Noir proof finalize the refund through `OxidePortal.refundUnprocessedDeposit`, returning
  * `amount` to `<l1-recipient>`.
  *
  * No spent-filter applies: absorption and spends live in erased or pending history the portal ignores; the

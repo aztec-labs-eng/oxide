@@ -152,7 +152,7 @@ fn validate_siloed_note_hash_in_tee_notes<let N: u32>(
 // circuits that may be buggy. So independently verify that every withdrawal the TEE attested in the
 // creation preimage actually shows up as an L2->L1 message in the creation tx's effects.
 // At least once, not exactly once: the check exists to catch an attested message the tx never emitted. A repeated
-// message settles as a single withdrawal, so it says nothing about the notes, and the enclave accepts it.
+// message is finalized as a single withdrawal, so it says nothing about the notes, and the enclave accepts it.
 fn validate_withdrawal_message_hashes_in_l2_to_l1_msgs<let N: u32>(
     withdrawal_message_hashes: BoundedVec<Field, N>,
     effect: TxEffect,

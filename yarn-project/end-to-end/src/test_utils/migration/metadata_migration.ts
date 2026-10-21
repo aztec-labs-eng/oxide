@@ -162,7 +162,7 @@ export interface MigrationFixture {
   source: Portal;
   /**
    * The broadcaster of the source deployment. Only a source on the destination rollup has one, because the relayer
-   * settles withdrawals only on its own rollup.
+   * finalizes withdrawals only on its own rollup.
    */
   sourceBroadcaster?: BroadcasterContract;
   destination: Portal;
@@ -547,7 +547,7 @@ export class MetadataMigrationHarness {
         depositSubsidy: depositSubsidy.toString(),
         operationExecutor: executor.toString(),
       }),
-      // A worker for the source deployment settles the withdrawal from the source portal.
+      // A worker for the source deployment finalizes the withdrawal from the source portal.
       historical: sourceBroadcaster
         ? [
             relayerDeploymentFor(source, sourceRollup, {

@@ -335,7 +335,7 @@ export function describeMetadataMigration(
         const deposits = await harness.depositEvents(fixture);
         expect(deposits).toHaveLength(1);
         const [deposit] = deposits;
-        logger.info('Migration settled on L1');
+        logger.info('Migration executed on L1');
         const amount = AMOUNT - sourceTip - METADATA_UPDATE_SWEEP_FEE;
         expect(deposit.args.amount).toBe(amount);
         expect(await getUserRecord(publicClient, destinationRegistry, owner)).toEqual(record);

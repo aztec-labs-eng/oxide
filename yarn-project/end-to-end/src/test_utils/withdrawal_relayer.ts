@@ -14,7 +14,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { getL1PrivateKey, getL1RpcUrl } from './l1/l1.js';
 import { FEED_DECIMALS } from './l1/price_feed_stub.js';
-import type { Settlement } from './l1/settlement.js';
+import type { RelayerTransaction } from './l1/relayer_transaction.js';
 import type { Portal } from './portal/portal.js';
 import { type RelayerDecision, RelayerHarness, relayerDeploymentFor } from './relayer_harness.js';
 import type { RollupSetup } from './rollup/rollup_setup.js';
@@ -25,7 +25,7 @@ export const WITHDRAWAL_RELAYER_POLL_INTERVAL_MS = 5_000;
 const WITHDRAWAL_FLOW = 0;
 
 /**
- * A running production relayer that settles the withdrawals of one portal. Every read goes to the state of that
+ * A running production relayer that finalizes the withdrawals of one portal. Every read goes to the state of that
  * portal, also when the relayer is pinned to another deployment.
  */
 export interface WithdrawalRelayer {
@@ -42,7 +42,7 @@ export interface WithdrawalRelayer {
 }
 
 /**
- * Starts a relayer that settles withdrawals from `portal` at the production profit floor. With `pinned`, the relayer
+ * Starts a relayer that finalizes withdrawals from `portal` at the production profit floor. With `pinned`, the relayer
  * is pinned to that other deployment and finds `portal` as a historical manifest entry.
  */
 export async function startWithdrawalRelayer(
@@ -105,15 +105,15 @@ export async function expectDeferred(relayer: WithdrawalRelayer, operationId: He
 }
 
 /**
- * Expects the withdrawal subsidy of `portal` to have paid no more in `settlement` than the gas it prices: its modeled
- * gas, at the settlement's gas price capped at the base fee plus its priority allowance, less its start price. The
- * modeled gas must be no more than the gas the settlement used, so the subsidy pays for no more gas than the relayer
- * spent. The forge tests of `PlainWithdrawalSubsidy` pin the formula. `ethUsdAnswer` is the feed answer of the settlement.
+ * Expects the withdrawal subsidy of `portal` to have paid no more in `relayerTx` than the gas it prices: its modeled
+ * gas, at the gas price of `relayerTx` capped at the base fee plus its priority allowance, less its start price. The
+ * modeled gas must be no more than the gas that `relayerTx` used, so the subsidy pays for no more gas than the relayer
+ * spent. The forge tests of `PlainWithdrawalSubsidy` pin the formula. `ethUsdAnswer` is the feed answer of `relayerTx`.
  */
 export async function expectWithdrawalSubsidyWithinGas(
   l1Client: ExtendedViemWalletClient,
   portal: Portal,
-  settlement: Settlement,
+  relayerTx: RelayerTransaction,
   ethUsdAnswer: bigint,
 ): Promise<void> {
   const subsidy = getContract({
@@ -124,16 +124,16 @@ export async function expectWithdrawalSubsidyWithinGas(
   const modeledGas = await subsidy.read.WITHDRAWAL_TX_GAS();
   const [startPrice] = await subsidy.read.$flowPricing([WITHDRAWAL_FLOW]);
 
-  const { effectiveGasPrice } = settlement.receipt;
+  const { effectiveGasPrice } = relayerTx.receipt;
   const cappedGasPrice =
-    effectiveGasPrice < settlement.baseFeePerGas + MAX_PRIORITY_FEE_WEI
+    effectiveGasPrice < relayerTx.baseFeePerGas + MAX_PRIORITY_FEE_WEI
       ? effectiveGasPrice
-      : settlement.baseFeePerGas + MAX_PRIORITY_FEE_WEI;
+      : relayerTx.baseFeePerGas + MAX_PRIORITY_FEE_WEI;
   const pricedGasPrice = cappedGasPrice > startPrice ? cappedGasPrice - startPrice : 0n;
-  expect(settlement.subsidyPaid).toBeLessThanOrEqual(
+  expect(relayerTx.subsidyPaid).toBeLessThanOrEqual(
     (modeledGas * pricedGasPrice * ethUsdAnswer) / 10n ** BigInt(FEED_DECIMALS),
   );
-  expect(modeledGas).toBeLessThanOrEqual(settlement.receipt.gasUsed);
+  expect(modeledGas).toBeLessThanOrEqual(relayerTx.receipt.gasUsed);
 }
 
 /** The first account deposits `amount` into `portal` and stores the note on L2. */

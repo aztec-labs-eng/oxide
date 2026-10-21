@@ -65,13 +65,13 @@ import {
   type LadderRelayer,
   RUNG_SUBSIDY_BOUND,
   closeGate,
-  expectSettledOnTheSubsidy,
-  settleAfterRefill,
-  settleAtRung,
+  executeAfterRefill,
+  executeAtRung,
+  expectExecutedOnTheSubsidy,
 } from '../test_utils/gas_ladder.js';
 import { PINNED_BASE_FEE_TX_FEES } from '../test_utils/l1/gas.js';
 import { expectContractCode, getL1PrivateKey, getL1RpcUrl, waitForL1 } from '../test_utils/l1/l1.js';
-import { gasCostOf } from '../test_utils/l1/settlement.js';
+import { gasCostOf } from '../test_utils/l1/relayer_transaction.js';
 import { RelayerHarness, relayerDeploymentAt } from '../test_utils/relayer_harness.js';
 import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 import { privateR1KeyToPublicKey } from '../utils.js';
@@ -118,7 +118,7 @@ const FUNDING: Record<SweepFlow, bigint> = {
 
 /**
  * A deposit gas ladder: with a sufficient deposit subsidy (a funded pot whose cap does not bind), a profitable relayer
- * settles each sweep of `flows` at every rung. The flows are the kinds of sweep that the subsidy pays for: a plain
+ * executes each sweep of `flows` at every rung. The flows are the kinds of sweep that the subsidy pays for: a plain
  * deposit's first sweep and its resweep, a registration, a metadata update, and a user operation. The sweep pays its
  * fixed fee, and the subsidy tops the fee up to the gas it prices plus its margin. The relayer runs at the production
  * floor.
@@ -224,7 +224,7 @@ export function describeDepositSubsidy(
       return { sipa, intentData };
     };
 
-    /** Funds a new SIPA of `flow` the way a payer does, and builds the sweep that the relayer settles. */
+    /** Funds a new SIPA of `flow` the way a payer does, and builds the sweep that the relayer executes. */
     const prepareSweep = async (flow: SweepFlow): Promise<{ sipa: Address; operation: BroadcastL1Operation }> => {
       const subsidyAndPayout = {
         depositSubsidy: l1.depositSubsidy,
@@ -356,7 +356,10 @@ export function describeDepositSubsidy(
       'user op': USER_OP_SWEEP_FEE,
     };
 
-    /** A sweep of `flow`, broadcast on L2 and stored by the relayer. Its settlement is the relayer's sweep of its SIPA. */
+    /**
+     * A sweep of `flow`, broadcast on L2 and stored by the relayer. Its relayer transaction is the relayer's sweep of
+     * its SIPA.
+     */
     const sweepFlow = (flow: SweepFlow): LadderFlow => ({
       name: flow,
       token: l1.token,
@@ -371,7 +374,7 @@ export function describeDepositSubsidy(
         await relayer.waitForOperation(operationId);
         return {
           operationId,
-          settlementHash: async () => {
+          relayerTransactionHash: async () => {
             const receipts = (await findSweepReceipts(l1Client, l1.token, sipa)).filter(
               ({ from }) => from.toLowerCase() === relayerAddress.toString().toLowerCase(),
             );
@@ -381,13 +384,13 @@ export function describeDepositSubsidy(
         };
       },
       // The subsidy is the priced gas plus the profit, less the fee, and it pays nothing when that is not positive. The
-      // profit is at most the fee. The subsidy prices no more gas than the settlement used, at no more than the gas price
-      // it paid, so the bound holds against the receipt's cost.
-      expectSubsidyBound: (settlement, ethUsdAnswer) => {
+      // profit is at most the fee. The subsidy prices no more gas than the relayer transaction used, at no more than
+      // the gas price it paid, so the bound holds against the receipt's cost.
+      expectSubsidyBound: (relayerTx, ethUsdAnswer) => {
         const share = SHARES[flow];
         const profit = SUBSIDY.targetRelayerProfit < share ? SUBSIDY.targetRelayerProfit : share;
-        const cost = gasCostOf(settlement, ethUsdAnswer) + profit;
-        expect(settlement.subsidyPaid).toBeLessThanOrEqual(cost > share ? cost - share : 0n);
+        const cost = gasCostOf(relayerTx, ethUsdAnswer) + profit;
+        expect(relayerTx.subsidyPaid).toBeLessThanOrEqual(cost > share ? cost - share : 0n);
       },
     });
 
@@ -517,28 +520,28 @@ export function describeDepositSubsidy(
       await rollupSetup?.teardown();
     });
 
-    // The gate defers every operation between rungs. A failed rung's sweep stays pending, and a later rung can settle it
-    // too, so each rung finds its settlement by its own SIPA.
+    // The gate defers every operation between rungs. A failed rung's sweep stays pending, and a later rung can execute
+    // it too, so each rung finds its relayer transaction by its own SIPA.
     afterEach(() => closeGate(rollupSetup));
 
     if (withSubsidyCases) {
-      // A fee below the relayer's floor that the subsidy lifts over it. It settles only if the relayer counts the subsidy
-      // in the payout it quotes.
+      // A fee below the relayer's floor that the subsidy lifts over it. The relayer executes it only if it counts the
+      // subsidy in the payout it quotes.
       it(
         `deposit, first sweep at ${SUBSIDY_CASE_RUNG.name}: the relayer counts the subsidy toward its floor`,
         async () => {
           const flow = sweepFlow('deposit, first sweep');
-          const settlement = await settleAtRung(rollupSetup, ladderRelayer, flow, SUBSIDY_CASE_RUNG);
-          expectSettledOnTheSubsidy(settlement, DEPOSIT_SWEEP_FEE);
+          const relayerTx = await executeAtRung(rollupSetup, ladderRelayer, flow, SUBSIDY_CASE_RUNG);
+          expectExecutedOnTheSubsidy(relayerTx, DEPOSIT_SWEEP_FEE);
         },
         TIMEOUT,
       );
     }
 
     it.each(rungs)(
-      '$flow at $rung.name: a profitable relayer settles the sweep',
+      '$flow at $rung.name: a profitable relayer executes the sweep',
       async ({ flow, rung }) => {
-        await settleAtRung(rollupSetup, ladderRelayer, sweepFlow(flow), rung);
+        await executeAtRung(rollupSetup, ladderRelayer, sweepFlow(flow), rung);
       },
       TIMEOUT,
     );
@@ -546,11 +549,11 @@ export function describeDepositSubsidy(
     if (withSubsidyCases) {
       // It empties the pot, so it runs after the rungs.
       it(
-        `deposit, first sweep at ${SUBSIDY_CASE_RUNG.name}: the relayer defers on an empty pot and settles once the pot ` +
-          'is funded',
+        `deposit, first sweep at ${SUBSIDY_CASE_RUNG.name}: the relayer defers on an empty pot and executes once the ` +
+          'pot is funded',
         async () => {
           const pot = await token.read.balanceOf([l1.depositSubsidy]);
-          const settlement = await settleAfterRefill(
+          const relayerTx = await executeAfterRefill(
             rollupSetup,
             ladderRelayer,
             sweepFlow('deposit, first sweep'),
@@ -574,7 +577,7 @@ export function describeDepositSubsidy(
               },
             },
           );
-          expectSettledOnTheSubsidy(settlement, DEPOSIT_SWEEP_FEE);
+          expectExecutedOnTheSubsidy(relayerTx, DEPOSIT_SWEEP_FEE);
         },
         TIMEOUT,
       );
