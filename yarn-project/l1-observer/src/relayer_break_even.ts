@@ -1,10 +1,12 @@
 import { DepositSubsidyAbi } from '@oxide/l1-contracts/abis/DepositSubsidy.js';
+import { OperationExecutorAbi } from '@oxide/l1-contracts/abis/OperationExecutor.js';
 import { PlainWithdrawalSubsidyAbi } from '@oxide/l1-contracts/abis/PlainWithdrawalSubsidy.js';
 import { readForwardingTableRow } from '@oxide/l1-contracts/forwarding_table.js';
+import { LegacyOperationExecutorAbi } from '@oxide/l1-contracts/legacy_operation_executor.js';
 import { SipaIntent } from '@oxide/l1-contracts/sipa_factory.js';
 import { depositBreakEvenBaseFee, withdrawalBreakEvenBaseFee } from '@oxide/oxide-lib/relayer_break_even.js';
 
-import { type Address, type PublicClient, erc20Abi, getAddress, parseAbi } from 'viem';
+import { type Address, type PublicClient, erc20Abi, getAbiItem, getAddress, parseAbi, toFunctionSelector } from 'viem';
 
 import { type CheckResult, settleLabels } from './checks.js';
 import {
@@ -26,6 +28,10 @@ const FEED_ABI = parseAbi([
   'function latestRoundData() view returns (uint80, int256, uint256, uint256, uint80)',
   'function decimals() view returns (uint8)',
 ]);
+const EXECUTE_SELECTOR = toFunctionSelector(getAbiItem({ abi: OperationExecutorAbi, name: 'execute' })).slice(2);
+const LEGACY_EXECUTE_SELECTOR = toFunctionSelector(
+  getAbiItem({ abi: LegacyOperationExecutorAbi, name: 'execute' }),
+).slice(2);
 const WITHDRAWAL_FLOWS = [
   ['withdrawal', 0],
   ['frozen_notes_refund', 1],
@@ -48,11 +54,15 @@ export interface RelayerTips {
   refund: bigint;
 }
 
-interface Context {
+interface RunContext {
   client: PublicClient;
   tips: RelayerTips;
   priorityFeeWei: bigint;
   timestamp: bigint;
+}
+
+interface Context extends RunContext {
+  legacyExecutor: boolean;
 }
 
 type KindValue = [BreakEvenKind, bigint];
@@ -65,7 +75,7 @@ export async function readBreakEvenBaseFees(args: {
 }): Promise<CheckResult<BreakEvenByLabel>> {
   const { client, manifest, portalTokens, tips } = args;
   const [priorityFeeWei, block] = await Promise.all([client.estimateMaxPriorityFeePerGas(), client.getBlock()]);
-  const context: Context = { client, tips, priorityFeeWei, timestamp: block.timestamp };
+  const context: RunContext = { client, tips, priorityFeeWei, timestamp: block.timestamp };
   const labels = [...new Set(manifest.deployments.map(deployment => deployment.label))];
   return settleLabels(
     labels.map(label => ({
@@ -81,12 +91,28 @@ function labelDeployment(manifest: DeploymentManifest, portalTokens: PortalToken
   return deployments.find(deployment => portalToken(portalTokens, deployment.portal) === token) ?? deployments[0];
 }
 
-async function readLabel(context: Context, deployment: Deployment): Promise<Map<BreakEvenKind, bigint>> {
+async function readLabel(runContext: RunContext, deployment: Deployment): Promise<Map<BreakEvenKind, bigint>> {
+  const legacyExecutor = await readLegacyExecutor(runContext.client, deployment.operationExecutor);
+  const context: Context = { ...runContext, legacyExecutor };
   const [withdrawals, sweeps] = await Promise.all([
     readWithdrawalKinds(context, deployment.withdrawalSubsidy),
     readSweepKinds(context, deployment),
   ]);
   return new Map([...withdrawals, ...sweeps]);
+}
+
+async function readLegacyExecutor(client: PublicClient, executor: Address | undefined): Promise<boolean> {
+  if (executor === undefined) {
+    throw new Error('the entry has no operationExecutor');
+  }
+  const code = (await client.getCode({ address: executor }))?.toLowerCase() ?? '0x';
+  if (code.includes(EXECUTE_SELECTOR)) {
+    return false;
+  }
+  if (code.includes(LEGACY_EXECUTE_SELECTOR)) {
+    return true;
+  }
+  throw new Error(`no OperationExecutor execute function in the code at ${executor}`);
 }
 
 async function readWithdrawalKinds(context: Context, subsidy: Address): Promise<KindValue[]> {
@@ -165,6 +191,7 @@ async function readPot(context: Context, subsidy: Address) {
     token: getAddress(token as Address),
     tokenWeiPerEth,
     priorityFeeWei: context.priorityFeeWei,
+    legacyExecutor: context.legacyExecutor,
     subsidyBalance,
   };
 }

@@ -1,18 +1,31 @@
+import { OperationExecutorAbi } from '@oxide/l1-contracts/abis/OperationExecutor.js';
+import { LegacyOperationExecutorAbi } from '@oxide/l1-contracts/legacy_operation_executor.js';
+
 import { describe, expect, it } from '@jest/globals';
-import { type Address, ContractFunctionRevertedError, type PublicClient } from 'viem';
+import { type Address, ContractFunctionRevertedError, type PublicClient, getAbiItem, toFunctionSelector } from 'viem';
 
 import { readBreakEvenBaseFees } from './relayer_break_even.js';
-import { DEPOSIT_SUBSIDY, TOKEN, WITHDRAWAL_SUBSIDY, entry, manifestOf, portalTokensOf } from './test_helpers.js';
+import {
+  DEPOSIT_SUBSIDY,
+  TOKEN,
+  WITHDRAWAL_SUBSIDY,
+  ZERO_ADDRESS,
+  entry,
+  manifestOf,
+  portalTokensOf,
+} from './test_helpers.js';
 
 const E18 = 10n ** 18n;
 const GWEI = 10n ** 9n;
 const FEED = '0x0000000000000000000000000000000000000201' as Address;
 const FORWARDING_TABLE = '0x0000000000000000000000000000000000000202';
+const OPERATION_EXECUTOR = '0x0000000000000000000000000000000000000203';
 const NOW = 10_000n;
+const WITH_SWEEPS = { forwardingTable: FORWARDING_TABLE, operationExecutor: OPERATION_EXECUTOR };
 
 describe('readBreakEvenBaseFees', () => {
   it('prices each withdrawal flow and each sweep intent that the forwarding table lists', async () => {
-    const manifest = manifestOf([entry({ forwardingTable: FORWARDING_TABLE })]);
+    const manifest = manifestOf([entry(WITH_SWEEPS)]);
 
     const { value, failures } = await readBreakEvenBaseFees({
       client: fakeClient(NOW - 60n),
@@ -32,8 +45,65 @@ describe('readBreakEvenBaseFees', () => {
     ]);
   });
 
+  it('prices the gas at the fee ceiling for a legacy OperationExecutor', async () => {
+    const manifest = manifestOf([entry(WITH_SWEEPS)]);
+
+    const { value, failures } = await readBreakEvenBaseFees({
+      client: fakeClient(NOW - 60n, LegacyOperationExecutorAbi),
+      manifest,
+      portalTokens: portalTokensOf(manifest),
+      tips: { withdrawal: E18, refund: 0n },
+    });
+
+    expect(failures).toEqual([]);
+    expect([...value.get('v1')!]).toEqual([
+      ['withdrawal', 1_666_666_666n],
+      ['frozen_notes_refund', 0n],
+      ['frozen_deposit_refund', 0n],
+      ['unprocessed_deposit_refund', 0n],
+      ['deposit', 63_333_333n],
+      ['update_metadata', 0n],
+    ]);
+  });
+
+  it('publishes only the withdrawal flows when the entry has no forwarding table', async () => {
+    const manifest = manifestOf([entry({ operationExecutor: OPERATION_EXECUTOR })]);
+
+    const { value, failures } = await readBreakEvenBaseFees({
+      client: fakeClient(NOW - 60n),
+      manifest,
+      portalTokens: portalTokensOf(manifest),
+      tips: { withdrawal: E18, refund: 0n },
+    });
+
+    expect(failures).toEqual([]);
+    expect([...value.get('v1')!.keys()]).toEqual([
+      'withdrawal',
+      'frozen_notes_refund',
+      'frozen_deposit_refund',
+      'unprocessed_deposit_refund',
+    ]);
+  });
+
+  it('publishes only the sweep intents when the entry has no withdrawal subsidy', async () => {
+    const manifest = manifestOf([entry({ ...WITH_SWEEPS, withdrawalSubsidy: ZERO_ADDRESS })]);
+
+    const { value, failures } = await readBreakEvenBaseFees({
+      client: fakeClient(NOW - 60n),
+      manifest,
+      portalTokens: portalTokensOf(manifest),
+      tips: { withdrawal: E18, refund: 0n },
+    });
+
+    expect(failures).toEqual([]);
+    expect([...value.get('v1')!]).toEqual([
+      ['deposit', 960_000_000n],
+      ['update_metadata', 0n],
+    ]);
+  });
+
   it('fails the label when the price feed answer is stale', async () => {
-    const manifest = manifestOf([entry({ forwardingTable: FORWARDING_TABLE })]);
+    const manifest = manifestOf([entry(WITH_SWEEPS)]);
 
     const { value, failures } = await readBreakEvenBaseFees({
       client: fakeClient(NOW - 3_601n),
@@ -58,7 +128,11 @@ const SWEEP_CONSTANTS: Record<string, bigint> = {
 const SWEEP_TIPS: Record<number, bigint> = { 1: E18 / 5n, 3: 0n };
 const BALANCES: Record<Address, bigint> = { [WITHDRAWAL_SUBSIDY]: 5n * E18, [DEPOSIT_SUBSIDY]: 10n * E18 };
 
-function fakeClient(updatedAt: bigint): PublicClient {
+function fakeClient(
+  updatedAt: bigint,
+  executorAbi: typeof OperationExecutorAbi | typeof LegacyOperationExecutorAbi = OperationExecutorAbi,
+): PublicClient {
+  const executorCode = `0x00${toFunctionSelector(getAbiItem({ abi: executorAbi, name: 'execute' })).slice(2)}00`;
   const reads: Record<string, (args: readonly unknown[]) => unknown> = {
     PRICE_FEED: () => FEED,
     TOKEN: () => TOKEN,
@@ -79,6 +153,7 @@ function fakeClient(updatedAt: bigint): PublicClient {
   return {
     estimateMaxPriorityFeePerGas: () => Promise.resolve((4n * GWEI) / 100n),
     getBlock: () => Promise.resolve({ timestamp: NOW }),
+    getCode: () => Promise.resolve(executorCode),
     readContract: ({ functionName, args = [] }: { functionName: string; args?: readonly unknown[] }) => {
       const read = reads[functionName] ?? (() => SWEEP_CONSTANTS[functionName]);
       return new Promise(resolve => resolve(read(args)));

@@ -24,6 +24,7 @@ export interface Deployment {
   accountFactory?: Address;
   nameRegistry?: Address;
   forwardingTable?: Address;
+  operationExecutor?: Address;
   feeToken?: Address;
   swapEscrowFactory?: Address;
   swapEscrowFactoryV2?: Address;
@@ -234,6 +235,7 @@ function parseDeployment(value: unknown, where: string): Deployment {
     accountFactory: optionalContractField(entry, 'accountFactory', where),
     nameRegistry: optionalContractField(entry, 'nameRegistry', where),
     forwardingTable: optionalContractField(entry, 'forwardingTable', where),
+    operationExecutor: optionalContractField(entry, 'operationExecutor', where),
     feeToken: optionalContractField(entry, 'feeToken', where),
     swapEscrowFactory: optionalContractField(entry, 'swapEscrowFactory', where),
     swapEscrowFactoryV2: optionalContractField(entry, 'swapEscrowFactoryV2', where),

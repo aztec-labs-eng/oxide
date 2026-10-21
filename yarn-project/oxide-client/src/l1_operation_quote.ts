@@ -4,6 +4,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import { LegacyOperationExecutorAbi } from '@oxide/l1-contracts/legacy_operation_executor.js';
 import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import { MAX_FEE_HEADROOM_PERCENT } from '@oxide/oxide-lib/relayer_break_even.js';
 
 import {
   type Address,
@@ -36,11 +37,7 @@ export const WEI_PER_ETH = 10n ** 18n;
 /** Explicit gas for eth_simulateV1; Sepolia RPCs reject an omitted gas limit under validation. */
 const MAX_SIMULATION_GAS = 15_000_000n;
 
-/**
- * Percentage by which the transaction's fee ceiling allows the latest base fee to increase before inclusion. One block
- * can raise the base fee by at most 12.5%, so 100% covers about six rising blocks.
- */
-export const MAX_FEE_HEADROOM_PERCENT = 100n;
+export { MAX_FEE_HEADROOM_PERCENT };
 
 /**
  * The ETH balance a simulation gives its sender. It covers any gas charge, and it stays far below `maxUint256` so ETH
