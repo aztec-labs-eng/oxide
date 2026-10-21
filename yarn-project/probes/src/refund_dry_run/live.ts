@@ -29,7 +29,7 @@ import { buildPlainExecutorCall } from '@oxide/oxide-lib/plain_withdrawal_execut
 import { SSMClient } from '@aws-sdk/client-ssm';
 import { type Hex, type PublicClient, createPublicClient, http } from 'viem';
 
-import { ProbeSkipped, type StepFn } from '../runner.js';
+import type { StepFn } from '../runner.js';
 import {
   type ManifestPortal,
   type RefundDryRunConfig,
