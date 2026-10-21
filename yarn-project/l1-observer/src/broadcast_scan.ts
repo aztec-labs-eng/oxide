@@ -12,6 +12,7 @@ import {
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { type NodesByLabel, type ObserverNode, readBlock } from './aztec_node.js';
+import type { Deadline } from './checks.js';
 import type { Deployment, DeploymentManifest } from './deployment_manifest.js';
 
 const log = createLogger('oxide:l1-observer:broadcast-scan');
@@ -42,6 +43,7 @@ export interface ScanHandlers {
   extract: OperationExtractor;
   visit: OperationVisitor;
   seedLookbackBlocks?: number;
+  deadline?: Deadline;
 }
 
 interface Scan extends ScanHandlers {
@@ -98,6 +100,7 @@ export async function scanBroadcasts(
   const scan: Scan = { target, ...handlers, proven };
   const seed = Math.max(Math.min(proven, head) - (handlers.seedLookbackBlocks ?? 0), 0);
   const fromBlock = (cursor.cursorByBroadcaster[key] ?? seed) + 1;
+  let scanned = Math.min(proven, head);
   if (head >= fromBlock) {
     const [logs] = await queryAllPublicLogsByTags(node, {
       contractAddress: broadcaster,
@@ -105,19 +108,32 @@ export async function scanBroadcasts(
       fromBlock: BlockNumber(fromBlock),
       toBlock: BlockNumber(head + 1),
     });
-    for (const entry of logs) {
-      await visitBroadcast(scan, entry, cursor);
-    }
+    scanned = Math.min(scanned, await visitUntilDeadline(scan, logs, cursor));
   }
-  cursor.cursorByBroadcaster[key] = Math.min(proven, head);
+  cursor.cursorByBroadcaster[key] = scanned;
+}
+
+async function visitUntilDeadline(scan: Scan, logs: LogResult[], cursor: BroadcastCursor): Promise<number> {
+  for (const [index, entry] of logs.entries()) {
+    if (scan.deadline?.stopScan) {
+      log.warn(`broadcast scan of ${scan.target.broadcaster} stopped at the scan deadline; the next run continues`, {
+        event: 'broadcast_scan_stopped',
+        l2BlockNumber: entry.blockNumber,
+      });
+      return Math.min(...logs.slice(index).map(remaining => remaining.blockNumber - 1));
+    }
+    await visitBroadcast(scan, entry, cursor);
+  }
+  return Number.MAX_SAFE_INTEGER;
 }
 
 async function visitBroadcast(scan: Scan, entry: LogResult, cursor: BroadcastCursor): Promise<void> {
   const l2TxHash = entry.txHash.toString();
-  if (cursor.processedTxs[l2TxHash] !== undefined) {
+  const { broadcaster, node } = scan.target;
+  const key = processedKey(broadcaster.toString(), l2TxHash);
+  if (cursor.processedTxs[key] !== undefined || cursor.processedTxs[l2TxHash] !== undefined) {
     return;
   }
-  const { broadcaster, node } = scan.target;
   const tx = await node.getTxByHash(entry.txHash);
   if (tx === undefined && entry.blockNumber > scan.proven) {
     log.info(`broadcast tx ${l2TxHash} is not available yet; the next run reads it again`);
@@ -135,18 +151,39 @@ async function visitBroadcast(scan: Scan, entry: LogResult, cursor: BroadcastCur
       await scan.visit({ operation, l2TxHash, l2BlockNumber: entry.blockNumber, broadcastAt });
     }
   }
-  cursor.processedTxs[l2TxHash] = entry.blockNumber;
+  cursor.processedTxs[key] = entry.blockNumber;
 }
 
-export function pruneProcessedTxs(cursor: BroadcastCursor): void {
-  const cursors = Object.values(cursor.cursorByBroadcaster);
-  if (cursors.length === 0) {
-    return;
-  }
-  const floor = Math.min(...cursors);
-  for (const [l2TxHash, blockNumber] of Object.entries(cursor.processedTxs)) {
-    if (blockNumber <= floor) {
-      delete cursor.processedTxs[l2TxHash];
+function processedKey(broadcaster: string, l2TxHash: string): string {
+  return `${broadcaster}:${l2TxHash}`;
+}
+
+export function manifestBroadcasters(manifest: DeploymentManifest): Set<string> {
+  return new Set(
+    manifest.deployments.flatMap(({ l2Broadcaster }) =>
+      l2Broadcaster === undefined ? [] : [AztecAddress.fromStringUnsafe(l2Broadcaster).toString()],
+    ),
+  );
+}
+
+export function pruneProcessedTxs(cursor: BroadcastCursor, broadcasters: Set<string>): void {
+  for (const broadcaster of Object.keys(cursor.cursorByBroadcaster)) {
+    if (!broadcasters.has(broadcaster)) {
+      delete cursor.cursorByBroadcaster[broadcaster];
     }
   }
+  const legacyFloor = Math.min(...Object.values(cursor.cursorByBroadcaster));
+  for (const [key, blockNumber] of Object.entries(cursor.processedTxs)) {
+    if (blockNumber <= floorOf(cursor, broadcasters, key) || (!key.includes(':') && blockNumber <= legacyFloor)) {
+      delete cursor.processedTxs[key];
+    }
+  }
+}
+
+function floorOf(cursor: BroadcastCursor, broadcasters: Set<string>, key: string): number {
+  const [broadcaster] = key.split(':');
+  if (!key.includes(':')) {
+    return -Infinity;
+  }
+  return broadcasters.has(broadcaster) ? (cursor.cursorByBroadcaster[broadcaster] ?? -Infinity) : Infinity;
 }

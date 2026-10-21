@@ -1,12 +1,14 @@
 import { createLogger } from '@aztec-labs/foundation/log';
 
-import { predictEscrowAddressLocally } from '@oxide/l1-contracts/escrow.js';
+import { DepositSubsidyAbi } from '@oxide/l1-contracts/abis/DepositSubsidy.js';
+import { MAX_ESCROW_ARGS_SIZE, predictEscrowAddressLocally } from '@oxide/l1-contracts/escrow.js';
 import {
   BRIDGE_ESCROW_FACTORY_ABIS,
   SWAP_ESCROW_FACTORY_ABIS,
   classifyL1Operation,
 } from '@oxide/l1-contracts/l1_operation_kind.js';
 import { type BroadcastL1Operation, L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import {
   type Address,
@@ -17,6 +19,7 @@ import {
   decodeFunctionData,
   erc20Abi,
   getAddress,
+  parseAbi,
 } from 'viem';
 
 import type { NodesByLabel } from './aztec_node.js';
@@ -27,6 +30,7 @@ import {
   broadcastTargets,
   extractBroadcastOperations,
   labelsOf,
+  manifestBroadcasters,
   pruneProcessedTxs,
   scanBroadcasts,
 } from './broadcast_scan.js';
@@ -45,6 +49,7 @@ const log = createLogger('oxide:l1-observer:tracked-operations');
 export interface TrackedOperationCheckConfig {
   stuckAfterSeconds: number;
   rowTtlSeconds: number;
+  unfundedRowTtlSeconds: number;
   lookbackBlocks: number;
 }
 
@@ -72,9 +77,33 @@ type EscrowFactoryField =
 
 interface SettleContext extends TrackedOperationCheckConfig {
   nowSeconds: number;
+  deployments: Deployment[];
+}
+
+interface Simulation {
+  outcome: string;
+  gas?: bigint;
+}
+
+interface Pricing {
+  gasPrice: bigint;
+  tokenWeiPerEthByLabel: Map<string, bigint>;
 }
 
 const RUNS = 'runs';
+
+const TIP_BELOW_COST = 'tip below gas cost';
+
+const MAX_ROWS_PER_LABEL = 100;
+
+const MAX_PRICE_AGE_SECONDS = 3_600n;
+
+const WEI_PER_ETH = 10n ** 18n;
+
+const PRICE_FEED_ABI = parseAbi([
+  'function latestRoundData() view returns (uint80, int256, uint256, uint256, uint80)',
+  'function decimals() view returns (uint8)',
+]);
 
 const SIMULATION_SENDER = '0x000000000000000000000000000000000000dEaD';
 
@@ -100,23 +129,14 @@ export async function updateTrackedOperations(args: {
   deadline?: Deadline;
 }): Promise<CheckResult<SwapEscrowStatsByLabel>> {
   const state = await args.store.load();
-  const extract = args.extractOperations ?? extractBroadcastOperations;
   const targets = broadcastTargets(args.manifest, args.nodes, deployment => deployment);
-  const failures: LabelFailure[] = [];
-  for (const target of targets) {
-    try {
-      const scan = { target, state, nowSeconds: args.nowSeconds };
-      await scanBroadcasts(target, state, {
-        extract,
-        visit: scanned => Promise.resolve(track(scan, scanned)),
-        seedLookbackBlocks: args.config.lookbackBlocks,
-      });
-    } catch (error) {
-      failures.push(...labelsOf([target]).map(label => labelFailure(label, error)));
-    }
-  }
-  pruneProcessedTxs(state);
-  failures.push(...(await settleRows(args.client, state, { ...args.config, nowSeconds: args.nowSeconds })));
+  const failures = await scanTargets(args, state, targets);
+  pruneProcessedTxs(state, manifestBroadcasters(args.manifest));
+  const labels = new Set(args.manifest.deployments.map(deployment => deployment.label));
+  state.rows = state.rows.filter(row => labels.has(row.label));
+  const context = { ...args.config, nowSeconds: args.nowSeconds, deployments: args.manifest.deployments };
+  failures.push(...(await settleRows(args.client, state, context)));
+  state.rows = capRows(state.rows);
   if (args.deadline?.expired) {
     throw new Error('check deadline passed before save');
   }
@@ -124,10 +144,48 @@ export async function updateTrackedOperations(args: {
   return { value: summarize(state, labelsOf(targets), args), failures };
 }
 
+async function scanTargets(
+  args: {
+    config: TrackedOperationCheckConfig;
+    nowSeconds: number;
+    extractOperations?: OperationExtractor;
+    deadline?: Deadline;
+  },
+  state: TrackedOperationState,
+  targets: BroadcastTarget<Deployment>[],
+): Promise<LabelFailure[]> {
+  const failures: LabelFailure[] = [];
+  for (const target of targets) {
+    try {
+      const scan = { target, state, nowSeconds: args.nowSeconds };
+      await scanBroadcasts(target, state, {
+        extract: args.extractOperations ?? extractBroadcastOperations,
+        visit: scanned => Promise.resolve(trackSafely(scan, scanned)),
+        seedLookbackBlocks: args.config.lookbackBlocks,
+        deadline: args.deadline,
+      });
+    } catch (error) {
+      failures.push(...labelsOf([target]).map(label => labelFailure(label, error)));
+    }
+  }
+  return failures;
+}
+
 interface Scan {
   target: BroadcastTarget<Deployment>;
   state: TrackedOperationState;
   nowSeconds: number;
+}
+
+function trackSafely(scan: Scan, scanned: ScannedOperation): void {
+  try {
+    track(scan, scanned);
+  } catch (error) {
+    log.error(`tracking an operation of broadcast tx ${scanned.l2TxHash} failed; the check skips it`, error, {
+      event: 'tracked_operation_failed',
+      l2TxHash: scanned.l2TxHash,
+    });
+  }
 }
 
 function track(scan: Scan, scanned: ScannedOperation): void {
@@ -155,7 +213,6 @@ function track(scan: Scan, scanned: ScannedOperation): void {
     token: watch.token,
     threshold: watch.threshold.toString(),
     l2TxHash: scanned.l2TxHash,
-    l2BlockNumber: scanned.l2BlockNumber,
     broadcastAt: scanned.broadcastAt,
     firstSeen: scan.nowSeconds,
   });
@@ -194,7 +251,11 @@ function escrowWatch(operation: BroadcastL1Operation, factories: EscrowFactoryFi
 }
 
 function predictsEscrow(operation: BroadcastL1Operation, factory: Address, recipient: Address): boolean {
-  const encodedArgs = `0x${operation.calldata.subarray(4).toString('hex')}` as const;
+  const args = operation.calldata.subarray(4);
+  if (args.length > MAX_ESCROW_ARGS_SIZE) {
+    return false;
+  }
+  const encodedArgs = `0x${args.toString('hex')}` as const;
   return sameAddress(predictEscrowAddressLocally(factory, encodedArgs), recipient);
 }
 
@@ -238,13 +299,15 @@ async function settleRows(
     if (balance.status === 'failure') {
       failures.push(labelFailure(row.label, balance.error));
       row.failingSince ??= context.nowSeconds;
-      return !expired(row, row.failingSince, context);
+      return !expired(row, context.nowSeconds - row.failingSince, context.rowTtlSeconds);
     }
     delete row.failingSince;
     return keepRow(row, balance.result, context);
   });
   failures.push(...(await simulateStuck(client, state.rows, context)));
-  state.rows = state.rows.filter(row => !reverts(row) || !expired(row, row.fundedAt ?? row.firstSeen, context));
+  state.rows = state.rows.filter(
+    row => row.fundedAt === undefined || !expired(row, context.nowSeconds - row.fundedAt, context.rowTtlSeconds),
+  );
   return failures;
 }
 
@@ -254,27 +317,93 @@ async function simulateStuck(
   context: SettleContext,
 ): Promise<LabelFailure[]> {
   const stuck = rows.filter(row => isStuck(row, context));
-  const results = await Promise.allSettled(stuck.map(row => simulate(client, row)));
+  if (stuck.length === 0) {
+    return [];
+  }
+  const [pricing, results] = await Promise.all([
+    readPricing(client, context.deployments),
+    Promise.allSettled(stuck.map(row => simulate(client, row))),
+  ]);
   return stuck.flatMap((row, index) => {
     const result = results[index];
     if (result.status === 'rejected') {
       return [labelFailure(row.label, result.reason)];
     }
-    noteSimulation(row, result.value);
+    noteSimulation(row, outcomeOf(row, result.value, pricing));
     return [];
   });
 }
 
-async function simulate(client: PublicClient, row: TrackedOperationRow): Promise<string> {
+async function simulate(client: PublicClient, row: TrackedOperationRow): Promise<Simulation> {
   try {
-    await client.call({ account: SIMULATION_SENDER, to: row.target, data: row.calldata });
-    return RUNS;
+    const gas = await client.estimateGas({ account: SIMULATION_SENDER, to: row.target, data: row.calldata });
+    return { outcome: RUNS, gas };
   } catch (error) {
     const reverted = error instanceof BaseError ? error.walk(isRevert) : null;
     if (reverted === null) {
       throw error;
     }
-    return revertName((reverted as { data?: unknown }).data);
+    return { outcome: revertName((reverted as { data?: unknown }).data) };
+  }
+}
+
+function outcomeOf(row: TrackedOperationRow, simulation: Simulation, pricing: Pricing | undefined): string {
+  const tokenWeiPerEth = pricing?.tokenWeiPerEthByLabel.get(row.label);
+  if (simulation.gas === undefined || pricing === undefined || tokenWeiPerEth === undefined) {
+    return simulation.outcome;
+  }
+  const cost = (simulation.gas * pricing.gasPrice * tokenWeiPerEth + WEI_PER_ETH - 1n) / WEI_PER_ETH;
+  return BigInt(row.threshold) >= cost ? RUNS : TIP_BELOW_COST;
+}
+
+async function readPricing(client: PublicClient, deployments: Deployment[]): Promise<Pricing | undefined> {
+  try {
+    const [block, priorityFee] = await Promise.all([
+      client.getBlock({ blockTag: 'latest' }),
+      client.estimateMaxPriorityFeePerGas(),
+    ]);
+    const prices = await Promise.all(deployments.map(entry => readTokenWeiPerEth(client, entry, block.timestamp)));
+    const tokenWeiPerEthByLabel = new Map(
+      deployments.flatMap((entry, index) =>
+        prices[index] === undefined ? [] : [[entry.label, prices[index]] as const],
+      ),
+    );
+    const cappedPriorityFee = priorityFee < MAX_PRIORITY_FEE_WEI ? priorityFee : MAX_PRIORITY_FEE_WEI;
+    return { gasPrice: (block.baseFeePerGas ?? 0n) + cappedPriorityFee, tokenWeiPerEthByLabel };
+  } catch (error) {
+    log.warn(`L1 fee read failed; every stuck escrow that runs counts: ${(error as Error).message}`, {
+      event: 'tracked_operation_pricing_failed',
+    });
+    return undefined;
+  }
+}
+
+async function readTokenWeiPerEth(
+  client: PublicClient,
+  entry: Deployment,
+  nowSeconds: bigint,
+): Promise<bigint | undefined> {
+  try {
+    const subsidy = { address: entry.depositSubsidy, abi: DepositSubsidyAbi } as const;
+    const [feed, tokenDecimals] = await Promise.all([
+      client.readContract({ ...subsidy, functionName: 'PRICE_FEED' }),
+      client.readContract({ ...subsidy, functionName: 'TOKEN_DECIMALS' }),
+    ]);
+    const [[, answer, , updatedAt], feedDecimals] = await Promise.all([
+      client.readContract({ address: feed, abi: PRICE_FEED_ABI, functionName: 'latestRoundData' }),
+      client.readContract({ address: feed, abi: PRICE_FEED_ABI, functionName: 'decimals' }),
+    ]);
+    if (answer <= 0n || updatedAt > nowSeconds || nowSeconds - updatedAt > MAX_PRICE_AGE_SECONDS) {
+      throw new Error(`the price feed ${feed} answer is not positive or is stale`);
+    }
+    return (answer * 10n ** BigInt(tokenDecimals)) / 10n ** BigInt(feedDecimals);
+  } catch (error) {
+    log.warn(`no token price for ${entry.label}; its stuck escrows count without a tip check`, {
+      event: 'tracked_operation_price_unavailable',
+      label: entry.label,
+      error: (error as Error).message,
+    });
+    return undefined;
   }
 }
 
@@ -289,7 +418,7 @@ function revertName(data: unknown): string {
 function noteSimulation(row: TrackedOperationRow, simulation: string): void {
   if (simulation !== RUNS && simulation !== row.simulation) {
     log.warn(
-      `${row.kind} operation for ${row.recipient} of ${row.label} reverts with ${simulation}; it does not count`,
+      `${row.kind} operation for ${row.recipient} of ${row.label} does not run (${simulation}); it does not count`,
       {
         event: 'tracked_operation_reverts',
         recipient: row.recipient,
@@ -305,20 +434,16 @@ function isStuck(row: TrackedOperationRow, context: SettleContext): boolean {
   return row.fundedAt !== undefined && context.nowSeconds - row.fundedAt > context.stuckAfterSeconds;
 }
 
-function reverts(row: TrackedOperationRow): boolean {
-  return row.simulation !== undefined && row.simulation !== RUNS;
-}
-
 function keepRow(row: TrackedOperationRow, balance: bigint, context: SettleContext): boolean {
   if (balance > BigInt(row.threshold)) {
     row.fundedAt ??= context.nowSeconds;
     return true;
   }
-  return row.fundedAt === undefined && !expired(row, row.firstSeen, context);
+  return row.fundedAt === undefined && !expired(row, context.nowSeconds - row.firstSeen, context.unfundedRowTtlSeconds);
 }
 
-function expired(row: TrackedOperationRow, since: number, context: SettleContext): boolean {
-  if (context.nowSeconds - since <= context.rowTtlSeconds) {
+function expired(row: TrackedOperationRow, ageSeconds: number, ttlSeconds: number): boolean {
+  if (ageSeconds <= ttlSeconds) {
     return false;
   }
   log.warn(`${row.kind} recipient ${row.recipient} of ${row.label} did not settle within the row TTL; dropping it`, {
@@ -328,6 +453,30 @@ function expired(row: TrackedOperationRow, since: number, context: SettleContext
     l2TxHash: row.l2TxHash,
   });
   return true;
+}
+
+function capRows(rows: TrackedOperationRow[]): TrackedOperationRow[] {
+  const ranked = [...rows].sort(
+    (a, b) => Number(a.fundedAt === undefined) - Number(b.fundedAt === undefined) || b.firstSeen - a.firstSeen,
+  );
+  const counts = new Map<string, number>();
+  const kept = new Set<TrackedOperationRow>();
+  for (const row of ranked) {
+    const count = counts.get(row.label) ?? 0;
+    if (count < MAX_ROWS_PER_LABEL) {
+      kept.add(row);
+      counts.set(row.label, count + 1);
+    }
+  }
+  if (kept.size < rows.length) {
+    log.warn(
+      `${rows.length - kept.size} tracked rows are above the cap of ${MAX_ROWS_PER_LABEL} per label; dropping them`,
+      {
+        event: 'tracked_operation_rows_capped',
+      },
+    );
+  }
+  return rows.filter(row => kept.has(row));
 }
 
 function summarize(

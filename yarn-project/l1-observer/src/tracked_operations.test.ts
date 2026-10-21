@@ -29,7 +29,10 @@ import { updateTrackedOperations } from './tracked_operations.js';
 const NOW = 1_700_000_000;
 const HEAD = 110;
 const PROVEN = 100;
-const CONFIG = { stuckAfterSeconds: 1_800, rowTtlSeconds: 1_209_600, lookbackBlocks: 0 };
+const CONFIG = { stuckAfterSeconds: 1_800, rowTtlSeconds: 1_209_600, unfundedRowTtlSeconds: 86_400, lookbackBlocks: 0 };
+const GAS = 100_000n;
+const USD_PER_ETH = 2_000n * 10n ** 8n;
+const FEED = '0x9999999999999999999999999999999999999999' as Address;
 const TIP = 7n;
 const ESCROW_A = '0x1111111111111111111111111111111111111111' as Address;
 const ESCROW_B = '0x2222222222222222222222222222222222222222' as Address;
@@ -74,7 +77,6 @@ describe('updateTrackedOperations', () => {
         token: TOKEN,
         threshold: TIP.toString(),
         l2TxHash: swap.hash,
-        l2BlockNumber: 103,
         broadcastAt: NOW - 600,
         firstSeen: NOW,
         fundedAt: NOW,
@@ -88,13 +90,12 @@ describe('updateTrackedOperations', () => {
         token: TOKEN,
         threshold: TIP.toString(),
         l2TxHash: bridge.hash,
-        l2BlockNumber: 105,
         broadcastAt: NOW - 60,
         firstSeen: NOW,
       },
     ]);
     expect(store.state.cursorByBroadcaster).toEqual({ [broadcasterA.toString()]: PROVEN });
-    expect(store.state.processedTxs).toEqual({ [swap.hash]: 103, [bridge.hash]: 105 });
+    expect(store.state.processedTxs).toEqual({ [processed(swap.hash)]: 103, [processed(bridge.hash)]: 105 });
   });
 
   it('ignores an escrow operation that targets no factory of the entry, funds an address the factory does not predict, or watches another token', async () => {
@@ -116,7 +117,7 @@ describe('updateTrackedOperations', () => {
 
     expect(failures).toEqual([]);
     expect(store.state.rows).toEqual([]);
-    expect(store.state.processedTxs).toEqual({ [spoofs.hash]: 103 });
+    expect(store.state.processedTxs).toEqual({ [processed(spoofs.hash)]: 103 });
   });
 
   it('skips an escrow operation whose relayer tip does not decode', async () => {
@@ -264,11 +265,120 @@ describe('updateTrackedOperations', () => {
     expect(store.state.rows[0].failingSince).toBe(NOW);
   });
 
+  it('counts a stuck escrow only if its relayer tip covers the gas cost at current fees', async () => {
+    const store = memoryStore({
+      rows: [
+        { ...row(ESCROW_A), fundedAt: NOW - 4_000 },
+        { ...row(ESCROW_B), threshold: (10n ** 18n).toString(), fundedAt: NOW - 3_000 },
+      ],
+    });
+
+    const { value: stats } = await run({
+      node: fakeNode({ logs: [], txs: {} }),
+      store,
+      balances: { [ESCROW_A]: 100n, [ESCROW_B]: 10n ** 19n },
+      usdPerEth: USD_PER_ETH,
+    });
+
+    expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 3_000 });
+    expect(store.state.rows.map(r => [r.recipient, r.simulation])).toEqual([
+      [ESCROW_A, 'tip below gas cost'],
+      [ESCROW_B, 'runs'],
+    ]);
+  });
+
+  it('drops a funded escrow that runs after the row TTL', async () => {
+    const store = memoryStore({ rows: [{ ...row(ESCROW_A), fundedAt: NOW - CONFIG.rowTtlSeconds - 1 }] });
+
+    const { value: stats } = await run({
+      node: fakeNode({ logs: [], txs: {} }),
+      store,
+      balances: { [ESCROW_A]: 100n },
+    });
+
+    expect(stats.get('v1')).toEqual({ unexecuted: 0, oldestUnexecutedAgeSeconds: 0 });
+    expect(store.state.rows).toEqual([]);
+  });
+
+  it('skips an operation that fails in tracking and an escrow with args above the clone limit, and marks the tx processed', async () => {
+    const junk = {
+      ...escrowOperation(FACTORY, swapCall(1)),
+      target: {
+        toString: () => {
+          throw new Error('junk');
+        },
+      },
+    } as unknown as BroadcastL1Operation;
+    const huge = escrowOperation(FACTORY, `${swapCall(2)}${'00'.repeat(128 * 1024)}` as Hex, ESCROW_A);
+    const first = broadcast(103, NOW - 600, [junk, huge, escrowOperation(FACTORY, swapCall(3))]);
+    const node = fakeNode({ logs: [first.log], txs: { [first.hash]: first.tx } });
+    const store = memoryStore();
+
+    const { failures } = await run({ node, store, balances: {} });
+
+    expect(failures).toEqual([]);
+    expect(store.state.rows.map(r => r.recipient)).toEqual([escrowOf(FACTORY, swapCall(3))]);
+    expect(store.state.processedTxs).toEqual({ [processed(first.hash)]: 103 });
+  });
+
+  it('stops the scan at the scan deadline and saves the progress', async () => {
+    const deadline = { expired: false, stopScan: false };
+    const first = broadcast(93, NOW - 600, [escrowOperation(FACTORY, swapCall(1))]);
+    const second = broadcast(95, NOW - 60, [escrowOperation(FACTORY, swapCall(2))]);
+    const node = fakeNode({ logs: [first.log, second.log], txs: { [first.hash]: first.tx, [second.hash]: second.tx } });
+    const store = memoryStore();
+
+    await run({
+      node,
+      store,
+      balances: {},
+      deadline,
+      config: { ...CONFIG, lookbackBlocks: 10 },
+      extract: tx => {
+        deadline.stopScan = true;
+        return Promise.resolve((tx as unknown as FakeTx).operations);
+      },
+    });
+
+    expect(store.state.rows.map(r => r.l2TxHash)).toEqual([first.hash]);
+    expect(store.state.processedTxs).toEqual({});
+    expect(store.state.cursorByBroadcaster).toEqual({ [broadcasterA.toString()]: 94 });
+  });
+
+  it('caps the rows of a label and drops unfunded rows first', async () => {
+    const unfunded = Array.from({ length: 100 }, (_, index) => ({
+      ...row(getAddress(`0x${(index + 1).toString(16).padStart(40, '0')}`)),
+      firstSeen: NOW - 1_000 + index,
+    }));
+    const store = memoryStore({ rows: [...unfunded, { ...row(ESCROW_A), fundedAt: NOW - 60 }] });
+
+    await run({ node: fakeNode({ logs: [], txs: {} }), store, balances: { [ESCROW_A]: 100n } });
+
+    expect(store.state.rows).toHaveLength(100);
+    expect(store.state.rows.map(r => r.recipient)).not.toContain(unfunded[0].recipient);
+    expect(store.state.rows.map(r => r.recipient)).toContain(ESCROW_A);
+  });
+
+  it('drops the rows of a removed label and the cursor of a removed broadcaster', async () => {
+    const removed = AztecAddress.fromBigIntUnsafe(1n).toString();
+    const store = memoryStore({
+      cursorByBroadcaster: { [removed]: 50 },
+      processedTxs: { [`${removed}:0x01`]: 120, '0x02': 120, '0x03': 90 },
+      rows: [{ ...row(ESCROW_A), label: 'gone' }, row(ESCROW_B)],
+    });
+
+    await run({ node: fakeNode({ logs: [], txs: {} }), store, balances: {} });
+
+    expect(store.state.rows.map(r => r.recipient)).toEqual([ESCROW_B]);
+    expect(store.state.cursorByBroadcaster).toEqual({ [broadcasterA.toString()]: PROVEN });
+    expect(store.state.processedTxs).toEqual({ '0x02': 120 });
+  });
+
   it('does not save the state after the check deadline passes', async () => {
     const store = memoryStore({ rows: [{ ...row(ESCROW_A), firstSeen: NOW - CONFIG.rowTtlSeconds - 1 }] });
 
     await expect(
-      run({ node: fakeNode({ logs: [], txs: {} }), store, balances: {}, deadline: { expired: true } }),
+      run({ node: fakeNode({ logs: [], txs: {} }), store, balances: {}, deadline: { expired: true, stopScan: false } }),
     ).rejects.toThrow('check deadline passed before save');
 
     expect(store.state.rows.map(r => r.recipient)).toEqual([ESCROW_A]);
@@ -282,6 +392,8 @@ async function run(args: {
   config?: typeof CONFIG;
   deadline?: Deadline;
   outage?: Error;
+  usdPerEth?: bigint;
+  extract?: (tx: unknown) => Promise<BroadcastL1Operation[]>;
 }) {
   const manifestEntry = entry({
     l2Broadcaster: broadcasterA.toString(),
@@ -289,16 +401,20 @@ async function run(args: {
     cctpBridgeEscrowFactory: BRIDGE_FACTORY,
   });
   const result = await updateTrackedOperations({
-    client: fakeClient(args.balances, args.outage) as unknown as PublicClient,
+    client: fakeClient(args.balances, args) as unknown as PublicClient,
     manifest: manifestOf([manifestEntry]),
     nodes: new Map([['v1', args.node]]),
     store: args.store,
     config: args.config ?? CONFIG,
     nowSeconds: NOW,
-    extractOperations: tx => Promise.resolve((tx as unknown as FakeTx).operations),
+    extractOperations: args.extract ?? (tx => Promise.resolve((tx as unknown as FakeTx).operations)),
     deadline: args.deadline,
   });
   return result;
+}
+
+function processed(l2TxHash: string): string {
+  return `${broadcasterA}:${l2TxHash}`;
 }
 
 function swapCall(nonce: number): Hex {
@@ -371,7 +487,6 @@ function row(recipient: Address, kind: TrackedOperationRow['kind'] = 'swap'): Tr
     token: TOKEN,
     threshold: TIP.toString(),
     l2TxHash: TxHash.random().toString(),
-    l2BlockNumber: 90,
     broadcastAt: NOW - 5_000,
     firstSeen: NOW - 5_000,
   };
@@ -387,15 +502,25 @@ function fakeNode(args: { logs: FakeLog[]; txs: Record<string, FakeTx> }) {
   return node as typeof node & ObserverNode;
 }
 
-function fakeClient(balances: Record<string, bigint | Error>, outage?: Error) {
+function fakeClient(balances: Record<string, bigint | Error>, prices: { outage?: Error; usdPerEth?: bigint }) {
+  const feed: Record<string, unknown> = {
+    PRICE_FEED: FEED,
+    TOKEN_DECIMALS: 18,
+    latestRoundData: [1n, prices.usdPerEth, 0n, BigInt(NOW - 60), 1n],
+    decimals: 8,
+  };
   return {
-    call: ({ data }: { data: Hex }) => {
+    estimateGas: ({ data }: { data: Hex }) => {
       if (data === OUTAGE) {
-        return Promise.reject(outage);
+        return Promise.reject(prices.outage);
       }
       const revert = new BaseError('reverted', { cause: Object.assign(new Error('revert'), { data: '0x12345678' }) });
-      return data === REVERTS ? Promise.reject(revert) : Promise.resolve({ data: '0x' });
+      return data === REVERTS ? Promise.reject(revert) : Promise.resolve(GAS);
     },
+    getBlock: () => Promise.resolve({ timestamp: BigInt(NOW), baseFeePerGas: 10n ** 9n }),
+    estimateMaxPriorityFeePerGas: () => Promise.resolve(10n ** 9n),
+    readContract: ({ functionName }: { functionName: string }) =>
+      prices.usdPerEth === undefined ? Promise.reject(new Error('no price feed')) : Promise.resolve(feed[functionName]),
     multicall: (call: { contracts: { args: readonly unknown[] }[]; multicallAddress: Address }) => {
       expect(call.multicallAddress).toBe(MULTICALL3_ADDRESS);
       return Promise.resolve(

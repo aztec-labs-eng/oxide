@@ -86,7 +86,10 @@ describe('updateSipaSweeps', () => {
       },
     ]);
     expect(store.state.cursorByBroadcaster).toEqual({ [broadcasterA.toString()]: PROVEN });
-    expect(store.state.processedTxs).toEqual({ [old.hash]: 103, [young.hash]: 105 });
+    expect(store.state.processedTxs).toEqual({
+      [`${broadcasterA}:${old.hash}`]: 103,
+      [`${broadcasterA}:${young.hash}`]: 105,
+    });
     expect(node.queries).toEqual([{ fromBlock: PROVEN + 1, toBlock: HEAD + 1, contract: broadcasterA.toString() }]);
   });
 

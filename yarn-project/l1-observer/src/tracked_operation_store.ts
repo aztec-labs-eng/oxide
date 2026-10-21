@@ -16,7 +16,6 @@ export interface TrackedOperationRow {
   token: Address;
   threshold: string;
   l2TxHash: string;
-  l2BlockNumber: number;
   broadcastAt: number;
   firstSeen: number;
   fundedAt?: number;

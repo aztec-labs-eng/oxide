@@ -31,6 +31,7 @@ import {
   broadcastTargets,
   extractBroadcastOperations,
   labelsOf,
+  manifestBroadcasters,
   pruneProcessedTxs,
   scanBroadcasts,
 } from './broadcast_scan.js';
@@ -103,12 +104,13 @@ export async function updateSipaSweeps(args: {
         extract,
         visit: ({ operation, l2TxHash, broadcastAt }) =>
           recordOperation({ scan, l2TxHash, firstSeen: broadcastAt }, operation, state),
+        deadline: args.deadline,
       });
     } catch (error) {
       failures.push(...labelsOf([target]).map(label => labelFailure(label, error)));
     }
   }
-  pruneProcessedTxs(state);
+  pruneProcessedTxs(state, manifestBroadcasters(args.manifest));
   failures.push(
     ...(await settleRows({ client: args.client, state, config: args.config, nowSeconds: args.nowSeconds })),
   );

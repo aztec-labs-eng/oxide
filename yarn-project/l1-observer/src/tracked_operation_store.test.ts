@@ -34,7 +34,6 @@ describe('S3TrackedOperationStore', () => {
           token: '0x2' as Address,
           threshold: '7',
           l2TxHash: '0x01',
-          l2BlockNumber: 13,
           broadcastAt: 4,
           firstSeen: 5,
           fundedAt: 6,

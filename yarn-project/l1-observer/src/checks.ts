@@ -2,6 +2,8 @@ import { createLogger } from '@aztec-labs/foundation/log';
 
 const log = createLogger('oxide:l1-observer:checks');
 
+const SCAN_SHARE_OF_TIMEOUT = 0.5;
+
 export type CheckName = 'nodes' | 'l2_tips' | 'withdrawals' | 'sipa_sweeps' | 'swap_escrows' | 'l2_fees';
 
 export interface LabelFailure {
@@ -22,6 +24,7 @@ export interface CheckOutcome<T> {
 
 export interface Deadline {
   expired: boolean;
+  stopScan: boolean;
 }
 
 export async function runCheck<T>(
@@ -70,13 +73,19 @@ export function labelFailure(label: string, error: unknown): LabelFailure {
 }
 
 function withTimeout<T>(run: (deadline: Deadline) => Promise<T>, timeoutMs: number, name: CheckName): Promise<T> {
-  const deadline: Deadline = { expired: false };
+  const deadline: Deadline = { expired: false, stopScan: false };
   let timer: NodeJS.Timeout | undefined;
+  const scanTimer = setTimeout(() => {
+    deadline.stopScan = true;
+  }, timeoutMs * SCAN_SHARE_OF_TIMEOUT);
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       deadline.expired = true;
       reject(new Error(`check ${name} did not finish within ${timeoutMs} ms`));
     }, timeoutMs);
   });
-  return Promise.race([Promise.resolve().then(() => run(deadline)), timeout]).finally(() => clearTimeout(timer));
+  return Promise.race([Promise.resolve().then(() => run(deadline)), timeout]).finally(() => {
+    clearTimeout(timer);
+    clearTimeout(scanTimer);
+  });
 }

@@ -178,6 +178,7 @@ function trackedOperationConfig(env: NodeJS.ProcessEnv): TrackedOperationCheckCo
   return {
     stuckAfterSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_SWAP_ESCROW_STUCK_AFTER_SECONDS', 1_800),
     rowTtlSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_TRACKED_OPERATION_ROW_TTL_SECONDS', 1_209_600),
+    unfundedRowTtlSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_TRACKED_OPERATION_UNFUNDED_ROW_TTL_SECONDS', 86_400),
     lookbackBlocks: integerEnv(env, 'OXIDE_L1_OBSERVER_TRACKED_OPERATION_LOOKBACK_BLOCKS', 300),
   };
 }
