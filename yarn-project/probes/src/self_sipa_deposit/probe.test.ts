@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 
 import type { StepFn } from '../runner.js';
-import { pollUntil, selfSipaDepositProbe } from './probe.js';
+import { pollUntil, selfSipaDepositProbe, sipaFundingAmount } from './probe.js';
 
 function recordingStep(steps: string[]): StepFn {
   return async (name, fn) => {
@@ -56,5 +56,15 @@ describe('pollUntil', () => {
     await expect(
       pollUntil(() => Promise.resolve(false), { timeoutMs: 25, intervalMs: 1, message: 'late', now }),
     ).rejects.toThrow('late');
+  });
+});
+
+describe('sipaFundingAmount', () => {
+  it('adds the sweep tip and the beneficiary fee to the bridged amount', () => {
+    expect(sipaFundingAmount({ sweepTip: 100n, beneficiaryFee: 20n }, 1n)).toBe(121n);
+  });
+
+  it('rejects a bridged amount of zero', () => {
+    expect(() => sipaFundingAmount({ sweepTip: 100n, beneficiaryFee: 0n }, 0n)).toThrow('must be positive');
   });
 });

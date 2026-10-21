@@ -2,7 +2,7 @@ import type { Probe } from '../runner.js';
 
 /** A fresh self-SIPA of the probe account, wired to L1 and to the label's L2. */
 export interface SelfSipa<Tx> {
-  /** Sends the configured amount of the fee token to the SIPA. Returns the L1 block of the transfer. */
+  /** Sends the funding amount of the fee token to the SIPA. Returns the L1 block of the transfer. */
   fund(): Promise<bigint>;
   /** Sends the SIPA event and the sweep broadcast in one ClaimFPC-sponsored L2 tx. */
   broadcast(): Promise<Tx>;
@@ -38,4 +38,12 @@ export async function pollUntil(
     }
     await new Promise(resolve => setTimeout(resolve, opts.intervalMs));
   }
+}
+
+/** The SIPA funding: the sweep tip and the beneficiary fee of the forwarding-table row, plus the amount to bridge. */
+export function sipaFundingAmount(row: { sweepTip: bigint; beneficiaryFee: bigint }, bridgedAmount: bigint): bigint {
+  if (bridgedAmount <= 0n) {
+    throw new Error('The bridged amount must be positive');
+  }
+  return row.sweepTip + row.beneficiaryFee + bridgedAmount;
 }

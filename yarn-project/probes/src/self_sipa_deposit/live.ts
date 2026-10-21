@@ -9,6 +9,7 @@ import {
   encodeDepositIntentData,
   getSipaSweeps,
   predictSIPA,
+  readForwardingTableRow,
   readSIPAImplementation,
 } from '@oxide/l1-contracts';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster_calls.js';
@@ -22,11 +23,11 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { type AppConfig, readAppConfig, required } from '../app_config.js';
 import { connectApp } from '../app_live.js';
-import { type SelfSipa, pollUntil } from './probe.js';
+import { type SelfSipa, pollUntil, sipaFundingAmount } from './probe.js';
 
 export interface SelfSipaConfig extends AppConfig {
   funderKey: Hex;
-  amount: bigint;
+  bridgedAmount: bigint;
   sweepTimeoutMs: number;
 }
 
@@ -34,7 +35,7 @@ export function readSelfSipaConfig(env: NodeJS.ProcessEnv): SelfSipaConfig {
   return {
     ...readAppConfig(env),
     funderKey: required(env, 'OXIDE_PROBE_L1_FUNDER_KEY') as Hex,
-    amount: BigInt(required(env, 'OXIDE_PROBE_SIPA_AMOUNT')),
+    bridgedAmount: BigInt(env.OXIDE_PROBE_SIPA_BRIDGED_AMOUNT || 1),
     sweepTimeoutMs: Number(env.OXIDE_PROBE_SWEEP_TIMEOUT_SECONDS || 1200) * 1000,
   };
 }
@@ -74,6 +75,11 @@ export async function loadSelfSipa(config: SelfSipaConfig): Promise<SelfSipa<TxH
     deployArgs.forwardingTable,
   );
   const token = EthAddress.fromString(d.feeToken);
+  const row = await readForwardingTableRow(l1, d.forwardingTable as Address, d.feeToken as Address, SipaIntent.Deposit);
+  if (!row) {
+    throw new Error(`Forwarding table ${d.forwardingTable} has no deposit row for ${d.feeToken}`);
+  }
+  const amount = sipaFundingAmount(row, config.bridgedAmount);
   const operation = buildSipaDeployAndSweepOperation({
     sipa,
     sweepArgs: { token: d.feeToken as Address, relayer: d.operationExecutor as Address, intentData, proofs: '0x' },
@@ -92,7 +98,7 @@ export async function loadSelfSipa(config: SelfSipaConfig): Promise<SelfSipa<TxH
         address: d.feeToken as Address,
         abi: erc20Abi,
         functionName: 'transfer',
-        args: [sipa, config.amount],
+        args: [sipa, amount],
         chain: null,
       });
       const receipt = await l1.waitForTransactionReceipt({ hash });

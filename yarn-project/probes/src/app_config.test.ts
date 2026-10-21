@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { appDeployment } from './app_config.js';
+import { appDeployment, readAppConfig } from './app_config.js';
 
 const FEE_TOKEN = '0x1111111111111111111111111111111111111111';
 const ENTRY = {
@@ -40,4 +40,31 @@ describe('appDeployment', () => {
     const entry = { ...ENTRY, bridges: [ENTRY.bridges[0]] };
     expect(() => appDeployment({ deployments: [entry] }, 'v5')).toThrow('no bridge for its fee token');
   });
+});
+
+describe('readAppConfig', () => {
+  const ENV = {
+    OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://example/releases.json',
+    OXIDE_PROBE_LABEL: 'v6',
+    OXIDE_PROBE_DEPLOY_PARAMETER_PREFIX: '/oxide/prod/deploy',
+    L1_RPC_URL: 'https://l1',
+    OXIDE_PROBE_ACCOUNT: JSON.stringify({ secret: '0x01', salt: '0x02' }),
+  };
+
+  it('reads the label and the account', () => {
+    const config = readAppConfig(ENV);
+    expect(config.label).toBe('v6');
+    expect(config.account.salt.toBigInt()).toBe(2n);
+  });
+
+  it('requires the label', () => {
+    expect(() => readAppConfig({ ...ENV, OXIDE_PROBE_LABEL: '' })).toThrow('OXIDE_PROBE_LABEL is required');
+  });
+
+  it.each([JSON.stringify({ secret: '0x01' }), JSON.stringify({ secret: '0x01', salt: 'zz' })])(
+    'rejects the account %s',
+    account => {
+      expect(() => readAppConfig({ ...ENV, OXIDE_PROBE_ACCOUNT: account })).toThrow();
+    },
+  );
 });

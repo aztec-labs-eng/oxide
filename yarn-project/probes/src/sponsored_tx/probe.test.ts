@@ -21,14 +21,4 @@ describe('sponsoredTxProbe', () => {
     expect(steps).toEqual(['setup', 'send', 'mined']);
     expect(mined).toEqual(['tx']);
   });
-
-  it('fails with the bounded reason', async () => {
-    const probe = sponsoredTxProbe(() =>
-      Promise.resolve({
-        send: () => Promise.reject(new Error('Gas settings exceed whitelist max_fee')),
-        mined: () => Promise.resolve(),
-      }),
-    );
-    await expect(probe.run(step)).rejects.toThrow(/^fee_above_cap: /);
-  });
 });

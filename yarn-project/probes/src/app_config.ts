@@ -29,15 +29,23 @@ export interface AppConfig {
 }
 
 export function readAppConfig(env: NodeJS.ProcessEnv): AppConfig {
-  const account = JSON.parse(required(env, 'OXIDE_PROBE_ACCOUNT')) as { secret: string; salt: string };
   return {
     manifestUrl: required(env, 'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL'),
-    label: env.OXIDE_PROBE_LABEL || 'v5',
+    label: required(env, 'OXIDE_PROBE_LABEL'),
     deployParameterPrefix: required(env, 'OXIDE_PROBE_DEPLOY_PARAMETER_PREFIX'),
     l1RpcUrl: required(env, 'L1_RPC_URL'),
     aztecNodeApiKey: env.AZTEC_NODE_API_KEY?.trim() || undefined,
-    account: { secret: Fr.fromHexString(account.secret), salt: Fr.fromHexString(account.salt) },
+    account: parseAppAccount(required(env, 'OXIDE_PROBE_ACCOUNT')),
   };
+}
+
+/** Parses the JSON `{ secret, salt }` of the probe account. Throws when a field is not a field element. */
+export function parseAppAccount(json: string): { secret: Fr; salt: Fr } {
+  const account = JSON.parse(json) as { secret?: unknown; salt?: unknown };
+  if (typeof account.secret !== 'string' || typeof account.salt !== 'string') {
+    throw new Error('The probe account must be the JSON { secret, salt }');
+  }
+  return { secret: Fr.fromHexString(account.secret), salt: Fr.fromHexString(account.salt) };
 }
 
 /** The app deployment with `label` in a schema 5 deployment env manifest. */
