@@ -18,6 +18,8 @@ import {
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import { decodeFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
+import type { ExitTargets } from '../l1_operations/exit_targets.js';
+
 /** Upper bound on the transactions whose requests stay in memory. */
 const MAX_CACHED_TXS = 10_000;
 
@@ -35,6 +37,8 @@ export class FinalizationRequestSource {
     private readonly portal: PortalDomain,
     /** The Broadcaster whose calls carry the requests. Calls to other contracts are ignored. */
     private readonly broadcaster: AztecAddress,
+    /** The targets of a request for this portal: the portal, or a contract that forwards the withdrawal to it. */
+    private readonly exitTargets: Pick<ExitTargets, 'settlesExits'>,
     logger?: Logger,
   ) {
     this.log = logger ?? createLogger('oxide-relayer:finalization-request-source');
@@ -58,7 +62,7 @@ export class FinalizationRequestSource {
     for (const operation of operations) {
       if (
         operation.condition.kind !== L1OperationConditionKind.MessageInOutbox ||
-        !operation.target.equals(this.portal.l1Portal)
+        !(await this.exitTargets.settlesExits(operation.target))
       ) {
         continue;
       }
