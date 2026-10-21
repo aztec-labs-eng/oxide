@@ -8,6 +8,7 @@ import {IERC20Metadata} from "@oz/token/ERC20/extensions/IERC20Metadata.sol";
 import {Math} from "@oz/utils/math/Math.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
+import {EthUsdMinOutLib} from "./EthUsdMinOutLib.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
@@ -25,7 +26,7 @@ contract PlainWithdrawalSubsidy is Ownable {
   uint8 public immutable TOKEN_DECIMALS;
 
   AggregatorV3Interface public immutable PRICE_FEED;
-  uint256 internal constant MAX_PRICE_AGE = 1 hours;
+  uint256 internal constant MAX_PRICE_AGE = EthUsdMinOutLib.MAX_PRICE_AGE;
 
   uint8 internal constant MAX_FEED_DECIMALS = 77;
 
