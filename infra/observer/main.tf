@@ -78,7 +78,7 @@ variable "claim_fpc_fee_padding" {
   }
 }
 variable "withdrawal_relayer_tip" {
-  description = "Relayer tip of a withdrawal, in token base units, for the relayer break-even metric."
+  description = "Relayer tip of a withdrawal, in base units of the default token of each label, for the relayer break-even metric. One value applies to all labels."
   type        = string
   default     = "0"
   validation {
@@ -87,7 +87,7 @@ variable "withdrawal_relayer_tip" {
   }
 }
 variable "refund_relayer_tip" {
-  description = "Relayer tip of a refund, in token base units, for the relayer break-even metric."
+  description = "Relayer tip of a refund, in base units of the default token of each label, for the relayer break-even metric. One value applies to all labels."
   type        = string
   default     = "0"
   validation {
