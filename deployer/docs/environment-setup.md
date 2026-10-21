@@ -38,6 +38,7 @@ environment's facts from this file.
   "profile": "<aws-cli-profile>",                 // used by local Terraform runs
   "rootStateBucket": "<state-bucket>",            // created in step 3
   "rootStateKey": "oxide/root/<environment>/terraform.tfstate",
+  "rootResourcePrefix": "oxide",                  // optional: preserve existing root resource names
   "hostedZoneId": "<hosted-zone-id>",             // the existing public zone
   "domain": "<domain>",                           // manifests and fleets are served under it
   "ssmRoot": "/oxide",                            // settings live under <ssmRoot>/<environment>/
@@ -60,6 +61,8 @@ environment's facts from this file.
   }
 }
 ```
+
+`rootResourcePrefix` defaults to `oxide`. It controls the names of the root's state and release buckets, Etherplan table, state/Etherplan/release KMS aliases, CI role, TEE registrar and router repositories, TEE image-builder resources and alerts topic. Set it to `oxidepoc` for an existing environment that uses those names, such as `dev`. Keep the value after deployment: changing it can replace resources that hold deployment data or state. Relayer and resolver repositories, the build-cache repository and deployment secrets use their existing naming conventions. `ssmRoot`, `catalogPrefix` and the root-state backend remain separate settings.
 
 Read the chain values from the L1:
 

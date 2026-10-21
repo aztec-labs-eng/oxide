@@ -4,6 +4,7 @@
   "profile": "zkmoney-dev",
   "rootStateBucket": "oxidepoc-tfstate-dev",
   "rootStateKey": "oxide/root/terraform.tfstate",
+  "rootResourcePrefix": "oxidepoc",
   "hostedZoneId": "Z01715522FIDASW0IGSKG",
   "domain": "oxide.dev.zk.money",
   "ssmRoot": "/oxide",
