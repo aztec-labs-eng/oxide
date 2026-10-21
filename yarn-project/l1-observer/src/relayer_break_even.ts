@@ -1,12 +1,11 @@
 import { DepositSubsidyAbi } from '@oxide/l1-contracts/abis/DepositSubsidy.js';
-import { OperationExecutorAbi } from '@oxide/l1-contracts/abis/OperationExecutor.js';
 import { PlainWithdrawalSubsidyAbi } from '@oxide/l1-contracts/abis/PlainWithdrawalSubsidy.js';
 import { readForwardingTableRow } from '@oxide/l1-contracts/forwarding_table.js';
-import { LegacyOperationExecutorAbi } from '@oxide/l1-contracts/legacy_operation_executor.js';
+import { readOperationExecutorVersion } from '@oxide/l1-contracts/legacy_operation_executor.js';
 import { SipaIntent } from '@oxide/l1-contracts/sipa_factory.js';
 import { depositBreakEvenBaseFee, withdrawalBreakEvenBaseFee } from '@oxide/oxide-lib/relayer_break_even.js';
 
-import { type Address, type PublicClient, erc20Abi, getAbiItem, getAddress, parseAbi, toFunctionSelector } from 'viem';
+import { type Address, type PublicClient, erc20Abi, getAddress, parseAbi } from 'viem';
 
 import { type CheckResult, settleLabels } from './checks.js';
 import {
@@ -16,22 +15,14 @@ import {
   defaultToken,
   portalToken,
 } from './deployment_manifest.js';
+import { readTokenWeiPerEth } from './price_feed.js';
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
-const MAX_PRICE_AGE_SECONDS = 3_600n;
 const SUBSIDY_ABI = parseAbi([
   'function PRICE_FEED() view returns (address)',
   'function TOKEN() view returns (address)',
   'function TOKEN_DECIMALS() view returns (uint8)',
 ]);
-const FEED_ABI = parseAbi([
-  'function latestRoundData() view returns (uint80, int256, uint256, uint256, uint80)',
-  'function decimals() view returns (uint8)',
-]);
-const EXECUTE_SELECTOR = toFunctionSelector(getAbiItem({ abi: OperationExecutorAbi, name: 'execute' })).slice(2);
-const LEGACY_EXECUTE_SELECTOR = toFunctionSelector(
-  getAbiItem({ abi: LegacyOperationExecutorAbi, name: 'execute' }),
-).slice(2);
 const WITHDRAWAL_FLOWS = [
   ['withdrawal', 0],
   ['frozen_notes_refund', 1],
@@ -105,14 +96,7 @@ async function readLegacyExecutor(client: PublicClient, executor: Address | unde
   if (executor === undefined) {
     throw new Error('the entry has no operationExecutor');
   }
-  const code = (await client.getCode({ address: executor }))?.toLowerCase() ?? '0x';
-  if (code.includes(EXECUTE_SELECTOR)) {
-    return false;
-  }
-  if (code.includes(LEGACY_EXECUTE_SELECTOR)) {
-    return true;
-  }
-  throw new Error(`no OperationExecutor execute function in the code at ${executor}`);
+  return (await readOperationExecutorVersion(client, executor)) === 'legacy';
 }
 
 async function readWithdrawalKinds(context: Context, subsidy: Address): Promise<KindValue[]> {
@@ -178,15 +162,10 @@ async function readPot(context: Context, subsidy: Address) {
       client.readContract({ address: subsidy, abi: SUBSIDY_ABI, functionName }),
     ),
   );
-  const [[, answer, , updatedAt], feedDecimals, subsidyBalance] = await Promise.all([
-    client.readContract({ address: feed as Address, abi: FEED_ABI, functionName: 'latestRoundData' }),
-    client.readContract({ address: feed as Address, abi: FEED_ABI, functionName: 'decimals' }),
+  const [tokenWeiPerEth, subsidyBalance] = await Promise.all([
+    readTokenWeiPerEth(client, { feed: feed as Address, tokenDecimals: tokenDecimals as number }, context.timestamp),
     client.readContract({ address: token as Address, abi: erc20Abi, functionName: 'balanceOf', args: [subsidy] }),
   ]);
-  if (answer <= 0n || updatedAt > context.timestamp || context.timestamp - updatedAt > MAX_PRICE_AGE_SECONDS) {
-    throw new Error(`price feed ${feed} has no fresh positive answer`);
-  }
-  const tokenWeiPerEth = (answer * 10n ** BigInt(tokenDecimals)) / 10n ** BigInt(feedDecimals);
   return {
     token: getAddress(token as Address),
     tokenWeiPerEth,
