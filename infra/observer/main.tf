@@ -24,7 +24,7 @@ variable "image" {
   }
 }
 variable "withdrawal_lookback_blocks" {
-  description = "L2 blocks below the proven tip the observer scans for burns."
+  description = "L2 blocks below the proven tip the observer scans for withdrawals."
   type        = number
   default     = 20000
   validation {
@@ -33,7 +33,7 @@ variable "withdrawal_lookback_blocks" {
   }
 }
 variable "withdrawal_stuck_after_seconds" {
-  description = "Age of a proven, unclaimed burn, in seconds, from which the observer counts it as unclaimed."
+  description = "Age of a proven, unclaimed withdrawal, in seconds, from which the observer counts it as unclaimed."
   type        = number
   default     = 7200
   validation {
