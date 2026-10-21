@@ -377,7 +377,8 @@ export function describeDepositSubsidy(
         const { sipa, operation } = await prepareSweep(flow);
         const operationId = computeL1OperationId(operation);
         const call = broadcastL1Operation(broadcaster, operation);
-        // Explicit gas limits keep the fee within the account's balance when an earlier rung leaves the L2 fee high.
+        // When an earlier rung leaves the L2 fee high, the default gas limits can put the maximum fee above the
+        // account's balance. Limits from a simulation keep it below.
         const { gasUsed } = await call.simulate({ from: recipient, includeMetadata: true });
         await call.send({
           from: recipient,
