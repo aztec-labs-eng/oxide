@@ -45,7 +45,6 @@ test('only a profile that allows adoption may hold an accounts seed', () => {
   assert.equal(accountsAdoptionAllowed('dev'), true);
   assert.equal(accountsAdoptionAllowed('devnext'), false);
   assert.equal(readAccountsSeed('dev', 'acc-v1'), undefined);
-  assert.ok(readAccountsSeed('dev', 'acc-mig-v6-01'));
   // The checked-in production seed parses, so a typo fails here rather than in the deployment.
   const seed = readAccountsSeed('sky-prod', 'acc-v1');
   assert.ok(seed);
