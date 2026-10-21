@@ -15,6 +15,7 @@ import {SkyEscrow} from "@periphery/experiments/sky/SkyEscrow.sol";
 import {SkyEscrowFactory} from "@periphery/experiments/sky/SkyEscrowFactory.sol";
 import {SkyWithdrawalExecutor} from "@periphery/experiments/sky/SkyWithdrawalExecutor.sol";
 import {EscrowBase} from "@periphery/EscrowBase.sol";
+import {RecoveryAuthLib} from "@periphery/RecoveryAuthLib.sol";
 import {SkyErrors} from "@periphery/experiments/sky/SkyErrors.sol";
 import {SkyRoute} from "@periphery/experiments/sky/SkyTypes.sol";
 import {ISUsds} from "@periphery/experiments/sky/interfaces/ISUsds.sol";
@@ -225,7 +226,7 @@ contract SkyEscrowTest is SkyTestBase {
     bytes memory signature =
       _rawSign(0x5162, _recoverERC20Digest(address(escrow), target, address(dai), REQUEST_NONCE, deadline));
 
-    vm.expectRevert(EscrowBase.EscrowBase__InvalidSignature.selector);
+    vm.expectRevert(RecoveryAuthLib.RecoveryAuthLib__InvalidSignature.selector);
     escrow.recoverERC20(RECOVERY_SALT, address(account), signature, target, address(dai), REQUEST_NONCE, deadline);
   }
 
@@ -235,7 +236,7 @@ contract SkyEscrowTest is SkyTestBase {
     bytes memory signature =
       _eoaSign(0xBAD, _recoverERC20Digest(address(escrow), target, address(dai), REQUEST_NONCE, deadline));
 
-    vm.expectRevert(EscrowBase.EscrowBase__InvalidSignature.selector);
+    vm.expectRevert(RecoveryAuthLib.RecoveryAuthLib__InvalidSignature.selector);
     escrow.recoverERC20(RECOVERY_SALT, escrowOwner, signature, target, address(dai), REQUEST_NONCE, deadline);
   }
 
@@ -246,7 +247,7 @@ contract SkyEscrowTest is SkyTestBase {
     bytes memory signature =
       _eoaSign(0xBAD, _recoverERC20Digest(address(escrow), target, address(dai), REQUEST_NONCE, deadline));
 
-    vm.expectRevert(EscrowBase.EscrowBase__RecoveryCommitmentMismatch.selector);
+    vm.expectRevert(RecoveryAuthLib.RecoveryAuthLib__RecoveryCommitmentMismatch.selector);
     escrow.recoverERC20(RECOVERY_SALT, other, signature, target, address(dai), REQUEST_NONCE, deadline);
   }
 
@@ -256,7 +257,7 @@ contract SkyEscrowTest is SkyTestBase {
     bytes memory signature =
       _eoaSign(OWNER_KEY, _recoverERC20Digest(address(escrow), target, address(dai), REQUEST_NONCE, deadline));
 
-    vm.expectRevert(EscrowBase.EscrowBase__InvalidSignature.selector);
+    vm.expectRevert(RecoveryAuthLib.RecoveryAuthLib__InvalidSignature.selector);
     escrow.recoverERC20(RECOVERY_SALT, escrowOwner, signature, RELAYER, address(dai), REQUEST_NONCE, deadline);
   }
 
@@ -279,7 +280,7 @@ contract SkyEscrowTest is SkyTestBase {
       _eoaSign(OWNER_KEY, _recoverERC20Digest(address(escrow), target, address(dai), REQUEST_NONCE, deadline));
     vm.warp(deadline + 1);
 
-    vm.expectRevert(abi.encodeWithSelector(EscrowBase.EscrowBase__RecoveryExpired.selector, deadline));
+    vm.expectRevert(abi.encodeWithSelector(RecoveryAuthLib.RecoveryAuthLib__RecoveryExpired.selector, deadline));
     escrow.recoverERC20(RECOVERY_SALT, escrowOwner, signature, target, address(dai), REQUEST_NONCE, deadline);
   }
 
@@ -318,7 +319,7 @@ contract SkyEscrowTest is SkyTestBase {
     bytes memory signature =
       _eoaSign(OWNER_KEY, _recoverERC20Digest(address(escrow), target, address(0), REQUEST_NONCE, deadline));
 
-    vm.expectRevert(EscrowBase.EscrowBase__InvalidSignature.selector);
+    vm.expectRevert(RecoveryAuthLib.RecoveryAuthLib__InvalidSignature.selector);
     escrow.recoverETH(RECOVERY_SALT, escrowOwner, signature, target, REQUEST_NONCE, deadline);
   }
 
@@ -327,13 +328,13 @@ contract SkyEscrowTest is SkyTestBase {
     uint256 deadline = block.timestamp + 1 hours;
     bytes memory signature = _eoaSign(OWNER_KEY, _recoverETHDigest(address(escrow), target, REQUEST_NONCE, deadline));
 
-    vm.expectRevert(EscrowBase.EscrowBase__InvalidSignature.selector);
+    vm.expectRevert(RecoveryAuthLib.RecoveryAuthLib__InvalidSignature.selector);
     escrow.recoverERC20(RECOVERY_SALT, escrowOwner, signature, target, address(dai), REQUEST_NONCE, deadline);
 
     _fundSUsdsPortal(10e18);
     IOxidePortal.WithdrawArgs memory withdrawal =
       _skyWithdrawArgs(10e18, abi.encode(address(escrow), 0), abi.encodePacked(address(0)));
-    vm.expectRevert(EscrowBase.EscrowBase__InvalidSignature.selector);
+    vm.expectRevert(RecoveryAuthLib.RecoveryAuthLib__InvalidSignature.selector);
     escrow.withdrawInShares(withdrawal, RECOVERY_SALT, escrowOwner, signature, REQUEST_NONCE, deadline);
   }
 
@@ -355,7 +356,7 @@ contract SkyEscrowTest is SkyTestBase {
     bytes32 withdrawalId = bytes32(uint256(uint160(target)));
     bytes memory signature = _eoaSign(OWNER_KEY, escrow.withdrawInSharesDigest(withdrawalId, REQUEST_NONCE, deadline));
 
-    vm.expectRevert(EscrowBase.EscrowBase__InvalidSignature.selector);
+    vm.expectRevert(RecoveryAuthLib.RecoveryAuthLib__InvalidSignature.selector);
     escrow.recoverERC20(RECOVERY_SALT, escrowOwner, signature, target, address(dai), REQUEST_NONCE, deadline);
   }
 
@@ -369,7 +370,7 @@ contract SkyEscrowTest is SkyTestBase {
     bytes memory signature =
       _eoaSign(OWNER_KEY, _recoverERC20Digest(address(escrow), target, address(sUsds), REQUEST_NONCE, deadline));
 
-    vm.expectRevert(EscrowBase.EscrowBase__InvalidSignature.selector);
+    vm.expectRevert(RecoveryAuthLib.RecoveryAuthLib__InvalidSignature.selector);
     escrow.withdrawInShares(withdrawal, RECOVERY_SALT, escrowOwner, signature, REQUEST_NONCE, deadline);
   }
 
@@ -382,7 +383,7 @@ contract SkyEscrowTest is SkyTestBase {
     bytes memory signature =
       _eoaSign(OWNER_KEY, escrow.withdrawInSharesDigest(keccak256("another"), REQUEST_NONCE, deadline));
 
-    vm.expectRevert(EscrowBase.EscrowBase__InvalidSignature.selector);
+    vm.expectRevert(RecoveryAuthLib.RecoveryAuthLib__InvalidSignature.selector);
     escrow.withdrawInShares(withdrawal, RECOVERY_SALT, escrowOwner, signature, REQUEST_NONCE, deadline);
   }
 
@@ -578,7 +579,7 @@ contract SkyEscrowTest is SkyTestBase {
     bytes memory signature =
       _rawSign(0x5162, escrow.withdrawInSharesDigest(withdrawal.withdrawalId, REQUEST_NONCE, deadline));
 
-    vm.expectRevert(EscrowBase.EscrowBase__InvalidSignature.selector);
+    vm.expectRevert(RecoveryAuthLib.RecoveryAuthLib__InvalidSignature.selector);
     escrow.withdrawInShares(withdrawal, RECOVERY_SALT, address(account), signature, REQUEST_NONCE, deadline);
 
     assertFalse(sUsdsPortal.$isWithdrawalSpent(withdrawal.withdrawalId));
