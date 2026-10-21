@@ -169,6 +169,7 @@ resource "aws_ssm_parameter" "event_state" {
   name        = local.state_parameter_name
   description = "Finalized L1 event cursor and cumulative protocol totals for the L1 observer."
   type        = "String"
+  tier        = "Intelligent-Tiering"
   value       = jsonencode({ schemaVersion = 1 })
   tags        = var.tags
 
