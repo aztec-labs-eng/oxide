@@ -5,6 +5,7 @@ import {Ownable} from "@oz/access/Ownable.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
+import {EthUsdMinOutLib} from "@periphery/EthUsdMinOutLib.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
@@ -248,7 +249,7 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
   function test_GivenStaleFeed_WhenQuoted_ThenZero() external {
     _setPricing(START_WEI);
     vm.warp(10 hours);
-    priceFeed.setUpdatedAt(block.timestamp - (1 hours + 1));
+    priceFeed.setUpdatedAt(block.timestamp - (EthUsdMinOutLib.MAX_PRICE_AGE + 1));
     _setGasPrice(GAS_PRICE_WEI);
     assertEq(fm.quoteSubsidy(WITHDRAWAL), 0);
   }
@@ -264,7 +265,15 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
   function test_GivenFeedExactlyAtMaxAge_WhenQuoted_ThenPricedAtFeedRate() external {
     _setPricing(START_WEI);
     vm.warp(10 hours);
-    priceFeed.setUpdatedAt(block.timestamp - 1 hours);
+    priceFeed.setUpdatedAt(block.timestamp - EthUsdMinOutLib.MAX_PRICE_AGE);
+    _setGasPrice(GAS_PRICE_WEI);
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), _priced(_flowGas(WITHDRAWAL)));
+  }
+
+  function test_GivenFeedJustPastItsHeartbeat_WhenQuoted_ThenPricedAtFeedRate() external {
+    _setPricing(START_WEI);
+    vm.warp(10 hours);
+    priceFeed.setUpdatedAt(block.timestamp - (1 hours + 1));
     _setGasPrice(GAS_PRICE_WEI);
     assertEq(fm.quoteSubsidy(WITHDRAWAL), _priced(_flowGas(WITHDRAWAL)));
   }

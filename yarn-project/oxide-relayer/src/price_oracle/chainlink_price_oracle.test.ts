@@ -1,5 +1,7 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
+import { ETH_USD_MAX_PRICE_AGE_SECONDS } from '@oxide/oxide-client/eth_usd_price_feed.js';
+
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import { ChainlinkPriceOracle, priceFeedForChainId } from './chainlink_price_oracle.js';
@@ -66,7 +68,7 @@ describe('ChainlinkPriceOracle', () => {
     });
 
     it('takes the max price age as its boundary, as the subsidy contracts do', async () => {
-      updatedAt = l1Timestamp - HOUR; // exactly the 1h max age, which the `>` comparison still calls fresh
+      updatedAt = l1Timestamp - ETH_USD_MAX_PRICE_AGE_SECONDS; // exactly the max age, which `>` still calls fresh
       await expect(makeOracle().weiToUSD(10n ** 18n)).resolves.toBe(3_000n * 10n ** 18n);
 
       updatedAt -= 1n;

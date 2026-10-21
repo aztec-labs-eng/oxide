@@ -12,6 +12,7 @@ import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
+import {EthUsdMinOutLib} from "@periphery/EthUsdMinOutLib.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 
 contract FakePortal {
@@ -332,7 +333,7 @@ contract DepositSubsidyTest is OxidePortalBase {
     _fund(GAS_LEG + 10e18);
 
     vm.warp(10 hours);
-    feed.setUpdatedAt(block.timestamp - (1 hours + 1));
+    feed.setUpdatedAt(block.timestamp - (EthUsdMinOutLib.MAX_PRICE_AGE + 1));
     assertEq(_query(FEE), 0);
   }
 
@@ -343,7 +344,18 @@ contract DepositSubsidyTest is OxidePortalBase {
     _fund(GAS_LEG + 10e18);
 
     vm.warp(10 hours);
-    feed.setUpdatedAt(block.timestamp - 1 hours);
+    feed.setUpdatedAt(block.timestamp - EthUsdMinOutLib.MAX_PRICE_AGE);
+    assertEq(_query(FEE), GAS_LEG);
+  }
+
+  function test_GivenFeedJustPastItsHeartbeat_WhenDepositSubsidyQueried_ThenAccepted() external {
+    _priceGas();
+    _newSm(address(feed));
+    _setDeposit(FEE, type(uint128).max);
+    _fund(GAS_LEG + 10e18);
+
+    vm.warp(10 hours);
+    feed.setUpdatedAt(block.timestamp - (1 hours + 1));
     assertEq(_query(FEE), GAS_LEG);
   }
 

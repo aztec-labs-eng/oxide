@@ -16,6 +16,7 @@ import {IForwardingTable} from "./interfaces/IForwardingTable.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {USDC, USDT} from "./ThreePoolLib.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
+import {EthUsdMinOutLib} from "./EthUsdMinOutLib.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
@@ -64,7 +65,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
 
   AggregatorV3Interface public immutable PRICE_FEED;
 
-  uint256 internal constant MAX_PRICE_AGE = 1 hours;
+  uint256 internal constant MAX_PRICE_AGE = EthUsdMinOutLib.MAX_PRICE_AGE;
 
   uint8 internal constant MAX_FEED_DECIMALS = 77;
 
