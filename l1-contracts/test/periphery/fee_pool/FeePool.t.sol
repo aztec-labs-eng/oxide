@@ -7,7 +7,7 @@ import {IWETH9} from "@uniswap/v4-periphery/src/interfaces/external/IWETH9.sol";
 import {FeePool} from "@periphery/fee_pool/FeePool.sol";
 import {IFeePool} from "@periphery/interfaces/IFeePool.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {MockWETH9} from "@test/periphery/swap_on_withdraw_feature/MockWETH9.sol";
+import {MockWETH9} from "@test/mocks/MockWETH9.sol";
 
 contract ReentrantSpender {
   FeePool internal immutable POOL;

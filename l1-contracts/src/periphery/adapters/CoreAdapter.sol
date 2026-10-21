@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: Apache-2.0
+pragma solidity >=0.8.27;
+
+import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
+import {Address} from "@oz/utils/Address.sol";
+import {Errors} from "@periphery/Errors.sol";
+
+abstract contract CoreAdapter {
+  using SafeERC20 for IERC20;
+
+  receive() external payable {}
+
+  function erc20Transfer(IERC20 _token, uint256 _amount, address _recipient) external {
+    _transferERC20(_token, _resolveAmount(_token, _amount), _recipient);
+  }
+
+  function nativeTransfer(uint256 _amount, address _recipient) external {
+    _transferNative(_resolveNativeAmount(_amount), _recipient);
+  }
+
+  function _resolveAmount(IERC20 _token, uint256 _amount) internal view returns (uint256) {
+    return _amount == type(uint256).max ? _token.balanceOf(address(this)) : _amount;
+  }
+
+  function _resolveNativeAmount(uint256 _amount) internal view returns (uint256) {
+    return _amount == type(uint256).max ? address(this).balance : _amount;
+  }
+
+  function _transferERC20(IERC20 _token, uint256 _amount, address _recipient) internal {
+    require(_recipient != address(0), Errors.CoreAdapter__ZeroRecipient());
+    _token.safeTransfer(_recipient, _amount);
+  }
+
+  function _transferNative(uint256 _amount, address _recipient) internal {
+    require(_recipient != address(0), Errors.CoreAdapter__ZeroRecipient());
+    Address.sendValue(payable(_recipient), _amount);
+  }
+}
