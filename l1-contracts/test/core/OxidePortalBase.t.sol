@@ -228,7 +228,8 @@ abstract contract OxidePortalBase is Test {
       }),
       TX_AMOUNT_CAP,
       RATE,
-      GLOBAL_LIMIT
+      GLOBAL_LIMIT,
+      0
     );
   }
 

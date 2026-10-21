@@ -7,6 +7,7 @@
     "txAmountCap": "5166000000000000000000",
     "rate": "PENDING_SUSDS_SHARES_PER_SECOND",
     "globalLimit": "PENDING_SUSDS_SHARE_LIMIT",
+    "launchAllowance": "0",
     "withdrawalSubsidyEnabled": true,
     "withdrawalPriceFeedAddress": "PENDING_MAINNET_ETH_USD_FEED_ADDRESS",
     "withdrawalPriceFeedCodeHash": "PENDING_MAINNET_ETH_USD_FEED_CODE_HASH",

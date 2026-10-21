@@ -17,11 +17,13 @@ export type BridgeSeed = {
   // The L2 this bridge serves: a rollup version the environment's Aztec Registry knows. It must be the bridge
   // factory's rollup version.
   rollupVersion: string;
-  // The Portal caps: the largest amount of one deposit or withdrawal, the rate at which the limit refills, and the
-  // limit. The transaction cap is also the L2 token's largest note.
+  // The Portal caps: the largest amount of one deposit or withdrawal, the rate at which the limit refills, the
+  // limit, and the launch allowance: the first deposits up to this total skip the limit. The transaction cap is also
+  // the L2 token's largest note.
   txAmountCap: string;
   rate: string;
   globalLimit: string;
+  launchAllowance: string;
   // The withdrawal executor always creates its withdrawal subsidy. When this is false, deploy_bridge leaves the
   // subsidy's flow pricing at zero, so the subsidy pays nothing.
   withdrawalSubsidyEnabled: boolean;
@@ -66,6 +68,7 @@ const seedFields: readonly string[] = [
   'txAmountCap',
   'rate',
   'globalLimit',
+  'launchAllowance',
   'withdrawalSubsidyEnabled',
   'withdrawalPriceFeedAddress',
   'withdrawalPriceFeedCodeHash',
@@ -104,6 +107,7 @@ export function parseSeed(value: unknown): BridgeSeed {
     txAmountCap,
     rate: stringField(seed.rate, 'rate', decimal),
     globalLimit: stringField(seed.globalLimit, 'globalLimit', decimal),
+    launchAllowance: stringField(seed.launchAllowance, 'launchAllowance', decimal),
     withdrawalSubsidyEnabled: enabled,
     // The withdrawal executor's constructor creates a subsidy that needs a feed with code.
     withdrawalPriceFeedAddress: stringField(seed.withdrawalPriceFeedAddress, 'withdrawalPriceFeedAddress', address),

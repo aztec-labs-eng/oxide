@@ -7,6 +7,7 @@
     "txAmountCap": "2583000000000000000000",
     "rate": "578703703703703703",
     "globalLimit": "50000000000000000000000",
+    "launchAllowance": "0",
     "withdrawalSubsidyEnabled": true,
     "withdrawalPriceFeedAddress": "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419",
     "withdrawalPriceFeedCodeHash": "0x4b79b5c8aee6da0f7b393e8b53e6265ef7320a1d16184c65bd3841b5aa3d700d",

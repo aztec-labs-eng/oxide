@@ -121,7 +121,7 @@ Only the owner of the `PortalFactory` can deploy an `OxidePortal` through it, an
 
 - The underlying token
 - The L2 token
-- A `Caps` configuration: a per-tx amount cap, a global bucket cap and a refill rate. The per-tx cap must equal the L2 token's `max_note_amount`, so the portal and the token accept the same amounts. For DAI it sits above the client-facing deposit limit: the SIPA swaps a USDC or USDT funding into DAI before it deposits, so the cap check sees the DAI amount, so the DAI amount exceeds the sent dollar amount when DAI trades below peg, and the headroom keeps those deposits clearing
+- A `Caps` configuration: a per-tx amount cap, a global bucket cap, a refill rate and a launch allowance. The first deposits, up to the launch allowance in total, skip the global bucket. The allowance does not refill, so after it runs out every deposit uses the bucket. The per-tx cap still applies to each deposit. The allowance lets a new portal take in the funds that migrate from an older portal without a wait for the bucket to refill. The per-tx cap must equal the L2 token's `max_note_amount`, so the portal and the token accept the same amounts. For DAI it sits above the client-facing deposit limit: the SIPA swaps a USDC or USDT funding into DAI before it deposits, so the cap check sees the DAI amount, so the DAI amount exceeds the sent dollar amount when DAI trades below peg, and the headroom keeps those deposits clearing
 - Aztec L2 deployment
 - The `TeeRegistry` that its enclave signatures are checked against. A registry accepts one PCR0, so a new enclave image needs new portals
 - Auto-generated Honk verifiers for the refund circuits, one per refund flow

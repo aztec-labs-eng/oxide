@@ -15,6 +15,7 @@ contract PortalFactory is Ownable, IPortalFactory {
     uint128 txAmountCap;
     uint256 rate;
     uint256 globalLimit;
+    uint256 launchAllowance;
   }
 
   ITeeRegistry public immutable TEE_REGISTRY;
@@ -86,7 +87,8 @@ contract PortalFactory is Ownable, IPortalFactory {
         }),
         _caps.txAmountCap,
         _caps.rate,
-        _caps.globalLimit
+        _caps.globalLimit,
+        _caps.launchAllowance
       )
     );
   }

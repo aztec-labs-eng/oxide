@@ -89,6 +89,7 @@ Then review every value. Amounts are in the underlying token's base units.
     "txAmountCap": "…",                    // largest amount of one deposit or withdrawal; also the token's max note amount
     "rate": "…",                           // deposit capacity refilled per second
     "globalLimit": "…",                    // maximum deposit capacity
+    "launchAllowance": "…",                // total of the first deposits that skip the global limit; "0" for none
     "withdrawalSubsidyEnabled": true,      // false: the withdrawal and deposit subsidies pay nothing
     "withdrawalPriceFeedAddress": "0x…",   // ETH/USD feed for the subsidies; always required
     "withdrawalPriceFeedCodeHash": "0x…",
@@ -126,7 +127,7 @@ echo "0x00$(openssl rand -hex 31)"     # a salt that is less than the field modu
 node deployer/dist/cli.js derive_claim_fpc_address <environment> brg-<tag>
 ```
 
-The bridge factory deploys one Portal for each underlying token and set of caps (`txAmountCap`, `rate`, `globalLimit`). Two bridges with the same underlying token on one factory must have different caps.
+The bridge factory deploys one Portal for each underlying token and set of caps (`txAmountCap`, `rate`, `globalLimit`, `launchAllowance`). Two bridges with the same underlying token on one factory must have different caps.
 
 Every bridge deploys a `PlainWithdrawalExecutor`. Another executor, such as the Sky executor of an sUSDS bridge, is a feature.
 

@@ -215,7 +215,7 @@ gh workflow run deploy-oxide.yml --ref main \
 
 Users get new deposit addresses. The old table stays approved, so a SIPA on it sweeps to the old Portal at any time. Keep the old bridge live for as long as users can still send funds to old deposit addresses. `dep-zkmon` stays in `releases.json` for withdrawals and refunds on the old Portal; `current.json` moves to `dep-zkmon2`.
 
-A bridge factory deploys one Portal for each underlying token and set of caps (`txAmountCap`, `rate`, `globalLimit`). The Portal address does not depend on the other seed values. Thus, under one bridge factory:
+A bridge factory deploys one Portal for each underlying token and set of caps (`txAmountCap`, `rate`, `globalLimit`, `launchAllowance`). The Portal address does not depend on the other seed values. Thus, under one bridge factory:
 
 - A new bridge for an underlying token that already has a Portal must use other caps. With the same caps it gets the existing Portal.
 - When the factory deployed a Portal with another L2 token (other token metadata) for the same underlying token and caps, the bridge deploy fails. Use other caps or a new bridge factory.

@@ -89,6 +89,7 @@ rollup=$(input rollup)
 tx_amount_cap=$(input txAmountCap)
 rate=$(input rate)
 global_limit=$(input globalLimit)
+launch_allowance=$(input launchAllowance)
 token_name=$(input tokenName)
 token_symbol=$(input tokenSymbol)
 token_decimals=$(input tokenDecimals)
@@ -133,8 +134,8 @@ variable_args+=(--var "withdrawalExecutorCodeHash=$(pin executorCodeHash)"
   --var "withdrawalSubsidyCodeHash=$(pin subsidyCodeHash)")
 
 # 1. The Portal address does not depend on the L2 token, so the token can commit to it before the Portal exists.
-caps="($tx_amount_cap,$rate,$global_limit)"
-predicted=$(cast call "$portal_factory" 'predictPortalAddress(address,(uint128,uint256,uint256))(address)' \
+caps="($tx_amount_cap,$rate,$global_limit,$launch_allowance)"
+predicted=$(cast call "$portal_factory" 'predictPortalAddress(address,(uint128,uint256,uint256,uint256))(address)' \
   "$underlying" "$caps" --rpc-url "$L1_RPC_URL")
 [[ ${predicted,,} == "${portal,,}" ]] || {
   echo "PortalFactory predicts $predicted, not the prepared Portal $portal" >&2
@@ -197,7 +198,7 @@ if [[ $(cast code "$portal" --rpc-url "$L1_RPC_URL") == 0x ]]; then
   [[ -f $OWNER_KEYSTORE ]] || { echo "Owner keystore does not exist: $OWNER_KEYSTORE" >&2; exit 2; }
   deploy_receipt_file="$deployment_output_dir/deploy-portal.json"
   PORTAL_FACTORY_ADDRESS="$portal_factory" UNDERLYING_ADDRESS="$underlying" L2_TOKEN_ADDRESS="$token" \
-    TX_AMOUNT_CAP="$tx_amount_cap" RATE="$rate" GLOBAL_LIMIT="$global_limit" \
+    TX_AMOUNT_CAP="$tx_amount_cap" RATE="$rate" GLOBAL_LIMIT="$global_limit" LAUNCH_ALLOWANCE="$launch_allowance" \
     "${deploy_cli[@]}" deploy_portal > "$deploy_receipt_file"
   deploy_status=$(jq -er '.status' "$deploy_receipt_file")
   [[ $deploy_status == 0x1 || $deploy_status == 1 ]] || {

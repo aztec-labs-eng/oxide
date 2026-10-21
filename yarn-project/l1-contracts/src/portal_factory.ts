@@ -23,6 +23,7 @@ export type PortalArgs = {
   txAmountCap: bigint;
   rate: bigint;
   globalLimit: bigint;
+  launchAllowance: bigint;
 };
 
 export class PortalFactoryContract {
@@ -68,5 +69,10 @@ export class PortalFactoryContract {
 }
 
 function portalCaps(args: PortalArgs) {
-  return { txAmountCap: args.txAmountCap, rate: args.rate, globalLimit: args.globalLimit };
+  return {
+    txAmountCap: args.txAmountCap,
+    rate: args.rate,
+    globalLimit: args.globalLimit,
+    launchAllowance: args.launchAllowance,
+  };
 }

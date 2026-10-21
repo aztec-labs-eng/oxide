@@ -347,6 +347,7 @@ export class PortalFactory {
       txAmountCap: TX_AMOUNT_CAP,
       rate,
       globalLimit,
+      launchAllowance: 0n,
     };
 
     logger.info('Publishing the L2 OxideTokenContract for the predicted L1 portal');

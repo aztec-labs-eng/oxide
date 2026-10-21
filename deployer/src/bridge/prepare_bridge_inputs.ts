@@ -25,15 +25,15 @@ import type { BridgeWithdrawalExecutorInputs, FpcFunderInputs } from './withdraw
 export function predictPortalAddress(
   portalFactory: string,
   underlying: string,
-  caps: { txAmountCap: string; rate: string; globalLimit: string },
+  caps: { txAmountCap: string; rate: string; globalLimit: string; launchAllowance: string },
   rpc = l1Rpc(),
 ): string {
   const result = run('cast', [
     'call',
     portalFactory,
-    'predictPortalAddress(address,(uint128,uint256,uint256))(address)',
+    'predictPortalAddress(address,(uint128,uint256,uint256,uint256))(address)',
     underlying,
-    `(${caps.txAmountCap},${caps.rate},${caps.globalLimit})`,
+    `(${caps.txAmountCap},${caps.rate},${caps.globalLimit},${caps.launchAllowance})`,
     '--rpc-url',
     rpc,
   ]).stdout.trim();
@@ -104,6 +104,7 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
     ['txAmountCap', seed.txAmountCap],
     ['rate', seed.rate],
     ['globalLimit', seed.globalLimit],
+    ['launchAllowance', seed.launchAllowance],
     ['fpcBeneficiary', fpcBeneficiary],
     ['withdrawalPriceFeedAddress', seed.withdrawalPriceFeedAddress],
     ['withdrawalPriceFeedCodeHash', seed.withdrawalPriceFeedCodeHash],
@@ -172,6 +173,7 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
       txAmountCap: seed.txAmountCap,
       rate: seed.rate,
       globalLimit: seed.globalLimit,
+      launchAllowance: seed.launchAllowance,
       seedSha256,
       varFile: destination,
       fpcBeneficiary,

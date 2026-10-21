@@ -84,8 +84,9 @@ contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
     RefundVerifiers memory _verifiers,
     uint128 _txAmountCap,
     uint256 _rate,
-    uint256 _globalLimit
-  ) Caps(_txAmountCap, _rate, _globalLimit) {
+    uint256 _globalLimit,
+    uint256 _launchAllowance
+  ) Caps(_txAmountCap, _rate, _globalLimit, _launchAllowance) {
     TEE_REGISTRY = _teeRegistry;
     UNDERLYING = _underlying;
     REGISTRY = _registry;
