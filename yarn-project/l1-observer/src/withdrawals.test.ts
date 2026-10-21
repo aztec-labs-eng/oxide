@@ -44,23 +44,36 @@ describe('countUnmatched', () => {
       { portal: OTHER_PORTAL, id: '0xcc' as Hex },
     ];
 
-    const result = countUnmatched(
-      manifestOf([entry(), entry({ portal: OTHER_PORTAL, label: 'v2' })]),
-      claimed,
-      new Map([['v1', initiated]]),
-    );
+    const result = countUnmatched(manifestOf([entry(), entry({ portal: OTHER_PORTAL, label: 'v2' })]), claimed, {
+      connected: new Set(['v1', 'v2']),
+      withdrawals: new Map([['v1', initiated]]),
+    });
 
     expect(result).toEqual({ counts: new Map([['v1', 1]]), complete: false });
+  });
+
+  it('skips the claimed withdrawals of a label that has no connected node', () => {
+    const initiated = { initiated: new Set(['0xaa']) } as UnclaimedWithdrawals;
+    const claimed = [
+      { portal: PORTAL, id: '0xbb' as Hex },
+      { portal: OTHER_PORTAL, id: '0xcc' as Hex },
+    ];
+
+    const result = countUnmatched(manifestOf([entry(), entry({ portal: OTHER_PORTAL, label: 'v2' })]), claimed, {
+      connected: new Set(['v1']),
+      withdrawals: new Map([['v1', initiated]]),
+    });
+
+    expect(result).toEqual({ counts: new Map([['v1', 1]]), complete: true });
   });
 
   it('is complete when every claimed withdrawal has a label result', () => {
     const initiated = { initiated: new Set(['0xaa']) } as UnclaimedWithdrawals;
 
-    const result = countUnmatched(
-      manifestOf([entry()]),
-      [{ portal: PORTAL, id: '0xaa' as Hex }],
-      new Map([['v1', initiated]]),
-    );
+    const result = countUnmatched(manifestOf([entry()]), [{ portal: PORTAL, id: '0xaa' as Hex }], {
+      connected: new Set(['v1']),
+      withdrawals: new Map([['v1', initiated]]),
+    });
 
     expect(result).toEqual({ counts: new Map([['v1', 0]]), complete: true });
   });

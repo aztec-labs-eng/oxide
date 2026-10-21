@@ -136,19 +136,27 @@ async function readEntry(
 export function countUnmatched(
   manifest: DeploymentManifest,
   claimed: ClaimedWithdrawal[],
-  withdrawals: UnclaimedWithdrawalsByLabel,
+  l2: { connected: ReadonlySet<string>; withdrawals: UnclaimedWithdrawalsByLabel },
 ): { counts: Map<string, number>; complete: boolean } {
   const labels = new Map(manifest.deployments.map(deployment => [getAddress(deployment.portal), deployment.label]));
-  const counts = new Map([...withdrawals.keys()].map(label => [label, 0]));
+  const counts = new Map([...l2.withdrawals.keys()].map(label => [label, 0]));
+  const skipped = new Set<string>();
   let complete = true;
   for (const { portal, id } of claimed) {
     const label = labels.get(portal) ?? '';
-    const initiated = withdrawals.get(label)?.initiated;
+    if (!l2.connected.has(label)) {
+      skipped.add(label);
+      continue;
+    }
+    const initiated = l2.withdrawals.get(label)?.initiated;
     complete &&= initiated !== undefined;
     if (initiated?.has(id.toLowerCase()) === false) {
       counts.set(label, counts.get(label)! + 1);
     }
   }
+  skipped.forEach(label =>
+    log.info(`label ${label} has no connected Aztec node; the unmatched withdrawal count skips its claims`),
+  );
   return { counts, complete };
 }
 

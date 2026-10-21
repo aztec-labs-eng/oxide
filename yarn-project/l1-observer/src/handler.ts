@@ -9,7 +9,7 @@ import { type Address, type PublicClient, createPublicClient, formatGwei, format
 import { type NodesByLabel, connectManifestNodes } from './aztec_node.js';
 import { type CheckOutcome, runCheck } from './checks.js';
 import { type DeploymentManifest, defaultToken, readManifest, readPortalTokens } from './deployment_manifest.js';
-import { type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
+import { type EventStateStore, type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
 import { type L1Stats, type L1TokenBalances, type L1TokenStats, readL1Stats } from './l1_stats.js';
 import { type ClaimFpcFeeCap, type L2FeesByLabel, readL2Fees } from './l2_fees.js';
 import { type L2TipAgesByLabel, readL2Tips } from './l2_tips.js';
@@ -46,17 +46,29 @@ export async function handler(): Promise<void> {
     updateEventStats({ client, manifest, portalTokens, store }),
     runL2Checks({ client, manifest, env: process.env }),
   ]);
-  const { counts, complete } = countUnmatched(manifest, events.claimedWithdrawals, l2.withdrawals.value ?? new Map());
-  await publishMetrics({
-    stats,
-    events,
-    l2,
-    unmatched: counts,
-    serviceVersion: config.serviceVersion,
-    defaultToken: defaultToken(manifest),
+  await publishAndSaveEvents({ manifest, events, l2, store }, unmatched =>
+    publishMetrics({
+      stats,
+      events,
+      l2,
+      unmatched,
+      serviceVersion: config.serviceVersion,
+      defaultToken: defaultToken(manifest),
+    }),
+  );
+}
+
+export async function publishAndSaveEvents(
+  run: { manifest: DeploymentManifest; events: L1EventStats; l2: L2Checks; store: EventStateStore },
+  publish: (unmatched: Map<string, number>) => Promise<void>,
+): Promise<void> {
+  const { counts, complete } = countUnmatched(run.manifest, run.events.claimedWithdrawals, {
+    connected: new Set(run.l2.nodes.value?.keys()),
+    withdrawals: run.l2.withdrawals.value ?? new Map(),
   });
+  await publish(counts);
   if (complete) {
-    await store.save(events);
+    await run.store.save(run.events);
   }
 }
 
