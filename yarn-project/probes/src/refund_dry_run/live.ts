@@ -29,13 +29,13 @@ import { buildPlainExecutorCall } from '@oxide/oxide-lib/plain_withdrawal_execut
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { type Hex, type PublicClient, createPublicClient, http } from 'viem';
 
-import type { StepFn } from '../runner.js';
+import { ProbeSkipped, type StepFn } from '../runner.js';
 import {
   type ManifestPortal,
-  type ProbeAccount,
   type RefundDryRunConfig,
   SEEDED_DEPOSIT_KINDS,
-  type SeededDeposit,
+  type SeededDepositKind,
+  findDeposit,
   manifestPortals,
 } from './config.js';
 import type { PortalRefunds, RefundCase } from './probe.js';
@@ -91,7 +91,6 @@ function portalRefunds(shared: Shared, entry: ManifestPortal): PortalRefunds {
       const frozenNotes: RefundCase = {
         kind: 'frozen_notes',
         async find() {
-          const cap = await portal.getTxAmountCap();
           const refundable = await getRefundableFrozenNotes(
             portal,
             l2Token,
@@ -99,7 +98,7 @@ function portalRefunds(shared: Shared, entry: ManifestPortal): PortalRefunds {
             shared.account.address,
             resolveSpendMetadata,
           );
-          notes = refundable.filter(note => note.amount.toBigInt() <= cap).slice(0, 1);
+          notes = refundable.slice(0, 1);
           if (notes.length === 0) {
             throw new Error('The probe account has no refundable note');
           }
@@ -113,65 +112,61 @@ function portalRefunds(shared: Shared, entry: ManifestPortal): PortalRefunds {
           }),
         call,
       };
-      const deposits = await Promise.all(
-        SEEDED_DEPOSIT_KINDS.map(kind => depositCase(shared, { ctx, entry, kind, executorCall, call })),
-      );
+      const deposits = SEEDED_DEPOSIT_KINDS.map(kind => depositCase(shared, { ctx, entry, kind, executorCall, call }));
       return [frozenNotes, ...deposits];
     },
   };
 }
 
-async function depositCase(
+/** One seeded deposit refund. A seed that is missing or has another refund kind skips the case. */
+function depositCase(
   shared: Shared,
   args: {
     ctx: L1SubmitContext;
     entry: ManifestPortal;
-    kind: SeededDeposit['kind'];
+    kind: SeededDepositKind;
     executorCall: ReturnType<typeof buildPlainExecutorCall>;
     call: (data: Hex) => Promise<void>;
   },
-): Promise<RefundCase> {
+): RefundCase {
   const { ctx, entry, kind, executorCall } = args;
-  const deposit = findDeposit(shared.config.account, entry.portal, kind);
-  const { masterNullifierHidingSecretKey } = await deriveKeys(shared.account.secret);
-  const candidate: DepositRefundCandidate = {
-    messageKey: Fr.fromHexString(deposit.messageKey),
-    messageLeafIndex: BigInt(deposit.messageLeafIndex),
-    sharedSecretSalt: Fr.fromHexString(deposit.sharedSecretSalt),
-    amount: BigInt(deposit.amount),
-    recipient: await CompleteAddress.fromSecretKeyAndInstance(shared.account.secret, shared.account.instance),
-    recipientMasterNullifierHidingKey: masterNullifierHidingSecretKey,
-  };
-  const refund = {
-    executorCall,
-    amount: candidate.amount,
-    sharedSecretSalt: candidate.sharedSecretSalt,
-    l2Recipient: shared.account.account,
-    l2RecipientMasterNullifierHidingKey: masterNullifierHidingSecretKey,
-    messageLeafIndex: candidate.messageLeafIndex,
-  };
+  let build: (() => Promise<Hex>) | undefined;
   return {
     kind: kind === 'frozen-deposit' ? 'frozen_deposit' : 'unprocessed_deposit',
     async find() {
+      const deposit = findDeposit(shared.config.account, entry.portal, kind);
+      if (!deposit) {
+        throw new ProbeSkipped(`The probe account has no seeded ${kind} for portal ${entry.portal}`);
+      }
+      const { masterNullifierHidingSecretKey } = await deriveKeys(shared.account.secret);
+      const candidate: DepositRefundCandidate = {
+        messageKey: Fr.fromHexString(deposit.messageKey),
+        messageLeafIndex: BigInt(deposit.messageLeafIndex),
+        sharedSecretSalt: Fr.fromHexString(deposit.sharedSecretSalt),
+        amount: BigInt(deposit.amount),
+        recipient: await CompleteAddress.fromSecretKeyAndInstance(shared.account.secret, shared.account.instance),
+        recipientMasterNullifierHidingKey: masterNullifierHidingSecretKey,
+      };
       const { kind: actual } = await classifyDepositRefund(ctx.portal, ctx.chain, candidate);
       if (actual !== kind) {
-        throw new Error(`The seeded ${kind} at leaf ${deposit.messageLeafIndex} is now ${actual}`);
+        throw new ProbeSkipped(`The seeded ${kind} at leaf ${deposit.messageLeafIndex} is now ${actual}`);
       }
+      const refund = {
+        executorCall,
+        amount: candidate.amount,
+        sharedSecretSalt: candidate.sharedSecretSalt,
+        l2Recipient: shared.account.account,
+        l2RecipientMasterNullifierHidingKey: masterNullifierHidingSecretKey,
+        messageLeafIndex: candidate.messageLeafIndex,
+      };
+      build = () =>
+        kind === 'frozen-deposit'
+          ? buildRefundFrozenDepositCalldata(ctx, { ...refund, messageKey: candidate.messageKey })
+          : buildRefundUnprocessedDepositCalldata(ctx, refund);
     },
-    build: () =>
-      kind === 'frozen-deposit'
-        ? buildRefundFrozenDepositCalldata(ctx, { ...refund, messageKey: candidate.messageKey })
-        : buildRefundUnprocessedDepositCalldata(ctx, refund),
+    build: () => build!(),
     call: args.call,
   };
-}
-
-function findDeposit(account: ProbeAccount, portal: string, kind: SeededDeposit['kind']): SeededDeposit {
-  const deposit = account.deposits.find(d => d.portal.toLowerCase() === portal.toLowerCase() && d.kind === kind);
-  if (!deposit) {
-    throw new Error(`The probe account has no seeded ${kind} for portal ${portal}`);
-  }
-  return deposit;
 }
 
 function connectNode(shared: Shared, rollupVersion: string) {
@@ -180,8 +175,16 @@ function connectNode(shared: Shared, rollupVersion: string) {
     connection = (async () => {
       const url = await readNodeUrl(shared.config.deployParameterPrefix, rollupVersion);
       const node = withResilientReads(createNodeClient({ url, apiKey: shared.config.aztecNodeApiKey }));
+      const { rollupVersion: actual } = await node.getNodeInfo();
+      if (String(actual) !== rollupVersion) {
+        throw new Error(`The Aztec node ${url} serves rollup ${actual}, not ${rollupVersion}`);
+      }
       const wallet = await PasskeyTestEmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: false } });
       await wallet.createPasskeyTestAccount(shared.account.secret, shared.account.salt);
+      const { sender } = shared.config.account;
+      if (sender) {
+        await wallet.registerSender(AztecAddress.fromStringUnsafe(sender), 'note-sender');
+      }
       return { node, wallet };
     })();
     shared.nodes.set(rollupVersion, connection);
@@ -190,20 +193,12 @@ function connectNode(shared: Shared, rollupVersion: string) {
 }
 
 async function readNodeUrl(prefix: string, rollupVersion: string): Promise<string> {
-  const ssm = new SSMClient({});
-  for (const name of [`${prefix}/l2/${rollupVersion}/L2_AZTEC_NODE_URL`, `${prefix}/AZTEC_NODE_URL`]) {
-    try {
-      const value = (await ssm.send(new GetParameterCommand({ Name: name }))).Parameter?.Value;
-      if (value) {
-        return value;
-      }
-    } catch (err) {
-      if ((err as { name?: string }).name !== 'ParameterNotFound') {
-        throw err;
-      }
-    }
+  const name = `${prefix}/l2/${rollupVersion}/L2_AZTEC_NODE_URL`;
+  const value = (await new SSMClient({}).send(new GetParameterCommand({ Name: name }))).Parameter?.Value;
+  if (!value) {
+    throw new Error(`The parameter ${name} has no value`);
   }
-  throw new Error(`No Aztec node URL parameter for rollup ${rollupVersion} under ${prefix}`);
+  return value;
 }
 
 const TEE_SIGN_STEPS: Record<string, string> = {

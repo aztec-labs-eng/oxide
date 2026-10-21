@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { manifestPortals, parseProbeAccount } from './config.js';
+import { findDeposit, manifestPortals, parseProbeAccount } from './config.js';
 
 const BRIDGE = {
   portal: '0x1111111111111111111111111111111111111111',
@@ -38,8 +38,43 @@ describe('parseProbeAccount', () => {
     expect(parseProbeAccount(JSON.stringify(account)).deposits).toHaveLength(1);
   });
 
+  it('accepts an account with no deposits yet', () => {
+    const { deposits: _, ...unseeded } = account;
+    expect(parseProbeAccount(JSON.stringify(unseeded)).deposits).toEqual([]);
+    expect(parseProbeAccount(JSON.stringify({ ...unseeded, deposits: [] })).deposits).toEqual([]);
+  });
+
+  it('rejects a bad sender', () => {
+    expect(() => parseProbeAccount(JSON.stringify({ ...account, sender: '0x12' }))).toThrow();
+  });
+
   it('rejects an unknown deposit kind', () => {
     const bad = { ...account, deposits: [{ portal: BRIDGE.portal, kind: 'consumed' }] };
     expect(() => parseProbeAccount(JSON.stringify(bad))).toThrow('Unknown deposit kind consumed');
+  });
+});
+
+describe('findDeposit', () => {
+  const other = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  const account = parseProbeAccount(
+    JSON.stringify({
+      secret: `0x${'1'.repeat(64)}`,
+      salt: `0x${'2'.repeat(64)}`,
+      l1Recipient: other,
+      deposits: [
+        { portal: BRIDGE.portal, kind: 'frozen-deposit', messageLeafIndex: '1' },
+        { portal: other, kind: 'unprocessed-deposit', messageLeafIndex: '2' },
+      ],
+    }),
+  );
+
+  it('matches the portal without case and the kind', () => {
+    expect(findDeposit(account, `0x${'A'.repeat(40)}`, 'unprocessed-deposit')?.messageLeafIndex).toBe('2');
+    expect(findDeposit(account, BRIDGE.portal, 'frozen-deposit')?.messageLeafIndex).toBe('1');
+  });
+
+  it('returns undefined for another kind or portal', () => {
+    expect(findDeposit(account, BRIDGE.portal, 'unprocessed-deposit')).toBeUndefined();
+    expect(findDeposit(account, other, 'frozen-deposit')).toBeUndefined();
   });
 });

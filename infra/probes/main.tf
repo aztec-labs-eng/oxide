@@ -79,7 +79,7 @@ data "aws_secretsmanager_secret" "shared" {
   name     = "oxide/${var.deployment_env}/shared/${each.key}"
 }
 
-# Ops write the value with ops:seed-refund-probe before the freeze. A task cannot start while the secret has no value.
+# Ops write the value when they create the probe account. A task cannot start while the secret has no value.
 resource "aws_secretsmanager_secret" "refund_account" {
   name                    = "oxide/${var.deployment_env}/probes/refund-dry-run-account"
   description             = "Probe account and seeded deposits of the refund dry run."

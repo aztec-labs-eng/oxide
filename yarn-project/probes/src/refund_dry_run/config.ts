@@ -1,3 +1,4 @@
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
@@ -21,6 +22,8 @@ export interface ProbeAccount {
   secret: string;
   salt: string;
   l1Recipient: string;
+  /** The L2 address that sends the probe its note. The probe PXE registers it to find that note. */
+  sender?: string;
   deposits: SeededDeposit[];
 }
 
@@ -58,8 +61,12 @@ export function parseProbeAccount(json: string): ProbeAccount {
   Fr.fromHexString(account.secret);
   Fr.fromHexString(account.salt);
   EthAddress.fromString(account.l1Recipient);
+  if (account.sender !== undefined) {
+    AztecAddress.fromStringUnsafe(account.sender);
+  }
+  account.deposits ??= [];
   if (!Array.isArray(account.deposits)) {
-    throw new Error('The probe account has no deposits array');
+    throw new Error('The probe account deposits are not an array');
   }
   for (const deposit of account.deposits) {
     if (!SEEDED_DEPOSIT_KINDS.includes(deposit.kind)) {
@@ -67,6 +74,11 @@ export function parseProbeAccount(json: string): ProbeAccount {
     }
   }
   return account;
+}
+
+/** The seeded deposit of `kind` on `portal`, if there is one. */
+export function findDeposit(account: ProbeAccount, portal: string, kind: SeededDepositKind): SeededDeposit | undefined {
+  return account.deposits.find(d => d.portal.toLowerCase() === portal.toLowerCase() && d.kind === kind);
 }
 
 /** The bridges of the deployment with `label` in a schema 5 deployment env manifest. */

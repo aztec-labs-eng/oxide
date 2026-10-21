@@ -9,7 +9,10 @@ export type RefundKind = 'frozen_notes' | 'frozen_deposit' | 'unprocessed_deposi
 /** One refund of the probe account on one portal. */
 export interface RefundCase {
   readonly kind: RefundKind;
-  /** Finds the notes or checks that the deposit has the expected refund kind. */
+  /**
+   * Finds the notes or checks that the deposit has the expected refund kind. It throws `ProbeSkipped` when the case
+   * has no seed of that kind.
+   */
   find(): Promise<void>;
   /** Builds the refund calldata: the proof and the TEE signature. */
   build(): Promise<Hex>;
@@ -68,6 +71,10 @@ async function dryRunPortal(portal: PortalRefunds, step: StepFn): Promise<string
       await step(`${refund.kind}.eth_call`, () => refund.call(data));
       log.info(`Portal ${portal.portal} accepts the ${refund.kind} refund`);
     } catch (err) {
+      if (err instanceof ProbeSkipped) {
+        log.warn(`Portal ${portal.portal} ${refund.kind} skipped: ${err.message}`);
+        continue;
+      }
       failures.push(`${portal.portal} ${refund.kind}: ${String(err)}`);
     }
   }

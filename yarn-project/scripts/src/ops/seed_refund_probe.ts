@@ -13,7 +13,8 @@ const KINDS = ['frozen-deposit', 'unprocessed-deposit'];
  * Seeds one deposit of the refund dry-run probe on the portal in `PORTAL_ADDRESS`. It deposits `<amount>` of the
  * portal token from `L1_PRIVATE_KEY` to `<alias>` and does not claim it on L2. It then adds the deposit to
  * `<account-file>`, the value of the probe account secret, and creates the file from `<alias>` if it is missing.
- * Make the `frozen-deposit` well before the freeze, and the `unprocessed-deposit` just before it.
+ * Make the `frozen-deposit` well before the freeze, and the `unprocessed-deposit` just before it. It needs
+ * `AZTEC_NODE_URL`, and it refuses a frozen portal, an amount above `TX_AMOUNT_CAP`, and a second deposit of `<kind>`.
  *
  * Usage: ops:seed-refund-probe <alias> <frozen-deposit|unprocessed-deposit> <amount> <account-file> [l1-recipient]
  */
@@ -24,10 +25,39 @@ async function main() {
       'Usage: ops:seed-refund-probe <alias> <frozen-deposit|unprocessed-deposit> <amount> <account-file> [l1-recipient]',
     );
   }
+  if (!process.env.AZTEC_NODE_URL) {
+    throw new Error('AZTEC_NODE_URL is required');
+  }
   const amount = BigInt(amountStr);
   const stored = loadAccount(alias);
   const { l1Client, portal } = await setupContext({ portal: true });
   const token = (await portal.getUnderlying()).toString();
+  const account = existsSync(file)
+    ? JSON.parse(readFileSync(file, 'utf8'))
+    : {
+        secret: stored.secret.toString(),
+        salt: stored.salt.toString(),
+        l1Recipient: l1Recipient ?? l1Client.account.address,
+        deposits: [],
+      };
+  account.deposits ??= [];
+
+  console.log(`Funder ${l1Client.account.address} on chain ${await l1Client.getChainId()}: ${amount} of ${token}`);
+  if (await portal.isFrozen()) {
+    throw new Error(`Portal ${portal.address} is frozen`);
+  }
+  const cap = await portal.getTxAmountCap();
+  if (amount > cap) {
+    throw new Error(`The amount ${amount} is above the portal TX_AMOUNT_CAP ${cap}`);
+  }
+  const portalAddress = portal.address.toString().toLowerCase();
+  if (
+    account.deposits.some(
+      (d: { portal: string; kind: string }) => d.portal.toLowerCase() === portalAddress && d.kind === kind,
+    )
+  ) {
+    throw new Error(`${file} already has a ${kind} for portal ${portal.address}`);
+  }
 
   console.log(`Approving ${amount} of ${token} for portal ${portal.address}`);
   await l1Client.waitForTransactionReceipt({
@@ -49,14 +79,6 @@ async function main() {
   }
   console.log(`Deposit ${txHash}: leaf ${event.leafIndex}`);
 
-  const account = existsSync(file)
-    ? JSON.parse(readFileSync(file, 'utf8'))
-    : {
-        secret: stored.secret.toString(),
-        salt: stored.salt.toString(),
-        l1Recipient: l1Recipient ?? l1Client.account.address,
-        deposits: [],
-      };
   account.deposits.push({
     portal: portal.address.toString(),
     kind,
