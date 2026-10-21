@@ -3,7 +3,7 @@ import { createLogger } from '@aztec-labs/foundation/log';
 import { initTelemetry } from '@oxide/telemetry';
 
 import { claimFpcNotConfigured } from './claim_fpc.js';
-import { main } from './cli.js';
+import { runAndExit } from './cli.js';
 import { readConfig } from './refund_dry_run/config.js';
 import { refundDryRunProbe } from './refund_dry_run/probe.js';
 import { selfSipaDepositProbe } from './self_sipa_deposit/probe.js';
