@@ -29,15 +29,14 @@ variable "refund_label" {
   type        = string
   default     = "v5"
 }
-variable "app_label" {
-  description = "Manifest app label that the ClaimFPC-sponsored probes use."
-  type        = string
-  default     = "v5"
-}
-variable "self_sipa_amount" {
-  description = "Fee-token base units that each self_sipa_deposit run sends to its SIPA."
-  type        = string
-  default     = "1000000"
+variable "claim_fpc_probes" {
+  description = "Settings of the ClaimFPC-sponsored probes. Null (the default) does not deploy them. app_label is the manifest app label that they use, and has no default: set it for each environment."
+  type = object({
+    app_label = string
+    # Fee-token base units that each self_sipa_deposit run bridges, above the sweep tip and the beneficiary fee.
+    self_sipa_bridged_amount = optional(string, "1")
+  })
+  default = null
 }
 
 locals {
@@ -47,19 +46,19 @@ locals {
   otel    = zipmap(data.aws_ssm_parameters_by_path.otel.names, nonsensitive(data.aws_ssm_parameters_by_path.otel.values))
 
   app_environment = {
-    OXIDE_PROBE_LABEL                   = var.app_label
+    OXIDE_PROBE_LABEL                   = try(var.claim_fpc_probes.app_label, null)
     OXIDE_PROBE_DEPLOY_PARAMETER_PREFIX = "${local.prefix}/deploy"
   }
   app_secrets = {
     L1_RPC_URL          = data.aws_secretsmanager_secret.shared["l1-metrics-rpc-url"].arn
     AZTEC_NODE_API_KEY  = data.aws_secretsmanager_secret.shared["aztec-node-api-key"].arn
-    OXIDE_PROBE_ACCOUNT = aws_secretsmanager_secret.probe_account.arn
+    OXIDE_PROBE_ACCOUNT = one(aws_secretsmanager_secret.probe_account[*].arn)
   }
 
   # Each probe runs as one scheduled Fargate task. The task fails the run when it passes timeout_seconds, and the
   # missing-data alarm fires when no run reports for missing_hours. The failure alarm fires after failed_runs failed
   # runs in a row, with one run in each failure_period seconds.
-  probes = {
+  always_probes = {
     refund_dry_run = {
       schedule        = "rate(6 hours)"
       cpu             = 4096
@@ -78,7 +77,12 @@ locals {
         OXIDE_PROBE_REFUND_ACCOUNT = aws_secretsmanager_secret.refund_account.arn
       }
     }
-    # Each run costs one L1 transfer of self_sipa_amount, and the sweep tip and fee from it.
+  }
+  probes = merge(local.always_probes, { for name, probe in local.claim_fpc_probes : name => probe if var.claim_fpc_probes != null })
+
+  # The probes that need a ClaimFPC. They only skip until this repository has a ClaimFPC artifact for its Aztec release.
+  claim_fpc_probes = {
+    # Each run sends the sweep tip, the beneficiary fee and self_sipa_bridged_amount of the fee token.
     self_sipa_deposit = {
       schedule        = "rate(1 hour)"
       cpu             = 4096
@@ -87,16 +91,19 @@ locals {
       missing_hours   = 3
       failure_period  = 3600
       failed_runs     = 1
-      environment     = merge(local.app_environment, { OXIDE_PROBE_SIPA_AMOUNT = var.self_sipa_amount })
-      secrets         = merge(local.app_secrets, { OXIDE_PROBE_L1_FUNDER_KEY = aws_secretsmanager_secret.l1_funder_key.arn })
+      environment = merge(local.app_environment, {
+        OXIDE_PROBE_SIPA_BRIDGED_AMOUNT = try(var.claim_fpc_probes.self_sipa_bridged_amount, null)
+      })
+      secrets = merge(local.app_secrets, { OXIDE_PROBE_L1_FUNDER_KEY = one(aws_secretsmanager_secret.l1_funder_key[*].arn) })
     }
+    # The interval is longer than the timeout and the task start, so that two runs do not overlap.
     sponsored_tx = {
-      schedule        = "rate(10 minutes)"
+      schedule        = "rate(20 minutes)"
       cpu             = 4096
       memory          = 8192
-      timeout_seconds = 480
+      timeout_seconds = 900
       missing_hours   = 1
-      failure_period  = 600
+      failure_period  = 1200
       failed_runs     = 2
       environment     = local.app_environment
       secrets         = local.app_secrets
@@ -135,6 +142,7 @@ resource "aws_secretsmanager_secret" "refund_account" {
 
 # The JSON { secret, salt } of a passkey test account with a ClaimFPC subscription on the app label.
 resource "aws_secretsmanager_secret" "probe_account" {
+  count                   = var.claim_fpc_probes == null ? 0 : 1
   name                    = "oxide/${var.deployment_env}/probes/account"
   description             = "Probe account of the ClaimFPC-sponsored probes."
   kms_key_id              = data.aws_kms_alias.deployment_secrets.target_key_arn
@@ -143,6 +151,7 @@ resource "aws_secretsmanager_secret" "probe_account" {
 
 # The hex private key of an L1 account that holds the fee token and ETH for gas. It is also the SIPA recovery account.
 resource "aws_secretsmanager_secret" "l1_funder_key" {
+  count                   = var.claim_fpc_probes == null ? 0 : 1
   name                    = "oxide/${var.deployment_env}/probes/l1-funder-key"
   description             = "L1 key that funds the self_sipa_deposit probe."
   kms_key_id              = data.aws_kms_alias.deployment_secrets.target_key_arn
