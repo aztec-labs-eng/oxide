@@ -34,12 +34,11 @@ export type RoutedDeployment = Pick<ResolvedManifestDeployment, 'label'> & {
  * Gives each L1 operation on a Broadcaster to exactly one worker. Workers of deployments that share a Broadcaster
  * read the same operations, so without this they would all store and execute each one.
  *
- * `runRelayer` is the only writer: it adds every worker before that worker starts, the pinned one first. Workers read
- * the router only through the `L1OperationOwnership` of their Portal. The worker that handles an operation is:
+ * The worker that handles an operation is:
  * - for a withdrawal finalization (a `MessageInOutbox` condition), the worker of the Portal that the operation
  *   targets, because only that worker can complete it;
- * - for any other operation, the first worker whose token is the payout token, and else the first worker on the
- *   Broadcaster.
+ * - for any other operation, the first running worker whose token is the payout token, and else the first running
+ *   worker on the Broadcaster.
  */
 export class L1OperationRouter {
   /** The deployments of the workers on each Broadcaster, by `broadcaster.toString()`, in the order they were added. */
@@ -94,12 +93,14 @@ export class L1OperationRouter {
     };
   }
 
-  /** The worker that handles `operation` on `broadcaster`, or undefined when no worker can handle it. */
+  /** The running worker that handles `operation` on `broadcaster`, or undefined when no running worker can. */
   private handlerOf(
     broadcaster: AztecAddress,
     operation: Pick<BroadcastL1Operation, 'target' | 'payoutToken' | 'condition'>,
   ): RoutedDeployment | undefined {
-    const workers = this.workers.get(broadcaster.toString()) ?? [];
+    const workers = (this.workers.get(broadcaster.toString()) ?? []).filter(({ publicConfig }) =>
+      this.stores.has(addressKey(publicConfig.portal)),
+    );
     if (operation.condition.kind === L1OperationConditionKind.MessageInOutbox) {
       return workers.find(({ publicConfig }) => addressKey(publicConfig.portal) === addressKey(operation.target));
     }

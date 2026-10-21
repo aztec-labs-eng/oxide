@@ -30,6 +30,12 @@ describe('L1OperationRouter', () => {
     condition: L1OperationCondition.immediate(),
   });
 
+  /** Adds a worker and attaches a store, as `runRelayer` does when the worker starts. */
+  function start(router: L1OperationRouter, deployment: RoutedDeployment) {
+    router.addWorker(deployment);
+    router.attachStore(deployment, { getPendingL1Operation: () => Promise.resolve(undefined) });
+  }
+
   /** The labels of the workers that own `operation` on `broadcaster`. */
   function owners(router: L1OperationRouter, workers: RoutedDeployment[], operation: Operation) {
     return workers.filter(item => router.ownershipFor(item).owns(operation)).map(item => item.label);
@@ -38,7 +44,7 @@ describe('L1OperationRouter', () => {
   it('gives a withdrawal finalization to the worker of the Portal that it targets, whatever it pays out in', () => {
     const router = new L1OperationRouter(recordingLog().log);
     const workers = [worker('dai', dai), worker('susds', sUsds)];
-    workers.forEach(item => router.addWorker(item));
+    workers.forEach(item => start(router, item));
     // An unstake from the sUSDS Portal pays out in DAI but only the sUSDS worker can finalize it.
     const finalization = {
       target: workers[1]!.publicConfig.portal,
@@ -53,7 +59,7 @@ describe('L1OperationRouter', () => {
   it('gives another operation to the first worker whose token is the payout token', () => {
     const router = new L1OperationRouter(recordingLog().log);
     const workers = [worker('susds', sUsds), worker('dai-v5', dai), worker('dai-v6', dai)];
-    workers.forEach(item => router.addWorker(item));
+    workers.forEach(item => start(router, item));
     expect(owners(router, workers, immediate(dai))).toEqual(['dai-v5']);
     expect(owners(router, workers, immediate(sUsds))).toEqual(['susds']);
     const balance = { ...immediate(dai), condition: L1OperationCondition.balance(dai, EthAddress.random()) };
@@ -63,14 +69,14 @@ describe('L1OperationRouter', () => {
   it('gives an operation that pays out in no worker token to the first worker on the broadcaster', () => {
     const router = new L1OperationRouter(recordingLog().log);
     const workers = [worker('susds', sUsds), worker('dai', dai)];
-    workers.forEach(item => router.addWorker(item));
+    workers.forEach(item => start(router, item));
     expect(owners(router, workers, immediate(EthAddress.random()))).toEqual(['susds']);
   });
 
   it('keeps each broadcaster apart, so a worker alone on its broadcaster owns all of its operations', () => {
     const router = new L1OperationRouter(recordingLog().log);
     const workers = [worker('dai', dai), worker('other-dai', dai, alone)];
-    workers.forEach(item => router.addWorker(item));
+    workers.forEach(item => start(router, item));
     const other = workers[1]!;
     const ownership = router.ownershipFor(other);
     expect(ownership.owns(immediate(dai))).toBe(true);
@@ -81,9 +87,9 @@ describe('L1OperationRouter', () => {
   it('never gives an operation to a worker added later', () => {
     const router = new L1OperationRouter(recordingLog().log);
     const first = worker('dai-v5', dai);
-    router.addWorker(first);
+    start(router, first);
     const later = worker('dai-v6', dai);
-    router.addWorker(later);
+    start(router, later);
     expect(router.ownershipFor(first).owns(immediate(dai))).toBe(true);
     expect(router.ownershipFor(later).owns(immediate(dai))).toBe(false);
   });
@@ -91,12 +97,12 @@ describe('L1OperationRouter', () => {
   it('makes a worker added later the owner of its own token when no earlier worker has that token', () => {
     const router = new L1OperationRouter(recordingLog().log);
     const first = worker('dai', dai);
-    router.addWorker(first);
+    start(router, first);
     // Before the sUSDS worker is added, the first worker owns sUSDS-paid operations through the fallback rule.
     expect(router.ownershipFor(first).owns(immediate(sUsds))).toBe(true);
 
     const later = worker('susds', sUsds);
-    router.addWorker(later);
+    start(router, later);
     expect(router.ownershipFor(first).owns(immediate(sUsds))).toBe(false);
     expect(router.ownershipFor(later).owns(immediate(sUsds))).toBe(true);
   });
@@ -106,13 +112,40 @@ describe('L1OperationRouter', () => {
     const router = new L1OperationRouter(log);
     const first = worker('dai-v5', dai);
     const later = worker('dai-v6', dai);
-    router.addWorker(first);
-    router.addWorker(later);
+    start(router, first);
+    start(router, later);
     router.addWorker(later);
     expect(router.ownershipFor(later).owns(immediate(dai))).toBe(false);
     expect(info).toEqual([
       `deployments dai-v5, dai-v6 share broadcaster ${shared.toString()}; each of their L1 operations goes to one worker`,
     ]);
+  });
+
+  it('lets only a running worker own operations, so a worker that cannot start holds up none', () => {
+    const router = new L1OperationRouter(recordingLog().log);
+    const susds = worker('susds', sUsds);
+    const oldDai = worker('dai-v4', dai);
+    const newDai = worker('dai-v6', dai);
+    start(router, susds);
+    // The oldest DAI deployment is added first but its worker never starts, for example because its enclave is gone.
+    router.addWorker(oldDai);
+    start(router, newDai);
+    expect(owners(router, [susds, oldDai, newDai], immediate(dai))).toEqual(['dai-v6']);
+    // A finalization whose Portal has no running worker is owned by no worker until that worker starts.
+    const finalization = {
+      ...immediate(dai),
+      target: oldDai.publicConfig.portal,
+      condition: L1OperationCondition.messageInOutbox(),
+    };
+    expect(owners(router, [susds, oldDai, newDai], finalization)).toEqual([]);
+
+    // When the old worker starts, it owns the DAI operations again, being earlier in the order.
+    router.attachStore(oldDai, { getPendingL1Operation: () => Promise.resolve(undefined) });
+    expect(owners(router, [susds, oldDai, newDai], immediate(dai))).toEqual(['dai-v4']);
+    expect(owners(router, [susds, oldDai, newDai], finalization)).toEqual(['dai-v4']);
+    // A worker that stops owns nothing again.
+    router.detachStore(oldDai);
+    expect(owners(router, [susds, oldDai, newDai], immediate(dai))).toEqual(['dai-v6']);
   });
 
   describe('saved operations', () => {

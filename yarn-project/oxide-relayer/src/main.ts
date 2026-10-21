@@ -176,9 +176,9 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         ),
       );
       await assertSimulateV1Supported(publicClient, config.readL1RpcUrl);
-      // Assigns each operation on a shared Broadcaster to a single worker. All startup deployments are added to the
-      // router before any worker is started, so the owner of an operation doesn't change after a worker has stored it.
-      // The pinned deployment is added first and is always active, so it takes priority in case of ties.
+      // All startup deployments are added to the router before any worker is started, so the priority order is fixed:
+      // the pinned deployment first, which is always running, then the manifest order. The owner of an operation can
+      // change; a worker that saved the operation then gives way to the new owner before it submits.
       const router = new L1OperationRouter(log);
       const startupDeployments = [...(pinnedSkip ? [] : [manifest.current]), ...historical];
       for (const deployment of startupDeployments) {
@@ -260,6 +260,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
                 },
               };
             } catch (error) {
+              router.detachStore(deployment);
               await historicalState.close();
               throw error;
             }
