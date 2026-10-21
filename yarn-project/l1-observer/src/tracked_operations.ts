@@ -539,7 +539,7 @@ async function readTokenWeiPerEth(
     }
     return (answer * 10n ** BigInt(tokenDecimals)) / 10n ** BigInt(feedDecimals);
   } catch (error) {
-    log.warn(`no token price for ${entry.label}; its stuck escrows count without a tip check`, {
+    log.warn(`no token price for ${entry.label}; its stuck escrows with a nonzero tip count without a gas cost check`, {
       event: 'tracked_operation_price_unavailable',
       label: entry.label,
       error: (error as Error).message,
@@ -653,7 +653,7 @@ function escrowRank(a: TrackedOperationRow, b: TrackedOperationRow): number {
   return (
     Number(a.simulation !== RUNS) - Number(b.simulation !== RUNS) ||
     Number(a.fundedAt === undefined) - Number(b.fundedAt === undefined) ||
-    b.firstSeen - a.firstSeen
+    a.firstSeen - b.firstSeen
   );
 }
 
