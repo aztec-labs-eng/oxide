@@ -10,7 +10,7 @@ locals {
     TEE_REGISTRAR_ECR_REPOSITORY = aws_ecr_repository.tee_service["registrar"].repository_url
     TEE_ROUTER_ECR_REPOSITORY    = aws_ecr_repository.tee_service["router"].repository_url
     L1_OBSERVER_ECR_REPOSITORY   = aws_ecr_repository.l1_observer.repository_url
-    PROBES_ECR_REPOSITORY        = aws_ecr_repository.probes.repository_url
+    PROBES_ECR_REPOSITORY        = aws_ecr_repository.shared_service["probes"].repository_url
     ALERTS_TOPIC_ARN             = aws_sns_topic.alerts.arn
   }
 }
