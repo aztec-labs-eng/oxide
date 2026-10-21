@@ -7,6 +7,7 @@ import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {Errors} from "@periphery/Errors.sol";
 
+// solhint-disable oxide/no-comments
 /**
  * @notice Routes SIPA funds to the correct token portal. With multi-token support, a SIPA commits to a table instead
  * of a portal, allowing the SIPA address to accept any token on that table's list. Each row on ForwardingTable maps to
@@ -21,6 +22,7 @@ import {Errors} from "@periphery/Errors.sol";
  * NOTE: The owner fully controls the beneficiary address and fee terms for new tokens that don't yet have a row
  * on the table. Anyone can deploy a table, but a SIPA can commit only to a table that the SIPAFactory approves.
  */
+// solhint-enable oxide/no-comments
 
 contract ForwardingTable is IForwardingTable, Ownable {
   struct Fees {
