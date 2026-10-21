@@ -9,11 +9,14 @@ import { parseUnitId } from '../lib/unit_id.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
 import { type DeploymentType, type Entry, entryUnit, hasChannel, upgradeEntry } from './compose_deployment.js';
 
-// Every public file is written here, and nothing else writes one. A deployment's category file lists it under a
-// `vX.Y.Z` label for the clients of that category; the environment file lists every deployment that has a channel,
-// under its deployment ID, for relayers. Nothing writes the environment's `current.json`. Schema 5 lists each
-// deployment's bridges; a schema 4 file is rewritten in the schema 5 shape, one bridge for each deployment.
-export type PublicRelease = Omit<Entry, 'warnings'> & { label: string };
+// Every public file is written here, and nothing else writes one. Category files label new deployments by version
+// and backfilled history by deployment ID. The environment file lists every deployment that has a channel by its
+// deployment ID, for relayers. Nothing writes the environment's `current.json`. Schema 5 lists each deployment's
+// bridges; a schema 4 file is rewritten in the schema 5 shape, one bridge for each deployment.
+export type PublicRelease = Omit<Entry, 'warnings'> & {
+  label: string;
+  legacySource?: { url: string; sha256: string };
+};
 export type PublicReleases = { schemaVersion: '5'; deployments: PublicRelease[] };
 export type ReleaseBump = 'minor' | 'patch';
 type PublicObject = { value: unknown; etag: string };
@@ -66,8 +69,14 @@ function storedSchema(document: Record<string, unknown>, what: string): void {
 // The environment file lists each deployment with its Portals, labelled by deployment ID. A bridge that stays in a
 // later deployment is listed under both. A deployment that drops a Portal it listed has moved, and is rejected.
 // Republishing a deployment replaces its entry.
-export function upsertEnvironmentRelease(value: unknown, entry: Entry): { releases: PublicReleases; release: PublicRelease } {
-  requireValue(hasChannel(entry), `${entry.deploymentId} has no channel; only deployments with one are listed for relayers`);
+export function upsertEnvironmentRelease(
+  value: unknown,
+  entry: Entry,
+): { releases: PublicReleases; release: PublicRelease } {
+  requireValue(
+    hasChannel(entry),
+    `${entry.deploymentId} has no channel; only deployments with one are listed for relayers`,
+  );
   const document = record(value, 'environment releases');
   storedSchema(document, 'environment releases');
   const deployments = document.deployments;
@@ -75,7 +84,10 @@ export function upsertEnvironmentRelease(value: unknown, entry: Entry): { releas
   const releases = deployments.map((item, index) => {
     const stored = upgradeEntry(record(item, `environment releases.deployments[${index}]`)) as unknown as PublicRelease;
     const id = parseUnitId('entry', stored.deploymentId);
-    requireValue(stored.label === id, `environment releases.deployments[${index}] is not labelled by its deployment ID`);
+    requireValue(
+      stored.label === id,
+      `environment releases.deployments[${index}] is not labelled by its deployment ID`,
+    );
     for (const portal of portalsOf(stored)) stringField(portal, `environment releases.deployments[${index}] Portal`);
     return withoutWarnings(stored);
   });
@@ -98,7 +110,9 @@ export function upsertRelease(
   requireValue(majorVersionPattern.test(majorVersion), 'major version must be a positive integer');
   requireValue(bump === 'minor' || bump === 'patch', 'release bump must be minor or patch');
   // Accept older arrays, unversioned objects and schema 4, then write the schema 5 envelope.
-  const document: Record<string, unknown> = Array.isArray(value) ? { deployments: value } : record(value, 'public releases');
+  const document: Record<string, unknown> = Array.isArray(value)
+    ? { deployments: value }
+    : record(value, 'public releases');
   storedSchema(document, 'public releases');
   const deployments = document.deployments;
   requireValue(Array.isArray(deployments), 'public releases.deployments must be an array');
@@ -110,6 +124,8 @@ export function upsertRelease(
     const id = parseUnitId('entry', stored.deploymentId);
     requireValue(!seenIds.has(id), `public releases has duplicate deployment ${id}`);
     seenIds.add(id);
+    // Historical entries use their ID and do not advance the release version. This also upgrades older backfills.
+    if (stored.legacySource !== undefined) return { ...withoutWarnings(stored), label: id };
     // The original vX label represents the first vX.0.0 release during migration.
     const label = stored.label === `v${majorVersion}` ? `v${majorVersion}.0.0` : stored.label;
     const parts = typeof label === 'string' ? releaseLabelPattern.exec(label) : null;
@@ -125,7 +141,7 @@ export function upsertRelease(
   const index = releases.findIndex(release => release.deploymentId === entry.deploymentId);
   // A backfilled release lists an earlier pipeline's Portals; a deployment with its ID would replace them.
   requireValue(
-    index === -1 || (releases[index] as Record<string, unknown>).legacySource === undefined,
+    index === -1 || releases[index]!.legacySource === undefined,
     `${entry.deploymentId} is a backfilled earlier release; give the deployment another ID`,
   );
   let label: string;
@@ -203,7 +219,11 @@ export function writePublic(
 export function publishDeploymentManifest(args: string[]): void {
   const [deploymentId, majorVersion, bucket, environment, ...extra] = args;
   requireValue(
-    deploymentId && majorVersion && bucket && environment && extra.length <= 2 &&
+    deploymentId &&
+      majorVersion &&
+      bucket &&
+      environment &&
+      extra.length <= 2 &&
       (extra.length === 0 || (extra[0] === '--bump' && extra.length === 2)),
     'usage: publish_deployment_manifest DEPLOYMENT_ID MAJOR_VERSION BUCKET ENVIRONMENT [--bump minor|patch]',
   );
@@ -237,8 +257,10 @@ export function publishDeploymentManifest(args: string[]): void {
     plan(`${prefix}/current.json`, 'current', () => release);
     // The environment file: every deployment with a channel, for relayers. It has no current marker.
     if (hasChannel(entry)) {
-      plan(`${publicEnvironmentPrefix(majorVersion, environment)}/releases.json`, 'environment releases', before =>
-        upsertEnvironmentRelease(before ?? { schemaVersion: '5', deployments: [] }, entry).releases,
+      plan(
+        `${publicEnvironmentPrefix(majorVersion, environment)}/releases.json`,
+        'environment releases',
+        before => upsertEnvironmentRelease(before ?? { schemaVersion: '5', deployments: [] }, entry).releases,
       );
     }
     for (const { key, name, before, value } of files) {
