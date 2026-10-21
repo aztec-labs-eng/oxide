@@ -1,17 +1,12 @@
 import { createLogger } from '@aztec-labs/foundation/log';
 
+import type { Attributes } from '@oxide/telemetry';
+
 const log = createLogger('oxide:l1-observer:checks');
 
 const SCAN_SHARE_OF_TIMEOUT = 0.5;
 
-export type CheckName =
-  | 'nodes'
-  | 'l2_tips'
-  | 'withdrawals'
-  | 'sipa_sweeps'
-  | 'tracked_operations'
-  | 'l2_fees'
-  | 'relayer_break_even';
+export type CheckName = NonNullable<(typeof Attributes.L1_OBSERVER_CHECK_NAME)['allowedValues']>[number];
 
 export interface LabelFailure {
   label: string;
