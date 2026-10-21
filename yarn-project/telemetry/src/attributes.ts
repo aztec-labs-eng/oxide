@@ -189,7 +189,7 @@ export const L1_OBSERVER_PORTAL = defineAttribute({
 
 export const L1_OBSERVER_CHECK_NAME = defineAttribute({
   name: 'oxide.l1_observer.check_name',
-  description: 'The L2 check of the L1 observer that a failure belongs to.',
+  description: 'The check of the L1 observer that a failure belongs to.',
   valueType: 'string',
   allowedValues: [
     'nodes',
