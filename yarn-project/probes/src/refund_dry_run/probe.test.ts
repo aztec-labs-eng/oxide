@@ -71,22 +71,20 @@ describe('refundDryRunProbe', () => {
     expect(calls).toContain('frozen_deposit.call');
   });
 
-  it('skips one case and checks the others', async () => {
+  it('fails a case that has no seed and checks the others', async () => {
     const calls: string[] = [];
-    const skipped: RefundCase = {
+    const unseeded: RefundCase = {
       ...refundCase('frozen_deposit', calls),
-      find: () => Promise.reject(new ProbeSkipped('no seed')),
+      find: () => Promise.reject(new Error('not seeded')),
     };
-    const steps: string[] = [];
     const probe = refundDryRunProbe(() =>
       Promise.resolve([
-        portal('a', true, [refundCase('frozen_notes', calls), skipped, refundCase('unprocessed_deposit', calls)]),
+        portal('a', true, [refundCase('frozen_notes', calls), unseeded, refundCase('unprocessed_deposit', calls)]),
       ]),
     );
-    await probe.run(recordingStep(steps));
+    await expect(probe.run(recordingStep([]))).rejects.toThrow('a frozen_deposit: Error: not seeded');
     expect(calls).not.toContain('frozen_deposit.build');
     expect(calls).toContain('unprocessed_deposit.call');
-    expect(steps).not.toContain('frozen_deposit.find');
   });
 
   it('fails when a frozen portal cannot be prepared', async () => {

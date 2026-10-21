@@ -29,7 +29,7 @@ import { buildPlainExecutorCall } from '@oxide/oxide-lib/plain_withdrawal_execut
 import { SSMClient } from '@aws-sdk/client-ssm';
 import { type Hex, type PublicClient, createPublicClient, http } from 'viem';
 
-import { ProbeSkipped, type StepFn } from '../runner.js';
+import type { StepFn } from '../runner.js';
 import {
   type ManifestPortal,
   type RefundDryRunConfig,
@@ -122,7 +122,7 @@ function portalRefunds(shared: Shared, entry: ManifestPortal): PortalRefunds {
   };
 }
 
-/** One seeded deposit refund. A seed that is missing or has another refund kind skips the case. */
+/** One seeded deposit refund. A seed that is missing or has another refund kind fails the case. */
 function depositCase(
   shared: Shared,
   args: {
@@ -140,7 +140,7 @@ function depositCase(
     async find() {
       const deposit = findDeposit(shared.config.account, entry.portal, kind);
       if (!deposit) {
-        throw new ProbeSkipped(`The probe account has no seeded ${kind} for portal ${entry.portal}`);
+        throw new Error('not seeded');
       }
       const { masterNullifierHidingSecretKey } = await deriveKeys(shared.account.secret);
       const candidate: DepositRefundCandidate = {
@@ -153,7 +153,7 @@ function depositCase(
       };
       const { kind: actual } = await classifyDepositRefund(ctx.portal, ctx.chain, candidate);
       if (actual !== kind) {
-        throw new ProbeSkipped(`The seeded ${kind} at leaf ${deposit.messageLeafIndex} is now ${actual}`);
+        throw new Error(`seed at leaf ${deposit.messageLeafIndex} reclassified as ${actual}`);
       }
       const refund = {
         executorCall,

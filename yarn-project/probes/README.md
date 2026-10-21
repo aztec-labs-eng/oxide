@@ -28,4 +28,4 @@ Seed the probe account on each portal of the label before the freeze, with `yarn
 4. Just before the freeze: `ops:seed-refund-probe probe unprocessed-deposit <amount> probe-account.json`.
 5. After each change to the file (a `pending` deposit is one that the script did not confirm; the probe ignores it): `aws secretsmanager put-secret-value --secret-id oxide/<env>/probes/refund-dry-run-account --secret-string file://probe-account.json`.
 
-A deposit kind that has no seed on a portal is a logged skip of that refund, not a failure.
+After the freeze, a deposit kind that has no seed on a frozen portal, or whose seed has another refund kind, fails the probe. The probe checks the other refunds before it fails.
