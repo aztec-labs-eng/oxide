@@ -30,7 +30,7 @@ variable "refund_label" {
   default     = "v5"
 }
 variable "claim_fpc_probes" {
-  description = "Settings of the ClaimFPC-sponsored probes. Null (the default) does not deploy them. app_label is the manifest app label that they use, and has no default: set it for each environment."
+  description = "Settings of the ClaimFPC-sponsored probes. Null (the default) does not deploy them. app_label is the manifest app label that they use. deploy_probes.sh reads it from claimFpcProbes in the environment profile."
   type = object({
     app_label = string
     # Fee-token base units that each self_sipa_deposit run bridges, above the sweep tip and the beneficiary fee.

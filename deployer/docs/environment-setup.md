@@ -52,6 +52,7 @@ environment's facts from this file.
   "ciAllowedRefs": ["refs/heads/main"],           // optional: refs CI may deploy from
   "allowUnprofitableRelayer": false,              // optional: test environments only
   "allowAccountsAdoption": false,                 // optional: an accounts seed may adopt existing contracts
+  "claimFpcProbes": { "app_label": "v6" },        // optional: deploys the ClaimFPC-sponsored probes (yarn-project/probes)
   "teeFleet": {                                   // optional: the fleets' host shape
     "instanceType": "m6i.xlarge",                 // default m6i.xlarge
     "hosts": 1,                                   // default 1
