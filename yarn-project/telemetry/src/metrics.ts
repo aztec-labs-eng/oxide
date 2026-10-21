@@ -7,6 +7,8 @@ import {
   L1_OBSERVER_OPERATION_KIND,
   L1_OBSERVER_PORTAL,
   L1_OBSERVER_TOKEN_SYMBOL,
+  PROBE_NAME,
+  PROBE_STEP_NAME,
   RELAYER_DEFER_REASON,
   RELAYER_OPERATION_KIND,
   RELAYER_OUTCOME,
@@ -935,6 +937,37 @@ export const L1_OBSERVER_CHECK_FAILED = defineMetric({
   optionalAttributes: [],
 });
 
+export const PROBE_SUCCESS = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.probe.success',
+  description: 'Result of the last probe run: 1 when it passed or skipped, 0 when it failed.',
+  unit: '1',
+  valueType: 'int',
+  requiredAttributes: [PROBE_NAME] as const,
+  optionalAttributes: [],
+});
+
+export const PROBE_STEP_DURATION = defineMetric({
+  kind: 'histogram',
+  name: 'oxide.probe.step.duration',
+  description: 'Duration of one successful probe step.',
+  unit: 's',
+  valueType: 'double',
+  requiredAttributes: [PROBE_NAME, PROBE_STEP_NAME] as const,
+  optionalAttributes: [],
+  histogramBoundaries: [0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600, 1200],
+});
+
+export const PROBE_LAST_RUN = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.probe.last_run',
+  description: 'Unix time, in seconds, at which the last probe run ended.',
+  unit: 's',
+  valueType: 'double',
+  requiredAttributes: [PROBE_NAME] as const,
+  optionalAttributes: [],
+});
+
 export const TELEMETRY_E2E_VERIFICATION = defineMetric({
   kind: 'gauge',
   name: 'oxide.telemetry.e2e_verification',
@@ -1033,6 +1066,9 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_L2_MIN_FEE_PER_MANA,
   L1_OBSERVER_CLAIM_FPC_FEE_HEADROOM,
   L1_OBSERVER_CHECK_FAILED,
+  PROBE_SUCCESS,
+  PROBE_STEP_DURATION,
+  PROBE_LAST_RUN,
   TELEMETRY_E2E_VERIFICATION,
 ] as const;
 
