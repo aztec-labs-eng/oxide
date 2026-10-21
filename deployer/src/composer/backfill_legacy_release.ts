@@ -48,16 +48,14 @@ function same(a: unknown, b: unknown): boolean {
 
 export type LegacySource = { url: string; sha256: string; document: unknown };
 
-// The app deployment that lists the chosen entries of an earlier schema 4 manifest, labelled vMAJOR.0.0.
+// The app deployment that lists the chosen entries of an earlier schema 4 manifest, labelled by its deployment ID.
 export function legacyRelease(
   source: LegacySource,
   labels: string[],
   deploymentId: string,
-  majorVersion: string,
   chainId: number,
 ): PublicRelease {
   parseUnitId('entry', deploymentId);
-  requireValue(/^[1-9][0-9]*$/.test(majorVersion), 'major version must be a positive integer');
   requireValue(labels.length > 0 && new Set(labels).size === labels.length, 'give each earlier label once');
   const document = record(source.document, 'earlier manifest');
   requireValue(document.schemaVersion === '4', 'the earlier manifest must use schema version 4');
@@ -78,7 +76,9 @@ export function legacyRelease(
   const portals = entries.map(entry => String(entry.portal).toLowerCase());
   requireValue(new Set(portals).size === portals.length, 'two earlier entries name the same Portal');
 
-  const kept = entries.map(entry => Object.fromEntries(Object.entries(entry).filter(([name]) => !listingFields.includes(name))));
+  const kept = entries.map(entry =>
+    Object.fromEntries(Object.entries(entry).filter(([name]) => !listingFields.includes(name))),
+  );
   const shared: Json = Object.fromEntries(
     Object.entries(kept[0]!).filter(([name, value]) => kept.every(entry => name in entry && same(entry[name], value))),
   );
@@ -90,14 +90,14 @@ export function legacyRelease(
     ...shared,
     deploymentId,
     deploymentType: 'oxide-app',
-    label: `v${majorVersion}.0.0`,
+    label: deploymentId,
     legacySource: { url: source.url, sha256: source.sha256 },
     bridges,
   } as unknown as PublicRelease;
 }
 
 // The release list with the backfilled deployment as its first release. The list must not have any release yet, so
-// the backfill is the earliest version and every later deployment of this pipeline gets a higher label.
+// the history is present before the first versioned deployment of this pipeline.
 export function backfillReleases(existing: unknown, release: PublicRelease): PublicReleases {
   if (existing !== undefined) {
     const document = Array.isArray(existing) ? { deployments: existing } : record(existing, 'public releases');
@@ -138,13 +138,13 @@ export async function backfillLegacyRelease(args: string[]): Promise<void> {
   requireValue(majorVersion && bucket && environment && source && labels.length > 0, usage);
   const site = deployEnvironment();
   requireValue(environment === site.name, 'release environment differs from TARGET_ENVIRONMENT');
+  const key = `${publicReleasePrefix(majorVersion, environment, 'oxide-app')}/releases.json`;
   // A deployment of this pipeline with the same ID would replace the backfill when it is published.
   requireValue(
     readCurrent(s3Store(bucket, environment), entryUnit, deploymentId) === undefined,
     `${deploymentId} is a deployment of this pipeline; give the backfill another --deployment-id`,
   );
-  const release = legacyRelease(await readSource(source), labels, deploymentId, majorVersion, environmentChain(environment).chainId);
-  const key = `${publicReleasePrefix(majorVersion, environment, 'oxide-app')}/releases.json`;
+  const release = legacyRelease(await readSource(source), labels, deploymentId, environmentChain(environment).chainId);
   const temporary = mkdtempSync(path.join(os.tmpdir(), 'oxide-legacy-release-'));
   try {
     const before = readPublic(bucket, key, site.region, path.join(temporary, 'before'));

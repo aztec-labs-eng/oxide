@@ -97,6 +97,7 @@ jobs:
       bridges: ${{ steps.request.outputs.bridges }}
       bridge_pairs: ${{ steps.request.outputs.bridge_pairs }}
       features: ${{ steps.request.outputs.features }}
+      major_version: ${{ steps.request.outputs.major_version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -229,6 +230,7 @@ jobs:
           [[ $PUBLICATION == plan || $PUBLICATION == entry || $PUBLICATION == manifest ]]
           [[ $MAJOR_VERSION =~ ^[1-9][0-9]*$ ]]
           [[ $VERSION_BUMP == patch || $VERSION_BUMP == minor ]]
+          echo "major_version=$MAJOR_VERSION" >> "$GITHUB_OUTPUT"
           {
             echo "Source: $GITHUB_SHA"
             echo "Deployment: $DEPLOYMENT_ID ($DEPLOYMENT_TYPE); shared tag: $UNIT_TAG"
@@ -236,6 +238,7 @@ jobs:
             echo "Bridges: ${bridge_ids[*]}"
             echo "Channel: $([[ $DEPLOYMENT_TYPE == oxide-app || $CHANNEL_REQUESTED == true ]] && echo enabled || echo disabled)"
             echo "Features: ${feature_ids[*]:-none}"
+            echo "Major version: $MAJOR_VERSION"
           } >> "$GITHUB_STEP_SUMMARY"
 
   registrar_image:
@@ -685,12 +688,12 @@ jobs:
   manifest_publish:
     name: Publish deployment manifest
     if: ${{ !cancelled() && inputs.publication == 'manifest' && needs.compose_publish.result == 'success' }}
-    needs: compose_publish
+    needs: [preflight, compose_publish]
     uses: ./.github/workflows/deployment-manifest-publish.yml
     with:
       environment: ${{ inputs.environment }}
       deployment_id: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
-      major_version: ${{ vars.OXIDE_MAJOR_VERSION || '1' }}
+      major_version: ${{ needs.preflight.outputs.major_version }}
       version_bump: ${{ inputs.version_bump }}
 
   report:
