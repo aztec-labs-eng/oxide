@@ -91,6 +91,27 @@ resource "check" "skyWithdrawalExecutorState" {
   DAI_USDS = externals.skyDaiUsds.address
 }
 
+# Plain refunds preserve sUSDS. The Sky withdrawal executor above converts shares into DAI.
+
+resource "contract" "skyPlainWithdrawalExecutor" {
+  artifact = "../../../dist/l1_contracts/artifacts/PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json"
+  source = "src/periphery/PlainWithdrawalExecutor.sol"
+  name = "PlainWithdrawalExecutor"
+  salt = derive
+  code_hash = var.skyPlainWithdrawalExecutorCodeHash
+  creation_proof_mode = "pinned_runtime"
+  created_code = [{ getter = "SUBSIDY", create_nonce = 1, code_hash = var.skyPlainWithdrawalExecutorSubsidyCodeHash }]
+  args = [externals.sUsdsPortal.address, 0, var.owner, var.owner, externals.withdrawalPriceFeed.address]
+  after = [externals.sUsdsPortal, externals.withdrawalPriceFeed]
+}
+
+resource "check" "skyPlainWithdrawalExecutorState" {
+  target = contracts.skyPlainWithdrawalExecutor
+  PORTAL = externals.sUsdsPortal.address
+  ASSET = externals.skySUsds.address
+  FEE = 0
+}
+
 # Escrow factory: its constructor creates the SkyEscrow implementation with its first CREATE.
 
 resource "contract" "skyEscrowFactory" {

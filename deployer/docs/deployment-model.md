@@ -63,7 +63,7 @@ A feature binds each bridge by identity: any revision of the bridge serves. A de
   "fea-sky-v5": {
     "project": "sky",
     "bridges": { "sUsds": "brg-susds-v5" },
-    "contracts": { "skyWithdrawalExecutor": "0x…", "skyEscrowFactory": "0x…" }
+    "contracts": { "skyWithdrawalExecutor": "0x…", "skyPlainWithdrawalExecutor": "0x…", "skyEscrowFactory": "0x…" }
   }
 }
 ```
@@ -198,3 +198,5 @@ Relayers are deployed with `.github/workflows/relayer-deploy.yml`, at least one 
 - [Changing a deployment](changing-a-deployment.md): what a change to one unit
   does to the others.
 - [Catalog](reference/catalog.md): where records live.
+
+The Sky feature deploys two withdrawal executors. `skyWithdrawalExecutor` converts sUSDS to DAI for unstaking. `skyPlainWithdrawalExecutor` preserves sUSDS for refunds and migrations. Its protocol fee is zero. Its constructor creates a separate subsidy that pays in sUSDS.

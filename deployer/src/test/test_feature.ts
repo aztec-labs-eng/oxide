@@ -75,6 +75,8 @@ test('pin variables follow the contract ID and the getter of each created contra
 test('the Sky project declares the pin variables of its pinned contracts', () => {
   const declared = declaredVariables(featureProjectDirectory('sky'));
   for (const name of [
+    'skyPlainWithdrawalExecutorCodeHash',
+    'skyPlainWithdrawalExecutorSubsidyCodeHash',
     'skyWithdrawalExecutorCodeHash',
     'skyWithdrawalExecutorSubsidyCodeHash',
     'skyEscrowFactoryCodeHash',
@@ -357,7 +359,7 @@ test('the request takes features by ID', () => {
 });
 
 const bridgeArtifacts = ['PlainWithdrawalExecutor', 'PlainWithdrawalSubsidy', 'FPCFunderTestnet'];
-const skyArtifacts = ['SkyWithdrawalExecutor', 'SkyEscrowFactory', 'SkyEscrow', 'PlainWithdrawalSubsidy'];
+const skyArtifacts = ['PlainWithdrawalExecutor', 'SkyWithdrawalExecutor', 'SkyEscrowFactory', 'SkyEscrow', 'PlainWithdrawalSubsidy'];
 const built = (names: string[]) =>
   names.every(name => existsSync(path.join(root, `dist/l1_contracts/artifacts/${name}.sol/${name}.json`)));
 const anvilMissing = () => Boolean(spawnSync('anvil', ['--version']).error);
@@ -444,7 +446,7 @@ test('feature pins of the Sky project come from a local deployment of its contra
       run('cast', ['rpc', 'anvil_setCode', target, code, '--rpc-url', rpc]);
   };
   const first = await computeFeaturePins(spec, undefined, prepare);
-  assert.deepEqual(Object.keys(first).sort(), ['skyEscrowFactory', 'skyWithdrawalExecutor']);
+  assert.deepEqual(Object.keys(first).sort(), ['skyEscrowFactory', 'skyPlainWithdrawalExecutor', 'skyWithdrawalExecutor']);
   const resolver = new SpecResolver(spec);
   for (const [id, pin] of Object.entries(first)) {
     assert.equal(pin.address, resolver.address(id));
@@ -452,6 +454,7 @@ test('feature pins of the Sky project come from a local deployment of its contra
     assert.equal(pin.created.length, 1);
     assert.notEqual(pin.codeHash, pin.created[0]!.codeHash);
   }
+  assert.equal(first.skyPlainWithdrawalExecutor!.created[0]!.getter, 'SUBSIDY');
   assert.equal(first.skyWithdrawalExecutor!.created[0]!.getter, 'SUBSIDY');
   assert.equal(first.skyEscrowFactory!.created[0]!.getter, 'IMPLEMENTATION');
   // The pins depend only on the build and the inputs.

@@ -324,6 +324,30 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     assertEq(dai.balanceOf(address(skyExecutor)), 0);
   }
 
+  function test_GivenAFrozenSUsdsPortal_WhenARefundUsesThePlainExecutor_ThenItPreservesShares() external {
+    PlainWithdrawalExecutor sharesExecutor =
+      new PlainWithdrawalExecutor(address(sUsdsPortal), 0, OWNER, OWNER, ethUsdFeed);
+    sUsds.setPricePerShare(1.25e18);
+    _fundSUsdsPortal(10e18);
+    _freezePortal(sUsdsPortal);
+    frozenNotesRefundVerifier.setAcceptAll(true);
+    IOxidePortal.RefundFrozenNotesArgs memory args =
+      _frozenNotesRefundArgs(sUsdsPortal, address(sharesExecutor), 10e18, abi.encode(RECIPIENT, 1e18));
+    args.relayerPayload = abi.encodePacked(RELAYER);
+    converter.setBroken(true);
+
+    vm.prank(RELAYER);
+    sUsdsPortal.refundFrozenNotes(args);
+
+    assertEq(address(sharesExecutor.ASSET()), address(sUsds));
+    assertEq(address(sharesExecutor.SUBSIDY().TOKEN()), address(sUsds));
+    assertEq(sUsds.balanceOf(RECIPIENT), 9e18);
+    assertEq(sUsds.balanceOf(RELAYER), 1e18);
+    assertEq(sUsds.balanceOf(address(sharesExecutor)), 0);
+    assertEq(dai.balanceOf(RECIPIENT), 0);
+    assertEq(dai.balanceOf(RELAYER), 0);
+  }
+
   function test_GivenAFrozenSUsdsPortal_WhenTheRecipientSettlesAPreFreezeWithdrawalInShares_ThenItGetsTheShares()
     external
   {

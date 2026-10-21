@@ -99,3 +99,13 @@ variable "skyEscrowFactoryImplementationCodeHash" {
   type = bytes32
   default = "0x0000000000000000000000000000000000000000000000000000000000000000"
 }
+
+variable "skyPlainWithdrawalExecutorCodeHash" {
+  type = bytes32
+  default = "0x0000000000000000000000000000000000000000000000000000000000000000"
+}
+
+variable "skyPlainWithdrawalExecutorSubsidyCodeHash" {
+  type = bytes32
+  default = "0x0000000000000000000000000000000000000000000000000000000000000000"
+}
