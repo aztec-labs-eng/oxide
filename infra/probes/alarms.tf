@@ -7,7 +7,7 @@ locals {
   } }
 }
 
-# A run that fails keeps the alarm active until a later run passes or skips.
+# A run that fails keeps the alarm active until a later run passes. A skip records no result.
 resource "aws_cloudwatch_metric_alarm" "probe_failed" {
   for_each          = local.probes
   alarm_name        = "oxide-probe-failed-${var.deployment_env}-${each.key}"
@@ -27,13 +27,13 @@ resource "aws_cloudwatch_metric_alarm" "probe_failed" {
   ok_actions    = local.alarm_actions
 }
 
-# Only missing data breaches: a task that cannot start, a crash, and a broken metrics path all stop the result.
+# Only missing data breaches: a task that cannot start, a crash, and a broken metrics path all stop the last run time.
 resource "aws_cloudwatch_metric_alarm" "probe_missing" {
   for_each          = local.probes
   alarm_name        = "oxide-probe-missing-${var.deployment_env}-${each.key}"
-  alarm_description = "The ${each.key} probe has not reported a result for ${each.value.missing_hours} hours. First check the stopped tasks of the ECS cluster ${local.name}, then the probe log group /oxide/probes/${var.deployment_env}."
+  alarm_description = "The ${each.key} probe has not reported a run for ${each.value.missing_hours} hours. First check the stopped tasks of the ECS cluster ${local.name}, then the probe log group /oxide/probes/${var.deployment_env}."
   namespace         = "Oxide"
-  metric_name       = "oxide.probe.success"
+  metric_name       = "oxide.probe.last_run"
   dimensions        = local.probe_dimensions[each.key]
 
   statistic           = "SampleCount"

@@ -12,7 +12,7 @@ export interface Probe {
   run(step: StepFn): Promise<void>;
 }
 
-/** A probe throws this when it has nothing to check yet. The run then counts as a pass. */
+/** A probe throws this when it has nothing to check yet. The run then records no success value. */
 export class ProbeSkipped extends Error {}
 
 export type ProbeOutcome = 'passed' | 'skipped' | 'failed';
@@ -24,7 +24,10 @@ export interface RunOptions {
   log?: Logger;
 }
 
-/** Runs `probe` once and records `oxide.probe.success`, `oxide.probe.last_run` and the step durations. */
+/**
+ * Runs `probe` once. It records `oxide.probe.last_run` and the step durations on each run, and `oxide.probe.success`
+ * only when the run passed or failed.
+ */
 export async function runProbe(probe: Probe, options: RunOptions): Promise<ProbeOutcome> {
   const now = options.now ?? Date.now;
   const log = options.log ?? createLogger(`oxide:probes:${probe.name}`);
@@ -48,7 +51,9 @@ export async function runProbe(probe: Probe, options: RunOptions): Promise<Probe
     outcome = err instanceof ProbeSkipped ? 'skipped' : 'failed';
     log[outcome === 'skipped' ? 'info' : 'error'](`Probe ${outcome}: ${String(err)}`);
   }
-  options.meter.createGauge(Metrics.PROBE_SUCCESS).record(outcome === 'failed' ? 0 : 1, probeAttributes);
+  if (outcome !== 'skipped') {
+    options.meter.createGauge(Metrics.PROBE_SUCCESS).record(outcome === 'passed' ? 1 : 0, probeAttributes);
+  }
   options.meter.createGauge(Metrics.PROBE_LAST_RUN).record(now() / 1000, probeAttributes);
   log.info(`Probe ${probe.name} ${outcome}`);
   return outcome;

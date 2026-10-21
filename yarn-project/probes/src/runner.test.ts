@@ -59,10 +59,11 @@ describe('runProbe', () => {
     expect(values('oxide.probe.last_run')).toHaveLength(1);
   });
 
-  it('records 1 for a skip', async () => {
+  it('records only the last run for a skip', async () => {
     const { outcome, values } = await run(probe(() => Promise.reject(new ProbeSkipped('portal not frozen'))));
     expect(outcome).toBe('skipped');
-    expect(values('oxide.probe.success')[0].value).toBe(1);
+    expect(values('oxide.probe.success')).toEqual([]);
+    expect(values('oxide.probe.last_run')).toHaveLength(1);
   });
 
   it('fails a probe that does not finish in time', async () => {

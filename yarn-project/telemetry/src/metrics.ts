@@ -940,7 +940,7 @@ export const L1_OBSERVER_CHECK_FAILED = defineMetric({
 export const PROBE_SUCCESS = defineMetric({
   kind: 'gauge',
   name: 'oxide.probe.success',
-  description: 'Result of the last probe run: 1 when it passed or skipped, 0 when it failed.',
+  description: 'Result of the last probe run that did not skip: 1 when it passed, 0 when it failed.',
   unit: '1',
   valueType: 'int',
   requiredAttributes: [PROBE_NAME] as const,
@@ -961,7 +961,7 @@ export const PROBE_STEP_DURATION = defineMetric({
 export const PROBE_LAST_RUN = defineMetric({
   kind: 'gauge',
   name: 'oxide.probe.last_run',
-  description: 'Unix time, in seconds, at which the last probe run ended.',
+  description: 'Unix time, in seconds, at which the last probe run ended, also when it skipped.',
   unit: 's',
   valueType: 'double',
   requiredAttributes: [PROBE_NAME] as const,
