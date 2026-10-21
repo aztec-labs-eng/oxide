@@ -7,14 +7,14 @@
 # ---------- Stage 0: noir-execute ----------
 # The witness solver, from the noir release that yarn-project/resolver-proof/scripts/install-noir-execute.sh pins.
 # Without it the gateway falls back to the wasm solver noir_js bundles.
-FROM --platform=linux/amd64 node:24-trixie-slim@sha256:366fdef91728b1b7fa18c84fba63b6e79ed77b7e10cc206878e9705da4d7b169 AS noir-execute
+FROM --platform=linux/amd64 node:24-trixie-slim@sha256:1375326a10579cc1fd089d5da149ad29ae76dc3ccee6c0b0746d3de09dc5d0a1 AS noir-execute
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 COPY --chmod=0755 yarn-project/resolver-proof/scripts/install-noir-execute.sh /install-noir-execute.sh
 RUN bash /install-noir-execute.sh /usr/local/bin/noir-execute
 
 # ---------- Stage 1: builder ----------
-FROM --platform=linux/amd64 node:24-trixie-slim@sha256:366fdef91728b1b7fa18c84fba63b6e79ed77b7e10cc206878e9705da4d7b169 AS builder
+FROM --platform=linux/amd64 node:24-trixie-slim@sha256:1375326a10579cc1fd089d5da149ad29ae76dc3ccee6c0b0746d3de09dc5d0a1 AS builder
 WORKDIR /repo
 
 ARG SOURCE_DATE_EPOCH=0
@@ -65,7 +65,7 @@ RUN cd yarn-project && \
     yarn workspaces focus @oxide/resolver-service --production
 
 # ---------- Stage 2: runtime ----------
-FROM --platform=linux/amd64 node:24-trixie-slim@sha256:366fdef91728b1b7fa18c84fba63b6e79ed77b7e10cc206878e9705da4d7b169 AS runtime
+FROM --platform=linux/amd64 node:24-trixie-slim@sha256:1375326a10579cc1fd089d5da149ad29ae76dc3ccee6c0b0746d3de09dc5d0a1 AS runtime
 WORKDIR /repo/yarn-project
 
 ENV LANG=C.UTF-8 \

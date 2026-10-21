@@ -1,4 +1,4 @@
-FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS builder
+FROM node:24-slim@sha256:8cabefbd444809cf0e319b5831c65da1ea202200ca552a5e75fd7938a6f86658 AS builder
 WORKDIR /repo
 
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ git ca-certificates cmake autoconf automake libtool unzip curl && rm -rf /var/lib/apt/lists/*
@@ -38,7 +38,7 @@ RUN cd yarn-project && yarn install --immutable && yarn workspace @oxide/telemet
 
 RUN mkdir -p /ric && cd /ric && npm install --no-save aws-lambda-ric@3
 
-FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS runtime
+FROM node:24-slim@sha256:8cabefbd444809cf0e319b5831c65da1ea202200ca552a5e75fd7938a6f86658 AS runtime
 WORKDIR /repo/yarn-project
 
 ENV LANG=C.UTF-8 \
