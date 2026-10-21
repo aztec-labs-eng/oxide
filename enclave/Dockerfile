@@ -39,8 +39,8 @@ RUN cargo build --release --target x86_64-unknown-linux-musl --locked
 # Base image pinned by manifest-list digest so a Hub re-tag of `node:24-slim` can't
 # silently re-flow the build. To rotate: pull `node:24-slim`, take the top-level
 # `Digest:` line, paste below, and run the release build twice to compare the
-# Docker image ID and PCR measurements. Last rotated 2026-05-19.
-FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS builder
+# Docker image ID and PCR measurements. Last rotated 2026-10-21.
+FROM node:24-slim@sha256:8cabefbd444809cf0e319b5831c65da1ea202200ca552a5e75fd7938a6f86658 AS builder
 WORKDIR /repo
 COPY enclave/debian.sources /etc/apt/sources.list.d/debian.sources
 
@@ -106,7 +106,7 @@ RUN cd yarn-project && \
     yarn workspaces focus @oxide/oxide-lib-tee @oxide/tee-enclave --production
 
 # ---------- Stage 3: runtime ----------
-FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS runtime
+FROM node:24-slim@sha256:8cabefbd444809cf0e319b5831c65da1ea202200ca552a5e75fd7938a6f86658 AS runtime
 WORKDIR /app
 COPY enclave/debian.sources /etc/apt/sources.list.d/debian.sources
 
