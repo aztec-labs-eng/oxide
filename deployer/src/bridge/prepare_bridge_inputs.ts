@@ -4,7 +4,6 @@ import path from 'node:path';
 import { readCurrentBridgeFactory } from '../bridge_factory/bridge_factory_receipt.js';
 import {
   address,
-  bytes32,
   output,
   parseJson,
   requireIgnoredOutput,
@@ -17,7 +16,7 @@ import { l1Rpc, registryL2 } from '../lib/l2.js';
 import { bucketPattern } from '../lib/release_schema.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import { s3Store } from '../lib/unit_record.js';
-import { claimFpcPasswordHash, claimFpcSalt, deriveClaimFpcAddress } from './derive_claim_fpc_address.js';
+import { deriveClaimFpcAddress } from './derive_claim_fpc_address.js';
 import { deploymentSeedSha256, parseSeedDocument, seedFile } from './parse_bridge_seed.js';
 import type { BridgeWithdrawalExecutorInputs, FpcFunderInputs } from './withdrawal_executor_pins.js';
 
@@ -79,14 +78,8 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
   );
   const portal = predictPortalAddress(factory.portalFactory, seed.underlyingAddress, seed);
   const owner = stringField(process.env.PORTAL_OWNER, 'PORTAL_OWNER', address);
-  const claimFpcClassId = stringField(process.env.BRIDGE_CLAIM_FPC_CLASS_ID, 'BRIDGE_CLAIM_FPC_CLASS_ID', bytes32);
-  const passwordHash = await claimFpcPasswordHash(process.env.BRIDGE_CLAIM_FPC_PASSWORD ?? '');
-  const claimFpcSaltValue = claimFpcSalt(environment, bridgeId);
-  const fpcBeneficiary = await deriveClaimFpcAddress({
-    classId: claimFpcClassId,
-    passwordHash,
-    salt: claimFpcSaltValue,
-  });
+  const { claimFpc } = document;
+  const fpcBeneficiary = await deriveClaimFpcAddress(claimFpc);
 
   const fields: [string, unknown][] = [
     ['mixer', mixer],
@@ -182,8 +175,9 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
       seedSha256,
       varFile: destination,
       fpcBeneficiary,
-      claimFpcClassId,
-      claimFpcSalt: claimFpcSaltValue,
+      claimFpcClassId: claimFpc.classId,
+      claimFpcSalt: claimFpc.salt,
+      claimFpcPasswordHash: claimFpc.passwordHash,
       tokenName: document.token.name,
       tokenSymbol: document.token.symbol,
       tokenDecimals: document.token.decimals,

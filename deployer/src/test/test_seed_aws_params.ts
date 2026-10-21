@@ -69,7 +69,6 @@ test('greenfield seeder writes public vars only to SSM and a unit JSON credentia
       L1_DEPLOYERS: '0x1111111111111111111111111111111111111111',
       AZTEC_NODE_URL: 'https://node.invalid',
       PORTAL_OWNER: '0x2222222222222222222222222222222222222222',
-      BRIDGE_CLAIM_FPC_CLASS_ID: '0x123',
       BRIDGE_MAX_SPEND_WEI: '100',
       NAME_MAX_SPEND_WEI: '200',
       RESOLVER_SDN_URL: 'https://sdn.invalid',

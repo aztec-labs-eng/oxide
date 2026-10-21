@@ -123,3 +123,31 @@ test('a bridge seed carries no withdrawal executor of its own', () => {
     /bridge seed has fields it must not carry: withdrawalExecutor/,
   );
 });
+
+test('a bridge seed names its ClaimFPC outside the deployment identity', () => {
+  const source = JSON.parse(
+    readFileSync(path.join(root, 'environments/deployments/seeds/dev/bridges/example.json'), 'utf8'),
+  );
+  const original = parseSeedDocument(source);
+  const salt = `0x${'1'.repeat(64)}`;
+  const moved = parseSeedDocument({ ...source, claimFpc: { ...source.claimFpc, salt } });
+  assert.equal(moved.claimFpc.salt, salt);
+  assert.equal(deploymentSeedSha256(moved), deploymentSeedSha256(original));
+
+  const { claimFpc: _claimFpc, ...unnamed } = source;
+  assert.throws(() => parseSeedDocument(unnamed), /must contain deployment, policies, token, and claimFpc/);
+  assert.throws(
+    () => parseSeedDocument({ ...source, claimFpc: { ...source.claimFpc, password: 'secret' } }),
+    /claimFpc must contain only classId, salt, and passwordHash/,
+  );
+  for (const field of ['classId', 'salt', 'passwordHash']) {
+    assert.throws(
+      () => parseSeedDocument({ ...source, claimFpc: { ...source.claimFpc, [field]: `PENDING_${field}` } }),
+      new RegExp(`invalid claimFpc.${field}`),
+    );
+  }
+  assert.throws(
+    () => parseSeedDocument({ ...source, claimFpc: { ...source.claimFpc, classId: `0x${'0'.repeat(64)}` } }),
+    /claimFpc.classId must be nonzero/,
+  );
+});

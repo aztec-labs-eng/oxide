@@ -18,6 +18,7 @@ unchanged     reused as it is
 | Resolver code | - | Operator, deployment | Smoke test |
 | Bridge pricing policy | - | None; values change on chain | - |
 | Bridge periphery contract | - | Bridge, deployment | Smoke test |
+| ClaimFPC of a bridge | - | Bridge, deployment. An app: also forwarding table, name-core, operator | Deploy the ClaimFPC, smoke test |
 | Name-core fees or contracts | - | Name-core, operator, deployment | Smoke test |
 | Beneficiary or a new intent | - | Forwarding table, name-core, operator, deployment | Smoke test |
 | Fees of a listed intent | Forwarding table, deployment | Name-core, operator | New deposit addresses, smoke test |
@@ -91,6 +92,29 @@ unchanged: [fleet, channel, accounts, name-core, operator]
 ```
 
 Rerun Deploy Oxide with the same tag. The bridge stage deploys the new contract and keeps the Portal. A plan that would replace the Portal or any contract that the Portal binds is refused; that change needs a new bridge, or a new bridge factory for new Portal code.
+
+## ClaimFPC of a bridge
+
+A new ClaimFPC class, salt or password for the FPC funder of a bridge.
+
+```jsonc
+// environments/deployments/seeds/<environment>/bridges/brg-<tag>.json
+"claimFpc": {
+  "classId": "0x…",
+  "salt": "0x…",        // a new salt gives a new ClaimFPC address
+  "passwordHash": "0x…"
+}
+```
+
+```yaml
+new record: [bridge, deployment]
+new record for an app: [forwarding table, name-core, operator]
+unchanged: [fleet, channel, accounts]
+```
+
+Rerun Deploy Oxide with the same tag. The bridge stage deploys a new FPC funder for the new ClaimFPC address, and a new withdrawal executor that pays it. The Portal stays. In an app, the forwarding table follows the new bridge revision, and name-core adds the new funder of the fee token's bridge as a registration beneficiary. The earlier funder stays a registration beneficiary, and it keeps the tokens that it holds.
+
+Give the address from `derive_claim_fpc_address` to the wallet team, so that they deploy the ClaimFPC there.
 
 ## Name-core fees or contracts
 

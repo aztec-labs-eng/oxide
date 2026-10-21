@@ -80,7 +80,7 @@ jobs:
       - name: Prepare bridge inputs
         run: |
           source deployer/bash/shared/load_deploy_env.sh BRIDGE_RELEASE_BUCKET=RELEASE_BUCKET \
-            PORTAL_OWNER BRIDGE_CLAIM_FPC_CLASS_ID BRIDGE_CLAIM_FPC_PASSWORD L1_RPC_URL
+            PORTAL_OWNER L1_RPC_URL
           bash deployer/bash/bridge/prepare_bridge_deployment.sh
 
       - name: Select the seed's L2
