@@ -318,7 +318,7 @@ resource "aws_cloudwatch_metric_alarm" "sipa_sweeps_unswept" {
 
 resource "aws_cloudwatch_metric_alarm" "swap_escrows_unexecuted" {
   alarm_name        = "oxide-l1-observer-swap-escrows-unexecuted-${var.deployment_env_name}"
-  alarm_description = "A swap or bridge escrow holds more than its relayer tip for longer than OXIDE_L1_OBSERVER_SWAP_ESCROW_STUCK_AFTER_SECONDS (30 minutes by default), its deployAndExecute runs in a simulation, and the tip covers the gas cost at current L1 fees, but no relayer runs it. When the price feed of the label is not available, the observer counts the escrow without the tip check. First check the relayers that serve the label: whether they are up, whether they see the broadcast, and their L1 operation outcomes. If the fisherman defers swap or bridge operations for gas_price_above_max or unprofitable, the cause is L1 gas. The observer log names the escrow of every row it drops after the TTL."
+  alarm_description = "A swap or bridge escrow holds more than its relayer tip for longer than OXIDE_L1_OBSERVER_SWAP_ESCROW_STUCK_AFTER_SECONDS (30 minutes by default), its deployAndExecute runs in a simulation, and the tip covers the gas cost at current L1 fees, but no relayer runs it. When the price feed of the label is not available, the observer counts each escrow with a nonzero tip. Check that the relayers of the label are up and see the broadcast, and whether the fisherman defers the operation for L1 gas."
 
   comparison_operator = "GreaterThanThreshold"
   threshold           = 0
