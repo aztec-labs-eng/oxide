@@ -2,7 +2,7 @@ import { createLogger } from '@aztec-labs/foundation/log';
 
 import { initTelemetry } from '@oxide/telemetry';
 
-import { readAppConfig } from './app_config.js';
+import { claimFpcNotConfigured } from './claim_fpc.js';
 import { main } from './cli.js';
 import { readConfig } from './refund_dry_run/config.js';
 import { refundDryRunProbe } from './refund_dry_run/probe.js';
@@ -20,22 +20,8 @@ const probes = new Map([
         return loadPortals(readConfig(process.env));
       }),
   ],
-  [
-    'self_sipa_deposit' as const,
-    () =>
-      selfSipaDepositProbe(async () => {
-        const { loadSelfSipa, readSelfSipaConfig } = await import('./self_sipa_deposit/live.js');
-        return loadSelfSipa(readSelfSipaConfig(process.env));
-      }),
-  ],
-  [
-    'sponsored_tx' as const,
-    () =>
-      sponsoredTxProbe(async () => {
-        const { loadSponsoredTx } = await import('./sponsored_tx/live.js');
-        return loadSponsoredTx(readAppConfig(process.env));
-      }),
-  ],
+  ['self_sipa_deposit' as const, () => selfSipaDepositProbe(claimFpcNotConfigured)],
+  ['sponsored_tx' as const, () => sponsoredTxProbe(claimFpcNotConfigured)],
 ]);
 
 void runAndExit(

@@ -39,6 +39,22 @@ export function readAppConfig(env: NodeJS.ProcessEnv): AppConfig {
   };
 }
 
+/** The self_sipa_deposit config: the app config, the L1 funder key, and the amounts and timeout of a run. */
+export interface SelfSipaConfig extends AppConfig {
+  funderKey: `0x${string}`;
+  bridgedAmount: bigint;
+  sweepTimeoutMs: number;
+}
+
+export function readSelfSipaConfig(env: NodeJS.ProcessEnv): SelfSipaConfig {
+  return {
+    ...readAppConfig(env),
+    funderKey: required(env, 'OXIDE_PROBE_L1_FUNDER_KEY') as `0x${string}`,
+    bridgedAmount: BigInt(env.OXIDE_PROBE_SIPA_BRIDGED_AMOUNT || 1),
+    sweepTimeoutMs: Number(env.OXIDE_PROBE_SWEEP_TIMEOUT_SECONDS || 1200) * 1000,
+  };
+}
+
 /** Parses the JSON `{ secret, salt }` of the probe account. Throws when a field is not a field element. */
 export function parseAppAccount(json: string): { secret: Fr; salt: Fr } {
   const account = JSON.parse(json) as { secret?: unknown; salt?: unknown };
@@ -85,7 +101,7 @@ export function appDeployment(manifest: unknown, label: string): AppDeployment {
   };
 }
 
-export function required(env: NodeJS.ProcessEnv, name: string): string {
+function required(env: NodeJS.ProcessEnv, name: string): string {
   const value = env[name];
   if (!value) {
     throw new Error(`${name} is required`);

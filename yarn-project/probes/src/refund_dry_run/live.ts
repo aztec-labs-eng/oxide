@@ -26,9 +26,9 @@ import type { L1SubmitContext, RegisteredTeeSigner } from '@oxide/oxide-client/t
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import { buildPlainExecutorCall } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 
+import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { type Hex, type PublicClient, createPublicClient, http } from 'viem';
 
-import { readNodeUrl } from '../node_url.js';
 import { ProbeSkipped, type StepFn } from '../runner.js';
 import {
   type ManifestPortal,
@@ -194,6 +194,15 @@ function connectNode(shared: Shared, rollupVersion: string) {
     shared.nodes.set(rollupVersion, connection);
   }
   return connection;
+}
+
+async function readNodeUrl(prefix: string, rollupVersion: string): Promise<string> {
+  const name = `${prefix}/l2/${rollupVersion}/L2_AZTEC_NODE_URL`;
+  const value = (await new SSMClient({}).send(new GetParameterCommand({ Name: name }))).Parameter?.Value;
+  if (!value) {
+    throw new Error(`The parameter ${name} has no value`);
+  }
+  return value;
 }
 
 const TEE_SIGN_STEPS: Record<string, string> = {

@@ -32,9 +32,17 @@ A deposit kind that has no seed on a portal is a logged skip of that refund, not
 
 ## self_sipa_deposit and sponsored_tx
 
-Both use the app deployment of `OXIDE_PROBE_LABEL` and its fee-token bridge. The bridge's `fpcBeneficiary` is the ClaimFPC. `self_sipa_deposit` derives a fresh deposit SIPA of the probe account, and sends it the sweep tip and beneficiary fee of the forwarding-table row plus `OXIDE_PROBE_SIPA_BRIDGED_AMOUNT` (default 1 base unit) of the fee token from the funder. Then it broadcasts the SIPA event and sweep in one ClaimFPC-sponsored L2 tx, and waits `OXIDE_PROBE_SWEEP_TIMEOUT_SECONDS` (default 1200) for a `Sweep`. It does not claim the deposit: the token consumes a deposit only in a TEE-signed spend, which also needs a fee payer. `sponsored_tx` sends one sponsored SIPA event from the probe account to itself.
+These probes need a ClaimFPC to sponsor their L2 txs. This repository has no ClaimFPC artifact, so both probes skip with "ClaimFPC not configured" (`src/claim_fpc.ts`), and `infra/probes` does not deploy them. The package has their steps (`probe.ts`) and their config (`src/app_config.ts`), but no live code.
 
-Both probes skip until this repository has a ClaimFPC artifact and sponsored-tx builder for its pinned Aztec release (see `src/claim_fpc.ts`). Until then, `infra/probes` does not deploy them. To enable them on an environment:
+- `self_sipa_deposit` funds a fresh deposit SIPA of the probe account with the fee token, broadcasts the SIPA event and the sweep in one sponsored L2 tx, and waits for a relayer to sweep the SIPA.
+- `sponsored_tx` sends one sponsored SIPA event from the probe account to itself.
 
-1. Add `-var 'claim_fpc_probes={app_label="<label>"}'` to the plan in `deployer/bash/probes/deploy_probes.sh` for that environment, and deploy. Use a production app label, not an internal test label.
+To add the live code:
+
+1. Get a ClaimFPC artifact for the Aztec release that this repository pins, and a builder that sends calls in one tx through the ClaimFPC `sponsor` entrypoint. Replace `claimFpcNotConfigured` with loaders that use them.
+2. In the `fund` step of `self_sipa_deposit`, log the SIPA address and the shared secret salt before the transfer. Without them, a failure after the transfer strands the funds.
+
+To enable them on an environment:
+
+1. Set `claimFpcProbes` in `environments/profiles/<env>.json` to `{ "app_label": "<label>" }` and deploy. Use a production app label, not an internal test label. Enable `self_sipa_deposit` only where a submitting relayer serves the label: without one, no sweep occurs and the probe fails each hour.
 2. Seed `oxide/<env>/probes/account` (`OXIDE_PROBE_ACCOUNT`, the JSON `{ secret, salt }` of a passkey test account with a ClaimFPC subscription) and `oxide/<env>/probes/l1-funder-key` (`OXIDE_PROBE_L1_FUNDER_KEY`, an L1 key with the fee token and ETH; it is also the SIPA recovery account).

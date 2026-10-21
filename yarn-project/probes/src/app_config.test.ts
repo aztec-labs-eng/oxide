@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { appDeployment, readAppConfig } from './app_config.js';
+import { appDeployment, readAppConfig, readSelfSipaConfig } from './app_config.js';
 
 const FEE_TOKEN = '0x1111111111111111111111111111111111111111';
 const ENTRY = {
@@ -67,4 +67,25 @@ describe('readAppConfig', () => {
       expect(() => readAppConfig({ ...ENV, OXIDE_PROBE_ACCOUNT: account })).toThrow();
     },
   );
+});
+
+describe('readSelfSipaConfig', () => {
+  const ENV = {
+    OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://example/releases.json',
+    OXIDE_PROBE_LABEL: 'v6',
+    OXIDE_PROBE_DEPLOY_PARAMETER_PREFIX: '/oxide/prod/deploy',
+    L1_RPC_URL: 'https://l1',
+    OXIDE_PROBE_ACCOUNT: JSON.stringify({ secret: '0x01', salt: '0x02' }),
+    OXIDE_PROBE_L1_FUNDER_KEY: '0xabc',
+  };
+
+  it('uses the default amount and timeout', () => {
+    expect(readSelfSipaConfig(ENV)).toMatchObject({ bridgedAmount: 1n, sweepTimeoutMs: 1_200_000 });
+  });
+
+  it('requires the funder key', () => {
+    expect(() => readSelfSipaConfig({ ...ENV, OXIDE_PROBE_L1_FUNDER_KEY: '' })).toThrow(
+      'OXIDE_PROBE_L1_FUNDER_KEY is required',
+    );
+  });
 });
