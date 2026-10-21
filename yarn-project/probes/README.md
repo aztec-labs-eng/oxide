@@ -14,9 +14,9 @@ The runner records these through `@oxide/telemetry` and the environment's OTel c
 
 ## refund_dry_run
 
-For each portal of the manifest label `OXIDE_PROBE_REFUND_LABEL` (default `v5`) that is frozen, the probe builds a frozen-notes, a frozen-deposit and an unprocessed-deposit refund of the probe account with the `oxide-client` builders. It gets the TEE signatures and simulates each portal refund with `eth_call`. It sends no transaction. While no portal is frozen, the run is a skip.
+For each portal of the manifest label `OXIDE_PROBE_REFUND_LABEL` (`infra/probes` sets it, default `v5`) that is frozen, the probe builds a frozen-notes, a frozen-deposit and an unprocessed-deposit refund of the probe account with the `oxide-client` builders. It gets the TEE signatures and simulates each portal refund with `eth_call`. It sends no transaction. While no portal is frozen, the run is a skip.
 
-It reads `OXIDE_DEPLOYMENT_ENV_MANIFEST_URL`, `OXIDE_PROBE_DEPLOY_PARAMETER_PREFIX` (for the Aztec node URL of each rollup), `L1_RPC_URL`, `AZTEC_NODE_API_KEY` and `OXIDE_PROBE_REFUND_ACCOUNT`, the JSON value of the secret `oxide/<env>/probes/refund-dry-run-account`.
+It reads `OXIDE_DEPLOYMENT_ENV_MANIFEST_URL`, `OXIDE_PROBE_DEPLOY_PARAMETER_PREFIX` (for the Aztec node URL of each rollup: `l2/<rollup>/L2_AZTEC_NODE_URL`, else `AZTEC_NODE_URL`), `L1_RPC_URL`, `AZTEC_NODE_API_KEY` and `OXIDE_PROBE_REFUND_ACCOUNT`, the JSON value of the secret `oxide/<env>/probes/refund-dry-run-account`.
 
 The unprocessed-deposit refund applies to a deposit that the old rollup did not process. That window starts when the rollup stops being canonical and ends when someone calls `freeze()`, which anyone can do.
 
@@ -26,6 +26,6 @@ Seed the probe account on each portal of the label before the freeze, with `yarn
 2. Give the probe a note on the portal from `sender`: `ops:transfer <sender-alias> probe <amount>`. The probe registers `sender` to find this note.
 3. Well before the freeze, so that a proven block includes it: `ops:seed-refund-probe probe frozen-deposit <amount> probe-account.json`.
 4. Just before the freeze: `ops:seed-refund-probe probe unprocessed-deposit <amount> probe-account.json`.
-5. After each change to the file: `aws secretsmanager put-secret-value --secret-id oxide/<env>/probes/refund-dry-run-account --secret-string file://probe-account.json`.
+5. After each change to the file (a `pending` deposit is one that the script did not confirm; the probe ignores it): `aws secretsmanager put-secret-value --secret-id oxide/<env>/probes/refund-dry-run-account --secret-string file://probe-account.json`.
 
 A deposit kind that has no seed on a portal is a logged skip of that refund, not a failure.
