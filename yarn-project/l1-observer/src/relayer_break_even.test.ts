@@ -113,7 +113,9 @@ describe('readBreakEvenBaseFees', () => {
     });
 
     expect(value.size).toBe(0);
-    expect(failures.map(failure => failure.error.message)).toEqual([`price feed ${FEED} has no fresh positive answer`]);
+    expect(failures.map(failure => failure.error.message)).toEqual([
+      `the price feed ${FEED} answer is not positive or is stale`,
+    ]);
   });
 });
 

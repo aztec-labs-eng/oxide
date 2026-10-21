@@ -23,7 +23,6 @@ import {
   decodeFunctionData,
   erc20Abi,
   getAddress,
-  parseAbi,
   zeroAddress,
 } from 'viem';
 
@@ -42,6 +41,7 @@ import {
 import { type CheckResult, type Deadline, type LabelFailure, labelFailure } from './checks.js';
 import type { Deployment, DeploymentManifest } from './deployment_manifest.js';
 import { type ReadResult, multicallInChunks, resultOf } from './multicall.js';
+import { readTokenWeiPerEth } from './price_feed.js';
 import type {
   TrackedKind,
   TrackedOperationRow,
@@ -115,14 +115,7 @@ const TIP_BELOW_COST = 'tip below gas cost';
 
 const UNFUNDED_RANK = 1;
 
-const MAX_PRICE_AGE_SECONDS = 3_600n;
-
 const WEI_PER_ETH = 10n ** 18n;
-
-const PRICE_FEED_ABI = parseAbi([
-  'function latestRoundData() view returns (uint80, int256, uint256, uint256, uint80)',
-  'function decimals() view returns (uint8)',
-]);
 
 const SIMULATION_SENDER = '0x000000000000000000000000000000000000dEaD';
 
@@ -508,7 +501,7 @@ async function readPricing(client: PublicClient, deployments: Deployment[]): Pro
       client.getBlock({ blockTag: 'latest' }),
       client.estimateMaxPriorityFeePerGas(),
     ]);
-    const prices = await Promise.all(deployments.map(entry => readTokenWeiPerEth(client, entry, block.timestamp)));
+    const prices = await Promise.all(deployments.map(entry => readEntryTokenWeiPerEth(client, entry, block.timestamp)));
     const tokenWeiPerEthByLabel = new Map(
       deployments.flatMap((entry, index) =>
         prices[index] === undefined ? [] : [[entry.label, prices[index]] as const],
@@ -524,7 +517,7 @@ async function readPricing(client: PublicClient, deployments: Deployment[]): Pro
   }
 }
 
-async function readTokenWeiPerEth(
+async function readEntryTokenWeiPerEth(
   client: PublicClient,
   entry: Deployment,
   nowSeconds: bigint,
@@ -535,14 +528,7 @@ async function readTokenWeiPerEth(
       client.readContract({ ...subsidy, functionName: 'PRICE_FEED' }),
       client.readContract({ ...subsidy, functionName: 'TOKEN_DECIMALS' }),
     ]);
-    const [[, answer, , updatedAt], feedDecimals] = await Promise.all([
-      client.readContract({ address: feed, abi: PRICE_FEED_ABI, functionName: 'latestRoundData' }),
-      client.readContract({ address: feed, abi: PRICE_FEED_ABI, functionName: 'decimals' }),
-    ]);
-    if (answer <= 0n || updatedAt > nowSeconds || nowSeconds - updatedAt > MAX_PRICE_AGE_SECONDS) {
-      throw new Error(`the price feed ${feed} answer is not positive or is stale`);
-    }
-    return (answer * 10n ** BigInt(tokenDecimals)) / 10n ** BigInt(feedDecimals);
+    return await readTokenWeiPerEth(client, { feed, tokenDecimals }, nowSeconds);
   } catch (error) {
     log.warn(`no token price for ${entry.label}; its stuck escrows with a nonzero tip count without a gas cost check`, {
       event: 'tracked_operation_price_unavailable',
