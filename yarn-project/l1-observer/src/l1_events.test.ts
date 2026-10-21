@@ -3,7 +3,7 @@ import { describe, expect, it } from '@jest/globals';
 import { type Address, ContractFunctionZeroDataError, type PublicClient } from 'viem';
 
 import type { ObserverNode } from './aztec_node.js';
-import type { DeploymentManifest } from './deployment_manifest.js';
+import { type DeploymentManifest, parseManifest } from './deployment_manifest.js';
 import { type L2Checks, publishAndSaveEvents } from './handler.js';
 import {
   type EventStateStore,
@@ -12,7 +12,18 @@ import {
   parseEventState,
   updateEventStats,
 } from './l1_events.js';
-import { NAME_REGISTRY, PORTAL, TOKEN, ZERO_ADDRESS, entry, manifestOf, portalTokensOf } from './test_helpers.js';
+import {
+  MANIFEST_URL,
+  NAME_REGISTRY,
+  PORTAL,
+  TOKEN,
+  ZERO_ADDRESS,
+  deploymentOf,
+  entry,
+  manifestOf,
+  portalTokensOf,
+  releasesDocument,
+} from './test_helpers.js';
 
 const NAME_REGISTRY_B = '0x0000000000000000000000000000000000000011' as Address;
 const PORTAL_B = '0x0000000000000000000000000000000000000012' as Address;
@@ -264,7 +275,7 @@ describe('updateEventStats', () => {
       store,
     });
 
-    expect(result.escrowUnexplained).toEqual([{ label: 'v1', token: TOKEN, amount: 0n }]);
+    expect(result.escrowUnexplained).toEqual([{ portal: PORTAL, label: 'v1', token: TOKEN, amount: 0n }]);
     expect(result.escrowBalances).toEqual({ [PORTAL]: 108n });
     expect(client.balanceReads).toEqual([{ portal: PORTAL, blockNumber: 105n }]);
   });
@@ -291,7 +302,7 @@ describe('updateEventStats', () => {
       store,
     });
 
-    expect(result.escrowUnexplained).toEqual([{ label: 'v1', token: TOKEN, amount: 0n }]);
+    expect(result.escrowUnexplained).toEqual([{ portal: PORTAL, label: 'v1', token: TOKEN, amount: 0n }]);
     expect(result.claimedWithdrawals).toEqual([{ portal: PORTAL, id: '0x01' }]);
   });
 
@@ -319,7 +330,27 @@ describe('updateEventStats', () => {
       store,
     });
 
-    expect(result.escrowUnexplained).toEqual([{ label: 'v1', token: TOKEN, amount: -30n }]);
+    expect(result.escrowUnexplained).toEqual([{ portal: PORTAL, label: 'v1', token: TOKEN, amount: -30n }]);
+  });
+
+  it('reports the unexplained change of each portal of a label without netting them', async () => {
+    const manifest = parseManifest(
+      MANIFEST_URL,
+      releasesDocument([deploymentOf(entry(), entry({ portal: PORTAL_B, nameRegistry: NAME_REGISTRY_B }))]),
+    );
+    const client = new FakeEventClient({ finalizedBlock: 105n, balances: { [PORTAL]: 70n, [PORTAL_B]: 130n } });
+    const store = new FakeEventStore({
+      ...emptyState(),
+      lastFinalizedBlock: 100n,
+      escrowBalances: { [PORTAL]: 100n, [PORTAL_B]: 100n },
+    });
+
+    const result = await updateEventStats({ client: client as unknown as PublicClient, manifest, store });
+
+    expect(result.escrowUnexplained).toEqual([
+      { portal: PORTAL, label: 'v1', token: TOKEN, amount: -30n },
+      { portal: PORTAL_B, label: 'v1', token: TOKEN, amount: 30n },
+    ]);
   });
 
   it('keeps a first escrow balance without a reconciliation', async () => {
@@ -460,7 +491,7 @@ describe('event scan with a failing withdrawal check', () => {
     expect(published).toEqual([
       { withdrawalCount: 1n, escrowUnexplained: [] },
       { withdrawalCount: 2n, escrowUnexplained: [] },
-      { withdrawalCount: 3n, escrowUnexplained: [{ label: 'v1', token: TOKEN, amount: -30n }] },
+      { withdrawalCount: 3n, escrowUnexplained: [{ portal: PORTAL, label: 'v1', token: TOKEN, amount: -30n }] },
     ]);
     expect(store.state).toMatchObject({
       lastFinalizedBlock: 3_005n,

@@ -4,6 +4,7 @@ import {
   HTTP_ROUTE,
   L1_OBSERVER_CHECK_NAME,
   L1_OBSERVER_DEPLOYMENT_LABEL,
+  L1_OBSERVER_PORTAL,
   L1_OBSERVER_TOKEN_SYMBOL,
   RELAYER_DEFER_REASON,
   RELAYER_OPERATION_KIND,
@@ -448,10 +449,10 @@ export const L1_OBSERVER_PORTAL_ESCROW_UNEXPLAINED = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.portal.escrow_unexplained',
   description:
-    'Escrow change of the portals of one manifest label over the finalized blocks of the last scan, less deposits, plus withdrawals, refunds, released tips and FPC funding cuts. Zero when the escrow balances.',
+    'Escrow change of one portal over the finalized blocks of the last scan, less deposits, plus withdrawals, refunds, released tips and FPC funding cuts. Zero when the escrow balances.',
   unit: '{token}',
   valueType: 'double',
-  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_DEPLOYMENT_LABEL, L1_OBSERVER_PORTAL] as const,
   optionalAttributes: [],
 });
 

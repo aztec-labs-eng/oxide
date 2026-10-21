@@ -53,6 +53,7 @@ export interface L1TokenEventVolumes {
 }
 
 export interface EscrowUnexplained {
+  portal: Address;
   label: string;
   token: Address;
   amount: bigint;
@@ -245,7 +246,7 @@ function reconcileEscrows(
   scan: { manifest: DeploymentManifest; portalTokens: PortalTokens; state: L1EventStats },
   args: { after: Record<string, bigint>; flows: Record<string, bigint> },
 ): EscrowUnexplained[] {
-  const totals = new Map<string, EscrowUnexplained>();
+  const byPortal = new Map<string, EscrowUnexplained>();
   for (const { portal, label } of scan.manifest.deployments) {
     const before = scan.state.escrowBalances[portal];
     const after = args.after[portal];
@@ -253,12 +254,9 @@ function reconcileEscrows(
       continue;
     }
     const token = portalToken(scan.portalTokens, portal);
-    const key = `${label}/${token}`;
-    const total = totals.get(key) ?? { label, token, amount: 0n };
-    total.amount += after - before - (args.flows[portal] ?? 0n);
-    totals.set(key, total);
+    byPortal.set(`${label}/${portal}`, { portal, label, token, amount: after - before - (args.flows[portal] ?? 0n) });
   }
-  return [...totals.values()];
+  return [...byPortal.values()];
 }
 
 interface BlockRange {

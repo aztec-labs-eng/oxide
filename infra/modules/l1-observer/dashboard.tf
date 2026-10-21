@@ -4,7 +4,7 @@ locals {
   l1_observer_dimensions         = "\"deployment.environment.name\", \"service.name\", \"service.version\""
   l1_observer_balance_dimensions = "\"deployment.environment.name\", \"oxide.l1_observer.token_symbol\", \"service.name\""
   l1_observer_label_dimensions   = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"service.name\""
-  l1_observer_escrow_dimensions  = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.token_symbol\", \"service.name\""
+  l1_observer_escrow_dimensions  = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.portal_address\", \"oxide.l1_observer.token_symbol\", \"service.name\""
   l1_observer_filter             = "\"service.name\"=\"oxide-l1-observer\" \"deployment.environment.name\"=\"${var.deployment_env_name}\""
 
   l1_observer_search = {
@@ -93,7 +93,7 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
           sparkline = true
           metrics = [
             [{ expression = local.l1_observer_search.portal_total, id = "total", label = "All portals ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
-            [{ expression = local.l1_observer_search.escrow_unexplained, id = "escrow_unexplained", label = "Unexplained escrow change ($${PROP('Dim.oxide.l1_observer.deployment_label')}, $${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
+            [{ expression = local.l1_observer_search.escrow_unexplained, id = "escrow_unexplained", label = "Unexplained escrow change ($${PROP('Dim.oxide.l1_observer.deployment_label')}, $${PROP('Dim.oxide.l1_observer.portal_address')}, $${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
           ]
           yAxis = { left = { showUnits = false } }
         }

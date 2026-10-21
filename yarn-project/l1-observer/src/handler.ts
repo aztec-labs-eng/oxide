@@ -331,13 +331,14 @@ function recordEventMetrics(meter: Meter, args: { events: L1EventStats; stats: L
   for (const [address, volumes] of Object.entries(events.tokenVolumes)) {
     recordTokenEventVolumes(meter, tokenStats(stats, address as Address), volumes);
   }
-  for (const { label, token: address, amount } of events.escrowUnexplained) {
+  for (const { portal, label, token: address, amount } of events.escrowUnexplained) {
     const escrowToken = tokenStats(stats, address);
     meter
       .createGauge(Metrics.L1_OBSERVER_PORTAL_ESCROW_UNEXPLAINED)
       .record(formatTokenAmount(amount, escrowToken.decimals), {
         ...tokenMetricAttributes(escrowToken.symbol),
         ...labelAttributes(label),
+        [Attributes.L1_OBSERVER_PORTAL.name]: portal,
       });
   }
 }
