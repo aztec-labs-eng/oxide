@@ -448,6 +448,24 @@ describe('updateSipaSweeps', () => {
     expect(node.queries.map(query => query.contract)).toEqual([broadcasterA.toString()]);
   });
 
+  it('skips a sweep whose fee read fails with no revert, and marks the tx processed', async () => {
+    const tx = broadcast(105, NOW - 60, [sweepOf(SIPA_B, BAD_TOKEN), sweepOf(SIPA_A)]);
+    const store = memoryStore();
+
+    const { failures } = await run({
+      node: fakeNode({ logs: [tx.log], txs: { [tx.hash]: tx.tx } }),
+      store,
+      balances: { [SIPA_A]: 1n },
+      code: [TOKEN, BAD_TOKEN],
+      junk: [BAD_TOKEN],
+    });
+
+    expect(failures).toEqual([]);
+    expect(store.state.rows.map(r => [r.sipa, r.token])).toEqual([[SIPA_A, TOKEN]]);
+    expect(store.state.cursorByBroadcaster).toEqual({ [broadcasterA.toString()]: PROVEN });
+    expect(store.state.processedTxs).toEqual({ [`${broadcasterA}:${tx.hash}`]: 105 });
+  });
+
   it('skips an entry without a SIPA factory on a shared broadcaster', async () => {
     const manifest = manifestOf([
       entry({ l2Broadcaster: broadcasterA.toString() }),
@@ -494,6 +512,7 @@ async function run(args: {
   sipas?: Record<string, SipaFlags>;
   listed?: Address[];
   intent?: SipaIntent;
+  junk?: Address[];
 }) {
   const client = fakeClient({
     balances: args.balances,
@@ -505,6 +524,7 @@ async function run(args: {
     beneficiaryFee: args.beneficiaryFee,
     listed: args.listed,
     intent: args.intent,
+    junk: args.junk,
   });
   const manifest = manifestOf([
     entry({ l2Broadcaster: broadcasterA.toString(), label: args.label ?? 'v1', ...args.entryOverrides }),
@@ -625,12 +645,15 @@ function fakeClient(args: {
   beneficiaryFee?: bigint;
   listed?: Address[];
   intent?: SipaIntent;
+  junk?: Address[];
 }) {
   const feeReads: Address[] = [];
   const tipOf = (functionName: string, token: Address) =>
-    args.listed === undefined || args.listed.includes(token)
-      ? Promise.resolve(args.depositFee ?? 2n)
-      : Promise.reject(new ContractFunctionRevertedError({ abi: SIPAAbi, functionName }));
+    args.junk?.includes(token)
+      ? Promise.reject(new Error('junk forwarding table'))
+      : args.listed === undefined || args.listed.includes(token)
+        ? Promise.resolve(args.depositFee ?? 2n)
+        : Promise.reject(new ContractFunctionRevertedError({ abi: SIPAAbi, functionName }));
   const strandedReads: Address[] = [];
   const multicallSizes: number[] = [];
   const withCode = args.code ?? [TOKEN];

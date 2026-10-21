@@ -103,7 +103,7 @@ export async function updateSipaSweeps(args: {
       await scanBroadcasts(target, state, {
         extract,
         visit: ({ operation, l2TxHash, broadcastAt }) =>
-          recordOperation({ scan, l2TxHash, firstSeen: broadcastAt }, operation, state),
+          recordSafely({ scan, l2TxHash, firstSeen: broadcastAt }, operation, state),
         deadline: args.deadline,
       });
     } catch (error) {
@@ -133,6 +133,21 @@ function entryRefOf(deployment: Deployment): EntryRef | undefined {
     rollupVersion: BigInt(deployment.rollupVersion),
     chainId: BigInt(deployment.chainId),
   };
+}
+
+async function recordSafely(
+  broadcast: Broadcast,
+  operation: BroadcastL1Operation,
+  state: SipaSweepState,
+): Promise<void> {
+  try {
+    await recordOperation(broadcast, operation, state);
+  } catch (error) {
+    log.error(`recording a sweep of broadcast tx ${broadcast.l2TxHash} failed; the check skips it`, error, {
+      event: 'sipa_sweep_record_failed',
+      l2TxHash: broadcast.l2TxHash,
+    });
+  }
 }
 
 async function recordOperation(
