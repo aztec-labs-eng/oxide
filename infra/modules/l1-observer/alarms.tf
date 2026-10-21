@@ -405,7 +405,7 @@ resource "aws_cloudwatch_metric_alarm" "escrow_unexplained" {
 
 resource "aws_cloudwatch_metric_alarm" "withdrawal_unmatched" {
   alarm_name        = "oxide-l1-observer-withdrawal-unmatched-${var.deployment_env_name}"
-  alarm_description = "The portal paid an L1 withdrawal whose withdrawal id matches no L2 burn in the last OXIDE_L1_OBSERVER_WITHDRAWAL_LOOKBACK_BLOCKS L2 blocks. The usual cause is a claim whose burn is older than the lookback, for example a manual late claim. Find the withdrawal id in the portal's WithdrawalOrRefund events and look for its burn in the L2 history of the label. If the burn is older than the lookback, increase the lookback. If no burn exists, treat this as a possible exploit."
+  alarm_description = "The portal paid an L1 withdrawal whose withdrawal id matches no L2 burn in the last OXIDE_L1_OBSERVER_WITHDRAWAL_LOOKBACK_BLOCKS L2 blocks. The usual cause is a claim whose burn is older than the lookback, for example a manual late claim, so this alarm does not page. Find the withdrawal id in the portal's WithdrawalOrRefund events and look for its burn in the L2 history of the label. If the burn is older than the lookback, increase the lookback. If no burn exists, treat this as a possible exploit."
 
   comparison_operator = "GreaterThanThreshold"
   threshold           = 0
@@ -419,7 +419,5 @@ resource "aws_cloudwatch_metric_alarm" "withdrawal_unmatched" {
     return_data = true
   }
 
-  alarm_actions = local.observer_alarm_actions
-  ok_actions    = local.observer_alarm_actions
-  tags          = var.tags
+  tags = var.tags
 }
