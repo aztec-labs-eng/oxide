@@ -448,7 +448,7 @@ export const L1_OBSERVER_PORTAL_ESCROW_UNEXPLAINED = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.portal.escrow_unexplained',
   description:
-    'Escrow change of the portals of one manifest label in the last finalized event window, less deposits, plus withdrawals, refunds, released tips and FPC funding cuts. Zero when the escrow balances.',
+    'Escrow change of the portals of one manifest label over the finalized blocks of the last scan, less deposits, plus withdrawals, refunds, released tips and FPC funding cuts. Zero when the escrow balances.',
   unit: '{token}',
   valueType: 'double',
   requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_DEPLOYMENT_LABEL] as const,
@@ -671,7 +671,7 @@ export const L1_OBSERVER_WITHDRAWAL_UNMATCHED = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.withdrawal.unmatched',
   description:
-    'Number of withdrawals on the portals of one manifest label, in the last finalized event window, that have no L2 burn in the withdrawal lookback window.',
+    'Number of withdrawals that the portals of one manifest label paid in the finalized blocks of the last scan, with no L2 burn in the withdrawal lookback.',
   unit: '{withdrawal}',
   valueType: 'int',
   requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
