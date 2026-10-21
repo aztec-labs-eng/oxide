@@ -73,4 +73,9 @@ ENV LANG=C.UTF-8 \
 
 COPY --from=builder /repo/yarn-project /repo/yarn-project
 
+# refund-proof imports the circuit JSON at runtime from /repo/noir-projects/<circuit>/target.
+COPY --from=builder /repo/noir-projects/frozen_notes_refund/target/frozen_notes_refund.json /repo/noir-projects/frozen_notes_refund/target/frozen_notes_refund.json
+COPY --from=builder /repo/noir-projects/frozen_deposit_refund/target/frozen_deposit_refund.json /repo/noir-projects/frozen_deposit_refund/target/frozen_deposit_refund.json
+COPY --from=builder /repo/noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.json /repo/noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.json
+
 ENTRYPOINT ["node", "probes/dest/main.js"]
