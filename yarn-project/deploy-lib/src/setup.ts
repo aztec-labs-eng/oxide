@@ -16,8 +16,6 @@ import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import type { OxideTokenImmutables } from '@oxide/oxide-lib/token_immutables.js';
 
-import type { PublicClient } from 'viem';
-
 import * as accountStore from './account_store.js';
 import * as env from './env.js';
 import { ALIAS_FEE_JUICE_BRIDGE_AMOUNT, type FundingContext, ensureAccountFunded } from './fee_juice.js';
@@ -188,8 +186,8 @@ export async function getOrCreateAccount(alias: string, ctx: FundingContext): Pr
 }
 
 /** The L2 token's immutables, derived from its L1 portal and its `TeeRegistry`. */
-export async function l2TokenImmutablesOf(
-  client: Pick<PublicClient, 'multicall'>,
+async function l2TokenImmutablesOf(
+  client: ExtendedViemWalletClient,
   portal: OxidePortalContract,
   teeRegistry: EthAddress,
 ): Promise<OxideTokenImmutables> {

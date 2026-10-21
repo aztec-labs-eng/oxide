@@ -10,7 +10,6 @@ import {
   getPasskeyTestAccountData,
 } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import { withResilientReads } from '@oxide/deploy-lib/resilient_node.js';
-import { l2TokenImmutablesOf } from '@oxide/deploy-lib/setup.js';
 import { OxidePortalContract } from '@oxide/l1-contracts';
 import {
   buildRefundFrozenDepositCalldata,
@@ -22,11 +21,12 @@ import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import { registerOxideToken } from '@oxide/oxide-client/token.js';
 import type { NullificationEffectData } from '@oxide/oxide-client/token_operations_collector.js';
+import { readOxideTokenImmutables } from '@oxide/oxide-client/token_registration.js';
 import type { L1SubmitContext, RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import { buildPlainExecutorCall } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 
-import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
+import { SSMClient } from '@aws-sdk/client-ssm';
 import { type Hex, type PublicClient, createPublicClient, http } from 'viem';
 
 import { ProbeSkipped, type StepFn } from '../runner.js';
@@ -38,6 +38,7 @@ import {
   findDeposit,
   manifestPortals,
 } from './config.js';
+import { readNodeUrl } from './node_url.js';
 import type { PortalRefunds, RefundCase } from './probe.js';
 
 type Account = Awaited<ReturnType<typeof getPasskeyTestAccountData>>;
@@ -74,8 +75,11 @@ function portalRefunds(shared: Shared, entry: ManifestPortal): PortalRefunds {
     async prepare(step) {
       const { node, wallet } = await connectNode(shared, entry.rollupVersion);
       const signer = timedSigner(await FleetSigner.connect(entry.enclaveUrl, portal), step);
-      const immutables = await l2TokenImmutablesOf(shared.l1, portal, signer.teeRegistry);
-      const l2Token = await registerOxideToken(wallet, immutables, AztecAddress.fromStringUnsafe(entry.l2Token));
+      const l2Token = await registerOxideToken(
+        wallet,
+        await readOxideTokenImmutables(portal),
+        AztecAddress.fromStringUnsafe(entry.l2Token),
+      );
       const ctx: L1SubmitContext = { portal, chain: node, signer, l2Token: l2Token.address };
       const call = async (data: Hex) => {
         await shared.l1.call({ to: entry.portal as Hex, data });
@@ -173,7 +177,7 @@ function connectNode(shared: Shared, rollupVersion: string) {
   let connection = shared.nodes.get(rollupVersion);
   if (!connection) {
     connection = (async () => {
-      const url = await readNodeUrl(shared.config.deployParameterPrefix, rollupVersion);
+      const url = await readNodeUrl(new SSMClient({}), shared.config.deployParameterPrefix, rollupVersion);
       const node = withResilientReads(createNodeClient({ url, apiKey: shared.config.aztecNodeApiKey }));
       const { rollupVersion: actual } = await node.getNodeInfo();
       if (String(actual) !== rollupVersion) {
@@ -190,15 +194,6 @@ function connectNode(shared: Shared, rollupVersion: string) {
     shared.nodes.set(rollupVersion, connection);
   }
   return connection;
-}
-
-async function readNodeUrl(prefix: string, rollupVersion: string): Promise<string> {
-  const name = `${prefix}/l2/${rollupVersion}/L2_AZTEC_NODE_URL`;
-  const value = (await new SSMClient({}).send(new GetParameterCommand({ Name: name }))).Parameter?.Value;
-  if (!value) {
-    throw new Error(`The parameter ${name} has no value`);
-  }
-  return value;
 }
 
 const TEE_SIGN_STEPS: Record<string, string> = {
