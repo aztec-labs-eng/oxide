@@ -21,7 +21,6 @@ account="$(jq -er .accountId "$profile")"
 region="$(jq -er .region "$profile")"
 ssm_root="$(jq -er .ssmRoot "$profile")"
 state_bucket="$(jq -er .rootStateBucket "$profile")"
-claim_fpc_probes="$(jq -c '.claimFpcProbes // null' "$profile")"
 manifest_url="https://$(jq -er .domain "$profile")/v${MAJOR_VERSION}/${TARGET_ENVIRONMENT}/releases.json"
 
 export AWS_REGION="$region" AWS_DEFAULT_REGION="$region" AWS_PAGER=""
@@ -62,7 +61,6 @@ status=0
 tf plan -input=false -lock-timeout=5m -detailed-exitcode -out="${work}/probes.tfplan" \
   -var "account_id=${account}" -var "deployment_env=${TARGET_ENVIRONMENT}" -var "region=${region}" \
   -var "ssm_root=${ssm_root}" -var "manifest_url=${manifest_url}" -var "image=${image}" \
-  -var "claim_fpc_probes=${claim_fpc_probes}" \
   || status=$?
 case "$status" in
   0) echo "The probes of ${TARGET_ENVIRONMENT} run ${image}. No changes."; exit 0 ;;
