@@ -98,8 +98,9 @@ describe('updateTrackedOperations', () => {
     expect(store.state.processedTxs).toEqual({ [processed(swap.hash)]: 103, [processed(bridge.hash)]: 105 });
   });
 
-  it('ignores an escrow operation that targets no factory of the entry, funds an address the factory does not predict, or watches another token', async () => {
+  it('ignores an escrow operation that targets no factory of the entry, funds an address the factory does not predict, watches another token, or pays out in another token', async () => {
     const otherToken = escrowOperation(FACTORY, swapCall(5));
+    const otherPayout = escrowOperation(FACTORY, swapCall(6));
     const spoofs = broadcast(103, NOW - 600, [
       escrowOperation(FOREIGN_FACTORY, swapCall(1)),
       escrowOperation(FACTORY, swapCall(2), ESCROW_A),
@@ -109,6 +110,7 @@ describe('updateTrackedOperations', () => {
         ...otherToken,
         condition: L1OperationCondition.balance(EthAddress.fromString(ESCROW_D), otherToken.condition.recipient),
       },
+      { ...otherPayout, payoutToken: EthAddress.fromString(ESCROW_D) },
     ]);
     const node = fakeNode({ logs: [spoofs.log], txs: { [spoofs.hash]: spoofs.tx } });
     const store = memoryStore();
@@ -399,7 +401,7 @@ describe('updateTrackedOperations', () => {
     expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000 });
   });
 
-  it('caps the rows of a label and drops unfunded rows first', async () => {
+  it('caps the rows of a label and drops the newest unfunded rows first', async () => {
     const unfunded = Array.from({ length: 100 }, (_, index) => ({
       ...row(getAddress(`0x${(index + 1).toString(16).padStart(40, '0')}`)),
       firstSeen: NOW - 1_000 + index,
@@ -409,7 +411,8 @@ describe('updateTrackedOperations', () => {
     await run({ node: fakeNode({ logs: [], txs: {} }), store, balances: { [ESCROW_A]: 100n } });
 
     expect(store.state.rows).toHaveLength(100);
-    expect(store.state.rows.map(r => r.recipient)).not.toContain(unfunded[0].recipient);
+    expect(store.state.rows.map(r => r.recipient)).not.toContain(unfunded[99].recipient);
+    expect(store.state.rows.map(r => r.recipient)).toContain(unfunded[0].recipient);
     expect(store.state.rows.map(r => r.recipient)).toContain(ESCROW_A);
   });
 

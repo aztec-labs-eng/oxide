@@ -240,6 +240,7 @@ function escrowWatch(operation: BroadcastL1Operation, factories: EscrowFactoryFi
     return undefined;
   }
   const token = getAddress(condition.token.toString());
+  const payoutToken = operation.payoutToken.toString();
   return {
     target: factory,
     calldata: calldataOf(operation),
@@ -247,7 +248,9 @@ function escrowWatch(operation: BroadcastL1Operation, factories: EscrowFactoryFi
     token,
     threshold,
     owns: deployment =>
-      sameAddress(deployment.token, token) && factories.some(field => sameAddress(deployment[field] ?? '', factory)),
+      sameAddress(deployment.token, token) &&
+      sameAddress(deployment.token, payoutToken) &&
+      factories.some(field => sameAddress(deployment[field] ?? '', factory)),
   };
 }
 
@@ -413,7 +416,7 @@ async function readTokenWeiPerEth(
     }
     return (answer * 10n ** BigInt(tokenDecimals)) / 10n ** BigInt(feedDecimals);
   } catch (error) {
-    log.warn(`no token price for ${entry.label}; its stuck escrows count without a tip check`, {
+    log.warn(`no token price for ${entry.label}; its stuck escrows with a nonzero tip count without a gas cost check`, {
       event: 'tracked_operation_price_unavailable',
       label: entry.label,
       error: (error as Error).message,
@@ -475,7 +478,7 @@ function capRows(rows: TrackedOperationRow[]): TrackedOperationRow[] {
     (a, b) =>
       Number(a.simulation !== RUNS) - Number(b.simulation !== RUNS) ||
       Number(a.fundedAt === undefined) - Number(b.fundedAt === undefined) ||
-      b.firstSeen - a.firstSeen,
+      a.firstSeen - b.firstSeen,
   );
   const counts = new Map<string, number>();
   const kept = new Set<TrackedOperationRow>();
