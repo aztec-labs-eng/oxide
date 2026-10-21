@@ -28,9 +28,21 @@ const contracts = {
   },
   subsidy: {
     artifact: 'PlainWithdrawalSubsidy.sol/PlainWithdrawalSubsidy.json',
-    immutables: ['EXECUTOR', 'TOKEN', 'TOKEN_DECIMALS', 'PRICE_FEED'],
+    immutables: [
+      'PORTAL',
+      'EXECUTOR',
+      'EXECUTOR_FEE',
+      'OPERATION_EXECUTOR_CODEHASH',
+      'TOKEN',
+      'TOKEN_DECIMALS',
+      'PRICE_FEED',
+    ],
   },
 } as const;
+
+// The subsidy trusts the relays of every contract that runs this code. The OperationExecutor has no immutables, so its
+// built runtime is the code that every channel deploys.
+const operationExecutorArtifact = 'OperationExecutor.sol/OperationExecutor.json';
 
 export type FpcFunderInputs = {
   chainId: number;
@@ -170,7 +182,10 @@ export function computeWithdrawalExecutorPins(inputs: WithdrawalExecutorInputs):
     BENEFICIARY: word(inputs.beneficiary),
   };
   const subsidyValues: Record<string, Hex> = {
+    PORTAL: word(inputs.portal),
     EXECUTOR: word(executor),
+    EXECUTOR_FEE: word(BigInt(inputs.fee)),
+    OPERATION_EXECUTOR_CODEHASH: keccak256(readArtifact(operationExecutorArtifact).runtime),
     TOKEN: word(inputs.asset),
     TOKEN_DECIMALS: word(inputs.assetDecimals),
     PRICE_FEED: word(inputs.priceFeed),
