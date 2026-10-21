@@ -29,6 +29,16 @@ variable "refund_label" {
   type        = string
   default     = "v5"
 }
+variable "app_label" {
+  description = "Manifest app label that the ClaimFPC-sponsored probes use."
+  type        = string
+  default     = "v5"
+}
+variable "self_sipa_amount" {
+  description = "Fee-token base units that each self_sipa_deposit run sends to its SIPA."
+  type        = string
+  default     = "1000000"
+}
 
 locals {
   prefix  = "${var.ssm_root}/${var.deployment_env}"
@@ -36,8 +46,19 @@ locals {
   network = nonsensitive(jsondecode(data.aws_ssm_parameter.network.value))
   otel    = zipmap(data.aws_ssm_parameters_by_path.otel.names, nonsensitive(data.aws_ssm_parameters_by_path.otel.values))
 
+  app_environment = {
+    OXIDE_PROBE_LABEL                   = var.app_label
+    OXIDE_PROBE_DEPLOY_PARAMETER_PREFIX = "${local.prefix}/deploy"
+  }
+  app_secrets = {
+    L1_RPC_URL          = data.aws_secretsmanager_secret.shared["l1-metrics-rpc-url"].arn
+    AZTEC_NODE_API_KEY  = data.aws_secretsmanager_secret.shared["aztec-node-api-key"].arn
+    OXIDE_PROBE_ACCOUNT = aws_secretsmanager_secret.probe_account.arn
+  }
+
   # Each probe runs as one scheduled Fargate task. The task fails the run when it passes timeout_seconds, and the
-  # missing-data alarm fires when no run reports for missing_hours.
+  # missing-data alarm fires when no run reports for missing_hours. The failure alarm fires after failed_runs failed
+  # runs in a row, with one run in each failure_period seconds.
   probes = {
     refund_dry_run = {
       schedule        = "rate(6 hours)"
@@ -45,6 +66,8 @@ locals {
       memory          = 16384
       timeout_seconds = 3600
       missing_hours   = 13
+      failure_period  = 3600
+      failed_runs     = 1
       environment = {
         OXIDE_PROBE_REFUND_LABEL            = var.refund_label
         OXIDE_PROBE_DEPLOY_PARAMETER_PREFIX = "${local.prefix}/deploy"
@@ -54,6 +77,29 @@ locals {
         AZTEC_NODE_API_KEY         = data.aws_secretsmanager_secret.shared["aztec-node-api-key"].arn
         OXIDE_PROBE_REFUND_ACCOUNT = aws_secretsmanager_secret.refund_account.arn
       }
+    }
+    # Each run costs one L1 transfer of self_sipa_amount, and the sweep tip and fee from it.
+    self_sipa_deposit = {
+      schedule        = "rate(1 hour)"
+      cpu             = 4096
+      memory          = 8192
+      timeout_seconds = 2700
+      missing_hours   = 3
+      failure_period  = 3600
+      failed_runs     = 1
+      environment     = merge(local.app_environment, { OXIDE_PROBE_SIPA_AMOUNT = var.self_sipa_amount })
+      secrets         = merge(local.app_secrets, { OXIDE_PROBE_L1_FUNDER_KEY = aws_secretsmanager_secret.l1_funder_key.arn })
+    }
+    sponsored_tx = {
+      schedule        = "rate(10 minutes)"
+      cpu             = 4096
+      memory          = 8192
+      timeout_seconds = 480
+      missing_hours   = 1
+      failure_period  = 600
+      failed_runs     = 2
+      environment     = local.app_environment
+      secrets         = local.app_secrets
     }
   }
 }
@@ -83,6 +129,22 @@ data "aws_secretsmanager_secret" "shared" {
 resource "aws_secretsmanager_secret" "refund_account" {
   name                    = "oxide/${var.deployment_env}/probes/refund-dry-run-account"
   description             = "Probe account and seeded deposits of the refund dry run."
+  kms_key_id              = data.aws_kms_alias.deployment_secrets.target_key_arn
+  recovery_window_in_days = 30
+}
+
+# The JSON { secret, salt } of a passkey test account with a ClaimFPC subscription on the app label.
+resource "aws_secretsmanager_secret" "probe_account" {
+  name                    = "oxide/${var.deployment_env}/probes/account"
+  description             = "Probe account of the ClaimFPC-sponsored probes."
+  kms_key_id              = data.aws_kms_alias.deployment_secrets.target_key_arn
+  recovery_window_in_days = 30
+}
+
+# The hex private key of an L1 account that holds the fee token and ETH for gas. It is also the SIPA recovery account.
+resource "aws_secretsmanager_secret" "l1_funder_key" {
+  name                    = "oxide/${var.deployment_env}/probes/l1-funder-key"
+  description             = "L1 key that funds the self_sipa_deposit probe."
   kms_key_id              = data.aws_kms_alias.deployment_secrets.target_key_arn
   recovery_window_in_days = 30
 }

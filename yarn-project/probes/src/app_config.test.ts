@@ -1,0 +1,43 @@
+import { describe, expect, it } from '@jest/globals';
+
+import { appDeployment } from './app_config.js';
+
+const FEE_TOKEN = '0x1111111111111111111111111111111111111111';
+const ENTRY = {
+  label: 'v5',
+  deploymentType: 'oxide-app',
+  chainId: '1',
+  rollupVersion: '2',
+  teeRegistry: '0xaa',
+  l2Broadcaster: '0xbb',
+  operationExecutor: '0xcc',
+  sipaFactory: '0xdd',
+  forwardingTable: '0xee',
+  feeToken: FEE_TOKEN,
+  bridges: [
+    { token: '0x2222222222222222222222222222222222222222', portal: '0x02', l2Token: '0x03', fpcBeneficiary: '0x04' },
+    { token: FEE_TOKEN.toUpperCase().replace('0X', '0x'), portal: '0x12', l2Token: '0x13', fpcBeneficiary: '0x14' },
+  ],
+};
+
+describe('appDeployment', () => {
+  it('returns the label with the bridge of its fee token', () => {
+    expect(appDeployment({ deployments: [ENTRY] }, 'v5')).toMatchObject({
+      sipaFactory: '0xdd',
+      portal: '0x12',
+      l2Token: '0x13',
+      claimFpc: '0x14',
+      depositSubsidy: undefined,
+    });
+  });
+
+  it('rejects a bridge deployment', () => {
+    const bridge = { ...ENTRY, deploymentType: 'oxide-bridge' };
+    expect(() => appDeployment({ deployments: [bridge] }, 'v5')).toThrow('no app deployment for label v5');
+  });
+
+  it('rejects a label without a fee-token bridge', () => {
+    const entry = { ...ENTRY, bridges: [ENTRY.bridges[0]] };
+    expect(() => appDeployment({ deployments: [entry] }, 'v5')).toThrow('no bridge for its fee token');
+  });
+});

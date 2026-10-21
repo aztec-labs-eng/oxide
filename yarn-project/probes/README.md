@@ -28,4 +28,12 @@ Seed the probe account on each portal of the label before the freeze, with `yarn
 4. Just before the freeze: `ops:seed-refund-probe probe unprocessed-deposit <amount> probe-account.json`.
 5. After each change to the file (a `pending` deposit is one that the script did not confirm; the probe ignores it): `aws secretsmanager put-secret-value --secret-id oxide/<env>/probes/refund-dry-run-account --secret-string file://probe-account.json`.
 
-After the freeze, a deposit kind that has no seed on a frozen portal, or whose seed has another refund kind, fails the probe. The probe checks the other refunds before it fails.
+A deposit kind that has no seed on a portal is a logged skip of that refund, not a failure.
+
+## self_sipa_deposit and sponsored_tx
+
+Both use the app deployment of `OXIDE_PROBE_LABEL` (default `v5`) and its fee-token bridge. The bridge's `fpcBeneficiary` is the ClaimFPC. `self_sipa_deposit` derives a fresh deposit SIPA of the probe account, sends it `OXIDE_PROBE_SIPA_AMOUNT` of the fee token from the funder, broadcasts its SIPA event and sweep in one ClaimFPC-sponsored L2 tx, and waits `OXIDE_PROBE_SWEEP_TIMEOUT_SECONDS` (default 1200) for a `Sweep`. `sponsored_tx` sends one sponsored SIPA event from the probe account to itself, and logs a failure reason: `allowance_exhausted`, `fee_above_cap`, `proof`, `node_rejected` or `other`.
+
+Secrets: `oxide/<env>/probes/account` (`OXIDE_PROBE_ACCOUNT`, the JSON `{ secret, salt }` of a passkey test account with a ClaimFPC subscription) and `oxide/<env>/probes/l1-funder-key` (`OXIDE_PROBE_L1_FUNDER_KEY`, an L1 key with the fee token and ETH; it is also the SIPA recovery account).
+
+Both probes skip with `ClaimFPC ... not configured` until this repository has a ClaimFPC artifact and sponsored-tx builder for its pinned Aztec release (see `src/claim_fpc.ts`).

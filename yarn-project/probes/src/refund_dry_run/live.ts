@@ -26,10 +26,10 @@ import type { L1SubmitContext, RegisteredTeeSigner } from '@oxide/oxide-client/t
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import { buildPlainExecutorCall } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 
-import { SSMClient } from '@aws-sdk/client-ssm';
 import { type Hex, type PublicClient, createPublicClient, http } from 'viem';
 
-import type { StepFn } from '../runner.js';
+import { readNodeUrl } from '../node_url.js';
+import { ProbeSkipped, type StepFn } from '../runner.js';
 import {
   type ManifestPortal,
   type RefundDryRunConfig,

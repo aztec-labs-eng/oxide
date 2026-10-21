@@ -10,7 +10,7 @@ gh workflow run probes-deploy.yml -f environment=<env>
 
 The workflow runs `deployer/bash/probes/deploy_probes.sh`. It builds the image with `yarn-project/probes/Dockerfile`, pushes it to `oxide-probes-<env>` (from `infra/root`) with the tag `git-<commit>` when that tag is missing, then plans and applies this root.
 
-Before the first apply, apply `infra/root`. Before the refund dry run can start, seed the secret `oxide/<env>/probes/refund-dry-run-account` (see `yarn-project/probes/README.md`). Until someone seeds it, a new env pages `probe_missing` 13 h after the apply. The task also reads `oxide/<env>/shared/l1-metrics-rpc-url` and `oxide/<env>/shared/aztec-node-api-key`.
+Before the first apply, apply `infra/root`. Before the refund dry run can start, seed the secret `oxide/<env>/probes/refund-dry-run-account`. Before the sponsored probes can start, seed `oxide/<env>/probes/account` and `oxide/<env>/probes/l1-funder-key` (see `yarn-project/probes/README.md`). The task also reads `oxide/<env>/shared/l1-metrics-rpc-url` and `oxide/<env>/shared/aztec-node-api-key`.
 
 ## State
 
