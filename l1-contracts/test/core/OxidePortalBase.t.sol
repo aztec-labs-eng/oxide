@@ -15,6 +15,8 @@ import {ForwardingTable} from "@periphery/ForwardingTable.sol";
 import {ForwardingTableFixture, REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 import {Resolver} from "@periphery/Resolver.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
+import {OperationExecutor} from "@periphery/OperationExecutor.sol";
+import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {ProverSubsidy} from "@periphery/ProverSubsidy.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
@@ -57,6 +59,7 @@ abstract contract OxidePortalBase is Test {
   RegistrationSIPA internal registrationSIPAImplementation;
   Resolver internal resolver;
   DepositSubsidy internal depositSubsidy;
+  OperationExecutor internal operationExecutor;
   AggregatorV3Interface internal ethUsdFeed;
   PlainWithdrawalSubsidy internal plainWithdrawalSubsidy;
   ProverSubsidy internal proverSubsidy;
@@ -200,7 +203,10 @@ abstract contract OxidePortalBase is Test {
     vm.stopPrank();
     ethUsdFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
     plainWithdrawalExecutor = new PlainWithdrawalExecutor(address(portal), 0, address(0), OWNER, ethUsdFeed);
-    depositSubsidy = new DepositSubsidy(OWNER, address(portal), ethUsdFeed, sipaFactory);
+    operationExecutor = new OperationExecutor();
+    depositSubsidy = new DepositSubsidy(
+      OWNER, address(portal), IOperationExecutor(address(operationExecutor)), ethUsdFeed, sipaFactory
+    );
     plainWithdrawalSubsidy = plainWithdrawalExecutor.SUBSIDY();
     proverSubsidy = new ProverSubsidy(OWNER, address(portal));
 

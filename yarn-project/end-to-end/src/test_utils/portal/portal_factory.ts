@@ -248,6 +248,7 @@ export class PortalFactory {
     subsidyBudget = 0n,
     sipaFactory,
     priceFeed,
+    operationExecutor = EthAddress.ZERO,
     registry,
     plainWithdrawalExecutorFee = { fee: 0n, beneficiary: EthAddress.ZERO },
   }: {
@@ -291,6 +292,11 @@ export class PortalFactory {
     sipaFactory?: EthAddress;
     /** ETH/USD feed the portal's subsidies price gas against. Defaults to the rollup setup's feed. */
     priceFeed?: EthAddress;
+    /**
+     * The OperationExecutor whose relays the portal's DepositSubsidy pays. Defaults to none, so the subsidy pays
+     * nothing and a sweep through it lives off its fee.
+     */
+    operationExecutor?: EthAddress;
     /**
      * The Aztec Registry that the portal and its TeeRegistry bind to. Defaults to the rollup setup's registry. A
      * migration suite names the Registry that an older rollup shares with this one.
@@ -365,6 +371,7 @@ export class PortalFactory {
       l1Client,
       owner,
       portal.address,
+      operationExecutor,
       subsidyPriceFeed,
       sipaFactory ?? this.rollupSetup.sipaFactory,
     );

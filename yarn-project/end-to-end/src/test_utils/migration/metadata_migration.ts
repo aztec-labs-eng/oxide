@@ -902,10 +902,12 @@ export class MetadataMigrationHarness {
     const { l1Client } = this.setup.context.deployL1ContractsValues;
     // The destination setup's DepositSubsidy accepts only SIPAs of that setup's SIPAFactory. The metadata SIPA comes
     // from the source SIPAFactory, which the NameRegistry and every controller share.
+    const executor = args.executor ?? (await deployOperationExecutor(l1Client));
     const depositSubsidy = await deployDepositSubsidy(
       l1Client,
       EthAddress.fromString(DOMAIN_OWNER.address),
       destination.portal.address,
+      executor,
       this.setup.priceFeed,
       EthAddress.fromString(this.sipaFactory),
     );
@@ -931,7 +933,6 @@ export class MetadataMigrationHarness {
       forwardingTable,
     );
     expect(derivedSipa.toLowerCase()).toBe(sipa.toLowerCase());
-    const executor = args.executor ?? (await deployOperationExecutor(l1Client));
     const sweepArgs: SweepArgs = {
       token,
       relayer: executor.toString() as Address,

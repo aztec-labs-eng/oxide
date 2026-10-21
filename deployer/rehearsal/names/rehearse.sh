@@ -34,6 +34,7 @@ code() { cast codehash "$1" --rpc-url "$ETH_RPC_URL"; }
 call() { cast call "$1" "$2" "${@:3}" --rpc-url "$ETH_RPC_URL"; }
 say() { printf '\n=== %s\n' "$*"; }
 dai=$(deploy MockToken); susds=$(deploy MockToken); registry=$(deploy MockRegistry); feed=$(deploy MockFeed)
+executor=$(deploy MockExecutor)
 portalDai1=$(deploy MockPortal "$dai" 7); portalDai2=$(deploy MockPortal "$dai" 7); portalSusds=$(deploy MockPortal "$susds" 7)
 usdc=$(deploy MockToken); portalUsdc=$(deploy MockPortal "$usdc" 7)
 fpcDai1=0x000000000000000000000000000000000000f0a1; fpcDai2=0x000000000000000000000000000000000000f0a2
@@ -149,21 +150,22 @@ VARS
 }
 rows_ethp() { # key=portal:token:maxSubsidy..., the subsidies of the rows; the code that prepare_name_core runs
   node --input-type=module -e "
-    import { rowResources } from '$ROOT/deployer/dist/names/name_core.js';
+    import { executorResource, rowResources } from '$ROOT/deployer/dist/names/name_core.js';
     const lines = process.argv.slice(1).map(arg => {
       const [key, rest] = arg.split('=');
       const [portal, codeHash, token, max] = rest.split(':');
       return rowResources(key, { portal, portalCodeHash: codeHash, token, priceFeed: '$feed',
-        priceFeedCodeHash: '$(code "$feed")', config: ['1', max, '2', '3', '4'] });
+        priceFeedCodeHash: '$(code "$feed")', config: ['1', max, '3'] });
     });
-    process.stdout.write(lines.join('\n'));
+    const executor = executorResource({ address: '$executor', codeHash: '$(code "$executor")' });
+    process.stdout.write([executor, ...lines].join('\n'));
   " "$@" > etherplan/name-core/rows.ethp
 }
 record_core_calls() { # keys...
   local subsidies='{}'
   for key in "$@"; do
     subsidies=$(jq -c --arg key "setDepositConfig_$key" \
-      --argjson config "$(call "$(outputs name-core depositSubsidy_$key)" '$depositConfig()(uint128,uint128,uint128,uint128,uint128)' | awk '{print $1}' | jq -R . | jq -sc .)" \
+      --argjson config "$(call "$(outputs name-core depositSubsidy_$key)" '$depositConfig()(uint128,uint128,uint128)' | awk '{print $1}' | jq -R . | jq -sc .)" \
       '. + {($key): $config}' <<< "$subsidies")
   done
   jq -n --arg controller "$(call "$nameRegistry" 'registrationController()(address)' | tr A-F a-f)" \
@@ -237,7 +239,7 @@ check "$(call "$table" '$beneficiary()(address)')" "$A1" 'beneficiary repointed'
 apply_core 500000 "$fpcDai2" "dai:$portalDai1:$dai:200" "susds:$portalSusds:$susds:100"
 check "$(call "$controller1" 'isBeneficiary(address)(bool)' "$fpcDai2")" true 'new DAI FPC funder added'
 check "$(call "$controller1" 'isBeneficiary(address)(bool)' "$fpcDai1")" true 'earlier DAI FPC funder stays'
-check "$(call "$(outputs name-core depositSubsidy_dai)" '$depositConfig()(uint128,uint128,uint128,uint128,uint128)' | sed -n 2p | awk '{print $1}')" 200 'DAI deposit config updated in place'
+check "$(call "$(outputs name-core depositSubsidy_dai)" '$depositConfig()(uint128,uint128,uint128)' | sed -n 2p | awk '{print $1}')" 200 'DAI deposit config updated in place'
 
 say name-core: registration fee change replaces and repoints the controller
 apply_core 600000 "$fpcDai2" "dai:$portalDai1:$dai:200" "susds:$portalSusds:$susds:100"

@@ -51,11 +51,9 @@ const SIPA_DEPOSIT = TOKEN;
 /** Each subsidy's pot. Its cap and its pot never bind in this suite. */
 const SUBSIDY_BUDGET = 1_000n * TOKEN;
 const DEPOSIT_SUBSIDY = {
-  approximateMinProfit: 25n * 10n ** 16n,
-  max: 100n * TOKEN,
-  minFee: 25n * 10n ** 16n,
+  targetRelayerProfit: 25n * 10n ** 16n,
+  maxSubsidyPerOperation: 100n * TOKEN,
   minCreditedAmount: 0n,
-  overheadGas: 0n,
 };
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
 
@@ -102,8 +100,11 @@ describe('e2e_portal_version_relayer', () => {
     rollupVersion = BigInt(deployL1ContractsValues.rollupVersion);
     publicClient = createPublicClient({ chain: foundry, transport: http(getL1RpcUrl(rollupSetup)), ccipRead: false });
 
+    // The deposit subsidies pay only the relays of the executor they are built with, so it comes first.
+    executor = await deployOperationExecutor(l1Client);
     const factory = new PortalFactory(rollupSetup);
     const portalOptions = {
+      operationExecutor: executor,
       subsidyPricing: { withdrawalSubsidyStartPriceWei: 0n, maxSubsidyPerWithdrawal: 100n * TOKEN },
       subsidyBudget: SUBSIDY_BUDGET,
       // Three SIPA deposits on the first portal: its sweep test, the separation test's marker and the two-token SIPA.
@@ -113,7 +114,6 @@ describe('e2e_portal_version_relayer', () => {
     const second = await factory.deployPortal({ ...portalOptions, version: first });
 
     ({ contract: broadcaster } = await BroadcasterContract.deploy(wallet).send({ from: accounts[0] }));
-    executor = await deployOperationExecutor(l1Client);
 
     // A deposit SIPA reaches the portal of each token through its forwarding table, so one table lists both portals
     // and one implementation serves both tokens.
@@ -262,7 +262,7 @@ describe('e2e_portal_version_relayer', () => {
       const subsidyPaid = (await tokenBalance(portal, relayerAddress)) - before.relayer - depositFee;
       logger.info(`Portal ${index} sweep: fee ${depositFee}, deposit subsidy ${subsidyPaid}`);
       expect(subsidyPaid).toBeGreaterThan(0n);
-      expect(subsidyPaid).toBeLessThanOrEqual(DEPOSIT_SUBSIDY.max);
+      expect(subsidyPaid).toBeLessThanOrEqual(DEPOSIT_SUBSIDY.maxSubsidyPerOperation);
       expect(before.subsidy - (await tokenBalance(portal, portal.depositSubsidyAddress))).toBe(subsidyPaid);
       expect((await tokenBalance(portal, portal.portal.address)) - before.portal).toBe(SIPA_DEPOSIT - depositFee);
     },

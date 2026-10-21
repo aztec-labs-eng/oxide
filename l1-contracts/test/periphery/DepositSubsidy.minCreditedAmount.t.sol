@@ -8,6 +8,8 @@ import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {ForwardingTable} from "@periphery/ForwardingTable.sol";
+import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
+import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DAI, USDC, THREE_POOL} from "@periphery/ThreePoolLib.sol";
@@ -20,6 +22,7 @@ import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {ForwardingTableFixture, DEPOSIT_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
+import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 
 contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
@@ -29,7 +32,13 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
   function setUp() public virtual override {
     super.setUp();
     MockV3Aggregator feed = new MockV3Aggregator(8, PRICED_FEED_ANSWER);
-    sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
+    sm = new DepositSubsidy(
+      OWNER,
+      address(portal),
+      IOperationExecutor(address(operationExecutor)),
+      AggregatorV3Interface(address(feed)),
+      sipaFactory
+    );
     underlying.mint(address(sm), 1_000_000 ether);
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
@@ -112,14 +121,11 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
 
   function _setMinCreditedAmount(uint256 _minCreditedAmount) internal {
     vm.prank(OWNER);
-    sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT, uint128(_minCreditedAmount), 0);
+    sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, uint128(_minCreditedAmount));
   }
 
   function _submit(bytes memory _callData) internal returns (uint256 quote) {
-    vm.prank(relayer);
-    (bool ok, bytes memory ret) = address(sm).call(_callData);
-    require(ok, "sweep reverted");
-    quote = abi.decode(ret, (uint256));
+    (quote,) = RelayerTransaction.send(relayer, sm, _callData);
   }
 
   function _depositIntent(bytes32 _salt) internal pure returns (bytes memory) {
@@ -152,7 +158,9 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
   }
 
   function _sweepCd(address _sipa, bytes memory _intentData) internal view returns (bytes memory) {
-    return abi.encodeCall(DepositSubsidy.sweepForSubsidy, (ISIPA(_sipa), address(underlying), relayer, _intentData, ""));
+    return abi.encodeCall(
+      DepositSubsidy.sweepForSubsidy, (ISIPA(_sipa), address(underlying), address(operationExecutor), _intentData, "")
+    );
   }
 
   function _deployCd(bytes memory _intentData) internal view returns (bytes memory) {
@@ -164,7 +172,7 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
         _recoveryCommitment("recovery"),
         true,
         address(underlying),
-        relayer,
+        address(operationExecutor),
         _intentData,
         ""
       )
@@ -227,7 +235,13 @@ contract DepositSubsidyMinCreditedAmountUsdcTest is Test {
     vm.fee(4e9);
     vm.txGasPrice(4e9);
     MockV3Aggregator feed = new MockV3Aggregator(8, 2500e8);
-    sm = new DepositSubsidy(owner, address(daiPortal), AggregatorV3Interface(address(feed)), sipaFactory);
+    sm = new DepositSubsidy(
+      owner,
+      address(daiPortal),
+      IOperationExecutor(address(new OperationExecutor())),
+      AggregatorV3Interface(address(feed)),
+      sipaFactory
+    );
     MintableToken(address(DAI)).mint(address(sm), 1_000_000e18);
   }
 
@@ -257,14 +271,19 @@ contract DepositSubsidyMinCreditedAmountUsdcTest is Test {
       sipaFactory.implementationFor(SIPABase.Intent.Deposit), keccak256(intent), RECOVERY, ROLLUP_VERSION, true, table
     );
     MintableToken(address(USDC)).mint(sipa, AMOUNT_6DEC);
-    return
-      sm.deployAndSweepForSubsidy(table, SIPABase.Intent.Deposit, RECOVERY, true, address(USDC), relayer, intent, "");
+    (uint256 subsidy,) = RelayerTransaction.send(
+      relayer,
+      sm,
+      abi.encodeCall(
+        DepositSubsidy.deployAndSweepForSubsidy,
+        (table, SIPABase.Intent.Deposit, RECOVERY, true, address(USDC), address(sm.EXECUTOR()), intent, "")
+      )
+    );
+    return subsidy;
   }
 
   function _setMinCreditedAmount(uint256 _minCreditedAmount) internal {
     vm.prank(owner);
-    sm.setDepositConfig(
-      uint128(DEPOSIT_SWEEP_TIP), type(uint128).max, uint128(DEPOSIT_SWEEP_TIP), uint128(_minCreditedAmount), 0
-    );
+    sm.setDepositConfig(uint128(DEPOSIT_SWEEP_TIP), type(uint128).max, uint128(_minCreditedAmount));
   }
 }

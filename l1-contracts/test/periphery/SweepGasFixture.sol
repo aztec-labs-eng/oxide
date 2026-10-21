@@ -13,7 +13,7 @@ import {DEPOSIT_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 abstract contract SweepGasFixture is RegistrationTestBase {
   uint256 internal constant HARNESS_TO_CHAIN = 99_827;
 
-  function _setupInbox() internal override {
+  function _setupInbox() internal virtual override {
     Inbox realInbox = new Inbox(address(rollup), IERC20(address(underlying)), ROLLUP_VERSION, 512);
     wiredInbox = IInbox(address(realInbox));
   }
@@ -37,6 +37,11 @@ abstract contract SweepGasFixture is RegistrationTestBase {
 
   function _lastCallChainCost(bytes memory _callData) internal returns (uint256) {
     return _lastCallCost(_callData) + HARNESS_TO_CHAIN;
+  }
+
+  function _openNextInboxBucket() internal {
+    vm.warp(block.timestamp + 12);
+    vm.roll(block.number + 1);
   }
 
   uint256 internal constant PRICED_UNIT_FEE = 4e9;

@@ -3,8 +3,8 @@
 # deployer supplies each call's prior value from the current receipt. A bless repoints its intent to a new
 # implementation; the SIPAFactory keeps blessing the earlier one, so the SIPAs of that implementation still sweep.
 # The SIPAs route through a forwarding table: this project approves it on the factory, adds the FPC funder of its fee
-# token row as a registration beneficiary, and deploys the deposit subsidy of each row. prepare_name_core writes the
-# resources of each row to rows.ethp, because Etherplan has no loops.
+# token row as a registration beneficiary, and deploys the deposit subsidy of each row, bound to the channel's executor.
+# prepare_name_core writes the executor and the resources of each row to rows.ethp, because Etherplan has no loops.
 
 chain_id = var.chainId
 mixer = var.mixer
