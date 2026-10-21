@@ -33,11 +33,13 @@ export interface EscrowWithdrawalArgs {
   recoveryAccount: EthAddress;
   /** DAI the escrow pays the relayer that calls `deployAndExecute`. */
   relayerTip: bigint;
-  /**
-   * The portal that the withdrawal's finalization request targets. A relayer finalizes the withdrawal from the request,
-   * and so funds the escrow.
-   */
+  /** The portal that releases the withdrawal. A relayer finalizes the withdrawal from its request, and so funds the escrow. */
   portal: EthAddress;
+  /**
+   * The withdrawal subsidy that `plainWithdrawalExecutor` created. When it is given, the finalization request targets
+   * it, so the subsidy pays the gas of the relayer that finalizes the withdrawal.
+   */
+  withdrawalSubsidy?: EthAddress;
   /** Fresh randomness if omitted. Give it when you derive `recoverySalt` from it. Never reuse it. */
   nonce?: Hex;
   /**
@@ -125,7 +127,12 @@ export function buildEscrowWithdrawal<TEscrowArgs>(
     relayerTip: args.withdrawalRelayerTip,
     amount: args.amount,
     proverTip: args.proverTip,
-    finalizationRequestBroadcastParams: { broadcaster: args.broadcaster, portal: args.portal, payoutToken: args.dai },
+    finalizationRequestBroadcastParams: {
+      broadcaster: args.broadcaster,
+      portal: args.portal,
+      withdrawalSubsidy: args.withdrawalSubsidy,
+      payoutToken: args.dai,
+    },
   });
   const l1Operation: BroadcastL1Operation = {
     target: factory,

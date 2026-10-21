@@ -9,6 +9,7 @@ import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import type { PublicClient } from 'viem';
 
 import type { L1TxQueue } from '../../l1/l1_tx_queue.js';
+import { ExitPortals, ExitTargets } from '../../l1_operations/exit_targets.js';
 import type { PriceOracle } from '../../price_oracle/price_oracle.js';
 import { FinalizationRequestSource } from '../finalization_request_source.js';
 import { FinalizationRequestWatcher } from '../finalization_request_watcher.js';
@@ -71,7 +72,12 @@ export class OxideProverClaimRewardCollector {
     const requestSources = await Promise.all(
       config.portals.map(
         async (entry, i) =>
-          new FinalizationRequestSource(node, await contracts[i].getPortalDomain(), entry.broadcasterAddress),
+          new FinalizationRequestSource(
+            node,
+            await contracts[i].getPortalDomain(),
+            entry.broadcasterAddress,
+            new ExitTargets(new ExitPortals(l1Client), contracts[i].address),
+          ),
       ),
     );
     const requestWatchers = requestSources.map(requestSource => new FinalizationRequestWatcher(node, requestSource));

@@ -220,6 +220,7 @@ describe('e2e_swap_on_withdraw', () => {
           recoveryAccount: RECOVERY_ACCOUNT,
           relayerTip: SWAP_TIP,
           portal: portal.portal.address,
+          withdrawalSubsidy: portal.withdrawalSubsidyAddress,
         };
         const swap = buildSwapOnWithdraw(swapArgs);
 

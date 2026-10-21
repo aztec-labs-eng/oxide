@@ -75,7 +75,9 @@ const deps = (portal: any): ProverClaimAdaptorDeps => ({
 });
 
 const requestSourceOf = (initiation: Awaited<ReturnType<typeof initiationFixture>>) =>
-  new FinalizationRequestSource(initiation.node, portalDomain, initiation.broadcaster);
+  new FinalizationRequestSource(initiation.node, portalDomain, initiation.broadcaster, {
+    settlesExits: target => Promise.resolve(target.equals(portalDomain.l1Portal)),
+  });
 
 describe('ProverClaimDiscoveryAdaptor freeze gating', () => {
   it('discovers a claim on a live portal', async () => {
