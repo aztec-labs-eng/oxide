@@ -1,6 +1,6 @@
 resource "aws_ecr_repository" "tee_service" {
   for_each             = toset(["registrar", "router"])
-  name                 = "oxide-tee-${each.key}-${var.environment}"
+  name                 = "${local.root_resource_prefix}-tee-${each.key}-${var.environment}"
   image_tag_mutability = "IMMUTABLE"
 
   encryption_configuration {
@@ -58,7 +58,7 @@ resource "aws_ecr_lifecycle_policy" "build_cache" {
 }
 
 resource "aws_sns_topic" "alerts" {
-  name = "oxide-${var.environment}-alerts"
+  name = "${local.root_resource_prefix}-${var.environment}-alerts"
 }
 
 resource "aws_sns_topic_policy" "alerts" {
