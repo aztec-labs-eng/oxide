@@ -607,19 +607,26 @@ function parseStoredEntry(value: unknown, id: string): Entry {
   return entry as unknown as Entry;
 }
 
-type EntryBody = Json & { entry: Entry; smoke?: Json };
+// `anchoredOn` is 'accounts' for an app entry whose ID stays on its accounts. An app entry without it was first
+// published while an app ID stayed on its forwarding table, and it keeps that table.
+type EntryBody = Json & { entry: Entry; smoke?: Json; anchoredOn?: 'accounts' };
 
 // The record wraps the public entry as `entry`, so the optional publisher adds only a label and no catalog path
 // reaches the public files. A bridge deployment ID stays on the bridge it was first composed with; an app deployment
-// ID stays on its forwarding table. Bridges can join a deployment but never leave it.
+// ID stays on its accounts, the names of its users. Bridges can join a deployment but never leave it, so a Portal
+// that moves needs a new deployment ID. Everything else, such as a new forwarding table or channel, is a revision.
 export const entryUnit: UnitSpec<EntryBody> = {
   kind: 'entry',
   stages: ['composed'],
-  anchoredBy: requires => (requires.forwardingTable ? ['forwardingTable'] : ['bridge']),
+  anchoredBy: (requires, body) =>
+    requires.forwardingTable ? [body.anchoredOn === 'accounts' ? 'accounts' : 'forwardingTable'] : ['bridge'],
   fixed: () => ({}),
   // Provenance and timestamps alone publish nothing.
   facts: ({ entry: { gitSha: _gitSha, deployedAt: _deployedAt, updatedAt: _updatedAt, ...facts } }) => facts,
-  parseBody: (r, { id }) => ({ ...r, entry: parseStoredEntry(r.entry, id) }),
+  parseBody: (r, { id }) => {
+    requireValue(r.anchoredOn === undefined || r.anchoredOn === 'accounts', `${id} has an unknown anchoredOn`);
+    return { ...r, entry: parseStoredEntry(r.entry, id) };
+  },
 };
 
 // What the entry pins: the exact revision of every unit it composes.
@@ -674,12 +681,6 @@ export function planEntry(store: Store, records: Records, entry: Entry, smoke?: 
       level(entry) >= level(stored),
       `${describe(entry)} would drop what ${describe(stored)} committed to; a channel, names and SIPA addresses cannot be withdrawn`,
     );
-    // A channel ID is fixed to one L2 and contract pair; the entry's users broadcast on it, so it cannot change.
-    const storedChannel = current.record.requires.channel;
-    requireValue(
-      !storedChannel || sameIdentity(storedChannel, requires.channel),
-      `channel is fixed for ${id}; a new channel needs a new deployment ID`,
-    );
     // Users hold notes of every bridge a deployment listed, so a bridge cannot leave it or move under its row. A
     // new bridge for a row is a new deployment.
     for (const role of bridgeRoles(current.record.requires)) {
@@ -701,11 +702,13 @@ export function planEntry(store: Store, records: Records, entry: Entry, smoke?: 
       'a Portal is frozen; a new deployment that can only refund is not published',
     );
   }
+  const anchoredOnAccounts = isApp(entry) && (!current || current.record.anchoredOn === 'accounts');
   const candidate: Candidate<EntryBody> = {
     stage: 'composed',
     requires,
     entry,
     ...(smoke ? { smoke } : {}),
+    ...(anchoredOnAccounts ? { anchoredOn: 'accounts' as const } : {}),
   };
   const { value } = planRevision(store, entryUnit, id, candidate, entryOptions(current));
   return { current, candidate, changed: value !== undefined };

@@ -21,13 +21,13 @@ unchanged     reused as it is
 | ClaimFPC of a bridge | - | Bridge, deployment. An app: also forwarding table, name-core, operator | Deploy the ClaimFPC, smoke test |
 | Name-core fees or contracts | - | Name-core, operator, deployment | Smoke test |
 | Beneficiary or a new intent | - | Forwarding table, name-core, operator, deployment | Smoke test |
-| Fees of a listed intent | Forwarding table, deployment | Name-core, operator | New deposit addresses, smoke test |
+| Fees of a listed intent | Forwarding table | Name-core, operator, deployment | New deposit addresses, smoke test |
 | Deposit policy | - | Name-core, operator, deployment | Smoke test |
 | Registrar or router code | - | Fleet, deployment | - |
 | A new token | The token's bridge | Forwarding table, name-core, operator, deployment | Smoke test |
 | A fixed bridge value of a token | The token's bridge, forwarding table, deployment | Name-core, operator | New deposit addresses, smoke test |
 | Enclave code, Portal code or token code | Bridge factory, every bridge, fleet, forwarding table, deployment | Name-core, operator | Approve the PCR0, new deposit addresses, smoke test |
-| Forwarding-table code | Forwarding table, deployment | Name-core, operator | New deposit addresses, smoke test |
+| Forwarding-table code | Forwarding table | Name-core, operator, deployment | New deposit addresses, smoke test |
 | New L2 | Bridge factory, every bridge, fleet, channel, forwarding table, deployment | Name-core, operator | Approve the PCR0, a relayer for the L2 |
 | Add a channel to a bridge | Channel | Deployment | - |
 | Feature contract or variable | - | Feature, deployment | - |
@@ -247,15 +247,17 @@ A rebuild that does not change the enclave code keeps the same PCR0. A fleet run
 
 ## Forwarding-table code
 
-Every SIPA address commits to its table, and the table's code fixes its address. New table code is a new forwarding-table ID, and so a new deployment.
+Every SIPA address commits to its table, and the table's code fixes its address. New table code is a new forwarding-table ID. The deployment keeps its ID, because its Portals stay. The same applies to a new fee for a listed intent.
 
 ```yaml
-new ID: [ftb-zkmon2, dep-zkmon2]
-new record: [nc-zkmon, rop-zkmon]      # name-core approves the new table; the operator entry points at it
+new ID: [ftb-zkmon2]
+new record: [nc-zkmon, rop-zkmon, dep-zkmon]   # name-core approves the new table; the operator entry points at it
 unchanged: [bridges, fleet, channel, accounts]
 ```
 
-Every user gets new deposit addresses. The old table stays approved on the factory, so the SIPAs on it still sweep through its rows.
+Rerun Deploy Oxide with the same tag and `-f forwarding_table_id=ftb-zkmon2`. Every user gets new deposit addresses under the same deployment label. The old table stays approved on the factory, so the SIPAs on it still sweep through its rows, at the old fees.
+
+An app deployment that was first published while an app deployment ID stayed on its forwarding table keeps that table. A new table for it needs a new deployment ID.
 
 ## New L2
 
