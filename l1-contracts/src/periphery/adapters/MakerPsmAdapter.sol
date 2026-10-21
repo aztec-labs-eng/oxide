@@ -15,7 +15,7 @@ contract MakerPsmAdapter is CoreAdapter {
   function psmBuyGem(IMakerPsm _psm, uint256 _amountIn, uint256 _minOut, address _recipient) external {
     _requireRecipient(_recipient);
     IERC20 tokenIn = IERC20(_psm.dai());
-    uint256 amountIn = _resolveAmount(tokenIn, _amountIn);
+    uint256 amountIn = _resolveERC20Amount(tokenIn, _amountIn);
     uint256 to18ConversionFactor = _psm.to18ConversionFactor();
     uint256 tout = _psm.tout();
     uint256 gemAmt = (amountIn * WAD) / (to18ConversionFactor * (WAD + tout));

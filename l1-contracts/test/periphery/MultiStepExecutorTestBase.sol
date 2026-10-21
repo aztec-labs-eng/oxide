@@ -4,33 +4,18 @@ pragma solidity >=0.8.27;
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
-import {IERC20} from "@oz/token/ERC20/IERC20.sol";
-import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
-import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
-import {IWETH9} from "@uniswap/v4-periphery/src/interfaces/external/IWETH9.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
-import {IMakerPsm} from "@periphery/interfaces/IMakerPsm.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {MultiStepExecutor} from "@periphery/MultiStepExecutor.sol";
-import {CoreAdapter} from "@periphery/adapters/CoreAdapter.sol";
-import {CurveAdapter} from "@periphery/adapters/CurveAdapter.sol";
-import {MakerPsmAdapter} from "@periphery/adapters/MakerPsmAdapter.sol";
-import {UniswapV3Adapter} from "@periphery/adapters/UniswapV3Adapter.sol";
-import {WethAdapter} from "@periphery/adapters/WethAdapter.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
-import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
 import {MockCallTarget} from "@test/mocks/MockCallTarget.sol";
-import {MockUniversalRouter} from "@test/mocks/MockUniversalRouter.sol";
-import {MockWETH9} from "@test/mocks/MockWETH9.sol";
 
 abstract contract MultiStepExecutorHelpers is OxidePortalBase {
   uint256 internal constant MAX = type(uint256).max;
-  uint24 internal constant POOL_FEE_500 = 500;
 
   uint256 internal withdrawalCount;
 
@@ -107,70 +92,6 @@ abstract contract MultiStepExecutorHelpers is OxidePortalBase {
     });
   }
 
-  function _curveStep(
-    CurveAdapter _adapter,
-    ICurve3Pool _pool,
-    int128 _i,
-    int128 _j,
-    uint256 _amountIn,
-    uint256 _minOut,
-    address _recipient
-  ) internal pure returns (MultiStepExecutor.Step memory) {
-    return MultiStepExecutor.Step({
-      target: address(_adapter),
-      data: abi.encodeCall(CurveAdapter.curveExchange, (_pool, _i, _j, _amountIn, _minOut, _recipient))
-    });
-  }
-
-  function _psmBuyGemStep(
-    MakerPsmAdapter _adapter,
-    IMakerPsm _psm,
-    uint256 _amountIn,
-    uint256 _minOut,
-    address _recipient
-  ) internal pure returns (MultiStepExecutor.Step memory) {
-    return MultiStepExecutor.Step({
-      target: address(_adapter), data: abi.encodeCall(MakerPsmAdapter.psmBuyGem, (_psm, _amountIn, _minOut, _recipient))
-    });
-  }
-
-  function _uniswapV3ExactInStep(
-    UniswapV3Adapter _adapter,
-    bytes memory _path,
-    uint256 _amountIn,
-    uint256 _minOut,
-    address _recipient
-  ) internal pure returns (MultiStepExecutor.Step memory) {
-    return MultiStepExecutor.Step({
-      target: address(_adapter),
-      data: abi.encodeCall(UniswapV3Adapter.uniswapV3ExactIn, (_path, _amountIn, _minOut, _recipient))
-    });
-  }
-
-  function _unwrapStep(WethAdapter _adapter, uint256 _amount, address _recipient)
-    internal
-    pure
-    returns (MultiStepExecutor.Step memory)
-  {
-    return MultiStepExecutor.Step({
-      target: address(_adapter), data: abi.encodeCall(WethAdapter.unwrapWeth, (_amount, _recipient))
-    });
-  }
-
-  function _erc20TransferStep(CoreAdapter _adapter, IERC20 _token, uint256 _amount, address _recipient)
-    internal
-    pure
-    returns (MultiStepExecutor.Step memory)
-  {
-    return MultiStepExecutor.Step({
-      target: address(_adapter), data: abi.encodeCall(CoreAdapter.erc20Transfer, (_token, _amount, _recipient))
-    });
-  }
-
-  function _v3Path(address _tokenIn, uint24 _fee, address _tokenOut) internal pure returns (bytes memory) {
-    return abi.encodePacked(_tokenIn, _fee, _tokenOut);
-  }
-
   function _withdrawArgsFor(
     OxidePortal _portal,
     address _executor,
@@ -223,29 +144,12 @@ abstract contract MultiStepExecutorTestBase is MultiStepExecutorHelpers {
   uint256 internal constant FEE = 3e18;
   uint256 internal constant NET = AMOUNT - FEE - TIP;
 
-  uint256 internal constant USDC_RATE = 99e16;
-  uint256 internal constant USDT_RATE = 98e16;
-  uint256 internal constant WETH_RATE = 4e14;
-
-  uint256 internal constant STABLE_MIN_OUT = 2400e18;
-  uint256 internal constant WETH_MIN_OUT = 0.9e18;
-  uint256 internal constant GAS_DAI = 20e18;
-  uint256 internal constant GAS_WETH_MIN_OUT = 0.007e18;
-
   bytes32 internal constant RECOVERY_SALT = keccak256("recovery-salt");
   uint256 internal constant PASSKEY_INDEX = 0;
 
   TestERC20 internal dai;
-  TestERC20 internal usdc;
-  TestERC20 internal usdt;
-  MockWETH9 internal weth;
-  MockCurve3Pool internal threePool;
-  MockUniversalRouter internal router;
   MockCallTarget internal callTarget;
 
-  CurveAdapter internal curveAdapter;
-  UniswapV3Adapter internal uniswapV3Adapter;
-  WethAdapter internal wethAdapter;
   MultiStepExecutor internal executor;
 
   OxideAccount internal recoveryAccount;
@@ -261,28 +165,8 @@ abstract contract MultiStepExecutorTestBase is MultiStepExecutorHelpers {
     _registerSigner();
 
     dai = underlying;
-    usdc = new TestERC20("USDC", "USDC", address(this));
-    usdt = new TestERC20("USDT", "USDT", address(this));
-    weth = new MockWETH9();
-
-    threePool = new MockCurve3Pool();
-    threePool.setCoins(address(dai), address(usdc), address(usdt));
-    threePool.setRate(address(usdc), USDC_RATE);
-    threePool.setRate(address(usdt), USDT_RATE);
-    usdc.mint(address(threePool), 1_000_000e18);
-    usdt.mint(address(threePool), 1_000_000e18);
-
-    router = new MockUniversalRouter();
-    router.setRate(address(weth), WETH_RATE);
-    vm.deal(address(this), 1000 ether);
-    weth.deposit{value: 1000 ether}();
-    weth.transfer(address(router), 1000 ether);
-
     callTarget = new MockCallTarget();
 
-    curveAdapter = new CurveAdapter();
-    uniswapV3Adapter = new UniswapV3Adapter(IUniversalRouter(address(router)));
-    wethAdapter = new WethAdapter(IWETH9(address(weth)));
     executor = new MultiStepExecutor(address(portal), FEE, feeBeneficiary);
 
     OxideAccountFactory recoveryAccountFactory = new OxideAccountFactory();
@@ -317,52 +201,6 @@ abstract contract MultiStepExecutorTestBase is MultiStepExecutorHelpers {
     return _payload(TIP, _commitment(), _transfers(MAX, address(callTarget)), _stepList);
   }
 
-  function _usdcPayload(uint256 _minOut) internal view returns (MultiStepExecutor.UserPayload memory) {
-    return _payload(
-      TIP,
-      _commitment(),
-      _transfers(MAX, address(curveAdapter)),
-      _steps(_curveStep(curveAdapter, threePool, 0, 1, MAX, _minOut, alice))
-    );
-  }
-
-  function _ethPayload(uint256 _wethMinOut) internal view returns (MultiStepExecutor.UserPayload memory) {
-    return _payload(
-      TIP,
-      _commitment(),
-      _transfers(MAX, address(curveAdapter)),
-      _steps(
-        _curveStep(curveAdapter, threePool, 0, 1, MAX, STABLE_MIN_OUT, address(uniswapV3Adapter)),
-        _uniswapV3ExactInStep(
-          uniswapV3Adapter, _v3Path(address(usdc), POOL_FEE_500, address(weth)), MAX, _wethMinOut, address(wethAdapter)
-        ),
-        _unwrapStep(wethAdapter, MAX, alice)
-      )
-    );
-  }
-
-  function _gasTopUpPayload(uint256 _gasDai) internal view returns (MultiStepExecutor.UserPayload memory) {
-    return _payload(
-      TIP,
-      _commitment(),
-      _transfers(_gasDai, address(uniswapV3Adapter), MAX, address(curveAdapter)),
-      _steps(
-        _uniswapV3ExactInStep(
-          uniswapV3Adapter,
-          _v3Path(address(dai), POOL_FEE_500, address(weth)),
-          MAX,
-          GAS_WETH_MIN_OUT,
-          address(wethAdapter)
-        ),
-        _curveStep(curveAdapter, threePool, 0, 1, MAX, STABLE_MIN_OUT, address(uniswapV3Adapter)),
-        _uniswapV3ExactInStep(
-          uniswapV3Adapter, _v3Path(address(usdc), POOL_FEE_500, address(weth)), MAX, WETH_MIN_OUT, address(wethAdapter)
-        ),
-        _unwrapStep(wethAdapter, MAX, alice)
-      )
-    );
-  }
-
   function _recoveryDigest(bytes32 _withdrawalId, address _recipient, uint256 _deadline)
     internal
     view
@@ -377,28 +215,9 @@ abstract contract MultiStepExecutorTestBase is MultiStepExecutorHelpers {
     );
   }
 
-  function _signWithEoa(uint256 _privateKey, bytes32 _digest) internal pure returns (bytes memory) {
-    return AccountSignatures.k1(_privateKey, MessageHashUtils.toEthSignedMessageHash(_digest));
-  }
-
-  function _usdcOut(uint256 _daiIn) internal pure returns (uint256) {
-    return (_daiIn * USDC_RATE) / 1e18;
-  }
-
-  function _ethOut(uint256 _daiIn) internal pure returns (uint256) {
-    return (_usdcOut(_daiIn) * WETH_RATE) / 1e18;
-  }
-
   function _assertNothingSticks() internal view {
-    address[4] memory holders =
-      [address(executor), address(curveAdapter), address(uniswapV3Adapter), address(wethAdapter)];
-    for (uint256 i = 0; i < holders.length; i++) {
-      assertEq(dai.balanceOf(holders[i]), 0, "no DAI sticks");
-      assertEq(usdc.balanceOf(holders[i]), 0, "no USDC sticks");
-      assertEq(usdt.balanceOf(holders[i]), 0, "no USDT sticks");
-      assertEq(weth.balanceOf(holders[i]), 0, "no WETH sticks");
-      assertEq(holders[i].balance, 0, "no ETH sticks");
-    }
+    assertEq(dai.balanceOf(address(executor)), 0, "no DAI sticks");
+    assertEq(address(executor).balance, 0, "no ETH sticks");
   }
 
   function _withdrawArgs(uint256 _amount, uint256 _proverTip, bytes memory _userPayload, bytes memory _relayerPayload)

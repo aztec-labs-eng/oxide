@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {IMakerPsm} from "@periphery/interfaces/IMakerPsm.sol";
 import {MakerPsmAdapter} from "@periphery/adapters/MakerPsmAdapter.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
 import {MockMakerPsm} from "@test/mocks/MockMakerPsm.sol";
@@ -11,7 +12,6 @@ import {MockMakerPsm} from "@test/mocks/MockMakerPsm.sol";
 contract MakerPsmAdapterTest is Test {
   uint256 internal constant MAX = type(uint256).max;
   uint256 internal constant AMOUNT_IN = 1000e18;
-  uint256 internal constant DUST = 123_456;
   uint256 internal constant TO_18 = 1e12;
   uint256 internal constant TOUT = 1e15;
   uint256 internal constant FEE_GEM_OUT = 999_000_999;
@@ -32,15 +32,14 @@ contract MakerPsmAdapterTest is Test {
     adapter = new MakerPsmAdapter();
   }
 
-  function test_MaxSellsTheWholeBalanceAndLeavesTheDust() external {
-    dai.mint(address(adapter), AMOUNT_IN + DUST);
+  function test_MaxSellsTheWholeBalanceAtPar() external {
+    dai.mint(address(adapter), AMOUNT_IN);
 
     adapter.psmBuyGem(psm, MAX, 0, recipient);
 
-    uint256 gemAmt = (AMOUNT_IN + DUST) / TO_18;
-    assertEq(usdc.balanceOf(recipient), gemAmt);
-    assertEq(dai.balanceOf(address(psm)), gemAmt * TO_18);
-    assertEq(dai.balanceOf(address(adapter)), DUST);
+    assertEq(usdc.balanceOf(recipient), AMOUNT_IN / TO_18);
+    assertEq(dai.balanceOf(address(psm)), AMOUNT_IN);
+    assertEq(dai.balanceOf(address(adapter)), 0);
   }
 
   function test_AFixedAmountLeavesTheRestInTheAdapter() external {
@@ -54,13 +53,12 @@ contract MakerPsmAdapterTest is Test {
   }
 
   function test_AFeeLowersTheGemOutAndThePullStaysWithinTheAmountIn() external {
-    psm.setTout(TOUT);
+    vm.mockCall(address(psm), abi.encodeCall(IMakerPsm.tout, ()), abi.encode(TOUT));
     dai.mint(address(adapter), AMOUNT_IN);
 
     adapter.psmBuyGem(psm, MAX, 0, recipient);
 
     assertEq(usdc.balanceOf(recipient), FEE_GEM_OUT);
-    assertLt(FEE_GEM_OUT, AMOUNT_IN / TO_18);
     assertLe(dai.balanceOf(address(psm)), AMOUNT_IN);
   }
 

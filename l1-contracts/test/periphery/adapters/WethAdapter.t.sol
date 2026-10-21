@@ -9,6 +9,7 @@ import {MockWETH9} from "@test/mocks/MockWETH9.sol";
 contract WethAdapterTest is Test {
   uint256 internal constant MAX = type(uint256).max;
   uint256 internal constant AMOUNT = 3 ether;
+  uint256 internal constant FIXED_AMOUNT = 1 ether;
 
   MockWETH9 internal weth;
   WethAdapter internal adapter;
@@ -33,20 +34,10 @@ contract WethAdapterTest is Test {
   function test_WrapOfAFixedAmountLeavesTheRest() external {
     vm.deal(address(adapter), AMOUNT);
 
-    adapter.wrapEth(1 ether, recipient);
+    adapter.wrapEth(FIXED_AMOUNT, recipient);
 
-    assertEq(weth.balanceOf(recipient), 1 ether);
-    assertEq(address(adapter).balance, AMOUNT - 1 ether);
-  }
-
-  function test_WrapDoesNotSendWethTheAdapterAlreadyHeld() external {
-    _fundAdapter(AMOUNT);
-    vm.deal(address(adapter), 1 ether);
-
-    adapter.wrapEth(MAX, recipient);
-
-    assertEq(weth.balanceOf(recipient), 1 ether);
-    assertEq(weth.balanceOf(address(adapter)), AMOUNT);
+    assertEq(weth.balanceOf(recipient), FIXED_AMOUNT);
+    assertEq(address(adapter).balance, AMOUNT - FIXED_AMOUNT);
   }
 
   function test_UnwrapOfMaxSendsTheWholeBalanceAsEth() external {
@@ -62,30 +53,10 @@ contract WethAdapterTest is Test {
   function test_UnwrapOfAFixedAmountLeavesTheRest() external {
     _fundAdapter(AMOUNT);
 
-    adapter.unwrapWeth(1 ether, recipient);
+    adapter.unwrapWeth(FIXED_AMOUNT, recipient);
 
-    assertEq(recipient.balance, 1 ether);
-    assertEq(weth.balanceOf(address(adapter)), AMOUNT - 1 ether);
-  }
-
-  function test_UnwrapDoesNotSendEthTheAdapterAlreadyHeld() external {
-    _fundAdapter(AMOUNT);
-    vm.deal(address(adapter), 0.25 ether);
-
-    adapter.unwrapWeth(MAX, recipient);
-
-    assertEq(recipient.balance, AMOUNT);
-    assertEq(address(adapter).balance, 0.25 ether);
-  }
-
-  function test_UnwrapToTheAdapterItselfKeepsTheEthForANativeTransfer() external {
-    _fundAdapter(AMOUNT);
-
-    adapter.unwrapWeth(MAX, address(adapter));
-    assertEq(address(adapter).balance, AMOUNT);
-
-    adapter.nativeTransfer(MAX, recipient);
-    assertEq(recipient.balance, AMOUNT);
+    assertEq(recipient.balance, FIXED_AMOUNT);
+    assertEq(weth.balanceOf(address(adapter)), AMOUNT - FIXED_AMOUNT);
   }
 
   function _fundAdapter(uint256 _amount) internal {

@@ -9,6 +9,7 @@ import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {DAI, USDC, USDT, THREE_POOL, POOL3_DAI_IDX, POOL3_USDT_IDX} from "@periphery/ThreePoolLib.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {IMakerPsm} from "@periphery/interfaces/IMakerPsm.sol";
 import {MultiStepExecutor} from "@periphery/MultiStepExecutor.sol";
 import {CurveAdapter} from "@periphery/adapters/CurveAdapter.sol";
@@ -23,6 +24,7 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
   address internal constant UNIVERSAL_ROUTER = 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af;
   address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
   address internal constant LITE_PSM_USDC = 0xf6e72Db5454dd049d0788e411b06CfAF16853042;
+  uint24 internal constant POOL_FEE_500 = 500;
 
   uint256 internal constant AMOUNT = 2500e18;
   uint256 internal constant TIP = 5e18;
@@ -41,6 +43,10 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
   uint256 internal constant USDT_OUT_BAND_HIGH = 2520e6;
   uint256 internal constant ETH_OUT_BAND_LOW = 1.308e18;
   uint256 internal constant ETH_OUT_BAND_HIGH = 1.348e18;
+  uint256 internal constant EXACT_OUT_DAI_IN = 1000e18;
+  uint256 internal constant EXACT_OUT_WETH = 0.1e18;
+  uint256 internal constant EXACT_OUT_DAI_SPENT_BAND_LOW = 170e18;
+  uint256 internal constant EXACT_OUT_DAI_SPENT_BAND_HIGH = 210e18;
 
   uint256 internal constant PLAIN_GAS_CEILING = 386_000;
   uint256 internal constant USDC_GAS_CEILING = 498_000;
@@ -148,6 +154,19 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
     assertEq(recipient.balance, 0);
   }
 
+  function test_GivenAnExactOutSwap_WhenCalledOnTheAdapter_ThenExactWethOutAndTheUnspentDaiComesBack() external {
+    deal(address(DAI), address(uniswapV3Adapter), EXACT_OUT_DAI_IN);
+
+    uniswapV3Adapter.uniswapV3ExactOut(_v3Path(WETH, POOL_FEE_500, address(DAI)), EXACT_OUT_WETH, MAX, recipient);
+
+    assertEq(IERC20(WETH).balanceOf(recipient), EXACT_OUT_WETH);
+    uint256 daiSpent = EXACT_OUT_DAI_IN - DAI.balanceOf(address(uniswapV3Adapter));
+    assertGt(daiSpent, EXACT_OUT_DAI_SPENT_BAND_LOW);
+    assertLt(daiSpent, EXACT_OUT_DAI_SPENT_BAND_HIGH);
+    assertEq(DAI.balanceOf(UNIVERSAL_ROUTER), 0);
+    assertEq(IERC20(WETH).balanceOf(UNIVERSAL_ROUTER), 0);
+  }
+
   function _routePayload(MultiStepExecutor.Transfer[] memory _transferList, MultiStepExecutor.Step[] memory _stepList)
     internal
     pure
@@ -158,15 +177,13 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
 
   function _usdcPayload(uint256 _minOut) internal view returns (MultiStepExecutor.UserPayload memory) {
     return _routePayload(
-      _transfers(MAX, address(psmAdapter)),
-      _steps(_psmBuyGemStep(psmAdapter, IMakerPsm(LITE_PSM_USDC), MAX, _minOut, recipient))
+      _transfers(MAX, address(psmAdapter)), _steps(_psmBuyGemStep(IMakerPsm(LITE_PSM_USDC), MAX, _minOut, recipient))
     );
   }
 
   function _curvePayload(int128 _j, uint256 _minOut) internal view returns (MultiStepExecutor.UserPayload memory) {
     return _routePayload(
-      _transfers(MAX, address(curveAdapter)),
-      _steps(_curveStep(curveAdapter, THREE_POOL, POOL3_DAI_IDX, _j, MAX, _minOut, recipient))
+      _transfers(MAX, address(curveAdapter)), _steps(_curveStep(THREE_POOL, POOL3_DAI_IDX, _j, MAX, _minOut, recipient))
     );
   }
 
@@ -174,11 +191,9 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
     return _routePayload(
       _transfers(MAX, address(psmAdapter)),
       _steps(
-        _psmBuyGemStep(psmAdapter, IMakerPsm(LITE_PSM_USDC), MAX, ETH_ROUTE_USDC_MIN_OUT, address(uniswapV3Adapter)),
-        _uniswapV3ExactInStep(
-          uniswapV3Adapter, _v3Path(address(USDC), POOL_FEE_500, WETH), MAX, _ethMinOut, address(wethAdapter)
-        ),
-        _unwrapStep(wethAdapter, MAX, recipient)
+        _psmBuyGemStep(IMakerPsm(LITE_PSM_USDC), MAX, ETH_ROUTE_USDC_MIN_OUT, address(uniswapV3Adapter)),
+        _uniswapV3ExactInStep(_v3Path(address(USDC), POOL_FEE_500, WETH), MAX, _ethMinOut, address(wethAdapter)),
+        _unwrapStep(MAX, recipient)
       )
     );
   }
@@ -187,22 +202,57 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
     return _routePayload(
       _transfers(GAS_DAI, address(uniswapV3Adapter), MAX, address(psmAdapter)),
       _steps(
+        _uniswapV3ExactInStep(_v3Path(address(DAI), POOL_FEE_500, WETH), MAX, GAS_ETH_MIN_OUT, address(wethAdapter)),
+        _psmBuyGemStep(IMakerPsm(LITE_PSM_USDC), MAX, GAS_TOP_UP_ROUTE_USDC_MIN_OUT, address(uniswapV3Adapter)),
         _uniswapV3ExactInStep(
-          uniswapV3Adapter, _v3Path(address(DAI), POOL_FEE_500, WETH), MAX, GAS_ETH_MIN_OUT, address(wethAdapter)
+          _v3Path(address(USDC), POOL_FEE_500, WETH), MAX, GAS_TOP_UP_ROUTE_ETH_MIN_OUT, address(wethAdapter)
         ),
-        _psmBuyGemStep(
-          psmAdapter, IMakerPsm(LITE_PSM_USDC), MAX, GAS_TOP_UP_ROUTE_USDC_MIN_OUT, address(uniswapV3Adapter)
-        ),
-        _uniswapV3ExactInStep(
-          uniswapV3Adapter,
-          _v3Path(address(USDC), POOL_FEE_500, WETH),
-          MAX,
-          GAS_TOP_UP_ROUTE_ETH_MIN_OUT,
-          address(wethAdapter)
-        ),
-        _unwrapStep(wethAdapter, MAX, recipient)
+        _unwrapStep(MAX, recipient)
       )
     );
+  }
+
+  function _curveStep(ICurve3Pool _pool, int128 _i, int128 _j, uint256 _amountIn, uint256 _minOut, address _recipient)
+    internal
+    view
+    returns (MultiStepExecutor.Step memory)
+  {
+    return MultiStepExecutor.Step({
+      target: address(curveAdapter),
+      data: abi.encodeCall(CurveAdapter.curveExchange, (_pool, _i, _j, _amountIn, _minOut, _recipient))
+    });
+  }
+
+  function _psmBuyGemStep(IMakerPsm _psm, uint256 _amountIn, uint256 _minOut, address _recipient)
+    internal
+    view
+    returns (MultiStepExecutor.Step memory)
+  {
+    return MultiStepExecutor.Step({
+      target: address(psmAdapter),
+      data: abi.encodeCall(MakerPsmAdapter.psmBuyGem, (_psm, _amountIn, _minOut, _recipient))
+    });
+  }
+
+  function _uniswapV3ExactInStep(bytes memory _path, uint256 _amountIn, uint256 _minOut, address _recipient)
+    internal
+    view
+    returns (MultiStepExecutor.Step memory)
+  {
+    return MultiStepExecutor.Step({
+      target: address(uniswapV3Adapter),
+      data: abi.encodeCall(UniswapV3Adapter.uniswapV3ExactIn, (_path, _amountIn, _minOut, _recipient))
+    });
+  }
+
+  function _unwrapStep(uint256 _amount, address _recipient) internal view returns (MultiStepExecutor.Step memory) {
+    return MultiStepExecutor.Step({
+      target: address(wethAdapter), data: abi.encodeCall(WethAdapter.unwrapWeth, (_amount, _recipient))
+    });
+  }
+
+  function _v3Path(address _tokenIn, uint24 _fee, address _tokenOut) internal pure returns (bytes memory) {
+    return abi.encodePacked(_tokenIn, _fee, _tokenOut);
   }
 
   function _logPayloadBytes(string memory _route, MultiStepExecutor.UserPayload memory _userPayload) internal pure {

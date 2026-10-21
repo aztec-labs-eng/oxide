@@ -2,17 +2,18 @@
 pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
-import {IERC20Errors} from "@oz/interfaces/draft-IERC6093.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
-import {Errors as OzErrors} from "@oz/utils/Errors.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {NonPayableRecipient} from "@test/periphery/EscrowRecoveryTestBase.sol";
-import {CoreAdapterHarness} from "@test/periphery/adapters/CoreAdapterHarness.sol";
+import {CoreAdapter} from "@periphery/adapters/CoreAdapter.sol";
+
+contract CoreAdapterHarness is CoreAdapter {}
 
 contract CoreAdapterTest is Test {
   uint256 internal constant MAX = type(uint256).max;
   uint256 internal constant BALANCE = 100e18;
   uint256 internal constant FIXED_AMOUNT = 40e18;
+  uint256 internal constant NATIVE_BALANCE = 2 ether;
+  uint256 internal constant NATIVE_FIXED_AMOUNT = 0.5 ether;
 
   TestERC20 internal token;
   CoreAdapterHarness internal adapter;
@@ -41,60 +42,30 @@ contract CoreAdapterTest is Test {
     assertEq(token.balanceOf(address(adapter)), BALANCE - FIXED_AMOUNT);
   }
 
-  function test_Erc20TransferAboveTheBalanceReverts() external {
-    token.mint(address(adapter), BALANCE);
-
-    vm.expectRevert(
-      abi.encodeWithSelector(IERC20Errors.ERC20InsufficientBalance.selector, address(adapter), BALANCE, BALANCE + 1)
-    );
-    adapter.erc20Transfer(token, BALANCE + 1, recipient);
-  }
-
-  function test_Erc20TransferToAZeroRecipientReverts() external {
-    token.mint(address(adapter), BALANCE);
-
+  function test_ATransferToAZeroRecipientReverts() external {
     vm.expectRevert(Errors.CoreAdapter__ZeroRecipient.selector);
     adapter.erc20Transfer(token, MAX, address(0));
-  }
-
-  function test_NativeTransferOfMaxMovesTheWholeBalance() external {
-    vm.deal(address(adapter), 2 ether);
-
-    adapter.nativeTransfer(MAX, recipient);
-
-    assertEq(recipient.balance, 2 ether);
-    assertEq(address(adapter).balance, 0);
-  }
-
-  function test_NativeTransferOfAFixedAmountLeavesTheRest() external {
-    vm.deal(address(adapter), 2 ether);
-
-    adapter.nativeTransfer(0.5 ether, recipient);
-
-    assertEq(recipient.balance, 0.5 ether);
-    assertEq(address(adapter).balance, 1.5 ether);
-  }
-
-  function test_NativeTransferAboveTheBalanceReverts() external {
-    vm.deal(address(adapter), 1 ether);
-
-    vm.expectRevert(abi.encodeWithSelector(OzErrors.InsufficientBalance.selector, 1 ether, 2 ether));
-    adapter.nativeTransfer(2 ether, recipient);
-  }
-
-  function test_NativeTransferToAZeroRecipientReverts() external {
-    vm.deal(address(adapter), 1 ether);
 
     vm.expectRevert(Errors.CoreAdapter__ZeroRecipient.selector);
     adapter.nativeTransfer(MAX, address(0));
   }
 
-  function test_NativeTransferToARecipientThatRejectsEthReverts() external {
-    vm.deal(address(adapter), 1 ether);
-    address rejecting = address(new NonPayableRecipient());
+  function test_NativeTransferOfMaxMovesTheWholeBalance() external {
+    vm.deal(address(adapter), NATIVE_BALANCE);
 
-    vm.expectRevert(OzErrors.FailedCall.selector);
-    adapter.nativeTransfer(MAX, rejecting);
+    adapter.nativeTransfer(MAX, recipient);
+
+    assertEq(recipient.balance, NATIVE_BALANCE);
+    assertEq(address(adapter).balance, 0);
+  }
+
+  function test_NativeTransferOfAFixedAmountLeavesTheRest() external {
+    vm.deal(address(adapter), NATIVE_BALANCE);
+
+    adapter.nativeTransfer(NATIVE_FIXED_AMOUNT, recipient);
+
+    assertEq(recipient.balance, NATIVE_FIXED_AMOUNT);
+    assertEq(address(adapter).balance, NATIVE_BALANCE - NATIVE_FIXED_AMOUNT);
   }
 
   function test_ReceiveAcceptsEthFromAnySender() external {

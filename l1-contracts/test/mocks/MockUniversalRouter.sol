@@ -2,11 +2,12 @@
 pragma solidity >=0.8.27;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {Commands} from "@uniswap/universal-router/contracts/libraries/Commands.sol";
 
 contract MockUniversalRouter {
-  uint8 internal constant V3_SWAP_EXACT_OUT_COMMAND = 0x01;
-  uint8 internal constant SWEEP_COMMAND = 0x04;
-  uint8 internal constant UNWRAP_WETH_COMMAND = 0x0c;
+  uint8 internal constant V3_SWAP_EXACT_OUT_COMMAND = uint8(Commands.V3_SWAP_EXACT_OUT);
+  uint8 internal constant SWEEP_COMMAND = uint8(Commands.SWEEP);
+  uint8 internal constant UNWRAP_WETH_COMMAND = uint8(Commands.UNWRAP_WETH);
 
   mapping(address tokenOut => uint256 outPerInputWad) public rate;
 
@@ -65,16 +66,6 @@ contract MockUniversalRouter {
     }
   }
 
-  function _exactOut(bytes calldata _input) private {
-    (address recipient, uint256 amountOut, uint256 amountInMaximum, bytes memory path,) =
-      abi.decode(_input, (address, uint256, uint256, bytes, bool));
-    address tokenOut = _firstPathToken(path);
-    uint256 amountIn = Math.mulDiv(amountOut, 1e18, rate[tokenOut], Math.Rounding.Ceil);
-    require(amountIn <= amountInMaximum, "MockUniversalRouter: too much requested");
-    IERC20(_lastPathToken(path)).transfer(address(0xdead), amountIn);
-    IERC20(tokenOut).transfer(recipient, amountOut);
-  }
-
   function _firstPathToken(bytes memory _path) private pure returns (address token) {
     require(_path.length >= 20, "MockUniversalRouter: path too short");
     assembly ("memory-safe") {
@@ -97,5 +88,15 @@ contract MockUniversalRouter {
     assembly ("memory-safe") {
       token := shr(96, mload(add(add(_path, 0x20), sub(length, 20))))
     }
+  }
+
+  function _exactOut(bytes calldata _input) private {
+    (address recipient, uint256 amountOut, uint256 amountInMaximum, bytes memory path,) =
+      abi.decode(_input, (address, uint256, uint256, bytes, bool));
+    address tokenOut = _firstPathToken(path);
+    uint256 amountIn = Math.mulDiv(amountOut, 1e18, rate[tokenOut], Math.Rounding.Ceil);
+    require(amountIn <= amountInMaximum, "MockUniversalRouter: too much requested");
+    IERC20(_lastPathToken(path)).transfer(address(0xdead), amountIn);
+    IERC20(tokenOut).transfer(recipient, amountOut);
   }
 }

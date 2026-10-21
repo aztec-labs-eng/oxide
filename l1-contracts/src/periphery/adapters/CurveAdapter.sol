@@ -19,7 +19,7 @@ contract CurveAdapter is CoreAdapter {
   ) external {
     IERC20 tokenIn = IERC20(_pool.coins(uint256(int256(_i))));
     IERC20 tokenOut = IERC20(_pool.coins(uint256(int256(_j))));
-    uint256 amountIn = _resolveAmount(tokenIn, _amountIn);
+    uint256 amountIn = _resolveERC20Amount(tokenIn, _amountIn);
 
     tokenIn.forceApprove(address(_pool), amountIn);
     _pool.exchange(_i, _j, amountIn, _minOut);

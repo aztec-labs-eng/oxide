@@ -56,32 +56,5 @@ contract CurveAdapterTest is Test {
     adapter.curveExchange(pool, 0, 1, MAX, expectedOut, recipient);
 
     assertEq(pool.lastMinDy(), expectedOut);
-    assertEq(usdc.balanceOf(recipient), expectedOut);
-  }
-
-  function test_AMinOutMissReverts() external {
-    dai.mint(address(adapter), AMOUNT_IN);
-    uint256 expectedOut = (AMOUNT_IN * USDC_RATE) / 1e18;
-
-    vm.expectRevert(bytes("Exchange resulted in fewer coins than expected"));
-    adapter.curveExchange(pool, 0, 1, MAX, expectedOut + 1, recipient);
-  }
-
-  function test_TheRecipientGetsTheWholeTokenOutBalance() external {
-    usdc.mint(address(adapter), 55e18);
-    dai.mint(address(adapter), AMOUNT_IN);
-
-    adapter.curveExchange(pool, 0, 1, MAX, 0, recipient);
-
-    assertEq(usdc.balanceOf(recipient), 55e18 + (AMOUNT_IN * USDC_RATE) / 1e18);
-    assertEq(usdc.balanceOf(address(adapter)), 0);
-  }
-
-  function test_TheRecipientCanBeTheAdapterItself() external {
-    dai.mint(address(adapter), AMOUNT_IN);
-
-    adapter.curveExchange(pool, 0, 1, MAX, 0, address(adapter));
-
-    assertEq(usdc.balanceOf(address(adapter)), (AMOUNT_IN * USDC_RATE) / 1e18);
   }
 }

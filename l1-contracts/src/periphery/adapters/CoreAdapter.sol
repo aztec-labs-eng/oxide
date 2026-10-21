@@ -12,7 +12,7 @@ abstract contract CoreAdapter {
   receive() external payable {}
 
   function erc20Transfer(IERC20 _token, uint256 _amount, address _recipient) external {
-    _transferERC20(_token, _resolveAmount(_token, _amount), _recipient);
+    _transferERC20(_token, _resolveERC20Amount(_token, _amount), _recipient);
   }
 
   function nativeTransfer(uint256 _amount, address _recipient) external {
@@ -23,7 +23,7 @@ abstract contract CoreAdapter {
     require(_recipient != address(0), Errors.CoreAdapter__ZeroRecipient());
   }
 
-  function _resolveAmount(IERC20 _token, uint256 _amount) internal view returns (uint256) {
+  function _resolveERC20Amount(IERC20 _token, uint256 _amount) internal view returns (uint256) {
     return _amount == type(uint256).max ? _token.balanceOf(address(this)) : _amount;
   }
 

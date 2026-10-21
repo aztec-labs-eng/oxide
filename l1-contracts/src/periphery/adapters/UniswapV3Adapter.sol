@@ -23,7 +23,7 @@ contract UniswapV3Adapter is CoreAdapter {
   function uniswapV3ExactIn(bytes calldata _path, uint256 _amountIn, uint256 _minOut, address _recipient) external {
     _requireRecipient(_recipient);
     IERC20 tokenIn = IERC20(V3Path.decodeFirstToken(_path));
-    uint256 amountIn = _resolveAmount(tokenIn, _amountIn);
+    uint256 amountIn = _resolveERC20Amount(tokenIn, _amountIn);
 
     tokenIn.safeTransfer(address(UNIVERSAL_ROUTER), amountIn);
     bytes memory commands = abi.encodePacked(uint8(Commands.V3_SWAP_EXACT_IN));
@@ -35,7 +35,7 @@ contract UniswapV3Adapter is CoreAdapter {
   function uniswapV3ExactOut(bytes calldata _path, uint256 _amountOut, uint256 _maxIn, address _recipient) external {
     _requireRecipient(_recipient);
     IERC20 tokenIn = IERC20(BytesLib.toAddress(_path[_path.length - Constants.ADDR_SIZE:]));
-    uint256 maxIn = _resolveAmount(tokenIn, _maxIn);
+    uint256 maxIn = _resolveERC20Amount(tokenIn, _maxIn);
 
     tokenIn.safeTransfer(address(UNIVERSAL_ROUTER), maxIn);
     bytes memory commands = abi.encodePacked(uint8(Commands.V3_SWAP_EXACT_OUT), uint8(Commands.SWEEP));
