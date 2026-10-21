@@ -554,14 +554,14 @@ describe('updateTrackedOperations', () => {
       store,
       balances: {},
       simulations: {
-        [NULLIFIER_A]: portalRevert('OxidePortal__NotFrozen'),
-        [NULLIFIER_B]: portalRevert('OxidePortal__NotFrozen'),
+        [NULLIFIER_A]: portalRevert('OxidePortal__InvalidWithdrawalExecutor'),
+        [NULLIFIER_B]: portalRevert('OxidePortal__InvalidWithdrawalExecutor'),
       },
     });
 
     expect(stats.get('v1')).toEqual(IDLE);
     expect(store.state.rows.map(r => [r.nullifiers, r.simulation])).toEqual([
-      [[NULLIFIER_A], 'OxidePortal__NotFrozen'],
+      [[NULLIFIER_A], 'OxidePortal__InvalidWithdrawalExecutor'],
     ]);
     expect(client.calls).toEqual([
       { account: SENDER, to: PORTAL, data: refundCalldata([NULLIFIER_A]) },
@@ -601,36 +601,44 @@ describe('updateTrackedOperations', () => {
     expect(stats.get('v1')).toEqual(IDLE);
   });
 
-  it('does not simulate or count a refund below the threshold', async () => {
+  it('simulates a refund below the threshold once when it first sees it, and does not count it', async () => {
     const store = memoryStore({ rows: [{ ...refundRow([NULLIFIER_A]), broadcastAt: NOW - 3_000 }] });
-
-    const { value: stats, client } = await run({ node: fakeNode({ logs: [], txs: {} }), store, balances: {} });
-
-    expect(stats.get('v1')).toEqual(IDLE);
-    expect(store.state.rows).toHaveLength(1);
-    expect(client.calls).toEqual([]);
-  });
-
-  it('does not simulate again a refund with an invalid proof, and drops it once a nullifier is spent', async () => {
-    const store = memoryStore({ rows: [refundRow([NULLIFIER_A])] });
     const node = fakeNode({ logs: [], txs: {} });
-    const simulations = { [NULLIFIER_A]: portalRevert('OxidePortal__InvalidFrozenNotesRefundProof') };
 
-    const first = await run({ node, store, balances: {}, simulations });
-    const second = await run({ node, store, balances: {}, simulations });
+    const first = await run({ node, store, balances: {} });
+    const second = await run({ node, store, balances: {} });
 
     expect(first.client.calls).toHaveLength(1);
     expect(second.client.calls).toEqual([]);
     expect(second.value.get('v1')).toEqual(IDLE);
-    expect(store.state.rows.map(r => r.simulation)).toEqual(['OxidePortal__InvalidFrozenNotesRefundProof']);
-
-    await run({ node, store, balances: { [NULLIFIER_A]: true } });
-
-    expect(store.state.rows).toEqual([]);
+    expect(store.state.rows.map(r => r.simulation)).toEqual(['runs']);
   });
 
+  it.each(['OxidePortal__InvalidFrozenNotesRefundProof', 'OxidePortal__NotFrozen'])(
+    'does not simulate again a refund that reverts with %s, and drops it once a nullifier is spent',
+    async error => {
+      const store = memoryStore({ rows: [refundRow([NULLIFIER_A])] });
+      const node = fakeNode({ logs: [], txs: {} });
+      const simulations = { [NULLIFIER_A]: portalRevert(error) };
+
+      const first = await run({ node, store, balances: {}, simulations });
+      const second = await run({ node, store, balances: {}, simulations });
+
+      expect(first.client.calls).toHaveLength(1);
+      expect(second.client.calls).toEqual([]);
+      expect(second.value.get('v1')).toEqual(IDLE);
+      expect(store.state.rows.map(r => r.simulation)).toEqual([error]);
+
+      await run({ node, store, balances: { [NULLIFIER_A]: true } });
+
+      expect(store.state.rows).toEqual([]);
+    },
+  );
+
   it('keeps a corrected refund for the same nullifiers as a new refund', async () => {
-    const store = memoryStore({ rows: [{ ...refundRow([NULLIFIER_A]), simulation: 'OxidePortal__NotFrozen' }] });
+    const store = memoryStore({
+      rows: [{ ...refundRow([NULLIFIER_A]), simulation: 'OxidePortal__InvalidWithdrawalExecutor' }],
+    });
     const corrected = broadcast(103, NOW - 4_000, [refundOf(PORTAL, [NULLIFIER_A], 2n)]);
     const node = fakeNode({ logs: [corrected.log], txs: { [corrected.hash]: corrected.tx } });
 
@@ -670,9 +678,10 @@ describe('updateTrackedOperations', () => {
     expect(kept).not.toEqual(expect.arrayContaining([NULLIFIER_REVERTS]));
   });
 
-  it('keeps a new refund over older refunds below the threshold when it caps the rows, and drops the oldest', async () => {
+  it('simulates new refunds below the threshold and keeps the one that runs over junk when it caps the rows', async () => {
     const junk = Array.from({ length: 100 }, (_, index) => ({
       ...refundRow([nonceOf(index + 1)]),
+      calldata: refundCalldata([NULLIFIER_REVERTS]),
       broadcastAt: NOW - 1_200 - index,
       firstSeen: NOW - 1_200 - index,
     }));
@@ -680,13 +689,19 @@ describe('updateTrackedOperations', () => {
     const node = fakeNode({ logs: [refund.log], txs: { [refund.hash]: refund.tx } });
     const store = memoryStore({ rows: junk });
 
-    const { client } = await run({ node, store, balances: {} });
+    const { client, value: stats } = await run({
+      node,
+      store,
+      balances: {},
+      simulations: { [NULLIFIER_REVERTS]: portalRevert('OxidePortal__InvalidWithdrawalExecutor') },
+    });
 
     const kept = store.state.rows.map(r => r.nullifiers![0]);
-    expect(client.calls).toEqual([]);
+    expect(client.calls).toHaveLength(101);
+    expect(stats.get('v1')).toEqual(IDLE);
     expect(kept).toHaveLength(100);
     expect(kept).toContain(NULLIFIER_A);
-    expect(kept).not.toContain(nonceOf(100));
+    expect(kept).not.toContain(nonceOf(1));
   });
 });
 

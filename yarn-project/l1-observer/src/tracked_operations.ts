@@ -129,6 +129,7 @@ const ESCROW_FACTORY_ABI = [...SWAP_ESCROW_FACTORY_ABIS, ...BRIDGE_ESCROW_FACTOR
 );
 
 const PERMANENT_REFUND_ERRORS = [
+  'OxidePortal__NotFrozen',
   'OxidePortal__InvalidFrozenNotesRefundProof',
   'OxidePortal__InvalidFrozenDepositRefundProof',
   'OxidePortal__InvalidUnprocessedDepositRefundProof',
@@ -449,7 +450,7 @@ function shouldSimulate(row: TrackedOperationRow, values: unknown[], context: Se
     return (
       !values.some(Boolean) &&
       !permanentlyReverts(row) &&
-      context.nowSeconds - row.broadcastAt > context.migrationPendingAfterSeconds
+      (unsimulated(row) || context.nowSeconds - row.broadcastAt > context.migrationPendingAfterSeconds)
     );
   }
   const funded = (values[0] as bigint) > BigInt(row.threshold);
@@ -665,7 +666,7 @@ function refundTier(row: TrackedOperationRow): number {
 }
 
 function refundRank(a: TrackedOperationRow, b: TrackedOperationRow): number {
-  return refundTier(a) - refundTier(b) || (unsimulated(a) ? b.broadcastAt - a.broadcastAt : a.firstSeen - b.firstSeen);
+  return refundTier(a) - refundTier(b) || a.firstSeen - b.firstSeen;
 }
 
 function keepFirst(
