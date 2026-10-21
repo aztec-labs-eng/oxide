@@ -15,6 +15,8 @@ export interface SeededDeposit {
   sharedSecretSalt: string;
   messageKey: string;
   messageLeafIndex: string;
+  /** Set while the seeding script has not confirmed the deposit. The probe ignores such an entry. */
+  pending?: boolean;
 }
 
 /** The probe account secret: `ops:seed-refund-probe` writes it, and ops store it in Secrets Manager. */
@@ -48,7 +50,7 @@ export interface RefundDryRunConfig {
 export function readConfig(env: NodeJS.ProcessEnv): RefundDryRunConfig {
   return {
     manifestUrl: required(env, 'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL'),
-    label: env.OXIDE_PROBE_REFUND_LABEL || 'v5',
+    label: required(env, 'OXIDE_PROBE_REFUND_LABEL'),
     deployParameterPrefix: required(env, 'OXIDE_PROBE_DEPLOY_PARAMETER_PREFIX'),
     l1RpcUrl: required(env, 'L1_RPC_URL'),
     aztecNodeApiKey: env.AZTEC_NODE_API_KEY?.trim() || undefined,
@@ -76,9 +78,9 @@ export function parseProbeAccount(json: string): ProbeAccount {
   return account;
 }
 
-/** The seeded deposit of `kind` on `portal`, if there is one. */
+/** The confirmed seeded deposit of `kind` on `portal`, if there is one. */
 export function findDeposit(account: ProbeAccount, portal: string, kind: SeededDepositKind): SeededDeposit | undefined {
-  return account.deposits.find(d => d.portal.toLowerCase() === portal.toLowerCase() && d.kind === kind);
+  return account.deposits.find(d => !d.pending && d.portal.toLowerCase() === portal.toLowerCase() && d.kind === kind);
 }
 
 /** The bridges of the deployment with `label` in a schema 5 deployment env manifest. */

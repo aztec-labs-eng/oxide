@@ -77,4 +77,9 @@ describe('findDeposit', () => {
     expect(findDeposit(account, BRIDGE.portal, 'unprocessed-deposit')).toBeUndefined();
     expect(findDeposit(account, other, 'frozen-deposit')).toBeUndefined();
   });
+
+  it('ignores a pending deposit', () => {
+    const pending = { ...account, deposits: [{ ...account.deposits[0], pending: true }] };
+    expect(findDeposit(pending, BRIDGE.portal, 'frozen-deposit')).toBeUndefined();
+  });
 });

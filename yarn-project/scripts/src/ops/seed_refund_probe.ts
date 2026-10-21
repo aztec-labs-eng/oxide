@@ -12,9 +12,10 @@ const KINDS = ['frozen-deposit', 'unprocessed-deposit'];
 /**
  * Seeds one deposit of the refund dry-run probe on the portal in `PORTAL_ADDRESS`. It deposits `<amount>` of the
  * portal token from `L1_PRIVATE_KEY` to `<alias>` and does not claim it on L2. It then adds the deposit to
- * `<account-file>`, the value of the probe account secret, and creates the file from `<alias>` if it is missing.
+ * `<account-file>`, the value of the probe account secret, and creates the file from `<alias>` if it is missing. It
+ * writes the deposit as `pending` before it sends it, so that a crash does not lose the salt, and completes it after.
  * Make the `frozen-deposit` well before the freeze, and the `unprocessed-deposit` just before it. It needs
- * `AZTEC_NODE_URL`, and it refuses a frozen portal, an amount above `TX_AMOUNT_CAP`, and a second deposit of `<kind>`.
+ * `AZTEC_NODE_URL`, and it refuses a frozen portal, an amount above `TX_AMOUNT_CAP`, a second deposit of `<kind>`, and a file of another alias.
  *
  * Usage: ops:seed-refund-probe <alias> <frozen-deposit|unprocessed-deposit> <amount> <account-file> [l1-recipient]
  */
@@ -41,6 +42,9 @@ async function main() {
         deposits: [],
       };
   account.deposits ??= [];
+  if (!Fr.fromHexString(account.secret).equals(stored.secret) || !Fr.fromHexString(account.salt).equals(stored.salt)) {
+    throw new Error(`The secret and salt in ${file} are not those of the alias ${alias}`);
+  }
 
   console.log(`Funder ${l1Client.account.address} on chain ${await l1Client.getChainId()}: ${amount} of ${token}`);
   if (await portal.isFrozen()) {
@@ -51,11 +55,15 @@ async function main() {
     throw new Error(`The amount ${amount} is above the portal TX_AMOUNT_CAP ${cap}`);
   }
   const portalAddress = portal.address.toString().toLowerCase();
-  if (
-    account.deposits.some(
-      (d: { portal: string; kind: string }) => d.portal.toLowerCase() === portalAddress && d.kind === kind,
-    )
-  ) {
+  const existing = account.deposits.find(
+    (d: { portal: string; kind: string }) => d.portal.toLowerCase() === portalAddress && d.kind === kind,
+  );
+  if (existing?.pending) {
+    throw new Error(
+      `${file} has a pending ${kind} for portal ${portal.address}. Find its Deposit event and complete the entry, or remove it if the deposit did not occur`,
+    );
+  }
+  if (existing) {
     throw new Error(`${file} already has a ${kind} for portal ${portal.address}`);
   }
 
@@ -69,6 +77,16 @@ async function main() {
     }),
   });
   const sharedSecretSalt = Fr.random();
+  const entry: Record<string, unknown> = {
+    portal: portal.address.toString(),
+    kind,
+    amount: amount.toString(),
+    sharedSecretSalt: sharedSecretSalt.toString(),
+    pending: true,
+  };
+  account.deposits.push(entry);
+  writeFileSync(file, JSON.stringify(account, null, 2) + '\n', { mode: 0o600 });
+  console.log(`Added a pending ${kind} with sharedSecretSalt ${sharedSecretSalt} to ${file}`);
   const { event, txHash } = await l1Ops.deposit(
     portal,
     { recipient: stored.address, amount, sharedSecretSalt },
@@ -79,16 +97,14 @@ async function main() {
   }
   console.log(`Deposit ${txHash}: leaf ${event.leafIndex}`);
 
-  account.deposits.push({
-    portal: portal.address.toString(),
-    kind,
+  delete entry.pending;
+  Object.assign(entry, {
     amount: event.amount.toString(),
-    sharedSecretSalt: sharedSecretSalt.toString(),
     messageKey: event.messageKey.toString(),
     messageLeafIndex: event.leafIndex.toString(),
   });
   writeFileSync(file, JSON.stringify(account, null, 2) + '\n', { mode: 0o600 });
-  console.log(`Added the ${kind} to ${file}`);
+  console.log(`Completed the ${kind} in ${file}`);
 }
 
 main().catch(err => {
