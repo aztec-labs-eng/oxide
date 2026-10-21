@@ -614,8 +614,41 @@ describe('updateTrackedOperations', () => {
     expect(store.state.rows.map(r => r.simulation)).toEqual(['runs']);
   });
 
-  it.each(['OxidePortal__InvalidFrozenNotesRefundProof', 'OxidePortal__NotFrozen'])(
-    'does not simulate again a refund that reverts with %s, and drops it once a nullifier is spent',
+  it('does not simulate again a refund that reverts with a bad proof, and drops it once a nullifier is spent', async () => {
+    const error = 'OxidePortal__InvalidFrozenNotesRefundProof';
+    const store = memoryStore({ rows: [refundRow([NULLIFIER_A])] });
+    const node = fakeNode({ logs: [], txs: {} });
+    const simulations = { [NULLIFIER_A]: portalRevert(error) };
+
+    const first = await run({ node, store, balances: {}, simulations });
+    const second = await run({ node, store, balances: {}, simulations });
+
+    expect(first.client.calls).toHaveLength(1);
+    expect(second.client.calls).toEqual([]);
+    expect(second.value.get('v1')).toEqual(IDLE);
+    expect(store.state.rows.map(r => r.simulation)).toEqual([error]);
+
+    await run({ node, store, balances: { [NULLIFIER_A]: true } });
+
+    expect(store.state.rows).toEqual([]);
+  });
+
+  it('simulates again a refund that reverts because the portal is not frozen, and counts it once it runs', async () => {
+    const store = memoryStore({ rows: [refundRow([NULLIFIER_A])] });
+    const node = fakeNode({ logs: [], txs: {} });
+    const simulations = { [NULLIFIER_A]: portalRevert('OxidePortal__NotFrozen') };
+
+    const first = await run({ node, store, balances: {}, simulations });
+    const second = await run({ node, store, balances: {} });
+
+    expect(first.value.get('v1')).toEqual(IDLE);
+    expect(second.client.calls).toHaveLength(1);
+    expect(second.value.get('v1')).toEqual({ ...IDLE, refundPending: 1, refundPendingOldestAgeSeconds: 5_000 });
+    expect(store.state.rows.map(r => r.simulation)).toEqual(['runs']);
+  });
+
+  it.each(['OxidePortal__UnregisteredTEE', 'Caps__TxLimitSurpassed', 'Caps__GlobalLimitSurpassed'])(
+    'counts a refund that reverts with %s as pending, and simulates it again',
     async error => {
       const store = memoryStore({ rows: [refundRow([NULLIFIER_A])] });
       const node = fakeNode({ logs: [], txs: {} });
@@ -624,14 +657,9 @@ describe('updateTrackedOperations', () => {
       const first = await run({ node, store, balances: {}, simulations });
       const second = await run({ node, store, balances: {}, simulations });
 
-      expect(first.client.calls).toHaveLength(1);
-      expect(second.client.calls).toEqual([]);
-      expect(second.value.get('v1')).toEqual(IDLE);
+      expect(first.value.get('v1')).toEqual({ ...IDLE, refundPending: 1, refundPendingOldestAgeSeconds: 5_000 });
+      expect(second.client.calls).toHaveLength(1);
       expect(store.state.rows.map(r => r.simulation)).toEqual([error]);
-
-      await run({ node, store, balances: { [NULLIFIER_A]: true } });
-
-      expect(store.state.rows).toEqual([]);
     },
   );
 

@@ -129,7 +129,6 @@ const ESCROW_FACTORY_ABI = [...SWAP_ESCROW_FACTORY_ABIS, ...BRIDGE_ESCROW_FACTOR
 );
 
 const PERMANENT_REFUND_ERRORS = [
-  'OxidePortal__NotFrozen',
   'OxidePortal__InvalidFrozenNotesRefundProof',
   'OxidePortal__InvalidFrozenDepositRefundProof',
   'OxidePortal__InvalidUnprocessedDepositRefundProof',
@@ -137,6 +136,8 @@ const PERMANENT_REFUND_ERRORS = [
   'ECDSAInvalidSignatureLength',
   'ECDSAInvalidSignatureS',
 ];
+
+const STUCK_REFUND_ERRORS = ['OxidePortal__UnregisteredTEE', 'Caps__TxLimitSurpassed', 'Caps__GlobalLimitSurpassed'];
 
 const REVERT_ABI = [OxidePortalAbi as Abi, ...SWAP_ESCROW_FACTORY_ABIS, ...BRIDGE_ESCROW_FACTORY_ABIS].flatMap(abi =>
   abi.filter(item => item.type === 'error'),
@@ -661,8 +662,15 @@ function unsimulated(row: TrackedOperationRow): boolean {
   return row.simulation === undefined;
 }
 
+function refundWaits(row: TrackedOperationRow): boolean {
+  return row.simulation === RUNS || STUCK_REFUND_ERRORS.includes(row.simulation ?? '');
+}
+
 function refundTier(row: TrackedOperationRow): number {
-  return reverts(row) ? 2 : Number(unsimulated(row));
+  if (refundWaits(row)) {
+    return 0;
+  }
+  return reverts(row) ? 2 : 1;
 }
 
 function refundRank(a: TrackedOperationRow, b: TrackedOperationRow): number {
@@ -698,7 +706,7 @@ function summarize(
       config.stuckAfterSeconds,
     );
     const refunds = pending(
-      rows.filter(row => row.kind === 'refund' && row.simulation === RUNS).flatMap(row => ageSince(row.broadcastAt)),
+      rows.filter(row => row.kind === 'refund' && refundWaits(row)).flatMap(row => ageSince(row.broadcastAt)),
       config.migrationPendingAfterSeconds,
     );
     stats.set(label, {
