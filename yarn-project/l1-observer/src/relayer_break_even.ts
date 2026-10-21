@@ -157,7 +157,7 @@ async function readPot(context: Context, subsidy: Address) {
     client.readContract({ address: feed as Address, abi: FEED_ABI, functionName: 'decimals' }),
     client.readContract({ address: token as Address, abi: erc20Abi, functionName: 'balanceOf', args: [subsidy] }),
   ]);
-  if (answer <= 0n || context.timestamp - updatedAt > MAX_PRICE_AGE_SECONDS) {
+  if (answer <= 0n || updatedAt > context.timestamp || context.timestamp - updatedAt > MAX_PRICE_AGE_SECONDS) {
     throw new Error(`price feed ${feed} has no fresh positive answer`);
   }
   const tokenWeiPerEth = (answer * 10n ** BigInt(tokenDecimals)) / 10n ** BigInt(feedDecimals);
