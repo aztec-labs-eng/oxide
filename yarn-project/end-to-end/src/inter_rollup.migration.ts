@@ -24,6 +24,7 @@ import {
   ScenarioChecklist,
   noteCount,
   requiredScenarios,
+  selectReadPathRuns,
 } from '@oxide/migration-lib/scenarios.js';
 import {
   checkAztecVersionBump,
@@ -86,6 +87,7 @@ const TIMEOUT = 40 * 60_000;
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const SOURCE_LIST = parseSourceList(JSON.parse(readFileSync(join(REPO_ROOT, 'migration/sources.json'), 'utf8')));
 const SOURCES = selectSources(SOURCE_LIST, process.env.OXIDE_MIGRATION_SOURCES);
+const READ_PATH_RUNS = selectReadPathRuns(process.env.OXIDE_MIGRATION_READ_PATHS);
 const RUN_DIR = process.env.OXIDE_MIGRATION_LOG_DIR ?? join(tmpdir(), `oxide-migration-${Date.now()}`);
 const ARTIFACT_BASE_URL = process.env.OXIDE_MIGRATION_ARTIFACT_BASE_URL ?? SOURCE_LIST.artifactBaseUrl;
 const CACHE_DIR = process.env.OXIDE_MIGRATION_CACHE_DIR ?? join(homedir(), '.cache', 'oxide-migration');
@@ -134,10 +136,18 @@ describe('the source list', () => {
   });
 });
 
-describe.each(SOURCES)('migration from $id', source => {
-  const required = requiredScenarios(source);
+// Each source runs once for each read path of the frozen chain.
+const RUNS = SOURCES.flatMap(source => READ_PATH_RUNS.map(({ readFrom }) => ({ source, readFrom })));
+
+describe.each(RUNS)('migration from $source.id, reading the frozen chain from $readFrom', ({ source, readFrom }) => {
+  const required = requiredScenarios(source, readFrom);
+  /** The source portals that this run's scenarios use. */
+  const portals = [...new Set(required.map(s => s.portal))];
   const checklist = new ScenarioChecklist(required);
-  const context: MigrationContext = { source: source.id, logDir: join(RUN_DIR, source.id) };
+  const context: MigrationContext = {
+    source: `${source.id} (${readFrom})`,
+    logDir: join(RUN_DIR, `${source.id}-${readFrom}`),
+  };
   /**
    * The L1 account that each withdrawal scenario's user burns to. The test holds the key, as the user's wallet does.
    */
@@ -175,8 +185,10 @@ describe.each(SOURCES)('migration from $id', source => {
       }),
     );
     const runner = sourceProcess;
-    // A scenario that names more notes than one proof holds must still need more than one proof for this source.
-    expect(Math.max(...required.map(noteCount))).toBeGreaterThan(runner.hello.maxNotesPerRefund);
+    // A scenario that names several notes must still need more than one proof for this source.
+    for (const scenario of required.filter(s => noteCount(s) > 1)) {
+      expect(noteCount(scenario)).toBeGreaterThan(runner.hello.maxNotesPerRefund);
+    }
 
     dest = await step(context, 'start the destination rollup', () =>
       RollupSetup.create({
@@ -193,10 +205,10 @@ describe.each(SOURCES)('migration from $id', source => {
       runner.call('start', {
         l1RpcUrl: getL1RpcUrl(dest),
         l1ChainId: String(l1Client.chain.id),
-        portals: source.portals.map(label => ({ label })),
+        portals: portals.map(label => ({ label })),
       }),
     );
-    expect(deployment.portals.map(p => p.label)).toEqual(source.portals);
+    expect(deployment.portals.map(p => p.label)).toEqual(portals);
     sourcePortals = new Map(
       deployment.portals.map(p => [p.label, { portal: getAddress(p.portal), underlying: getAddress(p.underlying) }]),
     );
@@ -212,7 +224,7 @@ describe.each(SOURCES)('migration from $id', source => {
     });
 
     await step(context, 'refuse a non-owner freeze while the source rollup is canonical', async () => {
-      await expect(runner.call('freeze', { portal: source.portals[0] })).rejects.toThrow(/RollupStillCanonical/);
+      await expect(runner.call('freeze', { portal: portals[0] })).rejects.toThrow(/RollupStillCanonical/);
     });
 
     await step(context, 'make the destination rollup canonical in the shared Registry', async () => {
@@ -255,9 +267,10 @@ describe.each(SOURCES)('migration from $id', source => {
       });
     }
 
-    await step(context, 'read the frozen source chain from the live source node', async () => {
-      // Prod keeps the source node running after the cutover, so the source reads the frozen chain from it.
-      const captured = await runner.call('capture', { readFrom: 'live-node' });
+    await step(context, `read the frozen source chain from the ${readFrom}`, async () => {
+      // Prod keeps the source node running after the cutover, and reads a snapshot of the frozen chain later.
+      expect(runner.hello.readPaths).toContain(readFrom);
+      const captured = await runner.call('capture', { readFrom });
       // The frozen chain that every recovery reads must hold the archive that each portal stored on L1 at the freeze.
       for (const { portal } of sourcePortals.values()) {
         const state = await readPortalState(publicClient, portal);

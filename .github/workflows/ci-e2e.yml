@@ -110,11 +110,17 @@ jobs:
         run: ./bootstrap.sh
 
       - name: List the migration test shards
-        # One shard for each source in the source list, so a new source gets its own shard with no change here.
+        # One shard for each source in the source list and each read path of the frozen chain, so a new source or read
+        # path gets its own shard with no change here. The read paths come from the built migration-lib.
         id: migration-matrix
         run: |
           set -euo pipefail
-          echo "matrix=$(jq -c '{source: [.sources[].id]}' migration/sources.json)" >> "$GITHUB_OUTPUT"
+          read_paths=$(node --input-type=module -e "
+            const { READ_PATH_RUNS } = await import('./yarn-project/migration-lib/dest/scenarios.js');
+            console.log(JSON.stringify(READ_PATH_RUNS.map(r => r.readFrom)));
+          ")
+          matrix=$(jq -c --argjson readPaths "$read_paths" '{source: [.sources[].id], "read-path": $readPaths}' migration/sources.json)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
       - name: Pack bootstrapped workspace
         # Capture the whole tree (source + every build output + node_modules)
@@ -388,7 +394,7 @@ jobs:
         run: yarn workspace @oxide/end-to-end run test:e2e "${{ matrix.suite }}"
 
   migration-shard:
-    name: "inter-rollup migration: ${{ matrix.source }}"
+    name: "inter-rollup migration: ${{ matrix.source }} (${{ matrix.read-path }})"
     needs: build
     runs-on: ubuntu-latest
     # The build job (25) and a shard (25) fit inside ci-required's wait.
@@ -474,13 +480,14 @@ jobs:
           LOG_LEVEL: warn
           OXIDE_MIGRATION_LOG_DIR: ${{ runner.temp }}/migration-logs
           SOURCE: ${{ matrix.source }}
+          OXIDE_MIGRATION_READ_PATHS: ${{ matrix.read-path }}
         run: ./migration/test.sh "$SOURCE"
 
       - name: Upload the logs of every process
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: migration-logs-${{ matrix.source }}
+          name: migration-logs-${{ matrix.source }}-${{ matrix.read-path }}
           path: ${{ runner.temp }}/migration-logs
           if-no-files-found: ignore
           retention-days: 14
