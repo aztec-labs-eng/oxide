@@ -41,6 +41,7 @@ locals {
     sweeps_dust        = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.dust\" ${local.l1_observer_filter}', 'Maximum', 300)"
     sweeps_stranded    = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.stranded\" ${local.l1_observer_filter}', 'Maximum', 300)"
     sweeps_oldest      = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.unswept_oldest_age\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    escrows_unexecuted = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.swap_escrow.unexecuted\" ${local.l1_observer_filter}', 'Maximum', 300)"
     l1_base_fee        = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.l1.base_fee_gwei\" ${local.l1_observer_filter}', 'Maximum', 300)"
     l1_priority_fee    = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.l1.priority_fee_gwei\" ${local.l1_observer_filter}', 'Maximum', 300)"
     fee_headroom       = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.claim_fpc.fee_headroom\" ${local.l1_observer_filter}', 'Minimum', 300)"
@@ -294,7 +295,7 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
         width  = 12
         height = 6
         properties = {
-          title     = "Unswept SIPAs"
+          title     = "Unswept SIPAs and unexecuted escrows"
           region    = var.region
           period    = 300
           view      = "singleValue"
@@ -305,6 +306,7 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
             [{ expression = local.l1_observer_search.sweeps_dust, id = "sweeps_dust", label = "Dust ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
             [{ expression = local.l1_observer_search.sweeps_stranded, id = "sweeps_stranded", label = "Stranded ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
             [{ expression = local.l1_observer_search.sweeps_oldest, id = "sweeps_oldest", label = "Oldest unswept, s ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
+            [{ expression = local.l1_observer_search.escrows_unexecuted, id = "escrows_unexecuted", label = "Unexecuted escrows ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
           ]
           yAxis = { left = { min = 0, showUnits = false } }
         }
