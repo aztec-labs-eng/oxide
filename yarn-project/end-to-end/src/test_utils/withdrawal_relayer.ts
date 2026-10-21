@@ -167,8 +167,9 @@ export async function depositAndStoreFor(
 
 /**
  * The first account, or `withdrawal.from`, initiates a withdrawal of `amount` to `l1Recipient` and broadcasts the
- * finalization request as one L2 tx. The wallet builds the request after the TEE signs, and the relayer turns it into
- * `OxidePortal.withdraw` calldata once the initiation's message is consumable.
+ * finalization request as one L2 tx. The wallet builds the request after the TEE signs, and the request targets the
+ * portal's withdrawal subsidy. Once the initiation's message is consumable, the relayer turns the request into
+ * `withdraw` calldata and sends it to the subsidy, which forwards it to the portal and pays the relayer's gas.
  */
 export async function withdrawWithBroadcast(
   rollupSetup: RollupSetup,

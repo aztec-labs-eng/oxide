@@ -185,6 +185,7 @@ describe('e2e_across_bridge_on_withdraw', () => {
           recoveryAccount: RECOVERY_ACCOUNT,
           relayerTip: BRIDGE_TIP,
           portal: portal.portal.address,
+          withdrawalSubsidy: portal.withdrawalSubsidyAddress,
         });
 
         const escrow = bridge.escrow.toString() as Address;

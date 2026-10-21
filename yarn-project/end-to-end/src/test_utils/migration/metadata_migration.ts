@@ -66,6 +66,7 @@ import { NameNotificationTestContract } from '@oxide/noir-contracts.js/NameNotif
 import { buildRefundFrozenNotesCalldata } from '@oxide/oxide-client/atlatl/index.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
+import { buildRefundOperation } from '@oxide/oxide-client/refund_operation.js';
 import { type SipaEvent, notifySipaRecipient } from '@oxide/oxide-client/sipa_events.js';
 import {
   type BroadcastL1Operation,
@@ -631,12 +632,14 @@ export class MetadataMigrationHarness {
         resolveSpendMetadata: source.resolveSpendMetadata,
       },
     );
-    return {
-      target: source.portal.address,
-      payoutToken: EthAddress.fromString(source.token.address),
-      calldata: Buffer.from(calldata.slice(2), 'hex'),
-      condition: L1OperationCondition.immediate(),
-    };
+    return buildRefundOperation(
+      {
+        portal: source.portal.address,
+        withdrawalSubsidy: source.withdrawalSubsidyAddress,
+        payoutToken: EthAddress.fromString(source.token.address),
+      },
+      calldata,
+    );
   }
 
   /** Two notifications to the recipient: one with a wrong salt, one with a wrong intent hash. */

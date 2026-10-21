@@ -81,7 +81,7 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
             },
           );
           const discovered = await waitForOperation(operationId);
-          expect(discovered.target.equals(portal.portal.address)).toBe(true);
+          expect(discovered.target.equals(portal.withdrawalSubsidyAddress)).toBe(true);
           expect(discovered.calldata.equals(broadcastCalldata)).toBe(true);
           expect(discovered.condition).toEqual(L1OperationCondition.messageInOutbox());
 
