@@ -17,7 +17,7 @@ import {
 import { CertManagerAbi } from './abis/CertManager.js';
 import { NitroValidatorAbi } from './abis/NitroValidator.js';
 import { TeeRegistryAbi } from './artifacts.js';
-import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
+import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt, padInboxGas } from './write_receipt.js';
 
 export interface TEEKeys {
   pubKeyX: Buffer32;
@@ -128,7 +128,7 @@ export class TeeRegistryContract {
   }
 
   /** The certs and the attestation must already be staged in the registry's `CertManager` and `NitroValidator`. */
-  registerTee(
+  async registerTee(
     attestationTbs: Buffer,
     signature: Buffer,
     pubKeyX: Buffer32,
@@ -137,21 +137,21 @@ export class TeeRegistryContract {
     encPubKeyY: Buffer32,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
-    return this.write(
-      (cw, tx) =>
-        cw.registerTee(
-          [
-            `0x${attestationTbs.toString('hex')}`,
-            `0x${signature.toString('hex')}`,
-            pubKeyX.toString() as Hex,
-            pubKeyY.toString() as Hex,
-            encPubKeyX.toString() as Hex,
-            encPubKeyY.toString() as Hex,
-          ],
-          tx,
-        ),
-      options,
-    );
+    const args = [
+      `0x${attestationTbs.toString('hex')}`,
+      `0x${signature.toString('hex')}`,
+      pubKeyX.toString() as Hex,
+      pubKeyY.toString() as Hex,
+      encPubKeyX.toString() as Hex,
+      encPubKeyY.toString() as Hex,
+    ] as const;
+    if (!('writeContract' in this.client) || !this.client.account) {
+      throw new Error('TeeRegistryContract: this method requires a wallet client with an account');
+    }
+    const client = this.client;
+    const contract = getContract({ address: this.address.toString(), abi: TeeRegistryAbi, client });
+    const gas = options.gas ?? padInboxGas(await contract.estimateGas.registerTee(args, { account: client.account }));
+    return this.write((cw, tx) => cw.registerTee(args, tx), { ...options, gas });
   }
 
   private async certManagerContract(): Promise<

@@ -28,7 +28,7 @@ import {
 
 import { OxidePortalAbi } from './artifacts.js';
 import { OxidePortalEventsAbi } from './events.js';
-import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
+import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt, padInboxGas } from './write_receipt.js';
 
 export interface FrozenEvent {
   checkpointNumber: CheckpointNumber;
@@ -239,7 +239,7 @@ export class OxidePortalContract {
     // inclusion runs the tx out of gas — pad the estimate by half.
     const args = [recipientCommitment.toString(), amount] as const;
     const contract = this.getWriteContract();
-    const gas = ((await contract.estimateGas.deposit(args, { account: this.writeClient().account })) * 3n) / 2n;
+    const gas = padInboxGas(await contract.estimateGas.deposit(args, { account: this.writeClient().account }));
     const base = await this.writeToPortal(cw => cw.deposit(args, { gas }), options);
     const event = base.receipt ? OxidePortalContract.parseDepositEvent(base.receipt, this.address) : undefined;
     return { ...base, event };

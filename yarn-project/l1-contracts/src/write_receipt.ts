@@ -43,3 +43,8 @@ export async function maybeWaitForReceipt(
   );
   return { txHash, receipt };
 }
+
+/** Covers Inbox insertion cost changes between estimation and inclusion. */
+export function padInboxGas(estimate: bigint): bigint {
+  return (estimate * 3n) / 2n;
+}
