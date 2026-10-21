@@ -535,4 +535,27 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     _args.relayerPayload = _relayerPayload;
     return _args;
   }
+  function test_GivenAFrozenSUsdsPortal_WhenARefundUsesThePlainExecutor_ThenItPreservesShares() external {
+    PlainWithdrawalExecutor sharesExecutor = new PlainWithdrawalExecutor(address(sUsdsPortal));
+    sUsds.setPricePerShare(1.25e18);
+    _fundSUsdsPortal(10e18);
+    vm.prank(OWNER);
+    sUsdsPortal.freeze();
+    frozenNotesRefundVerifier.setAcceptAll(true);
+    IOxidePortal.RefundFrozenNotesArgs memory args =
+      _frozenNotesRefundArgs(sUsdsPortal, address(sharesExecutor), 10e18, abi.encode(RECIPIENT, 1e18));
+    args.relayerPayload = abi.encode(RELAYER, address(0));
+    converter.setBroken(true);
+
+    vm.prank(RELAYER);
+    sUsdsPortal.refundFrozenNotes(args);
+
+    assertEq(address(sharesExecutor.ASSET()), address(sUsds));
+    assertEq(sUsds.balanceOf(RECIPIENT), 9e18);
+    assertEq(sUsds.balanceOf(RELAYER), 1e18);
+    assertEq(sUsds.balanceOf(address(sharesExecutor)), 0);
+    assertEq(dai.balanceOf(RECIPIENT), 0);
+    assertEq(dai.balanceOf(RELAYER), 0);
+  }
+
 }
