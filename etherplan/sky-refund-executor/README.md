@@ -1,0 +1,11 @@
+# Deploy a plain executor for a v5 Sky portal
+
+The Sky withdrawal executor converts sUSDS into DAI. A migration that preserves sUSDS uses a separate `PlainWithdrawalExecutor` bound to the existing source portal.
+
+This standalone Etherplan project deploys that executor without replacing the portal or its existing withdrawal executor. It uses the v5 executor and its 64-byte relayer payload.
+
+Build the L1 artifacts with `./l1-contracts/bootstrap.sh build`. Set `chainId`, `mixer`, `sUsdsPortal`, `sUsdsPortalCodeHash`, and `sUsds` in an Etherplan variable file. Plan and apply this project through Etherplan. Check `PORTAL()` and `ASSET()` before you update a historical manifest.
+
+Set the historical Sky entry's `plainWithdrawalExecutor` to the deployed address. Remove its former `withdrawalSubsidy`, which authorizes the converting executor and pays DAI. A separate compatible subsidy can be configured later. Keep the existing Sky executor for unstaking.
+
+No wallet repin is required. The source generation uses the executor address in the historical manifest. A completed refund cannot be retried with another executor.
