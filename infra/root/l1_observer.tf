@@ -56,7 +56,7 @@ resource "aws_ssm_parameter" "l1_observer" {
       value       = join(",", local.network.service_subnet_ids)
     }
     "state-bucket" = {
-      description = "S3 bucket that holds the SIPA sweep rows of the L1 observer."
+      description = "S3 bucket that holds the SIPA sweep and tracked operation rows of the L1 observer."
       value       = module.l1_observer.state_bucket_name
     }
     "kms-key-arn" = {

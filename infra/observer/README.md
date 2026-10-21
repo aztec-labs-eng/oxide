@@ -38,7 +38,7 @@ Run it in these cases:
 
 The Lambda reads its L1 RPC from `oxide/<env>/shared/l1-metrics-rpc-url`. Seed that secret (`L1_METRICS_RPC_URL`) before the first apply. The relayer, the resolver, and enclave registration keep `l1-rpc-url`.
 
-The root reads the other values from `<ssmRoot>/<env>/shared/`: the `l1-observer/*` handles, which include `kms-key-arn`, and `otel/collector-endpoint`. It passes the Lambda the prefix of the deployment parameters, `<ssmRoot>/<env>/deploy`, which hold the Aztec node URL of each rollup, and the secret `oxide/<env>/shared/aztec-node-api-key`. The module grants the execution role the reads of both. The `l1-observer/state-bucket` handle names the S3 bucket the module creates for the SIPA sweep rows, so apply `infra/root` before this root.
+The root reads the other values from `<ssmRoot>/<env>/shared/`: the `l1-observer/*` handles, which include `kms-key-arn`, and `otel/collector-endpoint`. It passes the Lambda the prefix of the deployment parameters, `<ssmRoot>/<env>/deploy`, which hold the Aztec node URL of each rollup, and the secret `oxide/<env>/shared/aztec-node-api-key`. The module grants the execution role the reads of both. The `l1-observer/state-bucket` handle names the S3 bucket the module creates for the SIPA sweep rows and the tracked operation rows, so apply `infra/root` before this root.
 
 The Lambda runs with 1024 MB and a 120-second timeout.
 
@@ -46,4 +46,4 @@ The Lambda runs with 1024 MB and a 120-second timeout.
 
 `s3://<rootStateBucket>/oxide/<env>/observer/terraform.tfstate`, with the S3 lockfile beside it. `rootStateBucket` is in the environment profile.
 
-The Lambda keeps its own runtime state outside Terraform: the L1 event cursor in the SSM parameter `<ssmRoot>/<env>/runtime/l1-observer/state`, and the SIPA sweep rows at `l1-observer/sipa-sweeps.json` in the bucket `oxide-l1-observer-state-<env>-<account-id>`. Delete the object to reset the sweep check; the next run starts at the proven L2 tip.
+The Lambda keeps its own runtime state outside Terraform: the L1 event cursor in the SSM parameter `<ssmRoot>/<env>/runtime/l1-observer/state`, the SIPA sweep rows at `l1-observer/sipa-sweeps.json`, and the swap and bridge escrow rows at `l1-observer/tracked-operations.json`, both in the bucket `oxide-l1-observer-state-<env>-<account-id>`. Delete an object to reset its check. The next SIPA sweep run starts at the proven L2 tip, and the next escrow run starts a lookback below it.
