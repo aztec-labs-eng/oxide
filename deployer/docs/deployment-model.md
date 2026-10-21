@@ -168,7 +168,7 @@ https://<domain>/v<major>/<environment>/
 - A deployment can gain a channel or move to another channel, but never lose its channel. A bridge deployment's bridge never changes.
 - A deployment can gain features but never lose one: withdrawals and escrows name their contracts. A deployment with features lists them under `features`.
 - An app can gain bridges, one for each new forwarding-table row, but never lose one or change one. A new bridge for a row is a new deployment. Wallets use the latest deployment for deposits; the earlier ones stay listed for withdrawals and refunds.
-- So a deployment ID changes only when a Portal would move or leave, because that needs a migration. A new forwarding table or a new channel is a revision of the same deployment. An app deployment first published while an app ID stayed on its forwarding table keeps that table.
+- So a deployment ID changes only when a Portal would move or leave, because that needs a migration. A new forwarding table or a new channel is a revision of the same deployment.
 - Apps are meant to read `apps/current.json`; that is not wired up yet.
 
 ## One run

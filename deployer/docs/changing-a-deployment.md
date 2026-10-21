@@ -257,8 +257,6 @@ unchanged: [bridges, fleet, channel, accounts]
 
 Rerun Deploy Oxide with the same tag and `-f forwarding_table_id=ftb-zkmon2`. Every user gets new deposit addresses under the same deployment label. The old table stays approved on the factory, so the SIPAs on it still sweep through its rows, at the old fees.
 
-An app deployment that was first published while an app deployment ID stayed on its forwarding table keeps that table. A new table for it needs a new deployment ID.
-
 ## New L2
 
 A bridge factory's L2, a channel's L2 and a forwarding table's L2 are fixed, so a new L2 needs a new bridge factory, bridges, fleet, channel, forwarding table and deployment.

@@ -54,8 +54,8 @@ export type UnitSpec<B> = {
   kind: UnitKind;
   stages: readonly string[];
   // The `requires` roles whose identity is part of the anchor. A function chooses them from the record's own
-  // dependencies and body, for a unit whose anchor depends on its shape.
-  anchoredBy: readonly string[] | ((requires: Requires, body: B) => readonly string[]);
+  // dependencies, for a unit whose anchor depends on its shape.
+  anchoredBy: readonly string[] | ((requires: Requires) => readonly string[]);
   // The unit's own values that are fixed for the life of its ID.
   fixed(body: B): Json;
   // What a rerun must change to publish a revision. Evidence such as timestamps and commits stays out.
@@ -211,15 +211,15 @@ export function requireSatisfied(
 }
 
 // The roles whose identity is part of a record's anchor.
-export function anchorRoles<B>(spec: UnitSpec<B>, requires: Requires, body: B): readonly string[] {
-  return typeof spec.anchoredBy === 'function' ? spec.anchoredBy(requires, body) : spec.anchoredBy;
+export function anchorRoles<B>(spec: UnitSpec<B>, requires: Requires): readonly string[] {
+  return typeof spec.anchoredBy === 'function' ? spec.anchoredBy(requires) : spec.anchoredBy;
 }
 
 export function anchorSha256<B>(spec: UnitSpec<B>, body: B, requires: Requires): string {
   return canonicalSha256({
     fixed: spec.fixed(body),
     upstream: Object.fromEntries(
-      anchorRoles(spec, requires, body).map(role => {
+      anchorRoles(spec, requires).map(role => {
         const upstream = requires[role];
         requireValue(upstream, `a ${kindNames[spec.kind]} anchor needs requires.${role}`);
         return [role, identity(upstream)];
@@ -346,8 +346,7 @@ export function requireAnchor<B>(
   const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(
     key => !same(before[key], after[key]),
   );
-  const roles = [...anchorRoles(spec, current.record.requires, current.record), ...anchorRoles(spec, requires, candidate)];
-  for (const role of new Set(roles)) {
+  for (const role of new Set([...anchorRoles(spec, current.record.requires), ...anchorRoles(spec, requires)])) {
     if (!sameIdentity(current.record.requires[role], requires[role])) changed.push(role);
   }
   throw new Error(

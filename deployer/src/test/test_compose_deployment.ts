@@ -7,7 +7,6 @@ import {
   buildEntry,
   depositStatus,
   entryPlanSha256,
-  entryUnit,
   namesSkipped,
   parseRequest,
   planEntry,
@@ -892,7 +891,6 @@ test('an app deployment ID stays on its accounts, so a new forwarding table or c
   const { store } = f;
   const first = resolveRecords(f.request, store);
   const published = publishEntry(store, planEntry(store, first, buildEntry(first, live, meta)));
-  assert.equal(published.record.anchoredOn, 'accounts');
 
   const records = resolveRecords(movedTableRequest(f), store);
   const plan = planEntry(store, records, buildEntry(records, live, later));
@@ -901,27 +899,9 @@ test('an app deployment ID stays on its accounts, so a new forwarding table or c
   assert.equal(moved.published, true);
   assert.deepEqual(moved.record.previous, published.ref);
   assert.equal(moved.record.anchorSha256, published.record.anchorSha256);
-  assert.equal(moved.record.anchoredOn, 'accounts');
   assert.equal((moved.record.entry as Json).forwardingTable, hex('7', 39) + 'b');
   assert.deepEqual(
     moved.record.entry.bridges.map(item => item.portal),
     published.record.entry.bridges.map(item => item.portal),
-  );
-});
-
-test('an app entry published while app IDs stayed on their forwarding table keeps its table', () => {
-  const f = fixture();
-  const { store } = f;
-  const first = resolveRecords(f.request, store);
-  const { anchoredOn: _anchoredOn, ...earlier } = planEntry(store, first, buildEntry(first, live, meta)).candidate;
-  store.addRecord(entryUnit, 'dep-v7', earlier);
-
-  const rerun = publishEntry(store, planEntry(store, first, buildEntry(first, { ...live, warnings: [skippedDepositWarning] }, later)));
-  assert.equal(rerun.published, true);
-  assert.equal(rerun.record.anchoredOn, undefined);
-  const records = resolveRecords(movedTableRequest(f), store);
-  assert.throws(
-    () => planEntry(store, records, buildEntry(records, live, later)),
-    /forwardingTable is fixed for dep-v7; a new value needs a new deployment ID/,
   );
 });
