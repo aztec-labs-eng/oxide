@@ -12,15 +12,18 @@ import {
   toFunctionSelector,
 } from 'viem';
 
-import { readBreakEvenBaseFees } from './relayer_break_even.js';
+import { parseManifest } from './deployment_manifest.js';
+import { type RelayerPrice, readRelayerPrices } from './relayer_break_even.js';
 import {
   DEPOSIT_SUBSIDY,
+  MANIFEST_URL,
   TOKEN,
   WITHDRAWAL_SUBSIDY,
   ZERO_ADDRESS,
+  deploymentOf,
   entry,
   manifestOf,
-  portalTokensOf,
+  releasesDocument,
 } from './test_helpers.js';
 
 const E18 = 10n ** 18n;
@@ -29,65 +32,97 @@ const FEED = '0x0000000000000000000000000000000000000201' as Address;
 const FORWARDING_TABLE = '0x0000000000000000000000000000000000000202';
 const OPERATION_EXECUTOR = '0x0000000000000000000000000000000000000203';
 const NOW = 10_000n;
-const OTHER_TOKEN = '0x0000000000000000000000000000000000000204';
-const TIPS = { withdrawal: E18, refund: 0n };
+const SUSDS = '0x0000000000000000000000000000000000000204' as Address;
+const SUSDS_PORTAL = '0x0000000000000000000000000000000000000205' as Address;
+const SUSDS_WITHDRAWAL_SUBSIDY = '0x0000000000000000000000000000000000000206' as Address;
+const SUSDS_DEPOSIT_SUBSIDY = '0x0000000000000000000000000000000000000207' as Address;
 const WITH_SWEEPS = { forwardingTable: FORWARDING_TABLE, operationExecutor: OPERATION_EXECUTOR };
 
-describe('readBreakEvenBaseFees', () => {
+const minTip = (kind: string, value: bigint, tokenSymbol = 'USDC') => ({
+  measure: 'minTip',
+  kind,
+  tokenSymbol,
+  tokenDecimals: 18,
+  value,
+});
+const breakEven = (kind: string, value: bigint, tokenSymbol = 'USDC') => ({
+  measure: 'breakEven',
+  kind,
+  tokenSymbol,
+  value,
+});
+const kindsOf = (prices: RelayerPrice[] | undefined) => prices?.map(price => price.kind);
+
+describe('readRelayerPrices', () => {
   it('prices each withdrawal flow and each sweep intent that the forwarding table lists', async () => {
     const manifest = manifestOf([entry(WITH_SWEEPS)]);
 
-    const { value, failures } = await readBreakEvenBaseFees({
-      client: fakeClient(NOW - 60n),
-      manifest,
-      portalTokens: portalTokensOf(manifest),
-      tips: { withdrawal: E18, refund: 0n },
-    });
+    const { value, failures } = await readRelayerPrices({ client: fakeClient(NOW - 60n), manifest });
 
     expect(failures).toEqual([]);
-    expect([...value.get('v1')!]).toEqual([
-      ['withdrawal', 7_960_000_000n],
-      ['frozen_notes_refund', 243_687_943n],
-      ['frozen_deposit_refund', 256_956_198n],
-      ['unprocessed_deposit_refund', 253_685_756n],
-      ['deposit', 960_000_000n],
-      ['update_metadata', 0n],
+    expect(value.get('v1')).toEqual([
+      minTip('withdrawal', 1_765_000_000_000_000_000n),
+      minTip('frozen_notes_refund', 68_782_000_000_000_000_000n),
+      minTip('frozen_deposit_refund', 65_619_400_000_000_000_000n),
+      minTip('unprocessed_deposit_refund', 66_372_400_000_000_000_000n),
+      breakEven('deposit', 960_000_000n),
+      breakEven('update_metadata', 0n),
     ]);
   });
 
   it('prices the gas at the fee ceiling for a legacy OperationExecutor', async () => {
     const manifest = manifestOf([entry(WITH_SWEEPS)]);
 
-    const { value, failures } = await readBreakEvenBaseFees({
+    const { value, failures } = await readRelayerPrices({
       client: fakeClient(NOW - 60n, LegacyOperationExecutorAbi),
       manifest,
-      portalTokens: portalTokensOf(manifest),
-      tips: { withdrawal: E18, refund: 0n },
     });
 
     expect(failures).toEqual([]);
-    expect([...value.get('v1')!]).toEqual([
-      ['withdrawal', 1_666_666_666n],
-      ['frozen_notes_refund', 0n],
-      ['frozen_deposit_refund', 0n],
-      ['unprocessed_deposit_refund', 0n],
-      ['deposit', 63_333_333n],
-      ['update_metadata', 0n],
+    expect(value.get('v1')).toEqual([
+      minTip('withdrawal', 5_515_000_000_000_000_000n),
+      minTip('frozen_notes_refund', 139_282_000_000_000_000_000n),
+      minTip('frozen_deposit_refund', 132_969_400_000_000_000_000n),
+      minTip('unprocessed_deposit_refund', 134_472_400_000_000_000_000n),
+      breakEven('deposit', 63_333_333n),
+      breakEven('update_metadata', 0n),
     ]);
+  });
+
+  it('prices every bridge of a label with its own token and subsidies', async () => {
+    const usdc = entry({ ...WITH_SWEEPS, feeToken: TOKEN });
+    const susds = entry({
+      ...WITH_SWEEPS,
+      feeToken: TOKEN,
+      portal: SUSDS_PORTAL,
+      token: SUSDS,
+      withdrawalSubsidy: SUSDS_WITHDRAWAL_SUBSIDY,
+      depositSubsidy: SUSDS_DEPOSIT_SUBSIDY,
+    });
+    const manifest = parseManifest(MANIFEST_URL, releasesDocument([deploymentOf(usdc, susds)]));
+
+    const { value, failures } = await readRelayerPrices({ client: fakeClient(NOW - 60n), manifest });
+
+    expect(failures).toEqual([]);
+    const prices = value.get('v1')!;
+    expect(prices.filter(price => price.tokenSymbol === 'sUSDS')).toEqual([
+      minTip('withdrawal', 3_765_000_000_000_000_000n, 'sUSDS'),
+      minTip('frozen_notes_refund', 70_782_000_000_000_000_000n, 'sUSDS'),
+      minTip('frozen_deposit_refund', 67_619_400_000_000_000_000n, 'sUSDS'),
+      minTip('unprocessed_deposit_refund', 68_372_400_000_000_000_000n, 'sUSDS'),
+      breakEven('deposit', 126_666_666n, 'sUSDS'),
+      breakEven('update_metadata', 0n, 'sUSDS'),
+    ]);
+    expect(prices.filter(price => price.tokenSymbol === 'USDC')).toHaveLength(6);
   });
 
   it('publishes only the withdrawal flows when the entry has no forwarding table', async () => {
     const manifest = manifestOf([entry({ operationExecutor: OPERATION_EXECUTOR })]);
 
-    const { value, failures } = await readBreakEvenBaseFees({
-      client: fakeClient(NOW - 60n),
-      manifest,
-      portalTokens: portalTokensOf(manifest),
-      tips: { withdrawal: E18, refund: 0n },
-    });
+    const { value, failures } = await readRelayerPrices({ client: fakeClient(NOW - 60n), manifest });
 
     expect(failures).toEqual([]);
-    expect([...value.get('v1')!.keys()]).toEqual([
+    expect(kindsOf(value.get('v1'))).toEqual([
       'withdrawal',
       'frozen_notes_refund',
       'frozen_deposit_refund',
@@ -98,29 +133,16 @@ describe('readBreakEvenBaseFees', () => {
   it('publishes only the sweep intents when the entry has no withdrawal subsidy', async () => {
     const manifest = manifestOf([entry({ ...WITH_SWEEPS, withdrawalSubsidy: ZERO_ADDRESS })]);
 
-    const { value, failures } = await readBreakEvenBaseFees({
-      client: fakeClient(NOW - 60n),
-      manifest,
-      portalTokens: portalTokensOf(manifest),
-      tips: { withdrawal: E18, refund: 0n },
-    });
+    const { value, failures } = await readRelayerPrices({ client: fakeClient(NOW - 60n), manifest });
 
     expect(failures).toEqual([]);
-    expect([...value.get('v1')!]).toEqual([
-      ['deposit', 960_000_000n],
-      ['update_metadata', 0n],
-    ]);
+    expect(value.get('v1')).toEqual([breakEven('deposit', 960_000_000n), breakEven('update_metadata', 0n)]);
   });
 
   it('fails the label when the price feed answer is stale', async () => {
     const manifest = manifestOf([entry(WITH_SWEEPS)]);
 
-    const { value, failures } = await readBreakEvenBaseFees({
-      client: fakeClient(NOW - 3_601n),
-      manifest,
-      portalTokens: portalTokensOf(manifest),
-      tips: { withdrawal: 0n, refund: 0n },
-    });
+    const { value, failures } = await readRelayerPrices({ client: fakeClient(NOW - 3_601n), manifest });
 
     expect(value.size).toBe(0);
     expect(failures.map(failure => failure.error.message)).toEqual([
@@ -131,32 +153,10 @@ describe('readBreakEvenBaseFees', () => {
   it('skips a label that has no operationExecutor', async () => {
     const manifest = manifestOf([entry({ forwardingTable: FORWARDING_TABLE })]);
 
-    const { value, failures } = await readBreakEvenBaseFees({
-      client: fakeClient(NOW - 60n),
-      manifest,
-      portalTokens: portalTokensOf(manifest),
-      tips: TIPS,
-    });
+    const { value, failures } = await readRelayerPrices({ client: fakeClient(NOW - 60n), manifest });
 
     expect(failures).toEqual([]);
     expect(value.size).toBe(0);
-  });
-
-  it('skips a label that has no entry for the default token', async () => {
-    const manifest = manifestOf([
-      entry({ ...WITH_SWEEPS, feeToken: TOKEN }),
-      entry({ ...WITH_SWEEPS, portal: OTHER_TOKEN, label: 'v2', token: OTHER_TOKEN, feeToken: TOKEN }),
-    ]);
-
-    const { value, failures } = await readBreakEvenBaseFees({
-      client: fakeClient(NOW - 60n),
-      manifest,
-      portalTokens: portalTokensOf(manifest),
-      tips: TIPS,
-    });
-
-    expect(failures).toEqual([]);
-    expect([...value.keys()]).toEqual(['v1']);
   });
 
   it('skips only the kinds whose reads revert or return no data', async () => {
@@ -173,15 +173,10 @@ describe('readBreakEvenBaseFees', () => {
       },
     });
 
-    const { value, failures } = await readBreakEvenBaseFees({
-      client,
-      manifest,
-      portalTokens: portalTokensOf(manifest),
-      tips: TIPS,
-    });
+    const { value, failures } = await readRelayerPrices({ client, manifest });
 
     expect(failures).toEqual([]);
-    expect([...value.get('v1')!.keys()]).toEqual([
+    expect(kindsOf(value.get('v1'))).toEqual([
       'withdrawal',
       'frozen_deposit_refund',
       'unprocessed_deposit_refund',
@@ -197,12 +192,7 @@ describe('readBreakEvenBaseFees', () => {
       },
     });
 
-    const { value, failures } = await readBreakEvenBaseFees({
-      client,
-      manifest,
-      portalTokens: portalTokensOf(manifest),
-      tips: TIPS,
-    });
+    const { value, failures } = await readRelayerPrices({ client, manifest });
 
     expect(value.size).toBe(0);
     expect(failures.map(failure => failure.label)).toEqual(['v1']);
@@ -218,17 +208,28 @@ const SWEEP_CONSTANTS: Record<string, bigint> = {
   SWEEP_GAS_USER_OP_CEILING: 740_000n,
 };
 const SWEEP_TIPS: Record<number, bigint> = { 1: E18 / 5n, 3: 0n };
-const BALANCES: Record<Address, bigint> = { [WITHDRAWAL_SUBSIDY]: 5n * E18, [DEPOSIT_SUBSIDY]: 10n * E18 };
+const BALANCES: Record<Address, bigint> = {
+  [WITHDRAWAL_SUBSIDY]: 5n * E18,
+  [DEPOSIT_SUBSIDY]: 10n * E18,
+  [SUSDS_WITHDRAWAL_SUBSIDY]: 0n,
+  [SUSDS_DEPOSIT_SUBSIDY]: 0n,
+};
+const SUBSIDY_TOKENS: Record<Address, Address> = {
+  [SUSDS_WITHDRAWAL_SUBSIDY]: SUSDS,
+  [SUSDS_DEPOSIT_SUBSIDY]: SUSDS,
+};
+const SYMBOLS: Record<Address, string> = { [TOKEN]: 'USDC', [SUSDS]: 'sUSDS' };
 
 function fakeClient(
   updatedAt: bigint,
   executorAbi: typeof OperationExecutorAbi | typeof LegacyOperationExecutorAbi = OperationExecutorAbi,
-  overrides: Record<string, (args: readonly unknown[]) => unknown> = {},
+  overrides: Record<string, (args: readonly unknown[], address: Address) => unknown> = {},
 ): PublicClient {
   const executorCode = `0x00${toFunctionSelector(getAbiItem({ abi: executorAbi, name: 'execute' })).slice(2)}00`;
-  const reads: Record<string, (args: readonly unknown[]) => unknown> = {
+  const reads: Record<string, (args: readonly unknown[], address: Address) => unknown> = {
     PRICE_FEED: () => FEED,
-    TOKEN: () => TOKEN,
+    TOKEN: (_, address) => SUBSIDY_TOKENS[address] ?? TOKEN,
+    symbol: (_, address) => SYMBOLS[address],
     TOKEN_DECIMALS: () => 18,
     decimals: () => 8,
     latestRoundData: () => [1n, 3_000n * 10n ** 8n, 0n, updatedAt, 1n],
@@ -236,21 +237,21 @@ function fakeClient(
     $flowPricing: ([flow]) => [flow === 0 ? GWEI : 0n, 2n * E18],
     modeledTxGas: ([flow]) => MODELED_GAS[flow as number],
     $depositConfig: () => [E18 / 20n, E18, E18 / 10n, 0n, 46_000n],
-    rowFor: ([, intent]) => {
+    rowFor: ([token, intent]) => {
       if (SWEEP_TIPS[intent as number] === undefined) {
         throw new ContractFunctionRevertedError({ abi: [], functionName: 'rowFor' });
       }
-      return [TOKEN, TOKEN, 0n, SWEEP_TIPS[intent as number]];
+      return [token, token, 0n, SWEEP_TIPS[intent as number]];
     },
     ...overrides,
   };
   return {
     estimateMaxPriorityFeePerGas: () => Promise.resolve((4n * GWEI) / 100n),
-    getBlock: () => Promise.resolve({ timestamp: NOW }),
+    getBlock: () => Promise.resolve({ number: 100n, timestamp: NOW, baseFeePerGas: 10n * GWEI }),
     getCode: () => Promise.resolve(executorCode),
-    readContract: ({ functionName, args = [] }: { functionName: string; args?: readonly unknown[] }) => {
-      const read = reads[functionName] ?? (() => SWEEP_CONSTANTS[functionName]);
-      return new Promise(resolve => resolve(read(args)));
+    readContract: (call: { address: Address; functionName: string; args?: readonly unknown[] }) => {
+      const read = reads[call.functionName] ?? (() => SWEEP_CONSTANTS[call.functionName]);
+      return new Promise(resolve => resolve(read(call.args ?? [], call.address)));
     },
   } as unknown as PublicClient;
 }

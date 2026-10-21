@@ -30,7 +30,6 @@ Run it in these cases:
 - `image`: the observer image as a digest reference. The Lambda reports the first 12 hex characters of the digest as its `service.version`.
 - `withdrawal_lookback_blocks` (default 20000) and `withdrawal_stuck_after_seconds` (default 7200): the bounds of the unclaimed withdrawal check, passed to the Lambda as environment variables.
 - `sipa_stuck_after_seconds` (default 3600) and `sipa_row_ttl_seconds` (default 1209600): the bounds of the unswept SIPA check, passed to the Lambda as environment variables.
-- `withdrawal_relayer_tip` and `refund_relayer_tip` (default 0): the relayer tips, in base units of the default token of each label, of the relayer break-even metric. One value applies to all labels, passed to the Lambda as environment variables.
 - `adopt_existing`: true when the Lambda function `oxide-l1-observer-<env>` is in the account. The workflow sets it from `aws lambda get-function`. The function is in the account in two cases:
   - A deploy outside this root created it, so this state does not have it. The import blocks put the function, its schedule, the schedule target and the invoke permission into this state. The plan shows the 4 imports and no create.
   - An earlier run of the workflow created it. Terraform skips an import whose target is already in state, so the flag has no effect.

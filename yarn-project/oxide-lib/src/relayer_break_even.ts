@@ -21,13 +21,13 @@ export interface RelayerGasPrices {
   legacyExecutor: boolean;
 }
 
-/** A `PlainWithdrawalSubsidy` flow: its `modeledTxGas`, its `$flowPricing`, the subsidy balance, and the user's tip. */
-export interface WithdrawalBreakEvenInput extends RelayerGasPrices {
+/** A `PlainWithdrawalSubsidy` flow: its `modeledTxGas`, its `$flowPricing`, the subsidy balance, and the base fee. */
+export interface WithdrawalMinTipInput extends RelayerGasPrices {
   modeledTxGas: bigint;
   startPriceWei: bigint;
   maxSubsidy: bigint;
   subsidyBalance: bigint;
-  relayerTip: bigint;
+  baseFeeWei: bigint;
 }
 
 /** A `DepositSubsidy` sweep: its priced gas, its `$depositConfig` values, the subsidy balance, and the SIPA's sweep tip. */
@@ -41,15 +41,20 @@ export interface DepositBreakEvenInput extends RelayerGasPrices {
 }
 
 /**
- * The highest base fee, in wei, at which the tip plus the subsidy pays the relayer's gas, if the relayer uses
- * `modeledTxGas`. Above the start price, the subsidy grows with the gas price that the transaction pays, until its cap.
- * Zero when the payout does not cover the priority fee. The result ignores the contract rounding, so at that fee the
- * payout can be 1 token base unit less than the gas cost.
+ * The lowest relayer tip, in token base units, at which the tip plus the subsidy pays the relayer's gas at `baseFeeWei`,
+ * if the relayer uses `modeledTxGas`. The subsidy and the gas cost use the contract rounding. The user sets the tip of
+ * each withdrawal, so the relayer pays the gas of an operation whose tip is at or above this value.
  */
-export function withdrawalBreakEvenBaseFee(input: WithdrawalBreakEvenInput): bigint {
-  const { modeledTxGas: gas, relayerTip: tip } = input;
-  const slack = gasPriceOf(tip, gas, input) - input.startPriceWei;
-  return breakEvenBaseFee({ gas, tip, subsidy: minOf(input.maxSubsidy, input.subsidyBalance), slack }, input);
+export function withdrawalMinTip(input: WithdrawalMinTipInput): bigint {
+  const { modeledTxGas: gas, baseFeeWei } = input;
+  const gasPrice = baseFeeWei + priorityFee(input);
+  const subsidy =
+    gasPrice <= input.startPriceWei
+      ? 0n
+      : minOf(tokenAmountOf(gas, gasPrice - input.startPriceWei, input), input.maxSubsidy, input.subsidyBalance);
+  const ceiling = input.legacyExecutor ? (baseFeeWei * (100n + MAX_FEE_HEADROOM_PERCENT)) / 100n : baseFeeWei;
+  const cost = tokenAmountOf(gas, ceiling + priorityFee(input), input, WEI_PER_ETH - 1n);
+  return maxOf(cost - subsidy, 0n);
 }
 
 /**
@@ -99,12 +104,16 @@ function gasPriceOf(amount: bigint, gas: bigint, prices: RelayerGasPrices): bigi
   return (amount * WEI_PER_ETH) / (gas * prices.tokenWeiPerEth);
 }
 
+function tokenAmountOf(gas: bigint, gasPrice: bigint, prices: RelayerGasPrices, roundUp = 0n): bigint {
+  return (gas * gasPrice * prices.tokenWeiPerEth + roundUp) / WEI_PER_ETH;
+}
+
 function priorityFee(prices: RelayerGasPrices): bigint {
   return minOf(prices.priorityFeeWei, MAX_PRIORITY_FEE_WEI);
 }
 
-function minOf(a: bigint, b: bigint): bigint {
-  return a < b ? a : b;
+function minOf(...values: bigint[]): bigint {
+  return values.reduce((a, b) => (a < b ? a : b));
 }
 
 function maxOf(a: bigint, b: bigint): bigint {

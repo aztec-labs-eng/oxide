@@ -5,7 +5,7 @@ import { PlainWithdrawalSubsidyAbi } from '@oxide/l1-contracts/abis/PlainWithdra
 import { readForwardingTableRow } from '@oxide/l1-contracts/forwarding_table.js';
 import { readOperationExecutorVersion } from '@oxide/l1-contracts/legacy_operation_executor.js';
 import { SipaIntent } from '@oxide/l1-contracts/sipa_factory.js';
-import { depositBreakEvenBaseFee, withdrawalBreakEvenBaseFee } from '@oxide/oxide-lib/relayer_break_even.js';
+import { depositBreakEvenBaseFee, withdrawalMinTip } from '@oxide/oxide-lib/relayer_break_even.js';
 
 import {
   type Address,
@@ -19,13 +19,8 @@ import {
 } from 'viem';
 
 import { type CheckResult, settleLabels } from './checks.js';
-import {
-  type Deployment,
-  type DeploymentManifest,
-  type PortalTokens,
-  defaultToken,
-  portalToken,
-} from './deployment_manifest.js';
+import type { Deployment, DeploymentManifest } from './deployment_manifest.js';
+import { readTokenSymbol } from './l1_stats.js';
 import { readTokenWeiPerEth } from './price_feed.js';
 
 const log = createLogger('oxide:l1-observer:relayer-break-even');
@@ -50,20 +45,21 @@ const SWEEP_INTENTS = [
   ['user_op', SipaIntent.UserOp, 'SWEEP_GAS_USER_OP_CEILING'],
 ] as const;
 
-export type BreakEvenKind = (typeof WITHDRAWAL_FLOWS)[number][0] | (typeof SWEEP_INTENTS)[number][0];
+export type WithdrawalKind = (typeof WITHDRAWAL_FLOWS)[number][0];
 
-export type BreakEvenByLabel = Map<string, Map<BreakEvenKind, bigint>>;
+export type SweepKind = (typeof SWEEP_INTENTS)[number][0];
 
-export interface RelayerTips {
-  withdrawal: bigint;
-  refund: bigint;
-}
+export type RelayerPrice =
+  | { measure: 'minTip'; kind: WithdrawalKind; tokenSymbol: string; tokenDecimals: number; value: bigint }
+  | { measure: 'breakEven'; kind: SweepKind; tokenSymbol: string; value: bigint };
+
+export type RelayerPricesByLabel = Map<string, RelayerPrice[]>;
 
 interface RunContext {
   client: PublicClient;
-  tips: RelayerTips;
   priorityFeeWei: bigint;
-  timestamp: bigint;
+  baseFeeWei: bigint;
+  block: { number: bigint; timestamp: bigint };
 }
 
 interface Context extends RunContext {
@@ -71,63 +67,60 @@ interface Context extends RunContext {
   legacyExecutor: boolean;
 }
 
-interface LabelDeployment extends Deployment {
+interface PricedDeployment extends Deployment {
   operationExecutor: Address;
 }
 
-type KindValue = [BreakEvenKind, bigint];
-
-export async function readBreakEvenBaseFees(args: {
+export async function readRelayerPrices(args: {
   client: PublicClient;
   manifest: DeploymentManifest;
-  portalTokens: PortalTokens;
-  tips: RelayerTips;
-}): Promise<CheckResult<BreakEvenByLabel>> {
-  const { client, manifest, portalTokens, tips } = args;
+}): Promise<CheckResult<RelayerPricesByLabel>> {
+  const { client, manifest } = args;
   const [priorityFeeWei, block] = await Promise.all([client.estimateMaxPriorityFeePerGas(), client.getBlock()]);
-  const context: RunContext = { client, tips, priorityFeeWei, timestamp: block.timestamp };
+  if (block.baseFeePerGas === null || block.baseFeePerGas === undefined) {
+    throw new Error(`L1 block ${block.number} has no base fee`);
+  }
+  const context: RunContext = { client, priorityFeeWei, baseFeeWei: block.baseFeePerGas, block };
   const labels = [...new Set(manifest.deployments.map(deployment => deployment.label))];
-  const deployments = labels.flatMap(label => labelDeployment(manifest, portalTokens, label) ?? []);
-  return settleLabels(
-    deployments.map(deployment => ({
-      labels: [deployment.label],
-      run: () => readLabel(context, deployment),
-    })),
-  );
+  const tasks = labels.flatMap(label => {
+    const deployments = pricedDeployments(manifest, label);
+    return deployments.length === 0 ? [] : [{ labels: [label], run: () => readLabel(context, deployments) }];
+  });
+  return settleLabels(tasks);
 }
 
-function labelDeployment(
-  manifest: DeploymentManifest,
-  portalTokens: PortalTokens,
-  label: string,
-): LabelDeployment | undefined {
-  const token = defaultToken(manifest);
-  const deployment = manifest.deployments.find(
-    entry => entry.label === label && portalToken(portalTokens, entry.portal) === token,
-  );
-  if (deployment === undefined) {
-    logSkipOnce(label, `label ${label} has no entry for the default token ${token}; the break-even check skips it`);
-    return undefined;
-  }
-  const { operationExecutor } = deployment;
-  if (operationExecutor === undefined) {
-    logSkipOnce(label, `label ${label} has no operationExecutor; the break-even check skips it`);
-    return undefined;
-  }
-  return { ...deployment, operationExecutor };
+function pricedDeployments(manifest: DeploymentManifest, label: string): PricedDeployment[] {
+  return manifest.deployments.flatMap(deployment => {
+    const { operationExecutor } = deployment;
+    if (deployment.label !== label) {
+      return [];
+    }
+    if (operationExecutor === undefined) {
+      const message = `label ${label} portal ${deployment.portal} has no operationExecutor; the break-even check skips it`;
+      logSkipOnce(`${label}:${deployment.portal}`, message);
+      return [];
+    }
+    return [{ ...deployment, operationExecutor }];
+  });
 }
 
-async function readLabel(runContext: RunContext, deployment: LabelDeployment): Promise<Map<BreakEvenKind, bigint>> {
+async function readLabel(runContext: RunContext, deployments: PricedDeployment[]): Promise<RelayerPrice[]> {
+  const prices = await Promise.all(deployments.map(deployment => readDeployment(runContext, deployment)));
+  const unique = new Map(prices.flat().map(price => [`${price.tokenSymbol}:${price.kind}`, price]));
+  return [...unique.values()];
+}
+
+async function readDeployment(runContext: RunContext, deployment: PricedDeployment): Promise<RelayerPrice[]> {
   const version = await readOperationExecutorVersion(runContext.client, deployment.operationExecutor);
   const context: Context = { ...runContext, label: deployment.label, legacyExecutor: version === 'legacy' };
   const [withdrawals, sweeps] = await Promise.all([
     readWithdrawalKinds(context, deployment.withdrawalSubsidy),
     readSweepKinds(context, deployment),
   ]);
-  return new Map([...withdrawals, ...sweeps]);
+  return [...withdrawals, ...sweeps];
 }
 
-async function skipKindOnRevert(context: Context, kind: BreakEvenKind, read: () => Promise<KindValue[]>) {
+async function skipKindOnRevert<T>(context: Context, kind: WithdrawalKind | SweepKind, read: () => Promise<T[]>) {
   try {
     return await read();
   } catch (error) {
@@ -153,15 +146,15 @@ function logSkipOnce(key: string, message: string): void {
   }
 }
 
-async function readWithdrawalKinds(context: Context, subsidy: Address): Promise<KindValue[]> {
+async function readWithdrawalKinds(context: Context, subsidy: Address): Promise<RelayerPrice[]> {
   if (subsidy === ZERO_ADDRESS) {
     return [];
   }
-  const { client, tips } = context;
+  const { client } = context;
   const pot = await readPot(context, subsidy);
   const kinds = await Promise.all(
     WITHDRAWAL_FLOWS.map(([kind, flow]) =>
-      skipKindOnRevert(context, kind, async (): Promise<KindValue[]> => {
+      skipKindOnRevert(context, kind, async (): Promise<RelayerPrice[]> => {
         const [[startPriceWei, maxSubsidy], modeledTxGas] = await Promise.all([
           client.readContract({
             address: subsidy,
@@ -176,15 +169,21 @@ async function readWithdrawalKinds(context: Context, subsidy: Address): Promise<
             args: [flow],
           }),
         ]);
-        const relayerTip = kind === 'withdrawal' ? tips.withdrawal : tips.refund;
-        return [[kind, withdrawalBreakEvenBaseFee({ ...pot, modeledTxGas, startPriceWei, maxSubsidy, relayerTip })]];
+        const value = withdrawalMinTip({
+          ...pot,
+          baseFeeWei: context.baseFeeWei,
+          modeledTxGas,
+          startPriceWei,
+          maxSubsidy,
+        });
+        return [{ measure: 'minTip', kind, tokenSymbol: pot.tokenSymbol, tokenDecimals: pot.tokenDecimals, value }];
       }),
     ),
   );
   return kinds.flat();
 }
 
-async function readSweepKinds(context: Context, deployment: Deployment): Promise<KindValue[]> {
+async function readSweepKinds(context: Context, deployment: Deployment): Promise<RelayerPrice[]> {
   const { depositSubsidy: subsidy, forwardingTable } = deployment;
   if (subsidy === ZERO_ADDRESS || forwardingTable === undefined) {
     return [];
@@ -200,14 +199,18 @@ async function readSweepKinds(context: Context, deployment: Deployment): Promise
   const [approximateMinProfit, maxSubsidy, minFee, , overheadGas] = config;
   const kinds = await Promise.all(
     SWEEP_INTENTS.map(([kind, intent, ceilingName]) =>
-      skipKindOnRevert(context, kind, async (): Promise<KindValue[]> => {
+      skipKindOnRevert(context, kind, async (): Promise<RelayerPrice[]> => {
         const [ceiling, row] = await Promise.all([
           read(ceilingName),
           readForwardingTableRow(client, forwardingTable, pot.token, intent),
         ]);
         const sweepGas = ceiling + deployAllowance + overheadGas;
         const input = { ...pot, sweepGas, minFee, approximateMinProfit, maxSubsidy };
-        return row === undefined ? [] : [[kind, depositBreakEvenBaseFee({ ...input, sweepTip: row.sweepTip })]];
+        if (row === undefined) {
+          return [];
+        }
+        const value = depositBreakEvenBaseFee({ ...input, sweepTip: row.sweepTip });
+        return [{ measure: 'breakEven', kind, tokenSymbol: pot.tokenSymbol, value }];
       }),
     ),
   );
@@ -215,18 +218,22 @@ async function readSweepKinds(context: Context, deployment: Deployment): Promise
 }
 
 async function readPot(context: Context, subsidy: Address) {
-  const { client } = context;
-  const [feed, token, tokenDecimals] = await Promise.all(
+  const { client, block } = context;
+  const [feed, rawToken, tokenDecimals] = await Promise.all(
     (['PRICE_FEED', 'TOKEN', 'TOKEN_DECIMALS'] as const).map(functionName =>
       client.readContract({ address: subsidy, abi: SUBSIDY_ABI, functionName }),
     ),
   );
-  const [tokenWeiPerEth, subsidyBalance] = await Promise.all([
-    readTokenWeiPerEth(client, { feed: feed as Address, tokenDecimals: tokenDecimals as number }, context.timestamp),
-    client.readContract({ address: token as Address, abi: erc20Abi, functionName: 'balanceOf', args: [subsidy] }),
+  const token = getAddress(rawToken as Address);
+  const [tokenWeiPerEth, subsidyBalance, tokenSymbol] = await Promise.all([
+    readTokenWeiPerEth(client, { feed: feed as Address, tokenDecimals: tokenDecimals as number }, block.timestamp),
+    client.readContract({ address: token, abi: erc20Abi, functionName: 'balanceOf', args: [subsidy] }),
+    readTokenSymbol({ client, token, blockNumber: block.number }),
   ]);
   return {
-    token: getAddress(token as Address),
+    token,
+    tokenSymbol,
+    tokenDecimals: tokenDecimals as number,
     tokenWeiPerEth,
     priorityFeeWei: context.priorityFeeWei,
     legacyExecutor: context.legacyExecutor,

@@ -77,24 +77,6 @@ variable "claim_fpc_fee_padding" {
     error_message = "claim_fpc_fee_padding must be positive."
   }
 }
-variable "withdrawal_relayer_tip" {
-  description = "Relayer tip of a withdrawal, in base units of the default token of each label, for the relayer break-even metric. One value applies to all labels."
-  type        = string
-  default     = "0"
-  validation {
-    condition     = can(regex("^[0-9]+$", var.withdrawal_relayer_tip))
-    error_message = "withdrawal_relayer_tip must be a non-negative integer."
-  }
-}
-variable "refund_relayer_tip" {
-  description = "Relayer tip of a refund, in base units of the default token of each label, for the relayer break-even metric. One value applies to all labels."
-  type        = string
-  default     = "0"
-  validation {
-    condition     = can(regex("^[0-9]+$", var.refund_relayer_tip))
-    error_message = "refund_relayer_tip must be a non-negative integer."
-  }
-}
 variable "adopt_existing" {
   description = "True when the function oxide-l1-observer-<env> is in the account. The import blocks then import the function, its schedule, the schedule target and the invoke permission. Terraform skips an import whose target is already in state."
   type        = bool
@@ -149,8 +131,6 @@ resource "aws_lambda_function" "observer" {
       OXIDE_L1_OBSERVER_SIPA_ROW_TTL_SECONDS           = tostring(var.sipa_row_ttl_seconds)
       OXIDE_L1_OBSERVER_CLAIM_FPC_MAX_FEE_PER_L2_GAS   = var.claim_fpc_max_fee_per_l2_gas
       OXIDE_L1_OBSERVER_CLAIM_FPC_FEE_PADDING          = tostring(var.claim_fpc_fee_padding)
-      OXIDE_L1_OBSERVER_WITHDRAWAL_RELAYER_TIP         = var.withdrawal_relayer_tip
-      OXIDE_L1_OBSERVER_REFUND_RELAYER_TIP             = var.refund_relayer_tip
       OTEL_EXPORTER_OTLP_METRICS_ENDPOINT              = data.aws_ssm_parameter.otel_endpoint.insecure_value
       LOG_JSON                                         = "1"
     }
