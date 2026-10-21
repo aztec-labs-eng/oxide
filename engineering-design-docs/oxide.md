@@ -216,7 +216,7 @@ A `Deployment` is one portal and everything a consumer needs to use it: the on-c
 The rules:
 
 - `portal` is the identity and the key of the list. It is unique and compared lowercase. `label` is the name of the deployment: the SSM scope `/oxide/<env>/versions/<label>/*`, the enclave fleet and its DNS name. Each label names one portal per token.
-- A publish is an upsert by portal. A republish can change `gitSha`, the fleet fields (`enclaveUrl`, `pcr0`), the endpoints, the relayer identity and `updatedAt`, and can set a field that was the zero address or empty. It cannot change any other field; that is a new deployment under a new label. `deployedAt` is the first publish of the portal and never changes.
+- A publish is an upsert by deployment. A republish can add a portal and can change every other field. A portal that moves or leaves is a new deployment under a new label, because its users must migrate. `deployedAt` is the first publish of the deployment and never changes.
 - Chain handles are frozen in the entry. A registry, ENS or factory redeploy in the env layer does not rewrite an old entry. A consumer pinned to an old entry keeps the old handles until it changes its pin.
 - Membership means supported. An entry is a valid consumer pin, a migration source and a relayer watch target. Retirement removes the entry. The deploy does not retire a label, so an operator removes the entry by hand.
 - The document has one shape. A reader rejects any other `schemaVersion`. A breaking change to the entry is a new document `schemaVersion` and a republish of every env.

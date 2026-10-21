@@ -611,11 +611,12 @@ type EntryBody = Json & { entry: Entry; smoke?: Json };
 
 // The record wraps the public entry as `entry`, so the optional publisher adds only a label and no catalog path
 // reaches the public files. A bridge deployment ID stays on the bridge it was first composed with; an app deployment
-// ID stays on its forwarding table. Bridges can join a deployment but never leave it.
+// ID stays on its accounts, the names of its users. Bridges can join a deployment but never leave it, so a Portal
+// that moves needs a new deployment ID. Everything else, such as a new forwarding table or channel, is a revision.
 export const entryUnit: UnitSpec<EntryBody> = {
   kind: 'entry',
   stages: ['composed'],
-  anchoredBy: requires => (requires.forwardingTable ? ['forwardingTable'] : ['bridge']),
+  anchoredBy: requires => (requires.forwardingTable ? ['accounts'] : ['bridge']),
   fixed: () => ({}),
   // Provenance and timestamps alone publish nothing.
   facts: ({ entry: { gitSha: _gitSha, deployedAt: _deployedAt, updatedAt: _updatedAt, ...facts } }) => facts,
@@ -673,12 +674,6 @@ export function planEntry(store: Store, records: Records, entry: Entry, smoke?: 
     requireValue(
       level(entry) >= level(stored),
       `${describe(entry)} would drop what ${describe(stored)} committed to; a channel, names and SIPA addresses cannot be withdrawn`,
-    );
-    // A channel ID is fixed to one L2 and contract pair; the entry's users broadcast on it, so it cannot change.
-    const storedChannel = current.record.requires.channel;
-    requireValue(
-      !storedChannel || sameIdentity(storedChannel, requires.channel),
-      `channel is fixed for ${id}; a new channel needs a new deployment ID`,
     );
     // Users hold notes of every bridge a deployment listed, so a bridge cannot leave it or move under its row. A
     // new bridge for a row is a new deployment.

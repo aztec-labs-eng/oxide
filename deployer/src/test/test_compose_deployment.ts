@@ -802,7 +802,7 @@ test('an entry revision is published only when a field other than provenance cha
   assert.ok(planEntry(store, records, buildEntry(records, { ...live, warnings: ['portal-frozen:brg-dai-v7'] }, later)).changed);
 });
 
-test('a bridge entry can gain a channel, but never lose it, change it, or become an app', () => {
+test('a bridge entry can gain or change a channel, but never lose it or become an app', () => {
   const { store, request, channelRef } = fixture();
   const plain = resolveRecords(bridgeRequest(request), store);
   const first = publishEntry(store, planEntry(store, plain, buildEntry(plain, live, meta)));
@@ -819,10 +819,14 @@ test('a bridge entry can gain a channel, but never lose it, change it, or become
     () => planEntry(store, plain, buildEntry(plain, live, later)),
     /a bridge would drop what a bridge with a channel committed to/,
   );
-  // So is another channel, even on the same L2.
+  // Another channel is a new revision: the bridge, and so its Portal, stays.
   const other = addChannel(store, 'chn-v2');
   const swapped = resolveRecords(bridgeRequest(request, other), store);
-  assert.throws(() => planEntry(store, swapped, buildEntry(swapped, live, later)), /channel is fixed for dep-v7/);
+  const moved = publishEntry(store, planEntry(store, swapped, buildEntry(swapped, live, later)));
+  assert.equal(moved.published, true);
+  assert.deepEqual(moved.record.previous, gained.ref);
+  assert.deepEqual(moved.record.requires.channel?.ref, other);
+  assert.equal(moved.record.anchorSha256, first.record.anchorSha256);
   // An app stays on its forwarding table, so a bridge deployment does not become one.
   const full = resolveRecords(request, store);
   assert.throws(
@@ -859,5 +863,45 @@ test('a bridge deployment ID stays on its bridge, and several IDs can share one 
   assert.throws(
     () => planEntry(store, moved, buildEntry(moved, live, later)),
     /brg-dai-v7 is fixed for dep-v17 as bridge; a new bridge for it needs a new deployment ID/,
+  );
+});
+
+// The request of an app whose Portals stay, on a new forwarding table and a new channel, with the name-core and
+// operator revisions that follow them.
+function movedTableRequest(f: ReturnType<typeof fixture>): ComposeRequest {
+  const { store } = f;
+  const otherTable = hex('7', 39) + 'b';
+  const table = store.addRecord(
+    forwardingTableUnit,
+    'ftb-v8',
+    f.tableCandidate({ dai: { ref: f.bridgeRef, id: 'brg-dai-v7' } }, { table: otherTable }),
+  );
+  const nameCore = store.addRecord(nameCoreUnit, 'nc-v7', f.nameCoreCandidate({ forwardingTable: otherTable }, table), {
+    previous: f.nameCoreRef,
+  });
+  const channel = addChannel(store, 'chn-v2');
+  const operator = store.addRecord(operatorUnit, 'rop-v7', f.operatorCandidate(table, otherTable, channel, nameCore), {
+    previous: f.operatorRef,
+  });
+  return { ...f.request, forwardingTable: table, nameCore, operator, channel };
+}
+
+test('an app deployment ID stays on its accounts, so a new forwarding table or channel is a revision', () => {
+  const f = fixture();
+  const { store } = f;
+  const first = resolveRecords(f.request, store);
+  const published = publishEntry(store, planEntry(store, first, buildEntry(first, live, meta)));
+
+  const records = resolveRecords(movedTableRequest(f), store);
+  const plan = planEntry(store, records, buildEntry(records, live, later));
+  assert.equal(plan.changed, true);
+  const moved = publishEntry(store, plan);
+  assert.equal(moved.published, true);
+  assert.deepEqual(moved.record.previous, published.ref);
+  assert.equal(moved.record.anchorSha256, published.record.anchorSha256);
+  assert.equal((moved.record.entry as Json).forwardingTable, hex('7', 39) + 'b');
+  assert.deepEqual(
+    moved.record.entry.bridges.map(item => item.portal),
+    published.record.entry.bridges.map(item => item.portal),
   );
 });

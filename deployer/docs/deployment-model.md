@@ -110,7 +110,7 @@ A record names the records it was built on. Those are its links.
 | Resolver operator | Its accounts, operator address | Accounts: any revision, fixed. Name-core: exact. Forwarding table and channel: any revision |
 | Relayer | L1 chain, L2 rollup version | None |
 | Feature | Etherplan project, L1 chain, L2 rollup version | The bridge of each role: any revision, fixed |
-| Deployment | A bridge deployment: its bridge. An app: its forwarding table. Its bridges, its channel and its features once added | Exact revision of every unit it groups |
+| Deployment | A bridge deployment: its bridge. An app: its accounts. Its bridges and its features once added | Exact revision of every unit it groups |
 
 A bridge factory has only fixed values, so it has one revision. Its PortalFactory owner is the environment's Portal owner, and only that owner can deploy a Portal through it. The factory makes at most one Portal for each underlying token and set of caps.
 
@@ -165,9 +165,10 @@ https://<domain>/v<major>/<environment>/
 
 - Schema 5: each deployment lists its bridges, one for each Portal. The bridge holds the Portal's fields; the deployment holds the fields its bridges share.
 - A bridge that stays in a later deployment is listed under each of them. Readers serve each Portal once.
-- A bridge deployment can gain a channel but never lose it. Its bridge and its channel never change.
+- A deployment can gain a channel or move to another channel, but never lose its channel. A bridge deployment's bridge never changes.
 - A deployment can gain features but never lose one: withdrawals and escrows name their contracts. A deployment with features lists them under `features`.
 - An app can gain bridges, one for each new forwarding-table row, but never lose one or change one. A new bridge for a row is a new deployment. Wallets use the latest deployment for deposits; the earlier ones stay listed for withdrawals and refunds.
+- So a deployment ID changes only when a Portal would move or leave, because that needs a migration. A new forwarding table or a new channel is a revision of the same deployment.
 - Apps are meant to read `apps/current.json`; that is not wired up yet.
 
 ## One run
