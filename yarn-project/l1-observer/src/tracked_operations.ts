@@ -62,6 +62,8 @@ export interface TrackedOperationCheckConfig {
 export interface TrackedOperationStats {
   unexecuted: number;
   oldestUnexecutedAgeSeconds: number;
+  capped: number;
+  factories: number;
   refundPending: number;
   refundPendingOldestAgeSeconds: number;
 }
@@ -110,6 +112,8 @@ const MAX_ROWS_PER_LABEL = 100;
 const RUNS = 'runs';
 
 const TIP_BELOW_COST = 'tip below gas cost';
+
+const UNFUNDED_RANK = 1;
 
 const MAX_PRICE_AGE_SECONDS = 3_600n;
 
@@ -175,13 +179,13 @@ export async function updateTrackedOperations(args: {
   state.rows = state.rows.filter(row => manifestLabels.has(row.label));
   const context = { ...args.config, nowSeconds: args.nowSeconds, deployments: args.manifest.deployments };
   failures.push(...(await settleRows(args.client, state, context)));
-  state.rows = capRows(state.rows);
+  const capped = capRows(state);
   if (args.deadline?.expired) {
     throw new Error('check deadline passed before save');
   }
   await args.store.save(state);
   const labels = [...new Set([...labelsOf(targets), ...state.rows.map(row => row.label)])];
-  return { value: summarize(state, labels, args), failures };
+  return { value: summarize(state, labels, { ...args, capped }), failures };
 }
 
 async function scanTargets(
@@ -620,7 +624,8 @@ function expired(row: TrackedOperationRow, ageSeconds: number, ttlSeconds: numbe
   return true;
 }
 
-function capRows(rows: TrackedOperationRow[]): TrackedOperationRow[] {
+function capRows(state: TrackedOperationState): Map<string, number> {
+  const rows = state.rows;
   const kept = new Set([
     ...keepFirst(
       rows.filter(row => row.kind !== 'refund'),
@@ -631,31 +636,32 @@ function capRows(rows: TrackedOperationRow[]): TrackedOperationRow[] {
       refundRank,
     ),
   ]);
+  const capped = new Map<string, number>();
   for (const row of rows.filter(dropped => !kept.has(dropped))) {
     log.warn(`${row.label} tracks ${MAX_ROWS_PER_LABEL} ${row.kind} rows; the check drops the row of ${row.l2TxHash}`, {
       event: 'tracked_operation_rows_capped',
       label: row.label,
       l2TxHash: row.l2TxHash,
     });
+    if (row.kind !== 'refund') {
+      capped.set(row.label, (capped.get(row.label) ?? 0) + 1);
+    }
   }
-  state.rows = state.rows.filter(row => kept.has(row));
+  state.rows = rows.filter(row => kept.has(row));
   return capped;
 }
 
-function rankOf(row: TrackedOperationRow): number {
+function escrowRank(a: TrackedOperationRow, b: TrackedOperationRow): number {
+  const tier = escrowTier(a);
+  return tier - escrowTier(b) || (tier === UNFUNDED_RANK ? b.firstSeen - a.firstSeen : a.firstSeen - b.firstSeen);
+}
+
+function escrowTier(row: TrackedOperationRow): number {
   if (row.fundedAt === undefined) {
     return UNFUNDED_RANK;
   }
   const untested = row.simulation === undefined && BigInt(row.threshold) > 0n;
   return row.simulation === RUNS || untested ? 0 : UNFUNDED_RANK + 1;
-}
-
-function escrowRank(a: TrackedOperationRow, b: TrackedOperationRow): number {
-  return (
-    Number(a.simulation !== RUNS) - Number(b.simulation !== RUNS) ||
-    Number(a.fundedAt === undefined) - Number(b.fundedAt === undefined) ||
-    a.firstSeen - b.firstSeen
-  );
 }
 
 function unsimulated(row: TrackedOperationRow): boolean {
@@ -692,7 +698,12 @@ function keepFirst(
 function summarize(
   state: TrackedOperationState,
   labels: string[],
-  args: { config: TrackedOperationCheckConfig; nowSeconds: number },
+  args: {
+    config: TrackedOperationCheckConfig;
+    nowSeconds: number;
+    capped: Map<string, number>;
+    manifest: DeploymentManifest;
+  },
 ): TrackedOperationStatsByLabel {
   const { config, nowSeconds } = args;
   const ageSince = (time: number | undefined) => (time === undefined ? [] : [Math.max(nowSeconds - time, 0)]);
@@ -712,6 +723,8 @@ function summarize(
     stats.set(label, {
       unexecuted: escrows.count,
       oldestUnexecutedAgeSeconds: escrows.oldest,
+      capped: args.capped.get(label) ?? 0,
+      factories: escrowFactoryCount(args.manifest, label),
       refundPending: refunds.count,
       refundPendingOldestAgeSeconds: refunds.oldest,
     });
@@ -722,6 +735,14 @@ function summarize(
 function pending(ages: number[], afterSeconds: number): { count: number; oldest: number } {
   const late = ages.filter(age => age > afterSeconds);
   return { count: late.length, oldest: late.reduce((oldest, age) => Math.max(oldest, age), 0) };
+}
+
+function escrowFactoryCount(manifest: DeploymentManifest, label: string): number {
+  const factories = manifest.deployments
+    .filter(entry => entry.label === label)
+    .flatMap(entry => ESCROW_FACTORY_FIELDS.map(field => entry[field]?.toLowerCase()))
+    .filter(factory => factory !== undefined && factory !== zeroAddress);
+  return new Set(factories).size;
 }
 
 function sameAddress(a: string, b: string): boolean {

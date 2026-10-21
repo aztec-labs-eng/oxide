@@ -43,7 +43,7 @@ const CONFIG = {
   stuckAfterSeconds: 1_800,
   migrationPendingAfterSeconds: 3_600,
   rowTtlSeconds: 1_209_600,
-  unfundedRowTtlSeconds: 86_400,
+  unfundedRowTtlSeconds: 14_400,
   lookbackBlocks: 0,
 };
 const GAS = 100_000n;
@@ -69,6 +69,8 @@ const NULLIFIER_REVERTS = `0x${'d4'.repeat(32)}` as Hex;
 const IDLE = {
   unexecuted: 0,
   oldestUnexecutedAgeSeconds: 0,
+  capped: 0,
+  factories: 2,
   refundPending: 0,
   refundPendingOldestAgeSeconds: 0,
 };
@@ -432,7 +434,7 @@ describe('updateTrackedOperations', () => {
 
     expect(store.state.rows).toHaveLength(100);
     expect(store.state.rows.map(r => r.recipient)).toContain(ESCROW_A);
-    expect(stats.get('v1')).toEqual({ ...IDLE, unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000 });
+    expect(stats.get('v1')).toEqual({ ...IDLE, unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000, capped: 1 });
   });
 
   it('caps the rows of a label and keeps the newest unfunded rows', async () => {
@@ -475,7 +477,7 @@ describe('updateTrackedOperations', () => {
       entryOverrides: { swapEscrowFactoryV2: undefined, cctpBridgeEscrowFactory: undefined },
     });
 
-    expect(stats.get('v1')).toEqual({ unexecuted: 0, oldestUnexecutedAgeSeconds: 0, capped: 0, factories: 0 });
+    expect(stats.get('v1')).toEqual({ ...IDLE, factories: 0 });
   });
 
   it('drops the rows of a removed label and the cursor of a removed broadcaster', async () => {
@@ -597,8 +599,8 @@ describe('updateTrackedOperations', () => {
     const { value: stats } = await run({ node, store, balances: {}, manifest });
 
     expect(store.state.rows.map(r => [r.label, r.recipient])).toEqual([['v0', OLD_PORTAL]]);
-    expect(stats.get('v0')).toEqual({ ...IDLE, refundPending: 1, refundPendingOldestAgeSeconds: 4_000 });
-    expect(stats.get('v1')).toEqual(IDLE);
+    expect(stats.get('v0')).toEqual({ ...IDLE, factories: 0, refundPending: 1, refundPendingOldestAgeSeconds: 4_000 });
+    expect(stats.get('v1')).toEqual({ ...IDLE, factories: 0 });
   });
 
   it('simulates a refund below the threshold once when it first sees it, and does not count it', async () => {

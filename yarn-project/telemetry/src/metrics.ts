@@ -772,6 +772,28 @@ export const L1_OBSERVER_SWAP_ESCROW_UNEXECUTED_OLDEST_AGE = defineMetric({
   optionalAttributes: [],
 });
 
+export const L1_OBSERVER_SWAP_ESCROW_CAPPED = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.swap_escrow.capped',
+  description:
+    'Number of tracked swap and bridge escrow rows of a manifest entry that the observer dropped in the last run because the entry has more rows than the cap.',
+  unit: '{escrow}',
+  valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_SWAP_ESCROW_FACTORIES = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.swap_escrow.factories',
+  description:
+    'Number of swap and bridge escrow factories that the deployment manifest lists for a manifest entry. Zero means that the escrow check tracks no escrows for the entry.',
+  unit: '{factory}',
+  valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
 export const L1_OBSERVER_MIGRATION_REFUND_PENDING = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.migration.refund_pending',
@@ -951,6 +973,8 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_SIPA_SWEEP_UNSWEPT_OLDEST_AGE,
   L1_OBSERVER_SWAP_ESCROW_UNEXECUTED,
   L1_OBSERVER_SWAP_ESCROW_UNEXECUTED_OLDEST_AGE,
+  L1_OBSERVER_SWAP_ESCROW_CAPPED,
+  L1_OBSERVER_SWAP_ESCROW_FACTORIES,
   L1_OBSERVER_MIGRATION_REFUND_PENDING,
   L1_OBSERVER_MIGRATION_REFUND_PENDING_OLDEST_AGE,
   L1_OBSERVER_MIGRATION_SWEEP_PENDING,

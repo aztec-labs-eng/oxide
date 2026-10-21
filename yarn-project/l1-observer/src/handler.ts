@@ -407,6 +407,8 @@ function recordSipaSweepMetrics(meter: Meter, l2: L2Checks): void {
 const TRACKED_OPERATION_METRICS = {
   unexecuted: Metrics.L1_OBSERVER_SWAP_ESCROW_UNEXECUTED,
   oldestUnexecutedAgeSeconds: Metrics.L1_OBSERVER_SWAP_ESCROW_UNEXECUTED_OLDEST_AGE,
+  capped: Metrics.L1_OBSERVER_SWAP_ESCROW_CAPPED,
+  factories: Metrics.L1_OBSERVER_SWAP_ESCROW_FACTORIES,
   refundPending: Metrics.L1_OBSERVER_MIGRATION_REFUND_PENDING,
   refundPendingOldestAgeSeconds: Metrics.L1_OBSERVER_MIGRATION_REFUND_PENDING_OLDEST_AGE,
 };
