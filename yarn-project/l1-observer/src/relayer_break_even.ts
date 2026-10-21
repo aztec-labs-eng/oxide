@@ -1,3 +1,5 @@
+import { createLogger } from '@aztec-labs/foundation/log';
+
 import { DepositSubsidyAbi } from '@oxide/l1-contracts/abis/DepositSubsidy.js';
 import { PlainWithdrawalSubsidyAbi } from '@oxide/l1-contracts/abis/PlainWithdrawalSubsidy.js';
 import { readForwardingTableRow } from '@oxide/l1-contracts/forwarding_table.js';
@@ -5,7 +7,16 @@ import { readOperationExecutorVersion } from '@oxide/l1-contracts/legacy_operati
 import { SipaIntent } from '@oxide/l1-contracts/sipa_factory.js';
 import { depositBreakEvenBaseFee, withdrawalBreakEvenBaseFee } from '@oxide/oxide-lib/relayer_break_even.js';
 
-import { type Address, type PublicClient, erc20Abi, getAddress, parseAbi } from 'viem';
+import {
+  type Address,
+  BaseError,
+  ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
+  type PublicClient,
+  erc20Abi,
+  getAddress,
+  parseAbi,
+} from 'viem';
 
 import { type CheckResult, settleLabels } from './checks.js';
 import {
@@ -16,6 +27,9 @@ import {
   portalToken,
 } from './deployment_manifest.js';
 import { readTokenWeiPerEth } from './price_feed.js';
+
+const log = createLogger('oxide:l1-observer:relayer-break-even');
+const loggedSkips = new Set<string>();
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 const SUBSIDY_ABI = parseAbi([
@@ -53,7 +67,12 @@ interface RunContext {
 }
 
 interface Context extends RunContext {
+  label: string;
   legacyExecutor: boolean;
+}
+
+interface LabelDeployment extends Deployment {
+  operationExecutor: Address;
 }
 
 type KindValue = [BreakEvenKind, bigint];
@@ -68,23 +87,39 @@ export async function readBreakEvenBaseFees(args: {
   const [priorityFeeWei, block] = await Promise.all([client.estimateMaxPriorityFeePerGas(), client.getBlock()]);
   const context: RunContext = { client, tips, priorityFeeWei, timestamp: block.timestamp };
   const labels = [...new Set(manifest.deployments.map(deployment => deployment.label))];
+  const deployments = labels.flatMap(label => labelDeployment(manifest, portalTokens, label) ?? []);
   return settleLabels(
-    labels.map(label => ({
-      labels: [label],
-      run: () => readLabel(context, labelDeployment(manifest, portalTokens, label)),
+    deployments.map(deployment => ({
+      labels: [deployment.label],
+      run: () => readLabel(context, deployment),
     })),
   );
 }
 
-function labelDeployment(manifest: DeploymentManifest, portalTokens: PortalTokens, label: string): Deployment {
-  const deployments = manifest.deployments.filter(deployment => deployment.label === label);
+function labelDeployment(
+  manifest: DeploymentManifest,
+  portalTokens: PortalTokens,
+  label: string,
+): LabelDeployment | undefined {
   const token = defaultToken(manifest);
-  return deployments.find(deployment => portalToken(portalTokens, deployment.portal) === token) ?? deployments[0];
+  const deployment = manifest.deployments.find(
+    entry => entry.label === label && portalToken(portalTokens, entry.portal) === token,
+  );
+  if (deployment === undefined) {
+    logSkipOnce(label, `label ${label} has no entry for the default token ${token}; the break-even check skips it`);
+    return undefined;
+  }
+  const { operationExecutor } = deployment;
+  if (operationExecutor === undefined) {
+    logSkipOnce(label, `label ${label} has no operationExecutor; the break-even check skips it`);
+    return undefined;
+  }
+  return { ...deployment, operationExecutor };
 }
 
-async function readLabel(runContext: RunContext, deployment: Deployment): Promise<Map<BreakEvenKind, bigint>> {
-  const legacyExecutor = await readLegacyExecutor(runContext.client, deployment.operationExecutor);
-  const context: Context = { ...runContext, legacyExecutor };
+async function readLabel(runContext: RunContext, deployment: LabelDeployment): Promise<Map<BreakEvenKind, bigint>> {
+  const version = await readOperationExecutorVersion(runContext.client, deployment.operationExecutor);
+  const context: Context = { ...runContext, label: deployment.label, legacyExecutor: version === 'legacy' };
   const [withdrawals, sweeps] = await Promise.all([
     readWithdrawalKinds(context, deployment.withdrawalSubsidy),
     readSweepKinds(context, deployment),
@@ -92,11 +127,30 @@ async function readLabel(runContext: RunContext, deployment: Deployment): Promis
   return new Map([...withdrawals, ...sweeps]);
 }
 
-async function readLegacyExecutor(client: PublicClient, executor: Address | undefined): Promise<boolean> {
-  if (executor === undefined) {
-    throw new Error('the entry has no operationExecutor');
+async function skipKindOnRevert(context: Context, kind: BreakEvenKind, read: () => Promise<KindValue[]>) {
+  try {
+    return await read();
+  } catch (error) {
+    if (!isMissingRead(error)) {
+      throw error;
+    }
+    const message = `label ${context.label} cannot read the inputs of ${kind}; the break-even check skips it`;
+    logSkipOnce(`${context.label}:${kind}`, message);
+    return [];
   }
-  return (await readOperationExecutorVersion(client, executor)) === 'legacy';
+}
+
+function isMissingRead(error: unknown): boolean {
+  const missing = (cause: unknown) =>
+    cause instanceof ContractFunctionRevertedError || cause instanceof ContractFunctionZeroDataError;
+  return error instanceof BaseError && error.walk(missing) !== null;
+}
+
+function logSkipOnce(key: string, message: string): void {
+  if (!loggedSkips.has(key)) {
+    loggedSkips.add(key);
+    log.info(message);
+  }
 }
 
 async function readWithdrawalKinds(context: Context, subsidy: Address): Promise<KindValue[]> {
@@ -105,26 +159,29 @@ async function readWithdrawalKinds(context: Context, subsidy: Address): Promise<
   }
   const { client, tips } = context;
   const pot = await readPot(context, subsidy);
-  return Promise.all(
-    WITHDRAWAL_FLOWS.map(async ([kind, flow]): Promise<KindValue> => {
-      const [[startPriceWei, maxSubsidy], modeledTxGas] = await Promise.all([
-        client.readContract({
-          address: subsidy,
-          abi: PlainWithdrawalSubsidyAbi,
-          functionName: '$flowPricing',
-          args: [flow],
-        }),
-        client.readContract({
-          address: subsidy,
-          abi: PlainWithdrawalSubsidyAbi,
-          functionName: 'modeledTxGas',
-          args: [flow],
-        }),
-      ]);
-      const relayerTip = kind === 'withdrawal' ? tips.withdrawal : tips.refund;
-      return [kind, withdrawalBreakEvenBaseFee({ ...pot, modeledTxGas, startPriceWei, maxSubsidy, relayerTip })];
-    }),
+  const kinds = await Promise.all(
+    WITHDRAWAL_FLOWS.map(([kind, flow]) =>
+      skipKindOnRevert(context, kind, async (): Promise<KindValue[]> => {
+        const [[startPriceWei, maxSubsidy], modeledTxGas] = await Promise.all([
+          client.readContract({
+            address: subsidy,
+            abi: PlainWithdrawalSubsidyAbi,
+            functionName: '$flowPricing',
+            args: [flow],
+          }),
+          client.readContract({
+            address: subsidy,
+            abi: PlainWithdrawalSubsidyAbi,
+            functionName: 'modeledTxGas',
+            args: [flow],
+          }),
+        ]);
+        const relayerTip = kind === 'withdrawal' ? tips.withdrawal : tips.refund;
+        return [[kind, withdrawalBreakEvenBaseFee({ ...pot, modeledTxGas, startPriceWei, maxSubsidy, relayerTip })]];
+      }),
+    ),
   );
+  return kinds.flat();
 }
 
 async function readSweepKinds(context: Context, deployment: Deployment): Promise<KindValue[]> {
@@ -142,15 +199,17 @@ async function readSweepKinds(context: Context, deployment: Deployment): Promise
   ]);
   const [approximateMinProfit, maxSubsidy, minFee, , overheadGas] = config;
   const kinds = await Promise.all(
-    SWEEP_INTENTS.map(async ([kind, intent, ceilingName]): Promise<KindValue[]> => {
-      const [ceiling, row] = await Promise.all([
-        read(ceilingName),
-        readForwardingTableRow(client, forwardingTable, pot.token, intent),
-      ]);
-      const sweepGas = ceiling + deployAllowance + overheadGas;
-      const input = { ...pot, sweepGas, minFee, approximateMinProfit, maxSubsidy };
-      return row === undefined ? [] : [[kind, depositBreakEvenBaseFee({ ...input, sweepTip: row.sweepTip })]];
-    }),
+    SWEEP_INTENTS.map(([kind, intent, ceilingName]) =>
+      skipKindOnRevert(context, kind, async (): Promise<KindValue[]> => {
+        const [ceiling, row] = await Promise.all([
+          read(ceilingName),
+          readForwardingTableRow(client, forwardingTable, pot.token, intent),
+        ]);
+        const sweepGas = ceiling + deployAllowance + overheadGas;
+        const input = { ...pot, sweepGas, minFee, approximateMinProfit, maxSubsidy };
+        return row === undefined ? [] : [[kind, depositBreakEvenBaseFee({ ...input, sweepTip: row.sweepTip })]];
+      }),
+    ),
   );
   return kinds.flat();
 }

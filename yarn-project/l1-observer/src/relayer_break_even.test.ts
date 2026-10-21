@@ -2,7 +2,15 @@ import { OperationExecutorAbi } from '@oxide/l1-contracts/abis/OperationExecutor
 import { LegacyOperationExecutorAbi } from '@oxide/l1-contracts/legacy_operation_executor.js';
 
 import { describe, expect, it } from '@jest/globals';
-import { type Address, ContractFunctionRevertedError, type PublicClient, getAbiItem, toFunctionSelector } from 'viem';
+import {
+  type Address,
+  ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
+  HttpRequestError,
+  type PublicClient,
+  getAbiItem,
+  toFunctionSelector,
+} from 'viem';
 
 import { readBreakEvenBaseFees } from './relayer_break_even.js';
 import {
@@ -21,6 +29,8 @@ const FEED = '0x0000000000000000000000000000000000000201' as Address;
 const FORWARDING_TABLE = '0x0000000000000000000000000000000000000202';
 const OPERATION_EXECUTOR = '0x0000000000000000000000000000000000000203';
 const NOW = 10_000n;
+const OTHER_TOKEN = '0x0000000000000000000000000000000000000204';
+const TIPS = { withdrawal: E18, refund: 0n };
 const WITH_SWEEPS = { forwardingTable: FORWARDING_TABLE, operationExecutor: OPERATION_EXECUTOR };
 
 describe('readBreakEvenBaseFees', () => {
@@ -117,6 +127,86 @@ describe('readBreakEvenBaseFees', () => {
       `the price feed ${FEED} answer is not positive or is stale`,
     ]);
   });
+
+  it('skips a label that has no operationExecutor', async () => {
+    const manifest = manifestOf([entry({ forwardingTable: FORWARDING_TABLE })]);
+
+    const { value, failures } = await readBreakEvenBaseFees({
+      client: fakeClient(NOW - 60n),
+      manifest,
+      portalTokens: portalTokensOf(manifest),
+      tips: TIPS,
+    });
+
+    expect(failures).toEqual([]);
+    expect(value.size).toBe(0);
+  });
+
+  it('skips a label that has no entry for the default token', async () => {
+    const manifest = manifestOf([
+      entry({ ...WITH_SWEEPS, feeToken: TOKEN }),
+      entry({ ...WITH_SWEEPS, portal: OTHER_TOKEN, label: 'v2', token: OTHER_TOKEN, feeToken: TOKEN }),
+    ]);
+
+    const { value, failures } = await readBreakEvenBaseFees({
+      client: fakeClient(NOW - 60n),
+      manifest,
+      portalTokens: portalTokensOf(manifest),
+      tips: TIPS,
+    });
+
+    expect(failures).toEqual([]);
+    expect([...value.keys()]).toEqual(['v1']);
+  });
+
+  it('skips only the kinds whose reads revert or return no data', async () => {
+    const manifest = manifestOf([entry(WITH_SWEEPS)]);
+    const client = fakeClient(NOW - 60n, OperationExecutorAbi, {
+      modeledTxGas: ([flow]) => {
+        if (flow === 1) {
+          throw new ContractFunctionRevertedError({ abi: [], functionName: 'modeledTxGas' });
+        }
+        return MODELED_GAS[flow as number];
+      },
+      SWEEP_GAS_DEPOSIT_CEILING: () => {
+        throw new ContractFunctionZeroDataError({ functionName: 'SWEEP_GAS_DEPOSIT_CEILING' });
+      },
+    });
+
+    const { value, failures } = await readBreakEvenBaseFees({
+      client,
+      manifest,
+      portalTokens: portalTokensOf(manifest),
+      tips: TIPS,
+    });
+
+    expect(failures).toEqual([]);
+    expect([...value.get('v1')!.keys()]).toEqual([
+      'withdrawal',
+      'frozen_deposit_refund',
+      'unprocessed_deposit_refund',
+      'update_metadata',
+    ]);
+  });
+
+  it('fails the label when a kind read has a transient RPC error', async () => {
+    const manifest = manifestOf([entry(WITH_SWEEPS)]);
+    const client = fakeClient(NOW - 60n, OperationExecutorAbi, {
+      SWEEP_GAS_DEPOSIT_CEILING: () => {
+        throw new HttpRequestError({ url: 'https://rpc.example', details: 'timeout' });
+      },
+    });
+
+    const { value, failures } = await readBreakEvenBaseFees({
+      client,
+      manifest,
+      portalTokens: portalTokensOf(manifest),
+      tips: TIPS,
+    });
+
+    expect(value.size).toBe(0);
+    expect(failures.map(failure => failure.label)).toEqual(['v1']);
+  });
 });
 
 const MODELED_GAS = [125_000n, 2_350_000n, 2_245_000n, 2_270_000n];
@@ -133,6 +223,7 @@ const BALANCES: Record<Address, bigint> = { [WITHDRAWAL_SUBSIDY]: 5n * E18, [DEP
 function fakeClient(
   updatedAt: bigint,
   executorAbi: typeof OperationExecutorAbi | typeof LegacyOperationExecutorAbi = OperationExecutorAbi,
+  overrides: Record<string, (args: readonly unknown[]) => unknown> = {},
 ): PublicClient {
   const executorCode = `0x00${toFunctionSelector(getAbiItem({ abi: executorAbi, name: 'execute' })).slice(2)}00`;
   const reads: Record<string, (args: readonly unknown[]) => unknown> = {
@@ -151,6 +242,7 @@ function fakeClient(
       }
       return [TOKEN, TOKEN, 0n, SWEEP_TIPS[intent as number]];
     },
+    ...overrides,
   };
   return {
     estimateMaxPriorityFeePerGas: () => Promise.resolve((4n * GWEI) / 100n),
