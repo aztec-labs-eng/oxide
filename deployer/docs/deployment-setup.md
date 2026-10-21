@@ -183,7 +183,8 @@ cp example.json ftb-<tag>.json
 }
 // The relayer gets the sweep tip of each sweep.
 // The fee token's row must list registration and updateMetadata. Every row that lists deposit must list updateMetadata.
-// A row can be added or changed later under the same forwarding-table ID, but not removed.
+// Under the same forwarding-table ID, you can add a row, add an intent to a row, or change the beneficiary.
+// A listed row keeps its Portal and the fees of its listed intents. A change to them needs a new forwarding-table ID.
 ```
 
 Accounts and the resolver operator need no seed. The accounts owner is the environment's name owner. The resolver operator is `RESOLVER_OPERATOR`, which defaults to the name owner.

@@ -2,19 +2,19 @@
 
 L2 operations in Oxide are sponsored: a Fee Paying Contract (FPC) pays the fee juice, so a user who holds only portal tokens can transact. The FPC therefore needs a continuous supply of fee juice, and no operator must have to top it up by hand.
 
-Fees collect in the `FPCFunder` contract, which anyone can call to swap the collected balance into the rollup's fee asset and bridge it to the FPC. The caller gets a bounty for the call. On L2, anyone can claim the bridged amount for the FPC.
+Fees collect in an `FPCFunder` contract, which anyone can call to swap the collected balance into the rollup's fee asset and bridge it to the FPC. The caller gets a bounty for the call. On L2, anyone can claim the bridged amount for the FPC.
 
 ## Sources of funds
 
 The portal does not fund the FPC. It takes no fee from deposits or withdrawals, and it does not know the `FPCFunder`. This keeps one portal design for all tokens, and lets the fee policy change without a new portal.
 
-The funder accepts the input token from any sender. The registration controller pays the registration fee to an allowlisted beneficiary, which is the funder of the version (see [l1_user_account_management.md](./l1_user_account_management.md)). Other periphery contracts can pay the funder in the same way.
+A funder accepts its input token from any sender. The registration controller pays the registration fee to an allowlisted beneficiary, which is the funder of the fee token's bridge (see [l1_user_account_management.md](./l1_user_account_management.md)). Other periphery contracts can pay a funder in the same way.
 
-The `ForwardingTable` names the beneficiary of the deposit fees (see [l1_user_account_management.md](./l1_user_account_management.md)). Today the beneficiary is the funder. On each sweep, the SIPA pays the `beneficiaryFee` of the row to the beneficiary. Today the deployed tables set this fee to zero.
+The `ForwardingTable` names the beneficiary of the deposit fees (see [l1_user_account_management.md](./l1_user_account_management.md)). Today the beneficiary is the funder of the fee token's bridge. One beneficiary receives the fees of all rows, and each fee is in the token of its row. On each sweep, the SIPA pays the `beneficiaryFee` of the row to the beneficiary.
 
 ### Withdrawal fee
 
-The plain withdrawal executor inherits `FeeChargingExecutorBase`, which pays a fixed fee to the funder from each withdrawal before the executor runs. Refunds pay no fee, and a withdrawal that names an executor of its own (see [withdraw_and_execute.md](./withdraw_and_execute.md)) pays no fee.
+The plain withdrawal executor inherits `FeeChargingExecutorBase`, which pays a fixed fee to the funder of its bridge from each withdrawal before the executor runs. The fee is in the bridge's token. Refunds pay no fee, and a withdrawal that names an executor of its own (see [withdraw_and_execute.md](./withdraw_and_execute.md)) pays no fee.
 
 ## The funder contract
 
@@ -26,6 +26,14 @@ The swap route is fixed in code.
 The hardcoded route is necessary for the contract to be safe against griefing and being permissionless at the same time.
 
 Each call uses at most a fixed amount of the input token. The rest stays in the funder for later calls. Only one successful call is allowed per L1 block, so repeated calls cannot convert a large accumulated balance in the same block. An attacker cannot use one flash-funded manipulation to convert the whole accumulated balance: they must repeat the attack in later blocks or keep the pool manipulated between blocks. The amount limit is intended to make each separate attack uneconomic.
+
+### One funder for each bridge
+
+Each bridge has its own funder, and the bridge's fees go to that funder.
+
+A funder can swap only one token: its input token. If a funder gets a different token, that token stays there permanently. So each fee must be paid in the input token of the funder that gets it.
+
+The forwarding table sends the fees of all its rows to one beneficiary, and each fee is in the token of its row. So a row can have a nonzero `beneficiaryFee` only if the beneficiary can swap that row's token.
 
 ## The caller bounty
 
