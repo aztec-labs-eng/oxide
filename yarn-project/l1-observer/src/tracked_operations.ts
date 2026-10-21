@@ -181,13 +181,15 @@ function escrowWatch(operation: BroadcastL1Operation, factories: EscrowFactoryFi
     });
     return undefined;
   }
+  const token = getAddress(condition.token.toString());
   return {
     target: factory,
     calldata: calldataOf(operation),
     recipient,
-    token: getAddress(condition.token.toString()),
+    token,
     threshold,
-    owns: deployment => factories.some(field => sameAddress(deployment[field] ?? '', factory)),
+    owns: deployment =>
+      sameAddress(deployment.token, token) && factories.some(field => sameAddress(deployment[field] ?? '', factory)),
   };
 }
 

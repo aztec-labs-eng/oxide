@@ -78,5 +78,5 @@ function withTimeout<T>(run: (deadline: Deadline) => Promise<T>, timeoutMs: numb
       reject(new Error(`check ${name} did not finish within ${timeoutMs} ms`));
     }, timeoutMs);
   });
-  return Promise.race([run(deadline), timeout]).finally(() => clearTimeout(timer));
+  return Promise.race([Promise.resolve().then(() => run(deadline)), timeout]).finally(() => clearTimeout(timer));
 }

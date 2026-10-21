@@ -97,12 +97,17 @@ describe('updateTrackedOperations', () => {
     expect(store.state.processedTxs).toEqual({ [swap.hash]: 103, [bridge.hash]: 105 });
   });
 
-  it('ignores an escrow operation that targets no factory of the entry or funds an address the factory does not predict', async () => {
+  it('ignores an escrow operation that targets no factory of the entry, funds an address the factory does not predict, or watches another token', async () => {
+    const otherToken = escrowOperation(FACTORY, swapCall(5));
     const spoofs = broadcast(103, NOW - 600, [
       escrowOperation(FOREIGN_FACTORY, swapCall(1)),
       escrowOperation(FACTORY, swapCall(2), ESCROW_A),
       escrowOperation(BRIDGE_FACTORY, swapCall(3)),
       escrowOperation(FACTORY, bridgeCall(4)),
+      {
+        ...otherToken,
+        condition: L1OperationCondition.balance(EthAddress.fromString(ESCROW_D), otherToken.condition.recipient),
+      },
     ]);
     const node = fakeNode({ logs: [spoofs.log], txs: { [spoofs.hash]: spoofs.tx } });
     const store = memoryStore();
