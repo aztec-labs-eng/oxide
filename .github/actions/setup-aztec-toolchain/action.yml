@@ -13,8 +13,8 @@ inputs:
   node-version:
     # Workflows run on 24 (the version yarn-project targets). Kept per-job overridable rather than
     # forced equal so a job can pin a different major if it ever needs to.
-    description: Node major version to install when install-node is true.
-    default: "24"
+    description: Node version to install when install-node is true.
+    default: "24.22.1"
   install-aztec:
     description: Install the Aztec toolchain (aztec, aztec-nargo, aztec-bb, aztec-txe, aztec-forge, aztec-cast, aztec-anvil) and add it to PATH.
     default: "true"
