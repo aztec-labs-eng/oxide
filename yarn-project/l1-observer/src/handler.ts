@@ -40,19 +40,24 @@ export async function handler(): Promise<void> {
   const [rpcUrl, manifest] = await Promise.all([readL1RpcUrl(config.secretId), readManifest(config.manifestUrl)]);
   const client = createPublicClient({ transport: redactedHttp(rpcUrl, { batch: true }) });
   const portalTokens = await readPortalTokens(client, manifest);
+  const store = new SsmEventStateStore(config.stateParameter, ssm);
   const [stats, events, l2] = await Promise.all([
     readL1Stats(client, manifest, portalTokens),
-    updateEventStats({ client, manifest, portalTokens, store: new SsmEventStateStore(config.stateParameter, ssm) }),
+    updateEventStats({ client, manifest, portalTokens, store }),
     runL2Checks({ client, manifest, env: process.env }),
   ]);
+  const { counts, complete } = countUnmatched(manifest, events.claimedWithdrawals, l2.withdrawals.value ?? new Map());
   await publishMetrics({
     stats,
     events,
     l2,
-    unmatched: countUnmatched(manifest, events.claimedWithdrawals, l2.withdrawals.value ?? new Map()),
+    unmatched: counts,
     serviceVersion: config.serviceVersion,
     defaultToken: defaultToken(manifest),
   });
+  if (complete) {
+    await store.save(events);
+  }
 }
 
 interface Config {

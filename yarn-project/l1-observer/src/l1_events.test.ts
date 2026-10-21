@@ -110,6 +110,7 @@ describe('updateEventStats', () => {
       { address: [PORTAL, PORTAL_B], eventName: 'TipReleased', fromBlock: 101n, toBlock: 105n },
       { address: [CONTROLLER_A, CONTROLLER_B], eventName: 'TermsApplied', fromBlock: 101n, toBlock: 105n },
     ]);
+    expect(store.saved).toEqual([]);
   });
 
   it('ignores the zero address in a controller update', async () => {
@@ -292,7 +293,7 @@ describe('updateEventStats', () => {
     expect(result.escrowUnexplained).toEqual([{ label: 'v1', token: TOKEN, amount: -30n }]);
   });
 
-  it('stores a first escrow balance without a reconciliation', async () => {
+  it('keeps a first escrow balance without a reconciliation', async () => {
     const client = new FakeEventClient({ finalizedBlock: 105n, balances: { [PORTAL]: 60n } });
     const store = new FakeEventStore({ ...emptyState(), lastFinalizedBlock: 100n });
 
@@ -303,7 +304,7 @@ describe('updateEventStats', () => {
     });
 
     expect(result.escrowUnexplained).toEqual([]);
-    expect(store.state.escrowBalances).toEqual({ [PORTAL]: 60n });
+    expect(result.escrowBalances).toEqual({ [PORTAL]: 60n });
   });
 
   it('rejects a finalized block without a number', async () => {

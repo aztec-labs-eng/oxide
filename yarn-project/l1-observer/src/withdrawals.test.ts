@@ -44,13 +44,25 @@ describe('countUnmatched', () => {
       { portal: OTHER_PORTAL, id: '0xcc' as Hex },
     ];
 
-    const counts = countUnmatched(
+    const result = countUnmatched(
       manifestOf([entry(), entry({ portal: OTHER_PORTAL, label: 'v2' })]),
       claimed,
       new Map([['v1', initiated]]),
     );
 
-    expect(counts).toEqual(new Map([['v1', 1]]));
+    expect(result).toEqual({ counts: new Map([['v1', 1]]), complete: false });
+  });
+
+  it('is complete when every claimed withdrawal has a label result', () => {
+    const initiated = { initiated: new Set(['0xaa']) } as UnclaimedWithdrawals;
+
+    const result = countUnmatched(
+      manifestOf([entry()]),
+      [{ portal: PORTAL, id: '0xaa' as Hex }],
+      new Map([['v1', initiated]]),
+    );
+
+    expect(result).toEqual({ counts: new Map([['v1', 0]]), complete: true });
   });
 });
 

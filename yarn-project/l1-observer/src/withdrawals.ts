@@ -137,16 +137,19 @@ export function countUnmatched(
   manifest: DeploymentManifest,
   claimed: ClaimedWithdrawal[],
   withdrawals: UnclaimedWithdrawalsByLabel,
-): Map<string, number> {
+): { counts: Map<string, number>; complete: boolean } {
   const labels = new Map(manifest.deployments.map(deployment => [getAddress(deployment.portal), deployment.label]));
   const counts = new Map([...withdrawals.keys()].map(label => [label, 0]));
+  let complete = true;
   for (const { portal, id } of claimed) {
     const label = labels.get(portal) ?? '';
-    if (withdrawals.get(label)?.initiated.has(id.toLowerCase()) === false) {
+    const initiated = withdrawals.get(label)?.initiated;
+    complete &&= initiated !== undefined;
+    if (initiated?.has(id.toLowerCase()) === false) {
       counts.set(label, counts.get(label)! + 1);
     }
   }
-  return counts;
+  return { counts, complete };
 }
 
 function backlog(ages: number[]): WithdrawalBacklog {

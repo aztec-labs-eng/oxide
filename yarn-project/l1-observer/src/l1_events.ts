@@ -142,9 +142,7 @@ export async function updateEventStats(args: {
   });
   delta.escrowBalances = await readEscrowBalances(args.client, tokens, toBlock);
   delta.escrowUnexplained = reconcileEscrows(scan, { after: delta.escrowBalances, flows });
-  const updated = addDelta(state, delta, toBlock);
-  await args.store.save(updated);
-  return updated;
+  return addDelta(state, delta, toBlock);
 }
 
 async function initializeEventState(
