@@ -46,8 +46,9 @@ export interface BuildSipaSweepOperationParams {
   /** `relayer` MUST be the operation executor: it is the address the sweep pays, and the executor forwards the payout. */
   sweepArgs: SweepArgs;
   /**
-   * The deposit subsidy that drives the sweep through `sweepForSubsidy`, so the sweep is measured and paid the
-   * subsidy on top of the fee. Without one the SIPA is swept directly and the operation earns the fee alone.
+   * The deposit subsidy that drives the sweep through `sweepForSubsidy`. When a code-free EOA sends the operation
+   * through the bound executor, the subsidy pays on top of the fee. Without one the SIPA is swept directly and the
+   * operation earns the fee alone.
    */
   depositSubsidy?: Address;
   /** The token the sweep pays the fee and the subsidy in; see `depositPayoutTokenFor`. */

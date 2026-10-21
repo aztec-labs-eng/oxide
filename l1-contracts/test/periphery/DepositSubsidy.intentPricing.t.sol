@@ -7,6 +7,7 @@ import {ForwardingTable} from "@periphery/ForwardingTable.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {USDC, USDT} from "@periphery/ThreePoolLib.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
+import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
@@ -19,6 +20,7 @@ import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 
 import {GasBurningSIPA} from "@test/periphery/GasBurningSIPA.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
+import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {MockPortal} from "@test/mocks/MockPortal.sol";
 import {
@@ -58,11 +60,18 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
   function setUp() public virtual override {
     super.setUp();
     feed = new MockV3Aggregator(8, PRICED_FEED_ANSWER);
-    sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
+    sm = new DepositSubsidy(
+      OWNER,
+      address(portal),
+      IOperationExecutor(address(operationExecutor)),
+      AggregatorV3Interface(address(feed)),
+      sipaFactory
+    );
     underlying.mint(address(sm), 1_000_000 ether);
+    underlying.mint(relayer, 1);
 
     vm.prank(OWNER);
-    sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT, 0, 0);
+    sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, 0);
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
     metadataGasBurner = new GasBurningSIPA(address(portal), METADATA_UPDATE_SWEEP_TIP, 1_000_000);
@@ -90,8 +99,18 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     );
   }
 
-  function _sweep(address _sipa, bytes memory _intentData, bytes memory _proofs) internal returns (uint256) {
-    return sm.sweepForSubsidy(ISIPA(_sipa), address(underlying), relayer, _intentData, _proofs);
+  function _sweep(address _sipa, bytes memory _intentData, bytes memory _proofs) internal returns (uint256 subsidy) {
+    (subsidy,) = RelayerTransaction.send(relayer, sm, _sweepCd(_sipa, address(underlying), _intentData, _proofs));
+  }
+
+  function _sweepCd(address _sipa, address _token, bytes memory _intentData, bytes memory _proofs)
+    internal
+    view
+    returns (bytes memory)
+  {
+    return abi.encodeCall(
+      DepositSubsidy.sweepForSubsidy, (ISIPA(_sipa), _token, address(operationExecutor), _intentData, _proofs)
+    );
   }
 
   function test_GivenANonSIPATarget_ThenTheSweepIsRefused() external {
@@ -157,7 +176,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     uint128 cap = 1 ether;
     uint128 fee = uint128(DEPOSIT_SWEEP_TIP);
     vm.prank(OWNER);
-    sm.setDepositConfig(fee, cap, fee, 0, 0);
+    sm.setDepositConfig(fee, cap, 0);
     feed.setAnswer(1e60);
 
     DepositSIPA sipa = _depositSIPA(_depositIntent("absurd"));
@@ -175,11 +194,17 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
 
   function test_GivenFeedDecimalsPastThePowerOfTen_ThenTheSweepQuotesZeroAndLands() external {
     MockV3Aggregator wideFeed = new MockV3Aggregator(78, 1e8);
-    sm = new DepositSubsidy(OWNER, address(portal), AggregatorV3Interface(address(wideFeed)), sipaFactory);
+    sm = new DepositSubsidy(
+      OWNER,
+      address(portal),
+      IOperationExecutor(address(operationExecutor)),
+      AggregatorV3Interface(address(wideFeed)),
+      sipaFactory
+    );
     underlying.mint(address(sm), 1_000_000 ether);
     uint128 fee = uint128(DEPOSIT_SWEEP_TIP);
     vm.prank(OWNER);
-    sm.setDepositConfig(fee, type(uint128).max, fee, 0, 0);
+    sm.setDepositConfig(fee, type(uint128).max, 0);
 
     DepositSIPA sipa = _depositSIPA(_depositIntent("wide"));
     underlying.mint(address(sipa), DEPOSIT);
@@ -281,14 +306,15 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
       (ceiling * PRICED_UNIT_FEE * uint256(PRICED_FEED_ANSWER)) / 1e8 + PRICED_MIN_PROFIT - METADATA_UPDATE_SWEEP_TIP;
     uint256 relayerBefore = underlying.balanceOf(relayer);
 
-    uint256 subsidy = sm.sweepForSubsidy(ISIPA(address(metadataGasBurner)), token, relayer, "", "");
+    (uint256 subsidy,) = RelayerTransaction.send(relayer, sm, _sweepCd(address(metadataGasBurner), token, "", ""));
 
     assertEq(subsidy, expectedSubsidy, "metadata subsidy must reach its cap with the token swap allowance");
     assertEq(_pricedGas(subsidy, METADATA_UPDATE_SWEEP_TIP), ceiling);
     assertEq(underlying.balanceOf(relayer) - relayerBefore, expectedSubsidy);
   }
 
-  function _burnSweep(GasBurningSIPA _sipa, uint256 _gas) internal returns (uint256) {
-    return sm.sweepForSubsidy{gas: _gas}(ISIPA(address(_sipa)), address(underlying), relayer, "", "");
+  function _burnSweep(GasBurningSIPA _sipa, uint256 _gas) internal returns (uint256 subsidy) {
+    (subsidy,) =
+      RelayerTransaction.sendWithGas(relayer, sm, _sweepCd(address(_sipa), address(underlying), "", ""), _gas);
   }
 }

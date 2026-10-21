@@ -10,9 +10,9 @@ import {
   readForwardingTable,
   requireLive,
 } from '../forwarding_table/forwarding_table.js';
-
+import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { address, bytes32, cleanCommit, parseJson, record, requireValue, root, run, stringField } from '../lib/commands.js';
-import { environmentChain, environmentName } from '../lib/environment.js';
+import { environmentChain, environmentName, requireSameL2 } from '../lib/environment.js';
 import { type CatalogRef, fetchCatalogBytes, parseCatalogRef, sha256 } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import {
@@ -133,7 +133,8 @@ export type NameCoreBody = Json & {
   // The table the SIPAs route through, approved on the factory, and the FPC funder of its fee token row.
   forwardingTable: string;
   feeTokenFunder: string;
-  // The deposit subsidy of each row whose bridge enables subsidies.
+  // The deposit subsidy of each row whose bridge enables subsidies. Each pays only the sweeps that the channel's
+  // OperationExecutor relays.
   depositSubsidies: Record<string, string>;
   // The SIPAFactory's Etherplan generation. Raising it deploys a new factory, for a change to the factory's own code.
   sipaFactoryGeneration: number;
@@ -170,8 +171,10 @@ function parseContracts(value: unknown): NameCoreContracts {
 // The replaceable name contracts and the SIPA implementations. They are bound to their accounts: every contract here
 // points at that NameRegistry. The SIPAs route through a forwarding table: name-core approves it on the factory,
 // allowlists its fee token's FPC funder and holds the deposit subsidy of each row, so it follows each table revision.
-// The controller's initial beneficiary is a constructor input, so it is fixed for the ID. Revisions from before the
-// forwarding table require the bridge their SIPAs served in its place; they still parse.
+// The deposit subsidies take the channel's OperationExecutor as a constructor input, so name-core binds a channel on
+// the table's L2: a new channel is a new set of subsidies. The controller's initial beneficiary is a constructor
+// input, so it is fixed for the ID. Revisions from before the forwarding table require the bridge their SIPAs served
+// in its place; they still parse.
 export const nameCoreUnit: UnitSpec<NameCoreBody> = {
   kind: 'nameCore',
   stages: ['deployed'],
@@ -183,6 +186,8 @@ export const nameCoreUnit: UnitSpec<NameCoreBody> = {
     const legacy = Boolean(requires.bridge);
     if (legacy) requireDependency(requires, 'bridge', 'bridge', 'identity');
     else requireDependency(requires, 'forwardingTable', 'forwardingTable', 'exact');
+    // A name-core published before the deposit subsidy took the executor as a constructor input has no channel.
+    if (requires.channel) requireDependency(requires, 'channel', 'channel', 'identity');
     const subsidies = record(r.depositSubsidies ?? {}, 'deposit subsidies');
     return {
       ...r,
@@ -234,22 +239,27 @@ type Resolved = {
   accountsRef: CatalogRef;
   table: ForwardingTableReceipt;
   tableRef: CatalogRef;
+  channel: ChannelReceipt;
+  channelRef: CatalogRef;
   rows: Record<string, TableRow>;
   feeTokenFunder: string;
   requires: Requires;
 };
 
-// The accounts and the forwarding table a name-core run serves, with the bridge seed of each row. The table's fee
-// token row must take registrations and metadata updates, and its Portal must take a registration's minimum.
+// The accounts, the forwarding table and the channel a name-core run serves, with the bridge seed of each row. The
+// table's fee token row must take registrations and metadata updates, and its Portal must take a registration's
+// minimum. The channel must be on the table's L2, because the deposit subsidies pay only its executor's relays.
 export function resolveNameCore(
   store: Store,
   environment: string,
   accountsRef: CatalogRef,
   tableRef: CatalogRef,
+  channelRef: CatalogRef,
   seed: NameCoreSeed,
 ): Resolved {
   const accounts = readAccounts(store, accountsRef);
   const table = readForwardingTable(store, tableRef);
+  const channel = readRecord(store, channelUnit, channelRef) as ChannelReceipt;
   const bridges = forwardingTableBridges(store, table);
   const rows: Record<string, TableRow> = {};
   for (const [key, bridge] of Object.entries(bridges)) {
@@ -258,6 +268,7 @@ export function resolveNameCore(
         String(accounts.l1GenesisHash).toLowerCase() === bridge.l1GenesisHash.toLowerCase(),
       `bridge ${bridge.id} is on another L1 chain than the accounts`,
     );
+    requireSameL2(channel, bridge, 'channel is on another L2 than the forwarding table');
     const document = parseSeedDocument(parseJson(readFileSync(seedFile(environment, bridge.id)), 'bridge seed'));
     requireValue(
       deploymentSeedSha256(document) === bridge.seed.sha256,
@@ -294,11 +305,14 @@ export function resolveNameCore(
     accountsRef,
     table,
     tableRef,
+    channel,
+    channelRef,
     rows,
     feeTokenFunder: feeBridge.fpcFunder.toLowerCase(),
     requires: {
       accounts: dependency('identity', accountsRef, accounts),
       forwardingTable: dependency('exact', tableRef, table),
+      channel: dependency('identity', channelRef, channel),
     },
   };
 }
@@ -346,8 +360,14 @@ export function rowResources(key: string, row: {
     '  source = "src/periphery/DepositSubsidy.sol"',
     '  name = "DepositSubsidy"',
     '  salt = derive',
-    `  args = [var.owner, externals.portal_${key}.address, externals.priceFeed_${key}.address, contracts.sipaFactory.address]`,
-    `  after = [externals.portal_${key}, externals.priceFeed_${key}, contracts.sipaFactory]`,
+    '  args = [',
+    '    var.owner,',
+    `    externals.portal_${key}.address,`,
+    '    externals.operationExecutor.address,',
+    `    externals.priceFeed_${key}.address,`,
+    '    contracts.sipaFactory.address,',
+    '  ]',
+    `  after = [externals.portal_${key}, externals.operationExecutor, externals.priceFeed_${key}, contracts.sipaFactory]`,
     '}',
     '',
     `resource "check" "depositSubsidy_${key}State" {`,
@@ -356,13 +376,14 @@ export function rowResources(key: string, row: {
     `  PORTAL = externals.portal_${key}.address`,
     `  TOKEN = ${hclString(row.token)}`,
     '  ROLLUP_VERSION = var.rollupVersion',
+    '  EXECUTOR = externals.operationExecutor.address',
     '  SIPA_FACTORY = contracts.sipaFactory.address',
     `  PRICE_FEED = externals.priceFeed_${key}.address`,
     '}',
     '',
     `variable "previousDepositConfig_${key}" {`,
     '  type = list(string)',
-    '  default = ["0", "0", "0", "0", "0"]',
+    '  default = ["0", "0", "0"]',
     '}',
     '',
     `resource "call" "setDepositConfig_${key}" {`,
@@ -382,30 +403,42 @@ export function rowResources(key: string, row: {
   ].join('\n')}\n`;
 }
 
+// The channel's OperationExecutor, which every row's deposit subsidy takes as a constructor input. The deployer writes
+// it to the rows file, so a run with no subsidy needs no executor.
+export function executorResource(executor: { address: string; codeHash: string }): string {
+  return `${[
+    "# The channel's OperationExecutor. Each deposit subsidy pays only the sweeps that it relays.",
+    '',
+    'resource "external" "operationExecutor" {',
+    `  address = ${hclString(executor.address)}`,
+    `  code_hash = ${hclString(executor.codeHash)}`,
+    '}',
+  ].join('\n')}\n`;
+}
+
 export const rowsFile = path.join(root, 'etherplan/name-core/rows.ethp');
 
 function depositConfig(document: BridgeSeedDocument): string[] {
   const d = document.policies.deposits;
-  return [d.approximateMinProfit, d.max, d.minFee, d.minCreditedAmount, d.overheadGas];
+  return [d.targetRelayerProfit, d.maxSubsidyPerOperation, d.minCreditedAmount];
 }
 
-// The rows file of a run: one block for each row whose bridge enables subsidies.
-function rowsEthp(rows: Record<string, TableRow>): string {
-  return Object.keys(rows)
-    .sort()
-    .filter(key => rows[key]!.document.deployment.withdrawalSubsidyEnabled)
-    .map(key => {
-      const { portal, portalCodeHash, token, document } = rows[key]!;
-      return rowResources(key, {
-        portal,
-        portalCodeHash,
-        token,
-        priceFeed: document.deployment.withdrawalPriceFeedAddress,
-        priceFeedCodeHash: document.deployment.withdrawalPriceFeedCodeHash,
-        config: depositConfig(document),
-      });
-    })
-    .join('\n');
+// The rows file of a run: the channel's executor and one block for each row whose bridge enables subsidies.
+function rowsEthp(rows: Record<string, TableRow>, executor: { address: string; codeHash: string }): string {
+  const keys = Object.keys(rows).sort().filter(key => rows[key]!.document.deployment.withdrawalSubsidyEnabled);
+  if (keys.length === 0) return '';
+  const blocks = keys.map(key => {
+    const { portal, portalCodeHash, token, document } = rows[key]!;
+    return rowResources(key, {
+      portal,
+      portalCodeHash,
+      token,
+      priceFeed: document.deployment.withdrawalPriceFeedAddress,
+      priceFeedCodeHash: document.deployment.withdrawalPriceFeedCodeHash,
+      config: depositConfig(document),
+    });
+  });
+  return [executorResource(executor), ...blocks].join('\n');
 }
 
 // The registry values that a first revision of a name-core ID repoints from. A new name-core ID on existing accounts
@@ -457,12 +490,12 @@ export function handoverFrom(store: Store, accounts: AccountsReceipt, controller
   return { setRegistrationController: controller, setResolver: resolver };
 }
 
-// prepare_name_core ACCOUNTS_REF FORWARDING_TABLE_REF BUCKET ENVIRONMENT NAME_CORE_ID OUTPUT_DIR
+// prepare_name_core ACCOUNTS_REF FORWARDING_TABLE_REF CHANNEL_REF BUCKET ENVIRONMENT NAME_CORE_ID OUTPUT_DIR
 export function prepareNameCore(args: string[]): void {
-  const [accountsFile, tableFile, bucket, environment, id, directory, ...extra] = args;
+  const [accountsFile, tableFile, channelFile, bucket, environment, id, directory, ...extra] = args;
   requireValue(
-    accountsFile && tableFile && bucket && environment && id && directory && extra.length === 0,
-    'usage: prepare_name_core ACCOUNTS_REF FORWARDING_TABLE_REF BUCKET ENVIRONMENT NAME_CORE_ID OUTPUT_DIR',
+    accountsFile && tableFile && channelFile && bucket && environment && id && directory && extra.length === 0,
+    'usage: prepare_name_core ACCOUNTS_REF FORWARDING_TABLE_REF CHANNEL_REF BUCKET ENVIRONMENT NAME_CORE_ID OUTPUT_DIR',
   );
   parseUnitId('nameCore', id);
   const store = s3Store(bucket, environment);
@@ -472,6 +505,7 @@ export function prepareNameCore(args: string[]): void {
     environment,
     parseRevisionRef(parseJson(readFileSync(accountsFile), accountsFile), environment, 'accounts').ref,
     parseRevisionRef(parseJson(readFileSync(tableFile), tableFile), environment, 'forwardingTable').ref,
+    parseRevisionRef(parseJson(readFileSync(channelFile), channelFile), environment, 'channel').ref,
     seed.seed,
   );
   const { accounts, table } = resolved;
@@ -511,7 +545,7 @@ export function prepareNameCore(args: string[]): void {
     }),
     { mode: 0o600 },
   );
-  writeFileSync(rowsFile, rowsEthp(resolved.rows));
+  writeFileSync(rowsFile, rowsEthp(resolved.rows, resolved.channel.executor));
   // The values the repoint calls left at the last publish; a repoint must start from them.
   writeJson(
     path.join(directory, 'name-core-calls.json'),
@@ -520,6 +554,7 @@ export function prepareNameCore(args: string[]): void {
   writeJson(path.join(directory, 'name-core-selection.json'), {
     accounts: resolved.accountsRef,
     forwardingTable: resolved.tableRef,
+    channel: resolved.channelRef,
     requires: resolved.requires,
     owner,
     initialBeneficiary,
@@ -534,13 +569,20 @@ export function prepareNameCore(args: string[]): void {
     observed,
   });
   console.log(
-    JSON.stringify({ workspace: `${environment}__${id}`, accounts: resolved.accountsRef, forwardingTable: resolved.tableRef }, null, 2),
+    JSON.stringify(
+      {
+        workspace: `${environment}__${id}`,
+        accounts: resolved.accountsRef,
+        forwardingTable: resolved.tableRef,
+        channel: resolved.channelRef,
+      },
+      null,
+      2,
+    ),
   );
 }
 
-const depositConfigAbi = parseAbi([
-  'function $depositConfig() view returns (uint256, uint256, uint256, uint256, uint256)',
-]);
+const depositConfigAbi = parseAbi(['function $depositConfig() view returns (uint256, uint256, uint256)']);
 
 // publish_name_core OUTPUT_DIR BUCKET ENVIRONMENT NAME_CORE_ID
 export async function publishNameCore(args: string[]): Promise<void> {
@@ -567,6 +609,7 @@ export async function publishNameCore(args: string[]): Promise<void> {
     environment,
     parseRevisionRef(selection.accounts, environment, 'accounts').ref,
     parseRevisionRef(selection.forwardingTable, environment, 'forwardingTable').ref,
+    parseRevisionRef(selection.channel, environment, 'channel').ref,
     seed.seed,
   );
   const { accounts, table } = resolved;
@@ -628,6 +671,11 @@ export async function publishNameCore(args: string[]): Promise<void> {
     const subsidy = contractAddress(release, `depositSubsidy_${key}`).toLowerCase();
     linked(cast(rpc, subsidy, 'PORTAL()(address)'), row.portal, `row ${key} deposit subsidy Portal`);
     linked(cast(rpc, subsidy, 'SIPA_FACTORY()(address)'), contracts.sipaFactory, `row ${key} deposit subsidy factory`);
+    linked(
+      cast(rpc, subsidy, 'EXECUTOR()(address)'),
+      resolved.channel.executor.address,
+      `row ${key} deposit subsidy executor`,
+    );
     const config = await client.readContract({
       address: subsidy as Address,
       abi: depositConfigAbi,

@@ -32,7 +32,7 @@ The table is append-only:
 
 The rows come from the table seed, which holds the fees, and from the bridge records of the run, which name the bridge of each row.
 
-Name-core serves the table. It approves the table on its SIPA factory, adds the FPC funder of the fee token's row as a registration beneficiary, and deploys the deposit subsidy of each row. These calls write to name-core's own contracts, so name-core follows each table revision.
+Name-core serves the table. It approves the table on its SIPA factory, adds the FPC funder of the fee token's row as a registration beneficiary, and deploys the deposit subsidy of each row. These calls write to name-core's own contracts, so name-core follows each table revision. Each deposit subsidy pays only the sweeps that the channel's executor relays, and takes that executor as a constructor input. Thus name-core binds the channel on the table's L2.
 
 A **host release** (`enc-`) is one enclave build: its image, its host bundle and its PCR0. It is not a unit and it has no links. A new bridge factory takes the host release of its Deploy Oxide run, and its TeeRegistry accepts only that PCR0. A fleet can run any host release that has the same PCR0.
 
@@ -106,7 +106,7 @@ A record names the records it was built on. Those are its links.
 | Fleet | Its bridge factory | Bridge factory: any revision, fixed |
 | Accounts | Owner and domain owner | None |
 | Forwarding table | Owner, L2 rollup version, first beneficiary, table address, the Portal and listed fees of each row | The bridge of each row: any revision |
-| Name-core | Its accounts, first registration beneficiary | Accounts: any revision, fixed. Forwarding table: exact |
+| Name-core | Its accounts, first registration beneficiary | Accounts: any revision, fixed. Forwarding table: exact. Channel: any revision |
 | Resolver operator | Its accounts, operator address | Accounts: any revision, fixed. Name-core: exact. Forwarding table and channel: any revision |
 | Relayer | L1 chain, L2 rollup version | None |
 | Feature | Etherplan project, L1 chain, L2 rollup version | The bridge of each role: any revision, fixed |

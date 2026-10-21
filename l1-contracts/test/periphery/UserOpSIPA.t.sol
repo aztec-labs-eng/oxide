@@ -2,8 +2,10 @@
 pragma solidity >=0.8.27;
 
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
+import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {UserOpSIPA, UserOpIntent, UserOpCondition} from "@periphery/UserOpSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
+import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
@@ -481,11 +483,15 @@ abstract contract UserOpSIPAGasFixture is UserOpSIPAFixture {
   function setUp() public override {
     super.setUp();
     manager = new DepositSubsidy(
-      OWNER, address(portal), AggregatorV3Interface(address(new MockV3Aggregator(8, PRICED_FEED_ANSWER))), sipaFactory
+      OWNER,
+      address(portal),
+      IOperationExecutor(address(operationExecutor)),
+      AggregatorV3Interface(address(new MockV3Aggregator(8, PRICED_FEED_ANSWER))),
+      sipaFactory
     );
     underlying.mint(address(manager), 1000 ether);
     vm.prank(OWNER);
-    manager.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT, 0, 0);
+    manager.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, 0);
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
     (sipa, data, proofs) = _fund(_intent(_batch()), 10 ether);
@@ -497,11 +503,28 @@ abstract contract UserOpSIPAGasFixture is UserOpSIPAFixture {
     bytes memory callData = abi.encodeCall(
       DepositSubsidy.sweepForSubsidy, (ISIPA(address(sipa)), address(underlying), relayer, data, proofs)
     );
-    uint256 subsidy = manager.sweepForSubsidy(ISIPA(address(sipa)), address(underlying), relayer, data, proofs);
+    uint256 snapshot = vm.snapshotState();
+    vm.prank(relayer);
+    (bool ok,) = address(manager).call(callData);
+    require(ok, "direct sweep reverted");
     chainGas = _lastCallChainCost(callData);
+    vm.revertToState(snapshot);
     console2.log("user op sweep chain gas", chainGas);
+
+    (uint256 subsidy,) = RelayerTransaction.send(
+      relayer,
+      manager,
+      abi.encodeCall(
+        DepositSubsidy.sweepForSubsidy,
+        (ISIPA(address(sipa)), address(underlying), address(operationExecutor), data, proofs)
+      )
+    );
     uint256 pricedGas = _pricedGas(subsidy, USER_OP_SWEEP_TIP);
-    assertLe(pricedGas, manager.SWEEP_GAS_USER_OP_CEILING(), "user op pricing must stay within its ceiling");
+    assertLe(
+      pricedGas,
+      manager.SWEEP_GAS_USER_OP_CEILING() + manager.FRESH_BALANCE_GAS(),
+      "user op pricing must stay within its ceiling"
+    );
     assertLe(chainGas, manager.SWEEP_GAS_USER_OP_CEILING());
     assertEq(underlying.balanceOf(relayer), USER_OP_SWEEP_TIP + subsidy);
   }

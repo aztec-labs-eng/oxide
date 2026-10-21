@@ -65,7 +65,7 @@ on:
         required: false
         type: string
       channel_reference:
-        description: Channel receipt reference JSON (operator)
+        description: Channel receipt reference JSON (name-core and operator)
         required: false
         type: string
       image_reference:
@@ -151,7 +151,10 @@ jobs:
           }
           case $STAGE in
             accounts) ;;
-            name-core) write_ref accounts "$ACCOUNTS_REFERENCE"; write_ref forwarding-table "$FORWARDING_TABLE_REFERENCE" ;;
+            name-core)
+              write_ref accounts "$ACCOUNTS_REFERENCE"; write_ref forwarding-table "$FORWARDING_TABLE_REFERENCE"
+              write_ref channel "$CHANNEL_REFERENCE"
+              ;;
             forwarding-table)
               [[ -n $BRIDGE_REFERENCES ]] || { echo "bridge references are required for $STAGE" >&2; exit 1; }
               printf '%s' "$BRIDGE_REFERENCES" | jq -e 'map_values({path, sha256})' > "$RUNNER_TEMP/names/bridge-refs.json"
@@ -211,8 +214,8 @@ jobs:
         run: |
           set -euo pipefail
           corepack yarn deploy prepare_name_core "$RUNNER_TEMP/names/accounts-ref.json" \
-            "$RUNNER_TEMP/names/forwarding-table-ref.json" "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$UNIT_ID" \
-            "$RUNNER_TEMP/names"
+            "$RUNNER_TEMP/names/forwarding-table-ref.json" "$RUNNER_TEMP/names/channel-ref.json" "$NAMES_RELEASE_BUCKET" \
+            "$TARGET_ENVIRONMENT" "$UNIT_ID" "$RUNNER_TEMP/names"
           source deployer/bash/shared/load_deploy_env.sh DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY \
             OWNER_KEYSTORE_JSON=NAME_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=NAME_OWNER_KEYSTORE_PASSWORD
           OWNER_PRIVATE_KEY=$(bash deployer/bash/shared/decrypt_keystore.sh)

@@ -12,7 +12,7 @@ import {
   requirePermanentContracts,
   reviewNamesPlan,
 } from '../names/common.js';
-import { nameCoreUnit, parseNameCoreSeedDocument } from '../names/name_core.js';
+import { executorResource, nameCoreUnit, parseNameCoreSeedDocument, rowResources } from '../names/name_core.js';
 import {
   type ForwardingTableBody,
   forwardingTableUnit,
@@ -81,7 +81,11 @@ function units() {
   const tableRef = store.addRecord(forwardingTableUnit, 'ftb-v1', tableCandidate());
   const nameCoreCandidate = (accounts = accountsRef, values: Json = {}, table = tableRef) => ({
     stage: 'deployed',
-    requires: { accounts: dependsOn(store, 'identity', accounts), forwardingTable: dependsOn(store, 'exact', table) },
+    requires: {
+      accounts: dependsOn(store, 'identity', accounts),
+      forwardingTable: dependsOn(store, 'exact', table),
+      channel: dependsOn(store, 'identity', channelRef),
+    },
     owner,
     initialBeneficiary: owner,
     forwardingTable: hex('7', 39) + 'a',
@@ -154,7 +158,7 @@ test('name-core stays on its accounts and initial beneficiary, and follows its f
     f.nameCoreCandidate(f.accountsRef, { contracts: { ...f.nameCoreCandidate().contracts, depositSIPA: hex('3', 40) } }),
   );
   assert.equal(moved.published, true);
-  assert.deepEqual(Object.keys(moved.record.requires), ['accounts', 'forwardingTable']);
+  assert.deepEqual(Object.keys(moved.record.requires), ['accounts', 'forwardingTable', 'channel']);
   assert.equal(moved.record.requires.forwardingTable?.pin, 'exact');
   // A new table revision, for example a new row, is a new name-core revision under the same ID.
   const susds = bridgeAt(f.store, 'brg-susds-v1', hex('3', 40));
@@ -307,6 +311,33 @@ test('an operator stays on its accounts and operator address, and follows name-c
   );
 });
 
+test('a name-core binds a channel, and its operator serves that channel', () => {
+  const f = units();
+  const nameCore = f.store.read(f.nameCoreRef.path) as { requires: Requires };
+  assert.equal(nameCore.requires.channel?.id, 'chn-v1');
+  assert.equal(nameCore.requires.channel?.pin, 'identity');
+  const sameL2 = addChannel(f.store, 'chn-v3');
+  assert.throws(
+    () => resolveOperator(f.store, f.accountsRef, f.nameCoreRef, f.tableRef, sameL2),
+    /name-core is bound to another channel/,
+  );
+});
+
+test("each row's deposit subsidy takes the channel's executor", () => {
+  const executor = executorResource({ address: hex('B', 40), codeHash: hex('b', 64) });
+  assert.match(executor, /resource "external" "operationExecutor" \{\n  address = "0xB{40}"\n  code_hash = "0xb{64}"\n\}/);
+  const row = rowResources('dai', {
+    portal: portal,
+    portalCodeHash: hex('1', 64),
+    token: hex('5', 40),
+    priceFeed: hex('c', 40),
+    priceFeedCodeHash: hex('c', 64),
+    config: ['1', '2', '3'],
+  });
+  assert.match(row, /externals\.portal_dai\.address,\n    externals\.operationExecutor\.address,/);
+  assert.match(row, /EXECUTOR = externals\.operationExecutor\.address/);
+  assert.match(row, /default = \["0", "0", "0"\]/);
+});
 test('a channel ID stays on one L2', () => {
   const f = units();
   assert.throws(
@@ -337,7 +368,7 @@ test('a repoint call starts from the value the current receipt recorded, and not
     const recorded = path.join(directory, 'calls.json');
     const out = path.join(directory, 'previous.ethpvars');
     const resolver = (hex('0', 39) + '5').toLowerCase();
-    writeFileSync(recorded, JSON.stringify({ setResolver: resolver, setDepositConfig_dai: ['1', '2', '3', '4', '5'] }));
+    writeFileSync(recorded, JSON.stringify({ setResolver: resolver, setDepositConfig_dai: ['1', '2', '3'] }));
     namesPlanInputs(['name-core', planFile(directory, [repoint(resolver)]), recorded, out]);
     assert.equal(readFileSync(out, 'utf8'), `previousResolver = "${resolver}"\n`);
     // Each case below is a separate release, so none starts from the values an earlier pass found.
@@ -349,15 +380,15 @@ test('a repoint call starts from the value the current receipt recorded, and not
       id: 'call:setDepositConfig_dai',
       action: 'conflict',
       address: hex('A', 40),
-      observation: { bindingChecks: [{ observed: 'other', actual: ['1', '2', '3', '4', '5'] }] },
+      observation: { bindingChecks: [{ observed: 'other', actual: ['1', '2', '3'] }] },
     };
     namesPlanInputs(['name-core', planFile(directory, [config]), recorded, out]);
-    assert.equal(readFileSync(out, 'utf8'), 'previousDepositConfig_dai = ["1","2","3","4","5"]\n');
+    assert.equal(readFileSync(out, 'utf8'), 'previousDepositConfig_dai = ["1","2","3"]\n');
     // A later pass over the same release keeps what the earlier one found.
     namesPlanInputs(['name-core', planFile(directory, [repoint(resolver)]), recorded, out]);
     assert.equal(
       readFileSync(out, 'utf8'),
-      `previousDepositConfig_dai = ["1","2","3","4","5"]\npreviousResolver = "${resolver}"\n`,
+      `previousDepositConfig_dai = ["1","2","3"]\npreviousResolver = "${resolver}"\n`,
     );
     fresh();
 

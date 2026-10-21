@@ -5,6 +5,7 @@ import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
+import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
@@ -14,6 +15,7 @@ import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 
 import {GasBurningSIPA} from "@test/periphery/GasBurningSIPA.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
+import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {DEPOSIT_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 
@@ -94,6 +96,7 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
     super.setUp();
     feed = new MockV3Aggregator(8, PRICED_FEED_ANSWER);
     sm = _newSubsidy(address(portal), sipaFactory);
+    underlying.mint(relayer, 1);
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
   }
@@ -217,7 +220,9 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
     DepositSubsidy reentered = _newSubsidy(address(portal), SIPAFactory(address(factory)));
 
     vm.expectRevert(ReentrancyGuardTransient.ReentrancyGuardReentrantCall.selector);
-    _deployAndSweepOn(reentered, address(underlying));
+    reentered.deployAndSweepForSubsidy(
+      forwardingTable, SIPABase.Intent.Deposit, bytes32(0), true, address(underlying), relayer, "", ""
+    );
   }
 
   function test_GivenASweepThatReentersDeployAndSweep_ThenItIsRefused() external {
@@ -233,10 +238,12 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
   }
 
   function _newSubsidy(address _portal, SIPAFactory _factory) internal returns (DepositSubsidy subsidy) {
-    subsidy = new DepositSubsidy(OWNER, _portal, AggregatorV3Interface(address(feed)), _factory);
+    subsidy = new DepositSubsidy(
+      OWNER, _portal, IOperationExecutor(address(operationExecutor)), AggregatorV3Interface(address(feed)), _factory
+    );
     underlying.mint(address(subsidy), 1_000_000 ether);
     vm.prank(OWNER);
-    subsidy.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT, 0, 0);
+    subsidy.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, 0);
   }
 
   function _burningSubsidy() internal returns (DepositSubsidy subsidy, BurningSIPAFactory factory) {
@@ -259,23 +266,34 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
     );
   }
 
-  function _deployAndSweep(bytes memory _intent) internal returns (uint256) {
-    vm.prank(relayer);
-    return sm.deployAndSweepForSubsidy(
-      forwardingTable,
-      SIPABase.Intent.Deposit,
-      _recoveryCommitment("recovery"),
-      true,
-      address(underlying),
+  function _deployAndSweep(bytes memory _intent) internal returns (uint256 subsidy) {
+    (subsidy,) = RelayerTransaction.send(
       relayer,
-      _intent,
-      ""
+      sm,
+      abi.encodeCall(
+        DepositSubsidy.deployAndSweepForSubsidy,
+        (
+          forwardingTable,
+          SIPABase.Intent.Deposit,
+          _recoveryCommitment("recovery"),
+          true,
+          address(underlying),
+          address(operationExecutor),
+          _intent,
+          ""
+        )
+      )
     );
   }
 
-  function _deployAndSweepOn(DepositSubsidy _subsidy, address _token) internal returns (uint256) {
-    return _subsidy.deployAndSweepForSubsidy(
-      forwardingTable, SIPABase.Intent.Deposit, bytes32(0), true, _token, relayer, "", ""
+  function _deployAndSweepOn(DepositSubsidy _subsidy, address _token) internal returns (uint256 subsidy) {
+    (subsidy,) = RelayerTransaction.send(
+      relayer,
+      _subsidy,
+      abi.encodeCall(
+        DepositSubsidy.deployAndSweepForSubsidy,
+        (forwardingTable, SIPABase.Intent.Deposit, bytes32(0), true, _token, address(operationExecutor), "", "")
+      )
     );
   }
 }

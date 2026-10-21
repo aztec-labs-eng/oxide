@@ -7,6 +7,7 @@ import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {ForwardingTable} from "@periphery/ForwardingTable.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
+import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
@@ -88,9 +89,11 @@ contract DepositSIPASweepTest is OxidePortalBase {
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
     vm.fee(4e8);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
-    DepositSubsidy sm = new DepositSubsidy(OWNER, address(portal), aggregator, sipaFactory);
+    DepositSubsidy sm = new DepositSubsidy(
+      OWNER, address(portal), IOperationExecutor(address(operationExecutor)), aggregator, sipaFactory
+    );
     vm.prank(OWNER);
-    sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee), 0, 0);
+    sm.setDepositConfig(uint128(fee), type(uint128).max, 0);
     underlying.mint(address(sm), 100 ether);
     uint256 portalBefore = underlying.balanceOf(address(portal));
 

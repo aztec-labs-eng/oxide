@@ -451,6 +451,8 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
     forwardingTable,
     'name-core serves another forwarding-table revision',
   );
+  if (nameCore.requires.channel)
+    requireSatisfied(nameCore.requires.channel, request.channel, channel, 'name-core is bound to another channel');
   // The deployment's bridges are the table's rows.
   const keys = bridges.map(item => item.key!).sort();
   requireValue(

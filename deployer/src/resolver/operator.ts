@@ -138,6 +138,9 @@ export function resolveOperator(
   const channel = readRecord(store, channelUnit, channelRef) as ChannelReceipt;
   const bridge = Object.values(forwardingTableBridges(store, forwardingTable))[0]!;
   requireSameL2(channel, bridge, 'channel is on another L2 than the forwarding table');
+  // The name-core's deposit subsidies pay only the sweeps its channel's executor relays.
+  if (nameCore.requires.channel)
+    requireSatisfied(nameCore.requires.channel, channelRef, channel, 'name-core is bound to another channel');
   return {
     accounts,
     nameCore,
