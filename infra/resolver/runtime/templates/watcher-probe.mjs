@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 
 function command(name, args, options = {}) {
   const result = spawnSync(name, args, { encoding: 'utf8', maxBuffer: 1024 * 1024, ...options });
-  if (result.error || result.status !== 0) throw new Error(`${name} ${args[0]} failed`);
+  if (result.error || result.status !== 0) throw new Error(result.error?.message || result.stderr.trim() || `${name} failed`);
   return result.stdout.trim();
 }
 
@@ -15,7 +15,7 @@ export async function probe({ configPath = '/etc/oxide/probe.json', run = comman
   const metric = (name, value) => aws(
     'cloudwatch', 'put-metric-data', '--namespace', 'Oxide/Resolver',
     '--metric-name', name, '--value', String(value),
-    '--dimensions', `Name=Environment,Value=${config.environment}`, `Name=OperatorId,Value=${config.operator_id}`,
+    '--dimensions', `Environment=${config.environment},OperatorId=${config.operator_id}`,
   );
 
   let healthy = 0;
