@@ -17,7 +17,7 @@ import { type Address, BaseError, type Hex, type PublicClient, getAddress, slice
 
 import type { ObserverNode } from './aztec_node.js';
 import type { Deadline } from './checks.js';
-import { TOKEN, blockData, entry, manifestOf } from './test_helpers.js';
+import { TOKEN, ZERO_ADDRESS, blockData, entry, manifestOf } from './test_helpers.js';
 import {
   type TrackedOperationRow,
   type TrackedOperationState,
@@ -287,6 +287,42 @@ describe('updateTrackedOperations', () => {
     ]);
   });
 
+  it('does not count a stuck escrow with a zero relayer tip when no price is available', async () => {
+    const store = memoryStore({
+      rows: [
+        { ...row(ESCROW_A), threshold: '0', fundedAt: NOW - 4_000 },
+        { ...row(ESCROW_B), fundedAt: NOW - 3_000 },
+      ],
+    });
+
+    const { value: stats } = await run({
+      node: fakeNode({ logs: [], txs: {} }),
+      store,
+      balances: { [ESCROW_A]: 100n, [ESCROW_B]: 100n },
+    });
+
+    expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 3_000 });
+    expect(store.state.rows.map(r => [r.recipient, r.simulation])).toEqual([
+      [ESCROW_A, 'tip below gas cost'],
+      [ESCROW_B, 'runs'],
+    ]);
+  });
+
+  it('reads no price for an entry without a deposit subsidy', async () => {
+    const store = memoryStore({ rows: [{ ...row(ESCROW_A), fundedAt: NOW - 4_000 }] });
+
+    const { value: stats, client } = await run({
+      node: fakeNode({ logs: [], txs: {} }),
+      store,
+      balances: { [ESCROW_A]: 100n },
+      usdPerEth: USD_PER_ETH,
+      entryOverrides: { depositSubsidy: ZERO_ADDRESS },
+    });
+
+    expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000 });
+    expect(client.priceReads).toBe(0);
+  });
+
   it('drops a funded escrow that runs after the row TTL', async () => {
     const store = memoryStore({ rows: [{ ...row(ESCROW_A), fundedAt: NOW - CONFIG.rowTtlSeconds - 1 }] });
 
@@ -345,6 +381,24 @@ describe('updateTrackedOperations', () => {
     expect(store.state.cursorByBroadcaster).toEqual({ [broadcasterA.toString()]: 94 });
   });
 
+  it('caps the rows of a label and keeps the rows that run first', async () => {
+    const reverting = Array.from({ length: 100 }, (_, index) => ({
+      ...row(getAddress(`0x${(index + 1).toString(16).padStart(40, '0')}`)),
+      calldata: REVERTS,
+      fundedAt: NOW - 4_000,
+    }));
+    const store = memoryStore({
+      rows: [...reverting, { ...row(ESCROW_A), fundedAt: NOW - 4_000, firstSeen: NOW - 6_000 }],
+    });
+    const balances = Object.fromEntries([...reverting, row(ESCROW_A)].map(r => [r.recipient, 100n]));
+
+    const { value: stats } = await run({ node: fakeNode({ logs: [], txs: {} }), store, balances });
+
+    expect(store.state.rows).toHaveLength(100);
+    expect(store.state.rows.map(r => r.recipient)).toContain(ESCROW_A);
+    expect(stats.get('v1')).toEqual({ unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000 });
+  });
+
   it('caps the rows of a label and drops unfunded rows first', async () => {
     const unfunded = Array.from({ length: 100 }, (_, index) => ({
       ...row(getAddress(`0x${(index + 1).toString(16).padStart(40, '0')}`)),
@@ -394,14 +448,17 @@ async function run(args: {
   outage?: Error;
   usdPerEth?: bigint;
   extract?: (tx: unknown) => Promise<BroadcastL1Operation[]>;
+  entryOverrides?: Record<string, unknown>;
 }) {
   const manifestEntry = entry({
     l2Broadcaster: broadcasterA.toString(),
     swapEscrowFactoryV2: FACTORY,
     cctpBridgeEscrowFactory: BRIDGE_FACTORY,
+    ...args.entryOverrides,
   });
+  const client = fakeClient(args.balances, args);
   const result = await updateTrackedOperations({
-    client: fakeClient(args.balances, args) as unknown as PublicClient,
+    client: client as unknown as PublicClient,
     manifest: manifestOf([manifestEntry]),
     nodes: new Map([['v1', args.node]]),
     store: args.store,
@@ -410,7 +467,7 @@ async function run(args: {
     extractOperations: args.extract ?? (tx => Promise.resolve((tx as unknown as FakeTx).operations)),
     deadline: args.deadline,
   });
-  return result;
+  return { ...result, client };
 }
 
 function processed(l2TxHash: string): string {
@@ -509,7 +566,8 @@ function fakeClient(balances: Record<string, bigint | Error>, prices: { outage?:
     latestRoundData: [1n, prices.usdPerEth, 0n, BigInt(NOW - 60), 1n],
     decimals: 8,
   };
-  return {
+  const client = {
+    priceReads: 0,
     estimateGas: ({ data }: { data: Hex }) => {
       if (data === OUTAGE) {
         return Promise.reject(prices.outage);
@@ -519,8 +577,12 @@ function fakeClient(balances: Record<string, bigint | Error>, prices: { outage?:
     },
     getBlock: () => Promise.resolve({ timestamp: BigInt(NOW), baseFeePerGas: 10n ** 9n }),
     estimateMaxPriorityFeePerGas: () => Promise.resolve(10n ** 9n),
-    readContract: ({ functionName }: { functionName: string }) =>
-      prices.usdPerEth === undefined ? Promise.reject(new Error('no price feed')) : Promise.resolve(feed[functionName]),
+    readContract: ({ functionName }: { functionName: string }) => {
+      client.priceReads += 1;
+      return prices.usdPerEth === undefined
+        ? Promise.reject(new Error('no price feed'))
+        : Promise.resolve(feed[functionName]);
+    },
     multicall: (call: { contracts: { args: readonly unknown[] }[]; multicallAddress: Address }) => {
       expect(call.multicallAddress).toBe(MULTICALL3_ADDRESS);
       return Promise.resolve(
@@ -533,6 +595,7 @@ function fakeClient(balances: Record<string, bigint | Error>, prices: { outage?:
       );
     },
   };
+  return client;
 }
 
 function memoryStore(initial: Partial<TrackedOperationState> = {}) {

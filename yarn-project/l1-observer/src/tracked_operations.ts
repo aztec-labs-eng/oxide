@@ -20,6 +20,7 @@ import {
   erc20Abi,
   getAddress,
   parseAbi,
+  zeroAddress,
 } from 'viem';
 
 import type { NodesByLabel } from './aztec_node.js';
@@ -321,7 +322,7 @@ async function simulateStuck(
     return [];
   }
   const [pricing, results] = await Promise.all([
-    readPricing(client, context.deployments),
+    readPricing(client, pricedDeployments(context.deployments, stuck)),
     Promise.allSettled(stuck.map(row => simulate(client, row))),
   ]);
   return stuck.flatMap((row, index) => {
@@ -348,15 +349,29 @@ async function simulate(client: PublicClient, row: TrackedOperationRow): Promise
 }
 
 function outcomeOf(row: TrackedOperationRow, simulation: Simulation, pricing: Pricing | undefined): string {
+  if (simulation.gas === undefined) {
+    return simulation.outcome;
+  }
+  if (BigInt(row.threshold) === 0n && simulation.gas > 0n) {
+    return TIP_BELOW_COST;
+  }
   const tokenWeiPerEth = pricing?.tokenWeiPerEthByLabel.get(row.label);
-  if (simulation.gas === undefined || pricing === undefined || tokenWeiPerEth === undefined) {
+  if (pricing === undefined || tokenWeiPerEth === undefined) {
     return simulation.outcome;
   }
   const cost = (simulation.gas * pricing.gasPrice * tokenWeiPerEth + WEI_PER_ETH - 1n) / WEI_PER_ETH;
   return BigInt(row.threshold) >= cost ? RUNS : TIP_BELOW_COST;
 }
 
+function pricedDeployments(deployments: Deployment[], stuck: TrackedOperationRow[]): Deployment[] {
+  const labels = new Set(stuck.map(row => row.label));
+  return deployments.filter(entry => labels.has(entry.label) && !sameAddress(entry.depositSubsidy, zeroAddress));
+}
+
 async function readPricing(client: PublicClient, deployments: Deployment[]): Promise<Pricing | undefined> {
+  if (deployments.length === 0) {
+    return undefined;
+  }
   try {
     const [block, priorityFee] = await Promise.all([
       client.getBlock({ blockTag: 'latest' }),
@@ -457,7 +472,10 @@ function expired(row: TrackedOperationRow, ageSeconds: number, ttlSeconds: numbe
 
 function capRows(rows: TrackedOperationRow[]): TrackedOperationRow[] {
   const ranked = [...rows].sort(
-    (a, b) => Number(a.fundedAt === undefined) - Number(b.fundedAt === undefined) || b.firstSeen - a.firstSeen,
+    (a, b) =>
+      Number(a.simulation !== RUNS) - Number(b.simulation !== RUNS) ||
+      Number(a.fundedAt === undefined) - Number(b.fundedAt === undefined) ||
+      b.firstSeen - a.firstSeen,
   );
   const counts = new Map<string, number>();
   const kept = new Set<TrackedOperationRow>();
