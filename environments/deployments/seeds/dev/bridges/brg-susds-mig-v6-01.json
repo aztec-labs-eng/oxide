@@ -32,5 +32,10 @@
     "name": "Oxide Dev sUSDS",
     "symbol": "OXSUSDS",
     "decimals": 18
+  },
+  "claimFpc": {
+    "classId": "0x217b80f37dbee39f0baaa77fe1a1fcfd984c148ceccbf51474b4fcbe9e20e35e",
+    "salt": "0x08a8f895d195f90834700cb40f0f6b6a070c788ccbe2c3080a6d76f833d4e97e",
+    "passwordHash": "0x1700e9d45337e4385641b17ae5c3e2c871100cae9e28c4ea8e7f2024978061f5"
   }
 }
