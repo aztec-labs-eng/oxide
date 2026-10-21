@@ -106,7 +106,13 @@ export function parseForwardingTableSeedDocument(value: unknown): ForwardingTabl
         requireValue(rowKeyPattern.test(key), `forwarding-table row key must match ${rowKeyPattern}: ${key}`);
         const r = record(row, `row ${key}`);
         requireValue(Object.keys(r).length === 1 && 'intents' in r, `row ${key} must contain only intents`);
-        return [key, { intents: parseIntents(r.intents, `row ${key} intents`) }];
+        const intents = parseIntents(r.intents, `row ${key} intents`);
+        // An account pays for its metadata update in any token it deposits.
+        requireValue(
+          !intents.deposit || intents.updateMetadata,
+          `row ${key} lists deposit, so it must list updateMetadata`,
+        );
+        return [key, { intents }];
       }),
     ),
   };
@@ -225,8 +231,7 @@ export function forwardingTableBridges(store: Store, table: ForwardingTableRecei
   );
 }
 
-// The row whose token is the registration fee token. Registrations settle in that token. Another row may also list
-// metadata updates, so an account can pay for its update in that row's token.
+// The row whose token is the registration fee token. Registrations settle in that token.
 export function feeTokenRow(table: { rows: Record<string, { token: string }> }, feeToken: string): string {
   const keys = Object.entries(table.rows)
     .filter(([, row]) => row.token.toLowerCase() === feeToken.toLowerCase())

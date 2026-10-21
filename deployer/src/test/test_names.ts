@@ -13,7 +13,11 @@ import {
   reviewNamesPlan,
 } from '../names/common.js';
 import { nameCoreUnit, parseNameCoreSeedDocument } from '../names/name_core.js';
-import { type ForwardingTableBody, forwardingTableUnit } from '../forwarding_table/forwarding_table.js';
+import {
+  type ForwardingTableBody,
+  forwardingTableUnit,
+  parseForwardingTableSeedDocument,
+} from '../forwarding_table/forwarding_table.js';
 import { operatorUnit, resolveOperator } from '../resolver/operator.js';
 import { channelUnit } from '../channel/channel_record.js';
 import {
@@ -184,6 +188,18 @@ test('name-core stays on its accounts and initial beneficiary, and follows its f
     }),
   );
   assert.equal(f.store.read(legacy.path).id, 'nc-v0');
+});
+
+test('a forwarding-table row that takes deposits also takes metadata updates', () => {
+  const fees = { sweepTip: '1', beneficiaryFee: '0' };
+  const seed = (intents: Json) => ({ beneficiary: hex('b', 40), rows: { susds: { intents } } });
+  assert.throws(
+    () => parseForwardingTableSeedDocument(seed({ deposit: fees })),
+    /row susds lists deposit, so it must list updateMetadata/,
+  );
+  assert.deepEqual(parseForwardingTableSeedDocument(seed({ deposit: fees, updateMetadata: fees })).rows.susds, {
+    intents: { deposit: fees, updateMetadata: fees },
+  });
 });
 
 test('a forwarding table keeps its address and gains rows as revisions', () => {

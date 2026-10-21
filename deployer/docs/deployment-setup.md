@@ -182,7 +182,7 @@ cp example.json ftb-<tag>.json
   }
 }
 // The relayer gets the sweep tip of each sweep.
-// The fee token's row must list registration and updateMetadata.
+// The fee token's row must list registration and updateMetadata. Every row that lists deposit must list updateMetadata.
 // A row can be added or changed later under the same forwarding-table ID, but not removed.
 ```
 
