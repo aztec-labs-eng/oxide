@@ -22,7 +22,7 @@ export const AGGREGATOR_V3_READ_ABI = [
  * to get on-chain. The same value as `EthUsdMinOutLib.MAX_PRICE_AGE`, which the subsidy contracts use. If this value
  * is smaller, the relayer refuses to price while the contracts accept the answer.
  */
-export const ETH_USD_MAX_PRICE_AGE_SECONDS = 60n * 60n + 5n * 60n;
+export const ETH_USD_MAX_PRICE_AGE_SECONDS = 65n * 60n;
 
 /**
  * The canonical Chainlink ETH/USD proxy per chain — the same table the shared-L1 deploy binds the subsidy
