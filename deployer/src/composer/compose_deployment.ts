@@ -719,7 +719,16 @@ function entryOptions(current: Current<EntryBody> | undefined) {
     // A revision without a new smoke keeps the evidence of the last one.
     carry: (stored: Current<EntryBody>, next: Candidate<EntryBody>) => ({
       ...next,
-      entry: { ...next.entry, deployedAt: stored.record.entry.deployedAt },
+      entry: {
+        ...next.entry,
+        deployedAt: stored.record.entry.deployedAt,
+        ...(isApp(next.entry) && isApp(stored.record.entry)
+          ? {
+              ensDomain: next.entry.ensDomain || stored.record.entry.ensDomain,
+              ensNode: next.entry.ensNode || stored.record.entry.ensNode,
+            }
+          : {}),
+      },
       ...(next.smoke || !stored.record.smoke ? {} : { smoke: stored.record.smoke }),
     }),
   };
