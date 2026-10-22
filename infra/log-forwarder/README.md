@@ -8,7 +8,6 @@ Apply order: `infra/root`, this root, `infra/tee/platform`, then the units.
 
 ```sh
 env=dev; p=../../environments/profiles/$env.json
-bucket=$(aws ssm get-parameter --region "$(jq -er .region $p)" --name "$(jq -er .ssmRoot $p)/$env/deploy/LOG_FORWARDER_STATE_BUCKET" --query Parameter.Value --output text)
-terraform init -backend-config="bucket=$bucket" -backend-config="region=$(jq -er .region $p)" -backend-config="key=oxide/$env/log-forwarder/terraform.tfstate"
+terraform init -backend-config="bucket=<LOG_FORWARDER_STATE_BUCKET>" -backend-config="region=$(jq -er .region $p)" -backend-config="key=oxide/$env/log-forwarder/terraform.tfstate"
 terraform apply -var environment=$env
 ```
