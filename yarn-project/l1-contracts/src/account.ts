@@ -1,18 +1,24 @@
+import { p256 } from '@noble/curves/nist.js';
 import {
   type Address,
   type Hex,
   type PrivateKeyAccount,
   type PublicClient,
   type WalletClient,
+  bytesToBigInt,
+  concatBytes,
   concatHex,
   domainSeparator,
   encodeAbiParameters,
   encodeFunctionData,
   getContractAddress,
   getCreate2Address,
+  hexToBytes,
+  isHex,
   keccak256,
   pad,
   parseAbiParameters,
+  sha256,
   size,
   toBytes,
   toHex,
@@ -193,6 +199,163 @@ export function dummyR1Signature(keyIndex: bigint): Hex {
     authenticatorData: concatHex([keccak256(toBytes('rpIdHash')), '0x05', '0x00000000']),
     clientDataJSON: `{"type":"webauthn.get","challenge":"${'A'.repeat(43)}"}`,
   });
+}
+
+// ---------------------------------------------------------------------------
+// Account-side UserOp signature verification
+// ---------------------------------------------------------------------------
+
+/**
+ * The verdict of `verifyR1UserOpSignature`. `keyIndex` is the key the signature names, present as soon as the first
+ * word decodes, so a refused signature still tells the caller which key it meant.
+ */
+export type R1UserOpSignatureCheck =
+  | { valid: true; keyIndex: bigint }
+  | { valid: false; keyIndex?: bigint; reason: string };
+
+const WEBAUTHN_GET_TYPE = new TextEncoder().encode('"type":"webauthn.get"');
+const WORD = 1n << 256n;
+const P256_HALF_N = p256.CURVE.n / 2n;
+/// The smallest assertion body `WebAuthn.tryDecodeAuth` decodes: six 32-byte words.
+const MIN_AUTH_BODY = 0xc0n;
+
+/**
+ * Checks a UserOp signature as `OxideAccount._rawSignatureValidation` does: the key index word, then OpenZeppelin's
+ * `WebAuthn.verify` with user verification required, `userOpHash` as the challenge and `key` as the P-256 public key.
+ * Pure and chain-free: a client runs it before it commits to a signed UserOp it stored earlier.
+ *
+ * It checks one key. The account verifies with the key at `keyIndex` in its own list and refuses an index at or past
+ * the end of the list; the caller does the same with `getAuthKeys`, because this function cannot see the list. It
+ * never throws: malformed input is a refusal with a reason.
+ */
+export function verifyR1UserOpSignature(signature: Hex, userOpHash: Hex, key: R1PublicKeyArg): R1UserOpSignatureCheck {
+  if (!isHex(signature, { strict: true })) {
+    return { valid: false, reason: 'not hex' };
+  }
+  if (signature.length % 2 !== 0) {
+    return { valid: false, reason: 'not whole bytes' };
+  }
+  const bytes = hexToBytes(signature);
+  if (bytes.length < 32) {
+    return { valid: false, reason: 'no key index' };
+  }
+  const keyIndex = bytesToBigInt(bytes.subarray(0, 32));
+  const refuse = (reason: string): R1UserOpSignatureCheck => ({ valid: false, keyIndex, reason });
+  if (!isWord(userOpHash)) {
+    return refuse('the hash is not 32 bytes');
+  }
+  const auth = decodeAuth(bytes.subarray(32));
+  if (!auth) {
+    return refuse('the assertion does not decode');
+  }
+  const { authenticatorData, clientDataJSON } = auth;
+  if (authenticatorData.length < 37) {
+    return refuse('the authenticator data is short');
+  }
+  const flags = authenticatorData[32];
+  const present = (flags & 0x01) !== 0;
+  const verified = (flags & 0x04) !== 0;
+  const backupEligible = (flags & 0x08) !== 0;
+  const backedUp = (flags & 0x10) !== 0;
+  if (!present || !verified || (!backupEligible && backedUp)) {
+    return refuse('the flags');
+  }
+  if (!typeAt(clientDataJSON, auth.typeIndex)) {
+    return refuse('the type');
+  }
+  const challenge = new TextEncoder().encode(`"challenge":"${base64url(hexToBytes(userOpHash))}"`);
+  if (!bytesAt(clientDataJSON, auth.challengeIndex, challenge)) {
+    return refuse('the challenge');
+  }
+  if (auth.r === 0n || auth.r >= p256.CURVE.n || auth.s === 0n || auth.s > P256_HALF_N) {
+    return refuse("the signature's range");
+  }
+  if (!isWord(key.qx) || !isWord(key.qy)) {
+    return refuse('the key');
+  }
+  const publicKey = concatBytes([new Uint8Array([0x04]), hexToBytes(key.qx), hexToBytes(key.qy)]);
+  const message = sha256(concatBytes([authenticatorData, sha256(clientDataJSON, 'bytes')]), 'bytes');
+  const compact = concatBytes([hexToBytes(toHex(auth.r, { size: 32 })), hexToBytes(toHex(auth.s, { size: 32 }))]);
+  let valid = false;
+  try {
+    // `format` pins the two-word split: left to guess, noble tries DER first and judges a different pair.
+    valid = p256.verify(compact, message, publicKey, { lowS: true, prehash: false, format: 'compact' });
+  } catch {
+    valid = false;
+  }
+  return valid ? { valid: true, keyIndex } : refuse('the signature does not verify');
+}
+
+/// Exactly 32 bytes of strict hex, the shape `getAuthKeys` and `getUserOpHash` return.
+function isWord(value: Hex): boolean {
+  return isHex(value, { strict: true }) && value.length === 66;
+}
+
+type DecodedAuth = {
+  r: bigint;
+  s: bigint;
+  challengeIndex: bigint;
+  typeIndex: bigint;
+  authenticatorData: Uint8Array;
+  clientDataJSON: Uint8Array;
+};
+
+/// `WebAuthn.tryDecodeAuth`: the four value words, then the two tails at the offsets the body names, each offset and
+/// length checked against the body as the contract checks it. Undefined where the contract returns false.
+function decodeAuth(body: Uint8Array): DecodedAuth | undefined {
+  const length = BigInt(body.length);
+  if (length < MIN_AUTH_BODY) {
+    return undefined;
+  }
+  const word = (at: bigint): bigint => bytesToBigInt(body.subarray(Number(at), Number(at) + 32));
+  const authOffset = word(0x80n);
+  const clientOffset = word(0xa0n);
+  if (length - 32n < authOffset || length - 32n < clientOffset) {
+    return undefined;
+  }
+  const authLength = word(authOffset);
+  const clientLength = word(clientOffset);
+  if (length - authOffset - 32n < authLength || length - clientOffset - 32n < clientLength) {
+    return undefined;
+  }
+  const tail = (offset: bigint, size: bigint): Uint8Array =>
+    body.subarray(Number(offset) + 32, Number(offset + 32n + size));
+  return {
+    r: word(0n),
+    s: word(0x20n),
+    challengeIndex: word(0x40n),
+    typeIndex: word(0x60n),
+    authenticatorData: tail(authOffset, authLength),
+    clientDataJSON: tail(clientOffset, clientLength),
+  };
+}
+
+/// Whether `"type":"webauthn.get"` sits at `typeIndex` as `WebAuthn._validateExpectedTypeHash` reads it: 21 bytes at
+/// that index into the string's memory, where the offset wraps at 2^256 into the length word in front of the data.
+function typeAt(clientData: Uint8Array, typeIndex: bigint): boolean {
+  if (BigInt(clientData.length) <= (typeIndex + 20n) % WORD) {
+    return false;
+  }
+  const memory = concatBytes([hexToBytes(toHex(clientData.length, { size: 32 })), clientData]);
+  const at = Number((typeIndex + 32n) % WORD);
+  return WEBAUTHN_GET_TYPE.every((byte, i) => memory[at + i] === byte);
+}
+
+/// Whether `needle` sits in `haystack` at `at`, as `WebAuthn._validateChallenge` compares its clamped slice.
+function bytesAt(haystack: Uint8Array, at: bigint, needle: Uint8Array): boolean {
+  if (at + BigInt(needle.length) > BigInt(haystack.length)) {
+    return false;
+  }
+  const start = Number(at);
+  return needle.every((byte, i) => haystack[start + i] === byte);
+}
+
+/// `Base64.encodeURL`: base64url with no padding. `btoa` so the function runs where `Buffer` does not.
+function base64url(bytes: Uint8Array): string {
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
 }
 
 /// Encodes `OxideAccount.execute(mode, executionData)` calldata for a batch of calls. This is the

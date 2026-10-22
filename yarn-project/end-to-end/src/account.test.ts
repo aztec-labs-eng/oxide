@@ -1,6 +1,7 @@
 import {
   CANONICAL_ENTRY_POINT_V08,
   type Call,
+  OxideAccountAbi,
   type PackedUserOperation,
   type R1PublicKeyArg,
   buildUserOp,
@@ -25,13 +26,21 @@ import {
   predictAccountAddress,
   predictAccountAddressLocally,
   signK1UserOpHash,
+  verifyR1UserOpSignature,
 } from '@oxide/l1-contracts';
+import {
+  SoftwareR1Key,
+  keyForVector,
+  r1UserOpSignatureVectors,
+} from '@oxide/l1-contracts/testing/r1_user_op_signature_vectors.js';
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from '@jest/globals';
 import {
   type Address,
+  ExecutionRevertedError,
   type Hex,
   type PublicClient,
+  RpcRequestError,
   type WalletClient,
   keccak256,
   parseEther,
@@ -225,6 +234,64 @@ describe('account e2e', () => {
       waitForReceipt: true,
     });
     expect((await getAuthKeys(publicClient, account)).length).toBe(2);
+  });
+
+  test('judges every UserOp signature vector as the account does', async () => {
+    await deployCanonicalEntryPoint(deployerWallet, publicClient);
+    const factory = await deployOxideAccountFactory(deployerWallet, publicClient);
+    const root = SoftwareR1Key.fromLabel('account-r1-vectors');
+    const backup = SoftwareR1Key.fromLabel('account-r1-vectors-backup');
+    const account = await deployAndInstallR1Key(factory, root.key);
+    const addBackup = await buildOp(account, [addAuthKeyCall(account, backup.key)], hash => root.sign(hash));
+    await handleOps(deployerWallet, publicClient, CANONICAL_ENTRY_POINT_V08, [addBackup], deployer.address, {
+      waitForReceipt: true,
+    });
+    const keys = (await getAuthKeys(publicClient, account)).map(entry => entry.key);
+    expect(keys).toEqual([root.key, backup.key]);
+
+    const nonce = await getAccountNonce(publicClient, CANONICAL_ENTRY_POINT_V08, account);
+    const op = buildUserOp({ sender: account, nonce, callData: encodeExecuteBatch([]) });
+    const userOpHash = await getUserOpHash(publicClient, CANONICAL_ENTRY_POINT_V08, op);
+    const vectors = r1UserOpSignatureVectors(root, backup, userOpHash);
+
+    // Only an execution failure the node answered with counts as a revert: a revert proper (code 3) or an EVM halt
+    // such as running out of gas, which anvil reports as "EVM error <reason>". Anything else is the test's problem.
+    const isExecutionFailure = (err: unknown): boolean => {
+      for (let cause: unknown = err; cause instanceof Error; cause = cause.cause) {
+        if (cause instanceof RpcRequestError) {
+          return cause.code === ExecutionRevertedError.code || /^EVM error |execution reverted/.test(cause.details);
+        }
+      }
+      return false;
+    };
+    // The EntryPoint's view of `validateUserOp`: 0 is valid, anything else is a refusal, and so is a revert.
+    const onChain = async (signature: Hex): Promise<boolean | 'reverts'> => {
+      try {
+        const { result } = await publicClient.simulateContract({
+          address: account,
+          abi: OxideAccountAbi,
+          functionName: 'validateUserOp',
+          args: [{ ...op, signature }, userOpHash, 0n],
+          account: CANONICAL_ENTRY_POINT_V08,
+        });
+        return result === 0n;
+      } catch (err) {
+        if (isExecutionFailure(err)) {
+          return 'reverts';
+        }
+        throw err;
+      }
+    };
+    // The account looks the key up by the signature's index; the export takes the key it is given.
+    const local = (signature: Hex): boolean => {
+      const key = keyForVector(keys, signature);
+      return !!key && verifyR1UserOpSignature(signature, userOpHash, key).valid;
+    };
+    for (const [name, vector] of Object.entries(vectors)) {
+      const verdict = { local: local(vector.signature), account: await onChain(vector.signature) };
+      expect({ name, local: verdict.local }).toEqual({ name, local: verdict.account === true });
+      expect({ name, account: verdict.account }).toEqual({ name, account: vector.reverts ? 'reverts' : vector.valid });
+    }
   });
 
   test('stores arbitrary KV data through a k1-signed sponsored UserOp', async () => {
