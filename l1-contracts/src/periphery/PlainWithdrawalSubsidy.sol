@@ -60,13 +60,10 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
   uint256 public constant RESTORED_SLOT_REFUND = 2800;
 
   mapping(IExecutor.Flow flow => FlowPricing pricing) public $flowPricing;
-  mapping(address executor => bool accepted) public $extraOperationExecutors;
 
   address internal transient $relayExecutor;
   IExecutor.Flow internal transient $relayFlow;
   bool internal transient $relayRecorded;
-
-  event ExtraOperationExecutorSet(address indexed executor, bool accepted);
 
   constructor(
     address _owner,
@@ -95,11 +92,6 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
 
   function setFlowPricing(IExecutor.Flow _flow, FlowPricing calldata _pricing) external onlyOwner {
     $flowPricing[_flow] = _pricing;
-  }
-
-  function setExtraOperationExecutor(address _executor, bool _accepted) external onlyOwner {
-    $extraOperationExecutors[_executor] = _accepted;
-    emit ExtraOperationExecutorSet(_executor, _accepted);
   }
 
   function withdraw(IOxidePortal.WithdrawArgs calldata _args) external nonReentrant returns (uint256 subsidy) {
@@ -162,6 +154,10 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
   }
 
   function _relay(uint256 _startGas, IExecutor.Flow _flow, bool _exitMovesValue) internal returns (uint256 subsidy) {
+    require(
+      msg.sender.codehash == OPERATION_EXECUTOR_CODEHASH,
+      Errors.PlainWithdrawalSubsidy__NotOperationExecutor(msg.sender)
+    );
     Meter memory meter = _openMeter(_startGas);
     if (meter.relayerTransaction && _exitMovesValue) {
       $relayExecutor = msg.sender;
@@ -194,9 +190,6 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
 
   function _openMeter(uint256 _startGas) internal view returns (Meter memory meter) {
     meter.startGas = _startGas;
-    if (msg.sender.codehash != OPERATION_EXECUTOR_CODEHASH && !$extraOperationExecutors[msg.sender]) {
-      return meter;
-    }
     IOperationExecutor.ExecutionContext memory context = IOperationExecutor(msg.sender).executionContext();
     if (!context.direct || address(context.payoutToken) != address(TOKEN)) {
       return meter;

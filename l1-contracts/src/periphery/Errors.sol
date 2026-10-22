@@ -143,6 +143,7 @@ library Errors {
   error PlainWithdrawalSubsidy__FeedWithoutCode();
   error PlainWithdrawalSubsidy__UnexpectedFeedDecimals(uint8 decimals);
   error PlainWithdrawalSubsidy__ZeroExecutor();
+  error PlainWithdrawalSubsidy__NotOperationExecutor(address caller);
 
   error ProverSubsidy__UnauthorizedPortal();
 
