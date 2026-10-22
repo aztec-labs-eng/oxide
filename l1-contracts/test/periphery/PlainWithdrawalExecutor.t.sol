@@ -67,42 +67,11 @@ contract PlainWithdrawalExecutorTest is Test {
     executor.execute(WITHDRAWAL, 1 ether, abi.encode(RECIPIENT, 0), abi.encodePacked(TIP_RECIPIENT, address(subsidy)));
   }
 
-  function testRevertingWithdrawalSubsidyRollsBack() external {
-    asset.mint(address(executor), 10 ether);
-    vm.mockCallRevert(address(subsidy), abi.encodeWithSelector(PlainWithdrawalSubsidy.paySubsidy.selector), "");
-    vm.prank(PORTAL);
-    vm.expectRevert();
-    executor.execute(WITHDRAWAL, 10 ether, abi.encode(RECIPIENT, 1 ether), abi.encodePacked(TIP_RECIPIENT));
-    assertEq(asset.balanceOf(address(executor)), 10 ether);
-    assertEq(asset.balanceOf(RECIPIENT), 0);
-    assertEq(asset.balanceOf(TIP_RECIPIENT), 0);
-  }
-
   function testRejectsTipWithoutRecipient() external {
     asset.mint(address(executor), 10 ether);
     vm.prank(PORTAL);
     vm.expectRevert(Errors.PlainWithdrawalExecutor__ZeroTipRecipient.selector);
     executor.execute(WITHDRAWAL, 10 ether, abi.encode(RECIPIENT, 1 ether), abi.encodePacked(address(0)));
-  }
-
-  function testClaimsNoSubsidyWithoutTipRecipient() external {
-    asset.mint(address(executor), 10 ether);
-    vm.expectCall(address(subsidy), abi.encodeWithSelector(PlainWithdrawalSubsidy.paySubsidy.selector), 0);
-    vm.prank(PORTAL);
-    executor.execute(WITHDRAWAL, 10 ether, abi.encode(RECIPIENT, 0), abi.encodePacked(address(0)));
-    assertEq(asset.balanceOf(RECIPIENT), 10 ether);
-  }
-
-  function testForwardsTheCallingFlowToTheWithdrawalSubsidy() external {
-    asset.mint(address(executor), 10 ether);
-    vm.expectCall(
-      address(subsidy),
-      abi.encodeCall(PlainWithdrawalSubsidy.paySubsidy, (IExecutor.Flow.FrozenNotesRefund, TIP_RECIPIENT))
-    );
-    vm.prank(PORTAL);
-    executor.execute(
-      IExecutor.Flow.FrozenNotesRefund, 10 ether, abi.encode(RECIPIENT, 1 ether), abi.encodePacked(TIP_RECIPIENT)
-    );
   }
 
   function testPaysNoWithdrawalSubsidyOutsideARelayThroughTheSubsidy() external {

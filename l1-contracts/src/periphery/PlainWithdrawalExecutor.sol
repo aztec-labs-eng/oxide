@@ -32,7 +32,7 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
 
   // solhint-disable-next-line oxide/no-comments
   // We don't need to worry about re-entrancy here as portal is trusted and has re-entrancy guards implemented.
-  function _execute(IExecutor.Flow _flow, uint256 _amount, bytes calldata _userPayload, bytes calldata _relayerPayload)
+  function _execute(IExecutor.Flow, uint256 _amount, bytes calldata _userPayload, bytes calldata _relayerPayload)
     internal
     override
   {
@@ -50,10 +50,6 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
     ASSET.safeTransfer(recipient, _amount - relayerTip);
     if (relayerTip > 0) {
       ASSET.safeTransfer(tipRecipient, relayerTip);
-    }
-
-    if (tipRecipient != address(0)) {
-      SUBSIDY.paySubsidy(_flow, tipRecipient);
     }
   }
 
