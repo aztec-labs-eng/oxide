@@ -57,8 +57,9 @@ describe('Multiple operations in a single tx', () => {
 
       expect(result.tokenOperation.deposits).toHaveLength(2);
       expect(result.tokenOperation.spentNotes).toHaveLength(0);
-      // One note per transfer to Bob; neither operation leaves a change note.
-      expect(result.tokenOperation.createdNotes).toHaveLength(2);
+      // Per transfer, one note to Bob and one 0 change note to Alice.
+      expect(result.tokenOperation.createdNotes).toHaveLength(4);
+      expect(result.tokenOperation.createdNotes.filter(note => note.amount === 0n)).toHaveLength(2);
 
       expect(await portal.getPrivateBalance(alice)).toBe(0n);
       expect(await portal.getPrivateBalance(bob)).toBe(DEPOSIT_AMOUNT_0 + DEPOSIT_AMOUNT_1);

@@ -254,6 +254,8 @@ See the next section for how the TEE signs over the resulting notes.
 
 The user wishes to transfer some notes. In order to do that, the user needs to spend previously produced and signed notes, and produce new ones. To know what will happen before asking the TEE, the user **simulates** the operation first: the contract reports off-chain effects detailing which notes were nullified and which were created.
 
+Each transfer and each withdrawal creates a change note for the sender, also when the change is 0. Thus an exact spend creates the same number of notes as all other spends, and an observer cannot use the note count to find it.
+
 With the knowledge of what will happen, the user chooses an `anchorBlockHash` and contacts an L2 node to collect the data the enclave will need for validating the operation. The per-note data to collect in order to spend is:
 
 - A witness that the creation tx's effects were published in the blobs of a block preceding the anchor block or exactly in the anchor block
@@ -318,7 +320,7 @@ A single per-note signature commits to the operation shape (`requiredNullifiers`
 
 ## Withdrawal
 
-Withdrawals are a two-step process. The first step is the withdrawal initiation on L2: the enclave creates signatures similar to a transfer covering the withdrawals and any change note. The L2 transaction of this step is the initiation transaction. The second step is the finalization on L1: after the initiation transaction is included, the enclave produces an L1 co-signature that the portal requires to release funds.
+Withdrawals are a two-step process. The first step is the withdrawal initiation on L2: the enclave creates signatures similar to a transfer covering the withdrawals and the change note. The L2 transaction of this step is the initiation transaction. The second step is the finalization on L1: after the initiation transaction is included, the enclave produces an L1 co-signature that the portal requires to release funds.
 
 The relayer also watches L1 operations, including withdrawals, for other manifest deployments on the same rollup version that declare `withdrawalProtocol: "l1-operation"`. Historical entries with a missing or different protocol are ignored. The relayer reads only the pinned entry and these historical entries. It logs a warning for a historical entry that it cannot read and does not watch that entry. Each deployment has its own worker and persistent state. The portal address identifies a deployment; labels do not determine compatibility. The relayer refreshes the manifest every 5 minutes in L1-operation mode and uses each deployment's own contracts and enclave. Epoch-proof and FPC-funding services stay with the pinned deployment.
 
