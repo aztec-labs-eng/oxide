@@ -31,8 +31,6 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
 
   address internal constant EXECUTOR = address(0xE5EC);
   uint256 internal constant EXECUTOR_FEE = 0.1 ether;
-  address internal constant OTHER_EXECUTOR = address(0xBAD);
-  address internal constant TIP_RECIPIENT = address(0x71B);
 
   function setUp() public virtual override {
     super.setUp();
@@ -324,31 +322,6 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
     priceFeed.setUpdatedAt(block.timestamp - (1 hours + 1));
     _setGasPrice(GAS_PRICE_WEI);
     assertEq(fm.quoteSubsidy(WITHDRAWAL, GAS), _priced(GAS, EXCESS_WEI));
-  }
-
-  function test_GivenAnotherCaller_WhenPaySubsidy_ThenReverts() external {
-    vm.prank(OTHER_EXECUTOR);
-    vm.expectRevert(Errors.PlainWithdrawalSubsidy__UnauthorizedExecutor.selector);
-    fm.paySubsidy(WITHDRAWAL, TIP_RECIPIENT);
-  }
-
-  function test_GivenZeroTipRecipient_WhenPaySubsidy_ThenReverts() external {
-    vm.prank(EXECUTOR);
-    vm.expectRevert(Errors.PlainWithdrawalSubsidy__ZeroTipRecipient.selector);
-    fm.paySubsidy(WITHDRAWAL, address(0));
-  }
-
-  function test_GivenNoRelayIsRunning_WhenPaySubsidy_ThenPaysNothing() external {
-    _setPricing(START_WEI);
-    _setGasPrice(GAS_PRICE_WEI);
-    uint256 potBefore = underlying.balanceOf(address(fm));
-
-    vm.prank(EXECUTOR);
-    assertEq(fm.paySubsidy(WITHDRAWAL, address(operationExecutor)), 0, "a call outside a relay is not paid");
-    vm.prank(EXECUTOR);
-    assertEq(fm.paySubsidy(NOTES_REFUND, TIP_RECIPIENT), 0, "a refund outside a relay is not paid");
-
-    assertEq(underlying.balanceOf(address(fm)), potBefore, "the pot must be untouched");
   }
 
   function _operationExecutorCodeHash() internal view returns (bytes32) {

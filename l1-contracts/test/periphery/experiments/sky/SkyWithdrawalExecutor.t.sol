@@ -6,7 +6,6 @@ import {OxidePortal} from "@core/OxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
-import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {SkyWithdrawalExecutor} from "@periphery/experiments/sky/SkyWithdrawalExecutor.sol";
 import {SkyErrors} from "@periphery/experiments/sky/SkyErrors.sol";
 import {SkyRoute} from "@periphery/experiments/sky/SkyTypes.sol";
@@ -77,23 +76,6 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     assertEq(sUsds.balanceOf(address(skyExecutor)), 0, "no shares are left behind");
     assertEq(usds.balanceOf(address(skyExecutor)), 0, "no usds is stranded");
     assertEq(dai.balanceOf(address(skyExecutor)), 0, "no dai is stranded");
-  }
-
-  function test_GivenATipRecipient_WhenReleased_ThenTheSubsidyIsClaimedForIt() external {
-    _fundSUsdsPortal(10e18);
-    vm.expectCall(address(skySubsidy), abi.encodeCall(PlainWithdrawalSubsidy.paySubsidy, (WITHDRAWAL, RELAYER)), 1);
-
-    vm.prank(RELAYER);
-    sUsdsPortal.withdraw(_skyWithdrawArgs(10e18, abi.encode(RECIPIENT, 0), abi.encodePacked(RELAYER)));
-  }
-
-  function test_GivenNoTipRecipient_WhenReleased_ThenNoSubsidyIsClaimed() external {
-    _fundSUsdsPortal(10e18);
-    vm.expectCall(address(skySubsidy), abi.encodeWithSelector(PlainWithdrawalSubsidy.paySubsidy.selector), 0);
-
-    sUsdsPortal.withdraw(_skyWithdrawArgs(10e18, abi.encode(RECIPIENT, 0), NO_RELAYER));
-
-    assertEq(dai.balanceOf(RECIPIENT), 10e18);
   }
 
   function test_GivenATipAboveTheDaiAmount_WhenExecuted_ThenReverts() external {
@@ -188,7 +170,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     assertFalse(sUsdsPortal.$isWithdrawalSpent(args.withdrawalId));
   }
 
-  function test_GivenTheRecipient_WhenItWithdrawsInShares_ThenItGetsAllTheSharesAndNoTipOrSubsidyIsPaid() external {
+  function test_GivenTheRecipient_WhenItWithdrawsInShares_ThenItGetsAllTheSharesAndNoTipIsPaid() external {
     sUsds.setPricePerShare(1.25e18);
     uint256 shares = 100e18;
     _fundSUsdsPortal(shares);
@@ -196,7 +178,6 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     IOxidePortal.WithdrawArgs memory args =
       _skyWithdrawArgs(shares, abi.encode(RECIPIENT, 5e18), abi.encodePacked(RELAYER));
 
-    vm.expectCall(address(skySubsidy), abi.encodeWithSelector(PlainWithdrawalSubsidy.paySubsidy.selector), 0);
     vm.expectEmit(true, true, false, true, address(skyExecutor));
     emit SharesSettlement(WITHDRAWAL, RECIPIENT, shares);
     vm.prank(RECIPIENT);

@@ -88,10 +88,6 @@ contract SkyWithdrawalExecutor is IExecutor {
       ASSET.safeTransfer(tipRecipient, relayerTip);
     }
     ASSET.safeTransfer(recipient, daiAmount - relayerTip);
-
-    if (tipRecipient != address(0)) {
-      SUBSIDY.paySubsidy(_flow, tipRecipient);
-    }
   }
 
   // solhint-disable oxide/no-comments
