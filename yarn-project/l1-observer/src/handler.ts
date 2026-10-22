@@ -156,8 +156,12 @@ function runFrozenItemCheck(args: {
   env: NodeJS.ProcessEnv;
 }): Promise<CheckOutcome<FrozenItemStats[]>> {
   const { env, ...rest } = args;
-  const store = new S3FrozenItemStore(frozenItemStateLocation(env), s3);
-  return runCheck('frozen_items', deadline => updateFrozenItems({ ...rest, store, deadline }), CHECK_TIMEOUT_MS);
+  return runCheck(
+    'frozen_items',
+    deadline =>
+      updateFrozenItems({ ...rest, store: new S3FrozenItemStore(frozenItemStateLocation(env), s3), deadline }),
+    CHECK_TIMEOUT_MS,
+  );
 }
 
 function frozenItemStateLocation(env: NodeJS.ProcessEnv): { bucket: string; key: string } {
