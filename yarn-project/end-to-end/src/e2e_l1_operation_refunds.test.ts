@@ -265,7 +265,6 @@ describe.each([
     for (const item of requests) {
       const operation = buildRefundOperation(
         {
-          portal: portal.portal.address,
           withdrawalSubsidy: portal.withdrawalSubsidyAddress,
           payoutToken: EthAddress.fromString(portal.token.address),
         },

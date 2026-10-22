@@ -234,7 +234,6 @@ export class Portal {
         proverTip,
         finalizationRequestBroadcastParams: broadcaster && {
           broadcaster,
-          portal: this.portal.address,
           withdrawalSubsidy: this.withdrawalSubsidyAddress,
           payoutToken: EthAddress.fromString(this.token.address),
         },
