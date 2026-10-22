@@ -40,6 +40,8 @@ Anything a user or developer can interact with, directly or indirectly.
 
 ## CI/CD
 
+[CI](../.github/workflows/ci-tf-checks.yml) runs Terraform format checks, validation, and [namespace tests](../infra/resolver/foundation/tests/namespace.tftest.hcl) with mock providers. The tests check long operator IDs and verify that existing resource names do not change.
+
 1. Time from "change lands in `main`" to deployed
    1. **Value:** to dev: manual, 30 minutes; to prod: n/a
    2. **Status:** RED

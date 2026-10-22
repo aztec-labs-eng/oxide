@@ -50,5 +50,8 @@ jobs:
           done < <(find infra -type d -name .terraform -prune -o -type f -name versions.tf -print | sort)
           exit "$status"
 
+      - name: Test resolver namespace
+        run: terraform -chdir=infra/resolver/foundation test -no-color
+
       - name: Check Terraform lock files stay unchanged
         run: git diff --exit-code -- infra
