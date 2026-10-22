@@ -176,7 +176,6 @@ describe('e2e_cctp_bridge_on_withdraw', () => {
           maxFee: MAX_FEE,
           recoveryAccount: RECOVERY_ACCOUNT,
           relayerTip: BRIDGE_TIP,
-          portal: portal.portal.address,
           withdrawalSubsidy: portal.withdrawalSubsidyAddress,
         });
 

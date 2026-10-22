@@ -16,14 +16,8 @@ import { type L1OperationBroadcaster, broadcastL1Operation } from './broadcaster
 export interface FinalizationRequestBroadcastParams {
   /** The Broadcaster that the initiation tx calls. */
   broadcaster: L1OperationBroadcaster;
-  /** The portal that releases the withdrawal. */
-  portal: EthAddress;
-  /**
-   * The withdrawal subsidy that the withdrawal's executor created. When it is given, the L1 operation targets it: the
-   * subsidy forwards the withdrawal to the portal and pays the relayer's gas. Without it, the L1 operation targets the
-   * portal, and no subsidy pays the relayer.
-   */
-  withdrawalSubsidy?: EthAddress;
+  /** The withdrawal subsidy of the withdrawal's executor. It forwards the withdrawal to the portal and pays the relayer's gas. */
+  withdrawalSubsidy: EthAddress;
   /** The token that the withdrawal's executor pays the relayer tip in. */
   payoutToken: EthAddress;
 }
@@ -34,11 +28,11 @@ export interface FinalizationRequestBroadcastParams {
  * and sends it to the operation's target.
  */
 export function buildFinalizationRequestOperation(
-  { portal, withdrawalSubsidy, payoutToken }: FinalizationRequestBroadcastParams,
+  { withdrawalSubsidy, payoutToken }: FinalizationRequestBroadcastParams,
   finalizationData: WithdrawalFinalizationData,
 ): BroadcastL1Operation {
   return {
-    target: withdrawalSubsidy ?? portal,
+    target: withdrawalSubsidy,
     payoutToken,
     calldata: encodeFinalizationData(finalizationData),
     condition: L1OperationCondition.messageInOutbox(),

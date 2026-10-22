@@ -337,7 +337,6 @@ export function describeRefundSubsidy(
           const calldata = await refundCalldata(shape, item, recipient, tip);
           const operation = buildRefundOperation(
             {
-              portal: portal.portal.address,
               withdrawalSubsidy: portal.withdrawalSubsidyAddress,
               payoutToken: EthAddress.fromString(portal.token.address),
             },

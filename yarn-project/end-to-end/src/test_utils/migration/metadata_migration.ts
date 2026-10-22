@@ -634,7 +634,6 @@ export class MetadataMigrationHarness {
     );
     return buildRefundOperation(
       {
-        portal: source.portal.address,
         withdrawalSubsidy: source.withdrawalSubsidyAddress,
         payoutToken: EthAddress.fromString(source.token.address),
       },
