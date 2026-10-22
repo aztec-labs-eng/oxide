@@ -115,11 +115,7 @@ COPY --from=builder /repo/yarn-project /repo/yarn-project
 # resolver-proof loads the pinned circuit JSON at runtime from /repo/noir-projects/... and points noir-execute at it.
 COPY --from=builder /repo/noir-projects/resolver_circuit/pinned/resolver_circuit.json /repo/noir-projects/resolver_circuit/pinned/resolver_circuit.json
 
-# Pin bb.js to the native binary of resolver-proof's @aztec/bb.js 5.0.0 dependency. No other workspace uses
-# @aztec/bb.js, so the focused install hoists it to the root node_modules.
-# Fail the image build if the focused install changes this path.
-ENV BB_BINARY_PATH=/repo/yarn-project/node_modules/@aztec/bb.js/build/amd64-linux/bb
-RUN test -x "$BB_BINARY_PATH"
+# Each BB package must select its own native binary. A shared BB_BINARY_PATH makes the v6 wallet use the v5 prover.
 
 COPY --from=noir-execute /usr/local/bin/noir-execute /usr/local/bin/noir-execute
 ENV OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH=/usr/local/bin/noir-execute

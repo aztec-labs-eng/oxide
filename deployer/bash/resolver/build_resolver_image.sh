@@ -51,13 +51,21 @@ local_id=$(docker image inspect "$tag" --format '{{.Id}}')
 
 # Exercise the native prover and witness solver on the target architecture.
 docker run --rm --platform linux/amd64 --entrypoint sh "$tag" -ec '
-  test -x "$BB_BINARY_PATH"
   test -x "$OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH"
 '
 
-docker run --rm -i --platform linux/amd64 --entrypoint node "$tag" \
-  --input-type=module - <<'JS'
+# Use a module file so Node workers do not inherit --input-type.
+docker run --rm -i --platform linux/amd64 --entrypoint sh "$tag" -ec '
+  cat > /repo/yarn-project/.resolver-image-check.mjs
+  node /repo/yarn-project/.resolver-image-check.mjs
+' <<'JS'
+import { BackendType, BarretenbergSync } from '@aztec-foundation/bb.js';
+import {
+  MultiCallEntrypointArtifact,
+  STANDARD_MULTI_CALL_ENTRYPOINT_CLASS_ID,
+} from '@aztec-labs/standard-contracts/multi-call-entrypoint';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { getContractClassFromArtifact } from '@aztec-labs/stdlib/contract';
 
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 import { generateResolutionProof } from '@oxide/resolver-proof';
@@ -85,6 +93,15 @@ if (result.publicInputs.length !== 12 || result.proof.length < 1_000) {
   throw new Error('resolver image did not produce the expected pinned proof');
 }
 console.log(`Native resolver proof passed (${result.proof.length} bytes)`);
+
+// Wallet startup decodes v6 verification keys. Check it beside the v5 resolver proof in the same process.
+await BarretenbergSync.initSingleton({ backend: BackendType.NativeSharedMemory, threads: 2 });
+const walletContractClass = await getContractClassFromArtifact(MultiCallEntrypointArtifact);
+if (!walletContractClass.id.equals(STANDARD_MULTI_CALL_ENTRYPOINT_CLASS_ID)) {
+  throw new Error('v6 wallet contract class differs from its pinned class ID');
+}
+console.log('Native v6 wallet verification key passed');
+BarretenbergSync.destroySingleton();
 JS
 
 mkdir -p "$(dirname "$output_file")"
