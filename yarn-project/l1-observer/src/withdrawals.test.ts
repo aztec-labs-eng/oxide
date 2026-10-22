@@ -144,6 +144,22 @@ describe('readUnclaimedWithdrawals', () => {
     expect(node.queries).toEqual([{ fromBlock: 1, toBlock: CHECKPOINTED_TIP + 11, tag: await tagOf(l2Token) }]);
   });
 
+  it('still publishes unclaimed and reports a failure when the checkpointed tip read fails', async () => {
+    const stuck = await burn({ amount: 1n, age: 20_000, block: 50 });
+    const unproven = await burn({ amount: 1n, age: 3_000, block: PROVEN_TIP + 5 });
+    const node = fakeNode([stuck.log, unproven.log], { checkpointedFails: true });
+
+    const { value: result, failures } = await read({ node, client: fakeClient({ spent: [] }) });
+
+    expect(result.get('v1')).toMatchObject({
+      unclaimed: { count: 1, oldestAgeSeconds: 20_000 },
+      claimableUnclaimed: NONE,
+    });
+    expect(result.get('v1')?.unproven).toBeUndefined();
+    expect(node.queries).toEqual([{ fromBlock: 1, toBlock: PROVEN_TIP + 1, tag: await tagOf(l2Token) }]);
+    expect(failures.map(failure => failure.label)).toEqual(['v1']);
+  });
+
   it('scans a frozen portal only up to the last block of its freeze checkpoint', async () => {
     const node = fakeNode([], { freeze: { number: 7, startBlock: 41, blockCount: 20 } });
 
@@ -224,16 +240,25 @@ type FakeCheckpoint = { number: number; startBlock: number; blockCount: number }
 
 function fakeNode(
   logs: FakeLog[],
-  args: { freeze?: FakeCheckpoint; publishedAt?: Record<number, bigint>; provenTip?: number } = {},
+  args: {
+    freeze?: FakeCheckpoint;
+    publishedAt?: Record<number, bigint>;
+    provenTip?: number;
+    checkpointedFails?: boolean;
+  } = {},
 ) {
   const queries: { fromBlock: number; toBlock: number; tag: Fr }[] = [];
   const tips: Record<string, number> = { proven: args.provenTip ?? PROVEN_TIP, checkpointed: CHECKPOINTED_TIP };
   const node = {
     queries,
-    getBlockData: (block: string | number) =>
-      Promise.resolve(
+    getBlockData: (block: string | number) => {
+      if (block === 'checkpointed' && args.checkpointedFails) {
+        return Promise.reject(new Error('the node rejects the checkpointed tag'));
+      }
+      return Promise.resolve(
         typeof block === 'string' ? blockData(tips[block]) : { ...blockData(block), checkpointNumber: block },
-      ),
+      );
+    },
     getCheckpoint: (number: number, options?: { includeL1PublishInfo?: boolean }) => {
       if (options?.includeL1PublishInfo) {
         return Promise.resolve({ l1: { published: true, blockNumber: args.publishedAt?.[number] ?? 1_000n } });

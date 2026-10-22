@@ -35,7 +35,7 @@ export interface WithdrawalBacklog {
 export interface UnclaimedWithdrawals {
   unclaimed: WithdrawalBacklog & { volume: bigint };
   claimableUnclaimed?: WithdrawalBacklog;
-  unproven: WithdrawalBacklog;
+  unproven?: WithdrawalBacklog;
 }
 
 export type UnclaimedWithdrawalsByLabel = Map<string, UnclaimedWithdrawals>;
@@ -113,7 +113,9 @@ async function readEntry(
       target.failures.push(labelFailure(deployment.label, error));
       return undefined;
     }),
-    unproven: backlog(burns.filter(burn => burn.blockNumber > range.provenEnd).map(burn => burn.ageSeconds)),
+    unproven: range.hasCheckpointed
+      ? backlog(burns.filter(burn => burn.blockNumber > range.provenEnd).map(burn => burn.ageSeconds))
+      : undefined,
   };
 }
 
@@ -134,7 +136,10 @@ async function readScanRange(target: EntryTarget) {
   const { client, node, deployment } = target;
   const [proven, checkpointed, portal] = await Promise.all([
     readBlock(node, 'proven'),
-    readBlock(node, 'checkpointed'),
+    readBlock(node, 'checkpointed').catch(error => {
+      target.failures.push(labelFailure(deployment.label, error));
+      return undefined;
+    }),
     multicallInChunks<unknown>(
       client,
       (['$frozen', '$freezeCheckpointNumber', 'ROLLUP'] as const).map(functionName => ({
@@ -147,7 +152,8 @@ async function readScanRange(target: EntryTarget) {
   const [frozen, freezeCheckpoint, rollup] = portal.map(resultOf) as [boolean, bigint, Address];
   const cap = frozen ? await readFreezeLastBlock(target, freezeCheckpoint) : Infinity;
   const provenEnd = Math.min(proven.blockNumber, cap);
-  return { provenEnd, scanEnd: Math.max(Math.min(checkpointed.blockNumber, cap), provenEnd), rollup };
+  const scanEnd = checkpointed ? Math.max(Math.min(checkpointed.blockNumber, cap), provenEnd) : provenEnd;
+  return { provenEnd, scanEnd, hasCheckpointed: checkpointed !== undefined, rollup };
 }
 
 async function readFreezeLastBlock(target: EntryTarget, checkpoint: bigint): Promise<number> {
