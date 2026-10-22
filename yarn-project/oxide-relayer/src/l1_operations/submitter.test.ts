@@ -236,10 +236,7 @@ function buildSubmitter(
       ...overrides.config,
     },
     withdrawalCompletion: overrides.withdrawalCompletion ?? NO_WITHDRAWALS,
-    ownership: {
-      owns: () => Promise.resolve(true),
-      givesWayTo: overrides.givesWayTo ?? (() => Promise.resolve(undefined)),
-    },
+    ownership: { owns: () => true, givesWayTo: overrides.givesWayTo ?? (() => Promise.resolve(undefined)) },
     allowUnprofitable: overrides.allowUnprofitable,
     dateProvider: overrides.dateProvider,
     telemetry: overrides.telemetry,
