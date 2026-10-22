@@ -18,9 +18,7 @@ use aztec::{
         processing::{offchain::OffchainInboxSync, ResolvedTx, validate_and_store_enqueued_notes_and_events},
     },
     note::{note_interface::{NoteHash, NoteType}, NoteMessage},
-    oracle::{
-        get_membership_witness::are_block_hashes_in_archive, message_processing::get_tx_effects, random::random,
-    },
+    oracle::{get_membership_witness::are_block_hashes_in_archive, message_processing::get_tx_effects, random::random},
     protocol::{
         address::AztecAddress,
         hash::sha256_to_field,
@@ -89,11 +87,7 @@ fn skip_note_delivery(context: &mut PrivateContext, message: NoteMessage<Asserte
     // Safety: The log only has to look like a note message. Nothing reads it.
     let (tag, ciphertext) = unsafe { random_message_log() };
     // Tied to the note like a note message, so that it is squashed in the same cases.
-    context.emit_raw_note_log_unsafe(
-        tag,
-        BoundedVec::from_array(ciphertext),
-        message.get_new_note().note_hash_counter,
-    );
+    context.emit_raw_note_log_unsafe(tag, BoundedVec::from_array(ciphertext), message.get_new_note().note_hash_counter);
 
     emit_note_insertion_effect(message);
 }
