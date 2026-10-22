@@ -514,12 +514,6 @@ function recordTrackedOperationMetrics(meter: Meter, l2: L2Checks): void {
   }
 }
 
-const REFUND_KINDS = {
-  frozenNotes: 'frozen_notes_refund',
-  frozenDeposit: 'frozen_deposit_refund',
-  unprocessedDeposit: 'unprocessed_deposit_refund',
-} as const;
-
 function recordFrozenItemMetrics(meter: Meter, l2: L2Checks): void {
   for (const stats of l2.frozenItems.value ?? []) {
     const attributes = { ...labelAttributes(stats.label), [Attributes.L1_OBSERVER_PORTAL.name]: stats.portal };
@@ -528,7 +522,7 @@ function recordFrozenItemMetrics(meter: Meter, l2: L2Checks): void {
     for (const flow of REFUND_FLOWS) {
       meter.createGauge(Metrics.L1_OBSERVER_MIGRATION_REFUNDED_ITEMS).record(stats.refunded[flow], {
         ...attributes,
-        [Attributes.L1_OBSERVER_OPERATION_KIND.name]: REFUND_KINDS[flow],
+        [Attributes.L1_OBSERVER_OPERATION_KIND.name]: flow,
       });
     }
   }

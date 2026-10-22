@@ -4,7 +4,7 @@ import { type S3Location, S3StateStore, type StateStore } from './s3_state_store
 
 const STATE_SCHEMA_VERSION = 1;
 
-export const REFUND_FLOWS = ['frozenNotes', 'frozenDeposit', 'unprocessedDeposit'] as const;
+export const REFUND_FLOWS = ['frozen_notes_refund', 'frozen_deposit_refund', 'unprocessed_deposit_refund'] as const;
 
 export type RefundFlow = (typeof REFUND_FLOWS)[number];
 
@@ -12,10 +12,10 @@ export interface TagScan {
   after?: string;
   count: number;
   done: boolean;
+  tx?: { hash: string; values: string[] };
 }
 
 export interface FrozenPortalRow {
-  label: string;
   frozenTipBlock: number;
   l1ToL2Next: string;
   depositsUntil: string;

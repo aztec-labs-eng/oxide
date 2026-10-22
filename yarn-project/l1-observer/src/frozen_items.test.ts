@@ -12,7 +12,7 @@ import { describe, expect, it } from '@jest/globals';
 import { type Hex, type PublicClient, encodeFunctionData, parseAbi } from 'viem';
 
 import type { ObserverNode } from './aztec_node.js';
-import { type FrozenItemState, type FrozenItemStore, emptyFrozenItemState } from './frozen_item_store.js';
+import { type FrozenItemState, type FrozenItemStore, REFUND_FLOWS, emptyFrozenItemState } from './frozen_item_store.js';
 import { updateFrozenItems } from './frozen_items.js';
 import { L2_TOKEN, PORTAL, entry, manifestOf } from './test_helpers.js';
 
@@ -21,7 +21,8 @@ const L1_START = 100n;
 const FROZEN_TIP = 50;
 const L1_TO_L2_NEXT = 10n;
 const EXECUTOR_ABI = parseAbi(['function execute(address target, bytes data)']);
-const REFUNDS = { frozenNotes: 3, frozenDeposit: 1, unprocessedDeposit: 1 };
+const REFUNDS = Object.fromEntries(REFUND_FLOWS.map((flow, index) => [flow, [3, 1, 1][index]]));
+const PORTAL_2 = '0x0000000000000000000000000000000000000201';
 
 describe('updateFrozenItems', () => {
   it('opens no row for a portal that is not frozen', async () => {
@@ -46,6 +47,37 @@ describe('updateFrozenItems', () => {
     expect(store.state.portals[PORTAL]).toMatchObject({ l1Cursor: FINALIZED.toString(), frozenTipBlock: FROZEN_TIP });
   });
 
+  it('counts a repeated entry of one tx once', async () => {
+    const logs = await teeLogs();
+    const repeated = logs.map(log => ({ ...log, logIndexWithinTx: 1, txIndexWithinBlock: 0 }) as LogResult);
+
+    const { value } = await run({ store: memoryStore(), node: fakeNode([...logs, ...repeated]), client: fakeClient() });
+
+    expect(value).toMatchObject([{ frozenItems: 2 + 2 - 1 }]);
+  });
+
+  it('counts a frozen notes refund as one item when its L1 tx has no refundFrozenNotes call', async () => {
+    const { value } = await run({ store: memoryStore(), node: fakeNode([]), client: fakeClient({ inputs: {} }) });
+
+    expect(value).toMatchObject([{ refunded: { ...REFUNDS, [REFUND_FLOWS[0]]: 1 } }]);
+  });
+
+  it('scans each portal into its own row', async () => {
+    const nodes = new Map([
+      ['v1', fakeNode(await teeLogs())],
+      ['v2', fakeNode([])],
+    ]);
+    const entries = [entry(), entry({ portal: PORTAL_2, label: 'v2' })];
+
+    const { value, failures } = await run({ store: memoryStore(), client: fakeClient(), nodes, entries });
+
+    expect(failures).toEqual([]);
+    expect(value).toMatchObject([
+      { label: 'v1', portal: PORTAL, frozenItems: 2 + 2 - 1 },
+      { label: 'v2', portal: PORTAL_2, frozenItems: 2 },
+    ]);
+  });
+
   it('resumes both scans from the saved cursors after the scan deadline', async () => {
     const store = memoryStore();
     const node = fakeNode([...(await teeLogs()), ...(await fillerLogs(25))]);
@@ -61,7 +93,7 @@ describe('updateFrozenItems', () => {
     expect(second.value).toEqual([
       { label: 'v1', portal: PORTAL, frozenItems: 2 + 25 + 2 - 1, unprocessedDeposits: 1, refunded: REFUNDS },
     ]);
-    expect(node.queries.map(query => query.toBlock)).toEqual([FROZEN_TIP + 1, FROZEN_TIP + 1, FROZEN_TIP + 1]);
+    expect(node.queries.map(query => query.tags.length)).toEqual([2, 1]);
   });
 });
 
@@ -79,10 +111,12 @@ function run(args: {
   store: FrozenItemStore;
   client: PublicClient;
   node?: ObserverNode;
+  nodes?: Map<string, ObserverNode>;
+  entries?: Record<string, unknown>[];
   deadline?: { expired: boolean; stopScan: boolean };
 }) {
-  const nodes = new Map([['v1', args.node ?? ({} as ObserverNode)]]);
-  return updateFrozenItems({ ...args, manifest: manifestOf([entry()]), nodes });
+  const nodes = args.nodes ?? new Map([['v1', args.node ?? ({} as ObserverNode)]]);
+  return updateFrozenItems({ ...args, manifest: manifestOf(args.entries ?? [entry()]), nodes });
 }
 
 async function teeLogs(): Promise<LogResult[]> {
@@ -91,13 +125,10 @@ async function teeLogs(): Promise<LogResult[]> {
   const noteHashes = await Promise.all(
     siloed.map(async (note, index) => computeUniqueNoteHash(await computeNoteHashNonce(nullifiers[0], index), note)),
   );
-  const effects = { noteHashes, nullifiers };
+  const effects = { block: 10, noteHashes, nullifiers };
   return [
-    logOf(await teeTag(TEE_NOTES_DA_TAG), [...siloed, new Fr(13n)], { block: 10, ...effects }),
-    logOf(await teeTag(TEE_REQUIRED_NULLIFIERS_DA_TAG), [nullifiers[0], nullifiers[1], new Fr(999n)], {
-      block: 10,
-      ...effects,
-    }),
+    logOf(await teeTag(TEE_NOTES_DA_TAG), [...siloed, siloed[0], new Fr(13n)], effects),
+    logOf(await teeTag(TEE_REQUIRED_NULLIFIERS_DA_TAG), [nullifiers[0], nullifiers[1], nullifiers[1]], effects),
   ];
 }
 
@@ -121,7 +152,7 @@ function logOf(tag: Fr, payload: Fr[], tx: { block: number; noteHashes: Fr[]; nu
   return {
     logData: [tag, ...payload],
     blockNumber: tx.block,
-    txHash: TxHash.random(),
+    txHash: new TxHash(new Fr(tx.block)),
     txIndexWithinBlock: 0,
     logIndexWithinTx: 0,
     noteHashes: tx.noteHashes,
@@ -131,10 +162,9 @@ function logOf(tag: Fr, payload: Fr[], tx: { block: number; noteHashes: Fr[]; nu
 
 function fakeNode(logs: LogResult[]) {
   const queries: PrivateLogsQuery[] = [];
-  const after = (entry: LogResult, cursor?: LogCursor) =>
-    cursor === undefined ||
-    entry.blockNumber > cursor.blockNumber ||
-    (entry.blockNumber === cursor.blockNumber && entry.logIndexWithinTx > cursor.logIndexWithinTx);
+  const key = (at: Pick<LogCursor, 'blockNumber' | 'txIndexWithinBlock' | 'logIndexWithinTx'>) =>
+    (at.blockNumber * 1_000 + at.txIndexWithinBlock) * 1_000 + at.logIndexWithinTx;
+  const after = (entry: LogResult, cursor?: LogCursor) => cursor === undefined || key(entry) > key(cursor);
   const node = {
     queries,
     getCheckpoint: () => Promise.resolve({ startBlock: FROZEN_TIP - 1, blockCount: 2 }),
@@ -195,8 +225,10 @@ function wrappedRefund(nullifiers: Hex[]): Hex {
   return encodeFunctionData({ abi: EXECUTOR_ABI, functionName: 'execute', args: [PORTAL, refund] });
 }
 
-function fakeClient(options: { frozen?: boolean; logs?: ReturnType<typeof portalLogs>['logs'] } = {}): PublicClient {
-  const { logs, inputs } = { ...portalLogs(), ...(options.logs === undefined ? {} : { logs: options.logs }) };
+function fakeClient(
+  options: { frozen?: boolean; logs?: ReturnType<typeof portalLogs>['logs']; inputs?: Record<Hex, Hex> } = {},
+): PublicClient {
+  const { logs, inputs } = { ...portalLogs(), ...options };
   return {
     getBlock: () => Promise.resolve({ number: FINALIZED }),
     readContract: ({ functionName }: { functionName: string }) =>

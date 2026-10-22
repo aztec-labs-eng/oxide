@@ -1,4 +1,5 @@
 import { BlockNumber, CheckpointNumber } from '@aztec-labs/foundation/branded-types';
+import type { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { createLogger } from '@aztec-labs/foundation/log';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { computeNoteHashNonce, computeUniqueNoteHash } from '@aztec-labs/stdlib/hash';
@@ -15,7 +16,6 @@ import {
   type Hex,
   type PublicClient,
   decodeFunctionData,
-  parseAbiItem,
   toFunctionSelector,
 } from 'viem';
 
@@ -30,18 +30,9 @@ import {
   type RefundFlow,
   type TagScan,
 } from './frozen_item_store.js';
+import { DEPOSIT_EVENT, MAX_BLOCKS_PER_RUN, WITHDRAWAL_OR_REFUND_EVENT } from './l1_events.js';
 
 const log = createLogger('oxide:l1-observer:frozen-items');
-
-const L1_BLOCKS_PER_QUERY = 10_000n;
-
-const DEPOSIT_EVENT = parseAbiItem(
-  'event Deposit(bytes32 indexed recipientCommitment, uint256 amount, bytes32 key, uint256 index)',
-);
-
-const WITHDRAWAL_OR_REFUND_EVENT = parseAbiItem(
-  'event WithdrawalOrRefund(uint8 indexed flow, bytes32 indexed nullifier, address indexed executor, uint256 executionAmount)',
-);
 
 const REFUND_NOTES_ABI = OxidePortalAbi.filter(
   (item): item is Extract<(typeof OxidePortalAbi)[number], { name: 'refundFrozenNotes' }> =>
@@ -68,7 +59,12 @@ interface PortalScan {
 
 type PortalLog = Awaited<ReturnType<typeof readPortalLogs>>[number];
 
-type Item = { key: 'processed' | 'unprocessed'; count: number } | { key: RefundFlow; count: number };
+type Item = { key: 'processed' | 'unprocessed' | RefundFlow; count: number };
+
+const TAG_SCANS = [
+  { daTag: TEE_NOTES_DA_TAG, key: 'teeNotes', matched: teeNotesOf },
+  { daTag: TEE_REQUIRED_NULLIFIERS_DA_TAG, key: 'requiredNullifiers', matched: requiredNullifiersOf },
+] as const;
 
 export async function updateFrozenItems(args: {
   client: PublicClient;
@@ -79,15 +75,15 @@ export async function updateFrozenItems(args: {
 }): Promise<CheckResult<FrozenItemStats[]>> {
   const [state, finalized] = await Promise.all([args.store.load(), readFinalizedBlock(args.client)]);
   const failures: LabelFailure[] = [];
-  for (const deployment of args.manifest.deployments) {
+  const scans = args.manifest.deployments.flatMap(deployment => {
     const node = args.nodes.get(deployment.label);
-    if (node === undefined) {
-      continue;
-    }
-    await updatePortal(state, { client: args.client, node, deployment, finalized, deadline: args.deadline }).catch(
-      error => failures.push(labelFailure(deployment.label, error)),
-    );
-  }
+    return node ? [{ client: args.client, node, deployment, finalized, deadline: args.deadline }] : [];
+  });
+  await Promise.all(
+    scans.map(scan =>
+      updatePortal(state, scan).catch(error => failures.push(labelFailure(scan.deployment.label, error))),
+    ),
+  );
   if (args.deadline?.expired) {
     throw new Error('check deadline passed before save');
   }
@@ -101,13 +97,7 @@ async function updatePortal(state: FrozenItemState, scan: PortalScan): Promise<v
     return;
   }
   state.portals[scan.deployment.portal] = row;
-  const toBlock = row.frozenTipBlock + 1;
-  await scanTag(scan, row.teeNotes, { daTag: TEE_NOTES_DA_TAG, toBlock, count: countTeeNotes });
-  await scanTag(scan, row.requiredNullifiers, {
-    daTag: TEE_REQUIRED_NULLIFIERS_DA_TAG,
-    toBlock,
-    count: entry => Promise.resolve(countRequiredNullifiers(entry)),
-  });
+  await scanTags(scan, row);
   await scanL1(scan, row);
 }
 
@@ -124,7 +114,6 @@ async function openRow(scan: PortalScan): Promise<FrozenPortalRow | undefined> {
   const [tip, constants] = await Promise.all([readFrozenTip(node, checkpoint), node.getL1Constants()]);
   log.info(`portal ${deployment.portal} of ${deployment.label} is frozen; the frozen item scan starts`);
   return {
-    label: deployment.label,
     frozenTipBlock: tip.blockNumber,
     l1ToL2Next: tip.l1ToL2Next.toString(),
     depositsUntil: finalized.toString(),
@@ -150,43 +139,55 @@ async function readFrozenTip(node: ObserverNode, checkpoint: bigint) {
   return { blockNumber, l1ToL2Next: BigInt(block.header.state.l1ToL2MessageTree.nextAvailableLeafIndex) };
 }
 
-async function scanTag(
-  scan: PortalScan,
-  tagScan: TagScan,
-  query: { daTag: bigint; toBlock: number; count: (entry: LogResult) => Promise<number> },
-): Promise<void> {
-  const tag = new SiloedTag(
-    await computeSiloedDaTag(AztecAddress.fromStringUnsafe(scan.deployment.l2Token), query.daTag),
+async function scanTags(scan: PortalScan, row: FrozenPortalRow): Promise<void> {
+  const l2Token = AztecAddress.fromStringUnsafe(scan.deployment.l2Token);
+  const tags = await Promise.all(
+    TAG_SCANS.map(async ({ daTag, key, matched }) => ({
+      tagScan: row[key],
+      matched,
+      tag: new SiloedTag(await computeSiloedDaTag(l2Token, daTag)),
+    })),
   );
-  while (!tagScan.done && !scan.deadline?.stopScan) {
-    const afterLog = LogCursor.parseOptional(tagScan.after ?? '');
-    const [page] = await scan.node.getPrivateLogsByTags({
-      tags: [{ tag, afterLog }],
-      toBlock: BlockNumber(query.toBlock),
+  let open = tags.filter(t => !t.tagScan.done);
+  while (open.length > 0 && !scan.deadline?.stopScan) {
+    const pages = await scan.node.getPrivateLogsByTags({
+      tags: open.map(({ tag, tagScan }) => ({ tag, afterLog: LogCursor.parseOptional(tagScan.after ?? '') })),
+      toBlock: BlockNumber(row.frozenTipBlock + 1),
       includeEffects: true,
     });
-    const counts = await Promise.all(page.map(query.count));
-    tagScan.count += counts.reduce((total, count) => total + count, 0);
-    tagScan.after = page.length > 0 ? LogCursor.fromLog(page[page.length - 1]).toString() : tagScan.after;
-    tagScan.done = page.length < MAX_LOGS_PER_TAG;
+    await Promise.all(open.map((t, index) => addPage(t.tagScan, pages[index], t.matched)));
+    open = open.filter(t => !t.tagScan.done);
   }
 }
 
-export async function countTeeNotes(entry: LogResult): Promise<number> {
-  const { noteHashes, nullifiers } = effectsOf(entry);
-  const nonces = await Promise.all(noteHashes.map((_, index) => computeNoteHashNonce(nullifiers[0], index)));
-  const inEffects = await Promise.all(
-    payloadOf(entry).map(async teeNote => {
-      const unique = await Promise.all(nonces.map(nonce => computeUniqueNoteHash(nonce, teeNote)));
-      return unique.some((hash, index) => hash.equals(noteHashes[index]));
-    }),
-  );
-  return inEffects.filter(Boolean).length;
+async function addPage(tagScan: TagScan, page: LogResult[], matched: (entry: LogResult) => Fr[] | Promise<Fr[]>) {
+  const values = await Promise.all(page.map(async entry => await matched(entry)));
+  page.forEach((entry, index) => {
+    const hash = entry.txHash.toString();
+    const seen = tagScan.tx?.hash === hash ? tagScan.tx.values : [];
+    const fresh = [...new Set(values[index].map(String))].filter(value => !seen.includes(value));
+    tagScan.count += fresh.length;
+    tagScan.tx = { hash, values: [...seen, ...fresh] };
+  });
+  tagScan.after = page.length > 0 ? LogCursor.fromLog(page[page.length - 1]).toString() : tagScan.after;
+  tagScan.done = page.length < MAX_LOGS_PER_TAG;
 }
 
-export function countRequiredNullifiers(entry: LogResult): number {
+async function teeNotesOf(entry: LogResult): Promise<Fr[]> {
+  const { noteHashes, nullifiers } = effectsOf(entry);
+  const nonces = await Promise.all(noteHashes.map((_, index) => computeNoteHashNonce(nullifiers[0], index)));
+  const matches = await Promise.all(
+    payloadOf(entry).map(async teeNote => {
+      const unique = await Promise.all(nonces.map(nonce => computeUniqueNoteHash(nonce, teeNote)));
+      return noteHashes.filter((hash, index) => hash.equals(unique[index]));
+    }),
+  );
+  return matches.flat();
+}
+
+function requiredNullifiersOf(entry: LogResult): Fr[] {
   const nullifiers = effectsOf(entry).nullifiers.slice(1);
-  return payloadOf(entry).filter(required => nullifiers.some(nullifier => nullifier.equals(required))).length;
+  return payloadOf(entry).filter(required => nullifiers.some(nullifier => nullifier.equals(required)));
 }
 
 function effectsOf(entry: LogResult) {
@@ -204,7 +205,7 @@ function payloadOf(entry: LogResult) {
 async function scanL1(scan: PortalScan, row: FrozenPortalRow): Promise<void> {
   while (BigInt(row.l1Cursor) < scan.finalized && !scan.deadline?.stopScan) {
     const fromBlock = BigInt(row.l1Cursor) + 1n;
-    const end = fromBlock + L1_BLOCKS_PER_QUERY - 1n;
+    const end = fromBlock + MAX_BLOCKS_PER_RUN - 1n;
     const toBlock = end < scan.finalized ? end : scan.finalized;
     const logs = await readPortalLogs(scan, { fromBlock, toBlock });
     const items = await Promise.all(logs.map(entry => itemOf(scan.client, entry, BigInt(row.l1ToL2Next))));
@@ -236,7 +237,7 @@ async function itemOf(client: PublicClient, entry: PortalLog, l1ToL2Next: bigint
   if (flow === undefined) {
     return undefined;
   }
-  return { key: flow, count: flow === 'frozenNotes' ? await refundedNotes(client, entry) : 1 };
+  return { key: flow, count: flow === 'frozen_notes_refund' ? await refundedNotes(client, entry) : 1 };
 }
 
 async function refundedNotes(client: PublicClient, entry: { transactionHash: Hex; args: { nullifier: Hex } }) {
