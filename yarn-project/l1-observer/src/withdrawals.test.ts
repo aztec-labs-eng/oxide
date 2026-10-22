@@ -16,7 +16,7 @@ import type { Address, Hex, PublicClient } from 'viem';
 
 import type { ObserverNode } from './aztec_node.js';
 import { L2_TOKEN, PORTAL, blockData, entry, manifestOf } from './test_helpers.js';
-import { readUnclaimedWithdrawals } from './withdrawals.js';
+import { type UnclaimedWithdrawals, countUnmatched, readUnclaimedWithdrawals } from './withdrawals.js';
 
 const NOW = 1_700_000_000;
 const PROVEN_TIP = 100;
@@ -27,6 +27,80 @@ const L1_HEAD = 10_000n;
 const PROOF_WINDOW_L1_BLOCKS = 384n;
 const l2Token = AztecAddress.fromStringUnsafe(L2_TOKEN);
 const NONE = { count: 0, oldestAgeSeconds: 0 };
+const OTHER_PORTAL = '0x0000000000000000000000000000000000000201' as Address;
+
+describe('countUnmatched', () => {
+  it('counts the claimed withdrawals of a label that have no initiation and defers those of a failed label', () => {
+    const initiated = { initiated: new Set(['0xaa']) } as UnclaimedWithdrawals;
+    const claimed = [
+      { portal: PORTAL, id: '0xAA' as Hex },
+      { portal: PORTAL, id: '0xbb' as Hex },
+      { portal: OTHER_PORTAL, id: '0xcc' as Hex },
+    ];
+
+    const result = countUnmatched(manifestOf([entry(), entry({ portal: OTHER_PORTAL, label: 'v2' })]), claimed, {
+      nodes: { connected: new Set(['v1', 'v2']), failed: new Set() },
+      withdrawals: new Map([['v1', initiated]]),
+    });
+
+    expect(result).toEqual({ counts: new Map([['v1', 1]]), deferred: [claimed[2]] });
+  });
+
+  it('skips the claimed withdrawals of a label that has no Aztec node URL parameter', () => {
+    const initiated = { initiated: new Set(['0xaa']) } as UnclaimedWithdrawals;
+    const claimed = [
+      { portal: PORTAL, id: '0xbb' as Hex },
+      { portal: OTHER_PORTAL, id: '0xcc' as Hex },
+    ];
+
+    const result = countUnmatched(manifestOf([entry(), entry({ portal: OTHER_PORTAL, label: 'v2' })]), claimed, {
+      nodes: { connected: new Set(['v1']), failed: new Set() },
+      withdrawals: new Map([['v1', initiated]]),
+    });
+
+    expect(result).toEqual({ counts: new Map([['v1', 1]]), deferred: [] });
+  });
+
+  it('defers the claimed withdrawals of a label whose Aztec node failed', () => {
+    const initiated = { initiated: new Set(['0xaa']) } as UnclaimedWithdrawals;
+    const claimed = [
+      { portal: PORTAL, id: '0xbb' as Hex },
+      { portal: OTHER_PORTAL, id: '0xcc' as Hex },
+    ];
+
+    const result = countUnmatched(manifestOf([entry(), entry({ portal: OTHER_PORTAL, label: 'v2' })]), claimed, {
+      nodes: { connected: new Set(['v1']), failed: new Set(['v2']) },
+      withdrawals: new Map([['v1', initiated]]),
+    });
+
+    expect(result).toEqual({ counts: new Map([['v1', 1]]), deferred: [claimed[1]] });
+  });
+
+  it('defers every claimed withdrawal when the whole nodes check fails', () => {
+    const claimed = [
+      { portal: PORTAL, id: '0xbb' as Hex },
+      { portal: OTHER_PORTAL, id: '0xcc' as Hex },
+    ];
+
+    const result = countUnmatched(manifestOf([entry(), entry({ portal: OTHER_PORTAL, label: 'v2' })]), claimed, {
+      nodes: { failed: new Set() },
+      withdrawals: new Map(),
+    });
+
+    expect(result).toEqual({ counts: new Map(), deferred: claimed });
+  });
+
+  it('defers no claim when every claimed withdrawal has a label result', () => {
+    const initiated = { initiated: new Set(['0xaa']) } as UnclaimedWithdrawals;
+
+    const result = countUnmatched(manifestOf([entry()]), [{ portal: PORTAL, id: '0xaa' as Hex }], {
+      nodes: { connected: new Set(['v1']), failed: new Set() },
+      withdrawals: new Map([['v1', initiated]]),
+    });
+
+    expect(result).toEqual({ counts: new Map([['v1', 0]]), deferred: [] });
+  });
+});
 
 describe('readUnclaimedWithdrawals', () => {
   it('counts the proven burns that are unspent on the portal and older than the threshold', async () => {
@@ -42,6 +116,7 @@ describe('readUnclaimedWithdrawals', () => {
     expect(result.get('v1')!.unclaimed).toEqual({ count: 2, volume: 24n, oldestAgeSeconds: 12_000 });
     expect(node.queries).toEqual([{ fromBlock: 1, toBlock: CHECKPOINTED_TIP + 1, tag: await tagOf(l2Token) }]);
     expect(client.spentReads).toEqual([4]);
+    expect(result.get('v1')!.initiated.size).toBe(4);
   });
 
   it('counts a burn above the proven tip as unproven, from its block timestamp', async () => {
@@ -54,7 +129,7 @@ describe('readUnclaimedWithdrawals', () => {
 
     const { value: result } = await read({ node, client });
 
-    expect(result.get('v1')).toEqual({
+    expect(result.get('v1')).toMatchObject({
       unclaimed: { ...NONE, volume: 0n },
       claimableUnclaimed: NONE,
       unproven: { count: 3, oldestAgeSeconds: 3_000 },
@@ -95,7 +170,7 @@ describe('readUnclaimedWithdrawals', () => {
 
     const { value: result, failures } = await read({ node, client });
 
-    expect(result.get('v1')).toEqual({
+    expect(result.get('v1')).toMatchObject({
       unclaimed: { count: 1, volume: 5n, oldestAgeSeconds: 20_000 },
       claimableUnclaimed: undefined,
       unproven: { count: 1, oldestAgeSeconds: 3_000 },
@@ -129,7 +204,11 @@ describe('readUnclaimedWithdrawals', () => {
 
     const { value: result, failures } = await read({ node: fakeNode([proven.log]), client });
 
-    expect(result.get('v1')).toEqual({ unclaimed: { ...NONE, volume: 0n }, claimableUnclaimed: NONE, unproven: NONE });
+    expect(result.get('v1')).toMatchObject({
+      unclaimed: { ...NONE, volume: 0n },
+      claimableUnclaimed: NONE,
+      unproven: NONE,
+    });
     expect(client.logQueries).toEqual([]);
     expect(failures).toEqual([]);
   });
@@ -165,7 +244,11 @@ describe('readUnclaimedWithdrawals', () => {
 
     const { value: result } = await read({ node, client: fakeClient({ spent: [], frozenAtCheckpoint: 7 }) });
 
-    expect(result.get('v1')).toEqual({ unclaimed: { ...NONE, volume: 0n }, claimableUnclaimed: NONE, unproven: NONE });
+    expect(result.get('v1')).toMatchObject({
+      unclaimed: { ...NONE, volume: 0n },
+      claimableUnclaimed: NONE,
+      unproven: NONE,
+    });
     expect(node.queries).toEqual([{ fromBlock: 1, toBlock: 61, tag: await tagOf(l2Token) }]);
   });
 

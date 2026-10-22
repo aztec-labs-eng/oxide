@@ -5,6 +5,7 @@ locals {
   l1_observer_balance_dimensions = "\"deployment.environment.name\", \"oxide.l1_observer.token_symbol\", \"service.name\""
   l1_observer_label_dimensions   = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"service.name\""
   l1_observer_label_token_dims   = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.token_symbol\", \"service.name\""
+  l1_observer_escrow_dimensions  = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.portal_address\", \"oxide.l1_observer.token_symbol\", \"service.name\""
   l1_observer_filter             = "\"service.name\"=\"oxide-l1-observer\" \"deployment.environment.name\"=\"${var.deployment_env_name}\""
 
   l1_observer_search = {
@@ -38,6 +39,8 @@ locals {
     claimable_oldest   = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.withdrawal.claimable_unclaimed_oldest_age\" ${local.l1_observer_filter}', 'Maximum', 300)"
     unproven           = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.withdrawal.unproven\" ${local.l1_observer_filter}', 'Maximum', 300)"
     unproven_oldest    = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.withdrawal.unproven_oldest_age\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    unmatched          = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.withdrawal.unmatched\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    escrow_unexplained = "SEARCH('{Oxide,${local.l1_observer_escrow_dimensions}} MetricName=\"oxide.l1_observer.portal.escrow_unexplained\" ${local.l1_observer_filter}', 'Minimum', 300)"
     sweeps_open        = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.open\" ${local.l1_observer_filter}', 'Maximum', 300)"
     sweeps_unswept     = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.unswept\" ${local.l1_observer_filter}', 'Maximum', 300)"
     sweeps_dust        = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.dust\" ${local.l1_observer_filter}', 'Maximum', 300)"
@@ -87,8 +90,9 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
           sparkline = true
           metrics = [
             [{ expression = local.l1_observer_search.portal_total, id = "total", label = "All portals ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
+            [{ expression = local.l1_observer_search.escrow_unexplained, id = "escrow_unexplained", label = "Unexplained escrow change ($${PROP('Dim.oxide.l1_observer.deployment_label')}, $${PROP('Dim.oxide.l1_observer.portal_address')}, $${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
           ]
-          yAxis = { left = { min = 0, showUnits = false } }
+          yAxis = { left = { showUnits = false } }
         }
       },
       {
@@ -286,6 +290,7 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
             [{ expression = local.l1_observer_search.claimable_oldest, id = "claimable_oldest", label = "Oldest claimable, s since proof ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
             [{ expression = local.l1_observer_search.unproven, id = "unproven", label = "Unproven ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
             [{ expression = local.l1_observer_search.unproven_oldest, id = "unproven_oldest", label = "Oldest unproven, s ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
+            [{ expression = local.l1_observer_search.unmatched, id = "unmatched", label = "Paid with no L2 burn ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
           ]
           yAxis = { left = { min = 0, showUnits = false } }
         }

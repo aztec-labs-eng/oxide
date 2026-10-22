@@ -1,8 +1,17 @@
+import type { SSMClient } from '@aws-sdk/client-ssm';
 import { describe, expect, it } from '@jest/globals';
-import type { Address, PublicClient } from 'viem';
+import { type Address, ContractFunctionZeroDataError, type PublicClient } from 'viem';
 
+import type { ObserverNode } from './aztec_node.js';
 import type { DeploymentManifest } from './deployment_manifest.js';
-import { type EventStateStore, type L1EventStats, parseEventState, updateEventStats } from './l1_events.js';
+import { type L2Checks, publishAndSaveEvents } from './handler.js';
+import {
+  type EventStateStore,
+  type L1EventStats,
+  SsmEventStateStore,
+  parseEventState,
+  updateEventStats,
+} from './l1_events.js';
 import { NAME_REGISTRY, PORTAL, TOKEN, ZERO_ADDRESS, entry, manifestOf, portalTokensOf } from './test_helpers.js';
 
 const NAME_REGISTRY_B = '0x0000000000000000000000000000000000000011' as Address;
@@ -28,10 +37,11 @@ describe('updateEventStats', () => {
     expect(result).toMatchObject({
       lastFinalizedBlock: 100n,
       registrationControllers: [CONTROLLER_A, CONTROLLER_B],
+      scanned: 'finalized',
     });
     expect(client.controllerReads).toEqual([NAME_REGISTRY, NAME_REGISTRY_B]);
     expect(client.logRequests).toEqual([]);
-    expect(store.saved).toHaveLength(1);
+    expect(store.saved).toEqual([]);
   });
 
   it('starts with no controller when the registry has none', async () => {
@@ -53,8 +63,8 @@ describe('updateEventStats', () => {
       events: {
         Deposit: [{ args: { amount: 10n } }, { args: { amount: 20n } }],
         WithdrawalOrRefund: [
-          { args: { flow: 0, executionAmount: 5n } },
-          { args: { flow: 0, executionAmount: 6n } },
+          { args: { flow: 0, nullifier: '0x05', executionAmount: 5n } },
+          { args: { flow: 0, nullifier: '0x06', executionAmount: 6n } },
           { args: { flow: 2, executionAmount: 7n } },
         ],
         TipReleased: [{ args: { amount: 2n } }],
@@ -84,6 +94,14 @@ describe('updateEventStats', () => {
       tipReleasedVolume: 2n,
       registrationControllers: [CONTROLLER_A, CONTROLLER_B],
       tokenVolumes: {},
+      escrowBalances: { [PORTAL]: 0n, [PORTAL_B]: 0n },
+      escrowUnexplained: [],
+      claimedWithdrawals: [
+        { portal: PORTAL, id: '0x05' },
+        { portal: PORTAL, id: '0x06' },
+      ],
+      deferredClaims: [],
+      scanned: 'finalized',
     });
     expect(client.logRequests).toEqual([
       {
@@ -97,6 +115,7 @@ describe('updateEventStats', () => {
       { address: [PORTAL, PORTAL_B], eventName: 'TipReleased', fromBlock: 101n, toBlock: 105n },
       { address: [CONTROLLER_A, CONTROLLER_B], eventName: 'TermsApplied', fromBlock: 101n, toBlock: 105n },
     ]);
+    expect(store.saved).toEqual([]);
   });
 
   it('ignores the zero address in a controller update', async () => {
@@ -187,18 +206,151 @@ describe('updateEventStats', () => {
 
     expect(result.lastFinalizedBlock).toBe(2_100n);
     expect(client.logRequests.every(request => request.toBlock === 2_100n)).toBe(true);
+    expect(result.scanned).toBe('capped');
   });
 
-  it('does not advance the cursor when a log query fails', async () => {
+  it('fails when a log query fails', async () => {
     const client = new FakeEventClient({ finalizedBlock: 105n, errorEvent: 'Deposit' });
-    const initial = { ...emptyState(), lastFinalizedBlock: 100n, registrationControllers: [CONTROLLER_A] };
-    const store = new FakeEventStore(initial);
+    const store = new FakeEventStore({
+      ...emptyState(),
+      lastFinalizedBlock: 100n,
+      registrationControllers: [CONTROLLER_A],
+    });
 
     await expect(
       updateEventStats({ client: client as unknown as PublicClient, manifest: singleEntryManifest(), store }),
     ).rejects.toThrow('log query failed');
-    expect(store.saved).toEqual([]);
-    expect(store.state).toEqual(initial);
+  });
+
+  it('does not reconcile the escrow in a catch-up window that ends before the finalized block', async () => {
+    const client = new FakeEventClient({
+      finalizedBlock: 5_000n,
+      balances: { [PORTAL]: 60n },
+      fpc: { [PORTAL]: new Error('no archive state') },
+    });
+    const store = new FakeEventStore({
+      ...emptyState(),
+      lastFinalizedBlock: 100n,
+      escrowBalances: { [PORTAL]: 100n },
+    });
+
+    const result = await updateEventStats({
+      client: client as unknown as PublicClient,
+      manifest: singleEntryManifest(),
+      store,
+    });
+
+    expect(result).toMatchObject({ lastFinalizedBlock: 2_100n, escrowBalances: {}, escrowUnexplained: [] });
+    expect(client.balanceReads).toEqual([]);
+  });
+
+  it('reconciles a balanced escrow window to zero', async () => {
+    const client = new FakeEventClient({
+      finalizedBlock: 105n,
+      balances: { [PORTAL]: 108n },
+      eventsByAddress: {
+        [PORTAL]: {
+          Deposit: [{ args: { amount: 20n } }],
+          WithdrawalOrRefund: [{ args: { flow: 0, executionAmount: 9n } }],
+          TipReleased: [{ args: { amount: 3n } }],
+        },
+      },
+    });
+    const store = new FakeEventStore({ ...emptyState(), lastFinalizedBlock: 100n, escrowBalances: { [PORTAL]: 100n } });
+
+    const result = await updateEventStats({
+      client: client as unknown as PublicClient,
+      manifest: singleEntryManifest(),
+      store,
+    });
+
+    expect(result.escrowUnexplained).toEqual([{ portal: PORTAL, label: 'v1', token: TOKEN, amount: 0n }]);
+    expect(result.escrowBalances).toEqual({ [PORTAL]: 108n });
+    expect(client.balanceReads).toEqual([{ portal: PORTAL, blockNumber: 105n }]);
+  });
+
+  it('counts the FPC funding cuts of a portal that has an FPC funder', async () => {
+    const funder = '0x00000000000000000000000000000000000000f1' as Address;
+    const client = new FakeEventClient({
+      finalizedBlock: 105n,
+      balances: { [PORTAL]: 112n },
+      fpc: { [PORTAL]: { FPC_FUNDER: funder, FPC_FUNDING_CUT: 1n } },
+      eventsByAddress: {
+        [PORTAL]: {
+          Deposit: [{ args: { amount: 20n } }],
+          WithdrawalOrRefund: [{ args: { flow: 0, nullifier: '0x01', executionAmount: 7n } }],
+        },
+        [TOKEN]: { Transfer: [{ args: { from: PORTAL, value: 1n } }, { args: { from: PORTAL, value: 1n } }] },
+      },
+    });
+    const store = new FakeEventStore({ ...emptyState(), lastFinalizedBlock: 100n, escrowBalances: { [PORTAL]: 100n } });
+
+    const result = await updateEventStats({
+      client: client as unknown as PublicClient,
+      manifest: singleEntryManifest(),
+      store,
+    });
+
+    expect(result.escrowUnexplained).toEqual([{ portal: PORTAL, label: 'v1', token: TOKEN, amount: 0n }]);
+    expect(result.claimedWithdrawals).toEqual([{ portal: PORTAL, id: '0x01' }]);
+  });
+
+  it('fails when the FPC funder read of a portal fails without a revert', async () => {
+    const outage = new Error('rpc down');
+    const client = new FakeEventClient({ finalizedBlock: 105n, fpc: { [PORTAL]: outage } });
+    const store = new FakeEventStore({ ...emptyState(), lastFinalizedBlock: 100n, escrowBalances: { [PORTAL]: 100n } });
+
+    await expect(
+      updateEventStats({ client: client as unknown as PublicClient, manifest: singleEntryManifest(), store }),
+    ).rejects.toBe(outage);
+  });
+
+  it('reports an escrow drop that no event explains', async () => {
+    const client = new FakeEventClient({
+      finalizedBlock: 105n,
+      balances: { [PORTAL]: 60n },
+      eventsByAddress: { [PORTAL]: { WithdrawalOrRefund: [{ args: { flow: 2, executionAmount: 10n } }] } },
+    });
+    const store = new FakeEventStore({ ...emptyState(), lastFinalizedBlock: 100n, escrowBalances: { [PORTAL]: 100n } });
+
+    const result = await updateEventStats({
+      client: client as unknown as PublicClient,
+      manifest: singleEntryManifest(),
+      store,
+    });
+
+    expect(result.escrowUnexplained).toEqual([{ portal: PORTAL, label: 'v1', token: TOKEN, amount: -30n }]);
+  });
+
+  it('reports the unexplained change of each portal without netting them', async () => {
+    const manifest = twoEntryManifest();
+    const client = new FakeEventClient({ finalizedBlock: 105n, balances: { [PORTAL]: 70n, [PORTAL_B]: 130n } });
+    const store = new FakeEventStore({
+      ...emptyState(),
+      lastFinalizedBlock: 100n,
+      escrowBalances: { [PORTAL]: 100n, [PORTAL_B]: 100n },
+    });
+
+    const result = await updateEventStats({ client: client as unknown as PublicClient, manifest, store });
+
+    expect(result.escrowUnexplained).toEqual([
+      { portal: PORTAL, label: 'v1', token: TOKEN, amount: -30n },
+      { portal: PORTAL_B, label: 'v2', token: TOKEN, amount: 30n },
+    ]);
+  });
+
+  it('keeps a first escrow balance without a reconciliation', async () => {
+    const client = new FakeEventClient({ finalizedBlock: 105n, balances: { [PORTAL]: 60n } });
+    const store = new FakeEventStore({ ...emptyState(), lastFinalizedBlock: 100n });
+
+    const result = await updateEventStats({
+      client: client as unknown as PublicClient,
+      manifest: singleEntryManifest(),
+      store,
+    });
+
+    expect(result.escrowUnexplained).toEqual([]);
+    expect(result.escrowBalances).toEqual({ [PORTAL]: 60n });
   });
 
   it('rejects a finalized block without a number', async () => {
@@ -248,6 +400,33 @@ describe('parseEventState', () => {
     });
   });
 
+  it('round-trips the escrow balances through SSM', async () => {
+    const sent: Array<{ input: { Value?: string } }> = [];
+    const ssm = { send: (command: { input: { Value?: string } }) => Promise.resolve(sent.push(command)) };
+    const store = new SsmEventStateStore('state', ssm as unknown as SSMClient);
+
+    await store.save({ ...emptyState(), escrowBalances: { [PORTAL]: 12n }, escrowUnexplained: [] });
+
+    expect(parseEventState(sent[0].input.Value!).escrowBalances).toEqual({ [PORTAL]: 12n });
+  });
+
+  it('round-trips the deferred claims through SSM', async () => {
+    const sent: Array<{ input: { Value?: string } }> = [];
+    const ssm = { send: (command: { input: { Value?: string } }) => Promise.resolve(sent.push(command)) };
+    const store = new SsmEventStateStore('state', ssm as unknown as SSMClient);
+    const deferredClaims = [{ portal: PORTAL, id: '0x0a' as const, attempts: 2 }];
+
+    await store.save({ ...emptyState(), deferredClaims });
+
+    expect(parseEventState(sent[0].input.Value!).deferredClaims).toEqual(deferredClaims);
+  });
+
+  it('rejects a malformed deferred claim', () => {
+    expect(() => parseEventState('{"schemaVersion":2,"tokenVolumes":{},"deferredClaims":[{"id":"0x0a"}]}')).toThrow(
+      'invalid L1 observer state deferredClaims',
+    );
+  });
+
   it('rejects an unsupported schema', () => {
     expect(() => parseEventState('{"schemaVersion":3}')).toThrow('unsupported L1 observer state schema');
   });
@@ -264,6 +443,60 @@ describe('parseEventState', () => {
     );
   });
 });
+
+describe('event scan with a failing withdrawal check', () => {
+  it('saves the counters and reconciles the escrow while the withdrawal check of a label keeps failing', async () => {
+    const store = new FakeEventStore({ ...emptyState(), lastFinalizedBlock: 100n, escrowBalances: { [PORTAL]: 100n } });
+    const published: Array<Pick<L1EventStats, 'withdrawalCount' | 'escrowUnexplained'>> = [];
+    const runs = [
+      { finalizedBlock: 3_000n, balance: 90n },
+      { finalizedBlock: 3_000n, balance: 60n },
+      { finalizedBlock: 3_005n, balance: 20n },
+    ];
+    for (const [index, { finalizedBlock, balance }] of runs.entries()) {
+      const nullifier = `0x0${index}`;
+      const client = new FakeEventClient({
+        finalizedBlock,
+        balances: { [PORTAL]: balance },
+        events: { WithdrawalOrRefund: [{ args: { flow: 0, nullifier, executionAmount: 10n } }] },
+      });
+      const events = await updateEventStats({
+        client: client as unknown as PublicClient,
+        manifest: singleEntryManifest(),
+        store,
+      });
+      await publishAndSaveEvents(
+        { manifest: singleEntryManifest(), events, l2: failedWithdrawalCheck(), store },
+        () => {
+          published.push({ withdrawalCount: events.withdrawalCount, escrowUnexplained: events.escrowUnexplained });
+          return Promise.resolve();
+        },
+      );
+    }
+
+    expect(published).toEqual([
+      { withdrawalCount: 1n, escrowUnexplained: [] },
+      { withdrawalCount: 2n, escrowUnexplained: [] },
+      { withdrawalCount: 3n, escrowUnexplained: [{ portal: PORTAL, label: 'v1', token: TOKEN, amount: -30n }] },
+    ]);
+    expect(store.state).toMatchObject({
+      lastFinalizedBlock: 3_005n,
+      escrowBalances: { [PORTAL]: 20n },
+      deferredClaims: [
+        { portal: PORTAL, id: '0x00', attempts: 3 },
+        { portal: PORTAL, id: '0x01', attempts: 2 },
+        { portal: PORTAL, id: '0x02', attempts: 1 },
+      ],
+    });
+  });
+});
+
+function failedWithdrawalCheck(): L2Checks {
+  return {
+    nodes: { name: 'nodes', value: new Map([['v1', {} as ObserverNode]]), failed: false },
+    withdrawals: { name: 'withdrawals', value: undefined, failed: true },
+  } as L2Checks;
+}
 
 class FakeEventStore implements EventStateStore {
   readonly saved: L1EventStats[] = [];
@@ -291,7 +524,12 @@ class FakeEventClient {
   private readonly finalizedBlock?: bigint;
 
   private readonly eventsByAddress: Record<string, Record<string, Array<{ args: Record<string, unknown> }>>>;
+  private readonly balances: Record<string, bigint>;
+  private readonly fpc: Record<string, { FPC_FUNDER: Address; FPC_FUNDING_CUT: bigint } | Error>;
+  readonly balanceReads: Array<{ portal: Address; blockNumber: bigint }> = [];
   constructor(options: {
+    balances?: Record<string, bigint>;
+    fpc?: Record<string, { FPC_FUNDER: Address; FPC_FUNDING_CUT: bigint } | Error>;
     finalizedBlock?: bigint;
     controllers?: Record<Address, Address>;
     errorEvent?: string;
@@ -303,13 +541,31 @@ class FakeEventClient {
     this.events = options.events ?? {};
     this.eventsByAddress = options.eventsByAddress ?? {};
     this.finalizedBlock = options.finalizedBlock;
+    this.balances = options.balances ?? {};
+    this.fpc = options.fpc ?? {};
   }
 
   getBlock(): Promise<{ number?: bigint }> {
     return Promise.resolve({ number: this.finalizedBlock });
   }
 
-  readContract(args: { address: Address; functionName: string }): Promise<Address> {
+  readContract(args: {
+    address: Address;
+    functionName: string;
+    args?: Address[];
+    blockNumber: bigint;
+  }): Promise<Address | bigint> {
+    if (args.functionName === 'balanceOf') {
+      this.balanceReads.push({ portal: args.args![0], blockNumber: args.blockNumber });
+      return Promise.resolve(this.balances[args.args![0]] ?? 0n);
+    }
+    if (args.functionName === 'FPC_FUNDER' || args.functionName === 'FPC_FUNDING_CUT') {
+      const fpc = this.fpc[args.address];
+      if (fpc === undefined || fpc instanceof Error) {
+        return Promise.reject(fpc ?? new ContractFunctionZeroDataError({ functionName: args.functionName }));
+      }
+      return Promise.resolve(fpc[args.functionName]);
+    }
     this.controllerReads.push(args.address);
     return Promise.resolve(this.controllers[args.address] ?? ZERO_ADDRESS);
   }
@@ -326,10 +582,11 @@ class FakeEventClient {
       return Promise.reject(new Error('log query failed'));
     }
     const addresses = Array.isArray(args.address) ? args.address : [args.address];
-    if (addresses.length === 1) {
-      return Promise.resolve(this.eventsByAddress[addresses[0]]?.[eventName] ?? this.events[eventName] ?? []);
-    }
-    return Promise.resolve(this.events[eventName] ?? []);
+    const byAddress = addresses.flatMap(address =>
+      (this.eventsByAddress[address]?.[eventName] ?? []).map(log => ({ address, ...log })),
+    );
+    const shared = (this.events[eventName] ?? []).map(log => ({ address: addresses[0], ...log }));
+    return Promise.resolve(byAddress.length > 0 ? byAddress : shared);
   }
 }
 
@@ -347,6 +604,11 @@ function emptyState(): L1EventStats {
     tipReleasedVolume: 0n,
     registrationControllers: [],
     tokenVolumes: {},
+    escrowBalances: {},
+    escrowUnexplained: [],
+    claimedWithdrawals: [],
+    deferredClaims: [],
+    scanned: 'none',
   };
 }
 
