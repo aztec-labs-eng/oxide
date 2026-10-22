@@ -233,11 +233,8 @@ test('a bridge factory plan for a deployed factory must reuse everything', t => 
     'contract:nitroValidator',
     'contract:teeRegistry',
     'contract:portalFactory',
-    'contract:frozenNotesRelations',
     'contract:frozenNotesVerifier',
-    'contract:frozenDepositRelations',
     'contract:frozenDepositVerifier',
-    'contract:unprocessedDepositRelations',
     'contract:unprocessedDepositVerifier',
   ];
   const resource = (id: string, action = 'reuse') => ({

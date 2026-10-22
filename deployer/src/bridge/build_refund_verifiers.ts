@@ -22,7 +22,7 @@ export function buildRefundVerifiers(args: string[]): void {
     if (process.env.NOIR_BUILD_CACHE_HIT !== 'true' || !existsSync(cachedCircuit))
       buildRun('aztec-nargo', ['compile'], project);
     copyFileSync(cachedCircuit, circuit);
-    buildRun('aztec-bb', ['write_vk', '-b', circuit, '-o', keyDirectory, '-t', 'evm-no-zk']);
+    buildRun('aztec-bb', ['write_vk', '-b', circuit, '-o', keyDirectory, '-t', 'evm']);
     buildRun('aztec-bb', [
       'write_solidity_verifier',
       '-k',
@@ -30,7 +30,8 @@ export function buildRefundVerifiers(args: string[]): void {
       '-o',
       verifier,
       '-t',
-      'evm-no-zk',
+      'evm',
+      '--optimized',
     ]);
     const checkedIn = path.join(root, 'l1-contracts/src/generated', `${verifierName}.sol`);
     requireValue(readFileSync(verifier).equals(readFileSync(checkedIn)), `${verifierName} differs from ${checkedIn}`);
