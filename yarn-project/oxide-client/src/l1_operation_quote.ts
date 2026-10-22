@@ -2,8 +2,13 @@ import { minBigint } from '@aztec-labs/foundation/bigint';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
-import { LegacyOperationExecutorAbi } from '@oxide/l1-contracts/legacy_operation_executor.js';
+import {
+  LegacyOperationExecutorAbi,
+  type OperationExecutorVersion,
+  readOperationExecutorVersion,
+} from '@oxide/l1-contracts/legacy_operation_executor.js';
 import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import { MAX_FEE_HEADROOM_PERCENT } from '@oxide/oxide-lib/relayer_break_even.js';
 
 import {
   type Address,
@@ -12,8 +17,6 @@ import {
   type PublicClient,
   type StateOverride,
   encodeFunctionData,
-  getAbiItem,
-  toFunctionSelector,
 } from 'viem';
 
 import { readUsdPerEth, weiToUSD } from './eth_usd_price_feed.js';
@@ -36,11 +39,7 @@ export const WEI_PER_ETH = 10n ** 18n;
 /** Explicit gas for eth_simulateV1; Sepolia RPCs reject an omitted gas limit under validation. */
 const MAX_SIMULATION_GAS = 15_000_000n;
 
-/**
- * Percentage by which the transaction's fee ceiling allows the latest base fee to increase before inclusion. One block
- * can raise the base fee by at most 12.5%, so 100% covers about six rising blocks.
- */
-export const MAX_FEE_HEADROOM_PERCENT = 100n;
+export { MAX_FEE_HEADROOM_PERCENT };
 
 /**
  * The ETH balance a simulation gives its sender. It covers any gas charge, and it stays far below `maxUint256` so ETH
@@ -54,29 +53,7 @@ export const SIMULATED_SENDER_BALANCE = 2n ** 128n;
  */
 export const LEGACY_OPERATION_EXECUTOR_ABI = LegacyOperationExecutorAbi;
 
-/**
- * The `execute` that an `OperationExecutor` deployment has:
- * - `legacy`: `execute(target, data, payoutToken, minPayout)`.
- * - `gas-to-cover`: `execute(target, data, payoutToken, minPayout, gasToCover, tokenWeiPerEth)`.
- */
-export type OperationExecutorVersion = 'legacy' | 'gas-to-cover';
-
-/** Reads the `execute` version of the executor at `executor` from the function selectors in its code. */
-export async function readOperationExecutorVersion(
-  client: Pick<PublicClient, 'getCode'>,
-  executor: Address,
-): Promise<OperationExecutorVersion> {
-  const code = (await client.getCode({ address: executor }))?.toLowerCase() ?? '0x';
-  const has = (abi: typeof OperationExecutorAbi | typeof LEGACY_OPERATION_EXECUTOR_ABI) =>
-    code.includes(toFunctionSelector(getAbiItem({ abi, name: 'execute' })).slice(2));
-  if (has(OperationExecutorAbi)) {
-    return 'gas-to-cover';
-  }
-  if (has(LEGACY_OPERATION_EXECUTOR_ABI)) {
-    return 'legacy';
-  }
-  throw new Error(`no OperationExecutor execute function in the code at ${executor}`);
-}
+export { type OperationExecutorVersion, readOperationExecutorVersion };
 
 /** The arguments of `execute` that only the `gas-to-cover` executor takes. */
 export interface ExecuteGasCostArgs {

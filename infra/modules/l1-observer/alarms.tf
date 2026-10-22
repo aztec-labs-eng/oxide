@@ -254,7 +254,7 @@ resource "aws_cloudwatch_metric_alarm" "l2_proven_tip_stale" {
 
 resource "aws_cloudwatch_metric_alarm" "check_failed" {
   alarm_name        = "oxide-l1-observer-check-failed-${var.deployment_env_name}"
-  alarm_description = "At least ${var.check_failure_count} L2 checks failed within ${var.check_failure_minutes} minutes. A check fails when it does not finish or fails for a label, and one run counts once per failed check. The labels that worked still published. The observer log names the check, the label, and the error. First read the observer log, then check the Aztec node of the label."
+  alarm_description = "At least ${var.check_failure_count} observer checks failed within ${var.check_failure_minutes} minutes. A check fails when it does not finish or fails for a label, and one run counts once per failed check. The labels that worked still published. The check_name dimension names the failed check, and the observer log names the check, the label, and the error. First read the observer log. For nodes, l2_tips, or l2_fees, check the Aztec node of the label. For withdrawals, sipa_sweeps, or tracked_operations, check the Aztec node of the label and the L1 RPC. For relayer_break_even, which reads only L1, check the L1 RPC and the ETH/USD price feed of the subsidies of the label, because an answer older than 1 hour fails the label."
 
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = var.check_failure_count
@@ -275,7 +275,7 @@ resource "aws_cloudwatch_metric_alarm" "check_failed" {
 
 resource "aws_cloudwatch_metric_alarm" "withdrawals_unclaimed" {
   alarm_name        = "oxide-l1-observer-withdrawals-unclaimed-${var.deployment_env_name}"
-  alarm_description = "For 15 minutes, a proven L2 withdrawal of a deployment is not claimed on L1 for longer than OXIDE_L1_OBSERVER_WITHDRAWAL_STUCK_AFTER_SECONDS (2 hours by default) after the first L1 proof of its checkpoint. The user's funds have left L2 and are not paid on L1. On a frozen portal, only withdrawals up to the freeze checkpoint count. Check the relayers of the label (the dashboard shows the count and oldest age per label), the withdrawal subsidy balance and the L1 gas price. If the fisherman defers withdrawal_finalization for gas_price_above_max or unprofitable, the cause is L1 gas. If no relayer picks it up, finalize the withdrawal by hand with the ops script."
+  alarm_description = "For 15 minutes, a proven L2 withdrawal of a deployment is not claimed on L1 for longer than OXIDE_L1_OBSERVER_WITHDRAWAL_STUCK_AFTER_SECONDS (2 hours by default) after the first L1 proof of its checkpoint. The user's funds have left L2 and are not paid on L1. On a frozen portal, only withdrawals up to the freeze checkpoint count. Check the relayers of the label (the dashboard shows the count and oldest age per label), the withdrawal subsidy balance and the L1 gas price. First check oxide.relayer.l1_operation.count with outcome deferred and defer_reason gas_price_above_max: then the fee cap of the relayer stops it. Then compare the tip of the withdrawal with oxide.l1_observer.relayer.min_tip of the label and the withdrawal kind: a lower tip does not pay the L1 gas. If no relayer picks it up, finalize the withdrawal by hand with the ops script."
 
   comparison_operator = "GreaterThanThreshold"
   threshold           = 0
@@ -299,7 +299,7 @@ resource "aws_cloudwatch_metric_alarm" "withdrawals_unclaimed" {
 # during an incident. The alarm clears only after 4 good periods of 6, so one such run does not split the incident.
 resource "aws_cloudwatch_metric_alarm" "sipa_sweeps_unswept" {
   alarm_name        = "oxide-l1-observer-sipa-sweeps-unswept-${var.deployment_env_name}"
-  alarm_description = "A deployment in this environment has a SIPA that still holds a deposit after the observer's stuck threshold from its sweep broadcast (OXIDE_L1_OBSERVER_SIPA_STUCK_AFTER_SECONDS, 1 hour by default), in 3 of the last 6 five-minute periods. The alarm clears after 4 periods without one. The relayers that serve the label are not executing the sweep, or every execution reverts. A user's deposit is not credited on L2. A SIPA at or below its deposit fee never counts, because no sweep can execute for it. A SIPA that is swept and not resweepable never counts: it is stranded, and only a recovery by the user can move its balance. First check the relayers that serve the label and their L1 operation outcomes. Then check the deposit subsidy balance and the L1 gas price. The observer log names the SIPA and the token of every row it drops after the TTL."
+  alarm_description = "A deployment in this environment has a SIPA that still holds a deposit after the observer's stuck threshold from its sweep broadcast (OXIDE_L1_OBSERVER_SIPA_STUCK_AFTER_SECONDS, 1 hour by default), in 3 of the last 6 five-minute periods. The alarm clears after 4 periods without one. The relayers that serve the label are not executing the sweep, or every execution reverts. A user's deposit is not credited on L2. A SIPA at or below its deposit fee never counts, because no sweep can execute for it. A SIPA that is swept and not resweepable never counts: it is stranded, and only a recovery by the user can move its balance. First check the relayers of the label and their L1 operation outcomes: defer_reason gas_price_above_max means the relayer fee cap stops the sweep. Then compare the L1 base fee with oxide.l1_observer.relayer.break_even_gwei, and check the deposit subsidy balance. The observer log names the SIPA and the token of every row it drops after the TTL."
 
   comparison_operator = "GreaterThanThreshold"
   threshold           = 0
@@ -343,7 +343,7 @@ resource "aws_cloudwatch_metric_alarm" "swap_escrows_unexecuted" {
 
 resource "aws_cloudwatch_metric_alarm" "migration_refund_pending" {
   alarm_name        = "oxide-l1-observer-migration-refund-pending-${var.deployment_env_name}"
-  alarm_description = "A refund is broadcast for longer than OXIDE_L1_OBSERVER_MIGRATION_PENDING_AFTER_SECONDS (1 hour by default), and its simulation runs or reverts on an unregistered TEE or a cap, but no relayer runs it. Check if the fisherman defers refund operations for gas_price_above_max or unprofitable. Unprofitable means that the refund tip and the withdrawal subsidy do not cover the refund gas: fix it with setFlowPricing or a higher refund tip in the wallet. Rebroadcasting the same call does not help."
+  alarm_description = "A refund is broadcast for longer than OXIDE_L1_OBSERVER_MIGRATION_PENDING_AFTER_SECONDS (1 hour by default), and its simulation runs or reverts on an unregistered TEE or a cap, but no relayer runs it. First check if the fisherman defers refund operations for gas_price_above_max, because then the fee cap of the relayer stops them. Then compare the refund tip with oxide.l1_observer.relayer.min_tip of the label and the refund kind. A lower tip is unprofitable, because the refund tip and the withdrawal subsidy do not cover the refund gas: fix it with setFlowPricing or a higher refund tip in the wallet. Rebroadcasting the same call does not help."
 
   comparison_operator = "GreaterThanThreshold"
   threshold           = 0
