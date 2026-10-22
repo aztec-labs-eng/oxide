@@ -231,13 +231,16 @@ unconstrained fn count_accounting_effects(typ: u8) -> u32 {
     count
 }
 
-/// The `(amount, randomness, storage_slot)` of the single note the last top-level call inserted.
-unconstrained fn single_inserted_note() -> (u128, Field, Field) {
+/// The `(amount, randomness, storage_slot)` of the single note the last top-level call inserted for `owner`.
+unconstrained fn single_inserted_note(owner: AztecAddress) -> (u128, Field, Field) {
     let effects = txe_oracles::get_last_call_offchain_effects();
     let mut found: Option<(u128, Field, Field)> = Option::none();
     for i in 0..effects.len() {
         let e = effects.get(i);
-        if (e.get(0) == ACCOUNTING_EFFECT_IDENTIFIER) & (e.get(1) == INSERTION_EFFECT_TYPE as Field) {
+        if (e.get(0) == ACCOUNTING_EFFECT_IDENTIFIER)
+            & (e.get(1) == INSERTION_EFFECT_TYPE as Field)
+            & (AztecAddress::from_field(e.get(3)) == owner) {
+            assert(found.is_none(), "expected exactly one inserted note");
             found = Option::some((e.get(2) as u128, e.get(4), e.get(5)));
         }
     }
@@ -266,7 +269,7 @@ unconstrained fn built_in_note_route_bypass_is_rejected() {
     // one a griefer would re-deliver under the built-in message type.
     let _ = env.call_private(alice, OxideToken::at(token).transfer(alice, bob, 0, [0; TRANSFER_META_LEN], 0));
     let creation = txe_oracles::get_last_call_context();
-    let (amount, randomness, storage_slot) = single_inserted_note();
+    let (amount, randomness, storage_slot) = single_inserted_note(bob);
 
     // The same note, encoded the way the framework's own note route expects and labeled with the built-in type id.
     let note = AssertedNote { amount, randomness, signature: std::mem::zeroed() };
@@ -312,7 +315,7 @@ unconstrained fn forged_note_message_for_another_owner_is_ignored() {
     // Create a real note for bob.
     let _ = env.call_private(alice, OxideToken::at(token).transfer(alice, bob, 0, [0; TRANSFER_META_LEN], 0));
     let creation = txe_oracles::get_last_call_context();
-    let (amount, randomness, storage_slot) = single_inserted_note();
+    let (amount, randomness, storage_slot) = single_inserted_note(bob);
 
     // Send bob's note to alice, with bob still as the owner.
     let note = AssertedNote { amount, randomness, signature: std::mem::zeroed() };

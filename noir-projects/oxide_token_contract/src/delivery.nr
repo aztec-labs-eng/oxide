@@ -5,19 +5,22 @@ use super::{
 use aztec::{
     context::{PrivateContext, UtilityContext},
     ephemeral::EphemeralArray,
+    keys::ephemeral::generate_positive_ephemeral_key_pair,
     messages::{
         delivery::{do_private_message_delivery, MessageDelivery},
         discovery::{
             ComputeNoteHash, ComputeNoteNullifier, CustomMessageHandler, do_sync_state,
             private_notes::process_private_note_msg,
         },
-        encoding::MAX_MESSAGE_CONTENT_LEN,
+        encoding::{MAX_MESSAGE_CONTENT_LEN, MESSAGE_CIPHERTEXT_LEN},
         logs::note::{encode_private_note_message_with_msg_type_id, MAX_NOTE_PACKED_LEN},
         msg_type::custom_msg_type_id,
         processing::{offchain::OffchainInboxSync, ResolvedTx, validate_and_store_enqueued_notes_and_events},
     },
     note::{note_interface::{NoteHash, NoteType}, NoteMessage},
-    oracle::{get_membership_witness::are_block_hashes_in_archive, message_processing::get_tx_effects},
+    oracle::{
+        get_membership_witness::are_block_hashes_in_archive, message_processing::get_tx_effects, random::random,
+    },
     protocol::{
         address::AztecAddress,
         hash::sha256_to_field,
@@ -61,6 +64,43 @@ pub fn deliver_note(context: &mut PrivateContext, message: NoteMessage<AssertedN
         MessageDelivery::onchain_unconstrained(),
     );
 
+    emit_note_insertion_effect(message);
+}
+
+/// Delivers a change note, unless its amount is 0.
+///
+/// A 0 note adds nothing to a spend, so delivering it would only add to the notes that the owner's wallet keeps and
+/// syncs. A 0 change note gets a random log in place of its note message instead, so the transaction has the same
+/// logs as a spend with change.
+pub fn deliver_change_note(context: &mut PrivateContext, message: NoteMessage<AssertedNote>) {
+    if message.get_new_note().note.amount == 0 {
+        skip_note_delivery(context, message);
+    } else {
+        deliver_note(context, message);
+    }
+}
+
+/// Emits a random log in place of a note message.
+///
+/// No account can discover the log, and observers cannot tell it from a note message, so the transaction looks the
+/// same as when [`deliver_note`] delivers the note. The insertion effect is emitted as in [`deliver_note`], so the
+/// enclave signs the note.
+fn skip_note_delivery(context: &mut PrivateContext, message: NoteMessage<AssertedNote>) {
+    // Safety: The log only has to look like a note message. Nothing reads it.
+    let (tag, ciphertext) = unsafe { random_message_log() };
+    // Tied to the note like a note message, so that it is squashed in the same cases.
+    context.emit_raw_note_log_unsafe(
+        tag,
+        BoundedVec::from_array(ciphertext),
+        message.get_new_note().note_hash_counter,
+    );
+
+    emit_note_insertion_effect(message);
+}
+
+fn emit_note_insertion_effect(message: NoteMessage<AssertedNote>) {
+    let new_note = message.get_new_note();
+
     // Safety: Offchain effects are by definition unconstrained.
     unsafe {
         emit_insertion_effect(
@@ -70,6 +110,22 @@ pub fn deliver_note(context: &mut PrivateContext, message: NoteMessage<AssertedN
             new_note.storage_slot,
         )
     };
+}
+
+/// Returns a random log shaped like a note message.
+///
+/// No account can discover or decrypt the log.
+unconstrained fn random_message_log() -> (Field, [Field; MESSAGE_CIPHERTEXT_LEN]) {
+    let mut ciphertext = [0; MESSAGE_CIPHERTEXT_LEN];
+    // A message ciphertext starts with the x-coordinate of an ephemeral public key. Approximately half of all field
+    // values are not the x-coordinate of a curve point, so a random value would make the log different.
+    ciphertext[0] = generate_positive_ephemeral_key_pair().1.x;
+    // All other fields of a message ciphertext look uniformly random.
+    for i in 1..MESSAGE_CIPHERTEXT_LEN {
+        ciphertext[i] = random();
+    }
+    // A tag is a hash, so a random tag looks like a real one, and no account derives it.
+    (random(), ciphertext)
 }
 
 unconstrained fn compute_asserted_note_hash(
@@ -246,4 +302,37 @@ pub unconstrained fn sync_state_batched(
     }
 
     sync_deposits(contract_address, scope);
+}
+
+mod test {
+    use super::random_message_log;
+    use aztec::{
+        messages::{
+            encoding::MESSAGE_CIPHERTEXT_LEN,
+            encryption::{aes128::AES128, message_encryption::MessageEncryption},
+        },
+        test::helpers::test_environment::TestEnvironment,
+        utils::point::point_from_x_coord,
+    };
+
+    // The random log copies two properties of the message format: the ciphertext length, and a first field that is
+    // the x-coordinate of a curve point. The type annotation checks the length when this test compiles.
+    #[test]
+    unconstrained fn random_message_log_has_the_shape_of_a_note_message() {
+        let mut env = TestEnvironment::new();
+        let recipient = env.create_light_account();
+
+        env.private_context(|context| {
+            let message: [Field; MESSAGE_CIPHERTEXT_LEN] =
+                AES128::encrypt([1, 2, 3], recipient, context.this_address());
+            assert(point_from_x_coord(message[0]).is_some());
+
+            // About half of all field values are not the x-coordinate of a curve point, so one sample cannot detect a
+            // random first field.
+            for _ in 0..32 {
+                let (_, ciphertext) = random_message_log();
+                assert(point_from_x_coord(ciphertext[0]).is_some());
+            }
+        });
+    }
 }
