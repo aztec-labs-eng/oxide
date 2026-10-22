@@ -42,9 +42,12 @@ resource "terraform_data" "target_guard" {
 
 locals {
   state_bucket_names = {
-    resolver = "${local.root_resource_prefix}-resolver-tfstate-${var.environment}-${local.expected_account_id}"
-    relayer  = "${local.root_resource_prefix}-relayer-tfstate-${var.environment}-${local.expected_account_id}"
-    tee      = "${local.root_resource_prefix}-tee-tfstate-${var.environment}-${local.expected_account_id}"
+    resolver        = "${local.root_resource_prefix}-resolver-tfstate-${var.environment}-${local.expected_account_id}"
+    relayer         = "${local.root_resource_prefix}-relayer-tfstate-${var.environment}-${local.expected_account_id}"
+    tee             = "${local.root_resource_prefix}-tee-tfstate-${var.environment}-${local.expected_account_id}"
+    observer        = "${local.root_resource_prefix}-observer-tfstate-${var.environment}-${local.expected_account_id}"
+    log-forwarder   = "${local.root_resource_prefix}-log-forwarder-tfstate-${var.environment}-${local.expected_account_id}"
+    public-registry = "${local.root_resource_prefix}-public-registry-tfstate-${var.environment}-${local.expected_account_id}"
   }
 
   bucket_names = merge(local.state_bucket_names, {

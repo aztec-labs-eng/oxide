@@ -5,6 +5,9 @@ locals {
     RELAYER_STATE_BUCKET         = aws_s3_bucket.this["relayer"].id
     RESOLVER_STATE_BUCKET        = aws_s3_bucket.this["resolver"].id
     TEE_STATE_BUCKET             = aws_s3_bucket.this["tee"].id
+    OBSERVER_STATE_BUCKET        = aws_s3_bucket.this["observer"].id
+    LOG_FORWARDER_STATE_BUCKET   = aws_s3_bucket.this["log-forwarder"].id
+    PUBLIC_REGISTRY_STATE_BUCKET = aws_s3_bucket.this["public-registry"].id
     RELEASES_KMS_KEY_ARN         = aws_kms_key.releases.arn
     IMAGE_BUILD_CACHE_REPOSITORY = aws_ecr_repository.build_cache.repository_url
     TEE_REGISTRAR_ECR_REPOSITORY = aws_ecr_repository.tee_service["registrar"].repository_url

@@ -88,7 +88,9 @@ Add the environment to `infra/root/network_config.tf`:
 
 ## 3. Create the state bucket
 
-The root Terraform state lives in a bucket you create by hand:
+The root Terraform state lives in a bucket you create by hand. Only `infra/root`
+keeps its state there; each other Terraform root keeps its state in a bucket that
+the root creates for it.
 
 ```sh
 bucket=<state-bucket>
@@ -127,7 +129,7 @@ What the root creates:
 
 ```text
 VPC, subnets, NAT, endpoints        one network per environment
-state buckets                       relayer, resolver and TEE Terraform state
+state buckets                       Terraform state of each service root
 Etherplan bucket, table, KMS key    contract deployment state
 releases bucket and KMS key         the catalog and the manifests
 ECR repositories                    relayer, resolver, registrar, router, build cache
@@ -305,11 +307,13 @@ The `ALARM` command opens an alert group in OnCall. The `OK` command resolves it
 
 The public registry publishes enclave builds so anyone can check them. There is
 one per AWS account, shared by every environment that publishes to it. Apply
-it once:
+it once, with its state in the `PUBLIC_REGISTRY_STATE_BUCKET` of the environment
+that you apply it from:
 
 ```sh
+bucket=$(infra/root/scripts/root_terraform.sh <environment> output -raw public_registry_state_bucket)
 terraform -chdir=infra/public_registry init \
-  -backend-config="bucket=<state-bucket>" -backend-config="region=<region>"
+  -backend-config="bucket=$bucket" -backend-config="region=<region>"
 terraform -chdir=infra/public_registry apply \
   -var="account_id=<account-id>" -var="aws_region=<region>" \
   -var='source_environments=["<environment>"]'
