@@ -14,6 +14,7 @@ This index lists the canonical design documents. Read only the document that you
 | [trust_model.md](./trust_model.md)                               | The trust boundary between attacker-controlled and trusted execution                                                    | 2KB                 |
 | [resolver_gateway.md](./resolver_gateway.md)                     | Resolver gateway: the versioned gateway deployment, the live alias and the native bb backend                            | 4KB                 |
 | [migration_tests.md](./migration_tests.md)                       | Inter-rollup migration tests: each pull request moves user funds from every old release to the code under test          | 16KB                |
+| [TERMINOLOGY.md](./TERMINOLOGY.md)                               | Exit, refund, withdrawal, withdrawal initiation and withdrawal finalization, and how they relate                        | 1KB                 |
 
 Untracked documents in this directory are in-flight drafts. Do not treat them as canonical, and do not add them to this index.
 Implementation plans are ephemeral. Delete them after the work merges, and do not index them.
