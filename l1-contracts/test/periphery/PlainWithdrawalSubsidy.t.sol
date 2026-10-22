@@ -34,8 +34,6 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
   address internal constant OTHER_EXECUTOR = address(0xBAD);
   address internal constant TIP_RECIPIENT = address(0x71B);
 
-  event ExtraOperationExecutorSet(address indexed executor, bool accepted);
-
   function setUp() public virtual override {
     super.setUp();
     priceFeed = new MockV3Aggregator(8, 3000e8);
@@ -127,25 +125,6 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
     (uint256 startPriceWei, uint256 maxSubsidy) = fm.$flowPricing(WITHDRAWAL);
     assertEq(startPriceWei, 2 gwei);
     assertEq(maxSubsidy, 60 ether);
-  }
-
-  function test_GivenNonOwner_WhenSetExtraOperationExecutor_ThenReverts() external {
-    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    fm.setExtraOperationExecutor(OTHER_EXECUTOR, true);
-  }
-
-  function test_GivenOwner_WhenSetExtraOperationExecutor_ThenTheSetChangesAndEmits() external {
-    vm.expectEmit(true, false, false, true, address(fm));
-    emit ExtraOperationExecutorSet(OTHER_EXECUTOR, true);
-    vm.prank(OWNER);
-    fm.setExtraOperationExecutor(OTHER_EXECUTOR, true);
-    assertTrue(fm.$extraOperationExecutors(OTHER_EXECUTOR));
-
-    vm.expectEmit(true, false, false, true, address(fm));
-    emit ExtraOperationExecutorSet(OTHER_EXECUTOR, false);
-    vm.prank(OWNER);
-    fm.setExtraOperationExecutor(OTHER_EXECUTOR, false);
-    assertFalse(fm.$extraOperationExecutors(OTHER_EXECUTOR));
   }
 
   function test_GivenAFlow_ThenItsGasCeilingIsTheConstantForThatFlow() external view {

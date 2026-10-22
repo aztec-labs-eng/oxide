@@ -36,9 +36,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
   function test_GivenTheExecutor_ThenItCreatesASubsidyBoundToItselfThatPaysInDai() external view {
     assertEq(skySubsidy.EXECUTOR(), address(skyExecutor));
     assertEq(skySubsidy.PORTAL(), address(sUsdsPortal));
-    assertEq(
-      skySubsidy.OPERATION_EXECUTOR_CODEHASH(), bytes32(0), "no relayer executor is accepted until the owner adds one"
-    );
+    assertEq(skySubsidy.OPERATION_EXECUTOR_CODEHASH(), bytes32(0), "no relayer executor is accepted");
     assertEq(address(skySubsidy.TOKEN()), address(dai));
     assertEq(address(skySubsidy.PRICE_FEED()), address(ethUsdFeed));
     assertEq(skySubsidy.owner(), OWNER);

@@ -9,6 +9,7 @@ import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
+import {Errors} from "@periphery/Errors.sol";
 
 import {RelayedExit} from "@test/periphery/RelayedExit.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
@@ -79,32 +80,21 @@ contract PlainWithdrawalSubsidyFarmSafetyTest is RelayedExit {
     assertEq(underlying.balanceOf(FARMER), RELAYED_WITHDRAWAL_TIP, "the relayer gets the tip alone");
   }
 
-  function test_GivenAnEOACallingTheSubsidy_ThenTheWithdrawalLandsAndThePotIsUntouched()
-    external
-    givenTeeIsRegistered("tee")
-  {
+  function test_GivenAnEOACallingTheSubsidy_ThenItReverts() external givenTeeIsRegistered("tee") {
     IOxidePortal.WithdrawArgs[] memory args = _withdrawals(1, FARMER);
-    uint256 potBefore = _pot();
 
     vm.prank(FARMER, FARMER);
+    vm.expectRevert(abi.encodeWithSelector(Errors.PlainWithdrawalSubsidy__NotOperationExecutor.selector, FARMER));
     plainWithdrawalSubsidy.withdraw(args[0]);
-
-    _assertLandedUnpaid(args[0], potBefore);
-    assertEq(underlying.balanceOf(FARMER), RELAYED_WITHDRAWAL_TIP, "the caller gets the tip alone");
   }
 
-  function test_GivenABatchThroughTheExecutor_ThenBothWithdrawalsLandAndThePotIsUntouched()
-    external
-    givenTeeIsRegistered("tee")
-  {
+  function test_GivenABatchThroughTheExecutor_ThenItReverts() external givenTeeIsRegistered("tee") {
     IOxidePortal.WithdrawArgs[] memory args = _withdrawals(2, address(operationExecutor));
-    uint256 potBefore = _pot();
 
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.PlainWithdrawalSubsidy__NotOperationExecutor.selector, address(batch))
+    );
     _execute(FARMER, address(batch), abi.encodeCall(WithdrawalBatch.withdrawAll, (plainWithdrawalSubsidy, args)));
-
-    _assertLandedUnpaid(args[0], potBefore);
-    _assertLandedUnpaid(args[1], potBefore);
-    assertEq(underlying.balanceOf(FARMER), 2 * RELAYED_WITHDRAWAL_TIP, "the batch gets both tips alone");
   }
 
   function test_GivenAContractCaller_ThenTheWithdrawalLandsAndThePotIsUntouched() external givenTeeIsRegistered("tee") {
@@ -187,46 +177,14 @@ contract PlainWithdrawalSubsidyFarmSafetyTest is RelayedExit {
     assertGt(potBefore - _pot(), 0, "every OperationExecutor runs the same code, so each one's relays are paid");
   }
 
-  function test_GivenAnExecutorWithOtherCodeThatIsNotAccepted_ThenTheWithdrawalLandsAndThePotIsUntouched()
-    external
-    givenTeeIsRegistered("tee")
-  {
+  function test_GivenAnExecutorWithOtherCode_ThenItReverts() external givenTeeIsRegistered("tee") {
     OperationExecutor other = new RevisedOperationExecutor();
     IOxidePortal.WithdrawArgs[] memory args = _withdrawals(1, address(other));
-    uint256 potBefore = _pot();
 
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.PlainWithdrawalSubsidy__NotOperationExecutor.selector, address(other))
+    );
     _executeThrough(other, FARMER, address(plainWithdrawalSubsidy), abi.encodeCall(IOxidePortal.withdraw, (args[0])));
-
-    _assertLandedUnpaid(args[0], potBefore);
-  }
-
-  function test_GivenAnExtraAcceptedExecutor_ThenItsRelayerTransactionIsPaid() external givenTeeIsRegistered("tee") {
-    OperationExecutor other = new RevisedOperationExecutor();
-    vm.prank(OWNER);
-    plainWithdrawalSubsidy.setExtraOperationExecutor(address(other), true);
-    IOxidePortal.WithdrawArgs[] memory args = _withdrawals(1, address(other));
-    uint256 potBefore = _pot();
-
-    _executeThrough(other, FARMER, address(plainWithdrawalSubsidy), abi.encodeCall(IOxidePortal.withdraw, (args[0])));
-
-    assertGt(potBefore - _pot(), 0, "an extra accepted executor's relayer transaction is paid");
-  }
-
-  function test_GivenAnExtraExecutorThatWasRemoved_ThenTheWithdrawalLandsAndThePotIsUntouched()
-    external
-    givenTeeIsRegistered("tee")
-  {
-    OperationExecutor other = new RevisedOperationExecutor();
-    vm.startPrank(OWNER);
-    plainWithdrawalSubsidy.setExtraOperationExecutor(address(other), true);
-    plainWithdrawalSubsidy.setExtraOperationExecutor(address(other), false);
-    vm.stopPrank();
-    IOxidePortal.WithdrawArgs[] memory args = _withdrawals(1, address(other));
-    uint256 potBefore = _pot();
-
-    _executeThrough(other, FARMER, address(plainWithdrawalSubsidy), abi.encodeCall(IOxidePortal.withdraw, (args[0])));
-
-    _assertLandedUnpaid(args[0], potBefore);
   }
 
   function test_GivenAZeroAmountWithdrawal_ThenItLandsAndThePotIsUntouched() external givenTeeIsRegistered("tee") {
