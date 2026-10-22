@@ -149,6 +149,10 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
   }
 
   function _relay(uint256 _startGas, IExecutor.Flow _flow, bool _exitMovesValue) internal returns (uint256 subsidy) {
+    // solhint-disable oxide/no-comments
+    // TODO: consider merging OperationExecutor into the subsidy.
+    // https://linear.app/aztec-labs/project/relayer-and-subsidies-tech-debt-28433953df9d
+    // solhint-enable oxide/no-comments
     require(
       msg.sender.codehash == OPERATION_EXECUTOR_CODEHASH,
       Errors.PlainWithdrawalSubsidy__NotOperationExecutor(msg.sender)
