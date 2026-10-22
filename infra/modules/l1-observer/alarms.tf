@@ -19,6 +19,7 @@ locals {
   observer_dims_token    = "\"deployment.environment.name\", \"oxide.l1_observer.token_symbol\", \"service.name\""
   observer_dims_label    = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"service.name\""
   observer_dims_balance  = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.token_symbol\", \"service.name\""
+  observer_dims_portal   = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.portal_address\", \"oxide.l1_observer.token_symbol\", \"service.name\""
   observer_dims_check    = "\"deployment.environment.name\", \"oxide.l1_observer.check_name\", \"service.name\""
   observer_alarm_actions = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
 
@@ -32,6 +33,7 @@ locals {
     unexecuted_escrows = "SELECT MAX(\"oxide.l1_observer.swap_escrow.unexecuted\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     refund_pending     = "SELECT MAX(\"oxide.l1_observer.migration.refund_pending\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     fee_headroom       = "SELECT MIN(\"oxide.l1_observer.claim_fpc.fee_headroom\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
+    unmatched          = "SELECT MAX(\"oxide.l1_observer.withdrawal.unmatched\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
   }
 
   observer_token_alarm_mi = {
@@ -379,4 +381,44 @@ resource "aws_cloudwatch_metric_alarm" "claim_fpc_fee_headroom" {
   alarm_actions = local.observer_alarm_actions
   ok_actions    = local.observer_alarm_actions
   tags          = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "escrow_unexplained" {
+  alarm_name        = "oxide-l1-observer-escrow-unexplained-${var.deployment_env_name}"
+  alarm_description = "Funds left the portal outside a known operation. Treat this as a possible exploit: check the portal's L1 transactions in the window. A real drain also fires the escrow-drop alarm."
+
+  comparison_operator = "LessThanThreshold"
+  threshold           = 0
+  evaluation_periods  = 1
+  treat_missing_data  = "ignore"
+
+  metric_query {
+    id          = "unexplained"
+    expression  = "SELECT MIN(\"oxide.l1_observer.portal.escrow_unexplained\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_portal}) ${local.observer_where}"
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "withdrawal_unmatched" {
+  alarm_name        = "oxide-l1-observer-withdrawal-unmatched-${var.deployment_env_name}"
+  alarm_description = "An L1 withdrawal matches no L2 burn in the lookback, usually a late claim. Look for its burn on L2. If none exists, treat it as a possible exploit."
+
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  evaluation_periods  = 1
+  treat_missing_data  = "ignore"
+
+  metric_query {
+    id          = "unmatched"
+    expression  = local.observer_alarm_mi.unmatched
+    period      = 300
+    return_data = true
+  }
+
+  tags = var.tags
 }

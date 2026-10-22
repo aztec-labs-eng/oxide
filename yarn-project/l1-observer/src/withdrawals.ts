@@ -10,15 +10,18 @@ import {
 } from '@oxide/oxide-lib/da_extractors.js';
 import { computeWithdrawalId } from '@oxide/oxide-lib/hash.js';
 
-import type { Address, Hex, PublicClient } from 'viem';
+import { type Address, type Hex, type PublicClient, getAddress } from 'viem';
 
 import { type NodesByLabel, type ObserverNode, readBlock } from './aztec_node.js';
 import { readClaimableUnclaimed } from './checkpoint_proofs.js';
 import { type CheckResult, type LabelFailure, labelFailure, settleLabels } from './checks.js';
 import type { Deployment, DeploymentManifest } from './deployment_manifest.js';
+import type { ClaimedWithdrawal, DeferredClaim } from './l1_events.js';
 import { multicallInChunks, resultOf } from './multicall.js';
 
 const log = createLogger('oxide:l1-observer:withdrawals');
+const MAX_DEFERRED_CLAIMS = 8;
+const MAX_CLAIM_ATTEMPTS = 12;
 
 export interface WithdrawalCheckConfig {
   lookbackBlocks: number;
@@ -34,6 +37,7 @@ export interface UnclaimedWithdrawals {
   unclaimed: WithdrawalBacklog;
   claimableUnclaimed?: WithdrawalBacklog;
   unproven: WithdrawalBacklog;
+  initiated: Set<string>;
 }
 
 export type UnclaimedWithdrawalsByLabel = Map<string, UnclaimedWithdrawals>;
@@ -95,6 +99,7 @@ function combine(entries: UnclaimedWithdrawals[]): UnclaimedWithdrawals {
     unclaimed: sum(entry => entry.unclaimed),
     claimableUnclaimed: claimable.includes(undefined) ? undefined : sum(entry => entry.claimableUnclaimed!),
     unproven: sum(entry => entry.unproven),
+    initiated: new Set(entries.flatMap(entry => [...entry.initiated])),
   };
 }
 
@@ -126,7 +131,60 @@ async function readEntry(
     unproven: backlog(
       initiated.filter(withdrawal => withdrawal.blockNumber > range.provenEnd).map(withdrawal => withdrawal.ageSeconds),
     ),
+    initiated: new Set(initiated.map(withdrawal => withdrawal.withdrawalId.toLowerCase())),
   };
+}
+
+export interface NodeLabels {
+  connected?: ReadonlySet<string>;
+  failed: ReadonlySet<string>;
+}
+
+export function countUnmatched<T extends ClaimedWithdrawal>(
+  manifest: DeploymentManifest,
+  claimed: T[],
+  l2: { nodes: NodeLabels; withdrawals: UnclaimedWithdrawalsByLabel },
+): { counts: Map<string, number>; deferred: T[] } {
+  const labels = new Map(manifest.deployments.map(deployment => [getAddress(deployment.portal), deployment.label]));
+  const counts = new Map([...l2.withdrawals.keys()].map(label => [label, 0]));
+  const skipped = new Set<string>();
+  const deferred: T[] = [];
+  for (const claim of claimed) {
+    const label = labels.get(claim.portal) ?? '';
+    const initiated = l2.withdrawals.get(label)?.initiated;
+    const node = nodeState(l2.nodes, label);
+    if (node === 'absent') {
+      skipped.add(label);
+    } else if (node === 'failed' || initiated === undefined) {
+      deferred.push(claim);
+    } else if (!initiated.has(claim.id.toLowerCase())) {
+      counts.set(label, counts.get(label)! + 1);
+    }
+  }
+  skipped.forEach(label =>
+    log.info(`label ${label} has no Aztec node URL parameter; the unmatched withdrawal count skips its claims`),
+  );
+  return { counts, deferred };
+}
+
+function nodeState(nodes: NodeLabels, label: string): 'connected' | 'failed' | 'absent' {
+  if (nodes.connected === undefined || nodes.failed.has(label)) {
+    return 'failed';
+  }
+  return nodes.connected.has(label) ? 'connected' : 'absent';
+}
+
+export function deferClaims(claims: DeferredClaim[]): DeferredClaim[] {
+  const retried = claims.map(claim => ({ ...claim, attempts: claim.attempts + 1 }));
+  const kept = retried.filter(claim => claim.attempts <= MAX_CLAIM_ATTEMPTS).slice(-MAX_DEFERRED_CLAIMS);
+  retried.forEach(claim =>
+    log.warn(
+      kept.includes(claim)
+        ? `the Aztec node or the withdrawal check of portal ${claim.portal} failed; the unmatched withdrawal count checks claim ${claim.id} again on the next run`
+        : `the unmatched withdrawal count drops claim ${claim.id} of portal ${claim.portal}; it keeps at most ${MAX_DEFERRED_CLAIMS} claims for ${MAX_CLAIM_ATTEMPTS} failed checks`,
+    ),
+  );
+  return kept;
 }
 
 function backlog(ages: number[]): WithdrawalBacklog {

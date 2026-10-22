@@ -9,7 +9,7 @@ import { type Address, type PublicClient, createPublicClient, formatGwei, format
 import { type NodesByLabel, connectManifestNodes } from './aztec_node.js';
 import { type CheckOutcome, runCheck } from './checks.js';
 import { type DeploymentManifest, defaultToken, readManifest, readPortalTokens } from './deployment_manifest.js';
-import { type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
+import { type EventStateStore, type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
 import { type L1Stats, type L1TokenBalances, type L1TokenStats, readL1Stats } from './l1_stats.js';
 import { type ClaimFpcFeeCap, type L2FeesByLabel, readL2Fees } from './l2_fees.js';
 import { type L2TipAgesByLabel, readL2Tips } from './l2_tips.js';
@@ -24,6 +24,8 @@ import {
 import {
   type UnclaimedWithdrawalsByLabel,
   type WithdrawalCheckConfig,
+  countUnmatched,
+  deferClaims,
   readUnclaimedWithdrawals,
 } from './withdrawals.js';
 
@@ -39,18 +41,43 @@ export async function handler(): Promise<void> {
   const [rpcUrl, manifest] = await Promise.all([readL1RpcUrl(config.secretId), readManifest(config.manifestUrl)]);
   const client = createPublicClient({ transport: redactedHttp(rpcUrl, { batch: true }) });
   const portalTokens = await readPortalTokens(client, manifest);
+  const store = new SsmEventStateStore(config.stateParameter, ssm);
   const [stats, events, l2] = await Promise.all([
     readL1Stats(client, manifest, portalTokens),
-    updateEventStats({ client, manifest, portalTokens, store: new SsmEventStateStore(config.stateParameter, ssm) }),
+    updateEventStats({ client, manifest, portalTokens, store }),
     runL2Checks({ client, manifest, env: process.env }),
   ]);
-  await publishMetrics({
-    stats,
-    events,
-    l2,
-    serviceVersion: config.serviceVersion,
-    defaultToken: defaultToken(manifest),
+  await publishAndSaveEvents({ manifest, events, l2, store }, unmatched =>
+    publishMetrics({
+      stats,
+      events,
+      l2,
+      unmatched,
+      serviceVersion: config.serviceVersion,
+      defaultToken: defaultToken(manifest),
+    }),
+  );
+}
+
+export async function publishAndSaveEvents(
+  run: { manifest: DeploymentManifest; events: L1EventStats; l2: L2Checks; store: EventStateStore },
+  publish: (unmatched: Map<string, number>) => Promise<void>,
+): Promise<void> {
+  const claims = [
+    ...run.events.deferredClaims,
+    ...run.events.claimedWithdrawals.map(claim => ({ ...claim, attempts: 0 })),
+  ];
+  const { counts, deferred } = countUnmatched(run.manifest, claims, {
+    nodes: {
+      connected: run.l2.nodes.value && new Set(run.l2.nodes.value.keys()),
+      failed: new Set(run.l2.nodes.failedLabels),
+    },
+    withdrawals: run.l2.withdrawals.value ?? new Map(),
   });
+  await publish(counts);
+  if (run.events.scanned !== 'none' || run.events.deferredClaims.length > 0) {
+    await run.store.save({ ...run.events, deferredClaims: deferClaims(deferred) });
+  }
 }
 
 interface Config {
@@ -220,6 +247,7 @@ export async function publishMetrics(args: {
   stats: L1Stats;
   events: L1EventStats;
   l2: L2Checks;
+  unmatched: Map<string, number>;
   serviceVersion: string;
   defaultToken: Address;
 }): Promise<void> {
@@ -228,6 +256,9 @@ export async function publishMetrics(args: {
   recordSnapshotMetrics(meter, args.stats);
   recordEventMetrics(meter, { events: args.events, stats: args.stats, defaultToken: args.defaultToken });
   recordL2Metrics(meter, args.l2);
+  for (const [label, unmatched] of args.unmatched) {
+    meter.createGauge(Metrics.L1_OBSERVER_WITHDRAWAL_UNMATCHED).record(unmatched, labelAttributes(label));
+  }
   await telemetry.flush();
 }
 
@@ -299,6 +330,16 @@ function recordEventMetrics(meter: Meter, args: { events: L1EventStats; stats: L
   });
   for (const [address, volumes] of Object.entries(events.tokenVolumes)) {
     recordTokenEventVolumes(meter, tokenStats(stats, address as Address), volumes);
+  }
+  for (const { portal, label, token: address, amount } of events.escrowUnexplained) {
+    const escrowToken = tokenStats(stats, address);
+    meter
+      .createGauge(Metrics.L1_OBSERVER_PORTAL_ESCROW_UNEXPLAINED)
+      .record(formatTokenAmount(amount, escrowToken.decimals), {
+        ...tokenMetricAttributes(escrowToken.symbol),
+        ...labelAttributes(label),
+        [Attributes.L1_OBSERVER_PORTAL.name]: portal,
+      });
   }
 }
 
