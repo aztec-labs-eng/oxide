@@ -75,16 +75,17 @@ jobs:
       - name: Build deployment tools
         run: corepack yarn deploy:build
 
+      - name: Select the seed's L2
+        run: |
+          source deployer/bash/shared/load_deploy_env.sh AZTEC_NODE_API_KEY
+          node deployer/dist/cli.js select_l2 --github-env --rollup-version \
+            "$(jq -er .deployment.rollupVersion "environments/deployments/seeds/$TARGET_ENVIRONMENT/bridges/$BRIDGE_ID.json")"
+
       - name: Prepare bridge inputs
         run: |
           source deployer/bash/shared/load_deploy_env.sh \
             PORTAL_OWNER BRIDGE_CLAIM_FPC_CLASS_ID BRIDGE_CLAIM_FPC_PASSWORD L1_RPC_URL
           bash deployer/bash/bridge/prepare_bridge_deployment.sh
-
-      - name: Select the seed's L2
-        run: |
-          source deployer/bash/shared/load_deploy_env.sh AZTEC_NODE_API_KEY
-          node deployer/dist/cli.js select_l2 --github-env --rollup-version "$BRIDGE_ROLLUP_VERSION"
 
       - name: Check Etherplan backend
         run: bash deployer/bash/bridge/select_bridge_backend.sh

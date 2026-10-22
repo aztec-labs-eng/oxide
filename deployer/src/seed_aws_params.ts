@@ -22,6 +22,7 @@ import {
   aws,
   awsOrMissing,
   checkAccount,
+  checkRollupVersion,
   checkUnitId,
   entries,
   entryFor,
@@ -32,13 +33,14 @@ import {
 } from './lib/aws_param_helpers.js';
 
 const usage =
-  'usage: seed_aws_params ENVIRONMENT [--unit UNIT_ID [--kind fleet|operator|relayer]] [--vars-only|--secrets-only] [--rotate NAME]...';
+  'usage: seed_aws_params ENVIRONMENT [--unit UNIT_ID [--kind fleet|operator|relayer] | --l2 ROLLUP_VERSION] [--vars-only|--secrets-only] [--rotate NAME]...';
 
 export async function seedAwsParams(args: string[]): Promise<void> {
   args = [...args];
   const environmentInput = args.shift();
   let unitId: string | undefined;
   let kindArg: string | undefined;
+  let l2: string | undefined;
   let section: Section | undefined;
   const rotated = new Set<Entry>();
   while (args.length) {
@@ -51,10 +53,13 @@ export async function seedAwsParams(args: string[]): Promise<void> {
     const [flag, value] = args.splice(0, 2);
     if (flag === '--unit' && value && !unitId) unitId = checkUnitId(value);
     else if (flag === '--kind' && value && !kindArg) kindArg = value;
+    else if (flag === '--l2' && value && !l2) l2 = checkRollupVersion(value);
     else if (flag === '--rotate' && value) rotated.add(entryFor(value));
     else throw new Error(usage);
   }
-  if (!environmentInput || environmentInput.startsWith('--') || (kindArg && !unitId)) throw new Error(usage);
+  if (!environmentInput || environmentInput.startsWith('--') || (kindArg && !unitId) || (l2 && unitId)) {
+    throw new Error(usage);
+  }
   const environment: string = environmentInput;
   const unit = unitId ? unitKinds[unitKind(unitId, kindArg)] : undefined;
   checkAccount(environment);
@@ -63,7 +68,7 @@ export async function seedAwsParams(args: string[]): Promise<void> {
     entry =>
       !entry.ref &&
       !entry.managedBy &&
-      (unitId ? entry.scope === 'unit' && entry.unit === unit : entry.scope === 'environment') &&
+      (unitId ? entry.scope === 'unit' && entry.unit === unit : entry.scope === (l2 ? 'l2' : 'environment')) &&
       (!section || entry.section === section),
   );
   for (const entry of rotated) {
@@ -149,7 +154,7 @@ export async function seedAwsParams(args: string[]): Promise<void> {
         'ssm',
         'get-parameter',
         '--name',
-        parameterPath(environment, unitId, entry.name),
+        parameterPath(environment, unitId, entry.name, l2),
       ])?.Parameter;
       if (parameter && parameter.Type !== 'String') throw new Error(`${entry.name} must be an SSM String`);
       return Boolean(parameter);
@@ -170,7 +175,7 @@ export async function seedAwsParams(args: string[]): Promise<void> {
           'ssm',
           'put-parameter',
           '--name',
-          parameterPath(environment, unitId, entry.name),
+          parameterPath(environment, unitId, entry.name, l2),
           '--type',
           'String',
           '--value',

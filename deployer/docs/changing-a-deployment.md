@@ -187,14 +187,15 @@ fleet, channel and deployment.
 new ID: [bridge, fleet, channel, deployment]
 also:
   - a bridge seed with the new rollupVersion
+  - the wallet team's ClaimFPC class ID for the L2's Aztec version
   - an Aztec node for the L2, if the default node serves another one
   - a relayer for the L2
 ```
 
 ```sh
-aws ssm put-parameter --type String \
-  --name <ssmRoot>/<environment>/deploy/l2/<rollup-version>/L2_AZTEC_NODE_URL \
-  --value <url>
+export BRIDGE_CLAIM_FPC_CLASS_ID=<class-id>
+export L2_AZTEC_NODE_URL=<url>                 # only if the default node serves another L2
+corepack yarn deploy seed_aws_params <environment> --l2 <rollup-version> --vars-only
 ```
 
 Accounts point at one name-core at a time. To keep an existing app's names

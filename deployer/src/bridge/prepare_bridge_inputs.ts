@@ -52,6 +52,10 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
     const seedSha256 = deploymentSeedSha256(document);
     const seed = document.deployment;
     const chain = environmentChain(environment);
+    // BRIDGE_CLAIM_FPC_CLASS_ID is loaded per L2, so the loader's L2 must be the seed's.
+    if (process.env.ROLLUP_VERSION !== undefined && process.env.ROLLUP_VERSION !== seed.rollupVersion) {
+      fail(`ROLLUP_VERSION ${process.env.ROLLUP_VERSION} is not the seed's rollup version ${seed.rollupVersion}`);
+    }
     const l2 = registryL2(chain.registryAddress, seed.rollupVersion);
     const owner = required(process.env.PORTAL_OWNER, 'PORTAL_OWNER', address);
     const claimFpcClassId = required(process.env.BRIDGE_CLAIM_FPC_CLASS_ID, 'BRIDGE_CLAIM_FPC_CLASS_ID', bytes32);

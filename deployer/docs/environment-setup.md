@@ -181,12 +181,21 @@ Then the settings, using the addresses printed above:
 export AZTEC_NODE_URL=<url>                    # the default Aztec node
 export L1_DEPLOYERS=<l1-deployer-address>
 export PORTAL_OWNER=<portal-owner-address>
-export BRIDGE_CLAIM_FPC_CLASS_ID=<class-id>    # the wallet team's ClaimFPC class ID
 export BRIDGE_MAX_SPEND_WEI=<wei>              # spend cap for one bridge deployment
 export NAME_MAX_SPEND_WEI=<wei>                # spend cap for one name deployment
 export RESOLVER_SDN_URL=<url>                  # sanctions list the resolver checks
 
 corepack yarn deploy seed_aws_params <environment> --vars-only
+```
+
+Then the settings of each L2 the environment deploys bridges to. The wallet
+team compiles the ClaimFPC class ID for one Aztec version, so each rollup
+version has its own value:
+
+```sh
+export BRIDGE_CLAIM_FPC_CLASS_ID=<class-id>    # the wallet team's ClaimFPC class ID for this L2
+
+corepack yarn deploy seed_aws_params <environment> --l2 <rollup-version> --vars-only
 ```
 
 Optional settings:
@@ -197,9 +206,7 @@ corepack yarn deploy seed_aws_params <environment> --secrets-only --rotate NAME_
 NAME_OWNER=<printed-address> corepack yarn deploy seed_aws_params <environment> --vars-only
 
 # A different Aztec node for one L2 (defaults to AZTEC_NODE_URL):
-aws ssm put-parameter --type String \
-  --name <ssmRoot>/<environment>/deploy/l2/<rollup-version>/L2_AZTEC_NODE_URL \
-  --value <url>
+L2_AZTEC_NODE_URL=<url> corepack yarn deploy seed_aws_params <environment> --l2 <rollup-version> --vars-only
 ```
 
 ## 6. Fund the environment keys

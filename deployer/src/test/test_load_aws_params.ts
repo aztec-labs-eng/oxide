@@ -49,6 +49,7 @@ writeFileSync(
     [`${prefix}/PORTAL_OWNER`]: { Value: '0x1111111111111111111111111111111111111111', Type: 'String' },
     [`${prefix}/L2_DEPLOYER_SECRET`]: { Value: 'wrong-store', Type: 'SecureString' },
     [`${prefix}/RESOLVER_SDN_URL`]: { Value: 'REPLACE_ME', Type: 'String' },
+    [`${prefix}/l2/7/BRIDGE_CLAIM_FPC_CLASS_ID`]: { Value: '0x7777', Type: 'String' },
   }),
 );
 writeFileSync(
@@ -131,6 +132,19 @@ test('unit credentials require their own ID and never use an environment fallbac
   const missingUnit = load(['RESOLVER_PRIVATE_KEY'], { UNIT_ID: 'rop-v8' });
   assert.equal(missingUnit.status, 1);
   assert.match(missingUnit.stderr, /Missing deployment input: RESOLVER_PRIVATE_KEY/);
+});
+
+test('L2 inputs load from the selected rollup version and never use an environment fallback', () => {
+  const withoutL2 = load(['BRIDGE_CLAIM_FPC_CLASS_ID']);
+  assert.equal(withoutL2.status, 1);
+  assert.match(withoutL2.stderr, /needs ROLLUP_VERSION/);
+  const otherL2 = load(['BRIDGE_CLAIM_FPC_CLASS_ID'], { ROLLUP_VERSION: '8' });
+  assert.equal(otherL2.status, 1);
+  assert.match(otherL2.stderr, /Missing deployment input: BRIDGE_CLAIM_FPC_CLASS_ID/);
+  const result = source(['BRIDGE_CLAIM_FPC_CLASS_ID'], ['BRIDGE_CLAIM_FPC_CLASS_ID'], { ROLLUP_VERSION: '7' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { BRIDGE_CLAIM_FPC_CLASS_ID: '0x7777' });
+  assert.match(result.stderr, /\/oxide\/dev\/deploy\/l2\/7\/BRIDGE_CLAIM_FPC_CLASS_ID/);
 });
 
 test('Terraform vars use SSM; secrets use Secrets Manager and are masked in GitHub mode', () => {

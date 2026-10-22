@@ -69,7 +69,6 @@ test('greenfield seeder writes public vars only to SSM and a unit JSON credentia
       L1_DEPLOYERS: '0x1111111111111111111111111111111111111111',
       AZTEC_NODE_URL: 'https://node.invalid',
       PORTAL_OWNER: '0x2222222222222222222222222222222222222222',
-      BRIDGE_CLAIM_FPC_CLASS_ID: '0x123',
       BRIDGE_MAX_SPEND_WEI: '100',
       NAME_MAX_SPEND_WEI: '200',
       RESOLVER_SDN_URL: 'https://sdn.invalid',
@@ -83,6 +82,7 @@ test('greenfield seeder writes public vars only to SSM and a unit JSON credentia
     assert.ok(writes.length > 0);
     assert.ok(writes.every(write => write.type === 'String'));
     assert.ok(writes.some(write => write.name === '/oxide/dev/deploy/AZTEC_NODE_URL'));
+    assert.ok(!writes.some(write => String(write.name).includes('BRIDGE_CLAIM_FPC_CLASS_ID')));
     assert.ok(!writes.some(write => String(write.name).includes('L1_RPC_URL')));
     assert.ok(!writes.some(write => String(write.name).includes('L1_VERIFICATION_RPC_URL')));
 
@@ -126,6 +126,48 @@ test('relayer policy inputs are seeded per relayer ID', () => {
       '/oxide/dev/deploy/rly-v1/RELAYER_EXCLUDE_PORTALS',
       '/oxide/dev/deploy/rly-v1/RELAYER_PAYOUT_TOKENS',
     ]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('L2 inputs are seeded per rollup version', () => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'seed-l2-'));
+  try {
+    writeFileSync(path.join(directory, 'aws'), fakeAws);
+    chmodSync(path.join(directory, 'aws'), 0o755);
+    const log = path.join(directory, 'writes');
+    const env = {
+      PATH: `${directory}:${process.env.PATH}`,
+      FAKE_LOG: log,
+      AWS_ACCESS_KEY_ID: 'test-access-key',
+      AWS_SECRET_ACCESS_KEY: 'fakefakefakefakefakefakefakefakefakefake',
+      BRIDGE_CLAIM_FPC_CLASS_ID: '0x123',
+    };
+    const result = spawnSync('node', [script, 'seed_aws_params', 'dev', '--l2', '1821665230', '--vars-only'], {
+      encoding: 'utf8',
+      env,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const writes = readFileSync(log, 'utf8')
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line));
+    assert.deepEqual(
+      writes.map(write => write.name),
+      ['/oxide/dev/deploy/l2/1821665230/BRIDGE_CLAIM_FPC_CLASS_ID'],
+    );
+    assert.match(result.stdout, /skip L2_AZTEC_NODE_URL \(uses AZTEC_NODE_URL\)/);
+
+    const withUnit = spawnSync('node', [script, 'seed_aws_params', 'dev', '--l2', '1', '--unit', 'rly-v1'], {
+      encoding: 'utf8',
+      env,
+    });
+    assert.notEqual(withUnit.status, 0);
+    assert.match(withUnit.stderr, /usage: seed_aws_params/);
+    const badL2 = spawnSync('node', [script, 'seed_aws_params', 'dev', '--l2', 'v5'], { encoding: 'utf8', env });
+    assert.notEqual(badL2.status, 0);
+    assert.match(badL2.stderr, /Invalid ROLLUP_VERSION: v5/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

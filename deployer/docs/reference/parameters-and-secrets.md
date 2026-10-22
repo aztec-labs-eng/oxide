@@ -21,7 +21,7 @@ secret    oxide/<environment>/shared/<secret-name>
 | `L1_DEPLOYERS` | setting | you | L1 deployer addresses |
 | `PORTAL_OWNER` | setting | you | Portal owner address |
 | `NAME_OWNER` | setting | you, optional | Names owner; defaults to the Portal owner |
-| `BRIDGE_CLAIM_FPC_CLASS_ID` | setting | you | Wallet team's ClaimFPC class ID |
+| `BRIDGE_CLAIM_FPC_CLASS_ID` | setting, per L2 | you | Wallet team's ClaimFPC class ID for that rollup version |
 | `BRIDGE_MAX_SPEND_WEI` | setting | you | Spend cap for a bridge run |
 | `NAME_MAX_SPEND_WEI` | setting | you | Spend cap for a name run |
 | `RESOLVER_SDN_URL` | setting | you | Sanctions list for the resolver |
@@ -63,6 +63,7 @@ The seeder keeps existing values. Supply an input as `<NAME>` or `<NAME>_FILE`.
 ```sh
 corepack yarn deploy seed_aws_params <environment>                    # environment values
 corepack yarn deploy seed_aws_params <environment> --unit <unit-id>   # one unit's values
+corepack yarn deploy seed_aws_params <environment> --l2 <rollup-version>   # one L2's values
 corepack yarn deploy seed_aws_params <environment> --rotate <NAME>    # replace a value
 
 export TARGET_ENVIRONMENT=<environment>
