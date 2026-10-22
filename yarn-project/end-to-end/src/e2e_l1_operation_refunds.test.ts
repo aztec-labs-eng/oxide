@@ -20,9 +20,12 @@ import {
 } from '@oxide/oxide-client/deposit_refund_eligibility.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import type { DepositResult } from '@oxide/oxide-client/l1_operations.js';
-import { buildRefundOperation } from '@oxide/oxide-client/refund_operation.js';
 import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
-import { computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import {
+  type BroadcastL1Operation,
+  L1OperationCondition,
+  computeL1OperationId,
+} from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
@@ -263,13 +266,12 @@ describe.each([
     logger.info('Relayer started');
 
     for (const item of requests) {
-      const operation = buildRefundOperation(
-        {
-          withdrawalSubsidy: portal.withdrawalSubsidyAddress,
-          payoutToken: EthAddress.fromString(portal.token.address),
-        },
-        item.calldata,
-      );
+      const operation: BroadcastL1Operation = {
+        target: portal.withdrawalSubsidyAddress,
+        payoutToken: EthAddress.fromString(portal.token.address),
+        calldata: Buffer.from(item.calldata.slice(2), 'hex'),
+        condition: L1OperationCondition.immediate(),
+      };
       const operationId = computeL1OperationId(operation);
       const [quotedBlock] = await l1Client.simulateBlocks({
         blocks: [
