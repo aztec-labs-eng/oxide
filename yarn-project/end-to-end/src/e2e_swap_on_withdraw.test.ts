@@ -219,7 +219,6 @@ describe('e2e_swap_on_withdraw', () => {
           minEthForGas: GAS_ETH_OUT,
           recoveryAccount: RECOVERY_ACCOUNT,
           relayerTip: SWAP_TIP,
-          portal: portal.portal.address,
           withdrawalSubsidy: portal.withdrawalSubsidyAddress,
         };
         const swap = buildSwapOnWithdraw(swapArgs);

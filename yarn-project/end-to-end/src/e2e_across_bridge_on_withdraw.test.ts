@@ -184,7 +184,6 @@ describe('e2e_across_bridge_on_withdraw', () => {
           acrossFee: ACROSS_FEE,
           recoveryAccount: RECOVERY_ACCOUNT,
           relayerTip: BRIDGE_TIP,
-          portal: portal.portal.address,
           withdrawalSubsidy: portal.withdrawalSubsidyAddress,
         });
 

@@ -213,7 +213,7 @@ async function bridgeArgs(): Promise<AcrossBridgeOnWithdrawArgs> {
     acrossFee: 100_000n,
     recoveryAccount: EthAddress.random(),
     relayerTip: 3n * DAI,
-    portal: EthAddress.random(),
+    withdrawalSubsidy: EthAddress.random(),
   };
 }
 
