@@ -162,11 +162,11 @@ describe('readRelayerPrices', () => {
   it('skips only the kinds whose reads revert or return no data', async () => {
     const manifest = manifestOf([entry(WITH_SWEEPS)]);
     const client = fakeClient(NOW - 60n, OperationExecutorAbi, {
-      modeledTxGas: ([flow]) => {
+      exitGasCeiling: ([flow]) => {
         if (flow === 1) {
-          throw new ContractFunctionRevertedError({ abi: [], functionName: 'modeledTxGas' });
+          throw new ContractFunctionRevertedError({ abi: [], functionName: 'exitGasCeiling' });
         }
-        return MODELED_GAS[flow as number];
+        return EXIT_GAS_CEILINGS[flow as number];
       },
       SWEEP_GAS_DEPOSIT_CEILING: () => {
         throw new ContractFunctionZeroDataError({ functionName: 'SWEEP_GAS_DEPOSIT_CEILING' });
@@ -199,7 +199,7 @@ describe('readRelayerPrices', () => {
   });
 });
 
-const MODELED_GAS = [125_000n, 2_350_000n, 2_245_000n, 2_270_000n];
+const EXIT_GAS_CEILINGS = [125_000n, 2_350_000n, 2_245_000n, 2_270_000n];
 const SWEEP_CONSTANTS: Record<string, bigint> = {
   SWEEP_GAS_DEPLOY_ALLOWANCE: 84_000n,
   SWEEP_GAS_DEPOSIT_CEILING: 270_000n,
@@ -235,7 +235,7 @@ function fakeClient(
     latestRoundData: () => [1n, 3_000n * 10n ** 8n, 0n, updatedAt, 1n],
     balanceOf: ([holder]) => BALANCES[holder as Address],
     $flowPricing: ([flow]) => [flow === 0 ? GWEI : 0n, 2n * E18],
-    modeledTxGas: ([flow]) => MODELED_GAS[flow as number],
+    exitGasCeiling: ([flow]) => EXIT_GAS_CEILINGS[flow as number],
     $depositConfig: () => [E18 / 20n, E18, E18 / 10n],
     rowFor: ([token, intent]) => {
       if (SWEEP_TIPS[intent as number] === undefined) {

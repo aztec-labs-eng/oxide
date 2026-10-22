@@ -155,7 +155,7 @@ async function readWithdrawalKinds(context: Context, subsidy: Address): Promise<
   const kinds = await Promise.all(
     WITHDRAWAL_FLOWS.map(([kind, flow]) =>
       skipKindOnRevert(context, kind, async (): Promise<RelayerPrice[]> => {
-        const [[startPriceWei, maxSubsidy], modeledTxGas] = await Promise.all([
+        const [[startPriceWei, maxSubsidy], exitGasCeiling] = await Promise.all([
           client.readContract({
             address: subsidy,
             abi: PlainWithdrawalSubsidyAbi,
@@ -165,14 +165,14 @@ async function readWithdrawalKinds(context: Context, subsidy: Address): Promise<
           client.readContract({
             address: subsidy,
             abi: PlainWithdrawalSubsidyAbi,
-            functionName: 'modeledTxGas',
+            functionName: 'exitGasCeiling',
             args: [flow],
           }),
         ]);
         const value = withdrawalMinTip({
           ...pot,
           baseFeeWei: context.baseFeeWei,
-          modeledTxGas,
+          exitGasCeiling,
           startPriceWei,
           maxSubsidy,
         });
