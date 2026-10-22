@@ -910,14 +910,13 @@ async function liveFleet(records: Records, rpc: string): Promise<void> {
 async function liveChannel(records: Records, rpc: string, node: ReturnType<typeof deploymentAztecNode>): Promise<void> {
   const { executor, broadcaster } = records.channel!;
   requireEqual(cast(rpc, ['codehash', executor.address]), executor.codeHash, 'OperationExecutor code hash');
-  // A withdrawal subsidy pays only the exits of an executor that it trusts: one that runs the OperationExecutor code
-  // it was built with, or one that its owner added.
+  // A withdrawal subsidy pays only the exits of an executor that runs the OperationExecutor code it was built with.
   for (const { bridge } of records.bridges) {
     if (bridge.withdrawalSubsidy === null) continue;
-    const trusted =
-      equalHex(call(rpc, bridge.withdrawalSubsidy, 'OPERATION_EXECUTOR_CODEHASH()(bytes32)'), executor.codeHash) ||
-      call(rpc, bridge.withdrawalSubsidy, '$extraOperationExecutors(address)(bool)', [executor.address]) === 'true';
-    requireValue(trusted, `the withdrawal subsidy of bridge ${bridge.id} does not trust the channel's OperationExecutor`);
+    requireValue(
+      equalHex(call(rpc, bridge.withdrawalSubsidy, 'OPERATION_EXECUTOR_CODEHASH()(bytes32)'), executor.codeHash),
+      `the withdrawal subsidy of bridge ${bridge.id} does not trust the channel's OperationExecutor`,
+    );
   }
   const instance = await node.getContract(AztecAddress.fromStringUnsafe(broadcaster.address), 'checkpointed');
   requireValue(
