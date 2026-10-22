@@ -37,92 +37,75 @@ describe('L1OperationRouter', () => {
   }
 
   /** The labels of the workers that own `operation` on `broadcaster`. */
-  async function owners(router: L1OperationRouter, workers: RoutedDeployment[], operation: Operation) {
-    const owned = await Promise.all(workers.map(item => router.ownershipFor(item).owns(operation)));
-    return workers.filter((_, i) => owned[i]).map(item => item.label);
+  function owners(router: L1OperationRouter, workers: RoutedDeployment[], operation: Operation) {
+    return workers.filter(item => router.ownershipFor(item).owns(operation)).map(item => item.label);
   }
 
-  it('gives a withdrawal finalization to the worker of the Portal that it targets, whatever it pays out in', async () => {
+  it('leaves a withdrawal finalization to each running worker, whatever it targets or pays out in', () => {
     const router = new L1OperationRouter(recordingLog().log);
     const workers = [worker('dai', dai), worker('susds', sUsds)];
     workers.forEach(item => start(router, item));
-    // An unstake from the sUSDS Portal pays out in DAI but only the sUSDS worker can finalize it.
+    // Each worker keeps the finalization only if the withdrawal message names its Portal.
     const finalization = {
-      target: workers[1]!.publicConfig.portal,
+      target: EthAddress.random(),
       payoutToken: dai,
       condition: L1OperationCondition.messageInOutbox(),
     };
-    expect(await owners(router, workers, finalization)).toEqual(['susds']);
-    const unknown = { ...finalization, target: EthAddress.random() };
-    expect(await owners(router, workers, unknown)).toEqual([]);
+    expect(owners(router, workers, finalization)).toEqual(['dai', 'susds']);
   });
 
-  it('gives a withdrawal finalization that targets a forwarder to the worker of the Portal it forwards to', async () => {
-    const workers = [worker('dai', dai), worker('susds', sUsds)];
-    const forwarder = EthAddress.random();
-    const exitPortals = {
-      forwardedPortal: (target: EthAddress) =>
-        Promise.resolve(target.equals(forwarder) ? workers[1]!.publicConfig.portal : undefined),
-    };
-    const router = new L1OperationRouter(recordingLog().log, exitPortals);
-    workers.forEach(item => start(router, item));
-    const finalization = { target: forwarder, payoutToken: dai, condition: L1OperationCondition.messageInOutbox() };
-    expect(await owners(router, workers, finalization)).toEqual(['susds']);
-    expect(await owners(router, workers, { ...finalization, target: EthAddress.random() })).toEqual([]);
-  });
-
-  it('gives another operation to the first worker whose token is the payout token', async () => {
+  it('gives another operation to the first worker whose token is the payout token', () => {
     const router = new L1OperationRouter(recordingLog().log);
     const workers = [worker('susds', sUsds), worker('dai-v5', dai), worker('dai-v6', dai)];
     workers.forEach(item => start(router, item));
-    expect(await owners(router, workers, immediate(dai))).toEqual(['dai-v5']);
-    expect(await owners(router, workers, immediate(sUsds))).toEqual(['susds']);
+    expect(owners(router, workers, immediate(dai))).toEqual(['dai-v5']);
+    expect(owners(router, workers, immediate(sUsds))).toEqual(['susds']);
     const balance = { ...immediate(dai), condition: L1OperationCondition.balance(dai, EthAddress.random()) };
-    expect(await owners(router, workers, balance)).toEqual(['dai-v5']);
+    expect(owners(router, workers, balance)).toEqual(['dai-v5']);
   });
 
-  it('gives an operation that pays out in no worker token to the first worker on the broadcaster', async () => {
+  it('gives an operation that pays out in no worker token to the first worker on the broadcaster', () => {
     const router = new L1OperationRouter(recordingLog().log);
     const workers = [worker('susds', sUsds), worker('dai', dai)];
     workers.forEach(item => start(router, item));
-    expect(await owners(router, workers, immediate(EthAddress.random()))).toEqual(['susds']);
+    expect(owners(router, workers, immediate(EthAddress.random()))).toEqual(['susds']);
   });
 
-  it('keeps each broadcaster apart, so a worker alone on its broadcaster owns all of its operations', async () => {
+  it('keeps each broadcaster apart, so a worker alone on its broadcaster owns all of its operations', () => {
     const router = new L1OperationRouter(recordingLog().log);
     const workers = [worker('dai', dai), worker('other-dai', dai, alone)];
     workers.forEach(item => start(router, item));
     const other = workers[1]!;
     const ownership = router.ownershipFor(other);
-    await expect(ownership.owns(immediate(dai))).resolves.toBe(true);
-    await expect(ownership.owns(immediate(EthAddress.random()))).resolves.toBe(true);
-    await expect(router.ownershipFor(workers[0]!).owns(immediate(dai))).resolves.toBe(true);
+    expect(ownership.owns(immediate(dai))).toBe(true);
+    expect(ownership.owns(immediate(EthAddress.random()))).toBe(true);
+    expect(router.ownershipFor(workers[0]!).owns(immediate(dai))).toBe(true);
   });
 
-  it('never gives an operation to a worker added later', async () => {
+  it('never gives an operation to a worker added later', () => {
     const router = new L1OperationRouter(recordingLog().log);
     const first = worker('dai-v5', dai);
     start(router, first);
     const later = worker('dai-v6', dai);
     start(router, later);
-    await expect(router.ownershipFor(first).owns(immediate(dai))).resolves.toBe(true);
-    await expect(router.ownershipFor(later).owns(immediate(dai))).resolves.toBe(false);
+    expect(router.ownershipFor(first).owns(immediate(dai))).toBe(true);
+    expect(router.ownershipFor(later).owns(immediate(dai))).toBe(false);
   });
 
-  it('makes a worker added later the owner of its own token when no earlier worker has that token', async () => {
+  it('makes a worker added later the owner of its own token when no earlier worker has that token', () => {
     const router = new L1OperationRouter(recordingLog().log);
     const first = worker('dai', dai);
     start(router, first);
     // Before the sUSDS worker is added, the first worker owns sUSDS-paid operations through the fallback rule.
-    await expect(router.ownershipFor(first).owns(immediate(sUsds))).resolves.toBe(true);
+    expect(router.ownershipFor(first).owns(immediate(sUsds))).toBe(true);
 
     const later = worker('susds', sUsds);
     start(router, later);
-    await expect(router.ownershipFor(first).owns(immediate(sUsds))).resolves.toBe(false);
-    await expect(router.ownershipFor(later).owns(immediate(sUsds))).resolves.toBe(true);
+    expect(router.ownershipFor(first).owns(immediate(sUsds))).toBe(false);
+    expect(router.ownershipFor(later).owns(immediate(sUsds))).toBe(true);
   });
 
-  it('adds a known worker once, and logs once that deployments share the broadcaster', async () => {
+  it('adds a known worker once, and logs once that deployments share the broadcaster', () => {
     const { info, log } = recordingLog();
     const router = new L1OperationRouter(log);
     const first = worker('dai-v5', dai);
@@ -130,13 +113,13 @@ describe('L1OperationRouter', () => {
     start(router, first);
     start(router, later);
     router.addWorker(later);
-    await expect(router.ownershipFor(later).owns(immediate(dai))).resolves.toBe(false);
+    expect(router.ownershipFor(later).owns(immediate(dai))).toBe(false);
     expect(info).toEqual([
       `deployments dai-v5, dai-v6 share broadcaster ${shared.toString()}; each of their L1 operations goes to one worker`,
     ]);
   });
 
-  it('lets only a running worker own operations, so a worker that cannot start holds up none', async () => {
+  it('lets only a running worker own operations, so a worker that cannot start holds up none', () => {
     const router = new L1OperationRouter(recordingLog().log);
     const susds = worker('susds', sUsds);
     const oldDai = worker('dai-v4', dai);
@@ -145,22 +128,18 @@ describe('L1OperationRouter', () => {
     // The oldest DAI deployment is added first but its worker never starts, for example because its enclave is gone.
     router.addWorker(oldDai);
     start(router, newDai);
-    expect(await owners(router, [susds, oldDai, newDai], immediate(dai))).toEqual(['dai-v6']);
-    // A finalization whose Portal has no running worker is owned by no worker until that worker starts.
-    const finalization = {
-      ...immediate(dai),
-      target: oldDai.publicConfig.portal,
-      condition: L1OperationCondition.messageInOutbox(),
-    };
-    expect(await owners(router, [susds, oldDai, newDai], finalization)).toEqual([]);
+    expect(owners(router, [susds, oldDai, newDai], immediate(dai))).toEqual(['dai-v6']);
+    // A worker that is not running is left no finalization.
+    const finalization = { ...immediate(dai), condition: L1OperationCondition.messageInOutbox() };
+    expect(owners(router, [susds, oldDai, newDai], finalization)).toEqual(['susds', 'dai-v6']);
 
     // When the old worker starts, it owns the DAI operations again, being earlier in the order.
     router.attachStore(oldDai, { getPendingL1Operation: () => Promise.resolve(undefined) });
-    expect(await owners(router, [susds, oldDai, newDai], immediate(dai))).toEqual(['dai-v4']);
-    expect(await owners(router, [susds, oldDai, newDai], finalization)).toEqual(['dai-v4']);
+    expect(owners(router, [susds, oldDai, newDai], immediate(dai))).toEqual(['dai-v4']);
+    expect(owners(router, [susds, oldDai, newDai], finalization)).toEqual(['susds', 'dai-v4', 'dai-v6']);
     // A worker that stops owns nothing again.
     router.detachStore(oldDai);
-    expect(await owners(router, [susds, oldDai, newDai], immediate(dai))).toEqual(['dai-v6']);
+    expect(owners(router, [susds, oldDai, newDai], immediate(dai))).toEqual(['dai-v6']);
   });
 
   describe('saved operations', () => {
