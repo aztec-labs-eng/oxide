@@ -252,7 +252,7 @@ resource "aws_cloudwatch_metric_alarm" "l2_proven_tip_stale" {
 
 resource "aws_cloudwatch_metric_alarm" "check_failed" {
   alarm_name        = "oxide-l1-observer-check-failed-${var.deployment_env_name}"
-  alarm_description = "At least ${var.check_failure_count} L2 checks failed within ${var.check_failure_minutes} minutes. A check fails when it does not finish or fails for a label, and one run counts once per failed check. The labels that worked still published. The observer log names the check, the label, and the error. First read the observer log, then check the Aztec node of the label."
+  alarm_description = "At least ${var.check_failure_count} observer checks failed within ${var.check_failure_minutes} minutes. A check fails when it does not finish or fails for a label, and one run counts once per failed check. The labels that worked still published. The check_name dimension names the failed check, and the observer log names the check, the label, and the error. First read the observer log. For nodes, l2_tips, or l2_fees, check the Aztec node of the label. For withdrawals or sipa_sweeps, check the Aztec node of the label and the L1 RPC. For relayer_break_even, which reads only L1, check the L1 RPC and the ETH/USD price feed of the subsidies of the label, because an answer older than 1 hour fails the label."
 
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = var.check_failure_count
@@ -273,7 +273,7 @@ resource "aws_cloudwatch_metric_alarm" "check_failed" {
 
 resource "aws_cloudwatch_metric_alarm" "withdrawals_unclaimed" {
   alarm_name        = "oxide-l1-observer-withdrawals-unclaimed-${var.deployment_env_name}"
-  alarm_description = "For 15 minutes, a proven L2 burn of a deployment is not claimed on L1 for longer than OXIDE_L1_OBSERVER_WITHDRAWAL_STUCK_AFTER_SECONDS (2 hours by default) after the first L1 proof of its checkpoint. The user's funds are burned on L2 and not paid on L1. On a frozen portal, only burns up to the freeze checkpoint count. Check the relayers of the label (the dashboard shows the count, the volume and the oldest age per label), the withdrawal subsidy balance and the L1 gas price. If the fisherman defers withdrawal_finalization for gas_price_above_max or unprofitable, the cause is L1 gas. If no relayer picks it up, finalize the withdrawal by hand with the ops script."
+  alarm_description = "For 15 minutes, a proven L2 burn of a deployment is not claimed on L1 for longer than OXIDE_L1_OBSERVER_WITHDRAWAL_STUCK_AFTER_SECONDS (2 hours by default) after the first L1 proof of its checkpoint. The user's funds are burned on L2 and not paid on L1. On a frozen portal, only burns up to the freeze checkpoint count. Check the relayers of the label (the dashboard shows the count, the volume and the oldest age per label), the withdrawal subsidy balance and the L1 gas price. First check oxide.relayer.l1_operation.count with outcome deferred and defer_reason gas_price_above_max: then the fee cap of the relayer stops it. Then compare the tip of the withdrawal with oxide.l1_observer.relayer.min_tip of the label and the withdrawal kind: a lower tip does not pay the L1 gas. If no relayer picks it up, finalize the withdrawal by hand with the ops script."
 
   comparison_operator = "GreaterThanThreshold"
   threshold           = 0

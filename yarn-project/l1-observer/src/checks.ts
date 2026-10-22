@@ -1,8 +1,10 @@
 import { createLogger } from '@aztec/foundation/log';
 
+import type { Attributes } from '@oxide/telemetry';
+
 const log = createLogger('oxide:l1-observer:checks');
 
-export type CheckName = 'nodes' | 'l2_tips' | 'withdrawals' | 'sipa_sweeps' | 'l2_fees';
+export type CheckName = NonNullable<(typeof Attributes.L1_OBSERVER_CHECK_NAME)['allowedValues']>[number];
 
 export interface LabelFailure {
   label: string;

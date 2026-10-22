@@ -284,7 +284,11 @@ async function readTokenMetadata(args: {
   return { address: args.token, decimals: Number(decimals), symbol };
 }
 
-async function readTokenSymbol(args: { client: PublicClient; token: Address; blockNumber: bigint }): Promise<string> {
+export async function readTokenSymbol(args: {
+  client: PublicClient;
+  token: Address;
+  blockNumber: bigint;
+}): Promise<string> {
   try {
     const symbol = await args.client.readContract({
       address: args.token,

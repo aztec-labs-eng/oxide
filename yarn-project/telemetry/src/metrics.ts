@@ -4,6 +4,7 @@ import {
   HTTP_ROUTE,
   L1_OBSERVER_CHECK_NAME,
   L1_OBSERVER_DEPLOYMENT_LABEL,
+  L1_OBSERVER_OPERATION_KIND,
   L1_OBSERVER_PORTAL,
   L1_OBSERVER_TOKEN_SYMBOL,
   RELAYER_DEFER_REASON,
@@ -782,6 +783,17 @@ export const L1_OBSERVER_L1_PRIORITY_FEE = defineMetric({
   optionalAttributes: [],
 });
 
+export const L1_OBSERVER_RELAYER_MIN_TIP = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.relayer.min_tip',
+  description:
+    'Lowest relayer tip at which the tip and the subsidy of a withdrawal flow pay the relayer gas at the current L1 base fee.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL, L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_OPERATION_KIND] as const,
+  optionalAttributes: [],
+});
+
 export const L1_OBSERVER_L2_MIN_FEE_PER_MANA = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.l2.min_fee_per_mana',
@@ -807,7 +819,7 @@ export const L1_OBSERVER_CLAIM_FPC_FEE_HEADROOM = defineMetric({
 export const L1_OBSERVER_CHECK_FAILED = defineMetric({
   kind: 'counter',
   name: 'oxide.l1_observer.check.failed',
-  description: 'Number of L1 observer runs in which an L2 check failed for at least one label or did not finish.',
+  description: 'Number of L1 observer runs in which a check failed for at least one label or did not finish.',
   unit: '{failure}',
   valueType: 'int',
   requiredAttributes: [L1_OBSERVER_CHECK_NAME] as const,
@@ -898,6 +910,7 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_SIPA_SWEEP_UNSWEPT_OLDEST_AGE,
   L1_OBSERVER_L1_BASE_FEE,
   L1_OBSERVER_L1_PRIORITY_FEE,
+  L1_OBSERVER_RELAYER_MIN_TIP,
   L1_OBSERVER_L2_MIN_FEE_PER_MANA,
   L1_OBSERVER_CLAIM_FPC_FEE_HEADROOM,
   L1_OBSERVER_CHECK_FAILED,

@@ -23,6 +23,7 @@ export interface Deployment {
   sipaFactory?: Address;
   accountFactory?: Address;
   nameRegistry?: Address;
+  operationExecutor?: Address;
   depositSubsidy: Address;
   withdrawalSubsidy: Address;
   proverSubsidy: Address;
@@ -173,6 +174,7 @@ function parseDeployment(value: unknown, where: string): Deployment {
     sipaFactory: optionalContractField(entry, 'sipaFactory', where),
     accountFactory: optionalContractField(entry, 'accountFactory', where),
     nameRegistry: optionalContractField(entry, 'nameRegistry', where),
+    operationExecutor: optionalContractField(entry, 'operationExecutor', where),
     depositSubsidy: blankAddress(entry.depositSubsidy) ? ZERO_ADDRESS : addressField(entry, 'depositSubsidy', where),
     withdrawalSubsidy: addressField(entry, 'withdrawalSubsidy', where),
     proverSubsidy:

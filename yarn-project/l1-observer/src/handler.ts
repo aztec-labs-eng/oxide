@@ -20,6 +20,7 @@ import { type EventStateStore, type L1EventStats, SsmEventStateStore, updateEven
 import { type L1Stats, type L1TokenBalances, type L1TokenStats, readL1Stats } from './l1_stats.js';
 import { type ClaimFpcFeeCap, type L2FeesByLabel, readL2Fees } from './l2_fees.js';
 import { type L2TipAgesByLabel, readL2Tips } from './l2_tips.js';
+import { type RelayerPricesByLabel, readRelayerPrices } from './relayer_break_even.js';
 import { S3SipaSweepStore } from './sipa_sweep_store.js';
 import { type SipaSweepCheckConfig, type SipaSweepStatsByLabel, updateSipaSweeps } from './sipa_sweeps.js';
 import {
@@ -106,6 +107,7 @@ export interface L2Checks {
   withdrawals: CheckOutcome<UnclaimedWithdrawalsByLabel>;
   sipaSweeps: CheckOutcome<SipaSweepStatsByLabel>;
   fees: CheckOutcome<L2FeesByLabel>;
+  relayerPrices: CheckOutcome<RelayerPricesByLabel>;
 }
 
 async function runL2Checks(args: {
@@ -116,6 +118,7 @@ async function runL2Checks(args: {
 }): Promise<L2Checks> {
   const { client, manifest, portalTokens, env } = args;
   const nowSeconds = Math.floor(Date.now() / 1000);
+  const relayerPrices = runCheck('relayer_break_even', () => readRelayerPrices({ client, manifest }), CHECK_TIMEOUT_MS);
   const nodes = await runNodesCheck(manifest, env);
   const connected = nodes.value ?? new Map();
   const [tips, withdrawals, sipaSweeps, fees] = await Promise.all([
@@ -141,7 +144,7 @@ async function runL2Checks(args: {
     ),
     runCheck('l2_fees', () => readL2Fees({ nodes: connected, claimFpc: claimFpcFeeCap(env) }), CHECK_TIMEOUT_MS),
   ]);
-  return { nodes, tips, withdrawals, sipaSweeps, fees };
+  return { nodes, tips, withdrawals, sipaSweeps, fees, relayerPrices: await relayerPrices };
 }
 
 function claimFpcFeeCap(env: NodeJS.ProcessEnv): ClaimFpcFeeCap | undefined {
@@ -327,6 +330,7 @@ function recordL2Metrics(
   recordWithdrawalMetrics(meter, l2);
   recordUnclaimedVolume(meter, l2, args);
   recordL2FeeMetrics(meter, l2);
+  recordRelayerPriceMetrics(meter, l2);
   recordSipaSweepMetrics(meter, l2);
 }
 
@@ -376,6 +380,21 @@ function recordL2FeeMetrics(meter: Meter, l2: L2Checks): void {
       meter
         .createGauge(Metrics.L1_OBSERVER_CLAIM_FPC_FEE_HEADROOM)
         .record(fees.claimFpcFeeHeadroom, labelAttributes(label));
+    }
+  }
+}
+
+function recordRelayerPriceMetrics(meter: Meter, l2: L2Checks): void {
+  for (const [label, prices] of l2.relayerPrices.value ?? []) {
+    for (const price of prices) {
+      const attributes = {
+        ...labelAttributes(label),
+        ...tokenMetricAttributes(price.tokenSymbol),
+        [Attributes.L1_OBSERVER_OPERATION_KIND.name]: price.kind,
+      };
+      meter
+        .createGauge(Metrics.L1_OBSERVER_RELAYER_MIN_TIP)
+        .record(formatTokenAmount(price.value, price.tokenDecimals), attributes);
     }
   }
 }
@@ -431,7 +450,7 @@ function recordSipaSweepMetrics(meter: Meter, l2: L2Checks): void {
       .record(sweeps.oldestUnsweptAgeSeconds, labelAttributes(label));
   }
   const failed = meter.createCounter(Metrics.L1_OBSERVER_CHECK_FAILED);
-  for (const outcome of [l2.nodes, l2.tips, l2.withdrawals, l2.sipaSweeps, l2.fees]) {
+  for (const outcome of [l2.nodes, l2.tips, l2.withdrawals, l2.sipaSweeps, l2.fees, l2.relayerPrices]) {
     if (outcome.failed) {
       failed.add(1, { [Attributes.L1_OBSERVER_CHECK_NAME.name]: outcome.name });
     }

@@ -177,6 +177,9 @@ exporters:
           - [service.name, deployment.environment.name, oxide.l1_observer.deployment_label, oxide.l1_observer.token_symbol]
         metric_name_selectors: ["^oxide\\.l1_observer\\.withdrawal\\.unclaimed_volume$"]
       - dimensions:
+          - [service.name, deployment.environment.name, oxide.l1_observer.deployment_label, oxide.l1_observer.token_symbol, oxide.l1_observer.operation_kind]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.relayer\\.min_tip$"]
+      - dimensions:
           - [service.name, deployment.environment.name, oxide.l1_observer.check_name]
         metric_name_selectors: ["^oxide\\.l1_observer\\.check\\.failed$"]
       - dimensions:
