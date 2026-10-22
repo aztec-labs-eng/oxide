@@ -15,9 +15,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@aztec-foundation/bb.js@npm:6.0.0-rc.6":
-  version: 6.0.0-rc.6
-  resolution: "@aztec-foundation/bb.js@npm:6.0.0-rc.6"
+"@aztec-foundation/bb.js@npm:6.0.0":
+  version: 6.0.0
+  resolution: "@aztec-foundation/bb.js@npm:6.0.0"
   dependencies:
     comlink: "npm:^4.4.1"
     commander: "npm:^12.1.0"
@@ -28,16 +28,16 @@ __metadata:
     tslib: "npm:^2.4.0"
   bin:
     bb: dest/node/bin/index.js
-  checksum: 10c0/2d4aeb28ade864fd67225fde67d622e08c06506d7afb033798430613398385ad8d776f7c18ff9945256f28783786d18be6d451c20020cd0d1df36d395afdbc98
+  checksum: 10c0/8cfe6da352273e649e1a08ace0cbfd06fbe1b8d8b71e5218b6514d964812602a1b3f4bbbea2b00e9747e8b28693482d0ce444eefc6e9b0fd6104bb09f5940071
   languageName: node
   linkType: hard
 
-"@aztec-foundation/l1-artifacts@npm:6.0.0-rc.6":
-  version: 6.0.0-rc.6
-  resolution: "@aztec-foundation/l1-artifacts@npm:6.0.0-rc.6"
+"@aztec-foundation/l1-artifacts@npm:6.0.0":
+  version: 6.0.0
+  resolution: "@aztec-foundation/l1-artifacts@npm:6.0.0"
   dependencies:
     tslib: "npm:^2.4.0"
-  checksum: 10c0/2305c4e1e7dd2a4bd2be2115befaf2e751a4fe0bb7f3c3d4c59381a3aef34f3b6e1a0ae97066f867243cedbfe299ff4f7bb593d7bbd05ec43992b769f0477633
+  checksum: 10c0/c1f36ab5e331b082469488bba193fd25c588958ff0fc5e1bdef31510bc2dbe6b8039c4a0c860f8afd5cb3df930ae4c00e42e0da2b463e8853fcb42214261a389
   languageName: node
   linkType: hard
 
@@ -943,8 +943,8 @@ __metadata:
   resolution: "oxide-l1-build-dependencies@workspace:."
   dependencies:
     "@account-abstraction/contracts": "npm:^0.8.0"
-    "@aztec-foundation/bb.js": "npm:6.0.0-rc.6"
-    "@aztec-foundation/l1-artifacts": "npm:6.0.0-rc.6"
+    "@aztec-foundation/bb.js": "npm:6.0.0"
+    "@aztec-foundation/l1-artifacts": "npm:6.0.0"
     "@openzeppelin/contracts": "npm:5.6.1"
     "@uniswap/universal-router": "npm:2.1.0"
     "@uniswap/v2-core": "npm:1.0.1"
