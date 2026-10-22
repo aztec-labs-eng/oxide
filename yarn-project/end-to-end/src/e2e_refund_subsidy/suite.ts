@@ -10,9 +10,12 @@ import {
   buildRefundUnprocessedDepositCalldata,
 } from '@oxide/oxide-client/atlatl/index.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
-import { buildRefundOperation } from '@oxide/oxide-client/refund_operation.js';
 import type { NullificationEffectData } from '@oxide/oxide-client/token_operations_collector.js';
-import { computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import {
+  type BroadcastL1Operation,
+  L1OperationCondition,
+  computeL1OperationId,
+} from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { MAX_FROZEN_NOTES_PER_REFUND, MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
@@ -335,13 +338,12 @@ export function describeRefundSubsidy(
           const amount = item.kind === 'notes' ? item.amount : item.deposit.amount;
           const recipient = EthAddress.random();
           const calldata = await refundCalldata(shape, item, recipient, tip);
-          const operation = buildRefundOperation(
-            {
-              withdrawalSubsidy: portal.withdrawalSubsidyAddress,
-              payoutToken: EthAddress.fromString(portal.token.address),
-            },
-            calldata,
-          );
+          const operation: BroadcastL1Operation = {
+            target: portal.withdrawalSubsidyAddress,
+            payoutToken: EthAddress.fromString(portal.token.address),
+            calldata: Buffer.from(calldata.slice(2), 'hex'),
+            condition: L1OperationCondition.immediate(),
+          };
           const operationId = computeL1OperationId(operation);
           await broadcastL1Operation(broadcaster, operation).send({ from: rollupSetup.context.accounts[0] });
           // The relayer evaluates an immediate operation in the poll cycle that discovers it. A rung opens the gate only
