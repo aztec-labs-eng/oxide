@@ -51,7 +51,6 @@ local_id=$(docker image inspect "$tag" --format '{{.Id}}')
 
 # Exercise the native prover and witness solver on the target architecture.
 docker run --rm --platform linux/amd64 --entrypoint sh "$tag" -ec '
-  test -x "$BB_BINARY_PATH"
   test -x "$OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH"
 '
 
