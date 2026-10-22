@@ -10,6 +10,18 @@ output "tee_state_bucket" {
   value = aws_s3_bucket.this["tee"].id
 }
 
+output "observer_state_bucket" {
+  value = aws_s3_bucket.this["observer"].id
+}
+
+output "log_forwarder_state_bucket" {
+  value = aws_s3_bucket.this["log-forwarder"].id
+}
+
+output "public_registry_state_bucket" {
+  value = aws_s3_bucket.this["public-registry"].id
+}
+
 output "state_kms_key_arn" {
   value = aws_kms_key.state.arn
 }

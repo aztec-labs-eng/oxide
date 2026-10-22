@@ -33,11 +33,14 @@ resource "aws_kms_alias" "releases" {
 
 locals {
   bucket_kms_key_arns = {
-    resolver  = aws_kms_key.state.arn
-    relayer   = aws_kms_key.state.arn
-    tee       = aws_kms_key.state.arn
-    etherplan = aws_kms_key.etherplan.arn
-    releases  = aws_kms_key.releases.arn
+    resolver        = aws_kms_key.state.arn
+    relayer         = aws_kms_key.state.arn
+    tee             = aws_kms_key.state.arn
+    observer        = aws_kms_key.state.arn
+    log-forwarder   = aws_kms_key.state.arn
+    public-registry = aws_kms_key.state.arn
+    etherplan       = aws_kms_key.etherplan.arn
+    releases        = aws_kms_key.releases.arn
   }
 }
 

@@ -8,6 +8,7 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 : "${TARGET_ENVIRONMENT:?TARGET_ENVIRONMENT is required}"
 : "${MAJOR_VERSION:?MAJOR_VERSION is required}"
 : "${L1_OBSERVER_ECR_REPOSITORY:?L1_OBSERVER_ECR_REPOSITORY is required}"
+: "${OBSERVER_STATE_BUCKET:?OBSERVER_STATE_BUCKET is required}"
 [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]] || die "Invalid environment: ${TARGET_ENVIRONMENT}"
 [[ $MAJOR_VERSION =~ ^(0|[1-9][0-9]*)$ ]] || die "Invalid major version: ${MAJOR_VERSION}"
 
@@ -20,7 +21,6 @@ profile="environments/profiles/${TARGET_ENVIRONMENT}.json"
 account="$(jq -er .accountId "$profile")"
 region="$(jq -er .region "$profile")"
 ssm_root="$(jq -er .ssmRoot "$profile")"
-state_bucket="$(jq -er .rootStateBucket "$profile")"
 manifest_url="https://$(jq -er .domain "$profile")/v${MAJOR_VERSION}/${TARGET_ENVIRONMENT}/releases.json"
 
 export AWS_REGION="$region" AWS_DEFAULT_REGION="$region" AWS_PAGER=""
@@ -63,7 +63,7 @@ fi
 cp infra/observer/*.tf "$work/"
 tf() { terraform -chdir="$work" "$@"; }
 tf init -input=false -reconfigure \
-  -backend-config="bucket=${state_bucket}" \
+  -backend-config="bucket=${OBSERVER_STATE_BUCKET}" \
   -backend-config="key=oxide/${TARGET_ENVIRONMENT}/observer/terraform.tfstate" \
   -backend-config="region=${region}" >&2
 

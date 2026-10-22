@@ -8,6 +8,6 @@ Apply order: `infra/root`, this root, `infra/tee/platform`, then the units.
 
 ```sh
 env=dev; p=../../environments/profiles/$env.json
-terraform init -backend-config="bucket=$(jq -er .rootStateBucket $p)" -backend-config="region=$(jq -er .region $p)" -backend-config="key=oxide/$env/log-forwarder/terraform.tfstate"
+terraform init -backend-config="bucket=<LOG_FORWARDER_STATE_BUCKET>" -backend-config="region=$(jq -er .region $p)" -backend-config="key=oxide/$env/log-forwarder/terraform.tfstate"
 terraform apply -var environment=$env
 ```
