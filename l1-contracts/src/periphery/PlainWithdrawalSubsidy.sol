@@ -47,6 +47,9 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
 
   uint8 public constant FEED_DECIMALS = 8;
 
+  // solhint-disable oxide/no-comments
+  // The ceilings stop a relayer from padding calldata to drain the pot. A calldata length check costs more gas.
+  // solhint-enable oxide/no-comments
   uint256 public constant WITHDRAWAL_GAS_CEILING = 300_000;
   uint256 public constant FROZEN_NOTES_REFUND_GAS_CEILING = 2_800_000;
   uint256 public constant FROZEN_DEPOSITS_REFUND_GAS_CEILING = 2_450_000;
