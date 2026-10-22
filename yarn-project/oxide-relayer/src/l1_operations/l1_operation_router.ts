@@ -1,15 +1,22 @@
-import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import type { Logger } from '@aztec-labs/foundation/log';
 
 import { type BroadcastL1Operation, L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { addressKey } from '@oxide/watcher-lib/address-key';
+
+import {
+  BaseError,
+  ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
+  type PublicClient,
+  parseAbi,
+} from 'viem';
 
 import type {
   DeploymentEnvManifestPublicConfig,
   ResolvedManifestDeployment,
 } from '../config/deployment_env_manifest.js';
 import type { PendingL1Operation, StateStore } from '../state/types.js';
-import type { ExitPortals } from './exit_targets.js';
 
 /** What a worker needs: which operations on its Broadcaster are its to handle. */
 export interface L1OperationOwnership {
@@ -47,11 +54,13 @@ export class L1OperationRouter {
   private readonly workers = new Map<string, RoutedDeployment[]>();
   /** The store of each running worker, by `addressKey` of its Portal. */
   private readonly stores = new Map<string, Pick<StateStore, 'getPendingL1Operation'>>();
+  /** The Portal that each finalization target forwards to, by `addressKey` of the target. A subsidy's `PORTAL()` is immutable. */
+  private readonly forwardedPortals = new Map<string, EthAddress>();
 
   constructor(
     private readonly log: Logger,
-    /** Finds the Portal of a finalization that targets a contract that forwards it. Without it, only a Portal target routes. */
-    private readonly exitPortals?: Pick<ExitPortals, 'forwardedPortal'>,
+    /** Reads the Portal that a finalization target names in `PORTAL()`. */
+    private readonly l1Client: Pick<PublicClient, 'readContract'>,
   ) {}
 
   /** Adds the worker of a deployment before it starts. Adding a deployment that the router already has does nothing. */
@@ -111,12 +120,52 @@ export class L1OperationRouter {
       const portalWorker = workers.find(
         ({ publicConfig }) => addressKey(publicConfig.portal) === addressKey(operation.target),
       );
-      if (portalWorker || !this.exitPortals) {
+      if (portalWorker) {
         return portalWorker;
       }
-      const portal = await this.exitPortals.forwardedPortal(operation.target);
+      const key = addressKey(operation.target);
+      const portal = this.forwardedPortals.get(key) ?? (await readForwardedPortal(this.l1Client, operation.target));
+      if (portal) {
+        this.forwardedPortals.set(key, portal);
+      }
       return portal && workers.find(({ publicConfig }) => publicConfig.portal.equals(portal));
     }
     return workers.find(({ publicConfig }) => publicConfig.token.equals(operation.payoutToken)) ?? workers[0];
+  }
+}
+
+const PORTAL_GETTER_ABI = parseAbi(['function PORTAL() view returns (address)']);
+
+/**
+ * Check if l1 operation target has PORTAL() fn on it and calls it if yes.
+ * Returns the portal that `PORTAL()` names, or undefined when the target has no `PORTAL()`.
+ *
+ * This function is a hack that got introduced when the withdrawals started to be routed through
+ * the PlainWithdrawalSubsidy.sol contract as then the l1 operation didn't point directly at portal but instead it
+ * started to point at the subsidy contract and we need to figure out the portal for withdrawal completion.
+ *
+ * WARNING: This code is not great and we will hopefully redesign it all as part of this project:
+ * https://linear.app/aztec-labs/project/relayer-and-subsidies-tech-debt-28433953df9d/
+ */
+async function readForwardedPortal(
+  client: Pick<PublicClient, 'readContract'>,
+  target: EthAddress,
+): Promise<EthAddress | undefined> {
+  try {
+    return EthAddress.fromString(
+      await client.readContract({ address: target.toString(), abi: PORTAL_GETTER_ABI, functionName: 'PORTAL' }),
+    );
+  } catch (error) {
+    const noPortalGetter =
+      error instanceof BaseError &&
+      error.walk(
+        cause => cause instanceof ContractFunctionRevertedError || cause instanceof ContractFunctionZeroDataError,
+      ) !== null;
+    if (noPortalGetter) {
+      // A revert or an empty return: the target has no `PORTAL()`, so it forwards to no portal.
+      return undefined;
+    }
+    // The read failed, for example on RPC. Throw so the poll tries again, and the operation is not dropped.
+    throw error;
   }
 }
