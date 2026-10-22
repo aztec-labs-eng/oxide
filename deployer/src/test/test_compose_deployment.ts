@@ -7,6 +7,7 @@ import {
   buildEntry,
   depositStatus,
   entryPlanSha256,
+  isApp,
   namesSkipped,
   parseRequest,
   planEntry,
@@ -800,6 +801,28 @@ test('an entry revision is published only when a field other than provenance cha
     /a Portal is frozen/,
   );
   assert.ok(planEntry(store, records, buildEntry(records, { ...live, warnings: ['portal-frozen:brg-dai-v7'] }, later)).changed);
+});
+
+test('recomposition keeps ENS metadata added after deployment', () => {
+  const { store, request } = fixture();
+  const records = resolveRecords(request, store);
+  const entry = buildEntry(records, live, meta);
+  assert.ok(isApp(entry));
+  publishEntry(store, planEntry(store, records, entry));
+  const ens = { ensDomain: 'oxidepoc.eth', ensNode: hex('a', 64) };
+  const amended = publishEntry(store, planEntry(store, records, { ...entry, ...ens }));
+  assert.equal(amended.published, true);
+  assert.equal(planEntry(store, records, buildEntry(records, live, later)).changed, false);
+
+  const revised = publishEntry(
+    store,
+    planEntry(store, records, buildEntry(records, { warnings: ['rollup-not-canonical'] }, later)),
+  );
+  assert.equal(revised.published, true);
+  assert.deepEqual(revised.record.previous, amended.ref);
+  assert.ok(isApp(revised.record.entry));
+  assert.equal(revised.record.entry.ensDomain, ens.ensDomain);
+  assert.equal(revised.record.entry.ensNode, ens.ensNode);
 });
 
 test('a bridge entry can gain or change a channel, but never lose it or become an app', () => {
