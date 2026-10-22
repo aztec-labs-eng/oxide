@@ -1,9 +1,10 @@
+import { redactedHttp } from '@oxide/oxide-lib/redacted_http.js';
 import { Attributes, Metrics, initTelemetry } from '@oxide/telemetry';
 
 import { S3Client } from '@aws-sdk/client-s3';
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { SSMClient } from '@aws-sdk/client-ssm';
-import { type PublicClient, createPublicClient, formatUnits, http } from 'viem';
+import { type PublicClient, createPublicClient, formatUnits } from 'viem';
 
 import { type NodesByLabel, connectManifestNodes } from './aztec_node.js';
 import { type CheckOutcome, runCheck } from './checks.js';
@@ -29,7 +30,7 @@ const s3 = new S3Client({});
 export async function handler(): Promise<void> {
   const config = readConfig(process.env);
   const [rpcUrl, published] = await Promise.all([readL1RpcUrl(config.secretId), readManifest(config.manifestUrl)]);
-  const client = createPublicClient({ transport: http(rpcUrl, { batch: true }) });
+  const client = createPublicClient({ transport: redactedHttp(rpcUrl, { batch: true }) });
   const manifest = await environmentTokenDeployments(client, published);
   const [stats, events, l2] = await Promise.all([
     readL1Stats(client, manifest),

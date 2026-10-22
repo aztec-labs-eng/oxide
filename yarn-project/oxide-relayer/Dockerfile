@@ -10,7 +10,7 @@
 # ---------- Stage 1: builder ----------
 # Debian trixie base (same digest as resolver-service/Dockerfile): @aztec/bb.js's native module needs
 # a newer libstdc++ than bookworm ships.
-FROM node:24-trixie-slim@sha256:366fdef91728b1b7fa18c84fba63b6e79ed77b7e10cc206878e9705da4d7b169 AS builder
+FROM node:24.22.1-trixie-slim@sha256:43b9ba1142b8dcf33fa8f922ca1be85714adc444e0586c7cf7726daaeabc1bea AS builder
 WORKDIR /repo
 
 ARG SOURCE_DATE_EPOCH=0
@@ -76,7 +76,7 @@ RUN cd yarn-project && \
     yarn workspaces focus @oxide/oxide-relayer --production
 
 # ---------- Stage 2: runtime ----------
-FROM node:24-trixie-slim@sha256:366fdef91728b1b7fa18c84fba63b6e79ed77b7e10cc206878e9705da4d7b169 AS runtime
+FROM node:24.22.1-trixie-slim@sha256:43b9ba1142b8dcf33fa8f922ca1be85714adc444e0586c7cf7726daaeabc1bea AS runtime
 WORKDIR /repo/yarn-project
 
 ENV LANG=C.UTF-8 \

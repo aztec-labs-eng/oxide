@@ -1,4 +1,6 @@
-import { createPublicClient, http } from 'viem';
+import { redactedHttp } from '@oxide/oxide-lib/redacted_http.js';
+
+import { createPublicClient } from 'viem';
 
 import type { ResolverConfig } from './config.js';
 import { createStore } from './create_store.js';
@@ -24,7 +26,7 @@ export async function runGateway(
   }
   const store = await createStore(config);
   const rateLimiter = new RedisRateLimiter(config.requestsPerHour, config.redisUrl, undefined, config.dbSchema);
-  const publicClient = createPublicClient({ transport: http(config.l1RpcUrl) });
+  const publicClient = createPublicClient({ transport: redactedHttp(config.l1RpcUrl) });
 
   const gateway = await startGateway(config, store, rateLimiter, publicClient, { telemetry });
   return {
