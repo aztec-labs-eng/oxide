@@ -1,6 +1,7 @@
 import { createLogger } from '@aztec-labs/foundation/log';
 
 import { DepositSubsidyAbi } from '@oxide/l1-contracts/abis/DepositSubsidy.js';
+import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
 import { MAX_ESCROW_ARGS_SIZE, predictEscrowAddressLocally } from '@oxide/l1-contracts/escrow.js';
 import {
   BRIDGE_ESCROW_FACTORY_ABIS,
@@ -11,11 +12,14 @@ import { type BroadcastL1Operation, L1OperationConditionKind } from '@oxide/oxid
 import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import {
+  type Abi,
   type Address,
   BaseError,
+  type ContractFunctionParameters,
   ExecutionRevertedError,
   type Hex,
   type PublicClient,
+  decodeErrorResult,
   decodeFunctionData,
   erc20Abi,
   getAddress,
@@ -37,7 +41,7 @@ import {
 } from './broadcast_scan.js';
 import { type CheckResult, type Deadline, type LabelFailure, labelFailure } from './checks.js';
 import type { Deployment, DeploymentManifest } from './deployment_manifest.js';
-import { multicallInChunks } from './multicall.js';
+import { type ReadResult, multicallInChunks, resultOf } from './multicall.js';
 import type {
   TrackedKind,
   TrackedOperationRow,
@@ -49,19 +53,22 @@ const log = createLogger('oxide:l1-observer:tracked-operations');
 
 export interface TrackedOperationCheckConfig {
   stuckAfterSeconds: number;
+  migrationPendingAfterSeconds: number;
   rowTtlSeconds: number;
   unfundedRowTtlSeconds: number;
   lookbackBlocks: number;
 }
 
-export interface SwapEscrowStats {
+export interface TrackedOperationStats {
   unexecuted: number;
   oldestUnexecutedAgeSeconds: number;
   capped: number;
   factories: number;
+  refundPending: number;
+  refundPendingOldestAgeSeconds: number;
 }
 
-export type SwapEscrowStatsByLabel = Map<string, SwapEscrowStats>;
+export type TrackedOperationStatsByLabel = Map<string, TrackedOperationStats>;
 
 interface Watch {
   target: Address;
@@ -69,7 +76,9 @@ interface Watch {
   recipient: Address;
   token: Address;
   threshold: bigint;
+  nullifiers?: Hex[];
   owns: (deployment: Deployment) => boolean;
+  acrossEntries?: boolean;
 }
 
 const ESCROW_FACTORY_FIELDS = [
@@ -96,11 +105,13 @@ interface Pricing {
   tokenWeiPerEthByLabel: Map<string, bigint>;
 }
 
+type RowRead = { status: 'failure'; error: Error } | { status: 'success'; values: unknown[]; simulation?: string };
+
+const MAX_ROWS_PER_LABEL = 100;
+
 const RUNS = 'runs';
 
 const TIP_BELOW_COST = 'tip below gas cost';
-
-const MAX_ROWS_PER_LABEL = 100;
 
 const UNFUNDED_RANK = 1;
 
@@ -115,13 +126,37 @@ const PRICE_FEED_ABI = parseAbi([
 
 const SIMULATION_SENDER = '0x000000000000000000000000000000000000dEaD';
 
+const REFUND_DONE_ERROR = 'OxidePortal__RefundNullifierAlreadySpent';
+
 const ESCROW_FACTORY_ABI = [...SWAP_ESCROW_FACTORY_ABIS, ...BRIDGE_ESCROW_FACTORY_ABIS].flatMap(abi =>
   abi.filter(item => item.type === 'function' && item.name === 'deployAndExecute'),
+);
+
+const PERMANENT_REFUND_ERRORS = [
+  'OxidePortal__InvalidFrozenNotesRefundProof',
+  'OxidePortal__InvalidFrozenDepositRefundProof',
+  'OxidePortal__InvalidUnprocessedDepositRefundProof',
+  'ECDSAInvalidSignature',
+  'ECDSAInvalidSignatureLength',
+  'ECDSAInvalidSignatureS',
+];
+
+const STUCK_REFUND_ERRORS = ['OxidePortal__UnregisteredTEE', 'Caps__TxLimitSurpassed', 'Caps__GlobalLimitSurpassed'];
+
+const REVERT_ABI = [OxidePortalAbi as Abi, ...SWAP_ESCROW_FACTORY_ABIS, ...BRIDGE_ESCROW_FACTORY_ABIS].flatMap(abi =>
+  abi.filter(item => item.type === 'error'),
+);
+
+const REFUND_FUNCTIONS = ['refundFrozenNotes', 'refundFrozenDeposit', 'refundUnprocessedDeposit'];
+
+const REFUND_ABI = (OxidePortalAbi as Abi).filter(
+  item => item.type === 'function' && REFUND_FUNCTIONS.includes(item.name),
 );
 
 const WATCHES: Record<TrackedKind, (operation: BroadcastL1Operation) => Watch | undefined> = {
   swap: operation => escrowWatch(operation, ['swapEscrowFactory', 'swapEscrowFactoryV2']),
   bridge: operation => escrowWatch(operation, ['cctpBridgeEscrowFactory', 'acrossBridgeEscrowFactory']),
+  refund: refundWatch,
 };
 
 const SWAP_ESCROW_KINDS: TrackedKind[] = ['swap', 'bridge'];
@@ -135,13 +170,13 @@ export async function updateTrackedOperations(args: {
   nowSeconds: number;
   extractOperations?: OperationExtractor;
   deadline?: Deadline;
-}): Promise<CheckResult<SwapEscrowStatsByLabel>> {
+}): Promise<CheckResult<TrackedOperationStatsByLabel>> {
   const state = await args.store.load();
   const targets = broadcastTargets(args.manifest, args.nodes, deployment => deployment);
   const failures = await scanTargets(args, state, targets);
   pruneProcessedTxs(state, manifestBroadcasters(args.manifest));
-  const labels = new Set(args.manifest.deployments.map(deployment => deployment.label));
-  state.rows = state.rows.filter(row => labels.has(row.label));
+  const manifestLabels = new Set(args.manifest.deployments.map(deployment => deployment.label));
+  state.rows = state.rows.filter(row => manifestLabels.has(row.label));
   const context = { ...args.config, nowSeconds: args.nowSeconds, deployments: args.manifest.deployments };
   failures.push(...(await settleRows(args.client, state, context)));
   const capped = capRows(state);
@@ -149,11 +184,13 @@ export async function updateTrackedOperations(args: {
     throw new Error('check deadline passed before save');
   }
   await args.store.save(state);
-  return { value: summarize(state, labelsOf(targets), { ...args, capped }), failures };
+  const labels = [...new Set([...labelsOf(targets), ...state.rows.map(row => row.label)])];
+  return { value: summarize(state, labels, { ...args, capped }), failures };
 }
 
 async function scanTargets(
   args: {
+    manifest: DeploymentManifest;
     config: TrackedOperationCheckConfig;
     nowSeconds: number;
     extractOperations?: OperationExtractor;
@@ -165,7 +202,7 @@ async function scanTargets(
   const failures: LabelFailure[] = [];
   for (const target of targets) {
     try {
-      const scan = { target, state, nowSeconds: args.nowSeconds };
+      const scan = { target, manifest: args.manifest, state, nowSeconds: args.nowSeconds };
       await scanBroadcasts(target, state, {
         extract: args.extractOperations ?? extractBroadcastOperations,
         visit: scanned => Promise.resolve(trackSafely(scan, scanned)),
@@ -181,6 +218,7 @@ async function scanTargets(
 
 interface Scan {
   target: BroadcastTarget<Deployment>;
+  manifest: DeploymentManifest;
   state: TrackedOperationState;
   nowSeconds: number;
 }
@@ -202,7 +240,7 @@ function track(scan: Scan, scanned: ScannedOperation): void {
   if (!isTracked(kind) || watch === undefined) {
     return;
   }
-  const entry = scan.target.entries.find(watch.owns);
+  const entry = (watch.acrossEntries ? scan.manifest.deployments : scan.target.entries).find(watch.owns);
   if (entry === undefined) {
     log.warn(`${kind} operation for ${watch.recipient} belongs to no manifest entry; the check ignores it`, {
       event: 'tracked_operation_foreign',
@@ -220,6 +258,7 @@ function track(scan: Scan, scanned: ScannedOperation): void {
     recipient: watch.recipient,
     token: watch.token,
     threshold: watch.threshold.toString(),
+    ...(watch.nullifiers === undefined ? {} : { nullifiers: watch.nullifiers }),
     l2TxHash: scanned.l2TxHash,
     broadcastAt: scanned.broadcastAt,
     firstSeen: scan.nowSeconds,
@@ -261,6 +300,39 @@ function escrowWatch(operation: BroadcastL1Operation, factories: EscrowFactoryFi
   };
 }
 
+function refundWatch(operation: BroadcastL1Operation): Watch | undefined {
+  const nullifiers = refundNullifiersOf(operation);
+  if (nullifiers === undefined) {
+    return undefined;
+  }
+  const portal = getAddress(operation.target.toString());
+  return {
+    target: portal,
+    calldata: calldataOf(operation),
+    recipient: portal,
+    token: getAddress(operation.payoutToken.toString()),
+    threshold: 0n,
+    nullifiers,
+    owns: deployment => sameAddress(deployment.portal, portal),
+    acrossEntries: true,
+  };
+}
+
+function refundNullifiersOf(operation: BroadcastL1Operation): Hex[] | undefined {
+  try {
+    const { args } = decodeFunctionData({ abi: REFUND_ABI, data: calldataOf(operation) });
+    const call = args?.[0] as { nullifiers?: readonly Hex[]; siloedNullifier?: Hex } | undefined;
+    const nullifiers = call?.nullifiers ?? (call?.siloedNullifier === undefined ? [] : [call.siloedNullifier]);
+    return nullifiers.length === 0 ? undefined : [...nullifiers];
+  } catch {
+    return undefined;
+  }
+}
+
+function calldataOf(operation: BroadcastL1Operation): Hex {
+  return `0x${operation.calldata.toString('hex')}`;
+}
+
 function predictsEscrow(operation: BroadcastL1Operation, factory: Address, recipient: Address): boolean {
   const args = operation.calldata.subarray(4);
   if (args.length > MAX_ESCROW_ARGS_SIZE) {
@@ -280,10 +352,6 @@ function relayerTipOf(operation: BroadcastL1Operation): bigint | undefined {
   }
 }
 
-function calldataOf(operation: BroadcastL1Operation): Hex {
-  return `0x${operation.calldata.toString('hex')}`;
-}
-
 function addRow(state: TrackedOperationState, row: TrackedOperationRow): void {
   const key = rowKey(row);
   if (!state.rows.some(existing => rowKey(existing) === key)) {
@@ -292,7 +360,19 @@ function addRow(state: TrackedOperationState, row: TrackedOperationRow): void {
 }
 
 function rowKey(row: TrackedOperationRow): string {
-  return `${row.recipient}:${row.token}`.toLowerCase();
+  return (row.kind === 'refund' ? row.calldata : `${row.recipient}:${row.token}`).toLowerCase();
+}
+
+function readsOf(row: TrackedOperationRow): ContractFunctionParameters[] {
+  if (row.kind === 'refund') {
+    return (row.nullifiers ?? []).map(nullifier => ({
+      address: row.recipient,
+      abi: OxidePortalAbi,
+      functionName: '$isRefundNullifierSpent',
+      args: [nullifier],
+    }));
+  }
+  return [{ address: row.token, abi: erc20Abi, functionName: 'balanceOf', args: [row.recipient] }];
 }
 
 async function settleRows(
@@ -300,49 +380,90 @@ async function settleRows(
   state: TrackedOperationState,
   context: SettleContext,
 ): Promise<LabelFailure[]> {
-  const balances = await multicallInChunks<bigint>(
-    client,
-    state.rows.map(row => ({ address: row.token, abi: erc20Abi, functionName: 'balanceOf', args: [row.recipient] })),
-  );
+  const reads = await readRows(client, state.rows, context);
   const failures: LabelFailure[] = [];
   state.rows = state.rows.filter((row, index) => {
-    const balance = balances[index];
-    if (balance.status === 'failure') {
-      failures.push(labelFailure(row.label, balance.error));
+    const read = reads[index];
+    if (read.status === 'failure') {
+      failures.push(labelFailure(row.label, read.error));
       row.failingSince ??= context.nowSeconds;
       return !expired(row, context.nowSeconds - row.failingSince, context.rowTtlSeconds);
     }
     delete row.failingSince;
-    return keepRow(row, balance.result, context);
+    return row.kind === 'refund' ? keepRefund(row, read, context) : keepRow(row, read, context);
   });
-  failures.push(...(await simulateStuck(client, state.rows, context)));
   state.rows = state.rows.filter(
     row => row.fundedAt === undefined || !expired(row, context.nowSeconds - row.fundedAt, context.rowTtlSeconds),
   );
   return failures;
 }
 
-async function simulateStuck(
-  client: PublicClient,
-  rows: TrackedOperationRow[],
-  context: SettleContext,
-): Promise<LabelFailure[]> {
-  const stuck = rows.filter(row => isStuck(row, context));
-  if (stuck.length === 0) {
-    return [];
+interface ReadEnv {
+  client: PublicClient;
+  context: SettleContext;
+  pricing: () => Promise<Pricing | undefined>;
+}
+
+async function readRows(client: PublicClient, rows: TrackedOperationRow[], context: SettleContext): Promise<RowRead[]> {
+  const reads = rows.map(readsOf);
+  const results = await multicallInChunks<unknown>(client, reads.flat());
+  let offset = 0;
+  const values = reads.map(rowReads => valuesOf(results.slice(offset, (offset += rowReads.length))));
+  const stuck = rows.filter((row, index) => row.kind !== 'refund' && simulates(row, values[index], context));
+  let pricing: Promise<Pricing | undefined> | undefined;
+  const env: ReadEnv = {
+    client,
+    context,
+    pricing: () => (pricing ??= readPricing(client, pricedDeployments(context.deployments, stuck))),
+  };
+  return Promise.all(rows.map((row, index) => readRow(env, row, values[index])));
+}
+
+function valuesOf(results: ReadResult<unknown>[]): unknown[] | Error {
+  try {
+    return results.map(resultOf);
+  } catch (error) {
+    return error as Error;
   }
-  const [pricing, results] = await Promise.all([
-    readPricing(client, pricedDeployments(context.deployments, stuck)),
-    Promise.allSettled(stuck.map(row => simulate(client, row))),
-  ]);
-  return stuck.flatMap((row, index) => {
-    const result = results[index];
-    if (result.status === 'rejected') {
-      return [labelFailure(row.label, result.reason)];
+}
+
+function simulates(row: TrackedOperationRow, values: unknown[] | Error, context: SettleContext): boolean {
+  return Array.isArray(values) && shouldSimulate(row, values, context);
+}
+
+async function readRow(env: ReadEnv, row: TrackedOperationRow, values: unknown[] | Error): Promise<RowRead> {
+  if (!Array.isArray(values)) {
+    return { status: 'failure', error: values };
+  }
+  try {
+    if (!shouldSimulate(row, values, env.context)) {
+      return { status: 'success', values };
     }
-    noteSimulation(row, outcomeOf(row, result.value, pricing));
-    return [];
-  });
+    return { status: 'success', values, simulation: await simulationOf(env, row) };
+  } catch (error) {
+    return { status: 'failure', error: error as Error };
+  }
+}
+
+async function simulationOf(env: ReadEnv, row: TrackedOperationRow): Promise<string> {
+  const simulation = await simulate(env.client, row);
+  return row.kind === 'refund' ? simulation.outcome : outcomeOf(row, simulation, await env.pricing());
+}
+
+function shouldSimulate(row: TrackedOperationRow, values: unknown[], context: SettleContext): boolean {
+  if (row.kind === 'refund') {
+    return (
+      !values.some(Boolean) &&
+      !permanentlyReverts(row) &&
+      (unsimulated(row) || context.nowSeconds - row.broadcastAt > context.migrationPendingAfterSeconds)
+    );
+  }
+  const funded = (values[0] as bigint) > BigInt(row.threshold);
+  return funded && row.fundedAt !== undefined && context.nowSeconds - row.fundedAt > context.stuckAfterSeconds;
+}
+
+function permanentlyReverts(row: TrackedOperationRow): boolean {
+  return PERMANENT_REFUND_ERRORS.includes(row.simulation ?? '');
 }
 
 async function simulate(client: PublicClient, row: TrackedOperationRow): Promise<Simulation> {
@@ -437,13 +558,41 @@ function isRevert(error: unknown): boolean {
 }
 
 function revertName(data: unknown): string {
-  return typeof data === 'string' ? data.slice(0, 10) : 'execution reverted';
+  if (typeof data !== 'string') {
+    return 'execution reverted';
+  }
+  try {
+    return decodeErrorResult({ abi: REVERT_ABI, data: data as Hex }).errorName;
+  } catch {
+    return data.slice(0, 10);
+  }
 }
 
-function noteSimulation(row: TrackedOperationRow, simulation: string): void {
-  if (simulation !== RUNS && simulation !== row.simulation) {
+function keepRefund(
+  row: TrackedOperationRow,
+  read: { values: unknown[]; simulation?: string },
+  context: SettleContext,
+): boolean {
+  if (read.values.some(Boolean) || read.simulation === REFUND_DONE_ERROR) {
+    return false;
+  }
+  noteSimulation(row, read.simulation);
+  return !expired(row, context.nowSeconds - row.firstSeen, context.rowTtlSeconds);
+}
+
+function keepRow(row: TrackedOperationRow, read: { values: unknown[]; simulation?: string }, context: SettleContext) {
+  if ((read.values[0] as bigint) > BigInt(row.threshold)) {
+    row.fundedAt ??= context.nowSeconds;
+    noteSimulation(row, read.simulation);
+    return true;
+  }
+  return row.fundedAt === undefined && !expired(row, context.nowSeconds - row.firstSeen, context.unfundedRowTtlSeconds);
+}
+
+function noteSimulation(row: TrackedOperationRow, simulation: string | undefined): void {
+  if (simulation !== undefined && simulation !== RUNS && simulation !== row.simulation) {
     log.warn(
-      `${row.kind} operation for ${row.recipient} of ${row.label} does not run (${simulation}); it does not count`,
+      `${row.kind} operation ${row.l2TxHash} for ${row.recipient} of ${row.label} does not run (${simulation})`,
       {
         event: 'tracked_operation_reverts',
         recipient: row.recipient,
@@ -452,68 +601,98 @@ function noteSimulation(row: TrackedOperationRow, simulation: string): void {
       },
     );
   }
-  row.simulation = simulation;
+  row.simulation = simulation ?? row.simulation;
 }
 
-function isStuck(row: TrackedOperationRow, context: SettleContext): boolean {
-  return row.fundedAt !== undefined && context.nowSeconds - row.fundedAt > context.stuckAfterSeconds;
-}
-
-function keepRow(row: TrackedOperationRow, balance: bigint, context: SettleContext): boolean {
-  if (balance > BigInt(row.threshold)) {
-    row.fundedAt ??= context.nowSeconds;
-    return true;
-  }
-  return row.fundedAt === undefined && !expired(row, context.nowSeconds - row.firstSeen, context.unfundedRowTtlSeconds);
+function reverts(row: TrackedOperationRow): boolean {
+  return row.simulation !== undefined && row.simulation !== RUNS;
 }
 
 function expired(row: TrackedOperationRow, ageSeconds: number, ttlSeconds: number): boolean {
   if (ageSeconds <= ttlSeconds) {
     return false;
   }
-  log.warn(`${row.kind} recipient ${row.recipient} of ${row.label} did not settle within the row TTL; dropping it`, {
-    event: 'tracked_operation_row_expired',
-    recipient: row.recipient,
-    token: row.token,
-    l2TxHash: row.l2TxHash,
-  });
+  log.warn(
+    `${row.kind} operation for ${row.recipient} of ${row.label} did not settle within the row TTL; dropping it`,
+    {
+      event: 'tracked_operation_row_expired',
+      recipient: row.recipient,
+      token: row.token,
+      l2TxHash: row.l2TxHash,
+    },
+  );
   return true;
 }
 
 function capRows(state: TrackedOperationState): Map<string, number> {
-  const ranked = [...state.rows].sort(
-    (a, b) =>
-      rankOf(a) - rankOf(b) || (rankOf(a) === UNFUNDED_RANK ? b.firstSeen - a.firstSeen : a.firstSeen - b.firstSeen),
-  );
-  const counts = new Map<string, number>();
+  const rows = state.rows;
+  const kept = new Set([
+    ...keepFirst(
+      rows.filter(row => row.kind !== 'refund'),
+      escrowRank,
+    ),
+    ...keepFirst(
+      rows.filter(row => row.kind === 'refund'),
+      refundRank,
+    ),
+  ]);
   const capped = new Map<string, number>();
-  const kept = new Set<TrackedOperationRow>();
-  for (const row of ranked) {
-    const count = counts.get(row.label) ?? 0;
-    if (count < MAX_ROWS_PER_LABEL) {
-      kept.add(row);
-      counts.set(row.label, count + 1);
-    } else {
+  for (const row of rows.filter(dropped => !kept.has(dropped))) {
+    log.warn(`${row.label} tracks ${MAX_ROWS_PER_LABEL} ${row.kind} rows; the check drops the row of ${row.l2TxHash}`, {
+      event: 'tracked_operation_rows_capped',
+      label: row.label,
+      l2TxHash: row.l2TxHash,
+    });
+    if (row.kind !== 'refund') {
       capped.set(row.label, (capped.get(row.label) ?? 0) + 1);
     }
   }
-  for (const [label, count] of capped) {
-    log.warn(`${count} tracked rows of ${label} are above the cap of ${MAX_ROWS_PER_LABEL} per label; dropping them`, {
-      event: 'tracked_operation_rows_capped',
-      label,
-      count,
-    });
-  }
-  state.rows = state.rows.filter(row => kept.has(row));
+  state.rows = rows.filter(row => kept.has(row));
   return capped;
 }
 
-function rankOf(row: TrackedOperationRow): number {
+function escrowRank(a: TrackedOperationRow, b: TrackedOperationRow): number {
+  const tier = escrowTier(a);
+  return tier - escrowTier(b) || (tier === UNFUNDED_RANK ? b.firstSeen - a.firstSeen : a.firstSeen - b.firstSeen);
+}
+
+function escrowTier(row: TrackedOperationRow): number {
   if (row.fundedAt === undefined) {
     return UNFUNDED_RANK;
   }
   const untested = row.simulation === undefined && BigInt(row.threshold) > 0n;
   return row.simulation === RUNS || untested ? 0 : UNFUNDED_RANK + 1;
+}
+
+function unsimulated(row: TrackedOperationRow): boolean {
+  return row.simulation === undefined;
+}
+
+function refundWaits(row: TrackedOperationRow): boolean {
+  return row.simulation === RUNS || STUCK_REFUND_ERRORS.includes(row.simulation ?? '');
+}
+
+function refundTier(row: TrackedOperationRow): number {
+  if (refundWaits(row)) {
+    return 0;
+  }
+  return reverts(row) ? 2 : 1;
+}
+
+function refundRank(a: TrackedOperationRow, b: TrackedOperationRow): number {
+  return refundTier(a) - refundTier(b) || a.firstSeen - b.firstSeen;
+}
+
+function keepFirst(
+  rows: TrackedOperationRow[],
+  rank: (a: TrackedOperationRow, b: TrackedOperationRow) => number,
+): TrackedOperationRow[] {
+  const counts = new Map<string, number>();
+  return [...rows].sort(rank).filter(row => {
+    const count = counts.get(row.label) ?? 0;
+    counts.set(row.label, count + 1);
+    return count < MAX_ROWS_PER_LABEL;
+  });
 }
 
 function summarize(
@@ -525,21 +704,37 @@ function summarize(
     capped: Map<string, number>;
     manifest: DeploymentManifest;
   },
-): SwapEscrowStatsByLabel {
-  const stats: SwapEscrowStatsByLabel = new Map();
+): TrackedOperationStatsByLabel {
+  const { config, nowSeconds } = args;
+  const ageSince = (time: number | undefined) => (time === undefined ? [] : [Math.max(nowSeconds - time, 0)]);
+  const stats: TrackedOperationStatsByLabel = new Map();
   for (const label of labels) {
-    const ages = state.rows
-      .filter(row => row.label === label && SWAP_ESCROW_KINDS.includes(row.kind) && row.simulation === RUNS)
-      .flatMap(row => (row.fundedAt === undefined ? [] : [Math.max(args.nowSeconds - row.fundedAt, 0)]))
-      .filter(age => age > args.config.stuckAfterSeconds);
+    const rows = state.rows.filter(row => row.label === label);
+    const escrows = pending(
+      rows
+        .filter(row => SWAP_ESCROW_KINDS.includes(row.kind) && row.simulation === RUNS)
+        .flatMap(row => ageSince(row.fundedAt)),
+      config.stuckAfterSeconds,
+    );
+    const refunds = pending(
+      rows.filter(row => row.kind === 'refund' && refundWaits(row)).flatMap(row => ageSince(row.broadcastAt)),
+      config.migrationPendingAfterSeconds,
+    );
     stats.set(label, {
-      unexecuted: ages.length,
-      oldestUnexecutedAgeSeconds: ages.reduce((oldest, age) => Math.max(oldest, age), 0),
+      unexecuted: escrows.count,
+      oldestUnexecutedAgeSeconds: escrows.oldest,
       capped: args.capped.get(label) ?? 0,
       factories: escrowFactoryCount(args.manifest, label),
+      refundPending: refunds.count,
+      refundPendingOldestAgeSeconds: refunds.oldest,
     });
   }
   return stats;
+}
+
+function pending(ages: number[], afterSeconds: number): { count: number; oldest: number } {
+  const late = ages.filter(age => age > afterSeconds);
+  return { count: late.length, oldest: late.reduce((oldest, age) => Math.max(oldest, age), 0) };
 }
 
 function escrowFactoryCount(manifest: DeploymentManifest, label: string): number {

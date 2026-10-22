@@ -794,6 +794,50 @@ export const L1_OBSERVER_SWAP_ESCROW_FACTORIES = defineMetric({
   optionalAttributes: [],
 });
 
+export const L1_OBSERVER_MIGRATION_REFUND_PENDING = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.migration.refund_pending',
+  description:
+    'Number of refund operations on the portal of a manifest entry that are broadcast for longer than the pending threshold and whose simulation runs.',
+  unit: '{operation}',
+  valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_MIGRATION_REFUND_PENDING_OLDEST_AGE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.migration.refund_pending_oldest_age',
+  description:
+    'Age of the oldest pending refund operation of a manifest entry, from the block timestamp of its broadcast.',
+  unit: 's',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_MIGRATION_SWEEP_PENDING = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.migration.sweep_pending',
+  description:
+    'Number of UpdateMetadata SIPAs of a manifest entry that hold more than the deposit fee and are not swept after the SIPA stuck threshold.',
+  unit: '{sipa}',
+  valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_MIGRATION_SWEEP_PENDING_OLDEST_AGE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.migration.sweep_pending_oldest_age',
+  description:
+    'Age of the oldest unswept UpdateMetadata SIPA of a manifest entry, from the first run that saw it funded, or from its broadcast if the sweep does not wait for funding.',
+  unit: 's',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
 export const L1_OBSERVER_L1_BASE_FEE = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.l1.base_fee_gwei',
@@ -931,6 +975,10 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_SWAP_ESCROW_UNEXECUTED_OLDEST_AGE,
   L1_OBSERVER_SWAP_ESCROW_CAPPED,
   L1_OBSERVER_SWAP_ESCROW_FACTORIES,
+  L1_OBSERVER_MIGRATION_REFUND_PENDING,
+  L1_OBSERVER_MIGRATION_REFUND_PENDING_OLDEST_AGE,
+  L1_OBSERVER_MIGRATION_SWEEP_PENDING,
+  L1_OBSERVER_MIGRATION_SWEEP_PENDING_OLDEST_AGE,
   L1_OBSERVER_L1_BASE_FEE,
   L1_OBSERVER_L1_PRIORITY_FEE,
   L1_OBSERVER_L2_MIN_FEE_PER_MANA,

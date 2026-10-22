@@ -1,3 +1,5 @@
+import type { SipaIntent } from '@oxide/l1-contracts/sipa_factory.js';
+
 import type { S3Client } from '@aws-sdk/client-s3';
 import type { Address } from 'viem';
 
@@ -14,6 +16,7 @@ export interface SipaSweepRow {
   firstSeen: number;
   l2TxHash: string;
   depositFee?: string;
+  intent?: SipaIntent;
   status: SipaSweepStatus;
 }
 
