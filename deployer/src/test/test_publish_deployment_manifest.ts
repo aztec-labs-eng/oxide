@@ -53,7 +53,12 @@ test('patch advances the highest version and minor advances its minor number', (
 test('republishing a deployment ID keeps its label and replaces its entry', () => {
   const first = release('dep-v8', 'v1.1.4');
   const second = release('dep-v10', 'v1.1.5');
-  const result = upsertRelease({ schemaVersion: '5', deployments: [first, second] }, entry('dep-v8', 'later'), '1', 'minor');
+  const result = upsertRelease(
+    { schemaVersion: '5', deployments: [first, second] },
+    entry('dep-v8', 'later'),
+    '1',
+    'minor',
+  );
   assert.deepEqual(result.release, release('dep-v8', 'v1.1.4', 'later'));
   assert.deepEqual(result.releases.deployments, [result.release, second]);
 });
@@ -66,9 +71,7 @@ test('public release lists omit warnings from new and previously published entri
   assert.ok(!Object.hasOwn(category.release, 'warnings'));
 
   const oldEnvironment = { ...listed('dep-v8', '0xAA'), warnings: ['portal-frozen'] };
-  const environment = upsertEnvironmentRelease(
-    { schemaVersion: '5', deployments: [oldEnvironment] }, input,
-  );
+  const environment = upsertEnvironmentRelease({ schemaVersion: '5', deployments: [oldEnvironment] }, input);
   assert.ok(environment.releases.deployments.every(item => !Object.hasOwn(item, 'warnings')));
   assert.ok(!Object.hasOwn(environment.release, 'warnings'));
   assert.deepEqual(input.warnings, ['funded-deposit-smoke-skipped']);
@@ -83,14 +86,36 @@ test('legacy vX label becomes vX.0.0 when reading an existing flat array', () =>
   assert.equal(wrapped.release.label, 'v1.0.1');
 });
 
+test('older backfill labels become deployment IDs without advancing or renumbering app releases', () => {
+  const history = {
+    ...release('dep-v5-history', 'v6.9.9'),
+    legacySource: { url: 'https://earlier.example/releases.json', sha256: 'a'.repeat(64) },
+  };
+  const onlyHistory = { schemaVersion: '5', deployments: [history] };
+  const first = upsertRelease(onlyHistory, entry('dep-v6'), '6');
+  assert.equal(first.release.label, 'v6.0.0');
+  assert.deepEqual(first.releases.deployments[0], { ...history, label: 'dep-v5-history' });
+  const alreadyPublished = { schemaVersion: '5', deployments: [history, release('dep-v6', 'v6.0.1')] };
+  const next = upsertRelease(alreadyPublished, entry('dep-v7'), '6');
+  assert.equal(next.release.label, 'v6.0.2');
+  assert.equal(next.releases.deployments[1]!.label, 'v6.0.1');
+  assert.equal(upsertRelease(next.releases, entry('dep-v6', 'later'), '6').release.label, 'v6.0.1');
+});
+
 test('public releases reject malformed or conflicting versions', () => {
   const first = entry('dep-v8');
   assert.throws(() => upsertRelease({}, first, '1'), /deployments must be an array/);
   assert.throws(() => upsertRelease({ schemaVersion: '3', deployments: [] }, first, '1'), /unsupported schemaVersion/);
   assert.throws(() => upsertRelease({ deployments: [release('dep-v8', 'v2.0.0')] }, first, '1'), /invalid label/);
   assert.throws(() => upsertRelease({ deployments: [release('dep-v8', 'v1.00.0')] }, first, '1'), /invalid label/);
-  assert.throws(() => upsertRelease({ deployments: [release('dep-v8', 'v1.0.0'), release('dep-v8', 'v1.0.1')] }, first, '1'), /duplicate deployment/);
-  assert.throws(() => upsertRelease({ deployments: [release('dep-v8', 'v1.0.0'), release('dep-v10', 'v1.0.0')] }, first, '1'), /duplicate label/);
+  assert.throws(
+    () => upsertRelease({ deployments: [release('dep-v8', 'v1.0.0'), release('dep-v8', 'v1.0.1')] }, first, '1'),
+    /duplicate deployment/,
+  );
+  assert.throws(
+    () => upsertRelease({ deployments: [release('dep-v8', 'v1.0.0'), release('dep-v10', 'v1.0.0')] }, first, '1'),
+    /duplicate label/,
+  );
   assert.throws(() => upsertRelease([], first, '01'), /major version/);
   assert.throws(() => upsertRelease([], first, '1', 'major' as 'minor'), /release bump/);
 });
@@ -139,17 +164,27 @@ test('the environment list lists a kept bridge under every deployment, and rejec
   const { releases } = upsertEnvironmentRelease(empty, channelEntry('dep-v8', '0xAA'));
   const kept = upsertEnvironmentRelease(releases, channelEntry('dep-v9', ['0xBB', '0xaa']));
   assert.deepEqual(kept.releases.deployments, [listed('dep-v8', '0xAA'), listed('dep-v9', ['0xBB', '0xaa'])]);
-  assert.throws(() => upsertEnvironmentRelease(releases, channelEntry('dep-v8', '0xBB')), /dep-v8 is already listed for Portals 0xaa/);
+  assert.throws(
+    () => upsertEnvironmentRelease(releases, channelEntry('dep-v8', '0xBB')),
+    /dep-v8 is already listed for Portals 0xaa/,
+  );
   assert.throws(() => upsertEnvironmentRelease(empty, entry('dep-v8')), /dep-v8 has no channel/);
 });
 
 test('the environment list must be a schema 5 envelope with deployment-ID labels', () => {
   const next = channelEntry('dep-v10', '0xCC');
   assert.throws(() => upsertEnvironmentRelease([], next), /environment releases must be an object/);
-  assert.throws(() => upsertEnvironmentRelease({ schemaVersion: '3', deployments: [] }, next), /unsupported schemaVersion/);
+  assert.throws(
+    () => upsertEnvironmentRelease({ schemaVersion: '3', deployments: [] }, next),
+    /unsupported schemaVersion/,
+  );
   assert.throws(() => upsertEnvironmentRelease({ schemaVersion: '5' }, next), /deployments must be an array/);
   assert.throws(
-    () => upsertEnvironmentRelease({ schemaVersion: '5', deployments: [{ ...listed('dep-v8', '0xAA'), label: 'v1.0.0' }] }, next),
+    () =>
+      upsertEnvironmentRelease(
+        { schemaVersion: '5', deployments: [{ ...listed('dep-v8', '0xAA'), label: 'v1.0.0' }] },
+        next,
+      ),
     /not labelled by its deployment ID/,
   );
 });
@@ -180,7 +215,11 @@ test('publishing writes the category files for every deployment and the environm
       encoding: 'utf8',
       env: { ...process.env, ...catalog.env, TARGET_ENVIRONMENT: 'dev', AWS_REGION: 'eu-west-2' },
     });
-  const publicKeys = () => catalog.keys().filter(key => key.startsWith('manifest/')).sort();
+  const publicKeys = () =>
+    catalog
+      .keys()
+      .filter(key => key.startsWith('manifest/'))
+      .sort();
   const read = (key: string) => catalog.read(key);
   const labels = (key: string) => (read(key).deployments as Json[]).map(item => item.label);
   const bridges = ['manifest/v1/dev/bridges/current.json', 'manifest/v1/dev/bridges/releases.json'];
