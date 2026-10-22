@@ -21,9 +21,9 @@ export interface RelayerGasPrices {
   legacyExecutor: boolean;
 }
 
-/** A `PlainWithdrawalSubsidy` flow: its `modeledTxGas`, its `$flowPricing`, the subsidy balance, and the base fee. */
+/** A `PlainWithdrawalSubsidy` flow: its `exitGasCeiling`, its `$flowPricing`, the subsidy balance, and the base fee. */
 export interface WithdrawalMinTipInput extends RelayerGasPrices {
-  modeledTxGas: bigint;
+  exitGasCeiling: bigint;
   startPriceWei: bigint;
   maxSubsidy: bigint;
   subsidyBalance: bigint;
@@ -41,11 +41,11 @@ export interface DepositBreakEvenInput extends RelayerGasPrices {
 
 /**
  * The lowest relayer tip, in token base units, at which the tip plus the subsidy pays the relayer's gas at `baseFeeWei`,
- * if the relayer uses `modeledTxGas`. The subsidy and the gas cost use the contract rounding. The user sets the tip of
- * each withdrawal, so the relayer pays the gas of an operation whose tip is at or above this value.
+ * if the relayer uses `exitGasCeiling`. The subsidy and the gas cost use the contract rounding. The user sets the
+ * tip of each withdrawal, so the relayer pays the gas of an operation whose tip is at or above this value.
  */
 export function withdrawalMinTip(input: WithdrawalMinTipInput): bigint {
-  const { modeledTxGas: gas, baseFeeWei } = input;
+  const { exitGasCeiling: gas, baseFeeWei } = input;
   const gasPrice = baseFeeWei + priorityFee(input);
   const subsidy =
     gasPrice <= input.startPriceWei
