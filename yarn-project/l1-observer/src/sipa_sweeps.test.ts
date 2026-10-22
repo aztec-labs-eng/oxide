@@ -13,7 +13,16 @@ import {
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { beforeAll, describe, expect, it } from '@jest/globals';
-import { type Address, ContractFunctionRevertedError, type Hex, type PublicClient, getAddress, keccak256 } from 'viem';
+import {
+  type Address,
+  ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
+  type Hex,
+  type PublicClient,
+  TimeoutError,
+  getAddress,
+  keccak256,
+} from 'viem';
 
 import type { ObserverNode } from './aztec_node.js';
 import {
@@ -86,7 +95,10 @@ describe('updateSipaSweeps', () => {
       },
     ]);
     expect(store.state.cursorByBroadcaster).toEqual({ [broadcasterA.toString()]: PROVEN });
-    expect(store.state.processedTxs).toEqual({ [old.hash]: 103, [young.hash]: 105 });
+    expect(store.state.processedTxs).toEqual({
+      [`${broadcasterA}:${old.hash}`]: 103,
+      [`${broadcasterA}:${young.hash}`]: 105,
+    });
     expect(node.queries).toEqual([{ fromBlock: PROVEN + 1, toBlock: HEAD + 1, contract: broadcasterA.toString() }]);
   });
 
@@ -445,6 +457,40 @@ describe('updateSipaSweeps', () => {
     expect(node.queries.map(query => query.contract)).toEqual([broadcasterA.toString()]);
   });
 
+  it('skips a sweep whose fee read returns no data, and marks the tx processed', async () => {
+    const tx = broadcast(105, NOW - 60, [sweepOf(SIPA_B, BAD_TOKEN), sweepOf(SIPA_A)]);
+    const store = memoryStore();
+
+    const { failures } = await run({
+      node: fakeNode({ logs: [tx.log], txs: { [tx.hash]: tx.tx } }),
+      store,
+      balances: { [SIPA_A]: 1n },
+      code: [TOKEN, BAD_TOKEN],
+      junk: [BAD_TOKEN],
+    });
+
+    expect(failures).toEqual([]);
+    expect(store.state.rows.map(r => [r.sipa, r.token])).toEqual([[SIPA_A, TOKEN]]);
+    expect(store.state.cursorByBroadcaster).toEqual({ [broadcasterA.toString()]: PROVEN });
+    expect(store.state.processedTxs).toEqual({ [`${broadcasterA}:${tx.hash}`]: 105 });
+  });
+
+  it('fails the label and keeps the tx unprocessed when a fee read times out', async () => {
+    const tx = broadcast(105, NOW - 60, [sweepOf(SIPA_B, BAD_TOKEN), sweepOf(SIPA_A)]);
+    const store = memoryStore();
+
+    const { failures } = await run({
+      node: fakeNode({ logs: [tx.log], txs: { [tx.hash]: tx.tx } }),
+      store,
+      balances: { [SIPA_A]: 1n },
+      code: [TOKEN, BAD_TOKEN],
+      outage: [BAD_TOKEN],
+    });
+
+    expect(failures.map(failure => failure.label)).toEqual(['v1']);
+    expect(store.state.processedTxs).toEqual({});
+  });
+
   it('skips an entry without a SIPA factory on a shared broadcaster', async () => {
     const manifest = manifestOf([
       entry({ l2Broadcaster: broadcasterA.toString() }),
@@ -491,6 +537,8 @@ async function run(args: {
   sipas?: Record<string, SipaFlags>;
   listed?: Address[];
   intent?: SipaIntent;
+  junk?: Address[];
+  outage?: Address[];
 }) {
   const client = fakeClient({
     balances: args.balances,
@@ -502,6 +550,8 @@ async function run(args: {
     beneficiaryFee: args.beneficiaryFee,
     listed: args.listed,
     intent: args.intent,
+    junk: args.junk,
+    outage: args.outage,
   });
   const manifest = manifestOf([
     entry({ l2Broadcaster: broadcasterA.toString(), label: args.label ?? 'v1', ...args.entryOverrides }),
@@ -622,12 +672,18 @@ function fakeClient(args: {
   beneficiaryFee?: bigint;
   listed?: Address[];
   intent?: SipaIntent;
+  junk?: Address[];
+  outage?: Address[];
 }) {
   const feeReads: Address[] = [];
   const tipOf = (functionName: string, token: Address) =>
-    args.listed === undefined || args.listed.includes(token)
-      ? Promise.resolve(args.depositFee ?? 2n)
-      : Promise.reject(new ContractFunctionRevertedError({ abi: SIPAAbi, functionName }));
+    args.junk?.includes(token)
+      ? Promise.reject(new ContractFunctionZeroDataError({ functionName }))
+      : args.outage?.includes(token)
+        ? Promise.reject(new TimeoutError({ body: {}, url: 'http://rpc' }))
+        : args.listed === undefined || args.listed.includes(token)
+          ? Promise.resolve(args.depositFee ?? 2n)
+          : Promise.reject(new ContractFunctionRevertedError({ abi: SIPAAbi, functionName }));
   const strandedReads: Address[] = [];
   const multicallSizes: number[] = [];
   const withCode = args.code ?? [TOKEN];

@@ -1,5 +1,7 @@
-import { GetObjectCommand, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3';
+import type { S3Client } from '@aws-sdk/client-s3';
 import type { Address } from 'viem';
+
+import { type RowState, type S3Location, S3StateStore, type StateStore, parseRowState } from './s3_state_store.js';
 
 const STATE_SCHEMA_VERSION = 1;
 
@@ -17,82 +19,30 @@ export interface SipaSweepRow {
 
 type LegacySipaSweepRow = Omit<SipaSweepRow, 'status'> & { status?: SipaSweepStatus; unfunded?: boolean };
 
-export interface SipaSweepState {
-  schemaVersion: typeof STATE_SCHEMA_VERSION;
-  cursorByBroadcaster: Record<string, number>;
-  processedTxs: Record<string, number>;
-  rows: SipaSweepRow[];
-}
+export type SipaSweepState = RowState<SipaSweepRow, typeof STATE_SCHEMA_VERSION>;
 
-export interface SipaSweepStore {
-  load(): Promise<SipaSweepState>;
-  save(state: SipaSweepState): Promise<void>;
-}
+export type SipaSweepStore = StateStore<SipaSweepState>;
 
 export function emptySipaSweepState(): SipaSweepState {
   return { schemaVersion: STATE_SCHEMA_VERSION, cursorByBroadcaster: {}, processedTxs: {}, rows: [] };
 }
 
-export class S3SipaSweepStore implements SipaSweepStore {
-  constructor(
-    private readonly location: { bucket: string; key: string },
-    private readonly s3: Pick<S3Client, 'send'>,
-  ) {}
-
-  async load(): Promise<SipaSweepState> {
-    const body = await this.read();
-    return body === undefined ? emptySipaSweepState() : parseSipaSweepState(body, this.describe());
-  }
-
-  async save(state: SipaSweepState): Promise<void> {
-    await this.s3.send(
-      new PutObjectCommand({
-        Bucket: this.location.bucket,
-        Key: this.location.key,
-        Body: JSON.stringify(state),
-        ContentType: 'application/json',
-      }),
-    );
-  }
-
-  private async read(): Promise<string | undefined> {
-    try {
-      const result = await this.s3.send(new GetObjectCommand({ Bucket: this.location.bucket, Key: this.location.key }));
-      return result.Body?.transformToString();
-    } catch (error) {
-      if ((error as { name?: string }).name === 'NoSuchKey') {
-        return undefined;
-      }
-      throw error;
-    }
-  }
-
-  private describe(): string {
-    return `s3://${this.location.bucket}/${this.location.key}`;
+export class S3SipaSweepStore extends S3StateStore<SipaSweepState> {
+  constructor(location: S3Location, s3: Pick<S3Client, 'send'>) {
+    super(location, s3, { empty: emptySipaSweepState, parse: parseSipaSweepState });
   }
 }
 
 export function parseSipaSweepState(raw: string, where: string): SipaSweepState {
-  const value: unknown = JSON.parse(raw);
-  const state = value as Partial<SipaSweepState> | null;
-  if (
-    state === null ||
-    typeof state !== 'object' ||
-    state.schemaVersion !== STATE_SCHEMA_VERSION ||
-    !isRecord(state.cursorByBroadcaster) ||
-    !isRecord(state.processedTxs) ||
-    !Array.isArray(state.rows)
-  ) {
-    throw new Error(`${where} is not a version ${STATE_SCHEMA_VERSION} SIPA sweep state`);
-  }
-  return { ...(state as SipaSweepState), rows: (state.rows as LegacySipaSweepRow[]).map(withStatus) };
+  const state = parseRowState<LegacySipaSweepRow, typeof STATE_SCHEMA_VERSION>(
+    raw,
+    { schemaVersion: STATE_SCHEMA_VERSION, what: 'SIPA sweep' },
+    where,
+  );
+  return { ...state, rows: state.rows.map(withStatus) };
 }
 
 function withStatus(row: LegacySipaSweepRow): SipaSweepRow {
   const { unfunded, ...rest } = row;
   return { ...rest, status: row.status ?? (unfunded === true ? 'unfunded' : 'sweepable') };
-}
-
-function isRecord(value: unknown): value is Record<string, number> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
