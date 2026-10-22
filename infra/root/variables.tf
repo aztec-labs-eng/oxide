@@ -20,7 +20,7 @@ variable "tee_host_parent_ami_id" {
 variable "tee_host_node_version" {
   type        = string
   description = "Pinned Node 24 version for the TEE parent host."
-  default     = "24.21.0"
+  default     = "24.22.1"
 
   validation {
     condition     = can(regex("^24\\.[0-9]+\\.[0-9]+$", var.tee_host_node_version))
@@ -31,7 +31,7 @@ variable "tee_host_node_version" {
 variable "tee_host_node_sha256" {
   type        = string
   description = "Official SHA256 for node-v<version>-linux-x64.tar.gz."
-  default     = "6e1db87ef58b8819e5d5402eff1536491b18edd8eb7bee5ef7897876e88dc5ff"
+  default     = "eb6728e77c576a35162c122c45ccadf224d89ff00abc8dae46cc2897c6002d7c"
 
   validation {
     condition     = can(regex("^[a-f0-9]{64}$", var.tee_host_node_sha256))
@@ -42,7 +42,7 @@ variable "tee_host_node_sha256" {
 variable "tee_host_bake_revision" {
   type        = number
   description = "Bump for every parent, package, Node, or component change; creates a new image recipe and AMI."
-  default     = 2
+  default     = 3
 
   validation {
     condition     = var.tee_host_bake_revision >= 1 && var.tee_host_bake_revision == floor(var.tee_host_bake_revision)
