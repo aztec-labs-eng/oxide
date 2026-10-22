@@ -13,7 +13,6 @@ import {
 } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
 import { beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { ContractFunctionExecutionError, ContractFunctionZeroDataError } from 'viem';
 
 import type { PendingL1Operation } from '../state/types.js';
 import { initiationFixture, plainWithdrawalFinalizationData } from './initiation_fixture.js';
@@ -45,32 +44,16 @@ beforeEach(() => {
   buildWithdrawalFinalizationCalldata.mockClear();
 });
 
-/** A contract that forwards withdrawals to the portal under test, and one that forwards them to another portal. */
-const forwarder = EthAddress.random();
-const otherPortalForwarder = EthAddress.random();
-
-async function completionFor(withdrawals: WithdrawalFinalizationData[], witness: unknown = undefined) {
-  const fixture = await initiationFixture(portalDomain, withdrawals);
+async function completionFor(
+  withdrawals: WithdrawalFinalizationData[],
+  witness: unknown = undefined,
+  sentTo: PortalDomain = portalDomain,
+) {
+  const fixture = await initiationFixture(sentTo, withdrawals);
   const getL2ToL1MembershipWitness = jest.fn((..._args: unknown[]) => Promise.resolve(witness));
   const chain = { ...fixture.node, getL2ToL1MembershipWitness } as any;
-  const forwardsTo = new Map<string, EthAddress>([
-    [forwarder.toString(), portalDomain.l1Portal],
-    [otherPortalForwarder.toString(), EthAddress.random()],
-  ]);
-  const readContract = ({ address }: { address: string }) => {
-    const portal = forwardsTo.get(address);
-    return portal
-      ? Promise.resolve(portal.toString())
-      : Promise.reject(
-          new ContractFunctionExecutionError(new ContractFunctionZeroDataError({ functionName: 'PORTAL' }), {
-            abi: [],
-            functionName: 'PORTAL',
-          }),
-        );
-  };
   const portal = {
     address: portalDomain.l1Portal,
-    client: { readContract },
     getPortalDomain: () => Promise.resolve(portalDomain),
   } as any;
   const completion = new WithdrawalCompletion(chain, portal, portalDomain.l2Token, {} as any, operationExecutor);
@@ -105,16 +88,6 @@ describe('WithdrawalCompletion.outboxStatus', () => {
     expect(getL2ToL1MembershipWitness).toHaveBeenCalledWith(fixture.txHash, fixture.effect.l2ToL1Msgs[1], 1);
   });
 
-  it('is ready for a request that targets a contract that forwards the withdrawal to the portal', async () => {
-    const withdrawals = [plainWithdrawalFinalizationData(executor)];
-    const { completion, fixture } = await completionFor(withdrawals, {});
-    const calldata = encodeFinalizationData(withdrawals[0]);
-
-    await expect(
-      completion.outboxStatus(operation({ txHash: fixture.txHash.toString(), calldata, target: forwarder })),
-    ).resolves.toEqual({ status: 'ready' });
-  });
-
   it('waits while the message has no witness', async () => {
     const withdrawals = [plainWithdrawalFinalizationData(executor)];
     const { completion, fixture } = await completionFor(withdrawals);
@@ -135,15 +108,12 @@ describe('WithdrawalCompletion.outboxStatus', () => {
     });
   });
 
-  it('is unrecoverable for a malformed request, another portal, or an unattested withdrawal', async () => {
+  it('is unrecoverable for a malformed request or an unattested withdrawal', async () => {
     const withdrawals = [plainWithdrawalFinalizationData(executor)];
     const { completion, fixture } = await completionFor(withdrawals, {});
     const txHash = fixture.txHash.toString();
-    const valid = encodeFinalizationData(withdrawals[0]);
     const cases: [PendingL1Operation, string][] = [
       [operation({ txHash, calldata: Buffer.from('not a request') }), 'malformed finalization request'],
-      [operation({ txHash, calldata: valid, target: EthAddress.random() }), 'not portal'],
-      [operation({ txHash, calldata: valid, target: otherPortalForwarder }), 'not portal'],
       [
         operation({ txHash, calldata: encodeFinalizationData(plainWithdrawalFinalizationData(executor)) }),
         'did not attest',
@@ -173,6 +143,36 @@ describe('WithdrawalCompletion.outboxStatus', () => {
         reason: expect.stringContaining('did not attest'),
       });
     }
+  });
+});
+
+describe('WithdrawalCompletion.finalizesWithdrawal', () => {
+  it('accepts a withdrawal that the tx sent to this portal, whatever the operation targets', async () => {
+    const withdrawals = [plainWithdrawalFinalizationData(executor)];
+    const { completion, fixture } = await completionFor(withdrawals);
+    const op = operation({
+      txHash: fixture.txHash.toString(),
+      calldata: encodeFinalizationData(withdrawals[0]),
+      target: EthAddress.random(),
+    });
+    await expect(completion.finalizesWithdrawal(op)).resolves.toBe(true);
+  });
+
+  it('rejects a withdrawal that the tx sent to another portal, and a malformed request', async () => {
+    const withdrawals = [plainWithdrawalFinalizationData(executor)];
+    const otherPortal = { ...portalDomain, l1Portal: EthAddress.random() };
+    const { completion, fixture } = await completionFor(withdrawals, undefined, otherPortal);
+    const txHash = fixture.txHash.toString();
+    for (const calldata of [encodeFinalizationData(withdrawals[0]), Buffer.from('not a request')]) {
+      await expect(completion.finalizesWithdrawal(operation({ txHash, calldata }))).resolves.toBe(false);
+    }
+  });
+
+  it('throws when the tx effect cannot be read yet', async () => {
+    const withdrawals = [plainWithdrawalFinalizationData(executor)];
+    const { completion } = await completionFor(withdrawals);
+    const op = operation({ txHash: TxHash.random().toString(), calldata: encodeFinalizationData(withdrawals[0]) });
+    await expect(completion.finalizesWithdrawal(op)).rejects.toThrow('Tx effect not found');
   });
 });
 

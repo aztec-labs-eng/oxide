@@ -28,6 +28,7 @@ import {
 import type { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';
 import type { L1OperationOwnership } from './l1_operation_router.js';
 import type { PayoutTokenFilter } from './payout_token_registry.js';
+import type { WithdrawalCompletion } from './withdrawal_completion.js';
 
 /** Per-poll counts: operations first seen on L2, and waiting operations whose condition fired. */
 export interface L1OperationSyncSummary {
@@ -40,6 +41,8 @@ export interface L1OperationSyncerDeps {
   store: StateStore;
   broadcaster: AztecAddress;
   ownership: L1OperationOwnership;
+  /** Keeps only the withdrawal finalizations of this worker's Portal. */
+  withdrawalCompletion: Pick<WithdrawalCompletion, 'finalizesWithdrawal'>;
   payoutTokens: PayoutTokenFilter;
   watchedTokens: EthAddress[];
   /** Marks waiting `Balance` operations pending. Undefined leaves them waiting forever. */
@@ -157,7 +160,11 @@ export class L1OperationSyncer {
     const byId = new Map(operations.map(operation => [computeL1OperationId(operation, txHash), operation] as const));
     const pending: PendingL1Operation[] = [];
     for (const [operationId, operation] of byId) {
-      if (!(await this.deps.ownership.owns(operation))) {
+      const owned =
+        this.deps.ownership.owns(operation) &&
+        (operation.condition.kind !== L1OperationConditionKind.MessageInOutbox ||
+          (await this.deps.withdrawalCompletion.finalizesWithdrawal({ l2TxHash, calldata: operation.calldata })));
+      if (!owned) {
         this.log.debug('Leaving L1 operation to another worker on this broadcaster', {
           operationId,
           target: operation.target.toString().toLowerCase(),
