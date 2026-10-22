@@ -199,6 +199,7 @@ export const L1_OBSERVER_CHECK_NAME = defineAttribute({
     'tracked_operations',
     'l2_fees',
     'relayer_break_even',
+    'frozen_items',
   ] as const,
   privacy: 'A fixed enum of check names; it contains no user data.',
 });
