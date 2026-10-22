@@ -15,20 +15,23 @@ import { decodeFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization
 import type { Hex } from 'viem';
 
 import type { PendingL1Operation } from '../state/types.js';
+import { ExitPortals, ExitTargets } from './exit_targets.js';
 
 /** Whether the initiation tx's withdrawal message has reached the Outbox, or why the operation can never complete. */
 export type OutboxStatus = { status: 'ready' } | { status: 'waiting' } | { status: 'unrecoverable'; reason: string };
 
 /**
  * Completes an operation condition by `MessageInOutbox`. The operation's stored calldata is the finalization request
- * that the wallet broadcast in the initiation tx: the finalization data of the withdrawal. The operation can target
- * any contract, such as a withdrawal subsidy; the withdrawal message names the portal.
+ * that the wallet broadcast in the initiation tx: the finalization data of the withdrawal. The operation targets the
+ * portal, or a contract that forwards the withdrawal to it, such as the withdrawal subsidy of the executor.
  *
  * Completion consists of:
  * 1. Getting the L2 to L1 message witness,
  * 2. getting a finalization signature from a TEE.
  */
 export class WithdrawalCompletion {
+  readonly #exitTargets: ExitTargets;
+
   constructor(
     private readonly chain: ChainDataSource,
     private readonly portal: OxidePortalContract,
@@ -36,12 +39,14 @@ export class WithdrawalCompletion {
     private readonly signer: RegisteredTeeSigner,
     /** Contract the executor pays the relayer tip to; it forwards the payout to the submitting relayer. */
     private readonly operationExecutor: EthAddress,
-  ) {}
+  ) {
+    this.#exitTargets = new ExitTargets(new ExitPortals(portal.client), portal.address);
+  }
 
   /** The `MESSAGE_IN_OUTBOX` gate. Costs one tx-effect read and one witness lookup; no enclave call. */
   async outboxStatus(operation: PendingL1Operation): Promise<OutboxStatus> {
     try {
-      const withdrawal = this.#decodeRequest(operation);
+      const withdrawal = await this.#decodeRequest(operation);
       const { messageHash, messageIndexInTx } = await verifyWithdrawalInTx(
         this.chain,
         await this.portal.getPortalDomain(),
@@ -55,25 +60,12 @@ export class WithdrawalCompletion {
     }
   }
 
-  /** Whether the initiation tx sent the requested withdrawal to this portal. Throws when the tx effect is unreadable. */
-  async finalizesWithdrawal(operation: Pick<PendingL1Operation, 'l2TxHash' | 'calldata'>): Promise<boolean> {
-    try {
-      await verifyWithdrawalInTx(this.chain, await this.portal.getPortalDomain(), this.#decodeRequest(operation));
-      return true;
-    } catch (err) {
-      if (err instanceof PermanentError) {
-        return false;
-      }
-      throw err;
-    }
-  }
-
   /**
    * The calldata to execute. Rebuilt on every attempt, so a witness built at one partial-proof depth is never
    * reused at another, and nothing is persisted.
    */
   async resolveCalldata(operation: PendingL1Operation): Promise<Hex> {
-    const withdrawal = this.#decodeRequest(operation);
+    const withdrawal = await this.#decodeRequest(operation);
     const archiveRoot = await resolveTxCheckpointArchive(this.chain, withdrawal.txHash);
     return await buildWithdrawalFinalizationCalldata(
       { chain: this.chain, portal: this.portal, l2Token: this.l2Token, signer: this.signer },
@@ -86,10 +78,16 @@ export class WithdrawalCompletion {
   }
 
   /**
-   * Decode a finalization request. The executor and user payload pass through unchanged;
+   * Decode a finalization request for this portal. The executor and user payload pass through unchanged;
    * simulation checks whether execution succeeds and pays enough to relay.
    */
-  #decodeRequest(operation: Pick<PendingL1Operation, 'l2TxHash' | 'calldata'>): WithdrawalInTx {
+  async #decodeRequest(operation: PendingL1Operation): Promise<WithdrawalInTx> {
+    if (!(await this.#exitTargets.settlesExits(operation.target))) {
+      throw new PermanentError(
+        `Finalization request targets ${operation.target}, not portal ${this.portal.address} or a contract that ` +
+          'forwards to it',
+      );
+    }
     let withdrawal: WithdrawalInTx;
     try {
       withdrawal = {
