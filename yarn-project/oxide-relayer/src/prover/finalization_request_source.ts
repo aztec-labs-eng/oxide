@@ -18,8 +18,6 @@ import {
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import { decodeFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
-import type { ExitTargets } from '../l1_operations/exit_targets.js';
-
 /** Upper bound on the transactions whose requests stay in memory. */
 const MAX_CACHED_TXS = 10_000;
 
@@ -37,8 +35,6 @@ export class FinalizationRequestSource {
     private readonly portal: PortalDomain,
     /** The Broadcaster whose calls carry the requests. Calls to other contracts are ignored. */
     private readonly broadcaster: AztecAddress,
-    /** The targets of a request for this portal: the portal, or a contract that forwards the withdrawal to it. */
-    private readonly exitTargets: Pick<ExitTargets, 'settlesExits'>,
     logger?: Logger,
   ) {
     this.log = logger ?? createLogger('oxide-relayer:finalization-request-source');
@@ -60,10 +56,7 @@ export class FinalizationRequestSource {
     const verified: VerifiedWithdrawalInTx[] = [];
     const seen = new Set<number>();
     for (const operation of operations) {
-      if (
-        operation.condition.kind !== L1OperationConditionKind.MessageInOutbox ||
-        !(await this.exitTargets.settlesExits(operation.target))
-      ) {
+      if (operation.condition.kind !== L1OperationConditionKind.MessageInOutbox) {
         continue;
       }
       let withdrawal: WithdrawalInTx;
@@ -82,11 +75,10 @@ export class FinalizationRequestSource {
         seen.add(message.withdrawalIndex);
         verified.push({ ...withdrawal, ...message });
       } catch (error) {
-        // A missing tx effect is transient; a mismatch is not.
+        // A missing tx effect is transient. A mismatch is a withdrawal of another portal on the Broadcaster, or none.
         if (!(error instanceof PermanentError)) {
           throw error;
         }
-        this.warnDropped(key, error);
       }
     }
     verified.sort((a, b) => a.withdrawalIndex - b.withdrawalIndex);
@@ -101,7 +93,7 @@ export class FinalizationRequestSource {
   }
 
   private warnDropped(txHash: string, error: unknown): void {
-    this.log.warn('Dropping a finalization request that does not decode or match its initiation tx', {
+    this.log.warn('Dropping a finalization request that does not decode', {
       txHash,
       error: error instanceof Error ? error.message : String(error),
     });

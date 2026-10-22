@@ -3,11 +3,36 @@ import type { Logger } from '@aztec-labs/foundation/log';
 
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
+import {
+  type BaseError,
+  ContractFunctionExecutionError,
+  ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
+  HttpRequestError,
+} from 'viem';
 
 import { type L1OperationOwnership, L1OperationRouter, type RoutedDeployment } from './l1_operation_router.js';
 
 type Operation = Parameters<L1OperationOwnership['owns']>[0];
+
+/** The `readContract` failure of a target that has no `PORTAL()`. */
+const noPortalGetter = (cause: BaseError = new ContractFunctionZeroDataError({ functionName: 'PORTAL' })) =>
+  new ContractFunctionExecutionError(cause, { abi: [], functionName: 'PORTAL' });
+
+/** An L1 client where only `forwarder` has `PORTAL()`, and it names `portal`. Every other read fails with `failure`. */
+function l1Client(forwarder?: EthAddress, portal?: EthAddress, failure: Error = noPortalGetter()) {
+  return {
+    readContract: jest.fn(({ address }: { address: string }) =>
+      forwarder && portal && EthAddress.fromString(address).equals(forwarder)
+        ? Promise.resolve(portal.toString())
+        : Promise.reject(failure),
+    ),
+  };
+}
+
+/** No finalization target forwards to a Portal. */
+const NO_FORWARDING = l1Client() as any;
 
 /** A logger that records the info messages. */
 function recordingLog() {
@@ -43,7 +68,7 @@ describe('L1OperationRouter', () => {
   }
 
   it('gives a withdrawal finalization to the worker of the Portal that it targets, whatever it pays out in', async () => {
-    const router = new L1OperationRouter(recordingLog().log);
+    const router = new L1OperationRouter(recordingLog().log, NO_FORWARDING);
     const workers = [worker('dai', dai), worker('susds', sUsds)];
     workers.forEach(item => start(router, item));
     // An unstake from the sUSDS Portal pays out in DAI but only the sUSDS worker can finalize it.
@@ -60,19 +85,35 @@ describe('L1OperationRouter', () => {
   it('gives a withdrawal finalization that targets a forwarder to the worker of the Portal it forwards to', async () => {
     const workers = [worker('dai', dai), worker('susds', sUsds)];
     const forwarder = EthAddress.random();
-    const exitPortals = {
-      forwardedPortal: (target: EthAddress) =>
-        Promise.resolve(target.equals(forwarder) ? workers[1]!.publicConfig.portal : undefined),
-    };
-    const router = new L1OperationRouter(recordingLog().log, exitPortals);
+    const client = l1Client(forwarder, workers[1]!.publicConfig.portal);
+    const router = new L1OperationRouter(recordingLog().log, client as any);
     workers.forEach(item => start(router, item));
     const finalization = { target: forwarder, payoutToken: dai, condition: L1OperationCondition.messageInOutbox() };
     expect(await owners(router, workers, finalization)).toEqual(['susds']);
+    // The router keeps the Portal, so it does not read the forwarder again.
+    const reads = client.readContract.mock.calls.length;
+    expect(await owners(router, workers, finalization)).toEqual(['susds']);
+    expect(client.readContract).toHaveBeenCalledTimes(reads);
     expect(await owners(router, workers, { ...finalization, target: EthAddress.random() })).toEqual([]);
   });
 
+  it('owns no finalization whose target has no PORTAL(), and throws when the read fails for another reason', async () => {
+    const workers = [worker('dai', dai)];
+    const finalization = { ...immediate(dai), condition: L1OperationCondition.messageInOutbox() };
+    const reverted = noPortalGetter(new ContractFunctionRevertedError({ abi: [], functionName: 'PORTAL' }));
+    for (const failure of [noPortalGetter(), reverted]) {
+      const router = new L1OperationRouter(recordingLog().log, l1Client(undefined, undefined, failure) as any);
+      start(router, workers[0]!);
+      expect(await owners(router, workers, finalization)).toEqual([]);
+    }
+    const unreachable = l1Client(undefined, undefined, new HttpRequestError({ url: 'http://l1' }));
+    const router = new L1OperationRouter(recordingLog().log, unreachable as any);
+    start(router, workers[0]!);
+    await expect(router.ownershipFor(workers[0]!).owns(finalization)).rejects.toThrow(HttpRequestError);
+  });
+
   it('gives another operation to the first worker whose token is the payout token', async () => {
-    const router = new L1OperationRouter(recordingLog().log);
+    const router = new L1OperationRouter(recordingLog().log, NO_FORWARDING);
     const workers = [worker('susds', sUsds), worker('dai-v5', dai), worker('dai-v6', dai)];
     workers.forEach(item => start(router, item));
     expect(await owners(router, workers, immediate(dai))).toEqual(['dai-v5']);
@@ -82,14 +123,14 @@ describe('L1OperationRouter', () => {
   });
 
   it('gives an operation that pays out in no worker token to the first worker on the broadcaster', async () => {
-    const router = new L1OperationRouter(recordingLog().log);
+    const router = new L1OperationRouter(recordingLog().log, NO_FORWARDING);
     const workers = [worker('susds', sUsds), worker('dai', dai)];
     workers.forEach(item => start(router, item));
     expect(await owners(router, workers, immediate(EthAddress.random()))).toEqual(['susds']);
   });
 
   it('keeps each broadcaster apart, so a worker alone on its broadcaster owns all of its operations', async () => {
-    const router = new L1OperationRouter(recordingLog().log);
+    const router = new L1OperationRouter(recordingLog().log, NO_FORWARDING);
     const workers = [worker('dai', dai), worker('other-dai', dai, alone)];
     workers.forEach(item => start(router, item));
     const other = workers[1]!;
@@ -100,7 +141,7 @@ describe('L1OperationRouter', () => {
   });
 
   it('never gives an operation to a worker added later', async () => {
-    const router = new L1OperationRouter(recordingLog().log);
+    const router = new L1OperationRouter(recordingLog().log, NO_FORWARDING);
     const first = worker('dai-v5', dai);
     start(router, first);
     const later = worker('dai-v6', dai);
@@ -110,7 +151,7 @@ describe('L1OperationRouter', () => {
   });
 
   it('makes a worker added later the owner of its own token when no earlier worker has that token', async () => {
-    const router = new L1OperationRouter(recordingLog().log);
+    const router = new L1OperationRouter(recordingLog().log, NO_FORWARDING);
     const first = worker('dai', dai);
     start(router, first);
     // Before the sUSDS worker is added, the first worker owns sUSDS-paid operations through the fallback rule.
@@ -124,7 +165,7 @@ describe('L1OperationRouter', () => {
 
   it('adds a known worker once, and logs once that deployments share the broadcaster', async () => {
     const { info, log } = recordingLog();
-    const router = new L1OperationRouter(log);
+    const router = new L1OperationRouter(log, NO_FORWARDING);
     const first = worker('dai-v5', dai);
     const later = worker('dai-v6', dai);
     start(router, first);
@@ -137,7 +178,7 @@ describe('L1OperationRouter', () => {
   });
 
   it('lets only a running worker own operations, so a worker that cannot start holds up none', async () => {
-    const router = new L1OperationRouter(recordingLog().log);
+    const router = new L1OperationRouter(recordingLog().log, NO_FORWARDING);
     const susds = worker('susds', sUsds);
     const oldDai = worker('dai-v4', dai);
     const newDai = worker('dai-v6', dai);
@@ -175,7 +216,7 @@ describe('L1OperationRouter', () => {
     });
 
     it('lets the old owner give way when a refresh adds a new owner that holds the same pending operation', async () => {
-      const router = new L1OperationRouter(recordingLog().log);
+      const router = new L1OperationRouter(recordingLog().log, NO_FORWARDING);
       // Only a DAI worker runs, so it saved an sUSDS-paid operation through the fallback rule.
       const daiWorker = worker('dai', dai);
       router.addWorker(daiWorker);
@@ -193,7 +234,7 @@ describe('L1OperationRouter', () => {
     });
 
     it('keeps the operation with the worker that saved it when the owner does not hold it or is not running', async () => {
-      const router = new L1OperationRouter(recordingLog().log);
+      const router = new L1OperationRouter(recordingLog().log, NO_FORWARDING);
       const daiWorker = worker('dai', dai);
       const susdsWorker = worker('susds', sUsds);
       router.addWorker(daiWorker);
@@ -212,7 +253,7 @@ describe('L1OperationRouter', () => {
     });
 
     it('settles copies that workers of one token saved before routing: each gives way to the first worker', async () => {
-      const router = new L1OperationRouter(recordingLog().log);
+      const router = new L1OperationRouter(recordingLog().log, NO_FORWARDING);
       const workers = [worker('dai-v4', dai), worker('dai-v5', dai), worker('dai-v6', dai)];
       const operation = saved(dai);
       for (const item of workers) {

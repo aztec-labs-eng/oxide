@@ -4,7 +4,6 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { ProverSubsidyAbi } from '@oxide/l1-contracts';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
-import { ExitPortals, ExitTargets } from '../../l1_operations/exit_targets.js';
 import { FinalizationRequestSource } from '../finalization_request_source.js';
 import { EarlySubmitPortalConfig } from '../profitable_partial_epoch_policy/index.js';
 import { ProverClaimPortalConfig, ProverClaimPortalContext } from '../prover_claim_lib/index.js';
@@ -47,7 +46,6 @@ export async function createPortalConfig(
         options.node,
         await options.portal.getPortalDomain(),
         options.broadcaster,
-        new ExitTargets(new ExitPortals(client), options.portal.address),
       ),
     }),
     quoteProverSubsidy: numClaims =>
