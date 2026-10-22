@@ -18,7 +18,7 @@ import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {HonkVerifier as FrozenNotesHonkVerifier} from "@generated/FrozenNotesRefundVerifier.sol";
-import {HonkVerifier as FrozenDepositHonkVerifier} from "@generated/FrozenDepositRefundVerifier.sol";
+import {HonkVerifier as FrozenDepositsHonkVerifier} from "@generated/FrozenDepositsRefundVerifier.sol";
 import {HonkVerifier as UnprocessedDepositHonkVerifier} from "@generated/UnprocessedDepositRefundVerifier.sol";
 import {IERC20 as IERC20OZ} from "@oz/token/ERC20/IERC20.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
@@ -129,7 +129,7 @@ abstract contract MigrationRelay is OxidePortalBase {
       DESTINATION_ROLLUP_VERSION,
       OxidePortal.RefundVerifiers({
         frozenNotes: IVerifier(address(new MockProofVerifier())),
-        frozenDeposit: IVerifier(address(new MockProofVerifier())),
+        frozenDeposits: IVerifier(address(new MockProofVerifier())),
         unprocessedDeposit: IVerifier(address(new MockProofVerifier()))
       }),
       TX_AMOUNT_CAP,
@@ -254,17 +254,17 @@ abstract contract MigrationRelay is OxidePortalBase {
     WithdrawParams memory p = _migrationParams(payload, _amount);
     bytes32[] memory nullifiers = new bytes32[](1);
     nullifiers[0] = _depositNullifier(_seed);
-    (bytes memory proof,) = _fixtureProof("frozen_deposit_refund");
+    (bytes memory proof,) = _fixtureProof("frozen_deposits_refund");
     return abi.encodeCall(
-      IOxidePortal.refundFrozenDeposit,
-      (IOxidePortal.RefundFrozenDepositArgs({
+      IOxidePortal.refundFrozenDeposits,
+      (IOxidePortal.RefundFrozenDepositsArgs({
           executor: p.executor,
           userPayload: payload,
           relayerPayload: _relayerPayload(_tipRecipient),
           amount: p.amount,
           nullifiers: nullifiers,
           proof: proof,
-          teeSignature: _signTee(teePk, _frozenDepositRefundFinalDigest(p, nullifiers))
+          teeSignature: _signTee(teePk, _frozenDepositsRefundFinalDigest(p, nullifiers))
         }))
     );
   }
@@ -301,7 +301,7 @@ abstract contract MigrationRelay is OxidePortalBase {
 
   function _freezeForRefunds() internal {
     frozenNotesRefundVerifier.setAcceptAll(true);
-    frozenDepositRefundVerifier.setAcceptAll(true);
+    frozenDepositsRefundVerifier.setAcceptAll(true);
     unprocessedDepositRefundVerifier.setAcceptAll(true);
     _freezeSource();
   }
@@ -400,7 +400,7 @@ abstract contract MigrationRelay is OxidePortalBase {
       address(registry),
       address(teeRegistry),
       address(frozenNotesRefundVerifier),
-      address(frozenDepositRefundVerifier),
+      address(frozenDepositsRefundVerifier),
       address(unprocessedDepositRefundVerifier),
       address(migrationExecutor),
       address(migrationSubsidy),
@@ -446,7 +446,7 @@ abstract contract MigrationRelay is OxidePortalBase {
   }
 
   function _frozenDepositVerificationGas() internal virtual returns (uint256) {
-    return _verificationGas(address(new FrozenDepositHonkVerifier()), "frozen_deposit_refund");
+    return _verificationGas(address(new FrozenDepositsHonkVerifier()), "frozen_deposits_refund");
   }
 
   function _unprocessedDepositVerificationGas() internal virtual returns (uint256) {

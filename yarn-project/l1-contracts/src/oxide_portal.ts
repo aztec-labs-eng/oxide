@@ -307,7 +307,7 @@ export class OxidePortalContract {
     );
   }
 
-  async refundFrozenDeposit(
+  async refundFrozenDeposits(
     executorCall: ExecutorCall,
     amount: bigint,
     nullifiers: Fr[],
@@ -316,7 +316,7 @@ export class OxidePortalContract {
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
-      'refundFrozenDeposit',
+      'refundFrozenDeposits',
       [
         {
           ...encodeExecutorCall(executorCall),

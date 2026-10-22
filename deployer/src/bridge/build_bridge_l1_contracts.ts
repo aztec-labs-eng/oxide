@@ -4,7 +4,7 @@ import path from 'node:path';
 import { checkContractConstants } from '../contracts/check_contract_constants.js';
 import { buildRun, requireValue, root } from '../lib/commands.js';
 
-const refundVerifiers = ['FrozenNotesRefundVerifier', 'FrozenDepositRefundVerifier', 'UnprocessedDepositRefundVerifier'];
+const refundVerifiers = ['FrozenNotesRefundVerifier', 'FrozenDepositsRefundVerifier', 'UnprocessedDepositRefundVerifier'];
 
 // build_bridge_l1_contracts [--refund-verifiers]: builds the L1 contracts of a bridge and its bridge factory into
 // dist/l1_contracts. The bridge factory flow adds --refund-verifiers after build_refund_verifiers, so the verifiers it

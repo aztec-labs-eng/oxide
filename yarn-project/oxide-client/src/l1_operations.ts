@@ -15,7 +15,7 @@ import { toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_dat
 
 import { resolveArchive, resolveTxCheckpointArchive } from './archive_ref.js';
 import { PermanentError } from './errors.js';
-import { type FrozenDepositToRefund, buildFrozenDepositRefundProof } from './frozen_deposit.js';
+import { type FrozenDepositToRefund, buildFrozenDepositsRefundProof } from './frozen_deposits.js';
 import { buildFrozenNotesRefundProof } from './frozen_notes.js';
 import type { NullificationEffectData, SpendMetadataResolver } from './token_operations_collector.js';
 import type { L1SubmitContext } from './types.js';
@@ -136,7 +136,7 @@ export async function refundFrozenNotes(
   );
 }
 
-export async function refundFrozenDeposit(
+export async function refundFrozenDeposits(
   ctx: L1SubmitContext,
   args: {
     executorCall: ExecutorCall;
@@ -148,7 +148,7 @@ export async function refundFrozenDeposit(
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   const archive = await resolveArchive(ctx.chain, await ctx.portal.getFreezeArchive());
-  const { proof, finalization } = await buildFrozenDepositRefundProof(ctx.portal, {
+  const { proof, finalization } = await buildFrozenDepositsRefundProof(ctx.portal, {
     chain: ctx.chain,
     signer: ctx.signer,
     archive,
@@ -159,7 +159,7 @@ export async function refundFrozenDeposit(
     deposits: args.deposits,
     migrationSignature: args.migrationSignature,
   });
-  return await ctx.portal.refundFrozenDeposit(
+  return await ctx.portal.refundFrozenDeposits(
     args.executorCall,
     finalization.amount,
     finalization.nullifiers,

@@ -67,7 +67,7 @@ const ACROSS = encodeAcrossBridgeEscrowDeploy({
 describe('classifyL1Operation', () => {
   test.each([
     ['refundFrozenNotes', { ...EXECUTOR_CALL, nullifiers: [BYTES32], proof: '0x', teeSignature: '0x' }],
-    ['refundFrozenDeposit', { ...EXECUTOR_CALL, nullifiers: [BYTES32], proof: '0x', teeSignature: '0x' }],
+    ['refundFrozenDeposits', { ...EXECUTOR_CALL, nullifiers: [BYTES32], proof: '0x', teeSignature: '0x' }],
     [
       'refundUnprocessedDeposit',
       {

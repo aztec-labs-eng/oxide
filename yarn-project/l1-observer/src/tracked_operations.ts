@@ -128,7 +128,7 @@ const ESCROW_FACTORY_ABI = [...SWAP_ESCROW_FACTORY_ABIS, ...BRIDGE_ESCROW_FACTOR
 
 const PERMANENT_REFUND_ERRORS = [
   'OxidePortal__InvalidFrozenNotesRefundProof',
-  'OxidePortal__InvalidFrozenDepositRefundProof',
+  'OxidePortal__InvalidFrozenDepositsRefundProof',
   'OxidePortal__InvalidUnprocessedDepositRefundProof',
   'ECDSAInvalidSignature',
   'ECDSAInvalidSignatureLength',
@@ -145,7 +145,7 @@ const REVERT_ABI = [
   ...BRIDGE_ESCROW_FACTORY_ABIS,
 ].flatMap(abi => abi.filter(item => item.type === 'error'));
 
-const REFUND_FUNCTIONS = ['refundFrozenNotes', 'refundFrozenDeposit', 'refundUnprocessedDeposit'];
+const REFUND_FUNCTIONS = ['refundFrozenNotes', 'refundFrozenDeposits', 'refundUnprocessedDeposit'];
 
 const REFUND_ABI = [
   ...(OxidePortalAbi as Abi).filter(item => item.type === 'function' && REFUND_FUNCTIONS.includes(item.name)),

@@ -48,9 +48,9 @@ const TARGETS = {
   // (one per refund circuit). Foundry indexes artifacts under `out/<file>.sol/<contract>.json`,
   // so the three HonkVerifiers don't collide despite sharing the contract name.
   FrozenNotesRefundVerifier: { root: FOUNDRY_OUT, rel: 'FrozenNotesRefundVerifier.sol/HonkVerifier.json' },
-  FrozenDepositRefundVerifier: {
+  FrozenDepositsRefundVerifier: {
     root: FOUNDRY_OUT,
-    rel: 'FrozenDepositRefundVerifier.sol/HonkVerifier.json',
+    rel: 'FrozenDepositsRefundVerifier.sol/HonkVerifier.json',
   },
   UnprocessedDepositRefundVerifier: {
     root: FOUNDRY_OUT,

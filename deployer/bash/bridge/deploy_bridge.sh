@@ -317,6 +317,6 @@ jq -c --arg workspace "$workspace" --arg bridgeId "${BRIDGE_ID:-}" --arg portal 
     withdrawalSubsidy: $withdrawalSubsidy, withdrawalPriceFeed: $withdrawalPriceFeed,
     plainWithdrawalExecutor: $plainWithdrawalExecutor, firstProverProofSubmitter: $firstProverProofSubmitter,
     fpcFunder: $fpcFunder,
-    frozenNotesRefundVerifier, frozenDepositRefundVerifier, unprocessedDepositRefundVerifier,
-    frozenNotesRefundVkSha256, frozenDepositRefundVkSha256, unprocessedDepositRefundVkSha256,
+    frozenNotesRefundVerifier, frozenDepositsRefundVerifier, unprocessedDepositRefundVerifier,
+    frozenNotesRefundVkSha256, frozenDepositsRefundVkSha256, unprocessedDepositRefundVkSha256,
     l2Deployment: $l2[0], portalDeployment: $portalDeployment}' "$bridge_inputs"

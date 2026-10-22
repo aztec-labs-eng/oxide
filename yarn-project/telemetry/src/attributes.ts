@@ -211,7 +211,7 @@ export const L1_OBSERVER_OPERATION_KIND = defineAttribute({
   allowedValues: [
     'withdrawal',
     'frozen_notes_refund',
-    'frozen_deposit_refund',
+    'frozen_deposits_refund',
     'unprocessed_deposit_refund',
     'deposit',
     'registration',

@@ -13,9 +13,12 @@ import { Barretenberg, UltraHonkBackend } from '@aztec-foundation/bb.js';
 import { type InputMap, Noir } from '@aztec-foundation/noir-noir_js';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 
-import { FrozenDepositRefundCircuit } from './frozen_deposit_refund/artifact.js';
-import { buildFrozenDepositRefundNoirInput } from './frozen_deposit_refund/noir_input.js';
-import type { FrozenDepositRefundProofInput, FrozenDepositRefundProofOptions } from './frozen_deposit_refund/types.js';
+import { FrozenDepositsRefundCircuit } from './frozen_deposits_refund/artifact.js';
+import { buildFrozenDepositsRefundNoirInput } from './frozen_deposits_refund/noir_input.js';
+import type {
+  FrozenDepositsRefundProofInput,
+  FrozenDepositsRefundProofOptions,
+} from './frozen_deposits_refund/types.js';
 import { RefundCircuit } from './frozen_notes_refund/artifact.js';
 import { buildNoirInput } from './frozen_notes_refund/noir_input.js';
 import type { FrozenNotesRefundProofInput, FrozenNotesRefundProofOptions } from './frozen_notes_refund/types.js';
@@ -32,13 +35,13 @@ export {
   type FrozenNotesRefundProofInput,
   type FrozenNotesRefundProofOptions,
 } from './frozen_notes_refund/types.js';
-export { FrozenDepositRefundCircuit } from './frozen_deposit_refund/artifact.js';
+export { FrozenDepositsRefundCircuit } from './frozen_deposits_refund/artifact.js';
 export {
   MAX_FROZEN_DEPOSITS_PER_REFUND,
   RefundInputDeposit,
-  type FrozenDepositRefundProofInput,
-  type FrozenDepositRefundProofOptions,
-} from './frozen_deposit_refund/types.js';
+  type FrozenDepositsRefundProofInput,
+  type FrozenDepositsRefundProofOptions,
+} from './frozen_deposits_refund/types.js';
 export { UnprocessedDepositRefundCircuit } from './unprocessed_deposit_refund/artifact.js';
 export type {
   UnprocessedDepositRefundProofInput,
@@ -67,17 +70,17 @@ export async function generateFrozenNotesRefundProof(
   return { proof: Buffer.from(proof), publicInputs: publicInputs.map(Fr.fromHexString) };
 }
 
-/** Run the frozen-deposit-refund circuit; returns the proof + public inputs for
- *  `FrozenDepositRefundVerifier.HonkVerifier.verify`. */
-export async function generateFrozenDepositRefundProof(
-  input: FrozenDepositRefundProofInput,
-  options: FrozenDepositRefundProofOptions = {},
+/** Run the frozen-deposits-refund circuit; returns the proof + public inputs for
+ *  `FrozenDepositsRefundVerifier.HonkVerifier.verify`. */
+export async function generateFrozenDepositsRefundProof(
+  input: FrozenDepositsRefundProofInput,
+  options: FrozenDepositsRefundProofOptions = {},
 ): Promise<RefundProofData> {
-  const inputMap = buildFrozenDepositRefundNoirInput(input) as InputMap;
-  const { witness } = await new Noir(FrozenDepositRefundCircuit).execute(inputMap);
+  const inputMap = buildFrozenDepositsRefundNoirInput(input) as InputMap;
+  const { witness } = await new Noir(FrozenDepositsRefundCircuit).execute(inputMap);
 
   const barretenberg = await Barretenberg.initSingleton({ logger: options.logger?.verbose });
-  const backend = new UltraHonkBackend(FrozenDepositRefundCircuit.bytecode, barretenberg);
+  const backend = new UltraHonkBackend(FrozenDepositsRefundCircuit.bytecode, barretenberg);
   const { proof, publicInputs } = await backend.generateProof(witness, { verifierTarget: 'evm' });
   return { proof: Buffer.from(proof), publicInputs: publicInputs.map(Fr.fromHexString) };
 }

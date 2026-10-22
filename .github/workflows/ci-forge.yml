@@ -73,7 +73,7 @@ jobs:
         if: steps.noir-build-cache.outputs.cache-hit != 'true'
         # `l1-contracts/bootstrap.sh generate` needs each vk to write the matching
         # `src/generated/*Verifier.sol`.
-        run: ./noir-projects/bootstrap.sh frozen_notes_refund frozen_deposit_refund unprocessed_deposit_refund resolver_circuit
+        run: ./noir-projects/bootstrap.sh frozen_notes_refund frozen_deposits_refund unprocessed_deposit_refund resolver_circuit
 
       - name: Restore forge build cache
         uses: ./.github/actions/restore-forge-build-cache

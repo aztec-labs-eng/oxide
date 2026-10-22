@@ -72,8 +72,8 @@ contract MigrationSubsidyTest is MigrationRelay {
       migrationSubsidy.FROZEN_NOTES_REFUND_GAS_CEILING()
     );
     assertEq(
-      migrationSubsidy.migrationGasCeiling(IExecutor.Flow.FrozenDepositRefund),
-      migrationSubsidy.FROZEN_DEPOSIT_REFUND_GAS_CEILING()
+      migrationSubsidy.migrationGasCeiling(IExecutor.Flow.FrozenDepositsRefund),
+      migrationSubsidy.FROZEN_DEPOSITS_REFUND_GAS_CEILING()
     );
     assertEq(
       migrationSubsidy.migrationGasCeiling(IExecutor.Flow.UnprocessedDepositRefund),

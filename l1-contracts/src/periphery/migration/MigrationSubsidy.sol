@@ -61,7 +61,7 @@ contract MigrationSubsidy is Ownable, ReentrancyGuardTransient {
 
   uint256 public constant WITHDRAWAL_GAS_CEILING = 427_000;
   uint256 public constant FROZEN_NOTES_REFUND_GAS_CEILING = 3_110_000;
-  uint256 public constant FROZEN_DEPOSIT_REFUND_GAS_CEILING = 2_760_000;
+  uint256 public constant FROZEN_DEPOSITS_REFUND_GAS_CEILING = 2_760_000;
   uint256 public constant UNPROCESSED_DEPOSIT_REFUND_GAS_CEILING = 2_830_000;
 
   uint256 public constant TX_INTRINSIC_GAS = 21_000;
@@ -166,8 +166,8 @@ contract MigrationSubsidy is Ownable, ReentrancyGuardTransient {
     if (_flow == IExecutor.Flow.FrozenNotesRefund) {
       return FROZEN_NOTES_REFUND_GAS_CEILING;
     }
-    if (_flow == IExecutor.Flow.FrozenDepositRefund) {
-      return FROZEN_DEPOSIT_REFUND_GAS_CEILING;
+    if (_flow == IExecutor.Flow.FrozenDepositsRefund) {
+      return FROZEN_DEPOSITS_REFUND_GAS_CEILING;
     }
     return UNPROCESSED_DEPOSIT_REFUND_GAS_CEILING;
   }

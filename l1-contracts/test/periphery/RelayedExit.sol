@@ -7,7 +7,7 @@ import {Outbox} from "@aztec/core/messagebridge/Outbox.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 
 import {HonkVerifier as FrozenNotesHonkVerifier} from "@generated/FrozenNotesRefundVerifier.sol";
-import {HonkVerifier as FrozenDepositHonkVerifier} from "@generated/FrozenDepositRefundVerifier.sol";
+import {HonkVerifier as FrozenDepositsHonkVerifier} from "@generated/FrozenDepositsRefundVerifier.sol";
 import {HonkVerifier as UnprocessedDepositHonkVerifier} from "@generated/UnprocessedDepositRefundVerifier.sol";
 
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
@@ -49,14 +49,14 @@ abstract contract RelayedExit is RelayedWithdrawal {
     chainGas = txGas + _verificationGas(address(new FrozenNotesHonkVerifier()), "frozen_notes_refund");
   }
 
-  function _relayFrozenDepositRefund() internal returns (uint256 chainGas, uint256 priced) {
-    frozenDepositRefundVerifier.setAcceptAll(true);
+  function _relayFrozenDepositsRefund() internal returns (uint256 chainGas, uint256 priced) {
+    frozenDepositsRefundVerifier.setAcceptAll(true);
     _freeze();
     (bytes memory inner, address recipient) =
-      _frozenDepositRefundCall(1, RELAYED_REFUND_AMOUNT, RELAYED_REFUND_TIP, address(operationExecutor));
+      _frozenDepositsRefundCall(1, RELAYED_REFUND_AMOUNT, RELAYED_REFUND_TIP, address(operationExecutor));
     uint256 txGas;
     (txGas, priced) = _relayExit(inner, recipient);
-    chainGas = txGas + _verificationGas(address(new FrozenDepositHonkVerifier()), "frozen_deposit_refund");
+    chainGas = txGas + _verificationGas(address(new FrozenDepositsHonkVerifier()), "frozen_deposits_refund");
   }
 
   function _relayUnprocessedDepositRefund() internal returns (uint256 chainGas, uint256 priced) {
@@ -112,7 +112,7 @@ abstract contract RelayedExit is RelayedWithdrawal {
     );
   }
 
-  function _frozenDepositRefundCall(uint256 _seed, uint256 _amount, uint256 _tip, address _tipRecipient)
+  function _frozenDepositsRefundCall(uint256 _seed, uint256 _amount, uint256 _tip, address _tipRecipient)
     internal
     returns (bytes memory callData, address recipient)
   {
@@ -121,19 +121,19 @@ abstract contract RelayedExit is RelayedWithdrawal {
 
     bytes32[] memory nullifiers = new bytes32[](1);
     nullifiers[0] = keccak256(abi.encode("depositNullifier", _seed));
-    (bytes memory proof,) = _fixtureProof("frozen_deposit_refund");
+    (bytes memory proof,) = _fixtureProof("frozen_deposits_refund");
     _fund(address(portal), p.amount);
 
     callData = abi.encodeCall(
-      IOxidePortal.refundFrozenDeposit,
-      (IOxidePortal.RefundFrozenDepositArgs({
+      IOxidePortal.refundFrozenDeposits,
+      (IOxidePortal.RefundFrozenDepositsArgs({
           executor: p.executor,
           userPayload: _userPayload(p),
           relayerPayload: _relayerPayload(_tipRecipient),
           amount: p.amount,
           nullifiers: nullifiers,
           proof: proof,
-          teeSignature: _signTee(teePk, _frozenDepositRefundFinalDigest(p, nullifiers))
+          teeSignature: _signTee(teePk, _frozenDepositsRefundFinalDigest(p, nullifiers))
         }))
     );
   }

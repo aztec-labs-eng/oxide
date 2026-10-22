@@ -43,8 +43,8 @@ import {
 import type { TeeTxEffect } from '@oxide/oxide-lib-tee/tx_effect_hint.js';
 import {
   type EnclaveIdentity,
-  FrozenDepositRefundFinalizationInput,
-  FrozenDepositRefundFinalizationOutput,
+  FrozenDepositsRefundFinalizationInput,
+  FrozenDepositsRefundFinalizationOutput,
   FrozenNotesRefundFinalizationInput,
   FrozenNotesRefundFinalizationOutput,
   type K1NoteSignature,
@@ -67,7 +67,7 @@ import {
 } from '@oxide/oxide-lib-tee/types.js';
 
 import {
-  buildFrozenDepositRefundFinalDigest,
+  buildFrozenDepositsRefundFinalDigest,
   buildFrozenNotesRefundFinalDigest,
   buildNoteOperationDigest,
   buildUnprocessedDepositRefundFinalDigest,
@@ -730,9 +730,9 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
   }
 
   /** Validates the frozen deposits of one recipient and signs one refund of their sum. */
-  public async signFrozenDepositRefundFinalization(
-    input: FrozenDepositRefundFinalizationInput,
-  ): Promise<FrozenDepositRefundFinalizationOutput> {
+  public async signFrozenDepositsRefundFinalization(
+    input: FrozenDepositsRefundFinalizationInput,
+  ): Promise<FrozenDepositsRefundFinalizationOutput> {
     if (input.executor.isZero()) {
       throw new Error('Refund executor is the zero address');
     }
@@ -805,8 +805,8 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
       input.migrationSignature,
     );
 
-    // 5. Build public inputs in the layout `OxidePortal.refundFrozenDeposit` rebuilds, digest, sign.
-    const { publicInputs, finalDigest } = buildFrozenDepositRefundFinalDigest({
+    // 5. Build public inputs in the layout `OxidePortal.refundFrozenDeposits` rebuilds, digest, sign.
+    const { publicInputs, finalDigest } = buildFrozenDepositsRefundFinalDigest({
       portalDomain,
       frozenArchiveRoot: input.frozenArchiveRoot,
       amount,

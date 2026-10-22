@@ -47,12 +47,12 @@ export class RefundInputDeposit {
 }
 
 /**
- * Witnesses + public inputs the `frozen_deposit_refund` Noir circuit needs to refund up to
+ * Witnesses + public inputs the `frozen_deposits_refund` Noir circuit needs to refund up to
  * `MAX_FROZEN_DEPOSITS_PER_REFUND` L1->L2 deposits to one recipient that never landed on L2 before the portal froze.
  * The trailing nullifier slots are the circuit's return value, so they aren't supplied here.
  */
-export interface FrozenDepositRefundProofInput {
-  // Public inputs (must match `OxidePortal.refundFrozenDeposit` layout).
+export interface FrozenDepositsRefundProofInput {
+  // Public inputs (must match `OxidePortal.refundFrozenDeposits` layout).
   chainId: bigint;
   rollupVersion: bigint;
   l2Token: AztecAddress;
@@ -73,6 +73,6 @@ export interface FrozenDepositRefundProofInput {
   migrationSignature: MigrationSignature;
 }
 
-export interface FrozenDepositRefundProofOptions {
+export interface FrozenDepositsRefundProofOptions {
   logger?: Logger;
 }

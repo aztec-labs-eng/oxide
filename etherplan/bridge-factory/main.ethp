@@ -99,12 +99,12 @@ resource "contract" "portalFactory" {
     contracts.teeRegistry.address,
     externals.registry.address,
     var.rollupVersion,
-    [contracts.frozenNotesVerifier.address, contracts.frozenDepositVerifier.address, contracts.unprocessedDepositVerifier.address],
+    [contracts.frozenNotesVerifier.address, contracts.frozenDepositsVerifier.address, contracts.unprocessedDepositVerifier.address],
   ]
   after = [
     contracts.teeRegistry,
     contracts.frozenNotesVerifier,
-    contracts.frozenDepositVerifier,
+    contracts.frozenDepositsVerifier,
     contracts.unprocessedDepositVerifier,
   ]
 }
@@ -116,6 +116,6 @@ resource "check" "portalFactoryState" {
   REGISTRY = externals.registry.address
   ROLLUP_VERSION = var.rollupVersion
   FROZEN_NOTES_REFUND_VERIFIER = contracts.frozenNotesVerifier.address
-  FROZEN_DEPOSIT_REFUND_VERIFIER = contracts.frozenDepositVerifier.address
+  FROZEN_DEPOSITS_REFUND_VERIFIER = contracts.frozenDepositsVerifier.address
   UNPROCESSED_DEPOSIT_REFUND_VERIFIER = contracts.unprocessedDepositVerifier.address
 }

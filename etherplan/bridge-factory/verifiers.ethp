@@ -6,9 +6,9 @@ resource "contract" "frozenNotesVerifier" {
   args = []
 }
 
-resource "contract" "frozenDepositVerifier" {
-  artifact = "../../dist/l1_contracts/artifacts/FrozenDepositRefundVerifier.sol/HonkVerifier.json"
-  source = "src/generated/FrozenDepositRefundVerifier.sol"
+resource "contract" "frozenDepositsVerifier" {
+  artifact = "../../dist/l1_contracts/artifacts/FrozenDepositsRefundVerifier.sol/HonkVerifier.json"
+  source = "src/generated/FrozenDepositsRefundVerifier.sol"
   name = "HonkVerifier"
   salt = derive
   args = []

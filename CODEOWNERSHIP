@@ -44,7 +44,7 @@
 #####################################################
 # Refund circuits
 #
-/noir-projects/frozen_deposit_refund/ @sirasistant @LeilaWang
+/noir-projects/frozen_deposits_refund/ @sirasistant @LeilaWang
 /noir-projects/frozen_notes_refund/ @sirasistant @LeilaWang
 /noir-projects/unprocessed_deposit_refund/ @sirasistant @LeilaWang
 /noir-projects/refund_lib/ @sirasistant @LeilaWang

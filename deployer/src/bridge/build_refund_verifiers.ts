@@ -11,7 +11,7 @@ export function buildRefundVerifiers(args: string[]): void {
     mkdirSync(path.join(output, directory), { recursive: true });
   for (const [circuitName, verifierName] of [
     ['frozen_notes_refund', 'FrozenNotesRefundVerifier'],
-    ['frozen_deposit_refund', 'FrozenDepositRefundVerifier'],
+    ['frozen_deposits_refund', 'FrozenDepositsRefundVerifier'],
     ['unprocessed_deposit_refund', 'UnprocessedDepositRefundVerifier'],
   ] as const) {
     const project = path.join(root, 'noir-projects', circuitName);

@@ -66,7 +66,7 @@ COPY yarn-project/snapshot-service /repo/yarn-project/snapshot-service
 
 # refund-proof imports these compiled circuit JSONs at build time.
 COPY noir-projects/frozen_notes_refund/target/frozen_notes_refund.json /repo/noir-projects/frozen_notes_refund/target/frozen_notes_refund.json
-COPY noir-projects/frozen_deposit_refund/target/frozen_deposit_refund.json /repo/noir-projects/frozen_deposit_refund/target/frozen_deposit_refund.json
+COPY noir-projects/frozen_deposits_refund/target/frozen_deposits_refund.json /repo/noir-projects/frozen_deposits_refund/target/frozen_deposits_refund.json
 COPY noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.json /repo/noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.json
 
 # Install, then build the dependency chain. noir-contracts.js codegen is a host/bootstrap concern: its prebuilt

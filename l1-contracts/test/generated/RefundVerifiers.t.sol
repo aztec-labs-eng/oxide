@@ -2,103 +2,105 @@
 pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
-import {IVerifier, HonkVerifier as FrozenDepositHonkVerifier} from "@generated/FrozenDepositRefundVerifier.sol";
+import {IVerifier, HonkVerifier as FrozenDepositsHonkVerifier} from "@generated/FrozenDepositsRefundVerifier.sol";
 import {HonkVerifier as FrozenNotesHonkVerifier} from "@generated/FrozenNotesRefundVerifier.sol";
 
 contract RefundVerifiersTest is Test {
   bytes4 internal constant SUMCHECK_FAILED = 0x9fc3a218;
   bytes4 internal constant PUBLIC_INPUTS_LENGTH_WRONG = 0xfa066593;
 
-  string internal constant FROZEN_DEPOSIT_FIXTURE = "frozen_deposit_refund";
-  string internal constant FROZEN_DEPOSIT_FULL_BATCH_FIXTURE = "frozen_deposit_refund_full_batch";
+  string internal constant FROZEN_DEPOSITS_FIXTURE = "frozen_deposits_refund";
+  string internal constant FROZEN_DEPOSITS_FULL_BATCH_FIXTURE = "frozen_deposits_refund_full_batch";
   string internal constant FROZEN_NOTES_FIXTURE = "frozen_notes_refund";
   string internal constant FROZEN_NOTES_FULL_BATCH_FIXTURE = "frozen_notes_refund_full_batch";
 
-  uint256 internal constant FROZEN_DEPOSIT_NULLIFIERS_START =
-    OxideConstants.FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT - OxideConstants.MAX_FROZEN_DEPOSITS_PER_REFUND;
+  uint256 internal constant FROZEN_DEPOSITS_NULLIFIERS_START =
+    OxideConstants.FROZEN_DEPOSITS_REFUND_PUBLIC_INPUT_COUNT - OxideConstants.MAX_FROZEN_DEPOSITS_PER_REFUND;
   uint256 internal constant FROZEN_NOTES_NULLIFIERS_START =
     OxideConstants.FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT - OxideConstants.MAX_FROZEN_NOTES_PER_REFUND;
 
-  IVerifier internal frozenDepositVerifier;
+  IVerifier internal frozenDepositsVerifier;
   IVerifier internal frozenNotesVerifier;
 
   function setUp() external {
-    frozenDepositVerifier = new FrozenDepositHonkVerifier();
+    frozenDepositsVerifier = new FrozenDepositsHonkVerifier();
     frozenNotesVerifier = IVerifier(address(new FrozenNotesHonkVerifier()));
   }
 
-  function test_GivenTheFixtureProof_WhenTheFrozenDepositVerifierVerifiesIt() external view {
-    _assertAcceptsTheFixtureProof(frozenDepositVerifier, FROZEN_DEPOSIT_FIXTURE, FROZEN_DEPOSIT_NULLIFIERS_START, 1);
+  function test_GivenTheFixtureProof_WhenTheFrozenDepositsVerifierVerifiesIt() external view {
+    _assertAcceptsTheFixtureProof(frozenDepositsVerifier, FROZEN_DEPOSITS_FIXTURE, FROZEN_DEPOSITS_NULLIFIERS_START, 1);
   }
 
-  function test_GivenAChangedNullifier_WhenTheFrozenDepositVerifierVerifiesIt() external {
+  function test_GivenAChangedNullifier_WhenTheFrozenDepositsVerifierVerifiesIt() external {
     _assertRejectsEachChangedNullifier(
-      frozenDepositVerifier, FROZEN_DEPOSIT_FIXTURE, FROZEN_DEPOSIT_NULLIFIERS_START, 1
+      frozenDepositsVerifier, FROZEN_DEPOSITS_FIXTURE, FROZEN_DEPOSITS_NULLIFIERS_START, 1
     );
   }
 
-  function test_GivenAZeroedNullifier_WhenTheFrozenDepositVerifierVerifiesIt() external {
-    _assertRejectsEachZeroedNullifier(frozenDepositVerifier, FROZEN_DEPOSIT_FIXTURE, FROZEN_DEPOSIT_NULLIFIERS_START, 1);
-  }
-
-  function test_GivenANullifierInAPaddingSlot_WhenTheFrozenDepositVerifierVerifiesIt() external {
-    _assertRejectsANullifierInEachPaddingSlot(
-      frozenDepositVerifier, FROZEN_DEPOSIT_FIXTURE, FROZEN_DEPOSIT_NULLIFIERS_START
-    );
-  }
-
-  function test_GivenNoNullifiers_WhenTheFrozenDepositVerifierVerifiesIt() external {
-    _assertRejectsNoNullifiers(frozenDepositVerifier, FROZEN_DEPOSIT_FIXTURE, FROZEN_DEPOSIT_NULLIFIERS_START);
-  }
-
-  function test_GivenAFullBatchProof_WhenTheFrozenDepositVerifierVerifiesIt() external view {
-    _assertAcceptsTheFixtureProof(
-      frozenDepositVerifier,
-      FROZEN_DEPOSIT_FULL_BATCH_FIXTURE,
-      FROZEN_DEPOSIT_NULLIFIERS_START,
-      OxideConstants.MAX_FROZEN_DEPOSITS_PER_REFUND
-    );
-  }
-
-  function test_GivenAFullBatchWithAChangedNullifier_WhenTheFrozenDepositVerifierVerifiesIt() external {
-    _assertRejectsEachChangedNullifier(
-      frozenDepositVerifier,
-      FROZEN_DEPOSIT_FULL_BATCH_FIXTURE,
-      FROZEN_DEPOSIT_NULLIFIERS_START,
-      OxideConstants.MAX_FROZEN_DEPOSITS_PER_REFUND
-    );
-  }
-
-  function test_GivenAFullBatchWithAZeroedNullifier_WhenTheFrozenDepositVerifierVerifiesIt() external {
+  function test_GivenAZeroedNullifier_WhenTheFrozenDepositsVerifierVerifiesIt() external {
     _assertRejectsEachZeroedNullifier(
-      frozenDepositVerifier,
-      FROZEN_DEPOSIT_FULL_BATCH_FIXTURE,
-      FROZEN_DEPOSIT_NULLIFIERS_START,
+      frozenDepositsVerifier, FROZEN_DEPOSITS_FIXTURE, FROZEN_DEPOSITS_NULLIFIERS_START, 1
+    );
+  }
+
+  function test_GivenANullifierInAPaddingSlot_WhenTheFrozenDepositsVerifierVerifiesIt() external {
+    _assertRejectsANullifierInEachPaddingSlot(
+      frozenDepositsVerifier, FROZEN_DEPOSITS_FIXTURE, FROZEN_DEPOSITS_NULLIFIERS_START
+    );
+  }
+
+  function test_GivenNoNullifiers_WhenTheFrozenDepositsVerifierVerifiesIt() external {
+    _assertRejectsNoNullifiers(frozenDepositsVerifier, FROZEN_DEPOSITS_FIXTURE, FROZEN_DEPOSITS_NULLIFIERS_START);
+  }
+
+  function test_GivenAFullBatchProof_WhenTheFrozenDepositsVerifierVerifiesIt() external view {
+    _assertAcceptsTheFixtureProof(
+      frozenDepositsVerifier,
+      FROZEN_DEPOSITS_FULL_BATCH_FIXTURE,
+      FROZEN_DEPOSITS_NULLIFIERS_START,
       OxideConstants.MAX_FROZEN_DEPOSITS_PER_REFUND
     );
   }
 
-  function test_GivenOnlyTheFirstNullifiersOfAFullBatch_WhenTheFrozenDepositVerifierVerifiesIt() external {
+  function test_GivenAFullBatchWithAChangedNullifier_WhenTheFrozenDepositsVerifierVerifiesIt() external {
+    _assertRejectsEachChangedNullifier(
+      frozenDepositsVerifier,
+      FROZEN_DEPOSITS_FULL_BATCH_FIXTURE,
+      FROZEN_DEPOSITS_NULLIFIERS_START,
+      OxideConstants.MAX_FROZEN_DEPOSITS_PER_REFUND
+    );
+  }
+
+  function test_GivenAFullBatchWithAZeroedNullifier_WhenTheFrozenDepositsVerifierVerifiesIt() external {
+    _assertRejectsEachZeroedNullifier(
+      frozenDepositsVerifier,
+      FROZEN_DEPOSITS_FULL_BATCH_FIXTURE,
+      FROZEN_DEPOSITS_NULLIFIERS_START,
+      OxideConstants.MAX_FROZEN_DEPOSITS_PER_REFUND
+    );
+  }
+
+  function test_GivenOnlyTheFirstNullifiersOfAFullBatch_WhenTheFrozenDepositsVerifierVerifiesIt() external {
     _assertRejectsEachPrefixOfNullifiers(
-      frozenDepositVerifier,
-      FROZEN_DEPOSIT_FULL_BATCH_FIXTURE,
-      FROZEN_DEPOSIT_NULLIFIERS_START,
+      frozenDepositsVerifier,
+      FROZEN_DEPOSITS_FULL_BATCH_FIXTURE,
+      FROZEN_DEPOSITS_NULLIFIERS_START,
       OxideConstants.MAX_FROZEN_DEPOSITS_PER_REFUND
     );
   }
 
-  function test_GivenAFullBatchWithSwappedNullifiers_WhenTheFrozenDepositVerifierVerifiesIt() external {
+  function test_GivenAFullBatchWithSwappedNullifiers_WhenTheFrozenDepositsVerifierVerifiesIt() external {
     _assertRejectsSwappedNullifiers(
-      frozenDepositVerifier,
-      FROZEN_DEPOSIT_FULL_BATCH_FIXTURE,
-      FROZEN_DEPOSIT_NULLIFIERS_START,
+      frozenDepositsVerifier,
+      FROZEN_DEPOSITS_FULL_BATCH_FIXTURE,
+      FROZEN_DEPOSITS_NULLIFIERS_START,
       OxideConstants.MAX_FROZEN_DEPOSITS_PER_REFUND
     );
   }
 
-  function test_GivenAFullBatchWithNoNullifiers_WhenTheFrozenDepositVerifierVerifiesIt() external {
+  function test_GivenAFullBatchWithNoNullifiers_WhenTheFrozenDepositsVerifierVerifiesIt() external {
     _assertRejectsNoNullifiers(
-      frozenDepositVerifier, FROZEN_DEPOSIT_FULL_BATCH_FIXTURE, FROZEN_DEPOSIT_NULLIFIERS_START
+      frozenDepositsVerifier, FROZEN_DEPOSITS_FULL_BATCH_FIXTURE, FROZEN_DEPOSITS_NULLIFIERS_START
     );
   }
 

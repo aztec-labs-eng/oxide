@@ -1,7 +1,7 @@
-// Translates the TS-side `FrozenDepositRefundProofInput` into the structured `InputMap` shape that
-// `@aztec-foundation/noir-noir_js`'s `Noir.execute` expects for the frozen_deposit_refund circuit.
+// Translates the TS-side `FrozenDepositsRefundProofInput` into the structured `InputMap` shape that
+// `@aztec-foundation/noir-noir_js`'s `Noir.execute` expects for the frozen_deposits_refund circuit.
 // Field names (snake_case) and nesting must match the noir struct layout in
-// `noir-projects/frozen_deposit_refund/src/main.nr`.
+// `noir-projects/frozen_deposits_refund/src/main.nr`.
 import { Fr } from '@aztec-labs/aztec.js/fields';
 
 import {
@@ -13,11 +13,11 @@ import {
   mapMigrationSignature,
   mapPublicKeys,
 } from '../noir_input_mappers.js';
-import type { FrozenDepositRefundProofInput, RefundInputDeposit } from './types.js';
+import type { FrozenDepositsRefundProofInput, RefundInputDeposit } from './types.js';
 
 /* eslint-disable camelcase */
 
-export function buildFrozenDepositRefundNoirInput(input: FrozenDepositRefundProofInput): Record<string, unknown> {
+export function buildFrozenDepositsRefundNoirInput(input: FrozenDepositsRefundProofInput): Record<string, unknown> {
   return {
     chain_id: fieldStr(new Fr(input.chainId)),
     rollup_version: fieldStr(new Fr(input.rollupVersion)),

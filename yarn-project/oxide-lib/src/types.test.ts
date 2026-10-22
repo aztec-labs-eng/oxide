@@ -30,7 +30,7 @@ import {
 } from './oxide_constants.gen.js';
 import { updateInlineTestData } from './testing/files.js';
 import {
-  FrozenDepositRefundFinalizationInputSchema,
+  FrozenDepositsRefundFinalizationInputSchema,
   FrozenNotesRefundFinalizationInputSchema,
   MAX_TX_EFFECTS_TREE_DEPTH,
   NoteDataSchema,
@@ -87,9 +87,9 @@ describe('attacker-controlled array caps', () => {
     }
   });
 
-  it('caps FrozenDepositRefundFinalization deposits at MAX_FROZEN_DEPOSITS_PER_REFUND', async () => {
+  it('caps FrozenDepositsRefundFinalization deposits at MAX_FROZEN_DEPOSITS_PER_REFUND', async () => {
     const over = new Array(MAX_FROZEN_DEPOSITS_PER_REFUND + 1).fill(null);
-    await expect(FrozenDepositRefundFinalizationInputSchema.parseAsync({ deposits: over })).rejects.toThrow(
+    await expect(FrozenDepositsRefundFinalizationInputSchema.parseAsync({ deposits: over })).rejects.toThrow(
       `deposits has ${MAX_FROZEN_DEPOSITS_PER_REFUND + 1} entries, exceeds max ${MAX_FROZEN_DEPOSITS_PER_REFUND}`,
     );
   });
@@ -149,7 +149,7 @@ describe('attacker-controlled array caps', () => {
     ).rejects.toThrow(`archiveMembershipWitness has ${ARCHIVE_BYTES + 1} bytes, exceeds max ${ARCHIVE_BYTES}`);
 
     await expect(
-      FrozenDepositRefundFinalizationInputSchema.parseAsync({
+      FrozenDepositsRefundFinalizationInputSchema.parseAsync({
         deposits: [{ lowNullifierMembershipWitness: { siblingPath: bytes(NULLIFIER_PATH_BYTES + 1) } }],
       }),
     ).rejects.toThrow(`nullifierMembershipWitness.siblingPath has ${NULLIFIER_PATH_BYTES + 1} bytes`);
@@ -170,14 +170,14 @@ describe('attacker-controlled witness buffers', () => {
   it('rejects a sibling path declaring more entries than the tree height', async () => {
     // 153 bytes on the wire; upstream would allocate 2**32 - 1 entries from these four.
     await expect(
-      FrozenDepositRefundFinalizationInputSchema.parseAsync({
+      FrozenDepositsRefundFinalizationInputSchema.parseAsync({
         deposits: [{ lowNullifierMembershipWitness: { siblingPath: b64(vector(0xffffffff, 0)) } }],
       }),
     ).rejects.toThrow(`nullifierMembershipWitness.siblingPath must be exactly ${NULLIFIER_PATH_BYTES} bytes`);
 
     // Right length, lying count.
     await expect(
-      FrozenDepositRefundFinalizationInputSchema.parseAsync({
+      FrozenDepositsRefundFinalizationInputSchema.parseAsync({
         deposits: [{ lowNullifierMembershipWitness: { siblingPath: b64(vector(0xffffffff, NULLIFIER_TREE_HEIGHT)) } }],
       }),
     ).rejects.toThrow(`nullifierMembershipWitness.siblingPath must declare exactly ${NULLIFIER_TREE_HEIGHT} entries`);
@@ -186,7 +186,7 @@ describe('attacker-controlled witness buffers', () => {
   it('rejects an undersized sibling path with a schema error', async () => {
     for (const siblingPath of ['', b64(Buffer.alloc(2))]) {
       await expect(
-        FrozenDepositRefundFinalizationInputSchema.parseAsync({
+        FrozenDepositsRefundFinalizationInputSchema.parseAsync({
           deposits: [{ lowNullifierMembershipWitness: { siblingPath } }],
         }),
       ).rejects.toThrow(`nullifierMembershipWitness.siblingPath must be exactly ${NULLIFIER_PATH_BYTES} bytes`);
@@ -239,7 +239,7 @@ describe('attacker-controlled addresses', () => {
     ).rejects.toThrow(`note.owner has ${over} bytes, exceeds max ${ADDRESS_BYTES}`);
 
     await expect(
-      FrozenDepositRefundFinalizationInputSchema.parseAsync({
+      FrozenDepositsRefundFinalizationInputSchema.parseAsync({
         l2Recipient: { type: 'Buffer', data: new Array(1024 * 1024).fill(-1) },
       }),
     ).rejects.toThrow(`l2Recipient has ${1024 * 1024} bytes, exceeds max ${ADDRESS_BYTES}`);
@@ -247,7 +247,7 @@ describe('attacker-controlled addresses', () => {
 
   it('caps an over-length address string before matching it', async () => {
     const overlong = `0x${'f'.repeat(4 * 1024 * 1024)}`;
-    await expect(FrozenDepositRefundFinalizationInputSchema.parseAsync({ l2Recipient: overlong })).rejects.toThrow(
+    await expect(FrozenDepositsRefundFinalizationInputSchema.parseAsync({ l2Recipient: overlong })).rejects.toThrow(
       `l2Recipient is ${overlong.length} hex chars, exceeds max ${ADDRESS_HEX_CHARS}`,
     );
   });
@@ -291,13 +291,13 @@ describe('attacker-controlled migration signature material', () => {
   it('caps the assertion buffers before decoding them', async () => {
     const overlong = b64(Buffer.alloc(WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN + 4 * 1024 * 1024));
     await expect(
-      FrozenDepositRefundFinalizationInputSchema.parseAsync({
+      FrozenDepositsRefundFinalizationInputSchema.parseAsync({
         migrationSignature: { kind: 'passkey', webauthn: { clientDataJSON: overlong } },
       }),
     ).rejects.toThrow(`migrationSignature.webauthn.clientDataJSON is ${overlong.length} base64 chars`);
 
     await expect(
-      FrozenDepositRefundFinalizationInputSchema.parseAsync({
+      FrozenDepositsRefundFinalizationInputSchema.parseAsync({
         migrationSignature: {
           kind: 'passkey',
           webauthn: { clientDataJSON: b64(Buffer.alloc(WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN + 1)) },
@@ -319,7 +319,7 @@ describe('attacker-controlled migration signature material', () => {
     );
 
     await expect(
-      FrozenDepositRefundFinalizationInputSchema.parseAsync({
+      FrozenDepositsRefundFinalizationInputSchema.parseAsync({
         migrationSignature: { kind: 'passkey', passkey: { x: b64(Buffer.alloc(33)) } },
       }),
     ).rejects.toThrow('migrationSignature.passkey.x must be exactly 32 bytes');
@@ -336,7 +336,7 @@ describe('attacker-controlled migration signature material', () => {
       },
       passkeySet: Array.from({ length: MAX_ACCOUNT_PASSKEYS }, (_, i) => new Fr(i + 1)),
     };
-    const result = await FrozenDepositRefundFinalizationInputSchema.safeParseAsync(
+    const result = await FrozenDepositsRefundFinalizationInputSchema.safeParseAsync(
       JSON.parse(jsonStringify({ migrationSignature })),
     );
     // Every other field is missing, so the parse fails; the signature fields must not be among the issues.

@@ -679,7 +679,7 @@ export const FrozenDepositSchema = zodFor<FrozenDeposit>()(
   }),
 );
 
-export interface FrozenDepositRefundFinalizationInput {
+export interface FrozenDepositsRefundFinalizationInput {
   frozenArchiveRoot: Fr;
   frozenTip: BlockHeader;
   frozenTipMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
@@ -693,7 +693,7 @@ export interface FrozenDepositRefundFinalizationInput {
   migrationSignature: MigrationSignature;
 }
 
-export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRefundFinalizationInput>()(
+export const FrozenDepositsRefundFinalizationInputSchema = zodFor<FrozenDepositsRefundFinalizationInput>()(
   z.object({
     frozenArchiveRoot: schemas.Fr,
     frozenTip: BlockHeader.schema,
@@ -709,9 +709,9 @@ export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRe
   }),
 );
 
-export interface FrozenDepositRefundFinalizationOutput {
+export interface FrozenDepositsRefundFinalizationOutput {
   /**
-   * The siloed deposit-message nullifiers, in the order of the deposits, to pass to `OxidePortal.refundFrozenDeposit`.
+   * The siloed deposit-message nullifiers, in the order of the deposits, to pass to `OxidePortal.refundFrozenDeposits`.
    * The L1 portal marks them spent and the verifier carries them in public inputs.
    */
   nullifiers: Fr[];
@@ -719,13 +719,13 @@ export interface FrozenDepositRefundFinalizationOutput {
   amount: bigint;
   /** Public inputs the L1 verifier receives. */
   publicInputs: Fr[];
-  /** 32-byte ECDSA preimage hash `OxidePortal.refundFrozenDeposit` recomputes. */
+  /** 32-byte ECDSA preimage hash `OxidePortal.refundFrozenDeposits` recomputes. */
   finalDigest: Buffer32;
   /** ECDSA signature the portal recovers. */
   signature: Signature;
 }
 
-export const FrozenDepositRefundFinalizationOutputSchema = zodFor<FrozenDepositRefundFinalizationOutput>()(
+export const FrozenDepositsRefundFinalizationOutputSchema = zodFor<FrozenDepositsRefundFinalizationOutput>()(
   z.object({
     nullifiers: z.array(schemas.Fr),
     amount: u128Schema,
@@ -849,9 +849,9 @@ export interface TeeSigner {
   signFrozenNotesRefundFinalization(
     input: FrozenNotesRefundFinalizationInput,
   ): Promise<FrozenNotesRefundFinalizationOutput>;
-  signFrozenDepositRefundFinalization(
-    input: FrozenDepositRefundFinalizationInput,
-  ): Promise<FrozenDepositRefundFinalizationOutput>;
+  signFrozenDepositsRefundFinalization(
+    input: FrozenDepositsRefundFinalizationInput,
+  ): Promise<FrozenDepositsRefundFinalizationOutput>;
   signUnprocessedDepositRefundFinalization(
     input: UnprocessedDepositRefundFinalizationInput,
   ): Promise<UnprocessedDepositRefundFinalizationOutput>;
