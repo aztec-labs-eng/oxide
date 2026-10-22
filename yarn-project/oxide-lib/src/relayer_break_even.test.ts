@@ -30,9 +30,9 @@ function withdrawalProfitable(input: WithdrawalMinTipInput, relayerTip: bigint):
 
 function depositProfitable(input: DepositBreakEvenInput, baseFee: bigint): boolean {
   const { sweepGas: gas, sweepTip: fee, tokenWeiPerEth } = input;
-  const minPayout = (gas * baseFee * tokenWeiPerEth) / E18 + input.approximateMinProfit;
-  const subsidy =
-    fee < input.minFee || minPayout <= fee ? 0n : min(minPayout - fee, input.maxSubsidy, input.subsidyBalance);
+  const gasCost = (gas * (baseFee + priority(input)) * tokenWeiPerEth) / E18;
+  const targetPayout = gasCost + min(input.targetRelayerProfit, fee);
+  const subsidy = targetPayout <= fee ? 0n : min(targetPayout - fee, input.maxSubsidy, input.subsidyBalance);
   return fee + subsidy >= relayerCost(input, gas, baseFee);
 }
 
@@ -88,12 +88,11 @@ describe('depositBreakEvenBaseFee', () => {
     priorityFeeWei: GWEI / 100n,
     sweepGas: 354_000n,
     sweepTip: E18 / 5n,
-    minFee: E18 / 10n,
-    approximateMinProfit: E18 / 20n,
+    targetRelayerProfit: E18 / 20n,
     maxSubsidy: E18,
     subsidyBalance: 10n * E18,
   };
-  const legacyProfit = { sweepTip: E18 / 10n, approximateMinProfit: E18 / 5n };
+  const legacyProfit = { sweepTip: E18 / 10n, targetRelayerProfit: E18 / 5n };
 
   it.each([
     ['deposit: subsidy at its cap', {}, 1_119_943_502n],
@@ -101,15 +100,11 @@ describe('depositBreakEvenBaseFee', () => {
     ['update metadata: subsidy at its cap', { sweepGas: 694_000n }, 566_368_876n],
     ['user op: subsidy at its cap', { sweepGas: 824_000n }, 475_436_893n],
     ['deposit: subsidy at the pot below its cap', { subsidyBalance: (4n * E18) / 10n }, 554_971_751n],
-    ['deposit: priority fee above the minimum profit', { priorityFeeWei: GWEI / 20n }, 138_323_917n],
-    ['deposit: tip below the minimum fee', { sweepTip: E18 / 20n }, 37_080_979n],
+    ['deposit: higher priority fee', { priorityFeeWei: GWEI / 20n }, 1_079_943_502n],
+    ['deposit: lower sweep tip', { sweepTip: E18 / 20n }, 978_700_564n],
     ['legacy deposit: the tip pays more than the subsidy', { legacyExecutor: true }, 89_161_958n],
-    ['legacy deposit: subsidy below its cap', { legacyExecutor: true, ...legacyProfit }, 178_323_917n],
-    [
-      'legacy deposit: minimum profit below the priority fee',
-      { legacyExecutor: true, sweepGas: 3_540_000n },
-      4_416_195n,
-    ],
+    ['legacy deposit: the sweep tip caps the profit', { legacyExecutor: true, ...legacyProfit }, 94_161_958n],
+    ['legacy deposit: subsidy below its cap', { legacyExecutor: true, sweepGas: 3_540_000n }, 4_708_097n],
   ])('%s', (_, change, expected) => {
     const input = { ...sweep, ...change };
     expectBreakEven(b => depositProfitable(input, b), depositBreakEvenBaseFee(input), expected);

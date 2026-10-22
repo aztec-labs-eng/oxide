@@ -34,8 +34,7 @@ export interface WithdrawalMinTipInput extends RelayerGasPrices {
 export interface DepositBreakEvenInput extends RelayerGasPrices {
   sweepGas: bigint;
   sweepTip: bigint;
-  minFee: bigint;
-  approximateMinProfit: bigint;
+  targetRelayerProfit: bigint;
   maxSubsidy: bigint;
   subsidyBalance: bigint;
 }
@@ -59,14 +58,14 @@ export function withdrawalMinTip(input: WithdrawalMinTipInput): bigint {
 
 /**
  * The highest base fee, in wei, at which the sweep tip plus the subsidy pays the relayer's gas, if the relayer uses the
- * priced `sweepGas`. The subsidy pays that gas at the base fee plus the minimum profit, until its cap. A tip below
- * `minFee` gets no subsidy. Zero when the payout does not cover the priority fee. The result ignores the contract
- * rounding, so at that fee the payout can be 1 token base unit less than the gas cost.
+ * priced `sweepGas`. The subsidy pays that gas at the base fee plus the priority fee, plus `targetRelayerProfit` but at
+ * most the sweep tip, until its cap. Zero when the payout does not cover the priority fee. The result ignores the
+ * contract rounding, so at that fee the payout can be 1 token base unit less than the gas cost.
  */
 export function depositBreakEvenBaseFee(input: DepositBreakEvenInput): bigint {
   const { sweepGas: gas, sweepTip: tip } = input;
-  const subsidy = tip >= input.minFee ? minOf(input.maxSubsidy, input.subsidyBalance) : 0n;
-  const slack = gasPriceOf(input.approximateMinProfit, gas, input) - priorityFee(input);
+  const subsidy = minOf(input.maxSubsidy, input.subsidyBalance);
+  const slack = gasPriceOf(minOf(input.targetRelayerProfit, tip), gas, input);
   return breakEvenBaseFee({ gas, tip, subsidy, slack }, input);
 }
 

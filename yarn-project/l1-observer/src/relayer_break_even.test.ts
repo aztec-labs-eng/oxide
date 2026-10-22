@@ -65,8 +65,8 @@ describe('readRelayerPrices', () => {
       minTip('frozen_notes_refund', 68_782_000_000_000_000_000n),
       minTip('frozen_deposit_refund', 65_619_400_000_000_000_000n),
       minTip('unprocessed_deposit_refund', 66_372_400_000_000_000_000n),
-      breakEven('deposit', 960_000_000n),
-      breakEven('update_metadata', 0n),
+      breakEven('deposit', 1_089_943_502n),
+      breakEven('update_metadata', 440_307_396n),
     ]);
   });
 
@@ -84,7 +84,7 @@ describe('readRelayerPrices', () => {
       minTip('frozen_notes_refund', 139_282_000_000_000_000_000n),
       minTip('frozen_deposit_refund', 132_969_400_000_000_000_000n),
       minTip('unprocessed_deposit_refund', 134_472_400_000_000_000_000n),
-      breakEven('deposit', 63_333_333n),
+      breakEven('deposit', 74_161_958n),
       breakEven('update_metadata', 0n),
     ]);
   });
@@ -110,7 +110,7 @@ describe('readRelayerPrices', () => {
       minTip('frozen_notes_refund', 70_782_000_000_000_000_000n, 'sUSDS'),
       minTip('frozen_deposit_refund', 67_619_400_000_000_000_000n, 'sUSDS'),
       minTip('unprocessed_deposit_refund', 68_372_400_000_000_000_000n, 'sUSDS'),
-      breakEven('deposit', 126_666_666n, 'sUSDS'),
+      breakEven('deposit', 148_323_917n, 'sUSDS'),
       breakEven('update_metadata', 0n, 'sUSDS'),
     ]);
     expect(prices.filter(price => price.tokenSymbol === 'USDC')).toHaveLength(6);
@@ -136,7 +136,7 @@ describe('readRelayerPrices', () => {
     const { value, failures } = await readRelayerPrices({ client: fakeClient(NOW - 60n), manifest });
 
     expect(failures).toEqual([]);
-    expect(value.get('v1')).toEqual([breakEven('deposit', 960_000_000n), breakEven('update_metadata', 0n)]);
+    expect(value.get('v1')).toEqual([breakEven('deposit', 1_089_943_502n), breakEven('update_metadata', 440_307_396n)]);
   });
 
   it('fails the label when the price feed answer is stale', async () => {
@@ -236,7 +236,7 @@ function fakeClient(
     balanceOf: ([holder]) => BALANCES[holder as Address],
     $flowPricing: ([flow]) => [flow === 0 ? GWEI : 0n, 2n * E18],
     modeledTxGas: ([flow]) => MODELED_GAS[flow as number],
-    $depositConfig: () => [E18 / 20n, E18, E18 / 10n, 0n, 46_000n],
+    $depositConfig: () => [E18 / 20n, E18, E18 / 10n],
     rowFor: ([token, intent]) => {
       if (SWEEP_TIPS[intent as number] === undefined) {
         throw new ContractFunctionRevertedError({ abi: [], functionName: 'rowFor' });

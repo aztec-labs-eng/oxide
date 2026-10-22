@@ -196,7 +196,7 @@ async function readSweepKinds(context: Context, deployment: Deployment): Promise
     client.readContract({ address: subsidy, abi: DepositSubsidyAbi, functionName: '$depositConfig' }),
     read('SWEEP_GAS_DEPLOY_ALLOWANCE'),
   ]);
-  const [approximateMinProfit, maxSubsidy, minFee, , overheadGas] = config;
+  const [targetRelayerProfit, maxSubsidy] = config;
   const kinds = await Promise.all(
     SWEEP_INTENTS.map(([kind, intent, ceilingName]) =>
       skipKindOnRevert(context, kind, async (): Promise<RelayerPrice[]> => {
@@ -204,8 +204,8 @@ async function readSweepKinds(context: Context, deployment: Deployment): Promise
           read(ceilingName),
           readForwardingTableRow(client, forwardingTable, pot.token, intent),
         ]);
-        const sweepGas = ceiling + deployAllowance + overheadGas;
-        const input = { ...pot, sweepGas, minFee, approximateMinProfit, maxSubsidy };
+        const sweepGas = ceiling + deployAllowance;
+        const input = { ...pot, sweepGas, targetRelayerProfit, maxSubsidy };
         if (row === undefined) {
           return [];
         }
