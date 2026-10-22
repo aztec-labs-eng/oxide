@@ -5,6 +5,7 @@ import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js'
 
 import { describe, expect, it, jest } from '@jest/globals';
 import {
+  AbiDecodingDataSizeTooSmallError,
   type BaseError,
   ContractFunctionExecutionError,
   ContractFunctionRevertedError,
@@ -97,11 +98,14 @@ describe('L1OperationRouter', () => {
     expect(await owners(router, workers, { ...finalization, target: EthAddress.random() })).toEqual([]);
   });
 
-  it('owns no finalization whose target has no PORTAL(), and throws when the read fails for another reason', async () => {
+  it('owns no finalization whose target answers without a Portal, and throws when the read does not reach L1', async () => {
     const workers = [worker('dai', dai)];
     const finalization = { ...immediate(dai), condition: L1OperationCondition.messageInOutbox() };
     const reverted = noPortalGetter(new ContractFunctionRevertedError({ abi: [], functionName: 'PORTAL' }));
-    for (const failure of [noPortalGetter(), reverted]) {
+    const tooShort = noPortalGetter(
+      new AbiDecodingDataSizeTooSmallError({ data: '0x01', params: [{ type: 'address' }], size: 1 }),
+    );
+    for (const failure of [noPortalGetter(), reverted, tooShort]) {
       const router = new L1OperationRouter(recordingLog().log, l1Client(undefined, undefined, failure) as any);
       start(router, workers[0]!);
       expect(await owners(router, workers, finalization)).toEqual([]);

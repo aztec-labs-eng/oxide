@@ -6,9 +6,13 @@ import { addressKey } from '@oxide/watcher-lib/address-key';
 
 import {
   BaseError,
-  ContractFunctionRevertedError,
-  ContractFunctionZeroDataError,
+  HttpRequestError,
+  LimitExceededRpcError,
   type PublicClient,
+  ResourceUnavailableRpcError,
+  SocketClosedError,
+  TimeoutError,
+  WebSocketRequestError,
   parseAbi,
 } from 'viem';
 
@@ -136,9 +140,19 @@ export class L1OperationRouter {
 
 const PORTAL_GETTER_ABI = parseAbi(['function PORTAL() view returns (address)']);
 
+/** The failures of a read that did not reach the target. Any other failure comes from the target itself. */
+const TRANSPORT_FAILURES = [
+  HttpRequestError,
+  TimeoutError,
+  WebSocketRequestError,
+  SocketClosedError,
+  LimitExceededRpcError,
+  ResourceUnavailableRpcError,
+];
+
 /**
  * Check if l1 operation target has PORTAL() fn on it and calls it if yes.
- * Returns the portal that `PORTAL()` names, or undefined when the target has no `PORTAL()`.
+ * Returns the portal that `PORTAL()` names, or undefined when the target does not answer with an address.
  *
  * This function is a hack that got introduced when the withdrawals started to be routed through
  * the PlainWithdrawalSubsidy.sol contract as then the l1 operation didn't point directly at portal but instead it
@@ -156,16 +170,14 @@ async function readForwardedPortal(
       await client.readContract({ address: target.toString(), abi: PORTAL_GETTER_ABI, functionName: 'PORTAL' }),
     );
   } catch (error) {
-    const noPortalGetter =
+    const transportFailure =
       error instanceof BaseError &&
-      error.walk(
-        cause => cause instanceof ContractFunctionRevertedError || cause instanceof ContractFunctionZeroDataError,
-      ) !== null;
-    if (noPortalGetter) {
-      // A revert or an empty return: the target has no `PORTAL()`, so it forwards to no portal.
-      return undefined;
+      error.walk(cause => TRANSPORT_FAILURES.some(type => cause instanceof type)) !== null;
+    if (transportFailure) {
+      // The read did not reach L1. Throw so the poll tries again, and the operation is not dropped.
+      throw error;
     }
-    // The read failed, for example on RPC. Throw so the poll tries again, and the operation is not dropped.
-    throw error;
+    // The target reverted, returned nothing, or returned data that is not an address, so it forwards to no portal.
+    return undefined;
   }
 }
