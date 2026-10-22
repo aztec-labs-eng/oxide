@@ -26,7 +26,6 @@ import { HistoricalDeploymentSupervisor } from './historical_deployment_supervis
 import { getL1PublicClient } from './l1/client.js';
 import { assertNotFlashbots } from './l1/flashbots_protect.js';
 import { createL1TxQueue } from './l1/l1_tx_queue.js';
-import { ExitPortals } from './l1_operations/exit_targets.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { L1OperationRouter } from './l1_operations/l1_operation_router.js';
 import { PayoutTokenRegistry } from './l1_operations/payout_token_registry.js';
@@ -195,7 +194,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       // All startup deployments are added to the router before any worker is started, so the priority order is fixed:
       // the pinned deployment first, which is always running, then the manifest order. The owner of an operation can
       // change; a worker that saved the operation then gives way to the new owner before it submits.
-      const router = new L1OperationRouter(log, new ExitPortals(publicClient));
+      const router = new L1OperationRouter(log, publicClient);
       const payoutTokenRegistry = await PayoutTokenRegistry.create(priceOracle, config.l1OperationsPayoutTokens, {
         chainId,
         log,
