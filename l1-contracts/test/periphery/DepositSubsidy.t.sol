@@ -109,6 +109,12 @@ contract DepositSubsidyTest is OxidePortalBase {
     );
   }
 
+  function test_GivenFeedWithout8Decimals_WhenConstructed_ThenReverts() external {
+    MockV3Aggregator feed18 = new MockV3Aggregator(18, 2500e18);
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidy__UnexpectedFeedDecimals.selector, 18));
+    _newSm(address(feed18));
+  }
+
   function test_GivenOwner_WhenSetDepositConfig_ThenStoresAndAnnounces() external {
     vm.expectEmit(true, true, true, true, address(sm));
     emit DepositSubsidy.DepositConfigSet(FEE, 5e18, 7e18);
@@ -185,16 +191,6 @@ contract DepositSubsidyTest is OxidePortalBase {
     _fund(GAS_LEG + 10e18);
 
     assertEq(_query(FEE), 0);
-  }
-
-  function test_GivenNonStandardFeedDecimals_WhenDepositSubsidyQueried_ThenScaledByFeedDecimals() external {
-    MockV3Aggregator feed18 = new MockV3Aggregator(18, 2500e18);
-    _priceGas();
-    _newSm(address(feed18));
-    _setDeposit(FEE, type(uint128).max);
-    _fund(GAS_LEG + 10e18);
-
-    assertEq(_query(FEE), GAS_LEG);
   }
 
   function test_Given6DecimalToken_WhenDepositSubsidyQueried_ThenScaledByTokenDecimals() external {
@@ -389,16 +385,6 @@ contract DepositSubsidyTest is OxidePortalBase {
 
     feed.setAnswer(1e50);
     assertEq(_query(FEE), cap);
-  }
-
-  function test_GivenFeedDecimalsPastThePowerOfTen_WhenDepositSubsidyQueried_ThenReturnsZero() external {
-    MockV3Aggregator wideFeed = new MockV3Aggregator(78, ETH_USD);
-    _priceGas();
-    _newSm(address(wideFeed));
-    _setDeposit(FEE, type(uint128).max);
-    _fund(GAS_LEG + 10e18);
-
-    assertEq(_query(FEE), 0);
   }
 
   function test_GivenOwner_WhenDefundCalled_ThenTransfersFullBalanceToOwner() external {

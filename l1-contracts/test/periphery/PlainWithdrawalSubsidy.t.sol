@@ -56,6 +56,12 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
     new PlainWithdrawalSubsidy(OWNER, underlying, EXECUTOR, AggregatorV3Interface(address(0xFEED)));
   }
 
+  function test_GivenFeedWithout8Decimals_WhenConstructed_ThenReverts() external {
+    MockV3Aggregator feed18 = new MockV3Aggregator(18, 3000e18);
+    vm.expectRevert(abi.encodeWithSelector(Errors.PlainWithdrawalSubsidy__UnexpectedFeedDecimals.selector, 18));
+    new PlainWithdrawalSubsidy(OWNER, underlying, EXECUTOR, AggregatorV3Interface(address(feed18)));
+  }
+
   function test_GivenZeroExecutor_WhenConstructed_ThenReverts() external {
     vm.expectRevert(Errors.PlainWithdrawalSubsidy__ZeroExecutor.selector);
     new PlainWithdrawalSubsidy(OWNER, underlying, address(0), AggregatorV3Interface(address(priceFeed)));
@@ -276,20 +282,6 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
     priceFeed.setUpdatedAt(block.timestamp - (1 hours + 1));
     _setGasPrice(GAS_PRICE_WEI);
     assertEq(fm.quoteSubsidy(WITHDRAWAL), _priced(_flowGas(WITHDRAWAL)));
-  }
-
-  function test_GivenFeedDecimalsPastThePowerOfTen_WhenQuoted_ThenZero() external {
-    MockV3Aggregator wideFeed = new MockV3Aggregator(78, 3000e8);
-    PlainWithdrawalSubsidy wfm =
-      new PlainWithdrawalSubsidy(OWNER, underlying, EXECUTOR, AggregatorV3Interface(address(wideFeed)));
-    underlying.mint(address(wfm), 1_000_000 ether);
-    vm.prank(OWNER);
-    wfm.setFlowPricing(
-      WITHDRAWAL, PlainWithdrawalSubsidy.FlowPricing({startPriceWei: START_WEI, maxSubsidy: UNBOUND_CAP})
-    );
-    _setGasPrice(GAS_PRICE_WEI);
-
-    assertEq(wfm.quoteSubsidy(WITHDRAWAL), 0);
   }
 
   function test_GivenAnotherCaller_WhenPaySubsidy_ThenReverts() external {

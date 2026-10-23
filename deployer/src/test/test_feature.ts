@@ -429,7 +429,8 @@ test('feature pins of the Sky project come from a local deployment of its contra
   };
   const args = Object.entries(vars).flatMap(([name, item]) => ['--var', `${name}=${item}`]);
   const spec = compileSpec(featureProjectDirectory('sky'), 'test', args);
-  // Each Portal returns its underlying, DAI returns its decimals, USDS accepts the approval, the feed has code.
+  // Each Portal returns its underlying, DAI returns its decimals, USDS accepts the approval, the feed returns its 8
+  // decimals.
   const stubs: Record<string, string> = {
     [a('1')]: returns(a('2')),
     [a('5')]: returns(a('6')),
@@ -437,7 +438,7 @@ test('feature pins of the Sky project come from a local deployment of its contra
     [a('7')]: returns(1),
     [a('2')]: returns(0),
     [a('8')]: returns(0),
-    [a('9')]: returns(0),
+    [a('9')]: returns(8),
   };
   const prepare = (rpc: string) => {
     for (const [target, code] of Object.entries(stubs))

@@ -192,31 +192,6 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     assertEq(underlying.balanceOf(address(sipa)), 0, "the SIPA was swept");
   }
 
-  function test_GivenFeedDecimalsPastThePowerOfTen_ThenTheSweepQuotesZeroAndLands() external {
-    MockV3Aggregator wideFeed = new MockV3Aggregator(78, 1e8);
-    sm = new DepositSubsidy(
-      OWNER,
-      address(portal),
-      IOperationExecutor(address(operationExecutor)),
-      AggregatorV3Interface(address(wideFeed)),
-      sipaFactory
-    );
-    underlying.mint(address(sm), 1_000_000 ether);
-    uint128 fee = uint128(DEPOSIT_SWEEP_TIP);
-    vm.prank(OWNER);
-    sm.setDepositConfig(fee, type(uint128).max, 0);
-
-    DepositSIPA sipa = _depositSIPA(_depositIntent("wide"));
-    underlying.mint(address(sipa), DEPOSIT);
-    uint256 portalBefore = underlying.balanceOf(address(portal));
-
-    uint256 subsidy = _sweep(address(sipa), _depositIntent("wide"), "");
-
-    assertEq(subsidy, 0, "a bad reading quotes nothing");
-    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - fee, "the deposit still bridged");
-    assertEq(underlying.balanceOf(address(sipa)), 0, "the SIPA was swept");
-  }
-
   function test_GivenADepositSweep_ThenItIsQuotedOnWhatItBurnt() external {
     DepositSIPA sipa = _depositSIPA(_depositIntent("plain"));
     underlying.mint(address(sipa), DEPOSIT);

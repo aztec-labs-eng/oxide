@@ -117,11 +117,11 @@ test('computed plain executor pins match a local deployment', async t => {
     fee: '100000',
     beneficiary: a('9'),
   };
-  // The Portal returns its underlying, the token returns its decimals, and the feed only needs code.
+  // The Portal returns its underlying, the token returns its decimals, and the feed returns its 8 decimals.
   const deployed = await deployOnAnvil(inputs, {
     [inputs.portal]: returns(inputs.asset),
     [inputs.asset]: returns(6),
-    [inputs.priceFeed]: returns(0),
+    [inputs.priceFeed]: returns(8),
   });
   const pins = computeWithdrawalExecutorPins(inputs);
   assert.equal(deployed.executorCodeHash, pins.executorCodeHash);
