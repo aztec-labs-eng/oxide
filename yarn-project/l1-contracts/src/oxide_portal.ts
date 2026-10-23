@@ -13,6 +13,8 @@ import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import {
   type Account,
   type Chain,
+  type ContractFunctionArgs,
+  type ContractFunctionName,
   type GetContractReturnType,
   type Hex,
   type Log,
@@ -28,7 +30,7 @@ import {
 
 import { OxidePortalAbi } from './artifacts.js';
 import { OxidePortalEventsAbi } from './events.js';
-import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt, padInboxGas } from './write_receipt.js';
+import { type ContractWriteResult, type WriteOptions, writeWithGasLimit } from './write_receipt.js';
 
 export interface FrozenEvent {
   checkpointNumber: CheckpointNumber;
@@ -226,7 +228,7 @@ export class OxidePortalContract {
   // ─── writes ────────────────────────────────────────────────────────────────────────────────
 
   async freeze(options: WriteOptions = {}): Promise<ContractWriteResult> {
-    return await this.writeToPortal(cw => cw.freeze(), options);
+    return await this.writeToPortal('freeze', [], options);
   }
 
   async deposit(
@@ -234,13 +236,7 @@ export class OxidePortalContract {
     amount: bigint,
     options: WriteOptions = {},
   ): Promise<{ event: DepositEvent | undefined } & ContractWriteResult> {
-    // The inbox insertion cost jumps when the message opens a new Inbox bucket instead of joining the
-    // open one. viem sends with its raw pre-send estimate, so state drift between estimate and
-    // inclusion runs the tx out of gas — pad the estimate by half.
-    const args = [recipientCommitment.toString(), amount] as const;
-    const contract = this.getWriteContract();
-    const gas = padInboxGas(await contract.estimateGas.deposit(args, { account: this.writeClient().account }));
-    const base = await this.writeToPortal(cw => cw.deposit(args, { gas }), options);
+    const base = await this.writeToPortal('deposit', [recipientCommitment.toString(), amount], options);
     const event = base.receipt ? OxidePortalContract.parseDepositEvent(base.receipt, this.address) : undefined;
     return { ...base, event };
   }
@@ -263,27 +259,27 @@ export class OxidePortalContract {
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
-      cw =>
-        cw.withdraw([
-          {
-            content: {
-              executor: executor.toString(),
-              userPayloadHash: userPayloadHash.toString(),
-              amount,
-              proverTip,
-              randomness: randomness.toBigInt(),
-            },
-            userPayload: `0x${userPayload.toString('hex')}`,
-            relayerPayload: `0x${relayerPayload.toString('hex')}`,
-            epochNumber: BigInt(epochNumber),
-            numCheckpointsInEpoch,
-            leafIndex,
-            path: siblingPath.map(p => p.toString()),
-            checkpointNumber: BigInt(checkpointNumber),
-            withdrawalId: withdrawalId.toString(),
-            teeSignature: teeSignature.toString(),
+      'withdraw',
+      [
+        {
+          content: {
+            executor: executor.toString(),
+            userPayloadHash: userPayloadHash.toString(),
+            amount,
+            proverTip,
+            randomness: randomness.toBigInt(),
           },
-        ]),
+          userPayload: `0x${userPayload.toString('hex')}`,
+          relayerPayload: `0x${relayerPayload.toString('hex')}`,
+          epochNumber: BigInt(epochNumber),
+          numCheckpointsInEpoch,
+          leafIndex,
+          path: siblingPath.map(p => p.toString()),
+          checkpointNumber: BigInt(checkpointNumber),
+          withdrawalId: withdrawalId.toString(),
+          teeSignature: teeSignature.toString(),
+        },
+      ],
       options,
     );
   }
@@ -297,16 +293,16 @@ export class OxidePortalContract {
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
-      cw =>
-        cw.refundFrozenNotes([
-          {
-            ...encodeExecutorCall(executorCall),
-            amount,
-            nullifiers: nullifiers.map(n => n.toString()),
-            proof: `0x${proof.toString('hex')}`,
-            teeSignature: teeSignature.toString(),
-          },
-        ]),
+      'refundFrozenNotes',
+      [
+        {
+          ...encodeExecutorCall(executorCall),
+          amount,
+          nullifiers: nullifiers.map(n => n.toString()),
+          proof: `0x${proof.toString('hex')}`,
+          teeSignature: teeSignature.toString(),
+        },
+      ],
       options,
     );
   }
@@ -320,16 +316,16 @@ export class OxidePortalContract {
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
-      cw =>
-        cw.refundFrozenDeposit([
-          {
-            ...encodeExecutorCall(executorCall),
-            amount,
-            siloedNullifier: siloedNullifier.toString(),
-            proof: `0x${proof.toString('hex')}`,
-            teeSignature: teeSignature.toString(),
-          },
-        ]),
+      'refundFrozenDeposit',
+      [
+        {
+          ...encodeExecutorCall(executorCall),
+          amount,
+          siloedNullifier: siloedNullifier.toString(),
+          proof: `0x${proof.toString('hex')}`,
+          teeSignature: teeSignature.toString(),
+        },
+      ],
       options,
     );
   }
@@ -345,18 +341,18 @@ export class OxidePortalContract {
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
-      cw =>
-        cw.refundUnprocessedDeposit([
-          {
-            ...encodeExecutorCall(executorCall),
-            amount,
-            siloedNullifier: siloedNullifier.toString(),
-            messageHash: messageHash.toString(),
-            messageLeafIndex,
-            proof: `0x${proof.toString('hex')}`,
-            teeSignature: teeSignature.toString(),
-          },
-        ]),
+      'refundUnprocessedDeposit',
+      [
+        {
+          ...encodeExecutorCall(executorCall),
+          amount,
+          siloedNullifier: siloedNullifier.toString(),
+          messageHash: messageHash.toString(),
+          messageLeafIndex,
+          proof: `0x${proof.toString('hex')}`,
+          teeSignature: teeSignature.toString(),
+        },
+      ],
       options,
     );
   }
@@ -367,7 +363,8 @@ export class OxidePortalContract {
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
-      cw => cw.claimProverTips([proverSubsidy.toString(), claims.map(toProverTipClaim)]),
+      'claimProverTips',
+      [proverSubsidy.toString(), claims.map(toProverTipClaim)],
       options,
     );
   }
@@ -420,12 +417,16 @@ export class OxidePortalContract {
     return this.client;
   }
 
-  private async writeToPortal(
-    func: (contractWrite: ReturnType<OxidePortalContract['getWriteContract']>['write']) => Promise<Hex>,
-    options: WriteOptions = {},
+  private writeToPortal<functionName extends ContractFunctionName<typeof OxidePortalAbi, 'nonpayable'>>(
+    functionName: functionName,
+    args: ContractFunctionArgs<typeof OxidePortalAbi, 'nonpayable', functionName>,
+    options: WriteOptions,
   ): Promise<ContractWriteResult> {
-    const txHash = await func(this.getWriteContract().write);
-    return maybeWaitForReceipt(this.writeClient(), txHash, options);
+    return writeWithGasLimit(
+      this.writeClient(),
+      { address: this.address.toString(), abi: OxidePortalAbi, functionName, args },
+      options,
+    );
   }
 }
 

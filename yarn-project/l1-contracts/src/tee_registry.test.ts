@@ -24,7 +24,7 @@ function setup() {
 }
 
 describe('TEE registration gas', () => {
-  it('pads the estimate for Inbox bucket changes before submission', async () => {
+  it('pads the estimate by half', async () => {
     const { registry, args, encoded, estimateContractGas, writeContract } = setup();
     await expect(registry.registerTee(...args)).resolves.toEqual({ txHash: '0x1234', receipt: undefined });
     expect(estimateContractGas).toHaveBeenCalledWith(
