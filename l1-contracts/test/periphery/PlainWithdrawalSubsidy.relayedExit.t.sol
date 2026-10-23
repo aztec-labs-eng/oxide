@@ -79,7 +79,11 @@ contract PlainWithdrawalSubsidyRelayedExitTest is RelayedExit, PricedExitAsserti
     uint256 ceiling = plainWithdrawalSubsidy.exitGasCeiling(_flow);
     console2.log("chain cost", _chainCost, "ceiling", ceiling);
     assertGe(ceiling, _chainCost, "the ceiling clips an honest exit");
-    assertLe(ceiling, (_chainCost * CEILING_HEADROOM_PERCENT) / 100, "the ceiling is far above an honest exit");
+    assertLe(
+      ceiling,
+      (_chainCost * CEILING_HEADROOM_PERCENT) / 100,
+      "the ceiling is more than 10% above an honest exit: calibrate it again, see src/periphery/README.md"
+    );
   }
 }
 
