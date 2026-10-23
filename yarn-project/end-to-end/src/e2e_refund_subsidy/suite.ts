@@ -374,7 +374,8 @@ export function describeRefundSubsidy(
     };
 
     // The withdrawal subsidy prices a refund at one fixed gas figure, which overpays every refund on the e2e chain, so
-    // each case here is red until the subsidy meters the refund. `it.failing` passes while a case fails.
+    // each case where the subsidy carries the payout is red until the subsidy meters the refund. `it.failing` passes
+    // while a case fails.
     if (withSubsidyCases) {
       // The refund tip is below the relayer's floor, and the subsidy lifts the payout over it. The relayer executes the
       // refund only if it counts the subsidy in the payout it quotes.
@@ -385,9 +386,16 @@ export function describeRefundSubsidy(
     }
 
     for (const shape of shapes) {
-      it.failing.each(GAS_LADDER)(`$name: a profitable relayer executes the ${shape} refund`, async rung => {
-        await executeAtRung(rollupSetup, ladderRelayer, refundFlow(shape), rung);
-      });
+      for (const rung of GAS_LADDER) {
+        // At 0.02 gwei the refund tip, which pays the refund gas at 0.12 gwei, covers the relayer's gas, so the case
+        // passes on the fixed gas figure.
+        (rung.belowSubsidyRange ? it : it.failing)(
+          `${rung.name}: a profitable relayer executes the ${shape} refund`,
+          async () => {
+            await executeAtRung(rollupSetup, ladderRelayer, refundFlow(shape), rung);
+          },
+        );
+      }
     }
 
     if (withSubsidyCases) {
