@@ -220,6 +220,23 @@ export const L1_OBSERVER_OPERATION_KIND = defineAttribute({
   privacy: 'A fixed enum of operation kinds; it contains no user data.',
 });
 
+export const PROBE_NAME = defineAttribute({
+  name: 'oxide.probe.name',
+  description: 'The probe that a value belongs to.',
+  valueType: 'string',
+  allowedValues: ['refund_dry_run'] as const,
+  privacy: 'A fixed enum of probe names; it contains no user data.',
+});
+
+export const PROBE_STEP_NAME = defineAttribute({
+  name: 'oxide.probe.step_name',
+  description: 'The step of a probe that a duration belongs to.',
+  valueType: 'string',
+  validate: value => typeof value === 'string' && /^[a-z0-9_.]{1,48}$/.test(value),
+  cardinalityLimit: 100,
+  privacy: 'A step name that the probe code sets; it contains no user data.',
+});
+
 export const ATTRIBUTE_DEFINITIONS = [
   HTTP_REQUEST_METHOD,
   HTTP_ROUTE,
@@ -241,4 +258,6 @@ export const ATTRIBUTE_DEFINITIONS = [
   L1_OBSERVER_PORTAL,
   L1_OBSERVER_CHECK_NAME,
   L1_OBSERVER_OPERATION_KIND,
+  PROBE_NAME,
+  PROBE_STEP_NAME,
 ] as const;
