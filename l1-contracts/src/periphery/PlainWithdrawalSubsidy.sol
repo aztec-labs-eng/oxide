@@ -149,19 +149,15 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
     // solhint-disable oxide/no-comments
     // TODO: consider merging OperationExecutor into the subsidy.
     // https://linear.app/aztec-labs/project/relayer-and-subsidies-tech-debt-28433953df9d
-    // solhint-enable oxide/no-comments
     require(
       msg.sender.codehash == OPERATION_EXECUTOR_CODEHASH,
       Errors.PlainWithdrawalSubsidy__NotOperationExecutor(msg.sender)
     );
-    // solhint-disable oxide/no-comments
     // We revert here as executor mismatch would imply a misconfiguration on the client. Hence it's desirable to fail
     // loudly.
-    // solhint-enable oxide/no-comments
     require(_exitExecutor == EXECUTOR, Errors.PlainWithdrawalSubsidy__UnexpectedExecutor(_exitExecutor));
     Meter memory meter = _openMeter(_startGas);
     Address.functionCall(PORTAL, msg.data);
-    // solhint-disable oxide/no-comments
     // The tx is subsidized only when it has the expected shape as constructed by our relayer (EOA calls
     // the OperationExecutor directly and takes the payout in TOKEN).
     // solhint-enable oxide/no-comments
@@ -222,6 +218,8 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
     return Math.min(tx.gasprice, block.basefee + OxideConstants.MAX_PRIORITY_FEE_WEI);
   }
 
+  // solhint-disable-next-line oxide/no-comments
+  // EIP-2028 gas of msg.data: 16 per non-zero byte, 4 per zero byte; counts 32 bytes per step.
   function _calldataGas() internal pure returns (uint256) {
     uint256 size = msg.data.length;
     uint256 nonZero;

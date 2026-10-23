@@ -314,6 +314,8 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     return 0;
   }
 
+  // solhint-disable-next-line oxide/no-comments
+  // EIP-2028 gas of msg.data: 16 per non-zero byte, 4 per zero byte; counts 32 bytes per step.
   function _calldataGas() internal pure returns (uint256) {
     uint256 size = msg.data.length;
     uint256 nonZero;
