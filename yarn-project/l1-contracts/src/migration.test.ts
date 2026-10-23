@@ -230,7 +230,22 @@ describe('canMigrate', () => {
 
   it('reports a subsidy without a config', () => {
     const config = { targetRelayerProfit: 0n, maxSubsidyPerOperation: 0n, minMigratedAmount: 0n };
-    expect(canMigrate(status({ config }), args).reasons).toEqual([expect.stringMatching(/pays nothing/)]);
+    expect(canMigrate(status({ config }), { ...args, nowSeconds: 1_000n }).reasons).toEqual([
+      expect.stringMatching(/pays nothing/),
+    ]);
+  });
+
+  it('reports a price feed answer dated in the future', () => {
+    const result = canMigrate(status(), { ...args, nowSeconds: 999n });
+    expect(result.ok).toBe(false);
+    expect(result.reasons).toEqual([expect.stringMatching(/dated in the future/)]);
+  });
+
+  it('accepts an answer at the maximum age and rejects one second older', () => {
+    expect(canMigrate(status(), { ...args, nowSeconds: 1_000n + 3900n }).ok).toBe(true);
+    expect(canMigrate(status(), { ...args, nowSeconds: 1_000n + 3901n }).reasons).toEqual([
+      expect.stringMatching(/stale/),
+    ]);
   });
 });
 

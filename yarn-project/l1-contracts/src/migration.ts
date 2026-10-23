@@ -219,12 +219,15 @@ export function estimateMigrationSubsidy(status: MigrationSubsidyStatus, args: M
   return min(gasCost + status.config.targetRelayerProfit, status.config.maxSubsidyPerOperation);
 }
 
-/** The inputs of `canMigrate`. */
-export interface CanMigrateArgs extends MigrationSubsidyEstimateArgs {
+/**
+ * The inputs of `canMigrate`. The estimate uses the latest answer of the subsidy's price feed, as the subsidy does;
+ * a caller cannot replace it here.
+ */
+export interface CanMigrateArgs extends Omit<MigrationSubsidyEstimateArgs, 'usdPerEth'> {
   /** The amount that the executor deposits into the new portal (see `migratedAmount`). */
   migratedAmount: bigint;
-  /** The current time in seconds. When set, a price feed answer older than the subsidy accepts is a reason. */
-  nowSeconds?: bigint;
+  /** The current time in seconds, to check the age of the price feed answer as the subsidy does. */
+  nowSeconds: bigint;
 }
 
 /**
@@ -239,15 +242,13 @@ export function canMigrate(status: MigrationSubsidyStatus, args: CanMigrateArgs)
       `The migrated amount ${args.migratedAmount} is below the subsidy minimum ${status.config.minMigratedAmount}.`,
     );
   }
-  if (
-    args.usdPerEth === undefined &&
-    args.nowSeconds !== undefined &&
-    (status.priceFeed.updatedAt > args.nowSeconds ||
-      args.nowSeconds - status.priceFeed.updatedAt > MIGRATION_SUBSIDY_MAX_PRICE_AGE_SECONDS)
-  ) {
+  if (status.priceFeed.updatedAt > args.nowSeconds) {
+    reasons.push('The price feed answer is dated in the future, so the subsidy pays nothing.');
+  } else if (args.nowSeconds - status.priceFeed.updatedAt > MIGRATION_SUBSIDY_MAX_PRICE_AGE_SECONDS) {
     reasons.push('The price feed answer is stale, so the subsidy pays nothing.');
   }
-  const payout = estimateMigrationSubsidy(status, args);
+  const { flow, gasPriceWei, baseFeeWei } = args;
+  const payout = estimateMigrationSubsidy(status, { flow, gasPriceWei, baseFeeWei });
   if (payout === 0n) {
     reasons.push('The subsidy pays nothing: its config or the ETH price is zero.');
   } else if (status.balance < payout) {
