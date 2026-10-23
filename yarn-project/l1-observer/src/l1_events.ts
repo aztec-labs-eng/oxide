@@ -21,14 +21,14 @@ import {
 } from './deployment_manifest.js';
 
 const STATE_SCHEMA_VERSION = 2;
-const MAX_BLOCKS_PER_RUN = 2_000n;
+export const MAX_BLOCKS_PER_RUN = 2_000n;
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
 const REGISTRY_ABI = parseAbi(['function registrationController() view returns (address)']);
-const DEPOSIT_EVENT = parseAbiItem(
+export const DEPOSIT_EVENT = parseAbiItem(
   'event Deposit(bytes32 indexed recipientCommitment, uint256 amount, bytes32 key, uint256 index)',
 );
-const WITHDRAWAL_OR_REFUND_EVENT = parseAbiItem(
+export const WITHDRAWAL_OR_REFUND_EVENT = parseAbiItem(
   'event WithdrawalOrRefund(uint8 indexed flow, bytes32 indexed nullifier, address indexed executor, uint256 executionAmount)',
 );
 const WITHDRAWAL_FLOW = 0;

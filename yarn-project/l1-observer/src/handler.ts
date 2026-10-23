@@ -9,6 +9,8 @@ import { type Address, type PublicClient, createPublicClient, formatGwei, format
 import { type NodesByLabel, connectManifestNodes } from './aztec_node.js';
 import { type CheckOutcome, runCheck } from './checks.js';
 import { type DeploymentManifest, defaultToken, readManifest, readPortalTokens } from './deployment_manifest.js';
+import { REFUND_FLOWS, S3FrozenItemStore } from './frozen_item_store.js';
+import { type FrozenItemStats, updateFrozenItems } from './frozen_items.js';
 import { type EventStateStore, type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
 import { type L1Stats, type L1TokenBalances, type L1TokenStats, readL1Stats } from './l1_stats.js';
 import { type ClaimFpcFeeCap, type L2FeesByLabel, readL2Fees } from './l2_fees.js';
@@ -105,6 +107,7 @@ export interface L2Checks {
   trackedOperations: CheckOutcome<TrackedOperationStatsByLabel>;
   fees: CheckOutcome<L2FeesByLabel>;
   relayerPrices: CheckOutcome<RelayerPricesByLabel>;
+  frozenItems: CheckOutcome<FrozenItemStats[]>;
 }
 
 async function runL2Checks(args: {
@@ -117,6 +120,7 @@ async function runL2Checks(args: {
   const relayerPrices = runCheck('relayer_break_even', () => readRelayerPrices({ client, manifest }), CHECK_TIMEOUT_MS);
   const nodes = await runNodesCheck(manifest, env);
   const connected = nodes.value ?? new Map();
+  const frozenItems = runFrozenItemCheck({ client, manifest, nodes: connected, env });
   const [tips, withdrawals, sipaSweeps, trackedOperations, fees] = await Promise.all([
     runCheck('l2_tips', () => readL2Tips(connected, nowSeconds), CHECK_TIMEOUT_MS),
     runCheck(
@@ -141,7 +145,30 @@ async function runL2Checks(args: {
     runTrackedOperationCheck({ client, manifest, nodes: connected, env, nowSeconds }),
     runCheck('l2_fees', () => readL2Fees({ nodes: connected, claimFpc: claimFpcFeeCap(env) }), CHECK_TIMEOUT_MS),
   ]);
-  return { nodes, tips, withdrawals, sipaSweeps, trackedOperations, fees, relayerPrices: await relayerPrices };
+  const checks = { nodes, tips, withdrawals, sipaSweeps, trackedOperations, fees };
+  return { ...checks, frozenItems: await frozenItems, relayerPrices: await relayerPrices };
+}
+
+function runFrozenItemCheck(args: {
+  client: PublicClient;
+  manifest: DeploymentManifest;
+  nodes: NodesByLabel;
+  env: NodeJS.ProcessEnv;
+}): Promise<CheckOutcome<FrozenItemStats[]>> {
+  const { env, ...rest } = args;
+  return runCheck(
+    'frozen_items',
+    deadline =>
+      updateFrozenItems({ ...rest, store: new S3FrozenItemStore(frozenItemStateLocation(env), s3), deadline }),
+    CHECK_TIMEOUT_MS,
+  );
+}
+
+function frozenItemStateLocation(env: NodeJS.ProcessEnv): { bucket: string; key: string } {
+  return {
+    bucket: requiredEnv(env, 'OXIDE_L1_OBSERVER_SIPA_STATE_BUCKET'),
+    key: env.OXIDE_L1_OBSERVER_FROZEN_ITEMS_STATE_KEY?.trim() || 'l1-observer/frozen-items.json',
+  };
 }
 
 function claimFpcFeeCap(env: NodeJS.ProcessEnv): ClaimFpcFeeCap | undefined {
@@ -362,6 +389,7 @@ function recordL2Metrics(meter: Meter, l2: L2Checks): void {
   recordRelayerPriceMetrics(meter, l2);
   recordSipaSweepMetrics(meter, l2);
   recordTrackedOperationMetrics(meter, l2);
+  recordFrozenItemMetrics(meter, l2);
   recordCheckFailures(meter, l2);
 }
 
@@ -490,9 +518,32 @@ function recordTrackedOperationMetrics(meter: Meter, l2: L2Checks): void {
   }
 }
 
+function recordFrozenItemMetrics(meter: Meter, l2: L2Checks): void {
+  for (const stats of l2.frozenItems.value ?? []) {
+    const attributes = { ...labelAttributes(stats.label), [Attributes.L1_OBSERVER_PORTAL.name]: stats.portal };
+    meter.createGauge(Metrics.L1_OBSERVER_MIGRATION_FROZEN_ITEMS).record(stats.frozenItems, attributes);
+    meter.createGauge(Metrics.L1_OBSERVER_MIGRATION_UNPROCESSED_DEPOSITS).record(stats.unprocessedDeposits, attributes);
+    for (const flow of REFUND_FLOWS) {
+      meter.createGauge(Metrics.L1_OBSERVER_MIGRATION_REFUNDED_ITEMS).record(stats.refunded[flow], {
+        ...attributes,
+        [Attributes.L1_OBSERVER_OPERATION_KIND.name]: flow,
+      });
+    }
+  }
+}
+
 function recordCheckFailures(meter: Meter, l2: L2Checks): void {
   const failed = meter.createCounter(Metrics.L1_OBSERVER_CHECK_FAILED);
-  const outcomes = [l2.nodes, l2.tips, l2.withdrawals, l2.sipaSweeps, l2.trackedOperations, l2.fees, l2.relayerPrices];
+  const outcomes = [
+    l2.nodes,
+    l2.tips,
+    l2.withdrawals,
+    l2.sipaSweeps,
+    l2.trackedOperations,
+    l2.fees,
+    l2.relayerPrices,
+    l2.frozenItems,
+  ];
   for (const outcome of outcomes) {
     if (outcome.failed) {
       failed.add(1, { [Attributes.L1_OBSERVER_CHECK_NAME.name]: outcome.name });

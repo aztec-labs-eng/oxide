@@ -864,6 +864,39 @@ export const L1_OBSERVER_MIGRATION_SWEEP_PENDING_OLDEST_AGE = defineMetric({
   optionalAttributes: [],
 });
 
+export const L1_OBSERVER_MIGRATION_FROZEN_ITEMS = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.migration.frozen_items',
+  description:
+    'Number of refundable items of a frozen portal at its freeze: TEE notes plus processed deposits, minus the nullifiers that the TEE operations required. The observer publishes it after its one-time scan of the portal finishes.',
+  unit: '{item}',
+  valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL, L1_OBSERVER_PORTAL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_MIGRATION_REFUNDED_ITEMS = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.migration.refunded_items',
+  description:
+    'Number of items that the refunds of a frozen portal paid out, by refund flow. A frozen-notes refund counts one item for each note nullifier.',
+  unit: '{item}',
+  valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL, L1_OBSERVER_PORTAL, L1_OBSERVER_OPERATION_KIND] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_MIGRATION_UNPROCESSED_DEPOSITS = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.migration.unprocessed_deposits',
+  description:
+    'Number of deposits of a frozen portal that the L1 to L2 message tree at the frozen tip does not contain.',
+  unit: '{deposit}',
+  valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL, L1_OBSERVER_PORTAL] as const,
+  optionalAttributes: [],
+});
+
 export const L1_OBSERVER_L1_BASE_FEE = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.l1.base_fee_gwei',
@@ -1059,6 +1092,9 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_MIGRATION_REFUND_PENDING_OLDEST_AGE,
   L1_OBSERVER_MIGRATION_SWEEP_PENDING,
   L1_OBSERVER_MIGRATION_SWEEP_PENDING_OLDEST_AGE,
+  L1_OBSERVER_MIGRATION_FROZEN_ITEMS,
+  L1_OBSERVER_MIGRATION_REFUNDED_ITEMS,
+  L1_OBSERVER_MIGRATION_UNPROCESSED_DEPOSITS,
   L1_OBSERVER_L1_BASE_FEE,
   L1_OBSERVER_L1_PRIORITY_FEE,
   L1_OBSERVER_RELAYER_BREAK_EVEN,
