@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import { parseJson, record, requireValue, stringField } from '../lib/commands.js';
 import { deployEnvironment, environmentChain } from '../lib/environment.js';
@@ -20,9 +21,9 @@ type Json = Record<string, unknown>;
 
 // An earlier pipeline published schema 4 manifests, one entry for each Portal. Clients that move users from those
 // Portals read them from the app release list of this pipeline. A backfill lists chosen entries there as one app
-// deployment, before the first deployment of this pipeline: the fields that every chosen entry shares go on the
-// deployment, and the other fields of each entry go on its bridge. A client that reads each bridge as the deployment
-// fields with the bridge fields over them gets each earlier entry back.
+// deployment: the fields that every chosen entry shares go on the deployment, and the other fields of each entry
+// go on its bridge. A client that reads each bridge as the deployment fields with the bridge fields over them
+// gets each earlier entry back.
 
 // Fields that each earlier entry must have, because clients read them for every Portal.
 const requiredFields = [
@@ -96,17 +97,46 @@ export function legacyRelease(
   } as unknown as PublicRelease;
 }
 
-// The release list with the backfilled deployment as its first release. The list must not have any release yet, so
-// the history is present before the first versioned deployment of this pipeline.
+// Compare the selected entries as clients read them. The source file can change when other entries change, and
+// callers can give the labels in another order. Keep the original source URL and hash when these entries match.
+function importedEntries(release: PublicRelease): Json[] {
+  const { bridges, legacySource: _source, label: _label, ...shared } = release;
+  return bridges
+    .map(bridge => ({ ...shared, ...bridge }))
+    .sort((a, b) => String(a.portal).toLowerCase().localeCompare(String(b.portal).toLowerCase()));
+}
+
+// Add history without replacing any release. A repeated import keeps the stored entry and its source provenance.
 export function backfillReleases(existing: unknown, release: PublicRelease): PublicReleases {
-  if (existing !== undefined) {
-    const document = Array.isArray(existing) ? { deployments: existing } : record(existing, 'public releases');
+  const document = Array.isArray(existing)
+    ? { deployments: existing }
+    : record(existing === undefined ? { deployments: [] } : existing, 'public releases');
+  requireValue(Array.isArray(document.deployments), 'public releases.deployments must be an array');
+  requireValue(
+    document.deployments.length === 0 || document.schemaVersion === '5',
+    'existing app history must use schema version 5',
+  );
+  const deployments = document.deployments as PublicRelease[];
+  const stored = deployments.find(item => item.deploymentId === release.deploymentId);
+  if (stored) {
     requireValue(
-      Array.isArray(document.deployments) && document.deployments.length === 0,
-      'the app release list already has releases; a backfill must come before the first deployment',
+      stored.legacySource !== undefined,
+      `${release.deploymentId} is a published deployment; give the backfill another --deployment-id`,
     );
+    requireValue(
+      isDeepStrictEqual(importedEntries(stored), importedEntries(release)),
+      `${release.deploymentId} already has another historical configuration; existing imports cannot be replaced`,
+    );
+    return { ...document, schemaVersion: '5', deployments };
   }
-  return { schemaVersion: '5', deployments: [release] };
+  const portals = new Set(importedEntries(release).map(entry => String(entry.portal).toLowerCase()));
+  const duplicate = deployments.find(
+    item =>
+      item.legacySource !== undefined &&
+      importedEntries(item).some(entry => portals.has(String(entry.portal).toLowerCase())),
+  );
+  requireValue(!duplicate, `selected Portals are already imported under ${duplicate?.deploymentId}`);
+  return { ...document, schemaVersion: '5', deployments: [...deployments, release] };
 }
 
 async function readSource(source: string): Promise<LegacySource> {
@@ -151,6 +181,10 @@ export async function backfillLegacyRelease(args: string[]): Promise<void> {
     const releases = backfillReleases(before?.value, release);
     const url = `https://${site.domain}/${key.slice('manifest/'.length)}`;
     console.log(JSON.stringify(releases, null, 2));
+    if (same(before?.value, releases)) {
+      console.log(`Unchanged: ${url}`);
+      return;
+    }
     if (!write) {
       console.log(`Would publish ${url}; run again with --write to publish it.`);
       return;

@@ -209,7 +209,7 @@ The per-flow diagrams later in this document show only how each flow rebuilds it
 
 ### Deployment-env manifest
 
-Each deployment env publishes one JSON document behind CloudFront: `<deployment-env>.v4.json`, `{ "schemaVersion": "4", "deployments": [Deployment, …] }`, one self-contained entry per deployment. Its URL is the SSM parameter `/oxide/<env>/shared/deployment-env-manifest-url`, declared by the infra bootstrap.
+The earlier deployment pipeline publishes one JSON document per deployment env behind CloudFront: `<deployment-env>.v4.json`, `{ "schemaVersion": "4", "deployments": [Deployment, …] }`, one self-contained entry per deployment. Its URL is the SSM parameter `/oxide/<env>/shared/deployment-env-manifest-url`, declared by the infra bootstrap. The following rules describe that pipeline.
 
 A `Deployment` is one portal and everything a consumer needs to use it: the on-chain tuple (portal, L2 token, broadcaster, the blessed SIPA implementations, the three subsidy contracts (deposit, withdrawal, prover — each pays from its own reserve), operation executor, FPC funder, refund verifiers), the env handles it was built against (name registry, account metadata registry, name portal, SIPA factory, resolver, attestation contracts, account abstraction contracts, ENS), the two service endpoints, the ClaimFPC beneficiary pair, and provenance (`label`, `gitSha`, `rollupVersion`, `chainId`, `deployedAt`, `updatedAt`).
 
@@ -224,6 +224,8 @@ The rules:
 The desired-state deploy is the only writer. Its publish phase composes each managed label's entry from the deployment spec and the resolved graph, and upserts it.
 
 Consumers pin one entry by portal and derive the rest: the wallet pins `oxide.portal` and lists migration sources as the other entries with the same `rollupVersion`; the relayer pins `--portal` and watches L1 operations on the other same-rollup entries that declare `withdrawalProtocol: "l1-operation"`; the L1 observer reads every entry.
+
+The current pipeline publishes schema 5 app history at `v<major>/<environment>/apps/releases.json`. Each deployment lists its bridges. An operator can import selected entries from an earlier schema 4 manifest as a historical deployment, before or after an app is published. The import preserves existing releases and their version labels. It does not select the current app or add the earlier Portals to the relayer manifest. Repeating an unchanged import keeps the original source URL and hash, even if other source entries have changed. A changed import under the same ID, an ID used by a deployed app, or a Portal already imported under another historical ID is rejected.
 
 ## Deposit
 
