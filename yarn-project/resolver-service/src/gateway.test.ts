@@ -9,8 +9,10 @@ import {
   type GatewayDeps,
   GatewayError,
   type RunningGateway,
+  UndepositablePortalError,
   UnexpectedSenderError,
   classifyResolveError,
+  computeResolveResponse,
   decodeNameHash,
   parseRequest,
   redactInfuraKeys,
@@ -241,6 +243,7 @@ describe('gateway HTTP round-trip', () => {
   it('records a rejected sender as its own outcome, apart from malformed input', () => {
     expect(classifyResolveError(new UnexpectedSenderError('0xbb', '0xaa'))).toBe('unexpected_sender');
     expect(classifyResolveError(new GatewayError(400, 'bad request'))).toBe('invalid_request');
+    expect(classifyResolveError(new UndepositablePortalError('frozen'))).toBe('undepositable_portal');
   });
 
   it('redacts Infura URLs from error bodies while keeping the message reportable', async () => {
@@ -385,5 +388,63 @@ describe('gateway HTTP round-trip', () => {
     } finally {
       await t.gateway.close();
     }
+  });
+});
+
+describe('computeResolveResponse', () => {
+  const USER = '0x00000000000000000000000000000000000000d1';
+  const METADATA_REGISTRY = '0x00000000000000000000000000000000000000d2';
+  const OPERATOR = '0x00000000000000000000000000000000000000d3';
+  const PORTAL = '0x00000000000000000000000000000000000000d4';
+  const ROLLUP = '0x00000000000000000000000000000000000000d5';
+  const AZTEC_REGISTRY = '0x00000000000000000000000000000000000000d6';
+  const POINT = { x: 1n, y: 2n };
+
+  /** A v5 account that did not migrate: its record names rollup version 5, and the operator now serves a v6 portal. */
+  function unmigratedDeps(nonces: { count: number }): GatewayDeps {
+    const reads: Record<string, unknown> = {
+      ownerOf: USER,
+      accountMetadataRegistry: METADATA_REGISTRY,
+      hasUserRecord: true,
+      getUserRecord: {
+        l2Address: `0x${'11'.repeat(32)}`,
+        rollupVersion: 5n,
+        publicKey: POINT,
+        resolverOperator: OPERATOR,
+      },
+      resolverOperators: [POINT, `0x${'22'.repeat(32)}`, 'https://gateway', PORTAL],
+      $frozen: false,
+      ROLLUP_VERSION: 6n,
+      ROLLUP: ROLLUP,
+      REGISTRY: AZTEC_REGISTRY,
+      getCanonicalRollup: ROLLUP,
+    };
+    const publicClient = {
+      readContract: ({ functionName }: { functionName: string }) =>
+        functionName in reads
+          ? Promise.resolve(reads[functionName])
+          : Promise.reject(new Error(`unexpected readContract: ${functionName}`)),
+      getBlock: () => Promise.resolve({ timestamp: 1_800_000_000n }),
+    } as unknown as PublicClient;
+    const store = {
+      nextNonce: () => {
+        nonces.count++;
+        return Promise.resolve(0);
+      },
+    } as unknown as ResolverStore;
+    const config = {
+      nameRegistryAddress: EthAddress.fromString(REGISTRY_ADDRESS),
+      resolverPrivateKey: {},
+      resolverPublicKey: {},
+    } as unknown as ResolverConfig;
+    return { config, store, publicClient } as GatewayDeps;
+  }
+
+  it('refuses a name whose user record is for another rollup version, before it spends a nonce', async () => {
+    const nonces = { count: 0 };
+    const resolved = computeResolveResponse(unmigratedDeps(nonces), NAME_HASH);
+    await expect(resolved).rejects.toThrow(UndepositablePortalError);
+    await expect(resolved).rejects.toThrow(/names rollup version 5, but .* serves 6/);
+    expect(nonces.count).toBe(0);
   });
 });

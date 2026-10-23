@@ -27,7 +27,7 @@ import {
 import type { ProxyKind, ResolverConfig } from './config.js';
 import { dayFromTimestamp } from './day.js';
 import type { RateLimiter } from './rate_limiter.js';
-import { readRegistration } from './registry_reads.js';
+import { readRegistration, undepositableReason } from './registry_reads.js';
 import { type ResolverStore, isWatcherReady } from './resolver_store.js';
 import type { ResolveOutcome, ResolverTelemetry } from './resolver_telemetry.js';
 import { sendJson } from './send_json.js';
@@ -101,6 +101,17 @@ export class UnexpectedSenderError extends GatewayError {
   readonly expected: string;
 }
 
+/**
+ * A name whose user record and operator entry lead to a portal that cannot take a deposit: a frozen portal, a rollup
+ * that is no longer canonical, or a user record for another rollup version. A SIPA there would hold the payer's funds
+ * until recovery, so the gateway refuses it. During a migration this is expected for every account that has not moved.
+ */
+export class UndepositablePortalError extends GatewayError {
+  constructor(reason: string) {
+    super(409, `name cannot receive deposits: ${reason}`);
+  }
+}
+
 /** Wraps proof or store failures so {@link classifyResolveError} can map them to a metric outcome. */
 export class ResolveStageError extends Error {
   constructor(
@@ -116,6 +127,9 @@ export function classifyResolveError(err: unknown): ResolveOutcome {
   if (err instanceof GatewayError) {
     if (err instanceof UnexpectedSenderError) {
       return 'unexpected_sender';
+    }
+    if (err instanceof UndepositablePortalError) {
+      return 'undepositable_portal';
     }
     if (err.status === 429) {
       return 'rate_limited';
@@ -187,6 +201,12 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     readRegistration(publicClient, config.nameRegistryAddress.toString(), nameHash),
     publicClient.getBlock(),
   ]);
+
+  // Checked before the nonce allocation, so a refused name spends no nonce.
+  const undepositable = await undepositableReason(publicClient, resolverOperator.oxidePortal, user.rollupVersion);
+  if (undepositable !== undefined) {
+    throw new UndepositablePortalError(undepositable);
+  }
 
   const day = dayFromTimestamp(block.timestamp);
   const nonce = await store.nextNonce(userAddress, day).catch(err => {
