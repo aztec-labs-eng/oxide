@@ -549,8 +549,9 @@ export class Portal {
 
 /**
  * Route a refund through the canonical plain withdrawal executor: it pays `relayerTip` to
- * `tipRecipient` and the remainder to `l1Recipient`. A `tipRecipient` that the caller does not give
- * defaults to the submitting L1 account when there is a tip to pay.
+ * `tipRecipient` and the remainder to `l1Recipient`. The executor also pays its withdrawal subsidy
+ * to a non-zero `tipRecipient`. A `tipRecipient` that the caller does not give defaults to the
+ * submitting L1 account when there is a tip to pay.
  */
 export function plainExecutorCall(
   portal: Portal,
