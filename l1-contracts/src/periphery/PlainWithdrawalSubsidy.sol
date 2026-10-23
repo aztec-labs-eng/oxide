@@ -28,7 +28,7 @@ contract PlainWithdrawalSubsidy is Ownable {
   AggregatorV3Interface public immutable PRICE_FEED;
   uint256 internal constant MAX_PRICE_AGE = EthUsdMinOutLib.MAX_PRICE_AGE;
 
-  uint8 internal constant MAX_FEED_DECIMALS = 77;
+  uint8 public constant FEED_DECIMALS = 8;
 
   uint256 public constant WITHDRAWAL_TX_GAS = 125_000;
   uint256 public constant FROZEN_NOTES_REFUND_TX_GAS = 2_350_000;
@@ -39,6 +39,11 @@ contract PlainWithdrawalSubsidy is Ownable {
 
   constructor(address _owner, IERC20 _token, address _executor, AggregatorV3Interface _priceFeed) Ownable(_owner) {
     require(address(_priceFeed).code.length > 0, Errors.PlainWithdrawalSubsidy__FeedWithoutCode());
+    // solhint-disable oxide/no-comments
+    // The subsidy expects a Chainlink ETH/USD feed, which has 8 decimals.
+    // solhint-enable oxide/no-comments
+    uint8 feedDecimals = _priceFeed.decimals();
+    require(feedDecimals == FEED_DECIMALS, Errors.PlainWithdrawalSubsidy__UnexpectedFeedDecimals(feedDecimals));
     require(_executor != address(0), Errors.PlainWithdrawalSubsidy__ZeroExecutor());
     EXECUTOR = _executor;
     TOKEN = _token;
@@ -87,14 +92,10 @@ contract PlainWithdrawalSubsidy is Ownable {
 
   function _tokenWeiPerEth() internal view returns (uint256) {
     (, int256 usdPerEth,, uint256 updatedAt,) = PRICE_FEED.latestRoundData();
-    uint8 feedDecimals = PRICE_FEED.decimals();
-    if (
-      usdPerEth < 0 || updatedAt > block.timestamp || block.timestamp - updatedAt > MAX_PRICE_AGE
-        || feedDecimals > MAX_FEED_DECIMALS
-    ) {
+    if (usdPerEth < 0 || updatedAt > block.timestamp || block.timestamp - updatedAt > MAX_PRICE_AGE) {
       return 0;
     }
-    return Math.mulDiv(uint256(usdPerEth), 10 ** TOKEN_DECIMALS, 10 ** feedDecimals);
+    return Math.mulDiv(uint256(usdPerEth), 10 ** TOKEN_DECIMALS, 10 ** FEED_DECIMALS);
   }
 
   function defund() external onlyOwner {

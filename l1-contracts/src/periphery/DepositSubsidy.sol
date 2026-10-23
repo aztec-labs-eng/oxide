@@ -67,7 +67,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
 
   uint256 internal constant MAX_PRICE_AGE = EthUsdMinOutLib.MAX_PRICE_AGE;
 
-  uint8 internal constant MAX_FEED_DECIMALS = 77;
+  uint8 public constant FEED_DECIMALS = 8;
 
   uint256 public constant SWEEP_GAS_DEPOSIT_CEILING = 290_000;
   uint256 public constant SWEEP_GAS_REGISTRATION_CEILING = 810_000;
@@ -113,6 +113,11 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     SIPAFactory _sipaFactory
   ) Ownable(_owner) {
     require(address(_priceFeed).code.length > 0, Errors.DepositSubsidy__FeedWithoutCode());
+    // solhint-disable oxide/no-comments
+    // The subsidy expects a Chainlink ETH/USD feed, which has 8 decimals.
+    // solhint-enable oxide/no-comments
+    uint8 feedDecimals = _priceFeed.decimals();
+    require(feedDecimals == FEED_DECIMALS, Errors.DepositSubsidy__UnexpectedFeedDecimals(feedDecimals));
 
     PORTAL = _portal;
     EXECUTOR = _executor;
@@ -362,14 +367,10 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
 
   function _tokenWeiPerEth() internal view returns (uint256) {
     (, int256 usdPerEth,, uint256 updatedAt,) = PRICE_FEED.latestRoundData();
-    uint8 feedDecimals = PRICE_FEED.decimals();
-    if (
-      usdPerEth < 0 || updatedAt > block.timestamp || block.timestamp - updatedAt > MAX_PRICE_AGE
-        || feedDecimals > MAX_FEED_DECIMALS
-    ) {
+    if (usdPerEth < 0 || updatedAt > block.timestamp || block.timestamp - updatedAt > MAX_PRICE_AGE) {
       return 0;
     }
-    return Math.mulDiv(uint256(usdPerEth), 10 ** TOKEN_DECIMALS, 10 ** feedDecimals);
+    return Math.mulDiv(uint256(usdPerEth), 10 ** TOKEN_DECIMALS, 10 ** FEED_DECIMALS);
   }
 
   function defund() external onlyOwner {

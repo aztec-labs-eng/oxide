@@ -134,12 +134,14 @@ library Errors {
   error DepositSubsidy__NotASIPA(address sipa);
   error DepositSubsidy__SIPABoundToAnotherPortal(address sipa);
   error DepositSubsidy__FeedWithoutCode();
+  error DepositSubsidy__UnexpectedFeedDecimals(uint8 decimals);
   error DepositSubsidy__NoImplementationForIntent(uint8 intent);
   error DepositSubsidy__TableNotApproved(address table);
 
   error PlainWithdrawalSubsidy__UnauthorizedExecutor();
   error PlainWithdrawalSubsidy__ZeroTipRecipient();
   error PlainWithdrawalSubsidy__FeedWithoutCode();
+  error PlainWithdrawalSubsidy__UnexpectedFeedDecimals(uint8 decimals);
   error PlainWithdrawalSubsidy__ZeroExecutor();
 
   error MigrationExecutor__PortalWithoutCode(address portal);
