@@ -50,13 +50,21 @@ contract FeeChargingExecutorBaseTest is Test {
     assertEq(executor.lastRelayerPayload(), hex"02");
   }
 
-  function testCapsTheFeeAtTheAmount() external {
-    asset.mint(address(executor), 0.4 ether);
+  function testRejectsAWithdrawalThatTheFeeTakesWhole() external {
+    uint256[3] memory amounts = [uint256(0), 0.4 ether, FEE];
+    for (uint256 i = 0; i < amounts.length; i++) {
+      asset.mint(address(executor), amounts[i]);
+      vm.prank(PORTAL);
+      vm.expectRevert(Errors.FeeChargingExecutorBase__AmountNotAboveFee.selector);
+      executor.execute(IExecutor.Flow.Withdrawal, amounts[i], "", "");
+    }
+  }
+
+  function testRejectsAZeroWithdrawalWithAZeroFee() external {
+    FeeChargingExecutorBaseHarness free = new FeeChargingExecutorBaseHarness(PORTAL, 0, address(0));
     vm.prank(PORTAL);
-    executor.execute(IExecutor.Flow.Withdrawal, 0.4 ether, "", "");
-    assertEq(asset.balanceOf(BENEFICIARY), 0.4 ether);
-    assertEq(executor.lastAmount(), 0);
-    assertEq(executor.calls(), 1);
+    vm.expectRevert(Errors.FeeChargingExecutorBase__AmountNotAboveFee.selector);
+    free.execute(IExecutor.Flow.Withdrawal, 0, "", "");
   }
 
   function testChargesNoFeeOnRefunds() external {
@@ -84,12 +92,13 @@ contract FeeChargingExecutorBaseTest is Test {
     executor.execute(IExecutor.Flow.Withdrawal, 0, "", "");
   }
 
-  function testFuzzChargesAtMostTheAmount(uint128 _amount) external {
-    asset.mint(address(executor), _amount);
+  function testFuzzChargesTheWholeFeeFromEachAmountAboveIt(uint128 _amount) external {
+    uint256 amount = bound(_amount, FEE + 1, type(uint128).max);
+    asset.mint(address(executor), amount);
     vm.prank(PORTAL);
-    executor.execute(IExecutor.Flow.Withdrawal, _amount, "", "");
-    assertLe(asset.balanceOf(BENEFICIARY), FEE);
-    assertEq(asset.balanceOf(BENEFICIARY) + executor.lastAmount(), _amount);
+    executor.execute(IExecutor.Flow.Withdrawal, amount, "", "");
+    assertEq(asset.balanceOf(BENEFICIARY), FEE);
+    assertEq(executor.lastAmount(), amount - FEE);
   }
 }
 

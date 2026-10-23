@@ -73,7 +73,8 @@ describe('plain withdrawal codec', () => {
     expect(plainWithdrawalNetAmount(100n, 10n, 5n)).toBe(85n);
   });
 
-  it('caps the fee at the executor amount', () => {
-    expect(plainWithdrawalNetAmount(100n, 10n, 95n)).toBe(0n);
+  it('rejects an executor amount that the fee takes whole', () => {
+    expect(() => plainWithdrawalNetAmount(100n, 10n, 90n)).toThrow(/not above the fee/);
+    expect(() => plainWithdrawalNetAmount(100n, 100n, 0n)).toThrow(/not above the fee/);
   });
 });
