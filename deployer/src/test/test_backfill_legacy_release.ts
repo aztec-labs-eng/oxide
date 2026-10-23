@@ -110,8 +110,8 @@ test('backfilled history leaves the first release version for the new deployment
   assert.deepEqual(backfillReleases({ schemaVersion: '5', deployments: [] }, release), releases);
   assert.deepEqual(backfillReleases([], release), releases);
   assert.throws(
-    () => backfillReleases({ schemaVersion: '5', deployments: [{ deploymentId: 'dep-v1' }] }, release),
-    /already has releases/,
+    () => backfillReleases({ schemaVersion: '5', deployments: [{ ...release, legacySource: undefined }] }, release),
+    /is a published deployment/,
   );
   const next = { deploymentId: 'dep-v1', bridges: [{ portal: hex('9', 40) }] } as unknown as Entry;
   const published = upsertRelease(releases, next, '6');
@@ -194,6 +194,6 @@ test('the backfill command only writes app history and publication selects the f
     history[0],
   );
   result = invoke(...args, '--write');
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /already has releases/);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Unchanged:/);
 });

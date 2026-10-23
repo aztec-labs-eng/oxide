@@ -231,14 +231,18 @@ The command reads each raw key from the earlier account, and checks it against t
 
 ### List the earlier Portals for clients
 
-Clients move users from the earlier pipeline's Portals only when the app release list names those Portals. Before the first deployment of the environment, list them as one earlier release:
+Clients move users from the earlier pipeline's Portals only when the app release list names those Portals. List them as one earlier release, before or after the first deployment of the environment:
 
 ```sh
 TARGET_ENVIRONMENT=<environment> corepack yarn deploy backfill_legacy_release <major> "$RELEASE_BUCKET" <environment> \
   https://<earlier-manifest-domain>/<earlier-manifest>.json <label> <label>...
 ```
 
-The command reads the schema 4 entries with the given labels, and shows the `apps/releases.json` that lists them as the historical deployment `dep-legacy`. Its label is its deployment ID. Each entry becomes one bridge: the fields that every entry shares go on the deployment, and the other fields go on its bridge, with the earlier label as `legacyLabel`. Run it again with `--write` to publish the list. It stops when the list already has a release, or when the catalog has a deployment with the same ID; give another ID with `--deployment-id`. The major version selects the destination path; historical entries do not consume release versions. The first new deployment publishes as `v<major>.0.0`, and later publications keep the history. When reading an older backfill with a version label, the publisher changes that historical label to its deployment ID and preserves the labels of actual published deployments. Relayers do not read the app release list, so they do not serve the earlier Portals.
+The command reads the schema 4 entries with the given labels, and shows the `apps/releases.json` with them added as the historical deployment `dep-legacy`. Its label is its deployment ID. Each entry becomes one bridge: the fields that every entry shares go on the deployment, and the other fields go on its bridge, with the earlier label as `legacyLabel`. Existing releases keep their entries and version labels. Give each additional import its own ID with `--deployment-id`, for example `dep-v5-dev-002`. Run the command again with `--write` to publish the list. A concurrent change to the list makes the write fail; read the new preview before trying again.
+
+An import with the same ID and selected entries makes no change. The entries can be given in another order. If only the source file's hash changes, for example because it lists another deployment, the import keeps its original source URL and hash. The command rejects a changed import under the same ID, an ID used by a deployed app, and a Portal already imported under another historical ID. A change to an existing import needs a separate review.
+
+The major version selects the destination path; historical entries do not consume release versions. The first new deployment publishes as `v<major>.0.0`, and later publications keep the history. When reading an older backfill with a version label, the publisher changes that historical label to its deployment ID and preserves the labels of actual published deployments. The import does not change `apps/current.json` or the environment's relayer manifest. Relayers do not read the app release list, so they do not serve the earlier Portals.
 
 ## 8. Merge to main
 
