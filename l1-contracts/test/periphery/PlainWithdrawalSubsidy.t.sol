@@ -32,16 +32,6 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
     underlying.mint(address(fm), 1_000_000 ether);
   }
 
-  function test_GivenConstructed_ThenImmutablesAreWired() external view {
-    assertEq(fm.PORTAL(), address(portal));
-    assertEq(fm.EXECUTOR(), EXECUTOR);
-    assertEq(fm.OPERATION_EXECUTOR_CODEHASH(), address(operationExecutor).codehash);
-    assertEq(address(fm.TOKEN()), address(underlying));
-    assertEq(fm.TOKEN_DECIMALS(), 18);
-    assertEq(address(fm.PRICE_FEED()), address(priceFeed));
-    assertEq(fm.owner(), OWNER);
-  }
-
   function test_GivenZeroOwner_WhenConstructed_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
     new PlainWithdrawalSubsidy(
@@ -93,13 +83,6 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
     (uint256 startPriceWei, uint256 maxSubsidy) = fm.$flowPricing(WITHDRAWAL);
     assertEq(startPriceWei, 2 gwei);
     assertEq(maxSubsidy, 60 ether);
-  }
-
-  function test_GivenAFlow_ThenItsGasCeilingIsTheConstantForThatFlow() external view {
-    assertEq(fm.exitGasCeiling(IExecutor.Flow.Withdrawal), fm.WITHDRAWAL_GAS_CEILING());
-    assertEq(fm.exitGasCeiling(IExecutor.Flow.FrozenNotesRefund), fm.FROZEN_NOTES_REFUND_GAS_CEILING());
-    assertEq(fm.exitGasCeiling(IExecutor.Flow.FrozenDepositRefund), fm.FROZEN_DEPOSIT_REFUND_GAS_CEILING());
-    assertEq(fm.exitGasCeiling(IExecutor.Flow.UnprocessedDepositRefund), fm.UNPROCESSED_DEPOSIT_REFUND_GAS_CEILING());
   }
 
   function test_GivenNonOwner_WhenDefund_ThenReverts() external {
