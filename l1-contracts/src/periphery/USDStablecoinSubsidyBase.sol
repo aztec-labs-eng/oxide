@@ -13,6 +13,8 @@ import {EthUsdMinOutLib} from "./EthUsdMinOutLib.sol";
 import {Errors} from "./Errors.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
+// solhint-disable-next-line oxide/no-comments
+/// @notice Shared base of the subsidies that pay relayer gas in a USD stablecoin, priced with a Chainlink ETH/USD feed.
 abstract contract USDStablecoinSubsidyBase is Ownable {
   using SafeERC20 for IERC20;
 
