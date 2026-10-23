@@ -134,15 +134,17 @@ contract PlainWithdrawalSubsidyFarmSafetyTest is RelayedExit {
     _assertLandedUnsubsidized(args[0], potBefore);
   }
 
-  function test_GivenATipRecipientOtherThanTheExecutor_ThenTheSubsidyPaysNoMoreThanTheRelayUses()
+  function test_GivenATipRecipientOtherThanTheExecutor_ThenTheWithdrawalLandsAndThePotIsUntouched()
     external
     givenTeeIsRegistered("tee")
   {
     IOxidePortal.WithdrawArgs[] memory args = _withdrawals(1, FARMER);
+    uint256 potBefore = _pot();
 
-    (uint256 txGas, uint256 priced) = _relayPadded(args[0], 0, 0);
+    _execute(FARMER, address(plainWithdrawalSubsidy), abi.encodeCall(IOxidePortal.withdraw, (args[0])));
 
-    assertLe(priced, txGas, "the subsidy pays more gas than the relay uses");
+    _assertLandedUnsubsidized(args[0], potBefore);
+    assertEq(underlying.balanceOf(FARMER), RELAYED_WITHDRAWAL_TIP, "the tip recipient gets the tip alone");
   }
 
   function test_GivenAnExitThroughAnotherExecutor_ThenTheRelayRevertsAndThePortalStillTakesIt()
