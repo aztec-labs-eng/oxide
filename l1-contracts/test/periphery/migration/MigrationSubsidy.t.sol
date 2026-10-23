@@ -89,14 +89,9 @@ contract MigrationSubsidyTest is MigrationRelay {
   function test_GivenARecordOutsideARelay_ThenALaterRelayIsNotPaid() external givenTeeIsRegistered("tee") {
     vm.prank(address(migrationExecutor));
     migrationSubsidy.recordMigration(IExecutor.Flow.Withdrawal, MIGRATION_AMOUNT);
-    bytes memory inner = _migrationWithdrawCallOf(
-      address(plainWithdrawalExecutor),
-      MIGRATION_COMMITMENT,
-      MIGRATION_AMOUNT,
-      MIGRATION_TIP,
-      address(operationExecutor),
-      MIGRATION_WITHDRAWAL_PATH_DEPTH,
-      keccak256("plain")
+    freezeSourceForWithdrawals = false;
+    bytes memory inner = _migrationWithdrawCall(
+      MIGRATION_COMMITMENT, MIGRATION_TIP, address(operationExecutor), MIGRATION_WITHDRAWAL_PATH_DEPTH
     );
     uint256 potBefore = _pot();
 

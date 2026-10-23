@@ -74,7 +74,7 @@ contract MigrationSubsidyFarmSafetyTest is MigrationRelay {
     assertEq(_destinationBalance() - destinationBefore, WITHDRAWAL_MIGRATED, "the rest lands in the new portal");
   }
 
-  function test_GivenAnUnfrozenSource_WhenAWithdrawalIsRelayed_ThenTheRelayIsPaidItsGas()
+  function test_GivenAnUnfrozenSource_WhenAWithdrawalIsRelayed_ThenTheMigrationLandsAndThePotIsUntouched()
     external
     givenTeeIsRegistered("tee")
   {
@@ -84,11 +84,10 @@ contract MigrationSubsidyFarmSafetyTest is MigrationRelay {
     uint256 potBefore = _pot();
     uint256 destinationBefore = _destinationBalance();
 
-    (uint256 txGas, uint256 priced) = _relay(inner);
+    _execute(FARMER, address(migrationSubsidy), inner);
 
-    assertLt(_pot(), potBefore, "a live source is paid");
-    assertEq(_destinationBalance() - destinationBefore, WITHDRAWAL_MIGRATED, "the migration lands in the new portal");
-    _assertPaysItsGas("withdrawal, live source", txGas, priced);
+    _assertMigratedUnpaid(potBefore, destinationBefore, WITHDRAWAL_MIGRATED);
+    assertEq(underlying.balanceOf(FARMER), MIGRATION_TIP, "the relayer gets the tip alone");
   }
 
   function test_GivenADirectCallToThePortal_ThenTheMigrationLandsAndThePotIsUntouched()
@@ -400,20 +399,18 @@ contract MigrationSubsidyV5UnfrozenSourceTest is V5MigrationRelay {
     assertFalse(v5Portal.$isRefundNullifierSpent(_depositNullifier(1)), "the refund stays pending");
   }
 
-  function test_GivenAnUnfrozenV5Source_WhenAWithdrawalIsRelayed_ThenTheRelayIsPaidItsGas() external {
+  function test_GivenAnUnfrozenV5Source_WhenAWithdrawalIsRelayed_ThenTheMigrationLandsAndThePotIsUntouched() external {
     uint256 potBefore = payoutToken.balanceOf(address(v5Subsidy));
     uint256 destinationBefore = _destinationBalance();
 
-    (uint256 txGas, uint256 priced) = _v5Relay(v5Withdrawal);
+    _v5Relay(v5Withdrawal);
 
-    assertLt(payoutToken.balanceOf(address(v5Subsidy)), potBefore, "a live v5 source is paid");
+    assertEq(payoutToken.balanceOf(address(v5Subsidy)), potBefore, "an unfrozen source is not paid");
     assertEq(
       _destinationBalance() - destinationBefore,
       MIGRATION_AMOUNT - MIGRATION_PROVER_TIP - V5_FPC_FUNDING_CUT - _relayTip(),
       "the migration lands in the new portal"
     );
-    _assertPaysItsGas("v5 withdrawal, live source", txGas, priced);
-    assertLe(priced, v5Subsidy.migrationGasCeiling(IExecutor.Flow.Withdrawal), "the live withdrawal fits the ceiling");
   }
 
   function _freezeV5Source() internal pure override returns (bool) {

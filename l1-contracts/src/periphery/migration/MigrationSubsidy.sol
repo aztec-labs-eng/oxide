@@ -182,7 +182,7 @@ contract MigrationSubsidy is Ownable, ReentrancyGuardTransient {
   function _openMeter(uint256 _startGas) internal view returns (Meter memory meter) {
     meter.startGas = _startGas;
     IOperationExecutor.ExecutionContext memory context = IOperationExecutor(msg.sender).executionContext();
-    if (!context.direct || address(context.payoutToken) != address(TOKEN)) {
+    if (!context.direct || address(context.payoutToken) != address(TOKEN) || !_sourceFrozen()) {
       return meter;
     }
     meter.relayerTransaction = true;
@@ -196,6 +196,14 @@ contract MigrationSubsidy is Ownable, ReentrancyGuardTransient {
 
   function _relayerHoldsNoToken() internal view returns (bool) {
     return TOKEN.balanceOf(tx.origin) == 0;
+  }
+
+  // solhint-disable oxide/no-comments
+  // Subsidy is paid only when the old portal is frozen. Before the freeze a deposit into the old portal and a
+  // withdrawal back out through this executor would form a cycle that a farmer could run against the pot.
+  // solhint-enable oxide/no-comments
+  function _sourceFrozen() internal view returns (bool) {
+    return IOxidePortal(SOURCE_PORTAL).$frozen();
   }
 
   function _pricedGas(IExecutor.Flow _flow, Meter memory _meter) internal view returns (uint256) {

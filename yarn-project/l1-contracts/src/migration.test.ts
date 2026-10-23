@@ -222,6 +222,7 @@ describe('canMigrate', () => {
     });
     expect(result.ok).toBe(false);
     expect(result.reasons).toEqual([
+      expect.stringMatching(/not frozen/),
       expect.stringMatching(/below the subsidy minimum/),
       expect.stringMatching(/stale/),
       expect.stringMatching(/balance 1 is below the estimated payout 12608400000000000000/),

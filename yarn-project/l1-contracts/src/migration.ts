@@ -106,7 +106,7 @@ export interface MigrationSubsidyStatus {
   balance: bigint;
   config: { targetRelayerProfit: bigint; maxSubsidyPerOperation: bigint; minMigratedAmount: bigint };
   sourcePortal: Address;
-  /** Whether the old portal is frozen. Before the freeze only a withdrawal can migrate; refunds need the freeze. */
+  /** The subsidy pays only when the old portal is frozen. */
   sourceFrozen: boolean;
   destinationPortal: Address;
   executor: Address;
@@ -237,6 +237,9 @@ export interface CanMigrateArgs extends Omit<MigrationSubsidyEstimateArgs, 'usdP
  */
 export function canMigrate(status: MigrationSubsidyStatus, args: CanMigrateArgs): { ok: boolean; reasons: string[] } {
   const reasons: string[] = [];
+  if (!status.sourceFrozen) {
+    reasons.push('The old portal is not frozen, so the subsidy pays nothing.');
+  }
   if (args.migratedAmount < status.config.minMigratedAmount) {
     reasons.push(
       `The migrated amount ${args.migratedAmount} is below the subsidy minimum ${status.config.minMigratedAmount}.`,
