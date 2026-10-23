@@ -17,7 +17,7 @@ interface VmCoolAccount {
 }
 
 abstract contract RelayedWithdrawal is OxidePortalBase {
-  uint256 internal constant HARNESS_TO_CHAIN_WITHDRAWAL_RELAY = 17_860;
+  uint256 internal constant HARNESS_TO_CHAIN_WITHDRAWAL_RELAY = 12_098;
   uint256 internal constant EXIT_PRICING_TOLERANCE = 2000;
   uint256 internal constant RELAY_PORTAL_FLOAT = 1_000_000 ether;
 
