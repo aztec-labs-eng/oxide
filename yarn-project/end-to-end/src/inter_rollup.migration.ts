@@ -73,6 +73,7 @@ import {
   type DirectMigration,
   MIGRATION_SUBSIDY_FUNDING,
   deployDirectMigration,
+  expectPricedGasWithinReceipt,
   migratedEvents,
   subsidyBalance,
   subsidyPayments,
@@ -97,18 +98,6 @@ const RUN_DIR = process.env.OXIDE_MIGRATION_LOG_DIR ?? join(tmpdir(), `oxide-mig
 const ARTIFACT_BASE_URL = process.env.OXIDE_MIGRATION_ARTIFACT_BASE_URL ?? SOURCE_LIST.artifactBaseUrl;
 const CACHE_DIR = process.env.OXIDE_MIGRATION_CACHE_DIR ?? join(homedir(), '.cache', 'oxide-migration');
 const RELAYER_KEY_ENV_VAR = 'OXIDE_E2E_MIGRATION_RELAYER_KEY';
-/**
- * The most gas that the migration subsidy can price below the gas of the relayer's transaction. It is the tolerance of
- * the forge calibration of the subsidy (`PRICED_MIGRATION_TOLERANCE` in `MigrationRelay.sol`), so that the subsidy does
- * not pay the relayer much less than the transaction costs.
- */
-const MAX_PRICED_GAS_UNDER_RECEIPT = 2_000n;
-/**
- * The most gas that the migration subsidy can price above the gas of the relayer's transaction. The subsidy adds
- * fixed estimates of the gas outside its frame, so it can pay a little more than the receipt shows. The observed
- * maximum is about 3,700 gas, on a frozen-deposit refund.
- */
-const MAX_PRICED_GAS_OVER_RECEIPT = 5_000n;
 
 if (SOURCES.length === 0) {
   throw new Error('The source list names no source, so the migration tests would test nothing');
@@ -533,8 +522,7 @@ describe.each(SOURCES)('migration from $id', source => {
               `newInboxBucket=${payment.openedInboxBucket} relayerHeldToken=${payment.relayerHeldToken} ` +
               `tx=${payment.txHash}`,
           );
-          expect(payment.pricedGas + MAX_PRICED_GAS_UNDER_RECEIPT).toBeGreaterThanOrEqual(payment.gasUsed);
-          expect(payment.pricedGas - payment.gasUsed).toBeLessThanOrEqual(MAX_PRICED_GAS_OVER_RECEIPT);
+          expectPricedGasWithinReceipt(payment);
         }
         const paid = payments.reduce((sum, payment) => sum + payment.amount, 0n);
         expect(potBefore - (await subsidyBalance(publicClient, migration))).toBe(paid);
