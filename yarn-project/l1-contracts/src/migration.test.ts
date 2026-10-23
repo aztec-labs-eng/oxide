@@ -9,7 +9,10 @@ import {
   estimateMigrationSubsidy,
   findMigrationExecution,
   findMigrationFeature,
+  migrationSubsidyStatus,
+  readMigrationSubsidyState,
   readMigrationSubsidyStatus,
+  readMigrationSubsidyTerms,
 } from './migration.js';
 
 const SOURCE_PORTAL = '0x1111111111111111111111111111111111111111' as Address;
@@ -159,6 +162,102 @@ describe('readMigrationSubsidyStatus', () => {
       freshBalanceGas: 17_100n,
       priceFeed: { address: FEED, answer: 3000n * 10n ** 8n, decimals: 8, updatedAt: 99n },
     });
+  });
+});
+
+describe('readMigrationSubsidyTerms and readMigrationSubsidyState', () => {
+  const terms = {
+    subsidy: SUBSIDY,
+    token: DAI,
+    sourcePortal: SOURCE_PORTAL,
+    priceFeed: { address: FEED, decimals: 8 },
+  };
+
+  it('batches the four state reads into one multicall when the client has one', async () => {
+    const multicall = jest.fn((request: { contracts: readonly { functionName: string }[] }) => {
+      expect(request.contracts.map(c => c.functionName)).toEqual([
+        'balanceOf',
+        '$config',
+        '$frozen',
+        'latestRoundData',
+      ]);
+      return Promise.resolve([7n, [1n, 2n, 3n], true, [1n, 3000n * 10n ** 8n, 0n, 99n, 1n]]);
+    });
+    const readContract = jest.fn();
+    const publicClient = { readContract, multicall } as unknown as PublicClient;
+
+    await expect(readMigrationSubsidyState(publicClient, terms)).resolves.toEqual({
+      balance: 7n,
+      config: { targetRelayerProfit: 1n, maxSubsidyPerOperation: 2n, minMigratedAmount: 3n },
+      sourceFrozen: true,
+      priceFeed: { answer: 3000n * 10n ** 8n, updatedAt: 99n },
+    });
+    expect(multicall).toHaveBeenCalledTimes(1);
+    expect(readContract).not.toHaveBeenCalled();
+  });
+
+  it('falls back to single reads without a multicall', async () => {
+    const readContract = jest.fn((request: { functionName: string }): Promise<unknown> => {
+      switch (request.functionName) {
+        case 'balanceOf':
+          return Promise.resolve(7n);
+        case '$config':
+          return Promise.resolve([1n, 2n, 3n]);
+        case '$frozen':
+          return Promise.resolve(false);
+        default:
+          return Promise.resolve([1n, 3000n * 10n ** 8n, 0n, 99n, 1n]);
+      }
+    });
+    const publicClient = { readContract } as unknown as PublicClient;
+    const state = await readMigrationSubsidyState(publicClient, terms);
+    expect(state.sourceFrozen).toBe(false);
+    expect(readContract).toHaveBeenCalledTimes(4);
+  });
+
+  it('merges the terms and the state into the status', () => {
+    const s = status();
+    const { balance, config, sourceFrozen, priceFeed, ...rest } = s;
+    const merged = migrationSubsidyStatus(
+      { ...rest, priceFeed: { address: priceFeed.address, decimals: priceFeed.decimals } },
+      { balance, config, sourceFrozen, priceFeed: { answer: priceFeed.answer, updatedAt: priceFeed.updatedAt } },
+    );
+    expect(merged).toEqual(s);
+  });
+
+  it('reads the terms one time without touching the state', async () => {
+    const readContract = jest.fn((request: { functionName: string; args?: readonly unknown[] }): Promise<unknown> => {
+      switch (request.functionName) {
+        case 'migrationGasCeiling':
+          return Promise.resolve(1n);
+        case 'decimals':
+          return Promise.resolve(8);
+        case 'balanceOf':
+        case '$config':
+        case '$frozen':
+        case 'latestRoundData':
+          throw new Error(`state read ${request.functionName} in readMigrationSubsidyTerms`);
+        default:
+          return Promise.resolve(
+            (
+              {
+                TOKEN: DAI,
+                TOKEN_DECIMALS: 18,
+                SOURCE_PORTAL,
+                DESTINATION_PORTAL,
+                EXECUTOR,
+                OPERATION_EXECUTOR_CODEHASH: CODE_HASH,
+                FRESH_BALANCE_GAS: 17_100n,
+                PRICE_FEED: FEED,
+              } as Record<string, unknown>
+            )[request.functionName],
+          );
+      }
+    });
+    const publicClient = { readContract } as unknown as PublicClient;
+    const read = await readMigrationSubsidyTerms(publicClient, SUBSIDY);
+    expect(read.priceFeed).toEqual({ address: FEED, decimals: 8 });
+    expect(read.gasCeilings.frozenNotes).toBe(1n);
   });
 });
 

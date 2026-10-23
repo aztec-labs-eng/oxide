@@ -96,18 +96,13 @@ export function findMigrationFeature(
   };
 }
 
-/** The state of a `MigrationSubsidy` that decides how much it pays the relayer of a migration. */
-export interface MigrationSubsidyStatus {
+/** The values of a `MigrationSubsidy` that never change: its immutables and constants, and the decimals of its feed. */
+export interface MigrationSubsidyTerms {
   subsidy: Address;
   /** The token that the subsidy pays in. */
   token: Address;
   tokenDecimals: number;
-  /** The token balance of the subsidy. The subsidy pays at most this balance. */
-  balance: bigint;
-  config: { targetRelayerProfit: bigint; maxSubsidyPerOperation: bigint; minMigratedAmount: bigint };
   sourcePortal: Address;
-  /** The subsidy pays only when the old portal is frozen. */
-  sourceFrozen: boolean;
   destinationPortal: Address;
   executor: Address;
   /** The subsidy pays only a caller that has this code hash. */
@@ -116,22 +111,41 @@ export interface MigrationSubsidyStatus {
   gasCeilings: { withdrawal: bigint; frozenNotes: bigint; frozenDeposit: bigint; unprocessedDeposit: bigint };
   /** The gas that the subsidy adds to the ceiling when the relayer has no token balance. */
   freshBalanceGas: bigint;
-  /** The ETH/USD feed of the subsidy and its latest answer. */
-  priceFeed: { address: Address; answer: bigint; decimals: number; updatedAt: bigint };
+  /** The ETH/USD feed of the subsidy. */
+  priceFeed: { address: Address; decimals: number };
 }
 
-/** Read the state of the `MigrationSubsidy` at `subsidy` and the frozen flag of its old portal. */
-export async function readMigrationSubsidyStatus(
+/** The values of a `MigrationSubsidy` that change: read them before each check. */
+export interface MigrationSubsidyState {
+  /** The token balance of the subsidy. The subsidy pays at most this balance. */
+  balance: bigint;
+  config: { targetRelayerProfit: bigint; maxSubsidyPerOperation: bigint; minMigratedAmount: bigint };
+  /** The subsidy pays only when the old portal is frozen. */
+  sourceFrozen: boolean;
+  /** The latest answer of the feed. */
+  priceFeed: { answer: bigint; updatedAt: bigint };
+}
+
+/** The state of a `MigrationSubsidy` that decides how much it pays the relayer of a migration: its terms and its state. */
+export type MigrationSubsidyStatus = Omit<MigrationSubsidyTerms, 'priceFeed'> &
+  Omit<MigrationSubsidyState, 'priceFeed'> & {
+    priceFeed: MigrationSubsidyTerms['priceFeed'] & MigrationSubsidyState['priceFeed'];
+  };
+
+/** A client that can batch reads into one `eth_call` through Multicall3. */
+type MulticallClient = Pick<PublicClient, 'readContract'> & Partial<Pick<PublicClient, 'multicall'>>;
+
+/** Read the terms of the `MigrationSubsidy` at `subsidy`. They never change, so read them one time. */
+export async function readMigrationSubsidyTerms(
   publicClient: Pick<PublicClient, 'readContract'>,
   subsidy: Address,
-): Promise<MigrationSubsidyStatus> {
+): Promise<MigrationSubsidyTerms> {
   const contract = { address: subsidy, abi: MigrationSubsidyAbi } as const;
   const ceiling = (flow: MigrationFlow) =>
     publicClient.readContract({ ...contract, functionName: 'migrationGasCeiling', args: [flow] });
   const [
     token,
     tokenDecimals,
-    config,
     sourcePortal,
     destinationPortal,
     executor,
@@ -145,7 +159,6 @@ export async function readMigrationSubsidyStatus(
   ] = await Promise.all([
     publicClient.readContract({ ...contract, functionName: 'TOKEN' }),
     publicClient.readContract({ ...contract, functionName: 'TOKEN_DECIMALS' }),
-    publicClient.readContract({ ...contract, functionName: '$config' }),
     publicClient.readContract({ ...contract, functionName: 'SOURCE_PORTAL' }),
     publicClient.readContract({ ...contract, functionName: 'DESTINATION_PORTAL' }),
     publicClient.readContract({ ...contract, functionName: 'EXECUTOR' }),
@@ -157,33 +170,70 @@ export async function readMigrationSubsidyStatus(
     publicClient.readContract({ ...contract, functionName: 'FRESH_BALANCE_GAS' }),
     publicClient.readContract({ ...contract, functionName: 'PRICE_FEED' }),
   ]);
-  const [balance, sourceFrozen, round, feedDecimals] = await Promise.all([
-    publicClient.readContract({
-      address: token,
-      abi: BALANCE_OF_ABI,
-      functionName: 'balanceOf',
-      args: [subsidy],
-    }),
-    publicClient.readContract({ address: sourcePortal, abi: FROZEN_ABI, functionName: '$frozen' }),
-    publicClient.readContract({ address: priceFeed, abi: AGGREGATOR_ABI, functionName: 'latestRoundData' }),
-    publicClient.readContract({ address: priceFeed, abi: AGGREGATOR_ABI, functionName: 'decimals' }),
-  ]);
-  const [targetRelayerProfit, maxSubsidyPerOperation, minMigratedAmount] = config;
+  const feedDecimals = await publicClient.readContract({
+    address: priceFeed,
+    abi: AGGREGATOR_ABI,
+    functionName: 'decimals',
+  });
   return {
     subsidy,
     token,
     tokenDecimals: Number(tokenDecimals),
-    balance,
-    config: { targetRelayerProfit, maxSubsidyPerOperation, minMigratedAmount },
     sourcePortal,
-    sourceFrozen,
     destinationPortal,
     executor,
     operationExecutorCodeHash,
     gasCeilings: { withdrawal, frozenNotes, frozenDeposit, unprocessedDeposit },
     freshBalanceGas,
-    priceFeed: { address: priceFeed, answer: round[1], decimals: Number(feedDecimals), updatedAt: round[3] },
+    priceFeed: { address: priceFeed, decimals: Number(feedDecimals) },
   };
+}
+
+/**
+ * Read the state of a `MigrationSubsidy` whose terms are known: four reads, batched into one `eth_call` when the
+ * client has `multicall`.
+ */
+export async function readMigrationSubsidyState(
+  publicClient: MulticallClient,
+  terms: Pick<MigrationSubsidyTerms, 'subsidy' | 'token' | 'sourcePortal' | 'priceFeed'>,
+): Promise<MigrationSubsidyState> {
+  const contracts = [
+    { address: terms.token, abi: BALANCE_OF_ABI, functionName: 'balanceOf', args: [terms.subsidy] },
+    { address: terms.subsidy, abi: MigrationSubsidyAbi, functionName: '$config' },
+    { address: terms.sourcePortal, abi: FROZEN_ABI, functionName: '$frozen' },
+    { address: terms.priceFeed.address, abi: AGGREGATOR_ABI, functionName: 'latestRoundData' },
+  ] as const;
+  const [balance, config, sourceFrozen, round] = publicClient.multicall
+    ? await publicClient.multicall({ contracts, allowFailure: false })
+    : await Promise.all(contracts.map(request => publicClient.readContract(request as never)));
+  const [targetRelayerProfit, maxSubsidyPerOperation, minMigratedAmount] = config as readonly [bigint, bigint, bigint];
+  const feedRound = round as readonly [bigint, bigint, bigint, bigint, bigint];
+  return {
+    balance: balance as bigint,
+    config: { targetRelayerProfit, maxSubsidyPerOperation, minMigratedAmount },
+    sourceFrozen: sourceFrozen as boolean,
+    priceFeed: { answer: feedRound[1], updatedAt: feedRound[3] },
+  };
+}
+
+/** The terms and the state of a `MigrationSubsidy` in one value. */
+export function migrationSubsidyStatus(
+  terms: MigrationSubsidyTerms,
+  state: MigrationSubsidyState,
+): MigrationSubsidyStatus {
+  return { ...terms, ...state, priceFeed: { ...terms.priceFeed, ...state.priceFeed } };
+}
+
+/**
+ * Read the terms and the state of the `MigrationSubsidy` at `subsidy`. A wallet reads the terms one time with
+ * `readMigrationSubsidyTerms`, then the state before each check with `readMigrationSubsidyState`.
+ */
+export async function readMigrationSubsidyStatus(
+  publicClient: MulticallClient,
+  subsidy: Address,
+): Promise<MigrationSubsidyStatus> {
+  const terms = await readMigrationSubsidyTerms(publicClient, subsidy);
+  return migrationSubsidyStatus(terms, await readMigrationSubsidyState(publicClient, terms));
 }
 
 /** The inputs of `estimateMigrationSubsidy`. */
