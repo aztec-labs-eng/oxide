@@ -29,6 +29,7 @@ abstract contract RelayedWithdrawal is OxidePortalBase {
   uint256 internal constant RELAYED_WITHDRAWAL_TIP = 0.1 ether;
   uint256 internal constant RELAYED_WITHDRAWAL_PROVER_TIP = 70 ether;
   address internal constant WITHDRAWAL_RELAYER = address(0x9E15);
+  bytes32 internal constant RELAYED_WITHDRAWAL_ID = keccak256("relayedWithdrawal");
 
   function _fund(address _to, uint256 _amount) internal virtual;
 
@@ -57,6 +58,12 @@ abstract contract RelayedWithdrawal is OxidePortalBase {
   }
 
   function _relayExit(bytes memory _inner, address _recipient) internal returns (uint256 txGas, uint256 priced) {
+    uint256 subsidy;
+    (txGas, subsidy) = _sendRelay(_inner, _recipient);
+    priced = (subsidy * 1e18) / (RELAY_GAS_PRICE * _feedTokenWeiPerEth());
+  }
+
+  function _sendRelay(bytes memory _inner, address _recipient) internal returns (uint256 txGas, uint256 subsidy) {
     IERC20 token = _payoutToken();
     bytes memory outer = abi.encodeCall(OperationExecutor.execute, (_exitTarget(), _inner, token, 0, 0, 0));
 
@@ -69,12 +76,11 @@ abstract contract RelayedWithdrawal is OxidePortalBase {
       revert("the relayed exit reverted");
     }
     txGas = RelayerTransaction.lastTxGas(outer);
-    priced = ((potBefore - token.balanceOf(address(plainWithdrawalSubsidy))) * 1e18)
-      / (RELAY_GAS_PRICE * _feedTokenWeiPerEth());
+    subsidy = potBefore - token.balanceOf(address(plainWithdrawalSubsidy));
   }
 
   function _relayedWithdrawalCall(address _recipient, uint256 _depth) internal returns (bytes memory) {
-    WithdrawParams memory p = _relayedWithdrawalParams(_recipient, 0, keccak256("relayedWithdrawal"));
+    WithdrawParams memory p = _relayedWithdrawalParams(_recipient, 0, RELAYED_WITHDRAWAL_ID);
     (bytes32[] memory path, bytes32 root) = _pathAndRoot(_messageHash(p), p.leafIndex, _depth);
     _insertRelayedWithdrawalRoot(root);
     return abi.encodeCall(IOxidePortal.withdraw, (_relayedWithdrawArgs(p, path, address(operationExecutor))));
