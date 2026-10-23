@@ -103,11 +103,6 @@ contract PlainWithdrawalExecutorTest is Test {
     assertEq(asset.balanceOf(RECIPIENT), 6 ether);
   }
 
-  function testBindsTheSubsidyToTheFee() external {
-    PlainWithdrawalExecutor charging = new PlainWithdrawalExecutor(PORTAL, 1 ether, BENEFICIARY, OWNER, priceFeed);
-    assertEq(charging.SUBSIDY().EXECUTOR_FEE(), 1 ether);
-  }
-
   function testRejectsATipAboveTheAmountAfterTheFee() external {
     PlainWithdrawalExecutor charging = new PlainWithdrawalExecutor(PORTAL, 1 ether, BENEFICIARY, OWNER, priceFeed);
     asset.mint(address(charging), 10 ether);
@@ -119,7 +114,6 @@ contract PlainWithdrawalExecutorTest is Test {
   function testCreatesAWithdrawalSubsidyBoundToItself() external view {
     assertEq(subsidy.EXECUTOR(), address(executor));
     assertEq(subsidy.PORTAL(), PORTAL);
-    assertEq(subsidy.EXECUTOR_FEE(), 0);
     assertEq(subsidy.OPERATION_EXECUTOR_CODEHASH(), keccak256(type(OperationExecutor).runtimeCode));
     assertEq(address(subsidy.TOKEN()), address(asset));
     assertEq(address(subsidy.PRICE_FEED()), address(priceFeed));

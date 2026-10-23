@@ -37,7 +37,6 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
 
   address public immutable PORTAL;
   address public immutable EXECUTOR;
-  uint256 public immutable EXECUTOR_FEE;
   bytes32 public immutable OPERATION_EXECUTOR_CODEHASH;
   IERC20 public immutable TOKEN;
   uint8 public immutable TOKEN_DECIMALS;
@@ -69,7 +68,6 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
     IERC20 _token,
     address _portal,
     address _executor,
-    uint256 _executorFee,
     bytes32 _operationExecutorCodeHash,
     AggregatorV3Interface _priceFeed
   ) Ownable(_owner) {
@@ -82,7 +80,6 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
     require(_executor != address(0), Errors.PlainWithdrawalSubsidy__ZeroExecutor());
     PORTAL = _portal;
     EXECUTOR = _executor;
-    EXECUTOR_FEE = _executorFee;
     OPERATION_EXECUTOR_CODEHASH = _operationExecutorCodeHash;
     TOKEN = _token;
     TOKEN_DECIMALS = IERC20Metadata(address(_token)).decimals();
@@ -94,9 +91,7 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
   }
 
   function withdraw(IOxidePortal.WithdrawArgs calldata _args) external nonReentrant returns (uint256 subsidy) {
-    subsidy = _relay(
-      gasleft(), IExecutor.Flow.Withdrawal, _args.content.executor, _args.relayerPayload, _movesValue(_args.content)
-    );
+    subsidy = _relay(gasleft(), IExecutor.Flow.Withdrawal, _args.content.executor, _args.relayerPayload);
   }
 
   function refundFrozenNotes(IOxidePortal.RefundFrozenNotesArgs calldata _args)
@@ -104,7 +99,7 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
     nonReentrant
     returns (uint256 subsidy)
   {
-    subsidy = _relay(gasleft(), IExecutor.Flow.FrozenNotesRefund, _args.executor, _args.relayerPayload, true);
+    subsidy = _relay(gasleft(), IExecutor.Flow.FrozenNotesRefund, _args.executor, _args.relayerPayload);
   }
 
   function refundFrozenDeposits(IOxidePortal.RefundFrozenDepositsArgs calldata _args)
@@ -112,7 +107,7 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
     nonReentrant
     returns (uint256 subsidy)
   {
-    subsidy = _relay(gasleft(), IExecutor.Flow.FrozenDepositsRefund, _args.executor, _args.relayerPayload, true);
+    subsidy = _relay(gasleft(), IExecutor.Flow.FrozenDepositsRefund, _args.executor, _args.relayerPayload);
   }
 
   function refundUnprocessedDeposit(IOxidePortal.RefundUnprocessedDepositArgs calldata _args)
@@ -120,7 +115,7 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
     nonReentrant
     returns (uint256 subsidy)
   {
-    subsidy = _relay(gasleft(), IExecutor.Flow.UnprocessedDepositRefund, _args.executor, _args.relayerPayload, true);
+    subsidy = _relay(gasleft(), IExecutor.Flow.UnprocessedDepositRefund, _args.executor, _args.relayerPayload);
   }
 
   function quoteSubsidy(IExecutor.Flow _flow, uint256 _gas) public view returns (uint256) {
@@ -145,13 +140,10 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
     return UNPROCESSED_DEPOSIT_REFUND_GAS_CEILING;
   }
 
-  function _relay(
-    uint256 _startGas,
-    IExecutor.Flow _flow,
-    address _exitExecutor,
-    bytes calldata _relayerPayload,
-    bool _exitMovesValue
-  ) internal returns (uint256 subsidy) {
+  function _relay(uint256 _startGas, IExecutor.Flow _flow, address _exitExecutor, bytes calldata _relayerPayload)
+    internal
+    returns (uint256 subsidy)
+  {
     // solhint-disable oxide/no-comments
     // TODO: consider merging OperationExecutor into the subsidy.
     // https://linear.app/aztec-labs/project/relayer-and-subsidies-tech-debt-28433953df9d
@@ -161,8 +153,7 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
       Errors.PlainWithdrawalSubsidy__NotOperationExecutor(msg.sender)
     );
     Meter memory meter = _openMeter(_startGas);
-    bool paid = meter.relayerTransaction && _exitMovesValue && _exitExecutor == EXECUTOR
-      && address(bytes20(_relayerPayload)) == msg.sender;
+    bool paid = meter.relayerTransaction && _exitExecutor == EXECUTOR && address(bytes20(_relayerPayload)) == msg.sender;
     Address.functionCall(PORTAL, msg.data);
     if (!paid) {
       return 0;
@@ -179,10 +170,6 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
     if (subsidy > 0) {
       TOKEN.safeTransfer(msg.sender, subsidy);
     }
-  }
-
-  function _movesValue(IOxidePortal.WithdrawContent calldata _content) internal view returns (bool) {
-    return _content.proverTip < _content.amount && _content.amount - _content.proverTip > EXECUTOR_FEE;
   }
 
   function _openMeter(uint256 _startGas) internal view returns (Meter memory meter) {

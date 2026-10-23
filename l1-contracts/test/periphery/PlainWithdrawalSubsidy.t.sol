@@ -30,7 +30,6 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
   IExecutor.Flow internal constant NOTES_REFUND = IExecutor.Flow.FrozenNotesRefund;
 
   address internal constant EXECUTOR = address(0xE5EC);
-  uint256 internal constant EXECUTOR_FEE = 0.1 ether;
 
   function setUp() public virtual override {
     super.setUp();
@@ -40,7 +39,6 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
       underlying,
       address(portal),
       EXECUTOR,
-      EXECUTOR_FEE,
       _operationExecutorCodeHash(),
       AggregatorV3Interface(address(priceFeed))
     );
@@ -50,7 +48,6 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
   function test_GivenConstructed_ThenImmutablesAreWired() external view {
     assertEq(fm.PORTAL(), address(portal));
     assertEq(fm.EXECUTOR(), EXECUTOR);
-    assertEq(fm.EXECUTOR_FEE(), EXECUTOR_FEE);
     assertEq(fm.OPERATION_EXECUTOR_CODEHASH(), address(operationExecutor).codehash);
     assertEq(address(fm.TOKEN()), address(underlying));
     assertEq(fm.TOKEN_DECIMALS(), 18);
@@ -65,7 +62,6 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
       underlying,
       address(portal),
       EXECUTOR,
-      EXECUTOR_FEE,
       _operationExecutorCodeHash(),
       AggregatorV3Interface(address(priceFeed))
     );
@@ -74,13 +70,7 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
   function test_GivenFeedWithoutCode_WhenConstructed_ThenReverts() external {
     vm.expectRevert(Errors.PlainWithdrawalSubsidy__FeedWithoutCode.selector);
     new PlainWithdrawalSubsidy(
-      OWNER,
-      underlying,
-      address(portal),
-      EXECUTOR,
-      EXECUTOR_FEE,
-      _operationExecutorCodeHash(),
-      AggregatorV3Interface(address(0xFEED))
+      OWNER, underlying, address(portal), EXECUTOR, _operationExecutorCodeHash(), AggregatorV3Interface(address(0xFEED))
     );
   }
 
@@ -88,13 +78,7 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
     MockV3Aggregator feed18 = new MockV3Aggregator(18, 3000e18);
     vm.expectRevert(abi.encodeWithSelector(Errors.PlainWithdrawalSubsidy__UnexpectedFeedDecimals.selector, 18));
     new PlainWithdrawalSubsidy(
-      OWNER,
-      underlying,
-      address(portal),
-      EXECUTOR,
-      EXECUTOR_FEE,
-      _operationExecutorCodeHash(),
-      AggregatorV3Interface(address(feed18))
+      OWNER, underlying, address(portal), EXECUTOR, _operationExecutorCodeHash(), AggregatorV3Interface(address(feed18))
     );
   }
 
@@ -105,7 +89,6 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
       underlying,
       address(portal),
       address(0),
-      EXECUTOR_FEE,
       _operationExecutorCodeHash(),
       AggregatorV3Interface(address(priceFeed))
     );
@@ -272,7 +255,6 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
       underlying,
       address(portal),
       EXECUTOR,
-      EXECUTOR_FEE,
       _operationExecutorCodeHash(),
       AggregatorV3Interface(address(zeroFeed))
     );

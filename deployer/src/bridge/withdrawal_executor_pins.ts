@@ -28,15 +28,7 @@ const contracts = {
   },
   subsidy: {
     artifact: 'PlainWithdrawalSubsidy.sol/PlainWithdrawalSubsidy.json',
-    immutables: [
-      'PORTAL',
-      'EXECUTOR',
-      'EXECUTOR_FEE',
-      'OPERATION_EXECUTOR_CODEHASH',
-      'TOKEN',
-      'TOKEN_DECIMALS',
-      'PRICE_FEED',
-    ],
+    immutables: ['PORTAL', 'EXECUTOR', 'OPERATION_EXECUTOR_CODEHASH', 'TOKEN', 'TOKEN_DECIMALS', 'PRICE_FEED'],
   },
 } as const;
 
@@ -184,7 +176,6 @@ export function computeWithdrawalExecutorPins(inputs: WithdrawalExecutorInputs):
   const subsidyValues: Record<string, Hex> = {
     PORTAL: word(inputs.portal),
     EXECUTOR: word(executor),
-    EXECUTOR_FEE: word(BigInt(inputs.fee)),
     OPERATION_EXECUTOR_CODEHASH: keccak256(readArtifact(operationExecutorArtifact).runtime),
     TOKEN: word(inputs.asset),
     TOKEN_DECIMALS: word(inputs.assetDecimals),

@@ -26,7 +26,7 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
     AggregatorV3Interface _priceFeed
   ) FeeChargingExecutorBase(_portal, _fee, _feeBeneficiary) {
     SUBSIDY = new PlainWithdrawalSubsidy(
-      _subsidyOwner, ASSET, _portal, address(this), _fee, keccak256(type(OperationExecutor).runtimeCode), _priceFeed
+      _subsidyOwner, ASSET, _portal, address(this), keccak256(type(OperationExecutor).runtimeCode), _priceFeed
     );
   }
 
