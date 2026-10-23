@@ -235,16 +235,13 @@ describe('e2e_withdrawal_subsidy', () => {
 
     /**
      * Expects the relayer transaction `hash` to consume the only Outbox message of its epoch. Logs the shape of the
-     * message's witness: the checkpoints of its epoch and the length of its path.
+     * message's witness, the checkpoints of its epoch and the length of its path, and the gas of the transaction.
      */
     const expectOnlyMessageOfItsEpoch = async (hash: Hex) => {
       const { l1Client, l1ContractAddresses } = rollupSetup.context.deployL1ContractsValues;
       const outbox = l1ContractAddresses.outboxAddress.toString() as Address;
-      const consumed = parseEventLogs({
-        abi: OutboxAbi,
-        eventName: 'MessageConsumed',
-        logs: (await l1Client.getTransactionReceipt({ hash })).logs,
-      });
+      const receipt = await l1Client.getTransactionReceipt({ hash });
+      const consumed = parseEventLogs({ abi: OutboxAbi, eventName: 'MessageConsumed', logs: receipt.logs });
       expect(consumed).toHaveLength(1);
       const { epoch, leafId, numCheckpointsInEpoch } = consumed[0].args;
       const consumedInEpoch = await l1Client.getContractEvents({
@@ -257,7 +254,7 @@ describe('e2e_withdrawal_subsidy', () => {
       expect(consumedInEpoch).toHaveLength(1);
       logger.info(
         `Relayer transaction ${hash} consumed the only message of epoch ${epoch}: ${numCheckpointsInEpoch} ` +
-          `checkpoints, path length ${leafId.toString(2).length - 1}`,
+          `checkpoints, path length ${leafId.toString(2).length - 1}, gas used ${receipt.gasUsed}`,
       );
     };
 
