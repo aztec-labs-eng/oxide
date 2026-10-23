@@ -7,6 +7,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import {
   AbiDecodingDataSizeTooSmallError,
   type BaseError,
+  CallExecutionError,
   ContractFunctionExecutionError,
   ContractFunctionRevertedError,
   ContractFunctionZeroDataError,
@@ -110,10 +111,11 @@ describe('L1OperationRouter', () => {
       start(router, workers[0]!);
       expect(await owners(router, workers, finalization)).toEqual([]);
     }
-    const unreachable = l1Client(undefined, undefined, new HttpRequestError({ url: 'http://l1' }));
-    const router = new L1OperationRouter(recordingLog().log, unreachable as any);
+    // viem wraps a transport failure of `readContract` in the call and contract errors.
+    const unreachable = noPortalGetter(new CallExecutionError(new HttpRequestError({ url: 'http://l1' }), {}));
+    const router = new L1OperationRouter(recordingLog().log, l1Client(undefined, undefined, unreachable) as any);
     start(router, workers[0]!);
-    await expect(router.ownershipFor(workers[0]!).owns(finalization)).rejects.toThrow(HttpRequestError);
+    await expect(router.ownershipFor(workers[0]!).owns(finalization)).rejects.toBe(unreachable);
   });
 
   it('gives another operation to the first worker whose token is the payout token', async () => {

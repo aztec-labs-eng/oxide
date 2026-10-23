@@ -1142,6 +1142,44 @@ describe('L1OperationSubmitter', () => {
     );
   });
 
+  describe('a withdrawal finalization that targets a forwarder', () => {
+    /** A contract that names the Portal in `PORTAL()`, such as a withdrawal subsidy or a fake one. */
+    const FORWARDER = EthAddress.random();
+    const COMPLETED_CALLDATA = '0xc0ffee' as Hex;
+    const FINALIZATION = { ...OPERATION, target: FORWARDER, condition: L1OperationCondition.messageInOutbox() };
+    const COMPLETION = {
+      resolveCalldata: () => Promise.resolve(COMPLETED_CALLDATA),
+    } as unknown as WithdrawalCompletion;
+
+    it('sends the completed withdrawal to the forwarder through the executor when the simulation pays', async () => {
+      await withStore(async store => {
+        const { submitter, sendTransaction } = buildSubmitter(store, { withdrawalCompletion: COMPLETION });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1 });
+        const request = sendTransaction.mock.calls[0][0];
+        expect(request.to).toBe(EXECUTOR.toString());
+        const { args } = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex });
+        expect(args.slice(0, 2)).toEqual([FORWARDER.toChecksumString(), COMPLETED_CALLDATA]);
+      }, FINALIZATION);
+    });
+
+    it('defers a forwarder that does not pay, so a fake one costs the relayer no gas', async () => {
+      await withStore(async store => {
+        const { submitter, sendTransaction } = buildSubmitter(store, {
+          withdrawalCompletion: COMPLETION,
+          quote: () => Promise.resolve({ status: 'success', result: 0n }),
+        });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, submitted: 0 });
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
+          status: 'pending',
+          lastReason: 'unprofitable',
+        });
+        expect(sendTransaction).not.toHaveBeenCalled();
+      }, FINALIZATION);
+    });
+  });
+
   it('blocks an operation with a listed target before it is priced', async () => {
     await withStore(async store => {
       const { submitter, sendTransaction, simulateBlocks } = buildSubmitter(store, { listed: [TARGET] });
