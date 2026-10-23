@@ -164,6 +164,7 @@ https://<domain>/v<major>/<environment>/
 ```
 
 - Schema 5: each deployment lists its bridges, one for each Portal. The bridge holds the Portal's fields; the deployment holds the fields its bridges share.
+- Each bridge in a newly composed deployment includes `l2TokenImmutables` from its receipt's `l2Deployment.immutables`: `portal`, `teeRegistry`, `name`, `symbol`, `decimals`, and `maxNoteAmount`. Addresses are hex strings, `decimals` is a number, and `maxNoteAmount` is a decimal string. Earlier entries can omit this field; compose and publish the deployment again to add it.
 - A bridge that stays in a later deployment is listed under each of them. Readers serve each Portal once.
 - A deployment can gain a channel or move to another channel, but never lose its channel. A bridge deployment's bridge never changes.
 - A deployment can gain features but never lose one: withdrawals and escrows name their contracts. A deployment with features lists them under `features`.

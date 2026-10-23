@@ -18,6 +18,7 @@ import {
 import { expectedL2Token, verifyCheckpointedL2Token } from '../bridge/check_checkpointed_l2_token.js';
 import { type BridgeSeed, parseSeed } from '../bridge/parse_bridge_seed.js';
 import { predictPortalAddress } from '../bridge/prepare_bridge_inputs.js';
+import { type TokenImmutables } from '../bridge/token_immutables.js';
 import { type BridgeFactoryRecord, bridgeFactoryUnit } from '../bridge_factory/bridge_factory_receipt.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { type FeatureRecord, featureUnit } from '../feature/feature_record.js';
@@ -98,6 +99,7 @@ export type BridgeFields = {
   underlying: string;
   portal: string;
   l2Token: string;
+  l2TokenImmutables: TokenImmutables;
   fpcFunder: string;
   fpcBeneficiary: string;
   fpcBeneficiarySalt: string;
@@ -497,6 +499,7 @@ function bridgeFields(records: Records, item: BridgeRecords): BridgeFields {
     underlying: seed.underlyingAddress,
     portal: bridge.portal,
     l2Token: bridge.token,
+    l2TokenImmutables: bridge.l2Deployment.immutables,
     fpcFunder: bridge.fpcFunder,
     fpcBeneficiary: bridge.claimFpc.beneficiary,
     fpcBeneficiarySalt: bridge.claimFpc.salt,

@@ -303,6 +303,7 @@ test('an app entry has the ordered public field list, with a list of bridges', (
     'underlying',
     'portal',
     'l2Token',
+    'l2TokenImmutables',
     'fpcFunder',
     'fpcBeneficiary',
     'fpcBeneficiarySalt',
