@@ -114,7 +114,7 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
     assertEq(
       uint8(sipaFactory.sipaIntentOf(sipa)), uint8(SIPABase.Intent.Deposit), "the call deployed a blessed deposit SIPA"
     );
-    assertGt(subsidy, 0, "the deploy and sweep was paid a subsidy");
+    assertGt(subsidy, 0, "the deploy and sweep was subsidized");
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - DEPOSIT_SWEEP_TIP, "the deposit bridged");
     assertEq(
       underlying.balanceOf(relayer) - relayerBefore, DEPOSIT_SWEEP_TIP + subsidy, "the relayer got fee and subsidy"
@@ -138,7 +138,7 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
 
     uint256 subsidy = _deployAndSweep(intent);
 
-    assertGt(subsidy, 0, "the sweep of a front-run SIPA was paid a subsidy");
+    assertGt(subsidy, 0, "the sweep of a front-run SIPA was subsidized");
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - DEPOSIT_SWEEP_TIP, "the deposit bridged");
     assertEq(
       underlying.balanceOf(relayer) - relayerBefore, DEPOSIT_SWEEP_TIP + subsidy, "the relayer got fee and subsidy"

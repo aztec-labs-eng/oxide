@@ -141,7 +141,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     sm.sweepForSubsidy(ISIPA(address(sipa)), address(underlying), relayer, _depositIntent("foreign"), "");
   }
 
-  function test_GivenANestedSweep_ThenItIsRefusedRatherThanPaidTwice() external {
+  function test_GivenANestedSweep_ThenItIsRefusedRatherThanSubsidizedTwice() external {
     ReentrantSIPA attacker = new ReentrantSIPA(sm, address(portal), DEPOSIT_SWEEP_TIP);
     vm.mockCall(
       address(sipaFactory),
