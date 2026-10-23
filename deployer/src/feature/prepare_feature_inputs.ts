@@ -10,11 +10,19 @@ import { bucketPattern } from '../lib/release_schema.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import { type Requires, dependency, readCurrent, s3Store } from '../lib/unit_record.js';
 import { featureBridgeRole, requireFeatureAnchor } from './feature_record.js';
-import { declaredVariables, featureSeedFile, parseFeatureSeed, requireFeatureProject } from './feature_seed.js';
+import {
+  configureVariables,
+  declaredVariables,
+  featureSeedFile,
+  parseFeatureSeed,
+  requireConfigureValues,
+  requireFeatureProject,
+} from './feature_seed.js';
 
 // prepare_feature_inputs FEATURE_ID OUT_DIR RELEASES_BUCKET: writes the feature's Etherplan variables
 // (feature.ethpvars) and the inputs of the later steps (inputs.json). The variables are the seed's own, the chain,
-// the mixer, the owner (PORTAL_OWNER), and for each bound bridge the contracts of its current revision.
+// the mixer, the owner (PORTAL_OWNER), and for each bound bridge the contracts of its current revision. The variables
+// that the project's configure.sh declares go to `configure` in inputs.json.
 export function prepareFeatureInputs(args: string[]): void {
   const [idArg, directory, bucket, ...extra] = args;
   requireValue(
@@ -30,7 +38,9 @@ export function prepareFeatureInputs(args: string[]): void {
   const { name: environment, chain } = deployEnvironment();
   const featureId = parseUnitId('feature', idArg);
   const seed = parseFeatureSeed(parseJson(readFileSync(featureSeedFile(environment, featureId)), 'feature seed'));
-  const declared = declaredVariables(requireFeatureProject(seed));
+  const projectDirectory = requireFeatureProject(seed);
+  const declared = declaredVariables(projectDirectory);
+  const configured = configureVariables(projectDirectory);
   const l2 = registryL2(chain.registryAddress, seed.rollupVersion);
   const owner = stringField(process.env.PORTAL_OWNER, 'PORTAL_OWNER', address);
   const mixer = etherplanMixer(environment, 'feature', featureId);
@@ -78,10 +88,12 @@ export function prepareFeatureInputs(args: string[]): void {
     },
     requires,
   );
-  // The deployer writes what the project declares; every seed variable must be declared.
-  const undeclared = Object.keys(seed.variables).filter(name => !declared.has(name));
+  // The deployer writes what the project declares; the project or its configure.sh must declare every seed variable.
+  const undeclared = Object.keys(seed.variables).filter(name => !declared.has(name) && !configured.has(name));
   requireValue(undeclared.length === 0, `feature project ${seed.project} declares no ${undeclared.join(', ')}`);
-  const written = [...variables.filter(([name]) => declared.has(name)), ...Object.entries(seed.variables)];
+  const all = [...variables, ...Object.entries(seed.variables)];
+  requireConfigureValues(configured, new Map(all));
+  const written = all.filter(([name]) => declared.has(name));
 
   mkdirSync(out, { recursive: true });
   const varFile = path.join(out, 'feature.ethpvars');
@@ -98,6 +110,7 @@ export function prepareFeatureInputs(args: string[]): void {
     rollup: l2.rollup,
     varFile,
     bridges,
+    configure: Object.fromEntries(all.filter(([name]) => configured.has(name))),
   };
   writeFileSync(path.join(out, 'inputs.json'), `${JSON.stringify(inputs, null, 2)}\n`, { mode: 0o600 });
   console.log(JSON.stringify(inputs, null, 2));

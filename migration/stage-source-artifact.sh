@@ -112,7 +112,7 @@ cat > "$stage/artifact.json" <<JSON
   "format": 1,
   "oxideCommit": "$commit",
   "aztecVersion": "$AZTEC_TOOLCHAIN_VERSION",
-  "protocols": [1],
+  "protocols": [1, 2],
   "platform": "$platform",
   "command": ["./bin/node", "--no-warnings", "./yarn-project/end-to-end/dest/src/migration_runner/main.js"],
   "env": {

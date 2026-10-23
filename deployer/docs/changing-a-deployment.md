@@ -31,6 +31,7 @@ unchanged     reused as it is
 | New L2 | Bridge factory, every bridge, fleet, channel, forwarding table, deployment | Name-core, operator | Approve the PCR0, a relayer for the L2 |
 | Add a channel to a bridge | Channel | Deployment | - |
 | Feature contract or variable | - | Feature, deployment | - |
+| OperationExecutor code of a migration feature | - | Feature, deployment | Move the subsidy funds, users prove again |
 | Add a feature to a deployment | Feature | Deployment | - |
 
 ## Relayer code, pin or policy
@@ -232,6 +233,9 @@ new ID:
   flt-v5: flt-v6
   ftb-v5: ftb-v6                       # a copy of the table seed; a listed row cannot move
   dep-v5: dep-v6
+new feature ID:
+  fea-mig-dai-v6                       # one migration feature seed for each old Portal
+  fea-mig-susds-v6
 new build: enclave                     # a new host release; the new TeeRegistry accepts its PCR0
 new record: [nc-v5, rop-v5]            # name-core approves the new table and deploys the new subsidies
 unchanged: [chn-v5, acc-v5, rly-dai]
@@ -239,9 +243,18 @@ refused: moving flt-v5 or dep-v5 onto bfc-v2
 ```
 
 1. Write `environments/deployments/seeds/<environment>/bridge-factories/bfc-v2.json`, a bridge seed for each row with `"bridgeFactory": "bfc-v2"`, and the seed of the new forwarding table. Merge them to `main` with the new enclave code.
-2. Run Deploy Oxide with the new tag, and the existing name-core, accounts, operator and channel. The run builds the new enclave, deploys `bfc-v2` with its PCR0, deploys the bridges one at a time, and deploys the new table with a row for each new bridge.
+2. For each old Portal, write a migration feature seed `environments/deployments/seeds/<environment>/features/fea-mig-<row>-<tag>.json` from `environments/deployments/seeds/dev/features/migration-example.json`. Bind the new bridge of the same token as `destination`, and set the old Portal, the payout token, the price feed, the subsidy config, and the code hash of the channel's executor (`operationExecutorCodeHash`). Get the hash from `executor.codeHash` in the channel record. If the channel does not exist yet, get it from the built `OperationExecutor`. The contract has no constructor and no immutables, so its code hash is the keccak256 of its built runtime code:
 
-Users get new deposit addresses, and new deposits go to the new Portals. Users move the funds they hold on L2 from the old bridges to the new ones. The old table stays approved, so a SIPA on it sweeps to the old Portals at any time. The old bridge factory, its bridges and its fleet stay live until you remove them from the manifests. Keep them for as long as users can still send funds to old deposit addresses.
+   ```sh
+   corepack yarn deploy build_l1_operation_executor_contract
+   cast keccak "$(jq -r .deployedBytecode.object dist/l1_operation_executor/artifacts/OperationExecutor.sol/OperationExecutor.json)"
+   ```
+
+   See [Features](deployment-model.md#features). Merge the seeds with the others.
+3. Run Deploy Oxide with the new tag, and the existing name-core, accounts, operator and channel. The run builds the new enclave, deploys `bfc-v2` with its PCR0, deploys the bridges one at a time, and deploys the new table with a row for each new bridge. Select the migration features with `features`, for example `migdai=fea-mig-dai-v6,migsusds=fea-mig-susds-v6`. The feature stage runs after the bridges. It deploys each migration executor, and sets the config of the subsidy that the executor created. Compose stops if the code hash of a feature is not the code hash of the channel's executor.
+4. Send payout tokens to each migration subsidy, `features.<feature ID>.contracts.migrationExecutorSubsidy` in the deployment manifest. The deployer does not fund the subsidies. The feature step prints a warning in its log and in the run summary when a subsidy holds no payout token. The owner can take the tokens back with `defund(token)`. Do not send tokens to a migration executor: it holds no tokens between calls, and it has no function that takes tokens back.
+
+Users get new deposit addresses, and new deposits go to the new Portals. Users move the funds they hold on L2 from the old bridges to the new ones: a withdrawal or a refund of an old Portal that names its migration executor deposits the funds into the new Portal. The old table stays approved, so a SIPA on it sweeps to the old Portals at any time. The old bridge factory, its bridges and its fleet stay live until you remove them from the manifests. Keep them for as long as users can still send funds to old deposit addresses.
 
 A rebuild that does not change the enclave code keeps the same PCR0. A fleet runs such a host release without a new bridge factory.
 
@@ -303,22 +316,53 @@ new record: [feature, deployment]
 unchanged: everything else
 ```
 
-Rerun Deploy Oxide with the same tag and the same `features`. The feature deploys the changed contracts and keeps the others. Another Etherplan project, another L2 or another bridge for a role needs a new feature ID.
+Rerun Deploy Oxide with the same tag and the same `features`, or use the route in [Add a feature to a deployment](#add-a-feature-to-a-deployment) that does not rebuild the other units. The feature deploys the changed contracts and keeps the others. A variable that only the project's `configure.sh` reads, such as the migration subsidy config, changes no contract: the script sends the new values. Another Etherplan project, another L2 or another bridge for a role needs a new feature ID.
 
-## Add a feature to a deployment
+## OperationExecutor code of a migration feature
 
-Write the feature seed, then rerun with the same tag and the feature:
+A migration subsidy pays only the OperationExecutor code hash that it got at deployment, and it cannot accept another hash. New OperationExecutor code gives the channel's executor a new code hash. Compose then stops, because the hash of the migration feature is not the hash of the channel's executor.
 
 ```yaml
-features: sky                              # fea-sky-<tag>; or sky=fea-sky-v4 to name the ID
+new record: [fea-mig-dai-v6, fea-mig-susds-v6, deployment]   # a new executor and subsidy under the same feature ID
+unchanged: everything else
 ```
+
+1. In each migration feature seed, set `operationExecutorCodeHash` to the new hash: `executor.codeHash` in the new channel record, or the keccak256 of the built runtime code of `OperationExecutor` (see [Enclave code, Portal code or token code](#enclave-code-portal-code-or-token-code)). Merge the seeds.
+2. Deploy each migration feature again, with Deploy Oxide or with the route in [Add a feature to a deployment](#add-a-feature-to-a-deployment). The hash is a constructor input, so the deploy makes a new `MigrationExecutor` and a new `MigrationSubsidy` at new addresses. The deployment entry and the manifest point at the new executor.
+3. Move the funds of each old subsidy: the owner calls `defund(token)` on the old subsidy, then transfers the tokens to the new subsidy, `features.<feature ID>.contracts.migrationExecutorSubsidy` in the new manifest.
+
+A withdrawal or a refund that names the old executor still deposits into the new Portal, but the old subsidy does not pay the relayer for it. Users whose proofs name the old executor prove again with the new executor.
+
+## Add a feature to a deployment
 
 ```yaml
 new record: [deployment]
 new ID: [feature]
 ```
 
-The feature must bind only bridges of the deployment.
+The feature must bind only bridges of the deployment. Write the feature seed and merge it to `main`. Then use one of these two routes.
+
+### Deploy only the feature
+
+This route deploys the feature and composes a new entry from the units that the deployment has now. It does not rebuild the enclave, the images or the bridges. Use it on a live deployment, for example when the enclave code on `main` changed after the deployment: a Deploy Oxide run then stops, because its enclave build has another PCR0 than the bridge factory.
+
+1. Run **Deploy feature contracts** (`feature-deploy.yml`) with `environment` and `feature_id`, for example `fea-mig-dai-v6`. Do this once for each feature. The run prints the feature reference in its summary.
+
+   ```sh
+   gh workflow run feature-deploy.yml --ref main -f environment=<environment> -f feature_id=fea-mig-dai-v6
+   ```
+
+2. Run **Compose deployment entry** (`deployment-compose.yml`) with `mode=plan`, the same `environment`, `deployment_id` and `deployment_type`, and the references of the units that the current entry `requires`: `bridge_reference` or `bridge_references`, `fleet_reference`, `channel_reference`, and for an app `accounts_reference`, `name_core_reference`, `forwarding_table_reference` and `operator_reference`. Set `feature_references` to a JSON object of feature ID to feature reference. Include the features that the entry lists now, because a deployment cannot drop a feature.
+3. Read the entry in the run summary. The run artifact `deployment-compose-plan-<run ID>` has the plan digest `entry-plan.sha256` and, for an app, `smoke.json`. Then run the same workflow again with `mode=publish`, the same inputs, `expected_plan_sha256` set to the plan digest, and `smoke_evidence` set to the content of `smoke.json` when the plan gives it.
+4. Run **Publish deployment manifest** (`deployment-manifest-publish.yml`) with `environment`, `deployment_id`, `major_version` and `version_bump`.
+
+### Rerun Deploy Oxide
+
+Rerun Deploy Oxide with the same tag and the feature. This route also deploys the other units again and reuses the units that did not change.
+
+```yaml
+features: sky                              # fea-sky-<tag>; or sky=fea-sky-v4 to name the ID
+```
 
 ## Next
 

@@ -29,6 +29,10 @@ export {
   ProverSubsidyBytecode,
   PlainWithdrawalExecutorAbi,
   PlainWithdrawalExecutorBytecode,
+  MigrationExecutorAbi,
+  MigrationExecutorBytecode,
+  MigrationSubsidyAbi,
+  MigrationSubsidyBytecode,
   OxidePortalAbi,
   OxidePortalBytecode,
   PortalFactoryAbi,
@@ -49,6 +53,8 @@ export {
   deployDepositSubsidy,
   deployProverSubsidy,
   deployPlainWithdrawalExecutor,
+  type DeployMigrationExecutorArgs,
+  deployMigrationExecutor,
   deployPortalFactory,
 } from './deploy/index.js';
 export { OxidePortalEventsAbi } from './events.js';
@@ -280,6 +286,7 @@ export {
   escrowETHRecoveryDigest,
   findEscrowExecutionTx,
 } from './escrow.js';
+export * from './migration.js';
 export * from './swap_on_withdraw.js';
 export * from './cctp_bridge_on_withdraw.js';
 export * from './across_bridge_on_withdraw.js';

@@ -21,12 +21,13 @@ export class MigrationStepError extends Error {
   }
 }
 
-const logger = getLogger();
+/** The logger of the migration tests. */
+export const migrationLogger = getLogger();
 
 /** Runs one named step. A failure names the source, the scenario and the step. */
 export async function step<T>(context: MigrationContext, name: string, fn: () => Promise<T>): Promise<T> {
   const where = context.scenario ? `${context.source}/${context.scenario}` : context.source;
-  logger.info(`[migration ${where}] ${name}`);
+  migrationLogger.info(`[migration ${where}] ${name}`);
   try {
     return await fn();
   } catch (err) {

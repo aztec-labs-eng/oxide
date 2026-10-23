@@ -56,17 +56,36 @@ For each role, the deploy writes the variables `<role>Portal`, `<role>PortalCode
 
 A constructor that creates a contract cannot be proved by receipt-block replay. For each contract with `creation_proof_mode = "pinned_runtime"`, the deploy computes the runtime hashes on a fork of the L1 before it signs, and passes them as `<contract>CodeHash` and `<contract><Getter>CodeHash`. A getter in capitals, such as `SUBSIDY`, becomes `Subsidy`.
 
-A feature binds each bridge by identity: any revision of the bridge serves. A deployment lists a feature only when every bridge it binds is a bridge of the deployment. The entry lists the feature's project, its bridges by role and its contract addresses:
+Etherplan can call only a contract of its project. A project can have a `configure.sh` for a call to a contract that another contract created. The deploy runs it after apply and before the record, with the owner key. Each variable that the script reads is on a line `# variable "<name>"` of the script, or `# variable "<name>" uint128` for a decimal string that fits uint128. The seed must set these variables, and the deploy gives them to the script, not to Etherplan. The deploy checks each value and its type before apply, so a bad seed stops before a transaction. The script must change nothing when the chain already has the values.
+
+The **migration** feature (`etherplan/features/migration/`) moves funds from an old Portal, for example a Portal of the previous rollup version, to a new bridge of the same underlying token. It binds the new bridge as role `destination`, and its seed sets the old Portal as `sourcePortal`. It deploys one `MigrationExecutor`. A withdrawal or a refund of the old Portal that names the executor deposits the funds into the new Portal. The executor's constructor creates a `MigrationSubsidy`, which pays relayers in `payoutToken`, such as DAI. The subsidy pays only callers that run the code `operationExecutorCodeHash`, which must be the code hash of the channel's executor. The subsidy keeps this one hash for its full life, so new OperationExecutor code needs a new migration executor (see [Changing a deployment](changing-a-deployment.md#operationexecutor-code-of-a-migration-feature)). Get the hash from `executor.codeHash` in the channel record. Before the channel exists, get it from the built `OperationExecutor`: the contract has no constructor and no immutables, so its code hash is the keccak256 of its built runtime code. The subsidy pays only after the old Portal is frozen. Its `configure.sh` sets the subsidy config from the seed variables `targetRelayerProfit`, `maxSubsidyPerOperation` and `minMigratedAmount`. In production, set `targetRelayerProfit` to 0.1 DAI (`100000000000000000`), the same value as the bridge seeds, and `minMigratedAmount` to approximately 1 token. The relayer never submits an operation with a zero profit. See the [migration subsidy README](../../l1-contracts/src/periphery/migration/README.md). The deployer does not fund the subsidy: `configure.sh` prints a warning when the subsidy holds no payout token. One migration feature serves one old Portal, so two old Portals need two feature seeds.
+
+A feature binds each bridge by identity: any revision of the bridge serves. A deployment lists a feature only when every bridge it binds is a bridge of the deployment. When the deployment has a channel, a feature variable `operationExecutorCodeHash` must be the code hash of the channel's executor. The entry lists the feature's project, its bridges by role, its contract addresses, the addresses of the contracts that their constructors created (`<contract><Getter>`), and all the variables of its seed:
 
 ```jsonc
 "features": {
   "fea-sky-v5": {
     "project": "sky",
     "bridges": { "sUsds": "brg-susds-v5" },
-    "contracts": { "skyWithdrawalExecutor": "0x…", "skyEscrowFactory": "0x…" }
+    "contracts": { "skyWithdrawalExecutor": "0x…", "skyWithdrawalExecutorSubsidy": "0x…", "skyEscrowFactory": "0x…", "skyEscrowFactoryImplementation": "0x…" },
+    "variables": { "skyDaiAddress": "0x…", "skyDaiCodeHash": "0x…", "…": "…" }  // every variable of the seed
+  },
+  "fea-mig-dai-v6": {
+    "project": "migration",
+    "bridges": { "destination": "brg-dai-v6" },
+    "contracts": { "migrationExecutor": "0x…", "migrationExecutorSubsidy": "0x…" },
+    "variables": {
+      "sourcePortal": "0x…", "sourcePortalCodeHash": "0x…",
+      "payoutToken": "0x…", "payoutTokenCodeHash": "0x…",
+      "priceFeed": "0x…", "priceFeedCodeHash": "0x…",
+      "operationExecutorCodeHash": "0x…",
+      "targetRelayerProfit": "100000000000000000", "maxSubsidyPerOperation": "…", "minMigratedAmount": "1000000000000000000"
+    }
   }
 }
 ```
+
+A client finds the migration executor of an old Portal in the feature with `"project": "migration"` and `variables.sourcePortal` equal to that Portal.
 
 An experiment's feature project is one of the experiment's folders (see `AGENTS.md`).
 

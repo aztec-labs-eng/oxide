@@ -18,7 +18,7 @@
       "id": "current-code",
       "kind": "inter-rollup",
       "fromCheckout": true,
-      "portals": ["dai"]
+      "portals": ["dai", "susds"]
     }
   ]
 }

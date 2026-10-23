@@ -36,11 +36,9 @@ export function featureProjectDirectory(project: string): string {
   return path.join(root, 'etherplan/features', project);
 }
 
-// The Etherplan pin variables of a contract that the feature project deploys with a pinned runtime: `<id>CodeHash`
-// for the contract, and `<id><Getter>CodeHash` for each contract that its constructor creates. A getter in capitals,
-// such as SUBSIDY, becomes Subsidy.
-export function pinVariable(contract: string, getter?: string): string {
-  if (getter === undefined) return `${contract}CodeHash`;
+// The name of a contract that the constructor of `contract` created, after its getter: `<id><Getter>`. A getter in
+// capitals, such as SUBSIDY, becomes Subsidy.
+export function createdContractName(contract: string, getter: string): string {
   const name = /^[A-Z0-9_]+$/.test(getter)
     ? getter
         .toLowerCase()
@@ -48,7 +46,13 @@ export function pinVariable(contract: string, getter?: string): string {
         .map(part => part.charAt(0).toUpperCase() + part.slice(1))
         .join('')
     : getter.charAt(0).toUpperCase() + getter.slice(1);
-  return `${contract}${name}CodeHash`;
+  return `${contract}${name}`;
+}
+
+// The Etherplan pin variables of a contract that the feature project deploys with a pinned runtime: `<id>CodeHash`
+// for the contract, and `<id><Getter>CodeHash` for each contract that its constructor creates.
+export function pinVariable(contract: string, getter?: string): string {
+  return `${getter === undefined ? contract : createdContractName(contract, getter)}CodeHash`;
 }
 
 export function parseFeatureSeed(value: unknown): FeatureSeed {
@@ -120,6 +124,40 @@ export function declaredVariables(directory: string): Set<string> {
     }
   }
   return names;
+}
+
+// The variables that the project's configure.sh reads, each declared on a line `# variable "<name>"`, or
+// `# variable "<name>" uint128` for a decimal string that fits uint128. deploy_feature runs that script after apply,
+// for what Etherplan cannot do, such as a call to a contract that another contract created. A project without the
+// script declares none.
+export type ConfigureType = 'uint128' | undefined;
+export function configureVariables(directory: string): Map<string, ConfigureType> {
+  const file = path.join(directory, 'configure.sh');
+  if (!existsSync(file)) return new Map();
+  return new Map(
+    [...readFileSync(file, 'utf8').matchAll(/^# variable "([^"]+)"(?: (uint128))?$/gm)].map(match => [
+      match[1]!,
+      match[2] as ConfigureType,
+    ]),
+  );
+}
+
+// Fails unless `values` sets every configure variable, with a value of its type. prepare_feature_inputs checks this
+// before anything deploys, so a bad seed stops before apply and not in configure.sh.
+export function requireConfigureValues(
+  configured: Map<string, ConfigureType>,
+  values: Map<string, string | number | boolean>,
+): void {
+  for (const [name, type] of configured) {
+    const value = values.get(name);
+    requireValue(value !== undefined, `the feature seed sets no ${name}, which configure.sh reads`);
+    if (type === 'uint128') {
+      requireValue(
+        typeof value === 'string' && /^(0|[1-9][0-9]*)$/.test(value) && BigInt(value) < 2n ** 128n,
+        `feature variable ${name} must be a decimal string that fits uint128`,
+      );
+    }
+  }
 }
 
 // Fails unless the seed's project is a feature project in this checkout.

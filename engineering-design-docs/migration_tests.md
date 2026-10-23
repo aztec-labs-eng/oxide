@@ -91,7 +91,7 @@ flowchart TB
         D2 ~~~ D5
         D3 ~~~ D6
     end
-    L1["Shared L1<br/>Aztec Registry, shared by both versions<br/>v5 rollup, canonical until the switch · v6 rollup, canonical after it<br/>v5 and v6 portals · underlying tokens: DAI, sUSDS<br/>relayer's L1 executor · SIPA factory"]
+    L1["Shared L1<br/>Aztec Registry, shared by both versions<br/>v5 rollup, canonical until the switch · v6 rollup, canonical after it<br/>v5 and v6 portals · underlying tokens: DAI, sUSDS<br/>relayer's L1 executor · SIPA factory<br/>migration executor and subsidy"]
     SRC <-->|"migration protocol"| DST
     SRC -->|"deploys v5, seeds funds,<br/>freezes as a non-owner"| L1
     DST -->|"deploys v6, switches the Registry,<br/>relays recoveries, claims, spends"| L1
@@ -108,7 +108,7 @@ flowchart TB
 | Source list | The supported sources. Each entry pins a commit and the digest of its artifact. The current-code source runs from the checkout under test, so it has no pin. |
 | Protocol library | The versioned protocol, runner client and server, artifact checks, source-list schema and scenario catalog. It has no Oxide dependencies, so every branch carries the same copy. |
 | Source runner | One release's source-side behavior. It reuses that release's e2e fixtures, clients and snapshot service. |
-| Test harness | Starts the runner, switches the Registry, deploys the destination portals, and names the step in each error. |
+| Test harness | Starts the runner, switches the Registry, deploys the destination portals and, before the freeze, the migration executors. Names the step in each error. |
 | Test suite | Runs every required scenario for each source and checks the end state. |
 | Artifact build | Builds an artifact from a clean checkout of a commit. |
 | CI workflows | Publish an artifact for each release tag and each test tag. Run the tests on pull requests. |
@@ -181,7 +181,7 @@ sequenceDiagram
     D->>S: 1 hello: protocol version, commit,<br/>Aztec version, what it can recover
     D->>S: 2 start and seed: the scenarios
     S->>L: deploy the v5 rollup and portals,<br/>put user funds in each state
-    D->>L: 3 add the v6 rollup to the shared Registry and make it canonical
+    D->>L: 3 add the v6 rollup to the shared Registry and make it canonical,<br/>deploy the v6 portals and the migration executors
     D->>S: 4 freeze
     S->>L: a non-owner freezes<br/>each v5 portal
     D->>S: 5 capture
@@ -194,15 +194,15 @@ sequenceDiagram
     Note over D,S: 10 check exact amounts, the empty source portals,<br/>and that every required scenario completed
 ```
 
-1. The test starts the L1 and the destination rollup. It starts the source runner from the pinned artifact. `hello` must report the pinned commit, the Aztec version, a protocol version that the test speaks, and every recovery that the source must run.
+1. The test starts the L1 and the destination rollup. It starts the source runner from the pinned artifact. The test sends every request in the protocol version of the source entry (section 7). `hello` must report the pinned commit, the Aztec version, and every recovery that the source must run.
 2. The runner deploys its rollup and portals on the shared L1 and seeds each required user position.
-3. A non-owner freeze must fail while the source rollup is canonical. The test then adds the destination rollup to the shared Registry and makes it canonical. Aztec adds each new rollup version to this Registry, so both portals bind it. In prod, a governance vote makes the switch. In the tests, the Registry owner makes it.
+3. A non-owner freeze must fail while the source rollup is canonical. The test then adds the destination rollup to the shared Registry and makes it canonical. Aztec adds each new rollup version to this Registry, so both portals bind it. In prod, a governance vote makes the switch. In the tests, the Registry owner makes it. The test deploys the destination portals and the relayer's `OperationExecutor`. For each source portal that has a direct scenario, it deploys a `MigrationExecutor` to the destination portal of the same underlying. The test owns its migration subsidy, sets its config and funds it. Every migration subsidy pays in the first portal's underlying, as the production sUSDS subsidy pays in DAI. The destination does this before the freeze, so users can migrate directly from the freeze on.
 4. The runner freezes each source portal from a fresh account.
 5. While its node runs, the runner finds each user's frozen notes with its own PXE. On the current code, it also recovers each owner's withdrawals. It then sets up the read path that the run tests (section 8). Every later read of the source chain goes through that path.
 6. The test checks on L1 that both portals bind the shared Registry, each source portal is frozen, and its freeze archive matches the frozen chain that recovery reads.
-7. For each scenario, the destination wallet derives the user's destination SIPA. The runner builds the recovery calldata with real refund proofs. A refund pays the SIPA. A withdrawal pays the L1 address that its initiation committed to.
-8. The user broadcasts the calldata as an L1 operation on the destination. For a withdrawal, a third party broadcasts it. The destination relayer runs it with its production policy.
-9. For a withdrawal, the user moves the funds to the SIPA. The user broadcasts the SIPA sweep as an L1 operation on the destination. The destination relayer runs the sweep into the destination portal. The user claims on the destination and spends a settled note.
+7. For each scenario, the destination wallet derives the user's destination SIPA. The runner builds the recovery calldata with real refund proofs. A refund pays the SIPA. A withdrawal pays the L1 address that its initiation committed to. For a direct scenario, the destination wallet derives only a recipient commitment. The test gives the runner an `executorCall`: the `MigrationExecutor` and a user payload that deposits under that commitment. The runner builds the refund with them and reports them back, and the test checks them.
+8. The user broadcasts the calldata as an L1 operation on the destination. For a withdrawal, a third party broadcasts it. For a direct scenario, the operation targets the migration subsidy, which forwards the calldata to the source portal. The destination relayer runs it with its production policy.
+9. For a withdrawal, the user moves the funds to the SIPA. The user broadcasts the SIPA sweep as an L1 operation on the destination. The destination relayer runs the sweep into the destination portal. A direct scenario has no SIPA: the migration executor deposited into the destination portal in step 8. The user claims on the destination and spends a settled note.
 10. The test checks the exact amounts, the empty source portals, and that every required scenario completed.
 
 ```mermaid
@@ -251,8 +251,17 @@ flowchart LR
 | Deposit in the frozen state, not claimed | Frozen-deposit refund | Same |
 | Deposit after the frozen state | Unprocessed-deposit refund | Same |
 | Plain withdrawal initiated before the freeze, not finalized | A third party finalizes it to the recipient that the initiation committed to. The user moves the funds on to the destination. | The destination relayer, then the user |
+| Any refund above | Direct migration. The refund names `MigrationExecutor`, which deposits the amount minus the relayer tip into the destination portal under the user's recipient commitment. One L1 transaction, and no deposit address. | The user broadcasts. The destination relayer runs it through the migration subsidy. |
 
-Every refund pays the destination SIPA the amount minus the relayer tip. The test checks this with the L1 transfer events, not with the runner's report. The SIPA sweep makes one deposit into the destination portal. The test checks the credited amount after the sweep fee.
+A direct migration does not use a SIPA. The migration subsidy pays the relayer, and the direct scenarios send a tip of 0. The path through a SIPA stays for a withdrawal in flight that committed to another executor, because the commitment of a withdrawal cannot change after its initiation.
+
+For a direct scenario, the test checks these on L1: the source portal spent the refund, so a replay reverts. The migration executor deposited the full amount into the destination portal of the asset, with no tip and no sweep fee. The subsidy paid the relayer's `OperationExecutor` in its payout token, and its balance decreased by the same amount. The payout token can be another token than the asset: the sUSDS row pays in DAI. The test gets the gas that the subsidy priced back from each payment, and compares it with the gas of the L1 receipt. The priced gas must be at most 2,000 gas below the receipt gas, the same tolerance as the forge calibration of the subsidy, and at most 5,000 gas above it.
+
+The test logs the receipt gas and the priced gas of each payment on a `migration-gas-offset` line. This line alone does not give the harness-to-chain offset that the ceiling tests of the subsidy use. The offset is the receipt gas minus the forge harness gas of the same flow and the refund verification gas. For a frozen-deposit refund that opens an Inbox bucket, `MigrationSubsidy.relayedExit.t.sol` logs these as `frozen deposit refund, new inbox bucket, tx gas` and `frozen deposit refund verification gas`. To see them, run `aztec-forge test --match-path test/periphery/migration/MigrationSubsidy.relayedExit.t.sol -vv` in `l1-contracts`.
+
+The tests run the direct path only on refunds. A withdrawal in flight committed to the plain withdrawal executor at its initiation.
+
+Every refund through a SIPA pays the destination SIPA the amount minus the relayer tip. The test checks this with the L1 transfer events, not with the runner's report. The SIPA sweep makes one deposit into the destination portal. The test checks the credited amount after the sweep fee.
 
 ## 6. Worked examples
 
@@ -322,7 +331,13 @@ Carol has a registered name. She migrates like Alice, but into a metadata SIPA, 
 - A host outside this repo, such as a wallet's tests, can supply its own user, underlying token and TEE signer public keys. The runner holds no keys for that user, so the host's wallet finds and recovers the funds.
 - Saved example messages for each protocol version are decoded on every branch. A published version must stay compatible with them.
 - The test keeps every protocol version that a listed source speaks. A new version is a new schema table, not an edit of the old one.
+- The source entry sets the protocol version: the pinned version, or the newest version for the current-code source. The test sends every request in this version, and the runner answers each request in the version of the request. A runner that does not speak the version fails the first request. The test does not send a parameter that the version does not have, so a direct scenario cannot run on a protocol 1 runner.
 - The test reads a source portal only through public getters that every release keeps.
+
+| Protocol | Adds |
+|---|---|
+| 1 | The methods `hello`, `start`, `seed`, `freeze`, `capture`, `detectWithdrawals`, `buildRecovery` and `shutdown`. A refund always pays through the plain withdrawal executor. |
+| 2 | The optional `executorCall` parameter of `buildRecovery`: an executor and its user payload, in place of `recipient` and `relayerTip`. The relayer payload stays the runner's, and names `tipRecipient`. The result also reports the `executor` and the `userPayload` that the proofs commit to. It reports `recipient` and `relayerTip` only on the plain path. |
 
 ## 8. Read paths after the freeze
 
@@ -405,7 +420,14 @@ To add the current release as a source of the next one, publish its artifact fro
 
 The test code defines the scenarios that each source must run: a table of recoveries for each migration kind, applied to each portal in the source entry. The list never comes from what a runner reports. A checklist records each completed scenario, and the run fails if one is missing.
 
-A row of the scenario catalog applies to every source of its migration kind. A pinned artifact cannot gain a new recovery kind. A new kind therefore needs runner support in the current code, a new protocol version, and a way to require it only from sources that support it. The catalog has no such filter yet.
+A row of the scenario catalog applies to every source of its migration kind whose protocol can build it. A pinned artifact cannot gain a new recovery kind or a new protocol version. A new kind therefore needs runner support in the current code and a new protocol version. Each row names how the funds reach the destination, and each path has a lowest protocol version. The protocol of a source comes from its source entry, so the list still does not come from what a runner reports.
+
+| Path | Lowest protocol | Rows |
+|---|---|---|
+| Through a SIPA | 1 | Every row except the direct rows |
+| Direct, through the `MigrationExecutor` | 2 | `frozen-notes-direct` (1,000 tokens, one note) on the first portal only, and `frozen-deposit-direct` (800 tokens) on each portal, with a tip of 0. Every migration subsidy pays in the first portal's underlying. On the second portal, `susds-frozen-deposit-direct` migrates sUSDS while its subsidy pays in DAI, as in production. |
+
+The pinned `oxide-v1-aztec-v5` source speaks protocol 1, so it runs only the SIPA rows. Its runner always builds a refund through the plain withdrawal executor, and its artifact cannot change. The direct rows apply to it only after a new artifact replaces its pin. That artifact must come from a commit on the v5 line: Aztec 5.2.0, with the same portal and circuits as the production v5 deployment. The commit must also have the protocol 2 runner support backported. An artifact of a current release is a v6 source, so it does not test the v5 to v6 migration. The current-code source, with the DAI and sUSDS portals, runs every row.
 
 ## 11. The CI check
 
@@ -418,6 +440,7 @@ A developer can run the same tests locally with one script.
 - L2 transaction proofs and epoch proofs are synthetic. Refund proofs are real and checked by the deployed verifiers.
 - A test key stands in for enclave hardware. The signing code, request format and signing domain are the source's own.
 - The tests replace the governance vote with a switch by the Registry owner.
+- The direct migration path runs only from sources that speak protocol 2. Today this is only the current-code source.
 - The tests finalize only plain withdrawals that were in flight at the freeze. Any caller can finalize a Sky-executor withdrawal or run an escrow's second step, but only with data that the user keeps. A Sky escrow cannot run its second step after the freeze, because it deposits into the frozen portal. Only its recovery account can then recover the funds.
 - A balance below the migration fees stays in the source. The tests do not cover an externally funded refund of it.
 - Intra-rollup sources, on the destination's own rollup, are not covered. Adding one needs a protocol version with an attach mode and a live withdrawal through the source enclave interface.
