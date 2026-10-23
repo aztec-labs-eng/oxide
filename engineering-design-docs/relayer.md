@@ -73,7 +73,7 @@ On a match, the relayer drops the operation.
 
 ## Payout and profit
 
-All amounts are in `payoutToken`, converted from ETH with the Chainlink ETH/USD price.
+All amounts are in `payoutToken`, converted from ETH with the Chainlink ETH/USD price and the USD value of `payoutToken`. The relayer reads no market price for a token: a USD token is worth one USD, and an ERC-4626 share of a USD token, for example sUSDS, is worth the assets that the vault converts it to.
 
 The `OperationExecutor` sends the full payout of an operation to the relayer. It reverts when:
 - `payout < max(minPayout, gasToCover × tx.gasprice)`
@@ -94,7 +94,7 @@ This section uses these terms:
 2. Estimate the gas of `execute` with `minPayout = payout`. Add calldata padding for the two nonzero arguments in the sent transaction. The result is the gas limit.
 3. Simulate `execute` again with `minPayout = payout`. Add the same calldata padding to the gas that it uses after refunds. The result is `gasToCover`.
 4. If `payout < gasToCover × (baseFee + priorityFee)`, defer the operation and evaluate it again later.
-5. Send `execute` with the gas limit from step 2, `minPayout = 0`, `gasToCover` from step 3, and `tokenWeiPerEth` from the Chainlink ETH/USD price. Each transaction contains one operation, because a subsidy pays only a [relayer transaction](./subsidy.md#relayer-transaction).
+5. Send `execute` with the gas limit from step 2, `minPayout = 0`, `gasToCover` from step 3, and `tokenWeiPerEth` from the Chainlink ETH/USD price and the USD value of `payoutToken`. Each transaction contains one operation, because a subsidy pays only a [relayer transaction](./subsidy.md#relayer-transaction).
 
 #### Why step 1 uses zeroes
 

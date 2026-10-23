@@ -3,11 +3,11 @@ import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { MockV3AggregatorAbi, MockV3AggregatorBytecode } from '@oxide/l1-contracts';
-import { priceFeedForChainId } from '@oxide/oxide-relayer/price_oracle/chainlink_price_oracle.js';
+import { priceFeedForChainId } from '@oxide/oxide-client/eth_usd_price_feed.js';
 
 import { type Address, type Hex, numberToHex } from 'viem';
 
-/** What {@link ChainlinkPriceOracle} assumes every ETH/USD feed answers with; the stub must match. */
+/** What the relayer assumes every ETH/USD feed answers with; the stub must match. */
 export const FEED_DECIMALS = 8;
 
 /** The feed answer for a price of `ethUsd` whole dollars per ETH, scaled by `10**FEED_DECIMALS`. */

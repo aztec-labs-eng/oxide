@@ -10,7 +10,7 @@ import type { SanctionsList } from '@oxide/watcher-lib/sanctions';
 import type { PublicClient } from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
-import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
+import type { PriceOracle } from '../price_oracle/price_oracle.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { StateStore } from '../state/types.js';
 import { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';
@@ -48,7 +48,7 @@ export interface L1OperationRelayerConfig {
   /** When set, addresses the Predicate policy declines also block the operation. */
   predicate?: PredicateScreenerConfig;
   withdrawalCompletion: WithdrawalCompletion;
-  priceOracle: ChainlinkPriceOracle;
+  priceOracle: PriceOracle;
   telemetry?: RelayerTelemetry;
   pollIntervalMs?: number;
   logger?: Logger;

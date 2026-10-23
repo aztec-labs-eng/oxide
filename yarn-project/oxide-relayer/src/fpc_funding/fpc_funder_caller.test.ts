@@ -13,7 +13,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { type Hex, type PublicClient, decodeFunctionData } from 'viem';
 
 import { LogRecorder } from '../log_recorder.js';
-import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
+import { fixedPriceOracle } from '../price_oracle/fixed_price_oracle.js';
 import { FpcFunderCaller, type FpcFunderCallerConfig } from './fpc_funder_caller.js';
 
 const SENDER = EthAddress.random();
@@ -23,9 +23,7 @@ const TOKEN = EthAddress.random();
 
 const BOUNTY = 10n ** 18n;
 
-const identityOracle = {
-  weiToUSD: (wei: bigint) => Promise.resolve(wei),
-} as unknown as ChainlinkPriceOracle;
+const identityOracle = fixedPriceOracle();
 
 /** A revert shaped the way viem exposes a decoded custom error: the args sit on `cause.data`. */
 function belowMinimumRevert(balance: bigint, minimum: bigint): Error {
