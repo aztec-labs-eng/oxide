@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Rehearses the migration feature on Anvil against mock Portals, as deploy_feature runs it without the catalog: the
-# pins, the plan and its check, apply, the repeat plan, and configure.sh. Then a withdrawal of the old Portal that
-# names the executor deposits into the new Portal, a second configure.sh changes nothing, and a new config is set.
+# pins, the plan and its check, apply, the repeat plan, and subsidy configuration. Then a withdrawal of the old Portal
+# that names the executor deposits into the new Portal, a second configuration changes nothing, and a new config is set.
 # It needs Foundry, the built deployer (corepack yarn deploy:build) and the MigrationExecutor artifacts in
 # dist/l1_contracts. It uses the local Etherplan workspace "rehearsal".
 set -euo pipefail
@@ -9,6 +9,7 @@ S=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$S/../../.." && pwd)
 W=rehearsal
 P=etherplan/features/migration
+CONFIGURE=deployer/bash/feature/configure_migration_subsidy.sh
 cd "$ROOT"
 rm -rf "$P/.etherplan/$W"
 OUT=$ROOT/dist/feature-rehearsal
@@ -80,10 +81,10 @@ jq -c '[.resources[] | select(.action != "reuse") | "\(.action) \(.id)"]' "$plan
 cli run_etherplan apply $P $W "${vars[@]}" > /dev/null
 cli run_etherplan plan $P $W "${vars[@]}" > /dev/null
 jq -e 'all(.resources[]; .action == "reuse")' "$plan" > /dev/null && echo 'ok: the repeat plan reuses every resource'
-bash $P/configure.sh "$OUT/inputs.json" "$OUT/pins.json" "$OUT" | tee "$OUT/configure.log"
+bash "$CONFIGURE" "$OUT/inputs.json" "$OUT/pins.json" "$OUT" | tee "$OUT/configure.log"
 grep -q 'WARNING: the migration subsidy .* holds no payout token' "$OUT/configure.log" ||
   { echo 'FAIL: no warning for an unfunded subsidy'; exit 1; }
-echo 'ok: configure.sh warns that the subsidy holds no payout token'
+echo 'ok: subsidy configuration warns that the subsidy holds no payout token'
 
 executor=$(jq -er .migrationExecutor.address "$OUT/pins.json")
 subsidy=$(jq -er '.migrationExecutor.created[0].address' "$OUT/pins.json")
@@ -107,7 +108,7 @@ check "$(call "$subsidy" 'OPERATION_EXECUTOR_CODEHASH()(bytes32)')" "$executorCo
 check "$(config_of "$subsidy")" 100,2000,30 'subsidy config'
 
 say 'a second configure changes nothing'
-bash $P/configure.sh "$OUT/inputs.json" "$OUT/pins.json" "$OUT" | grep -q 'has the config already' && echo 'ok: no transaction'
+bash "$CONFIGURE" "$OUT/inputs.json" "$OUT/pins.json" "$OUT" | grep -q 'has the config already' && echo 'ok: no transaction'
 
 say 'a withdrawal of the old Portal that names the executor deposits into the new Portal'
 commitment=0x$(printf '1%.0s' {1..64})
@@ -119,13 +120,13 @@ check "$(call "$dai" 'balanceOf(address)(uint256)' "$executor")" 0 'executor hol
 
 say 'a new config in the seed'
 inputs 200 4000 60
-bash $P/configure.sh "$OUT/inputs.json" "$OUT/pins.json" "$OUT"
+bash "$CONFIGURE" "$OUT/inputs.json" "$OUT/pins.json" "$OUT"
 check "$(config_of "$subsidy")" 200,4000,60 'new subsidy config'
 
 say 'a config that does not fit uint128 is refused'
 inputs 100 340282366920938463463374607431768211456 30
-if bash $P/configure.sh "$OUT/inputs.json" "$OUT/pins.json" "$OUT" 2> "$OUT/range.err"; then
-  echo 'FAIL: configure.sh accepted a config above uint128'
+if bash "$CONFIGURE" "$OUT/inputs.json" "$OUT/pins.json" "$OUT" 2> "$OUT/range.err"; then
+  echo 'FAIL: subsidy configuration accepted a config above uint128'
   exit 1
 fi
 grep -q 'fits uint128' "$OUT/range.err" && echo 'ok: refused'

@@ -1,6 +1,6 @@
 # Migration feature: the MigrationExecutor that takes the withdrawals and refunds of an old Portal (source) and
 # deposits them into the bound bridge's Portal (destination), with the MigrationSubsidy that its constructor creates.
-# One feature serves one old Portal. configure.sh sets the subsidy config after apply.
+# One feature serves one old Portal. The deployer sets the subsidy config after apply.
 
 chain_id = var.chainId
 mixer = var.mixer
@@ -34,7 +34,7 @@ resource "external" "priceFeed" {
 }
 
 # Its constructor creates the MigrationSubsidy with its first CREATE. The pinned subsidy runtime fixes the subsidy's
-# immutables; configure.sh checks its owner.
+# immutables; the deployer checks its owner.
 
 resource "contract" "migrationExecutor" {
   artifact = "../../../dist/l1_contracts/artifacts/MigrationExecutor.sol/MigrationExecutor.json"

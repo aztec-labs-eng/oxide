@@ -316,7 +316,7 @@ new record: [feature, deployment]
 unchanged: everything else
 ```
 
-Rerun Deploy Oxide with the same tag and the same `features`, or use the route in [Add a feature to a deployment](#add-a-feature-to-a-deployment) that does not rebuild the other units. The feature deploys the changed contracts and keeps the others. A variable that only the project's `configure.sh` reads, such as the migration subsidy config, changes no contract: the script sends the new values. Another Etherplan project, another L2 or another bridge for a role needs a new feature ID.
+Rerun Deploy Oxide with the same tag and the same `features`, or use the route in [Add a feature to a deployment](#add-a-feature-to-a-deployment) that does not rebuild the other units. The feature deploys the changed contracts and keeps the others. A migration subsidy setting changes no contract: the deployer configuration script sends the new values. Another Etherplan project, another L2 or another bridge for a role needs a new feature ID.
 
 ## OperationExecutor code of a migration feature
 

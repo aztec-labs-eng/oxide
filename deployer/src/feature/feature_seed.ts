@@ -126,38 +126,25 @@ export function declaredVariables(directory: string): Set<string> {
   return names;
 }
 
-// The variables that the project's configure.sh reads, each declared on a line `# variable "<name>"`, or
-// `# variable "<name>" uint128` for a decimal string that fits uint128. deploy_feature runs that script after apply,
-// for what Etherplan cannot do, such as a call to a contract that another contract created. A project without the
-// script declares none.
-export type ConfigureType = 'uint128' | undefined;
-export function configureVariables(directory: string): Map<string, ConfigureType> {
-  const file = path.join(directory, 'configure.sh');
-  if (!existsSync(file)) return new Map();
-  return new Map(
-    [...readFileSync(file, 'utf8').matchAll(/^# variable "([^"]+)"(?: (uint128))?$/gm)].map(match => [
-      match[1]!,
-      match[2] as ConfigureType,
-    ]),
-  );
-}
+export const migrationSubsidyConfigVariables = [
+  'targetRelayerProfit',
+  'maxSubsidyPerOperation',
+  'minMigratedAmount',
+] as const;
 
-// Fails unless `values` sets every configure variable, with a value of its type. prepare_feature_inputs checks this
-// before anything deploys, so a bad seed stops before apply and not in configure.sh.
-export function requireConfigureValues(
-  configured: Map<string, ConfigureType>,
-  values: Map<string, string | number | boolean>,
-): void {
-  for (const [name, type] of configured) {
-    const value = values.get(name);
-    requireValue(value !== undefined, `the feature seed sets no ${name}, which configure.sh reads`);
-    if (type === 'uint128') {
+// Validate the migration subsidy settings before apply. The deployer configures the subsidy after apply.
+export function parseMigrationSubsidyConfig(variables: FeatureSeed['variables']): Record<string, string> {
+  return Object.fromEntries(
+    migrationSubsidyConfigVariables.map(name => {
+      const value = variables[name];
+      requireValue(value !== undefined, `the migration feature seed sets no ${name}`);
       requireValue(
         typeof value === 'string' && /^(0|[1-9][0-9]*)$/.test(value) && BigInt(value) < 2n ** 128n,
         `feature variable ${name} must be a decimal string that fits uint128`,
       );
-    }
-  }
+      return [name, value];
+    }),
+  );
 }
 
 // Fails unless the seed's project is a feature project in this checkout.

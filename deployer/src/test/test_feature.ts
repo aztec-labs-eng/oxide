@@ -21,12 +21,12 @@ import { SpecResolver, compileSpec } from '../feature/etherplan_spec.js';
 import { type FeaturePins, computeFeaturePins, requireFeaturePlanMatchesPins } from '../feature/feature_pins.js';
 import { featureBridgeRole, featureUnit, requireFeatureAnchor, verifiedContracts } from '../feature/feature_record.js';
 import {
-  configureVariables,
   declaredVariables,
   featureProjectDirectory,
+  migrationSubsidyConfigVariables,
   parseFeatureSeed,
+  parseMigrationSubsidyConfig,
   pinVariable,
-  requireConfigureValues,
 } from '../feature/feature_seed.js';
 import { root, run } from '../lib/commands.js';
 import { dependency, planRevision, readCurrent, requireAnchor } from '../lib/unit_record.js';
@@ -93,27 +93,23 @@ test('the Sky project declares the pin variables of its pinned contracts', () =>
     assert.ok(declared.has(name), name);
 });
 
-test('prepare requires every configure variable, with a value of its declared type', () => {
-  const configured = configureVariables(featureProjectDirectory('migration'));
-  assert.equal(configured.get('targetRelayerProfit'), 'uint128');
-  assert.equal(configured.get('owner'), undefined);
-  const values = new Map<string, string | number | boolean>([
-    ['owner', hex('1', 40)],
-    ['targetRelayerProfit', '100000000000000000'],
-    ['maxSubsidyPerOperation', (2n ** 128n - 1n).toString()],
-    ['minMigratedAmount', '0'],
-  ]);
-  requireConfigureValues(configured, values);
+test('prepare requires each migration subsidy setting to be a uint128 decimal string', () => {
+  const values = {
+    targetRelayerProfit: '100000000000000000',
+    maxSubsidyPerOperation: (2n ** 128n - 1n).toString(),
+    minMigratedAmount: '0',
+  };
+  assert.deepEqual(parseMigrationSubsidyConfig(values), values);
   for (const [value, message] of [
-    [undefined, /the feature seed sets no minMigratedAmount, which configure.sh reads/],
+    [undefined, /the migration feature seed sets no minMigratedAmount/],
     [1000, /minMigratedAmount must be a decimal string that fits uint128/],
     ['01', /minMigratedAmount must be a decimal string that fits uint128/],
     [(2n ** 128n).toString(), /minMigratedAmount must be a decimal string that fits uint128/],
   ] as [string | number | undefined, RegExp][]) {
-    const changed = new Map(values);
-    if (value === undefined) changed.delete('minMigratedAmount');
-    else changed.set('minMigratedAmount', value);
-    assert.throws(() => requireConfigureValues(configured, changed), message);
+    const changed: Record<string, string | number | boolean> = { ...values };
+    if (value === undefined) delete changed.minMigratedAmount;
+    else changed.minMigratedAmount = value;
+    assert.throws(() => parseMigrationSubsidyConfig(changed), message);
   }
 });
 
@@ -127,7 +123,10 @@ test('every checked-in feature seed parses and sets only variables its project d
       // An example seed is a template with values to fill in, so only its variable names are checked.
       const seed = file.endsWith('example.json') ? value : parseFeatureSeed(value);
       const project = featureProjectDirectory(seed.project);
-      const declared = new Set([...declaredVariables(project), ...configureVariables(project).keys()]);
+      const declared = new Set([
+        ...declaredVariables(project),
+        ...(seed.project === 'migration' ? migrationSubsidyConfigVariables : []),
+      ]);
       for (const name of Object.keys(seed.variables)) assert.ok(declared.has(name), `${file}: ${name}`);
     }
   }
