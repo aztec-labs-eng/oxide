@@ -22,24 +22,27 @@ contract PlainWithdrawalSubsidyRelayedExitTest is RelayedExit, PricedExitAsserti
     _assertPaysItsGas("withdrawal, busy checkpoint", txGas, priced);
   }
 
-  function test_GivenAOneNoteFrozenNotesRefund_ThenTheSubsidyPaysItsGas() external givenTeeIsRegistered("tee") {
+  function test_GivenAOneNoteFrozenNotesRefund_ThenTheSubsidyPaysAllItsGas() external givenTeeIsRegistered("tee") {
     (uint256 txGas, uint256 priced) = _relayFrozenNotesRefund(1);
-    _assertPaysItsGas("frozen notes refund, one note", txGas, priced);
+    _assertPaysAllItsGas("frozen notes refund, one note", txGas, priced);
   }
 
-  function test_GivenAFrozenNotesRefundOfTheMostNotes_ThenTheSubsidyPaysItsGas() external givenTeeIsRegistered("tee") {
+  function test_GivenAFrozenNotesRefundOfTheMostNotes_ThenTheSubsidyPaysAllItsGas()
+    external
+    givenTeeIsRegistered("tee")
+  {
     (uint256 txGas, uint256 priced) = _relayFrozenNotesRefund(OxideConstants.MAX_FROZEN_NOTES_PER_REFUND);
-    _assertPaysItsGas("frozen notes refund, most notes", txGas, priced);
+    _assertPaysAllItsGas("frozen notes refund, most notes", txGas, priced);
   }
 
-  function test_GivenAFrozenDepositRefund_ThenTheSubsidyPaysItsGas() external givenTeeIsRegistered("tee") {
+  function test_GivenAFrozenDepositRefund_ThenTheSubsidyPaysAllItsGas() external givenTeeIsRegistered("tee") {
     (uint256 txGas, uint256 priced) = _relayFrozenDepositRefund();
-    _assertPaysItsGas("frozen deposit refund", txGas, priced);
+    _assertPaysAllItsGas("frozen deposit refund", txGas, priced);
   }
 
-  function test_GivenAnUnprocessedDepositRefund_ThenTheSubsidyPaysItsGas() external givenTeeIsRegistered("tee") {
+  function test_GivenAnUnprocessedDepositRefund_ThenTheSubsidyPaysAllItsGas() external givenTeeIsRegistered("tee") {
     (uint256 txGas, uint256 priced) = _relayUnprocessedDepositRefund();
-    _assertPaysItsGas("unprocessed deposit refund", txGas, priced);
+    _assertPaysAllItsGas("unprocessed deposit refund", txGas, priced);
   }
 
   function test_GivenTheDeepestWithdrawal_ThenTheCeilingCoversItsChainCost() external givenTeeIsRegistered("tee") {
@@ -125,5 +128,47 @@ contract PlainWithdrawalSubsidyWithdrawalExecutorHoldsTokenTest is RelayedExit, 
   {
     (uint256 txGas, uint256 priced) = _relayWithdrawalAtDepth(RELAYED_WITHDRAWAL_PATH_DEPTH);
     _assertPaysItsGas("withdrawal, withdrawal executor holds the token", txGas, priced);
+  }
+}
+
+contract PlainWithdrawalSubsidyZeroTipTest is RelayedExit, PricedExitAssertions {
+  function test_GivenAZeroTipOneNoteFrozenNotesRefund_ThenTheSubsidyPaysAllItsGas()
+    external
+    givenTeeIsRegistered("tee")
+  {
+    (uint256 txGas, uint256 priced) = _relayFrozenNotesRefund(1);
+    _assertPaysAllItsGas("frozen notes refund, one note, zero tip", txGas, priced);
+  }
+
+  function test_GivenAZeroTipFrozenNotesRefundOfTheMostNotes_ThenTheSubsidyPaysAllItsGas()
+    external
+    givenTeeIsRegistered("tee")
+  {
+    (uint256 txGas, uint256 priced) = _relayFrozenNotesRefund(OxideConstants.MAX_FROZEN_NOTES_PER_REFUND);
+    _assertPaysAllItsGas("frozen notes refund, most notes, zero tip", txGas, priced);
+  }
+
+  function test_GivenAZeroTipFrozenDepositRefund_ThenTheSubsidyPaysAllItsGas() external givenTeeIsRegistered("tee") {
+    (uint256 txGas, uint256 priced) = _relayFrozenDepositRefund();
+    _assertPaysAllItsGas("frozen deposit refund, zero tip", txGas, priced);
+  }
+
+  function test_GivenAZeroTipUnprocessedDepositRefund_ThenTheSubsidyPaysAllItsGas()
+    external
+    givenTeeIsRegistered("tee")
+  {
+    (uint256 txGas, uint256 priced) = _relayUnprocessedDepositRefund();
+    _assertPaysAllItsGas("unprocessed deposit refund, zero tip", txGas, priced);
+  }
+
+  function _relayedRefundTip() internal pure override returns (uint256) {
+    return 0;
+  }
+}
+
+contract PlainWithdrawalSubsidyZeroTipOperationExecutorHoldsTokenTest is PlainWithdrawalSubsidyZeroTipTest {
+  function setUp() public override {
+    super.setUp();
+    _fund(address(operationExecutor), 1);
   }
 }

@@ -20,7 +20,7 @@
     },
     "pricing": {
       "withdrawalSubsidyStartPriceWei": "130000000",
-      "refundSubsidyStartPriceWei": "100000000",
+      "refundSubsidyStartPriceWei": "0",
       "maxSubsidyPerWithdrawal": "250000000000000000",
       "maxSubsidyPerRefund": "1000000000000000000",
       "subsidyPerProverClaim": "0"

@@ -130,11 +130,26 @@ abstract contract RelayedExit is RelayedWithdrawal {
     vm.txGasPrice(RELAY_GAS_PRICE);
   }
 
+  function _assertPaysAllItsGas(string memory _label, uint256 _txGas, uint256 _priced) internal view {
+    console2.log(_label, "tx gas", _txGas);
+    console2.log(_label, "priced", _priced);
+    assertGe(_priced, _txGas, "the subsidy pays less gas than the relayer's transaction uses: the user must tip");
+    assertLe(
+      _priced,
+      _txGas + plainWithdrawalSubsidy.REFUND_GAS_MARGIN(),
+      "the subsidy pays more than its margin above the relayer's transaction"
+    );
+  }
+
+  function _relayedRefundTip() internal view virtual returns (uint256) {
+    return RELAYED_REFUND_TIP;
+  }
+
   function _relayFrozenNotesRefund(uint256 _notes) internal returns (uint256 txGas, uint256 priced) {
     frozenNotesRefundVerifier.setAcceptAll(true);
     _freeze();
     (bytes memory inner, address recipient) =
-      _frozenNotesRefundCall(1, RELAYED_REFUND_AMOUNT, RELAYED_REFUND_TIP, address(operationExecutor), _notes);
+      _frozenNotesRefundCall(1, RELAYED_REFUND_AMOUNT, _relayedRefundTip(), address(operationExecutor), _notes);
     return _relayExit(inner, recipient);
   }
 
@@ -142,7 +157,7 @@ abstract contract RelayedExit is RelayedWithdrawal {
     frozenDepositRefundVerifier.setAcceptAll(true);
     _freeze();
     (bytes memory inner, address recipient) =
-      _frozenDepositRefundCall(1, RELAYED_REFUND_AMOUNT, RELAYED_REFUND_TIP, address(operationExecutor));
+      _frozenDepositRefundCall(1, RELAYED_REFUND_AMOUNT, _relayedRefundTip(), address(operationExecutor));
     return _relayExit(inner, recipient);
   }
 
@@ -150,7 +165,7 @@ abstract contract RelayedExit is RelayedWithdrawal {
     unprocessedDepositRefundVerifier.setAcceptAll(true);
     _freeze();
     (bytes memory inner, address recipient) =
-      _unprocessedDepositRefundCall(1, RELAYED_REFUND_AMOUNT, RELAYED_REFUND_TIP, address(operationExecutor));
+      _unprocessedDepositRefundCall(1, RELAYED_REFUND_AMOUNT, _relayedRefundTip(), address(operationExecutor));
     return _relayExit(inner, recipient);
   }
 

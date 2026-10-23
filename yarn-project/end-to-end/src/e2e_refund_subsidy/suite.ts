@@ -16,7 +16,7 @@ import {
   L1OperationCondition,
   computeL1OperationId,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { MAX_FROZEN_NOTES_PER_REFUND, MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -26,7 +26,6 @@ import { privateKeyToAccount } from 'viem/accounts';
 import {
   GAS_LADDER,
   type GasRung,
-  LADDER_ETH_USD,
   type LadderFlow,
   type LadderRelayer,
   closeGate,
@@ -41,7 +40,7 @@ import { type DepositHandle, type Portal, plainExecutorCall } from '../test_util
 import { PortalFactory } from '../test_utils/portal/portal_factory.js';
 import { RelayerHarness, relayerDeploymentFor } from '../test_utils/relayer_harness.js';
 import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
-import { EXIT_FLOW, type ExitFlow, expectWithdrawalSubsidyWithinGas } from '../test_utils/withdrawal_relayer.js';
+import { expectRefundSubsidyPaysAllItsGas } from '../test_utils/withdrawal_relayer.js';
 
 const TIMEOUT = 900_000;
 
@@ -49,12 +48,10 @@ const GWEI = 10n ** 9n;
 const TOKEN = 10n ** 18n;
 /** What each frozen note, frozen deposit and unprocessed deposit holds. */
 const ITEM_AMOUNT = 10n * TOKEN;
-/** The refund subsidy's start price in production. */
-const REFUND_START_PRICE_WEI = parseGwei('0.1');
 /** The ladder's subsidy pot and cap: far more than the whole ladder can draw, so neither binds at a rung. */
 const LADDER_POT = 10_000n * TOKEN;
-/** The subsidy cases' condition, the 5 gwei rung. There the refund tip is far below the relayer's floor. */
-const SUBSIDY_CASE_RUNG: GasRung = { name: '5 gwei', baseFeeWei: parseGwei('5'), step: 'hold' };
+/** The refill case's condition, the 5 gwei rung. */
+const REFILL_CASE_RUNG: GasRung = { name: '5 gwei', baseFeeWei: parseGwei('5'), step: 'hold' };
 /** How many transfers one L2 tx makes when it gives the frozen notes to their owner. */
 const TRANSFERS_PER_TX = 4;
 
@@ -65,42 +62,10 @@ export type RefundShape =
   | 'frozen deposit'
   | 'unprocessed deposit';
 
-const FLOW: Record<RefundShape, ExitFlow> = {
-  'frozen notes, one note': EXIT_FLOW.frozenNotesRefund,
-  'frozen notes, most notes': EXIT_FLOW.frozenNotesRefund,
-  'frozen deposit': EXIT_FLOW.frozenDepositRefund,
-  'unprocessed deposit': EXIT_FLOW.unprocessedDepositRefund,
-};
-
 const NOTES_PER_REFUND: Partial<Record<RefundShape, number>> = {
   'frozen notes, one note': 1,
   'frozen notes, most notes': MAX_FROZEN_NOTES_PER_REFUND,
 };
-
-/**
- * The gas of a relayed refund of each shape on mainnet: the chain gas that `PlainWithdrawalSubsidy.relayedExit.t.sol`
- * measures on mainnet's EVM version for a refund that a code-free EOA sends through the OperationExecutor. The anvil of
- * these suites runs an earlier EVM version that prices the refund verifier lower, so the tip covers more gas here.
- */
-const REFUND_GAS: Record<RefundShape, bigint> = {
-  'frozen notes, one note': 2_414_180n,
-  'frozen notes, most notes': 2_626_503n,
-  'frozen deposit': 2_305_016n,
-  'unprocessed deposit': 2_330_786n,
-};
-
-/**
- * The user's refund tip. It pays the gas of a relayed refund below the subsidy's start price, at the ladder's ETH/USD
- * price, and 20% more, as the wallet's withdrawal tip does for a withdrawal.
- */
-function refundTip(shape: RefundShape): bigint {
-  return (REFUND_GAS[shape] * REFUND_START_PRICE_WEI * LADDER_ETH_USD * 12n) / 10n;
-}
-
-/** The subsidy pays a share wherever the gas price it prices is above its start price. */
-function refundSubsidyPaysAt(rung: GasRung): boolean {
-  return rung.baseFeeWei + MAX_PRIORITY_FEE_WEI > REFUND_START_PRICE_WEI;
-}
 
 type RefundItem =
   | { kind: 'notes'; notes: NullificationEffectData[]; amount: bigint }
@@ -108,13 +73,13 @@ type RefundItem =
 
 /**
  * A refund gas ladder: a relayer at the production floor executes each refund `shape` at every rung, while the refund
- * subsidy is sufficient (a funded pot whose cap does not bind). The refund's tip is the user's: it pays the gas below
- * the subsidy's start price. With `withSubsidyCases`, the first shape also runs the subsidy case and the refill case.
+ * subsidy is sufficient (a funded pot whose cap does not bind). The user pays no tip, so the subsidy alone pays the
+ * relayer at every rung. With `withRefillCase`, the first shape also runs the refill case.
  */
 export function describeRefundSubsidy(
   suiteName: string,
   shapes: RefundShape[],
-  { withSubsidyCases }: { withSubsidyCases: boolean },
+  { withRefillCase }: { withRefillCase: boolean },
 ): void {
   describe(suiteName, () => {
     const logger = getLogger();
@@ -130,8 +95,8 @@ export function describeRefundSubsidy(
 
     jest.setTimeout(TIMEOUT);
 
-    /** How many refunds of `shape` the suite executes: one per rung, and the two subsidy cases for the first shape. */
-    const refundsOf = (shape: RefundShape) => GAS_LADDER.length + (withSubsidyCases && shape === shapes[0] ? 2 : 0);
+    /** How many refunds of `shape` the suite executes: one per rung, and the refill case for the first shape. */
+    const refundsOf = (shape: RefundShape) => GAS_LADDER.length + (withRefillCase && shape === shapes[0] ? 1 : 0);
 
     beforeAll(async () => {
       rollupSetup = await RollupSetup.create({ accounts: { amount: 4 } });
@@ -146,7 +111,7 @@ export function describeRefundSubsidy(
 
       portal = await new PortalFactory(rollupSetup).deployPortal({
         mintAmount: BigInt(noteCount + frozenDepositCount + unprocessedDepositCount) * ITEM_AMOUNT,
-        subsidyPricing: { refundSubsidyStartPriceWei: REFUND_START_PRICE_WEI, maxSubsidyPerRefund: LADDER_POT },
+        subsidyPricing: { maxSubsidyPerRefund: LADDER_POT },
         subsidyBudget: LADDER_POT,
       });
 
@@ -243,7 +208,7 @@ export function describeRefundSubsidy(
           modes: ['l1-operations'],
           signer: { backend: 'env', privateKeyEnvVar: 'OXIDE_E2E_REFUND_SUBSIDY_RELAYER_KEY' },
           disableSubmission: false,
-          // The production profit policy: the refund tip and the subsidy have to cover the relayer's own gas.
+          // The production profit policy: the subsidy has to cover the relayer's own gas.
           allowUnprofitable: false,
           l1OperationsPollIntervalMs: 2_000,
           l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
@@ -277,8 +242,8 @@ export function describeRefundSubsidy(
     // too, so each rung finds its relayer transaction by its own recipient.
     afterEach(() => closeGate(rollupSetup));
 
-    /** The portal calldata of a refund of `item` to `recipient`, which tips the OperationExecutor `tip`. */
-    const refundCalldata = async (shape: RefundShape, item: RefundItem, recipient: EthAddress, tip: bigint) => {
+    /** The portal calldata of a refund of `item` to `recipient`, which tips the relayer nothing. */
+    const refundCalldata = async (shape: RefundShape, item: RefundItem, recipient: EthAddress) => {
       const { accounts, aztecNode } = rollupSetup.context;
       const [, noteOwner, frozenDepositRecipient, unprocessedDepositRecipient] = accounts;
       const l1Context = {
@@ -288,7 +253,7 @@ export function describeRefundSubsidy(
         l2Token: portal.contract.address,
       };
       const executorCall = plainExecutorCall(portal, recipient, {
-        relayerTip: tip,
+        relayerTip: 0n,
         tipRecipient: portal.operationExecutorAddress,
       });
       if (item.kind === 'notes') {
@@ -320,24 +285,23 @@ export function describeRefundSubsidy(
     };
 
     /**
-     * A refund of `shape` that tips the relayer the user's refund tip. Each one pays a new recipient, which finds its
-     * relayer transaction.
+     * A refund of `shape` with no tip. Each one pays a new recipient, which finds its relayer transaction. A refund has
+     * no start price, so the subsidy pays at every rung.
      */
     const refundFlow = (shape: RefundShape): LadderFlow => {
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
-      const tip = refundTip(shape);
       return {
         name: `${shape} refund`,
         token: portal.token.address,
-        share: tip,
+        share: 0n,
         subsidy: portal.withdrawalSubsidyAddress,
         potBalance: () => portal.getPublicTokenBalance(portal.withdrawalSubsidyAddress),
-        subsidyPaysAt: refundSubsidyPaysAt,
+        subsidyPaysAt: () => true,
         prepare: async () => {
           const item = items.get(shape)!.shift()!;
           const amount = item.kind === 'notes' ? item.amount : item.deposit.amount;
           const recipient = EthAddress.random();
-          const calldata = await refundCalldata(shape, item, recipient, tip);
+          const calldata = await refundCalldata(shape, item, recipient);
           const operation: BroadcastL1Operation = {
             target: portal.withdrawalSubsidyAddress,
             payoutToken: EthAddress.fromString(portal.token.address),
@@ -363,40 +327,35 @@ export function describeRefundSubsidy(
                 args: { to: recipient.toString() as Address },
                 fromBlock: 0n,
               });
-              expect(paid.args.value).toBe(amount - tip);
+              expect(paid.args.value).toBe(amount);
               return paid.transactionHash as Hex;
             },
           };
         },
         expectSubsidyBound: (relayerTx, ethUsdAnswer) =>
-          expectWithdrawalSubsidyWithinGas(l1Client, portal, relayerTx, ethUsdAnswer, FLOW[shape]),
+          expectRefundSubsidyPaysAllItsGas(l1Client, portal, relayerTx, ethUsdAnswer),
       };
     };
 
-    if (withSubsidyCases) {
-      // The refund tip is below the relayer's floor, and the subsidy lifts the payout over it. The relayer executes the
-      // refund only if it counts the subsidy in the payout it quotes.
-      it(`${SUBSIDY_CASE_RUNG.name}: the relayer counts the subsidy toward its floor`, async () => {
-        const relayerTx = await executeAtRung(rollupSetup, ladderRelayer, refundFlow(shapes[0]), SUBSIDY_CASE_RUNG);
-        expectExecutedOnTheSubsidy(relayerTx, refundTip(shapes[0]));
-      });
-    }
-
     for (const shape of shapes) {
-      it.each(GAS_LADDER)(`$name: a profitable relayer executes the ${shape} refund`, async rung => {
-        await executeAtRung(rollupSetup, ladderRelayer, refundFlow(shape), rung);
-      });
+      it.each(GAS_LADDER)(
+        `$name: a profitable relayer executes the ${shape} refund on the subsidy alone`,
+        async rung => {
+          const relayerTx = await executeAtRung(rollupSetup, ladderRelayer, refundFlow(shape), rung);
+          expectExecutedOnTheSubsidy(relayerTx, 0n);
+        },
+      );
     }
 
-    if (withSubsidyCases) {
+    if (withRefillCase) {
       // It empties the pot, so it runs after the rungs.
-      it(`${SUBSIDY_CASE_RUNG.name}: the relayer defers on an empty pot and executes once the pot is funded`, async () => {
+      it(`${REFILL_CASE_RUNG.name}: the relayer defers on an empty pot and executes once the pot is funded`, async () => {
         const { l1Client } = rollupSetup.context.deployL1ContractsValues;
         const relayerTx = await executeAfterRefill(
           rollupSetup,
           ladderRelayer,
           refundFlow(shapes[0]),
-          SUBSIDY_CASE_RUNG,
+          REFILL_CASE_RUNG,
           {
             emptyPot: async () => {
               await waitForL1(
@@ -419,7 +378,7 @@ export function describeRefundSubsidy(
             },
           },
         );
-        expectExecutedOnTheSubsidy(relayerTx, refundTip(shapes[0]));
+        expectExecutedOnTheSubsidy(relayerTx, 0n);
       });
     }
   });

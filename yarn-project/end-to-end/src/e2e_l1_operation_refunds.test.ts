@@ -75,14 +75,8 @@ function aliasedByTheModulus(nullifier: Hex): Hex {
 
 describe.each([
   { funding: 'tip-funded', refundTip: 10n ** 18n, subsidyRequired: false, budget: SUBSIDY_BUDGET, executes: true },
-  // This tip covers the overhead and fee reserve, but cannot fund execution without the subsidy.
-  {
-    funding: 'subsidy-dependent',
-    refundTip: 10n ** 17n,
-    subsidyRequired: true,
-    budget: SUBSIDY_BUDGET,
-    executes: true,
-  },
+  // The user pays no tip: the subsidy alone pays the relayer.
+  { funding: 'subsidy-funded', refundTip: 0n, subsidyRequired: true, budget: SUBSIDY_BUDGET, executes: true },
   // `PlainWithdrawalSubsidy` quotes a modeled per-flow gas, so a refund is funded on its own tip or subsidy alone. An
   // exhausted subsidy and no tip is what leaves one unprofitable, and the relayer defers it rather than dropping it.
   { funding: 'exhausted-subsidy', refundTip: 0n, subsidyRequired: true, budget: 0n, executes: false },

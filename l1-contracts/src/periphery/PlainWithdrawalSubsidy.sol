@@ -49,6 +49,12 @@ contract PlainWithdrawalSubsidy is USDStablecoinSubsidyBase, ReentrancyGuardTran
   uint256 public constant TX_INTRINSIC_GAS = 21_000;
   uint256 public constant EXIT_PATH_GAS = 29_400;
   uint256 public constant FRESH_BALANCE_GAS = 17_100;
+  // solhint-disable oxide/no-comments
+  // Lets the subsidy alone pay a zero-tip refund: covers the untipped executor balance write and the meter's slack.
+  // TODO: Why was there the meter's slack? Why didn't the subsidy cover it without this margin?
+  // https://linear.app/aztec-labs/project/relayer-and-subsidies-tech-debt-28433953df9d
+  // solhint-enable oxide/no-comments
+  uint256 public constant REFUND_GAS_MARGIN = 25_000;
 
   uint256 public constant RESTORED_ZERO_SLOT_REFUND = 19_900;
   uint256 public constant RESTORED_SLOT_REFUND = 2800;
@@ -185,6 +191,7 @@ contract PlainWithdrawalSubsidy is USDStablecoinSubsidyBase, ReentrancyGuardTran
     uint256 refund = (_meter.executorStartedEmpty ? RESTORED_ZERO_SLOT_REFUND : RESTORED_SLOT_REFUND)
       + (_meter.exitExecutorStartedEmpty ? RESTORED_ZERO_SLOT_REFUND : RESTORED_SLOT_REFUND);
     refund = Math.min(refund, gross / 5);
-    return Math.min(gross - refund, ceiling);
+    uint256 margin = _flow == IExecutor.Flow.Withdrawal ? 0 : REFUND_GAS_MARGIN;
+    return Math.min(gross - refund, ceiling) + margin;
   }
 }

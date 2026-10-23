@@ -151,6 +151,35 @@ export async function expectWithdrawalSubsidyWithinGas(
 }
 
 /**
+ * Expects the withdrawal subsidy of `portal` to have paid for all the gas that the refund's `relayerTx` used, and for no
+ * more than that gas plus the subsidy's `REFUND_GAS_MARGIN`. A refund has no start price, so the subsidy prices its gas
+ * at the gas price of `relayerTx` capped at the base fee plus its priority allowance. `ethUsdAnswer` is the feed answer
+ * of `relayerTx`.
+ */
+export async function expectRefundSubsidyPaysAllItsGas(
+  l1Client: ExtendedViemWalletClient,
+  portal: Portal,
+  relayerTx: RelayerTransaction,
+  ethUsdAnswer: bigint,
+): Promise<void> {
+  const subsidy = getContract({
+    address: portal.withdrawalSubsidyAddress.toString() as Address,
+    abi: PlainWithdrawalSubsidyAbi,
+    client: l1Client,
+  });
+  const margin = await subsidy.read.REFUND_GAS_MARGIN();
+
+  const { effectiveGasPrice, gasUsed } = relayerTx.receipt;
+  const cappedGasPrice =
+    effectiveGasPrice < relayerTx.baseFeePerGas + MAX_PRIORITY_FEE_WEI
+      ? effectiveGasPrice
+      : relayerTx.baseFeePerGas + MAX_PRIORITY_FEE_WEI;
+  const priceGas = (gas: bigint) => (gas * cappedGasPrice * ethUsdAnswer) / 10n ** BigInt(FEED_DECIMALS);
+  expect(relayerTx.subsidyPaid).toBeGreaterThanOrEqual(priceGas(gasUsed));
+  expect(relayerTx.subsidyPaid).toBeLessThanOrEqual(priceGas(gasUsed + margin));
+}
+
+/**
  * The first account deposits `amount` into `portal` and stores the note on L2.
  */
 export async function depositToAlice(rollupSetup: RollupSetup, portal: Portal, amount: bigint): Promise<void> {
