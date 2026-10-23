@@ -114,7 +114,7 @@ contract DepositSubsidyFarmSafetyTest is SweepGasFixture {
     uint256 subsidy =
       fm.sweepForSubsidy(ISIPA(address(warmSipa)), address(underlying), relayer, _depositIntent("warm"), "");
 
-    assertEq(subsidy, 0, "a direct call is not a relayer transaction, so it is paid no subsidy");
+    assertEq(subsidy, 0, "a direct call is not a relayer transaction, so it is not subsidized");
     assertEq(underlying.balanceOf(address(warmSipa)), 0, "the direct sweep must still land");
     assertEq(underlying.balanceOf(relayer) - relayerBefore, DEPOSIT_SWEEP_TIP, "the direct caller must get the fee");
     assertEq(underlying.balanceOf(address(fm)), budgetBefore, "the pot must be untouched");
