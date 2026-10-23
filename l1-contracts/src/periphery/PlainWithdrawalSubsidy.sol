@@ -27,7 +27,8 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
 
   // solhint-disable oxide/no-comments
   // The meter adds the gas that gasleft() in this frame does not see: the intrinsic and calldata gas, the executor
-  // gas before and after this call, and the storage refunds.
+  // gas before and after this call, and the storage refunds. The gas after this call and the refunds are constants
+  // that match only the tx shape that _relay subsidizes.
   // solhint-enable oxide/no-comments
   struct Meter {
     uint256 startGas;
@@ -50,10 +51,6 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
 
   uint8 public constant FEED_DECIMALS = 8;
 
-  // solhint-disable oxide/no-comments
-  // The ceilings stop a relayer from padding calldata to drain the pot. A calldata length check costs more gas so we
-  // just cap the reimbursed gas instead.
-  // solhint-enable oxide/no-comments
   uint256 public constant WITHDRAWAL_GAS_CEILING = 300_000;
   uint256 public constant FROZEN_NOTES_REFUND_GAS_CEILING = 2_800_000;
   uint256 public constant FROZEN_DEPOSIT_REFUND_GAS_CEILING = 2_450_000;
@@ -132,6 +129,13 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
     return _quote(pricing, gasPrice, _gas, _tokenWeiPerEth());
   }
 
+  // solhint-disable oxide/no-comments
+  // The ceilings stop a relayer from padding calldata to drain the pot. A calldata length check costs more gas so we
+  // just cap the reimbursed gas instead.
+  //
+  // This doesn't open a farm vector because we measure the gas precisely and we reimburse only that precise value.
+  // This just caps the damage a relayer is able to inflict on the subsidy by padding calldata.
+  // solhint-enable oxide/no-comments
   function exitGasCeiling(IExecutor.Flow _flow) public pure returns (uint256) {
     if (_flow == IExecutor.Flow.Withdrawal) {
       return WITHDRAWAL_GAS_CEILING;
@@ -208,16 +212,18 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
     return Math.min(gross - refund, ceiling);
   }
 
-  function _quote(FlowPricing memory _pricing, uint256 _gasPrice, uint256 _gas, uint256 _tokenPerEth)
+  function _quote(FlowPricing memory _pricing, uint256 _gasPrice, uint256 _gasToCover, uint256 _tokenPerEth)
     internal
     view
     returns (uint256)
   {
-    uint256 quoted = Math.mulDiv(_gas * (_gasPrice - _pricing.startPriceWei), _tokenPerEth, 1e18);
+    uint256 quoted = Math.mulDiv(_gasToCover * (_gasPrice - _pricing.startPriceWei), _tokenPerEth, 1e18);
     quoted = Math.min(quoted, _pricing.maxSubsidy);
     return Math.min(TOKEN.balanceOf(address(this)), quoted);
   }
 
+  // solhint-disable-next-line oxide/no-comments
+  // We are willing to subsidize priority tip only up to a cap.
   function _cappedGasPrice() internal view returns (uint256) {
     return Math.min(tx.gasprice, block.basefee + OxideConstants.MAX_PRIORITY_FEE_WEI);
   }
