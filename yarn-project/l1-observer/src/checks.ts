@@ -4,6 +4,8 @@ import type { Attributes } from '@oxide/telemetry';
 
 const log = createLogger('oxide:l1-observer:checks');
 
+const SCAN_SHARE_OF_TIMEOUT = 0.5;
+
 export type CheckName = NonNullable<(typeof Attributes.L1_OBSERVER_CHECK_NAME)['allowedValues']>[number];
 
 export interface LabelFailure {
@@ -23,13 +25,18 @@ export interface CheckOutcome<T> {
   failedLabels?: string[];
 }
 
+export interface Deadline {
+  expired: boolean;
+  stopScan: boolean;
+}
+
 export async function runCheck<T>(
   name: CheckName,
-  run: () => Promise<CheckResult<T>>,
+  run: (deadline: Deadline) => Promise<CheckResult<T>>,
   timeoutMs: number,
 ): Promise<CheckOutcome<T>> {
   try {
-    const result = await withTimeout(run(), timeoutMs, name);
+    const result = await withTimeout(run, timeoutMs, name);
     for (const failure of result.failures) {
       log.warn(`check ${name} failed for label ${failure.label}: ${failure.error.message}`, {
         check: name,
@@ -73,10 +80,20 @@ export function labelFailure(label: string, error: unknown): LabelFailure {
   return { label, error: error instanceof Error ? error : new Error(String(error)) };
 }
 
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number, name: CheckName): Promise<T> {
+function withTimeout<T>(run: (deadline: Deadline) => Promise<T>, timeoutMs: number, name: CheckName): Promise<T> {
+  const deadline: Deadline = { expired: false, stopScan: false };
   let timer: NodeJS.Timeout | undefined;
+  const scanTimer = setTimeout(() => {
+    deadline.stopScan = true;
+  }, timeoutMs * SCAN_SHARE_OF_TIMEOUT);
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`check ${name} did not finish within ${timeoutMs} ms`)), timeoutMs);
+    timer = setTimeout(() => {
+      deadline.expired = true;
+      reject(new Error(`check ${name} did not finish within ${timeoutMs} ms`));
+    }, timeoutMs);
   });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+  return Promise.race([Promise.resolve().then(() => run(deadline)), timeout]).finally(() => {
+    clearTimeout(timer);
+    clearTimeout(scanTimer);
+  });
 }

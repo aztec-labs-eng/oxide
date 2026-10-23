@@ -7,6 +7,8 @@ locals {
   l1_observer_label_token_dims   = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.token_symbol\", \"service.name\""
   l1_observer_escrow_dimensions  = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.portal_address\", \"oxide.l1_observer.token_symbol\", \"service.name\""
   l1_observer_kind_dimensions    = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.operation_kind\", \"oxide.l1_observer.token_symbol\", \"service.name\""
+  l1_observer_portal_dimensions  = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.portal_address\", \"service.name\""
+  l1_observer_flow_dimensions    = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.operation_kind\", \"oxide.l1_observer.portal_address\", \"service.name\""
   l1_observer_filter             = "\"service.name\"=\"oxide-l1-observer\" \"deployment.environment.name\"=\"${var.deployment_env_name}\""
 
   l1_observer_search = {
@@ -51,6 +53,8 @@ locals {
     l1_priority_fee    = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.l1.priority_fee_gwei\" ${local.l1_observer_filter}', 'Maximum', 300)"
     relayer_min_tip    = "SEARCH('{Oxide,${local.l1_observer_kind_dimensions}} MetricName=\"oxide.l1_observer.relayer.min_tip\" ${local.l1_observer_filter}', 'Maximum', 300)"
     fee_headroom       = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.claim_fpc.fee_headroom\" ${local.l1_observer_filter}', 'Minimum', 300)"
+    unprocessed        = "SEARCH('{Oxide,${local.l1_observer_portal_dimensions}} MetricName=\"oxide.l1_observer.migration.unprocessed_deposits\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    refunded_items     = "SEARCH('{Oxide,${local.l1_observer_flow_dimensions}} MetricName=\"oxide.l1_observer.migration.refunded_items\" ${local.l1_observer_filter}', 'Maximum', 300)"
   }
 }
 
@@ -353,6 +357,24 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
           view   = "timeSeries"
           metrics = [
             [{ expression = local.l1_observer_search.relayer_min_tip, id = "relayer_min_tip", label = "Minimum tip ($${PROP('Dim.oxide.l1_observer.deployment_label')} $${PROP('Dim.oxide.l1_observer.token_symbol')} $${PROP('Dim.oxide.l1_observer.operation_kind')}), tokens" }],
+          ]
+          yAxis = { left = { min = 0, showUnits = false } }
+        }
+      },
+      {
+        type   = "metric"
+        x      = 12
+        y      = 43
+        width  = 12
+        height = 6
+        properties = {
+          title  = "Migration refunds"
+          region = var.region
+          period = 300
+          view   = "timeSeries"
+          metrics = [
+            [{ expression = local.l1_observer_search.unprocessed, id = "unprocessed", label = "Unprocessed deposits ($${PROP('Dim.oxide.l1_observer.deployment_label')} $${PROP('Dim.oxide.l1_observer.portal_address')})" }],
+            [{ expression = local.l1_observer_search.refunded_items, id = "refunded_items", label = "Refunded items ($${PROP('Dim.oxide.l1_observer.deployment_label')} $${PROP('Dim.oxide.l1_observer.portal_address')} $${PROP('Dim.oxide.l1_observer.operation_kind')})" }],
           ]
           yAxis = { left = { min = 0, showUnits = false } }
         }

@@ -816,6 +816,28 @@ export const L1_OBSERVER_CLAIM_FPC_FEE_HEADROOM = defineMetric({
   optionalAttributes: [],
 });
 
+export const L1_OBSERVER_MIGRATION_REFUNDED_ITEMS = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.migration.refunded_items',
+  description:
+    'Number of items that the refunds of a frozen portal paid out, by refund flow. A frozen-notes refund counts one item for each non-zero note nullifier.',
+  unit: '{item}',
+  valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL, L1_OBSERVER_PORTAL, L1_OBSERVER_OPERATION_KIND] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_MIGRATION_UNPROCESSED_DEPOSITS = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.migration.unprocessed_deposits',
+  description:
+    'Number of deposits of a frozen portal that the L1 to L2 message tree at the frozen tip does not contain.',
+  unit: '{deposit}',
+  valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL, L1_OBSERVER_PORTAL] as const,
+  optionalAttributes: [],
+});
+
 export const L1_OBSERVER_CHECK_FAILED = defineMetric({
   kind: 'counter',
   name: 'oxide.l1_observer.check.failed',
@@ -913,6 +935,8 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_RELAYER_MIN_TIP,
   L1_OBSERVER_L2_MIN_FEE_PER_MANA,
   L1_OBSERVER_CLAIM_FPC_FEE_HEADROOM,
+  L1_OBSERVER_MIGRATION_REFUNDED_ITEMS,
+  L1_OBSERVER_MIGRATION_UNPROCESSED_DEPOSITS,
   L1_OBSERVER_CHECK_FAILED,
   TELEMETRY_E2E_VERIFICATION,
 ] as const;

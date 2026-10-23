@@ -175,13 +175,21 @@ export const L1_OBSERVER_CHECK_NAME = defineAttribute({
   name: 'oxide.l1_observer.check_name',
   description: 'The check of the L1 observer that a failure belongs to.',
   valueType: 'string',
-  allowedValues: ['nodes', 'l2_tips', 'withdrawals', 'sipa_sweeps', 'l2_fees', 'relayer_break_even'] as const,
+  allowedValues: [
+    'nodes',
+    'l2_tips',
+    'withdrawals',
+    'sipa_sweeps',
+    'l2_fees',
+    'relayer_break_even',
+    'migration_refunds',
+  ] as const,
   privacy: 'A fixed enum of check names; it contains no user data.',
 });
 
 export const L1_OBSERVER_OPERATION_KIND = defineAttribute({
   name: 'oxide.l1_observer.operation_kind',
-  description: 'The withdrawal flow that a relayer minimum tip belongs to.',
+  description: 'The withdrawal or refund flow that a value belongs to.',
   valueType: 'string',
   allowedValues: ['withdrawal', 'frozen_notes_refund', 'frozen_deposit_refund', 'unprocessed_deposit_refund'] as const,
   privacy: 'A fixed enum of operation kinds; it contains no user data.',

@@ -20,6 +20,8 @@ import { type EventStateStore, type L1EventStats, SsmEventStateStore, updateEven
 import { type L1Stats, type L1TokenBalances, type L1TokenStats, readL1Stats } from './l1_stats.js';
 import { type ClaimFpcFeeCap, type L2FeesByLabel, readL2Fees } from './l2_fees.js';
 import { type L2TipAgesByLabel, readL2Tips } from './l2_tips.js';
+import { REFUND_FLOWS, S3MigrationRefundStore } from './migration_refund_store.js';
+import { type MigrationRefundStats, updateMigrationRefunds } from './migration_refunds.js';
 import { type RelayerPricesByLabel, readRelayerPrices } from './relayer_break_even.js';
 import { S3SipaSweepStore } from './sipa_sweep_store.js';
 import { type SipaSweepCheckConfig, type SipaSweepStatsByLabel, updateSipaSweeps } from './sipa_sweeps.js';
@@ -108,6 +110,7 @@ export interface L2Checks {
   sipaSweeps: CheckOutcome<SipaSweepStatsByLabel>;
   fees: CheckOutcome<L2FeesByLabel>;
   relayerPrices: CheckOutcome<RelayerPricesByLabel>;
+  migrationRefunds: CheckOutcome<MigrationRefundStats[]>;
 }
 
 async function runL2Checks(args: {
@@ -121,6 +124,7 @@ async function runL2Checks(args: {
   const relayerPrices = runCheck('relayer_break_even', () => readRelayerPrices({ client, manifest }), CHECK_TIMEOUT_MS);
   const nodes = await runNodesCheck(manifest, env);
   const connected = nodes.value ?? new Map();
+  const migrationRefunds = runMigrationRefundCheck({ client, manifest, nodes: connected, env });
   const [tips, withdrawals, sipaSweeps, fees] = await Promise.all([
     runCheck('l2_tips', () => readL2Tips(connected, nowSeconds), CHECK_TIMEOUT_MS),
     runCheck(
@@ -128,23 +132,18 @@ async function runL2Checks(args: {
       () => readUnclaimedWithdrawals({ client, manifest, nodes: connected, config: withdrawalConfig(env), nowSeconds }),
       CHECK_TIMEOUT_MS,
     ),
-    runCheck(
-      'sipa_sweeps',
-      () =>
-        updateSipaSweeps({
-          client,
-          manifest,
-          nodes: connected,
-          portalTokens,
-          store: new S3SipaSweepStore(sipaStateLocation(env), s3),
-          config: sipaSweepConfig(env),
-          nowSeconds,
-        }),
-      CHECK_TIMEOUT_MS,
-    ),
+    runSipaSweepCheck({ client, manifest, nodes: connected, portalTokens, env, nowSeconds }),
     runCheck('l2_fees', () => readL2Fees({ nodes: connected, claimFpc: claimFpcFeeCap(env) }), CHECK_TIMEOUT_MS),
   ]);
-  return { nodes, tips, withdrawals, sipaSweeps, fees, relayerPrices: await relayerPrices };
+  return {
+    nodes,
+    tips,
+    withdrawals,
+    sipaSweeps,
+    fees,
+    relayerPrices: await relayerPrices,
+    migrationRefunds: await migrationRefunds,
+  };
 }
 
 function claimFpcFeeCap(env: NodeJS.ProcessEnv): ClaimFpcFeeCap | undefined {
@@ -170,6 +169,53 @@ function claimFpcFeePadding(env: NodeJS.ProcessEnv): number {
     throw new Error(`${name} is not a positive number: ${raw}`);
   }
   return value;
+}
+
+function runMigrationRefundCheck(args: {
+  client: PublicClient;
+  manifest: DeploymentManifest;
+  nodes: NodesByLabel;
+  env: NodeJS.ProcessEnv;
+}): Promise<CheckOutcome<MigrationRefundStats[]>> {
+  const { env, ...rest } = args;
+  return runCheck(
+    'migration_refunds',
+    deadline =>
+      updateMigrationRefunds({
+        ...rest,
+        store: new S3MigrationRefundStore(migrationRefundStateLocation(env), s3),
+        deadline,
+      }),
+    CHECK_TIMEOUT_MS,
+  );
+}
+
+function migrationRefundStateLocation(env: NodeJS.ProcessEnv): { bucket: string; key: string } {
+  return {
+    bucket: requiredEnv(env, 'OXIDE_L1_OBSERVER_SIPA_STATE_BUCKET'),
+    key: env.OXIDE_L1_OBSERVER_MIGRATION_REFUNDS_STATE_KEY?.trim() || 'l1-observer/migration-refunds.json',
+  };
+}
+
+function runSipaSweepCheck(args: {
+  client: PublicClient;
+  manifest: DeploymentManifest;
+  nodes: NodesByLabel;
+  portalTokens: PortalTokens;
+  env: NodeJS.ProcessEnv;
+  nowSeconds: number;
+}): Promise<CheckOutcome<SipaSweepStatsByLabel>> {
+  const { env, ...rest } = args;
+  return runCheck(
+    'sipa_sweeps',
+    () =>
+      updateSipaSweeps({
+        ...rest,
+        store: new S3SipaSweepStore(sipaStateLocation(env), s3),
+        config: sipaSweepConfig(env),
+      }),
+    CHECK_TIMEOUT_MS,
+  );
 }
 
 function sipaSweepConfig(env: NodeJS.ProcessEnv): SipaSweepCheckConfig {
@@ -332,6 +378,7 @@ function recordL2Metrics(
   recordL2FeeMetrics(meter, l2);
   recordRelayerPriceMetrics(meter, l2);
   recordSipaSweepMetrics(meter, l2);
+  recordMigrationRefundMetrics(meter, l2);
 }
 
 function recordWithdrawalMetrics(meter: Meter, l2: L2Checks): void {
@@ -450,9 +497,30 @@ function recordSipaSweepMetrics(meter: Meter, l2: L2Checks): void {
       .record(sweeps.oldestUnsweptAgeSeconds, labelAttributes(label));
   }
   const failed = meter.createCounter(Metrics.L1_OBSERVER_CHECK_FAILED);
-  for (const outcome of [l2.nodes, l2.tips, l2.withdrawals, l2.sipaSweeps, l2.fees, l2.relayerPrices]) {
+  for (const outcome of [
+    l2.nodes,
+    l2.tips,
+    l2.withdrawals,
+    l2.sipaSweeps,
+    l2.fees,
+    l2.relayerPrices,
+    l2.migrationRefunds,
+  ]) {
     if (outcome.failed) {
       failed.add(1, { [Attributes.L1_OBSERVER_CHECK_NAME.name]: outcome.name });
+    }
+  }
+}
+
+function recordMigrationRefundMetrics(meter: Meter, l2: L2Checks): void {
+  for (const stats of l2.migrationRefunds.value ?? []) {
+    const attributes = { ...labelAttributes(stats.label), [Attributes.L1_OBSERVER_PORTAL.name]: stats.portal };
+    meter.createGauge(Metrics.L1_OBSERVER_MIGRATION_UNPROCESSED_DEPOSITS).record(stats.unprocessedDeposits, attributes);
+    for (const flow of REFUND_FLOWS) {
+      meter.createGauge(Metrics.L1_OBSERVER_MIGRATION_REFUNDED_ITEMS).record(stats.refunded[flow], {
+        ...attributes,
+        [Attributes.L1_OBSERVER_OPERATION_KIND.name]: flow,
+      });
     }
   }
 }
