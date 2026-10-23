@@ -568,13 +568,13 @@ test('feature pins of the migration project come from a local deployment of its 
   const args = Object.entries(vars).flatMap(([name, item]) => ['--var', `${name}=${item}`]);
   const spec = compileSpec(featureProjectDirectory('migration'), 'test', args);
   // Both Portals return the underlying, the underlying accepts the approval, the payout token returns its decimals,
-  // the feed has code.
+  // the feed returns its 8 decimals.
   const stubs: Record<string, string> = {
     [a('1')]: returns(a('2')),
     [a('3')]: returns(a('2')),
     [a('2')]: returns(1),
     [a('4')]: returns(18),
-    [a('5')]: returns(0),
+    [a('5')]: returns(8),
   };
   const prepare = (rpc: string) => {
     for (const [target, code] of Object.entries(stubs))
