@@ -52,7 +52,7 @@ contract SkyWithdrawalExecutor is IExecutor {
     // solhint-disable-next-line oxide/no-comments
     // TODO: replace PlainWithdrawalSubsidy with the Sky withdrawal subsidy contract once it exists.
     SUBSIDY =
-      new PlainWithdrawalSubsidy(_subsidyOwner, _route.dai, address(_portal), address(this), 0, bytes32(0), _priceFeed);
+      new PlainWithdrawalSubsidy(_subsidyOwner, _route.dai, address(_portal), address(this), bytes32(0), _priceFeed);
 
     _route.usds.forceApprove(address(_route.daiUsds), type(uint256).max);
   }

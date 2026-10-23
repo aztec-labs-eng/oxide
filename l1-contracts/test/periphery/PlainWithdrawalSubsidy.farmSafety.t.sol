@@ -187,27 +187,19 @@ contract PlainWithdrawalSubsidyFarmSafetyTest is RelayedExit {
     _executeThrough(other, FARMER, address(plainWithdrawalSubsidy), abi.encodeCall(IOxidePortal.withdraw, (args[0])));
   }
 
-  function test_GivenAZeroAmountWithdrawal_ThenItLandsAndThePotIsUntouched() external givenTeeIsRegistered("tee") {
+  function test_GivenAZeroAmountWithdrawal_ThenTheRelayReverts() external givenTeeIsRegistered("tee") {
     IOxidePortal.WithdrawArgs memory args = _withdrawalOf(0, 0);
-    uint256 potBefore = _pot();
 
+    vm.expectRevert(Errors.FeeChargingExecutorBase__AmountNotAboveFee.selector);
     _execute(FARMER, address(plainWithdrawalSubsidy), abi.encodeCall(IOxidePortal.withdraw, (args)));
-
-    _assertLandedUnpaid(args, potBefore);
   }
 
-  function test_GivenAWithdrawalThatNetsOnlyTheExecutorFee_ThenItLandsAndThePotIsUntouched()
-    external
-    givenTeeIsRegistered("tee")
-  {
-    IOxidePortal.WithdrawArgs memory args = _withdrawalOf(
-      RELAYED_WITHDRAWAL_PROVER_TIP + plainWithdrawalExecutor.FEE(), RELAYED_WITHDRAWAL_PROVER_TIP
-    );
-    uint256 potBefore = _pot();
+  function test_GivenAWithdrawalThatNetsOnlyTheExecutorFee_ThenTheRelayReverts() external givenTeeIsRegistered("tee") {
+    IOxidePortal.WithdrawArgs memory args =
+      _withdrawalOf(RELAYED_WITHDRAWAL_PROVER_TIP + plainWithdrawalExecutor.FEE(), RELAYED_WITHDRAWAL_PROVER_TIP);
 
+    vm.expectRevert(Errors.FeeChargingExecutorBase__AmountNotAboveFee.selector);
     _execute(FARMER, address(plainWithdrawalSubsidy), abi.encodeCall(IOxidePortal.withdraw, (args)));
-
-    _assertLandedUnpaid(args, potBefore);
   }
 
   function test_GivenAReplayedWithdrawal_ThenTheRelayRevertsAndThePotIsUntouched()
