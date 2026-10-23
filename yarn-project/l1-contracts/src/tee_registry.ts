@@ -5,6 +5,8 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import {
   type Account,
   type Chain,
+  type ContractFunctionArgs,
+  type ContractFunctionName,
   type GetContractReturnType,
   type Hex,
   type PublicActions,
@@ -17,7 +19,7 @@ import {
 import { CertManagerAbi } from './abis/CertManager.js';
 import { NitroValidatorAbi } from './abis/NitroValidator.js';
 import { TeeRegistryAbi } from './artifacts.js';
-import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
+import { type ContractWriteResult, type WriteOptions, writeWithGasLimit } from './write_receipt.js';
 
 export interface TEEKeys {
   pubKeyX: Buffer32;
@@ -74,10 +76,7 @@ export class TeeRegistryContract {
   }
 
   verifyTeeCACert(cert: Buffer, parentCertHash: Buffer32, options: WriteOptions = {}): Promise<ContractWriteResult> {
-    return this.write(
-      (cw, tx) => cw.verifyTeeCACert([`0x${cert.toString('hex')}`, parentCertHash.toString() as Hex], tx),
-      options,
-    );
+    return this.write('verifyTeeCACert', [`0x${cert.toString('hex')}`, parentCertHash.toString() as Hex], options);
   }
 
   verifyTeeClientCert(
@@ -85,14 +84,11 @@ export class TeeRegistryContract {
     parentCertHash: Buffer32,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
-    return this.write(
-      (cw, tx) => cw.verifyTeeClientCert([`0x${cert.toString('hex')}`, parentCertHash.toString() as Hex], tx),
-      options,
-    );
+    return this.write('verifyTeeClientCert', [`0x${cert.toString('hex')}`, parentCertHash.toString() as Hex], options);
   }
 
   verifyTeeAttestationHash(attestationTbs: Buffer, options: WriteOptions = {}): Promise<ContractWriteResult> {
-    return this.write((cw, tx) => cw.verifyTeeAttestationHash([`0x${attestationTbs.toString('hex')}`], tx), options);
+    return this.write('verifyTeeAttestationHash', [`0x${attestationTbs.toString('hex')}`], options);
   }
 
   verifyTeeAttestationSig(
@@ -102,11 +98,8 @@ export class TeeRegistryContract {
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return this.write(
-      (cw, tx) =>
-        cw.verifyTeeAttestationSig(
-          [attestationTbsKeccak.toString() as Hex, `0x${signature.toString('hex')}`, leafCertHash.toString() as Hex],
-          tx,
-        ),
+      'verifyTeeAttestationSig',
+      [attestationTbsKeccak.toString() as Hex, `0x${signature.toString('hex')}`, leafCertHash.toString() as Hex],
       options,
     );
   }
@@ -138,18 +131,15 @@ export class TeeRegistryContract {
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return this.write(
-      (cw, tx) =>
-        cw.registerTee(
-          [
-            `0x${attestationTbs.toString('hex')}`,
-            `0x${signature.toString('hex')}`,
-            pubKeyX.toString() as Hex,
-            pubKeyY.toString() as Hex,
-            encPubKeyX.toString() as Hex,
-            encPubKeyY.toString() as Hex,
-          ],
-          tx,
-        ),
+      'registerTee',
+      [
+        `0x${attestationTbs.toString('hex')}`,
+        `0x${signature.toString('hex')}`,
+        pubKeyX.toString() as Hex,
+        pubKeyY.toString() as Hex,
+        encPubKeyX.toString() as Hex,
+        encPubKeyY.toString() as Hex,
+      ],
       options,
     );
   }
@@ -176,19 +166,18 @@ export class TeeRegistryContract {
     return this.nitroValidator;
   }
 
-  private async write(
-    func: (
-      contractWrite: GetContractReturnType<typeof TeeRegistryAbi, WalletClient<Transport, Chain, Account>>['write'],
-      tx: { gas?: bigint },
-    ) => Promise<Hex>,
+  private write<functionName extends ContractFunctionName<typeof TeeRegistryAbi, 'nonpayable'>>(
+    functionName: functionName,
+    args: ContractFunctionArgs<typeof TeeRegistryAbi, 'nonpayable', functionName>,
     options: WriteOptions,
   ): Promise<ContractWriteResult> {
     if (!('writeContract' in this.client) || !this.client.account) {
       throw new Error('TeeRegistryContract: this method requires a wallet client with an account');
     }
-    const client = this.client;
-    const { write } = getContract({ address: this.address.toString(), abi: TeeRegistryAbi, client });
-    const txHash = await func(write, options.gas === undefined ? {} : { gas: options.gas });
-    return await maybeWaitForReceipt(client, txHash, options);
+    return writeWithGasLimit(
+      this.client,
+      { address: this.address.toString(), abi: TeeRegistryAbi, functionName, args },
+      options,
+    );
   }
 }
