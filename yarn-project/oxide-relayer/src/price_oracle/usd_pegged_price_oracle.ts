@@ -11,7 +11,7 @@ import {
   erc4626Abi,
 } from 'viem';
 
-import { type PriceOracle, type TokenPrice, USD_DECIMALS, tokenToUsd } from './price_oracle.js';
+import { type ExtensiblePriceOracle, type TokenPrice, USD_DECIMALS, tokenToUsd } from './price_oracle.js';
 
 /** How the oracle values a token, decided once, when the oracle is created. */
 type Route =
@@ -23,10 +23,10 @@ type Route =
       assetDecimals: number;
     };
 
-export interface SimplePriceOracleOptions {
+export interface UsdPeggedPriceOracleOptions {
   /** The L1 chain to price on. It selects the ETH/USD feed. */
   chainId: bigint;
-  /** The tokens the oracle prices. Each is classified when the oracle is created. */
+  /** The tokens the oracle prices from the start. Each is classified when the oracle is created. */
   tokens: readonly EthAddress[];
 }
 
@@ -39,27 +39,34 @@ const ONE_USD = 10n ** BigInt(USD_DECIMALS);
  *   converts it to, each whole asset at one USD. The vault rate is read on every price, so yield shows at once.
  *
  * A token that answers `asset()` is a vault share; a token whose `asset()` reverts is a USD token. The oracle trusts
- * that each token, or the asset of each vault share, is worth one USD, as the relayer already does for DAI.
+ * that each token, or the asset of each vault share, is worth one USD. Only add a token that is known to be one.
  *
  * TODO(leila): the price feed follow-up replaces it with an oracle that prices each token with a feed.
  */
-export class SimplePriceOracle implements PriceOracle {
+export class UsdPeggedPriceOracle implements ExtensiblePriceOracle {
   private constructor(
     private readonly client: Pick<PublicClient, 'readContract' | 'getBlock'>,
     private readonly ethUsdFeed: EthAddress,
-    /** Lower-case token address to its route. */
-    private readonly routes: ReadonlyMap<string, Route>,
+    /** Lower-case token address to its route. `addToken` adds to it. */
+    private readonly routes: Map<string, Route>,
   ) {}
 
   /** Create the oracle and classify every token in `options.tokens`. Throws when one cannot be classified. */
   static async create(
     client: Pick<PublicClient, 'readContract' | 'getBlock'>,
-    options: SimplePriceOracleOptions,
-  ): Promise<SimplePriceOracle> {
+    options: UsdPeggedPriceOracleOptions,
+  ): Promise<UsdPeggedPriceOracle> {
     const routes = await Promise.all(
       options.tokens.map(async token => [key(token), await classify(client, token)] as const),
     );
-    return new SimplePriceOracle(client, priceFeedForChainId(options.chainId), new Map(routes));
+    return new UsdPeggedPriceOracle(client, priceFeedForChainId(options.chainId), new Map(routes));
+  }
+
+  async addToken(token: EthAddress): Promise<void> {
+    if (this.routes.has(key(token))) {
+      return;
+    }
+    this.routes.set(key(token), await classify(this.client, token));
   }
 
   /** USD per ETH, scaled to 18 decimals. */
@@ -71,7 +78,7 @@ export class SimplePriceOracle implements PriceOracle {
   async getTokenPrice(token: EthAddress): Promise<TokenPrice> {
     const route = this.routes.get(key(token));
     if (!route) {
-      throw new Error(`token ${token} has no price: create the oracle with it in tokens`);
+      throw new Error(`token ${token} has no price: add it to the oracle first`);
     }
     if (route.kind === 'usd-token') {
       return { usdPerToken: ONE_USD, decimals: route.decimals };

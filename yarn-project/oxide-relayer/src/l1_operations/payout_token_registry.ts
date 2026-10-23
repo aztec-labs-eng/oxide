@@ -4,14 +4,15 @@ import type { Logger } from '@aztec-labs/foundation/log';
 import { depositPayoutTokenFor, depositTokensFor } from '@oxide/l1-contracts';
 import { addressKey } from '@oxide/watcher-lib/address-key';
 
-import { type PublicClient, erc20Abi } from 'viem';
+import type { ExtensiblePriceOracle } from '../price_oracle/price_oracle.js';
 
 /** What an L1-operations worker needs: whether it accepts a payout token. The answer can change while it runs. */
 export interface PayoutTokenFilter {
   accepts(token: EthAddress): boolean;
 }
 
-type ReadOnlyClient = Pick<PublicClient, 'readContract'>;
+/** Makes each accepted token priceable, and refuses a token that it cannot price. */
+type PayoutTokenPricer = Pick<ExtensiblePriceOracle, 'addToken'>;
 
 export class PayoutTokenRegistry implements PayoutTokenFilter {
   /** The accepted tokens, by `addressKey`. */
@@ -20,27 +21,27 @@ export class PayoutTokenRegistry implements PayoutTokenFilter {
   private ignoresDeploymentTokens = false;
 
   private constructor(
-    private readonly client: ReadOnlyClient,
+    private readonly pricer: PayoutTokenPricer,
     private readonly chainId: bigint,
     private readonly log: Logger,
   ) {}
 
   /**
-   * Creates the registry.
+   * Creates the registry. It adds each accepted token to `pricer`, so the workers can price gas in it.
    * @param `configuredTokens` If given, it is the fixed set of payout tokens and no more tokens will be added. When
    * it is undefined, the registry starts empty and every deployment's token should be added with `addDeployment`.
    */
   static async create(
-    client: ReadOnlyClient,
+    pricer: PayoutTokenPricer,
     configuredTokens: EthAddress[] | undefined,
     context: { chainId: bigint; log: Logger },
   ): Promise<PayoutTokenRegistry> {
-    const registry = new PayoutTokenRegistry(client, context.chainId, context.log);
+    const registry = new PayoutTokenRegistry(pricer, context.chainId, context.log);
     if (configuredTokens) {
       if (configuredTokens.length === 0) {
         throw new Error('the configured payout tokens must contain at least one token');
       }
-      await Promise.all(configuredTokens.map(token => assertPriceable(client, token)));
+      await Promise.all(configuredTokens.map(token => pricer.addToken(token)));
       configuredTokens.forEach(token => registry.tokens.add(addressKey(token)));
       registry.ignoresDeploymentTokens = true;
     }
@@ -48,8 +49,8 @@ export class PayoutTokenRegistry implements PayoutTokenFilter {
   }
 
   /**
-   * Registers a deployment's token and the tokens that its deposit sweeps pay out in. Throws when a new token is not
-   * priceable. Does nothing when a configured list is given.
+   * Registers a deployment's token and the tokens that its deposit sweeps pay out in. Throws when the pricer refuses a
+   * new token. Does nothing when a configured list is given.
    */
   async addDeployment(deployment: { label: string; token: EthAddress }): Promise<void> {
     if (this.ignoresDeploymentTokens) {
@@ -59,7 +60,7 @@ export class PayoutTokenRegistry implements PayoutTokenFilter {
     const added = this.tokensOf(deployment.token).filter(token => !this.accepts(token));
     await Promise.all(
       added.map(token =>
-        assertPriceable(this.client, token).catch((error: unknown) => {
+        this.pricer.addToken(token).catch((error: unknown) => {
           throw new Error(`deployment ${deployment.label}: ${error instanceof Error ? error.message : String(error)}`);
         }),
       ),
@@ -90,18 +91,4 @@ export class PayoutTokenRegistry implements PayoutTokenFilter {
 
 function unique(tokens: EthAddress[]): EthAddress[] {
   return tokens.filter((token, index) => tokens.findIndex(other => other.equals(token)) === index);
-}
-
-/**
- * Each profit floor is `weiToUSD`, an 18-decimal USD amount. The relayer can price only an 18-decimal USD
- * stablecoin right now.
- * TODO: Price each payout token with its own price feed, from its deployment, instead of as 1 USD.
- */
-async function assertPriceable(client: ReadOnlyClient, token: EthAddress): Promise<void> {
-  const decimals = await client.readContract({ address: token.toString(), abi: erc20Abi, functionName: 'decimals' });
-  if (decimals !== 18) {
-    throw new Error(
-      `payout token ${token.toString()} has ${decimals} decimals; the relayer prices payouts as 18-decimal USD`,
-    );
-  }
 }

@@ -31,7 +31,8 @@ import {
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import type { SentL1Tx } from '../l1/l1_tx_queue.js';
-import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
+import { fixedPriceOracle } from '../price_oracle/fixed_price_oracle.js';
+import type { PriceOracle } from '../price_oracle/price_oracle.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
@@ -140,9 +141,7 @@ function fakeSender(opts: FakeSenderOpts = {}) {
   return { client, l1TxQueue, sendTransaction };
 }
 
-const identityOracle = {
-  weiToUSD: (wei: bigint) => Promise.resolve(wei),
-} as unknown as ChainlinkPriceOracle;
+const identityOracle = fixedPriceOracle();
 
 /** The sent `execute` arguments past the operation: the minimum payout, the gas to cover and the price. */
 function sentPayoutArgs(data: Hex) {
@@ -162,7 +161,7 @@ function buildSubmitter(
     config?: Partial<L1OperationsSubmissionConfig>;
     feeValues?: FeeValuesEIP1559;
     blockNumbers?: bigint[];
-    priceOracle?: ChainlinkPriceOracle;
+    priceOracle?: PriceOracle;
     maxFeePerGasCap?: bigint;
     outcome?: FakeSenderOpts['outcome'];
     simulated?: boolean;
@@ -914,9 +913,7 @@ describe('L1OperationSubmitter', () => {
   it('sends the oracle price with the gas to cover', async () => {
     await withStore(async store => {
       const usdPerEth = 2_741n;
-      const priceOracle = {
-        weiToUSD: (wei: bigint) => Promise.resolve(wei * usdPerEth),
-      } as unknown as ChainlinkPriceOracle;
+      const priceOracle = fixedPriceOracle(usdPerEth);
       const { submitter, sendTransaction } = buildSubmitter(store, {
         priceOracle,
         quote: () => Promise.resolve({ status: 'success' as const, result: GAS_TO_COVER * usdPerEth }),
@@ -931,12 +928,34 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
+  it('prices gas in the payout token of the operation', async () => {
+    await withStore(async store => {
+      const usdPerEth = 2_741n;
+      // The payout token is worth two USD, for example a vault share, so the gas costs half as many units.
+      const twoUsd = 2n * 10n ** 18n;
+      const priceOracle: PriceOracle = {
+        getEthPrice: () => Promise.resolve(usdPerEth * 10n ** 18n),
+        getTokenPrice: token =>
+          token.equals(PAYOUT_TOKEN)
+            ? Promise.resolve({ usdPerToken: twoUsd, decimals: 18 })
+            : Promise.reject(new Error(`unexpected token ${token.toString()}`)),
+      };
+      const { submitter, sendTransaction } = buildSubmitter(store, {
+        priceOracle,
+        quote: () => Promise.resolve({ status: 'success' as const, result: GAS_TO_COVER * usdPerEth }),
+      });
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, deferred: 0 });
+      expect(sentPayoutArgs(sendTransaction.mock.calls[0][0].data as Hex)).toMatchObject({
+        tokenWeiPerEth: (usdPerEth * WEI_PER_ETH) / 2n,
+      });
+    });
+  });
+
   it('defers a payout one unit below the break-even at the oracle price', async () => {
     await withStore(async store => {
       const usdPerEth = 2_741n;
-      const priceOracle = {
-        weiToUSD: (wei: bigint) => Promise.resolve(wei * usdPerEth),
-      } as unknown as ChainlinkPriceOracle;
+      const priceOracle = fixedPriceOracle(usdPerEth);
       const { submitter, sendTransaction } = buildSubmitter(store, {
         priceOracle,
         quote: () => Promise.resolve({ status: 'success' as const, result: GAS_TO_COVER * usdPerEth - 1n }),

@@ -16,7 +16,7 @@ import type { L1OperationOwnership } from './l1_operations/l1_operation_router.j
 import type { PayoutTokenFilter } from './l1_operations/payout_token_registry.js';
 import type { WithdrawalCompletion } from './l1_operations/withdrawal_completion.js';
 import { LogRecorder, OPERATOR_LEVELS } from './log_recorder.js';
-import type { ChainlinkPriceOracle } from './price_oracle/chainlink_price_oracle.js';
+import { fixedPriceOracle } from './price_oracle/fixed_price_oracle.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from './state/test_fixtures.js';
 import type { StateStore } from './state/types.js';
@@ -110,7 +110,7 @@ const NO_WITHDRAWALS = {
   outboxStatus: () => Promise.resolve({ status: 'waiting' }),
   resolveCalldata: () => Promise.reject(new Error('unexpected withdrawal completion')),
 } as unknown as WithdrawalCompletion;
-const IDENTITY_ORACLE = { weiToUSD: (wei: bigint) => Promise.resolve(wei) } as unknown as ChainlinkPriceOracle;
+const IDENTITY_ORACLE = fixedPriceOracle();
 
 async function withStore(run: (store: StateStore) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-idle-logs-'));

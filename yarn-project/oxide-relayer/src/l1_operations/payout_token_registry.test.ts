@@ -10,16 +10,16 @@ import { PayoutTokenRegistry } from './payout_token_registry.js';
 
 const TESTNET = 11155111n;
 
-/** Answers `decimals()` from `decimalsOf`, 18 by default, and records each token it reads. */
-function fakeClient(read: EthAddress[] = [], decimalsOf: (token: EthAddress) => number = () => 18) {
+/** Records each token that it is asked to add, and refuses each token in `refused`. */
+function fakePricer(added: EthAddress[] = [], refused: EthAddress[] = []) {
   return {
-    readContract: ({ address, functionName }: { address: string; functionName: string }) => {
-      expect(functionName).toBe('decimals');
-      const token = EthAddress.fromString(address);
-      read.push(token);
-      return Promise.resolve(decimalsOf(token));
+    addToken: (token: EthAddress) => {
+      added.push(token);
+      return refused.some(other => other.equals(token))
+        ? Promise.reject(new Error(`cannot price token ${token.toString()}`))
+        : Promise.resolve();
     },
-  } as unknown as Parameters<typeof PayoutTokenRegistry.create>[0];
+  };
 }
 
 /** A logger that records the info and warn messages. */
@@ -41,8 +41,8 @@ describe('PayoutTokenRegistry', () => {
   const sUsds = EthAddress.random();
 
   /** A default registry with each of `tokens` registered as a deployment, as `runRelayer` does at startup. */
-  async function registered(chainId: bigint, tokens: EthAddress[], client = fakeClient(), log = quiet) {
-    const registry = await PayoutTokenRegistry.create(client, undefined, { chainId, log });
+  async function registered(chainId: bigint, tokens: EthAddress[], pricer = fakePricer(), log = quiet) {
+    const registry = await PayoutTokenRegistry.create(pricer, undefined, { chainId, log });
     for (const [index, token] of tokens.entries()) {
       await registry.addDeployment({ label: `v${index + 1}`, token });
     }
@@ -50,7 +50,7 @@ describe('PayoutTokenRegistry', () => {
   }
 
   it('starts empty and accepts the token of every registered deployment, so the sUSDS worker accepts DAI', async () => {
-    const empty = await PayoutTokenRegistry.create(fakeClient(), undefined, { chainId: TESTNET, log: quiet });
+    const empty = await PayoutTokenRegistry.create(fakePricer(), undefined, { chainId: TESTNET, log: quiet });
     expect(empty.list()).toEqual([]);
     const registry = await registered(TESTNET, [sUsds, dai]);
     expect(registry.list()).toEqual(keys(sUsds, dai));
@@ -65,7 +65,7 @@ describe('PayoutTokenRegistry', () => {
 
   it('widens the tokens for a worker that already holds the registry, and logs the change', async () => {
     const { info, log } = recordingLog();
-    const registry = await registered(TESTNET, [dai], fakeClient(), log);
+    const registry = await registered(TESTNET, [dai], fakePricer(), log);
     // A worker started before the addition holds the same registry as its filter.
     const filter = registry;
     expect(filter.accepts(sUsds)).toBe(false);
@@ -78,52 +78,41 @@ describe('PayoutTokenRegistry', () => {
     ]);
   });
 
-  it('checks a token only when it is new', async () => {
-    const read: EthAddress[] = [];
-    const registry = await registered(TESTNET, [dai, sUsds], fakeClient(read));
-    expect(read).toEqual([dai, sUsds]);
-    read.length = 0;
+  it('adds a token to the pricer only when it is new', async () => {
+    const added: EthAddress[] = [];
+    const registry = await registered(TESTNET, [dai, sUsds], fakePricer(added));
+    expect(added).toEqual([dai, sUsds]);
+    added.length = 0;
     await registry.addDeployment({ label: 'v3', token: dai });
-    expect(read).toEqual([]);
+    expect(added).toEqual([]);
   });
 
-  it('fails a deployment with a token that does not have 18 decimals and adds nothing', async () => {
+  it('fails a deployment with a token that the pricer refuses and adds nothing', async () => {
     const odd = EthAddress.random();
-    const registry = await registered(
-      TESTNET,
-      [dai],
-      fakeClient([], token => (token.equals(odd) ? 6 : 18)),
-    );
+    const registry = await registered(TESTNET, [dai], fakePricer([], [odd]));
     await expect(registry.addDeployment({ label: 'v3', token: odd })).rejects.toThrow(
-      `deployment v3: payout token ${odd.toString()} has 6 decimals; the relayer prices payouts as 18-decimal USD`,
+      `deployment v3: cannot price token ${odd.toString()}`,
     );
     expect(registry.list()).toEqual(keys(dai));
   });
 
-  it('keeps a configured list fixed, after a check of each token', async () => {
-    const read: EthAddress[] = [];
-    const registry = await PayoutTokenRegistry.create(fakeClient(read), [dai, sUsds], { chainId: 1n, log: quiet });
-    expect(read).toEqual([dai, sUsds]);
+  it('keeps a configured list fixed, after it adds each token to the pricer', async () => {
+    const added: EthAddress[] = [];
+    const registry = await PayoutTokenRegistry.create(fakePricer(added), [dai, sUsds], { chainId: 1n, log: quiet });
+    expect(added).toEqual([dai, sUsds]);
     await registry.addDeployment({ label: 'v4', token: EthAddress.random() });
     expect(registry.list()).toEqual(keys(dai, sUsds));
   });
 
   it('fails startup when the configured list is empty', async () => {
-    await expect(PayoutTokenRegistry.create(fakeClient(), [], { chainId: TESTNET, log: quiet })).rejects.toThrow(
+    await expect(PayoutTokenRegistry.create(fakePricer(), [], { chainId: TESTNET, log: quiet })).rejects.toThrow(
       'the configured payout tokens must contain at least one token',
     );
   });
 
-  it('fails startup when one configured token does not have 18 decimals', async () => {
+  it('fails startup when the pricer refuses one configured token', async () => {
     await expect(
-      PayoutTokenRegistry.create(
-        fakeClient([], token => (token.equals(sUsds) ? 6 : 18)),
-        [dai, sUsds],
-        {
-          chainId: TESTNET,
-          log: quiet,
-        },
-      ),
-    ).rejects.toThrow(`payout token ${sUsds.toString()} has 6 decimals`);
+      PayoutTokenRegistry.create(fakePricer([], [sUsds]), [dai, sUsds], { chainId: TESTNET, log: quiet }),
+    ).rejects.toThrow(`cannot price token ${sUsds.toString()}`);
   });
 });

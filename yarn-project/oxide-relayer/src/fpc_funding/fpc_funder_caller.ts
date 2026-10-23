@@ -9,13 +9,14 @@ import {
   SIMULATED_SENDER_BALANCE,
   UINT256_EXTRA_CALLDATA_GAS,
   encodeOperationExecute,
+  gasCostInToken,
 } from '@oxide/oxide-client/l1_operation_quote.js';
 
 import { type Hex, type PublicClient, encodeFunctionData } from 'viem';
 
 import { CauseTransitions } from '../cause_transitions.js';
 import { type L1TxQueue, type SendL1Tx, type SentL1Tx, isAboveMaxFeePerGas } from '../l1/l1_tx_queue.js';
-import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
+import { type ExtensiblePriceOracle, readTokenUnitsPerEth } from '../price_oracle/price_oracle.js';
 
 export const DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS = 60_000;
 
@@ -27,7 +28,7 @@ export interface FpcFunderCallerConfig {
   executorVersion: OperationExecutorVersion;
   client: PublicClient;
   l1TxQueue: Pick<L1TxQueue, 'enqueue' | 'address' | 'maxFeePerGasCap'>;
-  priceOracle: ChainlinkPriceOracle;
+  priceOracle: ExtensiblePriceOracle;
   /** Call whenever the quote is nonzero, skipping the break-even check. */
   allowUnprofitable: boolean;
   pollIntervalMs?: number;
@@ -149,7 +150,8 @@ export class FpcFunderCaller {
     if (!this.config.allowUnprofitable) {
       // Break-even for the exact tx being sent, in payout-token units. The bounty ramp is the margin: an
       // unprofitable call becomes profitable by waiting.
-      floor = await this.config.priceOracle.weiToUSD(gasLimit * price.maxFeePerGas);
+      const tokenUnitsPerEth = await readTokenUnitsPerEth(this.config.priceOracle, inputToken);
+      floor = gasCostInToken(gasLimit, price.maxFeePerGas, tokenUnitsPerEth);
     }
     if (bounty < floor) {
       // The bounty ramps every block, so the amounts change while the state does not. Only the state opens the gate.
@@ -229,7 +231,9 @@ export class FpcFunderCaller {
         abi: IFPCFunderAbi,
         functionName: 'inputToken',
       });
-      this.inputToken = EthAddress.fromString(raw);
+      const inputToken = EthAddress.fromString(raw);
+      await this.config.priceOracle.addToken(inputToken);
+      this.inputToken = inputToken;
     }
     return this.inputToken;
   }

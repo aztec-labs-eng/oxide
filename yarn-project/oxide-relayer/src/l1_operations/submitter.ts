@@ -11,7 +11,6 @@ import {
   type OperationExecutorVersion,
   SIMULATED_SENDER_BALANCE,
   type SimulateL1OperationArgs,
-  WEI_PER_ETH,
   encodeOperationExecute,
   estimateL1OperationFeeValues,
   relayerGasCost,
@@ -24,7 +23,7 @@ import { type FeeValuesEIP1559, type Hex, type PublicClient, type TransactionRec
 import { CauseTransitions } from '../cause_transitions.js';
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import { type L1TxQueue, type SendL1Tx, type SentL1Tx, isAboveMaxFeePerGas } from '../l1/l1_tx_queue.js';
-import type { ChainlinkPriceOracle } from '../price_oracle/chainlink_price_oracle.js';
+import { type PriceOracle, readTokenUnitsPerEth } from '../price_oracle/price_oracle.js';
 import type { RelayerDeferReason, RelayerTelemetry } from '../relayer_telemetry.js';
 import type { PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
 import type { L1OperationOwnership } from './l1_operation_router.js';
@@ -42,7 +41,7 @@ export interface L1OperationSubmitterDeps {
   client: PublicClient;
   l1TxQueue: Pick<L1TxQueue, 'enqueue' | 'address' | 'maxFeePerGasCap'>;
   store: StateStore;
-  priceOracle: ChainlinkPriceOracle;
+  priceOracle: PriceOracle;
   screener: L1OperationScreener;
   config: L1OperationsSubmissionConfig;
   withdrawalCompletion: WithdrawalCompletion;
@@ -85,10 +84,9 @@ export interface L1OperationRunSummary {
 }
 
 /**
- * Polls due L1 operations, simulates each through the executor, and submits the profitable ones.
- *
- * `weiToUSD` returns 18-decimal USD, which is a payout amount because the syncer stores only operations that pay out
- * in an accepted payout token, an 18-decimal USD stablecoin.
+ * Polls due L1 operations, simulates each through the executor, and submits the profitable ones. It prices gas in the
+ * payout token of each operation. The syncer stores only operations that pay out in an accepted payout token, and the
+ * price oracle prices each accepted payout token.
  */
 export class L1OperationSubmitter {
   private readonly log: Logger;
@@ -214,7 +212,12 @@ export class L1OperationSubmitter {
       return { kind: 'blocked', listed };
     }
 
-    const { gasLimit, minPayout, gasCostArgs, quotedGasCost } = await this.#price(quote, payout, quoteBlock);
+    const { gasLimit, minPayout, gasCostArgs, quotedGasCost } = await this.#price(
+      quote,
+      operation.payoutToken,
+      payout,
+      quoteBlock,
+    );
     if (payout < quotedGasCost) {
       return { kind: 'unprofitable', payout, gasCost: quotedGasCost };
     }
@@ -235,6 +238,7 @@ export class L1OperationSubmitter {
    */
   async #price(
     quote: SimulateL1OperationArgs,
+    payoutToken: EthAddress,
     payout: bigint,
     quoteBlock: L1OperationQuoteBlock,
   ): Promise<{ gasLimit: bigint; minPayout: bigint; gasCostArgs: ExecuteGasCostArgs; quotedGasCost: bigint }> {
@@ -257,7 +261,7 @@ export class L1OperationSubmitter {
       throw new Error(`gas simulation failed: ${errMessage(gasSimulation.error)}`);
     }
     const { gasToCover } = gasSimulation;
-    const tokenWeiPerEth = await this.deps.priceOracle.weiToUSD(WEI_PER_ETH);
+    const tokenWeiPerEth = await readTokenUnitsPerEth(this.deps.priceOracle, payoutToken);
     const quotedGasCost = relayerGasCost(executorVersion, gasToCover, quoteBlock, quote.feeValues, tokenWeiPerEth);
     if (executorVersion === 'legacy') {
       return { gasLimit, minPayout: quotedGasCost, gasCostArgs: NO_EXECUTE_GAS_COST, quotedGasCost };

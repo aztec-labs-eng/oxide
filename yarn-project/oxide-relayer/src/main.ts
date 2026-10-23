@@ -2,6 +2,7 @@ import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 
 import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
+import { priceFeedForChainId } from '@oxide/oxide-client/eth_usd_price_feed.js';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
 import { readOperationExecutorVersion } from '@oxide/oxide-client/l1_operation_quote.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
@@ -28,7 +29,7 @@ import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { L1OperationRouter } from './l1_operations/l1_operation_router.js';
 import { PayoutTokenRegistry } from './l1_operations/payout_token_registry.js';
 import { WithdrawalCompletion } from './l1_operations/withdrawal_completion.js';
-import { ChainlinkPriceOracle } from './price_oracle/chainlink_price_oracle.js';
+import { UsdPeggedPriceOracle } from './price_oracle/usd_pegged_price_oracle.js';
 import { startEpochProofs } from './prover/index.js';
 import { RelayerTelemetry } from './relayer_telemetry.js';
 import { createEphemeralSigner, hasSignerKey, loadSigner } from './signers/index.js';
@@ -123,7 +124,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   const currentServices: Array<{ stop(): Promise<void> }> = [];
   try {
     state = await openSqliteStateStore(currentStatePath, identity(manifest.current));
-    const priceOracle = new ChainlinkPriceOracle(publicClient, { chainId });
+    const priceOracle = await UsdPeggedPriceOracle.create(publicClient, { chainId, tokens: [] });
     console.log(
       [
         `oxide-relayer starting label=${manifest.current.label}`,
@@ -139,7 +140,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         `signer=${signer.backend}:${signer.address}`,
         `submission=${config.disableSubmission ? 'disabled' : 'enabled'}`,
         `l1MaxFeePerGasGwei=${config.l1MaxFeePerGasGwei ?? '(none)'}`,
-        `priceFeed=${priceOracle.feed.toString()}`,
+        `priceFeed=${priceFeedForChainId(chainId).toString()}`,
         `sdn=${config.modes.includes('l1-operations') ? rpcHost(config.sdnUrl ?? OFAC_SDN_LIST_URL) : '(none)'}`,
         `l1OperationScreening=${config.modes.includes('l1-operations') ? 'enabled' : 'disabled'}`,
       ].join(' '),
@@ -180,7 +181,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       // the pinned deployment first, which is always running, then the manifest order. The owner of an operation can
       // change; a worker that saved the operation then gives way to the new owner before it submits.
       const router = new L1OperationRouter(log);
-      const payoutTokenRegistry = await PayoutTokenRegistry.create(publicClient, config.l1OperationsPayoutTokens, {
+      const payoutTokenRegistry = await PayoutTokenRegistry.create(priceOracle, config.l1OperationsPayoutTokens, {
         chainId,
         log,
       });
@@ -192,6 +193,9 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         await payoutTokenRegistry.addDeployment({ label: deployment.label, token: deployment.publicConfig.token });
       }
       log.info(`L1 operations accept payout in ${payoutTokenRegistry.list().join(', ')}`);
+      for (const line of priceOracle.describe()) {
+        log.info(`L1 operation gas pricing: ${line}`);
+      }
       const start = async (deployment: ResolvedManifestDeployment, store: SqliteStateStore) => {
         const { publicConfig, label } = deployment;
         const portal = new OxidePortalContract(publicClient, publicConfig.portal);
