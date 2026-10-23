@@ -9,12 +9,12 @@ import {Math} from "@oz/utils/math/Math.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {IOperationExecutor} from "./interfaces/IOperationExecutor.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
-import {RelayerSubsidyMeter} from "./RelayerSubsidyMeter.sol";
+import {USDStablecoinSubsidyBase} from "./USDStablecoinSubsidyBase.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-contract PlainWithdrawalSubsidy is RelayerSubsidyMeter, ReentrancyGuardTransient {
+contract PlainWithdrawalSubsidy is USDStablecoinSubsidyBase, ReentrancyGuardTransient {
   using SafeERC20 for IERC20;
 
   struct FlowPricing {
@@ -62,19 +62,11 @@ contract PlainWithdrawalSubsidy is RelayerSubsidyMeter, ReentrancyGuardTransient
     address _executor,
     bytes32 _operationExecutorCodeHash,
     AggregatorV3Interface _priceFeed
-  ) RelayerSubsidyMeter(_owner, _token, _priceFeed) {
+  ) USDStablecoinSubsidyBase(_owner, _token, _priceFeed) {
     require(_executor != address(0), Errors.PlainWithdrawalSubsidy__ZeroExecutor());
     PORTAL = _portal;
     EXECUTOR = _executor;
     OPERATION_EXECUTOR_CODEHASH = _operationExecutorCodeHash;
-  }
-
-  function _requireFeedWithCode(AggregatorV3Interface _priceFeed) internal view override {
-    require(address(_priceFeed).code.length > 0, Errors.PlainWithdrawalSubsidy__FeedWithoutCode());
-  }
-
-  function _requireFeedDecimals(uint8 _decimals) internal pure override {
-    require(_decimals == FEED_DECIMALS, Errors.PlainWithdrawalSubsidy__UnexpectedFeedDecimals(_decimals));
   }
 
   function setFlowPricing(IExecutor.Flow _flow, FlowPricing calldata _pricing) external onlyOwner {

@@ -14,10 +14,10 @@ import {IForwardingTable} from "./interfaces/IForwardingTable.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {USDC, USDT} from "./ThreePoolLib.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
-import {RelayerSubsidyMeter} from "./RelayerSubsidyMeter.sol";
+import {USDStablecoinSubsidyBase} from "./USDStablecoinSubsidyBase.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-contract DepositSubsidy is RelayerSubsidyMeter, ReentrancyGuardTransient {
+contract DepositSubsidy is USDStablecoinSubsidyBase, ReentrancyGuardTransient {
   using SafeERC20 for IERC20;
 
   // solhint-disable oxide/no-comments
@@ -99,19 +99,11 @@ contract DepositSubsidy is RelayerSubsidyMeter, ReentrancyGuardTransient {
     IOperationExecutor _executor,
     AggregatorV3Interface _priceFeed,
     SIPAFactory _sipaFactory
-  ) RelayerSubsidyMeter(_owner, IOxidePortal(_portal).UNDERLYING(), _priceFeed) {
+  ) USDStablecoinSubsidyBase(_owner, IOxidePortal(_portal).UNDERLYING(), _priceFeed) {
     PORTAL = _portal;
     EXECUTOR = _executor;
     SIPA_FACTORY = _sipaFactory;
     ROLLUP_VERSION = IOxidePortal(_portal).ROLLUP_VERSION();
-  }
-
-  function _requireFeedWithCode(AggregatorV3Interface _priceFeed) internal view override {
-    require(address(_priceFeed).code.length > 0, Errors.DepositSubsidy__FeedWithoutCode());
-  }
-
-  function _requireFeedDecimals(uint8 _decimals) internal pure override {
-    require(_decimals == FEED_DECIMALS, Errors.DepositSubsidy__UnexpectedFeedDecimals(_decimals));
   }
 
   function setDepositConfig(uint128 _targetRelayerProfit, uint128 _maxSubsidyPerOperation, uint128 _minCreditedAmount)

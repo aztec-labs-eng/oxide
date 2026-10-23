@@ -90,7 +90,7 @@ contract DepositSubsidyTest is OxidePortalBase {
   }
 
   function test_GivenCodelessFeed_WhenConstructed_ThenReverts() external {
-    vm.expectRevert(Errors.DepositSubsidy__FeedWithoutCode.selector);
+    vm.expectRevert(Errors.USDStablecoinSubsidyBase__FeedWithoutCode.selector);
     new DepositSubsidy(
       OWNER,
       address(portal),
@@ -99,7 +99,7 @@ contract DepositSubsidyTest is OxidePortalBase {
       sipaFactory
     );
 
-    vm.expectRevert(Errors.DepositSubsidy__FeedWithoutCode.selector);
+    vm.expectRevert(Errors.USDStablecoinSubsidyBase__FeedWithoutCode.selector);
     new DepositSubsidy(
       OWNER,
       address(portal),
@@ -111,7 +111,7 @@ contract DepositSubsidyTest is OxidePortalBase {
 
   function test_GivenFeedWithout8Decimals_WhenConstructed_ThenReverts() external {
     MockV3Aggregator feed18 = new MockV3Aggregator(18, 2500e18);
-    vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidy__UnexpectedFeedDecimals.selector, 18));
+    vm.expectRevert(abi.encodeWithSelector(Errors.USDStablecoinSubsidyBase__UnexpectedFeedDecimals.selector, 18));
     _newSm(address(feed18));
   }
 

@@ -10,9 +10,10 @@ import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {IOperationExecutor} from "./interfaces/IOperationExecutor.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
 import {EthUsdMinOutLib} from "./EthUsdMinOutLib.sol";
+import {Errors} from "./Errors.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
-abstract contract RelayerSubsidyMeter is Ownable {
+abstract contract USDStablecoinSubsidyBase is Ownable {
   using SafeERC20 for IERC20;
 
   struct RelayerContext {
@@ -31,19 +32,16 @@ abstract contract RelayerSubsidyMeter is Ownable {
   uint8 public constant FEED_DECIMALS = 8;
 
   constructor(address _owner, IERC20 _token, AggregatorV3Interface _priceFeed) Ownable(_owner) {
-    _requireFeedWithCode(_priceFeed);
+    require(address(_priceFeed).code.length > 0, Errors.USDStablecoinSubsidyBase__FeedWithoutCode());
     // solhint-disable oxide/no-comments
     // The subsidy expects a Chainlink ETH/USD feed, which has 8 decimals.
     // solhint-enable oxide/no-comments
-    _requireFeedDecimals(_priceFeed.decimals());
+    uint8 feedDecimals = _priceFeed.decimals();
+    require(feedDecimals == FEED_DECIMALS, Errors.USDStablecoinSubsidyBase__UnexpectedFeedDecimals(feedDecimals));
     TOKEN = _token;
     TOKEN_DECIMALS = IERC20Metadata(address(_token)).decimals();
     PRICE_FEED = _priceFeed;
   }
-
-  function _requireFeedWithCode(AggregatorV3Interface _priceFeed) internal view virtual;
-
-  function _requireFeedDecimals(uint8 _decimals) internal pure virtual;
 
   function defund() external onlyOwner {
     TOKEN.safeTransfer(owner(), TOKEN.balanceOf(address(this)));
