@@ -1,0 +1,23 @@
+{
+  "adopt": {
+    "source": "v5-dev dep-dai002 + dep-sky002; Sepolia 11155111 block 11977455; https://v5-dev.oxide.dev.zk.money/v1/v5-dev/releases.json",
+    "domainOwner": "0x8fbe5fb4cf5a0ef1eeea7928b0866d553af2701a",
+    "nameRegistry": {
+      "address": "0x38dbfb391d5211acf6e7e7e89688d2ed59d8bc56",
+      "codeHash": "0x2c66cec5d9c8ae5b4ad3efd13e400688844f6e6864207dae44e18524955cbcb3"
+    },
+    "accountMetadataRegistry": {
+      "address": "0xaefaae62bfd4316b4f12607c88c7226673cc4ca4",
+      "codeHash": "0x0e52c4103ad2d3931c79c1e99b0a5be81f774ba91e9a9f0ac7b2c0b356446133"
+    },
+    "accountFactory": {
+      "address": "0x587dda1d3dffb5bb1064226e661b8f963e81fd99",
+      "codeHash": "0x9796f93ebf28201407fece139a894ab2c8e99a95c086581fedab4274d3e7e047"
+    },
+    "accountImplementationCodeHash": "0xb80c7927a9126f6fe5424a2615243ad2a7c18f11559a383fee64044df9adb6fd",
+    "legacyNameCore": {
+      "registrationController": "0xeb45b94907de2619ff6b238e073dc76f9989368a",
+      "resolver": "0x001d296e0d13e004d48b09be098e5e3078e5b529"
+    }
+  }
+}
