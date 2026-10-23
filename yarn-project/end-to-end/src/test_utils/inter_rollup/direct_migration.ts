@@ -238,8 +238,9 @@ export async function subsidyPaymentIn(
 }
 
 /**
- * Expects the subsidy to have priced the gas of the receipt, at most a small tolerance below it and not much more. The
- * forge calibration of the subsidy (`MigrationSubsidy.relayedExit.t.sol`) checks the same bounds on the gas that its
+ * Expects the subsidy to have priced the gas of the receipt, at most {@link MAX_PRICED_GAS_UNDER_RECEIPT} below it and
+ * at most {@link MAX_PRICED_GAS_OVER_RECEIPT} above it. The forge calibration of the subsidy
+ * (`MigrationSubsidy.relayedExit.t.sol`) has the same lower bound, but it accepts no priced gas above the gas that its
  * harness measures.
  */
 export function expectPricedGasWithinReceipt(payment: SubsidyPayment): void {
