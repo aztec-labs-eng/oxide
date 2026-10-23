@@ -24,7 +24,8 @@ import type { RollupSetup } from './rollup/rollup_setup.js';
  * executes is one where a profitable relayer exists.
  *
  * The rungs cover the relayer profitability doc of 29 September 2026: a mainnet base fee of 1.3 to 2.4 gwei, and its
- * 5 gwei target. A quiet rung below every subsidy's range shows what the user's share alone must cover. `rise` and `fall` move the base fee one EIP-1559 step (12.5%) between the relayer's quote and the
+ * 5 gwei target. A quiet rung below the range of the deposit and withdrawal subsidies shows what the user's share alone
+ * must cover. `rise` and `fall` move the base fee one EIP-1559 step (12.5%) between the relayer's quote and the
  * relayer transaction's block: a rise raises the gas the relayer pays, and a fall lowers the subsidy the transaction
  * earns.
  */
@@ -33,15 +34,16 @@ export interface GasRung {
   baseFeeWei: bigint;
   step: L1BaseFeeStep;
   /**
-   * The rung is below the range of every subsidy, so no subsidy pays and the user's share alone has to clear the floor.
-   * At 0.02 gwei the withdrawal subsidy prices at most 0.02 + 0.1 gwei, below its 0.13 gwei start price, and the deposit
-   * subsidy's priced gas plus its margin is below the sweep fee.
+   * The rung is below the range of the deposit and withdrawal subsidies, so they pay nothing and the user's share alone
+   * has to clear the floor. At 0.02 gwei the withdrawal subsidy prices at most 0.02 + 0.1 gwei, below its 0.13 gwei
+   * start price, and the deposit subsidy's priced gas plus its margin is below the sweep fee. A flow whose subsidy pays
+   * at this rung says so with {@link LadderFlow.subsidyPaysAt}.
    */
   belowSubsidyRange?: boolean;
 }
 
 export const GAS_LADDER: GasRung[] = [
-  { name: '0.02 gwei, below every subsidy', baseFeeWei: parseGwei('0.02'), step: 'hold', belowSubsidyRange: true },
+  { name: '0.02 gwei', baseFeeWei: parseGwei('0.02'), step: 'hold', belowSubsidyRange: true },
   { name: '1 gwei', baseFeeWei: parseGwei('1'), step: 'hold' },
   { name: '2 gwei', baseFeeWei: parseGwei('2'), step: 'hold' },
   { name: '5 gwei', baseFeeWei: parseGwei('5'), step: 'hold' },
@@ -120,6 +122,13 @@ export interface LadderFlow {
   prepare(): Promise<PreparedOperation>;
   /** Expects the subsidy to have paid no more in `relayerTx` than this flow's pricing allows. */
   expectSubsidyBound(relayerTx: RelayerTransaction, ethUsdAnswer: bigint): Promise<void> | void;
+  /** Whether the subsidy pays a share at `rung`. Without it, the subsidy pays unless the rung is below its range. */
+  subsidyPaysAt?(rung: GasRung): boolean;
+}
+
+/** Whether the subsidy of `flow` pays a share at `rung`. */
+function subsidyPaysAt(flow: LadderFlow, rung: GasRung): boolean {
+  return flow.subsidyPaysAt ? flow.subsidyPaysAt(rung) : !rung.belowSubsidyRange;
 }
 
 /** What a ladder's relayer transaction must show beyond its payout. */
@@ -158,7 +167,7 @@ export async function executeAtRung(
   );
   await expectLadderRelayerTransaction(relayer, flow, relayerTx, {
     step: rung.step,
-    subsidy: rung.belowSubsidyRange ? 'none' : 'pays',
+    subsidy: subsidyPaysAt(flow, rung) ? 'pays' : 'none',
   });
   return relayerTx;
 }
@@ -183,15 +192,51 @@ export async function executeAfterRefill(
     refillPot(): Promise<void>;
   },
 ): Promise<RelayerTransaction> {
+  return await executeAfterDeferral(rollupSetup, relayer, flow, rung, {
+    defer: async () => {
+      await emptyPot();
+      expect(await flow.potBalance()).toBe(0n);
+    },
+    lift: refillPot,
+  });
+}
+
+/**
+ * Runs one operation of `flow` that the relayer defers at the held base fee of `deferAt`, and executes once the
+ * condition changes. At `deferAt` the relayer defers the operation without spending an attempt or a transaction. Then
+ * `lift` changes a condition, and the relayer executes the operation with a subsidy share at the held base fee of
+ * `executeAt`. `executeAt` defaults to `deferAt`, so that only `lift` changes. The ETH/USD price stays at
+ * {@link LADDER_ETH_USD} from the deferral to the relayer transaction.
+ */
+export async function executeAfterDeferral(
+  rollupSetup: RollupSetup,
+  relayer: LadderRelayer,
+  flow: LadderFlow,
+  deferAt: GasRung,
+  {
+    defer,
+    lift,
+    executeAt = deferAt,
+  }: {
+    /** Changes a condition so that the relayer defers the operation. It runs before the gate lifts. */
+    defer?(): Promise<void>;
+    /**
+     * Changes a condition so that the relayer can execute the operation. It runs while the base fee of `deferAt` is
+     * pinned, so its tx pays `PINNED_BASE_FEE_TX_FEES` (`l1/gas.ts`).
+     */
+    lift?(): Promise<void>;
+    /** The rung whose base fee the relayer executes the operation at. */
+    executeAt?: GasRung;
+  },
+): Promise<RelayerTransaction> {
   const { l1Client } = rollupSetup.context.deployL1ContractsValues;
   const { operationId, relayerTransactionHash } = await flow.prepare();
   const relayerAddress = relayer.relayer.toString() as Address;
   const balanceOf = (owner: Address) =>
     l1Client.readContract({ address: flow.token, abi: TestERC20Abi, functionName: 'balanceOf', args: [owner] });
 
-  await emptyPot();
-  expect(await flow.potBalance()).toBe(0n);
-  const stopHolding = await holdL1BaseFee(rollupSetup, rung.baseFeeWei, { step: 'hold' });
+  await defer?.();
+  let stopHolding = await holdL1BaseFee(rollupSetup, deferAt.baseFeeWei, { step: 'hold' });
   try {
     const before = {
       balance: await balanceOf(relayerAddress),
@@ -209,7 +254,13 @@ export async function executeAfterRefill(
       nonce: await l1Client.getTransactionCount({ address: relayerAddress }),
     }).toEqual(before);
 
-    await refillPot();
+    await lift?.();
+    if (executeAt.baseFeeWei !== deferAt.baseFeeWei) {
+      await stopHolding();
+      stopHolding = await holdL1BaseFee(rollupSetup, executeAt.baseFeeWei, { step: 'hold' });
+      // The price tx lands in a block at the new base fee, so the relayer quotes the operation at it.
+      await setEthUsdPrice(rollupSetup, feedAnswer(LADDER_ETH_USD));
+    }
     expect(await relayer.waitForDecision(operationId, { after: Date.now() })).toBe('executed');
   } finally {
     await stopHolding();
