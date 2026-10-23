@@ -1,20 +1,15 @@
 #!/usr/bin/env bash
 # Sets the config of the MigrationSubsidy that the migration executor created, from the owner key. deploy_feature runs
-# it after apply. The subsidy is not a resource of the project, so Etherplan cannot call it.
+# this migration step after Etherplan apply and before it publishes the feature record.
 #   INPUTS_JSON   the prepare_feature_inputs output; its `configure` object has the variables below
 #   PINS_JSON     the feature_pins output
 #   OUTPUT_DIR    where the setConfig receipt goes
 # It needs L1_RPC_URL, and OWNER_KEYSTORE when it sends. It sends setConfig only when the config on chain differs.
 # prepare_feature_inputs checks the uint128 variables before apply; this script checks them again before any chain
 # call. The deployer does not fund the subsidy, so the script prints a warning when the subsidy holds no payout token.
-#
-# variable "owner"
-# variable "targetRelayerProfit" uint128
-# variable "maxSubsidyPerOperation" uint128
-# variable "minMigratedAmount" uint128
 set -euo pipefail
 
-[[ $# -eq 3 ]] || { echo 'usage: configure.sh INPUTS_JSON PINS_JSON OUTPUT_DIR' >&2; exit 2; }
+[[ $# -eq 3 ]] || { echo 'usage: configure_migration_subsidy.sh INPUTS_JSON PINS_JSON OUTPUT_DIR' >&2; exit 2; }
 inputs=$1
 pins=$2
 output_dir=$3

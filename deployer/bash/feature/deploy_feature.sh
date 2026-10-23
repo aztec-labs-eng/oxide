@@ -30,7 +30,8 @@ out="dist/feature-deployment/$TARGET_ENVIRONMENT/$FEATURE_ID"
 mkdir -p "$out"
 corepack yarn deploy prepare_feature_inputs "$FEATURE_ID" "$out" "$FEATURE_RELEASE_BUCKET" > /dev/null
 inputs="$out/inputs.json"
-project_dir="etherplan/features/$(jq -er .project "$inputs")"
+project=$(jq -er .project "$inputs")
+project_dir="etherplan/features/$project"
 workspace=$(jq -er .workspace "$inputs")
 [[ $workspace == "$(bash deployer/bash/etherplan/etherplan_workspace.sh "$TARGET_ENVIRONMENT" "$FEATURE_ID")" ]] || {
   echo 'Feature workspace does not match TARGET_ENVIRONMENT and FEATURE_ID' >&2
@@ -38,8 +39,8 @@ workspace=$(jq -er .workspace "$inputs")
 }
 
 umask 077
-# Only a project's configure.sh signs with the owner keystore file, so only such a project gets the file on disk.
-if [[ -f $project_dir/configure.sh ]]; then
+# Migration subsidy configuration signs with the owner keystore file.
+if [[ $project == migration ]]; then
   temp_dir=$(mktemp -d)
   trap 'rm -r -- "$temp_dir"' EXIT
   printf '%s' "$OWNER_KEYSTORE_JSON" > "$temp_dir/owner.json"
@@ -84,10 +85,9 @@ jq -e 'all(.resources[]; .action == "reuse")' "$out/verified-plan.json" > /dev/n
   echo 'The plan after apply does not reuse and verify every feature resource' >&2
   exit 1
 }
-# A project's configure.sh does what Etherplan cannot, such as a call to a contract that another contract created. It
-# runs before the record, so a failed call publishes nothing and a rerun tries again.
-if [[ -f $project_dir/configure.sh ]]; then
-  bash "$project_dir/configure.sh" "$inputs" "$out/pins.json" "$out"
+# Configure the migration subsidy before the record, so a failed call publishes nothing and a rerun tries again.
+if [[ $project == migration ]]; then
+  bash deployer/bash/feature/configure_migration_subsidy.sh "$inputs" "$out/pins.json" "$out"
 fi
 corepack yarn deploy publish_feature "$FEATURE_RELEASE_BUCKET" "$FEATURE_ID" "$inputs" > "$out/feature-ref.json"
 if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then {
