@@ -147,7 +147,7 @@ contract PlainWithdrawalSubsidyFarmSafetyTest is RelayedExit {
     assertEq(underlying.balanceOf(FARMER), RELAYED_WITHDRAWAL_TIP, "the tip recipient gets the tip alone");
   }
 
-  function test_GivenAnExitThroughAnotherExecutor_ThenTheWithdrawalLandsAndThePotIsUntouched()
+  function test_GivenAnExitThroughAnotherExecutor_ThenTheRelayRevertsAndThePortalStillTakesIt()
     external
     givenTeeIsRegistered("tee")
   {
@@ -159,7 +159,11 @@ contract PlainWithdrawalSubsidyFarmSafetyTest is RelayedExit {
     IOxidePortal.WithdrawArgs memory args = _relayedWithdrawArgs(p, path, address(operationExecutor));
     uint256 potBefore = _pot();
 
+    vm.expectRevert(abi.encodeWithSelector(Errors.PlainWithdrawalSubsidy__UnexpectedExecutor.selector, p.executor));
     _execute(FARMER, address(plainWithdrawalSubsidy), abi.encodeCall(IOxidePortal.withdraw, (args)));
+
+    vm.prank(FARMER, FARMER);
+    portal.withdraw(args);
 
     _assertLandedUnpaid(args, potBefore);
   }

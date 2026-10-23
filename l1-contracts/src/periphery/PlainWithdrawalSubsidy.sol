@@ -157,8 +157,13 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
       msg.sender.codehash == OPERATION_EXECUTOR_CODEHASH,
       Errors.PlainWithdrawalSubsidy__NotOperationExecutor(msg.sender)
     );
+    // solhint-disable oxide/no-comments
+    // We revert here as executor mismatch would imply a misconfiguration on the client. Hence it's desirable to fail
+    // loudly.
+    // solhint-enable oxide/no-comments
+    require(_exitExecutor == EXECUTOR, Errors.PlainWithdrawalSubsidy__UnexpectedExecutor(_exitExecutor));
     Meter memory meter = _openMeter(_startGas);
-    bool paid = meter.relayerTransaction && _exitExecutor == EXECUTOR && address(bytes20(_relayerPayload)) == msg.sender;
+    bool paid = meter.relayerTransaction && address(bytes20(_relayerPayload)) == msg.sender;
     Address.functionCall(PORTAL, msg.data);
     if (!paid) {
       return 0;

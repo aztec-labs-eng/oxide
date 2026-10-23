@@ -156,6 +156,7 @@ library Errors {
   error PlainWithdrawalSubsidy__UnexpectedFeedDecimals(uint8 decimals);
   error PlainWithdrawalSubsidy__ZeroExecutor();
   error PlainWithdrawalSubsidy__NotOperationExecutor(address caller);
+  error PlainWithdrawalSubsidy__UnexpectedExecutor(address executor);
 
   error MigrationExecutor__PortalWithoutCode(address portal);
   error MigrationExecutor__SamePortal();
