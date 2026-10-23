@@ -104,8 +104,11 @@ function rungAtGasPrice(name: string, { gasPriceWei, ethUsd }: { gasPriceWei: bi
 
 /** The liveness target as a rung. The planned config must keep every refund live there. */
 const LIVENESS_RUNG = rungAtGasPrice('16.7 gwei at 3,000 USD/ETH, the liveness target', LIVENESS_TARGET);
-/** Twice the liveness target. There the gas of a 10-note refund costs more than the planned cap. */
-const CAP_RUNG = rungAtGasPrice('33.4 gwei at 3,000 USD/ETH', {
+/**
+ * Twice the liveness target. There the gas of a 10-note refund costs more than the planned cap, and the profit does not
+ * cover the gas that the subsidy prices below the gas that the relayer covers.
+ */
+const ABOVE_TARGET_RUNG = rungAtGasPrice('33.4 gwei at 3,000 USD/ETH', {
   gasPriceWei: 2n * LIVENESS_TARGET.gasPriceWei,
   ethUsd: LIVENESS_TARGET.ethUsd,
 });
@@ -164,8 +167,9 @@ type RefundItem =
  *
  * - `payoutToken`: `asset` pays the relayer in the migrated asset, as DAI pays for DAI. `separate` pays in another token,
  *   as DAI pays for sUSDS.
- * - `withCapCases`: also run the cases where the cap stops the relayer, with a 10-note refund. Each case defers the
- *   migration, and then runs it when the gas price falls to the liveness target or when the owner raises the cap.
+ * - `withCapCases`: also run the cases that show where the relayer stops, with a 10-note refund. Above the liveness
+ *   target the relayer defers the migration, and runs it when the gas price falls to the target. At the target, a lower
+ *   cap makes the relayer defer the migration, and the relayer runs it when the owner raises the cap.
  */
 export function describeMigrationSubsidy(
   suiteName: string,
@@ -498,17 +502,23 @@ export function describeMigrationSubsidy(
         expect(PLANNED_CONFIG.maxSubsidyPerOperation).toBeGreaterThanOrEqual(maxPayment);
       });
 
-      it(`${CAP_RUNG.name}: the cap stops the relayer, and it runs the ${CAP_CASE_SHAPE} migration once the gas price falls to the liveness target`, async () => {
+      // With the planned config, the cap and the profit stop a 10-note refund at almost the same gas price, just above
+      // the liveness target. Thus above the target the relayer defers for the two reasons, and no rung stops it on the
+      // cap alone. The next case isolates the cap at the target.
+      it(`${ABOVE_TARGET_RUNG.name}: the relayer defers the ${CAP_CASE_SHAPE} migration, and runs it once the gas price falls to the liveness target`, async () => {
         const flow = migrationFlow(CAP_CASE_SHAPE);
-        const relayerTx = await executeAfterDeferral(rollupSetup, ladderRelayer, flow, CAP_RUNG, {
+        const relayerTx = await executeAfterDeferral(rollupSetup, ladderRelayer, flow, ABOVE_TARGET_RUNG, {
           executeAt: LIVENESS_RUNG,
         });
         expectExecutedOnTheSubsidy(relayerTx, 0n);
         expectAtLivenessTarget(relayerTx);
-        // At the cap rung, the gas of this migration costs more than the cap, so no payout can cover it.
-        expect(gasCostAt(CAP_RUNG, relayerTx.receipt.gasUsed)).toBeGreaterThan(PLANNED_CONFIG.maxSubsidyPerOperation);
+        // Above the target, the gas of this migration costs more than the cap, so no payout can cover it.
+        expect(gasCostAt(ABOVE_TARGET_RUNG, relayerTx.receipt.gasUsed)).toBeGreaterThan(
+          PLANNED_CONFIG.maxSubsidyPerOperation,
+        );
       });
 
+      // Only the cap changes: the gas price, the ETH/USD price and the profit stay the same.
       it(`${LIVENESS_RUNG.name}: a lower cap stops the relayer, and it runs the ${CAP_CASE_SHAPE} migration once the owner raises the cap`, async () => {
         const { l1Client } = rollupSetup.context.deployL1ContractsValues;
         const setCap = (maxSubsidyPerOperation: bigint) =>
