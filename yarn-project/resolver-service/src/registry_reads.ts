@@ -46,10 +46,7 @@ const PORTAL_ABI = parseAbi([
 
 const AZTEC_REGISTRY_ABI = parseAbi(['function getCanonicalRollup() view returns (address)']);
 
-/** Why a deposit SIPA for `rollupVersion` at `portal` cannot deposit, or undefined when it can: the portal must not be
- *  frozen, its rollup version must be the user's, and its rollup must be the canonical one. A user record that still
- *  names an old rollup (an account that did not migrate) or an operator entry that still names an old portal gets no
- *  SIPA, because no sweep could deposit its funds. */
+/** Why no sweep could deposit a SIPA for `rollupVersion` at `portal`, or undefined if one could. */
 export async function undepositableReason(
   publicClient: PublicClient,
   portal: Address,

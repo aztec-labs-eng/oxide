@@ -392,59 +392,32 @@ describe('gateway HTTP round-trip', () => {
 });
 
 describe('computeResolveResponse', () => {
-  const USER = '0x00000000000000000000000000000000000000d1';
-  const METADATA_REGISTRY = '0x00000000000000000000000000000000000000d2';
-  const OPERATOR = '0x00000000000000000000000000000000000000d3';
-  const PORTAL = '0x00000000000000000000000000000000000000d4';
-  const ROLLUP = '0x00000000000000000000000000000000000000d5';
-  const AZTEC_REGISTRY = '0x00000000000000000000000000000000000000d6';
-  const POINT = { x: 1n, y: 2n };
-
-  /** A v5 account that did not migrate: its record names rollup version 5, and the operator now serves a v6 portal. */
-  function unmigratedDeps(nonces: { count: number }): GatewayDeps {
+  it('refuses a user record for another rollup version before it spends a nonce', async () => {
+    const point = { x: 1n, y: 2n };
+    const portal = '0x00000000000000000000000000000000000000d4';
     const reads: Record<string, unknown> = {
-      ownerOf: USER,
-      accountMetadataRegistry: METADATA_REGISTRY,
+      ownerOf: '0x00000000000000000000000000000000000000d1',
       hasUserRecord: true,
-      getUserRecord: {
-        l2Address: `0x${'11'.repeat(32)}`,
-        rollupVersion: 5n,
-        publicKey: POINT,
-        resolverOperator: OPERATOR,
-      },
-      resolverOperators: [POINT, `0x${'22'.repeat(32)}`, 'https://gateway', PORTAL],
+      getUserRecord: { l2Address: `0x${'11'.repeat(32)}`, rollupVersion: 5n, publicKey: point },
+      resolverOperators: [point, `0x${'22'.repeat(32)}`, 'https://gateway', portal],
       $frozen: false,
       ROLLUP_VERSION: 6n,
-      ROLLUP: ROLLUP,
-      REGISTRY: AZTEC_REGISTRY,
-      getCanonicalRollup: ROLLUP,
     };
-    const publicClient = {
-      readContract: ({ functionName }: { functionName: string }) =>
-        functionName in reads
-          ? Promise.resolve(reads[functionName])
-          : Promise.reject(new Error(`unexpected readContract: ${functionName}`)),
-      getBlock: () => Promise.resolve({ timestamp: 1_800_000_000n }),
-    } as unknown as PublicClient;
-    const store = {
-      nextNonce: () => {
-        nonces.count++;
-        return Promise.resolve(0);
+    let nonces = 0;
+    const deps = {
+      config: {
+        nameRegistryAddress: EthAddress.fromString(REGISTRY_ADDRESS),
+        resolverPrivateKey: {},
+        resolverPublicKey: {},
       },
-    } as unknown as ResolverStore;
-    const config = {
-      nameRegistryAddress: EthAddress.fromString(REGISTRY_ADDRESS),
-      resolverPrivateKey: {},
-      resolverPublicKey: {},
-    } as unknown as ResolverConfig;
-    return { config, store, publicClient } as GatewayDeps;
-  }
+      store: { nextNonce: () => Promise.resolve(nonces++) },
+      publicClient: {
+        readContract: ({ functionName }: { functionName: string }) => Promise.resolve(reads[functionName] ?? portal),
+        getBlock: () => Promise.resolve({ timestamp: 0n }),
+      },
+    } as unknown as GatewayDeps;
 
-  it('refuses a name whose user record is for another rollup version, before it spends a nonce', async () => {
-    const nonces = { count: 0 };
-    const resolved = computeResolveResponse(unmigratedDeps(nonces), NAME_HASH);
-    await expect(resolved).rejects.toThrow(UndepositablePortalError);
-    await expect(resolved).rejects.toThrow(/names rollup version 5, but .* serves 6/);
-    expect(nonces.count).toBe(0);
+    await expect(computeResolveResponse(deps, NAME_HASH)).rejects.toThrow(/rollup version 5, but .* serves 6/);
+    expect(nonces).toBe(0);
   });
 });

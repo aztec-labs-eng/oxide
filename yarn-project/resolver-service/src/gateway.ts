@@ -101,11 +101,7 @@ export class UnexpectedSenderError extends GatewayError {
   readonly expected: string;
 }
 
-/**
- * A name whose user record and operator entry lead to a portal that cannot take a deposit: a frozen portal, a rollup
- * that is no longer canonical, or a user record for another rollup version. A SIPA there would hold the payer's funds
- * until recovery, so the gateway refuses it. During a migration this is expected for every account that has not moved.
- */
+/** Expected after a rollup migration for every account that has not migrated. */
 export class UndepositablePortalError extends GatewayError {
   constructor(reason: string) {
     super(409, `name cannot receive deposits: ${reason}`);
