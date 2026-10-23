@@ -45,7 +45,7 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
   }
 
   function test_GivenFeedWithoutCode_WhenConstructed_ThenReverts() external {
-    vm.expectRevert(Errors.PlainWithdrawalSubsidy__FeedWithoutCode.selector);
+    vm.expectRevert(Errors.USDStablecoinSubsidyBase__FeedWithoutCode.selector);
     new PlainWithdrawalSubsidy(
       OWNER, underlying, address(portal), EXECUTOR, _operationExecutorCodeHash(), AggregatorV3Interface(address(0xFEED))
     );
@@ -53,7 +53,7 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
 
   function test_GivenFeedWithout8Decimals_WhenConstructed_ThenReverts() external {
     MockV3Aggregator feed18 = new MockV3Aggregator(18, 3000e18);
-    vm.expectRevert(abi.encodeWithSelector(Errors.PlainWithdrawalSubsidy__UnexpectedFeedDecimals.selector, 18));
+    vm.expectRevert(abi.encodeWithSelector(Errors.USDStablecoinSubsidyBase__UnexpectedFeedDecimals.selector, 18));
     new PlainWithdrawalSubsidy(
       OWNER, underlying, address(portal), EXECUTOR, _operationExecutorCodeHash(), AggregatorV3Interface(address(feed18))
     );
