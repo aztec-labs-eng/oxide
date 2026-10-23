@@ -53,6 +53,6 @@ Calibrate again when the gas of an operation changes.
 
 The withdrawal subsidy accepts each executor that runs the `OperationExecutor` code that the subsidy was built with (`OPERATION_EXECUTOR_CODEHASH`). The `OperationExecutor` has no immutables, so the subsidy pays the relays of every channel's executor, and a bridge needs no channel when it deploys. When the code of the `OperationExecutor` changes, the new executor has another code hash, so the existing withdrawal subsidies reject its relays.
 
-The subsidy of the Sky withdrawal executor has no code hash, so it rejects every call. The exit gas figures come from the plain withdrawal executor.
+The Sky withdrawal executor deploys a `PlainWithdrawalSubsidy` as a placeholder until a Sky subsidy exists. It sets the accepted code hash to zero, which no caller has, so the subsidy rejects every relay. The gas ceilings and meter constants are calibrated for the plain withdrawal executor and do not apply to a Sky exit.
 
 A refund broadcast names its executor as the tip recipient, so a relayer executes it only through that executor. The client can broadcast it again for the new executor with the same proof and TEE signature.
