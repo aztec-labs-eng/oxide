@@ -53,7 +53,7 @@ import {
 } from '../test_utils/l1/gas.js';
 import { getL1PrivateKey, getL1RpcUrl, waitForL1 } from '../test_utils/l1/l1.js';
 import { FEED_ANSWER, feedAnswer } from '../test_utils/l1/price_feed_stub.js';
-import { gasCostInDAI } from '../test_utils/l1/relayer_transaction.js';
+import { type RelayerTransaction, gasCostInDAI } from '../test_utils/l1/relayer_transaction.js';
 import type { DepositHandle, Portal } from '../test_utils/portal/portal.js';
 import { PortalFactory, deployTestToken } from '../test_utils/portal/portal_factory.js';
 import { RelayerHarness, relayerDeploymentFor } from '../test_utils/relayer_harness.js';
@@ -111,6 +111,16 @@ const CAP_RUNG = rungAtGasPrice('33.4 gwei at 3,000 USD/ETH', {
 });
 /** The rungs of every shape: the gas ladder, and the liveness target. */
 const RUNGS = [...GAS_LADDER, LIVENESS_RUNG];
+
+/**
+ * Expects `relayerTx` to have paid at least the gas price of the liveness target, at {@link LADDER_ETH_USD}. The base
+ * fee is pinned on each block, but a block that comes very soon after the block before it keeps the base fee that
+ * EIP-1559 gives it. Thus this check reads the gas price from the receipt.
+ */
+function expectAtLivenessTarget(relayerTx: RelayerTransaction): void {
+  const { gasPriceWei, ethUsd } = LIVENESS_TARGET;
+  expect(relayerTx.receipt.effectiveGasPrice * LADDER_ETH_USD).toBeGreaterThanOrEqual(gasPriceWei * ethUsd);
+}
 
 /** The gas cost of `gas` at the gas price of `rung`, in DAI at {@link LADDER_ETH_USD}. */
 function gasCostAt(rung: GasRung, gas: bigint): bigint {
@@ -456,6 +466,9 @@ export function describeMigrationSubsidy(
         it(`${rung.name}: a profitable relayer runs the ${shape} migration on the subsidy alone`, async () => {
           const relayerTx = await executeAtRung(rollupSetup, ladderRelayer, migrationFlow(shape), rung);
           expectExecutedOnTheSubsidy(relayerTx, 0n);
+          if (rung === LIVENESS_RUNG) {
+            expectAtLivenessTarget(relayerTx);
+          }
         });
       }
     }
@@ -491,6 +504,7 @@ export function describeMigrationSubsidy(
           executeAt: LIVENESS_RUNG,
         });
         expectExecutedOnTheSubsidy(relayerTx, 0n);
+        expectAtLivenessTarget(relayerTx);
         // At the cap rung, the gas of this migration costs more than the cap, so no payout can cover it.
         expect(gasCostAt(CAP_RUNG, relayerTx.receipt.gasUsed)).toBeGreaterThan(PLANNED_CONFIG.maxSubsidyPerOperation);
       });
@@ -510,6 +524,7 @@ export function describeMigrationSubsidy(
           lift: () => setCap(PLANNED_CONFIG.maxSubsidyPerOperation),
         });
         expectExecutedOnTheSubsidy(relayerTx, 0n);
+        expectAtLivenessTarget(relayerTx);
         // At the liveness target, the gas of this migration costs more than the lower cap, so no payout can cover it.
         expect(gasCostAt(LIVENESS_RUNG, relayerTx.receipt.gasUsed)).toBeGreaterThan(LOW_CAP);
       });
