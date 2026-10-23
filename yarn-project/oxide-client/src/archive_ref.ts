@@ -80,6 +80,22 @@ export async function resolveBurnCheckpointArchive(chain: ChainDataSource, txHas
   return checkpoint.archive.root;
 }
 
+/**
+ * Resolve the archive root that a withdrawal finalization anchors to. A frozen portal accepts the freeze archive for
+ * every withdrawal it can still finalize, and a node keeps world state at the freeze block after the rollup stops, so
+ * a frozen portal anchors at the freeze archive. Otherwise the anchor is the checkpoint archive of the burn tx.
+ */
+export async function resolveWithdrawalArchive(
+  portal: { isFrozen(): Promise<boolean>; getFreezeArchive(): Promise<Fr> },
+  chain: ChainDataSource,
+  txHash: TxHash,
+): Promise<Fr> {
+  if (await portal.isFrozen()) {
+    return await portal.getFreezeArchive();
+  }
+  return await resolveBurnCheckpointArchive(chain, txHash);
+}
+
 /** Wraps an `includeTransactions: true` block response in an `L2Block` so callers can use its
  *  `.hash()` / `.toBlockBlobData()` helpers. */
 export function blockResponseToL2Block(r: BlockResponse<{ includeTransactions: true }>): L2Block {
