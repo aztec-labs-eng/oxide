@@ -42,15 +42,15 @@ contract PlainWithdrawalSubsidyFarmSafetyTest is RelayedExit {
     batch = new WithdrawalBatch();
   }
 
-  function test_GivenARelayerTransaction_ThenTheWithdrawalIsPaid() external givenTeeIsRegistered("tee") {
+  function test_GivenARelayerTransaction_ThenTheWithdrawalIsSubsidized() external givenTeeIsRegistered("tee") {
     IOxidePortal.WithdrawArgs[] memory args = _withdrawals(1, address(operationExecutor));
     uint256 potBefore = _pot();
 
     _execute(FARMER, address(plainWithdrawalSubsidy), abi.encodeCall(IOxidePortal.withdraw, (args[0])));
 
-    uint256 paid = potBefore - _pot();
-    assertGt(paid, 0, "a relayer transaction is paid the subsidy");
-    assertEq(underlying.balanceOf(FARMER), RELAYED_WITHDRAWAL_TIP + paid, "the relayer gets the tip and the subsidy");
+    uint256 subsidy = potBefore - _pot();
+    assertGt(subsidy, 0, "a relayer transaction is subsidized");
+    assertEq(underlying.balanceOf(FARMER), RELAYED_WITHDRAWAL_TIP + subsidy, "the relayer gets the tip and the subsidy");
   }
 
   function test_GivenADirectCallToThePortal_ThenTheWithdrawalLandsAndThePotIsUntouched()
@@ -63,7 +63,7 @@ contract PlainWithdrawalSubsidyFarmSafetyTest is RelayedExit {
     vm.prank(FARMER, FARMER);
     portal.withdraw(args[0]);
 
-    _assertLandedUnpaid(args[0], potBefore);
+    _assertLandedUnsubsidized(args[0], potBefore);
     assertEq(underlying.balanceOf(FARMER), RELAYED_WITHDRAWAL_TIP, "the direct caller gets the tip alone");
   }
 
@@ -76,7 +76,7 @@ contract PlainWithdrawalSubsidyFarmSafetyTest is RelayedExit {
 
     _execute(FARMER, address(portal), abi.encodeCall(IOxidePortal.withdraw, (args[0])));
 
-    _assertLandedUnpaid(args[0], potBefore);
+    _assertLandedUnsubsidized(args[0], potBefore);
     assertEq(underlying.balanceOf(FARMER), RELAYED_WITHDRAWAL_TIP, "the relayer gets the tip alone");
   }
 
@@ -103,7 +103,7 @@ contract PlainWithdrawalSubsidyFarmSafetyTest is RelayedExit {
 
     _execute(address(batch), FARMER, address(plainWithdrawalSubsidy), abi.encodeCall(IOxidePortal.withdraw, (args[0])));
 
-    _assertLandedUnpaid(args[0], potBefore);
+    _assertLandedUnsubsidized(args[0], potBefore);
     assertEq(underlying.balanceOf(address(batch)), RELAYED_WITHDRAWAL_TIP, "the contract gets the tip alone");
   }
 
@@ -114,7 +114,7 @@ contract PlainWithdrawalSubsidyFarmSafetyTest is RelayedExit {
 
     _execute(FARMER, address(plainWithdrawalSubsidy), abi.encodeCall(IOxidePortal.withdraw, (args[0])));
 
-    _assertLandedUnpaid(args[0], potBefore);
+    _assertLandedUnsubsidized(args[0], potBefore);
     assertEq(underlying.balanceOf(FARMER), RELAYED_WITHDRAWAL_TIP, "the delegated EOA gets the tip alone");
   }
 
@@ -131,20 +131,18 @@ contract PlainWithdrawalSubsidyFarmSafetyTest is RelayedExit {
       address(plainWithdrawalSubsidy), abi.encodeCall(IOxidePortal.withdraw, (args[0])), otherToken, 0, 0, 0
     );
 
-    _assertLandedUnpaid(args[0], potBefore);
+    _assertLandedUnsubsidized(args[0], potBefore);
   }
 
-  function test_GivenATipRecipientOtherThanTheExecutor_ThenTheWithdrawalLandsAndThePotIsUntouched()
+  function test_GivenATipRecipientOtherThanTheExecutor_ThenTheSubsidyPaysNoMoreThanTheRelayUses()
     external
     givenTeeIsRegistered("tee")
   {
     IOxidePortal.WithdrawArgs[] memory args = _withdrawals(1, FARMER);
-    uint256 potBefore = _pot();
 
-    _execute(FARMER, address(plainWithdrawalSubsidy), abi.encodeCall(IOxidePortal.withdraw, (args[0])));
+    (uint256 txGas, uint256 priced) = _relayPadded(args[0], 0, 0);
 
-    _assertLandedUnpaid(args[0], potBefore);
-    assertEq(underlying.balanceOf(FARMER), RELAYED_WITHDRAWAL_TIP, "the tip recipient gets the tip alone");
+    assertLe(priced, txGas, "the subsidy pays more gas than the relay uses");
   }
 
   function test_GivenAnExitThroughAnotherExecutor_ThenTheRelayRevertsAndThePortalStillTakesIt()
@@ -165,10 +163,10 @@ contract PlainWithdrawalSubsidyFarmSafetyTest is RelayedExit {
     vm.prank(FARMER, FARMER);
     portal.withdraw(args);
 
-    _assertLandedUnpaid(args, potBefore);
+    _assertLandedUnsubsidized(args, potBefore);
   }
 
-  function test_GivenAnotherOperationExecutorWithTheSameCode_ThenItsRelayerTransactionIsPaid()
+  function test_GivenAnotherOperationExecutorWithTheSameCode_ThenItsRelayerTransactionIsSubsidized()
     external
     givenTeeIsRegistered("tee")
   {
@@ -178,7 +176,7 @@ contract PlainWithdrawalSubsidyFarmSafetyTest is RelayedExit {
 
     _executeThrough(other, FARMER, address(plainWithdrawalSubsidy), abi.encodeCall(IOxidePortal.withdraw, (args[0])));
 
-    assertGt(potBefore - _pot(), 0, "every OperationExecutor runs the same code, so each one's relays are paid");
+    assertGt(potBefore - _pot(), 0, "every OperationExecutor runs the same code, so each one's relays are subsidized");
   }
 
   function test_GivenAnExecutorWithOtherCode_ThenItReverts() external givenTeeIsRegistered("tee") {
@@ -227,7 +225,7 @@ contract PlainWithdrawalSubsidyFarmSafetyTest is RelayedExit {
     assertEq(_pot(), potBefore, "the pot must be untouched");
   }
 
-  function test_GivenARelayedRefund_ThenItIsPaid() external givenTeeIsRegistered("tee") {
+  function test_GivenARelayedRefund_ThenItIsSubsidized() external givenTeeIsRegistered("tee") {
     frozenNotesRefundVerifier.setAcceptAll(true);
     _freeze();
     (bytes memory inner,) =
@@ -236,9 +234,9 @@ contract PlainWithdrawalSubsidyFarmSafetyTest is RelayedExit {
 
     _execute(FARMER, address(plainWithdrawalSubsidy), inner);
 
-    uint256 paid = potBefore - _pot();
-    assertGt(paid, 0, "a relayer transaction is paid the refund subsidy");
-    assertEq(underlying.balanceOf(FARMER), RELAYED_REFUND_TIP + paid, "the relayer gets the tip and the subsidy");
+    uint256 subsidy = potBefore - _pot();
+    assertGt(subsidy, 0, "a relayed refund is subsidized");
+    assertEq(underlying.balanceOf(FARMER), RELAYED_REFUND_TIP + subsidy, "the relayer gets the tip and the subsidy");
   }
 
   function test_GivenADirectRefund_ThenTheRefundLandsAndThePotIsUntouched() external givenTeeIsRegistered("tee") {
@@ -355,7 +353,7 @@ contract PlainWithdrawalSubsidyFarmSafetyTest is RelayedExit {
     return makeAddr(string.concat("farmedRecipient", vm.toString(_index)));
   }
 
-  function _assertLandedUnpaid(IOxidePortal.WithdrawArgs memory _args, uint256 _potBefore) internal view {
+  function _assertLandedUnsubsidized(IOxidePortal.WithdrawArgs memory _args, uint256 _potBefore) internal view {
     assertTrue(portal.$isWithdrawalSpent(_args.withdrawalId), "the withdrawal must still land");
     assertEq(_pot(), _potBefore, "the pot must be untouched");
   }

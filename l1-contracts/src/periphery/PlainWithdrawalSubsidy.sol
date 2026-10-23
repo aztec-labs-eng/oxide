@@ -96,7 +96,7 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
   }
 
   function withdraw(IOxidePortal.WithdrawArgs calldata _args) external nonReentrant returns (uint256 subsidy) {
-    subsidy = _relay(gasleft(), IExecutor.Flow.Withdrawal, _args.content.executor, _args.relayerPayload);
+    subsidy = _relay(gasleft(), IExecutor.Flow.Withdrawal, _args.content.executor);
   }
 
   function refundFrozenNotes(IOxidePortal.RefundFrozenNotesArgs calldata _args)
@@ -104,7 +104,7 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
     nonReentrant
     returns (uint256 subsidy)
   {
-    subsidy = _relay(gasleft(), IExecutor.Flow.FrozenNotesRefund, _args.executor, _args.relayerPayload);
+    subsidy = _relay(gasleft(), IExecutor.Flow.FrozenNotesRefund, _args.executor);
   }
 
   function refundFrozenDeposit(IOxidePortal.RefundFrozenDepositArgs calldata _args)
@@ -112,7 +112,7 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
     nonReentrant
     returns (uint256 subsidy)
   {
-    subsidy = _relay(gasleft(), IExecutor.Flow.FrozenDepositRefund, _args.executor, _args.relayerPayload);
+    subsidy = _relay(gasleft(), IExecutor.Flow.FrozenDepositRefund, _args.executor);
   }
 
   function refundUnprocessedDeposit(IOxidePortal.RefundUnprocessedDepositArgs calldata _args)
@@ -120,7 +120,7 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
     nonReentrant
     returns (uint256 subsidy)
   {
-    subsidy = _relay(gasleft(), IExecutor.Flow.UnprocessedDepositRefund, _args.executor, _args.relayerPayload);
+    subsidy = _relay(gasleft(), IExecutor.Flow.UnprocessedDepositRefund, _args.executor);
   }
 
   function quoteSubsidy(IExecutor.Flow _flow, uint256 _gas) public view returns (uint256) {
@@ -145,10 +145,7 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
     return UNPROCESSED_DEPOSIT_REFUND_GAS_CEILING;
   }
 
-  function _relay(uint256 _startGas, IExecutor.Flow _flow, address _exitExecutor, bytes calldata _relayerPayload)
-    internal
-    returns (uint256 subsidy)
-  {
+  function _relay(uint256 _startGas, IExecutor.Flow _flow, address _exitExecutor) internal returns (uint256 subsidy) {
     // solhint-disable oxide/no-comments
     // TODO: consider merging OperationExecutor into the subsidy.
     // https://linear.app/aztec-labs/project/relayer-and-subsidies-tech-debt-28433953df9d
@@ -163,9 +160,12 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
     // solhint-enable oxide/no-comments
     require(_exitExecutor == EXECUTOR, Errors.PlainWithdrawalSubsidy__UnexpectedExecutor(_exitExecutor));
     Meter memory meter = _openMeter(_startGas);
-    bool paid = meter.relayerTransaction && address(bytes20(_relayerPayload)) == msg.sender;
     Address.functionCall(PORTAL, msg.data);
-    if (!paid) {
+    // solhint-disable oxide/no-comments
+    // The tx is subsidized only when it has the expected shape as constructed by our relayer (EOA calls
+    // the OperationExecutor directly and takes the payout in TOKEN).
+    // solhint-enable oxide/no-comments
+    if (!meter.relayerTransaction) {
       return 0;
     }
 
