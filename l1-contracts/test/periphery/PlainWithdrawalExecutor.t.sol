@@ -81,7 +81,6 @@ contract PlainWithdrawalExecutorTest is Test {
     asset.mint(address(executor), 10 ether);
     vm.fee(10 gwei);
     vm.txGasPrice(10 gwei);
-    assertGt(subsidy.quoteSubsidy(WITHDRAWAL, 100_000), 0, "the subsidy is configured");
 
     vm.prank(PORTAL);
     executor.execute(WITHDRAWAL, 10 ether, abi.encode(RECIPIENT, 1 ether), abi.encodePacked(TIP_RECIPIENT));

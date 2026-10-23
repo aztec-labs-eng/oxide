@@ -120,15 +120,6 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
     subsidy = _relay(gasleft(), IExecutor.Flow.UnprocessedDepositRefund, _args.executor, _args.relayerPayload);
   }
 
-  function quoteSubsidy(IExecutor.Flow _flow, uint256 _gas) public view returns (uint256) {
-    FlowPricing memory pricing = $flowPricing[_flow];
-    uint256 gasPrice = _cappedGasPrice();
-    if (gasPrice <= pricing.startPriceWei) {
-      return 0;
-    }
-    return _quote(pricing, gasPrice, _gas, _tokenWeiPerEth());
-  }
-
   // solhint-disable oxide/no-comments
   // The ceilings stop a relayer from padding calldata to drain the pot. A calldata length check costs more gas so we
   // just cap the reimbursed gas instead.
@@ -180,7 +171,11 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
     }
     uint256 tokenWeiPerEth = _tokenWeiPerEth();
     meter.frameGas = meter.startGas - gasleft();
-    subsidy = _quote(pricing, gasPrice, _pricedGas(_flow, meter), tokenWeiPerEth);
+
+    subsidy = Math.mulDiv(_pricedGas(_flow, meter) * (gasPrice - pricing.startPriceWei), tokenWeiPerEth, 1e18);
+    subsidy = Math.min(subsidy, pricing.maxSubsidy);
+    subsidy = Math.min(subsidy, TOKEN.balanceOf(address(this)));
+
     if (subsidy > 0) {
       TOKEN.safeTransfer(msg.sender, subsidy);
     }
@@ -210,16 +205,6 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
       + (_meter.exitExecutorStartedEmpty ? RESTORED_ZERO_SLOT_REFUND : RESTORED_SLOT_REFUND);
     refund = Math.min(refund, gross / 5);
     return Math.min(gross - refund, ceiling);
-  }
-
-  function _quote(FlowPricing memory _pricing, uint256 _gasPrice, uint256 _gasToCover, uint256 _tokenPerEth)
-    internal
-    view
-    returns (uint256)
-  {
-    uint256 quoted = Math.mulDiv(_gasToCover * (_gasPrice - _pricing.startPriceWei), _tokenPerEth, 1e18);
-    quoted = Math.min(quoted, _pricing.maxSubsidy);
-    return Math.min(TOKEN.balanceOf(address(this)), quoted);
   }
 
   // solhint-disable-next-line oxide/no-comments
