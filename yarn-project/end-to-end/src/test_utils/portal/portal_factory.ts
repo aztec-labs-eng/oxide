@@ -42,7 +42,7 @@ import { Portal } from './portal.js';
  * Skips the mint step when `mintAmount` is 0n. The caller is responsible for any subsequent `approve`
  * once the spender (typically the OxidePortal) has been deployed.
  */
-async function deployTestToken(
+export async function deployTestToken(
   l1Client: ExtendedViemWalletClient,
   {
     name = 'Test',

@@ -343,6 +343,10 @@ jobs:
           - e2e_relayer_floor
           - e2e_portal_version_relayer
           - e2e_withdrawal_subsidy
+          - e2e_migration_subsidy/one_note
+          - e2e_migration_subsidy/most_notes
+          - e2e_migration_subsidy/deposit_refunds
+          - e2e_migration_subsidy/separate_payout_token
           - e2e_epoch_proofs_relayer
           - e2e_proof_validation/refund_proofs
           - name_resolution

@@ -54,6 +54,7 @@ The gas ladder (`gas_ladder.ts`) states the rule for users: with a sufficient su
 
 - `e2e_withdrawal_subsidy`: withdrawals, paid by the withdrawal subsidy.
 - `e2e_deposit_subsidy`: a plain deposit's first sweep and its resweep, a registration, a metadata update, and a user operation, all paid by the deposit subsidy.
+- `e2e_migration_subsidy`: a direct migration of each refund shape (frozen notes with one note and with the most notes, a frozen deposit, an unprocessed deposit), paid by the migration subsidy alone. A frozen deposit also runs with a payout token that is not the migrated asset. The subsidy has the config that we plan for production, and each shape also runs at the liveness target (16.7 gwei at 3,000 USD/ETH).
 
 Each kind of operation is a `LadderFlow`: how to prepare one operation, the user's share of the payout, and the bound of its subsidy. `executeAtRung` runs one operation at one rung. Every relayer transaction shows the rule's two sides:
 
@@ -64,6 +65,8 @@ Each ladder also has two cases at one condition:
 
 - **The subsidy case:** the user's tip or fee is below the relayer's floor, and the subsidy lifts the payout over it. The case asserts that the user's share is below the `minPayout` the relayer sent, so the relayer executed the operation only because the payout it quoted counted the subsidy.
 - **The funding recovery case** (`executeAfterRefill`): with an empty pot the relayer defers the operation, spends no attempt and sends no transaction. Once the pot is funded again, the relayer executes the operation. The base fee and the price stay the same throughout.
+
+The migration ladder has cap cases instead (`executeAfterDeferral`). Where the gas of a 10-note refund costs more than the cap, the relayer defers the migration, spends no attempt and sends no transaction. It runs the migration when the gas price falls to the liveness target, or when the owner raises the cap. Another case checks that the planned cap covers the most gas that the subsidy prices at the liveness target, because an honest refund can use more gas than the refunds of the suite.
 
 The deposit subsidy pays nothing for a credit below `minCreditedAmount`. A binding cap pays the cap, and a short pot pays its balance. Its forge tests pin these limits.
 
