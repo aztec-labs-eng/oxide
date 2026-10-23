@@ -16,21 +16,27 @@ function setup() {
     writeContract,
   } as unknown as WalletClient<Transport, Chain, Account> & PublicActions;
   const registry = new TeeRegistryContract(client, ADDRESS);
-  const key = Buffer32.fromString(`0x${'11'.repeat(32)}`);
-  const args = [Buffer.from('aa', 'hex'), Buffer.from('bb', 'hex'), key, key, key, key] as const;
-  return { registry, args, estimateContractGas, writeContract };
+  const keys = ['11', '22', '33', '44'].map(b => `0x${b.repeat(32)}`);
+  const [pubKeyX, pubKeyY, encPubKeyX, encPubKeyY] = keys.map(k => Buffer32.fromString(k));
+  const args = [Buffer.from('aa', 'hex'), Buffer.from('bb', 'hex'), pubKeyX, pubKeyY, encPubKeyX, encPubKeyY] as const;
+  const encoded = ['0xaa', '0xbb', ...keys];
+  return { registry, args, encoded, estimateContractGas, writeContract };
 }
 
 describe('TEE registration gas', () => {
   it('pads the estimate for Inbox bucket changes before submission', async () => {
-    const { registry, args, estimateContractGas, writeContract } = setup();
+    const { registry, args, encoded, estimateContractGas, writeContract } = setup();
     await expect(registry.registerTee(...args)).resolves.toEqual({ txHash: '0x1234', receipt: undefined });
     expect(estimateContractGas).toHaveBeenCalledWith(
-      expect.objectContaining({ functionName: 'registerTee', account: expect.objectContaining({ address: ADDRESS }) }),
+      expect.objectContaining({
+        functionName: 'registerTee',
+        args: encoded,
+        account: expect.objectContaining({ address: ADDRESS }),
+      }),
     );
-    expect(writeContract).toHaveBeenCalledWith(expect.objectContaining({ functionName: 'registerTee', gas: 150_000n }));
-    const estimate = estimateContractGas.mock.calls[0][0] as { args: unknown };
-    expect(writeContract).toHaveBeenCalledWith(expect.objectContaining({ args: estimate.args }));
+    expect(writeContract).toHaveBeenCalledWith(
+      expect.objectContaining({ functionName: 'registerTee', args: encoded, gas: 150_000n }),
+    );
   });
 
   it('uses an explicit gas limit without estimating', async () => {
