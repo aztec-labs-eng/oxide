@@ -10,6 +10,7 @@ import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {Errors as CoreErrors} from "@core/lib/Errors.sol";
 
 import {RelayedExit} from "@test/periphery/RelayedExit.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
@@ -206,25 +207,13 @@ contract PlainWithdrawalSubsidyFarmSafetyTest is RelayedExit {
     _execute(FARMER, address(plainWithdrawalSubsidy), abi.encodeCall(IOxidePortal.withdraw, (args)));
   }
 
-  function test_GivenAReplayedWithdrawal_ThenTheRelayRevertsAndThePotIsUntouched()
-    external
-    givenTeeIsRegistered("tee")
-  {
+  function test_GivenAReplayedWithdrawal_ThenTheSubsidyRevertsWithThePortal() external givenTeeIsRegistered("tee") {
     IOxidePortal.WithdrawArgs[] memory args = _withdrawals(1, address(operationExecutor));
     bytes memory data = abi.encodeCall(IOxidePortal.withdraw, (args[0]));
     _execute(FARMER, address(plainWithdrawalSubsidy), data);
-    uint256 potBefore = _pot();
 
-    vm.prank(FARMER, FARMER);
-    (bool ok,) = address(operationExecutor)
-      .call(
-        abi.encodeCall(
-          OperationExecutor.execute, (address(plainWithdrawalSubsidy), data, IERC20(address(underlying)), 0, 0, 0)
-        )
-      );
-
-    assertFalse(ok, "a replayed withdrawal must revert");
-    assertEq(_pot(), potBefore, "the pot must be untouched");
+    vm.expectRevert(CoreErrors.OxidePortal__WithdrawalAlreadyClaimed.selector);
+    _execute(FARMER, address(plainWithdrawalSubsidy), data);
   }
 
   function test_GivenARelayedRefund_ThenItIsSubsidized() external givenTeeIsRegistered("tee") {

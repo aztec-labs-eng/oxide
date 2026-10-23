@@ -5,6 +5,8 @@ import {console2} from "forge-std/console2.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {Errors} from "@periphery/Errors.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {SkyWithdrawalExecutor} from "@periphery/experiments/sky/SkyWithdrawalExecutor.sol";
 import {SkyErrors} from "@periphery/experiments/sky/SkyErrors.sol";
@@ -35,11 +37,29 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
   function test_GivenTheExecutor_ThenItCreatesASubsidyBoundToItselfThatPaysInDai() external view {
     assertEq(skySubsidy.EXECUTOR(), address(skyExecutor));
     assertEq(skySubsidy.PORTAL(), address(sUsdsPortal));
-    assertEq(skySubsidy.OPERATION_EXECUTOR_CODEHASH(), bytes32(0), "no relayer executor is accepted");
     assertEq(address(skySubsidy.TOKEN()), address(dai));
     assertEq(address(skySubsidy.PRICE_FEED()), address(ethUsdFeed));
     assertEq(skySubsidy.owner(), OWNER);
     assertEq(address(skySubsidy), vm.computeCreateAddress(address(skyExecutor), 1));
+  }
+
+  function test_GivenAWithdrawalRelayedThroughTheSkySubsidy_ThenTheSubsidyRejectsIt() external {
+    _fundSUsdsPortal(10e18);
+    IOxidePortal.WithdrawArgs memory args =
+      _skyWithdrawArgs(10e18, abi.encode(RECIPIENT, 1e18), abi.encodePacked(address(operationExecutor)));
+
+    _expectSkySubsidyRejectsTheRelay(abi.encodeCall(IOxidePortal.withdraw, (args)));
+  }
+
+  function test_GivenARefundRelayedThroughTheSkySubsidy_ThenTheSubsidyRejectsIt() external {
+    _fundSUsdsPortal(10e18);
+    _freezePortal(sUsdsPortal);
+    frozenNotesRefundVerifier.setAcceptAll(true);
+    IOxidePortal.RefundFrozenNotesArgs memory args =
+      _frozenNotesRefundArgs(sUsdsPortal, address(skyExecutor), 10e18, abi.encode(RECIPIENT, 1e18));
+    args.relayerPayload = abi.encodePacked(address(operationExecutor));
+
+    _expectSkySubsidyRejectsTheRelay(abi.encodeCall(IOxidePortal.refundFrozenNotes, (args)));
   }
 
   function test_GivenAPortalThatDoesNotHoldShares_WhenConstructed_ThenReverts() external {
@@ -59,19 +79,16 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     new SkyWithdrawalExecutor(sUsdsPortal, route, OWNER, ethUsdFeed);
   }
 
-  function test_GivenAWithdrawal_WhenReleased_ThenTheRecipientIsPaidInDaiWithATipAndNoSubsidy() external {
-    _configureSkySubsidy(1e18);
+  function test_GivenAWithdrawal_WhenReleased_ThenTheRecipientIsPaidInDaiWithATip() external {
     sUsds.setPricePerShare(1.25e18);
     uint256 shares = 100e18;
     uint256 tip = 4e18;
     _fundSUsdsPortal(shares);
-    uint256 subsidyBalance = dai.balanceOf(address(skySubsidy));
 
     vm.prank(RELAYER);
     sUsdsPortal.withdraw(_skyWithdrawArgs(shares, abi.encode(RECIPIENT, tip), abi.encodePacked(RELAYER)));
 
     assertEq(dai.balanceOf(RELAYER), tip, "the tip is paid in dai");
-    assertEq(dai.balanceOf(address(skySubsidy)), subsidyBalance, "the withdrawal subsidy pays no sky exit");
     assertEq(dai.balanceOf(RECIPIENT), 125e18 - tip, "the rest is paid in dai at the share price");
     assertEq(sUsds.balanceOf(address(skyExecutor)), 0, "no shares are left behind");
     assertEq(usds.balanceOf(address(skyExecutor)), 0, "no usds is stranded");
@@ -280,10 +297,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     assertGt(skyGas, plainGas, "the Sky conversion cannot be cheaper than a plain withdrawal");
   }
 
-  function test_GivenAFrozenSUsdsPortal_WhenARefundGoesThroughTheSkyExecutor_ThenTheTipIsPaidInDaiAndNoSubsidy()
-    external
-  {
-    _configureSkySubsidy(1e18);
+  function test_GivenAFrozenSUsdsPortal_WhenARefundGoesThroughTheSkyExecutor_ThenTheTipIsPaidInDai() external {
     sUsds.setPricePerShare(1.25e18);
     _fundSUsdsPortal(10e18);
     _freezePortal(sUsdsPortal);
@@ -291,13 +305,11 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     IOxidePortal.RefundFrozenNotesArgs memory args =
       _frozenNotesRefundArgs(sUsdsPortal, address(skyExecutor), 10e18, abi.encode(RECIPIENT, 1e18));
     args.relayerPayload = abi.encodePacked(RELAYER);
-    uint256 subsidyBalance = dai.balanceOf(address(skySubsidy));
 
     vm.prank(RELAYER);
     sUsdsPortal.refundFrozenNotes(args);
 
     assertEq(dai.balanceOf(RELAYER), 1e18, "the tip is paid in dai");
-    assertEq(dai.balanceOf(address(skySubsidy)), subsidyBalance, "the withdrawal subsidy pays no sky exit");
     assertEq(dai.balanceOf(RECIPIENT), 12.5e18 - 1e18, "the rest is paid in dai at the share price");
     assertEq(sUsds.balanceOf(RELAYER), 0);
     assertEq(sUsds.balanceOf(RECIPIENT), 0);
@@ -368,5 +380,13 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     assertEq(sUsds.balanceOf(address(sharesExecutor)), 0);
     assertEq(dai.balanceOf(RECIPIENT), 0);
     assertEq(dai.balanceOf(RELAYER), 0);
+  }
+
+  function _expectSkySubsidyRejectsTheRelay(bytes memory _exit) internal {
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.PlainWithdrawalSubsidy__NotOperationExecutor.selector, address(operationExecutor))
+    );
+    vm.prank(RELAYER, RELAYER);
+    operationExecutor.execute(address(skySubsidy), _exit, IERC20(address(dai)), 0, 0, 0);
   }
 }
