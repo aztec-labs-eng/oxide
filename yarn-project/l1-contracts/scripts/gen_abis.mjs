@@ -36,6 +36,8 @@ const TARGETS = {
   Errors: { root: FOUNDRY_OUT, rel: 'Errors.sol/Errors.json' },
   DepositSubsidy: { root: FOUNDRY_OUT, rel: 'DepositSubsidy.sol/DepositSubsidy.json' },
   PlainWithdrawalSubsidy: { root: FOUNDRY_OUT, rel: 'PlainWithdrawalSubsidy.sol/PlainWithdrawalSubsidy.json' },
+  MigrationExecutor: { root: FOUNDRY_OUT, rel: 'MigrationExecutor.sol/MigrationExecutor.json' },
+  MigrationSubsidy: { root: FOUNDRY_OUT, rel: 'MigrationSubsidy.sol/MigrationSubsidy.json' },
   ProverSubsidy: { root: FOUNDRY_OUT, rel: 'ProverSubsidy.sol/ProverSubsidy.json' },
   MockCertManager: { root: FOUNDRY_OUT, rel: 'MockCertManager.sol/MockCertManager.json' },
   MockNitroValidator: { root: FOUNDRY_OUT, rel: 'MockNitroValidator.sol/MockNitroValidator.json' },

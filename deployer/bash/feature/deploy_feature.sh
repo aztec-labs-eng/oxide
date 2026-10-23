@@ -37,6 +37,16 @@ workspace=$(jq -er .workspace "$inputs")
   exit 2
 }
 
+umask 077
+# Only a project's configure.sh signs with the owner keystore file, so only such a project gets the file on disk.
+if [[ -f $project_dir/configure.sh ]]; then
+  temp_dir=$(mktemp -d)
+  trap 'rm -r -- "$temp_dir"' EXIT
+  printf '%s' "$OWNER_KEYSTORE_JSON" > "$temp_dir/owner.json"
+  printf '%s' "$OWNER_KEYSTORE_PASSWORD" > "$temp_dir/owner-password"
+  export OWNER_KEYSTORE="$temp_dir/owner.json"
+  export OWNER_KEYSTORE_PASSWORD_FILE="$temp_dir/owner-password"
+fi
 OWNER_PRIVATE_KEY=$(bash deployer/bash/shared/decrypt_keystore.sh)
 export OWNER_PRIVATE_KEY
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then
@@ -74,6 +84,11 @@ jq -e 'all(.resources[]; .action == "reuse")' "$out/verified-plan.json" > /dev/n
   echo 'The plan after apply does not reuse and verify every feature resource' >&2
   exit 1
 }
+# A project's configure.sh does what Etherplan cannot, such as a call to a contract that another contract created. It
+# runs before the record, so a failed call publishes nothing and a rerun tries again.
+if [[ -f $project_dir/configure.sh ]]; then
+  bash "$project_dir/configure.sh" "$inputs" "$out/pins.json" "$out"
+fi
 corepack yarn deploy publish_feature "$FEATURE_RELEASE_BUCKET" "$FEATURE_ID" "$inputs" > "$out/feature-ref.json"
 if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then {
   echo "### Feature $FEATURE_ID"

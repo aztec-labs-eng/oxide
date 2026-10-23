@@ -141,6 +141,24 @@ library Errors {
   error PlainWithdrawalSubsidy__FeedWithoutCode();
   error PlainWithdrawalSubsidy__ZeroExecutor();
 
+  error MigrationExecutor__PortalWithoutCode(address portal);
+  error MigrationExecutor__SamePortal();
+  error MigrationExecutor__UnderlyingMismatch();
+  error MigrationExecutor__UnauthorizedCaller();
+  error MigrationExecutor__InvalidUserPayload();
+  error MigrationExecutor__InvalidRelayerPayload();
+  error MigrationExecutor__ZeroRecipientCommitment();
+  error MigrationExecutor__RelayerTipExceedsAmount();
+  error MigrationExecutor__ZeroTipRecipient();
+  error MigrationExecutor__NothingToMigrate();
+  error MigrationExecutor__TipNotInPayoutToken();
+
+  error MigrationSubsidy__NotOperationExecutor(address caller);
+  error MigrationSubsidy__UnauthorizedExecutor();
+  error MigrationSubsidy__FeedWithoutCode();
+  error MigrationSubsidy__UnexpectedFeedDecimals(uint8 decimals);
+  error MigrationSubsidy__ZeroExecutor();
+
   error ProverSubsidy__UnauthorizedPortal();
 
   error FirstProverProofSubmitter__CheckpointAlreadyProven(uint256 checkpoint, uint256 proven);

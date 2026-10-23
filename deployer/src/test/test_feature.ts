@@ -20,12 +20,20 @@ import {
 import { SpecResolver, compileSpec } from '../feature/etherplan_spec.js';
 import { type FeaturePins, computeFeaturePins, requireFeaturePlanMatchesPins } from '../feature/feature_pins.js';
 import { featureBridgeRole, featureUnit, requireFeatureAnchor, verifiedContracts } from '../feature/feature_record.js';
-import { declaredVariables, featureProjectDirectory, parseFeatureSeed, pinVariable } from '../feature/feature_seed.js';
+import {
+  configureVariables,
+  declaredVariables,
+  featureProjectDirectory,
+  parseFeatureSeed,
+  pinVariable,
+  requireConfigureValues,
+} from '../feature/feature_seed.js';
 import { root, run } from '../lib/commands.js';
 import { dependency, planRevision, readCurrent, requireAnchor } from '../lib/unit_record.js';
 import { fleetUnit } from '../tee/fleet_record.js';
 import {
   addBridge,
+  addChannel,
   addFeature,
   dependsOn,
   featureCandidate,
@@ -85,6 +93,30 @@ test('the Sky project declares the pin variables of its pinned contracts', () =>
     assert.ok(declared.has(name), name);
 });
 
+test('prepare requires every configure variable, with a value of its declared type', () => {
+  const configured = configureVariables(featureProjectDirectory('migration'));
+  assert.equal(configured.get('targetRelayerProfit'), 'uint128');
+  assert.equal(configured.get('owner'), undefined);
+  const values = new Map<string, string | number | boolean>([
+    ['owner', hex('1', 40)],
+    ['targetRelayerProfit', '100000000000000000'],
+    ['maxSubsidyPerOperation', (2n ** 128n - 1n).toString()],
+    ['minMigratedAmount', '0'],
+  ]);
+  requireConfigureValues(configured, values);
+  for (const [value, message] of [
+    [undefined, /the feature seed sets no minMigratedAmount, which configure.sh reads/],
+    [1000, /minMigratedAmount must be a decimal string that fits uint128/],
+    ['01', /minMigratedAmount must be a decimal string that fits uint128/],
+    [(2n ** 128n).toString(), /minMigratedAmount must be a decimal string that fits uint128/],
+  ] as [string | number | undefined, RegExp][]) {
+    const changed = new Map(values);
+    if (value === undefined) changed.delete('minMigratedAmount');
+    else changed.set('minMigratedAmount', value);
+    assert.throws(() => requireConfigureValues(configured, changed), message);
+  }
+});
+
 test('every checked-in feature seed parses and sets only variables its project declares', () => {
   const seeds = path.join(root, 'environments/deployments/seeds');
   for (const environment of readdirSync(seeds)) {
@@ -92,10 +124,10 @@ test('every checked-in feature seed parses and sets only variables its project d
     if (!existsSync(directory)) continue;
     for (const file of readdirSync(directory)) {
       const value = JSON.parse(readFileSync(path.join(directory, file), 'utf8'));
-      // An example seed is a template with values to fill in.
-      if (file.endsWith('example.json')) continue;
-      const seed = parseFeatureSeed(value);
-      const declared = declaredVariables(featureProjectDirectory(seed.project));
+      // An example seed is a template with values to fill in, so only its variable names are checked.
+      const seed = file.endsWith('example.json') ? value : parseFeatureSeed(value);
+      const project = featureProjectDirectory(seed.project);
+      const declared = new Set([...declaredVariables(project), ...configureVariables(project).keys()]);
       for (const name of Object.keys(seed.variables)) assert.ok(declared.has(name), `${file}: ${name}`);
     }
   }
@@ -287,11 +319,13 @@ test('a deployment publishes each feature with the bridges it binds and the cont
   const withFeature = { ...request, features: { 'fea-sky-v1': featureRef } };
   const records = resolveRecords(withFeature, store);
   const entry = buildEntry(records, live, meta);
+  const executor = readCurrent(store, featureUnit, 'fea-sky-v1')!.record.contracts.skyWithdrawalExecutor!;
   assert.deepEqual(entry.features, {
     'fea-sky-v1': {
       project: 'sky',
       bridges: { sUsds: 'brg-susds-v1' },
-      contracts: { skyWithdrawalExecutor: hex('5', 40) },
+      contracts: { skyWithdrawalExecutor: hex('5', 40), skyWithdrawalExecutorSubsidy: executor.created[0]!.address },
+      variables: { skyDaiAddress: hex('d', 40), skyDaiCodeHash: hex('d', 64) },
     },
   });
   const plan = planEntry(store, records, entry);
@@ -302,6 +336,58 @@ test('a deployment publishes each feature with the bridges it binds and the cont
     () => planEntry(store, resolveRecords(request, store), without),
     /fea-sky-v1 is a feature of dep-v1; a deployment cannot drop a feature/,
   );
+});
+
+test("a feature's OperationExecutor code hash is the code hash of the deployment's channel", () => {
+  const { store, susds, request } = bridgeDeployment();
+  const channel = addChannel(store, 'chn-v1');
+  const migration = (id: string, codeHash: string) =>
+    addFeature(
+      store,
+      id,
+      { destination: { id: 'brg-susds-v1', ref: susds.ref } },
+      {
+        project: 'migration',
+        seed: {
+          project: 'migration',
+          rollupVersion: l2.rollupVersion,
+          bridges: { destination: 'brg-susds-v1' },
+          variables: { sourcePortal: hex('a', 40), payoutToken: hex('d', 40), operationExecutorCodeHash: codeHash },
+        },
+        contracts: {
+          migrationExecutor: {
+            address: hex('5', 40),
+            codeHash: hex('5', 64),
+            deployment: {
+              blockNumber: '2',
+              transactionHash: hex('7', 64),
+              blockHash: hex('9', 64),
+              codeHash: hex('5', 64),
+            },
+            created: [{ getter: 'SUBSIDY', address: hex('6', 40), codeHash: hex('6', 64) }],
+          },
+        },
+      },
+    );
+  // The channel fixture's executor runs the code hex('b', 64).
+  const good = migration('fea-mig-dai-v1', hex('b', 64));
+  const entry = buildEntry(
+    resolveRecords({ ...request, channel, features: { 'fea-mig-dai-v1': good } }, store),
+    live,
+    meta,
+  );
+  const fields = entry.features!['fea-mig-dai-v1']!;
+  assert.equal(fields.variables.sourcePortal, hex('a', 40));
+  assert.equal(fields.variables.payoutToken, hex('d', 40));
+  assert.equal(fields.contracts.migrationExecutor, hex('5', 40));
+  assert.equal(fields.contracts.migrationExecutorSubsidy, hex('6', 40));
+  const bad = migration('fea-mig-dai-v2', hex('e', 64));
+  assert.throws(
+    () => resolveRecords({ ...request, channel, features: { 'fea-mig-dai-v2': bad } }, store),
+    /fea-mig-dai-v2 names another OperationExecutor code hash than the channel's 0xb+; set operationExecutorCodeHash in the feature seed to it and deploy the feature again/,
+  );
+  // A deployment without a channel has no executor to compare.
+  resolveRecords({ ...request, channel: undefined, features: { 'fea-mig-dai-v2': bad } }, store);
 });
 
 test('a feature binds only bridges of the deployment, on their L2, at its current revision', () => {
@@ -456,4 +542,51 @@ test('feature pins of the Sky project come from a local deployment of its contra
   assert.equal(first.skyEscrowFactory!.created[0]!.getter, 'IMPLEMENTATION');
   // The pins depend only on the build and the inputs.
   assert.deepEqual(await computeFeaturePins(spec, undefined, prepare), first);
+});
+
+test('feature pins of the migration project come from a local deployment of its contracts', async t => {
+  if (!built(['MigrationExecutor', 'MigrationSubsidy']) || anvilMissing()) {
+    t.skip('needs the migration L1 build and Anvil');
+    return;
+  }
+  const a = (digit: string) => hex(digit, 40);
+  const vars: Record<string, string | number> = {
+    mixer: 'oxide/test/fea-mig-pins',
+    chainId: 31337,
+    owner: a('f'),
+    destinationPortal: a('1'),
+    destinationPortalCodeHash: hex('1', 64),
+    destinationUnderlying: a('2'),
+    sourcePortal: a('3'),
+    sourcePortalCodeHash: hex('3', 64),
+    payoutToken: a('4'),
+    payoutTokenCodeHash: hex('4', 64),
+    priceFeed: a('5'),
+    priceFeedCodeHash: hex('5', 64),
+    operationExecutorCodeHash: hex('e', 64),
+  };
+  const args = Object.entries(vars).flatMap(([name, item]) => ['--var', `${name}=${item}`]);
+  const spec = compileSpec(featureProjectDirectory('migration'), 'test', args);
+  // Both Portals return the underlying, the underlying accepts the approval, the payout token returns its decimals,
+  // the feed returns its 8 decimals.
+  const stubs: Record<string, string> = {
+    [a('1')]: returns(a('2')),
+    [a('3')]: returns(a('2')),
+    [a('2')]: returns(1),
+    [a('4')]: returns(18),
+    [a('5')]: returns(8),
+  };
+  const prepare = (rpc: string) => {
+    for (const [target, code] of Object.entries(stubs))
+      run('cast', ['rpc', 'anvil_setCode', target, code, '--rpc-url', rpc]);
+  };
+  const pins = await computeFeaturePins(spec, undefined, prepare);
+  assert.deepEqual(Object.keys(pins), ['migrationExecutor']);
+  const pin = pins.migrationExecutor!;
+  assert.equal(pin.address, new SpecResolver(spec).address('migrationExecutor'));
+  assert.deepEqual(
+    pin.created.map(({ getter, createNonce }) => [getter, createNonce]),
+    [['SUBSIDY', 1]],
+  );
+  assert.notEqual(pin.codeHash, pin.created[0]!.codeHash);
 });

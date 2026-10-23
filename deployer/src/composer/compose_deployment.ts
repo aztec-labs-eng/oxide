@@ -22,6 +22,7 @@ import { type TokenImmutables } from '../bridge/token_immutables.js';
 import { type BridgeFactoryRecord, bridgeFactoryUnit } from '../bridge_factory/bridge_factory_receipt.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { type FeatureRecord, featureUnit } from '../feature/feature_record.js';
+import { createdContractName } from '../feature/feature_seed.js';
 import {
   type ForwardingTableReceipt,
   bridgeRole,
@@ -117,12 +118,14 @@ export type BridgeFields = {
   depositSubsidy?: string;
 };
 
-// The fields of one feature of a deployment: its Etherplan project, the bridges it binds by role, and the
-// addresses of the contracts it deployed.
+// The fields of one feature of a deployment: its Etherplan project, the bridges it binds by role, the addresses of
+// the contracts it deployed and of the contracts that their constructors created (`<id><Getter>`), and the variables
+// of its seed.
 export type FeatureFields = {
   project: string;
   bridges: Record<string, string>;
   contracts: Record<string, string>;
+  variables: Record<string, string | number | boolean>;
 };
 
 // The fields every bridge of a deployment shares: the bridge factory, its L2 and the fleet that serves it.
@@ -428,6 +431,16 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
   // the environment's L1 chain.
   const channel = readRecord(store, channelUnit, request.channel);
   for (const { bridge } of bridges) requireSameL2(channel, bridge, `channel is on another L2 than bridge ${bridge.id}`);
+  // A feature variable `operationExecutorCodeHash`, such as the one of a migration subsidy, names the code of the
+  // channel's executor. The feature pins that hash in its contracts, so only a new feature revision can change it.
+  for (const { feature } of features) {
+    const codeHash = feature.seed.variables.operationExecutorCodeHash;
+    requireValue(
+      codeHash === undefined || String(codeHash).toLowerCase() === channel.executor.codeHash.toLowerCase(),
+      `feature ${feature.id} names another OperationExecutor code hash than the channel's ` +
+        `${channel.executor.codeHash}; set operationExecutorCodeHash in the feature seed to it and deploy the feature again`,
+    );
+  }
   Object.assign(records, { channel });
   if (!request.accounts || !request.nameCore || !request.forwardingTable || !request.operator) return records;
 
@@ -523,7 +536,13 @@ function featureFields(feature: FeatureRecord): FeatureFields {
     bridges: Object.fromEntries(
       Object.entries(feature.requires).map(([role, upstream]) => [role.replace(/^bridge:/, ''), upstream.id]),
     ),
-    contracts: Object.fromEntries(Object.entries(feature.contracts).map(([id, contract]) => [id, contract.address])),
+    contracts: Object.fromEntries(
+      Object.entries(feature.contracts).flatMap(([id, contract]) => [
+        [id, contract.address],
+        ...contract.created.map(child => [createdContractName(id, child.getter), child.address]),
+      ]),
+    ),
+    variables: feature.seed.variables,
   };
 }
 

@@ -54,14 +54,21 @@ export interface DestinationPortal {
 }
 
 /**
- * A deposit SIPA that the destination wallet derives for one user. A recovery pays into it, and the relayer sweeps it
- * into the destination portal for the user's recipient commitment.
+ * The recipient commitment of one deposit into a destination portal, and the secret with which its user claims it on
+ * L2. A direct migration deposits under it. A deposit SIPA sweeps under it.
  */
-export interface DestinationDeposit {
+export interface DestinationCommitment {
   destination: DestinationPortal;
   recipient: AztecAddress;
   sharedSecretSalt: Fr;
   recipientCommitment: Hex;
+}
+
+/**
+ * A deposit SIPA that the destination wallet derives for one user. A recovery pays into it, and the relayer sweeps it
+ * into the destination portal for the user's recipient commitment.
+ */
+export interface DestinationDeposit extends DestinationCommitment {
   sipa: Address;
   sweep: BroadcastL1Operation;
 }
@@ -147,8 +154,7 @@ export class Destinations {
     recipient: AztecAddress,
     { operationExecutor }: { operationExecutor: Address },
   ): Promise<DestinationDeposit> {
-    const sharedSecretSalt = Fr.random();
-    const recipientCommitment = bytesToHex((await computeRecipientCommitment(sharedSecretSalt, recipient)).toBuffer());
+    const { sharedSecretSalt, recipientCommitment } = await this.prepareCommitment(destination, recipient);
     const intentData = encodeDepositIntentData(recipientCommitment);
     const intentHash = keccak256(intentData);
     const recoveryCommitment = deriveRecoveryCommitment(sharedSecretSalt, EthAddress.random()).toString() as Hex;
@@ -172,6 +178,13 @@ export class Destinations {
       ),
     });
     return { destination, recipient, sharedSecretSalt, recipientCommitment, sipa, sweep };
+  }
+
+  /** Derives a fresh recipient commitment for `recipient` on `destination`, as the destination wallet does. */
+  async prepareCommitment(destination: DestinationPortal, recipient: AztecAddress): Promise<DestinationCommitment> {
+    const sharedSecretSalt = Fr.random();
+    const recipientCommitment = bytesToHex((await computeRecipientCommitment(sharedSecretSalt, recipient)).toBuffer());
+    return { destination, recipient, sharedSecretSalt, recipientCommitment };
   }
 
   /** The amount that a SIPA of `intent` keeps from a sweep on `destination`: the tip and the beneficiary fee. */
@@ -221,7 +234,7 @@ export class Destinations {
    * The deposit that the destination portal made for `deposit`'s recipient commitment. It throws unless there is one.
    */
   async findDeposit(
-    deposit: Pick<DestinationDeposit, 'destination' | 'recipientCommitment' | 'sipa'>,
+    deposit: Pick<DestinationCommitment, 'destination' | 'recipientCommitment'>,
   ): Promise<{ amount: bigint; key: Fr; index: bigint }> {
     const events = await getContract({
       address: deposit.destination.portal.portal.address.toString() as Address,
@@ -229,7 +242,10 @@ export class Destinations {
       client: this.publicClient,
     }).getEvents.Deposit({ recipientCommitment: deposit.recipientCommitment }, { fromBlock: 0n });
     if (events.length !== 1) {
-      throw new Error(`Expected one destination deposit for SIPA ${deposit.sipa}, found ${events.length}`);
+      throw new Error(
+        `Expected one destination deposit for recipient commitment ${deposit.recipientCommitment}, found ` +
+          `${events.length}`,
+      );
     }
     const { amount, key, index } = events[0].args;
     return { amount: amount!, key: Fr.fromHexString(key!), index: index! };

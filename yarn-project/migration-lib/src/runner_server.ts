@@ -9,16 +9,23 @@ import {
   type MethodName,
   type Params,
   ProtocolError,
+  type ProtocolVersion,
   RESPONSE_FD,
   type Result,
+  SUPPORTED_PROTOCOL_VERSIONS,
   encodeError,
   encodeResult,
   parseRequest,
   parseResult,
 } from './protocol.js';
 
-/** One handler for each method. The runner implements these with its own version's code. */
-export type RunnerHandlers = { [M in MethodName]: (params: Params<M>) => Promise<Result<M>> };
+/**
+ * One handler for each method. The runner implements these with its own version's code. Each handler gets the version
+ * of the request, and its result must match that version.
+ */
+export type RunnerHandlers = {
+  [M in MethodName]: (params: Params<M>, protocol: ProtocolVersion) => Promise<Result<M>>;
+};
 
 export interface ServeOptions {
   input?: Readable;
@@ -48,22 +55,24 @@ export async function serveRunner(handlers: RunnerHandlers, opts: ServeOptions =
       try {
         request = parseRequest(line);
       } catch (err) {
-        // The host sent something this runner does not understand. Answer, then stop: guessing is not safe.
-        await send(encodeError(0, (err as Error).message));
+        // The host sent something this runner does not understand. Answer in the oldest version that this side speaks,
+        // then stop: guessing is not safe.
+        await send(encodeError(SUPPORTED_PROTOCOL_VERSIONS[0], 0, (err as Error).message));
         throw err;
       }
-      const { id, method, params } = request;
+      // The runner answers each request in the version of the request.
+      const { protocol, id, method, params } = request;
       log(`migration-runner: ${method} (request ${id}) started`);
       const startedAt = Date.now();
       try {
-        const handler = handlers[method] as (params: unknown) => Promise<unknown>;
-        const result = parseResult(method, await handler(params));
-        await send(encodeResult(id, result));
+        const handler = handlers[method] as (params: unknown, protocol: ProtocolVersion) => Promise<unknown>;
+        const result = parseResult(protocol, method, await handler(params, protocol));
+        await send(encodeResult(protocol, id, result));
         log(`migration-runner: ${method} (request ${id}) done in ${Date.now() - startedAt} ms`);
       } catch (err) {
         const message = err instanceof Error ? (err.stack ?? err.message) : String(err);
         log(`migration-runner: ${method} (request ${id}) failed: ${message}`);
-        await send(encodeError(id, message));
+        await send(encodeError(protocol, id, message));
         if (method === 'shutdown') {
           throw err;
         }

@@ -13,7 +13,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import type { TxHash, TxReceipt } from '@aztec-labs/stdlib/tx';
 
 import { OxidePortalAbi, OxidePortalContract, TestERC20Abi } from '@oxide/l1-contracts';
-import type { Params, RecoveryKind, Result } from '@oxide/migration-lib/protocol.js';
+import type { Params, ProtocolVersion, RecoveryKind, Result } from '@oxide/migration-lib/protocol.js';
 import type { RunnerHandlers } from '@oxide/migration-lib/runner_server.js';
 import { resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import {
@@ -27,7 +27,11 @@ import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import type { NullificationEffectData } from '@oxide/oxide-client/token_operations_collector.js';
 import { type VerifiedWithdrawalInTx, verifyWithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
 import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
-import { decodeExecutorRelayerPayload, encodeExecutorRelayerPayload } from '@oxide/oxide-lib/executor.js';
+import {
+  type ExecutorCall,
+  decodeExecutorRelayerPayload,
+  encodeExecutorRelayerPayload,
+} from '@oxide/oxide-lib/executor.js';
 import { buildPlainExecutorCall, decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 import { toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/refund-proof/frozen_notes_refund/types.js';
@@ -41,7 +45,7 @@ import { verifySnapshot } from '@oxide/snapshot-service/verify.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type Hex, createWalletClient, decodeFunctionData, getContract, http } from 'viem';
+import { type Hex, decodeFunctionData, getContract } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
 import {
@@ -49,6 +53,7 @@ import {
   startAztecNodeRpcServer,
   stopAztecNodeRpcServer,
 } from '../test_utils/aztec_node_rpc.js';
+import { becomeMinterOf } from '../test_utils/inter_rollup/cutover.js';
 import { getL1PrivateKey, getL1RpcUrl } from '../test_utils/l1/l1.js';
 import type { DepositHandle, Portal } from '../test_utils/portal/portal.js';
 import { PortalFactory } from '../test_utils/portal/portal_factory.js';
@@ -64,7 +69,7 @@ const RECOVERY_KINDS: RecoveryKind[] = ['frozen-notes', 'frozen-deposit', 'unpro
 const PUBLISHER_KEY_INDEX = 7;
 
 /** One owner account for each scenario, after the account that sends the seed transactions. */
-const MAX_SCENARIOS = 12;
+const MAX_SCENARIOS = 16;
 
 /** What the deployer mints for each portal. It covers every seeded scenario. */
 const PORTAL_MINT = 10n ** 24n;
@@ -125,7 +130,7 @@ export class SourceRunner {
 
   handlers(): RunnerHandlers {
     return {
-      hello: () => this.hello(),
+      hello: (_, protocol) => this.hello(protocol),
       start: params => this.start(params),
       seed: params => this.seed(params),
       freeze: params => this.freeze(params),
@@ -136,14 +141,15 @@ export class SourceRunner {
     };
   }
 
-  hello(): Promise<Result<'hello'>> {
+  /** The runner answers `hello` in the version of the request. */
+  hello(protocol: ProtocolVersion): Promise<Result<'hello'>> {
     const oxideCommit = process.env.OXIDE_MIGRATION_RUNNER_COMMIT;
     const aztecVersion = process.env.OXIDE_MIGRATION_RUNNER_AZTEC_VERSION;
     if (!oxideCommit || !aztecVersion) {
       throw new Error('The artifact must set OXIDE_MIGRATION_RUNNER_COMMIT and OXIDE_MIGRATION_RUNNER_AZTEC_VERSION');
     }
     return Promise.resolve({
-      protocol: 1,
+      protocol,
       oxideCommit,
       aztecVersion,
       migrationKinds: ['inter-rollup'],
@@ -181,7 +187,7 @@ export class SourceRunner {
     const entries = [];
     for (const { label, underlying, teeSigners = [] } of portals) {
       logger.info(`Deploying source portal ${label}`);
-      const token = underlying === undefined ? undefined : await this.becomeMinterOf(underlying);
+      const token = underlying === undefined ? undefined : await this.mintableToken(underlying);
       const portal = await factory.deployPortal({ mintAmount: PORTAL_MINT, token });
       for (const keys of teeSigners) {
         logger.info(`Registering a TEE signer of the host on source portal ${label}`);
@@ -211,33 +217,15 @@ export class SourceRunner {
     };
   }
 
-  /** Adds this runner's L1 account as a minter of the host's token, as the token's owner on anvil. */
-  private async becomeMinterOf(address: string) {
-    const { context } = this.rollup!;
-    const { l1Client } = context.deployL1ContractsValues;
-    const token = getContract({ address: address as Hex, abi: TestERC20Abi, client: l1Client });
-    const owner = await token.read.owner();
-    const ownerAddress = EthAddress.fromString(owner);
-    if ((await l1Client.getBalance({ address: owner })) < 10n ** 17n) {
-      await context.cheatCodes.eth.setBalance(ownerAddress, 10n ** 18n);
-    }
-    await context.cheatCodes.eth.startImpersonating(ownerAddress);
-    try {
-      const asOwner = createWalletClient({ account: owner, chain: l1Client.chain, transport: http(this.l1RpcUrl) });
-      const hash = await asOwner.writeContract({
-        address: token.address,
-        abi: TestERC20Abi,
-        functionName: 'addMinter',
-        args: [l1Client.account.address],
-      });
-      const receipt = await l1Client.waitForTransactionReceipt({ hash });
-      if (receipt.status !== 'success') {
-        throw new Error(`addMinter on token ${address} reverted in ${hash}`);
-      }
-    } finally {
-      await context.cheatCodes.eth.stopImpersonating(ownerAddress);
-    }
-    return token;
+  /** The host's token, with this runner's L1 account added as a minter by the token's owner on anvil. */
+  private async mintableToken(address: string) {
+    const rollup = this.requireRollup();
+    await becomeMinterOf(rollup, address as Hex);
+    return getContract({
+      address: address as Hex,
+      abi: TestERC20Abi,
+      client: rollup.context.deployL1ContractsValues.l1Client,
+    });
   }
 
   /**
@@ -477,14 +465,17 @@ export class SourceRunner {
 
   /**
    * Builds the recovery of one scenario with this release's builders and real proofs, reading the frozen chain as
-   * `capture` set up. A refund pays `relayerTip` to `tipRecipient` and the rest to `recipient` through the plain withdrawal
-   * executor. Frozen notes that one proof cannot hold take one refund for each group of notes.
+   * `capture` set up. Without `executorCall`, a refund pays `relayerTip` to `tipRecipient` and the rest to `recipient`
+   * through the plain withdrawal executor. With `executorCall`, a refund names that executor and user payload, and its
+   * relayer payload names `tipRecipient`. Frozen notes that one proof cannot hold take one refund for each group of
+   * notes.
    */
   async buildRecovery({
     id,
     recipient,
     relayerTip,
     tipRecipient,
+    executorCall: requested,
   }: Params<'buildRecovery'>): Promise<Result<'buildRecovery'>> {
     const rollup = this.requireRollup();
     if (!this.chain) {
@@ -501,12 +492,24 @@ export class SourceRunner {
       );
     }
     const { portal } = scenario;
-    const executorCall = buildPlainExecutorCall({
-      executor: portal.plainWithdrawalExecutor.address,
-      recipient: EthAddress.fromString(recipient),
-      relayerTip: BigInt(relayerTip),
-      tipRecipient: EthAddress.fromString(tipRecipient),
-    });
+    if (requested && scenario.recovery === 'withdrawal') {
+      throw new Error(
+        `Scenario ${id} is a withdrawal. Its initiation committed to its executor, so it takes no executorCall.`,
+      );
+    }
+    // The host names the executor and its user payload, or the refund pays `recipient` through the plain executor.
+    const executorCall: ExecutorCall = requested
+      ? {
+          executor: EthAddress.fromString(requested.executor),
+          userPayload: Buffer.from(requested.userPayload.slice(2), 'hex'),
+          relayerPayload: encodeExecutorRelayerPayload({ tipRecipient: EthAddress.fromString(tipRecipient) }),
+        }
+      : buildPlainExecutorCall({
+          executor: portal.plainWithdrawalExecutor.address,
+          recipient: EthAddress.fromString(recipient!),
+          relayerTip: BigInt(relayerTip!),
+          tipRecipient: EthAddress.fromString(tipRecipient),
+        });
     const ctx = {
       portal: portal.portal,
       chain: this.chain,
@@ -567,8 +570,8 @@ export class SourceRunner {
       case 'withdrawal': {
         const withdrawal = scenario.withdrawal!;
         if (
-          !withdrawal.recipient.equals(EthAddress.fromString(recipient)) ||
-          withdrawal.relayerTip !== BigInt(relayerTip)
+          !withdrawal.recipient.equals(EthAddress.fromString(recipient!)) ||
+          withdrawal.relayerTip !== BigInt(relayerTip!)
         ) {
           throw new Error(
             `Scenario ${id} initiated its withdrawal to ${withdrawal.recipient} with tip ${withdrawal.relayerTip}. ` +
@@ -590,16 +593,24 @@ export class SourceRunner {
           operations: [operation(calldata)],
           recovery: scenario.recovery,
           amount: String(found.amount),
+          executor: lower(found.withdrawal.finalizationData.executor.toString()),
+          userPayload: lower(`0x${found.withdrawal.finalizationData.userPayload.toString('hex')}`),
           recipient: lower(found.recipient.toString()),
           relayerTip: String(found.relayerTip),
           tipRecipient: lower(tipRecipient),
         };
       }
     }
-    const refunds = calldatas.map(calldata => this.describeRefund(calldata, scenario));
+    const refunds = calldatas.map(calldata => this.describeRefund(calldata, scenario, executorCall, !requested));
     for (const refund of refunds) {
-      if (refund.recipient !== refunds[0].recipient || refund.relayerTip !== refunds[0].relayerTip) {
-        throw new Error(`The refunds of scenario ${id} do not agree on the recipient and the tip`);
+      if (
+        refund.executor !== refunds[0].executor ||
+        refund.userPayload !== refunds[0].userPayload ||
+        refund.tipRecipient !== refunds[0].tipRecipient
+      ) {
+        throw new Error(
+          `The refunds of scenario ${id} do not agree on the executor, its payload and the tip recipient`,
+        );
       }
     }
     return {
@@ -668,8 +679,12 @@ export class SourceRunner {
     return {};
   }
 
-  /** Reads back what the calldata commits to, so the host can check it against what it asked for. */
-  private describeRefund(calldata: Hex, scenario: SeededScenario) {
+  /**
+   * Reads back what the calldata commits to, so the host can check it against what it asked for. The refund must name
+   * the executor and the user payload of `executorCall`. On the plain path, it also reports the recipient and the tip
+   * of the plain executor's payload.
+   */
+  private describeRefund(calldata: Hex, scenario: SeededScenario, executorCall: ExecutorCall, plain: boolean) {
     const { functionName, args } = decodeFunctionData({ abi: OxidePortalAbi, data: calldata });
     const expected: Record<RecoveryKind, string> = {
       'frozen-notes': 'refundFrozenNotes',
@@ -682,19 +697,29 @@ export class SourceRunner {
     }
     const [refund] = args as unknown as [{ executor: Hex; userPayload: Hex; relayerPayload: Hex; amount: bigint }];
     const executor = EthAddress.fromString(refund.executor);
-    if (!executor.equals(scenario.portal.plainWithdrawalExecutor.address)) {
+    if (plain && !executor.equals(scenario.portal.plainWithdrawalExecutor.address)) {
       throw new Error(`Scenario ${scenario.id} routes to executor ${executor}, not the plain withdrawal executor`);
     }
+    if (!executor.equals(executorCall.executor)) {
+      throw new Error(`Scenario ${scenario.id} routes to executor ${executor}, not ${executorCall.executor}`);
+    }
     const toBuffer = (hex: Hex) => Buffer.from(hex.slice(2), 'hex');
-    const { recipient, relayerTip } = decodePlainWithdrawalPayload(toBuffer(refund.userPayload));
+    if (!toBuffer(refund.userPayload).equals(executorCall.userPayload)) {
+      throw new Error(`Scenario ${scenario.id} built a user payload that is not the one it was asked for`);
+    }
     const { tipRecipient } = decodeExecutorRelayerPayload(toBuffer(refund.relayerPayload));
-    return {
+    const described = {
       recovery: scenario.recovery,
       amount: String(refund.amount),
-      recipient: lower(recipient.toString()),
-      relayerTip: String(relayerTip),
+      executor: lower(executor.toString()),
+      userPayload: lower(refund.userPayload),
       tipRecipient: lower(tipRecipient.toString()),
     };
+    if (!plain) {
+      return described;
+    }
+    const { recipient, relayerTip } = decodePlainWithdrawalPayload(toBuffer(refund.userPayload));
+    return { ...described, recipient: lower(recipient.toString()), relayerTip: String(relayerTip) };
   }
 
   /** Stops the node JSON-RPC server, and then the node. */

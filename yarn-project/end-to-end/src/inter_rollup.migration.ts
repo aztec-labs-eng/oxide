@@ -22,16 +22,19 @@ import type { Result } from '@oxide/migration-lib/protocol.js';
 import {
   type RequiredScenario,
   ScenarioChecklist,
+  migrationPath,
   noteCount,
   requiredScenarios,
 } from '@oxide/migration-lib/scenarios.js';
 import { parseSourceList, selectSources } from '@oxide/migration-lib/source_list.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
+import { buildMigrationOperation } from '@oxide/oxide-client/migration_operation.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
   computeL1OperationId,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { buildMigrationExecutorCall } from '@oxide/oxide-lib/migration_executor.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -61,11 +64,20 @@ import {
   switchCanonicalRollup,
 } from './test_utils/inter_rollup/cutover.js';
 import {
+  type DestinationCommitment,
   type DestinationDeposit,
   type DestinationPortal,
   Destinations,
 } from './test_utils/inter_rollup/destinations.js';
-import { type MigrationContext, step } from './test_utils/inter_rollup/migration_step.js';
+import {
+  type DirectMigration,
+  MIGRATION_SUBSIDY_FUNDING,
+  deployDirectMigration,
+  migratedEvents,
+  subsidyBalance,
+  subsidyPayments,
+} from './test_utils/inter_rollup/direct_migration.js';
+import { type MigrationContext, migrationLogger, step } from './test_utils/inter_rollup/migration_step.js';
 import { SourceProcess } from './test_utils/inter_rollup/source_process.js';
 import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice } from './test_utils/l1/gas.js';
 import { getL1PrivateKey, getL1RpcUrl } from './test_utils/l1/l1.js';
@@ -85,6 +97,18 @@ const RUN_DIR = process.env.OXIDE_MIGRATION_LOG_DIR ?? join(tmpdir(), `oxide-mig
 const ARTIFACT_BASE_URL = process.env.OXIDE_MIGRATION_ARTIFACT_BASE_URL ?? SOURCE_LIST.artifactBaseUrl;
 const CACHE_DIR = process.env.OXIDE_MIGRATION_CACHE_DIR ?? join(homedir(), '.cache', 'oxide-migration');
 const RELAYER_KEY_ENV_VAR = 'OXIDE_E2E_MIGRATION_RELAYER_KEY';
+/**
+ * The most gas that the migration subsidy can price below the gas of the relayer's transaction. It is the tolerance of
+ * the forge calibration of the subsidy (`PRICED_MIGRATION_TOLERANCE` in `MigrationRelay.sol`), so that the subsidy does
+ * not pay the relayer much less than the transaction costs.
+ */
+const MAX_PRICED_GAS_UNDER_RECEIPT = 2_000n;
+/**
+ * The most gas that the migration subsidy can price above the gas of the relayer's transaction. The subsidy adds
+ * fixed estimates of the gas outside its frame, so it can pay a little more than the receipt shows. The observed
+ * maximum is about 3,700 gas, on a frozen-deposit refund.
+ */
+const MAX_PRICED_GAS_OVER_RECEIPT = 5_000n;
 
 if (SOURCES.length === 0) {
   throw new Error('The source list names no source, so the migration tests would test nothing');
@@ -115,13 +139,17 @@ describe.each(SOURCES)('migration from $id', source => {
   const withdrawalRecipients = new Map<string, PrivateKeyAccount>(
     required.filter(s => s.recovery === 'withdrawal').map(s => [s.id, privateKeyToAccount(generatePrivateKey())]),
   );
-  /** The recovery operations that ran, with their scenario, for the end-state checks. */
-  const executed: { scenario: RequiredScenario; operation: BroadcastL1Operation }[] = [];
+  /** The recovery operations that ran, with their scenario and the source portal they called, for the end-state checks. */
+  const executed: { scenario: RequiredScenario; operation: BroadcastL1Operation; portal: Address }[] = [];
+  /** The source portals that a direct scenario migrates from. */
+  const directPortals = [...new Set(required.filter(s => migrationPath(s) === 'direct').map(s => s.portal))];
+  /** The destination's migration executor and subsidy for each source portal in `directPortals`, by portal label. */
+  const directMigrations = new Map<string, DirectMigration>();
 
   let dest: RollupSetup;
   let publicClient: PublicClient;
   let sourceProcess: SourceProcess | undefined;
-  let sourcePortals: Map<string, { portal: Address; underlying: Address }>;
+  let sourcePortals: Map<string, { portal: Address; underlying: Address; plainWithdrawalExecutor?: Address }>;
   let detectedBeforeFinalization: Result<'detectWithdrawals'>['withdrawals'];
   let destinations: Destinations;
   /** The source user of each scenario, as the source derived it. */
@@ -169,7 +197,14 @@ describe.each(SOURCES)('migration from $id', source => {
     );
     expect(deployment.portals.map(p => p.label)).toEqual(source.portals);
     sourcePortals = new Map(
-      deployment.portals.map(p => [p.label, { portal: getAddress(p.portal), underlying: getAddress(p.underlying) }]),
+      deployment.portals.map(p => [
+        p.label,
+        {
+          portal: getAddress(p.portal),
+          underlying: getAddress(p.underlying),
+          plainWithdrawalExecutor: p.plainWithdrawalExecutor ? getAddress(p.plainWithdrawalExecutor) : undefined,
+        },
+      ]),
     );
     const registry = getAddress(deployment.registry);
     sharedRegistry = registry;
@@ -210,6 +245,30 @@ describe.each(SOURCES)('migration from $id', source => {
       }
       return deployed;
     });
+
+    operationExecutor = await step(
+      context,
+      "deploy the destination relayer's OperationExecutor",
+      async () => (await deployOperationExecutor(l1Client)).toString() as Address,
+    );
+
+    // The destination deploys each migration executor before the freeze, so a user can migrate from the freeze on.
+    // Every subsidy pays in the first portal's underlying, as in production the sUSDS subsidy pays in DAI.
+    const subsidyToken = sourcePortals.get(source.portals[0])!.underlying;
+    for (const label of directPortals) {
+      await step(context, `deploy the MigrationExecutor of source portal ${label} and fund its subsidy`, async () => {
+        const { portal, underlying } = sourcePortals.get(label)!;
+        const destination = destinations.forUnderlying(underlying);
+        const migration = await deployDirectMigration(dest, publicClient, {
+          sourcePortal: portal,
+          destinationPortal: destination.portal.portal.address.toString() as Address,
+          payoutToken: subsidyToken,
+          operationExecutor,
+        });
+        expect(await subsidyBalance(publicClient, migration)).toBe(MIGRATION_SUBSIDY_FUNDING);
+        directMigrations.set(label, migration);
+      });
+    }
 
     for (const [label, { portal }] of sourcePortals) {
       await step(context, `freeze source portal ${label} as a non-owner`, async () => {
@@ -256,7 +315,6 @@ describe.each(SOURCES)('migration from $id', source => {
     });
 
     await step(context, "start the destination's production relayer", async () => {
-      operationExecutor = (await deployOperationExecutor(l1Client)).toString() as Address;
       // The source runner reinstalled the shared ETH/USD feed. At this price every production payout clears the floor.
       await setEthUsdPrice(dest, FLOOR_CLEARING_ETH_USD);
       // One worker for each destination portal. The portals are entries of one label and share one broadcaster.
@@ -338,12 +396,19 @@ describe.each(SOURCES)('migration from $id', source => {
         tipRecipient: operationExecutor.toLowerCase(),
       }),
     );
+    if (built.recipient === undefined || built.relayerTip === undefined) {
+      throw new Error('The runner did not report the recipient and the tip of a recovery through the plain executor');
+    }
     // Both sides must agree on what the source encoded: the destination SIPA, the amount and the tip.
     expect(built.recovery).toBe(scenario.recovery);
     expect(getAddress(built.recipient)).toBe(getAddress(recipient));
     expect(BigInt(built.amount)).toBe(scenario.amount);
     expect(BigInt(built.relayerTip)).toBe(scenario.relayerTip);
     expect(getAddress(built.tipRecipient)).toBe(getAddress(operationExecutor));
+    // From protocol 2, the runner also reports the executor that the proofs commit to: the plain withdrawal executor.
+    if ('executor' in built && sourcePortal.plainWithdrawalExecutor) {
+      expect(getAddress(built.executor)).toBe(sourcePortal.plainWithdrawalExecutor);
+    }
     // One operation for each proof: the source splits notes that one proof cannot hold.
     const proofs =
       scenario.recovery === 'frozen-notes'
@@ -360,6 +425,122 @@ describe.each(SOURCES)('migration from $id', source => {
         condition: L1OperationCondition.immediate(),
       };
     });
+  }
+
+  /**
+   * Builds the scenario's direct migration with the source's code: a refund that names the destination's
+   * `MigrationExecutor`, with a user payload that deposits under `commitment`. It checks what the proofs commit to, and
+   * returns one L1 operation for each proof. Each operation goes through the migration subsidy, which forwards the
+   * calldata to the source portal unchanged and pays the relayer.
+   */
+  async function buildDirectRecovery(
+    scenario: RequiredScenario,
+    commitment: DestinationCommitment,
+    migration: DirectMigration,
+    scenarioContext: MigrationContext,
+  ): Promise<BroadcastL1Operation[]> {
+    const sourcePortal = sourcePortals.get(scenario.portal)!;
+    const call = buildMigrationExecutorCall({
+      executor: EthAddress.fromString(migration.executor),
+      recipientCommitment: commitment.recipientCommitment,
+      relayerTip: scenario.relayerTip,
+    });
+    const userPayload = `0x${call.userPayload.toString('hex')}`;
+    const built = await step(scenarioContext, 'build the direct migration with the source code', () =>
+      sourceProcess!.call('buildRecovery', {
+        id: scenario.id,
+        tipRecipient: operationExecutor.toLowerCase(),
+        executorCall: { executor: migration.executor.toLowerCase(), userPayload },
+      }),
+    );
+    expect(built.recovery).toBe(scenario.recovery);
+    expect(BigInt(built.amount)).toBe(scenario.amount);
+    expect(getAddress(built.tipRecipient)).toBe(getAddress(operationExecutor));
+    if (!('executor' in built)) {
+      throw new Error('The runner did not report the executor that its proofs commit to');
+    }
+    // The proofs commit to the destination's executor and to the payload that deposits under the user's commitment.
+    expect(getAddress(built.executor)).toBe(migration.executor);
+    expect(built.userPayload).toBe(userPayload);
+    expect(built.recipient).toBeUndefined();
+    // A direct scenario fits in one proof, so it makes one deposit into the destination portal.
+    expect(built.operations).toHaveLength(1);
+    return built.operations.map(operation => {
+      expect(getAddress(operation.target)).toBe(sourcePortal.portal);
+      expect(getAddress(operation.payoutToken)).toBe(sourcePortal.underlying);
+      return buildMigrationOperation({
+        subsidy: EthAddress.fromString(migration.subsidy),
+        payoutToken: EthAddress.fromString(migration.payoutToken),
+        calldata: operation.calldata as Hex,
+      });
+    });
+  }
+
+  /**
+   * Runs one direct scenario: the source builds a refund to the destination's `MigrationExecutor`, the destination
+   * relayer runs it through the migration subsidy, and the user claims the whole amount on the destination. There is
+   * no SIPA, so no sweep fee; the scenario sends a tip of 0 and the subsidy pays the relayer. The subsidy can pay in
+   * another token than the migrated asset, as the sUSDS subsidy pays in DAI. The relayer worker of the payout token runs
+   * the operation.
+   */
+  async function runDirectScenario(
+    scenario: RequiredScenario,
+    destination: DestinationPortal,
+    users: [AztecAddress, AztecAddress],
+    scenarioContext: MigrationContext,
+  ) {
+    const migration = directMigrations.get(scenario.portal)!;
+    const sourcePortal = sourcePortals.get(scenario.portal)!.portal;
+    const destinationPortal = destination.portal.portal.address.toString() as Address;
+    const commitment = await step(scenarioContext, 'derive the destination recipient commitment', () =>
+      destinations.prepareCommitment(destination, users[0]),
+    );
+    const operations = await buildDirectRecovery(scenario, commitment, migration, scenarioContext);
+    const migrated = scenario.amount - scenario.relayerTip;
+    await step(
+      scenarioContext,
+      'the destination relayer runs the migration on the frozen source portal through the subsidy',
+      async () => {
+        const fromBlock = await publicClient.getBlockNumber();
+        const potBefore = await subsidyBalance(publicClient, migration);
+        const portalReceivedBefore = await destinations.receivedBy(destination.underlying, destinationPortal);
+        await relay(destinations.forUnderlying(migration.payoutToken), users[0], operations);
+        // The end-state test replays each operation on the source portal.
+        executed.push(...operations.map(operation => ({ scenario, operation, portal: sourcePortal })));
+        // The executor deposited the amount less the tip into the destination portal of the asset, in the same
+        // transaction.
+        expect(await migratedEvents(publicClient, migration, commitment.recipientCommitment)).toEqual([
+          { migrated, relayerTip: scenario.relayerTip, tipRecipient: getAddress(operationExecutor) },
+        ]);
+        expect((await destinations.receivedBy(destination.underlying, destinationPortal)) - portalReceivedBefore).toBe(
+          migrated,
+        );
+        // The subsidy paid the relayer's OperationExecutor for each transaction, in its payout token, from its own balance.
+        const payments = await subsidyPayments(publicClient, migration, {
+          operationExecutor,
+          priceFeed: dest.priceFeed.toString() as Address,
+          fromBlock,
+        });
+        expect(payments).toHaveLength(operations.length);
+        for (const payment of payments) {
+          // The subsidy priced the gas of the receipt, at most a small tolerance below it and not much more. With the
+          // forge harness gas of the same flow, these numbers give the harness-to-chain offset of the gas ceilings in
+          // `MigrationSubsidy.relayedExit.t.sol`.
+          migrationLogger.info(
+            `migration-gas-offset source=${source.id} scenario=${scenario.id} flow=${scenario.recovery} ` +
+              `notes=${scenario.recovery === 'frozen-notes' ? noteCount(scenario) : 0} gasUsed=${payment.gasUsed} ` +
+              `priced=${payment.pricedGas} delta=${payment.pricedGas - payment.gasUsed} ` +
+              `newInboxBucket=${payment.openedInboxBucket} relayerHeldToken=${payment.relayerHeldToken} ` +
+              `tx=${payment.txHash}`,
+          );
+          expect(payment.pricedGas + MAX_PRICED_GAS_UNDER_RECEIPT).toBeGreaterThanOrEqual(payment.gasUsed);
+          expect(payment.pricedGas - payment.gasUsed).toBeLessThanOrEqual(MAX_PRICED_GAS_OVER_RECEIPT);
+        }
+        const paid = payments.reduce((sum, payment) => sum + payment.amount, 0n);
+        expect(potBefore - (await subsidyBalance(publicClient, migration))).toBe(paid);
+      },
+    );
+    await claimAndSpend(scenarioContext, commitment, migrated, users);
   }
 
   /** Broadcasts `operations` on the destination's Broadcaster from `from`, and waits for the relayer to run each one. */
@@ -381,7 +562,7 @@ describe.each(SOURCES)('migration from $id', source => {
    */
   async function claimAndSpend(
     scenarioContext: MigrationContext,
-    deposit: DestinationDeposit,
+    deposit: DestinationCommitment,
     credited: bigint,
     [user, counterparty]: [AztecAddress, AztecAddress],
   ) {
@@ -480,6 +661,11 @@ describe.each(SOURCES)('migration from $id', source => {
       const { accounts } = dest.context;
       const users: [AztecAddress, AztecAddress] = [accounts[1 + 2 * scenario.index], accounts[2 + 2 * scenario.index]];
       const destination = destinations.forUnderlying(sourcePortals.get(scenario.portal)!.underlying);
+      if (migrationPath(scenario) === 'direct') {
+        await runDirectScenario(scenario, destination, users, scenarioContext);
+        checklist.complete(scenario.id);
+        return;
+      }
       const { deposit, sweepFee, migration } = await step(scenarioContext, 'derive the destination SIPA', () =>
         prepareDestSipa(scenario, destination, users[0]),
       );
@@ -495,7 +681,9 @@ describe.each(SOURCES)('migration from $id', source => {
         const tipsBefore = await destinations.receivedBy(destination.underlying, operationExecutor);
         // For a withdrawal this is a third party: no source relayer, no original broadcast, and not the user.
         await relay(destination, userL1 ? accounts[0] : users[0], operations);
-        executed.push(...operations.map(operation => ({ scenario, operation })));
+        executed.push(
+          ...operations.map(operation => ({ scenario, operation, portal: sourcePortals.get(scenario.portal)!.portal })),
+        );
         expect(await destinations.receivedBy(destination.underlying, recipient)).toBe(recovered);
         expect((await destinations.receivedBy(destination.underlying, operationExecutor)) - tipsBefore).toBe(tips);
       });
@@ -548,12 +736,9 @@ describe.each(SOURCES)('migration from $id', source => {
       const { withdrawals } = await sourceProcess!.call('detectWithdrawals', {});
       expect(withdrawals.map(withdrawalKey).sort()).toEqual(detectedBeforeFinalization.map(withdrawalKey).sort());
       expect(withdrawals.filter(w => !w.settled)).toEqual([]);
-      for (const { scenario, operation } of executed) {
-        const error = await replayErrorName(
-          publicClient,
-          operation.target.toString() as Address,
-          `0x${operation.calldata.toString('hex')}`,
-        );
+      for (const { scenario, operation, portal } of executed) {
+        // A direct operation targets the migration subsidy, so the replay calls the source portal itself.
+        const error = await replayErrorName(publicClient, portal, `0x${operation.calldata.toString('hex')}`);
         expect({ scenario: scenario.id, error }).toEqual({
           scenario: scenario.id,
           error: REPLAY_ERROR[scenario.recovery],

@@ -11,7 +11,7 @@ import {
 } from '@oxide/migration-lib/artifact.js';
 import type { MethodName, Params, Result } from '@oxide/migration-lib/protocol.js';
 import { RunnerClient } from '@oxide/migration-lib/runner_client.js';
-import type { RequiredScenario } from '@oxide/migration-lib/scenarios.js';
+import { type RequiredScenario, sourceProtocol } from '@oxide/migration-lib/scenarios.js';
 import { type SourceEntry, isFromCheckout } from '@oxide/migration-lib/source_list.js';
 
 import { execFile } from 'node:child_process';
@@ -67,8 +67,11 @@ export class SourceProcess {
     let client: RunnerClient | undefined;
     try {
       const artifact = await SourceProcess.artifact(source, opts, homeDir);
+      // The source entry sets the protocol of every request, and so the scenarios. A runner that does not speak it fails
+      // the first call.
       client = await RunnerClient.spawn(
         runnerSpawnArgs(artifact, { label: source.id, logFile: join(opts.logDir, 'runner.log'), homeDir }),
+        sourceProtocol(source),
       );
       const hello = await client.call('hello', {}, { timeoutMs: CALL_TIMEOUT_MS.hello });
       const expected = artifact.manifest;

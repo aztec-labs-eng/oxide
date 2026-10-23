@@ -37,6 +37,8 @@ export { DepositSubsidyAbi, DepositSubsidyBytecode } from './abis/DepositSubsidy
 export { IFPCFunderAbi } from './abis/IFPCFunder.js';
 export { ErrorsAbi } from './abis/Errors.js';
 export { PlainWithdrawalSubsidyAbi, PlainWithdrawalSubsidyBytecode } from './abis/PlainWithdrawalSubsidy.js';
+export { MigrationExecutorAbi, MigrationExecutorBytecode } from './abis/MigrationExecutor.js';
+export { MigrationSubsidyAbi, MigrationSubsidyBytecode } from './abis/MigrationSubsidy.js';
 export { ProverSubsidyAbi, ProverSubsidyBytecode } from './abis/ProverSubsidy.js';
 export { OxidePortalAbi, OxidePortalBytecode } from './abis/OxidePortal.js';
 export { PortalFactoryAbi, PortalFactoryBytecode } from './abis/PortalFactory.js';

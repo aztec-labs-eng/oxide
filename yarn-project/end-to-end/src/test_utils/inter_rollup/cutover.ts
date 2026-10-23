@@ -5,7 +5,7 @@
 // read on every Oxide portal version, so a source whose portal drops one fails here by name.
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { OxidePortalAbi } from '@oxide/l1-contracts';
+import { OxidePortalAbi, TestERC20Abi } from '@oxide/l1-contracts';
 import type { RequiredScenario } from '@oxide/migration-lib/scenarios.js';
 
 import {
@@ -18,6 +18,7 @@ import {
   createWalletClient,
   decodeErrorResult,
   getAddress,
+  getContract,
   http,
   parseAbi,
 } from 'viem';
@@ -152,4 +153,34 @@ export async function replayErrorName(client: PublicClient, to: Address, data: H
     }
   }
   throw new Error(`The replay on ${to} succeeded`);
+}
+
+/**
+ * Adds the L1 account of `rollup` as a minter of `token`, a test token that another account owns. It impersonates the
+ * token's owner on anvil, and gives the owner ETH for the transaction only when the owner holds less than 0.1 ETH. The
+ * source runner and the destination both use it, on the same L1.
+ */
+export async function becomeMinterOf(rollup: RollupSetup, token: Address): Promise<void> {
+  const { cheatCodes, deployL1ContractsValues } = rollup.context;
+  const { l1Client } = deployL1ContractsValues;
+  const owner = await getContract({ address: token, abi: TestERC20Abi, client: l1Client }).read.owner();
+  const ownerAddress = EthAddress.fromString(owner);
+  if ((await l1Client.getBalance({ address: owner })) < 10n ** 17n) {
+    await cheatCodes.eth.setBalance(ownerAddress, 10n ** 18n);
+  }
+  await cheatCodes.eth.startImpersonating(ownerAddress);
+  try {
+    const asOwner = createWalletClient({ account: owner, chain: l1Client.chain, transport: http(getL1RpcUrl(rollup)) });
+    const hash = await asOwner.writeContract({
+      address: token,
+      abi: TestERC20Abi,
+      functionName: 'addMinter',
+      args: [l1Client.account.address],
+    });
+    if ((await l1Client.waitForTransactionReceipt({ hash })).status !== 'success') {
+      throw new Error(`addMinter on token ${token} reverted in ${hash}`);
+    }
+  } finally {
+    await cheatCodes.eth.stopImpersonating(ownerAddress);
+  }
 }

@@ -27,6 +27,7 @@ nc-v5             name-core                oxide-app only
 ftb-v5            forwarding table         oxide-app only; its seed lists the rows
 rop-v5            resolver operator        oxide-app only
 fea-<key>-v5      a feature                optional; selected with features, for example fea-sky-v5
+fea-mig-<row>-v5  a migration feature      optional; one for each old Portal, for example fea-mig-dai-v5
 dep-v5            deployment
 ```
 
@@ -137,7 +138,10 @@ A feature deploys contracts that serve bridges of the deployment; see [Features]
 ```sh
 cd environments/deployments/seeds/<environment>/features
 cp sky-example.json fea-sky-<tag>.json
+cp ../../dev/features/migration-example.json fea-mig-dai-<tag>.json   # one for each old Portal
 ```
+
+A feature ID with a hyphen in its key needs the `key=feature-id` form of `features`, for example `migdai=fea-mig-dai-<tag>`.
 
 ## 5. Write the name-core seed (oxide-app only)
 

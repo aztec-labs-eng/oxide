@@ -52,6 +52,9 @@ echo "Packing $file"
 tar -C "$work/stage" -cf - . | zstd -T0 -12 -q -o "$out/$file"
 sha256=$(sha256sum "$out/$file" | cut -d' ' -f1)
 echo "$sha256  $file" > "$out/$file.sha256"
+# The commit's own staging script sets the protocols of its runner, so the entry takes the highest one from the manifest.
+protocol=$(node -p 'Math.max(...JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).protocols)' \
+  "$work/stage/artifact.json")
 
 cat <<JSON
 Built $out/$file ($(du -h "$out/$file" | cut -f1)). Its entry for migration/sources.json:
@@ -60,7 +63,7 @@ Built $out/$file ($(du -h "$out/$file" | cut -f1)). Its entry for migration/sour
     "kind": "inter-rollup",
     "oxideCommit": "$commit",
     "aztecVersion": "$AZTEC_TOOLCHAIN_VERSION",
-    "protocol": 1,
+    "protocol": $protocol,
     "portals": ["dai"],
     "artifact": { "file": "$file", "sha256": "$sha256" }
   }
