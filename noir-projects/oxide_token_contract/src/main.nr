@@ -31,7 +31,7 @@ pub contract OxideToken {
             load_tee_metadata_da_capsule, prepare_tee_notes_da_component_logs,
             prepare_tee_required_nullifiers_da_component_logs, prepare_tee_withdrawal_message_hashes_da_component_logs,
         },
-        delivery::deliver_note,
+        delivery::{deliver_change_note, deliver_note},
         deposits::next_deposits,
         effects::{emit_deposit_effect, emit_nullification_effect, emit_withdrawal_effect},
         immutables::{get_immutables, OxideTokenImmutables},
@@ -141,12 +141,11 @@ pub contract OxideToken {
             immutables,
         );
 
-        if change > 0 {
-            deliver_note(
-                self.context,
-                self.storage.balances.at(from).insert(AssertedNote::create(self.context, change)),
-            );
-        }
+        // Also when the change is 0, so that an exact spend creates the same number of notes as all other spends.
+        deliver_change_note(
+            self.context,
+            self.storage.balances.at(from).insert(AssertedNote::create(self.context, change)),
+        );
 
         deliver_note(
             self.context,
@@ -192,12 +191,11 @@ pub contract OxideToken {
             immutables,
         );
 
-        if change > 0 {
-            deliver_note(
-                self.context,
-                self.storage.balances.at(from).insert(AssertedNote::create(self.context, change)),
-            );
-        }
+        // Also when the change is 0. See `transfer`.
+        deliver_change_note(
+            self.context,
+            self.storage.balances.at(from).insert(AssertedNote::create(self.context, change)),
+        );
 
         // Safety: Randomness only keeps this withdrawal's message distinct from the others in this tx. A malicious
         // prover that repeats it produces duplicate messages, which result as a single withdrawal and causes no issues

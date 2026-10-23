@@ -1,4 +1,5 @@
-import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { jest } from '@jest/globals';
 
@@ -27,7 +28,7 @@ describe('Multiple operations in a single tx', () => {
 
   afterAll(() => rollupSetup.teardown());
 
-  describe('without squashing', () => {
+  describe('exact spends', () => {
     let portal: Portal;
 
     beforeAll(async () => {
@@ -49,7 +50,7 @@ describe('Multiple operations in a single tx', () => {
 
       expect(await portal.getPrivateBalance(alice)).toBe(DEPOSIT_AMOUNT_0 + DEPOSIT_AMOUNT_1);
 
-      // Each transfer spends exactly one deposit and produces one note for bob - nothing is squashed.
+      // Each transfer spends exactly one deposit, so its change is 0.
       const result = await portal
         .transferOps(alice, bob, DEPOSIT_AMOUNT_0)
         .transferOps(alice, bob, DEPOSIT_AMOUNT_1)
@@ -57,11 +58,19 @@ describe('Multiple operations in a single tx', () => {
 
       expect(result.tokenOperation.deposits).toHaveLength(2);
       expect(result.tokenOperation.spentNotes).toHaveLength(0);
-      // One note per transfer to Bob; neither operation leaves a change note.
-      expect(result.tokenOperation.createdNotes).toHaveLength(2);
+      // One note per transfer to Bob, and the 0 change note of the second transfer to Alice. The second transfer spends
+      // the 0 change note of the first transfer, so that pair is squashed.
+      expect(result.tokenOperation.createdNotes).toHaveLength(3);
+      expect(result.tokenOperation.createdNotes.filter(note => note.amount === 0n)).toHaveLength(1);
 
       expect(await portal.getPrivateBalance(alice)).toBe(0n);
       expect(await portal.getPrivateBalance(bob)).toBe(DEPOSIT_AMOUNT_0 + DEPOSIT_AMOUNT_1);
+
+      // The 0 change note is not delivered, so Alice's wallet holds no note.
+      const { offchainEffects } = await portal.contract.methods
+        .enumerate_owned_notes(alice, 0)
+        .simulate({ from: alice });
+      expect(offchainEffects).toHaveLength(0);
     });
   });
 
@@ -111,6 +120,66 @@ describe('Multiple operations in a single tx', () => {
 
       expect(await portal.getPrivateBalance(alice)).toBe(0n);
       expect(await portal.getPrivateBalance(bob)).toBe(ALICE_DEPOSIT_AMOUNT);
+    });
+  });
+
+  describe('private logs of exact spends', () => {
+    // An observer must not tell an exact spend from a spend with change by the private logs that the tx publishes.
+    const L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
+
+    /**
+     * A new portal where Alice holds a stored deposit of each amount. Each case compares two txs on their own portals,
+     * so that the notes of one tx do not change what the other tx spends.
+     */
+    async function portalWithDeposits(...amounts: bigint[]): Promise<Portal> {
+      const portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
+      for (const amount of amounts) {
+        await portal.depositAndStore(alice, amount);
+      }
+      return portal;
+    }
+
+    /** The emitted lengths of the private logs that the tx published, sorted. */
+    async function privateLogLengths(txHash: TxHash): Promise<number[]> {
+      const effect = await rollupSetup.context.aztecNode.getTxEffect(txHash);
+      if (!effect) {
+        throw new Error(`No tx effect for tx ${txHash}`);
+      }
+      return effect.data.privateLogs.map(log => log.emittedLength).sort((a, b) => a - b);
+    }
+
+    it('an exact transfer publishes the same private logs as a transfer with change', async () => {
+      const exact = await (await portalWithDeposits(100n)).transfer(alice, bob, 100n);
+      const withChange = await (await portalWithDeposits(100n)).transfer(alice, bob, 60n);
+
+      expect(await privateLogLengths(exact.txHash)).toEqual(await privateLogLengths(withChange.txHash));
+    });
+
+    it('a squashed 0 change note publishes the same private logs as a squashed change note', async () => {
+      // In each tx, the first transfer spends the first deposit. The second transfer spends the change note of the
+      // first transfer, which is squashed, and the second deposit.
+      const exact = await (await portalWithDeposits(100n, 80n))
+        .transferOps(alice, bob, 100n)
+        .transferOps(alice, bob, 50n)
+        .submit(alice);
+      const withChange = await (await portalWithDeposits(130n, 80n))
+        .transferOps(alice, bob, 100n)
+        .transferOps(alice, bob, 50n)
+        .submit(alice);
+
+      for (const { tokenOperation } of [exact, withChange]) {
+        expect(tokenOperation.deposits).toHaveLength(2);
+        expect(tokenOperation.spentNotes).toHaveLength(0);
+        expect(tokenOperation.createdNotes).toHaveLength(3);
+      }
+      expect(await privateLogLengths(exact.receipt.txHash)).toEqual(await privateLogLengths(withChange.receipt.txHash));
+    });
+
+    it('an exact withdrawal publishes the same private logs as a withdrawal with change', async () => {
+      const exact = await (await portalWithDeposits(100n)).withdraw(alice, L1_RECIPIENT, 100n);
+      const withChange = await (await portalWithDeposits(100n)).withdraw(alice, L1_RECIPIENT, 60n);
+
+      expect(await privateLogLengths(exact.receipt.txHash)).toEqual(await privateLogLengths(withChange.receipt.txHash));
     });
   });
 
