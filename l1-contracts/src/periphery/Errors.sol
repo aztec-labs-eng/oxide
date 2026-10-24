@@ -24,6 +24,7 @@ library Errors {
   error FeeChargingExecutorBase__UnauthorizedCaller();
   error FeeChargingExecutorBase__InvalidPortal();
   error FeeChargingExecutorBase__ZeroBeneficiary();
+  error FeeChargingExecutorBase__AmountNotAboveFee();
 
   error OxideAccount__InvalidR1Key();
   error OxideAccount__AuthKeyIndexOutOfBounds();

@@ -132,7 +132,7 @@ contract PlainWithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     _freezeAtCheapestWithdrawalEpoch();
     _withdrawChainCostAtDepth(1, 0, 2, 1 ether);
     _withdrawChainCostAtDepth(2, 1, 2, 1 ether);
-    uint256 measured = _cheaper(_withdrawChainCostAtDepth(3, 2, 2, 1 ether), _withdrawChainCostAtDepth(4, 3, 2, 0));
+    uint256 measured = _cheaper(_withdrawChainCostAtDepth(3, 2, 2, 1 ether), _withdrawChainCostAtDepth(4, 3, 2, 1));
     measured = _cheaper(measured, _withdrawChainCostAtDepth(5, 0, CHEAPEST_PATH_DEPTH, 1 ether));
     _assertModels(IExecutor.Flow.Withdrawal, "withdrawal", measured);
   }

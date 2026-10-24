@@ -50,20 +50,20 @@ contract PlainWithdrawalExecutorTest is Test {
   function testRejectsNonCanonicalUserPayload() external {
     vm.prank(PORTAL);
     vm.expectRevert(Errors.PlainWithdrawalExecutor__InvalidUserPayload.selector);
-    executor.execute(WITHDRAWAL, 0, hex"00", abi.encodePacked(address(0)));
+    executor.execute(WITHDRAWAL, 1 ether, hex"00", abi.encodePacked(address(0)));
   }
 
   function testRejectsDirtyAddressPadding() external {
     bytes memory userPayload = abi.encode(bytes32(uint256(uint160(RECIPIENT)) | (uint256(1) << 160)), uint256(0));
     vm.prank(PORTAL);
     vm.expectRevert(Errors.PlainWithdrawalExecutor__InvalidUserPayload.selector);
-    executor.execute(WITHDRAWAL, 0, userPayload, abi.encodePacked(address(0)));
+    executor.execute(WITHDRAWAL, 1 ether, userPayload, abi.encodePacked(address(0)));
   }
 
   function testRejectsRelayerPayloadThatNamesASubsidy() external {
     vm.prank(PORTAL);
     vm.expectRevert(Errors.PlainWithdrawalExecutor__InvalidRelayerPayload.selector);
-    executor.execute(WITHDRAWAL, 0, abi.encode(RECIPIENT, 0), abi.encodePacked(TIP_RECIPIENT, address(subsidy)));
+    executor.execute(WITHDRAWAL, 1 ether, abi.encode(RECIPIENT, 0), abi.encodePacked(TIP_RECIPIENT, address(subsidy)));
   }
 
   function testRevertingWithdrawalSubsidyRollsBack() external {

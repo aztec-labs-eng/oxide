@@ -47,10 +47,15 @@ export function assertPlainWithdrawalTip(
   }
 }
 
-/** The tokens the executor keeps after it pays the withdrawal fee, which is at most the executor amount. */
+/** The tokens left after the withdrawal fee. Throws if none are left, because the executor then reverts. */
 export function plainWithdrawalNetAmount(amount: bigint, proverTip: bigint, withdrawalFee: bigint): bigint {
   const executorAmount = withdrawalExecutionAmount(amount, proverTip);
-  return withdrawalFee < executorAmount ? executorAmount - withdrawalFee : 0n;
+  if (executorAmount <= withdrawalFee) {
+    throw new Error(
+      `Plain withdrawal amount after the prover tip ${executorAmount} is not above the fee ${withdrawalFee}.`,
+    );
+  }
+  return executorAmount - withdrawalFee;
 }
 
 function assertPlainWithdrawalRecipient(recipient: EthAddress): void {
