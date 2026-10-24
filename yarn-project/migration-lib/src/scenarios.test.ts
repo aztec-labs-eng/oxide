@@ -68,6 +68,7 @@ describe('requiredScenarios', () => {
     expect(direct({ kind: 'inter-rollup', portals: ['dai', 'susds'], fromCheckout: true })).toEqual([
       'dai-frozen-notes-direct:frozen-notes:0',
       'dai-frozen-deposit-direct:frozen-deposit:0',
+      'dai-frozen-notes-direct-record:frozen-notes:0',
       'susds-frozen-deposit-direct:frozen-deposit:0',
     ]);
     expect(direct({ kind: 'inter-rollup', portals: ['dai', 'susds'], protocol: 1 })).toEqual([]);

@@ -5,7 +5,6 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import {
   AccountMetadataRegistryAbi,
   CANONICAL_ENTRY_POINT_V08,
-  NamePortalAbi,
   type R1PublicKeyArg,
   type SipaDeployArgs,
   SipaIntent,
@@ -16,6 +15,7 @@ import {
   encodeAddAuthKey,
   encodeExecuteBatch,
   encodeRemoveAuthKey,
+  encodeSetUserRecord,
   encodeUserOpIntentData,
   encodeUserOpProofs,
   getAccountNonce,
@@ -41,6 +41,8 @@ import {
   keccak256,
   stringToHex,
 } from 'viem';
+
+import { USER_OP_VERIFICATION_GAS, recordUpdateCalls } from './record_update.js';
 
 /**
  * A passkey's auth key metadata: version (1 byte) ‖ keccak256(tag ‖ credential ID) ‖ encrypted wallet key. The
@@ -148,27 +150,17 @@ export async function buildRotationIntent(
         value: 0n,
         data: encodeRemoveAuthKey(index, passkey),
       })),
-      {
-        target: metadataRegistry,
-        value: 0n,
-        data: encodeFunctionData({
-          abi: AccountMetadataRegistryAbi,
-          functionName: 'setUserRecord',
-          args: [owner, newRecord],
-        }),
-      },
-      {
-        target: args.namePortal,
-        value: 0n,
-        data: encodeFunctionData({
-          abi: NamePortalAbi,
-          functionName: 'notify',
-          args: [owner, args.recipient.toString() as Hex, rollupVersion],
-        }),
-      },
+      ...recordUpdateCalls({
+        owner,
+        metadataRegistry,
+        writeData: encodeSetUserRecord(owner, newRecord),
+        namePortal: args.namePortal,
+        namePortalRecipient: args.recipient.toString() as Hex,
+        rollupVersion,
+      }),
     ]),
     accountGasLimits: packU128LimbsToBytes32(
-      VERIFICATION_GAS,
+      USER_OP_VERIFICATION_GAS,
       CALL_GAS + ADD_GAS * BigInt(args.add.length) + REMOVE_GAS * BigInt(removals.length),
     ),
     precondition: {
@@ -246,10 +238,8 @@ function sameKey(a: R1PublicKeyArg, b: R1PublicKeyArg): boolean {
   return BigInt(a.qx) === BigInt(b.qx) && BigInt(a.qy) === BigInt(b.qy);
 }
 
-// Each gas limit is about 1.5 times the gas that a rotation used in a test. The verification checks a P-256 signature
-// in Solidity when L1 has no P-256 precompile (268k). The calls update the record and notify the name portal (122k),
-// and each add (141k) and each remove (101k) adds to them.
-const VERIFICATION_GAS = 400_000n;
+// Each call gas limit is about 1.5 times the gas that a rotation used in a test. The calls overwrite the record and
+// notify the name portal (122k), and each add (141k) and each remove (101k) adds to them.
 const CALL_GAS = 185_000n;
 const ADD_GAS = 215_000n;
 const REMOVE_GAS = 155_000n;

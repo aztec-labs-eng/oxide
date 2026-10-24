@@ -13,6 +13,7 @@ const BINDINGS_FREE_MODULES = [
   'src/l2_operations.ts',
   'src/partial_epoch_proof_profit.ts',
   'src/passkey_rotation.ts',
+  'src/record_update.ts',
   'src/sipa_event_calls.ts',
   'src/submitted_withdrawal.ts',
   'src/token_registration.ts',

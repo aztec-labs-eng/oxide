@@ -45,6 +45,11 @@ export interface RequiredScenario {
    * protocol that can build it (`MIN_PROTOCOL`).
    */
   migration?: MigrationPath;
+  /**
+   * `user-op`: before the refund, the user also rewrites the name record with one zero-fee user operation that the
+   * account's passkey signs. The record operation pays nothing.
+   */
+  record?: 'user-op';
 }
 
 /** How the funds of `scenario` reach the destination. */
@@ -110,6 +115,17 @@ export const RECOVERIES: RecoveryCatalog = {
       amount: 800n * E18,
       relayerTip: 0n,
       migration: 'direct',
+    },
+    // A named user rewrites the name record first, then migrates the funds directly. Neither step pays a tip.
+    {
+      name: 'frozen-notes-direct-record',
+      recovery: 'frozen-notes',
+      amount: 1_400n * E18,
+      relayerTip: 0n,
+      notes: 1,
+      migration: 'direct',
+      record: 'user-op',
+      firstPortalOnly: true,
     },
   ],
   'intra-rollup': [],
