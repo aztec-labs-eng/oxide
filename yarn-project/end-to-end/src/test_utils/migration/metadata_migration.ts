@@ -12,6 +12,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import {
+  CANONICAL_ENTRY_POINT_V08,
   DepositSubsidyAbi,
   ErrorsAbi,
   NamePortalAbi,
@@ -25,6 +26,7 @@ import {
   type SweepArgs,
   type UserRecordArg,
   blessForwardingTable,
+  buildR1InstallUserOp,
   buildSipaDeployAndSweepOperation,
   claimName,
   deployAccount,
@@ -39,9 +41,14 @@ import {
   deploySIPAResolver,
   encodeDepositIntentData,
   encodeMetadataUpdateProofs,
+  encodeSetUserRecord,
   encodeUserRecordMetadata,
+  getAccountNonce,
+  getAuthKeys,
   getSipaSweeps,
+  getUserOpHash,
   getUserRecord,
+  handleOps,
   hasUserRecord,
   predictSIPA,
   readMetadataStateHash,
@@ -51,6 +58,7 @@ import {
   setResolverOperator,
   setUserRecord,
   signDomainAuth,
+  signK1UserOpHash,
   updateAccountMetadataRegistry,
   updateRegistrationController,
   updateResolver,
@@ -66,6 +74,12 @@ import { NameNotificationTestContract } from '@oxide/noir-contracts.js/NameNotif
 import { buildRefundFrozenNotesCalldata } from '@oxide/oxide-client/atlatl/index.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
+import {
+  type RecordUpdate,
+  type RecordWrite,
+  buildRecordUpdate,
+  buildRecordUpdateOperation,
+} from '@oxide/oxide-client/record_update.js';
 import { type SipaEvent, notifySipaRecipient } from '@oxide/oxide-client/sipa_events.js';
 import {
   type BroadcastL1Operation,
@@ -85,6 +99,7 @@ import {
   bytesToHex,
   createPublicClient,
   encodeAbiParameters,
+  encodeFunctionData,
   encodePacked,
   getAbiItem,
   getAddress,
@@ -96,8 +111,10 @@ import {
 } from 'viem';
 import { type PrivateKeyAccount, generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
+import { P256_N, hashToScalar, privateR1KeyToPublicKey, webAuthnSign } from '../../utils.js';
 import { deployTestForwardingTable } from '../deposit/forwarding_table.js';
 import { signMetadataUpdate } from '../deposit/identity_sweeps.js';
+import { deployCanonicalEntryPoint } from '../l1/entry_point.js';
 import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice } from '../l1/gas.js';
 import { deploy, getL1PrivateKey, getL1RpcUrl } from '../l1/l1.js';
 import type { Portal } from '../portal/portal.js';
@@ -181,6 +198,10 @@ export interface MigrationFixture {
   record: UserRecordArg;
   tag: Hex;
   metadata: Hex;
+  /** The destination registry's write of `record`, for a record update by user operation. */
+  write: RecordWrite;
+  /** The P-256 key of the owner's passkey, if it has one. An account with a passkey accepts only WebAuthn. */
+  passkey?: bigint;
   sharedSecretSalt: Fr;
   recipientCommitment: Hex;
   intentData: Hex;
@@ -205,11 +226,41 @@ export interface NameSource {
   portal: Address;
 }
 
+type SourceFields =
+  | 'funding'
+  | 'userFundsAmount'
+  | 'externalFundingAmount'
+  | 'sourceRollup'
+  | 'source'
+  | 'sourceBroadcaster';
+type SipaFields =
+  | 'sharedSecretSalt'
+  | 'recipientCommitment'
+  | 'intentData'
+  | 'intentHash'
+  | 'deployArgs'
+  | 'sipa'
+  | 'signature'
+  | 'sweepArgs'
+  | 'depositSubsidy'
+  | 'metadataOperation'
+  | 'metadataOperationId';
+
 /** A name registered in the source layout, with a signed metadata-update SIPA that moves it to the destination. */
-export type NameMigration = Omit<
+export type NameMigration = Omit<MigrationFixture, SourceFields>;
+
+/** A name registered in the source layout, with the record that moves it to the destination. */
+export type NameRecord = Omit<MigrationFixture, SourceFields | SipaFields>;
+
+/** A tag-only account: a name and a source deployment that holds no funds of the user. */
+export type RecordMigrationFixture = NameRecord & Pick<MigrationFixture, 'sourceRollup' | 'source'>;
+
+/** What a relayer for a migration scenario needs from its fixture. */
+type RelayerFixture = Pick<
   MigrationFixture,
-  'funding' | 'userFundsAmount' | 'externalFundingAmount' | 'sourceRollup' | 'source' | 'sourceBroadcaster'
->;
+  'source' | 'sourceRollup' | 'destination' | 'destinationRegistry' | 'executor'
+> &
+  Partial<Pick<MigrationFixture, 'sourceBroadcaster' | 'depositSubsidy'>>;
 
 type SourceLayout = Pick<
   MigrationFixture,
@@ -225,6 +276,15 @@ function encodeDestinationMetadata(schema: MigrationScenario['schema'], record: 
   return schema === 'v2'
     ? encodeAbiParameters(V2_METADATA_PARAMETERS, [record, tag])
     : encodeUserRecordMetadata(record);
+}
+
+/** The destination registry's write of `record`: the call that the account makes, and the state hash after it. */
+function destinationWrite(schema: MigrationScenario['schema'], owner: Address, record: UserRecordArg, tag: Hex) {
+  const data =
+    schema === 'v2'
+      ? encodeFunctionData({ abi: MetadataV2RegistryAbi, functionName: 'setTaggedRecord', args: [owner, record, tag] })
+      : encodeSetUserRecord(owner, record);
+  return { data, stateHash: keccak256(encodeDestinationMetadata(schema, record, tag)) };
 }
 
 /** The content of the NamePortal message that proves the account of `bootstrap` holds `nameHash`. */
@@ -312,15 +372,16 @@ export class MetadataMigrationHarness {
   ) {}
 
   static async create(): Promise<MetadataMigrationHarness> {
-    // Automine does not prove, so with the default one-epoch proof window the archiver prunes each chain mid-suite.
+    // Every case has its own account index, up to the last record-update case. Automine does not prove, so with the
+    // default one-epoch proof window the archiver prunes each chain mid-suite.
     const sourceSetup = await RollupSetup.create({
-      accounts: { amount: 8 },
+      accounts: { amount: 15 },
       setupOptions: { aztecProofSubmissionEpochs: 16 },
     });
     let setup: RollupSetup | undefined;
     try {
       setup = await RollupSetup.create({
-        accounts: { amount: 10 },
+        accounts: { amount: 15 },
         setupOptions: {
           l1RpcUrls: [getL1RpcUrl(sourceSetup)],
           // Both rollups share one Anvil. Without its own key, this publisher also uses account 0 and races on nonces.
@@ -377,6 +438,11 @@ export class MetadataMigrationHarness {
     const broadcaster = (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
     const notification = (await NameNotificationTestContract.deploy(wallet).send({ from: accounts[0] })).contract;
     const accountFactory = await deployOxideAccountFactory(deployL1ContractsValues.l1Client, publicClient);
+    // A passkey install and a record update run through the canonical EntryPoint. The rollups share one Anvil.
+    const entryPointCode = await publicClient.getCode({ address: CANONICAL_ENTRY_POINT_V08 });
+    if (!entryPointCode || entryPointCode === '0x') {
+      await deployCanonicalEntryPoint(deployL1ContractsValues.l1Client, publicClient);
+    }
     return new MetadataMigrationHarness(
       sourceSetup,
       setup,
@@ -412,39 +478,21 @@ export class MetadataMigrationHarness {
    * SIPA that moves the name's record to the destination deployment.
    */
   async prepareMigration(scenario: MigrationScenario): Promise<MigrationFixture> {
-    const { rollup, schema, userFunds, accountIndex } = scenario;
-    const sourceRollup = rollup === 'same' ? this.setup : this.sourceSetup;
+    const { rollup, schema, userFunds } = scenario;
     const funding: MigrationFixture['funding'] =
       userFunds !== 'covers-fees' ? 'external' : rollup === 'same' ? 'withdrawal' : 'refund';
     logger.info(`Starting ${schema} metadata migration on the ${rollup} rollup with ${funding} funding`);
-    const recipient = this.setup.context.accounts[accountIndex];
     const userFundsAmount = USER_FUNDS_AMOUNTS[userFunds];
     const externalFundingAmount = funding === 'external' ? AMOUNT : 0n;
-    const source = await new PortalFactory(sourceRollup).deployPortal({
-      mintAmount: userFundsAmount + externalFundingAmount,
-    });
-    const destination = await new PortalFactory(this.setup).deployPortal({ token: source.token });
+    const { sourceRollup, source, args } = await this.deployMigrationPortals(
+      scenario,
+      userFundsAmount + externalFundingAmount,
+    );
     const { accounts, wallet } = this.setup.context;
     const sourceBroadcaster =
       rollup === 'same' ? (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract : undefined;
-    const migration = await this.prepareNameMigration({
-      schema,
-      accountIndex,
-      source: {
-        recipient: sourceRollup.context.accounts[accountIndex],
-        rollupVersion: BigInt(sourceRollup.context.deployL1ContractsValues.rollupVersion),
-        operatorL2Address: sourceRollup.context.accounts[0],
-        portal: source.portal.address.toChecksumString() as Address,
-      },
-      token: source.token.address,
-      destination,
-      recipient,
-    });
-    if (rollup === 'same') {
-      // Only the deployment changes, so the account keeps its L2 address and rollup version.
-      expect(migration.record.l2Address).toBe(migration.sourceRecord.l2Address);
-      expect(migration.record.rollupVersion).toBe(migration.sourceRecord.rollupVersion);
-    }
+    const migration = await this.prepareNameMigration(args);
+    expectSameRollupKeepsAddress(rollup, migration);
     return {
       funding,
       userFundsAmount,
@@ -457,20 +505,87 @@ export class MetadataMigrationHarness {
   }
 
   /**
+   * A tag-only account: registers a name in the source layout with no funds of the user, and deploys the destination
+   * controller stack. The owner gets a passkey, so only a WebAuthn signature moves its record.
+   */
+  async prepareRecordMigration(
+    scenario: Pick<MigrationScenario, 'rollup' | 'schema' | 'accountIndex'>,
+  ): Promise<RecordMigrationFixture> {
+    const { sourceRollup, source, args } = await this.deployMigrationPortals(scenario, 0n);
+    logger.info(`Starting ${scenario.schema} record update on the ${scenario.rollup} rollup with no funds`);
+    const record = await this.prepareNameRecord({ ...args, passkey: true });
+    expectSameRollupKeepsAddress(scenario.rollup, record);
+    return { sourceRollup, source, ...record };
+  }
+
+  /** The source portal with `mintAmount` of a new token, a destination portal of that token, and the name's source. */
+  private async deployMigrationPortals(
+    { rollup, schema, accountIndex }: Pick<MigrationScenario, 'rollup' | 'schema' | 'accountIndex'>,
+    mintAmount: bigint,
+  ) {
+    const sourceRollup = rollup === 'same' ? this.setup : this.sourceSetup;
+    const source = await new PortalFactory(sourceRollup).deployPortal({ mintAmount });
+    const destination = await new PortalFactory(this.setup).deployPortal({ token: source.token });
+    const args = {
+      schema,
+      accountIndex,
+      source: {
+        recipient: sourceRollup.context.accounts[accountIndex],
+        rollupVersion: BigInt(sourceRollup.context.deployL1ContractsValues.rollupVersion),
+        operatorL2Address: sourceRollup.context.accounts[0],
+        portal: source.portal.address.toChecksumString() as Address,
+      },
+      token: source.token.address,
+      destination,
+      recipient: this.setup.context.accounts[accountIndex],
+    };
+    return { sourceRollup, source, destination, args };
+  }
+
+  /**
    * Registers a name whose record points at `source`, deploys the destination controller stack, and signs a
    * metadata-update SIPA that moves the record to `recipient` on `destination`.
    */
-  async prepareNameMigration(args: {
-    schema: MigrationScenario['schema'];
-    accountIndex: number;
-    source: NameSource;
-    token: Address;
-    destination: Portal;
-    recipient: AztecAddress;
-    implementations?: SIPAImplementations;
-    executor?: EthAddress;
-  }): Promise<NameMigration> {
+  async prepareNameMigration(args: NameRecordArgs): Promise<NameMigration> {
+    const { token, destination, recipient } = args;
+    const name = await this.prepareNameRecord(args);
+    const { owner, bootstrap, controller, destinationRegistry, implementations, forwardingTable, namePortal } = name;
+    const intent = await signMetadataUpdate(this.publicClient, {
+      chainId: this.chainId,
+      nameRegistry: this.nameRegistry,
+      sipaFactory: this.sipaFactory,
+      implementation: implementations.updateMetadataSIPAImplementation,
+      forwardingTable,
+      metadataRegistry: destinationRegistry,
+      rollupVersion: this.rollupVersion,
+      owner,
+      bootstrap,
+      recipient,
+      metadata: name.metadata,
+      expectedStateHash: await readMetadataStateHash(this.publicClient, controller, owner),
+      namePortal,
+      namePortalRecipient: this.notification.address.toString() as Hex,
+    });
+    const operation = await this.buildMetadataOperation({
+      token,
+      destination,
+      sipa: intent.sipa,
+      deployArgs: intent.deployArgs,
+      intentData: intent.intentData,
+      signature: intent.signature,
+      executor: name.executor,
+      forwardingTable,
+    });
+    return { ...name, ...intent, ...operation };
+  }
+
+  /**
+   * Registers a name whose record points at `source`, deploys the destination controller stack, and builds the record
+   * that moves the name to `recipient` on `destination`. With `passkey`, the owner gets a passkey.
+   */
+  async prepareNameRecord(args: NameRecordArgs & { passkey?: boolean }): Promise<NameRecord> {
     const { schema, accountIndex, source, token, destination, recipient } = args;
+    const { l1Client } = this.setup.context.deployL1ContractsValues;
     const sourceLayout = await this.deploySourceLayout({ schema, accountIndex }, source, token);
     const stack = await this.deployDestinationStack(schema, sourceLayout, token, destination, args.implementations);
 
@@ -485,36 +600,97 @@ export class MetadataMigrationHarness {
     expect(await hasUserRecord(this.publicClient, stack.destinationRegistry, sourceLayout.owner)).toBe(
       schema === 'current',
     );
-    const expectedStateHash = await readMetadataStateHash(this.publicClient, stack.controller, sourceLayout.owner);
-    expect(expectedStateHash).toBe(schema === 'current' ? userRecordStateHash(sourceLayout.sourceRecord) : zeroHash);
+    expect(await readMetadataStateHash(this.publicClient, stack.controller, sourceLayout.owner)).toBe(
+      schema === 'current' ? userRecordStateHash(sourceLayout.sourceRecord) : zeroHash,
+    );
+    const write = destinationWrite(schema, sourceLayout.owner, record, tag);
+    expect(write.stateHash).toBe(keccak256(metadata));
+    const executor = args.executor ?? (await deployOperationExecutor(l1Client));
+    const passkey = args.passkey ? await this.installPasskey(sourceLayout) : undefined;
+    return { recipient, destination, record, tag, metadata, write, executor, passkey, ...sourceLayout, ...stack };
+  }
 
-    const intent = await signMetadataUpdate(this.publicClient, {
-      chainId: this.chainId,
-      nameRegistry: this.nameRegistry,
-      sipaFactory: this.sipaFactory,
-      implementation: stack.implementations.updateMetadataSIPAImplementation,
-      forwardingTable: stack.forwardingTable,
-      metadataRegistry: stack.destinationRegistry,
+  /** Installs a passkey on the owner, signed by its bootstrap key. Then the owner accepts only WebAuthn. */
+  private async installPasskey({ owner, bootstrap, nameHash }: Pick<NameRecord, 'owner' | 'bootstrap' | 'nameHash'>) {
+    const { l1Client } = this.setup.context.deployL1ContractsValues;
+    const passkey = hashToScalar(`passkey:${nameHash}`, P256_N);
+    const nonce = await getAccountNonce(this.publicClient, CANONICAL_ENTRY_POINT_V08, owner);
+    const install = buildR1InstallUserOp(owner, nonce, privateR1KeyToPublicKey(passkey), '0x');
+    install.signature = await signK1UserOpHash(
+      bootstrap,
+      await getUserOpHash(this.publicClient, CANONICAL_ENTRY_POINT_V08, install),
+    );
+    await handleOps(l1Client, this.publicClient, CANONICAL_ENTRY_POINT_V08, [install], l1Client.account.address, {
+      waitForReceipt: true,
+    });
+    expect(await getAuthKeys(this.publicClient, owner)).toHaveLength(1);
+    return passkey;
+  }
+
+  /**
+   * The wallet's record update of `fixture`, before the signature. `record` and `write` replace the fixture's, for
+   * an update that must fail.
+   */
+  recordUpdate(fixture: NameRecord, change?: { record: UserRecordArg; write: RecordWrite }): Promise<RecordUpdate> {
+    return buildRecordUpdate(this.publicClient, {
+      owner: fixture.owner,
+      metadataRegistry: fixture.destinationRegistry,
+      namePortal: fixture.namePortal,
+      namePortalRecipient: this.notification.address,
       rollupVersion: this.rollupVersion,
-      owner: sourceLayout.owner,
-      bootstrap: sourceLayout.bootstrap,
-      recipient,
-      metadata,
-      expectedStateHash,
-      namePortal: stack.namePortal,
-      namePortalRecipient: this.notification.address.toString() as Hex,
+      record: change?.record ?? fixture.record,
+      write: change?.write ?? fixture.write,
+      passkey: privateR1KeyToPublicKey(passkeyOf(fixture)),
     });
-    const operation = await this.buildMetadataOperation({
-      token,
-      destination,
-      sipa: intent.sipa,
-      deployArgs: intent.deployArgs,
-      intentData: intent.intentData,
-      signature: intent.signature,
-      executor: args.executor,
-      forwardingTable: stack.forwardingTable,
+  }
+
+  /** The passkey's WebAuthn assertion of `update`. */
+  signRecordUpdate(fixture: NameRecord, update: RecordUpdate) {
+    return webAuthnSign(passkeyOf(fixture), update.userOpHash);
+  }
+
+  /** The L1 operation of a signed record update through the canonical EntryPoint, paid in `payoutToken`. */
+  recordUpdateOperation(fixture: NameRecord, update: RecordUpdate, payoutToken = fixture.destination.token.address) {
+    return buildRecordUpdateOperation(this.publicClient, update, this.signRecordUpdate(fixture, update), {
+      target: CANONICAL_ENTRY_POINT_V08,
+      payoutToken,
     });
-    return { recipient, destination, record, tag, metadata, ...sourceLayout, ...stack, ...intent, ...operation };
+  }
+
+  /** The recipient broadcasts `operation` on `broadcaster` in one L2 transaction. */
+  broadcastRecordUpdate(
+    fixture: Pick<NameRecord, 'recipient'>,
+    operation: BroadcastL1Operation,
+    broadcaster: BroadcasterContract = this.broadcaster,
+  ) {
+    return broadcastL1Operation(broadcaster, operation).send({ from: fixture.recipient });
+  }
+
+  /** The wallet's steps: builds, signs, simulates and broadcasts the record update of `fixture`. */
+  async sendRecordUpdate(
+    fixture: NameRecord,
+    options: { payoutToken?: Address; broadcaster?: BroadcasterContract } = {},
+  ) {
+    const update = await this.recordUpdate(fixture);
+    const operation = await this.recordUpdateOperation(fixture, update, options.payoutToken);
+    const { receipt } = await this.broadcastRecordUpdate(fixture, operation, options.broadcaster);
+    return { update, operation, operationId: computeL1OperationId(operation), receipt };
+  }
+
+  /** Logs the validation and execution gas of the record update in `txHash`, from a call trace. */
+  async logRecordUpdateGas(txHash: Hex, update: RecordUpdate, label: string): Promise<void> {
+    const trace = (await this.publicClient.request({
+      method: 'debug_traceTransaction' as never,
+      params: [txHash, { tracer: 'callTracer' }] as never,
+    })) as CallFrame;
+    const owner = update.owner.toLowerCase();
+    const calls = flattenCalls(trace).filter(call => call.to?.toLowerCase() === owner);
+    const gasOf = (selector: Hex) =>
+      calls.filter(call => call.input.startsWith(selector)).map(call => BigInt(call.gasUsed));
+    logger.info(
+      `record-update-gas ${label} validation=${gasOf(VALIDATE_USER_OP_SELECTOR)} ` +
+        `execution=${gasOf(update.userOp.callData.slice(0, 10) as Hex)} tx=${txHash}`,
+    );
   }
 
   /** The recipient's SIPA notification and the metadata operation broadcast, in one mutable list of calls. */
@@ -526,9 +702,16 @@ export class MetadataMigrationHarness {
     ];
   }
 
-  async startRelayer(fixture: MigrationFixture): Promise<RelayerHarness> {
-    const { source, sourceRollup, sourceBroadcaster, destination, destinationRegistry, depositSubsidy, executor } =
-      fixture;
+  /**
+   * Starts the production relayer for the scenario. A record update pays nothing, so it needs `allowUnprofitable`, as
+   * on mainnet. Every other scenario keeps the production profit policy.
+   */
+  async startRelayer(
+    fixture: RelayerFixture,
+    { allowUnprofitable = false }: { allowUnprofitable?: boolean } = {},
+  ): Promise<RelayerHarness> {
+    const { source, sourceRollup, sourceBroadcaster, destination, destinationRegistry, executor } = fixture;
+    const depositSubsidy = fixture.depositSubsidy ?? destination.depositSubsidyAddress;
     // Both rollups share one Anvil and so one feed. At this price the source tip and the production metadata sweep fee
     // clear the relayer's floor.
     await setEthUsdPrice(this.setup, FLOOR_CLEARING_ETH_USD);
@@ -564,8 +747,8 @@ export class MetadataMigrationHarness {
         signer: { backend: 'env', privateKeyEnvVar: 'OXIDE_E2E_METADATA_RELAYER_KEY' },
         l1OperationsPollIntervalMs: 1000,
         disableSubmission: false,
-        // The production profit policy: the source tip and the metadata sweep fee have to cover the relayer's gas.
-        allowUnprofitable: false,
+        // With the production profit policy, the source tip and the metadata sweep fee have to cover the relayer's gas.
+        allowUnprofitable,
         l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
       },
     });
@@ -712,7 +895,10 @@ export class MetadataMigrationHarness {
   }
 
   /** The recipient commitment and the deposit SIPA that today's resolution for `nonce` must return. */
-  async expectedResolution(fixture: MigrationFixture, nonce: number) {
+  async expectedResolution(
+    fixture: Pick<MigrationFixture, 'recipient' | 'owner' | 'implementations' | 'forwardingTable'>,
+    nonce: number,
+  ) {
     const { recipient, owner, implementations, forwardingTable } = fixture;
     const day = Number((await this.publicClient.getBlock()).timestamp / SECONDS_PER_DAY);
     const salt = computeSharedSecretSalt(USER_PUBLIC_KEY, CIRCUIT_RESOLVER_PRIVATE_KEY, day, nonce);
@@ -893,16 +1079,13 @@ export class MetadataMigrationHarness {
     deployArgs: SipaDeployArgs;
     intentData: Hex;
     signature: Hex;
-    executor?: EthAddress;
+    executor: EthAddress;
     forwardingTable: Address;
-  }): Promise<
-    Pick<MigrationFixture, 'depositSubsidy' | 'executor' | 'sweepArgs' | 'metadataOperation' | 'metadataOperationId'>
-  > {
-    const { token, destination, sipa, deployArgs, intentData, signature, forwardingTable } = args;
+  }): Promise<Pick<MigrationFixture, 'depositSubsidy' | 'sweepArgs' | 'metadataOperation' | 'metadataOperationId'>> {
+    const { token, destination, sipa, deployArgs, intentData, signature, executor, forwardingTable } = args;
     const { l1Client } = this.setup.context.deployL1ContractsValues;
     // The destination setup's DepositSubsidy accepts only SIPAs of that setup's SIPAFactory. The metadata SIPA comes
     // from the source SIPAFactory, which the NameRegistry and every controller share.
-    const executor = args.executor ?? (await deployOperationExecutor(l1Client));
     const depositSubsidy = await deployDepositSubsidy(
       l1Client,
       EthAddress.fromString(DOMAIN_OWNER.address),
@@ -951,10 +1134,54 @@ export class MetadataMigrationHarness {
     });
     return {
       depositSubsidy,
-      executor,
       sweepArgs,
       metadataOperation,
       metadataOperationId: computeL1OperationId(metadataOperation),
     };
   }
 }
+
+/** The arguments of a name record: its source, the destination, and the L2 recipient. */
+interface NameRecordArgs {
+  schema: MigrationScenario['schema'];
+  accountIndex: number;
+  source: NameSource;
+  token: Address;
+  destination: Portal;
+  recipient: AztecAddress;
+  implementations?: SIPAImplementations;
+  executor?: EthAddress;
+}
+
+/** A same-rollup migration changes only the deployment, so the account keeps its L2 address and rollup version. */
+function expectSameRollupKeepsAddress(
+  rollup: MigrationScenario['rollup'],
+  name: Pick<NameRecord, 'record' | 'sourceRecord'>,
+) {
+  if (rollup === 'same') {
+    expect(name.record.l2Address).toBe(name.sourceRecord.l2Address);
+    expect(name.record.rollupVersion).toBe(name.sourceRecord.rollupVersion);
+  }
+}
+
+function passkeyOf(fixture: Pick<NameRecord, 'passkey' | 'owner'>): bigint {
+  if (fixture.passkey === undefined) {
+    throw new Error(`The account ${fixture.owner} has no passkey`);
+  }
+  return fixture.passkey;
+}
+
+/** A frame of a `callTracer` trace. */
+interface CallFrame {
+  to?: string;
+  input: Hex;
+  gasUsed: Hex;
+  calls?: CallFrame[];
+}
+
+function flattenCalls(frame: CallFrame): CallFrame[] {
+  return [frame, ...(frame.calls ?? []).flatMap(flattenCalls)];
+}
+
+/** The selector of `validateUserOp`, which the EntryPoint calls on the account to check the signature. */
+const VALIDATE_USER_OP_SELECTOR: Hex = '0x19822f7c';
