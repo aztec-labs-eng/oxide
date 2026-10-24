@@ -351,15 +351,14 @@ function sameKey(a: R1PublicKeyArg, b: R1PublicKeyArg): boolean {
 }
 
 /**
- * The verification gas limit of a passkey user operation: about 1.5 times the 268k that a WebAuthn signature check
- * used in Solidity in a test, when L1 has no P-256 precompile.
+ * The verification gas limit of a passkey user operation. A WebAuthn signature check used 27k in a test with the
+ * P-256 precompile, and 268k in Solidity without it. The limit is about 1.5 times the larger.
  */
 export const USER_OP_VERIFICATION_GAS = 400_000n;
 
 /**
- * The call gas limit of a record update: about 1.75 times the most expensive batch in the forge tests. A first
- * `setUserRecord` used 143k, one more new slot for a schema with more fields adds 22k, and `notify` used 156k. A
- * higher limit costs the account nothing at zero fees, but a lower one makes the account call fail and uses the
- * nonce.
+ * The call gas limit of a record update. In a test, an overwrite of the record and `notify` used 129k, and a first
+ * write into a registry with one more field and `notify` used 240k. The limit is 2.5 times the larger. A higher limit
+ * costs the account nothing at zero fees, but a lower one makes the account call fail and uses the nonce.
  */
 export const RECORD_UPDATE_CALL_GAS = 600_000n;
