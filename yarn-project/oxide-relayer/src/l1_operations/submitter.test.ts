@@ -628,6 +628,39 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
+  it.each([
+    {
+      outcome: 'fails',
+      settle: (receipt: PromiseWithResolvers<TransactionReceipt>) =>
+        receipt.reject(new TimeoutError('L1 transaction with nonce 0 expired without a receipt')),
+    },
+    {
+      outcome: 'reverts',
+      settle: (receipt: PromiseWithResolvers<TransactionReceipt>) =>
+        receipt.resolve({ status: 'reverted' } as unknown as TransactionReceipt),
+    },
+  ])('quotes the operation again once its in-flight tx $outcome', async ({ settle }) => {
+    await withStore(async store => {
+      const receipt = Promise.withResolvers<TransactionReceipt>();
+      receipt.promise.catch(() => undefined);
+      const { submitter, sendTransaction } = buildSubmitter(store, { settled: receipt.promise });
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, confirmed: 0 });
+      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 0 });
+
+      settle(receipt);
+      // The monitor defers the operation, which records when it was checked.
+      await retryUntil(
+        async () => (await store.getPendingL1Operation(OPERATION_ID))?.lastCheckedAt !== undefined,
+        'the operation deferred',
+        5,
+        0.01,
+      );
+      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1 });
+      expect(sendTransaction).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('defers an operation below the minimum payout without burning an attempt', async () => {
     await withStore(async store => {
       // Break-even (100k gas x 10^13 wei) far exceeds the 500k-unit payout.
