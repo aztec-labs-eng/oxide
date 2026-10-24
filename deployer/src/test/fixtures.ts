@@ -206,6 +206,7 @@ export const seed = {
   txAmountCap: '100',
   rate: '1',
   globalLimit: '1000',
+  launchAllowance: '0',
   withdrawalSubsidyEnabled: false,
   withdrawalPriceFeedAddress: hex('c', 40),
   withdrawalPriceFeedCodeHash: hex('c', 64),

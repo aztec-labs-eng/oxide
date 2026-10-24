@@ -5,7 +5,9 @@ import {Caps} from "@core/Caps.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
 contract CapsHarness is Caps {
-  constructor(uint128 _txAmountCap, uint256 _rate, uint256 _globalLimit) Caps(_txAmountCap, _rate, _globalLimit) {}
+  constructor(uint128 _txAmountCap, uint256 _rate, uint256 _globalLimit, uint256 _launchAllowance)
+    Caps(_txAmountCap, _rate, _globalLimit, _launchAllowance)
+  {}
 
   function markUsage(uint256 _amount) external {
     _markUsage(_amount);
@@ -23,9 +25,11 @@ contract CapsTest is Test {
   uint256 internal constant PROD_RATE = uint256(50_000 ether) / 86_400;
   uint256 internal constant PROD_GLOBAL_LIMIT = 50_000 ether;
 
+  uint256 internal constant LAUNCH_ALLOWANCE = 4 * 2583 ether + 1 ether;
+
   function setUp() public {
-    caps = new CapsHarness(TX_AMOUNT_CAP, RATE, GLOBAL_LIMIT);
-    prodCaps = new CapsHarness(TX_AMOUNT_CAP, PROD_RATE, PROD_GLOBAL_LIMIT);
+    caps = new CapsHarness(TX_AMOUNT_CAP, RATE, GLOBAL_LIMIT, 0);
+    prodCaps = new CapsHarness(TX_AMOUNT_CAP, PROD_RATE, PROD_GLOBAL_LIMIT, 0);
   }
 
   function _drain(CapsHarness _caps) internal {
@@ -56,8 +60,8 @@ contract CapsTest is Test {
   }
 
   function test_markUsage_enforcesEachInstancesOwnTxLimit() public {
-    CapsHarness small = new CapsHarness(100 ether, RATE, GLOBAL_LIMIT);
-    CapsHarness large = new CapsHarness(200 ether, RATE, GLOBAL_LIMIT);
+    CapsHarness small = new CapsHarness(100 ether, RATE, GLOBAL_LIMIT, 0);
+    CapsHarness large = new CapsHarness(200 ether, RATE, GLOBAL_LIMIT, 0);
 
     small.markUsage(100 ether);
     large.markUsage(200 ether);
@@ -113,5 +117,48 @@ contract CapsTest is Test {
     _drain(prodCaps);
     vm.warp(block.timestamp + 2 days);
     assertEq(prodCaps.getCurrentAvailable(), PROD_GLOBAL_LIMIT);
+  }
+
+  function test_launchAllowance_addsToAvailable() public {
+    CapsHarness launch = new CapsHarness(TX_AMOUNT_CAP, RATE, GLOBAL_LIMIT, LAUNCH_ALLOWANCE);
+    assertEq(launch.getCurrentAvailable(), GLOBAL_LIMIT + LAUNCH_ALLOWANCE);
+  }
+
+  function test_launchAllowance_isUsedBeforeTheGlobalLimit() public {
+    CapsHarness launch = new CapsHarness(TX_AMOUNT_CAP, RATE, GLOBAL_LIMIT, LAUNCH_ALLOWANCE);
+    for (uint256 i = 0; i < 4; i++) {
+      launch.markUsage(TX_AMOUNT_CAP);
+    }
+    assertEq(launch.$launchAllowanceLeft(), 1 ether);
+    assertEq(launch.$cachedAvailable(), GLOBAL_LIMIT);
+
+    launch.markUsage(TX_AMOUNT_CAP);
+    assertEq(launch.$launchAllowanceLeft(), 0);
+    assertEq(launch.getCurrentAvailable(), GLOBAL_LIMIT - (TX_AMOUNT_CAP - 1 ether));
+  }
+
+  function test_launchAllowance_doesNotRefill() public {
+    CapsHarness launch = new CapsHarness(TX_AMOUNT_CAP, RATE, GLOBAL_LIMIT, LAUNCH_ALLOWANCE);
+    for (uint256 i = 0; i < 5; i++) {
+      launch.markUsage(TX_AMOUNT_CAP);
+    }
+    vm.warp(block.timestamp + 1_000_000);
+    assertEq(launch.$launchAllowanceLeft(), 0);
+    assertEq(launch.getCurrentAvailable(), GLOBAL_LIMIT);
+  }
+
+  function test_launchAllowance_keepsTheTxLimit() public {
+    CapsHarness launch = new CapsHarness(TX_AMOUNT_CAP, RATE, GLOBAL_LIMIT, LAUNCH_ALLOWANCE);
+    vm.expectRevert(Errors.Caps__TxLimitSurpassed.selector);
+    launch.markUsage(TX_AMOUNT_CAP + 1);
+  }
+
+  function test_launchAllowance_revertsWhenTheRestExceedsTheGlobalLimit() public {
+    CapsHarness launch = new CapsHarness(TX_AMOUNT_CAP, RATE, 100 ether, 50 ether);
+    launch.markUsage(140 ether);
+    assertEq(launch.getCurrentAvailable(), 10 ether);
+
+    vm.expectRevert(Errors.Caps__GlobalLimitSurpassed.selector);
+    launch.markUsage(10 ether + 1);
   }
 }

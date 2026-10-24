@@ -699,7 +699,8 @@ contract SkyEscrowTest is SkyTestBase {
       }),
       TX_AMOUNT_CAP,
       RATE,
-      CAPPED_GLOBAL_LIMIT
+      CAPPED_GLOBAL_LIMIT,
+      0
     );
     pendingL2Token = L2_TOKEN;
   }

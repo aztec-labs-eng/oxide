@@ -68,6 +68,7 @@ resource "external" "oxidePortal" {
     { type = "function", name = "TX_AMOUNT_CAP", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint128" }] },
     { type = "function", name = "RATE", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint256" }] },
     { type = "function", name = "GLOBAL_LIMIT", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint256" }] },
+    { type = "function", name = "LAUNCH_ALLOWANCE", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint256" }] },
   ]
 }
 
@@ -87,6 +88,7 @@ resource "check" "oxidePortalState" {
   TX_AMOUNT_CAP = var.txAmountCap
   RATE = var.rate
   GLOBAL_LIMIT = var.globalLimit
+  LAUNCH_ALLOWANCE = var.launchAllowance
 }
 
 # FPC funding: the Portal does not bind the funder, so a new bridge revision may replace it.

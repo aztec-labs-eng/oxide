@@ -834,6 +834,7 @@ async function liveBridge(
     ['TX_AMOUNT_CAP()(uint128)', bridge.txAmountCap, 'Portal transaction amount cap'],
     ['RATE()(uint256)', seed.rate, 'Portal rate'],
     ['GLOBAL_LIMIT()(uint256)', seed.globalLimit, 'Portal global limit'],
+    ['LAUNCH_ALLOWANCE()(uint256)', seed.launchAllowance, 'Portal launch allowance'],
   ] as [string, unknown, string][])
     requireEqual(value(call(rpc, portal, signature)), expected, name);
   // The periphery this bridge revision names runs the code it recorded and points at this Portal.

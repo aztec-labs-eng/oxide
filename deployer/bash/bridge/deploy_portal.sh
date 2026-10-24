@@ -11,6 +11,7 @@ set -eu
 : "${TX_AMOUNT_CAP:?Set TX_AMOUNT_CAP to the Portal transaction cap}"
 : "${RATE:?Set RATE to the Portal rate}"
 : "${GLOBAL_LIMIT:?Set GLOBAL_LIMIT to the Portal global limit}"
+: "${LAUNCH_ALLOWANCE:?Set LAUNCH_ALLOWANCE to the Portal launch allowance}"
 : "${OWNER_KEYSTORE:?Set OWNER_KEYSTORE to the PortalFactory owner keystore path}"
 confirmations=${L1_CONFIRMATIONS:-1}
 if ! printf '%s' "$confirmations" | grep -Eq '^[1-9][0-9]*$'; then
@@ -29,7 +30,7 @@ if ! printf '%s' "$L2_TOKEN_ADDRESS" | grep -Eq '^0x[[:xdigit:]]{64}$'; then
   echo 'L2_TOKEN_ADDRESS must be a 32-byte hex address' >&2
   exit 1
 fi
-for name in TX_AMOUNT_CAP RATE GLOBAL_LIMIT; do
+for name in TX_AMOUNT_CAP RATE GLOBAL_LIMIT LAUNCH_ALLOWANCE; do
   eval "value=\$$name"
   if ! printf '%s' "$value" | grep -Eq '^(0|[1-9][0-9]*)$'; then
     echo "$name must be a decimal integer" >&2
@@ -37,8 +38,8 @@ for name in TX_AMOUNT_CAP RATE GLOBAL_LIMIT; do
   fi
 done
 
-caps="($TX_AMOUNT_CAP,$RATE,$GLOBAL_LIMIT)"
-signature='deployPortal(address,bytes32,(uint128,uint256,uint256))'
+caps="($TX_AMOUNT_CAP,$RATE,$GLOBAL_LIMIT,$LAUNCH_ALLOWANCE)"
+signature='deployPortal(address,bytes32,(uint128,uint256,uint256,uint256))'
 if [ -n "${OWNER_KEYSTORE_PASSWORD_FILE:-}" ]; then
   [ -f "$OWNER_KEYSTORE_PASSWORD_FILE" ] || {
     echo "Owner keystore password file does not exist: $OWNER_KEYSTORE_PASSWORD_FILE" >&2

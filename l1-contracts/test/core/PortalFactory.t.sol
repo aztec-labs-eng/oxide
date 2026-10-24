@@ -12,6 +12,8 @@ import {Errors as OzErrors} from "@oz/utils/Errors.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 
 contract PortalFactoryTest is OxidePortalBase {
+  uint256 internal constant LAUNCH_ALLOWANCE = 250_000 ether;
+
   PortalFactory internal factory;
 
   function setUp() public override {
@@ -76,6 +78,7 @@ contract PortalFactoryTest is OxidePortalBase {
     assertEq(deployed.TX_AMOUNT_CAP(), TX_AMOUNT_CAP);
     assertEq(deployed.RATE(), RATE);
     assertEq(deployed.GLOBAL_LIMIT(), GLOBAL_LIMIT);
+    assertEq(deployed.LAUNCH_ALLOWANCE(), LAUNCH_ALLOWANCE);
     assertEq(address(deployed.REGISTRY()), address(registry));
     assertEq(address(deployed.FROZEN_NOTES_REFUND_VERIFIER()), address(frozenNotesRefundVerifier));
     assertEq(address(deployed.FROZEN_DEPOSIT_REFUND_VERIFIER()), address(frozenDepositRefundVerifier));
@@ -128,6 +131,8 @@ contract PortalFactoryTest is OxidePortalBase {
   }
 
   function _caps() internal pure returns (PortalFactory.PortalCaps memory) {
-    return PortalFactory.PortalCaps({txAmountCap: TX_AMOUNT_CAP, rate: RATE, globalLimit: GLOBAL_LIMIT});
+    return PortalFactory.PortalCaps({
+      txAmountCap: TX_AMOUNT_CAP, rate: RATE, globalLimit: GLOBAL_LIMIT, launchAllowance: LAUNCH_ALLOWANCE
+    });
   }
 }

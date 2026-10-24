@@ -114,6 +114,10 @@ variable "globalLimit" {
   type = string
 }
 
+variable "launchAllowance" {
+  type = string
+}
+
 variable "plainWithdrawalExecutorFee" {
   type = string
   default = null
