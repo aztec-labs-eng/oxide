@@ -21,7 +21,8 @@ describe('Multiple operations in a single tx', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create();
+    // Automine does not prove, so with the default one-epoch proof window the archiver prunes the chain mid-suite.
+    rollupSetup = await RollupSetup.create({ setupOptions: { aztecProofSubmissionEpochs: 16 } });
     factory = new PortalFactory(rollupSetup);
     [alice, bob] = rollupSetup.context.accounts;
   }, TIMEOUT);
