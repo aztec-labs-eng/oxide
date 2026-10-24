@@ -1,5 +1,6 @@
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { TimeoutError } from '@aztec/foundation/error';
+import { retryUntil } from '@aztec/foundation/retry';
 import { type DateProvider, TestDateProvider } from '@aztec/foundation/timer';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
@@ -92,6 +93,8 @@ interface FakeSenderOpts {
   maxFeePerGasCap?: bigint;
   /** Terminal outcome each send's `settled` monitor reports; a mined success when omitted. */
   outcome?: 'success' | 'reverted' | 'timeout';
+  /** The `settled` monitor of each send, in place of `outcome`. */
+  settled?: Promise<TransactionReceipt>;
 }
 
 function fakeSender(opts: FakeSenderOpts = {}) {
@@ -103,9 +106,10 @@ function fakeSender(opts: FakeSenderOpts = {}) {
     const txHash = `0x${(id + 1).toString(16).padStart(64, '0')}` as Hex;
     const outcome = opts.outcome ?? 'success';
     const settled =
-      outcome === 'timeout'
+      opts.settled ??
+      (outcome === 'timeout'
         ? Promise.reject(new TimeoutError(`L1 transaction with nonce ${id} expired without a receipt`))
-        : Promise.resolve({ status: outcome } as unknown as TransactionReceipt);
+        : Promise.resolve({ status: outcome } as unknown as TransactionReceipt));
     // Pre-handled branch, like the real L1 tx queue provides.
     settled.catch(() => undefined);
     return Promise.resolve({ txHash, nonce: id, settled });
@@ -156,6 +160,7 @@ function buildSubmitter(
     priceOracle?: ChainlinkPriceOracle;
     maxFeePerGasCap?: bigint;
     outcome?: FakeSenderOpts['outcome'];
+    settled?: FakeSenderOpts['settled'];
     allowUnprofitable?: boolean;
     dateProvider?: DateProvider;
     /** The `balanceOf` read of a `Balance` condition; a nonzero balance when omitted. */
@@ -169,6 +174,7 @@ function buildSubmitter(
     blockNumbers: overrides.blockNumbers,
     maxFeePerGasCap: overrides.maxFeePerGasCap,
     outcome: overrides.outcome,
+    settled: overrides.settled,
   });
   const quote = overrides.quote ?? (() => Promise.resolve({ status: 'success' as const, result: PAYOUT }));
   const simulateBlocks = jest.fn(async (args: unknown) => [
@@ -510,6 +516,39 @@ describe('L1OperationSubmitter', () => {
           attempts: 1,
           lastReason: 'simulation_reverted',
         });
+      }, BALANCE_OPERATION);
+    });
+
+    it('does not quote the operation again while its tx is in flight', async () => {
+      await withStore(async store => {
+        const receipt = Promise.withResolvers<TransactionReceipt>();
+        // Once the sweep lands, the recipient holds nothing and a new quote reverts.
+        let landed = false;
+        const { submitter, simulateBlocks } = buildSubmitter(store, {
+          quote: () => (landed ? REVERT() : Promise.resolve({ status: 'success' as const, result: PAYOUT })),
+          balance: () => Promise.resolve(landed ? 0n : 1n),
+          settled: receipt.promise,
+        });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, confirmed: 0 });
+        const quotes = simulateBlocks.mock.calls.length;
+        // The tx is in a block, and its monitor has not read the receipt yet.
+        landed = true;
+        await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 0, dropped: 0, deferred: 0 });
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
+          status: 'pending',
+          attempts: 0,
+        });
+        expect(simulateBlocks).toHaveBeenCalledTimes(quotes);
+
+        receipt.resolve({ status: 'success' } as unknown as TransactionReceipt);
+        await retryUntil(
+          async () => (await store.getPendingL1Operation(OPERATION_ID))?.status === 'executed',
+          'the operation executed',
+          5,
+          0.01,
+        );
+        await expect(submitter.runOnce()).resolves.toMatchObject({ confirmed: 1, dropped: 0 });
       }, BALANCE_OPERATION);
     });
 
