@@ -162,14 +162,29 @@ exporters:
       - dimensions:
           - [service.name, deployment.environment.name, oxide.l1_observer.token_symbol]
         metric_name_selectors: ["^oxide\\.l1_observer\\.(portal_escrow_balance|(deposit|withdrawal|prover)_subsidy\\.balance|fpc_funder\\.(balance|bounty)|portal\\.(deposit|withdrawal|refund|tip_released)\\.volume|registration\\.fees)$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.l1_observer.token_symbol, oxide.l1_observer.deployment_label]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.label\\.(portal_escrow_balance|(deposit|withdrawal|prover)_subsidy\\.balance|fpc_funder\\.(balance|bounty))$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.l1_observer.token_symbol, oxide.l1_observer.deployment_label, oxide.l1_observer.portal_address]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.portal\\.escrow_unexplained$"]
       # The observer publishes the L2 values per manifest label. The env-level alarms take the MAX or SUM over
       # the labels, so the set has no service.version.
       - dimensions:
           - [service.name, deployment.environment.name, oxide.l1_observer.deployment_label]
-        metric_name_selectors: ["^oxide\\.l1_observer\\.(l2\\.(proven_tip_age|proven_tip_overdue|finalized_tip_age|proven_tip_block)|withdrawal\\.(unclaimed|unclaimed_oldest_age)|sipa_sweep\\.(open|unswept|dust|stranded|unswept_oldest_age))$"]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.(l2\\.(proven_tip_age|proven_tip_overdue|finalized_tip_age|proven_tip_block|min_fee_per_mana)|claim_fpc\\.fee_headroom|withdrawal\\.(unmatched|unclaimed|unclaimed_oldest_age|claimable_unclaimed|claimable_unclaimed_oldest_age|unproven|unproven_oldest_age)|sipa_sweep\\.(open|unswept|dust|stranded|unswept_oldest_age))$"]
       - dimensions:
           - [service.name, deployment.environment.name, oxide.l1_observer.deployment_label, oxide.l1_observer.token_symbol]
         metric_name_selectors: ["^oxide\\.l1_observer\\.withdrawal\\.unclaimed_volume$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.l1_observer.deployment_label, oxide.l1_observer.token_symbol, oxide.l1_observer.operation_kind]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.relayer\\.min_tip$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.l1_observer.deployment_label, oxide.l1_observer.portal_address]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.migration\\.unprocessed_deposits$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.l1_observer.deployment_label, oxide.l1_observer.portal_address, oxide.l1_observer.operation_kind]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.migration\\.refunded_items$"]
       - dimensions:
           - [service.name, deployment.environment.name, oxide.l1_observer.check_name]
         metric_name_selectors: ["^oxide\\.l1_observer\\.check\\.failed$"]

@@ -4,6 +4,8 @@ import {
   HTTP_ROUTE,
   L1_OBSERVER_CHECK_NAME,
   L1_OBSERVER_DEPLOYMENT_LABEL,
+  L1_OBSERVER_OPERATION_KIND,
+  L1_OBSERVER_PORTAL,
   L1_OBSERVER_TOKEN_SYMBOL,
   RELAYER_DEFER_REASON,
   RELAYER_OUTCOME,
@@ -412,6 +414,77 @@ export const L1_OBSERVER_FPC_FUNDER_BOUNTY = defineMetric({
   optionalAttributes: [],
 });
 
+export const L1_OBSERVER_LABEL_PORTAL_ESCROW_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.label.portal_escrow_balance',
+  description: 'Balance held by the portals of one manifest label, in underlying token units.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_PORTAL_ESCROW_UNEXPLAINED = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.portal.escrow_unexplained',
+  description:
+    'Escrow change of one portal over the finalized blocks of the last scan, less deposits, plus withdrawals, refunds, released tips and FPC funding cuts. Zero when the escrow balances.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_DEPLOYMENT_LABEL, L1_OBSERVER_PORTAL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_LABEL_DEPOSIT_SUBSIDY_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.label.deposit_subsidy.balance',
+  description: 'Token balance of the deposit subsidy contracts of one manifest label.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_LABEL_WITHDRAWAL_SUBSIDY_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.label.withdrawal_subsidy.balance',
+  description: 'Token balance of the withdrawal subsidy contracts of one manifest label.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_LABEL_PROVER_SUBSIDY_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.label.prover_subsidy.balance',
+  description: 'Token balance of the prover subsidy contracts of one manifest label.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_LABEL_FPC_FUNDER_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.label.fpc_funder.balance',
+  description: 'Input-token balance of the FPC funders of one manifest label.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_LABEL_FPC_FUNDER_BOUNTY = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.label.fpc_funder.bounty',
+  description: 'Caller bounty that the FPC funders of one manifest label offer.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
 export const L1_OBSERVER_DEPOSIT_COUNT = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.portal.deposit.count',
@@ -584,6 +657,59 @@ export const L1_OBSERVER_WITHDRAWAL_UNCLAIMED_OLDEST_AGE = defineMetric({
   optionalAttributes: [],
 });
 
+export const L1_OBSERVER_WITHDRAWAL_UNMATCHED = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.withdrawal.unmatched',
+  description:
+    'Number of withdrawals that the portals of one manifest label paid in the finalized blocks of the last scan, with no L2 burn in the withdrawal lookback.',
+  unit: '{withdrawal}',
+  valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_WITHDRAWAL_UNPROVEN = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.withdrawal.unproven',
+  description: 'Number of withdrawals of a manifest entry whose initiation is above the proven L2 tip.',
+  unit: '{withdrawal}',
+  valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_WITHDRAWAL_UNPROVEN_OLDEST_AGE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.withdrawal.unproven_oldest_age',
+  description: 'Age of the oldest unproven withdrawal of a manifest entry, from its initiation block timestamp.',
+  unit: 's',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_WITHDRAWAL_CLAIMABLE_UNCLAIMED = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.withdrawal.claimable_unclaimed',
+  description:
+    'Number of proven withdrawals of a manifest entry that are not claimed on L1 after the stuck threshold from their proof.',
+  unit: '{withdrawal}',
+  valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_WITHDRAWAL_CLAIMABLE_UNCLAIMED_OLDEST_AGE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.withdrawal.claimable_unclaimed_oldest_age',
+  description:
+    'Age of the oldest claimable unclaimed withdrawal of a manifest entry, from the L1 proof of its checkpoint.',
+  unit: 's',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
 export const L1_OBSERVER_SIPA_SWEEP_OPEN = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.sipa_sweep.open',
@@ -637,10 +763,85 @@ export const L1_OBSERVER_SIPA_SWEEP_UNSWEPT_OLDEST_AGE = defineMetric({
   optionalAttributes: [],
 });
 
+export const L1_OBSERVER_L1_BASE_FEE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.l1.base_fee_gwei',
+  description: 'Base fee per gas of the latest L1 block.',
+  unit: '{gwei}',
+  valueType: 'double',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_L1_PRIORITY_FEE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.l1.priority_fee_gwei',
+  description: 'Max priority fee per gas that the L1 RPC estimates.',
+  unit: '{gwei}',
+  valueType: 'double',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_RELAYER_MIN_TIP = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.relayer.min_tip',
+  description:
+    'Lowest relayer tip at which the tip and the subsidy of a withdrawal flow pay the relayer gas at the current L1 base fee.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL, L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_OPERATION_KIND] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_L2_MIN_FEE_PER_MANA = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.l2.min_fee_per_mana',
+  description:
+    'Highest current or predicted min fee per mana of the rollup of a manifest entry, in fee juice base units.',
+  unit: '{fee_juice_base_unit}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_CLAIM_FPC_FEE_HEADROOM = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.claim_fpc.fee_headroom',
+  description:
+    'ClaimFPC max fee per gas divided by the padded highest L2 or DA min fee of the rollup of a manifest entry.',
+  unit: '1',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_MIGRATION_REFUNDED_ITEMS = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.migration.refunded_items',
+  description:
+    'Number of items that the refunds of a frozen portal paid out, by refund flow. A frozen-notes refund counts one item for each non-zero note nullifier.',
+  unit: '{item}',
+  valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL, L1_OBSERVER_PORTAL, L1_OBSERVER_OPERATION_KIND] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_MIGRATION_UNPROCESSED_DEPOSITS = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.migration.unprocessed_deposits',
+  description:
+    'Number of deposits of a frozen portal that the L1 to L2 message tree at the frozen tip does not contain.',
+  unit: '{deposit}',
+  valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL, L1_OBSERVER_PORTAL] as const,
+  optionalAttributes: [],
+});
+
 export const L1_OBSERVER_CHECK_FAILED = defineMetric({
   kind: 'counter',
   name: 'oxide.l1_observer.check.failed',
-  description: 'Number of L1 observer runs in which an L2 check failed for at least one label or did not finish.',
+  description: 'Number of L1 observer runs in which a check failed for at least one label or did not finish.',
   unit: '{failure}',
   valueType: 'int',
   requiredAttributes: [L1_OBSERVER_CHECK_NAME] as const,
@@ -695,6 +896,13 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_PROVER_SUBSIDY_BALANCE,
   L1_OBSERVER_FPC_FUNDER_BALANCE,
   L1_OBSERVER_FPC_FUNDER_BOUNTY,
+  L1_OBSERVER_LABEL_PORTAL_ESCROW_BALANCE,
+  L1_OBSERVER_PORTAL_ESCROW_UNEXPLAINED,
+  L1_OBSERVER_LABEL_DEPOSIT_SUBSIDY_BALANCE,
+  L1_OBSERVER_LABEL_WITHDRAWAL_SUBSIDY_BALANCE,
+  L1_OBSERVER_LABEL_PROVER_SUBSIDY_BALANCE,
+  L1_OBSERVER_LABEL_FPC_FUNDER_BALANCE,
+  L1_OBSERVER_LABEL_FPC_FUNDER_BOUNTY,
   L1_OBSERVER_DEPOSIT_COUNT,
   L1_OBSERVER_DEPOSIT_VOLUME,
   L1_OBSERVER_WITHDRAWAL_COUNT,
@@ -712,11 +920,23 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_WITHDRAWAL_UNCLAIMED,
   L1_OBSERVER_WITHDRAWAL_UNCLAIMED_VOLUME,
   L1_OBSERVER_WITHDRAWAL_UNCLAIMED_OLDEST_AGE,
+  L1_OBSERVER_WITHDRAWAL_UNMATCHED,
+  L1_OBSERVER_WITHDRAWAL_UNPROVEN,
+  L1_OBSERVER_WITHDRAWAL_UNPROVEN_OLDEST_AGE,
+  L1_OBSERVER_WITHDRAWAL_CLAIMABLE_UNCLAIMED,
+  L1_OBSERVER_WITHDRAWAL_CLAIMABLE_UNCLAIMED_OLDEST_AGE,
   L1_OBSERVER_SIPA_SWEEP_OPEN,
   L1_OBSERVER_SIPA_SWEEP_UNSWEPT,
   L1_OBSERVER_SIPA_SWEEP_DUST,
   L1_OBSERVER_SIPA_SWEEP_STRANDED,
   L1_OBSERVER_SIPA_SWEEP_UNSWEPT_OLDEST_AGE,
+  L1_OBSERVER_L1_BASE_FEE,
+  L1_OBSERVER_L1_PRIORITY_FEE,
+  L1_OBSERVER_RELAYER_MIN_TIP,
+  L1_OBSERVER_L2_MIN_FEE_PER_MANA,
+  L1_OBSERVER_CLAIM_FPC_FEE_HEADROOM,
+  L1_OBSERVER_MIGRATION_REFUNDED_ITEMS,
+  L1_OBSERVER_MIGRATION_UNPROCESSED_DEPOSITS,
   L1_OBSERVER_CHECK_FAILED,
   TELEMETRY_E2E_VERIFICATION,
 ] as const;

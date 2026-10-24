@@ -96,13 +96,13 @@ variable "aztec_node_api_key_secret_arn" {
 }
 
 variable "check_failure_count" {
-  description = "Failed L2 checks, within the failure window, that make the check alarm active. One run counts once per check that fails."
+  description = "Failed observer checks, within the failure window, that make the check alarm active. One run counts once per check that fails."
   type        = number
   default     = 2
 }
 
 variable "check_failure_minutes" {
-  description = "Window, in minutes, in which the failed L2 checks are counted for the check alarm."
+  description = "Window, in minutes, in which the failed observer checks are counted for the check alarm."
   type        = number
   default     = 30
 }

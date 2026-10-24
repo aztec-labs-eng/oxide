@@ -4,7 +4,7 @@ import { Attributes, Metrics, initTelemetry } from '@oxide/telemetry';
 import { S3Client } from '@aws-sdk/client-s3';
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { SSMClient } from '@aws-sdk/client-ssm';
-import { type Address, type PublicClient, createPublicClient, formatUnits } from 'viem';
+import { type Address, type PublicClient, createPublicClient, formatGwei, formatUnits } from 'viem';
 
 import { type NodesByLabel, connectManifestNodes } from './aztec_node.js';
 import { type CheckOutcome, runCheck } from './checks.js';
@@ -16,14 +16,20 @@ import {
   readPortalTokens,
   singleAddress,
 } from './deployment_manifest.js';
-import { type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
-import { type L1Stats, type L1TokenStats, readL1Stats } from './l1_stats.js';
+import { type EventStateStore, type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
+import { type L1Stats, type L1TokenBalances, type L1TokenStats, readL1Stats } from './l1_stats.js';
+import { type ClaimFpcFeeCap, type L2FeesByLabel, readL2Fees } from './l2_fees.js';
 import { type L2TipAgesByLabel, readL2Tips } from './l2_tips.js';
+import { REFUND_FLOWS, S3MigrationRefundStore } from './migration_refund_store.js';
+import { type MigrationRefundStats, updateMigrationRefunds } from './migration_refunds.js';
+import { type RelayerPricesByLabel, readRelayerPrices } from './relayer_break_even.js';
 import { S3SipaSweepStore } from './sipa_sweep_store.js';
 import { type SipaSweepCheckConfig, type SipaSweepStatsByLabel, updateSipaSweeps } from './sipa_sweeps.js';
 import {
   type UnclaimedWithdrawalsByLabel,
   type WithdrawalCheckConfig,
+  countUnmatched,
+  deferClaims,
   readUnclaimedWithdrawals,
 } from './withdrawals.js';
 
@@ -39,21 +45,46 @@ export async function handler(): Promise<void> {
   const [rpcUrl, manifest] = await Promise.all([readL1RpcUrl(config.secretId), readManifest(config.manifestUrl)]);
   const client = createPublicClient({ transport: redactedHttp(rpcUrl, { batch: true }) });
   const portalTokens = await readPortalTokens(client, manifest);
+  const store = new SsmEventStateStore(config.stateParameter, ssm);
   const [stats, events, l2] = await Promise.all([
     readL1Stats(client, manifest, portalTokens),
-    updateEventStats({ client, manifest, portalTokens, store: new SsmEventStateStore(config.stateParameter, ssm) }),
+    updateEventStats({ client, manifest, portalTokens, store }),
     runL2Checks({ client, manifest, portalTokens, env: process.env }),
   ]);
-  await publishMetrics({
-    stats,
-    events,
-    l2,
-    serviceVersion: config.serviceVersion,
-    defaultToken: singleAddress(manifest, 'token'),
-    tokenByLabel: new Map(
-      manifest.deployments.map(deployment => [deployment.label, portalToken(portalTokens, deployment.portal)]),
-    ),
+  await publishAndSaveEvents({ manifest, events, l2, store }, unmatched =>
+    publishMetrics({
+      stats,
+      events,
+      l2,
+      unmatched,
+      serviceVersion: config.serviceVersion,
+      defaultToken: singleAddress(manifest, 'token'),
+      tokenByLabel: new Map(
+        manifest.deployments.map(deployment => [deployment.label, portalToken(portalTokens, deployment.portal)]),
+      ),
+    }),
+  );
+}
+
+export async function publishAndSaveEvents(
+  run: { manifest: DeploymentManifest; events: L1EventStats; l2: L2Checks; store: EventStateStore },
+  publish: (unmatched: Map<string, number>) => Promise<void>,
+): Promise<void> {
+  const claims = [
+    ...run.events.deferredClaims,
+    ...run.events.claimedWithdrawals.map(claim => ({ ...claim, attempts: 0 })),
+  ];
+  const { counts, deferred } = countUnmatched(run.manifest, claims, {
+    nodes: {
+      connected: run.l2.nodes.value && new Set(run.l2.nodes.value.keys()),
+      failed: new Set(run.l2.nodes.failedLabels),
+    },
+    withdrawals: run.l2.withdrawals.value ?? new Map(),
   });
+  await publish(counts);
+  if (run.events.scanned !== 'none' || run.events.deferredClaims.length > 0) {
+    await run.store.save({ ...run.events, deferredClaims: deferClaims(deferred) });
+  }
 }
 
 interface Config {
@@ -77,6 +108,9 @@ export interface L2Checks {
   tips: CheckOutcome<L2TipAgesByLabel>;
   withdrawals: CheckOutcome<UnclaimedWithdrawalsByLabel>;
   sipaSweeps: CheckOutcome<SipaSweepStatsByLabel>;
+  fees: CheckOutcome<L2FeesByLabel>;
+  relayerPrices: CheckOutcome<RelayerPricesByLabel>;
+  migrationRefunds: CheckOutcome<MigrationRefundStats[]>;
 }
 
 async function runL2Checks(args: {
@@ -87,31 +121,101 @@ async function runL2Checks(args: {
 }): Promise<L2Checks> {
   const { client, manifest, portalTokens, env } = args;
   const nowSeconds = Math.floor(Date.now() / 1000);
+  const relayerPrices = runCheck('relayer_break_even', () => readRelayerPrices({ client, manifest }), CHECK_TIMEOUT_MS);
   const nodes = await runNodesCheck(manifest, env);
   const connected = nodes.value ?? new Map();
-  const [tips, withdrawals, sipaSweeps] = await Promise.all([
+  const migrationRefunds = runMigrationRefundCheck({ client, manifest, nodes: connected, env });
+  const [tips, withdrawals, sipaSweeps, fees] = await Promise.all([
     runCheck('l2_tips', () => readL2Tips(connected, nowSeconds), CHECK_TIMEOUT_MS),
     runCheck(
       'withdrawals',
       () => readUnclaimedWithdrawals({ client, manifest, nodes: connected, config: withdrawalConfig(env), nowSeconds }),
       CHECK_TIMEOUT_MS,
     ),
-    runCheck(
-      'sipa_sweeps',
-      () =>
-        updateSipaSweeps({
-          client,
-          manifest,
-          nodes: connected,
-          portalTokens,
-          store: new S3SipaSweepStore(sipaStateLocation(env), s3),
-          config: sipaSweepConfig(env),
-          nowSeconds,
-        }),
-      CHECK_TIMEOUT_MS,
-    ),
+    runSipaSweepCheck({ client, manifest, nodes: connected, portalTokens, env, nowSeconds }),
+    runCheck('l2_fees', () => readL2Fees({ nodes: connected, claimFpc: claimFpcFeeCap(env) }), CHECK_TIMEOUT_MS),
   ]);
-  return { nodes, tips, withdrawals, sipaSweeps };
+  return {
+    nodes,
+    tips,
+    withdrawals,
+    sipaSweeps,
+    fees,
+    relayerPrices: await relayerPrices,
+    migrationRefunds: await migrationRefunds,
+  };
+}
+
+function claimFpcFeeCap(env: NodeJS.ProcessEnv): ClaimFpcFeeCap | undefined {
+  const name = 'OXIDE_L1_OBSERVER_CLAIM_FPC_MAX_FEE_PER_L2_GAS';
+  const raw = env[name]?.trim();
+  if (!raw) {
+    return undefined;
+  }
+  if (!/^[1-9][0-9]*$/.test(raw)) {
+    throw new Error(`${name} is not a positive integer: ${raw}`);
+  }
+  return { maxFeePerGas: BigInt(raw), feePadding: claimFpcFeePadding(env) };
+}
+
+function claimFpcFeePadding(env: NodeJS.ProcessEnv): number {
+  const name = 'OXIDE_L1_OBSERVER_CLAIM_FPC_FEE_PADDING';
+  const raw = env[name]?.trim();
+  if (!raw) {
+    return 1.5;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new Error(`${name} is not a positive number: ${raw}`);
+  }
+  return value;
+}
+
+function runMigrationRefundCheck(args: {
+  client: PublicClient;
+  manifest: DeploymentManifest;
+  nodes: NodesByLabel;
+  env: NodeJS.ProcessEnv;
+}): Promise<CheckOutcome<MigrationRefundStats[]>> {
+  const { env, ...rest } = args;
+  return runCheck(
+    'migration_refunds',
+    deadline =>
+      updateMigrationRefunds({
+        ...rest,
+        store: new S3MigrationRefundStore(migrationRefundStateLocation(env), s3),
+        deadline,
+      }),
+    CHECK_TIMEOUT_MS,
+  );
+}
+
+function migrationRefundStateLocation(env: NodeJS.ProcessEnv): { bucket: string; key: string } {
+  return {
+    bucket: requiredEnv(env, 'OXIDE_L1_OBSERVER_SIPA_STATE_BUCKET'),
+    key: env.OXIDE_L1_OBSERVER_MIGRATION_REFUNDS_STATE_KEY?.trim() || 'l1-observer/migration-refunds.json',
+  };
+}
+
+function runSipaSweepCheck(args: {
+  client: PublicClient;
+  manifest: DeploymentManifest;
+  nodes: NodesByLabel;
+  portalTokens: PortalTokens;
+  env: NodeJS.ProcessEnv;
+  nowSeconds: number;
+}): Promise<CheckOutcome<SipaSweepStatsByLabel>> {
+  const { env, ...rest } = args;
+  return runCheck(
+    'sipa_sweeps',
+    () =>
+      updateSipaSweeps({
+        ...rest,
+        store: new S3SipaSweepStore(sipaStateLocation(env), s3),
+        config: sipaSweepConfig(env),
+      }),
+    CHECK_TIMEOUT_MS,
+  );
 }
 
 function sipaSweepConfig(env: NodeJS.ProcessEnv): SipaSweepCheckConfig {
@@ -157,6 +261,7 @@ export async function publishMetrics(args: {
   stats: L1Stats;
   events: L1EventStats;
   l2: L2Checks;
+  unmatched: Map<string, number>;
   serviceVersion: string;
   defaultToken: Address;
   tokenByLabel: Map<string, Address>;
@@ -166,6 +271,9 @@ export async function publishMetrics(args: {
   recordSnapshotMetrics(meter, args.stats);
   recordEventMetrics(meter, { events: args.events, stats: args.stats, defaultToken: args.defaultToken });
   recordL2Metrics(meter, args.l2, { stats: args.stats, tokenByLabel: args.tokenByLabel });
+  for (const [label, unmatched] of args.unmatched) {
+    meter.createGauge(Metrics.L1_OBSERVER_WITHDRAWAL_UNMATCHED).record(unmatched, labelAttributes(label));
+  }
   await telemetry.flush();
 }
 
@@ -175,19 +283,46 @@ function recordSnapshotMetrics(meter: Meter, stats: L1Stats): void {
   meter.createGauge(Metrics.L1_OBSERVER_SIPA_DEPLOYED).record(stats.deployedSipaCount);
   meter.createGauge(Metrics.L1_OBSERVER_ACCOUNT_DEPLOYED).record(stats.deployedAccountCount);
   meter.createGauge(Metrics.L1_OBSERVER_PORTAL_FROZEN).record(stats.frozenPortalCount);
+  if (stats.baseFeePerGas !== undefined) {
+    meter.createGauge(Metrics.L1_OBSERVER_L1_BASE_FEE).record(Number(formatGwei(stats.baseFeePerGas)));
+  }
+  if (stats.maxPriorityFeePerGas !== undefined) {
+    meter.createGauge(Metrics.L1_OBSERVER_L1_PRIORITY_FEE).record(Number(formatGwei(stats.maxPriorityFeePerGas)));
+  }
   for (const token of stats.tokens) {
-    const tokenAttributes = tokenMetricAttributes(token.symbol);
-    const record = (metric: Parameters<Meter['createGauge']>[0], amount: bigint | undefined): void => {
-      if (amount !== undefined) {
-        meter.createGauge(metric).record(formatTokenAmount(amount, token.decimals), tokenAttributes);
-      }
-    };
-    record(Metrics.L1_OBSERVER_PORTAL_ESCROW_BALANCE, token.portalBalance);
-    record(Metrics.L1_OBSERVER_DEPOSIT_SUBSIDY_BALANCE, token.depositSubsidyBalance);
-    record(Metrics.L1_OBSERVER_WITHDRAWAL_SUBSIDY_BALANCE, token.withdrawalSubsidyBalance);
-    record(Metrics.L1_OBSERVER_PROVER_SUBSIDY_BALANCE, token.proverSubsidyBalance);
-    record(Metrics.L1_OBSERVER_FPC_FUNDER_BALANCE, token.fpcFunderBalance);
-    record(Metrics.L1_OBSERVER_FPC_FUNDER_BOUNTY, token.fpcFunderBounty);
+    const attributes = tokenMetricAttributes(token.symbol);
+    recordBalances(token, (field, value) => meter.createGauge(TOKEN_BALANCE_METRICS[field]).record(value, attributes));
+  }
+  for (const token of stats.labels) {
+    const attributes = { ...tokenMetricAttributes(token.symbol), ...labelAttributes(token.label) };
+    recordBalances(token, (field, value) => meter.createGauge(LABEL_BALANCE_METRICS[field]).record(value, attributes));
+  }
+}
+
+const TOKEN_BALANCE_METRICS = {
+  portalBalance: Metrics.L1_OBSERVER_PORTAL_ESCROW_BALANCE,
+  depositSubsidyBalance: Metrics.L1_OBSERVER_DEPOSIT_SUBSIDY_BALANCE,
+  withdrawalSubsidyBalance: Metrics.L1_OBSERVER_WITHDRAWAL_SUBSIDY_BALANCE,
+  proverSubsidyBalance: Metrics.L1_OBSERVER_PROVER_SUBSIDY_BALANCE,
+  fpcFunderBalance: Metrics.L1_OBSERVER_FPC_FUNDER_BALANCE,
+  fpcFunderBounty: Metrics.L1_OBSERVER_FPC_FUNDER_BOUNTY,
+};
+
+const LABEL_BALANCE_METRICS = {
+  portalBalance: Metrics.L1_OBSERVER_LABEL_PORTAL_ESCROW_BALANCE,
+  depositSubsidyBalance: Metrics.L1_OBSERVER_LABEL_DEPOSIT_SUBSIDY_BALANCE,
+  withdrawalSubsidyBalance: Metrics.L1_OBSERVER_LABEL_WITHDRAWAL_SUBSIDY_BALANCE,
+  proverSubsidyBalance: Metrics.L1_OBSERVER_LABEL_PROVER_SUBSIDY_BALANCE,
+  fpcFunderBalance: Metrics.L1_OBSERVER_LABEL_FPC_FUNDER_BALANCE,
+  fpcFunderBounty: Metrics.L1_OBSERVER_LABEL_FPC_FUNDER_BOUNTY,
+};
+
+function recordBalances(token: L1TokenStats, record: (field: keyof L1TokenBalances, value: number) => void): void {
+  for (const field of Object.keys(TOKEN_BALANCE_METRICS) as (keyof L1TokenBalances)[]) {
+    const amount = token[field];
+    if (amount !== undefined) {
+      record(field, formatTokenAmount(amount, token.decimals));
+    }
   }
 }
 
@@ -211,6 +346,16 @@ function recordEventMetrics(meter: Meter, args: { events: L1EventStats; stats: L
   for (const [address, volumes] of Object.entries(events.tokenVolumes)) {
     recordTokenEventVolumes(meter, tokenStats(stats, address as Address), volumes);
   }
+  for (const { portal, label, token: address, amount } of events.escrowUnexplained) {
+    const escrowToken = tokenStats(stats, address);
+    meter
+      .createGauge(Metrics.L1_OBSERVER_PORTAL_ESCROW_UNEXPLAINED)
+      .record(formatTokenAmount(amount, escrowToken.decimals), {
+        ...tokenMetricAttributes(escrowToken.symbol),
+        ...labelAttributes(label),
+        [Attributes.L1_OBSERVER_PORTAL.name]: portal,
+      });
+  }
 }
 
 function recordL2Metrics(
@@ -218,7 +363,6 @@ function recordL2Metrics(
   l2: L2Checks,
   args: { stats: L1Stats; tokenByLabel: Map<string, Address> },
 ): void {
-  const { stats, tokenByLabel } = args;
   for (const [label, tips] of l2.tips.value ?? []) {
     meter.createGauge(Metrics.L1_OBSERVER_L2_PROVEN_TIP_AGE).record(tips.provenAgeSeconds, labelAttributes(label));
     meter
@@ -229,20 +373,77 @@ function recordL2Metrics(
       .record(tips.finalizedAgeSeconds, labelAttributes(label));
     meter.createGauge(Metrics.L1_OBSERVER_L2_PROVEN_TIP_BLOCK).record(tips.provenBlock, labelAttributes(label));
   }
+  recordWithdrawalMetrics(meter, l2);
+  recordUnclaimedVolume(meter, l2, args);
+  recordL2FeeMetrics(meter, l2);
+  recordRelayerPriceMetrics(meter, l2);
+  recordSipaSweepMetrics(meter, l2);
+  recordMigrationRefundMetrics(meter, l2);
+}
+
+function recordWithdrawalMetrics(meter: Meter, l2: L2Checks): void {
+  const gauges = [
+    ['unclaimed', Metrics.L1_OBSERVER_WITHDRAWAL_UNCLAIMED, Metrics.L1_OBSERVER_WITHDRAWAL_UNCLAIMED_OLDEST_AGE],
+    [
+      'claimableUnclaimed',
+      Metrics.L1_OBSERVER_WITHDRAWAL_CLAIMABLE_UNCLAIMED,
+      Metrics.L1_OBSERVER_WITHDRAWAL_CLAIMABLE_UNCLAIMED_OLDEST_AGE,
+    ],
+    ['unproven', Metrics.L1_OBSERVER_WITHDRAWAL_UNPROVEN, Metrics.L1_OBSERVER_WITHDRAWAL_UNPROVEN_OLDEST_AGE],
+  ] as const;
   for (const [label, withdrawals] of l2.withdrawals.value ?? []) {
-    meter.createGauge(Metrics.L1_OBSERVER_WITHDRAWAL_UNCLAIMED).record(withdrawals.count, labelAttributes(label));
-    const token = tokenStats(stats, requiredLabelToken(tokenByLabel, label));
+    for (const [key, count, oldestAge] of gauges) {
+      const value = withdrawals[key];
+      if (value !== undefined) {
+        meter.createGauge(count).record(value.count, labelAttributes(label));
+        meter.createGauge(oldestAge).record(value.oldestAgeSeconds, labelAttributes(label));
+      }
+    }
+  }
+}
+
+function recordUnclaimedVolume(
+  meter: Meter,
+  l2: L2Checks,
+  args: { stats: L1Stats; tokenByLabel: Map<string, Address> },
+): void {
+  for (const [label, withdrawals] of l2.withdrawals.value ?? []) {
+    const token = tokenStats(args.stats, requiredLabelToken(args.tokenByLabel, label));
     meter
       .createGauge(Metrics.L1_OBSERVER_WITHDRAWAL_UNCLAIMED_VOLUME)
-      .record(formatTokenAmount(withdrawals.volume, token.decimals), {
+      .record(formatTokenAmount(withdrawals.unclaimed.volume, token.decimals), {
         ...labelAttributes(label),
         [Attributes.L1_OBSERVER_TOKEN_SYMBOL.name]: token.symbol,
       });
-    meter
-      .createGauge(Metrics.L1_OBSERVER_WITHDRAWAL_UNCLAIMED_OLDEST_AGE)
-      .record(withdrawals.oldestAgeSeconds, labelAttributes(label));
   }
-  recordSipaSweepMetrics(meter, l2);
+}
+
+function recordL2FeeMetrics(meter: Meter, l2: L2Checks): void {
+  for (const [label, fees] of l2.fees.value ?? []) {
+    meter
+      .createGauge(Metrics.L1_OBSERVER_L2_MIN_FEE_PER_MANA)
+      .record(Number(fees.minFeePerMana), labelAttributes(label));
+    if (fees.claimFpcFeeHeadroom !== undefined) {
+      meter
+        .createGauge(Metrics.L1_OBSERVER_CLAIM_FPC_FEE_HEADROOM)
+        .record(fees.claimFpcFeeHeadroom, labelAttributes(label));
+    }
+  }
+}
+
+function recordRelayerPriceMetrics(meter: Meter, l2: L2Checks): void {
+  for (const [label, prices] of l2.relayerPrices.value ?? []) {
+    for (const price of prices) {
+      const attributes = {
+        ...labelAttributes(label),
+        ...tokenMetricAttributes(price.tokenSymbol),
+        [Attributes.L1_OBSERVER_OPERATION_KIND.name]: price.kind,
+      };
+      meter
+        .createGauge(Metrics.L1_OBSERVER_RELAYER_MIN_TIP)
+        .record(formatTokenAmount(price.value, price.tokenDecimals), attributes);
+    }
+  }
 }
 
 function recordTokenEventVolumes(
@@ -296,9 +497,30 @@ function recordSipaSweepMetrics(meter: Meter, l2: L2Checks): void {
       .record(sweeps.oldestUnsweptAgeSeconds, labelAttributes(label));
   }
   const failed = meter.createCounter(Metrics.L1_OBSERVER_CHECK_FAILED);
-  for (const outcome of [l2.nodes, l2.tips, l2.withdrawals, l2.sipaSweeps]) {
+  for (const outcome of [
+    l2.nodes,
+    l2.tips,
+    l2.withdrawals,
+    l2.sipaSweeps,
+    l2.fees,
+    l2.relayerPrices,
+    l2.migrationRefunds,
+  ]) {
     if (outcome.failed) {
       failed.add(1, { [Attributes.L1_OBSERVER_CHECK_NAME.name]: outcome.name });
+    }
+  }
+}
+
+function recordMigrationRefundMetrics(meter: Meter, l2: L2Checks): void {
+  for (const stats of l2.migrationRefunds.value ?? []) {
+    const attributes = { ...labelAttributes(stats.label), [Attributes.L1_OBSERVER_PORTAL.name]: stats.portal };
+    meter.createGauge(Metrics.L1_OBSERVER_MIGRATION_UNPROCESSED_DEPOSITS).record(stats.unprocessedDeposits, attributes);
+    for (const flow of REFUND_FLOWS) {
+      meter.createGauge(Metrics.L1_OBSERVER_MIGRATION_REFUNDED_ITEMS).record(stats.refunded[flow], {
+        ...attributes,
+        [Attributes.L1_OBSERVER_OPERATION_KIND.name]: flow,
+      });
     }
   }
 }

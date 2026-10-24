@@ -50,6 +50,8 @@ describe('readL1Stats', () => {
 
     await expect(readL1Stats(client as unknown as PublicClient, twoEntryManifest())).resolves.toEqual({
       blockNumber: 123n,
+      baseFeePerGas: 7_000_000_000n,
+      maxPriorityFeePerGas: 1_500_000_000n,
       deployedAccountCount: 3,
       deployedSipaCount: 5,
       frozenPortalCount: 1,
@@ -65,6 +67,31 @@ describe('readL1Stats', () => {
           proverSubsidyBalance: 77_000_000n,
           fpcFunderBalance: 66_000_000n,
           fpcFunderBounty: 6_600_000n,
+        },
+      ],
+      labels: [
+        {
+          label: 'v1',
+          address: TOKEN,
+          decimals: 6,
+          symbol: 'TST',
+          portalBalance: 2_000_000n,
+          withdrawalSubsidyBalance: 5_000_000n,
+          proverSubsidyBalance: 7_000_000n,
+          fpcFunderBalance: 6_000_000n,
+          fpcFunderBounty: 600_000n,
+        },
+        {
+          label: 'v2',
+          address: TOKEN,
+          decimals: 6,
+          symbol: 'TST',
+          portalBalance: 3_000_000n,
+          depositSubsidyBalance: 40_000_000n,
+          withdrawalSubsidyBalance: 50_000_000n,
+          proverSubsidyBalance: 70_000_000n,
+          fpcFunderBalance: 60_000_000n,
+          fpcFunderBounty: 6_000_000n,
         },
       ],
     });
@@ -123,6 +150,86 @@ describe('readL1Stats', () => {
         fpcFunderBalance: undefined,
         fpcFunderBounty: undefined,
       },
+    ]);
+  });
+
+  it('reports a holder that two labels share under each label and counts it once in the token total', async () => {
+    const manifest = manifestOf([entry(), entry({ portal: PORTAL_B, label: 'v2' })]);
+    const client = new FakeL1Client({
+      balances: {
+        [PORTAL]: 2_000_000n,
+        [PORTAL_B]: 3_000_000n,
+        [DEPOSIT_SUBSIDY]: 4_000_000n,
+        [WITHDRAWAL_SUBSIDY]: 5_000_000n,
+        [PROVER_SUBSIDY]: 7_000_000n,
+        [FPC_FUNDER]: 6_000_000n,
+      },
+      fpcQuotes: { [FPC_FUNDER]: [6_000_000n, 600_000n] },
+    });
+
+    const result = await readL1Stats(client as unknown as PublicClient, manifest);
+
+    const shared = {
+      address: TOKEN,
+      decimals: 6,
+      symbol: 'TST',
+      depositSubsidyBalance: 4_000_000n,
+      withdrawalSubsidyBalance: 5_000_000n,
+      proverSubsidyBalance: 7_000_000n,
+      fpcFunderBalance: 6_000_000n,
+      fpcFunderBounty: 600_000n,
+    };
+    expect(result.tokens).toEqual([{ ...shared, portalBalance: 5_000_000n }]);
+    expect(result.labels).toEqual([
+      { ...shared, label: 'v1', portalBalance: 2_000_000n },
+      { ...shared, label: 'v2', portalBalance: 3_000_000n },
+    ]);
+  });
+
+  it('reports the subsidies of each label apart, so an empty subsidy of one label shows', async () => {
+    const manifest = manifestOf([
+      entry({ label: 'v6' }),
+      entry({ portal: PORTAL_B, label: 'v6-sky', withdrawalSubsidy: WITHDRAWAL_SUBSIDY_B }),
+    ]);
+    const client = new FakeL1Client({
+      balances: { [PORTAL]: 2_000_000n, [WITHDRAWAL_SUBSIDY]: 1_029_000_000n },
+      contractTokens: { [WITHDRAWAL_SUBSIDY_B]: OTHER_TOKEN },
+      tokenSymbols: { [TOKEN]: 'DAI', [OTHER_TOKEN]: 'sUSDS' },
+    });
+
+    const result = await readL1Stats(
+      client as unknown as PublicClient,
+      manifest,
+      portalTokensOf(manifest, { [PORTAL_B]: OTHER_TOKEN }),
+    );
+
+    expect(result.tokens.map(token => [token.symbol, token.withdrawalSubsidyBalance])).toEqual([
+      ['DAI', 1_029_000_000n],
+      ['sUSDS', 0n],
+    ]);
+    expect(result.labels).toMatchObject([
+      { label: 'v6', symbol: 'DAI', portalBalance: 2_000_000n, withdrawalSubsidyBalance: 1_029_000_000n },
+      { label: 'v6-sky', symbol: 'DAI', portalBalance: undefined, withdrawalSubsidyBalance: undefined },
+      { label: 'v6-sky', symbol: 'sUSDS', portalBalance: 0n, withdrawalSubsidyBalance: 0n },
+    ]);
+  });
+
+  it('leaves out the deposit subsidy of a label only when its portal is frozen', async () => {
+    const manifest = manifestOf([
+      entry({ label: 'v5' }),
+      entry({ label: 'v6', portal: PORTAL_B, depositSubsidy: DEPOSIT_SUBSIDY_B }),
+    ]);
+    const client = new FakeL1Client({
+      balances: { [DEPOSIT_SUBSIDY]: 4_000_000n, [DEPOSIT_SUBSIDY_B]: 40_000_000n, [WITHDRAWAL_SUBSIDY]: 5_000_000n },
+      frozenPortals: [PORTAL],
+    });
+
+    const result = await readL1Stats(client as unknown as PublicClient, manifest);
+
+    expect(result.tokens).toMatchObject([{ depositSubsidyBalance: 44_000_000n }]);
+    expect(result.labels).toMatchObject([
+      { label: 'v5', depositSubsidyBalance: undefined, withdrawalSubsidyBalance: 5_000_000n },
+      { label: 'v6', depositSubsidyBalance: 40_000_000n, withdrawalSubsidyBalance: 5_000_000n },
     ]);
   });
 
@@ -248,6 +355,16 @@ describe('readL1Stats', () => {
       tokens: [{ fpcFunderBalance: 6_000_000n, fpcFunderBounty: 0n }],
     });
   });
+
+  it('omits the L1 fees when their reads fail', async () => {
+    const client = new FakeL1Client({ feeReadError: true });
+
+    const stats = await readL1Stats(client as unknown as PublicClient, singleEntryManifest());
+
+    expect(stats.baseFeePerGas).toBeUndefined();
+    expect(stats.maxPriorityFeePerGas).toBeUndefined();
+    expect(stats.portalCount).toBe(1);
+  });
 });
 
 class FakeL1Client {
@@ -257,6 +374,7 @@ class FakeL1Client {
   private readonly chainId: number;
   private readonly contractTokens: Record<Address, Address>;
   private readonly decimals: number;
+  private readonly feeReadError: boolean;
   private readonly fpcQuoteError: boolean;
   private readonly fpcQuotes: Record<Address, readonly [bigint, bigint]>;
   private readonly frozenPortals: Address[];
@@ -271,6 +389,7 @@ class FakeL1Client {
       chainId?: number;
       contractTokens?: Record<Address, Address>;
       decimals?: number;
+      feeReadError?: boolean;
       fpcQuoteError?: boolean;
       fpcQuotes?: Record<Address, readonly [bigint, bigint]>;
       frozenPortals?: Address[];
@@ -284,6 +403,7 @@ class FakeL1Client {
     this.chainId = options.chainId ?? 11155111;
     this.contractTokens = options.contractTokens ?? {};
     this.decimals = options.decimals ?? 6;
+    this.feeReadError = options.feeReadError ?? false;
     this.fpcQuoteError = options.fpcQuoteError ?? false;
     this.fpcQuotes = options.fpcQuotes ?? {};
     this.frozenPortals = options.frozenPortals ?? [];
@@ -311,6 +431,17 @@ class FakeL1Client {
 
   getBlockNumber(): Promise<bigint> {
     return Promise.resolve(123n);
+  }
+
+  getBlock(args: { blockNumber: bigint }): Promise<{ baseFeePerGas: bigint }> {
+    this.blockNumbers.push(args.blockNumber);
+    return this.feeReadError
+      ? Promise.reject(new Error('fee read failed'))
+      : Promise.resolve({ baseFeePerGas: 7_000_000_000n });
+  }
+
+  estimateMaxPriorityFeePerGas(): Promise<bigint> {
+    return this.feeReadError ? Promise.reject(new Error('fee read failed')) : Promise.resolve(1_500_000_000n);
   }
 
   getTransactionCount(args: { address: Address; blockNumber: bigint }): Promise<number> {

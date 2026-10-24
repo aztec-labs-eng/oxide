@@ -2,7 +2,8 @@
 
 # These alarms read only metrics the observer already publishes. The observer runs every 5 minutes and records each
 # gauge once per run. Balance gauges are grouped by the token that each contract uses. The token alarms are created
-# once for each configured token symbol, so each one keeps its threshold on one token.
+# once for each configured token symbol, so each one keeps its threshold on one token. The subsidy alarms take the MIN
+# over the per-label gauges, so an empty subsidy of one label fires.
 #
 # The frozen and balance alarms ignore missing data: a late run leaves a window empty, and that must not clear a
 # state that holds until someone acts. The stopped alarm reports a lasting gap.
@@ -17,6 +18,8 @@ locals {
   observer_dims_base     = "\"deployment.environment.name\", \"service.name\", \"service.version\""
   observer_dims_token    = "\"deployment.environment.name\", \"oxide.l1_observer.token_symbol\", \"service.name\""
   observer_dims_label    = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"service.name\""
+  observer_dims_balance  = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.token_symbol\", \"service.name\""
+  observer_dims_portal   = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.portal_address\", \"oxide.l1_observer.token_symbol\", \"service.name\""
   observer_dims_check    = "\"deployment.environment.name\", \"oxide.l1_observer.check_name\", \"service.name\""
   observer_alarm_actions = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
 
@@ -25,14 +28,16 @@ locals {
     escrow_balance     = "SELECT MAX(\"oxide.l1_observer.portal_escrow_balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${local.observer_where}"
     proven_tip_overdue = "SELECT MAX(\"oxide.l1_observer.l2.proven_tip_overdue\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     check_failed       = "SELECT SUM(\"oxide.l1_observer.check.failed\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_check}) ${local.observer_where}"
-    unclaimed          = "SELECT MAX(\"oxide.l1_observer.withdrawal.unclaimed\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
+    claimable          = "SELECT MAX(\"oxide.l1_observer.withdrawal.claimable_unclaimed\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     unswept            = "SELECT MAX(\"oxide.l1_observer.sipa_sweep.unswept\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
+    fee_headroom       = "SELECT MIN(\"oxide.l1_observer.claim_fpc.fee_headroom\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
+    unmatched          = "SELECT MAX(\"oxide.l1_observer.withdrawal.unmatched\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
   }
 
   observer_token_alarm_mi = {
     for symbol, where in local.observer_token_where : symbol => {
-      deposit_subsidy    = "SELECT MIN(\"oxide.l1_observer.deposit_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${where}"
-      withdrawal_subsidy = "SELECT MIN(\"oxide.l1_observer.withdrawal_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${where}"
+      deposit_subsidy    = "SELECT MIN(\"oxide.l1_observer.label.deposit_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_balance}) ${where}"
+      withdrawal_subsidy = "SELECT MIN(\"oxide.l1_observer.label.withdrawal_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_balance}) ${where}"
       fpc_funder_bounty  = "SELECT MIN(\"oxide.l1_observer.fpc_funder.bounty\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${where}"
     }
   }
@@ -42,7 +47,7 @@ resource "aws_cloudwatch_metric_alarm" "deposit_subsidy_low" {
   for_each = local.observer_token_alarm_mi
 
   alarm_name        = "oxide-l1-observer-deposit-subsidy-low-${var.deployment_env_name}${local.observer_token_suffix[each.key]}"
-  alarm_description = "The deposit subsidy holds less than ${var.deposit_subsidy_low_tokens} tokens. Relayers lose the deposit sweep subsidy when it runs out. First, fund the deposit subsidy contract."
+  alarm_description = "The deposit subsidy of a label holds less than ${var.deposit_subsidy_low_tokens} tokens. Relayers lose the deposit sweep subsidy when it runs out. Labels with all portals frozen are left out. Find the label in oxide.l1_observer.label.deposit_subsidy.balance and fund its deposit subsidy contract."
 
   comparison_operator = "LessThanThreshold"
   threshold           = var.deposit_subsidy_low_tokens
@@ -65,7 +70,7 @@ resource "aws_cloudwatch_metric_alarm" "withdrawal_subsidy_low" {
   for_each = local.observer_token_alarm_mi
 
   alarm_name        = "oxide-l1-observer-withdrawal-subsidy-low-${var.deployment_env_name}${local.observer_token_suffix[each.key]}"
-  alarm_description = "The withdrawal subsidy holds less than ${var.withdrawal_subsidy_low_tokens} tokens. Relayers lose the withdrawal and refund subsidy when it runs out. First, fund the withdrawal subsidy contract."
+  alarm_description = "The withdrawal subsidy of a label holds less than ${var.withdrawal_subsidy_low_tokens} tokens. Relayers lose the withdrawal and refund subsidy when it runs out. Find the label in oxide.l1_observer.label.withdrawal_subsidy.balance and fund its withdrawal subsidy contract."
 
   comparison_operator = "LessThanThreshold"
   threshold           = var.withdrawal_subsidy_low_tokens
@@ -247,7 +252,7 @@ resource "aws_cloudwatch_metric_alarm" "l2_proven_tip_stale" {
 
 resource "aws_cloudwatch_metric_alarm" "check_failed" {
   alarm_name        = "oxide-l1-observer-check-failed-${var.deployment_env_name}"
-  alarm_description = "At least ${var.check_failure_count} L2 checks failed within ${var.check_failure_minutes} minutes. A check fails when it does not finish or fails for a label, and one run counts once per failed check. The labels that worked still published. The observer log names the check, the label, and the error. First read the observer log, then check the Aztec node of the label."
+  alarm_description = "At least ${var.check_failure_count} observer checks failed within ${var.check_failure_minutes} minutes. A check fails when it does not finish or fails for a label, and one run counts once per failed check. The labels that worked still published. The check_name dimension names the failed check, and the observer log names the check, the label, and the error. First read the observer log. For nodes, l2_tips, or l2_fees, check the Aztec node of the label. For withdrawals or sipa_sweeps, check the Aztec node of the label and the L1 RPC. For relayer_break_even, which reads only L1, check the L1 RPC and the ETH/USD price feed of the subsidies of the label, because an answer older than 1 hour fails the label."
 
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = var.check_failure_count
@@ -268,7 +273,7 @@ resource "aws_cloudwatch_metric_alarm" "check_failed" {
 
 resource "aws_cloudwatch_metric_alarm" "withdrawals_unclaimed" {
   alarm_name        = "oxide-l1-observer-withdrawals-unclaimed-${var.deployment_env_name}"
-  alarm_description = "A deployment in this environment has a proven L2 burn whose withdrawal is not claimed on L1 after the observer's stuck threshold (OXIDE_L1_OBSERVER_WITHDRAWAL_STUCK_AFTER_SECONDS, 2 hours by default), for 15 minutes. A user's funds are burned on L2 and not paid on L1. On a frozen portal, only burns at or before the freeze checkpoint count, because the portal still pays them. First check the relayers that serve the label: the observer dashboard shows the count, the volume and the oldest age per label. Then check the withdrawal subsidy balance and the L1 gas price, and finalize the withdrawal by hand with the ops script if no relayer picks it up."
+  alarm_description = "For 15 minutes, a proven L2 burn of a deployment is not claimed on L1 for longer than OXIDE_L1_OBSERVER_WITHDRAWAL_STUCK_AFTER_SECONDS (2 hours by default) after the first L1 proof of its checkpoint. The user's funds are burned on L2 and not paid on L1. On a frozen portal, only burns up to the freeze checkpoint count. Check the relayers of the label (the dashboard shows the count, the volume and the oldest age per label), the withdrawal subsidy balance and the L1 gas price. First check oxide.relayer.l1_operation.count with outcome deferred and defer_reason gas_price_above_max: then the fee cap of the relayer stops it. Then compare the tip of the withdrawal with oxide.l1_observer.relayer.min_tip of the label and the withdrawal kind: a lower tip does not pay the L1 gas. If no relayer picks it up, finalize the withdrawal by hand with the ops script."
 
   comparison_operator = "GreaterThanThreshold"
   threshold           = 0
@@ -277,8 +282,8 @@ resource "aws_cloudwatch_metric_alarm" "withdrawals_unclaimed" {
   treat_missing_data  = "ignore"
 
   metric_query {
-    id          = "unclaimed"
-    expression  = local.observer_alarm_mi.unclaimed
+    id          = "claimable"
+    expression  = local.observer_alarm_mi.claimable
     period      = 300
     return_data = true
   }
@@ -310,4 +315,65 @@ resource "aws_cloudwatch_metric_alarm" "sipa_sweeps_unswept" {
   alarm_actions = local.observer_alarm_actions
   ok_actions    = local.observer_alarm_actions
   tags          = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "claim_fpc_fee_headroom" {
+  alarm_name        = "oxide-l1-observer-claim-fpc-fee-headroom-${var.deployment_env_name}"
+  alarm_description = "Sponsored zk.money transactions will fail soon: the padded L2 or DA fee is at least 90% of the ClaimFPC cap. Tell zk.money by hand to change the cap."
+
+  comparison_operator = "LessThanOrEqualToThreshold"
+  threshold           = 1 / 0.9
+  evaluation_periods  = 1
+  treat_missing_data  = "ignore"
+
+  metric_query {
+    id          = "headroom"
+    expression  = local.observer_alarm_mi.fee_headroom
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "escrow_unexplained" {
+  alarm_name        = "oxide-l1-observer-escrow-unexplained-${var.deployment_env_name}"
+  alarm_description = "Funds left the portal outside a known operation. Treat this as a possible exploit: check the portal's L1 transactions in the window. A real drain also fires the escrow-drop alarm."
+
+  comparison_operator = "LessThanThreshold"
+  threshold           = 0
+  evaluation_periods  = 1
+  treat_missing_data  = "ignore"
+
+  metric_query {
+    id          = "unexplained"
+    expression  = "SELECT MIN(\"oxide.l1_observer.portal.escrow_unexplained\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_portal}) ${local.observer_where}"
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "withdrawal_unmatched" {
+  alarm_name        = "oxide-l1-observer-withdrawal-unmatched-${var.deployment_env_name}"
+  alarm_description = "An L1 withdrawal matches no L2 burn in the lookback, usually a late claim. Look for its burn on L2. If none exists, treat it as a possible exploit."
+
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  evaluation_periods  = 1
+  treat_missing_data  = "ignore"
+
+  metric_query {
+    id          = "unmatched"
+    expression  = local.observer_alarm_mi.unmatched
+    period      = 300
+    return_data = true
+  }
+
+  tags = var.tags
 }

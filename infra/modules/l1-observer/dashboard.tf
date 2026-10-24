@@ -5,6 +5,10 @@ locals {
   l1_observer_balance_dimensions = "\"deployment.environment.name\", \"oxide.l1_observer.token_symbol\", \"service.name\""
   l1_observer_label_dimensions   = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"service.name\""
   l1_observer_label_token_dims   = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.token_symbol\", \"service.name\""
+  l1_observer_escrow_dimensions  = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.portal_address\", \"oxide.l1_observer.token_symbol\", \"service.name\""
+  l1_observer_kind_dimensions    = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.operation_kind\", \"oxide.l1_observer.token_symbol\", \"service.name\""
+  l1_observer_portal_dimensions  = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.portal_address\", \"service.name\""
+  l1_observer_flow_dimensions    = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.operation_kind\", \"oxide.l1_observer.portal_address\", \"service.name\""
   l1_observer_filter             = "\"service.name\"=\"oxide-l1-observer\" \"deployment.environment.name\"=\"${var.deployment_env_name}\""
 
   l1_observer_search = {
@@ -34,11 +38,23 @@ locals {
     unclaimed          = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.withdrawal.unclaimed\" ${local.l1_observer_filter}', 'Maximum', 300)"
     unclaimed_volume   = "SEARCH('{Oxide,${local.l1_observer_label_token_dims}} MetricName=\"oxide.l1_observer.withdrawal.unclaimed_volume\" ${local.l1_observer_filter}', 'Maximum', 300)"
     unclaimed_oldest   = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.withdrawal.unclaimed_oldest_age\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    claimable          = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.withdrawal.claimable_unclaimed\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    claimable_oldest   = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.withdrawal.claimable_unclaimed_oldest_age\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    unproven           = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.withdrawal.unproven\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    unproven_oldest    = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.withdrawal.unproven_oldest_age\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    unmatched          = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.withdrawal.unmatched\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    escrow_unexplained = "SEARCH('{Oxide,${local.l1_observer_escrow_dimensions}} MetricName=\"oxide.l1_observer.portal.escrow_unexplained\" ${local.l1_observer_filter}', 'Minimum', 300)"
     sweeps_open        = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.open\" ${local.l1_observer_filter}', 'Maximum', 300)"
     sweeps_unswept     = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.unswept\" ${local.l1_observer_filter}', 'Maximum', 300)"
     sweeps_dust        = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.dust\" ${local.l1_observer_filter}', 'Maximum', 300)"
     sweeps_stranded    = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.stranded\" ${local.l1_observer_filter}', 'Maximum', 300)"
     sweeps_oldest      = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.sipa_sweep.unswept_oldest_age\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    l1_base_fee        = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.l1.base_fee_gwei\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    l1_priority_fee    = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.l1.priority_fee_gwei\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    relayer_min_tip    = "SEARCH('{Oxide,${local.l1_observer_kind_dimensions}} MetricName=\"oxide.l1_observer.relayer.min_tip\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    fee_headroom       = "SEARCH('{Oxide,${local.l1_observer_label_dimensions}} MetricName=\"oxide.l1_observer.claim_fpc.fee_headroom\" ${local.l1_observer_filter}', 'Minimum', 300)"
+    unprocessed        = "SEARCH('{Oxide,${local.l1_observer_portal_dimensions}} MetricName=\"oxide.l1_observer.migration.unprocessed_deposits\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    refunded_items     = "SEARCH('{Oxide,${local.l1_observer_flow_dimensions}} MetricName=\"oxide.l1_observer.migration.refunded_items\" ${local.l1_observer_filter}', 'Maximum', 300)"
   }
 }
 
@@ -61,7 +77,7 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
             "**Protocol funding** shows current deposit-subsidy, withdrawal-subsidy, prover-subsidy, and FPC-funder token balances. Each subsidy contract pays from its own balance. The FPC bounty is the amount currently offered to a caller that funds fee juice.",
             "**Observed activity** contains cumulative finalized L1 events since this observer initialized its cursor. It excludes events from before that point.",
             "**L2 tips** show, per manifest label, the age of the proven and finalized L2 tips of its rollup, from their block timestamps. **Overdue** is the part of the proven tip age beyond the proof submission window of the rollup, and it is zero while the rollup proves on time. A user can claim a withdrawal on L1 only after the rollup proves its burn block.",
-            "**Unclaimed withdrawals** are proven L2 burns of a label whose withdrawal id is not spent on its portal after the observer's stuck threshold (2 hours by default). The observer scans the last 20,000 L2 blocks below the proven tip. On a frozen portal it scans only up to the freeze checkpoint.",
+            "**Unclaimed withdrawals** are proven L2 burns of a label whose withdrawal id is not spent on its portal after the observer's stuck threshold (2 hours by default). The observer scans the last 20,000 L2 blocks below the proven tip, and up to the checkpointed tip. On a frozen portal it scans only up to the freeze checkpoint. **Claimable** counts the same burns from the L1 proof of their checkpoint. **Unproven** counts burns above the proven tip.",
             "**Unswept SIPAs** are SIPAs of a label with a sweep broadcast on L2 that still hold a balance. **Open** counts every such SIPA; **unswept** counts those older than the observer's stuck threshold (1 hour by default) from the broadcast. **Dust** counts SIPAs whose balance is at or below their deposit fee; no sweep can execute for them, so they never count as unswept. A sweep broadcast before funding counts only once the SIPA holds a balance. The observer learns a sweep only while the node still holds the broadcast tx, so a broadcast that finalizes during an observer outage is not counted.",
           ])
         }
@@ -80,8 +96,9 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
           sparkline = true
           metrics = [
             [{ expression = local.l1_observer_search.portal_total, id = "total", label = "All portals ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
+            [{ expression = local.l1_observer_search.escrow_unexplained, id = "escrow_unexplained", label = "Unexplained escrow change ($${PROP('Dim.oxide.l1_observer.deployment_label')}, $${PROP('Dim.oxide.l1_observer.portal_address')}, $${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
           ]
-          yAxis = { left = { min = 0, showUnits = false } }
+          yAxis = { left = { showUnits = false } }
         }
       },
       {
@@ -275,6 +292,11 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
             [{ expression = local.l1_observer_search.unclaimed, id = "unclaimed", label = "Unclaimed ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
             [{ expression = local.l1_observer_search.unclaimed_volume, id = "unclaimed_volume", label = "Unclaimed volume ($${PROP('Dim.oxide.l1_observer.deployment_label')}, $${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
             [{ expression = local.l1_observer_search.unclaimed_oldest, id = "unclaimed_oldest", label = "Oldest unclaimed, s ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
+            [{ expression = local.l1_observer_search.claimable, id = "claimable", label = "Claimable unclaimed ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
+            [{ expression = local.l1_observer_search.claimable_oldest, id = "claimable_oldest", label = "Oldest claimable, s since proof ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
+            [{ expression = local.l1_observer_search.unproven, id = "unproven", label = "Unproven ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
+            [{ expression = local.l1_observer_search.unproven_oldest, id = "unproven_oldest", label = "Oldest unproven, s ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
+            [{ expression = local.l1_observer_search.unmatched, id = "unmatched", label = "Paid with no L2 burn ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
           ]
           yAxis = { left = { min = 0, showUnits = false } }
         }
@@ -297,6 +319,62 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
             [{ expression = local.l1_observer_search.sweeps_dust, id = "sweeps_dust", label = "Dust ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
             [{ expression = local.l1_observer_search.sweeps_stranded, id = "sweeps_stranded", label = "Stranded ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
             [{ expression = local.l1_observer_search.sweeps_oldest, id = "sweeps_oldest", label = "Oldest unswept, s ($${PROP('Dim.oxide.l1_observer.deployment_label')})" }],
+          ]
+          yAxis = { left = { min = 0, showUnits = false } }
+        }
+      },
+      {
+        type   = "metric"
+        x      = 12
+        y      = 37
+        width  = 12
+        height = 6
+        properties = {
+          title  = "Network fees"
+          region = var.region
+          period = 300
+          view   = "timeSeries"
+          metrics = [
+            [{ expression = local.l1_observer_search.l1_base_fee, id = "l1_base_fee_raw", visible = false }],
+            [{ expression = "MAX(l1_base_fee_raw)", id = "l1_base_fee", label = "L1 base fee, gwei" }],
+            [{ expression = local.l1_observer_search.l1_priority_fee, id = "l1_priority_fee_raw", visible = false }],
+            [{ expression = "MAX(l1_priority_fee_raw)", id = "l1_priority_fee", label = "L1 priority fee, gwei" }],
+            [{ expression = local.l1_observer_search.fee_headroom, id = "fee_headroom", label = "ClaimFPC fee headroom ($${PROP('Dim.oxide.l1_observer.deployment_label')})", yAxis = "right" }],
+          ]
+          yAxis = { left = { min = 0, showUnits = false }, right = { min = 0, showUnits = false } }
+        }
+      },
+      {
+        type   = "metric"
+        x      = 0
+        y      = 43
+        width  = 12
+        height = 6
+        properties = {
+          title  = "Relayer minimum tips"
+          region = var.region
+          period = 300
+          view   = "timeSeries"
+          metrics = [
+            [{ expression = local.l1_observer_search.relayer_min_tip, id = "relayer_min_tip", label = "Minimum tip ($${PROP('Dim.oxide.l1_observer.deployment_label')} $${PROP('Dim.oxide.l1_observer.token_symbol')} $${PROP('Dim.oxide.l1_observer.operation_kind')}), tokens" }],
+          ]
+          yAxis = { left = { min = 0, showUnits = false } }
+        }
+      },
+      {
+        type   = "metric"
+        x      = 12
+        y      = 43
+        width  = 12
+        height = 6
+        properties = {
+          title  = "Migration refunds"
+          region = var.region
+          period = 300
+          view   = "timeSeries"
+          metrics = [
+            [{ expression = local.l1_observer_search.unprocessed, id = "unprocessed", label = "Unprocessed deposits ($${PROP('Dim.oxide.l1_observer.deployment_label')} $${PROP('Dim.oxide.l1_observer.portal_address')})" }],
+            [{ expression = local.l1_observer_search.refunded_items, id = "refunded_items", label = "Refunded items ($${PROP('Dim.oxide.l1_observer.deployment_label')} $${PROP('Dim.oxide.l1_observer.portal_address')} $${PROP('Dim.oxide.l1_observer.operation_kind')})" }],
           ]
           yAxis = { left = { min = 0, showUnits = false } }
         }

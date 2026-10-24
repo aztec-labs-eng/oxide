@@ -23,11 +23,21 @@ export type ObserverNode = Pick<
   | 'getPublicLogsByTags'
   | 'getTxByHash'
   | 'getCheckpoint'
+  | 'getCurrentMinFees'
+  | 'getPredictedMinFees'
 >;
 
 export type NodesByLabel = Map<string, ObserverNode>;
 
-export type BlockTag = 'proposed' | 'proven' | 'finalized';
+export function labelsByNode(nodes: NodesByLabel): Array<{ node: ObserverNode; labels: string[] }> {
+  const grouped = new Map<ObserverNode, string[]>();
+  for (const [label, node] of nodes) {
+    grouped.set(node, [...(grouped.get(node) ?? []), label]);
+  }
+  return [...grouped].map(([node, labels]) => ({ node, labels }));
+}
+
+export type BlockTag = 'proposed' | 'checkpointed' | 'proven' | 'finalized';
 
 export async function readBlock(
   node: ObserverNode,

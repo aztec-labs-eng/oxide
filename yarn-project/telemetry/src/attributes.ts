@@ -156,19 +156,44 @@ export const L1_OBSERVER_TOKEN_SYMBOL = defineAttribute({
 
 export const L1_OBSERVER_DEPLOYMENT_LABEL = defineAttribute({
   name: 'oxide.l1_observer.deployment_label',
-  description: 'Label of the deployment-env manifest entry an observed L2 value belongs to.',
+  description: 'Label of the deployment-env manifest entry an observed value belongs to.',
   valueType: 'string',
   validate: value => typeof value === 'string' && /^[A-Za-z0-9._-]{1,32}$/.test(value),
   cardinalityLimit: 100,
   privacy: 'The label names a public manifest entry; it contains no user data.',
 });
 
+export const L1_OBSERVER_PORTAL = defineAttribute({
+  name: 'oxide.l1_observer.portal_address',
+  description: 'Address of the observed portal that a value belongs to.',
+  valueType: 'string',
+  validate: value => typeof value === 'string' && /^0x[0-9a-fA-F]{40}$/.test(value),
+  cardinalityLimit: 100,
+  privacy: 'The value is a public contract address from the manifest; it contains no user data.',
+});
+
 export const L1_OBSERVER_CHECK_NAME = defineAttribute({
   name: 'oxide.l1_observer.check_name',
-  description: 'The L2 check of the L1 observer that a failure belongs to.',
+  description: 'The check of the L1 observer that a failure belongs to.',
   valueType: 'string',
-  allowedValues: ['nodes', 'l2_tips', 'withdrawals', 'sipa_sweeps'] as const,
+  allowedValues: [
+    'nodes',
+    'l2_tips',
+    'withdrawals',
+    'sipa_sweeps',
+    'l2_fees',
+    'relayer_break_even',
+    'migration_refunds',
+  ] as const,
   privacy: 'A fixed enum of check names; it contains no user data.',
+});
+
+export const L1_OBSERVER_OPERATION_KIND = defineAttribute({
+  name: 'oxide.l1_observer.operation_kind',
+  description: 'The withdrawal or refund flow that a value belongs to.',
+  valueType: 'string',
+  allowedValues: ['withdrawal', 'frozen_notes_refund', 'frozen_deposit_refund', 'unprocessed_deposit_refund'] as const,
+  privacy: 'A fixed enum of operation kinds; it contains no user data.',
 });
 
 export const ATTRIBUTE_DEFINITIONS = [
@@ -187,5 +212,7 @@ export const ATTRIBUTE_DEFINITIONS = [
   RESOLVER_SIPA_STATE,
   L1_OBSERVER_TOKEN_SYMBOL,
   L1_OBSERVER_DEPLOYMENT_LABEL,
+  L1_OBSERVER_PORTAL,
   L1_OBSERVER_CHECK_NAME,
+  L1_OBSERVER_OPERATION_KIND,
 ] as const;

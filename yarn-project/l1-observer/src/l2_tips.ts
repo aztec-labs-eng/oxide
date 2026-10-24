@@ -1,4 +1,4 @@
-import { type NodesByLabel, type ObserverNode, readBlock } from './aztec_node.js';
+import { type NodesByLabel, type ObserverNode, labelsByNode, readBlock } from './aztec_node.js';
 import { type CheckResult, settleLabels } from './checks.js';
 
 export interface L2TipAges {
@@ -11,12 +11,8 @@ export interface L2TipAges {
 export type L2TipAgesByLabel = Map<string, L2TipAges>;
 
 export function readL2Tips(nodes: NodesByLabel, nowSeconds: number): Promise<CheckResult<L2TipAgesByLabel>> {
-  const labelsByNode = new Map<ObserverNode, string[]>();
-  for (const [label, node] of nodes) {
-    labelsByNode.set(node, [...(labelsByNode.get(node) ?? []), label]);
-  }
   return settleLabels(
-    [...labelsByNode].map(([node, labels]) => ({ labels, run: () => readNodeTips(node, nowSeconds) })),
+    labelsByNode(nodes).map(({ node, labels }) => ({ labels, run: () => readNodeTips(node, nowSeconds) })),
   );
 }
 
