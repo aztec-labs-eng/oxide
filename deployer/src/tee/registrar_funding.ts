@@ -21,10 +21,12 @@ const defaultFunding: RegistrarFunding = {
 };
 
 // Chains whose fleets are funded with real assets, by L1 chain ID. sky-staging's flt-sky-v2 registrar, funded by hand,
-// spent 0.0176 ETH on its first registration, which also verified the certificate chain, and 4.2 fee juice.
+// spent 0.0176 ETH on its first registration, which also verified the certificate chain, and 4.2 fee juice. Only a
+// provision tops the key up, so the target pays for about five registrations. The minimum is also the low-balance
+// alarm threshold. It leaves enough for a full rollout of a two-host fleet.
 const fundingByChain: Record<number, RegistrarFunding> = {
   1: {
-    l1: { minimumWei: ether('0.01'), targetWei: ether('0.02') },
+    l1: { minimumWei: ether('0.05'), targetWei: ether('0.1') },
     l2: { minimum: ether('5'), amount: ether('10') },
   },
 };
