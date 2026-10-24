@@ -117,6 +117,7 @@ export const RESOLVER_OUTCOME = defineAttribute({
     'limiter_unavailable',
     'watcher_unavailable',
     'unknown_name',
+    'undepositable_portal',
     'nonce_exhausted',
     'proof_error',
     'store_error',

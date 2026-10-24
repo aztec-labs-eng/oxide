@@ -61,6 +61,8 @@ The resolver answers only the Ethereum address record. `addr(node)` and `addr(no
 
 The resolver doesn't hold state: it holds the `NameRegistry` address as an immutable to go from `nameHash -> user`, and reads the current `AccountMetadataRegistry` pointer from the `NameRegistry` at call time to go from `user -> record` and `user -> resolver operator entry`.
 
+The gateway refuses a name when the operator entry's portal is frozen, its rollup is not canonical, or its rollup version differs from the user record. An account that did not migrate to the new rollup does not resolve.
+
 ## RegistrationController
 
 The registration controller is where all the registration policy lives, and it's the contract we expect to change most often. Today it does the registration SIPA dance, but in the future we might have different requirements for registration.

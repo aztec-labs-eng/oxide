@@ -43,6 +43,10 @@ rather than admitted unchecked. Gateway instances also refuse to resolve unless 
 heartbeat from the last ten poll intervals. The watcher writes that heartbeat once an L1 scan completes. Watcher-mode
 `/health` enforces the same condition.
 
+The gateway refuses a name with 409 (outcome `undepositable_portal`) when the operator entry's portal is frozen, its
+rollup is not canonical, or its rollup version differs from the user record. This stops payers from funding a SIPA on an
+old rollup.
+
 Which address the limiter buckets by depends on `OXIDE_RESOLVER_PROXY_KIND`, and every value is load-bearing: pick the
 wrong hop and a client either forges its own bucket per request or every client collapses into a single bucket keyed by
 the proxy's address. The prod gateway sits behind CloudFront in front of API Gateway (`cloudfront`), reading
