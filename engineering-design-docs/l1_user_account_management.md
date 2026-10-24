@@ -61,7 +61,7 @@ The resolver answers only the Ethereum address record. `addr(node)` and `addr(no
 
 The resolver doesn't hold state: it holds the `NameRegistry` address as an immutable to go from `nameHash -> user`, and reads the current `AccountMetadataRegistry` pointer from the `NameRegistry` at call time to go from `user -> record` and `user -> resolver operator entry`.
 
-The gateway does not resolve a name to a SIPA that cannot deposit. It refuses the name when the operator entry's portal is frozen, when the portal's rollup is not canonical, or when the user record names a different rollup version than the portal. An account that did not migrate from an old rollup therefore does not resolve until it updates its metadata.
+The gateway refuses a name when the operator entry's portal is frozen, its rollup is not canonical, or its rollup version differs from the user record. An account that did not migrate to the new rollup does not resolve.
 
 ## RegistrationController
 

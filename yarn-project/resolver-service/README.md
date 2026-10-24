@@ -43,10 +43,9 @@ rather than admitted unchecked. Gateway instances also refuse to resolve unless 
 heartbeat from the last ten poll intervals. The watcher writes that heartbeat once an L1 scan completes. Watcher-mode
 `/health` enforces the same condition.
 
-The gateway also refuses (409, outcome `undepositable_portal`) a name whose SIPA could not deposit: the operator entry's
-portal is frozen, its rollup is no longer canonical in the Aztec Registry, or the user record names a different rollup
-version than the portal serves. After a migration to a new rollup, this refuses every account that did not migrate, so
-no payer funds a SIPA on the old rollup. The check runs before the nonce allocation.
+The gateway refuses a name with 409 (outcome `undepositable_portal`) when the operator entry's portal is frozen, its
+rollup is not canonical, or its rollup version differs from the user record. This stops payers from funding a SIPA on an
+old rollup.
 
 Which address the limiter buckets by depends on `OXIDE_RESOLVER_PROXY_KIND`, and every value is load-bearing: pick the
 wrong hop and a client either forges its own bucket per request or every client collapses into a single bucket keyed by
