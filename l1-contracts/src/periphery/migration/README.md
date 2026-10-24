@@ -136,14 +136,36 @@ Calibrate again when the gas of a portal operation, of the `OperationExecutor` o
 
 ## Wallet integration
 
-A wallet migrates funds from an old portal to the new portal through `MigrationExecutor`. The relayer gets its payment from `MigrationSubsidy`. This sequence is the example of a subsidy that pays in DAI for an sUSDS migration. The executor accepts a tip only when the migrated asset is the payout token of the subsidy, so for sUSDS the wallet gives no tip. For a DAI migration with a subsidy that pays in DAI, the wallet can also give a tip in step 3, with the `OperationExecutor` of the channel as the tip recipient.
+A named account first updates its name record, and then migrates its funds. The record update goes first. Before the name notification of the destination, the ClaimFPC gives the account only one sponsored transaction. The record update uses it, and its notification opens the registered rail that pays for the refund broadcasts. An account that has no funds does only the record update.
+
+### Record update
+
+The account writes its own record with one ERC-4337 user operation that its passkey signs. The operation has zero fees and no paymaster, so it costs the account nothing and pays the relayer nothing.
+
+1. Build the update. Call `buildRecordUpdate(publicClient, { owner, metadataRegistry, namePortal, namePortalRecipient, rollupVersion, record, passkey })` from `@oxide/oxide-client/record_update.js`. `namePortalRecipient` is the ClaimFPC of the destination. `passkey` is the public key of the passkey that signs. For a registry of another schema, also give `write`. The builder checks the registry, the rollup version, the recipients and the passkey. It returns `userOpHash`.
+2. Sign `userOpHash` with the passkey. The result is a WebAuthn assertion.
+3. Build the operation. Call `buildRecordUpdateOperation(publicClient, update, assertion, { target, payoutToken })`. `target` is `CANONICAL_ENTRY_POINT_V08` until a record subsidy exists. `payoutToken` is DAI. The function simulates the operation and throws when it would fail.
+4. Broadcast the operation with the sponsored transaction, with the immediate condition.
+5. Poll for the result. Call `readRecordUpdateResult(publicClient, update, { fromBlock })` until it returns `succeeded` with `recordHeld`. Stop on `failed`.
+
+Rules:
+
+- No check on chain makes sure that the record did not change after the build. A pending update can overwrite a newer record. Thus send one record update for each account at a time, and serialize every user operation of the account on nonce key 0, passkey rotations included.
+- `failed` means that the account call failed. The nonce is used anyway. The L2 sponsorship is spent when the broadcast lands, even if the L1 operation never runs. To recover, a named operator pays for `NamePortal.notify` for the account on L1, which gives the account its sponsorship back. Then:
+  - After `not-run` with `nonceUsed` false, broadcast the same operation again.
+  - After `failed`, or `not-run` with `nonceUsed` true, build and sign the update again, which uses the new nonce.
+- The relayer gets no payout for a record update. Only a relayer that runs with `--allow-unprofitable` submits it.
+
+### Funds
+
+A wallet migrates funds from an old portal to the new portal through `MigrationExecutor`. Every refund goes through it, the first refund too. The relayer gets its payment from `MigrationSubsidy`. This sequence is the example of a subsidy that pays in DAI for an sUSDS migration. The executor accepts a tip only when the migrated asset is the payout token of the subsidy, so for sUSDS the wallet gives no tip. For a DAI migration with a subsidy that pays in DAI, the wallet can also give a tip in step 3, with the `OperationExecutor` of the channel as the tip recipient.
 
 1. Find the feature. Call `findMigrationFeature(entry.features, oldPortal)` from `@oxide/l1-contracts/migration.js` with the deployment entry of the new portal. It returns the `executor`, the `subsidy`, the `payoutToken` and the `destinationBridge`. When it returns `undefined`, the deployment cannot migrate funds from this portal.
 2. Check the status. Call `readMigrationSubsidyTerms(publicClient, feature.subsidy)` one time, because the terms never change, then `readMigrationSubsidyState(publicClient, terms)` before each check, which is one `multicall`, and `canMigrate(migrationSubsidyStatus(terms, state), { flow, migratedAmount, gasPriceWei, baseFeeWei, nowSeconds })`. `readMigrationSubsidyStatus` does both reads in one call. When `ok` is false, show the `reasons`. The subsidy pays only when the old portal is frozen, the migrated amount is at least `minMigratedAmount`, and the price feed is fresh. `estimateMigrationSubsidy` gives an upper bound of the payout, because the subsidy meters the real transaction.
 3. Build the executor call. Call `buildMigrationExecutorCall({ executor: feature.executor, recipientCommitment })` from `@oxide/oxide-lib/migration_executor.js`. Give no tip and no tip recipient: the asset is sUSDS and the subsidy pays DAI, so the executor rejects a tip. When the asset is the payout token, for example DAI with a DAI subsidy, the wallet can add `relayerTip` and `tipRecipient`; the executor then pays the tip to the recipient and deposits the remainder.
 4. Build the refund. Give the executor call to the refund builder of the v5 bundle (`buildRefundFrozenNotesCalldata`, `buildRefundFrozenDepositCalldata` or `buildRefundUnprocessedDepositCalldata`). It returns the calldata for the old portal.
 5. Build the operation. Call `buildMigrationOperation({ subsidy: feature.subsidy, payoutToken: feature.payoutToken, calldata })` from `@oxide/oxide-client/migration_operation.js`. The operation targets the subsidy, not the old portal. A call straight to the old portal also migrates, but the relayer then gets no subsidy.
-6. Broadcast the operation through the sponsored path, with the immediate condition.
+6. Broadcast the operation on the registered rail of the ClaimFPC, with the immediate condition.
 7. Poll for completion. Call `findMigrationExecution(publicClient, feature.executor, recipientCommitment, fromBlock)` until it returns the transaction. It gives the flow, the migrated amount and the tip.
 
 Note: Use the migration executor for refunds only: frozen notes, a frozen deposit or an unprocessed deposit. Never name it in a withdrawal. A withdrawal commits to its executor and its payload at its initiation on L2, and nothing can change them after that. The migration executor only deposits into the new portal, and it reverts the withdrawal when that deposit fails. Thus a withdrawal that names it can complete only when the new portal accepts the deposit at that moment: a used rate limit delays it, a smaller per-transaction cap or a pause blocks it until the owner changes the new portal, and a freeze of the new portal blocks it for ever, because the notes are already spent on L2 and no refund can recover them. A refund has no such risk: when the deposit fails, the refund reverts, the nullifier stays unspent, and the user proves the refund again with another executor or payload. For a withdrawal, name an escrow or a SIPA as the recipient. The transfer to it cannot fail, and the deposit into the new portal is a separate step that the user can repeat or redirect.

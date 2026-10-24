@@ -8,33 +8,33 @@ This directory holds the harness that the e2e suites use. It has one topology ro
 
 A suite selects a mode first:
 
-| Mode | Use it for |
-|---|---|
-| `automine` (default) | Contract and portal behavior. One L2 block for each tx, and synthetic proofs. |
-| `pipelined` | Relayer timing. The production sequencer runs on real slots, and nothing proves. |
-| `prover` | Real epoch proofs and prover claims. The first portal starts the prover node. |
+| Mode                 | Use it for                                                                       |
+| -------------------- | -------------------------------------------------------------------------------- |
+| `automine` (default) | Contract and portal behavior. One L2 block for each tx, and synthetic proofs.    |
+| `pipelined`          | Relayer timing. The production sequencer runs on real slots, and nothing proves. |
+| `prover`             | Real epoch proofs and prover claims. The first portal starts the prover node.    |
 
 ## Domain fixtures
 
 A domain fixture takes a `RollupSetup` and gives handles. It does not extend `RollupSetup`, so one test can use a portal, a frozen portal and a relayer together. A fixture that starts a process or a server has a `stop()` or `teardown()` method.
 
-| Folder | Modules |
-|---|---|
-| `rollup/` | `rollup_setup.ts` (the root), `passkey_accounts.ts` (genesis-funded passkey accounts) |
-| `portal/` | `portal.ts` (portal operations and balances), `portal_factory.ts` (portal deployment), `frozen_portal.ts` (a frozen portal with one item of each refund kind), `prover_claims.ts`, `refund_gas.ts`, `proof_validation.ts` |
-| `l1/` | `l1.ts` (L1 keys, deploys and waits), `chain.ts` (anvil with no rollup), `smart_account.ts` (passkey accounts and UserOp signatures), `gas.ts` (the L1 gas knobs: the next base fee, a base fee held on each block, and the ETH/USD price), `relayer_transaction.ts` (reads a relayer transaction), `price_feed_stub.ts`, `entry_point.ts` |
-| `tee/` | `gen_test_attestation.ts` (test Nitro certificate chains and attestations, also a CLI), `deploy_test_cert_manager.ts`, `register_tee_signer.ts` |
-| `resolver/` | `name_resolution.ts` (the resolver stack and its operator) |
-| `deposit/` | `deposit_l1.ts` (a portal with its deposit path, and SIPA helpers) |
-| `migration/` | `metadata_migration.ts` (two rollups on one anvil for the metadata migration suites) |
-| `inter_rollup/` | The destination side of the inter-rollup migration tests (`inter_rollup.migration.ts`): `source_process.ts` (a source runner from its pinned artifact, or the current code's runner staged from the checkout for the current-code source), `cutover.ts` (the shared Registry switch and the portal reads), `destinations.ts` (the destination portal for each underlying), `migration_step.ts` (named steps for failures) |
-| `../migration_runner/` | The current code's source runner, which the current-code source and the migration tests of every later release run as a source |
-| `bench/` | `instrumented_node_client.ts` (node RPC counters for the benchmark) |
-| root | `relayer_harness.ts`, `aztec_node_rpc.ts`, `deposit_periphery.ts` (the relayer harness), `withdrawal_relayer.ts` (a production relayer that finalizes the withdrawals of one portal), `gas_ladder.ts` (the gas ladder), `l1_fee_env.ts` (the jest setup file), `fixtures/` |
+| Folder                 | Modules                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rollup/`              | `rollup_setup.ts` (the root), `passkey_accounts.ts` (genesis-funded passkey accounts)                                                                                                                                                                                                                                                                                                                                     |
+| `portal/`              | `portal.ts` (portal operations and balances), `portal_factory.ts` (portal deployment), `frozen_portal.ts` (a frozen portal with one item of each refund kind), `prover_claims.ts`, `refund_gas.ts`, `proof_validation.ts`                                                                                                                                                                                                 |
+| `l1/`                  | `l1.ts` (L1 keys, deploys and waits), `chain.ts` (anvil with no rollup), `smart_account.ts` (passkey accounts and UserOp signatures), `gas.ts` (the L1 gas knobs: the next base fee, a base fee held on each block, and the ETH/USD price), `relayer_transaction.ts` (reads a relayer transaction), `price_feed_stub.ts`, `entry_point.ts`                                                                                |
+| `tee/`                 | `gen_test_attestation.ts` (test Nitro certificate chains and attestations, also a CLI), `deploy_test_cert_manager.ts`, `register_tee_signer.ts`                                                                                                                                                                                                                                                                           |
+| `resolver/`            | `name_resolution.ts` (the resolver stack and its operator)                                                                                                                                                                                                                                                                                                                                                                |
+| `deposit/`             | `deposit_l1.ts` (a portal with its deposit path, and SIPA helpers)                                                                                                                                                                                                                                                                                                                                                        |
+| `migration/`           | `metadata_migration.ts` (two rollups on one anvil for the metadata migration suites)                                                                                                                                                                                                                                                                                                                                      |
+| `inter_rollup/`        | The destination side of the inter-rollup migration tests (`inter_rollup.migration.ts`): `source_process.ts` (a source runner from its pinned artifact, or the current code's runner staged from the checkout for the current-code source), `cutover.ts` (the shared Registry switch and the portal reads), `destinations.ts` (the destination portal for each underlying), `migration_step.ts` (named steps for failures) |
+| `../migration_runner/` | The current code's source runner, which the current-code source and the migration tests of every later release run as a source                                                                                                                                                                                                                                                                                            |
+| `bench/`               | `instrumented_node_client.ts` (node RPC counters for the benchmark)                                                                                                                                                                                                                                                                                                                                                       |
+| root                   | `relayer_harness.ts`, `aztec_node_rpc.ts`, `deposit_periphery.ts` (the relayer harness), `withdrawal_relayer.ts` (a production relayer that finalizes the withdrawals of one portal), `gas_ladder.ts` (the gas ladder), `l1_fee_env.ts` (the jest setup file), `fixtures/`                                                                                                                                                |
 
 ## Gas scenarios
 
-Every relayer suite runs at the production profit floor. `allowUnprofitable` is tested only by the relayer's unit tests. There are two kinds of relayer suite:
+Every relayer suite runs at the production profit floor, with one exception. A record update by user operation pays the relayer nothing, so its scenarios run a relayer with `allowUnprofitable`, as on mainnet: the record-update cases of `e2e_update_metadata_sipa/*` and the record step of the `frozen-notes-direct-record` row of `inter_rollup.migration.ts`. All other scenarios in those suites keep the floor. There are two kinds of relayer suite:
 
 - An **economics suite** sits near the floor and asserts what the relayer is paid against what its gas costs:
   - `e2e_relayer_floor` checks the relayer's floor, which is the same code for every L1 operation. It executes an operation only when the payout covers its floor, defers a short one without charging an attempt, and executes it when the condition comes back down.

@@ -107,28 +107,28 @@ The intent's `rollupVersion` identifies the destination rollup. It must match th
 
 The controller sends this version to the name portal and compares it with the SIPA arguments. The account signs all of these values together. A difference between them shows an error in the wallet. A controller that replaces `_writeMetadata` for a new metadata format must also compare the rollup version in its record with the version in the intent. These comparisons make a wallet error fail closed. Without them, the controller writes a record that breaks the account without a warning.
 
-For a migration from a frozen rollup, the source refund uses the old deployment and sends funds to the destination metadata SIPA. The SIPA updates the metadata and deposits the remaining funds into the new rollup.
+A new deployment on the same rollup requires a metadata update only when it replaces the `AccountMetadataRegistry`. The metadata record does not contain the portal address, so the record stays valid when the `AccountMetadataRegistry` does not change. The resolver operator entry contains the forwarding table address, and the operator updates it when the deployment has a new table. A same-rollup update keeps the rollup version and the L2 address.
 
-A new deployment on the same rollup requires a metadata update only when it replaces the `AccountMetadataRegistry`. The metadata record does not contain the portal address, so the record stays valid when the `AccountMetadataRegistry` does not change. The resolver operator entry contains the forwarding table address, and the operator updates it when the deployment has a new table.
-
-A same-rollup update keeps the rollup version and the L2 address. The old portal stays live. A portal freezes only once its rollup is no longer canonical. The account withdraws from the old portal to the destination metadata SIPA.
-
-The metadata update, optional name notification, and deposit form one operation. All steps must succeed. If a step fails, no partial result remains.
-
-A refund or a withdrawal from an old deployment, or external funds, can pay for the operation. The funds must cover the applicable fees and leave an amount to deposit. No name registration fee applies.
-
-The source deposit decides how the account funds the migration:
-
-- The source deposit covers the fees: move it to the SIPA and use it to fund the migration. On a new rollup, the frozen refund moves it. On the same rollup, a withdrawal from the old portal moves it.
-- No source deposit, or a source deposit that does not cover the fees: fund the migration with an external L1 transfer.
-
-A source deposit that does not cover the fees stays in the old deployment. The account can refund or withdraw it later, separately from the migration. In that case, the migration does not read or change the source portal.
-
-The recipient finds the deposit through the SIPA notification. It predicts the SIPA from the notified intent hash and salt, and then reads the sweeps of that SIPA. A notification with a wrong salt or intent hash finds no deposit.
+In an `UpdateMetadata` SIPA, the metadata update, the optional name notification, and the deposit form one operation. All steps must succeed. If a step fails, no partial result remains. The funds in the SIPA must cover its fees and leave an amount to deposit: a refund or a withdrawal from an old deployment, or an external transfer. No name registration fee applies. The recipient finds the deposit through the SIPA notification. It predicts the SIPA from the notified intent hash and salt, and then reads the sweeps of that SIPA. A notification with a wrong salt or intent hash finds no deposit.
 
 Later deposits do not require another metadata update.
 
 When a new controller uses a different SIPA factory, pending registration and metadata update SIPAs from the old factory can no longer settle. Claimed names remain valid. Funds at retired SIPAs remain recoverable, so their recovery data and dependencies must remain available. A replacement `AccountMetadataRegistry` needs a new update authorized by the account; consent for the old `AccountMetadataRegistry` does not transfer.
+
+### Migration
+
+A migration from a frozen deployment to a new rollup moves the record and the funds in two independent steps. Neither step charges the account a fee or needs a deposit. The migration does not use the `UpdateMetadata` SIPA, which stays available for other metadata updates.
+
+1. The record update. The account writes its own record: the `AccountMetadataRegistry` accepts a write from the account itself. The passkey of the account signs one ERC-4337 user operation that has zero fees and no paymaster. The operation writes the complete record to the current `AccountMetadataRegistry`, in the format of that registry, and then calls the `NamePortal`. The `NamePortal` sends the name notification to the ClaimFPC of the destination rollup. The wallet broadcasts the operation on the destination L2 as an L1 operation with no payout. A relayer submits it through the EntryPoint. This broadcast uses the one sponsored transaction that the ClaimFPC gives an account before its name notification. The notification opens the registered rail of the ClaimFPC, which then pays for the broadcasts of step 2.
+2. The funds. Each refund of the frozen deployment names the `MigrationExecutor` of the destination, which deposits the funds into the new portal in the same L1 transaction. The migration subsidy pays the relayer. An account that has no funds does only step 1.
+
+A portal freezes only when its rollup is no longer canonical. On the same rollup, the old portal stays live, and the funds leave it through withdrawals. The record update is the same.
+
+The record update has no check that the record did not change after the account signed it, so a pending update can overwrite a newer record. The wallet therefore sends one record update for each account at a time, and it puts all user operations of the account, passkey rotations included, in one nonce sequence.
+
+The EntryPoint does not revert when the call of the account fails, and the failed operation still uses its nonce. The wallet therefore simulates the operation before the broadcast and reads the result after it. The L2 sponsorship is spent when the broadcast lands, even if the L1 operation never runs. To recover, an operator pays for a name notification on L1, which gives the account its sponsorship back. The wallet then broadcasts the same operation again if it did not run, or signs a new operation if its nonce is used.
+
+The relayer gets no payout for a record update, so only a relayer that runs without a profit floor submits it.
 
 ## User operations
 
