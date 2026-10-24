@@ -6,12 +6,16 @@
 // Everything on this side is the destination: this checkout's rollup, portals, production relayer and wallet flows.
 //
 // Run it with `migration/test.sh`.
+import { TestERC20Bytecode } from '@aztec-foundation/l1-artifacts/TestERC20Bytecode';
 import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { BatchCall } from '@aztec-labs/aztec.js/contracts';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import {
+  CANONICAL_ENTRY_POINT_V08,
+  EntryPointAbi,
   SipaIntent,
   TestERC20Abi,
   deployOperationExecutor,
@@ -29,13 +33,14 @@ import {
 import { parseSourceList, selectSources } from '@oxide/migration-lib/source_list.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { buildMigrationOperation } from '@oxide/oxide-client/migration_operation.js';
+import { readRecordUpdateResult } from '@oxide/oxide-client/record_update.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
   computeL1OperationId,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { buildMigrationExecutorCall } from '@oxide/oxide-lib/migration_executor.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE, LogCursorSources } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
@@ -80,10 +85,11 @@ import {
 import { type MigrationContext, migrationLogger, step } from './test_utils/inter_rollup/migration_step.js';
 import { SourceProcess } from './test_utils/inter_rollup/source_process.js';
 import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice } from './test_utils/l1/gas.js';
-import { getL1PrivateKey, getL1RpcUrl } from './test_utils/l1/l1.js';
+import { deploy, getL1PrivateKey, getL1RpcUrl } from './test_utils/l1/l1.js';
 import {
   MetadataMigrationHarness,
   type NameMigration,
+  type NameRecord,
   nameNotificationContentHash,
 } from './test_utils/migration/metadata_migration.js';
 import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
@@ -97,6 +103,7 @@ const RUN_DIR = process.env.OXIDE_MIGRATION_LOG_DIR ?? join(tmpdir(), `oxide-mig
 const ARTIFACT_BASE_URL = process.env.OXIDE_MIGRATION_ARTIFACT_BASE_URL ?? SOURCE_LIST.artifactBaseUrl;
 const CACHE_DIR = process.env.OXIDE_MIGRATION_CACHE_DIR ?? join(homedir(), '.cache', 'oxide-migration');
 const RELAYER_KEY_ENV_VAR = 'OXIDE_E2E_MIGRATION_RELAYER_KEY';
+const RECORD_RELAYER_KEY_ENV_VAR = 'OXIDE_E2E_MIGRATION_RECORD_RELAYER_KEY';
 /**
  * The most gas that the migration subsidy can price below the gas of the relayer's transaction. It is the tolerance of
  * the forge calibration of the subsidy (`PRICED_MIGRATION_TOLERANCE` in `MigrationRelay.sol`), so that the subsidy does
@@ -160,6 +167,11 @@ describe.each(SOURCES)('migration from $id', source => {
   let names: MetadataMigrationHarness | undefined;
   let operationExecutor: Address;
   let relayer: RelayerHarness | undefined;
+  /**
+   * The payout token of the record updates. Only the relayer of a record update accepts it, so the production relayer
+   * of the suite never stores a record update.
+   */
+  let recordPayoutToken: Address | undefined;
 
   jest.setTimeout(TIMEOUT);
 
@@ -336,15 +348,10 @@ describe.each(SOURCES)('migration from $id', source => {
         deployment: pinned,
         historical: others,
         config: {
-          readL1RpcUrl: getL1RpcUrl(dest),
-          flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
-          modes: ['l1-operations'],
+          ...relayerConfig(),
           signer: { backend: 'env', privateKeyEnvVar: RELAYER_KEY_ENV_VAR },
-          disableSubmission: false,
           // The production profit policy.
           allowUnprofitable: false,
-          l1OperationsPollIntervalMs: 1_000,
-          l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
         },
       });
     });
@@ -362,6 +369,58 @@ describe.each(SOURCES)('migration from $id', source => {
       }
     }
   }, TIMEOUT);
+
+  function relayerConfig() {
+    return {
+      readL1RpcUrl: getL1RpcUrl(dest),
+      flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
+      modes: ['l1-operations' as const],
+      disableSubmission: false,
+      l1OperationsPollIntervalMs: 1_000,
+      l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
+    };
+  }
+
+  /**
+   * Starts a second production relayer for a record update, which pays nothing. It runs with the profit floor off, as
+   * the mainnet relayer does. The relayer of the suite keeps the floor on, so the migration rows still show that their
+   * subsidy or tip clears it. Only the second relayer accepts the record payout token. It also accepts the token of
+   * its deployment, because a relayer runs no worker for a deployment whose token it does not accept.
+   */
+  async function startRecordRelayer(): Promise<RelayerHarness> {
+    const { l1Client } = dest.context.deployL1ContractsValues;
+    recordPayoutToken ??= await deploy(l1Client, TestERC20Abi, TestERC20Bytecode, [
+      'Record payout',
+      'RECORD',
+      l1Client.account.address,
+    ]);
+    // A relayer starts at the proven tip. Proving every earlier block keeps the earlier broadcasts from this relayer.
+    await dest.advanceAndProveEpoch();
+    const key = generatePrivateKey();
+    await dest.context.cheatCodes.eth.setBalance(EthAddress.fromString(privateKeyToAccount(key).address), 10n ** 18n);
+    const [{ portal, depositSubsidy }] = destinations.deployment.portals;
+    return RelayerHarness.start({
+      rollupSetup: dest,
+      tempDirPrefix: `oxide-migration-record-${source.id}-`,
+      relayerPrivateKey: key,
+      teeSigner: portal.signer,
+      deployment: relayerDeploymentFor(portal, dest, {
+        label: 'destination',
+        broadcaster: destinations.deployment.broadcaster.address.toString(),
+        operationExecutor,
+        depositSubsidy,
+      }),
+      config: {
+        ...relayerConfig(),
+        signer: { backend: 'env', privateKeyEnvVar: RECORD_RELAYER_KEY_ENV_VAR },
+        allowUnprofitable: true,
+        l1OperationsPayoutTokens: [
+          EthAddress.fromString(portal.token.address),
+          EthAddress.fromString(recordPayoutToken),
+        ],
+      },
+    });
+  }
 
   function withdrawalKey(w: { portal: string; recipient: string; amount: string; relayerTip: string }): string {
     return `${w.portal}:${getAddress(w.recipient)}:${w.amount}:${w.relayerTip}`;
@@ -484,11 +543,15 @@ describe.each(SOURCES)('migration from $id', source => {
    * the operation.
    */
   async function runDirectScenario(
-    scenario: RequiredScenario,
+    scenario: RequiredScenario & { index: number },
     destination: DestinationPortal,
     users: [AztecAddress, AztecAddress],
     scenarioContext: MigrationContext,
   ) {
+    if (scenario.record === 'user-op') {
+      // The record update goes first: on mainnet its name notification opens the sponsored rail for the refunds.
+      await runRecordUpdate(scenario, destination, users[0], scenarioContext);
+    }
     const migration = directMigrations.get(scenario.portal)!;
     const sourcePortal = sourcePortals.get(scenario.portal)!.portal;
     const destinationPortal = destination.portal.portal.address.toString() as Address;
@@ -541,6 +604,97 @@ describe.each(SOURCES)('migration from $id', source => {
       },
     );
     await claimAndSpend(scenarioContext, commitment, migrated, users);
+  }
+
+  /**
+   * The user rewrites the name record with one zero-fee user operation that the account's passkey signs, before the
+   * funds move. A relayer with the profit floor off runs it, and it pays the relayer nothing.
+   */
+  async function runRecordUpdate(
+    scenario: RequiredScenario & { index: number },
+    destination: DestinationPortal,
+    user: AztecAddress,
+    scenarioContext: MigrationContext,
+  ) {
+    names ??= await MetadataMigrationHarness.forDestination(dest, sharedRegistry);
+    const harness = names;
+    const sourceUser = AztecAddress.fromStringUnsafe(sourceOwners.get(scenario.id)!);
+    const record = await step(scenarioContext, 'register the name of the user, with a passkey', () =>
+      harness.prepareNameRecord({
+        schema: 'current',
+        accountIndex: scenario.index,
+        // The user's name record points at the source deployment before the migration.
+        source: {
+          recipient: sourceUser,
+          rollupVersion: sourceRollupVersion,
+          operatorL2Address: sourceUser,
+          portal: sourcePortals.get(scenario.portal)!.portal,
+        },
+        token: destination.underlying,
+        destination: destination.portal,
+        recipient: user,
+        implementations: destination.implementations,
+        executor: EthAddress.fromString(operationExecutor),
+        passkey: true,
+      }),
+    );
+    await step(scenarioContext, 'a relayer with the profit floor off runs the record update', async () => {
+      const recordRelayer = await startRecordRelayer();
+      try {
+        const fromBlock = await publicClient.getBlockNumber();
+        const { update, operationId, receipt } = await harness.sendRecordUpdate(record, {
+          payoutToken: recordPayoutToken,
+          broadcaster: destinations.deployment.broadcaster,
+        });
+        expect(await recordRelayer.waitForDecision(operationId)).toBe('executed');
+        const result = await readRecordUpdateResult(publicClient, update, { fromBlock });
+        if (result.status !== 'succeeded') {
+          throw new Error(`The record update reported ${result.status}`);
+        }
+        expect(result.recordHeld).toBe(true);
+        await harness.logRecordUpdateGas(result.txHash, update, `${source.id}-${scenario.id}`);
+        // The relayer got no payout, and the account paid nothing.
+        const [execution] = await publicClient.getContractEvents({
+          address: CANONICAL_ENTRY_POINT_V08,
+          abi: EntryPointAbi,
+          eventName: 'UserOperationEvent',
+          args: { userOpHash: update.userOpHash },
+          fromBlock,
+        });
+        expect(execution.args.actualGasCost).toBe(0n);
+        const tx = await publicClient.getTransaction({ hash: result.txHash });
+        expect(getAddress(tx.to!)).toBe(getAddress(operationExecutor));
+        const payout = await publicClient.readContract({
+          address: recordPayoutToken!,
+          abi: TestERC20Abi,
+          functionName: 'balanceOf',
+          args: [tx.from],
+        });
+        expect(payout).toBe(0n);
+        recordRelayer.assertHealthy();
+        // The relayer of the suite does not accept the record payout token. Once each of its workers has scanned the
+        // block of the broadcast, which needs the block to be proven, none of them stored the operation.
+        await dest.waitForReceiptProven(receipt);
+        const cursorKey = {
+          source: LogCursorSources.l1OperationBroadcaster,
+          address: destinations.deployment.broadcaster.address,
+        };
+        for (const store of [relayer!.store, ...relayer!.historicalStores]) {
+          await retryUntil(
+            async () => ((await store.getL2Cursor(cursorKey))?.blockNumber ?? 0n) >= BigInt(receipt.blockNumber!),
+            'the relayer of the suite scanning the record update',
+            120,
+            1,
+          );
+          expect(await store.getPendingL1Operation(operationId)).toBeUndefined();
+        }
+      } finally {
+        await recordRelayer.stop();
+      }
+    });
+    await step(scenarioContext, 'check that the user rewrote the name record on the destination', () =>
+      checkNameRecord(record, user),
+    );
   }
 
   /** Broadcasts `operations` on the destination's Broadcaster from `from`, and waits for the relayer to run each one. */
@@ -635,9 +789,10 @@ describe.each(SOURCES)('migration from $id', source => {
   }
 
   /**
-   * Checks that the sweep rewrote the user's name record on the destination, and consumes the NamePortal message on L2.
+   * Checks that the user's name record on the destination is the new record, and consumes the NamePortal message on
+   * L2.
    */
-  async function checkNameRecord(migration: NameMigration, user: AztecAddress) {
+  async function checkNameRecord(migration: NameRecord, user: AztecAddress) {
     const { bootstrap, owner, nameHash, namePortal, controller, destinationRegistry, record, metadata } = migration;
     expect(await getUserRecord(publicClient, destinationRegistry, owner)).toEqual(record);
     expect(await readMetadataStateHash(publicClient, controller, owner)).toBe(keccak256(metadata));
