@@ -23,6 +23,13 @@ locals {
         "eu-west-2b",
       ]
     }
+    v6-prod = {
+      vpc_cidr = "10.88.0.0/16"
+      availability_zones = [
+        "us-east-1a",
+        "us-east-1b",
+      ]
+    }
     sky-staging = {
       vpc_cidr = "10.85.0.0/16"
       availability_zones = [
