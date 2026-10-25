@@ -13,7 +13,7 @@ import {
   mapMigrationSignature,
   mapPublicKeys,
 } from '../noir_input_mappers.js';
-import type { FrozenDepositRefundProofInput } from './types.js';
+import type { FrozenDepositRefundProofInput, RefundInputDeposit } from './types.js';
 
 /* eslint-disable camelcase */
 
@@ -29,19 +29,26 @@ export function buildFrozenDepositRefundNoirInput(input: FrozenDepositRefundProo
     frozen_tip: mapBlockHeader(input.frozenTip),
     frozen_tip_sibling_path: input.frozenTipSiblingPath.map(fieldStr),
     l1_portal: { inner: fieldStr(input.l1Portal.toField()) },
-    shared_secret_salt: fieldStr(input.sharedSecretSalt),
     l2_recipient: { inner: fieldStr(input.l2Recipient.toField()) },
     l2_recipient_public_keys: mapPublicKeys(input.l2RecipientPublicKeys),
     l2_recipient_instance: mapAccountInstancePreimage(input.l2RecipientInstance),
     l2_recipient_nhk_m: mapGrumpkinScalar(input.l2RecipientNhkM),
-    message_leaf_index: fieldStr(input.messageLeafIndex),
-    message_membership_sibling_path: input.messageMembershipSiblingPath.map(fieldStr),
-    low_nullifier_preimage: {
-      nullifier: fieldStr(input.lowNullifierPreimage.leaf.nullifier),
-      next_nullifier: fieldStr(input.lowNullifierPreimage.nextKey),
-      next_index: Number(input.lowNullifierPreimage.nextIndex).toString(),
-    },
-    low_nullifier_membership_witness: mapMembershipWitness(input.lowNullifierMembershipWitness),
+    deposits: input.deposits.map(mapInputDeposit),
     migration_signature: mapMigrationSignature(input.migrationSignature),
+  };
+}
+
+function mapInputDeposit(deposit: RefundInputDeposit): Record<string, unknown> {
+  return {
+    amount: deposit.amount.toString(),
+    shared_secret_salt: fieldStr(deposit.sharedSecretSalt),
+    message_leaf_index: fieldStr(deposit.messageLeafIndex),
+    message_membership_sibling_path: deposit.messageMembershipSiblingPath.map(fieldStr),
+    low_nullifier_preimage: {
+      nullifier: fieldStr(deposit.lowNullifierPreimage.leaf.nullifier),
+      next_nullifier: fieldStr(deposit.lowNullifierPreimage.nextKey),
+      next_index: Number(deposit.lowNullifierPreimage.nextIndex).toString(),
+    },
+    low_nullifier_membership_witness: mapMembershipWitness(deposit.lowNullifierMembershipWitness),
   };
 }

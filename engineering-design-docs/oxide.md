@@ -551,22 +551,32 @@ The `NHK` branch ties the L2 `recipient` opened from the message preimage to the
 This is for deposits whose L1→L2 message was absorbed into the L2 state before the freeze, but which was never spent.
 The message sits in the frozen archive's L1→L2 message tree, and the user can no longer consume it on L2.
 
-This refund flow must ensure that the message is in the frozen archive, that no L2 spend ever consumed it, and that the L2 recipient — the only party who can prove ownership — has authorized this refund.
+This refund flow must ensure that each message is in the frozen archive, that no L2 spend ever consumed it, that the deposit amounts sum to the refund the portal will release, and that the L2 recipient — the only party who can prove ownership — has authorized this refund.
 
-A Noir circuit and the TEE perform these 3 checks:
+A Noir circuit and the TEE perform these 4 checks:
 
-1. **Message inclusion.** The circuit recomputes the L1→L2 message hash from `(sharedSecretSalt, recipient, amount, l1Portal, chainId, l2Token, rollupVersion, messageLeafIndex)` and proves it sits at `messageLeafIndex` in the L1→L2 message tree of the frozen tip block header.
+1. **Message inclusion.** For each deposit, the circuit recomputes the L1→L2 message hash from `(sharedSecretSalt, recipient, amount, l1Portal, chainId, l2Token, rollupVersion, messageLeafIndex)` and proves it sits at `messageLeafIndex` in the L1→L2 message tree of the frozen tip block header.
 
 2. **Non-spend.** The circuit derives the per-deposit siloed nullifier that an L2 spend would emit and proves it is absent from the frozen tip's nullifier tree.
    If the deposit had been spent on L2 before the freeze, that nullifier would exist and the proof would fail.
 
-3. **Recipient's migration signature.** See [Migration signature](#migration-signature).
+3. **Value conservation.** A single proof can refund several deposits at once.
+   The circuit and the TEE each sum the amounts of the verified deposits and assert the result equals the `amount` public input the portal releases.
+
+4. **Recipient's migration signature.** See [Migration signature](#migration-signature).
+
+These rules apply to the deposits of one refund:
+
+- Every deposit of one refund has the same L2 recipient, because the recipient, its `publicKeys` and its `NHK` are one circuit input each for the whole proof.
+- The portal applies its per-tx cap to the sum of the deposit amounts, not to each deposit.
+- One refund links its deposits on L1, because it pays them in one transaction and an observer can match the public sum to the deposits, so deposits from different L1 senders belong in separate refunds.
 
 The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover for them.
 Pinning `l1Portal` to `address(this)` is what closes the cross-portal drain attack: without it, anyone could deploy a contract that pushes a deposit-shaped leaf into the inbox under their own L1 actor, then submit the resulting proof against a victim portal whose escrow they want to drain.
 
 Once the portal verifies the Noir proof and the TEE signature (the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it transfers `amount` to `executor` and calls it with the user payload.
 
+The portal records each consumed per-deposit nullifier, so the same deposit cannot be refunded twice.
 The frozen-deposit and unprocessed-deposit refund paths share a single spent-nullifier set indexed by the per-deposit siloed nullifier — the same nullifier an L2 spend would have emitted.
 This acts as a defense-in-depth secondary check preventing double spend across the 2 paths.
 
@@ -581,7 +591,7 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
    ║    executor, userPayloadHash, chainId,         ║
    ║    rollupVersion                               ║
    ║                                                ║
-   ║  Public output:  siloedNullifier               ║
+   ║  Public output:  siloedNullifier[i]            ║
    ╚════════════════════════════════════════════════╝
 
               ╔═════════════════════╗
@@ -626,7 +636,7 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
 
 > _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
 
-The two parallel chains (left: the message sits in the L1→L2 message tree at `messageLeafIndex`; right: its derived nullifier is absent from the nullifier tree). The `NHK` and migration signature branches are the same as in the unprocessed deposit refund.
+The two parallel chains (left: the message sits in the L1→L2 message tree at `messageLeafIndex`; right: its derived nullifier is absent from the nullifier tree) repeat for each deposit of the refund. The `NHK` and migration signature branches are the same as in the unprocessed deposit refund.
 
 #### 3. Frozen Notes Refund
 

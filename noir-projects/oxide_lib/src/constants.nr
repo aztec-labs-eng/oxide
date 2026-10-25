@@ -71,7 +71,8 @@ pub global MAX_PRIORITY_FEE_WEI: u128 = 100_000_000; // 0.1 gwei
 // Frozen-notes refund sizing and the verifier public-input counts the L1 portal rebuilds.
 pub global MAX_FROZEN_NOTES_PER_REFUND: u32 = 20;
 pub global FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT: u32 = MAX_FROZEN_NOTES_PER_REFUND + 8;
-pub global FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT: u32 = 8;
+pub global MAX_FROZEN_DEPOSITS_PER_REFUND: u32 = 5;
+pub global FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT: u32 = MAX_FROZEN_DEPOSITS_PER_REFUND + 7;
 pub global UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT: u32 = 10;
 
 // DA component tags: sha256-to-field of stable labels identifying each private-log payload.

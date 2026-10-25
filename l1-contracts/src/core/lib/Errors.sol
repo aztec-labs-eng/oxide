@@ -25,6 +25,8 @@ library Errors {
   error OxidePortal__ProofDepthPastFreeze();
   error OxidePortal__EmptyFrozenNotesRefundNullifiers();
   error OxidePortal__TooManyFrozenNotesRefundNullifiers(uint256 count);
+  error OxidePortal__EmptyFrozenDepositRefundNullifiers();
+  error OxidePortal__TooManyFrozenDepositRefundNullifiers(uint256 count);
   error OxidePortal__ZeroRefundNullifier();
   error OxidePortal__RefundNullifierAlreadySpent(bytes32 nullifier);
   error OxidePortal__InvalidFrozenNotesRefundProof();

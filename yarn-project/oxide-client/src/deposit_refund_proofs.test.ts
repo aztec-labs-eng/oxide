@@ -10,6 +10,7 @@ import { computeAccountAddress } from '@oxide/oxide-lib/account_address.js';
 import { computeDepositMessageHash } from '@oxide/oxide-lib/deposit_message_hashing.js';
 import type { RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
 import type { PortalDomain, TeeSigner } from '@oxide/oxide-lib/types.js';
+import { MAX_FROZEN_DEPOSITS_PER_REFUND } from '@oxide/refund-proof/frozen_deposit_refund/types.js';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
@@ -114,7 +115,7 @@ describe('deposit refund proof builders', () => {
           userPayloadHash,
           l2Recipient: owner,
           l2RecipientMasterNullifierHidingKey: masterNullifierHidingKey,
-          ...deposit,
+          deposits: [deposit],
           migrationSignature: await signMigration({ signer: owner.signer, executor, userPayloadHash }),
         }),
       ).rejects.toStrictEqual(
@@ -122,6 +123,35 @@ describe('deposit refund proof builders', () => {
           `The frozen tip did not absorb the deposit message at leaf index ${UNPROCESSED_LEAF_INDEX}, so it is not a frozen deposit`,
         ),
       );
+      expect(getL1ToL2MessageMembershipWitness).not.toHaveBeenCalled();
+      expect(signFrozenDepositRefundFinalization).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['no deposits', 0, 'A frozen deposit refund needs at least one deposit'],
+      [
+        'more deposits than the circuit holds',
+        MAX_FROZEN_DEPOSITS_PER_REFUND + 1,
+        `Cannot refund more than ${MAX_FROZEN_DEPOSITS_PER_REFUND} deposits in a single proof, got ${MAX_FROZEN_DEPOSITS_PER_REFUND + 1}`,
+      ],
+    ])('refuses %s', async (_, count, message) => {
+      const executor = EthAddress.random();
+      const userPayloadHash = Fr.random();
+      const deposits = await Promise.all(Array.from({ length: count }, () => depositAt(ABSORBED_LEAF_INDEX)));
+
+      await expect(
+        buildFrozenDepositRefundProof(portal, {
+          chain,
+          signer,
+          archive,
+          executor,
+          userPayloadHash,
+          l2Recipient: owner,
+          l2RecipientMasterNullifierHidingKey: masterNullifierHidingKey,
+          deposits,
+          migrationSignature: await signMigration({ signer: owner.signer, executor, userPayloadHash }),
+        }),
+      ).rejects.toStrictEqual(new PermanentError(message));
       expect(getL1ToL2MessageMembershipWitness).not.toHaveBeenCalled();
       expect(signFrozenDepositRefundFinalization).not.toHaveBeenCalled();
     });

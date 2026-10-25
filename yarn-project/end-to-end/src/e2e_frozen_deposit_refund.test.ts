@@ -8,6 +8,8 @@ import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
+import { MAX_FROZEN_DEPOSITS_PER_REFUND } from '@oxide/oxide-lib/oxide_constants.gen.js';
+
 import { jest } from '@jest/globals';
 
 import type { DepositHandle, Portal } from './test_utils/portal/portal.js';
@@ -21,10 +23,14 @@ const ALICE_DEPOSIT_AMOUNT = 1500n; // Alice's deposit is spent on L2 → not el
 const ALICE_TRANSFER_AMOUNT = 100n; // Spent by Alice's transfer that consumes her deposit message.
 const BOB_DEPOSIT_AMOUNT = 700n; // Bob never spends → eligible.
 const CAROL_DEPOSIT_AMOUNT = 250n; // Carol's deposit on portal B; never spent → eligible.
+// Dave's deposits on portal A, one per slot of the circuit; never spent → eligible as one full batch.
+const DAVE_DEPOSIT_AMOUNTS = Array.from({ length: MAX_FROZEN_DEPOSITS_PER_REFUND }, (_, i) => 10n * BigInt(i + 1));
+const DAVE_DEPOSIT_TOTAL = DAVE_DEPOSIT_AMOUNTS.reduce((sum, amount) => sum + amount, 0n);
 
 const ALICE_L1_RECIPIENT = EthAddress.fromString(`0x${'a11ce'.padStart(40, '0')}`);
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 const CAROL_L1_RECIPIENT = EthAddress.fromString(`0x${'ca401'.padStart(40, '0')}`);
+const DAVE_L1_RECIPIENT = EthAddress.fromString(`0x${'da4e'.padStart(40, '0')}`);
 
 describe('e2e_frozen_deposit_refund', () => {
   let rollupSetup: RollupSetup;
@@ -35,28 +41,33 @@ describe('e2e_frozen_deposit_refund', () => {
   let alice: AztecAddress;
   let bob: AztecAddress;
   let carol: AztecAddress;
+  let dave: AztecAddress;
 
   // Deposit handles, captured in beforeAll and used by individual tests below.
   let aliceDepositOnA: DepositHandle;
   let bobDepositOnA: DepositHandle;
   let carolDepositOnB: DepositHandle;
+  let daveDepositsOnA: DepositHandle[];
 
   const logger = getLogger();
 
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    // 3 funded accounts: Alice (spends), Bob (leaves unspent on portal A), Carol (leaves unspent on portal B).
-    rollupSetup = await RollupSetup.create({ accounts: { amount: 3 } });
+    // 4 funded accounts: Alice (spends), Bob (leaves unspent on portal A), Carol (leaves unspent on portal B), Dave
+    // (leaves a full batch of deposits unspent on portal A).
+    rollupSetup = await RollupSetup.create({ accounts: { amount: 4 } });
     factory = new PortalFactory(rollupSetup);
 
     // Portal A holds Alice + Bob; portal B is independent and holds Carol. The two portals share
     // the same TEE signer so the cross-portal attack tests aren't trivially gated by per-portal
     // TEE registration (same shape as `e2e_oxide_escape`).
-    portalA = await factory.deployPortal({ mintAmount: ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT });
+    portalA = await factory.deployPortal({
+      mintAmount: ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT + DAVE_DEPOSIT_TOTAL,
+    });
     portalB = await factory.deployPortal({ mintAmount: CAROL_DEPOSIT_AMOUNT, signer: portalA.signer });
     ({ accounts } = rollupSetup.context);
-    [alice, bob, carol] = accounts;
+    [alice, bob, carol, dave] = accounts;
 
     logger.info('Alice deposits to portal A (will be spent)');
     aliceDepositOnA = await portalA.depositFor(alice, ALICE_DEPOSIT_AMOUNT);
@@ -64,6 +75,11 @@ describe('e2e_frozen_deposit_refund', () => {
     bobDepositOnA = await portalA.depositFor(bob, BOB_DEPOSIT_AMOUNT);
     logger.info('Carol deposits to portal B (will be left unspent)');
     carolDepositOnB = await portalB.depositFor(carol, CAROL_DEPOSIT_AMOUNT);
+    logger.info(`Dave makes ${MAX_FROZEN_DEPOSITS_PER_REFUND} deposits to portal A (will be left unspent)`);
+    daveDepositsOnA = [];
+    for (const amount of DAVE_DEPOSIT_AMOUNTS) {
+      daveDepositsOnA.push(await portalA.depositFor(dave, amount));
+    }
 
     // Pull all three deposit messages into the L2 inbox tree so the freeze archive (once we wait
     // for proving) contains them. Bob's and Carol's stay in the tree forever — those are the
@@ -72,6 +88,7 @@ describe('e2e_frozen_deposit_refund', () => {
       aliceDepositOnA.messageKey,
       bobDepositOnA.messageKey,
       carolDepositOnB.messageKey,
+      ...daveDepositsOnA.map(deposit => deposit.messageKey),
     );
 
     logger.info(
@@ -82,7 +99,7 @@ describe('e2e_frozen_deposit_refund', () => {
 
     // Sanity: L1 escrow holds everything; the L2 spend consumed Alice's deposit message (its
     // public-side balance check is irrelevant here — what matters is the L2 nullifier tree state).
-    expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT);
+    expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT + DAVE_DEPOSIT_TOTAL);
     expect(await portalB.getPortalBalance()).toBe(CAROL_DEPOSIT_AMOUNT);
     expect(await portalA.getPrivateBalance(alice)).toBe(ALICE_DEPOSIT_AMOUNT - ALICE_TRANSFER_AMOUNT);
 
@@ -113,7 +130,7 @@ describe('e2e_frozen_deposit_refund', () => {
       ).rejects.toThrow(/NotFrozen|Portal not frozen|zero archive root/);
 
       // L1 escrow untouched.
-      expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT);
+      expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT + DAVE_DEPOSIT_TOTAL);
       expect(await portalA.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);
     },
     TIMEOUT,
@@ -128,7 +145,7 @@ describe('e2e_frozen_deposit_refund', () => {
       await portalA.freeze();
 
       expect(await portalA.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);
-      expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT);
+      expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT + DAVE_DEPOSIT_TOTAL);
 
       logger.info('Submitting refundFrozenDeposit for Bob with a real proof + signature');
       const l1Block = await rollupSetup.context.deployL1ContractsValues.l1Client.getBlockNumber();
@@ -150,7 +167,7 @@ describe('e2e_frozen_deposit_refund', () => {
 
       // Bob's L1 recipient received the locked amount; the portal's balance dropped by exactly that.
       expect(await portalA.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(BOB_DEPOSIT_AMOUNT);
-      expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT);
+      expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT + DAVE_DEPOSIT_TOTAL);
     },
     TIMEOUT,
   );
@@ -175,7 +192,7 @@ describe('e2e_frozen_deposit_refund', () => {
 
       // Bob's L1 balance unchanged; portal escrow unchanged.
       expect(await portalA.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(BOB_DEPOSIT_AMOUNT);
-      expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT);
+      expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT + DAVE_DEPOSIT_TOTAL);
     },
     TIMEOUT,
   );
@@ -200,7 +217,44 @@ describe('e2e_frozen_deposit_refund', () => {
 
       // No funds moved — Alice's L1 recipient is still empty.
       expect(await portalA.getPublicTokenBalance(ALICE_L1_RECIPIENT)).toBe(0n);
+      expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT + DAVE_DEPOSIT_TOTAL);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'Dave recovers a full batch of frozen deposits from portal A in one refundFrozenDeposit',
+    async () => {
+      // Portal A froze in an earlier test. Every deposit of Dave's fills one slot of the circuit, so no slot is padding:
+      // one proof, one TEE signature and one L1 transaction refund all of them.
+      expect(daveDepositsOnA).toHaveLength(MAX_FROZEN_DEPOSITS_PER_REFUND);
+      expect(await portalA.getPublicTokenBalance(DAVE_L1_RECIPIENT)).toBe(0n);
+
+      const l1Block = await rollupSetup.context.deployL1ContractsValues.l1Client.getBlockNumber();
+      await portalA.refundFrozenDeposits({
+        l1Recipient: DAVE_L1_RECIPIENT,
+        l2Recipient: dave,
+        deposits: daveDepositsOnA,
+      });
+      await logRefundGas(
+        rollupSetup.context.deployL1ContractsValues.l1Client,
+        portalA.portal.address,
+        l1Block,
+        `refundFrozenDeposit (${MAX_FROZEN_DEPOSITS_PER_REFUND} deposits)`,
+        logger,
+      );
+
+      expect(await portalA.getPublicTokenBalance(DAVE_L1_RECIPIENT)).toBe(DAVE_DEPOSIT_TOTAL);
       expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT);
+
+      // Every deposit of the batch is spent: a refund of any one of them alone is a replay.
+      await expect(
+        portalA.refundFrozenDeposits({
+          l1Recipient: DAVE_L1_RECIPIENT,
+          l2Recipient: dave,
+          deposits: [daveDepositsOnA[MAX_FROZEN_DEPOSITS_PER_REFUND - 1]!],
+        }),
+      ).rejects.toThrow(/RefundNullifierAlreadySpent/);
     },
     TIMEOUT,
   );

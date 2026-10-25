@@ -9,6 +9,7 @@ import {
   encodeCctpBridgeEscrowDeploy,
 } from '@oxide/l1-contracts/cctp_bridge_on_withdraw.js';
 import { predictEscrowAddressLocally } from '@oxide/l1-contracts/escrow.js';
+import { LegacyFrozenDepositRefundAbi } from '@oxide/l1-contracts/l1_operation_kind.js';
 import { MULTICALL3_ADDRESS, buildSipaSweepOperation } from '@oxide/l1-contracts/sipa_sweep_operation.js';
 import { SwapRoute, encodeSwapEscrowDeploy } from '@oxide/l1-contracts/swap_on_withdraw.js';
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -532,6 +533,48 @@ describe('updateTrackedOperations', () => {
     expect(second.client.calls).toEqual([]);
   });
 
+  it('tracks a single-deposit refund of a portal from before batched refunds by its nullifier', async () => {
+    const refund = broadcast(103, NOW - 4_000, [legacyRefundOf(PORTAL, NULLIFIER_A)]);
+    const node = fakeNode({ logs: [refund.log], txs: { [refund.hash]: refund.tx } });
+    const store = memoryStore();
+
+    const first = await run({ node, store, balances: {} });
+
+    expect(first.value.get('v1')).toEqual({ ...IDLE, refundPending: 1, refundPendingOldestAgeSeconds: 4_000 });
+    expect(store.state.rows).toEqual([
+      expect.objectContaining({
+        kind: 'refund',
+        recipient: PORTAL,
+        nullifiers: [NULLIFIER_A],
+        calldata: legacyRefundCalldata(NULLIFIER_A),
+      }),
+    ]);
+
+    await run({ node, store, balances: { [NULLIFIER_A]: true } });
+
+    expect(store.state.rows).toEqual([]);
+  });
+
+  it('does not simulate again a single-deposit refund of an older portal that reverts with a bad proof', async () => {
+    const error = 'OxidePortal__InvalidFrozenDepositRefundProof';
+    const store = memoryStore({
+      rows: [{ ...refundRow([NULLIFIER_A]), calldata: legacyRefundCalldata(NULLIFIER_A) }],
+    });
+    const node = fakeNode({ logs: [], txs: {} });
+    const simulations = {
+      [NULLIFIER_A]: new RawContractError({
+        data: encodeErrorResult({ abi: LegacyFrozenDepositRefundAbi, errorName: error }),
+      }),
+    };
+
+    const first = await run({ node, store, balances: {}, simulations });
+    const second = await run({ node, store, balances: {}, simulations });
+
+    expect(first.client.calls).toHaveLength(1);
+    expect(second.client.calls).toEqual([]);
+    expect(store.state.rows.map(r => r.simulation)).toEqual([error]);
+  });
+
   it('drops a refund whose simulation reverts because a nullifier is already spent', async () => {
     const store = memoryStore({ rows: [refundRow([NULLIFIER_A])] });
 
@@ -875,6 +918,33 @@ function refundOf(portal: Address, nullifiers: Hex[], amount = 1n): BroadcastL1O
     target: EthAddress.fromString(portal),
     payoutToken: EthAddress.fromString(TOKEN),
     calldata: Buffer.from(refundCalldata(nullifiers, amount).slice(2), 'hex'),
+    condition: L1OperationCondition.immediate(),
+  };
+}
+
+function legacyRefundCalldata(siloedNullifier: Hex): Hex {
+  return encodeFunctionData({
+    abi: LegacyFrozenDepositRefundAbi,
+    functionName: 'refundFrozenDeposit',
+    args: [
+      {
+        executor: FACTORY,
+        userPayload: '0x',
+        relayerPayload: '0x',
+        amount: 1n,
+        siloedNullifier,
+        proof: '0x',
+        teeSignature: '0x',
+      },
+    ],
+  });
+}
+
+function legacyRefundOf(portal: Address, siloedNullifier: Hex): BroadcastL1Operation {
+  return {
+    target: EthAddress.fromString(portal),
+    payoutToken: EthAddress.fromString(TOKEN),
+    calldata: Buffer.from(legacyRefundCalldata(siloedNullifier).slice(2), 'hex'),
     condition: L1OperationCondition.immediate(),
   };
 }

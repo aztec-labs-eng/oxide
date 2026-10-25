@@ -120,8 +120,9 @@ jobs:
         # fork tests exercise periphery against pinned mainnet state and reach the same WebAuthn
         # dependency through the registration fixtures, so they are skipped for the same reason. The bb-emitted
         # verifiers in src/generated are mostly inline assembly that overflows the stack with the optimizer off, and
-        # the gate does not read them, so they are skipped too. `forge test` above still runs them.
-        run: aztec-forge coverage --no-match-test "Bench" --report lcov --skip 'src/periphery/**' --skip 'test/periphery/**' --skip 'test/fork/**' --skip 'src/generated/**'
+        # the gate does not read them, so they are skipped too, together with test/generated, whose tests deploy them.
+        # `forge test` above still runs them.
+        run: aztec-forge coverage --no-match-test "Bench" --report lcov --skip 'src/periphery/**' --skip 'test/periphery/**' --skip 'test/fork/**' --skip 'src/generated/**' --skip 'test/generated/**'
 
       - name: Gate core src coverage at ${{ env.OXIDE_COVERAGE_MIN }}%
         working-directory: l1-contracts

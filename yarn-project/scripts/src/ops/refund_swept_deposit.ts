@@ -164,11 +164,10 @@ async function main() {
           { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
           {
             executorCall,
-            amount,
-            sharedSecretSalt,
             ...recipientKeys,
-            messageKey: Fr.fromHexString(log.args.key!),
-            messageLeafIndex: leafIndex,
+            deposits: [
+              { amount, sharedSecretSalt, messageKey: Fr.fromHexString(log.args.key!), messageLeafIndex: leafIndex },
+            ],
             migrationSignature,
           },
           { waitForReceipt: true },

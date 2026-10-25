@@ -86,7 +86,7 @@ const NOTES_PER_REFUND: Partial<Record<RefundShape, number>> = {
 const REFUND_GAS: Record<RefundShape, bigint> = {
   'frozen notes, one note': 1_050_175n,
   'frozen notes, most notes': 1_498_455n,
-  'frozen deposit': 1_015_572n,
+  'frozen deposit': 1_043_745n,
   'unprocessed deposit': 1_038_910n,
 };
 
@@ -307,11 +307,15 @@ export function describeRefundSubsidy(
         const refundRecipient = await rollupSetup.refundRecipient(frozenDepositRecipient);
         return await buildRefundFrozenDepositCalldata(l1Context, {
           executorCall,
-          amount: deposit.amount,
-          sharedSecretSalt: deposit.sharedSecretSalt,
           ...refundRecipient,
-          messageKey: deposit.messageKey,
-          messageLeafIndex: deposit.messageLeafIndex,
+          deposits: [
+            {
+              amount: deposit.amount,
+              sharedSecretSalt: deposit.sharedSecretSalt,
+              messageKey: deposit.messageKey,
+              messageLeafIndex: deposit.messageLeafIndex,
+            },
+          ],
           migrationSignature: await signMigrationOf(refundRecipient.l2Recipient, executorCall),
         });
       }

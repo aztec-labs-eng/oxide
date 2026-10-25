@@ -119,7 +119,8 @@ abstract contract RelayedExit is RelayedWithdrawal {
     recipient = address(uint160(uint256(keccak256(abi.encode("depositRecipient", _seed)))));
     WithdrawParams memory p = _refundParams(recipient, _amount, _tip);
 
-    bytes32 siloedNullifier = keccak256(abi.encode("depositNullifier", _seed));
+    bytes32[] memory nullifiers = new bytes32[](1);
+    nullifiers[0] = keccak256(abi.encode("depositNullifier", _seed));
     (bytes memory proof,) = _fixtureProof("frozen_deposit_refund");
     _fund(address(portal), p.amount);
 
@@ -130,9 +131,9 @@ abstract contract RelayedExit is RelayedWithdrawal {
           userPayload: _userPayload(p),
           relayerPayload: _relayerPayload(_tipRecipient),
           amount: p.amount,
-          siloedNullifier: siloedNullifier,
+          nullifiers: nullifiers,
           proof: proof,
-          teeSignature: _signTee(teePk, _frozenDepositRefundFinalDigest(p, siloedNullifier))
+          teeSignature: _signTee(teePk, _frozenDepositRefundFinalDigest(p, nullifiers))
         }))
     );
   }

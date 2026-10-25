@@ -1,6 +1,6 @@
 import { type BroadcastL1Operation, L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import { type Abi, type Hex, getAbiItem, toFunctionSelector } from 'viem';
+import { type Abi, type Hex, getAbiItem, parseAbi, toFunctionSelector } from 'viem';
 
 import {
   AcrossBridgeEscrowFactoryAbi,
@@ -17,10 +17,19 @@ function selectors(abi: Abi, names: string[]): Set<Hex> {
   return new Set(names.map(name => toFunctionSelector(getAbiItem({ abi, name }) as never)));
 }
 
-const REFUND_SELECTORS = selectors(OxidePortalAbi, [
-  'refundFrozenNotes',
-  'refundFrozenDeposit',
-  'refundUnprocessedDeposit',
+/**
+ * The single-deposit refund of a portal from before batched frozen deposit refunds, and the error it reverts with on a
+ * bad proof. A relayer still relays it from such a frozen portal during a migration.
+ */
+export const LegacyFrozenDepositRefundAbi = parseAbi([
+  'struct RefundFrozenDepositArgs { address executor; bytes userPayload; bytes relayerPayload; uint256 amount; bytes32 siloedNullifier; bytes proof; bytes teeSignature; }',
+  'function refundFrozenDeposit(RefundFrozenDepositArgs _args)',
+  'error OxidePortal__InvalidFrozenDepositRefundProof()',
+]);
+
+const REFUND_SELECTORS = new Set([
+  ...selectors(OxidePortalAbi, ['refundFrozenNotes', 'refundFrozenDeposit', 'refundUnprocessedDeposit']),
+  ...selectors(LegacyFrozenDepositRefundAbi, ['refundFrozenDeposit']),
 ]);
 /** The escrow factories whose `deployAndExecute` calls classify as `swap`. */
 export const SWAP_ESCROW_FACTORY_ABIS: Abi[] = [SwapEscrowFactoryAbi, LegacySwapEscrowFactoryAbi];

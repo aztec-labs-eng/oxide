@@ -58,11 +58,15 @@ async function main() {
     { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
     {
       executorCall,
-      amount,
-      sharedSecretSalt: Fr.fromString(residual.sharedSecretSalt),
       ...recipient,
-      messageKey: Fr.fromString(residual.messageKey),
-      messageLeafIndex: BigInt(residual.messageLeafIndex),
+      deposits: [
+        {
+          amount,
+          sharedSecretSalt: Fr.fromString(residual.sharedSecretSalt),
+          messageKey: Fr.fromString(residual.messageKey),
+          messageLeafIndex: BigInt(residual.messageLeafIndex),
+        },
+      ],
       migrationSignature: await signMigrationOf(recipient.l2Recipient, executorCall),
     },
     { waitForReceipt: true },

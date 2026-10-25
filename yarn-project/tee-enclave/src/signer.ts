@@ -36,7 +36,10 @@ import {
   verifyNullifierNonMembership,
 } from '@oxide/oxide-lib-tee/membership.js';
 import { assertValidMigrationSignature } from '@oxide/oxide-lib-tee/migration_signature.js';
-import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib-tee/oxide_constants.gen.js';
+import {
+  MAX_FROZEN_DEPOSITS_PER_REFUND,
+  MAX_FROZEN_NOTES_PER_REFUND,
+} from '@oxide/oxide-lib-tee/oxide_constants.gen.js';
 import type { TeeTxEffect } from '@oxide/oxide-lib-tee/tx_effect_hint.js';
 import {
   type EnclaveIdentity,
@@ -726,7 +729,7 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
     return { nullifiers, publicInputs, finalDigest, signature };
   }
 
-  /** Validates a frozen deposit and signs a refund. */
+  /** Validates the frozen deposits of one recipient and signs one refund of their sum. */
   public async signFrozenDepositRefundFinalization(
     input: FrozenDepositRefundFinalizationInput,
   ): Promise<FrozenDepositRefundFinalizationOutput> {
@@ -739,29 +742,58 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
     const frozenTip = await assertIsFrozenTip(frozenArchiveRoot, input.frozenTip, input.frozenTipMembershipWitness);
     const portalDomain = resolvePortalDomain(this.portalLink, frozenTip);
 
-    // 2. Recompute the deposit message hash and verify the message is in the tip.
-    const messageHash = await computeDepositMessageHash(portalDomain, {
-      sharedSecretSalt: input.sharedSecretSalt,
-      recipient: input.l2Recipient,
-      amount: input.amount,
-      messageLeafIndex: new Fr(input.messageMembershipWitness.leafIndex),
-    });
-    await verifyL1ToL2MessageMembership(
-      messageHash,
-      input.messageMembershipWitness,
-      derive(frozenTip, h => h.state.l1ToL2MessageTree.root),
-    );
-
-    // 3. Compute the siloed deposit-message nullifier and verify it is unspent at the frozen tip.
+    if (input.deposits.length === 0) {
+      throw new Error('Frozen-deposit refund must refund at least one deposit');
+    }
+    if (input.deposits.length > MAX_FROZEN_DEPOSITS_PER_REFUND) {
+      throw new Error(
+        `Frozen-deposit refund refunds ${input.deposits.length} deposits, max ${MAX_FROZEN_DEPOSITS_PER_REFUND}`,
+      );
+    }
     await this.validateMasterNullifierHidingKey(input.l2RecipientNhkM, input.l2RecipientPublicKeys);
-    const siloedNullifier = await computeSiloedDepositMessageNullifier(
-      portalDomain.l2Token,
-      messageHash,
-      input.l2RecipientNhkM,
+
+    const localNullifierSet = new Set<bigint>();
+    const nullifiers: Fr[] = [];
+    let amount = 0n;
+    for (const deposit of input.deposits) {
+      // The circuit skips the checks of a zero-amount deposit as padding, so such a deposit cannot be refunded.
+      if (deposit.amount === 0n) {
+        throw new Error('Frozen-deposit refund includes a deposit with a zero amount');
+      }
+
+      // 2. Recompute the deposit message hash and verify the message is in the tip.
+      const messageHash = await computeDepositMessageHash(portalDomain, {
+        sharedSecretSalt: deposit.sharedSecretSalt,
+        recipient: input.l2Recipient,
+        amount: deposit.amount,
+        messageLeafIndex: new Fr(deposit.messageMembershipWitness.leafIndex),
+      });
+      await verifyL1ToL2MessageMembership(
+        messageHash,
+        deposit.messageMembershipWitness,
+        derive(frozenTip, h => h.state.l1ToL2MessageTree.root),
+      );
+
+      // 3. Compute the siloed deposit-message nullifier. Guard against refunding the same deposit twice.
+      const siloedNullifier = await computeSiloedDepositMessageNullifier(
+        portalDomain.l2Token,
+        messageHash,
+        input.l2RecipientNhkM,
+      );
+      if (localNullifierSet.has(siloedNullifier.toBigInt())) {
+        throw new Error(`Frozen-deposit refund includes the deposit with nullifier ${siloedNullifier} twice`);
+      }
+      localNullifierSet.add(siloedNullifier.toBigInt());
+      nullifiers.push(siloedNullifier);
+      amount += deposit.amount;
+    }
+
+    // Verify that no deposit nullifier is spent at the frozen tip.
+    await this.validateNullifiersUnspentAtFrozenTip(
+      nullifiers,
+      frozenTip,
+      input.deposits.map(deposit => deposit.lowNullifierMembershipWitness),
     );
-    await this.validateNullifiersUnspentAtFrozenTip([siloedNullifier], frozenTip, [
-      input.lowNullifierMembershipWitness,
-    ]);
 
     // 4. Verify the l2 recipient's migration signature.
     await assertValidMigrationSignature(
@@ -777,14 +809,14 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
     const { publicInputs, finalDigest } = buildFrozenDepositRefundFinalDigest({
       portalDomain,
       frozenArchiveRoot: input.frozenArchiveRoot,
-      amount: input.amount,
+      amount,
       executor: input.executor,
       userPayloadHash: input.userPayloadHash,
-      siloedNullifier,
+      nullifiers,
     });
     const signature = this.ecdsaSigner.sign(finalDigest);
 
-    return { siloedNullifier, publicInputs, finalDigest, signature };
+    return { nullifiers, amount, publicInputs, finalDigest, signature };
   }
 
   /**
