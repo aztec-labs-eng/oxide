@@ -299,6 +299,73 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
+  describe('when the target requires more gas left than it uses', () => {
+    /** A target that reverts unless the call has `required` gas, as an ERC-4337 EntryPoint requires the user operation's gas limits. */
+    const requiringGas =
+      (required: bigint, result: bigint) =>
+      (request: unknown): Promise<SimulatedCall> =>
+        (request as SimulatedExecute).blocks[0].calls[0].gas < required
+          ? REVERT()
+          : Promise.resolve({ status: 'success' as const, result });
+
+    it('doubles the gas limit until a simulation passes, and sends that gas limit', async () => {
+      await withStore(async store => {
+        const { submitter, simulateBlocks, sendTransaction } = buildSubmitter(store, {
+          quote: requiringGas(1_000_000n, 10n ** 6n),
+        });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, deferred: 0 });
+        expect(simulatedCalls(simulateBlocks).map(call => call.gas)).toEqual([
+          15_000_000n,
+          15_000_000n,
+          SIMULATED_GAS_LIMIT,
+          2n * SIMULATED_GAS_LIMIT,
+          4n * SIMULATED_GAS_LIMIT,
+          8n * SIMULATED_GAS_LIMIT,
+        ]);
+        expect(simulatedMinPayouts(simulateBlocks).slice(1)).toEqual(Array(5).fill(10n ** 6n));
+        const [request] = sendTransaction.mock.calls[0];
+        const gasLimit = 8n * SIMULATED_GAS_LIMIT + 2n * UINT256_EXTRA_CALLDATA_GAS;
+        expect(request.gas).toBe(gasLimit);
+        // The target can use all of the gas limit, so the gas to cover is 2/3 of it, not the 100k gas used.
+        expect(sentPayoutArgs(request.data as Hex)).toEqual({
+          minPayout: 0n,
+          gasToCover: (2n * gasLimit + 2n) / 3n,
+          tokenWeiPerEth: WEI_PER_ETH,
+        });
+      });
+    });
+
+    it('defers without an attempt when the simulation fails at the gas cap', async () => {
+      await withStore(async store => {
+        // The payout quote and the gas simulation pass. Each simulation at a gas limit fails, also at the cap.
+        let calls = 0;
+        const quote = (_request: unknown): Promise<SimulatedCall> =>
+          ++calls <= 2 ? Promise.resolve({ status: 'success' as const, result: 10n ** 6n }) : REVERT();
+        const { submitter, simulateBlocks, sendTransaction } = buildSubmitter(store, { quote });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 0, deferred: 1 });
+        expect(sendTransaction).not.toHaveBeenCalled();
+        expect(simulatedCalls(simulateBlocks).at(-1)?.gas).toBe(15_000_000n);
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
+          status: 'pending',
+          attempts: 0,
+        });
+      });
+    });
+
+    it('defers a payout that covers the gas used but not 2/3 of the gas limit', async () => {
+      await withStore(async store => {
+        // PAYOUT covers the 100k gas used, but not 2/3 of the 1.2M gas limit.
+        const { submitter, sendTransaction } = buildSubmitter(store, { quote: requiringGas(1_000_000n, PAYOUT) });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 0, deferred: 1 });
+        expect(sendTransaction).not.toHaveBeenCalled();
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ lastReason: 'unprofitable' });
+      });
+    });
+  });
+
   describe('with a legacy executor', () => {
     // The relayer's fee ceiling: twice the base fee of 3 plus the tip of 1. The quote price is 4.
     const feeValues = { maxFeePerGas: 4n, maxPriorityFeePerGas: 1n };

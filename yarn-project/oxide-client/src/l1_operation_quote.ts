@@ -123,12 +123,33 @@ export function simulationGasLimit(quoteBlock: L1OperationQuoteBlock): bigint {
 }
 
 /**
- * The gas limit for a call that used `gasUsed` after refunds in a simulation: 3/2 of it, capped at
+ * The first gas limit for a call that used `gasUsed` after refunds in a simulation: 3/2 of it, capped at
  * {@link simulationGasLimit}. The gas before refunds is at most 5/4 of the gas after them (EIP-3529). The rest covers
- * the gas that the 63/64 rule keeps back in nested calls. A simulation at this limit confirms it.
+ * the gas that the 63/64 rule keeps back in nested calls. A simulation at this limit confirms it. If that simulation
+ * fails, {@link nextL1OperationGasLimit} gives the next limit to try.
  */
 export function l1OperationGasLimit(gasUsed: bigint, quoteBlock: L1OperationQuoteBlock): bigint {
   return minBigint((gasUsed * 3n) / 2n, simulationGasLimit(quoteBlock));
+}
+
+/**
+ * The gas limit to try after a simulation at `gasLimit` failed: twice it, capped at {@link simulationGasLimit}.
+ * Undefined when `gasLimit` is at the cap already. A target can require more gas left than it uses, for example an
+ * ERC-4337 EntryPoint that requires the gas limits of a user operation.
+ */
+export function nextL1OperationGasLimit(gasLimit: bigint, quoteBlock: L1OperationQuoteBlock): bigint | undefined {
+  const cap = simulationGasLimit(quoteBlock);
+  return gasLimit >= cap ? undefined : minBigint(gasLimit * 2n, cap);
+}
+
+/**
+ * The least gas to cover for a transaction with `gasLimit`: 2/3 of it, rounded up. The target can use all of the gas
+ * limit in the sent transaction, also when it used less in each simulation. With this floor, the gas that the payout
+ * does not cover is at most half of the gas that it covers. At the first gas limit, the floor is not more than the
+ * simulated gas to cover.
+ */
+export function minGasToCover(gasLimit: bigint): bigint {
+  return (gasLimit * 2n + 2n) / 3n;
 }
 
 /** `gasCostInToken` at the gas price that the transaction pays if the base fee holds: the base fee plus the tip. */
