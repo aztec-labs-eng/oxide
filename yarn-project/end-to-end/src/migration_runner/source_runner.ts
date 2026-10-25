@@ -24,6 +24,7 @@ import {
 } from '@oxide/oxide-client/atlatl/index.js';
 import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
+import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
 import type { NullificationEffectData } from '@oxide/oxide-client/token_operations_collector.js';
 import { type VerifiedWithdrawalInTx, verifyWithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
 import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
@@ -528,13 +529,17 @@ export class SourceRunner {
         if (notes.length === 0) {
           throw new Error(`Scenario ${id} has no discovered frozen notes`);
         }
+        const owner = rollup.passkeyAccount(scenario.owner);
+        // The signature covers every refund with this executor call, so all batches use it.
+        const migrationSignature = await signMigrationOf(owner, executorCall);
         for (let i = 0; i < notes.length; i += MAX_FROZEN_NOTES_PER_REFUND) {
           calldatas.push(
             await buildRefundFrozenNotesCalldata(ctx, {
               executorCall,
               notesToRefund: notes.slice(i, i + MAX_FROZEN_NOTES_PER_REFUND),
-              owner: rollup.passkeyAccount(scenario.owner),
+              owner,
               resolveSpendMetadata: portal.resolveSpendMetadata,
+              migrationSignature,
             }),
           );
         }
@@ -542,27 +547,31 @@ export class SourceRunner {
       }
       case 'frozen-deposit': {
         const deposit = scenario.deposit!;
+        const recipient = await rollup.refundRecipient(scenario.owner);
         calldatas.push(
           await buildRefundFrozenDepositCalldata(ctx, {
             executorCall,
             amount: deposit.amount,
             sharedSecretSalt: deposit.sharedSecretSalt,
-            ...(await rollup.refundRecipient(scenario.owner)),
+            ...recipient,
             messageKey: deposit.messageKey,
             messageLeafIndex: deposit.messageLeafIndex,
+            migrationSignature: await signMigrationOf(recipient.l2Recipient, executorCall),
           }),
         );
         break;
       }
       case 'unprocessed-deposit': {
         const deposit = scenario.deposit!;
+        const recipient = await rollup.refundRecipient(scenario.owner);
         calldatas.push(
           await buildRefundUnprocessedDepositCalldata(ctx, {
             executorCall,
             amount: deposit.amount,
             sharedSecretSalt: deposit.sharedSecretSalt,
-            ...(await rollup.refundRecipient(scenario.owner)),
+            ...recipient,
             messageLeafIndex: deposit.messageLeafIndex,
+            migrationSignature: await signMigrationOf(recipient.l2Recipient, executorCall),
           }),
         );
         break;

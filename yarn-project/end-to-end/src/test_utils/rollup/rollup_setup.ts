@@ -48,7 +48,7 @@ import {
 } from '@oxide/l1-contracts';
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
 import type { SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
-import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
+import type { RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
 
 import path from 'node:path';
 import {
@@ -140,8 +140,8 @@ export class RollupSetup {
   private constructor(
     public readonly context: EndToEndContext,
     /**
-     * Genesis-funded passkey test accounts with their secrets, for spend-metadata resolution and refund
-     * authorization. Every entry is also in `context.accounts`.
+     * Genesis-funded passkey test accounts with their secrets, for spend-metadata resolution and migration
+     * signatures. Every entry is also in `context.accounts`.
      */
     public readonly fundedAccounts: PasskeyTestAccountData[],
     /**
@@ -304,7 +304,7 @@ export class RollupSetup {
   }
 
   /**
-   * The refund handle of {@link schnorrAccount}. Its address commits to no passkey, so it authorizes refunds with its
+   * The refund handle of {@link schnorrAccount}. Its address commits to no passkey, so it signs migrations with its
    * master fallback key.
    */
   async schnorrRefundOwner(): Promise<RefundOwner> {
@@ -331,7 +331,7 @@ export class RollupSetup {
         initializationHash: instance.initializationHash,
         deployer: instance.deployer,
       },
-      authorizer: { kind: 'fallbackKey', masterFallbackSecretKey: keys.masterFallbackSecretKey },
+      signer: { kind: 'fallbackKey', fbskM: keys.masterFallbackSecretKey },
     };
   }
 

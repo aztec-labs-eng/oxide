@@ -19,9 +19,10 @@ import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { StubPasskeySigner } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import { buildFrozenNotesRefundProof, getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
+import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
-import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
+import type { RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
 import type { FrozenNotesRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { captureSnapshot } from '@oxide/snapshot-service/capture.js';
 import { createCaptureSources } from '@oxide/snapshot-service/capture_sources.js';
@@ -127,15 +128,18 @@ describe('e2e_frozen_notes_refund', () => {
     if (opts.expectedAmount !== undefined && opts.expectedAmount !== amount) {
       throw new Error(`Expected refund amount ${opts.expectedAmount}, but spent notes sum to ${amount}`);
     }
+    const executorCall = plainExecutorCall(portal, l1Recipient);
+    const ownerAccount = opts.ownerAccount ?? rollupSetup.passkeyAccount(owner);
     return buildFrozenNotesRefundProof(portal.portal, {
       chain: snapshot,
       signer: opts.signer ?? portal.signer,
       archive,
-      executor: portal.plainWithdrawalExecutor.address,
-      userPayloadHash: getUserPayloadHash(plainExecutorCall(portal, l1Recipient).userPayload),
+      executor: executorCall.executor,
+      userPayloadHash: getUserPayloadHash(executorCall.userPayload),
       notes,
       resolveSpendMetadata,
-      owner: opts.ownerAccount ?? rollupSetup.passkeyAccount(owner),
+      owner: ownerAccount,
+      migrationSignature: await signMigrationOf(ownerAccount, executorCall),
     });
   }
 
@@ -445,9 +449,9 @@ describe('e2e_frozen_notes_refund', () => {
         // refund builder rejects a foreign passkey before the TEE and the circuit, which make the same check.
         const tamperedOwner: RefundOwner = {
           ...rollupSetup.passkeyAccount(alice),
-          authorizer: {
+          signer: {
             kind: 'passkey',
-            signer: StubPasskeySigner.random(),
+            passkeySigner: StubPasskeySigner.random(),
             passkeySet: rollupSetup.fundedAccount(alice).passkeySet,
           },
         };
@@ -468,13 +472,13 @@ describe('e2e_frozen_notes_refund', () => {
     it(
       'Carol refunds her portal D note with her second passkey',
       async () => {
-        // Carol's address commits a set of two passkeys. An assertion by the second one, with the slots of the set,
-        // authorizes the refund in the TEE and in the circuit.
+        // Carol's address commits a set of two passkeys. A migration signature by the second one, with the slots of the
+        // set, authorizes the refund in the TEE and in the circuit.
         await portalD.freeze();
         const carolAccount = rollupSetup.fundedAccount(carol);
         const secondPasskeyOwner: RefundOwner = {
           ...carolAccount.account,
-          authorizer: { kind: 'passkey', signer: carolAccount.signers[1], passkeySet: carolAccount.passkeySet },
+          signer: { kind: 'passkey', passkeySigner: carolAccount.signers[1], passkeySet: carolAccount.passkeySet },
         };
         const refundAmount = CAROL_DEPOSIT_AMOUNT - CAROL_TRANSFER_AMOUNT;
 

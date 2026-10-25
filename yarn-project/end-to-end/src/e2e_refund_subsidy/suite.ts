@@ -10,6 +10,7 @@ import {
   buildRefundUnprocessedDepositCalldata,
 } from '@oxide/oxide-client/atlatl/index.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
+import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
 import type { NullificationEffectData } from '@oxide/oxide-client/token_operations_collector.js';
 import {
   type BroadcastL1Operation,
@@ -292,30 +293,36 @@ export function describeRefundSubsidy(
         tipRecipient: portal.operationExecutorAddress,
       });
       if (item.kind === 'notes') {
+        const owner = rollupSetup.passkeyAccount(noteOwner);
         return await buildRefundFrozenNotesCalldata(l1Context, {
           executorCall,
           notesToRefund: item.notes,
-          owner: rollupSetup.passkeyAccount(noteOwner),
+          owner,
           resolveSpendMetadata: portal.resolveSpendMetadata,
+          migrationSignature: await signMigrationOf(owner, executorCall),
         });
       }
       const { deposit } = item;
       if (shape === 'frozen deposit') {
+        const refundRecipient = await rollupSetup.refundRecipient(frozenDepositRecipient);
         return await buildRefundFrozenDepositCalldata(l1Context, {
           executorCall,
           amount: deposit.amount,
           sharedSecretSalt: deposit.sharedSecretSalt,
-          ...(await rollupSetup.refundRecipient(frozenDepositRecipient)),
+          ...refundRecipient,
           messageKey: deposit.messageKey,
           messageLeafIndex: deposit.messageLeafIndex,
+          migrationSignature: await signMigrationOf(refundRecipient.l2Recipient, executorCall),
         });
       }
+      const refundRecipient = await rollupSetup.refundRecipient(unprocessedDepositRecipient);
       return await buildRefundUnprocessedDepositCalldata(l1Context, {
         executorCall,
         amount: deposit.amount,
         sharedSecretSalt: deposit.sharedSecretSalt,
-        ...(await rollupSetup.refundRecipient(unprocessedDepositRecipient)),
+        ...refundRecipient,
         messageLeafIndex: deposit.messageLeafIndex,
+        migrationSignature: await signMigrationOf(refundRecipient.l2Recipient, executorCall),
       });
     };
 

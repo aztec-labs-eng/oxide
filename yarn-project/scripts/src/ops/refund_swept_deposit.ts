@@ -14,6 +14,7 @@ import {
   readResolverOperator,
 } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
+import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
 import { fetchSipaEvents } from '@oxide/oxide-client/sipa_events.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
@@ -101,6 +102,8 @@ async function main() {
   const fromBlock = head > lookback ? head - lookback : 0n;
 
   const portalDomain = await portal.getPortalDomain();
+  const executorCall = parseExecutorCall(process.argv, l1Recipient);
+  const migrationSignature = await signMigrationOf(recipientKeys.l2Recipient, executorCall);
 
   let refunded = 0n;
   let alreadyRefunded = 0;
@@ -160,12 +163,13 @@ async function main() {
         const { txHash } = await l1Ops.refundFrozenDeposit(
           { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
           {
-            executorCall: parseExecutorCall(process.argv, l1Recipient),
+            executorCall,
             amount,
             sharedSecretSalt,
             ...recipientKeys,
             messageKey: Fr.fromHexString(log.args.key!),
             messageLeafIndex: leafIndex,
+            migrationSignature,
           },
           { waitForReceipt: true },
         );

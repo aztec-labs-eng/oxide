@@ -7,11 +7,7 @@
 use aztec::hash::compute_secret_hash;
 use aztec::protocol::hash::sha256_to_field;
 
-// Domain separators for the per-flow refund authorization messages (poseidon2 separators). The owner's passkey signs
-// each message through a WebAuthn assertion that the refund circuits verify.
-pub global DOM_SEP__UNPROCESSED_DEPOSIT_AUTH: u32 = 0xF40C5D55;
-pub global DOM_SEP__FROZEN_NOTES_AUTH: u32 = 0xF0E1AC72;
-pub global DOM_SEP__FROZEN_DEPOSIT_AUTH: u32 = 0xF302E55A;
+pub global DOM_SEP__MIGRATION: Field = sha256_to_field("OXIDE_MIGRATION".as_bytes());
 
 pub global DOM_SEP__PASSKEY_IMMUTABLES: Field = sha256_to_field("ALPHA_KEY".as_bytes());
 

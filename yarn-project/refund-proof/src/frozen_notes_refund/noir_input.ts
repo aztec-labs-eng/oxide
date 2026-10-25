@@ -10,8 +10,8 @@ import {
   mapBlockHeader,
   mapGrumpkinScalar,
   mapMembershipWitness,
+  mapMigrationSignature,
   mapPublicKeys,
-  mapRefundAuthorization,
 } from '../noir_input_mappers.js';
 import type { FrozenNotesRefundProofInput, RefundInputNote } from './types.js';
 
@@ -34,7 +34,7 @@ export function buildNoirInput(input: FrozenNotesRefundProofInput): Record<strin
     owner_public_keys: mapPublicKeys(input.ownerPublicKeys),
     owner_instance: mapAccountInstancePreimage(input.ownerInstance),
     owner_nhk_m: mapGrumpkinScalar(input.ownerNhkM),
-    auth: mapRefundAuthorization(input.auth),
+    migration_signature: mapMigrationSignature(input.migrationSignature),
   };
 }
 

@@ -10,8 +10,7 @@ import { MerkleTreeId, type NullifierMembershipWitness } from '@aztec-labs/stdli
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { computeNoteNullifier } from '@oxide/oxide-lib/hash.js';
-import { computeFrozenNotesRefundAuthMessage } from '@oxide/oxide-lib/refund_auth_message.js';
-import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
+import type { MigrationSignature, RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
 import type { FrozenNotesRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/refund-proof/frozen_notes_refund/types.js';
 import { RefundInputNote, generateFrozenNotesRefundProof } from '@oxide/refund-proof/index.js';
@@ -19,7 +18,7 @@ import { RefundInputNote, generateFrozenNotesRefundProof } from '@oxide/refund-p
 import { type ArchiveRef, resolveFreezeArchive } from './archive_ref.js';
 import type { ChainDataSource } from './chain_data_source.js';
 import { PermanentError } from './errors.js';
-import { assertRefundOwner, buildRefundAuthorization } from './refund_signature.js';
+import { assertRefundOwner } from './sign_migration.js';
 import {
   type NullificationEffectData,
   type SpendMetadataResolver,
@@ -107,6 +106,8 @@ export async function buildFrozenNotesRefundProof(
     owner: RefundOwner;
     userPayloadHash: Fr;
     resolveSpendMetadata: SpendMetadataResolver;
+    /** The owner's migration signature. It must cover this refund (see `signMigration`). */
+    migrationSignature: MigrationSignature;
   },
 ): Promise<{ proof: Buffer; finalization: FrozenNotesRefundFinalizationOutput; publicInputs: Fr[] }> {
   if (args.notes.length === 0) {
@@ -175,14 +176,6 @@ export async function buildFrozenNotesRefundProof(
     throw new Error(`Frozen tip ${frozenTipHash} is not in archive ${frozenArchiveRoot}`);
   }
 
-  // The owner authorizes one message for the whole refund. It commits to the unique note hash of every note in input
-  // order (settled notes have `provenNoteHash` equal to their unique note hash), the destination and the tip. The TEE
-  // and the Noir circuit each recompute the same message and verify this authorization in the mode the owner's
-  // address selects.
-  const uniqueNoteHashes = args.notes.map(note => note.provenNoteHash);
-  const authMessage = await computeFrozenNotesRefundAuthMessage(uniqueNoteHashes, args.executor, args.userPayloadHash);
-  const auth = await buildRefundAuthorization(args.owner.authorizer, authMessage);
-
   const finalization = await args.signer.signFrozenNotesRefundFinalization({
     frozenArchiveRoot,
     notes: spentNotes,
@@ -194,7 +187,7 @@ export async function buildFrozenNotesRefundProof(
     owner: args.owner.address,
     ownerPublicKeys: args.owner.publicKeys,
     ownerInstance: args.owner.instance,
-    auth,
+    migrationSignature: args.migrationSignature,
   });
 
   const proofInputNotes = await buildProofInputNotes(
@@ -223,7 +216,7 @@ export async function buildFrozenNotesRefundProof(
       ownerInstance: args.owner.instance,
       // Every note has the same owner (asserted above). They all share one master nullifier hiding key.
       ownerNhkM: spendMetadata[0]!.masterNullifierHidingKey,
-      auth,
+      migrationSignature: args.migrationSignature,
     },
     { logger },
   );

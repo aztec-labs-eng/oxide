@@ -418,14 +418,43 @@ There are three refund paths for the stuck funds, shown in the following graphic
 
 ![Flows of funds](./flows_of_funds.svg)
 
-Each refund requires a second authorization factor on top of the proof of stuck funds. The authorization is over a authorization message that commits to the funds, the `executor`, and the `userPayloadHash`. This binds the executor and its payload into the signed payload which allows for the relayer to not be trusted.
+#### Migration signature
 
-There are two authorization modes, and the owner's address indicates which one applies. The circuit recomputes the address from the mode's `immutablesHash`, so an account cannot use the mode its address does not pin:
+Every refund requires the owner's **migration signature** on top of the proof of stuck funds. It signs `refundCommitment = H(executor, userPayloadHash)`, so one signature covers every refund of the owner to that executor and payload. The relayer cannot redirect the funds.
 
-- **Passkey mode**, for an account that commits passkeys. The address preimage commits to a set of up to 8 P-256 passkeys through `immutablesHash = H_set(slots)`. The owner authorizes with a WebAuthn assertion by any passkey of the set. A change to the set gives a new address.
-- **Fallback-key mode**, for a **fallback-key owner**: an owner whose address preimage has `immutablesHash = 0`, so the address commits to no passkey. An escrow contract whose keys derive from a shared secret is of this kind. The owner authorizes with a Grumpkin-Schnorr signature under the master fallback key `fbsk_m` that the address commits to through its `publicKeys`, so whoever knows the secret can recover the funds.
+> **Note:** The signature is not bound to one refund. Any refund circuit accepts it for any funds of the owner.
 
-Every key derived from the account's master secret key is a hot software key. In passkey mode the passkey is hardware-bound, and the authenticator releases an assertion only after a biometric or PIN check, so recovery to an arbitrary L1 address needs the same authority as ordinary spending. In fallback-key mode `fbsk_m` is the one address-preimage key the key store and the TEE never hold, so it is still a factor neither of them can supply. The Noir circuit verifies the authorization, and the TEE mirrors the check. Verification stays inside the proof because it would otherwise link a private note to the user's public L1 identity.
+The record update of the migration is a separate signature (see [Migration](./l1_user_account_management.md#migration)).
+
+The owner's L2 account address selects the signing mode:
+
+- **Passkey mode.** The address preimage commits to a passkey set through `immutablesHash`. A passkey of the set signs `refundCommitment` with a WebAuthn assertion.
+- **Fallback-key mode.** The address preimage has `immutablesHash = 0`. The master fallback key `fbsk_m` signs `refundCommitment` with Grumpkin-Schnorr. Escrows and other non-account contracts use this mode.
+
+Each refund circuit and the TEE verify the signature against the address of the owner of the funds.
+
+```text
+                          owner
+                            ║
+                            ║  H(publicKeys, partialAddress)
+                  ┌─────────╨─────────┐
+                  ▼                   ▼
+              publicKeys        partialAddress
+                  ║                   ║
+                  ║                   ║  H(contractClassId, H(salt, initHash,
+                  ║                   ║    deployer, immutablesHash))
+                  ▼                   ▼
+              fbpkMHash         immutablesHash
+                  ║                   ║
+                  ║  H(fbpk_m)        ║  H_set(slots), with H(passkey) in a slot
+                  ▼                   ▼
+               fbpk_m              passkey
+                  │                   │
+                  │ Grumpkin-Schnorr  │ WebAuthn assertion
+                  └─────────┬─────────┘
+                            ▼
+           refundCommitment = H(executor°, userPayloadHash°)
+```
 
 #### 1. Unprocessed Deposit Refund
 
@@ -444,9 +473,7 @@ This refund flow must ensure that the message exists, that it was never absorbed
 
    Any message at or beyond that index had not yet been pulled into L2 at freeze time.
 
-3. **Recipient authorization.** The TEE and the circuit recompute the deposit message hash, open the recipient's address preimage down to the key of the authorization mode, and verify the authorization over the message hash.
-
-With this authorization check a leak of the full message preimage is not enough to steal the funds.
+3. **Recipient's migration signature.** See [Migration signature](#migration-signature).
 
 Once the portal verifies the Noir proof and the TEE signature (both over the same public inputs, the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it transfers `amount` to `executor` and calls it with the user payload.
 
@@ -499,33 +526,25 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
               ║
               ║  H_secret(sharedSecretSalt, recipient)
               ▼
-           recipient
+           recipient ──► migration signature
+              ║          over (executor°, userPayloadHash°)
               ║
               ║  H(publicKeys, partialAddress)
-        ┌─────╨───────────┐
-        ▼                 ▼
-    publicKeys      partialAddress
-        ║                 ║
-        ║                 ║  H(contractClassId, H(salt, initHash,
-        ▼                 ║    deployer, immutablesHash))
-    npkMHash              ▼
-        ▲           immutablesHash
-        ║                 ║
-        ║  H(derive(NHK)) ║  H_set(slots), with H(passkey) in a slot
-        ║                 ▼
-       NHK             passkey
-                          │
-                          │  verifies
-                          ▼
-                 WebAuthn assertion over
-                 H(messageHash°, executor°, userPayloadHash°)
+              ▼
+          publicKeys
+              ║
+              ▼
+          npkMHash
+              ▲
+              ║  H(derive(NHK))
+             NHK
 ```
 
 > _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations. `depositRecord` is in a single-line box because it is not a public input: only the L1 portal checks it._
 
 The two chains descend from different roots. The left chain proves that the portal sent the message at `messageLeafIndex` through `deposit`. The L1 portal checks the left chain in Solidity; the circuit and the TEE only take `messageHash` as a public input.
 The right chain proves non-absorption.
-The key branches tie the L2 `recipient` opened from the message preimage to both the passkey (verifying the WebAuthn assertion, with `executor` and `userPayloadHash` pinned as public inputs) and `NHK` (used to compute the nullifier). In fallback-key mode the passkey branch is replaced: `immutablesHash` is zero, and the Grumpkin-Schnorr signature is verified against the `fbpk_m` that `publicKeys` commits to.
+The `NHK` branch ties the L2 `recipient` opened from the message preimage to the key that computes the nullifier. The migration signature branch is in [Migration signature](#migration-signature).
 
 #### 2. Frozen Deposit Refund
 
@@ -541,8 +560,7 @@ A Noir circuit and the TEE perform these 3 checks:
 2. **Non-spend.** The circuit derives the per-deposit siloed nullifier that an L2 spend would emit and proves it is absent from the frozen tip's nullifier tree.
    If the deposit had been spent on L2 before the freeze, that nullifier would exist and the proof would fail.
 
-3. **Recipient authorization.** The circuit and the TEE each open the L2 recipient's address preimage down to the key of the authorization mode and verify the authorization over $(\texttt{messageHash}, \texttt{executor}, \texttt{userPayloadHash})$.
-   A leak of the full deposit message preimage is not enough to steal the funds.
+3. **Recipient's migration signature.** See [Migration signature](#migration-signature).
 
 The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover for them.
 Pinning `l1Portal` to `address(this)` is what closes the cross-portal drain attack: without it, anyone could deploy a contract that pushes a deposit-shaped leaf into the inbox under their own L1 actor, then submit the resulting proof against a victim portal whose escrow they want to drain.
@@ -592,31 +610,23 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
                   ║
                   ║  H(sharedSecretSalt, recipient)
                   ▼
-               recipient
+               recipient ──► migration signature
+                  ║          over (executor°, userPayloadHash°)
                   ║
                   ║  H(publicKeys, partialAddress)
-            ┌─────╨───────────┐
-            ▼                 ▼
-        publicKeys      partialAddress
-            ║                 ║
-            ║                 ║  H(contractClassId, H(salt, initHash,
-            ▼                 ║    deployer, immutablesHash))
-        npkMHash              ▼
-            ▲           immutablesHash
-            ║                 ║
-            ║  H(derive(NHK)) ║  H_set(slots), with H(passkey) in a slot
-            ║                 ▼
-           NHK             passkey
-                              │
-                              │  verifies
-                              ▼
-                     WebAuthn assertion over
-                     H(messageHash, executor°, userPayloadHash°)
+                  ▼
+              publicKeys
+                  ║
+                  ▼
+              npkMHash
+                  ▲
+                  ║  H(derive(NHK))
+                 NHK
 ```
 
 > _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
 
-The two parallel chains (left: the message sits in the L1→L2 message tree at `messageLeafIndex`; right: its derived nullifier is absent from the nullifier tree). The passkey branch is the same as in the unprocessed deposit refund: `recipient` opens to `partialAddress`, `partialAddress` opens to `immutablesHash`, and `immutablesHash` opens to the passkey set that holds the passkey that verifies the assertion. In fallback-key mode the passkey branch is replaced by the fallback-key branch: `immutablesHash` is zero and `publicKeys` commits to the `fbpk_m` that verifies the signature.
+The two parallel chains (left: the message sits in the L1→L2 message tree at `messageLeafIndex`; right: its derived nullifier is absent from the nullifier tree). The `NHK` and migration signature branches are the same as in the unprocessed deposit refund.
 
 #### 3. Frozen Notes Refund
 
@@ -635,8 +645,7 @@ A Noir circuit and the TEE together perform these four checks (both are anchored
    The circuit and the TEE each sum the verified notes' amounts and assert the result equals the `amount` public input the portal releases.
    Recomputing it on both sides prevents a prover from inflating the payout beyond the face value of the notes actually checked.
 
-4. **Owner authorization.** A proof refunds the notes of one owner. The owner, the owner's `publicKeys` and the owner's `NHK` are one circuit input each for the whole proof. The circuit and the TEE each open the owner's address preimage down to the key of the authorization mode and verify one authorization over $(\texttt{executor}, \texttt{userPayloadHash}, \texttt{uniqueNoteHash}_1, \ldots, \texttt{uniqueNoteHash}_n)$, where a padding slot contributes zero.
-   One assertion covers the whole batch, so one biometric confirmation authorizes every note and one payout across the whole refund. A leak of the note material is not enough to steal the funds.
+4. **Owner's migration signature.** A proof refunds the notes of one owner. The owner, the owner's `publicKeys` and the owner's `NHK` are one circuit input each for the whole proof. See [Migration signature](#migration-signature).
 
 The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover, closing the same cross-portal drain attack described in the frozen deposit refund path.
 
@@ -678,39 +687,30 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
                   ║    H(amount°, owner,        ║       H(uniqueNoteHash, NHK_app))
                   ║      slot, rand)))          ║
                   ▼                             ║  NHK_app = derive(NHK, l2Token°)
-                owner                           ║
+                owner ──► migration signature   ║
+                  ║       over (executor°,      ║
+                  ║       userPayloadHash°)     ║
                   ║                             ║
                   ║  H(publicKeys, partialAddress)
-            ┌─────╨───────────┐                 ║
-            ▼                 ▼                 ║
-        publicKeys      partialAddress          ║
-            ║                 ║                 ║
-            ║                 ║  H(contractClassId, H(salt, initHash,
-            ▼                 ║    deployer, immutablesHash))
-        npkMHash              ▼                 ║
-            ▲           immutablesHash          ║
-            ║                 ║                 ║
-            ║  H(derive(NHK)) ║  H_set(slots),  ║
-            ║                 ║  H(passkey) in  ║
-            ║                 ▼  a slot         ║
-           NHK             passkey              ║
-            ║                 │                 ║
-            ╚═════════════════╪═════════════════╝
-                              │  verifies
-                              ▼
-                     WebAuthn assertion over
-                     H(executor°, userPayloadHash°, uniqueNoteHash[0..n])
+                  ▼                             ║
+              publicKeys                        ║
+                  ║                             ║
+                  ▼                             ║
+              npkMHash                          ║
+                  ▲                             ║
+                  ║  H(derive(NHK))             ║
+                 NHK ═══════════════════════════╝
 
-   owner, publicKeys, partialAddress, npkMHash, NHK, immutablesHash and passkey
-   are one input each for the whole proof. Only the part of the left chain above
-   owner repeats per note: amount, rand, noteNonce and the two tree witnesses.
+   owner, publicKeys, npkMHash, NHK and the migration signature are one input
+   each for the whole proof. Only the part of the left chain above owner repeats
+   per note: amount, rand, noteNonce and the two tree witnesses.
 ```
 
 > _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
 
 `amount` is additionally constrained to equal the sum of the input notes' amounts. `chainId` and `rollupVersion` are bound to the proof only for cross-chain / cross-rollup replay protection and do not feed any derivation, so they do not appear in the chain above.
 
-The two parallel chains (left: the note is in the note hash tree; right: its nullifier is not in the nullifier tree) both descend from `blockHeader`. The right chain is only meaningful because `NHK` is forced to be the owner's key, which the circuit checks once before it loops over the notes. The authorization branch reuses the same `owner` binding through `partialAddress`, `immutablesHash`, the passkey set, and the passkey, with `executor` and `userPayloadHash` pinned as public inputs. In fallback-key mode the passkey branch is replaced by the fallback-key branch: `immutablesHash` is zero and `publicKeys` commits to the `fbpk_m` that verifies the signature.
+The two parallel chains (left: the note is in the note hash tree; right: its nullifier is not in the nullifier tree) both descend from `blockHeader`. The right chain is only meaningful because `NHK` is forced to be the owner's key, which the circuit checks once before it loops over the notes. The migration signature verifies against `owner` (see [Migration signature](#migration-signature)).
 
 ### Reading the frozen chain
 

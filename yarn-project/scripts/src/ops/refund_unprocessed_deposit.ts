@@ -4,6 +4,7 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import { load as loadAccount } from '@oxide/deploy-lib/account_store.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
+import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
 
 import { readFileSync } from 'node:fs';
 
@@ -54,14 +55,16 @@ async function main() {
   const amount = BigInt(residual.amount);
   console.log(`Refunding unprocessed deposit ${amount} for ${alias} → L1 ${l1Recipient.toString()}`);
 
+  const executorCall = parseExecutorCall(process.argv, l1Recipient);
   const { txHash } = await l1Ops.refundUnprocessedDeposit(
     { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
     {
-      executorCall: parseExecutorCall(process.argv, l1Recipient),
+      executorCall,
       amount,
       sharedSecretSalt: Fr.fromString(residual.sharedSecretSalt),
       ...recipient,
       messageLeafIndex,
+      migrationSignature: await signMigrationOf(recipient.l2Recipient, executorCall),
     },
     { waitForReceipt: true },
   );

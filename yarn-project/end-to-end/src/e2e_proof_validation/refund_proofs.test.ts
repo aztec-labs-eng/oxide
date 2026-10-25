@@ -16,6 +16,7 @@ import {
 } from '@oxide/l1-contracts';
 import { buildFrozenDepositRefundProof } from '@oxide/oxide-client/frozen_deposit.js';
 import { buildFrozenNotesRefundProof } from '@oxide/oxide-client/frozen_notes.js';
+import { signMigration } from '@oxide/oxide-client/sign_migration.js';
 import { buildUnprocessedDepositRefundProof } from '@oxide/oxide-client/unprocessed_deposit.js';
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 
@@ -63,12 +64,19 @@ const ROWS: ProofRow[] = [
       const { portal, noteOwner } = fixture;
       const notes = await portal.refundableFrozenNotes(noteOwner);
       expect(notes.length).toBeGreaterThan(0);
+      const context = proofContext(rollupSetup, fixture);
+      const owner = rollupSetup.passkeyAccount(noteOwner);
       return await buildFrozenNotesRefundProof(portal.portal, {
-        ...proofContext(rollupSetup, fixture),
+        ...context,
         archive: await portal.getFrozenArchive(),
         notes,
         resolveSpendMetadata: portal.resolveSpendMetadata,
-        owner: rollupSetup.passkeyAccount(noteOwner),
+        owner,
+        migrationSignature: await signMigration({
+          signer: owner.signer,
+          executor: context.executor,
+          userPayloadHash: context.userPayloadHash,
+        }),
       });
     },
   },
@@ -79,14 +87,21 @@ const ROWS: ProofRow[] = [
     verifierAddress: fixture => fixture.portal.frozenDepositRefundVerifierAddress,
     prove: async (rollupSetup, fixture) => {
       const { amount, sharedSecretSalt, recipient, messageKey, messageLeafIndex } = fixture.frozenDeposit;
+      const context = proofContext(rollupSetup, fixture);
+      const refundRecipient = await rollupSetup.refundRecipient(recipient);
       return await buildFrozenDepositRefundProof(fixture.portal.portal, {
-        ...proofContext(rollupSetup, fixture),
+        ...context,
         archive: await fixture.portal.getFrozenArchive(),
         amount,
         sharedSecretSalt,
-        ...(await rollupSetup.refundRecipient(recipient)),
+        ...refundRecipient,
         messageKey,
         messageLeafIndex,
+        migrationSignature: await signMigration({
+          signer: refundRecipient.l2Recipient.signer,
+          executor: context.executor,
+          userPayloadHash: context.userPayloadHash,
+        }),
       });
     },
   },
@@ -97,13 +112,20 @@ const ROWS: ProofRow[] = [
     verifierAddress: fixture => fixture.portal.unprocessedDepositRefundVerifierAddress,
     prove: async (rollupSetup, fixture) => {
       const { amount, sharedSecretSalt, recipient, messageLeafIndex } = fixture.unprocessedDeposit;
+      const context = proofContext(rollupSetup, fixture);
+      const refundRecipient = await rollupSetup.refundRecipient(recipient);
       return await buildUnprocessedDepositRefundProof(fixture.portal.portal, {
-        ...proofContext(rollupSetup, fixture),
+        ...context,
         frozenArchive: await fixture.portal.getFrozenArchive(),
         amount,
         sharedSecretSalt,
-        ...(await rollupSetup.refundRecipient(recipient)),
+        ...refundRecipient,
         messageLeafIndex,
+        migrationSignature: await signMigration({
+          signer: refundRecipient.l2Recipient.signer,
+          executor: context.executor,
+          userPayloadHash: context.userPayloadHash,
+        }),
       });
     },
   },

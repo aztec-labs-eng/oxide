@@ -8,7 +8,7 @@ import { BlockHeader, PartialStateReference, StateReference } from '@aztec-labs/
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { computeAccountAddress } from '@oxide/oxide-lib/account_address.js';
 import { computeDepositMessageHash } from '@oxide/oxide-lib/deposit_message_hashing.js';
-import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
+import type { RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
 import type { PortalDomain, TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
@@ -17,13 +17,14 @@ import type { ArchiveRef } from './archive_ref.js';
 import type { ChainDataSource } from './chain_data_source.js';
 import { PermanentError } from './errors.js';
 import { buildFrozenDepositRefundProof } from './frozen_deposit.js';
+import { signMigration } from './sign_migration.js';
 import { buildUnprocessedDepositRefundProof } from './unprocessed_deposit.js';
 
 const NEXT_AVAILABLE_LEAF_INDEX = 2048n;
 const ABSORBED_LEAF_INDEX = 1029n;
 const UNPROCESSED_LEAF_INDEX = NEXT_AVAILABLE_LEAF_INDEX + 5n;
 
-/** An account whose address commits to no passkey, so it authorizes a refund with its master fallback key. */
+/** An account whose address commits to no passkey, so it signs migrations with its master fallback key. */
 async function fallbackKeyOwner(): Promise<{ owner: RefundOwner; masterNullifierHidingKey: GrumpkinScalar }> {
   const { masterNullifierHidingSecretKey, masterFallbackSecretKey, publicKeys } = await deriveKeys(Fr.random());
   const instance = {
@@ -37,7 +38,7 @@ async function fallbackKeyOwner(): Promise<{ owner: RefundOwner; masterNullifier
       address: await computeAccountAddress(publicKeys, instance, Fr.ZERO),
       publicKeys,
       instance,
-      authorizer: { kind: 'fallbackKey', masterFallbackSecretKey },
+      signer: { kind: 'fallbackKey', fbskM: masterFallbackSecretKey },
     },
     masterNullifierHidingKey: masterNullifierHidingSecretKey,
   };
@@ -101,17 +102,20 @@ describe('deposit refund proof builders', () => {
   describe('buildFrozenDepositRefundProof', () => {
     it('refuses a deposit that the frozen tip did not absorb', async () => {
       const deposit = await depositAt(UNPROCESSED_LEAF_INDEX);
+      const executor = EthAddress.random();
+      const userPayloadHash = Fr.random();
 
       await expect(
         buildFrozenDepositRefundProof(portal, {
           chain,
           signer,
           archive,
-          executor: EthAddress.random(),
-          userPayloadHash: Fr.random(),
+          executor,
+          userPayloadHash,
           l2Recipient: owner,
           l2RecipientMasterNullifierHidingKey: masterNullifierHidingKey,
           ...deposit,
+          migrationSignature: await signMigration({ signer: owner.signer, executor, userPayloadHash }),
         }),
       ).rejects.toStrictEqual(
         new PermanentError(
@@ -126,19 +130,22 @@ describe('deposit refund proof builders', () => {
   describe('buildUnprocessedDepositRefundProof', () => {
     it('refuses a deposit that the frozen tip absorbed', async () => {
       const deposit = await depositAt(ABSORBED_LEAF_INDEX);
+      const executor = EthAddress.random();
+      const userPayloadHash = Fr.random();
 
       await expect(
         buildUnprocessedDepositRefundProof(portal, {
           chain,
           signer,
           frozenArchive: archive,
-          executor: EthAddress.random(),
+          executor,
           amount: deposit.amount,
-          userPayloadHash: Fr.random(),
+          userPayloadHash,
           sharedSecretSalt: deposit.sharedSecretSalt,
           l2Recipient: owner,
           l2RecipientMasterNullifierHidingKey: masterNullifierHidingKey,
           messageLeafIndex: deposit.messageLeafIndex,
+          migrationSignature: await signMigration({ signer: owner.signer, executor, userPayloadHash }),
         }),
       ).rejects.toStrictEqual(
         new PermanentError(

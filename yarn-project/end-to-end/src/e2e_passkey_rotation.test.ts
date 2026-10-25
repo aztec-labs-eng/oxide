@@ -420,8 +420,8 @@ describe('e2e_passkey_rotation', () => {
     const notesToRefund = await portal.refundableFrozenNotes(accountAC.address);
     expect(notesToRefund).toHaveLength(1);
     expect(notesToRefund[0].amount.toBigInt()).toBe(refunded);
-    const authorizer = setup.passkeyAccount(accountAC.address).authorizer;
-    expect(authorizer.kind === 'passkey' && authorizer.signer.publicKey).toEqual(passkeyC.signer.publicKey);
+    const { signer } = setup.passkeyAccount(accountAC.address);
+    expect(signer.kind === 'passkey' && signer.passkeySigner.publicKey).toEqual(passkeyC.signer.publicKey);
     const l1Recipient = EthAddress.fromString(privateKeyToAccount(generatePrivateKey()).address);
     await portal.refundFrozenNotes({ owner: accountAC.address, l1Recipient, notesToRefund });
     expect(await portal.getPublicTokenBalance(l1Recipient)).toBe(refunded);

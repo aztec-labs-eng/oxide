@@ -6,19 +6,15 @@ use aztec::protocol::{
     abis::{block_header::BlockHeader, nullifier_leaf_preimage::NullifierLeafPreimage},
     address::{AztecAddress, EthAddress},
     constants::{ARCHIVE_HEIGHT, DOM_SEP__NHK_M, NOTE_HASH_TREE_HEIGHT, NULLIFIER_TREE_HEIGHT},
-    hash::{
-        compute_app_siloed_secret_key, compute_siloed_note_hash, compute_siloed_nullifier, compute_unique_note_hash,
-        poseidon2_hash_with_separator,
-    },
+    hash::{compute_app_siloed_secret_key, compute_siloed_note_hash, compute_siloed_nullifier, compute_unique_note_hash},
     merkle_tree::{check_membership, check_non_membership_with_hasher, MembershipWitness, nullifier_merkle_hash},
     public_keys::{hash_public_key, PublicKeys},
     scalar::Scalar,
-    traits::ToField,
 };
 use oxide_lib::account_address::AccountInstancePreimage;
-use oxide_lib::constants::{BALANCES_STORAGE_SLOT, DOM_SEP__FROZEN_NOTES_AUTH, MAX_FROZEN_NOTES_PER_REFUND};
+use oxide_lib::constants::{BALANCES_STORAGE_SLOT, MAX_FROZEN_NOTES_PER_REFUND};
 use oxide_token_lib::note::{compute_inner_note_hash, compute_inner_nullifier};
-use refund_lib::{assert_is_frozen_tip, assert_refund_authorized, RefundAuthorization};
+use refund_lib::{assert_is_frozen_tip, assert_valid_migration_signature, MigrationSignature};
 
 pub struct InputNote {
     pub amount: u128,
@@ -27,18 +23,6 @@ pub struct InputNote {
     pub note_membership_witness: MembershipWitness<NOTE_HASH_TREE_HEIGHT>,
     pub low_nullifier_preimage: NullifierLeafPreimage,
     pub low_nullifier_membership_witness: MembershipWitness<NULLIFIER_TREE_HEIGHT>,
-}
-
-// Mirrored by `computeFrozenNotesRefundAuthMessage` in `yarn-project/oxide-lib`.
-pub fn compute_frozen_notes_refund_auth_message(
-    unique_note_hashes: [Field; MAX_FROZEN_NOTES_PER_REFUND],
-    executor: EthAddress,
-    user_payload_hash: Field,
-) -> Field {
-    poseidon2_hash_with_separator(
-        [executor.to_field(), user_payload_hash].concat(unique_note_hashes),
-        DOM_SEP__FROZEN_NOTES_AUTH,
-    )
 }
 
 fn main(
@@ -66,8 +50,7 @@ fn main(
     owner_public_keys: PublicKeys,
     owner_instance: AccountInstancePreimage,
     owner_nhk_m: Scalar,
-    // The owner's authorization of the refund auth message.
-    auth: RefundAuthorization,
+    migration_signature: MigrationSignature,
 ) -> pub [Field; MAX_FROZEN_NOTES_PER_REFUND] {
     assert(executor != EthAddress::zero(), "executor must be non-zero");
 
@@ -78,7 +61,7 @@ fn main(
 
     // 2. BINDING THE NULLIFIER HIDING KEY TO THE OWNER.
     //
-    // The rest of the owner's address preimage is opened in step 4, once the auth message is known.
+    // The rest of the owner's address preimage is opened in step 4.
 
     // Constrain that the provided nhk_m belongs to the owner, then silo it to the token once for every note.
     assert_eq(
@@ -91,7 +74,6 @@ fn main(
     // 3. CONSTRAINING EACH NOTE
 
     let mut siloed_nullifiers = [0; MAX_FROZEN_NOTES_PER_REFUND];
-    let mut authorized_note_hashes = [0; MAX_FROZEN_NOTES_PER_REFUND];
     let mut sum: u128 = 0;
 
     for i in 0..MAX_FROZEN_NOTES_PER_REFUND {
@@ -128,15 +110,10 @@ fn main(
             assert(nullifier_not_in_tree, "nullifier already exists in nullifier tree");
         }
 
-        // Active notes contribute their nullifier and their note hash; padding emits 0 (matching the L1 padding
-        // layout). `sum` adds `n.amount` unconditionally because padding notes have amount 0 by definition.
+        // Active notes contribute their nullifier; padding emits 0 (matching the L1 padding layout). `sum` adds
+        // `n.amount` unconditionally because padding notes have amount 0 by definition.
         siloed_nullifiers[i] = if is_not_padding_note {
             siloed_nullifier
-        } else {
-            0
-        };
-        authorized_note_hashes[i] = if is_not_padding_note {
-            unique_note_hash
         } else {
             0
         };
@@ -145,10 +122,16 @@ fn main(
 
     assert_eq(sum, amount, "amount does not match sum of notes");
 
-    // 4. VERIFYING THE OWNER'S AUTHORIZATION
+    // 4. VERIFYING THE OWNER'S MIGRATION SIGNATURE
 
-    let auth_message = compute_frozen_notes_refund_auth_message(authorized_note_hashes, executor, user_payload_hash);
-    assert_refund_authorized(owner, owner_public_keys, owner_instance, auth_message, auth);
+    assert_valid_migration_signature(
+        owner,
+        owner_public_keys,
+        owner_instance,
+        executor,
+        user_payload_hash,
+        migration_signature,
+    );
 
     siloed_nullifiers
 }

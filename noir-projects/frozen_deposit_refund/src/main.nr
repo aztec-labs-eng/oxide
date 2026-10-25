@@ -6,28 +6,14 @@ use aztec::protocol::{
     abis::{block_header::BlockHeader, nullifier_leaf_preimage::NullifierLeafPreimage},
     address::{AztecAddress, EthAddress},
     constants::{ARCHIVE_HEIGHT, DOM_SEP__NHK_M, L1_TO_L2_MSG_TREE_HEIGHT, NULLIFIER_TREE_HEIGHT},
-    hash::{compute_app_siloed_secret_key, compute_siloed_nullifier, poseidon2_hash_with_separator},
+    hash::{compute_app_siloed_secret_key, compute_siloed_nullifier},
     merkle_tree::{check_membership, check_non_membership_with_hasher, MembershipWitness, nullifier_merkle_hash},
     public_keys::{hash_public_key, PublicKeys},
     scalar::Scalar,
-    traits::ToField,
 };
 use oxide_lib::account_address::AccountInstancePreimage;
-use oxide_lib::constants::DOM_SEP__FROZEN_DEPOSIT_AUTH;
 use oxide_token_lib::deposit_message_hashing::{compute_deposit_message_hash, compute_deposit_message_nullifier};
-use refund_lib::{assert_is_frozen_tip, assert_refund_authorized, RefundAuthorization};
-
-// Mirrored by `computeFrozenDepositRefundAuthMessage` in `yarn-project/oxide-lib`.
-pub fn compute_frozen_deposit_refund_auth_message(
-    message_hash: Field,
-    executor: EthAddress,
-    user_payload_hash: Field,
-) -> Field {
-    poseidon2_hash_with_separator(
-        [message_hash, executor.to_field(), user_payload_hash],
-        DOM_SEP__FROZEN_DEPOSIT_AUTH,
-    )
-}
+use refund_lib::{assert_is_frozen_tip, assert_valid_migration_signature, MigrationSignature};
 
 fn main(
     // ===== Public inputs =====
@@ -56,8 +42,7 @@ fn main(
     message_membership_sibling_path: [Field; L1_TO_L2_MSG_TREE_HEIGHT],
     low_nullifier_preimage: NullifierLeafPreimage,
     low_nullifier_membership_witness: MembershipWitness<NULLIFIER_TREE_HEIGHT>,
-    // The recipient's authorization of the refund auth message.
-    auth: RefundAuthorization,
+    migration_signature: MigrationSignature,
 ) -> pub Field {
     assert(executor != EthAddress::zero(), "executor must be non-zero");
 
@@ -117,15 +102,15 @@ fn main(
     );
     assert(nullifier_not_in_tree, "deposit has already been spent (nullifier exists in nullifier tree)");
 
-    // 2. VERIFYING L2_RECIPIENT AUTHORIZATION
+    // 2. VERIFYING THE L2_RECIPIENT'S MIGRATION SIGNATURE
 
-    let auth_message = compute_frozen_deposit_refund_auth_message(message_hash, executor, user_payload_hash);
-    assert_refund_authorized(
+    assert_valid_migration_signature(
         l2_recipient,
         l2_recipient_public_keys,
         l2_recipient_instance,
-        auth_message,
-        auth,
+        executor,
+        user_payload_hash,
+        migration_signature,
     );
 
     // 3. RETURN THE SILOED DEPOSIT NULLIFIER
@@ -146,7 +131,7 @@ mod tests {
     };
     use oxide_token_lib::deposit_message_hashing::{compute_deposit_message_hash, compute_deposit_message_nullifier};
     use refund_lib::test_fixtures::{
-        frozen_tip_with, FrozenTip, older_block_with, unread_authorization, unread_instance,
+        frozen_tip_with, FrozenTip, older_block_with, unread_instance, unread_migration_signature,
     };
     use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar, fixed_base_scalar_mul};
 
@@ -295,12 +280,12 @@ mod tests {
             message_tree(message_hash()).get_sibling_path(MESSAGE_LEAF_INDEX),
             witness_nullifier_leaves[low_leaf_index],
             MembershipWitness { leaf_index: low_leaf_index as Field, sibling_path: low_leaf_path },
-            unread_authorization(),
+            unread_migration_signature(),
         );
     }
 
-    // An unspent deposit passes every check of the frozen state, so only the unread authorization refuses it.
-    #[test(should_fail_with = "refund authorization does not match owner address")]
+    // An unspent deposit passes every check of the frozen state, so only the unread migration signature refuses it.
+    #[test(should_fail_with = "migration signature does not match owner address")]
     fn accepts_the_frozen_state_of_an_unspent_deposit() {
         refund(
             message_hash(),

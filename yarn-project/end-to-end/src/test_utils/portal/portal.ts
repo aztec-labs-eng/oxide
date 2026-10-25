@@ -26,6 +26,7 @@ import {
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
+import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
 import { registerOxideToken } from '@oxide/oxide-client/token.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
 import type { WithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
@@ -439,13 +440,16 @@ export class Portal {
     processorTip?: bigint;
     tipRecipient?: EthAddress;
   }): Promise<void> {
+    const owner = this.rollupSetup.passkeyAccount(args.owner);
+    const executorCall = this.plainExecutorCall(args);
     await l1Ops.refundFrozenNotes(
       this.l1Context(),
       {
         ...args,
-        owner: this.rollupSetup.passkeyAccount(args.owner),
-        executorCall: this.plainExecutorCall(args),
+        owner,
+        executorCall,
         resolveSpendMetadata: this.resolveSpendMetadata,
+        migrationSignature: await signMigrationOf(owner, executorCall),
       },
       { waitForReceipt: true },
     );
@@ -485,9 +489,15 @@ export class Portal {
     messageLeafIndex: bigint;
   }): Promise<void> {
     const recipient = await this.rollupSetup.refundRecipient(args.l2Recipient);
+    const executorCall = this.plainExecutorCall(args);
     await l1Ops.refundFrozenDeposit(
       this.l1Context(),
-      { ...args, ...recipient, executorCall: this.plainExecutorCall(args) },
+      {
+        ...args,
+        ...recipient,
+        executorCall,
+        migrationSignature: await signMigrationOf(recipient.l2Recipient, executorCall),
+      },
       { waitForReceipt: true },
     );
   }
@@ -504,9 +514,15 @@ export class Portal {
     recipient?: RefundRecipientArgs;
   }): Promise<void> {
     const recipient = args.recipient ?? (await this.rollupSetup.refundRecipient(args.l2Recipient));
+    const executorCall = this.plainExecutorCall(args);
     await l1Ops.refundUnprocessedDeposit(
       this.l1Context(),
-      { ...args, ...recipient, executorCall: this.plainExecutorCall(args) },
+      {
+        ...args,
+        ...recipient,
+        executorCall,
+        migrationSignature: await signMigrationOf(recipient.l2Recipient, executorCall),
+      },
       { waitForReceipt: true },
     );
   }

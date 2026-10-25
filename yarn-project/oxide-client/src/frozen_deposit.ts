@@ -15,15 +15,14 @@ import type { Tuple } from '@aztec-labs/foundation/serialize';
 import { MembershipWitness } from '@aztec-labs/foundation/trees';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
-import { computeFrozenDepositRefundAuthMessage } from '@oxide/oxide-lib/refund_auth_message.js';
-import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
+import type { MigrationSignature, RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
 import type { FrozenDepositRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { generateFrozenDepositRefundProof } from '@oxide/refund-proof/index.js';
 
 import type { ArchiveRef } from './archive_ref.js';
 import type { ChainDataSource } from './chain_data_source.js';
 import { computeDepositRefundNullifier, getFrozenDepositMessageSiblingPath } from './deposit_refund_eligibility.js';
-import { assertRefundOwner, buildRefundAuthorization } from './refund_signature.js';
+import { assertRefundOwner } from './sign_migration.js';
 
 const logger = createLogger('oxide-client:frozen_deposit');
 
@@ -41,6 +40,7 @@ export async function buildFrozenDepositRefundProof(
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageKey: Fr;
     messageLeafIndex: bigint;
+    migrationSignature: MigrationSignature;
   },
 ): Promise<{ proof: Buffer; finalization: FrozenDepositRefundFinalizationOutput; publicInputs: Fr[] }> {
   const l2Recipient: AztecAddress = args.l2Recipient.address;
@@ -63,7 +63,7 @@ export async function buildFrozenDepositRefundProof(
     recipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
   };
   const portalDomain = await portal.getPortalDomain();
-  const { messageHash, siloedNullifier } = await computeDepositRefundNullifier(portalDomain, deposit);
+  const { siloedNullifier } = await computeDepositRefundNullifier(portalDomain, deposit);
   const msgSiblingPath = await getFrozenDepositMessageSiblingPath(args.chain, frozenTip, deposit);
   const msgSiblingPathTuple = msgSiblingPath.toTuple() as Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>;
   const messageMembershipWitness = new MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>(
@@ -93,14 +93,7 @@ export async function buildFrozenDepositRefundProof(
     throw new Error(`Frozen tip ${frozenTipHash} is not in archive ${args.archive.root}`);
   }
 
-  // 4. Authorization by the L2 recipient. The TEE and the Noir circuit each recompute the same `messageHash` and the
-  //    same auth message, then verify this authorization in the mode the recipient's address selects. Without the
-  //    passkey (or the master fallback key), knowledge of the deposit transcript alone is not enough to mint a refund
-  //    proof.
-  const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, args.executor, args.userPayloadHash);
-  const auth = await buildRefundAuthorization(args.l2Recipient.authorizer, authMessage);
-
-  // 5. TEE attestation. L1 rebuilds the digest from its own storage, so a signature made for
+  // 4. TEE attestation. L1 rebuilds the digest from its own storage, so a signature made for
   //    another portal does not verify.
   const finalization = await args.signer.signFrozenDepositRefundFinalization({
     frozenArchiveRoot: args.archive.root,
@@ -116,10 +109,10 @@ export async function buildFrozenDepositRefundProof(
     frozenTipMembershipWitness,
     messageMembershipWitness,
     lowNullifierMembershipWitness,
-    auth,
+    migrationSignature: args.migrationSignature,
   });
 
-  // 6. Noir proof over the same witness set.
+  // 5. Noir proof over the same witness set.
   logger.info(`Generating real frozen-deposit-refund Noir proof`);
   const { proof, publicInputs } = await generateFrozenDepositRefundProof(
     {
@@ -142,7 +135,7 @@ export async function buildFrozenDepositRefundProof(
       messageMembershipSiblingPath: msgSiblingPathTuple,
       lowNullifierPreimage: lowNullifierMembershipWitness.leafPreimage,
       lowNullifierMembershipWitness: lowNullifierMembershipWitness.withoutPreimage(),
-      auth,
+      migrationSignature: args.migrationSignature,
     },
     { logger },
   );

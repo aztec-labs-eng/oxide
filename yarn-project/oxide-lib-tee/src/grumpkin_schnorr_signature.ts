@@ -15,14 +15,14 @@ export const SCHNORR_CHALLENGE_DST = Fr.fromString(
 );
 
 /**
- * Verify a Grumpkin-Schnorr-Poseidon2 signature against `authMessage` under `publicKey`.
+ * Verify a Grumpkin-Schnorr-Poseidon2 signature over `message` under `publicKey`.
  *
  * Mirrors `schnorr::assert_valid_signature` of `noir-lang/schnorr`.
  */
 export async function verifyGrumpkinPoseidonSignature(
   publicKey: Point,
   signature: GrumpkinPoseidonSignature,
-  authMessage: Fr,
+  message: Fr,
 ): Promise<boolean> {
   const sBig = signature.sLo.toBigInt() + signature.sHi.toBigInt() * TWO_POW_128;
   const eBig = signature.eLo.toBigInt() + signature.eHi.toBigInt() * TWO_POW_128;
@@ -34,6 +34,6 @@ export async function verifyGrumpkinPoseidonSignature(
   const ePK = await Grumpkin.mul(publicKey, sigE);
   const R = await Grumpkin.add(sG, ePK);
 
-  const ePrime = await poseidon2Hash([SCHNORR_CHALLENGE_DST, R.x, publicKey.x, publicKey.y, authMessage]);
+  const ePrime = await poseidon2Hash([SCHNORR_CHALLENGE_DST, R.x, publicKey.x, publicKey.y, message]);
   return ePrime.toBigInt() === eBig;
 }

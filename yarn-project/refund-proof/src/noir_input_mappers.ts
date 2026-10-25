@@ -15,8 +15,8 @@ import {
   WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN,
   type WebAuthnAuth,
 } from '@oxide/oxide-lib/account_address.js';
+import type { MigrationSignature } from '@oxide/oxide-lib/migration_signature.js';
 import { MAX_ACCOUNT_PASSKEYS } from '@oxide/oxide-lib/oxide_constants.gen.js';
-import type { RefundAuthorization } from '@oxide/oxide-lib/refund_authorization.js';
 import type { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
 
 /* eslint-disable camelcase */
@@ -160,20 +160,20 @@ const ZERO_WEBAUTHN: WebAuthnAuth = {
 const ZERO_PASSKEY_SET = Array.from({ length: MAX_ACCOUNT_PASSKEYS }, () => Fr.ZERO);
 const ZERO_SIGNATURE: GrumpkinPoseidonSignature = { sLo: Fr.ZERO, sHi: Fr.ZERO, eLo: Fr.ZERO, eHi: Fr.ZERO };
 
-export function mapRefundAuthorization(auth: RefundAuthorization): Record<string, unknown> {
-  const usePasskey = auth.kind === 'passkey';
-  const fbpkM = auth.kind === 'fallbackKey' ? auth.fbpkM : { x: Fr.ZERO, y: Fr.ZERO, isInfinite: false };
-  const signature = auth.kind === 'fallbackKey' ? auth.signature : ZERO_SIGNATURE;
+export function mapMigrationSignature(signature: MigrationSignature): Record<string, unknown> {
+  const passkey = signature.kind === 'passkey' ? signature : undefined;
+  const fbpkM = signature.kind === 'fallbackKey' ? signature.fbpkM : { x: Fr.ZERO, y: Fr.ZERO, isInfinite: false };
+  const fallbackSignature = signature.kind === 'fallbackKey' ? signature.fallbackSignature : ZERO_SIGNATURE;
   return {
-    use_passkey: usePasskey,
-    passkey: mapPasskeyPublicKey(auth.kind === 'passkey' ? auth.passkey : ZERO_PASSKEY),
-    passkey_set: (auth.kind === 'passkey' ? auth.passkeySet : ZERO_PASSKEY_SET).map(slot => slot.toString()),
-    webauthn: mapWebAuthnAuth(auth.kind === 'passkey' ? auth.webauthn : ZERO_WEBAUTHN),
+    use_passkey: passkey !== undefined,
+    passkey: mapPasskeyPublicKey(passkey?.passkey ?? ZERO_PASSKEY),
+    passkey_set: (passkey?.passkeySet ?? ZERO_PASSKEY_SET).map(slot => slot.toString()),
+    webauthn: mapWebAuthnAuth(passkey?.webauthn ?? ZERO_WEBAUTHN),
     fbpk_m: mapPoint(fbpkM),
     // Noir `(EmbeddedCurveScalar, EmbeddedCurveScalar)` deserializes from a 2-element array of `{ lo, hi }` objects.
     fallback_signature: [
-      { lo: signature.sLo.toString(), hi: signature.sHi.toString() },
-      { lo: signature.eLo.toString(), hi: signature.eHi.toString() },
+      { lo: fallbackSignature.sLo.toString(), hi: fallbackSignature.sHi.toString() },
+      { lo: fallbackSignature.eLo.toString(), hi: fallbackSignature.eHi.toString() },
     ],
   };
 }
