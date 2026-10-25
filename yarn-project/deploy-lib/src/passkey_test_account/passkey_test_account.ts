@@ -3,7 +3,7 @@
  *
  * The account derives its P-256 passkey from the account secret ({@link StubPasskeySigner.fromSecret}), so a
  * `(secret, salt)` pair is all that has to be persisted. The account commits a passkey set of that passkey and any
- * other passkeys, so the refund circuits accept its passkey authorizations.
+ * other passkeys, so the refund circuits accept its passkey signatures.
  */
 import { DefaultAccountContract } from '@aztec-labs/accounts/defaults';
 import type { AuthWitnessProvider } from '@aztec-labs/aztec.js/account';
@@ -25,7 +25,7 @@ import { type AccountType, EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 import { PasskeyTestAccountContractArtifact } from '@oxide/noir-contracts.js/PasskeyTestAccount';
 import type { SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
 import { computePasskeySetImmutablesHash, computePasskeySetSlots } from '@oxide/oxide-lib/account_address.js';
-import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
+import type { RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
 
 import { StubPasskeySigner } from './stub_passkey_signer.js';
 
@@ -133,7 +133,7 @@ export async function getPasskeyTestAccountData(
         initializationHash: instance.initializationHash,
         deployer: instance.deployer,
       },
-      authorizer: { kind: 'passkey', signer: signers[0], passkeySet },
+      signer: { kind: 'passkey', passkeySigner: signers[0], passkeySet },
     },
   };
 }

@@ -12,7 +12,6 @@ import { type PublicKeys, computeAddress, derivePublicKeyFromSecretKey, hashPubl
 import type { NullifierMembershipWitness } from '@aztec-labs/stdlib/trees';
 import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
-import type { AccountInstancePreimage } from '@oxide/oxide-lib-tee/account_address.js';
 import { type Constrained, derive, publicInput } from '@oxide/oxide-lib-tee/constrained.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib-tee/content_hash.js';
 import {
@@ -36,13 +35,8 @@ import {
   verifyL1ToL2MessageMembership,
   verifyNullifierNonMembership,
 } from '@oxide/oxide-lib-tee/membership.js';
+import { assertValidMigrationSignature } from '@oxide/oxide-lib-tee/migration_signature.js';
 import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib-tee/oxide_constants.gen.js';
-import {
-  computeFrozenDepositRefundAuthMessage,
-  computeFrozenNotesRefundAuthMessage,
-  computeUnprocessedDepositRefundAuthMessage,
-} from '@oxide/oxide-lib-tee/refund_auth_message.js';
-import { type RefundAuthorization, verifyRefundAuthorization } from '@oxide/oxide-lib-tee/refund_authorization.js';
 import type { TeeTxEffect } from '@oxide/oxide-lib-tee/tx_effect_hint.js';
 import {
   type EnclaveIdentity,
@@ -176,24 +170,6 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
       throw new Error(
         `Master nullifier hiding key does not hash to the npk_m_hash committed to by ${committedNpkHash}`,
       );
-    }
-  }
-
-  /**
-   * Checks that the owner of `account` authorized `authMessage`: `publicKeys` and `instance` must hash to `account`
-   * under the immutables hash of the authorization mode, and that mode's authorization must verify. Mirrors
-   * `refund_lib::assert_refund_authorized`, which covers both the passkey mode and the fallback-key mode.
-   */
-  private async validateRefundAuthorization(
-    account: AztecAddress,
-    publicKeys: PublicKeys,
-    instance: AccountInstancePreimage,
-    authMessage: Fr,
-    auth: RefundAuthorization,
-    what: string,
-  ): Promise<void> {
-    if (!(await verifyRefundAuthorization(publicKeys, instance, account, authMessage, auth))) {
-      throw new Error(`${what} authorization does not verify for account ${account}`);
     }
   }
 
@@ -393,12 +369,10 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
     anchorBlockHeader: Constrained<BlockHeader>,
   ): Promise<{
     requiredNullifiers: Fr[];
-    uniqueNoteHashes: Fr[];
     amountSpent: bigint;
   }> {
     const localNullifierSet = new Set<bigint>();
     const requiredNullifiers: Fr[] = [];
-    const uniqueNoteHashes: Fr[] = [];
     let amountSpent = 0n;
 
     for (const spend of spentNotes) {
@@ -463,11 +437,10 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
       localNullifierSet.add(nullifier.toBigInt());
 
       requiredNullifiers.push(nullifier);
-      uniqueNoteHashes.push(uniqueNoteHash);
       amountSpent += spend.note.amount;
     }
 
-    return { requiredNullifiers, uniqueNoteHashes, amountSpent };
+    return { requiredNullifiers, amountSpent };
   }
 
   /**
@@ -712,7 +685,7 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
       }
     }
 
-    const { requiredNullifiers, uniqueNoteHashes, amountSpent } = await this.validateSpends(input.notes, frozenTip);
+    const { requiredNullifiers, amountSpent } = await this.validateSpends(input.notes, frozenTip);
     if (requiredNullifiers.length === 0) {
       throw new Error('Frozen-notes refund operation must spend at least one note');
     }
@@ -728,20 +701,15 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
       input.lowNullifierMembershipWitnesses,
     );
 
-    // Verify the owner's authorization over all notes (in nullifier order). This also binds the owner's public keys
-    // and instance preimage to its address, under the immutables hash of the authorization mode.
-    const authMessage = await computeFrozenNotesRefundAuthMessage(
-      uniqueNoteHashes,
-      input.executor,
-      input.userPayloadHash,
-    );
-    await this.validateRefundAuthorization(
+    // Verify the owner's migration signature. This also binds the owner's public keys and instance preimage to its
+    // address, under the immutables hash of the signing mode.
+    await assertValidMigrationSignature(
       input.owner,
       input.ownerPublicKeys,
       input.ownerInstance,
-      authMessage,
-      input.auth,
-      'Frozen-notes refund',
+      input.executor,
+      input.userPayloadHash,
+      input.migrationSignature,
     );
 
     const nullifiers = requiredNullifiers.map(nullifier => nullifier);
@@ -795,16 +763,14 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
       input.lowNullifierMembershipWitness,
     ]);
 
-    // 4. Verify the l2 recipient authorized this refund: the public keys and instance preimage must hash to
-    //    `l2Recipient` under the immutables hash of the authorization mode, and that mode's authorization must verify.
-    const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, input.executor, input.userPayloadHash);
-    await this.validateRefundAuthorization(
+    // 4. Verify the l2 recipient's migration signature.
+    await assertValidMigrationSignature(
       input.l2Recipient,
       input.l2RecipientPublicKeys,
       input.l2RecipientInstance,
-      authMessage,
-      input.auth,
-      'Frozen-deposit refund',
+      input.executor,
+      input.userPayloadHash,
+      input.migrationSignature,
     );
 
     // 5. Build public inputs in the layout `OxidePortal.refundFrozenDeposit` rebuilds, digest, sign.
@@ -865,21 +831,14 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
       messageLeafIndex: input.messageLeafIndex,
     });
 
-    // 2.2 Verify the L2 recipient authorized this refund. The address commits to the passkey through its
-    // `immutables_hash`, or - when that hash is zero - to the master fallback key through its public keys, so only
-    // the holder of the key the address pins can authorize.
-    const authMessage = await computeUnprocessedDepositRefundAuthMessage(
-      messageHash,
-      input.executor,
-      input.userPayloadHash,
-    );
-    await this.validateRefundAuthorization(
+    // 2.2 Verify the L2 recipient's migration signature.
+    await assertValidMigrationSignature(
       input.l2Recipient,
       input.l2RecipientPublicKeys,
       input.l2RecipientInstance,
-      authMessage,
-      input.auth,
-      'Unprocessed-deposit refund',
+      input.executor,
+      input.userPayloadHash,
+      input.migrationSignature,
     );
 
     // 3. CONSTRUCT TEE SIGNATURE

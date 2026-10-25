@@ -173,7 +173,7 @@ async function isRecordedByPortal(
 
 /**
  * The portal refunds a deposit only at its freeze archive, the default `archive`. There, `frozen-deposit` and
- * `unprocessed-deposit` mean that the circuit and the portal accept the refund, apart from the authorization and the
+ * `unprocessed-deposit` mean that the circuit and the portal accept the refund, apart from the migration signature and the
  * enclave signature. Give `archive` to resolve it once for many deposits. An unprocessed deposit in an L1 block that is
  * not final gives a retryable `Error`.
  */

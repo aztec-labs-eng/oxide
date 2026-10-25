@@ -3,7 +3,7 @@ import type { Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
 import { type ExecutorCall, encodeExecutorCall } from '@oxide/l1-contracts';
 import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
-import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
+import type { MigrationSignature, RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
 
 import { type Hex, encodeFunctionData } from 'viem';
 
@@ -21,6 +21,7 @@ export async function buildRefundFrozenNotesCalldata(
     notesToRefund: NullificationEffectData[];
     owner: RefundOwner;
     resolveSpendMetadata: SpendMetadataResolver;
+    migrationSignature: MigrationSignature;
   },
 ): Promise<Hex> {
   const archiveRoot = await ctx.portal.getFreezeArchive();
@@ -34,6 +35,7 @@ export async function buildRefundFrozenNotesCalldata(
     notes: args.notesToRefund,
     owner: args.owner,
     resolveSpendMetadata: args.resolveSpendMetadata,
+    migrationSignature: args.migrationSignature,
   });
   const amount = args.notesToRefund.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
 
@@ -57,6 +59,7 @@ export async function buildRefundFrozenDepositCalldata(
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageKey: Fr;
     messageLeafIndex: bigint;
+    migrationSignature: MigrationSignature;
   },
 ): Promise<Hex> {
   const archiveRoot = await ctx.portal.getFreezeArchive();
@@ -73,6 +76,7 @@ export async function buildRefundFrozenDepositCalldata(
     l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
     messageKey: args.messageKey,
     messageLeafIndex: args.messageLeafIndex,
+    migrationSignature: args.migrationSignature,
   });
 
   const callArgs = {
@@ -94,6 +98,7 @@ export async function buildRefundUnprocessedDepositCalldata(
     l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageLeafIndex: bigint;
+    migrationSignature: MigrationSignature;
   },
 ): Promise<Hex> {
   const archiveRoot = await ctx.portal.getFreezeArchive();
@@ -109,6 +114,7 @@ export async function buildRefundUnprocessedDepositCalldata(
     l2Recipient: args.l2Recipient,
     l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
     messageLeafIndex: args.messageLeafIndex,
+    migrationSignature: args.migrationSignature,
   });
 
   const callArgs = {

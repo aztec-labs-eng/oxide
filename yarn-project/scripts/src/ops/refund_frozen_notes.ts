@@ -5,6 +5,7 @@ import { getPasskeyTestAccountData } from '@oxide/deploy-lib/passkey_test_accoun
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
+import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
 import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
@@ -69,6 +70,10 @@ async function main() {
     `Refunding ${refundableNotes.length} note(s) in ${batches.length} batch(es) → L1 ${l1Recipient.toString()}`,
   );
 
+  const executorCall = parseExecutorCall(process.argv, l1Recipient);
+  // The signature covers every refund with this executor call, so all batches use it.
+  const migrationSignature = await signMigrationOf(ownerAccount, executorCall);
+
   // Batches hold disjoint notes and each L1 refund marks its notes spent, so a crash mid-loop is resumable: a
   // re-run re-enumerates and discovery drops the already-refunded notes.
   for (const [i, notesToRefund] of batches.entries()) {
@@ -78,9 +83,10 @@ async function main() {
       { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
       {
         owner: ownerAccount,
-        executorCall: parseExecutorCall(process.argv, l1Recipient),
+        executorCall,
         notesToRefund,
         resolveSpendMetadata,
+        migrationSignature,
       },
       { waitForReceipt: true },
     );

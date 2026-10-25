@@ -36,13 +36,13 @@ import {
   type WebAuthnAuth,
 } from './account_address.js';
 import { P256PublicKey } from './encryption.js';
+import type { MigrationSignature } from './migration_signature.js';
 import {
   MAX_ACCOUNT_PASSKEYS,
   MAX_FROZEN_NOTES_PER_REFUND,
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
   WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN,
 } from './oxide_constants.gen.js';
-import type { RefundAuthorization } from './refund_authorization.js';
 
 export { P256PublicKey } from './encryption.js';
 
@@ -192,25 +192,6 @@ const grumpkinPointSchema = (field: string): ZodFor<GrumpkinPoint> =>
   z.preprocess(
     boundedBytes(GrumpkinPoint.SIZE_IN_BYTES, hexCharsFor(GrumpkinPoint.SIZE_IN_BYTES), 'hex', field),
     GrumpkinPoint.schema,
-  );
-
-// A refund is authorized by a passkey of the owner's passkey set, or by its master fallback key. See
-// `refund_authorization.ts`.
-const refundAuthorizationSchema = (field: string) =>
-  zodFor<RefundAuthorization>()(
-    z.discriminatedUnion('kind', [
-      z.object({
-        kind: z.literal('passkey'),
-        passkey: passkeyPublicKeySchema(`${field}.passkey`),
-        webauthn: webAuthnAssertionSchema(`${field}.webauthn`),
-        passkeySet: boundedArray(schemas.Fr, MAX_ACCOUNT_PASSKEYS, `${field}.passkeySet`, { exact: true }),
-      }),
-      z.object({
-        kind: z.literal('fallbackKey'),
-        fbpkM: grumpkinPointSchema(`${field}.fbpkM`),
-        signature: GrumpkinPoseidonSignatureSchema,
-      }),
-    ]),
   );
 
 // ---------------------------------------------------------------------------
@@ -370,6 +351,26 @@ export const GrumpkinPoseidonSignatureSchema = zodFor<GrumpkinPoseidonSignature>
     eLo: schemas.Fr,
     eHi: schemas.Fr,
   }),
+);
+
+/**
+ * A {@link MigrationSignature}, as `jsonStringify` writes it. A wallet restores a saved signature with
+ * `jsonParseWithSchema(text, MigrationSignatureSchema)`.
+ */
+export const MigrationSignatureSchema = zodFor<MigrationSignature>()(
+  z.discriminatedUnion('kind', [
+    z.object({
+      kind: z.literal('passkey'),
+      passkey: passkeyPublicKeySchema('migrationSignature.passkey'),
+      passkeySet: boundedArray(schemas.Fr, MAX_ACCOUNT_PASSKEYS, 'migrationSignature.passkeySet', { exact: true }),
+      webauthn: webAuthnAssertionSchema('migrationSignature.webauthn'),
+    }),
+    z.object({
+      kind: z.literal('fallbackKey'),
+      fbpkM: grumpkinPointSchema('migrationSignature.fbpkM'),
+      fallbackSignature: GrumpkinPoseidonSignatureSchema,
+    }),
+  ]),
 );
 
 export interface NoteData {
@@ -618,7 +619,7 @@ export interface FrozenNotesRefundFinalizationInput {
   owner: AztecAddress;
   ownerPublicKeys: PublicKeys;
   ownerInstance: AccountInstancePreimage;
-  auth: RefundAuthorization;
+  migrationSignature: MigrationSignature;
 }
 
 export const FrozenNotesRefundFinalizationInputSchema = zodFor<FrozenNotesRefundFinalizationInput>()(
@@ -637,7 +638,7 @@ export const FrozenNotesRefundFinalizationInputSchema = zodFor<FrozenNotesRefund
     owner: aztecAddressSchema('owner'),
     ownerPublicKeys: PublicKeys.schema,
     ownerInstance: AccountInstancePreimageSchema,
-    auth: refundAuthorizationSchema('auth'),
+    migrationSignature: MigrationSignatureSchema,
   }),
 );
 
@@ -675,7 +676,7 @@ export interface FrozenDepositRefundFinalizationInput {
   l2RecipientNhkM: GrumpkinScalar;
   messageMembershipWitness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>;
   lowNullifierMembershipWitness: NullifierMembershipWitness;
-  auth: RefundAuthorization;
+  migrationSignature: MigrationSignature;
 }
 
 export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRefundFinalizationInput>()(
@@ -693,7 +694,7 @@ export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRe
     l2RecipientNhkM: GrumpkinScalar.schema,
     messageMembershipWitness: membershipWitnessSchema(L1_TO_L2_MSG_TREE_HEIGHT, 'messageMembershipWitness'),
     lowNullifierMembershipWitness: nullifierMembershipWitnessSchema,
-    auth: refundAuthorizationSchema('auth'),
+    migrationSignature: MigrationSignatureSchema,
   }),
 );
 
@@ -730,7 +731,7 @@ export interface UnprocessedDepositRefundFinalizationInput {
   l2RecipientInstance: AccountInstancePreimage;
   l2RecipientNhkM: GrumpkinScalar;
   messageLeafIndex: Fr;
-  auth: RefundAuthorization;
+  migrationSignature: MigrationSignature;
 }
 
 export const UnprocessedDepositRefundFinalizationInputSchema = zodFor<UnprocessedDepositRefundFinalizationInput>()(
@@ -747,7 +748,7 @@ export const UnprocessedDepositRefundFinalizationInputSchema = zodFor<Unprocesse
     l2RecipientInstance: AccountInstancePreimageSchema,
     l2RecipientNhkM: GrumpkinScalar.schema,
     messageLeafIndex: schemas.Fr,
-    auth: refundAuthorizationSchema('auth'),
+    migrationSignature: MigrationSignatureSchema,
   }),
 );
 

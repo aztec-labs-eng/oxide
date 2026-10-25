@@ -9,8 +9,8 @@ import {
   mapAccountInstancePreimage,
   mapBlockHeader,
   mapGrumpkinScalar,
+  mapMigrationSignature,
   mapPublicKeys,
-  mapRefundAuthorization,
 } from '../noir_input_mappers.js';
 import type { UnprocessedDepositRefundProofInput } from './types.js';
 
@@ -37,6 +37,6 @@ export function buildUnprocessedDepositRefundNoirInput(
     l2_recipient_public_keys: mapPublicKeys(input.l2RecipientPublicKeys),
     l2_recipient_instance: mapAccountInstancePreimage(input.l2RecipientInstance),
     l2_recipient_nhk_m: mapGrumpkinScalar(input.l2RecipientNhkM),
-    auth: mapRefundAuthorization(input.auth),
+    migration_signature: mapMigrationSignature(input.migrationSignature),
   };
 }
