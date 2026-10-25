@@ -1,0 +1,29 @@
+{
+  "accountId": "469938015483",
+  "region": "us-east-1",
+  "profile": "oxide-staging",
+  "rootStateBucket": "oxide-tfstate-v6-staging-469938015483",
+  "rootStateKey": "oxide/root/v6-staging/terraform.tfstate",
+  "rootResourcePrefix": "oxide",
+  "hostedZoneId": "Z007390119VPE18GU1V1S",
+  "domain": "v6-stg.staging.oxide.zk.money",
+  "ssmRoot": "/oxide",
+  "catalogPrefix": "oxide/v6-staging/",
+  "globalOtelEndpoint": "https://otel.aztec-labs.com",
+  "ciAllowedRefs": [
+    "refs/heads/main",
+    "refs/heads/next"
+  ],
+  "allowAccountsAdoption": true,
+  "chain": {
+    "chainId": 11155111,
+    "genesisHash": "0x25a5cc106eea7138acab33231d7160d69cb777ee0c2c553fcddf5138993e6dd9",
+    "registryAddress": "0xa0bfb1b494fb49041e5c6e8c2c1be09cd171c6ba",
+    "registryCodeHash": "0xa6f9db74a1a5cfba93197f11187a697b9ee16f09b1fd9599092e4879e1310439"
+  },
+  "teeFleet": {
+    "instanceType": "c6i.xlarge",
+    "enclaveCpuCount": 2,
+    "enclaveMemoryMiB": 4096
+  }
+}
