@@ -8,7 +8,14 @@ data "aws_ami" "tee_host_parent" {
 
   filter {
     name   = "image-id"
-    values = [var.tee_host_parent_ami_id]
+    values = [lookup(var.tee_host_parent_ami_ids, local.aws_region, "")]
+  }
+
+  lifecycle {
+    precondition {
+      condition     = contains(keys(var.tee_host_parent_ami_ids), local.aws_region)
+      error_message = "tee_host_parent_ami_ids has no reviewed parent AMI for ${local.aws_region}."
+    }
   }
 }
 
