@@ -5,6 +5,7 @@ import { type DateProvider, TestDateProvider } from '@aztec-labs/foundation/time
 import { OperationExecutorAbi, buildSipaSweepOperation } from '@oxide/l1-contracts';
 import {
   LEGACY_OPERATION_EXECUTOR_ABI,
+  MAX_TRANSACTION_GAS,
   type OperationExecutorVersion,
   SIMULATED_SENDER_BALANCE,
   UINT256_EXTRA_CALLDATA_GAS,
@@ -95,6 +96,8 @@ interface FakeSenderOpts {
   feeValues?: FeeValuesEIP1559;
   /** The block numbers that successive `getBlock` reads return; 10 when omitted. */
   blockNumbers?: bigint[];
+  /** The gas limit of each block that `getBlock` returns; 30M when omitted. */
+  blockGasLimit?: bigint;
   maxFeePerGasCap?: bigint;
   /** Terminal outcome each send's `settled` monitor reports; a mined success when omitted. */
   outcome?: 'success' | 'reverted' | 'timeout';
@@ -128,7 +131,7 @@ function fakeSender(opts: FakeSenderOpts = {}) {
     getBlock: jest.fn(() =>
       Promise.resolve({
         number: blockNumbers.shift() ?? 10n,
-        gasLimit: 30_000_000n,
+        gasLimit: opts.blockGasLimit ?? 30_000_000n,
         baseFeePerGas: feeValues.maxFeePerGas - feeValues.maxPriorityFeePerGas,
       }),
     ),
@@ -175,6 +178,7 @@ function buildSubmitter(
     config?: Partial<L1OperationsSubmissionConfig>;
     feeValues?: FeeValuesEIP1559;
     blockNumbers?: bigint[];
+    blockGasLimit?: bigint;
     priceOracle?: PriceOracle;
     maxFeePerGasCap?: bigint;
     outcome?: FakeSenderOpts['outcome'];
@@ -193,6 +197,7 @@ function buildSubmitter(
   const l1 = fakeSender({
     feeValues: overrides.feeValues,
     blockNumbers: overrides.blockNumbers,
+    blockGasLimit: overrides.blockGasLimit,
     maxFeePerGasCap: overrides.maxFeePerGasCap,
     outcome: overrides.outcome,
     simulated: overrides.simulated,
@@ -275,6 +280,22 @@ describe('L1OperationSubmitter', () => {
         gasToCover: GAS_TO_COVER,
         tokenWeiPerEth: WEI_PER_ETH,
       });
+    });
+  });
+
+  it('keeps each simulation and the gas limit within the transaction gas cap when the block gas limit is above it', async () => {
+    await withStore(async store => {
+      // Above the cap, an RPC node can price the call's gas differently, and a subsidy that pays for gas at
+      // `tx.gasprice` then pays less than in the sent transaction. 3/2 of this gas is above the cap.
+      const gasUsed = 14_000_000n;
+      const { submitter, simulateBlocks, sendTransaction } = buildSubmitter(store, {
+        blockGasLimit: 200_000_000n,
+        quote: () => Promise.resolve({ status: 'success' as const, result: 10n ** 18n, gasUsed }),
+      });
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, deferred: 0 });
+      expect(simulatedCalls(simulateBlocks).map(call => call.gas)).toEqual([15_000_000n, 15_000_000n, 15_000_000n]);
+      expect(sendTransaction.mock.calls[0][0].gas).toBeLessThanOrEqual(MAX_TRANSACTION_GAS);
     });
   });
 

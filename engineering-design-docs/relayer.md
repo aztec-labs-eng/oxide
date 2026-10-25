@@ -100,6 +100,12 @@ This section uses these terms:
 
 All three simulations use `eth_simulateV1` on the same block: a new block on top of the latest block. A payout can change with the block. For example, a subsidy pays for the work that only the first call in a block does, such as the sUSDS drip. A step on a different block, such as `eth_estimateGas` on the latest block, can then require a payout that the operation does not pay on that block.
 
+#### Why the gas of each simulation is less than 2^24
+
+A transaction can use at most 2^24 gas (EIP-7825). Above this cap, an RPC node can execute a call with a different gas price. A subsidy that pays for gas at `tx.gasprice` then pays a different amount than in the sent transaction. Thus each simulation uses at most 15M gas, and the gas limit is at most 15M gas.
+
+`eth_estimateGas` starts at the block gas limit, which is more than 2^24 on Sepolia and on mainnet. At that limit, a subsidy can pay less than the quoted payout, so the estimate reverts and the relayer defers the operation. This is a second reason why the relayer does not use `eth_estimateGas`.
+
 #### Why step 1 uses zeroes
 
 Step 1 measures the payout without a revert from the gas cost or from `minPayout`. With zero arguments, the executor requires a payout of `0`.

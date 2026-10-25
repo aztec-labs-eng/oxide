@@ -36,7 +36,16 @@ export const GAS_COST_ARGS_CALLDATA_GAS = 2n * UINT256_EXTRA_CALLDATA_GAS;
 /** One ETH in wei: the amount whose payout-token value is the executor's `tokenWeiPerEth`. */
 export const WEI_PER_ETH = 10n ** 18n;
 
-/** Explicit gas for eth_simulateV1; Sepolia RPCs reject an omitted gas limit under validation. */
+/**
+ * The most gas that one transaction can use (EIP-7825). Above it, an RPC node can execute a call with a different gas
+ * price, so a subsidy that prices gas at `tx.gasprice` pays a different amount than in the sent transaction.
+ */
+export const MAX_TRANSACTION_GAS = 2n ** 24n;
+
+/**
+ * Explicit gas for eth_simulateV1; Sepolia RPCs reject an omitted gas limit under validation. It is less than
+ * {@link MAX_TRANSACTION_GAS}, so each simulation gets the payout that the sent transaction gets.
+ */
 const MAX_SIMULATION_GAS = 15_000_000n;
 
 export { MAX_FEE_HEADROOM_PERCENT };
