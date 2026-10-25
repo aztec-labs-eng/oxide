@@ -147,7 +147,7 @@ function onePerPortal(url: string, entries: ParsedEntry[]): ParsedEntry[] {
       continue;
     }
     const differs = (Object.keys(deployment) as (keyof Deployment)[]).find(
-      field => field !== 'label' && earlier.deployment[field] !== deployment[field],
+      field => field !== 'label' && JSON.stringify(earlier.deployment[field]) !== JSON.stringify(deployment[field]),
     );
     if (earlier.deployment.label === deployment.label || differs !== undefined) {
       const reason = differs === undefined ? 'in one deployment' : `with another ${differs}`;

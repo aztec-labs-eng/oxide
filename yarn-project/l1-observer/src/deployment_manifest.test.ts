@@ -178,6 +178,27 @@ describe('parseManifest', () => {
     ]);
   });
 
+  it('keeps one entry for a portal that two deployments list with the same migration sources', () => {
+    const migrating = (label: string) =>
+      entry({
+        portal: PORTAL_A,
+        label,
+        bridgeId: 'brg-a',
+        features: {
+          'fea-mig': {
+            project: 'migration',
+            bridges: { destination: 'brg-a' },
+            contracts: { migrationExecutorSubsidy: OTHER },
+            variables: { sourcePortal: REGISTRY_B },
+          },
+        },
+      });
+
+    const manifest = parseManifest(MANIFEST_URL, manifestDocument([migrating('v1'), migrating('v2')]));
+
+    expect(manifest.deployments.map(deployment => deployment.label)).toEqual(['v1']);
+  });
+
   it('rejects two deployments that list one portal with other fields', () => {
     const value = manifestDocument([
       entry({ portal: PORTAL_A }),
