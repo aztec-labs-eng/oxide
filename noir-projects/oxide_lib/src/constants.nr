@@ -38,7 +38,7 @@ pub global TEE_SIG_DOMAIN_NOTE: u8 = 0;
 pub global TEE_SIG_DOMAIN_WITHDRAWAL: u8 = 1;
 pub global TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED: u8 = 2;
 pub global TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND: u8 = 3;
-pub global TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND: u8 = 4;
+pub global TEE_SIG_DOMAIN_FROZEN_DEPOSITS_REFUND: u8 = 4;
 pub global TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND: u8 = 5;
 
 // Identifier used to name space accounting effects between all the effects emitted via `emit_offchain_effect`
@@ -72,7 +72,7 @@ pub global MAX_PRIORITY_FEE_WEI: u128 = 100_000_000; // 0.1 gwei
 pub global MAX_FROZEN_NOTES_PER_REFUND: u32 = 20;
 pub global FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT: u32 = MAX_FROZEN_NOTES_PER_REFUND + 8;
 pub global MAX_FROZEN_DEPOSITS_PER_REFUND: u32 = 5;
-pub global FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT: u32 = MAX_FROZEN_DEPOSITS_PER_REFUND + 7;
+pub global FROZEN_DEPOSITS_REFUND_PUBLIC_INPUT_COUNT: u32 = MAX_FROZEN_DEPOSITS_PER_REFUND + 7;
 pub global UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT: u32 = 10;
 
 // DA component tags: sha256-to-field of stable labels identifying each private-log payload.

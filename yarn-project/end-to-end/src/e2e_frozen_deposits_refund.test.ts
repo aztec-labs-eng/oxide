@@ -1,7 +1,7 @@
-// End-to-end test for the frozen-deposit-refund escape route. Exercises the *real*
-// `FrozenDepositRefundVerifier.sol::HonkVerifier` against a frozen archive:
+// End-to-end test for the frozen-deposits-refund escape route. Exercises the *real*
+// `FrozenDepositsRefundVerifier.sol::HonkVerifier` against a frozen archive:
 // a depositor whose L1->L2 deposit message was never spent on L2 before freeze should be
-// able to recover their locked L1 ERC20 via `OxidePortal.refundFrozenDeposit`. A depositor
+// able to recover their locked L1 ERC20 via `OxidePortal.refundFrozenDeposits`. A depositor
 // whose deposit *was* spent on L2 cannot use this route — the deposit-message nullifier is in
 // the L2 nullifier tree at the freeze archive, so proof generation fails before any L1 call.
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
@@ -19,7 +19,7 @@ import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 1_200_000;
 
-const ALICE_DEPOSIT_AMOUNT = 1500n; // Alice's deposit is spent on L2 → not eligible for frozen-deposit-refund.
+const ALICE_DEPOSIT_AMOUNT = 1500n; // Alice's deposit is spent on L2 → not eligible for frozen-deposits-refund.
 const ALICE_TRANSFER_AMOUNT = 100n; // Spent by Alice's transfer that consumes her deposit message.
 const BOB_DEPOSIT_AMOUNT = 700n; // Bob never spends → eligible.
 const CAROL_DEPOSIT_AMOUNT = 250n; // Carol's deposit on portal B; never spent → eligible.
@@ -32,7 +32,7 @@ const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 const CAROL_L1_RECIPIENT = EthAddress.fromString(`0x${'ca401'.padStart(40, '0')}`);
 const DAVE_L1_RECIPIENT = EthAddress.fromString(`0x${'da4e'.padStart(40, '0')}`);
 
-describe('e2e_frozen_deposit_refund', () => {
+describe('e2e_frozen_deposits_refund', () => {
   let rollupSetup: RollupSetup;
   let factory: PortalFactory;
   let portalA: Portal;
@@ -113,19 +113,16 @@ describe('e2e_frozen_deposit_refund', () => {
   afterAll(() => rollupSetup.teardown());
 
   it(
-    'Bob cannot refundFrozenDeposit from portal A before it is frozen',
+    'Bob cannot refundFrozenDeposits from portal A before it is frozen',
     async () => {
-      // The refund escape route only opens after `freeze()`. `refundFrozenDeposit` always verifies against
+      // The refund escape route only opens after `freeze()`. `refundFrozenDeposits` always verifies against
       // `$freezeArchive`, which is zero before freeze, so the client rejects while resolving that zero archive —
       // before any L1 submission. (Were it submitted, the portal would revert with `NotFrozen()`.)
       await expect(
-        portalA.refundFrozenDeposit({
+        portalA.refundFrozenDeposits({
           l1Recipient: BOB_L1_RECIPIENT,
-          amount: BOB_DEPOSIT_AMOUNT,
-          sharedSecretSalt: bobDepositOnA.sharedSecretSalt,
           l2Recipient: bob,
-          messageKey: bobDepositOnA.messageKey,
-          messageLeafIndex: bobDepositOnA.messageLeafIndex,
+          deposits: [bobDepositOnA],
         }),
       ).rejects.toThrow(/NotFrozen|Portal not frozen|zero archive root/);
 
@@ -137,7 +134,7 @@ describe('e2e_frozen_deposit_refund', () => {
   );
 
   it(
-    'Bob recovers his frozen deposit from portal A via refundFrozenDeposit once it freezes',
+    'Bob recovers his frozen deposit from portal A via refundFrozenDeposits once it freezes',
     async () => {
       // Freeze portal A. The freeze captures the rollup's current proven archive — which includes
       // Bob's deposit message (`makeInboxMessageConsumable` merged it pre-proving) but not the
@@ -147,21 +144,18 @@ describe('e2e_frozen_deposit_refund', () => {
       expect(await portalA.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);
       expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT + DAVE_DEPOSIT_TOTAL);
 
-      logger.info('Submitting refundFrozenDeposit for Bob with a real proof + signature');
+      logger.info('Submitting refundFrozenDeposits for Bob with a real proof + signature');
       const l1Block = await rollupSetup.context.deployL1ContractsValues.l1Client.getBlockNumber();
-      await portalA.refundFrozenDeposit({
+      await portalA.refundFrozenDeposits({
         l1Recipient: BOB_L1_RECIPIENT,
-        amount: BOB_DEPOSIT_AMOUNT,
-        sharedSecretSalt: bobDepositOnA.sharedSecretSalt,
         l2Recipient: bob,
-        messageKey: bobDepositOnA.messageKey,
-        messageLeafIndex: bobDepositOnA.messageLeafIndex,
+        deposits: [bobDepositOnA],
       });
       await logRefundGas(
         rollupSetup.context.deployL1ContractsValues.l1Client,
         portalA.portal.address,
         l1Block,
-        'refundFrozenDeposit',
+        'refundFrozenDeposits',
         logger,
       );
 
@@ -180,13 +174,10 @@ describe('e2e_frozen_deposit_refund', () => {
       // recomputes the same siloed nullifier, and the L1 portal rejects with
       // `RefundNullifierAlreadySpent`.
       await expect(
-        portalA.refundFrozenDeposit({
+        portalA.refundFrozenDeposits({
           l1Recipient: BOB_L1_RECIPIENT,
-          amount: BOB_DEPOSIT_AMOUNT,
-          sharedSecretSalt: bobDepositOnA.sharedSecretSalt,
           l2Recipient: bob,
-          messageKey: bobDepositOnA.messageKey,
-          messageLeafIndex: bobDepositOnA.messageLeafIndex,
+          deposits: [bobDepositOnA],
         }),
       ).rejects.toThrow(/RefundNullifierAlreadySpent/);
 
@@ -198,20 +189,17 @@ describe('e2e_frozen_deposit_refund', () => {
   );
 
   it(
-    'Alice cannot use frozen-deposit-refund because her deposit was already spent on L2',
+    'Alice cannot use frozen-deposits-refund because her deposit was already spent on L2',
     async () => {
       // Alice's deposit was spent in the test setup, so the frozen nullifier tree holds her deposit
       // nullifier. The node refuses to give a non-membership witness for it, so the refund stops
       // before the TEE or the circuit sees it. The signer and circuit tests cover a claim that
       // does not come from the node.
       await expect(
-        portalA.refundFrozenDeposit({
+        portalA.refundFrozenDeposits({
           l1Recipient: ALICE_L1_RECIPIENT,
-          amount: ALICE_DEPOSIT_AMOUNT,
-          sharedSecretSalt: aliceDepositOnA.sharedSecretSalt,
           l2Recipient: alice,
-          messageKey: aliceDepositOnA.messageKey,
-          messageLeafIndex: aliceDepositOnA.messageLeafIndex,
+          deposits: [aliceDepositOnA],
         }),
       ).rejects.toThrow(/Cannot prove nullifier non-inclusion: nullifier \d+ already exists in the tree/);
 
@@ -223,7 +211,7 @@ describe('e2e_frozen_deposit_refund', () => {
   );
 
   it(
-    'Dave recovers a full batch of frozen deposits from portal A in one refundFrozenDeposit',
+    'Dave recovers a full batch of frozen deposits from portal A in one refundFrozenDeposits',
     async () => {
       // Portal A froze in an earlier test. Every deposit of Dave's fills one slot of the circuit, so no slot is padding:
       // one proof, one TEE signature and one L1 transaction refund all of them.
@@ -240,7 +228,7 @@ describe('e2e_frozen_deposit_refund', () => {
         rollupSetup.context.deployL1ContractsValues.l1Client,
         portalA.portal.address,
         l1Block,
-        `refundFrozenDeposit (${MAX_FROZEN_DEPOSITS_PER_REFUND} deposits)`,
+        `refundFrozenDeposits (${MAX_FROZEN_DEPOSITS_PER_REFUND} deposits)`,
         logger,
       );
 
@@ -270,13 +258,10 @@ describe('e2e_frozen_deposit_refund', () => {
       expect(await portalB.getPublicTokenBalance(CAROL_L1_RECIPIENT)).toBe(0n);
       expect(await portalB.getPortalBalance()).toBe(CAROL_DEPOSIT_AMOUNT);
 
-      await portalB.refundFrozenDeposit({
+      await portalB.refundFrozenDeposits({
         l1Recipient: CAROL_L1_RECIPIENT,
-        amount: CAROL_DEPOSIT_AMOUNT,
-        sharedSecretSalt: carolDepositOnB.sharedSecretSalt,
         l2Recipient: carol,
-        messageKey: carolDepositOnB.messageKey,
-        messageLeafIndex: carolDepositOnB.messageLeafIndex,
+        deposits: [carolDepositOnB],
       });
 
       expect(await portalB.getPublicTokenBalance(CAROL_L1_RECIPIENT)).toBe(CAROL_DEPOSIT_AMOUNT);
@@ -290,13 +275,10 @@ describe('e2e_frozen_deposit_refund', () => {
     async () => {
       const wrongAmount = BOB_DEPOSIT_AMOUNT + 1n;
       await expect(
-        portalA.refundFrozenDeposit({
+        portalA.refundFrozenDeposits({
           l1Recipient: BOB_L1_RECIPIENT,
-          amount: wrongAmount, // mutated
-          sharedSecretSalt: bobDepositOnA.sharedSecretSalt,
           l2Recipient: bob,
-          messageKey: bobDepositOnA.messageKey,
-          messageLeafIndex: bobDepositOnA.messageLeafIndex,
+          deposits: [{ ...bobDepositOnA, amount: wrongAmount }],
         }),
       ).rejects.toThrow(
         new RegExp(`^Deposit preimage hashes to 0x[0-9a-f]{64}, expected message key ${bobDepositOnA.messageKey}$`),

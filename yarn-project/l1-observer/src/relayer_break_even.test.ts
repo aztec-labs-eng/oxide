@@ -63,7 +63,7 @@ describe('readRelayerPrices', () => {
     expect(value.get('v1')).toEqual([
       minTip('withdrawal', 1_765_000_000_000_000_000n),
       minTip('frozen_notes_refund', 28_571_800_000_000_000_000n),
-      minTip('frozen_deposit_refund', 28_270_600_000_000_000_000n),
+      minTip('frozen_deposits_refund', 28_270_600_000_000_000_000n),
       minTip('unprocessed_deposit_refund', 27_517_600_000_000_000_000n),
       breakEven('deposit', 1_089_943_502n),
       breakEven('user_op', 364_530_744n),
@@ -82,7 +82,7 @@ describe('readRelayerPrices', () => {
     expect(value.get('v1')).toEqual([
       minTip('withdrawal', 5_515_000_000_000_000_000n),
       minTip('frozen_notes_refund', 59_021_800_000_000_000_000n),
-      minTip('frozen_deposit_refund', 58_420_600_000_000_000_000n),
+      minTip('frozen_deposits_refund', 58_420_600_000_000_000_000n),
       minTip('unprocessed_deposit_refund', 56_917_600_000_000_000_000n),
       breakEven('deposit', 74_161_958n),
       breakEven('user_op', 0n),
@@ -108,7 +108,7 @@ describe('readRelayerPrices', () => {
     expect(prices.filter(price => price.tokenSymbol === 'sUSDS')).toEqual([
       minTip('withdrawal', 3_765_000_000_000_000_000n, 'sUSDS'),
       minTip('frozen_notes_refund', 30_571_800_000_000_000_000n, 'sUSDS'),
-      minTip('frozen_deposit_refund', 30_270_600_000_000_000_000n, 'sUSDS'),
+      minTip('frozen_deposits_refund', 30_270_600_000_000_000_000n, 'sUSDS'),
       minTip('unprocessed_deposit_refund', 29_517_600_000_000_000_000n, 'sUSDS'),
       breakEven('deposit', 148_323_917n, 'sUSDS'),
       breakEven('user_op', 0n, 'sUSDS'),
@@ -125,7 +125,7 @@ describe('readRelayerPrices', () => {
     expect(kindsOf(value.get('v1'))).toEqual([
       'withdrawal',
       'frozen_notes_refund',
-      'frozen_deposit_refund',
+      'frozen_deposits_refund',
       'unprocessed_deposit_refund',
     ]);
   });
@@ -178,7 +178,7 @@ describe('readRelayerPrices', () => {
     expect(failures).toEqual([]);
     expect(kindsOf(value.get('v1'))).toEqual([
       'withdrawal',
-      'frozen_deposit_refund',
+      'frozen_deposits_refund',
       'unprocessed_deposit_refund',
       'user_op',
     ]);

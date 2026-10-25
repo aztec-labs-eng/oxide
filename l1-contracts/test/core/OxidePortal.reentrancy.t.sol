@@ -61,12 +61,12 @@ contract OxidePortalReentrancyTest is OxidePortalBase {
     );
   }
 
-  function testExecutorCannotReenterFrozenDepositRefund() external givenTeeIsRegistered("callback-frozen-deposit") {
+  function testExecutorCannotReenterFrozenDepositsRefund() external givenTeeIsRegistered("callback-frozen-deposits") {
     _withdrawWithCallback(
       _defaultWithdrawParams(),
       abi.encodeCall(
-        portal.refundFrozenDeposit,
-        (IOxidePortal.RefundFrozenDepositArgs(address(0), "", "", 0, new bytes32[](0), "", ""))
+        portal.refundFrozenDeposits,
+        (IOxidePortal.RefundFrozenDepositsArgs(address(0), "", "", 0, new bytes32[](0), "", ""))
       ),
       false
     );

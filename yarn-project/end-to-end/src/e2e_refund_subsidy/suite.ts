@@ -5,7 +5,7 @@ import type { TxReceipt } from '@aztec-labs/stdlib/tx';
 import { PlainWithdrawalSubsidyAbi, TestERC20Abi } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import {
-  buildRefundFrozenDepositCalldata,
+  buildRefundFrozenDepositsCalldata,
   buildRefundFrozenNotesCalldata,
   buildRefundUnprocessedDepositCalldata,
 } from '@oxide/oxide-client/atlatl/index.js';
@@ -69,7 +69,7 @@ export type RefundShape =
 const FLOW: Record<RefundShape, ExitFlow> = {
   'frozen notes, one note': EXIT_FLOW.frozenNotesRefund,
   'frozen notes, most notes': EXIT_FLOW.frozenNotesRefund,
-  'frozen deposit': EXIT_FLOW.frozenDepositRefund,
+  'frozen deposit': EXIT_FLOW.frozenDepositsRefund,
   'unprocessed deposit': EXIT_FLOW.unprocessedDepositRefund,
 };
 
@@ -305,7 +305,7 @@ export function describeRefundSubsidy(
       const { deposit } = item;
       if (shape === 'frozen deposit') {
         const refundRecipient = await rollupSetup.refundRecipient(frozenDepositRecipient);
-        return await buildRefundFrozenDepositCalldata(l1Context, {
+        return await buildRefundFrozenDepositsCalldata(l1Context, {
           executorCall,
           ...refundRecipient,
           deposits: [

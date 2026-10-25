@@ -546,7 +546,7 @@ The two chains descend from different roots. The left chain proves that the port
 The right chain proves non-absorption.
 The `NHK` branch ties the L2 `recipient` opened from the message preimage to the key that computes the nullifier. The migration signature branch is in [Migration signature](#migration-signature).
 
-#### 2. Frozen Deposit Refund
+#### 2. Frozen Deposits Refund
 
 This is for deposits whose L1→L2 message was absorbed into the L2 state before the freeze, but which was never spent.
 The message sits in the frozen archive's L1→L2 message tree, and the user can no longer consume it on L2.

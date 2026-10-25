@@ -7,7 +7,7 @@ import { OperationExecutorAbi, OxidePortalAbi, deployOperationExecutor } from '@
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { type ArchiveRef, resolveFreezeArchive } from '@oxide/oxide-client/archive_ref.js';
 import {
-  buildRefundFrozenDepositCalldata,
+  buildRefundFrozenDepositsCalldata,
   buildRefundFrozenNotesCalldata,
   buildRefundUnprocessedDepositCalldata,
 } from '@oxide/oxide-client/atlatl/index.js';
@@ -205,7 +205,7 @@ describe.each([
       {
         kind: 'frozen deposit',
         recipient: frozenDepositRecipient,
-        calldata: await buildRefundFrozenDepositCalldata(l1Context, {
+        calldata: await buildRefundFrozenDepositsCalldata(l1Context, {
           executorCall: frozenDepositCall,
           ...carolRefundRecipient,
           deposits: [
@@ -333,11 +333,11 @@ describe.each([
     });
     for (const kind of ['frozen deposit', 'unprocessed deposit'] as const) {
       const refund = decodeFunctionData({ abi: OxidePortalAbi, data: refunds.get(kind)!.calldata });
-      if (refund.functionName !== 'refundFrozenDeposit' && refund.functionName !== 'refundUnprocessedDeposit') {
+      if (refund.functionName !== 'refundFrozenDeposits' && refund.functionName !== 'refundUnprocessedDeposit') {
         throw new Error(`${refund.functionName} is not a deposit refund`);
       }
       const nullifier =
-        refund.functionName === 'refundFrozenDeposit' ? refund.args[0].nullifiers[0] : refund.args[0].siloedNullifier;
+        refund.functionName === 'refundFrozenDeposits' ? refund.args[0].nullifiers[0] : refund.args[0].siloedNullifier;
       expect(nullifier).toBe(eligibilityAfterFreeze.get(kind)!.nullifier.toString());
     }
   });

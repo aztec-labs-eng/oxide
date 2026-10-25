@@ -28,7 +28,7 @@ export const LegacyFrozenDepositRefundAbi = parseAbi([
 ]);
 
 const REFUND_SELECTORS = new Set([
-  ...selectors(OxidePortalAbi, ['refundFrozenNotes', 'refundFrozenDeposit', 'refundUnprocessedDeposit']),
+  ...selectors(OxidePortalAbi, ['refundFrozenNotes', 'refundFrozenDeposits', 'refundUnprocessedDeposit']),
   ...selectors(LegacyFrozenDepositRefundAbi, ['refundFrozenDeposit']),
 ]);
 /** The escrow factories whose `deployAndExecute` calls classify as `swap`. */

@@ -9,7 +9,7 @@ import { checkContractConstants } from './check_contract_constants.js';
 const contracts = [
   'CertManager',
   'FrozenNotesRefundVerifier',
-  'FrozenDepositRefundVerifier',
+  'FrozenDepositsRefundVerifier',
   'UnprocessedDepositRefundVerifier',
   'NitroValidator',
   'TeeRegistry',
@@ -77,7 +77,7 @@ const contracts = [
 
 const artifactOverrides: Partial<Record<(typeof contracts)[number], string>> = {
   FrozenNotesRefundVerifier: 'FrozenNotesRefundVerifier.sol/HonkVerifier.json',
-  FrozenDepositRefundVerifier: 'FrozenDepositRefundVerifier.sol/HonkVerifier.json',
+  FrozenDepositsRefundVerifier: 'FrozenDepositsRefundVerifier.sol/HonkVerifier.json',
   UnprocessedDepositRefundVerifier: 'UnprocessedDepositRefundVerifier.sol/HonkVerifier.json',
   SIPA: 'SIPABase.sol/SIPABase.json',
   AccountMetadataController: 'IAccountMetadataController.sol/IAccountMetadataController.json',

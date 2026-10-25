@@ -9,7 +9,7 @@ import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 
 import {HonkVerifier as FrozenNotesHonkVerifier} from "@generated/FrozenNotesRefundVerifier.sol";
-import {HonkVerifier as FrozenDepositHonkVerifier} from "@generated/FrozenDepositRefundVerifier.sol";
+import {HonkVerifier as FrozenDepositsHonkVerifier} from "@generated/FrozenDepositsRefundVerifier.sol";
 import {HonkVerifier as UnprocessedDepositHonkVerifier} from "@generated/UnprocessedDepositRefundVerifier.sol";
 
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
@@ -46,7 +46,8 @@ contract PlainWithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
       IExecutor.Flow.FrozenNotesRefund, PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
     );
     plainWithdrawalSubsidy.setFlowPricing(
-      IExecutor.Flow.FrozenDepositRefund, PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
+      IExecutor.Flow.FrozenDepositsRefund,
+      PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
     );
     plainWithdrawalSubsidy.setFlowPricing(
       IExecutor.Flow.UnprocessedDepositRefund,
@@ -76,14 +77,14 @@ contract PlainWithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     _assertModels(IExecutor.Flow.FrozenNotesRefund, "frozenNotesRefund", measured);
   }
 
-  function test_GivenTheCheapestFrozenDepositRefund_ThenTheModelStaysUnderIt() external givenTeeIsRegistered("tee") {
-    frozenDepositRefundVerifier.setAcceptAll(true);
+  function test_GivenTheCheapestFrozenDepositsRefund_ThenTheModelStaysUnderIt() external givenTeeIsRegistered("tee") {
+    frozenDepositsRefundVerifier.setAcceptAll(true);
     _freeze();
-    _frozenDepositRefundChainCost(1, 10 ether);
-    _frozenDepositRefundChainCost(2, 10 ether);
-    uint256 measured = _cheaper(_frozenDepositRefundChainCost(3, 10 ether), _frozenDepositRefundChainCost(4, 0))
-      + _verificationGas(address(new FrozenDepositHonkVerifier()), "frozen_deposit_refund");
-    _assertModels(IExecutor.Flow.FrozenDepositRefund, "frozenDepositRefund", measured);
+    _frozenDepositsRefundChainCost(1, 10 ether);
+    _frozenDepositsRefundChainCost(2, 10 ether);
+    uint256 measured = _cheaper(_frozenDepositsRefundChainCost(3, 10 ether), _frozenDepositsRefundChainCost(4, 0))
+      + _verificationGas(address(new FrozenDepositsHonkVerifier()), "frozen_deposits_refund");
+    _assertModels(IExecutor.Flow.FrozenDepositsRefund, "frozenDepositsRefund", measured);
   }
 
   function test_GivenTheCheapestUnprocessedDepositRefund_ThenTheModelStaysUnderIt()
@@ -217,7 +218,7 @@ contract PlainWithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     return _chainCostOfPortalCall(callData, recipient);
   }
 
-  function _frozenDepositRefundChainCost(uint256 _seed, uint256 _amount) internal returns (uint256) {
+  function _frozenDepositsRefundChainCost(uint256 _seed, uint256 _amount) internal returns (uint256) {
     address recipient = address(uint160(uint256(keccak256(abi.encode("depositRecipient", _seed)))));
 
     WithdrawParams memory p = _defaultWithdrawParams();
@@ -227,19 +228,19 @@ contract PlainWithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     _syncPayloadHash(p);
 
     bytes32 siloedNullifier = keccak256(abi.encode("depositNullifier", _seed));
-    (bytes memory proof,) = _fixtureProof("frozen_deposit_refund");
+    (bytes memory proof,) = _fixtureProof("frozen_deposits_refund");
     underlying.mint(address(portal), p.amount);
 
     bytes memory callData = abi.encodeCall(
-      IOxidePortal.refundFrozenDeposit,
-      (IOxidePortal.RefundFrozenDepositArgs({
+      IOxidePortal.refundFrozenDeposits,
+      (IOxidePortal.RefundFrozenDepositsArgs({
           executor: p.executor,
           userPayload: _userPayload(p),
           relayerPayload: _relayerPayload(RELAYER),
           amount: p.amount,
           nullifiers: _oneNullifier(siloedNullifier),
           proof: proof,
-          teeSignature: _signTee(teePk, _frozenDepositRefundFinalDigest(p, siloedNullifier))
+          teeSignature: _signTee(teePk, _frozenDepositsRefundFinalDigest(p, siloedNullifier))
         }))
     );
     return _chainCostOfPortalCall(callData, recipient);

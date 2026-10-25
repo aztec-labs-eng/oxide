@@ -1,4 +1,4 @@
-//! See [Frozen Deposit Refund](../../../engineering-design-docs/oxide.md#2-frozen-deposit-refund) in engineering-design-docs/oxide.md.
+//! See [Frozen Deposits Refund](../../../engineering-design-docs/oxide.md#2-frozen-deposits-refund) in engineering-design-docs/oxide.md.
 
 use std::embedded_curve_ops::fixed_base_scalar_mul as derive_public_key;
 

@@ -8,7 +8,7 @@ import type { MigrationSignature, RefundOwner } from '@oxide/oxide-lib/migration
 import { type Hex, encodeFunctionData } from 'viem';
 
 import { resolveArchive } from '../archive_ref.js';
-import { type FrozenDepositToRefund, buildFrozenDepositRefundProof } from '../frozen_deposit.js';
+import { type FrozenDepositToRefund, buildFrozenDepositsRefundProof } from '../frozen_deposits.js';
 import { buildFrozenNotesRefundProof } from '../frozen_notes.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '../token_operations_collector.js';
 import type { L1SubmitContext } from '../types.js';
@@ -49,7 +49,7 @@ export async function buildRefundFrozenNotesCalldata(
   return encodeFunctionData({ abi: OxidePortalAbi, functionName: 'refundFrozenNotes', args: [callArgs] });
 }
 
-export async function buildRefundFrozenDepositCalldata(
+export async function buildRefundFrozenDepositsCalldata(
   ctx: L1SubmitContext,
   args: {
     executorCall: ExecutorCall;
@@ -61,7 +61,7 @@ export async function buildRefundFrozenDepositCalldata(
 ): Promise<Hex> {
   const archiveRoot = await ctx.portal.getFreezeArchive();
   const archive = await resolveArchive(ctx.chain, archiveRoot);
-  const { proof, finalization } = await buildFrozenDepositRefundProof(ctx.portal, {
+  const { proof, finalization } = await buildFrozenDepositsRefundProof(ctx.portal, {
     chain: ctx.chain,
     signer: ctx.signer,
     archive,
@@ -80,7 +80,7 @@ export async function buildRefundFrozenDepositCalldata(
     proof: `0x${proof.toString('hex')}` as Hex,
     teeSignature: finalization.signature.toString() as Hex,
   };
-  return encodeFunctionData({ abi: OxidePortalAbi, functionName: 'refundFrozenDeposit', args: [callArgs] });
+  return encodeFunctionData({ abi: OxidePortalAbi, functionName: 'refundFrozenDeposits', args: [callArgs] });
 }
 
 export async function buildRefundUnprocessedDepositCalldata(

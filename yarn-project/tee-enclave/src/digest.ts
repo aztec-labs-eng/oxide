@@ -10,7 +10,7 @@ import { BlockHash } from '@aztec-labs/stdlib/block';
 import {
   MAX_FROZEN_DEPOSITS_PER_REFUND,
   MAX_FROZEN_NOTES_PER_REFUND,
-  TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND,
+  TEE_SIG_DOMAIN_FROZEN_DEPOSITS_REFUND,
   TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND,
   TEE_SIG_DOMAIN_NOTE,
   TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND,
@@ -154,7 +154,7 @@ export function buildFrozenNotesRefundFinalDigest(input: {
   return { publicInputs, finalDigest: new Buffer32(sha256(preimage)) };
 }
 
-export function buildFrozenDepositRefundFinalDigest(input: {
+export function buildFrozenDepositsRefundFinalDigest(input: {
   portalDomain: PortalDomain;
   frozenArchiveRoot: Fr;
   amount: bigint;
@@ -177,7 +177,7 @@ export function buildFrozenDepositRefundFinalDigest(input: {
     ...padded,
   ];
   const preimage = Buffer.concat([
-    Buffer.of(TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND),
+    Buffer.of(TEE_SIG_DOMAIN_FROZEN_DEPOSITS_REFUND),
     ...publicInputs.map(pi => pi.toBuffer()),
   ]);
   return { publicInputs, finalDigest: new Buffer32(sha256(preimage)) };

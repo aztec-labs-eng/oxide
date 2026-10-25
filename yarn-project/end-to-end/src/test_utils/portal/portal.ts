@@ -89,7 +89,7 @@ export interface FreezeResult {
  */
 export class Portal {
   readonly frozenNotesRefundVerifierAddress: EthAddress;
-  readonly frozenDepositRefundVerifierAddress: EthAddress;
+  readonly frozenDepositsRefundVerifierAddress: EthAddress;
   readonly unprocessedDepositRefundVerifierAddress: EthAddress;
   readonly portal: OxidePortalContract;
   readonly teeRegistry: TeeRegistryContract;
@@ -123,7 +123,7 @@ export class Portal {
     private readonly attestation: TeeAttestationChain,
   ) {
     this.frozenNotesRefundVerifierAddress = l1Contracts.frozenNotesRefundVerifierAddress;
-    this.frozenDepositRefundVerifierAddress = l1Contracts.frozenDepositRefundVerifierAddress;
+    this.frozenDepositsRefundVerifierAddress = l1Contracts.frozenDepositsRefundVerifierAddress;
     this.unprocessedDepositRefundVerifierAddress = l1Contracts.unprocessedDepositRefundVerifierAddress;
     this.portal = l1Contracts.portal;
     this.teeRegistry = l1Contracts.teeRegistry;
@@ -472,38 +472,11 @@ export class Portal {
   }
 
   /**
-   * Frozen-deposit refund on the (already-frozen) L1 portal. Builds the TEE-signed finalisation
-   * + Noir proof for a single L1->L2 deposit that never landed on L2 before freeze and submits
-   * `OxidePortal.refundFrozenDeposit` to refund `amount` to `l1Recipient`. Resolves the
-   * `l2Recipient`'s passkey handle + master nullifier hiding key from the funded accounts; the
-   * passkey signs the WebAuthn assertion the circuit verifies.
-   */
-  async refundFrozenDeposit(args: {
-    l1Recipient: EthAddress;
-    amount: bigint;
-    processorTip?: bigint;
-    tipRecipient?: EthAddress;
-    sharedSecretSalt: Fr;
-    l2Recipient: AztecAddress;
-    messageKey: Fr;
-    messageLeafIndex: bigint;
-  }): Promise<void> {
-    await this.refundFrozenDeposits({
-      ...args,
-      deposits: [
-        {
-          amount: args.amount,
-          sharedSecretSalt: args.sharedSecretSalt,
-          messageKey: args.messageKey,
-          messageLeafIndex: args.messageLeafIndex,
-        },
-      ],
-    });
-  }
-
-  /**
-   * Frozen-deposit refund of several deposits to one `l2Recipient` in one proof and one L1 transaction. The refund
-   * pays the sum of the deposit amounts to `l1Recipient`.
+   * Frozen-deposit refund on the (already-frozen) L1 portal of up to `MAX_FROZEN_DEPOSITS_PER_REFUND` L1->L2 deposits
+   * to one `l2Recipient` that never landed on L2 before freeze. Builds the TEE-signed finalisation + Noir proof and
+   * submits `OxidePortal.refundFrozenDeposits` in one L1 transaction, which pays the sum of the deposit amounts to
+   * `l1Recipient`. Resolves the `l2Recipient`'s passkey handle + master nullifier hiding key from the funded accounts;
+   * the passkey signs the WebAuthn assertion the circuit verifies.
    */
   async refundFrozenDeposits(args: {
     l1Recipient: EthAddress;
@@ -514,7 +487,7 @@ export class Portal {
   }): Promise<void> {
     const recipient = await this.rollupSetup.refundRecipient(args.l2Recipient);
     const executorCall = this.plainExecutorCall(args);
-    await l1Ops.refundFrozenDeposit(
+    await l1Ops.refundFrozenDeposits(
       this.l1Context(),
       {
         ...recipient,

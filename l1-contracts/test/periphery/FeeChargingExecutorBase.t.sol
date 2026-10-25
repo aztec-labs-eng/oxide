@@ -69,7 +69,7 @@ contract FeeChargingExecutorBaseTest is Test {
 
   function testChargesNoFeeOnRefunds() external {
     IExecutor.Flow[3] memory refunds =
-      [IExecutor.Flow.FrozenNotesRefund, IExecutor.Flow.FrozenDepositRefund, IExecutor.Flow.UnprocessedDepositRefund];
+      [IExecutor.Flow.FrozenNotesRefund, IExecutor.Flow.FrozenDepositsRefund, IExecutor.Flow.UnprocessedDepositRefund];
     for (uint256 i = 0; i < refunds.length; i++) {
       asset.mint(address(executor), 10 ether);
       vm.prank(PORTAL);

@@ -106,7 +106,7 @@ contract MigrationSubsidyRelayedExitTest is MigrationRelayedExitFixture {
     _assertPaysItsGas("frozen notes refund, most notes", txGas, priced);
   }
 
-  function test_GivenAFrozenDepositRefund_ThenTheSubsidyPaysItsGas() external givenTeeIsRegistered("tee") {
+  function test_GivenAFrozenDepositsRefund_ThenTheSubsidyPaysItsGas() external givenTeeIsRegistered("tee") {
     (uint256 txGas, uint256 priced) = _relayFrozenDeposit();
     _assertPaysItsGas("frozen deposit refund", txGas, priced);
     console2.log("frozen deposit refund verification gas", _frozenDepositVerificationGas());
@@ -150,12 +150,12 @@ contract MigrationSubsidyRelayedExitTest is MigrationRelayedExitFixture {
     );
   }
 
-  function test_GivenAFrozenDepositRefund_ThenTheCeilingCoversItsChainCost() external givenTeeIsRegistered("tee") {
+  function test_GivenAFrozenDepositsRefund_ThenTheCeilingCoversItsChainCost() external givenTeeIsRegistered("tee") {
     _openNextInboxBucket();
     (uint256 txGas,) = _relayFrozenDeposit();
     console2.log("frozen deposit refund, new inbox bucket, tx gas", txGas);
     _assertCeilingCovers(
-      IExecutor.Flow.FrozenDepositRefund, txGas + _frozenDepositVerificationGas() + HARNESS_TO_CHAIN_MIGRATION_RELAY
+      IExecutor.Flow.FrozenDepositsRefund, txGas + _frozenDepositVerificationGas() + HARNESS_TO_CHAIN_MIGRATION_RELAY
     );
   }
 
@@ -328,7 +328,7 @@ contract MigrationSubsidyV5SourceTest is V5MigrationRelay, CeilingAssertions {
     _openNextInboxBucket();
     (uint256 txGas,) = _v5Relay(_v5FrozenDepositCall(1, MIGRATION_AMOUNT, _relayTip(), address(operationExecutor)));
     _assertCeilingIsCalibrated(
-      v5Subsidy.migrationGasCeiling(IExecutor.Flow.FrozenDepositRefund),
+      v5Subsidy.migrationGasCeiling(IExecutor.Flow.FrozenDepositsRefund),
       txGas + _frozenDepositVerificationGas() + HARNESS_TO_CHAIN_MIGRATION_RELAY
     );
   }

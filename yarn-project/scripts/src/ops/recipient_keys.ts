@@ -6,7 +6,7 @@ import type { RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
 
 /**
  * The L2 recipient arguments of a deposit refund for a stored alias: the passkey handle of its passkey test account
- * and its master nullifier hiding key. Spread into the `refundFrozenDeposit` / `refundUnprocessedDeposit` args.
+ * and its master nullifier hiding key. Spread into the `refundFrozenDeposits` / `refundUnprocessedDeposit` args.
  */
 export async function recipientKeysFor(stored: { secret: Fr; salt: Fr }): Promise<{
   l2Recipient: RefundOwner;

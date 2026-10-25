@@ -1,8 +1,8 @@
 // Frozen-message refund client helpers: for L1->L2 deposits that were never spent on L2
 // before the portal froze, build the TEE-signed finalisation + real Noir proof and submit
-// `OxidePortal.refundFrozenDeposit` to refund the locked ERC20 on L1, up to MAX_FROZEN_DEPOSITS_PER_REFUND at a time.
+// `OxidePortal.refundFrozenDeposits` to refund the locked ERC20 on L1, up to MAX_FROZEN_DEPOSITS_PER_REFUND at a time.
 //
-// `l1Ops.refundFrozenDeposit` uses `buildFrozenDepositRefundProof` internally; the build is
+// `l1Ops.refundFrozenDeposits` uses `buildFrozenDepositsRefundProof` internally; the build is
 // also exported standalone so callers that need to inspect / replay the artifacts across portal
 // states (pre-freeze rejection, post-freeze submission, etc.) can split the build step from the
 // submission step.
@@ -16,9 +16,12 @@ import { MembershipWitness } from '@aztec-labs/foundation/trees';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import type { MigrationSignature, RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
-import type { FrozenDeposit, FrozenDepositRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
-import { MAX_FROZEN_DEPOSITS_PER_REFUND, RefundInputDeposit } from '@oxide/refund-proof/frozen_deposit_refund/types.js';
-import { generateFrozenDepositRefundProof } from '@oxide/refund-proof/index.js';
+import type { FrozenDeposit, FrozenDepositsRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
+import {
+  MAX_FROZEN_DEPOSITS_PER_REFUND,
+  RefundInputDeposit,
+} from '@oxide/refund-proof/frozen_deposits_refund/types.js';
+import { generateFrozenDepositsRefundProof } from '@oxide/refund-proof/index.js';
 
 import type { ArchiveRef } from './archive_ref.js';
 import type { ChainDataSource } from './chain_data_source.js';
@@ -26,7 +29,7 @@ import { computeDepositRefundNullifier, getFrozenDepositMessageSiblingPath } fro
 import { PermanentError } from './errors.js';
 import { assertRefundOwner } from './sign_migration.js';
 
-const logger = createLogger('oxide-client:frozen_deposit');
+const logger = createLogger('oxide-client:frozen_deposits');
 
 /** One frozen deposit to refund. */
 export interface FrozenDepositToRefund {
@@ -43,7 +46,7 @@ export interface FrozenDepositToRefund {
  * match the public sum to the deposits. Refund deposits that came from different L1 addresses one at a time to keep
  * them apart.
  */
-export async function buildFrozenDepositRefundProof(
+export async function buildFrozenDepositsRefundProof(
   portal: OxidePortalContract,
   args: {
     chain: ChainDataSource;
@@ -56,7 +59,7 @@ export async function buildFrozenDepositRefundProof(
     deposits: FrozenDepositToRefund[];
     migrationSignature: MigrationSignature;
   },
-): Promise<{ proof: Buffer; finalization: FrozenDepositRefundFinalizationOutput; publicInputs: Fr[] }> {
+): Promise<{ proof: Buffer; finalization: FrozenDepositsRefundFinalizationOutput; publicInputs: Fr[] }> {
   if (args.deposits.length === 0) {
     throw new PermanentError('A frozen deposit refund needs at least one deposit');
   }
@@ -73,7 +76,7 @@ export async function buildFrozenDepositRefundProof(
   const amount = args.deposits.reduce((sum, deposit) => sum + deposit.amount, 0n);
 
   logger.info(
-    `Building frozen-deposit-refund witness for ${args.deposits.length} deposits (leafIndexes=${args.deposits
+    `Building frozen-deposits-refund witness for ${args.deposits.length} deposits (leafIndexes=${args.deposits
       .map(deposit => deposit.messageLeafIndex)
       .join(',')}, amount=${amount}) against archive ${args.archive.root}`,
   );
@@ -141,7 +144,7 @@ export async function buildFrozenDepositRefundProof(
 
   // 4. TEE attestation. L1 rebuilds the digest from its own storage, so a signature made for
   //    another portal does not verify.
-  const finalization = await args.signer.signFrozenDepositRefundFinalization({
+  const finalization = await args.signer.signFrozenDepositsRefundFinalization({
     frozenArchiveRoot: args.archive.root,
     userPayloadHash: args.userPayloadHash,
     executor: args.executor,
@@ -162,8 +165,8 @@ export async function buildFrozenDepositRefundProof(
       RefundInputDeposit.padding(),
     ),
   ] as Tuple<RefundInputDeposit, typeof MAX_FROZEN_DEPOSITS_PER_REFUND>;
-  logger.info(`Generating real frozen-deposit-refund Noir proof`);
-  const { proof, publicInputs } = await generateFrozenDepositRefundProof(
+  logger.info(`Generating real frozen-deposits-refund Noir proof`);
+  const { proof, publicInputs } = await generateFrozenDepositsRefundProof(
     {
       chainId: portalDomain.l1ChainId,
       rollupVersion: portalDomain.rollupVersion,
@@ -184,7 +187,7 @@ export async function buildFrozenDepositRefundProof(
     },
     { logger },
   );
-  logger.info(`Generated frozen-deposit-refund proof (${proof.length} bytes)`);
+  logger.info(`Generated frozen-deposits-refund proof (${proof.length} bytes)`);
 
   return { proof, finalization, publicInputs };
 }

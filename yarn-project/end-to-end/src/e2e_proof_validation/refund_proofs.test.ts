@@ -13,11 +13,11 @@ import type { Fr } from '@aztec-labs/aztec.js/fields';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
 import {
-  FrozenDepositRefundVerifierAbi,
+  FrozenDepositsRefundVerifierAbi,
   FrozenNotesRefundVerifierAbi,
   UnprocessedDepositRefundVerifierAbi,
 } from '@oxide/l1-contracts';
-import { buildFrozenDepositRefundProof } from '@oxide/oxide-client/frozen_deposit.js';
+import { buildFrozenDepositsRefundProof } from '@oxide/oxide-client/frozen_deposits.js';
 import { buildFrozenNotesRefundProof } from '@oxide/oxide-client/frozen_notes.js';
 import { signMigration } from '@oxide/oxide-client/sign_migration.js';
 import { buildUnprocessedDepositRefundProof } from '@oxide/oxide-client/unprocessed_deposit.js';
@@ -99,7 +99,7 @@ async function proveFrozenDeposits(
 ): Promise<{ proof: Buffer; publicInputs: Fr[] }> {
   const context = proofContext(rollupSetup, fixture);
   const refundRecipient = await rollupSetup.refundRecipient(deposits[0]!.recipient);
-  return await buildFrozenDepositRefundProof(fixture.portal.portal, {
+  return await buildFrozenDepositsRefundProof(fixture.portal.portal, {
     ...context,
     archive: await fixture.portal.getFrozenArchive(),
     ...refundRecipient,
@@ -155,20 +155,20 @@ const ROWS: ProofRow[] = [
     },
   },
   {
-    verifier: 'FrozenDepositRefundVerifier',
+    verifier: 'FrozenDepositsRefundVerifier',
     items: 'one deposit',
-    fixture: 'frozen_deposit_refund',
-    abi: FrozenDepositRefundVerifierAbi as Abi,
-    verifierAddress: fixture => fixture.portal.frozenDepositRefundVerifierAddress,
+    fixture: 'frozen_deposits_refund',
+    abi: FrozenDepositsRefundVerifierAbi as Abi,
+    verifierAddress: fixture => fixture.portal.frozenDepositsRefundVerifierAddress,
     prove: (rollupSetup, fixture) => proveFrozenDeposits(rollupSetup, fixture, [fixture.frozenDeposit]),
   },
   {
-    verifier: 'FrozenDepositRefundVerifier',
+    verifier: 'FrozenDepositsRefundVerifier',
     items: `a full batch of ${MAX_FROZEN_DEPOSITS_PER_REFUND} deposits`,
-    fixture: 'frozen_deposit_refund_full_batch',
+    fixture: 'frozen_deposits_refund_full_batch',
     exportOnly: true,
-    abi: FrozenDepositRefundVerifierAbi as Abi,
-    verifierAddress: fixture => fixture.portal.frozenDepositRefundVerifierAddress,
+    abi: FrozenDepositsRefundVerifierAbi as Abi,
+    verifierAddress: fixture => fixture.portal.frozenDepositsRefundVerifierAddress,
     prove: async (rollupSetup, fixture) => {
       const { deposits } = fullBatchesOf(fixture);
       expect(deposits).toHaveLength(MAX_FROZEN_DEPOSITS_PER_REFUND);

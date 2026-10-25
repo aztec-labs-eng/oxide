@@ -6,9 +6,9 @@
 export { CertManagerAbi, CertManagerBytecode } from './abis/CertManager.js';
 export { FrozenNotesRefundVerifierAbi, FrozenNotesRefundVerifierBytecode } from './abis/FrozenNotesRefundVerifier.js';
 export {
-  FrozenDepositRefundVerifierAbi,
-  FrozenDepositRefundVerifierBytecode,
-} from './abis/FrozenDepositRefundVerifier.js';
+  FrozenDepositsRefundVerifierAbi,
+  FrozenDepositsRefundVerifierBytecode,
+} from './abis/FrozenDepositsRefundVerifier.js';
 export {
   UnprocessedDepositRefundVerifierAbi,
   UnprocessedDepositRefundVerifierBytecode,

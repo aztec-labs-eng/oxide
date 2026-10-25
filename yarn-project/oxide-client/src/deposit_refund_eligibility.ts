@@ -53,7 +53,7 @@ export interface DepositMessagePreimage {
 
 /**
  * The refund path of a deposit at a frozen archive:
- * - `frozen-deposit`: the archive has the message, but not its nullifier. Use `refundFrozenDeposit`.
+ * - `frozen-deposit`: the archive has the message, but not its nullifier. Use `refundFrozenDeposits`.
  * - `unprocessed-deposit`: the portal recorded the deposit message, but the archive does not have it. Use
  *   `refundUnprocessedDeposit`.
  * - `consumed`: an L2 transaction spent the deposit before the freeze. Use `refundFrozenNotes` for its unspent notes.

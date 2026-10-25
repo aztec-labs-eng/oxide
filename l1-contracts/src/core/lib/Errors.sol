@@ -25,12 +25,12 @@ library Errors {
   error OxidePortal__ProofDepthPastFreeze();
   error OxidePortal__EmptyFrozenNotesRefundNullifiers();
   error OxidePortal__TooManyFrozenNotesRefundNullifiers(uint256 count);
-  error OxidePortal__EmptyFrozenDepositRefundNullifiers();
-  error OxidePortal__TooManyFrozenDepositRefundNullifiers(uint256 count);
+  error OxidePortal__EmptyFrozenDepositsRefundNullifiers();
+  error OxidePortal__TooManyFrozenDepositsRefundNullifiers(uint256 count);
   error OxidePortal__ZeroRefundNullifier();
   error OxidePortal__RefundNullifierAlreadySpent(bytes32 nullifier);
   error OxidePortal__InvalidFrozenNotesRefundProof();
-  error OxidePortal__InvalidFrozenDepositRefundProof();
+  error OxidePortal__InvalidFrozenDepositsRefundProof();
   error OxidePortal__InvalidUnprocessedDepositRefundProof();
   error OxidePortal__UnknownDepositMessage(bytes32 messageHash);
   error OxidePortal__InvalidProver();

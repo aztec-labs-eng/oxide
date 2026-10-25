@@ -33,7 +33,7 @@ import {
   computeRefundCommitment,
 } from '@oxide/oxide-lib-tee/migration_signature.js';
 import {
-  FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT,
+  FROZEN_DEPOSITS_REFUND_PUBLIC_INPUT_COUNT,
   MAX_FROZEN_DEPOSITS_PER_REFUND,
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
   WEBAUTHN_FLAGS_OFFSET,
@@ -41,7 +41,7 @@ import {
   WEBAUTHN_FLAG_USER_VERIFIED,
 } from '@oxide/oxide-lib-tee/oxide_constants.gen.js';
 import {
-  type FrozenDepositRefundFinalizationInput,
+  type FrozenDepositsRefundFinalizationInput,
   type FrozenNotesRefundFinalizationInput,
   type K1NoteSignature,
   type NoteData,
@@ -406,9 +406,9 @@ describe('LocalTeeSigner refund executors', () => {
 
   it('refuses to finalize a frozen-deposit refund to the zero executor', async () => {
     await expect(
-      signer.signFrozenDepositRefundFinalization({
+      signer.signFrozenDepositsRefundFinalization({
         executor: EthAddress.ZERO,
-      } as unknown as FrozenDepositRefundFinalizationInput),
+      } as unknown as FrozenDepositsRefundFinalizationInput),
     ).rejects.toThrow(/Refund executor is the zero address/);
   });
 
@@ -688,7 +688,7 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
   async function refundInput(
     account: RefundAccountFixture,
     opts: { inTree: 'message' | 'another message'; nullifier: 'unspent' | 'spent' | 'spent, stale low leaf' },
-  ): Promise<FrozenDepositRefundFinalizationInput> {
+  ): Promise<FrozenDepositsRefundFinalizationInput> {
     const messageHash = await computeDepositMessageHash(portalDomain, {
       sharedSecretSalt,
       recipient: account.address,
@@ -762,7 +762,7 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
   async function batchRefundInput(
     account: RefundAccountFixture,
     amounts: bigint[],
-  ): Promise<{ input: FrozenDepositRefundFinalizationInput; messageHashes: Fr[] }> {
+  ): Promise<{ input: FrozenDepositsRefundFinalizationInput; messageHashes: Fr[] }> {
     const salts = amounts.map((_, i) => new Fr(100 + i));
     const messageHashes = await Promise.all(
       amounts.map((depositAmount, i) =>
@@ -791,7 +791,7 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
         ),
       ),
     });
-    const input: FrozenDepositRefundFinalizationInput = {
+    const input: FrozenDepositsRefundFinalizationInput = {
       ...frozen,
       executor,
       userPayloadHash,
@@ -814,7 +814,7 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
     const account = await makePasskeyAccount();
     const { input, messageHashes } = await batchRefundInput(account, [3n, 4n]);
 
-    const output = await signer.signFrozenDepositRefundFinalization(input);
+    const output = await signer.signFrozenDepositsRefundFinalization(input);
 
     const nullifiers = await Promise.all(
       messageHashes.map(messageHash =>
@@ -823,7 +823,7 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
     );
     expect(output.nullifiers).toEqual(nullifiers);
     expect(output.amount).toBe(7n);
-    expect(output.publicInputs).toHaveLength(FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT);
+    expect(output.publicInputs).toHaveLength(FROZEN_DEPOSITS_REFUND_PUBLIC_INPUT_COUNT);
     expect(output.publicInputs[4]).toEqual(new Fr(7n));
     expect(output.publicInputs.slice(7)).toEqual([
       ...nullifiers,
@@ -836,7 +836,7 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
     const amounts = Array.from({ length: MAX_FROZEN_DEPOSITS_PER_REFUND }, (_, i) => BigInt(i + 1));
     const { input, messageHashes } = await batchRefundInput(account, amounts);
 
-    const output = await signer.signFrozenDepositRefundFinalization(input);
+    const output = await signer.signFrozenDepositsRefundFinalization(input);
 
     const nullifiers = await Promise.all(
       messageHashes.map(messageHash =>
@@ -852,7 +852,7 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
     const account = await makePasskeyAccount();
     const { input } = await batchRefundInput(account, []);
 
-    await expect(signer.signFrozenDepositRefundFinalization(input)).rejects.toThrow(
+    await expect(signer.signFrozenDepositsRefundFinalization(input)).rejects.toThrow(
       'Frozen-deposit refund must refund at least one deposit',
     );
   });
@@ -864,7 +864,7 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
       Array.from({ length: MAX_FROZEN_DEPOSITS_PER_REFUND + 1 }, () => 1n),
     );
 
-    await expect(signer.signFrozenDepositRefundFinalization(input)).rejects.toThrow(
+    await expect(signer.signFrozenDepositsRefundFinalization(input)).rejects.toThrow(
       `Frozen-deposit refund refunds ${MAX_FROZEN_DEPOSITS_PER_REFUND + 1} deposits, max ${MAX_FROZEN_DEPOSITS_PER_REFUND}`,
     );
   });
@@ -874,7 +874,7 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
     const account = await makePasskeyAccount();
     const { input } = await batchRefundInput(account, [3n, 0n]);
 
-    await expect(signer.signFrozenDepositRefundFinalization(input)).rejects.toThrow(
+    await expect(signer.signFrozenDepositsRefundFinalization(input)).rejects.toThrow(
       'Frozen-deposit refund includes a deposit with a zero amount',
     );
   });
@@ -889,14 +889,14 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
     );
 
     await expect(
-      signer.signFrozenDepositRefundFinalization({ ...input, deposits: [input.deposits[0]!, input.deposits[0]!] }),
+      signer.signFrozenDepositsRefundFinalization({ ...input, deposits: [input.deposits[0]!, input.deposits[0]!] }),
     ).rejects.toThrow(`Frozen-deposit refund includes the deposit with nullifier ${nullifier} twice`);
   });
 
   it('signs a refund of a deposit that is in the frozen tree and unspent', async () => {
     const account = await makePasskeyAccount();
 
-    const output = await signer.signFrozenDepositRefundFinalization(
+    const output = await signer.signFrozenDepositsRefundFinalization(
       await refundInput(account, { inTree: 'message', nullifier: 'unspent' }),
     );
 
@@ -916,7 +916,7 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
     const account = await makePasskeyAccount();
 
     await expect(
-      signer.signFrozenDepositRefundFinalization(
+      signer.signFrozenDepositsRefundFinalization(
         await refundInput(account, { inTree: 'another message', nullifier: 'unspent' }),
       ),
     ).rejects.toThrow(/Membership witness verification failed for L1->L2 message/);
@@ -926,7 +926,9 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
     const account = await makePasskeyAccount();
 
     await expect(
-      signer.signFrozenDepositRefundFinalization(await refundInput(account, { inTree: 'message', nullifier: 'spent' })),
+      signer.signFrozenDepositsRefundFinalization(
+        await refundInput(account, { inTree: 'message', nullifier: 'spent' }),
+      ),
     ).rejects.toThrow(/does not skip over it/);
   });
 
@@ -935,7 +937,7 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
     const account = await makePasskeyAccount();
 
     await expect(
-      signer.signFrozenDepositRefundFinalization(
+      signer.signFrozenDepositsRefundFinalization(
         await refundInput(account, { inTree: 'message', nullifier: 'spent, stale low leaf' }),
       ),
     ).rejects.toThrow(/Membership witness verification failed for low-nullifier/);
@@ -947,7 +949,7 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
     const { frozenArchiveRoot } = await refundInput(account, { inTree: 'message', nullifier: 'spent' });
 
     // The header claims a state without the deposit nullifier, but the frozen archive ends at a block that holds it.
-    await expect(signer.signFrozenDepositRefundFinalization({ ...input, frozenArchiveRoot })).rejects.toThrow(
+    await expect(signer.signFrozenDepositsRefundFinalization({ ...input, frozenArchiveRoot })).rejects.toThrow(
       `Membership witness verification failed for block hash ${await input.frozenTip.hash()}`,
     );
   });
@@ -959,7 +961,7 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
     // The deposit was spent in a later block of the frozen archive, so this block does not hold its nullifier yet.
     const beforeSpend = await frozenTipFixture({ domain: portalDomain, state: input.frozenTip.state, laterBlocks: 1 });
 
-    await expect(signer.signFrozenDepositRefundFinalization({ ...input, ...beforeSpend })).rejects.toThrow(
+    await expect(signer.signFrozenDepositsRefundFinalization({ ...input, ...beforeSpend })).rejects.toThrow(
       `Membership witness verification failed for block hash ${Fr.ZERO}`,
     );
   });
