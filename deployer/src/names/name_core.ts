@@ -125,7 +125,7 @@ export type NameCoreContracts = {
 
 // The SIPA implementations, by their SIPABase.Intent. A new one repoints its intent; the factory keeps blessing the
 // earlier one.
-const implementationIntents = { depositSIPA: 1, registrationSIPA: 2, userOpSIPA: 4 } as const;
+const implementationIntents = { depositSIPA: 1, registrationSIPA: 2, userOpSIPA: 3 } as const;
 const implementations = Object.keys(implementationIntents) as (keyof typeof implementationIntents)[];
 
 export type NameCoreBody = Json & {

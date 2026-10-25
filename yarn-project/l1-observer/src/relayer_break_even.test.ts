@@ -206,7 +206,7 @@ const SWEEP_CONSTANTS: Record<string, bigint> = {
   SWEEP_GAS_REGISTRATION_CEILING: 810_000n,
   SWEEP_GAS_USER_OP_CEILING: 740_000n,
 };
-const SWEEP_TIPS: Record<number, bigint> = { 1: E18 / 5n, 4: 0n };
+const SWEEP_TIPS: Record<number, bigint> = { 1: E18 / 5n, 3: 0n };
 const BALANCES: Record<Address, bigint> = {
   [WITHDRAWAL_SUBSIDY]: 5n * E18,
   [DEPOSIT_SUBSIDY]: 10n * E18,

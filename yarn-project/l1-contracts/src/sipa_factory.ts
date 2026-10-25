@@ -21,8 +21,7 @@ export enum SipaIntent {
   None = 0,
   Deposit = 1,
   Registration = 2,
-  // 3 was UpdateMetadata. SIPABase keeps the slot.
-  UserOp = 4,
+  UserOp = 3,
 }
 
 export function encodeDeploySIPA(args: SipaDeployArgs): Hex {

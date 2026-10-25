@@ -101,7 +101,7 @@ resource "contract" "userOpSIPA" {
 
 resource "check" "userOpSIPAState" {
   target = contracts.userOpSIPA
-  INTENT = 4
+  INTENT = 3
 }
 
 resource "call" "blessDepositSIPA" {
@@ -147,7 +147,7 @@ resource "call" "blessUserOpSIPA" {
 resource "check" "blessUserOpSIPAResult" {
   target = calls.blessUserOpSIPA
   getter = "implementationFor"
-  args = [4]
+  args = [3]
   before = var.previousUserOpSIPA
   equals = contracts.userOpSIPA.address
 }

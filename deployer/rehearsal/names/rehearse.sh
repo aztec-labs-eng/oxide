@@ -203,8 +203,8 @@ controller1=$(outputs name-core registrationController); resolver=$(outputs name
 check "$(call "$nameRegistry" 'registrationController()(address)')" "$controller1" 'registry points at the controller'
 check "$(call "$nameRegistry" 'resolver()(address)')" "$resolver" 'registry points at the Resolver'
 check "$(call "$controller1" 'FEE_TOKEN()(address)')" "$dai" 'controller settles registrations in the fee token'
-for intent in 1 2 4; do
-  name=$(case $intent in 1) echo depositSIPA ;; 2) echo registrationSIPA ;; 4) echo userOpSIPA ;; esac)
+for intent in 1 2 3; do
+  name=$(case $intent in 1) echo depositSIPA ;; 2) echo registrationSIPA ;; 3) echo userOpSIPA ;; esac)
   check "$(call "$factory" 'implementationFor(uint8)(address)' $intent)" "$(outputs name-core $name)" "intent $intent blessed"
 done
 check "$(call "$factory" 'approvedTable(address)(bool)' "$table")" true 'factory approves the table'
