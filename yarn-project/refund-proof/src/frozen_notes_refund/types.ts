@@ -10,8 +10,8 @@ import { NullifierLeafPreimage } from '@aztec-labs/stdlib/trees';
 import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import type { AccountInstancePreimage } from '@oxide/oxide-lib/account_address.js';
-import type { MigrationSignature } from '@oxide/oxide-lib/migration_signature.js';
 import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import type { RefundDestinationSignature } from '@oxide/oxide-lib/refund_destination_signature.js';
 
 export { MAX_FROZEN_NOTES_PER_REFUND };
 
@@ -69,7 +69,7 @@ export interface FrozenNotesRefundProofInput {
   ownerPublicKeys: PublicKeys;
   ownerInstance: AccountInstancePreimage;
   ownerNhkM: GrumpkinScalar;
-  migrationSignature: MigrationSignature;
+  refundDestinationSignature: RefundDestinationSignature;
 }
 
 export interface FrozenNotesRefundProofOptions {

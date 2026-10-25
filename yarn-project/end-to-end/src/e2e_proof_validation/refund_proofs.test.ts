@@ -16,7 +16,7 @@ import {
 } from '@oxide/l1-contracts';
 import { buildFrozenDepositRefundProof } from '@oxide/oxide-client/frozen_deposit.js';
 import { buildFrozenNotesRefundProof } from '@oxide/oxide-client/frozen_notes.js';
-import { signMigration } from '@oxide/oxide-client/sign_migration.js';
+import { signRefundDestination } from '@oxide/oxide-client/sign_refund_destination.js';
 import { buildUnprocessedDepositRefundProof } from '@oxide/oxide-client/unprocessed_deposit.js';
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 
@@ -72,7 +72,7 @@ const ROWS: ProofRow[] = [
         notes,
         resolveSpendMetadata: portal.resolveSpendMetadata,
         owner,
-        migrationSignature: await signMigration({
+        refundDestinationSignature: await signRefundDestination({
           signer: owner.signer,
           executor: context.executor,
           userPayloadHash: context.userPayloadHash,
@@ -97,7 +97,7 @@ const ROWS: ProofRow[] = [
         ...refundRecipient,
         messageKey,
         messageLeafIndex,
-        migrationSignature: await signMigration({
+        refundDestinationSignature: await signRefundDestination({
           signer: refundRecipient.l2Recipient.signer,
           executor: context.executor,
           userPayloadHash: context.userPayloadHash,
@@ -121,7 +121,7 @@ const ROWS: ProofRow[] = [
         sharedSecretSalt,
         ...refundRecipient,
         messageLeafIndex,
-        migrationSignature: await signMigration({
+        refundDestinationSignature: await signRefundDestination({
           signer: refundRecipient.l2Recipient.signer,
           executor: context.executor,
           userPayloadHash: context.userPayloadHash,

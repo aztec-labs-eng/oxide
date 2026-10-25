@@ -16,13 +16,12 @@ import { GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
 import type { AztecNode } from '@aztec-labs/aztec.js/node';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
-import { StubPasskeySigner } from '@oxide/deploy-lib/passkey_test_account/index.js';
+import { type SigningRefundOwner, StubPasskeySigner } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import { buildFrozenNotesRefundProof, getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
-import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
+import { signRefundDestinationOf } from '@oxide/oxide-client/sign_refund_destination.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
-import type { RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
 import type { FrozenNotesRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { captureSnapshot } from '@oxide/snapshot-service/capture.js';
 import { createCaptureSources } from '@oxide/snapshot-service/capture_sources.js';
@@ -115,7 +114,7 @@ describe('e2e_frozen_notes_refund', () => {
       notes?: NullificationEffectData[];
       signer?: TeeSigner;
       resolveSpendMetadata?: SpendMetadataResolver;
-      ownerAccount?: RefundOwner;
+      ownerAccount?: SigningRefundOwner;
       expectedAmount?: bigint;
     } = {},
   ): Promise<{ proof: Buffer; finalization: FrozenNotesRefundFinalizationOutput }> {
@@ -139,7 +138,7 @@ describe('e2e_frozen_notes_refund', () => {
       notes,
       resolveSpendMetadata,
       owner: ownerAccount,
-      migrationSignature: await signMigrationOf(ownerAccount, executorCall),
+      refundDestinationSignature: await signRefundDestinationOf(ownerAccount.signer, executorCall),
     });
   }
 
@@ -447,7 +446,7 @@ describe('e2e_frozen_notes_refund', () => {
       async () => {
         // A leak of `nhk_m` alone does not escape a note: the prover must also hold a passkey of the owner's set. The
         // refund builder rejects a foreign passkey before the TEE and the circuit, which make the same check.
-        const tamperedOwner: RefundOwner = {
+        const tamperedOwner: SigningRefundOwner = {
           ...rollupSetup.passkeyAccount(alice),
           signer: {
             kind: 'passkey',
@@ -462,7 +461,7 @@ describe('e2e_frozen_notes_refund', () => {
             notes: aliceNotesOnPortalA,
             ownerAccount: tamperedOwner,
           }),
-        ).rejects.toThrow("the signing passkey is not in the account's passkey set");
+        ).rejects.toThrow("passkey is not in the owner's passkey set");
       },
       TIMEOUT,
     );
@@ -472,11 +471,11 @@ describe('e2e_frozen_notes_refund', () => {
     it(
       'Carol refunds her portal D note with her second passkey',
       async () => {
-        // Carol's address commits a set of two passkeys. A migration signature by the second one, with the slots of the
-        // set, authorizes the refund in the TEE and in the circuit.
+        // Carol's address commits a set of two passkeys. A refund destination signature by the second one, with the
+        // slots of the set, authorizes the refund in the TEE and in the circuit.
         await portalD.freeze();
         const carolAccount = rollupSetup.fundedAccount(carol);
-        const secondPasskeyOwner: RefundOwner = {
+        const secondPasskeyOwner: SigningRefundOwner = {
           ...carolAccount.account,
           signer: { kind: 'passkey', passkeySigner: carolAccount.signers[1], passkeySet: carolAccount.passkeySet },
         };

@@ -9,8 +9,8 @@ import type {
   WriteOptions,
 } from '@oxide/l1-contracts';
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
-import type { MigrationSignature, RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
+import type { RefundDestinationSignature, RefundOwner } from '@oxide/oxide-lib/refund_destination_signature.js';
 import { toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
 import { resolveArchive, resolveTxCheckpointArchive } from './archive_ref.js';
@@ -109,7 +109,7 @@ export async function refundFrozenNotes(
     notesToRefund: NullificationEffectData[];
     owner: RefundOwner;
     resolveSpendMetadata: SpendMetadataResolver;
-    migrationSignature: MigrationSignature;
+    refundDestinationSignature: RefundDestinationSignature;
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
@@ -123,7 +123,7 @@ export async function refundFrozenNotes(
     notes: args.notesToRefund,
     owner: args.owner,
     resolveSpendMetadata: args.resolveSpendMetadata,
-    migrationSignature: args.migrationSignature,
+    refundDestinationSignature: args.refundDestinationSignature,
   });
   const amount = args.notesToRefund.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
   return await ctx.portal.refundFrozenNotes(
@@ -146,7 +146,7 @@ export async function refundFrozenDeposit(
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageKey: Fr;
     messageLeafIndex: bigint;
-    migrationSignature: MigrationSignature;
+    refundDestinationSignature: RefundDestinationSignature;
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
@@ -163,7 +163,7 @@ export async function refundFrozenDeposit(
     l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
     messageKey: args.messageKey,
     messageLeafIndex: args.messageLeafIndex,
-    migrationSignature: args.migrationSignature,
+    refundDestinationSignature: args.refundDestinationSignature,
   });
   return await ctx.portal.refundFrozenDeposit(
     args.executorCall,
@@ -184,7 +184,7 @@ export async function refundUnprocessedDeposit(
     l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageLeafIndex: bigint;
-    migrationSignature: MigrationSignature;
+    refundDestinationSignature: RefundDestinationSignature;
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
@@ -200,7 +200,7 @@ export async function refundUnprocessedDeposit(
     l2Recipient: args.l2Recipient,
     l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
     messageLeafIndex: args.messageLeafIndex,
-    migrationSignature: args.migrationSignature,
+    refundDestinationSignature: args.refundDestinationSignature,
   });
   return await ctx.portal.refundUnprocessedDeposit(
     args.executorCall,

@@ -12,7 +12,7 @@ use aztec::protocol::{
 };
 use oxide_lib::account_address::AccountInstancePreimage;
 use oxide_token_lib::deposit_message_hashing::{compute_deposit_message_hash, compute_deposit_message_nullifier};
-use refund_lib::{assert_is_frozen_tip, assert_valid_migration_signature, MigrationSignature};
+use refund_lib::{assert_is_frozen_tip, assert_valid_refund_destination_signature, RefundDestinationSignature};
 
 fn main(
     // ===== Public inputs =====
@@ -40,7 +40,7 @@ fn main(
     l2_recipient_public_keys: PublicKeys,
     l2_recipient_instance: AccountInstancePreimage,
     l2_recipient_nhk_m: Scalar,
-    migration_signature: MigrationSignature,
+    refund_destination_signature: RefundDestinationSignature,
 ) -> pub Field {
     assert(executor != EthAddress::zero(), "executor must be non-zero");
 
@@ -58,7 +58,7 @@ fn main(
         "attempting to spend a processed message via the unprocessed deposit refund",
     );
 
-    // 2. VERIFYING THE L2_RECIPIENT'S MIGRATION SIGNATURE
+    // 2. VERIFYING THE L2_RECIPIENT'S REFUND DESTINATION SIGNATURE
 
     // 2.1 Recompute the L1->L2 deposit message exactly as `OxidePortal.sol::deposit` did and assert it matches
     //    the public-input `message_hash`.
@@ -74,14 +74,14 @@ fn main(
     );
     assert(recomputed_message_hash == message_hash, "recomputed message hash does not match public input");
 
-    // 2.2 Verify the L2 recipient's migration signature.
-    assert_valid_migration_signature(
+    // 2.2 Verify the L2 recipient's refund destination signature.
+    assert_valid_refund_destination_signature(
         l2_recipient,
         l2_recipient_public_keys,
         l2_recipient_instance,
         executor,
         user_payload_hash,
-        migration_signature,
+        refund_destination_signature,
     );
 
     // 3. RETURN THE SILOED DEPOSIT-MESSAGE NULLIFIER
@@ -109,7 +109,7 @@ mod tests {
     };
     use oxide_token_lib::deposit_message_hashing::compute_deposit_message_hash;
     use refund_lib::test_fixtures::{
-        frozen_tip_with, FrozenTip, older_block_with, unread_instance, unread_migration_signature,
+        frozen_tip_with, FrozenTip, older_block_with, unread_instance, unread_refund_destination_signature,
     };
     use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
 
@@ -131,8 +131,8 @@ mod tests {
         AztecAddress::from_field(2)
     }
 
-    // The recipient's keys, instance and migration signature are zero, so the circuit refuses the signature of every
-    // claim that gets that far.
+    // The recipient's keys, instance and refund destination signature are zero, so the circuit refuses the signature of
+    // every claim that gets that far.
     fn unread_public_keys() -> PublicKeys {
         PublicKeys {
             npk_m_hash: 0,
@@ -151,8 +151,9 @@ mod tests {
         state
     }
 
-    // The message is the first one the frozen tip did not absorb, so only the unread migration signature refuses it.
-    #[test(should_fail_with = "migration signature does not match owner address")]
+    // The message is the first one the frozen tip did not absorb, so only the unread refund destination signature
+    // refuses it.
+    #[test(should_fail_with = "refund destination signature does not match owner address")]
     fn accepts_the_first_message_the_frozen_tip_did_not_absorb() {
         refund_at(frozen_tip_with(state_absorbing_up_to(MESSAGE_LEAF_INDEX)));
     }
@@ -208,7 +209,7 @@ mod tests {
             unread_public_keys(),
             unread_instance(),
             EmbeddedCurveScalar::new(0, 0),
-            unread_migration_signature(),
+            unread_refund_destination_signature(),
         );
     }
 }

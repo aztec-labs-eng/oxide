@@ -26,7 +26,7 @@ import {
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
-import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
+import { signRefundDestinationOf } from '@oxide/oxide-client/sign_refund_destination.js';
 import { registerOxideToken } from '@oxide/oxide-client/token.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
 import type { WithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
@@ -449,7 +449,7 @@ export class Portal {
         owner,
         executorCall,
         resolveSpendMetadata: this.resolveSpendMetadata,
-        migrationSignature: await signMigrationOf(owner, executorCall),
+        refundDestinationSignature: await signRefundDestinationOf(owner.signer, executorCall),
       },
       { waitForReceipt: true },
     );
@@ -496,7 +496,7 @@ export class Portal {
         ...args,
         ...recipient,
         executorCall,
-        migrationSignature: await signMigrationOf(recipient.l2Recipient, executorCall),
+        refundDestinationSignature: await signRefundDestinationOf(recipient.l2Recipient.signer, executorCall),
       },
       { waitForReceipt: true },
     );
@@ -521,7 +521,7 @@ export class Portal {
         ...args,
         ...recipient,
         executorCall,
-        migrationSignature: await signMigrationOf(recipient.l2Recipient, executorCall),
+        refundDestinationSignature: await signRefundDestinationOf(recipient.l2Recipient.signer, executorCall),
       },
       { waitForReceipt: true },
     );

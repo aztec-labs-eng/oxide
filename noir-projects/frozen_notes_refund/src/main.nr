@@ -14,7 +14,7 @@ use aztec::protocol::{
 use oxide_lib::account_address::AccountInstancePreimage;
 use oxide_lib::constants::{BALANCES_STORAGE_SLOT, MAX_FROZEN_NOTES_PER_REFUND};
 use oxide_token_lib::note::{compute_inner_note_hash, compute_inner_nullifier};
-use refund_lib::{assert_is_frozen_tip, assert_valid_migration_signature, MigrationSignature};
+use refund_lib::{assert_is_frozen_tip, assert_valid_refund_destination_signature, RefundDestinationSignature};
 
 pub struct InputNote {
     pub amount: u128,
@@ -50,7 +50,7 @@ fn main(
     owner_public_keys: PublicKeys,
     owner_instance: AccountInstancePreimage,
     owner_nhk_m: Scalar,
-    migration_signature: MigrationSignature,
+    refund_destination_signature: RefundDestinationSignature,
 ) -> pub [Field; MAX_FROZEN_NOTES_PER_REFUND] {
     assert(executor != EthAddress::zero(), "executor must be non-zero");
 
@@ -122,15 +122,15 @@ fn main(
 
     assert_eq(sum, amount, "amount does not match sum of notes");
 
-    // 4. VERIFYING THE OWNER'S MIGRATION SIGNATURE
+    // 4. VERIFYING THE OWNER'S REFUND DESTINATION SIGNATURE
 
-    assert_valid_migration_signature(
+    assert_valid_refund_destination_signature(
         owner,
         owner_public_keys,
         owner_instance,
         executor,
         user_payload_hash,
-        migration_signature,
+        refund_destination_signature,
     );
 
     siloed_nullifiers

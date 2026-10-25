@@ -273,50 +273,50 @@ describe('u128 amounts and tips', () => {
 });
 
 // The passkey and the WebAuthn assertion are byte buffers. `jsonStringify` sends them as base64, every buffer is capped
-// on size, and the encoding a real client sends still round-trips. The fallback-key mode of the migration signature
-// carries a point and four field halves instead.
-describe('attacker-controlled migration signature material', () => {
+// on size, and the encoding a real client sends still round-trips. The fallback-key mode of the refund destination
+// signature carries a point and four field halves instead.
+describe('attacker-controlled refund destination signature material', () => {
   const b64 = (buf: Buffer) => buf.toString('base64');
 
   it('caps the assertion buffers before decoding them', async () => {
     const overlong = b64(Buffer.alloc(WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN + 4 * 1024 * 1024));
     await expect(
       FrozenDepositRefundFinalizationInputSchema.parseAsync({
-        migrationSignature: { kind: 'passkey', webauthn: { clientDataJSON: overlong } },
+        refundDestinationSignature: { kind: 'passkey', webauthn: { clientDataJSON: overlong } },
       }),
-    ).rejects.toThrow(`migrationSignature.webauthn.clientDataJSON is ${overlong.length} base64 chars`);
+    ).rejects.toThrow(`refundDestinationSignature.webauthn.clientDataJSON is ${overlong.length} base64 chars`);
 
     await expect(
       FrozenDepositRefundFinalizationInputSchema.parseAsync({
-        migrationSignature: {
+        refundDestinationSignature: {
           kind: 'passkey',
           webauthn: { clientDataJSON: b64(Buffer.alloc(WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN + 1)) },
         },
       }),
     ).rejects.toThrow(
-      `migrationSignature.webauthn.clientDataJSON must be at most ${WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN} bytes`,
+      `refundDestinationSignature.webauthn.clientDataJSON must be at most ${WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN} bytes`,
     );
 
     await expect(
       FrozenNotesRefundFinalizationInputSchema.parseAsync({
-        migrationSignature: {
+        refundDestinationSignature: {
           kind: 'passkey',
           webauthn: { authenticatorData: b64(Buffer.alloc(WEBAUTHN_AUTHENTICATOR_DATA_LEN + 1)) },
         },
       }),
     ).rejects.toThrow(
-      `migrationSignature.webauthn.authenticatorData must be exactly ${WEBAUTHN_AUTHENTICATOR_DATA_LEN} bytes`,
+      `refundDestinationSignature.webauthn.authenticatorData must be exactly ${WEBAUTHN_AUTHENTICATOR_DATA_LEN} bytes`,
     );
 
     await expect(
       FrozenDepositRefundFinalizationInputSchema.parseAsync({
-        migrationSignature: { kind: 'passkey', passkey: { x: b64(Buffer.alloc(33)) } },
+        refundDestinationSignature: { kind: 'passkey', passkey: { x: b64(Buffer.alloc(33)) } },
       }),
-    ).rejects.toThrow('migrationSignature.passkey.x must be exactly 32 bytes');
+    ).rejects.toThrow('refundDestinationSignature.passkey.x must be exactly 32 bytes');
   });
 
   it('still accepts passkey material encoded the way the client sends them', async () => {
-    const migrationSignature = {
+    const refundDestinationSignature = {
       kind: 'passkey',
       passkey: { x: Buffer.alloc(32, 1), y: Buffer.alloc(32, 2) },
       webauthn: {
@@ -327,26 +327,26 @@ describe('attacker-controlled migration signature material', () => {
       passkeySet: Array.from({ length: MAX_ACCOUNT_PASSKEYS }, (_, i) => new Fr(i + 1)),
     };
     const result = await FrozenDepositRefundFinalizationInputSchema.safeParseAsync(
-      JSON.parse(jsonStringify({ migrationSignature })),
+      JSON.parse(jsonStringify({ refundDestinationSignature })),
     );
     // Every other field is missing, so the parse fails; the signature fields must not be among the issues.
     expect(result.success).toBe(false);
     const paths = result.error!.issues.map(issue => String(issue.path[0]));
-    expect(paths).not.toContain('migrationSignature');
+    expect(paths).not.toContain('refundDestinationSignature');
   });
 
   it('still accepts a fallback-key signature encoded the way the client sends it', async () => {
-    const migrationSignature = {
+    const refundDestinationSignature = {
       kind: 'fallbackKey',
       fbpkM: await Point.random(),
       fallbackSignature: { sLo: new Fr(1), sHi: new Fr(2), eLo: new Fr(3), eHi: new Fr(4) },
     };
     const result = await UnprocessedDepositRefundFinalizationInputSchema.safeParseAsync(
-      JSON.parse(jsonStringify({ migrationSignature })),
+      JSON.parse(jsonStringify({ refundDestinationSignature })),
     );
     expect(result.success).toBe(false);
     const paths = result.error!.issues.map(issue => String(issue.path[0]));
-    expect(paths).not.toContain('migrationSignature');
+    expect(paths).not.toContain('refundDestinationSignature');
   });
 });
 

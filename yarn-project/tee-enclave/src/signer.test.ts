@@ -28,16 +28,16 @@ import {
 import { SCHNORR_CHALLENGE_DST } from '@oxide/oxide-lib-tee/grumpkin_schnorr_signature.js';
 import { computeSiloedNoteHash } from '@oxide/oxide-lib-tee/hash.js';
 import {
-  type MigrationSignature,
-  type PasskeyMigrationSignature,
-  computeRefundCommitment,
-} from '@oxide/oxide-lib-tee/migration_signature.js';
-import {
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
   WEBAUTHN_FLAGS_OFFSET,
   WEBAUTHN_FLAG_USER_PRESENT,
   WEBAUTHN_FLAG_USER_VERIFIED,
 } from '@oxide/oxide-lib-tee/oxide_constants.gen.js';
+import {
+  type PasskeyRefundDestinationSignature,
+  type RefundDestinationSignature,
+  computeRefundCommitment,
+} from '@oxide/oxide-lib-tee/refund_destination_signature.js';
 import {
   type FrozenDepositRefundFinalizationInput,
   type FrozenNotesRefundFinalizationInput,
@@ -460,7 +460,7 @@ describe('LocalTeeSigner frozen-notes refund', () => {
         owner: owner.address,
         ownerPublicKeys: owner.publicKeys,
         ownerInstance: owner.instance,
-        migrationSignature: await owner.signMigration(executor, Fr.ZERO),
+        refundDestinationSignature: await owner.signRefundDestination(executor, Fr.ZERO),
       }),
     ).rejects.toThrow(`Note owner ${other.address} does not match the refund owner ${owner.address}`);
   });
@@ -502,7 +502,7 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
       l2RecipientInstance: account.instance,
       l2RecipientNhkM: account.masterNullifierHidingKey,
       messageLeafIndex,
-      migrationSignature: await account.signMigration(executor, userPayloadHash),
+      refundDestinationSignature: await account.signRefundDestination(executor, userPayloadHash),
     };
     return { input, messageHash };
   }
@@ -533,12 +533,12 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
     const account = await makePasskeyAccount();
     const other = await makePasskeyAccount();
     const { input } = await refundInput(account);
-    const signature = input.migrationSignature as PasskeyMigrationSignature;
+    const signature = input.refundDestinationSignature as PasskeyRefundDestinationSignature;
 
     await expect(
       signer.signUnprocessedDepositRefundFinalization({
         ...input,
-        migrationSignature: { ...signature, passkey: other.passkey.publicKey },
+        refundDestinationSignature: { ...signature, passkey: other.passkey.publicKey },
       }),
     ).rejects.toThrow("passkey is not in the owner's passkey set");
   });
@@ -556,12 +556,12 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
     const account = await makePasskeyAccount();
     const other = await makePasskeyAccount();
     const { input } = await refundInput(account);
-    const signature = input.migrationSignature as PasskeyMigrationSignature;
+    const signature = input.refundDestinationSignature as PasskeyRefundDestinationSignature;
 
     await expect(
       signer.signUnprocessedDepositRefundFinalization({
         ...input,
-        migrationSignature: {
+        refundDestinationSignature: {
           ...signature,
           webauthn: await other.passkey.sign(await computeRefundCommitment(executor, userPayloadHash)),
         },
@@ -660,13 +660,13 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
     await expect(
       signer.signUnprocessedDepositRefundFinalization({
         ...input,
-        migrationSignature: await fallbackKeyMigrationSignature(
+        refundDestinationSignature: await fallbackKeyRefundDestinationSignature(
           account.masterFallbackSecretKey,
           executor,
           userPayloadHash,
         ),
       }),
-    ).rejects.toThrow('migration signature does not match owner address');
+    ).rejects.toThrow('refund destination signature does not match owner address');
   });
 });
 
@@ -744,7 +744,7 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
       l2RecipientNhkM: account.masterNullifierHidingKey,
       messageMembershipWitness: messageTree.membershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>(messageLeafIndex),
       lowNullifierMembershipWitness: witnessTree.witness(0),
-      migrationSignature: await account.signMigration(executor, userPayloadHash),
+      refundDestinationSignature: await account.signRefundDestination(executor, userPayloadHash),
     };
   }
 
@@ -862,7 +862,7 @@ interface SyntheticOwner {
 /** A P-256 passkey held in WebCrypto that produces assertions with the layout the refund circuits verify. */
 interface TestPasskey {
   publicKey: PasskeyPublicKey;
-  sign(challenge: Fr): Promise<WebAuthnAuth>;
+  sign(message: Fr): Promise<WebAuthnAuth>;
 }
 
 /** An account whose funds a refund recovers, with the signer of the mode its address selects. */
@@ -872,7 +872,7 @@ interface RefundAccountFixture {
   instance: AccountInstancePreimage;
   masterNullifierHidingKey: GrumpkinScalar;
   masterFallbackSecretKey: GrumpkinScalar;
-  signMigration(executor: EthAddress, userPayloadHash: Fr): Promise<MigrationSignature>;
+  signRefundDestination(executor: EthAddress, userPayloadHash: Fr): Promise<RefundDestinationSignature>;
 }
 
 interface PasskeyAccountFixture extends RefundAccountFixture {
@@ -880,15 +880,15 @@ interface PasskeyAccountFixture extends RefundAccountFixture {
 }
 
 /**
- * Grumpkin-Schnorr-Poseidon2 signature of the migration to `executor` with `userPayloadHash`, matching
- * `schnorr::assert_valid_signature`. Mirrors the fallback-key mode of `signMigration` of `@oxide/oxide-client`, which
- * the enclave may not depend on.
+ * Grumpkin-Schnorr-Poseidon2 signature of `executor` with `userPayloadHash`, matching `schnorr::assert_valid_signature`.
+ * Mirrors the fallback-key mode of `signRefundDestination` of `@oxide/oxide-client`, which the enclave may not depend
+ * on.
  */
-async function fallbackKeyMigrationSignature(
+async function fallbackKeyRefundDestinationSignature(
   masterFallbackSecretKey: GrumpkinScalar,
   executor: EthAddress,
   userPayloadHash: Fr,
-): Promise<MigrationSignature> {
+): Promise<RefundDestinationSignature> {
   const fbpkM = await derivePublicKeyFromSecretKey(masterFallbackSecretKey);
   const message = await computeRefundCommitment(executor, userPayloadHash);
   const k = GrumpkinScalar.random();
@@ -910,9 +910,9 @@ async function makeTestPasskey(): Promise<TestPasskey> {
   const raw = Buffer.from(await crypto.subtle.exportKey('raw', keyPair.publicKey));
   return {
     publicKey: { x: raw.subarray(1, 33), y: raw.subarray(33, 65) },
-    async sign(challenge: Fr): Promise<WebAuthnAuth> {
+    async sign(message: Fr): Promise<WebAuthnAuth> {
       const clientDataJSON = Buffer.from(
-        `{"type":"webauthn.get","challenge":"${computeWebAuthnChallenge(challenge)}","origin":"https://stub.passkey.test","crossOrigin":false}`,
+        `{"type":"webauthn.get","challenge":"${computeWebAuthnChallenge(message)}","origin":"https://stub.passkey.test","crossOrigin":false}`,
         'utf8',
       );
       const authenticatorData = Buffer.alloc(WEBAUTHN_AUTHENTICATOR_DATA_LEN, 1);
@@ -950,7 +950,7 @@ async function makePasskeyAccount(): Promise<PasskeyAccountFixture> {
     passkey,
     masterNullifierHidingKey: masterNullifierHidingSecretKey,
     masterFallbackSecretKey,
-    signMigration: async (executor: EthAddress, userPayloadHash: Fr) => ({
+    signRefundDestination: async (executor: EthAddress, userPayloadHash: Fr) => ({
       kind: 'passkey',
       passkey: passkey.publicKey,
       passkeySet,
@@ -969,8 +969,8 @@ async function makeFallbackKeyAccount(): Promise<RefundAccountFixture> {
     instance,
     masterNullifierHidingKey: masterNullifierHidingSecretKey,
     masterFallbackSecretKey,
-    signMigration: (executor: EthAddress, userPayloadHash: Fr) =>
-      fallbackKeyMigrationSignature(masterFallbackSecretKey, executor, userPayloadHash),
+    signRefundDestination: (executor: EthAddress, userPayloadHash: Fr) =>
+      fallbackKeyRefundDestinationSignature(masterFallbackSecretKey, executor, userPayloadHash),
   };
 }
 

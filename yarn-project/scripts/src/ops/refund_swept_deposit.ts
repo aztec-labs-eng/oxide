@@ -14,7 +14,7 @@ import {
   readResolverOperator,
 } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
-import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
+import { signRefundDestinationOf } from '@oxide/oxide-client/sign_refund_destination.js';
 import { fetchSipaEvents } from '@oxide/oxide-client/sipa_events.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
@@ -103,7 +103,7 @@ async function main() {
 
   const portalDomain = await portal.getPortalDomain();
   const executorCall = parseExecutorCall(process.argv, l1Recipient);
-  const migrationSignature = await signMigrationOf(recipientKeys.l2Recipient, executorCall);
+  const refundDestinationSignature = await signRefundDestinationOf(recipientKeys.l2Recipient.signer, executorCall);
 
   let refunded = 0n;
   let alreadyRefunded = 0;
@@ -169,7 +169,7 @@ async function main() {
             ...recipientKeys,
             messageKey: Fr.fromHexString(log.args.key!),
             messageLeafIndex: leafIndex,
-            migrationSignature,
+            refundDestinationSignature,
           },
           { waitForReceipt: true },
         );

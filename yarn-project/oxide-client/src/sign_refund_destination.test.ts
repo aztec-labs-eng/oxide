@@ -15,19 +15,25 @@ import {
   passkeySetSlots,
 } from '@oxide/oxide-lib/account_address.js';
 import {
-  type MigrationSignature,
-  type PasskeyMigrationSignature,
-  type PasskeyMigrationSigner,
+  type PasskeyRefundDestinationSignature,
+  type PasskeyRefundDestinationSigner,
+  type RefundDestinationSignature,
   type RefundOwner,
-  assertValidMigrationSignature,
+  assertValidRefundDestinationSignature,
   computeRefundCommitment,
-} from '@oxide/oxide-lib/migration_signature.js';
-import { MigrationSignatureSchema } from '@oxide/oxide-lib/types.js';
+} from '@oxide/oxide-lib/refund_destination_signature.js';
+import {
+  TEST_EXECUTOR,
+  TEST_USER_PAYLOAD_HASH,
+  TEST_WEBAUTHN,
+} from '@oxide/oxide-lib/testing/refund_destination_vector.js';
+import { TEST_PASSKEY } from '@oxide/oxide-lib/testing/webauthn_vector.js';
+import { RefundDestinationSignatureSchema } from '@oxide/oxide-lib/types.js';
 
 import { describe, expect, it } from '@jest/globals';
 
 import { PermanentError } from './errors.js';
-import { assertRefundOwner, signMigration } from './sign_migration.js';
+import { assertOwnerSignedRefundDestination, signRefundDestination } from './sign_refund_destination.js';
 
 // The two forms of one P-256 signature: `s_low + s_high` is the curve order, and only `s_low` is at most half of it.
 const R = 'cc373c505a3e689a64d0548f0766e6f5f368d1570fe03819d818b9eeb077531a';
@@ -42,16 +48,16 @@ const EXECUTOR = EthAddress.fromField(new Fr(0xe5ec));
 const USER_PAYLOAD_HASH = new Fr(0x9a71);
 
 /**
- * A signer that always returns the same assertion and records the challenges it signs. `signMigration` verifies nothing,
- * so only `signature` has to be realistic.
+ * A signer that always returns the same assertion and records the messages it signs. `signRefundDestination` verifies
+ * nothing, so only `signature` has to be realistic.
  */
-function fakeSigner(signature: Buffer): PasskeySigner & { challenges: Fr[] } {
-  const challenges: Fr[] = [];
+function fakeSigner(signature: Buffer): PasskeySigner & { messages: Fr[] } {
+  const messages: Fr[] = [];
   return {
     publicKey: PASSKEY,
-    challenges,
-    sign: (challenge: Fr): Promise<WebAuthnAuth> => {
-      challenges.push(challenge);
+    messages,
+    sign: (message: Fr): Promise<WebAuthnAuth> => {
+      messages.push(message);
       return Promise.resolve({
         authenticatorData: Buffer.alloc(37, 3),
         clientDataJSON: Buffer.from('{"type":"webauthn.get"}', 'utf8'),
@@ -61,9 +67,9 @@ function fakeSigner(signature: Buffer): PasskeySigner & { challenges: Fr[] } {
   };
 }
 
-describe('signMigration', () => {
+describe('signRefundDestination', () => {
   it('normalises a high-s signature from the authenticator', async () => {
-    const signature = await signMigration({
+    const signature = await signRefundDestination({
       signer: await onePasskeySigner(fakeSigner(HIGH_S_SIGNATURE)),
       executor: EXECUTOR,
       userPayloadHash: USER_PAYLOAD_HASH,
@@ -72,7 +78,7 @@ describe('signMigration', () => {
   });
 
   it('leaves a low-s signature unchanged', async () => {
-    const signature = await signMigration({
+    const signature = await signRefundDestination({
       signer: await onePasskeySigner(fakeSigner(LOW_S_SIGNATURE)),
       executor: EXECUTOR,
       userPayloadHash: USER_PAYLOAD_HASH,
@@ -82,15 +88,15 @@ describe('signMigration', () => {
 
   it('rejects a malformed signature permanently', async () => {
     const signer = await onePasskeySigner(fakeSigner(Buffer.alloc(32)));
-    await expect(signMigration({ signer, executor: EXECUTOR, userPayloadHash: USER_PAYLOAD_HASH })).rejects.toThrow(
-      PermanentError,
-    );
+    await expect(
+      signRefundDestination({ signer, executor: EXECUTOR, userPayloadHash: USER_PAYLOAD_HASH }),
+    ).rejects.toThrow(PermanentError);
   });
 
   it('carries the passkey set of the account', async () => {
     const passkeyHash = await computePasskeyHash(PASSKEY);
     const passkeySet = passkeySetSlots([new Fr(9), passkeyHash]);
-    const signature = await signMigration({
+    const signature = await signRefundDestination({
       signer: { kind: 'passkey', passkeySigner: fakeSigner(LOW_S_SIGNATURE), passkeySet },
       executor: EXECUTOR,
       userPayloadHash: USER_PAYLOAD_HASH,
@@ -98,7 +104,7 @@ describe('signMigration', () => {
     expect(passkeyMode(signature).passkeySet).toEqual(passkeySet);
   });
 
-  it('signs a migration with the fallback key that verifies for its user payload hash and no other', async () => {
+  it('signs with the fallback key, and the signature verifies for its user payload hash only', async () => {
     const { masterFallbackSecretKey, publicKeys } = await deriveKeys(Fr.random());
     const instance = {
       contractClassId: new Fr(1),
@@ -107,13 +113,13 @@ describe('signMigration', () => {
       deployer: AztecAddress.ZERO,
     };
     const owner = await computeAccountAddress(publicKeys, instance, Fr.ZERO);
-    const signature = await signMigration({
+    const signature = await signRefundDestination({
       signer: { kind: 'fallbackKey', fbskM: masterFallbackSecretKey },
       executor: EXECUTOR,
       userPayloadHash: USER_PAYLOAD_HASH,
     });
     const assertValid = (userPayloadHash: Fr) =>
-      assertValidMigrationSignature(owner, publicKeys, instance, EXECUTOR, userPayloadHash, signature);
+      assertValidRefundDestinationSignature(owner, publicKeys, instance, EXECUTOR, userPayloadHash, signature);
 
     await expect(assertValid(USER_PAYLOAD_HASH)).resolves.toBeUndefined();
     await expect(assertValid(USER_PAYLOAD_HASH.add(Fr.ONE))).rejects.toThrow('invalid fallback-key signature');
@@ -123,48 +129,63 @@ describe('signMigration', () => {
     const passkeySigner = fakeSigner(HIGH_S_SIGNATURE);
     const signer = { kind: 'passkey' as const, passkeySigner, passkeySet: await computePasskeySetSlots([PASSKEY]) };
     const signature = passkeyMode(
-      await signMigration({ signer, executor: EXECUTOR, userPayloadHash: USER_PAYLOAD_HASH }),
+      await signRefundDestination({ signer, executor: EXECUTOR, userPayloadHash: USER_PAYLOAD_HASH }),
     );
 
-    expect(passkeySigner.challenges).toEqual([await computeRefundCommitment(EXECUTOR, USER_PAYLOAD_HASH)]);
+    expect(passkeySigner.messages).toEqual([await computeRefundCommitment(EXECUTOR, USER_PAYLOAD_HASH)]);
     expect(signature.webauthn.signature).toEqual(LOW_S_SIGNATURE);
   });
 
   it('restores a signature that a wallet saved as JSON', async () => {
     const signer = await onePasskeySigner(fakeSigner(LOW_S_SIGNATURE));
-    const signature = await signMigration({ signer, executor: EXECUTOR, userPayloadHash: USER_PAYLOAD_HASH });
+    const signature = await signRefundDestination({ signer, executor: EXECUTOR, userPayloadHash: USER_PAYLOAD_HASH });
 
-    expect(jsonParseWithSchema(jsonStringify(signature), MigrationSignatureSchema)).toEqual(signature);
+    expect(jsonParseWithSchema(jsonStringify(signature), RefundDestinationSignatureSchema)).toEqual(signature);
   });
 });
 
-describe('assertRefundOwner', () => {
-  it('accepts an owner whose signer is in its passkey set', async () => {
-    const passkeyHash = await computePasskeyHash(PASSKEY);
-    const owner = await passkeyOwner(passkeySetSlots([new Fr(9), passkeyHash]));
+describe('assertOwnerSignedRefundDestination', () => {
+  it('accepts a signature by a passkey of the owner set', async () => {
+    const { owner, signature } = await passkeyOwnerSignature([new Fr(9), await computePasskeyHash(TEST_PASSKEY)]);
 
-    await expect(assertRefundOwner(owner)).resolves.toBeUndefined();
+    await expect(
+      assertOwnerSignedRefundDestination(owner, TEST_EXECUTOR, TEST_USER_PAYLOAD_HASH, signature),
+    ).resolves.toBeUndefined();
   });
 
-  it('rejects a signer outside the passkey set permanently', async () => {
-    const owner = await passkeyOwner(passkeySetSlots([new Fr(9), new Fr(10)]));
+  it('rejects a signature of another user payload permanently', async () => {
+    const { owner, signature } = await passkeyOwnerSignature([new Fr(9), await computePasskeyHash(TEST_PASSKEY)]);
 
-    await expect(assertRefundOwner(owner)).rejects.toThrow(PermanentError);
+    await expect(
+      assertOwnerSignedRefundDestination(owner, TEST_EXECUTOR, TEST_USER_PAYLOAD_HASH.add(Fr.ONE), signature),
+    ).rejects.toStrictEqual(new PermanentError('invalid WebAuthn signature'));
+  });
+
+  it('rejects a passkey outside the owner set permanently', async () => {
+    const { owner, signature } = await passkeyOwnerSignature([new Fr(9), new Fr(10)]);
+
+    await expect(
+      assertOwnerSignedRefundDestination(owner, TEST_EXECUTOR, TEST_USER_PAYLOAD_HASH, signature),
+    ).rejects.toStrictEqual(new PermanentError("passkey is not in the owner's passkey set"));
   });
 });
 
-async function onePasskeySigner(passkeySigner: PasskeySigner): Promise<PasskeyMigrationSigner> {
+async function onePasskeySigner(passkeySigner: PasskeySigner): Promise<PasskeyRefundDestinationSigner> {
   return { kind: 'passkey', passkeySigner, passkeySet: await computePasskeySetSlots([passkeySigner.publicKey]) };
 }
 
-function passkeyMode(signature: MigrationSignature): PasskeyMigrationSignature {
+function passkeyMode(signature: RefundDestinationSignature): PasskeyRefundDestinationSignature {
   if (signature.kind !== 'passkey') {
     throw new Error('Expected a passkey signature');
   }
   return signature;
 }
 
-async function passkeyOwner(passkeySet: Fr[]): Promise<RefundOwner> {
+/** An owner that commits to `passkeyHashes`, and the pinned assertion by `TEST_PASSKEY` with that passkey set. */
+async function passkeyOwnerSignature(
+  passkeyHashes: Fr[],
+): Promise<{ owner: RefundOwner; signature: PasskeyRefundDestinationSignature }> {
+  const passkeySet = passkeySetSlots(passkeyHashes);
   const publicKeys = PublicKeys.default();
   const instance = {
     contractClassId: new Fr(1),
@@ -172,12 +193,9 @@ async function passkeyOwner(passkeySet: Fr[]): Promise<RefundOwner> {
     initializationHash: new Fr(3),
     deployer: AztecAddress.ZERO,
   };
-  const immutablesHash = await computePasskeySetImmutablesHash(passkeySet);
-  const address = await computeAccountAddress(publicKeys, instance, immutablesHash);
+  const address = await computeAccountAddress(publicKeys, instance, await computePasskeySetImmutablesHash(passkeySet));
   return {
-    address,
-    publicKeys,
-    instance,
-    signer: { kind: 'passkey', passkeySigner: fakeSigner(LOW_S_SIGNATURE), passkeySet },
+    owner: { address, publicKeys, instance },
+    signature: { kind: 'passkey', passkey: TEST_PASSKEY, passkeySet, webauthn: TEST_WEBAUTHN },
   };
 }

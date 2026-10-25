@@ -1,9 +1,10 @@
 /**
- * Signs a migration in either signing mode. See
- * [Migration signature](../../../engineering-design-docs/oxide.md#migration-signature) for what each mode signs.
+ * Signs a refund destination in either signing mode. See
+ * [Refund destination signature](../../../engineering-design-docs/oxide.md#refund-destination-signature) for what each
+ * mode signs.
  *
  * The fallback-key signature mirrors the in-circuit challenge construction exactly, so that it verifies in
- * `refund_lib::assert_valid_migration_signature`.
+ * `refund_lib::assert_valid_refund_destination_signature`.
  *
  * This module does not use the generated contract bindings, so external clients can import it.
  */
@@ -14,50 +15,54 @@ import { GrumpkinScalar, type Point } from '@aztec-labs/foundation/curves/grumpk
 import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { derivePublicKeyFromSecretKey } from '@aztec-labs/stdlib/keys';
 
-import { computePasskeyHash } from '@oxide/oxide-lib/account_address.js';
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { SCHNORR_CHALLENGE_DST } from '@oxide/oxide-lib/grumpkin_schnorr_signature.js';
-import {
-  type MigrationSignature,
-  type MigrationSigner,
-  type RefundOwner,
-  computeRefundCommitment,
-  deriveRefundOwnerAddress,
-} from '@oxide/oxide-lib/migration_signature.js';
 import { normalizeP256Signature } from '@oxide/oxide-lib/p256_signature.js';
+import {
+  type RefundDestinationSignature,
+  type RefundDestinationSigner,
+  type RefundOwner,
+  assertValidRefundDestinationSignature,
+  computeRefundCommitment,
+} from '@oxide/oxide-lib/refund_destination_signature.js';
 import type { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
 
 import { PermanentError } from './errors.js';
 
 const TWO_POW_128 = 1n << 128n;
 
-/** Throw unless `owner`'s preimage hashes to its address and, in passkey mode, its signer is in its passkey set. */
-export async function assertRefundOwner(owner: RefundOwner): Promise<void> {
-  const derived = await deriveRefundOwnerAddress(owner);
-  if (!derived.equals(owner.address)) {
-    throw new PermanentError(
-      `Refund owner preimage hashes to ${derived}, expected ${owner.address}: the public keys, instance or signing mode do not belong to this account`,
+/** Throw a `PermanentError` unless a key that `owner` commits to signed `executor` with `userPayloadHash`. */
+export async function assertOwnerSignedRefundDestination(
+  owner: RefundOwner,
+  executor: EthAddress,
+  userPayloadHash: Fr,
+  signature: RefundDestinationSignature,
+): Promise<void> {
+  try {
+    await assertValidRefundDestinationSignature(
+      owner.address,
+      owner.publicKeys,
+      owner.instance,
+      executor,
+      userPayloadHash,
+      signature,
     );
-  }
-  if (owner.signer.kind === 'passkey') {
-    const passkeyHash = await computePasskeyHash(owner.signer.passkeySigner.publicKey);
-    if (!owner.signer.passkeySet.some(slot => slot.equals(passkeyHash))) {
-      throw new PermanentError("the signing passkey is not in the account's passkey set");
-    }
+  } catch (err) {
+    throw new PermanentError(err instanceof Error ? err.message : String(err));
   }
 }
 
 /**
  * Signs every refund to `executor` with `userPayloadHash`. In passkey mode, the passkey signs once.
  *
- * A wallet can save the signature (see `MigrationSignatureSchema` of `@oxide/oxide-lib/types.js`) and pass it to each
- * refund.
+ * A wallet can save the signature (see `RefundDestinationSignatureSchema` of `@oxide/oxide-lib/types.js`) and pass it
+ * to each refund.
  */
-export async function signMigration(args: {
-  signer: MigrationSigner;
+export async function signRefundDestination(args: {
+  signer: RefundDestinationSigner;
   executor: EthAddress;
   userPayloadHash: Fr;
-}): Promise<MigrationSignature> {
+}): Promise<RefundDestinationSignature> {
   const { signer, executor, userPayloadHash } = args;
   const refundCommitment = await computeRefundCommitment(executor, userPayloadHash);
 
@@ -87,13 +92,13 @@ export async function signMigration(args: {
   };
 }
 
-/** Signs, as `owner`, every refund to the executor of `executorCall` with its payload. */
-export function signMigrationOf(
-  owner: RefundOwner,
+/** Signs every refund to the executor of `executorCall` with its payload. */
+export function signRefundDestinationOf(
+  signer: RefundDestinationSigner,
   executorCall: { executor: EthAddress; userPayload: Buffer },
-): Promise<MigrationSignature> {
-  return signMigration({
-    signer: owner.signer,
+): Promise<RefundDestinationSignature> {
+  return signRefundDestination({
+    signer,
     executor: executorCall.executor,
     userPayloadHash: getUserPayloadHash(executorCall.userPayload),
   });

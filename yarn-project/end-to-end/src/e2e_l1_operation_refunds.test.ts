@@ -25,7 +25,7 @@ import {
 } from '@oxide/oxide-client/deposit_refund_eligibility.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import type { DepositResult } from '@oxide/oxide-client/l1_operations.js';
-import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
+import { signRefundDestinationOf } from '@oxide/oxide-client/sign_refund_destination.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
@@ -203,7 +203,7 @@ describe.each([
           notesToRefund,
           owner: bobOwner,
           resolveSpendMetadata: portal.resolveSpendMetadata,
-          migrationSignature: await signMigrationOf(bobOwner, frozenNotesCall),
+          refundDestinationSignature: await signRefundDestinationOf(bobOwner.signer, frozenNotesCall),
         }),
       },
       {
@@ -216,7 +216,10 @@ describe.each([
           ...carolRefundRecipient,
           messageKey: frozenDeposit.event!.messageKey,
           messageLeafIndex: frozenDeposit.event!.leafIndex,
-          migrationSignature: await signMigrationOf(carolRefundRecipient.l2Recipient, frozenDepositCall),
+          refundDestinationSignature: await signRefundDestinationOf(
+            carolRefundRecipient.l2Recipient.signer,
+            frozenDepositCall,
+          ),
         }),
       },
       {
@@ -228,7 +231,10 @@ describe.each([
           sharedSecretSalt: unprocessedDepositSecret,
           ...daveRefundRecipient,
           messageLeafIndex: unprocessedDeposit.event!.leafIndex,
-          migrationSignature: await signMigrationOf(daveRefundRecipient.l2Recipient, unprocessedDepositCall),
+          refundDestinationSignature: await signRefundDestinationOf(
+            daveRefundRecipient.l2Recipient.signer,
+            unprocessedDepositCall,
+          ),
         }),
       },
     ];

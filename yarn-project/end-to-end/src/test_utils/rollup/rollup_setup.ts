@@ -34,6 +34,7 @@ import { ExecutionPayload, type TxHash, type TxReceipt } from '@aztec-labs/stdli
 
 import {
   type PasskeyTestAccountData,
+  type SigningRefundOwner,
   StubPasskeySigner,
   buildPasskeyTestSpendMetadata,
   getPasskeyTestAccountData,
@@ -48,7 +49,6 @@ import {
 } from '@oxide/l1-contracts';
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
 import type { SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
-import type { RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
 
 import path from 'node:path';
 import {
@@ -140,7 +140,7 @@ export class RollupSetup {
   private constructor(
     public readonly context: EndToEndContext,
     /**
-     * Genesis-funded passkey test accounts with their secrets, for spend-metadata resolution and migration
+     * Genesis-funded passkey test accounts with their secrets, for spend-metadata resolution and refund destination
      * signatures. Every entry is also in `context.accounts`.
      */
     public readonly fundedAccounts: PasskeyTestAccountData[],
@@ -299,15 +299,15 @@ export class RollupSetup {
   }
 
   /** The refund handle of the funded passkey test account at `address`. */
-  passkeyAccount(address: AztecAddress): RefundOwner {
+  passkeyAccount(address: AztecAddress): SigningRefundOwner {
     return this.fundedAccount(address).account;
   }
 
   /**
-   * The refund handle of {@link schnorrAccount}. Its address commits to no passkey, so it signs migrations with its
-   * master fallback key.
+   * The refund handle of {@link schnorrAccount}. Its address commits to no passkey, so it signs with its master
+   * fallback key.
    */
-  async schnorrRefundOwner(): Promise<RefundOwner> {
+  async schnorrRefundOwner(): Promise<SigningRefundOwner> {
     const { secret, salt, signingKey, address } = this.schnorrAccount;
     const keys = await deriveKeys(secret);
     const accountContract = new SchnorrAccountContract(signingKey);
@@ -337,7 +337,7 @@ export class RollupSetup {
 
   /** The L2 recipient arguments of a deposit refund for {@link schnorrAccount}, in fallback-key mode. */
   async schnorrRefundRecipient(): Promise<{
-    l2Recipient: RefundOwner;
+    l2Recipient: SigningRefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
   }> {
     const [l2Recipient, { masterNullifierHidingSecretKey }] = await Promise.all([
@@ -359,7 +359,7 @@ export class RollupSetup {
    */
   async refundRecipient(
     l2Recipient: AztecAddress,
-  ): Promise<{ l2Recipient: RefundOwner; l2RecipientMasterNullifierHidingKey: GrumpkinScalar }> {
+  ): Promise<{ l2Recipient: SigningRefundOwner; l2RecipientMasterNullifierHidingKey: GrumpkinScalar }> {
     const entry = this.fundedAccount(l2Recipient);
     const { masterNullifierHidingSecretKey } = await deriveKeys(entry.secret);
     return { l2Recipient: entry.account, l2RecipientMasterNullifierHidingKey: masterNullifierHidingSecretKey };

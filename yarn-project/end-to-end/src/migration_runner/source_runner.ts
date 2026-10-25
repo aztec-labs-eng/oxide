@@ -24,7 +24,7 @@ import {
 } from '@oxide/oxide-client/atlatl/index.js';
 import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
-import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
+import { signRefundDestinationOf } from '@oxide/oxide-client/sign_refund_destination.js';
 import type { NullificationEffectData } from '@oxide/oxide-client/token_operations_collector.js';
 import { type VerifiedWithdrawalInTx, verifyWithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
 import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
@@ -531,7 +531,7 @@ export class SourceRunner {
         }
         const owner = rollup.passkeyAccount(scenario.owner);
         // The signature covers every refund with this executor call, so all batches use it.
-        const migrationSignature = await signMigrationOf(owner, executorCall);
+        const refundDestinationSignature = await signRefundDestinationOf(owner.signer, executorCall);
         for (let i = 0; i < notes.length; i += MAX_FROZEN_NOTES_PER_REFUND) {
           calldatas.push(
             await buildRefundFrozenNotesCalldata(ctx, {
@@ -539,7 +539,7 @@ export class SourceRunner {
               notesToRefund: notes.slice(i, i + MAX_FROZEN_NOTES_PER_REFUND),
               owner,
               resolveSpendMetadata: portal.resolveSpendMetadata,
-              migrationSignature,
+              refundDestinationSignature,
             }),
           );
         }
@@ -556,7 +556,7 @@ export class SourceRunner {
             ...recipient,
             messageKey: deposit.messageKey,
             messageLeafIndex: deposit.messageLeafIndex,
-            migrationSignature: await signMigrationOf(recipient.l2Recipient, executorCall),
+            refundDestinationSignature: await signRefundDestinationOf(recipient.l2Recipient.signer, executorCall),
           }),
         );
         break;
@@ -571,7 +571,7 @@ export class SourceRunner {
             sharedSecretSalt: deposit.sharedSecretSalt,
             ...recipient,
             messageLeafIndex: deposit.messageLeafIndex,
-            migrationSignature: await signMigrationOf(recipient.l2Recipient, executorCall),
+            refundDestinationSignature: await signRefundDestinationOf(recipient.l2Recipient.signer, executorCall),
           }),
         );
         break;

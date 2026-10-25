@@ -7,7 +7,7 @@
 use aztec::hash::compute_secret_hash;
 use aztec::protocol::hash::sha256_to_field;
 
-pub global DOM_SEP__MIGRATION: Field = sha256_to_field("OXIDE_MIGRATION".as_bytes());
+pub global DOM_SEP__REFUND_DESTINATION: Field = sha256_to_field("OXIDE_REFUND_DESTINATION".as_bytes());
 
 pub global DOM_SEP__PASSKEY_IMMUTABLES: Field = sha256_to_field("ALPHA_KEY".as_bytes());
 

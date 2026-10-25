@@ -418,11 +418,9 @@ There are three refund paths for the stuck funds, shown in the following graphic
 
 ![Flows of funds](./flows_of_funds.svg)
 
-#### Migration signature
+#### Refund destination signature
 
-Every refund requires the owner's **migration signature** on top of the proof of stuck funds. It signs `refundCommitment = H(executor, userPayloadHash)`, so one signature covers every refund of the owner to that executor and payload. The relayer cannot redirect the funds.
-
-> **Note:** The signature is not bound to one refund. Any refund circuit accepts it for any funds of the owner.
+Every refund requires the owner's **refund destination signature** on top of the proof of stuck funds. The signature is over the destination of the refund, `refundCommitment = H(executor, userPayloadHash)`, and not over the funds. The relayer cannot redirect the funds.
 
 The record update of the migration is a separate signature (see [Migration](./l1_user_account_management.md#migration)).
 
@@ -432,6 +430,16 @@ The owner's L2 account address selects the signing mode:
 - **Fallback-key mode.** The address preimage has `immutablesHash = 0`. The master fallback key `fbsk_m` signs `refundCommitment` with Grumpkin-Schnorr. Escrows and other non-account contracts use this mode.
 
 Each refund circuit and the TEE verify the signature against the address of the owner of the funds.
+
+Every key that derives from the account's master secret key is a hot software key. The signature is the second factor that the key store and the TEE cannot supply. In passkey mode, the authenticator releases an assertion only after a biometric or PIN check. In fallback-key mode, `fbsk_m` is the one address-preimage key that the key store and the TEE never hold. The verification stays inside the proof, because a verification on L1 would link a private note to the public L1 identity of the user.
+
+One signature authorizes more than one refund:
+
+- It covers all funds of the owner that the executor can receive. The wallet asks the owner one time and gives the same signature to each refund.
+- It also covers the funds of each other address that commits to the same passkey or to the same `fbpk_m`. For example, the old address and the new address after a passkey rotation.
+- It does not expire.
+- A holder of the hot keys who gets the signature can start these refunds at any time, but only to the signed executor and user payload.
+- Each refund pays the `relayerTip` of the user payload. A refund of less than the tip reverts, and a different tip needs a new signature.
 
 ```text
                           owner
@@ -473,7 +481,7 @@ This refund flow must ensure that the message exists, that it was never absorbed
 
    Any message at or beyond that index had not yet been pulled into L2 at freeze time.
 
-3. **Recipient's migration signature.** See [Migration signature](#migration-signature).
+3. **Recipient's refund destination signature.** See [Refund destination signature](#refund-destination-signature).
 
 Once the portal verifies the Noir proof and the TEE signature (both over the same public inputs, the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it transfers `amount` to `executor` and calls it with the user payload.
 
@@ -526,7 +534,7 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
               ║
               ║  H_secret(sharedSecretSalt, recipient)
               ▼
-           recipient ──► migration signature
+           recipient ──► refund destination signature
               ║          over (executor°, userPayloadHash°)
               ║
               ║  H(publicKeys, partialAddress)
@@ -544,7 +552,7 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
 
 The two chains descend from different roots. The left chain proves that the portal sent the message at `messageLeafIndex` through `deposit`. The L1 portal checks the left chain in Solidity; the circuit and the TEE only take `messageHash` as a public input.
 The right chain proves non-absorption.
-The `NHK` branch ties the L2 `recipient` opened from the message preimage to the key that computes the nullifier. The migration signature branch is in [Migration signature](#migration-signature).
+The `NHK` branch ties the L2 `recipient` opened from the message preimage to the key that computes the nullifier. The refund destination signature branch is in [Refund destination signature](#refund-destination-signature).
 
 #### 2. Frozen Deposit Refund
 
@@ -560,7 +568,7 @@ A Noir circuit and the TEE perform these 3 checks:
 2. **Non-spend.** The circuit derives the per-deposit siloed nullifier that an L2 spend would emit and proves it is absent from the frozen tip's nullifier tree.
    If the deposit had been spent on L2 before the freeze, that nullifier would exist and the proof would fail.
 
-3. **Recipient's migration signature.** See [Migration signature](#migration-signature).
+3. **Recipient's refund destination signature.** See [Refund destination signature](#refund-destination-signature).
 
 The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover for them.
 Pinning `l1Portal` to `address(this)` is what closes the cross-portal drain attack: without it, anyone could deploy a contract that pushes a deposit-shaped leaf into the inbox under their own L1 actor, then submit the resulting proof against a victim portal whose escrow they want to drain.
@@ -610,7 +618,7 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
                   ║
                   ║  H(sharedSecretSalt, recipient)
                   ▼
-               recipient ──► migration signature
+               recipient ──► refund destination signature
                   ║          over (executor°, userPayloadHash°)
                   ║
                   ║  H(publicKeys, partialAddress)
@@ -626,7 +634,7 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
 
 > _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
 
-The two parallel chains (left: the message sits in the L1→L2 message tree at `messageLeafIndex`; right: its derived nullifier is absent from the nullifier tree). The `NHK` and migration signature branches are the same as in the unprocessed deposit refund.
+The two parallel chains (left: the message sits in the L1→L2 message tree at `messageLeafIndex`; right: its derived nullifier is absent from the nullifier tree). The `NHK` and refund destination signature branches are the same as in the unprocessed deposit refund.
 
 #### 3. Frozen Notes Refund
 
@@ -645,7 +653,7 @@ A Noir circuit and the TEE together perform these four checks (both are anchored
    The circuit and the TEE each sum the verified notes' amounts and assert the result equals the `amount` public input the portal releases.
    Recomputing it on both sides prevents a prover from inflating the payout beyond the face value of the notes actually checked.
 
-4. **Owner's migration signature.** A proof refunds the notes of one owner. The owner, the owner's `publicKeys` and the owner's `NHK` are one circuit input each for the whole proof. See [Migration signature](#migration-signature).
+4. **Owner's refund destination signature.** A proof refunds the notes of one owner. The owner, the owner's `publicKeys` and the owner's `NHK` are one circuit input each for the whole proof. See [Refund destination signature](#refund-destination-signature).
 
 The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover, closing the same cross-portal drain attack described in the frozen deposit refund path.
 
@@ -687,7 +695,7 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
                   ║    H(amount°, owner,        ║       H(uniqueNoteHash, NHK_app))
                   ║      slot, rand)))          ║
                   ▼                             ║  NHK_app = derive(NHK, l2Token°)
-                owner ──► migration signature   ║
+                owner ──► refund destination signature   ║
                   ║       over (executor°,      ║
                   ║       userPayloadHash°)     ║
                   ║                             ║
@@ -701,7 +709,7 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
                   ║  H(derive(NHK))             ║
                  NHK ═══════════════════════════╝
 
-   owner, publicKeys, npkMHash, NHK and the migration signature are one input
+   owner, publicKeys, npkMHash, NHK and the refund destination signature are one input
    each for the whole proof. Only the part of the left chain above owner repeats
    per note: amount, rand, noteNonce and the two tree witnesses.
 ```
@@ -710,7 +718,7 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
 
 `amount` is additionally constrained to equal the sum of the input notes' amounts. `chainId` and `rollupVersion` are bound to the proof only for cross-chain / cross-rollup replay protection and do not feed any derivation, so they do not appear in the chain above.
 
-The two parallel chains (left: the note is in the note hash tree; right: its nullifier is not in the nullifier tree) both descend from `blockHeader`. The right chain is only meaningful because `NHK` is forced to be the owner's key, which the circuit checks once before it loops over the notes. The migration signature verifies against `owner` (see [Migration signature](#migration-signature)).
+The two parallel chains (left: the note is in the note hash tree; right: its nullifier is not in the nullifier tree) both descend from `blockHeader`. The right chain is only meaningful because `NHK` is forced to be the owner's key, which the circuit checks once before it loops over the notes. The refund destination signature verifies against `owner` (see [Refund destination signature](#refund-destination-signature)).
 
 ### Reading the frozen chain
 

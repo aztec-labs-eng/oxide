@@ -81,7 +81,7 @@ export function computePortalDepositMessageHash(
 
 /**
  * `recipient.publicKeys` must hash to `recipient.address`. A `CompleteAddress` does, and so does a `RefundOwner` that
- * `assertRefundOwner` checked.
+ * `assertOwnerSignedRefundDestination` checked.
  */
 export async function computeDepositRefundNullifier(
   portalDomain: PortalDomain,
@@ -173,9 +173,9 @@ async function isRecordedByPortal(
 
 /**
  * The portal refunds a deposit only at its freeze archive, the default `archive`. There, `frozen-deposit` and
- * `unprocessed-deposit` mean that the circuit and the portal accept the refund, apart from the migration signature and the
- * enclave signature. Give `archive` to resolve it once for many deposits. An unprocessed deposit in an L1 block that is
- * not final gives a retryable `Error`.
+ * `unprocessed-deposit` mean that the circuit and the portal accept the refund, apart from the refund destination
+ * signature and the enclave signature. Give `archive` to resolve it once for many deposits. An unprocessed deposit in
+ * an L1 block that is not final gives a retryable `Error`.
  */
 export async function classifyDepositRefund(
   portal: DepositRefundPortal,

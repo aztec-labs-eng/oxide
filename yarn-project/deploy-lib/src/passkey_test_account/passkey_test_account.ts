@@ -25,7 +25,7 @@ import { type AccountType, EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 import { PasskeyTestAccountContractArtifact } from '@oxide/noir-contracts.js/PasskeyTestAccount';
 import type { SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
 import { computePasskeySetImmutablesHash, computePasskeySetSlots } from '@oxide/oxide-lib/account_address.js';
-import type { RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
+import type { RefundDestinationSigner, RefundOwner } from '@oxide/oxide-lib/refund_destination_signature.js';
 
 import { StubPasskeySigner } from './stub_passkey_signer.js';
 
@@ -84,6 +84,11 @@ class PasskeyTestAuthWitnessProvider implements AuthWitnessProvider {
   }
 }
 
+/** A refund owner with the signer of the mode its address selects. */
+export interface SigningRefundOwner extends RefundOwner {
+  signer: RefundDestinationSigner;
+}
+
 /** Everything a test knows about one passkey test account. */
 export interface PasskeyTestAccountData {
   secret: Fr;
@@ -96,7 +101,7 @@ export interface PasskeyTestAccountData {
   /** The contract instance the address derives from. */
   instance: ContractInstanceWithAddress;
   /** The handle the refund flows take. */
-  account: RefundOwner;
+  account: SigningRefundOwner;
 }
 
 /**

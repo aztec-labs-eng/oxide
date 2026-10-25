@@ -14,19 +14,19 @@ import {
   verifyWebAuthnAuth,
 } from './account_address.js';
 import {
-  type PasskeyMigrationSignature,
-  assertValidMigrationSignature,
+  type PasskeyRefundDestinationSignature,
+  assertValidRefundDestinationSignature,
   computeRefundCommitment,
-} from './migration_signature.js';
+} from './refund_destination_signature.js';
 import {
   TEST_EXECUTOR,
   TEST_REFUND_COMMITMENT,
   TEST_USER_PAYLOAD_HASH,
   TEST_WEBAUTHN,
-} from './testing/migration_vector.js';
+} from './testing/refund_destination_vector.js';
 import { TEST_PASSKEY } from './testing/webauthn_vector.js';
 
-describe('the pinned migration', () => {
+describe('the pinned refund destination', () => {
   it('matches the pinned refund commitment', async () => {
     expect(await computeRefundCommitment(TEST_EXECUTOR, TEST_USER_PAYLOAD_HASH)).toEqual(TEST_REFUND_COMMITMENT);
   });
@@ -45,14 +45,21 @@ const INSTANCE: AccountInstancePreimage = {
   deployer: AztecAddress.ZERO,
 };
 
-describe('assertValidMigrationSignature with a passkey set', () => {
+describe('assertValidRefundDestinationSignature with a passkey set', () => {
   const assertValid = (
     owner: AztecAddress,
     publicKeys: PublicKeys,
     passkeySet: Fr[],
     userPayloadHash = TEST_USER_PAYLOAD_HASH,
   ) =>
-    assertValidMigrationSignature(owner, publicKeys, INSTANCE, TEST_EXECUTOR, userPayloadHash, signature(passkeySet));
+    assertValidRefundDestinationSignature(
+      owner,
+      publicKeys,
+      INSTANCE,
+      TEST_EXECUTOR,
+      userPayloadHash,
+      signature(passkeySet),
+    );
 
   it('accepts a passkey of the owner set', async () => {
     const { publicKeys, owner, slots } = await setOwner();
@@ -78,7 +85,7 @@ describe('assertValidMigrationSignature with a passkey set', () => {
     const { publicKeys, owner } = await setOwner();
     const onePasskeySet = await computePasskeySetSlots([TEST_PASSKEY]);
     await expect(assertValid(owner, publicKeys, onePasskeySet)).rejects.toThrow(
-      'migration signature does not match owner address',
+      'refund destination signature does not match owner address',
     );
   });
 });
@@ -92,7 +99,7 @@ async function setOwner() {
   return { publicKeys, owner, slots };
 }
 
-function signature(passkeySet: Fr[]): PasskeyMigrationSignature {
+function signature(passkeySet: Fr[]): PasskeyRefundDestinationSignature {
   return {
     kind: 'passkey',
     passkey: TEST_PASSKEY,

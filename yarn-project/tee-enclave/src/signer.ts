@@ -35,8 +35,8 @@ import {
   verifyL1ToL2MessageMembership,
   verifyNullifierNonMembership,
 } from '@oxide/oxide-lib-tee/membership.js';
-import { assertValidMigrationSignature } from '@oxide/oxide-lib-tee/migration_signature.js';
 import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib-tee/oxide_constants.gen.js';
+import { assertValidRefundDestinationSignature } from '@oxide/oxide-lib-tee/refund_destination_signature.js';
 import type { TeeTxEffect } from '@oxide/oxide-lib-tee/tx_effect_hint.js';
 import {
   type EnclaveIdentity,
@@ -701,15 +701,15 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
       input.lowNullifierMembershipWitnesses,
     );
 
-    // Verify the owner's migration signature. This also binds the owner's public keys and instance preimage to its
-    // address, under the immutables hash of the signing mode.
-    await assertValidMigrationSignature(
+    // Verify the owner's refund destination signature. This also binds the owner's public keys and instance preimage to
+    // its address, under the immutables hash of the signing mode.
+    await assertValidRefundDestinationSignature(
       input.owner,
       input.ownerPublicKeys,
       input.ownerInstance,
       input.executor,
       input.userPayloadHash,
-      input.migrationSignature,
+      input.refundDestinationSignature,
     );
 
     const nullifiers = requiredNullifiers.map(nullifier => nullifier);
@@ -763,14 +763,14 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
       input.lowNullifierMembershipWitness,
     ]);
 
-    // 4. Verify the l2 recipient's migration signature.
-    await assertValidMigrationSignature(
+    // 4. Verify the l2 recipient's refund destination signature.
+    await assertValidRefundDestinationSignature(
       input.l2Recipient,
       input.l2RecipientPublicKeys,
       input.l2RecipientInstance,
       input.executor,
       input.userPayloadHash,
-      input.migrationSignature,
+      input.refundDestinationSignature,
     );
 
     // 5. Build public inputs in the layout `OxidePortal.refundFrozenDeposit` rebuilds, digest, sign.
@@ -831,14 +831,14 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
       messageLeafIndex: input.messageLeafIndex,
     });
 
-    // 2.2 Verify the L2 recipient's migration signature.
-    await assertValidMigrationSignature(
+    // 2.2 Verify the L2 recipient's refund destination signature.
+    await assertValidRefundDestinationSignature(
       input.l2Recipient,
       input.l2RecipientPublicKeys,
       input.l2RecipientInstance,
       input.executor,
       input.userPayloadHash,
-      input.migrationSignature,
+      input.refundDestinationSignature,
     );
 
     // 3. CONSTRUCT TEE SIGNATURE

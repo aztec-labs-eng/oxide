@@ -2,7 +2,7 @@
 // GENERATED from noir-projects/oxide_lib/src/constants.nr by yarn-project/oxide-lib-tee/scripts/gen_constants.mjs.
 // Do not edit by hand. Field-valued constants are emitted as bigint; wrap with `new Fr(...)` at use sites.
 
-export const DOM_SEP__MIGRATION = 0xcb0148835b74336b0c10105d9338af5e7208721ff5acac9b547dc7087f90d3n;
+export const DOM_SEP__REFUND_DESTINATION = 0xdb87be53e51459cbafc351297b181b5aa98b2bf88b10925168f3311b6a820n;
 export const DOM_SEP__PASSKEY_IMMUTABLES = 0xd8495d95c87d89027e5766fbedd796b4e6da2d3a6f13b99b55bc182177530cn;
 export const MAX_ACCOUNT_PASSKEYS = 8;
 export const DOM_SEP__PASSKEY_SET_IMMUTABLES = 0x2b4d0c08148783033eb8ecf21f84cd7a0855df337cae09709fb65b46efdbdfn;

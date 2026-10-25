@@ -15,8 +15,8 @@ import {
   WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN,
   type WebAuthnAuth,
 } from '@oxide/oxide-lib/account_address.js';
-import type { MigrationSignature } from '@oxide/oxide-lib/migration_signature.js';
 import { MAX_ACCOUNT_PASSKEYS } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import type { RefundDestinationSignature } from '@oxide/oxide-lib/refund_destination_signature.js';
 import type { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
 
 /* eslint-disable camelcase */
@@ -145,7 +145,7 @@ export function mapWebAuthnAuth(auth: WebAuthnAuth): Record<string, unknown> {
 }
 
 // ---------------------------------------------------------------------------
-// Refund authorization.
+// Refund destination signature.
 // ---------------------------------------------------------------------------
 
 /** The circuit constrains both modes, so the fields of the mode that is not in use are zeroed. */
@@ -160,7 +160,7 @@ const ZERO_WEBAUTHN: WebAuthnAuth = {
 const ZERO_PASSKEY_SET = Array.from({ length: MAX_ACCOUNT_PASSKEYS }, () => Fr.ZERO);
 const ZERO_SIGNATURE: GrumpkinPoseidonSignature = { sLo: Fr.ZERO, sHi: Fr.ZERO, eLo: Fr.ZERO, eHi: Fr.ZERO };
 
-export function mapMigrationSignature(signature: MigrationSignature): Record<string, unknown> {
+export function mapRefundDestinationSignature(signature: RefundDestinationSignature): Record<string, unknown> {
   const passkey = signature.kind === 'passkey' ? signature : undefined;
   const fbpkM = signature.kind === 'fallbackKey' ? signature.fbpkM : { x: Fr.ZERO, y: Fr.ZERO, isInfinite: false };
   const fallbackSignature = signature.kind === 'fallbackKey' ? signature.fallbackSignature : ZERO_SIGNATURE;

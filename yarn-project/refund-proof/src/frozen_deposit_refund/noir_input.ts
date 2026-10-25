@@ -10,8 +10,8 @@ import {
   mapBlockHeader,
   mapGrumpkinScalar,
   mapMembershipWitness,
-  mapMigrationSignature,
   mapPublicKeys,
+  mapRefundDestinationSignature,
 } from '../noir_input_mappers.js';
 import type { FrozenDepositRefundProofInput } from './types.js';
 
@@ -42,6 +42,6 @@ export function buildFrozenDepositRefundNoirInput(input: FrozenDepositRefundProo
       next_index: Number(input.lowNullifierPreimage.nextIndex).toString(),
     },
     low_nullifier_membership_witness: mapMembershipWitness(input.lowNullifierMembershipWitness),
-    migration_signature: mapMigrationSignature(input.migrationSignature),
+    refund_destination_signature: mapRefundDestinationSignature(input.refundDestinationSignature),
   };
 }

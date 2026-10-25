@@ -60,14 +60,14 @@ export class StubPasskeySigner implements PasskeySigner {
     return this.privateKey;
   }
 
-  sign(authMessage: Fr): Promise<WebAuthnAuth> {
+  sign(message: Fr): Promise<WebAuthnAuth> {
     this.signCount += 1;
-    return Promise.resolve(this.signAt(authMessage, this.signCount));
+    return Promise.resolve(this.signAt(message, this.signCount));
   }
 
   /** Deterministic assertion at a given authenticator counter. */
-  signAt(authMessage: Fr, signCount: number): WebAuthnAuth {
-    const challenge = computeWebAuthnChallenge(authMessage);
+  signAt(message: Fr, signCount: number): WebAuthnAuth {
+    const challenge = computeWebAuthnChallenge(message);
     const clientDataJSON = Buffer.from(
       `{"type":"webauthn.get","challenge":"${challenge}","origin":"${ORIGIN}","crossOrigin":false}`,
       'utf8',

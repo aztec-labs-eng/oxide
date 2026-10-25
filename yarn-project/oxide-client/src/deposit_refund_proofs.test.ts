@@ -8,7 +8,7 @@ import { BlockHeader, PartialStateReference, StateReference } from '@aztec-labs/
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { computeAccountAddress } from '@oxide/oxide-lib/account_address.js';
 import { computeDepositMessageHash } from '@oxide/oxide-lib/deposit_message_hashing.js';
-import type { RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
+import type { RefundDestinationSigner, RefundOwner } from '@oxide/oxide-lib/refund_destination_signature.js';
 import type { PortalDomain, TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
@@ -17,15 +17,19 @@ import type { ArchiveRef } from './archive_ref.js';
 import type { ChainDataSource } from './chain_data_source.js';
 import { PermanentError } from './errors.js';
 import { buildFrozenDepositRefundProof } from './frozen_deposit.js';
-import { signMigration } from './sign_migration.js';
+import { signRefundDestination } from './sign_refund_destination.js';
 import { buildUnprocessedDepositRefundProof } from './unprocessed_deposit.js';
 
 const NEXT_AVAILABLE_LEAF_INDEX = 2048n;
 const ABSORBED_LEAF_INDEX = 1029n;
 const UNPROCESSED_LEAF_INDEX = NEXT_AVAILABLE_LEAF_INDEX + 5n;
 
-/** An account whose address commits to no passkey, so it signs migrations with its master fallback key. */
-async function fallbackKeyOwner(): Promise<{ owner: RefundOwner; masterNullifierHidingKey: GrumpkinScalar }> {
+/** An account whose address commits to no passkey, so it signs with its master fallback key. */
+async function fallbackKeyOwner(): Promise<{
+  owner: RefundOwner;
+  refundSigner: RefundDestinationSigner;
+  masterNullifierHidingKey: GrumpkinScalar;
+}> {
   const { masterNullifierHidingSecretKey, masterFallbackSecretKey, publicKeys } = await deriveKeys(Fr.random());
   const instance = {
     contractClassId: Fr.random(),
@@ -38,8 +42,8 @@ async function fallbackKeyOwner(): Promise<{ owner: RefundOwner; masterNullifier
       address: await computeAccountAddress(publicKeys, instance, Fr.ZERO),
       publicKeys,
       instance,
-      signer: { kind: 'fallbackKey', fbskM: masterFallbackSecretKey },
     },
+    refundSigner: { kind: 'fallbackKey', fbskM: masterFallbackSecretKey },
     masterNullifierHidingKey: masterNullifierHidingSecretKey,
   };
 }
@@ -50,6 +54,7 @@ describe('deposit refund proof builders', () => {
   let frozenTip: BlockHeader;
   let archive: ArchiveRef;
   let owner: RefundOwner;
+  let refundSigner: RefundDestinationSigner;
   let masterNullifierHidingKey: GrumpkinScalar;
   let getL1ToL2MessageMembershipWitness: jest.Mock<ChainDataSource['getL1ToL2MessageMembershipWitness']>;
   let getBlockHashMembershipWitnessAtArchive: jest.Mock<ChainDataSource['getBlockHashMembershipWitnessAtArchive']>;
@@ -88,7 +93,7 @@ describe('deposit refund proof builders', () => {
       checkpointNumber: CheckpointNumber(2),
       checkpointEndBlockHeader: frozenTip,
     };
-    ({ owner, masterNullifierHidingKey } = await fallbackKeyOwner());
+    ({ owner, refundSigner, masterNullifierHidingKey } = await fallbackKeyOwner());
     getL1ToL2MessageMembershipWitness = jest
       .fn<ChainDataSource['getL1ToL2MessageMembershipWitness']>()
       .mockResolvedValue(undefined);
@@ -115,7 +120,7 @@ describe('deposit refund proof builders', () => {
           l2Recipient: owner,
           l2RecipientMasterNullifierHidingKey: masterNullifierHidingKey,
           ...deposit,
-          migrationSignature: await signMigration({ signer: owner.signer, executor, userPayloadHash }),
+          refundDestinationSignature: await signRefundDestination({ signer: refundSigner, executor, userPayloadHash }),
         }),
       ).rejects.toStrictEqual(
         new PermanentError(
@@ -145,7 +150,7 @@ describe('deposit refund proof builders', () => {
           l2Recipient: owner,
           l2RecipientMasterNullifierHidingKey: masterNullifierHidingKey,
           messageLeafIndex: deposit.messageLeafIndex,
-          migrationSignature: await signMigration({ signer: owner.signer, executor, userPayloadHash }),
+          refundDestinationSignature: await signRefundDestination({ signer: refundSigner, executor, userPayloadHash }),
         }),
       ).rejects.toStrictEqual(
         new PermanentError(

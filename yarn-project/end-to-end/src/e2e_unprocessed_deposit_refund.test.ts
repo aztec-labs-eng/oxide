@@ -171,7 +171,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
   );
 
   it(
-    'a passkey account cannot sign a migration in fallback-key mode',
+    'a passkey account cannot sign in fallback-key mode',
     async () => {
       // Bob's address commits to his passkey, so it does not derive from the zero immutables hash the fallback-key
       // mode uses. The builder rejects the pairing before the TEE or the circuit sees it.
@@ -194,7 +194,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
             l2RecipientMasterNullifierHidingKey: masterNullifierHidingSecretKey,
           },
         }),
-      ).rejects.toThrow(/signing mode do not belong to this account/);
+      ).rejects.toThrow('refund destination signature does not match owner address');
     },
     TIMEOUT,
   );

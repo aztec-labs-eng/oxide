@@ -10,7 +10,7 @@ import {
   buildRefundUnprocessedDepositCalldata,
 } from '@oxide/oxide-client/atlatl/index.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
-import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
+import { signRefundDestinationOf } from '@oxide/oxide-client/sign_refund_destination.js';
 import type { NullificationEffectData } from '@oxide/oxide-client/token_operations_collector.js';
 import {
   type BroadcastL1Operation,
@@ -299,7 +299,7 @@ export function describeRefundSubsidy(
           notesToRefund: item.notes,
           owner,
           resolveSpendMetadata: portal.resolveSpendMetadata,
-          migrationSignature: await signMigrationOf(owner, executorCall),
+          refundDestinationSignature: await signRefundDestinationOf(owner.signer, executorCall),
         });
       }
       const { deposit } = item;
@@ -312,7 +312,7 @@ export function describeRefundSubsidy(
           ...refundRecipient,
           messageKey: deposit.messageKey,
           messageLeafIndex: deposit.messageLeafIndex,
-          migrationSignature: await signMigrationOf(refundRecipient.l2Recipient, executorCall),
+          refundDestinationSignature: await signRefundDestinationOf(refundRecipient.l2Recipient.signer, executorCall),
         });
       }
       const refundRecipient = await rollupSetup.refundRecipient(unprocessedDepositRecipient);
@@ -322,7 +322,7 @@ export function describeRefundSubsidy(
         sharedSecretSalt: deposit.sharedSecretSalt,
         ...refundRecipient,
         messageLeafIndex: deposit.messageLeafIndex,
-        migrationSignature: await signMigrationOf(refundRecipient.l2Recipient, executorCall),
+        refundDestinationSignature: await signRefundDestinationOf(refundRecipient.l2Recipient.signer, executorCall),
       });
     };
 

@@ -16,7 +16,7 @@ export * from './enclave_transport.js';
 export * from './fleet_signer.js';
 export * from './pinned_enclave.js';
 export * from './signer_registration.js';
-export * from './sign_migration.js';
+export * from './sign_refund_destination.js';
 export * from './spend_metadata.js';
 export * from './produce_tx_effects_hints.js';
 export * from './withdrawal_in_tx.js';

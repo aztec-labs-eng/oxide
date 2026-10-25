@@ -39,6 +39,7 @@
 - A freeze is terminal and does not make a stranded note recoverable.
 - Any passkey of the account's passkey set authorizes frozen-fund recovery. A passkey removed from the set keeps that authority over the old address (the expectation here is that in case of passkey leak user quickly transfers funds to a new l2 account).
 - Account whose address commits no passkey uses the master fallback key instead.
+- One refund signature authorizes all refunds of the owner to one destination. It does not expire, and it also authorizes the refunds of other addresses that commit to the same key. A party with the hot keys and the signature can start these refunds, but only to that destination.
 - Refund entry points work only after a freeze.
 - The L2 token contract must enforce a maximum note size at or below every withdrawal and refund limit, because a frozen portal refunds only whole notes.
 - Portal freeze is terminal and can follow each Aztec rollup upgrade. The old rollup can keep running, but the portal ignores L2 state after the freeze checkpoint.

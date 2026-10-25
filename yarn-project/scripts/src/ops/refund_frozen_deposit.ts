@@ -4,7 +4,7 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import { load as loadAccount } from '@oxide/deploy-lib/account_store.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
-import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
+import { signRefundDestinationOf } from '@oxide/oxide-client/sign_refund_destination.js';
 
 import { readFileSync } from 'node:fs';
 
@@ -63,7 +63,7 @@ async function main() {
       ...recipient,
       messageKey: Fr.fromString(residual.messageKey),
       messageLeafIndex: BigInt(residual.messageLeafIndex),
-      migrationSignature: await signMigrationOf(recipient.l2Recipient, executorCall),
+      refundDestinationSignature: await signRefundDestinationOf(recipient.l2Recipient.signer, executorCall),
     },
     { waitForReceipt: true },
   );

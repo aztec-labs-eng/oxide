@@ -13,7 +13,7 @@ use aztec::protocol::{
 };
 use oxide_lib::account_address::AccountInstancePreimage;
 use oxide_token_lib::deposit_message_hashing::{compute_deposit_message_hash, compute_deposit_message_nullifier};
-use refund_lib::{assert_is_frozen_tip, assert_valid_migration_signature, MigrationSignature};
+use refund_lib::{assert_is_frozen_tip, assert_valid_refund_destination_signature, RefundDestinationSignature};
 
 fn main(
     // ===== Public inputs =====
@@ -42,7 +42,7 @@ fn main(
     message_membership_sibling_path: [Field; L1_TO_L2_MSG_TREE_HEIGHT],
     low_nullifier_preimage: NullifierLeafPreimage,
     low_nullifier_membership_witness: MembershipWitness<NULLIFIER_TREE_HEIGHT>,
-    migration_signature: MigrationSignature,
+    refund_destination_signature: RefundDestinationSignature,
 ) -> pub Field {
     assert(executor != EthAddress::zero(), "executor must be non-zero");
 
@@ -102,15 +102,15 @@ fn main(
     );
     assert(nullifier_not_in_tree, "deposit has already been spent (nullifier exists in nullifier tree)");
 
-    // 2. VERIFYING THE L2_RECIPIENT'S MIGRATION SIGNATURE
+    // 2. VERIFYING THE L2_RECIPIENT'S REFUND DESTINATION SIGNATURE
 
-    assert_valid_migration_signature(
+    assert_valid_refund_destination_signature(
         l2_recipient,
         l2_recipient_public_keys,
         l2_recipient_instance,
         executor,
         user_payload_hash,
-        migration_signature,
+        refund_destination_signature,
     );
 
     // 3. RETURN THE SILOED DEPOSIT NULLIFIER
@@ -131,7 +131,7 @@ mod tests {
     };
     use oxide_token_lib::deposit_message_hashing::{compute_deposit_message_hash, compute_deposit_message_nullifier};
     use refund_lib::test_fixtures::{
-        frozen_tip_with, FrozenTip, older_block_with, unread_instance, unread_migration_signature,
+        frozen_tip_with, FrozenTip, older_block_with, unread_instance, unread_refund_destination_signature,
     };
     use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar, fixed_base_scalar_mul};
 
@@ -280,12 +280,13 @@ mod tests {
             message_tree(message_hash()).get_sibling_path(MESSAGE_LEAF_INDEX),
             witness_nullifier_leaves[low_leaf_index],
             MembershipWitness { leaf_index: low_leaf_index as Field, sibling_path: low_leaf_path },
-            unread_migration_signature(),
+            unread_refund_destination_signature(),
         );
     }
 
-    // An unspent deposit passes every check of the frozen state, so only the unread migration signature refuses it.
-    #[test(should_fail_with = "migration signature does not match owner address")]
+    // An unspent deposit passes every check of the frozen state, so only the unread refund destination signature
+    // refuses it.
+    #[test(should_fail_with = "refund destination signature does not match owner address")]
     fn accepts_the_frozen_state_of_an_unspent_deposit() {
         refund(
             message_hash(),

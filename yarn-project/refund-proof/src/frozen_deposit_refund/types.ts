@@ -11,7 +11,7 @@ import type { NullifierLeafPreimage } from '@aztec-labs/stdlib/trees';
 import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import type { AccountInstancePreimage } from '@oxide/oxide-lib/account_address.js';
-import type { MigrationSignature } from '@oxide/oxide-lib/migration_signature.js';
+import type { RefundDestinationSignature } from '@oxide/oxide-lib/refund_destination_signature.js';
 
 /**
  * Witnesses + public inputs the `frozen_deposit_refund` Noir circuit needs to refund a
@@ -40,7 +40,7 @@ export interface FrozenDepositRefundProofInput {
   messageMembershipSiblingPath: Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>;
   lowNullifierPreimage: NullifierLeafPreimage;
   lowNullifierMembershipWitness: MembershipWitness<typeof NULLIFIER_TREE_HEIGHT>;
-  migrationSignature: MigrationSignature;
+  refundDestinationSignature: RefundDestinationSignature;
 }
 
 export interface FrozenDepositRefundProofOptions {

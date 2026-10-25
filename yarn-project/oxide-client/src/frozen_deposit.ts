@@ -15,14 +15,14 @@ import type { Tuple } from '@aztec-labs/foundation/serialize';
 import { MembershipWitness } from '@aztec-labs/foundation/trees';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
-import type { MigrationSignature, RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
+import type { RefundDestinationSignature, RefundOwner } from '@oxide/oxide-lib/refund_destination_signature.js';
 import type { FrozenDepositRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { generateFrozenDepositRefundProof } from '@oxide/refund-proof/index.js';
 
 import type { ArchiveRef } from './archive_ref.js';
 import type { ChainDataSource } from './chain_data_source.js';
 import { computeDepositRefundNullifier, getFrozenDepositMessageSiblingPath } from './deposit_refund_eligibility.js';
-import { assertRefundOwner } from './sign_migration.js';
+import { assertOwnerSignedRefundDestination } from './sign_refund_destination.js';
 
 const logger = createLogger('oxide-client:frozen_deposit');
 
@@ -40,11 +40,16 @@ export async function buildFrozenDepositRefundProof(
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageKey: Fr;
     messageLeafIndex: bigint;
-    migrationSignature: MigrationSignature;
+    refundDestinationSignature: RefundDestinationSignature;
   },
 ): Promise<{ proof: Buffer; finalization: FrozenDepositRefundFinalizationOutput; publicInputs: Fr[] }> {
   const l2Recipient: AztecAddress = args.l2Recipient.address;
-  await assertRefundOwner(args.l2Recipient);
+  await assertOwnerSignedRefundDestination(
+    args.l2Recipient,
+    args.executor,
+    args.userPayloadHash,
+    args.refundDestinationSignature,
+  );
 
   const frozenTip = args.archive.checkpointEndBlockHeader;
   const frozenTipHash = await frozenTip.hash();
@@ -109,7 +114,7 @@ export async function buildFrozenDepositRefundProof(
     frozenTipMembershipWitness,
     messageMembershipWitness,
     lowNullifierMembershipWitness,
-    migrationSignature: args.migrationSignature,
+    refundDestinationSignature: args.refundDestinationSignature,
   });
 
   // 5. Noir proof over the same witness set.
@@ -135,7 +140,7 @@ export async function buildFrozenDepositRefundProof(
       messageMembershipSiblingPath: msgSiblingPathTuple,
       lowNullifierPreimage: lowNullifierMembershipWitness.leafPreimage,
       lowNullifierMembershipWitness: lowNullifierMembershipWitness.withoutPreimage(),
-      migrationSignature: args.migrationSignature,
+      refundDestinationSignature: args.refundDestinationSignature,
     },
     { logger },
   );

@@ -9,7 +9,7 @@ import type { PublicKeys } from '@aztec-labs/stdlib/keys';
 import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import type { AccountInstancePreimage } from '@oxide/oxide-lib/account_address.js';
-import type { MigrationSignature } from '@oxide/oxide-lib/migration_signature.js';
+import type { RefundDestinationSignature } from '@oxide/oxide-lib/refund_destination_signature.js';
 
 export interface UnprocessedDepositRefundProofInput {
   chainId: bigint;
@@ -29,7 +29,7 @@ export interface UnprocessedDepositRefundProofInput {
   l2RecipientPublicKeys: PublicKeys;
   l2RecipientInstance: AccountInstancePreimage;
   l2RecipientNhkM: GrumpkinScalar;
-  migrationSignature: MigrationSignature;
+  refundDestinationSignature: RefundDestinationSignature;
 }
 
 export interface UnprocessedDepositRefundProofOptions {
