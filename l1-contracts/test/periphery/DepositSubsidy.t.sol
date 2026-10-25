@@ -391,7 +391,7 @@ contract DepositSubsidyTest is OxidePortalBase {
     _fund(1000);
 
     vm.prank(OWNER);
-    sm.defund();
+    sm.defund(underlying);
 
     assertEq(underlying.balanceOf(OWNER), 1000);
     assertEq(underlying.balanceOf(address(sm)), 0);
@@ -401,7 +401,7 @@ contract DepositSubsidyTest is OxidePortalBase {
     _fund(1000);
 
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    sm.defund();
+    sm.defund(underlying);
   }
 
   function _fund(uint256 _amount) internal {

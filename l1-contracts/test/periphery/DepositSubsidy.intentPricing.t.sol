@@ -155,7 +155,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
 
   function test_GivenAnUnfundedDepositSubsidy_ThenTheSweepStillLands() external {
     vm.prank(OWNER);
-    sm.defund();
+    sm.defund(underlying);
     assertEq(underlying.balanceOf(address(sm)), 0, "the deposit subsidy must start empty");
 
     DepositSIPA sipa = _depositSIPA(_depositIntent("unfunded"));

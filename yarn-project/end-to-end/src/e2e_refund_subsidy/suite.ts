@@ -416,6 +416,7 @@ export function describeRefundSubsidy(
                   address: portal.withdrawalSubsidyAddress.toString() as Address,
                   abi: PlainWithdrawalSubsidyAbi,
                   functionName: 'defund',
+                  args: [portal.token.address as Address],
                 }),
               );
             },

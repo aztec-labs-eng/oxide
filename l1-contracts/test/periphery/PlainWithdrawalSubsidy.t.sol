@@ -87,7 +87,7 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
 
   function test_GivenNonOwner_WhenDefund_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    fm.defund();
+    fm.defund(underlying);
   }
 
   function test_GivenOwner_WhenDefund_ThenSweepsFullBalanceToOwner() external {
@@ -96,7 +96,7 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
     uint256 ownerBefore = underlying.balanceOf(OWNER);
 
     vm.prank(OWNER);
-    fm.defund();
+    fm.defund(underlying);
 
     assertEq(underlying.balanceOf(address(fm)), 0, "reserve drained");
     assertEq(underlying.balanceOf(OWNER), ownerBefore + reserve, "reserve moved to owner");
@@ -104,11 +104,11 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
 
   function test_GivenEmptyReserve_WhenDefund_ThenNoop() external {
     vm.prank(OWNER);
-    fm.defund();
+    fm.defund(underlying);
     uint256 ownerBefore = underlying.balanceOf(OWNER);
 
     vm.prank(OWNER);
-    fm.defund();
+    fm.defund(underlying);
 
     assertEq(underlying.balanceOf(address(fm)), 0);
     assertEq(underlying.balanceOf(OWNER), ownerBefore);

@@ -171,8 +171,6 @@ library Errors {
 
   error MigrationSubsidy__NotOperationExecutor(address caller);
   error MigrationSubsidy__UnauthorizedExecutor();
-  error MigrationSubsidy__FeedWithoutCode();
-  error MigrationSubsidy__UnexpectedFeedDecimals(uint8 decimals);
   error MigrationSubsidy__ZeroExecutor();
 
   error ProverSubsidy__UnauthorizedPortal();

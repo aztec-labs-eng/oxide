@@ -513,6 +513,7 @@ export function describeDepositSubsidy(
                     address: l1.depositSubsidy,
                     abi: DepositSubsidyAbi,
                     functionName: 'defund',
+                    args: [token.address],
                   }),
                 );
               },

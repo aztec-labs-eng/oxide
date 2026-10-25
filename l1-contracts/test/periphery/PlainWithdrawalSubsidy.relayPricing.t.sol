@@ -181,7 +181,7 @@ contract PlainWithdrawalSubsidyRelayPricingTest is RelayedExit {
 
   function _setPot(uint256 _amount) internal {
     vm.prank(OWNER);
-    plainWithdrawalSubsidy.defund();
+    plainWithdrawalSubsidy.defund(underlying);
     underlying.mint(address(plainWithdrawalSubsidy), _amount);
   }
 

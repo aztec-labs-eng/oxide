@@ -33,13 +33,13 @@ contract MigrationSubsidyTest is MigrationRelay {
   }
 
   function test_GivenFeedWithoutCode_WhenConstructed_ThenReverts() external {
-    vm.expectRevert(Errors.MigrationSubsidy__FeedWithoutCode.selector);
+    vm.expectRevert(Errors.USDStablecoinSubsidyBase__FeedWithoutCode.selector);
     _newSubsidy(OWNER, address(migrationExecutor), AggregatorV3Interface(address(0xFEED)));
   }
 
   function test_GivenAFeedWithoutEightDecimals_WhenConstructed_ThenReverts() external {
     AggregatorV3Interface feed18 = AggregatorV3Interface(address(new MockV3Aggregator(18, 2500e18)));
-    vm.expectRevert(abi.encodeWithSelector(Errors.MigrationSubsidy__UnexpectedFeedDecimals.selector, 18));
+    vm.expectRevert(abi.encodeWithSelector(Errors.USDStablecoinSubsidyBase__UnexpectedFeedDecimals.selector, 18));
     _newSubsidy(OWNER, address(migrationExecutor), feed18);
   }
 

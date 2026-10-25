@@ -33,6 +33,8 @@ abstract contract USDStablecoinSubsidyBase is Ownable {
 
   uint8 public constant FEED_DECIMALS = 8;
 
+  event Defunded(IERC20 indexed token, address indexed to, uint256 amount);
+
   constructor(address _owner, IERC20 _token, AggregatorV3Interface _priceFeed) Ownable(_owner) {
     require(address(_priceFeed).code.length > 0, Errors.USDStablecoinSubsidyBase__FeedWithoutCode());
     // solhint-disable oxide/no-comments
@@ -45,8 +47,11 @@ abstract contract USDStablecoinSubsidyBase is Ownable {
     PRICE_FEED = _priceFeed;
   }
 
-  function defund() external onlyOwner {
-    TOKEN.safeTransfer(owner(), TOKEN.balanceOf(address(this)));
+  function defund(IERC20 _token) external onlyOwner {
+    address to = owner();
+    uint256 amount = _token.balanceOf(address(this));
+    _token.safeTransfer(to, amount);
+    emit Defunded(_token, to, amount);
   }
 
   function _relayerContext(IOperationExecutor _executor) internal view returns (RelayerContext memory context) {

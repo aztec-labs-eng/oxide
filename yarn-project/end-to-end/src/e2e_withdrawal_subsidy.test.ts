@@ -419,6 +419,7 @@ describe('e2e_withdrawal_subsidy', () => {
                 address: portal.withdrawalSubsidyAddress.toString() as Address,
                 abi: PlainWithdrawalSubsidyAbi,
                 functionName: 'defund',
+                args: [portal.token.address as Address],
               }),
             );
           },
