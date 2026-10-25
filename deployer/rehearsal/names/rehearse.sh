@@ -37,6 +37,7 @@ dai=$(deploy MockToken); susds=$(deploy MockToken); registry=$(deploy MockRegist
 executor=$(deploy MockExecutor)
 portalDai1=$(deploy MockPortal "$dai" 7); portalDai2=$(deploy MockPortal "$dai" 7); portalSusds=$(deploy MockPortal "$susds" 7)
 usdc=$(deploy MockToken); portalUsdc=$(deploy MockPortal "$usdc" 7)
+usdt=$(deploy MockToken); portalUsdt=$(deploy MockPortal "$usdt" 7)
 fpcDai1=0x000000000000000000000000000000000000f0a1; fpcDai2=0x000000000000000000000000000000000000f0a2
 
 say accounts: first deployment
@@ -259,10 +260,11 @@ check "$(call "$table" 'rowFor(address,uint8)(address,address,uint128,uint128)' 
 check "$(row_portal "$usdc")" "$portalUsdc" 'USDC row kept its Portal'
 
 say forwarding table: a row changed outside the deployer stops the run
-cast send "$table" 'addIntents(address,(uint8,uint128,uint128)[])' "$usdc" '[(3,0,1)]' --private-key $K0 --rpc-url "$ETH_RPC_URL" > /dev/null
-jq -n --arg portal "${portalUsdc,,}" --argjson intents "$usdc_fees" '{usdc: {portal: $portal, intents: $intents}}' > "$OUT/usdc-recorded.json"
+row_fees=$deposit_fees write_rows "$OUT/usdc-none.json" "usdt=$usdt:$portalUsdt" > /dev/null
+cast send "$table" 'addIntents(address,(uint8,uint128,uint128)[])' "$usdt" '[(2,0,1)]' --private-key $K0 --rpc-url "$ETH_RPC_URL" > /dev/null
+jq -n --arg portal "${portalUsdt,,}" --argjson intents "$deposit_fees" '{usdt: {portal: $portal, intents: $intents}}' > "$OUT/usdt-recorded.json"
 status=0
-write_rows "$OUT/usdc-recorded.json" "usdc=$usdc:$portalUsdc" > "$OUT/row-drift.log" 2>&1 || status=$?
+row_fees=$usdc_fees write_rows "$OUT/usdt-recorded.json" "usdt=$usdt:$portalUsdt" > "$OUT/row-drift.log" 2>&1 || status=$?
 [[ $status -ne 0 ]] || { echo 'FAIL: row drift was not detected'; exit 1; }
 grep -o 'changed outside the deployer' "$OUT/row-drift.log" | head -1 && echo 'ok: row drift detected'
 

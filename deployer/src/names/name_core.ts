@@ -123,8 +123,10 @@ export type NameCoreContracts = {
   resolverTranscript: string;
 };
 
-// The SIPA implementations. A new one repoints its intent; the factory keeps blessing the earlier one.
-const implementations = ['depositSIPA', 'registrationSIPA', 'userOpSIPA'] as const;
+// The SIPA implementations, by their SIPABase.Intent. A new one repoints its intent; the factory keeps blessing the
+// earlier one.
+const implementationIntents = { depositSIPA: 1, registrationSIPA: 2, userOpSIPA: 4 } as const;
+const implementations = Object.keys(implementationIntents) as (keyof typeof implementationIntents)[];
 
 export type NameCoreBody = Json & {
   owner: string;
@@ -643,11 +645,11 @@ export async function publishNameCore(args: string[]): Promise<void> {
   linked(cast(rpc, controller, 'SIPA_FACTORY()(address)'), contracts.sipaFactory, 'controller factory');
   linked(cast(rpc, contracts.userOpSIPA, 'ENTRY_POINT()(address)'), contracts.entryPoint, 'UserOpSIPA EntryPoint');
   linked(cast(rpc, controller, 'FEE_TOKEN()(address)'), seed.seed.feeTokenAddress, 'controller fee token');
-  for (const [intent, name] of implementations.map((name, index) => [String(index + 1), name] as const))
+  for (const name of implementations)
     linked(
-      cast(rpc, contracts.sipaFactory, 'implementationFor(uint8)(address)', [intent]),
+      cast(rpc, contracts.sipaFactory, 'implementationFor(uint8)(address)', [String(implementationIntents[name])]),
       contracts[name],
-      `intent ${intent} blessing`,
+      `intent ${implementationIntents[name]} blessing`,
     );
   linked(cast(rpc, contracts.resolver, 'NAME_REGISTRY()(address)'), registry, 'Resolver registry');
   linked(cast(rpc, contracts.resolver, 'SIPA_FACTORY()(address)'), contracts.sipaFactory, 'Resolver factory');
