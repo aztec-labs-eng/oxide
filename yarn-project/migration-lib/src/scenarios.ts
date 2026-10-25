@@ -33,11 +33,6 @@ export interface RequiredScenario {
   amount: bigint;
   /** What the user pays the relayer that runs the recovery on L1. */
   relayerTip: bigint;
-  /**
-   * The destination SIPA that the recovery pays. A deposit SIPA by default. An update-metadata SIPA also rewrites the
-   * user's name record, as every named user does at the cutover.
-   */
-  sipa?: 'update-metadata';
   /** Run the scenario only for the source's first portal. */
   firstPortalOnly?: boolean;
   /**
@@ -88,15 +83,6 @@ export const RECOVERIES: RecoveryCatalog = {
     { name: 'frozen-deposit', recovery: 'frozen-deposit', amount: 1_200n * E18, relayerTip: 21n * E18 },
     { name: 'unprocessed-deposit', recovery: 'unprocessed-deposit', amount: 900n * E18, relayerTip: 22n * E18 },
     { name: 'withdrawal', recovery: 'withdrawal', amount: 700n * E18, relayerTip: 23n * E18 },
-    {
-      name: 'frozen-notes-metadata-sipa',
-      recovery: 'frozen-notes',
-      amount: 1_300n * E18,
-      relayerTip: 25n * E18,
-      notes: 1,
-      sipa: 'update-metadata',
-      firstPortalOnly: true,
-    },
     // Direct migrations through the destination's `MigrationExecutor`. The migration subsidy pays the relayer, so the
     // user pays no tip. Every migration subsidy pays in the first portal's underlying, as the production sUSDS subsidy
     // pays in DAI. A direct row of a later portal therefore migrates one asset while its subsidy pays in another.

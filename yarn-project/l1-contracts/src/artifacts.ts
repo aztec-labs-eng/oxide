@@ -58,7 +58,6 @@ export { NamePortalAbi, NamePortalBytecode } from './abis/NamePortal.js';
 export { SIPAAbi, SIPABytecode } from './abis/SIPA.js';
 export { DepositSIPAAbi, DepositSIPABytecode } from './abis/DepositSIPA.js';
 export { RegistrationSIPAAbi, RegistrationSIPABytecode } from './abis/RegistrationSIPA.js';
-export { UpdateMetadataSIPAAbi, UpdateMetadataSIPABytecode } from './abis/UpdateMetadataSIPA.js';
 export { UserOpSIPAAbi, UserOpSIPABytecode } from './abis/UserOpSIPA.js';
 export { AccountMetadataControllerAbi } from './abis/AccountMetadataController.js';
 export { SIPAFactoryAbi, SIPAFactoryBytecode } from './abis/SIPAFactory.js';

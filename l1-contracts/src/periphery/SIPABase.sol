@@ -17,7 +17,7 @@ abstract contract SIPABase {
     None,
     Deposit,
     Registration,
-    UpdateMetadata,
+    RetiredUpdateMetadata,
     UserOp
   }
 

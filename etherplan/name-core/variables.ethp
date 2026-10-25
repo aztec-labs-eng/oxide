@@ -95,10 +95,6 @@ variable "previousRegistrationSIPA" {
   type = address
   default = "0x0000000000000000000000000000000000000000"
 }
-variable "previousUpdateMetadataSIPA" {
-  type = address
-  default = "0x0000000000000000000000000000000000000000"
-}
 variable "previousUserOpSIPA" {
   type = address
   default = "0x0000000000000000000000000000000000000000"

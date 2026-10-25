@@ -411,7 +411,6 @@ export function forwardingTableCandidate(
   const intents = {
     deposit: { sweepTip: '1', beneficiaryFee: '0' },
     registration: { sweepTip: '2', beneficiaryFee: '0' },
-    updateMetadata: { sweepTip: '2', beneficiaryFee: '0' },
   };
   return {
     stage: 'deployed',

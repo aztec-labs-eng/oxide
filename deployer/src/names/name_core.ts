@@ -114,7 +114,6 @@ export type NameCoreContracts = {
   sipaFactory: string;
   depositSIPA: string;
   registrationSIPA: string;
-  updateMetadataSIPA: string;
   userOpSIPA: string;
   namePortal: string;
   registrationController: string;
@@ -125,7 +124,7 @@ export type NameCoreContracts = {
 };
 
 // The SIPA implementations. A new one repoints its intent; the factory keeps blessing the earlier one.
-const implementations = ['depositSIPA', 'registrationSIPA', 'updateMetadataSIPA', 'userOpSIPA'] as const;
+const implementations = ['depositSIPA', 'registrationSIPA', 'userOpSIPA'] as const;
 
 export type NameCoreBody = Json & {
   owner: string;
@@ -157,7 +156,6 @@ function parseContracts(value: unknown): NameCoreContracts {
     sipaFactory: at('sipaFactory'),
     depositSIPA: at('depositSIPA'),
     registrationSIPA: at('registrationSIPA'),
-    updateMetadataSIPA: at('updateMetadataSIPA'),
     userOpSIPA: at('userOpSIPA'),
     namePortal: at('namePortal'),
     registrationController: at('registrationController'),
@@ -247,7 +245,7 @@ type Resolved = {
 };
 
 // The accounts, the forwarding table and the channel a name-core run serves, with the bridge seed of each row. The
-// table's fee token row must take registrations and metadata updates, and its Portal must take a registration's
+// table's fee token row must take registrations, and its Portal must take a registration's
 // minimum. The channel must be on the table's L2, because the deposit subsidies pay only its executor's relays.
 export function resolveNameCore(
   store: Store,
@@ -283,9 +281,7 @@ export function resolveNameCore(
   }
   const feeKey = feeTokenRow(table, seed.feeTokenAddress);
   const feeRow = table.rows[feeKey]!;
-  for (const intent of ['registration', 'updateMetadata'] as const) {
-    requireValue(feeRow.intents[intent], `row ${feeKey} has the fee token, so it must list ${intent}`);
-  }
+  requireValue(feeRow.intents.registration, `row ${feeKey} has the fee token, so it must list registration`);
   // A registration deposits its minimum less the registration fee into the fee token's Portal.
   const feeBridge = bridges[feeKey]!;
   requireValue(
@@ -625,7 +621,6 @@ export async function publishNameCore(args: string[]): Promise<void> {
     sipaFactory: contractAddress(release, 'sipaFactory'),
     depositSIPA: contractAddress(release, 'depositSIPA'),
     registrationSIPA: contractAddress(release, 'registrationSIPA'),
-    updateMetadataSIPA: contractAddress(release, 'updateMetadataSIPA'),
     userOpSIPA: contractAddress(release, 'userOpSIPA'),
     namePortal: contractAddress(release, 'namePortal'),
     registrationController: controller,
@@ -694,7 +689,6 @@ export async function publishNameCore(args: string[]): Promise<void> {
     setResolver: contracts.resolver.toLowerCase(),
     blessDepositSIPA: contracts.depositSIPA.toLowerCase(),
     blessRegistrationSIPA: contracts.registrationSIPA.toLowerCase(),
-    blessUpdateMetadataSIPA: contracts.updateMetadataSIPA.toLowerCase(),
     blessUserOpSIPA: contracts.userOpSIPA.toLowerCase(),
   };
   const previous = current?.record;

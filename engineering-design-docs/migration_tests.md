@@ -322,7 +322,7 @@ The current code does not publish this data. Only the owner can decrypt it from 
 
 ### 6.3 Carol: a named user
 
-Carol has a registered name. She migrates like Alice, but into a metadata SIPA, not a deposit SIPA. Its sweep deposits into the v6 portal and also rewrites her name record through the `NamePortal`. Her 1,300 DAI refund pays 1,275 DAI to the SIPA, after a 25 DAI tip. After the 0.5 DAI sweep fee, she claims 1,274.50 DAI. The test checks the amount and the rewritten record.
+Carol has a registered name. Her passkey signs one zero-fee user operation that rewrites her name record and notifies v6 through the `NamePortal`. Then her 1,400 DAI refund goes directly through the `MigrationExecutor`, and she claims all of it. The test checks the amount and the rewritten record.
 
 ## 7. The cross-version boundary
 

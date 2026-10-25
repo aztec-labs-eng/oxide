@@ -21,7 +21,7 @@ export enum SipaIntent {
   None = 0,
   Deposit = 1,
   Registration = 2,
-  UpdateMetadata = 3,
+  // 3 was UpdateMetadata. SIPABase keeps the slot.
   UserOp = 4,
 }
 

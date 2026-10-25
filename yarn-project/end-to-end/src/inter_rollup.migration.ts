@@ -88,7 +88,6 @@ import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice } from './test_utils/l1/gas.js';
 import { deploy, getL1PrivateKey, getL1RpcUrl } from './test_utils/l1/l1.js';
 import {
   MetadataMigrationHarness,
-  type NameMigration,
   type NameRecord,
   nameNotificationContentHash,
 } from './test_utils/migration/metadata_migration.js';
@@ -744,48 +743,13 @@ describe.each(SOURCES)('migration from $id', source => {
     });
   }
 
-  /**
-   * The destination SIPA that a scenario's recovery pays, with the fee that its sweep keeps. A deposit SIPA sweeps into
-   * the destination portal. An update-metadata SIPA also rewrites the user's name record, as every named user does at
-   * the cutover.
-   */
+  /** The destination deposit SIPA that a scenario's recovery pays, with the fee that its sweep keeps. */
   async function prepareDestSipa(
-    scenario: RequiredScenario & { index: number },
     destination: DestinationPortal,
     user: AztecAddress,
-  ): Promise<{ deposit: DestinationDeposit; sweepFee: bigint; migration?: NameMigration }> {
-    if (scenario.sipa !== 'update-metadata') {
-      const deposit = await destinations.prepareDeposit(destination, user, { operationExecutor });
-      return { deposit, sweepFee: await destinations.sweepFee(SipaIntent.Deposit, destination) };
-    }
-    names ??= await MetadataMigrationHarness.forDestination(dest, sharedRegistry);
-    const sourceUser = AztecAddress.fromStringUnsafe(sourceOwners.get(scenario.id)!);
-    const migration = await names.prepareNameMigration({
-      schema: 'current',
-      accountIndex: scenario.index,
-      // The user's name record points at the source deployment before the migration.
-      source: {
-        recipient: sourceUser,
-        rollupVersion: sourceRollupVersion,
-        operatorL2Address: sourceUser,
-        portal: sourcePortals.get(scenario.portal)!.portal,
-      },
-      token: destination.underlying,
-      destination: destination.portal,
-      recipient: user,
-      implementations: destination.implementations,
-      executor: EthAddress.fromString(operationExecutor),
-    });
-    const { sharedSecretSalt, recipientCommitment, sipa, metadataOperation } = migration;
-    const deposit = {
-      destination,
-      recipient: user,
-      sharedSecretSalt,
-      recipientCommitment,
-      sipa,
-      sweep: metadataOperation,
-    };
-    return { deposit, sweepFee: await destinations.sweepFee(SipaIntent.UpdateMetadata, destination), migration };
+  ): Promise<{ deposit: DestinationDeposit; sweepFee: bigint }> {
+    const deposit = await destinations.prepareDeposit(destination, user, { operationExecutor });
+    return { deposit, sweepFee: await destinations.sweepFee(SipaIntent.Deposit, destination) };
   }
 
   /**
@@ -821,8 +785,8 @@ describe.each(SOURCES)('migration from $id', source => {
         checklist.complete(scenario.id);
         return;
       }
-      const { deposit, sweepFee, migration } = await step(scenarioContext, 'derive the destination SIPA', () =>
-        prepareDestSipa(scenario, destination, users[0]),
+      const { deposit, sweepFee } = await step(scenarioContext, 'derive the destination SIPA', () =>
+        prepareDestSipa(destination, users[0]),
       );
       // A withdrawal pays the L1 recipient that the initiation committed to: the user's own account. A refund pays the
       // destination SIPA.
@@ -863,11 +827,6 @@ describe.each(SOURCES)('migration from $id', source => {
         relay(destination, users[0], [deposit.sweep]),
       );
       await claimAndSpend(scenarioContext, deposit, recovered - sweepFee, users);
-      if (migration) {
-        await step(scenarioContext, "check that the NamePortal rewrote the user's name record on the destination", () =>
-          checkNameRecord(migration, users[0]),
-        );
-      }
       checklist.complete(scenario.id);
     },
     TIMEOUT,

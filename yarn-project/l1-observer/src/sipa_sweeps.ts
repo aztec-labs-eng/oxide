@@ -5,7 +5,7 @@ import { SIPAAbi } from '@oxide/l1-contracts/abis/SIPA.js';
 import { SIPAFactoryAbi } from '@oxide/l1-contracts/abis/SIPAFactory.js';
 import { depositPayoutTokenFor } from '@oxide/l1-contracts/deposit_tokens.js';
 import { readForwardingTableRow } from '@oxide/l1-contracts/forwarding_table.js';
-import { SipaIntent, predictSIPA, readSIPAImplementation } from '@oxide/l1-contracts/sipa_factory.js';
+import { type SipaIntent, predictSIPA, readSIPAImplementation } from '@oxide/l1-contracts/sipa_factory.js';
 import {
   type SipaDeployCall,
   type SipaSweepTarget,
@@ -57,8 +57,6 @@ export interface SipaSweepStats {
   stranded: number;
   unswept: number;
   oldestUnsweptAgeSeconds: number;
-  metadataUnswept: number;
-  metadataOldestUnsweptAgeSeconds: number;
 }
 
 export type SipaSweepStatsByLabel = Map<string, SipaSweepStats>;
@@ -75,8 +73,6 @@ interface Scan {
   client: PublicClient;
   target: BroadcastTarget<EntryRef>;
 }
-
-type DecodedSweep = SipaSweepTarget & { intent?: SipaIntent };
 
 interface Broadcast {
   scan: Scan;
@@ -170,7 +166,7 @@ async function recordOperation(
   if (unfunded === undefined) {
     return;
   }
-  const sweep: DecodedSweep | undefined =
+  const sweep: SipaSweepTarget | undefined =
     decodeSipaSweepOperation(operation) ?? (await subsidizedSweep(broadcast.scan, operation));
   if (sweep === undefined) {
     return;
@@ -193,12 +189,11 @@ async function recordOperation(
     firstSeen: broadcast.firstSeen,
     l2TxHash: broadcast.l2TxHash,
     depositFee: depositFee.toString(),
-    ...(sweep.intent === undefined ? {} : { intent: sweep.intent }),
     status: unfunded ? 'unfunded' : 'sweepable',
   });
 }
 
-async function subsidizedSweep(scan: Scan, operation: BroadcastL1Operation): Promise<DecodedSweep | undefined> {
+async function subsidizedSweep(scan: Scan, operation: BroadcastL1Operation): Promise<SipaSweepTarget | undefined> {
   const call = decodeSubsidizedDeployAndSweep(operation);
   const entry =
     call && scan.target.entries.find(candidate => sameAddress(candidate.depositSubsidy, call.depositSubsidy));
@@ -227,7 +222,7 @@ async function subsidizedSweep(scan: Scan, operation: BroadcastL1Operation): Pro
     args.resweepable,
     args.forwardingTable,
   );
-  return { sipa, token: call.token, intent: call.intent, deploy: { factory: entry.sipaFactory, args } };
+  return { sipa, token: call.token, deploy: { factory: entry.sipaFactory, args } };
 }
 
 function ignoreSweep(broadcast: Broadcast, sweep: SipaSweepTarget, reason: { event: string; why: string }): void {
@@ -460,18 +455,12 @@ function summarize(
     const funded = state.rows.filter(row => row.label === label && row.status !== 'unfunded');
     const count = (status: SipaSweepStatus) => funded.filter(row => row.status === status).length;
     const unswept = unsweptAges(funded, args);
-    const metadata = unsweptAges(
-      funded.filter(row => row.intent === SipaIntent.UpdateMetadata),
-      args,
-    );
     stats.set(label, {
       open: funded.length,
       dust: count('dust'),
       stranded: count('stranded'),
       unswept: unswept.length,
       oldestUnsweptAgeSeconds: oldestOf(unswept),
-      metadataUnswept: metadata.length,
-      metadataOldestUnsweptAgeSeconds: oldestOf(metadata),
     });
   }
   return stats;

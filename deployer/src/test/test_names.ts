@@ -97,7 +97,6 @@ function units() {
       sipaFactory: hex('0', 39) + '2',
       depositSIPA: hex('0', 39) + '3',
       registrationSIPA: hex('0', 39) + '4',
-      updateMetadataSIPA: hex('0', 39) + '9',
       userOpSIPA: hex('0', 38) + '1d',
       namePortal: hex('0', 39) + '1',
       registrationController: hex('F', 40),
@@ -194,16 +193,14 @@ test('name-core stays on its accounts and initial beneficiary, and follows its f
   assert.equal(f.store.read(legacy.path).id, 'nc-v0');
 });
 
-test('a forwarding-table row that takes deposits also takes metadata updates', () => {
+test('a forwarding-table row cannot list the retired metadata update intent', () => {
   const fees = { sweepTip: '1', beneficiaryFee: '0' };
   const seed = (intents: Json) => ({ beneficiary: hex('b', 40), rows: { susds: { intents } } });
   assert.throws(
-    () => parseForwardingTableSeedDocument(seed({ deposit: fees })),
-    /row susds lists deposit, so it must list updateMetadata/,
+    () => parseForwardingTableSeedDocument(seed({ deposit: fees, updateMetadata: fees })),
+    /unknown intent: updateMetadata/,
   );
-  assert.deepEqual(parseForwardingTableSeedDocument(seed({ deposit: fees, updateMetadata: fees })).rows.susds, {
-    intents: { deposit: fees, updateMetadata: fees },
-  });
+  assert.deepEqual(parseForwardingTableSeedDocument(seed({ deposit: fees })).rows.susds, { intents: { deposit: fees } });
 });
 
 test('a forwarding table keeps its address and gains rows as revisions', () => {

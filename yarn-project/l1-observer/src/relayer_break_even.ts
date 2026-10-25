@@ -41,7 +41,6 @@ const WITHDRAWAL_FLOWS = [
 const SWEEP_INTENTS = [
   ['deposit', SipaIntent.Deposit, 'SWEEP_GAS_DEPOSIT_CEILING'],
   ['registration', SipaIntent.Registration, 'SWEEP_GAS_REGISTRATION_CEILING'],
-  ['update_metadata', SipaIntent.UpdateMetadata, 'SWEEP_GAS_METADATA_UPDATE_CEILING'],
   ['user_op', SipaIntent.UserOp, 'SWEEP_GAS_USER_OP_CEILING'],
 ] as const;
 

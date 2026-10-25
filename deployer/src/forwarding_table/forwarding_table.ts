@@ -58,7 +58,7 @@ const decimal = /^(0|[1-9][0-9]*)$/;
 export const rowKeyPattern = /^[a-z][a-z0-9]{0,11}$/;
 
 // The intents of SIPABase.Intent that a row can list, by their seed names.
-export const intentNumbers = { deposit: 1, registration: 2, updateMetadata: 3 } as const;
+export const intentNumbers = { deposit: 1, registration: 2 } as const;
 export type IntentName = keyof typeof intentNumbers;
 const intentNames = Object.keys(intentNumbers) as IntentName[];
 
@@ -107,11 +107,6 @@ export function parseForwardingTableSeedDocument(value: unknown): ForwardingTabl
         const r = record(row, `row ${key}`);
         requireValue(Object.keys(r).length === 1 && 'intents' in r, `row ${key} must contain only intents`);
         const intents = parseIntents(r.intents, `row ${key} intents`);
-        // An account pays for its metadata update in any token it deposits.
-        requireValue(
-          !intents.deposit || intents.updateMetadata,
-          `row ${key} lists deposit, so it must list updateMetadata`,
-        );
         return [key, { intents }];
       }),
     ),

@@ -840,28 +840,6 @@ export const L1_OBSERVER_MIGRATION_REFUND_PENDING_OLDEST_AGE = defineMetric({
   optionalAttributes: [],
 });
 
-export const L1_OBSERVER_MIGRATION_SWEEP_PENDING = defineMetric({
-  kind: 'gauge',
-  name: 'oxide.l1_observer.migration.sweep_pending',
-  description:
-    'Number of UpdateMetadata SIPAs of a manifest entry that hold more than the deposit fee and are not swept after the SIPA stuck threshold.',
-  unit: '{sipa}',
-  valueType: 'int',
-  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
-  optionalAttributes: [],
-});
-
-export const L1_OBSERVER_MIGRATION_SWEEP_PENDING_OLDEST_AGE = defineMetric({
-  kind: 'gauge',
-  name: 'oxide.l1_observer.migration.sweep_pending_oldest_age',
-  description:
-    'Age of the oldest unswept UpdateMetadata SIPA of a manifest entry, from the first run that saw it funded, or from its broadcast if the sweep does not wait for funding.',
-  unit: 's',
-  valueType: 'double',
-  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
-  optionalAttributes: [],
-});
-
 export const L1_OBSERVER_L1_BASE_FEE = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.l1.base_fee_gwei',
@@ -1024,8 +1002,6 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_SWAP_ESCROW_FACTORIES,
   L1_OBSERVER_MIGRATION_REFUND_PENDING,
   L1_OBSERVER_MIGRATION_REFUND_PENDING_OLDEST_AGE,
-  L1_OBSERVER_MIGRATION_SWEEP_PENDING,
-  L1_OBSERVER_MIGRATION_SWEEP_PENDING_OLDEST_AGE,
   L1_OBSERVER_L1_BASE_FEE,
   L1_OBSERVER_L1_PRIORITY_FEE,
   L1_OBSERVER_RELAYER_BREAK_EVEN,

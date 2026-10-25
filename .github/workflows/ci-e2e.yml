@@ -311,14 +311,11 @@ jobs:
           - e2e_deposit_subsidy/first_sweep
           - e2e_deposit_subsidy/resweep
           - e2e_deposit_subsidy/registration
-          - e2e_deposit_subsidy/metadata_update
           - e2e_deposit_subsidy/user_op
           - e2e_l1_operation_relayer_submission
           - e2e_l1_operation_refunds
           - e2e_registration_relayer_submission
-          - e2e_update_metadata_sipa/current_schema
-          - e2e_update_metadata_sipa/v2_new_rollup
-          - e2e_update_metadata_sipa/v2_same_rollup
+          - e2e_record_update
           - e2e_passkey_rotation
           - e2e_fpc_funding
           - e2e_oxide_portal/delegated_operations

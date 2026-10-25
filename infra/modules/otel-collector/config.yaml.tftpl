@@ -216,7 +216,7 @@ exporters:
       # the labels, so the set has no service.version.
       - dimensions:
           - [service.name, deployment.environment.name, oxide.l1_observer.deployment_label]
-        metric_name_selectors: ["^oxide\\.l1_observer\\.(l2\\.(proven_tip_age|proven_tip_overdue|finalized_tip_age|proven_tip_block|min_fee_per_mana)|claim_fpc\\.fee_headroom|withdrawal\\.(unmatched|unclaimed|unclaimed_oldest_age|claimable_unclaimed|claimable_unclaimed_oldest_age|unproven|unproven_oldest_age)|sipa_sweep\\.(open|unswept|dust|stranded|unswept_oldest_age)|swap_escrow\\.(unexecuted|unexecuted_oldest_age|capped|factories)|migration\\.(refund_pending|refund_pending_oldest_age|sweep_pending|sweep_pending_oldest_age))$"]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.(l2\\.(proven_tip_age|proven_tip_overdue|finalized_tip_age|proven_tip_block|min_fee_per_mana)|claim_fpc\\.fee_headroom|withdrawal\\.(unmatched|unclaimed|unclaimed_oldest_age|claimable_unclaimed|claimable_unclaimed_oldest_age|unproven|unproven_oldest_age)|sipa_sweep\\.(open|unswept|dust|stranded|unswept_oldest_age)|swap_escrow\\.(unexecuted|unexecuted_oldest_age|capped|factories)|migration\\.(refund_pending|refund_pending_oldest_age))$"]
       - dimensions:
           - [service.name, deployment.environment.name, oxide.l1_observer.deployment_label, oxide.l1_observer.token_symbol, oxide.l1_observer.operation_kind]
         metric_name_selectors: ["^oxide\\.l1_observer\\.relayer\\.(break_even_gwei|min_tip)$"]

@@ -27,7 +27,7 @@ import {
   ForwardingTableFixture,
   DEPOSIT_SWEEP_TIP,
   REGISTRATION_SWEEP_TIP,
-  METADATA_UPDATE_SWEEP_TIP
+  USER_OP_SWEEP_TIP
 } from "@test/helpers/ForwardingTableFixture.sol";
 
 contract ReentrantSIPA {
@@ -55,7 +55,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
 
   DepositSubsidy internal sm;
   MockV3Aggregator internal feed;
-  GasBurningSIPA internal metadataGasBurner;
+  GasBurningSIPA internal userOpGasBurner;
 
   function setUp() public virtual override {
     super.setUp();
@@ -74,11 +74,11 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, 0);
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
-    metadataGasBurner = new GasBurningSIPA(address(portal), METADATA_UPDATE_SWEEP_TIP, 1_000_000);
+    userOpGasBurner = new GasBurningSIPA(address(portal), USER_OP_SWEEP_TIP, 1_000_000);
     vm.mockCall(
       address(sipaFactory),
-      abi.encodeCall(SIPAFactory.sipaIntentOf, (address(metadataGasBurner))),
-      abi.encode(SIPABase.Intent.UpdateMetadata)
+      abi.encodeCall(SIPAFactory.sipaIntentOf, (address(userOpGasBurner))),
+      abi.encode(SIPABase.Intent.UserOp)
     );
   }
 
@@ -263,28 +263,28 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     );
   }
 
-  function test_metadataSweepCapsUnderlyingSubsidy() external {
-    _assertMetadataSubsidyCap(address(underlying), 0);
+  function test_userOpSweepCapsUnderlyingSubsidy() external {
+    _assertUserOpSubsidyCap(address(underlying), 0);
   }
 
-  function test_metadataSweepCapsUsdcSubsidy() external {
-    _assertMetadataSubsidyCap(address(USDC), sm.SWEEP_GAS_SWAP_USDC_HOP());
+  function test_userOpSweepCapsUsdcSubsidy() external {
+    _assertUserOpSubsidyCap(address(USDC), sm.SWEEP_GAS_SWAP_USDC_HOP());
   }
 
-  function test_metadataSweepCapsUsdtSubsidy() external {
-    _assertMetadataSubsidyCap(address(USDT), sm.SWEEP_GAS_SWAP_USDT_HOP());
+  function test_userOpSweepCapsUsdtSubsidy() external {
+    _assertUserOpSubsidyCap(address(USDT), sm.SWEEP_GAS_SWAP_USDT_HOP());
   }
 
-  function _assertMetadataSubsidyCap(address token, uint256 swapAllowance) internal {
-    uint256 ceiling = sm.SWEEP_GAS_METADATA_UPDATE_CEILING() + swapAllowance;
+  function _assertUserOpSubsidyCap(address token, uint256 swapAllowance) internal {
+    uint256 ceiling = sm.SWEEP_GAS_USER_OP_CEILING() + swapAllowance;
     uint256 expectedSubsidy =
-      (ceiling * PRICED_UNIT_FEE * uint256(PRICED_FEED_ANSWER)) / 1e8 + PRICED_MIN_PROFIT - METADATA_UPDATE_SWEEP_TIP;
+      (ceiling * PRICED_UNIT_FEE * uint256(PRICED_FEED_ANSWER)) / 1e8 + PRICED_MIN_PROFIT - USER_OP_SWEEP_TIP;
     uint256 relayerBefore = underlying.balanceOf(relayer);
 
-    (uint256 subsidy,) = RelayerTransaction.send(relayer, sm, _sweepCd(address(metadataGasBurner), token, "", ""));
+    (uint256 subsidy,) = RelayerTransaction.send(relayer, sm, _sweepCd(address(userOpGasBurner), token, "", ""));
 
-    assertEq(subsidy, expectedSubsidy, "metadata subsidy must reach its cap with the token swap allowance");
-    assertEq(_pricedGas(subsidy, METADATA_UPDATE_SWEEP_TIP), ceiling);
+    assertEq(subsidy, expectedSubsidy, "user op subsidy must reach its cap with the token swap allowance");
+    assertEq(_pricedGas(subsidy, USER_OP_SWEEP_TIP), ceiling);
     assertEq(underlying.balanceOf(relayer) - relayerBefore, expectedSubsidy);
   }
 

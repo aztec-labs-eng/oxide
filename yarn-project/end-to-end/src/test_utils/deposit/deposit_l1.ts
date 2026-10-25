@@ -62,7 +62,6 @@ export interface DeployedDepositL1 {
   sipaFactory: Address;
   depositSIPAImplementation: Address;
   registrationSIPAImplementation: Address;
-  updateMetadataSIPAImplementation: Address;
   userOpSIPAImplementation: Address;
   portal: Address;
   /** The table that lists `token` at `portal` for every intent. The factory approves it. */
@@ -146,7 +145,7 @@ export async function deployDepositL1(
   await waitForL1(l1Client, await tokenContract.write.mint([l1Client.account.address, args.mintAmount]));
 
   const verifier = await deploy(l1Client, MockVerifierAbi, MockVerifierBytecode);
-  // A suite that sweeps registrations or metadata updates adds a RegistrationController with `deployIdentityL1`.
+  // A suite that sweeps registrations or user operations adds a RegistrationController with `deployIdentityL1`.
   const { nameRegistry, accountMetadataRegistry, sipaFactory } = await deployNameRegistryStack(
     l1Client,
     publicClient,
@@ -187,12 +186,8 @@ export async function deployDepositL1(
     rollupVersion: args.aztec.rollupVersion,
     rows: [{ token, portal: portalAddress }],
   });
-  const {
-    depositSIPAImplementation,
-    registrationSIPAImplementation,
-    updateMetadataSIPAImplementation,
-    userOpSIPAImplementation,
-  } = await deploySIPAImplementations(l1Client, publicClient, { sipaFactory, forwardingTable, nameRegistry });
+  const { depositSIPAImplementation, registrationSIPAImplementation, userOpSIPAImplementation } =
+    await deploySIPAImplementations(l1Client, publicClient, { sipaFactory, forwardingTable, nameRegistry });
   const operationExecutor = (await deployOperationExecutor(l1Client)).toString() as Address;
   const depositSubsidy = (
     await deployDepositSubsidy(
@@ -232,7 +227,6 @@ export async function deployDepositL1(
     sipaFactory,
     depositSIPAImplementation,
     registrationSIPAImplementation,
-    updateMetadataSIPAImplementation,
     userOpSIPAImplementation,
     portal: portalAddress,
     forwardingTable,
@@ -252,7 +246,7 @@ export interface RegistrationTerms {
   beneficiary: Address;
 }
 
-/** The contracts that registrations and metadata updates settle through, on top of {@link deployDepositL1}. */
+/** The contracts that registrations and user operations settle through, on top of {@link deployDepositL1}. */
 export interface DeployedIdentityL1 {
   accountFactory: Address;
   namePortal: Address;
@@ -261,7 +255,7 @@ export interface DeployedIdentityL1 {
 }
 
 /**
- * Deploys what registrations and metadata updates need on top of a deposit path: the canonical EntryPoint that a
+ * Deploys what registrations and user operations need on top of a deposit path: the canonical EntryPoint that a
  * registration installs the owner's key through, an account factory, a name portal that notifies L2, and a
  * RegistrationController with `terms`. The caller makes the controller active with `updateRegistrationController`, so
  * that it can first claim names as the domain owner.

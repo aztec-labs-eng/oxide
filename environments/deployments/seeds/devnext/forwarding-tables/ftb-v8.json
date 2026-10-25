@@ -4,14 +4,12 @@
     "dai": {
       "intents": {
         "deposit": { "sweepTip": "250000000000000000", "beneficiaryFee": "0" },
-        "registration": { "sweepTip": "500000000000000000", "beneficiaryFee": "0" },
-        "updateMetadata": { "sweepTip": "500000000000000000", "beneficiaryFee": "0" }
+        "registration": { "sweepTip": "500000000000000000", "beneficiaryFee": "0" }
       }
     },
     "susds": {
       "intents": {
-        "deposit": { "sweepTip": "250000000000000000", "beneficiaryFee": "0" },
-        "updateMetadata": { "sweepTip": "500000000000000000", "beneficiaryFee": "0" }
+        "deposit": { "sweepTip": "250000000000000000", "beneficiaryFee": "0" }
       }
     }
   }

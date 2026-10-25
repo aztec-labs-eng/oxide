@@ -2,11 +2,6 @@
 pragma solidity >=0.8.27;
 
 library Errors {
-  error MetadataUpdate__Resweepable();
-  error MetadataUpdate__WrongRegistry();
-  error MetadataUpdate__WrongNamePortal();
-  error MetadataUpdate__StaleRecord();
-  error MetadataUpdate__InvalidConsent();
   error UserOpSIPA__Resweepable();
   error UserOpSIPA__PreconditionFailed();
   error UserOpSIPA__PostconditionFailed();
