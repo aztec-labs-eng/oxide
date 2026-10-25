@@ -15,8 +15,8 @@ resource "terraform_data" "input_guardrails" {
       error_message = "Runtime environment, region, and relayer ID must match the relayer foundation state."
     }
     precondition {
-      condition     = var.aws_region == "eu-west-2"
-      error_message = "The relayer host AMI is pinned for eu-west-2; review and pin a regional AMI before deploying elsewhere."
+      condition     = contains(keys(local.relayer_host_ami_ids), var.aws_region)
+      error_message = "No reviewed relayer host AMI is pinned for ${var.aws_region}; review and pin a regional AMI before deploying there."
     }
   }
 }
