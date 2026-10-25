@@ -21,8 +21,7 @@ export enum SipaIntent {
   None = 0,
   Deposit = 1,
   Registration = 2,
-  UpdateMetadata = 3,
-  UserOp = 4,
+  UserOp = 3,
 }
 
 export function encodeDeploySIPA(args: SipaDeployArgs): Hex {

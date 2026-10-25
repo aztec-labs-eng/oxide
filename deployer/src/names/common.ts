@@ -263,7 +263,6 @@ export const repointableCalls: Record<NameProject, Record<string, string>> = {
     'call:setResolver': 'previousResolver',
     'call:blessDepositSIPA': 'previousDepositSIPA',
     'call:blessRegistrationSIPA': 'previousRegistrationSIPA',
-    'call:blessUpdateMetadataSIPA': 'previousUpdateMetadataSIPA',
     'call:blessUserOpSIPA': 'previousUserOpSIPA',
   },
   'forwarding-table': {

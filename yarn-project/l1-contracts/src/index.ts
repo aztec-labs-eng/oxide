@@ -160,6 +160,7 @@ export type {
 export {
   addBeneficiary,
   readIsBeneficiary,
+  readMetadataStateHash,
   readR1InstallGas,
   readRegistrationFee,
   readRegistrationMin,
@@ -192,6 +193,8 @@ export {
   readResolverOperator,
   setUserRecord,
   setResolverOperator,
+  encodeUserRecordMetadata,
+  userRecordStateHash,
 } from './account_metadata_registry.js';
 export type { K1PointArg, UserRecordArg, ResolverOperatorArg } from './account_metadata_registry.js';
 export { callResolve, encodeResolve, resolveName, resolveWithProof } from './sipa_resolver.js';
@@ -290,9 +293,8 @@ export * from './migration.js';
 export * from './swap_on_withdraw.js';
 export * from './cctp_bridge_on_withdraw.js';
 export * from './across_bridge_on_withdraw.js';
-export * from './metadata_update.js';
 export * from './user_op_intent.js';
-export { UpdateMetadataSIPAAbi, UpdateMetadataSIPABytecode, AccountMetadataControllerAbi } from './artifacts.js';
+export { AccountMetadataControllerAbi } from './artifacts.js';
 export { UserOpSIPAAbi, UserOpSIPABytecode } from './artifacts.js';
 export {
   EMPTY_SIGNED_TERMS,
@@ -325,5 +327,5 @@ export {
   depositTokensFor,
 } from './deposit_tokens.js';
 
-export { deployUpdateMetadataSIPA, deployUserOpSIPA } from './deploy/deploy_sipa_implementations.js';
-export { METADATA_UPDATE_SWEEP_FEE, USER_OP_SWEEP_FEE } from './deploy/deploy_forwarding_table.js';
+export { deployUserOpSIPA } from './deploy/deploy_sipa_implementations.js';
+export { USER_OP_SWEEP_FEE } from './deploy/deploy_forwarding_table.js';

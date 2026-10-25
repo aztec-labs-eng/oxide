@@ -91,19 +91,14 @@ describe('classifyL1Operation', () => {
       operation('0xab', L1OperationCondition.messageInOutbox()),
     ],
     [
-      'a subsidized UpdateMetadata deploy-and-sweep',
-      'metadata_sweep',
-      buildSipaDeployAndSweepOperation({ ...DEPLOY_SWEEP, intent: SipaIntent.UpdateMetadata, depositSubsidy: ADDRESS }),
-    ],
-    [
       'a subsidized deposit deploy-and-sweep',
       'sweep',
       buildSipaDeployAndSweepOperation({ ...DEPLOY_SWEEP, intent: SipaIntent.Deposit, depositSubsidy: ADDRESS }),
     ],
     [
-      'a Multicall3 UpdateMetadata deploy-and-sweep',
+      'a Multicall3 deposit deploy-and-sweep',
       'sweep',
-      buildSipaDeployAndSweepOperation({ ...DEPLOY_SWEEP, intent: SipaIntent.UpdateMetadata }),
+      buildSipaDeployAndSweepOperation({ ...DEPLOY_SWEEP, intent: SipaIntent.Deposit }),
     ],
     ['a direct sweep', 'sweep', buildSipaSweepOperation(SWEEP)],
     ['a subsidized sweep', 'sweep', buildSipaSweepOperation({ ...SWEEP, depositSubsidy: ADDRESS })],

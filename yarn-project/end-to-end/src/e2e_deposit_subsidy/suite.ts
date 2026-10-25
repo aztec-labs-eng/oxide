@@ -10,14 +10,12 @@ import { StubPasskeySigner } from '@oxide/deploy-lib/passkey_test_account/index.
 import {
   DEPOSIT_SWEEP_FEE,
   DepositSubsidyAbi,
-  METADATA_UPDATE_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
   SipaIntent,
   USER_OP_SWEEP_FEE,
   type UserRecordArg,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
-  encodeUserRecordMetadata,
   setUserRecord,
   signK1UserOpHash,
   updateRegistrationController,
@@ -35,7 +33,7 @@ import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { type Address, type Hex, type PublicClient, bytesToHex, createPublicClient, http, zeroHash } from 'viem';
+import { type Address, type Hex, type PublicClient, bytesToHex, createPublicClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
@@ -54,10 +52,8 @@ import {
   ENCRYPTED_WALLET_KEY,
   type IdentityContracts,
   SECP256K1_G,
-  buildMetadataUpdateSweep,
   deployNamedAccount,
   prepareRegistrationSipa,
-  signMetadataUpdate,
 } from '../test_utils/deposit/identity_sweeps.js';
 import {
   GAS_LADDER,
@@ -106,20 +102,19 @@ const REGISTRATION_DEPOSIT = REGISTRATION_TERMS.min + REGISTRATION_TERMS.fee + T
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
 
 /** The kinds of sweep that the deposit subsidy pays for. */
-export type SweepFlow = 'deposit, first sweep' | 'deposit, resweep' | 'registration' | 'metadata update' | 'user op';
+export type SweepFlow = 'deposit, first sweep' | 'deposit, resweep' | 'registration' | 'user op';
 /** What one rung of each flow funds its SIPAs with. A resweep funds its seed's first sweep too. */
 const FUNDING: Record<SweepFlow, bigint> = {
   'deposit, first sweep': DEPOSIT_AMOUNT,
   'deposit, resweep': 2n * DEPOSIT_AMOUNT,
   registration: REGISTRATION_DEPOSIT,
-  'metadata update': DEPOSIT_AMOUNT,
   'user op': DEPOSIT_AMOUNT,
 };
 
 /**
  * A deposit gas ladder: with a sufficient deposit subsidy (a funded pot whose cap does not bind), a profitable relayer
  * executes each sweep of `flows` at every rung. The flows are the kinds of sweep that the subsidy pays for: a plain
- * deposit's first sweep and its resweep, a registration, a metadata update, and a user operation. The sweep pays its
+ * deposit's first sweep and its resweep, a registration, and a user operation. The sweep pays its
  * fixed fee, and the subsidy tops the fee up to the gas it prices plus its margin. The relayer runs at the production
  * floor.
  *
@@ -158,8 +153,6 @@ export function describeDepositSubsidy(
     let ladderRelayer: LadderRelayer;
     /** Deposit SIPAs that a first sweep already settled, one for each resweep rung. */
     const sweptSipas: { sipa: Address; intentData: Hex }[] = [];
-    /** Accounts that own a name and no metadata record, one for each metadata update rung. */
-    const namedOwners: Awaited<ReturnType<typeof deployNamedAccount>>[] = [];
     /** Accounts that own a name and a record, one for each user operation rung. */
     const rotationOwners: Awaited<ReturnType<typeof deployNamedAccount>>[] = [];
     let registrations = 0;
@@ -277,41 +270,6 @@ export function describeDepositSubsidy(
           await waitForL1(l1Client, await token.write.transfer([registration.sipa, REGISTRATION_DEPOSIT]));
           return { sipa: registration.sipa, operation: registration.operation };
         }
-        case 'metadata update': {
-          const { bootstrap, owner } = namedOwners.shift()!;
-          const record: UserRecordArg = {
-            l2Address: recipient.toString() as Hex,
-            rollupVersion,
-            publicKey: SECP256K1_G,
-            resolverOperator: l1.resolverOperator,
-          };
-          const update = await signMetadataUpdate(l1PublicClient, {
-            chainId: BigInt(l1Client.chain.id),
-            nameRegistry: l1.nameRegistry,
-            sipaFactory: l1.sipaFactory,
-            implementation: l1.updateMetadataSIPAImplementation,
-            forwardingTable: l1.forwardingTable,
-            metadataRegistry: l1.accountMetadataRegistry,
-            rollupVersion,
-            owner,
-            bootstrap,
-            recipient,
-            metadata: encodeUserRecordMetadata(record),
-            // The owner has no record yet.
-            expectedStateHash: zeroHash,
-            // A real update tells L2 about the name, which adds an Inbox message to the sweep.
-            namePortal: identity.namePortal,
-            namePortalRecipient: recipient.toString() as Hex,
-          });
-          await waitForL1(l1Client, await token.write.transfer([update.sipa, DEPOSIT_AMOUNT]));
-          const operation = buildMetadataUpdateSweep(update, {
-            sipaFactory: l1.sipaFactory,
-            token: l1.token,
-            operationExecutor: l1.operationExecutor,
-            depositSubsidy: l1.depositSubsidy,
-          });
-          return { sipa: update.sipa, operation };
-        }
         case 'user op': {
           const { bootstrap, owner } = rotationOwners.shift()!;
           const rotation = await buildRotationIntent(l1PublicClient, {
@@ -352,7 +310,6 @@ export function describeDepositSubsidy(
       'deposit, first sweep': DEPOSIT_SWEEP_FEE,
       'deposit, resweep': DEPOSIT_SWEEP_FEE,
       registration: REGISTRATION_SWEEP_FEE,
-      'metadata update': METADATA_UPDATE_SWEEP_FEE,
       'user op': USER_OP_SWEEP_FEE,
     };
 
@@ -442,24 +399,14 @@ export function describeDepositSubsidy(
         resolverOperator: l1.resolverOperator,
       };
 
-      // Before the relayer starts and the gate closes: a resweep needs a SIPA that a first sweep settled, and a metadata
-      // update needs an owner with a name, and a user operation also needs a record. These owners have no auth key, so
-      // they sign with their bootstrap key.
+      // Before the relayer starts and the gate closes: a resweep needs a SIPA that a first sweep settled, and a user
+      // operation needs an owner with a name and a record. These owners have no auth key, so they sign with their
+      // bootstrap key.
       // The rollup's L1 runs Prague, which has no P-256 precompile, so a passkey would verify in Solidity and overstate a
-      // mainnet update's gas.
+      // mainnet rotation's gas.
       for (let i = 0; i < GAS_LADDER.length; i++) {
         if (flows.includes('deposit, resweep')) {
           sweptSipas.push(await seedSweptSipa());
-        }
-        if (flows.includes('metadata update')) {
-          namedOwners.push(
-            await deployNamedAccount(l1Client, l1PublicClient, {
-              contracts: identityContracts,
-              domainOwner,
-              nonce: domainNonces.take(),
-              name: `ladder-owner-${i}.oxide.eth`,
-            }),
-          );
         }
         if (flows.includes('user op')) {
           const named = await deployNamedAccount(l1Client, l1PublicClient, {

@@ -71,7 +71,6 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
 
   uint256 public constant SWEEP_GAS_DEPOSIT_CEILING = 290_000;
   uint256 public constant SWEEP_GAS_REGISTRATION_CEILING = 810_000;
-  uint256 public constant SWEEP_GAS_METADATA_UPDATE_CEILING = 610_000;
   uint256 public constant SWEEP_GAS_USER_OP_CEILING = 740_000;
 
   uint256 public constant SWEEP_GAS_SWAP_USDC_HOP = 132_000;
@@ -295,8 +294,6 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
       ceiling = SWEEP_GAS_DEPOSIT_CEILING;
     } else if (_intent == SIPABase.Intent.Registration) {
       ceiling = SWEEP_GAS_REGISTRATION_CEILING;
-    } else if (_intent == SIPABase.Intent.UpdateMetadata) {
-      ceiling = SWEEP_GAS_METADATA_UPDATE_CEILING;
     } else if (_intent == SIPABase.Intent.UserOp) {
       ceiling = SWEEP_GAS_USER_OP_CEILING;
     } else {

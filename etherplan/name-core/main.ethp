@@ -91,21 +91,6 @@ resource "check" "registrationSIPAState" {
   INTENT = 2
 }
 
-resource "contract" "updateMetadataSIPA" {
-  artifact = "../../dist/l1_name_registration/artifacts/UpdateMetadataSIPA.sol/UpdateMetadataSIPA.json"
-  source = "src/periphery/UpdateMetadataSIPA.sol"
-  name = "UpdateMetadataSIPA"
-  salt = derive
-  args = [contracts.nameRegistry.address]
-  after = [contracts.nameRegistry]
-}
-
-resource "check" "updateMetadataSIPAState" {
-  target = contracts.updateMetadataSIPA
-  NAME_REGISTRY = contracts.nameRegistry.address
-  INTENT = 3
-}
-
 resource "contract" "userOpSIPA" {
   artifact = "../../dist/l1_name_registration/artifacts/UserOpSIPA.sol/UserOpSIPA.json"
   source = "src/periphery/UserOpSIPA.sol"
@@ -116,7 +101,7 @@ resource "contract" "userOpSIPA" {
 
 resource "check" "userOpSIPAState" {
   target = contracts.userOpSIPA
-  INTENT = 4
+  INTENT = 3
 }
 
 resource "call" "blessDepositSIPA" {
@@ -151,34 +136,18 @@ resource "check" "blessRegistrationSIPAResult" {
   equals = contracts.registrationSIPA.address
 }
 
-resource "call" "blessUpdateMetadataSIPA" {
-  target = contracts.sipaFactory
-  method = "blessImplementation"
-  args = [contracts.updateMetadataSIPA.address]
-  owner_only = true
-  after = [contracts.updateMetadataSIPA, calls.blessRegistrationSIPA]
-}
-
-resource "check" "blessUpdateMetadataSIPAResult" {
-  target = calls.blessUpdateMetadataSIPA
-  getter = "implementationFor"
-  args = [3]
-  before = var.previousUpdateMetadataSIPA
-  equals = contracts.updateMetadataSIPA.address
-}
-
 resource "call" "blessUserOpSIPA" {
   target = contracts.sipaFactory
   method = "blessImplementation"
   args = [contracts.userOpSIPA.address]
   owner_only = true
-  after = [contracts.userOpSIPA, calls.blessUpdateMetadataSIPA]
+  after = [contracts.userOpSIPA, calls.blessRegistrationSIPA]
 }
 
 resource "check" "blessUserOpSIPAResult" {
   target = calls.blessUserOpSIPA
   getter = "implementationFor"
-  args = [4]
+  args = [3]
   before = var.previousUserOpSIPA
   equals = contracts.userOpSIPA.address
 }
@@ -277,7 +246,7 @@ resource "call" "setRegistrationController" {
   method = "updateRegistrationController"
   args = [contracts.registrationController.address]
   owner_only = true
-  after = [contracts.registrationController, calls.blessUpdateMetadataSIPA]
+  after = [contracts.registrationController, calls.blessUserOpSIPA]
 }
 
 resource "check" "setRegistrationControllerResult" {

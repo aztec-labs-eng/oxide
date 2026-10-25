@@ -31,7 +31,6 @@ export {
   DEFAULT_FORWARDING_TABLE_INTENTS,
   DEPOSIT_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
-  METADATA_UPDATE_SWEEP_FEE,
   USER_OP_SWEEP_FEE,
   type ForwardingTableInitialRow,
   type ForwardingTableIntentFees,
@@ -43,7 +42,6 @@ export {
   blessSIPAImplementation,
   deployDepositSIPA,
   deployRegistrationSIPA,
-  deployUpdateMetadataSIPA,
   deployUserOpSIPA,
   deploySIPAImplementations,
 } from './deploy_sipa_implementations.js';

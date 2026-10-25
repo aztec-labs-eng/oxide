@@ -66,7 +66,7 @@ describe('readRelayerPrices', () => {
       minTip('frozen_deposit_refund', 65_619_400_000_000_000_000n),
       minTip('unprocessed_deposit_refund', 66_372_400_000_000_000_000n),
       breakEven('deposit', 1_089_943_502n),
-      breakEven('update_metadata', 440_307_396n),
+      breakEven('user_op', 364_530_744n),
     ]);
   });
 
@@ -85,7 +85,7 @@ describe('readRelayerPrices', () => {
       minTip('frozen_deposit_refund', 132_969_400_000_000_000_000n),
       minTip('unprocessed_deposit_refund', 134_472_400_000_000_000_000n),
       breakEven('deposit', 74_161_958n),
-      breakEven('update_metadata', 0n),
+      breakEven('user_op', 0n),
     ]);
   });
 
@@ -111,7 +111,7 @@ describe('readRelayerPrices', () => {
       minTip('frozen_deposit_refund', 67_619_400_000_000_000_000n, 'sUSDS'),
       minTip('unprocessed_deposit_refund', 68_372_400_000_000_000_000n, 'sUSDS'),
       breakEven('deposit', 148_323_917n, 'sUSDS'),
-      breakEven('update_metadata', 0n, 'sUSDS'),
+      breakEven('user_op', 0n, 'sUSDS'),
     ]);
     expect(prices.filter(price => price.tokenSymbol === 'USDC')).toHaveLength(6);
   });
@@ -136,7 +136,7 @@ describe('readRelayerPrices', () => {
     const { value, failures } = await readRelayerPrices({ client: fakeClient(NOW - 60n), manifest });
 
     expect(failures).toEqual([]);
-    expect(value.get('v1')).toEqual([breakEven('deposit', 1_089_943_502n), breakEven('update_metadata', 440_307_396n)]);
+    expect(value.get('v1')).toEqual([breakEven('deposit', 1_089_943_502n), breakEven('user_op', 364_530_744n)]);
   });
 
   it('fails the label when the price feed answer is stale', async () => {
@@ -180,7 +180,7 @@ describe('readRelayerPrices', () => {
       'withdrawal',
       'frozen_deposit_refund',
       'unprocessed_deposit_refund',
-      'update_metadata',
+      'user_op',
     ]);
   });
 
@@ -204,7 +204,6 @@ const SWEEP_CONSTANTS: Record<string, bigint> = {
   SWEEP_GAS_DEPLOY_ALLOWANCE: 84_000n,
   SWEEP_GAS_DEPOSIT_CEILING: 270_000n,
   SWEEP_GAS_REGISTRATION_CEILING: 810_000n,
-  SWEEP_GAS_METADATA_UPDATE_CEILING: 610_000n,
   SWEEP_GAS_USER_OP_CEILING: 740_000n,
 };
 const SWEEP_TIPS: Record<number, bigint> = { 1: E18 / 5n, 3: 0n };

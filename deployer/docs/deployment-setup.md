@@ -179,14 +179,13 @@ cp example.json ftb-<tag>.json
     "dai": {                          // the row key: 1 to 12 lowercase letters and digits
       "intents": {                    // the intents the row serves, and their fees in the row token's base units
         "deposit": { "sweepTip": "…", "beneficiaryFee": "0" },
-        "registration": { "sweepTip": "…", "beneficiaryFee": "0" },
-        "updateMetadata": { "sweepTip": "…", "beneficiaryFee": "0" }
+        "registration": { "sweepTip": "…", "beneficiaryFee": "0" }
       }
     }
   }
 }
 // The relayer gets the sweep tip of each sweep.
-// The fee token's row must list registration and updateMetadata. Every row that lists deposit must list updateMetadata.
+// The fee token's row must list registration.
 // Under the same forwarding-table ID, you can add a row, add an intent to a row, or change the beneficiary.
 // A listed row keeps its Portal and the fees of its listed intents. A change to them needs a new forwarding-table ID.
 ```

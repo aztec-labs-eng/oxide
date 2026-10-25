@@ -6,8 +6,6 @@ import {
   RegistrationSIPAAbi,
   RegistrationSIPABytecode,
   SIPAFactoryAbi,
-  UpdateMetadataSIPAAbi,
-  UpdateMetadataSIPABytecode,
   UserOpSIPAAbi,
   UserOpSIPABytecode,
 } from '../artifacts.js';
@@ -17,7 +15,6 @@ import { deployContract } from './deploy_contract.js';
 export interface SIPAImplementations {
   depositSIPAImplementation: Address;
   registrationSIPAImplementation: Address;
-  updateMetadataSIPAImplementation: Address;
   userOpSIPAImplementation: Address;
 }
 
@@ -84,20 +81,11 @@ export async function blessForwardingTable(
   }
 }
 
-/** Deploy the account-update adapter. It pins the environment's NameRegistry. */
-export function deployUpdateMetadataSIPA(
-  walletClient: WalletClient,
-  publicClient: PublicClient,
-  nameRegistry: Address,
-): Promise<Address> {
-  return deployContract(walletClient, publicClient, UpdateMetadataSIPAAbi, UpdateMetadataSIPABytecode, [nameRegistry]);
-}
-
 export function deployUserOpSIPA(walletClient: WalletClient, publicClient: PublicClient): Promise<Address> {
   return deployContract(walletClient, publicClient, UserOpSIPAAbi, UserOpSIPABytecode, []);
 }
 
-/** Deploy all four intent implementations, bless them, and approve `forwardingTable`. */
+/** Deploy all three intent implementations, bless them, and approve `forwardingTable`. */
 export async function deploySIPAImplementations(
   walletClient: WalletClient,
   publicClient: PublicClient,
@@ -109,18 +97,8 @@ export async function deploySIPAImplementations(
 ): Promise<SIPAImplementations> {
   const depositSIPAImplementation = await deployDepositSIPA(walletClient, publicClient);
   const registrationSIPAImplementation = await deployRegistrationSIPA(walletClient, publicClient, args.nameRegistry);
-  const updateMetadataSIPAImplementation = await deployUpdateMetadataSIPA(
-    walletClient,
-    publicClient,
-    args.nameRegistry,
-  );
   const userOpSIPAImplementation = await deployUserOpSIPA(walletClient, publicClient);
-  for (const implementation of [
-    depositSIPAImplementation,
-    registrationSIPAImplementation,
-    updateMetadataSIPAImplementation,
-    userOpSIPAImplementation,
-  ]) {
+  for (const implementation of [depositSIPAImplementation, registrationSIPAImplementation, userOpSIPAImplementation]) {
     await blessSIPAImplementation(walletClient, publicClient, args.sipaFactory, implementation);
   }
   await blessForwardingTable(walletClient, publicClient, args.sipaFactory, args.forwardingTable);
@@ -128,7 +106,6 @@ export async function deploySIPAImplementations(
   return {
     depositSIPAImplementation,
     registrationSIPAImplementation,
-    updateMetadataSIPAImplementation,
     userOpSIPAImplementation,
   };
 }

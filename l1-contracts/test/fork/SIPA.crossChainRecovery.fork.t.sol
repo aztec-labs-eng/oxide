@@ -6,7 +6,6 @@ import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
-import {UpdateMetadataSIPA} from "@periphery/UpdateMetadataSIPA.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
@@ -77,7 +76,6 @@ contract SIPACrossChainRecoveryForkTest is Test {
     OxideAccountFactory accountFactory = OxideAccountFactory(_create2(type(OxideAccountFactory).creationCode));
     address depositImplementation = _create2(type(DepositSIPA).creationCode);
     _create2(abi.encodePacked(type(RegistrationSIPA).creationCode, abi.encode(INameRegistry(MAINNET_NAME_REGISTRY))));
-    _create2(abi.encodePacked(type(UpdateMetadataSIPA).creationCode, abi.encode(INameRegistry(MAINNET_NAME_REGISTRY))));
 
     account = accountFactory.deploy(vm.addr(BOOTSTRAP_KEY));
     bytes32 recoveryCommitment = RecoveryCommitmentLib.deriveRecoveryCommitment(SHARED_SECRET_SALT, account);

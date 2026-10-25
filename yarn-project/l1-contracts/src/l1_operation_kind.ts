@@ -8,18 +8,10 @@ import {
   OxidePortalAbi,
   SwapEscrowFactoryAbi,
 } from './artifacts.js';
-import { SipaIntent } from './sipa_factory.js';
 import { decodeSipaSweepOperation, decodeSubsidizedDeployAndSweep } from './sipa_sweep_operation.js';
 import { LegacySwapEscrowFactoryAbi } from './swap_on_withdraw.js';
 
-export type L1OperationKind =
-  | 'withdrawal_finalization'
-  | 'refund'
-  | 'metadata_sweep'
-  | 'sweep'
-  | 'swap'
-  | 'bridge'
-  | 'other';
+export type L1OperationKind = 'withdrawal_finalization' | 'refund' | 'sweep' | 'swap' | 'bridge' | 'other';
 
 function selectors(abi: Abi, names: string[]): Set<Hex> {
   return new Set(names.map(name => toFunctionSelector(getAbiItem({ abi, name }) as never)));
@@ -38,19 +30,12 @@ export const BRIDGE_ESCROW_FACTORY_ABIS: Abi[] = [CCTPBridgeEscrowFactoryAbi, Ac
 const SWAP_SELECTORS = new Set(SWAP_ESCROW_FACTORY_ABIS.flatMap(abi => [...selectors(abi, ['deployAndExecute'])]));
 const BRIDGE_SELECTORS = new Set(BRIDGE_ESCROW_FACTORY_ABIS.flatMap(abi => [...selectors(abi, ['deployAndExecute'])]));
 
-/**
- * The kind of a broadcast L1 operation, from its condition and calldata only. A sweep is a `metadata_sweep` only when
- * its calldata carries the intent, i.e. a subsidized deploy-and-sweep.
- */
+/** The kind of a broadcast L1 operation, from its condition and calldata only. */
 export function classifyL1Operation(operation: BroadcastL1Operation): L1OperationKind {
   if (operation.condition.kind === L1OperationConditionKind.MessageInOutbox) {
     return 'withdrawal_finalization';
   }
-  const deployAndSweep = decodeSubsidizedDeployAndSweep(operation);
-  if (deployAndSweep !== undefined) {
-    return deployAndSweep.intent === SipaIntent.UpdateMetadata ? 'metadata_sweep' : 'sweep';
-  }
-  if (decodeSipaSweepOperation(operation) !== undefined) {
+  if (decodeSubsidizedDeployAndSweep(operation) !== undefined || decodeSipaSweepOperation(operation) !== undefined) {
     return 'sweep';
   }
   const selector = `0x${operation.calldata.subarray(0, 4).toString('hex')}` as Hex;

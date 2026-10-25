@@ -95,29 +95,15 @@ A new Aztec Registry or inbox format needs a new portal and a new registration c
 
 ## Metadata updates
 
-An account that already holds a name in `NameRegistry` can update its metadata through an `UpdateMetadata` SIPA. The wallet prepares the complete metadata record. The controller checks the account's signature and writes the record to the current `AccountMetadataRegistry`.
+An account writes its own record: the `AccountMetadataRegistry` accepts a write from the account itself. The account signs an ERC-4337 user operation that writes the complete record in the format of the current `AccountMetadataRegistry`, and that can notify L2 through the `NamePortal`.
 
-After the `AccountMetadataRegistry` is replaced, the account keeps its name in `NameRegistry` and uses the same update flow to create its metadata record in the new `AccountMetadataRegistry`.
+After the `AccountMetadataRegistry` is replaced, the account keeps its name in `NameRegistry` and writes its record into the new registry the same way. A new deployment on the same rollup requires a record update only when it replaces the `AccountMetadataRegistry`, because the record does not contain the portal address. The operator updates its resolver operator entry when the deployment has a new forwarding table. A same-rollup update keeps the rollup version and the L2 address.
 
-The signature authorizes only that update and SIPA. The controller rejects the update if the `NameRegistry` no longer points to the destination `AccountMetadataRegistry` or its record no longer matches the state the account authorized. The SIPA can be swept only once to prevent replay.
-
-A new metadata format requires a compatible wallet and controller; the relayer only forwards the data. The update keeps the existing name and has no name registration fee.
-
-The intent's `rollupVersion` identifies the destination rollup. It must match the rollup version in the SIPA arguments and in the metadata record. The SIPA arguments must match the rollup version of the forwarding table. The optional name notification goes to that rollup's inbox. The destination controller defines the metadata format; `rollupVersion` does not select the format.
-
-The controller sends this version to the name portal and compares it with the SIPA arguments. The account signs all of these values together. A difference between them shows an error in the wallet. A controller that replaces `_writeMetadata` for a new metadata format must also compare the rollup version in its record with the version in the intent. These comparisons make a wallet error fail closed. Without them, the controller writes a record that breaks the account without a warning.
-
-A new deployment on the same rollup requires a metadata update only when it replaces the `AccountMetadataRegistry`. The metadata record does not contain the portal address, so the record stays valid when the `AccountMetadataRegistry` does not change. The resolver operator entry contains the forwarding table address, and the operator updates it when the deployment has a new table. A same-rollup update keeps the rollup version and the L2 address.
-
-In an `UpdateMetadata` SIPA, the metadata update, the optional name notification, and the deposit form one operation. All steps must succeed. If a step fails, no partial result remains. The funds in the SIPA must cover its fees and leave an amount to deposit: a refund or a withdrawal from an old deployment, or an external transfer. No name registration fee applies. The recipient finds the deposit through the SIPA notification. It predicts the SIPA from the notified intent hash and salt, and then reads the sweeps of that SIPA. A notification with a wrong salt or intent hash finds no deposit.
-
-Later deposits do not require another metadata update.
-
-When a new controller uses a different SIPA factory, pending registration and metadata update SIPAs from the old factory can no longer settle. Claimed names remain valid. Funds at retired SIPAs remain recoverable, so their recovery data and dependencies must remain available. A replacement `AccountMetadataRegistry` needs a new update authorized by the account; consent for the old `AccountMetadataRegistry` does not transfer.
+When a new controller uses a different SIPA factory, pending registration SIPAs from the old factory can no longer settle. Claimed names remain valid. Funds at retired SIPAs remain recoverable, so their recovery data and dependencies must remain available.
 
 ### Migration
 
-A migration from a frozen deployment to a new rollup moves the record and the funds in two independent steps. Neither step charges the account a fee or needs a deposit. The migration does not use the `UpdateMetadata` SIPA, which stays available for other metadata updates.
+A migration from a frozen deployment to a new rollup moves the record and the funds in two independent steps. Neither step charges the account a fee or needs a deposit.
 
 1. The record update. The account writes its own record: the `AccountMetadataRegistry` accepts a write from the account itself. The passkey of the account signs one ERC-4337 user operation that has zero fees and no paymaster. The operation writes the complete record to the current `AccountMetadataRegistry`, in the format of that registry, and then calls the `NamePortal`. The `NamePortal` sends the name notification to the ClaimFPC of the destination rollup. The wallet broadcasts the operation on the destination L2 as an L1 operation with no payout. A relayer submits it through the EntryPoint. This broadcast uses the one sponsored transaction that the ClaimFPC gives an account before its name notification. The notification opens the registered rail of the ClaimFPC, which then pays for the broadcasts of step 2.
 2. The funds. Each refund of the frozen deployment names the `MigrationExecutor` of the destination, which deposits the funds into the new portal in the same L1 transaction. The migration subsidy pays the relayer. An account that has no funds does only step 1.

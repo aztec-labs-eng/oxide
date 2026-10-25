@@ -18,7 +18,7 @@ contract ForwardingTableTest is Test {
 
   SIPABase.Intent internal constant DEPOSIT = SIPABase.Intent.Deposit;
   SIPABase.Intent internal constant REGISTRATION = SIPABase.Intent.Registration;
-  SIPABase.Intent internal constant UPDATE_METADATA = SIPABase.Intent.UpdateMetadata;
+  SIPABase.Intent internal constant USER_OP = SIPABase.Intent.UserOp;
 
   address internal owner = makeAddr("owner");
   address internal funder = makeAddr("funder");
@@ -139,9 +139,8 @@ contract ForwardingTableTest is Test {
     IForwardingTable.IntentFees[] memory intents = new IForwardingTable.IntentFees[](3);
     intents[0] = IForwardingTable.IntentFees({intent: DEPOSIT, beneficiaryFee: BENEFICIARY_FEE, sweepTip: SWEEP_TIP});
     intents[1] = IForwardingTable.IntentFees({intent: REGISTRATION, beneficiaryFee: 0, sweepTip: 2 * SWEEP_TIP});
-    intents[2] = IForwardingTable.IntentFees({
-      intent: UPDATE_METADATA, beneficiaryFee: 3 * BENEFICIARY_FEE, sweepTip: 3 * SWEEP_TIP
-    });
+    intents[2] =
+      IForwardingTable.IntentFees({intent: USER_OP, beneficiaryFee: 3 * BENEFICIARY_FEE, sweepTip: 3 * SWEEP_TIP});
     vm.prank(owner);
     table.addRow(dai, daiPortal, intents);
 

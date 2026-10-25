@@ -117,7 +117,7 @@ export const RELAYER_OPERATION_KIND = defineAttribute({
   name: 'oxide.relayer.operation_kind',
   description: 'Kind of an L1 operation, derived from its condition and calldata.',
   valueType: 'string',
-  allowedValues: ['withdrawal_finalization', 'refund', 'metadata_sweep', 'sweep', 'swap', 'bridge', 'other'] as const,
+  allowedValues: ['withdrawal_finalization', 'refund', 'sweep', 'swap', 'bridge', 'other'] as const,
   privacy: 'A fixed kind enum; addresses, calldata, and operation identifiers are excluded.',
 });
 
@@ -214,7 +214,6 @@ export const L1_OBSERVER_OPERATION_KIND = defineAttribute({
     'unprocessed_deposit_refund',
     'deposit',
     'registration',
-    'update_metadata',
     'user_op',
   ] as const,
   privacy: 'A fixed enum of operation kinds; it contains no user data.',
