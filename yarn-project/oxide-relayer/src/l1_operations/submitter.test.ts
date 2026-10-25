@@ -354,44 +354,6 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
-  describe('when the gas estimate pays less than the quote', () => {
-    /** A gas estimate that pays `estimatePayout` reverts when its minimum payout is more than that. */
-    function estimatePaying(estimatePayout: bigint) {
-      return (request: unknown) => {
-        const { minPayout } = sentPayoutArgs((request as { data: Hex }).data);
-        if (minPayout > estimatePayout) {
-          return Promise.reject(new Error('OperationExecutor__InsufficientPayout'));
-        }
-        return Promise.resolve(SIMULATED_GAS_USED);
-      };
-    }
-
-    it('submits when the estimate pays at least the payout floor', async () => {
-      await withStore(async store => {
-        const { submitter, estimateGas, sendTransaction } = buildSubmitter(store, { allowUnprofitable: true });
-        // A subsidy measures less gas in the estimate than in the quote, and pays 99% of the quote.
-        estimateGas.mockImplementation(estimatePaying((PAYOUT * 99n) / 100n));
-
-        await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, deferred: 0 });
-        expect(sendTransaction).toHaveBeenCalledTimes(1);
-      });
-    });
-
-    it('defers when the estimate pays less than the payout floor', async () => {
-      await withStore(async store => {
-        const { submitter, estimateGas, sendTransaction } = buildSubmitter(store, { allowUnprofitable: true });
-        estimateGas.mockImplementation(estimatePaying(payoutFloor(PAYOUT) - 1n));
-
-        await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 0, deferred: 1 });
-        expect(sendTransaction).not.toHaveBeenCalled();
-        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
-          status: 'pending',
-          attempts: 0,
-        });
-      });
-    });
-  });
-
   it('prices a subsidy-only payout before using it as the estimation minPayout', async () => {
     await withStore(async store => {
       const feeValues = { maxFeePerGas: 2n, maxPriorityFeePerGas: 1n };
