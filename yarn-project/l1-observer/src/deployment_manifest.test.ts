@@ -236,6 +236,35 @@ describe('parseManifest', () => {
     );
   });
 
+  it('gives each bridge the migration sources whose destination it is', () => {
+    const deployment = deploymentOf(entry({ portal: PORTAL_A }), entry({ portal: PORTAL_B }));
+    const [bridgeA, bridgeB] = deployment.bridges as Record<string, unknown>[];
+    const migration = (destination: string, subsidy: Address, sourcePortal: Address) => ({
+      project: 'migration',
+      bridges: { destination },
+      contracts: { migrationExecutorSubsidy: subsidy },
+      variables: { sourcePortal },
+    });
+    const value = releasesDocument([
+      {
+        ...deployment,
+        bridges: [
+          { ...bridgeA, bridgeId: 'brg-a' },
+          { ...bridgeB, bridgeId: 'brg-b' },
+        ],
+        features: {
+          'fea-mig-a': migration('brg-a', OTHER, REGISTRY_B),
+          'fea-sky': { project: 'sky', bridges: { dai: 'brg-a' }, contracts: {} },
+        },
+      },
+    ]);
+
+    const [a, b] = parseManifest(MANIFEST_URL, value).deployments;
+
+    expect(a.migrationSources).toEqual([{ subsidy: OTHER, portal: REGISTRY_B }]);
+    expect(b.migrationSources).toBeUndefined();
+  });
+
   it('takes the label of a bridge from its deployment', () => {
     const deployment = deploymentOf(entry({ portal: PORTAL_A }));
     const value = releasesDocument([{ ...deployment, bridges: [{ ...entry({ portal: PORTAL_A }), label: 'v9' }] }]);
