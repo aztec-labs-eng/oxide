@@ -6,7 +6,7 @@
     "rollupVersion": "679261766",
     "txAmountCap": "5166000000000000000000",
     "rate": "1157407407407407407",
-    "globalLimit": "50000000000000000000000",
+    "globalLimit": "100000000000000000000000",
     "withdrawalSubsidyEnabled": true,
     "withdrawalPriceFeedAddress": "0x694aa1769357215de4fac081bf1f309adc325306",
     "withdrawalPriceFeedCodeHash": "0x9190afba2a699a9627d64ed68c7cc60e4005a8830b33183c4413b4e1a93b9ccd",

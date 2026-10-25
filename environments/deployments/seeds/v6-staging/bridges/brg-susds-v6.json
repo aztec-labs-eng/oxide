@@ -6,11 +6,11 @@
     "rollupVersion": "679261766",
     "txAmountCap": "5166000000000000000000",
     "rate": "1157407407407407407",
-    "globalLimit": "50000000000000000000000",
+    "globalLimit": "100000000000000000000000",
     "withdrawalSubsidyEnabled": true,
     "withdrawalPriceFeedAddress": "0x694aa1769357215de4fac081bf1f309adc325306",
     "withdrawalPriceFeedCodeHash": "0x9190afba2a699a9627d64ed68c7cc60e4005a8830b33183c4413b4e1a93b9ccd",
-    "withdrawalFee": "0"
+    "withdrawalFee": "100000000000000000"
   },
   "policies": {
     "deposits": {
@@ -33,7 +33,7 @@
   },
   "claimFpc": {
     "classId": "0x283d2bc372c29215bd0473948a6e4cad92078d685a9a1236be69968734d02a3b",
-    "salt": "0x2370075fb98245716a26887825e54a503502f82d678014a6f6b0861f7c0ebb74",
+    "salt": "0x05ab09341549a3c224b43d411689ab5826e0e3caafcab5e342b6861224f13aa3",
     "passwordHash": "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c"
   }
 }
