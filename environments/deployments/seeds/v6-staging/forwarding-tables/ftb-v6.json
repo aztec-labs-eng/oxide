@@ -1,0 +1,25 @@
+{
+  "beneficiary": "0x3c2d61cc98ded634e8bbbfc1fa071fe4b92e1250",
+  "rows": {
+    "tst": {
+      "intents": {
+        "deposit": {
+          "sweepTip": "250000000000000000",
+          "beneficiaryFee": "0"
+        },
+        "registration": {
+          "sweepTip": "500000000000000000",
+          "beneficiaryFee": "0"
+        }
+      }
+    },
+    "susds": {
+      "intents": {
+        "deposit": {
+          "sweepTip": "250000000000000000",
+          "beneficiaryFee": "0"
+        }
+      }
+    }
+  }
+}
