@@ -6,9 +6,9 @@
 //   2. `UltraHonkBackend.generateProof` (from `@aztec-foundation/bb.js`) ungzips the witness, runs the WASM
 //      Barretenberg backend, and produces an UltraHonk proof.
 //
-// We pass `verifierTarget: 'evm-no-zk'` so the proof matches the flavour the deployed
-// `FrozenNotesRefundVerifier.sol::HonkVerifier` accepts (`bb write_solidity_verifier --scheme
-// ultra_honk --disable_zk` was used to generate that contract from the circuit's vk).
+// We pass `verifierTarget: 'evm'` so the proof is a zero-knowledge UltraHonk proof with keccak Fiat-Shamir. This is the
+// flavour that the deployed refund verifiers accept. `bb write_solidity_verifier -t evm --optimized` generates them
+// from the vk of each circuit, and the optimized verifier accepts the same proofs as the standard one.
 import { Barretenberg, UltraHonkBackend } from '@aztec-foundation/bb.js';
 import { type InputMap, Noir } from '@aztec-foundation/noir-noir_js';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
@@ -58,7 +58,7 @@ export async function generateFrozenNotesRefundProof(
 
   const barretenberg = await Barretenberg.initSingleton({ logger: options.logger?.verbose });
   const backend = new UltraHonkBackend(RefundCircuit.bytecode, barretenberg);
-  const { proof, publicInputs } = await backend.generateProof(witness, { verifierTarget: 'evm-no-zk' });
+  const { proof, publicInputs } = await backend.generateProof(witness, { verifierTarget: 'evm' });
   return { proof: Buffer.from(proof), publicInputs: publicInputs.map(Fr.fromHexString) };
 }
 
@@ -73,7 +73,7 @@ export async function generateFrozenDepositRefundProof(
 
   const barretenberg = await Barretenberg.initSingleton({ logger: options.logger?.verbose });
   const backend = new UltraHonkBackend(FrozenDepositRefundCircuit.bytecode, barretenberg);
-  const { proof, publicInputs } = await backend.generateProof(witness, { verifierTarget: 'evm-no-zk' });
+  const { proof, publicInputs } = await backend.generateProof(witness, { verifierTarget: 'evm' });
   return { proof: Buffer.from(proof), publicInputs: publicInputs.map(Fr.fromHexString) };
 }
 
@@ -88,6 +88,6 @@ export async function generateUnprocessedDepositRefundProof(
 
   const barretenberg = await Barretenberg.initSingleton({ logger: options.logger?.verbose });
   const backend = new UltraHonkBackend(UnprocessedDepositRefundCircuit.bytecode, barretenberg);
-  const { proof, publicInputs } = await backend.generateProof(witness, { verifierTarget: 'evm-no-zk' });
+  const { proof, publicInputs } = await backend.generateProof(witness, { verifierTarget: 'evm' });
   return { proof: Buffer.from(proof), publicInputs: publicInputs.map(Fr.fromHexString) };
 }

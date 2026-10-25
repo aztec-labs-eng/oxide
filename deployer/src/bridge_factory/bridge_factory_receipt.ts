@@ -317,11 +317,8 @@ export function fetchBridgeFactory(args: string[]): void {
 }
 
 const verifierResources = [
-  'contract:frozenNotesRelations',
   'contract:frozenNotesVerifier',
-  'contract:frozenDepositRelations',
   'contract:frozenDepositVerifier',
-  'contract:unprocessedDepositRelations',
   'contract:unprocessedDepositVerifier',
 ];
 const factoryResources = ['external:registry', 'contract:teeRegistry', 'contract:portalFactory', ...verifierResources];

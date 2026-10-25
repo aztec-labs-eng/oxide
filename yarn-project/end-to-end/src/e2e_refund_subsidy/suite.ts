@@ -84,10 +84,10 @@ const NOTES_PER_REFUND: Partial<Record<RefundShape, number>> = {
  * these suites runs an earlier EVM version that prices the refund verifier lower, so the tip covers more gas here.
  */
 const REFUND_GAS: Record<RefundShape, bigint> = {
-  'frozen notes, one note': 2_414_180n,
-  'frozen notes, most notes': 2_626_503n,
-  'frozen deposit': 2_305_016n,
-  'unprocessed deposit': 2_330_786n,
+  'frozen notes, one note': 1_046_203n,
+  'frozen notes, most notes': 1_258_515n,
+  'frozen deposit': 1_015_572n,
+  'unprocessed deposit': 1_038_910n,
 };
 
 /**
@@ -380,9 +380,9 @@ export function describeRefundSubsidy(
       };
     };
 
-    // The withdrawal subsidy prices a refund at one fixed gas figure, which overpays every refund on the e2e chain, so
-    // each case where the subsidy carries the payout is red until the subsidy meters the refund. `it.failing` passes
-    // while a case fails.
+    // The withdrawal subsidy prices a refund at one fixed gas figure, which is below the gas of every refund, so the
+    // subsidy underpays the refund and each case where it carries the payout is red until the subsidy meters the
+    // refund. `it.failing` passes while a case fails.
     if (withSubsidyCases) {
       // The refund tip is below the relayer's floor, and the subsidy lifts the payout over it. The relayer executes the
       // refund only if it counts the subsidy in the payout it quotes.

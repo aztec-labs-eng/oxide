@@ -31,9 +31,9 @@ contract PlainWithdrawalSubsidy is Ownable {
   uint8 public constant FEED_DECIMALS = 8;
 
   uint256 public constant WITHDRAWAL_TX_GAS = 125_000;
-  uint256 public constant FROZEN_NOTES_REFUND_TX_GAS = 2_350_000;
-  uint256 public constant FROZEN_DEPOSIT_REFUND_TX_GAS = 2_245_000;
-  uint256 public constant UNPROCESSED_DEPOSIT_REFUND_TX_GAS = 2_270_000;
+  uint256 public constant FROZEN_NOTES_REFUND_TX_GAS = 1_010_000;
+  uint256 public constant FROZEN_DEPOSIT_REFUND_TX_GAS = 980_000;
+  uint256 public constant UNPROCESSED_DEPOSIT_REFUND_TX_GAS = 980_000;
 
   mapping(IExecutor.Flow flow => FlowPricing pricing) public $flowPricing;
 

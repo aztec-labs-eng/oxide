@@ -3,12 +3,7 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { retryUntil } from '@aztec-labs/foundation/retry';
 
-import {
-  OperationExecutorAbi,
-  OxidePortalAbi,
-  UnprocessedDepositRefundVerifierAbi,
-  deployOperationExecutor,
-} from '@oxide/l1-contracts';
+import { OperationExecutorAbi, OxidePortalAbi, deployOperationExecutor } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { type ArchiveRef, resolveFreezeArchive } from '@oxide/oxide-client/archive_ref.js';
 import {
@@ -55,8 +50,9 @@ const L1_OPERATIONS_POLL_INTERVAL_MS = 1_000;
 // The gas price the relayer quotes and pays: anvil's minimum suggested tip of 1 gwei, capped at the priority fee that
 // the subsidies pay for, on a zero base fee.
 const GAS_PRICE_WEI = MAX_PRIORITY_FEE_WEI;
-// The verifier's errors decode the refusal of a proof that the portal passes on to it.
-const REPLAY_ABI = [...OxidePortalAbi, ...UnprocessedDepositRefundVerifierAbi];
+// bb's optimized verifier reverts from assembly with the selector of its error and declares no errors in its ABI, so
+// viem cannot name a verifier refusal. A check matches the error name or its selector.
+const VALUE_GE_FIELD_ORDER = /ValueGeFieldOrder|0x20a33589/;
 
 type RefundKind = 'frozen notes' | 'frozen deposit' | 'unprocessed deposit';
 /** The note deposit is spent on L2 before the freeze. */
@@ -401,11 +397,11 @@ describe.each([
       await expect(
         rollupSetup.context.deployL1ContractsValues.l1Client.simulateContract({
           address: portal.portal.address.toString() as Address,
-          abi: REPLAY_ABI,
+          abi: OxidePortalAbi,
           functionName: 'refundUnprocessedDeposit',
           args: [{ ...args, siloedNullifier: aliasedByTheModulus(args.siloedNullifier) }],
         }),
-      ).rejects.toThrow(/ValueGeFieldOrder/);
+      ).rejects.toThrow(VALUE_GE_FIELD_ORDER);
     },
     TIMEOUT,
   );
