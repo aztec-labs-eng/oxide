@@ -8,6 +8,7 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
 import {MigrationRelay} from "@test/periphery/migration/MigrationRelay.sol";
 import {V5MigrationRelay} from "@test/periphery/migration/v5/V5MigrationRelay.sol";
+import {V5OxideConstants} from "@test/periphery/migration/v5/V5OxideConstants.sol";
 
 abstract contract CeilingAssertions is Test {
   uint256 internal constant MIN_CEILING_HEADROOM_PERCENT = 110;
@@ -344,7 +345,7 @@ contract MigrationSubsidyV5SourceTest is V5MigrationRelay, CeilingAssertions {
   function _relayV5MostNotes() internal returns (uint256 txGas, uint256 priced) {
     return _v5Relay(
       _v5FrozenNotesCall(
-        1, MIGRATION_AMOUNT, _relayTip(), address(operationExecutor), OxideConstants.MAX_FROZEN_NOTES_PER_REFUND
+        1, MIGRATION_AMOUNT, _relayTip(), address(operationExecutor), V5OxideConstants.MAX_FROZEN_NOTES_PER_REFUND
       )
     );
   }

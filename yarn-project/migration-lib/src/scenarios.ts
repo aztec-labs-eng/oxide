@@ -27,7 +27,7 @@ export interface RequiredScenario {
   id: string;
   portal: string;
   recovery: RecoveryKind;
-  /** For a frozen-notes recovery: how many notes hold the amount. More than ten need more than one proof. */
+  /** For a frozen-notes recovery: how many notes hold the amount. More than one proof holds need more than one proof. */
   notes?: number;
   /** What the source user holds before the migration, in the underlying's base units. */
   amount: bigint;
@@ -71,13 +71,14 @@ const E18 = 10n ** 18n;
 export const RECOVERIES: RecoveryCatalog = {
   'inter-rollup': [
     { name: 'frozen-notes', recovery: 'frozen-notes', amount: 1_500n * E18, relayerTip: 20n * E18, notes: 1 },
-    // Eleven notes: one more than a frozen-notes proof holds, so the recovery takes two proofs.
+    // Twenty-one notes: one more than a frozen-notes proof of the current code holds (20), so the recovery takes two
+    // proofs on every source.
     {
       name: 'frozen-notes-two-proofs',
       recovery: 'frozen-notes',
       amount: 1_100n * E18,
       relayerTip: 24n * E18,
-      notes: 11,
+      notes: 21,
       firstPortalOnly: true,
     },
     { name: 'frozen-deposit', recovery: 'frozen-deposit', amount: 1_200n * E18, relayerTip: 21n * E18 },

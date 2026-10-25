@@ -62,7 +62,7 @@ describe('readRelayerPrices', () => {
     expect(failures).toEqual([]);
     expect(value.get('v1')).toEqual([
       minTip('withdrawal', 1_765_000_000_000_000_000n),
-      minTip('frozen_notes_refund', 28_421_200_000_000_000_000n),
+      minTip('frozen_notes_refund', 28_571_800_000_000_000_000n),
       minTip('frozen_deposit_refund', 27_517_600_000_000_000_000n),
       minTip('unprocessed_deposit_refund', 27_517_600_000_000_000_000n),
       breakEven('deposit', 1_089_943_502n),
@@ -81,7 +81,7 @@ describe('readRelayerPrices', () => {
     expect(failures).toEqual([]);
     expect(value.get('v1')).toEqual([
       minTip('withdrawal', 5_515_000_000_000_000_000n),
-      minTip('frozen_notes_refund', 58_721_200_000_000_000_000n),
+      minTip('frozen_notes_refund', 59_021_800_000_000_000_000n),
       minTip('frozen_deposit_refund', 56_917_600_000_000_000_000n),
       minTip('unprocessed_deposit_refund', 56_917_600_000_000_000_000n),
       breakEven('deposit', 74_161_958n),
@@ -107,7 +107,7 @@ describe('readRelayerPrices', () => {
     const prices = value.get('v1')!;
     expect(prices.filter(price => price.tokenSymbol === 'sUSDS')).toEqual([
       minTip('withdrawal', 3_765_000_000_000_000_000n, 'sUSDS'),
-      minTip('frozen_notes_refund', 30_421_200_000_000_000_000n, 'sUSDS'),
+      minTip('frozen_notes_refund', 30_571_800_000_000_000_000n, 'sUSDS'),
       minTip('frozen_deposit_refund', 29_517_600_000_000_000_000n, 'sUSDS'),
       minTip('unprocessed_deposit_refund', 29_517_600_000_000_000_000n, 'sUSDS'),
       breakEven('deposit', 148_323_917n, 'sUSDS'),
@@ -199,7 +199,7 @@ describe('readRelayerPrices', () => {
   });
 });
 
-const MODELED_GAS = [125_000n, 1_010_000n, 980_000n, 980_000n];
+const MODELED_GAS = [125_000n, 1_015_000n, 980_000n, 980_000n];
 const SWEEP_CONSTANTS: Record<string, bigint> = {
   SWEEP_GAS_DEPLOY_ALLOWANCE: 84_000n,
   SWEEP_GAS_DEPOSIT_CEILING: 270_000n,
