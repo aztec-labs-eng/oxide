@@ -9,8 +9,10 @@ import {
   type GatewayDeps,
   GatewayError,
   type RunningGateway,
+  UndepositablePortalError,
   UnexpectedSenderError,
   classifyResolveError,
+  computeResolveResponse,
   decodeNameHash,
   parseRequest,
   redactInfuraKeys,
@@ -241,6 +243,7 @@ describe('gateway HTTP round-trip', () => {
   it('records a rejected sender as its own outcome, apart from malformed input', () => {
     expect(classifyResolveError(new UnexpectedSenderError('0xbb', '0xaa'))).toBe('unexpected_sender');
     expect(classifyResolveError(new GatewayError(400, 'bad request'))).toBe('invalid_request');
+    expect(classifyResolveError(new UndepositablePortalError('frozen'))).toBe('undepositable_portal');
   });
 
   it('redacts Infura URLs from error bodies while keeping the message reportable', async () => {
@@ -385,5 +388,36 @@ describe('gateway HTTP round-trip', () => {
     } finally {
       await t.gateway.close();
     }
+  });
+});
+
+describe('computeResolveResponse', () => {
+  it('refuses a user record for another rollup version before it spends a nonce', async () => {
+    const point = { x: 1n, y: 2n };
+    const table = '0x00000000000000000000000000000000000000d4';
+    const reads: Record<string, unknown> = {
+      ownerOf: '0x00000000000000000000000000000000000000d1',
+      hasUserRecord: true,
+      getUserRecord: { l2Address: `0x${'11'.repeat(32)}`, rollupVersion: 5n, publicKey: point },
+      resolverOperators: [point, `0x${'22'.repeat(32)}`, 'https://gateway', table],
+      ROLLUP_VERSION: 6n,
+    };
+    let nonces = 0;
+    const deps = {
+      config: {
+        nameRegistryAddress: EthAddress.fromString(REGISTRY_ADDRESS),
+        resolverPrivateKey: {},
+        resolverPublicKey: {},
+        depositTokens: [],
+      },
+      store: { nextNonce: () => Promise.resolve(nonces++) },
+      publicClient: {
+        readContract: ({ functionName }: { functionName: string }) => Promise.resolve(reads[functionName] ?? table),
+        getBlock: () => Promise.resolve({ timestamp: 0n }),
+      },
+    } as unknown as GatewayDeps;
+
+    await expect(computeResolveResponse(deps, NAME_HASH)).rejects.toThrow(/rollup version 5, but .* serves 6/);
+    expect(nonces).toBe(0);
   });
 });
