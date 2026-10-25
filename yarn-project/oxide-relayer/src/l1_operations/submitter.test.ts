@@ -54,6 +54,11 @@ const PAYOUT_TOKEN = EthAddress.random();
 const CALLDATA = Buffer.from('deadbeef', 'hex');
 const OPERATION_ID = `0x${'ab'.repeat(32)}` as Hex;
 const PAYOUT = 500_000n;
+
+/** The minimum payout of the gas estimate and the gas simulation: 95% of the quoted payout. */
+function payoutFloor(payout: bigint): bigint {
+  return (payout * 95n) / 100n;
+}
 /** Gas a successful simulation uses unless the quote sets it; equal to the default gas estimate. */
 const SIMULATED_GAS_USED = 100_000n;
 /** The sent gas to cover for the default simulation: the gas used, plus the calldata gas of two nonzero arguments. */
@@ -241,9 +246,9 @@ describe('L1OperationSubmitter', () => {
       expect(summary).toMatchObject({ submitted: 0, deferred: 1 });
       expect(sendTransaction).not.toHaveBeenCalled();
       expect((await store.getPendingL1Operation(OPERATION_ID))?.status).toBe('pending');
-      // The gas simulation carries the quoted payout as its minimum payout.
+      // The gas simulation carries the payout floor as its minimum payout.
       const gasSimulation = quote.mock.calls[1][0] as { blocks: Array<{ calls: Array<{ args: readonly unknown[] }> }> };
-      expect(gasSimulation.blocks[0].calls[0].args[3]).toBe(PAYOUT);
+      expect(gasSimulation.blocks[0].calls[0].args[3]).toBe(payoutFloor(PAYOUT));
     });
   });
 
@@ -298,7 +303,7 @@ describe('L1OperationSubmitter', () => {
           abi: LEGACY_OPERATION_EXECUTOR_ABI,
           data: (estimateGas.mock.calls[0][0] as { data: Hex }).data,
         });
-        expect(estimate.args[3]).toBe(payout);
+        expect(estimate.args[3]).toBe(payoutFloor(payout));
 
         const sent = decodeFunctionData({
           abi: LEGACY_OPERATION_EXECUTOR_ABI,
@@ -349,6 +354,44 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
+  describe('when the gas estimate pays less than the quote', () => {
+    /** A gas estimate that pays `estimatePayout` reverts when its minimum payout is more than that. */
+    function estimatePaying(estimatePayout: bigint) {
+      return (request: unknown) => {
+        const { minPayout } = sentPayoutArgs((request as { data: Hex }).data);
+        if (minPayout > estimatePayout) {
+          return Promise.reject(new Error('OperationExecutor__InsufficientPayout'));
+        }
+        return Promise.resolve(SIMULATED_GAS_USED);
+      };
+    }
+
+    it('submits when the estimate pays at least the payout floor', async () => {
+      await withStore(async store => {
+        const { submitter, estimateGas, sendTransaction } = buildSubmitter(store, { allowUnprofitable: true });
+        // A subsidy measures less gas in the estimate than in the quote, and pays 99% of the quote.
+        estimateGas.mockImplementation(estimatePaying((PAYOUT * 99n) / 100n));
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, deferred: 0 });
+        expect(sendTransaction).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('defers when the estimate pays less than the payout floor', async () => {
+      await withStore(async store => {
+        const { submitter, estimateGas, sendTransaction } = buildSubmitter(store, { allowUnprofitable: true });
+        estimateGas.mockImplementation(estimatePaying(payoutFloor(PAYOUT) - 1n));
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 0, deferred: 1 });
+        expect(sendTransaction).not.toHaveBeenCalled();
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
+          status: 'pending',
+          attempts: 0,
+        });
+      });
+    });
+  });
+
   it('prices a subsidy-only payout before using it as the estimation minPayout', async () => {
     await withStore(async store => {
       const feeValues = { maxFeePerGas: 2n, maxPriorityFeePerGas: 1n };
@@ -373,7 +416,7 @@ describe('L1OperationSubmitter', () => {
       expect(sendTransaction).toHaveBeenCalledTimes(1);
       const estimateRequest = estimateGas.mock.calls[0][0] as { data: Hex };
       const estimated = decodeFunctionData({ abi: OperationExecutorAbi, data: estimateRequest.data as Hex });
-      expect(estimated.args[3]).toBe(PAYOUT);
+      expect(estimated.args[3]).toBe(payoutFloor(PAYOUT));
     });
   });
 
@@ -415,7 +458,7 @@ describe('L1OperationSubmitter', () => {
       await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, confirmed: 1, deferred: 0 });
       const estimateRequest = estimateGas.mock.calls[0][0] as { data: Hex };
       const estimated = decodeFunctionData({ abi: OperationExecutorAbi, data: estimateRequest.data as Hex });
-      expect(estimated.args[3]).toBe(payout);
+      expect(estimated.args[3]).toBe(payoutFloor(payout));
       const sent = sendTransaction.mock.calls[0];
       expect(sent[0]).toMatchObject({ maxFeePerGas: 7n, maxPriorityFeePerGas: 1n });
       // The sent gas to cover is an amount of gas, which the executor prices at the gas price the tx pays, not at the
@@ -459,7 +502,7 @@ describe('L1OperationSubmitter', () => {
         abi: OperationExecutorAbi,
         data: (estimateGas.mock.calls[0][0] as { data: Hex }).data,
       });
-      expect(estimated.args[3]).toBe(PAYOUT);
+      expect(estimated.args[3]).toBe(payoutFloor(PAYOUT));
       const request = sendTransaction.mock.calls[0][0];
       expect(request.to).toBe(EXECUTOR.toString());
       const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex });

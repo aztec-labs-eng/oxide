@@ -33,6 +33,12 @@ import type { WithdrawalCompletion } from './withdrawal_completion.js';
 /** The revert backoff doubles from `retryBackoffMs` on each revert, up to this value. */
 const MAX_REVERT_BACKOFF_MS = 15 * 60_000;
 
+/**
+ * The percent of the quoted payout that the gas estimate and the gas simulation require. A subsidy pays for the gas
+ * that it measures in each call, so a later call can pay slightly less than the quote.
+ */
+const PAYOUT_FLOOR_PERCENT = 95n;
+
 export interface L1OperationSubmitterDeps {
   /** OperationExecutor deployment the relayer executes through. */
   executor: EthAddress;
@@ -228,7 +234,7 @@ export class L1OperationSubmitter {
 
   /**
    * Returns the gas limit, the sent `minPayout` and gas cost arguments, and the gas cost that decides whether to send.
-   * Both calls require the quoted `payout`, so an inner failure cannot produce a cheaper run.
+   * Both calls require `PAYOUT_FLOOR_PERCENT` of the quoted `payout`, so an inner failure cannot produce a cheaper run.
    *
    * - A `gas-to-cover` executor prices `gasToCover`, the gas used after refunds, at the gas price the tx pays, so the
    *   sent `minPayout` is 0. The relayer decides at the price the tx pays if the base fee holds: the base fee of the
@@ -243,11 +249,12 @@ export class L1OperationSubmitter {
     quoteBlock: L1OperationQuoteBlock,
   ): Promise<{ gasLimit: bigint; minPayout: bigint; gasCostArgs: ExecuteGasCostArgs; quotedGasCost: bigint }> {
     const { executorVersion } = this.deps;
+    const payoutFloor = (payout * PAYOUT_FLOOR_PERCENT) / 100n;
     const estimatedGas = await this.deps.client.estimateGas({
       blockNumber: quoteBlock.number,
       account: quote.sender,
       to: quote.executor,
-      data: encodeOperationExecute(executorVersion, quote.operation, payout),
+      data: encodeOperationExecute(executorVersion, quote.operation, payoutFloor),
       maxFeePerGas: quote.feeValues.maxFeePerGas,
       maxPriorityFeePerGas: quote.feeValues.maxPriorityFeePerGas,
       stateOverride: [{ address: quote.sender, balance: SIMULATED_SENDER_BALANCE }],
@@ -256,7 +263,7 @@ export class L1OperationSubmitter {
     if (this.deps.allowUnprofitable) {
       return { gasLimit, minPayout: 0n, gasCostArgs: NO_EXECUTE_GAS_COST, quotedGasCost: 0n };
     }
-    const gasSimulation = await simulateL1Operation(this.deps.client, { ...quote, minPayout: payout });
+    const gasSimulation = await simulateL1Operation(this.deps.client, { ...quote, minPayout: payoutFloor });
     if (gasSimulation.status === 'failure') {
       throw new Error(`gas simulation failed: ${errMessage(gasSimulation.error)}`);
     }
