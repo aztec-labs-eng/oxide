@@ -68,6 +68,7 @@ const contracts = [
   'MintableToken',
   'MockOperation',
   'MockCatchingOperation',
+  'MockOncePerBlockOperation',
   'MockSwapRouter',
   'MockUniversalRouter',
   'MockCurve3Pool',
