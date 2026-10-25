@@ -551,11 +551,15 @@ export class SourceRunner {
         calldatas.push(
           await buildRefundFrozenDepositCalldata(ctx, {
             executorCall,
-            amount: deposit.amount,
-            sharedSecretSalt: deposit.sharedSecretSalt,
             ...recipient,
-            messageKey: deposit.messageKey,
-            messageLeafIndex: deposit.messageLeafIndex,
+            deposits: [
+              {
+                amount: deposit.amount,
+                sharedSecretSalt: deposit.sharedSecretSalt,
+                messageKey: deposit.messageKey,
+                messageLeafIndex: deposit.messageLeafIndex,
+              },
+            ],
             migrationSignature: await signMigrationOf(recipient.l2Recipient, executorCall),
           }),
         );

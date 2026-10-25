@@ -398,9 +398,22 @@ abstract contract OxidePortalBase is Test {
     view
     returns (bytes32)
   {
+    return _frozenDepositRefundFinalDigest(p, _oneNullifier(_siloedNullifier));
+  }
+
+  function _frozenDepositRefundFinalDigest(WithdrawParams memory p, bytes32[] memory _nullifiers)
+    internal
+    view
+    returns (bytes32)
+  {
     bytes32[] memory publicInputs =
-      _frozenDepositRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, _siloedNullifier);
+      _frozenDepositRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, _nullifiers);
     return _teeFrozenDepositRefundFinalDigest(publicInputs);
+  }
+
+  function _oneNullifier(bytes32 _nullifier) internal pure returns (bytes32[] memory nullifiers) {
+    nullifiers = new bytes32[](1);
+    nullifiers[0] = _nullifier;
   }
 
   function _teeFrozenDepositRefundFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes32) {
@@ -513,13 +526,22 @@ abstract contract OxidePortalBase is Test {
     bytes memory _proof,
     bytes memory _signature
   ) internal {
+    _refundFrozenDeposit(p, _oneNullifier(_siloedNullifier), _proof, _signature);
+  }
+
+  function _refundFrozenDeposit(
+    WithdrawParams memory p,
+    bytes32[] memory _nullifiers,
+    bytes memory _proof,
+    bytes memory _signature
+  ) internal {
     portal.refundFrozenDeposit(
       IOxidePortal.RefundFrozenDepositArgs({
         executor: p.executor,
         userPayload: _userPayload(p),
         relayerPayload: _relayerPayload(p.tipRecipient),
         amount: p.amount,
-        siloedNullifier: _siloedNullifier,
+        nullifiers: _nullifiers,
         proof: _proof,
         teeSignature: _signature
       })
@@ -578,6 +600,15 @@ abstract contract OxidePortalBase is Test {
     uint256 _amount,
     bytes32 _siloedNullifier
   ) internal view returns (bytes32[] memory) {
+    return _frozenDepositRefundPublicInputs(_executor, _userPayloadHash, _amount, _oneNullifier(_siloedNullifier));
+  }
+
+  function _frozenDepositRefundPublicInputs(
+    address _executor,
+    bytes32 _userPayloadHash,
+    uint256 _amount,
+    bytes32[] memory _nullifiers
+  ) internal view returns (bytes32[] memory) {
     bytes32[] memory publicInputs = new bytes32[](OxideConstants.FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
@@ -586,7 +617,11 @@ abstract contract OxidePortalBase is Test {
     publicInputs[4] = bytes32(_amount);
     publicInputs[5] = bytes32(uint256(uint160(_executor)));
     publicInputs[6] = _userPayloadHash;
-    publicInputs[7] = _siloedNullifier;
+
+    for (uint256 i = 0; i < _nullifiers.length; i++) {
+      publicInputs[i + 7] = _nullifiers[i];
+    }
+
     return publicInputs;
   }
 

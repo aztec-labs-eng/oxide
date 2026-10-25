@@ -12,7 +12,8 @@ library OxideConstants {
   uint128 internal constant MAX_PRIORITY_FEE_WEI = 100000000;
   uint32 internal constant MAX_FROZEN_NOTES_PER_REFUND = 20;
   uint32 internal constant FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT = 28;
-  uint32 internal constant FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT = 8;
+  uint32 internal constant MAX_FROZEN_DEPOSITS_PER_REFUND = 5;
+  uint32 internal constant FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT = 12;
   uint32 internal constant UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT = 10;
   uint128 internal constant K1_N_HI = 0xfffffffffffffffffffffffffffffffe;
   uint128 internal constant K1_N_LO = 0xbaaedce6af48a03bbfd25e8cd0364141;

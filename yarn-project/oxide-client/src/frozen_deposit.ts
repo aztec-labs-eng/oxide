@@ -1,6 +1,6 @@
-// Frozen-message refund client helpers: for an L1->L2 deposit that was never spent on L2
+// Frozen-message refund client helpers: for L1->L2 deposits that were never spent on L2
 // before the portal froze, build the TEE-signed finalisation + real Noir proof and submit
-// `OxidePortal.refundFrozenDeposit` to refund the locked ERC20 on L1.
+// `OxidePortal.refundFrozenDeposit` to refund the locked ERC20 on L1, up to MAX_FROZEN_DEPOSITS_PER_REFUND at a time.
 //
 // `l1Ops.refundFrozenDeposit` uses `buildFrozenDepositRefundProof` internally; the build is
 // also exported standalone so callers that need to inspect / replay the artifacts across portal
@@ -16,16 +16,33 @@ import { MembershipWitness } from '@aztec-labs/foundation/trees';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import type { MigrationSignature, RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
-import type { FrozenDepositRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
+import type { FrozenDeposit, FrozenDepositRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
+import { MAX_FROZEN_DEPOSITS_PER_REFUND, RefundInputDeposit } from '@oxide/refund-proof/frozen_deposit_refund/types.js';
 import { generateFrozenDepositRefundProof } from '@oxide/refund-proof/index.js';
 
 import type { ArchiveRef } from './archive_ref.js';
 import type { ChainDataSource } from './chain_data_source.js';
 import { computeDepositRefundNullifier, getFrozenDepositMessageSiblingPath } from './deposit_refund_eligibility.js';
+import { PermanentError } from './errors.js';
 import { assertRefundOwner } from './sign_migration.js';
 
 const logger = createLogger('oxide-client:frozen_deposit');
 
+/** One frozen deposit to refund. */
+export interface FrozenDepositToRefund {
+  amount: bigint;
+  sharedSecretSalt: Fr;
+  messageKey: Fr;
+  messageLeafIndex: bigint;
+}
+
+/**
+ * Builds one refund of `deposits`, all to `l2Recipient`. The refund amount is the sum of the deposit amounts.
+ *
+ * One refund links its deposits on L1: it pays them in one transaction to one executor payload, and an observer can
+ * match the public sum to the deposits. Refund deposits that came from different L1 addresses one at a time to keep
+ * them apart.
+ */
 export async function buildFrozenDepositRefundProof(
   portal: OxidePortalContract,
   args: {
@@ -33,53 +50,82 @@ export async function buildFrozenDepositRefundProof(
     signer: TeeSigner;
     archive: ArchiveRef;
     executor: EthAddress;
-    amount: bigint;
     userPayloadHash: Fr;
-    sharedSecretSalt: Fr;
     l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
-    messageKey: Fr;
-    messageLeafIndex: bigint;
+    deposits: FrozenDepositToRefund[];
     migrationSignature: MigrationSignature;
   },
 ): Promise<{ proof: Buffer; finalization: FrozenDepositRefundFinalizationOutput; publicInputs: Fr[] }> {
+  if (args.deposits.length === 0) {
+    throw new PermanentError('A frozen deposit refund needs at least one deposit');
+  }
+  if (args.deposits.length > MAX_FROZEN_DEPOSITS_PER_REFUND) {
+    throw new PermanentError(
+      `Cannot refund more than ${MAX_FROZEN_DEPOSITS_PER_REFUND} deposits in a single proof, got ${args.deposits.length}`,
+    );
+  }
   const l2Recipient: AztecAddress = args.l2Recipient.address;
   await assertRefundOwner(args.l2Recipient);
 
   const frozenTip = args.archive.checkpointEndBlockHeader;
   const frozenTipHash = await frozenTip.hash();
+  const amount = args.deposits.reduce((sum, deposit) => sum + deposit.amount, 0n);
 
   logger.info(
-    `Building frozen-deposit-refund witness for deposit messageKey=${args.messageKey}, leafIndex=${args.messageLeafIndex}, amount=${args.amount} against archive ${args.archive.root}`,
+    `Building frozen-deposit-refund witness for ${args.deposits.length} deposits (leafIndexes=${args.deposits
+      .map(deposit => deposit.messageLeafIndex)
+      .join(',')}, amount=${amount}) against archive ${args.archive.root}`,
   );
 
-  // 1. L1->L2 message membership witness at the frozen tip.
-  const deposit = {
-    messageKey: args.messageKey,
-    messageLeafIndex: args.messageLeafIndex,
-    sharedSecretSalt: args.sharedSecretSalt,
-    amount: args.amount,
-    recipient: args.l2Recipient,
-    recipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
-  };
   const portalDomain = await portal.getPortalDomain();
-  const { siloedNullifier } = await computeDepositRefundNullifier(portalDomain, deposit);
-  const msgSiblingPath = await getFrozenDepositMessageSiblingPath(args.chain, frozenTip, deposit);
-  const msgSiblingPathTuple = msgSiblingPath.toTuple() as Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>;
-  const messageMembershipWitness = new MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>(
-    L1_TO_L2_MSG_TREE_HEIGHT,
-    args.messageLeafIndex,
-    msgSiblingPathTuple,
-  );
+  const teeDeposits: FrozenDeposit[] = [];
+  const proofDeposits: RefundInputDeposit[] = [];
+  for (const toRefund of args.deposits) {
+    // 1. L1->L2 message membership witness at the frozen tip.
+    const deposit = {
+      messageKey: toRefund.messageKey,
+      messageLeafIndex: toRefund.messageLeafIndex,
+      sharedSecretSalt: toRefund.sharedSecretSalt,
+      amount: toRefund.amount,
+      recipient: args.l2Recipient,
+      recipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
+    };
+    const { siloedNullifier } = await computeDepositRefundNullifier(portalDomain, deposit);
+    const msgSiblingPath = await getFrozenDepositMessageSiblingPath(args.chain, frozenTip, deposit);
+    const msgSiblingPathTuple = msgSiblingPath.toTuple() as Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>;
+    const messageMembershipWitness = new MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>(
+      L1_TO_L2_MSG_TREE_HEIGHT,
+      toRefund.messageLeafIndex,
+      msgSiblingPathTuple,
+    );
 
-  // 2. The siloed deposit nullifier must not be in the nullifier tree at the frozen tip.
-  const lowNullifierMembershipWitness = await args.chain.getLowNullifierMembershipWitness(
-    frozenTipHash,
-    siloedNullifier,
-  );
-  if (!lowNullifierMembershipWitness) {
-    throw new Error(
-      `Could not compute low-nullifier witness for deposit-message nullifier ${siloedNullifier} - the deposit may have already been spent on L2.`,
+    // 2. The siloed deposit nullifier must not be in the nullifier tree at the frozen tip.
+    const lowNullifierMembershipWitness = await args.chain.getLowNullifierMembershipWitness(
+      frozenTipHash,
+      siloedNullifier,
+    );
+    if (!lowNullifierMembershipWitness) {
+      throw new Error(
+        `Could not compute low-nullifier witness for deposit-message nullifier ${siloedNullifier} - the deposit may have already been spent on L2.`,
+      );
+    }
+
+    teeDeposits.push({
+      amount: toRefund.amount,
+      sharedSecretSalt: toRefund.sharedSecretSalt,
+      messageMembershipWitness,
+      lowNullifierMembershipWitness,
+    });
+    proofDeposits.push(
+      new RefundInputDeposit(
+        toRefund.amount,
+        toRefund.sharedSecretSalt,
+        new Fr(toRefund.messageLeafIndex),
+        msgSiblingPathTuple,
+        lowNullifierMembershipWitness.leafPreimage,
+        lowNullifierMembershipWitness.withoutPreimage(),
+      ),
     );
   }
 
@@ -97,22 +143,25 @@ export async function buildFrozenDepositRefundProof(
   //    another portal does not verify.
   const finalization = await args.signer.signFrozenDepositRefundFinalization({
     frozenArchiveRoot: args.archive.root,
-    amount: args.amount,
     userPayloadHash: args.userPayloadHash,
     executor: args.executor,
-    sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient,
     l2RecipientPublicKeys: args.l2Recipient.publicKeys,
     l2RecipientInstance: args.l2Recipient.instance,
     l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
     frozenTip,
     frozenTipMembershipWitness,
-    messageMembershipWitness,
-    lowNullifierMembershipWitness,
+    deposits: teeDeposits,
     migrationSignature: args.migrationSignature,
   });
 
-  // 5. Noir proof over the same witness set.
+  // 5. Noir proof over the same witness set, with the deposits padded to the circuit's slot count.
+  const padded = [
+    ...proofDeposits,
+    ...Array.from({ length: MAX_FROZEN_DEPOSITS_PER_REFUND - proofDeposits.length }, () =>
+      RefundInputDeposit.padding(),
+    ),
+  ] as Tuple<RefundInputDeposit, typeof MAX_FROZEN_DEPOSITS_PER_REFUND>;
   logger.info(`Generating real frozen-deposit-refund Noir proof`);
   const { proof, publicInputs } = await generateFrozenDepositRefundProof(
     {
@@ -120,21 +169,17 @@ export async function buildFrozenDepositRefundProof(
       rollupVersion: portalDomain.rollupVersion,
       l2Token: portalDomain.l2Token,
       archiveRoot: args.archive.root,
-      amount: args.amount,
+      amount,
       userPayloadHash: args.userPayloadHash,
       executor: args.executor,
       frozenTip,
       frozenTipSiblingPath: frozenTipMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
       l1Portal: portalDomain.l1Portal,
-      sharedSecretSalt: args.sharedSecretSalt,
       l2Recipient,
       l2RecipientPublicKeys: args.l2Recipient.publicKeys,
       l2RecipientInstance: args.l2Recipient.instance,
       l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
-      messageLeafIndex: new Fr(args.messageLeafIndex),
-      messageMembershipSiblingPath: msgSiblingPathTuple,
-      lowNullifierPreimage: lowNullifierMembershipWitness.leafPreimage,
-      lowNullifierMembershipWitness: lowNullifierMembershipWitness.withoutPreimage(),
+      deposits: padded,
       migrationSignature: args.migrationSignature,
     },
     { logger },

@@ -22,6 +22,7 @@ import { describe, expect, it } from '@jest/globals';
 
 import {
   MAX_ACCOUNT_PASSKEYS,
+  MAX_FROZEN_DEPOSITS_PER_REFUND,
   MAX_FROZEN_NOTES_PER_REFUND,
   TEE_SIG_DOMAIN_NOTE,
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
@@ -86,6 +87,13 @@ describe('attacker-controlled array caps', () => {
     }
   });
 
+  it('caps FrozenDepositRefundFinalization deposits at MAX_FROZEN_DEPOSITS_PER_REFUND', async () => {
+    const over = new Array(MAX_FROZEN_DEPOSITS_PER_REFUND + 1).fill(null);
+    await expect(FrozenDepositRefundFinalizationInputSchema.parseAsync({ deposits: over })).rejects.toThrow(
+      `deposits has ${MAX_FROZEN_DEPOSITS_PER_REFUND + 1} entries, exceeds max ${MAX_FROZEN_DEPOSITS_PER_REFUND}`,
+    );
+  });
+
   it('caps FrozenNotesRefundFinalization arrays at MAX_FROZEN_NOTES_PER_REFUND', async () => {
     const over = new Array(MAX_FROZEN_NOTES_PER_REFUND + 1).fill(null);
     await expect(FrozenNotesRefundFinalizationInputSchema.parseAsync({ notes: over })).rejects.toThrow(
@@ -142,7 +150,7 @@ describe('attacker-controlled array caps', () => {
 
     await expect(
       FrozenDepositRefundFinalizationInputSchema.parseAsync({
-        lowNullifierMembershipWitness: { siblingPath: bytes(NULLIFIER_PATH_BYTES + 1) },
+        deposits: [{ lowNullifierMembershipWitness: { siblingPath: bytes(NULLIFIER_PATH_BYTES + 1) } }],
       }),
     ).rejects.toThrow(`nullifierMembershipWitness.siblingPath has ${NULLIFIER_PATH_BYTES + 1} bytes`);
   });
@@ -163,14 +171,14 @@ describe('attacker-controlled witness buffers', () => {
     // 153 bytes on the wire; upstream would allocate 2**32 - 1 entries from these four.
     await expect(
       FrozenDepositRefundFinalizationInputSchema.parseAsync({
-        lowNullifierMembershipWitness: { siblingPath: b64(vector(0xffffffff, 0)) },
+        deposits: [{ lowNullifierMembershipWitness: { siblingPath: b64(vector(0xffffffff, 0)) } }],
       }),
     ).rejects.toThrow(`nullifierMembershipWitness.siblingPath must be exactly ${NULLIFIER_PATH_BYTES} bytes`);
 
     // Right length, lying count.
     await expect(
       FrozenDepositRefundFinalizationInputSchema.parseAsync({
-        lowNullifierMembershipWitness: { siblingPath: b64(vector(0xffffffff, NULLIFIER_TREE_HEIGHT)) },
+        deposits: [{ lowNullifierMembershipWitness: { siblingPath: b64(vector(0xffffffff, NULLIFIER_TREE_HEIGHT)) } }],
       }),
     ).rejects.toThrow(`nullifierMembershipWitness.siblingPath must declare exactly ${NULLIFIER_TREE_HEIGHT} entries`);
   });
@@ -178,7 +186,9 @@ describe('attacker-controlled witness buffers', () => {
   it('rejects an undersized sibling path with a schema error', async () => {
     for (const siblingPath of ['', b64(Buffer.alloc(2))]) {
       await expect(
-        FrozenDepositRefundFinalizationInputSchema.parseAsync({ lowNullifierMembershipWitness: { siblingPath } }),
+        FrozenDepositRefundFinalizationInputSchema.parseAsync({
+          deposits: [{ lowNullifierMembershipWitness: { siblingPath } }],
+        }),
       ).rejects.toThrow(`nullifierMembershipWitness.siblingPath must be exactly ${NULLIFIER_PATH_BYTES} bytes`);
     }
     await expect(

@@ -488,14 +488,43 @@ export class Portal {
     messageKey: Fr;
     messageLeafIndex: bigint;
   }): Promise<void> {
+    await this.refundFrozenDeposits({
+      ...args,
+      deposits: [
+        {
+          amount: args.amount,
+          sharedSecretSalt: args.sharedSecretSalt,
+          messageKey: args.messageKey,
+          messageLeafIndex: args.messageLeafIndex,
+        },
+      ],
+    });
+  }
+
+  /**
+   * Frozen-deposit refund of several deposits to one `l2Recipient` in one proof and one L1 transaction. The refund
+   * pays the sum of the deposit amounts to `l1Recipient`.
+   */
+  async refundFrozenDeposits(args: {
+    l1Recipient: EthAddress;
+    processorTip?: bigint;
+    tipRecipient?: EthAddress;
+    l2Recipient: AztecAddress;
+    deposits: Pick<DepositHandle, 'amount' | 'sharedSecretSalt' | 'messageKey' | 'messageLeafIndex'>[];
+  }): Promise<void> {
     const recipient = await this.rollupSetup.refundRecipient(args.l2Recipient);
     const executorCall = this.plainExecutorCall(args);
     await l1Ops.refundFrozenDeposit(
       this.l1Context(),
       {
-        ...args,
         ...recipient,
         executorCall,
+        deposits: args.deposits.map(({ amount, sharedSecretSalt, messageKey, messageLeafIndex }) => ({
+          amount,
+          sharedSecretSalt,
+          messageKey,
+          messageLeafIndex,
+        })),
         migrationSignature: await signMigrationOf(recipient.l2Recipient, executorCall),
       },
       { waitForReceipt: true },

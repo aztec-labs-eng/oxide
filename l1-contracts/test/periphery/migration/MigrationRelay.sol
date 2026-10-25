@@ -252,7 +252,8 @@ abstract contract MigrationRelay is OxidePortalBase {
   ) internal view returns (bytes memory) {
     bytes memory payload = _migrationPayload(_commitment, _tip);
     WithdrawParams memory p = _migrationParams(payload, _amount);
-    bytes32 siloedNullifier = _depositNullifier(_seed);
+    bytes32[] memory nullifiers = new bytes32[](1);
+    nullifiers[0] = _depositNullifier(_seed);
     (bytes memory proof,) = _fixtureProof("frozen_deposit_refund");
     return abi.encodeCall(
       IOxidePortal.refundFrozenDeposit,
@@ -261,9 +262,9 @@ abstract contract MigrationRelay is OxidePortalBase {
           userPayload: payload,
           relayerPayload: _relayerPayload(_tipRecipient),
           amount: p.amount,
-          siloedNullifier: siloedNullifier,
+          nullifiers: nullifiers,
           proof: proof,
-          teeSignature: _signTee(teePk, _frozenDepositRefundFinalDigest(p, siloedNullifier))
+          teeSignature: _signTee(teePk, _frozenDepositRefundFinalDigest(p, nullifiers))
         }))
     );
   }

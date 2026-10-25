@@ -33,7 +33,12 @@ export {
   type FrozenNotesRefundProofOptions,
 } from './frozen_notes_refund/types.js';
 export { FrozenDepositRefundCircuit } from './frozen_deposit_refund/artifact.js';
-export type { FrozenDepositRefundProofInput, FrozenDepositRefundProofOptions } from './frozen_deposit_refund/types.js';
+export {
+  MAX_FROZEN_DEPOSITS_PER_REFUND,
+  RefundInputDeposit,
+  type FrozenDepositRefundProofInput,
+  type FrozenDepositRefundProofOptions,
+} from './frozen_deposit_refund/types.js';
 export { UnprocessedDepositRefundCircuit } from './unprocessed_deposit_refund/artifact.js';
 export type {
   UnprocessedDepositRefundProofInput,

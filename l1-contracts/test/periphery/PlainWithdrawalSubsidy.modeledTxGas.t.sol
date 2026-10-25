@@ -237,7 +237,7 @@ contract PlainWithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
           userPayload: _userPayload(p),
           relayerPayload: _relayerPayload(RELAYER),
           amount: p.amount,
-          siloedNullifier: siloedNullifier,
+          nullifiers: _oneNullifier(siloedNullifier),
           proof: proof,
           teeSignature: _signTee(teePk, _frozenDepositRefundFinalDigest(p, siloedNullifier))
         }))

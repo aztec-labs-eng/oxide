@@ -207,11 +207,15 @@ describe.each([
         recipient: frozenDepositRecipient,
         calldata: await buildRefundFrozenDepositCalldata(l1Context, {
           executorCall: frozenDepositCall,
-          amount: REFUND_AMOUNT,
-          sharedSecretSalt: frozenDepositSecret,
           ...carolRefundRecipient,
-          messageKey: frozenDeposit.event!.messageKey,
-          messageLeafIndex: frozenDeposit.event!.leafIndex,
+          deposits: [
+            {
+              amount: REFUND_AMOUNT,
+              sharedSecretSalt: frozenDepositSecret,
+              messageKey: frozenDeposit.event!.messageKey,
+              messageLeafIndex: frozenDeposit.event!.leafIndex,
+            },
+          ],
           migrationSignature: await signMigrationOf(carolRefundRecipient.l2Recipient, frozenDepositCall),
         }),
       },
@@ -332,7 +336,9 @@ describe.each([
       if (refund.functionName !== 'refundFrozenDeposit' && refund.functionName !== 'refundUnprocessedDeposit') {
         throw new Error(`${refund.functionName} is not a deposit refund`);
       }
-      expect(refund.args[0].siloedNullifier).toBe(eligibilityAfterFreeze.get(kind)!.nullifier.toString());
+      const nullifier =
+        refund.functionName === 'refundFrozenDeposit' ? refund.args[0].nullifiers[0] : refund.args[0].siloedNullifier;
+      expect(nullifier).toBe(eligibilityAfterFreeze.get(kind)!.nullifier.toString());
     }
   });
 

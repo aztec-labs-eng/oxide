@@ -8,7 +8,7 @@ import type { MigrationSignature, RefundOwner } from '@oxide/oxide-lib/migration
 import { type Hex, encodeFunctionData } from 'viem';
 
 import { resolveArchive } from '../archive_ref.js';
-import { buildFrozenDepositRefundProof } from '../frozen_deposit.js';
+import { type FrozenDepositToRefund, buildFrozenDepositRefundProof } from '../frozen_deposit.js';
 import { buildFrozenNotesRefundProof } from '../frozen_notes.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '../token_operations_collector.js';
 import type { L1SubmitContext } from '../types.js';
@@ -53,12 +53,9 @@ export async function buildRefundFrozenDepositCalldata(
   ctx: L1SubmitContext,
   args: {
     executorCall: ExecutorCall;
-    amount: bigint;
-    sharedSecretSalt: Fr;
     l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
-    messageKey: Fr;
-    messageLeafIndex: bigint;
+    deposits: FrozenDepositToRefund[];
     migrationSignature: MigrationSignature;
   },
 ): Promise<Hex> {
@@ -70,19 +67,16 @@ export async function buildRefundFrozenDepositCalldata(
     archive,
     executor: args.executorCall.executor,
     userPayloadHash: getUserPayloadHash(args.executorCall.userPayload),
-    amount: args.amount,
-    sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient: args.l2Recipient,
     l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
-    messageKey: args.messageKey,
-    messageLeafIndex: args.messageLeafIndex,
+    deposits: args.deposits,
     migrationSignature: args.migrationSignature,
   });
 
   const callArgs = {
     ...encodeExecutorCall(args.executorCall),
-    amount: args.amount,
-    siloedNullifier: finalization.siloedNullifier.toString() as Hex,
+    amount: finalization.amount,
+    nullifiers: finalization.nullifiers.map(n => n.toString() as Hex),
     proof: `0x${proof.toString('hex')}` as Hex,
     teeSignature: finalization.signature.toString() as Hex,
   };

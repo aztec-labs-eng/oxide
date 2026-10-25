@@ -12,8 +12,20 @@ use aztec::protocol::{
     scalar::Scalar,
 };
 use oxide_lib::account_address::AccountInstancePreimage;
+use oxide_lib::constants::MAX_FROZEN_DEPOSITS_PER_REFUND;
 use oxide_token_lib::deposit_message_hashing::{compute_deposit_message_hash, compute_deposit_message_nullifier};
 use refund_lib::{assert_is_frozen_tip, assert_valid_migration_signature, MigrationSignature};
+
+/// One deposit of the refund. A deposit with a zero `amount` is padding: the circuit does not check it, and its
+/// nullifier output is 0.
+pub struct InputDeposit {
+    pub amount: u128,
+    pub shared_secret_salt: Field,
+    pub message_leaf_index: Field,
+    pub message_membership_sibling_path: [Field; L1_TO_L2_MSG_TREE_HEIGHT],
+    pub low_nullifier_preimage: NullifierLeafPreimage,
+    pub low_nullifier_membership_witness: MembershipWitness<NULLIFIER_TREE_HEIGHT>,
+}
 
 fn main(
     // ===== Public inputs =====
@@ -21,6 +33,7 @@ fn main(
     rollup_version: pub Field,
     l1_portal: pub EthAddress,
     frozen_archive_root: pub Field,
+    // The sum of the amounts of all deposits.
     amount: pub u128,
     // Executor the L1 portal hands `amount` to and calls. Public so that an attacker cannot replay the proof
     // against a different executor.
@@ -33,76 +46,96 @@ fn main(
     // Tip of the chain at the time of `frozen_archive`. Can be private as below we constrain it's the tip.
     frozen_tip: BlockHeader,
     frozen_tip_sibling_path: [Field; ARCHIVE_HEIGHT],
-    shared_secret_salt: Field,
+    // The recipient of every deposit.
     l2_recipient: AztecAddress,
     l2_recipient_public_keys: PublicKeys,
     l2_recipient_instance: AccountInstancePreimage,
     l2_recipient_nhk_m: Scalar,
-    message_leaf_index: Field,
-    message_membership_sibling_path: [Field; L1_TO_L2_MSG_TREE_HEIGHT],
-    low_nullifier_preimage: NullifierLeafPreimage,
-    low_nullifier_membership_witness: MembershipWitness<NULLIFIER_TREE_HEIGHT>,
+    deposits: [InputDeposit; MAX_FROZEN_DEPOSITS_PER_REFUND],
     migration_signature: MigrationSignature,
-) -> pub Field {
+) -> pub [Field; MAX_FROZEN_DEPOSITS_PER_REFUND] {
     assert(executor != EthAddress::zero(), "executor must be non-zero");
 
-    // 1. CONSTRAINING MESSAGE WAS PROCESSED AND NOT YET SPENT
-
-    // 1.1 Constrain `frozen_tip` to be the rightmost leaf of the frozen archive.
+    // 1. CONSTRAINING THE FROZEN TIP
+    //
+    // It is the rightmost leaf of the frozen archive.
     assert_is_frozen_tip(frozen_tip, frozen_tip_sibling_path, frozen_archive_root);
 
     let l1_to_l2_root = frozen_tip.state.l1_to_l2_message_tree.root;
     let nullifier_tree_root = frozen_tip.state.partial.nullifier_tree.root;
 
-    // 1.2 Recompute the L1->L2 deposit message exactly as `OxidePortal.sol::deposit` did and prove it's in
-    //     the inbox tree of the frozen archive tip at `message_leaf_index`.
-    let message_hash = compute_deposit_message_hash(
-        l1_portal,
-        chain_id,
-        l2_token,
-        rollup_version,
-        shared_secret_salt,
-        l2_recipient,
-        amount,
-        message_leaf_index,
-    );
-    assert(
-        check_membership(
-            message_hash,
-            MembershipWitness { leaf_index: message_leaf_index, sibling_path: message_membership_sibling_path },
-            l1_to_l2_root,
-        ),
-        "deposit message not in l1_to_l2_message_tree at archive",
-    );
-
-    // 1.3 Prove the deposit has never been spent by proving the corresponding nullifier does not exist in the
-    //     nullifier tree of the frozen archive tip.
-
-    // Constrain that the provided nhk_m belongs to the recipient
+    // 2. BINDING THE NULLIFIER HIDING KEY TO THE RECIPIENT.
+    //
+    // Constrain that the provided nhk_m belongs to the recipient, then silo it to the token once for every deposit.
     assert_eq(
         hash_public_key(derive_public_key(l2_recipient_nhk_m)),
         l2_recipient_public_keys.npk_m_hash,
         "provided nhk_m does not match l2_recipient's npk_m_hash",
     );
-
-    // Now we derive the nhk_app that goes into the nullifier preimage
     let nhk_app = compute_app_siloed_secret_key(l2_recipient_nhk_m, l2_token, DOM_SEP__NHK_M as Field);
-    let inner_nullifier = compute_deposit_message_nullifier(message_hash, nhk_app);
-    let siloed_nullifier = compute_siloed_nullifier(l2_token, inner_nullifier);
 
-    // Empty preimages pad nullifier batches and would trivially satisfy the low-leaf check, so the prover must supply
-    // a real low-leaf for this unspent deposit.
-    assert(!low_nullifier_preimage.is_empty(), "low nullifier preimage is empty");
-    let (nullifier_not_in_tree, _, _) = check_non_membership_with_hasher(
-        siloed_nullifier,
-        low_nullifier_preimage,
-        low_nullifier_membership_witness,
-        nullifier_tree_root,
-        nullifier_merkle_hash,
-    );
-    assert(nullifier_not_in_tree, "deposit has already been spent (nullifier exists in nullifier tree)");
+    // 3. CONSTRAINING EACH DEPOSIT WAS PROCESSED AND NOT YET SPENT
 
-    // 2. VERIFYING THE L2_RECIPIENT'S MIGRATION SIGNATURE
+    let mut siloed_nullifiers = [0; MAX_FROZEN_DEPOSITS_PER_REFUND];
+    let mut sum: u128 = 0;
+
+    for i in 0..MAX_FROZEN_DEPOSITS_PER_REFUND {
+        let d = deposits[i];
+
+        // 3.1 Recompute the L1->L2 deposit message exactly as `OxidePortal.sol::deposit` did and prove it's in the
+        //     inbox tree of the frozen archive tip at `message_leaf_index`.
+        let message_hash = compute_deposit_message_hash(
+            l1_portal,
+            chain_id,
+            l2_token,
+            rollup_version,
+            d.shared_secret_salt,
+            l2_recipient,
+            d.amount,
+            d.message_leaf_index,
+        );
+        let message_in_tree = check_membership(
+            message_hash,
+            MembershipWitness { leaf_index: d.message_leaf_index, sibling_path: d.message_membership_sibling_path },
+            l1_to_l2_root,
+        );
+
+        // 3.2 Prove the deposit has never been spent by proving the corresponding nullifier does not exist in the
+        //     nullifier tree of the frozen archive tip.
+        let inner_nullifier = compute_deposit_message_nullifier(message_hash, nhk_app);
+        let siloed_nullifier = compute_siloed_nullifier(l2_token, inner_nullifier);
+        let (nullifier_not_in_tree, _, _) = check_non_membership_with_hasher(
+            siloed_nullifier,
+            d.low_nullifier_preimage,
+            d.low_nullifier_membership_witness,
+            nullifier_tree_root,
+            nullifier_merkle_hash,
+        );
+
+        // Run the checks only for real non-padding deposits.
+        let is_not_padding_deposit = d.amount != 0;
+        if is_not_padding_deposit {
+            assert(message_in_tree, "deposit message not in l1_to_l2_message_tree at archive");
+            // Empty preimages pad nullifier batches and would trivially satisfy the low-leaf check, so the prover must
+            // supply a real low-leaf for each unspent deposit.
+            assert(!d.low_nullifier_preimage.is_empty(), "low nullifier preimage is empty");
+            assert(nullifier_not_in_tree, "deposit has already been spent (nullifier exists in nullifier tree)");
+        }
+
+        // Active deposits contribute their nullifier; padding emits 0 (matching the L1 padding layout).
+        siloed_nullifiers[i] = if is_not_padding_deposit {
+            siloed_nullifier
+        } else {
+            0
+        };
+
+        // Adds `d.amount` unconditionally because padding deposits have amount 0 by definition.
+        sum += d.amount;
+    }
+
+    assert_eq(sum, amount, "amount does not match sum of deposits");
+
+    // 4. VERIFYING THE L2_RECIPIENT'S MIGRATION SIGNATURE
 
     assert_valid_migration_signature(
         l2_recipient,
@@ -113,13 +146,13 @@ fn main(
         migration_signature,
     );
 
-    // 3. RETURN THE SILOED DEPOSIT NULLIFIER
+    // 5. RETURN THE SILOED DEPOSIT NULLIFIERS
 
-    siloed_nullifier
+    siloed_nullifiers
 }
 
 mod tests {
-    use super::main;
+    use super::{InputDeposit, main};
     use aztec::protocol::{
         abis::{nullifier_leaf_preimage::NullifierLeafPreimage, state_reference::StateReference},
         address::{AztecAddress, EthAddress},
@@ -129,6 +162,7 @@ mod tests {
         public_keys::{hash_public_key, IvpkM, PublicKeys},
         traits::{Empty, FromField, Hash},
     };
+    use oxide_lib::constants::MAX_FROZEN_DEPOSITS_PER_REFUND;
     use oxide_token_lib::deposit_message_hashing::{compute_deposit_message_hash, compute_deposit_message_nullifier};
     use refund_lib::test_fixtures::{
         frozen_tip_with, FrozenTip, older_block_with, unread_instance, unread_migration_signature,
@@ -259,29 +293,198 @@ mod tests {
         low_leaf_index: u32,
     ) {
         let low_leaf_path = nullifier_tree(witness_nullifier_leaves).get_sibling_path(low_leaf_index as Field);
+        let mut deposits = padding_deposits();
+        deposits[0] = InputDeposit {
+            amount: AMOUNT,
+            shared_secret_salt: SHARED_SECRET_SALT,
+            message_leaf_index: MESSAGE_LEAF_INDEX,
+            message_membership_sibling_path: message_tree(message_hash()).get_sibling_path(MESSAGE_LEAF_INDEX),
+            low_nullifier_preimage: witness_nullifier_leaves[low_leaf_index],
+            low_nullifier_membership_witness: MembershipWitness {
+                leaf_index: low_leaf_index as Field,
+                sibling_path: low_leaf_path,
+            },
+        };
+        refund_deposits(frozen, AMOUNT, deposits);
+    }
 
+    /// A padding deposit: the circuit skips its checks.
+    fn padding_deposit() -> InputDeposit {
+        InputDeposit {
+            amount: 0,
+            shared_secret_salt: 0,
+            message_leaf_index: 0,
+            message_membership_sibling_path: [0; L1_TO_L2_MSG_TREE_HEIGHT],
+            low_nullifier_preimage: NullifierLeafPreimage::empty(),
+            low_nullifier_membership_witness: MembershipWitness {
+                leaf_index: 0,
+                sibling_path: [0; NULLIFIER_TREE_HEIGHT],
+            },
+        }
+    }
+
+    fn padding_deposits() -> [InputDeposit; MAX_FROZEN_DEPOSITS_PER_REFUND] {
+        [padding_deposit(); MAX_FROZEN_DEPOSITS_PER_REFUND]
+    }
+
+    /// Runs the circuit against `frozen` with `deposits` and the public `amount`.
+    fn refund_deposits(frozen: FrozenTip, amount: u128, deposits: [InputDeposit; MAX_FROZEN_DEPOSITS_PER_REFUND]) {
         let _ = main(
             CHAIN_ID,
             ROLLUP_VERSION,
             l1_portal(),
             frozen.archive_root,
-            AMOUNT,
+            amount,
             EthAddress::from_field(0xbeef),
             1,
             l2_token(),
             frozen.header,
             frozen.archive_path,
-            SHARED_SECRET_SALT,
             l2_recipient(),
             recipient_public_keys(),
             unread_instance(),
             nhk_m(),
-            MESSAGE_LEAF_INDEX,
-            message_tree(message_hash()).get_sibling_path(MESSAGE_LEAF_INDEX),
-            witness_nullifier_leaves[low_leaf_index],
-            MembershipWitness { leaf_index: low_leaf_index as Field, sibling_path: low_leaf_path },
+            deposits,
             unread_migration_signature(),
         );
+    }
+
+    // ===== A batch of two deposits =====
+    //
+    // The deposits are at the message indices 2 and 3. One low leaf, below every key and with no next leaf, is the
+    // low leaf of both nullifiers.
+
+    global SECOND_SALT: Field = 43;
+    global SECOND_AMOUNT: u128 = 7;
+    global SECOND_LEAF_INDEX: Field = 2;
+
+    fn second_message_hash() -> Field {
+        compute_deposit_message_hash(
+            l1_portal(),
+            CHAIN_ID,
+            l2_token(),
+            ROLLUP_VERSION,
+            SECOND_SALT,
+            l2_recipient(),
+            SECOND_AMOUNT,
+            SECOND_LEAF_INDEX,
+        )
+    }
+
+    fn batch_nullifier_leaves() -> [NullifierLeafPreimage; 4] {
+        [
+            NullifierLeafPreimage { nullifier: 1, next_nullifier: 0, next_index: 0 },
+            NullifierLeafPreimage::empty(),
+            NullifierLeafPreimage::empty(),
+            NullifierLeafPreimage::empty(),
+        ]
+    }
+
+    fn batch_message_tree(second_leaf: Field) -> SingleSubtreeMerkleTree<4, 2, L1_TO_L2_MSG_TREE_HEIGHT> {
+        SingleSubtreeMerkleTree::new([0x5e0, 0x5e1, second_leaf, message_hash()])
+    }
+
+    /// Runs the circuit on the deposits at the message indices 3 and 2, in slots 0 and 1, against a frozen tip whose
+    /// L1-to-L2 tree holds `second_leaf` at the index 2.
+    fn refund_batch(second_leaf: Field, amount: u128) {
+        let mut state = StateReference::empty();
+        state.l1_to_l2_message_tree.root = batch_message_tree(second_leaf).get_root();
+        state.partial.nullifier_tree.root = nullifier_tree(batch_nullifier_leaves()).get_root();
+        let frozen = frozen_tip_with(state);
+
+        let low_leaf_witness = MembershipWitness {
+            leaf_index: 0,
+            sibling_path: nullifier_tree(batch_nullifier_leaves()).get_sibling_path(0),
+        };
+        let messages = batch_message_tree(second_leaf);
+        let mut deposits = padding_deposits();
+        deposits[0] = InputDeposit {
+            amount: AMOUNT,
+            shared_secret_salt: SHARED_SECRET_SALT,
+            message_leaf_index: MESSAGE_LEAF_INDEX,
+            message_membership_sibling_path: messages.get_sibling_path(MESSAGE_LEAF_INDEX),
+            low_nullifier_preimage: batch_nullifier_leaves()[0],
+            low_nullifier_membership_witness: low_leaf_witness,
+        };
+        deposits[1] = InputDeposit {
+            amount: SECOND_AMOUNT,
+            shared_secret_salt: SECOND_SALT,
+            message_leaf_index: SECOND_LEAF_INDEX,
+            message_membership_sibling_path: messages.get_sibling_path(SECOND_LEAF_INDEX),
+            low_nullifier_preimage: batch_nullifier_leaves()[0],
+            low_nullifier_membership_witness: low_leaf_witness,
+        };
+        refund_deposits(frozen, amount, deposits);
+    }
+
+    // ===== A full batch =====
+    //
+    // `MAX_FROZEN_DEPOSITS_PER_REFUND` deposits at the message indices 0, 1, ..., so no slot is padding. One low leaf,
+    // below every key and with no next leaf, is the low leaf of every nullifier.
+
+    fn full_batch_message_hash(i: u32) -> Field {
+        compute_deposit_message_hash(
+            l1_portal(),
+            CHAIN_ID,
+            l2_token(),
+            ROLLUP_VERSION,
+            0x5a17 + i as Field,
+            l2_recipient(),
+            100 + i as u128,
+            i as Field,
+        )
+    }
+
+    // Every deposit of a full batch passes every check of the frozen state, so only the unread migration signature
+    // refuses them.
+    #[test(should_fail_with = "migration signature does not match owner address")]
+    fn accepts_the_frozen_state_of_a_full_batch_of_deposits() {
+        let mut messages = [0; 8];
+        for i in 0..MAX_FROZEN_DEPOSITS_PER_REFUND {
+            messages[i] = full_batch_message_hash(i);
+        }
+        let message_tree: SingleSubtreeMerkleTree<8, 3, L1_TO_L2_MSG_TREE_HEIGHT> =
+            SingleSubtreeMerkleTree::new(messages);
+
+        let mut state = StateReference::empty();
+        state.l1_to_l2_message_tree.root = message_tree.get_root();
+        state.partial.nullifier_tree.root = nullifier_tree(batch_nullifier_leaves()).get_root();
+        let frozen = frozen_tip_with(state);
+
+        let low_leaf_witness = MembershipWitness {
+            leaf_index: 0,
+            sibling_path: nullifier_tree(batch_nullifier_leaves()).get_sibling_path(0),
+        };
+        let mut deposits = padding_deposits();
+        let mut amount: u128 = 0;
+        for i in 0..MAX_FROZEN_DEPOSITS_PER_REFUND {
+            deposits[i] = InputDeposit {
+                amount: 100 + i as u128,
+                shared_secret_salt: 0x5a17 + i as Field,
+                message_leaf_index: i as Field,
+                message_membership_sibling_path: message_tree.get_sibling_path(i as Field),
+                low_nullifier_preimage: batch_nullifier_leaves()[0],
+                low_nullifier_membership_witness: low_leaf_witness,
+            };
+            amount += 100 + i as u128;
+        }
+        refund_deposits(frozen, amount, deposits);
+    }
+
+    // Both deposits pass every check of the frozen state, so only the unread migration signature refuses them.
+    #[test(should_fail_with = "migration signature does not match owner address")]
+    fn accepts_the_frozen_state_of_two_unspent_deposits() {
+        refund_batch(second_message_hash(), AMOUNT + SECOND_AMOUNT);
+    }
+
+    #[test(should_fail_with = "deposit message not in l1_to_l2_message_tree at archive")]
+    fn rejects_a_second_deposit_message_the_frozen_tree_does_not_hold() {
+        refund_batch(second_message_hash() + 1, AMOUNT + SECOND_AMOUNT);
+    }
+
+    #[test(should_fail_with = "amount does not match sum of deposits")]
+    fn rejects_an_amount_that_is_not_the_sum_of_the_deposits() {
+        refund_batch(second_message_hash(), AMOUNT);
     }
 
     // An unspent deposit passes every check of the frozen state, so only the unread migration signature refuses it.

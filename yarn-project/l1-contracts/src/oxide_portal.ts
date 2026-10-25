@@ -310,7 +310,7 @@ export class OxidePortalContract {
   async refundFrozenDeposit(
     executorCall: ExecutorCall,
     amount: bigint,
-    siloedNullifier: Fr,
+    nullifiers: Fr[],
     proof: Buffer,
     teeSignature: Signature,
     options: WriteOptions = {},
@@ -321,7 +321,7 @@ export class OxidePortalContract {
         {
           ...encodeExecutorCall(executorCall),
           amount,
-          siloedNullifier: siloedNullifier.toString(),
+          nullifiers: nullifiers.map(n => n.toString()),
           proof: `0x${proof.toString('hex')}`,
           teeSignature: teeSignature.toString(),
         },

@@ -5,6 +5,7 @@ import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
 import { MAX_ESCROW_ARGS_SIZE, predictEscrowAddressLocally } from '@oxide/l1-contracts/escrow.js';
 import {
   BRIDGE_ESCROW_FACTORY_ABIS,
+  LegacyFrozenDepositRefundAbi,
   SWAP_ESCROW_FACTORY_ABIS,
   classifyL1Operation,
 } from '@oxide/l1-contracts/l1_operation_kind.js';
@@ -132,19 +133,24 @@ const PERMANENT_REFUND_ERRORS = [
   'ECDSAInvalidSignature',
   'ECDSAInvalidSignatureLength',
   'ECDSAInvalidSignatureS',
+  ...(LegacyFrozenDepositRefundAbi as Abi).flatMap(item => (item.type === 'error' ? [item.name] : [])),
 ];
 
 const STUCK_REFUND_ERRORS = ['OxidePortal__UnregisteredTEE', 'Caps__TxLimitSurpassed', 'Caps__GlobalLimitSurpassed'];
 
-const REVERT_ABI = [OxidePortalAbi as Abi, ...SWAP_ESCROW_FACTORY_ABIS, ...BRIDGE_ESCROW_FACTORY_ABIS].flatMap(abi =>
-  abi.filter(item => item.type === 'error'),
-);
+const REVERT_ABI = [
+  OxidePortalAbi as Abi,
+  LegacyFrozenDepositRefundAbi as Abi,
+  ...SWAP_ESCROW_FACTORY_ABIS,
+  ...BRIDGE_ESCROW_FACTORY_ABIS,
+].flatMap(abi => abi.filter(item => item.type === 'error'));
 
 const REFUND_FUNCTIONS = ['refundFrozenNotes', 'refundFrozenDeposit', 'refundUnprocessedDeposit'];
 
-const REFUND_ABI = (OxidePortalAbi as Abi).filter(
-  item => item.type === 'function' && REFUND_FUNCTIONS.includes(item.name),
-);
+const REFUND_ABI = [
+  ...(OxidePortalAbi as Abi).filter(item => item.type === 'function' && REFUND_FUNCTIONS.includes(item.name)),
+  ...(LegacyFrozenDepositRefundAbi as Abi).filter(item => item.type === 'function'),
+];
 
 const WATCHES: Record<
   TrackedKind,

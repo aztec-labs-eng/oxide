@@ -33,6 +33,8 @@ import {
   computeRefundCommitment,
 } from '@oxide/oxide-lib-tee/migration_signature.js';
 import {
+  FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT,
+  MAX_FROZEN_DEPOSITS_PER_REFUND,
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
   WEBAUTHN_FLAGS_OFFSET,
   WEBAUTHN_FLAG_USER_PRESENT,
@@ -734,19 +736,162 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
     });
     return {
       ...frozen,
-      amount,
       executor,
       userPayloadHash,
-      sharedSecretSalt,
       l2Recipient: account.address,
       l2RecipientPublicKeys: account.publicKeys,
       l2RecipientInstance: account.instance,
       l2RecipientNhkM: account.masterNullifierHidingKey,
-      messageMembershipWitness: messageTree.membershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>(messageLeafIndex),
-      lowNullifierMembershipWitness: witnessTree.witness(0),
+      deposits: [
+        {
+          amount,
+          sharedSecretSalt,
+          messageMembershipWitness: messageTree.membershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>(messageLeafIndex),
+          lowNullifierMembershipWitness: witnessTree.witness(0),
+        },
+      ],
       migrationSignature: await account.signMigration(executor, userPayloadHash),
     };
   }
+
+  /**
+   * A frozen-deposit refund of deposits with `amounts` at the message leaves 0, 1, ... of a tip that holds every
+   * message and none of their nullifiers. One low leaf, below every key and with no next leaf, is the low leaf of every
+   * deposit nullifier.
+   */
+  async function batchRefundInput(
+    account: RefundAccountFixture,
+    amounts: bigint[],
+  ): Promise<{ input: FrozenDepositRefundFinalizationInput; messageHashes: Fr[] }> {
+    const salts = amounts.map((_, i) => new Fr(100 + i));
+    const messageHashes = await Promise.all(
+      amounts.map((depositAmount, i) =>
+        computeDepositMessageHash(portalDomain, {
+          sharedSecretSalt: salts[i]!,
+          recipient: account.address,
+          amount: depositAmount,
+          messageLeafIndex: new Fr(i),
+        }),
+      ),
+    );
+    const leaves = messageHashes.length > 0 ? messageHashes : [Fr.random()];
+    const messageTree = await SparseTree.build(L1_TO_L2_MSG_TREE_HEIGHT, leaves, DomainSeparator.MERKLE_HASH);
+    const nullifierLeaves = [new NullifierLeafPreimage(new NullifierLeaf(new Fr(1)), Fr.ZERO, 0n)];
+    const nullifierTree = await nullifierTreeFixture(nullifierLeaves);
+
+    const empty = PartialStateReference.empty();
+    const frozen = await frozenTipFixture({
+      domain: portalDomain,
+      state: new StateReference(
+        new AppendOnlyTreeSnapshot(messageTree.root, leaves.length),
+        new PartialStateReference(
+          empty.noteHashTree,
+          new AppendOnlyTreeSnapshot(nullifierTree.root, nullifierLeaves.length),
+          empty.publicDataTree,
+        ),
+      ),
+    });
+    const input: FrozenDepositRefundFinalizationInput = {
+      ...frozen,
+      executor,
+      userPayloadHash,
+      l2Recipient: account.address,
+      l2RecipientPublicKeys: account.publicKeys,
+      l2RecipientInstance: account.instance,
+      l2RecipientNhkM: account.masterNullifierHidingKey,
+      deposits: amounts.map((depositAmount, i) => ({
+        amount: depositAmount,
+        sharedSecretSalt: salts[i]!,
+        messageMembershipWitness: messageTree.membershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>(i),
+        lowNullifierMembershipWitness: nullifierTree.witness(0),
+      })),
+      migrationSignature: await account.signMigration(executor, userPayloadHash),
+    };
+    return { input, messageHashes };
+  }
+
+  it('signs one refund of the sum of a batch of deposits', async () => {
+    const account = await makePasskeyAccount();
+    const { input, messageHashes } = await batchRefundInput(account, [3n, 4n]);
+
+    const output = await signer.signFrozenDepositRefundFinalization(input);
+
+    const nullifiers = await Promise.all(
+      messageHashes.map(messageHash =>
+        computeSiloedDepositMessageNullifier(portalDomain.l2Token, messageHash, account.masterNullifierHidingKey),
+      ),
+    );
+    expect(output.nullifiers).toEqual(nullifiers);
+    expect(output.amount).toBe(7n);
+    expect(output.publicInputs).toHaveLength(FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT);
+    expect(output.publicInputs[4]).toEqual(new Fr(7n));
+    expect(output.publicInputs.slice(7)).toEqual([
+      ...nullifiers,
+      ...Array(MAX_FROZEN_DEPOSITS_PER_REFUND - nullifiers.length).fill(Fr.ZERO),
+    ]);
+  });
+
+  it('signs a full batch of deposits', async () => {
+    const account = await makePasskeyAccount();
+    const amounts = Array.from({ length: MAX_FROZEN_DEPOSITS_PER_REFUND }, (_, i) => BigInt(i + 1));
+    const { input, messageHashes } = await batchRefundInput(account, amounts);
+
+    const output = await signer.signFrozenDepositRefundFinalization(input);
+
+    const nullifiers = await Promise.all(
+      messageHashes.map(messageHash =>
+        computeSiloedDepositMessageNullifier(portalDomain.l2Token, messageHash, account.masterNullifierHidingKey),
+      ),
+    );
+    expect(output.nullifiers).toEqual(nullifiers);
+    expect(output.amount).toBe(amounts.reduce((sum, amount) => sum + amount, 0n));
+    expect(output.publicInputs.slice(7)).toEqual(nullifiers);
+  });
+
+  it('rejects a refund without deposits', async () => {
+    const account = await makePasskeyAccount();
+    const { input } = await batchRefundInput(account, []);
+
+    await expect(signer.signFrozenDepositRefundFinalization(input)).rejects.toThrow(
+      'Frozen-deposit refund must refund at least one deposit',
+    );
+  });
+
+  it('rejects more deposits than the circuit holds', async () => {
+    const account = await makePasskeyAccount();
+    const { input } = await batchRefundInput(
+      account,
+      Array.from({ length: MAX_FROZEN_DEPOSITS_PER_REFUND + 1 }, () => 1n),
+    );
+
+    await expect(signer.signFrozenDepositRefundFinalization(input)).rejects.toThrow(
+      `Frozen-deposit refund refunds ${MAX_FROZEN_DEPOSITS_PER_REFUND + 1} deposits, max ${MAX_FROZEN_DEPOSITS_PER_REFUND}`,
+    );
+  });
+
+  // The circuit skips a zero-amount deposit as padding, so the enclave refuses to sign for one.
+  it('rejects a deposit with a zero amount', async () => {
+    const account = await makePasskeyAccount();
+    const { input } = await batchRefundInput(account, [3n, 0n]);
+
+    await expect(signer.signFrozenDepositRefundFinalization(input)).rejects.toThrow(
+      'Frozen-deposit refund includes a deposit with a zero amount',
+    );
+  });
+
+  it('rejects the same deposit twice', async () => {
+    const account = await makePasskeyAccount();
+    const { input, messageHashes } = await batchRefundInput(account, [3n]);
+    const nullifier = await computeSiloedDepositMessageNullifier(
+      portalDomain.l2Token,
+      messageHashes[0]!,
+      account.masterNullifierHidingKey,
+    );
+
+    await expect(
+      signer.signFrozenDepositRefundFinalization({ ...input, deposits: [input.deposits[0]!, input.deposits[0]!] }),
+    ).rejects.toThrow(`Frozen-deposit refund includes the deposit with nullifier ${nullifier} twice`);
+  });
 
   it('signs a refund of a deposit that is in the frozen tree and unspent', async () => {
     const account = await makePasskeyAccount();
@@ -761,9 +906,10 @@ describe('LocalTeeSigner frozen-deposit refund', () => {
       amount,
       messageLeafIndex: new Fr(messageLeafIndex),
     });
-    expect(output.siloedNullifier).toEqual(
+    expect(output.nullifiers).toEqual([
       await computeSiloedDepositMessageNullifier(portalDomain.l2Token, messageHash, account.masterNullifierHidingKey),
-    );
+    ]);
+    expect(output.amount).toBe(amount);
   });
 
   it('rejects a deposit message the frozen L1-to-L2 tree does not hold', async () => {

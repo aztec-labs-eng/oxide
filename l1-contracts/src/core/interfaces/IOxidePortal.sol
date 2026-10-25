@@ -43,7 +43,7 @@ interface IOxidePortal {
     bytes userPayload;
     bytes relayerPayload;
     uint256 amount;
-    bytes32 siloedNullifier;
+    bytes32[] nullifiers;
     bytes proof;
     bytes teeSignature;
   }

@@ -260,12 +260,11 @@ contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
   {
     require($frozen, Errors.OxidePortal__NotFrozen());
     require(_args.executor.code.length > 0, Errors.OxidePortal__InvalidWithdrawalExecutor());
-    require(_args.siloedNullifier != bytes32(0), Errors.OxidePortal__ZeroRefundNullifier());
+    require(_args.nullifiers.length > 0, Errors.OxidePortal__EmptyFrozenDepositRefundNullifiers());
     require(
-      !$isRefundNullifierSpent[_args.siloedNullifier],
-      Errors.OxidePortal__RefundNullifierAlreadySpent(_args.siloedNullifier)
+      _args.nullifiers.length <= OxideConstants.MAX_FROZEN_DEPOSITS_PER_REFUND,
+      Errors.OxidePortal__TooManyFrozenDepositRefundNullifiers(_args.nullifiers.length)
     );
-    $isRefundNullifierSpent[_args.siloedNullifier] = true;
     _enforceTxCap(_args.amount);
 
     bytes32[] memory publicInputs = new bytes32[](OxideConstants.FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT);
@@ -280,7 +279,14 @@ contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
     // part of the public inputs of the refund circuit instead.
     // solhint-enable oxide/no-comments
     publicInputs[6] = Hash.sha256ToField(_args.userPayload);
-    publicInputs[7] = _args.siloedNullifier;
+
+    for (uint256 i = 0; i < _args.nullifiers.length; i++) {
+      bytes32 nullifier = _args.nullifiers[i];
+      require(nullifier != bytes32(0), Errors.OxidePortal__ZeroRefundNullifier());
+      publicInputs[i + 7] = nullifier;
+      require(!$isRefundNullifierSpent[nullifier], Errors.OxidePortal__RefundNullifierAlreadySpent(nullifier));
+      $isRefundNullifierSpent[nullifier] = true;
+    }
 
     bytes32 finalDigest = sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND, publicInputs));
     address signer = ECDSA.recover(finalDigest, _args.teeSignature);
@@ -295,7 +301,7 @@ contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
     IExecutor(_args.executor)
       .execute(IExecutor.Flow.FrozenDepositRefund, _args.amount, _args.userPayload, _args.relayerPayload);
 
-    emit WithdrawalOrRefund(IExecutor.Flow.FrozenDepositRefund, _args.siloedNullifier, _args.executor, _args.amount);
+    emit WithdrawalOrRefund(IExecutor.Flow.FrozenDepositRefund, _args.nullifiers[0], _args.executor, _args.amount);
   }
 
   function refundUnprocessedDeposit(IOxidePortal.RefundUnprocessedDepositArgs calldata _args)

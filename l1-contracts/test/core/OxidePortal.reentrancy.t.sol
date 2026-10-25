@@ -65,7 +65,8 @@ contract OxidePortalReentrancyTest is OxidePortalBase {
     _withdrawWithCallback(
       _defaultWithdrawParams(),
       abi.encodeCall(
-        portal.refundFrozenDeposit, (IOxidePortal.RefundFrozenDepositArgs(address(0), "", "", 0, bytes32(0), "", ""))
+        portal.refundFrozenDeposit,
+        (IOxidePortal.RefundFrozenDepositArgs(address(0), "", "", 0, new bytes32[](0), "", ""))
       ),
       false
     );

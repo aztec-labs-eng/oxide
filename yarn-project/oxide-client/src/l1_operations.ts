@@ -15,7 +15,7 @@ import { toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_dat
 
 import { resolveArchive, resolveTxCheckpointArchive } from './archive_ref.js';
 import { PermanentError } from './errors.js';
-import { buildFrozenDepositRefundProof } from './frozen_deposit.js';
+import { type FrozenDepositToRefund, buildFrozenDepositRefundProof } from './frozen_deposit.js';
 import { buildFrozenNotesRefundProof } from './frozen_notes.js';
 import type { NullificationEffectData, SpendMetadataResolver } from './token_operations_collector.js';
 import type { L1SubmitContext } from './types.js';
@@ -140,12 +140,9 @@ export async function refundFrozenDeposit(
   ctx: L1SubmitContext,
   args: {
     executorCall: ExecutorCall;
-    amount: bigint;
-    sharedSecretSalt: Fr;
     l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
-    messageKey: Fr;
-    messageLeafIndex: bigint;
+    deposits: FrozenDepositToRefund[];
     migrationSignature: MigrationSignature;
   },
   options: WriteOptions = {},
@@ -157,18 +154,15 @@ export async function refundFrozenDeposit(
     archive,
     executor: args.executorCall.executor,
     userPayloadHash: getUserPayloadHash(args.executorCall.userPayload),
-    amount: args.amount,
-    sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient: args.l2Recipient,
     l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
-    messageKey: args.messageKey,
-    messageLeafIndex: args.messageLeafIndex,
+    deposits: args.deposits,
     migrationSignature: args.migrationSignature,
   });
   return await ctx.portal.refundFrozenDeposit(
     args.executorCall,
-    args.amount,
-    finalization.siloedNullifier,
+    finalization.amount,
+    finalization.nullifiers,
     proof,
     finalization.signature,
     options,
