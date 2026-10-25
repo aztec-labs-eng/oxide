@@ -198,6 +198,7 @@ export async function simulateL1Operation(
     ...call,
     blockNumber: quoteBlock.number,
     baseFeePerGas,
+    gasLimit: gas,
     gasToCover: call.gasUsed + GAS_COST_ARGS_CALLDATA_GAS,
   };
 }

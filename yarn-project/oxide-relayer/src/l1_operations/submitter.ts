@@ -218,6 +218,17 @@ export class L1OperationSubmitter {
       return { kind: 'blocked', listed };
     }
 
+    if (this.deps.allowUnprofitable) {
+      // Use the screened simulation's gas limit. A metered payout can change during gas estimation.
+      return {
+        kind: 'send',
+        data: encodeOperationExecute(this.deps.executorVersion, quote.operation, 0n),
+        payout,
+        gasLimit: simulation.gasLimit,
+        feeValues,
+      };
+    }
+
     const { gasLimit, minPayout, gasCostArgs, quotedGasCost } = await this.#price(
       quote,
       operation.payoutToken,
@@ -260,9 +271,6 @@ export class L1OperationSubmitter {
       stateOverride: [{ address: quote.sender, balance: SIMULATED_SENDER_BALANCE }],
     });
     const gasLimit = estimatedGas + GAS_COST_ARGS_CALLDATA_GAS;
-    if (this.deps.allowUnprofitable) {
-      return { gasLimit, minPayout: 0n, gasCostArgs: NO_EXECUTE_GAS_COST, quotedGasCost: 0n };
-    }
     const gasSimulation = await simulateL1Operation(this.deps.client, { ...quote, minPayout: payoutFloor });
     if (gasSimulation.status === 'failure') {
       throw new Error(`gas simulation failed: ${errMessage(gasSimulation.error)}`);

@@ -94,6 +94,7 @@ describe('simulateL1Operation', () => {
       logs: [],
       blockNumber: 100n,
       baseFeePerGas: BASE_FEE,
+      gasLimit: 15_000_000n,
       gasToCover: 90_768n,
     });
 

@@ -96,6 +96,8 @@ This section uses these terms:
 4. If `payout < gasToCover × (baseFee + priorityFee)`, defer the operation and evaluate it again later.
 5. Send `execute` with the gas limit from step 2, `minPayout = 0`, `gasToCover` from step 3, and `tokenWeiPerEth` from the Chainlink ETH/USD price and the USD value of `payoutToken`. Each transaction contains one operation, because a subsidy pays only a [relayer transaction](./subsidy.md#relayer-transaction).
 
+With `--allow-unprofitable`, the relayer uses the same calldata and gas limit as the first successful, screened simulation. It skips the gas estimate and the profitability check. This keeps the gas budget of the screened execution when a subsidy pays a different amount during gas estimation. The relayer pays only for the gas that the transaction uses.
+
 #### Why step 1 uses zeroes
 
 Step 1 measures the payout without a revert from the gas cost or from `minPayout`. With zero arguments, the executor requires a payout of `0`.
