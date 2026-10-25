@@ -84,8 +84,8 @@ const NOTES_PER_REFUND: Partial<Record<RefundShape, number>> = {
  * these suites runs an earlier EVM version that prices the refund verifier lower, so the tip covers more gas here.
  */
 const REFUND_GAS: Record<RefundShape, bigint> = {
-  'frozen notes, one note': 1_046_203n,
-  'frozen notes, most notes': 1_258_515n,
+  'frozen notes, one note': 1_050_175n,
+  'frozen notes, most notes': 1_498_455n,
   'frozen deposit': 1_015_572n,
   'unprocessed deposit': 1_038_910n,
 };

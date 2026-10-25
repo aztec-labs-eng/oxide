@@ -69,7 +69,7 @@ pub global TEE_REGISTRY_L2_RECIPIENT: Field = sha256_to_field("OXIDE_TEE_REGISTR
 pub global MAX_PRIORITY_FEE_WEI: u128 = 100_000_000; // 0.1 gwei
 
 // Frozen-notes refund sizing and the verifier public-input counts the L1 portal rebuilds.
-pub global MAX_FROZEN_NOTES_PER_REFUND: u32 = 10;
+pub global MAX_FROZEN_NOTES_PER_REFUND: u32 = 20;
 pub global FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT: u32 = MAX_FROZEN_NOTES_PER_REFUND + 8;
 pub global FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT: u32 = 8;
 pub global UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT: u32 = 10;

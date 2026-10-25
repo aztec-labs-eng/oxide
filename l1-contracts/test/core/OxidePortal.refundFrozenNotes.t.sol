@@ -61,6 +61,40 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     assertFalse(portal.$isRefundNullifierSpent(bytes32(0)));
   }
 
+  function test_GivenFullBatchOfNotes_WhenRefundFrozenNotesIsCalled()
+    external
+    givenTeeIsRegistered("tee-forced-full")
+    givenPortalIsFrozen
+  {
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes32[] memory nullifiers = new bytes32[](OxideConstants.MAX_FROZEN_NOTES_PER_REFUND);
+    for (uint256 i = 0; i < nullifiers.length; i++) {
+      nullifiers[i] = bytes32(uint256(0xF0 + i));
+    }
+    bytes memory proof = hex"c0ffee";
+    bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, nullifiers);
+    assertEq(publicInputs.length, OxideConstants.FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT);
+    for (uint256 i = 0; i < nullifiers.length; i++) {
+      assertEq(publicInputs[i + 8], nullifiers[i]);
+    }
+    assertEq(publicInputs[OxideConstants.FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT - 1], nullifiers[nullifiers.length - 1]);
+    frozenNotesRefundVerifier.setExpected(proof, publicInputs);
+
+    underlying.mint(address(portal), p.amount);
+    uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
+    bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
+
+    vm.expectEmit(true, true, true, true, address(portal));
+    emit WithdrawalOrRefund(IExecutor.Flow.FrozenNotesRefund, nullifiers[0], p.executor, p.amount);
+
+    _refundFrozenNotes(p, nullifiers, proof, sig);
+
+    assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
+    for (uint256 i = 0; i < nullifiers.length; i++) {
+      assertTrue(portal.$isRefundNullifierSpent(nullifiers[i]));
+    }
+  }
+
   function test_GivenAmountExceedsTxLimit_WhenRefundFrozenNotesIsCalled()
     external
     givenTeeIsRegistered("tee-forced-over-cap")

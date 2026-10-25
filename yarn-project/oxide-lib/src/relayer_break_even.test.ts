@@ -60,7 +60,7 @@ describe('withdrawalMinTip', () => {
     ['withdrawal: base fee below the start price', { baseFeeWei: GWEI / 2n }, 206_250_000_000_000_000n],
     ['withdrawal: priority fee above MAX_PRIORITY_FEE_WEI', { priorityFeeWei: GWEI }, 1_787_500_000_000_000_000n],
     ['withdrawal: no subsidy', { maxSubsidy: 0n }, 3_768_750_000_000_000_000n],
-    ['frozen notes refund', { ...refund, modeledTxGas: 1_010_000n }, 28_451_500_000_000_000_000n],
+    ['frozen notes refund', { ...refund, modeledTxGas: 1_015_000n }, 28_602_250_000_000_000_000n],
     ['frozen deposit refund', { ...refund, modeledTxGas: 980_000n }, 27_547_000_000_000_000_000n],
     ['unprocessed deposit refund', { ...refund, modeledTxGas: 980_000n }, 27_547_000_000_000_000_000n],
     ['refund: the subsidy pays all the gas', { ...refund, maxSubsidy: 100n * E18, subsidyBalance: 100n * E18 }, 0n],
@@ -75,7 +75,7 @@ describe('withdrawalMinTip', () => {
   });
 
   it('frozen notes refund at a fractional price: the tip covers the rounded-up gas cost', () => {
-    const input = { ...withdrawal, ...refund, modeledTxGas: 1_010_000n, tokenWeiPerEth: 3_000n * E18 + 10n ** 10n };
+    const input = { ...withdrawal, ...refund, modeledTxGas: 1_015_000n, tokenWeiPerEth: 3_000n * E18 + 10n ** 10n };
     const minTip = withdrawalMinTip(input);
     expect(withdrawalProfitable(input, minTip)).toBe(true);
     expect(withdrawalProfitable(input, minTip - 1n)).toBe(false);
