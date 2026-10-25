@@ -178,6 +178,27 @@ describe('parseManifest', () => {
     ]);
   });
 
+  it('keeps one entry for a portal that two deployments list with the same migration sources', () => {
+    const migrating = (label: string) =>
+      entry({
+        portal: PORTAL_A,
+        label,
+        bridgeId: 'brg-a',
+        features: {
+          'fea-mig': {
+            project: 'migration',
+            bridges: { destination: 'brg-a' },
+            contracts: { migrationExecutorSubsidy: OTHER },
+            variables: { sourcePortal: REGISTRY_B },
+          },
+        },
+      });
+
+    const manifest = parseManifest(MANIFEST_URL, manifestDocument([migrating('v1'), migrating('v2')]));
+
+    expect(manifest.deployments.map(deployment => deployment.label)).toEqual(['v1']);
+  });
+
   it('rejects two deployments that list one portal with other fields', () => {
     const value = manifestDocument([
       entry({ portal: PORTAL_A }),
@@ -234,6 +255,35 @@ describe('parseManifest', () => {
     expect(() => parseManifest(MANIFEST_URL, value)).toThrow(
       `deployment env manifest ${MANIFEST_URL} lists portal ${PORTAL_A} twice in one deployment: deployments[0].bridges[0] (v1) and deployments[0].bridges[1] (v1)`,
     );
+  });
+
+  it('gives each bridge the migration sources whose destination it is', () => {
+    const deployment = deploymentOf(entry({ portal: PORTAL_A }), entry({ portal: PORTAL_B }));
+    const [bridgeA, bridgeB] = deployment.bridges as Record<string, unknown>[];
+    const migration = (destination: string, subsidy: Address, sourcePortal: Address) => ({
+      project: 'migration',
+      bridges: { destination },
+      contracts: { migrationExecutorSubsidy: subsidy },
+      variables: { sourcePortal },
+    });
+    const value = releasesDocument([
+      {
+        ...deployment,
+        bridges: [
+          { ...bridgeA, bridgeId: 'brg-a' },
+          { ...bridgeB, bridgeId: 'brg-b' },
+        ],
+        features: {
+          'fea-mig-a': migration('brg-a', OTHER, REGISTRY_B),
+          'fea-sky': { project: 'sky', bridges: { dai: 'brg-a' }, contracts: {} },
+        },
+      },
+    ]);
+
+    const [a, b] = parseManifest(MANIFEST_URL, value).deployments;
+
+    expect(a.migrationSources).toEqual([{ subsidy: OTHER, portal: REGISTRY_B }]);
+    expect(b.migrationSources).toBeUndefined();
   });
 
   it('takes the label of a bridge from its deployment', () => {

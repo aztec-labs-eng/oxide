@@ -146,7 +146,10 @@ const REFUND_ABI = (OxidePortalAbi as Abi).filter(
   item => item.type === 'function' && REFUND_FUNCTIONS.includes(item.name),
 );
 
-const WATCHES: Record<TrackedKind, (operation: BroadcastL1Operation) => Watch | undefined> = {
+const WATCHES: Record<
+  TrackedKind,
+  (operation: BroadcastL1Operation, manifest: DeploymentManifest) => Watch | undefined
+> = {
   swap: operation => escrowWatch(operation, ['swapEscrowFactory', 'swapEscrowFactoryV2']),
   bridge: operation => escrowWatch(operation, ['cctpBridgeEscrowFactory', 'acrossBridgeEscrowFactory']),
   refund: refundWatch,
@@ -229,7 +232,7 @@ function trackSafely(scan: Scan, scanned: ScannedOperation): void {
 
 function track(scan: Scan, scanned: ScannedOperation): void {
   const kind = classifyL1Operation(scanned.operation);
-  const watch = isTracked(kind) ? WATCHES[kind](scanned.operation) : undefined;
+  const watch = isTracked(kind) ? WATCHES[kind](scanned.operation, scan.manifest) : undefined;
   if (!isTracked(kind) || watch === undefined) {
     return;
   }
@@ -293,12 +296,14 @@ function escrowWatch(operation: BroadcastL1Operation, factories: EscrowFactoryFi
   };
 }
 
-function refundWatch(operation: BroadcastL1Operation): Watch | undefined {
+function refundWatch(operation: BroadcastL1Operation, manifest: DeploymentManifest): Watch | undefined {
   const nullifiers = refundNullifiersOf(operation);
   if (nullifiers === undefined) {
     return undefined;
   }
-  const portal = getAddress(operation.target.toString());
+  const target = getAddress(operation.target.toString());
+  const migration = migrationOf(manifest, target);
+  const portal = migration?.portal ?? target;
   return {
     target: portal,
     calldata: calldataOf(operation),
@@ -306,9 +311,23 @@ function refundWatch(operation: BroadcastL1Operation): Watch | undefined {
     token: getAddress(operation.payoutToken.toString()),
     threshold: 0n,
     nullifiers,
-    owns: deployment => sameAddress(deployment.portal, portal),
+    owns: deployment =>
+      migration === undefined ? sameAddress(deployment.portal, portal) : deployment === migration.deployment,
     acrossEntries: true,
   };
+}
+
+function migrationOf(
+  manifest: DeploymentManifest,
+  subsidy: Address,
+): { deployment: Deployment; portal: Address } | undefined {
+  for (const deployment of manifest.deployments) {
+    const source = deployment.migrationSources?.find(source => sameAddress(source.subsidy, subsidy));
+    if (source !== undefined) {
+      return { deployment, portal: source.portal };
+    }
+  }
+  return undefined;
 }
 
 function refundNullifiersOf(operation: BroadcastL1Operation): Hex[] | undefined {

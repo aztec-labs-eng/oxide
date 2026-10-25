@@ -603,6 +603,32 @@ describe('updateTrackedOperations', () => {
     expect(stats.get('v1')).toEqual({ ...IDLE, factories: 0 });
   });
 
+  it('labels a refund through a migration subsidy with the destination entry, and reads its source portal', async () => {
+    const subsidy = '0x0000000000000000000000000000000000000301' as Address;
+    const refund = broadcast(103, NOW - 4_000, [refundOf(subsidy, [NULLIFIER_A])]);
+    const node = fakeNode({ logs: [refund.log], txs: { [refund.hash]: refund.tx } });
+    const store = memoryStore();
+    const manifest = [
+      entry({
+        l2Broadcaster: broadcasterA.toString(),
+        bridgeId: 'brg-v1',
+        features: {
+          'fea-mig': {
+            project: 'migration',
+            bridges: { destination: 'brg-v1' },
+            contracts: { migrationExecutorSubsidy: subsidy },
+            variables: { sourcePortal: OLD_PORTAL },
+          },
+        },
+      }),
+    ];
+
+    const { value: stats } = await run({ node, store, balances: {}, manifest });
+
+    expect(store.state.rows.map(r => [r.label, r.target, r.recipient])).toEqual([['v1', OLD_PORTAL, OLD_PORTAL]]);
+    expect(stats.get('v1')).toEqual({ ...IDLE, factories: 0, refundPending: 1, refundPendingOldestAgeSeconds: 4_000 });
+  });
+
   it('simulates a refund below the threshold once when it first sees it, and does not count it', async () => {
     const store = memoryStore({ rows: [{ ...refundRow([NULLIFIER_A]), broadcastAt: NOW - 3_000 }] });
     const node = fakeNode({ logs: [], txs: {} });

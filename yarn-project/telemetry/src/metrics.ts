@@ -822,7 +822,7 @@ export const L1_OBSERVER_MIGRATION_REFUND_PENDING = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.migration.refund_pending',
   description:
-    'Number of refund operations on the portal of a manifest entry that are broadcast for longer than the pending threshold and whose simulation runs.',
+    'Number of refund operations on the portal of a manifest entry, or through its migration subsidy, that are broadcast for longer than the pending threshold and whose simulation runs.',
   unit: '{operation}',
   valueType: 'int',
   requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,

@@ -37,6 +37,12 @@ export interface Deployment {
   l2Token: string;
   rollupVersion: string;
   l2Broadcaster?: string;
+  migrationSources?: MigrationSource[];
+}
+
+export interface MigrationSource {
+  subsidy: Address;
+  portal: Address;
 }
 
 export type PortalTokens = Map<Address, Address>;
@@ -141,7 +147,7 @@ function onePerPortal(url: string, entries: ParsedEntry[]): ParsedEntry[] {
       continue;
     }
     const differs = (Object.keys(deployment) as (keyof Deployment)[]).find(
-      field => field !== 'label' && earlier.deployment[field] !== deployment[field],
+      field => field !== 'label' && JSON.stringify(earlier.deployment[field]) !== JSON.stringify(deployment[field]),
     );
     if (earlier.deployment.label === deployment.label || differs !== undefined) {
       const reason = differs === undefined ? 'in one deployment' : `with another ${differs}`;
@@ -249,7 +255,25 @@ function parseDeployment(value: unknown, where: string): Deployment {
     l2Token: aztecAddressField(entry, 'l2Token', where),
     rollupVersion: rollupVersionField(entry, where),
     l2Broadcaster: entry.l2Broadcaster === undefined ? undefined : aztecAddressField(entry, 'l2Broadcaster', where),
+    migrationSources: migrationSourcesOf(entry, where),
   };
+}
+
+function migrationSourcesOf(entry: Record<string, unknown>, where: string): MigrationSource[] | undefined {
+  const sources = Object.entries(asRecord(entry.features)).flatMap(([key, value]) => {
+    const feature = asRecord(value);
+    if (feature.project !== 'migration' || asRecord(feature.bridges).destination !== entry.bridgeId) {
+      return [];
+    }
+    const featureWhere = `${where}.features.${key}`;
+    return [
+      {
+        subsidy: contractField(asRecord(feature.contracts), 'migrationExecutorSubsidy', `${featureWhere}.contracts`),
+        portal: contractField(asRecord(feature.variables), 'sourcePortal', `${featureWhere}.variables`),
+      },
+    ];
+  });
+  return sources.length === 0 ? undefined : sources;
 }
 
 function withLegacyFieldNames(entry: Record<string, unknown>): Record<string, unknown> {
