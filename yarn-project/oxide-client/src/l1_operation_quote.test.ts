@@ -11,6 +11,9 @@ import {
   SIMULATED_SENDER_BALANCE,
   encodeOperationExecute,
   estimateL1OperationFeeValues,
+  l1OperationGasLimit,
+  minGasToCover,
+  nextL1OperationGasLimit,
   quoteL1Operation,
   readOperationExecutorVersion,
   simulateL1Operation,
@@ -259,5 +262,33 @@ describe('encodeOperationExecute', () => {
     expect(() => encodeOperationExecute('legacy', OPERATION, 1n, { gasToCover: 1n, tokenWeiPerEth: 1n })).toThrow(
       /legacy OperationExecutor takes no gas cost/,
     );
+  });
+});
+
+describe('L1 operation gas limit', () => {
+  const quoteBlock = { number: 1n, baseFeePerGas: 1n, gasLimit: 200_000_000n };
+
+  it('starts at 3/2 of the gas used and doubles up to 15M gas', () => {
+    expect(l1OperationGasLimit(400_000n, quoteBlock)).toBe(600_000n);
+    expect(nextL1OperationGasLimit(600_000n, quoteBlock)).toBe(1_200_000n);
+    expect(nextL1OperationGasLimit(9_600_000n, quoteBlock)).toBe(15_000_000n);
+    expect(nextL1OperationGasLimit(15_000_000n, quoteBlock)).toBeUndefined();
+  });
+
+  it('stops at the gas limit of a block below 15M gas', () => {
+    const smallBlock = { ...quoteBlock, gasLimit: 1_000_000n };
+    expect(nextL1OperationGasLimit(600_000n, smallBlock)).toBe(1_000_000n);
+    expect(nextL1OperationGasLimit(1_000_000n, smallBlock)).toBeUndefined();
+  });
+
+  it('requires a gas to cover of 2/3 of the gas limit, rounded up', () => {
+    expect(minGasToCover(1_200_000n)).toBe(800_000n);
+    expect(minGasToCover(1_000_000n)).toBe(666_667n);
+  });
+
+  it('does not raise the gas to cover at the first gas limit', () => {
+    for (const gasUsed of [21_000n, 100_001n, 2_892_587n]) {
+      expect(minGasToCover(l1OperationGasLimit(gasUsed, quoteBlock))).toBeLessThanOrEqual(gasUsed);
+    }
   });
 });

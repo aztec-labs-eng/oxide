@@ -360,8 +360,8 @@ describe('e2e_portal_version_relayer', () => {
         rollupSetup.context.wallet,
         operations.map(operation => broadcastL1Operation(broadcaster, operation)),
       ).send({ from: recipient });
-      // Automine makes no L1 block after a sweep. The other relayer must quote on a newer block: its gas estimate runs
-      // at the quote block, where the sweep's Inbox bucket is still open and the deposit costs less gas.
+      // Automine makes no L1 block after a sweep. The other relayer must quote on a newer block: its gas simulations run
+      // on the quote block, where the sweep's Inbox bucket is still open and the deposit costs less gas.
       await Promise.all(
         operations.map(async (operation, index) => {
           await relayer.waitForOperation(

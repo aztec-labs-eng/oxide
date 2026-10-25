@@ -1,4 +1,5 @@
 import type { EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { maxBigint } from '@aztec-labs/foundation/bigint';
 import { type Logger, createLogger } from '@aztec-labs/foundation/log';
 import { DateProvider } from '@aztec-labs/foundation/timer';
 
@@ -9,10 +10,12 @@ import {
   type L1OperationQuoteBlock,
   NO_EXECUTE_GAS_COST,
   type OperationExecutorVersion,
-  SIMULATED_SENDER_BALANCE,
   type SimulateL1OperationArgs,
   encodeOperationExecute,
   estimateL1OperationFeeValues,
+  l1OperationGasLimit,
+  minGasToCover,
+  nextL1OperationGasLimit,
   relayerGasCost,
   simulateL1Operation,
 } from '@oxide/oxide-client/l1_operation_quote.js';
@@ -175,7 +178,7 @@ export class L1OperationSubmitter {
       return { kind: 'failed', reason: 'completion_error', error };
     }
 
-    // One block prices the whole quote: the fee values, both simulations and the gas estimate.
+    // One block prices the whole quote: the fee values and the three simulations.
     const quoteBlock = await this.deps.client.getBlock({ blockTag: 'latest' });
     const feeValues = await estimateL1OperationFeeValues(this.deps.client, quoteBlock);
     // The relayer does not send above the cap, so it does not simulate either. A revert at this fee must not charge
@@ -228,7 +231,11 @@ export class L1OperationSubmitter {
 
   /**
    * Returns the gas limit, the sent `minPayout` and gas cost arguments, and the gas cost that decides whether to send.
-   * Both calls require the quoted `payout`, so an inner failure cannot produce a cheaper run.
+   * All simulations run in the block of the payout quote, because a payout can depend on the block, and all require
+   * the quoted `payout`, so an inner failure cannot produce a cheaper run. The later ones run at the gas limit.
+   *
+   * The gas to cover is at least {@link minGasToCover} of the gas limit, because the target can use all of the gas
+   * limit in the sent transaction. This matters only when the gas limit is more than its first value.
    *
    * - A `gas-to-cover` executor prices `gasToCover`, the gas used after refunds, at the gas price the tx pays, so the
    *   sent `minPayout` is 0. The relayer decides at the price the tx pays if the base fee holds: the base fee of the
@@ -243,30 +250,47 @@ export class L1OperationSubmitter {
     quoteBlock: L1OperationQuoteBlock,
   ): Promise<{ gasLimit: bigint; minPayout: bigint; gasCostArgs: ExecuteGasCostArgs; quotedGasCost: bigint }> {
     const { executorVersion } = this.deps;
-    const estimatedGas = await this.deps.client.estimateGas({
-      blockNumber: quoteBlock.number,
-      account: quote.sender,
-      to: quote.executor,
-      data: encodeOperationExecute(executorVersion, quote.operation, payout),
-      maxFeePerGas: quote.feeValues.maxFeePerGas,
-      maxPriorityFeePerGas: quote.feeValues.maxPriorityFeePerGas,
-      stateOverride: [{ address: quote.sender, balance: SIMULATED_SENDER_BALANCE }],
-    });
-    const gasLimit = estimatedGas + GAS_COST_ARGS_CALLDATA_GAS;
-    if (this.deps.allowUnprofitable) {
-      return { gasLimit, minPayout: 0n, gasCostArgs: NO_EXECUTE_GAS_COST, quotedGasCost: 0n };
-    }
     const gasSimulation = await simulateL1Operation(this.deps.client, { ...quote, minPayout: payout });
     if (gasSimulation.status === 'failure') {
       throw new Error(`gas simulation failed: ${errMessage(gasSimulation.error)}`);
     }
-    const { gasToCover } = gasSimulation;
+    const simulatedGasLimit = await this.#confirmGasLimit(quote, payout, gasSimulation.gasUsed, quoteBlock);
+    const gasLimit = simulatedGasLimit + GAS_COST_ARGS_CALLDATA_GAS;
+    if (this.deps.allowUnprofitable) {
+      return { gasLimit, minPayout: 0n, gasCostArgs: NO_EXECUTE_GAS_COST, quotedGasCost: 0n };
+    }
+    const gasToCover = maxBigint(gasSimulation.gasToCover, minGasToCover(gasLimit));
     const tokenWeiPerEth = await readTokenUnitsPerEth(this.deps.priceOracle, payoutToken);
     const quotedGasCost = relayerGasCost(executorVersion, gasToCover, quoteBlock, quote.feeValues, tokenWeiPerEth);
     if (executorVersion === 'legacy') {
       return { gasLimit, minPayout: quotedGasCost, gasCostArgs: NO_EXECUTE_GAS_COST, quotedGasCost };
     }
     return { gasLimit, minPayout: 0n, gasCostArgs: { gasToCover, tokenWeiPerEth }, quotedGasCost };
+  }
+
+  /**
+   * Returns the gas limit at which a simulation of the operation pays the quoted `payout`. It starts at
+   * {@link l1OperationGasLimit} of `gasUsed`. While the simulation fails, it tries {@link nextL1OperationGasLimit}.
+   * Throws when the simulation fails at the cap.
+   */
+  async #confirmGasLimit(
+    quote: SimulateL1OperationArgs,
+    payout: bigint,
+    gasUsed: bigint,
+    quoteBlock: L1OperationQuoteBlock,
+  ): Promise<bigint> {
+    let gasLimit = l1OperationGasLimit(gasUsed, quoteBlock);
+    for (;;) {
+      const simulation = await simulateL1Operation(this.deps.client, { ...quote, minPayout: payout, gas: gasLimit });
+      if (simulation.status === 'success') {
+        return gasLimit;
+      }
+      const next = nextL1OperationGasLimit(gasLimit, quoteBlock);
+      if (next === undefined) {
+        throw new Error(`gas limit simulation failed at ${gasLimit} gas: ${errMessage(simulation.error)}`);
+      }
+      gasLimit = next;
+    }
   }
 
   /**

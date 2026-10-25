@@ -91,24 +91,48 @@ This section uses these terms:
 ### Evaluation sequence
 
 1. Simulate `OperationExecutor::execute` with `minPayout = 0`, `gasToCover = 0` and `tokenWeiPerEth = 0`. The result is `payout`, the amount that the operation sends to the relayer.
-2. Estimate the gas of `execute` with `minPayout = payout`. Add calldata padding for the two nonzero arguments in the sent transaction. The result is the gas limit.
-3. Simulate `execute` again with `minPayout = payout`. Add the same calldata padding to the gas that it uses after refunds. The result is `gasToCover`.
+2. Simulate `execute` again with `minPayout = payout`. Add calldata padding for the two nonzero arguments in the sent transaction to the gas that it uses after refunds. The result is `gasToCover`.
+3. Simulate `execute` a third time with `minPayout = payout`, at a gas limit of 3/2 of the gas that step 2 uses. If this simulation fails, double the gas limit and simulate again, up to 15M gas. If the simulation fails at 15M gas, defer the operation. Add the same calldata padding to the gas limit of the simulation that passes. The result is the gas limit. If 2/3 of the gas limit is more than `gasToCover`, set `gasToCover` to 2/3 of the gas limit.
 4. If `payout < gasToCover × (baseFee + priorityFee)`, defer the operation and evaluate it again later.
-5. Send `execute` with the gas limit from step 2, `minPayout = 0`, `gasToCover` from step 3, and `tokenWeiPerEth` from the Chainlink ETH/USD price and the USD value of `payoutToken`. Each transaction contains one operation, because a subsidy pays only a [relayer transaction](./subsidy.md#relayer-transaction).
+5. Send `execute` with the gas limit from step 3, `minPayout = 0`, `gasToCover` from step 2, and `tokenWeiPerEth` from the Chainlink ETH/USD price and the USD value of `payoutToken`. Each transaction contains one operation, because a subsidy pays only a [relayer transaction](./subsidy.md#relayer-transaction).
+
+#### Why the simulations use one block
+
+All simulations use `eth_simulateV1` on the same block: a new block on top of the latest block. A payout can change with the block. For example, a subsidy pays for the work that only the first call in a block does, such as the sUSDS drip. A step on a different block, such as `eth_estimateGas` on the latest block, can then require a payout that the operation does not pay on that block.
+
+#### Why the gas of each simulation is less than 2^24
+
+A transaction can use at most 2^24 gas (EIP-7825). Above this cap, an RPC node can execute a call with a different gas price. A subsidy that pays for gas at `tx.gasprice` then pays a different amount than in the sent transaction. Thus each simulation uses at most 15M gas, and the gas limit is at most 15M gas.
+
+`eth_estimateGas` starts at the block gas limit, which is more than 2^24 on Sepolia and on mainnet. At that limit, a subsidy can pay less than the quoted payout, so the estimate reverts and the relayer defers the operation. This is a second reason why the relayer does not use `eth_estimateGas`.
 
 #### Why step 1 uses zeroes
 
 Step 1 measures the payout without a revert from the gas cost or from `minPayout`. With zero arguments, the executor requires a payout of `0`.
 
-#### Why step 2 sets `minPayout = payout`
+#### Why step 3 sets `minPayout = payout`
 
-`eth_estimateGas` returns the lowest gas limit at which the transaction does not revert. This limit can select a cheaper path than the quoted path:
+A lower gas limit can select a cheaper path than the quoted path:
 
 - The target can run its work in a `try/catch`, and pay the relayer after the catch.
 - A call can use only 63/64 of the remaining gas (EIP-150), and the caller keeps the other 1/64. At a low gas limit, the work runs out of gas and uses all of its gas. The target continues in the catch on the 1/64 that it kept.
 - If the payout on the cheaper path covers the gas, the relayer gets a payout for an operation whose work did not run, and marks the operation as executed.
 
-With `minPayout = payout`, the estimate reverts on any path that pays less than the quoted payout.
+With `minPayout = payout`, the simulation at the gas limit reverts on any path that pays less than the quoted payout. Then the relayer does not send.
+
+#### Why the gas limit is 3/2 of the gas used
+
+The gas before refunds is at most 5/4 of the gas after refunds (EIP-3529). The rest covers the gas that the 63/64 rule keeps back in nested calls. Step 3 confirms that the limit is sufficient.
+
+#### Why step 3 doubles the gas limit
+
+A target can require more gas left than it uses. For example, an ERC-4337 EntryPoint requires the gas limits that a user operation declares, and these can be much more than the gas that the user operation uses. At 3/2 of the gas used, such a target reverts. Step 3 doubles the gas limit until a simulation passes, and the relayer sends the gas limit of that simulation.
+
+#### Why `gasToCover` is at least 2/3 of the gas limit
+
+The executor makes sure only that the payout covers `gasToCover`. The relayer pays for all gas that the sent transaction uses, up to the gas limit. A target that finds out that it runs in a simulation can use little gas in each simulation, and require a high gas limit. Then it can use all of the gas limit in the sent transaction.
+
+With `gasToCover` at least 2/3 of the gas limit, the gas that the payout does not cover is at most half of the gas that it covers. The target pays the full payout, so this attack costs it at least two times what the relayer loses. At the first gas limit of 3/2 of the gas used, 2/3 of the gas limit is not more than the simulated `gasToCover`, so this rule changes only the gas to cover of an operation that needs a higher gas limit.
 
 #### Why step 5 sets `minPayout = 0`
 

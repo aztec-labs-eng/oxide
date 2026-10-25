@@ -29,14 +29,23 @@ export const UINT256_EXTRA_CALLDATA_GAS = 32n * (16n - 4n);
 
 /**
  * The calldata gas that the nonzero `gasToCover` and `tokenWeiPerEth` add to the sent `OperationExecutor.execute`.
- * Simulations and gas estimates send them as zero.
+ * The simulations send them as zero.
  */
 export const GAS_COST_ARGS_CALLDATA_GAS = 2n * UINT256_EXTRA_CALLDATA_GAS;
 
 /** One ETH in wei: the amount whose payout-token value is the executor's `tokenWeiPerEth`. */
 export const WEI_PER_ETH = 10n ** 18n;
 
-/** Explicit gas for eth_simulateV1; Sepolia RPCs reject an omitted gas limit under validation. */
+/**
+ * The most gas that one transaction can use (EIP-7825). Above it, an RPC node can execute a call with a different gas
+ * price, so a subsidy that prices gas at `tx.gasprice` pays a different amount than in the sent transaction.
+ */
+export const MAX_TRANSACTION_GAS = 2n ** 24n;
+
+/**
+ * Explicit gas for eth_simulateV1; Sepolia RPCs reject an omitted gas limit under validation. It is less than
+ * {@link MAX_TRANSACTION_GAS}, so each simulation gets the payout that the sent transaction gets.
+ */
 const MAX_SIMULATION_GAS = 15_000_000n;
 
 export { MAX_FEE_HEADROOM_PERCENT };
@@ -92,7 +101,7 @@ export function encodeOperationExecute(
   });
 }
 
-/** The block that prices a quote: its fee values, its simulations and its gas estimate. */
+/** The block that prices a quote: its fee values and its simulations. */
 export interface L1OperationQuoteBlock {
   number: bigint;
   baseFeePerGas: bigint | null;
@@ -106,6 +115,41 @@ export interface L1OperationQuoteBlock {
  */
 export function gasCostInToken(gasToCover: bigint, gasPrice: bigint, tokenWeiPerEth: bigint): bigint {
   return (gasToCover * gasPrice * tokenWeiPerEth + WEI_PER_ETH - 1n) / WEI_PER_ETH;
+}
+
+/** The gas limit of a simulation that sets none: the gas limit of the quote block, capped at 15M gas. */
+export function simulationGasLimit(quoteBlock: L1OperationQuoteBlock): bigint {
+  return quoteBlock.gasLimit === undefined ? MAX_SIMULATION_GAS : minBigint(quoteBlock.gasLimit, MAX_SIMULATION_GAS);
+}
+
+/**
+ * The first gas limit for a call that used `gasUsed` after refunds in a simulation: 3/2 of it, capped at
+ * {@link simulationGasLimit}. The gas before refunds is at most 5/4 of the gas after them (EIP-3529). The rest covers
+ * the gas that the 63/64 rule keeps back in nested calls. A simulation at this limit confirms it. If that simulation
+ * fails, {@link nextL1OperationGasLimit} gives the next limit to try.
+ */
+export function l1OperationGasLimit(gasUsed: bigint, quoteBlock: L1OperationQuoteBlock): bigint {
+  return minBigint((gasUsed * 3n) / 2n, simulationGasLimit(quoteBlock));
+}
+
+/**
+ * The gas limit to try after a simulation at `gasLimit` failed: twice it, capped at {@link simulationGasLimit}.
+ * Undefined when `gasLimit` is at the cap already. A target can require more gas left than it uses, for example an
+ * ERC-4337 EntryPoint that requires the gas limits of a user operation.
+ */
+export function nextL1OperationGasLimit(gasLimit: bigint, quoteBlock: L1OperationQuoteBlock): bigint | undefined {
+  const cap = simulationGasLimit(quoteBlock);
+  return gasLimit >= cap ? undefined : minBigint(gasLimit * 2n, cap);
+}
+
+/**
+ * The least gas to cover for a transaction with `gasLimit`: 2/3 of it, rounded up. The target can use all of the gas
+ * limit in the sent transaction, also when it used less in each simulation. With this floor, the gas that the payout
+ * does not cover is at most half of the gas that it covers. At the first gas limit, the floor is not more than the
+ * simulated gas to cover.
+ */
+export function minGasToCover(gasLimit: bigint): bigint {
+  return (gasLimit * 2n + 2n) / 3n;
 }
 
 /** `gasCostInToken` at the gas price that the transaction pays if the base fee holds: the base fee plus the tip. */
@@ -146,6 +190,8 @@ export interface SimulateL1OperationArgs {
   minPayout?: bigint;
   /** The block to simulate on, at its base fee. The latest block when omitted. */
   quoteBlock?: L1OperationQuoteBlock;
+  /** The gas limit of the simulated call. The gas of {@link simulationGasLimit} when omitted. */
+  gas?: bigint;
   /**
    * More state for the simulation, for state that the operation needs but that is not on L1 yet. Do not include the
    * sender. (used by zk.money).
@@ -166,8 +212,7 @@ export async function simulateL1Operation(
   const executorVersion = executorVersionOf(args);
   const quoteBlock = args.quoteBlock ?? (await client.getBlock({ blockTag: 'latest' }));
   const baseFeePerGas = baseFeeOf(quoteBlock);
-  const gas =
-    quoteBlock.gasLimit === undefined ? MAX_SIMULATION_GAS : minBigint(quoteBlock.gasLimit, MAX_SIMULATION_GAS);
+  const gas = args.gas ?? simulationGasLimit(quoteBlock);
   const [block] = await client.simulateBlocks({
     blockNumber: quoteBlock.number,
     blocks: [
