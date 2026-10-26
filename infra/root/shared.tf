@@ -12,7 +12,7 @@ resource "aws_ecr_repository" "tee_service" {
 }
 
 resource "aws_ecr_repository" "shared_service" {
-  for_each             = toset(["relayer", "resolver"])
+  for_each             = toset(["relayer", "resolver", "probes"])
   name                 = "oxide-${each.key}-${var.environment}"
   image_tag_mutability = "IMMUTABLE"
 

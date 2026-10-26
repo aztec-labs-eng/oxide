@@ -96,7 +96,8 @@ processors:
             set(attributes["cloud.platform"], "aws_ecs")
             where attributes["cloud.platform"] == nil
             and (attributes["service.name"] == "oxide-tee-router"
-              or attributes["service.name"] == "oxide-tee-registrar")
+              or attributes["service.name"] == "oxide-tee-registrar"
+              or attributes["service.name"] == "oxide-probes")
           - >-
             set(attributes["cloud.platform"], "aws_lambda")
             where attributes["cloud.platform"] == nil
@@ -275,6 +276,13 @@ exporters:
           - [service.name, deployment.environment.name, service.version, oxide.resolver.sipa_state]
           - [service.name, deployment.environment.name, oxide.resolver.operator_id, oxide.resolver.sipa_state]
         metric_name_selectors: ["^oxide\\.resolver\\.resolutions$"]
+      # The probe alarms select one probe, so the sets have no service.version.
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.probe.name]
+        metric_name_selectors: ["^oxide\\.probe\\.(success|last_run)$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.probe.name, oxide.probe.step_name]
+        metric_name_selectors: ["^oxide\\.probe\\.step\\.duration$"]
       - dimensions: [[service.name, deployment.environment.name, service.version]]
         metric_name_selectors: [".*"]
   awsemf/internal:

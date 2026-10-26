@@ -26,6 +26,7 @@
     "ops:withdraw-frozen-notes": "yarn build && node ./dest/ops/refund_frozen_notes.js",
     "ops:refund-frozen-deposits": "yarn build && node ./dest/ops/refund_frozen_deposits.js",
     "ops:refund-unprocessed-deposit": "yarn build && node ./dest/ops/refund_unprocessed_deposit.js",
+    "ops:seed-refund-probe": "yarn build && node ./dest/ops/seed_refund_probe.js",
     "ops:broadcast-l1-operation": "yarn build && node ./dest/ops/broadcast_l1_operation.js",
     "ops:sponsored-fpc-address": "yarn build && node ./dest/ops/sponsored_fpc_address.js",
     "ops:telemetry-e2e-verification": "yarn build && node ./dest/ops/telemetry_e2e_verification.js"
