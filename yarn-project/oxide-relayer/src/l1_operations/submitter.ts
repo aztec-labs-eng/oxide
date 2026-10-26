@@ -104,6 +104,8 @@ export class L1OperationSubmitter {
   };
   /** The cause each operation was last deferred with, so a held cause logs once. */
   private readonly deferrals = new CauseTransitions();
+  /** The operations whose sent tx has no outcome yet. A batch skips them. */
+  private readonly inFlight = new Set<Hex>();
   private retryNextBatch = false;
 
   constructor(private readonly deps: L1OperationSubmitterDeps) {
@@ -119,7 +121,10 @@ export class L1OperationSubmitter {
 
   async #runBatch(send: SendL1Tx): Promise<L1OperationRunSummary> {
     const summary = this.#drainBackgroundSummary();
-    const due = await this.deps.store.listPendingL1Operations({ dueAt: this.#now() });
+    // A batch can start before the monitor of an earlier batch's tx records its outcome.
+    const due = (await this.deps.store.listPendingL1Operations({ dueAt: this.#now() })).filter(
+      operation => !this.inFlight.has(operation.operationId),
+    );
     if (due.length === 0) {
       return summary;
     }
@@ -410,7 +415,10 @@ export class L1OperationSubmitter {
     } catch {
       // An already rejected monitor is terminal and must be processed before this run returns.
     }
-    const monitor = this.#monitorBroadcast(sent, operation, pending ? this.backgroundSummary : summary);
+    this.inFlight.add(operation.operationId);
+    const monitor = this.#monitorBroadcast(sent, operation, pending ? this.backgroundSummary : summary).finally(() =>
+      this.inFlight.delete(operation.operationId),
+    );
     if (!pending) {
       await monitor;
     }
