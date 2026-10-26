@@ -3,13 +3,14 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { MAINNET_DAI, MAINNET_USDC } from '@oxide/l1-contracts/deposit_tokens.js';
 import {
   ALL_BALANCE,
-  type MultiStepCall,
+  CurveAdapterAbi,
+  MakerPsmAdapterAbi,
+  type MultiStepStep,
   type MultiStepTransfer,
-  curveExchangeCall,
-  psmBuyGemCall,
-  uniswapV3ExactInCall,
+  UniswapV3AdapterAbi,
+  WethAdapterAbi,
+  adapterStep,
   uniswapV3Path,
-  unwrapWethCall,
 } from '@oxide/l1-contracts/multi_step_executor.js';
 import { MAX_DAI_FOR_GAS, SwapRoute } from '@oxide/l1-contracts/swap_on_withdraw.js';
 import { withdrawalNetAmount } from '@oxide/oxide-lib/executor.js';
@@ -86,12 +87,12 @@ export function buildSwapWithdrawal(args: SwapWithdrawalArgs): MultiStepWithdraw
   assertSwapWithdrawal({ ...args, daiForGas, minEthForGas });
   const recipient = args.l1Recipient.toString();
   const transfers: MultiStepTransfer[] = [];
-  const steps: MultiStepCall[] = [];
+  const steps: MultiStepStep[] = [];
   if (daiForGas > 0n) {
     transfers.push({ amount: daiForGas, recipient: args.adapters.uniswapV3.toString() });
-    steps.push(...daiToEthCalls(args, minEthForGas, recipient));
+    steps.push(...daiToEthSteps(args, minEthForGas, recipient));
   }
-  const route = routeCalls(args, args.minOut ?? 0n, recipient);
+  const route = routeSteps(args, args.minOut ?? 0n, recipient);
   transfers.push({ amount: ALL_BALANCE, recipient: route.firstHop });
   steps.push(...route.steps);
   return buildMultiStepWithdrawal({ ...args, transfers, steps });
@@ -104,24 +105,25 @@ export function swapRouteAmountIn(
   return withdrawalNetAmount(args.amount, args.proverTip, args.executor.fee) - args.relayerTip - (args.daiForGas ?? 0n);
 }
 
-function daiToEthCalls(args: SwapWithdrawalArgs, minEthOut: bigint, recipient: Address): MultiStepCall[] {
+function daiToEthSteps(args: SwapWithdrawalArgs, minEthOut: bigint, recipient: Address): MultiStepStep[] {
+  const { adapters, markets } = args;
   return [
-    uniswapV3ExactInCall(args.adapters.uniswapV3.toString(), {
-      path: uniswapV3Path([args.markets.dai.toString(), args.markets.weth.toString()], [UNISWAP_V3_FEE]),
-      amountIn: ALL_BALANCE,
-      minOut: minEthOut,
-      recipient: args.adapters.weth.toString(),
-    }),
-    unwrapWethCall(args.adapters.weth.toString(), { amount: ALL_BALANCE, recipient }),
+    adapterStep(adapters.uniswapV3.toString(), UniswapV3AdapterAbi, 'uniswapV3ExactIn', [
+      uniswapV3Path([markets.dai.toString(), markets.weth.toString()], [UNISWAP_V3_FEE]),
+      ALL_BALANCE,
+      minEthOut,
+      adapters.weth.toString(),
+    ]),
+    adapterStep(adapters.weth.toString(), WethAdapterAbi, 'unwrapWeth', [ALL_BALANCE, recipient]),
   ];
 }
 
-/** The calls of `route`, and the contract that gets the DAI for them. */
-function routeCalls(
+/** The steps of `route`, and the contract that gets the DAI for them. */
+function routeSteps(
   args: SwapWithdrawalArgs,
   minOut: bigint,
   recipient: Address,
-): { firstHop: Address; steps: MultiStepCall[] } {
+): { firstHop: Address; steps: MultiStepStep[] } {
   const { adapters, markets } = args;
   switch (args.route) {
     case SwapRoute.DAI:
@@ -130,26 +132,26 @@ function routeCalls(
       return {
         firstHop: adapters.makerPsm.toString(),
         steps: [
-          psmBuyGemCall(adapters.makerPsm.toString(), {
-            psm: markets.makerPsm.toString(),
-            amountIn: ALL_BALANCE,
+          adapterStep(adapters.makerPsm.toString(), MakerPsmAdapterAbi, 'psmBuyGem', [
+            markets.makerPsm.toString(),
+            ALL_BALANCE,
             minOut,
             recipient,
-          }),
+          ]),
         ],
       };
     case SwapRoute.USDT:
       return {
         firstHop: adapters.curve.toString(),
         steps: [
-          curveExchangeCall(adapters.curve.toString(), {
-            pool: markets.threePool.toString(),
-            i: THREE_POOL_DAI_INDEX,
-            j: THREE_POOL_USDT_INDEX,
-            amountIn: ALL_BALANCE,
+          adapterStep(adapters.curve.toString(), CurveAdapterAbi, 'curveExchange', [
+            markets.threePool.toString(),
+            THREE_POOL_DAI_INDEX,
+            THREE_POOL_USDT_INDEX,
+            ALL_BALANCE,
             minOut,
             recipient,
-          }),
+          ]),
         ],
       };
     case SwapRoute.ETH:
@@ -157,19 +159,19 @@ function routeCalls(
       return {
         firstHop: adapters.makerPsm.toString(),
         steps: [
-          psmBuyGemCall(adapters.makerPsm.toString(), {
-            psm: markets.makerPsm.toString(),
-            amountIn: ALL_BALANCE,
-            minOut: 0n,
-            recipient: adapters.uniswapV3.toString(),
-          }),
-          uniswapV3ExactInCall(adapters.uniswapV3.toString(), {
-            path: uniswapV3Path([markets.usdc.toString(), markets.weth.toString()], [UNISWAP_V3_FEE]),
-            amountIn: ALL_BALANCE,
+          adapterStep(adapters.makerPsm.toString(), MakerPsmAdapterAbi, 'psmBuyGem', [
+            markets.makerPsm.toString(),
+            ALL_BALANCE,
+            0n,
+            adapters.uniswapV3.toString(),
+          ]),
+          adapterStep(adapters.uniswapV3.toString(), UniswapV3AdapterAbi, 'uniswapV3ExactIn', [
+            uniswapV3Path([markets.usdc.toString(), markets.weth.toString()], [UNISWAP_V3_FEE]),
+            ALL_BALANCE,
             minOut,
-            recipient: adapters.weth.toString(),
-          }),
-          unwrapWethCall(adapters.weth.toString(), { amount: ALL_BALANCE, recipient }),
+            adapters.weth.toString(),
+          ]),
+          adapterStep(adapters.weth.toString(), WethAdapterAbi, 'unwrapWeth', [ALL_BALANCE, recipient]),
         ],
       };
     default:

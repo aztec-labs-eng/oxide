@@ -33,7 +33,6 @@ import {
   deriveMultiStepRecoverySalt,
   multiStepRecoverySaltFields,
 } from '@oxide/oxide-client/executors/multi_step_executor.js';
-import type { WithdrawalExecutor } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
 import {
   type SwapAdapters,
   type SwapMarkets,
@@ -41,6 +40,7 @@ import {
   buildSwapWithdrawal,
   swapRouteAmountIn,
 } from '@oxide/oxide-client/executors/swap_withdrawal.js';
+import type { WithdrawalExecutor } from '@oxide/oxide-client/executors/withdrawal_executor.js';
 import { encodeExecutorRelayerPayload } from '@oxide/oxide-lib/executor.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';

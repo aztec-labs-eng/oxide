@@ -9,7 +9,7 @@ import {
 } from '@oxide/l1-contracts/artifacts.js';
 import {
   ALL_BALANCE,
-  type MultiStepCall,
+  type MultiStepStep,
   decodeMultiStepPayload,
   uniswapV3Path,
 } from '@oxide/l1-contracts/multi_step_executor.js';
@@ -65,8 +65,8 @@ function finalizationDataOf(args: SwapWithdrawalArgs, userPayload: Buffer): With
   };
 }
 
-/** The adapter and function of each call, with its arguments. */
-function decodeCalls(steps: MultiStepCall[]) {
+/** The adapter and function of each step, with its arguments. */
+function decodeSteps(steps: MultiStepStep[]) {
   const abis: Record<string, Abi> = {
     [ADAPTERS.curve.toChecksumString()]: CurveAdapterAbi,
     [ADAPTERS.makerPsm.toChecksumString()]: MakerPsmAdapterAbi,
@@ -95,7 +95,7 @@ describe('buildSwapWithdrawal', () => {
       { amount: 10n, recipient: ADAPTERS.uniswapV3.toChecksumString() },
       { amount: ALL_BALANCE, recipient: ADAPTERS.makerPsm.toChecksumString() },
     ]);
-    expect(decodeCalls(payload.steps)).toEqual([
+    expect(decodeSteps(payload.steps)).toEqual([
       [
         ADAPTERS.uniswapV3.toChecksumString(),
         'uniswapV3ExactIn',
@@ -121,7 +121,7 @@ describe('buildSwapWithdrawal', () => {
     const payload = decodeMultiStepPayload(buildSwapWithdrawal(args).operation.userPayload);
 
     expect(payload.transfers).toEqual([{ amount: ALL_BALANCE, recipient: ADAPTERS.curve.toChecksumString() }]);
-    expect(decodeCalls(payload.steps)).toEqual([
+    expect(decodeSteps(payload.steps)).toEqual([
       [
         ADAPTERS.curve.toChecksumString(),
         'curveExchange',
@@ -136,7 +136,7 @@ describe('buildSwapWithdrawal', () => {
     const payload = decodeMultiStepPayload(buildSwapWithdrawal(args).operation.userPayload);
 
     expect(payload.transfers).toEqual([{ amount: ALL_BALANCE, recipient: ADAPTERS.makerPsm.toChecksumString() }]);
-    expect(decodeCalls(payload.steps)).toEqual([
+    expect(decodeSteps(payload.steps)).toEqual([
       [
         ADAPTERS.makerPsm.toChecksumString(),
         'psmBuyGem',
