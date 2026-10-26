@@ -3,7 +3,7 @@
     "underlyingAddress": "0xa3931d71877c0e7a3148cb7eb4463524fec27fbd",
     "underlyingCodeHash": "0xa55c01da656c715cec222ea8fbd63256eb3ca6cbb7236071f2bcbff927f6e35b",
     "bridgeFactory": "bfc-v6",
-    "rollupVersion": "REPLACE_WITH_V6_MAINNET_ROLLUP_VERSION",
+    "rollupVersion": "2070860440",
     "txAmountCap": "5166000000000000000000",
     "rate": "578703703703703703",
     "globalLimit": "50000000000000000000000",
