@@ -405,9 +405,9 @@ contract V5OxidePortal is V5Caps, Ownable, ReentrancyGuardTransient, IV5OxidePor
 
     UNDERLYING.safeTransfer(_args.executor, _args.amount);
     IExecutor(_args.executor)
-      .execute(IExecutor.Flow.FrozenDepositRefund, _args.amount, _args.userPayload, _args.relayerPayload);
+      .execute(IExecutor.Flow.FrozenDepositsRefund, _args.amount, _args.userPayload, _args.relayerPayload);
 
-    emit WithdrawalOrRefund(IExecutor.Flow.FrozenDepositRefund, _args.siloedNullifier, _args.executor, _args.amount);
+    emit WithdrawalOrRefund(IExecutor.Flow.FrozenDepositsRefund, _args.siloedNullifier, _args.executor, _args.amount);
   }
 
   function refundUnprocessedDeposit(IV5OxidePortal.RefundUnprocessedDepositArgs calldata _args)

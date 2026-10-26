@@ -5,8 +5,8 @@ import { TeeRegistryContract } from '@oxide/l1-contracts/tee_registry.js';
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 import type { RpcMethod, RpcParams, RpcResult } from '@oxide/oxide-lib/codec.js';
 import type {
-  FrozenDepositRefundFinalizationInput,
-  FrozenDepositRefundFinalizationOutput,
+  FrozenDepositsRefundFinalizationInput,
+  FrozenDepositsRefundFinalizationOutput,
   FrozenNotesRefundFinalizationInput,
   FrozenNotesRefundFinalizationOutput,
   TokenOperation,
@@ -91,10 +91,10 @@ export class FleetSigner implements RegisteredTeeSigner {
     return this.call('signFrozenNotesRefundFinalization', input);
   }
 
-  signFrozenDepositRefundFinalization(
-    input: FrozenDepositRefundFinalizationInput,
-  ): Promise<FrozenDepositRefundFinalizationOutput> {
-    return this.call('signFrozenDepositRefundFinalization', input);
+  signFrozenDepositsRefundFinalization(
+    input: FrozenDepositsRefundFinalizationInput,
+  ): Promise<FrozenDepositsRefundFinalizationOutput> {
+    return this.call('signFrozenDepositsRefundFinalization', input);
   }
 
   signUnprocessedDepositRefundFinalization(

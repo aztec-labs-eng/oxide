@@ -30,7 +30,7 @@ else
     (cd "$repo_root/noir-projects/$contract" &&
       aztec compile --silence-warnings --inliner-aggressiveness 0 --package "$contract")
   done
-  for circuit in frozen_deposit_refund frozen_notes_refund unprocessed_deposit_refund; do
+  for circuit in frozen_deposits_refund frozen_notes_refund unprocessed_deposit_refund; do
     (cd "$repo_root/noir-projects/$circuit" && aztec-nargo compile --silence-warnings --package "$circuit")
   done
 fi

@@ -164,7 +164,7 @@ export async function deployDepositL1(
     rollupVersion: args.aztec.rollupVersion,
     verifiers: {
       frozenNotes: EthAddress.fromString(verifier),
-      frozenDeposit: EthAddress.fromString(verifier),
+      frozenDeposits: EthAddress.fromString(verifier),
       unprocessedDeposit: EthAddress.fromString(verifier),
     },
   });

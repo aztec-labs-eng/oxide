@@ -259,6 +259,6 @@ const ANCHOR_HEADER: { [M in SigningMethod]: (params: RpcParams<M>) => BlockHead
   signTokenOperation: params => params.anchorBlockHeader,
   signWithdrawalFinalization: params => params.hints.txEffectsHints.txBlockHeader,
   signFrozenNotesRefundFinalization: params => params.frozenTip,
-  signFrozenDepositRefundFinalization: params => params.frozenTip,
+  signFrozenDepositsRefundFinalization: params => params.frozenTip,
   signUnprocessedDepositRefundFinalization: params => params.frozenTip,
 };

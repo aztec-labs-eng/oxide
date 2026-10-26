@@ -310,10 +310,10 @@ test('an app entry has the ordered public field list, with a list of bridges', (
     'plainWithdrawalExecutor',
     'firstProverProofSubmitter',
     'frozenNotesRefundVerifier',
-    'frozenDepositRefundVerifier',
+    'frozenDepositsRefundVerifier',
     'unprocessedDepositRefundVerifier',
     'frozenNotesRefundVkSha256',
-    'frozenDepositRefundVkSha256',
+    'frozenDepositsRefundVkSha256',
     'unprocessedDepositRefundVkSha256',
     'depositSubsidy',
   ]);

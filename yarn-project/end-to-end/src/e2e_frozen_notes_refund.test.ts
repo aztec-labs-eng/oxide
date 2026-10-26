@@ -15,6 +15,7 @@ import { EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
 import type { AztecNode } from '@aztec-labs/aztec.js/node';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { APP_MAX_CALLS } from '@aztec-labs/entrypoints/encoding';
 
 import { StubPasskeySigner } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
@@ -23,6 +24,7 @@ import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import type { RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
+import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type { FrozenNotesRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { captureSnapshot } from '@oxide/snapshot-service/capture.js';
 import { createCaptureSources } from '@oxide/snapshot-service/capture_sources.js';
@@ -59,6 +61,10 @@ const CAROL_L1_RECIPIENT = EthAddress.fromString(`0x${'ca201'.padStart(40, '0')}
 const FIRST_NOTE = TX_AMOUNT_CAP - 1n;
 const SECOND_NOTE = TX_AMOUNT_CAP - 10n;
 const OVER_CAP = FIRST_NOTE + SECOND_NOTE;
+// A full batch: as many notes as one frozen-notes proof holds, each with a distinct non-zero amount.
+const FULL_BATCH_NOTE_AMOUNTS = Array.from({ length: MAX_FROZEN_NOTES_PER_REFUND }, (_, i) => 100n + BigInt(i));
+const FULL_BATCH_TOTAL = FULL_BATCH_NOTE_AMOUNTS.reduce((sum, amount) => sum + amount, 0n);
+const FULL_BATCH_L1_RECIPIENT = EthAddress.fromString(`0x${'f011'.padStart(40, '0')}`);
 
 describe('e2e_frozen_notes_refund', () => {
   let rollupSetup: RollupSetup;
@@ -92,6 +98,8 @@ describe('e2e_frozen_notes_refund', () => {
   // Deployed and funded in the outer beforeAll with the rest of the chain state, frozen and read in the over-cap
   // discovery describe below.
   let overCapPortal: Portal;
+  // Holds a full batch of Alice's notes, materialized in the outer beforeAll and refunded in one proof below.
+  let fullBatchPortal: Portal;
   // Every chain read of the refund flows goes through this client, served from a capture of the chain — the tests
   // double as proof that a snapshot can drive a real recovery.
   let snapshot: SnapshotService;
@@ -162,7 +170,9 @@ describe('e2e_frozen_notes_refund', () => {
       finalization.signature,
       { waitForReceipt: true },
     );
-    logger.info(`[refund-gas] refundFrozenNotes (1 nullifier): real refund tx gasUsed=${receipt?.gasUsed}`);
+    logger.info(
+      `[refund-gas] refundFrozenNotes (${finalization.nullifiers.length} nullifiers): real refund tx gasUsed=${receipt?.gasUsed}`,
+    );
   }
 
   // Materialize a settled note for `recipient`: deposit to `sender`, then transfer to `recipient` (the transfer
@@ -254,6 +264,20 @@ describe('e2e_frozen_notes_refund', () => {
     // Carol's own transaction runs her account contract against her passkey set.
     await portalD.transfer(carol, bob, CAROL_TRANSFER_AMOUNT);
 
+    logger.info(`Materializing a full batch of ${MAX_FROZEN_NOTES_PER_REFUND} notes for Alice`);
+    fullBatchPortal = await factory.deployPortal({ mintAmount: FULL_BATCH_TOTAL });
+    // One deposit to Bob, then one transfer per note: each transfer mints one note for Alice. The account entrypoint
+    // takes at most `APP_MAX_CALLS` calls and the send adds `publish_da`, so a tx holds one transfer fewer. Each tx
+    // squashes Bob's intermediate change notes.
+    await fullBatchPortal.depositAndStore(bob, FULL_BATCH_TOTAL);
+    const transfersPerTx = APP_MAX_CALLS - 1;
+    for (let i = 0; i < FULL_BATCH_NOTE_AMOUNTS.length; i += transfersPerTx) {
+      for (const amount of FULL_BATCH_NOTE_AMOUNTS.slice(i, i + transfersPerTx)) {
+        fullBatchPortal.transferOps(bob, alice, amount);
+      }
+      await fullBatchPortal.submit(bob);
+    }
+
     logger.info('Materializing the over-cap portal notes');
     overCapPortal = await factory.deployPortal({ mintAmount: OVER_CAP });
     let lastSetupReceipt;
@@ -270,6 +294,7 @@ describe('e2e_frozen_notes_refund', () => {
     expect(await portalB.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT_B + BOB_DEPOSIT_AMOUNT_B);
     expect(await overCapPortal.getPrivateBalance(alice)).toBe(OVER_CAP);
     expect(await portalD.getPrivateBalance(carol)).toBe(CAROL_DEPOSIT_AMOUNT - CAROL_TRANSFER_AMOUNT);
+    expect(await fullBatchPortal.getPrivateBalance(alice)).toBe(FULL_BATCH_TOTAL);
 
     // Wait for the last setup tx to be proven so each test's `portal.freeze()` captures an archive that
     // includes all of the deposits, the materializing transfers, and the transfers above — the same archive the
@@ -757,6 +782,45 @@ describe('e2e_frozen_notes_refund', () => {
             signer: portalC.signer,
           }),
         ).rejects.toThrow(/Unique note hash not found/);
+      },
+      TIMEOUT,
+    );
+  });
+
+  describe('refund of a full batch of notes', () => {
+    beforeAll(async () => {
+      await fullBatchPortal.freeze();
+    }, TIMEOUT);
+
+    it(
+      `Alice refunds ${MAX_FROZEN_NOTES_PER_REFUND} frozen notes in one refundFrozenNotes`,
+      async () => {
+        const notes = await getRefundableFrozenNotes(
+          fullBatchPortal.portal,
+          fullBatchPortal.contract,
+          snapshot,
+          alice,
+          fullBatchPortal.resolveSpendMetadata,
+        );
+        expect(notes.map(n => n.amount.toBigInt()).sort((a, b) => Number(a - b))).toEqual(FULL_BATCH_NOTE_AMOUNTS);
+
+        const { proof, finalization } = await buildWithdrawalProof(fullBatchPortal, alice, FULL_BATCH_L1_RECIPIENT, {
+          notes,
+          expectedAmount: FULL_BATCH_TOTAL,
+        });
+        // No slot of the proof is padding: every nullifier is a real note's.
+        expect(finalization.nullifiers).toHaveLength(MAX_FROZEN_NOTES_PER_REFUND);
+        expect(finalization.nullifiers.every(nullifier => !nullifier.isZero())).toBe(true);
+
+        await submitFrozenNotesRefund(fullBatchPortal, FULL_BATCH_L1_RECIPIENT, FULL_BATCH_TOTAL, finalization, proof);
+
+        expect(await fullBatchPortal.getPublicTokenBalance(FULL_BATCH_L1_RECIPIENT)).toBe(FULL_BATCH_TOTAL);
+        expect(await fullBatchPortal.getPortalBalance()).toBe(0n);
+
+        // Each note is spent, so the same batch cannot be refunded again.
+        await expect(
+          submitFrozenNotesRefund(fullBatchPortal, FULL_BATCH_L1_RECIPIENT, FULL_BATCH_TOTAL, finalization, proof),
+        ).rejects.toThrow(/RefundNullifierAlreadySpent/);
       },
       TIMEOUT,
     );

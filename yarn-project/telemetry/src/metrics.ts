@@ -4,6 +4,7 @@ import {
   HTTP_ROUTE,
   L1_OBSERVER_CHECK_NAME,
   L1_OBSERVER_DEPLOYMENT_LABEL,
+  L1_OBSERVER_MIGRATION_FLOW,
   L1_OBSERVER_OPERATION_KIND,
   L1_OBSERVER_PORTAL,
   L1_OBSERVER_TOKEN_SYMBOL,
@@ -822,7 +823,7 @@ export const L1_OBSERVER_MIGRATION_REFUND_PENDING = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.migration.refund_pending',
   description:
-    'Number of refund operations on the portal of a manifest entry, or through its migration subsidy, that are broadcast for longer than the pending threshold and whose simulation runs.',
+    'Number of refund operations on the portal of a manifest entry, or through its migration subsidy, that are broadcast, have no spent nullifier, and whose last simulation runs or reverts on an unregistered TEE or a cap.',
   unit: '{operation}',
   valueType: 'int',
   requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
@@ -833,10 +834,53 @@ export const L1_OBSERVER_MIGRATION_REFUND_PENDING_OLDEST_AGE = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.migration.refund_pending_oldest_age',
   description:
-    'Age of the oldest pending refund operation of a manifest entry, from the block timestamp of its broadcast.',
+    'Age of the oldest pending refund operation of a manifest entry, from the block timestamp of its broadcast. Zero when no refund is pending.',
   unit: 's',
   valueType: 'double',
   requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_MIGRATION_COUNT = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.migration.count',
+  description:
+    'Number of Migrated events of the migration executors whose destination is a manifest entry, by exit flow of the old portal, from the deploy block of the entry.',
+  unit: '{migration}',
+  valueType: 'int',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL, L1_OBSERVER_MIGRATION_FLOW] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_MIGRATION_VOLUME = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.migration.volume',
+  description:
+    'Amount that the migration executors of a manifest entry deposited into its portal, by exit flow of the old portal, from the deploy block of the entry. The relayer tip is not included.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL, L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_MIGRATION_FLOW] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_MIGRATION_TIP_VOLUME = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.migration.tip_volume',
+  description:
+    'Relayer tips that the migration executors of a manifest entry paid from the migrated amount, from the deploy block of the entry.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL, L1_OBSERVER_TOKEN_SYMBOL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_MIGRATION_SUBSIDY_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.migration.subsidy_balance',
+  description: 'Payout token balance of the migration subsidies whose destination is a manifest entry.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL, L1_OBSERVER_TOKEN_SYMBOL] as const,
   optionalAttributes: [],
 });
 
@@ -1002,6 +1046,10 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_SWAP_ESCROW_FACTORIES,
   L1_OBSERVER_MIGRATION_REFUND_PENDING,
   L1_OBSERVER_MIGRATION_REFUND_PENDING_OLDEST_AGE,
+  L1_OBSERVER_MIGRATION_COUNT,
+  L1_OBSERVER_MIGRATION_VOLUME,
+  L1_OBSERVER_MIGRATION_TIP_VOLUME,
+  L1_OBSERVER_MIGRATION_SUBSIDY_BALANCE,
   L1_OBSERVER_L1_BASE_FEE,
   L1_OBSERVER_L1_PRIORITY_FEE,
   L1_OBSERVER_RELAYER_BREAK_EVEN,

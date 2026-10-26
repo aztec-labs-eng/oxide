@@ -90,7 +90,7 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     );
   }
 
-  function test_revertsOnDoubleSpendViaFrozenDepositPath()
+  function test_revertsOnDoubleSpendViaFrozenDepositsPath()
     external
     givenTeeIsRegistered("tee-unprocessed-cross-path-replay")
     givenDepositIsRecorded(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX)
@@ -100,11 +100,11 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     bytes memory proof = hex"c0ffee";
 
     underlying.mint(address(portal), p.amount);
-    bytes32[] memory frozenDepositPublicInputs =
-      _frozenDepositRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, DEFAULT_SILOED_NULLIFIER);
-    frozenDepositRefundVerifier.setExpected(proof, frozenDepositPublicInputs);
-    bytes memory frozenDepositSig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
-    _refundFrozenDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, frozenDepositSig);
+    bytes32[] memory frozenDepositsPublicInputs =
+      _frozenDepositsRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, DEFAULT_SILOED_NULLIFIER);
+    frozenDepositsRefundVerifier.setExpected(proof, frozenDepositsPublicInputs);
+    bytes memory frozenDepositSig = _signTee(teePk, _frozenDepositsRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+    _refundFrozenDeposits(p, DEFAULT_SILOED_NULLIFIER, proof, frozenDepositSig);
     assertTrue(portal.$isRefundNullifierSpent(DEFAULT_SILOED_NULLIFIER));
 
     bytes memory sig = _signTee(
@@ -148,7 +148,7 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     _refundUnprocessedDeposit(p, DEFAULT_SILOED_NULLIFIER, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, proof, sig);
   }
 
-  function test_cannotReplayAuthSignatureFromFrozenDepositPath()
+  function test_cannotReplayAuthSignatureFromFrozenDepositsPath()
     external
     givenTeeIsRegistered("tee-unprocessed-wrong-domain")
     givenDepositIsRecorded(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX)
@@ -166,7 +166,7 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     );
     unprocessedDepositRefundVerifier.setExpected(proof, publicInputs);
 
-    bytes memory wrongDomainSig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+    bytes memory wrongDomainSig = _signTee(teePk, _frozenDepositsRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
 
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
     _refundUnprocessedDeposit(

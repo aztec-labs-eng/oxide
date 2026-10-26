@@ -26,7 +26,7 @@ export const WITHDRAWAL_RELAYER_POLL_INTERVAL_MS = 5_000;
 export const EXIT_FLOW = {
   withdrawal: 0,
   frozenNotesRefund: 1,
-  frozenDepositRefund: 2,
+  frozenDepositsRefund: 2,
   unprocessedDepositRefund: 3,
 } as const;
 
