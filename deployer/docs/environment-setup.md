@@ -227,8 +227,21 @@ Operations funder    ETH and L1 fee asset     tops up unit keys during runs
 L2 deployer          fee juice on each L2     L2 token and broadcaster deployments
 ```
 
-Fund the L2 deployer by hand: bridge fee juice from L1 to its address on each
-L2 it deploys to. No script does this yet.
+Fund the L2 deployer by hand on each L2 it deploys to. The operations funder
+bridges AMOUNT of the fee asset to it when it holds less than MINIMUM fee
+juice, then claims it on L2. Both values are in base units:
+
+```sh
+export TARGET_ENVIRONMENT=<environment>
+source deployer/bash/shared/load_deploy_env.sh \
+  L1_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY RELEASE_BUCKET OPERATIONS_FUNDER_PRIVATE_KEY
+node deployer/dist/cli.js fund_l2_account oxide/<environment>/shared/l2-deployer-secret \
+  l2-deployer <minimum> <amount> --check
+```
+
+`--check` sends nothing. It prints the L2 deployer address, its fee juice, the
+funder's balances and the action that a run takes. Run the same command without
+`--check` to fund.
 
 The operations funder tops these up during runs, so keep it funded:
 
