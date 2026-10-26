@@ -37,7 +37,8 @@ locals {
   otel    = zipmap(data.aws_ssm_parameters_by_path.otel.names, nonsensitive(data.aws_ssm_parameters_by_path.otel.values))
 
   # Each probe runs as one scheduled Fargate task. The task fails the run when it passes timeout_seconds, and the
-  # missing-data alarm fires when no run reports for missing_hours.
+  # missing-data alarm fires when no run reports for missing_hours. The failure alarm fires after failed_runs failed
+  # runs in a row, with one run in each failure_period seconds.
   probes = {
     refund_dry_run = {
       schedule        = "rate(6 hours)"
@@ -45,6 +46,8 @@ locals {
       memory          = 16384
       timeout_seconds = 3600
       missing_hours   = 13
+      failure_period  = 3600
+      failed_runs     = 1
       environment = {
         OXIDE_PROBE_REFUND_LABEL            = var.refund_label
         OXIDE_PROBE_DEPLOY_PARAMETER_PREFIX = "${local.prefix}/deploy"

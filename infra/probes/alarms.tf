@@ -11,14 +11,15 @@ locals {
 resource "aws_cloudwatch_metric_alarm" "probe_failed" {
   for_each          = local.probes
   alarm_name        = "oxide-probe-failed-${var.deployment_env}-${each.key}"
-  alarm_description = "The ${each.key} probe failed or did not finish in ${each.value.timeout_seconds} seconds. A real zk.money flow does not work on this environment. Read the probe log group /oxide/probes/${var.deployment_env}: it names the portal, the step, and the error."
+  alarm_description = "The ${each.key} probe failed ${each.value.failed_runs} time(s) in a row or did not finish in ${each.value.timeout_seconds} seconds. A real zk.money flow does not work on this environment. Read the probe log group /oxide/probes/${var.deployment_env}: it names the portal, the step, and the error."
   namespace         = "Oxide"
   metric_name       = "oxide.probe.success"
   dimensions        = local.probe_dimensions[each.key]
 
   statistic           = "Minimum"
-  period              = 3600
-  evaluation_periods  = 1
+  period              = each.value.failure_period
+  evaluation_periods  = each.value.failed_runs
+  datapoints_to_alarm = each.value.failed_runs
   comparison_operator = "LessThanThreshold"
   threshold           = 1
   treat_missing_data  = "ignore"

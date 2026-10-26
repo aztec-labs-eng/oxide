@@ -29,3 +29,12 @@ Seed the probe account on each portal of the label before the freeze, with `yarn
 5. After each change to the file (a `pending` deposit is one that the script did not confirm; the probe ignores it): `aws secretsmanager put-secret-value --secret-id oxide/<env>/probes/refund-dry-run-account --secret-string file://probe-account.json`.
 
 After the freeze, a deposit kind that has no seed on a frozen portal, or whose seed has another refund kind, fails the probe. The probe checks the other refunds before it fails.
+
+## self_sipa_deposit and sponsored_tx
+
+These probes are not deployed. They need a ClaimFPC to sponsor their L2 txs, and this repository has no ClaimFPC artifact, so both skip with "ClaimFPC not configured" (`src/claim_fpc.ts`). The package keeps their steps (`probe.ts`) and their config (`src/app_config.ts`) as scaffolding.
+
+- `self_sipa_deposit` funds a fresh deposit SIPA of the probe account with the fee token, broadcasts the SIPA event and the sweep in one sponsored L2 tx, and waits for a relayer to sweep the SIPA.
+- `sponsored_tx` sends one sponsored SIPA event from the probe account to itself.
+
+To add them, get a ClaimFPC artifact for the Aztec release that this repository pins and a builder that sends calls in one tx through the ClaimFPC `sponsor` entrypoint. Replace `claimFpcNotConfigured` with loaders that use them. In the `fund` step of `self_sipa_deposit`, log the SIPA address and the shared secret salt before the transfer, or a failure after the transfer strands the funds. Then add the probes, their environment and their secrets (the probe account and an L1 funder key) to `infra/probes`.

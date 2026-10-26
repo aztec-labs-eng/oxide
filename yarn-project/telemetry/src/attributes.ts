@@ -224,7 +224,7 @@ export const PROBE_NAME = defineAttribute({
   name: 'oxide.probe.name',
   description: 'The probe that a value belongs to.',
   valueType: 'string',
-  allowedValues: ['refund_dry_run'] as const,
+  allowedValues: ['refund_dry_run', 'self_sipa_deposit', 'sponsored_tx'] as const,
   privacy: 'A fixed enum of probe names; it contains no user data.',
 });
 
