@@ -112,7 +112,7 @@ const DEFAULT_SLIPPAGE_BPS = 50n;
 const SIMULATION_GAS = 15_000_000n;
 const SIMULATION_TIP_RECIPIENT: Address = '0x00000000000000000000000000000000000071fe';
 /** A stand-in contract for the ETH balance reads of a simulated block. */
-const BALANCE_READER: Address = '0x00000000000000000000000000000000000BA1a5';
+const BALANCE_READER: Address = '0x00000000000000000000000000000000000ba1a5';
 /** `return(0, 32)` of `balance(calldataload(0))`. */
 const BALANCE_READER_CODE: Hex = '0x6000353160005260206000f3';
 
