@@ -1,8 +1,5 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { sha256ToField } from '@aztec/foundation/crypto/sha256';
-
-import { withdrawalBroadcastUserPayload } from '@oxide/l1-contracts/oxide_portal.js';
-import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
 
 import { describe, expect, it } from '@jest/globals';
 import { keccak256, toHex } from 'viem';
@@ -55,40 +52,28 @@ describe('buildCallWithdrawal', () => {
     const executor = EthAddress.random();
     const from = await AztecAddress.random();
 
-    const portal = EthAddress.random();
-    const { operation, userPayloadHash, release } = buildCallWithdrawal({
+    const { operation, userPayloadHash } = buildCallWithdrawal({
       from,
       executor,
-      portal,
-      asset: EthAddress.random(),
       payload: PAYLOAD,
-      amount: 1015n,
+      amount: 1010n,
       proverTip: 10n,
-      fpcFundingCut: 5n,
     });
 
     expect(operation.kind).toBe('withdraw');
     expect(operation.executor.equals(executor)).toBe(true);
     expect(decodeCallPayload(`0x${operation.userPayload.toString('hex')}`)).toEqual(PAYLOAD);
     expect(userPayloadHash).toEqual(sha256ToField([operation.userPayload]));
-    expect(release.target.equals(portal)).toBe(true);
-    expect(release.condition).toEqual(L1OperationCondition.messageInOutbox());
-    expect(withdrawalBroadcastUserPayload(`0x${release.calldata.toString('hex')}`)).toBe(
-      `0x${operation.userPayload.toString('hex')}`,
-    );
   });
 
-  it('checks the payload against the amount after the prover tip and the funding cut', async () => {
+  it('checks the payload against the amount after the prover tip', async () => {
     expect(() =>
       buildCallWithdrawal({
         from: AztecAddress.ZERO,
         executor: EthAddress.random(),
-        portal: EthAddress.random(),
-        asset: EthAddress.random(),
         payload: PAYLOAD,
-        amount: 1010n,
+        amount: 1000n,
         proverTip: 10n,
-        fpcFundingCut: 5n,
       }),
     ).toThrow('maxSpend');
     await Promise.resolve();

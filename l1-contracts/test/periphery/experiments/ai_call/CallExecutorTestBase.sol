@@ -49,7 +49,7 @@ abstract contract CallExecutorHelpers is OxidePortalBase {
   }
 
   function _relayerArgs() internal pure returns (bytes memory) {
-    return abi.encode(RELAYER, address(0));
+    return abi.encodePacked(RELAYER);
   }
 
   function _callWithdrawArgs(OxidePortal _portal, address _executor, uint256 _amount, bytes memory _userPayload)
@@ -65,7 +65,7 @@ abstract contract CallExecutorHelpers is OxidePortalBase {
       randomness: uint256(withdrawalId)
     });
     DataStructures.L2ToL1Msg memory message = DataStructures.L2ToL1Msg({
-      sender: DataStructures.L2Actor({actor: _portal.L2_PORTAL(), version: ROLLUP_VERSION}),
+      sender: DataStructures.L2Actor({actor: _portal.L2_TOKEN(), version: ROLLUP_VERSION}),
       recipient: DataStructures.L1Actor({actor: address(_portal), chainId: block.chainid}),
       content: Hash.sha256ToField(
         abi.encodeWithSignature(

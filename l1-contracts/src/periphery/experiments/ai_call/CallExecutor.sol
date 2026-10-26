@@ -6,10 +6,6 @@ import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 
-interface IPortalFundingCut {
-  function FPC_FUNDING_CUT() external view returns (uint256);
-}
-
 contract CallExecutor is IExecutor {
   using SafeERC20 for IERC20;
 
@@ -57,7 +53,7 @@ contract CallExecutor is IExecutor {
   uint256 public constant MAX_OUTPUT_CHECKS = 8;
   uint256 public constant CHECK_GAS_BASE = 120_000;
   uint256 public constant CHECK_GAS_PER_OUTPUT = 30_000;
-  uint256 internal constant RELAYER_PAYLOAD_BYTES = 2 * 32;
+  uint256 internal constant RELAYER_PAYLOAD_BYTES = 20;
 
   address public immutable PORTAL;
   IERC20 public immutable ASSET;
@@ -162,7 +158,7 @@ contract CallExecutor is IExecutor {
     if (_amount == 0) {
       return;
     }
-    if (IOxidePortal(PORTAL).$frozen() || _amount <= IPortalFundingCut(PORTAL).FPC_FUNDING_CUT()) {
+    if (IOxidePortal(PORTAL).$frozen()) {
       ASSET.safeTransfer(_payload.postFreezeFallbackRecipient, _amount);
       return;
     }
@@ -187,12 +183,6 @@ contract CallExecutor is IExecutor {
 
   function _decodeRelayerPayload(bytes calldata _payload) private pure returns (address) {
     require(_payload.length == RELAYER_PAYLOAD_BYTES, CallExecutor__InvalidRelayerPayload());
-    uint256 tipRecipientWord = uint256(bytes32(_payload[0:32]));
-    uint256 withdrawalSubsidyWord = uint256(bytes32(_payload[32:64]));
-    require(
-      tipRecipientWord == uint160(tipRecipientWord) && withdrawalSubsidyWord == uint160(withdrawalSubsidyWord),
-      CallExecutor__InvalidRelayerPayload()
-    );
-    return address(uint160(tipRecipientWord));
+    return address(bytes20(_payload));
   }
 }

@@ -65,8 +65,6 @@ export interface VerifyContext {
   asset: { address: Address; symbol: string; decimals: number };
   /** The amount the portal gives the executor: the withdrawal amount less the prover tip and the funding cut. */
   executorAmount: bigint;
-  /** The portal's `FPC_FUNDING_CUT`, which a fallback redeposit pays again. */
-  fpcFundingCut?: bigint;
   outcome: ConfirmedOutcome;
   relayerTip: bigint;
   fallbackRelayerTip: bigint;
@@ -483,12 +481,7 @@ function executeCalldata(args: SimulateExecuteArgs): Hex {
   return encodeFunctionData({
     abi: CallExecutorAbi,
     functionName: 'execute',
-    args: [
-      0,
-      args.executorAmount,
-      encodeCallPayload(args.payload),
-      encodeAbiParameters([{ type: 'address' }, { type: 'address' }], [SIMULATION_TIP_RECIPIENT, zeroAddress]),
-    ],
+    args: [0, args.executorAmount, encodeCallPayload(args.payload), SIMULATION_TIP_RECIPIENT],
   });
 }
 
@@ -685,7 +678,7 @@ export async function verifyProposal(
       `at ${ctx.outcome.recipient}. The executor enforces this on chain. Simulated: ${formatUnits(observed, decimals)}.`,
     `Unspent ${ctx.asset.symbol} returns to your Oxide balance.`,
     `If the check fails, the call fails, or it has not run by ${new Date(Number(ctx.deadline) * 1000).toISOString()}, ` +
-      `${asset(ctx.executorAmount - ctx.fallbackRelayerTip - (ctx.fpcFundingCut ?? 0n), ctx)} returns to your Oxide balance.`,
+      `${asset(ctx.executorAmount - ctx.fallbackRelayerTip, ctx)} returns to your Oxide balance.`,
     `Model explanation (not verified): ${proposal.explanation || '(none)'}`,
   );
   return { approved: true, tier, problems: [], review, payload, simulation: final };

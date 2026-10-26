@@ -17,7 +17,6 @@ contract CallExecutorAdversarialTest is CallExecutorHelpers {
 
   function setUp() public override {
     super.setUp();
-    _initialize();
     _registerSigner();
     executor = new CallExecutor(IOxidePortal(address(portal)));
     curatedUsdc = new AiCallToken();

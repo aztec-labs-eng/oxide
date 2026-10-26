@@ -24,7 +24,6 @@ contract AiCallPortal {
 
   IERC20 public immutable UNDERLYING;
   bool public $frozen;
-  uint256 public FPC_FUNDING_CUT;
 
   event Deposit(bytes32 indexed recipientCommitment, uint256 amount);
 

@@ -102,7 +102,6 @@ contract CallExecutorCuratorVaultTest is CallExecutorHelpers {
 
   function setUp() public override {
     super.setUp();
-    _initialize();
     _registerSigner();
     executor = new CallExecutor(IOxidePortal(address(portal)));
     market = new AiCallLendingMarket(IERC20(address(underlying)), 450);

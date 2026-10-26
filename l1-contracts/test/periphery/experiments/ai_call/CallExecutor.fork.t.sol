@@ -31,25 +31,8 @@ contract CallExecutorForkTest is CallExecutorHelpers {
     vm.createSelectFork(rpc, vm.envOr("MAINNET_FORK_BLOCK", DEFAULT_FORK_BLOCK));
     super.setUp();
 
+    _registerSigner();
     daiPortal = _buildPortal(address(DAI));
-    vm.startPrank(OWNER);
-    daiPortal.initialize(L2_PORTAL);
-    daiPortal.approveTeePcr0(keccak256(TEST_TEE_PCR0));
-    vm.stopPrank();
-    nitroValidator.setRegistrationPtrs(uint64(block.timestamp * 1000), 0, 48);
-    daiPortal.registerTee(
-      bytes.concat(
-        TEST_TEE_PCR0,
-        abi.encodePacked(
-          _registrationUserData(TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y)
-        )
-      ),
-      hex"1234",
-      TEST_TEE_PUBLIC_KEY_X,
-      TEST_TEE_PUBLIC_KEY_Y,
-      TEST_ENC_PUB_KEY_X,
-      TEST_ENC_PUB_KEY_Y
-    );
     executor = new CallExecutor(IOxidePortal(address(daiPortal)));
     deal(address(DAI), address(daiPortal), AMOUNT);
   }

@@ -23,7 +23,6 @@ contract CallExecutorTest is CallExecutorHelpers {
 
   function setUp() public override {
     super.setUp();
-    _initialize();
     _registerSigner();
     executor = new CallExecutor(IOxidePortal(address(portal)));
     vault = new AiCallVault(address(underlying));
@@ -173,57 +172,6 @@ contract CallExecutorTest is CallExecutorHelpers {
   }
 }
 
-contract CallExecutorFundingCutTest is CallExecutorHelpers {
-  uint256 internal constant AMOUNT = 1000e18;
-  uint256 internal constant CUT = 1e18;
-
-  CallExecutor internal executor;
-  AiCallVault internal vault;
-  uint256 internal inboxBefore;
-
-  function setUp() public override {
-    fpcFundingCut = CUT;
-    super.setUp();
-    _initialize();
-    _registerSigner();
-    executor = new CallExecutor(IOxidePortal(address(portal)));
-    vault = new AiCallVault(address(underlying));
-    underlying.mint(address(portal), 100 * AMOUNT);
-  }
-
-  function _withdraw(uint256 _spend) internal {
-    CallExecutor.UserPayload memory p = _payload(
-      address(vault),
-      abi.encodeCall(vault.deposit, (_spend, L1_RECIPIENT)),
-      _spend,
-      _oneCheck(address(vault), L1_RECIPIENT, _spend)
-    );
-    IOxidePortal.WithdrawArgs memory args = _callWithdrawArgs(portal, address(executor), AMOUNT, abi.encode(p));
-    inboxBefore = inbox.callCount();
-    vm.prank(RELAYER);
-    portal.withdraw(args);
-  }
-
-  function test_WhenTheLeftoverIsAtMostTheFundingCut_ThenTheL1FallbackRecipientGetsIt() external {
-    uint256 executorAmount = AMOUNT - CUT;
-    _withdraw(executorAmount - RELAYER_TIP - CUT);
-
-    assertEq(underlying.balanceOf(POST_FREEZE_RECIPIENT), CUT, "the dust goes to the L1 fallback recipient");
-    assertEq(inbox.callCount(), inboxBefore, "the dust is not redeposited");
-    assertEq(underlying.balanceOf(address(executor)), 0, "the executor holds nothing");
-  }
-
-  function test_WhenTheLeftoverExceedsTheFundingCut_ThenItIsRedepositedLessTheCut() external {
-    uint256 executorAmount = AMOUNT - CUT;
-    uint256 fpcBefore = underlying.balanceOf(FPC_FUNDER);
-    _withdraw(executorAmount - RELAYER_TIP - 10e18);
-
-    assertEq(inbox.callCount(), inboxBefore + 1, "the leftover is redeposited");
-    assertEq(underlying.balanceOf(FPC_FUNDER), fpcBefore + 2 * CUT, "the withdrawal and the redeposit each pay the cut");
-    assertEq(underlying.balanceOf(POST_FREEZE_RECIPIENT), 0);
-  }
-}
-
 contract CallExecutorRouterTest is CallExecutorHelpers {
   uint256 internal constant AMOUNT = 1000e18;
   uint256 internal constant SPEND = AMOUNT - RELAYER_TIP;
@@ -235,7 +183,6 @@ contract CallExecutorRouterTest is CallExecutorHelpers {
 
   function setUp() public override {
     super.setUp();
-    _initialize();
     _registerSigner();
     executor = new CallExecutor(IOxidePortal(address(portal)));
     usdc = new AiCallToken();
