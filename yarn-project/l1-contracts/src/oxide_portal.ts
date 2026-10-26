@@ -307,21 +307,21 @@ export class OxidePortalContract {
     );
   }
 
-  async refundFrozenDeposit(
+  async refundFrozenDeposits(
     executorCall: ExecutorCall,
     amount: bigint,
-    siloedNullifier: Fr,
+    nullifiers: Fr[],
     proof: Buffer,
     teeSignature: Signature,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
-      'refundFrozenDeposit',
+      'refundFrozenDeposits',
       [
         {
           ...encodeExecutorCall(executorCall),
           amount,
-          siloedNullifier: siloedNullifier.toString(),
+          nullifiers: nullifiers.map(n => n.toString()),
           proof: `0x${proof.toString('hex')}`,
           teeSignature: teeSignature.toString(),
         },

@@ -355,7 +355,7 @@ export class RollupSetup {
 
   /**
    * The L2 recipient arguments of a deposit refund: the passkey handle of the funded account at `l2Recipient` and
-   * its master nullifier hiding key. Spread into the `refundFrozenDeposit` / `refundUnprocessedDeposit` args.
+   * its master nullifier hiding key. Spread into the `refundFrozenDeposits` / `refundUnprocessedDeposit` args.
    */
   async refundRecipient(
     l2Recipient: AztecAddress,

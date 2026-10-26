@@ -72,7 +72,7 @@ abstract contract OxidePortalBase is Test {
   MockRollup internal rollup;
   MockRegistry internal registry;
   MockProofVerifier internal frozenNotesRefundVerifier;
-  MockProofVerifier internal frozenDepositRefundVerifier;
+  MockProofVerifier internal frozenDepositsRefundVerifier;
   MockProofVerifier internal unprocessedDepositRefundVerifier;
   MockCertManager internal certManager;
   MockNitroValidator internal nitroValidator;
@@ -151,7 +151,7 @@ abstract contract OxidePortalBase is Test {
     _setupInbox();
     registry = new MockRegistry();
     frozenNotesRefundVerifier = new MockProofVerifier();
-    frozenDepositRefundVerifier = new MockProofVerifier();
+    frozenDepositsRefundVerifier = new MockProofVerifier();
     unprocessedDepositRefundVerifier = new MockProofVerifier();
     certManager = new MockCertManager();
     nitroValidator = new MockNitroValidator();
@@ -231,7 +231,7 @@ abstract contract OxidePortalBase is Test {
       ROLLUP_VERSION,
       OxidePortal.RefundVerifiers({
         frozenNotes: IVerifier(address(frozenNotesRefundVerifier)),
-        frozenDeposit: IVerifier(address(frozenDepositRefundVerifier)),
+        frozenDeposits: IVerifier(address(frozenDepositsRefundVerifier)),
         unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
       }),
       TX_AMOUNT_CAP,
@@ -393,18 +393,31 @@ abstract contract OxidePortalBase is Test {
     );
   }
 
-  function _frozenDepositRefundFinalDigest(WithdrawParams memory p, bytes32 _siloedNullifier)
+  function _frozenDepositsRefundFinalDigest(WithdrawParams memory p, bytes32 _siloedNullifier)
+    internal
+    view
+    returns (bytes32)
+  {
+    return _frozenDepositsRefundFinalDigest(p, _oneNullifier(_siloedNullifier));
+  }
+
+  function _frozenDepositsRefundFinalDigest(WithdrawParams memory p, bytes32[] memory _nullifiers)
     internal
     view
     returns (bytes32)
   {
     bytes32[] memory publicInputs =
-      _frozenDepositRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, _siloedNullifier);
-    return _teeFrozenDepositRefundFinalDigest(publicInputs);
+      _frozenDepositsRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, _nullifiers);
+    return _teeFrozenDepositsRefundFinalDigest(publicInputs);
   }
 
-  function _teeFrozenDepositRefundFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes32) {
-    return sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND, _publicInputs));
+  function _oneNullifier(bytes32 _nullifier) internal pure returns (bytes32[] memory nullifiers) {
+    nullifiers = new bytes32[](1);
+    nullifiers[0] = _nullifier;
+  }
+
+  function _teeFrozenDepositsRefundFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes32) {
+    return sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_DEPOSITS_REFUND, _publicInputs));
   }
 
   function _content(WithdrawParams memory p) internal pure returns (IOxidePortal.WithdrawContent memory) {
@@ -507,19 +520,28 @@ abstract contract OxidePortalBase is Test {
     );
   }
 
-  function _refundFrozenDeposit(
+  function _refundFrozenDeposits(
     WithdrawParams memory p,
     bytes32 _siloedNullifier,
     bytes memory _proof,
     bytes memory _signature
   ) internal {
-    portal.refundFrozenDeposit(
-      IOxidePortal.RefundFrozenDepositArgs({
+    _refundFrozenDeposits(p, _oneNullifier(_siloedNullifier), _proof, _signature);
+  }
+
+  function _refundFrozenDeposits(
+    WithdrawParams memory p,
+    bytes32[] memory _nullifiers,
+    bytes memory _proof,
+    bytes memory _signature
+  ) internal {
+    portal.refundFrozenDeposits(
+      IOxidePortal.RefundFrozenDepositsArgs({
         executor: p.executor,
         userPayload: _userPayload(p),
         relayerPayload: _relayerPayload(p.tipRecipient),
         amount: p.amount,
-        siloedNullifier: _siloedNullifier,
+        nullifiers: _nullifiers,
         proof: _proof,
         teeSignature: _signature
       })
@@ -572,13 +594,22 @@ abstract contract OxidePortalBase is Test {
     return publicInputs;
   }
 
-  function _frozenDepositRefundPublicInputs(
+  function _frozenDepositsRefundPublicInputs(
     address _executor,
     bytes32 _userPayloadHash,
     uint256 _amount,
     bytes32 _siloedNullifier
   ) internal view returns (bytes32[] memory) {
-    bytes32[] memory publicInputs = new bytes32[](OxideConstants.FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT);
+    return _frozenDepositsRefundPublicInputs(_executor, _userPayloadHash, _amount, _oneNullifier(_siloedNullifier));
+  }
+
+  function _frozenDepositsRefundPublicInputs(
+    address _executor,
+    bytes32 _userPayloadHash,
+    uint256 _amount,
+    bytes32[] memory _nullifiers
+  ) internal view returns (bytes32[] memory) {
+    bytes32[] memory publicInputs = new bytes32[](OxideConstants.FROZEN_DEPOSITS_REFUND_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
     publicInputs[2] = bytes32(uint256(uint160(address(portal))));
@@ -586,7 +617,11 @@ abstract contract OxidePortalBase is Test {
     publicInputs[4] = bytes32(_amount);
     publicInputs[5] = bytes32(uint256(uint160(_executor)));
     publicInputs[6] = _userPayloadHash;
-    publicInputs[7] = _siloedNullifier;
+
+    for (uint256 i = 0; i < _nullifiers.length; i++) {
+      publicInputs[i + 7] = _nullifiers[i];
+    }
+
     return publicInputs;
   }
 

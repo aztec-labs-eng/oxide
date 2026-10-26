@@ -23,7 +23,7 @@ contract PortalFactoryTest is OxidePortalBase {
       ROLLUP_VERSION,
       OxidePortal.RefundVerifiers({
         frozenNotes: IVerifier(address(frozenNotesRefundVerifier)),
-        frozenDeposit: IVerifier(address(frozenDepositRefundVerifier)),
+        frozenDeposits: IVerifier(address(frozenDepositsRefundVerifier)),
         unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
       })
     );
@@ -40,7 +40,7 @@ contract PortalFactoryTest is OxidePortalBase {
       ROLLUP_VERSION,
       OxidePortal.RefundVerifiers({
         frozenNotes: IVerifier(address(frozenNotesRefundVerifier)),
-        frozenDeposit: IVerifier(address(frozenDepositRefundVerifier)),
+        frozenDeposits: IVerifier(address(frozenDepositsRefundVerifier)),
         unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
       })
     );
@@ -78,7 +78,7 @@ contract PortalFactoryTest is OxidePortalBase {
     assertEq(deployed.GLOBAL_LIMIT(), GLOBAL_LIMIT);
     assertEq(address(deployed.REGISTRY()), address(registry));
     assertEq(address(deployed.FROZEN_NOTES_REFUND_VERIFIER()), address(frozenNotesRefundVerifier));
-    assertEq(address(deployed.FROZEN_DEPOSIT_REFUND_VERIFIER()), address(frozenDepositRefundVerifier));
+    assertEq(address(deployed.FROZEN_DEPOSITS_REFUND_VERIFIER()), address(frozenDepositsRefundVerifier));
     assertEq(address(deployed.UNPROCESSED_DEPOSIT_REFUND_VERIFIER()), address(unprocessedDepositRefundVerifier));
   }
 

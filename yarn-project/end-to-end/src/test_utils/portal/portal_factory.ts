@@ -13,7 +13,7 @@ import {
   TestERC20Abi,
   TestERC20Bytecode,
   deployDepositSubsidy,
-  deployFrozenDepositRefundVerifier,
+  deployFrozenDepositsRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
   deployOperationExecutor,
@@ -162,7 +162,7 @@ export interface DeployedPortalL1Contracts {
   certManagerAddress: EthAddress;
   nitroValidatorAddress: EthAddress;
   frozenNotesRefundVerifierAddress: EthAddress;
-  frozenDepositRefundVerifierAddress: EthAddress;
+  frozenDepositsRefundVerifierAddress: EthAddress;
   unprocessedDepositRefundVerifierAddress: EthAddress;
   /** High-level wrapper around the deployed `OxidePortal`. */
   portal: OxidePortalContract;
@@ -186,7 +186,7 @@ interface PortalVersion {
     | 'certManagerAddress'
     | 'nitroValidatorAddress'
     | 'frozenNotesRefundVerifierAddress'
-    | 'frozenDepositRefundVerifierAddress'
+    | 'frozenDepositsRefundVerifierAddress'
     | 'unprocessedDepositRefundVerifierAddress'
     | 'teeRegistry'
   >;
@@ -496,7 +496,7 @@ export class PortalFactory {
     const nitroValidatorAddress = await deployNitroValidator(l1Client, certManagerAddress);
 
     const frozenNotesRefundVerifierAddress = await deployFrozenNotesRefundVerifier(l1Client);
-    const frozenDepositRefundVerifierAddress = await deployFrozenDepositRefundVerifier(l1Client);
+    const frozenDepositsRefundVerifierAddress = await deployFrozenDepositsRefundVerifier(l1Client);
     const unprocessedDepositRefundVerifierAddress = await deployUnprocessedDepositRefundVerifier(l1Client);
 
     const teeRegistry = await deployTeeRegistry(l1Client, {
@@ -515,7 +515,7 @@ export class PortalFactory {
       rollupVersion: BigInt(rollupVersion),
       verifiers: {
         frozenNotes: frozenNotesRefundVerifierAddress,
-        frozenDeposit: frozenDepositRefundVerifierAddress,
+        frozenDeposits: frozenDepositsRefundVerifierAddress,
         unprocessedDeposit: unprocessedDepositRefundVerifierAddress,
       },
     });
@@ -524,7 +524,7 @@ export class PortalFactory {
         certManagerAddress,
         nitroValidatorAddress,
         frozenNotesRefundVerifierAddress,
-        frozenDepositRefundVerifierAddress,
+        frozenDepositsRefundVerifierAddress,
         unprocessedDepositRefundVerifierAddress,
         teeRegistry,
       },

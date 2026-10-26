@@ -69,10 +69,10 @@ export type BridgeFactoryBody = {
   certManager: string;
   nitroValidator: string;
   frozenNotesRefundVerifier: string;
-  frozenDepositRefundVerifier: string;
+  frozenDepositsRefundVerifier: string;
   unprocessedDepositRefundVerifier: string;
   frozenNotesRefundVkSha256: string;
-  frozenDepositRefundVkSha256: string;
+  frozenDepositsRefundVkSha256: string;
   unprocessedDepositRefundVkSha256: string;
   teeRegistryDeployment: DeploymentProof;
   portalFactoryDeployment: DeploymentProof;
@@ -97,10 +97,10 @@ const fixedFields = [
   'certManager',
   'nitroValidator',
   'frozenNotesRefundVerifier',
-  'frozenDepositRefundVerifier',
+  'frozenDepositsRefundVerifier',
   'unprocessedDepositRefundVerifier',
   'frozenNotesRefundVkSha256',
-  'frozenDepositRefundVkSha256',
+  'frozenDepositsRefundVkSha256',
   'unprocessedDepositRefundVkSha256',
   'teeRegistryDeployment',
   'portalFactoryDeployment',
@@ -148,14 +148,14 @@ export function parseBridgeFactoryBody(value: unknown, environment: string, id: 
     certManager: stringField(r.certManager, 'certManager', address),
     nitroValidator: stringField(r.nitroValidator, 'nitroValidator', address),
     frozenNotesRefundVerifier: stringField(r.frozenNotesRefundVerifier, 'frozenNotesRefundVerifier', address),
-    frozenDepositRefundVerifier: stringField(r.frozenDepositRefundVerifier, 'frozenDepositRefundVerifier', address),
+    frozenDepositsRefundVerifier: stringField(r.frozenDepositsRefundVerifier, 'frozenDepositsRefundVerifier', address),
     unprocessedDepositRefundVerifier: stringField(
       r.unprocessedDepositRefundVerifier,
       'unprocessedDepositRefundVerifier',
       address,
     ),
     frozenNotesRefundVkSha256: stringField(r.frozenNotesRefundVkSha256, 'frozenNotesRefundVkSha256', hex64),
-    frozenDepositRefundVkSha256: stringField(r.frozenDepositRefundVkSha256, 'frozenDepositRefundVkSha256', hex64),
+    frozenDepositsRefundVkSha256: stringField(r.frozenDepositsRefundVkSha256, 'frozenDepositsRefundVkSha256', hex64),
     unprocessedDepositRefundVkSha256: stringField(
       r.unprocessedDepositRefundVkSha256,
       'unprocessedDepositRefundVkSha256',
@@ -317,11 +317,8 @@ export function fetchBridgeFactory(args: string[]): void {
 }
 
 const verifierResources = [
-  'contract:frozenNotesRelations',
   'contract:frozenNotesVerifier',
-  'contract:frozenDepositRelations',
-  'contract:frozenDepositVerifier',
-  'contract:unprocessedDepositRelations',
+  'contract:frozenDepositsVerifier',
   'contract:unprocessedDepositVerifier',
 ];
 const factoryResources = ['external:registry', 'contract:teeRegistry', 'contract:portalFactory', ...verifierResources];

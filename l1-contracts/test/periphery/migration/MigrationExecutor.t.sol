@@ -90,11 +90,11 @@ contract MigrationExecutorTest is MigrationRelay {
     _assertMigrates(IExecutor.Flow.FrozenNotesRefund);
   }
 
-  function test_GivenAFrozenDepositRefund_ThenTheTipIsPaidAndTheRestIsDeposited()
+  function test_GivenAFrozenDepositsRefund_ThenTheTipIsPaidAndTheRestIsDeposited()
     external
     givenTheExecutorHoldsTheAmount
   {
-    _assertMigrates(IExecutor.Flow.FrozenDepositRefund);
+    _assertMigrates(IExecutor.Flow.FrozenDepositsRefund);
   }
 
   function test_GivenAnUnprocessedDepositRefund_ThenTheTipIsPaidAndTheRestIsDeposited()

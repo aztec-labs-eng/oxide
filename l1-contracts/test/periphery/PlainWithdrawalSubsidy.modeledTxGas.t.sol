@@ -8,24 +8,9 @@ import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 
-import {
-  HonkVerifier as FrozenNotesHonkVerifier,
-  Honk as FrozenNotesHonk,
-  Transcript as FrozenNotesTranscript,
-  TranscriptLib as FrozenNotesTranscriptLib
-} from "@generated/FrozenNotesRefundVerifier.sol";
-import {
-  HonkVerifier as FrozenDepositHonkVerifier,
-  Honk as FrozenDepositHonk,
-  Transcript as FrozenDepositTranscript,
-  TranscriptLib as FrozenDepositTranscriptLib
-} from "@generated/FrozenDepositRefundVerifier.sol";
-import {
-  HonkVerifier as UnprocessedDepositHonkVerifier,
-  Honk as UnprocessedDepositHonk,
-  Transcript as UnprocessedDepositTranscript,
-  TranscriptLib as UnprocessedDepositTranscriptLib
-} from "@generated/UnprocessedDepositRefundVerifier.sol";
+import {HonkVerifier as FrozenNotesHonkVerifier} from "@generated/FrozenNotesRefundVerifier.sol";
+import {HonkVerifier as FrozenDepositsHonkVerifier} from "@generated/FrozenDepositsRefundVerifier.sol";
+import {HonkVerifier as UnprocessedDepositHonkVerifier} from "@generated/UnprocessedDepositRefundVerifier.sol";
 
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
@@ -37,66 +22,10 @@ interface VmCool {
   function cool(address) external;
 }
 
-contract FrozenNotesRefundWorkload is FrozenNotesHonkVerifier {
-  function priceVerification(bytes calldata _proof, bytes32[] calldata _publicInputs)
-    external
-    view
-    returns (bool sumcheckPassed, bool shpleminiPassed)
-  {
-    FrozenNotesHonk.VerificationKey memory vk = loadVerificationKey();
-    FrozenNotesHonk.Proof memory p = FrozenNotesTranscriptLib.loadProof(_proof, $LOG_N);
-    FrozenNotesTranscript memory t =
-      FrozenNotesTranscriptLib.generateTranscript(p, _publicInputs, $VK_HASH, $NUM_PUBLIC_INPUTS, $LOG_N);
-    t.relationParameters.publicInputsDelta = computePublicInputDelta(
-      _publicInputs, p.pairingPointObject, t.relationParameters.beta, t.relationParameters.gamma, 5
-    );
-    sumcheckPassed = verifySumcheck(p, t);
-    shpleminiPassed = verifyShplemini(p, vk, t);
-  }
-}
-
-contract FrozenDepositRefundWorkload is FrozenDepositHonkVerifier {
-  function priceVerification(bytes calldata _proof, bytes32[] calldata _publicInputs)
-    external
-    view
-    returns (bool sumcheckPassed, bool shpleminiPassed)
-  {
-    FrozenDepositHonk.VerificationKey memory vk = loadVerificationKey();
-    FrozenDepositHonk.Proof memory p = FrozenDepositTranscriptLib.loadProof(_proof, $LOG_N);
-    FrozenDepositTranscript memory t =
-      FrozenDepositTranscriptLib.generateTranscript(p, _publicInputs, $VK_HASH, $NUM_PUBLIC_INPUTS, $LOG_N);
-    t.relationParameters.publicInputsDelta = computePublicInputDelta(
-      _publicInputs, p.pairingPointObject, t.relationParameters.beta, t.relationParameters.gamma, 5
-    );
-    sumcheckPassed = verifySumcheck(p, t);
-    shpleminiPassed = verifyShplemini(p, vk, t);
-  }
-}
-
-contract UnprocessedDepositRefundWorkload is UnprocessedDepositHonkVerifier {
-  function priceVerification(bytes calldata _proof, bytes32[] calldata _publicInputs)
-    external
-    view
-    returns (bool sumcheckPassed, bool shpleminiPassed)
-  {
-    UnprocessedDepositHonk.VerificationKey memory vk = loadVerificationKey();
-    UnprocessedDepositHonk.Proof memory p = UnprocessedDepositTranscriptLib.loadProof(_proof, $LOG_N);
-    UnprocessedDepositTranscript memory t =
-      UnprocessedDepositTranscriptLib.generateTranscript(p, _publicInputs, $VK_HASH, $NUM_PUBLIC_INPUTS, $LOG_N);
-    t.relationParameters.publicInputsDelta = computePublicInputDelta(
-      _publicInputs, p.pairingPointObject, t.relationParameters.beta, t.relationParameters.gamma, 5
-    );
-    sumcheckPassed = verifySumcheck(p, t);
-    shpleminiPassed = verifyShplemini(p, vk, t);
-  }
-}
-
 contract PlainWithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
   uint256 internal constant INTRINSIC_TX_GAS = 21_000;
   uint256 internal constant DRIFT_FLOOR_PERCENT = 90;
   uint256 internal constant CHEAPEST_PATH_DEPTH = 0;
-  uint256 internal constant SUMCHECK_UNIVARIATES_OFFSET = 8 * 0x20 + 8 * 0x40;
-  uint256 internal constant BATCHED_RELATION_PARTIAL_LENGTH = 8;
 
   uint256 internal constant CHEAPEST_WITHDRAWAL_EPOCH = 2;
 
@@ -117,7 +46,8 @@ contract PlainWithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
       IExecutor.Flow.FrozenNotesRefund, PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
     );
     plainWithdrawalSubsidy.setFlowPricing(
-      IExecutor.Flow.FrozenDepositRefund, PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
+      IExecutor.Flow.FrozenDepositsRefund,
+      PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 1000 ether})
     );
     plainWithdrawalSubsidy.setFlowPricing(
       IExecutor.Flow.UnprocessedDepositRefund,
@@ -143,18 +73,18 @@ contract PlainWithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     _frozenNotesRefundChainCost(1, 10 ether);
     _frozenNotesRefundChainCost(2, 10 ether);
     uint256 measured = _cheaper(_frozenNotesRefundChainCost(3, 10 ether), _frozenNotesRefundChainCost(4, 0))
-      + _verificationGas(address(new FrozenNotesRefundWorkload()), "frozen_notes_refund", 18);
+      + _verificationGas(address(new FrozenNotesHonkVerifier()), "frozen_notes_refund");
     _assertModels(IExecutor.Flow.FrozenNotesRefund, "frozenNotesRefund", measured);
   }
 
-  function test_GivenTheCheapestFrozenDepositRefund_ThenTheModelStaysUnderIt() external givenTeeIsRegistered("tee") {
-    frozenDepositRefundVerifier.setAcceptAll(true);
+  function test_GivenTheCheapestFrozenDepositsRefund_ThenTheModelStaysUnderIt() external givenTeeIsRegistered("tee") {
+    frozenDepositsRefundVerifier.setAcceptAll(true);
     _freeze();
-    _frozenDepositRefundChainCost(1, 10 ether);
-    _frozenDepositRefundChainCost(2, 10 ether);
-    uint256 measured = _cheaper(_frozenDepositRefundChainCost(3, 10 ether), _frozenDepositRefundChainCost(4, 0))
-      + _verificationGas(address(new FrozenDepositRefundWorkload()), "frozen_deposit_refund", 17);
-    _assertModels(IExecutor.Flow.FrozenDepositRefund, "frozenDepositRefund", measured);
+    _frozenDepositsRefundChainCost(1, 10 ether);
+    _frozenDepositsRefundChainCost(2, 10 ether);
+    uint256 measured = _cheaper(_frozenDepositsRefundChainCost(3, 10 ether), _frozenDepositsRefundChainCost(4, 0))
+      + _verificationGas(address(new FrozenDepositsHonkVerifier()), "frozen_deposits_refund");
+    _assertModels(IExecutor.Flow.FrozenDepositsRefund, "frozenDepositsRefund", measured);
   }
 
   function test_GivenTheCheapestUnprocessedDepositRefund_ThenTheModelStaysUnderIt()
@@ -171,7 +101,7 @@ contract PlainWithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     _unprocessedDepositRefundChainCost(2, 10 ether);
     uint256 measured = _cheaper(
       _unprocessedDepositRefundChainCost(3, 10 ether), _unprocessedDepositRefundChainCost(4, 0)
-    ) + _verificationGas(address(new UnprocessedDepositRefundWorkload()), "unprocessed_deposit_refund", 17);
+    ) + _verificationGas(address(new UnprocessedDepositHonkVerifier()), "unprocessed_deposit_refund");
     _assertModels(IExecutor.Flow.UnprocessedDepositRefund, "unprocessedDepositRefund", measured);
   }
 
@@ -193,16 +123,12 @@ contract PlainWithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     );
   }
 
-  function _verificationGas(address _workload, string memory _fixture, uint256 _logN) internal returns (uint256) {
+  function _verificationGas(address _verifier, string memory _fixture) internal returns (uint256) {
     (bytes memory proof, bytes32[] memory publicInputs) = _fixtureProof(_fixture);
-    uint256 end = SUMCHECK_UNIVARIATES_OFFSET + _logN * BATCHED_RELATION_PARTIAL_LENGTH * 0x20;
-    for (uint256 i = SUMCHECK_UNIVARIATES_OFFSET; i < end; i++) {
-      proof[i] = 0;
-    }
-
-    bytes memory callData = abi.encodeCall(FrozenNotesRefundWorkload.priceVerification, (proof, publicInputs));
-    (bool ok,) = _workload.staticcall(callData);
-    require(ok, "the refund verifier did not run its full workload");
+    bytes memory callData = abi.encodeCall(FrozenNotesHonkVerifier.verify, (proof, publicInputs));
+    VmCool(address(vm)).cool(_verifier);
+    (bool ok, bytes memory ret) = _verifier.staticcall(callData);
+    require(ok && abi.decode(ret, (bool)), "the refund verifier did not accept the fixture proof");
     return _lastCallCost(callData) - _calldataGas(callData);
   }
 
@@ -292,7 +218,7 @@ contract PlainWithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     return _chainCostOfPortalCall(callData, recipient);
   }
 
-  function _frozenDepositRefundChainCost(uint256 _seed, uint256 _amount) internal returns (uint256) {
+  function _frozenDepositsRefundChainCost(uint256 _seed, uint256 _amount) internal returns (uint256) {
     address recipient = address(uint160(uint256(keccak256(abi.encode("depositRecipient", _seed)))));
 
     WithdrawParams memory p = _defaultWithdrawParams();
@@ -302,19 +228,19 @@ contract PlainWithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
     _syncPayloadHash(p);
 
     bytes32 siloedNullifier = keccak256(abi.encode("depositNullifier", _seed));
-    (bytes memory proof,) = _fixtureProof("frozen_deposit_refund");
+    (bytes memory proof,) = _fixtureProof("frozen_deposits_refund");
     underlying.mint(address(portal), p.amount);
 
     bytes memory callData = abi.encodeCall(
-      IOxidePortal.refundFrozenDeposit,
-      (IOxidePortal.RefundFrozenDepositArgs({
+      IOxidePortal.refundFrozenDeposits,
+      (IOxidePortal.RefundFrozenDepositsArgs({
           executor: p.executor,
           userPayload: _userPayload(p),
           relayerPayload: _relayerPayload(RELAYER),
           amount: p.amount,
-          siloedNullifier: siloedNullifier,
+          nullifiers: _oneNullifier(siloedNullifier),
           proof: proof,
-          teeSignature: _signTee(teePk, _frozenDepositRefundFinalDigest(p, siloedNullifier))
+          teeSignature: _signTee(teePk, _frozenDepositsRefundFinalDigest(p, siloedNullifier))
         }))
     );
     return _chainCostOfPortalCall(callData, recipient);

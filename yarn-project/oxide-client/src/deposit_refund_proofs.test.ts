@@ -10,13 +10,14 @@ import { computeAccountAddress } from '@oxide/oxide-lib/account_address.js';
 import { computeDepositMessageHash } from '@oxide/oxide-lib/deposit_message_hashing.js';
 import type { RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
 import type { PortalDomain, TeeSigner } from '@oxide/oxide-lib/types.js';
+import { MAX_FROZEN_DEPOSITS_PER_REFUND } from '@oxide/refund-proof/frozen_deposits_refund/types.js';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import type { ArchiveRef } from './archive_ref.js';
 import type { ChainDataSource } from './chain_data_source.js';
 import { PermanentError } from './errors.js';
-import { buildFrozenDepositRefundProof } from './frozen_deposit.js';
+import { buildFrozenDepositsRefundProof } from './frozen_deposits.js';
 import { signMigration } from './sign_migration.js';
 import { buildUnprocessedDepositRefundProof } from './unprocessed_deposit.js';
 
@@ -54,7 +55,7 @@ describe('deposit refund proof builders', () => {
   let getL1ToL2MessageMembershipWitness: jest.Mock<ChainDataSource['getL1ToL2MessageMembershipWitness']>;
   let getBlockHashMembershipWitnessAtArchive: jest.Mock<ChainDataSource['getBlockHashMembershipWitnessAtArchive']>;
   let chain: ChainDataSource;
-  let signFrozenDepositRefundFinalization: jest.Mock<TeeSigner['signFrozenDepositRefundFinalization']>;
+  let signFrozenDepositsRefundFinalization: jest.Mock<TeeSigner['signFrozenDepositsRefundFinalization']>;
   let signUnprocessedDepositRefundFinalization: jest.Mock<TeeSigner['signUnprocessedDepositRefundFinalization']>;
   let signer: TeeSigner;
 
@@ -94,19 +95,19 @@ describe('deposit refund proof builders', () => {
       .mockResolvedValue(undefined);
     getBlockHashMembershipWitnessAtArchive = jest.fn<ChainDataSource['getBlockHashMembershipWitnessAtArchive']>();
     chain = { getL1ToL2MessageMembershipWitness, getBlockHashMembershipWitnessAtArchive } as unknown as ChainDataSource;
-    signFrozenDepositRefundFinalization = jest.fn<TeeSigner['signFrozenDepositRefundFinalization']>();
+    signFrozenDepositsRefundFinalization = jest.fn<TeeSigner['signFrozenDepositsRefundFinalization']>();
     signUnprocessedDepositRefundFinalization = jest.fn<TeeSigner['signUnprocessedDepositRefundFinalization']>();
-    signer = { signFrozenDepositRefundFinalization, signUnprocessedDepositRefundFinalization } as unknown as TeeSigner;
+    signer = { signFrozenDepositsRefundFinalization, signUnprocessedDepositRefundFinalization } as unknown as TeeSigner;
   });
 
-  describe('buildFrozenDepositRefundProof', () => {
+  describe('buildFrozenDepositsRefundProof', () => {
     it('refuses a deposit that the frozen tip did not absorb', async () => {
       const deposit = await depositAt(UNPROCESSED_LEAF_INDEX);
       const executor = EthAddress.random();
       const userPayloadHash = Fr.random();
 
       await expect(
-        buildFrozenDepositRefundProof(portal, {
+        buildFrozenDepositsRefundProof(portal, {
           chain,
           signer,
           archive,
@@ -114,7 +115,7 @@ describe('deposit refund proof builders', () => {
           userPayloadHash,
           l2Recipient: owner,
           l2RecipientMasterNullifierHidingKey: masterNullifierHidingKey,
-          ...deposit,
+          deposits: [deposit],
           migrationSignature: await signMigration({ signer: owner.signer, executor, userPayloadHash }),
         }),
       ).rejects.toStrictEqual(
@@ -123,7 +124,36 @@ describe('deposit refund proof builders', () => {
         ),
       );
       expect(getL1ToL2MessageMembershipWitness).not.toHaveBeenCalled();
-      expect(signFrozenDepositRefundFinalization).not.toHaveBeenCalled();
+      expect(signFrozenDepositsRefundFinalization).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['no deposits', 0, 'A frozen deposit refund needs at least one deposit'],
+      [
+        'more deposits than the circuit holds',
+        MAX_FROZEN_DEPOSITS_PER_REFUND + 1,
+        `Cannot refund more than ${MAX_FROZEN_DEPOSITS_PER_REFUND} deposits in a single proof, got ${MAX_FROZEN_DEPOSITS_PER_REFUND + 1}`,
+      ],
+    ])('refuses %s', async (_, count, message) => {
+      const executor = EthAddress.random();
+      const userPayloadHash = Fr.random();
+      const deposits = await Promise.all(Array.from({ length: count }, () => depositAt(ABSORBED_LEAF_INDEX)));
+
+      await expect(
+        buildFrozenDepositsRefundProof(portal, {
+          chain,
+          signer,
+          archive,
+          executor,
+          userPayloadHash,
+          l2Recipient: owner,
+          l2RecipientMasterNullifierHidingKey: masterNullifierHidingKey,
+          deposits,
+          migrationSignature: await signMigration({ signer: owner.signer, executor, userPayloadHash }),
+        }),
+      ).rejects.toStrictEqual(new PermanentError(message));
+      expect(getL1ToL2MessageMembershipWitness).not.toHaveBeenCalled();
+      expect(signFrozenDepositsRefundFinalization).not.toHaveBeenCalled();
     });
   });
 

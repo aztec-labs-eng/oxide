@@ -14,10 +14,10 @@ import { recipientKeysFor } from './recipient_keys.js';
 /**
  * Frozen-deposit refund on an already-frozen v4 portal: a deposit whose L1->L2 message WAS absorbed into a
  * proven L2 block before the freeze but was never spent on L2. Reconstructs the deposit message from the
- * residual JSON `ops:deposit-only` recorded, builds the TEE-signed finalisation + `frozen_deposit_refund`
- * Noir proof, and submits `OxidePortal.refundFrozenDeposit` to return `amount` to `<l1-recipient>`.
+ * residual JSON `ops:deposit-only` recorded, builds the TEE-signed finalisation + `frozen_deposits_refund`
+ * Noir proof, and submits `OxidePortal.refundFrozenDeposits` to return `amount` to `<l1-recipient>`.
  *
- * Usage: ops:refund-frozen-deposit <recipient-alias> <l1-recipient> <residual-json>
+ * Usage: ops:refund-frozen-deposits <recipient-alias> <l1-recipient> <residual-json>
  */
 async function main() {
   const alias = process.argv[2];
@@ -25,7 +25,7 @@ async function main() {
   const residualFile = process.argv[4];
   if (!alias || !l1RecipientStr || !residualFile) {
     throw new Error(
-      'Usage: yarn workspace @oxide/scripts ops:refund-frozen-deposit <recipient-alias> <l1-recipient> <residual-json>',
+      'Usage: yarn workspace @oxide/scripts ops:refund-frozen-deposits <recipient-alias> <l1-recipient> <residual-json>',
     );
   }
   const l1Recipient = EthAddress.fromString(l1RecipientStr);
@@ -54,20 +54,24 @@ async function main() {
   console.log(`Refunding frozen deposit ${amount} for ${alias} → L1 ${l1Recipient.toString()}`);
 
   const executorCall = parseExecutorCall(process.argv, l1Recipient);
-  const { txHash } = await l1Ops.refundFrozenDeposit(
+  const { txHash } = await l1Ops.refundFrozenDeposits(
     { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
     {
       executorCall,
-      amount,
-      sharedSecretSalt: Fr.fromString(residual.sharedSecretSalt),
       ...recipient,
-      messageKey: Fr.fromString(residual.messageKey),
-      messageLeafIndex: BigInt(residual.messageLeafIndex),
+      deposits: [
+        {
+          amount,
+          sharedSecretSalt: Fr.fromString(residual.sharedSecretSalt),
+          messageKey: Fr.fromString(residual.messageKey),
+          messageLeafIndex: BigInt(residual.messageLeafIndex),
+        },
+      ],
       migrationSignature: await signMigrationOf(recipient.l2Recipient, executorCall),
     },
     { waitForReceipt: true },
   );
-  console.log(`Done. L1 refundFrozenDeposit tx: ${txHash}`);
+  console.log(`Done. L1 refundFrozenDeposits tx: ${txHash}`);
 }
 
 main().catch(err => {

@@ -3,7 +3,7 @@ export * from './chain_data_source.js';
 export * from './capsules.js';
 export * from './errors.js';
 export * from './frozen_notes.js';
-export * from './frozen_deposit.js';
+export * from './frozen_deposits.js';
 export * from './unprocessed_deposit.js';
 export * from './deposit_refund_eligibility.js';
 export * from './l1_operations.js';
