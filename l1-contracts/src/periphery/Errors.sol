@@ -22,9 +22,8 @@ library Errors {
   error FeeChargingExecutorBase__AmountNotAboveFee();
 
   error MultiStepExecutor__InvalidRelayerPayload();
-  error MultiStepExecutor__NoTransfers();
   error MultiStepExecutor__ZeroTransferRecipient();
-  error MultiStepExecutor__LastTransferNotMax();
+  error MultiStepExecutor__ZeroRemainderRecipient();
   error MultiStepExecutor__NotThisExecutor();
   error MultiStepExecutor__ZeroRecoveryRecipient();
 

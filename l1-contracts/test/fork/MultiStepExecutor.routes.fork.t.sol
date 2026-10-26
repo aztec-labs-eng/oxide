@@ -78,7 +78,7 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
   }
 
   function test_GivenThePlainRoute_WhenRelayed_ThenTheRecipientGetsDai() external {
-    MultiStepExecutor.UserPayload memory userPayload = _routePayload(_transfers(MAX, recipient), _noSteps());
+    MultiStepExecutor.UserPayload memory userPayload = _routePayload(recipient, _noTransfers(), _noSteps());
     _logPayloadBytes("plain", userPayload);
 
     uint256 gasUsed = _relay(userPayload);
@@ -173,29 +173,30 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
     assertEq(IERC20(WETH).balanceOf(UNIVERSAL_ROUTER), 0);
   }
 
-  function _routePayload(MultiStepExecutor.Transfer[] memory _transferList, MultiStepExecutor.Step[] memory _stepList)
-    internal
-    pure
-    returns (MultiStepExecutor.UserPayload memory)
-  {
-    return _payload(TIP, keccak256("recovery"), _transferList, _stepList);
+  function _routePayload(
+    address _remainderRecipient,
+    MultiStepExecutor.Transfer[] memory _transferList,
+    MultiStepExecutor.Step[] memory _stepList
+  ) internal pure returns (MultiStepExecutor.UserPayload memory) {
+    return _payload(TIP, keccak256("recovery"), _remainderRecipient, _transferList, _stepList);
   }
 
   function _usdcPayload(uint256 _minOut) internal view returns (MultiStepExecutor.UserPayload memory) {
     return _routePayload(
-      _transfers(MAX, address(psmAdapter)), _steps(_psmBuyGemStep(IMakerPsm(LITE_PSM_USDC), MAX, _minOut, recipient))
+      address(psmAdapter), _noTransfers(), _steps(_psmBuyGemStep(IMakerPsm(LITE_PSM_USDC), MAX, _minOut, recipient))
     );
   }
 
   function _curvePayload(int128 _j, uint256 _minOut) internal view returns (MultiStepExecutor.UserPayload memory) {
     return _routePayload(
-      _transfers(MAX, address(curveAdapter)), _steps(_curveStep(THREE_POOL, POOL3_DAI_IDX, _j, MAX, _minOut, recipient))
+      address(curveAdapter), _noTransfers(), _steps(_curveStep(THREE_POOL, POOL3_DAI_IDX, _j, MAX, _minOut, recipient))
     );
   }
 
   function _ethPayload(uint256 _ethMinOut) internal view returns (MultiStepExecutor.UserPayload memory) {
     return _routePayload(
-      _transfers(MAX, address(psmAdapter)),
+      address(psmAdapter),
+      _noTransfers(),
       _steps(
         _psmBuyGemStep(IMakerPsm(LITE_PSM_USDC), MAX, ETH_ROUTE_USDC_MIN_OUT, address(uniswapV3Adapter)),
         _uniswapV3ExactInStep(_v3Path(address(USDC), POOL_FEE_500, WETH), MAX, _ethMinOut, address(wethAdapter)),
@@ -206,7 +207,8 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
 
   function _gasTopUpPayload() internal view returns (MultiStepExecutor.UserPayload memory) {
     return _routePayload(
-      _transfers(GAS_DAI, address(uniswapV3Adapter), MAX, address(psmAdapter)),
+      address(psmAdapter),
+      _transfers(GAS_DAI, address(uniswapV3Adapter)),
       _steps(
         _uniswapV3ExactInStep(_v3Path(address(DAI), POOL_FEE_500, WETH), MAX, GAS_ETH_MIN_OUT, address(wethAdapter)),
         _psmBuyGemStep(IMakerPsm(LITE_PSM_USDC), MAX, GAS_TOP_UP_ROUTE_USDC_MIN_OUT, address(uniswapV3Adapter)),

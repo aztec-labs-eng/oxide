@@ -28,14 +28,8 @@ abstract contract MultiStepExecutorHelpers is OxidePortalBase {
     transfers[0] = MultiStepExecutor.Transfer({amount: _amount, recipient: _recipient});
   }
 
-  function _transfers(uint256 _amount0, address _recipient0, uint256 _amount1, address _recipient1)
-    internal
-    pure
-    returns (MultiStepExecutor.Transfer[] memory transfers)
-  {
-    transfers = new MultiStepExecutor.Transfer[](2);
-    transfers[0] = MultiStepExecutor.Transfer({amount: _amount0, recipient: _recipient0});
-    transfers[1] = MultiStepExecutor.Transfer({amount: _amount1, recipient: _recipient1});
+  function _noTransfers() internal pure returns (MultiStepExecutor.Transfer[] memory) {
+    return new MultiStepExecutor.Transfer[](0);
   }
 
   function _noSteps() internal pure returns (MultiStepExecutor.Step[] memory) {
@@ -84,11 +78,16 @@ abstract contract MultiStepExecutorHelpers is OxidePortalBase {
   function _payload(
     uint256 _relayerTip,
     bytes32 _recoveryCommitment,
+    address _remainderRecipient,
     MultiStepExecutor.Transfer[] memory _transferList,
     MultiStepExecutor.Step[] memory _stepList
   ) internal pure returns (MultiStepExecutor.UserPayload memory) {
     return MultiStepExecutor.UserPayload({
-      relayerTip: _relayerTip, recoveryCommitment: _recoveryCommitment, transfers: _transferList, steps: _stepList
+      relayerTip: _relayerTip,
+      recoveryCommitment: _recoveryCommitment,
+      remainderRecipient: _remainderRecipient,
+      transfers: _transferList,
+      steps: _stepList
     });
   }
 
@@ -182,15 +181,15 @@ abstract contract MultiStepExecutorTestBase is MultiStepExecutorHelpers {
   }
 
   function _plainPayload(address _recipient) internal view returns (MultiStepExecutor.UserPayload memory) {
-    return _payload(TIP, _commitment(), _transfers(MAX, _recipient), _noSteps());
+    return _payload(TIP, _commitment(), _recipient, _noTransfers(), _noSteps());
   }
 
-  function _transfersPayload(MultiStepExecutor.Transfer[] memory _transferList)
+  function _transfersPayload(MultiStepExecutor.Transfer[] memory _transferList, address _remainderRecipient)
     internal
     view
     returns (MultiStepExecutor.UserPayload memory)
   {
-    return _payload(TIP, _commitment(), _transferList, _noSteps());
+    return _payload(TIP, _commitment(), _remainderRecipient, _transferList, _noSteps());
   }
 
   function _stepsPayload(MultiStepExecutor.Step[] memory _stepList)
@@ -198,7 +197,7 @@ abstract contract MultiStepExecutorTestBase is MultiStepExecutorHelpers {
     view
     returns (MultiStepExecutor.UserPayload memory)
   {
-    return _payload(TIP, _commitment(), _transfers(MAX, address(callTarget)), _stepList);
+    return _payload(TIP, _commitment(), address(callTarget), _noTransfers(), _stepList);
   }
 
   function _recoveryDigest(bytes32 _withdrawalId, address _recipient, uint256 _deadline)

@@ -15,16 +15,20 @@ import {Errors} from "@periphery/Errors.sol";
 /**
  * @notice Runs a withdrawal as token transfers and then calls.
  *
+ * The transfers send fixed amounts and `remainderRecipient` gets the rest, so a payload never has to know the fee.
+ * Adapters interact with other contracts with amounts known only at execution time: each one reads its own balance.
+ *
  * Example: withdraw 1000 DAI as USDC plus 10 DAI of ETH for gas, with a prover tip of 2, a protocol fee of 3, and a
  * relayer tip of 5.
- *   transfers = [(10, ammAdapter), (type(uint256).max, psmAdapter)]
- *   steps     = [ammAdapter.swap(DAI, ETH, type(uint256).max, minEthOut, recipient),
- *                psmAdapter.psmBuyGem(psm, type(uint256).max, 979e6, recipient)]
+ *   transfers          = [(10, uniswapV3Adapter)]
+ *   remainderRecipient = psmAdapter
+ *   steps              = [uniswapV3Adapter.uniswapV3ExactIn(daiToWethPath, type(uint256).max, minWethOut, recipient),
+ *                         psmAdapter.psmBuyGem(psm, type(uint256).max, 979e6, recipient)]
  * Trace:
  *   1. The portal sends 998 DAI (1000 less the prover tip) to the executor and calls `execute`.
  *   2. The executor sends the 3 DAI fee to `BENEFICIARY` and the 5 DAI tip to the relayer.
- *   3. It sends 10 DAI to `ammAdapter` and the remaining 980 DAI to `psmAdapter`.
- *   4. It calls `swap`, which swaps the 10 DAI for ETH and sends the ETH to `recipient`.
+ *   3. It sends 10 DAI to `uniswapV3Adapter` and the remaining 980 DAI to `psmAdapter`.
+ *   4. It calls `uniswapV3ExactIn`, which swaps the 10 DAI for WETH and sends the WETH to `recipient`.
  *   5. It calls `psmBuyGem`, which swaps the 980 DAI for USDC and sends the USDC to `recipient`.
  */
 contract MultiStepExecutor is FeeChargingExecutorBase {
@@ -45,6 +49,7 @@ contract MultiStepExecutor is FeeChargingExecutorBase {
   struct UserPayload {
     uint256 relayerTip;
     bytes32 recoveryCommitment;
+    address remainderRecipient;
     Transfer[] transfers;
     Step[] steps;
   }
@@ -110,33 +115,24 @@ contract MultiStepExecutor is FeeChargingExecutorBase {
     if (payload.relayerTip > 0) {
       ASSET.safeTransfer(tipRecipient, payload.relayerTip);
     }
-    _distribute(payload.transfers, net);
+    _distribute(payload.transfers, payload.remainderRecipient, net);
 
     for (uint256 i = 0; i < payload.steps.length; i++) {
       Address.functionCall(payload.steps[i].target, payload.steps[i].data);
     }
   }
 
-  function _distribute(Transfer[] memory _transfers, uint256 _total) private {
-    require(_transfers.length > 0, Errors.MultiStepExecutor__NoTransfers());
+  function _distribute(Transfer[] memory _transfers, address _remainderRecipient, uint256 _total) private {
+    require(_remainderRecipient != address(0), Errors.MultiStepExecutor__ZeroRemainderRecipient());
     uint256 remaining = _total;
-    uint256 lastIndex = _transfers.length - 1;
-    for (uint256 i = 0; i < lastIndex; i++) {
-      remaining = _transferFixed(_transfers[i], remaining);
+    for (uint256 i = 0; i < _transfers.length; i++) {
+      require(_transfers[i].recipient != address(0), Errors.MultiStepExecutor__ZeroTransferRecipient());
+      remaining -= _transfers[i].amount;
+      ASSET.safeTransfer(_transfers[i].recipient, _transfers[i].amount);
     }
 
-    Transfer memory last = _transfers[lastIndex];
-    require(last.amount == type(uint256).max, Errors.MultiStepExecutor__LastTransferNotMax());
-    require(last.recipient != address(0), Errors.MultiStepExecutor__ZeroTransferRecipient());
     if (remaining > 0) {
-      ASSET.safeTransfer(last.recipient, remaining);
+      ASSET.safeTransfer(_remainderRecipient, remaining);
     }
-  }
-
-  function _transferFixed(Transfer memory _transfer, uint256 _remaining) private returns (uint256) {
-    require(_transfer.recipient != address(0), Errors.MultiStepExecutor__ZeroTransferRecipient());
-    uint256 remaining = _remaining - _transfer.amount;
-    ASSET.safeTransfer(_transfer.recipient, _transfer.amount);
-    return remaining;
   }
 }

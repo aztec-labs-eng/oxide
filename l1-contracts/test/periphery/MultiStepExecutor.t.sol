@@ -33,34 +33,25 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     _assertNothingSticks();
   }
 
-  function test_AFixedTransferAndAMaxTransferSplitTheRest() external {
-    _relay(_transfersPayload(_transfers(FIXED, bob, MAX, alice)), AMOUNT);
+  function test_AFixedTransferAndTheRemainderRecipientSplitTheRest() external {
+    _relay(_transfersPayload(_transfers(FIXED, bob), alice), AMOUNT);
 
     assertEq(dai.balanceOf(bob), FIXED);
     assertEq(dai.balanceOf(alice), NET - FIXED);
     _assertNothingSticks();
   }
 
-  function test_AFixedLastTransferReverts() external {
-    bytes memory revertData = abi.encodeWithSelector(Errors.MultiStepExecutor__LastTransferNotMax.selector);
-
-    _assertRelayReverts(_transfersPayload(_transfers(NET, alice)), AMOUNT, revertData);
-    _assertRelayReverts(_transfersPayload(_transfers(FIXED, bob, NET - FIXED, alice)), AMOUNT, revertData);
-  }
-
-  function test_AnEmptyTransferListReverts() external {
+  function test_AZeroRecipientReverts() external {
     _assertRelayReverts(
-      _transfersPayload(new MultiStepExecutor.Transfer[](0)),
+      _transfersPayload(_noTransfers(), address(0)),
       AMOUNT,
-      abi.encodeWithSelector(Errors.MultiStepExecutor__NoTransfers.selector)
+      abi.encodeWithSelector(Errors.MultiStepExecutor__ZeroRemainderRecipient.selector)
     );
-  }
-
-  function test_AZeroTransferRecipientReverts() external {
-    bytes memory revertData = abi.encodeWithSelector(Errors.MultiStepExecutor__ZeroTransferRecipient.selector);
-
-    _assertRelayReverts(_transfersPayload(_transfers(MAX, address(0))), AMOUNT, revertData);
-    _assertRelayReverts(_transfersPayload(_transfers(FIXED, address(0), MAX, alice)), AMOUNT, revertData);
+    _assertRelayReverts(
+      _transfersPayload(_transfers(FIXED, address(0)), alice),
+      AMOUNT,
+      abi.encodeWithSelector(Errors.MultiStepExecutor__ZeroTransferRecipient.selector)
+    );
   }
 
   function test_StepsRunInOrderAfterTheTransfers() external {
@@ -118,7 +109,7 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
 
   function test_ExecuteRunsTheRouteForEveryFlow() external {
     MultiStepExecutor.UserPayload memory userPayload =
-      _payload(TIP, _commitment(), _transfers(FIXED, bob, MAX, alice), _steps(_recordStep(callTarget, 9, dai)));
+      _payload(TIP, _commitment(), alice, _transfers(FIXED, bob), _steps(_recordStep(callTarget, 9, dai)));
     uint256 flowCount = uint256(type(IExecutor.Flow).max) + 1;
     for (uint256 flow = 0; flow < flowCount; flow++) {
       dai.mint(address(executor), AMOUNT);
@@ -178,7 +169,8 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
       _payload(
         TIP,
         _commitment(),
-        _transfers(FIXED, bob, MAX, alice),
+        alice,
+        _transfers(FIXED, bob),
         _steps(_recordStep(callTarget, 1, dai), _revertStep(_customRevert()))
       ),
       AMOUNT
