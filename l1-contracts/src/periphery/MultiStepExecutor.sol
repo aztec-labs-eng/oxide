@@ -11,6 +11,22 @@ import {FeeChargingExecutorBase} from "@periphery/FeeChargingExecutorBase.sol";
 import {RecoveryAuthLib} from "@periphery/RecoveryAuthLib.sol";
 import {Errors} from "@periphery/Errors.sol";
 
+// solhint-disable-next-line oxide/no-comments
+/**
+ * @notice Runs a withdrawal as token transfers and then calls.
+ *
+ * Example: withdraw 1000 DAI as USDC plus 10 DAI of ETH for gas, with a prover tip of 2, a protocol fee of 3, and a
+ * relayer tip of 5.
+ *   transfers = [(10, ammAdapter), (type(uint256).max, psmAdapter)]
+ *   steps     = [ammAdapter.swap(DAI, ETH, type(uint256).max, minEthOut, recipient),
+ *                psmAdapter.psmBuyGem(psm, type(uint256).max, 979e6, recipient)]
+ * Trace:
+ *   1. The portal sends 998 DAI (1000 less the prover tip) to the executor and calls `execute`.
+ *   2. The executor sends the 3 DAI fee to `BENEFICIARY` and the 5 DAI tip to the relayer.
+ *   3. It sends 10 DAI to `ammAdapter` and the remaining 980 DAI to `psmAdapter`.
+ *   4. It calls `swap`, which swaps the 10 DAI for ETH and sends the ETH to `recipient`.
+ *   5. It calls `psmBuyGem`, which swaps the 980 DAI for USDC and sends the USDC to `recipient`.
+ */
 contract MultiStepExecutor is FeeChargingExecutorBase {
   using SafeERC20 for IERC20;
   using TransientSlot for bytes32;
@@ -37,6 +53,11 @@ contract MultiStepExecutor is FeeChargingExecutorBase {
 
   uint256 internal constant RELAYER_PAYLOAD_BYTES = 20;
 
+  // solhint-disable-next-line oxide/no-comments
+  /**
+   * @dev `recover` writes the recipient here and calls `PORTAL.withdraw`, which calls back `execute`. The payloads
+   * cannot carry the recipient, because the user payload is fixed and anyone can set the relayer payload.
+   */
   bytes32 internal constant RECOVERY_RECIPIENT_SLOT = keccak256("oxide.MultiStepExecutor.recoveryRecipient");
 
   constructor(address _portal, uint256 _fee, address _feeBeneficiary)
@@ -72,6 +93,10 @@ contract MultiStepExecutor is FeeChargingExecutorBase {
   {
     address recoveryRecipient = RECOVERY_RECIPIENT_SLOT.asAddress().tload();
     if (recoveryRecipient != address(0)) {
+      // solhint-disable oxide/no-comments
+      // Recovery recipient was defined hence we are dealing with a recovery flow (only `recover(...)` fn writes to
+      // transient storage.
+      // solhint-enable oxide/no-comments
       ASSET.safeTransfer(recoveryRecipient, _amount);
       return;
     }
