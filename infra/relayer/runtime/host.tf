@@ -1,6 +1,10 @@
 locals {
-  # Reviewed public x86_64 Amazon Linux 2023 host image in eu-west-2.
-  relayer_host_ami_id = "ami-0506d85c3cdb18989"
+  # Reviewed public x86_64 Amazon Linux 2023 host image for each region.
+  relayer_host_ami_ids = {
+    eu-west-2 = "ami-0506d85c3cdb18989" # al2023-ami-2023.12.20260928.0-kernel-6.18-x86_64
+    us-east-1 = "ami-04b938437b69a2c9c" # al2023-ami-2023.12.20261026.1-kernel-6.18-x86_64
+  }
+  relayer_host_ami_id = lookup(local.relayer_host_ami_ids, var.aws_region, "")
 }
 
 data "aws_subnet" "service" {
