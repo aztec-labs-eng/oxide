@@ -140,9 +140,9 @@ SSM settings, secret containers     filled in step 5
 ```
 
 The first apply bakes the TEE host AMI; Terraform allows up to 90 minutes for
-it. The default parent AMI (`tee_host_parent_ami_id`) belongs to one region.
-In another region, pass a reviewed Amazon Linux 2023 x86_64 AMI from that
-region with `-var`.
+it. `tee_host_parent_ami_ids` holds one reviewed Amazon Linux 2023 x86_64
+parent AMI for each region. For a new region, add an AMI from the same release.
+When you change a parent AMI, also increase `tee_host_bake_revision`.
 
 Check the AMI handoff:
 
