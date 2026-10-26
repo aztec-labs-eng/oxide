@@ -154,18 +154,18 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
     assertEq(recipient.balance, 0);
   }
 
-  function test_GivenAnExactOutSwap_WhenCalledOnTheAdapter_ThenExactWethOutAndTheUnspentDaiGoesToTheRefundRecipient()
+  function test_GivenAnExactOutSwap_WhenCalledOnTheAdapter_ThenExactWethOutAndTheUnspentDaiGoesToTheLeftoverRecipient()
     external
   {
-    address refundRecipient = makeAddr("refundRecipient");
+    address leftoverRecipient = makeAddr("leftoverRecipient");
     deal(address(DAI), address(uniswapV3Adapter), EXACT_OUT_DAI_IN);
 
     uniswapV3Adapter.uniswapV3ExactOut(
-      _v3Path(WETH, POOL_FEE_500, address(DAI)), EXACT_OUT_WETH, MAX, recipient, refundRecipient
+      _v3Path(WETH, POOL_FEE_500, address(DAI)), EXACT_OUT_WETH, MAX, recipient, leftoverRecipient
     );
 
     assertEq(IERC20(WETH).balanceOf(recipient), EXACT_OUT_WETH);
-    uint256 daiSpent = EXACT_OUT_DAI_IN - DAI.balanceOf(refundRecipient);
+    uint256 daiSpent = EXACT_OUT_DAI_IN - DAI.balanceOf(leftoverRecipient);
     assertGt(daiSpent, EXACT_OUT_DAI_SPENT_BAND_LOW);
     assertLt(daiSpent, EXACT_OUT_DAI_SPENT_BAND_HIGH);
     assertEq(DAI.balanceOf(address(uniswapV3Adapter)), 0);

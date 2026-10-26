@@ -37,10 +37,12 @@ contract UniswapV3Adapter is CoreAdapter {
     uint256 _amountOut,
     uint256 _maxIn,
     address _recipient,
-    address _refundRecipient
+    // solhint-disable-next-line oxide/no-comments
+    // Receives the tokenIn that the swap does not spend.
+    address _leftoverRecipient
   ) external {
     _requireRecipient(_recipient);
-    _requireRecipient(_refundRecipient);
+    _requireRecipient(_leftoverRecipient);
     IERC20 tokenIn = IERC20(BytesLib.toAddress(_path[_path.length - Constants.ADDR_SIZE:]));
     uint256 maxIn = _resolveERC20Amount(tokenIn, _maxIn);
 
@@ -48,7 +50,7 @@ contract UniswapV3Adapter is CoreAdapter {
     bytes memory commands = abi.encodePacked(uint8(Commands.V3_SWAP_EXACT_OUT), uint8(Commands.SWEEP));
     bytes[] memory inputs = new bytes[](2);
     inputs[0] = UniversalRouterLib.v3SwapExactOutInput(_recipient, _amountOut, maxIn, _path);
-    inputs[1] = UniversalRouterLib.sweepInput(address(tokenIn), _refundRecipient, 0);
+    inputs[1] = UniversalRouterLib.sweepInput(address(tokenIn), _leftoverRecipient, 0);
     UNIVERSAL_ROUTER.execute(commands, inputs, block.timestamp);
   }
 }

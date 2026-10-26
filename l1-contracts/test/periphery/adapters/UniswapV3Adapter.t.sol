@@ -24,7 +24,7 @@ contract UniswapV3AdapterTest is Test {
   MockUniversalRouter internal router;
   UniswapV3Adapter internal adapter;
   address internal recipient = makeAddr("recipient");
-  address internal refundRecipient = makeAddr("refundRecipient");
+  address internal leftoverRecipient = makeAddr("leftoverRecipient");
 
   function setUp() external {
     tokenIn = new TestERC20("In", "IN", address(this));
@@ -71,18 +71,18 @@ contract UniswapV3AdapterTest is Test {
     adapter.uniswapV3ExactIn(_path(), MAX, 0, address(0));
 
     vm.expectRevert(Errors.CoreAdapter__ZeroRecipient.selector);
-    adapter.uniswapV3ExactOut(_exactOutPath(), AMOUNT_OUT, MAX, address(0), refundRecipient);
+    adapter.uniswapV3ExactOut(_exactOutPath(), AMOUNT_OUT, MAX, address(0), leftoverRecipient);
 
     vm.expectRevert(Errors.CoreAdapter__ZeroRecipient.selector);
     adapter.uniswapV3ExactOut(_exactOutPath(), AMOUNT_OUT, MAX, recipient, address(0));
   }
 
-  function test_ExactOutFundsTheRouterAndSendsASwapAndASweepToTheRefundRecipient() external {
+  function test_ExactOutFundsTheRouterAndSendsASwapAndASweepToTheLeftoverRecipient() external {
     tokenIn.mint(address(adapter), AMOUNT_IN);
 
     vm.expectEmit(address(tokenIn));
     emit IERC20.Transfer(address(adapter), address(router), AMOUNT_IN);
-    adapter.uniswapV3ExactOut(_exactOutPath(), AMOUNT_OUT, MAX, recipient, refundRecipient);
+    adapter.uniswapV3ExactOut(_exactOutPath(), AMOUNT_OUT, MAX, recipient, leftoverRecipient);
 
     assertEq(router.lastCommands(), abi.encodePacked(uint8(Commands.V3_SWAP_EXACT_OUT), uint8(Commands.SWEEP)));
     assertEq(router.lastDeadline(), block.timestamp);
@@ -97,7 +97,7 @@ contract UniswapV3AdapterTest is Test {
     (address token, address sweepRecipient, uint256 amountMinimum) =
       abi.decode(router.inputAt(1), (address, address, uint256));
     assertEq(token, address(tokenIn));
-    assertEq(sweepRecipient, refundRecipient);
+    assertEq(sweepRecipient, leftoverRecipient);
     assertEq(amountMinimum, 0);
   }
 
@@ -106,7 +106,7 @@ contract UniswapV3AdapterTest is Test {
 
     vm.expectEmit(address(tokenIn));
     emit IERC20.Transfer(address(adapter), address(router), FIXED_MAX_IN);
-    adapter.uniswapV3ExactOut(_exactOutPath(), AMOUNT_OUT, FIXED_MAX_IN, recipient, refundRecipient);
+    adapter.uniswapV3ExactOut(_exactOutPath(), AMOUNT_OUT, FIXED_MAX_IN, recipient, leftoverRecipient);
 
     (,, uint256 amountInMaximum,,) = abi.decode(router.inputAt(0), (address, uint256, uint256, bytes, bool));
     assertEq(amountInMaximum, FIXED_MAX_IN);
@@ -117,7 +117,7 @@ contract UniswapV3AdapterTest is Test {
     tokenIn.mint(address(adapter), AMOUNT_IN);
     bytes memory path = abi.encodePacked(address(tokenOut), POOL_FEE, address(middle), POOL_FEE, address(tokenIn));
 
-    adapter.uniswapV3ExactOut(path, AMOUNT_OUT, MAX, recipient, refundRecipient);
+    adapter.uniswapV3ExactOut(path, AMOUNT_OUT, MAX, recipient, leftoverRecipient);
 
     (address sweptToken,,) = abi.decode(router.inputAt(1), (address, address, uint256));
     assertEq(sweptToken, address(tokenIn));
