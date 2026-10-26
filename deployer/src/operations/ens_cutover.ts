@@ -259,7 +259,7 @@ export async function ensCutover(args: string[]): Promise<void> {
       ...metadata,
       publicKeys: keys,
       label: expectedLabel,
-      republish: `gh workflow run deployment-manifest-publish.yml --ref next -f environment=${environment.name} -f deployment_id=${id} -f major_version=${major} -f version_bump=patch`,
+      republish: `gh workflow run deployment-manifest-publish.yml --ref <ref> -f environment=${environment.name} -f deployment_id=${id} -f major_version=${major} -f version_bump=patch`,
     });
   } finally {
     context.close();
