@@ -21,7 +21,7 @@ contract PortalFactory is Ownable, IPortalFactory {
   IRegistry public immutable REGISTRY;
   uint256 public immutable ROLLUP_VERSION;
   IVerifier public immutable FROZEN_NOTES_REFUND_VERIFIER;
-  IVerifier public immutable FROZEN_DEPOSIT_REFUND_VERIFIER;
+  IVerifier public immutable FROZEN_DEPOSITS_REFUND_VERIFIER;
   IVerifier public immutable UNPROCESSED_DEPOSIT_REFUND_VERIFIER;
 
   bytes32 public constant PORTAL_SALT = bytes32(0);
@@ -47,7 +47,7 @@ contract PortalFactory is Ownable, IPortalFactory {
     REGISTRY = _registry;
     ROLLUP_VERSION = _rollupVersion;
     FROZEN_NOTES_REFUND_VERIFIER = _verifiers.frozenNotes;
-    FROZEN_DEPOSIT_REFUND_VERIFIER = _verifiers.frozenDeposit;
+    FROZEN_DEPOSITS_REFUND_VERIFIER = _verifiers.frozenDeposits;
     UNPROCESSED_DEPOSIT_REFUND_VERIFIER = _verifiers.unprocessedDeposit;
   }
 
@@ -81,7 +81,7 @@ contract PortalFactory is Ownable, IPortalFactory {
         ROLLUP_VERSION,
         OxidePortal.RefundVerifiers({
           frozenNotes: FROZEN_NOTES_REFUND_VERIFIER,
-          frozenDeposit: FROZEN_DEPOSIT_REFUND_VERIFIER,
+          frozenDeposits: FROZEN_DEPOSITS_REFUND_VERIFIER,
           unprocessedDeposit: UNPROCESSED_DEPOSIT_REFUND_VERIFIER
         }),
         _caps.txAmountCap,

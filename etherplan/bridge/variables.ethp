@@ -63,7 +63,7 @@ variable "portalFactoryCodeHash" {
 variable "frozenNotesRefundVerifier" {
   type = address
 }
-variable "frozenDepositRefundVerifier" {
+variable "frozenDepositsRefundVerifier" {
   type = address
 }
 variable "unprocessedDepositRefundVerifier" {

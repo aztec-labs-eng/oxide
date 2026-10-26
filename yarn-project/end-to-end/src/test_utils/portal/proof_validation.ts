@@ -49,16 +49,21 @@ export async function verifyDirectly(
   ])) as boolean;
 }
 
+/** Whether the run exports proof fixtures, that is, `OXIDE_GENERATE_TEST_DATA=1`. */
+export function isGeneratingTestData(): boolean {
+  return process.env['OXIDE_GENERATE_TEST_DATA'] === '1';
+}
+
 /** When `OXIDE_GENERATE_TEST_DATA=1`, write `{ proof, publicInputs }` to
- *  `l1-contracts/test/fixtures/<circuit>_proof.json`. Proof is a `0x`-hex byte string, public
+ *  `l1-contracts/test/fixtures/<name>_proof.json`. Proof is a `0x`-hex byte string, public
  *  inputs a `0x`-hex bytes32 array — both readable from Solidity via `vm.readFile` + stdJson. */
-export function maybeExportFixture(logger: Logger, circuit: string, proof: Buffer, publicInputs: Fr[]): void {
-  if (process.env['OXIDE_GENERATE_TEST_DATA'] !== '1') {
+export function maybeExportFixture(logger: Logger, name: string, proof: Buffer, publicInputs: Fr[]): void {
+  if (!isGeneratingTestData()) {
     return;
   }
   const dir = join(findRepoRoot(), 'l1-contracts', 'test', 'fixtures');
   mkdirSync(dir, { recursive: true });
-  const file = join(dir, `${circuit}_proof.json`);
+  const file = join(dir, `${name}_proof.json`);
   const fixture = { proof: `0x${proof.toString('hex')}`, publicInputs: normalizePublicInputs(publicInputs) };
   writeFileSync(file, `${JSON.stringify(fixture, null, 2)}\n`);
   logger.info(`Wrote proof fixture ${file}`);

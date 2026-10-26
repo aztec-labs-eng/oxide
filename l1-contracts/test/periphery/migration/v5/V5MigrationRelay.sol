@@ -38,6 +38,9 @@ abstract contract V5MigrationRelay is MigrationRelay {
   uint256 internal constant V5_INBOX_LAG = 2;
   uint256 internal constant V5_FPC_FUNDING_CUT = 0.5 ether;
   uint256 internal constant V5_DEPOSITS_BEFORE_THE_FREEZE = 3;
+  uint256 internal constant V5_FROZEN_NOTES_REFUND_VERIFICATION_GAS = 2_129_779;
+  uint256 internal constant V5_FROZEN_DEPOSIT_REFUND_VERIFICATION_GAS = 2_030_003;
+  uint256 internal constant V5_UNPROCESSED_DEPOSIT_REFUND_VERIFICATION_GAS = 2_032_840;
   uint256 internal constant V5_REFUNDED_DEPOSIT = 1;
   uint256 internal constant V5_DEPOSIT_AMOUNT = 10 ether;
   bytes32 internal constant V5_WITHDRAWAL_ID = keccak256("v5Migration");
@@ -194,7 +197,7 @@ abstract contract V5MigrationRelay is MigrationRelay {
       nullifiers[i] = _notesNullifier(_seed, i);
       publicInputs[i + 8] = nullifiers[i];
     }
-    (bytes memory proof,) = _fixtureProof("frozen_notes_refund");
+    (bytes memory proof,) = _fixtureProof("v5_frozen_notes_refund");
     bytes32 digest = sha256(abi.encodePacked(V5OxideConstants.TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND, publicInputs));
     return abi.encodeCall(
       IV5OxidePortal.refundFrozenNotes,
@@ -226,7 +229,7 @@ abstract contract V5MigrationRelay is MigrationRelay {
     publicInputs[5] = bytes32(uint256(uint160(address(v5Executor))));
     publicInputs[6] = Hash.sha256ToField(payload);
     publicInputs[7] = nullifier;
-    (bytes memory proof,) = _fixtureProof("frozen_deposit_refund");
+    (bytes memory proof,) = _fixtureProof("v5_frozen_deposit_refund");
     bytes32 digest = sha256(abi.encodePacked(V5OxideConstants.TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND, publicInputs));
     return abi.encodeCall(
       IV5OxidePortal.refundFrozenDeposit,
@@ -263,7 +266,7 @@ abstract contract V5MigrationRelay is MigrationRelay {
     publicInputs[7] = messageHash;
     publicInputs[8] = bytes32(messageLeafIndex);
     publicInputs[9] = nullifier;
-    (bytes memory proof,) = _fixtureProof("unprocessed_deposit_refund");
+    (bytes memory proof,) = _fixtureProof("v5_unprocessed_deposit_refund");
     bytes32 digest = sha256(abi.encodePacked(V5OxideConstants.TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND, publicInputs));
     return abi.encodeCall(
       IV5OxidePortal.refundUnprocessedDeposit,
@@ -357,5 +360,17 @@ abstract contract V5MigrationRelay is MigrationRelay {
 
   function _v5PotPaid(uint256 _potBefore) internal view returns (uint256) {
     return _potBefore - payoutToken.balanceOf(address(v5Subsidy));
+  }
+
+  function _frozenNotesVerificationGas() internal pure override returns (uint256) {
+    return V5_FROZEN_NOTES_REFUND_VERIFICATION_GAS;
+  }
+
+  function _frozenDepositVerificationGas() internal pure override returns (uint256) {
+    return V5_FROZEN_DEPOSIT_REFUND_VERIFICATION_GAS;
+  }
+
+  function _unprocessedDepositVerificationGas() internal pure override returns (uint256) {
+    return V5_UNPROCESSED_DEPOSIT_REFUND_VERIFICATION_GAS;
   }
 }

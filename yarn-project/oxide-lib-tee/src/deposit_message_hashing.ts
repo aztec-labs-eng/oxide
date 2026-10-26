@@ -54,7 +54,7 @@ export async function computeDepositMessageHash(
 
 /**
  * Recompute the siloed nullifier the token contract would emit if it ever consumed the deposit's L1->L2 message.
- * The L2 nullifier-tree value the frozen-deposit-refund circuit's non-membership check is taken against, and the
+ * The L2 nullifier-tree value the frozen-deposits-refund circuit's non-membership check is taken against, and the
  * value the deposit-spend flow folds into `requiredNullifiers` so the operation's signature is bound to the exact
  * deposit consumed. Keyed on the recipient's app-siloed nullifier hiding key; the caller must have validated that
  * `masterNullifierHidingKey` belongs to the recipient committed in the message.
