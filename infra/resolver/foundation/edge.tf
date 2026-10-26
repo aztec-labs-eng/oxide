@@ -143,6 +143,13 @@ resource "aws_wafv2_web_acl" "edge" {
       managed_rule_group_statement {
         name        = "AWSManagedRulesCommonRuleSet"
         vendor_name = "AWS"
+        # CCIP-Read clients outside a browser, for example ethers in Node, send no User-Agent header.
+        rule_action_override {
+          name = "NoUserAgent_HEADER"
+          action_to_use {
+            count {}
+          }
+        }
       }
     }
     visibility_config {
