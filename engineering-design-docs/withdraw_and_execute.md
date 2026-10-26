@@ -117,8 +117,8 @@ Self-relay is `relayerTip = 0` and calling `Portal::withdraw` directly.
 
 ### Swap withdrawals
 
-A swap withdrawal goes through the `MultiStepExecutor`. Its user payload holds the relayer tip, a recovery commitment, a list of transfers, and a list of calls.
-The executor pays the [withdrawal fee](./fpc_funding.md#withdrawal-fee) and the relayer tip, sends the asset to the transfer recipients, and then makes the calls. The last transfer gets the remainder.
+A swap withdrawal goes through the `MultiStepExecutor`. Its user payload holds the relayer tip, a recovery commitment, a remainder recipient, a list of transfers, and a list of calls.
+The executor pays the [withdrawal fee](./fpc_funding.md#withdrawal-fee) and the relayer tip, sends a fixed amount to each transfer recipient, sends the rest to the remainder recipient, and then makes the calls.
 Each call goes to an adapter: a stateless contract that swaps the tokens it holds on one market and sends the output on. For example, the USDT route sends the DAI to the Curve adapter and calls it to swap the DAI to USDT for the recipient. The withdrawal and the swap settle in one L1 transaction, so the user pays one relayer tip.
 
 The wallet sets the minimum output of each swap when it initiates the withdrawal. If a swap cannot pay its minimum at finalization, the finalization reverts and the withdrawal stays pending. Then the recovery account of the recovery commitment can sign a `recover` call. This call finalizes the withdrawal and pays the asset, less the fee, to an address that the account names.

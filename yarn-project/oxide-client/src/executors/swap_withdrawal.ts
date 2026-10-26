@@ -56,7 +56,10 @@ const UNISWAP_V3_FEE = 500;
 const THREE_POOL_DAI_INDEX = 0n;
 const THREE_POOL_USDT_INDEX = 2n;
 
-export interface SwapWithdrawalArgs extends Omit<MultiStepWithdrawalArgs, 'transfers' | 'steps'> {
+export interface SwapWithdrawalArgs extends Omit<
+  MultiStepWithdrawalArgs,
+  'remainderRecipient' | 'transfers' | 'steps'
+> {
   markets: SwapMarkets;
   adapters: SwapAdapters;
   route: SwapRoute;
@@ -93,9 +96,8 @@ export function buildSwapWithdrawal(args: SwapWithdrawalArgs): MultiStepWithdraw
     steps.push(...daiToEthSteps(args, minEthForGas, recipient));
   }
   const route = routeSteps(args, args.minOut ?? 0n, recipient);
-  transfers.push({ amount: ALL_BALANCE, recipient: route.firstHop });
   steps.push(...route.steps);
-  return buildMultiStepWithdrawal({ ...args, transfers, steps });
+  return buildMultiStepWithdrawal({ ...args, remainderRecipient: route.firstHop, transfers, steps });
 }
 
 /** The DAI that the route of a swap withdrawal swaps: what the executor keeps after the fee, the tip and `daiForGas`. */

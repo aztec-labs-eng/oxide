@@ -91,10 +91,8 @@ describe('buildSwapWithdrawal', () => {
     const payload = decodeMultiStepPayload(operation.userPayload);
     expect(payload.relayerTip).toBe(args.relayerTip);
     expect(payload.recoveryCommitment).toBe(deriveRecoveryCommitment(recoverySalt, args.recoveryAccount).toString());
-    expect(payload.transfers).toEqual([
-      { amount: 10n, recipient: ADAPTERS.uniswapV3.toChecksumString() },
-      { amount: ALL_BALANCE, recipient: ADAPTERS.makerPsm.toChecksumString() },
-    ]);
+    expect(payload.transfers).toEqual([{ amount: 10n, recipient: ADAPTERS.uniswapV3.toChecksumString() }]);
+    expect(payload.remainderRecipient).toBe(ADAPTERS.makerPsm.toChecksumString());
     expect(decodeSteps(payload.steps)).toEqual([
       [
         ADAPTERS.uniswapV3.toChecksumString(),
@@ -120,7 +118,8 @@ describe('buildSwapWithdrawal', () => {
 
     const payload = decodeMultiStepPayload(buildSwapWithdrawal(args).operation.userPayload);
 
-    expect(payload.transfers).toEqual([{ amount: ALL_BALANCE, recipient: ADAPTERS.curve.toChecksumString() }]);
+    expect(payload.transfers).toEqual([]);
+    expect(payload.remainderRecipient).toBe(ADAPTERS.curve.toChecksumString());
     expect(decodeSteps(payload.steps)).toEqual([
       [
         ADAPTERS.curve.toChecksumString(),
@@ -135,7 +134,8 @@ describe('buildSwapWithdrawal', () => {
 
     const payload = decodeMultiStepPayload(buildSwapWithdrawal(args).operation.userPayload);
 
-    expect(payload.transfers).toEqual([{ amount: ALL_BALANCE, recipient: ADAPTERS.makerPsm.toChecksumString() }]);
+    expect(payload.transfers).toEqual([]);
+    expect(payload.remainderRecipient).toBe(ADAPTERS.makerPsm.toChecksumString());
     expect(decodeSteps(payload.steps)).toEqual([
       [
         ADAPTERS.makerPsm.toChecksumString(),
@@ -161,7 +161,8 @@ describe('buildSwapWithdrawal', () => {
 
     const payload = decodeMultiStepPayload(buildSwapWithdrawal(args).operation.userPayload);
 
-    expect(payload.transfers).toEqual([{ amount: ALL_BALANCE, recipient: args.l1Recipient.toChecksumString() }]);
+    expect(payload.transfers).toEqual([]);
+    expect(payload.remainderRecipient).toBe(args.l1Recipient.toChecksumString());
     expect(payload.steps).toEqual([]);
   });
 
