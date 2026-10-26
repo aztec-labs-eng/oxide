@@ -123,27 +123,25 @@ export async function planVerification(
   const seen = new Set(queue.map(target => target.address));
   while (queue.length > 0) {
     const target = queue.shift()!;
-    if (await etherscan.verified(target.address)) {
-      plan.push({ ...target, status: 'verified' });
-      continue;
-    }
+    const verified = await etherscan.verified(target.address);
     const code = await etherscan.creationCode(target.address);
-    if (!code) {
-      plan.push({ ...target, status: 'no-code' });
-      continue;
+    const matches = code ? matchCreationCode(code, artifacts) : [];
+    // A verified contract can link a library that a failed run did not verify, so read its links too.
+    for (const [library, linked] of Object.entries(matches.length === 1 ? matches[0]!.libraries : {})) {
+      if (seen.has(linked)) continue;
+      seen.add(linked);
+      queue.push({ address: linked, paths: [`${target.paths[0]} library ${library}`] });
     }
-    const matches = matchCreationCode(code, artifacts);
-    if (matches.length === 0) {
+    if (verified) {
+      plan.push({ ...target, status: 'verified' });
+    } else if (!code) {
+      plan.push({ ...target, status: 'no-code' });
+    } else if (matches.length === 0) {
       plan.push({ ...target, status: 'external' });
     } else if (matches.length > 1) {
       plan.push({ ...target, status: 'ambiguous', contracts: matches.map(match => match.contract) });
     } else {
       plan.push({ ...target, status: 'pending', ...matches[0]! });
-      for (const [library, linked] of Object.entries(matches[0]!.libraries)) {
-        if (seen.has(linked)) continue;
-        seen.add(linked);
-        queue.push({ address: linked, paths: [`${target.paths[0]} library ${library}`] });
-      }
     }
   }
   return plan;
@@ -173,7 +171,11 @@ export function etherscanClient(chainId: string, apiKey: string, fetchJson = def
     },
     async creationCode(target) {
       const result = await call({ module: 'contract', action: 'getcontractcreation', contractaddresses: target });
-      if (!Array.isArray(result)) return undefined;
+      if (!Array.isArray(result)) {
+        const error = String(record(result, 'Etherscan error').error);
+        requireValue(/no data found/i.test(error), `Etherscan getcontractcreation failed for ${target}: ${error}`);
+        return undefined;
+      }
       const item = record(result[0], 'Etherscan contract creation');
       return stringField(item.creationBytecode, `creation code of ${target}`, /^0x[0-9a-fA-F]*$/);
     },

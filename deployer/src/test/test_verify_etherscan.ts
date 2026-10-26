@@ -134,3 +134,25 @@ test('the Etherscan client retries a rate limit and reads both endpoints', async
   assert.equal(calls[0]!.searchParams.get('chainid'), '1');
   assert.equal(calls[2]!.searchParams.get('action'), 'getcontractcreation');
 });
+
+test('a verified contract still adds its unverified linked libraries', async () => {
+  const library = `0x${'ab'.repeat(20)}`;
+  const etherscan: Etherscan = {
+    verified: async target => target === a('2'),
+    creationCode: async target => (target === a('2') ? `0x11${'ab'.repeat(20)}22` : '0xaabbcc'),
+  };
+  const plan = await planVerification([{ address: a('2'), paths: ['verifier'] }], [plain, linked], etherscan);
+  assert.deepEqual(
+    plan.map(item => [item.address, item.status]),
+    [
+      [a('2'), 'verified'],
+      [library, 'pending'],
+    ],
+  );
+});
+
+test('an Etherscan error other than no data stops the plan', async () => {
+  const responses: unknown[] = [{ status: '0', message: 'NOTOK', result: 'Invalid API Key' }];
+  const client = etherscanClient('1', 'key', async () => responses.shift());
+  await assert.rejects(client.creationCode(a('1')), /getcontractcreation failed for .*Invalid API Key/);
+});
