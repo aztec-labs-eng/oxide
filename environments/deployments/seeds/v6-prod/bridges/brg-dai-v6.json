@@ -1,0 +1,39 @@
+{
+  "deployment": {
+    "underlyingAddress": "0x6b175474e89094c44da98b954eedeac495271d0f",
+    "underlyingCodeHash": "0x4e36f96ee1667a663dfaac57c4d185a0e369a3a217e0079d49620f34f85d1ac7",
+    "bridgeFactory": "bfc-v6",
+    "rollupVersion": "2070860440",
+    "txAmountCap": "5166000000000000000000",
+    "rate": "1157407407407407407",
+    "globalLimit": "100000000000000000000000",
+    "withdrawalSubsidyEnabled": true,
+    "withdrawalPriceFeedAddress": "0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419",
+    "withdrawalPriceFeedCodeHash": "0x4b79b5c8aee6da0f7b393e8b53e6265ef7320a1d16184c65bd3841b5aa3d700d",
+    "withdrawalFee": "100000000000000000"
+  },
+  "policies": {
+    "deposits": {
+      "targetRelayerProfit": "100000000000000000",
+      "maxSubsidyPerOperation": "12000000000000000000",
+      "minCreditedAmount": "1000000000000000000"
+    },
+    "pricing": {
+      "withdrawalSubsidyStartPriceWei": "130000000",
+      "refundSubsidyStartPriceWei": "100000000",
+      "maxSubsidyPerWithdrawal": "250000000000000000",
+      "maxSubsidyPerRefund": "1000000000000000000",
+      "subsidyPerProverClaim": "0"
+    }
+  },
+  "token": {
+    "name": "Oxide DAI",
+    "symbol": "OXDAI",
+    "decimals": 18
+  },
+  "claimFpc": {
+    "classId": "0x283d2bc372c29215bd0473948a6e4cad92078d685a9a1236be69968734d02a3b",
+    "salt": "0x08ca18cb71b040d6133b7f1a476e7088ff26ef4b1b3911e05250855fc419dd6b",
+    "passwordHash": "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c"
+  }
+}
