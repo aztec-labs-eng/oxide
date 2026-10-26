@@ -109,10 +109,10 @@ export type BridgeFields = {
   plainWithdrawalExecutor: string;
   firstProverProofSubmitter: string;
   frozenNotesRefundVerifier: string;
-  frozenDepositRefundVerifier: string;
+  frozenDepositsRefundVerifier: string;
   unprocessedDepositRefundVerifier: string;
   frozenNotesRefundVkSha256: string;
-  frozenDepositRefundVkSha256: string;
+  frozenDepositsRefundVkSha256: string;
   unprocessedDepositRefundVkSha256: string;
   // The deposit subsidy of the bridge's forwarding-table row, when it has one.
   depositSubsidy?: string;
@@ -207,10 +207,10 @@ const bridgeFieldNames = [
   'plainWithdrawalExecutor',
   'firstProverProofSubmitter',
   'frozenNotesRefundVerifier',
-  'frozenDepositRefundVerifier',
+  'frozenDepositsRefundVerifier',
   'unprocessedDepositRefundVerifier',
   'frozenNotesRefundVkSha256',
-  'frozenDepositRefundVkSha256',
+  'frozenDepositsRefundVkSha256',
   'unprocessedDepositRefundVkSha256',
   'depositSubsidy',
 ] as const;
@@ -520,10 +520,10 @@ function bridgeFields(records: Records, item: BridgeRecords): BridgeFields {
     plainWithdrawalExecutor: bridge.plainWithdrawalExecutor,
     firstProverProofSubmitter: bridge.firstProverProofSubmitter,
     frozenNotesRefundVerifier: bridge.frozenNotesRefundVerifier,
-    frozenDepositRefundVerifier: bridge.frozenDepositRefundVerifier,
+    frozenDepositsRefundVerifier: bridge.frozenDepositsRefundVerifier,
     unprocessedDepositRefundVerifier: bridge.unprocessedDepositRefundVerifier,
     frozenNotesRefundVkSha256: bridge.frozenNotesRefundVkSha256,
-    frozenDepositRefundVkSha256: bridge.frozenDepositRefundVkSha256,
+    frozenDepositsRefundVkSha256: bridge.frozenDepositsRefundVkSha256,
     unprocessedDepositRefundVkSha256: bridge.unprocessedDepositRefundVkSha256,
     ...(depositSubsidy ? { depositSubsidy } : {}),
   };
@@ -823,7 +823,7 @@ async function liveBridge(
     ['OUTBOX()(address)', l2.outbox, 'Portal Outbox'],
     ['ROLLUP_VERSION()(uint256)', bridge.rollupVersion, 'Portal rollup version'],
     ['FROZEN_NOTES_REFUND_VERIFIER()(address)', bridge.frozenNotesRefundVerifier, 'frozen-notes verifier'],
-    ['FROZEN_DEPOSIT_REFUND_VERIFIER()(address)', bridge.frozenDepositRefundVerifier, 'frozen-deposit verifier'],
+    ['FROZEN_DEPOSITS_REFUND_VERIFIER()(address)', bridge.frozenDepositsRefundVerifier, 'frozen-deposit verifier'],
     [
       'UNPROCESSED_DEPOSIT_REFUND_VERIFIER()(address)',
       bridge.unprocessedDepositRefundVerifier,

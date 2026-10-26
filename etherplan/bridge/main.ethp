@@ -30,7 +30,7 @@ resource "external" "portalFactory" {
     { type = "function", name = "REGISTRY", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
     { type = "function", name = "ROLLUP_VERSION", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint256" }] },
     { type = "function", name = "FROZEN_NOTES_REFUND_VERIFIER", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
-    { type = "function", name = "FROZEN_DEPOSIT_REFUND_VERIFIER", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "FROZEN_DEPOSITS_REFUND_VERIFIER", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
     { type = "function", name = "UNPROCESSED_DEPOSIT_REFUND_VERIFIER", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
   ]
 }
@@ -41,7 +41,7 @@ resource "check" "portalFactoryState" {
   REGISTRY = externals.registry.address
   ROLLUP_VERSION = var.rollupVersion
   FROZEN_NOTES_REFUND_VERIFIER = var.frozenNotesRefundVerifier
-  FROZEN_DEPOSIT_REFUND_VERIFIER = var.frozenDepositRefundVerifier
+  FROZEN_DEPOSITS_REFUND_VERIFIER = var.frozenDepositsRefundVerifier
   UNPROCESSED_DEPOSIT_REFUND_VERIFIER = var.unprocessedDepositRefundVerifier
 }
 
@@ -62,7 +62,7 @@ resource "external" "oxidePortal" {
     { type = "function", name = "ROLLUP_VERSION", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint256" }] },
     { type = "function", name = "TEE_REGISTRY", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
     { type = "function", name = "FROZEN_NOTES_REFUND_VERIFIER", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
-    { type = "function", name = "FROZEN_DEPOSIT_REFUND_VERIFIER", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "FROZEN_DEPOSITS_REFUND_VERIFIER", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
     { type = "function", name = "UNPROCESSED_DEPOSIT_REFUND_VERIFIER", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
     { type = "function", name = "L2_TOKEN", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "bytes32" }] },
     { type = "function", name = "TX_AMOUNT_CAP", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint128" }] },
@@ -81,7 +81,7 @@ resource "check" "oxidePortalState" {
   ROLLUP_VERSION = var.rollupVersion
   TEE_REGISTRY = externals.teeRegistry.address
   FROZEN_NOTES_REFUND_VERIFIER = var.frozenNotesRefundVerifier
-  FROZEN_DEPOSIT_REFUND_VERIFIER = var.frozenDepositRefundVerifier
+  FROZEN_DEPOSITS_REFUND_VERIFIER = var.frozenDepositsRefundVerifier
   UNPROCESSED_DEPOSIT_REFUND_VERIFIER = var.unprocessedDepositRefundVerifier
   L2_TOKEN = var.l2Token
   TX_AMOUNT_CAP = var.txAmountCap

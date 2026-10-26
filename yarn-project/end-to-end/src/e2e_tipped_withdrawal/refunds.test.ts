@@ -37,15 +37,11 @@ const ROWS: RefundRow[] = [
     l1Recipient: EthAddress.fromString(`0x${'b0b2'.padStart(40, '0')}`),
     amount: fixture => fixture.frozenDeposit.amount,
     refund: async (fixture, l1Recipient) => {
-      const { amount, sharedSecretSalt, recipient, messageKey, messageLeafIndex } = fixture.frozenDeposit;
-      await fixture.portal.refundFrozenDeposit({
+      await fixture.portal.refundFrozenDeposits({
         l1Recipient,
-        amount,
+        l2Recipient: fixture.frozenDeposit.recipient,
         processorTip: PROCESSOR_TIP,
-        sharedSecretSalt,
-        l2Recipient: recipient,
-        messageKey,
-        messageLeafIndex,
+        deposits: [fixture.frozenDeposit],
       });
     },
   },

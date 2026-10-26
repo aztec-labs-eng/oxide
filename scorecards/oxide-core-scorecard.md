@@ -21,7 +21,7 @@ Anything a user or developer can interact with, directly or indirectly.
 1. **Direct:**
    - `OxidePortal` entrypoints (deposit, withdraw, processWithdrawal, freeze, the three refund flows, TEE registration)
    - `oxide_token` L2 contract calls via `oxide-client`
-   - Refund circuits (`frozen_notes_refund`, `frozen_deposit_refund`) proved client-side, verified on L1
+   - Refund circuits (`frozen_notes_refund`, `frozen_deposits_refund`) proved client-side, verified on L1
 
 2. **Indirect:**
    - L1L2 messages (deposit, withdrawals)

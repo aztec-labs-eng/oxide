@@ -6,92 +6,17 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Outbox} from "@aztec/core/messagebridge/Outbox.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 
-import {
-  HonkVerifier as FrozenNotesHonkVerifier,
-  Honk as FrozenNotesHonk,
-  Transcript as FrozenNotesTranscript,
-  TranscriptLib as FrozenNotesTranscriptLib
-} from "@generated/FrozenNotesRefundVerifier.sol";
-import {
-  HonkVerifier as FrozenDepositHonkVerifier,
-  Honk as FrozenDepositHonk,
-  Transcript as FrozenDepositTranscript,
-  TranscriptLib as FrozenDepositTranscriptLib
-} from "@generated/FrozenDepositRefundVerifier.sol";
-import {
-  HonkVerifier as UnprocessedDepositHonkVerifier,
-  Honk as UnprocessedDepositHonk,
-  Transcript as UnprocessedDepositTranscript,
-  TranscriptLib as UnprocessedDepositTranscriptLib
-} from "@generated/UnprocessedDepositRefundVerifier.sol";
+import {HonkVerifier as FrozenNotesHonkVerifier} from "@generated/FrozenNotesRefundVerifier.sol";
+import {HonkVerifier as FrozenDepositsHonkVerifier} from "@generated/FrozenDepositsRefundVerifier.sol";
+import {HonkVerifier as UnprocessedDepositHonkVerifier} from "@generated/UnprocessedDepositRefundVerifier.sol";
 
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 
-import {RelayedWithdrawal} from "@test/periphery/RelayedWithdrawal.sol";
-
-contract FrozenNotesRefundWorkload is FrozenNotesHonkVerifier {
-  function priceVerification(bytes calldata _proof, bytes32[] calldata _publicInputs)
-    external
-    view
-    returns (bool sumcheckPassed, bool shpleminiPassed)
-  {
-    FrozenNotesHonk.VerificationKey memory vk = loadVerificationKey();
-    FrozenNotesHonk.Proof memory p = FrozenNotesTranscriptLib.loadProof(_proof, $LOG_N);
-    FrozenNotesTranscript memory t =
-      FrozenNotesTranscriptLib.generateTranscript(p, _publicInputs, $VK_HASH, $NUM_PUBLIC_INPUTS, $LOG_N);
-    t.relationParameters.publicInputsDelta = computePublicInputDelta(
-      _publicInputs, p.pairingPointObject, t.relationParameters.beta, t.relationParameters.gamma, 5
-    );
-    sumcheckPassed = verifySumcheck(p, t);
-    shpleminiPassed = verifyShplemini(p, vk, t);
-  }
-}
-
-contract FrozenDepositRefundWorkload is FrozenDepositHonkVerifier {
-  function priceVerification(bytes calldata _proof, bytes32[] calldata _publicInputs)
-    external
-    view
-    returns (bool sumcheckPassed, bool shpleminiPassed)
-  {
-    FrozenDepositHonk.VerificationKey memory vk = loadVerificationKey();
-    FrozenDepositHonk.Proof memory p = FrozenDepositTranscriptLib.loadProof(_proof, $LOG_N);
-    FrozenDepositTranscript memory t =
-      FrozenDepositTranscriptLib.generateTranscript(p, _publicInputs, $VK_HASH, $NUM_PUBLIC_INPUTS, $LOG_N);
-    t.relationParameters.publicInputsDelta = computePublicInputDelta(
-      _publicInputs, p.pairingPointObject, t.relationParameters.beta, t.relationParameters.gamma, 5
-    );
-    sumcheckPassed = verifySumcheck(p, t);
-    shpleminiPassed = verifyShplemini(p, vk, t);
-  }
-}
-
-contract UnprocessedDepositRefundWorkload is UnprocessedDepositHonkVerifier {
-  function priceVerification(bytes calldata _proof, bytes32[] calldata _publicInputs)
-    external
-    view
-    returns (bool sumcheckPassed, bool shpleminiPassed)
-  {
-    UnprocessedDepositHonk.VerificationKey memory vk = loadVerificationKey();
-    UnprocessedDepositHonk.Proof memory p = UnprocessedDepositTranscriptLib.loadProof(_proof, $LOG_N);
-    UnprocessedDepositTranscript memory t =
-      UnprocessedDepositTranscriptLib.generateTranscript(p, _publicInputs, $VK_HASH, $NUM_PUBLIC_INPUTS, $LOG_N);
-    t.relationParameters.publicInputsDelta = computePublicInputDelta(
-      _publicInputs, p.pairingPointObject, t.relationParameters.beta, t.relationParameters.gamma, 5
-    );
-    sumcheckPassed = verifySumcheck(p, t);
-    shpleminiPassed = verifyShplemini(p, vk, t);
-  }
-}
+import {RelayedWithdrawal, VmCoolAccount} from "@test/periphery/RelayedWithdrawal.sol";
 
 abstract contract RelayedExit is RelayedWithdrawal {
-  uint256 internal constant SUMCHECK_UNIVARIATES_OFFSET = 8 * 0x20 + 8 * 0x40;
-  uint256 internal constant BATCHED_RELATION_PARTIAL_LENGTH = 8;
-  uint256 internal constant FROZEN_NOTES_REFUND_LOG_N = 18;
-  uint256 internal constant FROZEN_DEPOSIT_REFUND_LOG_N = 17;
-  uint256 internal constant UNPROCESSED_DEPOSIT_REFUND_LOG_N = 17;
-
   uint256 internal constant RELAYED_REFUND_AMOUNT = 10 ether;
   uint256 internal constant RELAYED_REFUND_TIP = 1 ether;
 
@@ -121,21 +46,17 @@ abstract contract RelayedExit is RelayedWithdrawal {
       _frozenNotesRefundCall(1, RELAYED_REFUND_AMOUNT, RELAYED_REFUND_TIP, address(operationExecutor), _notes);
     uint256 txGas;
     (txGas, priced) = _relayExit(inner, recipient);
-    chainGas = txGas
-      + _verificationGas(address(new FrozenNotesRefundWorkload()), "frozen_notes_refund", FROZEN_NOTES_REFUND_LOG_N);
+    chainGas = txGas + _verificationGas(address(new FrozenNotesHonkVerifier()), "frozen_notes_refund");
   }
 
-  function _relayFrozenDepositRefund() internal returns (uint256 chainGas, uint256 priced) {
-    frozenDepositRefundVerifier.setAcceptAll(true);
+  function _relayFrozenDepositsRefund() internal returns (uint256 chainGas, uint256 priced) {
+    frozenDepositsRefundVerifier.setAcceptAll(true);
     _freeze();
     (bytes memory inner, address recipient) =
-      _frozenDepositRefundCall(1, RELAYED_REFUND_AMOUNT, RELAYED_REFUND_TIP, address(operationExecutor));
+      _frozenDepositsRefundCall(1, RELAYED_REFUND_AMOUNT, RELAYED_REFUND_TIP, address(operationExecutor));
     uint256 txGas;
     (txGas, priced) = _relayExit(inner, recipient);
-    chainGas = txGas
-      + _verificationGas(
-        address(new FrozenDepositRefundWorkload()), "frozen_deposit_refund", FROZEN_DEPOSIT_REFUND_LOG_N
-      );
+    chainGas = txGas + _verificationGas(address(new FrozenDepositsHonkVerifier()), "frozen_deposits_refund");
   }
 
   function _relayUnprocessedDepositRefund() internal returns (uint256 chainGas, uint256 priced) {
@@ -147,10 +68,7 @@ abstract contract RelayedExit is RelayedWithdrawal {
       _unprocessedDepositRefundCall(1, RELAYED_REFUND_AMOUNT, RELAYED_REFUND_TIP, address(operationExecutor));
     uint256 txGas;
     (txGas, priced) = _relayExit(inner, recipient);
-    chainGas = txGas
-      + _verificationGas(
-        address(new UnprocessedDepositRefundWorkload()), "unprocessed_deposit_refund", UNPROCESSED_DEPOSIT_REFUND_LOG_N
-      );
+    chainGas = txGas + _verificationGas(address(new UnprocessedDepositHonkVerifier()), "unprocessed_deposit_refund");
   }
 
   function _refundParams(address _recipient, uint256 _amount, uint256 _tip)
@@ -194,27 +112,28 @@ abstract contract RelayedExit is RelayedWithdrawal {
     );
   }
 
-  function _frozenDepositRefundCall(uint256 _seed, uint256 _amount, uint256 _tip, address _tipRecipient)
+  function _frozenDepositsRefundCall(uint256 _seed, uint256 _amount, uint256 _tip, address _tipRecipient)
     internal
     returns (bytes memory callData, address recipient)
   {
     recipient = address(uint160(uint256(keccak256(abi.encode("depositRecipient", _seed)))));
     WithdrawParams memory p = _refundParams(recipient, _amount, _tip);
 
-    bytes32 siloedNullifier = keccak256(abi.encode("depositNullifier", _seed));
-    (bytes memory proof,) = _fixtureProof("frozen_deposit_refund");
+    bytes32[] memory nullifiers = new bytes32[](1);
+    nullifiers[0] = keccak256(abi.encode("depositNullifier", _seed));
+    (bytes memory proof,) = _fixtureProof("frozen_deposits_refund");
     _fund(address(portal), p.amount);
 
     callData = abi.encodeCall(
-      IOxidePortal.refundFrozenDeposit,
-      (IOxidePortal.RefundFrozenDepositArgs({
+      IOxidePortal.refundFrozenDeposits,
+      (IOxidePortal.RefundFrozenDepositsArgs({
           executor: p.executor,
           userPayload: _userPayload(p),
           relayerPayload: _relayerPayload(_tipRecipient),
           amount: p.amount,
-          siloedNullifier: siloedNullifier,
+          nullifiers: nullifiers,
           proof: proof,
-          teeSignature: _signTee(teePk, _frozenDepositRefundFinalDigest(p, siloedNullifier))
+          teeSignature: _signTee(teePk, _frozenDepositsRefundFinalDigest(p, nullifiers))
         }))
     );
   }
@@ -255,16 +174,12 @@ abstract contract RelayedExit is RelayedWithdrawal {
     leafIndex = 5000 + _seed;
   }
 
-  function _verificationGas(address _workload, string memory _fixture, uint256 _logN) internal returns (uint256) {
+  function _verificationGas(address _verifier, string memory _fixture) internal returns (uint256) {
     (bytes memory proof, bytes32[] memory publicInputs) = _fixtureProof(_fixture);
-    uint256 end = SUMCHECK_UNIVARIATES_OFFSET + _logN * BATCHED_RELATION_PARTIAL_LENGTH * 0x20;
-    for (uint256 i = SUMCHECK_UNIVARIATES_OFFSET; i < end; i++) {
-      proof[i] = 0;
-    }
-
-    bytes memory callData = abi.encodeCall(FrozenNotesRefundWorkload.priceVerification, (proof, publicInputs));
-    (bool ok,) = _workload.staticcall(callData);
-    require(ok, "the refund verifier did not run its full workload");
+    bytes memory callData = abi.encodeCall(FrozenNotesHonkVerifier.verify, (proof, publicInputs));
+    VmCoolAccount(address(vm)).cool(_verifier);
+    (bool ok, bytes memory ret) = _verifier.staticcall(callData);
+    require(ok && abi.decode(ret, (bool)), "the refund verifier did not accept the fixture proof");
     return _lastCallCost(callData) - _calldataGas(callData);
   }
 

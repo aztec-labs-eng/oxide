@@ -73,7 +73,7 @@ jobs:
         if: steps.noir-build-cache.outputs.cache-hit != 'true'
         # `l1-contracts/bootstrap.sh generate` needs each vk to write the matching
         # `src/generated/*Verifier.sol`.
-        run: ./noir-projects/bootstrap.sh frozen_notes_refund frozen_deposit_refund unprocessed_deposit_refund resolver_circuit
+        run: ./noir-projects/bootstrap.sh frozen_notes_refund frozen_deposits_refund unprocessed_deposit_refund resolver_circuit
 
       - name: Restore forge build cache
         uses: ./.github/actions/restore-forge-build-cache
@@ -118,8 +118,11 @@ jobs:
         # can't compile — while --ir-minimum, the usual workaround, overflows the periphery's stack under
         # coverage instrumentation. Scoping to core sidesteps both and matches what the gate reads. The
         # fork tests exercise periphery against pinned mainnet state and reach the same WebAuthn
-        # dependency through the registration fixtures, so they are skipped for the same reason.
-        run: aztec-forge coverage --no-match-test "Bench" --report lcov --skip 'src/periphery/**' --skip 'test/periphery/**' --skip 'test/fork/**'
+        # dependency through the registration fixtures, so they are skipped for the same reason. The bb-emitted
+        # verifiers in src/generated are mostly inline assembly that overflows the stack with the optimizer off, and
+        # the gate does not read them, so they are skipped too, together with test/generated, whose tests deploy them.
+        # `forge test` above still runs them.
+        run: aztec-forge coverage --no-match-test "Bench" --report lcov --skip 'src/periphery/**' --skip 'test/periphery/**' --skip 'test/fork/**' --skip 'src/generated/**' --skip 'test/generated/**'
 
       - name: Gate core src coverage at ${{ env.OXIDE_COVERAGE_MIN }}%
         working-directory: l1-contracts

@@ -8,8 +8,9 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { BlockHash } from '@aztec-labs/stdlib/block';
 
 import {
+  MAX_FROZEN_DEPOSITS_PER_REFUND,
   MAX_FROZEN_NOTES_PER_REFUND,
-  TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND,
+  TEE_SIG_DOMAIN_FROZEN_DEPOSITS_REFUND,
   TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND,
   TEE_SIG_DOMAIN_NOTE,
   TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND,
@@ -114,6 +115,14 @@ export function buildWithdrawalFinalDigest(input: {
 // frozen-notes digest also hashes the `TeeRegistry` right after the domain byte.
 // ---------------------------------------------------------------------------
 
+/** Pads `nullifiers` with zeros to `slots` entries. */
+function padNullifierSlots(nullifiers: Fr[], slots: number, label: string): Fr[] {
+  if (nullifiers.length > slots) {
+    throw new Error(`${label} public inputs: ${nullifiers.length} nullifiers exceeds slot count ${slots}`);
+  }
+  return nullifiers.concat(Array(slots - nullifiers.length).fill(Fr.zero()));
+}
+
 export function buildFrozenNotesRefundFinalDigest(input: {
   portalDomain: PortalDomain;
   frozenArchiveRoot: Fr;
@@ -125,12 +134,7 @@ export function buildFrozenNotesRefundFinalDigest(input: {
   publicInputs: Fr[];
   finalDigest: Buffer32;
 } {
-  if (input.nullifiers.length > MAX_FROZEN_NOTES_PER_REFUND) {
-    throw new Error(
-      `Frozen-notes public inputs: ${input.nullifiers.length} nullifiers exceeds slot count ${MAX_FROZEN_NOTES_PER_REFUND}`,
-    );
-  }
-  const padded = input.nullifiers.concat(Array(MAX_FROZEN_NOTES_PER_REFUND - input.nullifiers.length).fill(Fr.zero()));
+  const padded = padNullifierSlots(input.nullifiers, MAX_FROZEN_NOTES_PER_REFUND, 'Frozen-notes');
   const publicInputs = [
     new Fr(input.portalDomain.l1ChainId),
     new Fr(input.portalDomain.rollupVersion),
@@ -150,17 +154,18 @@ export function buildFrozenNotesRefundFinalDigest(input: {
   return { publicInputs, finalDigest: new Buffer32(sha256(preimage)) };
 }
 
-export function buildFrozenDepositRefundFinalDigest(input: {
+export function buildFrozenDepositsRefundFinalDigest(input: {
   portalDomain: PortalDomain;
   frozenArchiveRoot: Fr;
   amount: bigint;
   executor: EthAddress;
   userPayloadHash: Fr;
-  siloedNullifier: Fr;
+  nullifiers: Fr[];
 }): {
   publicInputs: Fr[];
   finalDigest: Buffer32;
 } {
+  const padded = padNullifierSlots(input.nullifiers, MAX_FROZEN_DEPOSITS_PER_REFUND, 'Frozen-deposit');
   const publicInputs = [
     new Fr(input.portalDomain.l1ChainId),
     new Fr(input.portalDomain.rollupVersion),
@@ -169,10 +174,10 @@ export function buildFrozenDepositRefundFinalDigest(input: {
     new Fr(input.amount),
     input.executor.toField(),
     input.userPayloadHash,
-    input.siloedNullifier,
+    ...padded,
   ];
   const preimage = Buffer.concat([
-    Buffer.of(TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND),
+    Buffer.of(TEE_SIG_DOMAIN_FROZEN_DEPOSITS_REFUND),
     ...publicInputs.map(pi => pi.toBuffer()),
   ]);
   return { publicInputs, finalDigest: new Buffer32(sha256(preimage)) };

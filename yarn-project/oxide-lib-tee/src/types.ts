@@ -39,6 +39,7 @@ import { P256PublicKey } from './encryption.js';
 import type { MigrationSignature } from './migration_signature.js';
 import {
   MAX_ACCOUNT_PASSKEYS,
+  MAX_FROZEN_DEPOSITS_PER_REFUND,
   MAX_FROZEN_NOTES_PER_REFUND,
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
   WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN,
@@ -662,56 +663,72 @@ export const FrozenNotesRefundFinalizationOutputSchema = zodFor<FrozenNotesRefun
   }),
 );
 
-export interface FrozenDepositRefundFinalizationInput {
+export interface FrozenDeposit {
+  amount: bigint;
+  sharedSecretSalt: Fr;
+  messageMembershipWitness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>;
+  lowNullifierMembershipWitness: NullifierMembershipWitness;
+}
+
+export const FrozenDepositSchema = zodFor<FrozenDeposit>()(
+  z.object({
+    amount: u128Schema,
+    sharedSecretSalt: schemas.Fr,
+    messageMembershipWitness: membershipWitnessSchema(L1_TO_L2_MSG_TREE_HEIGHT, 'messageMembershipWitness'),
+    lowNullifierMembershipWitness: nullifierMembershipWitnessSchema,
+  }),
+);
+
+export interface FrozenDepositsRefundFinalizationInput {
   frozenArchiveRoot: Fr;
   frozenTip: BlockHeader;
   frozenTipMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-  amount: bigint;
   executor: EthAddress;
   userPayloadHash: Fr;
-  sharedSecretSalt: Fr;
   l2Recipient: AztecAddress;
   l2RecipientPublicKeys: PublicKeys;
   l2RecipientInstance: AccountInstancePreimage;
   l2RecipientNhkM: GrumpkinScalar;
-  messageMembershipWitness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>;
-  lowNullifierMembershipWitness: NullifierMembershipWitness;
+  deposits: FrozenDeposit[];
   migrationSignature: MigrationSignature;
 }
 
-export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRefundFinalizationInput>()(
+export const FrozenDepositsRefundFinalizationInputSchema = zodFor<FrozenDepositsRefundFinalizationInput>()(
   z.object({
     frozenArchiveRoot: schemas.Fr,
     frozenTip: BlockHeader.schema,
     frozenTipMembershipWitness: archiveMembershipWitnessSchema,
-    amount: u128Schema,
     executor: EthAddress.schema,
     userPayloadHash: schemas.Fr,
-    sharedSecretSalt: schemas.Fr,
     l2Recipient: aztecAddressSchema('l2Recipient'),
     l2RecipientPublicKeys: PublicKeys.schema,
     l2RecipientInstance: AccountInstancePreimageSchema,
     l2RecipientNhkM: GrumpkinScalar.schema,
-    messageMembershipWitness: membershipWitnessSchema(L1_TO_L2_MSG_TREE_HEIGHT, 'messageMembershipWitness'),
-    lowNullifierMembershipWitness: nullifierMembershipWitnessSchema,
+    deposits: boundedArray(FrozenDepositSchema, MAX_FROZEN_DEPOSITS_PER_REFUND, 'deposits'),
     migrationSignature: MigrationSignatureSchema,
   }),
 );
 
-export interface FrozenDepositRefundFinalizationOutput {
-  /** The siloed deposit-message nullifier the L1 portal marks spent and the verifier carries in public inputs. */
-  siloedNullifier: Fr;
+export interface FrozenDepositsRefundFinalizationOutput {
+  /**
+   * The siloed deposit-message nullifiers, in the order of the deposits, to pass to `OxidePortal.refundFrozenDeposits`.
+   * The L1 portal marks them spent and the verifier carries them in public inputs.
+   */
+  nullifiers: Fr[];
+  /** The sum of the deposit amounts: the refund amount. */
+  amount: bigint;
   /** Public inputs the L1 verifier receives. */
   publicInputs: Fr[];
-  /** 32-byte ECDSA preimage hash `OxidePortal.refundFrozenDeposit` recomputes. */
+  /** 32-byte ECDSA preimage hash `OxidePortal.refundFrozenDeposits` recomputes. */
   finalDigest: Buffer32;
   /** ECDSA signature the portal recovers. */
   signature: Signature;
 }
 
-export const FrozenDepositRefundFinalizationOutputSchema = zodFor<FrozenDepositRefundFinalizationOutput>()(
+export const FrozenDepositsRefundFinalizationOutputSchema = zodFor<FrozenDepositsRefundFinalizationOutput>()(
   z.object({
-    siloedNullifier: schemas.Fr,
+    nullifiers: z.array(schemas.Fr),
+    amount: u128Schema,
     publicInputs: z.array(schemas.Fr),
     finalDigest: buffer32Schema,
     signature: Signature.schema,
@@ -832,9 +849,9 @@ export interface TeeSigner {
   signFrozenNotesRefundFinalization(
     input: FrozenNotesRefundFinalizationInput,
   ): Promise<FrozenNotesRefundFinalizationOutput>;
-  signFrozenDepositRefundFinalization(
-    input: FrozenDepositRefundFinalizationInput,
-  ): Promise<FrozenDepositRefundFinalizationOutput>;
+  signFrozenDepositsRefundFinalization(
+    input: FrozenDepositsRefundFinalizationInput,
+  ): Promise<FrozenDepositsRefundFinalizationOutput>;
   signUnprocessedDepositRefundFinalization(
     input: UnprocessedDepositRefundFinalizationInput,
   ): Promise<UnprocessedDepositRefundFinalizationOutput>;

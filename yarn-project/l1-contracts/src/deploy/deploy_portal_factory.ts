@@ -10,7 +10,7 @@ import { PortalFactoryContract } from '../portal_factory.js';
  */
 export interface PortalRefundVerifiers {
   frozenNotes: EthAddress;
-  frozenDeposit: EthAddress;
+  frozenDeposits: EthAddress;
   unprocessedDeposit: EthAddress;
 }
 
@@ -35,7 +35,7 @@ export async function deployPortalFactory(
     args.rollupVersion,
     {
       frozenNotes: args.verifiers.frozenNotes.toString(),
-      frozenDeposit: args.verifiers.frozenDeposit.toString(),
+      frozenDeposits: args.verifiers.frozenDeposits.toString(),
       unprocessedDeposit: args.verifiers.unprocessedDeposit.toString(),
     },
   ]);

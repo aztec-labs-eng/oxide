@@ -14,8 +14,8 @@ import {
 import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
 import type {
   EnclaveIdentity,
-  FrozenDepositRefundFinalizationInput,
-  FrozenDepositRefundFinalizationOutput,
+  FrozenDepositsRefundFinalizationInput,
+  FrozenDepositsRefundFinalizationOutput,
   FrozenNotesRefundFinalizationInput,
   FrozenNotesRefundFinalizationOutput,
   PortalDomain,
@@ -99,10 +99,10 @@ export class PinnedEnclave implements RegisteredTeeSigner, EnclaveIdentity {
     return this.call('signFrozenNotesRefundFinalization', input);
   }
 
-  signFrozenDepositRefundFinalization(
-    input: FrozenDepositRefundFinalizationInput,
-  ): Promise<FrozenDepositRefundFinalizationOutput> {
-    return this.call('signFrozenDepositRefundFinalization', input);
+  signFrozenDepositsRefundFinalization(
+    input: FrozenDepositsRefundFinalizationInput,
+  ): Promise<FrozenDepositsRefundFinalizationOutput> {
+    return this.call('signFrozenDepositsRefundFinalization', input);
   }
 
   signUnprocessedDepositRefundFinalization(

@@ -84,7 +84,7 @@ contract PlainWithdrawalSubsidyTest is OxidePortalBase {
   function test_GivenAFlow_ThenModeledTxGasIsTheHardcodedConstantForThatFlow() external view {
     assertEq(fm.modeledTxGas(IExecutor.Flow.Withdrawal), fm.WITHDRAWAL_TX_GAS());
     assertEq(fm.modeledTxGas(IExecutor.Flow.FrozenNotesRefund), fm.FROZEN_NOTES_REFUND_TX_GAS());
-    assertEq(fm.modeledTxGas(IExecutor.Flow.FrozenDepositRefund), fm.FROZEN_DEPOSIT_REFUND_TX_GAS());
+    assertEq(fm.modeledTxGas(IExecutor.Flow.FrozenDepositsRefund), fm.FROZEN_DEPOSITS_REFUND_TX_GAS());
     assertEq(fm.modeledTxGas(IExecutor.Flow.UnprocessedDepositRefund), fm.UNPROCESSED_DEPOSIT_REFUND_TX_GAS());
   }
 

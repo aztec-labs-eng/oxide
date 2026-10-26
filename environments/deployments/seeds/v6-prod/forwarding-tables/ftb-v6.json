@@ -5,7 +5,7 @@
       "intents": {
         "deposit": {
           "sweepTip": "250000000000000000",
-          "beneficiaryFee": "0"
+          "beneficiaryFee": "150000000000000000"
         },
         "registration": {
           "sweepTip": "500000000000000000",
