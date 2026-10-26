@@ -70,6 +70,9 @@ export interface ProverClaimArgs {
   teeSignature: Signature;
 }
 
+/** The arguments of `OxidePortal.withdraw`. */
+export type PortalWithdrawArgs = ContractFunctionArgs<typeof OxidePortalAbi, 'nonpayable', 'withdraw'>[0];
+
 /** TS Wrapper around OxidePortal.sol */
 /** Executor the portal hands a verified refund to, plus the payloads it runs. */
 export interface ExecutorCall {
@@ -241,47 +244,8 @@ export class OxidePortalContract {
     return { ...base, event };
   }
 
-  async withdraw(
-    executor: EthAddress,
-    userPayloadHash: Fr,
-    amount: bigint,
-    proverTip: bigint,
-    randomness: Fr,
-    userPayload: Buffer,
-    relayerPayload: Buffer,
-    epochNumber: EpochNumber,
-    numCheckpointsInEpoch: bigint,
-    leafIndex: bigint,
-    siblingPath: Fr[],
-    checkpointNumber: CheckpointNumber,
-    withdrawalId: Buffer32,
-    teeSignature: Signature,
-    options: WriteOptions = {},
-  ): Promise<ContractWriteResult> {
-    return await this.writeToPortal(
-      'withdraw',
-      [
-        {
-          content: {
-            executor: executor.toString(),
-            userPayloadHash: userPayloadHash.toString(),
-            amount,
-            proverTip,
-            randomness: randomness.toBigInt(),
-          },
-          userPayload: `0x${userPayload.toString('hex')}`,
-          relayerPayload: `0x${relayerPayload.toString('hex')}`,
-          epochNumber: BigInt(epochNumber),
-          numCheckpointsInEpoch,
-          leafIndex,
-          path: siblingPath.map(p => p.toString()),
-          checkpointNumber: BigInt(checkpointNumber),
-          withdrawalId: withdrawalId.toString(),
-          teeSignature: teeSignature.toString(),
-        },
-      ],
-      options,
-    );
+  async withdraw(args: PortalWithdrawArgs, options: WriteOptions = {}): Promise<ContractWriteResult> {
+    return await this.writeToPortal('withdraw', [args], options);
   }
 
   async refundFrozenNotes(

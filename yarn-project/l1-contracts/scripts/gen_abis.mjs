@@ -37,6 +37,12 @@ const TARGETS = {
   DepositSubsidy: { root: FOUNDRY_OUT, rel: 'DepositSubsidy.sol/DepositSubsidy.json' },
   PlainWithdrawalSubsidy: { root: FOUNDRY_OUT, rel: 'PlainWithdrawalSubsidy.sol/PlainWithdrawalSubsidy.json' },
   MigrationExecutor: { root: FOUNDRY_OUT, rel: 'MigrationExecutor.sol/MigrationExecutor.json' },
+  // Runs a withdrawal as token transfers and then adapter calls, for example a swap on withdraw.
+  MultiStepExecutor: { root: FOUNDRY_OUT, rel: 'MultiStepExecutor.sol/MultiStepExecutor.json' },
+  CurveAdapter: { root: FOUNDRY_OUT, rel: 'CurveAdapter.sol/CurveAdapter.json' },
+  MakerPsmAdapter: { root: FOUNDRY_OUT, rel: 'MakerPsmAdapter.sol/MakerPsmAdapter.json' },
+  UniswapV3Adapter: { root: FOUNDRY_OUT, rel: 'UniswapV3Adapter.sol/UniswapV3Adapter.json' },
+  WethAdapter: { root: FOUNDRY_OUT, rel: 'WethAdapter.sol/WethAdapter.json' },
   MigrationSubsidy: { root: FOUNDRY_OUT, rel: 'MigrationSubsidy.sol/MigrationSubsidy.json' },
   ProverSubsidy: { root: FOUNDRY_OUT, rel: 'ProverSubsidy.sol/ProverSubsidy.json' },
   MockCertManager: { root: FOUNDRY_OUT, rel: 'MockCertManager.sol/MockCertManager.json' },

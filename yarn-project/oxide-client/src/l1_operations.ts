@@ -1,5 +1,6 @@
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import type { Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import type {
   ContractWriteResult,
@@ -11,16 +12,15 @@ import type {
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import type { MigrationSignature, RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
-import { toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
 import { resolveArchive, resolveTxCheckpointArchive } from './archive_ref.js';
+import { buildWithdrawalFinalizationArgs } from './atlatl/withdrawal_finalization.js';
 import { PermanentError } from './errors.js';
 import { type FrozenDepositToRefund, buildFrozenDepositsRefundProof } from './frozen_deposits.js';
 import { buildFrozenNotesRefundProof } from './frozen_notes.js';
 import type { NullificationEffectData, SpendMetadataResolver } from './token_operations_collector.js';
 import type { L1SubmitContext } from './types.js';
 import { buildUnprocessedDepositRefundProof } from './unprocessed_deposit.js';
-import { computeWithdrawalWitness, resolveWithdrawal, signWithdrawalFinalization } from './utils/withdrawal.js';
 import type { WithdrawalInTx } from './withdrawal_in_tx.js';
 
 export type { L1SubmitContext } from './types.js';
@@ -60,44 +60,12 @@ export async function withdraw(
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
-  const resolved = await resolveWithdrawal(ctx, args.withdrawal);
-  const archiveRoot = args.archiveRoot ?? (await resolveTxCheckpointArchive(ctx.chain, resolved.txHash));
-  const archive = await resolveArchive(ctx.chain, archiveRoot);
-  const finalization = await signWithdrawalFinalization(ctx, {
-    txHash: resolved.txHash,
-    anchorBlockHash: resolved.anchorBlockHash,
-    withdrawalSignature: resolved.finalizationData.withdrawalSignature,
-    archive,
-    messageHash: resolved.messageHash,
-  });
-  if (await ctx.portal.isWithdrawalSpent(finalization.withdrawalId)) {
-    throw new PermanentError(`Withdrawal ${resolved.messageHash} is already finalized`);
+  const archiveRoot = args.archiveRoot ?? (await resolveTxCheckpointArchive(ctx.chain, args.withdrawal.txHash));
+  const withdrawArgs = await buildWithdrawalFinalizationArgs(ctx, { ...args, archiveRoot });
+  if (await ctx.portal.isWithdrawalSpent(Buffer32.fromString(withdrawArgs.withdrawalId))) {
+    throw new PermanentError(`Withdrawal ${withdrawArgs.withdrawalId} is already finalized`);
   }
-
-  const witness = await computeWithdrawalWitness({
-    chain: ctx.chain,
-    txHash: resolved.txHash,
-    messageHash: resolved.messageHash,
-    messageIndexInTx: resolved.messageIndexInTx,
-  });
-  const content = toOutboxWithdrawal(resolved.finalizationData);
-  return await ctx.portal.withdraw(
-    content.executor,
-    content.userPayloadHash,
-    content.amount,
-    content.proverTip,
-    content.randomness,
-    resolved.finalizationData.userPayload,
-    args.relayerPayload,
-    witness.epochNumber,
-    witness.numCheckpointsInEpoch,
-    witness.leafIndex,
-    witness.siblingPath,
-    archive.checkpointNumber,
-    finalization.withdrawalId,
-    finalization.signature,
-    options,
-  );
+  return await ctx.portal.withdraw(withdrawArgs, options);
 }
 
 export async function refundFrozenNotes(

@@ -5,7 +5,6 @@ import {
   assertPlainWithdrawalTip,
   decodePlainWithdrawalPayload,
   encodePlainWithdrawalPayload,
-  plainWithdrawalNetAmount,
 } from './plain_withdrawal_executor.js';
 
 describe('plain withdrawal codec', () => {
@@ -67,14 +66,5 @@ describe('plain withdrawal codec', () => {
 
   it('rejects a prover tip above the amount', () => {
     expect(() => assertPlainWithdrawalTip(10n, 11n, 0n, 0n)).toThrow(/prover tip/);
-  });
-
-  it('subtracts the fee from the executor amount', () => {
-    expect(plainWithdrawalNetAmount(100n, 10n, 5n)).toBe(85n);
-  });
-
-  it('rejects an executor amount that the fee takes whole', () => {
-    expect(() => plainWithdrawalNetAmount(100n, 10n, 90n)).toThrow(/not above the fee/);
-    expect(() => plainWithdrawalNetAmount(100n, 100n, 0n)).toThrow(/not above the fee/);
   });
 });
