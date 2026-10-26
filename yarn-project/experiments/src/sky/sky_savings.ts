@@ -1,7 +1,8 @@
 // TS surface of the experimental Sky savings escrow for the clients and the tests. Its ABIs come from the
 // `@oxide/l1-contracts` generator targets, the experiment's hook in that package.
 import { SkyEscrowFactoryAbi } from '@oxide/l1-contracts/abis/SkyEscrowFactory.js';
-import { assertRecoveryCommitment, predictEscrowAddressLocally } from '@oxide/l1-contracts/escrow.js';
+import { predictEscrowAddressLocally } from '@oxide/l1-contracts/escrow.js';
+import { assertRecoveryCommitment } from '@oxide/l1-contracts/recovery_commitment.js';
 
 import { type Address, type Hex, type PublicClient, encodeAbiParameters, encodeFunctionData } from 'viem';
 

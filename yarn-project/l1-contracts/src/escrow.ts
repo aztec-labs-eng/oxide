@@ -20,13 +20,6 @@ import { EscrowBaseAbi } from './artifacts.js';
 
 const ESCROW_EXECUTED = parseAbiItem('event EscrowExecuted(address indexed escrow, address tipRecipient)');
 
-/** A zero commitment opens to no account, so the funds the escrow cannot deliver would be stuck. */
-export function assertRecoveryCommitment(recoveryCommitment: Hex): void {
-  if (BigInt(recoveryCommitment) === 0n) {
-    throw new Error('recoveryCommitment must be nonzero');
-  }
-}
-
 /** The largest `encodedArgs` that an escrow clone can hold: its init code stores the size plus 0x2d in two bytes. */
 export const MAX_ESCROW_ARGS_SIZE = 0xffff - 0x2d;
 

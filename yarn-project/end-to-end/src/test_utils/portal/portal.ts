@@ -19,10 +19,8 @@ import { type OxidePortalContract, type TeeRegistryContract, TestERC20Abi } from
 import type { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
-import {
-  type WithdrawalExecutor,
-  buildPlainWithdrawal,
-} from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
+import { buildPlainWithdrawal } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
+import type { WithdrawalExecutor } from '@oxide/oxide-client/executors/withdrawal_executor.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';

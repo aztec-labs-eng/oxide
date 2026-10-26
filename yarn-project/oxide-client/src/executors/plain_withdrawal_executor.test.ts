@@ -4,7 +4,7 @@ import { decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_
 
 import { describe, expect, it } from '@jest/globals';
 
-import { buildPlainWithdrawal, readPlainWithdrawalFee } from './plain_withdrawal_executor.js';
+import { buildPlainWithdrawal } from './plain_withdrawal_executor.js';
 
 describe('buildPlainWithdrawal', () => {
   it('encodes the recipient and relayer tip into the user payload', async () => {
@@ -90,20 +90,5 @@ describe('buildPlainWithdrawal', () => {
         proverTip: 10n,
       }),
     ).toThrow(/exceeds the amount after the fee/);
-  });
-});
-
-describe('readPlainWithdrawalFee', () => {
-  it("reads the executor's FEE", async () => {
-    const executor = EthAddress.random();
-    const reads: unknown[] = [];
-    const client = {
-      readContract: (args: unknown) => {
-        reads.push(args);
-        return Promise.resolve(5n);
-      },
-    };
-    await expect(readPlainWithdrawalFee(client as never, executor)).resolves.toBe(5n);
-    expect(reads).toEqual([expect.objectContaining({ address: executor.toString(), functionName: 'FEE' })]);
   });
 });

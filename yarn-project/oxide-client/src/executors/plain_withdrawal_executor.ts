@@ -1,31 +1,11 @@
 import type { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import type { Fr } from '@aztec-labs/aztec.js/fields';
 
-import { PlainWithdrawalExecutorAbi } from '@oxide/l1-contracts/artifacts.js';
 import { assertPlainWithdrawalTip, encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
-
-import type { PublicClient } from 'viem';
 
 import type { WithdrawOperation } from '../l2_operations.js';
 import type { FinalizationRequestBroadcastParams } from '../withdrawal_finalization_request.js';
-
-/** Reads the fee that `executor` takes from each withdrawal */
-export function readPlainWithdrawalFee(
-  client: Pick<PublicClient, 'readContract'>,
-  executor: EthAddress,
-): Promise<bigint> {
-  return client.readContract({
-    address: executor.toString(),
-    abi: PlainWithdrawalExecutorAbi,
-    functionName: 'FEE',
-  });
-}
-
-/** A withdrawal executor and the fee that it takes from each withdrawal. */
-export interface WithdrawalExecutor {
-  address: EthAddress;
-  fee: bigint;
-}
+import type { WithdrawalExecutor } from './withdrawal_executor.js';
 
 export interface PlainWithdrawalArgs {
   from: AztecAddress;

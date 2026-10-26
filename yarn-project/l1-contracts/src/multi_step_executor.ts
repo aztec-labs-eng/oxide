@@ -1,5 +1,9 @@
 import {
+  type Abi,
   type Address,
+  type ContractFunctionArgs,
+  type ContractFunctionName,
+  type EncodeFunctionDataParameters,
   type Hex,
   concatHex,
   decodeAbiParameters,
@@ -13,15 +17,9 @@ import {
   zeroAddress,
 } from 'viem';
 
-import {
-  CurveAdapterAbi,
-  MakerPsmAdapterAbi,
-  MultiStepExecutorAbi,
-  UniswapV3AdapterAbi,
-  WethAdapterAbi,
-} from './artifacts.js';
-import { assertRecoveryCommitment } from './escrow.js';
+import { MultiStepExecutorAbi } from './artifacts.js';
 import type { PortalWithdrawArgs } from './oxide_portal.js';
+import { assertRecoveryCommitment } from './recovery_commitment.js';
 
 export { MultiStepExecutorAbi, MultiStepExecutorBytecode } from './artifacts.js';
 export { CurveAdapterAbi, CurveAdapterBytecode, MakerPsmAdapterAbi, MakerPsmAdapterBytecode } from './artifacts.js';
@@ -38,7 +36,7 @@ export interface MultiStepTransfer {
 }
 
 /** Mirror of `MultiStepExecutor.Step`: a call that the executor makes after the transfers. */
-export interface MultiStepCall {
+export interface MultiStepStep {
   target: Address;
   data: Hex;
 }
@@ -50,7 +48,7 @@ export interface MultiStepPayload {
   /** `deriveRecoveryCommitment(recoverySalt, account)`. The account signs `recover` if the calls cannot run. */
   recoveryCommitment: Hex;
   transfers: MultiStepTransfer[];
-  steps: MultiStepCall[];
+  steps: MultiStepStep[];
 }
 
 const MULTI_STEP_PAYLOAD_PARAMETERS = parseAbiParameters(
@@ -92,14 +90,6 @@ function assertMultiStepPayload(payload: MultiStepPayload): void {
       throw new Error('The last multi-step transfer must send ALL_BALANCE, and no other transfer may.');
     }
   });
-}
-
-/**
- * The sum of the relayer tip and the fixed transfers of `payload`. The executor reverts if this is more than the amount
- * that it keeps after its fee.
- */
-export function multiStepFixedSpend(payload: Pick<MultiStepPayload, 'relayerTip' | 'transfers'>): bigint {
-  return payload.transfers.slice(0, -1).reduce((sum, t) => sum + t.amount, payload.relayerTip);
 }
 
 /**
@@ -151,55 +141,13 @@ export function uniswapV3Path(tokens: Address[], fees: number[]): Hex {
   );
 }
 
-/** `CurveAdapter.curveExchange`: swaps coin `i` of `pool` to coin `j` and sends the output to `recipient`. */
-export function curveExchangeCall(
+/** A step that calls `functionName` of `abi` on the adapter at `adapter`. */
+export function adapterStep<const abi extends Abi, functionName extends ContractFunctionName<abi, 'nonpayable'>>(
   adapter: Address,
-  args: { pool: Address; i: bigint; j: bigint; amountIn: bigint; minOut: bigint; recipient: Address },
-): MultiStepCall {
-  return {
-    target: adapter,
-    data: encodeFunctionData({
-      abi: CurveAdapterAbi,
-      functionName: 'curveExchange',
-      args: [args.pool, args.i, args.j, args.amountIn, args.minOut, args.recipient],
-    }),
-  };
-}
-
-/** `MakerPsmAdapter.psmBuyGem`: swaps DAI to the gem of `psm` and sends the gem to `recipient`. */
-export function psmBuyGemCall(
-  adapter: Address,
-  args: { psm: Address; amountIn: bigint; minOut: bigint; recipient: Address },
-): MultiStepCall {
-  return {
-    target: adapter,
-    data: encodeFunctionData({
-      abi: MakerPsmAdapterAbi,
-      functionName: 'psmBuyGem',
-      args: [args.psm, args.amountIn, args.minOut, args.recipient],
-    }),
-  };
-}
-
-/** `UniswapV3Adapter.uniswapV3ExactIn`: swaps along `path` and sends the output to `recipient`. */
-export function uniswapV3ExactInCall(
-  adapter: Address,
-  args: { path: Hex; amountIn: bigint; minOut: bigint; recipient: Address },
-): MultiStepCall {
-  return {
-    target: adapter,
-    data: encodeFunctionData({
-      abi: UniswapV3AdapterAbi,
-      functionName: 'uniswapV3ExactIn',
-      args: [args.path, args.amountIn, args.minOut, args.recipient],
-    }),
-  };
-}
-
-/** `WethAdapter.unwrapWeth`: unwraps WETH and sends the ETH to `recipient`. */
-export function unwrapWethCall(adapter: Address, args: { amount: bigint; recipient: Address }): MultiStepCall {
-  return {
-    target: adapter,
-    data: encodeFunctionData({ abi: WethAdapterAbi, functionName: 'unwrapWeth', args: [args.amount, args.recipient] }),
-  };
+  abi: abi,
+  functionName: functionName,
+  args: ContractFunctionArgs<abi, 'nonpayable', functionName>,
+): MultiStepStep {
+  // viem cannot infer the encode parameters of a generic function name.
+  return { target: adapter, data: encodeFunctionData({ abi, functionName, args } as EncodeFunctionDataParameters) };
 }

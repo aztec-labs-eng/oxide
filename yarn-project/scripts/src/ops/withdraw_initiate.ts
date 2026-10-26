@@ -2,10 +2,8 @@ import { EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { setupContext } from '@oxide/deploy-lib/setup.js';
-import {
-  buildPlainWithdrawal,
-  readPlainWithdrawalFee,
-} from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
+import { buildPlainWithdrawal } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
+import { readWithdrawalFee } from '@oxide/oxide-client/executors/withdrawal_executor.js';
 import * as ops from '@oxide/oxide-client/l2_operations.js';
 
 import { writeFile } from 'node:fs/promises';
@@ -54,7 +52,7 @@ async function main() {
   const [, , withdrawalFee] = await Promise.all([
     assertPlainWithdrawalExecutorBinding(ctx.l1Client, deployment),
     assertPortalTakesNoFundingCut(ctx.l1Client, deployment),
-    readPlainWithdrawalFee(ctx.l1Client, deployment.executor),
+    readWithdrawalFee(ctx.l1Client, deployment.executor),
   ]);
   const from = accounts[fromAlias];
 

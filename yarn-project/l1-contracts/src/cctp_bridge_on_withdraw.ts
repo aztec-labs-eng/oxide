@@ -11,7 +11,8 @@ import {
 
 import { CCTPBridgeEscrowFactoryAbi, CCTPBridgeEscrowFactoryBytecode } from './artifacts.js';
 import { deployContract } from './deploy/deploy_contract.js';
-import { assertRecoveryCommitment, predictEscrowAddressLocally } from './escrow.js';
+import { predictEscrowAddressLocally } from './escrow.js';
+import { assertRecoveryCommitment } from './recovery_commitment.js';
 
 // Re-exported here, not from index.ts, so the purge stays one index line.
 export {

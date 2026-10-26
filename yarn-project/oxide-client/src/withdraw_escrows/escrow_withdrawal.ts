@@ -12,7 +12,8 @@ import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 import type { Hex } from 'viem';
 
 import { type L1OperationBroadcaster, broadcastL1Operation } from '../broadcaster_calls.js';
-import { type WithdrawalExecutor, buildPlainWithdrawal } from '../executors/plain_withdrawal_executor.js';
+import { buildPlainWithdrawal } from '../executors/plain_withdrawal_executor.js';
+import type { WithdrawalExecutor } from '../executors/withdrawal_executor.js';
 import type { WithdrawOperation } from '../l2_operations.js';
 
 /** What every withdrawal into a counterfactual escrow needs. */
