@@ -21,6 +21,15 @@ library Errors {
   error FeeChargingExecutorBase__ZeroBeneficiary();
   error FeeChargingExecutorBase__AmountNotAboveFee();
 
+  error MultiStepExecutor__InvalidRelayerPayload();
+  error MultiStepExecutor__ZeroTransferRecipient();
+  error MultiStepExecutor__ZeroRemainderRecipient();
+  error MultiStepExecutor__NotThisExecutor();
+  error MultiStepExecutor__ZeroRecoveryRecipient();
+
+  error CoreAdapter__ZeroRecipient();
+  error MakerPsmAdapter__InsufficientOutput(uint256 amountOut, uint256 minOut);
+
   error OxideAccount__InvalidR1Key();
   error OxideAccount__AuthKeyIndexOutOfBounds();
   error OxideAccount__CannotRemoveLastKey();
