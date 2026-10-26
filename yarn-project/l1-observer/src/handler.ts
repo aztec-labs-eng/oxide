@@ -8,11 +8,18 @@ import { type Address, type PublicClient, createPublicClient, formatGwei, format
 
 import { type NodesByLabel, connectManifestNodes } from './aztec_node.js';
 import { type CheckOutcome, runCheck } from './checks.js';
-import { type DeploymentManifest, defaultToken, readManifest, readPortalTokens } from './deployment_manifest.js';
+import {
+  type DeploymentManifest,
+  type PortalTokens,
+  defaultToken,
+  readManifest,
+  readPortalTokens,
+} from './deployment_manifest.js';
 import { type EventStateStore, type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
 import { type L1Stats, type L1TokenBalances, type L1TokenStats, readL1Stats } from './l1_stats.js';
 import { type ClaimFpcFeeCap, type L2FeesByLabel, readL2Fees } from './l2_fees.js';
 import { type L2TipAgesByLabel, readL2Tips } from './l2_tips.js';
+import { type MigrationFlow, type MigrationStatsByLabel, S3MigrationStore, updateMigrations } from './migrations.js';
 import { type RelayerPrice, type RelayerPricesByLabel, readRelayerPrices } from './relayer_break_even.js';
 import { S3SipaSweepStore } from './sipa_sweep_store.js';
 import { type SipaSweepCheckConfig, type SipaSweepStatsByLabel, updateSipaSweeps } from './sipa_sweeps.js';
@@ -46,7 +53,7 @@ export async function handler(): Promise<void> {
   const [stats, events, l2] = await Promise.all([
     readL1Stats(client, manifest, portalTokens),
     updateEventStats({ client, manifest, portalTokens, store }),
-    runL2Checks({ client, manifest, env: process.env }),
+    runL2Checks({ client, manifest, portalTokens, env: process.env }),
   ]);
   await publishAndSaveEvents({ manifest, events, l2, store }, unmatched =>
     publishMetrics({
@@ -105,16 +112,21 @@ export interface L2Checks {
   trackedOperations: CheckOutcome<TrackedOperationStatsByLabel>;
   fees: CheckOutcome<L2FeesByLabel>;
   relayerPrices: CheckOutcome<RelayerPricesByLabel>;
+  migrations: CheckOutcome<MigrationStatsByLabel>;
 }
 
 async function runL2Checks(args: {
   client: PublicClient;
   manifest: DeploymentManifest;
+  portalTokens: PortalTokens;
   env: NodeJS.ProcessEnv;
 }): Promise<L2Checks> {
-  const { client, manifest, env } = args;
+  const { client, manifest, portalTokens, env } = args;
   const nowSeconds = Math.floor(Date.now() / 1000);
-  const relayerPrices = runCheck('relayer_break_even', () => readRelayerPrices({ client, manifest }), CHECK_TIMEOUT_MS);
+  const l1Only = Promise.all([
+    runCheck('relayer_break_even', () => readRelayerPrices({ client, manifest }), CHECK_TIMEOUT_MS),
+    runMigrationCheck({ client, manifest, portalTokens, env }),
+  ]).then(([relayerPrices, migrations]) => ({ relayerPrices, migrations }));
   const nodes = await runNodesCheck(manifest, env);
   const connected = nodes.value ?? new Map();
   const [tips, withdrawals, sipaSweeps, trackedOperations, fees] = await Promise.all([
@@ -141,7 +153,7 @@ async function runL2Checks(args: {
     runTrackedOperationCheck({ client, manifest, nodes: connected, env, nowSeconds }),
     runCheck('l2_fees', () => readL2Fees({ nodes: connected, claimFpc: claimFpcFeeCap(env) }), CHECK_TIMEOUT_MS),
   ]);
-  return { nodes, tips, withdrawals, sipaSweeps, trackedOperations, fees, relayerPrices: await relayerPrices };
+  return { nodes, tips, withdrawals, sipaSweeps, trackedOperations, fees, ...(await l1Only) };
 }
 
 function claimFpcFeeCap(env: NodeJS.ProcessEnv): ClaimFpcFeeCap | undefined {
@@ -207,7 +219,7 @@ function runTrackedOperationCheck(args: {
 function trackedOperationConfig(env: NodeJS.ProcessEnv): TrackedOperationCheckConfig {
   return {
     stuckAfterSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_SWAP_ESCROW_STUCK_AFTER_SECONDS', 1_800),
-    migrationPendingAfterSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_MIGRATION_PENDING_AFTER_SECONDS', 3_600),
+    refundResimulateAfterSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_REFUND_RESIMULATE_AFTER_SECONDS', 3_600),
     rowTtlSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_TRACKED_OPERATION_ROW_TTL_SECONDS', 1_209_600),
     unfundedRowTtlSeconds: integerEnv(env, 'OXIDE_L1_OBSERVER_TRACKED_OPERATION_UNFUNDED_ROW_TTL_SECONDS', 14_400),
     lookbackBlocks: integerEnv(env, 'OXIDE_L1_OBSERVER_TRACKED_OPERATION_LOOKBACK_BLOCKS', 300),
@@ -218,6 +230,27 @@ function trackedOperationStateLocation(env: NodeJS.ProcessEnv): { bucket: string
   return {
     bucket: requiredEnv(env, 'OXIDE_L1_OBSERVER_SIPA_STATE_BUCKET'),
     key: env.OXIDE_L1_OBSERVER_TRACKED_OPERATION_STATE_KEY?.trim() || 'l1-observer/tracked-operations.json',
+  };
+}
+
+function runMigrationCheck(args: {
+  client: PublicClient;
+  manifest: DeploymentManifest;
+  portalTokens: PortalTokens;
+  env: NodeJS.ProcessEnv;
+}): Promise<CheckOutcome<MigrationStatsByLabel>> {
+  const { env, ...rest } = args;
+  return runCheck(
+    'migrations',
+    deadline => updateMigrations({ ...rest, deadline, store: new S3MigrationStore(migrationStateLocation(env), s3) }),
+    CHECK_TIMEOUT_MS,
+  );
+}
+
+function migrationStateLocation(env: NodeJS.ProcessEnv): { bucket: string; key: string } {
+  return {
+    bucket: requiredEnv(env, 'OXIDE_L1_OBSERVER_SIPA_STATE_BUCKET'),
+    key: env.OXIDE_L1_OBSERVER_MIGRATION_STATE_KEY?.trim() || 'l1-observer/migrations.json',
   };
 }
 
@@ -362,6 +395,7 @@ function recordL2Metrics(meter: Meter, l2: L2Checks): void {
   recordRelayerPriceMetrics(meter, l2);
   recordSipaSweepMetrics(meter, l2);
   recordTrackedOperationMetrics(meter, l2);
+  recordMigrationMetrics(meter, l2);
   recordCheckFailures(meter, l2);
 }
 
@@ -484,9 +518,45 @@ function recordTrackedOperationMetrics(meter: Meter, l2: L2Checks): void {
   }
 }
 
+function recordMigrationMetrics(meter: Meter, l2: L2Checks): void {
+  for (const [label, stats] of l2.migrations.value ?? []) {
+    const flowAttributes = (flow: MigrationFlow) => ({
+      ...labelAttributes(label),
+      [Attributes.L1_OBSERVER_MIGRATION_FLOW.name]: flow,
+    });
+    for (const { flow, count } of stats.counts ?? []) {
+      meter.createGauge(Metrics.L1_OBSERVER_MIGRATION_COUNT).record(count, flowAttributes(flow));
+    }
+    for (const volume of stats.volumes) {
+      meter
+        .createGauge(Metrics.L1_OBSERVER_MIGRATION_VOLUME)
+        .record(volume.amount, { ...flowAttributes(volume.flow), ...tokenMetricAttributes(volume.symbol) });
+    }
+    for (const tip of stats.tips) {
+      meter
+        .createGauge(Metrics.L1_OBSERVER_MIGRATION_TIP_VOLUME)
+        .record(tip.amount, { ...labelAttributes(label), ...tokenMetricAttributes(tip.symbol) });
+    }
+    for (const balance of stats.subsidyBalances) {
+      meter
+        .createGauge(Metrics.L1_OBSERVER_MIGRATION_SUBSIDY_BALANCE)
+        .record(balance.amount, { ...labelAttributes(label), ...tokenMetricAttributes(balance.symbol) });
+    }
+  }
+}
+
 function recordCheckFailures(meter: Meter, l2: L2Checks): void {
   const failed = meter.createCounter(Metrics.L1_OBSERVER_CHECK_FAILED);
-  const outcomes = [l2.nodes, l2.tips, l2.withdrawals, l2.sipaSweeps, l2.trackedOperations, l2.fees, l2.relayerPrices];
+  const outcomes = [
+    l2.nodes,
+    l2.tips,
+    l2.withdrawals,
+    l2.sipaSweeps,
+    l2.trackedOperations,
+    l2.fees,
+    l2.relayerPrices,
+    l2.migrations,
+  ];
   for (const outcome of outcomes) {
     if (outcome.failed) {
       failed.add(1, { [Attributes.L1_OBSERVER_CHECK_NAME.name]: outcome.name });

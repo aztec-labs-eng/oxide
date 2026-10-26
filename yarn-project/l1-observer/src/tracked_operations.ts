@@ -54,7 +54,7 @@ const log = createLogger('oxide:l1-observer:tracked-operations');
 
 export interface TrackedOperationCheckConfig {
   stuckAfterSeconds: number;
-  migrationPendingAfterSeconds: number;
+  refundResimulateAfterSeconds: number;
   rowTtlSeconds: number;
   unfundedRowTtlSeconds: number;
   lookbackBlocks: number;
@@ -473,7 +473,7 @@ function shouldSimulate(row: TrackedOperationRow, values: unknown[], context: Se
     return (
       !values.some(Boolean) &&
       !permanentlyReverts(row) &&
-      (unsimulated(row) || context.nowSeconds - row.broadcastAt > context.migrationPendingAfterSeconds)
+      (unsimulated(row) || context.nowSeconds - row.broadcastAt > context.refundResimulateAfterSeconds)
     );
   }
   const funded = (values[0] as bigint) > BigInt(row.threshold);
@@ -727,17 +727,16 @@ function summarize(
         .flatMap(row => ageSince(row.fundedAt)),
       config.stuckAfterSeconds,
     );
-    const refunds = pending(
-      rows.filter(row => row.kind === 'refund' && refundWaits(row)).flatMap(row => ageSince(row.broadcastAt)),
-      config.migrationPendingAfterSeconds,
-    );
+    const refundAges = rows
+      .filter(row => row.kind === 'refund' && refundWaits(row))
+      .flatMap(row => ageSince(row.broadcastAt));
     stats.set(label, {
       unexecuted: escrows.count,
       oldestUnexecutedAgeSeconds: escrows.oldest,
       capped: args.capped.get(label) ?? 0,
       factories: escrowFactoryCount(args.manifest, label),
-      refundPending: refunds.count,
-      refundPendingOldestAgeSeconds: refunds.oldest,
+      refundPending: refundAges.length,
+      refundPendingOldestAgeSeconds: refundAges.reduce((oldest, age) => Math.max(oldest, age), 0),
     });
   }
   return stats;

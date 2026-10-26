@@ -54,6 +54,11 @@ variable "withdrawal_subsidy_low_tokens" {
   type        = number
 }
 
+variable "migration_subsidy_low_tokens" {
+  description = "Migration subsidy balance of a label, in tokens, below which the migration subsidy alarm is active."
+  type        = number
+}
+
 variable "fpc_funder_bounty_tokens" {
   description = "FPC funder caller bounty, in tokens, at or above which a conversion is clearly profitable for the relayer."
   type        = number
