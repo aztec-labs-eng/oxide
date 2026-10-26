@@ -64,7 +64,7 @@ export { FPCFunderTestnetAbi, FPCFunderTestnetBytecode } from './abis/FPCFunderT
 export { FPCFunderDAIAbi, FPCFunderDAIBytecode } from './abis/FPCFunderDAI.js';
 export { MockSwapRouterAbi, MockSwapRouterBytecode } from './abis/MockSwapRouter.js';
 export { EscrowBaseAbi } from './abis/EscrowBase.js';
-// Swap-on-withdraw feature (disposable — purge these with `src/swap_on_withdraw.ts`).
+// TODO(OX-1991): Remove the escrow and its factory when old swap escrows no longer need recovery.
 export { SwapEscrowAbi, SwapEscrowBytecode } from './abis/SwapEscrow.js';
 export { SwapEscrowFactoryAbi, SwapEscrowFactoryBytecode } from './abis/SwapEscrowFactory.js';
 export { MockUniversalRouterAbi, MockUniversalRouterBytecode } from './abis/MockUniversalRouter.js';

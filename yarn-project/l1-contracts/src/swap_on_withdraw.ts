@@ -1,5 +1,3 @@
-// TS surface of the disposable swap-on-withdraw feature: everything the clients and tests need lives in this one
-// purgeable file (plus the gen_abis / artifacts entries and the one-line index export).
 import {
   type Address,
   type Hex,
@@ -31,17 +29,20 @@ export const LegacySwapEscrowEventsAbi = parseAbi([
   'event SwapEscrowRecovered(address indexed token, address indexed target, uint256 amount)',
 ]);
 
-/** The hardcoded `SwapEscrow` routes: what the withdrawn DAI converts into on L1. */
+/** The swap routes: what the withdrawn DAI converts into on L1. */
 export enum SwapRoute {
   USDC = 0,
   USDT = 1,
   ETH = 2,
-  /** The escrow pays the DAI without a swap. */
+  /** The DAI is paid without a swap. */
   DAI = 3,
 }
 
-/** Mirror of `SwapEscrow.MAX_DAI_FOR_GAS`: the most DAI that one escrow swaps to ETH for gas. */
+/** The most DAI that one swap withdrawal swaps to ETH for gas. Mirror of `SwapEscrow.MAX_DAI_FOR_GAS`. */
 export const MAX_DAI_FOR_GAS = 50n * 10n ** 18n;
+
+// TODO(OX-1991): Remove the escrow code below when old swap escrows no longer need recovery. New swap withdrawals go
+// through the `MultiStepExecutor`.
 
 /** Mirror of `SwapEscrow.Args` — the values a swap escrow's CREATE2 address commits to, in struct order. */
 export interface SwapEscrowArgs {

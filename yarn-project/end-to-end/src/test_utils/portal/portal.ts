@@ -203,7 +203,7 @@ export class Portal {
   }
 
   /**
-   * Queue prebuilt operations (e.g. `buildSwapOnWithdraw`'s) onto the pending-ops buffer. Send with {@link submit}.
+   * Queue prebuilt operations (e.g. `buildSwapWithdrawal`'s) onto the pending-ops buffer. Send with {@link submit}.
    */
   prebuiltOps(...operations: l2Ops.Operation[]): this {
     this.pendingOperations.push(...operations);

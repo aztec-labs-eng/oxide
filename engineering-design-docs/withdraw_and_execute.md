@@ -1,7 +1,5 @@
 # Withdraw-and-Execute: Executor Approach
 
-> Withdraw-and-swap, row 1 of [Aztec Actions coverage](#aztec-actions-coverage), still uses a different mechanism: the user withdraws to the counterfactual address of a `SwapEscrow` clone, and then a relayer deploys that clone and calls its `execute`, which does the swap. On a route other than ETH, the escrow can also swap up to 50 DAI to ETH for the recipient's gas. See [swap_on_withdraw_feature](../l1-contracts/src/periphery/swap_on_withdraw_feature). That mechanism pays two tips, because the withdrawal and the swap are not atomic (to be re-implemented on top of this spec).
-
 The committed call runs through an **executor** contract the message names.
 
 The protocol has no gas field: gas policy (such as `minGas`) lives in the user payload, which the message commits to only through `userPayloadHash`. A relayer bounds its own worst-case cost through the transaction gas limit it sets, and private submission makes a reverting attempt free. The Portal has no processor-tip concept: the relayer tip lives in the user payload, and the relayer guarantees its own payment through atomic private submission (see [Relayer compensation](#relayer-compensation)).
@@ -117,6 +115,17 @@ Plain withdrawals are just `withdraw` through a canonical **payout executor**: p
 The executor pays the [withdrawal fee](./fpc_funding.md#withdrawal-fee), then pays `relayerTip` and its own withdrawal subsidy to the relayer-named recipient, and transfers the remainder to `recipient`.
 Self-relay is `relayerTip = 0` and calling `Portal::withdraw` directly.
 
+### Swap withdrawals
+
+A swap withdrawal goes through the `MultiStepExecutor`. Its user payload holds the relayer tip, a recovery commitment, a list of transfers, and a list of calls.
+The executor pays the [withdrawal fee](./fpc_funding.md#withdrawal-fee) and the relayer tip, sends the asset to the transfer recipients, and then makes the calls. The last transfer gets the remainder.
+Each call goes to an adapter: a stateless contract that swaps the tokens it holds on one market and sends the output on. For example, the USDT route sends the DAI to the Curve adapter and calls it to swap the DAI to USDT for the recipient. The withdrawal and the swap settle in one L1 transaction, so the user pays one relayer tip.
+
+The wallet sets the minimum output of each swap when it initiates the withdrawal. If a swap cannot pay its minimum at finalization, the finalization reverts and the withdrawal stays pending. Then the recovery account of the recovery commitment can sign a `recover` call. This call finalizes the withdrawal and pays the asset, less the fee, to an address that the account names.
+
+The user payload is larger than the payload of a plain withdrawal, so a swap withdrawal emits more recovery chunks (see [Recovery](#recovery)).
+Withdrawals to a `SwapEscrow` from before the `MultiStepExecutor` keep their recovery path (see [swap_on_withdraw_feature](../l1-contracts/src/periphery/swap_on_withdraw_feature)).
+
 ### Reentrancy
 
 The Portal needs selective re-entrancy guards: re-entry into `withdraw` is blocked while re-deposit stays open (the executor's fallback path redeposits).
@@ -201,7 +210,7 @@ The Aztec Actions proposal — a standard for calling L1 contracts privately fro
 
 | #   | Flow                                                             | Covered                                                                                |
 | --- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| 1   | Withdraw-and-swap funding an L1 payment link                     | ✓ swap executor with the SIPA address as receiver                                      |
+| 1   | Withdraw-and-swap funding an L1 payment link                     | ✓ multi-step executor with the SIPA address as receiver                                |
 | 2   | Vault deposit (Morpho), yield-bearing shares back on L2          | ✓ dedicated executor redepositing the shares under a commitment                        |
 | 3   | CoW Swap limit order                                             | ✓ the [worked example](#worked-example-a-cow-swap-executor) below                      |
 | 4   | Withdraw-and-swap paid to an L2 account                          | ✓ swap output redeposited under the recipient's commitment                             |

@@ -191,7 +191,7 @@ export async function submit(
     /**
      * Extra calls appended after the `Operation` calls in both the simulation and the real batch. Not covered by
      * the TEE signature (effects collection filters by the token contract address). Main use case: broadcasting
-     * an L1 operation to relayers alongside a withdrawal (see `buildSwapOnWithdraw`).
+     * an L1 operation to relayers alongside a withdrawal (see `buildEscrowWithdrawal`).
      */
     teeUnsignedInteractions?: ContractFunctionInteraction[];
     /** Observability hook fired as the pipeline enters each {@link SubmitPhase}. */
