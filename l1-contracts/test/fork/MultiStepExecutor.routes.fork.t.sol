@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {console2} from "forge-std/console2.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+import {IERC4626} from "@oz/interfaces/IERC4626.sol";
 import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 import {IWETH9} from "@uniswap/v4-periphery/src/interfaces/external/IWETH9.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -10,11 +11,14 @@ import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {DAI, USDC, USDT, THREE_POOL, POOL3_DAI_IDX, POOL3_USDT_IDX} from "@periphery/ThreePoolLib.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
+import {IDaiUsds} from "@periphery/interfaces/IDaiUsds.sol";
 import {IMakerPsm} from "@periphery/interfaces/IMakerPsm.sol";
 import {MultiStepExecutor} from "@periphery/MultiStepExecutor.sol";
 import {CurveAdapter} from "@periphery/adapters/CurveAdapter.sol";
+import {ERC4626Adapter} from "@periphery/adapters/ERC4626Adapter.sol";
 import {MakerPsmAdapter} from "@periphery/adapters/MakerPsmAdapter.sol";
 import {PortalDepositAdapter} from "@periphery/adapters/PortalDepositAdapter.sol";
+import {SkyConverterAdapter} from "@periphery/adapters/SkyConverterAdapter.sol";
 import {UniswapV3Adapter} from "@periphery/adapters/UniswapV3Adapter.sol";
 import {WethAdapter} from "@periphery/adapters/WethAdapter.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
@@ -25,14 +29,19 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
   address internal constant UNIVERSAL_ROUTER = 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af;
   address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
   address internal constant LITE_PSM_USDC = 0xf6e72Db5454dd049d0788e411b06CfAF16853042;
+  address internal constant USDS_PSM_USDC = 0xA188EEC8F81263234dA3622A406892F3D630f98c;
+  address internal constant DAI_USDS = 0x3225737a9Bbb6473CB4a45b7244ACa2BeFdB276A;
+  address internal constant USDS = 0xdC035D45d973E3EC169d2276DDab16f1e407384F;
+  address internal constant SUSDS = 0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD;
   uint24 internal constant POOL_FEE_500 = 500;
 
   uint256 internal constant AMOUNT = 2500e18;
   uint256 internal constant TIP = 5e18;
   uint256 internal constant SWAPPED = AMOUNT - TIP;
   uint256 internal constant GAS_DAI = 50e18;
+  uint256 internal constant TO_18 = 1e12;
 
-  uint256 internal constant USDC_MIN_OUT = SWAPPED / 1e12;
+  uint256 internal constant USDC_MIN_OUT = SWAPPED / TO_18;
   uint256 internal constant USDT_MIN_OUT = 2460e6;
   uint256 internal constant ETH_ROUTE_USDC_MIN_OUT = 2470e6;
   uint256 internal constant ETH_MIN_OUT = 1.3e18;
@@ -54,6 +63,14 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
   uint256 internal constant REDEPOSIT_WETH_BAND_HIGH = 0.539e18;
   bytes32 internal constant WETH_REDEPOSIT_COMMITMENT = keccak256("wethRedepositCommitment");
   bytes32 internal constant DAI_REDEPOSIT_COMMITMENT = keccak256("daiRedepositCommitment");
+  uint256 internal constant SAVINGS_ENTRY_MIN_SHARES = 2250e18;
+  uint256 internal constant SAVINGS_ENTRY_SHARES_BAND_HIGH = 2270e18;
+  bytes32 internal constant SAVINGS_COMMITMENT = keccak256("savingsCommitment");
+  uint256 internal constant SUSDS_AMOUNT = 2000e18;
+  uint256 internal constant SAVINGS_EXIT_MIN_USDS = 2200e18;
+  uint256 internal constant SAVINGS_EXIT_USDC_MIN_OUT = 2200e6;
+  uint256 internal constant SAVINGS_EXIT_USDC_BAND_HIGH = 2205e6;
+  uint256 internal constant SAVINGS_EXIT_DAI_BAND_HIGH = 2205e18;
 
   uint256 internal constant PLAIN_GAS_CEILING = 386_000;
   uint256 internal constant USDC_GAS_CEILING = 498_000;
@@ -61,13 +78,20 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
   uint256 internal constant ETH_GAS_CEILING = 698_000;
   uint256 internal constant GAS_TOP_UP_GAS_CEILING = 841_000;
   uint256 internal constant REDEPOSIT_GAS_CEILING = 976_000;
+  uint256 internal constant SAVINGS_ENTRY_GAS_CEILING = 955_000;
+  uint256 internal constant SAVINGS_EXIT_TO_DAI_GAS_CEILING = 943_000;
+  uint256 internal constant SAVINGS_EXIT_TO_USDC_GAS_CEILING = 766_000;
 
   OxidePortal internal daiPortal;
   OxidePortal internal wethPortal;
+  OxidePortal internal sUsdsPortal;
   MultiStepExecutor internal executor;
+  MultiStepExecutor internal sUsdsExecutor;
   CurveAdapter internal curveAdapter;
+  ERC4626Adapter internal erc4626Adapter;
   MakerPsmAdapter internal psmAdapter;
   PortalDepositAdapter internal depositAdapter;
+  SkyConverterAdapter internal skyConverterAdapter;
   UniswapV3Adapter internal uniswapV3Adapter;
   WethAdapter internal wethAdapter;
 
@@ -81,10 +105,14 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
 
     daiPortal = _buildPortal(address(DAI));
     wethPortal = _buildPortal(WETH);
+    sUsdsPortal = _buildPortal(SUSDS);
     executor = new MultiStepExecutor(address(daiPortal), 0, address(0));
+    sUsdsExecutor = new MultiStepExecutor(address(sUsdsPortal), 0, address(0));
     curveAdapter = new CurveAdapter();
+    erc4626Adapter = new ERC4626Adapter();
     psmAdapter = new MakerPsmAdapter();
     depositAdapter = new PortalDepositAdapter();
+    skyConverterAdapter = new SkyConverterAdapter(IDaiUsds(DAI_USDS));
     uniswapV3Adapter = new UniswapV3Adapter(IUniversalRouter(UNIVERSAL_ROUTER));
     wethAdapter = new WethAdapter(IWETH9(WETH));
   }
@@ -184,6 +212,75 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
     assertLe(gasUsed, REDEPOSIT_GAS_CEILING);
   }
 
+  function test_GivenTheSavingsEntryRoute_WhenRelayed_ThenTheDaiLandsInTheSUsdsPortalAsShares() external {
+    MultiStepExecutor.UserPayload memory userPayload = _routePayload(
+      address(skyConverterAdapter),
+      _noTransfers(),
+      _steps(
+        _daiToUsdsStep(MAX, address(erc4626Adapter)),
+        _erc4626DepositStep(IERC4626(SUSDS), MAX, SAVINGS_ENTRY_MIN_SHARES, address(depositAdapter)),
+        _portalDepositStep(sUsdsPortal, MAX, SAVINGS_COMMITMENT)
+      )
+    );
+    _logPayloadBytes("savings entry", userPayload);
+    vm.expectCall(address(sUsdsPortal), abi.encodeWithSelector(IOxidePortal.deposit.selector, SAVINGS_COMMITMENT));
+
+    uint256 gasUsed = _relay(userPayload);
+    console2.log("fork: savings entry route, portal withdraw gas:", gasUsed);
+
+    uint256 shares = IERC20(SUSDS).balanceOf(address(sUsdsPortal));
+    assertGt(shares, SAVINGS_ENTRY_MIN_SHARES);
+    assertLt(shares, SAVINGS_ENTRY_SHARES_BAND_HIGH);
+    assertLe(gasUsed, SAVINGS_ENTRY_GAS_CEILING);
+    _assertTipPaidAndNothingSticks();
+  }
+
+  function test_GivenTheSavingsExitToDaiRoute_WhenRelayed_ThenTheDaiPortalTakesTheDaiForTheSUsds() external {
+    MultiStepExecutor.UserPayload memory userPayload = _routePayload(
+      address(erc4626Adapter),
+      _noTransfers(),
+      _steps(
+        _erc4626RedeemStep(IERC4626(SUSDS), MAX, SAVINGS_EXIT_MIN_USDS, address(skyConverterAdapter)),
+        _usdsToDaiStep(MAX, address(depositAdapter)),
+        _portalDepositStep(daiPortal, MAX, DAI_REDEPOSIT_COMMITMENT)
+      )
+    );
+    _logPayloadBytes("savings exit to DAI", userPayload);
+    vm.expectCall(address(daiPortal), abi.encodeWithSelector(IOxidePortal.deposit.selector, DAI_REDEPOSIT_COMMITMENT));
+
+    uint256 gasUsed = _relaySUsds(userPayload);
+    console2.log("fork: savings exit to DAI route, portal withdraw gas:", gasUsed);
+
+    uint256 deposited = DAI.balanceOf(address(daiPortal));
+    assertGt(deposited, SAVINGS_EXIT_MIN_USDS);
+    assertLt(deposited, SAVINGS_EXIT_DAI_BAND_HIGH);
+    assertEq(IERC20(SUSDS).balanceOf(relayer), TIP);
+    assertLe(gasUsed, SAVINGS_EXIT_TO_DAI_GAS_CEILING);
+    _assertNothingSticks();
+  }
+
+  function test_GivenTheSavingsExitToUsdcRoute_WhenRelayed_ThenTheRecipientGetsUsdcForTheSUsds() external {
+    MultiStepExecutor.UserPayload memory userPayload = _routePayload(
+      address(erc4626Adapter),
+      _noTransfers(),
+      _steps(
+        _erc4626RedeemStep(IERC4626(SUSDS), MAX, SAVINGS_EXIT_MIN_USDS, address(psmAdapter)),
+        _psmBuyGemStep(IMakerPsm(USDS_PSM_USDC), MAX, SAVINGS_EXIT_USDC_MIN_OUT, recipient)
+      )
+    );
+    _logPayloadBytes("savings exit to USDC", userPayload);
+
+    uint256 gasUsed = _relaySUsds(userPayload);
+    console2.log("fork: savings exit to USDC route, portal withdraw gas:", gasUsed);
+
+    uint256 usdcOut = USDC.balanceOf(recipient);
+    assertGt(usdcOut, SAVINGS_EXIT_USDC_MIN_OUT);
+    assertLt(usdcOut, SAVINGS_EXIT_USDC_BAND_HIGH);
+    assertEq(IERC20(SUSDS).balanceOf(relayer), TIP);
+    assertLe(gasUsed, SAVINGS_EXIT_TO_USDC_GAS_CEILING);
+    _assertNothingSticks();
+  }
+
   function test_GivenTheUsdcRoute_WhenTheMinOutIsTooHigh_ThenTheWithdrawalStaysPending() external {
     _assertRelayReverts(
       _usdcPayload(USDC_MIN_OUT + 1),
@@ -274,6 +371,40 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
     });
   }
 
+  function _daiToUsdsStep(uint256 _amount, address _recipient) internal view returns (MultiStepExecutor.Step memory) {
+    return MultiStepExecutor.Step({
+      target: address(skyConverterAdapter), data: abi.encodeCall(SkyConverterAdapter.daiToUsds, (_amount, _recipient))
+    });
+  }
+
+  function _usdsToDaiStep(uint256 _amount, address _recipient) internal view returns (MultiStepExecutor.Step memory) {
+    return MultiStepExecutor.Step({
+      target: address(skyConverterAdapter), data: abi.encodeCall(SkyConverterAdapter.usdsToDai, (_amount, _recipient))
+    });
+  }
+
+  function _erc4626DepositStep(IERC4626 _vault, uint256 _assets, uint256 _minShares, address _recipient)
+    internal
+    view
+    returns (MultiStepExecutor.Step memory)
+  {
+    return MultiStepExecutor.Step({
+      target: address(erc4626Adapter),
+      data: abi.encodeCall(ERC4626Adapter.erc4626Deposit, (_vault, _assets, _minShares, _recipient))
+    });
+  }
+
+  function _erc4626RedeemStep(IERC4626 _vault, uint256 _shares, uint256 _minAssets, address _recipient)
+    internal
+    view
+    returns (MultiStepExecutor.Step memory)
+  {
+    return MultiStepExecutor.Step({
+      target: address(erc4626Adapter),
+      data: abi.encodeCall(ERC4626Adapter.erc4626Redeem, (_vault, _shares, _minAssets, _recipient))
+    });
+  }
+
   function _psmBuyGemStep(IMakerPsm _psm, uint256 _amountIn, uint256 _minOut, address _recipient)
     internal
     view
@@ -324,52 +455,77 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
   function _assertTipPaidAndNothingSticks() internal view {
     assertEq(DAI.balanceOf(relayer), TIP);
     assertEq(DAI.balanceOf(address(daiPortal)), 0);
+    _assertNothingSticks();
+  }
+
+  function _assertNothingSticks() internal view {
     assertEq(DAI.balanceOf(UNIVERSAL_ROUTER), 0);
     assertEq(USDC.balanceOf(UNIVERSAL_ROUTER), 0);
     assertEq(IERC20(WETH).balanceOf(UNIVERSAL_ROUTER), 0);
     assertEq(UNIVERSAL_ROUTER.balance, 0);
-    address[6] memory holders = [
+    address[9] memory holders = [
       address(executor),
+      address(sUsdsExecutor),
       address(curveAdapter),
       address(psmAdapter),
       address(uniswapV3Adapter),
       address(wethAdapter),
-      address(depositAdapter)
+      address(depositAdapter),
+      address(skyConverterAdapter),
+      address(erc4626Adapter)
     ];
     for (uint256 i = 0; i < holders.length; i++) {
       if (holders[i] == address(psmAdapter)) {
-        assertLt(DAI.balanceOf(holders[i]), 1e12, "only DAI dust below one USDC unit sticks");
+        assertLt(DAI.balanceOf(holders[i]), TO_18, "only DAI dust below one USDC unit sticks");
+        assertLt(IERC20(USDS).balanceOf(holders[i]), TO_18, "only USDS dust below one USDC unit sticks");
       } else {
         assertEq(DAI.balanceOf(holders[i]), 0, "no DAI sticks");
+        assertEq(IERC20(USDS).balanceOf(holders[i]), 0, "no USDS sticks");
       }
       assertEq(USDC.balanceOf(holders[i]), 0, "no USDC sticks");
       assertEq(USDT.balanceOf(holders[i]), 0, "no USDT sticks");
       assertEq(IERC20(WETH).balanceOf(holders[i]), 0, "no WETH sticks");
+      assertEq(IERC20(SUSDS).balanceOf(holders[i]), 0, "no sUSDS sticks");
       assertEq(holders[i].balance, 0, "no ETH sticks");
     }
   }
 
-  function _relayArgs(MultiStepExecutor.UserPayload memory _userPayload)
-    internal
-    returns (IOxidePortal.WithdrawArgs memory args)
-  {
-    args = _withdrawArgsFor(
-      daiPortal, address(executor), AMOUNT, 0, abi.encode(_userPayload), abi.encodePacked(relayer)
-    );
-    deal(address(DAI), address(daiPortal), AMOUNT);
+  function _relayArgs(
+    OxidePortal _portal,
+    address _executor,
+    address _token,
+    uint256 _amount,
+    MultiStepExecutor.UserPayload memory _userPayload
+  ) internal returns (IOxidePortal.WithdrawArgs memory args) {
+    args = _withdrawArgsFor(_portal, _executor, _amount, 0, abi.encode(_userPayload), abi.encodePacked(relayer));
+    deal(_token, address(_portal), _amount);
   }
 
   function _relay(MultiStepExecutor.UserPayload memory _userPayload) internal returns (uint256 gasUsed) {
-    IOxidePortal.WithdrawArgs memory args = _relayArgs(_userPayload);
+    gasUsed = _relayOn(daiPortal, address(executor), address(DAI), AMOUNT, _userPayload);
+  }
+
+  function _relaySUsds(MultiStepExecutor.UserPayload memory _userPayload) internal returns (uint256 gasUsed) {
+    gasUsed = _relayOn(sUsdsPortal, address(sUsdsExecutor), SUSDS, SUSDS_AMOUNT, _userPayload);
+  }
+
+  function _relayOn(
+    OxidePortal _portal,
+    address _executor,
+    address _token,
+    uint256 _amount,
+    MultiStepExecutor.UserPayload memory _userPayload
+  ) internal returns (uint256 gasUsed) {
+    IOxidePortal.WithdrawArgs memory args = _relayArgs(_portal, _executor, _token, _amount, _userPayload);
     vm.prank(relayer);
     uint256 before = gasleft();
-    daiPortal.withdraw(args);
+    _portal.withdraw(args);
     gasUsed = before - gasleft();
-    assertTrue(daiPortal.$isWithdrawalSpent(args.withdrawalId));
+    assertTrue(_portal.$isWithdrawalSpent(args.withdrawalId));
   }
 
   function _assertRelayReverts(MultiStepExecutor.UserPayload memory _userPayload, bytes memory _revertData) internal {
-    IOxidePortal.WithdrawArgs memory args = _relayArgs(_userPayload);
+    IOxidePortal.WithdrawArgs memory args = _relayArgs(daiPortal, address(executor), address(DAI), AMOUNT, _userPayload);
 
     vm.prank(relayer);
     vm.expectRevert(_revertData);
