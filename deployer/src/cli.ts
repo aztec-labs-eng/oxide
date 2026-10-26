@@ -91,8 +91,14 @@ import { fundRegistrar } from './tee/registrar_funding.js';
 import { resolveTeeHostAmiCommand } from './tee/resolve_tee_host_ami.js';
 import { buildTeeServiceImage, publishServiceRecord, publishTeeServiceImage } from './tee/tee_service_image.js';
 import { fundL1Key, fundL2Account } from './lib/operations_funder.js';
+import { ensCutover } from './operations/ens_cutover.js';
+import { freezePortals } from './operations/freeze_portals.js';
+import { fundMigrationSubsidies } from './operations/fund_migration_subsidies.js';
 
 const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> = {
+  freeze_portals: freezePortals,
+  ens_cutover: ensCutover,
+  fund_migration_subsidies: fundMigrationSubsidies,
   load_aws_params: loadAwsParams,
   seed_aws_params: seedAwsParams,
   run_cmd_with_bridge_params: runCmdWithBridgeParams,
