@@ -13,7 +13,7 @@ contract WethAdapter is CoreAdapter {
   }
 
   function wrapEth(uint256 _amount, address _recipient) external {
-    uint256 amount = _resolveNativeAmount(_amount);
+    uint256 amount = _resolveEthAmount(_amount);
     WETH.deposit{value: amount}();
     _transferERC20(IERC20(address(WETH)), amount, _recipient);
   }
@@ -21,6 +21,6 @@ contract WethAdapter is CoreAdapter {
   function unwrapWeth(uint256 _amount, address _recipient) external {
     uint256 amount = _resolveERC20Amount(IERC20(address(WETH)), _amount);
     WETH.withdraw(amount);
-    _transferNative(amount, _recipient);
+    _transferEth(amount, _recipient);
   }
 }

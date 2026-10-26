@@ -12,8 +12,8 @@ contract CoreAdapterTest is Test {
   uint256 internal constant MAX = type(uint256).max;
   uint256 internal constant BALANCE = 100e18;
   uint256 internal constant FIXED_AMOUNT = 40e18;
-  uint256 internal constant NATIVE_BALANCE = 2 ether;
-  uint256 internal constant NATIVE_FIXED_AMOUNT = 0.5 ether;
+  uint256 internal constant ETH_BALANCE = 2 ether;
+  uint256 internal constant ETH_FIXED_AMOUNT = 0.5 ether;
 
   TestERC20 internal token;
   CoreAdapterHarness internal adapter;
@@ -47,25 +47,25 @@ contract CoreAdapterTest is Test {
     adapter.erc20Transfer(token, MAX, address(0));
 
     vm.expectRevert(Errors.CoreAdapter__ZeroRecipient.selector);
-    adapter.nativeTransfer(MAX, address(0));
+    adapter.ethTransfer(MAX, address(0));
   }
 
-  function test_NativeTransferOfMaxMovesTheWholeBalance() external {
-    vm.deal(address(adapter), NATIVE_BALANCE);
+  function test_EthTransferOfMaxMovesTheWholeBalance() external {
+    vm.deal(address(adapter), ETH_BALANCE);
 
-    adapter.nativeTransfer(MAX, recipient);
+    adapter.ethTransfer(MAX, recipient);
 
-    assertEq(recipient.balance, NATIVE_BALANCE);
+    assertEq(recipient.balance, ETH_BALANCE);
     assertEq(address(adapter).balance, 0);
   }
 
-  function test_NativeTransferOfAFixedAmountLeavesTheRest() external {
-    vm.deal(address(adapter), NATIVE_BALANCE);
+  function test_EthTransferOfAFixedAmountLeavesTheRest() external {
+    vm.deal(address(adapter), ETH_BALANCE);
 
-    adapter.nativeTransfer(NATIVE_FIXED_AMOUNT, recipient);
+    adapter.ethTransfer(ETH_FIXED_AMOUNT, recipient);
 
-    assertEq(recipient.balance, NATIVE_FIXED_AMOUNT);
-    assertEq(address(adapter).balance, NATIVE_BALANCE - NATIVE_FIXED_AMOUNT);
+    assertEq(recipient.balance, ETH_FIXED_AMOUNT);
+    assertEq(address(adapter).balance, ETH_BALANCE - ETH_FIXED_AMOUNT);
   }
 
   function test_ReceiveAcceptsEthFromAnySender() external {

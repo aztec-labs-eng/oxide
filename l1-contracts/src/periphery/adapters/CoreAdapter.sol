@@ -19,8 +19,8 @@ abstract contract CoreAdapter {
     _transferERC20(_token, _resolveERC20Amount(_token, _amount), _recipient);
   }
 
-  function nativeTransfer(uint256 _amount, address _recipient) external {
-    _transferNative(_resolveNativeAmount(_amount), _recipient);
+  function ethTransfer(uint256 _amount, address _recipient) external {
+    _transferEth(_resolveEthAmount(_amount), _recipient);
   }
 
   function _requireRecipient(address _recipient) internal pure {
@@ -31,7 +31,7 @@ abstract contract CoreAdapter {
     return _amount == type(uint256).max ? _token.balanceOf(address(this)) : _amount;
   }
 
-  function _resolveNativeAmount(uint256 _amount) internal view returns (uint256) {
+  function _resolveEthAmount(uint256 _amount) internal view returns (uint256) {
     return _amount == type(uint256).max ? address(this).balance : _amount;
   }
 
@@ -40,7 +40,7 @@ abstract contract CoreAdapter {
     _token.safeTransfer(_recipient, _amount);
   }
 
-  function _transferNative(uint256 _amount, address _recipient) internal {
+  function _transferEth(uint256 _amount, address _recipient) internal {
     _requireRecipient(_recipient);
     Address.sendValue(payable(_recipient), _amount);
   }
