@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { toFunctionSelector } from 'viem';
+import { toFunctionSelector, zeroAddress } from 'viem';
 
 import { CurveAdapterAbi } from './artifacts.js';
 import {
@@ -14,25 +14,22 @@ import {
 const PAYLOAD: MultiStepPayload = {
   relayerTip: 3n,
   recoveryCommitment: `0x${'22'.repeat(32)}`,
-  transfers: [
-    { amount: 7n, recipient: '0x1111111111111111111111111111111111111111' },
-    { amount: ALL_BALANCE, recipient: '0x3333333333333333333333333333333333333333' },
-  ],
+  remainderRecipient: '0x3333333333333333333333333333333333333333',
+  transfers: [{ amount: 7n, recipient: '0x1111111111111111111111111111111111111111' }],
   steps: [{ target: '0x4444444444444444444444444444444444444444', data: '0xabcdef' }],
 };
-// `cast abi-encode "f((uint256,bytes32,(uint256,address)[],(address,bytes)[]))"` of PAYLOAD: the bytes that
+// `cast abi-encode "f((uint256,bytes32,address,(uint256,address)[],(address,bytes)[]))"` of PAYLOAD: the bytes that
 // `abi.decode(_userPayload, (UserPayload))` reads.
 const PAYLOAD_HEX =
   '0000000000000000000000000000000000000000000000000000000000000020' +
   '0000000000000000000000000000000000000000000000000000000000000003' +
   '2222222222222222222222222222222222222222222222222222222222222222' +
-  '0000000000000000000000000000000000000000000000000000000000000080' +
-  '0000000000000000000000000000000000000000000000000000000000000120' +
-  '0000000000000000000000000000000000000000000000000000000000000002' +
+  '0000000000000000000000003333333333333333333333333333333333333333' +
+  '00000000000000000000000000000000000000000000000000000000000000a0' +
+  '0000000000000000000000000000000000000000000000000000000000000100' +
+  '0000000000000000000000000000000000000000000000000000000000000001' +
   '0000000000000000000000000000000000000000000000000000000000000007' +
   '0000000000000000000000001111111111111111111111111111111111111111' +
-  'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff' +
-  '0000000000000000000000003333333333333333333333333333333333333333' +
   '0000000000000000000000000000000000000000000000000000000000000001' +
   '0000000000000000000000000000000000000000000000000000000000000020' +
   '0000000000000000000000004444444444444444444444444444444444444444' +
@@ -53,17 +50,21 @@ describe('multi-step executor payload', () => {
     expect(() => decodeMultiStepPayload(Buffer.from(PAYLOAD_HEX + '00', 'hex'))).toThrow(/canonical/);
   });
 
+  test('accepts a payload without transfers', () => {
+    expect(() => encodeMultiStepPayload({ ...PAYLOAD, transfers: [] })).not.toThrow();
+  });
+
   test('rejects payloads that the executor rejects', () => {
-    const last = PAYLOAD.transfers[1];
-    expect(() => encodeMultiStepPayload({ ...PAYLOAD, transfers: [] })).toThrow(/at least one transfer/);
-    expect(() => encodeMultiStepPayload({ ...PAYLOAD, transfers: [{ ...last, amount: 1n }] })).toThrow(/ALL_BALANCE/);
-    expect(() => encodeMultiStepPayload({ ...PAYLOAD, transfers: [last, last] })).toThrow(/ALL_BALANCE/);
-    expect(() =>
-      encodeMultiStepPayload({
-        ...PAYLOAD,
-        transfers: [{ ...last, recipient: '0x0000000000000000000000000000000000000000' }],
-      }),
-    ).toThrow(/must not be zero/);
+    const transfer = PAYLOAD.transfers[0];
+    expect(() => encodeMultiStepPayload({ ...PAYLOAD, remainderRecipient: zeroAddress })).toThrow(
+      /remainder recipient must not be zero/,
+    );
+    expect(() => encodeMultiStepPayload({ ...PAYLOAD, transfers: [{ ...transfer, amount: ALL_BALANCE }] })).toThrow(
+      /fixed amount/,
+    );
+    expect(() => encodeMultiStepPayload({ ...PAYLOAD, transfers: [{ ...transfer, recipient: zeroAddress }] })).toThrow(
+      /transfer 0 recipient must not be zero/,
+    );
     expect(() => encodeMultiStepPayload({ ...PAYLOAD, recoveryCommitment: `0x${'00'.repeat(32)}` })).toThrow(/nonzero/);
   });
 });

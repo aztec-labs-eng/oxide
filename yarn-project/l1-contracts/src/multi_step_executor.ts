@@ -25,12 +25,12 @@ export { MultiStepExecutorAbi, MultiStepExecutorBytecode } from './artifacts.js'
 export { CurveAdapterAbi, CurveAdapterBytecode, MakerPsmAdapterAbi, MakerPsmAdapterBytecode } from './artifacts.js';
 export { UniswapV3AdapterAbi, UniswapV3AdapterBytecode, WethAdapterAbi, WethAdapterBytecode } from './artifacts.js';
 
-/** The amount of a transfer or an adapter call that means all the balance: `type(uint256).max`. */
+/** The amount of an adapter call that means all the balance: `type(uint256).max`. */
 export const ALL_BALANCE = maxUint256;
 
 /** Mirror of `MultiStepExecutor.Transfer`. */
 export interface MultiStepTransfer {
-  /** {@link ALL_BALANCE} only on the last transfer, which gets the remainder. */
+  /** A fixed amount. {@link MultiStepPayload.remainderRecipient} gets what the transfers do not send. */
   amount: bigint;
   recipient: Address;
 }
@@ -47,12 +47,14 @@ export interface MultiStepPayload {
   relayerTip: bigint;
   /** `deriveRecoveryCommitment(recoverySalt, account)`. The account signs `recover` if the calls cannot run. */
   recoveryCommitment: Hex;
+  /** Gets the asset that is left after the relayer tip and the transfers. */
+  remainderRecipient: Address;
   transfers: MultiStepTransfer[];
   steps: MultiStepStep[];
 }
 
 const MULTI_STEP_PAYLOAD_PARAMETERS = parseAbiParameters(
-  '(uint256 relayerTip, bytes32 recoveryCommitment, (uint256 amount, address recipient)[] transfers, (address target, bytes data)[] steps)',
+  '(uint256 relayerTip, bytes32 recoveryCommitment, address remainderRecipient, (uint256 amount, address recipient)[] transfers, (address target, bytes data)[] steps)',
 );
 
 /** Must match `abi.decode(_userPayload, (UserPayload))` in `MultiStepExecutor`. */
@@ -66,6 +68,7 @@ export function decodeMultiStepPayload(payload: Buffer): MultiStepPayload {
   const result: MultiStepPayload = {
     relayerTip: decoded.relayerTip,
     recoveryCommitment: decoded.recoveryCommitment,
+    remainderRecipient: decoded.remainderRecipient,
     transfers: decoded.transfers.map(t => ({ amount: t.amount, recipient: t.recipient })),
     steps: decoded.steps.map(s => ({ target: s.target, data: s.data })),
   };
@@ -78,16 +81,15 @@ export function decodeMultiStepPayload(payload: Buffer): MultiStepPayload {
 /** Throws on a payload that makes `MultiStepExecutor` revert for any amount. */
 function assertMultiStepPayload(payload: MultiStepPayload): void {
   assertRecoveryCommitment(payload.recoveryCommitment);
-  if (payload.transfers.length === 0) {
-    throw new Error('Multi-step payload must contain at least one transfer.');
+  if (payload.remainderRecipient.toLowerCase() === zeroAddress) {
+    throw new Error('Multi-step remainder recipient must not be zero.');
   }
   payload.transfers.forEach((transfer, i) => {
     if (transfer.recipient.toLowerCase() === zeroAddress) {
       throw new Error(`Multi-step transfer ${i} recipient must not be zero.`);
     }
-    const isLast = i === payload.transfers.length - 1;
-    if (isLast !== (transfer.amount === ALL_BALANCE)) {
-      throw new Error('The last multi-step transfer must send ALL_BALANCE, and no other transfer may.');
+    if (transfer.amount === ALL_BALANCE) {
+      throw new Error(`Multi-step transfer ${i} must send a fixed amount, not ALL_BALANCE.`);
     }
   });
 }

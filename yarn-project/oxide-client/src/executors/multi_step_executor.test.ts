@@ -1,7 +1,7 @@
 import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 
-import { ALL_BALANCE, decodeMultiStepPayload } from '@oxide/l1-contracts/multi_step_executor.js';
+import { decodeMultiStepPayload } from '@oxide/l1-contracts/multi_step_executor.js';
 
 import { describe, expect, it } from '@jest/globals';
 
@@ -16,10 +16,8 @@ async function multiStepArgs(): Promise<MultiStepWithdrawalArgs> {
     from: await AztecAddress.random(),
     executor: { address: EthAddress.random(), fee: 15n },
     relayerTip: 20n,
-    transfers: [
-      { amount: 30n, recipient: EthAddress.random().toChecksumString() },
-      { amount: ALL_BALANCE, recipient: EthAddress.random().toChecksumString() },
-    ],
+    remainderRecipient: EthAddress.random().toChecksumString(),
+    transfers: [{ amount: 30n, recipient: EthAddress.random().toChecksumString() }],
     steps: [{ target: EthAddress.random().toChecksumString(), data: '0x1234' }],
     amount: 1_000n,
     proverTip: 5n,
@@ -28,13 +26,14 @@ async function multiStepArgs(): Promise<MultiStepWithdrawalArgs> {
 }
 
 describe('buildMultiStepWithdrawal', () => {
-  it('puts the tip, the transfers and the calls in the user payload', async () => {
+  it('puts the tip, the transfers, the remainder recipient and the calls in the user payload', async () => {
     const args = await multiStepArgs();
 
     const { operation } = buildMultiStepWithdrawal(args);
 
     const payload = decodeMultiStepPayload(operation.userPayload);
     expect(payload.relayerTip).toBe(args.relayerTip);
+    expect(payload.remainderRecipient).toBe(args.remainderRecipient);
     expect(payload.transfers).toEqual(args.transfers);
     expect(payload.steps).toEqual(args.steps);
   });
@@ -48,17 +47,17 @@ describe('buildMultiStepWithdrawal', () => {
     expect(recoverySalt).toEqual(deriveMultiStepRecoverySalt(walletSecret, args));
   });
 
-  it('accepts a tip and fixed transfers equal to the executor amount after the fee', async () => {
+  it('accepts a tip and transfers equal to the executor amount after the fee', async () => {
     const args = await multiStepArgs();
 
     expect(() => buildMultiStepWithdrawal({ ...args, relayerTip: 950n })).not.toThrow();
   });
 
-  it('rejects a tip and fixed transfers above the executor amount after the fee', async () => {
+  it('rejects a tip and transfers above the executor amount after the fee', async () => {
     const args = await multiStepArgs();
 
     expect(() => buildMultiStepWithdrawal({ ...args, relayerTip: 951n })).toThrow(
-      /fixed transfers \(981\) must not exceed amount - proverTip - withdrawalFee \(980\)/,
+      /transfers \(981\) must not exceed amount - proverTip - withdrawalFee \(980\)/,
     );
   });
 });

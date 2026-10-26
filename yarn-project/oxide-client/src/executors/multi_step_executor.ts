@@ -12,7 +12,15 @@ import { withdrawalNetAmount } from '@oxide/oxide-lib/executor.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
-import { type Hex, encodeAbiParameters, hexToBytes, keccak256, parseAbiParameters, stringToHex } from 'viem';
+import {
+  type Address,
+  type Hex,
+  encodeAbiParameters,
+  hexToBytes,
+  keccak256,
+  parseAbiParameters,
+  stringToHex,
+} from 'viem';
 
 import type { WithdrawOperation } from '../l2_operations.js';
 import type { FinalizationRequestBroadcastParams } from '../withdrawal_finalization_request.js';
@@ -21,6 +29,7 @@ import type { WithdrawalExecutor } from './withdrawal_executor.js';
 /** The withdrawal fields that {@link deriveMultiStepRecoverySalt} reads. The recovery data of the withdrawal holds them. */
 export interface MultiStepRecoverySaltFields {
   relayerTip: bigint;
+  remainderRecipient: Address;
   transfers: MultiStepTransfer[];
   steps: MultiStepStep[];
   amount: bigint;
@@ -54,8 +63,8 @@ export interface MultiStepWithdrawal {
 
 /**
  * A withdrawal through the `MultiStepExecutor`. In the transaction that finalizes the withdrawal, the executor pays its
- * fee, pays `relayerTip` to the relayer, makes the transfers, and then makes the calls. Throws when the relayer tip and
- * the fixed transfers are more than the executor keeps after its fee.
+ * fee, pays `relayerTip` to the relayer, makes the transfers, sends the rest to `remainderRecipient`, and then makes
+ * the calls. Throws when the relayer tip and the transfers are more than the executor keeps after its fee.
  */
 export function buildMultiStepWithdrawal(args: MultiStepWithdrawalArgs): MultiStepWithdrawal {
   for (const [name, value] of [
@@ -67,16 +76,17 @@ export function buildMultiStepWithdrawal(args: MultiStepWithdrawalArgs): MultiSt
     }
   }
   const netAmount = withdrawalNetAmount(args.amount, args.proverTip, args.executor.fee);
-  const fixedSpend = args.transfers.slice(0, -1).reduce((sum, t) => sum + t.amount, args.relayerTip);
+  const fixedSpend = args.transfers.reduce((sum, t) => sum + t.amount, args.relayerTip);
   if (fixedSpend > netAmount) {
     throw new Error(
-      `relayerTip plus the fixed transfers (${fixedSpend}) must not exceed amount - proverTip - withdrawalFee (${netAmount})`,
+      `relayerTip plus the transfers (${fixedSpend}) must not exceed amount - proverTip - withdrawalFee (${netAmount})`,
     );
   }
   const recoverySalt = args.walletSecret ? deriveMultiStepRecoverySalt(args.walletSecret, args) : Fr.random();
   const userPayload = encodeMultiStepPayload({
     relayerTip: args.relayerTip,
     recoveryCommitment: deriveRecoveryCommitment(recoverySalt, args.recoveryAccount).toString(),
+    remainderRecipient: args.remainderRecipient,
     transfers: args.transfers,
     steps: args.steps,
   });
@@ -98,7 +108,7 @@ export function buildMultiStepWithdrawal(args: MultiStepWithdrawalArgs): MultiSt
 
 const MULTI_STEP_RECOVERY_SALT_DOMAIN = keccak256(stringToHex('oxide.multi-step-executor.recovery-salt'));
 const MULTI_STEP_RECOVERY_SALT_PARAMETERS = parseAbiParameters(
-  'bytes32, bytes32, uint256, uint256, uint256, (uint256 amount, address recipient)[], (address target, bytes data)[]',
+  'bytes32, bytes32, uint256, uint256, uint256, address, (uint256 amount, address recipient)[], (address target, bytes data)[]',
 );
 
 /**
@@ -114,6 +124,7 @@ export function deriveMultiStepRecoverySalt(walletSecret: Fr, fields: MultiStepR
       fields.amount,
       fields.proverTip,
       fields.relayerTip,
+      fields.remainderRecipient,
       fields.transfers,
       fields.steps,
     ]),
@@ -123,6 +134,13 @@ export function deriveMultiStepRecoverySalt(walletSecret: Fr, fields: MultiStepR
 
 /** The {@link deriveMultiStepRecoverySalt} fields of a multi-step withdrawal, read from its finalization data. */
 export function multiStepRecoverySaltFields(finalizationData: WithdrawalFinalizationData): MultiStepRecoverySaltFields {
-  const { relayerTip, transfers, steps } = decodeMultiStepPayload(finalizationData.userPayload);
-  return { relayerTip, transfers, steps, amount: finalizationData.amount, proverTip: finalizationData.proverTip };
+  const { relayerTip, remainderRecipient, transfers, steps } = decodeMultiStepPayload(finalizationData.userPayload);
+  return {
+    relayerTip,
+    remainderRecipient,
+    transfers,
+    steps,
+    amount: finalizationData.amount,
+    proverTip: finalizationData.proverTip,
+  };
 }
