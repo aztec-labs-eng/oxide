@@ -1,6 +1,6 @@
 import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import type { WithdrawalExecutor } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
+import type { WithdrawalExecutor } from '@oxide/oxide-client/executors/withdrawal_executor.js';
 import {
   type EscrowWithdrawal,
   type EscrowWithdrawalArgs,

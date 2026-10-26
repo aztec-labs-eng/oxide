@@ -20,19 +20,33 @@ contract DeployMultiStepExecutor is Script {
   function run(address _portal, uint256 _fee, address _feeBeneficiary) external returns (MultiStepExecutor executor) {
     vm.startBroadcast();
     executor = new MultiStepExecutor(_portal, _fee, _feeBeneficiary);
-    CurveAdapter curveAdapter = new CurveAdapter();
-    MakerPsmAdapter makerPsmAdapter = new MakerPsmAdapter();
-    UniswapV3Adapter uniswapV3Adapter = new UniswapV3Adapter(UNISWAP_UNIVERSAL_ROUTER);
-    WethAdapter wethAdapter = new WethAdapter(WETH);
     vm.stopBroadcast();
 
     console.log("MultiStepExecutor", address(executor));
     console.log("  portal         ", _portal);
     console.log("  fee            ", _fee);
     console.log("  fee beneficiary", _feeBeneficiary);
-    console.log("CurveAdapter     ", address(curveAdapter));
-    console.log("MakerPsmAdapter  ", address(makerPsmAdapter));
-    console.log("UniswapV3Adapter ", address(uniswapV3Adapter));
-    console.log("WethAdapter      ", address(wethAdapter));
+  }
+
+  function deployAdapters()
+    external
+    returns (
+      CurveAdapter curveAdapter,
+      MakerPsmAdapter makerPsmAdapter,
+      UniswapV3Adapter uniswapV3Adapter,
+      WethAdapter wethAdapter
+    )
+  {
+    vm.startBroadcast();
+    curveAdapter = new CurveAdapter();
+    makerPsmAdapter = new MakerPsmAdapter();
+    uniswapV3Adapter = new UniswapV3Adapter(UNISWAP_UNIVERSAL_ROUTER);
+    wethAdapter = new WethAdapter(WETH);
+    vm.stopBroadcast();
+
+    console.log("CurveAdapter    ", address(curveAdapter));
+    console.log("MakerPsmAdapter ", address(makerPsmAdapter));
+    console.log("UniswapV3Adapter", address(uniswapV3Adapter));
+    console.log("WethAdapter     ", address(wethAdapter));
   }
 }

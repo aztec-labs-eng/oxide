@@ -1,11 +1,13 @@
 import { describe, expect, test } from '@jest/globals';
+import { toFunctionSelector } from 'viem';
 
+import { CurveAdapterAbi } from './artifacts.js';
 import {
   ALL_BALANCE,
   type MultiStepPayload,
+  adapterStep,
   decodeMultiStepPayload,
   encodeMultiStepPayload,
-  multiStepFixedSpend,
   uniswapV3Path,
 } from './multi_step_executor.js';
 
@@ -64,10 +66,6 @@ describe('multi-step executor payload', () => {
     ).toThrow(/must not be zero/);
     expect(() => encodeMultiStepPayload({ ...PAYLOAD, recoveryCommitment: `0x${'00'.repeat(32)}` })).toThrow(/nonzero/);
   });
-
-  test('sums the relayer tip and the fixed transfers', () => {
-    expect(multiStepFixedSpend(PAYLOAD)).toBe(10n);
-  });
 });
 
 describe('uniswap v3 path', () => {
@@ -82,5 +80,26 @@ describe('uniswap v3 path', () => {
 
   test('rejects a fee count that does not match the tokens', () => {
     expect(() => uniswapV3Path(['0x1111111111111111111111111111111111111111'], [500])).toThrow(/one token more/);
+  });
+});
+
+describe('adapter step', () => {
+  test('calls the adapter function with the given arguments', () => {
+    const adapter = '0x1111111111111111111111111111111111111111';
+    const pool = '0x2222222222222222222222222222222222222222';
+    const recipient = '0x3333333333333333333333333333333333333333';
+
+    const step = adapterStep(adapter, CurveAdapterAbi, 'curveExchange', [pool, 0n, 2n, ALL_BALANCE, 5n, recipient]);
+
+    expect(step.target).toBe(adapter);
+    expect(step.data).toBe(
+      toFunctionSelector('curveExchange(address,int128,int128,uint256,uint256,address)') +
+        pool.slice(2).padStart(64, '0') +
+        '0'.repeat(64) +
+        '2'.padStart(64, '0') +
+        'f'.repeat(64) +
+        '5'.padStart(64, '0') +
+        recipient.slice(2).padStart(64, '0'),
+    );
   });
 });

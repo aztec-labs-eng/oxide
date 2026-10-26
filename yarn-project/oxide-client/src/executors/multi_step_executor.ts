@@ -3,11 +3,10 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import {
-  type MultiStepCall,
+  type MultiStepStep,
   type MultiStepTransfer,
   decodeMultiStepPayload,
   encodeMultiStepPayload,
-  multiStepFixedSpend,
 } from '@oxide/l1-contracts/multi_step_executor.js';
 import { withdrawalNetAmount } from '@oxide/oxide-lib/executor.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
@@ -17,13 +16,13 @@ import { type Hex, encodeAbiParameters, hexToBytes, keccak256, parseAbiParameter
 
 import type { WithdrawOperation } from '../l2_operations.js';
 import type { FinalizationRequestBroadcastParams } from '../withdrawal_finalization_request.js';
-import type { WithdrawalExecutor } from './plain_withdrawal_executor.js';
+import type { WithdrawalExecutor } from './withdrawal_executor.js';
 
 /** The withdrawal fields that {@link deriveMultiStepRecoverySalt} reads. The recovery data of the withdrawal holds them. */
 export interface MultiStepRecoverySaltFields {
   relayerTip: bigint;
   transfers: MultiStepTransfer[];
-  steps: MultiStepCall[];
+  steps: MultiStepStep[];
   amount: bigint;
   proverTip: bigint;
 }
@@ -68,7 +67,7 @@ export function buildMultiStepWithdrawal(args: MultiStepWithdrawalArgs): MultiSt
     }
   }
   const netAmount = withdrawalNetAmount(args.amount, args.proverTip, args.executor.fee);
-  const fixedSpend = multiStepFixedSpend(args);
+  const fixedSpend = args.transfers.slice(0, -1).reduce((sum, t) => sum + t.amount, args.relayerTip);
   if (fixedSpend > netAmount) {
     throw new Error(
       `relayerTip plus the fixed transfers (${fixedSpend}) must not exceed amount - proverTip - withdrawalFee (${netAmount})`,
