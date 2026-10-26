@@ -18,11 +18,11 @@ const defaultFunding: RegistrarFunding = {
   l1: { minimumWei: ether('0.2'), targetWei: ether('0.5') },
 };
 
-// Chains whose fleets are funded with real assets, by L1 chain ID. sky-staging's flt-sky-v2 registrar, funded by hand,
-// spent 0.0176 ETH on its first registration, which also verified the certificate chain.
+// Chains whose fleets are funded with real assets, by L1 chain ID. A mainnet fork replay of two host registrations
+// estimated 142.4 million gas: 0.0342 ETH at 0.20 gwei with 20% gas headroom. The target leaves a reserve for retries.
 const fundingByChain: Record<number, RegistrarFunding> = {
   1: {
-    l1: { minimumWei: ether('0.01'), targetWei: ether('0.02') },
+    l1: { minimumWei: ether('0.035'), targetWei: ether('0.05') },
   },
 };
 
