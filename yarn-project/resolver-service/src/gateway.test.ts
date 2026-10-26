@@ -414,6 +414,7 @@ describe('computeResolveResponse', () => {
       publicClient: {
         readContract: ({ functionName }: { functionName: string }) => Promise.resolve(reads[functionName] ?? table),
         getBlock: () => Promise.resolve({ timestamp: 0n }),
+        getChainId: () => Promise.resolve(31337),
       },
     } as unknown as GatewayDeps;
 

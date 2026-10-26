@@ -15,8 +15,8 @@ export type SipaBroadcasterConfig = {
   accountSecret: Hex;
   accountSalt: Hex;
   operationExecutor: EthAddress;
-  /** The `DepositSubsidy` of each deposit token, keyed by the lowercase token address. A token with no subsidy
-   *  sweeps without one. */
+  /** The `DepositSubsidy` of each payout token, keyed by the lowercase token address. A sweep whose payout token has
+   *  no subsidy goes without one. See `depositPayoutTokenFor`. */
   depositSubsidies: Map<string, EthAddress>;
 };
 
