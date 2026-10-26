@@ -12,20 +12,22 @@ import {DAI, USDC, USDT, THREE_POOL, POOL3_DAI_IDX, POOL3_USDT_IDX} from "@perip
 import {Errors} from "@periphery/Errors.sol";
 import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {IDaiUsds} from "@periphery/interfaces/IDaiUsds.sol";
+import {ILifiInputSettlerEscrow, StandardOrder} from "@periphery/interfaces/ILifiInputSettlerEscrow.sol";
 import {IMakerPsm} from "@periphery/interfaces/IMakerPsm.sol";
 import {MultiStepExecutor} from "@periphery/MultiStepExecutor.sol";
 import {CurveAdapter} from "@periphery/adapters/CurveAdapter.sol";
 import {ERC4626Adapter} from "@periphery/adapters/ERC4626Adapter.sol";
+import {LifiIntentAdapter} from "@periphery/adapters/LifiIntentAdapter.sol";
 import {MakerPsmAdapter} from "@periphery/adapters/MakerPsmAdapter.sol";
 import {PortalDepositAdapter} from "@periphery/adapters/PortalDepositAdapter.sol";
 import {SkyConverterAdapter} from "@periphery/adapters/SkyConverterAdapter.sol";
 import {UniswapV3Adapter} from "@periphery/adapters/UniswapV3Adapter.sol";
 import {WethAdapter} from "@periphery/adapters/WethAdapter.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
-import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
+import {ILifiInputSettlerEscrowSolver, LifiOrderStatus, LifiSolverFixture} from "@test/fork/LifiSolverFixture.sol";
 import {MultiStepExecutorHelpers} from "@test/periphery/MultiStepExecutorTestBase.sol";
 
-contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecutorHelpers {
+contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutorHelpers {
   address internal constant UNIVERSAL_ROUTER = 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af;
   address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
   address internal constant LITE_PSM_USDC = 0xf6e72Db5454dd049d0788e411b06CfAF16853042;
@@ -71,6 +73,7 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
   uint256 internal constant SAVINGS_EXIT_USDC_MIN_OUT = 2200e6;
   uint256 internal constant SAVINGS_EXIT_USDC_BAND_HIGH = 2205e6;
   uint256 internal constant SAVINGS_EXIT_DAI_BAND_HIGH = 2205e18;
+  uint256 internal constant LIFI_USDC_MIN_OUT = 2490e6;
 
   uint256 internal constant PLAIN_GAS_CEILING = 386_000;
   uint256 internal constant USDC_GAS_CEILING = 498_000;
@@ -81,6 +84,7 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
   uint256 internal constant SAVINGS_ENTRY_GAS_CEILING = 955_000;
   uint256 internal constant SAVINGS_EXIT_TO_DAI_GAS_CEILING = 943_000;
   uint256 internal constant SAVINGS_EXIT_TO_USDC_GAS_CEILING = 766_000;
+  uint256 internal constant LIFI_GAS_CEILING = 496_000;
 
   OxidePortal internal daiPortal;
   OxidePortal internal wethPortal;
@@ -89,6 +93,7 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
   MultiStepExecutor internal sUsdsExecutor;
   CurveAdapter internal curveAdapter;
   ERC4626Adapter internal erc4626Adapter;
+  LifiIntentAdapter internal lifiAdapter;
   MakerPsmAdapter internal psmAdapter;
   PortalDepositAdapter internal depositAdapter;
   SkyConverterAdapter internal skyConverterAdapter;
@@ -97,6 +102,8 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
 
   address internal relayer = makeAddr("relayer");
   address internal recipient = makeAddr("recipient");
+  address internal lifiRefundRecipient = makeAddr("lifiRefundRecipient");
+  address internal lifiSolver = makeAddr("lifiSolver");
 
   function setUp() public override(OxidePortalBase) {
     _selectMainnetFork();
@@ -110,6 +117,7 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
     sUsdsExecutor = new MultiStepExecutor(address(sUsdsPortal), 0, address(0));
     curveAdapter = new CurveAdapter();
     erc4626Adapter = new ERC4626Adapter();
+    lifiAdapter = new LifiIntentAdapter(ILifiInputSettlerEscrow(LIFI_INPUT_SETTLER), LIFI_SAME_CHAIN_ORACLE);
     psmAdapter = new MakerPsmAdapter();
     depositAdapter = new PortalDepositAdapter();
     skyConverterAdapter = new SkyConverterAdapter(IDaiUsds(DAI_USDS));
@@ -281,6 +289,44 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
     _assertNothingSticks();
   }
 
+  function test_GivenTheLifiIntentRoute_WhenRelayedAndSolved_ThenTheRecipientGetsUsdcAndTheSolverGetsTheDai() external {
+    LifiIntentAdapter.Open memory open = _lifiSameChainOpen(recipient, LIFI_USDC_MIN_OUT, lifiRefundRecipient);
+    MultiStepExecutor.UserPayload memory userPayload =
+      _routePayload(address(lifiAdapter), _noTransfers(), _steps(_lifiOpenStep(open)));
+    _logPayloadBytes("lifi intent", userPayload);
+    StandardOrder memory order = _lifiOrder(open, SWAPPED, "");
+
+    uint256 gasUsed = _relay(userPayload);
+    console2.log("fork: LI.FI intent route, portal withdraw gas:", gasUsed);
+    assertEq(uint8(_lifiOrderStatus(order)), uint8(LifiOrderStatus.Deposited));
+
+    _lifiSolve(order, lifiSolver);
+
+    assertEq(USDC.balanceOf(recipient), LIFI_USDC_MIN_OUT);
+    assertEq(DAI.balanceOf(lifiSolver), SWAPPED);
+    assertEq(DAI.balanceOf(lifiRefundRecipient), 0);
+    assertEq(uint8(_lifiOrderStatus(order)), uint8(LifiOrderStatus.Claimed));
+    assertLe(gasUsed, LIFI_GAS_CEILING);
+    _assertTipPaidAndNothingSticks();
+  }
+
+  function test_GivenTheLifiIntentRoute_WhenNoSolverFillsBeforeExpiry_ThenTheRefundRecipientGetsTheDai() external {
+    LifiIntentAdapter.Open memory open = _lifiSameChainOpen(recipient, LIFI_USDC_MIN_OUT, lifiRefundRecipient);
+    MultiStepExecutor.UserPayload memory userPayload =
+      _routePayload(address(lifiAdapter), _noTransfers(), _steps(_lifiOpenStep(open)));
+    StandardOrder memory order = _lifiOrder(open, SWAPPED, "");
+    _relay(userPayload);
+
+    vm.warp(uint256(order.expires) + 1);
+    vm.prank(makeAddr("anyone"));
+    ILifiInputSettlerEscrowSolver(LIFI_INPUT_SETTLER).refund(order);
+
+    assertEq(DAI.balanceOf(lifiRefundRecipient), SWAPPED);
+    assertEq(USDC.balanceOf(recipient), 0);
+    assertEq(uint8(_lifiOrderStatus(order)), uint8(LifiOrderStatus.Refunded));
+    _assertTipPaidAndNothingSticks();
+  }
+
   function test_GivenTheUsdcRoute_WhenTheMinOutIsTooHigh_ThenTheWithdrawalStaysPending() external {
     _assertRelayReverts(
       _usdcPayload(USDC_MIN_OUT + 1),
@@ -427,6 +473,11 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
     });
   }
 
+  function _lifiOpenStep(LifiIntentAdapter.Open memory _open) internal view returns (MultiStepExecutor.Step memory) {
+    return
+      MultiStepExecutor.Step({target: address(lifiAdapter), data: abi.encodeCall(LifiIntentAdapter.lifiOpen, (_open))});
+  }
+
   function _portalDepositStep(IOxidePortal _portal, uint256 _amount, bytes32 _recipientCommitment)
     internal
     view
@@ -463,7 +514,7 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
     assertEq(USDC.balanceOf(UNIVERSAL_ROUTER), 0);
     assertEq(IERC20(WETH).balanceOf(UNIVERSAL_ROUTER), 0);
     assertEq(UNIVERSAL_ROUTER.balance, 0);
-    address[9] memory holders = [
+    address[10] memory holders = [
       address(executor),
       address(sUsdsExecutor),
       address(curveAdapter),
@@ -472,7 +523,8 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
       address(wethAdapter),
       address(depositAdapter),
       address(skyConverterAdapter),
-      address(erc4626Adapter)
+      address(erc4626Adapter),
+      address(lifiAdapter)
     ];
     for (uint256 i = 0; i < holders.length; i++) {
       if (holders[i] == address(psmAdapter)) {
