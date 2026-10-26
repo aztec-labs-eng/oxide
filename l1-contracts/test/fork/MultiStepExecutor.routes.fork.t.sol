@@ -11,11 +11,13 @@ import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {DAI, USDC, USDT, THREE_POOL, POOL3_DAI_IDX, POOL3_USDT_IDX} from "@periphery/ThreePoolLib.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {ITokenMessengerV2} from "@periphery/interfaces/ITokenMessengerV2.sol";
+import {IAcrossSpokePool} from "@periphery/interfaces/IAcrossSpokePool.sol";
 import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {IDaiUsds} from "@periphery/interfaces/IDaiUsds.sol";
 import {ILifiInputSettlerEscrow, StandardOrder} from "@periphery/interfaces/ILifiInputSettlerEscrow.sol";
 import {IMakerPsm} from "@periphery/interfaces/IMakerPsm.sol";
 import {MultiStepExecutor} from "@periphery/MultiStepExecutor.sol";
+import {AcrossAdapter} from "@periphery/adapters/AcrossAdapter.sol";
 import {CctpAdapter} from "@periphery/adapters/CctpAdapter.sol";
 import {CurveAdapter} from "@periphery/adapters/CurveAdapter.sol";
 import {ERC4626Adapter} from "@periphery/adapters/ERC4626Adapter.sol";
@@ -43,6 +45,12 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
   uint32 internal constant CCTP_BASE_DOMAIN = 6;
   uint32 internal constant CCTP_FAST_FINALITY = 1000;
   uint256 internal constant CCTP_MAX_FEE = 1e6;
+  IAcrossSpokePool internal constant ACROSS_SPOKE_POOL = IAcrossSpokePool(0x5c7BCd6E7De5423a257D81B442095A1a6ced35C5);
+  uint256 internal constant BNB_CHAIN_ID = 56;
+  address internal constant BNB_USDT = 0x55d398326f99059fF775485246999027B3197955;
+  uint8 internal constant BNB_USDT_DECIMALS = 18;
+  uint256 internal constant ACROSS_FEE = 1e6;
+  uint32 internal constant ACROSS_FILL_DEADLINE_OFFSET = 6 hours;
 
   uint256 internal constant AMOUNT = 2500e18;
   uint256 internal constant TIP = 5e18;
@@ -93,12 +101,14 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
   uint256 internal constant SAVINGS_EXIT_TO_USDC_GAS_CEILING = 766_000;
   uint256 internal constant LIFI_GAS_CEILING = 496_000;
   uint256 internal constant CCTP_GAS_CEILING = 609_000;
+  uint256 internal constant ACROSS_GAS_CEILING = 685_000;
 
   OxidePortal internal daiPortal;
   OxidePortal internal wethPortal;
   OxidePortal internal sUsdsPortal;
   MultiStepExecutor internal executor;
   MultiStepExecutor internal sUsdsExecutor;
+  AcrossAdapter internal acrossAdapter;
   CctpAdapter internal cctpAdapter;
   CurveAdapter internal curveAdapter;
   ERC4626Adapter internal erc4626Adapter;
@@ -113,6 +123,7 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
   address internal recipient = makeAddr("recipient");
   address internal lifiRefundRecipient = makeAddr("lifiRefundRecipient");
   address internal lifiSolver = makeAddr("lifiSolver");
+  address internal acrossDepositor = makeAddr("acrossDepositor");
 
   function setUp() public override(OxidePortalBase) {
     _selectMainnetFork();
@@ -124,6 +135,7 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
     sUsdsPortal = _buildPortal(SUSDS);
     executor = new MultiStepExecutor(address(daiPortal), 0, address(0));
     sUsdsExecutor = new MultiStepExecutor(address(sUsdsPortal), 0, address(0));
+    acrossAdapter = new AcrossAdapter(ACROSS_SPOKE_POOL);
     cctpAdapter = new CctpAdapter(CCTP_TOKEN_MESSENGER, USDC);
     curveAdapter = new CurveAdapter();
     erc4626Adapter = new ERC4626Adapter();
@@ -338,7 +350,7 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
   }
 
   function test_GivenTheCctpRoute_WhenRelayed_ThenTheUsdcIsBurnedForTheRecipientOnBase() external {
-    bytes32 mintRecipient = bytes32(uint256(uint160(recipient)));
+    bytes32 mintRecipient = _toBytes32(recipient);
     MultiStepExecutor.UserPayload memory userPayload = _routePayload(
       address(psmAdapter),
       _noTransfers(),
@@ -362,6 +374,54 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
 
     assertEq(USDC.totalSupply(), supplyBefore - USDC_MIN_OUT);
     assertLe(gasUsed, CCTP_GAS_CEILING);
+    _assertTipPaidAndNothingSticks();
+  }
+
+  function test_GivenTheAcrossRoute_WhenRelayed_ThenTheUsdtIsDepositedOnAcrossForTheRecipientOnBnb() external {
+    AcrossAdapter.Deposit memory deposit = AcrossAdapter.Deposit({
+      inputToken: USDT,
+      amount: MAX,
+      destinationChainId: BNB_CHAIN_ID,
+      outputToken: BNB_USDT,
+      outputDecimals: BNB_USDT_DECIMALS,
+      recipient: recipient,
+      fee: ACROSS_FEE,
+      depositor: acrossDepositor,
+      fillDeadlineOffset: ACROSS_FILL_DEADLINE_OFFSET
+    });
+    MultiStepExecutor.UserPayload memory userPayload = _routePayload(
+      address(curveAdapter),
+      _noTransfers(),
+      _steps(
+        _curveStep(THREE_POOL, POOL3_DAI_IDX, POOL3_USDT_IDX, MAX, USDT_MIN_OUT, address(acrossAdapter)),
+        _acrossDepositStep(deposit)
+      )
+    );
+    _logPayloadBytes("across", userPayload);
+    uint256 usdtIn = _previewDaiToUsdt(SWAPPED);
+    uint256 spokePoolBefore = USDT.balanceOf(address(ACROSS_SPOKE_POOL));
+    vm.expectEmit(true, false, true, true, address(ACROSS_SPOKE_POOL));
+    emit IAcrossSpokePool.FundsDeposited(
+      _toBytes32(address(USDT)),
+      _toBytes32(BNB_USDT),
+      usdtIn,
+      (usdtIn - ACROSS_FEE) * TO_18,
+      BNB_CHAIN_ID,
+      0,
+      uint32(block.timestamp),
+      uint32(block.timestamp) + ACROSS_FILL_DEADLINE_OFFSET,
+      0,
+      _toBytes32(acrossDepositor),
+      _toBytes32(recipient),
+      bytes32(0),
+      ""
+    );
+
+    uint256 gasUsed = _relay(userPayload);
+    console2.log("fork: Across route, portal withdraw gas:", gasUsed);
+
+    assertEq(USDT.balanceOf(address(ACROSS_SPOKE_POOL)), spokePoolBefore + usdtIn);
+    assertLe(gasUsed, ACROSS_GAS_CEILING);
     _assertTipPaidAndNothingSticks();
   }
 
@@ -531,6 +591,16 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
     });
   }
 
+  function _acrossDepositStep(AcrossAdapter.Deposit memory _deposit)
+    internal
+    view
+    returns (MultiStepExecutor.Step memory)
+  {
+    return MultiStepExecutor.Step({
+      target: address(acrossAdapter), data: abi.encodeCall(AcrossAdapter.acrossDeposit, (_deposit))
+    });
+  }
+
   function _portalDepositStep(IOxidePortal _portal, uint256 _amount, bytes32 _recipientCommitment)
     internal
     view
@@ -552,6 +622,10 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
     return abi.encodePacked(_tokenIn, _fee, _tokenOut);
   }
 
+  function _toBytes32(address _address) internal pure returns (bytes32) {
+    return bytes32(uint256(uint160(_address)));
+  }
+
   function _logPayloadBytes(string memory _route, MultiStepExecutor.UserPayload memory _userPayload) internal pure {
     console2.log(string.concat("fork: ", _route, " route, user payload bytes:"), abi.encode(_userPayload).length);
   }
@@ -567,9 +641,10 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
     assertEq(USDC.balanceOf(UNIVERSAL_ROUTER), 0);
     assertEq(IERC20(WETH).balanceOf(UNIVERSAL_ROUTER), 0);
     assertEq(UNIVERSAL_ROUTER.balance, 0);
-    address[11] memory holders = [
+    address[12] memory holders = [
       address(executor),
       address(sUsdsExecutor),
+      address(acrossAdapter),
       address(cctpAdapter),
       address(curveAdapter),
       address(psmAdapter),
@@ -605,6 +680,15 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
   ) internal returns (IOxidePortal.WithdrawArgs memory args) {
     args = _withdrawArgsFor(_portal, _executor, _amount, 0, abi.encode(_userPayload), abi.encodePacked(relayer));
     deal(_token, address(_portal), _amount);
+  }
+
+  function _previewDaiToUsdt(uint256 _daiIn) internal returns (uint256 usdtOut) {
+    uint256 snapshot = vm.snapshotState();
+    deal(address(DAI), address(this), _daiIn);
+    DAI.approve(address(THREE_POOL), _daiIn);
+    THREE_POOL.exchange(POOL3_DAI_IDX, POOL3_USDT_IDX, _daiIn, 0);
+    usdtOut = USDT.balanceOf(address(this));
+    vm.revertToState(snapshot);
   }
 
   function _relay(MultiStepExecutor.UserPayload memory _userPayload) internal returns (uint256 gasUsed) {
