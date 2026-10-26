@@ -29,7 +29,7 @@ channel, then publishes the manifest entry. See
 
 The demo ops below read the tuple from `.env`. Copy the deployed
 `TOKEN_ADDRESS` / `FROZEN_NOTES_REFUND_VERIFIER_ADDRESS` /
-`FROZEN_DEPOSIT_REFUND_VERIFIER_ADDRESS` / `PORTAL_ADDRESS` / `L2_TOKEN_ADDRESS` / `TEE_REGISTRY_ADDRESS` /
+`FROZEN_DEPOSITS_REFUND_VERIFIER_ADDRESS` / `PORTAL_ADDRESS` / `L2_TOKEN_ADDRESS` / `TEE_REGISTRY_ADDRESS` /
 `PLAIN_WITHDRAWAL_EXECUTOR_ADDRESS` / `TEE_ENCLAVE_HTTP_URL` into `.env` (the environment's
 published manifest entry, `apps/current.json`, lists them).
 

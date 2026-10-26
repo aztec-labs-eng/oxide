@@ -91,10 +91,10 @@ export type BridgeBody = {
   fpcFunder: string;
   // The bridge factory's refund verifiers, which the Portal reads from its PortalFactory.
   frozenNotesRefundVerifier: string;
-  frozenDepositRefundVerifier: string;
+  frozenDepositsRefundVerifier: string;
   unprocessedDepositRefundVerifier: string;
   frozenNotesRefundVkSha256: string;
-  frozenDepositRefundVkSha256: string;
+  frozenDepositsRefundVkSha256: string;
   unprocessedDepositRefundVkSha256: string;
   // The ClaimFPC that the FPC funder pays. Each revision takes it from the seed. Records from before the seed named it
   // have no password hash.
@@ -139,10 +139,10 @@ const fixedFields = [
   'teeRegistry',
   'portalFactory',
   'frozenNotesRefundVerifier',
-  'frozenDepositRefundVerifier',
+  'frozenDepositsRefundVerifier',
   'unprocessedDepositRefundVerifier',
   'frozenNotesRefundVkSha256',
-  'frozenDepositRefundVkSha256',
+  'frozenDepositsRefundVkSha256',
   'unprocessedDepositRefundVkSha256',
   'portalDeployment',
 ] as const satisfies readonly (keyof BridgeBody)[];
@@ -266,14 +266,14 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
     firstProverProofSubmitter: stringField(r.firstProverProofSubmitter, 'firstProverProofSubmitter', address),
     fpcFunder: stringField(r.fpcFunder, 'fpcFunder', address),
     frozenNotesRefundVerifier: stringField(r.frozenNotesRefundVerifier, 'frozenNotesRefundVerifier', address),
-    frozenDepositRefundVerifier: stringField(r.frozenDepositRefundVerifier, 'frozenDepositRefundVerifier', address),
+    frozenDepositsRefundVerifier: stringField(r.frozenDepositsRefundVerifier, 'frozenDepositsRefundVerifier', address),
     unprocessedDepositRefundVerifier: stringField(
       r.unprocessedDepositRefundVerifier,
       'unprocessedDepositRefundVerifier',
       address,
     ),
     frozenNotesRefundVkSha256: stringField(r.frozenNotesRefundVkSha256, 'frozenNotesRefundVkSha256', hex64),
-    frozenDepositRefundVkSha256: stringField(r.frozenDepositRefundVkSha256, 'frozenDepositRefundVkSha256', hex64),
+    frozenDepositsRefundVkSha256: stringField(r.frozenDepositsRefundVkSha256, 'frozenDepositsRefundVkSha256', hex64),
     unprocessedDepositRefundVkSha256: stringField(
       r.unprocessedDepositRefundVkSha256,
       'unprocessedDepositRefundVkSha256',
@@ -390,10 +390,10 @@ export function requireBridgeFactory(bridge: BridgeBody, factory: BridgeFactoryB
     'teeRegistry',
     'portalFactory',
     'frozenNotesRefundVerifier',
-    'frozenDepositRefundVerifier',
+    'frozenDepositsRefundVerifier',
     'unprocessedDepositRefundVerifier',
     'frozenNotesRefundVkSha256',
-    'frozenDepositRefundVkSha256',
+    'frozenDepositsRefundVkSha256',
     'unprocessedDepositRefundVkSha256',
   ] as const) {
     requireValue(bridge[field].toLowerCase() === factory[field].toLowerCase(), `bridge ${field} differs from its bridge factory`);

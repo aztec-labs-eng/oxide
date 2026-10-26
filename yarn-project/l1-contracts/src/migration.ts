@@ -10,7 +10,7 @@ import { MigrationSubsidyAbi } from './artifacts.js';
 export const MigrationFlow = {
   Withdrawal: 0,
   FrozenNotesRefund: 1,
-  FrozenDepositRefund: 2,
+  FrozenDepositsRefund: 2,
   UnprocessedDepositRefund: 3,
 } as const;
 export type MigrationFlow = (typeof MigrationFlow)[keyof typeof MigrationFlow];
@@ -108,7 +108,7 @@ export interface MigrationSubsidyTerms {
   /** The subsidy pays only a caller that has this code hash. */
   operationExecutorCodeHash: Hex;
   /** The maximum gas that the subsidy prices for each flow, before the fresh-balance gas. */
-  gasCeilings: { withdrawal: bigint; frozenNotes: bigint; frozenDeposit: bigint; unprocessedDeposit: bigint };
+  gasCeilings: { withdrawal: bigint; frozenNotes: bigint; frozenDeposits: bigint; unprocessedDeposit: bigint };
   /** The gas that the subsidy adds to the ceiling when the relayer has no token balance. */
   freshBalanceGas: bigint;
   /** The ETH/USD feed of the subsidy. */
@@ -152,7 +152,7 @@ export async function readMigrationSubsidyTerms(
     operationExecutorCodeHash,
     withdrawal,
     frozenNotes,
-    frozenDeposit,
+    frozenDeposits,
     unprocessedDeposit,
     freshBalanceGas,
     priceFeed,
@@ -165,7 +165,7 @@ export async function readMigrationSubsidyTerms(
     publicClient.readContract({ ...contract, functionName: 'OPERATION_EXECUTOR_CODEHASH' }),
     ceiling(MigrationFlow.Withdrawal),
     ceiling(MigrationFlow.FrozenNotesRefund),
-    ceiling(MigrationFlow.FrozenDepositRefund),
+    ceiling(MigrationFlow.FrozenDepositsRefund),
     ceiling(MigrationFlow.UnprocessedDepositRefund),
     publicClient.readContract({ ...contract, functionName: 'FRESH_BALANCE_GAS' }),
     publicClient.readContract({ ...contract, functionName: 'PRICE_FEED' }),
@@ -183,7 +183,7 @@ export async function readMigrationSubsidyTerms(
     destinationPortal,
     executor,
     operationExecutorCodeHash,
-    gasCeilings: { withdrawal, frozenNotes, frozenDeposit, unprocessedDeposit },
+    gasCeilings: { withdrawal, frozenNotes, frozenDeposits, unprocessedDeposit },
     freshBalanceGas,
     priceFeed: { address: priceFeed, decimals: Number(feedDecimals) },
   };
@@ -356,8 +356,8 @@ function migrationGasCeilingOf(status: MigrationSubsidyStatus, flow: MigrationFl
       return status.gasCeilings.withdrawal;
     case MigrationFlow.FrozenNotesRefund:
       return status.gasCeilings.frozenNotes;
-    case MigrationFlow.FrozenDepositRefund:
-      return status.gasCeilings.frozenDeposit;
+    case MigrationFlow.FrozenDepositsRefund:
+      return status.gasCeilings.frozenDeposits;
     default:
       return status.gasCeilings.unprocessedDeposit;
   }

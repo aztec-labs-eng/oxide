@@ -17,6 +17,9 @@ import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {HonkVerifier as FrozenNotesHonkVerifier} from "@generated/FrozenNotesRefundVerifier.sol";
+import {HonkVerifier as FrozenDepositsHonkVerifier} from "@generated/FrozenDepositsRefundVerifier.sol";
+import {HonkVerifier as UnprocessedDepositHonkVerifier} from "@generated/UnprocessedDepositRefundVerifier.sol";
 import {IERC20 as IERC20OZ} from "@oz/token/ERC20/IERC20.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {MigrationExecutor} from "@periphery/migration/MigrationExecutor.sol";
@@ -27,11 +30,6 @@ import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {MockOutbox} from "@test/fixtures/MockOutbox.sol";
 import {MockRollup} from "@test/fixtures/MockRollup.sol";
 import {MockProofVerifier} from "@test/fixtures/MockProofVerifier.sol";
-import {
-  FrozenNotesRefundWorkload,
-  FrozenDepositRefundWorkload,
-  UnprocessedDepositRefundWorkload
-} from "@test/periphery/PlainWithdrawalSubsidy.modeledTxGas.t.sol";
 
 interface VmCoolMigrationAccount {
   function cool(address) external;
@@ -53,12 +51,6 @@ abstract contract MigrationRelay is OxidePortalBase {
   uint256 internal constant MIGRATION_TIP = 0.1 ether;
   uint256 internal constant MIGRATION_PROVER_TIP = 70 ether;
   uint128 internal constant MIN_MIGRATED_AMOUNT = 1 ether;
-
-  uint256 internal constant SUMCHECK_UNIVARIATES_OFFSET = 8 * 0x20 + 8 * 0x40;
-  uint256 internal constant BATCHED_RELATION_PARTIAL_LENGTH = 8;
-  uint256 internal constant FROZEN_NOTES_REFUND_LOG_N = 18;
-  uint256 internal constant FROZEN_DEPOSIT_REFUND_LOG_N = 17;
-  uint256 internal constant UNPROCESSED_DEPOSIT_REFUND_LOG_N = 17;
 
   address internal constant MIGRATION_RELAYER = address(0x9E16);
   bytes32 internal constant MIGRATION_COMMITMENT = bytes32(uint256(0xC0FFEE));
@@ -137,7 +129,7 @@ abstract contract MigrationRelay is OxidePortalBase {
       DESTINATION_ROLLUP_VERSION,
       OxidePortal.RefundVerifiers({
         frozenNotes: IVerifier(address(new MockProofVerifier())),
-        frozenDeposit: IVerifier(address(new MockProofVerifier())),
+        frozenDeposits: IVerifier(address(new MockProofVerifier())),
         unprocessedDeposit: IVerifier(address(new MockProofVerifier()))
       }),
       TX_AMOUNT_CAP,
@@ -260,18 +252,19 @@ abstract contract MigrationRelay is OxidePortalBase {
   ) internal view returns (bytes memory) {
     bytes memory payload = _migrationPayload(_commitment, _tip);
     WithdrawParams memory p = _migrationParams(payload, _amount);
-    bytes32 siloedNullifier = _depositNullifier(_seed);
-    (bytes memory proof,) = _fixtureProof("frozen_deposit_refund");
+    bytes32[] memory nullifiers = new bytes32[](1);
+    nullifiers[0] = _depositNullifier(_seed);
+    (bytes memory proof,) = _fixtureProof("frozen_deposits_refund");
     return abi.encodeCall(
-      IOxidePortal.refundFrozenDeposit,
-      (IOxidePortal.RefundFrozenDepositArgs({
+      IOxidePortal.refundFrozenDeposits,
+      (IOxidePortal.RefundFrozenDepositsArgs({
           executor: p.executor,
           userPayload: payload,
           relayerPayload: _relayerPayload(_tipRecipient),
           amount: p.amount,
-          siloedNullifier: siloedNullifier,
+          nullifiers: nullifiers,
           proof: proof,
-          teeSignature: _signTee(teePk, _frozenDepositRefundFinalDigest(p, siloedNullifier))
+          teeSignature: _signTee(teePk, _frozenDepositsRefundFinalDigest(p, nullifiers))
         }))
     );
   }
@@ -308,7 +301,7 @@ abstract contract MigrationRelay is OxidePortalBase {
 
   function _freezeForRefunds() internal {
     frozenNotesRefundVerifier.setAcceptAll(true);
-    frozenDepositRefundVerifier.setAcceptAll(true);
+    frozenDepositsRefundVerifier.setAcceptAll(true);
     unprocessedDepositRefundVerifier.setAcceptAll(true);
     _freezeSource();
   }
@@ -407,7 +400,7 @@ abstract contract MigrationRelay is OxidePortalBase {
       address(registry),
       address(teeRegistry),
       address(frozenNotesRefundVerifier),
-      address(frozenDepositRefundVerifier),
+      address(frozenDepositsRefundVerifier),
       address(unprocessedDepositRefundVerifier),
       address(migrationExecutor),
       address(migrationSubsidy),
@@ -448,31 +441,23 @@ abstract contract MigrationRelay is OxidePortalBase {
     publicInputs = vm.parseJsonBytes32Array(json, ".publicInputs");
   }
 
-  function _frozenNotesVerificationGas() internal returns (uint256) {
-    return _verificationGas(address(new FrozenNotesRefundWorkload()), "frozen_notes_refund", FROZEN_NOTES_REFUND_LOG_N);
+  function _frozenNotesVerificationGas() internal virtual returns (uint256) {
+    return _verificationGas(address(new FrozenNotesHonkVerifier()), "frozen_notes_refund");
   }
 
-  function _frozenDepositVerificationGas() internal returns (uint256) {
-    return
-      _verificationGas(address(new FrozenDepositRefundWorkload()), "frozen_deposit_refund", FROZEN_DEPOSIT_REFUND_LOG_N);
+  function _frozenDepositVerificationGas() internal virtual returns (uint256) {
+    return _verificationGas(address(new FrozenDepositsHonkVerifier()), "frozen_deposits_refund");
   }
 
-  function _unprocessedDepositVerificationGas() internal returns (uint256) {
-    return _verificationGas(
-      address(new UnprocessedDepositRefundWorkload()), "unprocessed_deposit_refund", UNPROCESSED_DEPOSIT_REFUND_LOG_N
-    );
+  function _unprocessedDepositVerificationGas() internal virtual returns (uint256) {
+    return _verificationGas(address(new UnprocessedDepositHonkVerifier()), "unprocessed_deposit_refund");
   }
 
-  function _verificationGas(address _workload, string memory _fixture, uint256 _logN) internal view returns (uint256) {
+  function _verificationGas(address _verifier, string memory _fixture) internal view returns (uint256) {
     (bytes memory proof, bytes32[] memory publicInputs) = _fixtureProof(_fixture);
-    uint256 end = SUMCHECK_UNIVARIATES_OFFSET + _logN * BATCHED_RELATION_PARTIAL_LENGTH * 0x20;
-    for (uint256 i = SUMCHECK_UNIVARIATES_OFFSET; i < end; i++) {
-      proof[i] = 0;
-    }
-
-    bytes memory callData = abi.encodeCall(FrozenNotesRefundWorkload.priceVerification, (proof, publicInputs));
-    (bool ok,) = _workload.staticcall(callData);
-    require(ok, "the refund verifier did not run its full workload");
+    bytes memory callData = abi.encodeCall(FrozenNotesHonkVerifier.verify, (proof, publicInputs));
+    (bool ok, bytes memory ret) = _verifier.staticcall(callData);
+    require(ok && abi.decode(ret, (bool)), "the refund verifier did not accept the fixture proof");
     Vm.Gas memory g = vm.lastCallGas();
     return uint256(g.gasTotalUsed);
   }

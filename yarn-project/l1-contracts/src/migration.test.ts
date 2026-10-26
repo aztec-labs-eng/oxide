@@ -94,7 +94,7 @@ function status(overrides: Partial<MigrationSubsidyStatus> = {}): MigrationSubsi
     gasCeilings: {
       withdrawal: 427_000n,
       frozenNotes: 3_110_000n,
-      frozenDeposit: 2_760_000n,
+      frozenDeposits: 2_760_000n,
       unprocessedDeposit: 2_830_000n,
     },
     freshBalanceGas: 17_100n,
@@ -156,7 +156,7 @@ describe('readMigrationSubsidyStatus', () => {
       gasCeilings: {
         withdrawal: 427_000n,
         frozenNotes: 3_110_000n,
-        frozenDeposit: 2_760_000n,
+        frozenDeposits: 2_760_000n,
         unprocessedDeposit: 2_830_000n,
       },
       freshBalanceGas: 17_100n,

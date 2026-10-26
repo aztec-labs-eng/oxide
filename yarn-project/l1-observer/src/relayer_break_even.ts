@@ -35,7 +35,7 @@ const SUBSIDY_ABI = parseAbi([
 const WITHDRAWAL_FLOWS = [
   ['withdrawal', 0],
   ['frozen_notes_refund', 1],
-  ['frozen_deposit_refund', 2],
+  ['frozen_deposits_refund', 2],
   ['unprocessed_deposit_refund', 3],
 ] as const;
 const SWEEP_INTENTS = [

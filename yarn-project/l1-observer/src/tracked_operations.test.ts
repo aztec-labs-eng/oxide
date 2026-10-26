@@ -9,6 +9,7 @@ import {
   encodeCctpBridgeEscrowDeploy,
 } from '@oxide/l1-contracts/cctp_bridge_on_withdraw.js';
 import { predictEscrowAddressLocally } from '@oxide/l1-contracts/escrow.js';
+import { LegacyFrozenDepositRefundAbi } from '@oxide/l1-contracts/l1_operation_kind.js';
 import { MULTICALL3_ADDRESS, buildSipaSweepOperation } from '@oxide/l1-contracts/sipa_sweep_operation.js';
 import { SwapRoute, encodeSwapEscrowDeploy } from '@oxide/l1-contracts/swap_on_withdraw.js';
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -41,7 +42,7 @@ const HEAD = 110;
 const PROVEN = 100;
 const CONFIG = {
   stuckAfterSeconds: 1_800,
-  migrationPendingAfterSeconds: 3_600,
+  refundResimulateAfterSeconds: 3_600,
   rowTtlSeconds: 1_209_600,
   unfundedRowTtlSeconds: 14_400,
   lookbackBlocks: 0,
@@ -62,6 +63,7 @@ const SENDER = '0x000000000000000000000000000000000000dEaD';
 const REVERTS = '0xbad0' as Hex;
 const OUTAGE = '0xdead' as Hex;
 const OLD_PORTAL = '0x0000000000000000000000000000000000000201' as Address;
+const MIGRATION_EXECUTOR = '0x0000000000000000000000000000000000000302' as Address;
 const NULLIFIER_A = `0x${'a1'.repeat(32)}` as Hex;
 const NULLIFIER_B = `0x${'b2'.repeat(32)}` as Hex;
 const NULLIFIER_C = `0x${'c3'.repeat(32)}` as Hex;
@@ -505,7 +507,7 @@ describe('updateTrackedOperations', () => {
     expect(store.state.rows.map(r => r.recipient)).toEqual([ESCROW_A]);
   });
 
-  it('counts a refund that would run as pending after the threshold, and drops it once any nullifier is spent', async () => {
+  it('counts a broadcast refund that would run as pending, and drops it once any nullifier is spent', async () => {
     const refund = broadcast(103, NOW - 4_000, [refundOf(PORTAL, [NULLIFIER_A, NULLIFIER_B])]);
     const node = fakeNode({ logs: [refund.log], txs: { [refund.hash]: refund.tx } });
     const store = memoryStore();
@@ -530,6 +532,48 @@ describe('updateTrackedOperations', () => {
     expect(second.value.get('v1')).toEqual(IDLE);
     expect(store.state.rows).toEqual([]);
     expect(second.client.calls).toEqual([]);
+  });
+
+  it('tracks a single-deposit refund of a portal from before batched refunds by its nullifier', async () => {
+    const refund = broadcast(103, NOW - 4_000, [legacyRefundOf(PORTAL, NULLIFIER_A)]);
+    const node = fakeNode({ logs: [refund.log], txs: { [refund.hash]: refund.tx } });
+    const store = memoryStore();
+
+    const first = await run({ node, store, balances: {} });
+
+    expect(first.value.get('v1')).toEqual({ ...IDLE, refundPending: 1, refundPendingOldestAgeSeconds: 4_000 });
+    expect(store.state.rows).toEqual([
+      expect.objectContaining({
+        kind: 'refund',
+        recipient: PORTAL,
+        nullifiers: [NULLIFIER_A],
+        calldata: legacyRefundCalldata(NULLIFIER_A),
+      }),
+    ]);
+
+    await run({ node, store, balances: { [NULLIFIER_A]: true } });
+
+    expect(store.state.rows).toEqual([]);
+  });
+
+  it('does not simulate again a single-deposit refund of an older portal that reverts with a bad proof', async () => {
+    const error = 'OxidePortal__InvalidFrozenDepositRefundProof';
+    const store = memoryStore({
+      rows: [{ ...refundRow([NULLIFIER_A]), calldata: legacyRefundCalldata(NULLIFIER_A) }],
+    });
+    const node = fakeNode({ logs: [], txs: {} });
+    const simulations = {
+      [NULLIFIER_A]: new RawContractError({
+        data: encodeErrorResult({ abi: LegacyFrozenDepositRefundAbi, errorName: error }),
+      }),
+    };
+
+    const first = await run({ node, store, balances: {}, simulations });
+    const second = await run({ node, store, balances: {}, simulations });
+
+    expect(first.client.calls).toHaveLength(1);
+    expect(second.client.calls).toEqual([]);
+    expect(store.state.rows.map(r => r.simulation)).toEqual([error]);
   });
 
   it('drops a refund whose simulation reverts because a nullifier is already spent', async () => {
@@ -616,8 +660,8 @@ describe('updateTrackedOperations', () => {
           'fea-mig': {
             project: 'migration',
             bridges: { destination: 'brg-v1' },
-            contracts: { migrationExecutorSubsidy: subsidy },
-            variables: { sourcePortal: OLD_PORTAL },
+            contracts: { migrationExecutor: MIGRATION_EXECUTOR, migrationExecutorSubsidy: subsidy },
+            variables: { sourcePortal: OLD_PORTAL, payoutToken: TOKEN },
           },
         },
       }),
@@ -629,8 +673,8 @@ describe('updateTrackedOperations', () => {
     expect(stats.get('v1')).toEqual({ ...IDLE, factories: 0, refundPending: 1, refundPendingOldestAgeSeconds: 4_000 });
   });
 
-  it('simulates a refund below the threshold once when it first sees it, and does not count it', async () => {
-    const store = memoryStore({ rows: [{ ...refundRow([NULLIFIER_A]), broadcastAt: NOW - 3_000 }] });
+  it('counts a fresh refund as pending, and simulates it again only after the resimulate interval', async () => {
+    const store = memoryStore({ rows: [{ ...refundRow([NULLIFIER_A]), broadcastAt: NOW - 60 }] });
     const node = fakeNode({ logs: [], txs: {} });
 
     const first = await run({ node, store, balances: {} });
@@ -638,7 +682,7 @@ describe('updateTrackedOperations', () => {
 
     expect(first.client.calls).toHaveLength(1);
     expect(second.client.calls).toEqual([]);
-    expect(second.value.get('v1')).toEqual(IDLE);
+    expect(second.value.get('v1')).toEqual({ ...IDLE, refundPending: 1, refundPendingOldestAgeSeconds: 60 });
     expect(store.state.rows.map(r => r.simulation)).toEqual(['runs']);
   });
 
@@ -734,7 +778,7 @@ describe('updateTrackedOperations', () => {
     expect(kept).not.toEqual(expect.arrayContaining([NULLIFIER_REVERTS]));
   });
 
-  it('simulates new refunds below the threshold and keeps the one that runs over junk when it caps the rows', async () => {
+  it('simulates new refunds, counts the one that runs, and keeps it over junk when it caps the rows', async () => {
     const junk = Array.from({ length: 100 }, (_, index) => ({
       ...refundRow([nonceOf(index + 1)]),
       calldata: refundCalldata([NULLIFIER_REVERTS]),
@@ -754,7 +798,7 @@ describe('updateTrackedOperations', () => {
 
     const kept = store.state.rows.map(r => r.nullifiers![0]);
     expect(client.calls).toHaveLength(101);
-    expect(stats.get('v1')).toEqual(IDLE);
+    expect(stats.get('v1')).toEqual({ ...IDLE, refundPending: 1, refundPendingOldestAgeSeconds: 600 });
     expect(kept).toHaveLength(100);
     expect(kept).toContain(NULLIFIER_A);
     expect(kept).not.toContain(nonceOf(1));
@@ -875,6 +919,33 @@ function refundOf(portal: Address, nullifiers: Hex[], amount = 1n): BroadcastL1O
     target: EthAddress.fromString(portal),
     payoutToken: EthAddress.fromString(TOKEN),
     calldata: Buffer.from(refundCalldata(nullifiers, amount).slice(2), 'hex'),
+    condition: L1OperationCondition.immediate(),
+  };
+}
+
+function legacyRefundCalldata(siloedNullifier: Hex): Hex {
+  return encodeFunctionData({
+    abi: LegacyFrozenDepositRefundAbi,
+    functionName: 'refundFrozenDeposit',
+    args: [
+      {
+        executor: FACTORY,
+        userPayload: '0x',
+        relayerPayload: '0x',
+        amount: 1n,
+        siloedNullifier,
+        proof: '0x',
+        teeSignature: '0x',
+      },
+    ],
+  });
+}
+
+function legacyRefundOf(portal: Address, siloedNullifier: Hex): BroadcastL1Operation {
+  return {
+    target: EthAddress.fromString(portal),
+    payoutToken: EthAddress.fromString(TOKEN),
+    calldata: Buffer.from(legacyRefundCalldata(siloedNullifier).slice(2), 'hex'),
     condition: L1OperationCondition.immediate(),
   };
 }

@@ -31,7 +31,7 @@ locals {
     claimable          = "SELECT MAX(\"oxide.l1_observer.withdrawal.claimable_unclaimed\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     unswept            = "SELECT MAX(\"oxide.l1_observer.sipa_sweep.unswept\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     unexecuted_escrows = "SELECT MAX(\"oxide.l1_observer.swap_escrow.unexecuted\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
-    refund_pending     = "SELECT MAX(\"oxide.l1_observer.migration.refund_pending\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
+    refund_pending_age = "SELECT MAX(\"oxide.l1_observer.migration.refund_pending_oldest_age\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     fee_headroom       = "SELECT MIN(\"oxide.l1_observer.claim_fpc.fee_headroom\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     unmatched          = "SELECT MAX(\"oxide.l1_observer.withdrawal.unmatched\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
   }
@@ -41,6 +41,7 @@ locals {
       deposit_subsidy    = "SELECT MIN(\"oxide.l1_observer.label.deposit_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_balance}) ${where}"
       withdrawal_subsidy = "SELECT MIN(\"oxide.l1_observer.label.withdrawal_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_balance}) ${where}"
       fpc_funder_bounty  = "SELECT MIN(\"oxide.l1_observer.fpc_funder.bounty\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${where}"
+      migration_subsidy  = "SELECT MIN(\"oxide.l1_observer.migration.subsidy_balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_balance}) ${where}"
     }
   }
 }
@@ -254,7 +255,7 @@ resource "aws_cloudwatch_metric_alarm" "l2_proven_tip_stale" {
 
 resource "aws_cloudwatch_metric_alarm" "check_failed" {
   alarm_name        = "oxide-l1-observer-check-failed-${var.deployment_env_name}"
-  alarm_description = "At least ${var.check_failure_count} observer checks failed within ${var.check_failure_minutes} minutes. A check fails when it does not finish or fails for a label, and one run counts once per failed check. The labels that worked still published. The check_name dimension names the failed check, and the observer log names the check, the label, and the error. First read the observer log. For nodes, l2_tips, or l2_fees, check the Aztec node of the label. For withdrawals, sipa_sweeps, or tracked_operations, check the Aztec node of the label and the L1 RPC. For relayer_break_even, which reads only L1, check the L1 RPC and the ETH/USD price feed of the subsidies of the label, because an answer older than 1 hour fails the label."
+  alarm_description = "At least ${var.check_failure_count} observer checks failed within ${var.check_failure_minutes} minutes. A check fails when it does not finish or fails for a label, and one run counts once per failed check. The labels that worked still published. The check_name dimension names the failed check, and the observer log names the check, the label, and the error. First read the observer log. For nodes, l2_tips, or l2_fees, check the Aztec node of the label. For withdrawals, sipa_sweeps, or tracked_operations, check the Aztec node of the label and the L1 RPC. For relayer_break_even, which reads only L1, check the L1 RPC and the ETH/USD price feed of the subsidies of the label, because an answer older than 1 hour fails the label. For migrations, which reads only L1, check the L1 RPC and the migration executors and subsidies of the label in the manifest."
 
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = var.check_failure_count
@@ -343,16 +344,39 @@ resource "aws_cloudwatch_metric_alarm" "swap_escrows_unexecuted" {
 
 resource "aws_cloudwatch_metric_alarm" "migration_refund_pending" {
   alarm_name        = "oxide-l1-observer-migration-refund-pending-${var.deployment_env_name}"
-  alarm_description = "A refund is broadcast for longer than OXIDE_L1_OBSERVER_MIGRATION_PENDING_AFTER_SECONDS (1 hour by default), and its simulation runs or reverts on an unregistered TEE or a cap, but no relayer runs it. First check if the fisherman defers refund operations for gas_price_above_max, because then the fee cap of the relayer stops them. Then compare the refund tip with oxide.l1_observer.relayer.min_tip of the label and the refund kind. A lower tip is unprofitable, because the refund tip and the withdrawal subsidy do not cover the refund gas: fix it with setFlowPricing or a higher refund tip in the wallet. Rebroadcasting the same call does not help."
+  alarm_description = "A refund is broadcast for longer than 1 hour, and its simulation runs or reverts on an unregistered TEE or a cap, but no relayer runs it. First check if the fisherman defers refund operations for gas_price_above_max, because then the fee cap of the relayer stops them. Then compare the refund tip with oxide.l1_observer.relayer.min_tip of the label and the refund kind. A lower tip is unprofitable, because the refund tip and the withdrawal subsidy do not cover the refund gas: fix it with setFlowPricing or a higher refund tip in the wallet. Rebroadcasting the same call does not help."
 
   comparison_operator = "GreaterThanThreshold"
-  threshold           = 0
+  threshold           = 3600
   evaluation_periods  = 1
   treat_missing_data  = "ignore"
 
   metric_query {
-    id          = "pending"
-    expression  = local.observer_alarm_mi.refund_pending
+    id          = "oldest_age"
+    expression  = local.observer_alarm_mi.refund_pending_age
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "migration_subsidy_low" {
+  for_each = local.observer_token_alarm_mi
+
+  alarm_name        = "oxide-l1-observer-migration-subsidy-low-${var.deployment_env_name}${local.observer_token_suffix[each.key]}"
+  alarm_description = "The migration subsidies of a label hold less than ${var.migration_subsidy_low_tokens} tokens. Relayers lose the migration subsidy when it runs out, and a migration then needs a tip that pays the relayer. Find the label in oxide.l1_observer.migration.subsidy_balance and fund the MigrationSubsidy of its migration feature. Ignore this alarm after the migration ends and the owner defunds the subsidy."
+
+  comparison_operator = "LessThanThreshold"
+  threshold           = var.migration_subsidy_low_tokens
+  evaluation_periods  = 1
+  treat_missing_data  = "ignore"
+
+  metric_query {
+    id          = "balance"
+    expression  = each.value.migration_subsidy
     period      = 300
     return_data = true
   }

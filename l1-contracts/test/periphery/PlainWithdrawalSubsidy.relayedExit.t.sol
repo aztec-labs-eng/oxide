@@ -30,8 +30,8 @@ contract PlainWithdrawalSubsidyRelayedExitTest is RelayedExit {
     _assertStillShortOfItsGas("frozen notes refund, most notes", chainGas, priced);
   }
 
-  function test_GivenAFrozenDepositRefund_ThenTheSubsidyPaysItsGas() external givenTeeIsRegistered("tee") {
-    (uint256 chainGas, uint256 priced) = _relayFrozenDepositRefund();
+  function test_GivenAFrozenDepositsRefund_ThenTheSubsidyPaysItsGas() external givenTeeIsRegistered("tee") {
+    (uint256 chainGas, uint256 priced) = _relayFrozenDepositsRefund();
     _assertStillShortOfItsGas("frozen deposit refund", chainGas, priced);
   }
 

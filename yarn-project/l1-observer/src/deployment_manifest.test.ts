@@ -34,6 +34,8 @@ const REGISTRY_B = '0x0000000000000000000000000000000000000003' as Address;
 const SIPA_FACTORY_B = '0x0000000000000000000000000000000000000014' as Address;
 const ACCOUNT_FACTORY_B = '0x0000000000000000000000000000000000000015' as Address;
 const OTHER = '0x0000000000000000000000000000000000000021' as Address;
+const EXECUTOR = '0x0000000000000000000000000000000000000022' as Address;
+const PAYOUT_TOKEN = '0x0000000000000000000000000000000000000023' as Address;
 describe('readManifest', () => {
   it('parses a schema 5 document with a fetch it is given', async () => {
     const fetchFn = fakeFetch({ ok: true, body: manifestDocument([entry({ portal: PORTAL_A })]) });
@@ -188,8 +190,8 @@ describe('parseManifest', () => {
           'fea-mig': {
             project: 'migration',
             bridges: { destination: 'brg-a' },
-            contracts: { migrationExecutorSubsidy: OTHER },
-            variables: { sourcePortal: REGISTRY_B },
+            contracts: { migrationExecutor: EXECUTOR, migrationExecutorSubsidy: OTHER },
+            variables: { sourcePortal: REGISTRY_B, payoutToken: PAYOUT_TOKEN },
           },
         },
       });
@@ -263,14 +265,14 @@ describe('parseManifest', () => {
     const migration = (destination: string, subsidy: Address, sourcePortal: Address) => ({
       project: 'migration',
       bridges: { destination },
-      contracts: { migrationExecutorSubsidy: subsidy },
-      variables: { sourcePortal },
+      contracts: { migrationExecutor: EXECUTOR, migrationExecutorSubsidy: subsidy },
+      variables: { sourcePortal, payoutToken: PAYOUT_TOKEN },
     });
     const value = releasesDocument([
       {
         ...deployment,
         bridges: [
-          { ...bridgeA, bridgeId: 'brg-a' },
+          { ...bridgeA, bridgeId: 'brg-a', deployedAtBlock: '42' },
           { ...bridgeB, bridgeId: 'brg-b' },
         ],
         features: {
@@ -282,8 +284,29 @@ describe('parseManifest', () => {
 
     const [a, b] = parseManifest(MANIFEST_URL, value).deployments;
 
-    expect(a.migrationSources).toEqual([{ subsidy: OTHER, portal: REGISTRY_B }]);
+    expect(a.migrationSources).toEqual([
+      { subsidy: OTHER, portal: REGISTRY_B, executor: EXECUTOR, payoutToken: PAYOUT_TOKEN, fromBlock: '42' },
+    ]);
     expect(b.migrationSources).toBeUndefined();
+  });
+
+  it('rejects a migration feature without a migration executor', () => {
+    const value = manifestDocument([
+      entry({
+        portal: PORTAL_A,
+        bridgeId: 'brg-a',
+        features: {
+          'fea-mig': {
+            project: 'migration',
+            bridges: { destination: 'brg-a' },
+            contracts: { migrationExecutorSubsidy: OTHER },
+            variables: { sourcePortal: REGISTRY_B, payoutToken: PAYOUT_TOKEN },
+          },
+        },
+      }),
+    ]);
+
+    expect(() => parseManifest(MANIFEST_URL, value)).toThrow('features.fea-mig.contracts.migrationExecutor is missing');
   });
 
   it('takes the label of a bridge from its deployment', () => {

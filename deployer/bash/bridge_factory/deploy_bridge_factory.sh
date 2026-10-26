@@ -105,9 +105,9 @@ fi
 # build_refund_verifiers wrote these keys above and matched their verifiers to the checked-in ones.
 vk_sha256() { sha256sum "dist/refund_verifiers/keys/$1/vk" | cut -d' ' -f1; }
 frozen_notes_vk=$(vk_sha256 frozen_notes_refund)
-frozen_deposit_vk=$(vk_sha256 frozen_deposit_refund)
+frozen_deposits_vk=$(vk_sha256 frozen_deposits_refund)
 unprocessed_deposit_vk=$(vk_sha256 unprocessed_deposit_refund)
-[[ $frozen_notes_vk =~ ^[0-9a-f]{64}$ && $frozen_deposit_vk =~ ^[0-9a-f]{64}$ &&
+[[ $frozen_notes_vk =~ ^[0-9a-f]{64}$ && $frozen_deposits_vk =~ ^[0-9a-f]{64}$ &&
    $unprocessed_deposit_vk =~ ^[0-9a-f]{64}$ ]] || {
   echo 'Refund verifier keys are missing or unreadable' >&2
   exit 1
@@ -136,7 +136,7 @@ jq -e --slurpfile output "$output_dir/etherplan-output.json" --argjson chainId "
    certManager: tee("external:teeCertManager"; "contract:certManager"),
    nitroValidator: tee("external:teeNitroValidator"; "contract:nitroValidator"),
    frozenNotesRefundVerifier: $addresses["contract:frozenNotesVerifier"],
-   frozenDepositRefundVerifier: $addresses["contract:frozenDepositVerifier"],
+   frozenDepositsRefundVerifier: $addresses["contract:frozenDepositsVerifier"],
    unprocessedDepositRefundVerifier: $addresses["contract:unprocessedDepositVerifier"],
    teeRegistryDeployment: proof("contract:teeRegistry"),
    portalFactoryDeployment: proof("contract:portalFactory")}
@@ -148,14 +148,14 @@ jq -e --slurpfile output "$output_dir/etherplan-output.json" --argjson chainId "
 jq -e --arg bridgeFactoryId "$BRIDGE_FACTORY_ID" --arg environment "$TARGET_ENVIRONMENT" \
     --arg workspace "$WORKSPACE" --arg sourceCommit "$source_commit" \
     --arg rollupVersion "$BRIDGE_FACTORY_ROLLUP_VERSION" --arg genesisHash "$EXPECTED_L1_GENESIS_HASH" \
-    --arg frozenNotesVk "$frozen_notes_vk" --arg frozenDepositVk "$frozen_deposit_vk" \
+    --arg frozenNotesVk "$frozen_notes_vk" --arg frozenDepositsVk "$frozen_deposits_vk" \
     --arg unprocessedDepositVk "$unprocessed_deposit_vk" \
     --slurpfile contracts "$output_dir/contracts.json" --slurpfile seed "$output_dir/seed-ref.json" '
   select(.bridgeFactoryId == $bridgeFactoryId and .rollupVersion == $rollupVersion) |
   {stage: "verified", environment: $environment, bridgeFactoryId: $bridgeFactoryId, workspace: $workspace,
    sourceCommit: $sourceCommit, seed: $seed[0], l1GenesisHash: $genesisHash, rollupVersion: $rollupVersion,
    rollup, hostRelease, pcr0, pcr0Hash, owner,
-   frozenNotesRefundVkSha256: $frozenNotesVk, frozenDepositRefundVkSha256: $frozenDepositVk,
+   frozenNotesRefundVkSha256: $frozenNotesVk, frozenDepositsRefundVkSha256: $frozenDepositsVk,
    unprocessedDepositRefundVkSha256: $unprocessedDepositVk} + $contracts[0]
 ' "$inputs" > "$output_dir/bridge-factory.json"
 

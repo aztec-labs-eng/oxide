@@ -9,7 +9,7 @@ import { encodeAcrossBridgeEscrowDeploy } from './across_bridge_on_withdraw.js';
 import { OxidePortalAbi } from './artifacts.js';
 import { CctpBridgeRoute, encodeCctpBridgeEscrowDeploy } from './cctp_bridge_on_withdraw.js';
 import { encodeDepositIntentData } from './intent.js';
-import { classifyL1Operation } from './l1_operation_kind.js';
+import { LegacyFrozenDepositRefundAbi, classifyL1Operation } from './l1_operation_kind.js';
 import { SipaIntent } from './sipa_factory.js';
 import { buildSipaDeployAndSweepOperation, buildSipaSweepOperation } from './sipa_sweep_operation.js';
 import { SwapRoute, encodeLegacySwapEscrowDeploy, encodeSwapEscrowDeploy } from './swap_on_withdraw.js';
@@ -67,7 +67,7 @@ const ACROSS = encodeAcrossBridgeEscrowDeploy({
 describe('classifyL1Operation', () => {
   test.each([
     ['refundFrozenNotes', { ...EXECUTOR_CALL, nullifiers: [BYTES32], proof: '0x', teeSignature: '0x' }],
-    ['refundFrozenDeposit', { ...EXECUTOR_CALL, siloedNullifier: BYTES32, proof: '0x', teeSignature: '0x' }],
+    ['refundFrozenDeposits', { ...EXECUTOR_CALL, nullifiers: [BYTES32], proof: '0x', teeSignature: '0x' }],
     [
       'refundUnprocessedDeposit',
       {
@@ -81,6 +81,17 @@ describe('classifyL1Operation', () => {
     ],
   ] as const)('classifies %s as a refund', (functionName, args) => {
     const calldata = encodeFunctionData({ abi: OxidePortalAbi, functionName, args: [args] } as never);
+    expect(classifyL1Operation(operation(calldata))).toBe('refund');
+  });
+
+  // A frozen portal from before batched refunds takes one nullifier, so its refund has another selector.
+  test('classifies a single-deposit refundFrozenDeposit of an older portal as a refund', () => {
+    const calldata = encodeFunctionData({
+      abi: LegacyFrozenDepositRefundAbi,
+      functionName: 'refundFrozenDeposit',
+      args: [{ ...EXECUTOR_CALL, siloedNullifier: BYTES32, proof: '0x', teeSignature: '0x' }],
+    });
+    expect(calldata.slice(0, 10)).toBe('0x998b1475');
     expect(classifyL1Operation(operation(calldata))).toBe('refund');
   });
 

@@ -121,10 +121,10 @@ function fixture(t: { after(fn: () => void): void }) {
     fpcFunder: `0x${'f'.repeat(40)}`,
     // The refund verifiers and keys of the bridge factory fixture.
     frozenNotesRefundVerifier: `0x${'e'.repeat(40)}`,
-    frozenDepositRefundVerifier: `0x${'f'.repeat(40)}`,
+    frozenDepositsRefundVerifier: `0x${'f'.repeat(40)}`,
     unprocessedDepositRefundVerifier: `0x${'A'.repeat(40)}`,
     frozenNotesRefundVkSha256: '1'.repeat(64),
-    frozenDepositRefundVkSha256: '2'.repeat(64),
+    frozenDepositsRefundVkSha256: '2'.repeat(64),
     unprocessedDepositRefundVkSha256: '3'.repeat(64),
     l2Deployment: {
       action: 'published',

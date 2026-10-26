@@ -26,6 +26,7 @@ module "l1_observer" {
   alarm_sns_topic_arn           = aws_sns_topic.alerts.arn
   deposit_subsidy_low_tokens    = 25
   withdrawal_subsidy_low_tokens = 5
+  migration_subsidy_low_tokens  = 25
   fpc_funder_bounty_tokens      = 1
   fpc_funder_bounty_minutes     = 60
   token_symbols                 = try(local.env.l1ObserverTokenSymbols, [])

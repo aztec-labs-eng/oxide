@@ -200,6 +200,7 @@ export const L1_OBSERVER_CHECK_NAME = defineAttribute({
     'tracked_operations',
     'l2_fees',
     'relayer_break_even',
+    'migrations',
   ] as const,
   privacy: 'A fixed enum of check names; it contains no user data.',
 });
@@ -211,13 +212,21 @@ export const L1_OBSERVER_OPERATION_KIND = defineAttribute({
   allowedValues: [
     'withdrawal',
     'frozen_notes_refund',
-    'frozen_deposit_refund',
+    'frozen_deposits_refund',
     'unprocessed_deposit_refund',
     'deposit',
     'registration',
     'user_op',
   ] as const,
   privacy: 'A fixed enum of operation kinds; it contains no user data.',
+});
+
+export const L1_OBSERVER_MIGRATION_FLOW = defineAttribute({
+  name: 'oxide.l1_observer.migration_flow',
+  description: 'The exit flow of the old portal that a migration through MigrationExecutor came from.',
+  valueType: 'string',
+  allowedValues: ['withdrawal', 'frozen_notes_refund', 'frozen_deposits_refund', 'unprocessed_deposit_refund'] as const,
+  privacy: 'A fixed enum of exit flows; it contains no user data.',
 });
 
 export const ATTRIBUTE_DEFINITIONS = [
@@ -241,4 +250,5 @@ export const ATTRIBUTE_DEFINITIONS = [
   L1_OBSERVER_PORTAL,
   L1_OBSERVER_CHECK_NAME,
   L1_OBSERVER_OPERATION_KIND,
+  L1_OBSERVER_MIGRATION_FLOW,
 ] as const;

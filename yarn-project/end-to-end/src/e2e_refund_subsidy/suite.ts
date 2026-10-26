@@ -5,7 +5,7 @@ import type { TxReceipt } from '@aztec-labs/stdlib/tx';
 import { PlainWithdrawalSubsidyAbi, TestERC20Abi } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import {
-  buildRefundFrozenDepositCalldata,
+  buildRefundFrozenDepositsCalldata,
   buildRefundFrozenNotesCalldata,
   buildRefundUnprocessedDepositCalldata,
 } from '@oxide/oxide-client/atlatl/index.js';
@@ -69,7 +69,7 @@ export type RefundShape =
 const FLOW: Record<RefundShape, ExitFlow> = {
   'frozen notes, one note': EXIT_FLOW.frozenNotesRefund,
   'frozen notes, most notes': EXIT_FLOW.frozenNotesRefund,
-  'frozen deposit': EXIT_FLOW.frozenDepositRefund,
+  'frozen deposit': EXIT_FLOW.frozenDepositsRefund,
   'unprocessed deposit': EXIT_FLOW.unprocessedDepositRefund,
 };
 
@@ -84,10 +84,10 @@ const NOTES_PER_REFUND: Partial<Record<RefundShape, number>> = {
  * these suites runs an earlier EVM version that prices the refund verifier lower, so the tip covers more gas here.
  */
 const REFUND_GAS: Record<RefundShape, bigint> = {
-  'frozen notes, one note': 2_414_180n,
-  'frozen notes, most notes': 2_626_503n,
-  'frozen deposit': 2_305_016n,
-  'unprocessed deposit': 2_330_786n,
+  'frozen notes, one note': 1_050_175n,
+  'frozen notes, most notes': 1_498_455n,
+  'frozen deposit': 1_043_745n,
+  'unprocessed deposit': 1_038_910n,
 };
 
 /**
@@ -305,13 +305,17 @@ export function describeRefundSubsidy(
       const { deposit } = item;
       if (shape === 'frozen deposit') {
         const refundRecipient = await rollupSetup.refundRecipient(frozenDepositRecipient);
-        return await buildRefundFrozenDepositCalldata(l1Context, {
+        return await buildRefundFrozenDepositsCalldata(l1Context, {
           executorCall,
-          amount: deposit.amount,
-          sharedSecretSalt: deposit.sharedSecretSalt,
           ...refundRecipient,
-          messageKey: deposit.messageKey,
-          messageLeafIndex: deposit.messageLeafIndex,
+          deposits: [
+            {
+              amount: deposit.amount,
+              sharedSecretSalt: deposit.sharedSecretSalt,
+              messageKey: deposit.messageKey,
+              messageLeafIndex: deposit.messageLeafIndex,
+            },
+          ],
           migrationSignature: await signMigrationOf(refundRecipient.l2Recipient, executorCall),
         });
       }
@@ -380,9 +384,9 @@ export function describeRefundSubsidy(
       };
     };
 
-    // The withdrawal subsidy prices a refund at one fixed gas figure, which overpays every refund on the e2e chain, so
-    // each case where the subsidy carries the payout is red until the subsidy meters the refund. `it.failing` passes
-    // while a case fails.
+    // The withdrawal subsidy prices a refund at one fixed gas figure, which is below the gas of every refund, so the
+    // subsidy underpays the refund and each case where it carries the payout is red until the subsidy meters the
+    // refund. `it.failing` passes while a case fails.
     if (withSubsidyCases) {
       // The refund tip is below the relayer's floor, and the subsidy lifts the payout over it. The relayer executes the
       // refund only if it counts the subsidy in the payout it quotes.
