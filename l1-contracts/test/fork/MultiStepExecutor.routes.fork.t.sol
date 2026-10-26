@@ -10,11 +10,13 @@ import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {DAI, USDC, USDT, THREE_POOL, POOL3_DAI_IDX, POOL3_USDT_IDX} from "@periphery/ThreePoolLib.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {ITokenMessengerV2} from "@periphery/interfaces/ITokenMessengerV2.sol";
 import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {IDaiUsds} from "@periphery/interfaces/IDaiUsds.sol";
 import {ILifiInputSettlerEscrow, StandardOrder} from "@periphery/interfaces/ILifiInputSettlerEscrow.sol";
 import {IMakerPsm} from "@periphery/interfaces/IMakerPsm.sol";
 import {MultiStepExecutor} from "@periphery/MultiStepExecutor.sol";
+import {CctpAdapter} from "@periphery/adapters/CctpAdapter.sol";
 import {CurveAdapter} from "@periphery/adapters/CurveAdapter.sol";
 import {ERC4626Adapter} from "@periphery/adapters/ERC4626Adapter.sol";
 import {LifiIntentAdapter} from "@periphery/adapters/LifiIntentAdapter.sol";
@@ -36,6 +38,11 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
   address internal constant USDS = 0xdC035D45d973E3EC169d2276DDab16f1e407384F;
   address internal constant SUSDS = 0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD;
   uint24 internal constant POOL_FEE_500 = 500;
+  ITokenMessengerV2 internal constant CCTP_TOKEN_MESSENGER =
+    ITokenMessengerV2(0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d);
+  uint32 internal constant CCTP_BASE_DOMAIN = 6;
+  uint32 internal constant CCTP_FAST_FINALITY = 1000;
+  uint256 internal constant CCTP_MAX_FEE = 1e6;
 
   uint256 internal constant AMOUNT = 2500e18;
   uint256 internal constant TIP = 5e18;
@@ -85,12 +92,14 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
   uint256 internal constant SAVINGS_EXIT_TO_DAI_GAS_CEILING = 943_000;
   uint256 internal constant SAVINGS_EXIT_TO_USDC_GAS_CEILING = 766_000;
   uint256 internal constant LIFI_GAS_CEILING = 496_000;
+  uint256 internal constant CCTP_GAS_CEILING = 609_000;
 
   OxidePortal internal daiPortal;
   OxidePortal internal wethPortal;
   OxidePortal internal sUsdsPortal;
   MultiStepExecutor internal executor;
   MultiStepExecutor internal sUsdsExecutor;
+  CctpAdapter internal cctpAdapter;
   CurveAdapter internal curveAdapter;
   ERC4626Adapter internal erc4626Adapter;
   LifiIntentAdapter internal lifiAdapter;
@@ -115,6 +124,7 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
     sUsdsPortal = _buildPortal(SUSDS);
     executor = new MultiStepExecutor(address(daiPortal), 0, address(0));
     sUsdsExecutor = new MultiStepExecutor(address(sUsdsPortal), 0, address(0));
+    cctpAdapter = new CctpAdapter(CCTP_TOKEN_MESSENGER, USDC);
     curveAdapter = new CurveAdapter();
     erc4626Adapter = new ERC4626Adapter();
     lifiAdapter = new LifiIntentAdapter(ILifiInputSettlerEscrow(LIFI_INPUT_SETTLER), LIFI_SAME_CHAIN_ORACLE);
@@ -327,6 +337,34 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
     _assertTipPaidAndNothingSticks();
   }
 
+  function test_GivenTheCctpRoute_WhenRelayed_ThenTheUsdcIsBurnedForTheRecipientOnBase() external {
+    bytes32 mintRecipient = bytes32(uint256(uint160(recipient)));
+    MultiStepExecutor.UserPayload memory userPayload = _routePayload(
+      address(psmAdapter),
+      _noTransfers(),
+      _steps(
+        _psmBuyGemStep(IMakerPsm(LITE_PSM_USDC), MAX, USDC_MIN_OUT, address(cctpAdapter)),
+        _cctpDepositStep(MAX, CCTP_BASE_DOMAIN, mintRecipient, CCTP_MAX_FEE, CCTP_FAST_FINALITY)
+      )
+    );
+    _logPayloadBytes("cctp", userPayload);
+    uint256 supplyBefore = USDC.totalSupply();
+    vm.expectCall(
+      address(CCTP_TOKEN_MESSENGER),
+      abi.encodeCall(
+        ITokenMessengerV2.depositForBurn,
+        (USDC_MIN_OUT, CCTP_BASE_DOMAIN, mintRecipient, address(USDC), bytes32(0), CCTP_MAX_FEE, CCTP_FAST_FINALITY)
+      )
+    );
+
+    uint256 gasUsed = _relay(userPayload);
+    console2.log("fork: CCTP route, portal withdraw gas:", gasUsed);
+
+    assertEq(USDC.totalSupply(), supplyBefore - USDC_MIN_OUT);
+    assertLe(gasUsed, CCTP_GAS_CEILING);
+    _assertTipPaidAndNothingSticks();
+  }
+
   function test_GivenTheUsdcRoute_WhenTheMinOutIsTooHigh_ThenTheWithdrawalStaysPending() external {
     _assertRelayReverts(
       _usdcPayload(USDC_MIN_OUT + 1),
@@ -478,6 +516,21 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
       MultiStepExecutor.Step({target: address(lifiAdapter), data: abi.encodeCall(LifiIntentAdapter.lifiOpen, (_open))});
   }
 
+  function _cctpDepositStep(
+    uint256 _amount,
+    uint32 _destinationDomain,
+    bytes32 _mintRecipient,
+    uint256 _maxFee,
+    uint32 _minFinalityThreshold
+  ) internal view returns (MultiStepExecutor.Step memory) {
+    return MultiStepExecutor.Step({
+      target: address(cctpAdapter),
+      data: abi.encodeCall(
+        CctpAdapter.cctpDeposit, (_amount, _destinationDomain, _mintRecipient, _maxFee, _minFinalityThreshold)
+      )
+    });
+  }
+
   function _portalDepositStep(IOxidePortal _portal, uint256 _amount, bytes32 _recipientCommitment)
     internal
     view
@@ -514,9 +567,10 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
     assertEq(USDC.balanceOf(UNIVERSAL_ROUTER), 0);
     assertEq(IERC20(WETH).balanceOf(UNIVERSAL_ROUTER), 0);
     assertEq(UNIVERSAL_ROUTER.balance, 0);
-    address[10] memory holders = [
+    address[11] memory holders = [
       address(executor),
       address(sUsdsExecutor),
+      address(cctpAdapter),
       address(curveAdapter),
       address(psmAdapter),
       address(uniswapV3Adapter),
