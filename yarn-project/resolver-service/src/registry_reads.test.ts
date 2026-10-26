@@ -1,4 +1,4 @@
-import { ForwardingTableAbi } from '@oxide/l1-contracts';
+import { ForwardingTableAbi, MAINNET_CHAIN_ID, MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from '@oxide/l1-contracts';
 
 import { describe, expect, it } from '@jest/globals';
 import { type Address, ContractFunctionRevertedError, type PublicClient } from 'viem';
@@ -13,7 +13,10 @@ const USDC_PORTAL = '0x00000000000000000000000000000000000000a2' as Address;
 const ROLLUP = '0x00000000000000000000000000000000000000b1';
 
 /** A table of rollup version 5 that routes each token of `rows` to its portal, on the canonical rollup. */
-function client(rows: Record<Address, Address>, chain: { frozen?: Address[]; canonicalRollup?: string } = {}) {
+function client(
+  rows: Record<Address, Address>,
+  chain: { frozen?: Address[]; canonicalRollup?: string; chainId?: bigint } = {},
+) {
   const readContract = ({
     address,
     functionName,
@@ -27,7 +30,7 @@ function client(rows: Record<Address, Address>, chain: { frozen?: Address[]; can
       case 'ROLLUP_VERSION':
         return Promise.resolve(5n);
       case 'rowFor': {
-        const portal = rows[args![0]];
+        const portal = rows[args![0].toLowerCase() as Address];
         if (!portal) {
           return Promise.reject(new ContractFunctionRevertedError({ abi: ForwardingTableAbi, functionName }));
         }
@@ -44,7 +47,10 @@ function client(rows: Record<Address, Address>, chain: { frozen?: Address[]; can
     }
     throw new Error(`unexpected read ${functionName}`);
   };
-  return { readContract } as unknown as PublicClient;
+  return {
+    readContract,
+    getChainId: () => Promise.resolve(Number(chain.chainId ?? 31337n)),
+  } as unknown as PublicClient;
 }
 
 describe('undepositableReason', () => {
@@ -74,6 +80,14 @@ describe('undepositableReason', () => {
     await expect(
       undepositableReason(client(rows, { frozen: [DAI_PORTAL] }), TABLE, 5n, [DAI, USDC]),
     ).resolves.toBeUndefined();
+  });
+
+  it('accepts USDC and USDT on mainnet through the DAI row', async () => {
+    const rows = { [MAINNET_DAI.toString() as Address]: DAI_PORTAL };
+    const mainnet = client(rows, { chainId: MAINNET_CHAIN_ID });
+    const tokens = [MAINNET_USDC, MAINNET_USDT].map(token => token.toString() as Address);
+    await expect(undepositableReason(mainnet, TABLE, 5n, tokens)).resolves.toBeUndefined();
+    await expect(undepositableReason(client(rows), TABLE, 5n, tokens)).resolves.toMatch(/lists no deposit/);
   });
 
   it('refuses a table that routes no deposit token', async () => {

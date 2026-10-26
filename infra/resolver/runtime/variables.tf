@@ -43,7 +43,7 @@ variable "sipa_factory_address" { type = string }
 variable "operation_executor_address" { type = string }
 variable "broadcaster_address" { type = string }
 variable "deposit_subsidies" {
-  description = "The deposit subsidy of each deposit token that has one, by token address."
+  description = "The deposit subsidy of each payout token that has one, by token address. A payout token is the token that the SIPA routes, which is the forwarding-table row token."
   type        = map(string)
   default     = {}
 }
