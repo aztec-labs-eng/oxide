@@ -2,7 +2,7 @@ import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
 
 import { describe, expect, it } from '@jest/globals';
-import { keccak256, toHex } from 'viem';
+import { keccak256, toHex, zeroAddress } from 'viem';
 
 import { type CallPayload, buildCallPayload, decodeCallPayload, encodeCallPayload } from './call_payload.js';
 import { buildCallWithdrawal } from './call_withdrawal.js';
@@ -11,6 +11,7 @@ const PAYLOAD: CallPayload = {
   target: '0x83F20F44975D03b1b09e64809B757c47f942BEeA',
   callData: '0x6e553f65',
   maxSpend: 998n,
+  permit2: zeroAddress,
   relayerTip: 2n,
   fallbackRelayerTip: 1n,
   fallbackRecipientCommitment: keccak256(toHex('fallback')),
@@ -22,6 +23,7 @@ const PAYLOAD: CallPayload = {
       token: '0x83F20F44975D03b1b09e64809B757c47f942BEeA',
       account: '0x000000000000000000000000000000000000bEEF',
       minDelta: 900n,
+      query: '0x',
     },
   ],
 };
@@ -29,6 +31,12 @@ const PAYLOAD: CallPayload = {
 describe('call payload', () => {
   it('round-trips through the struct encoding', () => {
     expect(decodeCallPayload(encodeCallPayload(PAYLOAD))).toEqual(PAYLOAD);
+    const withPermit2AndQuery: CallPayload = {
+      ...PAYLOAD,
+      permit2: '0x000000000022D473030F116dDEE9F6B43aC78BA3',
+      outputChecks: [{ ...PAYLOAD.outputChecks[0], query: '0x93c52062' }],
+    };
+    expect(decodeCallPayload(encodeCallPayload(withPermit2AndQuery))).toEqual(withPermit2AndQuery);
   });
 
   it('hashes the encoded payload with the truncated sha256 that the portal checks', () => {
@@ -44,6 +52,12 @@ describe('call payload', () => {
       'commitment',
     );
     expect(() => buildCallPayload({ ...PAYLOAD, outputChecks: [] }, 1000n)).toThrow('output checks');
+    expect(() =>
+      buildCallPayload(
+        { ...PAYLOAD, outputChecks: [{ ...PAYLOAD.outputChecks[0], token: zeroAddress, query: '0x01' }] },
+        1000n,
+      ),
+    ).toThrow('query');
   });
 });
 

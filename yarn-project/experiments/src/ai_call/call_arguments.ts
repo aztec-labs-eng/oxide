@@ -28,6 +28,8 @@ export interface Fill {
   registry: Registry;
   /** The Tier A protocol of the call. A Tier B call has none, so it cannot use protocol data or encodings. */
   protocol?: RegistryProtocol;
+  /** The values of the protocol's `requestData` for this request. */
+  requestData?: Record<string, unknown>;
   /** What each `bytes` value that the wallet built means, for the review. */
   built: Map<string, string>;
 }
@@ -116,7 +118,9 @@ export function coerceArg(param: AbiParameter, value: unknown, fill: Fill): unkn
   const label = param.name || param.type;
   if (typeof value === 'string' && value.startsWith(PLACEHOLDERS.dataPrefix)) {
     const name = value.slice(PLACEHOLDERS.dataPrefix.length);
-    const data = protocolEntry('data', fill.protocol?.data, name, fill);
+    const data = fill.protocol?.requestData?.includes(name)
+      ? protocolEntry('request data', fill.requestData, name, fill)
+      : protocolEntry('data', fill.protocol?.data, name, fill);
     if (typeof data === 'string' && isHex(data)) {
       fill.built.set(data.toLowerCase(), `curated data ${name}`);
     }
@@ -130,18 +134,29 @@ export function coerceArg(param: AbiParameter, value: unknown, fill: Fill): unkn
     const inner = { ...param, type: arrayMatch[1] } as AbiParameter;
     return value.map(element => coerceArg(inner, element, fill));
   }
-  if (/^u?int\d*$/.test(param.type)) {
+  if (param.type === 'tuple' && 'components' in param) {
+    return coerceTuple(param, value, fill);
+  }
+  const intMatch = /^(u?)int(\d*)$/.exec(param.type);
+  if (intMatch) {
     if (value === PLACEHOLDERS.spendable) {
       return fill.spendable;
     }
     if (value === PLACEHOLDERS.deadline) {
       return fill.deadline;
     }
+    const signed = intMatch[1] === '';
     const text = String(value);
-    if (!/^\d+$/.test(text)) {
-      throw new Refusal(`${label} must be a non-negative integer in base units, not "${text}".`);
+    if (!(signed ? /^-?\d+$/ : /^\d+$/).test(text)) {
+      throw new Refusal(`${label} must be ${signed ? 'an' : 'a non-negative'} integer in base units, not "${text}".`);
     }
-    return BigInt(text);
+    const bits = BigInt(intMatch[2] || 256);
+    const parsed = BigInt(text);
+    const [min, max] = signed ? [-(1n << (bits - 1n)), (1n << (bits - 1n)) - 1n] : [0n, (1n << bits) - 1n];
+    if (parsed < min || parsed > max) {
+      throw new Refusal(`${label} (${param.type}) must be between ${min} and ${max}, not ${text}.`);
+    }
+    return parsed;
   }
   if (param.type === 'address') {
     if (value === PLACEHOLDERS.recipient) {
@@ -149,6 +164,9 @@ export function coerceArg(param: AbiParameter, value: unknown, fill: Fill): unkn
     }
     if (value === PLACEHOLDERS.executor) {
       return getAddress(fill.executor);
+    }
+    if (value === PLACEHOLDERS.none) {
+      return zeroAddress;
     }
     if (typeof value === 'string' && value.startsWith(PLACEHOLDERS.tokenPrefix)) {
       return tokenBySymbol(value.slice(PLACEHOLDERS.tokenPrefix.length), fill);
@@ -192,6 +210,30 @@ export function coerceArg(param: AbiParameter, value: unknown, fill: Fill): unkn
   throw new Refusal(`The verifier does not support the type ${param.type} yet.`);
 }
 
+/** Fills a tuple from a JSON object keyed by field name, or from an array in field order. */
+function coerceTuple(param: AbiParameter & { components: readonly AbiParameter[] }, value: unknown, fill: Fill) {
+  const label = param.name || 'tuple';
+  const fields = param.components;
+  const named = fields.every(field => field.name);
+  let values: unknown[];
+  if (Array.isArray(value)) {
+    values = value;
+  } else if (typeof value === 'object' && value !== null && named) {
+    const extra = Object.keys(value).filter(key => !fields.some(field => field.name === key));
+    if (extra.length > 0) {
+      throw new Refusal(`${label} has no field ${extra.join(', ')}.`);
+    }
+    values = fields.map(field => (value as Record<string, unknown>)[field.name!]);
+  } else {
+    throw new Refusal(`${label} must be an object with the fields ${fields.map(f => f.name).join(', ')}.`);
+  }
+  if (values.length !== fields.length || values.some(v => v === undefined)) {
+    throw new Refusal(`${label} needs the fields ${fields.map(f => f.name || f.type).join(', ')}.`);
+  }
+  const coerced = fields.map((field, i) => coerceArg(field, values[i], fill));
+  return named ? Object.fromEntries(fields.map((field, i) => [field.name, coerced[i]])) : coerced;
+}
+
 /** The context the review needs to name an address. */
 export interface DescribeContext {
   recipient: Address;
@@ -224,6 +266,13 @@ function describeAddress(address: Address, ctx: DescribeContext): string {
 
 /** Renders a decoded argument for the review. */
 export function formatValue(param: AbiParameter, value: unknown, ctx: DescribeContext): string {
+  if (param.type === 'tuple' && 'components' in param) {
+    const fields = param.components.map((field, i) => {
+      const fieldValue = Array.isArray(value) ? value[i] : (value as Record<string, unknown>)[field.name!];
+      return `${field.name || i}: ${formatValue(field, fieldValue, ctx)}`;
+    });
+    return `{ ${fields.join(', ')} }`;
+  }
   if (Array.isArray(value)) {
     const inner = { ...param, type: param.type.replace(/\[\d*\]$/, '') } as AbiParameter;
     return `[${value.map(v => formatValue(inner, v, ctx)).join(', ')}]`;

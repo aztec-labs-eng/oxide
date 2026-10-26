@@ -3,8 +3,16 @@ import { type Abi, type AbiParameter, type Address, erc4626Abi, getAddress, isAd
 /** A token on the curated list. Output checks may name only these tokens. */
 export interface CuratedToken {
   symbol: string;
+  /** The ERC-20, the zero address for ETH, or the contract that answers `query`. */
   address: Address;
   decimals: number;
+  /** `count` for an ERC-721: the check asks for the whole simulated count, with no slippage. */
+  kind?: 'count';
+  /**
+   * A view call whose first returned word is the output, for a position that is not a token. Each arg is a literal
+   * value or `$RECIPIENT`. The wallet encodes it, so the model never writes it.
+   */
+  query?: { signature: string; args: unknown[] };
 }
 
 /** A Tier A protocol. The registry, not the model and not the contract, supplies its address and its ABI. */
@@ -22,6 +30,12 @@ export interface RegistryProtocol {
   encodings?: Record<string, readonly AbiParameter[]>;
   /** One-byte command codes for a command list. The model writes `$COMMANDS:<name>,<name>`. */
   commands?: Record<string, number>;
+  /** Names of data that the wallet fills for each request, for example a Merkle proof for the recipient. */
+  requestData?: string[];
+  /** The Permit2 contract that the target pulls the asset through. Without it, the executor approves the target. */
+  permit2?: Address;
+  /** The gas that the call needs at least. The verifier forwards the larger of this and the wallet default. */
+  minGas?: bigint;
 }
 
 /** The curated data the wallet ships. It is a trust root: an error in it is an error in every check. */
@@ -50,6 +64,7 @@ export const MAINNET_REGISTRY: Registry = {
   ],
 };
 
+/** The curated token at `address`. Several query tokens can share one contract, so this returns the first. */
 export function findCuratedToken(registry: Registry, address: string): CuratedToken | undefined {
   if (!isAddress(address, { strict: false })) {
     return undefined;

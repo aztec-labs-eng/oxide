@@ -129,3 +129,58 @@ describe('coerceArg for bytes', () => {
     expect(() => coerceArg(bytes, `${PLACEHOLDERS.commandsPrefix}SWAP`, fill(null))).toThrow('Only a curated protocol');
   });
 });
+
+describe('coerceArg for tuples and integers', () => {
+  const params: AbiParameter = {
+    name: 'params',
+    type: 'tuple',
+    components: [
+      { name: 'tokenIn', type: 'address' },
+      { name: 'fee', type: 'uint24' },
+      { name: 'tickLower', type: 'int24' },
+      { name: 'unused', type: 'address' },
+    ],
+  };
+
+  it('fills a tuple from an object keyed by field name, with the placeholder rules in each field', () => {
+    const value = coerceArg(
+      params,
+      { tokenIn: `${PLACEHOLDERS.tokenPrefix}DAI`, fee: '500', tickLower: '-887270', unused: PLACEHOLDERS.none },
+      fill(),
+    );
+
+    expect(value).toEqual({
+      tokenIn: DAI,
+      fee: 500n,
+      tickLower: -887270n,
+      unused: '0x0000000000000000000000000000000000000000',
+    });
+  });
+
+  it('refuses a literal address in a tuple field, an unknown field, and a missing field', () => {
+    expect(() =>
+      coerceArg(params, { tokenIn: HIDDEN, fee: '500', tickLower: '0', unused: PLACEHOLDERS.none }, fill()),
+    ).toThrow('Only placeholders may fill an address');
+    expect(() =>
+      coerceArg(params, { tokenIn: '$TOKEN:DAI', fee: '500', tickLower: '0', unused: '$NONE', extra: '1' }, fill()),
+    ).toThrow('has no field extra');
+    expect(() => coerceArg(params, { tokenIn: '$TOKEN:DAI', fee: '500' }, fill())).toThrow('needs the fields');
+  });
+
+  it('checks the range of each integer type', () => {
+    expect(coerceArg({ name: 'tick', type: 'int24' }, '-8388608', fill())).toBe(-8388608n);
+    expect(() => coerceArg({ name: 'tick', type: 'int24' }, '-8388609', fill())).toThrow('between');
+    expect(() => coerceArg({ name: 'fee', type: 'uint24' }, '16777216', fill())).toThrow('between');
+    expect(() => coerceArg({ name: 'amount', type: 'uint256' }, '-1', fill())).toThrow('non-negative');
+  });
+
+  it('fills request data that the wallet resolved, and only for the names the protocol declares', () => {
+    const proof = [POOL_ID];
+    const f = { ...fill({ ...ROUTER, requestData: ['proof'] }), requestData: { proof } };
+
+    expect(coerceArg({ name: 'proof', type: 'bytes32[]' }, `${PLACEHOLDERS.dataPrefix}proof`, f)).toEqual(proof);
+    expect(() => coerceArg({ name: 'proof', type: 'bytes32[]' }, `${PLACEHOLDERS.dataPrefix}proof`, fill())).toThrow(
+      'has no data "proof"',
+    );
+  });
+});

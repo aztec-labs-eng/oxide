@@ -16,6 +16,8 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, '..');
 const OUT_DIR = join(ROOT, 'src', 'abis');
 const FOUNDRY_OUT = join(ROOT, '..', '..', 'dist', 'l1_contracts', 'artifacts');
+const L1_MODULES = join(ROOT, '..', '..', 'l1-contracts', 'node_modules');
+const AI_CALL_EXTERNAL = join(ROOT, '..', '..', 'l1-contracts', 'test', 'periphery', 'experiments', 'ai_call', 'external');
 
 // Map `<sym>` to its source artifact JSON. `<sym>` becomes `<sym>Abi` / `<sym>Bytecode` exports
 // in a generated `<sym>.ts` file under `src/abis/`.
@@ -133,6 +135,7 @@ const TARGETS = {
   MockDaiUsds: { root: FOUNDRY_OUT, rel: 'MockDaiUsds.sol/MockDaiUsds.json' },
   MockSUsds: { root: FOUNDRY_OUT, rel: 'MockSUsds.sol/MockSUsds.json' },
   // AI-planned call experiment. The AiCall* contracts are test-only stand-ins for the TypeScript simulation tests and the wallet sandbox.
+  // The Uniswap, Permit2, Merkle distributor and Morpho Blue entries are real releases that the wallet sandbox deploys.
   CallExecutor: { root: FOUNDRY_OUT, rel: 'CallExecutor.sol/CallExecutor.json' },
   AiCallToken: { root: FOUNDRY_OUT, rel: 'AiCallMocks.sol/AiCallToken.json' },
   AiCallVault: { root: FOUNDRY_OUT, rel: 'AiCallMocks.sol/AiCallVault.json' },
@@ -142,6 +145,38 @@ const TARGETS = {
   AiCallMockRouter: { root: FOUNDRY_OUT, rel: 'AiCallMocks.sol/AiCallMockRouter.json' },
   AiCallLendingMarket: { root: FOUNDRY_OUT, rel: 'AiCallMocks.sol/AiCallLendingMarket.json' },
   AiCallCuratorVault: { root: FOUNDRY_OUT, rel: 'AiCallMocks.sol/AiCallCuratorVault.json' },
+  AiCallAavePool: { root: FOUNDRY_OUT, rel: 'AiCallDefiMocks.sol/AiCallAavePool.json' },
+  AiCallAToken: { root: FOUNDRY_OUT, rel: 'AiCallDefiMocks.sol/AiCallAToken.json' },
+  AiCallComet: { root: FOUNDRY_OUT, rel: 'AiCallDefiMocks.sol/AiCallComet.json' },
+  AiCallCurveStablePool: { root: FOUNDRY_OUT, rel: 'AiCallDefiMocks.sol/AiCallCurveStablePool.json' },
+  AiCallSavingsDai: { root: FOUNDRY_OUT, rel: 'AiCallDefiMocks.sol/AiCallSavingsDai.json' },
+  AiCallLitePsm: { root: FOUNDRY_OUT, rel: 'AiCallDefiMocks.sol/AiCallLitePsm.json' },
+  AiCallBalancerVault: { root: FOUNDRY_OUT, rel: 'AiCallDefiMocks.sol/AiCallBalancerVault.json' },
+  AiCallPendleRouter: { root: FOUNDRY_OUT, rel: 'AiCallDefiMocks.sol/AiCallPendleRouter.json' },
+  AiCallV2Zap: { root: FOUNDRY_OUT, rel: 'AiCallDefiMocks.sol/AiCallV2Zap.json' },
+  AiCallPermit2: { root: FOUNDRY_OUT, rel: 'AiCallDefiMocks.sol/AiCallPermit2.json' },
+  AiCallPermit2Puller: { root: FOUNDRY_OUT, rel: 'AiCallDefiMocks.sol/AiCallPermit2Puller.json' },
+  AiCallPositionBook: { root: FOUNDRY_OUT, rel: 'AiCallDefiMocks.sol/AiCallPositionBook.json' },
+  UniswapV2Factory: { root: L1_MODULES, rel: '@uniswap/v2-core/build/UniswapV2Factory.json' },
+  UniswapV2Pair: { root: L1_MODULES, rel: '@uniswap/v2-core/build/UniswapV2Pair.json' },
+  UniswapV3Factory: { root: L1_MODULES, rel: '@uniswap/v3-core/artifacts/contracts/UniswapV3Factory.sol/UniswapV3Factory.json' },
+  UniswapV3Pool: { root: L1_MODULES, rel: '@uniswap/v3-core/artifacts/contracts/UniswapV3Pool.sol/UniswapV3Pool.json' },
+  UniswapV3SwapRouter: { root: L1_MODULES, rel: '@uniswap/v3-periphery/artifacts/contracts/SwapRouter.sol/SwapRouter.json' },
+  UniswapV3PositionManager: {
+    root: L1_MODULES,
+    rel: '@uniswap/v3-periphery/artifacts/contracts/NonfungiblePositionManager.sol/NonfungiblePositionManager.json',
+  },
+  UniversalRouter: {
+    root: L1_MODULES,
+    rel: '@uniswap/universal-router/artifacts/contracts/UniversalRouter.sol/UniversalRouter.json',
+  },
+  UniswapV2Router02: { root: AI_CALL_EXTERNAL, rel: 'UniswapV2Router02.json' },
+  WETH9: { root: AI_CALL_EXTERNAL, rel: 'WETH9.json' },
+  MerkleDistributor: { root: AI_CALL_EXTERNAL, rel: 'MerkleDistributor.json' },
+  Permit2: { root: AI_CALL_EXTERNAL, rel: 'Permit2.json' },
+  MorphoBlue: { root: AI_CALL_EXTERNAL, rel: 'MorphoBlue.json' },
+  MorphoOracleMock: { root: AI_CALL_EXTERNAL, rel: 'MorphoOracleMock.json' },
+  MorphoIrmMock: { root: AI_CALL_EXTERNAL, rel: 'MorphoIrmMock.json' },
   // ERC-4337 account that is a user's stable identity, plus the CREATE2 factory that deploys it.
   OxideAccount: { root: FOUNDRY_OUT, rel: 'OxideAccount.sol/OxideAccount.json' },
   OxideAccountFactory: { root: FOUNDRY_OUT, rel: 'OxideAccountFactory.sol/OxideAccountFactory.json' },
@@ -170,8 +205,10 @@ mkdirSync(OUT_DIR, { recursive: true });
 for (const [sym, { root, rel }] of Object.entries(TARGETS)) {
   const json = JSON.parse(readFileSync(join(root, rel), 'utf8'));
   const abi = json.abi;
-  const bytecode = json.bytecode.object;
-  const linkReferences = json.bytecode.linkReferences ?? {};
+  // Foundry nests the bytecode under `object`. Hardhat and Waffle artifacts hold it as a string, Waffle without 0x.
+  const raw = json.bytecode.object ?? json.bytecode;
+  const bytecode = raw.startsWith('0x') ? raw : `0x${raw}`;
+  const linkReferences = json.bytecode.linkReferences ?? json.linkReferences ?? {};
   const sourceLabel = `l1-contracts/out/${rel}`;
   const file = `// AUTO-GENERATED by scripts/gen_abis.mjs from ${sourceLabel}.
 // Do not edit by hand — re-run the script after changing the solidity.

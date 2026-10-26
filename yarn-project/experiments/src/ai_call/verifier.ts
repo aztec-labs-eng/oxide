@@ -28,8 +28,8 @@ import {
 import type { AbiSource } from './abi_source.js';
 import { type Fill, Refusal, coerceArg, formatValue } from './call_arguments.js';
 import { type CallPayload, type OutputCheck, assertCallPayload, encodeCallPayload } from './call_payload.js';
-import { type CallProposal, EXTERNAL_PROTOCOL } from './planner.js';
-import { type CuratedToken, type Registry, type RegistryProtocol, findCuratedToken } from './registry.js';
+import { type CallProposal, EXTERNAL_PROTOCOL, PLACEHOLDERS } from './planner.js';
+import type { CuratedToken, Registry, RegistryProtocol } from './registry.js';
 
 /** An anvil client, usually on a mainnet fork. The simulation reverts every change it makes. */
 export type SimulationClient = PublicActions & TestActions & { request: (args: any) => Promise<any> };
@@ -73,6 +73,8 @@ export interface VerifyContext {
   minGas: bigint;
   /** How far under the simulated output the quoted minimum lands. The default is 50 (0.5%). */
   slippageBps?: bigint;
+  /** The values that the wallet fills for the protocol's `requestData`, such as a Merkle proof for the recipient. */
+  requestData?: Record<string, unknown>;
 }
 
 /**
@@ -146,8 +148,13 @@ function resolveTarget(proposal: CallProposal, ctx: VerifyContext): ResolvedTarg
 
 /** Refuses an outcome that no curated balance check can assert (Tier C). */
 function assertAssertableOutcome(ctx: VerifyContext, target: Address): void {
-  const curated = findCuratedToken(ctx.registry, ctx.outcome.token.address);
-  if (!curated || curated.symbol !== ctx.outcome.token.symbol || curated.decimals !== ctx.outcome.token.decimals) {
+  const curated = ctx.registry.tokens.find(
+    t =>
+      sameAddress(t.address, ctx.outcome.token.address) &&
+      t.symbol === ctx.outcome.token.symbol &&
+      t.decimals === ctx.outcome.token.decimals,
+  );
+  if (!curated) {
     throw new Refusal(
       `Tier C: ${ctx.outcome.token.symbol} at ${ctx.outcome.token.address} is not on the curated token list, ` +
         'so no balance check can assert the outcome.',
@@ -183,8 +190,8 @@ function findFunction(target: ResolvedTarget, signature: string): AbiFunction {
     throw new Refusal(`The registry does not allow ${wanted} on this protocol.`);
   }
   const item = matches[0];
-  if (item.stateMutability !== 'nonpayable') {
-    throw new Refusal(`${wanted} is ${item.stateMutability}. The executor sends no ETH and a read changes nothing.`);
+  if (item.stateMutability !== 'nonpayable' && item.stateMutability !== 'payable') {
+    throw new Refusal(`${wanted} is ${item.stateMutability}. A read changes nothing.`);
   }
   return item;
 }
@@ -211,6 +218,7 @@ function encodeProposal(
     deadline: ctx.deadline,
     registry: ctx.registry,
     protocol: target.protocol,
+    requestData: ctx.requestData,
     built: new Map(),
   };
   const args = item.inputs.map((input, i) => coerceArg(input, proposal.args[i], fill));
@@ -232,7 +240,8 @@ function encodeProposal(
     callData,
     lines: [
       `Tier ${target.tier} contract: ${target.address} (${target.origin})`,
-      `Function: ${toFunctionSignature(item)}`,
+      `Function: ${toFunctionSignature(item)}` +
+        (item.stateMutability === 'payable' ? ' (payable: the executor sends no ETH)' : ''),
       ...item.inputs.map(
         (input, i) =>
           `  ${input.name || `arg${i}`} (${input.type}) = ${formatValue(input, decoded.args?.[i], describe)}`,
@@ -241,11 +250,8 @@ function encodeProposal(
   };
 }
 
-async function balanceOf(client: SimulationClient, token: Address, account: Address): Promise<bigint> {
-  if (token === zeroAddress) {
-    return await client.getBalance({ address: account });
-  }
-  return await client.readContract({ address: token, abi: erc20Abi, functionName: 'balanceOf', args: [account] });
+async function balanceOf(client: SimulationClient, check: OutputCheck): Promise<bigint> {
+  return await readBalance(client, check.token, check.account, check.query);
 }
 
 function describeRevert(data: Hex, targetAbi: Abi): string {
@@ -284,8 +290,8 @@ export async function simulateExecute(client: SimulationClient, args: SimulateEx
   });
   const checks = args.payload.outputChecks;
   try {
-    const before = await Promise.all(checks.map(c => balanceOf(client, c.token, c.account)));
-    if ((await balanceOf(client, assetAddress, portal)) < args.executorAmount) {
+    const before = await Promise.all(checks.map(c => balanceOf(client, c)));
+    if ((await readBalance(client, assetAddress, portal)) < args.executorAmount) {
       return {
         status: 'reverted',
         detail: 'the portal holds too little for the simulation',
@@ -331,7 +337,7 @@ export async function simulateExecute(client: SimulationClient, args: SimulateEx
     });
     const receipt = await client.waitForTransactionReceipt({ hash });
 
-    const after = await Promise.all(checks.map(c => balanceOf(client, c.token, c.account)));
+    const after = await Promise.all(checks.map(c => balanceOf(client, c)));
     const deltas = after.map((value, i) => (value > before[i] ? value - before[i] : 0n));
 
     return outcomeOf(receipt.logs, { ...args, assetAddress, deltas, gasUsed: receipt.gasUsed });
@@ -411,14 +417,14 @@ export function anvilSimulation(client: SimulationClient): SimulateExecute {
  * the balance of each output check.
  */
 export function rpcSimulation(
-  client: Pick<PublicClient, 'readContract' | 'getBalance' | 'simulateBlocks'>,
+  client: Pick<PublicClient, 'readContract' | 'getBalance' | 'call' | 'simulateBlocks'>,
 ): SimulateExecute {
   return async args => {
     const read = (functionName: 'PORTAL' | 'ASSET') =>
       client.readContract({ address: args.executor, abi: CallExecutorAbi, functionName });
     const [portal, assetAddress] = await Promise.all([read('PORTAL'), read('ASSET')]);
     const checks = args.payload.outputChecks;
-    const before = await Promise.all(checks.map(c => readBalance(client, c.token, c.account)));
+    const before = await Promise.all(checks.map(c => readBalance(client, c.token, c.account, c.query)));
     if ((await readBalance(client, assetAddress, portal)) < args.executorAmount) {
       return {
         status: 'reverted',
@@ -427,10 +433,15 @@ export function rpcSimulation(
         strandedTokens: [],
       };
     }
-    const balanceCall = (token: Address, account: Address) =>
-      token === zeroAddress
-        ? { to: BALANCE_READER, data: encodeAbiParameters([{ type: 'address' }], [account]) }
-        : { to: token, data: encodeFunctionData({ abi: erc20Abi, functionName: 'balanceOf', args: [account] }) };
+    const balanceCall = (check: OutputCheck) =>
+      check.query !== '0x'
+        ? { to: check.token, data: check.query }
+        : check.token === zeroAddress
+          ? { to: BALANCE_READER, data: encodeAbiParameters([{ type: 'address' }], [check.account]) }
+          : {
+              to: check.token,
+              data: encodeFunctionData({ abi: erc20Abi, functionName: 'balanceOf', args: [check.account] }),
+            };
     const [block] = await client.simulateBlocks({
       blocks: [
         {
@@ -449,7 +460,7 @@ export function rpcSimulation(
               }),
             },
             { from: portal, to: args.executor, data: executeCalldata(args), gas: SIMULATION_GAS },
-            ...checks.map(c => ({ from: portal, ...balanceCall(c.token, c.account) })),
+            ...checks.map(c => ({ from: portal, ...balanceCall(c) })),
           ],
         },
       ],
@@ -465,21 +476,38 @@ export function rpcSimulation(
         data && data !== '0x' ? describeRevert(data, args.targetAbi ?? []) : String(execute.error ?? 'no reason');
       return { status: 'reverted', detail: `execute reverts: ${detail}`, deltas: [], strandedTokens: [] };
     }
-    const after = reads.map(r => (r.status === 'success' ? BigInt(r.data) : 0n));
+    const after = reads.map(r => (r.status === 'success' ? firstWord(r.data) : 0n));
     const deltas = after.map((value, i) => (value > before[i] ? value - before[i] : 0n));
     return outcomeOf(execute.logs as Log[], { ...args, assetAddress, deltas, gasUsed: execute.gasUsed });
   };
 }
 
-async function readBalance(
-  client: Pick<PublicClient, 'readContract' | 'getBalance'>,
-  token: Address,
-  account: Address,
-): Promise<bigint> {
+type ReadClient = Pick<PublicClient, 'readContract' | 'getBalance' | 'call'>;
+
+/** The first returned word of a view call. An answer shorter than a word reads as 0, as the executor refuses it. */
+function firstWord(data: Hex | undefined): bigint {
+  return data && data.length >= 66 ? BigInt(data.slice(0, 66)) : 0n;
+}
+
+async function readBalance(client: ReadClient, token: Address, account: Address, query: Hex = '0x'): Promise<bigint> {
+  if (query !== '0x') {
+    const { data } = await client.call({ to: token, data: query });
+    return firstWord(data);
+  }
   if (token === zeroAddress) {
     return await client.getBalance({ address: account });
   }
   return await client.readContract({ address: token, abi: erc20Abi, functionName: 'balanceOf', args: [account] });
+}
+
+/** The calldata of a curated token's output query, with `$RECIPIENT` filled. Empty for a balance. */
+function outputQuery(token: CuratedToken, recipient: Address): Hex {
+  if (!token.query) {
+    return '0x';
+  }
+  const item = parseAbiItem(`function ${token.query.signature}`) as AbiFunction;
+  const args = token.query.args.map(arg => (arg === PLACEHOLDERS.recipient ? getAddress(recipient) : arg));
+  return encodeFunctionData({ abi: [item], functionName: item.name, args } as any);
 }
 
 /**
@@ -530,19 +558,28 @@ export async function verifyProposal(
     throw err;
   }
 
+  let query: Hex;
+  try {
+    query = outputQuery(ctx.outcome.token, ctx.outcome.recipient);
+  } catch (err) {
+    return refuse(`The output query of ${ctx.outcome.token.symbol} does not encode: ${(err as Error).message}`);
+  }
   const outputCheck = (minDelta: bigint): OutputCheck[] => [
-    { token: getAddress(ctx.outcome.token.address), account: getAddress(ctx.outcome.recipient), minDelta },
+    { token: getAddress(ctx.outcome.token.address), account: getAddress(ctx.outcome.recipient), minDelta, query },
   ];
+  const permit2 = target.protocol?.permit2 ? getAddress(target.protocol.permit2) : zeroAddress;
+  const minGas = target.protocol?.minGas && target.protocol.minGas > ctx.minGas ? target.protocol.minGas : ctx.minGas;
   const base: Omit<CallPayload, 'outputChecks'> = {
     target: target.address,
     callData,
     maxSpend,
+    permit2,
     relayerTip: ctx.relayerTip,
     fallbackRelayerTip: ctx.fallbackRelayerTip,
     fallbackRecipientCommitment: ctx.fallbackRecipientCommitment,
     postFreezeFallbackRecipient: ctx.postFreezeFallbackRecipient,
     deadline: ctx.deadline,
-    minGas: ctx.minGas,
+    minGas,
   };
   try {
     assertCallPayload({ ...base, outputChecks: outputCheck(0n) }, ctx.executorAmount);
@@ -571,7 +608,8 @@ export async function verifyProposal(
       probe,
     );
   }
-  const minOut = ctx.outcome.minOut ?? (observed * (BPS - (ctx.slippageBps ?? DEFAULT_SLIPPAGE_BPS))) / BPS;
+  const slippage = ctx.outcome.token.kind === 'count' ? 0n : (ctx.slippageBps ?? DEFAULT_SLIPPAGE_BPS);
+  const minOut = ctx.outcome.minOut ?? (observed * (BPS - slippage)) / BPS;
 
   const payload: CallPayload = { ...base, outputChecks: outputCheck(minOut) };
   const final = await simulate({ ...sim, payload });
@@ -586,11 +624,20 @@ export async function verifyProposal(
         'your funds return to your Oxide balance.',
     );
   }
+  if (permit2 !== zeroAddress) {
+    review.push(
+      `The executor approves ${asset(maxSpend, ctx)} to the curated Permit2 ${permit2}, and Permit2 lets the target ` +
+        'pull it in this block only. Both approvals end at 0 after the call.',
+    );
+  }
+  const output = ctx.outcome.token.query
+    ? `Your ${symbol} position at ${ctx.outcome.token.address} grows by at least ${formatUnits(minOut, decimals)}`
+    : `You get at least ${formatUnits(minOut, decimals)} ${symbol} (curated ${getAddress(ctx.outcome.token.address)})`;
   review.push(
     `Spends at most ${asset(maxSpend, ctx)} of the ${asset(ctx.executorAmount, ctx)} that the withdrawal releases ` +
       `(simulated spend: ${asset(final.spent ?? 0n, ctx)}). The relayer tip is ${asset(ctx.relayerTip, ctx)}.`,
-    `You get at least ${formatUnits(minOut, decimals)} ${symbol} (curated ${getAddress(ctx.outcome.token.address)}) ` +
-      `at ${ctx.outcome.recipient}. The executor enforces this on chain. Simulated: ${formatUnits(observed, decimals)}.`,
+    `${output} at ${ctx.outcome.recipient}. The executor enforces this on chain. ` +
+      `Simulated: ${formatUnits(observed, decimals)}.`,
     `Unspent ${ctx.asset.symbol} returns to your Oxide balance.`,
     `If the check fails, the call fails, or it has not run by ${new Date(Number(ctx.deadline) * 1000).toISOString()}, ` +
       `${asset(ctx.executorAmount - ctx.fallbackRelayerTip, ctx)} returns to your Oxide balance.`,

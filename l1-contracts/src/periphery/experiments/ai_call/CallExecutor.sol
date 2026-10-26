@@ -3,8 +3,13 @@ pragma solidity >=0.8.27;
 
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
+import {SafeCast} from "@oz/utils/math/SafeCast.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
+
+interface IPermit2Allowance {
+  function approve(address _token, address _spender, uint160 _amount, uint48 _expiration) external;
+}
 
 contract CallExecutor is IExecutor {
   using SafeERC20 for IERC20;
@@ -13,12 +18,14 @@ contract CallExecutor is IExecutor {
     address token;
     address account;
     uint256 minDelta;
+    bytes query;
   }
 
   struct UserPayload {
     address target;
     bytes callData;
     uint256 maxSpend;
+    address permit2;
     uint256 relayerTip;
     uint256 fallbackRelayerTip;
     bytes32 fallbackRecipientCommitment;
@@ -46,6 +53,7 @@ contract CallExecutor is IExecutor {
   error CallExecutor__SpendExceeded(uint256 spent, uint256 maxSpend);
   error CallExecutor__OutputBelowMin(uint256 index, uint256 delta, uint256 minDelta);
   error CallExecutor__OutputLeftInExecutor(address token);
+  error CallExecutor__QueryFailed(uint256 index);
 
   event CallSettled(address indexed target, uint256 spent, uint256 relayerTip, uint256 leftover);
   event FellBack(FallbackReason indexed reason, uint256 relayerTip, uint256 amount, bytes revertData);
@@ -109,15 +117,16 @@ contract CallExecutor is IExecutor {
     uint256[] memory before = new uint256[](checks);
     uint256[] memory heldBefore = new uint256[](checks);
     for (uint256 i = 0; i < checks; i++) {
-      before[i] = _balanceOf(_payload.outputChecks[i].token, _payload.outputChecks[i].account);
-      heldBefore[i] = _balanceOf(_payload.outputChecks[i].token, address(this));
+      before[i] = _read(_payload.outputChecks[i], i);
+      heldBefore[i] =
+        _payload.outputChecks[i].query.length > 0 ? 0 : _balanceOf(_payload.outputChecks[i].token, address(this));
     }
     uint256 assetBefore = ASSET.balanceOf(address(this));
 
-    ASSET.forceApprove(_payload.target, _payload.maxSpend);
+    _approve(_payload, _payload.maxSpend);
     (bool success, bytes memory result) = _payload.target.call{gas: _payload.minGas}(_payload.callData);
     require(success, CallExecutor__TargetReverted(result));
-    ASSET.forceApprove(_payload.target, 0);
+    _approve(_payload, 0);
 
     uint256 assetAfter = ASSET.balanceOf(address(this));
     spent = assetAfter < assetBefore ? assetBefore - assetAfter : 0;
@@ -125,11 +134,12 @@ contract CallExecutor is IExecutor {
 
     for (uint256 i = 0; i < checks; i++) {
       OutputCheck calldata check = _payload.outputChecks[i];
-      uint256 balance = _balanceOf(check.token, check.account);
-      uint256 delta = balance > before[i] ? balance - before[i] : 0;
+      uint256 value = _read(check, i);
+      uint256 delta = value > before[i] ? value - before[i] : 0;
       require(delta >= check.minDelta, CallExecutor__OutputBelowMin(i, delta, check.minDelta));
       require(
-        check.token == address(ASSET) || _balanceOf(check.token, address(this)) <= heldBefore[i],
+        check.query.length > 0 || check.token == address(ASSET)
+          || _balanceOf(check.token, address(this)) <= heldBefore[i],
         CallExecutor__OutputLeftInExecutor(check.token)
       );
     }
@@ -138,7 +148,32 @@ contract CallExecutor is IExecutor {
   function _isRunnable(UserPayload memory _payload, uint256 _amount) private view returns (bool) {
     return _payload.target != address(0) && _payload.target != address(this) && _payload.target.code.length > 0
       && _payload.relayerTip <= _amount && _payload.maxSpend <= _amount - _payload.relayerTip
-      && _payload.outputChecks.length > 0 && _payload.outputChecks.length <= MAX_OUTPUT_CHECKS;
+      && _payload.outputChecks.length > 0 && _payload.outputChecks.length <= MAX_OUTPUT_CHECKS
+      && (_payload.permit2 == address(0) || _payload.permit2.code.length > 0);
+  }
+
+  function _approve(UserPayload calldata _payload, uint256 _amount) private {
+    if (_payload.permit2 == address(0)) {
+      ASSET.forceApprove(_payload.target, _amount);
+      return;
+    }
+    ASSET.forceApprove(_payload.permit2, _amount);
+    IPermit2Allowance(_payload.permit2)
+      .approve(
+        address(ASSET),
+        _payload.target,
+        SafeCast.toUint160(_amount),
+        _amount == 0 ? 0 : SafeCast.toUint48(block.timestamp)
+      );
+  }
+
+  function _read(OutputCheck calldata _check, uint256 _index) private view returns (uint256) {
+    if (_check.query.length == 0) {
+      return _balanceOf(_check.token, _check.account);
+    }
+    (bool success, bytes memory result) = _check.token.staticcall(_check.query);
+    require(success && result.length >= 32, CallExecutor__QueryFailed(_index));
+    return abi.decode(result, (uint256));
   }
 
   function _fallBack(

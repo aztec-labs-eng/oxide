@@ -1,5 +1,9 @@
+import { AiCallBalancerVaultAbi, AiCallBalancerVaultBytecode } from '@oxide/l1-contracts/abis/AiCallBalancerVault.js';
 import { AiCallMockRouterAbi, AiCallMockRouterBytecode } from '@oxide/l1-contracts/abis/AiCallMockRouter.js';
+import { AiCallPermit2Abi, AiCallPermit2Bytecode } from '@oxide/l1-contracts/abis/AiCallPermit2.js';
+import { AiCallPermit2PullerAbi, AiCallPermit2PullerBytecode } from '@oxide/l1-contracts/abis/AiCallPermit2Puller.js';
 import { AiCallPortalAbi, AiCallPortalBytecode } from '@oxide/l1-contracts/abis/AiCallPortal.js';
+import { AiCallPositionBookAbi, AiCallPositionBookBytecode } from '@oxide/l1-contracts/abis/AiCallPositionBook.js';
 import {
   AiCallRevertingTargetAbi,
   AiCallRevertingTargetBytecode,
@@ -45,6 +49,7 @@ const USER_L1: Address = '0x000000000000000000000000000000000000bEEF';
 const AMOUNT = parseUnits('1000', 18);
 const RELAYER_TIP = parseUnits('2', 18);
 const SPENDABLE = AMOUNT - RELAYER_TIP;
+const MARKET_ID = keccak256(toHex('market'));
 
 function makeClient(url: string) {
   return createTestClient({ chain: foundry, mode: 'anvil', transport: http(url) })
@@ -74,6 +79,10 @@ describe.each([
   let usdc: CuratedToken;
   let shares: CuratedToken;
   let fakeUsdc: CuratedToken;
+  let asset: Address;
+  let permit2: Address;
+  let book: Address;
+  let bookPosition: CuratedToken;
   let registry: Registry;
   let ctx: VerifyContext;
 
@@ -99,7 +108,7 @@ describe.each([
     ({ url: rpcUrl, stop: stopAnvil } = await spawnAnvil());
     client = makeClient(rpcUrl);
     sim = simulation(client);
-    const asset = await deploy(client, AiCallTokenAbi, AiCallTokenBytecode, []);
+    asset = await deploy(client, AiCallTokenAbi, AiCallTokenBytecode, []);
     const usdcAddress = await deploy(client, AiCallTokenAbi, AiCallTokenBytecode, []);
     const fakeUsdcAddress = await deploy(client, AiCallTokenAbi, AiCallTokenBytecode, [], ATTACKER);
     vault = await deploy(client, AiCallVaultAbi, AiCallVaultBytecode, [asset]);
@@ -127,6 +136,24 @@ describe.each([
       const hash = await client.writeContract({ account: DEPLOYER, address, abi, functionName, args } as any);
       await client.waitForTransactionReceipt({ hash });
     }
+    const balancer = await deploy(client, AiCallBalancerVaultAbi as Abi, AiCallBalancerVaultBytecode, []);
+    const { result: poolId } = await client.simulateContract({
+      account: DEPLOYER,
+      address: balancer,
+      abi: AiCallBalancerVaultAbi,
+      functionName: 'registerPool',
+      args: [asset, usdcAddress, parseUnits('0.999', 18)],
+    });
+    for (const [address, abi, functionName, args] of [
+      [balancer, AiCallBalancerVaultAbi, 'registerPool', [asset, usdcAddress, parseUnits('0.999', 18)]],
+      [usdcAddress, AiCallTokenAbi, 'mint', [balancer, 10n * AMOUNT]],
+    ] as const) {
+      const hash = await client.writeContract({ account: DEPLOYER, address, abi, functionName, args } as any);
+      await client.waitForTransactionReceipt({ hash });
+    }
+    permit2 = await deploy(client, AiCallPermit2Abi as Abi, AiCallPermit2Bytecode, []);
+    const puller = await deploy(client, AiCallPermit2PullerAbi as Abi, AiCallPermit2PullerBytecode, [permit2]);
+    book = await deploy(client, AiCallPositionBookAbi as Abi, AiCallPositionBookBytecode, []);
     const portal = await deploy(client, AiCallPortalAbi, AiCallPortalBytecode, [asset]);
     executor = await deploy(client, CallExecutorAbi, CallExecutorBytecode, [portal]);
     const mint = await client.writeContract({
@@ -141,9 +168,39 @@ describe.each([
     usdc = { symbol: 'USDC', address: usdcAddress, decimals: 18 };
     shares = { symbol: 'aiVLT', address: vault, decimals: 18 };
     fakeUsdc = { symbol: 'USDC', address: fakeUsdcAddress, decimals: 18 };
+    bookPosition = {
+      symbol: 'BOOK-AICT',
+      address: book,
+      decimals: 24,
+      query: { signature: 'position(bytes32,address)', args: [MARKET_ID, PLACEHOLDERS.recipient] },
+    };
     registry = {
-      tokens: [{ symbol: 'AICT', address: asset, decimals: 18 }, usdc, shares],
+      tokens: [{ symbol: 'AICT', address: asset, decimals: 18 }, usdc, shares, bookPosition],
       protocols: [
+        {
+          id: 'balancer',
+          name: 'Test Balancer vault',
+          address: balancer,
+          abi: AiCallBalancerVaultAbi as Abi,
+          actions: ['swap((bytes32,uint8,address,address,uint256,bytes),(address,bool,address,bool),uint256,uint256)'],
+          data: { poolId },
+        },
+        {
+          id: 'puller',
+          name: 'Test Permit2 puller',
+          address: puller,
+          abi: AiCallPermit2PullerAbi as Abi,
+          actions: ['pull(address,uint160,address)'],
+          permit2,
+        },
+        {
+          id: 'book',
+          name: 'Test position book',
+          address: book,
+          abi: AiCallPositionBookAbi as Abi,
+          actions: ['supply(bytes32,address,uint256,address)'],
+          data: { market: MARKET_ID },
+        },
         {
           id: 'vault',
           name: 'Test vault',
@@ -190,7 +247,7 @@ describe.each([
       expect(verdict.payload!.target).toBe(vault);
       expect(verdict.payload!.maxSpend).toBe(SPENDABLE);
       expect(verdict.payload!.outputChecks).toEqual([
-        { token: vault, account: USER_L1, minDelta: (SPENDABLE * 9950n) / 10_000n },
+        { token: vault, account: USER_L1, minDelta: (SPENDABLE * 9950n) / 10_000n, query: '0x' },
       ]);
       const review = verdict.review.join('\n');
       expect(review).toContain('receiver (address) = 0x000000000000000000000000000000000000bEEF (your address)');
@@ -264,6 +321,113 @@ describe.each([
       expect(verdict.approved).toBe(false);
       expect(verdict.simulation?.status).toBe('fell-back');
       expect(verdict.problems[0]).toContain('the call failed');
+    });
+  });
+
+  describe('extensions', () => {
+    it('calls a payable function with tuple arguments and curated data, and sends no ETH', async () => {
+      const verdict = await verifyProposal(
+        sim,
+        {
+          protocol: 'balancer',
+          functionSignature:
+            'swap((bytes32,uint8,address,address,uint256,bytes),(address,bool,address,bool),uint256,uint256)',
+          args: [
+            {
+              poolId: `${PLACEHOLDERS.dataPrefix}poolId`,
+              kind: '0',
+              assetIn: `${PLACEHOLDERS.tokenPrefix}AICT`,
+              assetOut: `${PLACEHOLDERS.tokenPrefix}USDC`,
+              amount: PLACEHOLDERS.spendable,
+              userData: '0x',
+            },
+            {
+              sender: PLACEHOLDERS.executor,
+              fromInternalBalance: false,
+              recipient: PLACEHOLDERS.recipient,
+              toInternalBalance: false,
+            },
+            '0',
+            PLACEHOLDERS.deadline,
+          ],
+          explanation: '',
+        },
+        { ...ctx, outcome: { token: usdc, recipient: USER_L1 } },
+      );
+
+      expect(verdict.problems).toEqual([]);
+      const review = verdict.review.join('\n');
+      expect(review).toContain('payable: the executor sends no ETH');
+      expect(review).toContain('recipient: 0x000000000000000000000000000000000000bEEF (your address)');
+      expect(review).toContain('curated data poolId');
+      expect(verdict.simulation?.deltas[0]).toBe((((SPENDABLE * 9995n) / 10_000n) * 999n) / 1000n);
+    });
+
+    it('refuses a pool id that the model wrote as hex', async () => {
+      const verdict = await verifyProposal(
+        sim,
+        {
+          protocol: 'balancer',
+          functionSignature:
+            'swap((bytes32,uint8,address,address,uint256,bytes),(address,bool,address,bool),uint256,uint256)',
+          args: [
+            {
+              poolId: `0x${'11'.repeat(32)}`,
+              kind: '0',
+              assetIn: '$TOKEN:AICT',
+              assetOut: '$TOKEN:USDC',
+              amount: '$SPENDABLE',
+              userData: '0x',
+            },
+            { sender: '$EXECUTOR', fromInternalBalance: false, recipient: '$RECIPIENT', toInternalBalance: false },
+            '0',
+            '$DEADLINE',
+          ],
+          explanation: '',
+        },
+        { ...ctx, outcome: { token: usdc, recipient: USER_L1 } },
+      );
+
+      expect(verdict.approved).toBe(false);
+      expect(verdict.problems[0]).toContain('the wallet builds every bytes value');
+    });
+
+    it('lets a curated target pull through Permit2, and names the approval in the review', async () => {
+      const verdict = await verifyProposal(
+        sim,
+        {
+          protocol: 'puller',
+          functionSignature: 'pull(address,uint160,address)',
+          args: [`${PLACEHOLDERS.tokenPrefix}AICT`, PLACEHOLDERS.spendable, PLACEHOLDERS.recipient],
+          explanation: '',
+        },
+        { ...ctx, outcome: { token: registry.tokens[0], recipient: USER_L1 } },
+      );
+
+      expect(verdict.problems).toEqual([]);
+      expect(verdict.payload!.permit2).toBe(permit2);
+      expect(verdict.simulation?.deltas[0]).toBe(SPENDABLE);
+      expect(verdict.review.join('\n')).toContain(`the curated Permit2 ${permit2}`);
+    });
+
+    it('checks a position through a view call that the wallet encodes', async () => {
+      const verdict = await verifyProposal(
+        sim,
+        {
+          protocol: 'book',
+          functionSignature: 'supply(bytes32,address,uint256,address)',
+          args: [`${PLACEHOLDERS.dataPrefix}market`, '$TOKEN:AICT', PLACEHOLDERS.spendable, PLACEHOLDERS.recipient],
+          explanation: '',
+        },
+        { ...ctx, outcome: { token: bookPosition, recipient: USER_L1 } },
+      );
+
+      expect(verdict.problems).toEqual([]);
+      const check = verdict.payload!.outputChecks[0];
+      expect(check.token).toBe(book);
+      expect(check.query).not.toBe('0x');
+      expect(verdict.simulation?.deltas[0]).toBe(SPENDABLE * 1_000_000n);
+      expect(verdict.review.join('\n')).toContain('Your BOOK-AICT position');
     });
   });
 

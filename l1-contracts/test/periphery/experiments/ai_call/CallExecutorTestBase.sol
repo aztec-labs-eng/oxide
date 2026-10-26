@@ -29,6 +29,7 @@ abstract contract CallExecutorHelpers is OxidePortalBase {
       target: _target,
       callData: _callData,
       maxSpend: _maxSpend,
+      permit2: address(0),
       relayerTip: RELAYER_TIP,
       fallbackRelayerTip: FALLBACK_RELAYER_TIP,
       fallbackRecipientCommitment: FALLBACK_COMMITMENT,
@@ -45,7 +46,7 @@ abstract contract CallExecutorHelpers is OxidePortalBase {
     returns (CallExecutor.OutputCheck[] memory checks)
   {
     checks = new CallExecutor.OutputCheck[](1);
-    checks[0] = CallExecutor.OutputCheck({token: _token, account: _account, minDelta: _minDelta});
+    checks[0] = CallExecutor.OutputCheck({token: _token, account: _account, minDelta: _minDelta, query: ""});
   }
 
   function _relayerArgs() internal pure returns (bytes memory) {

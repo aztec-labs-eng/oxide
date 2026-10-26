@@ -7,12 +7,17 @@ import { type Address, type Hex, decodeAbiParameters, encodeAbiParameters, isAdd
 /** `CallExecutor.MAX_OUTPUT_CHECKS`. */
 export const MAX_OUTPUT_CHECKS = 8;
 
-/** Mirror of `CallExecutor.OutputCheck`. The call must raise `token`'s balance of `account` by at least `minDelta`. */
+/**
+ * Mirror of `CallExecutor.OutputCheck`. The call must raise `token`'s balance of `account` by at least `minDelta`.
+ * With a `query`, the executor reads the first word that `token` returns for it instead of a balance.
+ */
 export interface OutputCheck {
-  /** The ERC-20 to check, or the zero address for ETH. */
+  /** The ERC-20 to check, the zero address for ETH, or the contract that answers `query`. */
   token: Address;
   account: Address;
   minDelta: bigint;
+  /** Empty for a balance. Otherwise the calldata of a view call, for example a lending position. */
+  query: Hex;
 }
 
 /** Mirror of `CallExecutor.UserPayload`. */
@@ -21,6 +26,8 @@ export interface CallPayload {
   callData: Hex;
   /** The most portal asset the call can take from the executor. The executor approves exactly this to `target`. */
   maxSpend: bigint;
+  /** Zero, or the Permit2 contract that the target pulls the asset through. */
+  permit2: Address;
   /** The executor pays it to the relayer when the call settles. */
   relayerTip: bigint;
   /** The executor pays it to the relayer instead of `relayerTip` on every fallback path. */
@@ -43,6 +50,7 @@ const CALL_PAYLOAD_PARAMETERS = [
       { name: 'target', type: 'address' },
       { name: 'callData', type: 'bytes' },
       { name: 'maxSpend', type: 'uint256' },
+      { name: 'permit2', type: 'address' },
       { name: 'relayerTip', type: 'uint256' },
       { name: 'fallbackRelayerTip', type: 'uint256' },
       { name: 'fallbackRecipientCommitment', type: 'bytes32' },
@@ -56,6 +64,7 @@ const CALL_PAYLOAD_PARAMETERS = [
           { name: 'token', type: 'address' },
           { name: 'account', type: 'address' },
           { name: 'minDelta', type: 'uint256' },
+          { name: 'query', type: 'bytes' },
         ],
       },
     ],
@@ -84,6 +93,9 @@ export function assertCallPayload(payload: CallPayload, executorAmount: bigint):
   if (!isHex(payload.callData)) {
     throw new Error('The call data must be hex.');
   }
+  if (!isAddress(payload.permit2)) {
+    throw new Error('Permit2 must be an address, or zero for a plain approval.');
+  }
   if (payload.relayerTip > executorAmount) {
     throw new Error(`The relayer tip ${payload.relayerTip} exceeds the executor amount ${executorAmount}.`);
   }
@@ -111,6 +123,9 @@ export function assertCallPayload(payload: CallPayload, executorAmount: bigint):
   for (const check of payload.outputChecks) {
     if (!isAddress(check.token) || !isAddress(check.account) || check.account === zeroAddress) {
       throw new Error('Each output check needs a token address and a non-zero account.');
+    }
+    if (!isHex(check.query) || (check.query !== '0x' && check.token === zeroAddress)) {
+      throw new Error('A query check needs hex calldata and a contract to ask.');
     }
   }
 }

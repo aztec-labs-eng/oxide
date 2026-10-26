@@ -15,6 +15,8 @@ export const PLACEHOLDERS = {
   spendable: '$SPENDABLE',
   /** The payload deadline, in Unix seconds. */
   deadline: '$DEADLINE',
+  /** The zero address, for an address field that the call does not use. */
+  none: '$NONE',
   /** `$TOKEN:<symbol>` stands for a curated token address. */
   tokenPrefix: '$TOKEN:',
   /** `$DATA:<name>` stands for a value that the registry curates for the protocol. */
@@ -70,11 +72,13 @@ const SYSTEM_PROMPT = [
   '- Pick a protocol id from PROTOCOLS, or "external" for the EXTERNAL contract. Use only the actions listed for it.',
   '- If the request names a protocol, vault or contract that is not in PROTOCOLS or EXTERNAL, write "none" as the protocol.',
   `- Never write an address. Write ${PLACEHOLDERS.recipient} for the user, ${PLACEHOLDERS.executor} for the caller, ` +
-    `and ${PLACEHOLDERS.tokenPrefix}<SYMBOL> for a token in TOKENS.`,
+    `${PLACEHOLDERS.tokenPrefix}<SYMBOL> for a token in TOKENS, and ${PLACEHOLDERS.none} for an unused address.`,
   `- Write ${PLACEHOLDERS.spendable} for the full spendable amount and ${PLACEHOLDERS.deadline} for a deadline. ` +
     'Give other integers as decimal strings.',
   `- An amount in REQUEST is the withdrawal before fees, so SPENDABLE is a little less. To spend it, write ${PLACEHOLDERS.spendable}.`,
   '- Write 0 for a minimum output amount. The wallet enforces the minimum on chain.',
+  '- Write a tuple as a JSON object keyed by its field names. A protocol data value can fill a whole tuple.',
+  '- The caller sends no ETH, also to a payable function.',
   '- Never write hex. Write "0x" for empty bytes. For other bytes, use what the protocol lists: ' +
     `${PLACEHOLDERS.dataPrefix}<name> for its data, ${PLACEHOLDERS.commandsPrefix}<name>,<name> for its commands, and ` +
     '{"$encode": "<name>", "args": [...]} for its encodings. ' +
@@ -84,13 +88,15 @@ const SYSTEM_PROMPT = [
 ].join('\n');
 
 function compactParameter(param: AbiParameter): unknown {
-  return { name: param.name, type: param.type };
+  return 'components' in param
+    ? { name: param.name, type: param.type, components: param.components.map(compactParameter) }
+    : { name: param.name, type: param.type };
 }
 
 function compactFunctions(abi: Abi, allowed?: string[]): unknown[] {
   return abi
     .filter((item): item is AbiFunction => item.type === 'function')
-    .filter(item => item.stateMutability === 'nonpayable')
+    .filter(item => item.stateMutability === 'nonpayable' || item.stateMutability === 'payable')
     .filter(item => !allowed || allowed.includes(`${item.name}(${item.inputs.map(i => i.type).join(',')})`))
     .map(item => ({ name: item.name, inputs: item.inputs.map(compactParameter) }));
 }
@@ -101,7 +107,7 @@ export function buildPlannerMessages(request: PlanRequest): { role: 'system' | '
     id: p.id,
     name: p.name,
     actions: compactFunctions(p.abi, p.actions),
-    ...(p.data ? { data: Object.keys(p.data) } : {}),
+    ...(p.data || p.requestData ? { data: [...Object.keys(p.data ?? {}), ...(p.requestData ?? [])] } : {}),
     ...(p.commands ? { commands: Object.keys(p.commands) } : {}),
     ...(p.encodings
       ? {
