@@ -1,0 +1,7 @@
+{
+  "bucket": "oxide-etherplan-v6-prod-432342420910",
+  "confirmations": 3,
+  "kmsKeyId": "arn:aws:kms:us-east-1:432342420910:key/fc0a0c47-46e2-4a7f-a54a-15261ab1a419",
+  "region": "us-east-1",
+  "tableName": "oxide-etherplan-v6-prod"
+}
