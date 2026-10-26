@@ -6,6 +6,10 @@ import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {Address} from "@oz/utils/Address.sol";
 import {Errors} from "@periphery/Errors.sol";
 
+// solhint-disable-next-line oxide/no-comments
+/**
+ * @notice Base for the adapters that `MultiStepExecutor` steps call.
+ */
 abstract contract CoreAdapter {
   using SafeERC20 for IERC20;
 
