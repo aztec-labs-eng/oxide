@@ -1,6 +1,6 @@
 {
   "project": "sky",
-  "rollupVersion": "REPLACE_WITH_V6_MAINNET_ROLLUP_VERSION",
+  "rollupVersion": "2070860440",
   "bridges": {
     "dai": "brg-dai-v6",
     "sUsds": "brg-susds-v6"
