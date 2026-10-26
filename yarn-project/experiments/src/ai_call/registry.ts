@@ -1,4 +1,4 @@
-import { type Abi, type Address, erc4626Abi, getAddress, isAddress } from 'viem';
+import { type Abi, type AbiParameter, type Address, erc4626Abi, getAddress, isAddress } from 'viem';
 
 /** A token on the curated list. Output checks may name only these tokens. */
 export interface CuratedToken {
@@ -16,6 +16,12 @@ export interface RegistryProtocol {
   abi: Abi;
   /** The function signatures the model may call, for example `deposit(uint256,address)`. */
   actions: string[];
+  /** Curated values, such as a pool id. The model writes `$DATA:<name>` and sees only the names. */
+  data?: Record<string, unknown>;
+  /** Curated encodings of `bytes` arguments. The model writes `{"$encode": "<name>", "args": [...]}`. */
+  encodings?: Record<string, readonly AbiParameter[]>;
+  /** One-byte command codes for a command list. The model writes `$COMMANDS:<name>,<name>`. */
+  commands?: Record<string, number>;
 }
 
 /** The curated data the wallet ships. It is a trust root: an error in it is an error in every check. */

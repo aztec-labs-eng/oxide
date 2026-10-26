@@ -58,6 +58,30 @@ describe('planner', () => {
     expect(user.content).not.toContain('"name":"redeem"');
   });
 
+  it('lists the names of curated data, commands and encodings, but not their values', () => {
+    const poolId = `0x${'ab'.repeat(32)}`;
+    const [system, user] = buildPlannerMessages({
+      ...REQUEST,
+      registry: {
+        ...MAINNET_REGISTRY,
+        protocols: [
+          {
+            ...MAINNET_REGISTRY.protocols[0],
+            data: { poolId },
+            commands: { SWAP: 0 },
+            encodings: { SWAP: [{ name: 'path', type: 'bytes' }] },
+          },
+        ],
+      },
+    });
+
+    expect(system.content).toContain('Never write hex');
+    expect(user.content).toContain('"data":["poolId"]');
+    expect(user.content).toContain('"commands":["SWAP"]');
+    expect(user.content).toContain('"encodings":{"SWAP":[{"name":"path","type":"bytes"}]}');
+    expect(user.content).not.toContain(poolId);
+  });
+
   it('parses a reply with text around the JSON, and refuses a reply without the fields', () => {
     const proposal = parseCallProposal(`Sure:\n${REPLY}\nDone.`);
 

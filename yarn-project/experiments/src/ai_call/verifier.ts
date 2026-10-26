@@ -3,7 +3,6 @@ import { CallExecutorAbi } from '@oxide/l1-contracts/abis/CallExecutor.js';
 import {
   type Abi,
   type AbiFunction,
-  type AbiParameter,
   type Address,
   BaseError,
   ContractFunctionRevertedError,
@@ -20,7 +19,6 @@ import {
   formatUnits,
   getAddress,
   isAddress,
-  isHex,
   parseAbiItem,
   parseEventLogs,
   toFunctionSignature,
@@ -28,9 +26,10 @@ import {
 } from 'viem';
 
 import type { AbiSource } from './abi_source.js';
+import { type Fill, Refusal, coerceArg, formatValue } from './call_arguments.js';
 import { type CallPayload, type OutputCheck, assertCallPayload, encodeCallPayload } from './call_payload.js';
-import { type CallProposal, EXTERNAL_PROTOCOL, PLACEHOLDERS } from './planner.js';
-import { type CuratedToken, type Registry, findCuratedToken } from './registry.js';
+import { type CallProposal, EXTERNAL_PROTOCOL } from './planner.js';
+import { type CuratedToken, type Registry, type RegistryProtocol, findCuratedToken } from './registry.js';
 
 /** An anvil client, usually on a mainnet fork. The simulation reverts every change it makes. */
 export type SimulationClient = PublicActions & TestActions & { request: (args: any) => Promise<any> };
@@ -115,23 +114,13 @@ const BALANCE_READER: Address = '0x00000000000000000000000000000000000BA1a5';
 /** `return(0, 32)` of `balance(calldataload(0))`. */
 const BALANCE_READER_CODE: Hex = '0x6000353160005260206000f3';
 
-class Refusal extends Error {}
-
 interface ResolvedTarget {
   tier: TargetTier;
   address: Address;
   abi: Abi;
   origin: string;
-  /** Tier A only: the function signatures the registry allows. */
-  actions?: string[];
-}
-
-interface Fill {
-  recipient: Address;
-  executor: Address;
-  spendable: bigint;
-  deadline: bigint;
-  registry: Registry;
+  /** Tier A only: the registry entry, with the function signatures it allows. */
+  protocol?: RegistryProtocol;
 }
 
 function sameAddress(a: string, b: string): boolean {
@@ -146,7 +135,7 @@ function resolveTarget(proposal: CallProposal, ctx: VerifyContext): ResolvedTarg
       address: getAddress(protocol.address),
       abi: protocol.abi,
       origin: `curated registry: ${protocol.name}`,
-      actions: protocol.actions,
+      protocol,
     };
   }
   if (proposal.protocol === EXTERNAL_PROTOCOL && ctx.external) {
@@ -190,7 +179,7 @@ function findFunction(target: ResolvedTarget, signature: string): AbiFunction {
   if (matches.length !== 1) {
     throw new Refusal(`The ABI of the target has no function ${wanted}.`);
   }
-  if (target.actions && !target.actions.includes(wanted)) {
+  if (target.protocol && !target.protocol.actions.includes(wanted)) {
     throw new Refusal(`The registry does not allow ${wanted} on this protocol.`);
   }
   const item = matches[0];
@@ -198,94 +187,6 @@ function findFunction(target: ResolvedTarget, signature: string): AbiFunction {
     throw new Refusal(`${wanted} is ${item.stateMutability}. The executor sends no ETH and a read changes nothing.`);
   }
   return item;
-}
-
-function coerceArg(param: AbiParameter, value: unknown, fill: Fill): unknown {
-  const label = param.name || param.type;
-  const arrayMatch = /^(.*)\[(\d*)\]$/.exec(param.type);
-  if (arrayMatch) {
-    if (!Array.isArray(value)) {
-      throw new Refusal(`${label} must be an array.`);
-    }
-    const inner = { ...param, type: arrayMatch[1] } as AbiParameter;
-    return value.map(element => coerceArg(inner, element, fill));
-  }
-  if (/^u?int\d*$/.test(param.type)) {
-    if (value === PLACEHOLDERS.spendable) {
-      return fill.spendable;
-    }
-    if (value === PLACEHOLDERS.deadline) {
-      return fill.deadline;
-    }
-    const text = String(value);
-    if (!/^\d+$/.test(text)) {
-      throw new Refusal(`${label} must be a non-negative integer in base units, not "${text}".`);
-    }
-    return BigInt(text);
-  }
-  if (param.type === 'address') {
-    if (value === PLACEHOLDERS.recipient) {
-      return getAddress(fill.recipient);
-    }
-    if (value === PLACEHOLDERS.executor) {
-      return getAddress(fill.executor);
-    }
-    if (typeof value === 'string' && value.startsWith(PLACEHOLDERS.tokenPrefix)) {
-      const symbol = value.slice(PLACEHOLDERS.tokenPrefix.length);
-      const token = fill.registry.tokens.find(t => t.symbol === symbol);
-      if (!token) {
-        throw new Refusal(`${symbol} is not on the curated token list.`);
-      }
-      return getAddress(token.address);
-    }
-    throw new Refusal(
-      `The model wrote the address "${String(value)}" for ${label}. Only placeholders may fill an address.`,
-    );
-  }
-  if (param.type === 'bool') {
-    if (value === true || value === 'true') {
-      return true;
-    }
-    if (value === false || value === 'false') {
-      return false;
-    }
-    throw new Refusal(`${label} must be a boolean.`);
-  }
-  if (/^bytes\d*$/.test(param.type)) {
-    if (typeof value !== 'string' || !isHex(value)) {
-      throw new Refusal(`${label} must be hex.`);
-    }
-    return value;
-  }
-  if (param.type === 'string') {
-    return String(value);
-  }
-  throw new Refusal(`The verifier does not support the type ${param.type} yet.`);
-}
-
-function describeAddress(address: Address, ctx: VerifyContext, target: Address): string {
-  if (sameAddress(address, ctx.outcome.recipient)) {
-    return 'your address';
-  }
-  if (sameAddress(address, ctx.executor)) {
-    return 'the executor';
-  }
-  if (sameAddress(address, target)) {
-    return 'the target contract';
-  }
-  const token = findCuratedToken(ctx.registry, address);
-  return token ? `curated ${token.symbol}` : 'unknown address';
-}
-
-function formatValue(param: AbiParameter, value: unknown, ctx: VerifyContext, target: Address): string {
-  if (Array.isArray(value)) {
-    const inner = { ...param, type: param.type.replace(/\[\d*\]$/, '') } as AbiParameter;
-    return `[${value.map(v => formatValue(inner, v, ctx, target)).join(', ')}]`;
-  }
-  if (param.type === 'address') {
-    return `${value as string} (${describeAddress(value as Address, ctx, target)})`;
-  }
-  return String(value);
 }
 
 function asset(amount: bigint, ctx: VerifyContext): string {
@@ -309,10 +210,24 @@ function encodeProposal(
     spendable: maxSpend,
     deadline: ctx.deadline,
     registry: ctx.registry,
+    protocol: target.protocol,
+    built: new Map(),
   };
   const args = item.inputs.map((input, i) => coerceArg(input, proposal.args[i], fill));
-  const callData = encodeFunctionData({ abi: [item], functionName: item.name, args } as any);
+  let callData: Hex;
+  try {
+    callData = encodeFunctionData({ abi: [item], functionName: item.name, args } as any);
+  } catch (err) {
+    throw new Refusal(`The arguments do not encode for ${item.name}: ${(err as Error).message.split('\n')[0]}`);
+  }
   const decoded = decodeFunctionData({ abi: [item], data: callData });
+  const describe = {
+    recipient: ctx.outcome.recipient,
+    executor: ctx.executor,
+    target: target.address,
+    registry: ctx.registry,
+    built: fill.built,
+  };
   return {
     callData,
     lines: [
@@ -320,7 +235,7 @@ function encodeProposal(
       `Function: ${toFunctionSignature(item)}`,
       ...item.inputs.map(
         (input, i) =>
-          `  ${input.name || `arg${i}`} (${input.type}) = ${formatValue(input, decoded.args?.[i], ctx, target.address)}`,
+          `  ${input.name || `arg${i}`} (${input.type}) = ${formatValue(input, decoded.args?.[i], describe)}`,
       ),
     ],
   };
